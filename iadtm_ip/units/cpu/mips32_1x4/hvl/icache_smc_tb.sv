@@ -72,6 +72,7 @@ module icache_smc_tb;
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .perf_ext(4'h0), .hw_irq(6'b0),
+        .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .o_icache_invalidate(core_inval), .o_dcache_invalidate(),
         .o_iline_req(iline_req), .o_iline_addr(iline_addr), .o_iline_cacheable(iline_cacheable),
         .i_iline_hit(iline_hit), .i_iline_data(iline_data));

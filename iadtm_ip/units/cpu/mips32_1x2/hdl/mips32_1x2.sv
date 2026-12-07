@@ -211,6 +211,7 @@ module mips32_1x2
                 .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
                 .perf_ext ( 4'h0                     ), // [  4]  Performance-counter events 4-7: none (FEAT-026)
                 .hw_irq   ( hw_irq                   ), // [  6]  HW interrupt lines
+                .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
                 .o_icache_invalidate (               ), // [  1]  No I-cache in this top
                 .o_dcache_invalidate (               ), // [  1]  No D-cache in this top
                 .o_iline_req         (               ), // [  1]  No I-cache line port in this top

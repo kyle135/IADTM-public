@@ -240,6 +240,7 @@ module mips32_1x4 #(
                 
                 // Interrupts
                 .hw_irq         (w_core_irq[core_id]),
+                .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
 
                 // Performance-counter events 4-7 (FEAT-026): I-cache fills, D-cache load
                 // misses, D-cache load hits, other cores' stores on the shared data bus

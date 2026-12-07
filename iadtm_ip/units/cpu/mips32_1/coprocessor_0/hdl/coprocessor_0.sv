@@ -71,7 +71,8 @@ module coprocessor_0
     parameter logic [31:0] PRID    = CP0_PRID_VALUE, // PRId {15,0} read value (FEAT-044)
     parameter logic [8:0]  ICACHE_CFG = 9'd0,    // Config1 {IS, IL, IA} of the I-cache; 0 = none
     parameter logic [8:0]  DCACHE_CFG = 9'd0,    // Config1 {DS, DL, DA} of the D-cache; 0 = none
-    parameter bit          FPU     = 1'b1        // Config1.FP: CP1 is present
+    parameter bit          FPU     = 1'b1,       // Config1.FP: CP1 is present
+    parameter bit          COP2    = 1'b0        // Config1.C2: the CP2 port is present
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -130,7 +131,7 @@ module coprocessor_0
     output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
     output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     output logic         o_user_mode,            // KSU = user with EXL and ERL clear (BUG-055)
-    output logic [  1:0] o_status_cu,            // Status.CU1, CU0: coprocessors usable (BUG-055)
+    output logic [  2:0] o_status_cu,            // Status.CU2, CU1, CU0: coprocessors usable (BUG-055)
     output logic         o_status_fr             // Status.FR: CP1 64-bit FPR mode (0 without an FPU)
 );
 
@@ -235,13 +236,13 @@ module coprocessor_0
     //            (Release 1: the core has no Release 2 instructions), MT=1 (TLB), VI=0.
     //   Config1: M=0, MMUSize-1 = N-1, the I- and D-cache geometry from ICACHE_CFG and
     //            DCACHE_CFG (the core has no caches itself; the SoC that adds them says
-    //            so), C2=0, MD=0, PC=1 (FEAT-026 counters), WR=0, CA=0, EP=0, FP=FPU.
+    //            so), C2=COP2, MD=0, PC=1 (FEAT-026 counters), WR=0, CA=0, EP=0, FP=FPU.
     //-----------------------------------------------------------------------------------
     function automatic logic [D-1:0] config_compose(input logic [2:0] k0);
         return {1'b1, 15'd0, 1'b0, 2'd0, 3'd0, 3'd1, 3'd0, 1'b0, k0};
     endfunction
     localparam logic [D-1:0] CONFIG1_VALUE = {1'b0, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
-                                              1'b0, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, FPU};
+                                              COP2, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, FPU};
 
     //-----------------------------------------------------------------------------------
     // Performance counters (FEAT-026, MIPS32 PRA PerfCtl/PerfCnt). PerfCtl:
@@ -574,7 +575,7 @@ module coprocessor_0
         // not implemented, so KSU = 01 is kernel.
         o_user_mode = (r_cp0.r_status[CP0_STATUS_KSU_MSB:CP0_STATUS_KSU_LSB] == 2'b10)
                       && !r_cp0.r_status[CP0_STATUS_EXL_BIT] && !r_cp0.r_status[CP0_STATUS_ERL_BIT];
-        o_status_cu = r_cp0.r_status[29:28];
+        o_status_cu = r_cp0.r_status[30:28];
         o_status_fr = r_cp0.r_status[CP0_STATUS_FR_BIT];
 
         // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].

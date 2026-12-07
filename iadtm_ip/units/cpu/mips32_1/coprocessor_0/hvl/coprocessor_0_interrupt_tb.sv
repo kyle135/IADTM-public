@@ -35,7 +35,7 @@ module coprocessor_0_interrupt_tb;
     wire [31:0] pipe_cp0_rdata;
     wire pipe_kseg0_cacheable;
     wire pipe_user_mode;
-    wire [1:0] pipe_status_cu;
+    wire [2:0] pipe_status_cu;
 
     int pass_count = 0;
     int fail_count = 0;
@@ -262,14 +262,14 @@ module coprocessor_0_interrupt_tb;
           #1ns;
           check("Config K0=3 makes kseg0 cacheable again", pipe_kseg0_cacheable);
 
-          // BUG-055: user mode is KSU = 10 with EXL and ERL clear; CU1:CU0 from Status.
-          check("Reset: not user mode (ERL set), CU = 0", !pipe_user_mode && pipe_status_cu == 2'b00);
+          // BUG-055: user mode is KSU = 10 with EXL and ERL clear; CU2:CU0 from Status.
+          check("Reset: not user mode (ERL set), CU = 0", !pipe_user_mode && pipe_status_cu == 3'b000);
           pipe_write({5'd12, 3'd0}, 32'h3040_0010);   // CU1, CU0, BEV, KSU = user
           #1ns;
-          check("Status KSU = user, EXL = ERL = 0: user mode, CU = 11", pipe_user_mode && pipe_status_cu == 2'b11);
+          check("Status KSU = user, EXL = ERL = 0: user mode, CU = 011", pipe_user_mode && pipe_status_cu == 3'b011);
           pipe_write({5'd12, 3'd0}, 32'h1040_0012);   // CU0, BEV, KSU = user, EXL
           #1ns;
-          check("EXL set: kernel mode, CU = 01", !pipe_user_mode && pipe_status_cu == 2'b01);
+          check("EXL set: kernel mode, CU = 001", !pipe_user_mode && pipe_status_cu == 3'b001);
           pipe_write({5'd12, 3'd0}, 32'h0040_0008);   // BEV, KSU = supervisor
           #1ns;
           check("KSU = 01 (no supervisor mode): kernel", !pipe_user_mode);

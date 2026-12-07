@@ -728,6 +728,7 @@ registers; no FPU execution units exist. The register layout and access paths ar
 | `T` | `26` | Jump target field width (bits) |
 | `R` | `32` | Number of general-purpose registers |
 | `O` | `$clog2(R)` = `5` | Register address width (bits) |
+| `COP2_ENABLE` | `0` | 1: the CP2 port ([§6.5](#65-coprocessor-2-port)) is live and Config1.C2 = 1; 0: every COP2 encoding raises Coprocessor Unusable (CE = 2) |
 
 All parameters propagate from `mips32_1` down through every submodule instantiation via
 explicit `#(.param(param))` port maps. The top adds a local `OC=8` for the CP0 composite
@@ -807,6 +808,31 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 |----------------|-----|-----------|-------------|
 | `hw_irq`       | in  | 6         | Hardware interrupts HW5..HW0 → Cause.IP[7:2]. |
 | `perf_ext`     | in  | 4         | Performance-counter events 4-7, one pulse per occurrence (tie to 0 if none; FEAT-026). |
+
+### 6.5 Coprocessor 2 Port
+
+The 4KEc-style CP2 interface ([map](doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.7, step 1), live with
+`COP2_ENABLE = 1`. Every CP2 instruction needs Status.CU2; without it, or without
+`COP2_ENABLE`, the instruction raises Coprocessor Unusable with Cause.CE = 2 and touches
+nothing. Tie the inputs to 0 when `COP2_ENABLE = 0`.
+
+| Port               | Dir | Width | Description |
+|--------------------|-----|-------|-------------|
+| `o_cop2_reg_adr`   | out | 5     | Register number: rd for MFC2/MTC2/CFC2/CTC2, rt for LWC2/SWC2 |
+| `o_cop2_cn`        | out | 1     | 0 = data register, 1 = control register (CFC2/CTC2) |
+| `o_cop2_wr`        | out | 1     | Write strobe: MTC2/CTC2 leaves EX without an exception, or LWC2's data arrives |
+| `o_cop2_rd`        | out | 1     | Read strobe: MFC2/CFC2 or SWC2 in EX |
+| `o_cop2_wdat`      | out | 32    | Write data: GPR[rt] (MTC2/CTC2) or the loaded word (LWC2) |
+| `i_cop2_rdat`      | in  | 32    | Read data for `o_cop2_reg_adr`/`o_cop2_cn`, combinational |
+| `o_cop2_cmd`       | out | 25    | Command field, instr[24:0] |
+| `o_cop2_cmd_valid` | out | 1     | The command leaves EX without an exception |
+| `i_cop2_busy`      | in  | 1     | While high, a CP2 instruction waits in EX (an LWC2/SWC2 starts no access) |
+| `i_cop2_cond`      | in  | 8     | Condition codes for BC2F/BC2T(L), indexed by cc = rt[4:2] |
+
+MFC2/CFC2 write GPR[rt] in the cycle they leave EX, so the next instruction sees the value
+(interlocked, as on the 4KEc). An interrupt taken at a move to CP2 or a command kills it
+before it reaches the port; it runs again after ERET. MFHC2/MTHC2 and LDC2/SDC2 are
+Reserved Instruction. `mips32_1_cop2_tb` (`make verilator_cop2_check`) checks the port.
 
 **Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rst_n)` per
 the coding standard). On reset, `program_counter` loads the MIPS boot vector `0x1FC00000`, the
@@ -1454,6 +1480,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.30 | 2026-12-07 | _pending_ | **CP2 port (step 1 of the [4KEc map](doc/MIPS32_1_4KEC_R3000A_MAP.md)).** New parameter `COP2_ENABLE` (default 0, so every existing build is unchanged) and the port of [§6.5](#65-coprocessor-2-port): MFC2, CFC2, MTC2, CTC2, LWC2, SWC2, COP2 commands and BC2F/BC2T(L), gated by Status.CU2 (CP0 `o_status_cu` is now CU2:CU0) and Config1.C2 = `COP2_ENABLE` (CP0 parameter `COP2`). A CP2 instruction waits in EX while `i_cop2_busy` is high. `data_memory` treats LWC2/SWC2 as word accesses. Every instantiation of `mips32_1` ties the new inputs to 0. New `mips32_1_cop2_tb` (`make verilator_cop2_check`, 16 checks); the CP0 interrupt bench reads three CU bits. **Not yet simulated** (`VER-045`). | |
 | 7.29 | 2026-12-05 | _pending_ | **`cpu/fpu_integration`: `ROUND`/`TRUNC`/`CEIL`/`FLOOR.W.S`, `MOVF`/`MOVT`/`MOVZ`/`MOVN.S`, Status.FR; FIR corrected.** (1) Funct 0x0C-0x0F decode as `FP_RND_WS`: CVT.W.S through `fp_convert` with the mode in funct[1:0] (RN, RZ, RP, RM) instead of FCSR.RM; same latency, Invalid and Inexact. (2) Funct 0x11-0x13 decode as `FP_MOVC`: a one-cycle MOV.S that writes only when FCC[cc] = tf (MOVF/MOVT) or the forwarded GPR[rt] is zero / non-zero (MOVZ/MOVN); FCSR is unchanged. Both used to trap with Cause.E. (3) CP0 Status.FR (bit 26) is writable when `FPU_ENABLE = 1` and reads 0 otherwise; `cp0_status_fr` drives `coprocessor_1.cp1_fr`. With FR = 1 MTHC1/MFHC1 use the high lane of FPR[fs] (the old behaviour); with FR = 0, the reset value, they use FPR[fs \| 1]. (4) FIR read `0x0000_2600`, its S, D and W bits at 9, 10 and 13; MIPS32r2 (and Linux's `MIPS_FPIR_*`) put them at 16, 17 and 20, so software saw ProcessorID 0x26 and no single precision. FIR is now `0x0051_0000` (F64, W, S; D = 0 until `.D` exists). `mips32_1_exception_tb`: new tests 28 (`FPU_OPS`) and 29 (`NO_FPU_FR`), test 25 now uses CVT.D.S; 194 checks pass. `mips32_1_assert_tb`'s MTHC1/MFHC1 check forces FR = 1 and adds an FR = 0 pair check. | |
 | 7.28 | 2026-11-30 | _pending_ | **`BUG-066` (rest): `SQRT.S`, `CVT.W.S` and `CVT.S.W` round in FCSR.RM; FCSR.Cause.I and .E; FPE taken correctly.** (1) `fp_sqrt` is correctly rounded (26 root bits and the remainder as sticky) and takes denormal operands, which it flushed to zero; `fp_convert` rounds CVT.W.S to an integer and CVT.S.W to 24 bits in RM, and -2^31 converts without Invalid. (2) Inexact comes from the `floating_point` units, `fp_sqrt` and `fp_convert` into Cause.I and Flags.I. (3) The decoder sent every S/W-format funct it did not know (ROUND/TRUNC/CEIL/FLOOR.W.S, CVT.D.S, MOVZ/MOVN, RECIP, RSQRT, W-format ops other than CVT.S.W) to ADD.S, which wrote fs + ft to fd; they now decode as `FP_UNIMP`: Cause = E and FPE, nothing written. (4) `cp1_fp_except` compared Cause[V:U] with Enable one bit apart (V met the Z enable) and fired on the op's first EX cycle, before the multicycle flags settled and before Cause was written; it now fires on the last cycle, with Cause written and Flags and FPR[fd] unchanged. `mips32_1_exception_tb`: test 24 (`FPU_CVT`) updated for round to nearest and extended with RM = +inf and `SQRT.S`; new tests 25 (`FPU_UNIMP`) and 26 (`FPU_TRAP`). Not yet run. | |
 | 7.27 | 2026-11-29 | `ee4e3ce3` | **`BUG-060`: CVT.W.S and CVT.S.W are multi-cycle; CVT.W.S gave results 2^23 too large; the conversions no longer report MUL.S/SUB.S flags.** (1) The conversions move to `coprocessor_1/hdl/fp_convert.sv` (`u_fp_convert`) and are issued as arithmetic ops, held in EX for `FPU_LATENCY` cycles like ADD.S; their one-cycle path (about 58.6 ns on the EP4CGX75 -7) held the GX75 CPU at 12.5 MHz. MOV.S/NEG.S/ABS.S stay single-cycle. The GX75 SDC and the ML505 UCF give paths through `u_fp_convert` the FPU's multicycle allowance (the GX150 SDC already covers every path from the FPRs). (2) CVT.W.S shifted the implicit 1 to bit 23 + exponent instead of bit exponent, so every in-range result was 2^23 too large (3.14159 gave `0x01921FB6`); now 3. (3) The `floating_point` tree's flags count only for its own op codes: MOV/CVT.W.S/CVT.S.W share op[2:0] with ADD/SUB/MUL and picked up their flags on fs and ft (CVT.S.W of `0x7FFFFFFF`, a NaN as a single, set Cause.V). `mips32_1_exception_tb` test 24 (`FPU_CVT`) checks all three; 139 checks pass. | `BUG-060` |

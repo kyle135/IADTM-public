@@ -156,7 +156,7 @@ module data_memory
             end
 
             // ----- Word operations (addr[1:0] must be 00) -----
-            LW_OP, SW_OP, LWC1, SWC1: begin
+            LW_OP, SW_OP, LWC1, SWC1, LWC2, SWC2: begin
                 hsize_c       = 3'b010;  // 32-bit
                 align_fault_c = |memory_address[1:0];
             end
@@ -244,7 +244,9 @@ module data_memory
     assign word_burst_candidate_c = (memory_op_code == LW_OP) ||
                                     (memory_op_code == SW_OP) ||
                                     (memory_op_code == LWC1)  ||
-                                    (memory_op_code == SWC1);
+                                    (memory_op_code == SWC1)  ||
+                                    (memory_op_code == LWC2)  ||
+                                    (memory_op_code == SWC2);
     assign seq_transfer_c = burst_active_r && word_burst_candidate_c &&
                             (memory_address[1:0] == 2'b00) &&
                             (memory_write == burst_is_write_r) &&
@@ -516,7 +518,8 @@ module data_memory
             burst_is_write_r  <= 1'b0;
         end
         else if (done_c) begin
-            if (((op_r == LW_OP) || (op_r == SW_OP) || (op_r == LWC1) || (op_r == SWC1)) &&
+            if (((op_r == LW_OP) || (op_r == SW_OP) || (op_r == LWC1) || (op_r == SWC1) ||
+                (op_r == LWC2) || (op_r == SWC2)) &&
                 (addr_r[1:0] == 2'b00)) begin
                 burst_active_r    <= 1'b1;
                 burst_next_addr_r <= addr_r[A-1:2] + 1'b1;

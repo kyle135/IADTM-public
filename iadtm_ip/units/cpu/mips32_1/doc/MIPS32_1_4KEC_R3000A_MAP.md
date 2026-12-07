@@ -208,7 +208,7 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 | Step | Work | Proves it |
 |---|---|---|
-| 1 | CP2 port (§2.7) | New directed test in `mips32_1_tb` |
+| 1 | CP2 port (§2.7). **RTL written 2026-12-07, not yet simulated (`VER-045`)** | New directed bench `mips32_1_cop2_tb` (`make verilator_cop2_check`) |
 | 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1) | UVM sequences and C model extended |
 | 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3) | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
@@ -218,9 +218,11 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 
-## 5. Decisions Still Open
+## 5. Decisions
 
-1. **Shadow sets:** default `SHADOW_SETS = 1` (none), with 2 and 4 as options. Is that enough, or should the GX150 build use 2?
-2. **JTLB size:** 16 dual entries (the 4KEc minimum), or 32?
-3. **PRId:** keep IADTM's 0x0049_0101, or report a 4KEc-style value?
-4. **EJTAG and MIPS16e:** deferred. Do you want either sooner?
+Settled 2026-12-07 (the proposed defaults):
+
+1. **Shadow sets:** `SHADOW_SETS = 1` (none) by default, with 2 and 4 as options.
+2. **JTLB size:** 16 dual entries (the 4KEc minimum).
+3. **PRId:** IADTM's 0x0049_0101 stays.
+4. **EJTAG and MIPS16e:** deferred.

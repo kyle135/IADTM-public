@@ -115,6 +115,13 @@
 //   MFC1         │ COP1, rs=00000 │ FPR[fs] → GPR[rt]  (1-cycle read)
 //   CTC1         │ COP1, rs=00110 │ GPR[rt] → CP1 ctrl reg[fs] (FCSR only)
 //   CFC1         │ COP1, rs=00010 │ CP1 ctrl reg[fs] → GPR[rt] (FIR or FCSR)
+//   MFC2 / CFC2  │ COP2, rs=00000 / 00010 │ CP2 data / control reg[rd] → GPR[rt]
+//   MTC2 / CTC2  │ COP2, rs=00100 / 00110 │ GPR[rt] → CP2 data / control reg[rd]
+//   BC2F/T(L)    │ COP2, rs=01000 │ branch on i_cop2_cond[cc] (cc = rt[4:2])
+//   COP2 command │ COP2, rs=1xxxx │ instr[24:0] → o_cop2_cmd, o_cop2_cmd_valid
+//   LWC2 / SWC2  │ op 110010 / 111010 │ memory ↔ CP2 data reg[rt]
+//   The CP2 port (COP2_ENABLE = 1, the 4KEc's CP2 interface) needs Status.CU2; without
+//   COP2_ENABLE every COP2 encoding raises Coprocessor Unusable (CE = 2).
 //
 //   CP0 addressing (MIPS32r2):  {rd[4:0], sel[2:0]} — 8 bits total.
 //   CP1 addressing:             fs[4:0] only — 5 bits, no sel field on FPRs.
@@ -175,8 +182,10 @@ module mips32_1
     parameter bit       LINE_PORT = 1'b0, // 1: an I-cache answers the o_iline_* line port (FEAT-039)
     parameter logic [8:0] ICACHE_CFG = 9'd0, // Config1 {IS, IL, IA} of the I-cache outside the core; 0 = none (FEAT-044)
     parameter logic [8:0] DCACHE_CFG = 9'd0, // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
-    parameter bit       FPU_ENABLE = 1'b1 // 0: no CP1 (FPU); CP1 encodings raise Coprocessor Unusable
+    parameter bit       FPU_ENABLE = 1'b1, // 0: no CP1 (FPU); CP1 encodings raise Coprocessor Unusable
                                           //    (CE = 1), Config1.FP = 0, and synthesis drops u_coprocessor_1
+    parameter bit       COP2_ENABLE = 1'b0 // 1: the CP2 port is live (Config1.C2 = 1); 0: COP2 encodings
+                                          //    raise Coprocessor Unusable (CE = 2), the port is idle
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -224,7 +233,20 @@ module mips32_1
     output logic [A-1:0] o_iline_addr,       // Physical line address
     output logic        o_iline_cacheable,   // That fetch is cacheable
     input  wire         i_iline_hit,         // Next cycle: the I-cache holds the line...
-    input  wire  [4*D-1:0] i_iline_data      // ...and these are its four words (word 0 low)
+    input  wire  [4*D-1:0] i_iline_data,     // ...and these are its four words (word 0 low)
+    //---------------------------------//------------------------------------------------
+    // Coprocessor 2 Port              // Descriptions (tie the inputs to 0 when COP2_ENABLE = 0)
+    //---------------------------------//------------------------------------------------
+    output logic [  4:0] o_cop2_reg_adr, // Register number: rd (moves) or rt (LWC2/SWC2)
+    output logic         o_cop2_cn,      // 0 = data register, 1 = control register (CFC2/CTC2)
+    output logic         o_cop2_wr,      // Write strobe: MTC2/CTC2 commits, or LWC2's data arrives
+    output logic         o_cop2_rd,      // Read strobe: MFC2/CFC2 or SWC2 in EX
+    output logic [D-1:0] o_cop2_wdat,    // Write data
+    input  wire  [D-1:0] i_cop2_rdat,    // Read data for o_cop2_reg_adr/o_cop2_cn (combinational)
+    output logic [ 24:0] o_cop2_cmd,     // COP2 command field (instr[24:0])
+    output logic         o_cop2_cmd_valid,// Command issue strobe (the command commits)
+    input  wire          i_cop2_busy,    // CP2 busy: a CP2 instruction waits in EX
+    input  wire  [  7:0] i_cop2_cond     // Condition codes for BC2F/BC2T
 );
 
     //-----------------------------------------------------------------------------------
@@ -339,6 +361,17 @@ module mips32_1
     reg           ex_cp1_ctrl_mfc;      // EX: CFC1 — drives WB mux select
 
     reg  [O-1:0]  ex_cp_gpr_adr;        // EX: GPR destination for MFC*/CFC1 writeback
+
+    reg           ex_cop2_mf;           // EX: MFC2 or CFC2
+    reg           ex_cop2_mt;           // EX: MTC2 or CTC2
+    reg           ex_cop2_cmd;          // EX: COP2 command
+    reg           ex_cop2_lwc2;         // EX: LWC2
+    reg           ex_cop2_swc2;         // EX: SWC2
+    reg           ex_cop2_cn;           // EX: control register (CFC2/CTC2)
+    reg  [  4:0]  ex_cop2_adr;          // EX: CP2 register number
+    reg  [D-1:0]  ex_cop2_wdata;        // EX: MTC2/CTC2 data (GPR[rt], forwarded)
+    reg  [ 24:0]  ex_cop2_cmdf;         // EX: command field
+    wire          cop2_hold;            // A CP2 instruction waits in EX while CP2 is busy
     //                                  //-----------------------------------------------
     reg           ex_fp_en;              // FP arithmetic instruction enable
     reg  [3:0]    ex_fp_op;              // FP operation code (see coprocessor_1.sv FP_* table)
@@ -371,7 +404,7 @@ module mips32_1
     wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
     wire         cp0_kseg0_cacheable;   // CP0 → MMU: Config.K0 != 2 (FEAT-044)
     wire         cp0_user_mode;         // CP0 → MMU/decode: user mode (BUG-055)
-    wire [  1:0] cp0_status_cu;         // CP0 → decode: Status.CU1, CU0 (BUG-055)
+    wire [  2:0] cp0_status_cu;         // CP0 → decode: Status.CU2, CU1, CU0 (BUG-055)
     wire         cp0_status_fr;         // CP0 → CP1: Status.FR (FPR mode for MTHC1/MFHC1)
     wire         i_addr_error;          // IMMU: user-mode fetch from a kernel address
     wire         d_addr_error;          // DMMU: user-mode access to a kernel address
@@ -547,6 +580,17 @@ module mips32_1
     assign rd_is_mtc0    = rd_is_cop0 && (rd_cop_rs == 5'b00100);
     assign rd_is_mfc1    = rd_is_cop1 && (rd_cop_rs == 5'b00000);
     assign rd_is_mtc1    = rd_is_cop1 && (rd_cop_rs == 5'b00100);
+    // COP2 (the CP2 port). Usability (COP2_ENABLE, Status.CU2) is applied with the other
+    // Coprocessor Unusable checks below.
+    wire rd_is_cop2     = rd_instruction_valid && (rd_op == COP2);
+    wire rd_is_mfc2     = rd_is_cop2 && (rd_cop_rs == 5'b00000);
+    wire rd_is_cfc2     = rd_is_cop2 && (rd_cop_rs == 5'b00010);
+    wire rd_is_mtc2     = rd_is_cop2 && (rd_cop_rs == 5'b00100);
+    wire rd_is_ctc2     = rd_is_cop2 && (rd_cop_rs == 5'b00110);
+    wire rd_is_bc2      = rd_is_cop2 && (rd_cop_rs == 5'b01000);
+    wire rd_is_cop2_cmd = rd_is_cop2 && rd_cop_rs[4];
+    wire rd_is_lwc2     = rd_instruction_valid && (rd_op == LWC2);
+    wire rd_is_swc2     = rd_instruction_valid && (rd_op == SWC2);
     // MFHC1/MTHC1 (rs=00011/00111) target CP1's upper 32-bit lane.
     // CP1 exposes this through a dedicated fpr_hi bank, selected by
     // ex_cp1_hi_read / ex_cp1_hi_we in EX.
@@ -555,11 +599,16 @@ module mips32_1
     wire rd_is_bc1       = rd_is_cop1 && (rd_cop_rs == 5'b01000) && (rd_instruction[17] == 1'b0);
     wire rd_bc1_tf       = rd_instruction[16];
     wire [2:0] rd_bc1_cc = rd_instruction[20:18];
-    wire rd_branch_any   = rd_branch || rd_is_bc1;
+    // BC2F/BC2T(L): only when CP2 is usable (otherwise the instruction raises CpU in EX)
+    wire rd_bc2_ok       = rd_is_bc2 && COP2_ENABLE && cp0_status_cu[2];
+    wire [2:0] rd_bc2_cc = rd_instruction[20:18];
+    wire rd_branch_any   = rd_branch || rd_is_bc1 || rd_bc2_ok;
 
     always_comb begin
         if (rd_is_bc1)
             rd_branch_zero = rd_bc1_tf ? cp1_fcc[rd_bc1_cc] : ~cp1_fcc[rd_bc1_cc];
+        else if (rd_bc2_ok)
+            rd_branch_zero = rd_instruction[16] ? i_cop2_cond[rd_bc2_cc] : ~i_cop2_cond[rd_bc2_cc];
         else begin
             case (rd_instruction[31:26])
                 BEQ,  BEQL:  rd_branch_zero = (fwd_a_dat == fwd_b_dat);
@@ -691,7 +740,7 @@ module mips32_1
 
     // Coprocessor Unusable (BUG-055, MIPS32 PRA 5.2.21). CP0 instructions and CACHE need
     // Status.CU0 in user mode; every CP1 encoding (COP1, LWC1/SWC1/LDC1/SDC1, COP1X, MOVCI)
-    // needs Status.CU1; there is no CP2, so its encodings always raise it (CE = 2). Status
+    // needs Status.CU1; every CP2 encoding needs COP2_ENABLE and Status.CU2 (CE = 2). Status
     // is read as the instruction leaves RD, so the instruction right after an MTC0 to
     // Status still sees the old value (one instruction of hazard). CpU takes precedence
     // over Reserved Instruction, and its instruction makes no access and changes nothing.
@@ -702,7 +751,8 @@ module mips32_1
     wire rd_cu2_op = rd_instruction_valid && ((rd_op == 6'h12) || (rd_op == 6'h32) || (rd_op == 6'h36)
                      || (rd_op == 6'h3A) || (rd_op == 6'h3E));
     wire rd_cpu_unusable = (rd_cu0_op && cp0_user_mode && !cp0_status_cu[0])
-                         || (rd_cu1_op && (!cp0_status_cu[1] || !FPU_ENABLE)) || rd_cu2_op;
+                         || (rd_cu1_op && (!cp0_status_cu[1] || !FPU_ENABLE))
+                         || (rd_cu2_op && (!cp0_status_cu[2] || !COP2_ENABLE));
     wire [1:0] rd_cpu_ce = rd_cu2_op ? 2'd2 : (rd_cu1_op ? 2'd1 : 2'd0);
 
     // Reserved-instruction detect for unsupported opcode/funct patterns.
@@ -776,6 +826,7 @@ module mips32_1
                 SB, SH, SWL, SW, SWR,
                 LL, SC,
                 LWC1, SWC1,
+                LWC2, SWC2,
                 CACHE,
                 PREF: rd_is_reserved_instr = 1'b0; // PREF is a no-op: no load, ALU or exception
                 COP0: begin
@@ -794,6 +845,10 @@ module mips32_1
                         rd_is_reserved_instr = 1'b1;
                     end
                 end
+                // COP2: MFC2, CFC2, MTC2, CTC2, BC2F/BC2T(L) and commands. MFHC2/MTHC2 are
+                // reserved (the port is 32 bits wide).
+                COP2: rd_is_reserved_instr = !(rd_is_mfc2 || rd_is_cfc2 || rd_is_mtc2 || rd_is_ctc2
+                                               || rd_is_bc2 || rd_is_cop2_cmd);
                 COP1: begin
                     if ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
                         || (rd_cop_rs == 5'b00011) || (rd_cop_rs == 5'b00111)
@@ -866,14 +921,14 @@ module mips32_1
         (rd_op == LH_OP)  || (rd_op == LHU_OP) ||
         (rd_op == LW_OP)  || (rd_op == LWL_OP) ||
         (rd_op == LWR_OP) || (rd_op == LL_OP)  ||
-        (rd_op == LWC1));
+        (rd_op == LWC1)   || (rd_op == LWC2));
 
     // Store decode: I-type opcodes that initiate a data-memory write.
     wire rd_mem_write = rd_instruction_valid && (
         (rd_op == SB_OP)  || (rd_op == SH_OP)  ||
         (rd_op == SW_OP)  || (rd_op == SWL_OP) ||
         (rd_op == SWR_OP) || (rd_op == SC_OP)  ||
-        (rd_op == SWC1));
+        (rd_op == SWC1)   || (rd_op == SWC2));
 
     // Effective address: GPR[rs] + sign_extend(offset[15:0]).
     // Uses forwarded operand A so a load/store immediately after a producing instruction
@@ -925,6 +980,16 @@ module mips32_1
             ex_cp1_ctrl_mfc   <= 1'b0;
 
             ex_cp_gpr_adr     <= {O{1'b0}};
+
+            ex_cop2_mf        <= 1'b0;
+            ex_cop2_mt        <= 1'b0;
+            ex_cop2_cmd       <= 1'b0;
+            ex_cop2_lwc2      <= 1'b0;
+            ex_cop2_swc2      <= 1'b0;
+            ex_cop2_cn        <= 1'b0;
+            ex_cop2_adr       <= 5'd0;
+            ex_cop2_wdata     <= {D{1'b0}};
+            ex_cop2_cmdf      <= 25'd0;
 
             ex_fp_en          <= 1'b0;
             ex_fp_op          <= 4'b0;
@@ -989,6 +1054,16 @@ module mips32_1
             ex_cp1_ctrl_mfc   <= rd_is_cfc1;
 
             ex_cp_gpr_adr     <= rd_cp_gpr_adr;
+
+            ex_cop2_mf        <= (rd_is_mfc2 || rd_is_cfc2) && !rd_cpu_unusable;
+            ex_cop2_mt        <= (rd_is_mtc2 || rd_is_ctc2) && !rd_cpu_unusable;
+            ex_cop2_cmd       <= rd_is_cop2_cmd && !rd_cpu_unusable;
+            ex_cop2_lwc2      <= rd_is_lwc2 && !rd_cpu_unusable;
+            ex_cop2_swc2      <= rd_is_swc2 && !rd_cpu_unusable;
+            ex_cop2_cn        <= rd_is_cfc2 || rd_is_ctc2;
+            ex_cop2_adr       <= (rd_is_lwc2 || rd_is_swc2) ? rd_instruction[20:16] : rd_instruction[15:11];
+            ex_cop2_wdata     <= fwd_b_dat;
+            ex_cop2_cmdf      <= rd_instruction[24:0];
 
             ex_fp_en          <= rd_is_fpop && !rd_cpu_unusable;
             ex_fp_op          <= rd_fp_op;
@@ -1089,36 +1164,43 @@ module mips32_1
     assign wb_from_cp0 = ex_cp0_mfc;
     assign wb_from_cp1 = ex_cp1_mfc | ex_cp1_ctrl_mfc;
     wire wb_from_lui = ex_lui;
+    // MFC2/CFC2 write once CP2 is not busy (the read data is valid then)
+    wire wb_from_cop2 = ex_cop2_mf && !cop2_hold;
 
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
     assign memory_address    = ex_mem_address;    // virtual — fed to u_dmmu
-    assign memory_write_data = (ex_cp1_swc1 && ex_mem_write) ? cp1_rdata : ex_mem_write_data;
+    assign memory_write_data = (ex_cp1_swc1 && ex_mem_write) ? cp1_rdata
+                             : (ex_cop2_swc2 && ex_mem_write) ? i_cop2_rdat : ex_mem_write_data;
     assign memory_reg_data   = ex_mem_reg_data;
     // A load or store whose translation fails (a TLB fault, or a kernel address in user
     // mode) raises its exception in EX and must not reach the bus: before BUG-055 it went
     // out to physical 0 (the DMMU's paddr for a failed translation).
-    assign memory_read       = ex_mem_read  && d_paddr_valid;
-    assign memory_write      = ex_mem_write && d_paddr_valid;
+    // An LWC2 or SWC2 starts its access only once CP2 is not busy.
+    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold;
+    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
 
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
     // Loads: write memory_read_data to the destination register (rt).
     // All other instructions: write the ALU result directly.
-    assign wb_c_adr = (wb_from_cp0 || wb_from_cp1) ? ex_cp_gpr_adr :
+    assign wb_c_adr = (wb_from_cp0 || wb_from_cp1 || wb_from_cop2) ? ex_cp_gpr_adr :
                       (wb_from_lui ? ex_lui_adr :
                       ((ex_mem_read || ex_mem_sc) ? ex_mem_c_adr : ex_c_adr));
     wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
     assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
                       (wb_from_cp1 ? cp1_wb_dat :
+                      (wb_from_cop2 ? i_cop2_rdat :
                       (wb_from_lui ? ex_lui_dat :
                       (ex_mem_read ? memory_read_data :
-                      (ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat))));
+                      (ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat)))));
     // The exception/ERET path squashes the EX-stage instruction.  ex_flush will clear
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
-    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | wb_from_lui | (ex_mem_read && !ex_cp1_lwc1) | ex_mem_sc | ex_c_val) && !exception_taken;
+    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
+                       | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2) | ex_mem_sc | ex_c_val)
+                    && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
@@ -1178,7 +1260,8 @@ module mips32_1
     // enters RD on the same edge if it is in ID, or later (nt_wait) if it is still being
     // fetched. BC1FL/BC1TL are Reserved Instruction here, so no CP1 branch is likely.
     wire rd_likely_c    = (rd_op == BEQL) || (rd_op == BNEL) || (rd_op == BLEZL) || (rd_op == BGTZL)
-                       || ((rd_op == REGIMM) && rd_instruction[17]);
+                       || ((rd_op == REGIMM) && rd_instruction[17])
+                       || (rd_bc2_ok && rd_instruction[17]);       // BC2FL/BC2TL
     wire rd_not_taken_c = rd_instruction_valid && rd_branch_any && !rd_branch_zero
                        && (delay_slot_state == DS_IDLE) && !ex_stall;
     wire nt_slot_in_c   = id_instruction_valid && !ex_stall;
@@ -1346,7 +1429,23 @@ module mips32_1
     // cycle alu_divide is done; Hi and Lo are written (and forwarded to RD) on that cycle.
     assign w_div_hold    = ex_div && !w_div_done;
     assign w_div_hilo_wr = ex_div && w_div_done && !exception_taken;
-    assign ex_hold       = memory_stall | w_div_hold | cp1_hold;
+    assign cop2_hold     = COP2_ENABLE && i_cop2_busy
+                         && (ex_cop2_mf || ex_cop2_mt || ex_cop2_cmd || ex_cop2_lwc2 || ex_cop2_swc2);
+    assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold;
+
+    // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
+    // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
+    // exception (an interrupt taken there kills it; it runs again after ERET). LWC2 writes
+    // in the cycle its data arrives. MFC2/CFC2 and SWC2 read o_cop2_reg_adr combinationally.
+    wire ex_cop2_commit = ex_valid && !ex_hold && !exception_req;
+    wire ex_lwc2_done   = ex_cop2_lwc2 && ex_mem_read && !memory_stall && !cop2_hold && !exception_req;
+    assign o_cop2_reg_adr   = ex_cop2_adr;
+    assign o_cop2_cn        = ex_cop2_cn;
+    assign o_cop2_wr        = COP2_ENABLE && ((ex_cop2_mt && ex_cop2_commit) || ex_lwc2_done);
+    assign o_cop2_rd        = COP2_ENABLE && (ex_cop2_mf || (ex_cop2_swc2 && ex_mem_write)) && !cop2_hold;
+    assign o_cop2_wdat      = ex_cop2_lwc2 ? memory_read_data : ex_cop2_wdata;
+    assign o_cop2_cmd       = ex_cop2_cmdf;
+    assign o_cop2_cmd_valid = COP2_ENABLE && ex_cop2_cmd && ex_cop2_commit;
 
     // Performance-counter events (FEAT-026), by CP0 PerfCtl event number:
     //   0 every cycle, 1 an instruction leaves EX without an exception, 2 an instruction is
@@ -1711,7 +1810,8 @@ module mips32_1
         .CORE_ID             ( CORE_ID             ), // This core's CPUNum for EBase[9:0]
         .ICACHE_CFG          ( ICACHE_CFG          ), // Config1 I-cache fields
         .DCACHE_CFG          ( DCACHE_CFG          ), // Config1 D-cache fields
-        .FPU                 ( FPU_ENABLE          )) // Config1.FP
+        .FPU                 ( FPU_ENABLE          ), // Config1.FP
+        .COP2                ( COP2_ENABLE         )) // Config1.C2
     u_coprocessor_0                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -1762,7 +1862,7 @@ module mips32_1
         .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
         .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
         .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
-        .o_status_cu         ( cp0_status_cu       ), // [O][2] Status.CU1, CU0 → decode
+        .o_status_cu         ( cp0_status_cu       ), // [O][3] Status.CU2, CU1, CU0 → decode
         .o_status_fr         ( cp0_status_fr       )); // [O][1] Status.FR → CP1
 
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
