@@ -5,7 +5,7 @@
 
 **Version:** 1.0 (Initial RTL)  
 **Date:** 2026-07-03  
-**Status:** RTL, wrapper integration simulation, and EP4CGX150 implementation complete; hardware bring-up pending
+**Status:** RTL, wrapper integration simulation, and EP4CGX150 implementation complete; on the board, stage-0 boots and `dctest` passes on all four cores; Linux bring-up pending
 
 ---
 
@@ -14,6 +14,8 @@
 `mips32_1x4` is a quad-core (4×) MIPS32 Release 1 CPU complex designed for FPGA SoCs. It aggregates four independent `mips32_1` 5-stage in-order scalar pipelines behind:
 
 - **Per-core `icache_4kb`** — a direct-mapped 4 KB block-RAM instruction cache (the 4-way logic cache it replaces was removed in `892b1355` after overflowing the EP4CGX150)
+- **Per-core `dcache_4kb`** — a direct-mapped 4 KB write-through data cache (`DCACHE_ENABLE`, default 1), kept coherent by snooping every store on the shared data bus
+- **Per-core CP1** (`FPU_ENABLE`, default `4'b1111`); no shared FPU
 - **Shared AHB instruction and data arbiters** (held round-robin grants)
 - **Unified clock domain** with flexible reset
 - **Per-core interrupt routing and inter-processor interrupts** ([`mips32_1x4_irq_ctrl`](#interrupt-control-registers))
@@ -29,14 +31,14 @@ This unit is intended for multi-core FPGA research, embedded Linux SoCs, and het
 
 ```
 mips32_1x4 (top)
-├── mips32_1[0]  (core 0, instruction port)
-├── icache_4kb[0]
-├── mips32_1[1]  (core 1, instruction port)
-├── icache_4kb[1]
-├── mips32_1[2]  (core 2, instruction port)
-├── icache_4kb[2]
-├── mips32_1[3]  (core 3, instruction port)
-├── icache_4kb[3]
+├── mips32_1[0]  (core 0)
+├── dcache_4kb[0], icache_4kb[0]
+├── mips32_1[1]  (core 1)
+├── dcache_4kb[1], icache_4kb[1]
+├── mips32_1[2]  (core 2)
+├── dcache_4kb[2], icache_4kb[2]
+├── mips32_1[3]  (core 3)
+├── dcache_4kb[3], icache_4kb[3]
 ├── ahb_4_to_1_arbiter (instruction bus)
 ├── ahb_n_to_1_arbiter (data bus: the cores, then the debug master)
 ├── mips32_1x4_debug (DEBUG_ENABLE = 1: data-bus master NUM_CORES, behind the dbg_* JTAG node)
@@ -48,8 +50,10 @@ mips32_1x4 (top)
 | Feature | Value |
 |---------|-------|
 | **Cores** | 4× mips32_1 (MIPS32 Release 1) |
-| **Pipeline** | 5-stage (IF/ID/EX/MEM/WB) per core |
+| **Pipeline** | 5-stage (IF/ID/RD/EX/WB) per core; branches resolve in RD, loads and stores run in EX |
 | **I-Cache** | 4KB per core, direct-mapped (256 lines × 16 bytes), block RAM |
+| **D-Cache** | 4KB per core, direct-mapped, write-through, no write allocate, snooped (`DCACHE_ENABLE`, default 1) |
+| **FPU** | Per-core CP1, single precision (`FPU_ENABLE`, default `4'b1111`) |
 | **Bus Arbitration** | Round-robin; grant held through AHB wait states |
 | **Instruction Bus** | Unified 32-bit AHB master port |
 | **Data Bus** | Unified 32-bit AHB master port |
@@ -58,14 +62,18 @@ mips32_1x4 (top)
 | **Reset** | Active-low asynchronous reset (async to clock) |
 | **Debug** | Optional JTAG debug block (`DEBUG_ENABLE`): bus access, per-core hold, fetch samples |
 
-### Memory Map (Per-Core View)
+### Memory Map (Physical)
+
+Only the last window is inside the complex. The others belong to the system; the rows below
+are the EP4CGX150 board's (`qmtech_ep4cgx150/hdl/fpga_top.sv`). The caches treat
+`0x0000_0000`–`0x0FFF_FFFF` as cacheable (`CACHEABLE_BASE`/`CACHEABLE_MASK`, and HPROT[3]).
 
 | Address Range | Size | Purpose | Notes |
 |---|---|---|---|
-| 0x0000_0000 — 0x0FFF_FFFF | 256 MB | SDRAM (cacheable) | Shared by all cores |
-| 0x1000_0000 — 0x1000_00FF | 64 B | Peripherals | Core-specific window |
-| 0x1FC0_0000 — 0x1FCF_FFFF | 64 KB | Boot ROM | Shared by all cores |
-| 0x1FFE_0000 — 0x1FFE_00FF | 256 B | Interrupt control and IPI registers | Served inside the complex; never reaches `d_*` |
+| 0x0000_0000 — 0x0FFF_FFFF | 256 MB window | SDRAM (cacheable) | System; shared by all cores |
+| 0x1000_0000 — 0x1000_01FF | 8 × 64 B | APB peripherals (VGA, UART, SPI NOR, SDRAM #2, SD card) | System (GX150); `d_*` only |
+| 0x1FC0_0000 — 0x1FC0_3FFF | 16 KB | Boot ROM | System (GX150); on both `i_*` and `d_*` |
+| 0x1FFE_0000 — 0x1FFE_00FF | 256 B | Interrupt control, IPI and run-control registers | Served inside the complex; never reaches `d_*` |
 
 ### Interrupt Control Registers
 
@@ -193,7 +201,7 @@ cd iadtm_ip/units/cpu/mips32_1x4/host
 
 ### Boot Sequence
 
-1. **Reset** → core 0 starts at 0x1FC0_0000 (boot ROM). With `CORE_RUN_RESET = 4'b0001` (GX150),
+1. **Reset** → core 0 starts at 0xBFC0_0000 (kseg1; the boot ROM at physical 0x1FC0_0000). With `CORE_RUN_RESET = 4'b0001` (GX150),
    cores 1-3 stay in reset and make no bus requests; with the default `4'b1111` they start too.
 2. **CPU0 runs the bootloader**, then writes `START_PC[n]` and sets `CORE_RUN` bit n for each core
    it starts (see Run Control Registers).
@@ -208,14 +216,14 @@ cd iadtm_ip/units/cpu/mips32_1x4/host
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| **mips32_1x4.sv** | Top-level quad-core wrapper with generate loops for core instantiation | ~500 |
+| **mips32_1x4.sv** | Top-level quad-core wrapper with generate loops for core instantiation | ~570 |
 | **ahb_4_to_1_arbiter.sv** | Held round-robin 4-to-1 AHB arbiter (instruction bus) | ~240 |
 | **ahb_n_to_1_arbiter.sv** | The same arbiter for 2-8 masters (packed-array ports); the data bus, with the debug master as master `NUM_CORES` | ~170 |
 | **mips32_1x4_debug.sv** | JTAG debug (`HW-017`): virtual JTAG data register, single-transfer AHB master, per-core hold, fetch-address samples | ~290 |
-| **mips32_1x4_irq_ctrl.sv** | Per-core interrupt routing and IPI registers; taps the data bus after the arbiter | ~180 |
+| **mips32_1x4_irq_ctrl.sv** | Per-core interrupt routing, IPI and run-control registers; taps the data bus after the arbiter | ~240 |
 | **icache_4kb.sv** | Per-core direct-mapped I-cache: tags in M9K, data in four 256 x 32 M9K banks (one per word of a line), valid bits in flip-flops; AHB slave for refills plus a line port that returns a whole line the cycle after a lookup (FEAT-039); snoops every store on the shared data bus | ~300 |
 | **dcache_4kb.sv** | Per-core direct-mapped write-through D-cache: tags and data in M9K, valid bits in flip-flops; no write allocate, 4-beat line fills, byte-lane store merge; stores and uncached requests pass straight to the arbiter; snoops other cores' stores; `ENABLE = 0` builds it as wires | ~330 |
-| **boot_rom_ahb.sv** | AHB-Lite boot ROM (`DEPTH_WORDS` x 32, `$readmemh` image); synchronous read, so it maps to M9K | ~90 |
+| **boot_rom_ahb.sv** | AHB-Lite boot ROM (`DEPTH_WORDS` x 32, `$readmemh` image); synchronous read, so it maps to M9K. Not instantiated by `mips32_1x4`; the board instantiates it | ~90 |
 | **boot_rom.hex** | Stage-0 image, written by the GX150 board's `make bootrom_sync` (generated; not tracked) | — |
 
 ### Host tools (`host/`)
@@ -315,11 +323,10 @@ mips32_1x4 #(
 
 ### FPGA Integration (EP4CGX150)
 
-In `fpga_top_multicore.sv`:
-
-1. Replace single-core `mips32_1` instantiation with `mips32_1x4`
-2. Connect instruction and data buses to the shared SDRAM arbiter (now handles 4 cores instead of 1)
-3. Update boot ROM to support staggered boot (CPU0 releases CPU1-3 after initialization)
+`qmtech_ep4cgx150/hdl/fpga_top.sv` instantiates `mips32_1x4` as `u_cpu` with
+`CORE_RUN_RESET = 4'b0001` and `DEBUG_ENABLE = 1`. Its `i_*` and `d_*` ports go to the board's
+boot ROM (both ports), the APB peripheral window (`d_*`) and the SDRAM sequencer, and core 0
+releases cores 1-3 through run control.
 
 ---
 
@@ -328,8 +335,10 @@ In `fpga_top_multicore.sv`:
 ### Measured EP4CGX150 Resource Utilization
 
 Quartus Prime 18.0 fits of the full EP4CGX150 board design (`EP4CGX150DF27I7`). The 2026-11-08
-fits are of the current RTL (FEAT-015 steps 1-5, FEAT-039 steps 1-4), with the D-caches off
-(the default) and on (`DCACHE_ENABLE = 1` on `u_cpu`), run as separate revisions:
+fits are of the RTL of that date (FEAT-015 steps 1-5, FEAT-039 steps 1-4), with the D-caches off
+(then the default) and on (`DCACHE_ENABLE = 1` on `u_cpu`, the default since 2026-11-21), run as
+separate revisions. Later fits: 111,040 LEs with the D-caches on (2026-11-21 board test),
+104,300 LEs with JTAG debug (2026-12-01) and 113,797 LEs (2026-11-24, `mips32_1` rev 7.21):
 
 | Resource | 2026-11-08, D-caches off | 2026-11-08, D-caches on | 2026-11-07 |
 | --- | --- | --- | --- |
@@ -379,7 +388,7 @@ tags (5,120 bits); each `dcache_4kb` takes the same 5 when enabled.
 
 ### Future Enhancements
 
-FEAT-015 plan (agreed 2026-11-08; steps 1-5 done; the D-caches stay off, `DCACHE_ENABLE = 0`, until the step 8 fit). Write-through L1 D-caches with snoop
+FEAT-015 plan (agreed 2026-11-08; steps 1-6 and the step 8 fit done; the D-caches are on by default since 2026-11-21; step 7 open). Write-through L1 D-caches with snoop
 invalidation: memory is always current and no cache holds dirty data, so coherency only needs
 every store on the shared data bus to invalidate that line in every other cache.
 
@@ -609,9 +618,9 @@ is marked **Complete**; pending gates and the enhancements from
 - Gate 1 — multi-core aggregation (4× `mips32_1` cores + 4→1 AHB arbiter; [Architecture](#architecture)). **Complete.**
 - Gate 2 — per-core instruction-cache subsystem (4 KB I-cache). **Complete** in simulation (block-RAM direct-mapped cache; `make icache_check`, `make icache_core_check`, `make icache_smc_check`); M9K inference confirmed by the 2026-11-07 fit.
 - Gate 3 — reset / boot sequence bring-up ([Boot Sequence](#boot-sequence)). **Complete** (structural).
-- Gate 4 — verification baseline (all four instruction clients serviced; grant/address held through wait states). **Complete** (`make verilator_all`, 2026-08-05).
+- Gate 4 — verification baseline (all four instruction clients serviced; grant/address held through wait states). **Complete** (`make verilator_all`; last run with `mips32_1` rev 7.21, 2026-11-24, 11 checks).
 - Gate 5 — EP4CGX150 synthesis, fit, assembly, and STA closure. **Complete** (100,849 LEs; worst setup +4.709 ns, worst hold +0.087 ns; 2026-11-07).
-- Gate 6 — FPGA bring-up on EP4CGX150 (in progress). **Pending**.
+- Gate 6 — FPGA bring-up on EP4CGX150. **In progress**: stage-0 boots and echoes, and `dctest` and `fetchcpi` pass on the board; Linux has not been booted.
 - Gate 7 — per-core interrupt control and IPIs (`FEAT-003`). **Complete** in simulation (`make irq_ctrl_check`, `make irq_check`); not run on hardware.
 - Gate 8 — JTAG debug (`HW-017`). **Complete** in simulation (`make arbiter_n_check`, `make debug_check`) and in the GX150 fit (2026-12-01: 104,300 LEs, timing met); not run on hardware.
 
@@ -620,8 +629,11 @@ is marked **Complete**; pending gates and the enhancements from
 - Gate 0 — complex top-level and external interface. **Complete.**
 - Gate 1 — multi-core aggregation (4→1 arbiter). **Complete.**
 - Gate 3 — reset / boot sequence (structural). **Complete.**
+- Gate 2 — per-core instruction-cache subsystem. **Complete.**
 - Gate 4 — wrapper-level four-client fairness and wait-state regression. **Complete.**
 - Gate 5 — EP4CGX150 Quartus implementation and timing closure. **Complete.**
+- Gate 7 — per-core interrupt control and IPIs (simulation). **Complete.**
+- Gate 8 — JTAG debug (simulation and fit). **Complete.**
 
 ### Roadmap Ladder
 
@@ -634,6 +646,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-07 | Documentation accuracy pass: the overview, hierarchy and feature table list the per-core D-caches and CP1; the pipeline is IF/ID/RD/EX/WB; the memory map separates the complex's own window from the GX150 system map (16 KB boot ROM at `0x1FC0_0000`, APB slots `0x1000_0000`–`0x1000_01FF`); the reset vector is `0xBFC0_0000`; `boot_rom_ahb` is instantiated by the board, not here; the FPGA integration notes describe `fpga_top.sv` as built; the resource notes and FEAT-015 status follow `DCACHE_ENABLE = 1`; Gate 6 is in progress and Gates 2, 7 and 8 are listed as complete. | Kyle D. Gilsdorf |
 | 2026-12-05 | `cpu/fpu_integration`: per-core FPU chosen (no shared FPU, no arbitration). New parameter `FPU_ENABLE` (default `4'b1111`) passes each core's `mips32_1` `FPU_ENABLE`. New `mips32_1x4_fpu_tb` (`make fpu_check`, 23 checks at `WAITS` 0 and 3) passes; `run_check` passes unchanged. | Kyle D. Gilsdorf |
 | 2026-12-01 | `HW-017`: JTAG debug. New `mips32_1x4_debug` (parameter `DEBUG_ENABLE`, default 0; ports `dbg_*` for a virtual JTAG node): system-bus reads and writes as data-bus master `NUM_CORES`, a per-core debug hold that also stops core 0, and per-core fetch-address samples. The data bus moves to the new `ahb_n_to_1_arbiter`, proved cycle-equivalent to `ahb_4_to_1_arbiter` at four masters (`make arbiter_n_check`); the snoop source widens with it, so every D-cache snoops the debugger's stores. Host tool in `host/`. New `make debug_check` (34 checks at three settings; D- and I-cache snoop mutants caught). The GX150 board enables it (node 0) and its `crt0.S` honours `START_PC[0]`. `irq_check`, `run_check`, `perf_report`/`coh_check`, `verilator_all`, `dcache_core_check`, `icache_core_check`, `icache_smc_check` and `verilator_arbiter_phase_smoke` pass unchanged. GX150 fit (Quartus 18.0): 104,300 LEs (+1,205: debug block 551, data arbiter 728, SLD hub 132), worst setup +5.743 ns, worst hold +0.104 ns, every corner passes. Not yet run on the board. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-044` closed: each core's PRId, Config and Config1 read real values (`mips32_1` README rev 7.18). `mips32_1x4` passes its L1 geometry to the cores' Config1 (`L1_CONFIG1`, D-cache fields 0 while `DCACHE_ENABLE = 0`). Config.K0 = 2 makes kseg0 uncached. Checked on the GX150 by `sw/src/perfcnt.c` P10-P11. | Kyle D. Gilsdorf |
