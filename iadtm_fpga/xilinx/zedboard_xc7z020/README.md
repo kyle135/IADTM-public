@@ -8,8 +8,10 @@ the Zynq processing system (PS) is not instantiated, so the design runs from the
 board's 100 MHz PL oscillator and loads over JTAG without a first-stage boot loader.
 It exercises the LEDs, switches, buttons and VGA port, following the bring-up
 pattern of the [ML505](../ml505_xc5vlx50t/README.md) and
-[Basys 2](../basys2_xc3s100e/README.md) shells. PS integration (DDR3, UART, AXI to
-the PL) is a later gate.
+[Basys 2](../basys2_xc3s100e/README.md) shells. The console builds under this tree
+already use the PS DDR3 from the PL through the HP0 port (`hdl/zedboard_ps7_hp0.sv`,
+initialised by `ps7_init` over xsdb) and the ADAU1761 for sound; the PS's own boot,
+UART and AXI GP0 are Gate 4.
 
 ## Platform Summary
 
@@ -151,10 +153,14 @@ when the design builds and the listed behavior is shown on the board.
 - [ ] **Gate 3 - OLED:** Initialise the 128 x 32 panel over SPI and display text.
 - [ ] **Gate 4 - Processing system:** Add the PS7 (block design or a hand-written
       wrapper), bring up DDR3 and the USB-UART from a first-stage boot loader, and
-      reach a PL register block from the Cortex-A9 over AXI GP0.
+      reach a PL register block from the Cortex-A9 over AXI GP0. Partly done: the PL
+      reaches the DDR3 through HP0 after `ps7_init` over JTAG, on the board in the
+      [PS1](ps1/README.md) build (2026-12-06); no boot loader, UART or GP0 yet.
 - [ ] **Gate 5 - HDMI:** Configure the ADV7511 over I2C and drive 640 x 480 or
       720p video from the PL.
-- [ ] **Gate 6 - Audio:** ADAU1761 I2S output and input through the PL.
+- [ ] **Gate 6 - Audio:** ADAU1761 I2S output and input through the PL. Output is
+      done (the `adau1761` unit, heard on the board with the TG-16, 2026-12-05);
+      input remains.
 - [ ] **Gate 7 - Expansion:** Pmod JA-JD loopback; FMC-LPC as needed.
 
 ## Verification

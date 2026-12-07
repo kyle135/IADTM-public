@@ -14,7 +14,7 @@ Verilator smoke test, SDRAM adapter, APB peripherals, and boot-ROM software.
 | Field | Value |
 | --- | --- |
 | **Status** | Active RTL and simulation target; physical-board verification remains incomplete |
-| **Maturity** | **Synthesized** (Quartus 18.0, 2026-10-24), timing met; the directed simulation boots to the monitor sign-on, but console input does not work yet (`BUG-016`) — see [Recorded Results](#recorded-results) |
+| **Maturity** | **Synthesized** (Quartus 18.0, 2026-10-24), timing met; the directed simulation cold-starts EhBASIC from PS/2 input since the `BUG-016` fix (2026-11-30, not yet rebuilt in Quartus or tried on the board) — see [Recorded Results](#recorded-results) |
 | **Project path** | `iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/` |
 | **Board** | RZRD Cyclone IV starter board V3.0 |
 | **FPGA** | Intel/Altera Cyclone IV E `EP4CE6E22C8N`; Quartus device `EP4CE6E22C8` |
@@ -72,8 +72,8 @@ These are device capacities, not utilization results for the current image.
 - Seven-segment display showing the live 6502 address bus
 - Four debug LEDs for heartbeat, opcode fetch, wait-state, and peripheral access
 - Directed Verilator boot smoke: reset-vector fetch, opcode-fetch LED, EhBASIC
-  UART sign-on, then a PS/2 cold-start attempt checked against the EhBASIC
-  "Memory size" prompt (not reached yet, `BUG-016`)
+  UART sign-on, then a PS/2 cold start checked against the EhBASIC
+  "Memory size" prompt (passes since the `BUG-016` fix)
 
 ### Present but not active in the current image
 
@@ -86,13 +86,11 @@ These are device capacities, not utilization results for the current image.
 
 ### Verification items
 
-- Console input does not work (`BUG-016`). The AHB-to-APB bridge reports
-  `HREADY` high while idle, so the CPU finishes every peripheral access in its
-  first cycle: writes are posted correctly, but each read returns the previous
-  APB transaction's data. The monitor's `ACIAin` therefore sees phantom keys and
-  restarts at `RES_vec`, reprinting the sign-on. Separately, the monitor
-  compares the PS/2 byte against ASCII `C`/`W`, but `apb_ps2` delivers raw
-  scan codes (`C` is `$21`).
+- Console input is fixed in simulation but not confirmed on the board (`BUG-016`).
+  Peripheral accesses now stall the CPU until their own APB transfer completes
+  (`r_apb_busy`, with the core's `RW_DURING_STALL = 1`), and the monitor translates
+  PS/2 scan codes to ASCII (`PS2_xlat`). Rebuild the image in Quartus and type on
+  the board.
 - The P2 Rev A mapping is wrong for this board (`BUG-053`): its FPGA pins 58-83 are the
   on-board SDRAM and 84-87 the LEDs. The module actually reaches the board through the
   OMDAZZ adapter on P1 and P3; green and one 5-bit channel are measured, the rest is open
@@ -162,9 +160,10 @@ combinational to the core, which consumes read data in the same cycle.
 
 SDRAM accesses stall the CPU until the controller responds. Because the core
 hides its write strobe while stalled, each SDRAM access starts as a read, and a
-write is posted after the CPU is released. APB accesses finish in their first
-cycle: writes are posted, but reads return the previous APB transaction's data
-(`BUG-016`).
+write is posted after the CPU is released. APB accesses stall the CPU until the
+bridge completes that access's own transfer (`r_apb_busy`; about 5 CPU cycles), reads
+and writes alike; the core runs with `RW_DURING_STALL = 1` so its R/W output stays
+valid through the stall (`BUG-016`).
 
 ## Address Map
 
@@ -232,9 +231,9 @@ PASS: EhBASIC simulation complete
 ```
 
 Between those lines the bench reports whether the PS/2 cold start reached the
-EhBASIC "Memory size" prompt. With the current image it prints an `INFO: EhBASIC
-cold start not reached` line instead (`BUG-016`); see
-[Recorded Results](#recorded-results).
+EhBASIC "Memory size" prompt. Since the `BUG-016` fix it prints `PASS: EhBASIC cold
+start complete` once the ROM is rebuilt with ca65 (`make -C sw rom`); the
+[Recorded Results](#recorded-results) table predates the fix.
 
 ### Quartus build
 

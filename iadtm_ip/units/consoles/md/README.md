@@ -146,8 +146,8 @@ The Z80 takes the VDP's V-interrupt on `/INT` (mode 1, `$38`).
 | 2 | I/O, pads, interrupts | S | **Done** (2026-12-06) |
 | 3 | Z80 subsystem without sound | M | **Done** (2026-12-06) |
 | 4 | VDP ports, registers, memories, raster timing | M | **Done** (2026-12-06) |
-| 5 | VDP planes, window, scroll, video output | L | Not started |
-| 6 | Sprites, priority, shadow/highlight | L | Not started |
+| 5 | VDP planes, window, scroll, video output | L | **Done** (2026-12-06) |
+| 6 | Sprites, priority, shadow/highlight | L | **Done** (2026-12-06) |
 | 7 | VDP DMA and access-slot timing | L | Not started |
 | 8 | YM2612 and PSG sound | M | Not started |
 | 9 | Cartridge SRAM and compatibility against a reference | M | Not started |
