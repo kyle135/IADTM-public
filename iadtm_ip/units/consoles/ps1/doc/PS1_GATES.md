@@ -1,0 +1,778 @@
+# PlayStation — Gate Definitions
+
+The PS1 core (`FEAT-040`) is built through Gates 0-12, from "the RTL compiles" to
+"indistinguishable from real hardware". Each gate lists its goal, its exit criteria (ticked
+when met), the modules it exercises and the checks that prove it. Don't skip ahead: a gate
+that seems to pass by luck will come back as a regression later. See the
+[hardware description](PS1_HARDWARE.md) for what each block does.
+
+`make sim` runs every check that needs no outside image: `top_lint`, `cpu_smoke`,
+`memory_smoke`, `cpu_trace`, `system_trace` and `ddr_trace`. The trace suites run each
+program on the RTL and on an R3000A reference interpreter
+(`sw/tools/ps1_mips_ref.py`) and require their instruction, register-write and store traces
+to match, with timed devices (timers, GPU, SPU, DMA) stepped to the cycles the RTL records.
+
+| Gate | Goal | Status |
+| --- | --- |--- |
+| [0](#gate-0) | Structural sketch | Done |
+| [1](#gate-1) | CPU instruction correctness | Done |
+| [2](#gate-2) | System bus + memory-mapped boot | Open: needs a BIOS image |
+| [3](#gate-3) | COP0 exceptions & interrupts | Done |
+| [4](#gate-4) | GTE (COP2) bit-exact | Open: needs a GTE conformance ROM |
+| [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing, the BIOS logo |
+| [6](#gate-6) | First sound out | Open: the BIOS startup chime |
+| [7](#gate-7) | Controller I/O | Not started |
+| [8](#gate-8) | CD-ROM via SD card | Not started |
+| [9](#gate-9) | DMA controller | Done (no CD data until Gate 8) |
+| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | Not started |
+| [11](#gate-11) | Conformance test suites, bit-exact | Not started |
+| [12](#gate-12) | Commercial compatibility & cycle accuracy ("perfection") | Not started |
+
+---
+
+<a id="gate-0"></a>
+
+## Gate 0: Structural sketch
+
+Goal: every module in the system has a real port list, and the top level
+wires them into one coherent, lint-clean design.
+
+- [x] `ps1_cpu`, `ps1_cpu_coprocessor_2`, `ps1_gpu`, `ps1_spu`, `ps1_ram`,
+      `ps1_bios`, `ps1_io`, `ps1_cdrom` each compile as standalone modules.
+- [x] `ps1.sv` decodes the real PS1 address map and instantiates every
+      sub-module.
+- [x] `verilator --lint-only` reports zero errors (UNUSED/UNDRIVEN warnings
+      are expected — module bodies are still empty).
+
+Modules: all.
+
+<a id="gate-1"></a>
+
+## Gate 1: CPU instruction correctness
+
+Goal: `ps1_cpu` executes the MIPS I integer instruction set correctly through
+its cache and memory interface.
+
+- [x] A directed `hvl/` ROM smoke verifies arithmetic, logic, fixed and
+      variable shifts, HI/LO multiply, R0 immutability, taken and not-taken
+      branches, and `J`/`JAL`/`JR`/`JALR` control flow through the PS1 adapter.
+      It also verifies `SB`, `LB`, `LBU`, `SH`, and `LHU` byte-lane and
+      sign-extension behavior, each loaded value used two instructions later.
+- [x] Directed coverage of divide, the remaining branch forms, the remaining
+      sub-word forms, and cache/load hazards: `sw/cpu/muldiv.S`, `branch.S`,
+      `memory.S` and `hazards.S` in `make cpu_trace`.
+- [x] R0 immutability and every HI/LO operation (`MULT`, `MULTU`, `DIV`, `DIVU`,
+      `MFHI`, `MFLO`, `MTHI`, `MTLO`), including the R3000A divide-by-zero and
+      `0x80000000 / -1` results.
+- [x] Taken and not-taken branch delay slots plus `J`/`JAL`/`JR`/`JALR` control
+      flow are verified by `make cpu_smoke`.
+- [x] Delay slots of every branch form (`BEQ`, `BNE`, `BLEZ`, `BGTZ`, `BLTZ`,
+      `BGEZ`, `BLTZAL`, `BGEZAL`), and the `BLTZAL`/`BGEZAL` link written whether
+      or not the branch is taken.
+- [x] The instruction trace matches a reference MIPS interpreter
+      instruction-for-instruction: `make cpu_trace` against
+      `sw/tools/ps1_mips_ref.py`.
+- [x] The load delay slot behaves as on the R3000A: the instruction after a load
+      reads the old value (`sw/cpu/load_delay.S`, and 40-80 such reads in each
+      random program). aoR3000 interlocks; `ps1_cpu` turns on its
+      `LOAD_DELAY_SLOT` option.
+
+Modules: `ps1_cpu`.
+
+### Checks
+
+`make cpu_trace` builds `hvl/ps1_cpu_trace_tb.sv` and runs
+`sw/tools/run_cpu_trace.py`. For each program it runs the image on `ps1_cpu`, with
+0 to `CPU_TRACE_WAIT_MAX` (default 3) random wait states on every bus transfer, and
+on `sw/tools/ps1_mips_ref.py`, then compares four streams of events: each
+instruction that leaves aoR3000's execute stage (PC and word), each register-file
+write, each store on the bus (address, byte enables, data), and each exception taken
+(Cause.ExcCode, Cause.BD, EPC, BadVAddr). The register and
+store streams are what make the comparison strict: a wrong value shows up at the
+instruction that produced it, even if nothing reads it again.
+
+- **Reference interpreter.** `ps1_mips_ref.py` is a MIPS I integer interpreter written
+  for this gate, following DuckStation's interpreter (`src/core/cpu_core.cpp`): load
+  delay slots, LWL/LWR forwarding of a pending load, the R3000A divide edge cases,
+  `BLTZAL`/`BGEZAL` linking when not taken, MULT/DIV results available at once (so
+  a later HI/LO write wins), all of kuseg, kseg0 and kseg1 mapped to physical memory
+  with no TLB and no data cache, and the scratchpad and cache-control register inside
+  the CPU, and since Gate 3 COP0 and exceptions. It is not DuckStation itself (that
+  cross-check belongs to Gate 11). It stops on what it does not model: the COP0 debug
+  and TLB registers, undefined GTE opcodes, and the rest of kseg2.
+- **Directed programs** (`sw/cpu/*.S`, built with `MIPS_CROSS`, default
+  `mips-linux-gnu-`; where there is no cross gcc, as on Ubuntu 26.04, which ships only
+  `binutils-mips-linux-gnu`, `run_cpu_trace.py` preprocesses with the host's gcc and
+  assembles and links with `MIPS_CROSS`'s `as` and `ld`): `alu`, `shift`, `muldiv`, `branch`, `memory`, `hazards`,
+  `load_delay`, `hilo_overlap`, `memory_map`. Each
+  checks its own results against values worked out from the R3000A rules and ends
+  by storing a status to the bench's control port at physical `0x1F802100`, so a
+  program has to pass on the reference model and match on the RTL. Breaking the
+  model's DIV-by-zero, `BLTZAL` link or `LWR` merge makes `muldiv`, `branch` or
+  `memory` report the matching check.
+- **Random programs** (`sw/tools/ps1_cpu_random.py`, `CPU_TRACE_SEEDS`, default 1-20,
+  2,000 instructions each). The generator runs the reference model in lockstep, so
+  it knows every operand: `ADD`/`ADDI`/`SUB` appear only where they cannot overflow,
+  and branches are forward with known outcomes (plus the back edge of short counted
+  loops). It seeks out the R3000A's corners: about a quarter of loads have their
+  target read in the delay slot, others have it written or loaded again, and HI/LO
+  writes land while a MULT or DIV is still running. Code alternates between the BIOS
+  (kseg1) and main RAM (kseg0, through aoR3000's instruction cache). Data goes to a
+  kseg0 window, a kseg1 window, a kuseg or kseg1 alias of the kseg0 window, and the
+  scratchpad, and a few accesses use the cache-control register. `--no-hazards`
+  restores the interlock-safe programs of the first version.
+- **Results.** All 29 programs match. A wider run also matched: seeds
+  1-200 at 0, 3 and 8 maximum wait states (600 programs), and 20 programs of 20,000
+  generated instructions each. Flipping one register value, dropping one register
+  write, changing one store's byte enables or one instruction word, or removing the
+  end-of-test store in an RTL trace each fails the comparison.
+
+<a id="gate-2"></a>
+
+## Gate 2: System bus + memory-mapped boot
+
+Goal: the CPU can fetch and execute real code out of `ps1_ram`/`ps1_bios`
+over the shared system bus.
+
+- [x] The wrapper explicitly adopts the MIPS reset-vector contract: the CPU
+      fetches from virtual `0xBFC00000`, mapped to physical `0x1FC00000`, and
+      BIOS decode is anchored at that physical reset window.
+- [ ] `ps1_bios` holds a real BIOS image at the physical reset window.
+- [x] Load/store byte-enables (`LB`/`LH`/`LW`/`SB`/`SH`/`SW`) round-trip
+      correctly through `ps1_ram`: `make system_trace` runs every load and store
+      form through `ps1.sv` and `ps1_ram`, and a lane bug in `ps1_ram` fails it.
+- [x] Main RAM repeats four times through the first 8 MB, and every access gets an
+      acknowledgement: `ps1.sv` decodes RAM up to `0x007FFFFF`, and an open-bus
+      responder answers addresses no slave decodes and writes to the BIOS (reads
+      `0xFFFFFFFF`, writes dropped). The PS1 raises a bus error for some of these regions (Gate 3).
+- [x] The GPU, SPU, controller I/O and CD-ROM stubs answer their registers
+      (`BUG-047`): each acknowledges every access a cycle later,
+      reads 0, drops writes and holds its outputs inactive, interrupt lines low. Their status bits come
+      with Gates 5-8; see [Peripheral registers](PS1_HARDWARE.md#6-peripheral-registers).
+- [x] Scratchpad reads/writes (internal to `ps1_cpu`) never appear on the
+      external bus: `ps1_cpu` serves physical `0x1F800000`-`0x1F8003FF` from its
+      own 1 KB block RAM (`sw/cpu/memory_map.S`; the trace bench reports any bus
+      access there).
+- [x] Data accesses are never cached: aoR3000's `DATA_CACHE_ENABLE=0`
+      (`memory_map.S`: a kseg1 store is visible through kseg0 at once).
+- [x] kuseg and kseg2 addresses are not translated: aoR3000's `TLB_ENABLE=0`, so the
+      BIOS's kuseg I/O addresses (`0x1F801xxx`) map straight through. The kseg2
+      cache-control register at `0xFFFE0130` lives in aoR3000 (`CACHE_CONTROL`).
+- [x] The BIOS's instruction-cache flush works: with `SR.IsC` set and the
+      cache-control register's tag-test bit set, a store invalidates the line it
+      addresses and reaches no memory; bit 11 enables the cache; a write to the
+      register takes effect for the next instruction, even with `SR.IsC` set
+      (`sw/cpu/icache.S`; see [Instruction cache](PS1_HARDWARE.md#instruction-cache)).
+- [x] The root counters at `0x1F801100` count, reset at their targets, raise
+      IRQ4-6 and synchronize to the blanking signals (`hdl/ps1_timers.sv`,
+      `sw/cpu/timers.S`); they
+      count the GPU's video timing (`sw/cpu/gpu_timing.S`). See
+      [Root counters](PS1_HARDWARE.md#7-root-counters-ps1_timers).
+- [x] `o_bus_ack` wait-stating is honored — a slave holding ack low stalls
+      the CPU correctly; `make cpu_trace` runs every program with random wait
+      states.
+
+Modules: `ps1_cpu`, `ps1_ram`, `ps1_bios`, `ps1_timers`.
+
+### Checks
+
+The BIOS flushes the cache by setting `SR.IsC` and the register's tag-test bit (2) and
+storing to every line's address: each such store invalidates its line and changes no
+memory. aoR3000's `CACHE_CONTROL` option provides this (see its
+[README](../../../cpu/aor3000/README.md#ps1-options)); the reference interpreter models a 4
+KB cache of 16-byte lines that fills only the word fetched, so it predicts a stale hit
+only for code that has run.
+
+`sw/cpu/icache.S` runs a two-line routine from kseg0 and changes it in memory between
+calls: the cached copy keeps running; after a BIOS-style flush, with the register written
+while isolated, the new code runs and the RAM under the flush loop is unchanged; after
+invalidating only the second line, through the address of its third word, a call into
+the middle of that line and a call from the top see that line fresh and the first line
+stale; with the cache off, memory runs. Taking out the invalidation, invalidating one
+word instead of the line, or ignoring the enable bit each fails it. Writing the register
+through the bus (several cycles late) failed it until the register moved into aoR3000.
+
+`make system_trace` builds `hvl/ps1_trace_tb.sv`, which instantiates the `ps1` top
+level, and runs the Gate 1 programs on it with the same reference comparison
+(`CPU_TRACE_TESTS`, and `SYSTEM_TRACE_SEEDS`, default 1-10). Each program reaches
+`ps1_bios` through `BIOS_FILE`, the path a board wrapper uses: the runner copies the
+image to `ps1_trace_bios.hex` in a per-program directory and starts the simulator
+there. Main RAM images are loaded into `ps1_ram`'s byte lanes before reset, and the
+bench's control port at `0x1F802100` is answered by the open-bus responder. Both
+benches share `hvl/ps1_cpu_trace_monitor.sv`, which writes the trace and reports
+exceptions, accesses outside RAM, the BIOS, the interrupt controller, the peripheral
+windows and the bench ports, and timeouts.
+`ps1_ram` and `ps1_bios` acknowledge in one cycle, so this bench has no random wait
+states; `cpu_trace` covers those. all 19 programs match; with
+`ps1_ram`'s lane-2 write enable taken from lane 1, `memory` and five of five random
+programs fail.
+
+`make ddr_trace` (in `make sim`) builds `ps1_trace_tb` with `+define+PS1_DDR`: `ps1_ddr`
+in front of `hvl/ps1_axi_mem_model.sv`, an AXI memory that waits a random 0-12 cycles
+at every handshake, preloaded with the BIOS and RAM images. It runs the directed
+programs except `timers` and `gpu_timing` (their self-checks count timer ticks against
+spin loops sized for fast memory, and here every uncached BIOS fetch goes to the DDR)
+and five random and two GTE programs, with the reference comparison, and stops on an AXI
+error or an SPU frame overrun. Two broken `ps1_ddr` variants fail it: a cache hit
+without the tag compare (`spu`) and a CPU write strobed into the wrong half of the beat
+(`memory`).
+
+The reference interpreter models the same registers, and `ps1_cpu_trace_tb` now
+instantiates `ps1_spu` and `ps1_cdrom` as the top level does.
+
+`sw/cpu/peripherals.S` makes the writes a BIOS makes early on to the GPU and the
+controller ports (GP1 reset and display off, JOY_CTRL and SIO1 resets), then loads
+every access size from the first and last register of each window through kseg1,
+kuseg and kseg0, from registers preset to all ones, and checks each reads 0. On the
+stubs as they were before BUG-047, the system bench stalled at its first GPU store
+(12 instructions in, 2,000,000 cycles). The trace benches force the interrupt
+controller's source lines, so they cannot see the peripherals' interrupt outputs;
+`make top_lint`, first in `make sim`, treats any undriven signal under the top as an
+error, and failed with 38 of them on the old stubs.
+
+`sw/cpu/cdrom_spu.S` reaches each SPU and CD-ROM register through the lanes it lives in:
+halfwords at +0 and +2, word and byte writes, SPUSTAT following SPUCNT and ignoring
+writes (alone and as the +2 half of a word write), both ends of the SPU window; the
+CD-ROM's status, all four index banks at offsets 1-3, the interrupt enable and its
+mirror, the parameter FIFO at 1, 15, 16 and 17 bytes and its reset, word and halfword
+reads, and a word write whose lane 2 uses the index from before lane 0 changed it.
+With `ps1.sv`'s old SPU or CD-ROM adaptation restored the system bench fails it, as do
+6 of 7 broken register variants (index taken from the same access, full a byte early,
+bits 5-7 clear, index 2 reading the flags, the whole of SPUCNT in SPUSTAT, a byte write
+landing in both bytes); the seventh (SPUSTAT's own storage written) is equivalent, since
+SPUSTAT reads from SPUCNT's copy.
+
+Both trace benches can take the timers' three inputs over from a port at `0x1F802108`: a
+word store with bit 3 set drives hblank (bit 0), vblank (bit 1) and the dot clock (bit 2),
+and bit 3 clear hands them back;
+
+What a counter reads depends on the cycle, which an instruction-level model cannot
+know, so the trace monitor writes the cycle of each access to the counters, the
+interrupt controller and the port (`T` records) and of each interrupt taken (`Q`
+records). `ps1_mips_ref.py` steps its own model of the counters edge by edge to those
+cycles, so every count, mode and I_STAT value read is checked exactly, wait states
+included. `sw/cpu/timers.S` covers the reset state, holds, ZRET periods (24 reads in a
+row at target 5), pulse, toggle, one-shot and repeat interrupts, FFFFh and target
+FFFFh, a count written above the target, the /8 prescaler, every sync mode, both
+external clocks, a timer interrupt taken by the CPU, access widths, and sweeps that
+read the mode as the count reaches FFFFh and acknowledge I_STAT across 31- and
+37-cycle pulse periods. It passes on both benches and at 0, 3 and 7 maximum wait
+states. Of 22 broken variants (no hold after a write or at the target, ZRET ignored, the
+FFFFh event a cycle early, no read clear, toggle or one-shot ignored, target 0 on a mode
+write, the /8 phase or enable, sync modes 0, 1, 3 and timer 2's, level-counted dot
+clock, byte lanes, upper-lane writes, ZRET at FFFFh, bit 10 in pulse mode, and
+`ps1_irq` committing twice), 21 fail it; the 22nd (capturing read data on the second
+cycle) is equivalent, since the CPU takes the first cycle's value. Vivado synthesizes
+`ps1_timers` (`xc7a35t`) to 167 flip-flops, 313 LUTs (111 LUT6) and 18 CARRY4.
+
+<a id="gate-3"></a>
+
+## Gate 3: COP0 exceptions & interrupts
+
+Goal: the exception/interrupt pipeline the BIOS relies on for nearly
+everything (syscalls, IRQs, address errors) works.
+
+- [x] COP0 register set (SR, CAUSE, EPC, BadVAddr) implemented with correct
+      field semantics, plus PRId 2 and the MFC0 delay slot (`sw/cpu/cop0.S`). Four
+      upstream aoR3000 departures from the R3000 are fixed (see
+      [Gate 3 programs](#gate-3)).
+- [x] Hardware interrupts (the top-level `i_irq` OR) trap through the
+      general exception vector and return correctly via `RFE`
+      (`sw/cpu/interrupts.S`, and 9-19 interrupts in every random program).
+- [x] `SYSCALL`/`BREAK`/reserved-instruction traps work — the BIOS uses
+      `SYSCALL` for its A/B/C function tables. So do Coprocessor Unusable,
+      overflow and address errors, in and out of delay slots, in user mode, and with
+      `SR.BEV` clear (`sw/cpu/exceptions.S`).
+- [x] The interrupt controller (`I_STAT`/`I_MASK` at `0x1F801070`) drives `i_irq`:
+      `hdl/ps1_irq.sv` latches each source's rising edge in `I_STAT`, acknowledges
+      on a written 0 bit, and drives the CPU through `I_MASK`
+      (`sw/cpu/irq_controller.S`). The timers drive bits 4-6 ([Root counters](PS1_HARDWARE.md#7-root-counters-ps1_timers)); VBLANK since Gate 5, DMA (IRQ3) since Gate 9;
+      lightpen has no source yet and is tied low.
+
+Modules: `ps1_cpu`, `ps1_irq`.
+
+### Checks
+
+`make cpu_trace` and `make system_trace` run three more directed programs, which share
+an exception handler at `0xBFC00180` (`sw/cpu/ps1_cpu_exc.inc`) that logs Cause, EPC,
+BadVAddr, SR and a count:
+
+- `cop0`: PRId, the SR and Cause write masks, read-only EPC and BadVAddr, and the MFC0
+  delay slot.
+- `exceptions`: SYSCALL, BREAK, RI, CpU for COP1-COP3 (with Cause.CE), overflow on ADD,
+  ADDI and SUB, AdEL and AdES with BadVAddr, a misaligned jump target, exceptions in the
+  delay slots of taken and not-taken branches, J and JR (Cause.BD, EPC = the branch),
+  the KU/IE stack pushed on entry and popped by `RFE`, the `0x80000080` vector with
+  `SR.BEV` clear, and user mode (kernel addresses, COP0 and a fetch from kseg1 all
+  fault).
+- `interrupts`: software interrupts IP0 and IP1 and the external line IP2, each held
+  off by `SR.IEc` and its `SR.IM` bit and taken once both allow it.
+- `irq_controller`: `I_MASK` keeps bits 0-10; an `I_STAT` bit is set by a rising
+  source edge, holds when the source falls, is not set again by a source that stays
+  high, and clears on a written 0; byte and halfword writes leave the other lanes; a
+  masked bit interrupts once unmasked, and only enabled sources raise IP2.
+
+Both benches put the same interrupt controller (`ps1_irq`) in front of the CPU, so
+both run the same programs: a word store to a port at `0x1F802104` drives its eleven
+source lines (bits 10:0); the system bench forces them over the peripherals' lines.
+Putting a level-triggered `I_STAT`, ignored byte enables or an unmasked output into
+`ps1_irq` each fails `irq_controller`. When an interrupt is taken is a matter
+of timing, which an instruction-level model cannot predict, so the runner replays it:
+the RTL runs first, and the reference model takes each interrupt at the same
+instruction, checks that it was pending and enabled there, and counts how many
+instructions late the RTL was (at most 6 in the random programs). Every random program
+now also raises the line at random points, with a handler that lowers it; across 600
+random programs, 9,196 interrupts landed in load delay slots (2,938), branch delay
+slots (711), right after a branch's delay slot (963) and right after a MULT or DIV
+(213), and all matched. An interrupt between a load and its delay-slot instruction lets
+the load land first, so the generator keeps any value that depends on that out of
+branch decisions and possible overflow traps.
+
+<a id="gate-4"></a>
+
+## Gate 4: GTE (COP2) bit-exact
+
+Goal: every GTE instruction produces bit-identical results to real
+hardware, including its documented overflow/saturation quirks.
+
+- [x] All data/control registers (32 + 32) implemented per the COP2
+      register map, with the CPU's COP2 transfers (MFC2, CFC2, MTC2, CTC2, LWC2,
+      SWC2) reaching them (`sw/cpu/gte_regs.S`; see [GTE registers](PS1_HARDWARE.md#gte-registers)).
+- [x] RTPS/RTPT, NCLIP, AVSZ3/4, and the rest of the GTE opcode set
+      implemented: all 22 commands, MVMVA's bugged cv=2 translation included
+      (`sw/cpu/gte_cmds.S`, `sw/cpu/gte_colour.S`; see [GTE commands](PS1_HARDWARE.md#gte-commands)).
+      Bit-exactness is settled by the conformance ROM below.
+- [ ] Passes a GTE conformance test ROM (e.g. Amidog's PSX GTE test)
+      bit-exact.
+
+Modules: `ps1_cpu_coprocessor_2`.
+
+### Checks
+
+Vivado maps the register file to 1,907 flip-flops on an Artix-7.
+
+`sw/cpu/gte_regs.S` writes and reads back registers of every kind, the SXY FIFO,
+IRGB and ORGB with saturation, six LZCS values, FLAG's mask and error bit, the MFC2 and
+CFC2 delay slots, LWC2 and SWC2 through the same rules, and the misaligned and CU2-clear
+cases of LWC2 and SWC2. Random programs move random values through every GTE register.
+An H stored unsigned, no SXYP push, the wrong FLAG summary bits, unsaturated ORGB, or
+MFC2 without a delay slot each fails `gte_regs`; the last two also fail random programs.
+
+Vivado maps the GTE to 53 DSP48 slices, 2,056 flip-flops and 1,574 LUT6 on an Artix-7
+(timing not checked; the division chains three multipliers in a cycle).
+
+`sw/cpu/gte_cmds.S` checks geometry cases with results worked out by hand (an identity
+rotation, a point at depth 0x400 with H = 0x200, a right triangle, Z averages,
+saturating squares, a cross product, a MAC1 overflow, a divide overflow, and MVMVA's
+cv=2 with flags from its discarded part). `sw/cpu/gte_colour.S` does the same for the
+fourteen colour commands. Its light matrix halves and its colour matrix is the
+identity, so swapping them shows. It covers lighting with BK, colour times IR, depth
+cueing halfway to FC, DPCS with lm set, DPCT's walk through the FIFO, GPF and GPL,
+colour saturation at both ends, a MAC of -1, and a MAC1 overflow in the depth cue. Both
+programs read each result straight after its command, so every read waits out the busy
+time. GTE-mode random programs (`CPU_TRACE_GTE_SEEDS`, default 1-10;
+`SYSTEM_TRACE_GTE_SEEDS`, 1-5) load plausible or fully random values (colour-sized IR,
+IR0, BK and FC half the time), run any of the 22 commands with random fields, and read
+every result, the colour FIFO and FLAG back. Across 40 of them every colour command
+produced both in-range and saturated colours, and every FLAG bit came up.
+
+Each of these broken variants fails `gte_cmds` or `gte_colour` (the colour and cv=2 ones
+also fail some of 20 random GTE programs):
+
+- geometry: no 44-bit wrap between steps, RTPS's IR3 flagged the ordinary way, an ideal
+  division in place of UNR, SX saturating one value early, OTZ from the 32-bit MAC0, or
+  aoR3000 ignoring `cop2_busy` (these six predate `gte_colour`);
+- colour: lm in the depth cue's first half, MAC / 16 for the FIFO, DPCT reading RGBC,
+  CODE from the old RGB2, the light matrix in place of the colour matrix, a FIFO that
+  does not shift RGB0, GPL without its shift, no `<< 4` on colour times IR, the colour
+  flags reversed, the depth cue's second half recomputing its start, NCT doing one
+  vertex, or RGBC's bytes sign-extended;
+- cv=2: FC added normally, no IR flag from the discarded part, or the first product
+  kept.
+
+these matched too, with all 22 commands in the mix: 300 GTE programs on
+`ps1_cpu` (100 each with up to 0, 3 and 7 wait states), 10 of 20,000 instructions, and
+50 on the `ps1` top. Before cv=2 went in, 240 more GTE programs on `ps1_cpu`, 50 on the
+`ps1` top and 100 constrained-random ones matched.
+
+Random programs with interrupts do not issue GTE commands yet: on the hardware an
+interrupt can land on a command, which then runs while EPC points at it and the BIOS
+handler skips it; here the command is killed and runs again after `RFE`. Settling that
+belongs with BIOS bring-up.
+
+<a id="gate-5"></a>
+
+## Gate 5: First pixel out
+
+Goal: `ps1_gpu` accepts GP0/GP1 commands and produces a stable video
+signal.
+
+- [x] GP0 command decode for at least flat-shaded polygons/rectangles and
+      VRAM fill; every drawing command now works. VRAM fill, CPU-to-VRAM, VRAM-to-CPU and VRAM-to-VRAM copy work
+      through a 16-word command FIFO (`sw/cpu/vram.S`), and so do flat
+      rectangles with the draw offset, drawing area, mask bits and
+      semi-transparency (`sw/cpu/rect.S`), and flat triangles and quads
+      (`sw/cpu/tri.S`, `sw/cpu/tri_random.S`) and Gouraud-shaded ones
+      with dithering (`sw/cpu/shade.S`, `sw/cpu/shade_random.S`);
+      and textured rectangles (`sw/cpu/texrect.S`) and textured
+      triangles and quads, flat or shaded (`sw/cpu/texpoly.S`,
+      `sw/cpu/texpoly_random.S`) and lines and polylines, flat or
+      shaded (`sw/cpu/lines.S`, `sw/cpu/lines_random.S`). See
+      [VRAM and transfers](PS1_HARDWARE.md#vram-and-transfers), [Flat rectangles](PS1_HARDWARE.md#flat-rectangles),
+      [Flat triangles](PS1_HARDWARE.md#flat-triangles), [Gouraud shading](PS1_HARDWARE.md#gouraud-shading),
+      [Textured rectangles](PS1_HARDWARE.md#textured-rectangles),
+      [Textured polygons](PS1_HARDWARE.md#textured-polygons) and [Lines](PS1_HARDWARE.md#lines).
+- [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
+      display-enable bits). The display-enable, interlace-field and odd-line bits
+      do, and the ready bits follow the FIFO and the executor
+     ; drawing will add to how long the GPU stays busy.
+- [x] The video timing (NTSC and PAL lines and frames, interlaced fields, hblank,
+      vblank from GP1(07h), the dot clock by width) drives VBLANK (IRQ0) and the
+      timers, and GP1 display control, the GP0 rendering attributes and GPU info
+      behave as on a v2 GPU (`sw/cpu/gpu.S`, `sw/cpu/gpu_timing.S`). See
+      [Display control and video timing](PS1_HARDWARE.md#display-control-and-video-timing).
+- [x] `o_vga_hsync`/`vsync`/`r`/`g`/`b` produce a locked, correctly-timed
+      picture on real VGA hardware: the ZedBoard GPU demo's scene on a monitor,
+      matching the reference model's picture (see
+      [VGA scan-out](PS1_HARDWARE.md#vga-scan-out)).
+- [ ] The BIOS boot logo renders correctly — the traditional first visual
+      milestone for any PS1 reimplementation.
+
+Modules: `ps1_gpu`.
+
+### Checks
+
+Both trace benches instantiate `ps1_gpu`, and the trace monitor timestamps GPU accesses
+like the timers'; the reference interpreter steps its own model of the GPU's timing
+together with its timers, so every GPUSTAT, GPUREAD and timer value read is checked
+exactly. `sw/cpu/gpu.S` checks the registers: power-up and GP1(00h) values, the E1h and
+E6h bits in GPUSTAT, GPU info for every index and every command 10h-1Fh, the display mode
+bits, display enable, DMA direction and request, the GPU interrupt in GPUSTAT and I_STAT,
+and that GP1(05h)-(07h), (09h), unused GP1 commands and an unused GP0 word leave GPUSTAT
+alone. `sw/cpu/gpu_timing.S` (about two frames, 1.2 million cycles) checks bit 31
+alternating by line, timer 1 counting hblanks and timer 0 dots at every width, timer 0
+synchronized to hblank, a VBLANK interrupt taken by the CPU at a shortened Y2, timer 1
+counting only in vblank, the interlace field changing at the frame wrap, bit 31 as the
+field in 480i, Y1 = Y2, the odd field's missing line, and PAL lines read through timer 0
+zeroed at each hblank. Both pass on both benches and at 0, 3 and 7 maximum wait states.
+All 18 broken variants (one tick per clock, NTSC lines of 3412 ticks or frames of 262
+lines, hblank a tick short, Y1 winning a tie, bit 31 set in vblank, bit 13 not forced,
+equal or unchanging fields, 320 pixels at /7, GPUREAD cleared by reset, index 6 changing
+it, no DMA request for CPU-to-GP0, the dot not restarted, E1h bit 12 in GPUSTAT 15, PAL
+lines of NTSC length, 11h not GPU info, timing from line 0) fail one of them. Vivado
+synthesizes `ps1_gpu` (`xc7a35t`) to 232 flip-flops, 267 LUTs (52 LUT6) and 23 CARRY4 with
+no critical warnings; it trims the display start X, horizontal range and VRAM-size
+registers until scan-out uses them.
+
+`sw/cpu/vram.S` writes a 4 x 2 block and reads it back (GPUSTAT bit 27 while sending
+and after), an odd width each way, a fill (rounding, colour, the pixels either side),
+a copy with the mask bit set, a transfer that wraps around VRAM, a transfer stopped by
+GP1(01h), and a FIFO overrun during a long fill (bits 25 and 28 clear, the 16th word
+kept). It passes on both benches. Of 14 broken variants (fill x or width not rounded,
+colour channels swapped, an odd width's extra pixel written, no mask bit, a 15-word
+FIFO, no GPUREAD wait, the two pixels swapped, GP1(01h) ignored, ready for DMA while
+busy, bit 27 only between reads, a one-row fill, copy source and destination swapped,
+idle with words in the FIFO), 13 fail it. The 14th cannot be seen from the CPU: an idle
+executor empties the FIFO on the very next cycle. Vivado synthesizes `ps1_gpu` with its
+VRAM for the `xcku035` to 240 RAMB36 (VRAM, parity bits included), 980 flip-flops (512
+of them the FIFO), 1,840 LUTs and one DSP (the transfer size), with no critical warnings.
+
+`sw/cpu/rect.S` checks a variable rectangle and its neighbours, the three fixed sizes,
+the draw offset, a rectangle starting left of x = 0, clipping to a small drawing area
+on all four sides, setting and honouring mask bits, all four blend modes against
+hand-worked values, a zero size, a long rectangle keeping the GPU busy, and the
+parameter words of a triangle, a shaded textured quad, a textured rectangle, a line and
+both kinds of polyline (any word taken as a command would draw a stray dot). It passes
+on both benches. All 17 broken variants (no offset, the y offset from x, an unsigned
+x, an exclusive or missing drawing-area edge, wrong fixed sizes, no mask check, no
+semi-transparency, each blend mode wrong, short polygon or textured-rectangle
+parameter counts, a terminator accepted in any slot, ready for DMA while drawing) fail
+it.
+
+The reference interpreter computes each row's span from exact fractions rather than
+from edge walkers, so it checks the RTL against the rule, not against itself.
+`sw/cpu/tri.S` checks hand-worked rows (top inclusive, bottom and right exclusive), the
+same triangle in all six vertex orders (compared word for word), a quad drawn
+additively over grey where every pixel must be grey plus red exactly once (no gap or
+overlap on the diagonal), culling at 1024 and 512 against drawing at 1023 and 511,
+a collinear triangle, the offset with drawing-area clipping, and the mask check.
+`sw/cpu/tri_random.S` draws 48 random triangles (an LFSR, vertices from 16 pixels
+outside to 16 beyond a clipped 32 x 32 area, random colours and semi-transparency) and
+reads every pixel back: about a fifth of the 24,576 words read are drawn pixels, and
+all match. Both pass on both benches. Of 13 broken variants (bottom row drawn, long
+edge rounded down, right edge inclusive, no width cull, culling at 1023 or 513, the
+flat-top side flipped, a late remainder carry, truncating division, the quad's second
+half from the wrong vertices, an incomplete sort, no y offset, no row clip), 12 fail;
+the late carry is equivalent, since a remainder equal to dy rounds up to the same pixel
+and steps on identically.
+
+The reference interpreter evaluates the closed form at every pixel. `sw/cpu/shade.S`
+checks a red ramp of 4 per pixel by hand, the dither pattern of a uniform quad against the
+matrix and the same quad undithered, dither clamping at 0 and 255, a four-colour
+semi-transparent quad, and tall triangles and a quad where two vertices tie for the origin
+(the other choice moves the result by the truncation error times their distance, so they
+are 300 rows apart). `sw/cpu/shade_random.S` draws 48 random shaded triangles with random
+colours, dithering on every other one, and compares every pixel. Both pass on both
+benches. All 12 broken variants (no half bias, dither axes swapped, dithering always on,
+no clamp at 0, steps shifted by 11, floor division, the origin always v0, a strict tie
+test, the old quad split, no per-pixel step, NY's sign, the flat colour) fail them; the
+tie and quad-split variants were caught only once the tied vertices were far apart.
+
+`sw/cpu/texrect.S` checks, against hand-worked values, 15-bit, 4-bit and 8-bit texels with
+a transparent one, modulation clamping one channel and halving another, the window, the x
+flip, a rectangle clipped on the left, semi- transparency only for texels with bit 15, the
+stale CLUT and its reload after GP0 01h, and the mask bit on a 16 x 16 rectangle. It
+passes on both benches, and all 13 broken variants (window or flip ignored, transparent
+texels drawn, blending every texel, a shift of 6, raw modulated, the CLUT reloaded every
+time or kept past GP0 01h, the 8-bit byte or 4-bit nibble order swapped, clipping not
+moving the texture, bit 15 cleared on blending, the CLUT x not scaled) fail it.
+
+`sw/cpu/texpoly.S` checks against hand-worked values: a raw 15-bit triangle with E1h's
+flip, dither and another page set (u follows x, not flipped or dithered, and GPUSTAT shows
+the new page with the dither bit kept, while a rectangle afterwards still flips); a 4-bit
+CLUT triangle; modulation by 808080h with and without dithering; shaded modulation of a
+red ramp; an 8-bit CLUT triangle; an 8 x 8 raw quad across its two triangles; a shaded raw
+semi-transparent quad (12 words) whose page word sets the blend mode; and the window.
+`sw/cpu/texpoly_random.S` draws 48 random textured primitives (every command 24h-3Fh with
+the texture bit, random colour mode and blend mode, random colours, UVs and vertices
+clipped by the drawing area, dithering on every other one) over random texels and a random
+CLUT and compares every pixel. Both pass on both benches. All 10 broken variants (no half
+bias on U and V, flips applied to polygons, no dithering of textured polygons, the
+modulated value shifted by 7 before the dither, the page not taken from the second UV
+word, the CLUT taken from it, the wrong dy gradient for U and V, the command's colour on a
+shaded polygon, U and V not stepped per pixel, the window ignored) fail one of them, and 8
+fail `texpoly.S`.
+
+The reference interpreter computes the same in 64-bit integers. `sw/cpu/lines.S` checks
+against hand-worked values: both ends of a horizontal line, the swap, a 45-degree
+diagonal, slope 1/2 down and up (the dy < 0 bias moves the up line's second pixel a row),
+a shaded ramp, a dithered flat line, a semi-transparent line, a polyline followed by a
+one-pixel line, a shaded polyline whose vertical segment swaps, |dx| = 1024 culled and
+1023 drawn, clipping to the drawing area, and a vertical shaded line whose swap changes a
+truncated colour. `sw/cpu/lines_random.S` draws 48 random lines and polylines (every
+command 40h-5Fh, two to five vertices, random blend mode and colours, dithering on every
+other one) and compares every pixel. Both pass on both benches. Of 11 broken variants (no
+x bias, the y bias always or never, no swap, swapping only when x0 > x1, colour steps
+rounded like x and y, x and y steps truncated, k pixels instead of k + 1, flat lines
+undithered, culling only above 1024, no colour half bias), 10 fail them; the eleventh
+cannot draw differently, because k is held in 10 bits and a 1024-wide segment would wrap
+to a single pixel outside the drawing area.
+
+Its `make sim` captures one VGA frame from the RTL and compares all 307,200 pixels with
+the picture the reference model's GPU draws from the same ROM; they match. The trace
+benches clock `i_vclk` from the system clock;
+
+<a id="gate-6"></a>
+
+## Gate 6: First sound out
+
+Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
+does.
+
+- [x] Voice ADSR envelope and ADPCM decode implemented for at least one
+      channel: all 24 voices, with interpolation, volumes, noise and pitch
+      modulation (see [SPU voices](PS1_HARDWARE.md#spu-voices)).
+- [x] The private 512 KB sound RAM read/write path is correct: written through
+      1DA6h/1DA8h, read by the voices, written by the capture buffers, written and
+      read by DMA channel 4).
+- [x] Reverb and the sound RAM interrupt (SPU DMA is done): see
+      [Reverb and the interrupt](PS1_HARDWARE.md#reverb-and-the-interrupt).
+- [ ] The BIOS startup chime plays correctly on `o_aud_l`/`o_aud_r`.
+
+Modules: `ps1_spu`, `ps1_spu_ram`.
+
+### Checks
+
+The trace benches log each sample as an `A` record, and the reference interpreter
+(`Spu` in `sw/tools/ps1_mips_ref.py`, stepped with the other timed devices) must make
+the same samples up to the end-of-test store; SPU accesses are timed (`T`). Every
+program now checks the audio, silence included. `sw/cpu/spu.S` fills sound RAM with
+five blocks (filters 0-4, shifts 0, 2, 4, 9 and 13, loop start, end with and without
+repeat) and plays four voices: an exponential attack with decay and decreasing
+sustain, a swept volume, pitch modulation and noise; then key off, a pitch above
+3FFFh, direct ADSR-volume and repeat-address writes, a main volume sweep, a second key
+on and SPUCNT bit 15 cleared, reading the live registers on the way.
+`sw/cpu/spu_random.S` writes 32 random blocks and runs 16 rounds of eight voices with
+random registers, mute, key on and off sets and waits. In `make sim` they compare 453
+and 1,821 samples on the CPU bench (with wait states) and 324 and 1,304 on the system
+bench. All 18 broken variants fail them: shift 13 not taken as 9, a wrong filter coefficient, two
+Gaussian weights swapped, a 3-frame key-on delay, no ENDX at a loop end, loop starts
+ignored, a step limit of 4000h, pitch modulation ignored, no exponential slowdown
+above 6000h, decay to sustain level x 800h, volume sweeps never ticking, mute
+ignored, key on every frame, key off ignored, the noise feedback without its xor, an
+end without repeat leaving the voice on, decoding one sample short, and an ADSR write
+keeping the envelope counter.
+
+`sw/cpu/spu_reverb.S` sets every reverb register for a 256-halfword buffer, so the
+buffer address wraps every 512 frames. Its offsets leave a read between each write and
+the next write below it, so each value written is read before it is covered and both
+inputs reach the output. (A first layout let the left side's writes be covered
+unread, which hid a broken mute.) It uses a negative vRIN and one m register of 0,
+whose "- 2" wraps below the buffer's start. It plays two voices into the reverb and
+one dry, then a key off, the master enable off, the voices muted and an ESA write that
+moves the buffer; every audio sample is compared. Its interrupt checks cover:
+- a capture write, not counted with RAM_CTRL 0, then counted, in the odd 8-byte half
+  of a 16-byte block;
+- a 1DA8h write;
+- a voice's block;
+- the reverb buffer;
+- the acknowledge;
+- SPUCNT bit 6 without bit 15.
+
+`sw/cpu/dma.S` checks a DMA write and a DMA read that hit the address.
+
+<a id="gate-7"></a>
+
+## Gate 7: Controller I/O
+
+Goal: a real or emulated digital pad enumerates through `ps1_io`.
+
+- [ ] The SIO0 transfer protocol (attention, 8-bit shift, ack handshake)
+      matches spec timing.
+- [ ] The BIOS controller-scan routine reports the expected digital-pad ID.
+- [ ] Memory-card presence/absence is reported correctly (card emulation
+      itself can land in a later gate).
+
+Modules: `ps1_io`.
+
+<a id="gate-8"></a>
+
+## Gate 8: CD-ROM via SD card
+
+Goal: `ps1_cdrom` makes an SD-hosted disc image indistinguishable from a
+real disc to BIOS/game code.
+
+- [ ] The SD card SPI init sequence (CMD0/CMD8/ACMD41/CMD58) brings the
+      card into data-transfer mode.
+- [ ] Raw sector reads (2352-byte or 2048-byte, matching the image's sector
+      size) are exposed through the INDEX-multiplexed register set exactly
+      as real CD-ROM firmware expects.
+- [ ] `GetTD`/`GetTN`/`SeekL`/`ReadN` behave correctly against a BIN/CUE
+      image's table of contents.
+- [ ] CD-DA sectors decode to PCM and reach `ps1_spu` via
+      `o_cdda_l`/`o_cdda_r`.
+- [ ] BIOS disc-detection screens ("no disc" / license check) behave
+      correctly.
+
+Modules: `ps1_cdrom`, `ps1_spu`.
+
+<a id="gate-9"></a>
+
+## Gate 9: DMA controller
+
+Goal: the DMA channels real games depend on for performance exist.
+
+- [x] DMA2 (GPU), DMA3 (CDROM), DMA4 (SPU), and DMA6 (GPU ordering-table
+      clear) implemented at minimum (DMA3 has no sector data until
+      Gate 8).
+- [x] Chopping, GPU linked-list mode, and IRQ-on-complete match spec:
+      chopping in SyncMode 0, the CPU running while channels wait for DREQ and between
+      blocks, list nodes and chopping windows, and the slice interrupt mode; see below.
+- [ ] A game relying on DMA-fed VRAM uploads (nearly all of them) renders
+      correctly.
+
+Modules: `ps1_dma`, `ps1_gpu`, `ps1_spu`, `ps1_cdrom`.
+
+### Checks
+
+`make system_trace` and `make ddr_trace` run `sw/cpu/dma.S`. `ps1_cpu_trace_tb`
+has no DMA controller, so `cpu_trace` does not run it. The program polls CHCR bit 24
+before it looks at a transfer's results. It covers:
+- the register masks, DPCR's reset value, DICR's bits, flags and IRQ3;
+- ordering-table clears, with and without their interrupt (and none without the
+  master enable);
+- an image to VRAM in two blocks;
+- a linked list: a fill, an empty node reached through the 2 MB mirror, and a
+  drawing-area command, ended by bit 23 alone;
+- the image back from GPUREAD into RAM, started before its C0h command (the CPU runs
+  and reads the channel busy), then queued behind a fill so the channel waits for
+  the first VRAM word;
+- four words into sound RAM and back;
+- two channels started together by DPCR, in both priority orders and a tie;
+- a channel that never gets DREQ: the CPU runs on and cancels it;
+- chopping: 32 words to the GPU in windows of 4 with 128 CPU cycles between, the CPU
+  reading MADR mid-transfer; and on channel 5 (no device) in windows of 2, which goes
+  on with neither DREQ nor bit 28;
+- the slice interrupt mode: 32 one-word blocks, with the flag seen while the channel is
+  still busy.
+
+The monitor writes a `B` record when a segment begins, a `D` record for each word or
+halfword a device takes or gives, and a `C` record when a channel ends. The reference
+model works out each transfer itself, applies it a segment and a word at a time at
+these records' cycles (the benches' memories have random latency), and checks the
+data, the registers the CPU reads mid-transfer, that a segment begins only where
+another ends, and that no channel it knows was ready (forced, or ending at once) was
+passed over for a lower-priority one. Nineteen of twenty deliberately broken
+`ps1_dma` variants fail the program:
+- a wrong ordering-table end marker;
+- ties going to the lower channel;
+- MADR not following SyncMode 1;
+- an empty node read as one word;
+- the SPU halfwords swapped;
+- a flag set without the master enable;
+- bit 28 left set;
+- the block count not counting down;
+- the list ending on bit 22;
+- a channel ready without DREQ (the CPU waits through DREQ waits again);
+- a chopping window that never ends, or one word too long;
+- BCR kept, or MADR not updated, by chopping;
+- a chopped transfer that does not go on after its CPU window;
+- the CPU window ignored;
+- no slice flag after a block;
+- the bus kept after a block, or after a list node.
+
+The twentieth, GPUREAD taken while a word is still being fetched, cannot show. DREQ
+for a VRAM read rises as the GPU starts its three-cycle fetch, and the controller
+needs at least four cycles to get from there to taking the word (and at least five
+between words). The check stays in the RTL. Before the CPU could run during DREQ
+waits, `dma.S` caught it.
+
+<a id="gate-10"></a>
+
+## Gate 10: Boots to the BIOS shell / a real disc's title screen
+
+Goal: everything above composes into a machine that boots like a real PS1.
+
+- [ ] From cold reset, the BIOS reaches the memory-card/shell screen with
+      no disc inserted.
+- [ ] With a disc image on the SD card, boot reaches the publisher logo →
+      title screen sequence.
+- [ ] No manual intervention (register pokes, testbench forcing) is
+      required after reset.
+
+Modules: all.
+
+<a id="gate-11"></a>
+
+## Gate 11: Conformance test suites, bit-exact
+
+Goal: pass the same automated test ROMs the wider PS1-reimplementation
+community uses to catch subtle bugs.
+
+- [ ] CPU, GTE, GPU, and SPU conformance test ROMs all report a 100% pass.
+- [ ] A frame-by-frame trace comparison against a reference emulator (e.g.
+      DuckStation) matches for a representative sample of homebrew test
+      programs.
+
+Modules: all.
+
+<a id="gate-12"></a>
+
+## Gate 12: Commercial compatibility & cycle accuracy ("perfection")
+
+Goal: indistinguishable from real hardware across the commercial library.
+
+- [ ] Correct NTSC (60 Hz) / PAL (50 Hz) video timing, including odd/even
+      field interlace where used.
+- [ ] GPU/GTE/CD-ROM busy-flag stall timing matches real hardware closely
+      enough that timing-sensitive games (FMV sync, rhythm games) behave
+      correctly.
+- [ ] A broad sample of commercial titles boots and plays correctly, audio
+      and video in sync, with no visible glitches attributable to the RTL
+      rather than the disc image.
+- [ ] A documented, closed list of any remaining known deviations from real
+      hardware.
+
+Modules: all.
+
+---
