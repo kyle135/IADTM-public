@@ -7,7 +7,7 @@ arpeggio with reverb on two SPU voices through the ADAU1761 codec.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware verified (2026-12-06)** with the first demo (a still picture and the tune). The cube demo (rev 1.4) passes `make sim`, the whole top against a modelled DDR with random latency, but has not yet run on the board |
+| Status | **Hardware verified (2026-12-06)** with the cube demo (rev 1.4): the spinning textured cube and the tune through the reverb. `make sim` also passes, the whole top against a modelled DDR with random latency |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
@@ -143,4 +143,4 @@ What a failure points to:
 | 1.1 | 2026-12-06 | `ps1_ddr` and the PS1 wait for FCLK_RESET0_N; SW0 shows `ps1_ddr`'s debug byte on the LEDs; picture and sound verified on the board |
 | 1.2 | 2026-12-06 | The PS1 includes its DMA controller (`ps1_dma`; the demo does not use it). Built and timed (figures above), `make sim` passes; on the board the picture and sound are as before |
 | 1.3 | 2026-12-06 | `ps1_dma` gains chopping, the CPU running between DMA segments and the slice interrupt mode (the demo still uses no DMA). Rebuilt and timed, `make sim` passes; not yet run on the board |
-| 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; not yet run on the board |
+| 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; verified on the board |
