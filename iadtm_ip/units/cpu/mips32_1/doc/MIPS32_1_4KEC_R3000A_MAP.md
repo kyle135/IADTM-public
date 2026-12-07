@@ -1,0 +1,226 @@
+# mips32_1: Map to the MIPS 4KEc, Then an R3000A Mode
+
+This is the plan for bringing `mips32_1` into line with a real MIPS part. It has two layers:
+
+1. **Baseline: MIPS32 4KEc (Release 2).** `mips32_1` becomes a 4KEc-compatible core in its default build.
+2. **R3000A mode.** One parameter turns the same core into an R3000A for the PlayStation, in place of the vendored `cpu/aor3000`.
+
+Each row below lists what `mips32_1` does today, what the target does, and the proposed action:
+
+- **Change:** behaviour or format differs and is brought into line.
+- **Add:** missing and added.
+- **Keep:** an extension the target lacks, kept behind a parameter.
+- **Defer:** a 4KEc option left out for now (logged in `ISSUES.md` when the work starts).
+
+This is a review document; no RTL has changed. The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
+
+---
+
+## 1. Where mips32_1 stands
+
+| Area | mips32_1 today | Nearest real part |
+|---|---|---|
+| Pipeline | 5 stages (IF, ID, RD, EX, WB), single issue, branch delay slot, full forwarding | 4K/4KE (I, E, M, A, W) |
+| ISA | MIPS32 Release 1, plus SYNCI | 4Kc |
+| CP0 | Release 2 style: {rd, sel}, EBase, IntCtl, ERET/EXL/ERL, Count/Compare, Config/Config1, 2 performance counters | 4KEc (except the counters) |
+| TLB | 16 single-page entries, R3000 register formats (Index 13:8, EntryLo PFN/N/D/V/G, 6-bit ASID) | R3000 |
+| FPU | Optional CP1: single precision and word only | None (24Kf class) |
+| Caches | None in the core; `mips32_1x4` adds external 4 KB direct-mapped I/D caches | — |
+
+---
+
+## 2. Layer 1: mips32_1 → 4KEc
+
+### 2.1 Instruction set
+
+| Item | mips32_1 | 4KEc | Action |
+|---|---|---|---|
+| Release 1 integer ISA (MUL, MADD/MSUB, CLZ/CLO, MOVZ/MOVN, traps, branch-likely, LL/SC, SYNC, PREF, CACHE) | Present | Present | — |
+| `WAIT` | Reserved Instruction | Present: stops the pipeline until an interrupt, NMI or reset | **Add** (stall until `interrupt_pending`, with an `o_sleep` output) |
+| `EXT`, `INS` (SPECIAL3) | Reserved Instruction | Present | **Add** |
+| `SEB`, `SEH`, `WSBH` (SPECIAL3 BSHFL) | Reserved Instruction | Present | **Add** |
+| `ROTR`, `ROTRV` (SRL/SRLV with bit 21 / bit 6 set) | Decoded as SRL/SRLV | Present | **Change** (rotate when the R bit is set) |
+| `DI`, `EI` (MFMC0) | Reserved Instruction | Present | **Add** |
+| `RDHWR` with `HWREna` (CPUNum, SYNCI_Step, CC, CCRes) | Reserved Instruction | Present | **Add** |
+| `RDPGPR`, `WRPGPR` | Reserved Instruction | Present (shadow sets) | **Add** with shadow sets (§2.4) |
+| `JR.HB`, `JALR.HB`, `EHB` | JR/JALR ignore the hint; EHB is a NOP | Hazard barriers | **Change**: decode the hint and hold the next instruction until a preceding MTC0 has taken effect (today's one-instruction CP0 hazard, BUG-055) |
+| `SYNCI` | Present | Present | — |
+| `SDBBP`, `DERET` | Reserved Instruction | Present with EJTAG | **Defer** (EJTAG, §2.6) |
+| MIPS16e ASE | None | Present | **Defer** |
+| Endianness | Little only | Pin selected | **Defer** (big-endian is a data_memory lane swap plus fetch; no current user needs it) |
+
+### 2.2 CP0 registers
+
+| Reg, sel | Name | mips32_1 | 4KEc | Action |
+|---|---|---|---|---|
+| 0,0 | Index | R3000 format: P[31], Index[13:8] | P[31], Index[3:0] or [4:0] | **Change** |
+| 1,0 | Random | [13:8], counts down to Wired | Low bits, Wired to N−1 | **Change** |
+| 2,0 | EntryLo0 | R3000 format: PFN[31:12], N, D, V, G | PFN[25:6], C[5:3], D, V, G | **Change** |
+| 3,0 | EntryLo1 | — | Odd page of the pair | **Add** |
+| 4,0 | Context | — | PTEBase[31:23], BadVPN2[22:4] | **Add** |
+| 5,0 | PageMask | — | Mask[28:13] (4 KB to 256 MB) | **Add** |
+| 5,1 | PageGrain | — | Optional 1 KB pages | **Defer** |
+| 6,0 | Wired | Present | Present | — |
+| 7,0 | HWREna | — | RDHWR enables | **Add** |
+| 8,0 | BadVAddr | Present | Present | — |
+| 9,0 / 11,0 | Count / Compare | Present (timer in IP7) | Present | — |
+| 10,0 | EntryHi | R3000 format: VPN[31:12], ASID[11:6] (6 bits) | VPN2[31:13], ASID[7:0] (8 bits) | **Change** |
+| 12,0 | Status | MIPS32 (BEV, ERL, EXL, KSU, IM, IE, CU, FR) | Same, plus RP, RE, NMI, SR | **Change**: add NMI/SR for the reset kinds; RE stays 0 |
+| 12,1 | IntCtl | Stored; only Cause.IV with a fixed 0x200 offset | IPTI, IPPCI, VS (vector spacing) | **Change**: vectored interrupts with VS, IPTI = 7 |
+| 12,2 / 12,3 | SRSCtl / SRSMap | — | Shadow set control | **Add** with shadow sets (§2.4) |
+| 13,0 | Cause | BD, CE, IV, IP, ExcCode, TI, PCI, DC | Same minus PCI | **Keep** PCI (counters, §2.5) |
+| 14,0 | EPC | Present | Present | — |
+| 15,0 | PRId | 0x0049_0101 (IADTM, mips32_1) | 0x0001_90xx (MIPS, 4KEc R2) | **Keep** the IADTM value; the core is not MIPS silicon |
+| 15,1 | EBase | Present, CPUNum = CORE_ID | Present | — |
+| 16,0 | Config | AR = 0 (Release 1), MT = 1, K0 writable | AR = 1, MT = 1, K0, KU, K23 | **Change**: AR = 1 when the R2 instructions land |
+| 16,1 | Config1 | MMU size, external cache geometry, PC = 1, FP | Same fields, plus C2, WR, CA, EP | **Change**: C2, WR as built |
+| 16,2 / 16,3 | Config2 / Config3 | — | Config3: VInt, VEIC, SP | **Add** (Config3 with VInt = 1, VEIC from the EIC option) |
+| 17,0 | LLAddr | — | Physical address of the LL | **Add** |
+| 18,x / 19,x | WatchLo / WatchHi | — | 0 to 8 pairs | **Add** (1 pair; Watch exception, code 23) |
+| 23,24,31 | Debug, DEPC, DESAVE | — | EJTAG | **Defer** |
+| 25,x | PerfCtl/PerfCnt | 2 counters | None (reserved) | **Keep** (FEAT-026; Config1.PC says so) |
+| 26,0 | ErrCtl | — | Cache test control | **Defer** (no in-core caches) |
+| 28,x | TagLo / DataLo | — | Cache tag access | **Defer** (no in-core caches) |
+| 30,0 | ErrorEPC | Present | Present | — |
+
+### 2.3 TLB and memory map
+
+| Item | mips32_1 | 4KEc | Action |
+|---|---|---|---|
+| Entries | 16 single-page | 16 or 32 **dual** entries (even/odd page pair) | **Change** to 16 dual entries (32 pages) |
+| Page size | 4 KB fixed | 4 KB to 256 MB per entry (PageMask) | **Change** |
+| Cache attribute | N bit (cached or not) | C[2:0] per page (2 = uncached, 3 = cacheable) | **Change** |
+| ASID | 6 bits | 8 bits | **Change** |
+| Micro-TLBs | None (both MMU copies are full lookups) | 4-entry ITLB and DTLB | **Keep** as is (timing detail, not visible to software) |
+| Machine Check (two matching entries) | Not detected | TS / Machine Check exception (code 24) | **Add** (on TLBWI/TLBWR or lookup) |
+| Segments, ERL behaviour, kseg0 via Config.K0 | MIPS32 | MIPS32 | — |
+
+**Who this affects:** The ML505 firmware maps DDR2 through the TLB using the R3000 layout (`ml505.h`, mailbox 2 soak test). It has to move to EntryLo0/EntryLo1 pairs. The MMU unit bench (`memory_management_unit/hvl`) and the refill bench (`mips32_1_refill_tb.sv`) change with it. The R3000 format comes back in the R3000A mode (§3.3).
+
+### 2.4 Exceptions and interrupts
+
+| Item | mips32_1 | 4KEc | Action |
+|---|---|---|---|
+| Vectors (BEV, EBase, refill 0x000, general 0x180, interrupt 0x200) | Present | Present | — |
+| Vectored interrupts (IntCtl.VS spacing, 8 vectors) | IV only, one vector | VInt always present | **Change** |
+| External interrupt controller mode | — | Optional (SI_EICPresent) | **Add** as a parameter (`EIC_ENABLE`), off by default |
+| Shadow register sets | None | 1, 2 or 4 sets | **Add** as a parameter (`SHADOW_SETS` = 1, 2, 4), default 1 (none) |
+| NMI, soft reset | Hard reset only | Reset, soft reset, NMI vectors (0xBFC0_0000 with Status.SR/NMI) | **Add** an `nmi` input |
+| Watch exception | — | Code 23 | **Add** with WatchLo/Hi |
+| Machine Check | — | Code 24 | **Add** with the TLB check |
+| Exception priority | MIPS32 PRA order | Same | — |
+
+### 2.5 Kept extensions (not in a 4KEc)
+
+| Extension | Why it stays | Parameter |
+|---|---|---|
+| **CP1 (FPU)**, single precision and word, with MFHC1/MTHC1 | You want it kept. A 4KEc has no FPU; this core keeps one as an option. In the R3000A mode it becomes the R3010 FPA's coprocessor 1 (§3.6). | `FPU_ENABLE` (as today) |
+| Performance counters (FEAT-026) | Used by the GX150 4-core firmware (`perfcnt.c`) | Always present; Config1.PC = 1 |
+| LINE_PORT and external caches (`mips32_1x4`) | The SoCs supply the caches, as today | `LINE_PORT`, `ICACHE_CFG`, `DCACHE_CFG` |
+
+### 2.6 Deferred 4KEc options
+
+EJTAG (Debug, DEPC, DESAVE, SDBBP, DERET; `mips32_1x4_debug` already gives JTAG memory access), MIPS16e, PageGrain 1 KB pages, big-endian, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
+
+### 2.7 Coprocessor 2 interface
+
+A 4KEc has a 32-bit CP2 interface (single issue, in-order transfers to the coprocessor). `mips32_1` has none and raises CpU (CE = 2) for every COP2 encoding. **Add** a CP2 port behind `COP2_ENABLE`: MFC2/MTC2/CFC2/CTC2, LWC2/SWC2, COP2 commands, BC2F/BC2T, and a busy stall. The R3000A mode uses the same port for the PS1's GTE (§3.7), so this is built once.
+
+---
+
+## 3. Layer 2: 4KEc → R3000A mode (`R3000A = 1`)
+
+The mode changes behaviour; it does not delete anything from the default build. The PS1 builds the core with `R3000A = 1, TLB_ENABLE = 0, FPU_ENABLE = 0, COP2_ENABLE = 1, PRID = 32'h2`.
+
+### 3.1 Instruction set
+
+| Item | 4KEc | R3000A mode |
+|---|---|---|
+| MIPS I integer ISA | Present | Present |
+| MIPS II and later (branch-likely, LL/SC, traps, SYNC) | Present | Reserved Instruction |
+| MIPS32 R1/R2 (MUL, MADD/MSUB, CLZ/CLO, MOVZ/MOVN, CACHE, PREF, SYNCI, WAIT, SPECIAL3, DI/EI, RDHWR, ROTR) | Present | Reserved Instruction; SRL/SRLV ignore the rotate bit |
+| `ERET` | Present | Reserved Instruction |
+| `RFE` (COP0 CO, funct 0x10) | Reserved Instruction | Pops the KU/IE stack. Not a jump: software returns with `JR k0; RFE` |
+| Don't-care fields (DIV/MULT rd and sa, SRA rs, shift-variable sa) | Must be 0 | Ignored, as the R3000A decodes them |
+| REGIMM | rt selects branch, link, likely, trap, SYNCI | Every rt branches: rt[0] picks BGEZ/BLTZ, rt[4:1] = 1000 links (taken or not) |
+
+### 3.2 CP0
+
+| Item | 4KEc | R3000A mode |
+|---|---|---|
+| Addressing | {rd, sel} | rd only |
+| Registers | §2.2 | Index (P, [13:8]), Random ([13:8], 63 down to 8), EntryLo, Context (PTEBase[31:21], BadVPN[20:2]), BadVAddr, EntryHi (VPN, 6-bit PID), SR, Cause, EPC, PRId. Every other number reads 0 |
+| Status | EXL/ERL/KSU, BEV, IM, CU | KUo/IEo/KUp/IEp/KUc/IEc stack, BEV, IsC, SwC, IM, CU; MTC0 writes through mask 0xF27F_FF3F |
+| Exception entry | EXL ← 1 | Stack pushes (old ← previous ← current, current ← kernel, interrupts off) |
+| Cause | Writable IV, WP, DC, IP[1:0] | Only IP[1:0] writable; no TI/PCI/IV |
+| Vectors | EBase or BEV, refill/general/interrupt offsets | UTLB miss on kuseg 0x8000_0000 (BEV: 0xBFC0_0100); everything else 0x8000_0080 (BEV: 0xBFC0_0180) |
+| Timer, counters, EBase, Config, Watch, shadow sets | Present | Absent (registers read 0) |
+| PRId | IADTM value | 0x0000_0230 (R3000A Rev 3.0); PS1 overrides to 0x0000_0002 |
+| PS1 debug registers (CW33300: 3, 5, 6, 7, 9, 11) | — | Read 0 (FEAT-040) |
+
+### 3.3 TLB and memory map
+
+| Item | 4KEc | R3000A mode |
+|---|---|---|
+| Entries | 16 dual, PageMask | 64 single 4 KB pages (`N` parameter), Random 63 down to 8 |
+| Formats | EntryLo0/1, C field, 8-bit ASID | EntryLo PFN/N/D/V/G, 6-bit PID: today's single-page TLB, kept for this mode |
+| Segments | kuseg, kseg0, kseg1, kseg2, kseg3; ERL unmaps kuseg | kuseg, kseg0, kseg1, kseg2 (kseg2 = 0xC000_0000 up, mapped); no ERL |
+| `TLB_ENABLE = 0` (PS1) | — | Nothing mapped: kuseg is physical = vaddr[28:0] and cacheable, kseg2 untranslated and uncached (the PS1 cache-control register is at 0xFFFE_0130) |
+
+### 3.4 Load delay slot
+
+| Item | 4KEc | R3000A mode |
+|---|---|---|
+| Load use | Interlocked: the next instruction waits for the data | Not interlocked: the next instruction reads the **old** value. Applies to loads, MFC0, MFC2 and CFC2 |
+| Delay-slot write to the same register | — | Cancels the pending load |
+| LWL/LWR after a load of the same rt | — | Merges with the pending value |
+| Exception in the delay slot | — | The pending load still lands |
+
+Implementation: the loaded value waits in one pending-write register until the next instruction has read its operands. Later instructions get it by forwarding, and it is written to the register file in the first cycle the write port is free.
+
+### 3.5 Caches
+
+| Item | 4KEc | R3000A mode |
+|---|---|---|
+| Maintenance | CACHE, SYNCI | SR.IsC (isolate) and SR.SwC (swap). An isolated store reaches no memory; it pulses `o_icache_invalidate` (SwC = 1) or `o_dcache_invalidate` (SwC = 0), and `o_isc_store`/`o_isc_addr` for per-line handling. kseg2 stores are not isolated |
+| Fetch line buffer | Dropped by CACHE/SYNCI | Dropped by an isolated store, and by the core's own store to the buffered line (uncached code changes are seen at once) |
+| PS1 | — | 4 KB I-cache, 1 KB scratchpad and cache-control register live in `ps1_cpu.sv`, outside the core |
+
+### 3.6 Coprocessor 1 (kept)
+
+In the mode, CP1 is the **R3010 FPA** that sat next to the R3000A:
+
+| Item | 4KEc layer | R3000A mode |
+|---|---|---|
+| Present when | `FPU_ENABLE = 1` | `FPU_ENABLE = 1` (the PS1 sets 0: the CW33300 has no FPA, so COP1 raises CpU) |
+| Transfers | MFC1, MTC1, CFC1, CTC1, MFHC1, MTHC1, LWC1, SWC1 | MFC1, MTC1, CFC1, CTC1, LWC1, SWC1; MFHC1/MTHC1 are RI. MFC1 and CFC1 get a load delay slot like MFC0 |
+| Branches | BC1F, BC1T (cc 0-7) | BC1F, BC1T on FCC0 only |
+| Arithmetic | S and W formats, including ROUND/TRUNC/CEIL/FLOOR and MOVF/MOVT/MOVZ/MOVN.S | ADD, SUB, MUL, DIV, ABS, MOV, NEG, CVT.S.W, CVT.W.S, C.cond.S. The MIPS II-and-later forms raise Unimplemented Operation, as the FPU does today for formats it lacks |
+| Double precision | Not implemented (today's limit) | Not implemented: the R3010 had it, so D-format operations raise Unimplemented Operation |
+
+### 3.7 Coprocessor 2 (GTE)
+
+The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC2/CFC2 have a load delay slot. A COP2 access waits while `i_cop2_busy` is high. An interrupt taken at a GTE command kills it and RFE runs it again (what the PS1 reference model expects).
+
+---
+
+## 4. Order of Work
+
+| Step | Work | Proves it |
+|---|---|---|
+| 1 | CP2 port (§2.7) | New directed test in `mips32_1_tb` |
+| 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1) | UVM sequences and C model extended |
+| 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3) | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
+| 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
+| 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |
+| 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3) | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
+| 7 | PS1 on `mips32_1`; delete `cpu/aor3000` | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
+
+Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
+
+## 5. Decisions Still Open
+
+1. **Shadow sets:** default `SHADOW_SETS = 1` (none), with 2 and 4 as options. Is that enough, or should the GX150 build use 2?
+2. **JTLB size:** 16 dual entries (the 4KEc minimum), or 32?
+3. **PRId:** keep IADTM's 0x0049_0101, or report a 4KEc-style value?
+4. **EJTAG and MIPS16e:** deferred. Do you want either sooner?
