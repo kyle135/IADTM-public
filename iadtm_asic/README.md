@@ -314,7 +314,7 @@ This section records statements from the supplied tracker. It is an audit starti
 
 | Region | Address recorded in the source | Size | Required clarification |
 | --- | --- | --- | --- |
-| Boot ROM | `0x1FC0_0000` | 64 KiB | Determine whether this is the bus/physical window and how reset PC reaches it |
+| Boot ROM | `0x1FC0_0000` | 64 KiB | Physical window on the `mips32_1x2` data path only; the reset fetch goes out on the instruction bus to `ddr_arb` and does not reach it (`BUG-072`) |
 | Peripherals | `0x1000_0000` | 64 KiB | Confirm decode, access permissions, CPU aliases, and future register-space needs |
 | DDR2 | `0x8000_0000` | 256 MiB | Source calls this CPU-visible; determine translation and actual bus/physical decode |
 

@@ -1432,9 +1432,10 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | -- | ---- |
 | `VER-041` | `make verilator_os_smoke` fails: the smoke program's write to the DDR probe never lands |
 | `VER-045` | The CP2 port has not been simulated |
+| `FEAT-051` | Steps 2-7 of the 4KEc map and the R3000A mode |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
-The 4KEc map's remaining steps (2 to 7) are planned work, not open defects.
+The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
 
 ### LOW — No Vendor P&R Characterization Yet
 
@@ -1487,7 +1488,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is written but not simulated (`VER-045`); steps 2 to 7 follow.
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is written but not simulated (`VER-045`); steps 2 to 7 follow (`FEAT-051`).
 
 ---
 

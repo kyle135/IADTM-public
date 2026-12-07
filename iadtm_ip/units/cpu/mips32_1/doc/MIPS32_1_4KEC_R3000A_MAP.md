@@ -206,6 +206,8 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 ## 4. Order of Work
 
+Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`.
+
 | Step | Work | Proves it |
 |---|---|---|
 | 1 | CP2 port (§2.7). **RTL written 2026-12-07, not yet simulated (`VER-045`)** | New directed bench `mips32_1_cop2_tb` (`make verilator_cop2_check`) |

@@ -1390,9 +1390,17 @@ through one arbiter, every completed store clears every core's LL reservation, a
 cannot pass an older memory operation. A future move to private D-caches must reopen OI-R2
 and add line snooping or another coherence protocol.
 
+The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this complex:
+
+| ID | Item |
+| -- | ---- |
+| `BUG-072` | The boot ROM is on the data path only; in `IADTM_1000` the instruction bus goes to `ddr_arb`, so the reset fetch at `0x1FC0_0000` reads DDR |
+| `VER-046` | No bench drives `hw_irq`: interrupt delivery through the complex is untested |
+| `HW-036` | No synthesis numbers for the complex (OI-D2, below) |
+
 ### MEDIUM — Synthesis not yet characterized
 
-**ID:** OI-D2  **Scope:** `syn/`, synthesis flow
+**ID:** OI-D2 (`HW-036`)  **Scope:** `syn/`, synthesis flow
 
 The shared LibreLane path is wired through `iadtm_ip/inc/tools.mk`, but no completed mapped
 area, placement, or STA result has been captured for this dual-core complex.

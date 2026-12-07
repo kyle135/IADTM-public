@@ -5,7 +5,7 @@ one of **Bug**, **Feature**, **Verification**, or **Hardware**, and ordered by r
 priority. Unit and board READMEs hold the technical context and history; this index
 states only the open issue.
 
-**Last audited:** 2026-12-07 (every row checked against the repository at `2479a4b3`)
+**Last audited:** 2026-12-07 (every row checked against the repository at `1021dc81`)
 
 ## Priority and Category Rules
 
@@ -50,6 +50,7 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-023` | Verification | `graphics/sprite_engine` | The unit has no RTL (`hdl/sprite_engine.sv` declares ports only), so its bench fails. Implement it, or mark it a stub that the regression skips. | [Changelog](CHANGELOG.md) |
 | `VER-041` | Verification | MIPS32 OS smoke test | `make -C iadtm_ip/units/cpu/mips32_1 verilator_os_smoke` fails (`DDR probe pattern missing`): the smoke program's write to the DDR probe never lands. Bench or core fault, not yet known. | [Unit README](iadtm_ip/units/cpu/mips32_1/README.md) |
 | `VER-045` | Verification | MIPS32 CP2 port | The CP2 port (`COP2_ENABLE`) has not been simulated: run `make -C iadtm_ip/units/cpu/mips32_1 verilator_cop2_check`, the other `mips32_1` targets and the CP0 interrupt bench. | [Unit README](iadtm_ip/units/cpu/mips32_1/README.md) |
+| `BUG-072` | Bug | IADTM_1000 ASIC | `mips32_1x2`'s boot ROM is on its data path only, and `asic_top.sv` sends the instruction bus straight to `ddr_arb`, so the reset fetch at physical `0x1FC0_0000` reads DDR, not the boot ROM. Route instruction fetches in the boot window to a boot ROM, inside the complex or in the system. | [Unit README](iadtm_ip/units/cpu/mips32_1x2/README.md) |
 | `BUG-064` | Bug | mos_6502 | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9. | [mos_6502 README](iadtm_ip/units/cpu/mos_6502/README.md) |
 | `BUG-018` | Bug | IADTM_1000 ASIC | No complete `make synthesize_design` run: the LibreLane run stopped during sky130 cell mapping with no error logged. Run it to completion and refresh the README's cell counts. | [ASIC README](iadtm_asic/README.md) |
 | `HW-026` | Hardware | NES board | The NES has not run on a board: test the ZedBoard image (built), or build an EP4CGX150 wrapper (none exists yet). | [NES README](iadtm_ip/units/consoles/nes/README.md) |
@@ -62,6 +63,8 @@ resolution in the affected README revision history or the repository changelog.
 |----|----------|------|-------|--------|
 | `FEAT-038` | Feature | Neo Geo | Gates 9 (compatibility) and 10 (fit and board) remain. Two of the 18 ngdevkit examples fail against MAME on CPU timing: `mot_68000` takes 4 clocks too many over `tst.w d16(sp)` and a taken `bne.s`, and `zil_z80` at `ng`'s clock enable takes 2 T-states too many per instruction. | [Unit README](iadtm_ip/units/consoles/ng/README.md) |
 | `FEAT-015` | Feature | Four-core MIPS32 | No shared L2 cache (add it if measurements call for it). | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
+| `FEAT-051` | Feature | MIPS32 4KEc map and R3000A mode | Steps 2-7 of the map remain: Release 2 instructions and WAIT, the 4K-format dual-entry TLB, interrupts/NMI/shadow sets, LLAddr/HWREna/Watch/Config3, the R3000A mode parameter (RFE, load delay, cache isolation, R3010 CP1), and moving the PS1 from `cpu/aor3000` to `mips32_1`. | [4KEc map](iadtm_ip/units/cpu/mips32_1/doc/MIPS32_1_4KEC_R3000A_MAP.md) |
+| `VER-046` | Verification | Dual-core MIPS32 | No bench of `mips32_1x2` drives `hw_irq`: interrupt delivery to both cores through the complex is untested. | [Unit README](iadtm_ip/units/cpu/mips32_1x2/README.md) |
 | `HW-012` | Hardware | DisplayPort | Lane outputs are pseudo-serial; needs a physical transceiver interface. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `HW-013` | Hardware | HDMI | Output is pseudo-serial; needs a vendor/technology-specific 10:1 serializer. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
 | `HW-019` | Hardware | AXI VGA | At its defaults the framebuffer and its readback copy need 600 RAMB36, more than any installed 7-series part. Choose between smaller defaults, dropping the readback copy, and external memory. | [Unit README](iadtm_ip/units/axim/axim_vga/README.md) |
@@ -87,4 +90,5 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-044` | Verification | ECC memory | The `SKY130_SRAM` scrub path is only lint-checked: install the macro's behavioural model and simulate it. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
 | `BUG-070` | Bug | Legacy synthesis scripts | `cpu/mips32_1/alu/syn/alu.tcl` and `dsp/dds/syn/non_commensurate_sample_mapper.prj` list source files that no longer exist; regenerate or delete them. | [ALU unit](iadtm_ip/units/cpu/mips32_1/alu/README.md) |
 | `BUG-071` | Bug | `mips32_1` software flow | `cpu/mips32_1/sw` builds big-endian `-march=mips32r2` code and writes big-endian hex words, but the core is little-endian Release 1; build `-EL -march=mips32` as the board flows do and check the hex word order the benches load. | [sw README](iadtm_ip/units/cpu/mips32_1/sw/README.md) |
+| `HW-036` | Hardware | Dual-core MIPS32 | `mips32_1x2` has no synthesis numbers: no mapped area, flip-flop count or STA for the complex. | [Unit README](iadtm_ip/units/cpu/mips32_1x2/README.md) |
 | `HW-033` | Hardware | SDRAM modules | Two SDRAM mappings are unchecked on hardware: the `tang_sdram` pinout and the `sdram_512m16_controller` dual-die A9 mapping. | [sdram README](iadtm_ip/units/peripheral/sdram/README.md) |
