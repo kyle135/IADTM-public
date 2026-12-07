@@ -1,39 +1,51 @@
+//-----------------------------------------------------------------------------
+// square_root_tb: every input of an 8-bit and a 16-bit instance is checked against
+// floor(sqrt(value)), computed here by search. Prints PASS square_root or FAIL.
+//-----------------------------------------------------------------------------
 module square_root_tb;
-    localparam integer WIDTH = 8;
-    localparam integer RW    = $clog2(WIDTH) + 1;   // square_root's root width
+    localparam integer W8   = 8;
+    localparam integer RW8  = (W8 + 1) / 2;
+    localparam integer W16  = 16;
+    localparam integer RW16 = (W16 + 1) / 2;
 
-    // root must match the module's port width. It was [4:0] against a 4-bit port, which
-    // left bit 4 undriven: Z under xsim, so the check read X and failed (VER-025), while
-    // two-state Verilator read 0 and passed.
-    reg  [WIDTH-1:0] value;
-    wire [RW-1:0]    root;
-    integer          v;
-    integer          expected;
-    integer          errors;
+    reg  [W8-1:0]   value8;
+    wire [RW8-1:0]  root8;
+    reg  [W16-1:0]  value16;
+    wire [RW16-1:0] root16;
+    integer         v;
+    integer         expected;
+    integer         errors;
 
-    square_root #(.WIDTH(WIDTH)) dut (.value(value), .root(root));
+    square_root #(.WIDTH(W8))  dut8  (.value(value8),  .root(root8));
+    square_root #(.WIDTH(W16)) dut16 (.value(value16), .root(root16));
 
     initial begin
-        errors = 0;
-        // Every input: the root is the largest r with r * r <= value.
-        for (v = 0; v < (1 << WIDTH); v = v + 1) begin
-            value = v[WIDTH-1:0];
+        errors   = 0;
+        expected = 0;
+        // 8-bit: every input
+        for (v = 0; v < (1 << W8); v = v + 1) begin
+            value8 = v[W8-1:0];
             #1;
-            expected = 0;
             while ((expected + 1) * (expected + 1) <= v) expected = expected + 1;
-            if (root !== expected[RW-1:0]) begin
+            if (root8 !== expected[RW8-1:0]) begin
                 errors = errors + 1;
-                $display("FAIL value=%0d root=%b expected=%0d", v, root, expected);
+                $display("FAIL W=8 value=%0d root=%0d expected=%0d", v, root8, expected);
             end
         end
-        value = 8'd49;
-        #1;
-        $display("square_root root=%0d", root);
-        if (errors == 0 && root === 4'd7) begin
-            $display("PASS square_root");
-        end else begin
-            $display("FAIL square_root (%0d mismatches)", errors);
+        // 16-bit: every input (expected only grows, so the search is cumulative)
+        expected = 0;
+        for (v = 0; v < (1 << W16); v = v + 1) begin
+            value16 = v[W16-1:0];
+            #1;
+            while ((expected + 1) * (expected + 1) <= v) expected = expected + 1;
+            if (root16 !== expected[RW16-1:0]) begin
+                errors = errors + 1;
+                if (errors < 20)
+                    $display("FAIL W=16 value=%0d root=%0d expected=%0d", v, root16, expected);
+            end
         end
+        if (errors == 0) $display("PASS square_root");
+        else             $display("FAIL square_root (%0d mismatches)", errors);
         $finish;
     end
 endmodule

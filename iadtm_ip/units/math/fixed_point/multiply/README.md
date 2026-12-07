@@ -16,12 +16,16 @@ Current default is `TOP="behavioral"` in:
 | TOP Value | Module | Notes |
 |---|---|---|
 | `behavioral` | `behavioral_multiply.sv` | Reference implementation using `*` |
-| `array` | `array_multiplier.sv` | Array-multiplier placeholder (exact arithmetic behavior) |
-| `shift_add` | `shift_add_multiplier.sv` | Shift-add placeholder (exact arithmetic behavior) |
-| `booth` | `booth_multiplier.sv` | Booth-style placeholder (exact arithmetic behavior) |
-| `wallace` | `wallace_multiplier.sv` | Wallace-tree placeholder (exact arithmetic behavior) |
-| `dadda` | `dadda_multiplier.sv` | Dadda-tree placeholder (exact arithmetic behavior) |
-| `karatsuba` | `karatsuba_multiplier.sv` | Karatsuba placeholder (exact arithmetic behavior) |
+| `array` | `array_multiplier.sv` | Loop of shifted partial products |
+| `shift_add` | `shift_add_multiplier.sv` | Loop of conditional shifted adds |
+| `booth` | `booth_multiplier.sv` | Radix-2 Booth recoding in a loop |
+| `wallace` | `wallace_multiplier.sv` | Carry-save accumulation in a loop: a linear chain, not a Wallace tree |
+| `dadda` | `dadda_multiplier.sv` | Carry-save accumulation in a loop: a linear chain, not a Dadda tree |
+| `karatsuba` | `karatsuba_multiplier.sv` | One Karatsuba split over loop-written sub-products |
+
+None uses the `*` operator, and each handles signed mode by multiplying magnitudes and
+negating. The bench (`hvl/multiply_tb.sv`, UVM) instantiates `multiply` with the default
+`TOP` only, so the six named architectures are not simulated (`VER-054`).
 
 ## Wrapper Usage
 
@@ -96,4 +100,4 @@ At D=32, synthesis runtime is much heavier in this environment and may require s
 
 ## Notes
 
-Architecture modules are currently implemented as functionally exact behavioral placeholders under each named topology. This keeps interfaces stable and enables immediate integration while synthesis/runtime tuning is completed.
+The architecture modules are loop-written behavioural models named after each topology, not structural implementations (the Wallace and Dadda versions accumulate partial products in a linear carry-save chain, not a tree). The Nangate45 table above reports identical figures for every one, so it does not tell them apart; the Quartus map-only results in the [fixed_point README](../README.md#operation-multiply-d32) do.

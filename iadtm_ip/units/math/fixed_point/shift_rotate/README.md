@@ -94,18 +94,18 @@ graph TB
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/shift_rotate_interface.sv` | `shift_rotate_interface` | Bundles all DUT signals; `drive_inputs()` task |
-| `hvl/Config/src/shift_rotate_config.svh` | `shift_rotate_config` | D=32, S=5, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/shift_rotate_sequence_item.svh` | `shift_rotate_sequence_item` | `rand a, direction, amount, type`; constraint excludes `2'b11` |
-| `hvl/Sequence/src/shift_rotate_sequence.svh` | `ShiftRotateDirectedSequence` | 29 vectors covering all 6 type×direction combos + boundary amounts |
+| `hvl/interface/src/shift_rotate_interface.sv` | `shift_rotate_interface` | Bundles all DUT signals; `drive_inputs()` task |
+| `hvl/config/src/shift_rotate_config.svh` | `shift_rotate_config` | D=32, S=5, num_tests=1000, `uvm_event capture` |
+| `hvl/sequence_items/src/shift_rotate_sequence_item.svh` | `shift_rotate_sequence_item` | `rand a, direction, amount, type`; constraint excludes `2'b11` |
+| `hvl/sequence/src/shift_rotate_sequence.svh` | `ShiftRotateDirectedSequence` | 29 vectors covering all 6 type×direction combos + boundary amounts |
 | | `ShiftRotateRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/shift_rotate_sequencer.svh` | `shift_rotate_sequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/shift_rotate_driver.svh` | `shift_rotate_driver` | Drives 4-signal interface, triggers capture |
-| `hvl/Monitor/src/shift_rotate_monitor.svh` | `shift_rotate_monitor` | Waits capture, samples all signals |
-| `hvl/Agent/src/shift_rotate_agent.svh` | `shift_rotate_agent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/shift_rotate_score_board.svh` | `shift_rotate_score_board` | Reference model for all 6 modes, cross coverage |
-| `hvl/Environment/src/shift_rotate_environment.svh` | `shift_rotate_environment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/shift_rotate_test.svh` | `shift_rotate_test` | Runs directed then random sequences |
+| `hvl/sequencer/src/shift_rotate_sequencer.svh` | `shift_rotate_sequencer` | typedef of `uvm_sequencer` |
+| `hvl/driver/src/shift_rotate_driver.svh` | `shift_rotate_driver` | Drives 4-signal interface, triggers capture |
+| `hvl/monitor/src/shift_rotate_monitor.svh` | `shift_rotate_monitor` | Waits capture, samples all signals |
+| `hvl/agent/src/shift_rotate_agent.svh` | `shift_rotate_agent` | Encapsulates sequencer/driver/monitor |
+| `hvl/score_board/src/shift_rotate_score_board.svh` | `shift_rotate_score_board` | Reference model for all 6 modes, cross coverage |
+| `hvl/environment/src/shift_rotate_environment.svh` | `shift_rotate_environment` | Wires agent ↔ scoreboard |
+| `hvl/test/src/shift_rotate_test.svh` | `shift_rotate_test` | Runs directed then random sequences |
 | `hvl/shift_rotate_hdl_pkg.sv` | `shift_rotate_hdl_pkg` | Package with dependency-ordered includes |
 
 ### Scoreboard Reference Model
@@ -128,7 +128,7 @@ graph TB
 
 ### Legacy DPI-C Testbench
 
-The original DPI-C testbench remains in `hvl/CModel/` for reference.
+The original DPI-C testbench remains in `hvl/c_model/` for reference.
 
 | Function              | Parameters                    | Returns          |
 |-----------------------|-------------------------------|------------------|
@@ -145,18 +145,18 @@ shift_rotate/
 ├── hvl/
 │   ├── shift_rotate_tb.sv                           ← UVM testbench top
 │   ├── shift_rotate_hdl_pkg.sv                       ← UVM package
-│   ├── Interface/src/shift_rotate_interface.sv       ← Interface
-│   ├── Config/src/shift_rotate_config.svh            ← Config object
-│   ├── SequenceItems/src/shift_rotate_sequence_item.svh ← Sequence item
-│   ├── Sequence/src/shift_rotate_sequence.svh        ← Directed + random sequences
-│   ├── Sequencer/src/shift_rotate_sequencer.svh      ← Sequencer typedef
-│   ├── Driver/src/shift_rotate_driver.svh            ← UVM driver
-│   ├── Monitor/src/shift_rotate_monitor.svh          ← UVM monitor
-│   ├── Agent/src/shift_rotate_agent.svh              ← UVM agent
-│   ├── ScoreBoard/src/shift_rotate_score_board.svh    ← Scoreboard + coverage
-│   ├── Environment/src/shift_rotate_environment.svh  ← UVM environment
-│   ├── Test/src/shift_rotate_test.svh                ← UVM test
-│   └── CModel/                                     ← Legacy DPI-C reference
+│   ├── interface/src/shift_rotate_interface.sv       ← Interface
+│   ├── config/src/shift_rotate_config.svh            ← Config object
+│   ├── sequence_items/src/shift_rotate_sequence_item.svh ← Sequence item
+│   ├── sequence/src/shift_rotate_sequence.svh        ← Directed + random sequences
+│   ├── sequencer/src/shift_rotate_sequencer.svh      ← Sequencer typedef
+│   ├── driver/src/shift_rotate_driver.svh            ← UVM driver
+│   ├── monitor/src/shift_rotate_monitor.svh          ← UVM monitor
+│   ├── agent/src/shift_rotate_agent.svh              ← UVM agent
+│   ├── score_board/src/shift_rotate_score_board.svh    ← Scoreboard + coverage
+│   ├── environment/src/shift_rotate_environment.svh  ← UVM environment
+│   ├── test/src/shift_rotate_test.svh                ← UVM test
+│   └── c_model/                                     ← Legacy DPI-C reference
 ├── inc/
 │   └── shift_rotate_filelist.mk                     ← Build file list
 ├── doc/

@@ -188,19 +188,19 @@ Whole-system recreations built on the CPU cores above. Board images live under `
 * ❌ graphics
   * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**; its bench now checks readback and fails instead of reporting a false PASS (`VER-023`)
 * ✅ math
-  * ✅ [fixed_point](units/math/fixed_point/readme.md)
-    * ✅ [add](units/math/fixed_point/add/readme.md)
-    * ✅ [compare](units/math/fixed_point/compare/readme.md)
+  * ✅ [fixed_point](units/math/fixed_point/README.md)
+    * ✅ [add](units/math/fixed_point/add/README.md)
+    * ✅ [compare](units/math/fixed_point/compare/README.md)
     * ✅ [cordic](units/math/fixed_point/cordic/README.md)
       * ✅ `cordic_stage` - Single-Stage rotation
       * ✅ `cordic_rotate` - Multi-Stage rotation
-    * ✅ [count_leading](units/math/fixed_point/count_leading/readme.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
-    * ✅ [divide](units/math/fixed_point/divide/readme.md)
-    * ✅ [exponentiate](units/math/fixed_point/exponentiate/readme.md)
+    * ✅ [count_leading](units/math/fixed_point/count_leading/README.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
+    * ✅ [divide](units/math/fixed_point/divide/README.md) — restoring and non-restoring implemented; radix-4 SRT, Newton-Raphson, Goldschmidt and digit-recurrence are `/` placeholders (`FEAT-055`)
+    * ✅ [exponentiate](units/math/fixed_point/exponentiate/README.md)
     * ✅ [fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md)
-    * ✅ [multiply](units/math/fixed_point/multiply/readme.md)
-    * ✅ [shift_rotate](units/math/fixed_point/shift_rotate/readme.md)
-    * ✅ [square_root](units/math/fixed_point/square_root/README.md)
+    * ✅ [multiply](units/math/fixed_point/multiply/README.md)
+    * ✅ [shift_rotate](units/math/fixed_point/shift_rotate/README.md)
+    * ✅ [square_root](units/math/fixed_point/square_root/README.md) — rewritten as a digit-by-digit root, correct for any width (2026-12-07; not yet simulated)
     * ✅ [trigonometric](units/math/fixed_point/trigonometric/README.md)
       * ✅ `sine`
       * ✅ `cosine`
@@ -210,16 +210,16 @@ Whole-system recreations built on the CPU cores above. Board images live under `
       * ✅ `cotangent`
       * ✅ `angle_reduction`
       * ✅ `undefined_detector`
-      * ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md)
-      * ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md)
+      * ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md) — table replaced with a real cosine (2026-12-07; not yet simulated)
+      * ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md) — table replaced with a real sine (2026-12-07; not yet simulated)
   * ✅ [floating_point](units/math/floating_point/README.md)
     * ✅ [add_subtract](units/math/floating_point/add_subtract/README.md)
     * ✅ [compare](units/math/floating_point/compare/README.md)
     * ✅ [divide](units/math/floating_point/divide/README.md) — 28-step restoring recurrence instead of a 52-bit divide: 7,825 to 2,106 LEs, same ports and results (2026-12-01)
     * ✅ [multiply](units/math/floating_point/multiply/README.md)
-  * ✅ vector
-    * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md)
-    * ✅ [vectoring](units/math/vector/vectoring/README.md)
+  * ❌ vector
+    * ❌ [vector_rotation](units/math/vector/vector_rotation/README.md) — **Stub**: a bit rotator, not a vector rotation (`FEAT-056`)
+    * ❌ [vectoring](units/math/vector/vectoring/README.md) — **Stub**: a four-input adder, not CORDIC vectoring (`FEAT-056`)
 * ✅ memory
   * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
   * ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)

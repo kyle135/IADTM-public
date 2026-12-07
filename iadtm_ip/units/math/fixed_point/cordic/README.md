@@ -13,6 +13,9 @@ CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical f
 | `hdl/cordic_rotate.sv` | `cordic_rotate` | Compatibility wrapper for rotation engine |
 | `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation complete |
 
+Only circular rotation mode is implemented. Vectoring mode (magnitude and `atan2`),
+hyperbolic and linear CORDIC, described below for reference, are not (`FEAT-056`).
+
 The rotation core reuses the existing fixed-point `add` and `shift_rotate` units. It
 performs one circular CORDIC iteration per clock and accepts a new request while idle.
 The core supports the full phase circle through input quadrant reduction.

@@ -56,8 +56,9 @@ Standalone (not selectable via add wrapper):
 | `c`              | O   | D     | Sum result                      |
 | `co`             | O   | 1     | Carry-out / overflow ¹          |
 
-> ¹ `signed_unsigned` is only used by `ripple_carry_add`. All other
-> topologies always output raw (unsigned) carry-out on `co`.
+> ¹ `signed_unsigned` is only used by `ripple_carry_add`, whose `co` is the signed
+> overflow in signed mode. All other topologies always output the raw (unsigned)
+> carry-out on `co`.
 
 ## Parameters
 
@@ -247,17 +248,17 @@ graph TB
 
 | File                                   | Class               | Description                                    |
 |----------------------------------------|---------------------|------------------------------------------------|
-| `hvl/Interface/src/add_interface.sv`    | `add_interface`      | Shared interface: stimulus + 9 DUT output pairs |
-| `hvl/Config/src/add_config.svh`         | `add_config`         | DUT name, width, test count, capture event     |
-| `hvl/SequenceItems/src/add_sequence_item.svh` | `add_sequence_item` | `a`, `b`, `ci` stimulus + `c[7]`, `co[7]` results |
-| `hvl/Sequence/src/add_sequence.svh`     | `AddDirectedSequence`, `AddRandomSequence` | Directed + random stimulus |
-| `hvl/Sequencer/src/add_sequencer.svh`   | `add_sequencer`      | Standard sequencer typedef                     |
-| `hvl/Driver/src/add_driver.svh`         | `add_driver`         | Drives stimulus, triggers capture event        |
-| `hvl/Monitor/src/add_monitor.svh`       | `add_monitor`        | Captures all 7 DUT outputs after propagation   |
-| `hvl/Agent/src/add_agent.svh`           | `add_agent`          | Encapsulates sequencer / driver / monitor      |
-| `hvl/ScoreBoard/src/add_score_board.svh` | `AddScoreboard`     | Per-architecture checking + coverage           |
-| `hvl/Environment/src/add_environment.svh` | `add_environment`  | Wires agent ↔ scoreboard                       |
-| `hvl/Test/src/add_test.svh`             | `add_test`           | Runs directed then random sequences            |
+| `hvl/interface/src/add_interface.sv`    | `add_interface`      | Shared interface: stimulus + 9 DUT output pairs |
+| `hvl/config/src/add_config.svh`         | `add_config`         | DUT name, width, test count, capture event     |
+| `hvl/sequence_items/src/add_sequence_item.svh` | `add_sequence_item` | `a`, `b`, `ci` stimulus + the nine architectures' `c` and `co` results |
+| `hvl/sequence/src/add_sequence.svh`     | `AddDirectedSequence`, `AddRandomSequence` | Directed + random stimulus |
+| `hvl/sequencer/src/add_sequencer.svh`   | `add_sequencer`      | Standard sequencer typedef                     |
+| `hvl/driver/src/add_driver.svh`         | `add_driver`         | Drives stimulus, triggers capture event        |
+| `hvl/monitor/src/add_monitor.svh`       | `add_monitor`        | Captures all 9 DUT outputs after propagation   |
+| `hvl/agent/src/add_agent.svh`           | `add_agent`          | Encapsulates sequencer / driver / monitor      |
+| `hvl/score_board/src/add_score_board.svh` | `AddScoreboard`     | Per-architecture checking + coverage           |
+| `hvl/environment/src/add_environment.svh` | `add_environment`  | Wires agent ↔ scoreboard                       |
+| `hvl/test/src/add_test.svh`             | `add_test`           | Runs directed then random sequences            |
 | `hvl/add_hdl_pkg.sv`                    | `add_hdl_pkg`        | Package with dependency-ordered includes       |
 | `hvl/add_tb.sv`                        | `add_tb`            | Top-level: 9 DUT instances + UVM entry point   |
 
@@ -280,18 +281,18 @@ add/
 │   ├── reduced_full_add.sv                ← 1-bit full adder (AND/OR/NOT only)
 │   └── ripple_carry_add.sv                ← Ripple carry (full_add chain)
 ├── hvl/
-│   ├── Interface/src/add_interface.sv      ← Shared stimulus + output interface
-│   ├── Config/src/add_config.svh           ← UVM configuration object
-│   ├── SequenceItems/src/add_sequence_item.svh ← Sequence item
-│   ├── Sequence/src/add_sequence.svh       ← Directed + random sequences
-│   ├── Sequencer/src/add_sequencer.svh     ← Sequencer typedef
-│   ├── Driver/src/add_driver.svh           ← UVM driver
-│   ├── Monitor/src/add_monitor.svh         ← UVM monitor (all 7 DUT outputs)
-│   ├── Agent/src/add_agent.svh             ← UVM agent
-│   ├── ScoreBoard/src/add_score_board.svh   ← Per-architecture scoreboard
-│   ├── Environment/src/add_environment.svh ← UVM environment
-│   ├── Test/src/add_test.svh               ← UVM test
-│   ├── CModel/                            ← DPI-C reference model
+│   ├── interface/src/add_interface.sv      ← Shared stimulus + output interface
+│   ├── config/src/add_config.svh           ← UVM configuration object
+│   ├── sequence_items/src/add_sequence_item.svh ← Sequence item
+│   ├── sequence/src/add_sequence.svh       ← Directed + random sequences
+│   ├── sequencer/src/add_sequencer.svh     ← Sequencer typedef
+│   ├── driver/src/add_driver.svh           ← UVM driver
+│   ├── monitor/src/add_monitor.svh         ← UVM monitor (all 7 DUT outputs)
+│   ├── agent/src/add_agent.svh             ← UVM agent
+│   ├── score_board/src/add_score_board.svh   ← Per-architecture scoreboard
+│   ├── environment/src/add_environment.svh ← UVM environment
+│   ├── test/src/add_test.svh               ← UVM test
+│   ├── c_model/                            ← DPI-C reference model
 │   ├── add_hdl_pkg.sv                      ← UVM package (compile 2nd)
 │   └── add_tb.sv                          ← UVM testbench top (compile 3rd)
 ├── doc/

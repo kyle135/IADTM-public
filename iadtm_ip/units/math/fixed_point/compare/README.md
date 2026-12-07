@@ -29,6 +29,7 @@ graph LR
 | Parameter | Type | Default | Description              |
 |-----------|------|---------|--------------------------|
 | `D`       | int  | 32      | Input operand width (bits) |
+| `TOP`     | string | `"parallel_prefix"` | Architecture: `"behavioral"`, `"subtraction"` or `"parallel_prefix"` |
 
 ## Ports
 
@@ -136,21 +137,21 @@ compare/
 │   ├── subtraction_compare.sv         # Adder-based (ALU-friendly)
 │   └── compare.sv                     # Wrapper (TOP parameter selector)
 ├── hvl/
-│   ├── Agent/src/compare_agent.svh
-│   ├── Config/src/compare_config.svh
-│   ├── CModel/
+│   ├── agent/src/compare_agent.svh
+│   ├── config/src/compare_config.svh
+│   ├── c_model/
 │   │   ├── compare.c                  # DPI-C model (stub)
 │   │   ├── compare.h                  # C reference model
 │   │   └── compare_u32.h             # Inline C reference model
-│   ├── Driver/src/compare_driver.svh
-│   ├── Environment/src/compare_environment.svh
-│   ├── Interface/src/compare_interface.sv
-│   ├── Monitor/src/compare_monitor.svh
-│   ├── ScoreBoard/src/compare_score_board.svh
-│   ├── Sequence/src/compare_sequence.svh
-│   ├── SequenceItems/src/compare_sequence_item.svh
-│   ├── Sequencer/src/compare_sequencer.svh
-│   ├── Test/src/compare_test.svh
+│   ├── driver/src/compare_driver.svh
+│   ├── environment/src/compare_environment.svh
+│   ├── interface/src/compare_interface.sv
+│   ├── monitor/src/compare_monitor.svh
+│   ├── score_board/src/compare_score_board.svh
+│   ├── sequence/src/compare_sequence.svh
+│   ├── sequence_items/src/compare_sequence_item.svh
+│   ├── sequencer/src/compare_sequencer.svh
+│   ├── test/src/compare_test.svh
 │   ├── compare_hdl_pkg.sv              # UVM package (compile 2nd)
 │   └── compare_tb.sv                  # UVM testbench top (compile 3rd)
 ├── inc/
@@ -163,7 +164,7 @@ compare/
 
 ```bash
 # From the compare directory:
-make simulate TOP=compare
+make verilator_all
 ```
 
 ## Bugs Found & Fixed

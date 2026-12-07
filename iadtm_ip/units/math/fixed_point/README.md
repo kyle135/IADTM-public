@@ -5,13 +5,13 @@
 
 ## Overview
 
-The **fixed_point** library is a collection of parameterized, purely
-combinational fixed-point arithmetic modules. Each operation is implemented
-as a standalone sub-module (add, compare, cordic, count_leading, divide,
-exponentiate, fused_multiply_add, multiply, shift_rotate, trigonometric) and
-exposed through a thin **integration wrapper** at the
-fixed_point level (`fixed_point*.sv`). The wrappers provide a consistent
-namespace and parameter interface for SoC integration.
+The **fixed_point** library is a collection of parameterized fixed-point
+arithmetic modules, all combinational except the clocked `cordic_rotation`. Each
+operation is a standalone sub-unit (add, compare, cordic, count_leading, divide,
+exponentiate, fused_multiply_add, multiply, shift_rotate, square_root,
+trigonometric). Nine of them have a thin **integration wrapper** at this level
+(`hdl/fixed_point_*.sv`), and `fixed_point_alu` combines seven wrappers into one
+operation-selected ALU, which is this directory's simulation and synthesis top.
 
 ## Block Diagram
 
@@ -30,7 +30,7 @@ graph TB
     end
 
     subgraph Sub-Module IPs
-        ADD["add&#10;(7 architectures)"]
+        ADD["add&#10;(8 architectures)"]
         CMP["compare"]
         CLO["count_leading_ones"]
         CLZ["count_leading_zeros"]
@@ -57,14 +57,15 @@ graph TB
 | Wrapper | Inner Module | Added Logic | Parameters |
 |---------|-------------|-------------|------------|
 | `fixed_point_add_subtract` | `add` | b-inversion + ci XOR for subtract mode | `D`, `TOP` |
-| `fixed_point_compare` | `compare` | Pass-through | `D` |
+| `fixed_point_compare` | `compare` | Pass-through (`TOP` defaults to `"behavioral"`; `compare` itself defaults to `"parallel_prefix"`) | `D`, `TOP` |
 | `fixed_point_count_leading_ones` | `count_leading_ones` | Pass-through | `D`, `C` |
 | `fixed_point_count_leading_zeros` | `count_leading_zeros` | Pass-through | `D`, `C` |
-| `fixed_point_divide` | `divide` | Pass-through | `D`, `R`, `TOP` |
+| `fixed_point_divide` | `divide` | Pass-through (`TOP` defaults to `"restoring"`) | `D`, `TOP`, `RADIX` |
 | `fixed_point_exponentiate` | `exponentiate` | Pass-through | `D`, `E`, `R`, `MULTIPLY_TOP` |
 | `fixed_point_multiply` | `multiply` | Pass-through | `D`, `R`, `TOP` |
 | `fixed_point_shift_rotate` | `shift_rotate` | Pass-through | `D`, `S`, `TOP` |
-| `fixed_point_trigonometric` | `trigonometric` | Pass-through | `D`, `F`, arithmetic architecture selectors |
+| `fixed_point_trigonometric` | `trigonometric` | Pass-through | `D`, `F`, `MULTIPLY_TOP`, `ADD_TOP`, `DIVIDE_TOP` |
+| `fixed_point_alu` | the seven wrappers above except exponentiate and trigonometric | 4-bit `i_operation` result select and NZCV flags (below) | `D`, `S`, `C`, `R` |
 
 ## Legacy Synthesis Snapshot (fixed_point_alu, D=32)
 
@@ -139,16 +140,29 @@ ci_to_Add = subtract ^ ci
 | `a` | In | `D` | Input vector |
 | `c` | Out | `C` | Count of leading zeros (CLZ) or ones (CLO), 0 to D; `C` = clog2(D+1), 6 bits for D = 32 |
 
+## fixed_point_alu
+
+`i_operation` selects `o_result`: `4'h0` add/subtract, `4'h1`/`4'h2` multiply low/high
+`D` bits, `4'h3`/`4'h4` divide quotient/remainder, `4'h5` shift/rotate, `4'h6`/`4'h7`
+leading zeros/ones (zero-extended), `4'h8` compare flags (bit 2 gt, bit 1 eq, bit 0 lt).
+`o_opcode_out` packs `{N, Z, C, V, o_result}`. The full multiply product, quotient,
+remainder, carry, compare flags and both counts are also brought out directly.
+`hvl/fixed_point_alu_tb.sv` is a directed smoke test that exercises each wrapper once.
+
 ## fixed_point_divide
 
 ### Ports
 
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
-| `a` | In | `D` | Dividend |
-| `b` | In | `D` | Divisor |
+| `dividend` | In | `D` | Dividend |
+| `divisor` | In | `D` | Divisor |
 | `signed_unsigned` | In | 1 | 0 = unsigned, 1 = signed division |
-| `c` | Out | `R` | Quotient |
+| `quotient` | Out | `D` | Quotient |
+| `remainder` | Out | `D` | Remainder |
+
+Four of `divide`'s six named architectures are `/`-operator placeholders; see the
+[divide README](divide/README.md).
 
 ## fixed_point_exponentiate
 
@@ -196,22 +210,24 @@ overflow, without truncating the product before addition.
 
 | Sub-Module | Description | UVM TB | README |
 |------------|-------------|--------|--------|
-| **add** | 7 adder architectures (RippleCarry, CarryLookAhead, BlockCLA, CarrySkip, CarrySave, CarrySelect, CLAGenerator) | Yes | Yes |
+| **add** | 8 selectable adder architectures (ripple carry, CLA, block CLA, carry skip, carry save, carry select, Kogge-Stone, Brent-Kung) plus a standalone CLA generator | Yes | Yes |
 | **compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
 | **cordic** | Iterative circular vector rotation using binary angles | Directed | Yes |
 | **count_leading** | Leading-zero and leading-one counters (MSB-first scan) | Yes (dual-DUT) | Yes |
-| **divide** | Signed/unsigned integer divider | Yes | Yes |
+| **divide** | Signed/unsigned integer divider; restoring and non-restoring implemented, four architectures are `/` placeholders | Directed + random (not UVM) | Yes |
 | **exponentiate** | Signed/unsigned-base integer exponentiation | Directed | Yes |
 | **fused_multiply_add** | Signed/unsigned full-product multiply-add | Directed + random | Yes |
-| **multiply** | Signed/unsigned integer multiplier | Yes | Yes |
+| **multiply** | Signed/unsigned integer multiplier; the six named architectures are loop-written models, and the bench checks only the default | Yes (default `TOP` only) | Yes |
 | **shift_rotate** | Barrel shifter with logical/arithmetic/circular modes | Yes | Yes |
+| **square_root** | Integer square root (digit-by-digit) | Directed, exhaustive at 8 and 16 bits | Yes |
 | **trigonometric** | Q-format sine, cosine, tangent, cosecant, secant, and cotangent | Directed | Yes |
 
 ## Verification Environment
 
 ### Wrapper-Level UVM Testbenches
 
-Each integration wrapper has its own UVM testbench at the fixed_point level:
+These benches are in `hvl/`, but no make target builds them: this directory's
+`make verilator_all` runs only `hvl/fixed_point_alu_tb.sv` (`VER-053`).
 
 | Testbench | Approach | TB Top File |
 |-----------|----------|-------------|
@@ -247,16 +263,16 @@ graph TB
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/fixed_point_add_subtract_interface.sv` | Interface | Bundles subtract, a, b, ci, signed_unsigned, c, co |
-| `hvl/Config/src/fixed_point_add_subtract_config.svh` | Config | D=32, num_tests=1000, capture event |
-| `hvl/SequenceItems/src/fixed_point_add_subtract_sequence_item.svh` | SequenceItem | rand subtract/a/b/ci/su + result c/co |
-| `hvl/Sequence/src/fixed_point_add_subtract_sequence.svh` | Directed + Random | 20 directed vectors covering add/subtract/carry/borrow |
-| `hvl/Driver/src/fixed_point_add_subtract_driver.svh` | Driver | Drives interface, triggers capture |
-| `hvl/Monitor/src/fixed_point_add_subtract_monitor.svh` | Monitor | Waits capture, samples c/co |
-| `hvl/Agent/src/fixed_point_add_subtract_agent.svh` | Agent | Standard agent |
-| `hvl/ScoreBoard/src/fixed_point_add_subtract_score_board.svh` | ScoreBoard | 33-bit reference model, cross coverage |
-| `hvl/Environment/src/fixed_point_add_subtract_environment.svh` | Environment | Wires agent to scoreboard |
-| `hvl/Test/src/fixed_point_add_subtract_test.svh` | Test | Runs directed then random |
+| `hvl/interface/src/fixed_point_add_subtract_interface.sv` | Interface | Bundles subtract, a, b, ci, signed_unsigned, c, co |
+| `hvl/config/src/fixed_point_add_subtract_config.svh` | Config | D=32, num_tests=1000, capture event |
+| `hvl/sequence_items/src/fixed_point_add_subtract_sequence_item.svh` | SequenceItem | rand subtract/a/b/ci/su + result c/co |
+| `hvl/sequence/src/fixed_point_add_subtract_sequence.svh` | Directed + Random | 20 directed vectors covering add/subtract/carry/borrow |
+| `hvl/driver/src/fixed_point_add_subtract_driver.svh` | Driver | Drives interface, triggers capture |
+| `hvl/monitor/src/fixed_point_add_subtract_monitor.svh` | Monitor | Waits capture, samples c/co |
+| `hvl/agent/src/fixed_point_add_subtract_agent.svh` | Agent | Standard agent |
+| `hvl/score_board/src/fixed_point_add_subtract_score_board.svh` | ScoreBoard | 33-bit reference model, cross coverage |
+| `hvl/environment/src/fixed_point_add_subtract_environment.svh` | Environment | Wires agent to scoreboard |
+| `hvl/test/src/fixed_point_add_subtract_test.svh` | Test | Runs directed then random |
 | `hvl/fixed_point_add_subtract_hdl_pkg.sv` | Package | Dependency-ordered includes |
 
 ### FixedPointCountLeading UVM Architecture
@@ -291,49 +307,28 @@ all ports to the inner module.
 ```
 fixed_point/
 ├── hdl/
-│   ├── fixed_point_add_subtract.sv              ← add/subtract wrapper (with logic)
-│   ├── fixed_point_compare.sv                  ← compare wrapper
-│   ├── fixed_point_count_leading_ones.sv         ← CLO wrapper
-│   ├── fixed_point_count_leading_zeros.sv        ← CLZ wrapper
-│   ├── fixed_point_divide.sv                   ← divide wrapper
-│   ├── fixed_point_multiply.sv                 ← multiply wrapper
-│   └── fixed_point_shift_rotate.sv              ← shift_rotate wrapper
+│   ├── fixed_point_add_subtract.sv       add/subtract wrapper (with logic)
+│   ├── fixed_point_alu.sv                operation-selected ALU over seven wrappers
+│   ├── fixed_point_compare.sv
+│   ├── fixed_point_count_leading_ones.sv
+│   ├── fixed_point_count_leading_zeros.sv
+│   ├── fixed_point_divide.sv
+│   ├── fixed_point_exponentiate.sv
+│   ├── fixed_point_multiply.sv
+│   ├── fixed_point_shift_rotate.sv
+│   └── fixed_point_trigonometric.sv
 ├── hvl/
-│   ├── fixed_point_add_subtract_tb.sv           ← UVM TB top (full custom)
-│   ├── fixed_point_add_subtract_hdl_pkg.sv       ← UVM package
-│   ├── fixed_point_count_leading_tb.sv          ← UVM TB top (dual-DUT)
-│   ├── fixed_point_count_leading_hdl_pkg.sv      ← UVM package
-│   ├── fixed_point_compare_tb.sv               ← UVM TB top (reuses compare_hdl_pkg)
-│   ├── fixed_point_divide_tb.sv                ← UVM TB top (reuses divide_hdl_pkg)
-│   ├── fixed_point_multiply_tb.sv              ← UVM TB top (reuses multiply_hdl_pkg)
-│   ├── fixed_point_shift_rotate_tb.sv           ← UVM TB top (reuses shift_rotate_hdl_pkg)
-│   ├── fixed_point_hvl_pkg.sv                 ← DPI-C function imports
-│   ├── Interface/src/                        ← Custom interfaces
-│   │   ├── fixed_point_add_subtract_interface.sv
-│   │   └── fixed_point_count_leading_interface.sv
-│   ├── Config/src/                           ← Config objects
-│   ├── SequenceItems/src/                    ← Sequence items
-│   ├── Sequence/src/                         ← Directed + random sequences
-│   ├── Sequencer/src/                        ← Sequencer typedefs
-│   ├── Driver/src/                           ← UVM drivers
-│   ├── Monitor/src/                          ← UVM monitors
-│   ├── Agent/src/                            ← UVM agents
-│   ├── ScoreBoard/src/                       ← Scoreboards + coverage
-│   ├── Environment/src/                      ← UVM environments
-│   ├── Test/src/                             ← UVM tests
-│   └── CModel/
-│       └── fixed_point.c                      ← DPI-C reference implementations
-├── inc/
-│   └── fixed_point_filelist.mk                ← Build file list
-├── add/                                      ← Adder sub-module IP
-├── compare/                                  ← Comparator sub-module IP
-├── count_leading/                             ← Leading counter sub-module IP
-├── divide/                                   ← Divider sub-module IP
-├── multiply/                                 ← Multiplier sub-module IP
-├── shift_rotate/                              ← Barrel shifter sub-module IP
-├── doc/
+│   ├── fixed_point_alu_tb.sv             directed smoke test (the one make target)
+│   ├── fixed_point_*_tb.sv               wrapper UVM benches (not built)
+│   ├── fixed_point_*_hdl_pkg.sv, fixed_point_hvl_pkg.sv
+│   ├── agent/ config/ driver/ environment/ interface/ monitor/
+│   │   score_board/ sequence/ sequence_items/ sequencer/ test/
+│   └── c_model/fixed_point.c             DPI-C reference functions
+├── inc/fixed_point_filelist.mk
+├── add/ compare/ cordic/ count_leading/ divide/ exponentiate/
+├── fused_multiply_add/ multiply/ shift_rotate/ square_root/ trigonometric/
 ├── Makefile
-└── README.md                                 ← This file
+└── README.md
 ```
 
 ## Quartus Combined Utilization + Timing Snapshot
@@ -409,14 +404,11 @@ LE (Map-Only).
 ## Build
 
 ```bash
-# From the fixed_point directory:
-make simulate TOP=fixed_point_add_subtract
-make simulate TOP=fixed_point_compare
-make simulate TOP=FixedPointCountLeading
-make simulate TOP=fixed_point_divide
-make simulate TOP=fixed_point_multiply
-make simulate TOP=fixed_point_shift_rotate
+# From the fixed_point directory: the fixed_point_alu smoke test
+make verilator_all
 ```
+
+Each sub-unit has its own `make verilator_all` in its directory.
 
 ## License
 
@@ -446,3 +438,4 @@ Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
 | 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
 | 19 | `inc/fixed_point_filelist.mk`, `count_leading/inc/count_leading_filelist.mk`, `divide/inc/divide_hdl_filelist.mk`, `shift_rotate/inc/shift_rotate_filelist.mk` | `math_common_pkg.sv`, imported for `clog2` since `8ae22b1f`, was in no filelist, so the units did not elaborate from their own filelists | Added `units/math/hdl/math_common_pkg.sv` to each filelist whose HDL imports it | 2026-10-13 | `407431e6` |
 | 20 | `fixed_point_count_leading_*.sv`, `count_leading/hdl/*.sv`, `fixed_point_alu.sv`, `mips32_1/alu/hdl/alu_count.sv` | The count width was clog2(D), 5 bits for D = 32, so a count of 32 (all-zero input to CLZ, all-one input to CLO) wrapped to 0; the benches' 5-bit expected values accepted it | Width is clog2(D+1) (6 bits for D = 32); benches widened and expect 32 | 2026-12-02 | `644d7716` |
+| 21 | `README.md` | Overview, wrapper table, divide ports, sub-module table, verification and directory tree were stale | Accuracy pass: `fixed_point_alu` documented; divide ports are `dividend`/`divisor`/`quotient`/`remainder` with `RADIX`, not `R`; compare has `TOP`; add has 8 architectures; divide and multiply placeholders noted; square_root listed; the wrapper UVM benches are not built (`VER-053`) | 2026-12-07 | _pending_ |

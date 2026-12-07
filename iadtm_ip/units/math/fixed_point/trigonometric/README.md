@@ -63,7 +63,7 @@ Each ratio has an `undefined` output. It is asserted when the denominator magnit
 | `cotangent` | Output | `D` | Signed Q-format cotangent, or zero at a pole |
 | `cotangent_undefined` | Output | 1 | Cotangent pole indicator |
 
-Architecture parameters `ADD_TOP`, `MULTIPLY_TOP`, and `DIVIDE_TOP` pass directly to the existing arithmetic wrappers.
+Architecture parameters `ADD_TOP`, `MULTIPLY_TOP`, and `DIVIDE_TOP` pass directly to the existing arithmetic wrappers. `DIVIDE_TOP` defaults to `"behavioral"`, which uses the `/` and `%` operators: Yosys, Quartus and Vivado infer a divider, but under XST (`XILINX_ISE`) it gives zero, so an ISE build must select `"restoring"` or `"non_restoring"`. (Until 2026-12-07 the guard was `SYNTHESIS`, so every synthesized build, including LibreLane, got zero tangent, cosecant, secant and cotangent; `BUG-073`.)
 
 ## Verification
 

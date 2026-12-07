@@ -3,14 +3,27 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
 
-Small packed-vector accumulator used as a vectoring primitive.
+Despite the name, this is not CORDIC vectoring (magnitude and angle of a vector). The
+RTL is a four-input unsigned adder: `sum = a + b + c + d`, `WIDTH + 2` bits wide.
+Nothing in the repository instantiates it. A real vectoring mode is tracked with the
+CORDIC unit's missing modes (`FEAT-056`).
 
-## Overview
+## Interface
 
-This unit provides a small, buildable RTL implementation for the requested TO-BUILD item. The design is intentionally simple so it can be synthesized or simulated directly with the shared IADTM IP makeflow.
+| Name | Direction | Width | Description |
+|---|---|---:|---|
+| `a`, `b`, `c`, `d` | Input | `WIDTH` | Unsigned addends |
+| `sum` | Output | `WIDTH + 2` | `a + b + c + d` |
+
+`WIDTH` defaults to 8.
+
+## Verification
+
+`hvl/vectoring_tb.sv` checks one case (1 + 2 + 3 + 4 = 10) and prints `PASS vectoring`
+(`make verilator_all`).
 
 ## Files
 
-- hdl/vectoring.sv
-- hvl/vectoring_tb.sv
-- inc/vectoring_filelist.mk
+- `hdl/vectoring.sv`
+- `hvl/vectoring_tb.sv`
+- `inc/vectoring_filelist.mk`

@@ -221,10 +221,11 @@ module divide
         // reference fallback only - every named architecture below unconditionally
         // overrides it. XST 14.7 cannot synthesize a variable/variable divide
         // operator at all ("Can not simplify operator DIV"), so it's guarded out
-        // under synthesis; TOP must be one of the six named architectures (not
-        // "behavioral") when targeting XST, since there is no synthesizable
-        // fallback for an unmatched TOP in that build.
-`ifndef SYNTHESIS
+        // for XST builds only (XILINX_ISE, defined by the ISE board flows). Yosys,
+        // Quartus and Vivado infer the divider. Under XST, TOP must be "restoring"
+        // or "non_restoring": the behavioral fallback and the four placeholder
+        // architectures give zero there.
+`ifndef XILINX_ISE
         c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : (w_abs_dividend / w_abs_divisor);
         c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : (w_abs_dividend % w_abs_divisor);
 `else

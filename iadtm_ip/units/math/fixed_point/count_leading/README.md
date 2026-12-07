@@ -101,18 +101,18 @@ count_leading_ones  #(.D(D)) u_clo (.a(intf.a), .c(intf.c_clo));
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/count_leading_interface.sv` | `count_leading_interface` | Shared `a` input, `c_clz`/`c_clo` outputs |
-| `hvl/Config/src/count_leading_config.svh` | `count_leading_config` | D=32, S=5, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/count_leading_sequence_item.svh` | `count_leading_sequence_item` | `rand a`; results `c_clz`, `c_clo` |
-| `hvl/Sequence/src/count_leading_sequence.svh` | `CountLeadingDirectedSequence` | 15 boundary vectors (all-zeros, all-ones, single-bit, alternating) |
+| `hvl/interface/src/count_leading_interface.sv` | `count_leading_interface` | Shared `a` input, `c_clz`/`c_clo` outputs |
+| `hvl/config/src/count_leading_config.svh` | `count_leading_config` | D=32, S=6, num_tests=1000, `uvm_event capture` |
+| `hvl/sequence_items/src/count_leading_sequence_item.svh` | `count_leading_sequence_item` | `rand a`; results `c_clz`, `c_clo` |
+| `hvl/sequence/src/count_leading_sequence.svh` | `CountLeadingDirectedSequence` | 15 boundary vectors (all-zeros, all-ones, single-bit, alternating) |
 | | `CountLeadingRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/count_leading_sequencer.svh` | `count_leading_sequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/count_leading_driver.svh` | `count_leading_driver` | Drives `a` via interface |
-| `hvl/Monitor/src/count_leading_monitor.svh` | `count_leading_monitor` | Samples `c_clz` and `c_clo` |
-| `hvl/Agent/src/count_leading_agent.svh` | `count_leading_agent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/count_leading_score_board.svh` | `count_leading_score_board` | MSB-to-LSB loop reference model, per-module pass/fail |
-| `hvl/Environment/src/count_leading_environment.svh` | `count_leading_environment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/count_leading_test.svh` | `count_leading_test` | Runs directed then random sequences |
+| `hvl/sequencer/src/count_leading_sequencer.svh` | `count_leading_sequencer` | typedef of `uvm_sequencer` |
+| `hvl/driver/src/count_leading_driver.svh` | `count_leading_driver` | Drives `a` via interface |
+| `hvl/monitor/src/count_leading_monitor.svh` | `count_leading_monitor` | Samples `c_clz` and `c_clo` |
+| `hvl/agent/src/count_leading_agent.svh` | `count_leading_agent` | Encapsulates sequencer/driver/monitor |
+| `hvl/score_board/src/count_leading_score_board.svh` | `count_leading_score_board` | MSB-to-LSB loop reference model, per-module pass/fail |
+| `hvl/environment/src/count_leading_environment.svh` | `count_leading_environment` | Wires agent ↔ scoreboard |
+| `hvl/test/src/count_leading_test.svh` | `count_leading_test` | Runs directed then random sequences |
 | `hvl/count_leading_hdl_pkg.sv` | `count_leading_hdl_pkg` | Package with dependency-ordered includes |
 
 ### Scoreboard Checks
@@ -135,7 +135,7 @@ count_leading_ones  #(.D(D)) u_clo (.a(intf.a), .c(intf.c_clo));
 
 ### Legacy DPI-C Testbenches
 
-The original per-module DPI-C testbenches remain in `hvl/CModel/` for reference.
+The original per-module DPI-C testbenches remain in `hvl/c_model/` for reference.
 
 | Function               | Returns                       |
 |------------------------|-------------------------------|
@@ -153,18 +153,18 @@ count_leading/
 │   ├── count_leading_zeros_tb.sv                       ← Unified UVM testbench top
 │   ├── count_leading_ones_tb.sv                        ← Legacy DPI-C testbench
 │   ├── count_leading_hdl_pkg.sv                        ← UVM package
-│   ├── Interface/src/count_leading_interface.sv        ← Shared interface
-│   ├── Config/src/count_leading_config.svh             ← Config object
-│   ├── SequenceItems/src/count_leading_sequence_item.svh ← Sequence item
-│   ├── Sequence/src/count_leading_sequence.svh         ← Directed + random sequences
-│   ├── Sequencer/src/count_leading_sequencer.svh       ← Sequencer typedef
-│   ├── Driver/src/count_leading_driver.svh             ← UVM driver
-│   ├── Monitor/src/count_leading_monitor.svh           ← UVM monitor
-│   ├── Agent/src/count_leading_agent.svh               ← UVM agent
-│   ├── ScoreBoard/src/count_leading_score_board.svh     ← Scoreboard + coverage
-│   ├── Environment/src/count_leading_environment.svh   ← UVM environment
-│   ├── Test/src/count_leading_test.svh                 ← UVM test
-│   └── CModel/                                       ← Legacy DPI-C reference
+│   ├── interface/src/count_leading_interface.sv        ← Shared interface
+│   ├── config/src/count_leading_config.svh             ← Config object
+│   ├── sequence_items/src/count_leading_sequence_item.svh ← Sequence item
+│   ├── sequence/src/count_leading_sequence.svh         ← Directed + random sequences
+│   ├── sequencer/src/count_leading_sequencer.svh       ← Sequencer typedef
+│   ├── driver/src/count_leading_driver.svh             ← UVM driver
+│   ├── monitor/src/count_leading_monitor.svh           ← UVM monitor
+│   ├── agent/src/count_leading_agent.svh               ← UVM agent
+│   ├── score_board/src/count_leading_score_board.svh     ← Scoreboard + coverage
+│   ├── environment/src/count_leading_environment.svh   ← UVM environment
+│   ├── test/src/count_leading_test.svh                 ← UVM test
+│   └── c_model/                                       ← Legacy DPI-C reference
 ├── inc/
 │   └── count_leading_filelist.mk                      ← Build file list
 ├── doc/
@@ -183,8 +183,7 @@ count_leading/
 
 ```bash
 # From the count_leading directory:
-make simulate TOP=count_leading_zeros
-make simulate TOP=count_leading_ones
+make verilator_all
 ```
 
 ## License

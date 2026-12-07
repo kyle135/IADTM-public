@@ -35,7 +35,7 @@
 //     directly, not an actual Newton-Raphson iteration. That relies on the
 //     synthesis tool inferring a divider from `/` (which Quartus does but
 //     Xilinx XST 14.7 does not - XST fails outright with "Can not simplify
-//     operator DIV"), so it is guarded out under a SYNTHESIS ifdef below and
+//     operator DIV"), so it is guarded out under a XILINX_ISE ifdef below and
 //     returns a fixed zero output when built with XST instead of silently
 //     synthesizing to something wrong. Do not select this architecture
 //     (TOP="newton_raphson") for an XST-targeted build.
@@ -81,7 +81,7 @@ module newton_raphson_divide
     //-------------------------------------------------------------------------
 
     always_comb begin
-`ifndef SYNTHESIS
+`ifndef XILINX_ISE
         if (abs_divisor == {D{1'b0}}) begin
             u_quotient  = {D{1'b1}};
             u_remainder = abs_dividend;

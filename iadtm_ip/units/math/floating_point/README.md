@@ -16,17 +16,17 @@ and divide are correctly rounded in the four IEEE rounding modes, selected by `r
 underflow, invalid, divide by zero and inexact (`BUG-066`); the reference model and
 vector generator are in `tools/`:
 
-| Operation    | Wrapper Module                   | Sub-Module        |
-|--------------|----------------------------------|-------------------|
-| Add/Subtract | `floating_point_add_subtract`    | `add_subtract`    |
-| Compare      | `floating_point_compare`         | `compare`         |
-| Multiply     | `floating_point_multiply`        | `multiply`        |
-| Divide       | `floating_point_divide`          | `divide`          |
+| Operation    | Module                         | File |
+|--------------|--------------------------------|------|
+| Add/Subtract | `floating_point_add_subtract`  | `add_subtract/hdl/floating_point_add_subtract.sv` |
+| Compare      | `floating_point_compare`       | `compare/hdl/floating_point_compare.sv` |
+| Multiply     | `floating_point_multiply`      | `multiply/hdl/floating_point_multiply.sv` |
+| Divide       | `floating_point_divide`        | `divide/hdl/floating_point_divide.sv` |
 
-Each operation is implemented as a pair:
-
-- A **sub-module** (`*/hdl/*.sv`) containing the full IEEE 754 RTL
-- A **structural wrapper** (`hdl/floating_point_*.sv`) that instantiates the sub-module
+`hdl/floating_point.sv` (module `floating_point`) instantiates all four and selects the
+result with a 3-bit `op`; the compare flags are always valid. `hdl/floating_point_hdl_pkg.sv`
+holds the SP/DP/QP format structs; each arithmetic unit carries its own copy of the
+`fp_round` rounding function.
 
 ---
 
@@ -128,38 +128,22 @@ Each operation is implemented as a pair:
 
 ---
 
-## UVM Test Strategy
+## Verification
 
-Each sub-module has a full UVM environment:
+There is no UVM environment. Each sub-unit has a directed bench in its `hvl/`
+(`floating_point_*_tb.sv`) with hand-written cases for zeros, infinities, NaNs and
+ordinary values; the add/subtract, multiply and divide benches also run a generated
+vector file (`*_vectors.svh`: 3,000, 2,000 and 2,000 vectors) produced by
+`tools/gen_fp_vectors.py` from the exact rational model in `tools/fp_model.py`,
+covering every rounding mode, denormals, overflow, ties and the exception flags
+(`BUG-066`). `hvl/floating_point_tb.sv` is the top-level bench for `floating_point`.
 
-```text
-UVM Test
-  └─ Environment
-       ├─ Agent
-       │    ├─ Sequencer
-       │    ├─ Driver   ──────────── drives interface signals
-       │    └─ Monitor  ──────────── samples DUT outputs
-       └─ Scoreboard
-            ├─ in_imp   ←── stimulus from driver
-            └─ out_imp  ←── results  from monitor
+```bash
+make verilator_all                 # floating_point top-level bench
+make -C add_subtract verilator_all # likewise compare, multiply, divide
 ```
 
-### Directed Sequences
-
-Each sub-module has a directed sequence covering:
-
-- Boundary values (0.0, 1.0, -1.0, ±Inf, NaN)
-- Sign combinations
-- Exponent boundary cases
-
-### Random Sequences
-
-1000 random IEEE 754 SP bit-patterns per simulation run.
-
-### Reference Model
-
-Scoreboard uses `$bitstoshortreal` / `$shortrealtobits` to compute expected
-results in SystemVerilog without DPI-C dependency.
+The `questa_all` and `xilinx_all` targets run the same benches on Questa and xsim.
 
 ---
 
@@ -168,78 +152,28 @@ results in SystemVerilog without DPI-C dependency.
 ```text
 floating_point/
 ├── hdl/
-│   ├── floating_point_hdl_pkg.sv          IEEE 754 struct type definitions
-│   ├── floating_point_add_subtract.sv     Structural wrapper → add_subtract
-│   ├── floating_point_compare.sv          Structural wrapper → compare
-│   ├── floating_point_multiply.sv         Structural wrapper → multiply
-│   └── floating_point_divide.sv           Structural wrapper → divide
-├── add_subtract/
-│   ├── hdl/add_subtract.sv                IEEE 754 SP add/subtract RTL
-│   ├── hvl/                               UVM environment
-│   ├── inc/add_subtract_filelist.mk
-│   ├── makefile
-│   └── README.md
-├── compare/
-│   ├── hdl/compare.sv                     IEEE 754 SP compare RTL
-│   ├── hvl/                               UVM environment
-│   ├── inc/compare_filelist.mk
-│   ├── makefile
-│   └── README.md
-├── multiply/
-│   ├── hdl/multiply.sv                    IEEE 754 SP multiply RTL
-│   ├── hvl/                               UVM environment
-│   ├── inc/multiply_filelist.mk
-│   ├── makefile
-│   └── README.md
-├── divide/
-│   ├── hdl/divide.sv                      IEEE 754 SP divide RTL (restoring)
-│   ├── hvl/                               UVM environment
-│   ├── inc/divide_filelist.mk
-│   ├── makefile
-│   └── README.md
+│   ├── floating_point.sv                  op-selected top over the four units
+│   └── floating_point_hdl_pkg.sv          SP/DP/QP format structs
 ├── hvl/
-│   ├── floating_point_add_subtract_tb.sv
-│   ├── floating_point_compare_tb.sv
-│   ├── floating_point_multiply_tb.sv
-│   ├── floating_point_divide_tb.sv
-│   └── floating_point_hvl_pkg.sv
-├── inc/
-│   └── floating_point_filelist.mk
-├── makefile
-└── README.md                              This file
-```
-
----
-
-## Build Commands
-
-### Run all sub-unit tests with QuestaSim
-
-```bash
-# Add/Subtract
-cd add_subtract && make questa_all
-
-# Compare
-cd compare && make questa_all
-
-# Multiply
-cd multiply && make questa_all
-
-# Divide
-cd divide && make questa_all
-```
-
-### Run all sub-unit tests from the top level
-
-```bash
-make questa_all
+│   ├── floating_point_tb.sv               top-level bench
+│   ├── floating_point_hvl_pkg.sv
+│   └── interface/
+├── add_subtract/  hdl/floating_point_add_subtract.sv, hvl/ (bench + vectors), inc/, Makefile, README.md
+├── compare/       hdl/floating_point_compare.sv, hvl/, inc/, Makefile, README.md
+├── multiply/      hdl/floating_point_multiply.sv, hvl/ (bench + vectors), inc/, Makefile, README.md
+├── divide/        hdl/floating_point_divide.sv, hvl/ (bench + vectors), inc/, Makefile, README.md
+├── tools/         fp_model.py, gen_fp_vectors.py
+├── doc/           IEEE 754-2008 and 754-2019 standards
+├── inc/           floating_point_filelist.mk, floating_point_arithmetic_filelist.mk
+├── Makefile
+└── README.md
 ```
 
 ---
 
 ## Legacy Synthesis / STA Snapshot
 
-The following numbers were captured from the current ORFS-generated netlist and
+The following numbers were captured, before the `BUG-066` rounding and denormal work, from an ORFS-generated netlist and
 the corresponding `make sta_openroad` timing run against the `sky130hd`
 typical-corner liberty.
 
