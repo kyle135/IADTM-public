@@ -14,10 +14,10 @@ its checks.
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ML505: test ROMs and Alex Kidd in Miracle World run |
+| **Maturity** | Simulation Verified; no console board yet |
 | **Works** | Phases P0-P4 pass in simulation: memory and I/O decode, Sega mapper (512 KB), VDP registers, background, sprites, scrolling, line and frame interrupts, PSG |
 | **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, correct PSG pitch, cartridge RAM, pad 2 |
-| **Boards** | ML505 (runs, no sound) |
+| **Boards** | None yet |
 | **Open issues** | `FEAT-041` |
 
 ## Quick Start
@@ -74,7 +74,7 @@ Unit benches run from this directory with `make verilator_all`.
 | `$DC`, `$DD` (read) | Pads |
 
 `i_clk` is the 25 MHz pixel clock of a 640 x 480 frame; the CPU clock is `i_clk` divided
-by `CPU_DIV` (7 on the ML505: 3.571 MHz). The 256 x 192 picture is doubled and centred.
+by `CPU_DIV` (7 for a 25 MHz pixel clock: 3.571 MHz). The 256 x 192 picture is doubled and centred.
 
 ## Verification
 
@@ -88,7 +88,6 @@ by `CPU_DIV` (7 on the ML505: 3.571 MHz). The 256 x 192 picture is doubled and c
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ML505 | [`iadtm_fpga/xilinx/ml505_xc5vlx50t/sms`](../../../../iadtm_fpga/xilinx/ml505_xc5vlx50t/sms/README.md) | Runs: ROM in the ZBT SRAM, loaded over JTAG; DVI/VGA; no sound |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` | Simulation flow only |
 
 ## Gates
@@ -102,7 +101,7 @@ Full definitions and checks: [doc/SMS_GATES.md](doc/SMS_GATES.md).
 | P2 | Tile renderer | Done |
 | P3 | PSG and mapper | Done |
 | P4 | Sprites, scrolling, line interrupt | Done |
-| Board | Hardware | ML505 runs, no sound |
+| Board | Hardware | No console board yet |
 
 ## References
 

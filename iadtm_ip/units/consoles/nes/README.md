@@ -17,7 +17,7 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified. It ran Super Mario Bros. 3 on the ML505, which is no longer a NES target; not yet run on its current boards |
+| **Maturity** | Simulation Verified; not yet run on a console board |
 | **Works** | Whole-system golden parity (Gate W); 69 of 87 public test ROMs pass (Gate X); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
 | **Boards** | ZedBoard (built, not yet tested); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
 | **Open issues** | `HW-026` (run on a board), `VER-032` (Gates X-Z), `BUG-064` (6502 dummy reads) |

@@ -16,7 +16,7 @@ Board-level checks run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`;
 | [P2](#p2-tile-renderer) | Tile renderer, VRAM and CRAM | Done |
 | [P3](#p3-sound-and-mapper) | PSG and the Sega mapper | Done |
 | [P4](#p4-sprites-scrolling-and-line-interrupt) | Sprites, scrolling, line interrupt | Done |
-| [Board](#board-qualification) | Running on hardware | ML505: test ROMs and Alex Kidd run; no sound |
+| [Board](#board-qualification) | Running on hardware | No console board yet |
 
 ---
 
@@ -68,7 +68,7 @@ output) and the full Sega mapper (three slots, 16 KB pages, up to 512 KB).
 `sw/sms_tools/sms_rom_to_hex.py` sizes the ROM image (64 KB to 512 KB).
 
 **Checks.** `make verilator_sim_top_sms SMS_ROM=<rom.sms>` runs a real ROM through the
-mapper; the ML505 board run exercises paging on hardware.
+mapper.
 
 **Closes when** banked ROMs run and the PSG takes its writes.
 
@@ -104,11 +104,8 @@ line, vertical scroll latched per frame, the scroll inhibits, and the line inter
 
 **Scope.** The SMS on real hardware.
 
-**Status.** On the ML505
-([`ml505_xc5vlx50t/sms`](../../../../../iadtm_fpga/xilinx/ml505_xc5vlx50t/sms/README.md)),
-the ball test ROMs and Alex Kidd in Miracle World run from ROM loaded into the ZBT SRAM
-over JTAG, with video through the CH7301C (DVI, or VGA through an adapter). Sound is not
-connected.
+**Status.** The SMS has no console board yet. (The ML505 is a testbed for CPUs and
+system-level features, not a console board.)
 
 **Still to do** for a production-accurate SMS: the items in the hardware description's
 [known limits](SMS_HARDWARE.md#12-known-limits), above all background-over-sprite

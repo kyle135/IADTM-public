@@ -40,7 +40,7 @@ the CPU reaches it only through the VDP's data port.
 The RTL has two clock domains, the pixel clock and a divided CPU clock:
 
 ```
-                  i_clk (25 MHz pixel clock on the ML505)
+                  i_clk (25 MHz pixel clock)
                          |
             +------------+-------------------+
             |                                |
@@ -92,15 +92,14 @@ sms
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `ROM_DEPTH`, `ROM_ADDR_BITS` | 524288, 19 | Internal ROM size (512 KB) |
-| `CPU_DIV` | 14 | `i_clk` cycles per CPU cycle. The ML505 sets 7 for 25 MHz |
+| `CPU_DIV` | 14 | `i_clk` cycles per CPU cycle. Set 7 for a 25 MHz pixel clock |
 
 ## 2. Clocks and Reset
 
 ### The pixel clock
 
 `i_clk` clocks the VGA counters and the renderer, one clock per pixel of a standard
-640 x 480 frame (800 x 525 clocks, about 59.5 Hz at 25 MHz). On the ML505 a DCM makes
-50 MHz from the 100 MHz oscillator and a flip-flop halves it to 25 MHz.
+640 x 480 frame (800 x 525 clocks, about 59.5 Hz at 25 MHz).
 
 ### The CPU clock
 
@@ -213,8 +212,8 @@ move the reset vector. Five page bits reach 32 x 16 KB = 512 KB. An address beyo
 **Where the ROM lives.** By default it is an array in the core, loaded by `$readmemh`
 from a file made by `sw/sms_tools/sms_rom_to_hex.py`. With `SMS_EXTERNAL_ROM` the
 mapped byte address leaves the core on `o_ext_rom_adr` and the byte comes back on
-`i_ext_rom_rdat`. The ML505 keeps the ROM in its ZBT SRAM, written over JTAG by a loader
-while the console is held in reset, so a new game needs no new bitstream.
+`i_ext_rom_rdat`, so a board can keep the ROM in its own memory and load a new game
+without a new bitstream.
 
 **`$FFFC`** (the cartridge RAM control register) is stored and read back, but there is
 no cartridge RAM behind it.
@@ -438,7 +437,7 @@ Port `$DD` (pad 2) always reads `$FF`.
 | `SMS_EXTERNAL_PAD` | Pad 1 and Pause from `i_pad1_n` and `i_pause_n` |
 | `SMS_FULL_RENDER` | Under `XILINX_ISE`, use the Mode 4 renderer instead of the Basys 2's 1-bit stub |
 
-The ML505 build uses all three.
+A board build would normally use all three.
 
 ## 12. Known Limits
 
@@ -449,8 +448,7 @@ The ML505 build uses all three.
 - **Background priority over sprites** (name table bit 12) is not built: an opaque
   sprite always wins.
 - **The display enable bit** (R1 bit 6) and **sprite zoom** (R1 bit 0) are not built.
-- **PSG pitch** is 16 times too high (no prescaler), and the board's audio output is not
-  connected on the ML505.
+- **PSG pitch** is 16 times too high (no prescaler).
 - **No cartridge RAM** behind `$FFFC`.
 - **Full I/O port decode**: no port mirrors.
 - **No BIOS, no FM unit (YM2413), no second pad.**
