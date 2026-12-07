@@ -3,16 +3,25 @@
 //  displays. Every ROM is an outside image (make cart_check gives them: ngdevkit's
 //  nullbios and an ngdevkit example, built outside this repository), as $readmemh
 //  files:
-//    +SROM=<hex>  system ROM, 16-bit words     +PROM=<hex>  P ROM, 16-bit words (1 MiB)
+//    +SROM=<hex>  system ROM, 16-bit words     +PROM=<hex>  P1 ROM, 16-bit words (1 MiB)
+//    +PROM2=<hex> P2 ROM, 16-bit words, P ROM MiB 1-8 (the $200000 window's banks)
 //    +FIX=<hex>   S ROM bytes (128 KiB)        +MROM=<hex>  M ROM bytes
 //    +C1=<hex>, +C2=<hex>  C ROM bytes (2 MiB each)   +VROM=<hex>  V ROM bytes
 //  Each port answers after a random latency within its budget (P ROM 1-4 clocks, M ROM
 //  1-4, S ROM 1-29, C ROM 1-12, V ROMs 1-8), junk on the buses otherwise; ROMWAIT and
-//  PWAIT are 1. After the hand-off (the second USER call, after REG_SWPROM) the bench
-//  runs +FRAMES=<n> frames (default 8). +JOY=<hex> holds P1's buttons (D, C, B, A,
-//  right, left, down, up; 1 = pressed) from +JOY_FRAME=<n> frames after the hand-off
-//  (default 2). +PPM=<prefix> writes each frame after the hand-off from the video
-//  outputs as <prefix>_<n>.ppm. Named checks:
+//  PWAIT are 1 (+ROMWAIT=<n>, +PWAIT=<n>; +PROM_LAT=<n> and +MROM_LAT=<n> set the P and
+//  M ROMs' longest latencies). Frames are counted from reset, ending at line $1F0, as
+//  MAME counts them; the bench runs +FRAMES=<n> (default 8). +JOY=<hex> holds P1's
+//  buttons (D, C, B, A, right, left, down, up; 1 = pressed) from the end of frame
+//  +JOY_FRAME=<n> (default 2). +STATUS_A=<hex> is REG_STATUS_A (default $FF).
+//  +WATCH=<hex> prints the frame, line, clock and data of each 68000 write to that word
+//  during frame +WATCH_FRAME=<n> (default 4), to compare a program's timing with MAME's.
+//  +PPM=<prefix> writes each frame from the video outputs as <prefix>_<n>.ppm, each
+//  frame's count of VRAM writes during lines $10E-$1EF to <prefix>_writes.txt, the
+//  sound from reset, o_snd_l and o_snd_r in decimal at each o_snd_tick, to
+//  <prefix>_snd.txt, and the Z80's writes to the YM2610 (clock, port 0-3, data) to
+//  <prefix>_ym.txt.
+//  Named checks:
 //    cart_boot    REG_SWPROM written between the BIOS's two USER calls; the second
 //                 (the hand-off) reached
 //    cart_pixels  every pixel of every active line after the hand-off, drawn from the
@@ -23,9 +32,10 @@
 //                 68000 wrote VRAM from 3 lines before it to its end, since the LSPC
 //                 reads a line's sprites up to 2 lines ahead and the fix map during the
 //                 line, which the reference does not model. At least +MIN_FIX=<n> fix
-//                 and +MIN_SPR=<n> sprite pixels (defaults 1 and 0)
+//                 and +MIN_SPR=<n> sprite pixels (defaults 1 and 0), and at least
+//                 +MIN_LINES=<n> lines checked (default 224)
 //    cart_ports   one request outstanding on each port; no sprite line or fix row late
-//    cart_run     no watchdog reset, no halt, all the frames run
+//    cart_run     no watchdog reset, no halt, all the frames run, the hand-off first
 //    cart_input   with +EXPECT_DX=<n>: from 3 frames after the buttons are pressed,
 //                 sprite 0's X (SCB4) moves by n every frame
 //  Failures accumulate; a nonzero count ends with $fatal.
@@ -39,8 +49,8 @@ module ng_cart_tb;
 
     localparam int USER_PC      = 'h000122;
     localparam int SWPROM       = 'h3A0013;
-    localparam int MAX_CLOCKS   = 16000000;
-    localparam int PROM_MAX_LAT = 4;
+    localparam int FRAME_CLOCKS = 405504;           // 264 lines of 1,536 clocks
+    localparam int P2_WORDS     = 8 << 19;          // P2: eight MiB at most
     localparam int MROM_MAX_LAT = 4;
     localparam int CROM_MAX_LAT = 12;
     localparam int FIX_MAX_LAT  = 29;
@@ -53,6 +63,12 @@ module ng_cart_tb;
     // DUT
     //-----------------------------------------------------------------------------------
     logic        clk = 1'b0;
+    logic [ 7:0] status_a = 8'hFF;
+    logic        snd_tick;
+    logic signed [15:0] snd_l, snd_r;
+    logic [15:0] zadr;
+    logic [ 7:0] zwdat;
+    logic        ziorq_n, zwr_n;
     logic        rst_n = 1'b0;
     logic        srom_rd, mrom_req, mrom_ack = 1'b0;
     logic [23:1] prom_adr;
@@ -81,13 +97,16 @@ module ng_cart_tb;
     logic [ 7:0] vid_r, vid_g, vid_b;
     logic [ 7:0] joy_n = 8'hFF;
     logic        prom_req, prom_ack = 1'b0;
+    logic        romwait = 1'b1;
+    logic [ 1:0] pwait = 2'd1;
+    int          prom_max_lat = 4, mrom_max_lat = MROM_MAX_LAT;
 
     always #20.69 clk = ~clk;
 
     ng dut (
         .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
         .o_ce_ym       (          ), .o_ce_pix      ( ce_pix   ), .o_ce_z80 (        ),
-        .i_romwait     ( 1'b1     ), .i_pwait       ( 2'd1     ),
+        .i_romwait     ( romwait  ), .i_pwait       ( pwait    ),
         .o_prom_rd     (          ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
         .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
         .o_pbank_wr    (          ),
@@ -96,7 +115,7 @@ module ng_cart_tb;
         .o_dev_adr     ( dev_adr  ), .o_dev_be      (          ), .o_dev_dat  (          ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
         .i_p1_n        ( joy_n    ), .i_p2_n        ( 8'hFF    ),
-        .i_start_n     ( 2'b11    ), .i_select_n    ( 2'b11    ), .i_status_a ( 8'hFF    ),
+        .i_start_n     ( 2'b11    ), .i_select_n    ( 2'b11    ), .i_status_a ( status_a ),
         .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
         .o_sys_latch   (          ),
         .o_mrom_req    ( mrom_req ), .o_mrom_adr    ( mrom_adr ), .i_mrom_ack ( mrom_ack ),
@@ -113,7 +132,7 @@ module ng_cart_tb;
         .o_vrom_req ( vrom_req ), .o_vrom_adr ( vrom_adr ), .i_vrom_ack ( vrom_ack ), .i_vrom_dat ( vrom_dat ),
         .o_snd_adpcmb_tick ( ), .o_snd_adpcmb_l ( ), .o_snd_adpcmb_r ( ),
         .o_snd_fm_tick ( ), .o_snd_fm_l ( ), .o_snd_fm_r ( ),
-        .o_snd_tick ( ), .o_snd_l ( ), .o_snd_r ( ),
+        .o_snd_tick ( snd_tick ), .o_snd_l ( snd_l ), .o_snd_r ( snd_r ),
         .o_vromb_req ( vromb_req ), .o_vromb_adr ( vromb_adr ), .i_vromb_ack ( vromb_ack ),
         .i_vromb_dat ( vromb_dat ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
@@ -128,9 +147,9 @@ module ng_cart_tb;
         .o_mon_line    ( line     ), .o_mon_hcnt    ( hcnt     ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim ( auto_anim ),
         .o_mon_snd_cmd_wr (       ), .o_mon_snd_cmd (          ),
-        .o_zmon_adr    (          ), .o_zmon_rdat   (          ), .o_zmon_wdat (         ),
-        .o_zmon_m1_n   (          ), .o_zmon_mreq_n (          ), .o_zmon_iorq_n (       ),
-        .o_zmon_rd_n   (          ), .o_zmon_wr_n   (          ), .o_zmon_nmi_n (        ),
+        .o_zmon_adr    ( zadr     ), .o_zmon_rdat   (          ), .o_zmon_wdat ( zwdat   ),
+        .o_zmon_m1_n   (          ), .o_zmon_mreq_n (          ), .o_zmon_iorq_n ( ziorq_n ),
+        .o_zmon_rd_n   (          ), .o_zmon_wr_n   ( zwr_n    ), .o_zmon_nmi_n (        ),
         .o_zmon_int_n  (          ), .o_zmon_halt_n (          ),
         .o_zmon_wait_n (          ), .o_zmon_reply (        ),
         .o_zmon_banks  (          ), .o_zmon_ym_flags (        ), .o_zmon_ym_tick (      ),
@@ -169,6 +188,7 @@ module ng_cart_tb;
     // Images
     //-----------------------------------------------------------------------------------
     logic [15:0] r_prom [0:(1<<19)-1];
+    logic [15:0] r_prom2 [0:P2_WORDS-1];
     logic [ 7:0] r_fix  [0:FIX_BYTES-1];
     logic [ 7:0] r_c1   [0:CROM_BYTES-1];
     logic [ 7:0] r_c2   [0:CROM_BYTES-1];
@@ -182,6 +202,7 @@ module ng_cart_tb;
         end
         case (arg)
             "PROM": $readmemh(f, r_prom);
+            "PROM2": $readmemh(f, r_prom2);
             "FIX":  $readmemh(f, r_fix);
             "C1":   $readmemh(f, r_c1);
             "C2":   $readmemh(f, r_c2);
@@ -192,14 +213,17 @@ module ng_cart_tb;
 
     initial begin : LOAD
         for (int i = 0; i < (1 << 19); i++) r_prom[i] = 16'hFFFF;
+        for (int i = 0; i < P2_WORDS; i++) r_prom2[i] = 16'hFFFF;
         for (int i = 0; i < FIX_BYTES; i++) r_fix[i] = 8'h00;
         for (int i = 0; i < CROM_BYTES; i++) begin r_c1[i] = 8'h00; r_c2[i] = 8'h00; end
         for (int i = 0; i < VROM_BYTES; i++) r_vrom[i] = 8'h00;
-        load("PROM", 1); load("FIX", 1); load("C1", 1); load("C2", 1); load("VROM", 0);
+        load("PROM", 1); load("PROM2", 0); load("FIX", 1); load("C1", 1); load("C2", 1); load("VROM", 0);
     end : LOAD
 
     function automatic logic [15:0] promw(input logic [22:0] i);
-        return (i[22:19] == 4'd0) ? r_prom[i[18:0]] : 16'hFFFF;
+        if (i[22:19] == 4'd0) return r_prom[i[18:0]];
+        if (int'(i) < (1 << 19) + P2_WORDS) return r_prom2[int'(i) - (1 << 19)];
+        return 16'hFFFF;
     endfunction
 
     // C ROM byte b of the interleaved image (C1 even, C2 odd), for ng_spr_ref.svh.
@@ -250,14 +274,14 @@ module ng_cart_tb;
         if (rst_n) begin
             if (prom_req) begin
                 check(prom_left == 0, "cart_ports", "a P ROM request before the last one's acknowledge");
-                prom_left = $urandom_range(1, PROM_MAX_LAT);
+                prom_left = $urandom_range(1, prom_max_lat);
                 prom_q = promw(prom_adr[23:1]);
                 n_prom++;
             end
             if (prom_left != 0 && --prom_left == 0) begin p_ack = 1'b1; p_dat = prom_q; end
             if (mrom_req) begin
                 check(mrom_left == 0, "cart_ports", "an M ROM request before the last one's acknowledge");
-                mrom_left = $urandom_range(1, MROM_MAX_LAT);
+                mrom_left = $urandom_range(1, mrom_max_lat);
                 n_mrom++;
             end
             if (mrom_left != 0 && --mrom_left == 0) begin m_ack = 1'b1; m_dat = mrom_dat_rom; end
@@ -306,8 +330,11 @@ module ng_cart_tb;
     bit          rd68;
     logic [ 1:0] be68;
     logic [ 2:0] fc68;
+    logic [15:0] d68;
+    int          watch = -1, watch_frame = 4;
+    int          fcount = 0;                    // Frames ended since reset
     bit          swprom_seen = 0, handoff = 0;
-    int          n_user = 0, n_user_before = 0, n_vram_wr = 0;
+    int          n_user = 0, n_user_before = 0, n_vram_wr = 0, act_wr = 0;
     longint      gline = 0, last_wr_line = -100;
 
     always @(negedge clk) begin : M68K_MONITOR
@@ -317,8 +344,12 @@ module ng_cart_tb;
             if (len == 0) begin a68 = {adr, 1'b0}; rd68 = rd_wr_n; fc68 = fc; be68 = 2'b00; end
             len++;
             be68 |= {!uds_n, !lds_n};
+            d68 = dat;
         end else if (len > 0) begin
             len = 0;
+            if (!rd68 && fc68 != 3'b111 && watch >= 0 && a68 == (watch & ~1) && fcount + 1 == watch_frame)
+                $display("[ng_cart_tb] watch: frame %0d, line %h, clock %0d, $%h written (UDS/LDS %b)",
+                         fcount + 1, line, clk_n, d68, be68);
             if (rd68 && fc68 == 3'b110 && a68 == USER_PC) begin
                 n_user++;
                 if (!swprom_seen) n_user_before++;
@@ -331,7 +362,10 @@ module ng_cart_tb;
             // REG_VRAMRW: $3C0002 and its mirrors in $3C0000-$3DFFFF
             if (!rd68 && fc68 != 3'b111 && a68[23:17] == 7'b0011_110 && a68[3:1] == 3'd1) begin
                 n_vram_wr++;
+                if (n_vram_wr == 1)
+                    $display("[ng_cart_tb] first VRAM write in frame %0d, line %h, clock %0d", fcount + 1, line, clk_n);
                 last_wr_line = gline;
+                if (line >= 9'h10E && line <= 9'h1EF) act_wr++;
             end
         end
     end : M68K_MONITOR
@@ -339,8 +373,11 @@ module ng_cart_tb;
     //-----------------------------------------------------------------------------------
     // Pixel check, a line at a time
     //-----------------------------------------------------------------------------------
-    int          frames_after = 0, frames_want = 8, joy_frame = 2, expect_dx = 0;
-    int          min_fix = 1, min_spr = 0;
+    int          frames_want = 8, joy_frame = 2, expect_dx = 0;
+    string       ppm = "";
+    logic [23:0] vbuf [320*224];                // The frame from the video outputs
+    int          vcount = 0, n_ppm = 0;
+    int          min_fix = 1, min_spr = 0, min_lines = 224;
     logic [7:0]  joy_mask = 8'h00;
     bit          line_on = 0;
     longint      line_g;
@@ -398,15 +435,18 @@ module ng_cart_tb;
             if (q_hcnt == 9'd0) begin
                 end_line();
                 gline++;
-                if (q_line == 9'h0F8 && handoff) begin
-                    frames_after++;
-                    if (frames_after == joy_frame) joy_n = ~joy_mask;
+                // A frame ends at line $1F0, where MAME's frame-done callback comes (the
+                // start of the vertical blank).
+                if (q_line == 9'h1F0) begin
+                    fcount++;
+                    end_frame();
+                    if (fcount == joy_frame) joy_n = ~joy_mask;
                     sx = int'(`NG_SPR_FAST(11'h400) >> 7);
-                    if (expect_dx != 0 && frames_after >= joy_frame + 3 && spr_x_prev >= 0) begin
+                    if (expect_dx != 0 && fcount >= joy_frame + 3 && spr_x_prev >= 0) begin
                         dx_frames++;
                         if (((sx - spr_x_prev) & 9'h1FF) != (expect_dx & 9'h1FF)) begin
                             dx_bad++;
-                            check(0, "cart_input", $sformatf("frame %0d: sprite 0 at X %0d, %0d before", frames_after,
+                            check(0, "cart_input", $sformatf("frame %0d: sprite 0 at X %0d, %0d before", fcount,
                                                              sx, spr_x_prev));
                         end
                     end
@@ -438,51 +478,89 @@ module ng_cart_tb;
     //-----------------------------------------------------------------------------------
     // Frames from the video outputs
     //-----------------------------------------------------------------------------------
-    string       ppm = "";
-    logic [23:0] vbuf [320*224];
-    int          vcount = 0, n_ppm = 0;
-    logic        vs_q = 1'b0;
 
-    always @(negedge clk) begin : FRAME_DUMP
-        int fd;
-        if (rst_n && vid_ce) begin
-            if (vid_vs && !vs_q) begin
-                if (ppm != "" && handoff && vcount == 320 * 224) begin
-                    fd = $fopen($sformatf("%s_%0d.ppm", ppm, frames_after), "w");
-                    $fwrite(fd, "P3\n320 224\n255\n");
-                    for (int i = 0; i < 320 * 224; i++)
-                        $fwrite(fd, "%0d %0d %0d\n", vbuf[i][23:16], vbuf[i][15:8], vbuf[i][7:0]);
-                    $fclose(fd);
-                    n_ppm++;
-                end
-                vcount = 0;
-            end
-            vs_q = vid_vs;
-            if (vid_de) begin
-                if (vcount < 320 * 224) vbuf[vcount] = {vid_r, vid_g, vid_b};
-                vcount++;
-            end
+    always @(negedge clk) begin : FRAME_PIXELS
+        if (rst_n && vid_ce && vid_de) begin
+            if (vcount < 320 * 224) vbuf[vcount] = {vid_r, vid_g, vid_b};
+            vcount++;
         end
-    end : FRAME_DUMP
+    end : FRAME_PIXELS
+
+    // The sound from reset (<prefix>_snd.txt), a line per mixed sample.
+    int          fd_snd = 0;
+    always @(posedge clk) begin : SOUND
+        if (rst_n && snd_tick && ppm != "") begin
+            if (fd_snd == 0) fd_snd = $fopen({ppm, "_snd.txt"}, "w");
+            $fwrite(fd_snd, "%0d %0d\n", snd_l, snd_r);
+        end
+    end : SOUND
+
+    // The Z80's writes to the YM2610 (ports $04-$07) with their clocks (<prefix>_ym.txt),
+    // to line its sound up with MAME's.
+    int          fd_ym = 0;
+    bit          zwr_q = 1'b0;
+    always @(posedge clk) begin : YM_LOG
+        bit wr;
+        wr = rst_n && !ziorq_n && !zwr_n && zadr[7:2] == 6'b000001;
+        if (wr && !zwr_q && ppm != "") begin
+            if (fd_ym == 0) fd_ym = $fopen({ppm, "_ym.txt"}, "w");
+            $fwrite(fd_ym, "%0d %0d %h\n", clk_n, zadr[1:0], zwdat);
+        end
+        zwr_q = wr;
+    end : YM_LOG
+
+    // At a frame's end: write the frame just drawn (<prefix>_<n>.ppm) and its count of
+    // VRAM writes during lines $10E-$1EF (<prefix>_writes.txt), where frame 1 is the first
+    // after reset, as MAME numbers them.
+    int          fd_wr = 0;
+    task automatic end_frame();
+        int fd;
+        if (ppm != "") begin
+            if (vcount == 320 * 224) begin
+                fd = $fopen($sformatf("%s_%0d.ppm", ppm, fcount), "w");
+                $fwrite(fd, "P3\n320 224\n255\n");
+                for (int i = 0; i < 320 * 224; i++)
+                    $fwrite(fd, "%0d %0d %0d\n", vbuf[i][23:16], vbuf[i][15:8], vbuf[i][7:0]);
+                $fclose(fd);
+                n_ppm++;
+            end
+            if (fd_wr == 0) fd_wr = $fopen({ppm, "_writes.txt"}, "w");
+            $fwrite(fd_wr, "%0d %0d\n", fcount, act_wr);
+            $fflush(fd_wr);
+            if (fd_snd != 0) $fflush(fd_snd);
+            if (fd_ym != 0) $fflush(fd_ym);
+        end
+        act_wr = 0;
+        vcount = 0;
+    endtask
 
     //-----------------------------------------------------------------------------------
     // Run
     //-----------------------------------------------------------------------------------
     initial begin : RUN
-        int clocks;
+        int clocks, tmp, max_clocks;
         void'($value$plusargs("FRAMES=%d", frames_want));
         void'($value$plusargs("JOY=%h", joy_mask));
         void'($value$plusargs("JOY_FRAME=%d", joy_frame));
         void'($value$plusargs("EXPECT_DX=%d", expect_dx));
         void'($value$plusargs("MIN_FIX=%d", min_fix));
         void'($value$plusargs("MIN_SPR=%d", min_spr));
+        void'($value$plusargs("MIN_LINES=%d", min_lines));
+        void'($value$plusargs("STATUS_A=%h", status_a));
+        void'($value$plusargs("WATCH=%h", watch));
+        void'($value$plusargs("WATCH_FRAME=%d", watch_frame));
         void'($value$plusargs("PPM=%s", ppm));
+        if ($value$plusargs("ROMWAIT=%d", tmp)) romwait = tmp[0];
+        if ($value$plusargs("PWAIT=%d", tmp)) pwait = tmp[1:0];
+        void'($value$plusargs("PROM_LAT=%d", prom_max_lat));
+        void'($value$plusargs("MROM_LAT=%d", mrom_max_lat));
         void'($urandom(32'h4E47_0707));
         build_lo();
         repeat (8) @(negedge clk);
         rst_n = 1'b1;
         clocks = 0;
-        while (frames_after <= frames_want && failures < 40 && !halted && clocks < MAX_CLOCKS) begin
+        max_clocks = (frames_want + 32) * FRAME_CLOCKS;
+        while (fcount < frames_want && failures < 40 && !halted && clocks < max_clocks) begin
             @(negedge clk);
             clocks++;
         end
@@ -490,11 +568,11 @@ module ng_cart_tb;
         check(swprom_seen && n_user_before == 1, "cart_boot", "REG_SWPROM not written after the first USER call");
         check(handoff, "cart_boot", "no hand-off: USER not called again after REG_SWPROM");
         check(!halted, "cart_run", "the 68000 halted");
-        check(frames_after > frames_want, "cart_run", $sformatf("%0d of %0d frames after the hand-off in %0d clocks",
-                                                                 frames_after, frames_want, clocks));
+        check(fcount >= frames_want, "cart_run", $sformatf("%0d of %0d frames in %0d clocks",
+                                                            fcount, frames_want, clocks));
         check(n_fixp >= min_fix && n_spr >= min_spr, "cart_pixels",
               $sformatf("%0d fix and %0d sprite pixels, want %0d and %0d", n_fixp, n_spr, min_fix, min_spr));
-        check(lines_checked >= 224, "cart_pixels", $sformatf("only %0d lines checked", lines_checked));
+        check(lines_checked >= min_lines, "cart_pixels", $sformatf("only %0d lines checked", lines_checked));
         if (expect_dx != 0)
             check(dx_frames >= frames_want - joy_frame - 4, "cart_input", $sformatf("only %0d frames measured", dx_frames));
         $display("[ng_cart_tb] check cart_boot: %0d USER calls, %0d before REG_SWPROM", n_user, n_user_before);
@@ -502,8 +580,8 @@ module ng_cart_tb;
                  lines_checked, lines_skipped, n_pix, n_fixp, n_spr, bad);
         $display("[ng_cart_tb] check cart_ports: %0d P ROM, %0d M ROM, %0d S ROM, %0d C ROM and %0d V ROM requests; %0d sprite lines and %0d fix rows late",
                  n_prom, n_mrom, n_fix, n_crom, n_vrom, n_spr_late, n_fix_late);
-        $display("[ng_cart_tb] check cart_run: %0d frames after the hand-off, %0d clocks, %0d VRAM writes, %0d frames written",
-                 frames_after - 1, clocks, n_vram_wr, n_ppm);
+        $display("[ng_cart_tb] check cart_run: %0d frames, %0d clocks, %0d VRAM writes, %0d frames written (ROMWAIT %0d, PWAIT %0d, P ROM 1-%0d clocks)",
+                 fcount, clocks, n_vram_wr, n_ppm, romwait, pwait, prom_max_lat);
         if (expect_dx != 0)
             $display("[ng_cart_tb] check cart_input: sprite 0 moved by %0d in %0d of %0d frames", expect_dx,
                      dx_frames - dx_bad, dx_frames);

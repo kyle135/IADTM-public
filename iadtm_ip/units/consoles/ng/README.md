@@ -80,10 +80,17 @@ It byte-swaps the image into `sw/out/nullbios/`, which git ignores. It took 30 s
 `nullbios` in `ng_cart_tb` (Questa): `01-helloworld` and `02-sprite`, built in `<dir>`, an
 ngdevkit-examples tree (see Software Setup). `make cart_check NGDEVKIT=<dir>
 CART=<prefix>` does the same for any cartridge whose ROM files ngdevkit's layout names
-(`<prefix>-p1.p1`, `-s1.s1`, `-m1.m1`, `-c1.c1`, `-c2.c2`, `-v1.v1`); `CART_ARGS` adds the
-bench's plusargs. Each run converts the images into `sw/out/cart/<name>/` and writes the
-frames after the hand-off there as `frame_<n>.ppm`. Each example took about a minute on
-2026-12-06.
+(`<prefix>-p1.p1`, `-s1.s1`, `-m1.m1`, `-c1.c1`, `-c2.c2`, `-v1.v1`, and `-p2.p2` if there
+is one); `CART_ARGS` adds the bench's plusargs. Each run converts the images into
+`sw/out/cart/<name>/` and writes there every frame from reset as `frame_<n>.ppm`, the
+sound as `frame_snd.txt` and the Z80's YM2610 writes as `frame_ym.txt`. Each example
+took about a minute on 2026-12-06.
+
+`make mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame>` (Gate 9) runs a cartridge in
+`ng_cart_tb` and in MAME 0.242's `aes` driver with the same BIOS and input script
+(`FRAMES`, default 12; P1's buttons `JOY`, hex, held from the end of frame `JOY_FRAME`),
+and requires ng's frames to equal MAME's and its sound to follow MAME's (see the Gate 9
+decisions). An example of 12 frames took 3-4 minutes on 2026-12-07, one of 40 about 10.
 
 ```bash
 cd iadtm_ip/units/consoles/ng
@@ -93,6 +100,7 @@ make sw                                     # only assemble the test ROMs
 make fm_ref_check YMFM=<ymfm checkout>      # ng_fm against ymfm, three seeds
 make bios_boot_check NGDEVKIT=<ngdevkit>    # nullbios boots a test cartridge (Questa)
 make examples_check NGDEVKIT=<ngdevkit> NGEX=<ngdevkit-examples>  # two examples (Questa)
+make mame_check NGDEVKIT=<ngdevkit> CART=<rom prefix> MAME=<mame> [JOY=10 JOY_FRAME=4 FRAMES=40]
 ./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex> +MROM=<bytes.hex>  # other images
 ```
 
@@ -170,7 +178,7 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate7_tb.sv` | `ng_gate7_tb` | System bench: a 16 MiB P ROM computed from the address, answering each request after 1-16 clocks with ROMWAIT and PWAIT on; requests, banked addresses, `/DTACK` and data checked every cycle | 7 |
 | `sw/ng_gate7.s` | | Self-written system ROM: the window after reset, every bank, byte and word latch writes, ignored writes, long, MOVEM and byte reads, the fixed MiB | 7 |
 | `hvl/ng_boot_tb.sv` | `ng_boot_tb` | System bench for `make bios_boot_check`: an outside BIOS image (`+SROM`) boots the cartridge (`+PROM`), answered after 1-4 clocks; the reset fetch, the vector switch, the USER calls, the VBlank interrupts and every P ROM read checked | 7 |
-| `hvl/ng_cart_tb.sv` | `ng_cart_tb` | System bench for `make cart_check` and `examples_check`: an outside BIOS boots a real cartridge's ROMs, every port answered at random latencies within its budget; every pixel after the hand-off against the fix and sprite references, the frames written out, and P1's buttons held for an input check | 7 |
+| `hvl/ng_cart_tb.sv` | `ng_cart_tb` | System bench for `make cart_check` and `examples_check`: an outside BIOS boots a real cartridge's ROMs, every port answered at random latencies within its budget; every pixel after the hand-off against the fix and sprite references, the frames written out, and P1's buttons held for an input check; since Gate 9 also P2 ROMs, `REG_STATUS_A`, the sound and the Z80's YM2610 writes written out, and `+WATCH` to time a program against MAME | 7, 9 |
 | `sw/ng_boot_cart.s` | | Self-written cartridge P ROM: vectors, header and USER; checks SystemInit and Game entry, takes three VBlank interrupts through SYSTEM_IO, and checks FIX_CLEAR and LSP_1ST in VRAM | 7 |
 | `hvl/ng_ssg_tb.sv`, `sw/ng_ssg_gen.py` | | SSG unit bench, and the generator of its register-write script and of every expected sample, from its own model | 8 |
 | `hvl/ng_adpcma_tb.sv`, `sw/ng_adpcma_gen.py` | | ADPCM-A unit bench, and the generator of its V ROM, register-write script and every expected sample, from its own model | 8 |
@@ -497,6 +505,90 @@ leave a choice, it does this:
   the fix map during the line; in `02-sprite` that skips 195 of 2,464 lines. The Z80
   reads 22 bytes of the M ROM and then waits in RAM: nullsound builds its wait loop
   there, and `nullbios` never sends it a command.
+
+### Gate 9 compatibility decisions
+
+`make mame_check` (2026-12-07) is the gate's test: the same cartridge, BIOS and input
+script in `ng_cart_tb` and in MAME 0.242's `aes` driver (see Software Setup), frames and
+sound compared. Where the comparison leaves a choice, it does this:
+
+- **The reference.** MAME 0.242 `aes`, with `nullbios`'s `aes.zip` as the BIOS and the
+  `neogeo.xml` hash file ngdevkit writes beside each example, driven by
+  `sw/ng_mame_dump.lua`. `ng_cart_tb` runs with no wait states and the P ROM answering
+  in one clock (`+ROMWAIT=0 +PWAIT=0 +PROM_LAT=1`), as MAME has none, and with
+  `REG_STATUS_A` at `$00`, which MAME's `aes` driver reads there (`ng_cart_tb`'s default,
+  `$FF`, is an MVS's idle coin inputs); `10-credits-management` prints that byte.
+- **Frame numbers.** Both count frames from reset, each ending at the vertical blank
+  (line `$1F0`), and ng's frame n is compared with MAME's frame n. In MAME 0.242,
+  `screen:pixels()` in a `frame_done` callback gives the picture drawn during the frame
+  before (at the end of frame 1 it is blank, at the end of frame 2 it shows the
+  program's setup), so the script writes the pixels taken at the end of frame n as frame
+  n - 1. With that, every example's frames line up with no offset.
+- **Colours.** `ng_vout`'s RGB gives back each pixel's palette word exactly ({X4-X0,
+  !dark} with the top bits repeated), and `sw/ng_mame_cmp.py` colours it through MAME's
+  resistor network (`create_rgb_lookups` with `compute_resistor_weights`), so the
+  frames are compared byte for byte in MAME's colours.
+- **Frames written while drawn.** A frame during whose picture (lines `$10E-$1EF`)
+  either machine wrote VRAM depends on where each write fell, and the two 68000s do not
+  run in step (see the last item), so such a frame may differ; every other frame must
+  be equal, and at least half of all frames must be. Most examples rewrite text or
+  sprites while drawing every frame, and those frames came out equal anyway, except the
+  first (the program's setup) and the ones in the last item.
+- **Sound.** `sw/ng_snd_cmp.py` compares `o_snd_l`/`o_snd_r` with MAME's `-wavwrite` at
+  55,556 Hz (MAME mixes in floating point and resamples, so the two are never equal
+  sample for sample). Over the span either is louder than -60 dBFS, MAME's output is
+  lined up at the lag that correlates best and scaled by the gain that fits best; the
+  lag must be within a frame (17 ms), the gain within 1 dB (the mix levels are an open
+  item, below), and what is left at least 20 dB below MAME's level. Silence in both
+  passes.
+- **Raster at reset.** ng starts at line `$F8`, MAME at `$1F0`, so ng's first frame is
+  16 lines shorter and its vertical blanks come 1.02 ms earlier from reset. Frame
+  numbers absorb it; in the sound it is part of the lag.
+- **Results (2026-12-07)**, ngdevkit-examples `0c64698`. Input scripts: right held from
+  frame 4 in `02-sprite`, A in `06-sound-adpcma` and `16-sound-music`, down and A
+  together in `15-sound-adpcmb` (which moves the menu from "reset sound" to "beat
+  normal" and plays it), all from frame 4 and for 40 frames; none in the others (12
+  frames). Every example also passes `ng_cart_tb`'s own checks.
+
+  | Example | Frames equal to MAME | Sound |
+  | --- | --- | --- |
+  | `01-helloworld` | 12 of 12 | silent in both |
+  | `02-sprite` | 11 of 12 (frame 1 is setup) | silent in both |
+  | `03-sprite-animation` | 11 of 12 (all 12 written while drawn) | silent in both |
+  | `04-palette` | 11 of 12 | silent in both |
+  | `05-scrolling` | 11 of 12 | silent in both |
+  | `06-sound-adpcma` | 39 of 40 | ADPCM-A: MAME 0.50 ms earlier, -0.78 dB, the rest 28.7 dB below |
+  | `07-attract-and-game` | 11 of 12 | silent in both |
+  | `08-software-dips` | 11 of 12 | silent in both |
+  | `09-horizontal-sync` | **0 of 12**: the per-line wobble is 6 lines out of phase | silent in both |
+  | `10-credits-management` | 11 of 12 | silent in both |
+  | `11-backup-ram` | 12 of 12 | silent in both |
+  | `12-prom-1mb` | 12 of 12 | silent in both |
+  | `13-prom-full-2mb` | 12 of 12 | silent in both |
+  | `14-prom-bankswitch` | 11 of 12 | silent in both |
+  | `15-sound-adpcmb` | 39 of 40 | ADPCM-B: MAME 0.88 ms later, -0.20 dB, the rest 25.7 dB below |
+  | `16-sound-music` | 37 of 40 (frames 1-3 written while drawn) | **fails**: the same YM2610 writes, but nullsound's timing drifts, so the FM notes start up to 1 ms apart |
+  | `17-hello-c++` | 11 of 12 | silent in both |
+  | `18-memory-card` | 11 of 12 | silent in both |
+
+  No commercial title has been tested: none has been supplied.
+- **The two failures are CPU timing**, found by timing the same code in both machines
+  (`ng_cart_tb`'s `+WATCH` against a MAME write tap, and the YM2610 write logs):
+  - `mot_68000`: in ngdevkit's `ng_cls` loop, `tst.w d16(sp)` then a taken `bne.s`
+    takes 4 clocks more than the MC68000 manual gives (86 clocks a loop, MAME 82; the
+    bus cycles themselves are right, one idle gap is 6 clocks instead of 2). In
+    `09-horizontal-sync` the code from the vertical blank to `offset = 0` then takes 14
+    lines instead of MAME's 8, and every line's timer interrupt advances the wobble from
+    there.
+  - `zil_z80` at `ng`'s clock enable (one Z80 clock in 6 master clocks): every
+    instruction between two YM2610 writes takes 2 T-states more than the Z80 manual
+    (`nop` 6, `ld a,c` 6, `ret` 12, `out (n),a` 13; `call nn` 18), two idle states
+    after each opcode fetch's refresh. nullsound runs about 16% slow, and its writes
+    (equal in value and order, but for one a timer interrupt moves) land up to 1 ms
+    from MAME's. The M ROM's latency is not the cause (`+MROM_LAT=1` changes nothing).
+
+  Both are to be fixed in their CPU units, and `09-horizontal-sync` and
+  `16-sound-music` run again.
 
 ## LSPC/VGA Integration Plan
 
@@ -863,6 +955,7 @@ with PASS.
 | `ng_cart_tb` (`make cart_check`, `examples_check`, not in the 22) | `cart_boot`, `cart_run` | With `nullbios` and ngdevkit-examples `0c64698`: REG_SWPROM between the two USER calls, the hand-off reached; then 8 frames (`01-helloworld`) or 10 (`02-sprite`) with no watchdog reset or halt |
 | | `cart_pixels` | Every pixel of the active lines after the hand-off against the fix and sprite references from `ng_lspc`'s VRAM and the cartridge's S and C ROMs: `01-helloworld` 1,957 lines (59 skipped after VRAM writes), 626,240 pixels, 13,968 fix; `02-sprite` 2,269 lines (195 skipped), 726,080 pixels, 19,009 fix and 54,860 sprite; 0 wrong (Questa) |
 | | `cart_ports`, `cart_input` | Every port one request at a time at random latencies within its budget (P ROM 258,570 requests in `02-sprite`, S ROM 98,560, C ROM 77,252), no line or row late; with right held from frame 2, sprite 0's X moves by 1 in each of the 7 frames measured; expecting 2, or no button held, fails |
+| `ng_cart_tb` with MAME (`make mame_check`, Gate 9) | `sw/ng_mame_cmp.py`, `sw/ng_snd_cmp.py` | All 18 ngdevkit examples (P2 ROMs and bank switching included) against MAME 0.242's `aes`: 17 have every frame not written while drawn equal to MAME's, byte for byte in MAME's colours, and the ADPCM-A and ADPCM-B examples' sound follows MAME's (within 1 dB, the rest 25-29 dB below); `09-horizontal-sync` and `16-sound-music` fail on CPU timing (see the Gate 9 decisions) |
 | `ng_ssg_tb` | `ssg_samples`, `ssg_envelope`, `ssg_tick` | All 275,568 samples and envelope levels of a 546-write script equal the reference: tones on each channel at periods 0-4095 and every level, noise at periods 0-31, all 16 envelope shapes at two periods, a restart mid-cycle, random period and mixer changes while counting |
 | `ng_adpcma_tb` | `adpcma_samples`, `adpcma_flags`, `adpcma_tick`, `adpcma_vrom` | All 50,069 left and right sums and end flags of a 1,113-write script equal the reference (47,217 of them nonzero): each channel alone and all six, crafted and random data, every pan, level sweeps, key off and on mid-sample, restarts, masked and reset flags, the 20-bit end compare, random traffic; at most 6 V ROM reads a sample |
 | | `adpcma_port` | Since Gate 7: the V ROM answers each of 81,690 reads after a random 1-198 clocks (every latency seen, a third at 1, two samples in 16 all at 198, so six reads take 1,188 clocks), junk on its bus otherwise: every sample still equals the reference, on time; with every read at 199 clocks samples go late |
@@ -926,7 +1019,7 @@ Prerequisite status:
 | 6 | Sprites | L | **Done** (2026-12-06): `ng_sprite`: line lists, chaining, shrink (the LO formula), wrap, flips, auto-animation, line buffers, and the C ROM port |
 | 7 | Cartridge bus and BIOS boot | M | **Done** (2026-12-06): the P ROM bank latch and request and acknowledge ports for all five ROMs; `nullbios` boots ngdevkit's `01-helloworld` and `02-sprite`, which display correctly (`make examples_check`) |
 | 8 | YM2610 sound | L | **Done** (2026-12-06): SSG, ADPCM-A and ADPCM-B (2026-11-24), FM (2026-12-01), the stereo mix (2026-12-06) |
-| 9 | Compatibility against a reference | M | Not started |
+| 9 | Compatibility against a reference | M | **In progress** (2026-12-07): `make mame_check` compares frames and sound with MAME 0.242; 16 of 18 ngdevkit examples match; `09-horizontal-sync` and `16-sound-music` wait on `mot_68000` and `zil_z80` timing fixes |
 | 10 | Fit and board bring-up | L | Not started |
 
 The sizes are rough judgments relative to one another, not time estimates. Gates 3 and 4
@@ -1067,6 +1160,37 @@ make -C 01-helloworld cart && make -C 02-sprite cart    # the ROMs in build/rom;
 with `/NAS/tools/ngdevkit/bin`, `/NAS/tools/ngdevkit-toolchain/bin` and the ImageMagick
 wrapper's directory on `PATH`.
 
+**The other examples** (03-18, Gate 9) build the same way (`make -C <example> cart`), with
+two more fixes on 2026-12-06. ngdevkit's `paltool.py` imports `itertools.batched` (Python
+3.12); the installed copy was patched to define it from `islice` when it is missing. The
+sound examples convert their samples with SoX, including MP3 input; Ubuntu 22.04's
+`sox`, `libsox3`, `libsox-fmt-base`, `libsox-fmt-mp3`, `libmad0`, `libid3tag0` and
+`libopencore-amr*` packages were unpacked into `/NAS/tools/sox`, with a `bin/sox` wrapper
+that sets `LD_LIBRARY_PATH`. SoX finds its format plugins through a directory compiled
+into `libsox.so.3`, which `LTDL_LIBRARY_PATH` did not override, so that string was
+patched in the unpacked copy to `/NAS/tools/sox/plugins`, a link to the plugins (the
+original is kept as `.orig`). Every example then builds, 13 and 14 with a P2 ROM.
+
+**MAME** (`make mame_check`, Gate 9) is MAME 0.242, Ubuntu 22.04's `mame` package with
+`libportaudio2`, `libportmidi0`, `libpugixml1v5`, `libsdl2-ttf-2.0-0` and `libutf8proc2`,
+unpacked with `dpkg -x` into `/NAS/tools/mame` and run through `bin/mame`, a wrapper that
+sets `LD_LIBRARY_PATH` and SDL's dummy video and audio drivers, so it runs without a
+display. `mame_check` runs its `aes` driver with `nullbios`'s `aes.zip` as the BIOS and
+the `neogeo.xml` hash file ngdevkit writes beside each example's ROMs, and drives it with
+`sw/ng_mame_dump.lua`. MAME warns that `neo-epo.bin` has the wrong checksum, which is
+expected, as the image is `nullbios`, not the original BIOS. Two things about MAME 0.242
+the scripts work around: in a `frame_done` callback, `screen:pixels()` gives the picture
+drawn during the frame before, so the script numbers it that way (see the Gate 9
+decisions), and `machine:exit()` from Lua crashes MAME while it shuts down, after the
+files are written, so the recipe checks for the last frame's file rather than MAME's exit
+status. `-wavwrite` records the sound with `-sound none` as well.
+
+```bash
+make -C 03-sprite-animation cart              # likewise 04-18
+make mame_check NGDEVKIT=<ngdevkit> CART=<examples>/02-sprite/build/rom/02_sprite \
+     MAME=/NAS/tools/mame/bin/mame JOY=08 JOY_FRAME=4
+```
+
 ## Verification Strategy
 
 1. Unit-level:
@@ -1106,10 +1230,10 @@ wrapper's directory on `PATH`.
 
 ## Immediate Next Actions
 
-1. Gate 9: run the other ngdevkit examples (palette, scrolling, timer interrupts,
-   sound through nullsound, P ROM banking) through `make cart_check`, and compare frames
-   with MAME running the same ROMs, which also settles the sprite timing and
-   empty-slot questions under Open Items.
+1. Gate 9: fix the `mot_68000` and `zil_z80` timing that `make mame_check` found (see
+   the Gate 9 decisions), each with its own regression case, then run
+   `09-horizontal-sync` and `16-sound-music` again; record any commercial title a user
+   supplies.
 2. Gate 10: the board's SDRAM arbiter must meet every port's budget (C ROM 12 clocks,
    S ROM 29, P ROM within the wait states, V ROMs 198 and 382).
 
@@ -1121,12 +1245,21 @@ wrapper's directory on `PATH`.
 - Sprite timing against the LSPC: `ng_sprite` builds line L + 2's list during line L
   and keeps the lists to itself instead of writing them to VRAM `$8600-$86FF`, so a
   program that changes sprite blocks mid-frame, or reads `$8600`, can see a
-  difference from MAME of a line or two (see Phase 3). Gate 9 should check.
+  difference from MAME of a line or two (see Phase 3). Gate 9 so far:
+  `03-sprite-animation`, which rewrites sprites while every frame is drawn, matches
+  MAME frame for frame; `09-horizontal-sync`, which moves a sprite on every line, can
+  settle it once `mot_68000`'s timing is fixed (see the Gate 9 decisions).
 - Sprite 0 in the empty slots follows MAME's comment on the hardware, not a board.
 - The C ROM must answer within 12 clocks (13 still works, 14 does not); Gate 10's SDRAM
   arbiter has to meet that with the other ports.
-- `nullbios` never sends the Z80 a command, so the sound examples need their own
-  68000 commands to reach nullsound; Gate 9 should check which run.
+- `nullbios` never sends the Z80 a command: resolved 2026-12-07. The sound examples
+  (`06`, `15`, `16`) send their own, and nullsound runs all three in `ng` as in MAME.
+- CPU timing against MAME (Gate 9): `mot_68000` takes 4 clocks too many over
+  `tst.w d16(sp)` and a taken `bne.s`, and `zil_z80` at `ng`'s clock enable 2 T-states
+  too many an instruction. They are the only differences `make mame_check` finds in the
+  ngdevkit examples (see the Gate 9 decisions); both are to be fixed in their units.
+- The raster at reset: `ng` starts at line `$F8`, MAME at `$1F0`. A board would settle
+  which, if either, is right; no example depends on it.
 - The ngdevkit BIOS: decided 2026-12-06. `nullbios` (LGPL-3.0, commit `6962480b`) is
   used as an outside bench image only, built with ngdevkit's toolchain (see Software
   Setup); nothing of it is committed.
@@ -1191,3 +1324,4 @@ wrapper's directory on `PATH`.
 | 2026-12-06 | `940e6a27` | 7 | Gate 7, V ROM ports: ADPCM-A and ADPCM-B ask for each byte (`o_vrom_req`, `o_vromb_req`) and take it with an ack; their outputs move to 400 of 432 and 128 of 144 YM2610 clocks into the sample, which gives each read 198 and 382 master clocks; `o_mon_vrom_late` flags a late sample. `ng_adpcma_tb`, `ng_adpcmb_tb` (`adpcma_port`, `adpcmb_port`) and `ng_gate3_tb` (`g3_vrom_port`) answer at random latencies up to the budgets. Bench responders make one nonblocking assignment a clock to each acknowledge (a Questa 2021.1 quirk). |
 | 2026-12-06 | `ed07b68b` | 6 | Gate 6: `ng_sprite` in `ng` (line lists, chaining, the LO formula, horizontal shrink, wrap, flips, auto-animation, line buffers) with a C ROM port (`o_crom_req`, {tile, row}, 8 bytes within 12 clocks) and `o_mon_spr_late`; a fast VRAM read port in `ng_lspc`, the slow one shared with `ng_fix`; sprites in `ng_vout` between the backdrop and the fix layer; `ng_sprite_tb` and `ng_gate6_tb` against a MAME-derived reference (`hvl/ng_spr_ref.svh`), every pixel; `sw/ng_gate6.s`; sprite decisions recorded under the LSPC plan. |
 | 2026-12-06 | `5d0cecfe` | 7 | Gate 7 done: `make cart_check` and `examples_check` boot ngdevkit's `01-helloworld` and `02-sprite` through `nullbios` in the new `ng_cart_tb`, every ROM on its port, every pixel against the fix and sprite references from the real S and C ROMs (`NG_SPR_CROM` in `ng_spr_ref.svh`), frames written as PPM, the joystick moving the sprite; ngdevkit's Z80 SDCC, install and examples build recorded under Software Setup. |
+| 2026-12-07 | `pending` | 9 | Gate 9, first step: `make mame_check` runs a cartridge in `ng_cart_tb` and in MAME 0.242's `aes` (`sw/ng_mame_dump.lua`) with the same BIOS and input script; `sw/ng_mame_cmp.py` requires every frame not written while drawn to equal MAME's in MAME's colours, `sw/ng_snd_cmp.py` the sound to follow MAME's; `ng_cart_tb` gains P2 ROMs, `+STATUS_A`, `+MIN_LINES`, `+MROM_LAT`, `+WATCH`, and writes the sound and YM2610 writes; 16 of 18 ngdevkit examples match, `09-horizontal-sync` and `16-sound-music` fail on `mot_68000` and `zil_z80` timing; building examples 03-18 and MAME recorded under Software Setup. |

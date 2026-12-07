@@ -138,8 +138,9 @@ bios_boot_check: .questa.comp_sv.timestamp sw/out/ng_boot_cart.hex sw/out/ng_idl
 
 # Gate 7 with a real cartridge: nullbios (as above) boots CART, the path prefix of a
 # cartridge's ROM files as ngdevkit builds them (<prefix>-p1.p1, -s1.s1, -m1.m1, -c1.c1,
-# -c2.c2, -v1.v1), in ng_cart_tb (Questa), which checks every pixel and writes the frames
-# as sw/out/cart/<name>/frame_<n>.ppm. The P ROM is byte-swapped, as P ROM dumps are;
+# -c2.c2, -v1.v1, and -p2.p2 if there is one), in ng_cart_tb (Questa), which checks every
+# pixel and writes the frames as sw/out/cart/<name>/frame_<n>.ppm and the sound as
+# frame_snd.txt. The P ROMs are byte-swapped, as P ROM dumps are;
 # the other images become $readmemh bytes. CART_ARGS adds plusargs (see ng_cart_tb).
 # examples_check builds nothing: it runs the ngdevkit examples already built under NGEX
 # (an ngdevkit-examples tree; see the README's Software Setup). Neither is part of
@@ -157,16 +158,54 @@ cart_check: .questa.comp_sv.timestamp
 	$(PYTHON) $(NG_MKHEX) $(BOOT_DIR)/aes-bios.bin $(BOOT_DIR)/aes-bios.hex
 	dd if=$(CART)-p1.p1 of=$(CART_DIR)/p1.bin conv=swab status=none
 	$(PYTHON) $(NG_MKHEX) $(CART_DIR)/p1.bin $(CART_DIR)/p1.hex
+	$(if $(wildcard $(CART)-p2.p2),dd if=$(CART)-p2.p2 of=$(CART_DIR)/p2.bin conv=swab status=none)
+	$(if $(wildcard $(CART)-p2.p2),$(PYTHON) $(NG_MKHEX) $(CART_DIR)/p2.bin $(CART_DIR)/p2.hex)
 	for r in s1 m1 c1 c2 v1; do xxd -p -c1 $(CART)-$$r.$$r > $(CART_DIR)/$$r.hex; done
 	rm -f $(CART_DIR)/frame_*.ppm
 	set -o pipefail; $(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
 	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_ng_cart" \
 	    -do "run -all;" -voptargs=+acc -t ps ng_cart_tb \
 	    +SROM=$(BOOT_DIR)/aes-bios.hex +PROM=$(CART_DIR)/p1.hex +FIX=$(CART_DIR)/s1.hex \
+	    $(if $(wildcard $(CART)-p2.p2),+PROM2=$(CART_DIR)/p2.hex) \
 	    +MROM=$(CART_DIR)/m1.hex +C1=$(CART_DIR)/c1.hex +C2=$(CART_DIR)/c2.hex \
 	    +VROM=$(CART_DIR)/v1.hex +PPM=$(CART_DIR)/frame $(CART_ARGS) | tee $(IP_NAME)_ng_cart_vsim.log
 	! grep -aqE '\*\* (Fatal|Error)|FAIL' $(IP_NAME)_ng_cart_vsim.log
 	grep -aq '\[ng_cart_tb\] PASS' $(IP_NAME)_ng_cart_vsim.log
+
+# Gate 9: the same cartridge in ng_cart_tb (zero wait states, the P ROM in one clock, as
+# MAME has no wait states) and in MAME 0.242's aes driver with nullbios (NGDEVKIT's
+# nullbios/rom/aes.zip) and the hash file ngdevkit writes beside the ROMs, both for
+# FRAMES frames with P1's buttons JOY (hex; 1 = pressed) held from the end of frame
+# JOY_FRAME, and REG_STATUS_A $00, as MAME's aes driver reads it. sw/ng_mame_dump.lua
+# writes MAME's frames to sw/out/cart/<name>/mame/ and MAME records its sound there as
+# snd.wav; sw/ng_mame_cmp.py requires ng's frames, given MAME's colours, to equal MAME's
+# (see it for the frames that may differ), and sw/ng_snd_cmp.py ng's sound to follow
+# MAME's. Here MAME is the pixel check, so ng_cart_tb's minimum pixel and line counts are
+# off (a program that writes VRAM during every picture leaves it few lines). MAME is a
+# MAME 0.242 binary (see the README's Software Setup).
+MAME      ?= mame
+FRAMES    ?= 12
+JOY       ?= 00
+JOY_FRAME ?= 2
+MAME_DIR   = $(CART_DIR)/mame
+mame_check:
+	@test -n "$(NGDEVKIT)" -a -n "$(CART)" || (echo "usage: make mame_check NGDEVKIT=<dir> CART=<ROM path prefix> [MAME=<mame>] [FRAMES=n JOY=hex JOY_FRAME=n]"; exit 2)
+	@test -f "$(dir $(CART))neogeo.xml" || (echo "$(dir $(CART))neogeo.xml (ngdevkit's MAME hash file) is missing"; exit 2)
+	$(MAKE) cart_check CART=$(CART) \
+	    CART_ARGS="+FRAMES=$(FRAMES) +JOY=$(JOY) +JOY_FRAME=$(JOY_FRAME) +ROMWAIT=0 +PWAIT=0 +PROM_LAT=1 \
+	    +STATUS_A=00 +MIN_FIX=0 +MIN_LINES=0 $(CART_ARGS)"
+	mkdir -p $(MAME_DIR)/cfg $(MAME_DIR)/rom
+	rm -f $(MAME_DIR)/f*.raw $(MAME_DIR)/writes.txt
+	cp $(NGDEVKIT)/nullbios/rom/aes.zip $(MAME_DIR)/rom/
+	cd $(MAME_DIR) && MAME_OUT=. MAME_FRAMES=$$(($(FRAMES) + 2)) MAME_JOY=$(JOY) MAME_JOY_FRAME=$(JOY_FRAME) \
+	    $(MAME) aes -cart $(CART_NAME) -rp "$(abspath $(dir $(CART)));rom" -hash $(abspath $(dir $(CART))) \
+	    -video none -sound none -samplerate 55556 -wavwrite snd.wav \
+	    -nothrottle -noautosave -skip_gameinfo -cfg_directory cfg \
+	    -nvram_directory cfg -snapshot_directory cfg -diff_directory cfg -state_directory cfg \
+	    -inipath cfg -autoboot_script $(abspath sw/ng_mame_dump.lua) > mame.log 2>&1 || \
+	    test -f f$$(printf %05d $$(($(FRAMES) + 1)))_320x224_286720.raw
+	$(PYTHON) sw/ng_mame_cmp.py $(CART_DIR) $(MAME_DIR)
+	$(PYTHON) sw/ng_snd_cmp.py $(CART_DIR) $(MAME_DIR)/snd.wav
 
 examples_check:
 	@test -n "$(NGEX)" || (echo "usage: make examples_check NGDEVKIT=<dir> NGEX=<ngdevkit-examples tree, examples built>"; exit 2)
@@ -209,7 +248,7 @@ $(NG_VERILATOR_F): $(MAKEFILE_LIST)
 	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HVL_DIRECTORY)/ng_spr_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .questa.simulate.timestamp: $(NG_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check cart_check examples_check clean
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check cart_check examples_check mame_check clean
 
 help:
 	@echo "Targets:"
