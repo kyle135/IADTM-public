@@ -15,13 +15,12 @@
 //      its CPU clock from that. r_pix_div below is the same divide-by-2 with the same
 //      reset as the core's, so the 25 MHz clock it drives (frame-buffer scanout, PRG ROM,
 //      audio, codec MCLK) is in phase with the core's: the console leaves reset only on
-//      an edge where r_pix_div is 1, so both are 0 after it and toggle together (as the
-//      ML505 build).
+//      an edge where r_pix_div is 1, so both are 0 after it and toggle together.
 //      PRG ROM: the core is built with NES_EXTERNAL_PRG and reads its PRG byte address
 //      out; the block RAM here returns the byte two system clocks later, well inside the
 //      14 system clocks before the CPU samples it.
 //      Video: NES_FRAME_BUFFER: each NES frame goes into one buffer while the other is
-//      shown at 640x480 60 Hz (ml505_nes_frame_buffer, generic RTL), 4 bits a colour.
+//      shown at 640x480 60 Hz (nes_frame_buffer, generic RTL), 4 bits a colour.
 //      Audio: the APU's 8-bit mix level, sampled on the 25 MHz clock, minus its average
 //      (a first-order DC blocker, corner about 1 Hz), times 128 as a signed 16-bit sample
 //      to both channels of adau1761_out (which averages each 512-clock frame), after
@@ -196,7 +195,7 @@ module nes_zedboard_top
     wire  [17:0]          w_scan_rgb;
     wire                  w_scan_de;
 
-    ml505_nes_frame_buffer u_frame_buffer (
+    nes_frame_buffer u_frame_buffer (
         .i_clk          ( w_clk_pix         ),
         .i_rst_n        ( w_pix_rst_n       ),
         .i_we           ( w_fb_we           ),

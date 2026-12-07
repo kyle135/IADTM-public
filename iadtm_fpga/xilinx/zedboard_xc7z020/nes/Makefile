@@ -13,7 +13,7 @@
 # planes) and NES_FRAME_BUFFER. nes_ines_to_cart.py converts the cartridge into
 # build/cart/. The core's sources are copied to build/nes_src/ with the cartridge's
 # include files laid over its tracked ones, so the tracked files stay as they are. The
-# CHR planes (nes_chr_lo.hex, nes_chr_hi.hex) are written by the ML505 build's
+# CHR planes (nes_chr_lo.hex, nes_chr_hi.hex) are written by scripts/
 # chr_init_to_hex.py into build/nes_src/ and the Vivado run directory, where the core's
 # $readmemh finds them. Nothing in build/ is committed.
 #----------------------------------------------------------------------------------------
@@ -39,8 +39,7 @@ NES_HDL  := $(IP_ROOT)/units/consoles/nes/hdl
 NES_SRC  := $(BUILD_DIR)/nes_src
 CART_DIR := $(BUILD_DIR)/cart
 CART_GEN := $(IP_ROOT)/units/consoles/nes/sw/nes_tools/nes_ines_to_cart.py
-CHR_HEX  := $(IADTM_ROOT)/iadtm_fpga/xilinx/ml505_xc5vlx50t/nes/scripts/chr_init_to_hex.py
-ML505    := $(IADTM_ROOT)/iadtm_fpga/xilinx/ml505_xc5vlx50t/nes/hdl
+CHR_HEX  := $(NES_ROOT)/scripts/chr_init_to_hex.py
 RUN_DIR  := $(BUILD_DIR)/$(TOP)
 DEFINES  := XILINX_VIVADO NES_EXTERNAL_PRG NES_SYNC_CHR NES_FRAME_BUFFER
 
@@ -54,8 +53,8 @@ OTHER_SOURCES := \
 	$(MATH)/fixed_point/shift_rotate/hdl/shift_rotate.sv \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
-	$(ML505)/ml505_nes_frame_buffer.sv \
-	$(ML505)/ml505_nes_palette.sv \
+	$(NES_ROOT)/hdl/nes_frame_buffer.sv \
+	$(NES_ROOT)/hdl/nes_palette.sv \
 	$(NES_ROOT)/hdl/nes_zedboard_top.sv
 # The core's modules, from the copy (its testbench-only reference models left out)
 CORE_SOURCES = $(filter-out %/nes_2c02_reference.sv,$(sort $(wildcard $(NES_SRC)/*.sv)))

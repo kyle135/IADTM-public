@@ -2,8 +2,8 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        ml505_nes_frame_buffer.sv
-//  Module:      ml505_nes_frame_buffer
+//  File:        nes_frame_buffer.sv
+//  Module:      nes_frame_buffer
 //  Description:
 //      Two NES frame buffers and a standard 640x480 60 Hz scanout, so the picture does
 //      not tear. The core (built with NES_FRAME_BUFFER) renders each NES frame as it
@@ -29,7 +29,7 @@
 //  Date:        2026-11-28
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module ml505_nes_frame_buffer
+module nes_frame_buffer
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -168,8 +168,8 @@ module ml505_nes_frame_buffer
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    ml505_nes_palette u_palette
+    nes_palette u_palette
     (   .i_idx               ( r_rd_idx         ), // [I][6]
         .o_rgb               ( w_pal_rgb        )); // [O][24]
-endmodule : ml505_nes_frame_buffer
+endmodule : nes_frame_buffer
 `default_nettype wire

@@ -2,8 +2,8 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        ml505_nes_palette.sv
-//  Module:      ml505_nes_palette
+//  File:        nes_palette.sv
+//  Module:      nes_palette
 //  Description:
 //      The NES palette: a 6-bit palette index to 24-bit RGB, the same table as the
 //      NES core's f_nes_rgb (nes_vga_bg_test), so the frame-buffer picture has the
@@ -12,7 +12,7 @@
 //  Date:        2026-11-28
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module ml505_nes_palette
+module nes_palette
 (   //------------------------------------------//---------------------------------------
     // Ports                                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -87,5 +87,5 @@ module ml505_nes_palette
             default: o_rgb = 24'h000000;
         endcase
     end : PALETTE
-endmodule : ml505_nes_palette
+endmodule : nes_palette
 `default_nettype wire

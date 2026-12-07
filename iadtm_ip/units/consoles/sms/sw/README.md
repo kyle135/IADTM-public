@@ -24,9 +24,8 @@ cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_map
 ```
 
-3. Build the board image on the ML505 (`iadtm_fpga/xilinx/ml505_xc5vlx50t/sms`;
-   see its README). The RZRD EP4CE6 Quartus build (`make bit`) was removed on
-   2026-12-06: the EP4CE6 is too small for the consoles.
+3. There is no board build yet: the QMTECH EP4CGX150 and the ZedBoard are to get
+   one (`HW-035`).
 
 ## Required Tools
 

@@ -27,15 +27,15 @@ make sim NES_ROM=<game.nes> SIM_FRAMES=620 # Verilator: the whole top; build/sim
 `make cart` runs the core's [`nes_ines_to_cart.py`](../../../../iadtm_ip/units/consoles/nes/sw/nes_tools/nes_ines_to_cart.py)
 into `build/cart/` and copies the core's sources to `build/nes_src/` with the cartridge's include files laid over the
 tracked ones (the tracked files stay as they are). The CHR ROM is split into the two pattern planes
-(`nes_chr_lo.hex`, `nes_chr_hi.hex`) by the ML505 build's
-[`chr_init_to_hex.py`](../../ml505_xc5vlx50t/nes/scripts/chr_init_to_hex.py). `build/nes_src/nes_zedboard_rom.svh`
+(`nes_chr_lo.hex`, `nes_chr_hi.hex`) by
+[`scripts/chr_init_to_hex.py`](scripts/chr_init_to_hex.py). `build/nes_src/nes_zedboard_rom.svh`
 gives the top the PRG image's path and size. The ROM path may contain spaces; ROMs are not stored here, and `build/` is
 not committed.
 
 The core is built with `NES_EXTERNAL_PRG` (the PRG ROM outside the core, here a block RAM read two system clocks after
 the address, well inside the 14 system clocks before the CPU samples it), `NES_SYNC_CHR` and `NES_FRAME_BUFFER`. The
-frame buffer and its palette are the ML505 build's
-[`ml505_nes_frame_buffer`](../../ml505_xc5vlx50t/nes/hdl/ml505_nes_frame_buffer.sv) (generic RTL).
+frame buffer and its palette are [`hdl/nes_frame_buffer.sv`](hdl/nes_frame_buffer.sv) and
+[`hdl/nes_palette.sv`](hdl/nes_palette.sv) (generic RTL).
 
 Cartridges: mappers 0, 1, 2, 3, 4, 5 (MMC5) and 7. The block RAM sets the size limit: a PRG ROM of up to 256 KB and a
 CHR ROM of up to 128 KB (256 KB + 128 KB fills 136 of the 140 tiles with the frame buffers and the console's RAMs).

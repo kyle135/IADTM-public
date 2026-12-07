@@ -16,7 +16,7 @@ Board-level checks run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`;
 | [P2](#p2-tile-renderer) | Tile renderer, VRAM and CRAM | Done |
 | [P3](#p3-sound-and-mapper) | PSG and the Sega mapper | Done |
 | [P4](#p4-sprites-scrolling-and-line-interrupt) | Sprites, scrolling, line interrupt | Done |
-| [Board](#board-qualification) | Running on hardware | No console board yet |
+| [Board](#board-qualification) | Running on hardware | Not started (`HW-035`) |
 
 ---
 
@@ -104,8 +104,8 @@ line, vertical scroll latched per frame, the scroll inhibits, and the line inter
 
 **Scope.** The SMS on real hardware.
 
-**Status.** The SMS has no console board yet. (The ML505 is a testbed for CPUs and
-system-level features, not a console board.)
+**Status.** No console board build yet. The QMTECH EP4CGX150 with its I/O board and the
+ZedBoard are to get one (`HW-035`).
 
 **Still to do** for a production-accurate SMS: the items in the hardware description's
 [known limits](SMS_HARDWARE.md#12-known-limits), above all background-over-sprite

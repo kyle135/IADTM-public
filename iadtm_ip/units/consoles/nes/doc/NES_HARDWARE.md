@@ -451,7 +451,7 @@ attenuates the two channels that are not emphasised.
 With `NES_FRAME_BUFFER` the renderer also emits each NES pixel once, as
 (x, y, palette index), on `o_fb_*`, synchronised to the 2C02 frame start. A board top
 can write that into its own frame buffer and scan it out at any resolution (the ZedBoard
-build does, using `ml505_nes_frame_buffer` from the ML505 tree, which is generic RTL). The vertical back porch then shrinks to 8 lines.
+build does, with its `nes_frame_buffer`). The vertical back porch then shrinks to 8 lines.
 
 ## 10. The Reference Renderer (Simulation)
 

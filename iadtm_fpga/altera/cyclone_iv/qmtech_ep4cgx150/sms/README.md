@@ -8,12 +8,9 @@ This directory holds the board-level simulation flow for the shared SMS core in
 see that README for the console implementation, design docs, ROM tooling, and
 verification status.
 
-It sits under the QMTECH EP4CGX150 tree (moved from the retired Cmod A7 tree on
-2026-12-05), but there is no EP4CGX150 SMS wrapper yet. The SMS runs on the
-[ML505](../../../../xilinx/ml505_xc5vlx50t/sms/README.md). The RZRD EP4CE6 Quartus
-project that used to live in `syn/` was removed on 2026-12-06: the EP4CE6 is too
-small for the consoles (it last completed `make bit` on 2026-07-04, before the
-Z80 rework of 2026-11-07).
+It sits under the QMTECH EP4CGX150 tree, but there is no EP4CGX150 SMS wrapper
+yet: the SMS's console boards are to be the QMTECH EP4CGX150 and the ZedBoard
+(`HW-035`).
 
 ## What lives here
 

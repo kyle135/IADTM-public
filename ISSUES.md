@@ -52,6 +52,7 @@ resolution in the affected README revision history or the repository changelog.
 | `BUG-064` | Bug | mos_6502 | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9. | [mos_6502 README](iadtm_ip/units/cpu/mos_6502/README.md) |
 | `BUG-018` | Bug | IADTM_1000 ASIC | No complete `make synthesize_design` run: the LibreLane run stopped during sky130 cell mapping with no error logged. Run it to completion and refresh the README's cell counts. | [ASIC README](iadtm_asic/README.md) |
 | `HW-026` | Hardware | NES board | The NES has not run on a board: test the ZedBoard image (built), or build an EP4CGX150 wrapper (none exists yet). | [NES README](iadtm_ip/units/consoles/nes/README.md) |
+| `HW-035` | Hardware | SMS board | The SMS has no console board build: add one for the QMTECH EP4CGX150 with its I/O board and one for the ZedBoard, and run it on both. | [SMS README](iadtm_ip/units/consoles/sms/README.md) |
 | `HW-028` | Hardware | SNES board | The SNES image for the QMTECH EP4CGX150 builds and meets timing but has never been loaded on the board. | [SNES board README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes/README.md) |
 
 ## P2 — Planned Capability and Implementation Quality
