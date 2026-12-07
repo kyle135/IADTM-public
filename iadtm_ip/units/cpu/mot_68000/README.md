@@ -76,7 +76,7 @@ is the history of how each piece landed; this section is the to-do list.
 - **OSU018 results are pre-layout.** No placement, routing or parasitics, and the
   I/O paths have no external delay budgeted; a board wrapper sets real I/O timing
   (Gate 12's `mot_68000_system.sv` is a simulation system, not a board wrapper).
-- **Gate 13 changed the netlist, and the synthesis flows have not been re-run.**
+- **Gate 13 changed the netlist, and the synthesis flows have not been re-run (`VER-049`).**
   Yosys/OpenSTA (OSU018) and ISE (ML505) were not available when Gate 13 landed, so
   the 30 ns `i_clk` closure of Gate 11 is unconfirmed for the new RTL. Lint is clean
   and the sv2v/Icarus simulations pass. The new logic adds combinational depth where
@@ -96,6 +96,9 @@ is the history of how each piece landed; this section is the to-do list.
   [Cycle Timing (Gate 13)](#cycle-timing-gate-13): the instruction's destination can't be
   fetched early enough for a register-indirect jump or a pulled return address. Exception, interrupt, STOP and RESET
   windows are governed by the table but have no cases in the cycle regression yet.
+- **Open from the Neo Geo (`FEAT-038`):** against MAME, `tst.w d16(sp)` followed by a taken
+  `bne.s` takes 4 clocks too many.
+- **Gates 14-18** are tracked together as `FEAT-054`.
 - **Gate 14:** prefetch-queue fidelity.
 - **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
   whose next fetch is an odd address is dropped in favour of the address error);
@@ -933,7 +936,7 @@ silicon-quirk fidelity, and golden-reference/real-software verification, the
 gap between "passes directed tests" and "indistinguishable from real silicon."
 
 - Gate 13: cycle-accurate instruction timing (datasheet bus-cycle counts per
-  instruction/addressing-mode combination). Complete, with nine documented exceptions.
+  instruction/addressing-mode combination). Complete, with seven documented exceptions.
 - Gate 14: prefetch-queue fidelity (two-word pipeline, branch/jump flush
   behaviour, self-modifying-code timing).
 - Gate 15: full exception priority and stack-frame fidelity (3-group priority
@@ -968,18 +971,12 @@ uses for real; their focused unit regressions
 `hvl/mot_68000_bus_arbiter_tb.sv`, `hvl/mot_68000_fetch_controller_tb.sv`,
 `hvl/mot_68000_condition_tb.sv`, `hvl/mot_68000_branch_tb.sv`,
 `hvl/mot_68000_instruction_prefix_tb.sv`) are grouped by
-`iverilog_gate7_unit_all`, alongside the integrated
+`verilator_gate7_unit_all`, alongside the integrated
 `hvl/mot_68000_gate7_tb.sv` and the full top-level `hvl/mot_68000_tb.sv`
-(`iverilog_all`) — all real bus traffic, no injected-fetch shortcut anywhere.
-
-### Gate status
-
-Historical gate completions are intentionally not repeated in the narrative. The current state
-is unchanged, and the complete record remains in the revision-history table at the bottom of
-this document.
+(`verilator_all`) — all real bus traffic, no injected-fetch shortcut anywhere.
 
 ### Roadmap Ladder
-3: cycle-accurate timing.
+
 - Gate 14: prefetch-queue fidelity.
 - Gate 15: exception priority and stack-frame fidelity.
 - Gate 16: documented silicon-quirk reproduction.
@@ -1851,8 +1848,9 @@ destination is known from the instruction itself.
 ## Verification
 
 Everything here runs on Verilator 5.052 (`make regression`) except the gate-level
-netlist run (`make gate11_sim_osu018`, Icarus). At `HEAD` the full-core benches hang
-(see [Remaining Work](#remaining-work)); at `55ffaa28` the whole suite passes. The
+netlist run (`make gate11_sim_osu018`, Icarus). `make regression` passes (2026-12-06, rev
+1.25), and `make ce_check` repeats the sw/ suite and gate13 with `i_ce` high one clock in
+seven. The
 `mot_68000_tb` flow (`make verilator_all`) covers the Gate 3-7 register-level and program-control
 checks (MOVE/MOVEA, SWAP, EXG, LEA, ADDQ/SUBQ, ALU, ADDX/SUBX/NEGX, EXT,
 shifts/rotates, bit ops, Scc, TAS, Bcc/BRA/BNE/BEQ, DBcc, and JMP) — all driven
@@ -1880,9 +1878,9 @@ CPU's own autonomous pipeline, confirming the top-level vector-select mux lands 
 vector, that the privileged/odd-target instructions genuinely did not
 execute, that TRAPV only traps when V is actually set, and that RTE
 restores both SP and SR correctly), both grouped under
-`iverilog_gate7_unit_all` via `iverilog_stack_all`/`iverilog_exception_all`;
-the full existing suite (`iverilog_gate7_unit_all`, `iverilog_ea_all`, and a
-Verilator run of `iverilog_all`) re-passes -- after fixing a real,
+`verilator_gate7_unit_all` via `verilator_stack_all`/`verilator_exception_all`;
+the full existing suite (`verilator_gate7_unit_all`, `verilator_ea_all`, and a
+run of `verilator_all`) re-passes -- after fixing a real,
 pre-existing typo in `hvl/mot_68000_tb.sv`'s own stimulus that Gate 8's
 second slice surfaced (`$75FF` for MOVEQ #-1,D2 had bit 8 set, an invalid
 encoding decoder had always correctly flagged `illegal`; harmless until
@@ -1898,21 +1896,21 @@ real vector loading would read as the SSP/PC table), and reverted rather
 than partially landed -- see the Gate 8 narrative above and its Gate
 Definition entry for the full account (it landed in the final slice). The
 final Gate 8 slice added `hvl/mot_68000_interrupt_tb.sv` (`make
-iverilog_interrupt_all`, grouped under `iverilog_gate7_unit_all`): IACK
+verilator_interrupt_all`, grouped under `verilator_gate7_unit_all`): IACK
 autovector/vectored/spurious acknowledge, per-level masking, level-7 edge
 behaviour, trace, trace-before-interrupt ordering, and user/supervisor
 switching, all through the autonomous pipeline with an interrupt-controller
 model. It also added exact long-frame checks to the stack and exception
 benches. The broader Gate 10 functional-test baseline was then the
 longer-term verification target (MCL68 met it after Gate 11). After Gate 8,
-`hvl/mot_68000_operand_tb.sv` (`make iverilog_operand_all`, also in
-`iverilog_gate7_unit_all`) covers ANDI/ORI/EORI to SR and every CHK source
+`hvl/mot_68000_operand_tb.sv` (`make verilator_operand_all`, also in
+`verilator_gate7_unit_all`) covers ANDI/ORI/EORI to SR and every CHK source
 form, including CHK's address and bus error frames. Gate 9 rewrote
 `hvl/mot_68000_bus_cycle_tb.sv` as a state-by-state trace check against the
 datasheet state tables, and added `hvl/mot_68000_bus_grant_tb.sv`
 (arbitration) and `hvl/mot_68000_bus_tb.sv` (the whole CPU under bus
 arbitration, `/HALT`, a `/BERR`+`/HALT` rerun, an M6800 operand read and a
-double bus fault), all in `iverilog_gate7_unit_all`. Top-level benches
+double bus fault), all in `verilator_gate7_unit_all`. Top-level benches
 declare `/HALT` as `tri1` (the pull-up the chip needs). One Icarus 11 quirk
 to know: an automatic task declaring a `for (int i ...)` loop variable
 broke this DUT's unpacked register-array ports in `mot_68000_bus_tb.sv`
@@ -1928,6 +1926,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.26 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** Verification no longer says the full-core benches hang at `HEAD` (`make regression` passes at rev 1.25, and `ce_check` with it); Gate 13 has seven documented exceptions (`sw/timing_known.txt`), not nine; the current-state and Verification sections name the Verilator targets (`verilator_gate7_unit_all`, `verilator_all`, ...) instead of the old `iverilog_*` ones; the empty Gate status paragraph and a stray roadmap line are gone; Remaining Work lists the Neo Geo timing mismatch (`FEAT-038`). | |
 | 1.25 | 2026-12-06 | `5c085a9b` | **Clock enable (`FEAT-047` Gate 0).** New `i_ce` input: the core changes state only on enabled clocks, so the Mega Drive can run it at MCLK/7 in its 53.69 MHz domain. `mot_68000_program_tb` takes `+CE_PERIOD`, the runners `--plusarg`, and `make ce_check` (in `make regression`) runs the sw/ suite and gate13 at `CE_PERIOD=7` with every count equal to the always-enabled run. Vivado on the XC7Z020: fails 53.69 MHz single-cycle (-8.29 ns), meets it with a 3-cycle multicycle constraint (+28.96 ns). See [Clock Enable](#clock-enable). | |
 | 1.24 | 2026-11-24 | _pending_ | **Closed `BUG-037`: the read-ahead is three words deep.** `ADDI.W #imm,Dn` took 10 clocks in `timing_probe`, not 8, because of the instruction after it, not the one before: an instruction is committed only once its whole prefix has arrived, and the three-word `ADDI.L` that follows needed a third word the two-word read-ahead hadn't fetched yet (with a `NOP` in between, the `NOP` took 6). `mot_68000_prefetch.sv` now keeps three words ahead (a third FIFO entry). `timing_probe` matches all 43 cases; `make gate13` now has `divu abs.L` and `divs abs.L` exact too (the same cause), so `sw/timing_known.txt` drops them: 1,599 of 1,606 exact, seven exceptions. | `BUG-037` |
 | 1.23 | 2026-11-08 | _pending_ | **`timing_probe` attribution fixed.** A retire edge marks the start of an instruction, so `hvl/mot_68000_timing_tb.sv` now uses the first edge only to start the count and credits each later interval to the instruction before it. 42 of 43 cases now match the datasheet; `ADDI.W #imm,Dn` after `SUBQ.W` takes 10 clocks, not 8 (`BUG-037`). |

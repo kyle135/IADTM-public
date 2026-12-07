@@ -30,7 +30,7 @@ module rico_5a22
     //------------------------------------------//---------------------------------------
     // Bus arbitration and flow control         // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire          i_be,                  // [BE] Bus enable; low tri-states A/D/RWB
+    input  wire          i_be,                  // [BE] Bus enable; low stalls the core like RDY (nothing is tri-stated)
     input  wire          i_rdy,                 // [RDY] Ready; low inserts wait states
     //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions

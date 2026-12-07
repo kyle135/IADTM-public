@@ -41,7 +41,7 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 
 The HuC6280 path now owns its architectural state, decode metadata, classic
 6502 execution engine, CMOS extensions, HuC6280 miscellaneous operations,
-block transfers, memory management, and interrupt control. Gates 0-12 are
+block transfers, memory management, and interrupt control. Gates 0-13 are
 complete: one aggregate target passes all 73 applicable classic directed tests,
 the Gate 4-8 directed suites, a HuC6280 functional ROM boot-to-pass run, and
 mapped synthesis/timing closure. Gates 11-12 add the integrated timer, PSG and
@@ -78,9 +78,11 @@ and 8 block-transfer destinations moved from `$2000` to `$3000`.
 
 ### Still missing
 
-- Board-specific PC Engine video, cartridge, controller, and audio-output
-  integration. Gate 12 provides the executable system-map entry point for that
-  future board-level ladder.
+- Nothing in the CPU's gate ladder. The PC Engine around it (HuC6270 VDC, HuC6260
+  VCE, HuCard, controller and audio output) is the
+  [TurboGrafx-16 core](../../consoles/tg16/README.md), which runs on the ZedBoard.
+- `make gate10_lint` stops on six Verilator warnings, and the mapped synthesis has not
+  been rerun since the 2026-12-04 zero-page and `(zp)` fixes (`VER-047`).
 
 ## Design Work Spec
 
@@ -89,16 +91,16 @@ order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 |---|---|---|---|
-| External interface | Top-level skeleton with the full HuC6280 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
-| Architectural state | None. | Register file (A/X/Y/S, P with the `T` memory-op flag) and a 16-bit PC per the 65C02/HuC6280 programmer's model. | Registers reset to documented values (S initialised, P with I=1, D=0, T=0); status bits readable/writable via PHP/PLP. |
-| Fetch/decode | None. | Instruction register plus a 256-entry decoder covering the 65C02 base set, the CMOS additions, and the HuC6280-only opcodes. | Decoder emits mode/class/width fields for every implemented opcode; spot-checked against the HuC6280 hardware manual. |
-| Execution control | None. | Moore control FSM executing the 65C02 subset first, then the HuC6280 extensions. | 6502/65C02 directed regression passes; then HuC6280-specific sequences pass their directed gates. |
-| ISA coverage | None. | 65C02 CMOS extensions, `T`-flag memory mode, block transfers, speed control, `TAM`/`TMA`. | Per-gate directed tests pass; a HuC6280 functional test ROM runs clean. |
-| Memory management | None. | Eight MPRs, logical-to-physical translation, and `/CER` / `/CE7` / `/CEK` decode from the physical bank. | Directed tests map each 8 KB page through every MPR value; chip-enable decode matches the documented physical map. |
-| Interrupts / bus fidelity | None. | HuC6280 vector table (`$FFF6`-`$FFFF`), TIQ/IRQ1/IRQ2/NMI priority, interrupt-controller registers, `SYNC`/`RDY` behaviour. | Interrupt-entry/exit directed tests per source; SYNC asserts only on opcode fetch; RDY stalls the core. |
-| Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a HuC6280 functional ROM flow. | Regression suite green in a CI-style `make` target; functional ROM reaches its pass PC. |
-| Synthesis | Verilator lint, OSU018 mapped synthesis, and pre-layout OpenSTA closure at 7.16 MHz. | Retarget the flow when a production PDK is selected. | Zero lint warnings; mapped netlist meets timing at the 7.16 MHz high-speed CPU clock. |
-| Integrated peripherals | Timer/TIQ, 6-channel wavetable/DDA PSG, and parallel I/O are integrated through the physical bank-`$FF` windows. | Add board-specific analog/audio output and controller wiring. | Register-level and instruction-level translated-access tests pass; timer generates and acknowledges TIQ. |
+| External interface | Full HuC6280 pin set driven by the core, MMU and peripherals (21-bit address, bidirectional `t_dat`, `/CER`/`/CE7`/`/CEK`, `/RD`/`/WR`, interrupts, `HSM`, `SYNC`, `RDY`, PSG audio). | Keep the port contract stable. | Interface unchanged. |
+| Architectural state | Done (Gate 1): A/X/Y/S, P with `T`, PC. | None. | Registers reset to documented values; `T` round-trips through PHP/PLP. |
+| Fetch/decode | Done (Gate 2, Gate 13 for `(zp)`): 256-entry decoder for the 65C02 base set, CMOS additions and HuC6280 opcodes. | None. | Checked against the hardware-manual opcode matrix. |
+| Execution control | Done (Gates 3-6): Moore FSM, classic set, CMOS and HuC6280 extensions, block transfers. | None. | Directed regression and the Gate 4-6 suites pass. |
+| ISA coverage | Done: 65C02 CMOS extensions, `T`-flag mode, block transfers, speed control, `TAM`/`TMA`; zero page at `$20xx`, stack at `$21xx`. | None. | Per-gate tests and the HuC6280 functional ROM pass. |
+| Memory management | Done (Gate 7): eight MPRs, 21-bit translation, chip-select decode. | None. | All 2,048 page/bank mappings checked. |
+| Interrupts / bus fidelity | Done (Gate 8): HuC vectors and priority, `$1402`/`$1403`, `SYNC`, `RDY`. | None. | Per-source entry/exit tests pass. |
+| Verification | Done (Gates 9 and 13): `make gates`. | Clear the six `gate10_lint` warnings (`VER-047`). | `make gates` green. |
+| Synthesis | Verilator lint, OSU018 mapped synthesis and pre-layout OpenSTA at 7.16 MHz (last run before the 2026-12-04 fixes). | Rerun after the lint fix (`VER-047`); retarget when a production PDK is selected. | Zero lint warnings; timing met at 7.16 MHz. |
+| Integrated peripherals | Done (Gate 11): timer/TIQ, 6-channel PSG with signed stereo outputs, parallel I/O. | None in this unit. | Register-level and instruction-level tests pass. |
 
 ### Staged Design Gates
 
@@ -115,6 +117,7 @@ order they should be tackled.
 - Gate 10: synthesis closure (lint-clean, mapped, timing met at 7.16 MHz).
 - Gate 11: integrated peripherals (interval timer, 6-channel PSG, parallel I/O port).
 - Gate 12: system bring-up (PC Engine-style memory map, real test ROMs).
+- Gate 13: zero page, stack page and `(zp)` addressing.
 
 ### Completed Gates
 
@@ -179,19 +182,7 @@ order they should be tackled.
 
 ### Roadmap Ladder
 
-- Gate 1: architectural state.
-- Gate 2: fetch/decode front end.
-- Gate 3: 65C02 baseline execution.
-- Gate 4: 65C02 CMOS extensions.
-- Gate 5: HuC6280 core extensions.
-- Gate 6: block transfer instructions.
-- Gate 7: memory management unit.
-- Gate 8: interrupts, vectors, and bus fidelity.
-- Gate 9: verification baseline.
-- Gate 10: synthesis closure.
-- Gate 11: integrated peripherals.
-- Gate 12: system bring-up.
-- Gate 13: zero page, stack page and `(zp)` addressing.
+All gates are complete. Open: the Gate 10 lint warnings and synthesis rerun (`VER-047`).
 
 ## Gate Definitions
 
@@ -387,3 +378,4 @@ rerun since them. The latest result, from before them, is 7,380 cells, 302 flip-
 | 2026-10-13 | `37f72ad5` | FPGA synthesis | `huc_6280_psg.sv`: the LFO temporaries (`lfo_sample`, `lfo_delta`, `effective_frequency`) get defaults at the top of the period `always_comb`. Assigned only inside the LFO branch they inferred latches, which Quartus rejects. They are read only where they are assigned, so behaviour is unchanged; `gate3_smoke` and `gate3_regression` pass, and the unit completes `xilinx_synth` and `altera_synth`. |
 | 2026-12-04 | `a60e9c4b` | Gate 13 | Zero page and the stack moved to logical `$2000`/`$2100` (`ZP_PAGE`, `STACK_PAGE`) for every zp, zp-indexed, `TST`, pointer, `T`-mode and stack access; the 65C02 `(zp)` mode (`AM_IZP`) decoded for its eight opcodes. New Gate 13 bench; the flat-memory benches mirror `$2000-$21FF` onto `$0000-$01FF`. Gates 3-9 and 11-13 pass. Found running `Bonk's Adventure` on the TG-16 core. |
 | 2026-12-04 | `255285bd` | PSG output | `o_audio_left` / `o_audio_right` are bits 22:7 of the signed mix (were 30:15, which left about +/-96 of the 16-bit range): +/-24,575 with six channels at full volume. `huc6280` brings them out as ports. |
+| 2026-12-07 | _pending_ | Documentation | Accuracy pass: Gates 0-13 complete; the design-work table and roadmap no longer show finished areas as "None"; the PC Engine system is the TG16 core; the lint and synthesis rerun is `VER-047`. The core runs the 6502 directed regression with `--official-only` (the NMOS unofficial opcodes are off in the HuC6280). |

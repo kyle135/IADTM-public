@@ -132,7 +132,7 @@ in [§10](#10-open-items). This README is written for engineers who want to unde
 6502 and its RTL; start at §1 for background, jump to [§3](#3-architecture) /
 [§4](#4-module--file-reference) if you already know the 6502 and just want the RTL details.
 
-**Last verification result (2026-07-02):** `directed regression 74/74 passing` ✓; Klaus Dormann functional ROM initialization and vector-sequencer boot fixed; long-form coverage testing now in progress.
+**Last verification result (2026-12-06, Verilator 5.052):** directed regression 96/96 (22 unofficial-opcode cases); unit and integration benches pass; in the NES core, `nestest` matches its whole log and `instr_timing` passes. The Klaus Dormann functional ROM has not been run to its pass address on this core (`VER-048`).
 
 ---
 
@@ -600,7 +600,7 @@ Port names carry the `i_`/`o_`/`t_` prefix exactly as declared, per
 | `i_irq_n`        | in  | 1         | Active-low maskable interrupt request. |
 | `i_nmi_n`        | in  | 1         | Active-low non-maskable interrupt. |
 | `i_ready_n`      | in  | 1         | Active-low wait-state request; when low the control FSM holds its current state and `o_phi2_stopped` asserts. |
-| `i_so_n`         | in  | 1         | Active-low Set-Overflow pin (not implemented; tie high — see [OI-D2](#10-open-items)). |
+| `i_so_n`         | in  | 1         | Active-low Set-Overflow pin (not implemented: the bus controller synchronises it but nothing sets V; tie high — `FEAT-053`). |
 | `i_dat`          | in  | `[D-1:0]` | Read data from memory/peripheral. |
 | `o_dat`          | out | `[D-1:0]` | Write data to memory/peripheral. |
 | `o_adr`          | out | `[A-1:0]` | Address bus. |
@@ -663,34 +663,28 @@ Validation run summary (2026-12-06, Verilator 5.052; Questa 2021.1 for the NES R
   section included; `cpu_dummy_writes_oam` and `instr_timing/1-instr_timing` pass.
 
 Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
-- `make -C sw regression`: **74/74 passing**.
+- `make -C sw regression`: **74/74 passing** (before the unofficial opcodes).
 - `make verilator_all`: `[mos_6502_tb] SMOKE TEST PASS`.
 - `make -C sw alu_test`: 592,896 checks pass; `twoa03_decimal_test`, `integration_test`,
   `bus_cycle_test`, `ir_test`, `addr_test`, `bus_test`, `control_test`: PASS.
 - The Klaus-Dormann harness builds (`make -C sw klaus_compile`); it was not run, because it
   needs the external functional-test ROM.
 
-Validation run summary (2026-07-02):
-- `python3 sw/run_regression.py`: the directed suite ran to completion and finished at **74/74 passing** ✓
-- `make iverilog_all`: compiles and starts simulation, but did not complete in a bounded run (appears to hang in the default TB flow).
-- `python3 sw/run_klaus.py`: Klaus-Dormann functional ROM harness now fully operational; CPU correctly initializes at start-PC via corrected reset vector trampoline; supports `--rom-bin`, `--start-pc`, `--pass-pc`, `--cycles` for extended coverage testing.
-- Directed regression inventory in `sw/test_defs.py`: **74 defined tests**.
-
 ### 7.1 Instruction Families
 
 | Family | What it does | Implemented | Tested | Evidence |
 |--------|--------------|-------------|--------|----------|
-| Load/store core (`LDA/LDX/LDY`, `STA/STX/STY`) incl. zp/abs/indexed/indirect forms listed in decoder | Moves bytes between registers and memory across all addressing modes. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`lda_*`, `sta_*`, `stx/sty` via store tests) |
-| Arithmetic (`ADC`, `SBC`) incl. decimal-mode variants | Adds/subtracts memory with carry into A, binary or BCD. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`adc_*`, `sbc_*`) |
-| Logic (`AND`, `ORA`, `EOR`) | Bitwise AND/OR/XOR of A with memory. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`and_imm`, `ora_imm`, `eor_imm`) |
-| Compare (`CMP`, `CPX`, `CPY`) | Subtracts for flags only, discards result. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`cpx_*`, `cpy_*`) |
-| Shifts/rotates (`ASL`, `LSR`, `ROL`, `ROR`) accumulator and memory forms | Single-bit shifts/rotates through carry. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`asl_*`, `lsr_*`, `rol_*`, `ror_*`) |
-| Branches (all 8 conditionals, taken/not-taken/backward/page-cross) | PC-relative conditional branches on N/V/C/Z. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`b*` tests) |
-| Jumps/subroutines (`JMP abs`, `JMP (abs)`, `JSR`, `RTS`) | Direct/indirect jumps and call/return. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`jmp_*`, `jsr_rts`) |
-| Stack/interrupt (`PHA`, `PLA`, `PHP`, `PLP`, `BRK`, `RTI`) | Push/pull and software-interrupt entry/return. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`pha_pla`, `php_plp`, `brk_rti`) |
-| Register transfer/increment/decrement (`TAX/TXA/TAY/TYA/TSX/TXS`, `INX/INY/DEX/DEY`) | Copies between registers; ±1 on index registers. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`tax`, `txa`, `tay`, `tya`, `txs_tsx`, `inx`, `iny`, `dex`, `dey`) |
-| Status control (`CLC`, `SEC`, `CLV`, `CLI`, `SEI`, `CLD`, `SED`) | Set/clear individual status flags. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`sec_sets_carry`, `clc_clears_carry`, etc.) |
-| `BIT` | Tests A & mem; copies mem bits 7/6 into N/V. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv` (`24`, `2C`) |
+| Load/store core (`LDA/LDX/LDY`, `STA/STX/STY`) incl. zp/abs/indexed/indirect forms listed in decoder | Moves bytes between registers and memory across all addressing modes. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`lda_*`, `sta_*`, `stx/sty` via store tests) |
+| Arithmetic (`ADC`, `SBC`) incl. decimal-mode variants | Adds/subtracts memory with carry into A, binary or BCD. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`adc_*`, `sbc_*`) |
+| Logic (`AND`, `ORA`, `EOR`) | Bitwise AND/OR/XOR of A with memory. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`and_imm`, `ora_imm`, `eor_imm`) |
+| Compare (`CMP`, `CPX`, `CPY`) | Subtracts for flags only, discards result. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`cpx_*`, `cpy_*`) |
+| Shifts/rotates (`ASL`, `LSR`, `ROL`, `ROR`) accumulator and memory forms | Single-bit shifts/rotates through carry. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`asl_*`, `lsr_*`, `rol_*`, `ror_*`) |
+| Branches (all 8 conditionals, taken/not-taken/backward/page-cross) | PC-relative conditional branches on N/V/C/Z. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`b*` tests) |
+| Jumps/subroutines (`JMP abs`, `JMP (abs)`, `JSR`, `RTS`) | Direct/indirect jumps and call/return. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`jmp_*`, `jsr_rts`) |
+| Stack/interrupt (`PHA`, `PLA`, `PHP`, `PLP`, `BRK`, `RTI`) | Push/pull and software-interrupt entry/return. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`pha_pla`, `php_plp`, `brk_rti`) |
+| Register transfer/increment/decrement (`TAX/TXA/TAY/TYA/TSX/TXS`, `INX/INY/DEX/DEY`) | Copies between registers; ±1 on index registers. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`tax`, `txa`, `tay`, `tya`, `txs_tsx`, `inx`, `iny`, `dex`, `dey`) |
+| Status control (`CLC`, `SEC`, `CLV`, `CLI`, `SEI`, `CLD`, `SED`) | Set/clear individual status flags. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`sec_sets_carry`, `clc_clears_carry`, etc.) |
+| `BIT` | Tests A & mem; copies mem bits 7/6 into N/V. | Yes | Indirect (no directed case; `nestest` in the NES core) | `hdl/mos_6502_decoder.sv` (`24`, `2C`); `VER-048` |
 | Unofficial opcodes (`UNDOCUMENTED` = 1) | NMOS "illegal" opcodes: multi-byte `NOP`s, `$EB` `SBC`, `SLO`/`RLA`/`SRE`/`RRA`/`DCP`/`ISB`, `LAX`, `SAX`, `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`, `LAS`, `SHA`/`SHX`/`SHY`/`TAS`. `XAA`/`LXA` use the common `$EE` magic constant; `JAM` is not modelled. | Yes | Passing (`u_*`, 96/96); NES `nestest`, `cpu_dummy_writes_oam`, `1-instr_timing` | `hdl/mos_6502_decoder.sv` (`o_undoc`), `hdl/mos_6502.sv` (unofficial overrides), `sw/test_defs.py` |
 
 ### 7.2 Per-Mnemonic Detail
@@ -700,24 +694,24 @@ Transfer data between registers and memory.
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `LDA` | A ← mem | N, Z | Loads memory into the accumulator. | Yes | Passing (74/74) | `sw/test_defs.py` (`lda_*`) |
-| `LDX` | X ← mem | N, Z | Loads memory into the X register. | Yes | Passing (74/74) | `sw/test_defs.py` (`ldx_*`) |
-| `LDY` | Y ← mem | N, Z | Loads memory into the Y register. | Yes | Passing (74/74) | `sw/test_defs.py` (`ldy_*`) |
-| `STA` | mem ← A | — | Stores the accumulator to memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`sta_*`) |
-| `STX` | mem ← X | — | Stores the X register to memory. | Yes | Passing (74/74) | `sw/test_defs.py` (store tests) |
-| `STY` | mem ← Y | — | Stores the Y register to memory. | Yes | Passing (74/74) | `sw/test_defs.py` (store tests) |
+| `LDA` | A ← mem | N, Z | Loads memory into the accumulator. | Yes | Passing (96/96) | `sw/test_defs.py` (`lda_*`) |
+| `LDX` | X ← mem | N, Z | Loads memory into the X register. | Yes | Passing (96/96) | `sw/test_defs.py` (`ldx_*`) |
+| `LDY` | Y ← mem | N, Z | Loads memory into the Y register. | Yes | Passing (96/96) | `sw/test_defs.py` (`ldy_*`) |
+| `STA` | mem ← A | — | Stores the accumulator to memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`sta_*`) |
+| `STX` | mem ← X | — | Stores the X register to memory. | Yes | Passing (96/96) | `sw/test_defs.py` (store tests) |
+| `STY` | mem ← Y | — | Stores the Y register to memory. | Yes | Passing (96/96) | `sw/test_defs.py` (store tests) |
 
 #### Register Transfers
 Copy between CPU registers. Single-cycle, no memory access.
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `TAX` | X ← A | N, Z | Copies A into X. | Yes | Passing (74/74) | `sw/test_defs.py` (`tax`) |
-| `TXA` | A ← X | N, Z | Copies X into A. | Yes | Passing (74/74) | `sw/test_defs.py` (`txa`) |
-| `TAY` | Y ← A | N, Z | Copies A into Y. | Yes | Passing (74/74) | `sw/test_defs.py` (`tay`) |
-| `TYA` | A ← Y | N, Z | Copies Y into A. | Yes | Passing (74/74) | `sw/test_defs.py` (`tya`) |
-| `TSX` | X ← SP | N, Z | Copies the stack pointer into X. | Yes | Passing (74/74) | `sw/test_defs.py` (`txs_tsx`) |
-| `TXS` | SP ← X | — | Copies X into the stack pointer. | Yes | Passing (74/74) | `sw/test_defs.py` (`txs_tsx`) |
+| `TAX` | X ← A | N, Z | Copies A into X. | Yes | Passing (96/96) | `sw/test_defs.py` (`tax`) |
+| `TXA` | A ← X | N, Z | Copies X into A. | Yes | Passing (96/96) | `sw/test_defs.py` (`txa`) |
+| `TAY` | Y ← A | N, Z | Copies A into Y. | Yes | Passing (96/96) | `sw/test_defs.py` (`tay`) |
+| `TYA` | A ← Y | N, Z | Copies Y into A. | Yes | Passing (96/96) | `sw/test_defs.py` (`tya`) |
+| `TSX` | X ← SP | N, Z | Copies the stack pointer into X. | Yes | Passing (96/96) | `sw/test_defs.py` (`txs_tsx`) |
+| `TXS` | SP ← X | — | Copies X into the stack pointer. | Yes | Passing (96/96) | `sw/test_defs.py` (`txs_tsx`) |
 
 `TXS` does **not** update flags. The stack pointer is just loaded.
 
@@ -726,10 +720,10 @@ The stack is at `$0100 + SP`. Push writes then decrements SP. Pull increments SP
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `PHA` | Push A | — | Pushes A onto the stack. | Yes | Passing (74/74) | `sw/test_defs.py` (`pha_pla`) |
-| `PLA` | Pull A | N, Z | Pulls A from the stack. | Yes | Passing (74/74) | `sw/test_defs.py` (`pha_pla`) |
-| `PHP` | Push P (B=1, unused=1) | — | Pushes the processor status to the stack. | Yes | Passing (74/74) | `sw/test_defs.py` (`php_plp`) |
-| `PLP` | Pull P | all | Pulls the processor status from the stack. | Yes | Passing (74/74) | `sw/test_defs.py` (`php_plp`) |
+| `PHA` | Push A | — | Pushes A onto the stack. | Yes | Passing (96/96) | `sw/test_defs.py` (`pha_pla`) |
+| `PLA` | Pull A | N, Z | Pulls A from the stack. | Yes | Passing (96/96) | `sw/test_defs.py` (`pha_pla`) |
+| `PHP` | Push P (B=1, unused=1) | — | Pushes the processor status to the stack. | Yes | Passing (96/96) | `sw/test_defs.py` (`php_plp`) |
+| `PLP` | Pull P | all | Pulls the processor status from the stack. | Yes | Passing (96/96) | `sw/test_defs.py` (`php_plp`) |
 
 `PHP` always pushes P with bits 4 (B) and 5 (unused) set to 1, regardless of their actual
 state. This is a hardware quirk of the original chip. `PLP` restores all eight bits of P — it
@@ -740,8 +734,8 @@ The 6502 has no multiply or divide.
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `ADC` | A ← A + mem + C | N, V, Z, C | Adds memory and carry into A. | Yes | Passing (74/74) | `sw/test_defs.py` (`adc_*`) |
-| `SBC` | A ← A − mem − ~C | N, V, Z, C | Subtracts memory and borrow from A. | Yes | Passing (74/74) | `sw/test_defs.py` (`sbc_*`) |
+| `ADC` | A ← A + mem + C | N, V, Z, C | Adds memory and carry into A. | Yes | Passing (96/96) | `sw/test_defs.py` (`adc_*`) |
+| `SBC` | A ← A − mem − ~C | N, V, Z, C | Subtracts memory and borrow from A. | Yes | Passing (96/96) | `sw/test_defs.py` (`sbc_*`) |
 
 **Important:** ADC and SBC use the carry flag as an input. Before addition, clear carry with
 `CLC`. Before subtraction, set carry with `SEC`. Forgetting this is a very common 6502
@@ -752,21 +746,21 @@ range (−128…+127). The carry flag C is the unsigned overflow/borrow indicato
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `INX` | X ← X + 1 | N, Z | Increments X by one. | Yes | Passing (74/74) | `sw/test_defs.py` (`inx`) |
-| `INY` | Y ← Y + 1 | N, Z | Increments Y by one. | Yes | Passing (74/74) | `sw/test_defs.py` (`iny`) |
-| `DEX` | X ← X − 1 | N, Z | Decrements X by one. | Yes | Passing (74/74) | `sw/test_defs.py` (`dex`) |
-| `DEY` | Y ← Y − 1 | N, Z | Decrements Y by one. | Yes | Passing (74/74) | `sw/test_defs.py` (`dey`) |
-| `INC mem` | mem ← mem + 1 | N, Z | Increments a memory byte by one. | Yes | Passing (74/74) | `sw/test_defs.py` (RMW tests) |
-| `DEC mem` | mem ← mem − 1 | N, Z | Decrements a memory byte by one. | Yes | Passing (74/74) | `sw/test_defs.py` (RMW tests) |
+| `INX` | X ← X + 1 | N, Z | Increments X by one. | Yes | Passing (96/96) | `sw/test_defs.py` (`inx`) |
+| `INY` | Y ← Y + 1 | N, Z | Increments Y by one. | Yes | Passing (96/96) | `sw/test_defs.py` (`iny`) |
+| `DEX` | X ← X − 1 | N, Z | Decrements X by one. | Yes | Passing (96/96) | `sw/test_defs.py` (`dex`) |
+| `DEY` | Y ← Y − 1 | N, Z | Decrements Y by one. | Yes | Passing (96/96) | `sw/test_defs.py` (`dey`) |
+| `INC mem` | mem ← mem + 1 | N, Z | Increments a memory byte by one. | Yes | Passing (96/96) | `sw/test_defs.py` (RMW tests) |
+| `DEC mem` | mem ← mem − 1 | N, Z | Decrements a memory byte by one. | Yes | Passing (96/96) | `sw/test_defs.py` (RMW tests) |
 
 #### Logic
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `AND` | A ← A & mem | N, Z | Clears bits in A that are not set in memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`and_imm`) |
-| `ORA` | A ← A \| mem | N, Z | Sets bits in A that are set in memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`ora_imm`) |
-| `EOR` | A ← A ^ mem | N, Z | Toggles bits in A using memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`eor_imm`) |
-| `BIT` | tests A & mem | N (mem bit 7), V (mem bit 6), Z (A & mem == 0) | Tests bits in memory without changing A. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv` (`24`, `2C`); see [OI-V1](#10-open-items) |
+| `AND` | A ← A & mem | N, Z | Clears bits in A that are not set in memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`and_imm`) |
+| `ORA` | A ← A \| mem | N, Z | Sets bits in A that are set in memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`ora_imm`) |
+| `EOR` | A ← A ^ mem | N, Z | Toggles bits in A using memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`eor_imm`) |
+| `BIT` | tests A & mem | N (mem bit 7), V (mem bit 6), Z (A & mem == 0) | Tests bits in memory without changing A. | Yes | Indirect (no directed case) | `hdl/mos_6502_decoder.sv` (`24`, `2C`); `VER-048` |
 
 `BIT` is unusual: it does not write the result anywhere. Bits 7 and 6 of the **memory byte**
 (not the AND result) are copied directly into N and V. Z is set if `A & mem == 0`.
@@ -777,10 +771,10 @@ location (adds extra cycles).
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `ASL` | C ← [7..0] ← 0 (shift left, 0 fills bit 0) | N, Z, C | Shifts a byte left by one. | Yes | Passing (74/74) | `sw/test_defs.py` (`asl_*`) |
-| `LSR` | 0 → [7..0] → C (shift right, 0 fills bit 7) | N, Z, C | Shifts a byte right by one. | Yes | Passing (74/74) | `sw/test_defs.py` (`lsr_*`) |
-| `ROL` | C ← [7..0] ← old-C (rotate left through carry) | N, Z, C | Rotates a byte left through carry. | Yes | Passing (74/74) | `sw/test_defs.py` (`rol_*`) |
-| `ROR` | old-C → [7..0] → C (rotate right through carry) | N, Z, C | Rotates a byte right through carry. | Yes | Passing (74/74) | `sw/test_defs.py` (`ror_*`) |
+| `ASL` | C ← [7..0] ← 0 (shift left, 0 fills bit 0) | N, Z, C | Shifts a byte left by one. | Yes | Passing (96/96) | `sw/test_defs.py` (`asl_*`) |
+| `LSR` | 0 → [7..0] → C (shift right, 0 fills bit 7) | N, Z, C | Shifts a byte right by one. | Yes | Passing (96/96) | `sw/test_defs.py` (`lsr_*`) |
+| `ROL` | C ← [7..0] ← old-C (rotate left through carry) | N, Z, C | Rotates a byte left through carry. | Yes | Passing (96/96) | `sw/test_defs.py` (`rol_*`) |
+| `ROR` | old-C → [7..0] → C (rotate right through carry) | N, Z, C | Rotates a byte right through carry. | Yes | Passing (96/96) | `sw/test_defs.py` (`ror_*`) |
 
 Rotations are especially useful for multi-byte arithmetic: shifting a 16-bit value left is done
 with `ASL low_byte` then `ROL high_byte` (the carry from the low byte rolls into the high
@@ -792,9 +786,9 @@ behaves inverted versus SBC (no need for SEC first).
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
-| `CMP` | A − mem (no store) | N, Z, C | Compares A against memory. | Yes | Passing (74/74) | `sw/test_defs.py` (cmp tests) |
-| `CPX` | X − mem (no store) | N, Z, C | Compares X against memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`cpx_*`) |
-| `CPY` | Y − mem (no store) | N, Z, C | Compares Y against memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`cpy_*`) |
+| `CMP` | A − mem (no store) | N, Z, C | Compares A against memory. | Yes | Passing (96/96) | `sw/test_defs.py` (cmp tests) |
+| `CPX` | X − mem (no store) | N, Z, C | Compares X against memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`cpx_*`) |
+| `CPY` | Y − mem (no store) | N, Z, C | Compares Y against memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`cpy_*`) |
 
 After a compare: Z=1 means equal; C=1 means register ≥ operand (unsigned); N=1 means result bit
 7 is set (register < operand for unsigned comparisons).
@@ -806,14 +800,14 @@ the address of the instruction **after** the branch (i.e., PC+2 from the branch 
 
 | Mnemonic | Condition | Opcode | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------|--------------|------|--------|----------|
-| `BPL` | N = 0 (positive) | `$10` | Branches if the result was not negative. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BMI` | N = 1 (negative) | `$30` | Branches if the result was negative. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BVC` | V = 0 (no overflow) | `$50` | Branches if signed overflow did not occur. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BVS` | V = 1 (overflow) | `$70` | Branches if signed overflow occurred. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BCC` | C = 0 (carry clear) | `$90` | Branches if carry is clear. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BCS` | C = 1 (carry set) | `$B0` | Branches if carry is set. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BNE` | Z = 0 (not equal) | `$D0` | Branches if the comparison was not equal. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
-| `BEQ` | Z = 1 (equal) | `$F0` | Branches if the comparison was equal. | Yes | Passing (74/74) | `sw/test_defs.py` (`b*` tests) |
+| `BPL` | N = 0 (positive) | `$10` | Branches if the result was not negative. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BMI` | N = 1 (negative) | `$30` | Branches if the result was negative. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BVC` | V = 0 (no overflow) | `$50` | Branches if signed overflow did not occur. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BVS` | V = 1 (overflow) | `$70` | Branches if signed overflow occurred. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BCC` | C = 0 (carry clear) | `$90` | Branches if carry is clear. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BCS` | C = 1 (carry set) | `$B0` | Branches if carry is set. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BNE` | Z = 0 (not equal) | `$D0` | Branches if the comparison was not equal. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
+| `BEQ` | Z = 1 (equal) | `$F0` | Branches if the comparison was equal. | Yes | Passing (96/96) | `sw/test_defs.py` (`b*` tests) |
 
 The encoding is elegant: bits [7:6] of the opcode select which flag (N/V/C/Z), and bit [5]
 selects polarity (0 = test for clear, 1 = test for set). The `mos_6502_branch_resolver`
@@ -824,10 +818,10 @@ compact and easy to verify.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `JMP abs` | PC ← address | Jumps directly to the target address. | Yes | Passing (74/74) | `sw/test_defs.py` (`jmp_*`) |
-| `JMP (abs)` | PC ← mem[address] (indirect) | Jumps through a pointer stored in memory. | Yes | Passing (74/74) | `sw/test_defs.py` (`jmp_ind`, `jmp_ind_page_wrap`) |
-| `JSR abs` | Push PC+2 high, push PC+2 low, PC ← address | Calls a subroutine and saves the return address. | Yes | Passing (74/74) | `sw/test_defs.py` (`jsr_rts`) |
-| `RTS` | Pull PC low, pull PC high, PC ← PC+1 | Returns from a subroutine. | Yes | Passing (74/74) | `sw/test_defs.py` (`jsr_rts`) |
+| `JMP abs` | PC ← address | Jumps directly to the target address. | Yes | Passing (96/96) | `sw/test_defs.py` (`jmp_*`) |
+| `JMP (abs)` | PC ← mem[address] (indirect) | Jumps through a pointer stored in memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`jmp_ind`, `jmp_ind_page_wrap`) |
+| `JSR abs` | Push PC+2 high, push PC+2 low, PC ← address | Calls a subroutine and saves the return address. | Yes | Passing (96/96) | `sw/test_defs.py` (`jsr_rts`) |
+| `RTS` | Pull PC low, pull PC high, PC ← PC+1 | Returns from a subroutine. | Yes | Passing (96/96) | `sw/test_defs.py` (`jsr_rts`) |
 
 `JSR` pushes the address of the *last byte* of the JSR instruction (not the next instruction).
 `RTS` pulls it back and adds 1, landing at the instruction after JSR. This +1 asymmetry is
@@ -837,8 +831,8 @@ intentional and must be replicated exactly.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `BRK` | Push PC+2, push P (B=1), PC ← mem[$FFFE/$FFFF], I=1 | Forces a software interrupt. | Yes | Passing (74/74) | `sw/test_defs.py` (`brk_rti`) |
-| `RTI` | Pull P, pull PC low, pull PC high | Returns from an interrupt handler. | Yes | Passing (74/74) | `sw/test_defs.py` (`brk_rti`) |
+| `BRK` | Push PC+2, push P (B=1), PC ← mem[$FFFE/$FFFF], I=1 | Forces a software interrupt. | Yes | Passing (96/96) | `sw/test_defs.py` (`brk_rti`) |
+| `RTI` | Pull P, pull PC low, pull PC high | Returns from an interrupt handler. | Yes | Passing (96/96) | `sw/test_defs.py` (`brk_rti`) |
 
 `BRK` is a software interrupt. It always sets B when pushing P, and sets I to mask further IRQs
 during the handler. `RTI` restores all flags including I.
@@ -847,13 +841,13 @@ during the handler. `RTI` restores all flags including I.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `CLC` | C ← 0 | Clears the carry flag. | Yes | Passing (74/74) | `sw/test_defs.py` (`clc_clears_carry`) |
-| `SEC` | C ← 1 | Sets the carry flag. | Yes | Passing (74/74) | `sw/test_defs.py` (`sec_sets_carry`) |
-| `CLV` | V ← 0 | Clears the overflow flag. | Yes | Passing (74/74) | `sw/test_defs.py` (status-control tests) |
-| `CLI` | I ← 0 (enable IRQs) | Enables maskable interrupts. | Yes | Passing (74/74) | `sw/test_defs.py` (status-control tests) |
-| `SEI` | I ← 1 (disable IRQs) | Disables maskable interrupts. | Yes | Passing (74/74) | `sw/test_defs.py` (status-control tests) |
-| `CLD` | D ← 0 | Clears decimal mode. | Yes | Passing (74/74) | `sw/test_defs.py` (status-control tests) |
-| `SED` | D ← 1 | Sets decimal mode. | Yes | Passing (74/74) | `sw/test_defs.py` (status-control tests) |
+| `CLC` | C ← 0 | Clears the carry flag. | Yes | Passing (96/96) | `sw/test_defs.py` (`clc_clears_carry`) |
+| `SEC` | C ← 1 | Sets the carry flag. | Yes | Passing (96/96) | `sw/test_defs.py` (`sec_sets_carry`) |
+| `CLV` | V ← 0 | Clears the overflow flag. | Yes | Passing (96/96) | `sw/test_defs.py` (status-control tests) |
+| `CLI` | I ← 0 (enable IRQs) | Enables maskable interrupts. | Yes | Passing (96/96) | `sw/test_defs.py` (status-control tests) |
+| `SEI` | I ← 1 (disable IRQs) | Disables maskable interrupts. | Yes | Passing (96/96) | `sw/test_defs.py` (status-control tests) |
+| `CLD` | D ← 0 | Clears decimal mode. | Yes | Passing (96/96) | `sw/test_defs.py` (status-control tests) |
+| `SED` | D ← 1 | Sets decimal mode. | Yes | Passing (96/96) | `sw/test_defs.py` (status-control tests) |
 
 None of these instructions affect N or Z.
 
@@ -870,8 +864,7 @@ All decoded official families are confirmed by the passing directed regression s
 ### 7.4 Notes
 
 - The RTL decoder enumerates all official instruction families and, with `UNDOCUMENTED` = 1, the NMOS unofficial opcodes; the directed suite has 96 cases (22 unofficial).
-- The directed suite now passes end-to-end in this workspace.
-- Refresh the table wording if you want the "Tested" column to say "Passing (74/74)" instead of the historical rerun phrasing.
+- `BIT` has no directed case (`VER-048`).
 
 See [§10 Open Items](#10-open-items) for tracked incomplete work.
 
@@ -898,7 +891,7 @@ long-form ISA coverage.
 | `hvl/mos_6502_instruction_register_tb.sv` | **Complete** | Instruction-register testbench. |
 | `sw/run_regression.py` | **Complete** | Python directed-regression runner (compiles RTL, builds ROMs, runs the Verilator executable). |
 | `sw/run_klaus.py` | **Complete** | Klaus-Dormann functional-ROM runner (needs `--rom-bin`). |
-| `sw/test_defs.py` | **Complete** | Directed test inventory — **74 defined tests**. |
+| `sw/test_defs.py` | **Complete** | Directed test inventory — **96 defined tests**. |
 | `sw/build_test_rom.py` | **Complete** | Sparse hex ROM image builder. |
 
 **Prerequisites:**
@@ -978,12 +971,11 @@ Tips:
 5. **Memory-operand tests** — LDA zp/abs and ADC abs verify the `S_WRITEBACK` path for
    non-immediate addressing modes.
 6. **Compatibility ROM harness** — Klaus-Dormann-style functional ROM runner is integrated
-   (`sw/run_klaus.py` + `hvl/mos_6502_klaus_tb.sv`) for long-form ISA coverage checks (see
-   [OI-V4](#10-open-items)).
+   (`sw/run_klaus.py` + `hvl/mos_6502_klaus_tb.sv`) for long-form ISA coverage checks (`VER-048`).
 
 ### 8.2 Test Cases / Workloads
 
-The directed inventory in `sw/test_defs.py` contains **74 defined tests**. Representative
+The directed inventory in `sw/test_defs.py` contains **96 defined tests** (22 unofficial). Representative
 workloads (one named program per row; status reflects the passing directed suite):
 
 | Test | Description | Status |
@@ -997,7 +989,7 @@ workloads (one named program per row; status reflects the passing directed suite
 | `jmp_ind`, `jmp_ind_page_wrap` | `JMP (abs)` indirect incl. page-wrap (closed OI-7). | Passing |
 | `jsr_rts` | JSR/RTS call-return round-trip. | Passing |
 | `pha_pla`, `php_plp`, `brk_rti` | Stack and interrupt round-trips. | Passing |
-| Klaus-Dormann functional ROM | Long-form external golden-model coverage. | Running — fixed trampoline & regression model for vector-sequencer reset (commit eaa1f751 compatibility) |
+| Klaus-Dormann functional ROM | Long-form external golden-model coverage. | Harness builds; not run to the `$3469` pass address (`VER-048`) |
 
 ### 8.3 How to Run
 
@@ -1034,7 +1026,7 @@ make clean
 
 # Directed regression runner (from the sw/ dir):
 cd iadtm_ip/units/cpu/mos_6502/sw
-python3 run_regression.py                  # compile RTL then run all directed tests (74 defined)
+python3 run_regression.py                  # compile RTL then run all directed tests (96 defined)
 python3 run_regression.py --no-compile     # skip compile; reuse existing /tmp binary
 python3 run_regression.py lda_imm adc_abs  # run specific tests by name
 python3 run_regression.py --verbose        # print full simulator output per test
@@ -1044,24 +1036,16 @@ python3 run_regression.py --dump           # write a VCD waveform per test
 python3 run_klaus.py --rom-bin <path-to-6502_functional_test.bin>
 ```
 
-Expected per-test pass marker: `[PASS]`. The regression now reaches this marker — see
-[§8.4](#84-current-harness-status).
+Expected per-test pass marker: `[PASS]`.
 
 ### 8.4 Current Harness Status
 
-The directed regression is now **passing at 74/74**, and the Klaus harness has been fixed to account for the vector-sequencer reset model introduced in commit eaa1f751.
-
-#### Directed Regression (sw/run_regression.py)
-- Latest run: **74/74 passing** ✓
-- Fixed regression suite issue where all tests were relocated from 0xFFFC to 0x8000 due to vector-sequencer reset model
-- Auto-injection of reset vector at 0xFFFC/0xFFFD pointing to relocated code entry (0x8000)
-- Fixed `brk_rti` test definition with proper NOP padding to align RTI return address
-
-#### Klaus Functional ROM (sw/run_klaus.py)
-- **Fixed reset vector trampoline:** Now writes address bytes (0xFFFC/0xFFFD) instead of JMP instruction
-- **CPU correctly initializes:** Reads vector bytes via S_BRK_VEC_LO/S_BRK_VEC_HI states, jumps to start-PC (0x0400 for Klaus)
-- **Long-form coverage testing:** Harness now supports cycle budgets up to 20M+ for extended test frontier discovery
-- **Verification approach:** Run with `python3 run_klaus.py --rom-bin <path> --cycles <N>` to establish functional test coverage frontier
+- Directed regression (`sw/run_regression.py`): 96 of 96 (2026-12-06). Test code is placed at
+  `$8000` and the runner writes the reset vector at `$FFFC`/`$FFFD`.
+- Klaus functional ROM (`sw/run_klaus.py`): the harness writes the reset vector to the ROM's
+  start PC (`$0400`) and accepts `--cycles` budgets; no run has reached the `$3469` pass
+  address on this core (`VER-048`). The 5A22 and HuC6280 cores, which reuse this harness,
+  both reach it.
 
 ---
 
@@ -1161,63 +1145,16 @@ Layout render note:
 All known gaps, pending features, and planned verification work are tracked here. Items are
 removed when closed and recorded in [§11 Revision History](#11-revision-history).
 
-### MEDIUM — Klaus Dormann Functional ROM Frontier Discovery
+The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this core:
 
-**ID:** OI-V4  **Scope:** `sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`
+| ID | Item |
+| -- | ---- |
+| `BUG-064` | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9 |
+| `VER-048` | The Klaus Dormann functional ROM has not been run to its `$3469` pass address, and `BIT zp/abs` has no directed case |
+| `FEAT-053` | The SO (set-overflow) pin is synchronised but never sets V |
 
-The Klaus Dormann 6502 functional ROM harness has been fixed and is now available for long-form coverage discovery. Recent fixes include:
-- **Reset vector model fix (2026-07-02):** Fixed Klaus trampoline to write address bytes instead of JMP instruction; CPU now correctly initializes via vector-sequencer states (S_BRK_VEC_LO/HI/LOAD) and jumps to 0x0400.
-- **Regression relocation fix (2026-07-02):** Auto-relocated regression test code to 0x8000 with reset vector injection to account for commit eaa1f751 architectural change; regression suite back to 74/74 passing.
-- **Previous blockers (closed):** `JMP` flag clobber path, `TXS` SP source, JSR/BRK stack semantics, BRK I-flag entry behavior.
-
-**Klaus frontier progress (2026-07-02):**
-- 500K cycles: PC reaches 0x3677
-- 3M cycles: PC reaches 0x36aa
-- 20M cycles: PC reaches 0x360f (steady progression through test suite)
-- Pass address target: 0x3469 (not yet reached)
-- Status: CPU executes steadily without hanging; all 74 regression tests passing; frontier discovery in progress.
-
-- **Recommendation:** Use `python3 sw/run_klaus.py --rom-bin <path> --cycles <N>` to establish new functional test frontier; record first fully passing run in Revision History when achieved.
-
-### MEDIUM — Directed Regression Status Needs Refresh
-
-**ID:** OI-V5  **File:** `hvl/mos_6502_regression_tb.sv`
-
-The directed regression (74 defined tests in `sw/test_defs.py`) now compiles and runs to
-completion, and the latest end-to-end run passed all 74 tests. What remains is to refresh the
-per-family "Tested" cells in [§7](#7-instruction-set-coverage) so they match the passing state.
-
-- **Recommendation:** Update the per-family status text in §7 to the current passing result.
-
-### MEDIUM — Mapped Cell Inventory Not Fully Captured
-
-**ID:** OI-V6  **Scope:** `hdl/`, `mos_6502_synth.log`
-
-The current flow metrics already include the total cell count and the sequential-cell breakdown.
-
-- **Recommendation:** Keep the §9 metrics block in sync with the latest native run.
-
-### LOW — `BIT zp/abs` Regression Test Missing
-
-**ID:** OI-V1  **File:** `sw/test_defs.py`
-
-The `BIT` instruction (opcodes `$24`, `$2C`) is decoded and wired in RTL, but no dedicated
-directed regression test covers the N, V, and Z flag update paths end-to-end.
-
-- **Recommendation:** Add a `bit_flags` test case to `sw/test_defs.py` that exercises both
-  zero-page and absolute forms with patterns that set N=1, V=1, and Z=1 independently.
-
-### LOW — Bus Timing Not Cycle-Accurate
-
-**ID:** OI-D3  **File:** `hdl/mos_6502_control_unit.sv`
-
-The implementation issues one bus transaction per FSM state. The real 6502 overlaps read and
-write cycles with specific φ1/φ2 timing, resulting in different effective cycle counts for
-certain addressing modes and multi-byte instructions.
-
-- **Recommendation:** Document the cycle-count delta in this README once the full regression is
-  passing, then decide whether cycle accuracy is required for the target use-case before
-  implementing.
+Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes); the remaining bus
+difference is the dummy-read order of `BUG-064`.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -1257,9 +1194,8 @@ regression 96/96.
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 10 — verification hardening: full Klaus-Dormann functional-ROM pass-frontier, directed-regression status refresh, and the missing `BIT zp/abs` directed test (§10 MEDIUM / LOW; OI-V5/OI-V6/OI-V1).
-- Gate 11 — cycle-accurate bus timing (currently one bus transaction per FSM state, not dead-cycle accurate; §10 LOW, OI-D3).
-- Gate 12 — mapped cell-inventory capture (flattened-netlist limitation blocks per-cell counts; §10 MEDIUM, OI-D2).
+- Gate 10 — verification hardening: a Klaus-Dormann pass and a `BIT zp/abs` directed case (`VER-048`).
+- Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes); the dummy-read order of `ROL abs` does not (`BUG-064`).
 
 ---
 
@@ -1270,6 +1206,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 2.0 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** Status line, §7 and §8 give the 96-case regression of 2026-12-06 instead of the 74-case runs of July (the July run summary and harness-fix history are gone); `BIT` is marked untested; the Klaus ROM is recorded as not run to its pass address; §10 lists `BUG-064` and `VER-048` (new) and drops OI-V5 and OI-V6 (nothing left to do) and OI-D3 (cycle counts match since rev 1.8; the dummy-read gap is `BUG-064`); the roadmap drops Gate 12. | OI-V5, OI-V6, OI-D3 |
 | 1.9 | 2026-12-06 | `53623fe6` | **NMOS unofficial opcodes.** New parameter `UNDOCUMENTED` (default 1). The decoder describes each unofficial opcode as its nearest official instruction and tags it (`o_undoc`); `mos_6502.sv` adds the second operation of `SLO`/`RLA`/`SRE`/`RRA`/`DCP`/`ISB` in the RMW write cycle (the ALU takes the latched RMW result), the results and flags of `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`/`LAS`, X loads for `LAX`/`LXA`/`LAS`, the `SAX`/`SHA`/`SHX`/`SHY`/`TAS` store values, and keeps `NOP` reads from touching P. `(zp),Y` read-modify-writes take the fix-up cycle. 22 directed `u_*` cases (regression 96/96); NES `nestest` now matches its whole log and `cpu_dummy_writes_oam` and `1-instr_timing` pass. The HuC6280 decoder leaves them off. | • OI-R9 |
 | 1.8 | 2026-12-06 | `53623fe6` | **NMOS interrupt polling (NES Gate X).** IRQ/NMI sequences now put the dummy read second (PC, not the interrupted instruction's operand address) and fetch the vector in cycles 6-7 like `BRK` (the IRQ's trailing `S_BRK_LOAD` cycle and `r_int_service` are gone); NMI hijacks a `BRK`/IRQ through its pushes and vector-low cycle; no poll at the fetch after an interrupt sequence or in a taken same-page branch's last cycle; RDY freezes the IRQ pipeline and holds an NMI edge. `cpu_interrupts_v2` 1-5 pass on the NES. `mos_6502_control_unit_tb` checks the new second cycle. Directed regression 74/74, integration, bus-cycle and JSR/IRQ benches pass. | _none_ |
 | 1.7 | 2026-07-02 | _TBD_ | **Klaus BRK/vector narrowing fixes.** Preserved/restored original IRQ vector low byte (`FFFE`) after reset trampoline injection in Klaus flow; fixed BRK stack push-base to use `PC+1` while retaining JSR `PC-1`; forced BRK entry to latch `I=1` without clobbering unrelated status bits; asserted BRK push-P state `P` write-enable. Directed regression remains 74/74 passing; Klaus progressed substantially but is not yet passing. | _none_ |

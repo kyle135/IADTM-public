@@ -15,17 +15,17 @@ Z80 bus. Source: [`doc/z80_top_level.svg`](doc/z80_top_level.svg).*
 
 ---
 
-The `z80` core is a synthesizable, phase-2 Z80-compatible 8-bit CPU written in
+The `z80` core is a synthesizable Z80-compatible 8-bit CPU written in
 SystemVerilog, organized as a modular top-level integration plus focused helper blocks
 (decode, control, bus interface, ALU, PC control, register file, writeback). It is a
 multi-cycle FSM microarchitecture that masters a classic Z80 external bus (M1/MREQ/IORQ/
-RD/WR/RFSH strobes over a parameterized address/data bus). Phase-2 expands the
-implemented ISA to include CB-prefix (rotate/shift/bit), DD/FD-prefix (IX/IY register ops,
+RD/WR/RFSH strobes over a parameterized address/data bus). The implemented ISA covers the
+base set and the CB-prefix (rotate/shift/bit), DD/FD-prefix (IX/IY register ops,
 `(IX+d)`/`(IY+d)` indexed addressing), and ED-prefix (NEG, LD I/R/A, ADC/SBC HL,
-16-bit memory loads/stores, LDI/LDD/LDIR/LDDR, IN/OUT r,(C), IM). The full interrupt/exception
-model (EI/DI/RETI/RETN, IFF management, INT/NMI dispatch), cycle-accurate M-cycle T-state
-timing (per-state timing, WAIT insertion, RFSH strobes), and bus arbitration protocol
-(BUSRQ/BUSAK for DMA multi-master scenarios) are now implemented
+16-bit memory loads/stores, block moves, search and I/O, IM). The interrupt model
+(EI/DI/RETI/RETN, IFF management, INT/NMI dispatch, IM 0/1/2), M-cycle T-state timing
+(per-state timing, WAIT insertion, RFSH strobes) and bus arbitration (BUSRQ/BUSAK) are
+implemented
 (see [§3.3 T-State Bus Timing](#33-t-state-bus-timing), [§10 Open Items](#10-open-items), and [§11 Revision History](#11-revision-history)).
 
 ---
@@ -115,19 +115,17 @@ refresh address (see [§10 Open Items](#10-open-items)). The software-visible
 state, ISA coverage, and external interface are detailed in [§2](#2-programmers-model),
 [§7](#7-instruction-set-coverage), and [§6](#6-external-interface) respectively.
 
-Before `1286e829` (`BUG-033`), many documented instructions decoded as no-ops or had no
-effect, though the tables below listed them as tested: 112 of 227 cases in the new
-instruction-set bench failed. `hvl/z80_isa_tb.sv` now checks every documented family
-against the Z80 CPU User Manual, and the per-mnemonic evidence below points to it.
+`hvl/z80_isa_tb.sv` checks every documented family against the Z80 CPU User Manual, and the
+per-mnemonic evidence below points to it.
 
 The core is verified by the instruction-set bench (`hvl/z80_isa_tb.sv`), the directed HVL
 testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`) and
 a bare-metal C software-image regression, all run under Verilator.
 
 **Last verification result (2026-11-08, Verilator 5.052):** ZEXDOC PASS (all 67 groups,
-run one group per image on one build); `isa_check` PASS (228 of 228 cases at CE_DIV 1
-and 6; on 2026-12-06, 230 of 230, also with up to 6 random wait states a bus cycle, and
-again after the BUSRQ fix of rev 1.4); `z80_tb` PASS (21 of 21, 2026-12-06); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
+run one group per image on one build); `isa_check` PASS (230 of 230 cases at CE_DIV 1
+and 6, with no wait states and with up to 6 random wait states a bus cycle, 2026-12-06,
+after the BUSRQ fix of rev 1.4); `z80_tb` PASS (21 of 21, 2026-12-06); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
 `qmtech_ep4cgx150/sms`) `verilator_check_all` PASS.
 
 ---
@@ -199,22 +197,21 @@ helper modules integrated by the top-level `z80.sv`.
 ### 3.1 Pipeline / Datapath
 
 The top-level `z80.sv` connects the decode, control, bus, ALU, PC, register file, and
-writeback helpers into a single phase-1 core. The control FSM (in
+writeback helpers into one core. The control FSM (in
 `hdl/z80_control_unit.sv`, sequenced by the `r_state_q` register in `z80.sv`) walks states
 such as fetch, operand fetch, execute, and memory access. Each FSM state encompasses
 multiple T-states (clock cycles), with per-state timing rules for M1 (instruction fetch),
-memory/stack access, I/O access, and internal operations. The implementation is now
-cycle-accurate per state: M1 fetch cycles are 4 T-states; memory/stack cycles are 3 T-states;
+memory/stack access, I/O access, and internal operations. Each state has its Z80 length: M1 fetch cycles are 4 T-states; memory/stack cycles are 3 T-states;
 I/O cycles are 4 T-states. WAIT insertion at T2 prolongs memory/I/O access. The refresh cycle
-(RFSH strobe) is issued during T3-T4 of every M1 fetch, with the R-register driving the
-address bus. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
+(RFSH strobe) is issued during T3-T4 of every M1 fetch; the address bus then carries the
+PC, not `{8'h00, R}` ([§10](#10-open-items)). Per-instruction T-state totals are not checked by any bench. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
 increment gating are synchronized to T-state timing. Details are in [§3.3](#33-t-state-bus-timing).
 
 The principal datapath blocks are:
 
-- **Instruction decode** (`hdl/z80_instruction_decode.sv`) — phase-1 decode/classification.
+- **Instruction decode** (`hdl/z80_instruction_decode.sv`) — decode of the base, CB, DD/FD, ED and DD/FD CB opcode spaces.
 - **ALU** (`hdl/z80_alu.sv`) — produces the result byte, updated flags, and writeback intent
-  bits (`o_write_a`, `o_write_flags`) for phase-1 arithmetic/logic operations.
+  bits (`o_write_a`, `o_write_flags`) for 8-bit arithmetic/logic, rotates and shifts.
 - **PC control** (`hdl/z80_pc_control.sv`) — PC update helper for control-flow instructions.
 - **Register file** (`hdl/z80_register_file.sv`) — architectural register/state storage (see
   [§2.1](#21-architectural-registers)).
@@ -353,49 +350,43 @@ hdl/
   z80_writeback_unit.sv
 hvl/
   z80_tb.sv
+  z80_isa_tb.sv
+  z80_zex_tb.sv
 sw/
   Makefile
-  src/main.c
-  src/branch_load_store.c
-  src/branch_flags.c
-  src/branch_corner_cases.c
-  src/alu_16bit.c
-  src/stack_ops.c
-  src/cb_rotates_shifts.c
-  src/cb_bit_ops.c
-  src/subroutines.c
+  os_monitor.asm
+  startup/, tools/
+  src/*.c   (workloads; see §8.1)
 ```
 
 | File | Module | Role | Status |
 |------|--------|------|--------|
-| `hdl/z80.sv`                     | `z80`                     | Top-level CPU integration — connects decode, control, bus, ALU, PC, register file, and writeback helpers into a single phase-1 core. | **Scaffold** |
-| `hdl/z80_pkg.sv`                 | —                         | Shared opcode/field/type definitions.                                  | **Scaffold** |
-| `hdl/z80_instruction_decode.sv`  | `z80_instruction_decode`  | Phase-1 decode/classification.                                        | **Scaffold** |
-| `hdl/z80_control_unit.sv`        | `z80_control_unit`        | Control FSM sequencing fetch/execute/memory states.                   | **Scaffold** |
-| `hdl/z80_bus_interface.sv`       | `z80_bus_interface`       | External Z80 bus strobe generation and bus transactions.             | **Scaffold** |
-| `hdl/z80_alu.sv`                 | `z80_alu`                 | ALU and flag helper for phase-1 arithmetic/logic; produces result byte, updated flags, and writeback intent bits (`o_write_a`, `o_write_flags`). | **Scaffold** |
-| `hdl/z80_pc_control.sv`          | `z80_pc_control`          | PC update helper for control-flow instructions.                      | **Scaffold** |
-| `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Scaffold** |
-| `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Scaffold** |
-| `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Scaffold** |
+| `hdl/z80.sv`                     | `z80`                     | Top-level CPU integration — connects decode, control, bus, ALU, PC, register file, and writeback helpers into one core. | **Complete** |
+| `hdl/z80_pkg.sv`                 | —                         | Shared opcode/field/type definitions.                                  | **Complete** |
+| `hdl/z80_instruction_decode.sv`  | `z80_instruction_decode`  | Decode of the base, CB, DD/FD, ED and DD/FD CB opcode spaces.       | **Complete** |
+| `hdl/z80_control_unit.sv`        | `z80_control_unit`        | Control FSM sequencing fetch/execute/memory states.                   | **Complete** |
+| `hdl/z80_bus_interface.sv`       | `z80_bus_interface`       | External Z80 bus strobe generation and bus transactions.             | **Complete** |
+| `hdl/z80_alu.sv`                 | `z80_alu`                 | ALU and flag helper for 8- and 16-bit arithmetic/logic; produces result byte, updated flags, and writeback intent bits (`o_write_a`, `o_write_flags`). | **Complete** |
+| `hdl/z80_pc_control.sv`          | `z80_pc_control`          | PC update helper for control-flow instructions.                      | **Complete** |
+| `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`, the shadow set `AF' BC' DE' HL'`, `IX`/`IY`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Complete** |
+| `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Complete** |
+| `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Complete** |
 | `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 230 cases (with NMIs and IM 1 interrupts at random bus phases), at CE_DIV 1 and 6, each with no wait states and with 0-6 random wait states a bus cycle from a slow memory (`make isa_check`). | Passing |
 | `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | ZEXDOC PASS, 67 of 67 (2026-11-08) |
 
 #### `z80.sv`
 
 Top-level CPU integration. Connects the decode, control, bus, ALU, PC, register file, and
-writeback helpers into a single phase-1 core.
+writeback helpers into one core.
 
 #### `z80_instruction_decode.sv`
 
-Phase-1 decode/classification. Current scope:
-
-- `JP nn`
-- `JR e`
+Decode and classification of every documented opcode in the base, CB, DD/FD, ED and
+DD/FD CB spaces, plus the undocumented `IXH`/`IXL`/`IYH`/`IYL` and `SLL` forms.
 
 #### `z80_alu.sv`
 
-ALU and flag helper for phase-1 arithmetic/logic operations. Produces:
+ALU and flag helper for 8-bit arithmetic/logic, rotates and shifts. Produces:
 
 - result byte
 - updated flags
@@ -645,9 +636,11 @@ and `SLL` forms are implemented and checked by ZEXDOC only.
 
 ## 8. Verification
 
-The Z80 verification flow is split between directed HVL regression (`hvl/z80_tb.sv`, run
-under Verilator) and a bare-metal C software-image regression that builds program
-images and runs them through the same testbench. There is no UVM environment.
+The Z80 verification flow has four parts, all under Verilator: the instruction-set bench
+(`hvl/z80_isa_tb.sv`, `make isa_check`), the directed HVL regression (`hvl/z80_tb.sv`,
+`make verilator_all`), the CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`,
+`make zex_check`), and a bare-metal C software-image regression run through `z80_tb`
+(`make sw_regression`, `make sw_ci_gate`). There is no UVM environment.
 
 There is no `NO_HVL.md` for `z80` (the stale note was removed in `318a46ae`): the unit has an
 HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
@@ -657,22 +650,22 @@ HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/z80_tb.sv`            | Scaffold | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
-| `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 228 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6. Flags exclude bits 5 and 3; T-states are not checked. |
+| `hvl/z80_tb.sv`            | Passing (21 of 21) | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
+| `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 230 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6. Flags exclude bits 5 and 3; T-states are not checked. |
 | `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
-| `sw/Makefile`              | Scaffold | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
-| `sw/src/halt_test.c`       | Scaffold | **NEW:** Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). Reaches halt in 5-6 cycles. ✅ PASS |
-| `sw/src/main.c`            | Scaffold | Basic sanity check (NOP, HALT). Now reaches HALT successfully (OI-V2 resolved). |
-| `sw/src/os_simple.c`       | Scaffold | **NEW:** Simplified OS: GPIO I/O operations, memory read/write, explicit HALT. Demonstrates peripheral access. |
-| `sw/src/os_monitor.c`      | Scaffold | **NEW:** Full-featured OS: memory management, task scheduler skeleton, GPIO I/O with multiple test sequences. Comprehensive peripheral demo. |
-| `sw/src/branch_load_store.c` | Scaffold | 8/16-bit load/store operations. |
-| `sw/src/branch_flags.c`    | Scaffold | Flag update semantics (S, Z, P/V, C). |
-| `sw/src/branch_corner_cases.c` | Scaffold | Boundary conditions and edge cases. |
-| `sw/src/alu_16bit.c`       | Scaffold | 16-bit arithmetic (ADD HL, INC/DEC rr). |
-| `sw/src/stack_ops.c`       | Scaffold | Stack operations (PUSH/POP on all register pairs). |
-| `sw/src/cb_rotates_shifts.c` | Scaffold | CB-prefix rotate/shift (RLC/RRC/RL/RR/SLA/SRA/SRL) on all registers and `(HL)`. |
-| `sw/src/cb_bit_ops.c`      | Scaffold | CB-prefix bit manipulation (BIT/RES/SET) on all bit positions. |
-| `sw/src/subroutines.c`     | Scaffold | CALL/RET/RST subroutine execution with nested calls. |
+| `sw/Makefile`              | Working | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
+| `sw/src/halt_test.c`       | Workload | Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). |
+| `sw/src/main.c`            | Workload | Basic sanity check (NOP, HALT). |
+| `sw/src/os_simple.c`       | Workload | Simplified OS: GPIO I/O operations, memory read/write, explicit HALT. Demonstrates peripheral access. |
+| `sw/src/os_monitor.c`      | Workload | Full-featured OS: memory management, task scheduler skeleton, GPIO I/O with multiple test sequences. Comprehensive peripheral demo. |
+| `sw/src/branch_load_store.c` | Workload | 8/16-bit load/store operations. |
+| `sw/src/branch_flags.c`    | Workload | Flag update semantics (S, Z, P/V, C). |
+| `sw/src/branch_corner_cases.c` | Workload | Boundary conditions and edge cases. |
+| `sw/src/alu_16bit.c`       | Workload | 16-bit arithmetic (ADD HL, INC/DEC rr). |
+| `sw/src/stack_ops.c`       | Workload | Stack operations (PUSH/POP on all register pairs). |
+| `sw/src/cb_rotates_shifts.c` | Workload | CB-prefix rotate/shift (RLC/RRC/RL/RR/SLA/SRA/SRL) on all registers and `(HL)`. |
+| `sw/src/cb_bit_ops.c`      | Workload | CB-prefix bit manipulation (BIT/RES/SET) on all bit positions. |
+| `sw/src/subroutines.c`     | Workload | CALL/RET/RST subroutine execution with nested calls. |
 
 **Toolchain / prerequisites.** [Verilator](https://verilator.org) 5.x with `--timing`
 (the flow uses 5.052 from `/NAS/tools` when present); Python ≥ 3.9. The software harness additionally requires `sdcc`,
@@ -693,8 +686,8 @@ columns).
 
 | Test | Description | Status |
 |------|-------------|--------|
-| `halt_test`         | **NEW:** Minimal test: immediate HALT instruction. | ✅ PASS (reaches HALT in 5-6 cycles) |
-| `main`              | Basic sanity check (NOP, HALT). | PASS (OI-V2 resolved) |
+| `halt_test`         | Minimal test: immediate HALT instruction. | PASS |
+| `main`              | Basic sanity check (NOP, HALT). | PASS |
 | `branch_load_store` | 8/16-bit load/store operations. | PASS |
 | `branch_flags`      | Flag update semantics (S, Z, P/V, C). | PASS |
 | `branch_corner_cases` | Boundary conditions and edge cases. | PASS |
@@ -707,20 +700,12 @@ columns).
 
 **Current Harness Status.**
 
-- Directed HVL regression: 21/21 tests passing (19 directed HVL programs, the BUSRQ/BUSAK test, and the BUSRQ mid-cycle no-duplicate test).
-- `make verilator_all` passes.
-- `make sw_ci_gate` passes for all configured software workloads (`cb_rotates_shifts`,
-  `alu_16bit`, `ld_nn_hl_roundtrip`).
-- **Memory loading:** Fully functional. Testbench `$sscanf` parsing now uses robust multi-strategy approach (strict format + fallback hex extraction) to handle both Verilator and icarus Verilog. All 65536 memory lines now load correctly (verified). See OI-I1 (rev 0.9) for implementation details.
-- The `halt_test` program successfully reaches HALT in 5-6 cycles, demonstrating minimal HALT instruction verification.
-- The `main` software image now reaches HALT successfully. Root cause of OI-V2 was:
-  (1) Memory loading failure — `$fgets` padding with whitespace broke `$sscanf` parsing;
-  fixed by using simple format string `"mem[16'h%h] = 8'h%h;"` compatible with both simulators.
-  (2) Function ordering in main.c — `accumulate()` before main() placed it at 0x0000 instead of main();
-  fixed by reordering functions with forward declaration.
-- Three new Z80 OS demonstration programs added: `halt_test.c`, `os_simple.c`, `os_monitor.c`. These showcase CPU I/O peripheral access (GPIO ports) and memory operations.
-- Keep the Z80 README aligned with the actual `hvl/z80_tb.sv` pass markers and software
-  workload names when coverage grows.
+- Directed HVL regression: 21 of 21 (19 directed programs, the BUSRQ/BUSAK test and the
+  BUSRQ mid-cycle no-duplicate test).
+- `make sw_ci_gate` runs `cb_rotates_shifts`, `alu_16bit` and `ld_nn_hl_roundtrip`;
+  `make sw_regression` passes 4 of 4 with SDCC 4.6.0.
+- `os_simple.c`, `os_monitor.c`, `test_halt.c` and `test_simple.c` build but are
+  demonstrations, not checked workloads.
 
 ### 8.3 How to Run
 
@@ -868,6 +853,8 @@ placed DEF and do not regenerate the visualization.
 All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
+Tracked in [`ISSUES.md`](../../../../ISSUES.md) as `FEAT-052`.
+
 | Item | Status |
 |------|--------|
 | Undocumented `DD CB` register-copy forms and flag bits 5 and 3 | Not implemented. ZEXDOC masks them; ZEXALL would check them. |
@@ -880,7 +867,6 @@ All known gaps are tracked here. Items are removed when closed and recorded in
 References:
 - https://goliath32.com/blog/z80.html
 - https://github.com/sbelectronics/nostos?tab=readme-ov-file
-- 
 
 ---
 
@@ -905,7 +891,7 @@ are collected in the Roadmap Ladder and cross-referenced to
 - Gate 8 — interrupt/exception model (EI/DI/RETI/RETN, INT/NMI dispatch, IFF1/IFF2; [§3.3](#33-t-state-bus-timing)). **Complete.**
 - Gate 9 — cycle-accurate T-state bus timing (per-state T-counts, WAIT insertion, RFSH; [§3.3](#33-t-state-bus-timing)). **Complete.**
 - Gate 10 — bus arbitration (BUSRQ/BUSAK DMA hand-off; rev 0.6). **Complete.**
-- Gate 11 — verification baseline (20/20 directed HVL + software-image regression; [§8](#8-verification)). **Complete.**
+- Gate 11 — verification baseline (21/21 directed HVL, 230-case `isa_check`, ZEXDOC, software-image regression; [§8](#8-verification)). **Complete.**
 - Gate 12 — synthesis closure (sky130hd mapped synthesis + OpenSTA + die layout; [§9](#9-synthesis-results)). **Complete.**
 
 ### Completed Gates
@@ -922,8 +908,8 @@ defects):
 
 - Gate 13 — shadow-register set. **Complete** in `1286e829` (`BUG-033`).
 - Gate 14 — IM 2 vector-table dispatch and an IORQ+M1 interrupt-acknowledge cycle. **Complete** in `1286e829`, except that the acknowledge takes 4 T-states, not 6 ([§10](#10-open-items)).
-- Gate 14a — full documented instruction set, checked by `make isa_check` (228 cases), and a clock enable (`i_ce`). **Complete** in `1286e829`; ZEXDOC passes after the fixes in rev 1.2.
-- Gate 15 — RFSH driving `{8'h00, R}` during T3–T4 (the `i_r` port infrastructure already exists; [§3.3](#33-t-state-bus-timing)).
+- Gate 14a — full documented instruction set, checked by `make isa_check` (230 cases), and a clock enable (`i_ce`). **Complete** in `1286e829`; ZEXDOC passes after the fixes in rev 1.2.
+- Gate 15 — RFSH driving `{8'h00, R}` during T3–T4 (the `i_r` port infrastructure already exists; [§3.3](#33-t-state-bus-timing)); with the other [§10](#10-open-items) items, `FEAT-052`.
 
 ---
 
@@ -934,6 +920,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.5 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** The "phase-1"/"phase-2" and Scaffold labels are gone (every block is complete); decode covers every documented opcode space; the file tree lists the ISA and ZEXDOC benches; isa_check is 230 cases throughout; RFSH drives the PC, not R, as §10 says; the harness notes drop the OI-V2 history; §10 is tracked as `FEAT-052`. | |
 | 1.4 | 2026-12-06 | `80c86e08` | **BUSRQ no longer aborts a bus cycle.** The Mega Drive's Gate 3 found that `/BUSRQ` arriving mid-cycle cut the cycle short and, after the release, issued its strobes again: the Mega Drive's write-only bank register shifted twice and its Z80 ran off into the window. BUSAK is now granted only at a clock enable that ends a bus cycle (`w_busak_next`), and while it is held the core's clock enable (`w_ce_core`) is withheld from the top-level state and the register file, so the CPU resumes exactly where it stopped. `w_busak_assert` and `w_busak_hold` are gone. `z80_tb` gains a mid-cycle test: `/BUSRQ` at each of 48 clock offsets, held 1 or 5 clocks, across fetches, operand reads and writes; every byte must be read once and every write strobed once. It fails with the grant ungated by the cycle end. `isa_check` (230 cases, with and without wait states) and `z80_tb` (21 of 21) pass. `sms` and `ng` tie `/BUSRQ` high and are unchanged. Needed by the Mega Drive (`FEAT-047`). | — |
 | 1.3 | 2026-12-06 | `940e6a27` | **`/WAIT` verified, and the interrupt acknowledge made extendable.** `z80_isa_tb` gains `WAIT_MAX`: a slow memory holds `/WAIT` low for 0 to `WAIT_MAX` enabled clocks from the start of every bus cycle, returns a garbage byte until then, does writes only at the end, and checks that the address and write data hold. `isa_check` now also runs all 228 cases at CE_DIV 1 and 6 with `WAIT_MAX` = 6, and they pass: opcode fetches, memory, stack and I/O cycles all wait (the README's note that M1 cycles were never extended was stale). The interrupt acknowledge could not be extended, since WAIT was sampled in T2 and IORQ falls in T3; WAIT now holds T3 there (`w_wait_tstate` in `z80.sv`), which fixed IM 0 with `RST` under wait states. The bench fails with `/WAIT` ignored and with opcode fetches not waiting. The Neo Geo's M ROM port then found a second fault: an NMI or INT arriving in T2-T4 of a fetch forced its last T-state and cut it short, even with `/WAIT` low. Interrupts are now accepted only at T1 of a fetch (`w_irq_window`); the bench's slow memory became race-free (nonblocking state) and flags any cycle that ends while `/WAIT` is low, and two cases fire NMIs and IM 1 interrupts at random bus phases (230 cases), which fail with interrupts accepted mid-fetch. `z80_tb` and `sw_ci_gate` pass. Needed by the Neo Geo's M ROM port (`FEAT-038`). | — |
 | 1.2 | 2026-11-08 | `220c4b09` | **BUG-033 closed: ZEXDOC passes, 67 of 67 groups.** ZEXDOC found three faults. (1) After `CB` or `ED`, a byte with a prefix value was taken as another prefix, so `CB CB`/`DD`/`ED`/`FD` (SET 1,E; SET 3,L; SET 5,L; SET 7,L) ran wrong; now only `DD` and `FD` chain (`z80_control_unit.sv`, `z80_instruction_decode.sv`). (2) `SLL` (`CB 30`-`37`) decoded as a no-op; added `X_SLL_R`. (3) `DD`/`FD` before an opcode with no index form ran as a no-op; it now runs unprefixed, with `H`/`L` meaning `IXH`/`IXL` or `IYH`/`IYL` in register-only forms (`w_hl_idx` in `z80.sv`, `i_hl_idx` in `z80_register_file.sv`). `isa_check` (228 cases at CE_DIV 1 and 6), `sw_regression` and the `sms` `verilator_check_all` pass. | `BUG-033` |

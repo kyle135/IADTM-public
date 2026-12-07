@@ -7,7 +7,8 @@ The 8-bit processor of the SNES audio unit: all 256 opcodes, with the direct pag
 word, multiply, divide and decimal instructions. The APU around it (RAM, timers, ports, boot
 ROM) is `snes_apu` in [`consoles/snes`](../../consoles/snes/README.md).
 
-**Target device:** Intel Cyclone IV GX `EP4CGX150DF31I7` (Quartus 18.0).
+**Target device:** Intel Cyclone IV GX `EP4CGX150DF31I7` for the standalone fit (Quartus 18.0); the
+QMTECH board that runs the SNES carries the `EP4CGX150DF27I7`.
 
 ## Interface
 
