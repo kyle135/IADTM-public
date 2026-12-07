@@ -3,12 +3,12 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md) (`FEAT-047`).
 
-**Status:** Gate 4 done (2026-12-06): `md` boots self-written cartridges with the 68000
+**Status:** Gate 5 done (2026-12-06): `md` boots self-written cartridges with the 68000
 at MCLK/7, reads 3- and 6-button pads, runs the Z80 at MCLK/15 with its RAM, the bank
 window into 68000 space, BUSREQ/RESET and the YM2612's timers, and has the VDP's ports,
-registers, FIFO, VRAM, CRAM and VSRAM, H32/H40 raster timing with access slots, and its
-V-, H- and Z80 interrupts. Ten benches pass. Gate 5 (planes, window, scrolling and video
-output) is next.
+registers, FIFO, VRAM, CRAM and VSRAM, H32/H40 raster timing with access slots, its
+V-, H- and Z80 interrupts, and planes A and B, the window, every scroll mode and the
+backdrop drawn to RGB. Eleven benches pass. Gate 6 (sprites) is next.
 
 **Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
 `zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
@@ -66,8 +66,7 @@ serial/extension port, the Sega CD and the 32X.
 | `md_io` | Version register, the three controller ports (data and control), 3- and 6-button pad protocol on TH | 2 | S |
 | `md_irq` | Interrupt flags, enables and the `/IPL` encoder (the VDP's interrupt side; `md_vdp` drives it from Gate 4) | 2 | S |
 | `md_zbus` | Z80 decode, 8 KiB RAM, the bank register, the `$8000-$FFFF` window into 68000 space, BUSREQ/RESET from the 68000 side, and bus arbitration both ways | 3 | M |
-| `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter | 4 | M |
-| `md_vdp_render` | Planes A and B, the window, scroll modes, priority, shadow/highlight, video out | 5 | L |
+| `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter (Gate 4); planes A and B, the window, scroll modes, priority, backdrop and RGB (Gate 5, in the same module: the renderer shares its registers and VRAM's second port) | 4, 5 | L |
 | `md_vdp_sprite` | Sprite list walk, per-line limits, collision and overflow, line buffer | 6 | L |
 | `md_vdp_dma` | 68000-to-VDP DMA (taking the 68000 bus), VRAM fill, VRAM copy; access-slot timing | 7 | L |
 | `md_ym2612` | OPN2: register port and timers (Gate 3); FM from `ng_fm`, DAC and output stage (Gate 8) | 3, 8 | M |
@@ -427,6 +426,72 @@ Define Gate 5 as the plane gate: planes A and B, the window, every scroll mode, 
 priority, the backdrop, and RGB with syncs. Success criteria: self-written ROMs draw test
 screens in H32 and H40, and the frames match a Python model of the VDP pixel for pixel.
 
+Gate 5 results (2026-12-06): `md_vdp` draws planes A and B and the window, and `md`
+gains RGB outputs (`o_r`, `o_g`, `o_b`, 4 bits each, twice the CRAM value so Gate 6's
+shadow and highlight levels fit); `o_de` is now the picture area (lines 0-223, the
+width) whether or not the display is enabled. The module's header gives the model in
+full:
+
+- **When a line is drawn:** a tile engine on VRAM's second port draws line y into two
+  line buffers (A, holding plane A or the window, and B) from the V step to y, about
+  760 MCLK before the line's first pixel, from register and VSRAM values taken at that
+  step. That is the instant Genesis Plus GX draws a line at, so a raster change made in
+  the H-interrupt that comes with the step shows from the next line. Drawing takes at
+  most 1,164 MCLK of the 3,420 a line, in column order, staying ahead of the display.
+- **Planes:** for each 16-pixel column (-1 to 15 or 19), plane B's two tiles, plane A's
+  two (skipping window pixels) and the window's two where the column is window. Full,
+  per-cell, per-line and the prohibited mode-01 H scroll; full and 2-cell V scroll,
+  with the column left of the plane's first taking VSRAM 38 AND 39 in H40 (0 in H32);
+  plane sizes and the prohibited settings by Genesis Plus GX's tables; the window on
+  any side, and the window bug (plane A's partial column after a left window takes the
+  next column's name entry).
+- **Output:** each pixel is composed as it is shown (A high, B high, A low, B low, the
+  backdrop) and looked up in CRAM then, so CRAM writes show from the next pixel; the
+  left column blank and a disabled display show the backdrop.
+
+Bench and test screens:
+- `sw/md_gate5_gen.py` (self-written) makes five screens from a seeded generator, with
+  random tiles (a quarter of their pixels transparent), name entries with every
+  priority, palette and flip, colours, scroll tables and VSRAM. It writes them as an
+  include for `sw/md_gate5.s` and draws each frame with its own reference, which works
+  pixel by pixel from the header's rules and shares no code with the RTL's tile engine;
+  a reference read of VRAM no screen wrote is an error.
+- The screens: H32 64x32 with full scroll; H40 64x64 with per-line H scroll, 2-cell V
+  scroll and the left column blank; H40 128x32 with per-cell H scroll and a left window
+  (the window bug); H32 32x64 with mode-01 H scroll, 2-cell V scroll, a right window
+  and window lines from 160; H40 with the prohibited width $02, window lines 0-23, and
+  a raster split: the H-interrupt after line 110 changes plane A's table, the backdrop,
+  the H scroll table, the plane size (to $21, the prohibited row mask) and VSRAM 0 for
+  line 112 on, and the one after line 221 turns the display off for line 223.
+- `md_gate5_tb` runs the ROM, captures `md`'s RGB pins for the frame after each screen
+  asks, and compares all 57,344 (H32) or 71,680 (H40) pixels with the reference: all
+  five frames match. It also checks that every pixel shown was drawn for its own line
+  (1.3 million pixels) and that the raster screen's split writes reach the VDP before
+  the V step they are for. It runs 17.8 million MCLK.
+
+Breaking the renderer shows the bench catches faults (each fails `g5_frames` unless
+noted):
+- No window bug: frame 2. The left column's V scroll forced to 0: frame 1.
+- B's high priority over A's: frame 0. The backdrop read live, not at the V step:
+  frame 4 at line 111.
+- Row mask $3FF for $2FF: frame 4 from line 112. A 64-byte row stride for the
+  prohibited width: frame 4 from line 0.
+- Drawing a line from its first pixel instead of the V step: `g5_ahead`.
+
+Choices for later gates to revisit:
+
+- **Fetch timing** is not the console's: the console fetches each column just before
+  it shows and reads VSRAM as it goes, so a mid-line VSRAM write reaches the later
+  columns; here registers and VSRAM are taken once at the V step, VRAM is read up to
+  about 1,200 MCLK ahead, and CRAM at the pixel. Gate 7's slot refinement and real
+  raster-effect ROMs (Gate 9) decide whether to move closer.
+- **Prohibited settings** (H scroll mode 01, plane width $02, row mask $2FF, and the
+  left column's V scroll) follow Genesis Plus GX's tables as this project understands
+  them, not a check on hardware.
+- **Not modelled:** interlace mode 2's double-height tiles (drawn as normal), the
+  palette-select bit (register 0 bit 2), the border colour outside the picture (RGB is
+  0 there), and a change of H32/H40 between the V step and the line.
+
 Define Gate 6 as the sprite gate: the sprite list walk, per-line and per-frame limits,
 masking, collision and overflow, priority against the planes, and shadow/highlight.
 Success criteria: directed frames for each feature, including over-limit lines, matching
@@ -485,11 +550,12 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 | `hdl/md_irq.sv` | V, H and external interrupt flags and the `/IPL` encoder |
 | `hdl/md_zbus.sv` | Z80 decode and RAM, bank register and window (a 68000 bus master), BUSREQ and RESET |
 | `hdl/md_ym2612.sv` | YM2612 register port and timers |
-| `hdl/md_vdp.sv` | VDP: ports, registers, FIFO, prefetch, VRAM, CRAM, VSRAM, raster timing and access slots, interrupts, HV counter |
+| `hdl/md_vdp.sv` | VDP: ports, registers, FIFO, prefetch, VRAM, CRAM, VSRAM, raster timing and access slots, interrupts, HV counter, planes, window and RGB |
 | `hvl/md_tb.sv` | Gate 1 system bench: runs a cartridge image (`+ROM=<hex>`) and checks every bus cycle |
 | `hvl/md_gate2_tb.sv` | Gate 2 system bench: pads, interrupts and acknowledge cycles |
 | `hvl/md_gate3_tb.sv` | Gate 3 system bench: the Z80, the window and its stall, BUSREQ, YM2612 timers |
 | `hvl/md_gate4_tb.sv` | Gate 4 system bench: the raster at md's pins, interrupts, VDP bus cycles, PSG |
+| `hvl/md_gate5_tb.sv` | Gate 5 system bench: frames at md's RGB pins against the reference, the tile engine ahead of the display, raster splits |
 | `hvl/md_vdp_tb.sv` | `md_vdp` bench: registers, memories, FIFO and slots, raster timing, interrupts |
 | `hvl/md_ym2612_tb.sv` | `md_ym2612` timer bench |
 | `hvl/md_io_tb.sv` | `md_io` bench |
@@ -504,6 +570,8 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 | `sw/md_gate3_z80.asm` | Gate 3 Z80 program |
 | `sw/md_gate4.s` | Gate 4 test cartridge (vasm); includes the Z80 program |
 | `sw/md_gate4_z80.asm` | Gate 4 Z80 program |
+| `sw/md_gate5.s` | Gate 5 test cartridge (vasm); includes the generator's screens |
+| `sw/md_gate5_gen.py` | Gate 5 screens and reference frames (`sw/out/md_gate5_data.inc`, `md_gate5_frame<n>.hex`, and a PNG of each to look at) |
 | `sw/z80asm.py` | Two-pass Z80 assembler for the test programs: `z80asm.py src.asm out.bin [listing]` |
 | `inc/md_filelist.mk` | Sources and bench tops |
 
@@ -511,10 +579,10 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 
 ```sh
 cd iadtm_ip/units/consoles/md
-make verilator_all       # assemble the test ROMs, build and run the ten benches
+make verilator_all       # assemble the test ROMs, build and run the eleven benches
 make verilator_all MD_TOPS=md_cpu_map   # one bench
 make clean
 ```
 
 The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); a clean run of all
-ten takes about four minutes.
+eleven takes about six and a half minutes.

@@ -5,13 +5,14 @@
 //  File:        md.sv
 //  Module:      md
 //  Description:
-//      Mega Drive / Genesis system board (Gates 1-4): md_clkgen's enables, the
+//      Mega Drive / Genesis system board (Gates 1-5): md_clkgen's enables, the
 //      mot_68000 at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, the
 //      64 KiB work RAM, md_io (version register and controller ports), md_irq (the
 //      interrupt encoder), and the Z80 subsystem: zil_z80 at MCLK/15, md_zbus (its
 //      map, RAM, bank register, BUSREQ/RESET and its window into 68000 space) and
 //      md_ym2612 (register port and timers), and md_vdp (the VDP's ports, registers,
-//      memories, raster timing and interrupts). The cartridge is a synchronous read
+//      memories, raster timing, interrupts, and the planes
+//      drawn to RGB). The cartridge is a synchronous read
 //      port with a ready input, and the cartridge's /TIME region is a port a bench
 //      stands in for. The 68000 boots from the cartridge: there is no BIOS and
 //      no TMSS, as on an early model 1.
@@ -78,8 +79,11 @@ module md
     output logic          o_pix_ce,             // Pixel clock enable
     output logic          o_hsync_n,            // Horizontal sync
     output logic          o_vsync_n,            // Vertical sync
-    output logic          o_de,                 // Active display
+    output logic          o_de,                 // Picture area
     output logic          o_h40,                // Line mode: 1 H40, 0 H32
+    output logic [ 3:0]   o_r,                  // Pixel colour (0-14), valid while o_de
+    output logic [ 3:0]   o_g,
+    output logic [ 3:0]   o_b,
     output logic          o_psg_wr,             // PSG write pulse (Gate 8)
     output logic [ 7:0]   o_psg_dat,            // PSG write data
     //------------------------------------------//---------------------------------------
@@ -523,8 +527,11 @@ module md
         .o_pix_ce           ( o_pix_ce          ), // [O][1]  Pixel clock enable
         .o_hsync_n          ( o_hsync_n         ), // [O][1]  HSYNC
         .o_vsync_n          ( o_vsync_n         ), // [O][1]  VSYNC
-        .o_de               ( o_de              ), // [O][1]  Active display
+        .o_de               ( o_de              ), // [O][1]  Picture area
         .o_h40              ( o_h40             ), // [O][1]  Line mode
+        .o_r                ( o_r               ), // [O][4]  Red
+        .o_g                ( o_g               ), // [O][4]  Green
+        .o_b                ( o_b               ), // [O][4]  Blue
         .o_hcnt             (                   ), // [O][9]  Bench visibility only
         .o_vcnt             (                   ), // [O][9]  Bench visibility only
         .o_slot             (                   ), // [O][1]  Bench visibility only

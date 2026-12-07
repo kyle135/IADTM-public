@@ -34,7 +34,8 @@ VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 PYTHON  ?= python3
 MD_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 MD_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
-MD_SW_HEX := sw/out/md_gate1.hex sw/out/md_gate2.hex sw/out/md_gate3.hex sw/out/md_gate4.hex
+MD_SW_HEX := sw/out/md_gate1.hex sw/out/md_gate2.hex sw/out/md_gate3.hex sw/out/md_gate4.hex \
+	sw/out/md_gate5.hex
 MD_Z80ASM := sw/z80asm.py
 
 # Z80 programs (sw/*_z80.asm) assemble with sw/z80asm.py (the host has no SDCC); a
@@ -45,6 +46,15 @@ sw/out/%_z80.bin: sw/%_z80.asm $(MD_Z80ASM)
 
 sw/out/md_gate3.hex: sw/out/md_gate3_z80.bin
 sw/out/md_gate4.hex: sw/out/md_gate4_z80.bin
+
+# Gate 5: sw/md_gate5_gen.py writes the screens' data (included by sw/md_gate5.s) and
+# the reference frames hvl/md_gate5_tb.sv compares with (the stamp stands for them).
+MD_GATE5_GEN := sw/md_gate5_gen.py
+sw/out/.md_gate5_gen.stamp: $(MD_GATE5_GEN)
+	@mkdir -p sw/out
+	$(PYTHON) $(MD_GATE5_GEN) sw/out
+	@touch $@
+sw/out/md_gate5.hex: sw/out/.md_gate5_gen.stamp
 
 sw/out/%.hex: sw/%.s $(MD_MKHEX)
 	@mkdir -p sw/out

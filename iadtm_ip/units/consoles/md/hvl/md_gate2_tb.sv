@@ -74,7 +74,7 @@ module md_gate2_tb;
         .i_dev_ready   ( 1'b1       ),
         .i_time_dat    ( stub_dat(R_TIME, dev_adr) ),
         .o_pix_ce      (            ), .o_hsync_n     (           ), .o_vsync_n ( ),
-        .o_de          (            ), .o_h40         (           ),
+        .o_de          (            ), .o_h40         (           ), .o_r ( ), .o_g ( ), .o_b ( ),
         .o_psg_wr      (            ), .o_psg_dat     (           ),
         .i_pad1_type   ( pad1_type  ), .i_pad1        ( pad1      ),
         .i_pad2_type   ( pad2_type  ), .i_pad2        ( pad2      ), .i_th ( th ),

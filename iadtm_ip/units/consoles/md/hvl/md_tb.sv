@@ -86,7 +86,7 @@ module md_tb;
         .i_dev_ready   ( dev_ready  ),
         .i_time_dat    ( stub_dat(R_TIME, dev_adr) ),
         .o_pix_ce      (            ), .o_hsync_n     (           ), .o_vsync_n ( ),
-        .o_de          (            ), .o_h40         (           ),
+        .o_de          (            ), .o_h40         (           ), .o_r ( ), .o_g ( ), .o_b ( ),
         .o_psg_wr      (            ), .o_psg_dat     (           ),
         .i_pad1_type   ( 2'd0       ), .i_pad1        ( 12'h000   ),
         .i_pad2_type   ( 2'd0       ), .i_pad2        ( 12'h000   ), .i_th ( 3'b111 ),

@@ -5,11 +5,12 @@
 //  File:        md_vdp.sv
 //  Module:      md_vdp
 //  Description:
-//      Mega Drive VDP (315-5313), Gate 4: the 68000 ports, the 24 registers, the
-//      write FIFO and read prefetch, VRAM, CRAM and VSRAM, the raster timing with its
-//      access slots, the H-interrupt counter, the V-interrupt (to md_irq and the Z80)
-//      and the HV counter. Mode 5 only. Rendering (Gates 5 and 6) and DMA (Gate 7)
-//      come later; a command with CD5 set runs as a plain port access.
+//      Mega Drive VDP (315-5313), Gates 4 and 5: the 68000 ports, the 24 registers,
+//      the write FIFO and read prefetch, VRAM, CRAM and VSRAM, the raster timing with
+//      its access slots, the H-interrupt counter, the V-interrupt (to md_irq and the
+//      Z80), the HV counter, and the planes, window and backdrop drawn to RGB. Mode 5
+//      only. Sprites (Gate 6) and DMA (Gate 7) come later; a command with CD5 set runs
+//      as a plain port access.
 //
 //      Ports (A4-A1 within $C00000-$C0001F):
 //        $00-$03  data       word or byte; a byte write is taken on both halves
@@ -75,8 +76,50 @@
 //      H = 16g + 2 with g mod 4 = 3: 167 (H32) or 205 (H40). The counts match the
 //      console's DMA rates; the positions are this model's, to be refined in Gate 7.
 //
+//      Planes (Gate 5). Line y (0-223) is drawn into two line buffers, A (plane A or
+//      the window) and B, from the V step to y on, before its first pixel: a tile
+//      engine on VRAM port B reads the line's two H scroll words, then for each
+//      16-pixel column c = -1 to 15 (H32) / 19 (H40) the name entries and pattern rows
+//      of plane B's two tiles, plane A's two, and the window's two where the column is
+//      window. Registers and VSRAM are taken at the V step (so a change made in the
+//      H-interrupt that comes with it shows from line y + 1, as Genesis Plus GX draws
+//      it); VRAM is read as the line is drawn (about 1,500 MCLK at most).
+//
+//        H scroll    the words at register 13 x $400 + (y & M) x 4 (A) and + 2 (B),
+//                    M = $00 / $07 / $F8 / $FF for register 11 bits 1-0 = 00 / 01 /
+//                    10 / 11; ten bits. A plane pixel at x comes from plane x - hs.
+//        V scroll    VSRAM 0 (A) and 1 (B), or with register 11 bit 2 entries 2c and
+//                    2c + 1 for screen column c; the column left of the plane's first
+//                    takes VSRAM 38 AND 39 in H40, 0 in H32. Plane line v = (y + vs)
+//                    AND the row mask.
+//        Plane size  register 16 bits 1-0 = 00 / 01 / 10 / 11: row stride 64 / 128 /
+//                    1 / 256 bytes, 32 / 64 / 32 / 128 cells; bits 5-4: row mask $0FF
+//                    / $1FF / $2FF / $3FF. A name entry is at base + (((v >> 3) x
+//                    stride) AND $1FC0) + 2 x cell. The prohibited settings follow
+//                    Genesis Plus GX's tables.
+//        Tables      plane A register 2 bits 5-3 x $2000, plane B register 4 bits 2-0
+//                    x $2000, window register 3 bits 5-1 x $800 (bit 1 ignored in
+//                    H40), 32 (H32) or 64 (H40) cells a row, not scrolled.
+//        Name entry  {priority, palette (2), vflip, hflip, tile (11)}; a pattern row
+//                    is two words at tile x 32 + row x 4, pixel 0 in D15-D12.
+//        Window      the whole line where register 18 says (DOWN = bit 7: y >= WVP x
+//                    8, else y < WVP x 8), else the 16-pixel columns c < WHP
+//                    (register 17 bit 7 = 0) or c >= WHP (bit 7 = 1). Plane A is not
+//                    drawn there. Where plane A starts after a left window and has a
+//                    fine H scroll, its partial column takes the next column's name
+//                    entry (the console's window bug, as Genesis Plus GX models it).
+//
+//      Output: each pixel is composed as it is shown: A high, B high, A low, B low,
+//      then the backdrop (register 7), colour 0 transparent; register 0 bit 5 blanks
+//      the leftmost 8 pixels to the backdrop, and a disabled display (register 1 bit
+//      6, both taken at the V step) shows the backdrop. CRAM is read then, so a CRAM
+//      write shows from the next pixel. o_r/o_g/o_b give twice the CRAM value
+//      (0-14, room for Gate 6's shadow and highlight) while o_de; 0 elsewhere.
+//
 //      Not yet: Mode 4, PAL and V30, 128 KiB VRAM, the extra line of an interlaced
-//      field, the debug register, and the FIFO's bits in reads (they read 0).
+//      field and interlace mode 2's double-height tiles (drawn as normal), the debug
+//      register, the FIFO's bits in reads (they read 0), the palette-select bit
+//      (register 0 bit 2), and a change of H32/H40 between the V step and the line.
 //
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
@@ -121,8 +164,11 @@ module md_vdp
     output logic          o_pix_ce,             // Pixel clock enable
     output logic          o_hsync_n,            // Horizontal sync
     output logic          o_vsync_n,            // Vertical sync
-    output logic          o_de,                 // Active display (display enabled)
+    output logic          o_de,                 // Picture area (lines 0-223, the width)
     output logic          o_h40,                // Line mode: 1 H40, 0 H32
+    output logic [ 3:0]   o_r,                  // Pixel colour, valid while o_de
+    output logic [ 3:0]   o_g,
+    output logic [ 3:0]   o_b,
     //------------------------------------------//---------------------------------------
     // Bench visibility                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -219,6 +265,46 @@ module md_vdp
     logic [16:0]  c_pop_adr;                    // A16: 128 KiB VRAM, not modelled
     /* verilator lint_on UNUSEDSIGNAL */
     logic [15:0]  c_pop_dat;
+    // Renderer: the line's state, snapshotted at the V step to it
+    logic         s_lcb, s_disp, s_h40, s_vscr, s_wrigt, s_wdown;
+    logic [2:0]   s_nta, s_ntb;                 // Plane A and B tables (8 KiB units)
+    logic [4:0]   s_ntw;                        // Window table (2 KiB units)
+    logic [5:0]   s_bd, s_hsb;                  // Backdrop; H scroll table (1 KiB units)
+    logic [1:0]   s_hscr, s_hsz, s_vsz;         // H scroll mode; plane size
+    logic [4:0]   s_whp, s_wvp;                 // Window position
+    logic [9:0]   s_vsram [0:39];               // V scroll (bit 10 is not used)
+    // Renderer: the tile engine
+    typedef enum logic [3:0] {R_IDLE, R_HSA, R_HSB, R_HSW, R_NT, R_P0, R_P1, R_P2,
+                              R_PIX} rstate_t;
+    rstate_t      r_rs;
+    logic         c_rstart;                     // Start drawing line c_v_next
+    logic [7:0]   r_ry;                         // The line being drawn
+    logic signed [5:0] r_col;                   // 16-pixel column, -1 to 19
+    logic [2:0]   r_job;                        // B0, B1, A0, A1, W0, W1
+    logic [9:0]   r_hsa, r_hsb;                 // H scroll values
+    logic [15:0]  r_ent, r_p0, r_p1;            // Name entry; pattern row
+    logic [2:0]   r_pix;                        // Pixel of the tile
+    logic signed [10:0] r_xs;                   // Screen x of the tile's pixel 0
+    logic [2:0]   r_prow;                       // Pattern row before a flip
+    logic         r_jwa;                        // The tile goes to the A buffer
+    logic         r_jmask;                      // Its pixels skip the window (plane A)
+    logic [15:1]  c_badr;
+    logic [15:0]  w_brdat;
+    logic         c_lfw;                        // The whole line is window
+    logic [4:0]   c_ncol;                       // 16 (H32) or 20 (H40) columns
+    logic         c_skip;                       // The job draws nothing
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [15:0]  c_jadr;                       // The job's name entry (bytes; A0 is 0)
+    /* verilator lint_on UNUSEDSIGNAL */
+    logic signed [10:0] c_jxs;
+    logic [2:0]   c_jrow;
+    logic [6:0]   r_lba [0:319];                // Line buffers: {priority, palette,
+    logic [6:0]   r_lbb [0:319];                //  colour}; A holds the window too
+    logic         c_lb_we;                      // A pixel write this MCLK
+    logic         c_lb_a;                       // ...to the A buffer
+    logic [8:0]   c_lb_x;                       // ...at this x
+    logic [6:0]   c_lb_dat;
+    logic [11:0]  r_rgb;                        // Output colour {R, G, B}
 
     //-----------------------------------------------------------------------------------
     // Raster
@@ -309,7 +395,7 @@ module md_vdp
     assign o_hsync_n   = r_h40 ? !((r_h >= 9'h1CA) && (r_h <= 9'h1E9))
                                : !((r_h >= 9'h1D9) && (r_h <= 9'h1F2));
     assign o_vsync_n   = !((r_v >= 9'h1E5) && (r_v <= 9'h1E7));
-    assign o_de        = r_reg[1][6] && (r_v < V_VBLANK) && (r_h < (r_h40 ? 9'h140 : 9'h100));
+    assign o_de        = (r_v < V_VBLANK) && (r_h < (r_h40 ? 9'h140 : 9'h100));
     assign o_h40       = r_h40;
     assign o_hcnt      = r_h;
     assign o_vcnt      = r_v;
@@ -374,8 +460,7 @@ module md_vdp
         c_vram_wdat = c_pop_adr[0] ? {c_pop_dat[7:0], c_pop_dat[15:8]} : c_pop_dat;
     end : VRAM_PORT
 
-    // VRAM: 32K words. Port A the ports; port B is the renderer's (Gate 5).
-    /* verilator lint_off PINCONNECTEMPTY */
+    // VRAM: 32K words. Port A the ports; port B the renderer's.
     true_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -398,17 +483,16 @@ module md_vdp
         .i_awdat            ( c_vram_wdat       ), // [I][16] Write data
         .o_ardat            ( w_vram_rdat       ), // [O][16] Read data
         //-----------------------------------------//------------------------------------
-        // Port B: renderer (Gate 5)               //
+        // Port B: renderer                        //
         //-----------------------------------------//------------------------------------
         .i_bclk             ( i_clk             ), // [I][1]  Master clock
         .i_brst_n           ( 1'b1              ), // [I][1]  Unused
-        .i_badr             ( 15'd0             ), // [I][15] Idle
-        .i_bena             ( 1'b0              ), // [I][1]  Idle
+        .i_badr             ( c_badr            ), // [I][15] Renderer word address
+        .i_bena             ( 1'b1              ), // [I][1]  Always enabled
         .i_bwena            ( 1'b0              ), // [I][1]  Read only
         .i_bwstrb           ( 2'b00             ), // [I][2]  Unused
         .i_bwdat            ( 16'h0000          ), // [I][16] Unused
-        .o_brdat            (                   )); // [O][16] Gate 5
-    /* verilator lint_on PINCONNECTEMPTY */
+        .o_brdat            ( w_brdat           )); // [O][16] Read data, a cycle later
 
     always_ff @(posedge i_clk) begin : FIFO
         if (!i_rst_n) begin
@@ -575,6 +659,269 @@ module md_vdp
             end
         end
     end : PORTS
+
+    //-----------------------------------------------------------------------------------
+    // Renderer: planes A and B and the window. Line y is drawn into the line buffers
+    // from the V step to y (H = $10A / $14A, before the line's first pixel at H = $000),
+    // from register and VSRAM values taken at that step and from VRAM through port B.
+    //-----------------------------------------------------------------------------------
+    assign c_rstart = c_vstep && (c_v_next < V_VBLANK);
+    assign c_ncol   = s_h40 ? 5'd20 : 5'd16;
+    assign c_lfw    = s_wdown ? (r_ry >= {s_wvp, 3'b000}) : (r_ry < {s_wvp, 3'b000});
+
+    // A 16-pixel column is window: the whole line, or left / right of WHP.
+    function automatic logic win_col(input logic signed [6:0] c);
+        if (c_lfw)        return 1'b1;
+        else if (s_wrigt) return c >= $signed({2'b00, s_whp});
+        else              return c <  $signed({2'b00, s_whp});
+    endfunction
+
+    // The job's name entry, first pixel and pattern row.
+    always_comb begin : JOB
+        logic        pa;                    // Plane A (else B)
+        logic        h;                     // Second tile of the column
+        logic [9:0]  hs, vs, vl, rm;
+        logic [5:0]  idx, cm;
+        logic [3:0]  sht;
+        logic        left, bug;
+        logic [12:0] rowoff;
+        logic [15:0] base;
+        pa   = (r_job[2:1] == 2'd1);
+        h    = r_job[0];
+        hs   = pa ? r_hsa : r_hsb;
+        // Plane size: row shift (bytes), column mask (2-cell units), row mask (lines).
+        case (s_hsz)
+            2'b00:   begin sht = 4'd6; cm = 6'h0F; end
+            2'b01:   begin sht = 4'd7; cm = 6'h1F; end
+            2'b10:   begin sht = 4'd0; cm = 6'h0F; end
+            default: begin sht = 4'd8; cm = 6'h3F; end
+        endcase
+        case (s_vsz)
+            2'b00:   rm = 10'h0FF;
+            2'b01:   rm = 10'h1FF;
+            2'b10:   rm = 10'h2FF;
+            default: rm = 10'h3FF;
+        endcase
+        // The column left of the plane's first (the screen's, or plane A's after a
+        // left window) takes the left-column V scroll; at a window edge it also takes
+        // the next column's name entry (the window bug).
+        left = (r_col == -6'sd1) ||
+               (pa && !s_wrigt && (r_col == $signed({1'b0, s_whp}) - 6'sd1));
+        bug  = pa && !s_wrigt && (s_whp != 5'd0) &&
+               (r_col == $signed({1'b0, s_whp}) - 6'sd1) && (hs[3:0] != 4'd0);
+        if (!s_vscr)  vs = pa ? s_vsram[0] : s_vsram[1];
+        else if (left) vs = s_h40 ? (s_vsram[38] & s_vsram[39]) : 10'd0;
+        else          vs = s_vsram[{r_col[4:0], !pa}];
+        vl     = ({2'b00, r_ry} + vs) & rm;
+        idx    = (r_col - $signed(hs[9:4]) + {5'd0, bug}) & cm;
+        rowoff = 13'(({6'd0, vl[9:3]} << sht) & 13'h1FC0);
+        base   = pa ? {s_nta, 13'd0} : {s_ntb, 13'd0};
+        if (r_job[2]) begin                 // Window: not scrolled
+            base   = s_h40 ? {s_ntw[4:1], 12'd0} : {s_ntw, 11'd0};
+            c_jadr = base + (s_h40 ? {4'd0, r_ry[7:3], 7'd0} : {5'd0, r_ry[7:3], 6'd0})
+                          + {9'd0, r_col[4:0], h, 1'b0};
+            c_jxs  = 11'(r_col * 16) + (h ? 11'sd8 : 11'sd0);
+            c_jrow = r_ry[2:0];
+        end
+        else begin
+            c_jadr = base + {3'd0, rowoff} + {8'd0, idx, 2'b00} + {14'd0, h, 1'b0};
+            c_jxs  = 11'(r_col * 16) + $signed({7'd0, hs[3:0]}) + (h ? 11'sd8 : 11'sd0);
+            c_jrow = vl[2:0];
+        end
+        // Window jobs draw only window columns; plane A none on a window line.
+        if (r_job[2])       c_skip = (r_col < 0) || !win_col(7'(r_col));
+        else if (pa)        c_skip = c_lfw;
+        else                c_skip = 1'b0;
+    end : JOB
+
+    // Port B: the H scroll words, then a name entry and its two pattern words a tile.
+    always_comb begin : PORT_B
+        /* verilator lint_off UNUSEDSIGNAL */
+        logic [15:0] hsadr;                 // A0 is 0
+        /* verilator lint_on UNUSEDSIGNAL */
+        logic [7:0]  hm;
+        logic [2:0]  prow;
+        prow = 3'd0;
+        case (s_hscr)
+            2'b00:   hm = 8'h00;
+            2'b01:   hm = 8'h07;
+            2'b10:   hm = 8'hF8;
+            default: hm = 8'hFF;
+        endcase
+        hsadr = {s_hsb, 10'd0} + {6'd0, r_ry & hm, 2'b00};
+        case (r_rs)
+            R_HSA:   c_badr = hsadr[15:1];
+            R_HSB:   c_badr = hsadr[15:1] + 15'd1;
+            R_NT:    c_badr = c_jadr[15:1];
+            R_P0:    begin
+                         prow   = w_brdat[12] ? ~r_prow : r_prow;
+                         c_badr = {w_brdat[10:0], prow, 1'b0};
+                     end
+            R_P1:    begin
+                         prow   = r_ent[12] ? ~r_prow : r_prow;
+                         c_badr = {r_ent[10:0], prow, 1'b1};
+                     end
+            default: c_badr = 15'd0;
+        endcase
+    end : PORT_B
+
+    // A pixel of the tile: hflip picks it from the other end; colour 0 is drawn too
+    // (transparent at the compose). Off-screen pixels, and plane A's in the window,
+    // are dropped.
+    always_comb begin : PIXEL
+        logic [2:0]         s;
+        logic [31:0]        pat;
+        logic signed [10:0] x;
+        s        = r_ent[11] ? ~r_pix : r_pix;
+        pat      = {r_p0, r_p1};
+        x        = r_xs + $signed({8'd0, r_pix});
+        c_lb_x   = x[8:0];
+        c_lb_a   = r_jwa;
+        c_lb_dat = {r_ent[15:13], pat[5'd31 - {s, 2'b00} -: 4]};
+        c_lb_we  = (r_rs == R_PIX) && (x >= 0) && (x < (s_h40 ? 11'sd320 : 11'sd256)) &&
+                   !(r_jmask && win_col(7'(x >>> 4)));
+    end : PIXEL
+
+    always_ff @(posedge i_clk) begin : RENDER
+        logic adv;
+        if (!i_rst_n) begin
+            r_rs    <= R_IDLE;
+            r_ry    <= 8'd0;
+            r_col   <= -6'sd1;
+            r_job   <= 3'd0;
+            r_hsa   <= 10'd0;
+            r_hsb   <= 10'd0;
+            r_ent   <= 16'h0000;
+            r_p0    <= 16'h0000;
+            r_p1    <= 16'h0000;
+            r_pix   <= 3'd0;
+            r_xs    <= 11'sd0;
+            r_prow  <= 3'd0;
+            r_jwa   <= 1'b0;
+            r_jmask <= 1'b0;
+            s_lcb   <= 1'b0;
+            s_disp  <= 1'b0;
+            s_h40   <= 1'b0;
+            s_vscr  <= 1'b0;
+            s_wrigt <= 1'b0;
+            s_wdown <= 1'b0;
+            s_nta   <= 3'd0;
+            s_ntb   <= 3'd0;
+            s_ntw   <= 5'd0;
+            s_bd    <= 6'd0;
+            s_hsb   <= 6'd0;
+            s_hscr  <= 2'd0;
+            s_hsz   <= 2'd0;
+            s_vsz   <= 2'd0;
+            s_whp   <= 5'd0;
+            s_wvp   <= 5'd0;
+            for (int i = 0; i < 40; i++) s_vsram[i] <= 10'd0;
+        end
+        else if (c_rstart) begin
+            s_lcb   <= r_reg[0][5];
+            s_disp  <= r_reg[1][6];
+            s_nta   <= r_reg[2][5:3];
+            s_ntw   <= r_reg[3][5:1];
+            s_ntb   <= r_reg[4][2:0];
+            s_bd    <= r_reg[7][5:0];
+            s_vscr  <= r_reg[11][2];
+            s_hscr  <= r_reg[11][1:0];
+            s_h40   <= r_reg[12][0];
+            s_hsb   <= r_reg[13][5:0];
+            s_hsz   <= r_reg[16][1:0];
+            s_vsz   <= r_reg[16][5:4];
+            s_wrigt <= r_reg[17][7];
+            s_whp   <= r_reg[17][4:0];
+            s_wdown <= r_reg[18][7];
+            s_wvp   <= r_reg[18][4:0];
+            for (int i = 0; i < 40; i++) s_vsram[i] <= r_vsram[i][9:0];
+            r_ry    <= c_v_next[7:0];
+            r_rs    <= R_HSA;
+        end
+        else begin
+            adv = 1'b0;
+            case (r_rs)
+                R_HSA:  r_rs <= R_HSB;
+                R_HSB:  begin r_hsa <= w_brdat[9:0]; r_rs <= R_HSW; end
+                R_HSW:  begin
+                            r_hsb <= w_brdat[9:0];
+                            r_col <= -6'sd1;
+                            r_job <= 3'd0;
+                            r_rs  <= R_NT;
+                        end
+                R_NT:   if (c_skip) adv = 1'b1;
+                        else begin
+                            r_xs    <= c_jxs;
+                            r_prow  <= c_jrow;
+                            r_jwa   <= (r_job[2:1] != 2'd0);
+                            r_jmask <= (r_job[2:1] == 2'd1);
+                            r_rs    <= R_P0;
+                        end
+                R_P0:   begin r_ent <= w_brdat; r_rs <= R_P1; end
+                R_P1:   begin r_p0  <= w_brdat; r_rs <= R_P2; end
+                R_P2:   begin r_p1  <= w_brdat; r_pix <= 3'd0; r_rs <= R_PIX; end
+                R_PIX:  begin
+                            r_pix <= r_pix + 3'd1;
+                            if (r_pix == 3'd7) adv = 1'b1;
+                        end
+                default: ;
+            endcase
+            if (adv) begin
+                if (r_job != 3'd5) begin
+                    r_job <= r_job + 3'd1;
+                    r_rs  <= R_NT;
+                end
+                else if (r_col == $signed({1'b0, c_ncol}) - 6'sd1)
+                    r_rs  <= R_IDLE;
+                else begin
+                    r_job <= 3'd0;
+                    r_col <= r_col + 6'sd1;
+                    r_rs  <= R_NT;
+                end
+            end
+        end
+    end : RENDER
+
+    always_ff @(posedge i_clk) begin : LINE_BUFFERS
+        if (c_lb_we) begin
+            if (c_lb_a) r_lba[c_lb_x] <= c_lb_dat;
+            else        r_lbb[c_lb_x] <= c_lb_dat;
+        end
+    end : LINE_BUFFERS
+
+    //-----------------------------------------------------------------------------------
+    // Output: each pixel is composed as it is shown (A high, B high, A low, B low,
+    // then the backdrop; colour 0 is transparent) and looked up in CRAM then, so a
+    // CRAM write shows from the next pixel. A disabled display, and the leftmost 8
+    // pixels with register 0 bit 5, show the backdrop. The colour holds pixel H while
+    // the H counter is at H; outside the picture it is 0.
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk) begin : OUTPUT
+        logic [6:0] a, b;
+        logic [5:0] ci;
+        logic [8:0] c;
+        if (!i_rst_n)
+            r_rgb <= 12'h000;
+        else if (c_pix) begin
+            a = r_lba[c_h_next];
+            b = r_lbb[c_h_next];
+            if (a[3:0] != 4'd0 && a[6])      ci = a[5:0];
+            else if (b[3:0] != 4'd0 && b[6]) ci = b[5:0];
+            else if (a[3:0] != 4'd0)         ci = a[5:0];
+            else if (b[3:0] != 4'd0)         ci = b[5:0];
+            else                             ci = s_bd;
+            if (!s_disp || (s_lcb && (c_h_next < 9'd8))) ci = s_bd;
+            c = r_cram[ci];
+            if ((r_v < V_VBLANK) && (c_h_next < (r_h40 ? 9'h140 : 9'h100)))
+                r_rgb <= {c[2:0], 1'b0, c[5:3], 1'b0, c[8:6], 1'b0};
+            else
+                r_rgb <= 12'h000;
+        end
+    end : OUTPUT
+
+    assign o_r = r_rgb[11:8];
+    assign o_g = r_rgb[7:4];
+    assign o_b = r_rgb[3:0];
 
 endmodule : md_vdp
 `default_nettype wire
