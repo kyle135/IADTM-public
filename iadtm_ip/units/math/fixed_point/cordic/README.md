@@ -10,6 +10,7 @@ CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical f
 | File | Module | Status |
 |---|---|---|
 | `hdl/cordic.sv` | `cordic` | Generalized iterative CORDIC: rotation or vectoring, circular, linear or hyperbolic (not yet simulated, `VER-058`) |
+| `hdl/cordic_function.sv` | `cordic_function` | sin/cos, magnitude/atan2, exp/sinh/cosh, ln, sqrt and divide on Q-format numbers, with range reduction and gain removal (not yet simulated, `VER-058`) |
 | `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation, built from `add` and `shift_rotate` |
 | `hdl/cordic_rotate.sv` | `cordic_rotate` | Compatibility wrapper for `cordic_rotation` |
 | `hdl/cordic_stage.sv` | `cordic_stage` | Single circular CORDIC iteration primitive |
@@ -65,7 +66,50 @@ precision in z.
 
 `hvl/cordic_tb.sv` instantiates all six combinations and checks 1,000-odd results
 against real-number math (T1-T6), plus latency, `o_busy`, start-while-busy and
-back-to-back starts (T7). `make verilator_all` runs it and `cordic_rotation_tb`.
+back-to-back starts (T7). `make verilator_all` runs it, `cordic_function_tb` and
+`cordic_rotation_tb`.
+
+## `cordic_function`: elementary functions on fixed-point numbers
+
+`cordic` with range reduction in front and gain removal and rescaling behind, so any
+representable input works and results come out in the input's own format. Numbers are
+`W`-bit two's complement with `F` fraction bits (default Q16.16); angles are BAM.
+
+| `FUNCTION` | Inputs | Outputs | `o_error` |
+|---|---|---|---|
+| `"SIN_COS"` | `i_angle` | `o_a` = cos, `o_b` = sin | never |
+| `"POLAR"` | `i_a` = x, `i_b` = y | `o_a` = $\sqrt{x^2+y^2}$, `o_angle` = atan2(y, x) | magnitude saturated |
+| `"EXP"` | `i_a` = x | `o_a` = $e^x$, `o_b` = sinh x, `o_c` = cosh x | any output saturated |
+| `"LN"` | `i_a` = w | `o_a` = ln w | w ≤ 0 (`o_a` = most negative) |
+| `"SQRT"` | `i_a` = w | `o_a` = $\sqrt{w}$ | w < 0 (`o_a` = 0) |
+| `"DIVIDE"` | `i_a` = y, `i_b` = x | `o_a` = y / x | x = 0 (`o_a` = full scale with y's sign) or saturated |
+
+| Parameter | Default | Description |
+|---|---:|---|
+| `FUNCTION` | `"SIN_COS"` | See above |
+| `W` | 32 | Number width, 8 to 32 |
+| `F` | 16 | Fraction bits, 1 to 22 and at most `W - 2` |
+| `ITERATIONS` | 24 | Core iterations, 1 to 24 |
+
+How each input is brought into the core's range:
+
+| Function | Reduction | Core | Back out |
+|---|---|---|---|
+| `POLAR` | shift x and y together so the larger has its top bit at core bit 21 | circular vectoring | magnitude × 1/K, shift back |
+| `EXP` | x = n ln2 + r, n = round(x/ln2), \|r\| ≤ ln2/2 | hyperbolic rotation from 1/Kh | $e^x = 2^n(\cosh r + \sinh r)$; cosh, sinh = $(2^n e^r \pm 2^{-n}e^{-r})/2$ |
+| `LN` | w = m·2^e, m in [0.5, 1) | hyperbolic vectoring on (m+1, m−1) | ln w = 2z + e·ln2 |
+| `SQRT` | w = m·4^k, m in [0.25, 1) | hyperbolic vectoring on (m+¼, m−¼) | × 1/Kh, shift by k |
+| `DIVIDE` | \|y\| to [0.25, 0.5), \|x\| to [0.5, 1) | linear vectoring | shift by the exponent difference, apply the sign |
+
+The core runs with 26-bit x/y scaled by $2^{22}$. Results arrive `ITERATIONS + 1`
+clocks after the start edge (`o_busy` falls with `o_valid`; a new start may come in that
+cycle). At the defaults a bit-exact model of the RTL is within 1 LSB plus $2^{-17}$ of
+the value for every function, and atan2 within 1,540 BAM counts (0.00013°) for
+vectors of length 1.0 or more. tanh (sinh/cosh) needs a divide after `EXP` and is not
+included; a plain multiply is better done with `*`.
+
+`hvl/cordic_function_tb.sv` instantiates all six functions and makes 883 checks against
+real-number math, including saturation, the error cases and the handshake.
 
 ## `cordic_rotation`
 

@@ -13,15 +13,16 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/add/inc/ad
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/shift_rotate/inc/shift_rotate_filelist.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
 
-TOPS              := cordic cordic_rotation
+TOPS              := cordic cordic_function cordic_rotation
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(CORDIC_HVL_DIRECTORY)/cordic_tb.sv \
+                     $(CORDIC_HVL_DIRECTORY)/cordic_function_tb.sv \
                      $(CORDIC_HVL_DIRECTORY)/cordic_rotation_tb.sv
 
 clean:
 	-rm -rf obj_dir_*
-	-rm -f cordic_tb cordic_rotation_tb *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -f cordic_tb cordic_function_tb cordic_rotation_tb *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
 	-rm -rf xsim.dir work
 
 verilator_all: .verilator.simulate.timestamp

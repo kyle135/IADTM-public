@@ -193,6 +193,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [compare](units/math/fixed_point/compare/README.md)
     * ✅ [cordic](units/math/fixed_point/cordic/README.md)
       * ✅ `cordic` - rotation or vectoring in circular, linear or hyperbolic coordinates (2026-12-07; not yet simulated)
+      * ✅ `cordic_function` - sin/cos, magnitude/atan2, exp/sinh/cosh, ln, sqrt and divide on Q-format numbers (2026-12-07; not yet simulated)
       * ✅ `cordic_rotation` - Iterative circular rotation (`cordic_rotate` wraps it)
       * ✅ `cordic_stage` - Single circular iteration
     * ✅ [count_leading](units/math/fixed_point/count_leading/README.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
@@ -374,7 +375,7 @@ Reuse existing floating-point add/subtract, compare, divide, and multiply; fixed
 | `math/floating_point/compact_formats`    | P2       | Selected FP16/BF16 packing, conversion, arithmetic, and accumulation behavior.                                        | EXT-MATH-01          |
 | `math/fixed_point/format_convert`        | P1       | Q-format conversion, widened intermediates, rounding, saturation, and overflow reporting; reuse `sat_res`.            | MATH-02              |
 | `math/fixed_point/cordic_engine`         | P1       | Job/stream wrapper for circular rotation/vectoring, range reduction, quadrant handling, gain, and iteration controls. | MATH-03              |
-| `math/fixed_point/cordic_extended`       | P2       | Function wrappers (log/exp/sqrt/sinh/cosh/multiply/divide) with range reduction and gain removal; the linear and hyperbolic modes are in `cordic`. | EXT-MATH-01          |
+| `math/fixed_point/cordic_extended`       | P2       | tanh and other compound functions; sin/cos, atan2, exp, sinh, cosh, ln, sqrt and divide are in `cordic_function`. | EXT-MATH-01          |
 | `math/vector/vector_mac`                 | P1       | Real/complex MAC and dot products; layouts, conjugation, accumulator width, and packed-format options.                | MATH-04, EXT-MATH-01 |
 | `math/vector/vector_reduce`              | P1       | Sum, magnitude-squared, min/max, and indexed min/max with a defined reduction order.                                  | MATH-04              |
 | `math/matrix/matrix_engine`              | P1       | Tiled matrix multiply, matrix-vector multiply, and transpose with dimensions/strides and scratchpad management.       | MATH-05              |
