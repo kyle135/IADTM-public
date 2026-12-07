@@ -74,15 +74,25 @@ script with `sw/ng_fm_gen.py`, plays it on ymfm's OPNA engine through
 not stored here; `<dir>` is an ngdevkit tree with `nullbios/rom/aes-bios.bin` built, see
 Software Setup), in `ng_boot_tb` with `sw/ng_boot_cart.s` as the cartridge, in Questa.
 It byte-swaps the image into `sw/out/nullbios/`, which git ignores. It took 30 s on
-2026-12-06. It is not one of the 20 benches, as it needs the outside image.
+2026-12-06. It is not one of the 22 benches, as it needs the outside image.
+
+`make examples_check NGDEVKIT=<dir> NGEX=<dir>` boots two ngdevkit examples through
+`nullbios` in `ng_cart_tb` (Questa): `01-helloworld` and `02-sprite`, built in `<dir>`, an
+ngdevkit-examples tree (see Software Setup). `make cart_check NGDEVKIT=<dir>
+CART=<prefix>` does the same for any cartridge whose ROM files ngdevkit's layout names
+(`<prefix>-p1.p1`, `-s1.s1`, `-m1.m1`, `-c1.c1`, `-c2.c2`, `-v1.v1`); `CART_ARGS` adds the
+bench's plusargs. Each run converts the images into `sw/out/cart/<name>/` and writes the
+frames after the hand-off there as `frame_<n>.ppm`. Each example took about a minute on
+2026-12-06.
 
 ```bash
 cd iadtm_ip/units/consoles/ng
-make questa_all                             # all 20 benches in Questa; each prints PASS
-make verilator_all                          # the same 20 benches in Verilator
+make questa_all                             # all 22 benches in Questa; each prints PASS
+make verilator_all                          # the same 22 benches in Verilator
 make sw                                     # only assemble the test ROMs
 make fm_ref_check YMFM=<ymfm checkout>      # ng_fm against ymfm, three seeds
 make bios_boot_check NGDEVKIT=<ngdevkit>    # nullbios boots a test cartridge (Questa)
+make examples_check NGDEVKIT=<ngdevkit> NGEX=<ngdevkit-examples>  # two examples (Questa)
 ./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex> +MROM=<bytes.hex>  # other images
 ```
 
@@ -160,6 +170,7 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate7_tb.sv` | `ng_gate7_tb` | System bench: a 16 MiB P ROM computed from the address, answering each request after 1-16 clocks with ROMWAIT and PWAIT on; requests, banked addresses, `/DTACK` and data checked every cycle | 7 |
 | `sw/ng_gate7.s` | | Self-written system ROM: the window after reset, every bank, byte and word latch writes, ignored writes, long, MOVEM and byte reads, the fixed MiB | 7 |
 | `hvl/ng_boot_tb.sv` | `ng_boot_tb` | System bench for `make bios_boot_check`: an outside BIOS image (`+SROM`) boots the cartridge (`+PROM`), answered after 1-4 clocks; the reset fetch, the vector switch, the USER calls, the VBlank interrupts and every P ROM read checked | 7 |
+| `hvl/ng_cart_tb.sv` | `ng_cart_tb` | System bench for `make cart_check` and `examples_check`: an outside BIOS boots a real cartridge's ROMs, every port answered at random latencies within its budget; every pixel after the hand-off against the fix and sprite references, the frames written out, and P1's buttons held for an input check | 7 |
 | `sw/ng_boot_cart.s` | | Self-written cartridge P ROM: vectors, header and USER; checks SystemInit and Game entry, takes three VBlank interrupts through SYSTEM_IO, and checks FIX_CLEAR and LSP_1ST in VRAM | 7 |
 | `hvl/ng_ssg_tb.sv`, `sw/ng_ssg_gen.py` | | SSG unit bench, and the generator of its register-write script and of every expected sample, from its own model | 8 |
 | `hvl/ng_adpcma_tb.sv`, `sw/ng_adpcma_gen.py` | | ADPCM-A unit bench, and the generator of its V ROM, register-write script and every expected sample, from its own model | 8 |
@@ -471,6 +482,21 @@ leave a choice, it does this:
 - **`nullbios` on an AES.** Its SYSTEM_IO reads and writes backup RAM (`$D00000` up)
   even in the AES build. In `ng` that is unmapped space (reads `$FFFF`, writes
   ignored), so its coin logic sees no coins and nothing breaks.
+- **ngdevkit examples (2026-12-06), which complete the gate.** `make examples_check`
+  boots `01-helloworld` (fix text) and `02-sprite` (a 15 x 4-tile sprite of chained
+  columns, fix text in both heights, a frame counter, and the joystick moving the
+  sprite) from ngdevkit-examples `0c64698`, built outside the repository, through
+  `nullbios`, with every cartridge ROM on its port in `ng_cart_tb`. Both display as their
+  sources say: the frames the bench writes show the text, the logo and the counter, and
+  holding right moves the logo one pixel a frame. The bench's pass/fail is every pixel
+  against the Gate 6 references, drawn from the real S and C ROMs (`ng_spr_ref.svh`
+  takes a real image through `NG_SPR_CROM`), not a stored picture: no emulator is
+  installed to make one, and comparing with MAME is Gate 9's. A line is checked only
+  when the 68000 wrote no VRAM from 3 lines before it to its end, because the reference
+  reads VRAM once a line while the LSPC reads a line's sprites up to 2 lines ahead and
+  the fix map during the line; in `02-sprite` that skips 195 of 2,464 lines. The Z80
+  reads 22 bytes of the M ROM and then waits in RAM: nullsound builds its wait loop
+  there, and `nullbios` never sends it a command.
 
 ## LSPC/VGA Integration Plan
 
@@ -834,6 +860,9 @@ with PASS.
 | | `g7_dtack`, `g7_data`, `g7_pass_pc` | `/DTACK` only after the acknowledge and the wait states, with acknowledge delays of every value from 1 to 16 clocks; every read's word on its byte lanes; tests 1-7 (reset bank, every bank with 32 words each, byte and word latch writes, ignored writes, long and MOVEM reads, byte reads, the fixed MiB), then PASS_PC. |
 | `ng_boot_tb` (`make bios_boot_check`, not in the 22) | `boot_reset`, `boot_swprom`, `boot_user` | With `nullbios` (ngdevkit `6962480b`): the first fetch past the vectors at its reset PC (`$C04300`); 8 vector-area reads from the system ROM before `REG_SWPROM` and 12 from the P ROM after, with `o_mon_bios_vec` matching; USER entered once on each side of the write |
 | | `boot_vblank`, `boot_prom`, `boot_pass_pc`, `cart_*` (5) | 4 level 1 acknowledges, all after `REG_SWPROM`, each followed by the cartridge's handler, which calls SYSTEM_IO; no watchdog reset; all 102,980 P ROM reads right at delays of 1-4 clocks; the cartridge's `system_init`, `game_entry`, `vblank`, `fix_clear` (all 1,280 fix map entries) and `lsp_1st` (SCB2-SCB4 and sprite 0's tiles), then PASS_PC at 1,621,711 clocks |
+| `ng_cart_tb` (`make cart_check`, `examples_check`, not in the 22) | `cart_boot`, `cart_run` | With `nullbios` and ngdevkit-examples `0c64698`: REG_SWPROM between the two USER calls, the hand-off reached; then 8 frames (`01-helloworld`) or 10 (`02-sprite`) with no watchdog reset or halt |
+| | `cart_pixels` | Every pixel of the active lines after the hand-off against the fix and sprite references from `ng_lspc`'s VRAM and the cartridge's S and C ROMs: `01-helloworld` 1,957 lines (59 skipped after VRAM writes), 626,240 pixels, 13,968 fix; `02-sprite` 2,269 lines (195 skipped), 726,080 pixels, 19,009 fix and 54,860 sprite; 0 wrong (Questa) |
+| | `cart_ports`, `cart_input` | Every port one request at a time at random latencies within its budget (P ROM 258,570 requests in `02-sprite`, S ROM 98,560, C ROM 77,252), no line or row late; with right held from frame 2, sprite 0's X moves by 1 in each of the 7 frames measured; expecting 2, or no button held, fails |
 | `ng_ssg_tb` | `ssg_samples`, `ssg_envelope`, `ssg_tick` | All 275,568 samples and envelope levels of a 546-write script equal the reference: tones on each channel at periods 0-4095 and every level, noise at periods 0-31, all 16 envelope shapes at two periods, a restart mid-cycle, random period and mixer changes while counting |
 | `ng_adpcma_tb` | `adpcma_samples`, `adpcma_flags`, `adpcma_tick`, `adpcma_vrom` | All 50,069 left and right sums and end flags of a 1,113-write script equal the reference (47,217 of them nonzero): each channel alone and all six, crafted and random data, every pan, level sweeps, key off and on mid-sample, restarts, masked and reset flags, the 20-bit end compare, random traffic; at most 6 V ROM reads a sample |
 | | `adpcma_port` | Since Gate 7: the V ROM answers each of 81,690 reads after a random 1-198 clocks (every latency seen, a third at 1, two samples in 16 all at 198, so six reads take 1,188 clocks), junk on its bus otherwise: every sample still equals the reference, on time; with every read at 199 clocks samples go late |
@@ -895,7 +924,7 @@ Prerequisite status:
 | 4 | LSPC registers, VRAM, raster timing, palette | M | **Done** (2026-11-24) |
 | 5 | Fix layer and video output | S | **Done** (2026-11-24) |
 | 6 | Sprites | L | **Done** (2026-12-06): `ng_sprite`: line lists, chaining, shrink (the LO formula), wrap, flips, auto-animation, line buffers, and the C ROM port |
-| 7 | Cartridge bus and BIOS boot | M | **In progress**: the P ROM bank latch and request and acknowledge port done (2026-12-06); `nullbios` boots a test cartridge (2026-12-06); the S ROM port, one tile row a request (2026-12-06); the M ROM port with the Z80's `/WAIT` (2026-12-06); the V ROM ports, outputs later in each sample (2026-12-06); the C ROM port, with Gate 6 (2026-12-06); an ngdevkit example next |
+| 7 | Cartridge bus and BIOS boot | M | **Done** (2026-12-06): the P ROM bank latch and request and acknowledge ports for all five ROMs; `nullbios` boots ngdevkit's `01-helloworld` and `02-sprite`, which display correctly (`make examples_check`) |
 | 8 | YM2610 sound | L | **Done** (2026-12-06): SSG, ADPCM-A and ADPCM-B (2026-11-24), FM (2026-12-01), the stereo mix (2026-12-06) |
 | 9 | Compatibility against a reference | M | Not started |
 | 10 | Fit and board bring-up | L | Not started |
@@ -1011,7 +1040,32 @@ make -C nullbios rom/aes-bios.bin           # 128 KiB, byte-swapped
 ```
 
 `core.autocrlf=false` matters where git converts line endings: CRLF breaks autoconf.
-ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
+`nullbios` alone needs neither ngdevkit's SDCC nor gdb; the AES has no BIOS sound ROM.
+
+**ngdevkit examples** (`make examples_check`) need the rest of ngdevkit, installed, and
+its Z80 SDCC (SDCC 4.4.0 with ngdevkit's patches, `z80-neogeo-ihx-*`), built from the
+same ngdevkit-toolchain tree into the same prefix (bison, flex, g++ and boost headers;
+73 s with ccache). The examples' assets need ImageMagick's `convert`; without root,
+Ubuntu 22.04's packages (`imagemagick-6.q16`, `libmagickcore-6.q16-6`,
+`libmagickwand-6.q16-6`, `imagemagick-6-common`, `liblqr-1-0`, `libfftw3-double3`) were
+fetched with `apt-get download`, unpacked with `dpkg -x` into `/NAS/tools/imagemagick`,
+and run through a `bin/convert` wrapper that sets `LD_LIBRARY_PATH` and the
+`MAGICK_*_PATH` variables. ngdevkit's `tiletool.py` imports `typing.Self` (Python 3.11);
+with Python 3.10 the installed copy was patched to fall back to a string when it is
+missing (it only annotates). On 2026-12-06:
+
+```bash
+cd ngdevkit-toolchain && make prefix=/NAS/tools/ngdevkit-toolchain MAKEINFO=true build/ngsdcc install-ngsdcc
+cd ngdevkit && ./configure --prefix=/NAS/tools/ngdevkit --enable-external-toolchain --disable-examples
+make build-tools && make install-tools install-pkgconfig   # not `make`: it builds emudbg for GnGeo
+git clone -c core.autocrlf=false https://github.com/dciabrin/ngdevkit-examples.git
+cd ngdevkit-examples && autoreconf -i && PKG_CONFIG_PATH=/NAS/tools/ngdevkit/share/pkgconfig ./configure
+make -C 01-helloworld cart && make -C 02-sprite cart    # the ROMs in build/rom; the
+                                                        # GnGeo zip after them fails, unneeded
+```
+
+with `/NAS/tools/ngdevkit/bin`, `/NAS/tools/ngdevkit-toolchain/bin` and the ImageMagick
+wrapper's directory on `PATH`.
 
 ## Verification Strategy
 
@@ -1052,11 +1106,12 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 
 ## Immediate Next Actions
 
-1. Gate 7 finishes with an ngdevkit example booted through `nullbios`: every
-   cartridge ROM (P, S, M, V, C) now has a request and acknowledge port, and Gate 6's
-   sprites are done.
-2. Gate 9: compare frames with MAME running the same ROMs, which also settles the
-   sprite timing and empty-slot questions under Open Items.
+1. Gate 9: run the other ngdevkit examples (palette, scrolling, timer interrupts,
+   sound through nullsound, P ROM banking) through `make cart_check`, and compare frames
+   with MAME running the same ROMs, which also settles the sprite timing and
+   empty-slot questions under Open Items.
+2. Gate 10: the board's SDRAM arbiter must meet every port's budget (C ROM 12 clocks,
+   S ROM 29, P ROM within the wait states, V ROMs 198 and 382).
 
 ## Open Items
 
@@ -1070,6 +1125,8 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 - Sprite 0 in the empty slots follows MAME's comment on the hardware, not a board.
 - The C ROM must answer within 12 clocks (13 still works, 14 does not); Gate 10's SDRAM
   arbiter has to meet that with the other ports.
+- `nullbios` never sends the Z80 a command, so the sound examples need their own
+  68000 commands to reach nullsound; Gate 9 should check which run.
 - The ngdevkit BIOS: decided 2026-12-06. `nullbios` (LGPL-3.0, commit `6962480b`) is
   used as an outside bench image only, built with ngdevkit's toolchain (see Software
   Setup); nothing of it is committed.
@@ -1133,3 +1190,4 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 | 2026-12-06 | `940e6a27` | 7 | Gate 7, M ROM port: `ng_zmc` asks for each M ROM byte (`o_mrom_req`) and holds the Z80's `/WAIT` low until `i_mrom_ack`, which costs no time within 4 clocks; `ng_gate3_tb` answers after 1-16 clocks (`g3_mrom_port`), `ng_zmc_tb` after 1-8 (`zmc_mrom_port`); `zil_z80` takes an interrupt only at T1 of a fetch, so a fetch held by `/WAIT` is never cut short. |
 | 2026-12-06 | `940e6a27` | 7 | Gate 7, V ROM ports: ADPCM-A and ADPCM-B ask for each byte (`o_vrom_req`, `o_vromb_req`) and take it with an ack; their outputs move to 400 of 432 and 128 of 144 YM2610 clocks into the sample, which gives each read 198 and 382 master clocks; `o_mon_vrom_late` flags a late sample. `ng_adpcma_tb`, `ng_adpcmb_tb` (`adpcma_port`, `adpcmb_port`) and `ng_gate3_tb` (`g3_vrom_port`) answer at random latencies up to the budgets. Bench responders make one nonblocking assignment a clock to each acknowledge (a Questa 2021.1 quirk). |
 | 2026-12-06 | `ed07b68b` | 6 | Gate 6: `ng_sprite` in `ng` (line lists, chaining, the LO formula, horizontal shrink, wrap, flips, auto-animation, line buffers) with a C ROM port (`o_crom_req`, {tile, row}, 8 bytes within 12 clocks) and `o_mon_spr_late`; a fast VRAM read port in `ng_lspc`, the slow one shared with `ng_fix`; sprites in `ng_vout` between the backdrop and the fix layer; `ng_sprite_tb` and `ng_gate6_tb` against a MAME-derived reference (`hvl/ng_spr_ref.svh`), every pixel; `sw/ng_gate6.s`; sprite decisions recorded under the LSPC plan. |
+| 2026-12-06 | (pending) | 7 | Gate 7 done: `make cart_check` and `examples_check` boot ngdevkit's `01-helloworld` and `02-sprite` through `nullbios` in the new `ng_cart_tb`, every ROM on its port, every pixel against the fix and sprite references from the real S and C ROMs (`NG_SPR_CROM` in `ng_spr_ref.svh`), frames written as PPM, the joystick moving the sprite; ngdevkit's Z80 SDCC, install and examples build recorded under Software Setup. |

@@ -9,6 +9,7 @@
 //  The bench defines, before the include, how the reference reads the machine:
 //    `NG_SPR_SLOW(a)  slow VRAM word a      `NG_SPR_FAST(a)  fast VRAM word a ($8000 + a)
 //    `NG_SPR_AA       auto-animation counter `NG_SPR_AA_OFF   REG_LSPCMODE D3
+//  and, optionally, `NG_SPR_CROM(b) for a real C ROM image (see crom_byte),
 //  and calls build_lo() once. ref_line(s) leaves scanline s in ref_buf (0: no sprite,
 //  else {palette, color}), the slots drawn in ref_drawn and the list length in ref_cnt.
 //---------------------------------------------------------------------------------------
@@ -21,8 +22,14 @@
         return h;
     endfunction
 
-    // C ROM image: byte b of the image (C1 even, C2 odd). Each group of four bytes
-    // (one half row) shares a mask, so about half the pixels are 0.
+    // C ROM image: byte b of the image (C1 even, C2 odd). A bench with a real image
+    // defines `NG_SPR_CROM(b) to give its byte b. Otherwise the image is hashed: each
+    // group of four bytes (one half row) shares a mask, so about half the pixels are 0.
+`ifdef NG_SPR_CROM
+    function automatic logic [7:0] crom_byte(input logic [31:0] b);
+        return `NG_SPR_CROM(b);
+    endfunction
+`else
     logic [31:0] crom_seed = 32'h1234_5678;
     function automatic logic [7:0] crom_byte(input logic [31:0] b);
         logic [31:0] h, m;
@@ -30,6 +37,7 @@
         m = mix((b >> 2) ^ ~crom_seed);
         return h[7:0] & m[15:8];
     endfunction
+`endif
 
     // MAME draw_pixel: romaddr = code << 8 | row << 4 | x.
     function automatic logic [3:0] ref_pix(input logic [19:0] code, input logic [3:0] row,

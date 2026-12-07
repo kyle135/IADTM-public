@@ -136,6 +136,44 @@ bios_boot_check: .questa.comp_sv.timestamp sw/out/ng_boot_cart.hex sw/out/ng_idl
 	! grep -aqE '\*\* (Fatal|Error)|FAIL' $(IP_NAME)_ng_boot_vsim.log
 	grep -aq '\[ng_boot_tb\] PASS' $(IP_NAME)_ng_boot_vsim.log
 
+# Gate 7 with a real cartridge: nullbios (as above) boots CART, the path prefix of a
+# cartridge's ROM files as ngdevkit builds them (<prefix>-p1.p1, -s1.s1, -m1.m1, -c1.c1,
+# -c2.c2, -v1.v1), in ng_cart_tb (Questa), which checks every pixel and writes the frames
+# as sw/out/cart/<name>/frame_<n>.ppm. The P ROM is byte-swapped, as P ROM dumps are;
+# the other images become $readmemh bytes. CART_ARGS adds plusargs (see ng_cart_tb).
+# examples_check builds nothing: it runs the ngdevkit examples already built under NGEX
+# (an ngdevkit-examples tree; see the README's Software Setup). Neither is part of
+# questa_all, as both need outside images.
+CART_NAME = $(notdir $(CART))
+CART_DIR  = sw/out/cart/$(CART_NAME)
+cart_check: .questa.comp_sv.timestamp
+	@test -n "$(NGDEVKIT)" -a -n "$(CART)" || (echo "usage: make cart_check NGDEVKIT=<ngdevkit tree with nullbios built> CART=<ROM path prefix>"; exit 2)
+	@test -f "$(NGDEVKIT)/nullbios/rom/aes-bios.bin" || (echo "$(NGDEVKIT)/nullbios/rom/aes-bios.bin is missing: build it with make -C nullbios rom/aes-bios.bin"; exit 2)
+	@test -f "$(CART)-p1.p1" || (echo "$(CART)-p1.p1 is missing"; exit 2)
+	$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
+	    +incdir+$(call to_win,$(NG_HVL_DIRECTORY)) $(call to_win,$(NG_HVL_DIRECTORY)/ng_cart_tb.sv)
+	mkdir -p $(BOOT_DIR) $(CART_DIR)
+	dd if=$(NGDEVKIT)/nullbios/rom/aes-bios.bin of=$(BOOT_DIR)/aes-bios.bin conv=swab status=none
+	$(PYTHON) $(NG_MKHEX) $(BOOT_DIR)/aes-bios.bin $(BOOT_DIR)/aes-bios.hex
+	dd if=$(CART)-p1.p1 of=$(CART_DIR)/p1.bin conv=swab status=none
+	$(PYTHON) $(NG_MKHEX) $(CART_DIR)/p1.bin $(CART_DIR)/p1.hex
+	for r in s1 m1 c1 c2 v1; do xxd -p -c1 $(CART)-$$r.$$r > $(CART_DIR)/$$r.hex; done
+	rm -f $(CART_DIR)/frame_*.ppm
+	set -o pipefail; $(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
+	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_ng_cart" \
+	    -do "run -all;" -voptargs=+acc -t ps ng_cart_tb \
+	    +SROM=$(BOOT_DIR)/aes-bios.hex +PROM=$(CART_DIR)/p1.hex +FIX=$(CART_DIR)/s1.hex \
+	    +MROM=$(CART_DIR)/m1.hex +C1=$(CART_DIR)/c1.hex +C2=$(CART_DIR)/c2.hex \
+	    +VROM=$(CART_DIR)/v1.hex +PPM=$(CART_DIR)/frame $(CART_ARGS) | tee $(IP_NAME)_ng_cart_vsim.log
+	! grep -aqE '\*\* (Fatal|Error)|FAIL' $(IP_NAME)_ng_cart_vsim.log
+	grep -aq '\[ng_cart_tb\] PASS' $(IP_NAME)_ng_cart_vsim.log
+
+examples_check:
+	@test -n "$(NGEX)" || (echo "usage: make examples_check NGDEVKIT=<dir> NGEX=<ngdevkit-examples tree, examples built>"; exit 2)
+	$(MAKE) cart_check CART=$(NGEX)/01-helloworld/build/rom/01_helloworld CART_ARGS="+MIN_FIX=500"
+	$(MAKE) cart_check CART=$(NGEX)/02-sprite/build/rom/02_sprite \
+	    CART_ARGS="+MIN_FIX=500 +MIN_SPR=1000 +JOY=08 +EXPECT_DX=1 +FRAMES=10"
+
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
 sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)
 	@mkdir -p sw/out
@@ -171,7 +209,7 @@ $(NG_VERILATOR_F): $(MAKEFILE_LIST)
 	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HVL_DIRECTORY)/ng_spr_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .questa.simulate.timestamp: $(NG_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check clean
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check cart_check examples_check clean
 
 help:
 	@echo "Targets:"
@@ -180,6 +218,8 @@ help:
 	@echo "  sw                   - Assemble the test ROMs into $(NG_SW_HEX)"
 	@echo "  fm_ref_check YMFM=<dir> - ng_fm and the FM model against ymfm, seeds FM_SEEDS"
 	@echo "  bios_boot_check NGDEVKIT=<dir> - ngdevkit's nullbios boots sw/ng_boot_cart.s (Questa)"
+	@echo "  cart_check NGDEVKIT=<dir> CART=<prefix> - nullbios boots a cartridge's ROMs; every pixel checked (Questa)"
+	@echo "  examples_check NGDEVKIT=<dir> NGEX=<dir> - cart_check on ngdevkit examples 01 and 02"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
