@@ -23,116 +23,31 @@ module axis_buffer
     output reg  [D-1:0] axis_out_data           // Buffered data
 );
     //-----------------------------------------------------------------------------------
-    // Local parameters
+    // One-entry pipeline register. axis_out_valid/axis_out_data are registered; the
+    // register takes a new beat (or empties) whenever it is empty or its beat is being
+    // accepted downstream this clock, so the stage runs at one beat per clock and a beat
+    // is held, unchanged, until axis_out_ready takes it. axis_out_valid never waits for
+    // axis_out_ready. axis_in_ready is combinational from axis_out_ready (this is not a
+    // skid buffer, so it does not cut the ready path).
+    //
+    // Until 2026-12-07 this was a two-register FSM that (1) only moved a beat to the
+    // output in a clock where axis_out_ready was already high, so a sink that waits for
+    // TVALID before raising TREADY deadlocked, and (2) cleared axis_out_valid on the next
+    // clock whether or not the beat had been accepted, losing it under back-pressure.
     //-----------------------------------------------------------------------------------
+    assign axis_in_ready = ~axis_out_valid | axis_out_ready;
 
-
-    //-----------------------------------------------------------------------------------
-    // Type definitions
-    //-----------------------------------------------------------------------------------
-    typedef enum int {
-        IDLE,
-        STORE
-    } state_t;
-
-    //-----------------------------------------------------------------------------------
-    // Local nets
-    //-----------------------------------------------------------------------------------
-    state_t state_r;
-    state_t state_c;
-
-    reg         axis_store_valid;
-    reg [D-1:0] axis_store_data;
-
-    //-----------------------------------------------------------------------------------
-    // Buffer storage
-    //-----------------------------------------------------------------------------------
-
-    //-----------------------------------------------------------------------------------
-    // Continuous Assignments and Combinational Logic
-    //-----------------------------------------------------------------------------------
-    // We can always accept data if we are not full or if we are ready to send out data.
-    assign axis_in_ready = ~axis_store_valid | (axis_out_ready & axis_store_valid);
-
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-    always @(posedge axis_clk or negedge axis_rst_n)
+    always @(posedge axis_clk or negedge axis_rst_n) begin
         if (~axis_rst_n) begin
-            // AXI Stream Store logic               //-----------------------
-            axis_store_valid <= 1'b0;
-            axis_store_data <= {D{1'b0}};
-            // AXI Stream Output                        //-----------------------
-            axis_out_valid <= 1'b0;                     // Clear output valid   
-            axis_out_data <= {D{1'b0}};                 // Clear output data
-            // State-Machine
-            state_r <= IDLE;
+            axis_out_valid <= 1'b0;
+            axis_out_data  <= {D{1'b0}};
         end
-        else begin
-            // Single-word buffer (original logic)
-            case(state_r)
-                IDLE: begin
-                    if (axis_in_valid & ~axis_store_valid & axis_in_ready) begin : AXIS_IN_to_STOR
-                        // AXI Stream Store logic           //---------------------------
-                        axis_store_valid <= 1'b1;           // Set store valid
-                        axis_store_data <= axis_in_data;    // Store incoming data
-                        // AXI Stream Output                //---------------------------
-                        axis_out_valid <= 1'b0;             // Clear output valid                        
-                        axis_out_data <= {D{1'b0}};         // Clear output data
-                        // State-Machine                    //---------------------------
-                        state_r <= STORE;                   // Set next state to STORE
-                    end : AXIS_IN_to_STOR                   //
-                    else begin                              // AXI Stream In is IDLE 
-                        // AXI Stream Store logic           //---------------------------
-                        axis_store_valid <= 1'b0;           // Set store valid
-                        axis_store_data <= axis_in_data;    // Store incoming data
-                        // AXI Stream Output                //---------------------------
-                        axis_out_valid <= 1'b0;             // Clear output valid                        
-                        axis_out_data <= {D{1'b0}};         // Clear output data
-                        // State-Machine                    //---------------------------
-                        state_r <= IDLE;                    // Stay in IDLE state
-                    end                                     //
-                end                                         // IDLE state
-                STORE: begin                                //
-                    // We have data coming in, we have data stored internally that we can send out.
-                    if      ( axis_in_valid &  axis_store_valid & axis_out_ready) begin : AXIS_IN_to_STORE_to_AXIS_OUT
-                        // AXI Stream Store logic           //---------------------------
-                        axis_store_data <= axis_in_data;    // Store incoming data
-                        axis_store_valid <= 1'b1;           // Set store valid
-                        // AXI Stream output                //---------------------------                        
-                        axis_out_data  <= axis_store_data;  // Set output data to the stored data
-                        axis_out_valid <= 1'b1;             // Set output valid
-                        state_r <= STORE;                   // Set next state to STORE
-                    end : AXIS_IN_to_STORE_to_AXIS_OUT      //                    
-                    // We do not have data coming in, but we have stored internally that we can send out.
-                    else if (~axis_in_valid &  axis_store_valid & axis_out_ready) begin : STORE_to_AXIS_OUT
-                        // AXI Stream Store logic           //---------------------------
-                        axis_store_data <= {D{1'b0}};       // Clear stored data
-                        axis_store_valid <= 1'b0;           // Clear store valid
-                        // AXI Stream Output                //---------------------------
-                        axis_out_data  <= axis_store_data;  // Set output data to the stored data
-                        axis_out_valid <= 1'b1;             // Set output valid
-                        // State-Machine                    //---------------------------
-                        state_r <= IDLE;                    // Set next state to IDLE
-                    end : STORE_to_AXIS_OUT                 //
-                end
-                default: begin                              // Default case to handle unexpected states
-                    // AXI Stream Store logic               //-------------------------
-                    axis_store_data <= {D{1'b0}};           // Clear stored data
-                    axis_store_valid <= 1'b0;               // Clear store valid
-                    // AXI Stream Output                    //-------------------------
-                    axis_out_data <= {D{1'b0}};             // Clear output data
-                    axis_out_valid <= 1'b0;                 // Clear output valid
-                    // State-Machine                        //------------------------
-                    state_r <= IDLE;                        // Reset state
-                end
-            endcase
+        else if (axis_in_ready) begin
+            axis_out_valid <= axis_in_valid;
+            if (axis_in_valid)
+                axis_out_data <= axis_in_data;
         end
-
-    //-----------------------------------------------------------------------------------
-    // Module instances
-    //-----------------------------------------------------------------------------------
-
+    end
 
 endmodule : axis_buffer
 `default_nettype wire

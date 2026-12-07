@@ -85,7 +85,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * ✅ [axim_vga](units/axim/axim_vga/README.md)
   * ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 * ✅ axis
-  * ✅ [axis_buffer](units/axis/axis_buffer/README.md)
+  * ✅ [axis_buffer](units/axis/axis_buffer/README.md) — rewritten as a one-entry pipeline register: the old FSM dropped a beat under back-pressure and deadlocked a sink that waits for TVALID (`BUG-074`, 2026-12-07; not yet simulated)
   * ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md) — honors TKEEP and reports BRESP/RRESP (`BUG-067`, closed 2026-11-30); passes in Verilator, xsim and Questa
   * ✅ [axis_to_fifo](units/axis/axis_to_fifo/README.md)
 

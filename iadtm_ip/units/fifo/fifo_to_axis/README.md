@@ -55,21 +55,13 @@ flowchart LR
     D -->|axis_tready| B
 ```
 
-### AXIS\_Buffer State Machine
+### AXIS\_Buffer Pipeline Register
 
-The `axis_buffer` sub-module implements a 2-state FSM for single-word pipeline buffering:
-
-```mermaid
-stateDiagram-v2
-    [*] --> IDLE : rst_n = 0
-
-    IDLE --> STORE : in_valid & in_ready\n& ~store_valid
-    IDLE --> IDLE : ~in_valid\n(no data)
-
-    STORE --> STORE : in_valid & out_ready\n(pipeline: accept new,\nsend stored)
-    STORE --> IDLE : ~in_valid & out_ready\n(drain stored word)
-    STORE --> STORE : ~out_ready\n(backpressure:\nhold stored data)
-```
+`axis_buffer` is a one-entry pipeline register: `axis_tvalid`/`axis_tdata` are registered,
+the register loads a new word whenever it is empty or its word is accepted downstream in
+the same clock, and a word on the output holds until `axis_tready` takes it. (Until
+2026-12-07 it was a two-state FSM that could lose a word under back-pressure and
+deadlock a sink that waits for `TVALID`; `BUG-074`.)
 
 ### Signal Timing
 
@@ -86,10 +78,10 @@ sequenceDiagram
     Buffer-->>Bridge: axis_in_ready = 1 (fifo_ready)
     Bridge->>FIFO: fifo_rena = 1
 
-    Note over Buffer: Stores D0 (IDLE→STORE)
+    Note over Buffer: Registers D0 at the next clock
 
-    Slave->>Buffer: axis_tready = 1
     Buffer->>Slave: axis_tvalid = 1, axis_tdata = D0
+    Slave->>Buffer: axis_tready = 1 (now or later; D0 holds)
 
     Note over Buffer: Handshake complete
 ```
@@ -99,8 +91,7 @@ sequenceDiagram
 ```mermaid
 graph TD
     A[fifo_to_axis] --> B[axis_buffer]
-    B --> B1["2-state FSM\n(IDLE / STORE)"]
-    B --> B2["Single-word\ndata register"]
+    B --> B1["One-entry pipeline register\n(valid + data)"]
 ```
 
 ## FIFO Read Enable Logic
@@ -114,7 +105,7 @@ fifo_rena = ~fifo_empty & fifo_ready
 Where `fifo_ready` is the `axis_in_ready` output of the `axis_buffer`:
 
 ```
-axis_in_ready = ~axis_store_valid | (axis_out_ready & axis_store_valid)
+axis_in_ready = ~axis_out_valid | axis_out_ready
 ```
 
 This ensures the FIFO is only read when:
@@ -213,7 +204,7 @@ The scoreboard maintains an internal SystemVerilog queue as a golden reference m
 
 ## Design Notes
 
-1. **AXIS\_Buffer Decoupling**: The `axis_tvalid` output is driven entirely by the `axis_buffer`. It does **not** depend on the current FIFO `empty` state. Once data enters the buffer, it remains valid until consumed by a downstream handshake — even if the FIFO becomes empty in the meantime.
+1. **AXIS\_Buffer Decoupling**: The `axis_tvalid` output is driven entirely by the `axis_buffer`. It does **not** depend on the current FIFO `empty` state. Once data enters the buffer, it remains valid until consumed by a downstream handshake — even if the FIFO becomes empty in the meantime. (This holds since the 2026-12-07 `axis_buffer` rewrite; before it, a stalled word was dropped, `BUG-074`.)
 
 2. **FIFO Interface Assumption**: The module assumes a **First-Word-Fall-Through (FWFT)** FIFO interface where `fifo_rdata` is valid whenever `fifo_empty = 0`, and asserting `fifo_rena` consumes the current word and advances the read pointer. If using a registered-output FIFO, an additional pipeline stage or read-ahead logic may be required.
 

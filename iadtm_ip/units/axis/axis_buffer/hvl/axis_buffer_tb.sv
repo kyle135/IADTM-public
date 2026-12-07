@@ -10,6 +10,13 @@
 //   T2: Back-pressure — assert out_ready=0, buffer fills, release and verify data.
 //   T3: Burst of 8 back-to-back beats, verify all values in order.
 //   T4: Alternating valid/stall — 4 beats with 2-cycle back-pressure each.
+//   T5: Sink stalls while a beat is on the output: the beat holds, unchanged, and
+//       in_ready is low while the register is full.
+//   T6: Sink that waits for out_valid before raising out_ready (AXI-Stream allows
+//       it): the beat must still arrive (no deadlock).
+//   T7: 600 beats with random source gaps and random sink back-pressure; every beat
+//       arrives once, in order, and out_valid/out_data hold while stalled.
+//   T8: Reset with a beat held: out_valid clears and the next beat is exact.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -17,7 +24,7 @@
 module axis_buffer_tb;
 
     localparam integer D              = 32;
-    localparam integer TIMEOUT_CYCLES = 2000;
+    localparam integer TIMEOUT_CYCLES = 20000;
 
     //-----------------------------------------------------------------------------------
     // DUT I/O
@@ -125,6 +132,9 @@ module axis_buffer_tb;
     // Stimulus
     //-----------------------------------------------------------------------------------
     reg [D-1:0] rd_val;
+    integer     t7_tx, t7_rx, t7_errors;
+    reg         t7_hold_valid = 1'b0;
+    reg [D-1:0] t7_hold_data;
 
     initial begin : STIMULUS
         $dumpfile("axis_buffer.vcd");
@@ -193,6 +203,99 @@ module axis_buffer_tb;
             check_eq("T4", cb.axis_out_data, 32'hBEEF_0000 | i);
             @(cb);
         end
+
+        // ------------------------------------------------------------------
+        // T5: Sink stalls while a beat is on the output
+        // ------------------------------------------------------------------
+        $display("--- T5: Hold under back-pressure ---");
+        axis_out_ready = 1'b0;
+        send(32'h5555_0001);
+        @(cb);
+        while (!cb.axis_out_valid) @(cb);
+        for (i = 0; i < 5; i = i + 1) begin
+            @(cb);
+            check_eq("T5_valid_held", {31'b0, cb.axis_out_valid}, 32'h1);
+            check_eq("T5_data_held",  cb.axis_out_data, 32'h5555_0001);
+            check_eq("T5_in_ready_low", {31'b0, cb.axis_in_ready}, 32'h0);
+        end
+        axis_out_ready = 1'b1;
+        @(cb);
+        @(cb);
+        check_eq("T5_drained", {31'b0, cb.axis_out_valid}, 32'h0);
+
+        // ------------------------------------------------------------------
+        // T6: Sink waits for out_valid before raising out_ready
+        // ------------------------------------------------------------------
+        $display("--- T6: Ready after valid ---");
+        axis_out_ready = 1'b0;
+        fork
+            send(32'h6666_0006);
+            begin
+                @(cb);
+                while (!cb.axis_out_valid) @(cb);
+                rd_val = cb.axis_out_data;
+                axis_out_ready = 1'b1;
+                @(cb);
+                axis_out_ready = 1'b0;
+            end
+        join
+        check_eq("T6", rd_val, 32'h6666_0006);
+        axis_out_ready = 1'b1;
+        @(cb);
+
+        // ------------------------------------------------------------------
+        // T7: Random gaps and back-pressure, in-order scoreboard
+        // ------------------------------------------------------------------
+        $display("--- T7: Random traffic ---");
+        t7_errors = 0;
+        t7_rx     = 0;
+        fork
+            begin : T7_SOURCE
+                for (t7_tx = 0; t7_tx < 600; t7_tx = t7_tx + 1) begin
+                    while ($urandom_range(0, 3) == 0) @(cb);   // random gaps
+                    send(32'h7000_0000 | t7_tx);
+                end
+            end
+            begin : T7_SINK
+                while (t7_rx < 600) begin
+                    axis_out_ready <= ($urandom_range(0, 2) != 0);
+                    @(cb);
+                    if (t7_hold_valid && !(cb.axis_out_valid && cb.axis_out_data == t7_hold_data)) begin
+                        t7_errors = t7_errors + 1;   // a stalled beat changed or vanished
+                    end
+                    t7_hold_valid = cb.axis_out_valid && !axis_out_ready;
+                    t7_hold_data  = cb.axis_out_data;
+                    if (cb.axis_out_valid && axis_out_ready) begin
+                        if (cb.axis_out_data !== (32'h7000_0000 | t7_rx))
+                            t7_errors = t7_errors + 1;
+                        t7_rx = t7_rx + 1;
+                    end
+                end
+            end
+        join
+        check_eq("T7_errors", t7_errors, 32'h0);
+        check_eq("T7_beats",  t7_rx, 32'd600);
+        axis_out_ready = 1'b1;
+        @(cb);
+
+        // ------------------------------------------------------------------
+        // T8: Reset with a beat held
+        // ------------------------------------------------------------------
+        $display("--- T8: Reset with a beat held ---");
+        axis_out_ready = 1'b0;
+        send(32'h8888_0008);
+        @(cb);
+        axis_rst_n = 1'b0;
+        repeat (2) @(cb);
+        check_eq("T8_valid_cleared", {31'b0, cb.axis_out_valid}, 32'h0);
+        axis_rst_n = 1'b1;
+        axis_out_ready = 1'b1;
+        @(cb);
+        send(32'h8888_0009);
+        @(cb);
+        while (!cb.axis_out_valid) @(cb);
+        check_eq("T8_next", cb.axis_out_data, 32'h8888_0009);
+        @(cb);
 
         // ------------------------------------------------------------------
         // Summary
