@@ -5,20 +5,27 @@
 
 ## Overview
 
-The `instruction_memory` module is the instruction-side memory controller for the mips32_1 CPU. It translates instruction fetch requests from the program counter into AHB-Lite bus transactions, handles pipeline stall/flush interactions, and provides a registered instruction hold register so fetched instructions survive downstream stalls.
+The `instruction_memory` module is the instruction-fetch unit of the mips32_1 CPU. It keeps a
+4-word (16-byte) line buffer: a fetch whose line is in the buffer is delivered in one cycle;
+a miss refills the whole line over AHB-Lite in four beats (NONSEQ, then SEQ), and words that
+have already arrived are delivered while the rest come in (early restart). With
+`LINE_PORT = 1` a cacheable miss is first looked up in an outside I-cache, which answers with
+the whole line the next cycle. The unit also holds its output through pipeline stalls,
+discards it on a flush, and avoids refills a branch is about to make useless.
 
 ## Features
 
 | Feature | Description |
 |---------|-------------|
-| **AHB-Lite 2-Phase Protocol** | Proper address phase → data phase FSM with HREADY wait-state support |
-| **HSEL Gating** | Bus select only asserted during active fetch requests (reduces switching power) |
-| **instruction Hold Register** | Latches fetched instruction — holds value during pipeline stalls |
-| **Flush Suppression** | In-flight fetches discarded when flush arrives mid-transaction |
-| **Qualified instructionValid** | Valid signal properly accounts for stall, flush, and FSM state |
-| **Word-Alignment Enforcement** | Forces `HADDR[1:0] = 00` regardless of PC input |
-| **Registered Outputs** | Pipeline outputs driven from flip-flops for timing closure |
-| **Read-Only** | `HWRITE` permanently tied to `0`; `HWDATA` tied to zero |
+| **Line buffer** | Four words, one line (`line_base_r`, `line_data_r`); a hit costs no bus traffic |
+| **4-beat refill** | NONSEQ + 3 SEQ word reads with HREADY wait states; HPROT[3] carries the cacheable attribute sampled for the line |
+| **Early restart** | During a refill, a fetch of a word already captured is delivered at once (never from HRDATA in its arrival beat, `BUG-028`) |
+| **Line port** | `LINE_PORT = 1`: `o_line_req`/`o_line_addr`/`o_line_cacheable` ask an I-cache; `i_line_hit`/`i_line_data` answer next cycle (`S_LOOK`) |
+| **Redirect / Defer** | No fetch in a taken-branch redirect cycle; a refill is held one cycle while ID's branch resolves, so a loop inside one line does not refill (FEAT-039) |
+| **Invalidate** | A CACHE I-invalidate or SYNCI drops the buffer; a refill in flight is poisoned and does not mark its line valid |
+| **Hold register** | The delivered instruction is held during stalls; a flush clears it |
+| **`pc_hold`** | Tells `program_counter` to hold the PC while a refill is in flight or the pipeline stalls |
+| **Read-only** | `HWRITE` tied to 0, `HSIZE` word, `HWDATA` zero |
 
 ## Parameters
 
@@ -26,6 +33,7 @@ The `instruction_memory` module is the instruction-side memory controller for th
 |-----------|---------|-------------|
 | `A` | 32 | Address bus width in bits |
 | `D` | 32 | Data bus width in bits (instruction width) |
+| `LINE_PORT` | 0 | 1: look a missing cacheable line up on the line port first |
 
 ## Port Description
 
@@ -33,174 +41,81 @@ The `instruction_memory` module is the instruction-side memory controller for th
 
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
-| `clk` | Input | 1 | Core clock |
-| `rst_n` | Input | 1 | Asynchronous reset, active-low |
-| `Stall` | Input | 1 | Hold current instruction, suppress new fetch |
-| `Flush` | Input | 1 | Discard in-flight fetch, invalidate output |
-| `program_counter` | Input | A | instruction address from PC unit |
+| `i_clk` | Input | 1 | Core clock |
+| `i_rst_n` | Input | 1 | Asynchronous reset, active-low |
+| `Stall` | Input | 1 | Hold the current instruction; start no fetch |
+| `Flush` | Input | 1 | Invalidate the output (an exception) |
+| `Invalidate` | Input | 1 | Drop the line buffer (one-cycle pulse) |
+| `Redirect` | Input | 1 | Taken branch or jump this cycle: the PC is on the wrong path |
+| `Defer` | Input | 1 | ID holds a branch or jump: hold a refill one cycle |
+| `program_counter` | Input | A | Physical fetch address (after the IMMU) |
+| `program_counter_cacheable` | Input | 1 | That address is cacheable (IMMU) |
 
 ### AHB-Lite Interface
 
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
-| `HSEL` | Output | 1 | Slave select (gated by fetch state) |
-| `HWRITE` | Output | 1 | Write enable (always 0 — read-only) |
-| `HTRANS` | Output | 2 | Transfer type (IDLE / NONSEQ) |
-| `HSIZE` | Output | 3 | Transfer size (always word = `3'b010`) |
-| `HPROT` | Output | 4 | Protection (instruction fetch, non-priv) |
-| `HADDR` | Output | A | Word-aligned fetch address |
-| `HWDATA` | Output | D | Write data (always 0) |
-| `HRDATA` | Input | D | Read data from instruction memory |
+| `HSEL` | Output | 1 | Asserted during refill address and data phases |
+| `HWRITE` | Output | 1 | Always 0 |
+| `HTRANS` | Output | 2 | NONSEQ for beat 0, SEQ for beats 1-3, IDLE otherwise |
+| `HSIZE` | Output | 3 | Always word (`3'b010`) |
+| `HPROT` | Output | 4 | `{cacheable, 3'b011}` (opcode fetch) |
+| `HADDR` | Output | A | Line base + beat × 4 |
+| `HWDATA` | Output | D | Always 0 |
+| `HRDATA` | Input | D | Read data |
 | `HREADY` | Input | 1 | Slave ready |
 
-### Pipeline Outputs
+### Pipeline Outputs and Line Port
 
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
-| `instructionValid` | Output | 1 | Fetched instruction is valid and ready |
+| `instructionValid` | Output | 1 | `instruction` holds a fetched word |
 | `instruction` | Output | D | The fetched instruction word |
+| `pc_hold` | Output | 1 | Hold the PC |
+| `o_line_req` | Output | 1 | Look up the line at `o_line_addr` this cycle |
+| `o_line_addr` | Output | A | Line address of the miss |
+| `o_line_cacheable` | Output | 1 | That fetch is cacheable |
+| `i_line_hit` | Input | 1 | Next cycle: the I-cache holds the line |
+| `i_line_data` | Input | 4×D | Its four words, word 0 low |
 
 ## Architecture
-
-```mermaid
-graph TD
-    subgraph CPU["CPU Pipeline"]
-        PC["program_counter<br/>(A-bit)"]
-        STALL_IN["Stall"]
-        FLUSH_IN["Flush"]
-    end
-
-    subgraph IFU["instruction_memory Module"]
-        DECODE["p_ahb_outputs<br/>HSEL / HTRANS /<br/>HADDR generation"]
-        FSM["p_fsm_next / p_fsm_state<br/>AHB 2-Phase FSM<br/>(S_IDLE→S_ADDR→S_DATA)"]
-        CAPTURE["p_capture<br/>Latch fetch addr +<br/>track flush_pending"]
-        HOLD["p_instr_hold<br/>instruction Hold<br/>Register"]
-        FLUSH_LOGIC["Flush Suppression<br/>(flush_pending_r)"]
-    end
-
-    subgraph OUTS["Pipeline Outputs"]
-        IVAL["instructionValid"]
-        INST["instruction<br/>(D-bit)"]
-    end
-
-    subgraph BUS["AHB-Lite Bus"]
-        HSEL2["HSEL"]
-        HTRANS2["HTRANS"]
-        HADDR2["HADDR"]
-        HRDATA2["HRDATA"]
-        HREADY2["HREADY"]
-    end
-
-    PC --> DECODE
-    STALL_IN --> FSM
-    FLUSH_IN --> FSM
-    FLUSH_IN --> FLUSH_LOGIC
-    FLUSH_IN --> HOLD
-
-    DECODE --> FSM
-    FSM --> CAPTURE
-    FSM --> DECODE
-    FSM --> HOLD
-    CAPTURE --> FLUSH_LOGIC
-
-    DECODE --> HSEL2
-    DECODE --> HTRANS2
-    DECODE --> HADDR2
-
-    HRDATA2 --> HOLD
-    HREADY2 --> FSM
-
-    FLUSH_LOGIC --> HOLD
-    HOLD --> IVAL
-    HOLD --> INST
-```
 
 ### FSM State Diagram
 
 ```mermaid
 stateDiagram-v2
     [*] --> S_IDLE
-
-    S_IDLE --> S_ADDR : ~Stall & ~Flush<br/>(start fetch)
-    S_IDLE --> S_IDLE : Stall | Flush<br/>(suppress fetch)
-
-    S_ADDR --> S_DATA : Always<br/>(address phase latched)
-
-    S_DATA --> S_IDLE : HREADY = 1<br/>(fetch complete)
-    S_DATA --> S_DATA : HREADY = 0<br/>(slave wait state)
+    S_IDLE --> S_LOOK : miss, LINE_PORT and cacheable
+    S_IDLE --> S_ADDR : miss (fetch requested, line not buffered, not deferred)
+    S_IDLE --> S_IDLE : hit, stall, flush or redirect
+    S_LOOK --> S_IDLE : i_line_hit (whole line loaded)
+    S_LOOK --> S_ADDR : no hit
+    S_ADDR --> S_DATA : HREADY (beat address accepted)
+    S_DATA --> S_ADDR : HREADY, beats 0-2 done
+    S_DATA --> S_IDLE : HREADY, beat 3 done (line valid unless poisoned)
+    S_DATA --> S_DATA : HREADY = 0 (wait state)
 ```
 
-### AHB-Lite Protocol Timing (Normal Fetch)
-
-```
-              ┌─ Address Phase ─┐┌── Data Phase ──┐
-     ________                    ____________________
-HSEL ________|████████████████████████████████████████|________
-     ________
-HTRANS______|  NONSEQ  |   IDLE  |      IDLE       |________
-     ________                    ____________________
-HADDR ______|   PC     |   ---   |       ---       |________
-                                          ________
-HREADY ──────────────────────────────────|        |──────────
-                                          ________
-InstrValid ______________________________|████████|__________
-```
-
-### Pipeline Interaction
-
-```mermaid
-flowchart TD
-    A[S_IDLE: Check Stall & Flush] --> B{Stall or Flush?}
-    B -->|Yes| A
-    B -->|No| C[S_ADDR: Present HADDR + HTRANS=NONSEQ]
-    C --> D[S_DATA: Wait for HREADY]
-    D --> E{HREADY?}
-    E -->|No| D
-    E -->|Yes| F{Flush pending?}
-    F -->|Yes| G[Discard HRDATA, InstrValid=0]
-    F -->|No| H[Latch HRDATA, InstrValid=1]
-    G --> A
-    H --> I{Stall?}
-    I -->|Yes| J[Hold instruction in register]
-    I -->|No| A
-    J --> I
-```
-
-### Flush Suppression State Machine
-
-```mermaid
-stateDiagram-v2
-    [*] --> NO_FLUSH
-    NO_FLUSH --> FLUSH_PENDING : Flush arrives during<br/>S_ADDR or S_DATA
-    NO_FLUSH --> NO_FLUSH : Normal fetch<br/>(no flush)
-
-    FLUSH_PENDING --> NO_FLUSH : Fetch completes<br/>(HRDATA discarded)
-    FLUSH_PENDING --> FLUSH_PENDING : Still in S_ADDR<br/>or S_DATA
-
-    state NO_FLUSH {
-        [*] --> Normal
-        Normal --> Capture : S_DATA + HREADY<br/>(latch instruction)
-    }
-
-    state FLUSH_PENDING {
-        [*] --> Suppress
-        Suppress --> Discard : S_DATA + HREADY<br/>(clear instr_valid)
-    }
-```
+A fetch is requested when there is no stall, flush or redirect. After a refill completes,
+the next cycle's line hit delivers the requested word (`pc_hold` kept the PC on it).
 
 ## Stall / Flush Behavior
 
 | Condition | Effect |
 |-----------|--------|
-| `Stall = 1` at S_IDLE | No new fetch issued; FSM stays in S_IDLE |
-| `Stall = 1` at S_DATA complete | instruction latched in hold register; `instructionValid` stays high |
-| `Flush = 1` at S_IDLE | No new fetch; held instruction invalidated |
-| `Flush = 1` during S_ADDR/S_DATA | `flush_pending_r` set; result discarded on completion |
-| Both Stall and Flush | Flush takes priority — instruction invalidated |
+| `Stall = 1` | No new fetch; `instruction`/`instructionValid` hold |
+| `Flush = 1` | Output invalidated; a refill in flight finishes filling its line, and the next fetch is for the new PC |
+| `Redirect = 1` | No fetch this cycle (the buffered line survives) |
+| `Invalidate = 1` | Line buffer dropped; a refill in flight does not mark its line valid |
+| No stall, no new word | `instructionValid` clears, so a word is never delivered twice |
 
 ## UVM Verification Environment
 
-A complete UVM testbench verifies all instruction_memory features using a dual-agent architecture.
+A UVM testbench verifies fetches through stalls, flushes and wait states with a dual-agent
+architecture; it ties `Invalidate`, `Redirect`, `Defer` and the line port off, so those paths
+are covered at the core level (`mips32_1_refill_tb`, `mips32_1_branch_tb`, the `mips32_1x4`
+I-cache benches). `make verilator_phase_smoke` runs `hvl/instruction_memory_phase_tb.sv`, a
+directed check without UVM.
 
 ### Testbench Architecture
 
@@ -261,7 +176,7 @@ graph TD
 | **ScoreBoard** | `hvl/score_board/src/instruction_memory_score_board.svh` | Reference instruction memory, fetch verification, AHB protocol checks, coverage |
 | **Environment** | `hvl/environment/src/instruction_memory_environment.svh` | Instantiates agents and scoreboard, connects analysis ports |
 | **Sequences** | `hvl/sequence/src/instruction_memory_sequence.svh` | 5 sequence classes (directed, stall, flush, wait-state, random) |
-| **Test** | `hvl/test/src/instruction_memory_test.svh` | 5-phase test exercising all DUT features |
+| **Test** | `hvl/test/src/instruction_memory_test.svh` | 5-phase test |
 | **Package** | `hvl/instruction_memory_hdl_pkg.sv` | UVM package with all includes in dependency order |
 | **TB Top** | `hvl/instruction_memory_tb.sv` | Top-level module: clock/reset, DUT, config_db, `run_test` |
 
@@ -300,7 +215,7 @@ graph TD
 
     AHB_ITEM["AHB Seq Item<br/>from AHB Monitor"]
 
-    AHB_ITEM --> PROTO_CHK["Protocol Checks:<br/>HSEL=1, HTRANS=NONSEQ,<br/>HWRITE=0, HSIZE=word,<br/>HADDR word-aligned"]
+    AHB_ITEM --> PROTO_CHK["Protocol Checks:<br/>HSEL=1, HTRANS=NONSEQ/SEQ,<br/>HWRITE=0, HSIZE=word,<br/>HADDR word-aligned"]
     AHB_ITEM --> REF_STORE["Store address→instruction<br/>in ref_instr_mem"]
 
     PROTO_CHK --> PASS_FAIL
@@ -321,88 +236,30 @@ The scoreboard collects functional coverage across:
 | `cx_stall_valid` | cross | Stall × instructionValid cross coverage |
 | `cx_flush_valid` | cross | Flush × instructionValid cross coverage |
 
-## Differences from Previous Version
-
-| Aspect | Before (Rev 0) | After (Rev 1) |
-|--------|----------------|---------------|
-| **Protocol** | Purely combinational | AHB-Lite 2-phase FSM (S_IDLE → S_ADDR → S_DATA) |
-| **HSEL** | Always `1'b1` | Gated — only during active fetch |
-| **HTRANS** | Combinational ternary | FSM-driven; NONSEQ in S_IDLE→S_ADDR only |
-| **instruction output** | `assign instruction = HRDATA` | Registered hold register (`instr_r`) |
-| **instructionValid** | `assign instructionValid = HREADY` | Qualified by FSM state, flush, stall |
-| **Stall handling** | HTRANS → IDLE (but instruction lost) | Hold register preserves instruction during stall |
-| **Flush handling** | HTRANS → IDLE (in-flight not cancelled) | `flush_pending_r` tracks and discards in-flight fetch |
-| **Address alignment** | Raw PC passed through | `{PC[A-1:2], 2'b00}` enforces word alignment |
-| **HPROT comment** | "Data Access" (misleading) | instruction fetch (corrected documentation) |
-| **Port typo** | "Reqeuster" | "Requester" |
-
 ## File Structure
 
 ```
 instruction_memory/
-├── README.md                                       # This file
+├── README.md
+├── Makefile
 ├── hdl/
-│   └── instruction_memory.sv                        # RTL source
+│   └── instruction_memory.sv
 ├── hvl/
-│   ├── instruction_memory_hdl_pkg.sv                 # UVM package (all includes)
-│   ├── instruction_memory_tb.sv                 # Top-level testbench
-│   ├── Agent/
-│   │   └── src/
-│   │       ├── instruction_memory_cpu_agent.svh       # CPU agent (active)
-│   │       └── instruction_memory_ahb_agent.svh       # AHB agent (reactive)
-│   ├── Config/
-│   │   └── src/
-│   │       └── instruction_memory_config.svh         # Configuration object
-│   ├── Driver/
-│   │   └── src/
-│   │       ├── instruction_memory_cpu_driver.svh      # CPU-side driver
-│   │       └── instruction_memory_ahb_driver.svh      # AHB slave driver
-│   ├── Environment/
-│   │   └── src/
-│   │       └── instruction_memory_environment.svh    # UVM environment
-│   ├── Interface/
-│   │   └── src/
-│   │       └── instruction_memory_interface.sv       # SV interface
-│   ├── Monitor/
-│   │   └── src/
-│   │       ├── instruction_memory_cpu_monitor.svh     # CPU-side monitor
-│   │       └── instruction_memory_ahb_monitor.svh     # AHB-side monitor
-│   ├── ScoreBoard/
-│   │   └── src/
-│   │       └── instruction_memory_score_board.svh     # Scoreboard + coverage
-│   ├── Sequence/
-│   │   └── src/
-│   │       └── instruction_memory_sequence.svh       # All sequences
-│   ├── SequenceItems/
-│   │   └── src/
-│   │       ├── instruction_memory_cpu_sequence_item.svh # CPU transaction item
-│   │       └── instruction_memory_ahb_sequence_item.svh # AHB transaction item
-│   └── Test/
-│       └── src/
-│           └── instruction_memory_test.svh           # UVM test
-└── inc/                                            # Include files (if needed)
+│   ├── instruction_memory_hdl_pkg.sv       # UVM package
+│   ├── instruction_memory_tb.sv            # UVM testbench top
+│   ├── instruction_memory_phase_tb.sv      # Directed smoke (make verilator_phase_smoke)
+│   ├── agent/ config/ driver/ environment/ interface/ monitor/
+│   └── score_board/ sequence/ sequence_items/ test/
+└── inc/
+    └── instruction_memory_filelist.mk
 ```
-
-## Dependencies
-
-None — the instruction_memory module is self-contained. It interfaces with:
-- **program_counter** (upstream) — provides fetch address
-- **instruction_decoder** (downstream) — consumes `instruction` and `instructionValid`
-- **External AHB-Lite instruction memory** — provides `HRDATA` and `HREADY`
 
 ## Integration Notes
 
 The module is instantiated in `mips32_1.sv` as `u_instruction_memory` with:
-- `Stall` driven by `if_stall` (from instruction_decoder back-pressure)
-- `Flush` driven by `if_flush` (from branch/jump resolution)
-- `program_counter` driven by `if_program_counter` (from program_counter unit)
-- AHB signals mapped to `i_HSEL`, `i_HWRITE`, `i_HTRANS`, etc.
+- `Stall` = `if_stall` and `Flush` = `if_flush` (an exception)
+- `Invalidate` = `o_icache_invalidate`; `Redirect` and `Defer` from the delay-slot logic
+- `program_counter` = the IMMU's physical PC, `program_counter_cacheable` its attribute
+- `pc_hold` to `program_counter`'s `stall`
+- AHB signals mapped to `i_HSEL`, `i_HWRITE`, `i_HTRANS`, etc.; the line port to `o_iline_*`/`i_iline_*`
 - Outputs `if_instruction` and `if_instruction_valid` feed the instruction_decoder
-
-## Improvement History
-
-**Rev 0** (Original): Purely combinational pass-through. `HSEL` always asserted. `HTRANS` driven by ternary. Direct `HRDATA` → `instruction` wire. No stall hold, no flush suppression, no protocol compliance.
-
-**Rev 1**: Full rewrite with AHB-Lite 2-phase FSM, HSEL gating, instruction hold register, flush suppression with `flush_pending_r`, word-alignment enforcement, qualified `instructionValid`.
-
-**Rev 2** (Current): Added complete UVM verification environment with dual-agent architecture (active CPU pipeline agent + reactive AHB slave), reference instruction memory scoreboard, functional coverage, and five directed/random test sequences covering sequential fetch, stall hold, flush suppression, AHB wait states, and random stress.

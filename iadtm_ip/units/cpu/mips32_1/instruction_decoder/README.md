@@ -172,7 +172,7 @@ flowchart LR
     end
 
     subgraph branchDecode["branch Decode → id_branch"]
-        B_DEC["BEQ | BNE | BLEZ | BGTZ |\nREGIMM | BEQL | BNEL |\nBLEZL | BGTZL"]
+        B_DEC["BEQ | BNE | BLEZ | BGTZ |\nREGIMM rt=x00xx | BEQL | BNEL |\nBLEZL | BGTZL"]
     end
 
     subgraph zeroDecode["zero Detect → id_zero"]
@@ -269,18 +269,18 @@ flowchart TD
 
     HVL --> PKG[instruction_decoder_hvl_pkg.sv]
     HVL --> TB[instruction_decoder_tb.sv]
-    HVL --> AGT_D[Agent/src/]
-    HVL --> CFG_D[Config/src/]
-    HVL --> DRV_D[Driver/src/]
-    HVL --> ENV_D[Environment/src/]
-    HVL --> INTF_D[Interface/src/]
-    HVL --> MON_D[Monitor/src/]
-    HVL --> PRE_D[Predictor/src/]
-    HVL --> SBD_D[ScoreBoard/src/]
-    HVL --> SEQ_D[Sequence/src/]
-    HVL --> SI_D[SequenceItems/src/]
-    HVL --> SQR_D[Sequencer/src/]
-    HVL --> TST_D[Test/src/]
+    HVL --> AGT_D[agent/src/]
+    HVL --> CFG_D[config/src/]
+    HVL --> DRV_D[driver/src/]
+    HVL --> ENV_D[environment/src/]
+    HVL --> INTF_D[interface/src/]
+    HVL --> MON_D[monitor/src/]
+    HVL --> PRE_D[predictor/src/]
+    HVL --> SBD_D[score_board/src/]
+    HVL --> SEQ_D[sequence/src/]
+    HVL --> SI_D[sequence_items/src/]
+    HVL --> SQR_D[sequencer/src/]
+    HVL --> TST_D[test/src/]
 
     AGT_D --> AGT_F[instruction_decoder_agent.svh]
     CFG_D --> CFG_F[instruction_decoder_config.svh]

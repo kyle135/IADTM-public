@@ -5,227 +5,119 @@
 
 ## Overview
 
-The **program_counter** module is a synchronous register that holds the current PC value and computes the next program counter each cycle. It is instantiated as a sub-module within the **registers** module (see [../registers/README.md](../registers/README.md)), which forms the ID/RD pipeline stage of the mips32_1 CPU.
+The **program_counter** module holds the fetch PC and chooses the next one. It is
+instantiated in `mips32_1` (`u_program_counter`). It also computes the target of the branch
+or jump currently in the RD stage (`branch_target`); the top-level delay-slot FSM decides
+when to take it and feeds it back as `redirect_target` with `redirect_fire`.
 
-### Next PC Modes
+### Next PC
 
-| Mode | Condition | Next PC |
-|------|-----------|---------|
-| Sequential | No branch/jump | `PC + 4` |
-| branch Taken | `branch && zero` | `PC + 4 + sign_extend(imm16) << 2` |
-| jump (J) | `jump && opcode == J_OP` | `{PC[31:28], target26, 2'b00}` |
-| jump and Link (JAL) | `jump && opcode == JAL_OP` | `{PC[31:28], target26, 2'b00}` |
+| Priority | Condition | Next PC |
+|----------|-----------|---------|
+| 1 | `exception_taken` | `exception_vector` (CP0: exception vector, EPC or ErrorEPC) |
+| 2 | `redirect_fire` | `redirect_target` (a taken branch or jump) |
+| 3 | `!stall` | `PC + 4` |
+| — | `stall` | `PC` (held) |
 
-Reset vector: `0x1FC00000` (standard MIPS boot vector).
+Priorities 1 and 2 load the PC even while `stall` is high: the fetch in flight is for a
+wrong-path address and its line simply finishes filling before the new PC is fetched.
+
+Reset value: `0xBFC00000`, the MIPS boot vector in kseg1 (physical `0x1FC00000`).
+
+### Branch and Jump Target
+
+The PC runs ahead of the RD stage, so targets are relative to the fetch PC that travelled
+with the instruction (`branch_pc`, its address + 4), not to the current PC:
+
+| Instruction in RD | `branch_target` |
+|-------------------|-----------------|
+| Branch (`jump` = 0) | `branch_pc + (sign_extend(instruction[15:0]) << 2)` |
+| J, JAL | `{branch_pc[31:28], instruction[25:0], 2'b00}` |
+| JR, JALR | `jump_target` (the forwarded GPR[rs]) |
 
 ## Block Diagram
 
 ```mermaid
-block-beta
-    columns 3
+flowchart LR
+    PC["program_counter\n(register)"]
+    ADD4["+4"]
+    MUX{"next PC"}
+    TGT["branch target\n(branch_pc, instruction,\njump_target)"]
 
-    block:inputs:1
-        columns 1
-        clk2["clk"]
-        rst_n2["rst_n"]
-        instruction["instruction[A-1:0]"]
-        zero["zero"]
-        jump["jump"]
-        branch["branch"]
-    end
-
-    PC["program_counter\n(Next PC Logic)"]:1
-
-    block:outputs:1
-        columns 1
-        program_counter["program_counter[A-1:0]"]
-    end
-
-    inputs --> PC --> outputs
+    PC --> ADD4 --> |"else"| MUX
+    EXC["exception_vector"] --> |"exception_taken"| MUX
+    RT["redirect_target"] --> |"redirect_fire"| MUX
+    MUX --> |"!stall or redirect"| PC
+    TGT --> BT["branch_target"]
 ```
 
 ## Parameters
 
-| Parameter | Default | Description                        |
-|-----------|---------|------------------------------------|
-| `A`       | 32      | Address width in bits              |
+| Parameter | Default | Description           |
+|-----------|---------|-----------------------|
+| `A`       | 32      | Address width in bits |
 
 ## Port Map
 
-| Port             | Direction | Width | Description                                   |
-|------------------|-----------|-------|-----------------------------------------------|
-| `clk`            | Input     | 1     | Core clock                                    |
-| `rst_n`           | Input     | 1     | Active-low asynchronous reset                 |
-| `instruction`    | Input     | A     | Current instruction word                      |
-| `zero`           | Input     | 1     | alu zero flag (branch taken condition)        |
-| `jump`           | Input     | 1     | jump instruction flag                         |
-| `branch`         | Input     | 1     | branch instruction flag                       |
-| `program_counter` | Output    | A     | Current program counter value (registered)    |
-
-## Functional Description
-
-### Next PC State Machine
-
-```mermaid
-stateDiagram-v2
-    [*] --> Reset
-    Reset --> Sequential : rst_n rises
-
-    state Reset {
-        [*] --> BootVector
-        BootVector : PC = 0x1FC00000
-    }
-
-    state Sequential {
-        [*] --> Increment
-        Increment : next_pc = PC + 4
-    }
-
-    Sequential --> branchTaken : branch && zero
-    Sequential --> jump_target : jump && (J_OP || JAL_OP)
-    Sequential --> Sequential : else
-
-    state branchTaken {
-        [*] --> Computebranch
-        Computebranch : offset = sign_ext(imm16) << 2
-        Computebranch : next_pc = PC + 4 + offset
-    }
-
-    state jump_target {
-        [*] --> Computejump
-        Computejump : next_pc = {PC[31:28], target26, 2'b00}
-    }
-
-    branchTaken --> Sequential
-    jump_target --> Sequential
-```
-
-### Combinational Datapath
-
-```mermaid
-flowchart LR
-    PC["program_counter\n(Register)"]
-    ADD4["+4"]
-    SE["Sign Extend\ninstruction[15:0]"]
-    SHL2A["<< 2"]
-    ADDB["+"]
-    MUX{"Next PC\nMux"}
-    JT["jump Target\n{PC[31:28],\nInstr[25:0],\n2'b00}"]
-
-    PC --> ADD4
-    PC --> JT
-    ADD4 --> ADDB
-    SE --> SHL2A --> ADDB
-    ADDB --> |"branch & zero"| MUX
-    JT --> |"jump & (J or JAL)"| MUX
-    ADD4 --> |"else"| MUX
-    MUX --> |"next_pc"| PC
-```
+| Port               | Direction | Width | Description |
+|--------------------|-----------|-------|-------------|
+| `i_clk`            | Input     | 1     | Core clock |
+| `i_rst_n`          | Input     | 1     | Active-low asynchronous reset |
+| `instruction`      | Input     | A     | RD-stage instruction (branch offset, jump target field) |
+| `branch_pc`        | Input     | A     | Fetch PC that accompanies the RD-stage instruction |
+| `jump`             | Input     | 1     | RD-stage instruction is a jump |
+| `redirect_fire`    | Input     | 1     | Load `redirect_target` (overrides `stall`) |
+| `redirect_target`  | Input     | A     | Taken branch or jump target |
+| `jump_target`      | Input     | A     | JR/JALR target (forwarded GPR[rs]) |
+| `stall`            | Input     | 1     | Hold the PC (fetch in flight or downstream stall) |
+| `exception_taken`  | Input     | 1     | CP0 redirects the PC this cycle |
+| `exception_vector` | Input     | A     | Exception vector, EPC or ErrorEPC |
+| `branch_target`    | Output    | A     | Target of the RD-stage branch or jump |
+| `program_counter`  | Output    | A     | Current PC (registered) |
 
 ## UVM Verification Environment
-
-### Testbench Architecture
 
 ```mermaid
 flowchart TD
     subgraph TB["program_counter_tb"]
-        CLK["Clock Gen\n(10ns period)"]
-        RST["Reset Gen"]
-        DUT_I["program_counter\n(DUT)"]
+        DUT_I["program_counter (DUT)"]
         INTF["program_counter_interface"]
     end
-
     subgraph UVM["UVM Environment"]
-        TEST["program_counter_test"]
-        ENV["program_counter_environment"]
-
-        subgraph Agent["program_counter_agent"]
-            SQR["Sequencer"]
-            DRV["Driver"]
-            MON["Monitor"]
-        end
-
         SEQ["program_counter_sequence"]
-        PRE["program_counter_predictor\n(Stateful Golden Model)"]
+        SQR["Sequencer"] --> DRV["Driver"]
+        MON["Monitor"]
+        PRE["program_counter_predictor"]
         SBD["program_counter_score_board"]
     end
-
-    SEQ --> SQR --> DRV
-    DRV --> |"drive_inputs"| INTF
-    INTF --> DUT_I
-    MON --> |"capture_inputs\n(drv_ap)"| PRE
-    MON --> |"capture_outputs\n(mon_ap)"| SBD
-    PRE --> |"expected_port"| SBD
-    CLK --> INTF
-    RST --> INTF
+    SEQ --> SQR
+    DRV --> INTF --> DUT_I
+    MON --> |"inputs"| PRE
+    MON --> |"outputs"| SBD
+    PRE --> |"expected"| SBD
 ```
 
-### Predictor — Stateful Golden Model
-
-Unlike combinational predictors, the **program_counter_predictor** maintains internal state (`expected_pc`) that mirrors the DUT's registered program counter. Each time it receives an input transaction, it:
-
-1. Computes `next_pc` from `expected_pc` and the input signals (same logic as RTL)
-2. Emits an expected item with `pc_out = next_pc`
-3. Updates `expected_pc = next_pc` for the next cycle
-
-### Sequence Categories
+The predictor applies the priority table above to each input transaction and computes
+`branch_target` the same way, so the scoreboard checks both outputs every cycle.
 
 | Sequence File | Description |
 |---------------|-------------|
-| `program_counter_sequence_sequential.svh` | PC+4 sequential increments; verifies no-branch/no-jump path |
-| `program_counter_sequence_branch.svh` | branch taken (forward/backward offsets, edge cases) |
-| `program_counter_sequence_jump.svh` | J and JAL jump instructions with various targets |
-| `program_counter_sequence_random.svh` | Fully random stimulus across all paths |
-
-## Bug Fixes Applied
-
-### program_counter.sv
-
-| # | Bug | Fix |
-|---|-----|-----|
-| 1 | Hardcoded `32'h00000004` increment — width mismatch if `A≠32` | Replaced with `localparam PC_INCREMENT = {{(A-3){1'b0}}, 3'b100}` |
-| 2 | Hardcoded `{16{instruction[15]}}` sign extension — wrong if `A≠32` | Changed to `{{(A-16){instruction[15]}}, instruction[15:0]}` |
-| 3 | Hardcoded `program_counter[31:28]` bit select — wrong if `A≠32` | Changed to `program_counter[A-1:A-4]` |
-| 4 | Hardcoded `32'h1FC00000` reset vector — wrong width if `A≠32` | Replaced with `localparam RESET_VECTOR = 'h1FC00000` |
-| 5 | Redundant J/JAL cases with identical logic; missing precedence parens | Combined into single `else if` with explicit `&&` and `\|\|` |
+| `program_counter_sequence_sequential.svh` | PC + 4, the stall hold, redirects with and without a stall, and exceptions over redirects and stalls |
+| `program_counter_sequence_branch.svh` | Branch targets: zero, forward, backward, extreme and wrapping offsets |
+| `program_counter_sequence_jump.svh` | J/JAL targets and JR/JALR `jump_target` |
+| `program_counter_sequence_random.svh` | Random stimulus |
 
 ## Directory Structure
 
 ```
 program_counter/
 ├── hdl/
-│   └── program_counter.sv              # Program counter RTL
+│   └── program_counter.sv
 ├── hvl/
-│   ├── program_counter_hvl_pkg.sv      # UVM HVL package
-│   ├── program_counter_tb.sv           # Testbench top module
-│   ├── Agent/src/
-│   │   └── program_counter_agent.svh
-│   ├── Config/src/
-│   │   └── program_counter_config.svh
-│   ├── Driver/src/
-│   │   └── program_counter_driver.svh
-│   ├── Environment/src/
-│   │   └── program_counter_environment.svh
-│   ├── Interface/src/
-│   │   └── program_counter_interface.sv
-│   ├── Monitor/src/
-│   │   └── program_counter_monitor.svh
-│   ├── Predictor/src/
-│   │   └── program_counter_predictor.svh
-│   ├── ScoreBoard/src/
-│   │   └── program_counter_score_board.svh
-│   ├── Sequence/src/
-│   │   ├── program_counter_sequence.svh
-│   │   ├── program_counter_sequence_branch.svh
-│   │   ├── program_counter_sequence_jump.svh
-│   │   ├── program_counter_sequence_random.svh
-│   │   └── program_counter_sequence_sequential.svh
-│   ├── SequenceItems/src/
-│   │   └── program_counter_sequence_item.svh
-│   ├── Sequencer/src/
-│   │   └── program_counter_sequencer.svh
-│   └── Test/src/
-│       └── program_counter_test.svh
+│   ├── program_counter_hvl_pkg.sv
+│   ├── program_counter_tb.sv
+│   ├── agent/ config/ driver/ environment/ interface/ monitor/
+│   ├── predictor/ score_board/ sequence/ sequence_items/ sequencer/ test/
 ├── inc/
 │   └── program_counter_filelist.mk
 └── README.md

@@ -23,15 +23,20 @@ Without CP0, a CPU can execute basic arithmetic and memory operations, but canno
 Current RTL (`hdl/coprocessor_0.sv`) is a **MIPS32r2-addressed sparse register file** with TLB-management outputs and per-core identity:
 
 - 8-bit `{rd[4:0], sel[2:0]}` composite address (`cp0_addr`) per MIPS32r2 §6.1.
-- Sparse named-field register file containing the architecturally distinct slots actually used by the core: Index, Random, EntryLo0, Wired, Count, EntryHi, Compare, Status, IntCtl, Cause, EPC, EBase, ErrorEPC, and the performance counters PerfCtl0/PerfCnt0/PerfCtl1/PerfCnt1 at `{25, 0..3}` (FEAT-026; events on input `perf_event[7:0]`, Cause.PCI merged into IP7). PRId `{15, 0}`, Config `{16, 0}` and Config1 `{16, 1}` identify the core (FEAT-044): PRId is the `PRID` parameter (default `0x00490101`); Config reads `0x80000083` at reset (M, MT = TLB, little-endian, Release 1) and only its K0 field is writable, with K0 = 2 making kseg0 uncached through output `o_kseg0_cacheable`; Config1 is read-only, with MMUSize-1 = N-1, the cache fields from parameters `ICACHE_CFG`/`DCACHE_CFG` (default none), PC = 1 and FP = `FPU`. Unimplemented `{rd, sel}` pairs read as zero and silently absorb writes (PRA §6.1).
-- `CORE_ID` parameter wired to the read-only `EBase[CPUNum]` field; `mips32_1x2` overrides it per core (0..3) so SMP boot code can identify which physical core it runs on.
+- Sparse named-field register file containing the architecturally distinct slots actually used by the core: Index, Random, EntryLo0, Wired, BadVAddr, Count, EntryHi, Compare, Status, IntCtl, Cause, EPC, EBase, ErrorEPC, and the performance counters PerfCtl0/PerfCnt0/PerfCtl1/PerfCnt1 at `{25, 0..3}` (FEAT-026; events on input `perf_event[7:0]`, Cause.PCI merged into IP7). PRId `{15, 0}`, Config `{16, 0}` and Config1 `{16, 1}` identify the core (FEAT-044): PRId is the `PRID` parameter (default `0x00490101`); Config reads `0x80000083` at reset (M, MT = TLB, little-endian, Release 1) and only its K0 field is writable, with K0 = 2 making kseg0 uncached through output `o_kseg0_cacheable`; Config1 is read-only, with MMUSize-1 = N-1, the cache fields from parameters `ICACHE_CFG`/`DCACHE_CFG` (default none), PC = 1, C2 = `COP2` and FP = `FPU`. Unimplemented `{rd, sel}` pairs read as zero and silently absorb writes (PRA §6.1).
+- `CORE_ID` parameter wired to the read-only `EBase[CPUNum]` field; `mips32_1x2` and `mips32_1x4` set it per core (0..3) so SMP boot code can identify which physical core it runs on.
 - Optional `PIPELINED_READ` mode registers the sparse read mux using `cp0_raddr` from the preceding pipeline stage; `mips32_1` enables it so MFC0 data is aligned with the instruction entering EX. Same-edge MTC0, TLBR, TLBP, Count, and Random updates are forwarded into the read result.
 - TLB management outputs (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`, `tlb_asid`) drive the `u_immu`/`u_dmmu` instances in response to `TLBWI` (uses `Index`) and `TLBWR` (uses `Random`, then HW-decrements).
-- Reset behavior: `Random[13:8] = N-1`, `Status[BEV] = 1` (boot vectors in `BFC0_xxxx`), all other architectural state cleared.
+- Reset behavior: `Random[13:8] = N-1`, `Status.BEV = 1` (boot vectors in `BFC0_xxxx`), `Status.ERL = 1` (kuseg unmapped, ERET returns to ErrorEPC), `Config.K0 = 3`, all other architectural state cleared.
 - Always-ready response (`cp0_ready = 1`) and always-usable indicator (`cp0_usable = 1`).
 - Privilege outputs for the core's decode and MMUs (BUG-055): `o_user_mode` (Status.KSU = user with EXL and ERL clear; supervisor mode is not implemented, so KSU = 01 is kernel) and `o_status_cu` (Status.CU2, CU1, CU0; CU2 since the CP2 port, parameter `COP2` sets Config1.C2). `mips32_1` raises Coprocessor Unusable from them, and input `exc_ce` writes Cause.CE on every exception entry (the coprocessor for a Coprocessor Unusable, 0 otherwise).
 
-What's still missing from Stage A is the architectural **semantics** of Status/Cause/EPC: the registers store and read back, but no exception event drives them, and no `ERET` exists yet. The completion roadmap (steps 1–5 below) tracks that work.
+- Exception entry (`exception_req`, highest priority, overriding a same-cycle MTC0): Cause.ExcCode, Cause.CE, BadVAddr when `exc_bad_vaddr_we`, Status.EXL ← 1; EPC and Cause.BD only when EXL was clear. `exception_vector` is the refill (0x000, a TLB miss with EXL clear), vectored-interrupt (0x200 with Cause.IV) or general (0x180) offset from `0xBFC0_0200` (BEV) or EBase.
+- `ERET` (`eret_req`): clears ERL and returns to ErrorEPC while ERL is set, otherwise clears EXL and returns to EPC.
+- Interrupts: `interrupt_pending` = IE and not EXL or ERL and an unmasked Cause.IP bit; IP[7:2] are `hw_irq` live, with the timer (Count == Compare sets Cause.TI, an MTC0 to Compare clears it) and the counter overflow (Cause.PCI) merged into IP7.
+- Status.FR is writable only with `FPU = 1` (`o_status_fr` selects CP1's FPR mode).
+
+The bench `hvl/coprocessor_0_interrupt_tb.sv` checks the interrupt logic, the pipelined read forwarding (MTC0, TLBR, TLBP), Config/PRId and the privilege outputs.
 
 ---
 
@@ -73,9 +78,11 @@ For this core, implement in stages.
 1. `Count`   (index 9)
 2. `Compare` (index 11)
 
-### Stage C (memory management path, optional for now)
+### Stage C (memory management path)
 
-1. `EntryHi/EntryLo/PageMask/Wired/Random/Index`
+1. `EntryHi/EntryLo0/Wired/Random/Index` (implemented, in the R3000 single-page layout; no `PageMask` or `EntryLo1`)
+
+All three stages are implemented.
 
 The package file `hdl/coprocessor_0_hdl_pkg.sv` now includes a broader CP0 index map and selected bitfield constants for `Status/Cause`.
 
@@ -122,11 +129,14 @@ $$
 
 Then redirect fetch to exception vector determined by `Status.BEV` and vector policy.
 
-On `eret`:
+On `eret` (Status.ERL takes precedence; it is set at reset):
 
 $$
-\text{Status.EXL} \leftarrow 0, \quad PC \leftarrow \text{EPC}
+\text{if ERL: } \text{Status.ERL} \leftarrow 0,\; PC \leftarrow \text{ErrorEPC} \qquad \text{else: } \text{Status.EXL} \leftarrow 0,\; PC \leftarrow \text{EPC}
 $$
+
+EPC and Cause.BD are written only when EXL was clear, so a nested exception keeps the first
+return address.
 
 ---
 
@@ -177,29 +187,26 @@ This keeps correctness and verification tractable.
 
 ## 10. Integration Notes for `mips32_1`
 
-The main core already has CP0 datapath plumbing for `MFC0/MTC0`.
+`mips32_1` drives CP0 from its EX stage and consumes these outputs:
 
-To complete system behavior, integrate these control signals from CP0 into core control:
-
-- `exception_taken`
-- `eret_taken`
-- `cp0_epc_value`
-- `global_interrupt_enable`
-- optional: decoded interrupt pending output
-
-PC redirection and pipeline flush policy should consume those signals.
+- `exception_taken` / `exception_vector`: redirect the PC (exception vector, EPC or ErrorEPC) and flush IF to EX
+- `interrupt_pending`: raises the interrupt in the EX-stage priority encoder
+- `cp0_rdata` (pipelined): MFC0 data
+- `tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`, `tlb_asid`: both MMUs
+- `o_status_erl`, `o_kseg0_cacheable`, `o_user_mode`: both MMUs
+- `o_status_cu`, `o_user_mode`: Coprocessor Unusable decode; `o_status_fr`: CP1
 
 ---
 
 ## 11. Learning-Friendly Roadmap
 
 1. **Step 1** *(done in Rev 4.8)*: Migrate to MIPS32r2 `{rd, sel}` 8-bit addressing; sparse named-field register file; `CORE_ID` → `EBase[CPUNum]`; EBase software-write mask covering only [29:12]; TLB management outputs feeding `u_immu`/`u_dmmu`; inline SVA for the EBase[CPUNum] read-only contract.
-2. **Step 2**: Implement `Status/Cause/EPC` semantics with a hardware exception write port. Status field write masks (KSU, IE, EXL, ERL); Cause read-only ExcCode update path; EPC capture with branch-delay-slot adjustment.
-3. **Step 3**: Add `ERET` behavior and exception-control outputs (`exception_taken`, `eret_taken`, `cp0_epc_value`, `global_interrupt_enable`) consumed by the `program_counter` flush/redirect logic.
-4. **Step 4**: Add `Count/Compare` timer interrupt — Count auto-increments every cycle; Compare match raises `IP[7]`.
-5. **Step 5**: Add directed + random UVM sequences for exception corner cases; extend `coprocessor_0_predictor` with cycle-tick-driven Random auto-decrement so multi-read Random sequences can be scoreboarded.
+2. **Step 2** *(done)*: `Status/Cause/EPC` semantics with a hardware exception write port, EPC capture with branch-delay-slot adjustment.
+3. **Step 3** *(done)*: `ERET` and the exception-control outputs (`exception_taken`, `exception_vector`) consumed by `program_counter`.
+4. **Step 4** *(done)*: `Count/Compare` timer interrupt — Count increments every cycle; Count == Compare raises IP7.
+5. **Step 5** *(done)*: directed and random exception sequences (`mips32_1_sequence_exception`, `mips32_1_exception_tb`, `mips32_1_assert_tb`) and the UVM predictor's exception check (`VER-038`).
 
-This sequence gets you from educational stub to OS-capable control substrate.
+What comes next is the 4KEc map ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.2): the 4KEc's CP0 registers and formats, then the R3000A CP0 for the R3000A mode.
 
 ---
 

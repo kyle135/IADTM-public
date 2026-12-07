@@ -3,6 +3,11 @@
 **Auditor:** Claude Code
 **Design:** mips32_i (5-Stage Pipelined MIPS32 Integer CPU)
 
+> **Status (checked 2026-12-07):** a historical report; every finding is resolved. The ALU
+> instance is `u_fixed_point_add_subtract`, the ADD zero flag is `~|gpr_c_dat`, and LUI has
+> its own EX write-back path (`ex_lui`). The core's current state is in the
+> [mips32_1 README](../README.md).
+
 ---
 
 ## Executive Summary

@@ -15,9 +15,11 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | **Byte-lane Steering** | Positions store data on correct byte lanes based on `memory_address[1:0]` |
 | **Sign/Zero Extension** | LB sign-extends, LBU zero-extends, LH sign-extends, LHU zero-extends |
 | **Unaligned Access** | LWL/LWR/SWL/SWR with register merge for partial-word transfers |
-| **Atomic Operations** | LL/SC with linked-address register for lock-free synchronization |
-| **Alignment Detection** | Faults on LH/SH with odd address, LW/SW with non-word-aligned address |
-| **AHB-Lite 2-Phase** | Address phase → Data phase FSM; supports slave wait states via HREADY |
+| **Atomic Operations** | LL/SC with a linked-address register, cleared by any store and by `ll_invalidate` (another master's store) |
+| **Alignment Detection** | Faults on LH/LHU/SH with an odd address and LW/SW/LL/SC/LWC1/SWC1/LWC2/SWC2 with a non-word-aligned address; a faulting access never reaches the bus |
+| **AHB-Lite 2-Phase** | Address phase issued from `S_IDLE`, data phase in `S_DATA`, a second beat (`S_ADDR2`) for SWL/SWR when needed, then one holdoff cycle; HREADY wait states |
+| **Sequential Bursts** | Back-to-back aligned word accesses to consecutive addresses go out as SEQ beats |
+| **Cacheable Attribute** | HPROT[3] = `memory_cacheable` (the DMMU's attribute) |
 | **HSEL Gating** | Bus select only asserted during active transactions (reduces switching) |
 | **Little-Endian** | Standard little-endian byte ordering |
 
@@ -36,8 +38,10 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 |------|-----------|-------|-------------|
 | `clk` | Input | 1 | Core clock |
 | `rst_n` | Input | 1 | Asynchronous reset, active-low |
+| `ll_invalidate` | Input | 1 | Another master's store completed: clear the LL link |
 | `memory_op_code` | Input | 6 | Instruction opcode (from `mips32_1_hdl_pkg`) |
-| `memory_address` | Input | A | Effective address (base + offset from alu) |
+| `memory_address` | Input | A | Physical address (after the DMMU) |
+| `memory_cacheable` | Input | 1 | That address is cacheable (HPROT[3]) |
 | `memory_write_data` | Input | D | Store data from register file (GPR[rt]) |
 | `memory_reg_data` | Input | D | Current register value for LWL/LWR merge |
 | `memory_read` | Input | 1 | Load request |
@@ -53,9 +57,9 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 |------|-----------|-------|-------------|
 | `HSEL` | Output | 1 | Slave select (gated) |
 | `HWRITE` | Output | 1 | Write enable |
-| `HTRANS` | Output | 2 | Transfer type (IDLE / NONSEQ) |
+| `HTRANS` | Output | 2 | Transfer type (IDLE / NONSEQ / SEQ) |
 | `HSIZE` | Output | 3 | Transfer size (byte/half/word) |
-| `HPROT` | Output | 4 | Protection (fixed: data, non-priv) |
+| `HPROT` | Output | 4 | `{cacheable, 3'b011}` |
 | `HADDR` | Output | A | Address |
 | `HWDATA` | Output | D | Write data (byte-steered) |
 | `HRDATA` | Input | D | Read data |
@@ -137,12 +141,11 @@ graph TD
 stateDiagram-v2
     [*] --> S_IDLE
 
-    S_IDLE --> S_ADDR : memory_read | memory_write<br/>(no fault, no SC fail)
+    S_IDLE --> S_DATA : request, no fault, no SC fail,<br/>not the holdoff cycle, HREADY<br/>(address phase issued from S_IDLE)
     S_IDLE --> S_IDLE : No request OR<br/>align fault OR SC fail
-
-    S_ADDR --> S_DATA : Always<br/>(address phase latched)
-
-    S_DATA --> S_IDLE : HREADY = 1<br/>(transaction complete)
+    S_DATA --> S_ADDR2 : HREADY, SWL/SWR second beat needed
+    S_ADDR2 --> S_DATA : HREADY<br/>(second address phase)
+    S_DATA --> S_IDLE : HREADY, last beat<br/>(next cycle is the holdoff cycle)
     S_DATA --> S_DATA : HREADY = 0<br/>(slave wait state)
 ```
 
@@ -315,7 +318,8 @@ The linked-address register tracks LL (Load Linked) and SC (Store Conditional) f
 2. **SC** checks that `ll_valid_r == 1` AND `ll_addr_r == target_word_address`
    - **Pass**: SC proceeds as a normal store, `memory_sc_fail = 0`
    - **Fail**: SC is suppressed (no bus transaction), `memory_sc_fail = 1`
-3. Any completing store (including a successful SC) clears the link
+3. Any completing store (including a successful SC) clears the link, and so does
+   `ll_invalidate`; an LL during which another master's store lands does not take the link
 
 ## Alignment Rules
 
@@ -455,10 +459,15 @@ The scoreboard collects functional coverage across:
 The module imports `mips32_1_hdl_pkg` for load/store opcode constants (`LB_OP`, `SW_OP`, etc.). The top-level `mips32_1.sv` must provide:
 
 - `memory_op_code` — the instruction opcode (`Instruction[31:26]`) piped through the EX stage
-- `memory_address` — effective address from alu (base register + sign-extended offset)
+- `memory_address` — the DMMU's physical address for the effective address, with `memory_cacheable`
 - `memory_write_data` — GPR[rt] value piped through the EX stage
 - `memory_reg_data` — current GPR[rt] value needed for LWL/LWR register merge
-- `memory_read` / `memory_write` — decoded from the opcode in the EX stage
+- `memory_read` / `memory_write` — decoded from the opcode in the EX stage, gated by a valid translation
+- `ll_invalidate` — from the SoC (a store accepted on the shared data bus), or 0
+
+`memory_stall` is high from the request until the last data phase completes; in the next
+(holdoff) cycle it is low and `memory_read_data` holds the loaded value, which is when the
+pipeline takes it and the instruction leaves EX.
 
 These signals are currently stubbed to zero in `mips32_1.sv` and need alu/pipeline enhancements to become functional.
 
@@ -472,38 +481,39 @@ data_memory/
 ├── hvl/
 │   ├── data_memory_hdl_pkg.sv                    # UVM package (all includes)
 │   ├── data_memory_tb.sv                    # Top-level testbench
-│   ├── Agent/
+│   ├── data_memory_phase_tb.sv              # Directed smoke (make verilator_phase_smoke)
+│   ├── agent/
 │   │   └── src/
 │   │       ├── data_memory_cpu_agent.svh          # CPU agent (active)
 │   │       └── data_memory_ahb_agent.svh          # AHB agent (reactive)
-│   ├── Config/
+│   ├── config/
 │   │   └── src/
 │   │       └── data_memory_config.svh            # Configuration object
-│   ├── Driver/
+│   ├── driver/
 │   │   └── src/
 │   │       ├── data_memory_cpu_driver.svh         # CPU-side driver
 │   │       └── data_memory_ahb_driver.svh         # AHB slave driver
-│   ├── Environment/
+│   ├── environment/
 │   │   └── src/
 │   │       └── data_memory_environment.svh       # UVM environment
-│   ├── Interface/
+│   ├── interface/
 │   │   └── src/
 │   │       └── data_memory_interface.sv          # SV interface
-│   ├── Monitor/
+│   ├── monitor/
 │   │   └── src/
 │   │       ├── data_memory_cpu_monitor.svh        # CPU-side monitor
 │   │       └── data_memory_ahb_monitor.svh        # AHB-side monitor
-│   ├── ScoreBoard/
+│   ├── score_board/
 │   │   └── src/
 │   │       └── data_memory_score_board.svh        # Scoreboard + coverage
-│   ├── Sequence/
+│   ├── sequence/
 │   │   └── src/
 │   │       └── data_memory_sequence.svh          # All sequences
-│   ├── SequenceItems/
+│   ├── sequence_items/
 │   │   └── src/
 │   │       ├── data_memory_cpu_sequence_item.svh   # CPU transaction item
 │   │       └── data_memory_ahb_sequence_item.svh   # AHB transaction item
-│   └── Test/
+│   └── test/
 │       └── src/
 │           └── data_memory_test.svh              # UVM test
 └── inc/                                        # Include files (if needed)
@@ -512,11 +522,3 @@ data_memory/
 ## Dependencies
 
 - `mips32_1_hdl_pkg` — provides `LB_OP`, `LBU_OP`, `LH_OP`, `LHU_OP`, `LW_OP`, `LL_OP`, `LWL_OP`, `LWR_OP`, `SB_OP`, `SH_OP`, `SW_OP`, `SC_OP`, `SWL_OP`, `SWR_OP` opcode parameters
-
-## Improvement History
-
-**Rev 0** (Original): Purely combinational pass-through. `HSIZE` hardcoded to word. `HSEL` always asserted. No sub-word access, no alignment checks, no LL/SC, no protocol compliance.
-
-**Rev 1**: Full rewrite with AHB-Lite FSM, sub-word access, byte steering, sign extension, LWL/LWR/SWL/SWR, LL/SC atomics, alignment fault detection, and HSEL gating.
-
-**Rev 2** (Current): Added complete UVM verification environment with dual-agent architecture (active CPU agent + reactive AHB slave), reference memory model scoreboard, functional coverage, and six directed/random test sequences.

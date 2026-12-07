@@ -17,7 +17,7 @@ The **registers** module implements the MIPS32 General Purpose Register (GPR) fi
 | **Triple-Port Read** | Three simultaneous read ports (A, B, C) for rs, rt, rd operands |
 | **Byte-Select Write** | Per-byte write enables via `wb_c_sel[3:0]` |
 | **Pipeline Stage** | ID→RD pipeline register for decoded instruction fields |
-| **Stall Support** | `rd_stall` freezes all outputs and blocks write-back |
+| **Stall Support** | `rd_stall` holds the pipeline register; write-back still happens, and the operands are re-read every cycle so a held instruction sees writes made while it waits |
 | **Flush Support** | `rd_flush` invalidates pipeline register outputs (overrides stall) |
 
 ---
@@ -236,13 +236,13 @@ block-beta
 | Block | Reset Style | Description |
 |-------|-------------|-------------|
 | **Pipeline registers** | Synchronous + Flush | Latches `id_*` → `rd_*` on `posedge clk` unless stalled. Flush and reset both clear all outputs to zero. Flush overrides stall. |
-| **READ\_BLOCK** | Asynchronous | Reads `registers[id_{a,b,c}_adr]`, `h`, `l` on `posedge clk` unless stalled. Outputs hold previous value during stall. |
-| **WRITE\_BLOCK** | Asynchronous | Writes `registers[wb_c_adr]` with byte-select when `wb_c_val & ~rd_stall & wb_c_adr≠0`. Also writes `h`/`l` when `wb_{h,l}_val & ~rd_stall`. |
+| **READ\_BLOCK** | Asynchronous | Every `posedge clk` reads the GPRs at the ID addresses (the RD addresses while stalled) and `h`, `l`, taking `wb_c_dat`/`wb_h_dat`/`wb_l_dat` instead when the same register is written that edge (write-before-read bypass). |
+| **WRITE\_BLOCK** | Asynchronous | Writes `registers[wb_c_adr]` with byte-select when `wb_c_val & wb_c_adr≠0`, and `h`/`l` when `wb_{h,l}_val`, whether or not RD is stalled. Under `XILINX_ISE` the GPRs are four byte-lane arrays with no reset so XST builds LUT RAM (zero after configuration). |
 | **Combinational** | N/A | `id_stall = rd_stall`, `id_flush = rd_flush` passthrough. |
 
-### Read-Before-Write Semantics
+### Write-Before-Read Semantics
 
-When a read and a write target the same register in the same clock cycle, the read returns the **old** value (before the write). This matches non-blocking assignment semantics. Data forwarding is handled externally by the hazard detection unit.
+When a read and a write target the same register on the same clock edge, the read returns the **new** value: READ\_BLOCK forwards `wb_c_dat` (`wb_h_dat`, `wb_l_dat`) itself. `mips32_1` adds EX→RD and WB→RD forwarding in front of the ALU for results produced while the instruction is already in RD.
 
 ---
 
@@ -350,27 +350,27 @@ registers/
 ├── hvl/
 │   ├── registers_hvl_pkg.sv                    # UVM package (compilation unit)
 │   ├── registers_tb.sv                         # Testbench top module
-│   ├── Agent/src/
+│   ├── agent/src/
 │   │   └── registers_agent.svh                 # UVM Agent (sequencer + driver + monitor)
-│   ├── Config/src/
+│   ├── config/src/
 │   │   └── registers_config.svh                # Configuration object
-│   ├── Driver/src/
+│   ├── driver/src/
 │   │   └── registers_driver.svh                # UVM Driver (drives 21 input signals)
-│   ├── Environment/src/
+│   ├── environment/src/
 │   │   └── registers_environment.svh           # UVM Environment (agent + predictor + SB)
-│   ├── Interface/src/
+│   ├── interface/src/
 │   │   └── registers_interface.sv              # SystemVerilog interface with tasks
-│   ├── Monitor/src/
+│   ├── monitor/src/
 │   │   └── registers_monitor.svh               # UVM Monitor (input + output capture)
-│   ├── Predictor/src/
+│   ├── predictor/src/
 │   │   └── registers_predictor.svh             # Stateful golden model
 │   ├── RAL/
 │   │   ├── general_purpose_register.svh          # UVM RAL register model (scaffold)
 │   │   ├── general_purpose_register_adapter.svh   # UVM RAL adapter (scaffold)
 │   │   └── general_purpose_register_block.svh     # UVM RAL block (scaffold)
-│   ├── ScoreBoard/src/
+│   ├── score_board/src/
 │   │   └── registers_score_board.svh            # Queue-based scoreboard (18 output fields)
-│   ├── Sequence/src/
+│   ├── sequence/src/
 │   │   ├── registers_sequence.svh              # Main sequence (includes all sub-sequences)
 │   │   ├── registers_sequence_byte_select.svh   # Byte-lane write tests
 │   │   ├── registers_sequence_gpr_write_read.svh # GPR write/read verification
@@ -379,11 +379,11 @@ registers/
 │   │   ├── registers_sequence_random.svh       # Random stimulus (200 transactions)
 │   │   ├── registers_sequence_register_zero.svh # R0 write-protection tests
 │   │   └── registers_sequence_stall_flush.svh   # Stall/flush behavior tests
-│   ├── SequenceItems/src/
+│   ├── sequence_items/src/
 │   │   └── registers_sequence_item.svh          # Transaction (21 inputs + 18 outputs)
-│   ├── Sequencer/src/
+│   ├── sequencer/src/
 │   │   └── registers_sequencer.svh             # Sequencer typedef
-│   └── Test/src/
+│   └── test/src/
 │       └── registers_test.svh                  # UVM Test
 └── inc/
     └── registers_filelist.mk                   # Build file list (HDL + HVL)

@@ -227,7 +227,7 @@ This keeps verification modular and easier to debug.
 2. back-to-back writes, last write wins
 3. cross-register isolation (write F2 does not affect F3)
 4. reset clears FPR state (or matches documented reset policy)
-5. cp1_usable gating behavior once implemented
+5. Coprocessor Unusable without Status.CU1 or with `FPU_ENABLE = 0` (done: `mips32_1_exception_tb` T13-T23, `BUG-055`)
 
 ### 9.2 Randomized Tests
 
@@ -262,6 +262,9 @@ This keeps verification modular and easier to debug.
 1. A unit bench for the FP path with vectors from `tools/fp_unary_model.py` and
    `math/floating_point/tools/fp_model.py`
 2. Double-precision register pair policy and `.D` operations, with tests
+3. Keep CP1 through the 4KEc map: an extension of the 4KEc baseline, and the R3010 FPA's
+   coprocessor 1 in the R3000A mode, where MFC1/CFC1 get a load delay slot and the MIPS32-only
+   forms are turned off ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.5, §3.6)
 
 ## 12. Mental Model
 

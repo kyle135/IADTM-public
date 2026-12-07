@@ -46,7 +46,7 @@ memory_management_unit/
 │   ├── memory_management_unit_hvl_pkg.sv      # UVM package (compilation manifest)
 │   └── memory_management_unit_tb.sv           # Testbench top module
 ├── inc/
-│   └── mmu_filelist.mk                        # Compilation file list
+│   └── memory_management_unit_filelist.mk     # Compilation file list
 ├── Makefile                                   # Build targets
 └── README.md                                  # This file
 ```
@@ -106,6 +106,7 @@ At most one exception output is asserted per cycle. The interface SVA assertions
 | `tlb_modified` | Store to page with D=0 |
 | `addr_error` | User mode (`i_user`) and a kernel address |
 | `paddr_valid` | Successful translation (no exception) |
+| `paddr_cacheable` | The translation is cacheable: kseg0 with `i_kseg0_cacheable`, or a mapped page with N = 0 (kseg1 and ERL-unmapped kuseg are uncached); `mips32_1` puts it on HPROT[3] |
 
 ### CP0 TLB Management Interface
 
@@ -117,6 +118,12 @@ TLB entries are written by the CP0 coprocessor via TLBWI (write-indexed) and TLB
 | `tlb_index` | 5 | Target entry index (0–15) |
 | `tlb_entry_hi` | 32 | CP0.EntryHi: `{VPN[31:12], ASID[11:6], 6'b0}` |
 | `tlb_entry_lo` | 32 | CP0.EntryLo: `{PFN[31:12], N[11], D[10], V[9], G[8], 8'b0}` |
+| `tlb_re` | 1 | TLBR: return entry `tlb_index` on `tlb_read_entry_hi`/`tlb_read_entry_lo` (0 for an entry never written) |
+| `tlb_probe` | 1 | TLBP: compare every entry with `tlb_entry_hi`; `tlb_probe_hit` and `tlb_probe_index` |
+
+This is the R3000 register layout (one page per entry, Index in bits 13:8 of CP0 Index,
+6-bit ASID), not the MIPS32 paired-entry format; the
+[4KEc map](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.3 plans the change.
 
 ---
 
@@ -139,10 +146,12 @@ TLB entries are written by the CP0 coprocessor via TLBWI (write-indexed) and TLB
 | TLBWI/TLBWR CP0 write path | ✅ Implemented (via coprocessor_0) |
 | Global-bit (ASID bypass) | ✅ Implemented |
 | UVM verification agent | ✅ Complete (6 test classes) |
-| TLBR (TLB read) | ❌ Not implemented |
-| TLBP (TLB probe) | ❌ Not implemented |
-| PageMask (variable page sizes) | ❌ Not implemented — fixed 4 KB pages only |
-| Exception vector dispatch (TLB refill handler) | ❌ Requires exception infrastructure in CP0 |
+| TLBR (TLB read) | ✅ Implemented (`tlb_re`, read by `u_immu`'s copy) |
+| TLBP (TLB probe) | ✅ Implemented (`tlb_probe`) |
+| Cacheable attribute (N bit, Config.K0) | ✅ Implemented (`paddr_cacheable`) |
+| User-mode address errors | ✅ Implemented (`addr_error`, BUG-055) |
+| Exception dispatch (refill, invalid, modified) | ✅ Implemented in `mips32_1` and CP0 |
+| PageMask (variable page sizes), paired entries | ❌ Not implemented — fixed 4 KB pages, one per entry (4KEc map step 3) |
 
 ---
 
@@ -182,17 +191,13 @@ The MIPS32 architecture supports pages of 4 KB through 256 MB via the CP0 `PageM
 
 - **Recommendation:** Store `page_mask[19:0]` alongside each TLB entry. Mask both the VPN and the virtual address before comparison: `(vaddr[31:12] & ~page_mask) == (vpn[19:0] & ~page_mask)`. The PFN output must also be masked the same way.
 
-### TLBR / TLBP Not Implemented
+The TLB exceptions reach the core: `mips32_1`'s EX-stage priority encoder raises TLBL,
+TLBS and Mod from both MMUs, with the refill vector for a miss while Status.EXL is clear,
+and a faulting access never reaches the bus.
 
-The MIPS32 `TLBR` (read TLB entry to CP0) and `TLBP` (probe TLB for a matching entry) instructions are not implemented. The TLB array is write-only from the software perspective.
-
-- **Recommendation:** Add `tlb_re` and `tlb_probe` input signals to the MMU. On `tlb_re`, output the indexed entry's `hi/lo` fields back to CP0. On `tlb_probe`, output the index of the matching entry (or a "no-match" indication) to the CP0 `Index` register's `P` (probe failure) bit.
-
-### No TLB Refill Handler Dispatch
-
-On `tlb_miss`, the hardware asserts the exception signal but has no exception infrastructure to redirect the PC to the TLB refill vector (`0x80000000` for normal misses or `0xBFC00180` when `Status.BEV=1`). The CPU currently stalls or misbehaves on a TLB miss because the miss signal is not connected to the pipeline flush and redirect logic.
-
-- **Recommendation:** Connect `tlb_miss`, `tlb_invalid`, and `tlb_modified` from both MMU instances to the CP0 exception controller once that is implemented. The exception controller should save EPC, set `Cause.ExcCode`, and redirect the PC to the appropriate exception vector.
+The UVM tests drive translations and TLB writes; TLBR and TLBP are checked in the CP0
+interrupt bench (`../coprocessor_0/hvl/coprocessor_0_interrupt_tb.sv`) and the MMU tests do not
+drive them yet.
 
 ---
 

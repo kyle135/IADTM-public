@@ -12,13 +12,15 @@ The alu implements the integer execution pipeline for a MIPS32 Release 1 process
 | Sub-block        | instructions |
 |------------------|--------------|
 | **AddSubtract**  | `ADD`, `ADDI`, `ADDIU`, `ADDU`, `SUB`, `SUBU` |
-| **Logical**      | `AND`, `ANDI`, `NOR`, `OR`, `ORI`, `XOR`, `XORI` |
+| **Logical**      | `AND`, `ANDI`, `NOR`, `OR`, `ORI`, `XOR`, `XORI`, `MOVZ`, `MOVN` |
 | **Shift**        | `SLL`, `SLLV`, `SRA`, `SRAV`, `SRL`, `SRLV` |
 | **compare**      | `SLT`, `SLTI`, `SLTIU`, `SLTU` |
 | **Count**        | `CLO`, `CLZ` |
-| **MultiplyDivide** | `MUL`, `MULT`, `MULTU`, `MADD`, `MADDU`, `MSUB`, `MSUBU`, `DIV`, `DIVU` |
+| **MultiplyDivide** | `MUL`, `MULT`, `MULTU`, `MADD`, `MADDU`, `MSUB`, `MSUBU`, `MFHI`, `MTHI`, `MFLO`, `MTLO`; `DIV`, `DIVU` are decoded but write nothing here |
+| **Link**         | `JAL`, `JALR`, `BLTZAL`, `BGEZAL` and their likely forms write `PC + 8` (`alu.sv`) |
 
-**Total: 34 instructions**
+**Total: 40 instructions** (plus the link writes). `DIV`/`DIVU` run in `alu_divide.sv`, an
+iterative divider that `mips32_1` instantiates beside the ALU and holds in EX for 33 cycles.
 
 ## Architecture
 
@@ -124,23 +126,25 @@ flowchart TD
     HDL --> LG[alu_logical.sv]
     HDL --> MD[alu_multiply_divide.sv]
     HDL --> SH[alu_shift.sv]
+    HDL --> DV[alu_divide.sv — iterative DIV/DIVU, used by mips32_1]
     HDL --> HP[alu_hdl_pkg.sv]
 
     HVL --> PKG[alu_hvl_pkg.sv]
     HVL --> TB[alu_tb.sv]
-    HVL --> AGT[Agent/src/ — alu_agent.svh]
-    HVL --> CM[CModel/src/ — aluc_model.c]
-    HVL --> CFG[Config/src/ — alu_config.svh]
-    HVL --> DRV[Driver/src/ — alu_driver.svh]
-    HVL --> ENV[Environment/src/ — alu_environment.svh]
-    HVL --> INTF[Interface/src/ — alu_interface.sv]
-    HVL --> MON[Monitor/src/ — alu_monitor.svh]
-    HVL --> PRE[Predictor/src/ — alu_predictor.svh]
-    HVL --> SBD[ScoreBoard/src/ — alu_score_board.svh]
-    HVL --> SEQ[Sequence/src/ — alu_sequence*.svh]
-    HVL --> SI[SequenceItems/src/ — alu_sequence_item.svh]
-    HVL --> SQR[Sequencer/src/ — alu_sequencer.svh]
-    HVL --> TST[Test/src/ — alu_test.svh]
+    HVL --> AGT[agent/src/ — alu_agent.svh]
+    HVL --> CM[c_model/ — aluc_model.c]
+    HVL --> CFG[config/src/ — alu_config.svh]
+    HVL --> DRV[driver/src/ — alu_driver.svh]
+    HVL --> ENV[environment/src/ — alu_environment.svh]
+    HVL --> INTF[interface/src/ — alu_interface.sv]
+    HVL --> MON[monitor/src/ — alu_monitor.svh]
+    HVL --> PRE[predictor/src/ — alu_predictor.svh]
+    HVL --> SBD[score_board/src/ — alu_score_board.svh]
+    HVL --> SEQ[sequence/src/ — alu_sequence*.svh]
+    HVL --> SI[sequence_items/src/ — alu_sequence_item.svh]
+    HVL --> SQR[sequencer/src/ — alu_sequencer.svh]
+    HVL --> TST[test/src/ — alu_test.svh]
+    HVL --> COV[coverage_collector/src/ — alu_coverage_collector.svh]
 
     INC --> FL[alu_filelist.mk]
 ```
@@ -184,6 +188,7 @@ flowchart TB
 # From the alu directory
 make clean              # Remove build artifacts
 make xilinx_all         # Compile + simulate (Xilinx/xsim flow)
+make questa_all         # Compile + simulate (Questa)
 ```
 
 The Makefile sources file lists from `inc/alu_filelist.mk` and tool recipes from `$(IADTM_IP_DIRECTORY)/inc/tools.mk`.
