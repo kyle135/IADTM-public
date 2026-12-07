@@ -3,27 +3,39 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
 
-Despite the name, this is not CORDIC vectoring (magnitude and angle of a vector). The
-RTL is a four-input unsigned adder: `sum = a + b + c + d`, `WIDTH + 2` bits wide.
-Nothing in the repository instantiates it. A real vectoring mode is tracked with the
-CORDIC unit's missing modes (`FEAT-056`).
+Magnitude and phase of a vector by CORDIC vectoring in circular coordinates: a wrapper
+on [`cordic`](../../fixed_point/cordic/README.md) with `MODE = "VECTORING"`,
+`COORD = "CIRCULAR"`. Covers all four quadrants. Not yet simulated (`VER-058`).
+
+- `o_magnitude` $= K\sqrt{x^2 + y^2}$, $K = 1.646760258$ (not removed; keep
+  $K\,\lvert v\rvert < 2^{D-1}$)
+- `o_angle` $= \mathrm{atan2}(y, x)$ as a 32-bit signed BAM (one turn $= 2^{32}$,
+  `0x40000000` = +90°)
+
+The result arrives `ITERATIONS + 1` clocks after `i_start`, with a one-clock `o_valid`.
 
 ## Interface
 
 | Name | Direction | Width | Description |
 |---|---|---:|---|
-| `a`, `b`, `c`, `d` | Input | `WIDTH` | Unsigned addends |
-| `sum` | Output | `WIDTH + 2` | `a + b + c + d` |
+| `i_clk` | Input | 1 | System clock |
+| `i_rst_n` | Input | 1 | Active-low synchronous reset |
+| `i_start` | Input | 1 | Start pulse, accepted while idle (also in the `o_valid` cycle) |
+| `o_busy` | Output | 1 | Iterating |
+| `o_valid` | Output | 1 | One-clock result pulse |
+| `i_x`, `i_y` | Input | `D` | Signed vector |
+| `o_magnitude` | Output | `D` | $K\sqrt{x^2+y^2}$ |
+| `o_angle` | Output | 32 | $\mathrm{atan2}(y, x)$, BAM |
 
-`WIDTH` defaults to 8.
+Parameters: `D` (default 18) and `ITERATIONS` (default 16, 1 to 32).
 
 ## Verification
 
-`hvl/vectoring_tb.sv` checks one case (1 + 2 + 3 + 4 = 10) and prints `PASS vectoring`
-(`make verilator_all`).
+`hvl/vectoring_tb.sv` checks nine vectors around the circle, including the $-x$ axis
+(180°): magnitude within 16 LSB, angle within $2^{20}$ BAM counts. `make verilator_all`.
 
 ## Files
 
 - `hdl/vectoring.sv`
 - `hvl/vectoring_tb.sv`
-- `inc/vectoring_filelist.mk`
+- `inc/vectoring_filelist.mk` (the Makefile also pulls in `cordic`, `add` and `shift_rotate`)

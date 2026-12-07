@@ -53,7 +53,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * 🔧 [apb_bist_sequencer](units/apb/apb_bist_sequencer/README.md) — **Behavioral**; free-running APB master that runs a fixed UART-loopback and I2C-EEPROM self-test for CPU-less boards. No bench (`VER-042`); retired from the ML505, whose CPU is now the bus master, and never run on hardware
   * ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
   * 🔧 [apb_io_decoder](units/apb/apb_io_decoder/README.md) — **Behavioral**; combinational APB decoder and response mux for the seven-segment, PS/2 and VGA slaves, used by the Basys 2 top. No bench (`VER-042`)
-  * ✅ [apb_memory](units/apb/apb_memory/README.md)
+  * ✅ [apb_memory](units/apb/apb_memory/README.md) — acts only on its own select bit; it answered every slave's access phase (`BUG-077`, 2026-12-07; not yet simulated)
   * ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
   * ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)
   * 🔧 [apb_seven_segment](units/apb/apb_seven_segment/README.md) — **Behavioral**; APB register wrapper around `display/seven_segment`, used by the Basys 2 top. No bench (`VER-042`)
@@ -192,8 +192,9 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [add](units/math/fixed_point/add/README.md)
     * ✅ [compare](units/math/fixed_point/compare/README.md)
     * ✅ [cordic](units/math/fixed_point/cordic/README.md)
-      * ✅ `cordic_stage` - Single-Stage rotation
-      * ✅ `cordic_rotate` - Multi-Stage rotation
+      * ✅ `cordic` - rotation or vectoring in circular, linear or hyperbolic coordinates (2026-12-07; not yet simulated)
+      * ✅ `cordic_rotation` - Iterative circular rotation (`cordic_rotate` wraps it)
+      * ✅ `cordic_stage` - Single circular iteration
     * ✅ [count_leading](units/math/fixed_point/count_leading/README.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
     * ✅ [divide](units/math/fixed_point/divide/README.md) — restoring and non-restoring implemented; radix-4 SRT, Newton-Raphson, Goldschmidt and digit-recurrence are `/` placeholders (`FEAT-055`)
     * ✅ [exponentiate](units/math/fixed_point/exponentiate/README.md)
@@ -217,9 +218,9 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [compare](units/math/floating_point/compare/README.md)
     * ✅ [divide](units/math/floating_point/divide/README.md) — 28-step restoring recurrence instead of a 52-bit divide: 7,825 to 2,106 LEs, same ports and results (2026-12-01)
     * ✅ [multiply](units/math/floating_point/multiply/README.md)
-  * ❌ vector
-    * ❌ [vector_rotation](units/math/vector/vector_rotation/README.md) — **Stub**: a bit rotator, not a vector rotation (`FEAT-056`)
-    * ❌ [vectoring](units/math/vector/vectoring/README.md) — **Stub**: a four-input adder, not CORDIC vectoring (`FEAT-056`)
+  * ✅ vector
+    * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md) — circular CORDIC rotation, a `cordic` wrapper (2026-12-07; not yet simulated)
+    * ✅ [vectoring](units/math/vector/vectoring/README.md) — magnitude and atan2 by CORDIC vectoring, a `cordic` wrapper (2026-12-07; not yet simulated)
 * ✅ memory
   * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
   * ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)
@@ -373,7 +374,7 @@ Reuse existing floating-point add/subtract, compare, divide, and multiply; fixed
 | `math/floating_point/compact_formats`    | P2       | Selected FP16/BF16 packing, conversion, arithmetic, and accumulation behavior.                                        | EXT-MATH-01          |
 | `math/fixed_point/format_convert`        | P1       | Q-format conversion, widened intermediates, rounding, saturation, and overflow reporting; reuse `sat_res`.            | MATH-02              |
 | `math/fixed_point/cordic_engine`         | P1       | Job/stream wrapper for circular rotation/vectoring, range reduction, quadrant handling, gain, and iteration controls. | MATH-03              |
-| `math/fixed_point/cordic_extended`       | P2       | Linear/hyperbolic modes and selected log/exp/sqrt/sinh/cosh/multiply/divide functions.                                | EXT-MATH-01          |
+| `math/fixed_point/cordic_extended`       | P2       | Function wrappers (log/exp/sqrt/sinh/cosh/multiply/divide) with range reduction and gain removal; the linear and hyperbolic modes are in `cordic`. | EXT-MATH-01          |
 | `math/vector/vector_mac`                 | P1       | Real/complex MAC and dot products; layouts, conjugation, accumulator width, and packed-format options.                | MATH-04, EXT-MATH-01 |
 | `math/vector/vector_reduce`              | P1       | Sum, magnitude-squared, min/max, and indexed min/max with a defined reduction order.                                  | MATH-04              |
 | `math/matrix/matrix_engine`              | P1       | Tiled matrix multiply, matrix-vector multiply, and transpose with dimensions/strides and scratchpad management.       | MATH-05              |

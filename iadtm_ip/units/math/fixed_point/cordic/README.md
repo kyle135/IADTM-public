@@ -9,12 +9,65 @@ CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical f
 
 | File | Module | Status |
 |---|---|---|
+| `hdl/cordic.sv` | `cordic` | Generalized iterative CORDIC: rotation or vectoring, circular, linear or hyperbolic (not yet simulated, `VER-058`) |
+| `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation, built from `add` and `shift_rotate` |
+| `hdl/cordic_rotate.sv` | `cordic_rotate` | Compatibility wrapper for `cordic_rotation` |
 | `hdl/cordic_stage.sv` | `cordic_stage` | Single circular CORDIC iteration primitive |
-| `hdl/cordic_rotate.sv` | `cordic_rotate` | Compatibility wrapper for rotation engine |
-| `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation complete |
 
-Only circular rotation mode is implemented. Vectoring mode (magnitude and `atan2`),
-hyperbolic and linear CORDIC, described below for reference, are not (`FEAT-056`).
+`math/vector/vectoring` (magnitude and phase) and `math/vector/vector_rotation` are thin
+wrappers on `cordic`.
+
+## `cordic`: rotation and vectoring in all three coordinate systems
+
+One shared shift/add datapath, one iteration per clock, with the same handshake as
+`cordic_rotation` (result `ITERATIONS + 1` clocks after `i_start`; a new start is taken
+in the `o_valid` cycle). `MODE` and `COORD` are parameters.
+
+| Parameter | Default | Description |
+|---|---:|---|
+| `D` | 18 | Signed x/y width |
+| `ITERATIONS` | 16 | Iterations, 1 to 32; keep the largest shift below `D` |
+| `MODE` | `"ROTATION"` | `"ROTATION"` (drive z to 0) or `"VECTORING"` (drive y to 0) |
+| `COORD` | `"CIRCULAR"` | `"CIRCULAR"`, `"LINEAR"` or `"HYPERBOLIC"` |
+
+Ports: `i_clk`, `i_rst_n`, `i_start`, `o_busy`, `o_valid`, `i_x`/`i_y` and `o_x`/`o_y`
+(`D` bits, signed), `i_z`/`o_z` (32 bits, signed).
+
+| `COORD` | `ROTATION` result | `VECTORING` result | Range |
+|---|---|---|---|
+| `CIRCULAR` | $x = K(x_0\cos z_0 - y_0\sin z_0)$, $y = K(y_0\cos z_0 + x_0\sin z_0)$ | $x = K\sqrt{x_0^2+y_0^2}$, $z = z_0 + \mathrm{atan2}(y_0, x_0)$ | Any angle, any quadrant |
+| `LINEAR` | $y = y_0 + x_0 z_0$ ($x$ unchanged) | $z = z_0 + y_0/x_0$ | $\lvert z_0\rvert < 2$; vectoring $x_0 > 0$, $\lvert y_0/x_0\rvert < 2$ |
+| `HYPERBOLIC` | $x = K_h(x_0\cosh z_0 + y_0\sinh z_0)$, $y = K_h(y_0\cosh z_0 + x_0\sinh z_0)$ | $x = K_h\sqrt{x_0^2-y_0^2}$, $z = z_0 + \mathrm{atanh}(y_0/x_0)$ | $\lvert z_0\rvert \le 1.118$; vectoring $x_0 > 0$, $\lvert y_0/x_0\rvert \le 0.806$ |
+
+$K = 1.646760258$ and $K_h = 0.828159361$ are not compensated. z is a BAM angle (below)
+for `CIRCULAR` and signed Q3.29 (`1.0 = 0x20000000`) for `LINEAR` and `HYPERBOLIC`.
+Circular rotation requests outside $\pm 90°$ and vectoring inputs with $x_0 < 0$ are
+first turned by 180° (negate x and y, flip the sign bit of z). Hyperbolic iterations use
+shifts 1, 2, 3, 4, 4, 5, ..., 13, 13, 14, ...; circular and linear use 0, 1, 2, ...
+
+Typical uses:
+
+| Function | Setup |
+|---|---|
+| cos, sin | circular rotation, $x_0 = 1/K$, $y_0 = 0$ |
+| magnitude, phase | circular vectoring, $z_0 = 0$ |
+| multiply | linear rotation, $y_0 = 0$ |
+| divide | linear vectoring, $z_0 = 0$ |
+| cosh, sinh, $e^z = x + y$ | hyperbolic rotation, $x_0 = 1/K_h$, $y_0 = 0$ |
+| $\ln w = 2z$ | hyperbolic vectoring, $x_0 = w + 1$, $y_0 = w - 1$ |
+| $\sqrt{w} = x/K_h$ | hyperbolic vectoring, $x_0 = w + 1/4$, $y_0 = w - 1/4$ |
+
+Accuracy at `D = 18`, `ITERATIONS = 16`, inputs scaled by $2^{14}$ (from a bit-exact
+model of the RTL on the bench's points): x and y within about 6 LSB for rotations and
+11 LSB for vectoring magnitudes, z within $2^{19}$ counts (0.045° in BAM, 0.001 in
+Q3.29) for inputs of at least $2^{13}$. Each shift truncates, so small inputs lose
+precision in z.
+
+`hvl/cordic_tb.sv` instantiates all six combinations and checks 1,000-odd results
+against real-number math (T1-T6), plus latency, `o_busy`, start-while-busy and
+back-to-back starts (T7). `make verilator_all` runs it and `cordic_rotation_tb`.
+
+## `cordic_rotation`
 
 The rotation core reuses the existing fixed-point `add` and `shift_rotate` units. It
 performs one circular CORDIC iteration per clock and accepts a new request while idle.
@@ -60,7 +113,7 @@ coordinate format, use `i_x = 39797`, `i_y = 0`; `o_x` is cosine and `o_y` is si
 
 ### Verification
 
-The directed regression checks $0$, $\pm\pi/4$, $\pm\pi/2$, and $\pi$, including
+`hvl/cordic_rotation_tb.sv` checks $0$, $\pm\pi/4$, $\pm\pi/2$, and $\pi$, including
 gain compensation and both outer-quadrant corrections.
 
 ```bash
