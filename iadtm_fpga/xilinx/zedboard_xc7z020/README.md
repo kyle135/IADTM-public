@@ -10,14 +10,14 @@ It exercises the LEDs, switches, buttons and VGA port, following the bring-up
 pattern of the [ML505](../ml505_xc5vlx50t/README.md) and
 [Basys 2](../basys2_xc3s100e/README.md) shells. The console builds under this tree
 already use the PS DDR3 from the PL through the HP0 port (`hdl/zedboard_ps7_hp0.sv`,
-initialised by `ps7_init` over xsdb) and the ADAU1761 for sound; the PS's own boot,
-UART and AXI GP0 are Gate 4.
+initialised by `ps7_init` over xsdb) and the ADAU1761 for sound. No further platform
+bring-up (Gates 3-7) is planned: the consoles need none of it.
 
 ## Platform Summary
 
 | Field | Value |
 | --- | --- |
-| **Status** | Gates 0-2 complete (2026-12-04): the PL board shell builds in Vivado 2024.2 with timing met, loads over JTAG, and runs on the board. The Verilator bench has not been run. Open items: `HW-034`. |
+| **Status** | Gates 0-2 complete (2026-12-04): the PL board shell builds in Vivado 2024.2 with timing met, loads over JTAG, and runs on the board. No further platform gates are planned. |
 | **Maturity** | **Hardware Verified** (PL board shell, Gates 0-2), timing closed |
 | **Project path** | `iadtm_fpga/xilinx/zedboard_xc7z020/` |
 | **Board** | Avnet/Digilent ZedBoard (revision of the board on hand: **TBD**) |
@@ -136,7 +136,9 @@ is negative.
 ## FPGA Gates
 
 These gates define the acceptance path for the ZedBoard. A gate is complete only
-when the design builds and the listed behavior is shown on the board.
+when the design builds and the listed behavior is shown on the board. Gates 3-7 are
+not planned: the console builds need only Gates 0-2, the PS DDR through HP0 and the
+ADAU1761's output, all of which work.
 
 - [x] **Gate 0 - Toolchain and configuration:** `make bit` completes in Vivado
       2024.2 for `xc7z020clg484-1` with timing met, and `make program` loads the
@@ -150,18 +152,18 @@ when the design builds and the listed behavior is shown on the board.
 - [x] **Gate 2 - VGA:** A monitor locks to 640 x 480 and shows all four patterns
       correctly: bar order and colours, the red border on all four edges, sixteen
       evenly rising grey steps (confirms the VGA bit order), and the solid colours.
-- [ ] **Gate 3 - OLED:** Initialise the 128 x 32 panel over SPI and display text.
-- [ ] **Gate 4 - Processing system:** Add the PS7 (block design or a hand-written
+- [ ] **Gate 3 - OLED** (not planned): Initialise the 128 x 32 panel over SPI and display text.
+- [ ] **Gate 4 - Processing system** (not planned): Add the PS7 (block design or a hand-written
       wrapper), bring up DDR3 and the USB-UART from a first-stage boot loader, and
       reach a PL register block from the Cortex-A9 over AXI GP0. Partly done: the PL
       reaches the DDR3 through HP0 after `ps7_init` over JTAG, on the board in the
       [PS1](ps1/README.md) build (2026-12-06); no boot loader, UART or GP0 yet.
-- [ ] **Gate 5 - HDMI:** Configure the ADV7511 over I2C and drive 640 x 480 or
+- [ ] **Gate 5 - HDMI** (not planned): Configure the ADV7511 over I2C and drive 640 x 480 or
       720p video from the PL.
-- [ ] **Gate 6 - Audio:** ADAU1761 I2S output and input through the PL. Output is
+- [ ] **Gate 6 - Audio** (not planned): ADAU1761 I2S output and input through the PL. Output is
       done (the `adau1761` unit, heard on the board with the TG-16, 2026-12-05);
       input remains.
-- [ ] **Gate 7 - Expansion:** Pmod JA-JD loopback; FMC-LPC as needed.
+- [ ] **Gate 7 - Expansion** (not planned): Pmod JA-JD loopback; FMC-LPC as needed.
 
 ## Verification
 

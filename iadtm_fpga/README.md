@@ -189,8 +189,9 @@ can be compared without mixing chip resources with board peripherals.
 
 - **Status:** Active. The PL-only board shell (no processing system) builds in
   Vivado 2024.2, loads over JTAG and runs on the board: VGA test patterns shown,
-  heartbeat and switch/button LEDs reported working (2026-12-04). The Verilator
-  bench has not been run; the PS and other peripherals are later gates (`HW-034`).
+  heartbeat and switch/button LEDs reported working (2026-12-04). The console
+  builds use the PS DDR (through HP0) and the ADAU1761; no further platform
+  bring-up is planned.
 - **Maturity:** **Hardware Verified** (PL board shell), timing closed.
 - **Project:** [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md)
 - **FPGA:** `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`), 484-ball CSBGA,
