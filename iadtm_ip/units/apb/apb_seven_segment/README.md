@@ -34,7 +34,8 @@ APB bus.
 | `$00`   | VALUE | R/W    | `[15:0]` | 4 hex nibbles to display: `{dig3, dig2, dig1, dig0}` |
 | `$04`   | DP    | R/W    | `[3:0]`  | Decimal-point enable per digit (1 = lit) |
 
-Both registers reset to `0` (blank display, decimal points off).
+Both registers reset to `0`: the display shows `0000` (a zero nibble is the digit 0,
+not blank) with the decimal points off.
 
 ## Port Map
 
@@ -69,4 +70,4 @@ No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-09-06 | _pending_ | Kyle D. Gilsdorf | Initial APB wrapper around `seven_segment` |
+| 2026-09-06 | `1285ceea` | Kyle D. Gilsdorf | Initial APB wrapper around `seven_segment` |

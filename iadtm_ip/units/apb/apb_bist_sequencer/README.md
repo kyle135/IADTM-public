@@ -4,8 +4,10 @@
 > [central issue index](../../../../ISSUES.md).
 
 Free-running APB bus master that runs a fixed built-in self-test program against
-an `apb_uart` x2 + `apb_i2c` peripheral cluster, for boards with no CPU core
-(e.g. `iadtm_fpga/xilinx/ml505_xc5vlx50t`, Gates 1-2).
+an `apb_uart` x2 + `apb_i2c` peripheral cluster, for boards with no CPU core. It
+was the ML505's bus master for that board's Gates 1-2; the ML505 now uses its CPU
+instead, and nothing in the repository instantiates this unit. It has never run on
+hardware.
 
 - Core: `hdl/apb_bist_sequencer.sv`
 
@@ -22,6 +24,6 @@ reset) and `o_done` goes high once the program finishes.
 
 ## Known Issues / TODO
 
-- No HVL testbench yet (see `NO_HVL.md`).
+- No HVL testbench yet (see `NO_HVL.md`; `VER-042`).
 - The I2C phase assumes a single, always-ACKing EEPROM at `EEPROM_DEV_ADDR`;
   it does not retry on arbitration loss.

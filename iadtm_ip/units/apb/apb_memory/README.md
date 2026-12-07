@@ -50,7 +50,7 @@ block-beta
 | `A`            | `$clog2(N)`  | Address bus width in bits                        |
 | `B`            | `D / 8`     | Number of byte lanes                              |
 | `O`            | 4            | Width of slave select bus in bits                |
-| `I`            | 1            | Slave ID value for select comparison             |
+| `I`            | 1            | Bit of `pselx` that selects this slave           |
 | `MEMINIT_FILE` | `""`         | Optional hex file for memory initialization      |
 
 ## Port Interface
@@ -61,7 +61,7 @@ block-beta
 | `presetn`  | Input     | 1        | Reset (active LOW)                       |
 | `paddr`    | Input     | `A`      | Word address                             |
 | `pprot`    | Input     | 3        | Protection type (unused)                 |
-| `pselx`    | Input     | `O`      | Slave select (compared to `I`)           |
+| `pselx`    | Input     | `O`      | Slave selects; bit `I` selects this slave |
 | `penable`  | Input     | 1        | Enable (high during access phase)        |
 | `pwrite`   | Input     | 1        | Direction (1=write, 0=read)              |
 | `pwdata`   | Input     | `D`      | Write data                               |
@@ -110,7 +110,7 @@ For each byte lane `i`:
 
 ## Slave Selection
 
-The slave is selected when `pselx == I` (value comparison, not bit-indexed). This supports an encoded select bus where each slave has a unique ID.
+The slave is selected by bit `I` of `pselx` (one select line per slave, as the repository's APB interface and `apb_decoder` drive it); a write or read access only takes effect while `pselx[I]` is high. Until 2026-12-07 the RTL did not look at `pselx` at all, so a write access to any other slave on a shared bus also wrote this memory (`BUG-077`), and this section described a value comparison the RTL never made.
 
 ---
 
@@ -205,52 +205,44 @@ flowchart TD
 ## Directory Structure
 
 ```
-APBMemory/
-├── hdl/
-│   └── apb_memory.sv              # DUT
+apb_memory/
+├── hdl/apb_memory.sv
 ├── hvl/
-│   ├── APBSlaveMemory_hvl_pkg.sv      # UVM package
-│   ├── apb_memory_tb.sv           # UVM testbench
-│   ├── apb_memory_hvl_top.sv      # (legacy) HVL top
-│   ├── Agent/src/
-│   │   └── APBSlaveMemory_Agent.svh
-│   ├── Config/src/
-│   │   └── APBSlaveMemory_Config.svh
-│   ├── Driver/src/
-│   │   └── APBSlaveMemory_Driver.svh
-│   ├── Environment/src/
-│   │   └── APBSlaveMemory_Environment.svh
-│   ├── Monitor/src/
-│   │   └── APBSlaveMemory_Monitor.svh
-│   ├── Predictor/src/
-│   │   └── APBSlaveMemory_Predictor.svh
-│   ├── ScoreBoard/src/
-│   │   └── APBSlaveMemory_ScoreBoard.svh
-│   ├── Sequence/src/
-│   │   └── APBSlaveMemory_Sequence.svh
-│   ├── SequenceItem/src/
-│   │   └── APBSlaveMemory_SequenceItem.svh
-│   ├── Sequencer/src/
-│   │   └── APBSlaveMemory_Sequencer.svh
-│   ├── Test/src/
-│   │   └── APBSlaveMemory_Test.svh
-│   └── CModel/
-│       └── apb_memory_c_model.c     # (placeholder)
-├── inc/
-│   └── apb_memory_filelist.mk
+│   agent/src/apb_mem_agent.svh
+│   agent/src/apb_mem_agnet.svh
+│   apb_memory_hvl_top.sv
+│   apb_memory_tb.sv
+│   c_model/apb_memory_c_model.c
+│   driver/src/apb_mem_driver.svh
+│   environment/src/apb_mem_env.sh
+│   environment/src/apb_mem_env.svh
+│   interface/src/apb_memory_interface_tb.sv
+│   monitor/src/apb_mem_monitor.svh
+│   score_board/src/apb_mem_scoreboard.svh
+│   sequence/src/apb_mem_sequence.svh
+│   sequence_item/src/apb_mem_seq_items.svh
+│   sequencer/src/apb_mem_sequencer.svh
+│   test/src/apb_mem_tests.svh
+├── inc/apb_memory_filelist.mk
 ├── Makefile
 └── README.md
 ```
 
+`hvl/apb_memory_tb.sv` is the bench `make verilator_all` builds; the UVM component files
+are not built by any target.
+
 ## Dependencies
 
-- **SimpleMemory** (`units/Memory/SimpleMemory`) -- Internal storage
-- **apb_hdl_pkg** (`units/APB/hdl`) -- APB type definitions
-- **apb_interface** (`units/APB/hvl/Interface`) -- APB bus interface (UVM)
+- **simple_dual_port_memory** (`units/memory/simple_dual_port_memory`) -- Internal storage
+- **apb_hdl_pkg** (`units/apb/hdl`) -- APB type definitions
+- **apb_interface** (`units/apb/hvl/interface`) -- APB bus interface (UVM)
 - **UVM 1.2+** -- Verification methodology library
 
 ## Verilator Smoke Test
 
 Run the directed APB test with `make verilator_all`. It checks full-word write/read,
-byte-strobe partial writes, read-modify-write merging, multiple addresses, and that
-reset clears the APB control state while retaining the backing RAM contents.
+byte-strobe partial writes, read-modify-write merging, multiple addresses, that
+reset clears the APB control state while retaining the backing RAM contents, and (test 6,
+added 2026-12-07, not yet run, `VER-057`) that a write for another slave leaves the memory
+unchanged. The UVM environment described above is not built by any make target; the
+directed `hvl/apb_memory_tb.sv` is the bench that runs.

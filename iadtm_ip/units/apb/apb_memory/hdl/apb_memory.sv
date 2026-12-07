@@ -80,8 +80,13 @@ module apb_memory
     //-------------------------------------------------------------------------
     // Combinational and Continuous Logic
     //-------------------------------------------------------------------------
-    assign pwren =  pwrite & penable & pready;
-    assign prden = ~pwrite & penable & pready;
+    // The slave is selected by bit I of pselx (one select line per slave, as the
+    // repository's APB interface and decoder drive it). Until 2026-12-07 pselx was not
+    // used at all, so any write access on a shared bus (PENABLE & PWRITE for another
+    // slave) also wrote this memory (BUG-077).
+    wire           selected = pselx[I];
+    assign pwren =  selected &  pwrite & penable & pready;
+    assign prden =  selected & ~pwrite & penable & pready;
     assign pwdata_strb_byte_0 = pstrb[0] ? pwdata[ 7: 0] : prdata[ 7: 0];
     assign pwdata_strb_byte_1 = pstrb[1] ? pwdata[15: 8] : prdata[15: 8];
     assign pwdata_strb_byte_2 = pstrb[2] ? pwdata[23:16] : prdata[23:16];

@@ -123,8 +123,13 @@ module apb_memory_tb;
                 assert(rdata == 32'hABCDA5FF)
                     else $fatal(1, "Reset changed retained memory: %h", rdata);
 
-                // 6. Error response (if PSLVERR is supported)
-                // (Optional: add out-of-bounds or protocol violation to check PSLVERR)
+                // 6. A write access for another slave (PSELx bit I low) must not
+                //    change this memory (BUG-077).
+                $display("6. Write with this slave not selected");
+                u_APB_intf.write(32'h10, 32'hDEAD_BEEF, 1'b0, 4'b1111, slave_error);
+                u_APB_intf.read (32'h10, 1'b1, rdata, slave_error);
+                assert(rdata == 32'hABCDA5FF)
+                    else $fatal(1, "Unselected write changed memory: %h", rdata);
                 $display("All tests completed successfully.");
                 test_done = 1'b1;
             end

@@ -64,10 +64,10 @@ No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
 - T1: Address decode — accesses inside each region assert exactly one `s*_psel` and no others.
 - T2: Unmapped access — an address outside all three windows deasserts every `s*_psel`, returns `o_pready=1`, and asserts `o_pslverr` only while `i_psel` is asserted.
 - T3: Response mux — `o_prdata`/`o_pready`/`o_pslverr` reflect the selected slave's outputs; a non-selected slave's outputs never leak through.
-- T4: Forwarding — `o_paddr`/`o_pwdata`/`o_pwrite`/`o_pstrb`/`o_pprot`/`o_penable` match the master inputs bit-for-bit regardless of which region is selected.
+- T4: Forwarding — `o_pwdata`/`o_pwrite`/`o_pstrb`/`o_pprot`/`o_penable` match the master inputs bit-for-bit, and `o_paddr` is the address minus the selected region's base (the raw address when none is selected).
 
 ## Revision History
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-09-06 | _pending_ | Kyle D. Gilsdorf | Initial 3-slave APB decoder for the basys2 `io_demo` peripheral set |
+| 2026-09-06 | `1285ceea` | Kyle D. Gilsdorf | Initial 3-slave APB decoder for the basys2 `io_demo` peripheral set |
