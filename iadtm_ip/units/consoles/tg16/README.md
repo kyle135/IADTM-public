@@ -25,10 +25,11 @@ two clock domains.*
 
 | File | What it is |
 | --- | --- |
-| `tg16.sv` | The console: system, VDC, VCE, pad port; aligns sync and data enable with the VCE's registered color; the PSG's signed stereo samples (`o_audio_left`, `o_audio_right`, +/-24,575 at full volume) |
+| `tg16.sv` | The console: system, VDC, VCE, pad port; aligns sync and data enable with the VCE's registered color; the PSG's signed stereo samples (`o_audio_left`, `o_audio_right`, +/-24,575 at full volume), with `CD_ENA` mixed with the CD audio and the ADPCM |
 | `tg16_system.sv` | HuC6280 integration: 21-bit physical decode, boot ROM or HuCard ROM, mirrored work RAM, VDC/VCE bus, internal PSG, timer and I/O windows, optional external cartridge bus; with `CD_ENA` the TurboDuo's Super RAM, CD RAM (in block RAM, or on the external bus), backup RAM and the CD interface window |
 | `tg16_cd.sv` | The CD-ROM² interface's registers at `$FF:$1800` and the Super System Card signature (`CD_ENA`): the host side of the SCSI bus (SEL, ACK, RST, `$1808`'s automatic ACK), the interrupt status and IRQ2, the backup RAM lock; holds the drive |
-| `tg16_cd_drive.sv` | The CD-ROM drive as a SCSI target (after Mednafen's `scsicd.cpp`): bus phases, the PCE command set, a 2048-byte sector FIFO at the drive's 126,000 bytes a second, the audio play position; reads a disc image through its image port |
+| `tg16_cd_drive.sv` | The CD-ROM drive as a SCSI target (after Mednafen's `scsicd.cpp`): bus phases, the PCE command set, a 2048-byte sector FIFO at the drive's 126,000 bytes a second, CD audio (a two-sector buffer played at 44.1 kHz); reads a disc image through its image port |
+| `tg16_cd_adpcm.sv` | The ADPCM unit (after Mednafen's `pcecd.cpp`): 64 KB ADPCM RAM, its address, data, command and rate ports with their delays, DMA from the drive, the length counter with half and end, and an MSM5205 decoder |
 | `tg16_vdc.sv` | HuC6270 registers and status, 64 KB VRAM (`true_dual_port_memory`), raster counter and compare, vertical blank, VRAM-VRAM and SATB DMA, line timing, the window placed by HSR and VPR |
 | `tg16_vdc_render.sv` | The picture, one line at a time: sprite evaluation from the internal SAT, background fetch, sprite cells, sprite 0 collision, two line buffers, scan-out |
 | `tg16_vce.sv` | HuC6260: 512-entry GRB palette, color table address and data ports, dot clock select (`o_dot_div`), registered 8-bit RGB |
@@ -84,18 +85,45 @@ lead-out LBA, each track's start LBA and control byte), then sector s at byte
 The drive asks its image port for the header (after reset, and when `i_cd_img_present`
 rises) and for one sector at a time, and takes the bytes in order with a valid strobe. In
 simulation `hvl/tg16_cd_disc_model.sv` answers from the file named by `+CD_IMAGE`; on the
-ZedBoard it will be the PmodSD (phase 6). CD audio positions are tracked (subchannel Q
-reports them) but not yet played (phase 4).
+ZedBoard it will be the PmodSD (phase 6).
+
+CD audio: while playing, the drive reads the sectors from the play position on into a
+two-sector buffer (the image port is free then: a read(6) stops the audio, as in Mednafen)
+and puts out one stereo sample (16-bit, little-endian, left first) every 487 clocks
+(44,101 Hz, so a sector of 588 samples is 1/75 s); the position steps after each sector,
+and at the end position play stops, loops or raises done. Paused, stopped or waiting for a
+sector, the output is 0. `$1805`/`$1806` read the current sample (the right channel with
+`$1803` bit 1 set, else the left: not yet checked against hardware). The fader (`$180F`)
+fades the CD audio (bit 1 clear) or the ADPCM (bit 1 set) from full to silent over 6 s
+(2.5 s with bit 2) while bit 3 is set. With `CD_ENA`, `o_audio_left`/`o_audio_right` are
+(PSG + CD audio + 8 x ADPCM) / 2, saturated (levels not yet compared with hardware);
+`o_cd_left`, `o_cd_right` and `o_cd_adpcm` give them apart.
+
+The ADPCM unit (`tg16_cd_adpcm`) holds 64 KB of RAM. `$1808`/`$1809` (writes) set its
+address register; `$180D` bit 1 rising sets the write pointer and bit 3 rising the read
+pointer to it (to it - 1 with bit 0 or bit 2 clear), bit 4 loads the length counter from it
+and holds it, bit 5 plays, bit 7 resets. A `$180A` write stores a byte 30 clocks later; a
+`$180A` read returns the buffer and refills it 57 clocks later; `$180C` shows read pending
+(7), playing (3), write pending (2) and end (0). With `$180B` bits 1:0 set, each data-in
+byte goes to the RAM as a write, through the `$1808` automatic ACK (DMA). Each write counts
+the length up and each read or played byte down; below 32768 is half (`$1803` bit 2), past
+0 is end (bit 3). Playback decodes the high nibble of each byte first, at 32 kHz /
+(16 - `$180E`), and stops one byte after end. Its 12-bit output (`o_cd_adpcm`) goes into the
+mix above.
 
 With the Super System Card 3.0 (`-GCD_ENA=1 -GCART_BYTES=262144`, 2026-12-06): the title
 screen ("SUPER CD-ROM² SYSTEM VER. 3.00", the credits, then "PUSH RUN BUTTON!") by frame
 600. With `+CD_IMAGE=exile.img` and Run at frame 400, the BIOS sends test unit ready and
 reads the TOC (tracks 01-28, lead-out 50:41:03), reads the IPL (2 sectors at LBA 2493,
-track 2) and the 4 after it, and the game's loader reads 124 sectors from LBA 4543; at
-frame 541 its next read (LBA 4671) gets its first sector into the FIFO and is never
-drained, and the screen stays black to frame 2400 (to diagnose; ADPCM DMA from the drive,
-phase 3, is the suspect). `+TRACE_CD=<n>` prints each command, its status and each
-sector read.
+track 2) and the 4 after it, and the game's loader reads 124 sectors from LBA 4543, then 20
+from LBA 4671 by DMA into the ADPCM RAM. The intro follows: "IN A WORLD TORN BY HATE / CAN
+THERE EVER BE PEACE?" (frame 600), the hero's portraits (1350, 1950), the wizard (2399);
+at frame 922 it reads subchannel Q and the TOC and plays CD audio from track 19 to track 20
+in interrupt mode. The intro music, recorded with `+WAV`, matches track 19 read straight
+from the image (correlation 0.986 to 0.994, gain 0.49 through the mix's halving; it runs
+30 ppm fast, as 44,101 Hz does). The intro plays no ADPCM up to frame 3600. `+TRACE_CD=<n>` prints each command, its
+status and each sector read; `+TRACE_CDREG=<n>` (from `+TRACE_CDREG_AT=<f>`) each CPU
+access to `$1800-$1BFF`; every 60 frames the log shows how long the ADPCM has played.
 
 ## Video
 
@@ -145,7 +173,7 @@ make verilator_all TOPS=tg16_vdc      # One of them
 | `tg16_fpga_top` | The whole console running `sw/tg16_test_card.hex`: VGA timing, the card's picture, the pad (17) |
 | `tg16_system`, `tg16_cart`, `tg16_clocking`, `tg16_bus_control`, `tg16_wram_mirror`, `tg16_video_bus`, `tg16_psg` | CPU integration, ROM and RAM decode, CPU speed modes, RDY/NMI, PSG |
 | `tg16_hucard_compat`, `tg16_external_cart`, `tg16_trace_parity` | HuCard bank decode, the external cartridge bus, a frozen 512-fetch trace |
-| `tg16_cd` | The CD interface and drive through the CPU port, against a synthetic three-track image: no disc (not ready), the TOC (`$DE` 0, 1, 2, `AA`), read(6) of two sectors by `$1801` and `$1808` with the ready and done interrupts and IRQ2, read errors and request sense, a 10-byte unknown command, audio start by LBA, track and MSF, subchannel Q, pause, interrupt mode, RST in mid-read, the disc taken out (229) |
+| `tg16_cd` | The CD interface and drive through the CPU port, against a synthetic three-track image: no disc (not ready), the TOC (`$DE` 0, 1, 2, `AA`), read(6) of two sectors by `$1801` and `$1808` with the ready and done interrupts and IRQ2, read errors and request sense, a 10-byte unknown command, audio start by LBA, track and MSF, subchannel Q, pause, interrupt mode, RST in mid-read; ADPCM writes and reads by the pointers, DMA of a sector from the drive, the length counter with half, end and IRQ2, and a short playback; CD audio samples from the image, `$1805`/`$1806`, the fader, silence when paused; the disc taken out (258) |
 | `tg16_syscard` | The TurboDuo memory map (`CD_ENA`), run by `sw/tg16_syscard_test.hex`: Super RAM and CD RAM banks, the HuCard below them, backup RAM locked, unlocked and past 2 KB, the signature, the CD registers with no drive, the I/O port's CD bit; IRQ2 stays high (33) |
 
 `sw/tg16_test_card.py` builds `sw/tg16_test_card.hex`, an 8 KB HuCard: stripes in a red
@@ -212,3 +240,4 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 | 2026-12-06 | `271c76b9` | TurboDuo phase 0 | Sprite 0 collision; the window placed by HSR and VPR (cut at the picture's edges, raster counter through vertical blank, unseen display lines still cleared); the six-button pad (`i_pad6`, `i_pad6_ena`). `tg16_vdc_tb` and `tg16_controller_port_tb` extended; the test card sets HSR to stay centered. All 14 benches pass, and `Bonk's Adventure` runs as before (`FEAT-049`). |
 | 2026-12-06 | `271c76b9` | TurboDuo phase 1 | `CD_ENA`: Super RAM ($68-$7F), CD RAM ($80-$87), backup RAM ($F7, lock and unlock), the I/O port's CD bit, and the new `tg16_cd` (the CD interface's registers, IRQ2, the Super System Card signature; no drive). New bench `tg16_syscard` (33 checks) with `sw/tg16_syscard_test.py`. The Super System Card 3.0 boots to its title screen in `tg16_rom_tb` (`-GCD_ENA=1`). All 15 benches pass (`FEAT-049`). |
 | 2026-12-06 | `271c76b9` | TurboDuo phase 2 | The drive: new `tg16_cd_drive` (SCSI phases, the PCE commands, sector FIFO, audio position, image port) inside `tg16_cd` (SEL, ACK, RST, `$1808` automatic ACK, interrupt bits); `sw/tg16_cd_image.py` and `hvl/tg16_cd_disc_model.sv` (`+CD_IMAGE`, `+TRACE_CD`). New bench `tg16_cd` (229 checks). `Exile` boots to its loader, then stalls at its fourth read (`FEAT-049`). All 16 benches pass. |
+| 2026-12-06 | _pending_ | TurboDuo phases 3 and 4 | New `tg16_cd_adpcm` (64 KB ADPCM RAM, ports, DMA from the drive, length with half and end, MSM5205); the drive plays CD audio (two-sector buffer, 44,101 Hz); `$1805`/`$1806`, the `$180F` fader, and the mix of PSG, CD audio and ADPCM in `tg16`. `tg16_cd` bench 258 checks. `Exile` gets past its ADPCM DMA and plays its intro with its music (`FEAT-049`). All 16 benches pass. |

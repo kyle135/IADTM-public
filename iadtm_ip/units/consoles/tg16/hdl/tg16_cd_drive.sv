@@ -31,8 +31,11 @@
 //      first: 126,000 bytes a second), raising o_ready_set. An empty FIFO with sectors
 //      still to come gives o_ready_clr; empty after the last, the status phase and
 //      o_done_set. Bus free gives o_done_clr.
-//      Audio: the play position steps every FRAME_CLKS (75 a second) while playing and
-//      stops, loops or interrupts (o_done_set) at the end position; phase 4 plays it.
+//      Audio: while playing, sectors from the play position on are read from the image
+//      into a two-sector buffer, and a stereo sample (16-bit, little-endian, left first)
+//      goes out every SAMPLE_CLKS (44.1 kHz). After each sector's 588 samples the
+//      position steps; at the end position play stops, loops or interrupts (o_done_set).
+//      A read(6) stops it (as Mednafen does). Paused or stopped, the output is 0.
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -41,7 +44,7 @@ module tg16_cd_drive
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter int SECTOR_CLKS   = 349091,       // 2048 bytes at 126,000 bytes/s
-    parameter int FRAME_CLKS    = 286364,       // 1/75 s
+    parameter int SAMPLE_CLKS   = 487,          // 44,101 Hz; 588 a sector (1/75 s)
     parameter int DEBOUNCE_CLKS = 4080682       // 190 ms: a repeated audio start is ignored
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
@@ -78,7 +81,9 @@ module tg16_cd_drive
     // Audio play state (FEAT-049 phase 4)      // Descriptions
     //------------------------------------------//---------------------------------------
     output wire  [1:0]    o_play_state,         // 0 playing, 2 paused, 3 stopped
-    output wire  [19:0]   o_play_lba            // Play position
+    output wire  [19:0]   o_play_lba,           // Play position
+    output logic signed [15:0] o_cd_left,       // CD audio, one sample each SAMPLE_CLKS
+    output logic signed [15:0] o_cd_right
 );
 
     //-----------------------------------------------------------------------------------
@@ -131,6 +136,8 @@ module tg16_cd_drive
     // Image stream
     logic        r_rx, r_rx_hdr;
     logic        r_rx_live;                     // The sector streaming in is still wanted
+    logic        r_rx_aud, r_rx_ahalf;          // ... and is audio, for that buffer half
+    logic [23:0] r_aword;                       // Audio bytes, gathered into a sample
     logic [11:0] r_rx_i;
     logic [4:0]  r_rx_off;                      // 16 or 24
     logic        r_hdr_ok, r_hdr_need;
@@ -158,7 +165,16 @@ module tg16_cd_drive
     // Audio
     logic [1:0]  r_astate, r_amode;
     logic [19:0] r_alba, r_astart, r_aend;
-    logic [31:0] r_atimer;
+    logic [9:0]  r_atick;                       // Clocks to the next sample
+    logic [1:0]  r_aval;                        // Buffer halves holding a sector
+    logic        r_aph;                         // The half playing
+    logic [9:0]  r_aidx;                        // Its sample
+    logic [19:0] r_afetch;                      // The next sector to fetch
+    logic        r_aflush;                      // Refill from r_alba
+    logic [31:0] r_abuf [0:2047];               // {right, left} by {half, sample}
+    logic [31:0] r_abuf_q;
+    wire         w_abuf_we = r_rx && r_rx_aud && r_rx_live && i_img_valid &&
+                             (r_rx_i[1:0] == 2'd3) && (r_rx_i < 12'd2352);
     logic [31:0] r_debounce;                    // Clocks since the last audio start
     logic [7:0]  r_rel_m, r_rel_s, r_rel_f;     // Subchannel Q, relative time
     logic [7:0]  r_trk_bcd;
@@ -213,6 +229,11 @@ module tg16_cd_drive
         r_fifo_q <= r_fifo[r_rp];
     end : FIFO_MEM
 
+    always_ff @(posedge i_clk) begin : AUDIO_MEM
+        if (w_abuf_we) r_abuf[{r_rx_ahalf, r_rx_i[11:2]}] <= {i_img_data, r_aword};
+        r_abuf_q <= r_abuf[{r_aph, r_aidx}];
+    end : AUDIO_MEM
+
     always_ff @(posedge i_clk) begin : TOC_MEM
         if (w_toc_we) r_toc[w_toc_wa] <= w_toc_wd;
         r_toc_q <= r_toc[r_toc_a];
@@ -225,7 +246,7 @@ module tg16_cd_drive
         if (r_ex == X_LOAD) begin
             w_fifo_we = 1'b1;
             w_fifo_wd = r_resp[r_resp_i];
-        end else if (r_rx && !r_rx_hdr && r_rx_live && i_img_valid &&
+        end else if (r_rx && !r_rx_hdr && !r_rx_aud && r_rx_live && i_img_valid &&
                      (r_rx_i >= {7'd0, r_rx_off}) && (r_rx_i < {7'd0, r_rx_off} + 12'd2048))
             w_fifo_we = 1'b1;
     end : FIFO_WR
@@ -270,6 +291,9 @@ module tg16_cd_drive
             r_wp <= '0; r_rp <= '0; r_cnt <= '0; r_rp_settled <= 1'b0;
             r_reading <= 1'b0; r_done <= 1'b0; r_sec <= '0; r_sec_left <= '0; r_timer <= '0;
             r_rx <= 1'b0; r_rx_hdr <= 1'b0; r_rx_live <= 1'b0; r_rx_i <= '0; r_rx_off <= 5'd16;
+            r_rx_aud <= 1'b0; r_rx_ahalf <= 1'b0; r_aword <= '0;
+            r_atick <= '0; r_aval <= '0; r_aph <= 1'b0; r_aidx <= '0; r_afetch <= '0;
+            r_aflush <= 1'b0; o_cd_left <= '0; o_cd_right <= '0;
             r_rx_word <= '0;
             r_hdr_ok <= 1'b0; r_hdr_need <= 1'b1;
             o_img_req <= 1'b0; o_img_hdr <= 1'b0; o_img_lba <= '0;
@@ -277,7 +301,7 @@ module tg16_cd_drive
             r_lk_lba <= '0; r_lk_start <= '0; r_lk_t <= '0; r_lk_ctrl <= '0;
             r_cv_f <= '0; r_cv_m <= '0; r_cv_s <= '0; r_cv_fr <= '0; r_cv_step <= '0;
             r_astate <= A_STOP; r_amode <= M_SILENT; r_alba <= '0; r_astart <= '0; r_aend <= '0;
-            r_atimer <= '0; r_debounce <= '0;
+            r_debounce <= '0;
             r_rel_m <= '0; r_rel_s <= '0; r_rel_f <= '0; r_trk_bcd <= '0; r_dd_lba <= '0;
         end else begin
             o_ready_set <= 1'b0; o_ready_clr <= 1'b0; o_done_set <= 1'b0; o_done_clr <= 1'b0;
@@ -315,7 +339,12 @@ module tg16_cd_drive
                 end else begin
                     if (r_rx_i == 12'd15) r_rx_off <= (i_img_data == 8'h02) ? 5'd24 : 5'd16;
                     if (r_rx_i == 12'd2351) r_rx <= 1'b0;
-                    if (r_rx_i == 12'd2351 && r_rx_live) begin  // The sector is in
+                    r_aword <= {i_img_data, r_aword[23:8]};
+                    if (r_rx_i == 12'd2351 && r_rx_live && r_rx_aud) begin  // Audio sector in
+                        r_aval[r_rx_ahalf] <= 1'b1;
+                        r_afetch <= r_afetch + 20'd1;
+                    end
+                    if (r_rx_i == 12'd2351 && r_rx_live && !r_rx_aud) begin  // The sector is in
                         o_ready_set <= 1'b1;
                         r_sec <= r_sec + 20'd1;
                         r_sec_left <= r_sec_left - 9'd1;
@@ -341,25 +370,48 @@ module tg16_cd_drive
             if (r_timer != 32'd0) r_timer <= r_timer - 32'd1;
             if (r_reading && !r_rx && (r_timer == 32'd0) && (r_cnt == 12'd0) && !r_hdr_need) begin
                 r_rx <= 1'b1; r_rx_hdr <= 1'b0; r_rx_live <= 1'b1; r_rx_i <= '0; r_rx_off <= 5'd16;
+                r_rx_aud <= 1'b0;
                 o_img_req <= 1'b1; o_img_hdr <= 1'b0; o_img_lba <= r_sec;
+            end else if ((r_astate == A_PLAY) && !r_reading && !r_rx && !r_hdr_need &&
+                         !r_aflush && (r_aval != 2'b11)) begin
+                // Audio: the next sector, into the half that plays next
+                r_rx <= 1'b1; r_rx_hdr <= 1'b0; r_rx_live <= 1'b1; r_rx_i <= '0;
+                r_rx_aud <= 1'b1; r_rx_ahalf <= r_aval[r_aph] ? !r_aph : r_aph;
+                o_img_req <= 1'b1; o_img_hdr <= 1'b0; o_img_lba <= r_afetch;
             end
 
             //---------------------------------------------------------------------------
             // Audio play position
             //---------------------------------------------------------------------------
-            if (r_astate == A_PLAY) begin
-                if (r_atimer != 32'd0) r_atimer <= r_atimer - 32'd1;
+            if (r_aflush) begin                                     // Refill from r_alba
+                r_aflush <= 1'b0;
+                r_aval <= 2'b00; r_aph <= 1'b0; r_aidx <= '0; r_afetch <= r_alba;
+                if (r_rx_aud) r_rx_live <= 1'b0;
+            end else if (r_astate == A_PLAY) begin
+                if (r_atick != 10'd0) r_atick <= r_atick - 10'd1;
                 else begin
-                    r_atimer <= 32'(FRAME_CLKS - 1);
-                    if (r_alba + 20'd1 >= r_aend) begin
-                        case (r_amode)
-                            M_LOOP:  r_alba <= r_astart;
-                            M_INT:   begin r_astate <= A_STOP; o_done_set <= 1'b1; end
-                            default: r_astate <= A_STOP;
-                        endcase
-                    end else
-                        r_alba <= r_alba + 20'd1;
+                    r_atick <= 10'(SAMPLE_CLKS - 1);
+                    if (r_aval[r_aph]) begin
+                        o_cd_left  <= signed'(r_abuf_q[15:0]);
+                        o_cd_right <= signed'(r_abuf_q[31:16]);
+                        if (r_aidx == 10'd587) begin                // The sector has played
+                            r_aidx <= '0; r_aval[r_aph] <= 1'b0; r_aph <= !r_aph;
+                            if (r_alba + 20'd1 >= r_aend) begin
+                                case (r_amode)
+                                    M_LOOP:  begin r_alba <= r_astart; r_aflush <= 1'b1; end
+                                    M_INT:   begin r_astate <= A_STOP; o_done_set <= 1'b1; end
+                                    default: r_astate <= A_STOP;
+                                endcase
+                            end else
+                                r_alba <= r_alba + 20'd1;
+                        end else
+                            r_aidx <= r_aidx + 10'd1;
+                    end else begin                                  // Not there yet
+                        o_cd_left <= '0; o_cd_right <= '0;
+                    end
                 end
+            end else begin
+                o_cd_left <= '0; o_cd_right <= '0;
             end
 
             //---------------------------------------------------------------------------
@@ -370,6 +422,7 @@ module tg16_cd_drive
                 o_bsy <= 1'b0; o_req <= 1'b0; o_msg <= 1'b0; o_cd <= 1'b0; o_io <= 1'b0;
                 v_flush = 1'b1; r_reading <= 1'b0; r_done <= 1'b0; r_timer <= '0;
                 r_rx_live <= 1'b0;                                  // (the rest of a sector is dropped)
+                r_aval <= 2'b00;
                 r_astate <= A_STOP;
                 o_done_clr <= 1'b1;
             end else begin
@@ -509,6 +562,8 @@ module tg16_cd_drive
                     else begin
                         r_sec <= w_rd_lba; r_sec_left <= w_rd_cnt;
                         r_reading <= 1'b1; r_done <= 1'b0;
+                        r_astate <= A_STOP; r_aval <= 2'b00;            // A read stops audio
+                        if (r_rx_aud) r_rx_live <= 1'b0;
                         r_timer <= 32'(3 * SECTOR_CLKS);
                         v_flush = 1'b1;
                         r_ph <= P_DIN; o_msg <= 1'b0; o_cd <= 1'b0; o_io <= 1'b1; o_req <= 1'b0;
@@ -544,13 +599,14 @@ module tg16_cd_drive
                             o_done_set <= 1'b1;                     // Repeated: ignored
                         end else begin
                             r_alba <= r_lk_start; r_astart <= r_lk_start; r_aend <= r_leadout;
-                            r_debounce <= '0; r_atimer <= 32'(FRAME_CLKS - 1);
+                            r_debounce <= '0; r_atick <= 10'(SAMPLE_CLKS - 1); r_aflush <= 1'b1;
                             if (r_cdb[1] != 8'h00) begin r_astate <= A_PLAY; r_amode <= M_NORMAL; end
                             else                   begin r_astate <= A_PAUSE; r_amode <= M_SILENT; end
                             o_done_set <= 1'b1;
                         end
                     end else begin
                         r_aend <= r_lk_start;
+                        if (r_astate == A_STOP && r_cdb[1][1:0] != 2'd0) r_aflush <= 1'b1;
                         case (r_cdb[1][1:0])
                             2'd0: begin r_amode <= M_SILENT; r_astate <= A_STOP; end
                             2'd1: begin r_amode <= M_LOOP;   r_astate <= A_PLAY; end

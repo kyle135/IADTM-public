@@ -59,6 +59,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MEMORY_DIRECTORY)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_controller_port.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_cd_drive.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_cd_adpcm.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_cd.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vdc_render.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vdc.sv \

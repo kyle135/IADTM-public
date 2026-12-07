@@ -6,7 +6,9 @@
 //   -GCART_BYTES=<n>          the ROM size (393216 for a 384 KB card; a power of two otherwise)
 //   -GCD_ENA=1                a TurboDuo: the image is the Super System Card (262144 bytes)
 //   +CD_IMAGE=<img>           with CD_ENA, the disc in the drive (sw/tg16_cd_image.py)
-//   +TRACE_CD=<n>             print the first n SCSI commands and phase changes
+//   +TRACE_CD=<n>             print the first n SCSI commands (bytes, status) and sector reads
+//   +TRACE_CDREG=<n>          print the first n CPU accesses to $1800-$1BFF ...
+//   +TRACE_CDREG_AT=<f>       ... from vertical blank f on (default 0)
 //   +ROM=<hex>                the image, one $readmemh byte a word (sw/tg16_tools/tg16_rom_to_hex.py)
 //   +FRAMES=<n>               vertical blanks to run (default 300)
 //   +FRAME_OUT=<prefix>       write <prefix>_<frame>.ppm (512 x 480 RGB, the VGA picture) ...
@@ -20,7 +22,8 @@
 //   +TRACE_AT=<f>             start the +TRACE_CPU fetches at vertical blank f instead of reset
 //   +DEBUG                    every 60 frames, the VDC registers, CPU accesses to the VDC
 //                             and VCE, and the CPU address
-//   +WAV=<file>               record the PSG to a 16-bit stereo WAV file, each sample the
+//   +WAV=<file>               record the sound (with CD_ENA the mix of PSG, CD audio and
+//                             ADPCM) to a 16-bit stereo WAV file, each sample the
 //                             mean of 512 clocks (41.95 kHz), as the ZedBoard's codec gets it
 // Prints the frame count every 60 frames, and fails if the picture stays one color.
 module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 1'b0);
@@ -37,6 +40,7 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 
     wire        cd_present, cd_req, cd_hdr, cd_valid;
     wire [19:0] cd_lba;
     wire  [7:0] cd_data;
+    wire  [1:0] cd_play_state;
 
     tg16_cd_disc_model u_disc (.i_clk(clk), .i_req(cd_req), .i_hdr(cd_hdr), .i_lba(cd_lba),
                                .o_present(cd_present), .o_valid(cd_valid), .o_data(cd_data));
@@ -45,7 +49,7 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 
         .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad[7:0]), .i_pad6(pad[11:8]), .i_pad6_ena(pad6),
         .i_cd_img_present(cd_present), .o_cd_img_req(cd_req), .o_cd_img_hdr(cd_hdr),
         .o_cd_img_lba(cd_lba), .i_cd_img_valid(cd_valid), .i_cd_img_data(cd_data),
-        .o_cd_play_state(), .o_cd_play_lba(),
+        .o_cd_play_state(cd_play_state), .o_cd_play_lba(), .o_cd_adpcm(), .o_cd_left(), .o_cd_right(),
         .i_cart_we(1'b0), .i_cart_wadr('0), .i_cart_wdat(8'h00),
         .o_vga_hsync(hs), .o_vga_vsync(vs), .o_vga_de(de), .o_vga_r(r), .o_vga_g(g), .o_vga_b(b),
         .o_audio(audio), .o_frame(frame), .o_gpio(gpio));
@@ -72,6 +76,28 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 
                 trace_cd--;
                 $display("  cd frame %0d: image %s %0d", nframe, cd_hdr ? "header" : "sector", cd_lba);
             end
+        end
+    end
+
+    int trace_cdreg = 0, trace_cdreg_at = 0;
+    initial begin
+        void'($value$plusargs("TRACE_CDREG=%d", trace_cdreg));
+        void'($value$plusargs("TRACE_CDREG_AT=%d", trace_cdreg_at));
+    end
+    always @(posedge clk) if (CD_ENA && trace_cdreg > 0 && nframe >= trace_cdreg_at && dut.w_cd_acc) begin
+        trace_cdreg--;
+        $display("  cdreg frame %0d: %s $%03h %02h  (pc %06h)", nframe, dut.w_cd_wr ? "wr" : "rd",
+                 dut.w_cd_adr, dut.w_cd_wr ? dut.w_cd_wdat : dut.w_cd_rdat, dut.u_system.o_phy_adr);
+    end
+
+    // ADPCM activity, reported every 60 frames with CD_ENA
+    longint adpcm_play_clks = 0, adpcm_loud_clks = 0, cd_play_clks = 0, cd_loud_clks = 0;
+    if (CD_ENA) begin : GEN_ADPCM_COUNT
+        always @(posedge clk) begin
+            if (dut.GEN_CD.u_cd.u_adpcm.r_playing) adpcm_play_clks++;
+            if (dut.o_cd_adpcm > 12'sd64 || dut.o_cd_adpcm < -12'sd64) adpcm_loud_clks++;
+            if (cd_play_state == 2'd0) cd_play_clks++;
+            if (dut.o_cd_left > 16'sd512 || dut.o_cd_left < -16'sd512) cd_loud_clks++;
         end
     end
 
@@ -199,7 +225,11 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 
             foreach (pad_f[i]) if (pad_f[i] == nframe) begin
                 pad = 12'(pad_v[i]); $display("frame %0d: pad %03h", nframe, pad);
             end
-            if (nframe % 60 == 0) $display("frame %0d", nframe);
+            if (nframe % 60 == 0) begin
+                if (CD_ENA) $display("frame %0d  (ADPCM playing %0d clocks, loud %0d; CD audio playing %0d, loud %0d)",
+                                     nframe, adpcm_play_clks, adpcm_loud_clks, cd_play_clks, cd_loud_clks);
+                else        $display("frame %0d", nframe);
+            end
             if (debug && nframe % 60 == 0)
                 $display("  CR %04h MWR %04h HDR %04h VDW %04h BXR %0d BYR %0d DCR %04h SATB %04h RCR %0d | VCE %02h | VDC %0d VCE %0d accesses, %0d IRQ1 | adr %06h",
                          dut.u_vdc.r_cr, dut.u_vdc.r_mwr, dut.u_vdc.r_hdr, dut.u_vdc.r_vdw,

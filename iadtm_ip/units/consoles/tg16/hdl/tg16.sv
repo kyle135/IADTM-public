@@ -60,6 +60,9 @@ module tg16
     input  wire  [7:0]       i_cd_img_data,
     output wire  [1:0]       o_cd_play_state,   // CD audio: 0 playing, 2 paused, 3 stopped
     output wire  [19:0]      o_cd_play_lba,     // Its position
+    output wire signed [11:0] o_cd_adpcm,       // ADPCM sound (after the fader; in the mix)
+    output wire signed [15:0] o_cd_left,        // CD audio (after the fader; in the mix)
+    output wire signed [15:0] o_cd_right,
     //------------------------------------------//---------------------------------------
     // Video, audio, status                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -70,8 +73,9 @@ module tg16
     output wire  [7:0]       o_vga_g,
     output wire  [7:0]       o_vga_b,
     output wire  [9:0]       o_audio,           // PSG, unsigned
-    output wire signed [15:0] o_audio_left,     // PSG left, signed (+/-24,575 at full volume)
-    output wire signed [15:0] o_audio_right,    // PSG right
+    output wire signed [15:0] o_audio_left,     // PSG left, signed (+/-24,575 at full volume);
+                                                // with CD_ENA, (PSG + CD audio + 8 ADPCM) / 2
+    output wire signed [15:0] o_audio_right,    // Right
     output wire              o_frame,           // Toggles at each vertical blank
     output wire  [7:0]       o_gpio             // CPU output port
 );
@@ -80,6 +84,7 @@ module tg16
     //  Signals
     //-----------------------------------------------------------------------------------
     wire        w_irq1_n, w_irq2_n;
+    wire signed [15:0] w_psg_left, w_psg_right;
     wire        w_cd_acc, w_cd_wr, w_bram_ena;
     wire [9:0]  w_cd_adr;
     wire [7:0]  w_cd_wdat, w_cd_rdat;
@@ -139,10 +144,23 @@ module tg16
         .o_sync             (                   ),
         .o_high_speed       (                   ),
         .o_audio            ( o_audio           ),
-        .o_audio_left       ( o_audio_left      ),
-        .o_audio_right      ( o_audio_right     ),
+        .o_audio_left       ( w_psg_left        ),
+        .o_audio_right      ( w_psg_right       ),
         .o_debug_wram0      (                   ),
         .o_debug_wram1      (                   ));
+
+    //-----------------------------------------------------------------------------------
+    //  Sound: the PSG alone, or with CD_ENA (PSG + CD audio + 8 x ADPCM) / 2, saturated
+    //-----------------------------------------------------------------------------------
+    function automatic logic signed [15:0] f_mix(input logic signed [15:0] psg,
+                                                 input logic signed [15:0] cd,
+                                                 input logic signed [11:0] ad);
+        logic signed [18:0] v;
+        v = (19'(psg) + 19'(cd) + 19'(ad) * 19'sd8) >>> 1;
+        return (v > 19'sd32767) ? 16'sd32767 : (v < -19'sd32768) ? -16'sd32768 : 16'(v);
+    endfunction
+    assign o_audio_left  = CD_ENA ? f_mix(w_psg_left,  o_cd_left,  o_cd_adpcm) : w_psg_left;
+    assign o_audio_right = CD_ENA ? f_mix(w_psg_right, o_cd_right, o_cd_adpcm) : w_psg_right;
 
     generate
         if (CD_ENA) begin : GEN_CD
@@ -163,7 +181,10 @@ module tg16
                 .i_img_valid   ( i_cd_img_valid   ),
                 .i_img_data    ( i_cd_img_data    ),
                 .o_play_state  ( o_cd_play_state  ),
-                .o_play_lba    ( o_cd_play_lba    ));
+                .o_play_lba    ( o_cd_play_lba    ),
+                .o_adpcm       ( o_cd_adpcm       ),
+                .o_cd_left     ( o_cd_left        ),
+                .o_cd_right    ( o_cd_right       ));
         end else begin : GEN_NO_CD
             assign w_cd_rdat  = 8'hFF;
             assign w_irq2_n   = 1'b1;
@@ -173,6 +194,9 @@ module tg16
             assign o_cd_img_lba = '0;
             assign o_cd_play_state = 2'd3;
             assign o_cd_play_lba = '0;
+            assign o_cd_adpcm = '0;
+            assign o_cd_left  = '0;
+            assign o_cd_right = '0;
             wire unused_cd = &{1'b0, w_cd_acc, w_cd_wr, w_cd_adr, w_cd_wdat, i_cd_img_present,
                                i_cd_img_valid, i_cd_img_data};
         end

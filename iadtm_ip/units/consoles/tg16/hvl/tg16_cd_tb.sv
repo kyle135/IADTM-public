@@ -4,10 +4,12 @@
 // tg16_cd with its drive (tg16_cd_drive), driven through the CPU port as the System Card
 // drives it: select, command bytes by the REQ/ACK handshake on $1800-$1802, data by $1801
 // (manual ACK) and $1808 (automatic ACK), status and message, the interrupt bits and IRQ2,
-// and RST. The disc is a synthetic image answered here (no file): tracks 1 audio at LBA 0,
+// and RST; the ADPCM unit's ports, its DMA from the drive, length, half and end, and
+// playback. The disc is a synthetic image answered here (no file): tracks 1 audio at LBA 0,
 // 2 data at 150, 3 audio at 400, lead-out 600; data byte k of sector L is f_byte(L, k).
 module tg16_cd_tb;
-    localparam int FRAME_CLKS = 20000;
+    localparam int SAMPLE_CLKS = 34;
+    localparam int FRAME_CLKS  = 588 * SAMPLE_CLKS;     // One sector of CD audio
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #23.28 clk = ~clk;
@@ -24,13 +26,16 @@ module tg16_cd_tb;
     logic [7:0] img_data = '0;
     wire  [1:0] play_state;
     wire [19:0] play_lba;
+    wire signed [11:0] adpcm;
+    wire signed [15:0] cd_left, cd_right;
 
-    tg16_cd #(.SECTOR_CLKS(3000), .FRAME_CLKS(FRAME_CLKS)) dut (
+    tg16_cd #(.SECTOR_CLKS(3000), .SAMPLE_CLKS(SAMPLE_CLKS)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_cs(cs), .i_write(wr_en), .i_adr(adr), .i_wdata(wdat),
         .o_rdat(rdat), .o_irq2_n(irq2_n), .o_bram_ena(bram_ena),
         .i_img_present(present), .o_img_req(img_req), .o_img_hdr(img_hdr), .o_img_lba(img_lba),
         .i_img_valid(img_valid), .i_img_data(img_data),
-        .o_play_state(play_state), .o_play_lba(play_lba));
+        .o_play_state(play_state), .o_play_lba(play_lba), .o_adpcm(adpcm),
+        .o_cd_left(cd_left), .o_cd_right(cd_right));
 
     //-----------------------------------------------------------------------------------
     //  The image
@@ -277,8 +282,41 @@ module tg16_cd_tb;
         expect_bytes(b, '{8'h00, 8'h00, 8'h03, 8'h01, 8'h00, 8'h00}, "DD (playing, track 3, index 1)");
         check("DD: absolute 00:07", {b[7], b[8]}, 16'h0007);
         check("DD: frame near 25", (b[9] == 8'h25) || (b[9] == 8'h26), 1'b1);
+        // The samples are sector 400's, then 401's: {byte 4i+1, 4i} left, {4i+3, 4i+2} right
+        begin
+            int found = 0, lba_seen = 0;
+            logic [7:0] lo, hi;
+            repeat (FRAME_CLKS / 2) @(posedge clk);
+            for (int t = 0; t < 8; t++) begin
+                bit ok = 0;
+                repeat (SAMPLE_CLKS) @(posedge clk);
+                for (int lba = 400; lba < 403 && !ok; lba++)
+                    for (int i = 0; i < 588 && !ok; i++)
+                        if (cd_left  == {f_byte(lba, 4*i+1), f_byte(lba, 4*i)} &&
+                            cd_right == {f_byte(lba, 4*i+3), f_byte(lba, 4*i+2)}) begin
+                            ok = 1; lba_seen = lba;
+                        end
+                if (ok) found++;
+            end
+            check("CD audio: samples from the image", found, 8);
+            // $1805/$1806: the left sample with register 3 bit 1 clear
+            cpu_rd(10'h003, p3);
+            if (!p3[1]) cpu_rd(10'h003, p3);                    // (each read toggles bit 1 after)
+            @(negedge clk); cs = 1'b1; wr_en = 1'b0; adr = 10'h005; #1 lo = rdat;
+            adr = 10'h006; #1 hi = rdat; @(negedge clk); cs = 1'b0;
+            check("$1805/$1806: the left sample", {hi, lo}, cd_left);
+            // Fader on the CD audio, fast: the volume steps down every 819 clocks
+            cpu_wr(10'h00F, 8'h0C);
+            repeat (819 * 10 + 5) @(posedge clk);
+            check("fader: about 10 steps down", (dut.r_fvol <= 17'h10000 - 9) && (dut.r_fvol >= 17'h10000 - 11), 1'b1);
+            cpu_wr(10'h00F, 8'h00);
+            @(posedge clk); @(posedge clk);
+            check("fader: off is full volume", dut.r_fvol, 17'h10000);
+        end
         run('{8'hDA, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00}, 0, b, 8'h00, "pause");
         check("pause: paused", play_state, 2'd2);
+        repeat (2 * SAMPLE_CLKS) @(posedge clk);
+        check("pause: silent", {cd_left, cd_right}, 32'd0);
         run('{8'hDD, 8'h0A, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00}, 10, b, 8'h00, "DD paused");
         check("DD paused: state", b[0], 8'h02);
 
@@ -306,7 +344,96 @@ module tg16_cd_tb;
         cpu_wr(10'h004, 8'h00);
         run('{8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00}, 0, b, 8'h00, "test unit ready after RST");
 
-        // 10. The disc comes out
+        // 10. ADPCM: CPU writes at $0100, read back by the read pointer
+        cpu_wr(10'h00D, 8'h80);                                 // Reset
+        cpu_wr(10'h008, 8'h00); cpu_wr(10'h009, 8'h01);
+        cpu_wr(10'h00D, 8'h03);                                 // Write pointer = $0100
+        cpu_wr(10'h00D, 8'h00);
+        for (int i = 0; i < 4; i++) begin
+            cpu_wr(10'h00A, 8'hA0 + 8'(i));
+            cpu_rd(10'h00C, s); check($sformatf("ADPCM write %0d pending", i), s[2], 1'b1);
+            do cpu_rd(10'h00C, s); while (s[2]);
+        end
+        cpu_wr(10'h00D, 8'h0C);                                 // Read pointer = $0100
+        cpu_rd(10'h00A, s);                                     // (the old buffer; starts a read)
+        for (int i = 0; i < 4; i++) begin
+            do cpu_rd(10'h00C, s); while (s[7]);
+            cpu_rd(10'h00A, s);
+            check($sformatf("ADPCM read %0d", i), s, 8'hA0 + 8'(i));
+        end
+        // Bit 2 clear: the read pointer is the address - 1
+        cpu_wr(10'h00D, 8'h00); cpu_wr(10'h008, 8'h01);
+        cpu_wr(10'h00D, 8'h08);
+        cpu_rd(10'h00A, s); do cpu_rd(10'h00C, s); while (s[7]);
+        cpu_rd(10'h00A, s); check("ADPCM read pointer = address - 1", s, 8'hA0);
+
+        // 11. DMA: sector 150 into the ADPCM RAM at $2000
+        cpu_wr(10'h00D, 8'h80);
+        cpu_wr(10'h008, 8'h00); cpu_wr(10'h009, 8'h20);
+        cpu_wr(10'h00D, 8'h03); cpu_wr(10'h00D, 8'h00);
+        cpu_wr(10'h00B, 8'h02);
+        send_cmd('{8'h08, 8'h00, 8'h00, 8'd150, 8'd1, 8'h00}, "DMA read");
+        begin                                                   // The DMA takes every byte
+            int n = 0;
+            do begin cpu_rd(10'h000, st); n++; end while (st != PH_STATUS && n < 400000);
+        end
+        check("DMA: the status phase after the sector", st, PH_STATUS);
+        cpu_rd(10'h001, s); check("DMA: status", s, 8'h00);
+        ack_cycle(); wait_req(st); ack_cycle(); wait_free();
+        cpu_wr(10'h00B, 8'h00);
+        cpu_wr(10'h00D, 8'h0C);
+        cpu_rd(10'h00A, s);
+        bad = 0;
+        for (int i = 0; i < 2048; i++) begin
+            do cpu_rd(10'h00C, s); while (s[7]);
+            cpu_rd(10'h00A, s);
+            if (s !== f_byte(150, 16 + i)) bad++;
+        end
+        check("DMA: 2048 bytes in the ADPCM RAM", bad, 0);
+
+        // 12. Length: 4, held while bit 4 is set; reads count it down, then end
+        cpu_wr(10'h00D, 8'h80);
+        cpu_wr(10'h008, 8'h04); cpu_wr(10'h009, 8'h00);
+        cpu_wr(10'h00D, 8'h10);                                 // Length = 4
+        cpu_wr(10'h00D, 8'h0C);                                 // (bit 4 clear: it counts)
+        port2_ie = 8'h08; cpu_wr(10'h002, port2_ie);
+        cpu_rd(10'h003, p3); check("ADPCM: half (length 4)", p3[3:2], 2'b00);
+        for (int i = 0; i < 4; i++) begin
+            cpu_rd(10'h00A, s); do cpu_rd(10'h00C, s); while (s[7]);
+        end
+        cpu_rd(10'h003, p3); check("ADPCM: after 4 reads, half, not end", p3[3:2], 2'b01);
+        check("ADPCM: IRQ2 idle before end", irq2_n, 1'b1);
+        cpu_rd(10'h00A, s); do cpu_rd(10'h00C, s); while (s[7]);
+        cpu_rd(10'h003, p3); check("ADPCM: the fifth read ends it", p3[3:2], 2'b10);
+        cpu_rd(10'h00C, s); check("ADPCM: $180C end", s[0], 1'b1);
+        check("ADPCM: IRQ2 at end", irq2_n, 1'b0);
+        port2_ie = 8'h00; cpu_wr(10'h002, 8'h00);
+
+        // 13. Playback: $77 $77 $00 at 0, length 2, 16 kHz; the nibble 7s climb
+        cpu_wr(10'h00D, 8'h80);
+        cpu_wr(10'h008, 8'h00); cpu_wr(10'h009, 8'h00);
+        cpu_wr(10'h00D, 8'h03); cpu_wr(10'h00D, 8'h00);
+        for (int i = 0; i < 3; i++) begin
+            cpu_wr(10'h00A, (i < 2) ? 8'h77 : 8'h00);
+            do cpu_rd(10'h00C, s); while (s[2]);
+        end
+        cpu_wr(10'h008, 8'h02); cpu_wr(10'h00D, 8'h10);         // Length = 2
+        cpu_wr(10'h008, 8'h00); cpu_wr(10'h00D, 8'h0C);         // Read pointer = 0
+        cpu_wr(10'h00E, 8'h0E);                                 // 32 kHz / 2
+        check("ADPCM: silent before play", adpcm, 12'sd0);
+        cpu_wr(10'h00D, 8'h2C);                                 // Play
+        cpu_rd(10'h00C, s); check("ADPCM: playing", s[3], 1'b1);
+        repeat (4 * 1400) @(posedge clk);
+        // 16 + 18 + 21 + 24 after four 7s (step index 0, 8, 16, 24: 2+4+8+16 eighths)
+        check("ADPCM: four nibble-7 samples", adpcm > 12'sd0, 1'b1);
+        begin
+            int n = 0;
+            do begin cpu_rd(10'h00C, s); n++; end while (s[3] && n < 100000);
+        end
+        check("ADPCM: stops after the length", s[3], 1'b0);
+        cpu_rd(10'h003, p3); check("ADPCM: end after playback", p3[3], 1'b1);
+
+        // 14. The disc comes out
         present = 1'b0;
         repeat (4) @(posedge clk);
         run('{8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00}, 0, b, 8'h01, "disc out: test unit ready");
