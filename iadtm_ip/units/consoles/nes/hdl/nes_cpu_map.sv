@@ -43,6 +43,8 @@ module nes_cpu_map
     input  wire [7:0]  i_joypad1_buttons,           // Joypad 1 button states
     input  wire [7:0]  i_joypad2_buttons,           // Joypad 2 button states
     input  wire        i_ppu_vblank,                // PPU VBlank signal
+    input  wire        i_ppu_vbl_first_dot,         // vblank began in the first dot of a CPU cycle
+    input  wire        i_ppu_vblend_first_dot,      // vblank ended in the first dot of a CPU cycle
     input wire        i_ppu_a12,                   // PPU pattern-fetch A12 for MMC3 IRQ clocking
     input  wire        i_ppu_sprite0_hit,            // PPU sprite 0 hit status
     input  wire        i_ppu_sprite_overflow,        // PPU sprite overflow status
@@ -61,6 +63,7 @@ module nes_cpu_map
     output logic [7:0] o_ppu_adr_lo,                // PPU address low register
     output logic [7:0] o_ppu_dat_out,               // PPU data output register
     output logic       o_ppu_dat_wr,                // PPU data write strobe
+    output logic       o_ppu_bus_a12,               // v[12], PPU bus A12 when not rendering
     output logic       o_ppu_oam_wr,                // PPU OAM write strobe
     output logic [7:0] o_ppu_oam_adr,               // PPU OAM address register
     output logic [7:0] o_ppu_oam_dat,               // PPU OAM data register
@@ -340,6 +343,8 @@ module nes_cpu_map
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
         .i_cpu_open_bus    ( r_open_bus           ), // [ 8] CPU open bus value
         .i_ppu_vblank      ( i_ppu_vblank         ), // [ 1] PPU VBlank signal
+        .i_ppu_vbl_first_dot( i_ppu_vbl_first_dot ), // [ 1] vblank began in a CPU cycle's first dot
+        .i_ppu_vblend_first_dot( i_ppu_vblend_first_dot ), // [ 1] vblank ended in a CPU cycle's first dot
         .i_ppu_sprite0_hit ( i_ppu_sprite0_hit    ), // [ 1] PPU sprite 0 hit status
         .i_ppu_sprite_overflow( i_ppu_sprite_overflow ), // [ 1] PPU sprite overflow status
         .i_ppu_dat_in      ( i_ppu_dat_in         ), // [ 8] PPU data bus
@@ -356,6 +361,7 @@ module nes_cpu_map
         .o_ppu_adr_lo      ( o_ppu_adr_lo         ), // [ 8] PPU address low register
         .o_ppu_dat_out     ( o_ppu_dat_out        ), // [ 8] PPU data output register
         .o_ppu_dat_wr      ( o_ppu_dat_wr         ), // [ 1] PPU data write strobe
+        .o_ppu_bus_a12     ( o_ppu_bus_a12        ), // [ 1] v[12], PPU bus A12 when not rendering
         .o_oam_wr          ( w_ppu_oam_wr         ));// [ 1] PPU OAM write strobe
 
     nes_oam_dma u_nes_oam_dma

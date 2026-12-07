@@ -42,7 +42,7 @@ module huc_6280_decoder (
         .o_is_sei(w_base_flags[26]), .o_is_cld(w_base_flags[27]),
         .o_is_sed(w_base_flags[28]), .o_is_status_ctl(w_base_flags[29]),
         .o_is_sta(w_base_flags[30]), .o_is_stx(w_base_flags[31]),
-        .o_is_sty()
+        .o_is_sty(), .o_undoc()
     );
 
     assign w_base_decoded = (o_alu_op != 4'hF) || (o_reg_dest != 3'h7) ||

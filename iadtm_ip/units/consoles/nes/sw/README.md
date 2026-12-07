@@ -1,36 +1,22 @@
-# EP4CE6 Software Tree
+# NES Software Tree
 
-This directory contains software/firmware sources for the Cyclone IV EP4CE6 top.
-
-## Purpose
-
-The SDRAM boot monitor (small BIOS/OS layer) is now managed as source code in this `sw` tree rather than only as a generated case table inside `hdl/boot_rom_ahb.sv`.
+ROM tooling and example programs for the NES core. The `make` targets named
+below are in the board-level Makefile,
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/Makefile`.
 
 ## Layout
 
-- `sdram_os/monitor_generator.py`
-  - Builds stage-2 monitor code (runs from SDRAM at `0x0000_0000`).
-  - Builds stage-1 loader code (runs from boot ROM at `0x1FC0_0000`).
-  - Emits generated artifacts into `sw/out`.
-- `sdram_os/host_tool.py`
-  - Host helper for UART monitor commands (`R`, `W`, `J`, `L`).
-- `out/`
-  - Generated outputs (`boot_rom_ahb.sv`, stage word dump files).
-- `nes_tools/`
-  - `nes_nrom_to_svh.py` converter for mapper-0 iNES ROMs.
-  - Generates PRG include data for RTL and a ROM manifest file.
+- `nes_examples/` — example and fixture ROM sources (C and 6502 assembly)
+- `nes_tools/` — ROM conversion (`nes_ines_to_cart.py`), save RAM
+  (`nes_save_ram.py`), frame conversion (`ppm_to_png.py`) and the Gate X public
+  test ROM runner (`fetch_test_roms.py`, `run_gate_x.py`); see its README
+- `test_roms/` — the Gate X public test ROMs, fetched by `fetch_test_roms.py`
+  (not committed)
+- `out/` — generated ROMs, logs and Gate X results
 
-## Regeneration
-
-From this directory:
-
-```bash
-python3 sdram_os/monitor_generator.py \
-  --boot-rom-out ../../hdl/boot_rom_ahb.sv \
-  --out-dir ../out
-```
-
-That command refreshes `hdl/boot_rom_ahb.sv` from source and writes debug artifacts to `sw/out`.
+The EP4CE6 SDRAM boot monitor that used to be copied here (`sdram_os/` and its
+`Makefile`) was removed on 2026-12-06; it belongs to the EP4CE6 board and stays
+in `iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/sw/sdram_os`.
 
 ## NES ROM Generation
 
@@ -64,7 +50,7 @@ make nes_hello
 This compiles `sw/nes_examples/hello_nes.c` into `sw/out/hello_nes.nes`, then
 generates `hdl/nes_prg_rom_data.svh` and `sw/out/nes_rom_manifest.txt`.
 
-To feed mapper-0 homebrew/test ROMs into the EP4CE6 NES flow:
+To feed homebrew or test ROMs into the NES simulation flow:
 
 ```bash
 cd ..
@@ -78,9 +64,3 @@ This emits:
 
 Manifest includes mapper and bank metadata, SHA-256 of the expanded 32 KB PRG
 image, and NMI/RESET/IRQ vectors extracted from ROM bytes `$FFFA-$FFFF`.
-
-To run conversion + Quartus map/fit/asm/sta with manifest checks in one step:
-
-```bash
-make nes_ci NES_ROM=/absolute/path/to/rom.nes
-```

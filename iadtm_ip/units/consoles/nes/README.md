@@ -3,10 +3,12 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-**Platforms:** none builds a current board image (`HW-026`). The board
-directory `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes` holds the board-level
-simulation flow and an RZRD Cyclone IV EP4CE6 Quartus project. The installed
-Basys 2 (XC3S100E) has no console targets (`VER-003`). See the
+**Platforms:** the NES boards are the ZedBoard
+(`iadtm_fpga/xilinx/zedboard_xc7z020/nes`, built, not yet run on the board) and the
+QMTECH EP4CGX150 with its I/O board (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`,
+the board-level simulation flow; no NES wrapper yet). Running on either one closes
+`HW-026`. The EP4CE6 is too small for the NES: its Quartus project was removed on
+2026-12-06. The installed Basys 2 (XC3S100E) has no console targets (`VER-003`). See the
 [console status](../CATEGORY.md#console-status).
 
 ![NES on FPGA — Top-Level Block Diagram](doc/nes_fpga_top.png)
@@ -18,13 +20,12 @@ VGA renderer, and verification-only native framebuffer/golden paths. Source:
 
 This document defines the shared NES implementation. It combines a repository
 6502 CPU, NES CPU/PPU/APU behavior, mapper-aware cartridge storage, DMA engines,
-and native 2C02 timing. The board directory has an RZRD EP4CE6 Quartus project
-and a Basys 2 wrapper (`hdl/basys2_top.sv`); neither builds a current image.
+and native 2C02 timing. The EP4CGX150 board directory has a Basys 2 wrapper
+(`hdl/basys2_top.sv`), which no flow reads.
 
 This unit (`iadtm_ip/units/consoles/nes`) holds the board-independent NES
 core: `hdl/`, `hvl/`, `sw/` (ROM tooling and examples), and `doc/`. Board
-integration — the pin-level top wrapper, Quartus synthesis project, and
-`Makefile` — lives in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/`, and pulls
+integration — the board-level simulation `Makefile` — lives in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/`, and pulls
 these sources in by path (see `IADTM_CONSOLE_DIR` in that Makefile). Run the
 board-level `make` targets from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`.
 
@@ -52,7 +53,7 @@ timing constraints were met.
 
 ## Goals
 
-1. Keep a compile-clean NES-oriented top-level on EP4CE6.
+1. Run the NES on one of its boards (the ZedBoard or the QMTECH EP4CGX150 with its I/O board).
 2. Preserve software-visible CPU, PRG ROM, joypad, and PPU register semantics
    needed for staged ROM bring-up.
 3. Support direct ROM compilation/conversion flows for repeatable FPGA and
@@ -220,8 +221,8 @@ still requires Gates X-Y and qualification Gate Z.
 | Gate | Status | Scope | Exit Criteria |
 | --- | --- | --- | --- |
 | W: System Golden Parity | Complete (2026-11-28); `make nes_gate_w_check` runs four golden comparisons from one command, names each failing subsystem, and each reports the first divergent CPU cycle: `nes_gate_w_state_check` (smoke ROM: PC/opcode fetch trace, PPU dot/scanline, NMI/IRQ edges and whole-frame CRC32), `nes_mapper4_integrated_check` (Gate R MMC3 ROM through the full `nes` top, with its event trace), `nes_gate_u_window_check` (the Gate U APU bench; the 256-cycle pulse window compared sample by sample) and `nes_gate_w_system_check` (`sw/nes_examples/gate_w_system.s` runs NMI, PPU writes, OAM DMA, the joypad, three APU channels and MMC3 scanline IRQs with mid-frame CHR switching together; event trace, frame CRC32 and NMI/IRQ edge counts). The event trace in `nes_fpga_rom_tb` logs, stamped with the CPU cycle, every CPU write from `$2000` up, every PPU or APU/joypad register read whose value changed, every change of mapper state and every NMI/IRQ line change; `+debug_bus_from`/`+debug_bus_to` then print each bus cycle around a divergence. `make nes_gate_w_record` regenerates every golden after a reviewed change. The goldens pin current behaviour, including `BUG-064`. | Extend fetch-trace parity to include PPU dot/scanline state, NMI and IRQ edges, mapper state, frame CRCs, and fixed audio sample windows. | Deterministic golden artifacts are versioned or reproducibly generated, comparisons run from one command, and mismatches identify the first divergent cycle and subsystem. |
-| X: Public Conformance | In progress (2026-12-06): 30 of 87 public test ROMs pass (24 at the first run on 2026-11-28, 27 after the `BUG-064` cycle-count fixes). On 2026-12-06 the suite was cross-checked on Questa 2021.1 (memories initialised to 0 with `+initmem+0`, as FPGA block RAM powers up and Verilator models it; registers left X so a missing reset shows): every verdict agrees with Verilator's, and every failure reports the same reason except `ppu_read_buffer` (the same CNROM 16 KB PRG rejection, worded differently). Getting there found and fixed: the `$4017` write-delay drop (`01.len_ctr`); the never-cleared PPUSTATUS sprite-overflow flag; MMC3 outputs that mapper 0, 1, 2, 3, 5 and 7 builds left undriven (`o_cart_mapper4_active` was Z, so the renderer's CHR address went X); a CPU clock that rose on the same system-clock edge as the PPU timing, so CPU-side flops sampled PPU signals as they changed (vblank at scanline 241 dot 1: Verilator took the new value, Questa the old, and `apu_reset/4017_written` synced a frame apart) -- `r_cpu_clk` now copies the waveform on the falling edge; and, in the bench, a 32-bit truncation that had kept `instr_test-v5/official_only` from ever running (it passes), a cycle counter that started at X and a nestest check that required unwritten RAM to read `$00`. `sw/nes_tools/fetch_test_roms.py` downloads the ROMs listed in `gate_x_roms.tsv` (blargg's CPU, PPU, APU and MMC3 suites, `nestest` and others, from a pinned commit of the nes-test-roms mirror, each checked by SHA-256; not committed); `run_gate_x.py` runs each through `make nes_public_rom_check` in its own build directory, judges the result by the ROM's own protocol (`$6000` status and text, zero-page `$F8`, the on-screen text, or `nestest.log` state by state; GATE_X in `hvl/nes_fpga_rom_tb.sv`), and writes `sw/out/public/gate_x_results.tsv`. `run_gate_x.py --sim questa` runs the same suite through `make nes_public_rom_questa` (Windows Questa from WSL, `+initmem+0`; results in `sw/out/public_questa/`) against the same list. `gate_x_known_failures.tsv` names the issue behind each of the 57 failures; the run fails on any change against it. The CPU timing failures (`BUG-064`) come first, since blargg's tests calibrate their delays in CPU cycles | Run licensed `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`, `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests. | The supported public suite passes with recorded ROM provenance, expected signatures, emulator configuration, and no manually waived failures. |
-| Y: Reproducible CI and Coverage | Partial; closes with Gate X. `make nes_sim_all` runs the 24 board checks (Levels A-Q, Gates R-W, mappers, DMA, audio, cartridge) with one log each and a summary; `.github/workflows/nes_ci_gate.yml` runs it and the unit benches from a clean checkout on `ubuntu-latest` (Verilator 5.052 built from its tag and cached, cc65 from Ubuntu), fails if a tracked file changed, and uploads the logs (first pass: run 46159100351 at `8e1e46f6`, 2026-11-28). [doc/NES_QUIRK_COVERAGE.md](doc/NES_QUIRK_COVERAGE.md) maps each hardware-visible behaviour to its RTL owner, directed check, planned public ROM and Gate W golden, with a status. Since 2026-12-06 the workflow's `nes-gate-x` job also fetches the Gate X ROMs (pinned commit, SHA-256 checked, cached) and runs `run_gate_x.py`, which fails on any change against `gate_x_known_failures.tsv`; it has not run in CI yet. Open: a first green `nes-gate-x` run, and the matrix's Not covered and Partial rows. | Promote ROM-dependent APU, DMA, interrupt, cartridge, mapper, and full-ROM tests into self-contained CI. Maintain a matrix from each hardware-visible quirk to its RTL owner, directed test, public ROM, golden reference, and last pass. | A clean checkout generates required legal fixtures, runs all prior gates without WSL-specific commands, publishes logs and coverage artifacts, and reports every requirement as covered, blocked, or intentionally unsupported. |
+| X: Public Conformance | In progress (2026-12-06): 69 of 87 public test ROMs pass on Verilator 5.052 (24 at the first run on 2026-11-28, 27 after the `BUG-064` cycle-count fixes, 30 after the Questa cross-check, 65 on both Verilator 5.052 and Questa 2021.1 before the unofficial opcodes; the 21 CPU ROMs were re-run on Questa after them and agree). The step from 30 to 65 came from iterating on Questa against the ROMs' sources: the 2C02 vblank flag set, cleared and suppressed to the PPU clock with NMI sampled in phi2 (`ppu_vbl_nmi` 01-10, `vbl_clear_time`), `$2001` rendering enable seen a dot early for the odd-frame skip, APU frame-sequencer, length and DMC timing (`apu_test` 1-8, all `apu_reset`, `blargg_apu_2005` 01-11), MMC3 A12 from the real fetch pattern and PPUADDR with a 4-cycle low filter and a per-CPU-cycle A12 sample (`mmc3_test_2` 1-5), and NMOS 6502 interrupt polling (NMI hijacking `BRK`/IRQ, the dummy read second in IRQ/NMI, no poll after an interrupt sequence or in a taken same-page branch's last cycle, RDY holding the poll; `cpu_interrupts_v2` 1-5, `branch_timing_tests`, `cpu_timing_test6`). `cpu_dummy_writes_oam`'s earlier pass was false (the core crashed on its first unofficial opcode, `$0F`, in every build, and the garbage it ran reported success). `mos_6502` now executes the NMOS unofficial opcodes (`UNDOCUMENTED`, OI-R9 in its README), which took the count from 65 to 68 (`cpu_dummy_writes_oam`, `1-instr_timing`, and `04-dummy_reads_apu`, which had timed out), and `nestest` is checked through its whole log, the unofficial section included (8991 of 8991 states and cycle counts). `5-MMC3` and `6-MMC3_alt` check different MMC3 IRQ counters (revision B, and the NEC MMC3A's revision A, which sets the IRQ on a reload to 0 only when `$C001` requested it); `nes_mapper4` takes a `REVISION` parameter (`"B"` by default), set from `NES_CART_MMC3_REVISION`, which `nes_ines_to_cart.py` writes for mapper 4 ROMs (`"A"` for a NES 2.0 mapper 4 submapper 4 header or `--mmc3-revision A`), and `gate_x_roms.tsv`'s optional `cart` column builds `6-MMC3_alt` as revision A (`NES_PUBLIC_CART_ARGS`), so both pass. `11.edge_timing` passed by chance before: sprite 0 hit timing comes from the VGA-scan renderer and is approximate (`09`/`10` too). On 2026-12-06 the suite was cross-checked on Questa 2021.1 (memories initialised to 0 with `+initmem+0`, as FPGA block RAM powers up and Verilator models it; registers left X so a missing reset shows): every verdict agrees with Verilator's, and every failure reports the same reason except `ppu_read_buffer` (the same CNROM 16 KB PRG rejection, worded differently). Getting there found and fixed: the `$4017` write-delay drop (`01.len_ctr`); the never-cleared PPUSTATUS sprite-overflow flag; MMC3 outputs that mapper 0, 1, 2, 3, 5 and 7 builds left undriven (`o_cart_mapper4_active` was Z, so the renderer's CHR address went X); a CPU clock that rose on the same system-clock edge as the PPU timing, so CPU-side flops sampled PPU signals as they changed (vblank at scanline 241 dot 1: Verilator took the new value, Questa the old, and `apu_reset/4017_written` synced a frame apart) -- `r_cpu_clk` now copies the waveform on the falling edge; and, in the bench, a 32-bit truncation that had kept `instr_test-v5/official_only` from ever running (it passes), a cycle counter that started at X and a nestest check that required unwritten RAM to read `$00`. `sw/nes_tools/fetch_test_roms.py` downloads the ROMs listed in `gate_x_roms.tsv` (blargg's CPU, PPU, APU and MMC3 suites, `nestest` and others, from a pinned commit of the nes-test-roms mirror, each checked by SHA-256; not committed); `run_gate_x.py` runs each through `make nes_public_rom_check` in its own build directory, judges the result by the ROM's own protocol (`$6000` status and text, zero-page `$F8`, the on-screen text, or `nestest.log` state by state; GATE_X in `hvl/nes_fpga_rom_tb.sv`), and writes `sw/out/public/gate_x_results.tsv`. `run_gate_x.py --sim questa` runs the same suite through `make nes_public_rom_questa` (Windows Questa from WSL, `+initmem+0`; results in `sw/out/public_questa/`) against the same list. `gate_x_known_failures.tsv` names the issue behind each of the 18 failures; the run fails on any change against it. What remains: PPU sprite 0 hit, sprite overflow and OAM behaviour (11 ROMs, mostly the VGA-scan renderer's timing), PPU open bus, read buffer, VRAM access, power-up palette and a single `$2006` write in vblank (6), and one CPU dummy-read ROM (`03-dummy_reads`, `BUG-064`) | Run licensed `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`, `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests. | The supported public suite passes with recorded ROM provenance, expected signatures, emulator configuration, and no manually waived failures. |
+| Y: Reproducible CI and Coverage | Partial; closes with Gate X. `make nes_sim_all` runs the 24 board checks (Levels A-Q, Gates R-W, mappers, DMA, audio, cartridge) with one log each and a summary; `.github/workflows/nes_ci_gate.yml` runs it and the unit benches from a clean checkout on `ubuntu-latest` (Verilator 5.052 built from its tag and cached, cc65 from Ubuntu), fails if a tracked file changed, and uploads the logs (first pass: run 46159100351 at `8e1e46f6`, 2026-11-28). [doc/NES_QUIRK_COVERAGE.md](doc/NES_QUIRK_COVERAGE.md) maps each hardware-visible behaviour to its RTL owner, directed check, planned public ROM and Gate W golden, with a status. Since 2026-12-06 the workflow's `nes-gate-x` job also fetches the Gate X ROMs (pinned commit, SHA-256 checked, cached) and runs `run_gate_x.py`, which fails on any change against `gate_x_known_failures.tsv`. Its first run (47701354432) hit the 90-minute job limit with 55 of 87 ROMs done (each ROM is its own Verilator build, about 140 minutes on one 4-core runner), so it now runs as four shards (`run_gate_x.py --shard I/4`, split by frame budget), each on its own runner. Open: a first green `nes-gate-x` run, and the matrix's Not covered and Partial rows. | Promote ROM-dependent APU, DMA, interrupt, cartridge, mapper, and full-ROM tests into self-contained CI. Maintain a matrix from each hardware-visible quirk to its RTL owner, directed test, public ROM, golden reference, and last pass. | A clean checkout generates required legal fixtures, runs all prior gates without WSL-specific commands, publishes logs and coverage artifacts, and reports every requirement as covered, blocked, or intentionally unsupported. |
 | Z: Production Qualification | Blocked by Gates X-Y | Combine Gates W-Y with target-FPGA synthesis, fit, timing, resource, and hardware-output evidence. | All prior gates are closed; supported ROMs run reproducibly on simulation and hardware; timing closes on each supported target; and remaining deviations are documented as explicit compatibility limits. Only then may the design be described as production-accurate. |
 
 ## Quick Start
@@ -255,21 +256,17 @@ cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 make nes_sim_video NES_ROM=/path/to/rom.nes
 ```
 
-5. Run ROM validation plus the EP4CE6 Quartus compile (Quartus 18.0 does not
-   finish synthesis of the current design; see `HW-026`):
+5. Run every board-level check (Levels A-Q, Gates R-W, mappers, DMA, audio,
+   cartridge) with a summary:
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
-make nes_ci NES_ROM=/path/to/rom.nes
+make nes_sim_all
 ```
 
-6. The board Makefile no longer has a `make bit` target. `nes_ci` is its
-   only Quartus entry point. If Quartus is not installed at the default
-   location, override the tool path:
-
-```bash
-make QUARTUS=/path/to/quartus/bin nes_ci NES_ROM=/path/to/rom.nes
-```
+The board Makefile has no Quartus targets: the EP4CE6 project and its `nes_ci`
+compile were removed on 2026-12-06. The ZedBoard flow is in
+`iadtm_fpga/xilinx/zedboard_xc7z020/nes`.
 
 ## Directory Structure
 
@@ -289,10 +286,8 @@ Board directory (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`):
 
 - `hdl/basys2_top.sv` — Basys 2 XC3S250E pin-level top wrapper around
   `fpga_top`; no flow in the tree reads it
-- `syn/`
-  - Quartus project for the RZRD EP4CE6 (top entity `nes`)
-- `Makefile` — drives the shared core (via `IADTM_CONSOLE_DIR`) and the
-  EP4CE6 Quartus compile in `nes_ci`
+- `rom/public_domain_smoke.nes` — self-authored public-domain smoke ROM
+- `Makefile` — drives the shared core's simulation and checks (via `IADTM_CONSOLE_DIR`)
 
 ## Implemented NES-Specific Modules
 
@@ -313,14 +308,14 @@ Board directory (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`):
     `nes_prg_banks` is the shared `$readmemh`-loaded, combinational-read PRG
     storage primitive.
 - `nes_vga_bg_test.sv`
-  - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
+  - Resource-light VGA bridge used for early bring-up while a full PPU pixel
     pipeline is still pending.
 
 ## Current Top Module
 
 - Module name: `fpga_top`
 - File: `hdl/fpga_top.sv`
-- Board interface follows the same EP4CE6 top-level pin style used elsewhere in
+- Board interface follows the same top-level pin style used elsewhere in
   the repository.
 
 Current high-level dataflow:
@@ -389,36 +384,17 @@ Outputs:
 - `hdl/nes_prg_data.hex` — `$readmemh`-format PRG bank data
 - `sw/out/nes_rom_manifest.txt` — ROM metadata (mapper, banks, SHA256, vectors)
 
-### Full CI pipeline
-
-Compile, convert ROM, and run Quartus map/fit/asm/sta with validation:
-
-```bash
-make nes_ci NES_ROM=/path/to/rom.nes
-```
-
 ## FPGA Utilization and Timing
 
-The current source passes Quartus analysis and elaboration, but Quartus 18.0
-does not complete full synthesis of the asynchronous renderer lookup arrays in
-`hdl/nes_vga_bg_test.sv` in bounded time. Consequently, no current fitted
-resource or TimeQuest timing report exists; post-fit values are not estimated
-from elaboration results.
+No current fitted resource or timing report exists for the NES. The ZedBoard
+image builds (`iadtm_fpga/xilinx/zedboard_xc7z020/nes`, 2026-12-05) but has not run
+on the board; the QMTECH EP4CGX150 has no NES wrapper yet (`HW-026`).
 
-| Item | Current verified result |
-|---|---|
-| FPGA | Cyclone IV E `EP4CE6E22C8` |
-| Quartus | 18.0.0 Build 614 Standard Edition |
-| Board clock | 50 MHz (`20.000 ns`) |
-| Generated clocks | 25 MHz system clock (board clock / 2: PPU timing, VGA); CPU clock one rising edge per three PPU dots, 1.79 MHz on average (since 2026-11-28, `BUG-063`; the recorded elaboration predates it, when the CPU ran on the 25 MHz clock) |
-| Analysis and elaboration | Successful (recorded with `make synth_check`, which the board Makefile no longer defines) |
-| Logic elements / registers / memory bits / multipliers | Unavailable until synthesis reaches Partition Merge |
-| Setup slack / hold slack / Fmax | Unavailable until fit and TimeQuest complete |
-
-The board Makefile no longer defines `make synth_check`, `make synth`,
-`make fit`, or `make sta`. Its only Quartus entry point is `make nes_ci`, which
-runs map, fit, asm and sta in sequence. Its results must not be treated as
-valid until each stage completes and emits a current report.
+The RZRD EP4CE6 (`EP4CE6E22C8`) Quartus project was removed on 2026-12-06: the
+EP4CE6 is too small for the NES. Its last recorded result was analysis and
+elaboration only; Quartus 18.0 did not finish synthesis of the asynchronous
+renderer lookup arrays in `hdl/nes_vga_bg_test.sv`, and the EP4CE6 fits on record
+predate Gates J-V.
 
 ## Compatibility ROM Gate
 
@@ -643,7 +619,6 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_from_src NES_SRC=...` | Build + convert ROM to SVH |
 | `make nes_hello` | Quick build of hello-world example |
 | `make nes_rom NES_ROM=...` | Convert existing iNES ROM to SVH |
-| `make nes_ci NES_ROM=...` | ROM conversion + full Quartus compile + manifest validation |
 | `make nes_sim` | Run RTL simulation with ROM |
 | `make nes_sim_smoke` | Run deterministic smoke ROM with reset-vector/PC-progress/write checks |
 | `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
@@ -716,7 +691,7 @@ not substitute for game-level compatibility or target-hardware qualification.
 | --- | --- | --- |
 | W: System Golden Parity | Closed 2026-11-28. A divergence inside the CPU shows at the next bus event, not on the cycle it happens; the bus debug window covers the gap. The goldens record a core with `BUG-064`, so fixing it means re-recording them. | None for the gate; re-record with `make nes_gate_w_record` after each reviewed timing change. |
 | X: Public Conformance | Repository fixtures do not establish broad compatibility with licensed public CPU/APU/PPU and mapper suites or known games, and `BUG-064` would fail the CPU timing tests today. | Recorded ROM provenance, expected signatures, repeatable commands, and no unreviewed failures. |
-| Y: Reproducible CI and Coverage | Clean-checkout CI runs every check through Gate W, and the quirk matrix marks each behaviour covered, partial, golden only, blocked, not covered or unsupported. The Gate X ROM runs are in `nes_ci_gate.yml` (`nes-gate-x`, 2026-12-06) but have not run there yet. | A green `nes-gate-x` run; close the matrix's Not covered and Partial rows. |
+| Y: Reproducible CI and Coverage | Clean-checkout CI runs every check through Gate W, and the quirk matrix marks each behaviour covered, partial, golden only, blocked, not covered or unsupported. The Gate X ROM runs are in `nes_ci_gate.yml` (`nes-gate-x`, 2026-12-06, four shards since its first run hit the job time limit) but have not passed there yet. | A green `nes-gate-x` run; close the matrix's Not covered and Partial rows. |
 | Z: FPGA Qualification | Current post-U fit, timing, resources, audio output, controller input, and sustained video behavior are unverified on every supported board. | Reproducible synthesis/fit/STA reports and hardware captures for each supported target, with deviations documented as compatibility limits. |
 
 ### Toolchain Constraint
@@ -779,5 +754,9 @@ and board evidence; analysis/elaboration alone is not closure.
 | 2026-11-28 | 70896c35 | Gate X: Public Test ROMs | Added the public-ROM mode to `nes_fpga_rom_tb` (blargg's `$6000` protocol with reset presses, zero-page `$F8`, on-screen text read from the nametable, and `nestest.log` state comparison), `nes_public_rom_check` (one ROM per build directory, so ROMs build in parallel and the tracked headers stay untouched; `nes_ines_to_cart.py --absolute-paths`), `fetch_test_roms.py`, `run_gate_x.py`, the ROM manifest and the known-failures list. First full run: 24 of 86 pass. The system reset synchronizer now asserts asynchronously, so a second reset reaches the CPU. |
 | 2026-11-28 | 79d259fa | 6502 Cycle Counts / BUG-064 | Gate X's `instr_timing` and `nestest` drove the fixes in `mos_6502`: `JSR` 6 cycles and no longer writing P, `PLA`/`PLP` 4 and `RTS` 6 through a dummy stack read (new `S_STACK_DUMMY`), `RTI` 6, `BRK` 7 and `JMP` 3 (PC loaded from the data bus in the high-byte cycle), `JMP (ind)` 5, zero-page,X read-modify-write 6, `STA (zp,X)` 6 and no longer writing its pointer's low byte in the index cycle, IRQ pushing P with B clear, and a 7-cycle reset that leaves S at $FD. `nestest` matches all 5,003 official-opcode states and its cycle counts; Gate X: 27 of 86 pass. The Gate W goldens are re-recorded (the smoke ROM's instruction stream is unchanged). |
 | 2026-12-06 | 651ef365 | Gate X in CI; Questa Cross-Check | `nes_ci_gate.yml` gains a `nes-gate-x` job (ROMs fetched and cached, `run_gate_x.py -j $(nproc)`, results and logs uploaded). Running the suite on Questa 2021.1 beside Verilator found: `nes_apu` dropped a `$4017` write landing on the cycle the previous write's delay expired (the countdown's later nonblocking assignment won), so `01.len_ctr` saw one length clock instead of two depending on CPU-cycle parity; the countdown now comes first. `nes_vga_bg_test` never reset or cleared the PPUSTATUS sprite-overflow flag; it now clears at the pre-render line with sprite 0 hit. `nes_fpga_rom_tb`: `repeat (sim_cycles)` truncated to 32 bits so `official_only`'s 3000-frame budget ended the run at once (now a 64-bit loop; it passes), `public_enabled` was used before its declaration, the event cycle counter started at X, and the nestest check required unwritten RAM to read `$00`. `nes.sv`: the CPU clock rose on the system-clock edge on which the PPU timing changes, so CPU-side flops sampled vblank, dot and A12 as they changed (a simulator-dependent result and an FPGA hold race); `r_cpu_clk` now copies the waveform (`r_cpu_clk_pre`) on the falling edge, and the ZedBoard XDC's generated clock moves to edges 2, 10, 28. `nes_cart`: mapper 0, 1, 2, 3, 5 and 7 builds left MMC3 outputs undriven (`w_mapper4_active` and banks); they are tied off. Questa and Verilator now agree on every Gate X verdict; `make nes_public_rom_questa` and `run_gate_x.py --sim questa` run the suite on Questa. Gate X: 30 of 87; `nes_sim_all`, the Gate W goldens and the unit benches unchanged. |
+| 2026-12-06 | _pending_ | EP4CE6 Removed | The EP4CE6 is too small for the consoles: the NES Quartus project (`qmtech_ep4cgx150/nes/syn`) and `make nes_ci` are removed, the smoke ROM moves to `qmtech_ep4cgx150/nes/rom/`, and the unreferenced `sw/sdram_os` copy, `sw/Makefile` and the EP4CE6 bring-up documents go. The NES boards are the ZedBoard and the QMTECH EP4CGX150 with its I/O board; one is enough for `HW-026`. |
+| 2026-12-06 | _pending_ | Gate X: 65 of 87 / BUG-064 | The vblank flag sets, clears and suppresses to the PPU clock, NMI is sampled in phi2, and `$2001` rendering enable reaches the 2C02 a dot early (odd-frame skip); APU frame sequencer, length-counter and DMC timing fixes; MMC3 A12 follows the real fetch pattern with a 4-cycle low filter, sampled once per CPU cycle; `mos_6502` rev 1.8 polls interrupts as the NMOS part does (NMI hijacking, no poll after an interrupt or in a taken same-page branch's last cycle). Gate W, smoke-progress and MMC3 goldens re-recorded; CI's `nes-gate-x` job runs in four shards. |
+| 2026-12-06 | _pending_ | Gate X: 68 of 87 / Unofficial Opcodes | `mos_6502` rev 1.9 executes the NMOS unofficial opcodes (`UNDOCUMENTED`, default 1); `run_gate_x.py` checks `nestest` through its whole log (8,991 states and cycles). `cpu_dummy_writes_oam`, `1-instr_timing` and `04-dummy_reads_apu` pass. |
+| 2026-12-07 | _pending_ | Gate X: 69 of 87 / MMC3 Revision | `nes_mapper4` gains `REVISION` (`"B"` by default, `"A"` for the NEC MMC3A, whose reload to 0 sets the IRQ only after a `$C001` write), set from `NES_CART_MMC3_REVISION`, which `nes_ines_to_cart.py` writes for mapper 4 (NES 2.0 submapper 4, or `--mmc3-revision`). `gate_x_roms.tsv` gains a `cart` column; `6-MMC3_alt` builds as revision A and passes. |
 | 2026-12-01 | 6fd9c740 | 2C02 Native Raster: Block RAM (HW-021) | `nes_2c02_background`'s pattern storage had three read ports (background low plane, high plane, sprite fetch), which Vivado mapped to LUT RAM. It is now two memories split on address bit 3 (`r_chr_lo`, `r_chr_hi`), each with one write port and one registered read port. The sprite fetch borrows both read ports for eight clocks from dot 257, reading a slot's two planes together, while the background pipeline is reading off-screen dots (257 onwards). `nes_2c02_framebuffer` stores each pixel's 9-bit colour (`i_pixel_color`: PPUMASK emphasis bits 7:5 and the palette index after greyscale) instead of 24-bit RGB and converts it on read; the renderer adds `o_pixel_color`, and the palette functions are in `hdl/nes_2c02_rgb.svh`. Outputs and latencies are unchanged. Vivado (`xc7a35t`, CHR RAM, one bank), `nes_2c02_reference`: 50 of 50 block RAM tiles (framebuffer 48, nametable and OAM pushed to LUT RAM) to 21.5 (framebuffer 18, pattern planes 2), 2,097 to 1,446 LUTs; four CHR banks take 27.5 tiles. Quartus 18.0 maps the pattern planes and the framebuffer to M9K. Checked against the previous renderer and framebuffer in lockstep with random memories, settings and vblank CHR/nametable/palette/OAM port writes each frame: 600 frames at one tick per clock (53.2 million per-clock comparisons) and 150 with an irregular tick (39.7 million), framebuffers read at a random position every clock, no mismatch; planted faults in the sprite planes and the stored colour are caught. `nes_2c02_background_tb` and `nes_2c02_reference_tb` poke the plane arrays, and `nes_2c02_framebuffer_tb` writes colours and checks the RGB, emphasis included. |
 | 2026-12-01 | 6fd9c740 | 2C02 Greyscale and CHR ROM Load | PPUMASK greyscale masked the palette index with `$3C`; the 2C02 masks with `$30`, so greyscale now gives the four greys of the palette's column 0. Fixed in `nes_2c02_rgb.svh` and in `nes_vga_bg_test` (RGB and frame-buffer index), and `nes_2c02_background_tb` checks `$16` reads as `$10`. `nes_2c02_background` now loads the cartridge's CHR ROM: `sw/nes_tools/nes_ines_to_cart.py` also writes `nes_chr_rom_planes.svh`, the ROM as direct `r_chr_lo`/`r_chr_hi` assignments (`NES_CHR_ROM_PLANES_FILE` in `nes_chr_rom_data.svh`), included in the renderer's initial block, since synthesis keeps only constant initial values. The pattern storage grows to the ROM's size when that exceeds `CHR_STORAGE_BANKS`, and a cart header without the planes file stops elaboration and simulation. `nes_2c02_background_tb` compares every stored byte with the ROM rebuilt from `NES_CHR_ROM_INIT_FILE` (the tracked `bounce_ball` CHR ROM is all zero; checked with `hello_nes` and a synthetic 8-bank CNROM cart), and Vivado and Quartus both keep the ROM contents in block RAM. |

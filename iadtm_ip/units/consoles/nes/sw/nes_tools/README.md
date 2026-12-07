@@ -1,6 +1,9 @@
-# NES ROM Tools (EP4CE6)
+# NES ROM Tools
 
-This directory contains helper tooling for the EP4CE6 NES bring-up path.
+This directory contains the NES core's ROM, save-RAM and test tooling. The Gate X
+public test ROM runner (`fetch_test_roms.py`, `run_gate_x.py`, `gate_x_roms.tsv`,
+`gate_x_known_failures.tsv`) is described under Gate X in the
+[NES README](../../README.md).
 
 ## Cartridge and Save Tools
 
@@ -22,6 +25,13 @@ tracked header is the same in every checkout. Keep `--output` in
 the images in their own directory. Quartus does that by itself. Under
 Verilator, which opens files relative to its working directory, they prefix the
 directory of their own source file.
+
+For mapper 4 the header also defines `NES_CART_MMC3_REVISION`, the MMC3 IRQ
+counter revision `nes_mapper4` builds (its `REVISION` parameter): `"A"` (NEC
+MMC3A: a reload to 0 sets the IRQ only when `$C001` requested it) for a NES 2.0
+header with mapper 4 submapper 4, otherwise `"B"` (Sharp MMC3B/MMC3C). Plain
+iNES headers do not record it; `--mmc3-revision A` (or `B`) overrides the
+header, for a game whose cartridge is known to carry the other revision.
 
 `nes_save_ram.py` converts between raw 8 KiB `.sav` data and the exact-size
 readmemh image used by the cartridge RTL:
@@ -80,10 +90,8 @@ make nes_rom NES_ROM=/path/to/rom.nes
 
 This updates both generated outputs in one step.
 
-For an end-to-end validation build:
+For an end-to-end check, run the ROM in simulation:
 
 ```bash
-make nes_ci NES_ROM=/path/to/rom.nes
+make nes_sim NES_ROM=/path/to/rom.nes
 ```
-
-This runs ROM conversion, manifest sanity checks, and Quartus map/fit/asm/sta.

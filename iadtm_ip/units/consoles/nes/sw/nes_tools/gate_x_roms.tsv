@@ -5,8 +5,9 @@
 # the result (GATE_X in hvl/nes_fpga_rom_tb.sv); frames is the run budget (twice the collection's
 # runframes, 300 to 1800, or 600; 1300 for cpu_timing_test6, which runs for 16 seconds,
 # and 3000 for instr_test-v5/official_only, which runs all 16 instruction tests). suite
-# groups the results table.
-# path	sha256	protocol	frames	suite
+# groups the results table. cart, optional, is passed to nes_ines_to_cart.py
+# (NES_PUBLIC_CART_ARGS): 6-MMC3_alt tests the MMC3 revision A IRQ counter.
+# path	sha256	protocol	frames	suite	cart
 instr_test-v5/official_only.nes	589b8835deb5cbc69618dac193a3dbd675540f7f2794e2d2a92e97beb8abc3cb	6000	3000	CPU
 instr_misc/rom_singles/01-abs_x_wrap.nes	892e892b3b5d3526913b5491252f628d987baf44509dd28a7d109efc8a16bacc	6000	300	CPU
 instr_misc/rom_singles/02-branch_wrap.nes	2e535f572a16ab0e27bf6e076de6aaa2a9885c9ae1b02acda7853810529b24c5	6000	300	CPU
@@ -93,5 +94,5 @@ mmc3_test_2/rom_singles/2-details.nes	e7af16c764b119e60effb7b1cfeec3dd8e2e657041
 mmc3_test_2/rom_singles/3-A12_clocking.nes	b375f15b9f9d372c8084b9c50928be9e41a3ac48be831ce82d203c18891433ad	6000	600	Mapper
 mmc3_test_2/rom_singles/4-scanline_timing.nes	14a220b9d1272acc7a820ab38e9762a7cdf2d54c65e753be87f23dfcaf1bb845	6000	600	Mapper
 mmc3_test_2/rom_singles/5-MMC3.nes	e0824123d60b83868dac1189b28250f8e10376a01be468a5a74aa59937cb32ca	6000	600	Mapper
-mmc3_test_2/rom_singles/6-MMC3_alt.nes	56698b6918453d161a8d4e51f66e363d6966b054939c8176c53c401a6b55269b	6000	600	Mapper
+mmc3_test_2/rom_singles/6-MMC3_alt.nes	56698b6918453d161a8d4e51f66e363d6966b054939c8176c53c401a6b55269b	6000	600	Mapper	--mmc3-revision A
 other/nestest.log	442c4dd5539c7e88b3fd73c7b732a7eadbd22b47c2cd9e58397ef147f64f6f8f	data	0	CPU

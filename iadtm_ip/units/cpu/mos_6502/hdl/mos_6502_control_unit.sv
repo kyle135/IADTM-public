@@ -63,6 +63,8 @@ module mos_6502_control_unit
     output logic       o_reset_vector_active,   // High while startup is fetching reset vector
     output logic       o_interrupt_accept,      // Interrupt accepted at fetch boundary
     output logic       o_nmi_vector_active,     // Select the NMI vector for current service
+    output logic       o_nmi_hijack,            // NMI took over a BRK/IRQ sequence's vector
+    output logic       o_nmi_hijack_take,       // Pulse: that NMI is consumed
     output logic [2:0] o_addr_mode,             // Address mode to address unit
     output logic [4:0] o_state                  // Current control state
 );
@@ -89,7 +91,7 @@ module mos_6502_control_unit
     // Type definitions
     //-----------------------------------------------------------------------------------
     typedef enum logic [4:0] {
-        S_RESET       = 5'd0,
+        S_RESET       = 5'd0,    // Reset entry; also an IRQ/NMI's dummy read of PC
         S_FETCH       = 5'd1,
         S_DECODE      = 5'd2,
         S_OP_LO       = 5'd3,
@@ -131,7 +133,13 @@ module mos_6502_control_unit
     logic   w_ready_stall;              // READY-driven core stall qualifier
     logic   r_reset_vector_active;      // Startup reset-vector sequencing flag
     logic   r_nmi_vector_active;        // Latched interrupt service type
-    logic   r_int_service;              // IRQ/NMI accepted, service sequence running
+    logic   r_nmi_hijack;               // NMI arrived during a BRK/IRQ push: use its vector
+    logic   w_nmi_hijack_now;           // NMI pending in a hijackable BRK/IRQ cycle
+    logic   w_nmi_hijack_take;
+    logic   r_no_poll;                  // First fetch after an interrupt sequence: no poll
+    logic   w_int_req;                  // Interrupt request seen at an opcode fetch
+    logic   r_branch_delay;             // Fetch after a taken, non-page-crossing branch
+    logic   r_int_req_prev;             // Interrupt request one cycle earlier
     logic   w_unused;                   // Sink for unused input ports
 
     //-----------------------------------------------------------------------------------
@@ -140,7 +148,30 @@ module mos_6502_control_unit
     assign o_state = r_state;
     assign w_ready_stall = ~i_ready_n;
     assign o_reset_vector_active = r_reset_vector_active;
-    assign o_nmi_vector_active = r_nmi_vector_active;
+    // An NMI that becomes pending while a BRK or IRQ sequence is still pushing, or
+    // in its vector-low cycle, hijacks it: the vector comes from $FFFA (the low
+    // byte too, as the address is chosen in that cycle), the stacked P keeps that
+    // sequence's B bit, and the NMI is consumed. That is five cycles of BRK
+    // (cpu_interrupts_v2 2-nmi_and_brk, 3-nmi_and_irq).
+    assign w_nmi_hijack_now  = i_nmi_pending &&
+                               !r_nmi_vector_active && !r_nmi_hijack && !r_reset_vector_active &&
+                               ((r_state == S_BRK_PUSH_HI) || (r_state == S_BRK_PUSH_LO) ||
+                                (r_state == S_BRK_PUSH_P)  || (r_state == S_BRK_VEC_LO));
+    assign w_nmi_hijack_take = i_m2 && !w_ready_stall && w_nmi_hijack_now;
+    assign o_nmi_vector_active = r_nmi_vector_active || r_nmi_hijack ||
+                                 ((r_state == S_BRK_VEC_LO) && w_nmi_hijack_now);
+    // The 6502 does not poll interrupts at the end of a BRK/IRQ/NMI sequence, so the
+    // handler's first instruction always runs before another interrupt is taken
+    // (an NMI arriving in BRK's last cycles is taken after the handler's SEC in
+    // 2-nmi_and_brk).
+    // A taken branch that stays in its page does not poll in its last cycle: an
+    // interrupt arriving then waits until after the next instruction
+    // (cpu_interrupts_v2 5-branch_delays_irq), so that fetch polls the request
+    // as it stood a cycle earlier.
+    assign w_int_req = (r_branch_delay ? r_int_req_prev : (i_nmi_pending || i_irq_pending)) &&
+                       !r_no_poll;
+    assign o_nmi_hijack        = r_nmi_hijack;
+    assign o_nmi_hijack_take   = w_nmi_hijack_take;
     // Sink unused input port to silence UNUSED lint (no functional effect)
     assign w_unused = &{1'b0, i_is_jump};
 
@@ -157,10 +188,14 @@ module mos_6502_control_unit
                 // Reset is the BRK sequence with its three pushes turned into
                 // reads (S still decrements, from $00 to $FD), then the vector:
                 // 7 cycles before the first opcode fetch, as on the NMOS 6502.
+                // An IRQ or NMI runs the 6502's sequence: the discarded opcode
+                // fetch, a dummy read of PC (S_RESET), three pushes, then the
+                // vector in cycles 6-7 as BRK does, so an NMI can hijack it
+                // through the same cycles (cpu_interrupts_v2 3-nmi_and_irq).
                 S_RESET:      c_state_nxt = S_BRK_PUSH_HI;
                 S_FETCH: begin
-                    if (i_nmi_pending || i_irq_pending)
-                        c_state_nxt = S_BRK_PUSH_HI;
+                    if (w_int_req)
+                        c_state_nxt = S_RESET;
                     else if (i_m2)
                         c_state_nxt = S_DECODE;
                     else
@@ -269,10 +304,9 @@ module mos_6502_control_unit
                 S_BRK_PUSH_LO: c_state_nxt = S_BRK_PUSH_P;
                 S_BRK_PUSH_P:  c_state_nxt = S_BRK_VEC_LO;
                 S_BRK_VEC_LO:  c_state_nxt = S_BRK_VEC_HI;
-                // BRK (7 cycles) loads PC from the vector in this cycle; an IRQ or
-                // NMI, which spent its first cycle on the accept, and reset use
-                // S_BRK_LOAD, keeping 7 cycles.
-                S_BRK_VEC_HI:  c_state_nxt = (r_int_service || r_reset_vector_active) ? S_BRK_LOAD : S_FETCH;
+                // BRK, IRQ and NMI (7 cycles) load PC from the vector in this
+                // cycle; reset, which starts at S_RESET, uses S_BRK_LOAD.
+                S_BRK_VEC_HI:  c_state_nxt = r_reset_vector_active ? S_BRK_LOAD : S_FETCH;
                 S_BRK_LOAD:    c_state_nxt = S_FETCH;
                 S_RTI_POP_P:   c_state_nxt = S_RTI_POP_LO;
                 S_RTI_POP_LO:  c_state_nxt = S_RTI_POP_HI;
@@ -289,7 +323,9 @@ module mos_6502_control_unit
                 S_IZ_DATA: begin
                     if (i_is_store && (i_addr_mode == AM_IZX))
                         c_state_nxt = S_FETCH;            // STA (zp,X) writes here: 6 cycles
-                    else if (i_is_store || (i_izy_mode && i_page_cross))
+                    // (zp),Y stores and read-modify-writes (the unofficial SLO..ISB)
+                    // always take the fix-up cycle; loads only on a page cross.
+                    else if (i_is_store || (i_izy_mode && (i_page_cross || i_is_rmw)))
                         c_state_nxt = S_WRITEBACK;
                     else if (i_is_rmw)
                         c_state_nxt = S_RMW_EXECUTE;
@@ -325,9 +361,16 @@ module mos_6502_control_unit
             S_FETCH: begin
                 o_addr_mode = AM_IMPLIED;
                 o_mem_read  = i_m2;
-                o_ir_load   = i_m2 && !(i_nmi_pending || i_irq_pending);
-                o_pc_inc    = i_m2 && !(i_nmi_pending || i_irq_pending);
-                o_interrupt_accept = i_m2 && (i_nmi_pending || i_irq_pending);
+                o_ir_load   = i_m2 && !w_int_req;
+                o_pc_inc    = i_m2 && !w_int_req;
+                o_interrupt_accept = i_m2 && !w_ready_stall && w_int_req;
+            end
+
+            S_RESET: begin
+                // IRQ/NMI dummy read: the address is PC, not the interrupted
+                // instruction's operand (a stray $2002 read would clear vblank).
+                o_addr_mode = AM_IMPLIED;
+                o_mem_read  = i_m2 && !r_reset_vector_active;
             end
 
             S_DECODE: begin
@@ -530,7 +573,7 @@ module mos_6502_control_unit
             S_BRK_VEC_HI: begin
                 o_mem_read   = i_m2;
                 o_op_hi_load = i_m2;
-                o_pc_load    = i_m2 && !(r_int_service || r_reset_vector_active);
+                o_pc_load    = i_m2 && !r_reset_vector_active;
             end
 
             S_RMW_EXECUTE: begin
@@ -570,7 +613,7 @@ module mos_6502_control_unit
                     o_mem_read = i_m2;
                 else begin
                     o_mem_read  = i_m2;
-                    if (!(i_izy_mode && i_page_cross)) begin
+                    if (!(i_izy_mode && i_page_cross) && !i_is_rmw) begin
                         o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
                         o_we_x = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_X);
                         o_we_y = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_Y);
@@ -628,19 +671,44 @@ module mos_6502_control_unit
     always_ff @(posedge i_clk, negedge i_rst_n) begin : NMI_VECTOR_MODE_REG
         if (!i_rst_n)
             r_nmi_vector_active <= 1'b0;
-        else if ((r_state == S_FETCH) && i_m2 && (i_nmi_pending || i_irq_pending))
+        else if ((r_state == S_FETCH) && i_m2 && w_int_req)
             r_nmi_vector_active <= i_nmi_pending;
-        else if (r_state == S_BRK_LOAD)
+        else if ((r_state == S_BRK_LOAD) || ((r_state == S_BRK_VEC_HI) && (c_state_nxt == S_FETCH)))
             r_nmi_vector_active <= 1'b0;
     end : NMI_VECTOR_MODE_REG
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : INT_SERVICE_REG
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : NMI_HIJACK_REG
         if (!i_rst_n)
-            r_int_service <= 1'b0;
-        else if ((r_state == S_FETCH) && i_m2 && !w_ready_stall && (i_nmi_pending || i_irq_pending))
-            r_int_service <= 1'b1;
-        else if (r_state == S_BRK_LOAD)
-            r_int_service <= 1'b0;
-    end : INT_SERVICE_REG
+            r_nmi_hijack <= 1'b0;
+        else if (w_nmi_hijack_take)
+            r_nmi_hijack <= 1'b1;
+        else if ((r_state == S_FETCH) || (r_state == S_BRK_LOAD))
+            r_nmi_hijack <= 1'b0;
+    end : NMI_HIJACK_REG
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : BRANCH_POLL_REG
+        if (!i_rst_n) begin
+            r_branch_delay <= 1'b0;
+            r_int_req_prev <= 1'b0;
+        end else begin
+            if (!w_ready_stall && !r_branch_delay)
+                r_int_req_prev <= i_nmi_pending || i_irq_pending;
+            if (!w_ready_stall && (r_state == S_EXECUTE_0) && i_is_branch && !i_branch_page_cross &&
+                (c_state_nxt == S_FETCH))
+                r_branch_delay <= 1'b1;
+            else if ((r_state == S_FETCH) && i_m2 && !w_ready_stall)
+                r_branch_delay <= 1'b0;
+        end
+    end : BRANCH_POLL_REG
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : NO_POLL_REG
+        if (!i_rst_n)
+            r_no_poll <= 1'b0;
+        else if (!w_ready_stall && (((r_state == S_BRK_VEC_HI) && (c_state_nxt == S_FETCH)) ||
+                                    (r_state == S_BRK_LOAD)))
+            r_no_poll <= 1'b1;
+        else if ((r_state == S_FETCH) && i_m2 && !w_ready_stall)
+            r_no_poll <= 1'b0;
+    end : NO_POLL_REG
 endmodule : mos_6502_control_unit
 `default_nettype wire

@@ -4,15 +4,29 @@
 // Description: Mapper 4 (MMC3). Hardware-oriented MMC3 register decode with the
 //              register-select / data windows, PRG/CHR mode state, and mirroring
 //              control aligned to the real cartridge behavior.
+//              REVISION selects the IRQ counter behaviour: "B" (Sharp MMC3B/MMC3C,
+//              the common one) or "A" (NEC MMC3A and some early Sharp parts).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
+// nes_ines_to_cart.py defines it for mapper 4 ROMs ("A" for a NES 2.0 mapper 4
+// submapper 4 header or --mmc3-revision A); any other build gets revision B.
+`ifndef NES_CART_MMC3_REVISION
+`define NES_CART_MMC3_REVISION "B"
+`endif
 
 module nes_mapper4
 #(
     parameter int PRG_BANKS  = `NES_CART_PRG_BANKS,
-    parameter int ADDR_WIDTH = `NES_CART_PRG_ADDR_WIDTH
+    parameter int ADDR_WIDTH = `NES_CART_PRG_ADDR_WIDTH,
+    // IRQ counter revision, "A" or "B" (8-bit character, so every flow takes it).
+    // When a clock finds the counter at 0 or a $C001 reload pending, it reloads
+    // from the latch; a reload to 0 sets the IRQ on revision B every time (a
+    // latch of 0 gives an IRQ on every clock), but on revision A only when the
+    // reload was requested by $C001. Both set it when a decrement reaches 0.
+    // mmc3_test_2: 5-MMC3 checks B, 6-MMC3_alt checks A.
+    parameter logic [7:0] REVISION = `NES_CART_MMC3_REVISION
 )(
     input  wire                    i_clk,
     input  wire                    i_rst_n,
@@ -71,7 +85,21 @@ module nes_mapper4
     assign o_chr_2k_mode = r_chr_mode;
     assign o_mirror_mode = r_mirror_mode ? 2'b01 : 2'b00;
     assign o_mapper4_active = 1'b1;
-    assign o_irq_n = ~r_irq_pending;
+    // The real MMC3 pulls /IRQ low as soon as the qualifying A12 rise clocks the
+    // counter to zero; r_irq_pending only latches that at the next CPU edge. Drive
+    // the line from the rise itself as well so the CPU can see the IRQ in the
+    // cycle A12 rose (mmc3_test_2/4-scanline_timing checks this to the cycle),
+    // unless a $E000 write disables and acknowledges it in that same cycle.
+    wire w_a12_clock = i_ppu_a12 && !r_ppu_a12_q && (r_a12_low_count >= 4'd4);
+    wire w_rev_a     = (REVISION == "A");
+    // The clock reloads the counter (to the latch) rather than decrementing it.
+    wire w_reloading = (r_irq_counter == 8'd0) || r_irq_reload;
+    // The clock leaves the counter at 0 in a way that sets the IRQ.
+    wire w_irq_zero  = w_reloading ? ((r_irq_latch == 8'd0) && (!w_rev_a || r_irq_reload))
+                                   : (r_irq_counter == 8'd1);
+    wire w_irq_now   = w_a12_clock && r_irq_enable && w_irq_zero &&
+                       !(i_cpu_wr && (i_cpu_prg_adr[14:13] == 2'b11) && !i_cpu_prg_adr[0]);
+    assign o_irq_n = ~(r_irq_pending || w_irq_now);
 
     // R6 and R7 read in continuous assignments: XST rejects a memory read inside a
     // combinational always block (Xst:902, the array in its sensitivity list).
@@ -116,16 +144,18 @@ module nes_mapper4
             else
                 r_a12_low_count <= 4'd0;
             r_ppu_a12_q <= i_ppu_a12;
-            if (i_ppu_a12 && !r_ppu_a12_q && (r_a12_low_count >= 4'd8)) begin
-                if (r_irq_counter == 8'd0 || r_irq_reload) begin
+            // The MMC3 clocks on an A12 rise only after A12 has been low for more
+            // than about three M2 (CPU) cycles (Mesen: more than 10 PPU dots). That
+            // filters the 4-dot lows inside each 8-dot fetch group and the 9-dot
+            // low from dot 337 to dot 4 when the background is at $1000, but still
+            // counts PPUADDR toggles, which are at least two 4-cycle STAs apart.
+            if (w_a12_clock) begin
+                if (w_reloading)
                     r_irq_counter <= r_irq_latch;
-                    if (r_irq_latch == 8'd0 && r_irq_enable)
-                        r_irq_pending <= 1'b1;
-                end else begin
+                else
                     r_irq_counter <= r_irq_counter - 8'd1;
-                    if (r_irq_counter == 8'd1 && r_irq_enable)
-                        r_irq_pending <= 1'b1;
-                end
+                if (w_irq_zero && r_irq_enable)
+                    r_irq_pending <= 1'b1;
                 r_irq_reload <= 1'b0;
             end
 

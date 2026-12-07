@@ -101,8 +101,16 @@ jobs:
 
   nes-gate-x:
     runs-on: ubuntu-latest
-    # 87 ROMs, each its own Verilator build: about 57 CPU-minutes, of which
-    # instr_test-v5/official_only alone simulates for about 9 minutes.
+    # 87 ROMs, each its own Verilator build. On one 4-core runner the suite needs
+    # about 140 minutes (run 47701354432 had finished 55 when the 90-minute limit
+    # cancelled it; instr_test-v5/official_only alone took 35 minutes), so it runs
+    # as four shards split by frame budget (run_gate_x.py --shard), each on its
+    # own runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    name: nes-gate-x (shard ${{ matrix.shard }}/4)
     timeout-minutes: 90
     env:
       VERILATOR_VERSION: v5.052
@@ -149,7 +157,7 @@ jobs:
         run: python3 iadtm_ip/units/consoles/nes/sw/nes_tools/fetch_test_roms.py
 
       - name: Gate X public test ROMs
-        run: python3 iadtm_ip/units/consoles/nes/sw/nes_tools/run_gate_x.py -j "$(nproc)"
+        run: python3 iadtm_ip/units/consoles/nes/sw/nes_tools/run_gate_x.py -j "$(nproc)" --shard "${{ matrix.shard }}/4"
 
       - name: Tracked files unchanged
         run: |
@@ -160,7 +168,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nes-gate-x-logs
+          name: nes-gate-x-logs-${{ matrix.shard }}
           path: |
             iadtm_ip/units/consoles/nes/sw/out/public/gate_x_results.tsv
             iadtm_ip/units/consoles/nes/sw/out/public/*/run.log

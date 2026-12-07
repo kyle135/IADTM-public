@@ -3,7 +3,7 @@
 //  Module:      nes_apu
 //  Description:
 //      Compact NES APU bring-up model for CPU-visible register validation and
-//      a simple audible output path on EP4CE6.
+//      a simple audible output path on the board.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -70,14 +70,17 @@ module nes_apu
     logic        r_pulse1_sweep_reload;         // Pulse 1 sweep reload
     logic [2:0]  r_pulse1_sweep_div;            // Pulse 1 sweep divider
     // Triangle                                 //---------------------------------------
-    logic [7:0]  r_triangle_ctrl;               // Triangle control register
+    // r_triangle_ctrl and r_triangle_len are not cleared by i_rst_n (the reset button):
+    // a soft reset leaves the triangle's length counter and its halt bit alone. They
+    // power up as 0.
+    logic [7:0]  r_triangle_ctrl = 8'h00;       // Triangle control register
     logic [7:0]  r_triangle_timer_lo;           // Triangle timer low register
     logic [7:0]  r_triangle_timer_hi;           // Triangle timer high register
     logic [10:0] r_triangle_per;                // Triangle period counter
     logic [10:0] r_triangle_cnt;            // Triangle counter
     logic [3:0]  r_triangle_step;               // Triangle step counter
     logic        r_triangle_up;                 // Triangle up/down flag
-    logic [7:0]  r_triangle_len;                // Triangle length counter
+    logic [7:0]  r_triangle_len = 8'h00;        // Triangle length counter
     logic [6:0]  r_triangle_linear;             // Triangle linear counter
     logic        r_triangle_reload;             // Triangle linear counter reload flag
     // Noise                                    //---------------------------------------
@@ -107,6 +110,7 @@ module nes_apu
     // Frame Counter                            //---------------------------------------
     logic [7:0]  r_sts_ena;                     // Status enable register
     logic [7:0]  r_frame_ctrl;                  // Frame counter control register
+    logic [7:0]  r_frame_last = 8'h00;          // last value written to $4017 (kept across reset)
     logic [15:0] r_frame_cnt;               // Frame counter
     logic [2:0]  r_frame_step;                  // Frame counter step
     logic        r_frame_irq;                   // Frame counter IRQ flag
@@ -116,6 +120,7 @@ module nes_apu
     logic        w_quarter_frame;
     logic        w_half_frame;
     logic        w_frame_wrap;
+    logic        w_frame_irq_set;               // frame IRQ flag set (visible next cycle)
     logic [3:0]  w_pulse0_sample;
     logic [3:0]  w_pulse1_sample;
     logic [3:0]  w_triangle_sample;
@@ -294,7 +299,7 @@ module nes_apu
                 4'hA: f_dmc_per = 11'd142;
                 4'hB: f_dmc_per = 11'd128;
                 4'hC: f_dmc_per = 11'd106;
-                4'hD: f_dmc_per = 11'd85;
+                4'hD: f_dmc_per = 11'd84;
                 4'hE: f_dmc_per = 11'd72;
                 default: f_dmc_per = 11'd54;
             endcase
@@ -320,8 +325,19 @@ module nes_apu
                           (r_frame_cnt == 16'd14912) ||
                           (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29828)) ||
                           ( r_frame_ctrl[7] && (r_frame_cnt == 16'd37280));
+    // Frame counter timing (CPU cycles; Mesen and nesdev). r_frame_cnt is the frame
+    // cycle of the current CPU cycle: 0 in the cycle a $4017 write takes effect (3 or
+    // 4 cycles after the write) and in the cycle the sequence wraps. An event at frame
+    // cycle k is visible to a CPU read in that same cycle, so the registers it changes
+    // are updated at the end of cycle k-1: the comparisons above and below use k-1.
+    // 4-step: clocks at 7457, 14913 (half), 22371, 29829 (half); the frame IRQ flag is
+    // set at 29828, 29829 and 29830 (= 0 of the next frame); period 29830.
+    // 5-step: clocks at 7457, 14913 (half), 22371, 37281 (half); period 37282.
     assign w_frame_wrap = (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29829)) ||
-                          ( r_frame_ctrl[7] && (r_frame_cnt == 16'd37280));
+                          ( r_frame_ctrl[7] && (r_frame_cnt == 16'd37281));
+    assign w_frame_irq_set = !r_frame_ctrl[7] && !r_frame_ctrl[6] &&
+                             ((r_frame_cnt == 16'd29827) || (r_frame_cnt == 16'd29828) ||
+                              (r_frame_cnt == 16'd29829));
     assign w_pulse0_sample = (r_sts_ena[0] && (r_pulse0_len != 8'd0) &&
                               f_pulse_duty(r_pulse0_ctrl[7:6], r_pulse0_phase) &&
                               !f_pulse_muted(r_pulse0_per, r_pulse0_sweep, 1'b1)) ?
@@ -359,10 +375,13 @@ module nes_apu
                     r_frame_irq,                               // Frame IRQ status bit
                     1'b0,                                      // Unused bit
                     (r_dmc_len      != 12'd0) && r_sts_ena[4], // DMC channel active
-                    (r_noise_len    !=  8'd0) && r_sts_ena[3], // Noise channel active
-                    (r_triangle_len !=  8'd0) && r_sts_ena[2], // Triangle channel active
-                    (r_pulse1_len   !=  8'd0) && r_sts_ena[1], // Pulse 1 channel active
-                    (r_pulse0_len   !=  8'd0) && r_sts_ena[0]  // Pulse 0 channel active
+                    // Length counter nonzero. Clearing an enable bit zeroes its
+                    // counter, so this differs from masking with r_sts_ena only after
+                    // a reset, which disables the triangle but keeps its counter.
+                    (r_noise_len    !=  8'd0),                 // Noise channel active
+                    (r_triangle_len !=  8'd0),                 // Triangle channel active
+                    (r_pulse1_len   !=  8'd0),                 // Pulse 1 channel active
+                    (r_pulse0_len   !=  8'd0)                  // Pulse 0 channel active
                 };
             end
             5'h17: o_cpu_rdat = r_frame_ctrl;                   // CPU register 0x17 (frame control)
@@ -402,14 +421,12 @@ module nes_apu
             r_pulse1_env_decay  <= 4'd0;
             r_pulse1_sweep_reload <= 1'b0;
             r_pulse1_sweep_div  <= 3'd0;
-            r_triangle_ctrl     <= 8'h00;
             r_triangle_timer_lo <= 8'h00;
             r_triangle_timer_hi <= 8'h00;
             r_triangle_per   <= 11'd1;
             r_triangle_cnt  <= 11'd1;
             r_triangle_step     <= 4'd0;
             r_triangle_up       <= 1'b1;
-            r_triangle_len   <= 8'd0;
             r_triangle_linear   <= 7'd0;
             r_triangle_reload   <= 1'b0;
             r_noise_ctrl        <= 8'h00;
@@ -430,12 +447,14 @@ module nes_apu
             r_dmc_sample_len <= 8'd0;
             r_dmc_cur_adr  <= 16'hC000;
             r_dmc_shift         <= 8'd0;
-            r_dmc_bits_remaining <= 4'd0;
+            r_dmc_bits_remaining <= 4'd8;
             r_dmc_buffer        <= 8'd0;
             r_dmc_buffer_full   <= 1'b0;
             r_dmc_silence       <= 1'b1;
             r_sts_ena     <= 8'h00;
-            r_frame_ctrl        <= 8'h00;
+            // Reset acts as if $4017 were rewritten with the last value written
+            // (blargg apu_reset/4017_written); at power-up that is $00.
+            r_frame_ctrl        <= r_frame_last;
             r_frame_cnt     <= 16'd0;
             r_frame_step        <= 3'd0;
             r_frame_irq         <= 1'b0;
@@ -601,8 +620,9 @@ module nes_apu
                         // [5:4] (R): Unused.
                         // [3:0] (R): Rate/frequency index mapping to DMC pitch speed table.
                         // Control Signals                          //---------------------------
+                        // The new period takes effect at the timer's next reload;
+                        // writing $4010 does not restart the timer.
                         r_dmc_per  <= f_dmc_per(i_cpu_wdat[3:0]);   // DMC period based on frequency index
-                        r_dmc_cnt <= f_dmc_per(i_cpu_wdat[3:0]) - 11'd1;
                     end
                     5'h11: begin                                    // CPU register 0x11 (DMC level)
                         // Register Values                          //---------------------------
@@ -646,6 +666,7 @@ module nes_apu
                     end
                     5'h17: begin                                    // CPU register 0x17 (frame counter)
                         r_frame_pending_ctrl <= i_cpu_wdat;
+                        r_frame_last <= i_cpu_wdat;
                         r_frame_reset_delay <= r_apu_phase ? 3'd3 : 3'd4;
                     end
                     default: begin
@@ -722,17 +743,18 @@ module nes_apu
                     r_triangle_reload <= 1'b0;
 
                 if (w_half_frame) begin
-                    if ((r_pulse0_len != 8'd0) && !r_pulse0_ctrl[5] &&
-                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h03)))
+                    // A length reload ($4003/$4007/$400B/$400F) in the cycle the length
+                    // counter is clocked is ignored if the clock changes the counter
+                    // (nonzero, not halted): this decrement comes after the register
+                    // write above, so it wins. With the counter at zero or halted there
+                    // is no decrement and the reload applies (blargg 11.len_reload_timing).
+                    if ((r_pulse0_len != 8'd0) && !r_pulse0_ctrl[5])
                         r_pulse0_len <= r_pulse0_len - 8'd1;
-                    if ((r_pulse1_len != 8'd0) && !r_pulse1_ctrl[5] &&
-                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h07)))
+                    if ((r_pulse1_len != 8'd0) && !r_pulse1_ctrl[5])
                         r_pulse1_len <= r_pulse1_len - 8'd1;
-                    if ((r_triangle_len != 8'd0) && !r_triangle_ctrl[7] &&
-                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h0B)))
+                    if ((r_triangle_len != 8'd0) && !r_triangle_ctrl[7])
                         r_triangle_len <= r_triangle_len - 8'd1;
-                    if ((r_noise_len != 8'd0) && !r_noise_ctrl[5] &&
-                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h0F)))
+                    if ((r_noise_len != 8'd0) && !r_noise_ctrl[5])
                         r_noise_len <= r_noise_len - 8'd1;
 
                     if (r_pulse0_sweep_reload) begin
@@ -766,54 +788,57 @@ module nes_apu
                     end
                 end
 
-                if (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29828) && !r_frame_ctrl[6])
-                    r_frame_irq <= 1'b1;
-
             end
 
             if (r_frame_reset_delay == 3'd1)
-                r_frame_cnt <= 16'd0;
+                r_frame_cnt <= 16'd1;           // this cycle is frame cycle 0
             else if (w_frame_wrap)
                 r_frame_cnt <= 16'd0;
             else
                 r_frame_cnt <= r_frame_cnt + 16'd1;
 
+            // A $4015 read clears the flag, but one that coincides with the flag being
+            // set reads 1 and leaves it set: the set comes after the read's clear.
             if (i_cpu_rd && (i_cpu_reg_adr == 5'h15))
                 r_frame_irq <= 1'b0;
+            if (w_frame_irq_set)
+                r_frame_irq <= 1'b1;
             if (i_cpu_wr && (i_cpu_reg_adr == 5'h17) && i_cpu_wdat[6])
                 r_frame_irq <= 1'b0;
             if ((i_cpu_wr && (i_cpu_reg_adr == 5'h15)) ||
                 (i_cpu_wr && (i_cpu_reg_adr == 5'h10) && !i_cpu_wdat[7]))
                 r_dmc_irq <= 1'b0;
 
-            if (!i_dmc_dma_val &&
-                !(i_cpu_wr && ((i_cpu_reg_adr == 5'h10) ||
-                               (i_cpu_reg_adr == 5'h11) ||
-                               (i_cpu_reg_adr == 5'h15)))) begin
-                if (r_dmc_cnt == 11'd0) begin
-                    r_dmc_cnt <= r_dmc_per - 11'd1;
-                    if (r_dmc_bits_remaining == 4'd0) begin
-                        if (r_dmc_buffer_full) begin
-                            r_dmc_shift <= r_dmc_buffer;
-                            r_dmc_buffer_full <= 1'b0;
-                            r_dmc_silence <= 1'b0;
-                            r_dmc_bits_remaining <= 4'd8;
-                        end else begin
-                            r_dmc_silence <= 1'b1;
-                        end
+            // DMC timer and output unit (nesdev "APU DMC"). The timer runs every CPU
+            // cycle and is never paused or restarted by register writes or DMA. Each
+            // timer clock outputs one bit (unless silenced), shifts, and counts the
+            // bit; the clock that ends an 8-bit output cycle also starts the next one,
+            // taking the sample buffer (or silencing if it is empty), so a byte takes
+            // 8 timer periods.
+            if (r_dmc_cnt == 11'd0) begin
+                r_dmc_cnt <= r_dmc_per - 11'd1;
+                // A $4011 write in the same cycle sets the level instead.
+                if (!r_dmc_silence && !(i_cpu_wr && (i_cpu_reg_adr == 5'h11))) begin
+                    if (r_dmc_shift[0] && (r_dmc_level <= 7'd125))
+                        r_dmc_level <= r_dmc_level + 7'd2;
+                    else if (!r_dmc_shift[0] && (r_dmc_level >= 7'd2))
+                        r_dmc_level <= r_dmc_level - 7'd2;
+                end
+                r_dmc_shift <= {1'b0, r_dmc_shift[7:1]};
+                if (r_dmc_bits_remaining <= 4'd1) begin
+                    r_dmc_bits_remaining <= 4'd8;
+                    if (r_dmc_buffer_full) begin
+                        r_dmc_shift <= r_dmc_buffer;
+                        r_dmc_buffer_full <= 1'b0;
+                        r_dmc_silence <= 1'b0;
                     end else begin
-                        if (!r_dmc_silence) begin
-                            if (r_dmc_shift[0] && (r_dmc_level <= 7'd125))
-                                r_dmc_level <= r_dmc_level + 7'd2;
-                            else if (!r_dmc_shift[0] && (r_dmc_level >= 7'd2))
-                                r_dmc_level <= r_dmc_level - 7'd2;
-                        end
-                        r_dmc_shift <= {1'b0, r_dmc_shift[7:1]};
-                        r_dmc_bits_remaining <= r_dmc_bits_remaining - 4'd1;
+                        r_dmc_silence <= 1'b1;
                     end
                 end else begin
-                    r_dmc_cnt <= r_dmc_cnt - 11'd1;
+                    r_dmc_bits_remaining <= r_dmc_bits_remaining - 4'd1;
                 end
+            end else begin
+                r_dmc_cnt <= r_dmc_cnt - 11'd1;
             end
 
             r_apu_phase <= ~r_apu_phase;

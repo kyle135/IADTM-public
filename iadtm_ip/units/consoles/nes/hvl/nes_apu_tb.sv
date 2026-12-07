@@ -40,6 +40,8 @@ module nes_apu_tb;
         .i_joypad1_buttons(joypad1),
         .i_joypad2_buttons(joypad2),
         .i_ppu_vblank(ppu_vblank),
+        .i_ppu_vbl_first_dot(1'b0),
+        .i_ppu_vblend_first_dot(1'b0),
         .i_ppu_sprite0_hit(1'b0),
         .i_ppu_sprite_overflow(1'b0),
         .i_ppu_dat_in(ppu_data_in),
@@ -193,7 +195,10 @@ module nes_apu_tb;
         check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h20, "DMC direct load sets output level");
         if (dut.u_nes_apu.r_dmc_len !== 12'd1)
             $fatal(1, "FAIL: DMC sample length got=%0d exp=1", dut.u_nes_apu.r_dmc_len);
-        repeat (128) begin
+        // The DMC timer free-runs and the output unit takes the fetched byte only
+        // when its current 8-bit cycle ends, so the first sample bit can take up
+        // to 9 timer periods (rate $F: 9 * 54 = 486 CPU cycles) to reach the level.
+        repeat (9 * 54 + 8) begin
             @(posedge clk);
             #1;
             if (dut.u_nes_apu.r_dmc_level != 7'h20)

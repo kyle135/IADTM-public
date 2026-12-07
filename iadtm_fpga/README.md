@@ -245,14 +245,15 @@ cd xilinx/zedboard_xc7z020
 make bit
 ```
 
-Run a retained EP4CE6 Quartus build from the target directory (the NES and SMS
-simulation flows and their RZRD EP4CE6 Quartus projects live under the QMTECH
-EP4CGX150 tree):
+Run the RZRD EP4CE6 Quartus build (the EhBASIC computer) from its board directory:
 
 ```bash
-cd altera/cyclone_iv/qmtech_ep4cgx150/sms
+cd altera/cyclone_iv/rzrd_ep4ce6
 make bit
 ```
+
+The EP4CE6 is too small for the consoles; the NES and SMS EP4CE6 Quartus projects
+were removed on 2026-12-06.
 
 ## Carrier-Board Projects
 

@@ -33,6 +33,7 @@ class TestCase:
     check_addr:   int           # Address to inspect after simulation
     check_val:    int           # Expected byte value at check_addr
     cycle_budget: int = 200     # Generous; trim once CPU timing is verified
+    unofficial:   bool = False  # NMOS unofficial opcode (run_regression.py --official-only skips it)
 
 
 # ---------------------------------------------------------------------------
@@ -1131,5 +1132,272 @@ TESTS: list[TestCase] = [
             ])),
         ],
         check_addr=0x0336, check_val=0xE1,
+    ),
+
+    # ------------------------------------------------------------------
+    # NMOS unofficial opcodes (UNDOCUMENTED = 1, the default; OI-R9)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="u_lax_zp",
+        unofficial=True,
+        description="LAX zp loads A and X",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA2, 0x00,        # LDX #$00
+            0xA7, 0x60,        # LAX $60
+            0x86, 0xF0,        # STX $F0
+        ])), MemBlock(0x0060, bytes([0x5A]))],
+        check_addr=0x00F0, check_val=0x5A,
+    ),
+    TestCase(
+        name="u_lax_izy",
+        unofficial=True,
+        description="LAX (zp),Y loads A and X through the pointer plus Y",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA0, 0x01,        # LDY #$01
+            0xB3, 0x60,        # LAX ($60),Y
+            0x86, 0xF0,        # STX $F0
+        ])), MemBlock(0x0060, bytes([0x30, 0x03])), MemBlock(0x0331, bytes([0xC3]))],
+        check_addr=0x00F0, check_val=0xC3,
+    ),
+    TestCase(
+        name="u_sax_zp",
+        unofficial=True,
+        description="SAX zp stores A AND X",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xF3,        # LDA #$F3
+            0xA2, 0x5C,        # LDX #$5C
+            0x87, 0xF0,        # SAX $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x50,
+    ),
+    TestCase(
+        name="u_slo_izx",
+        unofficial=True,
+        description="SLO (zp,X): ASL memory, then ORA into A",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA2, 0x04,        # LDX #$04
+            0xA9, 0x01,        # LDA #$01
+            0x03, 0x5C,        # SLO ($5C,X) -> $0340: $41 -> $82
+            0x85, 0xF0,        # STA $F0 (A = $83)
+        ])), MemBlock(0x0060, bytes([0x40, 0x03])), MemBlock(0x0340, bytes([0x41]))],
+        check_addr=0x00F0, check_val=0x83,
+    ),
+    TestCase(
+        name="u_rla_izy",
+        unofficial=True,
+        description="RLA (zp),Y across a page: ROL memory, then AND into A",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA0, 0x10,        # LDY #$10
+            0x38,              # SEC
+            0xA9, 0x0F,        # LDA #$0F
+            0x33, 0x60,        # RLA ($60),Y -> $0408: $40 -> $81
+            0x85, 0xF0,        # STA $F0 (A = $01)
+        ])), MemBlock(0x0060, bytes([0xF8, 0x03])), MemBlock(0x0408, bytes([0x40]))],
+        check_addr=0x00F0, check_val=0x01,
+    ),
+    TestCase(
+        name="u_rla_izy_mem",
+        unofficial=True,
+        description="RLA (zp),Y across a page writes the rotated value to the corrected address",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA0, 0x10,        # LDY #$10
+            0x38,              # SEC
+            0xA9, 0x0F,        # LDA #$0F
+            0x33, 0x60,        # RLA ($60),Y -> $0408: $40 -> $81
+        ])), MemBlock(0x0060, bytes([0xF8, 0x03])), MemBlock(0x0408, bytes([0x40]))],
+        check_addr=0x0408, check_val=0x81,
+    ),
+    TestCase(
+        name="u_sre_aby",
+        unofficial=True,
+        description="SRE abs,Y: LSR memory, then EOR into A",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA0, 0x02,        # LDY #$02
+            0xA9, 0xFF,        # LDA #$FF
+            0x5B, 0x50, 0x03,  # SRE $0350,Y -> $0352: $03 -> $01
+            0x85, 0xF0,        # STA $F0 (A = $FE)
+        ])), MemBlock(0x0352, bytes([0x03]))],
+        check_addr=0x00F0, check_val=0xFE,
+    ),
+    TestCase(
+        name="u_rra_zp",
+        unofficial=True,
+        description="RRA zp: ROR memory, then ADC with the ROR's carry",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xD8,              # CLD
+            0x18,              # CLC
+            0xA9, 0x10,        # LDA #$10
+            0x67, 0x60,        # RRA $60: $03 -> $01, C = 1
+            0x85, 0xF0,        # STA $F0 (A = $10 + $01 + 1)
+        ])), MemBlock(0x0060, bytes([0x03]))],
+        check_addr=0x00F0, check_val=0x12,
+    ),
+    TestCase(
+        name="u_dcp_zp_flags",
+        unofficial=True,
+        description="DCP zp: DEC memory, then CMP (equal sets Z, A unchanged)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x10,        # LDA #$10
+            0xC7, 0x60,        # DCP $60: $11 -> $10
+            0xD0, 0x02,        # BNE +2
+            0x85, 0xF0,        # STA $F0 (A still $10)
+        ])), MemBlock(0x0060, bytes([0x11]))],
+        check_addr=0x00F0, check_val=0x10,
+    ),
+    TestCase(
+        name="u_dcp_abx_mem",
+        unofficial=True,
+        description="DCP abs,X decrements memory",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA2, 0x01,        # LDX #$01
+            0xDF, 0x5F, 0x00,  # DCP $005F,X
+        ])), MemBlock(0x0060, bytes([0x11]))],
+        check_addr=0x0060, check_val=0x10,
+    ),
+    TestCase(
+        name="u_isb_zp",
+        unofficial=True,
+        description="ISB zp: INC memory, then SBC",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xD8,              # CLD
+            0x38,              # SEC
+            0xA9, 0x30,        # LDA #$30
+            0xE7, 0x60,        # ISB $60: $0F -> $10
+            0x85, 0xF0,        # STA $F0 (A = $20)
+        ])), MemBlock(0x0060, bytes([0x0F]))],
+        check_addr=0x00F0, check_val=0x20,
+    ),
+    TestCase(
+        name="u_anc_imm",
+        unofficial=True,
+        description="ANC #imm: AND, carry = bit 7",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xD8,              # CLD
+            0xA9, 0xFF,        # LDA #$FF
+            0x0B, 0x80,        # ANC #$80 -> A = $80, C = 1
+            0xA9, 0x00,        # LDA #$00
+            0x69, 0x00,        # ADC #$00 (A = C)
+            0x85, 0xF0,        # STA $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x01,
+    ),
+    TestCase(
+        name="u_alr_imm",
+        unofficial=True,
+        description="ALR #imm: AND, then LSR A",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x07,        # LDA #$07
+            0x4B, 0xFE,        # ALR #$FE -> ($06) >> 1
+            0x85, 0xF0,        # STA $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x03,
+    ),
+    TestCase(
+        name="u_arr_imm",
+        unofficial=True,
+        description="ARR #imm: AND, then ROR A",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0x38,              # SEC
+            0xA9, 0xF0,        # LDA #$F0
+            0x6B, 0x3F,        # ARR #$3F -> ($30 >> 1) | $80
+            0x85, 0xF0,        # STA $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x98,
+    ),
+    TestCase(
+        name="u_axs_imm",
+        unofficial=True,
+        description="AXS #imm: X = (A AND X) - imm",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xF0,        # LDA #$F0
+            0xA2, 0x3C,        # LDX #$3C
+            0xCB, 0x10,        # AXS #$10 -> $30 - $10
+            0x86, 0xF0,        # STX $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x20,
+    ),
+    TestCase(
+        name="u_lxa_imm",
+        unofficial=True,
+        description="LXA #imm: A = X = (A OR $EE) AND imm",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x11,        # LDA #$11
+            0xAB, 0x1F,        # LXA #$1F -> $FF AND $1F
+            0x86, 0xF0,        # STX $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x1F,
+    ),
+    TestCase(
+        name="u_las_aby",
+        unofficial=True,
+        description="LAS abs,Y: A = X = S = memory AND S",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA2, 0xF7,        # LDX #$F7
+            0x9A,              # TXS
+            0xA0, 0x00,        # LDY #$00
+            0xBB, 0x60, 0x00,  # LAS $0060,Y -> $5E AND $F7
+            0xBA,              # TSX
+            0x86, 0xF0,        # STX $F0
+        ])), MemBlock(0x0060, bytes([0x5E]))],
+        check_addr=0x00F0, check_val=0x56,
+    ),
+    TestCase(
+        name="u_shy_abx",
+        unofficial=True,
+        description="SHY abs,X stores Y AND (high byte + 1)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA0, 0xFF,        # LDY #$FF
+            0xA2, 0x00,        # LDX #$00
+            0x9C, 0x00, 0x03,  # SHY $0300,X
+        ]))],
+        check_addr=0x0300, check_val=0x04,
+    ),
+    TestCase(
+        name="u_shx_aby",
+        unofficial=True,
+        description="SHX abs,Y stores X AND (high byte + 1)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA2, 0xFF,        # LDX #$FF
+            0xA0, 0x01,        # LDY #$01
+            0x9E, 0x00, 0x03,  # SHX $0300,Y
+        ]))],
+        check_addr=0x0301, check_val=0x04,
+    ),
+    TestCase(
+        name="u_nop_abs_length",
+        unofficial=True,
+        description="NOP abs ($0C) is 3 bytes long",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x11,        # LDA #$11
+            0x0C, 0xA9, 0x22,  # NOP $22A9 (a 1-byte NOP would run LDA #$22)
+            0x85, 0xF0,        # STA $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x11,
+    ),
+    TestCase(
+        name="u_nop_zp_flags",
+        unofficial=True,
+        description="NOP zp reads memory but leaves the flags alone",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x00,        # LDA #$00 (Z = 1)
+            0x04, 0x60,        # NOP $60 ($80 would clear Z if loaded)
+            0xD0, 0x04,        # BNE +4
+            0xA9, 0xAA,        # LDA #$AA
+            0x85, 0xF0,        # STA $F0
+        ])), MemBlock(0x0060, bytes([0x80]))],
+        check_addr=0x00F0, check_val=0xAA,
+    ),
+    TestCase(
+        name="u_sbc_eb",
+        unofficial=True,
+        description="$EB is SBC #imm",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xD8,              # CLD
+            0x38,              # SEC
+            0xA9, 0x10,        # LDA #$10
+            0xEB, 0x01,        # SBC #$01
+            0x85, 0xF0,        # STA $F0
+        ]))],
+        check_addr=0x00F0, check_val=0x0F,
     ),
 ]

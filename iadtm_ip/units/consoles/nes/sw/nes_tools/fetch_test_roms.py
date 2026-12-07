@@ -25,7 +25,7 @@ def read_manifest(path: Path) -> list[dict[str, str]]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        rom_path, sha256, protocol, frames, suite = line.split("\t")
+        rom_path, sha256, protocol, frames, suite = line.split("\t")[:5]
         rows.append({"path": rom_path, "sha256": sha256, "protocol": protocol,
                      "frames": frames, "suite": suite})
     return rows

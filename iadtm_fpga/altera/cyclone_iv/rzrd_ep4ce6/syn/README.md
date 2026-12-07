@@ -1,82 +1,12 @@
-# EP4CE6 Synthesis Notes
+# RZRD EP4CE6 Quartus Project
 
-This directory contains Quartus project collateral for the EP4CE6 target.
+`fpga_top.qpf`, `fpga_top.qsf` and `fpga_top.sdc` are the Quartus 18.0 project for
+the RZRD EP4CE6 board image (`EP4CE6E22C8`, top entity `fpga_top` in
+`../hdl/fpga_top.sv`): the 6502 EhBASIC computer described in the
+[board README](../README.md). Build it from the board directory with the targets
+listed there.
 
-## NES Bring-Up Scaffolding (Items 1, 2, 3)
-
-The following HDL building blocks were added under `../hdl` to start a
-minimal NES-oriented path on EP4CE6:
-
-- `nes_cpu_map.sv`
-  - 6502 CPU map skeleton for:
-    - 2 KB RAM mirrored at `0x0000..0x1FFF`
-    - PPU register window mirrored at `0x2000..0x3FFF`
-    - Joypad registers at `0x4016` and `0x4017`
-    - NROM PRG region at `0x8000..0xFFFF`
-- `nes_ppu_regs.sv`
-  - Basic CPU-visible PPU register bank for `$2000..$2007` behavior,
-    including status read/latch clear and simple NMI gating from vblank.
-- `nes_joypad.sv`
-  - NES serial joypad shift interface with strobe/latch/read pulse behavior.
-
-These blocks are intentionally minimal and compile-safe. They are intended as
-an integration foundation, not full cycle-accurate NES compatibility.
-
-## Current Integration State
-
-- Existing top-level remains `fpga_top.sv`.
-- Dedicated NES wrapper now exists as `nes_fpga_top.sv` and wires
-  `mos_6502` directly into `nes_cpu_map` (including NMI).
-- Quartus top-level in `fpga_top.qsf` can be set to `TOP_LEVEL_ENTITY nes_fpga_top`.
-- The legacy platform top-level (`fpga_top`) is still available in the source
-  list for fallback and comparison.
-
-## Next Wiring Step
-
-To activate this path, switch the QSF top-level assignment to `nes_fpga_top`:
-
-```tcl
-set_global_assignment -name TOP_LEVEL_ENTITY nes_fpga_top
-```
-
-The wrapper already connects:
-
-- `mos_6502` bus signals (`o_adr`, `o_rd_wr_n`, `o_dat`, `i_dat`)
-- NMI path (`i_nmi_n`) from `nes_cpu_map`
-- Joypad button sources from board inputs
-- VGA/audio are currently tied off pending PPU/APU raster/audio engines
-
-## Verification
-
-The workspace Verilator smoke/lint flow remains available through:
-
-```bash
-make verilator_lint
-```
-
-Warnings are present elsewhere in the design, but no syntax errors were
-introduced by these NES scaffold modules.
-
-## ROM Manifest
-
-The local `nes_rom` and `nes_ci` Makefile targets and the
-`sw/nes_tools/nes_nrom_to_svh.py` converter they called were removed (the
-converter is not present in this tree). ROM conversion and manifest
-generation now live in the
-[shared NES target](../../qmtech_ep4cgx150/nes/README.md).
-
-Current visual phase-1 path uses `hdl/nes_vga_bg_test.sv` (wired in
-`nes_fpga_top.sv`) to generate a deterministic VGA background pattern while PPU
-pixel pipeline work is in progress.
-
-Known-good baseline run is documented in:
-
-- `doc/NES_BRINGUP_CHECKLIST.md`
-
-## Frozen Legal Baseline
-
-This repository includes a self-authored public-domain mapper-0 smoke ROM:
-
-- `syn/public_domain_smoke.nes`
-
-It is kept as a redistributable input for the shared NES ROM flow.
+The EP4CE6 is too small for the consoles. The NES bring-up scaffold once described
+here, and the copy of the NES smoke ROM kept in this directory, were removed on
+2026-12-06; the NES and SMS run on other boards (see
+[`iadtm_ip/units/consoles/CATEGORY.md`](../../../../../iadtm_ip/units/consoles/CATEGORY.md)).

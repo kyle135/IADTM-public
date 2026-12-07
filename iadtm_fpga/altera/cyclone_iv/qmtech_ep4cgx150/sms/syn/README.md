@@ -1,36 +1,14 @@
-# EP4CE6 SMS Synthesis Notes
+# SMS Basys 2 ISE Project Files
 
-This directory contains Quartus project collateral for the staged Sega Master
-System bring-up target.
+`basys2.prj` and `basys2.xst` are ISE project files for the Digilent Basys 2
+(`XC3S250E-4CPG132`, top entity `basys2_top` in `../hdl/basys2_top.sv`). No
+target in `../Makefile` runs them, and the Basys 2 installed is an XC3S100E,
+which the SMS overfills (`VER-003`).
 
-## Current Top-Level
+The RZRD EP4CE6 Quartus project that used to live here (`fpga_top.qpf`,
+`fpga_top.qsf`, `fpga_top.sdc`, top entity `sms`) was removed on 2026-12-06:
+the EP4CE6 is too small for the consoles. The SMS runs on the
+[ML505](../../../../../xilinx/ml505_xc5vlx50t/sms/README.md).
 
-- `TOP_LEVEL_ENTITY` is set to `sms` (`fpga_top.qsf`)
-- The top module and the SMS RTL live in `iadtm_ip/units/consoles/sms/hdl`
-
-## Included RTL (initial)
-
-- SMS RTL (`iadtm_ip/units/consoles/sms/hdl`), including `sms_cpu_map.sv`
-- Reused IP:
-  - Z80 core blocks from `iadtm_ip/units/cpu/zil_z80/hdl`
-  - VGA timing counters from `iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv`
-
-## Build Entry
-
-From `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`:
-
-```bash
-make bit
-```
-
-## First Simulation Target
-
-A focused decode testbench is available in:
-
-- `iadtm_ip/units/consoles/sms/hvl/sms_cpu_map_tb.sv`
-
-Run with:
-
-```bash
-make verilator_sim_map
-```
+The SMS simulation targets are in `../Makefile` (`make help`), for example
+`make verilator_sim_map` (`iadtm_ip/units/consoles/sms/hvl/sms_cpu_map_tb.sv`).

@@ -13,7 +13,10 @@ module nes_2c02_timing (
     input  wire       i_rst_n,
     input  wire       i_ppu_tick,
     input  wire       i_rendering_enabled,
-    input  wire       i_pattern_table_high,
+    input  wire       i_pattern_table_high,   // PPUCTRL[4]: background pattern table
+    input  wire       i_sprite_table_high,    // PPUCTRL[3]: 8x8 sprite pattern table
+    input  wire       i_sprite_16,            // PPUCTRL[5]: 8x16 sprites
+    input  wire       i_bus_a12,              // v[12]: bus A12 while not rendering
     output logic [8:0] o_dot,
     output logic [8:0] o_scanline,
     output logic       o_odd_frame,
@@ -48,11 +51,42 @@ module nes_2c02_timing (
         o_background_fetch = o_rendering &&
                      (((o_dot >= 9'd1) && (o_dot <= 9'd256)) ||
                       ((o_dot >= 9'd321) && (o_dot <= 9'd336)));
-                o_mapper_a12 = o_background_fetch && i_pattern_table_high;
         o_pixel_x        = o_dot - 9'd1;
         o_pixel_y        = o_scanline[7:0];
         o_frame_start    = (o_scanline == 9'd0) && (o_dot == 9'd0);
         o_scanline_start = (o_dot == 9'd0);
+    end
+
+    // PPU address-bus A12, which the MMC3 IRQ counter watches. While rendering,
+    // each 8-dot fetch group puts the nametable and attribute addresses ($2xxx,
+    // A12 = 0) on the bus for its first four dots and the two pattern bytes for
+    // the last four. Dots 1-256 and 321-336 fetch background patterns (PPUCTRL[4]
+    // table), dots 257-320 fetch sprite patterns (PPUCTRL[3] table), and dots
+    // 0 and 337-340 fetch nametable bytes. In 8x16 mode the table comes from bit 0
+    // of each sprite's tile; this model assumes table $1000, which is right for
+    // the unused slots (tile $FF) but not for in-range sprites on $0000.
+    // Not rendering, the bus holds v, so PPUADDR writes and PPUDATA increments
+    // drive A12 (i_bus_a12). Registered so the CPU-clock mapper sees a clean level.
+    logic       w_fetch_a12;
+    logic [2:0] w_fetch_phase;
+    always_comb begin
+        w_fetch_phase = o_dot[2:0] - 3'd1;   // (dot - 1) mod 8
+        if (!o_rendering)
+            w_fetch_a12 = i_bus_a12;
+        else if ((o_dot >= 9'd257) && (o_dot <= 9'd320))
+            w_fetch_a12 = w_fetch_phase[2] && (i_sprite_16 || i_sprite_table_high);
+        else if (((o_dot >= 9'd1) && (o_dot <= 9'd256)) ||
+                 ((o_dot >= 9'd321) && (o_dot <= 9'd336)))
+            w_fetch_a12 = w_fetch_phase[2] && i_pattern_table_high;
+        else
+            w_fetch_a12 = 1'b0;
+    end
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n)
+            o_mapper_a12 <= 1'b0;
+        else
+            o_mapper_a12 <= w_fetch_a12;
     end
 
     always_ff @(posedge i_clk) begin

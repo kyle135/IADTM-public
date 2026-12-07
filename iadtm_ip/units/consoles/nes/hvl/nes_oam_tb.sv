@@ -34,6 +34,8 @@ module nes_oam_tb;
         .i_cpu_wdat(cpu_wdata),
         .i_cpu_open_bus(8'h00),
         .i_ppu_vblank(ppu_vblank),
+        .i_ppu_vbl_first_dot(1'b0),
+        .i_ppu_vblend_first_dot(1'b0),
         .i_ppu_sprite0_hit(1'b0),
         .i_ppu_sprite_overflow(1'b0),
         .i_ppu_dat_in(ppu_data_in),

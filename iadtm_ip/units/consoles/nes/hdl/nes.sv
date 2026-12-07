@@ -132,6 +132,8 @@ module nes
     wire        w_btn2_right;           // Joypad Right button state (active high for pressed)
     // PPU register interface and MMC3 fetch clock //-----------------------------------
     wire        w_ppu_vblank;           // CPU-visible 2C02 vertical blank signal
+    reg         r_ppu_vbl_first_dot = 1'b0; // vblank began on the first dot after a CPU edge
+    reg         r_ppu_vblend_first_dot = 1'b0; // vblank ended on the first dot after a CPU edge
     wire        w_vga_vblank;           // Legacy VGA transport timing signal
 `ifdef NES_FRAME_BUFFER
     wire        w_frame_start;          // 2C02 frame start (scanline 0, dot 0)
@@ -147,6 +149,9 @@ module nes
     wire        w_ppu_rendering;
     wire        w_ppu_background_fetch;
     wire        w_ppu_a12;              // Generated MMC3 pattern-fetch A12
+    reg         r_ppu_a12_smp_tick = 1'b0; // The last system clock was a CPU cycle's second dot tick
+    reg         r_ppu_a12_cyc = 1'b0;   // A12 as of a CPU cycle's second dot, for the mapper
+    wire        w_ppu_bus_a12;          // v[12] from PPUADDR/PPUDATA, the bus A12 when not rendering
     wire [7:0]  w_ppu_pixel_x;
     wire [7:0]  w_ppu_pixel_y;
     wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
@@ -252,13 +257,65 @@ module nes
     always_ff @(negedge w_sys_clk)
         r_cpu_clk <= r_cpu_clk_pre;
 
+    // Rendering enable as the 2C02 sees it. A $2001 write reaches the PPU during
+    // phi2, before the CPU edge that loads w_ppu_mask: the PPU acts on the new
+    // value from the last dot tick of the write cycle (r_ppu_dot_phase == 2), one
+    // dot before the register changes. ppu_vbl_nmi/10-even_odd_timing pins this
+    // to the dot through the odd-frame skip.
+    wire w_ppu_mask_wr = !w_cpu_rd_wr_n && (w_cpu_adr[15:13] == 3'b001) && (w_cpu_adr[2:0] == 3'd1);
+    wire w_ppu_rendering_en = (w_ppu_mask_wr && (r_ppu_dot_phase == 2'd2)) ?
+                              (w_cpu_dat_o[3] | w_cpu_dat_o[4]) : (w_ppu_mask[3] | w_ppu_mask[4]);
+
+    // Where in its CPU cycle vblank began. The CPU edge follows the dot tick with
+    // r_ppu_dot_phase == 2, so a tick with phase 0 starts the first dot after it.
+    // nes_ppu_regs uses this to tell a $2002 read one PPU clock before the flag
+    // set (which suppresses it) from one two or three clocks before (which does
+    // not). Updated on the tick that starts scanline 241 dot 1, held until the
+    // next frame.
+    // r_ppu_vblend_first_dot is the same for the end of vblank (pre-render line
+    // dot 1), which nes_ppu_regs needs for a $2000 write enabling NMI there.
+    always_ff @(posedge w_sys_clk) begin
+        if (!w_sys_rst_n) begin
+            r_ppu_vbl_first_dot    <= 1'b0;
+            r_ppu_vblend_first_dot <= 1'b0;
+        end else if (w_ppu_tick && (w_ppu_dot == 9'd0)) begin
+            if (w_ppu_scanline == 9'd241)
+                r_ppu_vbl_first_dot    <= (r_ppu_dot_phase == 2'd0);
+            if (w_ppu_scanline == 9'd261)
+                r_ppu_vblend_first_dot <= (r_ppu_dot_phase == 2'd0);
+        end
+    end
+
+    // A12 as the cartridge sees it within a CPU cycle. The MMC3 drives /IRQ from the
+    // A12 rise and the CPU samples /IRQ in phi2, so a rise on a cycle's first or
+    // second dot is seen in that cycle and one on the third dot only in the next.
+    // That is calibrated, not derived: mmc3_test_2/4-scanline_timing pins it to the
+    // PPU clock in both $2000 modes (live A12 was a dot early, sampling after the
+    // first dot a dot late). NMI's point is a dot earlier (r_ppu_vbl_first_dot);
+    // the MMC3's own /IRQ delay is the likely difference. A12 is sampled on the
+    // system clock after the second dot's tick, once the timing block's registered
+    // A12 has updated (ticks are never on consecutive clocks), and held.
+    always_ff @(posedge w_sys_clk) begin
+        if (!w_sys_rst_n) begin
+            r_ppu_a12_smp_tick <= 1'b0;
+            r_ppu_a12_cyc     <= 1'b0;
+        end else begin
+            r_ppu_a12_smp_tick <= w_ppu_tick && (r_ppu_dot_phase == 2'd1);
+            if (r_ppu_a12_smp_tick)
+                r_ppu_a12_cyc <= w_ppu_a12;
+        end
+    end
+
     nes_2c02_timing u_nes_2c02_timing
     (
         .i_clk               ( w_sys_clk              ),
         .i_rst_n             ( w_sys_rst_n            ),
         .i_ppu_tick          ( w_ppu_tick             ),
-        .i_rendering_enabled ( w_ppu_mask[3] | w_ppu_mask[4] ),
+        .i_rendering_enabled ( w_ppu_rendering_en     ),
         .i_pattern_table_high( w_ppu_ctrl[4]              ),
+        .i_sprite_table_high ( w_ppu_ctrl[3]              ),
+        .i_sprite_16         ( w_ppu_ctrl[5]              ),
+        .i_bus_a12           ( w_ppu_bus_a12              ),
         .o_dot               ( w_ppu_dot              ),
         .o_scanline          ( w_ppu_scanline         ),
         .o_odd_frame         ( w_ppu_odd_frame         ),
@@ -416,7 +473,9 @@ module nes
         // PPU register interface                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal
-        .i_ppu_a12          ( w_ppu_a12         ), // [ 1] MMC3 pattern-fetch A12
+        .i_ppu_vbl_first_dot( r_ppu_vbl_first_dot), // [ 1] vblank began in a CPU cycle's first dot
+        .i_ppu_vblend_first_dot( r_ppu_vblend_first_dot), // [ 1] vblank ended in a CPU cycle's first dot
+        .i_ppu_a12          ( r_ppu_a12_cyc     ), // [ 1] MMC3 pattern-fetch A12 (per CPU cycle)
         .i_ppu_sprite0_hit  ( w_sprite0_hit     ), // [ 1] PPU sprite 0 hit status
         .i_ppu_sprite_overflow( w_sprite_overflow ), // [ 1] PPU sprite overflow status
         .i_ppu_dat_in       ( w_ppu_dat_in      ), // [ 8] PPUDATA read input from video memory model
@@ -429,6 +488,7 @@ module nes
         .o_ppu_adr_lo       ( w_ppu_adr_lo      ), // [ 8] PPU address low byte
         .o_ppu_dat_out      ( w_ppu_dat_out     ), // [ 8] PPU data bus output      
         .o_ppu_dat_wr       ( w_ppu_dat_wr      ), // [ 1] PPU data write strobe
+        .o_ppu_bus_a12      ( w_ppu_bus_a12     ), // [ 1] v[12], PPU bus A12 when not rendering
         .o_ppu_oam_wr       ( w_ppu_oam_wr      ), // [ 1] OAM data write strobe
         .o_ppu_oam_adr      ( w_ppu_oam_adr     ), // [ 8] OAM address register
         .o_ppu_oam_dat      ( w_ppu_oam_dat     ), // [ 8] OAM data register

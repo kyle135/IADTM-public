@@ -133,6 +133,13 @@ module nes_apu_gate_u_tb;
         #1;
         if (irq_n || !dut.r_frame_irq)
             $fatal(1, "FAIL: four-step frame IRQ");
+        // The flag is set on three consecutive cycles (frame cycles 29828, 29829
+        // and 29830 = 0), so a $4015 read inside that window clears it only for
+        // the next set to restore it; a read after the window clears it.
+        read_status();
+        if (!dut.r_frame_irq)
+            $fatal(1, "FAIL: status read inside the frame IRQ set window cleared it");
+        wait_frame_count(16'd2);
         read_status();
         if (dut.r_frame_irq)
             $fatal(1, "FAIL: status read did not clear frame IRQ");
@@ -145,7 +152,8 @@ module nes_apu_gate_u_tb;
             @(negedge clk);
         if (dut.r_pulse0_env_start || (dut.r_pulse0_len != 8'd1))
             $fatal(1, "FAIL: delayed five-step reset did not clock quarter and half units");
-        wait_frame_count(16'd37280);
+        // Five-step period is 37282 CPU cycles: count 37281 is the last.
+        wait_frame_count(16'd37281);
         @(posedge clk);
         #1;
         if (dut.r_frame_cnt != 16'd0 || dut.r_frame_irq)

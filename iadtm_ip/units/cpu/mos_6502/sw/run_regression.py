@@ -152,6 +152,8 @@ def main() -> int:
                         help="Test names to run (default: all)")
     parser.add_argument("--exclude", action="append", default=[], metavar="NAME",
                         help="Test name to exclude (may be repeated)")
+    parser.add_argument("--official-only", action="store_true",
+                        help="Skip the NMOS unofficial-opcode cases (for cores that lack them)")
     parser.add_argument("--reset-vector", type=lambda value: int(value, 0),
                         default=0xFFFC, metavar="ADDR",
                         help="Little-endian reset-vector address (default: 0xFFFC)")
@@ -181,7 +183,8 @@ def main() -> int:
 
     selected = [t for t in TESTS
                 if (not args.tests or t.name in args.tests)
-                and t.name not in args.exclude]
+                and t.name not in args.exclude
+                and not (args.official_only and t.unofficial)]
     if not selected:
         print(f"ERROR: no tests matched {args.tests}")
         return 1

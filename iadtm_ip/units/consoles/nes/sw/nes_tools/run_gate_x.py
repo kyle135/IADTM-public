@@ -12,8 +12,9 @@ although it has one, so the list cannot go stale. Gate X closes when every
 ROM passes and the known-failures list is empty.
 
 nestest runs in its automation mode: a copy of the ROM with the reset vector
-set to $C000, compared state by state with nestest.log through the
-official-opcode section (undocumented opcodes are out of scope).
+set to $C000, compared state by state with the whole of nestest.log, the
+unofficial-opcode section included (mos_6502 executes the NMOS unofficial
+opcodes).
 """
 from __future__ import annotations
 
@@ -72,8 +73,6 @@ def prepare_nestest(rom_dir: Path) -> tuple[Path, Path, int]:
         match = LOG_LINE.match(line)
         if not match:
             continue
-        if match.group(2) == "*":
-            break                       # first undocumented opcode: end of the official section
         pc, a, x, y, p, sp = (int(match.group(i), 16) for i in (1, 3, 4, 5, 6, 7))
         cyc = int(match.group(8))
         states.append(f"{pc:04X}{a:02X}{x:02X}{y:02X}{p:02X}{sp:02X}{cyc:08X}")
@@ -96,7 +95,7 @@ def summarize(log: str) -> tuple[str, str, str]:
     match = re.search(r"^GATE_X: \$6004 text:\n(.*?)^GATE_X: zero page", log, re.M | re.S)
     text = match.group(1).strip() if match else ""
     if not text:
-        match = re.search(r"^GATE_X: screen:\n(.*?)^(?:PASS|\[|%)", log, re.M | re.S)
+        match = re.search(r"^GATE_X: screen:\n(.*?)^(?:PASS|\[|%|\*\* )", log, re.M | re.S)
         text = match.group(1).strip() if match else ""
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     detail = " / ".join(lines[-3:])
@@ -117,7 +116,7 @@ def run_one(row: list[str], rom_dir: Path, extra: dict[str, str]) -> dict[str, s
     cmd = ["make", "-C", str(BOARD), "--no-print-directory", TARGET,
            f"NES_PUBLIC_ROM={rom}", f"NES_PUBLIC_PROTOCOL={protocol}",
            f"NES_PUBLIC_FRAMES={frames}", f"NES_PUBLIC_NAME={name}",
-           f"NES_PUBLIC_ARGS={args}"]
+           f"NES_PUBLIC_ARGS={args}", f"NES_PUBLIC_CART_ARGS={row[5] if len(row) > 5 else ''}"]
     start = time.time()
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             errors="replace")
@@ -135,6 +134,22 @@ def run_one(row: list[str], rom_dir: Path, extra: dict[str, str]) -> dict[str, s
             "reason": reason, "detail": detail, "seconds": f"{time.time() - start:.0f}"}
 
 
+def shard_rows(rows: list[list[str]], spec: str) -> list[list[str]]:
+    """Part I of N of the ROMs: longest frame budget first, each to the lightest part."""
+    match = re.fullmatch(r"(\d+)/(\d+)", spec)
+    if not match or not 0 <= int(match[1]) < int(match[2]):
+        raise SystemExit(f"--shard wants I/N with 0 <= I < N, got {spec!r}")
+    part, parts = int(match[1]), int(match[2])
+    loads = [0] * parts
+    chosen = set()
+    for row in sorted(rows, key=lambda r: (-int(r[3]), r[0])):
+        k = min(range(parts), key=lambda j: (loads[j], j))
+        loads[k] += int(row[3])
+        if k == part:
+            chosen.add(row[0])
+    return [r for r in rows if r[0] in chosen]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -143,6 +158,8 @@ def main() -> int:
     parser.add_argument("--roms", type=Path, default=HERE.parent / "test_roms")
     parser.add_argument("-j", "--jobs", type=int, default=4)
     parser.add_argument("--only", default="", help="regular expression on the ROM path")
+    parser.add_argument("--shard", default="",
+                        help="I/N: run part I (0-based) of N, split by frame budget (CI runs N jobs)")
     parser.add_argument("--sim", choices=sorted(SIM_TARGETS), default="verilator",
                         help="simulator (questa: Windows Questa from WSL, see the board Makefile)")
     args = parser.parse_args()
@@ -153,6 +170,8 @@ def main() -> int:
     rows = [r for r in read_tsv(args.manifest, 5) if r[2] != "data"]
     if args.only:
         rows = [r for r in rows if re.search(args.only, r[0])]
+    if args.shard:
+        rows = shard_rows(rows, args.shard)
     missing = [r[0] for r in rows if not (args.roms / r[0]).is_file()]
     if missing:
         print(f"missing {len(missing)} ROMs (python3 {HERE / 'fetch_test_roms.py'}): {missing[:3]}")
@@ -170,12 +189,14 @@ def main() -> int:
                 expected = subprocess.run(["wslpath", "-m", str(expected)], check=True,
                                           stdout=subprocess.PIPE, text=True).stdout.strip()
             extras[row[0]] = {"rom": str(rom), "args": f"+nestest_log={expected}"}
-            print(f"nestest: {count} official-opcode states from nestest.log, reset vector $C000")
+            print(f"nestest: {count} states from nestest.log, reset vector $C000")
 
     print(f"Gate X ({args.sim}): {len(rows)} ROMs, {args.jobs} at a time; logs in {OUT}")
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {pool.submit(run_one, row, args.roms, extras.get(row[0], {})): row for row in rows}
+        # Longest frame budget first, so the slowest ROMs don't start last.
+        futures = {pool.submit(run_one, row, args.roms, extras.get(row[0], {})): row
+                   for row in sorted(rows, key=lambda r: -int(r[3]))}
         for future in concurrent.futures.as_completed(futures):
             res = future.result()
             issue = known.get(res["path"], "")

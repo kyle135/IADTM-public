@@ -24,6 +24,8 @@ module nes_interrupt_tb;
         .i_joypad1_buttons(8'h00),
         .i_joypad2_buttons(8'h00),
         .i_ppu_vblank(ppu_vblank),
+        .i_ppu_vbl_first_dot(1'b0),
+        .i_ppu_vblend_first_dot(1'b0),
         .i_ppu_sprite0_hit(1'b0),
         .i_ppu_sprite_overflow(1'b0),
         .i_ppu_dat_in(8'h00),
@@ -103,6 +105,10 @@ module nes_interrupt_tb;
         if (!frame_irq_seen)
             $fatal(1, "FAIL: four-step frame sequencer did not assert CPU IRQ");
 
+        // Read after the three-cycle window in which the frame sequencer keeps
+        // setting the flag; a read inside it would see the flag set again.
+        repeat (4) @(posedge clk);
+        #1;
         cpu_read(16'h4015, status);
         if (!status[6])
             $fatal(1, "FAIL: $4015 did not report frame IRQ");

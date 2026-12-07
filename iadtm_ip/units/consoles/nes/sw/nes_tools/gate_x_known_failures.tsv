@@ -4,35 +4,28 @@
 # 2026-12-06, 30 of 87 pass (Verilator 5.052, cross-checked on Questa 2021.1): official_only
 # had never run (the bench truncated its 3000-frame budget to 32 bits), cpu_dummy_writes_oam
 # and 04-nmi_control already passed, and 01.len_ctr passes with the $4017 write-delay fix.
+# 2026-12-06, 65 of 87 pass (Questa 2021.1 and Verilator 5.052 agree): vblank/NMI timing to the PPU clock, the APU fixes,
+# MMC3 A12 filtering and IRQ timing, and 6502 interrupt polling (hijack, the post-sequence
+# and taken-branch poll delays, RDY freezing the poll) cleared 37 rows. cpu_dummy_writes_oam's
+# earlier pass was false: the core crashed on its first unofficial opcode ($0F) in every
+# build and the garbage it ran happened to report success. 11.edge_timing
+# passed by chance before; the VGA-scan renderer's sprite 0 hit timing is approximate
+# (09/10 too), and the vblank sync moving to the exact dot moved it past the check.
+# 2026-12-06, 68 of 87: mos_6502 executes the NMOS unofficial opcodes (OI-R9), which clears
+# cpu_dummy_writes_oam, 1-instr_timing and 04-dummy_reads_apu (it had timed out with no
+# result text, every run); nestest is now checked through its whole log, the unofficial-opcode
+# section included.
+# 2026-12-06, 69 of 87: nes_mapper4 has a REVISION parameter ("B" by default, "A" for the
+# NEC MMC3A IRQ counter); gate_x_roms.tsv builds 6-MMC3_alt with --mmc3-revision A.
 # path	issue	area
 instr_misc/rom_singles/03-dummy_reads.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-cpu_interrupts_v2/rom_singles/2-nmi_and_brk.nes	BUG-064	CPU interrupt polling and hijacking
-instr_misc/rom_singles/04-dummy_reads_apu.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-cpu_interrupts_v2/rom_singles/4-irq_and_dma.nes	BUG-064	CPU interrupt polling and hijacking
-cpu_interrupts_v2/rom_singles/3-nmi_and_irq.nes	BUG-064	CPU interrupt polling and hijacking
 cpu_dummy_writes/cpu_dummy_writes_ppumem.nes	VER-032	PPU: single $2006 write during vblank
-cpu_interrupts_v2/rom_singles/5-branch_delays_irq.nes	BUG-064	CPU interrupt polling and hijacking
 cpu_exec_space/test_cpu_exec_space_ppuio.nes	VER-032	PPU open bus and decay
-branch_timing_tests/1.Branch_Basics.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-branch_timing_tests/2.Backward_Branch.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-branch_timing_tests/3.Forward_Branch.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-instr_timing/rom_singles/1-instr_timing.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-ppu_vbl_nmi/rom_singles/01-vbl_basics.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/02-vbl_set_time.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/03-vbl_clear_time.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/05-nmi_timing.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/06-suppression.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/07-nmi_on_timing.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/09-even_odd_frames.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/10-even_odd_timing.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/08-nmi_off_timing.nes	VER-032	PPU vblank/NMI timing and even/odd frames
 ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	CNROM with 16 KB PRG not supported by nes_ines_to_cart.py
 ppu_open_bus/ppu_open_bus.nes	VER-032	PPU open bus and decay
 blargg_ppu_tests_2005.09.15b/power_up_palette.nes	VER-032	PPU palette, OAM and VRAM access
 blargg_ppu_tests_2005.09.15b/sprite_ram.nes	VER-032	PPU palette, OAM and VRAM access
-blargg_ppu_tests_2005.09.15b/vbl_clear_time.nes	VER-032	PPU vblank/NMI timing and even/odd frames
 blargg_ppu_tests_2005.09.15b/vram_access.nes	VER-032	PPU palette, OAM and VRAM access
-cpu_timing_test6/cpu_timing_test.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 sprite_hit_tests_2005.10.05/07.screen_bottom.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_hit_tests_2005.10.05/09.timing_basics.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_hit_tests_2005.10.05/10.timing_order.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
@@ -42,23 +35,4 @@ sprite_overflow_tests/3.Timing.nes	VER-032	PPU sprite 0 hit timing, sprite overf
 sprite_overflow_tests/4.Obscure.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_overflow_tests/5.Emulator.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 oam_stress/oam_stress.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-apu_test/rom_singles/5-len_timing.nes	VER-032	APU frame counter, length counter and IRQ timing
-apu_test/rom_singles/4-jitter.nes	VER-032	APU frame counter, length counter and IRQ timing
-apu_test/rom_singles/6-irq_flag_timing.nes	VER-032	APU frame counter, length counter and IRQ timing
-apu_test/rom_singles/8-dmc_rates.nes	VER-032	APU DMC
-apu_test/rom_singles/7-dmc_basics.nes	VER-032	APU DMC
-apu_reset/4017_written.nes	VER-032	APU frame counter, length counter and IRQ timing
-apu_reset/len_ctrs_enabled.nes	VER-032	APU frame counter, length counter and IRQ timing
-blargg_apu_2005.07.30/07.irq_flag_timing.nes	VER-032	APU frame counter, length counter and IRQ timing
-blargg_apu_2005.07.30/04.clock_jitter.nes	VER-032	APU frame counter, length counter and IRQ timing
-blargg_apu_2005.07.30/05.len_timing_mode0.nes	VER-032	APU frame counter, length counter and IRQ timing
-blargg_apu_2005.07.30/06.len_timing_mode1.nes	VER-032	APU frame counter, length counter and IRQ timing
-blargg_apu_2005.07.30/08.irq_timing.nes	VER-032	APU frame counter, length counter and IRQ timing
-blargg_apu_2005.07.30/10.len_halt_timing.nes	VER-032	APU frame counter, length counter and IRQ timing
-mmc3_test_2/rom_singles/1-clocking.nes	VER-032	MMC3 IRQ counter clocking
-blargg_apu_2005.07.30/11.len_reload_timing.nes	VER-032	APU frame counter, length counter and IRQ timing
-mmc3_test_2/rom_singles/2-details.nes	VER-032	MMC3 IRQ counter clocking
-mmc3_test_2/rom_singles/3-A12_clocking.nes	VER-032	MMC3 IRQ counter clocking
-mmc3_test_2/rom_singles/5-MMC3.nes	VER-032	MMC3 IRQ counter clocking
-mmc3_test_2/rom_singles/6-MMC3_alt.nes	VER-032	MMC3 IRQ counter clocking
-mmc3_test_2/rom_singles/4-scanline_timing.nes	VER-032	MMC3 IRQ counter clocking
+sprite_hit_tests_2005.10.05/11.edge_timing.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM

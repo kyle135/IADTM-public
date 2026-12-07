@@ -6,7 +6,8 @@ This document defines the implemented Phase-2 background rendering bridge in
 `hdl/nes_vga_bg_test.sv` and relates it to the canonical NES PPU model.
 
 The design goal is to move from register-reactive test patterns toward a true
-tile fetch data path while preserving EP4CE6-friendly resource usage and
+tile fetch data path while keeping resource usage low (it was first written for the
+EP4CE6, since removed as a console target) and
 keeping synthesis/lint stability.
 
 ## 2. Scope and Non-Scope

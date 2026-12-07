@@ -23,8 +23,8 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021` |
-| [SMS](sms/README.md) | `zil_z80` | Hardware Verified on the ML505 (2026-12-01: test ROMs and Alex Kidd from the ZBT SRAM, DVI/VGA); phases P0-P4 pass in simulation | ML505: runs (no sound). RZRD EP4CE6: last built 2026-07-04, before the Z80 rework | `HW-008`, `FEAT-041` |
+| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | ZedBoard: built, not yet run on the board; QMTECH EP4CGX150: no wrapper yet | `HW-026`, `VER-032`, `BUG-064`, `HW-021` |
+| [SMS](sms/README.md) | `zil_z80` | Hardware Verified on the ML505 (2026-12-01: test ROMs and Alex Kidd from the ZBT SRAM, DVI/VGA); phases P0-P4 pass in simulation | ML505: runs (no sound) | `FEAT-041` |
 | [TG16](tg16/README.md) | `huc_6280` | Hardware Verified on the ZedBoard (2026-12-04: `Bonk's Adventure`, VGA, every pad input; sound 2026-12-05); every bench passes | ZedBoard: runs, HuCards up to 384 KB in block RAM; sound Hardware Verified (2026-12-05) | `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
@@ -45,8 +45,11 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
   the 2026-11-04 baseline. The other five (Levels O and P, Gates R, V and W) stopped
   at elaboration there because the board Makefile left out `math_common_pkg`; with
   that fixed (`f8540b23`) all five pass (2026-11-19).
-- Board: none. Quartus 18.0 elaborates the EP4CE6 project but does not finish
-  synthesis of `hdl/nes_vga_bg_test.sv` and ISE 14.7 stops in XST. The EP4CE6 and XC3S250E fits on record predate Gates J-V.
+- Board: the NES boards are the ZedBoard (`iadtm_fpga/xilinx/zedboard_xc7z020/nes`:
+  built 2026-12-05, not yet run on the board) and the QMTECH EP4CGX150 with its I/O
+  board (no NES wrapper yet); running on either closes `HW-026`. The EP4CE6 is too
+  small for the NES; its Quartus project was removed on 2026-12-06. The EP4CE6 and
+  XC3S250E fits on record predate Gates J-V.
 - Open: Gates X (public conformance ROMs), Y (clean-checkout CI runs every
   check through Gate W; closes with X) and Z (qualification). No public test suite or game has been run. X's CPU timing
   tests are blocked by `BUG-064` (6502 bus-cycle sequences).
@@ -64,11 +67,10 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 - Board: Hardware Verified on the ML505 (2026-12-01,
   `iadtm_fpga/xilinx/ml505_xc5vlx50t/sms`): the ball tests and Alex Kidd in
   Miracle World run from the ZBT SRAM, loaded over JTAG, on DVI/VGA; no sound.
-  The EP4CE6 Quartus project (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms/syn`) last
-  completed `make bit` on 2026-07-04, before the Z80 rework, and the RZRD's
-  VGA/microSD mapping is wrong (`BUG-053`). The installed Basys 2 is an
+  The EP4CE6 is too small for the consoles: its SMS Quartus project (last `make bit`
+  on 2026-07-04, before the Z80 rework) was removed on 2026-12-06. The installed Basys 2 is an
   XC3S100E, which the SMS overfills (198% of slices).
-- Open: sound on a board, an EP4CE6 refit (`HW-008`), a run-time cartridge
+- Open: sound on a board, a run-time cartridge
   loader (`FEAT-041`), and a joypad module.
 
 ### TG16
@@ -187,6 +189,6 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 | Board | Device | Console projects | State |
 | --- | --- | --- | --- |
 | Basys 2 | XC3S100E (installed) | None | No console image fits or passes XST (`VER-003`, 2026-10-31); its Makefile builds only `blink` |
-| RZRD EP4CE6 | EP4CE6E22C8 | SMS and NES Quartus projects, kept under `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/{sms,nes}/syn` | SMS built on 2026-07-04; NES elaborates only; the P2 module mapping is unverified (`HW-008`) |
-| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; Neo Geo planned | SNES fitted and timed, not yet loaded (`HW-028`) |
-| ZedBoard | XC7Z020 | SNES, TG16 | SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet. TG16 Hardware Verified (2026-12-04) with a 384 KB HuCard in block RAM; no audio yet |
+| RZRD EP4CE6 | EP4CE6E22C8 | None | Too small for the consoles; its SMS and NES Quartus projects were removed on 2026-12-06 |
+| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; NES (with the I/O board) and Neo Geo planned | SNES fitted and timed, not yet loaded (`HW-028`) |
+| ZedBoard | XC7Z020 | SNES, TG16, NES | NES built (2026-12-05), not yet run. SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet. TG16 Hardware Verified (2026-12-04) with a 384 KB HuCard in block RAM; no audio yet |

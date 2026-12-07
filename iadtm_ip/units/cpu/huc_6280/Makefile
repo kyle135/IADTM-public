@@ -79,6 +79,7 @@ gate3_regression: gate3_regression_compile
 		--sim-bin obj_dir_huc_6280_regression_tb/Vhuc_6280_regression_tb \
 		--reset-vector 0xFFFE \
 		--brk-vector 0xFFF6 \
+		--official-only \
 		--exclude jmp_ind_page_wrap
 
 gate3: gate3_check gate3_smoke gate3_regression

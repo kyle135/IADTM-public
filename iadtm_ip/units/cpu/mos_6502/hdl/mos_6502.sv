@@ -20,8 +20,9 @@ module mos_6502
     parameter integer A = 16,                   // Address bus width in bits
     parameter integer D = 8,                    // Data bus width in bits
     parameter bit     DECIMAL_ENABLE = 1'b1,    // 1=MOS 6502 BCD ADC/SBC, 0=NES 2A03 binary ADC/SBC
-    parameter bit     RW_DURING_STALL = 1'b0    // 1: o_rd_wr_n reads 0 through a stalled write cycle
+    parameter bit     RW_DURING_STALL = 1'b0,   // 1: o_rd_wr_n reads 0 through a stalled write cycle
                                                 //    (0: it reads 1 until i_ready_n releases the core)
+    parameter bit     UNDOCUMENTED = 1'b1       // 1: execute the NMOS unofficial opcodes (LAX, SLO, ...)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -100,6 +101,8 @@ module mos_6502
     logic         w_ctrl_reset_vector_active;   // High while control unit fetches reset vector
     logic         w_ctrl_interrupt_accept;      // Interrupt accepted at fetch boundary
     logic         w_ctrl_nmi_vector_active;     // NMI vector selection during service
+    logic         w_ctrl_nmi_hijack;            // NMI took over a BRK/IRQ vector
+    logic         w_ctrl_nmi_hijack_take;       // that NMI is consumed
     // Register file outputs                    //---------------------------------------
     logic [D-1:0] w_reg_a_q;                    // Accumulator register
     logic [D-1:0] w_reg_x_q;                    // X register
@@ -167,13 +170,125 @@ module mos_6502
     logic         w_abs_y_mode;                 // Absolute,Y addressing flag
     logic         w_izx_mode;                   // IZX addressing flag
     logic         w_izy_mode;                   // IZY addressing flag
+    logic [4:0]   w_undoc;                      // Unofficial opcode behaviour (decoder)
+    logic [3:0]   w_alu_op_eff;                 // ALU operation after the unofficial override
+    logic [3:0]   w_instr_class_eff;            // Instruction class after the unofficial override
+    logic         w_u_special_now;              // ANC..LAS completing this cycle
+    logic [D-1:0] w_u_y;                        // ANC..LAS result
+    logic         w_u_c;                        // ANC..LAS carry
+    logic         w_u_v;                        // ANC..LAS overflow
+    logic [D-1:0] w_p_next_eff;                 // P write data
+    logic         w_we_a_eff;                   // A write-enable (control, unofficial)
+    logic         w_we_x_eff;                   // X write-enable (control, unofficial)
+    logic         w_we_sp_eff;                  // S write-enable (control, unofficial)
+    logic         w_we_p_ctrl;                  // P write-enable (control, unofficial)
+    logic [D-1:0] w_x_d;                        // X write data
+    logic [D-1:0] w_sp_d;                       // S write data
+    logic [D-1:0] w_store_a;                    // Store data (A, or an unofficial store's value)
 
     //---------------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //---------------------------------------------------------------------------------------
     // Store instruction flags now come directly from decoder
     assign w_flag_source  = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
-    assign w_reg_a_d      = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
+    assign w_reg_a_d      = w_u_special_now ? w_u_y :
+                            (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
+
+    //---------------------------------------------------------------------------------------
+    // Unofficial opcodes (UNDOCUMENTED). The decoder describes each as its nearest
+    // official instruction and tags it with w_undoc; the overrides below are gated to
+    // the cycle in which the instruction completes, because the instruction register
+    // still holds the opcode through an interrupt sequence that follows it.
+    //---------------------------------------------------------------------------------------
+    localparam logic [4:0] U_NOP = 5'd1,  U_SLO = 5'd2,  U_RRA = 5'd5,  U_DCP = 5'd6,
+                           U_ISB = 5'd7,  U_LAX = 5'd8,  U_SAX = 5'd9,  U_ANC = 5'd10,
+                           U_ALR = 5'd11, U_ARR = 5'd12, U_AXS = 5'd13, U_XAA = 5'd14,
+                           U_LXA = 5'd15, U_LAS = 5'd16, U_SHA = 5'd17, U_SHX = 5'd18,
+                           U_SHY = 5'd19, U_TAS = 5'd20;
+    localparam logic [4:0] U_RLA = 5'd3,  U_SRE = 5'd4;
+    // A load completes in S_DECODE (immediate), S_EXECUTE_0, S_WRITEBACK or S_IZ_DATA.
+    wire w_load_state = (w_ctrl_state == 5'd2) || (w_ctrl_state == 5'd5) ||
+                        (w_ctrl_state == 5'd6) || (w_ctrl_state == 5'd30);
+    wire w_commit     = i_ready_n && i_m2_ext;  // the cycle's one unstalled commit strobe
+
+    // SLO/RLA/SRE/RRA/DCP/ISB: the RMW (ASL/ROL/LSR/ROR/DEC/INC) runs as usual, P
+    // taking its flags in S_RMW_EXECUTE, and its latched result feeds the second
+    // operation in S_RMW_WRITE while that cycle writes the result to memory. A and P
+    // are written once, on the commit strobe: the ADC/SBC carry in is P.C.
+    wire w_u_combo = (w_undoc >= U_SLO) && (w_undoc <= U_ISB);
+    wire w_u_rmw2  = w_u_combo && (w_ctrl_state == 5'd24);
+    logic [3:0] w_u_op2;
+    logic [3:0] w_u_cls2;
+    always_comb begin : UNDOC_SECOND_OP
+        case (w_undoc)
+            U_SLO:   begin w_u_op2 = 4'h4; w_u_cls2 = 4'd9;  end   // ORA
+            U_RLA:   begin w_u_op2 = 4'h3; w_u_cls2 = 4'd8;  end   // AND
+            U_SRE:   begin w_u_op2 = 4'h5; w_u_cls2 = 4'd10; end   // EOR
+            U_RRA:   begin w_u_op2 = 4'h1; w_u_cls2 = 4'd6;  end   // ADC (carry from the ROR)
+            U_DCP:   begin w_u_op2 = 4'h7; w_u_cls2 = 4'd11; end   // CMP
+            default: begin w_u_op2 = 4'h2; w_u_cls2 = 4'd7;  end   // ISB: SBC
+        endcase
+    end : UNDOC_SECOND_OP
+    assign w_alu_op_eff      = w_u_rmw2 ? w_u_op2  : w_ctrl_alu_op;
+    assign w_instr_class_eff = w_u_rmw2 ? w_u_cls2 : w_dec_instr_class;
+
+    // ANC/ALR/ARR/AXS/XAA/LXA (immediate) and LAS (abs,Y) compute their own result and
+    // flags from the operand on the bus.
+    wire w_u_special = (w_undoc >= U_ANC) && (w_undoc <= U_LAS);
+    assign w_u_special_now = w_u_special && w_load_state;
+    always_comb begin : UNDOC_SPECIAL
+        logic [D-1:0] l_and;
+        logic [D-1:0] l_ax;
+        l_and = w_reg_a_q & w_bus_rdata;
+        l_ax  = w_reg_a_q & w_reg_x_q;
+        w_u_y = l_and;
+        w_u_c = w_reg_p_q[0];
+        w_u_v = w_reg_p_q[6];
+        case (w_undoc)
+            U_ANC: begin w_u_y = l_and;                      w_u_c = l_and[7]; end
+            U_ALR: begin w_u_y = {1'b0, l_and[7:1]};         w_u_c = l_and[0]; end
+            U_ARR: begin w_u_y = {w_reg_p_q[0], l_and[7:1]}; w_u_c = l_and[7];
+                         w_u_v = l_and[7] ^ l_and[6]; end
+            U_AXS: begin w_u_y = l_ax - w_bus_rdata;         w_u_c = (l_ax >= w_bus_rdata); end
+            U_XAA: w_u_y = (w_reg_a_q | D'(8'hEE)) & w_reg_x_q & w_bus_rdata;
+            U_LXA: w_u_y = (w_reg_a_q | D'(8'hEE)) & w_bus_rdata;
+            U_LAS: w_u_y = w_bus_rdata & w_reg_sp_q;
+            default: ;
+        endcase
+    end : UNDOC_SPECIAL
+    assign w_p_next_eff = w_u_special_now
+                        ? {w_u_y[7], w_u_v, 1'b1, w_reg_p_q[4:2], (w_u_y == '0), w_u_c}
+                        : w_p_next;
+
+    // Register writes: LAX, LXA and LAS also load X (LAS S as well; AXS loads only X);
+    // the RMW combos write A (DCP only compares) and P in S_RMW_WRITE; a NOP that
+    // reads memory leaves P alone; TAS sets S = A & X in its write cycle.
+    wire w_u_lax_x = (w_undoc == U_LAX) || (w_undoc == U_LXA) || (w_undoc == U_LAS);
+    wire w_u_tas_w = (w_undoc == U_TAS) && (w_ctrl_state == 5'd6) && w_ctrl_mem_write && w_commit;
+    wire w_u_las_w = (w_undoc == U_LAS) && w_ctrl_we_a && w_load_state;
+    assign w_we_a_eff  = w_ctrl_we_a || (w_u_rmw2 && w_commit && (w_undoc != U_DCP));
+    assign w_we_x_eff  = w_ctrl_we_x || (w_ctrl_we_a && w_load_state && w_u_lax_x);
+    assign w_we_sp_eff = w_ctrl_we_sp || w_u_las_w || w_u_tas_w;
+    assign w_we_p_ctrl = (w_ctrl_we_p && !((w_undoc == U_NOP) && w_load_state)) ||
+                         (w_u_rmw2 && w_commit);
+    assign w_x_d       = w_u_special_now ? w_u_y :
+                         (w_ctrl_we_a && w_u_lax_x) ? w_reg_a_d : w_alu_y;
+    assign w_sp_d      = w_u_las_w ? w_u_y :
+                         w_u_tas_w ? (w_reg_a_q & w_reg_x_q) : w_sp_next;
+
+    // SAX/SHA/SHX/SHY/TAS store a computed value through the store path's A source.
+    // H is the base address high byte (before indexing): SHx/TAS AND in H + 1.
+    wire [D-1:0] w_u_h1 = (w_izy_mode ? w_ind_hi : w_op_hi) + D'(8'd1);
+    always_comb begin : UNDOC_STORE
+        case (w_undoc)
+            U_SAX:   w_store_a = w_reg_a_q & w_reg_x_q;
+            U_SHA:   w_store_a = w_reg_a_q & w_reg_x_q & w_u_h1;
+            U_SHX:   w_store_a = w_reg_x_q & w_u_h1;
+            U_SHY:   w_store_a = w_reg_y_q & w_u_h1;
+            U_TAS:   w_store_a = w_reg_a_q & w_reg_x_q & w_u_h1;
+            default: w_store_a = w_reg_a_q;
+        endcase
+    end : UNDOC_STORE
     // JSR pushes its return address - 1, in its own push states only: an interrupt taken
     // right after a JSR still has the JSR opcode in the instruction register and must
     // push the subroutine's first address unchanged.
@@ -289,7 +404,8 @@ module mos_6502
     #(  //----------------------------------------------//-------------------------------
         // Parameters                                   // Descriptions
         //----------------------------------------------//-------------------------------
-        .D                  ( D                      )) // Data bus width in bits
+        .D                  ( D                      ), // Data bus width in bits
+        .UNDOC              ( UNDOCUMENTED           )) // Decode the unofficial opcodes
     u_decoder                                           //-------------------------------
     (   //----------------------------------------------//-------------------------------
         // Ports                                        // Size & Descriptions
@@ -336,7 +452,8 @@ module mos_6502
         .o_is_status_ctl    ( w_is_status_ctl        ), // [1] Any flag control instruction
         .o_is_sta           ( w_dec_is_sta           ), // [1] STA store accumulator
         .o_is_stx           ( w_dec_is_stx           ), // [1] STX store X
-        .o_is_sty           ( w_dec_is_sty           ));// [1] STY store Y
+        .o_is_sty           ( w_dec_is_sty           ), // [1] STY store Y
+        .o_undoc            ( w_undoc                ));// [5] Unofficial opcode behaviour
 
     mos_6502_control_unit #(.RW_DURING_STALL(RW_DURING_STALL)) u_control_unit
     (   //----------------------------------------------//-------------------------------
@@ -379,6 +496,8 @@ module mos_6502
         .o_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
         .o_interrupt_accept( w_ctrl_interrupt_accept ), // [1] Interrupt accept pulse
         .o_nmi_vector_active( w_ctrl_nmi_vector_active ), // [1] NMI vector mode
+        .o_nmi_hijack       ( w_ctrl_nmi_hijack      ), // [1] NMI hijacked BRK/IRQ vector
+        .o_nmi_hijack_take  ( w_ctrl_nmi_hijack_take ), // [1] Hijacking NMI consumed
         .o_alu_op           ( w_ctrl_alu_op          ), // [4] ALU operation select
         .o_addr_mode        ( w_ctrl_addr_mode       ), // [3] Addressing mode select
         .o_state            ( w_ctrl_state           ));// [5] Control FSM state
@@ -397,19 +516,19 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         // Control Signals                              // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_we_a             ( w_ctrl_we_a            ), // [1] Write-enable accumulator
-        .i_we_x             ( w_ctrl_we_x            ), // [1] Write-enable X register
+        .i_we_a             ( w_we_a_eff             ), // [1] Write-enable accumulator
+        .i_we_x             ( w_we_x_eff             ), // [1] Write-enable X register
         .i_we_y             ( w_ctrl_we_y            ), // [1] Write-enable Y register
-        .i_we_sp            ( w_ctrl_we_sp           ), // [1] Write-enable stack pointer
+        .i_we_sp            ( w_we_sp_eff            ), // [1] Write-enable stack pointer
         .i_we_p             ( w_we_p                 ), // [1] Write-enable status register
         //----------------------------------------------//-------------------------------
         // Data Signals                                 // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_a                ( w_reg_a_d              ), // [D] Accumulator write data
-        .i_x                ( w_alu_y                ), // [D] X register write data
+        .i_x                ( w_x_d                  ), // [D] X register write data
         .i_y                ( w_alu_y                ), // [D] Y register write data
-        .i_sp               ( w_sp_next              ), // [D] Stack pointer write data
-        .i_p                ( w_p_next               ), // [D] Status register write data
+        .i_sp               ( w_sp_d                 ), // [D] Stack pointer write data
+        .i_p                ( w_p_next_eff           ), // [D] Status register write data
         //----------------------------------------------//-------------------------------
         // Output Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -450,12 +569,13 @@ module mos_6502
         .i_reg_sp           ( w_reg_sp_q             ), // [D] Stack pointer
         .i_op_lo            ( w_op_lo                ), // [D] Latched operand low byte
         .i_bus_rdata        ( w_bus_rdata            ), // [D] Latched bus read data
+        .i_rmw_q            ( w_rmw_q                ), // [D] Latched RMW result
         //----------------------------------------------//-------------------------------
         // ALU control                                  // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_carry            ( w_reg_p_q[0]           ), // [1] Carry flag input
         .i_decimal          ( DECIMAL_ENABLE ? w_reg_p_q[3] : 1'b0 ), // [1] Decimal mode flag input
-        .i_op               ( w_ctrl_alu_op          ), // [4] ALU operation select
+        .i_op               ( w_alu_op_eff           ), // [4] ALU operation select
         //----------------------------------------------//-------------------------------
         // Result and flags                             // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -542,7 +662,8 @@ module mos_6502
         .i_irq_n            ( i_irq_n                ), // [1] Active-low IRQ input
         .i_nmi_n            ( i_nmi_n                ), // [1] Active-low NMI input
         .i_irq_enable       ( ~w_reg_p_q[2]          ), // [1] IRQ enable (I flag clear)
-        .i_accept           ( w_ctrl_interrupt_accept ), // [1] Clear accepted NMI
+        .i_accept           ( w_ctrl_interrupt_accept || w_ctrl_nmi_hijack_take ), // [1] Clear accepted NMI
+        .i_stall            ( ~i_ready_n             ), // [1] Core held by RDY
         //----------------------------------------------//-------------------------------
         // Output Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -562,7 +683,7 @@ module mos_6502
         .i_ctrl_state       ( w_ctrl_state           ), // [5] Control FSM state
         .i_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
         .i_nmi_vector_active( w_ctrl_nmi_vector_active ), // [1] Select NMI vector
-        .i_hardware_interrupt( w_ctrl_nmi_vector_active || w_ctrl_interrupt_accept ||
+        .i_hardware_interrupt( (w_ctrl_nmi_vector_active && !w_ctrl_nmi_hijack) || w_ctrl_interrupt_accept ||
                                r_hw_interrupt         ), // [1] B flag clear
         .i_is_pha           ( w_is_pha               ), // [1] PHA instruction
         .i_is_php           ( w_is_php               ), // [1] PHP instruction
@@ -574,7 +695,7 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         // Register values                              // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_reg_a            ( w_reg_a_q              ), // [D] Accumulator
+        .i_reg_a            ( w_store_a              ), // [D] Accumulator (or unofficial store value)
         .i_reg_x            ( w_reg_x_q              ), // [D] X register
         .i_reg_y            ( w_reg_y_q              ), // [D] Y register
         .i_reg_sp           ( w_reg_sp_q             ), // [D] Stack pointer
@@ -623,7 +744,7 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         // Instruction decode                           // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_instr_class      ( w_dec_instr_class      ), // [4] Decoded instruction class
+        .i_instr_class      ( w_instr_class_eff      ), // [4] Instruction class (unofficial override)
         .i_is_pla           ( w_is_pla               ), // [1] PLA instruction
         .i_is_plp           ( w_is_plp               ), // [1] PLP instruction
         .i_is_clc           ( w_is_clc               ), // [1] CLC instruction
@@ -638,7 +759,7 @@ module mos_6502
         // Control unit                                 // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_ctrl_state       ( w_ctrl_state           ), // [5] Control FSM state
-        .i_ctrl_we_p        ( w_ctrl_we_p            ), // [1] Control unit P write-enable
+        .i_ctrl_we_p        ( w_we_p_ctrl            ), // [1] P write-enable (control, unofficial)
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -647,14 +768,15 @@ module mos_6502
 
     // An IRQ or NMI pushes P with B clear, BRK with B set. The accept pulse
     // lasts one cycle and the push comes four cycles later, so hold the
-    // service type until the vector load (S_BRK_LOAD); NMI also has
-    // w_ctrl_nmi_vector_active, IRQ had nothing and pushed B set.
+    // service type until the next opcode fetch (S_FETCH, or S_BRK_LOAD after
+    // reset); NMI also has w_ctrl_nmi_vector_active, IRQ had nothing and
+    // pushed B set.
     always_ff @(posedge i_clk, negedge i_rst_n) begin : HW_INTERRUPT_REG
         if (!i_rst_n)
             r_hw_interrupt <= 1'b0;
         else if (w_ctrl_interrupt_accept)
             r_hw_interrupt <= 1'b1;
-        else if (w_ctrl_state == 5'd18)
+        else if ((w_ctrl_state == 5'd18) || (w_ctrl_state == 5'd1))
             r_hw_interrupt <= 1'b0;
     end : HW_INTERRUPT_REG
 

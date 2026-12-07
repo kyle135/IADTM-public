@@ -39,6 +39,7 @@ module mos_6502_alu_tb;
         .i_reg_sp(8'h00),
         .i_op_lo(b),
         .i_bus_rdata(b),
+        .i_rmw_q(b),
         .i_carry(carry),
         .i_decimal(decimal),
         .i_op(op),

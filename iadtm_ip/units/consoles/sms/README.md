@@ -6,38 +6,26 @@
 
 **Platforms:** Hardware Verified on the ML505
 ([`ml505_xc5vlx50t/sms`](../../../../iadtm_fpga/xilinx/ml505_xc5vlx50t/sms/README.md),
-2026-12-01). The RZRD Cyclone IV EP4CE6 Quartus project in
-`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` last completed `make bit` on 2026-07-04,
-before the 2026-11-07 Z80 rework (`HW-008`). The installed Basys 2 (XC3S100E) has no
-console targets (`VER-003`). See the
+2026-12-01). The EP4CE6 is too small for the consoles: the RZRD EP4CE6 Quartus
+project in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` (last `make bit` on
+2026-07-04, before the 2026-11-07 Z80 rework) was removed on 2026-12-06. The
+installed Basys 2 (XC3S100E) has no console targets (`VER-003`). See the
 [console status](../CATEGORY.md#console-status).
 
 ![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.svg)
 
-*Top-level block diagram of `sms_fpga_top` on the Cyclone IV EP4CE6: the Z80 core and
+*Top-level block diagram of `sms_fpga_top` (drawn for the removed Cyclone IV EP4CE6 project): the Z80 core and
 `sms_cpu_map` (Sega mapper + 8 KB WRAM) run in the ~3.58 MHz CPU clock domain alongside
 `sms_vdp_regs` and the `sms_psg` SN76489; the `sms_vdp_render` Mode-4 renderer (VRAM/CRAM)
 and `vga_syn_counters` run in the 50 MHz pixel domain, with the register/VRAM/CRAM writes and
-vsync/sprite status crossing between domains. Board I/O is annotated with its actual EP4CE6
-pin assignments (see `syn/fpga_top.qsf`). Source: [`doc/sms_fpga_top.svg`](doc/sms_fpga_top.svg).*
+vsync/sprite status crossing between domains. The board I/O annotations are the pin
+assignments of the removed RZRD EP4CE6 project. Source: [`doc/sms_fpga_top.svg`](doc/sms_fpga_top.svg).*
 
 This document defines a practical, staged top-level architecture for a Sega Master System (SMS) target using existing IADTM IP first, then adding SMS-specific glue and cores.
 
-The Quartus hardware target is the RZRD Altera Cyclone IV board
-(`EP4CE6E22C8N`) with the VGA 2.0 / microSD module installed on P2. The
-`trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
-the board's product name.
-The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md) before
-first power-up.
-
-No Makefile builds the Basys 2 wrapper (`hdl/basys2_top.sv`). The board Makefile
-in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` runs the EP4CE6 Quartus and
-Verilator flows.
-
-The board's expansion-header pinout (previously kept here) now lives in
-[`sfydosh_ep4ce6/io_board/header_pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/sfydosh_ep4ce6/io_board/header_pinout.md),
-which also has a KiCad daughterboard design (VGA + SD card) built from it.
+The SMS runs on the ML505 (`iadtm_fpga/xilinx/ml505_xc5vlx50t/sms`). No Makefile
+builds the Basys 2 wrapper (`hdl/basys2_top.sv`). The board Makefile in
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` runs the Verilator flows.
 
 ## Basys 2 Implementation Results (Historical)
 
@@ -64,7 +52,7 @@ timing constraints were met.
 
 ## Goals
 
-1. Build a compile-clean SMS top-level wrapper for EP4CE6.
+1. Build a compile-clean SMS top-level wrapper for a board (done on the ML505).
 2. Reuse existing CPU, memory, display, and peripheral IP where possible.
 3. Keep timing and interfaces deterministic enough for incremental bring-up.
 4. Decompose work into phases so software-visible behavior can be validated early.
@@ -166,7 +154,7 @@ make QUARTUS=/path/to/quartus/bin bit
 
 - Module name: `sms`
 - File: `hdl/sms.sv`
-- Board interface: keep the same pin list pattern used by existing EP4CE6 tops.
+- Board interface: keep the same pin list pattern used by the existing board tops.
 
 High-level dataflow:
 
@@ -362,7 +350,7 @@ Verilator packaging; not needed with clang).
 ### P4: Staged sprites + scroll + line interrupt ✓
 
 - Sprite path, scroll path, and line interrupt path are present in the RTL.
-- The implementation is currently fit-safe for EP4CE6, but not yet treated as
+- The implementation fits the ML505, but is not yet treated as
 	production-accurate SMS VDP behavior.
 
 ## Directory Layout
@@ -388,10 +376,8 @@ Board directory (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`):
 
 - `hdl/basys2_top.sv` — Basys 2 XC3S250E pin-level top wrapper around `sms`
 - `syn/`
-	- `fpga_top.qpf`, `fpga_top.qsf`, `fpga_top.sdc` (Quartus, EP4CE6) plus
-	  `basys2.prj`, `basys2.xst` (ISE; no Makefile target runs them)
-- `Makefile` — drives both the shared core (via `IADTM_CONSOLE_DIR`) and the
-  EP4CE6 Quartus flow
+	- `basys2.prj`, `basys2.xst` (ISE; no Makefile target runs them)
+- `Makefile` — drives the shared core's simulation flows (via `IADTM_CONSOLE_DIR`)
 
 ## Software Setup
 
@@ -425,7 +411,7 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 
 - Z80 completeness risk:
 	- Mitigate with a CPU self-test ROM and instruction subset progression checks.
-- EP4CE6 resource pressure:
+- Resource pressure on small parts (the EP4CE6 could not hold the consoles):
 	- Start with reduced sprite limits and simplified renderer pipeline.
 - clocking/timing risk:
 	- keep single-domain with CE where practical before introducing additional PLL domains.
@@ -436,9 +422,9 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 	physical board and/or licensable test ROMs are available (not possible in
 	this sandboxed environment — see "Open Items for Production-Accurate
 	FPGA" below).
-2. Cross-validate the sprite/scroll/line-interrupt fixes below against real
-	EP4CE6 hardware (the simulation-only regressions in `verilator_check_all`
-	cannot substitute for this).
+2. Cross-validate the sprite/scroll/line-interrupt fixes below on the ML505
+	(the simulation-only regressions in `verilator_check_all` cannot substitute
+	for this).
 3. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone for closed-loop hardware testing.
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
@@ -479,8 +465,8 @@ without a physical board or commercial ROMs):**
 1. Real commercial ROM validation — current coverage is against homebrew
    regression ROMs only; no commercial SMS software is available in this
    sandboxed environment.
-2. Physical hardware validation — cross-check against an actual SMS/EP4CE6
-   board has not been performed.
+2. Physical hardware validation — beyond the ML505 run (2026-12-01), no
+   cross-check against an actual SMS console has been performed.
 3. Board-level hardware confirmation — real timing margins under actual ROM
    workloads, input handling, and board-level behavior still need to be proven.
 4. Final production-accuracy proof — the RTL is now simulation-accurate for
@@ -525,8 +511,8 @@ than a production-accurate console core.
 	status semantics, scroll, line interrupt, and an integration smoke test).
 	**Still open, and not closeable here:** broad compatibility against real
 	commercial SMS ROMs and cross-validation on physical hardware — this
-	project's sandboxed development environment has neither a physical EP4CE6
-	board nor access to commercial ROMs, and no third-party test ROM was
+	project's sandboxed development environment had neither a physical board
+	nor access to commercial ROMs, and no third-party test ROM was
 	vendored in without being able to independently verify its license.
 5. Still open (unchanged). Board-level input handling cleanup, optional debug
 	removal/hardening, and confirming timing/resource margins stay safe across
@@ -539,8 +525,8 @@ than a production-accurate console core.
   masking, status semantics, scroll latching, and line-interrupt timing all
   have dedicated regressions.
 - Current status label: simulation-accurate, not yet production-accurate.
-- Missing before "perfect 100% accurate": real hardware bring-up on an EP4CE6
-  board, validation against real commercial SMS software, and board-level
+- Missing before "perfect 100% accurate": broader hardware validation beyond
+  the ML505 run, validation against real commercial SMS software, and board-level
   confirmation of timing/resource behavior under real ROM workloads.
 - This is not a major functional gap in the RTL so much as an external
   validation gap: the project has strong evidence in simulation, but not yet

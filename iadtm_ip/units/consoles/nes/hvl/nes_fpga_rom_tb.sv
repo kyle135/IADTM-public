@@ -502,8 +502,9 @@ module nes_fpga_rom_tb;
     //   code01   blargg's 2005 PPU and APU tests print only a result code;
     //            the screen shows "$01" (all passed) at the final loop.
     //   nestest  every instruction fetch matches nestest.log's PC, A, X, Y,
-    //            P and SP through the official-opcode section, and its CPU
-    //            cycle count; zero page $02 and $03 end at 0. P is compared
+    //            P and SP through the whole log (the unofficial-opcode section
+    //            included), and its CPU cycle count; zero page $02 and $03 end
+    //            at 0. P is compared
     //            without bits 4 and 5: a 6502 has no flip-flops there (PHP and
     //            BRK push 1 in bit 4, IRQ and NMI 0; bit 5 is always 1) and
     //            the log shows 0 and 1, while this core's register keeps what
@@ -614,9 +615,8 @@ module nes_fpga_rom_tb;
             "screen":  passed = (reason == "final loop") && contains(upper(screen), "PASSED") &&
                                 !contains(upper(screen), "FAIL");
             "code01":  passed = (reason == "final loop") && contains(screen, "$01");
-            // nestest writes an error code to $02/$03 only on a failure; the official
-            // section never writes them otherwise, so unwritten (X in a 4-state
-            // simulator, power-on garbage on a console) counts as no error.
+            // nestest writes a nonzero error code to $02/$03 only on a failure, so
+            // 0 or unwritten (X in a 4-state simulator) counts as no error.
             "nestest": passed = (reason == "nestest log end") && (nestest_first_cycle_mismatch < 0) &&
                                 ((dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002] === 8'h00) ||
                                  $isunknown(dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002])) &&

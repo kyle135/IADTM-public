@@ -80,8 +80,9 @@ These are device capacities, not utilization results for the current image.
 - The buzzer and LCD outputs are held inactive.
 - User keys and the IR input are constrained but not consumed by the design.
 - APB slots 5–7 return an error response.
-- The optional P2 VGA/microSD module is used by the shared console targets, not
-  by this EhBASIC image.
+- The optional P2 VGA/microSD module is not used by this EhBASIC image. (The
+  console targets that used it were removed on 2026-12-06: the EP4CE6 is too
+  small for the consoles.)
 
 ### Verification items
 
@@ -101,9 +102,6 @@ These are device capacities, not utilization results for the current image.
   (`make vga_test_program`) put 640x480 colour bars on a monitor through pins 101
   (HSYNC), 103 (VSYNC), 106/105/104 (R/G/B). The EhBASIC image's `apb_vga` output on the
   same pins has not been checked.
-- The local `nes_rom` and `nes_ci` Makefile targets were removed because their
-  `sw/nes_tools/nes_nrom_to_svh.py` generator does not exist. The maintained NES
-  ROM flow is the [shared NES target](../qmtech_ep4cgx150/nes/README.md).
 
 ### Recorded Results
 

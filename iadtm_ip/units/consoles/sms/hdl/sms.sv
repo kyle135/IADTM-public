@@ -5,7 +5,7 @@
 //  File:        sms.sv
 //  Module:      sms
 //  Description:
-//      Staged SMS-focused top-level wrapper for EP4CE6 bring-up. This wrapper
+//      Staged SMS-focused top-level wrapper for board bring-up. This wrapper
 //      wires the repository Z80 core to sms_cpu_map and exports board-facing I/O
 //      with standards-compliant i_/o_/t_ naming.
 //

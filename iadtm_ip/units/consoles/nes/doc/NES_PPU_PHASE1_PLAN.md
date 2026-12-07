@@ -37,4 +37,4 @@ Current status:
 
 1. CPU writes via `$2006/$2007` alter visible background output.
 2. Vblank status and NMI behavior remain stable.
-3. Existing `make nes_ci` flow stays green.
+3. `make nes_sim_all` stays green (this plan once named `make nes_ci`, the EP4CE6 Quartus build removed on 2026-12-06).

@@ -39,6 +39,8 @@ module nes_ppu_regs_tb;
         .i_cpu_wdat         (cpu_wdata),
         .i_cpu_open_bus     (cpu_open_bus),
         .i_ppu_vblank       (ppu_vblank),
+        .i_ppu_vbl_first_dot(1'b0),
+        .i_ppu_vblend_first_dot(1'b0),
         .i_ppu_sprite0_hit  (ppu_sprite0_hit),
         .i_ppu_sprite_overflow(ppu_sprite_overflow),
         .i_ppu_dat_in       (ppu_data_in),
@@ -176,9 +178,11 @@ module nes_ppu_regs_tb;
         ppu_vblank = 1'b1;
         @(posedge clk);
         #1;
+        check_eq1(nmi_n, 1'b0, "NMI active when ctrl[7]=1 and vblank set");
         cpu_read_reg(3'd2, read_val);
         check_eq8(read_val, 8'hF5, "PPUSTATUS shows vblank/sprite status and open-bus low bits");
-        check_eq1(nmi_n, 1'b0, "NMI active when ctrl[7]=1 and vblank set");
+        // The read clears the flag at the end of its cycle, and NMI drops with it.
+        check_eq1(nmi_n, 1'b1, "PPUSTATUS read clears vblank and releases NMI");
         @(posedge clk);
         #1;
         cpu_read_reg(3'd2, read_val);

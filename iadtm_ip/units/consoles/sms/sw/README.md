@@ -1,4 +1,4 @@
-# EP4CE6 SMS Software and Toolchain Setup
+# SMS Software and Toolchain Setup
 
 This directory hosts software-side helpers for the SMS FPGA target.
 
@@ -24,18 +24,9 @@ cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_map
 ```
 
-3. Run the full Quartus build for the RZRD EP4CE6:
-
-```bash
-cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
-make bit
-```
-
-If Quartus is installed in a non-default location:
-
-```bash
-make QUARTUS=/path/to/quartus/bin bit
-```
+3. Build the board image on the ML505 (`iadtm_fpga/xilinx/ml505_xc5vlx50t/sms`;
+   see its README). The RZRD EP4CE6 Quartus build (`make bit`) was removed on
+   2026-12-06: the EP4CE6 is too small for the consoles.
 
 ## Required Tools
 
@@ -64,17 +55,6 @@ Notes:
 
 - This target uses clang/C++20 for Verilator-generated C++ compilation.
 - The project Makefile already wraps Verilator with `CXX=clang++` and `-std=c++20`.
-
-### Quartus (Intel FPGA)
-
-Install Quartus externally. The project uses the shared tool discovery in
-`iadtm_fpga/inc/tools.mk`.
-
-If Quartus is elsewhere, override at invocation time:
-
-```bash
-make QUARTUS=/path/to/quartus/bin bit
-```
 
 ## Optional Cross Compilers for Z80 Homebrew
 

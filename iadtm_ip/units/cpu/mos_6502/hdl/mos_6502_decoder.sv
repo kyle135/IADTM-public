@@ -16,7 +16,8 @@ module mos_6502_decoder
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer D = 8                     // Opcode width in bits
+    parameter integer D = 8,                    // Opcode width in bits
+    parameter bit     UNDOC = 1'b0              // 1: decode the NMOS unofficial opcodes (o_undoc)
 )  (//------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -66,7 +67,8 @@ module mos_6502_decoder
     output logic         o_is_status_ctl,       // any flag control instruction
     output logic         o_is_sta,              // STA store accumulator
     output logic         o_is_stx,              // STX store X register
-    output logic         o_is_sty               // STY store Y register
+    output logic         o_is_sty,              // STY store Y register
+    output logic [4:0]   o_undoc                // Unofficial opcode behaviour (0: none; UNDOC only)
 );
 
     //-----------------------------------------------------------------------------------
@@ -127,6 +129,33 @@ module mos_6502_decoder
     localparam logic [3:0] ALU_BIT  = 4'hE;    // Bit Test
     localparam logic [3:0] ALU_NOP  = 4'hF;    // No Operation
 
+    // Unofficial opcode behaviours (o_undoc). The other outputs describe the nearest
+    // official instruction (an RMW shift/INC/DEC, an LDA-like load, an STA-like store);
+    // mos_6502 applies the rest: the RMW combos' second operation in the write cycle,
+    // LAX/LXA/LAS's extra register writes, the stored value of SAX/SHA/SHX/SHY/TAS, and
+    // the result and flags of ANC/ALR/ARR/AXS/XAA/LXA/LAS.
+    localparam logic [4:0] U_NONE = 5'd0;
+    localparam logic [4:0] U_NOP  = 5'd1;      // NOP that reads its operand (no register or flag change)
+    localparam logic [4:0] U_SLO  = 5'd2;      // ASL mem, then ORA
+    localparam logic [4:0] U_RLA  = 5'd3;      // ROL mem, then AND
+    localparam logic [4:0] U_SRE  = 5'd4;      // LSR mem, then EOR
+    localparam logic [4:0] U_RRA  = 5'd5;      // ROR mem, then ADC
+    localparam logic [4:0] U_DCP  = 5'd6;      // DEC mem, then CMP
+    localparam logic [4:0] U_ISB  = 5'd7;      // INC mem, then SBC
+    localparam logic [4:0] U_LAX  = 5'd8;      // load A and X
+    localparam logic [4:0] U_SAX  = 5'd9;      // store A & X
+    localparam logic [4:0] U_ANC  = 5'd10;     // A = A & #; C = N
+    localparam logic [4:0] U_ALR  = 5'd11;     // A = (A & #) >> 1
+    localparam logic [4:0] U_ARR  = 5'd12;     // A = (A & #) ror 1; C = b6, V = b6 ^ b5
+    localparam logic [4:0] U_AXS  = 5'd13;     // X = (A & X) - #; C as CMP
+    localparam logic [4:0] U_XAA  = 5'd14;     // A = (A | $EE) & X & # (unstable)
+    localparam logic [4:0] U_LXA  = 5'd15;     // A = X = (A | $EE) & # (unstable)
+    localparam logic [4:0] U_LAS  = 5'd16;     // A = X = S = mem & S
+    localparam logic [4:0] U_SHA  = 5'd17;     // store A & X & (H + 1)
+    localparam logic [4:0] U_SHX  = 5'd18;     // store X & (H + 1)
+    localparam logic [4:0] U_SHY  = 5'd19;     // store Y & (H + 1)
+    localparam logic [4:0] U_TAS  = 5'd20;     // S = A & X; store S & (H + 1)
+
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
@@ -140,6 +169,7 @@ module mos_6502_decoder
         o_is_branch  = 1'b0;
         o_is_jump    = 1'b0;
         o_is_indirect_jump = 1'b0;
+        o_undoc      = U_NONE;
 
         case (i_opcode)
             // ===== LDA — Load Accumulator =====
@@ -351,6 +381,77 @@ module mos_6502_decoder
                 o_addr_mode = AM_IMP;
             end
         endcase
+
+        // NMOS unofficial opcodes (none of them overlaps an official one). The 12 JAM
+        // opcodes ($02, $12, ... $F2) stay 1-byte NOPs.
+        if (UNDOC) begin
+            case (i_opcode)
+                8'h1A, 8'h3A, 8'h5A, 8'h7A, 8'hDA, 8'hFA:
+                    begin o_addr_mode = AM_IMP; o_undoc = U_NOP; end
+                8'h80, 8'h82, 8'h89, 8'hC2, 8'hE2:
+                    begin o_addr_mode = AM_IMM; o_undoc = U_NOP; end
+                8'h04, 8'h44, 8'h64:
+                    begin o_addr_mode = AM_ZP;  o_undoc = U_NOP; end
+                8'h14, 8'h34, 8'h54, 8'h74, 8'hD4, 8'hF4:
+                    begin o_addr_mode = AM_ZPX; o_undoc = U_NOP; end
+                8'h0C, 8'h1C, 8'h3C, 8'h5C, 8'h7C, 8'hDC, 8'hFC:   // abs, abs,X
+                    begin o_addr_mode = AM_ABS; o_undoc = U_NOP; end
+                8'hEB: begin o_alu_op = ALU_SUB; o_addr_mode = AM_IMM; o_instr_class = CLS_SBC; o_reg_dest = REG_A; end
+
+                // RMW combos: x7 zp, x7+$10 zp,X, xF abs, xF+$10 abs,X, xB+$10 abs,Y,
+                // x3 (zp,X), x3+$10 (zp),Y.
+                8'h07, 8'h17, 8'h0F, 8'h1F, 8'h1B, 8'h03, 8'h13,
+                8'h27, 8'h37, 8'h2F, 8'h3F, 8'h3B, 8'h23, 8'h33,
+                8'h47, 8'h57, 8'h4F, 8'h5F, 8'h5B, 8'h43, 8'h53,
+                8'h67, 8'h77, 8'h6F, 8'h7F, 8'h7B, 8'h63, 8'h73,
+                8'hC7, 8'hD7, 8'hCF, 8'hDF, 8'hDB, 8'hC3, 8'hD3,
+                8'hE7, 8'hF7, 8'hEF, 8'hFF, 8'hFB, 8'hE3, 8'hF3: begin
+                    o_is_rmw = 1'b1;
+                    case (i_opcode[7:5])
+                        3'd0: begin o_alu_op = ALU_ASL; o_instr_class = CLS_ASL; o_undoc = U_SLO; end
+                        3'd1: begin o_alu_op = ALU_ROL; o_instr_class = CLS_ASL; o_undoc = U_RLA; end
+                        3'd2: begin o_alu_op = ALU_LSR; o_instr_class = CLS_ASL; o_undoc = U_SRE; end
+                        3'd3: begin o_alu_op = ALU_ROR; o_instr_class = CLS_ASL; o_undoc = U_RRA; end
+                        3'd6: begin o_alu_op = ALU_DEC; o_instr_class = CLS_DEC; o_undoc = U_DCP; end
+                        default: begin o_alu_op = ALU_INC; o_instr_class = CLS_INC; o_undoc = U_ISB; end
+                    endcase
+                    case (i_opcode[4:0])
+                        5'h07:   o_addr_mode = AM_ZP;
+                        5'h17:   o_addr_mode = AM_ZPX;
+                        5'h03:   o_addr_mode = AM_IZX;
+                        5'h13:   o_addr_mode = AM_IZY;
+                        default: o_addr_mode = AM_ABS;       // xF, x+$10 F, x+$10 B
+                    endcase
+                end
+
+                8'hA7: begin o_alu_op = ALU_B; o_addr_mode = AM_ZP;  o_instr_class = CLS_LDA; o_reg_dest = REG_A; o_undoc = U_LAX; end
+                8'hB7: begin o_alu_op = ALU_B; o_addr_mode = AM_ZPY; o_instr_class = CLS_LDA; o_reg_dest = REG_A; o_undoc = U_LAX; end
+                8'hAF: begin o_alu_op = ALU_B; o_addr_mode = AM_ABS; o_instr_class = CLS_LDA; o_reg_dest = REG_A; o_undoc = U_LAX; end
+                8'hBF: begin o_alu_op = ALU_B; o_addr_mode = AM_ABS; o_instr_class = CLS_LDA; o_reg_dest = REG_A; o_undoc = U_LAX; end // +Y
+                8'hA3: begin o_alu_op = ALU_B; o_addr_mode = AM_IZX; o_instr_class = CLS_LDA; o_reg_dest = REG_A; o_undoc = U_LAX; end
+                8'hB3: begin o_alu_op = ALU_B; o_addr_mode = AM_IZY; o_instr_class = CLS_LDA; o_reg_dest = REG_A; o_undoc = U_LAX; end
+
+                8'h87: begin o_addr_mode = AM_ZP;  o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SAX; end
+                8'h97: begin o_addr_mode = AM_ZPY; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SAX; end
+                8'h8F: begin o_addr_mode = AM_ABS; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SAX; end
+                8'h83: begin o_addr_mode = AM_IZX; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SAX; end
+
+                8'h0B, 8'h2B: begin o_alu_op = ALU_B; o_addr_mode = AM_IMM; o_reg_dest = REG_A; o_undoc = U_ANC; end
+                8'h4B: begin o_alu_op = ALU_B; o_addr_mode = AM_IMM; o_reg_dest = REG_A; o_undoc = U_ALR; end
+                8'h6B: begin o_alu_op = ALU_B; o_addr_mode = AM_IMM; o_reg_dest = REG_A; o_undoc = U_ARR; end
+                8'hCB: begin o_alu_op = ALU_B; o_addr_mode = AM_IMM; o_reg_dest = REG_X; o_undoc = U_AXS; end
+                8'h8B: begin o_alu_op = ALU_B; o_addr_mode = AM_IMM; o_reg_dest = REG_A; o_undoc = U_XAA; end
+                8'hAB: begin o_alu_op = ALU_B; o_addr_mode = AM_IMM; o_reg_dest = REG_A; o_undoc = U_LXA; end
+                8'hBB: begin o_alu_op = ALU_B; o_addr_mode = AM_ABS; o_reg_dest = REG_A; o_undoc = U_LAS; end // +Y
+
+                8'h93: begin o_addr_mode = AM_IZY; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SHA; end
+                8'h9F: begin o_addr_mode = AM_ABS; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SHA; end // +Y
+                8'h9E: begin o_addr_mode = AM_ABS; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SHX; end // +Y
+                8'h9C: begin o_addr_mode = AM_ABS; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_SHY; end // +X
+                8'h9B: begin o_addr_mode = AM_ABS; o_instr_class = CLS_STA; o_is_write = 1'b1; o_undoc = U_TAS; end // +Y
+                default: begin end
+            endcase
+        end
     end : OPCODE_DECODE
 
     //-----------------------------------------------------------------------------------
@@ -381,16 +482,31 @@ module mos_6502_decoder
                              (i_opcode == 8'h9D) ||
                              (i_opcode == 8'hBC) || (i_opcode == 8'hBD) ||
                              (i_opcode == 8'hDD) || (i_opcode == 8'hDE) ||
-                             (i_opcode == 8'hFD) || (i_opcode == 8'hFE);
+                             (i_opcode == 8'hFD) || (i_opcode == 8'hFE) ||
+                             (UNDOC && ((i_opcode == 8'h1C) || (i_opcode == 8'h3C) || (i_opcode == 8'h5C) ||
+                                        (i_opcode == 8'h7C) || (i_opcode == 8'hDC) || (i_opcode == 8'hFC) ||
+                                        (i_opcode == 8'h1F) || (i_opcode == 8'h3F) || (i_opcode == 8'h5F) ||
+                                        (i_opcode == 8'h7F) || (i_opcode == 8'hDF) || (i_opcode == 8'hFF) ||
+                                        (i_opcode == 8'h9C)));
     assign o_abs_y_mode    = (i_opcode == 8'h19) || (i_opcode == 8'h39) || (i_opcode == 8'h59) ||
                              (i_opcode == 8'h79) || (i_opcode == 8'h99) || (i_opcode == 8'hB9) ||
-                             (i_opcode == 8'hBE) || (i_opcode == 8'hD9) || (i_opcode == 8'hF9);
+                             (i_opcode == 8'hBE) || (i_opcode == 8'hD9) || (i_opcode == 8'hF9) ||
+                             (UNDOC && ((i_opcode == 8'h1B) || (i_opcode == 8'h3B) || (i_opcode == 8'h5B) ||
+                                        (i_opcode == 8'h7B) || (i_opcode == 8'hDB) || (i_opcode == 8'hFB) ||
+                                        (i_opcode == 8'hBF) || (i_opcode == 8'hBB) || (i_opcode == 8'h9F) ||
+                                        (i_opcode == 8'h9E) || (i_opcode == 8'h9B)));
     assign o_izx_mode      = (i_opcode == 8'h01) || (i_opcode == 8'h21) || (i_opcode == 8'h41) ||
                              (i_opcode == 8'h61) || (i_opcode == 8'h81) || (i_opcode == 8'hA1) ||
-                             (i_opcode == 8'hC1) || (i_opcode == 8'hE1);
+                             (i_opcode == 8'hC1) || (i_opcode == 8'hE1) ||
+                             (UNDOC && ((i_opcode == 8'h03) || (i_opcode == 8'h23) || (i_opcode == 8'h43) ||
+                                        (i_opcode == 8'h63) || (i_opcode == 8'hC3) || (i_opcode == 8'hE3) ||
+                                        (i_opcode == 8'hA3) || (i_opcode == 8'h83)));
     assign o_izy_mode      = (i_opcode == 8'h11) || (i_opcode == 8'h31) || (i_opcode == 8'h51) ||
                              (i_opcode == 8'h71) || (i_opcode == 8'h91) || (i_opcode == 8'hB1) ||
-                             (i_opcode == 8'hD1) || (i_opcode == 8'hF1);
+                             (i_opcode == 8'hD1) || (i_opcode == 8'hF1) ||
+                             (UNDOC && ((i_opcode == 8'h13) || (i_opcode == 8'h33) || (i_opcode == 8'h53) ||
+                                        (i_opcode == 8'h73) || (i_opcode == 8'hD3) || (i_opcode == 8'hF3) ||
+                                        (i_opcode == 8'hB3) || (i_opcode == 8'h93)));
     assign o_is_clc        = (i_opcode == 8'h18);
     assign o_is_sec        = (i_opcode == 8'h38);
     assign o_is_clv        = (i_opcode == 8'hB8);

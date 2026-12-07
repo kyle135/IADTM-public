@@ -22,8 +22,9 @@ control FSM and bus interface, not a separate module. Source:
 `mos_6502` is a behavioural, synthesisable MOS 6502-compatible 8-bit CPU core written in
 SystemVerilog. It is a multi-cycle microcoded FSM (one bus transaction per clock) mastering a
 single 16-bit address / 8-bit data memory bus over a 64 KB flat, memory-mapped address space.
-The core is functionally feature-complete for the official instruction set and the directed
-regression suite is now passing end-to-end. This document doubles as a teaching guide: it
+The core is functionally feature-complete for the official instruction set, also executes
+the NMOS unofficial opcodes (parameter `UNDOCUMENTED`), and the directed regression suite is
+passing end-to-end. This document doubles as a teaching guide: it
 explains not just *what* the design does but *why* it is built this way, and how the original
 MOS 6502 hardware concepts map into RTL.
 
@@ -94,7 +95,6 @@ MOS 6502 hardware concepts map into RTL.
     - [MEDIUM — Mapped Cell Inventory Not Fully Captured](#medium--mapped-cell-inventory-not-fully-captured)
     - [LOW — `BIT zp/abs` Regression Test Missing](#low--bit-zpabs-regression-test-missing)
     - [LOW — Bus Timing Not Cycle-Accurate](#low--bus-timing-not-cycle-accurate)
-    - [LOW — Undocumented Opcodes Out of Scope](#low--undocumented-opcodes-out-of-scope)
   - [Design Gates](#design-gates)
     - [Staged Design Gates](#staged-design-gates)
     - [Completed Gates](#completed-gates)
@@ -538,8 +538,23 @@ only the decoder case statement needs a new line.
 #### `mos_6502_interrupt_unit`
 Detects IRQ (level-sensitive, maskable via `i_irq_enable` = `~P[2]`) and NMI (falling-edge,
 unmaskable). NMI is edge-detected using a one-cycle delay flip-flop (`r_nmi_q`). Both generate
-pending flags consumed by the control unit; the actual BRK sequencing is triggered in
-`S_EXECUTE_0`.
+pending flags consumed by the control unit at the next opcode fetch (`S_FETCH`), each two
+registers behind its pin so that the fetch sees the poll the NMOS part makes in an
+instruction's next-to-last cycle. While RDY stalls the core (`i_stall`, from `i_ready_n`) the
+IRQ pipeline and an NMI edge hold, so a DMA does not move the poll.
+
+Interrupt sequencing in `mos_6502_control_unit` follows the NMOS 6502 (checked to the cycle by
+the NES Gate X ROMs `cpu_interrupts_v2` 1-5):
+
+- An IRQ or NMI takes 7 cycles: the discarded opcode fetch, a dummy read of PC (`S_RESET`, with
+  the address forced to PC), three pushes, then the vector in cycles 6-7, as `BRK` does.
+- An NMI that becomes pending during a `BRK` or IRQ sequence's pushes or its vector-low cycle
+  hijacks it: the vector comes from `$FFFA`, the stacked P keeps that sequence's B bit, and the
+  NMI is consumed.
+- No interrupt is polled at the first opcode fetch after a `BRK`/IRQ/NMI sequence, so the
+  handler's first instruction always runs.
+- A taken branch that does not cross a page does not poll in its last cycle: that fetch polls
+  the request as it stood a cycle earlier, so an interrupt arriving then waits one instruction.
 
 #### `mos_6502_bus_interface`
 Simple pass-through mux: routes external read data to `w_bus_rdata`, and routes `w_bus_wdata` +
@@ -554,6 +569,7 @@ control signals to the output pins.
 | `A` | `16` | Address bus width (bits). |
 | `D` | `8`  | Data bus width (bits). |
 | `DECIMAL_ENABLE` | `1` | 1 = MOS 6502 BCD `ADC`/`SBC`; 0 = NES 2A03 binary arithmetic. |
+| `UNDOCUMENTED` | `1` | 1 = execute the NMOS unofficial opcodes ([§7.1](#71-instruction-families)); 0 = they decode as nothing (the pre-1.9 behaviour). Official-opcode behaviour is the same either way. |
 | `RW_DURING_STALL` | `0` | 1 = `o_rd_wr_n` reads 0 for the whole of a write cycle that `i_ready_n` stalls, so a wait-stating bus can stall writes as well as reads. 0 = it reads 1 until the core is released (the write strobe is masked with the rest of the core). The RZRD board sets 1 (`BUG-016`). |
 
 Defaults match `hdl/mos_6502.sv`. The 6502 architecture fixes the address space at 64 KB and
@@ -634,8 +650,17 @@ This section separates:
 - **Implemented**: decoded and wired into execute/writeback paths in RTL.
 - **Tested**: confirmed by automation that currently runs clean in this workspace.
 
-The 6502 has 56 official mnemonics. Opcodes are 8 bits giving 256 possible encodings; many are
-unofficial "illegal" opcodes not covered here (see [OI-R9](#10-open-items)).
+The 6502 has 56 official mnemonics. Opcodes are 8 bits giving 256 possible encodings; 151 are
+official. With `UNDOCUMENTED` = 1 (the default) the core also executes the NMOS unofficial
+opcodes: the multi-byte `NOP`s, `$EB` `SBC`, the read-modify-write pairs `SLO`/`RLA`/`SRE`/`RRA`/
+`DCP`/`ISB`, `LAX`, `SAX`, the immediates `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`, `LAS`, and the
+stores `SHA`/`SHX`/`SHY`/`TAS`. The twelve `JAM` (`KIL`) opcodes are not modelled.
+
+Validation run summary (2026-12-06, Verilator 5.052; Questa 2021.1 for the NES ROMs):
+- `make -C sw regression`: **96/96 passing** (22 new `u_*` cases for the unofficial opcodes).
+- `make -C sw baseline_unit_tests`, `integration_test`, `bus_cycle_test`: PASS.
+- NES Gate X (`mos_6502` in the NES core): `nestest` matches its whole log, the unofficial
+  section included; `cpu_dummy_writes_oam` and `instr_timing/1-instr_timing` pass.
 
 Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
 - `make -C sw regression`: **74/74 passing**.
@@ -666,7 +691,7 @@ Validation run summary (2026-07-02):
 | Register transfer/increment/decrement (`TAX/TXA/TAY/TYA/TSX/TXS`, `INX/INY/DEX/DEY`) | Copies between registers; ±1 on index registers. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`tax`, `txa`, `tay`, `tya`, `txs_tsx`, `inx`, `iny`, `dex`, `dey`) |
 | Status control (`CLC`, `SEC`, `CLV`, `CLI`, `SEI`, `CLD`, `SED`) | Set/clear individual status flags. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`sec_sets_carry`, `clc_clears_carry`, etc.) |
 | `BIT` | Tests A & mem; copies mem bits 7/6 into N/V. | Yes | Passing (74/74) | `hdl/mos_6502_decoder.sv` (`24`, `2C`) |
-| Undocumented opcodes | Unofficial illegal opcodes (LAX, SRE, RLA, …). | No (out of scope) | No | Open-item policy ([OI-R9](#10-open-items)) |
+| Unofficial opcodes (`UNDOCUMENTED` = 1) | NMOS "illegal" opcodes: multi-byte `NOP`s, `$EB` `SBC`, `SLO`/`RLA`/`SRE`/`RRA`/`DCP`/`ISB`, `LAX`, `SAX`, `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`, `LAS`, `SHA`/`SHX`/`SHY`/`TAS`. `XAA`/`LXA` use the common `$EE` magic constant; `JAM` is not modelled. | Yes | Passing (`u_*`, 96/96); NES `nestest`, `cpu_dummy_writes_oam`, `1-instr_timing` | `hdl/mos_6502_decoder.sv` (`o_undoc`), `hdl/mos_6502.sv` (unofficial overrides), `sw/test_defs.py` |
 
 ### 7.2 Per-Mnemonic Detail
 
@@ -836,14 +861,15 @@ None of these instructions affect N or Z.
 
 | Category | What it does | Instructions | Gap |
 |----------|--------------|--------------|-----|
-| Undocumented opcodes | Unofficial "illegal" opcodes some 6502 software relies on. | LAX, SRE, RLA, … | Not decoded — out of scope ([OI-R9](#10-open-items)). |
+| Unofficial stores | `SHA`/`SHX`/`SHY`/`TAS` AND the stored value with the base address high byte + 1. | `SHA`, `SHX`, `SHY`, `TAS` | `SHX`/`SHY` have directed cases; the page-crossing address corruption real chips show is not modelled. |
+| `JAM` | The twelve opcodes that lock up an NMOS 6502. | `$02`, `$12`, … | Not modelled. |
 
 All decoded official families are confirmed by the passing directed regression suite; see
 [§8.4](#84-current-harness-status) and [§7.4](#74-notes).
 
 ### 7.4 Notes
 
-- The RTL decoder currently enumerates all official instruction families used by the 74-test directed suite.
+- The RTL decoder enumerates all official instruction families and, with `UNDOCUMENTED` = 1, the NMOS unofficial opcodes; the directed suite has 96 cases (22 unofficial).
 - The directed suite now passes end-to-end in this workspace.
 - Refresh the table wording if you want the "Tested" column to say "Passing (74/74)" instead of the historical rerun phrasing.
 
@@ -1193,15 +1219,6 @@ certain addressing modes and multi-byte instructions.
   passing, then decide whether cycle accuracy is required for the target use-case before
   implementing.
 
-### LOW — Undocumented Opcodes Out of Scope
-
-**ID:** OI-R9  **Scope:** `hdl/mos_6502_decoder.sv`
-
-The 256-entry opcode space contains unofficial "illegal" opcodes (e.g., LAX, SRE, RLA) that some
-6502 software relies on. None are decoded.
-
-- **Recommendation:** Leave out of scope unless a specific workload requiring them is identified.
-
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
 
@@ -1227,12 +1244,14 @@ collected in the Roadmap Ladder, with each item tied to a tracked
 - Gate 7 — hardware interrupts and vectors (IRQ/NMI unit, vector sequencer, reset; [§4](#4-module--file-reference)). **Complete.**
 - Gate 8 — verification baseline (directed regression 74/74 + Klaus-Dormann functional-ROM harness; [§8](#8-verification)). **Complete.**
 - Gate 9 — ASIC flow closure (lint + native LibreLane run; [§9](#9-asic-flow-results)). **Complete.**
+- Gate 13 — unofficial opcodes (`UNDOCUMENTED`; OI-R9, closed in rev 1.9). **Complete.**
 
 ### Completed Gates
 
-Gates 0–9 are all **Complete** — see the per-gate cross-references above and
+Gates 0–9 and 13 are all **Complete** — see the per-gate cross-references above and
 [§11 Revision History](#11-revision-history). The core is feature-complete for
-the official instruction set with the directed regression passing 74/74.
+the official instruction set, executes the NMOS unofficial opcodes, and passes the directed
+regression 96/96.
 
 ### Roadmap Ladder
 
@@ -1241,7 +1260,6 @@ Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 - Gate 10 — verification hardening: full Klaus-Dormann functional-ROM pass-frontier, directed-regression status refresh, and the missing `BIT zp/abs` directed test (§10 MEDIUM / LOW; OI-V5/OI-V6/OI-V1).
 - Gate 11 — cycle-accurate bus timing (currently one bus transaction per FSM state, not dead-cycle accurate; §10 LOW, OI-D3).
 - Gate 12 — mapped cell-inventory capture (flattened-netlist limitation blocks per-cell counts; §10 MEDIUM, OI-D2).
-- Gate 13 — undocumented/illegal opcode coverage (LAX/SRE/RLA/…, currently out of scope; §10 LOW, OI-R9).
 
 ---
 
@@ -1252,6 +1270,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 1.9 | 2026-12-06 | _TBD_ | **NMOS unofficial opcodes.** New parameter `UNDOCUMENTED` (default 1). The decoder describes each unofficial opcode as its nearest official instruction and tags it (`o_undoc`); `mos_6502.sv` adds the second operation of `SLO`/`RLA`/`SRE`/`RRA`/`DCP`/`ISB` in the RMW write cycle (the ALU takes the latched RMW result), the results and flags of `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`/`LAS`, X loads for `LAX`/`LXA`/`LAS`, the `SAX`/`SHA`/`SHX`/`SHY`/`TAS` store values, and keeps `NOP` reads from touching P. `(zp),Y` read-modify-writes take the fix-up cycle. 22 directed `u_*` cases (regression 96/96); NES `nestest` now matches its whole log and `cpu_dummy_writes_oam` and `1-instr_timing` pass. The HuC6280 decoder leaves them off. | • OI-R9 |
+| 1.8 | 2026-12-06 | _TBD_ | **NMOS interrupt polling (NES Gate X).** IRQ/NMI sequences now put the dummy read second (PC, not the interrupted instruction's operand address) and fetch the vector in cycles 6-7 like `BRK` (the IRQ's trailing `S_BRK_LOAD` cycle and `r_int_service` are gone); NMI hijacks a `BRK`/IRQ through its pushes and vector-low cycle; no poll at the fetch after an interrupt sequence or in a taken same-page branch's last cycle; RDY freezes the IRQ pipeline and holds an NMI edge. `cpu_interrupts_v2` 1-5 pass on the NES. `mos_6502_control_unit_tb` checks the new second cycle. Directed regression 74/74, integration, bus-cycle and JSR/IRQ benches pass. | _none_ |
 | 1.7 | 2026-07-02 | _TBD_ | **Klaus BRK/vector narrowing fixes.** Preserved/restored original IRQ vector low byte (`FFFE`) after reset trampoline injection in Klaus flow; fixed BRK stack push-base to use `PC+1` while retaining JSR `PC-1`; forced BRK entry to latch `I=1` without clobbering unrelated status bits; asserted BRK push-P state `P` write-enable. Directed regression remains 74/74 passing; Klaus progressed substantially but is not yet passing. | _none_ |
 | 1.6 | _pending_ | _TBD_ | **README reformatted to CPU README standard.** Restructured the README into the canonical §1–§11 CPU frame: added the Company/Engineer/License identity block and the CC BY 4.0 footer; added the mandatory one-line status line to §1; rebuilt the hand-maintained TOC with byte-accurate anchors; added the Evidence column to the per-mnemonic ISA tables; promoted the OpenROAD+Nangate45 synthesis/STA block into §9; converted Revision History to `Rev | Date | Commit | Summary | Resolved Issues`. No RTL or testbench change. | _none_ |
 | 1.5 | 2026-06-11 | _TBD_ | **OpenROAD/Nangate45 synthesis + STA baseline.** Reworked full bus-interface output drive to avoid internal tri-state synthesis warnings; added OpenROAD/Nangate45 synthesis+STA baseline flow and documented timing results (setup/hold clean for synchronous paths at 10 ns: setup WNS `+7.97 ns`, setup TNS `0.00`, hold/min slack `+0.03 ns`; top mapped area `3606.694`). | _none_ |

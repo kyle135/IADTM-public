@@ -22,6 +22,8 @@ module nes_dmc_dma_tb;
         .i_joypad1_buttons(8'h00),
         .i_joypad2_buttons(8'h00),
         .i_ppu_vblank(1'b0),
+        .i_ppu_vbl_first_dot(1'b0),
+        .i_ppu_vblend_first_dot(1'b0),
         .i_ppu_sprite0_hit(1'b0),
         .i_ppu_sprite_overflow(1'b0),
         .i_ppu_dat_in(8'h00),

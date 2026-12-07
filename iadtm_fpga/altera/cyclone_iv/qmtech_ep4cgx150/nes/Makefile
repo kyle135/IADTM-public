@@ -1,5 +1,3 @@
-PROJECT     := fpga_top
-PROJECT_DIR := syn
 SHELL       := /bin/bash
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
@@ -35,7 +33,6 @@ VERILOG_HDL_FILES := $(call verilator_pkg_first,$(FPGA_VERILATOR_HDL_SRCS))
 VERILOG_HVL_FILES := $(call verilator_pkg_first,$(FPGA_VERILATOR_HVL_SRCS))
 VERILOG_INCLUDE   := $(sort $(dir $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)))
 
-PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 NES_ROM ?=
 NES_SAVE_FILE ?=
 NES_ROM_GEN := $(IADTM_CONSOLE_DIR)/sw/nes_tools/nes_ines_to_cart.py
@@ -51,7 +48,7 @@ NES_COLOR_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/color_tiles.s
 NES_COLOR_ROM := $(IADTM_CONSOLE_DIR)/sw/out/color_tiles.nes
 NES_BOUNCE_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/bounce_ball.s
 NES_BOUNCE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/bounce_ball.nes
-NES_PUBLIC_DOMAIN_ROM := syn/public_domain_smoke.nes
+NES_PUBLIC_DOMAIN_ROM := rom/public_domain_smoke.nes
 NES_SMOKE_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/smoke_progress.s
 NES_SMOKE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/smoke_progress.nes
 NES_MMC3_GATE_R_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc3_gate_r.s
@@ -128,7 +125,7 @@ define NES_PRESERVE_GENERATED
 endef
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_public_rom_questa nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_public_rom_questa nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -462,13 +459,16 @@ nes_gate_w_system_check:
 # the tracked headers or each other and can run in parallel. The bench judges
 # the result by NES_PUBLIC_PROTOCOL (6000, f8, screen or nestest; see GATE_X
 # in hvl/nes_fpga_rom_tb.sv) and gives up after NES_PUBLIC_FRAMES frames of
-# about 832,000 board cycles. run_gate_x.py drives it over the whole suite.
+# about 832,000 board cycles. NES_PUBLIC_CART_ARGS goes to nes_ines_to_cart.py
+# (gate_x_roms.tsv's cart column, e.g. --mmc3-revision A). run_gate_x.py drives
+# it over the whole suite.
 NES_PUBLIC_ROM ?=
 NES_PUBLIC_PROTOCOL ?= 6000
 NES_PUBLIC_FRAMES ?= 600
 NES_PUBLIC_NAME ?= $(basename $(notdir $(NES_PUBLIC_ROM)))
 NES_PUBLIC_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/public/$(NES_PUBLIC_NAME)
 NES_PUBLIC_ARGS ?=
+NES_PUBLIC_CART_ARGS ?=
 NES_PUBLIC_SIM_SRCS := $(NES_FULL_CART_SIM_SRCS) $(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv
 nes_public_rom_check:
 	@set -e; \
@@ -477,7 +477,7 @@ nes_public_rom_check:
 		exit 2; \
 	fi; \
 	mkdir -p "$(NES_PUBLIC_DIR)"; \
-	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths \
+	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths $(NES_PUBLIC_CART_ARGS) \
 		--output "$(NES_PUBLIC_DIR)/nes_cart_data.svh" --manifest "$(NES_PUBLIC_DIR)/rom_manifest.txt"; \
 	if ! CCACHE_DISABLE=1 $(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
 		--top-module nes_fpga_rom_tb --Mdir "$(NES_PUBLIC_DIR)/obj" \
@@ -516,7 +516,7 @@ nes_public_rom_questa:
 		exit 2; \
 	fi; \
 	rm -rf "$(NES_PUBLIC_QUESTA_DIR)"; mkdir -p "$(NES_PUBLIC_QUESTA_DIR)"; \
-	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths \
+	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths $(NES_PUBLIC_CART_ARGS) \
 		--output "$(NES_PUBLIC_QUESTA_DIR)/nes_cart_data.svh" --manifest "$(NES_PUBLIC_QUESTA_DIR)/rom_manifest.txt"; \
 	win_dir=$$(wslpath -m "$(NES_PUBLIC_QUESTA_DIR)"); \
 	sed -i "s|$(NES_PUBLIC_QUESTA_DIR)|$$win_dir|g" "$(NES_PUBLIC_QUESTA_DIR)"/*.svh; \
@@ -743,11 +743,6 @@ nes_audio_check:
 nes_level_p_plus:
 	$(MAKE) nes_level_e
 	$(MAKE) nes_bounce
-	@if [[ -x "$(QUARTUS_MAP)" ]]; then \
-		$(MAKE) nes_ci NES_ROM="$(abspath $(NES_BOUNCE_ROM))"; \
-	else \
-		echo "WARN: Quartus not available at $(QUARTUS_MAP); skipping nes_ci"; \
-	fi
 
 # nes_cart_check: directed nes_cart/nes_mapper0 PRG mirroring checks. Depends on
 # nes_rom having populated hdl/nes_cart_data.svh + nes_prg_data.hex already
@@ -843,19 +838,6 @@ nes_rom:
 		--output "$(NES_ROM_OUT)" \
 		--manifest "$(NES_ROM_MANIFEST)" \
 		$(if $(NES_SAVE_FILE),--save-file "$(abspath $(NES_SAVE_FILE))",)
-
-nes_ci: nes_rom
-	@grep -qE '^mapper=(0|2)$$' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest mapper is not supported"; exit 2; }
-	@grep -q '^reset_vector=0x' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest missing reset vector"; exit 2; }
-	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	@echo "NES CI summary:"
-	@grep -E '^(source_file|mapper|prg_banks|chr_banks|prg_sha256|nmi_vector|reset_vector|irq_vector)=' "$(NES_ROM_MANIFEST)"
 
 nes_sim:
 	@if [[ -n "$(NES_ROM)" ]]; then \
@@ -957,11 +939,6 @@ nes_sim_video:
 	@echo "INFO: frame PNG written to $(NES_SIM_PNG)"
 
 clean:
-	rm -rf $(PROJECT_DIR)/db
-	rm -rf $(PROJECT_DIR)/incremental_db
-	rm -rf $(PROJECT_DIR)/output_files
-	rm -f  $(PROJECT_DIR)/*.rpt
-	rm -f  $(PROJECT_DIR)/*.smsg
 	rm -f  *.log *.timestamp
 	rm -rf obj_dir obj_dir_*
 	rm -f  $(NES_SIM_PPM) $(NES_SIM_PNG)
@@ -1010,7 +987,7 @@ help:
 	  '  make nes_gate_w_record - regenerate every Gate W golden trace and manifest (only after a reviewed RTL change)' \
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
-	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
+	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM generation' \
 	  '  make nes_cart_check   - run directed cart PRG RAM and mapper-0 PRG mirroring checks' \
 	  '  make nes_mapper1_check - run directed mapper-1 MMC1 serial and PRG bank checks' \
 	  '  make nes_mapper2_check- run directed mapper-2 UxROM PRG bank-switch checks' \
@@ -1019,10 +996,8 @@ help:
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \
 	  '  make nes_sim_video [NES_ROM=/path/to/rom.nes] [NES_VIDEO_CYCLES=N] - run simulation with VCD capture and render first VGA frame to PNG' \
-	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
-	  '  make clean            - remove Quartus and Verilator artifacts' \
+	  '  make clean            - remove Verilator artifacts' \
 	  '' \
 	  'Variables:' \
-	  '  QUARTUS=/path/to/quartus/bin' \
 	  '  NES_SRC=/path/to/src.[c|s]' \
 	  '  NES_SRC_OUT=$(IADTM_CONSOLE_DIR)/sw/out/compiled.nes'

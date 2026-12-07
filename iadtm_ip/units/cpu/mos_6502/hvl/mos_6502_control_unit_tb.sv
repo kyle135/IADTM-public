@@ -151,12 +151,18 @@ module mos_6502_control_unit_tb;
         #1;
         check_ok(pc_inc == 1'b0, 10);
         check_ok(ir_load == 1'b0, 11);
-        check_ok(ctrl_state == 5'd13, 15);
+        // Cycle two of the IRQ sequence is a dummy read of PC (S_RESET), as on the
+        // 6502; the pushes follow, with the vector in cycles 6-7.
+        check_ok(ctrl_state == 5'd0 && mem_read && !mem_write, 15);
         irq_pending = 1'b0;
 
         @(posedge clk);
         #1;
-        check_ok(ctrl_state == 5'd14 && mem_write && we_sp, 16);
+        check_ok(ctrl_state == 5'd13 && mem_write && we_sp, 16);
+
+        @(posedge clk);
+        #1;
+        check_ok(ctrl_state == 5'd14 && mem_write && we_sp, 19);
 
         // Reset and test STA absolute path: DECODE low -> OP_HI -> EXECUTE write.
         rst_n = 1'b0;

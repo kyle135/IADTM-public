@@ -45,6 +45,7 @@ module mos_6502_alu
     input  wire  [D-1:0] i_reg_sp,             // Stack pointer
     input  wire  [D-1:0] i_op_lo,              // Latched operand low byte
     input  wire  [D-1:0] i_bus_rdata,          // Latched bus read data
+    input  wire  [D-1:0] i_rmw_q,              // Latched RMW result (unofficial SLO..ISB second op)
     //------------------------------------------//---------------------------------------
     // ALU control                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -97,6 +98,7 @@ module mos_6502_alu
                  ((i_ctrl_state == 5'd6) && !i_dec_is_branch) ||
                  (i_ctrl_state == 5'd30))                     i_b = i_bus_rdata;
         else if (i_ctrl_state == 5'd23)                       i_b = i_bus_rdata;
+        else if (i_ctrl_state == 5'd24)                       i_b = i_rmw_q;   // RMW write
         else                                                   i_b = i_op_lo;
     end : RHS_MUX
 

@@ -71,6 +71,8 @@ module nes_ppu_regs
     // PPU Interface Signals                           // Descriptions
     //-------------------------------------------------//--------------------------------
     input  wire        i_ppu_vblank,                   // PPU vblank signal
+    input  wire        i_ppu_vbl_first_dot,            // vblank began in the first dot of a CPU cycle
+    input  wire        i_ppu_vblend_first_dot,         // vblank ended in the first dot of a CPU cycle
     input  wire        i_ppu_sprite0_hit,               // PPU sprite 0 hit status
     input  wire        i_ppu_sprite_overflow,           // PPU sprite overflow status
     input  wire  [7:0] i_ppu_dat_in,                   // PPU data input
@@ -83,6 +85,7 @@ module nes_ppu_regs
     output logic [7:0] o_ppu_adr_lo,                   // PPU address low byte
     output logic [7:0] o_ppu_dat_out,                  // PPU data output
     output logic       o_ppu_dat_wr,                   // PPU data write enable
+    output logic       o_ppu_bus_a12,                  // v[12]: A12 on the PPU bus when not rendering
     //-------------------------------------------------//--------------------------------
     // OAM (Object Attribute Memory) Interface Signals // Descriptions
     //-------------------------------------------------//--------------------------------
@@ -101,7 +104,7 @@ module nes_ppu_regs
     logic        r_ppu_inc_pending;         // Pending increment flag
     logic [ 7:0] r_ppu_dat_rd_buf;          // PPU data read buffer
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
-    logic        r_sts7_clear_pend;         // Deferred clear: r_sts[7] clears one cycle after read
+    logic        r_vbl_set_late;            // flag set at the last edge, in that cycle's last two dots
     logic [7:0]  r_oam_mem [0:255];         // Object attribute memory backing store for OAMDATA reads/writes
     wire  [7:0]  w_oam_rdat;                // OAM byte at the current OAM address
     wire  [13:0] w_ppu_adr_next;
@@ -125,7 +128,27 @@ module nes_ppu_regs
     // Compute the next PPU address based on the current address and increment setting
     assign w_ppu_adr_next = f_ppu_adr_next(r_ppu_adr, o_ppu_ctrl[2]);
     // Compute the NMI signal based on PPU control and vblank status
-    assign o_nmi_n = ~(o_ppu_ctrl[7] & r_sts_vblank);
+    // NMI line: PPUCTRL[7] AND the vblank flag. The flag and PPUCTRL change on CPU
+    // edges, but the 6502 samples NMI partway through each cycle (during phi2) and
+    // the 2C02 changes the flag on an exact dot, so the line is corrected for where
+    // in the CPU cycle each change falls (ppu_vbl_nmi 05-08):
+    //   - a set in a cycle's first dot is seen in that same cycle (05), unless a
+    //     $2000 write clears bit 7 in that cycle (08);
+    //   - after a set in the previous cycle's last two dots, a $2002 read (06) or
+    //     a $2000 write clearing bit 7 (08) in this cycle lands before the CPU
+    //     samples the line, so the NMI is suppressed;
+    //   - a $2000 write setting bit 7 while the flag is set raises NMI from the
+    //     write point in this cycle, unless vblank ended in this cycle's first dot,
+    //     before the write (07).
+    wire w_sts_rd       = i_cpu_rd && (i_cpu_reg_adr == 3'd2);
+    wire w_ctrl_wr      = i_cpu_wr && (i_cpu_reg_adr == 3'd0);
+    wire w_vbl_rise_now = !r_prev_ppu_vblank &&  i_ppu_vblank;
+    wire w_vbl_fall_now =  r_prev_ppu_vblank && !i_ppu_vblank;
+    wire w_nmi_line =
+        (o_ppu_ctrl[7] & r_sts_vblank & ~((w_sts_rd | (w_ctrl_wr & ~i_cpu_wdat[7])) & r_vbl_set_late)) |
+        (o_ppu_ctrl[7] & w_vbl_rise_now & i_ppu_vbl_first_dot & ~w_sts_rd & ~(w_ctrl_wr & ~i_cpu_wdat[7])) |
+        (w_ctrl_wr & i_cpu_wdat[7] & r_sts_vblank & ~(w_vbl_fall_now & i_ppu_vblend_first_dot));
+    assign o_nmi_n = ~w_nmi_line;
 
 
     // OAMDATA is read in a continuous assignment: XST rejects a memory read inside
@@ -166,6 +189,7 @@ module nes_ppu_regs
             o_ppu_dat_out <= 8'h00;
             o_ppu_dat_wr <= 1'b0;
             r_ppu_adr     <= 14'h0000;
+            o_ppu_bus_a12 <= 1'b0;
             r_ppu_inc_pending <= 1'b0;
             r_ppu_dat_rd_buf <= 8'h00;
             r_prev_ppu_vblank <= 1'b0;
@@ -179,7 +203,7 @@ module nes_ppu_regs
             r_sts_vblank <= 1'b0;
             r_scroll_latch <= 1'b0;
             r_adr_latch  <= 1'b0;
-            r_sts7_clear_pend <= 1'b0;
+            r_vbl_set_late <= 1'b0;
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
             o_ppu_dat_wr <= 1'b0;
@@ -189,25 +213,32 @@ module nes_ppu_regs
             // memory sees the current address during the write/read pulse cycle.
             if (r_ppu_inc_pending) begin
                 r_ppu_adr  <= w_ppu_adr_next;
+                o_ppu_bus_a12 <= w_ppu_adr_next[12];
                 o_ppu_adr_hi <= {2'b00, w_ppu_adr_next[13:8]};
                 o_ppu_adr_lo <= w_ppu_adr_next[7:0];
                 r_ppu_inc_pending <= 1'b0;
             end
 
-            // Vblank flag management:
-            //   - Sets on RISING EDGE of i_ppu_vblank (so it stays set until read)
-            //   - Clears one cycle AFTER a CPU read of PPUSTATUS ($2002)
-            //     This 1-cycle delay ensures the CPU LDA always sees the set value.
-            //   - If vblank re-asserts on the same cycle as the deferred clear,
-            //     the new vblank edge takes priority and the flag stays set.
-            r_prev_ppu_vblank    <= i_ppu_vblank;
-            r_sts7_clear_pend <= 1'b0;
+            // Vblank flag (PPUSTATUS bit 7). A $2002 read returns the flag as it
+            // stood at the start of the read cycle (o_cpu_rdat is combinational
+            // and the CPU latches it at this edge), so updates here are seen by
+            // the next read. The flag:
+            //   - sets when vblank begins (scanline 241, dot 1). If that dot is the
+            //     first of a $2002 read cycle, the read came one PPU clock before
+            //     the set: it reads 0 and the flag stays clear for the whole frame
+            //     (ppu_vbl_nmi/02-vbl_set_time row 04). A set later in the read
+            //     cycle stands; the read still returns 0.
+            //   - clears when vblank ends (pre-render line, dot 1);
+            //   - clears at the end of a $2002 read cycle.
+            r_prev_ppu_vblank <= i_ppu_vblank;
+            r_vbl_set_late    <= !r_prev_ppu_vblank && i_ppu_vblank && !i_ppu_vbl_first_dot;
 
             if (!r_prev_ppu_vblank && i_ppu_vblank) begin
-                // Vblank rising edge: set flag unconditionally
-                r_sts_vblank <= 1'b1;
-            end else if (r_sts7_clear_pend) begin
-                // Deferred clear from previous CPU read (only if no new vblank)
+                if (!(w_sts_rd && i_ppu_vbl_first_dot))
+                    r_sts_vblank <= 1'b1;
+            end else if (r_prev_ppu_vblank && !i_ppu_vblank) begin
+                r_sts_vblank <= 1'b0;
+            end else if (w_sts_rd) begin
                 r_sts_vblank <= 1'b0;
             end
 
@@ -241,6 +272,11 @@ module nes_ppu_regs
                         end else begin
                             o_ppu_adr_lo <= i_cpu_wdat;
                             r_ppu_adr[7:0] <= i_cpu_wdat;
+                            // The real 2C02 holds the first write in t and copies
+                            // it to v (the address bus) only on the second write,
+                            // so bus A12 (MMC3 IRQ clock) changes here, not on
+                            // the first write.
+                            o_ppu_bus_a12 <= r_ppu_adr[12];
                         end
                         r_adr_latch <= ~r_adr_latch;
                     end
@@ -256,9 +292,7 @@ module nes_ppu_regs
                 endcase
             end
 
-            if (i_cpu_rd && (i_cpu_reg_adr == 3'd2)) begin
-                // Schedule vblank clear for next cycle so the current read sees the set flag.
-                r_sts7_clear_pend <= 1'b1;
+            if (w_sts_rd) begin
                 r_scroll_latch <= 1'b0;
                 r_adr_latch   <= 1'b0;
             end

@@ -21,6 +21,7 @@ module nes_mapper4_tb;
     wire [1:0] mirror_mode;
     wire mapper4_active;
     wire irq_n;
+    wire irq_a_n;
 
     nes_mapper4 #(.PRG_BANKS(8), .ADDR_WIDTH(17)) dut (
         .i_clk(clk),
@@ -43,6 +44,43 @@ module nes_mapper4_tb;
         .o_mapper4_active(mapper4_active),
         .o_irq_n(irq_n)
     );
+
+    // The same inputs into an MMC3 revision A (mmc3_test_2/6-MMC3_alt). dut, with
+    // the default REVISION, is revision B. Only its IRQ state is checked.
+    /* verilator lint_off PINCONNECTEMPTY */
+    nes_mapper4 #(.PRG_BANKS(8), .ADDR_WIDTH(17), .REVISION("A")) dut_a (
+        .i_clk(clk),
+        .i_rst_n(rst_n),
+        .i_cpu_prg_adr(cpu_prg_adr),
+        .i_cpu_wr(cpu_wr),
+        .i_cpu_wdat(cpu_wdat),
+        .i_ppu_a12(ppu_a12),
+        .o_cpu_prg_rdat(),
+        .o_chr_bank0(),
+        .o_chr_bank1(),
+        .o_chr_bank0_2k(),
+        .o_chr_bank1_2k(),
+        .o_chr_bank2_1k(),
+        .o_chr_bank3_1k(),
+        .o_chr_bank4_1k(),
+        .o_chr_bank5_1k(),
+        .o_chr_2k_mode(),
+        .o_mirror_mode(),
+        .o_mapper4_active(),
+        .o_irq_n(irq_a_n)
+    );
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    task automatic check_rev_a(
+        input logic [7:0] expected_counter,
+        input logic       expected_pending,
+        input string      message
+    );
+        if (dut_a.r_irq_counter !== expected_counter || dut_a.r_irq_pending !== expected_pending ||
+            irq_a_n !== ~expected_pending)
+            $fatal(1, "FAIL [revision A: %0s] counter=%0d pending=%0d irq_n=%0d",
+                   message, dut_a.r_irq_counter, dut_a.r_irq_pending, irq_a_n);
+    endtask
 
     initial clk = 1'b0;
     always #5 clk = ~clk;
@@ -274,7 +312,34 @@ module nes_mapper4_tb;
                 check_irq_state(8'd1, 1'b0, 1'b0, 1'b0,
                                                 "E000 keeps future zero-counter reloads from generating IRQs");
 
-                $display("PASS: nes_mapper4 MMC3 banking and IRQ timing checks");
+                // Revision A against B. A $C001 reload to 0 sets the IRQ on both.
+                mapper_write(15'hC000, 8'h00);
+                mapper_write(15'hC001, 8'h00);
+                mapper_write(15'hE001, 8'h00);
+                ppu_a12_rise();
+                check_irq_state(8'd0, 1'b0, 1'b1, 1'b1, "B: $C001 reload to 0 sets the IRQ");
+                check_rev_a(8'd0, 1'b1, "$C001 reload to 0 sets the IRQ");
+                // The counter is 0 and reloads from a 0 latch by itself: B sets the
+                // IRQ on every clock, A only after a $C001 reload request.
+                mapper_write(15'hE000, 8'h00);
+                mapper_write(15'hE001, 8'h00);
+                ppu_a12_rise();
+                check_irq_state(8'd0, 1'b0, 1'b1, 1'b1, "B: a counter at 0 reloading a 0 latch sets the IRQ");
+                check_rev_a(8'd0, 1'b0, "a counter at 0 reloading a 0 latch leaves the IRQ clear");
+                // A decrement to 0 sets it on both.
+                mapper_write(15'hE000, 8'h00);
+                mapper_write(15'hC000, 8'h02);
+                mapper_write(15'hC001, 8'h00);
+                mapper_write(15'hE001, 8'h00);
+                ppu_a12_rise();
+                check_rev_a(8'd2, 1'b0, "$C001 reload to 2");
+                ppu_a12_rise();
+                check_rev_a(8'd1, 1'b0, "decrement to 1");
+                ppu_a12_rise();
+                check_irq_state(8'd0, 1'b0, 1'b1, 1'b1, "B: decrement to 0 sets the IRQ");
+                check_rev_a(8'd0, 1'b1, "decrement to 0 sets the IRQ");
+
+                $display("PASS: nes_mapper4 MMC3 banking and IRQ timing checks (revisions A and B)");
         $finish;
     end
 endmodule

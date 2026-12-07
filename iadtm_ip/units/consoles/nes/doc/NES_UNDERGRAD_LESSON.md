@@ -3,7 +3,7 @@
 ## Course Context
 
 This lesson is written for an undergraduate digital design / computer architecture audience.
-It uses the EP4CE6 NES bring-up path in this repository as the concrete example.
+It uses the NES bring-up path in this repository as the concrete example.
 
 Audience assumptions:
 

@@ -45,6 +45,12 @@ def parse_args() -> argparse.Namespace:
         "puts --output's directory ahead of hdl/ on the include path (one "
         "directory per ROM, as nes_public_rom_check does)",
     )
+    parser.add_argument(
+        "--mmc3-revision",
+        choices=("A", "B"),
+        help="Mapper 4 IRQ counter revision (nes_mapper4 REVISION). Default: A for a "
+        "NES 2.0 header with mapper 4 submapper 4 (MMC3A), else B",
+    )
     return parser.parse_args()
 
 
@@ -69,6 +75,8 @@ def main() -> int:
     has_trainer = bool(flags6 & 0x04)
     mirror_vertical = bool(flags6 & 0x01)
     four_screen = bool(flags6 & 0x08)
+    nes2 = (flags7 & 0x0C) == 0x08
+    submapper = (data[8] >> 4) if nes2 else 0
 
     if mapper not in (0, 1, 2, 3, 4, 5, 7):
         raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, 5, and 7; got mapper {mapper}")
@@ -182,6 +190,12 @@ def main() -> int:
         f'`define NES_CART_PRG_RAM_INIT_FILE "{image_name(prg_ram_hex_output)}"',
         f'`define NES_CART_PRG_INIT_FILE "{image_name(prg_hex_output)}"',
     ]
+    if mapper == 4:
+        # Only for mapper 4, so the tracked mapper 0 header stays as it is.
+        mmc3_revision = args.mmc3_revision or ("A" if submapper == 4 else "B")
+        cart_lines.append(f'`define NES_CART_MMC3_REVISION "{mmc3_revision}"')
+    elif args.mmc3_revision:
+        raise SystemExit("--mmc3-revision applies to mapper 4 only")
     args.output.write_text("\n".join(cart_lines) + "\n", encoding="ascii")
 
     # CHR emission is unchanged from the pre-refactor tool: nes_vga_bg_test.sv still
