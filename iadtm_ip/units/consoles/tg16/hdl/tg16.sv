@@ -21,7 +21,10 @@
 //      bit 6 = 0 (a TurboGrafx, not a PC Engine), bits 5:4 = 1, bits 3:0 the pad.
 //      HuCard: CARTRIDGE_HEX fills the ROM at configuration; i_cart_we writes it (a loader
 //      holds i_rst_n low meanwhile). With CARTRIDGE_ENA = 0, ROM_HEX is an 8 KB boot ROM
-//      at bank $00 instead.
+//      at bank $00 instead. With EXTERNAL_CART_ENA the HuCard (and with CD_ENA the Super
+//      RAM and CD RAM) are outside, on o_cart_*: the CPU holds the address through its
+//      cycle and waits while i_cart_ready is low; o_cart_ena marks the clock it would end
+//      the cycle in (it ends it if i_cart_ready is high then), so a write is done once.
 //  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -34,6 +37,8 @@ module tg16
     parameter         CARTRIDGE_HEX = "",       // Its contents
     parameter integer CART_BYTES    = 1048576,  // Its size: a power of two to 1 MB, or 393216
     parameter bit     CD_ENA        = 1'b0,     // A TurboDuo: the HuCard is the System Card
+    parameter bit     EXTERNAL_CART_ENA = 1'b0, // HuCard (and with CD_ENA Super RAM and CD
+                                                // RAM) on the o_cart_* bus, not block RAM
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
@@ -49,6 +54,16 @@ module tg16
     input  wire              i_cart_we,         // HuCard ROM write
     input  wire  [CART_A-1:0] i_cart_wadr,      // Its byte address
     input  wire  [7:0]       i_cart_wdat,       // Its data
+    //------------------------------------------//---------------------------------------
+    // External cartridge bus (EXTERNAL_CART_ENA) // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire              o_cart_cs,         // A HuCard, Super RAM or CD RAM address
+    output wire              o_cart_wr,         // It is a write
+    output wire  [20:0]      o_cart_adr,        // Physical address
+    output wire  [7:0]       o_cart_wdat,       // Write data
+    input  wire  [7:0]       i_cart_rdat,       // Read data, when i_cart_ready
+    input  wire              i_cart_ready,      // Low: the CPU waits
+    output wire              o_cart_ena,        // The CPU ends its cycle here if ready
     //------------------------------------------//---------------------------------------
     // Disc image, with CD_ENA (tg16_cd_drive)  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -84,6 +99,9 @@ module tg16
     //  Signals
     //-----------------------------------------------------------------------------------
     wire        w_irq1_n, w_irq2_n;
+    wire        w_cart_cs_n, w_cart_wr_n;
+    assign o_cart_cs = !w_cart_cs_n;
+    assign o_cart_wr = !w_cart_wr_n;
     wire signed [15:0] w_psg_left, w_psg_right;
     wire        w_cd_acc, w_cd_wr, w_bram_ena;
     wire [9:0]  w_cd_adr;
@@ -103,7 +121,7 @@ module tg16
     tg16_system
     #(  .ROM_HEX            ( ROM_HEX           ),
         .CARTRIDGE_ENA      ( CARTRIDGE_ENA     ),
-        .EXTERNAL_CART_ENA  ( 1'b0              ),
+        .EXTERNAL_CART_ENA  ( EXTERNAL_CART_ENA ),
         .CARTRIDGE_HEX      ( CARTRIDGE_HEX     ),
         .CART_BYTES         ( CART_BYTES        ),
         .CD_ENA             ( CD_ENA            ))
@@ -125,13 +143,14 @@ module tg16
         .o_video_wr         ( w_video_wr        ),
         .o_video_adr        ( w_video_adr       ),
         .o_video_wdat       ( w_video_wdat      ),
-        .o_cart_adr         (                   ),
-        .o_cart_cs_n        (                   ),
+        .o_cart_adr         ( o_cart_adr        ),
+        .o_cart_cs_n        ( w_cart_cs_n       ),
         .o_cart_rd_n        (                   ),
-        .o_cart_wr_n        (                   ),
-        .o_cart_wdat        (                   ),
-        .i_cart_rdat        ( 8'hFF             ),
-        .i_cart_ready       ( 1'b1              ),
+        .o_cart_wr_n        ( w_cart_wr_n       ),
+        .o_cart_wdat        ( o_cart_wdat       ),
+        .i_cart_rdat        ( i_cart_rdat       ),
+        .i_cart_ready       ( i_cart_ready      ),
+        .o_cart_ena         ( o_cart_ena        ),
         .i_cart_we          ( i_cart_we         ),
         .i_cart_wadr        ( i_cart_wadr       ),
         .i_cart_wdat        ( i_cart_wdat       ),

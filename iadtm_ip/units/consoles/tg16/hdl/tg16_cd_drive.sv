@@ -26,9 +26,10 @@
 //      a track's start and control). Others, or a disc command without a disc: check
 //      condition, with the sense key and ASC Mednafen gives.
 //
-//      Read: data in starts with an empty 2048-byte FIFO; a sector is read when the FIFO is
-//      empty and the sector timer has run out (SECTOR_CLKS, three times that for the
-//      first: 126,000 bytes a second), raising o_ready_set. An empty FIFO with sectors
+//      Read: data in starts with an empty 2048-byte FIFO; a sector is asked of the image
+//      when the FIFO is empty and the sector timer has run out (SECTOR_CLKS from the last
+//      request, three times that from the command for the first: 126,000 bytes a second,
+//      however long the image takes up to SECTOR_CLKS), raising o_ready_set once it is in. An empty FIFO with sectors
 //      still to come gives o_ready_clr; empty after the last, the status phase and
 //      o_done_set. Bus free gives o_done_clr.
 //      Audio: while playing, sectors from the play position on are read from the image
@@ -349,7 +350,6 @@ module tg16_cd_drive
                         r_sec <= r_sec + 20'd1;
                         r_sec_left <= r_sec_left - 9'd1;
                         if (r_sec_left == 9'd1) begin r_reading <= 1'b0; r_done <= 1'b1; end
-                        r_timer <= 32'(SECTOR_CLKS);
                     end
                 end
             end
@@ -372,6 +372,7 @@ module tg16_cd_drive
                 r_rx <= 1'b1; r_rx_hdr <= 1'b0; r_rx_live <= 1'b1; r_rx_i <= '0; r_rx_off <= 5'd16;
                 r_rx_aud <= 1'b0;
                 o_img_req <= 1'b1; o_img_hdr <= 1'b0; o_img_lba <= r_sec;
+                r_timer <= 32'(SECTOR_CLKS);    // From the request: the image's latency overlaps it
             end else if ((r_astate == A_PLAY) && !r_reading && !r_rx && !r_hdr_need &&
                          !r_aflush && (r_aval != 2'b11)) begin
                 // Audio: the next sector, into the half that plays next

@@ -137,6 +137,13 @@ module tg16_zedboard_top
         .i_cart_we      ( 1'b0              ),
         .i_cart_wadr    ( '0                ),
         .i_cart_wdat    ( 8'h00             ),
+        .o_cart_cs      (                   ),  // The HuCard is in block RAM
+        .o_cart_wr      (                   ),
+        .o_cart_adr     (                   ),
+        .o_cart_wdat    (                   ),
+        .i_cart_rdat    ( 8'hFF             ),
+        .i_cart_ready   ( 1'b1              ),
+        .o_cart_ena     (                   ),
         .o_vga_hsync    ( o_vga_hs          ),
         .o_vga_vsync    ( o_vga_vs          ),
         .o_vga_de       ( w_de              ),

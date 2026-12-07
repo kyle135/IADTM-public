@@ -5,6 +5,17 @@
 #   make bit TG16_ROM=<path>    the same with a HuCard image (.pce) of up to 384 KB built in
 #   make program                load it over the J17 ("PROG") USB-JTAG port
 #
+# The TurboDuo (FEAT-049): the HuCard (the Super System Card 3.0), Super RAM and CD RAM in the
+# PS DDR, the disc on a PmodSD in JA (the image from iadtm_ip's tg16_cd_image.py, raw from
+# block 0), the codec at 44.1 kHz:
+#   make bit DUO=1                          synthesis, place and route, bitstream
+#   make program DUO=1 TG16_ROM=<path>      ps7_init, the ROM (.pce, up to 1 MB) into the DDR,
+#                                           the bitstream, ps7_post_config (xsdb, J17)
+#   make check                              cart_check and sd_check (Verilator)
+#   make duo_sys_check SYS_ROM=<syscard.pce> SYS_DISC=<game.img> [SYS_FRAMES=n] [SYS_ARGS=...]
+#                                           the whole TurboDuo board against modelled DDR and
+#                                           SD card (frames in build/duo_sys/)
+#
 # The console is iadtm_ip/units/consoles/tg16 (and the HuC6280 CPU unit). The ROM image is
 # written to build/ (never committed). Vivado runs in build/.
 #----------------------------------------------------------------------------------------
@@ -19,10 +30,20 @@ include $(IP_ROOT)/inc/tools.mk
 
 VIVADO    := $(XILINX_VIVADO_HOME)/bin/vivado -mode batch -nojournal -notrace
 PART      := xc7z020clg484-1
+DUO       ?=
+ifeq ($(DUO),1)
+TOP       := tg16_duo_zedboard_top
+XDC       := $(TG16_ROOT)/syn/tg16_duo_zedboard.xdc
+else
 TOP       := tg16_zedboard_top
 XDC       := $(TG16_ROOT)/syn/tg16_zedboard.xdc
+endif
 HW_SERVER ?= localhost:3121
 TG16_ROM  ?=
+XSDB      ?= $(XILINX_VIVADO_HOME)/bin/xsdb
+PS7_INIT  ?= $(XILINX_VIVADO_HOME)/data/embeddedsw/sample_sdt/zed/sdt/ps7_init.tcl
+ZED_ROOT  := $(abspath $(TG16_ROOT)/..)
+CART_BASE := 0x10000000
 
 CPU := $(IP_ROOT)/units/cpu/huc_6280/hdl
 MEM := $(IP_ROOT)/units/memory
@@ -35,16 +56,22 @@ SOURCES := \
 	$(addprefix $(TGH)/, tg16_controller_port.sv tg16_cd_drive.sv tg16_cd_adpcm.sv tg16_cd.sv tg16_vdc_render.sv tg16_vdc.sv tg16_vce.sv \
 		tg16_system.sv tg16.sv) \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
-	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
-	$(TG16_ROOT)/hdl/tg16_zedboard_top.sv
+	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv
+# The TurboDuo board (also the system bench's), then the top
+DUO_BOARD := $(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)
+ifeq ($(DUO),1)
+SOURCES += $(DUO_BOARD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
+else
+SOURCES += $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
+endif
 INCLUDES := $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom bit program clean
+.PHONY: rom bit program clean cart_check sd_check check duo_sys_check
 
 rom:
-	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(TG16_ROM)
+	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(TG16_ROM))
 
 bit: rom
 	mkdir -p $(BUILD_DIR)/$(TOP)
@@ -54,9 +81,53 @@ bit: rom
 		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
 		-tclargs $(TOP) $(PART) $(BUILD_DIR)/sources.f $(BUILD_DIR)/includes.f $(XDC) XILINX_VIVADO
 
+ifeq ($(DUO),1)
+# ps7_init first (the cartridge bus is in the PS DDR), the ROM, the bitstream, ps7_post_config
+program:
+	@test -n "$(TG16_ROM)" || { echo "usage: make program DUO=1 TG16_ROM=<Super System Card .pce>"; exit 2; }
+	python3 $(TG16_ROOT)/sw/tg16_cart_image.py $(TG16_ROM) $(BUILD_DIR)/tg16_cart.bin
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(BUILD_DIR)/tg16_cart.bin@$(CART_BASE)
+else
 program:
 	cd $(BUILD_DIR)/$(TOP) && $(VIVADO) -source $(IP_ROOT)/tools/run_xilinx_program.tcl \
 		-tclargs $(BIT) $(PART) $(HW_SERVER)
+endif
+
+# Benches (Verilator; VERILATOR_HOME from tools.mk)
+VERILATOR_BENCH := $(VERILATOR) --binary --sv --timing -O2 -Wno-fatal -Wno-TIMESCALEMOD -j 8
+CART_SIM := $(BUILD_DIR)/cart_sim
+SD_SIM   := $(BUILD_DIR)/sd_sim
+DUO_SIM  := $(BUILD_DIR)/duo_sys
+# The cartridge's cache against a modelled HP port, driven as the HuC6280 drives the bus
+cart_check:
+	mkdir -p $(CART_SIM)
+	$(VERILATOR_BENCH) --top-module tg16_ddr_cart_tb --Mdir $(CART_SIM) -o sim \
+		$(TG16_ROOT)/hdl/tg16_ddr_cart.sv $(TG16_ROOT)/hvl/tg16_axi3_ddr_model.sv $(TG16_ROOT)/hvl/tg16_ddr_cart_tb.sv
+	$(CART_SIM)/sim
+# The SD disc against modelled cards (SDHC, v1, a failing block, none)
+sd_check:
+	mkdir -p $(SD_SIM)
+	$(VERILATOR_BENCH) --top-module tg16_sd_disc_tb --Mdir $(SD_SIM) -o sim \
+		$(TG16_ROOT)/hdl/tg16_sd_disc.sv $(TG16_ROOT)/hvl/tg16_sd_card_model.sv $(TG16_ROOT)/hvl/tg16_sd_disc_tb.sv
+	$(SD_SIM)/sim
+check: cart_check sd_check
+# The whole TurboDuo board: the System Card from a modelled DDR, a disc from a modelled card
+SYS_ROM    ?=
+SYS_DISC   ?=
+SYS_FRAMES ?= 600
+SYS_FRAME_AT ?= $(SYS_FRAMES)
+SYS_ARGS   ?=
+DUO_SYS_SOURCES := $(filter-out %/i2c_master.sv %/adau1761_out.sv,$(SOURCES)) $(DUO_BOARD)
+duo_sys_check:
+	@test -n "$(SYS_ROM)" || { echo "usage: make duo_sys_check SYS_ROM=<syscard.pce> [SYS_DISC=<game.img>] [SYS_FRAMES=n] [SYS_ARGS=...]"; exit 2; }
+	mkdir -p $(DUO_SIM)
+	python3 $(TG16_ROOT)/sw/tg16_cart_image.py $(SYS_ROM) $(DUO_SIM)/cart.bin
+	$(VERILATOR_BENCH) --top-module tg16_duo_sys_tb --Mdir $(DUO_SIM) -o sim \
+		$(sort $(filter-out %_zedboard_top.sv %/zedboard_ps7_hp0.sv,$(DUO_SYS_SOURCES))) \
+		$(TG16_ROOT)/hvl/tg16_axi3_ddr_model.sv $(TG16_ROOT)/hvl/tg16_sd_card_model.sv \
+		$(TG16_ROOT)/hvl/tg16_duo_sys_tb.sv
+	cd $(DUO_SIM) && ./sim +DDR_LOAD=$(DUO_SIM)/cart.bin $(if $(SYS_DISC),+SD_IMAGE=$(abspath $(SYS_DISC))) \
+		+FRAMES=$(SYS_FRAMES) +FRAME_OUT=$(DUO_SIM)/frame +FRAME_AT=$(SYS_FRAME_AT) $(SYS_ARGS)
 
 clean:
 	rm -rf $(BUILD_DIR)

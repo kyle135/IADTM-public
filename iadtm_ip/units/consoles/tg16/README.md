@@ -25,7 +25,7 @@ two clock domains.*
 
 | File | What it is |
 | --- | --- |
-| `tg16.sv` | The console: system, VDC, VCE, pad port; aligns sync and data enable with the VCE's registered color; the PSG's signed stereo samples (`o_audio_left`, `o_audio_right`, +/-24,575 at full volume), with `CD_ENA` mixed with the CD audio and the ADPCM |
+| `tg16.sv` | The console: system, VDC, VCE, pad port; aligns sync and data enable with the VCE's registered color; the PSG's signed stereo samples (`o_audio_left`, `o_audio_right`, +/-24,575 at full volume), with `CD_ENA` mixed with the CD audio and the ADPCM; with `EXTERNAL_CART_ENA` the HuCard (and with `CD_ENA` Super RAM and CD RAM) on the `o_cart_*` bus, which marks the clock the CPU ends its cycle in (`o_cart_ena`) and waits on `i_cart_ready` |
 | `tg16_system.sv` | HuC6280 integration: 21-bit physical decode, boot ROM or HuCard ROM, mirrored work RAM, VDC/VCE bus, internal PSG, timer and I/O windows, optional external cartridge bus; with `CD_ENA` the TurboDuo's Super RAM, CD RAM (in block RAM, or on the external bus), backup RAM and the CD interface window |
 | `tg16_cd.sv` | The CD-ROM² interface's registers at `$FF:$1800` and the Super System Card signature (`CD_ENA`): the host side of the SCSI bus (SEL, ACK, RST, `$1808`'s automatic ACK), the interrupt status and IRQ2, the backup RAM lock; holds the drive |
 | `tg16_cd_drive.sv` | The CD-ROM drive as a SCSI target (after Mednafen's `scsicd.cpp`): bus phases, the PCE command set, a 2048-byte sector FIFO at the drive's 126,000 bytes a second, CD audio (a two-sector buffer played at 44.1 kHz); reads a disc image through its image port |
@@ -85,7 +85,11 @@ lead-out LBA, each track's start LBA and control byte), then sector s at byte
 The drive asks its image port for the header (after reset, and when `i_cd_img_present`
 rises) and for one sector at a time, and takes the bytes in order with a valid strobe. In
 simulation `hvl/tg16_cd_disc_model.sv` answers from the file named by `+CD_IMAGE`; on the
-ZedBoard it will be the PmodSD (phase 6).
+ZedBoard, `tg16_sd_disc` reads the image from a PmodSD (the TurboDuo build in
+`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`). A data read asks for each sector when the FIFO
+is empty and SECTOR_CLKS have passed since the last request (three times that from the
+command for the first), so an image source slower than the disc model (an SD card) costs
+no speed as long as a sector arrives within SECTOR_CLKS.
 
 CD audio: while playing, the drive reads the sectors from the play position on into a
 two-sector buffer (the image port is free then: a read(6) stops the audio, as in Mednafen)
@@ -241,3 +245,4 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 | 2026-12-06 | `271c76b9` | TurboDuo phase 1 | `CD_ENA`: Super RAM ($68-$7F), CD RAM ($80-$87), backup RAM ($F7, lock and unlock), the I/O port's CD bit, and the new `tg16_cd` (the CD interface's registers, IRQ2, the Super System Card signature; no drive). New bench `tg16_syscard` (33 checks) with `sw/tg16_syscard_test.py`. The Super System Card 3.0 boots to its title screen in `tg16_rom_tb` (`-GCD_ENA=1`). All 15 benches pass (`FEAT-049`). |
 | 2026-12-06 | `271c76b9` | TurboDuo phase 2 | The drive: new `tg16_cd_drive` (SCSI phases, the PCE commands, sector FIFO, audio position, image port) inside `tg16_cd` (SEL, ACK, RST, `$1808` automatic ACK, interrupt bits); `sw/tg16_cd_image.py` and `hvl/tg16_cd_disc_model.sv` (`+CD_IMAGE`, `+TRACE_CD`). New bench `tg16_cd` (229 checks). `Exile` boots to its loader, then stalls at its fourth read (`FEAT-049`). All 16 benches pass. |
 | 2026-12-06 | `d482e56b` | TurboDuo phases 3 and 4 | New `tg16_cd_adpcm` (64 KB ADPCM RAM, ports, DMA from the drive, length with half and end, MSM5205); the drive plays CD audio (two-sector buffer, 44,101 Hz); `$1805`/`$1806`, the `$180F` fader, and the mix of PSG, CD audio and ADPCM in `tg16`. `tg16_cd` bench 258 checks. `Exile` gets past its ADPCM DMA and plays its intro with its music (`FEAT-049`). All 16 benches pass. |
+| 2026-12-06 | _pending_ | TurboDuo phase 6 (ZedBoard) | `tg16` brings the external cartridge bus out with `EXTERNAL_CART_ENA` (`o_cart_*`, and `o_cart_ena` from `tg16_system`: the clock the CPU ends its cycle in); the drive's sector timer runs from the request, so an image source's latency overlaps it. The ZedBoard TurboDuo build (`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`, `DUO=1`) puts the bus in the PS DDR and reads the disc from a PmodSD; `Exile` runs on its board model to the intro with music (`FEAT-049`). All 16 benches pass. |

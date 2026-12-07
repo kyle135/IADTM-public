@@ -15,6 +15,7 @@ switches act as the pad.
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
 | Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
 | Timing | Setup slack 6.24 ns, hold 0.034 ns at 21.477 MHz (2026-12-06 build) |
+| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,208 LUTs (14%), 57.5 / 140 block RAM tiles, 22 DSPs; setup slack 4.04 ns, hold 0.021 ns, no critical warnings (2026-12-06). Simulation Verified with modelled DDR and SD card; not yet run on the board |
 
 ## Build and run
 
@@ -67,7 +68,71 @@ The codec gets the master clock as MCLK (512 x fs, no codec PLL), BCLK and LRCLK
 I2C at address 0x3B (both address pins driven high). Each sample is the mean of 512 PSG outputs. Its pins are from the
 ZedBoard master XDC (bank 13).
 
-Not connected: a HuCard loader (a PmodSD, as the SNES build has, is the next step).
+The HuCard build has no loader; the TurboDuo build below reads its ROM from the PS DDR, which also lifts the 384 KB
+limit.
+
+## TurboDuo (`DUO=1`, `FEAT-049`)
+
+The TurboDuo: the core with `CD_ENA` (the Super System Card 3.0 and the CD-ROM² unit). It needs 576 KB beyond the
+console, which does not fit the block RAM, so the external cartridge bus goes to the Zynq PS DDR and the disc comes
+from an SD card.
+
+```sh
+make bit DUO=1                                         # Synthesis, place and route, bitstream
+make program DUO=1 TG16_ROM=<syscard3.pce>             # ps7_init, the ROM into the DDR, the bitstream (xsdb)
+dd if=<game.img> of=/dev/sdX bs=1M conv=fsync          # The disc, raw from block 0 (the whole card is overwritten)
+make check                                             # The cartridge and SD benches
+make duo_sys_check SYS_ROM=<syscard3.pce> SYS_DISC=<game.img> SYS_FRAMES=1000 SYS_ARGS="+PAD=400:80,410:00"
+```
+
+| Part | How |
+| --- | --- |
+| Top | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv) (clock, PS7, codec, LEDs) around [`hdl/tg16_duo_board.sv`](hdl/tg16_duo_board.sv) (the console, the cartridge bus, the SD disc), with [`syn/tg16_duo_zedboard.xdc`](syn/tg16_duo_zedboard.xdc) |
+| ROM, Super RAM, CD RAM | In the PS DDR over S_AXI_HP0 ([`hdl/tg16_ddr_cart.sv`](hdl/tg16_ddr_cart.sv)): the HuCard image at `0x1000_0000` (1 MB, mirrored by [`sw/tg16_cart_image.py`](sw/tg16_cart_image.py), written by `make program` with the shared `tcl/ps7_program.tcl`), CD RAM and Super RAM at `0x1010_0000` (256 KB). A 64 KB direct-mapped, write-through cache in block RAM: a hit answers a clock after the address (no wait at the CPU's 7.16 MHz); a miss fetches a 32-byte line while the CPU waits; writes queue (8 deep) and go out as single bytes, and a miss waits for them. The HuCard can be up to 1 MB |
+| Disc | A Digilent PmodSD in JA ([`hdl/tg16_sd_disc.sv`](hdl/tg16_sd_disc.sv)): the image from [`tg16_cd_image.py`](../../../../iadtm_ip/units/consoles/tg16/sw/tg16_cd_image.py), raw from block 0; the header is block 0 and sector s blocks 1 + 5 s to 5 + 5 s. SPI at 250 kHz to set the card up, then 5.37 MHz; one CMD17 a block, about 4.3 ms a sector with a quick card (the drive's pace is 16.25 ms a sector, and since 2026-12-06 its sector timer runs from the request, so the card's time overlaps it). Swap discs with BTNC (it resets the console and sets the card up again) |
+| Backup RAM, ADPCM RAM | Block RAM (the backup RAM is lost at power-off) |
+| Sound | The mix of PSG, CD audio and ADPCM. The codec's core runs from its PLL at 1024 x fs with fs = master clock / 487 = 44,101 Hz ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md) with `PLL_ENA`: MCLK / 2 x (4 + 100 / 487)), so each frame carries one CD sample |
+| Pad, picture | As the HuCard build |
+
+LEDs (DUO=1): LD0 blinks every 30 frames, LD1 the SD card is set up, LD2 the card is being read (it glows while a
+disc is read or CD audio plays), LD3 the card failed, LD4 the DDR failed or never answered (has `ps7_init` run?), LD5
+the codec is set up, LD6 the pad is a six-button one, LD7 MMCM locked.
+
+The ZedBoard's boot-mode jumpers should select JTAG (or no bootable card in its own SD slot), as for the SNES and PS1
+builds. Everything set up by `make program` is lost at power-off.
+
+### Simulation
+
+`make check`: `tg16_ddr_cart_tb` (the cache against a modelled HP port with random handshakes and latency, driven as
+the HuC6280 drives the bus, fast and slow cycles, the write strobe held or only in the cycle's last clock: about 61,000
+reads all correct, the RAM bytes in the DDR equal to the reference after a drain, the HuCard untouched, a dead port
+raises `o_err`; 7 checks) and `tg16_sd_disc_tb` (SDHC and v1 cards, a failing block, no card, sectors asked back to
+back as CD audio asks; 128 checks).
+
+`make duo_sys_check` runs the whole board (`tg16_duo_board`) with the System Card in the modelled DDR and a disc image
+on the modelled card. With the user's Super System Card 3.0 and `Exile` (2026-12-06, 1,400 frames, Run at frame 400):
+the System Card runs from the DDR through the cache (391 line fetches to its title screen), the game loads from the
+card (its loader and the ADPCM DMA), the intro text is on screen at frame 600 and the hero's portrait at frame 1400,
+as in `tg16_rom_tb`; from frame 940 CD audio streams at 75 sectors a second from the card, and the recording
+(`+WAV`, each sample the mean of 487 clocks, as the codec gets it) matches track 19 read straight from the image:
+correlation 0.983, gain 0.493 (the mix's halving), as in the core-only result. No DDR, SD or AXI fault.
+
+Found by these benches and fixed before the first build: `tg16` never drove `o_cart_cs`/`o_cart_wr`; the cache's
+`o_ready` depended on `i_wr` and the address, which the HuC6280 drives from RDY in the same clock (a combinational loop
+that Vivado's DRC refuses), so it now comes from registers only and writes allocate their line; the SD reader lost a
+request that came while it finished the last block of the one before (CD audio asks at once).
+
+### Board test (not yet run)
+
+1. All switches down. PmodSD in JA with a card holding `Exile`'s image (`dd`, above); monitor on VGA, headphones in
+   HPH OUT (held away for the first try), PROG USB to the host, boot-mode jumpers on JTAG. Power on.
+2. `make program DUO=1 TG16_ROM=<syscard3_us.pce>`.
+3. LD7 on, LD1 on (the card is set up), LD5 on (the codec, with its PLL), LD3 and LD4 off, LD0 blinking.
+4. The System Card's title screen and "PUSH RUN BUTTON!".
+5. SW7 up, then down (Run): LD2 glows while the game loads; the intro text, then the portraits, with the music
+   (track 19) in both ears, steady (no clicks or drift: the codec's rate is the CD's).
+6. If LD4 lights: `ps7_init` or the DDR failed (check the xsdb output). If LD3 lights or LD1 stays off: the card did
+   not answer (try another card, or rebuild with `SD_HALF_FAST` 3 or 4 in `tg16_duo_board` for a slower SPI clock).
 
 ## Board test
 

@@ -9,7 +9,7 @@ sends it 16-bit samples over I2S. No PS, no AXI, no codec PLL.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-05): the ZedBoard TG-16 plays its stereo sound through the board's ADAU1761. Simulation Verified against a behavioural codec (35 checks); first used by the [ZedBoard TG-16](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) |
+| Status | **Hardware Verified** (2026-12-05): the ZedBoard TG-16 plays its stereo sound through the board's ADAU1761. Simulation Verified against a behavioural codec (69 checks, with the PLL mode added 2026-12-06 for the TurboDuo; the PLL mode is not yet run on the board); first used by the [ZedBoard TG-16](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) |
 | Top level | [`hdl/adau1761_out.sv`](hdl/adau1761_out.sv) |
 | Bench | [`hvl/adau1761_out_tb.sv`](hvl/adau1761_out_tb.sv) |
 
@@ -29,6 +29,9 @@ sends it 16-bit samples over I2S. No PS, no AXI, no codec PLL.
 | `WAIT_CLKS` | 262,144 | Clocks after reset before the first write (12 ms at 21.5 MHz) |
 | `SCL_DIV` | 128 | Clocks per SCL half (84 kHz at 21.5 MHz) |
 | `I2C_ADDR` | `7'h3B` | `0111 0 ADDR1 ADDR0`; the ZedBoard top drives both address pins high |
+| `FRAME_CLKS` | 512 | Clocks a frame (fs = `i_clk` / `FRAME_CLKS`); must be 512 without the PLL |
+| `PLL_ENA` | 0 | The codec's core from its fractional PLL at 1024 x fs |
+| `PLL_X`, `PLL_R`, `PLL_N`, `PLL_M` | 1, 4, 100, 487 | The PLL: MCLK / (X + 1) x (R + N / M) = 1024 x MCLK / `FRAME_CLKS`, MCLK / (X + 1) at most 13.5 MHz (the Linux driver's `adau_calc_pll_cfg`); the defaults are the TurboDuo's: 21.477 MHz, `FRAME_CLKS` 487, fs 44,101 Hz |
 
 ## Clocks and data
 
@@ -39,10 +42,19 @@ sends it 16-bit samples over I2S. No PS, no AXI, no codec PLL.
   data change as BCLK falls; the codec samples on the rising edge.
 - Each word sent is the rounded mean of the 512 samples of the frame before, a box filter
   that keeps tones above fs / 2 from folding back at full strength.
+- With `PLL_ENA` (the ZedBoard TurboDuo): the core runs from the codec's PLL at 1024 x fs,
+  fs = `i_clk` / `FRAME_CLKS` (44,101 Hz with 487, one CD audio sample a frame). BCLK keeps
+  64 bits a frame; its half periods are `FRAME_CLKS` / 128 clocks rounded down or up (3 or
+  4 at 487) so that each frame is exactly `FRAME_CLKS`. The mean is over the frame's
+  `FRAME_CLKS` samples (a multiply by 2^25 / `FRAME_CLKS`).
 
 ## Setup
 
-21 writes, each 3 bytes after the address: `0x40`, the register's low byte, the value. The
+21 writes, each 3 bytes after the address: `0x40`, the register's low byte, the value. With
+`PLL_ENA`, 23: R0 = `0x0E` (core off, from the PLL, 1024 x fs), the PLL control register
+`0x4002` in one write of six bytes (M, N, `{R, X, fractional}`, `0x01` enable: `01 E7 00 64
+23 01` for the defaults), `WAIT_CLKS` for it to lock, R0 = `0x0F` (core on), then the rest
+from `0x4015` on. The
 register map and bit positions come from the Linux driver (`sound/soc/codecs/adau17x1.h`,
 `adau1761.c`), because the datasheet could not be fetched when this was written.
 
@@ -73,10 +85,13 @@ make verilator_all
 byte for byte, `o_ready`, the BCLK and LRCLK periods, that LRCLK changes only as BCLK falls,
 and that the words an I2S receiver decodes are the frame means: constants, the extremes, a
 square wave at the clock rate (mean 0) and small values. A second instance with no codec
-on its bus must raise `o_error`.
+on its bus must raise `o_error`. A third with `PLL_ENA` and `FRAME_CLKS` 487 checks its 23
+writes (the PLL's in one 9-byte transfer, the lock wait before R0 = `0x0F`), LRCLK every 487
+clocks, 64 BCLKs a frame with halves of 3 or 4 clocks, and the frame means of constants.
 
 ## Open items
 
 - Hardware: heard on the ZedBoard (2026-12-05, TG-16 title music in both ears and in-game
   sound, one output jack). The other jack and the LD2/LD3 setup indicators were not checked.
+- The PLL mode (TurboDuo build) has not yet been heard on the board.
 - No volume control or record path.

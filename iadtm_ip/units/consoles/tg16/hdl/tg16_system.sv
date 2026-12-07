@@ -60,6 +60,8 @@ module tg16_system
     output wire [7:0]  o_cart_wdat,         // External Cartridge Write Data Bus
     input  wire [7:0]  i_cart_rdat,         // External Cartridge Read Data Bus
     input  wire        i_cart_ready,        // External Cartridge Ready Signal
+    output wire        o_cart_ena,          // The CPU ends its cycle here if ready (an
+                                            // external cycle: if i_cart_ready too)
     input  wire        i_cart_we,           // Internal cartridge ROM write (a loader)
     input  wire [CART_A-1:0] i_cart_wadr,   // Its ROM byte address
     input  wire [7:0]  i_cart_wdat,         // Its data
@@ -154,6 +156,7 @@ module tg16_system
     assign o_cart_rd_n = ~(w_external_cart_cycle && o_wr_n);
     assign o_cart_wr_n = ~(w_external_cart_cycle && !o_wr_n);
     assign o_cart_wdat = !o_wr_n ? w_dat_bus : 8'h00;
+    assign o_cart_ena  = w_cpu_ena && i_ready;
 
     `ifdef VERILATOR
     assign o_debug_wram0 = u_work_ram.mem[0];
