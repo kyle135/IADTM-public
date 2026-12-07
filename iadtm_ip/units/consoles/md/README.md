@@ -3,12 +3,13 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md) (`FEAT-047`).
 
-**Status:** Gate 5 done (2026-12-06): `md` boots self-written cartridges with the 68000
+**Status:** Gate 6 done (2026-12-06): `md` boots self-written cartridges with the 68000
 at MCLK/7, reads 3- and 6-button pads, runs the Z80 at MCLK/15 with its RAM, the bank
 window into 68000 space, BUSREQ/RESET and the YM2612's timers, and has the VDP's ports,
 registers, FIFO, VRAM, CRAM and VSRAM, H32/H40 raster timing with access slots, its
-V-, H- and Z80 interrupts, and planes A and B, the window, every scroll mode and the
-backdrop drawn to RGB. Eleven benches pass. Gate 6 (sprites) is next.
+V-, H- and Z80 interrupts, and planes A and B, the window, every scroll mode, sprites
+with their limits, masking and flags, and shadow/highlight drawn to RGB. Twelve benches
+pass. Gate 7 (DMA) is next.
 
 **Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
 `zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
@@ -66,8 +67,7 @@ serial/extension port, the Sega CD and the 32X.
 | `md_io` | Version register, the three controller ports (data and control), 3- and 6-button pad protocol on TH | 2 | S |
 | `md_irq` | Interrupt flags, enables and the `/IPL` encoder (the VDP's interrupt side; `md_vdp` drives it from Gate 4) | 2 | S |
 | `md_zbus` | Z80 decode, 8 KiB RAM, the bank register, the `$8000-$FFFF` window into 68000 space, BUSREQ/RESET from the 68000 side, and bus arbitration both ways | 3 | M |
-| `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter (Gate 4); planes A and B, the window, scroll modes, priority, backdrop and RGB (Gate 5, in the same module: the renderer shares its registers and VRAM's second port) | 4, 5 | L |
-| `md_vdp_sprite` | Sprite list walk, per-line limits, collision and overflow, line buffer | 6 | L |
+| `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter (Gate 4); planes A and B, the window, scroll modes, priority, backdrop and RGB (Gate 5); sprites, the SAT cache, limits, masking, collision and overflow, shadow/highlight (Gate 6). One module: the renderer shares its registers and VRAM's second port | 4-6 | L |
 | `md_vdp_dma` | 68000-to-VDP DMA (taking the 68000 bus), VRAM fill, VRAM copy; access-slot timing | 7 | L |
 | `md_ym2612` | OPN2: register port and timers (Gate 3); FM from `ng_fm`, DAC and output stage (Gate 8) | 3, 8 | M |
 | `md_cart` | ROM request port, SRAM and its `$A130F1` enable | 9 | S |
@@ -420,7 +420,7 @@ Choices for later gates to revisit:
 - **Reads** give 0 where the console gives the FIFO's next word (CRAM and VSRAM spare
   bits, the 8-bit read's high byte) and the status's top six bits are always 001101.
 - **Not modelled:** Mode 4, PAL and V30, 128 KiB VRAM, the debug register, DMA (Gate 7;
-  a command with CD5 set runs as a port access) and the sprite flags (Gate 6).
+  a command with CD5 set runs as a port access) and the sprite flags (Gate 6, done).
 
 Define Gate 5 as the plane gate: planes A and B, the window, every scroll mode, tile
 priority, the backdrop, and RGB with syncs. Success criteria: self-written ROMs draw test
@@ -497,6 +497,71 @@ masking, collision and overflow, priority against the planes, and shadow/highlig
 Success criteria: directed frames for each feature, including over-limit lines, matching
 the model.
 
+Gate 6 results (2026-12-06): `md_vdp` draws sprites and shadow/highlight, and its
+status shows the sprite overflow and collision flags. The module's header gives the
+model in full; it follows Genesis Plus GX's:
+
+- **One engine, three jobs a line:** from the V step to line y, the line's sprites
+  into a sprite line buffer, then its planes (as in Gate 5), then line y + 1's sprite
+  list. Sprites go first so the planes, drawn column by column, still stay ahead of
+  the display; the worst line (40 sprite cells, a window, an 80-entry walk) needs about
+  2,100 of the 3,420 MCLK, and the longest line in the tests took 1,545.
+- **The list:** the links from entry 0, at most 80 entries in H40 (64 in H32), ending at
+  link 0 or a link past the last; the first 20 (16) sprites on the line, a further one
+  setting the overflow flag. Y, size and link come from the SAT cache, which only VRAM
+  writes into the table as it stands at the time update; name and X come from VRAM.
+- **The draw:** list order, the first opaque pixel at an x keeps it (a later one there
+  sets the collision flag); the X = 0 mask after a sprite at another X or after a line
+  that reached the dot limit; the dot limit of 40 (32) cells, counting sprites not
+  drawn, cutting the sprite that reaches it.
+- **Compose:** sprite high, A high, B high, sprite low, A low, B low, backdrop. With
+  shadow/highlight, the planes are shadowed unless A or B has priority there, colour 63
+  shadows and colour 62 highlights what is under it, colour 14 of palettes 0-2 stays
+  normal, and other sprite pixels are normal when high priority or over an unshadowed
+  pixel. The levels are c, 2c and c + 7.
+- **A fix the bench found:** a status read cleared the sprite flags at its strobe, but
+  the 68000 takes the data at the end of the cycle, so it always read them clear; the
+  status now shows them as they were at the strobe until the cycle ends.
+
+Bench and test screens:
+- `sw/md_gate6_gen.py` (self-written) makes five screens, imports `md_gate5_gen`'s plane
+  reference, and draws the sprites with its own: it builds each line's list and draws it
+  line by line in list order, sharing no code with the RTL's state machine. It also
+  works out the flags each frame sets.
+- The screens: H40 with 50 sprites of every size, flip, palette and priority, off every
+  edge; H32 with 18 sprites on one line, the dot limit (a sprite cut, then the X = 0 mask
+  on the next line), the mask after a sprite at another X and its absence when first, a
+  chain ending at a link past entry 63, and no collision; H40 shadow/highlight; H40 with
+  the SAT moved after it was written, a link loop only the walk and line limits end, and
+  the worst-case line; H32 shadow/highlight with a right window and the left column
+  blank.
+- `md_gate6_tb` compares all five frames with the reference (they match), checks that
+  the line's sprites and planes were drawn before each pixel shows (989,000 pixels), and
+  that the 68000's status reads see each flag set on some screen and clear on another;
+  the ROM fails if the flags over a frame differ from the generator's. It runs 13.3
+  million MCLK.
+
+Breaking the sprite engine shows the bench catches faults (each fails `g6_frames`):
+- No X = 0 mask after a dot-limited line: frame 1 at line 108.
+- A later sprite pixel replacing an earlier one: frame 0.
+- The SAT cache taking writes outside the table: frame 3.
+- A 21st (17th) sprite on a line: frame 1 at line 40.
+- No cut at the dot limit: frame 1 at line 100 (the first try missed it, as the cut
+  cell was off the screen; the cut sprite is now placed at the left).
+- Colour 14 of palettes 0-2 shadowed like other colours: frame 2.
+- Vflip by XOR (wrong for 24-pixel sprites): frame 0.
+
+Choices for later gates to revisit:
+
+- **The walk limit** ends the link loop on screen 3, but no test tells 80 entries from
+  81.
+- **Timing:** the list for line t is built during line t - 1 from VRAM and the cache
+  as they are then, and the sprites' patterns are read as line t is drawn; the console
+  reads them in its own slots. The overflow flag is set by the sprite count only, not
+  by the dot limit, and collisions count on-screen pixels only.
+- **Not modelled:** interlace mode 2's sprites (Y has 10 bits there), and the
+  display-disabled line not updating the list (here it is built either way).
+
 Define Gate 7 as the DMA gate: 68000-to-VDP DMA holding the 68000 off the bus, VRAM fill
 and VRAM copy, with FIFO and DMA rates set by the access slots, active and blanked.
 Success criteria: transfers checked word for word, and transfer lengths and 68000 stall
@@ -556,6 +621,7 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 | `hvl/md_gate3_tb.sv` | Gate 3 system bench: the Z80, the window and its stall, BUSREQ, YM2612 timers |
 | `hvl/md_gate4_tb.sv` | Gate 4 system bench: the raster at md's pins, interrupts, VDP bus cycles, PSG |
 | `hvl/md_gate5_tb.sv` | Gate 5 system bench: frames at md's RGB pins against the reference, the tile engine ahead of the display, raster splits |
+| `hvl/md_gate6_tb.sv` | Gate 6 system bench: sprite frames against the reference, sprites and planes drawn before they show, the status's sprite flags |
 | `hvl/md_vdp_tb.sv` | `md_vdp` bench: registers, memories, FIFO and slots, raster timing, interrupts |
 | `hvl/md_ym2612_tb.sv` | `md_ym2612` timer bench |
 | `hvl/md_io_tb.sv` | `md_io` bench |
@@ -572,6 +638,8 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 | `sw/md_gate4_z80.asm` | Gate 4 Z80 program |
 | `sw/md_gate5.s` | Gate 5 test cartridge (vasm); includes the generator's screens |
 | `sw/md_gate5_gen.py` | Gate 5 screens and reference frames (`sw/out/md_gate5_data.inc`, `md_gate5_frame<n>.hex`, and a PNG of each to look at) |
+| `sw/md_gate6.s` | Gate 6 test cartridge (vasm); includes the generator's screens and checks the sprite flags |
+| `sw/md_gate6_gen.py` | Gate 6 screens, reference frames and flags (`sw/out/md_gate6_data.inc`, `md_gate6_frame<n>.hex` and PNGs) |
 | `sw/z80asm.py` | Two-pass Z80 assembler for the test programs: `z80asm.py src.asm out.bin [listing]` |
 | `inc/md_filelist.mk` | Sources and bench tops |
 
@@ -579,10 +647,10 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 
 ```sh
 cd iadtm_ip/units/consoles/md
-make verilator_all       # assemble the test ROMs, build and run the eleven benches
+make verilator_all       # assemble the test ROMs, build and run the twelve benches
 make verilator_all MD_TOPS=md_cpu_map   # one bench
 make clean
 ```
 
 The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); a clean run of all
-eleven takes about six and a half minutes.
+twelve takes about six and a half minutes.

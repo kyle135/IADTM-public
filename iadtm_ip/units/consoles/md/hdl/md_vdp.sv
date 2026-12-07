@@ -5,12 +5,12 @@
 //  File:        md_vdp.sv
 //  Module:      md_vdp
 //  Description:
-//      Mega Drive VDP (315-5313), Gates 4 and 5: the 68000 ports, the 24 registers,
+//      Mega Drive VDP (315-5313), Gates 4 to 6: the 68000 ports, the 24 registers,
 //      the write FIFO and read prefetch, VRAM, CRAM and VSRAM, the raster timing with
 //      its access slots, the H-interrupt counter, the V-interrupt (to md_irq and the
-//      Z80), the HV counter, and the planes, window and backdrop drawn to RGB. Mode 5
-//      only. Sprites (Gate 6) and DMA (Gate 7) come later; a command with CD5 set runs
-//      as a plain port access.
+//      Z80), the HV counter, and the planes, window, sprites and backdrop drawn to RGB
+//      with shadow/highlight. Mode 5 only. DMA (Gate 7) comes later; a command with
+//      CD5 set runs as a plain port access.
 //
 //      Ports (A4-A1 within $C00000-$C0001F):
 //        $00-$03  data       word or byte; a byte write is taken on both halves
@@ -41,9 +41,10 @@
 //      in D7-D0 with D15-D8 0.
 //
 //      Status: {001101, FIFO empty, FIFO full, F (V-interrupt pending, from md_irq),
-//      sprite overflow, collision, odd frame, V-blank, H-blank, DMA, PAL}. Sprite
-//      overflow, collision and DMA read 0 until Gates 6 and 7. V-blank also reads 1
-//      while the display is disabled (register 1 bit 6).
+//      sprite overflow, collision, odd frame, V-blank, H-blank, DMA, PAL}. DMA reads 0
+//      until Gate 7. V-blank also reads 1 while the display is disabled (register 1
+//      bit 6). A status read clears the sprite flags at its strobe and shows them as
+//      they were until its cycle ends.
 //
 //      Raster (NTSC, V28): the pixel clock is MCLK/10 in H32 and MCLK/8 in H40, with
 //      30 pixels at MCLK/10 during horizontal sync, so every line is 3,420 MCLK. The
@@ -76,9 +77,15 @@
 //      H = 16g + 2 with g mod 4 = 3: 167 (H32) or 205 (H40). The counts match the
 //      console's DMA rates; the positions are this model's, to be refined in Gate 7.
 //
-//      Planes (Gate 5). Line y (0-223) is drawn into two line buffers, A (plane A or
-//      the window) and B, from the V step to y on, before its first pixel: a tile
-//      engine on VRAM port B reads the line's two H scroll words, then for each
+//      Drawing (Gates 5 and 6). From the V step to line y (0-223), before its first
+//      pixel, one engine on VRAM port B draws the line's sprites into a sprite line
+//      buffer, then its planes into two more, then builds line y + 1's sprite list
+//      (for line 0 at the V step to $1FF); at most about 2,100 MCLK of the line's
+//      3,420. Sprites go first so that the planes, drawn column by column, stay ahead
+//      of the display.
+//
+//      Planes (Gate 5). Line y is drawn into two line buffers, A (plane A or the
+//      window) and B: the engine reads the line's two H scroll words, then for each
 //      16-pixel column c = -1 to 15 (H32) / 19 (H40) the name entries and pattern rows
 //      of plane B's two tiles, plane A's two, and the window's two where the column is
 //      window. Registers and VSRAM are taken at the V step (so a change made in the
@@ -109,17 +116,48 @@
 //                    fine H scroll, its partial column takes the next column's name
 //                    entry (the console's window bug, as Genesis Plus GX models it).
 //
-//      Output: each pixel is composed as it is shown: A high, B high, A low, B low,
-//      then the backdrop (register 7), colour 0 transparent; register 0 bit 5 blanks
-//      the leftmost 8 pixels to the backdrop, and a disabled display (register 1 bit
-//      6, both taken at the V step) shows the backdrop. CRAM is read then, so a CRAM
-//      write shows from the next pixel. o_r/o_g/o_b give twice the CRAM value
-//      (0-14, room for Gate 6's shadow and highlight) while o_de; 0 elsewhere.
+//      Sprites (Gate 6), as Genesis Plus GX models them. The table is at register 5 x
+//      $200 (bit 0 ignored in H40); an entry is 8 bytes: {Y (9 bits)}, {width - 1
+//      (2), height - 1 (2) in cells, link (7)}, a name entry, {X (9 bits)}, with the
+//      screen at 128, 128. The SAT cache keeps each entry's first two words: a VRAM
+//      write that falls in the table (by register 5 and register 12's H40 at the time
+//      of the write) updates them, and only such a write does, so moving the table
+//      keeps the old Y, size and link with the new name and X.
+//
+//        List        built for line t from the registers at the V step to t - 1: the
+//                    links from entry 0, at most 80 entries (H40) / 64 (H32), ending
+//                    at link 0 or a link at or past 80 / 64; an entry is on line t if
+//                    0 <= t + 128 - Y < height; the first 20 / 16 are kept (name entry
+//                    and X read from VRAM) and a further one sets the overflow flag.
+//        Draw        the list in order, each sprite's cells left to right (top to
+//                    bottom then left to right in VRAM, flips reversing the order and
+//                    the pixels); the first opaque pixel at an x keeps it, and a later
+//                    opaque one there sets the collision flag (on-screen pixels only).
+//        Masking     a sprite at X = 0 hides the rest of the line's list once a sprite
+//                    at another X came before it on the line, or if the line before
+//                    reached the dot limit.
+//        Dot limit   each sprite in the list, drawn or not, adds its width to the
+//                    line's count; the one that reaches 40 cells (H40) / 32 (H32) is
+//                    cut to fit and ends the line.
+//
+//      Output: each pixel is composed as it is shown: sprite high, A high, B high,
+//      sprite low, A low, B low, then the backdrop (register 7), colour 0
+//      transparent; register 0 bit 5 blanks the leftmost 8 pixels to the backdrop,
+//      and a disabled display (register 1 bit 6, both taken at the V step) shows the
+//      backdrop. CRAM is read then, so a CRAM write shows from the next pixel. With
+//      shadow/highlight (register 12 bit 3): the planes and backdrop are shadowed
+//      unless A or B has its priority bit there (even on a transparent pixel); a sprite
+//      pixel that shows in colour 63 shadows the pixel under it and in colour 62
+//      highlights it (shadowed to normal, normal to highlighted), colour 14 of palettes
+//      0-2 is normal, and any other is normal when high priority or over an
+//      unshadowed pixel, else shadowed. o_r/o_g/o_b give c (shadow), 2c (normal) or
+//      c + 7 (highlight) for CRAM value c while o_de; 0 elsewhere.
 //
 //      Not yet: Mode 4, PAL and V30, 128 KiB VRAM, the extra line of an interlaced
 //      field and interlace mode 2's double-height tiles (drawn as normal), the debug
 //      register, the FIFO's bits in reads (they read 0), the palette-select bit
-//      (register 0 bit 2), and a change of H32/H40 between the V step and the line.
+//      (register 0 bit 2), a change of H32/H40 between the V step and the line, and
+//      sprite pixels off the screen's edges in the collision flag.
 //
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
@@ -274,8 +312,9 @@ module md_vdp
     logic [4:0]   s_whp, s_wvp;                 // Window position
     logic [9:0]   s_vsram [0:39];               // V scroll (bit 10 is not used)
     // Renderer: the tile engine
-    typedef enum logic [3:0] {R_IDLE, R_HSA, R_HSB, R_HSW, R_NT, R_P0, R_P1, R_P2,
-                              R_PIX} rstate_t;
+    typedef enum logic [4:0] {R_IDLE, R_HSA, R_HSB, R_HSW, R_NT, R_P0, R_P1, R_P2,
+                              R_PIX, R_SNEXT, R_SP0, R_SP1, R_SP2, R_SPIX, R_PC, R_PA,
+                              R_PX, R_PX2} rstate_t;
     rstate_t      r_rs;
     logic         c_rstart;                     // Start drawing line c_v_next
     logic [7:0]   r_ry;                         // The line being drawn
@@ -305,6 +344,50 @@ module md_vdp
     logic [8:0]   c_lb_x;                       // ...at this x
     logic [6:0]   c_lb_dat;
     logic [11:0]  r_rgb;                        // Output colour {R, G, B}
+    // Sprites (Gate 6)
+    logic         s_ste;                        // Shadow/highlight (register 12 bit 3)
+    logic [6:0]   s_sat;                        // Sprite table (register 5)
+    logic [8:0]   r_cy  [0:79];                 // SAT cache: Y of each entry
+    logic [10:0]  r_csl [0:79];                 //  and {size (4), link (7)}
+    logic [15:0]  l_attr [0:19];                // The line's sprite list: name entry,
+    logic [8:0]   l_x    [0:19];                //  X,
+    logic [4:0]   l_yoff [0:19];                //  line within the sprite,
+    logic [3:0]   l_size [0:19];                //  size
+    logic [4:0]   r_lcount;                     // Sprites in the list
+    logic         r_do_parse;                   // Parse the next line after the planes
+    logic [7:0]   r_pt;                         // The line being parsed for
+    logic [6:0]   r_plink, r_piter;             // Parse: entry, entries left
+    logic [4:0]   r_pcount;                     // Parse: sprites found
+    logic [4:0]   r_pyoff;
+    logic [3:0]   r_psize;
+    logic [15:0]  r_pattr;
+    logic         c_pvis, c_pstop;              // Parse: the entry is on the line; last
+    logic [6:0]   c_pnext;
+    logic [4:0]   c_pyoff;
+    logic [3:0]   c_psize;
+    logic [4:0]   c_pmax;                       // 16 (H32) or 20 (H40) a line
+    logic [4:0]   r_si;                         // Draw: list entry
+    logic [5:0]   r_scells;                     // Draw: cells counted on the line
+    logic         r_ovr, r_masked, r_carry;     // Masking state; dot limit last line
+    logic signed [10:0] r_sx;                   // The sprite's screen x
+    logic [15:0]  r_sattr;
+    logic [4:0]   r_syoff;
+    logic [2:0]   r_swc, r_shc;                 // Width and height in cells
+    logic [2:0]   r_sncell, r_sc;               // Cells to draw; this cell
+    logic         r_slim;                       // The sprite reaches the dot limit
+    logic         c_s_ovr, c_s_msk, c_s_vis, c_s_lim;
+    logic [5:0]   c_s_cells;
+    logic [2:0]   c_s_wc, c_s_hc, c_s_ncell;
+    logic signed [10:0] c_s_x;
+    logic [14:0]  c_s_padr;                     // Pattern row of this cell (words)
+    logic [6:0]   r_lbs [0:319];                // Sprite line buffer
+    logic [319:0] r_socc;                       // ...pixels taken this line
+    logic         c_sp_we, c_sp_col;            // A sprite pixel lands; on a taken one
+    logic [8:0]   c_sp_x;
+    logic [6:0]   c_sp_dat;
+    logic         r_sovr, r_scol;               // Status: sprite overflow, collision
+    logic [1:0]   r_sflag_rd;                   // Both as a status read found them
+    logic         r_sflag_hold;                 // ...shown until that cycle ends
 
     //-----------------------------------------------------------------------------------
     // Raster
@@ -418,7 +501,8 @@ module md_vdp
     assign c_rd_code = is_read(r_code[3:0]);
     assign c_full    = (r_fcnt == FIFO_N);
     assign c_empty   = (r_fcnt == 4'd0);
-    assign c_status  = {6'b001101, c_empty, c_full, i_vint_pend, 1'b0, 1'b0, r_odd,
+    assign c_status  = {6'b001101, c_empty, c_full, i_vint_pend,
+                        r_sflag_hold ? r_sflag_rd : {r_sovr, r_scol}, r_odd,
                         r_vb || !r_reg[1][6], r_hb, 1'b0, 1'b0};
 
     always_comb begin : READY
@@ -761,6 +845,12 @@ module md_vdp
                          prow   = r_ent[12] ? ~r_prow : r_prow;
                          c_badr = {r_ent[10:0], prow, 1'b1};
                      end
+            R_SP0:   c_badr = c_s_padr;
+            R_SP1:   c_badr = c_s_padr | 15'd1;
+            R_PA:    c_badr = (s_h40 ? {s_sat[6:1], 9'd0} : {s_sat, 8'd0})
+                              + {6'd0, r_plink, 2'b10};
+            R_PX:    c_badr = (s_h40 ? {s_sat[6:1], 9'd0} : {s_sat, 8'd0})
+                              + {6'd0, r_plink, 2'b11};
             default: c_badr = 15'd0;
         endcase
     end : PORT_B
@@ -782,105 +872,351 @@ module md_vdp
                    !(r_jmask && win_col(7'(x >>> 4)));
     end : PIXEL
 
-    always_ff @(posedge i_clk) begin : RENDER
-        logic adv;
-        if (!i_rst_n) begin
-            r_rs    <= R_IDLE;
-            r_ry    <= 8'd0;
-            r_col   <= -6'sd1;
-            r_job   <= 3'd0;
-            r_hsa   <= 10'd0;
-            r_hsb   <= 10'd0;
-            r_ent   <= 16'h0000;
-            r_p0    <= 16'h0000;
-            r_p1    <= 16'h0000;
-            r_pix   <= 3'd0;
-            r_xs    <= 11'sd0;
-            r_prow  <= 3'd0;
-            r_jwa   <= 1'b0;
-            r_jmask <= 1'b0;
-            s_lcb   <= 1'b0;
-            s_disp  <= 1'b0;
-            s_h40   <= 1'b0;
-            s_vscr  <= 1'b0;
-            s_wrigt <= 1'b0;
-            s_wdown <= 1'b0;
-            s_nta   <= 3'd0;
-            s_ntb   <= 3'd0;
-            s_ntw   <= 5'd0;
-            s_bd    <= 6'd0;
-            s_hsb   <= 6'd0;
-            s_hscr  <= 2'd0;
-            s_hsz   <= 2'd0;
-            s_vsz   <= 2'd0;
-            s_whp   <= 5'd0;
-            s_wvp   <= 5'd0;
-            for (int i = 0; i < 40; i++) s_vsram[i] <= 10'd0;
+    //-----------------------------------------------------------------------------------
+    // Sprites: the parse for line t walks the SAT cache's links from entry 0 (at most 80
+    // entries in H40, 64 in H32, stopping at link 0 or a link past the last) and keeps
+    // the first 20 (16) sprites on line t, reading their name entry and X from VRAM; a
+    // further one sets the overflow flag. The draw for line y takes the list in order:
+    // a sprite at X = 0 masks the rest of the line once a sprite at another X has come,
+    // or after a line that reached the dot limit; every sprite counts its width toward
+    // 40 (32) cells, the one that reaches it is cut there and ends the line. The first
+    // opaque sprite pixel at an x keeps it; a later one there sets the collision flag.
+    //-----------------------------------------------------------------------------------
+    assign c_pmax = s_h40 ? 5'd20 : 5'd16;
+
+    always_comb begin : PARSE
+        logic [9:0] ln, d;
+        ln      = {2'b00, r_pt} + 10'd128;
+        d       = ln - {1'b0, r_cy[r_plink]};
+        c_psize = r_csl[r_plink][10:7];
+        c_pnext = r_csl[r_plink][6:0];
+        c_pyoff = d[4:0];
+        c_pvis  = (ln >= {1'b0, r_cy[r_plink]}) && (d < {5'd0, c_psize[1:0], 3'b000} + 10'd8);
+        c_pstop = (c_pnext == 7'd0) || (c_pnext >= (s_h40 ? 7'd80 : 7'd64)) ||
+                  (r_piter == 7'd1);
+    end : PARSE
+
+    always_comb begin : SPRITE
+        logic [8:0] xr;
+        logic [5:0] maxc;
+        logic [4:0] v;
+        logic [2:0] pc;
+        logic [10:0] tile;
+        xr        = l_x[r_si];
+        maxc      = s_h40 ? 6'd40 : 6'd32;
+        c_s_wc    = {1'b0, l_size[r_si][3:2]} + 3'd1;
+        c_s_hc    = {1'b0, l_size[r_si][1:0]} + 3'd1;
+        c_s_ovr   = (xr != 9'd0) || r_ovr;
+        c_s_msk   = r_masked || ((xr == 9'd0) && r_ovr);
+        c_s_cells = r_scells + {3'd0, c_s_wc};
+        c_s_x     = $signed({2'b00, xr}) - 11'sd128;
+        c_s_vis   = ((c_s_x + $signed({5'd0, c_s_wc, 3'b000})) > 0) &&
+                    (c_s_x < (s_h40 ? 11'sd320 : 11'sd256)) && !c_s_msk;
+        c_s_lim   = (c_s_cells >= maxc);
+        c_s_ncell = (c_s_cells > maxc) ? c_s_wc - 3'(c_s_cells - maxc) : c_s_wc;
+        // The cell's pattern: columns run top to bottom then left to right.
+        v         = r_sattr[12] ? ({r_shc[1:0] - 2'd1, 3'b111} - r_syoff) : r_syoff;
+        pc        = r_sattr[11] ? (r_swc - 3'd1 - r_sc) : r_sc;
+        tile      = r_sattr[10:0] + 11'(pc * r_shc) + {9'd0, v[4:3]};
+        c_s_padr  = {tile, v[2:0], 1'b0};
+    end : SPRITE
+
+    always_comb begin : SPRITE_PIXEL
+        logic [2:0]         sp;
+        logic [31:0]        pat;
+        logic signed [10:0] x;
+        logic [3:0]         nib;
+        sp       = r_sattr[11] ? ~r_pix : r_pix;
+        pat      = {r_p0, r_p1};
+        nib      = pat[5'd31 - {sp, 2'b00} -: 4];
+        x        = r_sx + $signed({5'd0, r_sc, 3'b000}) + $signed({8'd0, r_pix});
+        c_sp_x   = x[8:0];
+        c_sp_dat = {r_sattr[15:13], nib};
+        c_sp_we  = 1'b0;
+        c_sp_col = 1'b0;
+        if ((r_rs == R_SPIX) && (nib != 4'd0) && (x >= 0) &&
+            (x < (s_h40 ? 11'sd320 : 11'sd256))) begin
+            if (r_socc[c_sp_x]) c_sp_col = 1'b1;
+            else                c_sp_we  = 1'b1;
         end
-        else if (c_rstart) begin
-            s_lcb   <= r_reg[0][5];
-            s_disp  <= r_reg[1][6];
-            s_nta   <= r_reg[2][5:3];
-            s_ntw   <= r_reg[3][5:1];
-            s_ntb   <= r_reg[4][2:0];
-            s_bd    <= r_reg[7][5:0];
-            s_vscr  <= r_reg[11][2];
-            s_hscr  <= r_reg[11][1:0];
-            s_h40   <= r_reg[12][0];
-            s_hsb   <= r_reg[13][5:0];
-            s_hsz   <= r_reg[16][1:0];
-            s_vsz   <= r_reg[16][5:4];
-            s_wrigt <= r_reg[17][7];
-            s_whp   <= r_reg[17][4:0];
-            s_wdown <= r_reg[18][7];
-            s_wvp   <= r_reg[18][4:0];
-            for (int i = 0; i < 40; i++) s_vsram[i] <= r_vsram[i][9:0];
-            r_ry    <= c_v_next[7:0];
-            r_rs    <= R_HSA;
+    end : SPRITE_PIXEL
+
+    always_ff @(posedge i_clk) begin : RENDER
+        logic adv, snext, pnext, pdone;
+        if (!i_rst_n) begin
+            r_rs       <= R_IDLE;
+            r_ry       <= 8'd0;
+            r_col      <= -6'sd1;
+            r_job      <= 3'd0;
+            r_hsa      <= 10'd0;
+            r_hsb      <= 10'd0;
+            r_ent      <= 16'h0000;
+            r_p0       <= 16'h0000;
+            r_p1       <= 16'h0000;
+            r_pix      <= 3'd0;
+            r_xs       <= 11'sd0;
+            r_prow     <= 3'd0;
+            r_jwa      <= 1'b0;
+            r_jmask    <= 1'b0;
+            s_lcb      <= 1'b0;
+            s_disp     <= 1'b0;
+            s_h40      <= 1'b0;
+            s_vscr     <= 1'b0;
+            s_wrigt    <= 1'b0;
+            s_wdown    <= 1'b0;
+            s_nta      <= 3'd0;
+            s_ntb      <= 3'd0;
+            s_ntw      <= 5'd0;
+            s_bd       <= 6'd0;
+            s_hsb      <= 6'd0;
+            s_hscr     <= 2'd0;
+            s_hsz      <= 2'd0;
+            s_vsz      <= 2'd0;
+            s_whp      <= 5'd0;
+            s_wvp      <= 5'd0;
+            s_ste      <= 1'b0;
+            s_sat      <= 7'd0;
+            for (int i = 0; i < 40; i++) s_vsram[i] <= 10'd0;
+            r_lcount   <= 5'd0;
+            r_do_parse <= 1'b0;
+            r_pt       <= 8'd0;
+            r_plink    <= 7'd0;
+            r_piter    <= 7'd0;
+            r_pcount   <= 5'd0;
+            r_pyoff    <= 5'd0;
+            r_psize    <= 4'd0;
+            r_pattr    <= 16'h0000;
+            r_si       <= 5'd0;
+            r_scells   <= 6'd0;
+            r_ovr      <= 1'b0;
+            r_masked   <= 1'b0;
+            r_carry    <= 1'b0;
+            r_sx       <= 11'sd0;
+            r_sattr    <= 16'h0000;
+            r_syoff    <= 5'd0;
+            r_swc      <= 3'd1;
+            r_shc      <= 3'd1;
+            r_sncell   <= 3'd1;
+            r_sc       <= 3'd0;
+            r_slim     <= 1'b0;
+            r_socc     <= '0;
+            r_sovr     <= 1'b0;
+            r_scol     <= 1'b0;
+            r_sflag_rd <= 2'b00;
+            r_sflag_hold <= 1'b0;
         end
         else begin
-            adv = 1'b0;
-            case (r_rs)
-                R_HSA:  r_rs <= R_HSB;
-                R_HSB:  begin r_hsa <= w_brdat[9:0]; r_rs <= R_HSW; end
-                R_HSW:  begin
-                            r_hsb <= w_brdat[9:0];
-                            r_col <= -6'sd1;
-                            r_job <= 3'd0;
-                            r_rs  <= R_NT;
-                        end
-                R_NT:   if (c_skip) adv = 1'b1;
-                        else begin
-                            r_xs    <= c_jxs;
-                            r_prow  <= c_jrow;
-                            r_jwa   <= (r_job[2:1] != 2'd0);
-                            r_jmask <= (r_job[2:1] == 2'd1);
-                            r_rs    <= R_P0;
-                        end
-                R_P0:   begin r_ent <= w_brdat; r_rs <= R_P1; end
-                R_P1:   begin r_p0  <= w_brdat; r_rs <= R_P2; end
-                R_P2:   begin r_p1  <= w_brdat; r_pix <= 3'd0; r_rs <= R_PIX; end
-                R_PIX:  begin
-                            r_pix <= r_pix + 3'd1;
-                            if (r_pix == 3'd7) adv = 1'b1;
-                        end
-                default: ;
-            endcase
-            if (adv) begin
-                if (r_job != 3'd5) begin
-                    r_job <= r_job + 3'd1;
-                    r_rs  <= R_NT;
+            // Status flags: a status read clears both at its strobe (a flag set at
+            // once stays), and shows them as they were until the cycle ends.
+            if (!i_sel) r_sflag_hold <= 1'b0;
+            if (i_sel && i_rd && c_p_ctrl) begin
+                r_sflag_rd   <= {r_sovr, r_scol};
+                r_sflag_hold <= 1'b1;
+                r_sovr       <= 1'b0;
+                r_scol       <= 1'b0;
+            end
+            if (c_sp_col) r_scol <= 1'b1;
+            if (c_sp_we)  r_socc[c_sp_x] <= 1'b1;
+
+            if (c_vstep && ((c_v_next < V_VBLANK) || (c_v_next == 9'h1FF))) begin
+                // Take the line's state: line y draws, and the parse for y + 1 (for
+                // line 0 at the V step to $1FF) uses the same values.
+                s_lcb   <= r_reg[0][5];
+                s_disp  <= r_reg[1][6];
+                s_nta   <= r_reg[2][5:3];
+                s_ntw   <= r_reg[3][5:1];
+                s_ntb   <= r_reg[4][2:0];
+                s_sat   <= r_reg[5][6:0];
+                s_bd    <= r_reg[7][5:0];
+                s_vscr  <= r_reg[11][2];
+                s_hscr  <= r_reg[11][1:0];
+                s_h40   <= r_reg[12][0];
+                s_ste   <= r_reg[12][3];
+                s_hsb   <= r_reg[13][5:0];
+                s_hsz   <= r_reg[16][1:0];
+                s_vsz   <= r_reg[16][5:4];
+                s_wrigt <= r_reg[17][7];
+                s_whp   <= r_reg[17][4:0];
+                s_wdown <= r_reg[18][7];
+                s_wvp   <= r_reg[18][4:0];
+                for (int i = 0; i < 40; i++) s_vsram[i] <= r_vsram[i][9:0];
+                r_ry       <= c_v_next[7:0];
+                r_pt       <= c_v_next[7:0] + 8'd1;
+                r_plink    <= 7'd0;
+                r_pcount   <= 5'd0;
+                r_piter    <= r_reg[12][0] ? 7'd80 : 7'd64;
+                if (c_rstart) begin
+                    r_do_parse <= (c_v_next < V_VBLANK - 9'd1);
+                    r_si       <= 5'd0;
+                    r_scells   <= 6'd0;
+                    r_ovr      <= r_carry;
+                    r_masked   <= 1'b0;
+                    r_socc     <= '0;
+                    r_rs       <= R_SNEXT;
                 end
-                else if (r_col == $signed({1'b0, c_ncol}) - 6'sd1)
-                    r_rs  <= R_IDLE;
                 else begin
-                    r_job <= 3'd0;
-                    r_col <= r_col + 6'sd1;
-                    r_rs  <= R_NT;
+                    r_do_parse <= 1'b0;
+                    r_rs       <= R_PC;
+                end
+            end
+            else begin
+                adv   = 1'b0;
+                snext = 1'b0;
+                pnext = 1'b0;
+                pdone = 1'b0;
+                case (r_rs)
+                    // Sprites for this line
+                    R_SNEXT: if (r_si == r_lcount) begin
+                                 r_carry <= 1'b0;
+                                 r_rs    <= R_HSA;
+                             end
+                             else begin
+                                 r_ovr    <= c_s_ovr;
+                                 r_masked <= c_s_msk;
+                                 r_scells <= c_s_cells;
+                                 r_sx     <= c_s_x;
+                                 r_sattr  <= l_attr[r_si];
+                                 r_syoff  <= l_yoff[r_si];
+                                 r_swc    <= c_s_wc;
+                                 r_shc    <= c_s_hc;
+                                 r_sncell <= c_s_ncell;
+                                 r_slim   <= c_s_lim;
+                                 r_sc     <= 3'd0;
+                                 if (c_s_vis) r_rs <= R_SP0;
+                                 else if (c_s_lim) begin
+                                     r_carry <= 1'b1;
+                                     r_rs    <= R_HSA;
+                                 end
+                                 else r_si <= r_si + 5'd1;
+                             end
+                    R_SP0:   r_rs <= R_SP1;
+                    R_SP1:   begin r_p0 <= w_brdat; r_rs <= R_SP2; end
+                    R_SP2:   begin r_p1 <= w_brdat; r_pix <= 3'd0; r_rs <= R_SPIX; end
+                    R_SPIX:  begin
+                                 r_pix <= r_pix + 3'd1;
+                                 if (r_pix == 3'd7) snext = 1'b1;
+                             end
+                    // Planes
+                    R_HSA:   r_rs <= R_HSB;
+                    R_HSB:   begin r_hsa <= w_brdat[9:0]; r_rs <= R_HSW; end
+                    R_HSW:   begin
+                                 r_hsb <= w_brdat[9:0];
+                                 r_col <= -6'sd1;
+                                 r_job <= 3'd0;
+                                 r_rs  <= R_NT;
+                             end
+                    R_NT:    if (c_skip) adv = 1'b1;
+                             else begin
+                                 r_xs    <= c_jxs;
+                                 r_prow  <= c_jrow;
+                                 r_jwa   <= (r_job[2:1] != 2'd0);
+                                 r_jmask <= (r_job[2:1] == 2'd1);
+                                 r_rs    <= R_P0;
+                             end
+                    R_P0:    begin r_ent <= w_brdat; r_rs <= R_P1; end
+                    R_P1:    begin r_p0  <= w_brdat; r_rs <= R_P2; end
+                    R_P2:    begin r_p1  <= w_brdat; r_pix <= 3'd0; r_rs <= R_PIX; end
+                    R_PIX:   begin
+                                 r_pix <= r_pix + 3'd1;
+                                 if (r_pix == 3'd7) adv = 1'b1;
+                             end
+                    // Parse for the next line
+                    R_PC:    if (c_pvis) begin
+                                 if (r_pcount == c_pmax) begin
+                                     r_sovr <= 1'b1;
+                                     pdone  = 1'b1;
+                                 end
+                                 else begin
+                                     r_pyoff <= c_pyoff;
+                                     r_psize <= c_psize;
+                                     r_rs    <= R_PA;
+                                 end
+                             end
+                             else pnext = 1'b1;
+                    R_PA:    r_rs <= R_PX;
+                    R_PX:    begin r_pattr <= w_brdat; r_rs <= R_PX2; end
+                    R_PX2:   begin
+                                 l_attr[r_pcount] <= r_pattr;
+                                 l_x[r_pcount]    <= w_brdat[8:0];
+                                 l_yoff[r_pcount] <= r_pyoff;
+                                 l_size[r_pcount] <= r_psize;
+                                 r_pcount         <= r_pcount + 5'd1;
+                                 pnext            = 1'b1;
+                             end
+                    default: ;
+                endcase
+                // Next cell, or the sprite's end.
+                if (snext) begin
+                    if (r_sc != r_sncell - 3'd1) begin
+                        r_sc <= r_sc + 3'd1;
+                        r_rs <= R_SP0;
+                    end
+                    else if (r_slim) begin
+                        r_carry <= 1'b1;
+                        r_rs    <= R_HSA;
+                    end
+                    else begin
+                        r_si <= r_si + 5'd1;
+                        r_rs <= R_SNEXT;
+                    end
+                end
+                // Next plane job, then the parse (or the end).
+                if (adv) begin
+                    if (r_job != 3'd5) begin
+                        r_job <= r_job + 3'd1;
+                        r_rs  <= R_NT;
+                    end
+                    else if (r_col == $signed({1'b0, c_ncol}) - 6'sd1)
+                        r_rs  <= r_do_parse ? R_PC : R_IDLE;
+                    else begin
+                        r_job <= 3'd0;
+                        r_col <= r_col + 6'sd1;
+                        r_rs  <= R_NT;
+                    end
+                end
+                // Next SAT entry, or the list is complete.
+                if (pnext) begin
+                    if (c_pstop) pdone = 1'b1;
+                    else begin
+                        r_plink <= c_pnext;
+                        r_piter <= r_piter - 7'd1;
+                        r_rs    <= R_PC;
+                    end
+                end
+                if (pdone) begin
+                    r_lcount <= (r_rs == R_PX2) ? r_pcount + 5'd1 : r_pcount;
+                    r_rs     <= R_IDLE;
                 end
             end
         end
     end : RENDER
+
+    // The SAT cache: a VRAM write within the table (register 5, register 12's H40 at
+    // the time) to an entry's first two words updates the entry's Y or size and link.
+    always_ff @(posedge i_clk) begin : SAT_CACHE
+        logic [15:1] a;                     // The word written (A0 is 0)
+        logic [6:0]  idx;
+        logic        hit;
+        if (!i_rst_n) begin
+            for (int i = 0; i < 80; i++) begin
+                r_cy[i]  <= 9'd0;
+                r_csl[i] <= 11'd0;
+            end
+        end
+        else if (c_vram_we) begin
+            a   = c_pop_adr[15:1];
+            hit = r_reg[12][0] ? (a[15:10] == r_reg[5][6:1]) : (a[15:9] == r_reg[5][6:0]);
+            idx = r_reg[12][0] ? a[9:3] : {1'b0, a[8:3]};
+            if (hit && (idx < 7'd80)) begin
+                if (a[2:1] == 2'd0) r_cy[idx]  <= c_vram_wdat[8:0];
+                if (a[2:1] == 2'd1) r_csl[idx] <= {c_vram_wdat[11:8], c_vram_wdat[6:0]};
+            end
+        end
+    end : SAT_CACHE
+
+    always_ff @(posedge i_clk) begin : SPRITE_BUFFER
+        if (c_sp_we) r_lbs[c_sp_x] <= c_sp_dat;
+    end : SPRITE_BUFFER
 
     always_ff @(posedge i_clk) begin : LINE_BUFFERS
         if (c_lb_we) begin
@@ -890,30 +1226,63 @@ module md_vdp
     end : LINE_BUFFERS
 
     //-----------------------------------------------------------------------------------
-    // Output: each pixel is composed as it is shown (A high, B high, A low, B low,
-    // then the backdrop; colour 0 is transparent) and looked up in CRAM then, so a
-    // CRAM write shows from the next pixel. A disabled display, and the leftmost 8
-    // pixels with register 0 bit 5, show the backdrop. The colour holds pixel H while
-    // the H counter is at H; outside the picture it is 0.
+    // Output: each pixel is composed as it is shown: sprite high, A high, B high, sprite
+    // low, A low, B low, then the backdrop (colour 0 transparent), and looked up in CRAM
+    // then, so a CRAM write shows from the next pixel. With shadow/highlight (register
+    // 12 bit 3) the planes and backdrop are shadowed unless A or B has priority there;
+    // a shown sprite pixel in colour 63 shadows what is under it, in colour 62
+    // highlights it (shadowed to normal, normal to highlighted), in colour 14 of
+    // palettes 0-2 is normal, and otherwise is normal if high priority or over an
+    // unshadowed pixel, else shadowed. Levels: shadow c, normal 2c, highlight c + 7. A
+    // disabled display, and the leftmost 8 pixels with register 0 bit 5, show the
+    // backdrop at normal level. The colour holds pixel H while the H counter is at H;
+    // outside the picture it is 0.
     //-----------------------------------------------------------------------------------
+    function automatic logic [3:0] level(input logic [2:0] c, input logic [1:0] l);
+        case (l)
+            2'd0:    return {1'b0, c};
+            2'd2:    return {1'b0, c} + 4'd7;
+            default: return {c, 1'b0};
+        endcase
+    endfunction
+
     always_ff @(posedge i_clk) begin : OUTPUT
-        logic [6:0] a, b;
-        logic [5:0] ci;
+        logic [6:0] a, b, sp;
+        logic [5:0] ci, bci;
         logic [8:0] c;
+        logic       bhi, sop, swin, bnorm;
+        logic [1:0] lvl;                    // 0 shadow, 1 normal, 2 highlight
         if (!i_rst_n)
             r_rgb <= 12'h000;
         else if (c_pix) begin
-            a = r_lba[c_h_next];
-            b = r_lbb[c_h_next];
-            if (a[3:0] != 4'd0 && a[6])      ci = a[5:0];
-            else if (b[3:0] != 4'd0 && b[6]) ci = b[5:0];
-            else if (a[3:0] != 4'd0)         ci = a[5:0];
-            else if (b[3:0] != 4'd0)         ci = b[5:0];
-            else                             ci = s_bd;
-            if (!s_disp || (s_lcb && (c_h_next < 9'd8))) ci = s_bd;
+            a   = r_lba[c_h_next];
+            b   = r_lbb[c_h_next];
+            sp  = r_lbs[c_h_next];
+            sop = r_socc[c_h_next];
+            bhi = 1'b0;
+            if (a[3:0] != 4'd0 && a[6])      begin bci = a[5:0]; bhi = 1'b1; end
+            else if (b[3:0] != 4'd0 && b[6]) begin bci = b[5:0]; bhi = 1'b1; end
+            else if (a[3:0] != 4'd0)         bci = a[5:0];
+            else if (b[3:0] != 4'd0)         bci = b[5:0];
+            else                             bci = s_bd;
+            swin  = sop && (sp[6] || !bhi);
+            bnorm = a[6] || b[6];
+            ci    = swin ? sp[5:0] : bci;
+            lvl   = 2'd1;
+            if (s_ste) begin
+                if (!swin)                                 lvl = bnorm ? 2'd1 : 2'd0;
+                else if (sp[5:0] == 6'd63)    begin ci = bci; lvl = 2'd0; end
+                else if (sp[5:0] == 6'd62)    begin ci = bci; lvl = bnorm ? 2'd2 : 2'd1; end
+                else if (sp[3:0] == 4'd14)                 lvl = 2'd1;
+                else                                       lvl = (sp[6] || bnorm) ? 2'd1 : 2'd0;
+            end
+            if (!s_disp || (s_lcb && (c_h_next < 9'd8))) begin
+                ci  = s_bd;
+                lvl = 2'd1;
+            end
             c = r_cram[ci];
             if ((r_v < V_VBLANK) && (c_h_next < (r_h40 ? 9'h140 : 9'h100)))
-                r_rgb <= {c[2:0], 1'b0, c[5:3], 1'b0, c[8:6], 1'b0};
+                r_rgb <= {level(c[2:0], lvl), level(c[5:3], lvl), level(c[8:6], lvl)};
             else
                 r_rgb <= 12'h000;
         end

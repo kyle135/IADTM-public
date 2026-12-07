@@ -29,7 +29,7 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
-| [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Gate 5 done 2026-12-06: the 68000 boots test cartridges at MCLK/7 and reads 3- and 6-button pads; the Z80 runs with its RAM, the bank window, BUSREQ/RESET and the YM2612 timers; the VDP has its ports, FIFO, memories, H32/H40 raster timing with access slots and its interrupts, and draws planes A and B, the window and every scroll mode to RGB, matching a Python reference pixel for pixel; eleven benches pass | None (ZedBoard planned) | `FEAT-047` |
+| [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Gate 6 done 2026-12-06: the 68000 boots test cartridges at MCLK/7 and reads 3- and 6-button pads; the Z80 runs with its RAM, the bank window, BUSREQ/RESET and the YM2612 timers; the VDP has its ports, FIFO, memories, H32/H40 raster timing with access slots and its interrupts, and draws planes A and B, the window, every scroll mode, sprites (limits, masking, collision and overflow) and shadow/highlight to RGB, matching a Python reference pixel for pixel; twelve benches pass | None (ZedBoard planned) | `FEAT-047` |
 
 ### NES
 
@@ -166,7 +166,7 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 ### Mega Drive
 
 - `FEAT-047` (2026-12-06): Gates 0-10 for an NTSC Mega Drive / Genesis core on the
-  ZedBoard, cartridge ROM in the PS DDR. Gates 1 to 5 are done: `md`, `md_clkgen` and
+  ZedBoard, cartridge ROM in the PS DDR. Gates 1 to 6 are done: `md`, `md_clkgen` and
   `md_cpu_map` run self-written cartridges from their reset vectors; `md_io` gives the
   version register and 3- and 6-button pads, and `md_irq` the V, H and TH interrupts;
   `md_zbus` gives the Z80 its RAM, the bank window into 68000 space (each access holds
@@ -175,8 +175,9 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
   and 262-line frames in H32 and H40 with access slots, and the V-, H- and Z80
   interrupts, then draws planes A and B, the window and every scroll mode to RGB: five
   self-written test screens, including an H-interrupt raster split, match a Python
-  reference frame pixel for pixel. `make verilator_all` runs eleven benches. Gate 6
-  (sprites) is next.
+  reference frame pixel for pixel; then sprites, with the SAT cache, per-line and
+  dot limits, masking, collision and overflow, and shadow/highlight, in five more
+  screens that match. `make verilator_all` runs twelve benches. Gate 7 (DMA) is next.
 - Reuse: `mot_68000`, `zil_z80`, `ng_fm` as the base of the YM2612, and `sms_psg`. The
   VDP is the main new work. Gate 0 is done: `mot_68000` has a clock enable (`i_ce`)
   and passes its regression with it pulsing at MCLK/7.

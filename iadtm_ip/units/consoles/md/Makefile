@@ -35,7 +35,7 @@ PYTHON  ?= python3
 MD_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 MD_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
 MD_SW_HEX := sw/out/md_gate1.hex sw/out/md_gate2.hex sw/out/md_gate3.hex sw/out/md_gate4.hex \
-	sw/out/md_gate5.hex
+	sw/out/md_gate5.hex sw/out/md_gate6.hex
 MD_Z80ASM := sw/z80asm.py
 
 # Z80 programs (sw/*_z80.asm) assemble with sw/z80asm.py (the host has no SDCC); a
@@ -55,6 +55,14 @@ sw/out/.md_gate5_gen.stamp: $(MD_GATE5_GEN)
 	$(PYTHON) $(MD_GATE5_GEN) sw/out
 	@touch $@
 sw/out/md_gate5.hex: sw/out/.md_gate5_gen.stamp
+
+# Gate 6: sw/md_gate6_gen.py, the same way (it imports md_gate5_gen's plane reference).
+MD_GATE6_GEN := sw/md_gate6_gen.py
+sw/out/.md_gate6_gen.stamp: $(MD_GATE6_GEN) $(MD_GATE5_GEN)
+	@mkdir -p sw/out
+	$(PYTHON) $(MD_GATE6_GEN) sw/out
+	@touch $@
+sw/out/md_gate6.hex: sw/out/.md_gate6_gen.stamp
 
 sw/out/%.hex: sw/%.s $(MD_MKHEX)
 	@mkdir -p sw/out
