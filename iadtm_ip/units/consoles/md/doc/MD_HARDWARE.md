@@ -1,0 +1,388 @@
+# Mega Drive / Genesis — Hardware Description
+
+How the `md` RTL works: what each block is, how it is clocked, how the blocks talk to
+each other, and why they are built the way they are. The original console comes in
+only where it explains a design choice. The core is complete through Gate 6; sound,
+DMA, the cartridge SRAM and a board image are still to come (see
+[MD_GATES.md](MD_GATES.md)).
+
+For status and commands see the [README](../README.md).
+
+## Contents
+
+1. [The Big Picture](#1-the-big-picture)
+2. [One Master Clock and Its Enables: `md_clkgen`](#2-one-master-clock-and-its-enables-md_clkgen)
+3. [The 68000 and Its Bus: `md_cpu_map`](#3-the-68000-and-its-bus-md_cpu_map)
+4. [Controllers: `md_io`](#4-controllers-md_io)
+5. [Interrupts: `md_irq`](#5-interrupts-md_irq)
+6. [The Z80 Side: `md_zbus` and `md_ym2612`](#6-the-z80-side-md_zbus-and-md_ym2612)
+7. [The VDP: `md_vdp`](#7-the-vdp-md_vdp)
+8. [Top-Level Ports](#8-top-level-ports)
+9. [Known Limits](#9-known-limits)
+
+---
+
+## 1. The Big Picture
+
+The Mega Drive has two CPUs and one big custom chip:
+
+- A **68000** at 7.67 MHz runs the game, with 64 KB of work RAM and the cartridge.
+- A **Z80** at 3.58 MHz, with its own 8 KB RAM, usually runs the sound driver. It reaches
+  the **YM2612** FM chip directly, and the 68000's address space through a banked window.
+- The **VDP** (Sega 315-5313) draws two scrolling tile planes, a window and 80 sprites
+  from its own 64 KB VRAM. The SN76489 sound chip (the Master System's) is inside it.
+
+The RTL reuses existing cores: [`mot_68000`](../../../cpu/mot_68000/README.md),
+[`zil_z80`](../../../cpu/zil_z80/README.md), the Neo Geo's YM2610 FM engine (`ng_fm`) as
+the base of the YM2612, and the SMS's PSG (`sms_psg`). The VDP is new.
+
+```
+md                                  (53.693175 MHz master clock)
+├── md_clkgen                       clock enables
+├── mot_68000                       68000 at MCLK/7
+├── md_cpu_map                      68000 decode, /DTACK, /VPA
+├── 64 KiB work RAM
+├── md_io                           version, controller ports, pads, TH interrupt
+├── md_irq                          interrupt flags and the /IPL encoder
+├── zil_z80                         Z80 at MCLK/15
+├── md_zbus                         Z80 decode and RAM, bank register, 68000 window
+├── md_ym2612                       YM2612 register port and timers (FM in Gate 8)
+└── md_vdp                          VDP: ports, memories, timing, planes, sprites
+```
+
+The cartridge, the `/TIME` region and the PSG's write port are ports of `md`; the core
+has no BIOS and no TMSS, like an early model 1, so the 68000 boots straight from the
+cartridge.
+
+## 2. One Master Clock and Its Enables: `md_clkgen`
+
+The real console derives everything from a 53.693175 MHz crystal (15 times the NTSC
+colour carrier). The RTL uses that one clock for everything and slows each part with a
+clock enable, so the parts keep the real ratios:
+
+| Enable | Rate | Pattern |
+| --- | --- | --- |
+| `o_ce_68k` | Two per 7 master clocks | 3 and 4 clocks apart: the uneven halves of the real 68000 clock |
+| `o_ce_z80` | MCLK/15 (3.58 MHz) | One per Z80 T-state |
+| `o_ce_psg` | MCLK/15 | |
+| `o_ce_fm` | MCLK/7 (7.67 MHz) | |
+| Pixel | MCLK/10 in H32; MCLK/8 in H40, with 30 pixels at /10 during horizontal sync | So both modes have 3,420-clock lines |
+
+**Why the 68000 takes two enables.** `mot_68000`'s clock input is one *bus state*, half a
+CPU clock, so a 68000 at MCLK/7 needs an enable twice every 7 master clocks. Every
+register in the core loads only when the enable is high, so its register-to-register
+paths can take a 3-cycle multicycle constraint. They need it: the core manages about
+37 MHz single-cycle on the XC7Z020, and meets 53.69 MHz with the constraint (28.96 ns of
+slack).
+
+## 3. The 68000 and Its Bus: `md_cpu_map`
+
+### Memory map
+
+| Address | Device |
+| --- | --- |
+| `$000000-$3FFFFF` | Cartridge ROM (SRAM at `$200000` when enabled, Gate 9) |
+| `$400000-$7FFFFF` | Expansion (Sega CD): nothing, reads `$FFFF` |
+| `$A00000-$A0FFFF` | Z80 space (RAM, YM2612, bank register, VDP) |
+| `$A10000-$A1001F` | I/O: version, controller data and control, serial registers |
+| `$A11000` | Memory mode (no effect on a cartridge console) |
+| `$A11100` | Z80 BUSREQ (write), bus granted (read, bit 8) |
+| `$A11200` | Z80 RESET |
+| `$A130F1` | SRAM enable and write protect (Gate 9) |
+| `$C00000-$C0001F` | VDP: data `$C00000/2`, control `$C00004/6`, HV counter `$C00008`, PSG `$C00011` |
+| `$E00000-$FFFFFF` | 64 KiB work RAM, mirrored |
+
+Unmapped space reads `$FFFF` and ignores writes.
+
+### The handshake
+
+The 68000 starts a cycle by asserting `/AS` and the data strobes `/UDS` and `/LDS`, and
+waits for `/DTACK`. `md_cpu_map` decodes the address, asserts the selected device's
+strobe, and drives `/DTACK` when the device's ready input says its data is there. A
+cycle with no wait states takes four 68000 clocks (eight bus states, with `/AS` low for
+five of them); each wait state adds one clock. Only the VDP
+inserts waits (a full write FIFO, or a data read before its prefetch is ready), and the
+cartridge if `i_cart_ready` is low.
+
+**Interrupt acknowledge** cycles (function code 7) are answered with `/VPA`, so the
+68000 uses its autovectors.
+
+### Two bus masters
+
+The Z80's window into 68000 space (section 6) makes `md_zbus` a second 68000-bus master.
+While it holds the bus, `md` routes `md_zbus`'s address and strobes into `md_cpu_map`
+instead of the 68000's, and the bus monitor outputs follow whichever master has it.
+
+## 4. Controllers: `md_io`
+
+| Address | Register |
+| --- | --- |
+| `$A10001` | Version: `$A0` (export, NTSC, no expansion unit, no TMSS); `VERSION` sets it |
+| `$A10003/5/7` | Data, ports 1-3 |
+| `$A10009/B/D` | Control, ports 1-3: which data bits are outputs; bit 7 enables the TH interrupt |
+| `$A1000F-$A1001F` | Serial registers: storage only |
+
+### The 3-button pad
+
+The pad has a select line, **TH**, driven by the console. The data register reads:
+
+| TH | Bits 5-0 |
+| --- | --- |
+| 1 | C, B, Right, Left, Down, Up |
+| 0 | Start, A, 0, 0, Down, Up |
+
+### The 6-button pad
+
+A 6-button pad counts TH falls: phase 0 out of reset or after a timeout, then 1-4 after
+each fall, and a fall in phase 4 goes back to phase 1. It answers as a 3-button pad except:
+
+| Phase | TH = 1 | TH = 0 |
+| --- | --- | --- |
+| 3 | C, B, Mode, X, Y, Z | Start, A, 0, 0, 0, 0 (the sign that a 6-button pad is there) |
+| 4 | | Start, A, 1, 1, 1, 1 |
+
+TH steady for 1.5 ms (`PAD_TIMEOUT`) returns it to phase 0. A port with no controller
+reads its pins high.
+
+### The TH interrupt
+
+A port whose TH is an input, with control bit 7 set, raises the external interrupt
+(level 2) when TH falls. It is how a light gun reports, and it also strobes the VDP's HV
+counter latch.
+
+## 5. Interrupts: `md_irq`
+
+The 68000 has three interrupt pins, `/IPL2-0`, that encode a level 1-7. `md_irq` holds a
+flag and an enable for each source and drives the highest pending level:
+
+| Level | Source | Enable |
+| --- | --- | --- |
+| 6 | VDP V-interrupt (line 224) | VDP register 1 bit 5 |
+| 4 | VDP H-interrupt (the line counter) | VDP register 0 bit 4 |
+| 2 | External (TH) | VDP register 11 bit 3 |
+
+A flag set while its source is disabled stays set and interrupts once enabled. The
+acknowledge cycle clears only its own level.
+
+## 6. The Z80 Side: `md_zbus` and `md_ym2612`
+
+### The Z80's map
+
+| Address | Device |
+| --- | --- |
+| `$0000-$1FFF` | 8 KiB RAM, mirrored at `$2000-$3FFF` |
+| `$4000-$4003` | YM2612 |
+| `$6000` | Bank register |
+| `$7F00-$7F1F` | VDP (PSG at `$7F11`) |
+| `$8000-$FFFF` | 32 KiB window into 68000 space |
+
+The Z80 takes the VDP's V-interrupt on `/INT` (interrupt mode 1, `$0038`). `/INT` is low
+for one line (228 Z80 clocks) and level-sensitive, so a handler that re-enables
+interrupts within the line takes it again, as on the console.
+
+### The bank register and the window
+
+Each write to `$6000` shifts bit 0 into a 9-bit register, which supplies 68000 address
+bits 23-15 for the window. Nine writes set a bank.
+
+For a window access `md_zbus` **becomes a 68000 bus master**:
+
+1. It raises `/BR` (bus request) and holds the Z80 on `/WAIT`.
+2. It waits for `/BG` (bus grant) with the 68000 off the bus and `/AS` high.
+3. It asserts `/BGACK`, runs one byte cycle (function code 5, `/UDS` for an even address,
+   `/LDS` for an odd one), and waits for `/DTACK`.
+4. It releases the bus and the Z80.
+
+Each access holds the 68000 off its bus for 33-64 master clocks (47 on average), and the
+Z80 on `/WAIT` for 30-60, depending on where the request lands in the 68000's cycle.
+
+### BUSREQ and RESET from the 68000
+
+The 68000 can stop the Z80 to reach its RAM or the YM2612:
+
+- Writing 1 to `$A11100` requests the Z80's bus (`/BUSRQ`). The Z80 finishes its current
+  bus cycle and gives `/BUSAK`; `$A11100` bit 8 then reads 0 (granted). The Z80 also counts
+  as granted while held in reset.
+- Writing 0 to `$A11200` holds the Z80 in reset.
+
+The Mega Drive was the first system here to drive the Z80's `/BUSRQ`. It found a fault in
+`zil_z80` (a request in the middle of a bus cycle cut the cycle short and repeated its
+strobes); the core now grants only at the end of a bus cycle.
+
+Z80 RAM is dual-port, so the 68000 can reach it without holding BUSREQ. (On the console
+that corrupts one side's access; games take the bus first.)
+
+### The YM2612: `md_ym2612`
+
+Today: the register port at `$4000-$4003` (two parts, address and data each) and the two
+timers, built on the YM2610's:
+
+| Timer | Period per count | Range |
+| --- | --- | --- |
+| A | 1,008 master clocks | 10 bits |
+| B | 16,128 master clocks | 8 bits |
+
+Each sets a status flag when it overflows; the status reads at all four addresses. The
+busy bit always reads 0. FM sound, the channel 6 DAC and the output stage come in Gate 8.
+
+## 7. The VDP: `md_vdp`
+
+The VDP is one module: the renderer shares its registers and VRAM's second port.
+
+### Memories
+
+| Memory | Size | Implementation |
+| --- | --- | --- |
+| VRAM | 64 KiB | Block RAM; port A for the CPU side, port B for the renderer |
+| CRAM | 64 colours of 9 bits | Registers |
+| VSRAM | 40 entries of 11 bits | Registers |
+| Registers | 24 | |
+
+### The ports
+
+| Address | Use |
+| --- | --- |
+| `$C00000/2` | Data |
+| `$C00004/6` | Control: commands (write), status (read) |
+| `$C00008` | HV counter |
+| `$C00011` | PSG (passed to `o_psg_wr`) |
+
+**Commands** are two words written to the control port: a code (VRAM, CRAM or VSRAM; read
+or write) and a 16-bit address, following Genesis Plus GX's model. A word with bits 15-14
+= `10` is a register write instead. A register write also loads the low code bits and
+address; the pending-second-word flag clears on a status read or a data access.
+
+**The write FIFO** holds 4 entries. The 68000 waits only when it is full. Entries leave
+through the **access slots** (below), so how fast it drains depends on where the beam is.
+
+**Reads** go through a prefetch: a data read waits for the FIFO to drain and the prefetch
+to load.
+
+**Status** (control port read): FIFO empty and full, V-interrupt pending, sprite overflow
+and collision, odd frame, V-blank, H-blank, DMA busy. A status read shows the sprite flags
+as they were at its strobe, then clears them.
+
+### Raster timing
+
+| | H32 | H40 |
+| --- | --- | --- |
+| Pixels per line | 256 | 320 |
+| Pixel clock | MCLK/10 | MCLK/8 (30 pixels at /10 in sync) |
+| Master clocks per line | 3,420 | 3,420 |
+| Lines per frame | 262 | 262 |
+| Visible lines | 224 (V28) | 224 |
+
+Every frame is 896,040 master clocks. The H counter jumps as on the real chip (`$127` to
+`$1D2` in H32, `$16C` to `$1C9` in H40), and the V counter from `$0EA` to `$1E5`. The HV
+counter at `$C00008` reads them, or a latched copy when the TH interrupt strobes it.
+
+**Interrupts:** the V-interrupt at line 224; the H-interrupt counter (register 10)
+decrements on lines 0-224 and reloads on the others, interrupting when it passes zero.
+
+### Access slots
+
+The VDP's VRAM port is shared between rendering and the CPU. The CPU (and later DMA) gets
+**access slots**, one per two pixels, only in certain places:
+
+| | Active line | Blanked line |
+| --- | --- | --- |
+| H32 | 16 slots | 167 slots |
+| H40 | 18 slots | 205 slots |
+
+A VRAM word takes two slots (the port is byte-wide) and a CRAM or VSRAM word one. These
+counts are the console's (they give its known DMA rates); the positions within the line
+are this model's, to be refined in Gate 7.
+
+### Drawing a line
+
+A tile engine on VRAM port B draws line y **during the line before**, from the V step
+(about 760 master clocks before the line's first pixel), using register and VSRAM values
+taken at that step. That is when Genesis Plus GX draws a line, so a raster change made in
+the H-interrupt shows from the next line. Each line, the engine does three jobs:
+
+1. **Line y's sprites** into a sprite line buffer.
+2. **Line y's planes,** column by column, into two line buffers (A, holding plane A or
+   the window, and B).
+3. **Line y + 1's sprite list.**
+
+The worst line (40 sprite cells, a window, an 80-entry list) needs about 2,100 of the
+3,420 clocks.
+
+### Planes and the window
+
+- **Planes A and B:** 32, 64 or 128 cells wide and tall. For each 16-pixel column, plane
+  B's two tiles, then plane A's (skipping window pixels).
+- **Horizontal scroll:** full screen, per 8-line cell, or per line (from a table in VRAM).
+- **Vertical scroll:** full screen, or per 16-pixel column (from VSRAM).
+- **The window** replaces plane A on any side of a split, and reproduces the hardware's
+  window bug (plane A's partial column after a left window takes the next column's
+  name entry).
+- Prohibited settings follow Genesis Plus GX's tables.
+
+### Sprites
+
+The sprite table is a **linked list** starting at entry 0: each entry gives Y, size (1-4
+cells each way), a link to the next entry, a name (tile, palette, priority, flips) and X.
+
+| Limit | H32 | H40 |
+| --- | --- | --- |
+| Entries walked per frame | 64 | 80 |
+| Sprites per line | 16 | 20 (a further one sets the overflow flag) |
+| Sprite pixels per line | 256 (32 cells) | 320 (40 cells): the sprite that reaches it is cut |
+
+- Y, size and link come from a **SAT cache** inside the VDP, written only by VRAM writes
+  into the table as it stands at the time; name and X come from VRAM.
+- Sprites draw in list order; the first opaque pixel at an x keeps it, and a later one
+  there sets the **collision** flag.
+- **Masking:** a sprite at X = 0, after a sprite at another X on the line or after a line
+  that reached the pixel limit, hides the rest of the line's sprites.
+
+### Composing a pixel
+
+Each pixel is composed as it is shown, and looked up in CRAM then (so a CRAM write shows
+from the next pixel). Priority, highest first:
+
+```
+sprite high > A high > B high > sprite low > A low > B low > backdrop
+```
+
+**Shadow/highlight** (register 12 bit 3): the planes are shadowed (half brightness) unless
+A or B has priority there; sprite colour 63 shadows what is under it and colour 62
+highlights it; colour 14 of palettes 0-2 stays normal. The three levels of a 3-bit channel
+c are c (shadow), 2c (normal) and c + 7 (highlight), so RGB comes out as 4 bits per
+channel.
+
+The left column blank (register 0 bit 5) and a disabled display show the backdrop.
+
+## 8. Top-Level Ports
+
+| Port | Meaning |
+| --- | --- |
+| `i_clk`, `i_rst_n` | Master clock; reset (work RAM keeps its contents) |
+| `o_ce_68k`, `o_ce_fm`, `o_ce_z80`, `o_ce_psg` | The clock enables, for the board |
+| `o_cart_rd`, `o_cart_wr`, `o_cart_adr`, `i_cart_dat`, `i_cart_ready` | Cartridge: word address, data by the end of the cycle's S6 state, or wait |
+| `o_dev_*`, `i_time_dat` | The `/TIME` region (`$A13000`), for cartridge hardware |
+| `o_pix_ce`, `o_hsync_n`, `o_vsync_n`, `o_de`, `o_h40`, `o_r`, `o_g`, `o_b` | Video: pixel enable, syncs, picture area, line mode, 4-bit RGB |
+| `o_psg_wr`, `o_psg_dat` | PSG writes (Gate 8 adds the PSG) |
+| `i_pad1_type`, `i_pad1`, `i_pad2_type`, `i_pad2`, `i_th` | Pads: none, 3- or 6-button; buttons (high = pressed); a device on TH |
+| `o_mon_*` | 68000 bus monitor, for benches |
+
+| Parameter | Default |
+| --- | --- |
+| `MASTER_HZ` | 53,693,175 |
+| `VERSION` | `$A0` |
+| `PAD_TIMEOUT` | 80,540 master clocks (1.5 ms) |
+
+## 9. Known Limits
+
+- **Not built yet:** DMA (Gate 7; a DMA command runs as a port access), FM and PSG sound
+  (Gate 8), cartridge SRAM (Gate 9), the board image (Gate 10).
+- **VDP fetch timing** is not the console's: registers and VSRAM are taken once per line
+  at the V step, so mid-line VSRAM writes don't reach later columns. Access slot positions
+  are modelled, not measured.
+- **Interlace mode 2's** double-height tiles and 10-bit sprite Y are not built; each field
+  stays 262 lines.
+- **Simplifications that hide game bugs:** the Z80 window reaches everything (on the
+  console some targets lock up); Z80 RAM is dual-port; unmapped reads return `$FFFF`.
+- **Pads** answer TH at once (a real pad takes about a microsecond).
+- **Deferred:** PAL and V30, TMSS, Mode 4, the SSF2 mapper, EEPROM saves, Sega CD, 32X.

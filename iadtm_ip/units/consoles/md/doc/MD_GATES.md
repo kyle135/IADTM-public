@@ -1,0 +1,187 @@
+# Mega Drive / Genesis — Gate Definitions
+
+The Mega Drive core (`FEAT-047`) is built in Gates 0-10, NTSC first, for the ZedBoard.
+Each gate names its scope, the checks that prove it, and what must be true for it to
+close. Gates 3 and 4 could run in parallel after Gate 2, and Gate 8 can start after
+Gate 3. See the [hardware description](MD_HARDWARE.md) for the blocks.
+
+All benches run from this unit with `make verilator_all` (twelve today).
+
+| Gate | Scope | Size | Status |
+| --- | --- | --- | --- |
+| [0](#gate-0-prerequisites) | `mot_68000` clock enable | M | Done |
+| [1](#gate-1-skeleton) | Skeleton, clocks, 68000 memory map | S | Done |
+| [2](#gate-2-io-pads-interrupts) | I/O, pads, interrupts | S | Done |
+| [3](#gate-3-z80-subsystem) | Z80 subsystem without sound | M | Done |
+| [4](#gate-4-vdp-ports-memories-timing) | VDP ports, memories, raster timing | M | Done |
+| [5](#gate-5-planes) | Planes, window, scroll, video output | L | Done |
+| [6](#gate-6-sprites) | Sprites, priority, shadow/highlight | L | Done |
+| [7](#gate-7-dma) | VDP DMA and access-slot timing | L | Next |
+| [8](#gate-8-sound) | YM2612 and PSG | M | Not started |
+| [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Not started |
+| [10](#gate-10-zedboard) | ZedBoard image | L | Not started |
+
+Sizes are rough judgements relative to each other, not time estimates. Each closed gate's
+benches were also checked by breaking the RTL on purpose and confirming a check fails.
+
+---
+
+## Gate 0: Prerequisites
+
+**Scope.** A clock-enable input on `mot_68000`, so it runs at MCLK/7 inside the
+53.69 MHz domain, with the enable tied high giving exactly the old behaviour.
+
+**Checks.** In `mot_68000`: `make regression` with the enable tied high, and
+`make ce_check` (part of `regression`), which reruns the software suite and the 1,606
+Gate 13 cycle cases with the enable at /7 (3 and 4 clocks apart). The `ng` benches still
+pass. Vivado meets 53.693 MHz on the XC7Z020 with a 3-cycle multicycle constraint.
+
+**Closes when** every bus-state count matches with the enable tied high and pulsing.
+
+## Gate 1: Skeleton
+
+**Scope.** `md`, `md_clkgen` and `md_cpu_map`, with work RAM and a behavioural ROM model.
+
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_clkgen_tb` | Every enable's spacing and alignment over 2,100 master clocks, and a reset mid-run |
+| `md_cpu_map_tb` | 4,481 bus cycles timed as the 68000's: every 64 KiB page, both sides of 36 region edges, mirrors, ready delays of 0-9 bus states per region, interrupt acknowledge; each against a reference decoder |
+| `md_tb` | `sw/md_gate1.s` on the whole board: work RAM by byte, word and long word, mirrors, every region, unmapped space, a ready-delay sweep; every bus cycle checked, and `/AS` width against the wait count |
+
+**Closes when** a self-written ROM reaches its pass PC, reads and writes work RAM by byte
+and word, and every region is checked for decode, mirroring and `/DTACK` timing.
+
+## Gate 2: I/O, Pads, Interrupts
+
+**Scope.** The version register, the controller data and control registers, the 3- and
+6-button pads (with the TH counter and timeout), the TH interrupt, and the interrupt
+encoder.
+
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_io_tb` | Every register, byte-lane writes, data reads mixing outputs and pins, the 3-button pad for every button, the 6-button sequence, restart and timeout, empty ports, the TH interrupt |
+| `md_irq_tb` | Every flag and enable combination, latched flags, each acknowledge clearing only its level, 20,000 random clocks against a model |
+| `md_gate2_tb` | `sw/md_gate2.s`: the version, 20 button sets on a 3-button pad, 12 full 6-button sequences with the real timeout, empty ports, and interrupts in the order 6, 6, 4, 4, 6, 2 |
+
+**Closes when** each register passes directed tests and a ROM reads both pad types.
+
+**Open questions:** pads answer TH at once (a real pad takes about a microsecond); serial
+registers are storage only.
+
+## Gate 3: Z80 Subsystem
+
+**Scope.** `md_zbus`: Z80 RAM, BUSREQ and RESET from the 68000, the bank register, the
+window into 68000 space with bus arbitration, and the YM2612 register file with working
+timers.
+
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_ym2612_tb` | Timers A and B at several periods (first flag within one count, later periods exact), enables, flag resets, status at all four addresses |
+| `md_gate3_tb` | `sw/md_gate3.s` loads `sw/md_gate3_z80.asm` and drives it through a mailbox: the control registers, Z80 RAM from the 68000, the window for 17 banks against the 68000's own reads, Z80 writes to work RAM and the PSG, both timers, a round trip, a Z80 reset mid-run; every window access checked as exactly one 68000 cycle, and the stall measured |
+
+The Z80 program is assembled by `sw/z80asm.py`, a small two-pass assembler for the subset
+used.
+
+**Closes when** a 68000-Z80 round trip works, the Z80 reads 68000 ROM through every tested
+bank, and the 68000's stall is measured.
+
+**Open questions:** the window reaches everything (some targets lock up on the console);
+Z80 RAM is dual-port; the YM2612 is never busy; BUSREQ's other status bits read 0.
+
+## Gate 4: VDP Ports, Memories, Timing
+
+**Scope.** The VDP's ports, command protocol, FIFO and prefetch, VRAM, CRAM and VSRAM,
+the 24 registers, H32/H40 line timing with access slots, the H-interrupt counter, the
+V-interrupt (to the 68000 and the Z80) and the HV counter.
+
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_vdp_tb` | Every register, the command protocol, VRAM (each increment, odd addresses, wrap, byte writes, all 64 KiB against a model), CRAM, VSRAM, the read wait, FIFO pops per line, every pixel's width, 3,420-clock lines, 896,040-clock frames, blanking edges, slot counts, interrupt positions, H-interrupts for several register 10 values, the HV counter and latch, interlace, the PSG port |
+| `md_gate4_tb` | `sw/md_gate4.s` and `sw/md_gate4_z80.asm`: the memories through the ports, FIFO full then empty, V- and H-interrupts per frame, the Z80's interrupts, the Z80 reading the VDP through the window, the PSG from both CPUs; lines, frames, acknowledges and 4,457 HV reads measured at `md`'s pins |
+
+**Closes when** each register and memory passes directed tests, and line, frame and
+interrupt timing are measured in master clocks for H32 and H40.
+
+**Open questions:** slot positions are modelled (the counts are the console's); interlace
+fields stay 262 lines; some reads return 0 where the console returns the FIFO's next word;
+Mode 4, PAL, 128 KiB VRAM and the debug register are not built.
+
+## Gate 5: Planes
+
+**Scope.** Planes A and B, the window, every scroll mode, tile priority, the backdrop, and
+RGB with syncs.
+
+**Checks.** `sw/md_gate5_gen.py` makes five test screens from a seeded generator (random
+tiles, name entries with every priority, palette and flip, scroll tables, VSRAM) and draws
+each with its own reference, which shares no code with the RTL. The screens cover H32 and
+H40, every plane size, full, per-cell and per-line horizontal scroll, 2-cell vertical
+scroll, the left column blank, left and right windows (with the window bug), prohibited
+settings, and a raster split from an H-interrupt. `md_gate5_tb` captures `md`'s RGB for
+each and compares every pixel (57,344 in H32, 71,680 in H40): all five match. It also
+checks that every pixel shown was drawn for its own line.
+
+**Closes when** self-written ROMs draw test screens in H32 and H40 that match the model
+pixel for pixel.
+
+**Open questions:** registers and VSRAM are taken once per line, not as each column is
+fetched; prohibited settings follow Genesis Plus GX; interlace mode 2 tiles, the
+palette-select bit and the border colour are not built.
+
+## Gate 6: Sprites
+
+**Scope.** The sprite list walk, per-line and per-frame limits, masking, collision and
+overflow, priority against the planes, and shadow/highlight.
+
+**Checks.** `sw/md_gate6_gen.py` makes five screens and draws them with its own reference:
+50 sprites of every size, flip, palette and priority off every edge; 18 sprites on one
+line in H32 with the pixel limit, the cut sprite and the X = 0 mask; shadow/highlight in
+H40 and H32; a SAT moved after it was written, a link loop and the worst-case line.
+`md_gate6_tb` compares all five frames (they match), checks that each line was drawn before
+it showed, and that status reads see each sprite flag set and clear.
+
+**Closes when** directed frames for each feature, including over-limit lines, match the
+model.
+
+**Open questions:** no test tells an 80-entry walk from 81; the list for line t is built
+during line t - 1; overflow counts sprites only; interlace mode 2 sprites are not built.
+
+## Gate 7: DMA
+
+**Scope.** 68000-to-VDP DMA holding the 68000 off the bus, VRAM fill and VRAM copy, with
+FIFO and DMA rates set by the access slots in active and blanked lines.
+
+**Closes when** transfers check word for word, and transfer lengths and 68000 stall times
+match the slot model.
+
+## Gate 8: Sound
+
+**Scope.** `md_ym2612` from `ng_fm` (six channels, the channel 6 DAC, the output stage) and
+`sms_psg`, mixed to one signed stereo output.
+
+**Closes when** directed tests pass, then the FM matches ymfm's YM2612 engine sample for
+sample through a variant of `make fm_ref_check`.
+
+## Gate 9: Cartridge and Compatibility
+
+**Scope.** `md_cart` with SRAM and its `$A130F1` enable; then public homebrew and test
+ROMs; then user-supplied images.
+
+**Closes when** frame hashes and audio match a reference emulator over a fixed input script,
+and every commercial title tested is recorded with its known failures. (Check the
+reference emulator's licence before building it into a harness.)
+
+## Gate 10: ZedBoard
+
+**Scope.** `iadtm_fpga/xilinx/zedboard_xc7z020/md`: cartridge ROM loaded from a PmodSD into
+the PS DDR (through a cache or prefetch, so the 68000 sees zero-wait ROM), VGA, ADAU1761
+audio, and pads on the buttons and switches. Block RAM need is about 36 of the 140 RAMB36.
+
+**Closes when** timing closes at 53.69 MHz and a ROM runs on the board.
