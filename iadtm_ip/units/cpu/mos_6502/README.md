@@ -684,7 +684,7 @@ Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
 | Stack/interrupt (`PHA`, `PLA`, `PHP`, `PLP`, `BRK`, `RTI`) | Push/pull and software-interrupt entry/return. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`pha_pla`, `php_plp`, `brk_rti`) |
 | Register transfer/increment/decrement (`TAX/TXA/TAY/TYA/TSX/TXS`, `INX/INY/DEX/DEY`) | Copies between registers; ±1 on index registers. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`tax`, `txa`, `tay`, `tya`, `txs_tsx`, `inx`, `iny`, `dex`, `dey`) |
 | Status control (`CLC`, `SEC`, `CLV`, `CLI`, `SEI`, `CLD`, `SED`) | Set/clear individual status flags. | Yes | Passing (96/96) | `hdl/mos_6502_decoder.sv`, `sw/test_defs.py` (`sec_sets_carry`, `clc_clears_carry`, etc.) |
-| `BIT` | Tests A & mem; copies mem bits 7/6 into N/V. | Yes | Indirect (no directed case; `nestest` in the NES core) | `hdl/mos_6502_decoder.sv` (`24`, `2C`); `VER-048` |
+| `BIT` | Tests A & mem; copies mem bits 7/6 into N/V. | Yes | Written, not yet run (`VER-048`) | `sw/test_defs.py` (`bit_zp_sets_nvz`, `bit_abs_clears_nvz`, `bit_abs_v_only`, `bit_zp_keeps_a`); `nestest` in the NES core |
 | Unofficial opcodes (`UNDOCUMENTED` = 1) | NMOS "illegal" opcodes: multi-byte `NOP`s, `$EB` `SBC`, `SLO`/`RLA`/`SRE`/`RRA`/`DCP`/`ISB`, `LAX`, `SAX`, `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`, `LAS`, `SHA`/`SHX`/`SHY`/`TAS`. `XAA`/`LXA` use the common `$EE` magic constant; `JAM` is not modelled. | Yes | Passing (`u_*`, 96/96); NES `nestest`, `cpu_dummy_writes_oam`, `1-instr_timing` | `hdl/mos_6502_decoder.sv` (`o_undoc`), `hdl/mos_6502.sv` (unofficial overrides), `sw/test_defs.py` |
 
 ### 7.2 Per-Mnemonic Detail
@@ -760,7 +760,7 @@ range (−128…+127). The carry flag C is the unsigned overflow/borrow indicato
 | `AND` | A ← A & mem | N, Z | Clears bits in A that are not set in memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`and_imm`) |
 | `ORA` | A ← A \| mem | N, Z | Sets bits in A that are set in memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`ora_imm`) |
 | `EOR` | A ← A ^ mem | N, Z | Toggles bits in A using memory. | Yes | Passing (96/96) | `sw/test_defs.py` (`eor_imm`) |
-| `BIT` | tests A & mem | N (mem bit 7), V (mem bit 6), Z (A & mem == 0) | Tests bits in memory without changing A. | Yes | Indirect (no directed case) | `hdl/mos_6502_decoder.sv` (`24`, `2C`); `VER-048` |
+| `BIT` | tests A & mem | N (mem bit 7), V (mem bit 6), Z (A & mem == 0) | Tests bits in memory without changing A. | Yes | Written, not yet run | `sw/test_defs.py` (`bit_*`, four cases); `VER-048` |
 
 `BIT` is unusual: it does not write the result anywhere. Bits 7 and 6 of the **memory byte**
 (not the AND result) are copied directly into N and V. Z is set if `A & mem == 0`.
@@ -863,8 +863,8 @@ All decoded official families are confirmed by the passing directed regression s
 
 ### 7.4 Notes
 
-- The RTL decoder enumerates all official instruction families and, with `UNDOCUMENTED` = 1, the NMOS unofficial opcodes; the directed suite has 96 cases (22 unofficial).
-- `BIT` has no directed case (`VER-048`).
+- The RTL decoder enumerates all official instruction families and, with `UNDOCUMENTED` = 1, the NMOS unofficial opcodes; the directed suite has 100 cases (22 unofficial); the last run (2026-12-06) had 96, before the four `BIT` cases.
+- The four `BIT` cases (2026-12-07) check N, V and Z set and cleared and A unchanged; their expected values were checked against a reference model, but they have not been run on the RTL (`VER-048`).
 
 See [§10 Open Items](#10-open-items) for tracked incomplete work.
 
@@ -891,7 +891,7 @@ long-form ISA coverage.
 | `hvl/mos_6502_instruction_register_tb.sv` | **Complete** | Instruction-register testbench. |
 | `sw/run_regression.py` | **Complete** | Python directed-regression runner (compiles RTL, builds ROMs, runs the Verilator executable). |
 | `sw/run_klaus.py` | **Complete** | Klaus-Dormann functional-ROM runner (needs `--rom-bin`). |
-| `sw/test_defs.py` | **Complete** | Directed test inventory — **96 defined tests**. |
+| `sw/test_defs.py` | **Complete** | Directed test inventory — **100 defined tests**. |
 | `sw/build_test_rom.py` | **Complete** | Sparse hex ROM image builder. |
 
 **Prerequisites:**
@@ -975,7 +975,7 @@ Tips:
 
 ### 8.2 Test Cases / Workloads
 
-The directed inventory in `sw/test_defs.py` contains **96 defined tests** (22 unofficial). Representative
+The directed inventory in `sw/test_defs.py` contains **100 defined tests** (22 unofficial; the last run had 96, before the four `BIT` cases). Representative
 workloads (one named program per row; status reflects the passing directed suite):
 
 | Test | Description | Status |
@@ -1026,7 +1026,7 @@ make clean
 
 # Directed regression runner (from the sw/ dir):
 cd iadtm_ip/units/cpu/mos_6502/sw
-python3 run_regression.py                  # compile RTL then run all directed tests (96 defined)
+python3 run_regression.py                  # compile RTL then run all directed tests (100 defined)
 python3 run_regression.py --no-compile     # skip compile; reuse existing /tmp binary
 python3 run_regression.py lda_imm adc_abs  # run specific tests by name
 python3 run_regression.py --verbose        # print full simulator output per test
@@ -1150,7 +1150,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `BUG-064` | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9 |
-| `VER-048` | The Klaus Dormann functional ROM has not been run to its `$3469` pass address, and `BIT zp/abs` has no directed case |
+| `VER-048` | The Klaus Dormann functional ROM has not been run to its `$3469` pass address, and the four `BIT` cases added 2026-12-07 have not been run |
 | `FEAT-053` | The SO (set-overflow) pin is synchronised but never sets V |
 
 Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes); the remaining bus
@@ -1194,7 +1194,7 @@ regression 96/96.
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 10 — verification hardening: a Klaus-Dormann pass and a `BIT zp/abs` directed case (`VER-048`).
+- Gate 10 — verification hardening: a Klaus-Dormann pass and a run of the new `BIT` cases (`VER-048`).
 - Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes); the dummy-read order of `ROL abs` does not (`BUG-064`).
 
 ---
@@ -1206,6 +1206,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 2.1 | 2026-12-07 | _pending_ | **`BIT` directed cases.** `sw/test_defs.py` gains `bit_zp_sets_nvz`, `bit_abs_clears_nvz` (N and V set beforehand), `bit_abs_v_only` and `bit_zp_keeps_a`; expected values checked with a reference model, not yet run on the RTL (no simulator in the environment). | |
 | 2.0 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** Status line, §7 and §8 give the 96-case regression of 2026-12-06 instead of the 74-case runs of July (the July run summary and harness-fix history are gone); `BIT` is marked untested; the Klaus ROM is recorded as not run to its pass address; §10 lists `BUG-064` and `VER-048` (new) and drops OI-V5 and OI-V6 (nothing left to do) and OI-D3 (cycle counts match since rev 1.8; the dummy-read gap is `BUG-064`); the roadmap drops Gate 12. | OI-V5, OI-V6, OI-D3 |
 | 1.9 | 2026-12-06 | `53623fe6` | **NMOS unofficial opcodes.** New parameter `UNDOCUMENTED` (default 1). The decoder describes each unofficial opcode as its nearest official instruction and tags it (`o_undoc`); `mos_6502.sv` adds the second operation of `SLO`/`RLA`/`SRE`/`RRA`/`DCP`/`ISB` in the RMW write cycle (the ALU takes the latched RMW result), the results and flags of `ANC`/`ALR`/`ARR`/`AXS`/`XAA`/`LXA`/`LAS`, X loads for `LAX`/`LXA`/`LAS`, the `SAX`/`SHA`/`SHX`/`SHY`/`TAS` store values, and keeps `NOP` reads from touching P. `(zp),Y` read-modify-writes take the fix-up cycle. 22 directed `u_*` cases (regression 96/96); NES `nestest` now matches its whole log and `cpu_dummy_writes_oam` and `1-instr_timing` pass. The HuC6280 decoder leaves them off. | • OI-R9 |
 | 1.8 | 2026-12-06 | `53623fe6` | **NMOS interrupt polling (NES Gate X).** IRQ/NMI sequences now put the dummy read second (PC, not the interrupted instruction's operand address) and fetch the vector in cycles 6-7 like `BRK` (the IRQ's trailing `S_BRK_LOAD` cycle and `r_int_service` are gone); NMI hijacks a `BRK`/IRQ through its pushes and vector-low cycle; no poll at the fetch after an interrupt sequence or in a taken same-page branch's last cycle; RDY freezes the IRQ pipeline and holds an NMI edge. `cpu_interrupts_v2` 1-5 pass on the NES. `mos_6502_control_unit_tb` checks the new second cycle. Directed regression 74/74, integration, bus-cycle and JSR/IRQ benches pass. | _none_ |

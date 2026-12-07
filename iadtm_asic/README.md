@@ -314,7 +314,7 @@ This section records statements from the supplied tracker. It is an audit starti
 
 | Region | Address recorded in the source | Size | Required clarification |
 | --- | --- | --- | --- |
-| Boot ROM | `0x1FC0_0000` | 64 KiB | Physical window on the `mips32_1x2` data path only; the reset fetch goes out on the instruction bus to `ddr_arb` and does not reach it (`BUG-072`) |
+| Boot ROM | `0x1FC0_0000` | 64 KiB | Physical window inside `mips32_1x2`, on both its data path and its instruction path (the reset fetch is served there, not by `ddr_arb`); not yet simulated (`VER-050`) |
 | Peripherals | `0x1000_0000` | 64 KiB | Confirm decode, access permissions, CPU aliases, and future register-space needs |
 | DDR2 | `0x8000_0000` | 256 MiB | Source calls this CPU-visible; determine translation and actual bus/physical decode |
 

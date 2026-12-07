@@ -24,8 +24,13 @@ OBJDUMP  := $(CROSS_PREFIX)objdump
 READELF  := $(CROSS_PREFIX)readelf
 PYTHON   := python3
 
-CFLAGS   := -march=mips32r2 -mabi=32 -ffreestanding -fno-builtin -O2 -Wall -Wextra
-ASFLAGS  := -march=mips32r2 -mabi=32 -ffreestanding
+# mips32_1 is little-endian (data_memory byte lanes) and implements Release 1 only (the
+# Release 2 SPECIAL3 instructions SEB, SEH, EXT, INS and WSBH trap as Reserved
+# Instruction), so build -EL -march=mips32 with any prefix, as the board flows do. Nothing
+# sets $gp, so no PIC/abicalls and no gp-relative small data.
+ARCHFLAGS := -EL -march=mips32 -mabi=32 -mno-abicalls -fno-pic -G0
+CFLAGS   := $(ARCHFLAGS) -ffreestanding -fno-builtin -O2 -Wall -Wextra
+ASFLAGS  := $(ARCHFLAGS) -ffreestanding
 LDFLAGS  := -nostdlib -Wl,-T,$(LDSCRIPT) -Wl,-Map,$(OUT_DIR)/$(PROGRAM).map
 
 ELF      := $(OUT_DIR)/$(PROGRAM).elf
@@ -79,7 +84,7 @@ $(BIN): $(ELF)
 	$(OBJCOPY) -O binary $< $@
 
 $(HEX): $(BIN) $(TOOLS_DIR)/bin_to_word_hex.py
-	$(PYTHON) $(TOOLS_DIR)/bin_to_word_hex.py $(BIN) $@
+	$(PYTHON) $(TOOLS_DIR)/bin_to_word_hex.py --endian little $(BIN) $@
 
 disasm: $(ELF)
 	$(OBJDUMP) -d $(ELF) | sed -n '1,200p'

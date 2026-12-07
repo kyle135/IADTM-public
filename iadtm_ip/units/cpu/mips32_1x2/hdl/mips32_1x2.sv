@@ -16,12 +16,14 @@
 //   cpu_clk — dedicated CPU clock, independent of DDR / PCIe clocks.
 //
 // External AHB master ports:
-//   i_*   Instruction bus   (→ upstream system arbiter → DDR)
+//   i_*   Instruction bus   (→ upstream system arbiter → DDR); fetches in the boot ROM
+//         window are served inside the complex from the boot ROM's port B (BUG-072)
 //   d_*   Data DDR window   (→ upstream system arbiter → DDR)
 //   p_*   Peripheral window (→ upstream peripheral interconnect)
 //
 // Default memory map (data bus decoder):
-//   0x1FC0_0000 .. 0x1FCF_FFFF   Boot ROM     64 KB  (internal, MIPS32 reset vector phys addr)
+//   0x1FC0_0000 .. 0x1FC0_FFFF   Boot ROM     64 KB  (internal, MIPS32 reset vector phys addr;
+//                                                    instruction fetches see the same window)
 //   0x1000_0000 .. 0x1000_FFFF   Peripherals  64 KB  (p_* port)
 //   0x8000_0000 .. 0x8FFF_FFFF   DDR2        256 MB  (d_* port)
 //============================================================================
@@ -141,6 +143,14 @@ module mips32_1x2
     wire [D-1:0] w_iarb_HWDATA;
     wire [D-1:0] w_iarb_HRDATA;
     wire         w_iarb_HREADY;
+    // Instruction-side split: boot ROM window → boot ROM port B, the rest → I-cache
+    localparam logic [A-1:0] IBOOT_BASE = 32'h1FC0_0000; // Same window as the data decoder's slave 0
+    localparam logic [A-1:0] IBOOT_MASK = 32'hFFFF_0000; // 64 KB
+    wire         w_iboot_sel;    // Address phase targets the boot ROM window
+    reg          r_iboot_dp;     // Data phase belongs to the boot ROM
+    wire [D-1:0] w_iboot_HRDATA; // Boot ROM port B read data
+    wire [D-1:0] w_icache_HRDATA;// I-cache slave read data
+    wire         w_icache_HREADY;// I-cache slave ready
 
     //-----------------------------------------------------------------------------------
     // D-cache bridge wires  (AHB decoder DDR slave → D-cache → d_* port)
@@ -353,14 +363,14 @@ module mips32_1x2
         .i_clk    ( cpu_clk        ),   // [  1]
         .i_rst_n   ( cpu_rst_n       ),   // [  1]
         //-------------------------------// Slave (from I-bus arbiter)
-        .i_s_HSEL   ( w_iarb_HSEL   ),   // [  1]
+        .i_s_HSEL   ( w_iarb_HSEL && !w_iboot_sel ), // [  1] Not for boot ROM fetches
         .i_s_HTRANS ( w_iarb_HTRANS ),   // [  2]
         .s_HWRITE ( w_iarb_HWRITE ),   // [  1]
         .s_HSIZE  ( w_iarb_HSIZE  ),   // [  3]
         .s_HADDR  ( w_iarb_HADDR  ),   // [  A]
         .s_HWDATA ( w_iarb_HWDATA ),   // [  D]
-        .s_HRDATA ( w_iarb_HRDATA ),   // [  D]
-        .s_HREADY ( w_iarb_HREADY ),   // [  1]
+        .s_HRDATA ( w_icache_HRDATA ),   // [  D]
+        .s_HREADY ( w_icache_HREADY ),   // [  1]
         //-------------------------------// Master (→ i_* external port)
         .m_HSEL   ( i_HSEL        ),   // [  1]
         .m_HTRANS ( i_HTRANS      ),   // [  2]
@@ -373,6 +383,24 @@ module mips32_1x2
     );
     // Cache-generated fills are instruction reads; drive HPROT accordingly.
     assign i_HPROT = 4'b0110;  // instruction, privileged
+
+    //-----------------------------------------------------------------------------------
+    // Instruction-side boot ROM split (BUG-072). The reset fetch at 0xBFC0_0000 is a
+    // physical 0x1FC0_0000 read on the instruction bus; it is served by the boot ROM's
+    // port B, so the complex boots without a boot ROM on the system's i_* bus. The data
+    // phase is tracked as the data decoder does: the select is captured when HREADY ends
+    // a data phase, and steers HRDATA/HREADY until the next one ends.
+    //-----------------------------------------------------------------------------------
+    assign w_iboot_sel = w_iarb_HSEL && w_iarb_HTRANS[1] &&
+                         ((w_iarb_HADDR & IBOOT_MASK) == IBOOT_BASE);
+
+    always_ff @(posedge cpu_clk, negedge cpu_rst_n) begin : IBOOT_DATA_PHASE
+        if (!cpu_rst_n)          r_iboot_dp <= 1'b0;
+        else if (w_iarb_HREADY)  r_iboot_dp <= w_iboot_sel;
+    end
+
+    assign w_iarb_HRDATA = r_iboot_dp ? w_iboot_HRDATA : w_icache_HRDATA;
+    assign w_iarb_HREADY = r_iboot_dp ? 1'b1           : w_icache_HREADY;
 
     //-----------------------------------------------------------------------------------
     // Data cache — between AHB decoder DDR output and d_* DDR port.
@@ -407,9 +435,8 @@ module mips32_1x2
 
     //-----------------------------------------------------------------------------------
     // Boot ROM — AHB slave, 64 KB (16 K × 32-bit words).
-    // Serves data-bus read accesses to 0x1FC0_0000..0x1FC0_FFFF.
-    // Instruction fetches from the same range are handled in the upstream fpga_top
-    // via a separate boot_rom_ahb instance on the i_* instruction port.
+    // Port A serves data-bus reads of 0x1FC0_0000..0x1FC0_FFFF; port B serves
+    // instruction fetches of the same window (BUG-072).
     //-----------------------------------------------------------------------------------
     boot_rom_ahb #(
         .A        ( A              ),
@@ -425,7 +452,11 @@ module mips32_1x2
         .HADDR  ( w_boot_HADDR  ),
         .HWDATA ( w_boot_HWDATA ),
         .HRDATA ( w_boot_HRDATA ),
-        .HREADY ( w_boot_HREADY )
+        .HREADY ( w_boot_HREADY ),
+        .B_HSEL   ( w_iboot_sel    ),
+        .B_HTRANS ( w_iarb_HTRANS  ),
+        .B_HADDR  ( w_iarb_HADDR   ),
+        .B_HRDATA ( w_iboot_HRDATA )
     );
 
 endmodule

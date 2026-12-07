@@ -1135,6 +1135,78 @@ TESTS: list[TestCase] = [
     ),
 
     # ------------------------------------------------------------------
+    # BIT zp / abs (VER-048): N = mem bit 7, V = mem bit 6, Z = (A & mem) == 0,
+    # A unchanged.  PHP/PLA/AND #$C2 keeps only N, V and Z of the pushed status.
+    # ------------------------------------------------------------------
+    TestCase(
+        name="bit_zp_sets_nvz",
+        description="BIT zp with mem=$C0, A=$01: N=1, V=1, Z=1",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x01,        # LDA #$01   (N=0, Z=0)
+                0x24, 0x30,        # BIT $30
+                0x08,              # PHP
+                0x68,              # PLA
+                0x29, 0xC2,        # AND #$C2   (N, V, Z)
+                0x8D, 0x50, 0x01,  # STA $0150
+            ])),
+            MemBlock(0x0030, bytes([0xC0])),
+        ],
+        check_addr=0x0150, check_val=0xC2,
+    ),
+
+    TestCase(
+        name="bit_abs_clears_nvz",
+        description="BIT abs with mem=$3F, A=$81 after N and V were set: N=0, V=0, Z=0",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x18,              # CLC
+                0xA9, 0x7F,        # LDA #$7F
+                0x69, 0x01,        # ADC #$01   (A=$80: N=1, V=1)
+                0xA9, 0x81,        # LDA #$81   (N=1, V still 1)
+                0x2C, 0x00, 0x04,  # BIT $0400
+                0x08,              # PHP
+                0x68,              # PLA
+                0x29, 0xC2,        # AND #$C2
+                0x8D, 0x51, 0x01,  # STA $0151
+            ])),
+            MemBlock(0x0400, bytes([0x3F])),   # A & mem = $01: Z=0
+        ],
+        check_addr=0x0151, check_val=0x00,
+    ),
+
+    TestCase(
+        name="bit_abs_v_only",
+        description="BIT abs with mem=$40, A=$40: N=0, V=1, Z=0",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x40,        # LDA #$40
+                0x2C, 0x00, 0x04,  # BIT $0400
+                0x08,              # PHP
+                0x68,              # PLA
+                0x29, 0xC2,        # AND #$C2
+                0x8D, 0x52, 0x01,  # STA $0152
+            ])),
+            MemBlock(0x0400, bytes([0x40])),
+        ],
+        check_addr=0x0152, check_val=0x40,
+    ),
+
+    TestCase(
+        name="bit_zp_keeps_a",
+        description="BIT zp leaves A unchanged",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x5A,        # LDA #$5A
+                0x24, 0x30,        # BIT $30
+                0x8D, 0x53, 0x01,  # STA $0153
+            ])),
+            MemBlock(0x0030, bytes([0xC0])),
+        ],
+        check_addr=0x0153, check_val=0x5A,
+    ),
+
+    # ------------------------------------------------------------------
     # NMOS unofficial opcodes (UNDOCUMENTED = 1, the default; OI-R9)
     # ------------------------------------------------------------------
     TestCase(

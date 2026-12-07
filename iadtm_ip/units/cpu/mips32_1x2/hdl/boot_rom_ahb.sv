@@ -14,6 +14,10 @@
 //
 // MIPS32 reset vector 0xBFC0_0000 (kseg1) → physical 0x1FC0_0000.
 // The upstream AHB decoder must map BOOT_BASE = 32'h1FC0_0000 to this slave.
+//
+// Port B (B_HSEL, B_HTRANS, B_HADDR, B_HRDATA) is a second read-only port on the
+// same array, with the same timing and no wait states. mips32_1x2 serves instruction
+// fetches from it (BUG-072). Tie B_HSEL low when it is not used.
 //============================================================================
 
 `default_nettype wire
@@ -42,7 +46,14 @@ module boot_rom_ahb
     input  wire [A-1:0] HADDR,       // Transfer address
     input  wire [D-1:0] HWDATA,      // Write data (ignored)
     output wire [D-1:0] HRDATA,      // Read data to master
-    output wire         HREADY       // Transfer complete (always 1)
+    output wire         HREADY,      // Transfer complete (always 1)
+    //-------------------------------//------------------------------------------------
+    // Port B: second read port      // Descriptions
+    //-------------------------------//------------------------------------------------
+    input  wire         B_HSEL,      // Port B select, active high
+    input  wire [  1:0] B_HTRANS,    // Port B transfer type
+    input  wire [A-1:0] B_HADDR,     // Port B transfer address
+    output wire [D-1:0] B_HRDATA     // Port B read data (HREADY is always 1)
 );
 
     localparam AWIDTH = clog2(DEPTH_WORDS);  // 14 bits for 16 K words
@@ -74,6 +85,7 @@ module boot_rom_ahb
     // HRDATA is available (combinationally) in the subsequent data phase.
     //-------------------------------------------------------------------------
     reg [AWIDTH-1:0] addr_r;
+    reg [AWIDTH-1:0] b_addr_r;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)
@@ -82,10 +94,18 @@ module boot_rom_ahb
             addr_r <= HADDR[AWIDTH+1:2];   // word index = byte_addr >> 2
     end
 
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            b_addr_r <= '0;
+        else if (B_HSEL && B_HTRANS[1])
+            b_addr_r <= B_HADDR[AWIDTH+1:2];
+    end
+
     //=========================================================================
     // Read Data Mux (combinational from registered address)
     //=========================================================================
-    assign HRDATA = rom[addr_r];
+    assign HRDATA   = rom[addr_r];
+    assign B_HRDATA = rom[b_addr_r];
 
     //=========================================================================
     // HREADY — always asserted (single-cycle response, no wait states)

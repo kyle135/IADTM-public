@@ -9,7 +9,7 @@ This directory owns the CPU software compilation chain for `mips32_1`.
 
 - `out/<program>.elf` - linked MIPS32 bare-metal ELF
 - `out/<program>.bin` - raw binary image
-- `out/<program>.hex` - 32-bit word hex (`tools/bin_to_word_hex.py` reads the bytes big-endian)
+- `out/<program>.hex` - 32-bit word hex, one instruction word per line (`tools/bin_to_word_hex.py --endian little`)
 - `program.hex` - compatibility copy for legacy flows
 
 ## Toolchain Install
@@ -67,9 +67,10 @@ make compile_c_code
 - `linker.ld` - bare-metal linker script
 - `src/main.c` - sample C program
 
-## Known Issue
+## Build Flags
 
-This flow still builds big-endian MIPS32 Release 2 code (`mips-linux-gnu-` defaults,
-`-march=mips32r2`), but `mips32_1` is little-endian and does not implement the Release 2
-instructions (`BUG-071`). The board firmware flows (`qmtech_ep4cgx150/sw`,
-`ml505_xc5vlx50t/sw`) build `-EL -march=mips32` and are the ones to copy.
+The flow builds `-EL -march=mips32 -mabi=32 -mno-abicalls -fno-pic -G0`, as the board
+firmware flows (`qmtech_ep4cgx150/sw`, `ml505_xc5vlx50t/sw`) do: `mips32_1` is
+little-endian and implements Release 1 only, so a Release 2 instruction (SEB, SEH, EXT,
+INS, WSBH) would trap as Reserved Instruction. The hex writer reads each 4-byte group
+little-endian, so every line is the instruction word itself.

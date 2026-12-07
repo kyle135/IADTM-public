@@ -115,7 +115,10 @@ module mips32_1x2_tb;
     mips32_1x2
     #(  .A ( A ),
         .D ( D ),
-        .O ( O ))
+        .O ( O ),
+        // The reset fetch is served inside the complex (BUG-072); this image jumps to
+        // kseg0 so the cores fetch on i_*, which the tests below watch.
+        .BOOT_ROM_HEX_FILE ( "hvl/mips32_1x2_tb_boot.hex" ))
     u_dut
     (   .cpu_clk   ( cpu_clk  ),
         .cpu_rst_n  ( cpu_rst_n ),

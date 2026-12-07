@@ -117,7 +117,6 @@ flowchart TD
     ROOT --> HDL[hdl/]
     ROOT --> HVL[hvl/]
     ROOT --> INC[inc/]
-    ROOT --> SYN[syn/]
 
     HDL --> ALU_SV[alu.sv — Top-level]
     HDL --> AS[alu_add_subtract.sv]
@@ -199,8 +198,6 @@ The Makefile sources file lists from `inc/alu_filelist.mk` and tool recipes from
   their result on the sub-blocks' `gpr_b` outputs; `alu.sv` merges each block's `gpr_b`
   and `gpr_c` results (`*_w_val`, `*_w_dat`), so they write back through `ex_c_dat` with
   `ex_c_val` like R-type results.
-- `syn/alu.tcl` is a legacy Yosys script that lists sources by names that no longer
-  exist (`BUG-070`).
 
 ## License
 

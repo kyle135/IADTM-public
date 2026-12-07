@@ -1,0 +1,6 @@
+// mips32_1x2_tb boot image (one 32-bit instruction word per line).
+// Each core leaves the boot ROM for kseg0 0x8000_0000 (physical 0x0000_0000), which
+// the instruction bus fetches through the I-cache and i_*, where the bench returns NOPs.
+3c088000  // 0xBFC0_0000  lui  $t0, 0x8000
+01000008  // 0xBFC0_0004  jr   $t0
+00000000  // 0xBFC0_0008  nop  (delay slot)
