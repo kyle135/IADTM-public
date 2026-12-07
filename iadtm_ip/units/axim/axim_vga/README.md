@@ -22,6 +22,19 @@ AXI memory-mapped VGA wrapper that reuses the shared display core in
 
 Framebuffer reads are supported from the `0x1000+` aperture.
 
+## AXI behaviour
+
+- AXI4 slave with bursts (no IDs): INCR and WRAP bursts both step the address (WRAP is
+  not wrapped); a FIXED burst (or the reserved type) is carried out at one address and
+  answered with `SLVERR`.
+- One write and one read in flight; `AWREADY` is low while a write burst or its B is
+  pending, `ARREADY` while a read burst is being returned.
+- A framebuffer beat writes the whole 30-bit pixel when `WSTRB[0]` is set and
+  `CONTROL.fb_write_en` is 1. With `WSTRB[0]` low or writes disabled the beat is not
+  written and the burst ends with `SLVERR`, as do writes to `ID`, `STATUS` or an
+  unmapped address.
+- `BG_COLOR` honours every `WSTRB` bit; `CONTROL` takes byte 0.
+
 ## Verification
 
 Run:

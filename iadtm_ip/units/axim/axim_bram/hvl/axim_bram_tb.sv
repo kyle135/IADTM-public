@@ -91,6 +91,7 @@ module axim_bram_tb;
     //-----------------------------------------------------------------------------------
     integer pass_count = 0;
     integer fail_count = 0;
+    integer t15_i, t15_b;
 
     //-----------------------------------------------------------------------------------
     // Burst-test scratch buffers
@@ -421,6 +422,33 @@ module axim_bram_tb;
         check_eq("T14_other_word", read_data,          32'h8888_8888);
         axi_read (32'h0000_0210);
         check_eq("T14_write_ok",   read_data,          32'h9999_9999);
+
+        // ------------------------------------------------------------------
+        // T15: Second write while the first B is pending (BREADY held low): the
+        //      second AW/W waits, both responses arrive, the second value lands.
+        // ------------------------------------------------------------------
+        $display("--- T15: Write with B pending ---");
+        s_axi_bready <= 1'b0;
+        axi_write(32'h0000_0300, 32'h0000_0011, 4'b1111);   // returns at BVALID
+        @(cb);
+        s_axi_awaddr  <= 32'h0000_0300;
+        s_axi_wdata   <= 32'h0000_0022;
+        s_axi_wstrb   <= 4'b1111;
+        s_axi_awvalid <= 1'b1;
+        s_axi_wvalid  <= 1'b1;
+        repeat (4) @(cb);
+        check_eq("T15_aw_held_off", {31'b0, cb.s_axi_awready}, 32'h0);
+        t15_b = 0;
+        s_axi_bready <= 1'b1;
+        for (t15_i = 0; t15_i < 20; t15_i = t15_i + 1) begin
+            @(cb);
+            if (cb.s_axi_bvalid) t15_b = t15_b + 1;           // bready is high
+            if (cb.s_axi_awready && s_axi_awvalid) s_axi_awvalid <= 1'b0;
+            if (cb.s_axi_wready  && s_axi_wvalid)  s_axi_wvalid  <= 1'b0;
+        end
+        check_eq("T15_two_responses", t15_b, 32'd2);
+        axi_read(32'h0000_0300);
+        check_eq("T15_second_value", read_data, 32'h0000_0022);
 
         // ------------------------------------------------------------------
         // Summary

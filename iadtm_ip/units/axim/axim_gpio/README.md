@@ -57,7 +57,8 @@ controlling `N` general-purpose I/O pins:
 - **`INPUT_STATUS`** — live read-back of `i_gpio_in`.
 
 All registers are 32 bits wide regardless of `N`; bits `[D-1:N]` of each
-register read as zero and writes to them are ignored.
+register read as zero. (Before 2026-12-07 the `OUTPUT_DATA` and `OUTPUT_ENABLE` bits
+above `N` were stored and read back; they still are stored, but read as zero.)
 
 The write datapath captures the AW and W channels independently and commits the
 access once both have been received; the read datapath returns data the cycle
@@ -213,11 +214,14 @@ or use a WaveDrom-aware Markdown preview.
 The AW and W channels are accepted independently. `o_s_axi_awready` and
 `o_s_axi_wready` are both asserted out of reset; each deasserts when its
 handshake completes and the captured value is latched (into `r_aw_done` /
-`r_w_done`). The write commits in the cycle v Markdown Preview Enhanced (after both have arrived: byte
+`r_w_done`). The write commits in the clock after both have arrived: byte
 lanes selected by `r_wstrb` update `OUTPUT_DATA` / `OUTPUT_ENABLE`; writes to
 `INPUT_STATUS` are ignored (OKAY); writes to **any other offset** are dropped
 with `o_s_axi_bresp = 2'b10` (SLVERR). `o_s_axi_bvalid` then asserts and
-clears the cycle after the master accepts the response.
+clears the cycle after the master accepts the response; `o_s_axi_awready` and
+`o_s_axi_wready` rise again at that B handshake, so one write is in flight at a
+time. (Until 2026-12-07 they rose at the commit, and a second write that committed
+while the first B was pending lost one of the two responses; `BUG-076`.)
 
 ```wavedrom
 { "signal": [
@@ -293,7 +297,7 @@ the values shown in [§5](#5-register-map). When `SYNC_INPUT = 1` the two-stage
 
 | Test | Description |
 |------|-------------|
-| **T1** | Reset — confirm `*ready` deasserted under reset, then asserted after release |
+| **T1** | Reset and release (no check; the ready outputs reset high) |
 | **T2** | Write `OUTPUT_DATA` (`0x00`) then read back; verify round-trip |
 | **T3** | Write `OUTPUT_ENABLE` (`0x04`); verify `o_gpio_oe` reflects the written value |
 | **T4** | Write `OUTPUT_DATA`; verify `o_gpio_out` drives the written value |
@@ -305,6 +309,8 @@ the values shown in [§5](#5-register-map). When `SYNC_INPUT = 1` the two-stage
 | **T10** | Write to `INPUT_STATUS` (`0x08`, mapped RO); verify `bresp = OKAY` and that `OUTPUT_DATA` is unchanged |
 | **T11** | Partial-strobe write to `OUTPUT_ENABLE` (`wstrb = 4'b0001`); verify only byte 0 changes |
 | **T12** | Second DUT instanced with `SYNC_INPUT = 0`; drive its `i_gpio_in`, read `INPUT_STATUS` with no synchronizer settling delay, verify read-back matches in the same cycle the AR handshake completes |
+| **T13** | Two writes with `BREADY` held low: the second AW/W waits for the first B, and both responses arrive |
+| **T14** | `OUTPUT_DATA` bits above `N` read as zero |
 
 ### 7.3 How to Run
 
@@ -316,7 +322,8 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 15 PASS, 0 FAIL ===` followed by
+T13 and T14 were added on 2026-12-07 and have not been run yet (`VER-056`).
+A successful run prints `=== SUMMARY: 19 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -408,6 +415,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-12-07 | _pending_ | **One write in flight; upper bits read as zero (`BUG-076`).** `AWREADY`/`WREADY` rise at the B handshake instead of at the commit, so a second write can no longer commit while the first B is pending and lose a response; `OUTPUT_DATA`/`OUTPUT_ENABLE` read back only bits `[N-1:0]`. Bench T13 and T14 added; the README's T1 row and its garbled write-protocol sentence fixed. Not yet simulated (`VER-056`). |
 | 2026-05-18 | `087845e` | **Synchronizer parameterization + TODO trim.** Added `SYNC_INPUT` parameter (default `1` — current behavior). When `SYNC_INPUT = 0` a generate block elides the `r_gpio_in_meta` / `r_gpio_in_sync` flops and the `INPUT_STATUS` read mux is driven directly from `i_gpio_in`, saving 2N flops and the 2-cycle read latency for callers whose `i_gpio_in` is already in the `i_clk` domain. Testbench instances a second DUT with `SYNC_INPUT = 0` and adds **T12** (drive `i_gpio_in`, read `INPUT_STATUS`, verify same-cycle read-back) — 15 PASS / 0 FAIL. README §3 (parameter table), §5.4 (`INPUT_STATUS` latency note), §6.3 (reset behavior), and §7.2 (test list) updated; the FPGA place-and-route TODO and the now-closed synchronizer-parameterization TODO removed from §10. | • Wasted 2-cycle `INPUT_STATUS` read latency / 2N synchronizer flops when `i_gpio_in` is already in the `i_clk` domain |
 | 2026-05-15 | `a143ee6` | **Coding-standards conformance + functional hardening.** Renamed `gpio_controller` → `axim_gpio` (file, module, RDL, TB, filelist). Added `i_`/`o_` port prefixes per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md) §3.2. Renamed internal signals to `r_*` per §12. Switched to async-reset sensitivity `@(posedge i_clk, negedge i_rst_n)`. Named `WRITE_PATH` / `READ_PATH` blocks. Replaced magic offsets with `ADDR_*` localparams. Added §2 file header. **Hardening:** two-FF synchronizer on `i_gpio_in`; full `A`-bit address decode with `AXI_RESP_SLVERR` on unmapped reads/writes; explicit `ADDR_INPUT_STATUS` write branch (mapped RO → OKAY). **Testbench:** `T5` waits for sync latency; new `T7`/`T8` (unmapped → SLVERR + state-unchanged), `T9` (`OUTPUT_ENABLE` read-back), `T10` (RO write → OKAY), `T11` (OE partial-strobe) — 14 PASS / 0 FAIL. Added `syn/synth.ys` + `make yosys-synth` flow; populated §5 register docs, §6 WaveDrom timing diagrams, §9 generic-synth results (691 cells, 191 FFs) in this README. | • `INPUT_STATUS` was unsynchronized (CDC hazard on async `i_gpio_in`) <br>• No `SLVERR` on unmapped offsets — silent OKAY masked software bugs <br>• Address decode aliased on every 16-byte stride <br>• Verilator UNUSED lint on `i_s_axi_araddr[31:4]` and `r_waddr[31:4]` |
 | 2026-04-30 | `21a5708` | Initial AXI4-Lite GPIO implementation (`gpio_controller.sv`); directed self-checking TB; PeakRDL register map; Makefile + filelist scaffolding. | _n/a_ |

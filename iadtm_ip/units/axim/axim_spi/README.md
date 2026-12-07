@@ -383,7 +383,9 @@ lanes selected by `r_wstrb` update the addressed register; writes to mapped
 RO offsets (`RDATA`, `STATUS`) are ignored (OKAY); writes to **any other
 offset** are dropped with `o_s_axi_bresp = 2'b10` (SLVERR).
 `o_s_axi_bvalid` then asserts and clears the cycle after the master
-accepts the response.
+accepts the response. `o_s_axi_awready` and `o_s_axi_wready` rise again at the B handshake, so one
+write is in flight at a time (until 2026-12-07 they rose at the commit, and a second
+write that committed while the first B was pending lost a response; `BUG-076`).
 
 ```wavedrom
 { "signal": [

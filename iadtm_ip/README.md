@@ -75,8 +75,8 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 
 * ✅ axim
   * ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md) — UVM bench passes under Vivado xsim (1,474 beats compared) and Questa (1,461), 0 FAIL (`VER-025` closed 2026-12-01)
-  * ✅ [axim_bram](units/axim/axim_bram/README.md)
-  * ✅ [axim_fifo](units/axim/axim_fifo/README.md) — bench passes again (2026-11-27); the failure was a race in the bench, not the RTL
+  * ✅ [axim_bram](units/axim/axim_bram/README.md) — one write in flight; a second write no longer loses a B response (`BUG-076`, with gpio, i2c and spi; 2026-12-07, not yet simulated)
+  * ✅ [axim_fifo](units/axim/axim_fifo/README.md) — rewritten 2026-12-07: ARVALID no longer waits for ARREADY or drops early, RREADY follows FIFO full, ARSIZE follows the width, RRESP captured (`BUG-075`; not yet simulated)
   * ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   * ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   * ✅ [axim_spi](units/axim/axim_spi/README.md)

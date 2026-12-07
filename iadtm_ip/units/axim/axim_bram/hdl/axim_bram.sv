@@ -168,12 +168,17 @@ module axim_bram
                 o_s_axi_bvalid  <= 1'b1;
                 r_aw_done       <= 1'b0;
                 r_w_done        <= 1'b0;
+            end
+            // Clear bvalid when the master accepts the response, and only then take the
+            // next AW and W. (Until 2026-12-07 AWREADY/WREADY rose at the commit, so a
+            // second write could commit while the first B was pending: its response
+            // overwrote the first, or was cleared by the first B handshake in the same
+            // clock and never sent.)
+            if (o_s_axi_bvalid && i_s_axi_bready) begin
+                o_s_axi_bvalid  <= 1'b0;
                 o_s_axi_awready <= 1'b1;
                 o_s_axi_wready  <= 1'b1;
             end
-            // Clear bvalid when master accepts the response
-            if (o_s_axi_bvalid && i_s_axi_bready)
-                o_s_axi_bvalid <= 1'b0;
         end
     end : WRITE_PATH
 

@@ -150,6 +150,7 @@ module axim_axis_dma
         .m_axim_read_start  ( m_axim_read_start ), // [][1] AXI Read start
         .m_axim_read_busy   ( m_axim_read_busy  ), // [O][1] AXI Read busy
         .m_axim_read_done   ( m_axim_read_done  ), // [O][1] AXI Read done
+        .m_axim_read_resp   (                   ), // [O][R] First error RRESP (not brought out)
         // AXI Read Address Channel                //------------------------------------
         .m_axim_araddr      ( m_axim_araddr     ), // [O][A] AXI Read address
         .m_axim_arlen       ( m_axim_arlen      ), // [O][L] AXI Read length

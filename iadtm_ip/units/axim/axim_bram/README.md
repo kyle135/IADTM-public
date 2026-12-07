@@ -210,7 +210,10 @@ handshake completes and the captured value is latched (into `r_aw_done` /
 lanes selected by `r_wstrb` write the addressed word; if the latched address
 is out-of-range no lane writes and `o_s_axi_bresp = 2'b10` (SLVERR).
 `o_s_axi_bvalid` then asserts and clears the cycle after the master accepts
-the response.
+the response; `o_s_axi_awready` and `o_s_axi_wready` rise again at that B
+handshake, so one write is in flight at a time. (Until 2026-12-07 they rose at the
+commit, and a second write that committed while the first B was pending lost one
+of the two responses; `BUG-076`.)
 
 ```wavedrom
 { "signal": [
@@ -329,6 +332,7 @@ not assume any particular initial value.
 | **T12** | AR one clock before the AW/W handshake: read returns the old word |
 | **T13** | Same-clock collision with `wstrb = 4'b0001`: read returns the old word; a later read returns the merged word |
 | **T14** | Concurrent read of a different word is unaffected by the write |
+| **T15** | Two writes with `BREADY` held low: the second AW/W waits for the first B, and both responses arrive (added 2026-12-07, `BUG-076`; not yet run, `VER-056`) |
 
 ### 7.3 How to Run
 
@@ -340,7 +344,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 30 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 33 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -507,6 +511,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-12-07 | _pending_ | **One write in flight (`BUG-076`).** `AWREADY`/`WREADY` rise at the B handshake instead of at the commit, so a second write can no longer commit while the first B is pending and lose a response. Bench T15 added (33 checks). Not yet simulated (`VER-056`). | BUG-076 |
 | 2026-10-31 | _pending_ | **Vendor block RAM and place and route (HW-010).** New `syn/axim_bram.xdc` and `syn/axim_bram.sdc` (one clock) wire the unit into the shared `make xilinx_impl` / `altera_impl` targets, with place and route on the `xc7a35tcsg324-1` for its 148 ports; both tools meet timing (§9.3). Vivado maps each inferred lane to a `READ_FIRST` RAMB36E1. Quartus mapped it to a dual-clock RAM with undefined same-address read-during-write, so a new `IMPLEMENTATION` parameter, `"ALTERA"` by default under `ALTERA_DUAL_PORT_RAM`, selects the `simple_dual_port_memory` `altsyncram` lane with `OLD_DATA`. That lane had never been through Quartus: two fixes in `simple_dual_port_memory` (genvar declared outside the `for`, `rdcontrol_reg_b = "CLOCK0"`). The bench passes 30 of 30 under Verilator and, with the `altsyncram` model, under xsim. | • HW-010: no vendor block-RAM mapping or place-and-route timing <br>• Quartus lanes did not keep read-first on a same-address collision |
 | 2026-10-09 | `5eaa0e51` | **Same-word read-while-write.** Specified the read-first behavior (README §6.3) and added tests T10–T14 covering a same-clock collision, AR one clock after and before the AW/W handshake, a partial-strobe collision, and a concurrent read of another word. Fixed the per-lane memories being instantiated with the default 10-bit address width, which truncated the 12-bit word index so words 1024 apart aliased; added `.A(AW)` and test T9. 30 checks. | • VER-007: read-while-write behavior unspecified and untested <br>• Words 1024 apart shared storage (window effectively 1,024 words) |
 | _pending_  | _TBD_     | **Full axim_gpio/axim_spi parity rewrite.** Rewrote `hdl/axim_bram.sv` as an AXI4-Lite slave (dropped AXI4 burst signals — `awlen`/`awsize`/`awburst`/`wlast`/`rlast`) with coding-standard conformance per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md): `i_`/`o_` port prefixes, `r_`/`c_`/`w_` internal-signal prefixes, named `WRITE_PATH`/`READ_PATH`/`BRAM_WRITE_DECODE`/`GEN_BYTE_LANE` blocks, async-reset sensitivity, `always_ff`/`always_comb`. Byte-strobe support gained by replacing the single `simple_dual_port_memory` instance with `D/8` per-byte-lane instances. Full `A`-bit address decode with `AXI_RESP_SLVERR` on out-of-range reads/writes. Rewrote `hvl/axim_bram_tb.sv` as a directed self-checking AXI4-Lite TB (16 checks / 8 tests). Added `rdl/axim_bram.rdl` (SystemRDL `mem`), `syn/synth.ys` + `make yosys-synth` flow, `ipxact/component.xml` sketch with `usage="memory"`. Updated `Makefile` with `rdl-header`/`rdl-html`/`rdl-ipxact`/`yosys-synth` targets. Rewrote README to follow the axim_gpio template. | • Unit was AXI4-burst nominally but README claimed AXI4-Lite — interface contract was inconsistent <br>• Reset state machine used an 8-cycle hold counter that didn't actually gate handshake outputs per UG1037 <br>• Single-BRAM-instance design ignored partial byte strobes (any non-zero `wstrb` wrote the entire word) <br>• No SLVERR on out-of-range offsets — accesses past the window aliased silently <br>• Internal signal naming used `_r`/`_c` suffixes instead of `r_`/`c_` prefixes <br>• Port names lacked direction prefixes; clocks/resets named `s_axim_clk`/`s_axim_rst_n` instead of `i_clk`/`i_rst_n` <br>• No `rdl/`, `syn/`, `ipxact/` infrastructure; Makefile lacked PeakRDL / Yosys targets <br>• Testbench used AXI4-burst tasks (`awlen`, `wlast`) that no longer match the AXI4-Lite slave interface |

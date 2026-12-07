@@ -291,32 +291,38 @@ module axim_uart
                 R_DATA: begin
                     s_axim_rvalid <= 1'b1;
                     s_axim_rlast  <= 1'b1;
-                    unique case (r_raddr)
-                        ADDR_TXDATA: begin
-                            s_axim_rdata <= {{(AXD-8){1'b0}}, r_tx_data};
-                            s_axim_rresp <= RESP_OKAY;
-                        end
-                        ADDR_BAUD: begin
-                            s_axim_rdata <= {{(AXD-32){1'b0}}, r_baud_rate};
-                            s_axim_rresp <= RESP_OKAY;
-                        end
-                        ADDR_CTRL: begin
-                            s_axim_rdata <= {{(AXD-6){1'b0}}, r_parity_odd, r_parity_en, r_data_count, r_stop_count, r_oversampling_mode};
-                            s_axim_rresp <= RESP_OKAY;
-                        end
-                        ADDR_STATUS: begin
-                            s_axim_rdata <= {{(AXD-4){1'b0}}, ~r_tx_busy, r_rx_overrun, w_clk_en, r_rx_valid};
-                            s_axim_rresp <= RESP_OKAY;
-                        end
-                        ADDR_RXDATA: begin
-                            s_axim_rdata <= {{(AXD-8){1'b0}}, r_rx_data};
-                            s_axim_rresp <= RESP_OKAY;
-                        end
-                        default: begin
-                            s_axim_rdata <= {AXD{1'b0}};
-                            s_axim_rresp <= RESP_SLVERR;
-                        end
-                    endcase
+                    // Load RDATA/RRESP once, in the clock RVALID rises, so they hold while
+                    // the master stalls RREADY (AXI). Until 2026-12-07 they were reloaded
+                    // every clock, so a stalled STATUS read could change under RVALID
+                    // (clk_en toggles every baud tick).
+                    if (!s_axim_rvalid) begin
+                        unique case (r_raddr)
+                            ADDR_TXDATA: begin
+                                s_axim_rdata <= {{(AXD-8){1'b0}}, r_tx_data};
+                                s_axim_rresp <= RESP_OKAY;
+                            end
+                            ADDR_BAUD: begin
+                                s_axim_rdata <= {{(AXD-32){1'b0}}, r_baud_rate};
+                                s_axim_rresp <= RESP_OKAY;
+                            end
+                            ADDR_CTRL: begin
+                                s_axim_rdata <= {{(AXD-6){1'b0}}, r_parity_odd, r_parity_en, r_data_count, r_stop_count, r_oversampling_mode};
+                                s_axim_rresp <= RESP_OKAY;
+                            end
+                            ADDR_STATUS: begin
+                                s_axim_rdata <= {{(AXD-4){1'b0}}, ~r_tx_busy, r_rx_overrun, w_clk_en, r_rx_valid};
+                                s_axim_rresp <= RESP_OKAY;
+                            end
+                            ADDR_RXDATA: begin
+                                s_axim_rdata <= {{(AXD-8){1'b0}}, r_rx_data};
+                                s_axim_rresp <= RESP_OKAY;
+                            end
+                            default: begin
+                                s_axim_rdata <= {AXD{1'b0}};
+                                s_axim_rresp <= RESP_SLVERR;
+                            end
+                        endcase
+                    end
                     if (s_axim_rvalid && s_axim_rready) begin
                         s_axim_rvalid <= 1'b0;
                         s_axim_rlast  <= 1'b0;

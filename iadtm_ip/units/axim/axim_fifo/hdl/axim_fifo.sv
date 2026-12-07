@@ -1,223 +1,133 @@
-
-
-
+//---------------------------------------------------------------------------------------
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        axim_fifo.sv
+//  Module:      axim_fifo
+//  Description: AXI4 read master that moves one INCR burst into a FIFO write port.
+//
+//               A start pulse (sampled while idle) latches the address and length and
+//               raises ARVALID, which holds until ARREADY. Each R beat is written to the
+//               FIFO in the clock it is accepted: RREADY is high only while the FIFO has
+//               room, so a full FIFO stalls the R channel instead of losing a beat. The
+//               burst ends on beat ARLEN (counted; RLAST is not needed) and the unit
+//               returns to idle. ARSIZE is the full data width. RRESP is captured: the
+//               first error response of the burst is held on m_axim_read_resp until
+//               the next start.
+//
+//               Until 2026-12-07 (BUG-075) this raised ARVALID only in a clock where
+//               ARREADY was already high and dropped it a clock later whether or not
+//               it had been accepted; kept RREADY high while the FIFO was full, so
+//               beats were written into a full FIFO; could miss the RLAST beat while
+//               the FIFO was full and hang; and drove ARSIZE as 8 bytes for any width.
+//---------------------------------------------------------------------------------------
 `default_nettype none
 module axim_fifo
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Descriptions
     //---------------------------------------//------------------------------------------
-    // AXI Memory Mapped Parameters          //------------------------------------------
-    parameter integer     AXI =  1,          // Read/Write User ID.
-    parameter integer     AXA = 32,          // Read/Write Address bus width in bits
-    parameter integer     AXL =  8,          // Read/Write Write length bus width in bits
-    parameter integer     AXS =  3,          // Read/Write Burst size bus width in bits
-    parameter integer     AXT =  2,          // Read/Write Burst type bus width in bits
-    parameter integer     AXP =  3,          // Read/Write Protection flags bus width in bits
-    parameter integer     AXC =  3,          // Read/Write Cache flags bus width in bits
-    parameter integer     AXD = 64,          // Read/Write Data bus width in bits
-    parameter integer     AXB = AXD/8,       // Write Byte strobe bus width in bits
-    parameter integer     AXR =  2           // Read/Write Response
+    parameter integer     AXI =  1,          // ID width (not used: single-ID master)
+    parameter integer     AXA = 32,          // Address bus width in bits
+    parameter integer     AXL =  8,          // Burst length bus width in bits
+    parameter integer     AXS =  3,          // Burst size bus width in bits
+    parameter integer     AXT =  2,          // Burst type bus width in bits
+    parameter integer     AXP =  3,          // Protection flags width (not used)
+    parameter integer     AXC =  3,          // Cache flags width (not used)
+    parameter integer     AXD = 64,          // Data bus width in bits
+    parameter integer     AXB = AXD/8,       // Byte strobe width (sets ARSIZE)
+    parameter integer     AXR =  2           // Response width
 )  (//---------------------------------------//------------------------------------------
-    // AXI Memory Mapped Interface           // Descriptions
+    // Clock and reset                       // Descriptions
     //---------------------------------------//------------------------------------------
-    input  wire           m_axim_clk,        // AXI Memory Mapped Clock
-    input  wire           m_axim_rst_n,       // AXI Memory Mapped reset, active low
-    // Control (AXI-MM domain)               //------------------------------------------
-    input  wire [AXA-1:0] m_axim_read_addr,  // AXI Read address
-    input  wire [AXL-1:0] m_axim_read_length,// AXI Read length
-    input  wire           m_axim_read_start, // AXI Read start signal
-    output reg            m_axim_read_busy,  // AXI Read busy signal
-    output reg            m_axim_read_done,  // AXI Read done signal
-    // AXI Read Address Channel              //------------------------------------------
-    output reg  [AXA-1:0] m_axim_araddr,     // AXI Read address
-    output reg  [AXL-1:0] m_axim_arlen,      // AXI Read length
-    output reg  [AXS-1:0] m_axim_arsize,     // AXI Read burst size
-    output reg  [AXT-1:0] m_axim_arburst,    // AXI Read burst type
-    output reg            m_axim_arvalid,    // AXI Read address valid
-    input  wire           m_axim_arready,    // AXI Read address ready
-    // AXI Read Data Channel                 //------------------------------------------
-    input  wire [AXD-1:0] m_axim_rdata,      // AXI Read data
-    input  wire [AXR-1:0] m_axim_rresp,      // AXI Read response
-    input  wire           m_axim_rlast,      // AXI Read last beat of data
-    input  wire           m_axim_rvalid,     // AXI Read data valid
-    output reg            m_axim_rready,     // AXI Read data ready    
+    input  wire           m_axim_clk,        // AXI clock
+    input  wire           m_axim_rst_n,      // AXI reset, active low (asynchronous)
     //---------------------------------------//------------------------------------------
-    // FIFO Interface                        // Descriptions
+    // Control                               // Descriptions
     //---------------------------------------//------------------------------------------
-    output reg            fifo_wena,         // FIFO Write enable (registered handshake; see always below)
-    output reg  [AXD-1:0] fifo_wdata,        // FIFO Write data   (registered handshake; see always below)
-    input  wire           fifo_full          // FIFO Full signal
-);  
+    input  wire [AXA-1:0] m_axim_read_addr,  // Burst base address (aligned to AXD)
+    input  wire [AXL-1:0] m_axim_read_length,// Burst length in beats minus one (ARLEN)
+    input  wire           m_axim_read_start, // Start pulse, sampled while idle
+    output wire           m_axim_read_busy,  // High from an accepted start to the last beat
+    output wire           m_axim_read_done,  // Idle level (complement of busy)
+    output reg  [AXR-1:0] m_axim_read_resp,  // First error RRESP of the last burst, else OKAY
+    //---------------------------------------//------------------------------------------
+    // AXI4 read channels                    // Descriptions
+    //---------------------------------------//------------------------------------------
+    output reg  [AXA-1:0] m_axim_araddr,     // Read address
+    output reg  [AXL-1:0] m_axim_arlen,      // Read length
+    output wire [AXS-1:0] m_axim_arsize,     // Read burst size (full width)
+    output wire [AXT-1:0] m_axim_arburst,    // Read burst type (INCR)
+    output reg            m_axim_arvalid,    // Read address valid
+    input  wire           m_axim_arready,    // Read address ready
+    input  wire [AXD-1:0] m_axim_rdata,      // Read data
+    input  wire [AXR-1:0] m_axim_rresp,      // Read response
+    input  wire           m_axim_rlast,      // Read last (not used; beats are counted)
+    input  wire           m_axim_rvalid,     // Read data valid
+    output wire           m_axim_rready,     // Read data ready
+    //---------------------------------------//------------------------------------------
+    // FIFO write port                       // Descriptions
+    //---------------------------------------//------------------------------------------
+    output wire           fifo_wena,         // FIFO write enable (one per accepted R beat)
+    output wire [AXD-1:0] fifo_wdata,        // FIFO write data
+    input  wire           fifo_full          // FIFO full
+);
+    //-----------------------------------------------------------------------------------
+    // Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam [AXS-1:0] SIZE_FULL  = (AXB >= 128) ? 3'd7 : (AXB >= 64) ? 3'd6 :
+                                      (AXB >=  32) ? 3'd5 : (AXB >= 16) ? 3'd4 :
+                                      (AXB >=   8) ? 3'd3 : (AXB >=  4) ? 3'd2 :
+                                      (AXB >=   2) ? 3'd1 : 3'd0;
+    localparam [AXT-1:0] BURST_INCR = 2'b01;
 
     //-----------------------------------------------------------------------------------
-    //  Local parameters
+    // State
     //-----------------------------------------------------------------------------------
-    // AXI Memory Mapped Response Parameters            //-------------------------------
-    localparam [AXR-1:0] AXI_RESP_OKAY   = 2'b00;       // Normal response
-    localparam [AXR-1:0] AXI_RESP_EXOKAY  = 2'b01;      // Exclusive OKAY response
-    localparam [AXR-1:0] AXI_RESP_SLVERR  = 2'b10;      // Slave error response
-    localparam [AXR-1:0] AXI_RESP_DECERR  = 2'b11;      // Decode error response
-    // AXI Memory Mapped Burst Size Parameters          //-------------------------------
-    localparam [AXS-1:0] AXI_SIZE_1BYTE = 3'b000;       // 1 byte
-    localparam [AXS-1:0] AXI_SIZE_2BYTE = 3'b001;       // 2 bytes
-    localparam [AXS-1:0] AXI_SIZE_4BYTE = 3'b010;       // 4 bytes
-    localparam [AXS-1:0] AXI_SIZE_8BYTE = 3'b011;       // 8 bytes
-    localparam [AXS-1:0] AXI_SIZE_16BYTE = 3'b100;      // 16 bytes
-    localparam [AXS-1:0] AXI_SIZE_32BYTE = 3'b101;      // 32 bytes
-    localparam [AXS-1:0] AXI_SIZE_64BYTE = 3'b110;      // 64 bytes
-    localparam [AXS-1:0] AXI_SIZE_128BYTE = 3'b111;     // 128 bytes
-    // AXI Memory Mapped Burst Type Parameters          //-------------------------------
-    localparam [AXT-1:0] AXI_BURST_TYPE_FIXED = 2'b00;  // Fixed burst type
-    localparam [AXT-1:0] AXI_BURST_TYPE_INCR = 2'b01;   // Incrementing burst type
-    localparam [AXT-1:0] AXI_BURST_TYPE_WRAP = 2'b10;   // Wrapping burst type
-    localparam [AXT-1:0] AXI_BURST_TYPE_RSVD = 2'b11;   // Reserved burst type
+    reg           r_busy;                    // A burst is in progress (AR and/or R)
+    reg [AXL-1:0] r_beat;                    // Index of the next R beat
+    wire          w_r_hs;                    // R beat accepted this clock
+    wire          w_last_beat;               // ... and it is beat ARLEN
 
-    //-----------------------------------------------------------------------------------
-    // Type definitions
-    //-----------------------------------------------------------------------------------
-    typedef enum int {                      // AXI Read States
-        AXI_READ_RESET,                     // Reset state for read operations
-        AXI_READ_IDLE,                      // Idle state for read operations
-        AXI_READ_DATA                       // Read data channel state    
-    } axi_state_t;                          // State type for AXI Read operations
+    assign m_axim_arsize    = SIZE_FULL;
+    assign m_axim_arburst   = BURST_INCR;
+    assign m_axim_rready    = r_busy & ~fifo_full;
+    assign w_r_hs           = m_axim_rvalid & m_axim_rready;
+    assign w_last_beat      = w_r_hs & (r_beat == m_axim_arlen);
+    assign fifo_wena        = w_r_hs;
+    assign fifo_wdata       = m_axim_rdata;
+    assign m_axim_read_busy = r_busy;
+    assign m_axim_read_done = ~r_busy;
 
-    //-----------------------------------------------------------------------------------
-    // Local nets
-    //-----------------------------------------------------------------------------------    
-    // State                                //-------------------------------------------
-    axi_state_t state;                      // Read State Register
-    // Read Reset Control                   //-------------------------------------------
-    reg  [    7:0] rd_rst_cnt;              // Read reset counter
-
-
-    //-----------------------------------------------------------------------------------
-    // Continuous assignments and combinational logic
-    //-----------------------------------------------------------------------------------
-    assign m_axim_read_busy = state != AXI_READ_IDLE;
-    assign m_axim_read_done = state == AXI_READ_IDLE;
-
-    // FIFO write port driven from a registered version of the AXI R-channel
-    // handshake. The downstream FIFO is asynchronous (the AXSAMPLE-deep
-    // CDC FIFO this unit was designed to feed), so the write port wants
-    // stable, glitch-free signals — register the (m_rvalid & m_rready)
-    // strobe rather than letting it ride combinationally.
-    //
-    // The previous FSM-embedded NBAs created a 1-cycle pipeline skew
-    // (fifo_wena pulsed before the first handshake completed and stayed
-    // high one cycle past rlast, so the FIFO captured beat 0 twice and
-    // dropped the final beat). Pulling the FIFO-write into its own
-    // dedicated register stage tied to the actual handshake eliminates
-    // that off-by-one.
-    always @(posedge m_axim_clk, negedge m_axim_rst_n) begin
+    always @(posedge m_axim_clk or negedge m_axim_rst_n) begin
         if (~m_axim_rst_n) begin
-            fifo_wena  <= 1'b0;
-            fifo_wdata <= {AXD{1'b0}};
-        end else begin
-            fifo_wena  <= m_axim_rvalid & m_axim_rready;
-            fifo_wdata <= m_axim_rdata;
+            r_busy           <= 1'b0;
+            r_beat           <= {AXL{1'b0}};
+            m_axim_araddr    <= {AXA{1'b0}};
+            m_axim_arlen     <= {AXL{1'b0}};
+            m_axim_arvalid   <= 1'b0;
+            m_axim_read_resp <= {AXR{1'b0}};
+        end
+        else if (!r_busy) begin
+            if (m_axim_read_start) begin
+                r_busy           <= 1'b1;
+                r_beat           <= {AXL{1'b0}};
+                m_axim_araddr    <= m_axim_read_addr;
+                m_axim_arlen     <= m_axim_read_length;
+                m_axim_arvalid   <= 1'b1;        // does not wait for ARREADY
+                m_axim_read_resp <= {AXR{1'b0}};
+            end
+        end
+        else begin
+            if (m_axim_arvalid & m_axim_arready)
+                m_axim_arvalid <= 1'b0;          // held until accepted
+            if (w_r_hs) begin
+                r_beat <= r_beat + 1'b1;
+                if (m_axim_rresp[1] & ~m_axim_read_resp[1])
+                    m_axim_read_resp <= m_axim_rresp;   // first SLVERR/DECERR
+                if (w_last_beat)
+                    r_busy <= 1'b0;
+            end
         end
     end
 
-    //-----------------------------------------------------------------------------------
-    // Sequential Logic
-    //-----------------------------------------------------------------------------------
-    always @(posedge m_axim_clk, negedge m_axim_rst_n)   // AXI Read State Machine
-        if (~m_axim_rst_n) begin                         // In reset    
-            // AXI Read Address Channel                 //-------------------------------
-            m_axim_araddr <= {AXA{1'b0}};               // Reset read address
-            m_axim_arlen <= {AXL{1'b0}};                // Reset read length
-            m_axim_arsize <= {AXS{1'b0}};               // Reset read burst size
-            m_axim_arburst <= {AXT{1'b0}};              // Reset read burst type
-            m_axim_arvalid <= 1'b0;                     // Reset read address valid
-            // AXI Response/Data Channel                //-------------------------------
-            m_axim_rready <= 1'b0;                      // Reset read response ready
-            // FIFO Write Interface driven combinationally outside this always.
-            // Status and Control signals               //-------------------------------
-            rd_rst_cnt <= 'd0;                          // Reset read reset count
-            // State Machine                            //-------------------------------
-            state <= AXI_READ_RESET;                    // Reset state to AXI_READ_IDLE
-        end                                             //
-        else begin case(state)                          // State machine for AXI Read operations
-            AXI_READ_RESET: begin                       //
-                // AXI Read Address Channel             //-------------------------------
-                m_axim_araddr <= {AXA{1'b0}};           // Reset read address
-                m_axim_arlen <= {AXL{1'b0}};            // Reset read length
-                m_axim_arsize <= {AXS{1'b0}};           // Reset read burst size
-                m_axim_arburst <= {AXT{1'b0}};          // Reset read burst type
-                m_axim_arvalid <= 1'b0;                 // Reset read address valid
-                // AXI Response/Data Channel            //-------------------------------
-                m_axim_rready <= 1'b0;                  // Reset read response ready
-                // Reset check                          //-------------------------------
-                rd_rst_cnt <= rd_rst_cnt + 1;           // Increment read reset count
-                // State Machine                        //-------------------------------                    
-                // ARREADY must go low after 8 cycles following the first clock edge that 
-                // ARESETn goes low--UG1037 Xilinx IP generally deasserts all VALID and 
-                // READY outputs within eight cycles of reset.    
-                if (rd_rst_cnt !== 8) begin             //
-                    state <= AXI_READ_RESET;            // Hold in reset state for AXI Protocol
-                end                                     //
-                else begin                              //                      
-                    state <= AXI_READ_IDLE;             // Stay in AXI_READ_IDLE if no read start signal
-                end                                     //
-            end                                         //
-            AXI_READ_IDLE: begin                        // Idle state for read operations
-                // AXI Read Address Channel             //-------------------------------
-                m_axim_araddr <= m_axim_read_addr;      // Reset read address
-                m_axim_arlen <= m_axim_read_length;     // Reset read length
-                m_axim_arsize <= AXI_SIZE_8BYTE;        // Reset read burst size
-                m_axim_arburst <= AXI_BURST_TYPE_INCR;  // Reset read burst type
-                // AXI Response/Data Channel            //-------------------------------
-                m_axim_rready <= 1'b0;                  // Reset read response ready
-                // State Machine                        //-------------------------------
-                if (m_axim_arready & m_axim_read_start) begin
-                    m_axim_arvalid <= 1'b1;             // Reset read address valid
-                    state <= AXI_READ_DATA;             // If read address is ready and read start signal is high, go to AXI_READ_DATA state
-                end                                     //
-                else begin                              //
-                    m_axim_arvalid <= 1'b0;             // Reset read address valid                                  
-                    state <= AXI_READ_IDLE;             // Otherwise, stay in AXI_READ_IDLE state
-                end                                     //
-            end                                         //
-            AXI_READ_DATA: begin                        //
-                // AXI Read Address Channel             //-------------------------------
-                m_axim_arvalid <= 1'b0;                 // Reset read address valid
-                if (fifo_full) begin                    // If FIFO is full, we cannot read more data
-                    // State Machine                    //-------------------------------
-                    state <= AXI_READ_DATA;             // Stay in AXI_READ_DATA if we have not seen the rlast signal
-                end                                     //
-                else if (m_axim_rvalid & m_axim_rlast & m_axim_rready) begin // rlast handshake closes the burst
-                    // State Machine                    //-------------------------------
-                    state <= AXI_READ_RESET;            // Return to RESET; data already streamed into the FIFO combinationally.
-                end                                     //
-                else if (m_axim_rvalid) begin           // If read data is valid
-                    // AXI Response/Data Channel        //-------------------------------
-                    m_axim_rready <= 1'b1;              // Set read response ready
-                    // State Machine                    //-------------------------------
-                    state <= AXI_READ_DATA;             // Stay in AXI_READ_DATA if we have not seen the rlast signal
-                end                                     //
-                else begin                              //
-                    // State Machine                    //-------------------------------
-                    state <= AXI_READ_DATA;             // Stay in AXI_READ_IDLE if no read start signal
-                end                                     //
-            end                                         //
-            default: begin                              // The Oh-Crap state.
-                // AXI Read Address Channel             //-------------------------------
-                m_axim_araddr <= {AXA{1'b0}};           // Reset read address
-                m_axim_arlen <= {AXL{1'b0}};            // Reset read length
-                m_axim_arsize <= {AXS{1'b0}};           // Reset read burst size
-                m_axim_arburst <= {AXT{1'b0}};          // Reset read burst type
-                m_axim_arvalid <= 1'b0;                 // Reset read address valid
-                // State Machine                        //-------------------------------
-                state <= AXI_READ_RESET;                // Stay in AXI_READ_IDLE if no read start signal
-            end                                         //
-        endcase                                         // End of state machine for AXI Read operations
-    end
-    //-----------------------------------------------------------------------------------
-    // Module instances
-    //-----------------------------------------------------------------------------------
-     
-
 endmodule : axim_fifo
 `default_nettype wire
-
-

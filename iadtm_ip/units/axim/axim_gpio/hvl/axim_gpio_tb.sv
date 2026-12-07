@@ -24,6 +24,10 @@
 //   T11: Partial-strobe write to OUTPUT_ENABLE; verify only byte 0 changes.
 //   T12: SYNC_INPUT=0 bypass DUT — drive gpio_in, read INPUT_STATUS without
 //        waiting for synchronizer latency, verify read-back matches immediately.
+//   T13: Two writes with BREADY held low: the second AW/W is not taken while the
+//        first B is pending, both B responses arrive once BREADY rises, and the
+//        second write's value is the one left in OUTPUT_DATA.
+//   T14: OUTPUT_DATA bits above N read as zero.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -106,6 +110,7 @@ module axim_gpio_tb;
     //-----------------------------------------------------------------------------------
     integer pass_count = 0;
     integer fail_count = 0;
+    integer i, b_count, aw_done, w_done;
 
     //-----------------------------------------------------------------------------------
     // Clock – 10 ns (100 MHz)
@@ -406,6 +411,42 @@ module axim_gpio_tb;
         @(cb);                  // No synchronizer to settle through
         nb_axi_read(ADDR_INPUT_DATA);
         check_eq("T12_bypass_input", read_data & 32'h0000_00FF, 32'h0000_0096);
+
+        // ------------------------------------------------------------------
+        // T13: Second write while the first B is pending
+        // ------------------------------------------------------------------
+        $display("--- T13: Write with B pending ---");
+        s_axi_bready <= 1'b0;
+        axi_write(ADDR_OUTPUT_DATA, 32'h0000_0011, 4'hF);   // returns at BVALID
+        @(cb);
+        s_axi_awaddr  <= ADDR_OUTPUT_DATA;
+        s_axi_wdata   <= 32'h0000_0022;
+        s_axi_wstrb   <= 4'hF;
+        s_axi_awvalid <= 1'b1;
+        s_axi_wvalid  <= 1'b1;
+        repeat (4) @(cb);
+        check_eq("T13_aw_held_off", {31'b0, cb.s_axi_awready}, 32'h0);
+        b_count = 0;
+        s_axi_bready <= 1'b1;
+        aw_done = 0;
+        w_done  = 0;
+        for (i = 0; i < 20; i = i + 1) begin
+            @(cb);
+            if (cb.s_axi_bvalid)  b_count = b_count + 1;   // bready is high
+            if (cb.s_axi_awready && s_axi_awvalid) begin s_axi_awvalid <= 1'b0; aw_done = 1; end
+            if (cb.s_axi_wready  && s_axi_wvalid)  begin s_axi_wvalid  <= 1'b0; w_done  = 1; end
+        end
+        check_eq("T13_two_responses", b_count, 32'd2);
+        axi_read(ADDR_OUTPUT_DATA);
+        check_eq("T13_second_value", read_data, 32'h0000_0022);
+
+        // ------------------------------------------------------------------
+        // T14: Bits above N read as zero
+        // ------------------------------------------------------------------
+        $display("--- T14: Upper bits ---");
+        axi_write(ADDR_OUTPUT_DATA, 32'hFFFF_FF5A, 4'hF);
+        axi_read(ADDR_OUTPUT_DATA);
+        check_eq("T14_upper_zero", read_data, 32'h0000_005A);
 
         // ------------------------------------------------------------------
         // Summary

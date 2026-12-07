@@ -36,7 +36,7 @@ configure both directions.
 
 ## Register Map (AXI4, single-beat only)
 
-`AWLEN`/`ARLEN` must be `0` (single beat); `AW` is assumed to arrive before `W`. Addresses
+`AWLEN`/`ARLEN` must be `0`: the slave takes one W beat per AW, so a burst write leaves the master waiting on `WREADY` for its second beat, and a burst read returns one beat with `RLAST`. `WREADY` rises only after the address is taken. Addresses
 outside the map below decode as `SLVERR` with no register side effect.
 
 | Offset | Name | Access | Description |
@@ -91,6 +91,9 @@ shared `peripheral/uart` benches check the bare transmitter and receiver separat
 ---
 
 ## Known Issues / TODO
+
+- Single-beat transfers only (see the register map); there is no protection against a burst.
+- `RDATA` is captured when `RVALID` rises (2026-12-07: before that it was reloaded every clock and could change while the master stalled `RREADY`). A byte received between that capture and the `RXDATA` handshake is cleared with the old one unread.
 
 - The banked/DLAB 16550-style register map sketched in `inc/axim_uart_registers.vh` /
   `hvl/axim_uart.rdl` was never wired up and was deliberately not adopted — this unit

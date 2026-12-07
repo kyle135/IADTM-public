@@ -17,110 +17,54 @@ The **axim_axis_dma** module implements a DMA-style bridge that reads data from 
 
 ```mermaid
 graph LR
-    subgraph "AXI-MM Clock Domain (axim_clk)"
-        CTRL["DMA Control<br/>addr / length / start<br/>busy / done"]
-        ATF["axim_fifo<br/>(3-State FSM)"]
-        FWB["FIFO_Write_Buffer<br/>(Timing Buffer)"]
+    subgraph "AXI-MM clock (m_axim_clk)"
+        CTRL["DMA control<br/>addr / length / start<br/>busy / done"]
+        ATF["axim_fifo<br/>(AXI4 read master)"]
     end
 
     subgraph "CDC"
-        AFIFO["AsynchronousFIFO<br/>(Gray-Code CDC)<br/>Depth: AXSAMPLE"]
+        AFIFO["fifo_asynchronous<br/>(Gray-code pointers)<br/>Depth: AXSAMPLE"]
     end
 
-    subgraph "AXI-Stream Clock Domain (axis_clk)"
-        FRB["FIFO_Read_Buffer<br/>(Timing Buffer)"]
-        FTA["fifo_to_axis<br/>(AXIS Master)"]
-        AXIS_OUT["AXIS Output<br/>tdata / tvalid / tready"]
+    subgraph "AXI-Stream clock (m_axis_clk)"
+        RA["Read-ahead<br/>(rd_held)"]
+        FTA["fifo_to_axis<br/>(axis_buffer)"]
     end
 
     CTRL --> ATF
-    ATF -->|"wena / wdata"| FWB
-    FWB -->|"wena / wdata"| AFIFO
-    AFIFO -->|"rena / rdata"| FRB
-    FRB -->|"rena / rdata"| FTA
-    FTA --> AXIS_OUT
-
-    AXI_SLAVE["AXI Slave<br/>(External Memory)"] <-->|"AR / R Channels"| ATF
+    ATF -->|"wena / wdata"| AFIFO
+    AFIFO -->|"rena / rdata"| RA
+    RA -->|"rena / rdata / empty"| FTA
+    FTA --> AXIS_OUT["m_axis_tdata / tvalid / tready"]
+    AXI_SLAVE["AXI slave"] <-->|"AR / R"| ATF
 ```
 
-### Data Flow
-
-```mermaid
-sequenceDiagram
-    participant Host as Host / CPU
-    participant DMA as axim_axis_dma
-    participant MEM as AXI Slave Memory
-    participant FIFO as Async FIFO (CDC)
-    participant AXIS as AXI-Stream Consumer
-
-    Host->>DMA: read_addr, read_length, read_start
-    DMA->>DMA: read_busy = 1
-    DMA->>MEM: AR Channel (araddr, arlen, arvalid)
-    MEM->>DMA: R Channel (rdata, rvalid, rlast)
-    DMA->>FIFO: Write data beats (wena, wdata)
-    Note over FIFO: Gray-code CDC<br/>axim_clk → axis_clk
-    FIFO->>AXIS: Read data beats (tdata, tvalid)
-    AXIS-->>FIFO: tready (backpressure)
-    DMA->>Host: read_done = 1
-```
+`axim_fifo` issues one INCR burst per start, writes each accepted R beat into the
+asynchronous FIFO, and drops `RREADY` while the FIFO is full. `fifo_asynchronous`
+registers its read data (it arrives the clock after the read enable), while
+`fifo_to_axis` expects first-word-fall-through data, so a one-word read-ahead stage
+(`rd_held`) keeps the next word in the FIFO's read register and reads again when nothing
+is held or the held word is consumed.
 
 ### AXI Read Burst Protocol
 
-```mermaid
-sequenceDiagram
-    participant FSM as axim_fifo FSM
-    participant AR as AR Channel
-    participant R as R Channel
-    participant FIFO as FIFO Write Port
-
-    Note over FSM: State: RESET (8 cycles)
-    FSM->>FSM: Initialize all outputs
-
-    Note over FSM: State: IDLE
-    FSM->>AR: araddr, arlen, arsize, arburst, arvalid=1
-    AR-->>FSM: arready=1 (address accepted)
-
-    Note over FSM: State: DATA
-    loop For each beat (arlen+1 times)
-        R-->>FSM: rdata, rvalid=1
-        FSM->>FIFO: wdata=rdata, wena=1
-        Note right of FSM: rready=1 when !fifo_full
-    end
-    R-->>FSM: rlast=1 (final beat)
-    FSM->>FSM: read_done=1, → RESET
-```
+1. A start pulse while idle latches `m_axim_read_addr` and `m_axim_read_length` and
+   raises `ARVALID`, which holds until `ARREADY` (it does not wait for `ARREADY`).
+2. `RREADY` is high while the burst is in progress and the FIFO is not full; each
+   accepted beat is written to the FIFO in the same clock.
+3. The burst ends on beat `ARLEN` (counted, not taken from `RLAST`); `busy` falls and
+   `done` rises. `ARSIZE` is the full data width; `ARBURST` is INCR.
 
 ---
 
 ## Sub-Module Hierarchy
 
-```mermaid
-graph TD
-    TOP["axim_axis_dma"]
-
-    TOP --> ATF["u_AXIM_To_FIFO<br/>axim_fifo"]
-    TOP --> FWB["u_FIFO_Write_Buffer<br/>FIFO_Write_Buffer"]
-    TOP --> AF["u_AsynchronousFIFO<br/>AsynchronousFIFO"]
-    TOP --> FRB["u_FIFO_Read_Buffer<br/>FIFO_Read_Buffer"]
-    TOP --> FTA["u_FIFO_To_AXIS<br/>fifo_to_axis"]
-    FTA --> AB["axis_buffer<br/>(internal)"]
-
-    style TOP fill:#2d5986,color:#fff
-    style ATF fill:#4a7fb5,color:#fff
-    style FWB fill:#4a7fb5,color:#fff
-    style AF  fill:#8b4513,color:#fff
-    style FRB fill:#4a7fb5,color:#fff
-    style FTA fill:#4a7fb5,color:#fff
-    style AB  fill:#6b8e6b,color:#fff
-```
-
-| Instance | Module | Domain | Description |
+| Instance | Module | Clock | Description |
 |---|---|---|---|
-| `u_AXIM_To_FIFO` | `axim_fifo` | `axim_clk` | 3-State FSM (RESET → IDLE → DATA). Issues AXI4 read bursts, writes received data to FIFO. |
-| `u_FIFO_Write_Buffer` | `FIFO_Write_Buffer` | `axim_clk` | Circular buffer (depth=2) for FIFO write-side timing optimization. |
-| `u_AsynchronousFIFO` | `AsynchronousFIFO` | CDC | Gray-code pointer CDC FIFO. Depth = `AXSAMPLE` (default 8192). |
-| `u_FIFO_Read_Buffer` | `FIFO_Read_Buffer` | `axis_clk` | Circular buffer (depth=2) for FIFO read-side timing optimization. |
-| `u_FIFO_To_AXIS` | `fifo_to_axis` | `axis_clk` | Converts buffered FIFO read port to AXI-Stream interface (with internal `axis_buffer`). |
+| `u_AXIM_To_FIFO` | `axim_fifo` | `m_axim_clk` | AXI4 read master; writes R beats to the FIFO |
+| `u_fifo_asynchronous` | `fifo_asynchronous` | both | Clock-domain crossing FIFO, depth `AXSAMPLE` (default 8192) |
+| `READ_AHEAD` (logic) | — | `m_axis_clk` | One-word read-ahead for the registered FIFO read |
+| `u_FIFO_To_AXIS` | `fifo_to_axis` | `m_axis_clk` | FIFO read port to AXI-Stream, through `axis_buffer` |
 
 ---
 
@@ -159,7 +103,7 @@ graph TD
 | `m_axim_read_length` | Input | `AXL` | Burst length (number of beats - 1) |
 | `m_axim_read_start` | Input | 1 | Pulse to initiate DMA transfer |
 | `m_axim_read_busy` | Output | 1 | High while transfer is in progress |
-| `m_axim_read_done` | Output | 1 | Pulsed high when transfer completes |
+| `m_axim_read_done` | Output | 1 | Idle level (complement of busy); its rising edge marks completion |
 
 #### AXI Read Address Channel (AR)
 
@@ -298,24 +242,8 @@ flowchart LR
 
 ## Clock Domains
 
-```mermaid
-graph LR
-    subgraph "axim_clk (250 MHz, 4ns period)"
-        A1["axim_fifo"]
-        A2["FIFO_Write_Buffer"]
-    end
-
-    subgraph "CDC (Gray-Code)"
-        CDC["AsynchronousFIFO"]
-    end
-
-    subgraph "axis_clk (100 MHz, 10ns period)"
-        B1["FIFO_Read_Buffer"]
-        B2["fifo_to_axis"]
-    end
-
-    A2 --> CDC --> B1
-```
+The bench runs `m_axim_clk` at 250 MHz and `m_axis_clk` at 100 MHz; the two are
+independent, crossing only through `fifo_asynchronous`.
 
 ---
 
@@ -342,32 +270,32 @@ axim_axis_dma/
 ├── hvl/
 │   ├── axim_axis_dma_hvl_pkg.sv               ← UVM package
 │   ├── axim_axis_dma_tb.sv                     ← Testbench top
-│   ├── Agent/src/
+│   ├── agent/src/
 │   │   └── axim_axis_dma_agent.svh
-│   ├── Config/src/
+│   ├── config/src/
 │   │   └── axim_axis_dma_config.svh
-│   ├── Driver/src/
+│   ├── driver/src/
 │   │   └── axim_axis_dma_driver.svh
-│   ├── Environment/src/
+│   ├── environment/src/
 │   │   └── axim_axis_dma_environment.svh
-│   ├── Interface/src/
+│   ├── interface/src/
 │   │   └── axim_axis_dma_interface.sv
-│   ├── Monitor/src/
+│   ├── monitor/src/
 │   │   └── axim_axis_dma_monitor.svh
-│   ├── Predictor/src/
+│   ├── predictor/src/
 │   │   └── axim_axis_dma_predictor.svh
-│   ├── ScoreBoard/src/
+│   ├── score_board/src/
 │   │   └── axim_axis_dma_score_board.svh
-│   ├── Sequence/src/
+│   ├── sequence/src/
 │   │   ├── axim_axis_dma_sequence.svh
 │   │   ├── axim_axis_dma_sequence_back_to_back.svh
 │   │   ├── axim_axis_dma_sequence_random.svh
 │   │   └── axim_axis_dma_sequence_single_burst.svh
-│   ├── SequenceItems/src/
+│   ├── sequence_items/src/
 │   │   └── axim_axis_dma_sequence_item.svh
-│   ├── Sequencer/src/
+│   ├── sequencer/src/
 │   │   └── axim_axis_dma_sequencer.svh
-│   └── Test/src/
+│   └── test/src/
 │       └── axim_axis_dma_test.svh
 └── inc/
     └── axim_axis_dma_filelist.mk               ← Build file list
@@ -375,13 +303,19 @@ axim_axis_dma/
 
 ---
 
-## Known Sub-Module Observations
+## Known Issues / TODO
 
-| Module | Observation | Impact |
-|---|---|---|
-| `axim_fifo` | Uses blocking assignments (`=`) in sequential block for `m_axim_rready`, `fifo_wdata`, `fifo_wena` during `AXI_READ_RESET` state | May cause simulation-synthesis mismatch in edge cases |
-| `axim_fifo` | `m_axim_rready` is not deasserted when `fifo_full` is high during `AXI_READ_DATA` state | Potential data loss if FIFO backpressures during an active burst |
-| `axim_fifo` | FSM transitions through `AXI_READ_RESET` (8 cycles) after every burst | Intentional — designed for Xilinx AXI IP compatibility |
+- `RRESP` is captured by `axim_fifo` (`m_axim_read_resp`) but not brought out of this
+  module, and there is no `TLAST`.
+- One burst at a time; the next start waits for the previous burst's last beat.
+
+Until 2026-12-07 `axim_fifo` raised `ARVALID` only while `ARREADY` was already high and
+dropped it a clock later whether or not it was accepted, kept `RREADY` high while the
+FIFO was full (beats written into a full FIFO), could hang if the `RLAST` beat arrived
+while the FIFO was full, drove `ARSIZE` as 8 bytes for any width, and waited 8 clocks
+after each burst (`BUG-075`). This README listed the `RREADY` problem as an observation.
+The bench's slave keeps `ARREADY` high while idle and the FIFO is 8192 deep, so none of
+this showed. The fix has not yet been simulated here (`VER-056`).
 
 ---
 
