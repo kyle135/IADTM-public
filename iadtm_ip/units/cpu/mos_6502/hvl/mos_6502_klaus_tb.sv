@@ -37,6 +37,7 @@ module mos_6502_klaus_tb;
 
     reg  [7:0]  mem [0:65535];
     integer     cycle_count;
+    bit         done = 1'b0;
     integer     max_cycles;
     integer     loop_hold;
     integer     pass_pc_int;
@@ -293,8 +294,9 @@ module mos_6502_klaus_tb;
                          adr_o, rd_wr_n_o, dat_i, cycle_count);
             end
             if (pass_hits >= loop_hold) begin
-                $display("[PASS] %s: PC visited %04h at least %0d times", test_name, pass_pc_int[15:0], loop_hold);
-                $finish;
+                $display("[PASS] %s: PC visited %04h at least %0d times (cycle %0d)", test_name, pass_pc_int[15:0], loop_hold, cycle_count);
+                done = 1'b1;
+                break;
             end
 
             if (have_fail_pc) begin
@@ -306,12 +308,16 @@ module mos_6502_klaus_tb;
                 if (fail_hits >= fail_hold) begin
                     $display("[FAIL] %s: PC reached fail loop at %04h for %0d consecutive cycles",
                              test_name, fail_pc_int[15:0], fail_hold);
-                    $finish;
+                    done = 1'b1;
+                    break;
                 end
             end
         end
 
-        $display("[FAIL] %s: timeout after %0d cycles (last PC=%04h)", test_name, max_cycles, dut.w_pc_q);
+        // This process keeps running after $finish under Verilator, so a pass or fail leaves the
+        // loop instead, and the timeout is reported only when neither happened.
+        if (!done)
+            $display("[FAIL] %s: timeout after %0d cycles (last PC=%04h)", test_name, max_cycles, dut.w_pc_q);
         $finish;
     end
 

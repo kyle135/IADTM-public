@@ -51,8 +51,11 @@ make klaus_compile
 
 ## Klaus Functional ROM (OI-V4)
 
-Use `run_klaus.py` with a raw binary ROM image. The script injects a reset
-trampoline at `0xFFFC` (`JMP start_pc`) and monitors for a stable pass-loop PC.
+Use `run_klaus.py` with a raw binary ROM image. The script writes `start_pc` into
+the reset vector at `0xFFFC`/`0xFFFD` and watches for a stable pass-loop PC. The
+default `6502_functional_test.bin` passes on this core (2026-12-07): it reaches
+`0x3469` at cycle 96,241,549, so give `--cycles` well above that (the default,
+2,000,000, ends in a timeout).
 
 Example:
 
@@ -62,7 +65,7 @@ python3 run_klaus.py \
   --load-addr 0x0000 \
   --start-pc 0x0400 \
   --pass-pc 0x3469 \
-  --cycles 2000000
+  --cycles 150000000
 ```
 
 Notes:

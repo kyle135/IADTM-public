@@ -132,7 +132,7 @@ in [§10](#10-open-items). This README is written for engineers who want to unde
 6502 and its RTL; start at §1 for background, jump to [§3](#3-architecture) /
 [§4](#4-module--file-reference) if you already know the 6502 and just want the RTL details.
 
-**Last verification result (2026-12-07, Verilator 5.052):** directed regression 100/100 (22 unofficial-opcode cases, four `BIT` cases); unit and integration benches pass (2026-12-06); in the NES core, `nestest` matches its whole log and `instr_timing` passes. The Klaus Dormann functional ROM has not been run to its pass address on this core (`VER-048`).
+**Last verification result (2026-12-07, Verilator 5.052):** directed regression 100/100 (22 unofficial-opcode cases, four `BIT` cases); unit and integration benches pass (2026-12-06); in the NES core, `nestest` matches its whole log and `instr_timing` passes. Klaus Dormann's functional ROM (`6502_functional_test.bin`, decimal tests included) reaches its `$3469` pass trap at cycle 96,241,549 (`VER-048` closed).
 
 ---
 
@@ -668,7 +668,7 @@ Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
 - `make -C sw alu_test`: 592,896 checks pass; `twoa03_decimal_test`, `integration_test`,
   `bus_cycle_test`, `ir_test`, `addr_test`, `bus_test`, `control_test`: PASS.
 - The Klaus-Dormann harness builds (`make -C sw klaus_compile`); it was not run, because it
-  needs the external functional-test ROM.
+  needs the external functional-test ROM (run since: see [§8.4](#84-current-harness-status)).
 
 ### 7.1 Instruction Families
 
@@ -881,7 +881,7 @@ long-form ISA coverage.
 | File | Status | Description |
 |------|--------|-------------|
 | `hvl/mos_6502_regression_tb.sv` | **Complete** | Directed-regression testbench; fills 64 KB with `$EA` (NOP), loads hex, holds reset, runs, and prints `[PASS]`/`[FAIL]`. |
-| `hvl/mos_6502_klaus_tb.sv` | **Complete** | Klaus-Dormann functional-ROM testbench (requires external ROM). |
+| `hvl/mos_6502_klaus_tb.sv` | **Complete** | Klaus-Dormann functional-ROM testbench (requires external ROM); passes (2026-12-07). |
 | `hvl/mos_6502_tb.sv` | **Complete** | Default top-level testbench (`make verilator_all` flow). |
 | `hvl/mos_6502_integration_tb.sv` | **Complete** | Integration-level testbench. |
 | `hvl/mos_6502_alu_tb.sv` | **Complete** | ALU unit testbench. |
@@ -971,7 +971,7 @@ Tips:
 5. **Memory-operand tests** — LDA zp/abs and ADC abs verify the `S_WRITEBACK` path for
    non-immediate addressing modes.
 6. **Compatibility ROM harness** — Klaus-Dormann-style functional ROM runner is integrated
-   (`sw/run_klaus.py` + `hvl/mos_6502_klaus_tb.sv`) for long-form ISA coverage checks (`VER-048`).
+   (`sw/run_klaus.py` + `hvl/mos_6502_klaus_tb.sv`) for long-form ISA coverage checks; the ROM passes (2026-12-07).
 
 ### 8.2 Test Cases / Workloads
 
@@ -989,7 +989,7 @@ workloads (one named program per row; status reflects the passing directed suite
 | `jmp_ind`, `jmp_ind_page_wrap` | `JMP (abs)` indirect incl. page-wrap (closed OI-7). | Passing |
 | `jsr_rts` | JSR/RTS call-return round-trip. | Passing |
 | `pha_pla`, `php_plp`, `brk_rti` | Stack and interrupt round-trips. | Passing |
-| Klaus-Dormann functional ROM | Long-form external golden-model coverage. | Harness builds; not run to the `$3469` pass address (`VER-048`) |
+| Klaus-Dormann functional ROM | Long-form external golden-model coverage. | Passes: `$3469` reached at cycle 96,241,549 (2026-12-07) |
 
 ### 8.3 How to Run
 
@@ -1032,8 +1032,9 @@ python3 run_regression.py lda_imm adc_abs  # run specific tests by name
 python3 run_regression.py --verbose        # print full simulator output per test
 python3 run_regression.py --dump           # write a VCD waveform per test
 
-# Klaus-Dormann functional ROM (requires an external ROM artifact):
-python3 run_klaus.py --rom-bin <path-to-6502_functional_test.bin>
+# Klaus-Dormann functional ROM (requires an external ROM artifact; the whole ROM takes
+# about 96.2 million cycles, so raise the 2 million default):
+python3 run_klaus.py --rom-bin <path-to-6502_functional_test.bin> --cycles 150000000
 ```
 
 Expected per-test pass marker: `[PASS]`.
@@ -1043,9 +1044,13 @@ Expected per-test pass marker: `[PASS]`.
 - Directed regression (`sw/run_regression.py`): 96 of 96 (2026-12-06). Test code is placed at
   `$8000` and the runner writes the reset vector at `$FFFC`/`$FFFD`.
 - Klaus functional ROM (`sw/run_klaus.py`): the harness writes the reset vector to the ROM's
-  start PC (`$0400`) and accepts `--cycles` budgets; no run has reached the `$3469` pass
-  address on this core (`VER-048`). The 5A22 and HuC6280 cores, which reuse this harness,
-  both reach it.
+  start PC (`$0400`) and accepts `--cycles` budgets. On 2026-12-07 (Verilator 5.052) the
+  ROM from Klaus Dormann's `6502_65C02_functional_tests` (`bin_files/6502_functional_test.bin`,
+  the default build: load `$0000`, start `$0400`, `disable_decimal = 0`; SHA-256
+  `fa12bfc7...1953fd`) reached the `$3469` pass trap at cycle 96,241,549 (35 s), so every
+  test passed, decimal mode included. The ROM is GPL-3 and is not in the repository; on the
+  WSL desktop it is in `/NAS/tools/src/klaus_6502_functional_tests`. The 5A22 and HuC6280
+  cores, which reuse this harness, also reach it.
 
 ---
 
@@ -1150,7 +1155,6 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `BUG-064` | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9 |
-| `VER-048` | The Klaus Dormann functional ROM has not been run to its `$3469` pass address |
 | `FEAT-053` | The SO (set-overflow) pin is synchronised but never sets V |
 
 Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes); the remaining bus
@@ -1181,20 +1185,20 @@ collected in the Roadmap Ladder, with each item tied to a tracked
 - Gate 7 — hardware interrupts and vectors (IRQ/NMI unit, vector sequencer, reset; [§4](#4-module--file-reference)). **Complete.**
 - Gate 8 — verification baseline (directed regression 74/74 + Klaus-Dormann functional-ROM harness; [§8](#8-verification)). **Complete.**
 - Gate 9 — ASIC flow closure (lint + native LibreLane run; [§9](#9-asic-flow-results)). **Complete.**
+- Gate 10 — verification hardening (Klaus-Dormann functional ROM to `$3469`, `BIT` cases; [§8.4](#84-current-harness-status)). **Complete** (2026-12-07).
 - Gate 13 — unofficial opcodes (`UNDOCUMENTED`; OI-R9, closed in rev 1.9). **Complete.**
 
 ### Completed Gates
 
-Gates 0–9 and 13 are all **Complete** — see the per-gate cross-references above and
+Gates 0–10 and 13 are all **Complete** — see the per-gate cross-references above and
 [§11 Revision History](#11-revision-history). The core is feature-complete for
 the official instruction set, executes the NMOS unofficial opcodes, and passes the directed
-regression 96/96.
+regression 100/100 and the Klaus-Dormann functional ROM.
 
 ### Roadmap Ladder
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 10 — verification hardening: a Klaus-Dormann pass (`VER-048`); the `BIT` cases pass.
 - Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes); the dummy-read order of `ROL abs` does not (`BUG-064`).
 
 ---
@@ -1206,6 +1210,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 2.3 | 2026-12-07 | _pending_ | **Klaus Dormann functional ROM passes (`VER-048` closed); Gate 10 complete.** `python3 sw/run_klaus.py --rom-bin 6502_functional_test.bin --cycles 150000000` (Verilator 5.052): the `$3469` pass trap at cycle 96,241,549, decimal tests included. `hvl/mos_6502_klaus_tb.sv` printed a timeout `[FAIL]` after the `[PASS]`, because the process ran on after `$finish` under Verilator; the pass and fail exits now leave the loop, and the timeout is reported only when neither happened (a 5,000,000-cycle run still fails). | `VER-048` |
 | 2.2 | 2026-12-07 | _pending_ | **`BIT` cases run.** `make -C sw regression` (Verilator 5.052, `913aca7e`): 100/100, including `bit_zp_sets_nvz`, `bit_abs_clears_nvz`, `bit_abs_v_only` and `bit_zp_keeps_a`. `VER-048` now covers only the Klaus Dormann ROM. | |
 | 2.1 | 2026-12-07 | _pending_ | **`BIT` directed cases.** `sw/test_defs.py` gains `bit_zp_sets_nvz`, `bit_abs_clears_nvz` (N and V set beforehand), `bit_abs_v_only` and `bit_zp_keeps_a`; expected values checked with a reference model, not yet run on the RTL (no simulator in the environment). | |
 | 2.0 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** Status line, §7 and §8 give the 96-case regression of 2026-12-06 instead of the 74-case runs of July (the July run summary and harness-fix history are gone); `BIT` is marked untested; the Klaus ROM is recorded as not run to its pass address; §10 lists `BUG-064` and `VER-048` (new) and drops OI-V5 and OI-V6 (nothing left to do) and OI-D3 (cycle counts match since rev 1.8; the dummy-read gap is `BUG-064`); the roadmap drops Gate 12. | OI-V5, OI-V6, OI-D3 |

@@ -166,7 +166,9 @@ GATE11_LIBERTY    ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
 GATE11_YOSYS      ?= $(shell which yosys 2>/dev/null)
 GATE11_OPENSTA    ?= $(shell which sta 2>/dev/null)
 GATE11_ISE_HOME   ?= $(XILINX_ISE_HOME)
-GATE11_ISE        := env -u LD_LIBRARY_PATH XILINX=$(GATE11_ISE_HOME)
+# The licence as tools.mk's XILINX_ISE_ENV passes it; without it MAP stops (BUG-081).
+GATE11_ISE         = env -u LD_LIBRARY_PATH XILINX=$(GATE11_ISE_HOME) \
+                     $(if $(wildcard $(XILINX_ISE_LICENSE)),LM_LICENSE_FILE=$(XILINX_ISE_LICENSE):$$LM_LICENSE_FILE)
 GATE11_ISE_BIN    := $(GATE11_ISE_HOME)/bin/lin64
 GATE11_ML505      := $(GATE11_OUT)/ml505
 GATE11_ML505_PART := xc5vlx50t-1-ff1136
