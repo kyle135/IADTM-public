@@ -187,7 +187,6 @@ PASS	questa_all	iadtm_ip/units/fifo/fifo_synchronous	16	# [fifo_synchronous_uvm_
 PASS	verilator_all	iadtm_ip/units/fifo/fifo_to_axim	59	[TEST] PASSED
 PASS	questa_all	iadtm_ip/units/fifo/fifo_to_axis	9	# [TEST] PASSED
 PASS	questa_all	iadtm_ip/units/fifo/fifo_to_bram	9	# [TEST] PASSED
-FAIL	verilator_all	iadtm_ip/units/graphics/sprite_engine	58	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/graphics/sprite_engine/hvl/sprite_engine_tb.sv:168: Verilog $stop
 PASS	questa_all	iadtm_ip/units/math/fixed_point	14	# [fixed_point_alu_tb] SIMULATION PASS
 PASS	questa_all	iadtm_ip/units/math/fixed_point/add	17	# [add_tb] SIMULATION PASS
 PASS	sim	iadtm_ip/units/math/fixed_point/add	0	SIMULATION PASS

@@ -47,14 +47,15 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-# This category has no bench of its own: verilator_all runs each unit's below it
-# (VER-059). A unit without a bench fails its own verilator_all.
-SUB_UNIT_DIRS         := $(sort $(patsubst %/Makefile,%,$(wildcard $(THIS_MAKEFILE_DIRECTORY)*/Makefile)))
-VERILATOR_ALL_TARGETS := $(addprefix verilator_all_,$(notdir $(SUB_UNIT_DIRS)))
+# This category has no bench of its own (VER-059). verilator_all runs the regression
+# entries of the units below it through tools/run_regression.py, which knows each
+# unit's bench target from tools/regression_targets.txt (a UVM bench runs questa_all,
+# ddr_arb runs verilator_smoke) and compares the results with the baseline.
+VERILATOR_ALL_TARGETS := regression_units
 verilator_all: $(VERILATOR_ALL_TARGETS)
-$(VERILATOR_ALL_TARGETS): verilator_all_%:
-	$(MAKE) -C $(THIS_MAKEFILE_DIRECTORY)$* verilator_all
-.PHONY: $(VERILATOR_ALL_TARGETS)
+regression_units:
+	python3 $(IADTM_IP_DIRECTORY)/tools/run_regression.py --only '^iadtm_ip/units/cache/'
+.PHONY: regression_units
 verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp

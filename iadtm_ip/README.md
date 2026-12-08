@@ -187,7 +187,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
   * ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
 * ❌ graphics
-  * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**; its bench now checks readback and fails instead of reporting a false PASS (`VER-023`)
+  * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**: no RTL yet, so the regression skips it (`FEAT-057`)
 * ✅ math
   * ✅ [fixed_point](units/math/fixed_point/README.md)
     * ✅ [add](units/math/fixed_point/add/README.md)

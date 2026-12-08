@@ -2,9 +2,11 @@
 
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
-**Maturity:** **Stub**. The document describes the intended architecture; the
-current verification collateral uses a placeholder DUT rather than a complete
-sprite-engine implementation.
+**Maturity:** **Stub**. The document describes the intended architecture; there is no
+RTL yet (`hdl/sprite_engine.sv` declares ports only), and the bench drives a placeholder
+Wishbone slave. The regression skips the unit (`iadtm_ip/tools/regression_targets.txt`)
+until the RTL exists (`FEAT-057`); the open author decisions it needs first are under
+[Open Issues Requiring Author Action](#open-issues-requiring-author-action).
 
 > Items marked **`[PLACEHOLDER]`** require verification or completion.
 

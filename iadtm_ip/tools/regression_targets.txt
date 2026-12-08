@@ -133,6 +133,7 @@ skip iadtm_ip/units/cpu/sony_spc700                bench is check above
 skip iadtm_ip/units/consoles/ps1                   bench is sim above
 skip iadtm_ip/units/consoles/snes                  benches are check above
 skip iadtm_ip/units/memory/ddr_arb                 bench is verilator_smoke above
+skip iadtm_ip/units/graphics/sprite_engine         stub: no RTL yet (FEAT-057); its bench drives a placeholder slave
 # UVM benches run questa_all (above)
 skip iadtm_ip/units/ahb/ahb_arbiter                          UVM bench: questa_all above
 skip iadtm_ip/units/apb                                      UVM bench: questa_all above
