@@ -257,7 +257,7 @@ module divide_sim_tb;
         signed_unsigned = su;
         total_vectors++;
 
-        #0;  // Let combinational logic settle
+        #1;  // Let combinational logic settle (a time step: Verilator caps the #0 deltas of one time slot)
 
         // Compute expected values
         compute_expected(dvd, dvs, su, q_exp, r_exp);
