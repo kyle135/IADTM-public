@@ -112,7 +112,7 @@ The programmer's model is summarized in [§2](#2-programmers-model), the microar
 map, boot phases, exception/TLB-refill flows, FPGA bring-up, SMP, long-term goals) lives in
 [§10](#10-bring-up--integration-plan).
 
-**Last verification result:** core-level UVM 1,522 commits and 451 writebacks with `UVM_ERROR` 0 (2026-11-24, `mips32_1` rev 7.21); dual-core wrapper smoke 12/12, AHB decoder 10/10, data-arbiter repro pass and LL/SC invalidation 5/5 (all four `make verilator_all` benches pass with that run). Interrupt delivery is checked by the CP0 interrupt bench in `mips32_1/coprocessor_0`, not by a bench of this complex.
+**Last verification result (2026-12-07, Verilator 5.052):** core-level UVM 1,522 commits and 451 writebacks with `UVM_ERROR` 0 (`mips32_1` rev 7.32); dual-core wrapper smoke 12/12 (booting through port B), AHB decoder 10/10, data-arbiter repro pass and LL/SC invalidation 5/5 (all four `make verilator_all` benches pass with that run). Interrupt delivery is checked by the CP0 interrupt bench in `mips32_1/coprocessor_0`, not by a bench of this complex.
 
 The following table summarizes the implementation maturity of the major architectural subsystems within the current RTL revision. The current multicore/SMP support level is summarized below.
 
@@ -691,7 +691,7 @@ files listed below.
 | `../../ahb/ahb_arbiter/hdl/ahb_arbiter.sv` | `ahb_arbiter` (×2) | Round-robin instruction/data arbitration | **Complete** |
 | `../../ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv` | `ahb_direct_mapped_cache` (×2) | Instruction and data caches | **Complete** |
 | `hdl/ahb_decoder.sv` | `ahb_decoder` | Boot ROM / peripheral / DDR decode | **Complete** |
-| `hdl/boot_rom_ahb.sv` | `boot_rom_ahb` | 64 KB initialized boot ROM; port A for data reads, read-only port B for instruction fetches | **Complete** (port B not yet simulated, `VER-050`) |
+| `hdl/boot_rom_ahb.sv` | `boot_rom_ahb` | 64 KB initialized boot ROM; port A for data reads, read-only port B for instruction fetches | **Complete** |
 
 The transitive core manifest owns the scalar pipeline's package, headers, CP0, CP1, MMU,
 memory, and execution-unit sources. Those files remain documented by `mips32_1`; they are
@@ -1395,7 +1395,6 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 | ID | Item |
 | -- | ---- |
-| `VER-050` | The instruction-side boot ROM path (port B, `BUG-072`) has not been simulated: `make verilator_all` |
 | `VER-046` | No bench drives `hw_irq`: interrupt delivery through the complex is untested |
 | `HW-036` | No synthesis numbers for the complex (OI-D2, below) |
 
@@ -1465,6 +1464,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 0.7 | 2026-12-07 | _pending_ | **Closed `VER-050`: the boot ROM's port B is simulated.** `make verilator_all` (Verilator 5.052, `913aca7e`): the wrapper bench boots its jump-to-kseg0 image through port B, 12 PASS; AHB decoder 10 PASS; data-arbiter repro passes; LL/SC 5 of 5. `IADTM_1000` `make check` elaborates with the new port. | `VER-050` |
 | 0.6 | 2026-12-07 | _pending_ | **`BUG-072`: instruction fetches in the boot ROM window are served inside the complex.** `boot_rom_ahb` gains a read-only port B on the same array (`B_HSEL`, `B_HTRANS`, `B_HADDR`, `B_HRDATA`; no wait states). Between the instruction arbiter and the I-cache, a fetch in `0x1FC0_0000`–`0x1FC0_FFFF` goes to port B instead of the I-cache, with a data-phase select captured on HREADY as the data decoder does; everything else goes through the I-cache to `i_*` as before. The reset fetch at `0xBFC0_0000` no longer depends on the system answering it on `i_*` (in `IADTM_1000` it went to `ddr_arb`). `mips32_1x2_tb` boots from a new three-word image (`hvl/mips32_1x2_tb_boot.hex`: jump to kseg0) so its `i_*` checks still see fetches. Not yet simulated (`VER-050`). | BUG-072 |
 | 0.5 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** The complex runs the MIPS32 Release 1 ISA with an R2-style CP0 (not MIPS32r2); the pipeline is IF/ID/RD/EX/WB; each core has its own MMU/TLB (nothing is shared); the I-cache sits after the instruction arbiter and the D-cache on the DDR window; the boot ROM is on the data path only; exceptions, interrupts, TLB refill, Count/Compare and the CP0 registers are complete, not partial; the CP1 table lists ROUND/TRUNC/CEIL/FLOOR.W.S and the FP conditional moves; the core regression figure is the 2026-11-24 UVM run; the claimed 7/7 interrupt bench of this complex does not exist (interrupt delivery is checked by the CP0 bench); the wrapper bench prints 12 PASS; the LL/SC bench is listed; the arbitration diagram shows two cores, not four. | |
 | 0.4 | 2026-11-25 | `c11b483c` | **`boot_rom_ahb` loads `HEX_FILE` under Xilinx ISE synthesis.** The `$readmemh` was under `` `ifndef SYNTHESIS `` (for the ASIC flow, `68d6b89d8`), and the ML505 build defines `SYNTHESIS` for sv2v, so its boot ROM synthesized to all zeros. It now loads when `XILINX_ISE` is defined, and still stays out of an ASIC build (`SYNTHESIS` without a vendor macro); Quartus builds, which define neither, are unchanged. XST also ignores an initialization file that does not fill the array, so the ML505 pads its image to `DEPTH_WORDS`. | _none_ |

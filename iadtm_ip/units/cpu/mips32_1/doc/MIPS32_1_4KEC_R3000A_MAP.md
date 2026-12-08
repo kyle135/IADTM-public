@@ -210,7 +210,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 
 | Step | Work | Proves it |
 |---|---|---|
-| 1 | CP2 port (§2.7). **RTL written 2026-12-07, not yet simulated (`VER-045`)** | New directed bench `mips32_1_cop2_tb` (`make verilator_cop2_check`) |
+| 1 | CP2 port (§2.7). **Done 2026-12-07: `verilator_cop2_check` 16 of 16** | New directed bench `mips32_1_cop2_tb` (`make verilator_cop2_check`) |
 | 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1) | UVM sequences and C model extended |
 | 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3) | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |

@@ -27,7 +27,7 @@ SYNCI), a Release 2 style CP0 (`{rd, sel}` addressing, EBase, IntCtl, Count/Comp
 Config/Config1, two performance counters), a 16-entry single-page TLB in the R3000 register
 layout, the full exception model, an optional single-precision FPU (CP1, `FPU_ENABLE`) and an
 optional CP2 port (`COP2_ENABLE`). The UVM regression and the directed benches pass (latest
-runs in [§1](#1-overview)); the CP2 port is not yet simulated (`VER-045`). The plan to bring
+runs in [§1](#1-overview)), including the CP2 port's directed bench. The plan to bring
 the core in line with a MIPS 4KEc and to add an R3000A mode for the PlayStation is in
 [`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md); open work is in
 [§10 Open Items](#10-open-items).
@@ -121,12 +121,12 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 
 | Bench | Date, simulator | Result |
 |-------|-----------------|--------|
-| Full UVM test (`make verilator_all`) | 2026-11-24, Verilator 5.052 (rev 7.21) | 1,522 commits, 451 writebacks, `UVM_ERROR` 0 |
-| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-05 (rev 7.29) | 194 checks pass |
-| `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-11 | Pass |
+| Full UVM test (`make verilator_all`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 1,522 commits, 451 writebacks, `UVM_ERROR` 0 |
+| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 194 checks pass |
+| `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-07, Verilator 5.052 (rev 7.32) | 18 and 36 checks pass |
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
-| `mips32_1_cop2_tb` (`make verilator_cop2_check`) | — | Not run yet (`VER-045`) |
-| `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | — | Fails: the DDR probe pattern never lands (`VER-041`) |
+| `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
+| `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-07, Verilator 5.052 | Fails: the DDR probe pattern never lands (`VER-041`); the target exits 0 regardless |
 
 **What is implemented:** the MIPS32 Release 1 integer ISA (arithmetic with overflow,
 logical, shifts, compares, MULT/MULTU/MUL, MADD/MADDU/MSUB/MSUBU, an iterative DIV/DIVU,
@@ -894,7 +894,7 @@ directed bench that drives each family.
 | Store | Writes a byte/halfword/word to memory, including unaligned and linked-store forms. | Yes | Yes | SB, SH, SW, SWL, SWR, SC |
 | Coprocessor move | Transfers register values between the core and CP0/CP1. | Yes | Yes | MFC0, MTC0, MFC1, MTC1, CFC1, CTC1, MFHC1, MTHC1, LWC1, SWC1 |
 | FP arithmetic | Single-precision and word-format FP operations in CP1 (`FPU_ENABLE`). | Yes | Yes | ADD/SUB/MUL/DIV/SQRT/ABS/NEG/MOV.S, C.cond.S, CVT.W.S, CVT.S.W, ROUND/TRUNC/CEIL/FLOOR.W.S, MOVF/MOVT/MOVZ/MOVN.S, BC1F/BC1T (`mips32_1_exception_tb` T28) |
-| CP2 | Transfers to and from the CP2 port, commands and CP2 branches (`COP2_ENABLE`). | Yes | No (`VER-045`) | MFC2, MTC2, CFC2, CTC2, LWC2, SWC2, COP2, BC2F/BC2T(L) (`mips32_1_cop2_tb`) |
+| CP2 | Transfers to and from the CP2 port, commands and CP2 branches (`COP2_ENABLE`). | Yes | Yes | MFC2, MTC2, CFC2, CTC2, LWC2, SWC2, COP2, BC2F/BC2T(L) (`mips32_1_cop2_tb`) |
 | TLB management | Programs or probes the software-managed TLB through CP0. | Yes | Yes | TLBWI, TLBWR, TLBR, TLBP |
 | System and traps | Exceptions on request or condition, and the return. | Yes | Yes | SYSCALL, BREAK, TEQ/TNE/TGE/TGEU/TLT/TLTU and the immediate forms, ERET (`mips32_1_sequence_exception`, `mips32_1_exception_tb`) |
 | Cache and ordering | Cache maintenance, prefetch and memory ordering. | Yes | Yes | CACHE (I/D invalidates; other operations are no-ops), SYNCI, PREF (no-op), SYNC (no-op) |
@@ -1112,11 +1112,11 @@ Register transfers between the core and CP0/CP1/CP2, and the FP conditional move
 | `MOVF.S` / `MOVT.S` | `if FCC[cc]==tf: fd ← fs` | FP conditional move on a condition code. | Yes | Yes | `coprocessor_1` `FP_MOVC`; `mips32_1_exception_tb` T28 |
 | `MOVZ.S` / `MOVN.S` | `if rt==0 / rt!=0: fd ← fs` | FP conditional move on a GPR (forwarded). | Yes | Yes | `coprocessor_1` `FP_MOVC`; `mips32_1_exception_tb` T28 |
 | `ROUND`/`TRUNC`/`CEIL`/`FLOOR.W.S` | `fd ← int32(fs)` in RN/RZ/RP/RM | Float to word in a fixed rounding mode (FCSR.RM ignored). | Yes | Yes | `coprocessor_1` `FP_RND_WS` + `fp_convert`; `mips32_1_exception_tb` T28 |
-| `MFC2` / `CFC2` | `rt ← CP2[rd]` (data / control) | Reads a CP2 register through the port; waits while CP2 is busy. | Yes | No (`VER-045`) | `mips32_1_cop2_tb` T2, T4 |
-| `MTC2` / `CTC2` | `CP2[rd] ← rt` (data / control) | Writes a CP2 register when the instruction commits. | Yes | No (`VER-045`) | `mips32_1_cop2_tb` T2 |
-| `LWC2` / `SWC2` | `CP2[rt] ↔ mem32` | Loads or stores a CP2 data register. | Yes | No (`VER-045`) | `mips32_1_cop2_tb` T3 |
-| `COP2` | `cmd ← instr[24:0]` | Issues a CP2 command when the instruction commits. | Yes | No (`VER-045`) | `mips32_1_cop2_tb` T4 |
-| `BC2F` / `BC2T` (L) | `if cond[cc] == tf: branch` | Branches on a CP2 condition code; the likely forms annul when not taken. | Yes | No (`VER-045`) | `mips32_1_cop2_tb` T5 |
+| `MFC2` / `CFC2` | `rt ← CP2[rd]` (data / control) | Reads a CP2 register through the port; waits while CP2 is busy. | Yes | Yes | `mips32_1_cop2_tb` T2, T4 |
+| `MTC2` / `CTC2` | `CP2[rd] ← rt` (data / control) | Writes a CP2 register when the instruction commits. | Yes | Yes | `mips32_1_cop2_tb` T2 |
+| `LWC2` / `SWC2` | `CP2[rt] ↔ mem32` | Loads or stores a CP2 data register. | Yes | Yes | `mips32_1_cop2_tb` T3 |
+| `COP2` | `cmd ← instr[24:0]` | Issues a CP2 command when the instruction commits. | Yes | Yes | `mips32_1_cop2_tb` T4 |
+| `BC2F` / `BC2T` (L) | `if cond[cc] == tf: branch` | Branches on a CP2 condition code; the likely forms annul when not taken. | Yes | Yes | `mips32_1_cop2_tb` T5 |
 
 #### TLB Management
 CP0 software-managed TLB writes, reads and probes.
@@ -1130,8 +1130,7 @@ CP0 software-managed TLB writes, reads and probes.
 
 ### 7.3 Decoded But Not Tested
 
-The CP2 instructions (MFC2, MTC2, CFC2, CTC2, LWC2, SWC2, COP2, BC2F/BC2T) are decoded and
-wired but not yet simulated (`VER-045`). TLBR and TLBP are checked in the CP0 and MMU unit
+TLBR and TLBP are checked in the CP0 and MMU unit
 benches but by no core-level sequence. Every other implemented class is driven by a sequence
 or a directed bench.
 
@@ -1172,7 +1171,7 @@ against a predictor.
 | `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide and FPU tests, 194 checks (`verilator_exception_check`) |
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
-| `hvl/mips32_1_cop2_tb.sv` | **Not run** (`VER-045`) | CP2 port, 16 checks (`verilator_cop2_check`) |
+| `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
 | `hvl/mips32_1_os_smoke_tb.sv` | **Fails** (`VER-041`) | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
 
 ### 8.2 Test Cases / Workloads
@@ -1286,7 +1285,7 @@ The other directed benches:
 ```bash
 make verilator_branch_check      # branches and jumps into the line buffer
 make verilator_exception_check   # exceptions, interrupts, divide, FPU (194 checks)
-make verilator_cop2_check        # CP2 port (VER-045: not run yet)
+make verilator_cop2_check        # CP2 port (16 checks)
 make verilator_assert_smoke      # exception classes with assertions
 make verilator_core_lint         # lint the CPU RTL only
 ```
@@ -1431,7 +1430,6 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `VER-041` | `make verilator_os_smoke` fails: the smoke program's write to the DDR probe never lands |
-| `VER-045` | The CP2 port has not been simulated |
 | `FEAT-051` | Steps 2-7 of the 4KEc map and the R3000A mode |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
@@ -1488,7 +1486,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is written but not simulated (`VER-045`); steps 2 to 7 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; steps 2 to 7 follow (`FEAT-051`).
 
 ---
 
@@ -1499,6 +1497,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.32 | 2026-12-07 | _pending_ | **Closed `VER-045`: the CP2 port and the rest of the core rerun after it (Verilator 5.052, `913aca7e`).** `verilator_cop2_check` 16 of 16; UVM `verilator_all` 1,522 commits, 451 writebacks, `UVM_ERROR` 0; `verilator_exception_check` 194; `verilator_branch_check` 36; `verilator_refill_check` 18; `verilator_assert_smoke` passes; `verilator_core_lint` clean of new warnings; `coprocessor_0` `verilator_interrupt_all` 29. `verilator_os_smoke` still fails (`VER-041`). The `sw/` flow builds and its hex matches the disassembly (`VER-051` closed); the build-ID note at address 0 is `BUG-078`. | `VER-045`, `VER-051` |
 | 7.31 | 2026-12-07 | _pending_ | **Documentation accuracy pass (no RTL change).** Overview and §1 give the current status and the latest runs; reset vector `0xBFC00000`; the address map; load-use and multi-cycle EX (§3.2); the four-state delay-slot FSM, not-taken delay slots and likely annulment (§3.3); the write-back priority with CP2, LUI and SC; CP0 rows for Index/Random/EntryLo0/EntryHi (R3000 layout), Count/Compare, BadVAddr, Status (CU2, FR) and Config1.C2; the MMU's refill rule; the line-buffer fetch unit, the PC mux, data_memory's beats and LL/SC; every parameter; new §6.6 (cache maintenance, line port, `ll_invalidate`); §7 coverage (FP arithmetic, CP2, traps, CACHE/SYNCI/PREF/SYNC, TLBR/TLBP rows; LWL/LWR/SWL/SWR/LL/SC no longer "Partial"; Hi/Lo moves implemented); the benches and make targets that exist; open items now point at `VER-041`/`VER-045` (OI-V5 closed: the writeback check has been clean since `BUG-038`); Gate 13 complete, Gate 15 the 4KEc map. | OI-V5 |
 | 7.30 | 2026-12-07 | _pending_ | **CP2 port (step 1 of the [4KEc map](doc/MIPS32_1_4KEC_R3000A_MAP.md)).** New parameter `COP2_ENABLE` (default 0, so every existing build is unchanged) and the port of [§6.5](#65-coprocessor-2-port): MFC2, CFC2, MTC2, CTC2, LWC2, SWC2, COP2 commands and BC2F/BC2T(L), gated by Status.CU2 (CP0 `o_status_cu` is now CU2:CU0) and Config1.C2 = `COP2_ENABLE` (CP0 parameter `COP2`). A CP2 instruction waits in EX while `i_cop2_busy` is high. `data_memory` treats LWC2/SWC2 as word accesses. Every instantiation of `mips32_1` ties the new inputs to 0. New `mips32_1_cop2_tb` (`make verilator_cop2_check`, 16 checks); the CP0 interrupt bench reads three CU bits. **Not yet simulated** (`VER-045`). | |
 | 7.29 | 2026-12-05 | _pending_ | **`cpu/fpu_integration`: `ROUND`/`TRUNC`/`CEIL`/`FLOOR.W.S`, `MOVF`/`MOVT`/`MOVZ`/`MOVN.S`, Status.FR; FIR corrected.** (1) Funct 0x0C-0x0F decode as `FP_RND_WS`: CVT.W.S through `fp_convert` with the mode in funct[1:0] (RN, RZ, RP, RM) instead of FCSR.RM; same latency, Invalid and Inexact. (2) Funct 0x11-0x13 decode as `FP_MOVC`: a one-cycle MOV.S that writes only when FCC[cc] = tf (MOVF/MOVT) or the forwarded GPR[rt] is zero / non-zero (MOVZ/MOVN); FCSR is unchanged. Both used to trap with Cause.E. (3) CP0 Status.FR (bit 26) is writable when `FPU_ENABLE = 1` and reads 0 otherwise; `cp0_status_fr` drives `coprocessor_1.cp1_fr`. With FR = 1 MTHC1/MFHC1 use the high lane of FPR[fs] (the old behaviour); with FR = 0, the reset value, they use FPR[fs \| 1]. (4) FIR read `0x0000_2600`, its S, D and W bits at 9, 10 and 13; MIPS32r2 (and Linux's `MIPS_FPIR_*`) put them at 16, 17 and 20, so software saw ProcessorID 0x26 and no single precision. FIR is now `0x0051_0000` (F64, W, S; D = 0 until `.D` exists). `mips32_1_exception_tb`: new tests 28 (`FPU_OPS`) and 29 (`NO_FPU_FR`), test 25 now uses CVT.D.S; 194 checks pass. `mips32_1_assert_tb`'s MTHC1/MFHC1 check forces FR = 1 and adds an FR = 0 pair check. | |

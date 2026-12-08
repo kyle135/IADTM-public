@@ -12,6 +12,10 @@ This directory owns the CPU software compilation chain for `mips32_1`.
 - `out/<program>.hex` - 32-bit word hex, one instruction word per line (`tools/bin_to_word_hex.py --endian little`)
 - `program.hex` - compatibility copy for legacy flows
 
+Checked 2026-12-07 with Ubuntu's `mips-linux-gnu-gcc` 10.3: every word of `program.hex` matches
+`make disasm`. That toolchain links a `.note.gnu.build-id` section, which `linker.ld` places at
+address 0, so `_start` is at `0x30`, not at the start of the image (`BUG-078`).
+
 ## Toolchain Install
 
 ```bash
