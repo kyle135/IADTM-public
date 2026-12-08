@@ -26,6 +26,7 @@
 
 module divide_sim_tb;
     parameter D = 32;
+    parameter int ONLY = -1;             // -1: check all six; 0..5: only that architecture
     localparam SEED = 42;
 
     // Test vectors
@@ -73,20 +74,30 @@ module divide_sim_tb;
         end
     endtask
 
+    // With ONLY set, the other architectures see constant zero inputs.
+    logic [D-1:0] dvd_in [0:5];
+    logic [D-1:0] dvs_in [0:5];
+    logic         su_in  [0:5];
+    for (genvar g = 0; g < 6; g++) begin : g_in
+        assign dvd_in[g] = (ONLY < 0 || ONLY == g) ? dividend        : '0;
+        assign dvs_in[g] = (ONLY < 0 || ONLY == g) ? divisor         : '0;
+        assign su_in[g]  = (ONLY < 0 || ONLY == g) ? signed_unsigned : 1'b0;
+    end
+
     //-------------------------------------------------------------------------
     // DUT Instantiations (all 6 architectures)
     //-------------------------------------------------------------------------
-    divide #(.D(D), .TOP("restoring"))           u_div_0 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+    divide #(.D(D), .TOP("restoring"))           u_div_0 (.i_dividend(dvd_in[0]), .i_divisor(dvs_in[0]), .i_signed_unsigned(su_in[0]),
                                                             .o_quotient(quotient[0]), .o_remainder(remainder[0]));
-    divide #(.D(D), .TOP("non_restoring"))       u_div_1 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+    divide #(.D(D), .TOP("non_restoring"))       u_div_1 (.i_dividend(dvd_in[1]), .i_divisor(dvs_in[1]), .i_signed_unsigned(su_in[1]),
                                                             .o_quotient(quotient[1]), .o_remainder(remainder[1]));
-    divide #(.D(D), .TOP("radix4_srt"))          u_div_2 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+    divide #(.D(D), .TOP("radix4_srt"))          u_div_2 (.i_dividend(dvd_in[2]), .i_divisor(dvs_in[2]), .i_signed_unsigned(su_in[2]),
                                                             .o_quotient(quotient[2]), .o_remainder(remainder[2]));
-    divide #(.D(D), .TOP("newton_raphson"))      u_div_3 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+    divide #(.D(D), .TOP("newton_raphson"))      u_div_3 (.i_dividend(dvd_in[3]), .i_divisor(dvs_in[3]), .i_signed_unsigned(su_in[3]),
                                                             .o_quotient(quotient[3]), .o_remainder(remainder[3]));
-    divide #(.D(D), .TOP("goldschmidt"))         u_div_4 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+    divide #(.D(D), .TOP("goldschmidt"))         u_div_4 (.i_dividend(dvd_in[4]), .i_divisor(dvs_in[4]), .i_signed_unsigned(su_in[4]),
                                                             .o_quotient(quotient[4]), .o_remainder(remainder[4]));
-    divide #(.D(D), .TOP("digit_recurrence"))    u_div_5 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+    divide #(.D(D), .TOP("digit_recurrence"))    u_div_5 (.i_dividend(dvd_in[5]), .i_divisor(dvs_in[5]), .i_signed_unsigned(su_in[5]),
                                                             .o_quotient(quotient[5]), .o_remainder(remainder[5]));
 
     //-------------------------------------------------------------------------
@@ -254,7 +265,9 @@ module divide_sim_tb;
         // Check all 6 architectures
         failed = 1'b0;
         for (i = 0; i < 6; i++) begin
-            if (quotient[i] !== q_exp || remainder[i] !== r_exp) begin
+            if (ONLY >= 0 && ONLY != i) begin
+                // not checked in this build
+            end else if (quotient[i] !== q_exp || remainder[i] !== r_exp) begin
                 failed = 1'b1;
                 fail_count[i]++;
             end else begin
