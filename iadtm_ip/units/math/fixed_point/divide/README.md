@@ -10,23 +10,23 @@ quotient and a remainder. A `TOP` string parameter selects the implementation at
 elaboration. Every implementation is purely combinational: none takes a clock, so
 "iterations" below are unrolled loops, not clock cycles.
 
-Only two of the six named architectures implement their algorithm. Four are
-placeholders that use the `/` and `%` operators (`FEAT-055`):
+All six named architectures implement their algorithm (the last four since 2026-12-08,
+`FEAT-055`); only the behavioral default uses the `/` and `%` operators:
 
 | `TOP` | Module | What the RTL does |
 |---|---|---|
 | `"behavioral"` (default) | `divide.sv` | `/` and `%` on the operand magnitudes |
 | `"restoring"` | `restoring_divide.sv` | Restoring division, `D` unrolled compare-subtract steps |
 | `"non_restoring"` | `non_restoring_divide.sv` | Non-restoring division, `D` unrolled add-or-subtract steps |
-| `"radix4_srt"` | `radix4_srt_divide.sv` | Placeholder: `/` and `%` |
-| `"newton_raphson"` | `newton_raphson_divide.sv` | Placeholder: `/` and `%` |
-| `"goldschmidt"` | `goldschmidt_divide.sv` | Placeholder: `/` and `%` |
-| `"digit_recurrence"` | `digit_recurrence_divide.sv` | Placeholder: `/` and `%`; `RADIX` has no effect |
+| `"radix4_srt"` | `radix4_srt_divide.sv` | Radix-4 SRT, digits {-2..2}, `ceil(D/2)+1` steps; digit from the top 8 remainder bits and 4 divisor bits (normalized divisor); needs `D` ≥ 4 |
+| `"newton_raphson"` | `newton_raphson_divide.sv` | Reciprocal from 48/17 - 32/17·d refined by r(2 - d·r) to more than `D`+2 bits (W = `D`+4), quotient = x·r, exact correction (never more than +1) |
+| `"goldschmidt"` | `goldschmidt_divide.sv` | N and D both multiplied by F0 = 48/17 - 32/17·d, then by 2 - D each step until D = 1; same widths and correction |
+| `"digit_recurrence"` | `digit_recurrence_divide.sv` | Radix-`RADIX` long division (power of two), `ceil(D/log2(RADIX))` steps, digit = largest k with k·divisor ≤ remainder |
 
-The `/` and `%` operators are compiled for every tool except Xilinx XST, which cannot
-synthesize a variable divide ("Can not simplify operator DIV"). Under `XILINX_ISE`
-(defined by the ISE board flows) the behavioral fallback and the four placeholders give
-zero, so an ISE build must select `"restoring"` or `"non_restoring"`. Until 2026-12-07
+The behavioral default's `/` and `%` are compiled for every tool except Xilinx XST,
+which cannot synthesize a variable divide ("Can not simplify operator DIV"). Under
+`XILINX_ISE` (defined by the ISE board flows) the behavioral default gives zero, so an
+ISE build must select one of the six named architectures. Until 2026-12-07
 the guard was `SYNTHESIS`, which every synthesis flow defines, so those five choices
 synthesized to zero in Yosys/LibreLane, Quartus and Vivado as well (`BUG-073`).
 
@@ -44,7 +44,7 @@ synthesized to zero in Yosys/LibreLane, Quartus and Vivado as well (`BUG-073`).
 |---|---:|---|
 | `D` | 32 | Operand width |
 | `TOP` | `"behavioral"` | Implementation (table above) |
-| `RADIX` | 4 | Passed to `digit_recurrence_divide`; unused by its datapath |
+| `RADIX` | 4 | Radix of `digit_recurrence_divide` (a power of two) |
 
 The integration wrapper `fixed_point_divide` (one level up) has the same parameters
 with `TOP` defaulting to `"restoring"`, and ports `dividend`, `divisor`,
@@ -69,11 +69,20 @@ random vectors in each mode; all six pass 1,035 of 1,035 in Verilator 5.052 and 
 2021.1 (2026-12-07). The bench waits `#1` after each new vector: with `#0` Verilator
 checked before the dividers had settled and every output read 0 (1,034 failures per
 architecture, unnoticed because the make target did not recognise the bench's failure
-message; it now also prints `SIMULATION FAIL`). `hvl/divide_sim_tb.sv` is an older copy of the same bench
-(the same module name) that is not compiled, and the UVM component directories under
-`hvl/` are not built by any target.
+message; it now also prints `SIMULATION FAIL`). The UVM component directories under `hvl/` are not built by any target.
 
-The behavioral default is not in the bench's DUT list.
+`make verilator_sim` builds `hvl/divide_sim_tb.sv` (also module `divide_sim_tb`, without
+UVM) and runs the six architectures against the SystemVerilog `/` and `%` over 18
+unsigned and 20 signed directed vectors (divide by zero, max / 2^31, a long quotient
+among them) and 2,000 random vectors in each mode, a quarter of them with small
+divisors and a quarter with powers of two: all six pass 4,038 of 4,038 in Verilator
+5.032 (the `fixed_point_ci_gate` CI job runs it on every push). `ONLY` = 0..5 checks one
+architecture with the others' inputs held at zero, and `make verilator_sim_each` builds
+each of the six that way. Before the four algorithms went into RTL, each was checked
+against a bit-exact Python model of its widths: exhaustive for D = 4..8 (and D = 4..10
+for the algorithms themselves) and random at D = 16, 32 and 64.
+
+The behavioral default is not in either bench's DUT list.
 
 ## Synthesis
 
@@ -92,13 +101,13 @@ divide/
 │   ├── divide.sv                     TOP selector and behavioral fallback
 │   ├── restoring_divide.sv
 │   ├── non_restoring_divide.sv
-│   ├── radix4_srt_divide.sv          placeholder
-│   ├── newton_raphson_divide.sv      placeholder
-│   ├── goldschmidt_divide.sv         placeholder
-│   └── digit_recurrence_divide.sv    placeholder
+│   ├── radix4_srt_divide.sv
+│   ├── newton_raphson_divide.sv
+│   ├── goldschmidt_divide.sv
+│   └── digit_recurrence_divide.sv
 ├── hvl/
 │   ├── divide_tb.sv                  directed + random bench (built)
-│   ├── divide_sim_tb.sv              older copy (not built)
+│   ├── divide_sim_tb.sv              six-way bench, more vectors (make verilator_sim, CI)
 │   ├── c_model/                      DPI-C reference (SignedDivide_32, UnsignedDivide_32)
 │   └── agent/ config/ driver/ ...    UVM components (not built)
 ├── inc/

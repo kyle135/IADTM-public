@@ -161,7 +161,8 @@ remainder, carry, compare flags and both counts are also brought out directly.
 | `quotient` | Out | `D` | Quotient |
 | `remainder` | Out | `D` | Remainder |
 
-Four of `divide`'s six named architectures are `/`-operator placeholders; see the
+All six of `divide`'s named architectures (restoring, non-restoring, radix-4 SRT,
+Newton-Raphson, Goldschmidt, digit recurrence) implement their algorithm; see the
 [divide README](divide/README.md).
 
 ## fixed_point_exponentiate
@@ -214,7 +215,7 @@ overflow, without truncating the product before addition.
 | **compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
 | **cordic** | Iterative circular vector rotation using binary angles | Directed | Yes |
 | **count_leading** | Leading-zero and leading-one counters (MSB-first scan) | Yes (dual-DUT) | Yes |
-| **divide** | Signed/unsigned integer divider; restoring and non-restoring implemented, four architectures are `/` placeholders | Directed + random (not UVM) | Yes |
+| **divide** | Signed/unsigned integer divider; six architectures implemented (restoring, non-restoring, radix-4 SRT, Newton-Raphson, Goldschmidt, digit recurrence) | Directed + random (not UVM), 4,038 vectors per architecture in CI | Yes |
 | **exponentiate** | Signed/unsigned-base integer exponentiation | Directed | Yes |
 | **fused_multiply_add** | Signed/unsigned full-product multiply-add | Directed + random | Yes |
 | **multiply** | Signed/unsigned integer multiplier; the six named architectures are loop-written models, and the bench checks only the default | Yes (default `TOP` only) | Yes |

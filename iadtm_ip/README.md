@@ -198,7 +198,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
       * ✅ `cordic_rotation` - Iterative circular rotation (`cordic_rotate` wraps it)
       * ✅ `cordic_stage` - Single circular iteration
     * ✅ [count_leading](units/math/fixed_point/count_leading/README.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
-    * ✅ [divide](units/math/fixed_point/divide/README.md) — restoring and non-restoring implemented; radix-4 SRT, Newton-Raphson, Goldschmidt and digit-recurrence are `/` placeholders (`FEAT-055`)
+    * ✅ [divide](units/math/fixed_point/divide/README.md) — all six architectures implemented (restoring, non-restoring, radix-4 SRT, Newton-Raphson, Goldschmidt, digit recurrence); `make verilator_sim` passes 4,038 vectors each in CI (2026-12-08)
     * ✅ [exponentiate](units/math/fixed_point/exponentiate/README.md)
     * ✅ [fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md)
     * ✅ [multiply](units/math/fixed_point/multiply/README.md)

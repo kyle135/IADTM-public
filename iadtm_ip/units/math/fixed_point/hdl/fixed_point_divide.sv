@@ -13,19 +13,11 @@
 // Parameters:
 //   D   — Operand width in bits (default 32)
 //   TOP — Architecture selector: "behavioral", "radix4_srt", "restoring", etc.
-//         (default "restoring" - the only two of divide.sv's six named
-//         architectures that are genuine synthesizable RTL are "restoring" and
-//         "non_restoring"; "digit_recurrence", "radix4_srt", "newton_raphson",
-//         and "goldschmidt" are all "correctness-first" stubs that just use the
-//         raw `/`/`%` operators directly rather than implementing the named
-//         algorithm, relying on the synthesis tool's own divider inference.
-//         That silently worked on Quartus (which infers a divider from `/`)
-//         but XST 14.7 cannot synthesize a variable/variable divide operator
-//         at all ("Can not simplify operator DIV") - confirmed while bringing
-//         up ml505_xc5vlx50t, the first XST-targeted board to use this core.
-//         "restoring" produces numerically identical results via an actual
-//         shift-subtract algorithm, portable to any synthesis tool.)
-//   RADIX — Radix for digit_recurrence (default 4, ignored for other TOP values)
+//         (default "restoring"). All six named architectures implement their
+//         algorithm (since 2026-12-08); only "behavioral" uses the `/`/`%`
+//         operators, which XST 14.7 cannot synthesize ("Can not simplify
+//         operator DIV"), so it gives zero under XILINX_ISE.
+//   RADIX — Radix for digit_recurrence (default 4, a power of two)
 //
 // Ports:
 //   dividend [D-1:0]    — Numerator
