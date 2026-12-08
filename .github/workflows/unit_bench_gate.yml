@@ -13,6 +13,9 @@ on:
       - 'iadtm_ip/units/basic_synchronous_logic/debounce/**'
       - 'iadtm_ip/units/memory/zbt_sram_controller/**'
       - 'iadtm_ip/units/peripheral/sysace/**'
+      - 'iadtm_ip/units/peripheral/pmod/digilent_da4_wavegen/**'
+      - 'iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen/**'
+      - 'iadtm_ip/units/peripheral/pmod/digilent_kypd/**'
       - 'iadtm_ip/inc/tools.mk'
       - '.github/workflows/unit_bench_gate.yml'
 
@@ -29,6 +32,9 @@ jobs:
           - iadtm_ip/units/basic_synchronous_logic/debounce
           - iadtm_ip/units/memory/zbt_sram_controller
           - iadtm_ip/units/peripheral/sysace
+          - iadtm_ip/units/peripheral/pmod/digilent_da4_wavegen
+          - iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen
+          - iadtm_ip/units/peripheral/pmod/digilent_kypd
     steps:
       - name: Checkout
         uses: actions/checkout@v4
