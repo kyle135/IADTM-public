@@ -69,11 +69,12 @@ module da4_wavegen_tb;
     task automatic round(output logic [11:0] code [8]);
         int got;
         repeat (16) @(posedge sync_n);          // flush (two rounds)
-        while (!(cmd_of(words[$]) == 4'h3 && addr_of(words[$]) == 4'h7)) @(posedge sync_n);
+        #1;
+        while (!(cmd_of(words[$]) == 4'h3 && addr_of(words[$]) == 4'h7)) begin @(posedge sync_n); #1; end
         got = 0;
         while (got < 8) begin
             @(posedge sync_n); #1;
-            if (cmd_of(words[$]) == 4'h3) begin code[addr_of(words[$])] = data_of(words[$]); got++; end
+            if (cmd_of(words[$]) == 4'h3) begin code[3'(addr_of(words[$]))] = data_of(words[$]); got++; end
         end
     endtask
 
@@ -129,7 +130,7 @@ module da4_wavegen_tb;
         sw = 8'b01_111111;
         begin
             int bad_inv = 0, bad_sq = 0, rounds = 0;
-            logic [11:0] first_c, last_c; int saw_up = 0, saw_steps = 0;
+            logic [11:0] last_c; int saw_up = 0, saw_steps = 0;
             for (int r = 0; r < 200; r++) begin
                 round(code);
                 rounds++;

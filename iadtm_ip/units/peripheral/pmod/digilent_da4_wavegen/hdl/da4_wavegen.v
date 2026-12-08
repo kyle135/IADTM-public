@@ -65,6 +65,7 @@ module da4_wavegen (
     reg [2:0]  ch      = 3'd0;           // channel A..H = 0..7
     reg [18:0] startup = 19'd500_000;    // 10 ms before the first word
     reg [1:0]  init    = 2'd3;           // init words left: 3 reset, 2 reference, 1 clear code
+    reg        reinit_req = 1'b0;        // BTN0 seen; restart the init words at the next slot end
 
     always @(posedge mclk) c <= (c == 8'd159) ? 8'd0 : c + 1'b1;
 
@@ -113,7 +114,7 @@ module da4_wavegen (
     reg         sent = 1'b0;           // a word went out in this slot
 
     always @(posedge mclk) begin
-        if (reinit) init <= 2'd3;
+        if (reinit) reinit_req <= 1'b1;
         if (startup != 19'd0) startup <= startup - 1'b1;
 
         if (c == 8'd1)
@@ -147,13 +148,20 @@ module da4_wavegen (
             endcase
         end else if (c == 8'd142) begin
             da_sync_n <= 1'b1;
-        end else if (c == 8'd159 && sent) begin
+        end else if (c == 8'd159) begin
+            // A re-init is applied here, at the slot boundary, so the word that was in flight
+            // cannot count down the restarted init sequence and skip the reset word.
             sent <= 1'b0;
-            if (init != 2'd0)
-                init <= init - 1'b1;
-            else begin
-                ch <= ch + 1'b1;
-                if (ch == 3'd7) phase <= phase + inc;
+            if (reinit_req) begin
+                reinit_req <= 1'b0;
+                init       <= 2'd3;
+            end else if (sent) begin
+                if (init != 2'd0)
+                    init <= init - 1'b1;
+                else begin
+                    ch <= ch + 1'b1;
+                    if (ch == 3'd7) phase <= phase + inc;
+                end
             end
         end
     end

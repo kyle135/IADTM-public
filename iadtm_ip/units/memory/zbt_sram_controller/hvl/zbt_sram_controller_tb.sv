@@ -22,7 +22,8 @@
 //                   READ_LATENCY + 1 clocks after its request, CE/WE/BE/ADV-LD decoded
 //                   right, and no contention;
 //                B1 sram_walking_bist through the controller passes both phases;
-//                B2 with SRAM data bit 5 stuck at 0 the pattern phase fails;
+//                B2 with SRAM data bit 20 stuck at 0 the pattern phase fails and the walk
+//                   (address-as-data, bits 9:0 only) still passes;
 //                B3 with address bit 3 not connected (aliasing) the walk phase fails.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -209,7 +210,7 @@ module zbt_sram_controller_tb;
     zbt_cfg_tb  #(.WL(3), .RL(3), .NAME("C3")) c3 (.done(d[2]), .fails(f[2]));
     zbt_cfg_tb  #(.WL(4), .RL(4), .NAME("C4")) c4 (.done(d[3]), .fails(f[3]));
     zbt_bist_tb #(.NAME("B1")) b1 (.done(d[4]), .fails(f[4]));
-    zbt_bist_tb #(.STUCK(5), .EXP_PAT(0), .EXP_WALK(1), .NAME("B2")) b2 (.done(d[5]), .fails(f[5]));
+    zbt_bist_tb #(.STUCK(20), .EXP_PAT(0), .EXP_WALK(1), .NAME("B2")) b2 (.done(d[5]), .fails(f[5]));
     zbt_bist_tb #(.OPEN(3), .EXP_PAT(1), .EXP_WALK(0), .NAME("B3")) b3 (.done(d[6]), .fails(f[6]));
     initial begin
         int total;
