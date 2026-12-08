@@ -16,6 +16,7 @@ CURRENT_MAKEFILE       := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY     := $(dir $(CURRENT_MAKEFILE))
 DEBOUNCE_DIRECTORY     := $(abspath $(MAKEFILE_DIRECTORY)/..)
 DEBOUNCE_HDL_DIRECTORY := $(abspath $(DEBOUNCE_DIRECTORY)/hdl)
+DEBOUNCE_HVL_DIRECTORY := $(abspath $(DEBOUNCE_DIRECTORY)/hvl)
 DEBOUNCE_INCLUDE       := $(abspath $(DEBOUNCE_DIRECTORY)/inc)
 
 #----------------------------------------------------------------------------------------
@@ -26,3 +27,6 @@ ALL_VERILOG_INCLUDE += $(DEBOUNCE_INCLUDE)
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(DEBOUNCE_HDL_DIRECTORY)/debounce.sv
+
+ALL_VERILOG_HVL_FILES += \
+	$(DEBOUNCE_HVL_DIRECTORY)/debounce_tb.sv

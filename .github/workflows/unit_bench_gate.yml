@@ -1,0 +1,38 @@
+name: unit_bench_gate
+
+# Runs `make verilator_all` in the units whose benches were added for VER-042, one
+# job per unit, so each bench is simulated on every change to it.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'iadtm_ip/units/apb/apb_bist_sequencer/**'
+      - 'iadtm_ip/units/apb/apb_io_decoder/**'
+      - 'iadtm_ip/units/apb/apb_seven_segment/**'
+      - 'iadtm_ip/units/display/seven_segment/**'
+      - 'iadtm_ip/units/basic_synchronous_logic/debounce/**'
+      - 'iadtm_ip/inc/tools.mk'
+      - '.github/workflows/unit_bench_gate.yml'
+
+jobs:
+  unit-bench:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        unit:
+          - iadtm_ip/units/apb/apb_bist_sequencer
+          - iadtm_ip/units/apb/apb_io_decoder
+          - iadtm_ip/units/apb/apb_seven_segment
+          - iadtm_ip/units/basic_synchronous_logic/debounce
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+
+      - name: make verilator_all
+        run: make -C ${{ matrix.unit }} verilator_all

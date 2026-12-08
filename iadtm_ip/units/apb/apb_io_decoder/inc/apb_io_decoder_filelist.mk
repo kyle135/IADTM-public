@@ -17,6 +17,7 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #------------------------------------------------------------------------------
 APB_IO_DECODER_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 APB_IO_DECODER_HDL_DIRECTORY := $(abspath $(APB_IO_DECODER_DIRECTORY)/hdl)
+APB_IO_DECODER_HVL_DIRECTORY := $(abspath $(APB_IO_DECODER_DIRECTORY)/hvl)
 APB_IO_DECODER_INCLUDE := $(abspath $(APB_IO_DECODER_DIRECTORY)/inc)
 
 #------------------------------------------------------------------------------
@@ -35,3 +36,4 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 #------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
+	$(APB_IO_DECODER_HVL_DIRECTORY)/apb_io_decoder_tb.sv

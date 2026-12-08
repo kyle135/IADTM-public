@@ -16,6 +16,7 @@ CURRENT_MAKEFILE                  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE
 MAKEFILE_DIRECTORY                := $(dir $(CURRENT_MAKEFILE))
 APB_BIST_SEQUENCER_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
 APB_BIST_SEQUENCER_HDL_DIRECTORY  := $(abspath $(APB_BIST_SEQUENCER_DIRECTORY)/hdl)
+APB_BIST_SEQUENCER_HVL_DIRECTORY  := $(abspath $(APB_BIST_SEQUENCER_DIRECTORY)/hvl)
 APB_BIST_SEQUENCER_INCLUDE        := $(abspath $(APB_BIST_SEQUENCER_DIRECTORY)/inc)
 
 #----------------------------------------------------------------------------------------
@@ -26,3 +27,6 @@ ALL_VERILOG_INCLUDE += $(APB_BIST_SEQUENCER_INCLUDE)
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(APB_BIST_SEQUENCER_HDL_DIRECTORY)/apb_bist_sequencer.sv
+
+ALL_VERILOG_HVL_FILES += \
+	$(APB_BIST_SEQUENCER_HVL_DIRECTORY)/apb_bist_sequencer_tb.sv

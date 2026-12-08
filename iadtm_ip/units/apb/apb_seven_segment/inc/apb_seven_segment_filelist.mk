@@ -17,6 +17,7 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #------------------------------------------------------------------------------
 APB_SEVEN_SEGMENT_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 APB_SEVEN_SEGMENT_HDL_DIRECTORY := $(abspath $(APB_SEVEN_SEGMENT_DIRECTORY)/hdl)
+APB_SEVEN_SEGMENT_HVL_DIRECTORY := $(abspath $(APB_SEVEN_SEGMENT_DIRECTORY)/hvl)
 APB_SEVEN_SEGMENT_INCLUDE := $(abspath $(APB_SEVEN_SEGMENT_DIRECTORY)/inc)
 APB_DIRECTORY := $(abspath $(APB_SEVEN_SEGMENT_DIRECTORY)/..)
 SEVEN_SEGMENT_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/display/seven_segment/hdl)
@@ -39,3 +40,4 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 #------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
+	$(APB_SEVEN_SEGMENT_HVL_DIRECTORY)/apb_seven_segment_tb.sv
