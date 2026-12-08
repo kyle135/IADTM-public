@@ -16,6 +16,7 @@ CURRENT_MAKEFILE       := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY     := $(dir $(CURRENT_MAKEFILE))
 SYSACE_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 SYSACE_HDL_DIRECTORY   := $(abspath $(SYSACE_DIRECTORY)/hdl)
+SYSACE_HVL_DIRECTORY   := $(abspath $(SYSACE_DIRECTORY)/hvl)
 SYSACE_INCLUDE         := $(abspath $(SYSACE_DIRECTORY)/inc)
 
 #----------------------------------------------------------------------------------------
@@ -27,3 +28,6 @@ ALL_VERILOG_INCLUDE += $(SYSACE_INCLUDE)
 ALL_VERILOG_HDL_FILES += \
 	$(SYSACE_HDL_DIRECTORY)/sysace_mpu_controller.sv \
 	$(SYSACE_HDL_DIRECTORY)/sysace_bist.sv
+
+ALL_VERILOG_HVL_FILES += \
+	$(SYSACE_HVL_DIRECTORY)/sysace_mpu_controller_tb.sv
