@@ -140,6 +140,7 @@ module mos_6502
     logic         r_hw_interrupt;               // IRQ/NMI service in progress (P pushed with B clear)
     logic [D-1:0] w_p_next;                     // Next P value from status register
     logic         w_we_p;                       // P write-enable from status register
+    logic         w_so_set;                     // SO edge: V is being set this cycle
     // Operand latch outputs                     //---------------------------------------
     logic [D-1:0] w_op_lo;                      // Latched operand low byte
     logic [D-1:0] w_op_hi;                      // Latched operand high byte
@@ -257,7 +258,7 @@ module mos_6502
         endcase
     end : UNDOC_SPECIAL
     assign w_p_next_eff = w_u_special_now
-                        ? {w_u_y[7], w_u_v, 1'b1, w_reg_p_q[4:2], (w_u_y == '0), w_u_c}
+                        ? {w_u_y[7], w_u_v | w_so_set, 1'b1, w_reg_p_q[4:2], (w_u_y == '0), w_u_c}
                         : w_p_next;
 
     // Register writes: LAX, LXA and LAS also load X (LAS S as well; AXS loads only X);
@@ -764,7 +765,8 @@ module mos_6502
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .o_p_next           ( w_p_next               ), // [D] Next P value
-        .o_we_p             ( w_we_p                 ));// [1] P write-enable
+        .o_we_p             ( w_we_p                 ), // [1] P write-enable
+        .o_so_set           ( w_so_set               ));// [1] SO edge sets V
 
     // An IRQ or NMI pushes P with B clear, BRK with B set. The accept pulse
     // lasts one cycle and the push comes four cycles later, so hold the

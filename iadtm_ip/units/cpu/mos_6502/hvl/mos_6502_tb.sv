@@ -164,13 +164,14 @@ module mos_6502_tb;
             end
         end
 
-        // SO check: a high->low transition on SO_N must set V flag (P[6]).
+        // SO check: a high->low transition on SO_N must set V flag (P[6]). SO passes
+        // two synchronizing flops, so V is set on the third edge.
         begin
             reg v_before_so;
             v_before_so = dut.w_reg_p_q[6];
 
             so_n = 1'b0;
-            @(posedge clk);
+            repeat (3) @(posedge clk);
             #1;
 
             if (dut.w_reg_p_q[6] !== 1'b1) begin

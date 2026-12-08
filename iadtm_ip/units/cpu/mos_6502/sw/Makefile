@@ -19,6 +19,7 @@ BUS_BIN    ?= $(THIS_DIR)obj_dir_bus/Vmos_6502_bus_interface_tb
 CTRL_BIN   ?= $(THIS_DIR)obj_dir_ctrl/Vmos_6502_control_unit_tb
 INT_BIN    ?= $(THIS_DIR)obj_dir_integration/Vmos_6502_integration_tb
 CYCLE_BIN  ?= $(THIS_DIR)obj_dir_bus_cycle/Vmos_6502_bus_cycle_tb
+SO_BIN     ?= $(THIS_DIR)obj_dir_so/Vmos_6502_so_tb
 
 MATH_HDL  := $(abspath $(THIS_DIR)../../../math/fixed_point)
 MATH_PKG  := $(abspath $(THIS_DIR)../../../math/hdl/math_common_pkg.sv)
@@ -41,7 +42,7 @@ vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_JOBS) \
 	twoa03_decimal_test_compile twoa03_decimal_test \
 	ir_test_compile ir_test addr_test_compile addr_test bus_test_compile bus_test \
 	control_test_compile control_test integration_test_compile integration_test \
-	bus_cycle_test_compile bus_cycle_test baseline_unit_tests clean
+	bus_cycle_test_compile bus_cycle_test so_test_compile so_test baseline_unit_tests clean
 
 all: rom
 
@@ -145,6 +146,15 @@ bus_cycle_test_compile:
 
 bus_cycle_test: bus_cycle_test_compile
 	$(CYCLE_BIN)
+
+so_test_compile:
+	$(call vl_build,mos_6502_so_tb,$(SO_BIN),\
+	  $(MATH_HDL_FILES) \
+	  $(CPU_HDL)/*.sv \
+	  $(CPU_HVL)/mos_6502_so_tb.sv)
+
+so_test: so_test_compile
+	$(SO_BIN)
 
 baseline_unit_tests: alu_test ir_test addr_test bus_test control_test
 

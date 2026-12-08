@@ -10,6 +10,12 @@
 //      results, flag-control instructions (CLC/SEC/CLV/CLI/SEI/CLD/SED),
 //      stack pulls (PLA/PLP/RTI), and the SO (Set Overflow) pin edge.
 //
+//      SO: i_so_n is asynchronous, so it passes two synchronizing flops; a
+//      high-to-low change of the synchronized level sets V (bit 6) and nothing
+//      else, two to three clocks after the pin falls. Holding SO low sets V once;
+//      a later CLV stays clear until SO goes high and falls again. If the edge
+//      lands in a cycle that also writes P, V is set on top of that write.
+//
 //  Date:        2026-06-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -65,13 +71,16 @@ module mos_6502_status_register
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [D-1:0] o_p_next,             // Next P register value
-    output logic         o_we_p                // P write-enable (ctrl or SO edge)
+    output logic         o_we_p,               // P write-enable (ctrl or SO edge)
+    output logic         o_so_set              // SO edge this cycle: V is being set
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic         r_so_n_q;            // Previous-cycle SO level for edge detection
+    logic         r_so_meta;           // SO synchronizer, first stage
+    logic         r_so_sync;           // SO synchronizer, second stage
+    logic         r_so_prev;           // Synchronized SO, one clock earlier
     logic         w_so_fall;           // SO falling edge detected
     logic [D-1:0] w_flag_source;       // N/V/Z source: bus data on PLA/PLP, ALU result otherwise
     logic [D-1:0] c_p_next;            // Combinational next-P before SO override
@@ -81,12 +90,21 @@ module mos_6502_status_register
     // SO edge detection
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk, negedge i_rst_n) begin : SO_EDGE
-        if (!i_rst_n) r_so_n_q <= 1'b1;
-        else         r_so_n_q <= i_so_n;
+        if (!i_rst_n) begin
+            r_so_meta <= 1'b1;
+            r_so_sync <= 1'b1;
+            r_so_prev <= 1'b1;
+        end
+        else begin
+            r_so_meta <= i_so_n;
+            r_so_sync <= r_so_meta;
+            r_so_prev <= r_so_sync;
+        end
     end : SO_EDGE
 
-    assign w_so_fall = r_so_n_q && ~i_so_n;
+    assign w_so_fall = r_so_prev && ~r_so_sync;
     assign o_we_p    = i_ctrl_we_p || w_so_fall;
+    assign o_so_set  = w_so_fall;
 
     //-----------------------------------------------------------------------------------
     // Flag source mux: PLA/PLP load from bus, all others from ALU result
@@ -157,8 +175,11 @@ module mos_6502_status_register
         end
     end : P_NEXT_DECODE
 
-    // SO falling edge forces B-flag set in pushed P
-    assign o_p_next = w_so_fall ? {c_p_next[7], 1'b1, c_p_next[5:0]} : c_p_next;
+    // SO edge: set V (bit 6). Without a control-unit write, P is otherwise unchanged;
+    // the instruction's flag decode (c_p_next) applies only when it writes P itself.
+    assign o_p_next = !w_so_fall  ? c_p_next
+                    : i_ctrl_we_p ? {c_p_next[7], 1'b1, c_p_next[5:0]}
+                    :               {i_reg_p[7],  1'b1, i_reg_p[5:0]};
 
 endmodule : mos_6502_status_register
 `default_nettype wire

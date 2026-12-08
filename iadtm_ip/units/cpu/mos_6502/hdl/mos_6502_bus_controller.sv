@@ -75,7 +75,8 @@ module mos_6502_bus_controller
     // Clock stopped when in wait-state
     assign o_phi2_stopped = (r_wait_state != S_NORMAL);
 
-    // Set overflow flag detection (positive edge on SO_N)
+    // SO level change (unused at the top level: mos_6502_status_register synchronizes
+    // SO itself and sets V on its falling edge)
     assign o_so_detected = i_so_n && ~r_so_sync;
 
     // Wait-state machine

@@ -600,7 +600,7 @@ Port names carry the `i_`/`o_`/`t_` prefix exactly as declared, per
 | `i_irq_n`        | in  | 1         | Active-low maskable interrupt request. |
 | `i_nmi_n`        | in  | 1         | Active-low non-maskable interrupt. |
 | `i_ready_n`      | in  | 1         | Active-low wait-state request; when low the control FSM holds its current state and `o_phi2_stopped` asserts. |
-| `i_so_n`         | in  | 1         | Active-low Set-Overflow pin (not implemented: the bus controller synchronises it but nothing sets V; tie high — `FEAT-053`). |
+| `i_so_n`         | in  | 1         | Active-low Set-Overflow pin. Two synchronizing flops, then a falling edge sets V and nothing else (two to three clocks after the pin falls); holding it low sets V once. Tie high if unused. |
 | `i_dat`          | in  | `[D-1:0]` | Read data from memory/peripheral. |
 | `o_dat`          | out | `[D-1:0]` | Write data to memory/peripheral. |
 | `o_adr`          | out | `[A-1:0]` | Address bus. |
@@ -659,6 +659,7 @@ stores `SHA`/`SHX`/`SHY`/`TAS`. The twelve `JAM` (`KIL`) opcodes are not modelle
 Validation run summary (2026-12-06, Verilator 5.052; Questa 2021.1 for the NES ROMs):
 - `make -C sw regression`: **96/96 passing** (22 new `u_*` cases for the unofficial opcodes).
 - `make -C sw baseline_unit_tests`, `integration_test`, `bus_cycle_test`: PASS.
+- `make -C sw so_test` (`hvl/mos_6502_so_tb.sv`, the SO pin; added 2026-12-08, not yet run).
 - NES Gate X (`mos_6502` in the NES core): `nestest` matches its whole log, the unofficial
   section included; `cpu_dummy_writes_oam` and `instr_timing/1-instr_timing` pass.
 
@@ -1155,7 +1156,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `BUG-064` | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9 |
-| `FEAT-053` | The SO (set-overflow) pin is synchronised but never sets V |
+| `VER-062` | The SO-pin change of revision 2.4 has not been simulated: run `make -C sw so_test` and `make verilator_all` |
 
 Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes); the remaining bus
 difference is the dummy-read order of `BUG-064`.
@@ -1210,6 +1211,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 2.4 | 2026-12-08 | _pending_ | **SO pin (`FEAT-053` closed; not yet simulated).** V already followed an SO edge (`mos_6502_status_register`), but: the pin was edge-detected unsynchronized; an edge in a cycle with no P write loaded the current instruction's whole flag decode, so N, Z and C could change (for example during a branch); and the unofficial ANC..LAS path dropped the edge. SO now passes two synchronizing flops and sets only V, on top of the instruction's own update when both write P in the same cycle. `mos_6502_tb` waits three clocks for V. New `hvl/mos_6502_so_tb.sv` (`make -C sw so_test`): waits in `BVC` for SO at eight cycle offsets, checks the saved P has V set with N, Z, C and D unchanged, and that `CLV` with SO still low stays clear. The bus controller's `o_so_detected` (a rising-edge detector, unused) is documented as unused. New issue `VER-062`. | FEAT-053 |
 | 2.3 | 2026-12-07 | _pending_ | **Klaus Dormann functional ROM passes (`VER-048` closed); Gate 10 complete.** `python3 sw/run_klaus.py --rom-bin 6502_functional_test.bin --cycles 150000000` (Verilator 5.052): the `$3469` pass trap at cycle 96,241,549, decimal tests included. `hvl/mos_6502_klaus_tb.sv` printed a timeout `[FAIL]` after the `[PASS]`, because the process ran on after `$finish` under Verilator; the pass and fail exits now leave the loop, and the timeout is reported only when neither happened (a 5,000,000-cycle run still fails). | `VER-048` |
 | 2.2 | 2026-12-07 | _pending_ | **`BIT` cases run.** `make -C sw regression` (Verilator 5.052, `913aca7e`): 100/100, including `bit_zp_sets_nvz`, `bit_abs_clears_nvz`, `bit_abs_v_only` and `bit_zp_keeps_a`. `VER-048` now covers only the Klaus Dormann ROM. | |
 | 2.1 | 2026-12-07 | _pending_ | **`BIT` directed cases.** `sw/test_defs.py` gains `bit_zp_sets_nvz`, `bit_abs_clears_nvz` (N and V set beforehand), `bit_abs_v_only` and `bit_zp_keeps_a`; expected values checked with a reference model, not yet run on the RTL (no simulator in the environment). | |
