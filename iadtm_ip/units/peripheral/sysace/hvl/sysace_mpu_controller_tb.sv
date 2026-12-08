@@ -34,6 +34,7 @@ module sysace_mpu_model #(
     parameter bit CF_PRESENT = 1, parameter bit LOCK_OK = 1, parameter bit BUF_OK = 1
 ) (
     input  wire        clk,
+    input  wire        rst_n,        // monitor only out of reset
     input  wire [6:0]  mpa,
     input  wire        cen_n, oen_n, wen_n,
     input  wire [15:0] mpd_ctl,      // controller's drive
@@ -73,8 +74,10 @@ module sysace_mpu_model #(
         if (buf_delay > 0) buf_delay--;
         else if (buf_delay == 0) begin regs[7'h04][5] = BUF_OK; buf_delay = -1; end
 
-        // Timing monitor, sampled at each edge.
-        if (cen_n) begin
+        // Timing monitor, sampled at each edge (out of reset only).
+        if (!rst_n) begin
+            setup_cnt = 0; strobe_cnt = 0; hold_cnt = 0; in_strobe = 0;
+        end else if (cen_n) begin
             if (in_strobe) begin errors++; $display("[MODEL] CEN# rose during a strobe"); end
             if (setup_cnt != 0 || hold_cnt != 0)
                 if (hold_cnt != 0 && hold_cnt < HOLD) begin errors++; $display("[MODEL] hold %0d < %0d", hold_cnt, HOLD); end
@@ -128,7 +131,7 @@ module sysace_bist_run #(parameter string NAME = "B", parameter bit CF = 1, para
         .o_oen_n(oen_n), .o_wen_n(wen_n), .o_sysace_clk(sclk), .o_mpd_out(mpd_ctl), .o_mpd_oe(mpd_oe),
         .i_mpd_in(mpd_dev));
     sysace_mpu_model #(.CF_PRESENT(CF), .LOCK_OK(LOCK), .BUF_OK(BUF)) mdl (
-        .clk(clk), .mpa(mpa), .cen_n(cen_n), .oen_n(oen_n), .wen_n(wen_n), .mpd_ctl(mpd_ctl),
+        .clk(clk), .rst_n(rst_n), .mpa(mpa), .cen_n(cen_n), .oen_n(oen_n), .wen_n(wen_n), .mpd_ctl(mpd_ctl),
         .mpd_oe(mpd_oe), .mpd_dev(mpd_dev), .errors(merr), .buf_reads(bufr));
 
     task automatic chk(input string n, input logic c);
@@ -186,7 +189,7 @@ module sysace_ctl_run (output logic done_o, output int fails);
         .o_oen_n(oen_n), .o_wen_n(wen_n), .o_sysace_clk(sclk), .o_mpd_out(mpd_ctl), .o_mpd_oe(mpd_oe),
         .i_mpd_in(mpd_dev));
     sysace_mpu_model #(.SETUP(SU), .STROBE(ST), .HOLD(HO)) mdl (
-        .clk(clk), .mpa(mpa), .cen_n(cen_n), .oen_n(oen_n), .wen_n(wen_n), .mpd_ctl(mpd_ctl),
+        .clk(clk), .rst_n(rst_n), .mpa(mpa), .cen_n(cen_n), .oen_n(oen_n), .wen_n(wen_n), .mpd_ctl(mpd_ctl),
         .mpd_oe(mpd_oe), .mpd_dev(mpd_dev), .errors(merr), .buf_reads(bufr));
     logic [15:0] refr [0:127];
     int valids = 0;
