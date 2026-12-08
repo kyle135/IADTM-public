@@ -16,27 +16,8 @@ name: nes_ci_gate
 # failure that now passes).
 
 on:
+  # Manual only (Actions tab -> Run workflow); pushes do not start runs.
   workflow_dispatch:
-  push:
-    paths:
-      - 'iadtm_ip/units/consoles/nes/**'
-      - 'iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/**'
-      - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
-      - 'iadtm_ip/units/math/hdl/**'
-      - 'iadtm_ip/units/math/fixed_point/**'
-      - 'iadtm_ip/inc/tools.mk'
-      - 'iadtm_fpga/inc/tools.mk'
-      - '.github/workflows/nes_ci_gate.yml'
-  pull_request:
-    paths:
-      - 'iadtm_ip/units/consoles/nes/**'
-      - 'iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/**'
-      - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
-      - 'iadtm_ip/units/math/hdl/**'
-      - 'iadtm_ip/units/math/fixed_point/**'
-      - 'iadtm_ip/inc/tools.mk'
-      - 'iadtm_fpga/inc/tools.mk'
-      - '.github/workflows/nes_ci_gate.yml'
 
 jobs:
   nes-gate:

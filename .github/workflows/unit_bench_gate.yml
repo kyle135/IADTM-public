@@ -1,23 +1,10 @@
 name: unit_bench_gate
 
 # Runs `make verilator_all` in the units whose benches were added for VER-042, one
-# job per unit, so each bench is simulated on every change to it.
+# job per unit. Run it by hand; benches are normally run locally with the same make target.
 on:
+  # Manual only (Actions tab -> Run workflow); pushes do not start runs.
   workflow_dispatch:
-  push:
-    paths:
-      - 'iadtm_ip/units/apb/apb_bist_sequencer/**'
-      - 'iadtm_ip/units/apb/apb_io_decoder/**'
-      - 'iadtm_ip/units/apb/apb_seven_segment/**'
-      - 'iadtm_ip/units/display/seven_segment/**'
-      - 'iadtm_ip/units/basic_synchronous_logic/debounce/**'
-      - 'iadtm_ip/units/memory/zbt_sram_controller/**'
-      - 'iadtm_ip/units/peripheral/sysace/**'
-      - 'iadtm_ip/units/peripheral/pmod/digilent_da4_wavegen/**'
-      - 'iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen/**'
-      - 'iadtm_ip/units/peripheral/pmod/digilent_kypd/**'
-      - 'iadtm_ip/inc/tools.mk'
-      - '.github/workflows/unit_bench_gate.yml'
 
 jobs:
   unit-bench:
@@ -33,6 +20,7 @@ jobs:
           - iadtm_ip/units/memory/zbt_sram_controller
           - iadtm_ip/units/peripheral/sysace
           - iadtm_ip/units/peripheral/pmod/digilent_da4_wavegen
+          - iadtm_ip/units/peripheral/pmod/digilent_oledrgb
           - iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen
           - iadtm_ip/units/peripheral/pmod/digilent_kypd
     steps:

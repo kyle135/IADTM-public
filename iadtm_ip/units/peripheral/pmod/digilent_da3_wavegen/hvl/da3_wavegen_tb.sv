@@ -92,7 +92,7 @@ module da3_wavegen_tb;
         begin
             int bad = 0;
             for (int i = 1; i < w.size(); i++) begin
-                int d = wrap_diff(w[i-1], w[i]);
+                automatic int d = wrap_diff(w[i-1], w[i]);
                 if (d != 1 && d != 2) bad++;
             end
             check($sformatf("T3 sawtooth steps of 1.25 (%0d bad of %0d)", bad, w.size() - 1), bad == 0);
@@ -104,7 +104,7 @@ module da3_wavegen_tb;
         begin
             int bad = 0;
             for (int i = 1; i < w.size(); i++) begin
-                int d = wrap_diff(w[i-1], w[i]);
+                automatic int d = wrap_diff(w[i-1], w[i]);
                 if (d != 1 && d != 2) bad++;
             end
             check($sformatf("T3 sawtooth steps of 1.97 (%0d bad)", bad), bad == 0);
@@ -115,7 +115,7 @@ module da3_wavegen_tb;
         begin
             int bad = 0, full_steps = 0;
             for (int i = 1; i < w.size(); i++) begin
-                int d = int'(w[i]) - int'(w[i-1]);
+                automatic int d = int'(w[i]) - int'(w[i-1]);
                 if (d > 4 || d < -4) bad++;                      // no jumps
                 if (d == 3 || d == 4 || d == -3 || d == -4) full_steps++;
             end

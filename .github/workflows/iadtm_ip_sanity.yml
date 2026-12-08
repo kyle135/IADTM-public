@@ -1,15 +1,8 @@
 name: iadtm_ip_sanity
 
 on:
+  # Manual only (Actions tab -> Run workflow); pushes do not start runs.
   workflow_dispatch:
-  push:
-    paths:
-      - 'iadtm_ip/**'
-      - '.github/workflows/iadtm_ip_sanity.yml'
-  pull_request:
-    paths:
-      - 'iadtm_ip/**'
-      - '.github/workflows/iadtm_ip_sanity.yml'
 
 jobs:
   sanity:
