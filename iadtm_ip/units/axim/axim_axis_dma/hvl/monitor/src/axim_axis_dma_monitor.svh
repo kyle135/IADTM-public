@@ -56,15 +56,20 @@ class axim_axis_dma_monitor extends uvm_monitor;
     //-------------------------------------------------------------------------
     // monitor_dma_control — Detects DMA start commands on AXI-MM clock domain
     //
-    // When read_start pulses high (and DUT is not already busy), captures
-    // the DMA command parameters (addr, length) and sends to Predictor.
+    // A command is taken when read_busy rises: the DUT has accepted read_start,
+    // and the driver holds addr and length until the transfer is done. Testing
+    // read_start && !read_busy instead raced the driver, which raises read_start
+    // with a blocking assignment just after a clock edge: Verilator let the DUT
+    // take it at that same edge, so read_busy was already high 1 ns later and no
+    // command ever reached the Predictor.
     //-------------------------------------------------------------------------
     virtual task monitor_dma_control();
         axim_axis_dma_sequence_item cmd_item;
+        logic busy_q = 1'b0;
         forever begin
             @(posedge dma_intf.axim_clk);
             #1;
-            if (dma_intf.read_start && !dma_intf.read_busy) begin
+            if (dma_intf.read_busy === 1'b1 && busy_q !== 1'b1) begin
                 cmd_item = axim_axis_dma_sequence_item::type_id::create("cmd_item");
                 cmd_item.kind   = axim_axis_dma_sequence_item::DMA_CMD;
                 cmd_item.addr   = dma_intf.read_addr;
@@ -73,6 +78,7 @@ class axim_axis_dma_monitor extends uvm_monitor;
                     $sformatf("DMA CMD detected: addr=0x%08X length=%0d", cmd_item.addr, cmd_item.length), UVM_MEDIUM)
                 drv_ap.write(cmd_item);
             end
+            busy_q = dma_intf.read_busy;
         end
     endtask : monitor_dma_control
 

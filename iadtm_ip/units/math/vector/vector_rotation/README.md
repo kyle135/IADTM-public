@@ -5,7 +5,7 @@
 
 Rotates a vector by an angle by CORDIC rotation in circular coordinates: a wrapper on
 [`cordic`](../../fixed_point/cordic/README.md) with `MODE = "ROTATION"`,
-`COORD = "CIRCULAR"`. Any angle is accepted. Not yet simulated (`VER-058`).
+`COORD = "CIRCULAR"`. Any angle is accepted. The bench passes (11 checks, Verilator 5.052, 2026-12-07).
 
 - `o_x` $= K(x\cos\theta - y\sin\theta)$, `o_y` $= K(y\cos\theta + x\sin\theta)$,
   $K = 1.646760258$ (not removed: pre-scale by $1/K$ and keep $K\,\lvert v\rvert < 2^{D-1}$)

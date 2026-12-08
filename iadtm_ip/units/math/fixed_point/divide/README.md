@@ -65,7 +65,11 @@ with `TOP` defaulting to `"restoring"`, and ports `dividend`, `divisor`,
 `make verilator_all` builds `hvl/divide_tb.sv` (module `divide_sim_tb`, not UVM). It
 instantiates `divide` with each of the six named architectures and checks them
 against a reference task over 15 unsigned and 20 signed directed vectors and 500
-random vectors in each mode. `hvl/divide_sim_tb.sv` is an older copy of the same bench
+random vectors in each mode; all six pass 1,035 of 1,035 in Verilator 5.052 and Questa
+2021.1 (2026-12-07). The bench waits `#1` after each new vector: with `#0` Verilator
+checked before the dividers had settled and every output read 0 (1,034 failures per
+architecture, unnoticed because the make target did not recognise the bench's failure
+message; it now also prints `SIMULATION FAIL`). `hvl/divide_sim_tb.sv` is an older copy of the same bench
 (the same module name) that is not compiled, and the UVM component directories under
 `hvl/` are not built by any target.
 

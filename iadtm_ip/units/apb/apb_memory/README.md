@@ -243,6 +243,6 @@ are not built by any target.
 Run the directed APB test with `make verilator_all`. It checks full-word write/read,
 byte-strobe partial writes, read-modify-write merging, multiple addresses, that
 reset clears the APB control state while retaining the backing RAM contents, and (test 6,
-added 2026-12-07, not yet run, `VER-057`) that a write for another slave leaves the memory
+added 2026-12-07, passes) that a write for another slave leaves the memory
 unchanged. The UVM environment described above is not built by any make target; the
 directed `hvl/apb_memory_tb.sv` is the bench that runs.

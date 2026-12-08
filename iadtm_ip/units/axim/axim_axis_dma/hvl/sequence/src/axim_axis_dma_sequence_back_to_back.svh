@@ -23,8 +23,8 @@ for (int t = 0; t < 4; t++) begin
     assert(item.randomize() with {
         addr   == 32'(t * 64);      // Each burst 8 beats × 8 bytes = 64 byte offset
         length == 8'd7;             // 8 beats
-        foreach (mem_data[i]) mem_data[i] == {32'(t * 256 + i), 32'hA5A5_0000 + 32'(i)};
     }) else `uvm_error("SEQUENCE", $sformatf("Randomization failed for burst %0d", t))
+    foreach (item.mem_data[i]) item.mem_data[i] = {32'(t * 256 + i), 32'hA5A5_0000 + 32'(i)};
     finish_item(item);
 end
 
@@ -38,8 +38,8 @@ for (int t = 0; t < 3; t++) begin
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
         length == 8'd3;             // 4 beats
-        foreach (mem_data[i]) mem_data[i] == {32'(t * 1000 + i), 32'(t * 2000 + i)};
     }) else `uvm_error("SEQUENCE", $sformatf("Randomization failed for overwrite %0d", t))
+    foreach (item.mem_data[i]) item.mem_data[i] = {32'(t * 1000 + i), 32'(t * 2000 + i)};
     finish_item(item);
 end
 
@@ -55,8 +55,8 @@ begin
         assert(item.randomize() with {
             addr   == 32'h0000_1000;
             length == lengths[t];
-            foreach (mem_data[i]) mem_data[i] == {32'hBB00_0000 + 32'(t), 32'(i)};
         }) else `uvm_error("SEQUENCE", $sformatf("Randomization failed for varlen %0d", t))
+        foreach (item.mem_data[i]) item.mem_data[i] = {32'hBB00_0000 + 32'(t), 32'(i)};
         finish_item(item);
     end
 end

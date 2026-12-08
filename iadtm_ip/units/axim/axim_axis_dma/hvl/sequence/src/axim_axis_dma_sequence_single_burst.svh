@@ -24,8 +24,8 @@ begin
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
         length == 8'd3;     // 4 beats
-        foreach (mem_data[i]) mem_data[i] == {32'hDEAD_0000 + 32'(i), 32'hBEEF_0000 + 32'(i)};
     }) else `uvm_error("SEQUENCE", "Randomization failed for small burst")
+    foreach (item.mem_data[i]) item.mem_data[i] = {32'hDEAD_0000 + 32'(i), 32'hBEEF_0000 + 32'(i)};
     finish_item(item);
 end
 
@@ -39,8 +39,8 @@ begin
     assert(item.randomize() with {
         addr   == 32'h0000_0100;
         length == 8'd15;    // 16 beats
-        foreach (mem_data[i]) mem_data[i] == 64'hCAFE_BABE_0000_0000 + i;
     }) else `uvm_error("SEQUENCE", "Randomization failed for medium burst")
+    foreach (item.mem_data[i]) item.mem_data[i] = 64'hCAFE_BABE_0000_0000 + i;
     finish_item(item);
 end
 
@@ -54,8 +54,8 @@ begin
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
         length == 8'd255;   // 256 beats
-        foreach (mem_data[i]) mem_data[i] == {32'(i), 32'(~i)};
     }) else `uvm_error("SEQUENCE", "Randomization failed for full burst")
+    foreach (item.mem_data[i]) item.mem_data[i] = {32'(i), 32'(~i)};
     finish_item(item);
 end
 
@@ -69,9 +69,8 @@ begin
     assert(item.randomize() with {
         addr   == 32'h0000_0200;
         length == 8'd7;     // 8 beats
-        foreach (mem_data[i])
-            mem_data[i] == (i % 2 == 0) ? 64'hAAAA_AAAA_AAAA_AAAA : 64'h5555_5555_5555_5555;
     }) else `uvm_error("SEQUENCE", "Randomization failed for alternating pattern")
+    foreach (item.mem_data[i]) item.mem_data[i] = (i % 2 == 0) ? 64'hAAAA_AAAA_AAAA_AAAA : 64'h5555_5555_5555_5555;
     finish_item(item);
 end
 

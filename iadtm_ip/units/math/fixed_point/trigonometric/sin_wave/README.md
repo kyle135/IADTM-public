@@ -14,7 +14,7 @@ not symmetric) and the bench checked one point.
 ## Verification
 
 `hvl/sin_wave_tb.sv` checks all 16 points and prints `PASS sin_wave`
-(`make verilator_all`). Not yet simulated (`VER-052`).
+(`make verilator_all`); it passes (Verilator 5.052, 2026-12-07).
 
 ## Files
 

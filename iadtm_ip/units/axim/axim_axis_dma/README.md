@@ -256,6 +256,7 @@ The following issues were identified and corrected in the RTL:
 | 1 | `axim_axis_dma.sv` | `m_axim_read_addr` port declared as `[31:0]` (hardcoded) | Changed to `[AXA-1:0]` for proper parameterization |
 | 2 | `axim_axis_dma.sv` | `FIFO_Write_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
 | 3 | `axim_axis_dma.sv` | `FIFO_Read_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
+| 5 | `hvl/` (bench) | Under Verilator every beat failed ("No predicted item in queue", 1,157 errors) while Questa passed: Verilator ignores the size and `foreach` constraints on the item's dynamic `mem_data`, so nothing was preloaded and every beat read 0; and the monitor took a command on `read_start && !read_busy` 1 ns after the edge, which raced the driver's blocking `read_start`, so the Predictor never saw one | `mem_data` is no longer `rand`: `post_randomize()` sizes it to `length + 1` with random words, and the directed sequences write their patterns after `randomize()`. The monitor takes a command when `read_busy` rises (2026-12-07). Both simulators pass |
 | 4 | `axim_axis_dma.sv` | Every stream beat came out one beat late, the first as X (1,456 scoreboard errors, `VER-023`): `fifo_to_axis` needs a first-word-fall-through FIFO, data valid while not empty, but `fifo_asynchronous` registers its read data, which arrives the clock after the read enable | A read-ahead stage (`rd_held`, stream clock) keeps the next word in the FIFO's read register and reads again when nothing is held or the held word is consumed (2026-11-10). The UVM test also waits, up to 100 µs, for the 100 MHz stream side to drain before it ends. Questa: 1,461 beats, 0 failures |
 
 ---
@@ -315,7 +316,9 @@ FIFO was full (beats written into a full FIFO), could hang if the `RLAST` beat a
 while the FIFO was full, drove `ARSIZE` as 8 bytes for any width, and waited 8 clocks
 after each burst (`BUG-075`). This README listed the `RREADY` problem as an observation.
 The bench's slave keeps `ARREADY` high while idle and the FIFO is 8192 deep, so none of
-this showed. The fix has not yet been simulated here (`VER-056`).
+this showed. With the fix the bench passes in Verilator 5.052 (34 transfers, 1,531 beats) and
+Questa 2021.1 (34 transfers, 1,404 beats), `UVM_ERROR` 0 (2026-12-07); the beat counts differ
+because the random lengths do.
 
 ---
 

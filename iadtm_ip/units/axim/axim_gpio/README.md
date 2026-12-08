@@ -322,7 +322,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-T13 and T14 were added on 2026-12-07 and have not been run yet (`VER-056`).
+T13 and T14 were added on 2026-12-07 and pass (Verilator 5.052, 2026-12-07).
 A successful run prints `=== SUMMARY: 19 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 

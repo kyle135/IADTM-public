@@ -31,7 +31,7 @@ lost when the sink stalled. It also added two clocks of latency instead of one.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/axis_buffer.sv` | `axis_buffer` | **Complete** (rewritten 2026-12-07; not yet simulated, `VER-055`) |
+| `hdl/axis_buffer.sv` | `axis_buffer` | **Complete** (rewritten 2026-12-07) |
 
 ---
 
@@ -71,10 +71,14 @@ lost when the sink stalled. It also added two clocks of latency instead of one.
 
 T5 to T8 were added with the rewrite. By inspection the old design would hang at T5 and T6
 (its output never becomes valid while the sink holds ready low) and lose beats in T7.
-Not yet run (`VER-055`).
+The bench passes 35 of 35 in Verilator 5.052 and Questa 2021.1 (2026-12-07). T7's source,
+sink and checker work at the clock edge, as the DUT does: driving it through `send()` and the
+clocking block, the source and the DUT disagreed about which beats were taken once the sink
+changed `axis_out_ready` every clock, and the test hung. A timeout prints `[FAIL]`, so a hang
+fails the make target.
 
 ---
 
 ## Known Issues / TODO
 
-No unit-specific open item beyond running the bench (`VER-055`).
+None.

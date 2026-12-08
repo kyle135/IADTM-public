@@ -5,7 +5,7 @@
 
 Magnitude and phase of a vector by CORDIC vectoring in circular coordinates: a wrapper
 on [`cordic`](../../fixed_point/cordic/README.md) with `MODE = "VECTORING"`,
-`COORD = "CIRCULAR"`. Covers all four quadrants. Not yet simulated (`VER-058`).
+`COORD = "CIRCULAR"`. Covers all four quadrants. The bench passes (18 checks, Verilator 5.052, 2026-12-07).
 
 - `o_magnitude` $= K\sqrt{x^2 + y^2}$, $K = 1.646760258$ (not removed; keep
   $K\,\lvert v\rvert < 2^{D-1}$)

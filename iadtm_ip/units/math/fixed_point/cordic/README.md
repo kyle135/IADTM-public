@@ -9,8 +9,8 @@ CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical f
 
 | File | Module | Status |
 |---|---|---|
-| `hdl/cordic.sv` | `cordic` | Generalized iterative CORDIC: rotation or vectoring, circular, linear or hyperbolic (not yet simulated, `VER-058`) |
-| `hdl/cordic_function.sv` | `cordic_function` | sin/cos, magnitude/atan2, exp/sinh/cosh, ln, sqrt and divide on Q-format numbers, with range reduction and gain removal (not yet simulated, `VER-058`) |
+| `hdl/cordic.sv` | `cordic` | Generalized iterative CORDIC: rotation or vectoring, circular, linear or hyperbolic (`cordic_tb`: 658 checks pass, 2026-12-07) |
+| `hdl/cordic_function.sv` | `cordic_function` | sin/cos, magnitude/atan2, exp/sinh/cosh, ln, sqrt and divide on Q-format numbers, with range reduction and gain removal (`cordic_function_tb`: 916 checks pass, 2026-12-07) |
 | `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation, built from `add` and `shift_rotate` |
 | `hdl/cordic_rotate.sv` | `cordic_rotate` | Compatibility wrapper for `cordic_rotation` |
 | `hdl/cordic_stage.sv` | `cordic_stage` | Single circular CORDIC iteration primitive |
@@ -64,7 +64,7 @@ model of the RTL on the bench's points): x and y within about 6 LSB for rotation
 Q3.29) for inputs of at least $2^{13}$. Each shift truncates, so small inputs lose
 precision in z.
 
-`hvl/cordic_tb.sv` instantiates all six combinations and checks 1,000-odd results
+`hvl/cordic_tb.sv` instantiates all six combinations and checks 658 results
 against real-number math (T1-T6), plus latency, `o_busy`, start-while-busy and
 back-to-back starts (T7). `make verilator_all` runs it, `cordic_function_tb` and
 `cordic_rotation_tb`.
@@ -108,7 +108,7 @@ the value for every function, and atan2 within 1,540 BAM counts (0.00013°) for
 vectors of length 1.0 or more. tanh (sinh/cosh) needs a divide after `EXP` and is not
 included; a plain multiply is better done with `*`.
 
-`hvl/cordic_function_tb.sv` instantiates all six functions and makes 883 checks against
+`hvl/cordic_function_tb.sv` instantiates all six functions and makes 916 checks against
 real-number math, including saturation, the error cases and the handshake.
 
 ## `cordic_rotation`

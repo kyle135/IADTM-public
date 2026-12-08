@@ -57,7 +57,10 @@ module axis_buffer_tb;
     //-----------------------------------------------------------------------------------
     initial begin
         repeat(TIMEOUT_CYCLES) @(posedge axis_clk);
-        $display("[TIMEOUT] %0t ns", $realtime);
+        // [FAIL] so the make recipe sees a hang as a failure.
+        $display("[FAIL] TIMEOUT after %0d cycles at %0t ns", TIMEOUT_CYCLES, $realtime);
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count + 1);
+        $display("[TEST] FAILED");
         $finish;
     end
 
@@ -132,9 +135,32 @@ module axis_buffer_tb;
     // Stimulus
     //-----------------------------------------------------------------------------------
     reg [D-1:0] rd_val;
-    integer     t7_tx, t7_rx, t7_errors;
+    integer     t7_tx;
+    integer     t7_rx     = 0;
+    integer     t7_errors = 0;
+    reg         t7_on     = 1'b0;
     reg         t7_hold_valid = 1'b0;
     reg [D-1:0] t7_hold_data;
+
+    //-----------------------------------------------------------------------------------
+    // T7 monitor. It reads the DUT's outputs and axis_out_ready at the clock edge, as the
+    // DUT itself does (both are updated only by nonblocking assignments, so this block
+    // sees the values the handshake used). A beat is taken when out_valid and out_ready
+    // are both high at an edge; a stalled beat must hold its valid and data.
+    //-----------------------------------------------------------------------------------
+    always @(posedge axis_clk) begin
+        if (t7_on) begin
+            if (t7_hold_valid && !(axis_out_valid && axis_out_data == t7_hold_data))
+                t7_errors = t7_errors + 1;   // a stalled beat changed or vanished
+            t7_hold_valid = axis_out_valid && !axis_out_ready;
+            t7_hold_data  = axis_out_data;
+            if (axis_out_valid && axis_out_ready) begin
+                if (axis_out_data !== (32'h7000_0000 | t7_rx))
+                    t7_errors = t7_errors + 1;
+                t7_rx = t7_rx + 1;
+            end
+        end
+    end
 
     initial begin : STIMULUS
         $dumpfile("axis_buffer.vcd");
@@ -247,32 +273,43 @@ module axis_buffer_tb;
         // T7: Random gaps and back-pressure, in-order scoreboard
         // ------------------------------------------------------------------
         $display("--- T7: Random traffic ---");
-        t7_errors = 0;
-        t7_rx     = 0;
+        t7_errors     = 0;
+        t7_rx         = 0;
+        t7_hold_valid = 1'b0;
+        t7_on         = 1'b1;
         fork
             begin : T7_SOURCE
-                for (t7_tx = 0; t7_tx < 600; t7_tx = t7_tx + 1) begin
-                    while ($urandom_range(0, 3) == 0) @(cb);   // random gaps
-                    send(32'h7000_0000 | t7_tx);
+                // Edge-driven, like the sink and the monitor: at each rising edge decide
+                // from the values the DUT used whether the offered beat was taken, then
+                // offer the next one (or a random gap) with nonblocking assignments.
+                // send() decides from cb.axis_in_ready, which depends combinationally on
+                // axis_out_ready; with the sink changing that every clock, the two did
+                // not agree and beats were counted as sent that the DUT never took.
+                t7_tx = 0;
+                while (t7_tx < 600) begin
+                    @(posedge axis_clk);
+                    if (axis_in_valid && axis_in_ready)
+                        t7_tx = t7_tx + 1;
+                    if (!axis_in_valid || axis_in_ready) begin
+                        if (t7_tx < 600 && $urandom_range(0, 3) != 0) begin
+                            axis_in_valid <= 1'b1;
+                            axis_in_data  <= 32'h7000_0000 | t7_tx;
+                        end else begin
+                            axis_in_valid <= 1'b0;
+                            axis_in_data  <= {D{1'b0}};
+                        end
+                    end
                 end
             end
             begin : T7_SINK
+                // Random back-pressure, changed only just after a clock edge.
                 while (t7_rx < 600) begin
                     axis_out_ready <= ($urandom_range(0, 2) != 0);
-                    @(cb);
-                    if (t7_hold_valid && !(cb.axis_out_valid && cb.axis_out_data == t7_hold_data)) begin
-                        t7_errors = t7_errors + 1;   // a stalled beat changed or vanished
-                    end
-                    t7_hold_valid = cb.axis_out_valid && !axis_out_ready;
-                    t7_hold_data  = cb.axis_out_data;
-                    if (cb.axis_out_valid && axis_out_ready) begin
-                        if (cb.axis_out_data !== (32'h7000_0000 | t7_rx))
-                            t7_errors = t7_errors + 1;
-                        t7_rx = t7_rx + 1;
-                    end
+                    @(posedge axis_clk);
                 end
             end
         join
+        t7_on = 1'b0;
         check_eq("T7_errors", t7_errors, 32'h0);
         check_eq("T7_beats",  t7_rx, 32'd600);
         axis_out_ready = 1'b1;

@@ -37,8 +37,8 @@ cd iadtm_ip/units/math/fixed_point/square_root
 make verilator_all
 ```
 
-The rewritten core and bench have not yet been simulated (`VER-052`); the algorithm
-was checked in Python for every input up to 16 bits and random 31- to 33-bit inputs.
+The rewritten core passes its bench (Verilator 5.052, 2026-12-07); the algorithm
+was also checked in Python for every input up to 16 bits and random 31- to 33-bit inputs.
 
 ## Files
 

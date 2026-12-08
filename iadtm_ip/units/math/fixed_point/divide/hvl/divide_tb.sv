@@ -246,6 +246,7 @@ module divide_sim_tb;
             $display("\n✅ All tests PASSED!");
         end else begin
             $display("\n❌ Some tests FAILED!");
+            $display("SIMULATION FAIL");   // the make recipe looks for this marker
         end
         $finish;
     end
@@ -344,7 +345,9 @@ module divide_sim_tb;
         signed_unsigned = su;
         total_vectors++;
 
-        #0;  // Let combinational logic settle
+        // Let the six combinational dividers settle. #0 is not enough: Verilator
+        // resumes this task before re-evaluating the DUTs, so every output read as 0.
+        #1;
 
         // Compute expected values
         compute_expected(dvd, dvs, su, q_exp, r_exp);
