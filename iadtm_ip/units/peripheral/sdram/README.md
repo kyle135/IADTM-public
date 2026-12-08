@@ -19,7 +19,14 @@ initialization, periodic AUTO REFRESH, and READ/WRITE with auto-precharge.
 | `hdl/sdram_256m16_controller.sv` | 256 Mbit (32 MB), A[12:0], 9 column bits | 24 bits | `BURST_LEN` 1, 2, 4, 8; `READ_BURSTS` 1, 2, 4 | `SD_256M16` |
 | `hdl/sdram_512m16_controller.sv` | 512 Mbit (64 MB), A[12:0], 10 column bits (TANG SDRAM V1.1 dual-die, A9 = die select) | 25 bits | `BURST_LEN` 1, 2, 4, 8; `READ_BURSTS` 1, 2, 4 | `SD_512M16` |
 
-`sdram_hy57v641620_controller` is a minimal engine with no burst ports. The 256m16 and
+`sdram_hy57v641620_controller` is a minimal engine with no burst ports. Its mode register
+sets burst length 1 and `CAS_LATENCY` (2 or 3), and every command gap (tRP, tRC, tRCD,
+tRAS, tWR + tRP, tMRD) is worked out from `CLK_HZ` and the `T_*_NS` / `T_WR_CYC`
+parameters, whose defaults (20, 20, 70, 49 ns; 2 clocks) are conservative for the
+HY57V641620 family. Read data is captured `CAS_LATENCY` clocks after the READ is on the
+pins, plus `RD_CAP_CYC` (default 0) for boards whose clock forwarding or flight time
+delays it; `o_sd_clk` is `i_clk`, so above about 50 MHz forward a phase-shifted clock and
+set `RD_CAP_CYC`. The 256m16 and
 512m16 engines share one FSM and differ only in `COL_BITS` and the address width, so
 change them together. They add `i_cmd_len`, `o_wr_beat` and the `o_rd_valid` /
 `o_rd_beat` / `o_rd_data` beat stream for bursts (see the `sdram_256m16_controller.sv`
@@ -38,9 +45,13 @@ after the TANG SDRAM V1.1 header pins.
 
 ## Verification
 
-- `hvl/sdram_hy57v641620_controller_tb.sv`: directed bench for the HY57V641620 engine
-  against a functional SDRAM model (init, word write/read on two banks, byte mask).
-  `make verilator_all` (7 checks).
+- `hvl/sdram_hy57v641620_controller_tb.sv`: the HY57V641620 engine in two configurations
+  (CAS 2 with one-clock timings; CAS 3, `RD_CAP_CYC` 1 and multi-clock tRCD/tRP/tRC/tRAS),
+  each against a strict SDRAM model that checks the mode word, writes every burst beat the
+  mode asks for, drives read data for only the CAS-latency clock, and checks the command
+  gaps. Tests: init, word write/read on two banks, byte mask, the next column left alone,
+  ready/idle, and 400 random operations against a reference memory. `make verilator_all`
+  (24 checks; not yet run, `VER-065`).
 - 256m16 and 512m16 engines: a WRITE/READ round trip through each in the `apb_sdram` unit
   bench (`make verilator_all` in `units/apb/apb_sdram`). The full checks run in the
   [GX150 board benches](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)
