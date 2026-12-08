@@ -237,3 +237,7 @@ writer puts each bit on MOSI while SCK is low, giving 100 ns of setup and
   - The first run was dim with Digilent's master current setting (7/16). That
     led to the SW6–SW3 brightness control, which defaults to 16/16, and it
     looked right after that.
+
+## Simulation
+
+`hvl/oledrgb_demo_tb.sv` (`make verilator_all`, passes in Verilator 5.48) runs the demo at `CLK_HZ` 1 MHz against an SSD1331 SPI model: the power-up order and delays (PMODEN, RES#, VCCEN, display on), the 44 init bytes, SPI rules (SCLK idle low, MOSI stable at the rising edge, D/C stable through a byte, CS# high between frames), all four patterns frame by frame, the master current byte, the SW7 SCLK speed, the BTN0 power-down and the power-up after it, and the LEDs.

@@ -230,3 +230,7 @@ make xilinx_program    # load it over the J17 USB-JTAG port
   The bench is not checked in.
 - Not tested on hardware on the Basys 2. Hardware Verified on the ZedBoard
   (2026-12-04; see [ZedBoard](#zedboard)).
+
+## Simulation
+
+`hvl/kypd_demo_tb.sv` (`make verilator_all`, passes in Verilator 5.48) checks all 16 keys with their printed labels on LED[3:0] and the 7-segment (last four keys, decimal point while held), LED[7] while a key is held, two keys at once (LED[6], nothing typed), a press shorter than the debounce, BTN0 clearing the entry and a held key typing once.

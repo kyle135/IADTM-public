@@ -108,4 +108,4 @@ end of the ladder is the MSB, so check it on the board:
 
 ## Verification
 
-None yet: no simulation bench (`NO_HVL.md`), not synthesised, not run on the board.
+`hvl/vga_pmod_zedboard_tb.sv` (`make verilator_all`, passes in Verilator 5.48) measures the 640x480 timing from HS and VS alone (800 x 525, HS 96 clocks, VS 2 lines, active window 144 clocks and 35 lines after the sync edges), checks all four patterns and the eight solid colours pixel for pixel, that the Pmod pins equal the VGA pins and that SW5 reverses only the Pmod bits, the LEDs and BTNC. Not yet synthesised or run on the board.

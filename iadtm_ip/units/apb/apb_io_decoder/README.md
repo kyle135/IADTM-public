@@ -59,12 +59,8 @@ Each downstream peripheral is instantiated with `O=1`/`I=0` and receives its
 
 ## Verification
 
-No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
+`hvl/apb_io_decoder_tb.sv` checks the decode of each window, unmapped accesses (PREADY high, PSLVERR only while selected), the response mux and the forwarded signals with the region base removed (`make verilator_all`, passes in Verilator 5.48).
 
-- T1: Address decode — accesses inside each region assert exactly one `s*_psel` and no others.
-- T2: Unmapped access — an address outside all three windows deasserts every `s*_psel`, returns `o_pready=1`, and asserts `o_pslverr` only while `i_psel` is asserted.
-- T3: Response mux — `o_prdata`/`o_pready`/`o_pslverr` reflect the selected slave's outputs; a non-selected slave's outputs never leak through.
-- T4: Forwarding — `o_pwdata`/`o_pwrite`/`o_pstrb`/`o_pprot`/`o_penable` match the master inputs bit-for-bit, and `o_paddr` is the address minus the selected region's base (the raw address when none is selected).
 
 ## Revision History
 

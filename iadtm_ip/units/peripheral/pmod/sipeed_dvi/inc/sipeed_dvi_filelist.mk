@@ -24,3 +24,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(SIPEED_DVI_TMDS_HDL)/dvi_tx.sv \
 	$(SIPEED_DVI_VGA_HDL)/vga_syn_counters.sv \
 	$(SIPEED_DVI_HDL_DIRECTORY)/dvi_zedboard.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files (Spartan-3E primitive models for simulation, then the bench)
+ALL_VERILOG_HVL_FILES += \
+	$(abspath $(SIPEED_DVI_DIRECTORY)/hvl)/dvi_demo_prims.sv \
+	$(abspath $(SIPEED_DVI_DIRECTORY)/hvl)/dvi_demo_tb.sv

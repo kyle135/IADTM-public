@@ -20,3 +20,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(SIPEED_SD_READER_SHARED_HDL)/spi_byte.v \
 	$(abspath $(SIPEED_SD_READER_DIRECTORY)/../sipeed_dtx2/hdl)/dtx2_mux.sv \
 	$(SIPEED_SD_READER_HDL_DIRECTORY)/sd_zedboard.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(abspath $(SIPEED_SD_READER_DIRECTORY)/../iCESugar_sd_reader/hvl)/sd_card_model.sv \
+	$(abspath $(SIPEED_SD_READER_DIRECTORY)/hvl)/sd_zedboard_tb.sv

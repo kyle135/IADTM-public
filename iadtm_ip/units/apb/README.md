@@ -81,7 +81,9 @@ apb/
 | `apb_spi` | Registers plus single-lane and quad reads of `spi_nor_model` (48 checks) |
 | `apb_uart` | Directed (18 checks) and UVM |
 | `apb_vga` | Directed (14 checks) |
-| `apb_bist_sequencer`, `apb_io_decoder`, `apb_seven_segment` | None (`VER-042`) |
+| `apb_bist_sequencer` | Against a behavioural UART and I2C responder, runs R1-R4 |
+| `apb_io_decoder` | Window decode, unmapped accesses, response mux, forwarding |
+| `apb_seven_segment` | Registers, digit slots, PSLVERR, deselected writes |
 | `ahb_to_apb_bridge` | None of its own; exercised inside `mips32_1x1` on the ML505 |
 
 ---

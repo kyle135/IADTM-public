@@ -1,6 +1,6 @@
 name: unit_bench_gate
 
-# Runs `make verilator_all` in the units whose benches were added for VER-042, one
+# Runs `make verilator_all` in the units and board whose benches were added for VER-042, one
 # job per unit. Run it by hand; benches are normally run locally with the same make target.
 on:
   # Manual only (Actions tab -> Run workflow); pushes do not start runs.
@@ -23,6 +23,16 @@ jobs:
           - iadtm_ip/units/peripheral/pmod/digilent_oledrgb
           - iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen
           - iadtm_ip/units/peripheral/pmod/digilent_kypd
+          - iadtm_ip/units/peripheral/pmod/digilent_sd
+          - iadtm_ip/units/peripheral/pmod/iCESugar_led8
+          - iadtm_ip/units/peripheral/pmod/iCESugar_sd_reader
+          - iadtm_ip/units/peripheral/pmod/iCESugar_vga
+          - iadtm_ip/units/peripheral/pmod/sipeed_btn4
+          - iadtm_ip/units/peripheral/pmod/sipeed_dtx2
+          - iadtm_ip/units/peripheral/pmod/sipeed_dvi
+          - iadtm_ip/units/peripheral/pmod/sipeed_led8
+          - iadtm_ip/units/peripheral/pmod/sipeed_sd_reader
+          - iadtm_fpga/xilinx/basys2_xc3s100e
     steps:
       - name: Checkout
         uses: actions/checkout@v4

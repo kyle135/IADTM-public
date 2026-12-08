@@ -284,3 +284,7 @@ cmd <= 48'h51_0000_0000_01;   // 0x51 = CMD17, then address, then CRC
   as a version 1 card (the timeout value 0xFF has the "illegal command" bit
   set), so it fails at step 3 and shows `Err3` instead of `Err2`.
 - The design has not been simulated or tested on hardware.
+
+## Simulation
+
+`hvl/sd_reader_tb.sv` (`make verilator_all`, passes in Verilator 5.48) runs six cards side by side against `hvl/sd_card_model.sv`: SDHC v2, SDSC v2 and v1 cards read block 0; no card, a data error token and a wrong CMD8 echo end in Err1, Err6 and Err2. For each it checks the 74 power-up clocks, the CMD0/CMD8 CRC7s, ACMD41 after CMD55 with HCS only for v2 cards, CMD17 of block 0, no write command, SCLK <= 400 kHz, the command order, the LEDs and the display.

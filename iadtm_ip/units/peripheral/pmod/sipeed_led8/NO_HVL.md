@@ -1,5 +1,5 @@
-# No HVL
+# No HVL in This Unit
 
-This unit currently has no HVL testbench directory.
-
-Status is intentional for now and tracked by the unit-contract checker.
+This unit reuses the bench in [`../iCESugar_led8/hvl`](../iCESugar_led8/hvl)
+(`led8_demo_tb.sv`), since it builds the same RTL; its file list points there, so
+`make verilator_all` here runs that bench.

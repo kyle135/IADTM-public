@@ -69,7 +69,7 @@ at 100 MHz (setup slack 3.9 ns, hold 0.19 ns).
 
 ## Verification
 
-No simulation bench (`NO_HVL.md`).
+`hvl/btn4_zedboard_tb.sv` (`make verilator_all`, passes in Verilator 5.48) scans a modelled key matrix: idle with a line grounded from reset, a matrix key, a single-line key, two keys at once (the lowest pair is shown), a press shorter than `STABLE_SCANS`, the BTNL/BTNR holds and BTNC.
 
 **Hardware Verified (🔌), 2026-12-04** on the ZedBoard (XC7Z020-1CLG484C), module
 in JB: each of the four keys shows as a single-line key, on **JB10, JB9, JB2 and

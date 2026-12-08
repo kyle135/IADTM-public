@@ -173,3 +173,7 @@ The same design reads a Digilent PmodSD in JC. That module has its own unit,
   reported as Err3 instead of Err2.
 - There used to be a Basys 2 build of this unit (jumper wires to JD, wired by
   the silkscreen labels). It was never tested and was removed on 2026-12-04.
+
+## Simulation
+
+`hvl/sd_zedboard_tb.sv` (`make verilator_all`, passes in Verilator 5.48; `digilent_sd` runs the same bench) puts the card model from `../iCESugar_sd_reader/hvl` on JC8/JC3/JC9/JC2 with JC10 held low: the search excludes JC10, finds the card, shows its pins on BTNR/BTNL, and BTNU reads block 0 through them; with nothing connected the search shows "no" and BTNU restarts it.

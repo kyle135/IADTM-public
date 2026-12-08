@@ -279,3 +279,7 @@ colour bars and all four patterns were correct.
   The bench is not checked in.
 - The Basys 2 design has not been tested on hardware. The ZedBoard top has
   (see [ZedBoard](#zedboard-hardware-verified)).
+
+## Simulation
+
+`hvl/dvi_demo_tb.sv` (`make verilator_all`, passes in Verilator 5.48) runs `dvi_demo` with behavioural Spartan-3E primitives (`hvl/dvi_demo_prims.sv`: DCM_SP, BUFG, ODDR2) and a DVI receiver model that decodes the TMDS pairs: complementary pairs, the clock channel, DC balance within each data period, 800 x 525 timing with 640 x 480 active, and all four patterns pixel for pixel.

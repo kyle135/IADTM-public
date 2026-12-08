@@ -209,3 +209,7 @@ Output voltage for a 12-bit code `D`:
 
   The bench is not checked in.
 - The design has not been tested on hardware.
+
+## Simulation
+
+`hvl/da4_wavegen_tb.sv` (`make verilator_all`, passes in Verilator 5.48) checks the 10 ms start-up silence, the reset, reference and clear-code words, channels A..H in turn 160 clocks apart, the staircase and DC codes, the BTN1/BTN2 levels, the four shapes with E..H inverted, and BTN0 re-initialisation. It found that BTN0 pressed during a channel word skipped the reset word; fixed 2026-12-08 (the request is applied at the slot boundary).

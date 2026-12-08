@@ -42,7 +42,7 @@ real pass/fail signal.
 
 - Get the actual DS080/UG080 register map to independently confirm the two
   EDK sources used above.
-- No HVL testbench yet (see `NO_HVL.md`).
+- Bench: `hvl/sysace_mpu_controller_tb.sv` (`make verilator_all`, passes in Verilator 5.48): MPU bus timing against a SystemACE model, and the BIST with four card states.
 - No golden-data check on the sector-read path (the BIST drains
   `DATABUFFER_WORDS` words and discards them - it has no known-good CF card
   contents to compare against).

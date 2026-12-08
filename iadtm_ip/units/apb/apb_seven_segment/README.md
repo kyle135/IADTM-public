@@ -58,13 +58,8 @@ not blank) with the decimal points off.
 
 ## Verification
 
-No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
+`hvl/apb_seven_segment_tb.sv` checks reset values, `VALUE` and `DP` writes and read-back, the four digit slots on `dig`/`seg`, PSLVERR on an undefined address and that a deselected access changes nothing (`make verilator_all`, `CLK_HZ` 4,000 and `REFRESH_HZ` 100; passes in Verilator 5.48).
 
-- T1: Reset — `VALUE`/`DP` registers read back `0`; `dig`/`seg` settle to inactive values.
-- T2: Write/read `VALUE` — write `16'hCAFE`, read back, verify `seg`/`dig` reflect it across all four digit slots.
-- T3: Write/read `DP` — write each decimal-point bit, verify `seg[7]` follows the active digit slot.
-- T4: Address decode — access to an undefined address asserts `o_pslverr`.
-- T5: Deselected — `i_pselx[I] == 0` never modifies the registers even with `i_pwrite`/`i_penable` asserted.
 
 ## Revision History
 

@@ -38,7 +38,7 @@ addresses), so each address line is high on its own once; it replaced a
 
 ## Known Issues / TODO
 
-- No HVL testbench yet (see `NO_HVL.md`).
-- No HVL testbench of its own; checked in a full-chip ML505 simulation against
+- Bench: `hvl/zbt_sram_controller_tb.sv` (`make verilator_all`, passes in Verilator 5.48) runs the controller against a pipelined ZBT model at read/write latencies (1,1) to (4,4), checking every read's data and latency, the control decode and bus contention, and `sram_walking_bist` with a clean SRAM, data bit 20 stuck at 0 (pattern phase fails) and address bit 3 open (walk phase fails).
+- Also checked in a full-chip ML505 simulation against
   a pipelined ZBT model (`zbt_sram_controller` and `sram_walking_bist` pass
   with 0 protocol violations; the previous zero-latency controller had 140).

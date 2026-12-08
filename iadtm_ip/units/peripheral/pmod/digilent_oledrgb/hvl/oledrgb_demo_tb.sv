@@ -1,23 +1,27 @@
 //---------------------------------------------------------------------------------------
-//  File:        oledrgb_demo_tb.sv
-//  Module:      oledrgb_demo_tb
-//  Description: Self-checking bench for oledrgb_demo driving a Pmod OLEDrgb (SSD1331).
-//               The demo runs with CLK_HZ = 1 MHz so 1 ms = 1,000 clocks. An SSD1331
-//               SPI model captures every byte (MSB first, sampled on SCK rising, D/C
-//               read with the byte) and rebuilds each 96 x 64 RGB565 frame.
-//                T1 power-up order and delays: PMODEN, 20 ms, RES# low >= 1 ms, 2 ms,
-//                   init with VCCEN low, >= 5 ms, VCCEN, >= 25 ms, display on, >= 100 ms;
-//                T2 the init command bytes, then display-on, then the frame window;
-//                T3 SPI: SCK idle low, MOSI never changes on a rising SCK edge, D/C stable
-//                   through a byte, no partial bytes, CS# high between frames;
-//                T4 pattern 0: colour bars and the grey ramp, pixel for pixel;
-//                T5 pattern 1: red ramp across, green ramp down, blue constant per frame;
-//                T6 pattern 2: 8 x 8 checkerboard that moves one pixel per frame;
-//                T7 pattern 3: one 12 x 12 box of one colour that moves, and SW2 freezes it;
-//                T8 SW[6:3] sets the master current byte; SW7 slows SCK from 10 to 40 clocks;
-//                T9 BTN0: display off, VCCEN drops, 400 ms later PMODEN drops, stays off
-//                   while held, and a full power-up follows the release;
-//                T10 LEDs show PMODEN, RES#, VCCEN and streaming.
+// Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
+//              SPDX-License-Identifier: CERN-OHL-P-2.0
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// File:        oledrgb_demo_tb.sv
+// Module:      oledrgb_demo_tb
+// Description: Self-checking bench for oledrgb_demo driving a Pmod OLEDrgb (SSD1331).
+//              The demo runs with CLK_HZ = 1 MHz so 1 ms = 1,000 clocks. An SSD1331
+//              SPI model captures every byte (MSB first, sampled on SCK rising, D/C
+//              read with the byte) and rebuilds each 96 x 64 RGB565 frame.
+//               T1 power-up order and delays: PMODEN, 20 ms, RES# low >= 1 ms, 2 ms,
+//                  init with VCCEN low, >= 5 ms, VCCEN, >= 25 ms, display on, >= 100 ms;
+//               T2 the init command bytes, then display-on, then the frame window;
+//               T3 SPI: SCK idle low, MOSI never changes on a rising SCK edge, D/C stable
+//                  through a byte, no partial bytes, CS# high between frames;
+//               T4 pattern 0: colour bars and the grey ramp, pixel for pixel;
+//               T5 pattern 1: red ramp across, green ramp down, blue constant per frame;
+//               T6 pattern 2: 8 x 8 checkerboard that moves one pixel per frame;
+//               T7 pattern 3: one 12 x 12 box of one colour that moves, and SW2 freezes it;
+//               T8 SW[6:3] sets the master current byte; SW7 slows SCK from 10 to 40 clocks;
+//               T9 BTN0: display off, VCCEN drops, 400 ms later PMODEN drops, stays off
+//                  while held, and a full power-up follows the release;
+//               T10 LEDs show PMODEN, RES#, VCCEN and streaming.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none

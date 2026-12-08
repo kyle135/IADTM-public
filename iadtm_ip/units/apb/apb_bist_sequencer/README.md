@@ -24,6 +24,6 @@ reset) and `o_done` goes high once the program finishes.
 
 ## Known Issues / TODO
 
-- No HVL testbench yet (see `NO_HVL.md`; `VER-042`).
+`hvl/apb_bist_sequencer_tb.sv` runs the sequencer against a behavioural UART and I2C responder and checks runs R1 to R4 (`make verilator_all`, passes in Verilator 5.48). It found that `S_TXN_ACCESS` sampled PREADY in the setup cycle, so no access phase was ever driven; fixed 2026-12-08.
 - The I2C phase assumes a single, always-ACKing EEPROM at `EEPROM_DEV_ADDR`;
   it does not retry on arbitration loss.

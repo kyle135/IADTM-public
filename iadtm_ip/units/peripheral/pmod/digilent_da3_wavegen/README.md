@@ -215,3 +215,7 @@ at the output within 4 µs. For example, `16'h4000` gives about 0.625 V.
   BitGen, with the UCF) placed and routed it in 104 of 960 slices and 1 of 4 block RAMs (the sine table), with
   a worst path of 6.7 ns against the 20 ns clock constraint.
 - The design has not been simulated or tested on hardware.
+
+## Simulation
+
+`hvl/da3_wavegen_tb.sv` (`make verilator_all`, passes in Verilator 5.48) checks the DAC framing (16 SCLK rises, SCLK idle low, LDAC# low, a frame every 200 clocks), the BTN1/BTN2 levels, the sawtooth and triangle step sizes, the square levels, the sine range and the LEDs.

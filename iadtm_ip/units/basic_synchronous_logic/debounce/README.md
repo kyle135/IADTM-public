@@ -16,4 +16,4 @@ input (push-button, switch, etc.).
 
 ## Known Issues / TODO
 
-- No HVL testbench yet (see `NO_HVL.md`).
+- Bench: `hvl/debounce_tb.sv` (`make verilator_all`, passes in Verilator 5.48).

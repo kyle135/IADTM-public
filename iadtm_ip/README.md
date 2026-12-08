@@ -50,13 +50,13 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 ### APB
 
 * ✅ [apb](units/apb/README.md) — 🔌 `ahb_to_apb_bridge` (in `units/apb/hdl`) only, inside a hardware-verified image: it carries `mips32_1x1`'s accesses to the character LCD on the ML505 (2026-11-25). The ML505's `apb_uart`, `apb_i2c` and `apb_ps2_controller` are built in but untested on the board
-  * 🔧 [apb_bist_sequencer](units/apb/apb_bist_sequencer/README.md) — **Behavioral**; free-running APB master that runs a fixed UART-loopback and I2C-EEPROM self-test for CPU-less boards. No bench (`VER-042`); retired from the ML505, whose CPU is now the bus master, and never run on hardware
+  * 🔧 [apb_bist_sequencer](units/apb/apb_bist_sequencer/README.md) — **Behavioral**; free-running APB master that runs a fixed UART-loopback and I2C-EEPROM self-test for CPU-less boards. Its bench `apb_bist_sequencer_tb` passes in Verilator (2026-12-08); retired from the ML505, whose CPU is now the bus master, and never run on hardware
   * ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
-  * 🔧 [apb_io_decoder](units/apb/apb_io_decoder/README.md) — **Behavioral**; combinational APB decoder and response mux for the seven-segment, PS/2 and VGA slaves, used by the Basys 2 top. No bench (`VER-042`)
+  * 🔧 [apb_io_decoder](units/apb/apb_io_decoder/README.md) — **Behavioral**; combinational APB decoder and response mux for the seven-segment, PS/2 and VGA slaves, used by the Basys 2 top. Bench passes in Verilator (2026-12-08)
   * ✅ [apb_memory](units/apb/apb_memory/README.md) — acts only on its own select bit; it answered every slave's access phase (`BUG-077`, passes in Verilator 5.052, 2026-12-08, test 6 included; changed 2026-12-07)
   * ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
   * ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)
-  * 🔧 [apb_seven_segment](units/apb/apb_seven_segment/README.md) — **Behavioral**; APB register wrapper around `display/seven_segment`, used by the Basys 2 top. No bench (`VER-042`)
+  * 🔧 [apb_seven_segment](units/apb/apb_seven_segment/README.md) — **Behavioral**; APB register wrapper around `display/seven_segment`, used by the Basys 2 top. Bench passes in Verilator (2026-12-08)
   * ✅ [apb_spi](units/apb/apb_spi/README.md)
   * ✅ [apb_uart](units/apb/apb_uart/README.md)
   * ✅ [apb_vga](units/apb/apb_vga/README.md)
@@ -103,7 +103,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 * ✅ basic_synchronous_logic
   * ✅ [clock_divider](units/basic_synchronous_logic/clock_divider/README.md)
   * ✅ [counter](units/basic_synchronous_logic/counter/README.md) — bench passes (2026-11-24, `VER-023`)
-  * 🔧🔌 [debounce](units/basic_synchronous_logic/debounce/README.md) — 🔌 inside hardware-verified images: the ML505's buttons and the ZedBoard board shell's buttons (SNES pad 1, 2026-12-04). **Behavioral**; synchronizer plus saturating-counter filter for one board input, used for the ML505's buttons. No bench (`VER-042`)
+  * 🔧🔌 [debounce](units/basic_synchronous_logic/debounce/README.md) — 🔌 inside hardware-verified images: the ML505's buttons and the ZedBoard board shell's buttons (SNES pad 1, 2026-12-04). **Behavioral**; synchronizer plus saturating-counter filter for one board input, used for the ML505's buttons. Bench passes in Verilator (2026-12-08)
   * ✅ [dff](units/basic_synchronous_logic/dff/README.md)
   * ✅ [edge_detect](units/basic_synchronous_logic/edge_detect/README.md) — bench passes (2026-11-24, `VER-023`)
   * ✅ [even_counter](units/basic_synchronous_logic/even_counter/README.md)
@@ -229,7 +229,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [ecc_memory](units/memory/ecc_memory/README.md)
   * ✅🔌 [simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md) — 🔌 inside a hardware-verified image: work RAM and cartridge ROM in `tg16` on the ZedBoard (2026-12-04)
   * ✅🔌 [true_dual_port_memory](units/memory/true_dual_port_memory/README.md) — 🔌 inside a hardware-verified image: VRAM and palette RAM in `tg16` on the ZedBoard (2026-12-04)
-  * ✅🔌 [zbt_sram_controller](units/memory/zbt_sram_controller/README.md) — **Hardware Verified** on the ML505 (2026-11-25): random-access ZBT/NoBL SRAM controller and `sram_walking_bist`, passing at 25 MHz. No simulation bench (`VER-042`)
+  * ✅🔌 [zbt_sram_controller](units/memory/zbt_sram_controller/README.md) — **Hardware Verified** on the ML505 (2026-11-25): random-access ZBT/NoBL SRAM controller and `sram_walking_bist`, passing at 25 MHz. Bench `zbt_sram_controller_tb` passes in Verilator (2026-12-08)
 
 ### Peripheral / Wishbone
 
@@ -239,7 +239,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [sdram](units/peripheral/sdram/README.md)
   * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware; the pinout has not been metered and no board instantiates it (`HW-033`)
   * ✅ [spi](units/peripheral/spi/README.md)
-  * 🔧 [sysace](units/peripheral/sysace/README.md) — **Behavioral**; async MPU bus master and a detection/read BIST for the Xilinx SystemACE CompactFlash controller, register map cross-derived from Xilinx EDK 14.7 sources. Built into the ML505 image; Gate 5 not yet checked on the board. No bench (`VER-042`)
+  * 🔧 [sysace](units/peripheral/sysace/README.md) — **Behavioral**; async MPU bus master and a detection/read BIST for the Xilinx SystemACE CompactFlash controller, register map cross-derived from Xilinx EDK 14.7 sources. Built into the ML505 image; Gate 5 not yet checked on the board. Bench `sysace_mpu_controller_tb` passes in Verilator (2026-12-08)
   * ✅ [uart](units/peripheral/uart/README.md)
   * 🚧 [omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) — OMDAZZ VGA (RGB565 ladder) & microSD module on the RZRD EP4CE6 through the OMDAZZ adapter: header map and JTAG pin-coupling scan; green and one 5-bit channel measured, the rest of the mapping open (`BUG-053`)
   * ✅ [pmod](units/peripheral/pmod/CATEGORY.md) — Demos for add-on Pmod modules on the Basys 2 (XC3S100E, ISE 14.7) and the ZedBoard (Zynq-7000, Vivado 2024.2). Basys 2 units are **Timing Closed** with ISE 14.7 against their UCF (full flow rebuilt 2026-11-15) unless marked otherwise; `digilent_sd`, `sipeed_btn4`, `sipeed_sd_reader`, `iCESugar_ethernet`, `iCESugar_vga` and `iCESugar_usbhost` are ZedBoard-only, and `digilent_kypd` and `sipeed_dtx2` run on both.

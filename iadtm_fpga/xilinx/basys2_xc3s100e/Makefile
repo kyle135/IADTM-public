@@ -171,3 +171,12 @@ $(addsuffix -program,$(TARGETS)):
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+#----------------------------------------------------------------------------------------
+# Verilator smoke benches (hvl/): `make verilator_all` builds and runs one bench per
+# target, using the verilator_* rules from iadtm_ip/inc/tools.mk.
+SHELL             := /bin/bash
+TOPS              := blink_top seg7_top
+VERILOG_HDL_FILES := $(BLINK_SOURCES) $(SEG7_SOURCES)
+VERILOG_HVL_FILES := $(BOARD_ROOT)/hvl/blink_top_tb.sv $(BOARD_ROOT)/hvl/seg7_top_tb.sv
+VERILOG_INCLUDE   := $(BOARD_ROOT)/hvl

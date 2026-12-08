@@ -21,7 +21,7 @@ order by itself, so the same design reads both modules. Only the constraints fil
 |---|---|
 | `syn/sd_zedboard_pmodsd.xdc` | ZedBoard pins: GCLK, buttons, switches, LEDs, DTx2 on JA, the PmodSD on JC (pull-ups on) |
 | `inc/digilent_sd_filelist.mk`, `Makefile` | Build entry point: `make xilinx_bit`, `make xilinx_program`. The file list points at `../sipeed_sd_reader/hdl`, `../iCESugar_sd_reader/hdl` and `../sipeed_dtx2/hdl/dtx2_mux.sv`. |
-| `NO_HVL.md` | No testbench |
+| `NO_HVL.md` | Points to the shared bench, `../sipeed_sd_reader/hvl/sd_zedboard_tb.sv`, which `make verilator_all` here runs |
 | `README.md` | This file |
 
 ## Wiring

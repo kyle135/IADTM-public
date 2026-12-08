@@ -253,3 +253,7 @@ digits.
   current limit. `syn/dtx2_demo_basys2.ucf` is unchanged until the module is
   re-mapped on the Basys 2 (raw-mode style), since which row plugs straight in
   there depends on how it was wired.
+
+## Simulation
+
+`hvl/dtx2_demo_tb.sv` (`make verilator_all`, passes in Verilator 5.48) checks the multiplexing (100,000 clocks per digit, 500 blank), SEL_LEFT, the four modes, the BTN1/BTN2 holds and the board display, and `dtx2_mux` on its own.

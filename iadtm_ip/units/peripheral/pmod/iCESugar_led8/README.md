@@ -152,3 +152,7 @@ The board's LD0–LD7 always show the same pattern as the module.
   all-on mode. The bench is not checked in.
 - **Hardware Verified (🔌), 2026-11-16** on the Basys 2 (XC3S100E-4CP132), wired as
   above: the LED patterns work.
+
+## Simulation
+
+`hvl/led8_demo_tb.sv` (`make verilator_all`, passes in Verilator 5.48; `sipeed_led8` runs the same bench) checks the four modes, a bouncing BTN0 press, board LEDs equal to the module LEDs in both polarities, and the mode names on the display.

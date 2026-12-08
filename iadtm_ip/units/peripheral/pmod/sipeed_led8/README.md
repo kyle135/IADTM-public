@@ -133,3 +133,7 @@ on JC can stay plugged in.
   slices, with a worst path of 7.2 ns against the 20 ns clock constraint.
 - **Hardware Verified (🔌), 2026-11-16** on the Basys 2 (XC3S100E-4CP132),
   wired by the silkscreen labels as above: the chaser sweeps L1 to L8 in order.
+
+## Simulation
+
+This unit runs `../iCESugar_led8/hvl/led8_demo_tb.sv` (see `NO_HVL.md`): `make verilator_all` passes in Verilator 5.48.
