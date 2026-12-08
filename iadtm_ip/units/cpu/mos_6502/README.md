@@ -1102,8 +1102,8 @@ OpenSTA was run on the mapped synthesis netlist on **2026-10-17**, using the con
 10 ns clock, the Liberty file selected by LibreLane, and an ideal clock network. The shared
 LibreLane targets `make librelane_synth` and `make librelane` run it automatically. Re-run it
 with `make mos6502_sta`; the Tcl is
-[tools/mos_6502_sta.tcl](tools/mos_6502_sta.tcl) and the output is
-[doc/mos_6502_sta.rpt](doc/mos_6502_sta.rpt).
+[tools/mos_6502_sta.tcl](tools/mos_6502_sta.tcl) and it writes
+`doc/mos_6502_sta.rpt` (generated, not committed).
 
 These are pre-layout, register-to-register estimates only. The analysis has no placement or
 routing parasitics, clock uncertainty, or input/output delay constraints, so it does not
@@ -1112,11 +1112,11 @@ establish system-level timing or signoff frequency.
 | Metric | Value | Source |
 |--------|-------|--------|
 | Configured clock period | 10.0 ns | `runs/mos_6502_native/resolved.json` |
-| Worst setup slack @ 10 ns | +2.8951 ns (MET) | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
-| Worst hold slack | +0.3984 ns (MET) | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
-| Minimum clock period (ideal-clock estimate) | 7.10 ns | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
-| Maximum frequency estimate | 140.75 MHz | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
-| Setup TNS | 0.0000 ns | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
+| Worst setup slack @ 10 ns | +2.8951 ns (MET) | `mos_6502_sta.rpt` |
+| Worst hold slack | +0.3984 ns (MET) | `mos_6502_sta.rpt` |
+| Minimum clock period (ideal-clock estimate) | 7.10 ns | `mos_6502_sta.rpt` |
+| Maximum frequency estimate | 140.75 MHz | `mos_6502_sta.rpt` |
+| Setup TNS | 0.0000 ns | `mos_6502_sta.rpt` |
 
 Flow notes:
 - Internal tri-state on `o_data` is driven deterministically (`0` on reads) so synthesis does

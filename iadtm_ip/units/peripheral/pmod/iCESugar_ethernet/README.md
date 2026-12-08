@@ -76,7 +76,6 @@ every 800 ns.
 | `../../../ethernet/hdl/ethernet_mac.sv` | The MAC (from the file list; not copied) |
 | `hvl/eth10_zedboard_tb.sv` | Self-checking bench that plays the PC |
 | `syn/eth10_zedboard.xdc` | ZedBoard pins: GCLK, switches, LEDs, the module on JB |
-| `doc/pmod-ethernet-v1.0.pdf` | Module schematic ([wuxx/icesugar](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-ethernet-v1.0.pdf)) |
 | `inc/iCESugar_ethernet_filelist.mk`, `Makefile` | Build entry points |
 
 ## The module

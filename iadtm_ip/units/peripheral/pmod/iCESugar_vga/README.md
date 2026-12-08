@@ -36,7 +36,6 @@ the module the same way.
 | `hdl/vga_pmod_pattern.sv` | Test patterns, 4:4:4, registered one clock after the raster position |
 | `../../../display/vga/hdl/vga_syn_counters.sv` | 640 x 480 raster timing (from the file list; not copied) |
 | `syn/vga_pmod_zedboard.xdc` | ZedBoard pins: GCLK, BTNC, switches, LEDs, the module on JA/JB, the VGA port |
-| `doc/pmod-vga-v1.1.pdf` | Module schematic ([wuxx/icesugar](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-vga-v1.1.pdf)) |
 | `inc/iCESugar_vga_filelist.mk`, `Makefile` | Repository build entry point |
 | `README.md` | This file |
 

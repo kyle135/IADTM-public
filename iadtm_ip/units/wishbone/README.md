@@ -65,7 +65,7 @@ Concurrent assertions, sampled at every rising `clk_i` edge. All but `R_RESET` a
 disabled in a clock where `rst_i` is sampled high (`disable iff ($sampled(rst_i))`):
 `RST_I` is synchronous, and a plain `disable iff (rst_i)` reads the current value, which
 a bench that changes `rst_i` at the edge has already changed. Section and rule numbers refer to
-[`doc/Wishbone_B4_Specification.pdf`](doc/Wishbone_B4_Specification.pdf).
+the Wishbone B4 specification (OpenCores; not kept in the repository).
 
 | Rule | B4 | Checks |
 |------|----|--------|

@@ -37,7 +37,7 @@ set_property -dict { PACKAGE_PIN U14  IOSTANDARD LVCMOS33 } [get_ports { o_led[7
 
 ## PMOD-VGA J2 in JA (bank 13). The module numbers its 2x6 header with pin 12 across
 ## from pin 1 (GND 5/8, 3V3 6/7), so its pins 12-9 land on the host's pins 7-10.
-## From the schematic (doc/pmod-vga-v1.1.pdf): J2.1-J2.4 = R0-R3, J2.12-J2.9 = B0-B3.
+## From the schematic (pmod-vga-v1.1.pdf, wuxx/icesugar): J2.1-J2.4 = R0-R3, J2.12-J2.9 = B0-B3.
 ## Not yet checked on the board; the ramps pattern (SW1-SW0 = 10) shows a wrong order.
 set_property -dict { PACKAGE_PIN Y11  IOSTANDARD LVCMOS33 } [get_ports { o_pmod_r[0] }] ; # JA1  R0
 set_property -dict { PACKAGE_PIN AA11 IOSTANDARD LVCMOS33 } [get_ports { o_pmod_r[1] }] ; # JA2  R1

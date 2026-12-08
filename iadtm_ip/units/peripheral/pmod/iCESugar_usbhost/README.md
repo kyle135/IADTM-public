@@ -49,7 +49,6 @@ with a plain keyboard or mouse.
 | `hvl/usb_hid_dev_model.sv` | Behavioural full/low-speed HID device with fault injection |
 | `hvl/usbh_hid_host_tb.sv` | Self-checking bench: a low-speed keyboard and a full-speed mouse |
 | `syn/usbhost_zedboard.xdc` | ZedBoard pins: GCLK, BTNC, switches, LEDs, the module on JC |
-| `doc/pmod-usbhost-v1.0.pdf` | Module schematic ([wuxx/icesugar](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-usbhost-v1.0.pdf)) |
 | `inc/iCESugar_usbhost_filelist.mk`, `Makefile` | Build entry points |
 
 ## Hardware

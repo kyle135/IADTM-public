@@ -36,7 +36,7 @@ set_property -dict { PACKAGE_PIN U14  IOSTANDARD LVCMOS33 } [get_ports { o_led[7
 
 ## PMOD-USBHOST in JC (bank 13), plugged straight in. The module numbers its 2x6
 ## header with pin 12 across from pin 1 (GND 5/8, 3V3 6/7), so its pins 12 and 11 land
-## on the host's pins 7 and 8. From the schematic (doc/pmod-usbhost-v1.0.pdf):
+## on the host's pins 7 and 8. From the schematic (pmod-usbhost-v1.0.pdf, wuxx/icesugar):
 ## J1.1 = USB2_N, J1.2 = USB1_N, J1.12 = USB2_P, J1.11 = USB1_P; J1.3/4/9/10 are not
 ## connected. USB-1 is the top socket, USB-2 the bottom one. Not yet checked on the
 ## board. The module has no resistors: the pads' pull-downs stand in for the host's

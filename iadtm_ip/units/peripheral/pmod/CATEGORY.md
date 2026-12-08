@@ -36,9 +36,9 @@ hardware results.
 | [`iCESugar_vga`](iCESugar_vga/README.md) | MuseLab/iCESugar PMOD-VGA v1.1 (two 74HCT245s, 4-bit R-2R ladders, DE-15), two 12-pin Pmods; ZedBoard only, 640x480 test patterns also on the on-board VGA port. Not yet built or run | ZedBoard: JA (J2: R, B), JB (J3: G, HS, VS) |
 | [`iCESugar_usbhost`](iCESugar_usbhost/README.md) | MuseLab/iCESugar PMOD-USBHOST v1.0 (two USB-A sockets, 5 V boost, no USB chip), a 12-pin Pmod; ZedBoard only: a USB 1.1 full/low-speed HID host in the fabric (`usbh_phy`, `usbh_xact`, `usbh_hid_host`), one port per socket. Not yet built or run; bench not yet run | ZedBoard: JC |
 
-Each unit keeps its own module's documents in its `doc/` folder. The MuseLab
-PMOD-VGA v1.1 schematic, once kept here for the QMTECH EP4CGX150 carrier, is now
-[`iCESugar_vga/doc/pmod-vga-v1.1.pdf`](iCESugar_vga/doc/pmod-vga-v1.1.pdf).
+Vendor schematics and datasheets are not kept in the repository; each unit's
+README links to its module's schematic in the
+[wuxx/icesugar](https://github.com/wuxx/icesugar/tree/master/schematic) repo.
 
 On the ZedBoard, `iCESugar_vga` (JA, JB) and `iCESugar_usbhost` (JC) can be plugged in
 together; `sipeed_dvi` also uses JD.

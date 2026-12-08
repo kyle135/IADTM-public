@@ -156,7 +156,7 @@ can be compared without mixing chip resources with board peripherals.
   `.pof` for nonvolatile configuration
 - **Project images:** MOS 6502/EhBASIC platform plus shared SMS, NES, and TG16
   source trees described under [Shared Console Targets](#shared-console-targets)
-- **Hardware documents:** [Board manual](altera/cyclone_iv/rzrd_ep4ce6/doc/dev_board_manual.pdf),
+- **Hardware documents:** Board manual (vendor document, not kept in the repository),
   [P2 module notes](altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md),
   and [Quartus assignments](altera/cyclone_iv/rzrd_ep4ce6/syn/fpga_top.qsf)
 

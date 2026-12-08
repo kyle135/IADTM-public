@@ -816,8 +816,8 @@ synthesis run.
 The post-run hook runs OpenSTA after `make librelane_synth` or `make librelane`. Results below
 are from the mapped synthesis netlist, using the clock period and exact Liberty path from the
 LibreLane run configuration. Re-run manually with `make z80_sta`; the Tcl is
-[tools/z80_sta.tcl](tools/z80_sta.tcl), and the report is
-[doc/z80_sta.rpt](doc/z80_sta.rpt).
+[tools/z80_sta.tcl](tools/z80_sta.tcl), and it writes
+`doc/z80_sta.rpt` (generated, not committed).
 
 This is a pre-layout register-to-register estimate only: it has no placement or routing
 parasitics, clock uncertainty, or input/output delay constraints, and is not signoff timing.
@@ -825,11 +825,11 @@ parasitics, clock uncertainty, or input/output delay constraints, and is not sig
 | Metric | Value | Source |
 |--------|-------|--------|
 | Configured clock period | 10.0 ns | `runs/z80_native/resolved.json` |
-| Worst setup slack @ 10 ns | +1.7941 ns (MET) | [`z80_sta.rpt`](doc/z80_sta.rpt) |
-| Worst hold slack | +0.4593 ns (MET) | [`z80_sta.rpt`](doc/z80_sta.rpt) |
-| Minimum clock period (ideal-clock estimate) | 8.21 ns | [`z80_sta.rpt`](doc/z80_sta.rpt) |
-| Maximum frequency estimate | 121.86 MHz | [`z80_sta.rpt`](doc/z80_sta.rpt) |
-| Setup TNS | 0.0000 ns | [`z80_sta.rpt`](doc/z80_sta.rpt) |
+| Worst setup slack @ 10 ns | +1.7941 ns (MET) | `z80_sta.rpt` |
+| Worst hold slack | +0.4593 ns (MET) | `z80_sta.rpt` |
+| Minimum clock period (ideal-clock estimate) | 8.21 ns | `z80_sta.rpt` |
+| Maximum frequency estimate | 121.86 MHz | `z80_sta.rpt` |
+| Setup TNS | 0.0000 ns | `z80_sta.rpt` |
 
 ### 9.4 Die Layout Visualization (Place & Route)
 

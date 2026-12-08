@@ -299,12 +299,11 @@ See [`sw/README.md`](sw/README.md) for the EhBASIC/monitor flow and
 
 ## Hardware Documentation
 
-- [Development-board manual](doc/dev_board_manual.pdf)
-- [EP4CE6 package information](doc/ep4ce6_package_information.pdf)
-- [EP4CE6 pin information](doc/ep4ce6_pin_information.pdf)
-- [SDRAM data sheet](doc/hy57v641620.pdf)
-- [MAX3232 data sheet](doc/max3232.pdf)
-- [EPCS4/EPCS16 configuration-device data](doc/serial_configuration_devices_epcs4_epcs16.pdf)
+The vendor documents (development-board manual, EP4CE6 package and pin
+information, HY57V641620 SDRAM, MAX3232 and EPCS4/EPCS16 data sheets) are not
+kept in the repository; get them from the board vendor or the part makers.
+
+
 - [P2 VGA/microSD module notes](doc/P2_VGA_SD_Module_Pinout.md)
 - [Quartus pin assignments](syn/fpga_top.qsf)
 

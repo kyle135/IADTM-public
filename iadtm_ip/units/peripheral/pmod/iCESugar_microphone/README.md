@@ -21,8 +21,6 @@ logic, so other designs can reuse it.
 | `hdl/mic_level_demo.sv` | Top module: DC filter, level envelope, peak hold, LED bar, 7-segment |
 | `hvl/mic_level_demo_tb.sv` | Self-checking bench with a model of the microphone |
 | `syn/mic_level_demo_basys2.ucf` | Basys 2 pin constraints: clock, BTN0/BTN3, SW0, mic on Pmod JD, LEDs, 7-segment |
-| `doc/pmod-microphone-v1.0.pdf` | The module's schematic (from the `wuxx/icesugar` GitHub repo) |
-| `doc/MSM261S4030H0R.pdf` | Microphone datasheet (MEMSensing, V1.0) |
 | `inc/mic_level_demo_filelist.mk`, `Makefile` | Repository build entry point |
 | `README.md` | This file |
 
@@ -33,8 +31,8 @@ logic, so other designs can reuse it.
 
 ### About the module
 
-From the schematic ([`doc/pmod-microphone-v1.0.pdf`](doc/pmod-microphone-v1.0.pdf))
-and the datasheet ([`doc/MSM261S4030H0R.pdf`](doc/MSM261S4030H0R.pdf)):
+From the schematic ([pmod-microphone-v1.0.pdf](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-microphone-v1.0.pdf))
+and the MEMSensing MSM261S4030H0R datasheet (V1.0):
 
 - The microphone is a **MEMSensing MSM261S4030H0R**: omnidirectional, 24-bit I2S
   output, −26 dBFS sensitivity at 94 dB SPL, 61 dB SNR. It runs at 1.6–3.6 V, so
@@ -259,7 +257,7 @@ about 280 LUTs and 260 flip-flops.
 ## Notes
 
 - The module's pinout comes from MuseLab's schematic
-  ([`doc/pmod-microphone-v1.0.pdf`](doc/pmod-microphone-v1.0.pdf), from the
+  ([pmod-microphone-v1.0.pdf](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-microphone-v1.0.pdf), in the
   `wuxx/icesugar` GitHub repo, dated 2024-06-05). If your board is a different
   revision, check its pin labels.
 - The datasheet lists SCK = 3.072 MHz and fs = 48 kHz as nominal; 3.125 MHz and

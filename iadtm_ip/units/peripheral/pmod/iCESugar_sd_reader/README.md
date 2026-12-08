@@ -275,7 +275,7 @@ cmd <= 48'h51_0000_0000_01;   // 0x51 = CMD17, then address, then CRC
   BitGen, with the UCF) placed and routed it in 331 of 960 slices and 1 of 4 block RAMs (the sector buffer), with
   a worst path of 11.0 ns against the 20 ns clock constraint.
 - The module's pinout comes from MuseLab's schematic,
-  [`doc/pmod-sdcard-v1.0.pdf`](doc/pmod-sdcard-v1.0.pdf) (from the `wuxx/icesugar`
+  [pmod-sdcard-v1.0.pdf](https://github.com/wuxx/icesugar/blob/master/schematic/pmod-sdcard-v1.0.pdf) (in the `wuxx/icesugar`
   GitHub repo). If your board is a different revision,
   check its pin labels.
 - The SD commands follow the SD Physical Layer Simplified Specification for
