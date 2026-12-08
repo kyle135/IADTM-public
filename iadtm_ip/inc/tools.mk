@@ -937,6 +937,10 @@ xilinx_all: .xilinx.simulate.timestamp
 	if [ -n "$$failed" ]; then echo "[questa] simulation failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
+# As with verilator_all, a unit Makefile may repeat this rule. Without it, a unit
+# that left it out printed "Nothing to be done" and exited 0 (VER-060).
+questa_all: .questa.simulate.timestamp
+
 .questa.gui_simulate.timestamp: .questa.comp_sv.timestamp
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
@@ -1002,9 +1006,9 @@ xilinx_all: .xilinx.simulate.timestamp
 	)
 	touch $@
 
-# Convenience aliases (parallel to questa_all / xilinx_all that units
-# customarily declare in their own Makefile).  Defined here so a unit can
-# just `make vcs_all` after including tools.mk without local plumbing.
+# Convenience aliases (parallel to verilator_all / questa_all / xilinx_all above).
+# Defined here so a unit can just `make vcs_all` after including tools.mk without
+# local plumbing.
 vcs_all: .vcs.simulate.timestamp
 vcs_gui: .vcs.gui_simulate.timestamp
 
