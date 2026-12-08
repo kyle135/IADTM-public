@@ -115,7 +115,6 @@ module fpga_top_tb;
   //-------------------------------------------------------------------------------------
   reg I_CLK = 1'b0;
   reg I_RST_N = 1'b0;
-  reg [3:0] I_CKEY = 4'hF;
   reg I_UART_RXD = 1'b1;
   wire O_UART_TXD;
   wire O_UART_GND;
@@ -124,7 +123,7 @@ module fpga_top_tb;
   tri [3:0] T_SD_CARD_DAT;
   tri [15:0] T_SD_DQ;
   tri [15:0] T_SD2_DQ;
-  wire [3:0] O_LEDS;
+  wire [1:0] O_LEDS;
   wire O_SD_CLK, O_SD_CKE, O_SD_CS_N, O_SD_RAS_N, O_SD_CAS_N, O_SD_WE_N, O_SD_LDQM, O_SD_UDQM;
   wire [1:0] O_SD_BS;
   wire [12:0] O_SD_A;
@@ -136,8 +135,6 @@ module fpga_top_tb;
   wire O_SD2_CLK, O_SD2_CS_N, O_SD2_RAS_N, O_SD2_CAS_N, O_SD2_WE_N, O_SD2_LDQM, O_SD2_UDQM;
   wire [1:0] O_SD2_BS;
   wire [12:0] O_SD2_A;
-  wire O_BEEP;
-  reg I_IR = 1'b1;
 
   always #10 I_CLK = ~I_CLK; // 50 MHz
 
@@ -148,7 +145,7 @@ module fpga_top_tb;
   end
 
   fpga_top dut (
-    .I_CLK(I_CLK), .I_RST_N(I_RST_N), .O_LEDS(O_LEDS), .I_CKEY(I_CKEY),
+    .I_CLK(I_CLK), .I_RST_N(I_RST_N), .O_LEDS(O_LEDS),
     .O_SD_CLK(O_SD_CLK), .O_SD_CKE(O_SD_CKE), .O_SD_CS_N(O_SD_CS_N), .O_SD_RAS_N(O_SD_RAS_N), .O_SD_CAS_N(O_SD_CAS_N), .O_SD_WE_N(O_SD_WE_N),
     .O_SD_LDQM(O_SD_LDQM), .O_SD_UDQM(O_SD_UDQM), .O_SD_BS(O_SD_BS), .O_SD_A(O_SD_A), .T_SD_DQ(T_SD_DQ),
     .O_VGA_HSYNC(O_VGA_HSYNC), .O_VGA_VSYNC(O_VGA_VSYNC), .O_VGA_R(O_VGA_R), .O_VGA_G(O_VGA_G), .O_VGA_B(O_VGA_B),
@@ -156,8 +153,7 @@ module fpga_top_tb;
     .O_FLASH_CS_N(O_FLASH_CS_N), .O_FLASH_CLK(O_FLASH_CLK), .T_FLASH_IO(T_FLASH_IO),
     .O_SD_CARD_CLK(O_SD_CARD_CLK), .T_SD_CARD_CMD(T_SD_CARD_CMD), .T_SD_CARD_DAT(T_SD_CARD_DAT),
     .O_SD2_CLK(O_SD2_CLK), .O_SD2_CS_N(O_SD2_CS_N), .O_SD2_RAS_N(O_SD2_RAS_N), .O_SD2_CAS_N(O_SD2_CAS_N), .O_SD2_WE_N(O_SD2_WE_N),
-    .O_SD2_LDQM(O_SD2_LDQM), .O_SD2_UDQM(O_SD2_UDQM), .O_SD2_BS(O_SD2_BS), .O_SD2_A(O_SD2_A), .T_SD2_DQ(T_SD2_DQ),
-    .O_BEEP(O_BEEP), .I_IR(I_IR)
+    .O_SD2_LDQM(O_SD2_LDQM), .O_SD2_UDQM(O_SD2_UDQM), .O_SD2_BS(O_SD2_BS), .O_SD2_A(O_SD2_A), .T_SD2_DQ(T_SD2_DQ)
   );
 `endif
 

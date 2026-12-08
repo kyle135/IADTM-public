@@ -115,8 +115,8 @@ module fpga_top
     //--------------------------------------//-------------------------------------------
     // User LEDs / buttons                  // DescriptionS
     //--------------------------------------//-------------------------------------------
-    output wire [ 3:0] O_LEDS,              // user LEDs, active-low (low = lit)
-    input  wire [ 3:0] I_CKEY,              // push-buttons, active-low (low=press)
+    output wire [ 1:0] O_LEDS,              // user LEDs D1/D2, active-low (low = lit)
+    // KEY0 is I_RST_N and KEY1 is unused; the carrier has no other buttons.
     //--------------------------------------//-------------------------------------------
     // SDR SDRAM #1  (core board, bank 6)   // 256 Mbit (16M x 16)
     //--------------------------------------//-------------------------------------------
@@ -171,18 +171,12 @@ module fpga_top
     output wire        O_SD2_UDQM,          // DQ8..15 mask
     output wire [ 1:0] O_SD2_BS,            // Bank select
     output wire [12:0] O_SD2_A,             // Row/column address (A0-A12)
-    inout  wire [15:0] T_SD2_DQ,            // 16-bit data bus
+    inout  wire [15:0] T_SD2_DQ             // 16-bit data bus
     // NOTE: J5/CONN B carries no SDRAM CKE pin; the Tang module ties CKE high.
     // The Tang VIN/GND and SD-card VCC/GND balls are NOT driven by the FPGA -- power comes
     // from the power carrier's 3V3/GND rails, so those balls are left unused (see the QSF).
-    //--------------------------------------//-------------------------------------------
-    // Provisioned footprint                // Descriptions
-    //--------------------------------------//-------------------------------------------
-    output wire        O_BEEP,              // Piezo buzzer
-    //--------------------------------------//-------------------------------------------
-    // Infrared receiver                    // Descriptions
-    //--------------------------------------//-------------------------------------------
-    input  wire        I_IR                 // IR receiver output
+    // The carrier has no buzzer or IR receiver (HW-015 withdrawn), so the O_BEEP and
+    // I_IR ports of the earlier I/O-board design are gone.
 );
 
     //-----------------------------------------------------------------------------------
@@ -398,10 +392,6 @@ module fpga_top
     // LEDs: heartbeat (D1) + instruction-fetch activity (D2).
     assign O_LEDS[0] = ~r_heartbeat[24];
     assign O_LEDS[1] = ~w_cpu_i_HADDR[2];
-    assign O_LEDS[2] = ~w_cpu_i_HADDR[3];
-    assign O_LEDS[3] = ~w_periph_hsel;
-    // Provisioned footprints: safe tie-offs until their IP exists (see TODO).
-    assign O_BEEP = 1'b0;
     // SPI-NOR flash (Pmod SF3, J4/CONN A): driven by apb_spi_nor (apb_peripherals slot 3).
     // Each DQ lane is a tristate with the core's output enable. In single-lane phases
     // DQ0 = MOSI (driven), DQ1 = MISO (input) and DQ2/DQ3 = WP#/HOLD# driven high, so

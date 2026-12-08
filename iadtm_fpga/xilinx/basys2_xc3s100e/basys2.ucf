@@ -3,6 +3,12 @@ CONFIG PART = XC3S100E-4CPG132;
 NET "i_clk"         LOC = "B8" | IOSTANDARD = LVCMOS33;
 NET "i_clk" TNM_NET = "i_clk";
 TIMESPEC "TS_clk_50mhz" = PERIOD "i_clk" 20 ns HIGH 50%;
+# fpga_top's CPU clock is r_cpu_clk_div, a flop toggling on i_clk (25 MHz). Constrain
+# it as its own clock, related to TS_clk_50mhz so i_clk <-> CPU-clock paths are timed.
+# The net name is the RTL register's, through sv2v and XST; not yet confirmed by an ISE
+# build (VER-066). If NGDBuild cannot find it, take the name from the XST report.
+NET "r_cpu_clk_div" TNM_NET = "cpu_clk";
+TIMESPEC "TS_cpu_clk" = PERIOD "cpu_clk" TS_clk_50mhz * 2;
 # PS/2 interface pins
 NET "ps2_clk"       LOC = "B1" | IOSTANDARD = LVCMOS33 | PULLUP;
 NET "ps2_dat"       LOC = "C3" | IOSTANDARD = LVCMOS33 | PULLUP;

@@ -143,7 +143,7 @@ module stage0_boot_tb
     logic I_RST_N = 1'b0;                   // KEY0 pressed
     logic uart_rxd = 1'b1;                  // CP2102 TXD -> FPGA RXD, idle high
 
-    wire [3:0]  O_LEDS;
+    wire [1:0]  O_LEDS;
     wire        O_SD_CLK, O_SD_CKE, O_SD_CS_N, O_SD_RAS_N, O_SD_CAS_N, O_SD_WE_N;
     wire        O_SD_LDQM, O_SD_UDQM;
     wire [1:0]  O_SD_BS;
@@ -162,7 +162,6 @@ module stage0_boot_tb
     wire [1:0]  O_SD2_BS;
     wire [12:0] O_SD2_A;
     wire [15:0] T_SD2_DQ;
-    wire        O_BEEP;
 
     pullup (T_SD_CARD_CMD);
     for (genvar g = 0; g < 4; g++) begin : G_PULLUPS
@@ -173,7 +172,7 @@ module stage0_boot_tb
     always #10 I_CLK = ~I_CLK;              // 50 MHz board oscillator
 
     fpga_top #(.BOOT_ROM_HEX(HEX_FILE), .DCACHE_ENABLE(DCACHE_ENABLE)) u_dut (
-        .I_CLK(I_CLK), .I_RST_N(I_RST_N), .O_LEDS(O_LEDS), .I_CKEY(4'hF),
+        .I_CLK(I_CLK), .I_RST_N(I_RST_N), .O_LEDS(O_LEDS),
         .O_SD_CLK(O_SD_CLK), .O_SD_CKE(O_SD_CKE), .O_SD_CS_N(O_SD_CS_N),
         .O_SD_RAS_N(O_SD_RAS_N), .O_SD_CAS_N(O_SD_CAS_N), .O_SD_WE_N(O_SD_WE_N),
         .O_SD_LDQM(O_SD_LDQM), .O_SD_UDQM(O_SD_UDQM), .O_SD_BS(O_SD_BS), .O_SD_A(O_SD_A),
@@ -185,8 +184,7 @@ module stage0_boot_tb
         .O_SD_CARD_CLK(O_SD_CARD_CLK), .T_SD_CARD_CMD(T_SD_CARD_CMD), .T_SD_CARD_DAT(T_SD_CARD_DAT),
         .O_SD2_CLK(O_SD2_CLK), .O_SD2_CS_N(O_SD2_CS_N), .O_SD2_RAS_N(O_SD2_RAS_N),
         .O_SD2_CAS_N(O_SD2_CAS_N), .O_SD2_WE_N(O_SD2_WE_N), .O_SD2_LDQM(O_SD2_LDQM),
-        .O_SD2_UDQM(O_SD2_UDQM), .O_SD2_BS(O_SD2_BS), .O_SD2_A(O_SD2_A), .T_SD2_DQ(T_SD2_DQ),
-        .O_BEEP(O_BEEP), .I_IR(1'b1));
+        .O_SD2_UDQM(O_SD2_UDQM), .O_SD2_BS(O_SD2_BS), .O_SD2_A(O_SD2_A), .T_SD2_DQ(T_SD2_DQ));
 
     // SDRAM #1: 256 Mbit x16 (13 row, 9 column, 4 banks) at the controller's pins.
     wire [15:0] m_dq;

@@ -14,12 +14,9 @@ yet: the SMS's console boards are to be the QMTECH EP4CGX150 and the ZedBoard
 
 ## What lives here
 
-- `hdl/basys2_top.sv` — pin-level top wrapper for the Basys 2 XC3S250E
-- `syn/`:
-  - `basys2.prj` / `basys2.xst` — ISE project files for `XC3S250E-4CPG132`
-    (top entity `basys2_top`). No target in this Makefile runs them. The
-    2026-10-31 XC3S250E result was built outside the tree (`VER-003`), and
-    the Basys 2 installed is an XC3S100E, which the SMS overfills.
+- The Basys 2 wrapper (`basys2_top.sv`) and its ISE project files moved to
+  [`xilinx/basys2_xc3s100e/sms`](../../../../xilinx/basys2_xc3s100e/sms/syn/README.md)
+  on 2026-12-08.
 - `Makefile` — drives the shared core's simulation/ROM/checker targets
   (pulling sources from `iadtm_ip/units/consoles/sms` via `IADTM_CONSOLE_DIR`);
   `make` alone prints the target list

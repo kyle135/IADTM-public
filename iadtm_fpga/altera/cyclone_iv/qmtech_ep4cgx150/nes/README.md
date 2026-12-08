@@ -17,9 +17,8 @@ EP4CGX150 NES wrapper yet, so no NES board image builds from this directory
 
 ## What lives here
 
-- `hdl/basys2_top.sv` — pin-level top wrapper for the Basys 2 XC3S250E. No
-  flow in this directory reads it. The Basys 2 board installed is an XC3S100E,
-  and its Makefile has no console targets (`VER-003`).
+- The Basys 2 wrapper (`basys2_top.sv`) moved to `xilinx/basys2_xc3s100e/nes/hdl` on
+  2026-12-08 (see the [Basys 2 README](../../../../xilinx/basys2_xc3s100e/README.md)).
 - `rom/public_domain_smoke.nes` — the self-authored public-domain smoke ROM
   (`nes_compat_check`)
 - `Makefile` — drives the shared core's simulation, ROM and check targets

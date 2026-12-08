@@ -105,10 +105,8 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CLK
 # KEY0 (IO_B4_AD23) = I_RST_N (reset). KEY1 (AD24) is unused -- no top-level port.
 set_location_assignment PIN_AD23 -to I_RST_N
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_RST_N
-# NOTE: I_CKEY[3:0] previously sat on J4 balls A8/A7/A6/B7 -- those are now SDRAM #2
-# address lines (CONN A authoritative), so the button assignments were removed. The
-# core board has only KEY0 (AD23, = I_RST_N) and KEY1 (AD24). >>TODO<< re-home
-# I_CKEY[3:0] on J5/CONN B, or repurpose to KEY1/dedicated inputs.
+# The core board has only KEY0 (AD23, = I_RST_N) and KEY1 (AD24, unused); fpga_top has
+# no other button port.
 # Note: SW3 is the dedicated nCONFIG (reconfigure) button -- not a GPIO.
 
 #==============================================================================
@@ -634,10 +632,6 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_VSYNC
 # Free CONN A balls: B5 (pin 47), A5 (pin 48), B1 (pin 56) are unassigned in the
 # doc -- available for future J4 use.
 #------------------------------------------------------------------------------
-# >>TODO<< remaining J5 / CONN B ports still UNCONSTRAINED (assign as transcribed
-# from the PDF). The Pmod SF3 flash and the UART (above) are done; still to place:
-#   O_LEDS[3:2]                                       (were on J4 B9/A9 = SDRAM2 BA)
-#   I_CKEY[3:0]                                       (were on J4 A8/A7/A6/B7)
-#   O_BEEP, I_IR                                     (provisioned footprints)
-# Until then RESERVE_ALL_UNUSED_PINS keeps their balls tri-stated / safe.
+# Every fpga_top port has a location above. O_LEDS is the two core-board LEDs; the
+# unplaced O_LEDS[3:2], I_CKEY[3:0], O_BEEP and I_IR ports were removed from fpga_top.
 #==============================================================================

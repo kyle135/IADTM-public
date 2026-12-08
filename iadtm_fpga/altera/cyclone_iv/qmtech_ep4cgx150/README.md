@@ -337,8 +337,8 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 ### Provisioned (footprints; low-speed)
 - None on the built carrier. The 7-seg, buzzer and IR receiver belonged to the earlier full
   I/O-board design (`build_io_board.py`); the passive carrier that replaced it (`fd796dd1`,
-  2026-10-02, built 2026-11-27) has no footprints for them. `fpga_top` still has unpinned,
-  tied-off `O_BEEP` and `I_IR` ports from that design. **(HD44780 LCD and I²C removed
+  2026-10-02, built 2026-11-27) has no footprints for them, and `fpga_top` no longer has
+  the `O_BEEP` and `I_IR` ports from that design. **(HD44780 LCD and I²C removed
   2026-07-23.)**
 
 ---
@@ -498,10 +498,9 @@ so the difference is placement. FCSR paths are timed as single-cycle paths,
 because the FPU multi-cycle constraint covers paths from the
 FP registers and the `ex_fp_*`/`ex_cp1_*` registers, not from FCSR. Per core,
 `coprocessor_1` is 10,707 LEs, of which `floating_point` is 3,704 and its
-divider 2,067. Eight pins have no location assignment
-(`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`, the planned expansion
-I/O), so the fitter places them on arbitrary free balls; assign or remove
-them before driving the outputs on hardware.
+divider 2,067. That fit still had ports with no location assignment
+(`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`); they were removed from `fpga_top` on
+2026-12-08 (`O_LEDS` is now the two core-board LEDs), so every port has a pin.
 
 Earlier on 2026-12-01, at `a3444433` with the FPU's 52-bit divider (7,533 LEs per
 core): 125,318 LEs (84 %), worst setup +5.545 ns at Slow 1200mV 100C, hold
@@ -786,18 +785,14 @@ Resolved and benign-by-design items, with rationale, remain in the
 
 ## Future Work
 
-1. **Peripheral Implementations:**
-   - The carrier has no beep or IR hardware (withdrawn `HW-015`); the unpinned `O_BEEP` and
-     `I_IR` ports in `fpga_top` are left over from the earlier I/O-board design
-
-2. **Memory:**
+1. **Memory:**
    - SDRAM #2 speed: one 2-beat burst command per CPU word instead of two halfword
      commands, and burst line fills once the caches exist
    - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
    - Optional: SDRAM streaming / DMA engine — Gate 5 in the **SDRAM Burst Support** section above
    - Per-core instruction caches in M9K (`icache_4kb` is a passthrough today; `FEAT-015`)
 
-3. **Debug Features:**
+2. **Debug Features:**
    - JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
    - Signal Tap real-time analyzer (logic analyzer via JTAG)
    - JTAG bus access, core hold and fetch samples: built (`HW-017`, virtual JTAG node 0);
@@ -1120,6 +1115,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-12-08 | _pending_ | **Unpinned ports removed from `fpga_top`.** `O_LEDS` is now `[1:0]` (the core board's D1 and D2; bits 2 and 3 had lost their J4 balls to SDRAM #2), and `I_CKEY[3:0]`, `O_BEEP` and `I_IR` are gone: the core board's only keys are KEY0 (`I_RST_N`) and KEY1, and the carrier has no buzzer or IR receiver. The fitter had been placing them on arbitrary free balls. `fpga_top_tb`, `stage0_boot_tb` and the three `.qsf` files updated. Not yet built or run (`VER-066`). | Kyle D. Gilsdorf |
 | 2026-12-01 | `c58c5482` | **JTAG debug (`HW-017`).** `fpga_top` instantiates `sld_virtual_jtag` (node 0) for `mips32_1x4_debug` (`DEBUG_ENABLE = 1`, a new parameter); the SDC constrains `altera_reserved_tck` and makes it asynchronous; the QSFs add `ahb_n_to_1_arbiter.sv` and `mips32_1x4_debug.sv`; `crt0.S` jumps core 0 to a nonzero `START_PC[0]` too; the stage-0 bench builds with an idle `hvl/sld_virtual_jtag_model.sv` and accepts core 0's `START_PC` read. `make bit`: 104,300 LEs (70 %, +1,205), worst setup +5.743 ns at Slow 1200mV 100C (CPU Fmax 29.19 MHz), worst hold +0.104 ns at Fast 1200mV -40C. `stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check`, `dcache_board_check` and `perfcnt_board_check` pass. Updated **FPGA Resources**, **Project Status**, **Timing Closure Results** and **Programming**. | Kyle D. Gilsdorf |
 | 2026-12-01 | `65719a14` | **The FPU's divider is 28 steps, not 52 bits: 22,223 fewer LEs.** `floating_point_divide`'s significand divide is now a 28-step restoring recurrence on a 25-bit remainder in place of a 52-bit `fixed_point_divide`: 2,067 LEs per core instead of 7,533. The fit drops from 125,318 LEs (84 %) to 103,095 (69 %); worst setup +6.107 ns at Slow 1200mV 100C (CPU Fmax 29.5 MHz), worst hold +0.088 ns at Fast 1200mV -40C. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-12-01 | `c38cf5b0` | **Quad-core fit with the correctly rounded FPU (`BUG-066`).** Quartus 18.0 synthesis, fit and TimeQuest at `a3444433` (`DCACHE_ENABLE = 1`): 125,318 LEs (84 %, from 105,567 on 2026-11-19 with the D-caches off), 31,609 registers, 73 M9Ks, 96 9-bit multipliers. Every corner meets timing: worst setup +5.545 ns at Slow 1200mV 100C (CPU Fmax 29.02 MHz), worst hold +0.081 ns at Fast 1200mV -40C. The worst CPU path now starts at FCSR.RM (`coprocessor_1` `fcsr[1:0]`) and ends at the ALU result. Per core the FPU is 9,160 LEs, 7,533 of them the 52-bit divider. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. | Kyle D. Gilsdorf |

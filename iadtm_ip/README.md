@@ -43,7 +43,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 
 * ✅ [ahb](units/ahb/README.md)
   * ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md) — per-master input stages: write data and HREADY follow the data-phase owner, not the next grant (2026-12-08; not yet simulated)
-  * ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions; AW and W now finish on their own handshakes and WDATA is valid from the first WVALID cycle (2026-12-08; not yet simulated)
+  * ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions; AW and W finish on their own handshakes, WDATA is valid from the first WVALID cycle, and the bridge has an HREADY input, HRESP errors and pipelined address phases (2026-12-08; bench now 32 checks, not yet simulated)
   * ✅ [periph_top](units/ahb/periph_top/README.md)
   * 🔧 [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) (AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit, miss, dirty-line eviction, delayed-memory timing, reset recovery, busy-cycle protocol behavior, and follow-on transaction handling)
 

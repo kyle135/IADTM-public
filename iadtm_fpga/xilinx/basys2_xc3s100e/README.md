@@ -116,10 +116,11 @@ console flow was rebuilt outside the repository from a `git archive` of
   [`basys2.xst`](basys2.xst) options, then NGDBuild, MAP, PAR, and TRCE.
 - Constraints: the console UCF from `34bb436b^` (the `clk_50mhz` pin set, 50 MHz
   period), without its `CONFIG PART` line.
-- Wrappers: `basys2_top.sv` from
-  [`../../altera/cyclone_iv/qmtech_ep4cgx150/sms/hdl`](../../altera/cyclone_iv/qmtech_ep4cgx150/sms/hdl/basys2_top.sv) and
-  [`../../altera/cyclone_iv/qmtech_ep4cgx150/nes/hdl`](../../altera/cyclone_iv/qmtech_ep4cgx150/nes/hdl/basys2_top.sv); the
-  TG16 wrapper, deleted in `77b5ced3`, from `77b5ced3^`.
+- Wrappers: [`sms/hdl/basys2_top.sv`](sms/hdl/basys2_top.sv) and
+  [`nes/hdl/basys2_top.sv`](nes/hdl/basys2_top.sv) (in the QMTECH tree until
+  2026-12-08; the commented-out console targets in the Makefile read them from here); the
+  TG16 wrapper, deleted in `77b5ced3`, from `77b5ced3^`. The SMS ISE project files are in
+  [`sms/syn`](sms/syn/README.md).
 - Cores: the current `iadtm_ip/units/consoles/` sources and their CPU and
   memory units.
 
@@ -195,7 +196,8 @@ ISE's older `libstdc++` ahead of the one the Adept libraries need. BitGen uses
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
-| 2026-12-08 | _pending_ | `hdl/fpga_top.sv` (the 6502 + APB top, not one of the default `TARGET`s): `btn[3]` now asserts reset at once but releases it through a two-flop synchronizer on `i_clk`, instead of releasing every flop asynchronously. Not built or run since. The divided CPU clock (`r_cpu_clk_div`) still has no PERIOD constraint of its own in `basys2.ucf`; add one once an ISE build confirms the net name. | Kyle D. Gilsdorf |
+| 2026-12-08 | _pending_ | `basys2.ucf`: the CPU clock `r_cpu_clk_div` (25 MHz, a flop toggling on `i_clk`) gets its own `TS_cpu_clk` = `TS_clk_50mhz * 2`, so paths in that domain and to and from `i_clk` are timed. The net name is the RTL register's and has not been confirmed by an ISE build (`VER-066`). The SMS and NES `basys2_top.sv` wrappers move here from the QMTECH tree (`sms/hdl`, `nes/hdl`, where the commented-out console targets look for them), with the SMS ISE project files in `sms/syn`. | Kyle D. Gilsdorf |
+| 2026-12-08 | _pending_ | `hdl/fpga_top.sv` (the 6502 + APB top, not one of the default `TARGET`s): `btn[3]` now asserts reset at once but releases it through a two-flop synchronizer on `i_clk`, instead of releasing every flop asynchronously. Not built or run since. The divided CPU clock (`r_cpu_clk_div`) had no PERIOD constraint of its own in `basys2.ucf` (added the same day, below). | Kyle D. Gilsdorf |
 | 2026-12-02 | `95886789` | `make program` runs `djtgcfg` directly on the host instead of in the `adept-djtgcfg` Docker image (`adept-image` removed). | Kyle D. Gilsdorf |
 | 2026-11-23 | _pending_ | New `seg7` target: the seven-segment display shows the switches and a counter, and the buttons light the decimal points; runs on the board. | Kyle D. Gilsdorf |
 | 2026-11-23 | `ac7c2909` | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `04201436` matches the 2026-10-31 result. | Kyle D. Gilsdorf |

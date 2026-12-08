@@ -12,13 +12,17 @@
 //
 //      AHB slave side:
 //          - Standard 2-phase pipeline (address phase, data phase).
-//          - Detects start-of-transaction with HSEL & HTRANS[1] in the address phase.
-//          - HREADY is held LOW while the corresponding AXI handshake is in flight,
-//            HIGH otherwise (single-cycle access when downstream is not stalled).
+//          - An address phase is taken when HSEL & HTRANS[1] & HREADY, HREADY being
+//            the bus's HREADY input (the selected slave's HREADYOUT), so a request
+//            presented while another slave's data phase is stalled waits for it.
+//          - A new address phase is taken in the cycle the previous transfer
+//            completes (AHB pipelining), not only from idle.
+//          - HREADYOUT is held LOW while the corresponding AXI handshake is in
+//            flight, HIGH otherwise.
 //          - HSIZE 0/1/2 (byte / halfword / word) is decoded into WSTRB.
-//          - HPROT/HRESP are not used (the upstream CPU port doesn't expose HRESP);
-//            AXI BRESP/RRESP error responses currently complete the AHB transfer
-//            normally — the read mux still returns RDATA, but no AHB error is raised.
+//          - AXI SLVERR or DECERR (BRESP/RRESP[1] set) becomes the two-cycle AHB
+//            ERROR response: HRESP high with HREADYOUT low, then HRESP high with
+//            HREADYOUT high. OKAY and EXOKAY complete as OKAY. HPROT is not used.
 //
 //      AXI4-Lite master side:
 //          - AW and W are raised together; each VALID drops after its own
@@ -38,8 +42,9 @@
 //          - Reads and writes are mutually exclusive (the AHB master never has
 //            simultaneous read+write in flight), so a single FSM serializes the
 //            AXI side.
-//          - The bridge does NOT pipeline back-to-back AHB transactions through
-//            AXI; one AHB beat = one AXI transaction = one HREADY pulse.
+//          - One AHB beat = one AXI transaction; the next AHB address phase is
+//            accepted as the current one completes, but the AXI side runs one
+//            transaction at a time.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ahb_to_axim
@@ -65,8 +70,10 @@ module ahb_to_axim
     input  wire [   2:0]  HSIZE,                  // 0=byte 1=halfword 2=word
     input  wire [ A-1:0]  HADDR,                  // Byte address
     input  wire [ D-1:0]  HWDATA,                 // Write data (sampled in data phase)
+    input  wire           HREADY,                 // Bus HREADY (previous transfer done)
     output reg  [ D-1:0]  HRDATA,                 // Read data  (driven in data phase)
-    output reg            HREADY,                 // 1 = transfer complete this cycle
+    output reg            HREADYOUT,              // 1 = this slave's transfer completes
+    output reg            HRESP,                  // 1 = ERROR (two-cycle response)
 
     //--------------------------------------------//-----------------------------------
     // AXI4-Lite Master Port (downstream)         // Descriptions
@@ -103,18 +110,28 @@ module ahb_to_axim
         S_WR_AW  = 3'd1,    // AWVALID and/or WVALID until both handshakes are done
         S_WR_B   = 3'd2,    // Waiting for BVALID
         S_RD_AR  = 3'd3,    // Asserting ARVALID
-        S_RD_R   = 3'd4     // Waiting for RVALID
+        S_RD_R   = 3'd4,    // Waiting for RVALID
+        S_ERR    = 3'd5     // Second cycle of an AHB ERROR response
     } state_e;
 
     state_e state_q, state_d;
 
     //-----------------------------------------------------------------------------------
-    // AHB address-phase latch
-    //   We sample HADDR/HWRITE/HSIZE on the cycle that the AHB master presents a
-    //   valid request (HSEL & HTRANS[1] high while HREADY=1, i.e. the previous beat
-    //   has completed). The latched values drive the AXI side.
+    // Response decode and AHB address-phase accept
+    //   A transfer completes OKAY when its B or R arrives without an error, or in
+    //   S_ERR; an error response's first cycle (HRESP high, HREADYOUT low) is the
+    //   cycle its B or R arrives. HADDR/HWRITE/HSIZE are taken when the master
+    //   presents a request (HSEL & HTRANS[1]) while the bus HREADY is high and this
+    //   slave is ready: idle, or completing its own transfer (pipelined).
     //-----------------------------------------------------------------------------------
-    wire        ahb_start = HSEL & HTRANS[1] & HREADY;
+    wire        b_done    = (state_q == S_WR_B) && m_axi_bvalid;
+    wire        r_done    = (state_q == S_RD_R) && m_axi_rvalid;
+    wire        resp_err  = (b_done && m_axi_bresp[1]) || (r_done && m_axi_rresp[1]);
+    wire        ready_out = (state_q == S_IDLE) || (state_q == S_ERR)
+                         || ((b_done || r_done) && !resp_err);
+    wire        ahb_start = HSEL & HTRANS[1] & HREADY & ready_out;
+    state_e     next_tx;
+    assign next_tx = !ahb_start ? S_IDLE : (HWRITE ? S_WR_AW : S_RD_AR);
 
     reg [A-1:0] addr_q;
     reg         write_q;
@@ -166,22 +183,22 @@ module ahb_to_axim
         state_d = state_q;
         case (state_q)
             S_IDLE: begin
-                if (ahb_start) begin
-                    if (HWRITE) state_d = S_WR_AW;
-                    else state_d = S_RD_AR;
-                end
+                state_d = next_tx;
             end
             S_WR_AW: begin
                 if ((aw_done_q || m_axi_awready) && (w_done_q || m_axi_wready)) state_d = S_WR_B;
             end
             S_WR_B: begin
-                if (m_axi_bvalid) state_d = S_IDLE;
+                if (m_axi_bvalid) state_d = m_axi_bresp[1] ? S_ERR : next_tx;
             end
             S_RD_AR: begin
                 if (m_axi_arready) state_d = S_RD_R;
             end
             S_RD_R: begin
-                if (m_axi_rvalid) state_d = S_IDLE;
+                if (m_axi_rvalid) state_d = m_axi_rresp[1] ? S_ERR : next_tx;
+            end
+            S_ERR: begin
+                state_d = next_tx;
             end
             default: state_d = S_IDLE;
         endcase
@@ -200,7 +217,7 @@ module ahb_to_axim
             w_done_q     <= 1'b0;
         end else begin
             state_q <= state_d;
-            if (state_q == S_IDLE && ahb_start) begin
+            if (ahb_start) begin
                 addr_q       <= HADDR;
                 write_q      <= HWRITE;
                 size_q       <= HSIZE;
@@ -254,9 +271,8 @@ module ahb_to_axim
 
     //-----------------------------------------------------------------------------------
     // AHB outputs
-    //   HREADY = 1 in IDLE (ready for next address phase) or in the last cycle of a
-    //   transaction (when the AXI response handshake completes). For reads, HRDATA
-    //   is latched from the AXI R channel.
+    //   HREADYOUT = 1 in IDLE, in the last cycle of an OKAY transfer and in the
+    //   second cycle of an ERROR. For reads, HRDATA is latched from the AXI R channel.
     //-----------------------------------------------------------------------------------
     reg [D-1:0] rdata_q;
 
@@ -269,10 +285,8 @@ module ahb_to_axim
     end
 
     always_comb begin
-        // HREADY high in IDLE, or on the cycle a response completes.
-        HREADY = (state_q == S_IDLE)
-              || (state_q == S_WR_B  && m_axi_bvalid)
-              || (state_q == S_RD_R  && m_axi_rvalid);
+        HREADYOUT = ready_out;
+        HRESP     = resp_err || (state_q == S_ERR);
 
         // HRDATA: forward live RDATA on completion, else latched value (for the
         // data phase that follows a read transaction). Default to zero otherwise.
