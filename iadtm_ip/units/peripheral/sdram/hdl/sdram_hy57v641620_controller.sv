@@ -299,7 +299,7 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_WAIT_RCD: begin
-                    if (r_counter < 16'(N_RCD)) begin
+                    if (r_counter != 16'(N_RCD)) begin
                         r_counter <= r_counter + 16'd1;
                     end
                     else if (r_cmd_write) begin
@@ -323,7 +323,7 @@ module sdram_hy57v641620_controller
                 // The READ is on the pins one clock after ST_READ_CMD; its data is
                 // captured CAS_LATENCY + RD_CAP_CYC clocks after that, in ST_READ_DATA.
                 ST_WAIT_CAS: begin
-                    if (r_counter < 16'(N_CAS)) begin
+                    if (r_counter != 16'(N_CAS)) begin
                         r_counter <= r_counter + 16'd1;
                     end
                     else begin
@@ -357,7 +357,7 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_WRITE_WAIT: begin
-                    if (r_counter < 16'(N_WR)) begin
+                    if (r_counter != 16'(N_WR)) begin
                         r_counter <= r_counter + 16'd1;
                     end
                     else begin
