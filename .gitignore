@@ -43,6 +43,7 @@ modelsim.ini
 *.ucdb
 vsim.wlf
 .questa.*.timestamp
+.questa_incdirs.f
 *_vsim.log
 *_vsim_gui.log
 *_vlog.log

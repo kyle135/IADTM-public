@@ -13,7 +13,9 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/math/fixed_point/cordic/inc/cordic
 include $(abspath $(IADTM_IP_DIRECTORY)/units/math/vector/vector_rotation/inc/vector_rotation_filelist.mk)
 TOPS := $(TOP_NAME)
 VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
-VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
+# Packages first: math_common_pkg sorts after the sources that import it.
+VERILOG_HDL_FILES := $(filter %_pkg.sv,$(sort $(ALL_VERILOG_HDL_FILES))) \
+                     $(filter-out %_pkg.sv,$(sort $(ALL_VERILOG_HDL_FILES)))
 VERILOG_HVL_FILES := $(VECTOR_ROTATION_HVL_DIRECTORY)/vector_rotation_tb.sv
 clean:
 	-rm -rf obj_dir_*

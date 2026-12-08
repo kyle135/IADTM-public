@@ -15,7 +15,9 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME
 
 TOPS              := cordic cordic_function cordic_rotation
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
-VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
+# Packages first: math_common_pkg sorts after the sources that import it.
+VERILOG_HDL_FILES := $(filter %_pkg.sv,$(sort $(ALL_VERILOG_HDL_FILES))) \
+                     $(filter-out %_pkg.sv,$(sort $(ALL_VERILOG_HDL_FILES)))
 VERILOG_HVL_FILES := $(CORDIC_HVL_DIRECTORY)/cordic_tb.sv \
                      $(CORDIC_HVL_DIRECTORY)/cordic_function_tb.sv \
                      $(CORDIC_HVL_DIRECTORY)/cordic_rotation_tb.sv

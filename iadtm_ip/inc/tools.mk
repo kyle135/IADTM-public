@@ -885,13 +885,18 @@ xilinx_all: .xilinx.simulate.timestamp
 	$(VMAP) mtiUvm $(QUESTA_UVM_LIB_WIN)
 	touch $@
 
+# The unit's include directories go to vlog in an argument file: a unit with
+# hundreds of them (mips32_1) passed Windows' 32,767-character command-line
+# limit, and vlog.exe then failed with "Invalid argument".
 .questa.comp_sv.timestamp: .questa.map_libraries.timestamp
+	@printf '%s\n' $(addprefix +incdir+,$(QUESTA_VERILOG_INCLUDE)) > .questa_incdirs.f
 	$(VLOG) \
 		-64 \
 		-sv \
 		-suppress 12110 \
 		-L mtiUvm \
 		+incdir+$(QUESTA_UVM_SRC_WIN) \
+		-f .questa_incdirs.f \
 		-L xil_defaultlib \
 		-L uvm \
 		-L xilinx_vip \
