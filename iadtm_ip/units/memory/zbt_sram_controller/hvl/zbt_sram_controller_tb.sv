@@ -12,8 +12,11 @@
 //              the address; it flags DQ contention and data taken while the controller
 //              does not drive.
 //                C1..C4 the controller at (WRITE_LATENCY, READ_LATENCY) = (2,2), (1,1),
-//                   (2,3) and (4,4) (a read right after a write to the same address needs
-//                   WRITE_LATENCY <= READ_LATENCY): 3000 random accesses, one per clock with no idle
+//                   (3,3) and (4,4). The model puts the SRAM straight on the core's pins,
+//                   where back-to-back reads and writes need equal latencies (otherwise a
+//                   read then a write share a DQ cycle). The ML505's READ_LATENCY = 4 with
+//                   WRITE_LATENCY = 2 counts its IOB and IDDR capture stages, which this
+//                   model does not have: 3000 random accesses, one per clock with no idle
 //                   cycles between reads and writes, random byte enables, every read
 //                   checked against a reference memory, o_rdata_valid pulsing exactly
 //                   READ_LATENCY + 1 clocks after its request, CE/WE/BE/ADV-LD decoded
@@ -55,8 +58,9 @@ module zbt_sram_model #(
 
     initial begin errors = 0; dq_drive = 0; dq_out = '0; for (int i = 0; i < (1<<AW); i++) mem[i] = '0; end
 
+    op_t nq [$];
     always @(posedge clk) begin
-        automatic op_t nq [$];
+        nq.delete();
         // Ops whose data edge is now.
         foreach (ops[i]) begin
             automatic op_t o = ops[i];
@@ -202,7 +206,7 @@ module zbt_sram_controller_tb;
     logic [6:0] d; int f [7];
     zbt_cfg_tb  #(.WL(2), .RL(2), .NAME("C1")) c1 (.done(d[0]), .fails(f[0]));
     zbt_cfg_tb  #(.WL(1), .RL(1), .NAME("C2")) c2 (.done(d[1]), .fails(f[1]));
-    zbt_cfg_tb  #(.WL(2), .RL(3), .NAME("C3")) c3 (.done(d[2]), .fails(f[2]));
+    zbt_cfg_tb  #(.WL(3), .RL(3), .NAME("C3")) c3 (.done(d[2]), .fails(f[2]));
     zbt_cfg_tb  #(.WL(4), .RL(4), .NAME("C4")) c4 (.done(d[3]), .fails(f[3]));
     zbt_bist_tb #(.NAME("B1")) b1 (.done(d[4]), .fails(f[4]));
     zbt_bist_tb #(.STUCK(5), .EXP_PAT(0), .EXP_WALK(1), .NAME("B2")) b2 (.done(d[5]), .fails(f[5]));
