@@ -62,7 +62,9 @@ Drive every signal, and tie the optional ones a bus does not use (`err_i`, `rty_
 ### Protocol checker
 
 Concurrent assertions, sampled at every rising `clk_i` edge. All but `R_RESET` are
-disabled while `rst_i` is high. Section and rule numbers refer to
+disabled in a clock where `rst_i` is sampled high (`disable iff ($sampled(rst_i))`):
+`RST_I` is synchronous, and a plain `disable iff (rst_i)` reads the current value, which
+a bench that changes `rst_i` at the edge has already changed. Section and rule numbers refer to
 [`doc/Wishbone_B4_Specification.pdf`](doc/Wishbone_B4_Specification.pdf).
 
 | Rule | B4 | Checks |
@@ -119,7 +121,8 @@ Limits:
 make -C iadtm_ip/units/wishbone verilator_all
 ```
 
-runs `hvl/wish_bone_interface_tb.sv` (Verilator 5.052, no UVM: 57 PASS, 0 FAIL). One
+runs `hvl/wish_bone_interface_tb.sv` (no UVM; 57 PASS, 0 FAIL in Verilator 5.052 and, with
+`make questa_all`, Questa 2021.1). One
 environment drives a pipelined checker and one a standard checker clock by clock, with
 `REPORT = 0`. Legal traffic must pass every rule, with the requests and responses counted
 exactly: stalls, wait states, read data that changes while a read waits, combinational

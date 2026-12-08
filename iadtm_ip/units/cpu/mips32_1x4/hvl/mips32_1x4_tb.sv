@@ -68,12 +68,17 @@ module mips32_1x4_tb;
         if (serviced != 4'b1111)
             $fatal(1, "not all instruction clients were serviced: %b", serviced);
 
-        @(posedge clk iff i_HSEL && i_HTRANS[1]);
+        // Wait states: HREADY changes on the falling edge, and the bench looks at the bus
+        // on falling edges, so no rising edge races the bench. (HREADY set low just after
+        // a rising edge let the arbiter see it high or low at that edge depending on the
+        // order the simulator ran the processes; Questa moved the grant there.)
+        @(negedge clk iff i_HSEL && i_HTRANS[1]);
+        i_HREADY = 1'b0;
+        #1ns;
         stalled_addr = i_HADDR;
         stalled_grant = u_dut.u_i_arbiter.grant;
-        i_HREADY = 1'b0;
         repeat (4) begin
-            @(posedge clk);
+            @(negedge clk);
             if (i_HADDR !== stalled_addr)
                 $fatal(1, "instruction address changed while stalled");
             if (u_dut.u_i_arbiter.grant !== stalled_grant)

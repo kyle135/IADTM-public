@@ -15,7 +15,10 @@
 //      its signals from the bus.
 //
 //      The checker's concurrent assertions are sampled at every rising CLK_I edge, and
-//      all but the reset rule are disabled while RST_I is high. A failure prints a [FAIL]
+//      all but the reset rule are disabled in a clock where RST_I is sampled high. RST_I
+//      is synchronous, so the disable uses its sampled value: a plain disable iff reads
+//      the current value, which a bench that changes RST_I at the edge has already
+//      changed (Questa then checked a clock still in reset). A failure prints a [FAIL]
 //      line (unless REPORT is 0) and is counted in n_fail[R_*] and n_viol. n_req
 //      and n_rsp count the requests the slave took and the responses it gave, so a bench
 //      can check that the checker saw its traffic.
@@ -192,48 +195,48 @@ interface WishBone_if
         rst_i |=> !cyc_o && !stb_o)
         else fail(R_RESET, "RULE 3.20: CYC_O or STB_O high in the clock after RST_I");
 
-    a_stb: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_stb: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         stb_o |-> cyc_o)
         else fail(R_STB, "RULE 3.25: STB_O high while CYC_O is low");
 
-    a_term: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_term: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         $onehot0({ack_i, err_i, rty_i}))
         else fail(R_TERM, "RULE 3.45: more than one of ACK_I, ERR_I and RTY_I");
 
-    a_hold: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_hold: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         held_i |=> stb_o && $stable({addr_o, we_o, sel_o, tga_o}) &&
                    (!we_o || $stable({dat_o, tgd_o})))
         else fail(R_HOLD, (PIPELINED != 0) ?
                   "3.1.3: request withdrawn or changed while STALL_I was high" :
                   "3.1.3: request withdrawn or changed before its termination");
 
-    a_rsp: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_rsp: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         term_i |-> cyc_o && ((PIPELINED != 0) ? (n_out != 0 || take_i) : stb_o))
         else fail(R_RSP, (PIPELINED != 0) ?
                   "3.1.3.2: termination with no request in flight" :
                   "RULE 3.35: termination without CYC_O and STB_O");
 
-    a_cyc_end: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_cyc_end: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         (PIPELINED != 0) && $fell(cyc_o) |-> n_out == 0)
         else fail(R_CYC_END, $sformatf("3.1.3.2: CYC_O fell with %0d requests unanswered",
                                        n_out));
 
-    a_tgc: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_tgc: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         cyc_o |=> !cyc_o || $stable(tgc_o))
         else fail(R_TGC, "2.2.3: TGC_O changed inside a cycle");
 
-    a_known_ctl: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_known_ctl: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         !$isunknown(cyc_o) &&
         (!cyc_o || !$isunknown({stb_o, ack_i, err_i, rty_i, tgc_o})) &&
         (PIPELINED == 0 || !(cyc_o && stb_o) || !$isunknown(stall_i)))
         else fail(R_KNOWN, "X or Z on CYC_O, STB_O, a termination, STALL_I or TGC_O");
 
-    a_known_req: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_known_req: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         cyc_o && stb_o |-> !$isunknown({addr_o, we_o, sel_o, tga_o}) &&
                            (!we_o || !$isunknown({dat_o, tgd_o})))
         else fail(R_KNOWN, "RULE 3.60: X or Z on a request signal with STB_O");
 
-    a_known_dat: assert property (@(posedge clk_i) disable iff (rst_i)
+    a_known_dat: assert property (@(posedge clk_i) disable iff ($sampled(rst_i))
         rd_ack |-> !$isunknown({dat_i, tgd_i}))
         else fail(R_KNOWN, "RULE 3.65: X or Z on DAT_I or TGD_I with the ACK_I of a read");
 
