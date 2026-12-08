@@ -5,24 +5,37 @@
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Module Name:  ahb_arbiter
-// Description:  Parameterized N-master AHB-Lite round-robin arbiter.
-//               Accepts N AHB-Lite master ports and multiplexes them onto
-//               a single AHB-Lite slave port. Uses round-robin priority
-//               to ensure fairness. Supports back-to-back transfers when
-//               the slave is ready.
+// Description:  Parameterized N-master AHB-Lite round-robin arbiter, one slave
+//               port. Each master port behaves like an AHB-Lite input stage:
+//
+//               - A master with no transfer outstanding sees HREADY = 1, so a
+//                 transfer it presents is accepted at once. If it is not the
+//                 one on the slave address bus that cycle (another master
+//                 holds the grant, or the slave is stalling), the transfer is
+//                 held in that master's pending register and issued later.
+//               - A master with an accepted transfer sees HREADY = 0 until
+//                 that transfer's data phase completes on the slave; then it
+//                 sees the slave's HREADY. Its next address (pipelined) is
+//                 accepted on the same edge, as in AHB-Lite.
+//               - Data-phase ownership is tracked separately from the grant:
+//                 HWDATA comes from the master whose transfer is in the slave
+//                 data phase, not from the master granted the next address.
+//
+//               The grant moves round-robin at each completed address phase
+//               (or when the address bus is idle); a master alone on the bus
+//               keeps it and streams back to back. Replayed (pending)
+//               transfers go out as NONSEQ, and a SEQ is passed through only
+//               when the previous slave transfer came from the same master.
+//               HRDATA is broadcast; only the data-phase owner sees HREADY.
 //
 // Parameters:
 //   N  — Number of masters (default 4)
 //   A  — Address width     (default 32)
 //   D  — Data width        (default 32)
 //
-// Protocol: AHB-Lite (no split/retry, single-layer).
-//           Each master sees HREADY deasserted when another master is
-//           granted or the slave is busy.
-//
-// Arbitration: Strict round-robin starting from the master after the last
-//              granted master. All N masters are served in turn.
+// Protocol: AHB-Lite (no split/retry, no HRESP, no HBURST/HMASTLOCK).
 //============================================================================
+`default_nettype none
 
 module ahb_arbiter
 #(  //--------------------------------------//-------------------------------------------
@@ -62,113 +75,145 @@ module ahb_arbiter
     input  wire           i_s_HREADY        // Slave ready
 );
 
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
     localparam int NB = $clog2(N) > 0 ? $clog2(N) : 1;
+    localparam logic [1:0] HTRANS_IDLE   = 2'b00;
+    localparam logic [1:0] HTRANS_NONSEQ = 2'b10;
+    localparam logic [1:0] HTRANS_SEQ    = 2'b11;
 
-    //-----------------------------------------------------------------------------------
-    // Tasks and Options
-    //-----------------------------------------------------------------------------------
-    // Round-robin next-grant function: starting from (last+1) mod N,
-    // return the index of the first master with a pending request.
-    // Returns `last` when no request is pending (caller checks |request).
+    // Round-robin pick: first requester after `last`, wrapping; `last` if none.
     function automatic [NB-1:0] next_grant(
         input [N-1:0]   req,
         input [NB-1:0]  last
     );
         integer i;
-        integer tmp;
-        reg [NB-1:0] candidate;
-        reg found;
+        integer idx;
+        reg     found;
     begin
         next_grant = last;
-        found = 1'b0;
-        for (i = 0; i < N; i = i + 1) begin
-            if (!found) begin
-                tmp = (last + 1 + i) % N;
-                candidate = tmp[NB-1:0];
-            end
-            if (!found && req[candidate]) begin
-                next_grant = candidate;
-                found = 1'b1;
+        found      = 1'b0;
+        for (i = 1; i <= N; i = i + 1) begin
+            idx = (last + i) % N;
+            if (!found && req[idx]) begin
+                next_grant = idx[NB-1:0];
+                found      = 1'b1;
             end
         end
     end
-    endfunction    
+    endfunction
 
-    //-----------------------------------------------------------------------------------
-    // Internal Signals
-    //-----------------------------------------------------------------------------------
-    reg  [NB-1:0] grant_r;                  // Index of currently-granted master
-    reg  [NB-1:0] last_grant_r;             // Last granted master (round-robin start point)
-    reg           active_r;                 // A transfer is in-progress (data phase pending)
+    //------------------------------------------------------------------------
+    // State
+    //------------------------------------------------------------------------
+    reg  [NB-1:0]   r_grant;                // Master owning the slave address phase
+    reg             r_dp_valid;             // A transfer is in the slave data phase
+    reg  [NB-1:0]   r_dp_owner;             // Master whose transfer that is
+    reg             r_last_valid;           // Last issued transfer exists ...
+    reg  [NB-1:0]   r_last_owner;           // ... and came from this master
+    reg  [N-1:0]    r_acc;                  // Master has an accepted transfer outstanding
+    reg  [N-1:0]    r_pend;                 // ... that has not been issued yet
+    reg  [N-1:0]    r_pend_write;           // Pending transfer attributes
+    reg  [N*3-1:0]  r_pend_size;
+    reg  [N*4-1:0]  r_pend_prot;
+    reg  [N*A-1:0]  r_pend_addr;
 
-    // Request vector: master asserts HSEL and HTRANS is non-IDLE
-    wire [N-1:0] request;
-    // Grant vector: one-hot encoding of granted master
-    wire [NB-1:0] g = grant_r;
-    //-----------------------------------------------------------------------------------
-    // Continuous Assignments and Combinational Logic
-    //-----------------------------------------------------------------------------------
+    wire [N-1:0]    w_live;                 // Master presents a transfer (NONSEQ/SEQ)
+    wire [N-1:0]    w_hready;               // HREADY seen by each master
+    wire            w_src_pend;             // Address phase comes from the pending register
+    wire            w_bus_valid;            // Slave address phase carries a transfer
+    wire            w_issue;                // That transfer is accepted by the slave now
+    wire [NB-1:0]   g = r_grant;
+
     genvar gi;
     generate
-        for (gi = 0; gi < N; gi = gi + 1) begin : gen_req
-            assign request[gi] = i_m_HSEL[gi] && (i_m_HTRANS[gi*2 +: 2] != 2'b00);
-        end
-    endgenerate
-
-    // Address-phase mux: route granted master signals to slave
-    assign o_s_HSEL   = active_r && request[g];
-    assign o_s_HWRITE = i_m_HWRITE[g];
-    assign o_s_HTRANS = i_m_HTRANS[g*2 +: 2];
-    assign o_s_HSIZE  = i_m_HSIZE [g*3 +: 3];
-    assign o_s_HPROT  = i_m_HPROT [g*4 +: 4];
-    assign o_s_HADDR  = i_m_HADDR [g*A +: A];
-    // Data-phase mux: write data from granted master
-    // Grant is held until HREADY, so the same master owns both phases.
-    assign o_s_HWDATA = i_m_HWDATA[g*D +: D];
-
-    // Read data broadcast + per-master HREADY
-    generate
-        for (gi = 0; gi < N; gi = gi + 1) begin : gen_resp
-            // Broadcast: all masters receive the same slave read data
+        for (gi = 0; gi < N; gi = gi + 1) begin : gen_master
+            assign w_live[gi]   = i_m_HSEL[gi] && i_m_HTRANS[gi*2+1];
+            // Outstanding transfer: wait for its own data phase; otherwise ready.
+            assign w_hready[gi] = !r_acc[gi] ? 1'b1
+                                : (r_dp_valid && (r_dp_owner == gi[NB-1:0]) && !r_pend[gi]) ? i_s_HREADY
+                                : 1'b0;
             assign o_m_HRDATA[gi*D +: D] = i_s_HRDATA;
-
-            // HREADY:
-            //   - Granted active master → sees the real slave HREADY
-            //   - Non-requesting master  → HREADY=1 (do not stall its pipeline)
-            //   - Requesting but not granted → HREADY=0 (stalled, waiting)
-            assign o_m_HREADY[gi] = (active_r && (gi[NB-1:0] == g)) ? i_s_HREADY :
-                                     (!request[gi])                   ? 1'b1     : 1'b0;
         end
     endgenerate
+    assign o_m_HREADY = w_hready;
 
-    //-----------------------------------------------------------------------------------
-    // Sequential Logic
-    //-----------------------------------------------------------------------------------
-    // Grant state machine
+    //------------------------------------------------------------------------
+    // Slave address phase: the granted master's pending transfer, else its live one
+    //------------------------------------------------------------------------
+    assign w_src_pend  = r_pend[g];
+    assign w_bus_valid = w_src_pend || w_live[g];
+    assign w_issue     = w_bus_valid && i_s_HREADY;
+
+    assign o_s_HSEL   = w_bus_valid;
+    assign o_s_HWRITE = w_src_pend ? r_pend_write[g]       : i_m_HWRITE[g];
+    assign o_s_HSIZE  = w_src_pend ? r_pend_size[g*3 +: 3] : i_m_HSIZE[g*3 +: 3];
+    assign o_s_HPROT  = w_src_pend ? r_pend_prot[g*4 +: 4] : i_m_HPROT[g*4 +: 4];
+    assign o_s_HADDR  = w_src_pend ? r_pend_addr[g*A +: A] : i_m_HADDR[g*A +: A];
+    assign o_s_HTRANS = !w_bus_valid ? HTRANS_IDLE
+                      : (w_src_pend || !(r_last_valid && r_last_owner == g)) ? HTRANS_NONSEQ
+                      : i_m_HTRANS[g*2 +: 2];
+
+    // Write data belongs to the data phase, so it follows the data-phase owner.
+    assign o_s_HWDATA = i_m_HWDATA[r_dp_owner*D +: D];
+
+    //------------------------------------------------------------------------
+    // Arbitration request: pending or live, not counting the master whose
+    // transfer is issued this cycle, so others get a turn; a master alone on
+    // the bus keeps the grant (next_grant returns `last` when nobody else asks).
+    //------------------------------------------------------------------------
+    wire [N-1:0] w_issued = w_issue ? (N'(1) << g) : '0;
+    wire [N-1:0] w_req    = (r_pend | w_live) & ~w_issued;
+
+    integer k;
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
-            grant_r      <= '0;
-            last_grant_r <= '0;
-            active_r     <= 1'b0;
+            r_grant      <= '0;
+            r_dp_valid   <= 1'b0;
+            r_dp_owner   <= '0;
+            r_last_valid <= 1'b0;
+            r_last_owner <= '0;
+            r_acc        <= '0;
+            r_pend       <= '0;
+            r_pend_write <= '0;
+            r_pend_size  <= '0;
+            r_pend_prot  <= '0;
+            r_pend_addr  <= '0;
         end
-        else if (i_s_HREADY || !active_r) begin
-            // Slave acknowledged current transfer, or bus is idle → re-arbitrate
-            if (|request) begin
-                grant_r      <= next_grant(request, active_r ? grant_r : last_grant_r);
-                last_grant_r <= active_r ? grant_r : last_grant_r;
-                active_r     <= 1'b1;
+        else begin
+            // Slave data phase
+            if (i_s_HREADY) begin
+                r_dp_valid <= w_issue;
+                if (w_issue) begin
+                    r_dp_owner   <= g;
+                    r_last_valid <= 1'b1;
+                    r_last_owner <= g;
+                end
             end
-            else begin
-                // No requests → bus idles; preserve last grant for round-robin continuity
-                if (active_r) last_grant_r <= grant_r;
-                active_r <= 1'b0;
+
+            // Per-master input stage
+            for (k = 0; k < N; k = k + 1) begin
+                if (w_issue && w_src_pend && (g == k[NB-1:0])) begin
+                    r_pend[k] <= 1'b0;                      // pending transfer issued
+                end
+                if (w_hready[k]) begin
+                    // Any outstanding transfer completes; a live one is accepted.
+                    r_acc[k] <= w_live[k];
+                    if (w_live[k] && !(w_issue && !w_src_pend && (g == k[NB-1:0]))) begin
+                        r_pend[k]             <= 1'b1;      // accepted but not on the slave
+                        r_pend_write[k]       <= i_m_HWRITE[k];
+                        r_pend_size[k*3 +: 3] <= i_m_HSIZE[k*3 +: 3];
+                        r_pend_prot[k*4 +: 4] <= i_m_HPROT[k*4 +: 4];
+                        r_pend_addr[k*A +: A] <= i_m_HADDR[k*A +: A];
+                    end
+                end
+            end
+
+            // Grant: re-arbitrate when the address phase completes or is idle.
+            if (w_issue || !w_bus_valid) begin
+                if (|w_req) r_grant <= next_grant(w_req, g);
             end
         end
     end
 
-
-
 endmodule : ahb_arbiter
+
+`default_nettype wire

@@ -42,8 +42,8 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 ### AHB
 
 * ✅ [ahb](units/ahb/README.md)
-  * ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
-  * ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions
+  * ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md) — per-master input stages: write data and HREADY follow the data-phase owner, not the next grant (2026-12-08; not yet simulated)
+  * ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions; AW and W now finish on their own handshakes and WDATA is valid from the first WVALID cycle (2026-12-08; not yet simulated)
   * ✅ [periph_top](units/ahb/periph_top/README.md)
   * 🔧 [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) (AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit, miss, dirty-line eviction, delayed-memory timing, reset recovery, busy-cycle protocol behavior, and follow-on transaction handling)
 
@@ -233,7 +233,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
 ### Peripheral / Wishbone
 
 * ✅ peripheral
-  * ✅🔌 [i2c](units/peripheral/i2c/README.md) — 🔌 inside hardware-verified images: `i2c_master` sets up the ADAU1761 for TG-16 sound on the ZedBoard (2026-12-05) and the CH7301C DVI encoder under `nes` and `sms` on the ML505
+  * ✅🔌 [i2c](units/peripheral/i2c/README.md) — 🔌 inside hardware-verified images: `i2c_master` sets up the ADAU1761 for TG-16 sound on the ZedBoard (2026-12-05) and the CH7301C DVI encoder under `nes` and `sms` on the ML505. SCL and SDA now pass two-flop synchronizers in `i2c_master` and `i2c_slave` (2026-12-08; not yet simulated)
   * ✅🔌 [adau1761](units/peripheral/adau1761/README.md) — **Hardware Verified** on the ZedBoard (2026-12-05, TG-16 sound); ADAU1761 audio codec (the ZedBoard's): I2C setup through `i2c_master`, then 16-bit stereo I2S playback, MCLK = 512 x fs, no codec PLL; bench passes (35 checks), first used by the ZedBoard TG-16
   * ✅ [sdram](units/peripheral/sdram/README.md)
   * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware; the pinout has not been metered and no board instantiates it (`HW-033`)

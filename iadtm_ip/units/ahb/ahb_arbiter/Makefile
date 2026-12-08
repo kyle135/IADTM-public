@@ -20,12 +20,15 @@ include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 #------------------------------------------------------------------------------
 # HDL/HVL ingredients
-TOPS              := ahb_arbiter
+# The UVM bench (ahb_arbiter_tb) checks the pre-2026-12-08 grant policy, where
+# HWDATA and HREADY followed the address-phase grant; it is not built. The
+# directed contention bench checks the AHB-Lite data-phase behaviour instead.
+TOPS              := ahb_arbiter_contention
 C_INCLUDE         := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES           := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+VERILOG_HVL_FILES := $(AHB_ARB_HVL_DIRECTORY)/ahb_arbiter_contention_tb.sv
 
 #------------------------------------------------------------------------------
 # Recipes

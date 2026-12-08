@@ -13,6 +13,16 @@ Reusable I2C protocol RTL extracted from `axim_i2c`:
 These modules are consumed by AXI and other wrappers, and intentionally keep
 protocol behavior isolated from bus/register front-end logic.
 
+## Pin Synchronization
+
+`i2c_master` and `i2c_slave` pass SCL and SDA through two synchronizing flops
+(`ASYNC_REG`) before any logic uses them, since the bus pins are asynchronous to
+`i_clk` (2026-12-08; not yet simulated, `VER-063`). In the master, the SCL high half
+counts two fewer ticks to make up for the delay, so it stays `SCL_DIV_HIGH` clocks
+long (at least 3), and address and data ACKs are taken at the end of the SCL high half
+instead of at its start. The slave detects edges, START and STOP on the synchronized
+levels; both lines see the same delay.
+
 ## NACK Behavior
 
 `i2c_master` ends a transaction on a slave NACK (UM10204 §3.1.6): after a NACK on an

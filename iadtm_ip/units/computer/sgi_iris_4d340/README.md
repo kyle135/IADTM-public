@@ -50,7 +50,7 @@ complex from `aor3000` is the first design decision.
 
 These gates run in order, from the source material to IRIX running multiuser on all
 four cores. Each gate has a goal, exit criteria that a bench or a board run can check,
-and the gates it depends on. As with the [PS1 gates](../../consoles/ps1/README.md#emulation-gates),
+and the gates it depends on. As with the [PS1 gates](../../consoles/ps1/README.md#gates),
 don't skip ahead: a PROM that seems to boot on hardware that is only roughly right
 fails again at a later gate.
 

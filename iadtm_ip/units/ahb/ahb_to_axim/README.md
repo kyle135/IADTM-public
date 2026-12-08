@@ -20,8 +20,10 @@ ready/valid handshake protocol. The bridge serializes the two:
 
 1. AHB master presents an address-phase request (`HSEL=1`, `HTRANS[1]=1`).
 2. Bridge latches `HADDR`, `HWRITE`, `HSIZE`.
-3. For writes: drives `AWVALID` + `WVALID` together, waits for both
-   `AWREADY` and `WREADY`, then waits for `BVALID`.
+3. For writes: raises `AWVALID` and `WVALID` together; each drops after its own
+   handshake, so the slave may take AW and W in different cycles. `WDATA` is
+   the data-phase `HWDATA`, which the master holds while `HREADY` is low. Then
+   waits for `BVALID`.
 4. For reads: drives `ARVALID`, waits for `ARREADY`, then waits for
    `RVALID` and latches `RDATA` onto `HRDATA`.
 5. Drives `HREADY=0` for the full AXI handshake duration, `HREADY=1` on
@@ -89,7 +91,7 @@ declaration; no protocol deviations.
 cycle:        0       1       2       3       4
 AHB:        addr    data    data    data    ready
 HREADY:       1       0       0       0       1
-AXI AW/W:    --     valid   ready   --      --
+AXI AW/W:    --     valid   ready   --      --     (AW and W may complete in different cycles)
 AXI B:       --      --      --     valid   ready
 ```
 
@@ -128,6 +130,7 @@ all READYs default to low.
 | T4 | Byte write — verify WSTRB has only one bit set per HADDR[1:0] |
 | T5 | Halfword write — verify WSTRB has two bits set per HADDR[1] |
 | T6 | Back-to-back writes — verify second transaction follows the first |
+| T7 | W accepted two cycles after AW — exactly one AW and one W handshake, correct address and data |
 
 ### 6.3 How to Run
 
@@ -142,4 +145,5 @@ make xilinx_all     # Vivado xsim
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
+| 2026-12-08 | _pending_ | Kyle D. Gilsdorf | AW and W finish on their own handshakes (a slave taking AW first no longer gets a second AW); WDATA is the data-phase HWDATA, valid from the first WVALID cycle (it was a register loaded in that same cycle, so an immediate W handshake took the previous write's data). Bench: responder accepts AW and W separately, holds HWDATA through the data phase, new T7. Not yet simulated (`VER-063`). |
 | 2026-05-21 | _pending_ | Kyle D. Gilsdorf | Initial: AHB-Lite slave / AXI4-Lite master bridge for EP4CE6 board peripheral subsystem |

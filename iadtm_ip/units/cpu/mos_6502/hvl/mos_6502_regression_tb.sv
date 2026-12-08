@@ -82,7 +82,7 @@ module mos_6502_regression_tb;
             mem[adr_o] <= dat_o;
 
         if (trace_enable && rst_n) begin
-            $display("TRACE t=%0t st=%0d pc=%04h ir=%02h am=%0d alu=%0h we_a=%0b we_p=%0b mrd=%0b mwr=%0b a=%02h p=%02h p_next=%02h op_lo=%02h op_hi=%02h adr=%04h rd_wr_n=%0b so_n=%0b r_so_n_q=%0b so_fall=%0b we_p_merge=%0b",
+            $display("TRACE t=%0t st=%0d pc=%04h ir=%02h am=%0d alu=%0h we_a=%0b we_p=%0b mrd=%0b mwr=%0b a=%02h p=%02h p_next=%02h op_lo=%02h op_hi=%02h adr=%04h rd_wr_n=%0b so_n=%0b so_sync=%0b so_fall=%0b we_p_merge=%0b",
                      $time,
                      dut.u_control_unit.r_state,
                      dut.w_pc_q,
@@ -101,7 +101,7 @@ module mos_6502_regression_tb;
                      adr_o,
                      rd_wr_n_o,
                      so_n,
-                     dut.u_status_register.r_so_n_q,
+                     dut.u_status_register.r_so_sync,
                      dut.u_status_register.w_so_fall,
                      dut.w_we_p);
         end
@@ -167,14 +167,14 @@ module mos_6502_regression_tb;
         if (check_so) begin
             @(negedge clk);
             so_n = 1'b0;
-            @(posedge clk);
+            repeat (3) @(posedge clk);          // two synchronizer flops, then the edge
             #1;
             if (dut.w_reg_p_q[6] === 1'b1)
                 $display("[PASS] %s: SO check set V flag", test_name);
             else begin
                 $display("[FAIL] %s: SO check did not set V flag", test_name);
-                $display("       debug: so_n=%0b i_so_n=%0b r_so_n_q=%0b w_so_fall=%0b w_we_p=%0b p=%02h p_next=%02h",
-                         so_n, dut.i_so_n, dut.u_status_register.r_so_n_q, dut.u_status_register.w_so_fall, dut.w_we_p,
+                $display("       debug: so_n=%0b i_so_n=%0b so_sync=%0b w_so_fall=%0b w_we_p=%0b p=%02h p_next=%02h",
+                         so_n, dut.i_so_n, dut.u_status_register.r_so_sync, dut.u_status_register.w_so_fall, dut.w_we_p,
                          dut.w_reg_p_q, dut.w_p_next);
             end
             @(negedge clk);

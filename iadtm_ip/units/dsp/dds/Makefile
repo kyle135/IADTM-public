@@ -62,7 +62,7 @@ generate:
 
 validate_tones:
 	-rm -rf *.png
-	python3 ./doc/ValidateWaves.py
+	python3 ./doc/validate_waves.py
 
 .PHONY: clean xilinx_all generate validate_tones verilator_wave_mux_check verilator_dds_smoke
 

@@ -113,9 +113,11 @@ module ahb_to_axim_tb;
             @(posedge clk);              // Address phase done; enter data phase
             HSEL   <= 1'b0;
             HTRANS <= 2'b00;
-            repeat (2) @(posedge clk);
+            // AHB: HWDATA is held for the whole data phase, until HREADY is high.
+            @(negedge clk);
+            while (HREADY !== 1'b1) @(negedge clk);
+            @(posedge clk);
             HWDATA <= '0;
-            while (HREADY !== 1'b1) @(posedge clk);
         end
     endtask
 
@@ -138,34 +140,70 @@ module ahb_to_axim_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
-    // AXI slave responder (accept everything immediately)
+    // AXI slave responder. AW and AR are always ready. W is ready at once, or, with
+    // split_w set, two cycles after WVALID rises, so AW and W complete in different
+    // cycles. B follows one cycle after both handshakes; R one cycle after AR.
     //-----------------------------------------------------------------------------------
-    initial begin
-        forever begin
-            @(posedge clk);
-            m_axi_awready <= 1'b1;
-            m_axi_wready  <= 1'b1;
-            m_axi_arready <= 1'b1;
+    bit          split_w = 1'b0;
+    int          w_delay = 0;
+    bit          got_aw = 1'b0;
+    bit          got_w  = 1'b0;
+    int          aw_handshakes = 0;
+    int          w_handshakes  = 0;
+    reg [A-1:0]  hs_awaddr;
+    reg [D-1:0]  hs_wdata;
 
-            // B response: one cycle after AW+W handshake
-            if (m_axi_awvalid && m_axi_wvalid) begin
-                @(posedge clk);
-                m_axi_bvalid <= 1'b1;
-                m_axi_bresp  <= 2'b00;
-                @(posedge clk);
-                m_axi_bvalid <= 1'b0;
-            end
-
-            // R response: one cycle after AR handshake; data = address (loopback)
-            if (m_axi_arvalid) begin
-                @(posedge clk);
-                m_axi_rvalid <= 1'b1;
-                m_axi_rdata  <= m_axi_araddr;
-                m_axi_rresp  <= 2'b00;
-                @(posedge clk);
-                m_axi_rvalid <= 1'b0;
-            end
+    always @(posedge clk) begin
+        m_axi_awready <= 1'b1;
+        m_axi_arready <= 1'b1;
+        // W ready: always, or in split mode two cycles after WVALID rises
+        if (!split_w) begin
+            m_axi_wready <= 1'b1;
+            w_delay      <= 0;
         end
+        else if (m_axi_wvalid && m_axi_wready) begin
+            m_axi_wready <= 1'b0;
+            w_delay      <= 0;
+        end
+        else if (m_axi_wvalid) begin
+            if (w_delay >= 2) m_axi_wready <= 1'b1;
+            else              w_delay      <= w_delay + 1;
+        end
+        else begin
+            m_axi_wready <= 1'b0;
+            w_delay      <= 0;
+        end
+        // Handshakes
+        if (m_axi_awvalid && m_axi_awready) begin
+            aw_handshakes <= aw_handshakes + 1;
+            hs_awaddr     <= m_axi_awaddr;
+            got_aw        <= 1'b1;
+        end
+        if (m_axi_wvalid && m_axi_wready) begin
+            w_handshakes <= w_handshakes + 1;
+            hs_wdata     <= m_axi_wdata;
+            got_w        <= 1'b1;
+        end
+        // B after both
+        if (got_aw && got_w && !m_axi_bvalid) begin
+            m_axi_bvalid <= 1'b1;
+            m_axi_bresp  <= 2'b00;
+            got_aw       <= 1'b0;
+            got_w        <= 1'b0;
+        end
+        else if (m_axi_bvalid && m_axi_bready) begin
+            m_axi_bvalid <= 1'b0;
+        end
+        // R one cycle after AR
+        if (m_axi_arvalid && m_axi_arready && !m_axi_rvalid) begin
+            m_axi_rvalid <= 1'b1;
+            m_axi_rdata  <= m_axi_araddr;
+            m_axi_rresp  <= 2'b00;
+        end
+        else if (m_axi_rvalid && m_axi_rready) begin
+            m_axi_rvalid <= 1'b0;
+        end
+    end
     end
 
     //-----------------------------------------------------------------------------------
@@ -248,6 +286,20 @@ module ahb_to_axim_tb;
         ahb_write(32'h0000_0064, 32'h2222_2222, 3'd2);
         wait_for_axi_write();
         check("T6.b2b.second_captured", cap_valid && cap_awaddr === 32'h0000_0064);
+
+        // T7: AW and W accepted in different cycles: one AW, one W, correct data
+        split_w = 1'b1;
+        repeat (2) @(posedge clk);
+        aw_handshakes = 0;
+        w_handshakes  = 0;
+        ahb_write(32'h0000_0070, 32'hC0FF_EE01, 3'd2);
+        repeat (4) @(posedge clk);
+        check("T7.split.one_aw",  aw_handshakes == 1);
+        check("T7.split.one_w",   w_handshakes == 1);
+        check("T7.split.awaddr",  hs_awaddr === 32'h0000_0070);
+        check("T7.split.wdata",   hs_wdata  === 32'hC0FF_EE01);
+        check("T7.split.done",    HREADY === 1'b1);
+        split_w = 1'b0;
 
         repeat (4) @(posedge clk);
 

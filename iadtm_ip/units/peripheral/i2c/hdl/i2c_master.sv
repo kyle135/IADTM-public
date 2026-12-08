@@ -168,9 +168,32 @@ module i2c_master
     // half uses SCL_DIV_LOW, the HIGH half uses SCL_DIV_HIGH. This lets the
     // master meet the asymmetric tLOW > tHIGH ratio Fast-mode (400 kHz) and
     // Fast-mode-plus (1 MHz) require.
-    wire w_scl_match  = (o_scl_oen == 1'b0) || i_scl_in;
-    wire [SCL_W-1:0] w_scl_term = (o_scl_oen == 1'b0) ? SCL_W'(SCL_DIV_LOW  - 1)
-                                                      : SCL_W'(SCL_DIV_HIGH - 1);
+    //
+    // SCL and SDA are asynchronous, so they pass two synchronizing flops first.
+    // The divider then sees SCL high SYNC clocks after the master releases it, so
+    // the high half counts SYNC fewer ticks and keeps its SCL_DIV_HIGH length
+    // (at least SYNC+1 clocks).
+    localparam int SYNC       = 2;
+    localparam int HIGH_TERM  = (SCL_DIV_HIGH > SYNC + 1) ? (SCL_DIV_HIGH - 1 - SYNC) : 0;
+    (* ASYNC_REG = "TRUE" *) reg [SYNC-1:0] r_scl_sync;   // SCL synchronizer
+    (* ASYNC_REG = "TRUE" *) reg [SYNC-1:0] r_sda_sync;   // SDA synchronizer
+    wire w_scl_s = r_scl_sync[SYNC-1];
+    wire w_sda_s = r_sda_sync[SYNC-1];
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : PIN_SYNC
+        if (!i_rst_n) begin
+            r_scl_sync <= '1;
+            r_sda_sync <= '1;
+        end
+        else begin
+            r_scl_sync <= {r_scl_sync[SYNC-2:0], i_scl_in};
+            r_sda_sync <= {r_sda_sync[SYNC-2:0], i_sda_in};
+        end
+    end : PIN_SYNC
+
+    wire w_scl_match  = (o_scl_oen == 1'b0) || w_scl_s;
+    wire [SCL_W-1:0] w_scl_term = (o_scl_oen == 1'b0) ? SCL_W'(SCL_DIV_LOW - 1)
+                                                      : SCL_W'(HIGH_TERM);
     wire w_scl_tick   = w_scl_match && (r_scl_cnt == w_scl_term);
 
     // Done = idle. Combinational so the wrapper can gate i_i2c_start with it.
@@ -332,7 +355,7 @@ module i2c_master
                         // (o_sda_oen=1, released) but the bus is being pulled
                         // low by some other master, we have lost arbitration:
                         // release SDA / SCL and abort to S_ARB_LOST.
-                        if (o_sda_oen && !i_sda_in) begin
+                        if (o_sda_oen && !w_sda_s) begin
                             o_sda_oen      <= 1'b1;
                             o_scl_oen      <= 1'b1;
                             o_i2c_arb_lost <= 1'b1;
@@ -364,14 +387,15 @@ module i2c_master
                 S_AACK_LO: begin
                     if (w_scl_tick) begin
                         o_scl_oen      <= 1'b1;
-                        o_i2c_addr_ack <= i_sda_in;     // sample on rising edge
+                        o_i2c_addr_ack <= w_sda_s;     // sample on rising edge
                         r_state        <= S_AACK_HI;
                     end
                 end
                 S_AACK_HI: begin
                     if (w_scl_tick) begin
                         o_scl_oen <= 1'b0;
-                        if (o_i2c_addr_ack) begin
+                        o_i2c_addr_ack <= w_sda_s;                 // ACK as seen at the end of SCL high
+                        if (w_sda_s) begin
                             // NACK: no device answered. End with a STOP.
                             o_sda_oen <= 1'b0;
                             r_state   <= S_STOP_PREP;
@@ -416,7 +440,7 @@ module i2c_master
                 S_ADDR2_HI: begin
                     if (w_scl_tick) begin
                         // Arbitration check (same rule as S_ADDR_HI).
-                        if (o_sda_oen && !i_sda_in) begin
+                        if (o_sda_oen && !w_sda_s) begin
                             o_sda_oen      <= 1'b1;
                             o_scl_oen      <= 1'b1;
                             o_i2c_arb_lost <= 1'b1;
@@ -445,14 +469,15 @@ module i2c_master
                 S_AACK2_LO: begin
                     if (w_scl_tick) begin
                         o_scl_oen      <= 1'b1;
-                        o_i2c_addr_ack <= i_sda_in;
+                        o_i2c_addr_ack <= w_sda_s;
                         r_state        <= S_AACK2_HI;
                     end
                 end
                 S_AACK2_HI: begin
                     if (w_scl_tick) begin
                         o_scl_oen <= 1'b0;
-                        if (o_i2c_addr_ack) begin
+                        o_i2c_addr_ack <= w_sda_s;                 // ACK as seen at the end of SCL high
+                        if (w_sda_s) begin
                             // NACK on A7..A0. End with a STOP.
                             o_sda_oen <= 1'b0;
                             r_state   <= S_STOP_PREP;
@@ -490,7 +515,7 @@ module i2c_master
                 S_TX_HI: begin
                     if (w_scl_tick) begin
                         // Multi-master arbitration check (see S_ADDR_HI).
-                        if (o_sda_oen && !i_sda_in) begin
+                        if (o_sda_oen && !w_sda_s) begin
                             o_sda_oen      <= 1'b1;
                             o_scl_oen      <= 1'b1;
                             o_i2c_arb_lost <= 1'b1;
@@ -519,7 +544,7 @@ module i2c_master
                 S_TX_ACK_LO: begin
                     if (w_scl_tick) begin
                         o_scl_oen      <= 1'b1;
-                        o_i2c_data_ack <= i_sda_in;
+                        o_i2c_data_ack <= w_sda_s;
                         r_state        <= S_TX_ACK_HI;
                     end
                 end
@@ -528,7 +553,8 @@ module i2c_master
                         o_scl_oen <= 1'b0;
                         // Advance byte count; decide whether to send another, switch
                         // to read phase via repeated-START, or STOP.
-                        if (o_i2c_data_ack) begin
+                        o_i2c_data_ack <= w_sda_s;                 // ACK as seen at the end of SCL high
+                        if (w_sda_s) begin
                             // NACK: the slave refused this byte. End with a STOP;
                             // o_i2c_data_ack stays set for the transaction.
                             o_sda_oen <= 1'b0;
@@ -580,7 +606,7 @@ module i2c_master
                             // Just sampled bit 0; push assembled byte to RX FIFO.
                             // Drive ACK / NACK based on whether more bytes follow.
                             o_rx_push <= 1'b1;
-                            o_rx_data <= {r_sr[6:0], i_sda_in};
+                            o_rx_data <= {r_sr[6:0], w_sda_s};
                             if (r_byte_cnt == r_rx_len - 8'd1)
                                 o_sda_oen <= 1'b1;   // NACK (last byte)
                             else
@@ -588,7 +614,7 @@ module i2c_master
                             r_state <= S_RX_ACK_LO;
                         end
                         else begin
-                            r_sr      <= {r_sr[6:0], i_sda_in};
+                            r_sr      <= {r_sr[6:0], w_sda_s};
                             r_bit_cnt <= r_bit_cnt + 3'd1;
                             r_state   <= S_RX_LO;
                         end
@@ -686,10 +712,10 @@ module i2c_master
                     // If a slave is holding SDA low past STRETCH_TO cycles, the
                     // bus is stuck -> raise bus_err and abort.
                     o_sda_oen <= 1'b1;
-                    if (o_sda_oen && i_sda_in) begin
+                    if (o_sda_oen && w_sda_s) begin
                         r_state <= S_DONE;
                     end
-                    else if (o_sda_oen && !i_sda_in) begin
+                    else if (o_sda_oen && !w_sda_s) begin
                         if (r_stretch_cnt == 16'(STRETCH_TO - 1)) begin
                             o_i2c_bus_err <= 1'b1;
                             r_state       <= S_IDLE;

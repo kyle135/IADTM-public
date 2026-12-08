@@ -17,7 +17,7 @@ remain outside the current verified baseline for the upstream configuration. The
 PS1 configuration (all seven options on) is checked instruction by instruction, COP0,
 exceptions, interrupts, instruction-cache flushes and COP2 transfers included, by the
 PS1 unit's `make cpu_trace`
-([PS1 README](../../consoles/ps1/README.md#gate-1-trace-suite)).
+([PS1 Gate 1](../../consoles/ps1/doc/PS1_GATES.md#gate-1-cpu-instruction-correctness)).
 
 ## Interface
 

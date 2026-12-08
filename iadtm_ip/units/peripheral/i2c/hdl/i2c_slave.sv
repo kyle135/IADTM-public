@@ -103,10 +103,29 @@ module i2c_slave
     reg  [3:0] r_post_stall_st; // state to enter once i_stall drops
     reg        r_scl_d, r_sda_d;
 
-    wire w_scl_rise =  !r_scl_d &&  i_scl;
-    wire w_scl_fall =   r_scl_d && !i_scl;
-    wire w_start    =   r_sda_d && !i_sda && i_scl;  // SDA falling while SCL=1
-    wire w_stop     =  !r_sda_d &&  i_sda && i_scl;  // SDA rising  while SCL=1
+    // SCL and SDA are asynchronous: two synchronizing flops, then edge detection
+    // on the synchronized levels (both lines see the same delay, so START/STOP
+    // ordering is kept).
+    (* ASYNC_REG = "TRUE" *) reg [1:0] r_scl_sync;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] r_sda_sync;
+    wire w_scl_s = r_scl_sync[1];
+    wire w_sda_s = r_sda_sync[1];
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : PIN_SYNC
+        if (!i_rst_n) begin
+            r_scl_sync <= 2'b11;
+            r_sda_sync <= 2'b11;
+        end
+        else begin
+            r_scl_sync <= {r_scl_sync[0], i_scl};
+            r_sda_sync <= {r_sda_sync[0], i_sda};
+        end
+    end : PIN_SYNC
+
+    wire w_scl_rise =  !r_scl_d &&  w_scl_s;
+    wire w_scl_fall =   r_scl_d && !w_scl_s;
+    wire w_start    =   r_sda_d && !w_sda_s && w_scl_s;  // SDA falling while SCL=1
+    wire w_stop     =  !r_sda_d &&  w_sda_s && w_scl_s;  // SDA rising  while SCL=1
     wire w_unused   = &{1'b0, r_data_byte[7], r_stalling};
 
     //-----------------------------------------------------------------------------------
@@ -132,8 +151,8 @@ module i2c_slave
             o_gen_call   <= 1'b0;
         end
         else begin
-            r_scl_d    <= i_scl;
-            r_sda_d    <= i_sda;
+            r_scl_d    <= w_scl_s;
+            r_sda_d    <= w_sda_s;
             o_rx_valid <= 1'b0;     // default-deassert 1-cycle pulse
             o_tx_pop   <= 1'b0;     // default-deassert 1-cycle pulse
 
@@ -165,7 +184,7 @@ module i2c_slave
                     S_ADDR_BITS: begin
                         // Sample address bits on each SCL rising edge (MSB-first).
                         if (w_scl_rise) begin
-                            r_addr_byte <= {r_addr_byte[6:0], i_sda};
+                            r_addr_byte <= {r_addr_byte[6:0], w_sda_s};
                             if (r_bit_cnt == 3'd7) begin
                                 r_state   <= S_ADDR_ACK;
                                 r_bit_cnt <= 3'd0;
@@ -243,11 +262,11 @@ module i2c_slave
 
                     S_RX_BITS: begin
                         if (w_scl_rise) begin
-                            r_data_byte <= {r_data_byte[6:0], i_sda};
+                            r_data_byte <= {r_data_byte[6:0], w_sda_s};
                             if (r_bit_cnt == 3'd7) begin
                                 r_state    <= S_RX_ACK;
                                 r_bit_cnt  <= 3'd0;
-                                o_rx_data  <= {r_data_byte[6:0], i_sda};
+                                o_rx_data  <= {r_data_byte[6:0], w_sda_s};
                                 o_rx_valid <= 1'b1;
                             end
                             else begin
@@ -301,7 +320,7 @@ module i2c_slave
                         // Sample on the rising edge: 0 = M-ACK (load next byte),
                         // 1 = M-NACK (master is done; park until STOP).
                         if (w_scl_rise) begin
-                            if (!i_sda) begin
+                            if (!w_sda_s) begin
                                 o_tx_pop  <= 1'b1;
                                 r_tx_byte <= i_tx_data;
                                 if (i_stall) begin

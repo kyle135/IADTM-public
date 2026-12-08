@@ -20,8 +20,11 @@
 //            normally — the read mux still returns RDATA, but no AHB error is raised.
 //
 //      AXI4-Lite master side:
-//          - AW and W are driven together (typical for AXI4-Lite write):
-//            both VALIDs go high on the same cycle and stay until both READYs seen.
+//          - AW and W are raised together; each VALID drops after its own
+//            handshake, so a slave may accept AW and W in different cycles.
+//          - WDATA is HWDATA, which the AHB master holds for the whole data
+//            phase (HREADY is low until the write completes), so WDATA is valid
+//            from the first cycle WVALID is high.
 //          - B is captured one cycle later, completing the write.
 //          - AR -> R for reads, with RDATA latched and forwarded to HRDATA.
 //          - AWPROT/ARPROT not driven (AXI4-Lite optional, axim_* slaves ignore).
@@ -96,7 +99,7 @@ module ahb_to_axim
     //-----------------------------------------------------------------------------------
     typedef enum logic [2:0] {
         S_IDLE   = 3'd0,    // Waiting for an AHB transaction
-        S_WR_AW  = 3'd1,    // Asserting AWVALID and WVALID (combined)
+        S_WR_AW  = 3'd1,    // AWVALID and/or WVALID until both handshakes are done
         S_WR_B   = 3'd2,    // Waiting for BVALID
         S_RD_AR  = 3'd3,    // Asserting ARVALID
         S_RD_R   = 3'd4     // Waiting for RVALID
@@ -111,13 +114,12 @@ module ahb_to_axim
     //   has completed). The latched values drive the AXI side.
     //-----------------------------------------------------------------------------------
     wire        ahb_start = HSEL & HTRANS[1] & HREADY;
-    wire        ahb_data_phase = HSEL & HTRANS[1] & HWRITE;
 
     reg [A-1:0] addr_q;
     reg         write_q;
     reg [2:0]   size_q;
-    reg [D-1:0] wdata_q;
-    reg         wdata_latched;
+    reg         aw_done_q;          // AW handshake done for this write
+    reg         w_done_q;           // W handshake done for this write
 
     //-----------------------------------------------------------------------------------
     // Byte strobe generation from HSIZE / HADDR[1:0]
@@ -169,7 +171,7 @@ module ahb_to_axim
                 end
             end
             S_WR_AW: begin
-                if (m_axi_awready && m_axi_wready) state_d = S_WR_B;
+                if ((aw_done_q || m_axi_awready) && (w_done_q || m_axi_wready)) state_d = S_WR_B;
             end
             S_WR_B: begin
                 if (m_axi_bvalid) state_d = S_IDLE;
@@ -193,36 +195,38 @@ module ahb_to_axim
             addr_q       <= '0;
             write_q      <= 1'b0;
             size_q       <= 3'd0;
-            wdata_q      <= '0;
-            wdata_latched <= 1'b0;
+            aw_done_q    <= 1'b0;
+            w_done_q     <= 1'b0;
         end else begin
             state_q <= state_d;
             if (state_q == S_IDLE && ahb_start) begin
                 addr_q       <= HADDR;
                 write_q      <= HWRITE;
                 size_q       <= HSIZE;
-                wdata_latched <= 1'b0;
             end
-            if (state_q == S_IDLE && ahb_start && HWRITE) begin
-                addr_q <= HADDR;
+            // Each write channel finishes on its own handshake.
+            if (state_q == S_WR_AW) begin
+                if (m_axi_awvalid && m_axi_awready) aw_done_q <= 1'b1;
+                if (m_axi_wvalid  && m_axi_wready)  w_done_q  <= 1'b1;
             end
-            if (state_q == S_WR_AW && !wdata_latched && HWRITE) begin
-                wdata_q      <= HWDATA;
-                wdata_latched <= 1'b1;
+            else begin
+                aw_done_q <= 1'b0;
+                w_done_q  <= 1'b0;
             end
         end
     end
 
     //-----------------------------------------------------------------------------------
     // AXI output drivers
-    //   AWVALID/WVALID stay high through S_WR_AW until both READYs observed.
+    //   AWVALID and WVALID rise together in S_WR_AW; each drops after its own
+    //   handshake. WDATA is the AHB data-phase HWDATA, held by the master.
     //-----------------------------------------------------------------------------------
     always_comb begin
         // Defaults
         m_axi_awvalid = 1'b0;
         m_axi_awaddr  = addr_q;
         m_axi_wvalid  = 1'b0;
-        m_axi_wdata   = wdata_q;
+        m_axi_wdata   = HWDATA;
         m_axi_wstrb   = strb_from_size(size_q, addr_q[1:0]);
         m_axi_bready  = 1'b0;
         m_axi_arvalid = 1'b0;
@@ -231,8 +235,8 @@ module ahb_to_axim
 
         case (state_q)
             S_WR_AW: begin
-                m_axi_awvalid = 1'b1;
-                m_axi_wvalid  = 1'b1;
+                m_axi_awvalid = !aw_done_q;
+                m_axi_wvalid  = !w_done_q;
             end
             S_WR_B: begin
                 m_axi_bready = 1'b1;
