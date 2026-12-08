@@ -11,6 +11,7 @@ on:
       - 'iadtm_ip/units/apb/apb_seven_segment/**'
       - 'iadtm_ip/units/display/seven_segment/**'
       - 'iadtm_ip/units/basic_synchronous_logic/debounce/**'
+      - 'iadtm_ip/units/memory/zbt_sram_controller/**'
       - 'iadtm_ip/inc/tools.mk'
       - '.github/workflows/unit_bench_gate.yml'
 
@@ -25,6 +26,7 @@ jobs:
           - iadtm_ip/units/apb/apb_io_decoder
           - iadtm_ip/units/apb/apb_seven_segment
           - iadtm_ip/units/basic_synchronous_logic/debounce
+          - iadtm_ip/units/memory/zbt_sram_controller
     steps:
       - name: Checkout
         uses: actions/checkout@v4

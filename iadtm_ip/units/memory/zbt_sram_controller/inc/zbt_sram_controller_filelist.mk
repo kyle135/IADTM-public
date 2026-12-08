@@ -16,6 +16,7 @@ CURRENT_MAKEFILE                     := $(word $(words $(MAKEFILE_LIST)),$(MAKEF
 MAKEFILE_DIRECTORY                   := $(dir $(CURRENT_MAKEFILE))
 ZBT_SRAM_CONTROLLER_DIRECTORY        := $(abspath $(MAKEFILE_DIRECTORY)/..)
 ZBT_SRAM_CONTROLLER_HDL_DIRECTORY    := $(abspath $(ZBT_SRAM_CONTROLLER_DIRECTORY)/hdl)
+ZBT_SRAM_CONTROLLER_HVL_DIRECTORY    := $(abspath $(ZBT_SRAM_CONTROLLER_DIRECTORY)/hvl)
 ZBT_SRAM_CONTROLLER_INCLUDE          := $(abspath $(ZBT_SRAM_CONTROLLER_DIRECTORY)/inc)
 
 #----------------------------------------------------------------------------------------
@@ -27,3 +28,6 @@ ALL_VERILOG_INCLUDE += $(ZBT_SRAM_CONTROLLER_INCLUDE)
 ALL_VERILOG_HDL_FILES += \
 	$(ZBT_SRAM_CONTROLLER_HDL_DIRECTORY)/zbt_sram_controller.sv \
 	$(ZBT_SRAM_CONTROLLER_HDL_DIRECTORY)/sram_walking_bist.sv
+
+ALL_VERILOG_HVL_FILES += \
+	$(ZBT_SRAM_CONTROLLER_HVL_DIRECTORY)/zbt_sram_controller_tb.sv

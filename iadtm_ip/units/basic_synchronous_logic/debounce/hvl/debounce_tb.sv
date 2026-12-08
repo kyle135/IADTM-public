@@ -64,6 +64,7 @@ module debounce_tb;
     endtask
 
     int lat;
+    bit stim_done;
     initial begin
         rst_n = 1'b0; raw0 = 1'b0; raw1 = 1'b1;
         repeat (3) @(negedge clk);
@@ -98,10 +99,10 @@ module debounce_tb;
         begin
             int bad;
             logic [63:0] hist;      // raw0 sampled at each posedge, newest in bit 0
-            bad = 0; hist = '0;
+            bad = 0; hist = '0; stim_done = 1'b0;
             fork
                 begin : HIST
-                    forever begin
+                    while (!stim_done) begin
                         @(posedge clk);
                         hist = {hist[62:0], raw0};
                         #1;
@@ -118,9 +119,9 @@ module debounce_tb;
                         raw0 = $urandom_range(0, 1);
                         repeat ($urandom_range(0, (n % 5 == 0) ? 3 * TICKS : TICKS / 2)) @(negedge clk);
                     end
+                    stim_done = 1'b1;
                 end
-            join_any
-            disable HIST;
+            join
             check($sformatf("T5 output changes only after %0d stable samples (%0d violations)", TICKS, bad), bad == 0);
         end
 

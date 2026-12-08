@@ -162,9 +162,13 @@ module apb_bist_sequencer
                     o_penable <= 1'b0;
                     r_state   <= S_TXN_ACCESS;
                 end
+                // Access phase: PENABLE rises at the first edge here, and the transfer
+                // completes at a later edge with PENABLE high and PREADY high. (PREADY
+                // was sampled in the setup cycle before, so a slave holding PREADY high
+                // outside the access phase ended every transfer without an access.)
                 S_TXN_ACCESS: begin
                     o_penable <= 1'b1;
-                    if (i_pready) begin
+                    if (o_penable && i_pready) begin
                         r_last_rdata   <= i_prdata;
                         r_last_pslverr <= i_pslverr;
                         o_psel         <= 1'b0;
