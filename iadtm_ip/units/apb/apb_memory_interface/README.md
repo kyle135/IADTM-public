@@ -12,7 +12,7 @@ combinational reads and synchronous writes.
 
 | Item | Value |
 |------|-------|
-| **License** | Creative Commons Attribution 4.0 International |
+| **License** | [CERN-OHL-P-2.0](../../../../LICENSE) |
 | **Author** | Kyle D. Gilsdorf |
 | **Language** | SystemVerilog |
 | **Bus Protocol** | AMBA APB (Advanced Peripheral Bus) |

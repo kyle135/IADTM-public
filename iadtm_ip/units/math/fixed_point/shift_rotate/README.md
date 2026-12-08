@@ -184,4 +184,4 @@ Under Verilator 5.052 the UVM bench runs 1029 vectors, all passing, with `UVM_ER
 
 ## License
 
-Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
+[CERN-OHL-P-2.0](../../../../../LICENSE) — Kyle D. Gilsdorf

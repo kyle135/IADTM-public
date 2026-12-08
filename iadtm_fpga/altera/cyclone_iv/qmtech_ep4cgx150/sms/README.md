@@ -23,8 +23,9 @@ yet: the SMS's console boards are to be the QMTECH EP4CGX150 and the ZedBoard
 - `Makefile` — drives the shared core's simulation/ROM/checker targets
   (pulling sources from `iadtm_ip/units/consoles/sms` via `IADTM_CONSOLE_DIR`);
   `make` alone prints the target list
-- `usbblaster_select.c` — source of `iadtm_fpga/inc/libusbblaster_select.so`,
-  which `iadtm_fpga/inc/openocd-usb-path` loads to pick a USB-Blaster by USB path
+- `iadtm_fpga/inc/usbblaster_select.c` (moved there 2026-12-08) — source of
+  `libusbblaster_select.so`, which `iadtm_fpga/inc/openocd-usb-path` builds on first use
+  and loads to pick a USB-Blaster by USB path
 
 ## Quick start
 

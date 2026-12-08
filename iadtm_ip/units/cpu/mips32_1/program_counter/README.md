@@ -125,4 +125,4 @@ program_counter/
 
 ## License
 
-It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under Creative Commons Attribution 4.0 International.
+It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under [CERN-OHL-P-2.0](../../../../../LICENSE).

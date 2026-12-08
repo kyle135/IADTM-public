@@ -111,4 +111,4 @@ divide/
 
 ## License
 
-Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
+[CERN-OHL-P-2.0](../../../../../LICENSE) — Kyle D. Gilsdorf

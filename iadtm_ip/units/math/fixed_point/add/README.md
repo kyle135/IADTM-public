@@ -4,7 +4,7 @@
 > [central issue index](../../../../../ISSUES.md).
 
 > **Unit:** `Math / fixed_point / add`
-> **License:** Creative Commons Attribution 4.0 International
+> **License:** [CERN-OHL-P-2.0](../../../../../LICENSE)
 > **Author:** Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 
 ## Overview

@@ -324,4 +324,4 @@ because the random lengths do.
 
 ## License
 
-It's All Digital To Me © 2025 by Kyle D. Gilsdorf is licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+It's All Digital To Me © 2025 by Kyle D. Gilsdorf is licensed under [CERN-OHL-P-2.0](../../../../LICENSE).

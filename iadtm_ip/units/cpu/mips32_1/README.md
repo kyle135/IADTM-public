@@ -5,7 +5,7 @@
 
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
-**License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+**License:** [CERN-OHL-P-2.0](../../../../LICENSE)
 
 ---
 
@@ -1594,4 +1594,4 @@ after `git commit`.
 
 ---
 
-It's All Digital To Me © 2018–2026 Kyle D. Gilsdorf — CC BY 4.0
+It's All Digital To Me © 2018–2026 Kyle D. Gilsdorf — [CERN-OHL-P-2.0](../../../../LICENSE)

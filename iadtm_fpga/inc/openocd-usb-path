@@ -62,11 +62,17 @@ script_directory=$(
 )
 
 selector_library="${script_directory}/libusbblaster_select.so"
+selector_source="${script_directory}/usbblaster_select.c"
 
-if [[ ! -r "${selector_library}" ]]; then
-    echo "ERROR: Selector library was not found:" >&2
-    echo "  ${selector_library}" >&2
-    exit 1
+# The selector library is built from usbblaster_select.c on first use (it is not
+# committed); rebuild it whenever the source is newer.
+if [[ ! -r "${selector_library}" || "${selector_source}" -nt "${selector_library}" ]]; then
+    echo "Building ${selector_library}"
+    if ! "${CC:-cc}" -shared -fPIC -O2 -o "${selector_library}" "${selector_source}" -ldl; then
+        echo "ERROR: could not build the selector library from:" >&2
+        echo "  ${selector_source}" >&2
+        exit 1
+    fi
 fi
 
 if [[ ! -x "${OPENOCD}" ]]; then

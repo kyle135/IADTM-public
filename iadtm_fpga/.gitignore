@@ -1,2 +1,5 @@
 # Generated external MIG output directory
 mig_7series_0_ex.gen/
+
+# Built on first use by inc/openocd-usb-path from inc/usbblaster_select.c
+inc/libusbblaster_select.so

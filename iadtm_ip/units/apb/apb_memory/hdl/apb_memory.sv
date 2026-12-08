@@ -2,7 +2,7 @@
 // File        : apb_memory.sv
 // Author      : Kyle D. Gilsdorf
 // Company     : It's All Digital To Me
-// License     : Creative Commons Attribution 4.0 International (c) 2018
+// License     : CERN-OHL-P-2.0 (SPDX-License-Identifier: CERN-OHL-P-2.0)
 // Description :
 //   - apb_memory is a parameterizable memory module for the AMBA APB bus.
 //   - Supports configurable data width, depth, address width, and byte lanes.

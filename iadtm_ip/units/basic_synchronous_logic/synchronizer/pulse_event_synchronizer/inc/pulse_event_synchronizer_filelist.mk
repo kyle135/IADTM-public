@@ -1,6 +1,6 @@
 #---------------------------------------------------------------------------------------
-# Licensing:       It's All Digital To Me (c) 2026 by Kyle D. Gilsdorf is licensed under
-#                  Creative Commons Attribution 4.0 International.
+# Licensing:       Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
+#                  SPDX-License-Identifier: CERN-OHL-P-2.0
 # Design Name:     basic_synchronous_logic
 # Unit Name:       pulse_event_synchronizer
 #---------------------------------------------------------------------------------------

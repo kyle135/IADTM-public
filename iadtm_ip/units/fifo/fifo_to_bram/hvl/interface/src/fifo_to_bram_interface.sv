@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------------
-// Licensing:   It's All Digital To Me (c) 2025 by Kyle D. Gilsdorf is licensed
-//              under Creative Commons Attribution 4.0 International.
+// Licensing:   Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
+//              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: Shared interface for the fifo_to_bram DUT. Carries FIFO read,

@@ -2,7 +2,7 @@
 // File        : apb_memory_interface.sv
 // Author      : Kyle D. Gilsdorf
 // Company     : It's All Digital To Me
-// License     : Creative Commons Attribution 4.0 International (c) 2018
+// License     : CERN-OHL-P-2.0 (SPDX-License-Identifier: CERN-OHL-P-2.0)
 // Description :
 //   APB slave memory interface with:
 //     - Proper APB FSM (IDLE → SETUP → ACCESS) per AMBA APB spec

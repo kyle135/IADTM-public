@@ -1,8 +1,8 @@
 `ifndef __AXIM_AXIS_DMA_SCOREBOARD__SVH
     `define __AXIM_AXIS_DMA_SCOREBOARD__SVH
 //-----------------------------------------------------------------------------
-// Licensing:    It's All Digital To Me © 2025 by Kyle D. Gilsdorf is licensed
-//               under Creative Commons Attribution 4.0 International.
+// Licensing:    Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
+//               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Module Name:  axim_axis_dma_score_board

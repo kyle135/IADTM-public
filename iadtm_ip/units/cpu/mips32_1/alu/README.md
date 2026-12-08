@@ -201,4 +201,4 @@ The Makefile sources file lists from `inc/alu_filelist.mk` and tool recipes from
 
 ## License
 
-It's All Digital To Me © 2018 by Kyle D. Gilsdorf — Licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+It's All Digital To Me © 2018 by Kyle D. Gilsdorf — Licensed under [CERN-OHL-P-2.0](../../../../../LICENSE).

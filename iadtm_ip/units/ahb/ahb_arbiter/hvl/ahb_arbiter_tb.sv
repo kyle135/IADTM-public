@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------------
-// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
-//               under Creative Commons Attribution 4.0 International.
+// Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
+//               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Module Name:  ahb_arbiter_tb

@@ -51,7 +51,14 @@ board) and "not yet simulated" for a change no simulator has run yet; the matchi
 
 ## Licence
 
-Source files written for IADTM carry a Creative Commons Attribution 4.0 header. Third-party
-code keeps its own licence: `iadtm_ip/units/cpu/aor3000` (BSD; see its `LICENSE`), the
-`mcl68` and `vasm` tools under `iadtm_ip/units/cpu/mot_68000/sw`, and the UVM library
-under `iadtm_ip/doc/Languages/UVM` (Apache 2.0).
+IADTM's own hardware descriptions, testbenches, scripts and documentation are licensed
+under the CERN Open Hardware Licence Version 2 - Permissive (`CERN-OHL-P-2.0`); the full
+text is in [`LICENSE`](LICENSE). Source files carry
+`SPDX-License-Identifier: CERN-OHL-P-2.0` in their header; a file written for IADTM
+without a notice of its own is under the same licence. (Until 2026-12-08 the headers said
+Creative Commons Attribution 4.0.)
+
+Third-party code keeps its own licence: `iadtm_ip/units/cpu/aor3000` (BSD; see its
+`LICENSE`), the `mcl68` and `vasm` tools and the NCSU 68000 assembler/simulator notes under
+`iadtm_ip/units/cpu/mot_68000/sw`, and the UVM library under
+`iadtm_ip/doc/Languages/UVM` (Apache 2.0).
