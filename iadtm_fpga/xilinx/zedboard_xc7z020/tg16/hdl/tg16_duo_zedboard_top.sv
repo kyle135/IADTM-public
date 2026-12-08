@@ -28,6 +28,11 @@
 //      LD2 the SD card is being read, LD3 the SD card failed, LD4 the DDR failed or never
 //      answered (has ps7_init run?), LD5 the codec is set up, LD6 the pad is a six-button
 //      one, LD7 MMCM locked.
+//      Volume (not with the six-button pad): with SW5 up, BTNU / BTND step it 3 dB up and
+//      down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the pad's Up
+//      and Down. SW4 up as the reset ends: the SD clock after setup is 2.68 MHz, not 5.37.
+//      OLED: the card, the disc header, sectors asked, the last LBA, CD audio, the volume
+//      and the DDR (zedboard_oled_text).
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -40,6 +45,15 @@ module tg16_duo_zedboard_top
     input  wire  [3:0]    i_btn,                // {BTNU, BTND, BTNL, BTNR}
     input  wire  [7:0]    i_sw,                 // SW7-SW0
     output logic [7:0]    o_led,                // LD7-LD0
+    //------------------------------------------//---------------------------------------
+    // OLED (SSD1306, 128 x 32)                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_oled_sclk,
+    output wire           o_oled_sdin,
+    output wire           o_oled_dc,
+    output wire           o_oled_res_n,
+    output wire           o_oled_vdd_n,
+    output wire           o_oled_vbat_n,
     //------------------------------------------//---------------------------------------
     // VGA                                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -114,12 +128,16 @@ module tg16_duo_zedboard_top
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
     // tg16 i_pad, pressed = 1: Run Select II I Left Down Right Up
+    // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
+    wire                  w_vol_mode = w_sw[5] && !r_six;
     wire  [7:0]           w_pad = {w_sw[7], w_sw[6], w_sw[1], w_sw[0],
-                                   w_dir[1], w_dir[2], w_dir[0], w_dir[3]};
+                                   w_dir[1], w_dir[2] && !w_vol_mode,
+                                   w_dir[0], w_dir[3] && !w_vol_mode};
     wire  [3:0]           w_pad6 = w_sw[5:2];         // VI V IV III
     logic                 r_six;                      // BTNU held as the reset ended
+    logic                 r_sd_slow;                  // SW4 up as the reset ended: SD at 2.68 MHz
     always_ff @(posedge w_clk)
-        if (!w_rst_n) r_six <= w_dir[3];
+        if (!w_rst_n) begin r_six <= w_dir[3]; r_sd_slow <= w_sw[4]; end
 
     //-----------------------------------------------------------------------------------
     // The TurboDuo
@@ -127,6 +145,11 @@ module tg16_duo_zedboard_top
     wire  [7:0]           w_r, w_g, w_b, w_gpio;
     wire                  w_frame, w_de, w_disc, w_sd_busy, w_sd_err, w_ddr_err;
     wire signed [15:0]    w_audio_l, w_audio_r;
+    wire  [2:0]           w_sd_err_code;
+    wire  [1:0]           w_cd_state;
+    wire                  w_sd_v2, w_sd_hc, w_hdr_asked, w_hdr_done, w_hdr_ok;
+    wire  [15:0]          w_sectors;
+    wire  [19:0]          w_lba;
 
     wire  [31:0]          w_araddr, w_awaddr;
     wire  [3:0]           w_arlen;
@@ -159,9 +182,17 @@ module tg16_duo_zedboard_top
         .o_disc         ( w_disc            ),
         .o_sd_busy      ( w_sd_busy         ),
         .o_sd_err       ( w_sd_err          ),
-        .o_sd_err_code  (                   ),
+        .o_sd_err_code  ( w_sd_err_code     ),
         .o_ddr_err      ( w_ddr_err         ),
-        .o_cd_play_state(                   ),
+        .o_cd_play_state( w_cd_state        ),
+        .i_sd_slow      ( r_sd_slow         ),
+        .o_sd_v2        ( w_sd_v2           ),
+        .o_sd_hc        ( w_sd_hc           ),
+        .o_hdr_asked    ( w_hdr_asked       ),
+        .o_hdr_done     ( w_hdr_done        ),
+        .o_hdr_ok       ( w_hdr_ok          ),
+        .o_sectors      ( w_sectors         ),
+        .o_lba          ( w_lba             ),
         .o_araddr       ( w_araddr          ), .o_arvalid ( w_arvalid ), .i_arready ( w_arready ),
         .o_arlen        ( w_arlen           ),
         .i_rdata        ( w_rdata           ), .i_rresp   ( w_rresp   ), .i_rlast   ( w_rlast   ),
@@ -191,6 +222,51 @@ module tg16_duo_zedboard_top
         .o_fclk_resetn ( w_fclk_resetn ));
 
     //-----------------------------------------------------------------------------------
+    // Volume: 16 levels, 3 dB apart (15 = 0 dB, 0 = mute), BTNU / BTND with SW5 up; a
+    // press steps once, a hold repeats after 24 frames, every 6
+    //-----------------------------------------------------------------------------------
+    localparam logic [3:0] VOL_START = 4'd11;          // -12 dB (kept across BTNC)
+    logic [3:0]           r_vol    = VOL_START;
+    logic [1:0]           r_vbtn   = 2'b00;            // {up, down} at the last frame
+    logic [4:0]           r_vhold  = '0;               // Frames held
+    logic                 r_vframe = 1'b0;
+    wire  [1:0]           w_vbtn   = w_vol_mode ? {w_dir[3], w_dir[2]} : 2'b00;
+    always_ff @(posedge w_clk) begin
+        r_vframe <= w_frame;
+        if (w_frame != r_vframe) begin                 // Once a frame: debounced
+            r_vbtn <= w_vbtn;
+            if (w_vbtn != r_vbtn) r_vhold <= '0;
+            else if (w_vbtn != 2'b00) r_vhold <= (r_vhold == 5'd23) ? 5'd17 : r_vhold + 5'd1;
+            if ((w_vbtn != r_vbtn) || (w_vbtn != 2'b00 && r_vhold == 5'd23)) begin
+                if (w_vbtn == 2'b10 && r_vol != 4'd15) r_vol <= r_vol + 4'd1;
+                if (w_vbtn == 2'b01 && r_vol != 4'd0)  r_vol <= r_vol - 4'd1;
+            end
+        end
+    end
+
+    function automatic logic [15:0] vol_gain(input logic [3:0] l);
+        case (l)
+            4'd0: vol_gain = 16'd0;     4'd1: vol_gain = 16'd260;   4'd2: vol_gain = 16'd368;
+            4'd3: vol_gain = 16'd519;   4'd4: vol_gain = 16'd734;   4'd5: vol_gain = 16'd1036;
+            4'd6: vol_gain = 16'd1464;  4'd7: vol_gain = 16'd2067;  4'd8: vol_gain = 16'd2920;
+            4'd9: vol_gain = 16'd4125;  4'd10: vol_gain = 16'd5827; 4'd11: vol_gain = 16'd8231;
+            4'd12: vol_gain = 16'd11626; 4'd13: vol_gain = 16'd16422; 4'd14: vol_gain = 16'd23197;
+            default: vol_gain = 16'd32767;
+        endcase
+    endfunction
+
+    logic signed [15:0]   r_out_l, r_out_r;
+    logic signed [16:0]   r_gain;
+    logic signed [32:0]   w_prod_l, w_prod_r;
+    assign w_prod_l = w_audio_l * r_gain;
+    assign w_prod_r = w_audio_r * r_gain;
+    always_ff @(posedge w_clk) begin
+        r_gain  <= $signed({1'b0, vol_gain(r_vol)});
+        r_out_l <= 16'(w_prod_l >>> 15);
+        r_out_r <= 16'(w_prod_r >>> 15);
+    end
+
+    //-----------------------------------------------------------------------------------
     // Audio: 44,101 Hz from the codec's PLL
     //-----------------------------------------------------------------------------------
     wire                  w_scl_oen, w_sda_oen, w_ac_ready, w_ac_error;
@@ -205,8 +281,8 @@ module tg16_duo_zedboard_top
     ) u_codec (
         .i_clk          ( w_clk             ),
         .i_rst_n        ( w_rst_n           ),
-        .i_left         ( w_audio_l         ),
-        .i_right        ( w_audio_r         ),
+        .i_left         ( r_out_l           ),
+        .i_right        ( r_out_r           ),
         .o_bclk         ( o_ac_bclk         ),
         .o_lrclk        ( o_ac_lrclk        ),
         .o_sdata        ( o_ac_sdata        ),
@@ -248,6 +324,52 @@ module tg16_duo_zedboard_top
         o_led <= {w_locked, r_six, w_ac_ready && !w_ac_error, w_ddr_err, w_sd_err, w_sd_busy,
                   w_disc, r_blink};
     end
+
+    //-----------------------------------------------------------------------------------
+    // Status on the OLED
+    //   SD:V2 SC E0 RD     card version, capacity, error code, reading
+    //   HDR:OK SEC:01A3    the disc header ("IADTMPCE"), sectors asked (hex)
+    //   LBA:00ABC CD:PLY   the last sector asked (hex), CD audio
+    //   VOL:-12DB DDR:OK   the volume, the DDR
+    //-----------------------------------------------------------------------------------
+    function automatic logic [7:0] hex(input logic [3:0] n);
+        hex = (n < 4'd10) ? 8'("0") + 8'(n) : 8'("A") + 8'(n) - 8'd10;
+    endfunction
+
+    function automatic logic [39:0] vol_text(input logic [3:0] l);
+        case (l)
+            4'd0:  vol_text = " MUTE";  4'd1:  vol_text = "-42DB";  4'd2:  vol_text = "-39DB";
+            4'd3:  vol_text = "-36DB";  4'd4:  vol_text = "-33DB";  4'd5:  vol_text = "-30DB";
+            4'd6:  vol_text = "-27DB";  4'd7:  vol_text = "-24DB";  4'd8:  vol_text = "-21DB";
+            4'd9:  vol_text = "-18DB";  4'd10: vol_text = "-15DB";  4'd11: vol_text = "-12DB";
+            4'd12: vol_text = " -9DB";  4'd13: vol_text = " -6DB";  4'd14: vol_text = " -3DB";
+            default: vol_text = "  0DB";
+        endcase
+    endfunction
+
+    logic [511:0]         r_text;
+    always_ff @(posedge w_clk) begin
+        r_text <= {
+            "SD:", w_disc ? (w_sd_v2 ? "V2" : "V1") : "--", " ",
+            w_disc ? (w_sd_hc ? "HC" : "SC") : "--", " E", hex({1'b0, w_sd_err_code}), " ",
+            w_sd_busy ? "RD" : "  ", "  ",
+            "HDR:", w_hdr_done ? (w_hdr_ok ? "OK " : "BAD") : (w_hdr_asked ? "..." : "-- "),
+            " SEC:", hex(w_sectors[15:12]), hex(w_sectors[11:8]), hex(w_sectors[7:4]), hex(w_sectors[3:0]),
+            "LBA:", hex(w_lba[19:16]), hex(w_lba[15:12]), hex(w_lba[11:8]), hex(w_lba[7:4]), hex(w_lba[3:0]),
+            " CD:", (w_cd_state == 2'd0) ? "PLY" : (w_cd_state == 2'd2) ? "PAU" : (w_cd_state == 2'd3) ? "STP" : "---",
+            "VOL:", vol_text(r_vol), " DDR:", w_ddr_err ? "ER" : "OK"};
+    end
+
+    zedboard_oled_text u_oled (
+        .i_clk      ( w_clk         ),
+        .i_rst_n    ( w_rst_n       ),
+        .i_text     ( r_text        ),
+        .o_sclk     ( o_oled_sclk   ),
+        .o_sdin     ( o_oled_sdin   ),
+        .o_dc       ( o_oled_dc     ),
+        .o_res_n    ( o_oled_res_n  ),
+        .o_vdd_n    ( o_oled_vdd_n  ),
+        .o_vbat_n   ( o_oled_vbat_n ));
 
 endmodule
 `default_nettype wire

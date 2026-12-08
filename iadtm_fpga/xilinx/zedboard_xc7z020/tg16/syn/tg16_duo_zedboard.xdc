@@ -82,3 +82,12 @@ set_property -dict { PACKAGE_PIN AA9  IOSTANDARD LVCMOS33 } [get_ports { o_sd_sc
 ## after the edge that launched it): no external timing requirement
 set_false_path -from [get_ports { i_sd_miso }]
 set_false_path -to   [get_ports { o_sd_cs o_sd_mosi o_sd_sclk }]
+
+## OLED (SSD1306 128 x 32, bank 13): VDD and VBAT enables are active low
+set_property -dict { PACKAGE_PIN AB12 IOSTANDARD LVCMOS33 } [get_ports { o_oled_sclk }]
+set_property -dict { PACKAGE_PIN AA12 IOSTANDARD LVCMOS33 } [get_ports { o_oled_sdin }]
+set_property -dict { PACKAGE_PIN U10  IOSTANDARD LVCMOS33 } [get_ports { o_oled_dc }]
+set_property -dict { PACKAGE_PIN U9   IOSTANDARD LVCMOS33 } [get_ports { o_oled_res_n }]
+set_property -dict { PACKAGE_PIN U12  IOSTANDARD LVCMOS33 } [get_ports { o_oled_vdd_n }]
+set_property -dict { PACKAGE_PIN U11  IOSTANDARD LVCMOS33 } [get_ports { o_oled_vbat_n }]
+set_false_path -to [get_ports { o_oled_* }]

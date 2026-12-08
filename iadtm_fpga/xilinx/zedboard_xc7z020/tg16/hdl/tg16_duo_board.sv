@@ -20,7 +20,8 @@ module tg16_duo_board
     parameter int          CACHE_ADR = 16,      // Cartridge cache: 64 KB of block RAM
     parameter logic [31:0] BASE      = 32'h1000_0000, // The HuCard image in the DDR
     parameter int          SD_HALF_SLOW = 43,   // SD clock: 250 kHz while setting up ...
-    parameter int          SD_HALF_FAST = 2     // ... then 5.37 MHz
+    parameter int          SD_HALF_FAST = 2,    // ... then 5.37 MHz
+    parameter int          SD_HALF_ALT  = 4     // ... or 2.68 MHz with i_sd_slow
 )
 (   //------------------------------------------//---------------------------------------
     // Clock, reset, pad                        // Descriptions
@@ -50,6 +51,7 @@ module tg16_duo_board
     output wire           o_sd_sclk,
     output wire           o_sd_mosi,
     input  wire           i_sd_miso,
+    input  wire           i_sd_slow,            // SD clock after setup: SD_HALF_ALT, not SD_HALF_FAST
     //------------------------------------------//---------------------------------------
     // Status                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -59,6 +61,13 @@ module tg16_duo_board
     output wire  [2:0]    o_sd_err_code,        // 1 CMD0 .. 6 data token
     output wire           o_ddr_err,            // The DDR failed or never answered (sticky)
     output wire  [1:0]    o_cd_play_state,      // CD audio: 0 playing, 2 paused, 3 stopped
+    output wire           o_sd_v2,              // The card answered CMD8 (v2)
+    output wire           o_sd_hc,              // ... and is high capacity (block addresses)
+    output logic          o_hdr_asked,          // The drive asked for the header (since reset)
+    output logic          o_hdr_done,           // ... and got all 512 bytes
+    output logic          o_hdr_ok,             // ... and they began "IADTMPCE"
+    output logic [15:0]   o_sectors,            // Sectors the drive asked for (saturating)
+    output logic [19:0]   o_lba,                // The last one
     //------------------------------------------//---------------------------------------
     // AXI3 master, 64-bit (to S_AXI_HP0)       // Descriptions
     //------------------------------------------//---------------------------------------
@@ -163,16 +172,49 @@ module tg16_duo_board
     //-----------------------------------------------------------------------------------
     tg16_sd_disc #(
         .HALF_SLOW  ( SD_HALF_SLOW  ),
-        .HALF_FAST  ( SD_HALF_FAST  )
+        .HALF_FAST  ( SD_HALF_FAST  ),
+        .HALF_ALT   ( SD_HALF_ALT   )
     ) u_sd (
         .i_clk      ( i_clk         ), .i_rst_n    ( i_rst_n       ),
         .o_cs       ( o_sd_cs       ), .o_sclk     ( o_sd_sclk     ),
-        .o_mosi     ( o_sd_mosi     ), .i_miso     ( i_sd_miso     ),
+        .o_mosi     ( o_sd_mosi     ), .i_miso     ( i_sd_miso     ), .i_slow ( i_sd_slow ),
         .o_present  ( o_disc        ),
         .i_req      ( w_img_req     ), .i_hdr      ( w_img_hdr     ), .i_lba ( w_img_lba ),
         .o_valid    ( w_img_valid   ), .o_data     ( w_img_data    ),
         .o_busy     ( o_sd_busy     ), .o_err      ( o_sd_err      ),
-        .o_err_code ( o_sd_err_code ));
+        .o_err_code ( o_sd_err_code ), .o_v2 ( o_sd_v2 ), .o_hc ( o_sd_hc ));
+
+    //-----------------------------------------------------------------------------------
+    // Disc diagnostics: the image port as the drive sees it
+    //-----------------------------------------------------------------------------------
+    localparam logic [63:0] MAGIC = "IADTMPCE";
+    logic                 r_dbg_hdr;
+    logic [9:0]           r_dbg_i;
+    logic [7:0]           r_dbg_match;
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_dbg_hdr <= 1'b0; r_dbg_i <= '0; r_dbg_match <= '0;
+            o_hdr_asked <= 1'b0; o_hdr_done <= 1'b0; o_hdr_ok <= 1'b0;
+            o_sectors <= '0; o_lba <= '0;
+        end else begin
+            if (w_img_req) begin
+                r_dbg_hdr <= w_img_hdr; r_dbg_i <= '0;
+                if (w_img_hdr) begin
+                    o_hdr_asked <= 1'b1; o_hdr_done <= 1'b0; o_hdr_ok <= 1'b0; r_dbg_match <= '0;
+                end else begin
+                    o_lba <= w_img_lba;
+                    if (o_sectors != 16'hFFFF) o_sectors <= o_sectors + 16'd1;
+                end
+            end else if (w_img_valid && r_dbg_hdr) begin
+                r_dbg_i <= r_dbg_i + 10'd1;
+                if (r_dbg_i < 10'd8 && w_img_data == MAGIC[63 - 8 * r_dbg_i[2:0] -: 8])
+                    r_dbg_match[r_dbg_i[2:0]] <= 1'b1;
+                if (r_dbg_i == 10'd511) begin
+                    o_hdr_done <= 1'b1; o_hdr_ok <= (r_dbg_match == 8'hFF);
+                end
+            end
+        end
+    end
 
 endmodule
 `default_nettype wire

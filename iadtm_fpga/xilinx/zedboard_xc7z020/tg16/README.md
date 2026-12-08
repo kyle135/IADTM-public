@@ -15,7 +15,7 @@ switches act as the pad.
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
 | Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
 | Timing | Setup slack 6.24 ns, hold 0.034 ns at 21.477 MHz (2026-12-06 build) |
-| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,208 LUTs (14%), 57.5 / 140 block RAM tiles, 22 DSPs; setup slack 4.04 ns, hold 0.021 ns, no critical warnings (2026-12-06). Simulation Verified with modelled DDR and SD card; not yet run on the board |
+| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work |
 
 ## Build and run
 
@@ -80,8 +80,9 @@ from an SD card.
 ```sh
 make bit DUO=1                                         # Synthesis, place and route, bitstream
 make program DUO=1 TG16_ROM=<syscard3.pce>             # ps7_init, the ROM into the DDR, the bitstream (xsdb)
-dd if=<game.img> of=/dev/sdX bs=1M conv=fsync          # The disc, raw from block 0 (the whole card is overwritten)
-make check                                             # The cartridge and SD benches
+sudo dd if=<game.img> of=/dev/sdX bs=1M conv=fsync     # The disc, raw from block 0 (the whole card is overwritten)
+sudo cmp -n 1048576 /dev/sdX <game.img> && echo SAME   # Check it, after taking the card out and back in
+make check                                             # The cartridge, SD and OLED benches
 make duo_sys_check SYS_ROM=<syscard3.pce> SYS_DISC=<game.img> SYS_FRAMES=1000 SYS_ARGS="+PAD=400:80,410:00"
 ```
 
@@ -92,11 +93,18 @@ make duo_sys_check SYS_ROM=<syscard3.pce> SYS_DISC=<game.img> SYS_FRAMES=1000 SY
 | Disc | A Digilent PmodSD in JA ([`hdl/tg16_sd_disc.sv`](hdl/tg16_sd_disc.sv)): the image from [`tg16_cd_image.py`](../../../../iadtm_ip/units/consoles/tg16/sw/tg16_cd_image.py), raw from block 0; the header is block 0 and sector s blocks 1 + 5 s to 5 + 5 s. SPI at 250 kHz to set the card up, then 5.37 MHz; one CMD17 a block, about 4.3 ms a sector with a quick card (the drive's pace is 16.25 ms a sector, and since 2026-12-06 its sector timer runs from the request, so the card's time overlaps it). Swap discs with BTNC (it resets the console and sets the card up again) |
 | Backup RAM, ADPCM RAM | Block RAM (the backup RAM is lost at power-off) |
 | Sound | The mix of PSG, CD audio and ADPCM. The codec's core runs from its PLL at 1024 x fs with fs = master clock / 487 = 44,101 Hz ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md) with `PLL_ENA`: MCLK / 2 x (4 + 100 / 487)), so each frame carries one CD sample |
+| Volume | SW5 up: BTNU / BTND step the volume 3 dB up and down (16 levels, mute to 0 dB; -12 dB after `make program`, kept across BTNC) instead of the pad's Up and Down. Applied to the mix before the codec. Not with the six-button pad (SW5 is its VI) |
+| OLED | Status on the ZedBoard's 128 x 32 OLED ([`../hdl/zedboard_oled_text.sv`](../hdl/zedboard_oled_text.sv), four lines of sixteen 5 x 7 characters): `SD:V2 SC E0 RD` (the card's version, high or standard capacity, error code, reading), `HDR:OK SEC:01A3` (the disc header's `IADTMPCE`: `--` not asked, `...` reading, `OK` or `BAD`; sectors asked, hex), `LBA:00ABC CD:PLY` (the last sector asked, CD audio playing, paused or stopped), `VOL:-12DB DDR:OK` |
+| SD clock | SW4 up as a reset ends (BTNC): 2.68 MHz after setup instead of 5.37 MHz, for a card that misreads at the faster clock |
 | Pad, picture | As the HuCard build |
 
 LEDs (DUO=1): LD0 blinks every 30 frames, LD1 the SD card is set up, LD2 the card is being read (it glows while a
 disc is read or CD audio plays), LD3 the card failed, LD4 the DDR failed or never answered (has `ps7_init` run?), LD5
 the codec is set up, LD6 the pad is a six-button one, LD7 MMCM locked.
+
+The card must hold the image raw, from block 0: `dd` it to the whole device (`/dev/sdX`, not a partition), never copy
+the `.img` onto the card's filesystem. A card that still has its filesystem shows `HDR:BAD` (the System Card stops at
+"Just a moment"). A desktop may mount a freshly formatted card on insertion; unmount it before `dd`.
 
 The ZedBoard's boot-mode jumpers should select JTAG (or no bootable card in its own SD slot), as for the SNES and PS1
 builds. Everything set up by `make program` is lost at power-off.
@@ -107,7 +115,8 @@ builds. Everything set up by `make program` is lost at power-off.
 the HuC6280 drives the bus, fast and slow cycles, the write strobe held or only in the cycle's last clock: about 61,000
 reads all correct, the RAM bytes in the DDR equal to the reference after a drain, the HuCard untouched, a dead port
 raises `o_err`; 7 checks) and `tg16_sd_disc_tb` (SDHC and v1 cards, a failing block, no card, sectors asked back to
-back as CD audio asks; 128 checks).
+back as CD audio asks; 128 checks) and `zedboard_oled_text_tb` (the OLED driver against a model of the SSD1306's
+write side: the power-up order, the set-up commands, whole 512-byte screens, the text drawn as expected; 9 checks).
 
 `make duo_sys_check` runs the whole board (`tg16_duo_board`) with the System Card in the modelled DDR and a disc image
 on the modelled card. With the user's Super System Card 3.0 and `Exile` (2026-12-06, 1,400 frames, Run at frame 400):
@@ -122,7 +131,12 @@ Found by these benches and fixed before the first build: `tg16` never drove `o_c
 that Vivado's DRC refuses), so it now comes from registers only and writes allocate their line; the SD reader lost a
 request that came while it finished the last block of the one before (CD audio asks at once).
 
-### Board test (not yet run)
+### Board test (Hardware Verified 2026-12-07)
+
+On 2026-12-07 with a 1 GB SDSC card (v2, byte-addressed): `Exile` boots from the card through the System Card in the
+DDR, with the intro pictures right and its CD music playing. The first try stopped at "Just a moment": the card still
+held its FAT filesystem (the image had not reached block 0); written again with `dd` and checked with `cmp`, it
+booted. The OLED status and the volume buttons were added after that and work on the board (same day).
 
 1. All switches down. PmodSD in JA with a card holding `Exile`'s image (`dd`, above); monitor on VGA, headphones in
    HPH OUT (held away for the first try), PROG USB to the host, boot-mode jumpers on JTAG. Power on.

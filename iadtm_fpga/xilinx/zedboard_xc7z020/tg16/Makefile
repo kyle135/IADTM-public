@@ -60,7 +60,7 @@ SOURCES := \
 # The TurboDuo board (also the system bench's), then the top
 DUO_BOARD := $(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)
 ifeq ($(DUO),1)
-SOURCES += $(DUO_BOARD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
+SOURCES += $(DUO_BOARD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
 else
 SOURCES += $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
 endif
@@ -68,7 +68,7 @@ INCLUDES := $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom bit program clean cart_check sd_check check duo_sys_check
+.PHONY: rom bit program clean cart_check sd_check oled_check check duo_sys_check
 
 rom:
 	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(TG16_ROM))
@@ -110,7 +110,13 @@ sd_check:
 	$(VERILATOR_BENCH) --top-module tg16_sd_disc_tb --Mdir $(SD_SIM) -o sim \
 		$(TG16_ROOT)/hdl/tg16_sd_disc.sv $(TG16_ROOT)/hvl/tg16_sd_card_model.sv $(TG16_ROOT)/hvl/tg16_sd_disc_tb.sv
 	$(SD_SIM)/sim
-check: cart_check sd_check
+OLED_SIM := $(BUILD_DIR)/oled_sim
+oled_check:
+	mkdir -p $(OLED_SIM)
+	$(VERILATOR_BENCH) --top-module zedboard_oled_text_tb --Mdir $(OLED_SIM) -o sim \
+		$(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hvl/zedboard_oled_text_tb.sv
+	$(OLED_SIM)/sim
+check: cart_check sd_check oled_check
 # The whole TurboDuo board: the System Card from a modelled DDR, a disc from a modelled card
 SYS_ROM    ?=
 SYS_DISC   ?=

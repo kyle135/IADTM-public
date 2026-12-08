@@ -53,6 +53,8 @@ module tg16_duo_sys_tb;
         .o_sd_cs(sd_cs), .o_sd_sclk(sd_sclk), .o_sd_mosi(sd_mosi), .i_sd_miso(sd_miso),
         .o_disc(disc), .o_sd_busy(sd_busy), .o_sd_err(sd_err), .o_sd_err_code(sd_err_code),
         .o_ddr_err(ddr_err), .o_cd_play_state(cd_play_state),
+        .i_sd_slow(1'b0), .o_sd_v2(), .o_sd_hc(), .o_hdr_asked(), .o_hdr_done(), .o_hdr_ok(),
+        .o_sectors(), .o_lba(),
         .o_araddr(araddr), .o_arvalid(arvalid), .i_arready(arready), .o_arlen(arlen),
         .i_rdata(rdata), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid), .o_rready(rready),
         .o_awaddr(awaddr), .o_awvalid(awvalid), .i_awready(awready),

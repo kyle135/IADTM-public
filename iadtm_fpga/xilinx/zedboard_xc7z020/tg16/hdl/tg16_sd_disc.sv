@@ -41,7 +41,8 @@ module tg16_sd_disc
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter int        HALF_SLOW = 43,        // 21.477 MHz / 86 = 250 kHz during setup
-    parameter int        HALF_FAST = 2          // 21.477 MHz / 4 = 5.37 MHz afterwards
+    parameter int        HALF_FAST = 2,         // 21.477 MHz / 4 = 5.37 MHz afterwards
+    parameter int        HALF_ALT  = 4          // ... or with i_slow, 21.477 MHz / 8 = 2.68 MHz
 )
 (   //------------------------------------------//---------------------------------------
     // Ports                                    // Descriptions
@@ -52,6 +53,7 @@ module tg16_sd_disc
     output logic             o_sclk,            // SD CLK
     output logic             o_mosi,            // SD CMD
     input  wire              i_miso,            // SD DAT0 (pull-up on the pin)
+    input  wire              i_slow,            // After setup, HALF_ALT instead of HALF_FAST
     //------------------------------------------//---------------------------------------
     // tg16_cd_drive image port                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -66,10 +68,13 @@ module tg16_sd_disc
     //------------------------------------------//---------------------------------------
     output logic             o_busy,            // A request is being read
     output logic             o_err,             // The card did not answer as expected
-    output logic [2:0]       o_err_code         // Which step failed (the first)
+    output logic [2:0]       o_err_code,        // Which step failed (the first)
+    output wire              o_v2,              // The card answered CMD8 (v2)
+    output wire              o_hc               // High capacity (block addresses)
 );
 
     localparam int HW = $clog2(HALF_SLOW + 1);
+    wire  [HW-1:0] w_half_fast = i_slow ? HW'(HALF_ALT - 1) : HW'(HALF_FAST - 1);
 
     //-----------------------------------------------------------------------------------
     // SPI mode 0 byte engine, MSB first, with a run-time clock divider
@@ -213,7 +218,7 @@ module tg16_sd_disc
                 S_CMD58X: begin
                     if (r_cnt == 4'd0) r_hc <= r_rx[6];             // OCR bit 30: CCS
                     if (r_cnt == 4'd3) begin
-                        r_half <= HW'(HALF_FAST - 1); o_present <= 1'b1;
+                        r_half <= w_half_fast; o_present <= 1'b1;
                         o_cs <= 1'b1; r_st <= S_IDLE;
                     end
                     else begin r_cnt <= r_cnt + 4'd1; r_tx <= 8'hFF; r_ret <= S_CMD58X; r_st <= S_X1; end
@@ -222,7 +227,7 @@ module tg16_sd_disc
                 S_CMD16: begin r_cmd <= 48'h50_0000_0200_01; r_cret <= S_CMD16R; r_st <= S_CMD; end
                 S_CMD16R:
                     if (r_r1 == 8'h00) begin
-                        r_half <= HW'(HALF_FAST - 1); o_present <= 1'b1;
+                        r_half <= w_half_fast; o_present <= 1'b1;
                         o_cs <= 1'b1; r_st <= S_IDLE;
                     end
                     else begin fail(3'd4); r_st <= S_DEAD; end
@@ -276,6 +281,9 @@ module tg16_sd_disc
             endcase
         end
     end : SEQ
+
+    assign o_v2 = r_v2;
+    assign o_hc = r_hc;
 
 endmodule
 `default_nettype wire

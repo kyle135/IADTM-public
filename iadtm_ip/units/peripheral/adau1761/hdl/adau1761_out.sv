@@ -51,7 +51,8 @@ module adau1761_out
     parameter int        PLL_X     = 1,          // Its input divider - 1 (0-3)
     parameter int        PLL_R     = 4,          // Its integer part (2-8)
     parameter int        PLL_N     = 100,        // Its fraction's numerator
-    parameter int        PLL_M     = 487         // and denominator
+    parameter int        PLL_M     = 487,        // and denominator
+    parameter int        HP_VOL    = 0           // Headphone volume, dB (-57 to +6, 1 dB steps)
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -85,6 +86,10 @@ module adau1761_out
     localparam int N_BASE = 21;
     localparam int N_REGS = PLL_ENA ? N_BASE + 2 : N_BASE;
     localparam int PLL_REG = 1;                 // With PLL_ENA: the PLL's 6-byte write
+    // R29/R30: volume in bits 7:2 (57 = 0 dB), then unmute and enable / HP mode
+    localparam logic [7:0] HP_REG = {6'(57 + HP_VOL), 2'b11};
+    initial if (HP_VOL < -57 || HP_VOL > 6) $fatal(1, "adau1761_out: HP_VOL out of range");
+
     function automatic logic [15:0] base_write(input int i);
         case (i)
             0:  base_write = 16'h00_03;         // R0 clock control: core on, MCLK, 512 x fs
@@ -97,8 +102,8 @@ module adau1761_out
             7:  base_write = 16'h1E_41;         // R24 right playback mixer: on, right DAC
             8:  base_write = 16'h20_03;         // R26 left line-out mixer: on, left 0 dB
             9:  base_write = 16'h21_09;         // R27 right line-out mixer: on, right 0 dB
-            10: base_write = 16'h23_E7;         // R29 left headphone: 0 dB, unmuted, on
-            11: base_write = 16'h24_E7;         // R30 right headphone: 0 dB, unmuted, HP mode
+            10: base_write = {8'h23, HP_REG};   // R29 left headphone: HP_VOL, unmuted, on
+            11: base_write = {8'h24, HP_REG};   // R30 right headphone: HP_VOL, unmuted, HP mode
             12: base_write = 16'h25_E6;         // R31 left line out: 0 dB, unmuted, line mode
             13: base_write = 16'h26_E6;         // R32 right line out: 0 dB, unmuted
             14: base_write = 16'h29_03;         // R35 playback power: left and right on

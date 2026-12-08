@@ -36,6 +36,7 @@ module tg16_sd_card_model #(
         miso = 1'b1; o_reads = 0; o_bad_adr = 0;
         name = IMAGE;
         void'($value$plusargs("SD_IMAGE=%s", name));
+        void'($value$plusargs("SD_ACMD41_BUSY=%d", acmd41_left));   // A slow card's setup
         if (name != "") begin
             fd = $fopen(name, "rb");
             if (fd == 0) $fatal(1, "tg16_sd_card_model: cannot open %s", name);

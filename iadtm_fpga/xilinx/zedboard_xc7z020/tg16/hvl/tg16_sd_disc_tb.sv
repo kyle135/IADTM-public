@@ -38,7 +38,7 @@ module tg16_sd_disc_tb;
     for (genvar k = 0; k < N; k++) begin : CARD
         tg16_sd_disc #(.HALF_SLOW(8)) dut (
             .i_clk(clk), .i_rst_n(rst_n), .o_cs(cs[k]), .o_sclk(sclk[k]), .o_mosi(mosi[k]),
-            .i_miso(miso[k]), .o_present(present[k]), .i_req(req[k]), .i_hdr(hdr[k]),
+            .i_miso(miso[k]), .i_slow(1'b0), .o_v2(), .o_hc(), .o_present(present[k]), .i_req(req[k]), .i_hdr(hdr[k]),
             .i_lba(lba[k]), .o_valid(valid[k]), .o_data(data[k]), .o_busy(busy[k]),
             .o_err(err[k]), .o_err_code(code[k]));
         tg16_sd_card_model #(.V1(k == 1), .ABSENT(k == 3),

@@ -32,6 +32,7 @@ sends it 16-bit samples over I2S. No PS, no AXI, no codec PLL.
 | `FRAME_CLKS` | 512 | Clocks a frame (fs = `i_clk` / `FRAME_CLKS`); must be 512 without the PLL |
 | `PLL_ENA` | 0 | The codec's core from its fractional PLL at 1024 x fs |
 | `PLL_X`, `PLL_R`, `PLL_N`, `PLL_M` | 1, 4, 100, 487 | The PLL: MCLK / (X + 1) x (R + N / M) = 1024 x MCLK / `FRAME_CLKS`, MCLK / (X + 1) at most 13.5 MHz (the Linux driver's `adau_calc_pll_cfg`); the defaults are the TurboDuo's: 21.477 MHz, `FRAME_CLKS` 487, fs 44,101 Hz |
+| `HP_VOL` | 0 | Headphone volume in dB, -57 to +6 in 1 dB steps (R29/R30 bits 7:2 = 57 + `HP_VOL`); the line outputs stay at 0 dB |
 
 ## Clocks and data
 
