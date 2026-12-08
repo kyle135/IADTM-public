@@ -93,6 +93,8 @@ module mips32_1_os_smoke_tb;
         end
 
         $display("[mips32_1_os_smoke_tb] summary_pass=%0d/2", pass_count);
+        // A failed check must fail the run: make only sees the exit status (BUG-079).
+        if (pass_count != 2) $fatal(1, "[mips32_1_os_smoke_tb] SIMULATION FAIL");
         $finish;
     end
 

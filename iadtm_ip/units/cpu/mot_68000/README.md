@@ -77,14 +77,14 @@ is the history of how each piece landed; this section is the to-do list.
   I/O paths have no external delay budgeted; a board wrapper sets real I/O timing
   (Gate 12's `mot_68000_system.sv` is a simulation system, not a board wrapper).
 - **The 30 ns `i_clk` still closes after Gate 13 and the clock enable** (`make gate11`,
-  2026-12-07), with less margin: OSU018 setup slack fell from +16.6 ns to +8.5 ns, and on
-  the ML505 PAR met 30 ns with a 29.973 ns minimum period (27 ps to spare). The added
+  2026-12-07), with less margin: OSU018 setup slack fell from +16.6 ns to +8.6 ns, and on
+  the ML505 PAR met 30 ns with a 29.901 ns minimum period (99 ps to spare). The added
   depth is where the bus request chain now runs through one state (the prefetch unit's
   demand read, the operand unit's chained requests, the cycle table feeding the timing
   governor).
-- **XST infers six 3-bit latches** for the `ea_ext` function of
-  `mot_68000_control_length_unit.sv` (`BUG-080`): sv2v turns its early `return`s into
-  `_sv2v_jump` flags, and XST does not see that every path assigns the result.
+- **`ea_ext` has one result variable and no early `return`** (in
+  `mot_68000_control_length_unit.sv`, `BUG-080` closed): sv2v turned the early returns into
+  `_sv2v_jump` flags, and XST inferred six 3-bit latches from them. XST now infers none.
 - **The ML505 netlist isn't simulated.** sv2v's Verilog (what XST reads) and the OSU018
   gate-level netlist pass the software regression (both re-run 2026-12-07); XST's own
   netlist (`netgen` + `simprims`) hasn't been simulated.
@@ -1476,7 +1476,7 @@ filelist under `inc/`, and mapped synthesis with timing met at the target CPU
 clock, mirroring the `mos_6502` synthesis section. Success criteria: documented
 area/timing results in this README. **Complete.** `make gate11` runs the lint, both
 syntheses and both simulations. The target is a 16.67 MHz CPU clock (30 ns `i_clk`):
-- **OSU018** (Yosys + OpenSTA, pre-layout) meets it with +8.5 ns of slack (2026-12-07; +16.6 ns at Gate 11).
+- **OSU018** (Yosys + OpenSTA, pre-layout) meets it with +8.6 ns of slack (2026-12-07; +16.6 ns at Gate 11).
 - **XC5VLX50T-1** (ML505, ISE 14.7) meets it after place and route.
 - The OSU018 gate-level netlist passes the whole software regression.
 
@@ -1727,9 +1727,9 @@ The flow:
 
 | Metric | Value |
 | --- | --- |
-| Cells | 39,353 (2,359 `DFFSR` flops, 17 `TBUFX1`) |
-| Cell area | 1.45 mm² (1,449,562 µm²) |
-| Setup, worst slack at 30 ns | +8.5 ns (TNS 0) |
+| Cells | 39,020 (2,359 `DFFSR` flops, 17 `TBUFX1`) |
+| Cell area | 1.44 mm² (1,435,709 µm²) |
+| Setup, worst slack at 30 ns | +8.6 ns (TNS 0) |
 | Hold, worst slack | +0.05 ns |
 
 These are estimates with ideal clocks and no placement, routing or parasitics. The
@@ -1744,16 +1744,16 @@ No pin locations are given, because this characterises the core alone.
 
 | Metric | Value |
 | --- | --- |
-| Slice LUTs | 11,282 of 28,800 (39%) |
-| Slice registers | 2,251 of 28,800 (7%) |
-| Occupied slices | 4,301 of 7,200 (59%) |
+| Slice LUTs | 11,278 of 28,800 (39%) |
+| Slice registers | 2,253 of 28,800 (7%): 2,252 flip-flops and one latch-thru (a route-through, not a latch) |
+| Occupied slices | 3,706 of 7,200 (51%) |
 | DSP48E | 2 of 48 (the MULU/MULS multiplier) |
 | Bonded IOBs | 64 of 480 |
-| Timing at 30 ns | All constraints met: minimum period 29.973 ns (33.36 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
+| Timing at 30 ns | All constraints met: minimum period 29.901 ns (33.44 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
 
-PAR stops improving once a constraint is met, so 29.973 ns is not the part's limit;
-XST's own estimate before placement is 19.28 ns (51.9 MHz). Figures from the 2026-12-07
-run (Gate 11 itself: 10,373 LUTs, 1,786 registers, 28.928 ns).
+PAR stops improving once a constraint is met, so 29.901 ns is not the part's limit;
+XST's own estimate before placement is 19.27 ns (51.9 MHz). Figures from the 2026-12-07
+run after the `BUG-080` fix (Gate 11 itself: 10,373 LUTs, 1,786 registers, 28.928 ns).
 
 ## Cycle Timing (Gate 13)
 
@@ -1928,6 +1928,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.28 | 2026-12-07 | _pending_ | **`ea_ext` rewritten without early returns (`BUG-080` closed).** XST inferred six 3-bit latches from the `_sv2v_jump` flags sv2v makes of the early `return`s; the function now builds one result and returns it once (same logic). XST infers no latches. `make regression` passes (sw 21/21 with mcl68, `gate12`, `gate13`, `ce_check`, `verilator_all`), and `questa_all` passes. `make gate11`: lint clean, sv2v regression 21/21, OSU018 39,020 cells (2,359 flops), 1.44 mm², setup +8.6 ns, hold +0.05 ns, gate-level regression 20/20; ML505 11,278 LUTs, 2,253 slice registers, 3,706 slices, 30 ns met at 29.901 ns, 0 timing errors (`XILINXD_LICENSE_FILE` still set by hand, `BUG-081`). | `BUG-080` |
 | 1.27 | 2026-12-07 | _pending_ | **Gate 11 flows re-run after Gate 13 and the clock enable (`VER-049` closed).** `make gate11`: lint clean, sv2v regression 21/21, OSU018 39,353 cells (2,359 flops), 1.45 mm², setup +8.5 ns, hold +0.05 ns, gate-level regression 20/20; ML505 (ISE 14.7) 11,282 LUTs, 2,251 registers, 30 ns met at 29.973 ns. XST's six `ea_ext` latches recorded as `BUG-080`. The ISE steps needed `XILINXD_LICENSE_FILE` set by hand (`BUG-081`). | `VER-049` |
 | 1.26 | 2026-12-07 | _pending_ | **Documentation accuracy pass.** Verification no longer says the full-core benches hang at `HEAD` (`make regression` passes at rev 1.25, and `ce_check` with it); Gate 13 has seven documented exceptions (`sw/timing_known.txt`), not nine; the current-state and Verification sections name the Verilator targets (`verilator_gate7_unit_all`, `verilator_all`, ...) instead of the old `iverilog_*` ones; the empty Gate status paragraph and a stray roadmap line are gone; Remaining Work lists the Neo Geo timing mismatch (`FEAT-038`). | |
 | 1.25 | 2026-12-06 | `5c085a9b` | **Clock enable (`FEAT-047` Gate 0).** New `i_ce` input: the core changes state only on enabled clocks, so the Mega Drive can run it at MCLK/7 in its 53.69 MHz domain. `mot_68000_program_tb` takes `+CE_PERIOD`, the runners `--plusarg`, and `make ce_check` (in `make regression`) runs the sw/ suite and gate13 at `CE_PERIOD=7` with every count equal to the always-enabled run. Vivado on the XC7Z020: fails 53.69 MHz single-cycle (-8.29 ns), meets it with a 3-cycle multicycle constraint (+28.96 ns). See [Clock Enable](#clock-enable). | |

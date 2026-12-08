@@ -71,14 +71,21 @@ module mot_68000_control_length_unit
     // one, (xxx).L two, #<data> one (.B/.W) or two (.L), everything else none.
     function automatic logic [2:0] ea_ext(input logic [2:0] mode, input logic [2:0] reg_f,
                                           input logic [1:0] size);
-        if (mode == 3'b101 || mode == 3'b110) return 3'd1;
-        if (mode != 3'b111)                   return 3'd0;
-        case (reg_f)
-            3'b000, 3'b010, 3'b011: return 3'd1;
-            3'b001:                 return 3'd2;
-            3'b100:                 return (size == 2'b10) ? 3'd2 : 3'd1;
-            default:                return 3'd0;
-        endcase
+        // One result and no early return: sv2v turns returns into jump flags,
+        // and XST then inferred latches for this function (BUG-080).
+        logic [2:0] n;
+        n = 3'd0;
+        if (mode == 3'b101 || mode == 3'b110) begin
+            n = 3'd1;
+        end else if (mode == 3'b111) begin
+            case (reg_f)
+                3'b000, 3'b010, 3'b011: n = 3'd1;
+                3'b001:                 n = 3'd2;
+                3'b100:                 n = (size == 2'b10) ? 3'd2 : 3'd1;
+                default:                n = 3'd0;
+            endcase
+        end
+        return n;
     endfunction
 
     always_comb begin

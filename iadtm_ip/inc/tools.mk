@@ -930,7 +930,7 @@ xilinx_all: .xilinx.simulate.timestamp
 			-t ps \
 			$(top)_tb \
 			| tee $(IP_NAME)_$(top)_vsim.log \
-		&& ! grep -aqE '\*\* (Fatal|Error)|UVM_(ERROR|FATAL) *: *[1-9]|SIMULATION FAIL|\[FAIL\]' $(IP_NAME)_$(top)_vsim.log \
+		&& ! $(call sim_log_fails,$(IP_NAME)_$(top)_vsim.log,$(QUESTA_SIM_FAIL_REGEX)) \
 		&& grep -aqiE '\b(pass(ed|es)?|ok)\b' $(IP_NAME)_$(top)_vsim.log \
 		|| failed="$$failed $(top)"; \
 	) \
@@ -1076,17 +1076,29 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 	if [ -n "$$failed" ]; then echo "[verilator] build failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
-# A bench that reports a failure but exits 0 (a UVM report, or a [FAIL] line) fails, as
-# under Questa. A [FAIL] tag straight after another tag (axim_master_bfm's "[AXI_BFM][FAIL]",
-# its log of the error responses it expects) is not a test result.
-VERILATOR_SIM_FAIL_REGEX ?= \*\* (Fatal|Error)|UVM_(ERROR|FATAL) *: *[1-9]|SIMULATION FAIL|(^|[^]])\[FAIL\]
+# A bench that reports a failure but exits 0 fails (BUG-079). SIM_FAIL_REGEX, shared by
+# verilator_all and questa_all, matches: a simulator error or fatal; a nonzero UVM error
+# count; SIMULATION FAIL; a [FAIL]/[FAILED]/[TIMEOUT] tag; a line that starts, after any
+# tags, with FAIL/FAILED/FAILURE/TIMEOUT; an upper-case failure word after a nonzero count
+# ("3 ERRORS", not the "320" in "PASS: 320  FAIL: 0"); a failure word followed by : or =
+# and a nonzero count ("errors = 2", "Mismatches: 5"); "tests FAILED". A tag straight
+# after another tag (axim_master_bfm's "[AXI_BFM][FAIL]", its log of the error responses
+# it expects) is not a test result. UVM_INFO lines are skipped (sim_log_fails): UVM
+# benches report failures with UVM_ERROR, and their statistics ("SC Failures: 4" counts
+# store-conditionals that failed by design) are not results.
+SIM_FAIL_REGEX ?= \*\* (Fatal|Error)|UVM_(ERROR|FATAL) *: *[1-9]|SIMULATION FAIL|(^|[^]])\[(FAIL(ED)?|TIMEOUT)\]|^[\# ]*(\[[^]]*\] *)*(FAIL(ED|URE)?|TIMEOUT)\b|\b[1-9][0-9]* +(tests? +|checks? +)?(FAIL(ED|S|URES?)?|ERRORS?|MISMATCH(ES)?)([^:=A-Za-z]|$$)|\b(FAIL(ED|S|URES)?|ERRORS?|MISMATCH(ES)?|[Ff]ail(ed|s|ures)?|[Ee]rrors?|[Mm]ismatch(es)?) *[:=] *[1-9]|\b(tests?|checks?) +FAILED\b|^%(Error|Fatal)
+VERILATOR_SIM_FAIL_REGEX ?= $(SIM_FAIL_REGEX)
+QUESTA_SIM_FAIL_REGEX    ?= $(SIM_FAIL_REGEX)
+# $(call sim_log_fails,<log>,<regex>): true when the log, less its UVM_INFO lines, matches.
+# The `|| true` keeps a SIGPIPE from the first grep (grep -q stops early) out of pipefail.
+sim_log_fails = { grep -avE '^(\# )?UVM_INFO' $(1) || true; } | grep -aqE '$(2)'
 
 .verilator.simulate.timestamp: .verilator.compile.timestamp
 	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
 		if ./obj_dir_$(top)/V$(top)_tb | tee $(top)_verilator_sim.log; then \
-			if grep -aqE '$(VERILATOR_SIM_FAIL_REGEX)' $(top)_verilator_sim.log; then \
+			if $(call sim_log_fails,$(top)_verilator_sim.log,$(VERILATOR_SIM_FAIL_REGEX)); then \
 				echo "[verilator] $(top): exited 0 but its log reports a failure" 1>&2; failed="$$failed $(top)"; \
 			elif ! grep -qiE '\b(pass(ed|es)?|ok)\b' $(top)_verilator_sim.log; then \
 				echo "[verilator] $(top): exited 0 with no PASS line" 1>&2; failed="$$failed $(top)"; \
