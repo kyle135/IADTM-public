@@ -85,7 +85,7 @@ module sdram_refresh_tb;
                 .o_sd_cas_n(sd_cas_n), .o_sd_we_n(sd_we_n), .o_sd_ldqm(sd_ldqm), .o_sd_udqm(sd_udqm),
                 .o_sd_bs(sd_bs), .o_sd_a(sd_a), .t_sd_dq(sd_dq));
         end else begin : g_dut
-            sdram_hy57v641620_controller #(.CLK_HZ(CLK_HZ)) u_dut (
+            qmtech_sdram_hy57v641620_controller #(.CLK_HZ(CLK_HZ)) u_dut (
                 .i_clk(clk), .i_rst_n(rst_n),
                 .i_cmd_valid(cmd_valid), .i_cmd_write(cmd_write), .i_cmd_addr(cmd_addr),
                 .i_cmd_wdata(cmd_wdata), .i_cmd_wstrb(cmd_wstrb), .o_cmd_ready(cmd_ready),

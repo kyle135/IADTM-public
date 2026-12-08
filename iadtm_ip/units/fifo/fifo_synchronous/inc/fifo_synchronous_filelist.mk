@@ -20,7 +20,7 @@ export ALL_VERILOG_INCLUDE     += $(FIFO_SYNCHRONOUS_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES   += \
-    $(FIFO_SYNCHRONOUS_HDL_DIRECTORY)/counter.sv \
+    $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/counter/hdl/counter.sv \
     $(FIFO_SYNCHRONOUS_HDL_DIRECTORY)/fifo_synchronous.sv \
     $(FIFO_SYNCHRONOUS_HVL_DIRECTORY)/fifo_synchronous_hvl_pkg.sv
 

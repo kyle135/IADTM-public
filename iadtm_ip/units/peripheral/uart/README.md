@@ -24,8 +24,6 @@ Current content:
   edge needs the line high first, and a start bit that is high again half a bit later is
   rejected as a glitch. Only the first stop bit is checked, as in a 16550.
 - `hdl/uart_parallel_to_serial.sv` (used by the transmitter), `hdl/uart_serial_to_parallel.sv`
-- `hdl/uart_rx_simple.sv` — fixed-baud 8N1 receiver; `apb_uart` and `axim_uart` used it
-  until `uart_receiver` worked and now use `uart_receiver`
 - `inc/uart_filelist.mk`
 
 `apb_uart` and `axim_uart` drive the transmitter and receiver from one timing generator,

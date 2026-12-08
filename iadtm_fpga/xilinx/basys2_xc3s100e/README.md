@@ -195,6 +195,7 @@ ISE's older `libstdc++` ahead of the one the Adept libraries need. BitGen uses
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
+| 2026-12-08 | _pending_ | `hdl/fpga_top.sv` (the 6502 + APB top, not one of the default `TARGET`s): `btn[3]` now asserts reset at once but releases it through a two-flop synchronizer on `i_clk`, instead of releasing every flop asynchronously. Not built or run since. The divided CPU clock (`r_cpu_clk_div`) still has no PERIOD constraint of its own in `basys2.ucf`; add one once an ISE build confirms the net name. | Kyle D. Gilsdorf |
 | 2026-12-02 | `95886789` | `make program` runs `djtgcfg` directly on the host instead of in the `adept-djtgcfg` Docker image (`adept-image` removed). | Kyle D. Gilsdorf |
 | 2026-11-23 | _pending_ | New `seg7` target: the seven-segment display shows the switches and a counter, and the buttons light the decimal points; runs on the board. | Kyle D. Gilsdorf |
 | 2026-11-23 | `e19f9ab3` | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `1f9f3e0a` matches the 2026-10-31 result. | Kyle D. Gilsdorf |

@@ -19,7 +19,7 @@
 #    CPU RTL, so synthesis uses the slang plugin only.
 #
 #  Reproducibility:
-#    Set SOURCE_DATE_EPOCH to fix the build-date macros (axim_uart_registers.sv); otherwise the
+#    Set SOURCE_DATE_EPOCH to fix the build-date macros; otherwise the
 #    current time is used and recorded in the tool manifest.
 #
 #  Paths:
@@ -66,7 +66,8 @@ LIBRELANE_EXTRA_VERILOG_MODELS := $(abspath syn/blackbox_stubs.sv)
 include $(IADTM_IP)/inc/tools.mk
 
 #---------------------------------------------------------------------------------------
-# Build-date macros (used by axim_uart_registers.sv). Defined after the include because
+# Build-date macros (no ASIC source uses them since axim_uart_registers.sv was removed on
+# 2026-12-08; kept for the tool manifest). Defined after the include because
 # tools.mk also defines YEAR/MONTH/... and its formats differ. SOURCE_DATE_EPOCH pins them.
 #---------------------------------------------------------------------------------------
 SOURCE_DATE_EPOCH ?= $(shell date +%s)

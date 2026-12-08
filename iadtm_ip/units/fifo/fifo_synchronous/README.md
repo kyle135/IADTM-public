@@ -9,8 +9,8 @@ A parameterizable single-clock-domain FIFO (First In, First Out) memory buffer. 
 
 | Parameter | Default      | Description |
 |-----------|--------------|-------------|
-| `D`       | 64           | Data bus width in bits |
-| `N`       | 8192         | FIFO depth in words (must be a power of 2) |
+| `D`       | 32           | Data bus width in bits |
+| `N`       | 1024         | FIFO depth in words (must be a power of 2) |
 | `A`       | `$clog2(N)`  | Address width (derived) |
 
 ## Port Map
@@ -190,7 +190,7 @@ graph TD
 ```
 hvl/
 ├── fifo_synchronous_uvm_tb.sv                     (UVM TB top module)
-├── fifo_synchronous_hdl_pkg.sv                      (Package — dependency-ordered includes)
+├── fifo_synchronous_hvl_pkg.sv                      (Package — dependency-ordered includes)
 ├── Interface/src/
 │   └── fifo_synchronous_interface.sv                (SV interface — compiled separately)
 ├── Config/src/

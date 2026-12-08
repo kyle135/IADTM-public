@@ -22,7 +22,6 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_serial_to_parallel.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_transmitter.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_receiver.sv \
-	$(IADTM_IP)/units/peripheral/uart/hdl/uart_rx_simple.sv \
 	$(IADTM_IP)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IADTM_IP)/units/memory/zbt_sram_controller/hdl/zbt_sram_controller.sv \
 	$(IADTM_IP)/units/memory/zbt_sram_controller/hdl/sram_walking_bist.sv \

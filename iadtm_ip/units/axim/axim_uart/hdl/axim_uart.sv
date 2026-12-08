@@ -74,10 +74,9 @@ module axim_uart
     //-----------------------------------------------------------------------------------
     // REWORK (2026-10-07): the AXI slave register logic did not exist at all -
     // awready/wready/bvalid/arready/rvalid/rdata were declared but never driven,
-    // so any real AXI master would hang forever waiting on this slave. The
-    // sibling `axim_uart_registers.sv` file (meant to host it) is an uninstantiated
-    // copy-paste of an unrelated ADC/DAC DMA register block (wrong port list,
-    // undeclared signals) and is left untouched/unused; see Known Issues.
+    // so any real AXI master would hang forever waiting on this slave. (The old
+    // sibling `axim_uart_registers.sv`, an unrelated register block that never
+    // compiled, was removed on 2026-12-08.)
     //
     // This implements a flat register map (mirrors the proven, already-working
     // `apb_uart` unit's register set, re-expressed over AXI4) rather than the

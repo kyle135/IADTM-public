@@ -3,13 +3,13 @@
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //  File:        wishbone_arbiter.sv
-//  Module:      arbiter (deprecated)
+//  Module:      wishbone_arbiter (deprecated; was `arbiter`)
 //  Description:
 //      Compatibility wrapper for the original `arbiter` module and its port names. The
 //      logic lives in wishbone_address_decoder; new code should instantiate that module.
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module arbiter
+module wishbone_arbiter
 (   //------------------------------------------//---------------------------------------
     // Legacy ports                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -21,5 +21,5 @@ module arbiter
     (   .i_adr     ( memoryAddress_i ),
         .o_chip_en ( chipEnable_o    ));
 
-endmodule : arbiter
+endmodule : wishbone_arbiter
 `default_nettype wire

@@ -4,7 +4,7 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        wishbone_arbiter_tb.sv
 // Module:      wishbone_arbiter_tb
-// Description: Directed testbench for `wishbone_address_decoder` and its legacy `arbiter`
+// Description: Directed testbench for `wishbone_address_decoder` and its legacy `wishbone_arbiter`
 //              wrapper (wishbone_arbiter.sv); both must give identical results.
 //
 // DUT behaviour (combinational):
@@ -46,7 +46,7 @@ module wishbone_arbiter_tb;
         .o_chip_en (chip_en)
     );
 
-    arbiter u_legacy (
+    wishbone_arbiter u_legacy (
         .memoryAddress_i (adr           ),
         .chipEnable_o    (legacy_chip_en)
     );

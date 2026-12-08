@@ -862,7 +862,7 @@ module fpga_top
         .dbg_sdr         ( w_dbg_sdr        ), // [ 1] Shift-DR
         .dbg_udr         ( w_dbg_udr        ));// [ 1] Update-DR
 
-    boot_rom_ahb                               //----------------------------------------
+    mips32_1x4_boot_rom_ahb                    //----------------------------------------
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
@@ -889,7 +889,7 @@ module fpga_top
     // Second copy of the boot ROM on the data port, for stage-0's .rodata and .data
     // image. A copy keeps boot_rom_ahb single-ported (its other users are unchanged)
     // at the cost of 16 more M9K blocks; both copies load the same BOOT_ROM_HEX.
-    boot_rom_ahb                               //----------------------------------------
+    mips32_1x4_boot_rom_ahb                    //----------------------------------------
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------

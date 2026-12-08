@@ -30,7 +30,6 @@ configure both directions.
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
 | `hdl/axim_uart.sv` | `axim_uart` | **Present, reworked** | Top-level AXI4 slave register file + TX/RX composition |
-| `hdl/axim_uart_registers.sv` | n/a | **Unused, broken** | Uninstantiated copy-paste of an unrelated ADC/DAC register block (wrong port directions, undeclared signals); excluded from the build filelist. Left untouched — already tracked as a known issue in [iadtm_asic/README.md](../../../../iadtm_asic/README.md). Do not use as a reference. |
 
 ---
 
@@ -100,4 +99,3 @@ shared `peripheral/uart` benches check the bare transmitter and receiver separat
   instead mirrors the simpler flat register map used by the sibling `apb_uart` unit.
 - `hvl/c_model/uart.c` is a placeholder that stops any build linking it with `#error`; the
   Verilator flow leaves it out.
-- `axim_uart_registers.sv` remains unused/broken and untouched (see HDL Files table).

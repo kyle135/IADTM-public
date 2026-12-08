@@ -4,7 +4,7 @@
 
 This repository contains reusable RTL and verification components for the IADTM IP library.
 
-**Catalog update:** December 5, 2026: 🔌 "inside a hardware-verified image" notes added for `mips32_1`, `mos_6502`, `ricoh_5a22`, `huc_6280`, `i2c`, `simple_dual_port_memory`, `true_dual_port_memory`, `debounce` and the APB `ahb_to_apb_bridge`, from the board build files and READMEs (nothing was rerun). Also on December 5: new units `system/clock_reset_controller` and `basic_synchronous_logic/synchronizer/reset_synchronizer` (`REL-01`, CHANGELOG 2.64) and `pulse_event_synchronizer` (`REL-01`, `CPU-04`, CHANGELOG 2.65) and `system/watchdog` (`REL-02`, CHANGELOG 2.66). December 4, 2026: `snes` and `vga` marked 🔌 (CHANGELOG 2.58-2.59). Pmod units brought up to date with CHANGELOG 2.48-2.57: new `sipeed_btn4` and `digilent_sd`; `digilent_kypd`, `sipeed_dtx2`, `sipeed_sd_reader` and `digilent_sd` marked 🔌 on the ZedBoard; `ch376_writer`, `joystick_xy` and `uart_echo` removed (not Pmod modules). The previous update (December 3, at `b48f2a66`, CHANGELOG 2.46) brought unit statuses, 🔌 markers and placeholder notes up to date and listed the `consoles/` and `computer/` categories, `cpu/aor3000`, `apb_bist_sequencer`, `apb_io_decoder`, `apb_seven_segment`, `debounce`, `zbt_sram_controller`, `sysace` and the `iCESugar_microphone` Pmod. The evidence comes from the unit and board READMEs, [`ISSUES.md`](../ISSUES.md) and the [changelog](../CHANGELOG.md); nothing was rerun for this update.
+**Catalog update:** December 8, 2026: simulation results of Dec 8 recorded for `apb_memory`, `axim_bram`, `axim_fifo`, `axis_buffer`, the CORDIC and vector units, `square_root`, `sin_wave` and `cos_wave`; `consoles/md` listed. December 5, 2026: 🔌 "inside a hardware-verified image" notes added for `mips32_1`, `mos_6502`, `ricoh_5a22`, `huc_6280`, `i2c`, `simple_dual_port_memory`, `true_dual_port_memory`, `debounce` and the APB `ahb_to_apb_bridge`, from the board build files and READMEs (nothing was rerun). Also on December 5: new units `system/clock_reset_controller` and `basic_synchronous_logic/synchronizer/reset_synchronizer` (`REL-01`, CHANGELOG 2.64) and `pulse_event_synchronizer` (`REL-01`, `CPU-04`, CHANGELOG 2.65) and `system/watchdog` (`REL-02`, CHANGELOG 2.66). December 4, 2026: `snes` and `vga` marked 🔌 (CHANGELOG 2.58-2.59). Pmod units brought up to date with CHANGELOG 2.48-2.57: new `sipeed_btn4` and `digilent_sd`; `digilent_kypd`, `sipeed_dtx2`, `sipeed_sd_reader` and `digilent_sd` marked 🔌 on the ZedBoard; `ch376_writer`, `joystick_xy` and `uart_echo` removed (not Pmod modules). The previous update (December 3, at `b48f2a66`, CHANGELOG 2.46) brought unit statuses, 🔌 markers and placeholder notes up to date and listed the `consoles/` and `computer/` categories, `cpu/aor3000`, `apb_bist_sequencer`, `apb_io_decoder`, `apb_seven_segment`, `debounce`, `zbt_sram_controller`, `sysace` and the `iCESugar_microphone` Pmod. The evidence comes from the unit and board READMEs, [`ISSUES.md`](../ISSUES.md) and the [changelog](../CHANGELOG.md); nothing was rerun for this update.
 
 **Earlier update:** October 30, 2026. Added IP placeholders for the four-core MIPS IADTM_1000 roadmap, including its expansion candidates. Existing unit links and reported evidence were retained from the supplied catalog; no RTL, regressions, or physical results were revalidated for that update.
 
@@ -53,7 +53,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * 🔧 [apb_bist_sequencer](units/apb/apb_bist_sequencer/README.md) — **Behavioral**; free-running APB master that runs a fixed UART-loopback and I2C-EEPROM self-test for CPU-less boards. No bench (`VER-042`); retired from the ML505, whose CPU is now the bus master, and never run on hardware
   * ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
   * 🔧 [apb_io_decoder](units/apb/apb_io_decoder/README.md) — **Behavioral**; combinational APB decoder and response mux for the seven-segment, PS/2 and VGA slaves, used by the Basys 2 top. No bench (`VER-042`)
-  * ✅ [apb_memory](units/apb/apb_memory/README.md) — acts only on its own select bit; it answered every slave's access phase (`BUG-077`, 2026-12-07; not yet simulated)
+  * ✅ [apb_memory](units/apb/apb_memory/README.md) — acts only on its own select bit; it answered every slave's access phase (`BUG-077`, passes in Verilator 5.052, 2026-12-08, test 6 included; changed 2026-12-07)
   * ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
   * ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)
   * 🔧 [apb_seven_segment](units/apb/apb_seven_segment/README.md) — **Behavioral**; APB register wrapper around `display/seven_segment`, used by the Basys 2 top. No bench (`VER-042`)
@@ -75,8 +75,8 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 
 * ✅ axim
   * ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md) — UVM bench passes under Vivado xsim (1,474 beats compared) and Questa (1,461), 0 FAIL (`VER-025` closed 2026-12-01)
-  * ✅ [axim_bram](units/axim/axim_bram/README.md) — one write in flight; a second write no longer loses a B response (`BUG-076`, with gpio, i2c and spi; 2026-12-07, not yet simulated)
-  * ✅ [axim_fifo](units/axim/axim_fifo/README.md) — rewritten 2026-12-07: ARVALID no longer waits for ARREADY or drops early, RREADY follows FIFO full, ARSIZE follows the width, RRESP captured (`BUG-075`; not yet simulated)
+  * ✅ [axim_bram](units/axim/axim_bram/README.md) — one write in flight; a second write no longer loses a B response (`BUG-076`, with gpio, i2c and spi; passes in Verilator 5.052, 2026-12-08, 33 checks; changed 2026-12-07)
+  * ✅ [axim_fifo](units/axim/axim_fifo/README.md) — rewritten 2026-12-07: ARVALID no longer waits for ARREADY or drops early, RREADY follows FIFO full, ARSIZE follows the width, RRESP captured (`BUG-075`; passes in Verilator 5.052, 2026-12-08, 85 checks)
   * ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   * ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   * ✅ [axim_spi](units/axim/axim_spi/README.md)
@@ -85,7 +85,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * ✅ [axim_vga](units/axim/axim_vga/README.md)
   * ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 * ✅ axis
-  * ✅ [axis_buffer](units/axis/axis_buffer/README.md) — rewritten as a one-entry pipeline register: the old FSM dropped a beat under back-pressure and deadlocked a sink that waits for TVALID (`BUG-074`, 2026-12-07; not yet simulated)
+  * ✅ [axis_buffer](units/axis/axis_buffer/README.md) — rewritten as a one-entry pipeline register: the old FSM dropped a beat under back-pressure and deadlocked a sink that waits for TVALID (`BUG-074`, passes in Verilator 5.052, 2026-12-08, 35 checks; changed 2026-12-07)
   * ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md) — honors TKEEP and reports BRESP/RRESP (`BUG-067`, closed 2026-11-30); passes in Verilator, xsim and Questa
   * ✅ [axis_to_fifo](units/axis/axis_to_fifo/README.md)
 
@@ -157,6 +157,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * 🚧 [sgi_iris_4d340](units/computer/sgi_iris_4d340/README.md) — SGI IRIS 4D/340 (IP7) for the GX150; **Unassessed**, no RTL yet. Planning: Gate 0 mostly done, Gates 1-2 under way; a Python reference model runs the CPU PROM through its power-on diagnostics (`FEAT-045`)
 * 🚧 [consoles](units/consoles/CATEGORY.md)
   * 🚧🔌 [nes](units/consoles/nes/README.md) — **Hardware Verified** on the ML505 (2026-11-28: `hello_nes`, Super Mario Bros. 3 with MMC3, double-buffered video). Gates up to W pass in simulation; Gate X runs 86 public test ROMs, 27 passing (`VER-032`, `BUG-064`). Board images: `HW-026`
+  * 🚧 [md](units/consoles/md/README.md) — Sega Mega Drive / Genesis on `mot_68000` and `zil_z80`, one 53.693175 MHz master clock; **Simulation Verified** through Gate 6 (self-written cartridges boot; pads; Z80 with bank window; YM2612 timers; VDP ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight)
   * 🚧 [ng](units/consoles/ng/README.md) — Neo Geo AES on `mot_68000` and `zil_z80`; **Simulation Verified** through Gate 5 (68000 boot, I/O, interrupts, watchdog, Z80 sound CPU, LSPC, palette, fix layer and video out). Gate 8 under way: the YM2610's SSG, ADPCM-A, ADPCM-B and FM channels are in, each matched against a self-written model (`FEAT-038`)
   * 🚧 [ps1](units/consoles/ps1/README.md) — PlayStation on `aor3000`; Gates 0, 1 and 3 complete (CPU trace suite against an R3000A reference; COP0, exceptions and the interrupt controller). Gate 4 has all 22 GTE commands; Gate 5 GPU draws flat, Gouraud and textured primitives. Main RAM is on-chip, so synthesis needs a large part (`HW-020`, `FEAT-040`)
   * 🚧🔌 [sms](units/consoles/sms/README.md) — **Hardware Verified** on the ML505 (2026-12-01): ball demo on DVI/VGA, cartridge loaded into the ZBT SRAM over JTAG; VDP port reads fixed on the way. Phases P0-P4 pass in simulation. Run-time cartridge loading is `FEAT-041`
@@ -192,8 +193,8 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [add](units/math/fixed_point/add/README.md)
     * ✅ [compare](units/math/fixed_point/compare/README.md)
     * ✅ [cordic](units/math/fixed_point/cordic/README.md)
-      * ✅ `cordic` - rotation or vectoring in circular, linear or hyperbolic coordinates (2026-12-07; not yet simulated)
-      * ✅ `cordic_function` - sin/cos, magnitude/atan2, exp/sinh/cosh, ln, sqrt and divide on Q-format numbers (2026-12-07; not yet simulated)
+      * ✅ `cordic` - rotation or vectoring in circular, linear or hyperbolic coordinates (passes in Verilator 5.052, 2026-12-08, 658 checks; changed 2026-12-07)
+      * ✅ `cordic_function` - sin/cos, magnitude/atan2, exp/sinh/cosh, ln, sqrt and divide on Q-format numbers (passes in Verilator 5.052, 2026-12-08, 916 checks; changed 2026-12-07)
       * ✅ `cordic_rotation` - Iterative circular rotation (`cordic_rotate` wraps it)
       * ✅ `cordic_stage` - Single circular iteration
     * ✅ [count_leading](units/math/fixed_point/count_leading/README.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
@@ -202,7 +203,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md)
     * ✅ [multiply](units/math/fixed_point/multiply/README.md)
     * ✅ [shift_rotate](units/math/fixed_point/shift_rotate/README.md)
-    * ✅ [square_root](units/math/fixed_point/square_root/README.md) — rewritten as a digit-by-digit root, correct for any width (2026-12-07; not yet simulated)
+    * ✅ [square_root](units/math/fixed_point/square_root/README.md) — rewritten as a digit-by-digit root, correct for any width (passes in Verilator 5.052, 2026-12-08; changed 2026-12-07)
     * ✅ [trigonometric](units/math/fixed_point/trigonometric/README.md)
       * ✅ `sine`
       * ✅ `cosine`
@@ -212,16 +213,16 @@ Whole-system recreations built on the CPU cores above. Board images live under `
       * ✅ `cotangent`
       * ✅ `angle_reduction`
       * ✅ `undefined_detector`
-      * ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md) — table replaced with a real cosine (2026-12-07; not yet simulated)
-      * ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md) — table replaced with a real sine (2026-12-07; not yet simulated)
+      * ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md) — table replaced with a real cosine (passes in Verilator 5.052, 2026-12-08; changed 2026-12-07)
+      * ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md) — table replaced with a real sine (passes in Verilator 5.052, 2026-12-08; changed 2026-12-07)
   * ✅ [floating_point](units/math/floating_point/README.md)
     * ✅ [add_subtract](units/math/floating_point/add_subtract/README.md)
     * ✅ [compare](units/math/floating_point/compare/README.md)
     * ✅ [divide](units/math/floating_point/divide/README.md) — 28-step restoring recurrence instead of a 52-bit divide: 7,825 to 2,106 LEs, same ports and results (2026-12-01)
     * ✅ [multiply](units/math/floating_point/multiply/README.md)
   * ✅ vector
-    * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md) — circular CORDIC rotation, a `cordic` wrapper (2026-12-07; not yet simulated)
-    * ✅ [vectoring](units/math/vector/vectoring/README.md) — magnitude and atan2 by CORDIC vectoring, a `cordic` wrapper (2026-12-07; not yet simulated)
+    * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md) — circular CORDIC rotation, a `cordic` wrapper (passes in Verilator 5.052, 2026-12-08, 11 checks; changed 2026-12-07)
+    * ✅ [vectoring](units/math/vector/vectoring/README.md) — magnitude and atan2 by CORDIC vectoring, a `cordic` wrapper (passes in Verilator 5.052, 2026-12-08, 18 checks; changed 2026-12-07)
 * ✅ memory
   * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
   * ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)

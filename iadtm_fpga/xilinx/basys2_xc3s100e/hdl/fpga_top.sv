@@ -58,7 +58,9 @@ module fpga_top
     // Internal Signals
     //-----------------------------------------------------------------------------------
     reg        r_cpu_clk_div = 1'b0;
-    wire       w_rst_n = ~btn[3];       // Active-low reset (btn[3], board convention)
+    wire       w_rst_btn_n = ~btn[3];   // Raw reset button (btn[3], board convention), asynchronous
+    reg  [1:0] r_rst_sync = 2'b00;      // Reset synchronizer: assert at once, release on i_clk
+    wire       w_rst_n = r_rst_sync[1]; // Active-low reset, released synchronously to i_clk
     // 7-Segement display signals       //-----------------------------------------------
     wire [3:0] w_seg_dig;               // Digit-select, one-hot active-low
     wire [7:0] w_seg_seg;               // Segment cathodes: [7]=dp [6:0]=gfedcba
@@ -160,6 +162,14 @@ module fpga_top
     // mos_6502's internal control-unit -> register-file path doesn't close timing
     // at 50 MHz (measured ~47 ns); halve it, same as the SMS/TG16/NES targets do
     // for their own 8-bit CPUs.
+    // The button asserts reset at once but releases it two i_clk edges later, so no
+    // flop sees reset deassert near its clock edge (the CPU clock below is derived
+    // from i_clk, so its first edge follows the release by a full i_clk period).
+    always @(posedge i_clk or negedge w_rst_btn_n) begin
+        if (!w_rst_btn_n) r_rst_sync <= 2'b00;
+        else              r_rst_sync <= {r_rst_sync[0], 1'b1};
+    end
+
     always @(posedge i_clk or negedge w_rst_n) begin
         if (!w_rst_n) r_cpu_clk_div <= 1'b0;
         else          r_cpu_clk_div <= ~r_cpu_clk_div;

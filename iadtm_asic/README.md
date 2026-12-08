@@ -2,7 +2,7 @@
 
 **Revision:** 0.2  
 **Updated:** October 29, 2026  
-**CPU target:** Four 32-bit MIPS cores  
+**CPU target:** Four 32-bit MIPS cores (the current synthesis top, `IADTM_1000/hdl/asic_top.sv`, instantiates the two-core `mips32_1x2`; `mips32_1x4` exists in `iadtm_ip` but is not wired in)  
 **Planning target:** SKY130 ASIC, with simulation and FPGA prototyping as verification platforms
 
 This document defines the features to pursue, their proposed implementation order, and the evidence needed to close each item. It consolidates the ASIC development tracker and the SoC feature inventory into one roadmap.
@@ -336,8 +336,6 @@ Do not treat this table as a finalized bus map. As a documented MIPS implementat
 | Build entry point | `iadtm_asic/IADTM_1000/Makefile` |
 | Existing diagram | `iadtm_asic/IADTM_1000/doc/CHIP_DESIGN_REV0.vsdx` |
 | Standalone experiments | `iadtm_asic/Discrete/` |
-
-**Recorded issue:** `iadtm_ip/units/axim/axim_uart/hdl/axim_uart_registers.sv` was reported to contain undeclared `DAY`/`MONTH`/`YEAR`/`HOUR`/`MINUTE`/`SECOND` names and missing AXI bindings including `axim_arready` and `axim_rresp`. Verify the current file and track any remaining defect under G0. No current owner was identified.
 
 Build targets reported by the prior tracker, **not executed or revalidated for this revision**:
 

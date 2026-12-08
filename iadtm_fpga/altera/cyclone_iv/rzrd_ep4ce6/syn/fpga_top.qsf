@@ -55,7 +55,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/pe
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_timing_generator.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_transmitter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_receiver.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_rx_simple.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/peripheral/i2c/hdl/i2c_master.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/peripheral/i2c/hdl/i2c_slave.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv

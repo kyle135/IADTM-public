@@ -5,7 +5,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := wishbone
 UNIT_NAME  := wishbone_arbiter
 # TB module is wishbone_arbiter_tb in hvl/wishbone_arbiter_tb.sv. The design is
-# wishbone_address_decoder; hdl/wishbone_arbiter.sv keeps the legacy `arbiter` wrapper.
+# wishbone_address_decoder; hdl/wishbone_arbiter.sv keeps the legacy `wishbone_arbiter` wrapper.
 TOP_NAME   := wishbone_arbiter
 LIBRELANE_TOP   := wishbone_address_decoder
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

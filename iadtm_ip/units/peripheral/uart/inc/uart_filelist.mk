@@ -19,5 +19,4 @@ ALL_VERILOG_HDL_FILES += \
 	$(UART_HDL_DIRECTORY)/uart_serial_to_parallel.sv \
 	$(UART_HDL_DIRECTORY)/uart_timing_generator.sv \
 	$(UART_HDL_DIRECTORY)/uart_transmitter.sv \
-	$(UART_HDL_DIRECTORY)/uart_rx_simple.sv \
 	$(UART_HDL_DIRECTORY)/uart_receiver.sv

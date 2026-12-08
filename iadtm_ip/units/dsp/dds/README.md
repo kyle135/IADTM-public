@@ -344,12 +344,12 @@ stateDiagram-v2
 ```
 dds/
 ├── doc/
-│   ├── non_commensurate_sample_ram_generator.py   # Generates ddshdl_pkg.sv and 8 LUT .vh files
+│   ├── non_commensurate_sample_ram_generator.py   # Generates dds_hdl_pkg.sv and 8 LUT .vh files
 │   ├── validate_waves.py                       # Post-simulation waveform validation
 │   └── check_lut.py                            # LUT integrity checker
 ├── hdl/
 │   ├── dds.sv                                 # Top-level module
-│   ├── ddshdl_pkg.sv                          # Auto-generated constants package
+│   ├── dds_hdl_pkg.sv                          # Auto-generated constants package
 │   ├── phase_accumulator.sv                    # 16-parallel 48-bit phase accumulators
 │   ├── symbol_interface.sv                     # CDC + symbol-to-waveform-code mapping
 │   └── wave_mux.sv                             # LUT ROM, wave counting, JESD muxing
@@ -387,7 +387,7 @@ python3 non_commensurate_sample_ram_generator.py
 ```
 
 This regenerates:
-- `hdl/ddshdl_pkg.sv` — all computed `localparam` constants
+- `hdl/dds_hdl_pkg.sv` — all computed `localparam` constants
 - `inc/*.vh` — all eight 4096-entry waveform lookup tables
 
 ### Run Simulation

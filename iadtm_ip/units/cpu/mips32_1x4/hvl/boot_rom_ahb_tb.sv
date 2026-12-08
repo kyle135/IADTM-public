@@ -51,7 +51,7 @@ module boot_rom_ahb_tb
     initial clk = 1'b0;
     always #25ns clk = ~clk;                    // 20 MHz, the GX150 CPU clock
 
-    boot_rom_ahb #(
+    mips32_1x4_boot_rom_ahb #(
         .DEPTH_WORDS ( DEPTH_WORDS ),
         .HEX_FILE    ( HEX_FILE    )
     ) u_dut (

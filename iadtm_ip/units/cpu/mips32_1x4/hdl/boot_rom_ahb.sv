@@ -1,6 +1,7 @@
 `timescale 1ns / 1ps
 //============================================================================
-// Module:  boot_rom_ahb
+// Module:  mips32_1x4_boot_rom_ahb (renamed from boot_rom_ahb: mips32_1x2 has its own,
+//          two-port boot_rom_ahb)
 // Description: Read-only AHB-Lite slave serving the MIPS32 Boot ROM
 //              (DEPTH_WORDS x 32 bits; 64 KB by default).
 //
@@ -24,7 +25,7 @@
 
 `default_nettype wire
 
-module boot_rom_ahb
+module mips32_1x4_boot_rom_ahb
 #(  //-------------------------------//------------------------------------------------
     // Parameters                    // Descriptions
     //-------------------------------//------------------------------------------------

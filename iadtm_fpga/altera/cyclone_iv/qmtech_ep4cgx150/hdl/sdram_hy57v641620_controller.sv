@@ -3,7 +3,8 @@
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //  File:        sdram_hy57v641620_controller.sv
-//  Module:      sdram_hy57v641620_controller
+//  Module:      qmtech_sdram_hy57v641620_controller (board copy; renamed so it
+//               cannot collide with iadtm_ip/units/peripheral/sdram's module)
 //  Target:      rzrd Altera Cyclone IV E starter board V3.0 (EP4CE6E22C8, TQFP-144)
 //  Source:      http://rzrd.net/product/?79_502.html
 //
@@ -58,7 +59,7 @@
 //  Date:        2026-06-04
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module sdram_hy57v641620_controller #(
+module qmtech_sdram_hy57v641620_controller #(
     //---------------------------------//------------------------------------------------
     // Parameter                       // Description
     //---------------------------------//------------------------------------------------
@@ -398,5 +399,5 @@ module sdram_hy57v641620_controller #(
 
     `undef NS2CYC
 
-endmodule : sdram_hy57v641620_controller
+endmodule : qmtech_sdram_hy57v641620_controller
 `default_nettype wire

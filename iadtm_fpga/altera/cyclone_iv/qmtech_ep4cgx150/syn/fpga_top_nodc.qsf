@@ -235,7 +235,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/mat
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_transmitter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_timing_generator.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_serial_to_parallel.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_rx_simple.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_receiver.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_parallel_to_serial.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_uart/hdl/apb_uart.sv
@@ -259,8 +258,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/bas
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/counter.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/two_stage_synchronizer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_synchronous_logic/counter/hdl/counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/hdl/two_stage_synchronizer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/ahb/ahb_arbiter/hdl/ahb_arbiter.sv
