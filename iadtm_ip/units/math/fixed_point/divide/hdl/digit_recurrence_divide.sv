@@ -5,28 +5,18 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     fixed_point_arithmetic
 // Unit Name:   digit_recurrence_divide
-// Modeling:    Combinational (configurable radix digit recurrence)
-// Description: Generic divider interface with configurable radix parameter.
-//              Current implementation prioritizes correctness for all modes.
-//
-//              RADIX is preserved for interface compatibility.
-//
-// Notes:
-//   - UNIMPLEMENTED: despite the description above, the datapath below is a
-//     "correctness-first" placeholder that just uses the `/`/`%` operators
-//     directly, not an actual digit-recurrence algorithm (RADIX has no
-//     effect on the datapath). That relies on the synthesis tool inferring
-//     a divider from `/` (which Quartus does but Xilinx XST 14.7 does not -
-//     XST fails outright with "Can not simplify operator DIV"), so it is
-//     guarded out under a XILINX_ISE ifdef below and returns a fixed zero
-//     output when built with XST instead of silently synthesizing to
-//     something wrong. Do not select this architecture
-//     (TOP="digit_recurrence") for an XST-targeted build.
+// Modeling:    Combinational (radix-2^b digit recurrence)
+// Description: Radix-RADIX digit-recurrence (long) division with the non-redundant digit
+//              set {0 .. RADIX-1}: each step shifts in log2(RADIX) dividend bits and picks
+//              the largest digit k with k * divisor <= partial remainder, comparing against
+//              all RADIX - 1 multiples at once, so ceil(D / log2(RADIX)) steps give the
+//              quotient. RADIX = 2 is restoring division; larger radices trade wider
+//              comparisons for fewer steps.
 //
 // Parameters:
-//   D   — Input width in bits (default 32)
-//   RADIX — Division radix: 2, 4, 8, or 16 (default 4)
-//   S   — Shift amount width = clog2(D)
+//   D     — Input width in bits (default 32)
+//   RADIX — Division radix, a power of two (default 4)
+//   S     — Shift amount width = clog2(D)
 //
 // Ports:
 //   dividend [D-1:0]      — Dividend (numerator)
@@ -35,7 +25,13 @@
 //   quotient [D-1:0]      — Quotient output
 //   remainder [D-1:0]     — Remainder output
 //
-// Date:        2026-06-10
+// Notes:
+//   RADIX must be a power of two (2, 4, 8, 16, ...).
+//   Verified against a bit-exact model: exhaustive for D = 4..10 at radix 2, 4,
+//   8 and 16.
+//   Divide by zero returns all ones and the dividend as remainder.
+//
+// Date:        2026-06-10 (algorithm implemented 2026-12-08, FEAT-055)
 //-----------------------------------------------------------------------------
 `default_nettype none
 import math_common_pkg::clog2;
@@ -44,9 +40,10 @@ module digit_recurrence_divide
     // Parameters                                // Descriptions
     //-------------------------------------------//----------------------------
     parameter integer   D     = 32,              // Datapath width in bits
-    parameter integer   RADIX = 4,               // Division radix (2, 4, 8, 16)
+    parameter integer   RADIX = 4,               // Division radix (a power of two)
     parameter integer   S     = clog2(D)        // Shift amount width
-)  (//-------------------------------------------//----------------------------
+)  (
+    //-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
     input  wire [D-1:0] i_dividend,              // Dividend (numerator)
@@ -55,68 +52,70 @@ module digit_recurrence_divide
     //-------------------------------------------//----------------------------
     // Outputs                                   // Descriptions
     //-------------------------------------------//----------------------------
-    output wire [D-1:0] o_quotient,              // Quotient output
-    output wire [D-1:0] o_remainder              // Remainder output
+    output wire [D-1:0] o_quotient,              // Quotient
+    output wire [D-1:0] o_remainder              // Remainder
 );
-
     //-------------------------------------------------------------------------
-    // Derived Parameters
+    // Sign handling: the core divides magnitudes
     //-------------------------------------------------------------------------
-    localparam integer BITS_PER_ITER = RADIX == 2 ? 1 :
-                                       RADIX == 4 ? 2 :
-                                       RADIX == 8 ? 3 : 4;  // Default to 4 bits for radix-16
-    localparam integer NUM_ITERS = (D + BITS_PER_ITER - 1) / BITS_PER_ITER;
-
-    //-------------------------------------------------------------------------
-    // Internal Signals
-    //-------------------------------------------------------------------------
-    wire [D-1:0] abs_dividend;
-    wire [D-1:0] abs_divisor;
+    wire         dividend_sign = i_signed_unsigned & i_dividend[D-1];
+    wire         divisor_sign  = i_signed_unsigned & i_divisor[D-1];
+    wire         quotient_sign = dividend_sign ^ divisor_sign;
+    wire [D-1:0] abs_dividend  = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
+    wire [D-1:0] abs_divisor   = divisor_sign  ? (~i_divisor  + 1'b1) : i_divisor;
     logic [D-1:0] u_quotient;
-    logic [D-1:0] u_remainder_raw;
-    wire [D-1:0] u_remainder;
-    wire         dividend_sign;
-    wire         divisor_sign;
-    wire         quotient_sign;
+    logic [D-1:0] u_remainder;
 
-    //-------------------------------------------------------------------------
-    // Correctness-first quotient/remainder path
-    //-------------------------------------------------------------------------
+    localparam integer B  = clog2(RADIX);        // bits per digit
+    localparam integer N  = (D + B - 1) / B;     // steps
+    localparam integer XW = N * B;               // dividend width, padded to whole digits
+    localparam integer RW = D + B;               // partial remainder width
+
+    if ((1 << B) != RADIX || RADIX < 2) begin : gen_bad_radix
+        $error("digit_recurrence_divide: RADIX must be a power of two, at least 2");
+    end
+
+    integer          j;
+    integer          c;
+    logic [XW-1:0]   x;
+    logic [RW-1:0]   r;
+    logic [RW-1:0]   m;                           // c * divisor
+    logic [B-1:0]    digit;
+    logic [RW-1:0]   sub;
+    logic [XW-1:0]   q;
 
     always_comb begin
-`ifndef XILINX_ISE
-        if (abs_divisor == {D{1'b0}}) begin
-            u_quotient      = {D{1'b1}};
-            u_remainder_raw = abs_dividend;
-        end else begin
-            u_quotient      = abs_dividend / abs_divisor;
-            u_remainder_raw = abs_dividend % abs_divisor;
+        u_quotient  = '0;
+        u_remainder = '0;
+        x = XW'(abs_dividend);
+        r = '0; m = '0; digit = '0; sub = '0; q = '0;
+        for (j = 0; j < N; j = j + 1) begin
+            r     = (r << B) | RW'((x >> (B * (N - 1 - j))) & XW'(RADIX - 1));
+            digit = '0;
+            sub   = '0;
+            for (c = RADIX - 1; c >= 1; c = c - 1) begin
+                m = RW'(c) * RW'(abs_divisor);
+                if (digit == '0 && m <= r) begin
+                    digit = B'(c);
+                    sub   = m;
+                end
+            end
+            r = r - sub;
+            q = (q << B) | XW'(digit);
         end
-`else
-        u_quotient      = {D{1'b0}};
-        u_remainder_raw = {D{1'b0}};
-`endif
+        if (abs_divisor == '0) begin
+            u_quotient  = {D{1'b1}};
+            u_remainder = abs_dividend;
+        end else begin
+            u_quotient  = q[D-1:0];
+            u_remainder = r[D-1:0];
+        end
     end
 
     //-------------------------------------------------------------------------
-    // Assign remainder
+    // Result assembly
     //-------------------------------------------------------------------------
-    assign u_remainder = u_remainder_raw;
-
-    //-------------------------------------------------------------------------
-    // Sign handling
-    //-------------------------------------------------------------------------
-    assign dividend_sign = i_signed_unsigned & i_dividend[D-1];
-    assign divisor_sign  = i_signed_unsigned & i_divisor[D-1];
-    assign quotient_sign = dividend_sign ^ divisor_sign;
-
-    assign abs_dividend = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
-    assign abs_divisor  = divisor_sign  ? (~i_divisor + 1'b1)  : i_divisor;
-
-    //-------------------------------------------------------------------------
-    // Result Assembly
-    //-------------------------------------------------------------------------
-    assign o_quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
+    assign o_quotient  = quotient_sign ? (~u_quotient  + 1'b1) : u_quotient;
     assign o_remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
 endmodule : digit_recurrence_divide

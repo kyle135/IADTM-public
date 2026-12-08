@@ -17,7 +17,16 @@ clean:
 	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_tb *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
 	-rm -rf xsim.dir
+# All six architectures against the SystemVerilog / and % operators, directed and random,
+# signed and unsigned, without UVM (verilator_all builds the UVM bench).
+DIVIDE_SIM_HDL := $(filter %_pkg.sv,$(VERILOG_HDL_FILES)) $(filter-out %_pkg.sv,$(VERILOG_HDL_FILES))
+verilator_sim:
+	$(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JOBS) \
+		--top-module divide_sim_tb --Mdir obj_dir_divide_sim -o Vdivide_sim_tb \
+		$(DIVIDE_SIM_HDL) $(THIS_MAKEFILE_DIRECTORY)hvl/divide_sim_tb.sv
+	set -o pipefail; ./obj_dir_divide_sim/Vdivide_sim_tb | tee divide_sim.log
+	grep -q 'All tests PASSED' divide_sim.log
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean verilator_all xilinx_all questa_all
+.PHONY: clean verilator_all verilator_sim xilinx_all questa_all

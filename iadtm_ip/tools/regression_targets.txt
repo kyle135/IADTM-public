@@ -82,6 +82,7 @@ iadtm_ip/units/math/fixed_point/add                     questa_all
 iadtm_ip/units/math/fixed_point/compare                 questa_all
 iadtm_ip/units/math/fixed_point/count_leading           questa_all
 iadtm_ip/units/math/fixed_point/divide                  questa_all
+iadtm_ip/units/math/fixed_point/divide                  verilator_sim
 iadtm_ip/units/math/fixed_point/multiply                questa_all
 iadtm_ip/units/math/fixed_point/shift_rotate            questa_all
 

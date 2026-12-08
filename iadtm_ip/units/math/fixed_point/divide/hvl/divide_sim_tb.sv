@@ -76,18 +76,18 @@ module divide_sim_tb;
     //-------------------------------------------------------------------------
     // DUT Instantiations (all 6 architectures)
     //-------------------------------------------------------------------------
-    divide #(.D(D), .TOP("restoring"))           u_div_0 (.dividend, .divisor, .signed_unsigned, 
-                                                            .quotient(quotient[0]), .remainder(remainder[0]));
-    divide #(.D(D), .TOP("non_restoring"))       u_div_1 (.dividend, .divisor, .signed_unsigned,
-                                                            .quotient(quotient[1]), .remainder(remainder[1]));
-    divide #(.D(D), .TOP("radix4_srt"))          u_div_2 (.dividend, .divisor, .signed_unsigned,
-                                                            .quotient(quotient[2]), .remainder(remainder[2]));
-    divide #(.D(D), .TOP("newton_raphson"))      u_div_3 (.dividend, .divisor, .signed_unsigned,
-                                                            .quotient(quotient[3]), .remainder(remainder[3]));
-    divide #(.D(D), .TOP("goldschmidt"))         u_div_4 (.dividend, .divisor, .signed_unsigned,
-                                                            .quotient(quotient[4]), .remainder(remainder[4]));
-    divide #(.D(D), .TOP("digit_recurrence"))    u_div_5 (.dividend, .divisor, .signed_unsigned,
-                                                            .quotient(quotient[5]), .remainder(remainder[5]));
+    divide #(.D(D), .TOP("restoring"))           u_div_0 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+                                                            .o_quotient(quotient[0]), .o_remainder(remainder[0]));
+    divide #(.D(D), .TOP("non_restoring"))       u_div_1 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+                                                            .o_quotient(quotient[1]), .o_remainder(remainder[1]));
+    divide #(.D(D), .TOP("radix4_srt"))          u_div_2 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+                                                            .o_quotient(quotient[2]), .o_remainder(remainder[2]));
+    divide #(.D(D), .TOP("newton_raphson"))      u_div_3 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+                                                            .o_quotient(quotient[3]), .o_remainder(remainder[3]));
+    divide #(.D(D), .TOP("goldschmidt"))         u_div_4 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+                                                            .o_quotient(quotient[4]), .o_remainder(remainder[4]));
+    divide #(.D(D), .TOP("digit_recurrence"))    u_div_5 (.i_dividend(dividend), .i_divisor(divisor), .i_signed_unsigned(signed_unsigned),
+                                                            .o_quotient(quotient[5]), .o_remainder(remainder[5]));
 
     //-------------------------------------------------------------------------
     // Reference Model (using SV operators)
@@ -115,11 +115,11 @@ module divide_sim_tb;
 
         // ===== PHASE 3: Random Unsigned =====
         $display("\n[Phase 3] Random Unsigned Vectors");
-        test_random_unsigned(500);
+        test_random_unsigned(2000);
 
         // ===== PHASE 4: Random Signed =====
         $display("\n[Phase 4] Random Signed Vectors");
-        test_random_signed(500);
+        test_random_signed(2000);
 
         // ===== Summary =====
         $display("\n========================================================");
@@ -134,6 +134,7 @@ module divide_sim_tb;
             $display("\n✅ All tests PASSED!");
         end else begin
             $display("\n❌ Some tests FAILED!");
+            $fatal(1, "divide_sim_tb: %0d of %0d vectors failed", failed_vectors, total_vectors);
         end
         $finish;
     end
@@ -158,6 +159,9 @@ module divide_sim_tb;
         test_vector(32'hCAFEBABE, 32'h00DEAD, 1'b0);    // pseudo-random
         test_vector(32'h00100000, 32'h00000020, 1'b0);  // 2^20 / 2^5 = 2^15
         test_vector(32'h00000001, 32'hFFFFFFFF, 1'b0);  // 1 / max (edge case)
+        test_vector(32'h12345678, 32'h00000000, 1'b0);  // divide by zero
+        test_vector(32'hFFFFFFFF, 32'h80000000, 1'b0);  // max / 2^31
+        test_vector(32'hFFFFFFFF, 32'h00000003, 1'b0);  // long quotient
     endtask
 
     //-------------------------------------------------------------------------
@@ -191,13 +195,18 @@ module divide_sim_tb;
     // Random Unsigned Vectors
     //-------------------------------------------------------------------------
     task test_random_unsigned(int count);
-        logic [63:0] seed;
         int i;
 
-        seed = SEED;
+        // Seed once; $urandom(seed) on every call would return the same value each time.
+        void'($urandom(SEED));
         for (i = 0; i < count; i++) begin
-            dividend = $urandom(seed);
-            divisor  = $urandom(seed);
+            dividend = $urandom();
+            // Mix full-width divisors with small ones (long quotients) and powers of two.
+            case (i % 4)
+                0, 1:    divisor = $urandom();
+                2:       divisor = D'($urandom_range(1, 1000));
+                default: divisor = D'(1) << $urandom_range(0, D - 1);
+            endcase
             if (divisor == 0) divisor = 1;  // Avoid divide-by-zero
             test_vector(dividend, divisor, 1'b0);
         end
@@ -207,13 +216,18 @@ module divide_sim_tb;
     // Random Signed Vectors
     //-------------------------------------------------------------------------
     task test_random_signed(int count);
-        logic [63:0] seed;
         int i;
 
-        seed = SEED + 1000;
+        // Seed once; $urandom(seed) on every call would return the same value each time.
+        void'($urandom(SEED + 1000));
         for (i = 0; i < count; i++) begin
-            dividend = $urandom(seed);
-            divisor  = $urandom(seed);
+            dividend = $urandom();
+            // Mix full-width divisors with small ones (long quotients) and powers of two.
+            case (i % 4)
+                0, 1:    divisor = $urandom();
+                2:       divisor = D'($urandom_range(1, 1000));
+                default: divisor = D'(1) << $urandom_range(0, D - 1);
+            endcase
             if (divisor == 0) divisor = 1;  // Avoid divide-by-zero
             test_vector(dividend, divisor, 1'b1);
         end
