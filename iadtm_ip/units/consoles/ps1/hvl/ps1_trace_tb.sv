@@ -2,6 +2,7 @@
 // File Name: ps1_trace_tb.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: Gate 2 instruction-trace bench for the ps1 top level.
 //      Runs the Gate 1 programs through ps1.sv's address decode, ps1_ram and ps1_bios

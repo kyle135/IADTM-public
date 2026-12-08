@@ -2,6 +2,7 @@
 // File Name: ps1_gpu.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 GPU (Graphics Processing Unit)
 //      Custom 2D/3D rasterizer with 1 MB of dedicated VRAM. The CPU talks to

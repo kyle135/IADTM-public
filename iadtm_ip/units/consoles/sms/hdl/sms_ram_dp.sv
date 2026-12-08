@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 //  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  File:        sms_ram_dp.sv
 //  Module:      sms_ram_dp
 //  Description:

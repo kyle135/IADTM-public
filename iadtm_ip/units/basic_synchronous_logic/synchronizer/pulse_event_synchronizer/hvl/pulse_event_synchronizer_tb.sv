@@ -1,4 +1,5 @@
 // Company:     It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        pulse_event_synchronizer_tb.sv
 // Description: Directed/random self-checking testbench for `pulse_event_synchronizer`.

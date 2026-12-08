@@ -2,6 +2,7 @@
 // File Name: ps1_axi_mem_model.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: AXI3 slave memory for simulation (64 bits), with random latency
 //      Stands in for the Zynq PS DDR behind S_AXI_HP0. WORDS 64-bit words from BASE;

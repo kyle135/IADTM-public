@@ -2,6 +2,7 @@
 // File Name: ps1_timers.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 root counters (timers 0-2)
 //      Three 16-bit counters at 0x1F801100 + 0x10*n, each with its current value

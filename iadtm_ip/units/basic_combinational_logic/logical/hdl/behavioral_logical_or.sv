@@ -1,5 +1,6 @@
 //-----------------------------------------------------------------------------
 // Company: It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer: (Reconstructed by Copilot)
 // Design Name: behavioral_logical_or (by n-bits)
 // Module Name: behavioral_logical_or

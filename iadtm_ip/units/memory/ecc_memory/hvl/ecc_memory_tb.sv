@@ -1,5 +1,6 @@
 //-------------------------------------------------------------------------------------------------
 // Copyright (c) 2025 It's All Digital to Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company Name:    It's All Digital To Me
 // Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
 //

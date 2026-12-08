@@ -2,6 +2,7 @@
 // ║ Module Name : shift_rotate_tb                                                ║
 // ║ Description : UVM test-bench top for shift_rotate module.                    ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 `timescale 1ns/1ps
 `include "uvm_macros.svh"

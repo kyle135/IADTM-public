@@ -2,6 +2,7 @@
 // File Name: ps1_irq.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 interrupt controller (I_STAT, I_MASK)
 //      Eleven interrupt sources feed the CPU's single hardware interrupt (COP0

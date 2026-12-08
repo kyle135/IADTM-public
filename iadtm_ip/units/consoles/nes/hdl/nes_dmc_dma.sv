@@ -3,6 +3,7 @@
 // Module:      nes_dmc_dma
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 //  Description:
 //      CPU-bus fetch sequencer for DMC sample bytes. Requests use a halt cycle,

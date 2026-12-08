@@ -2,6 +2,7 @@
 // File Name: ps1_cpu_trace_tb.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: Gate 1 instruction-trace bench for ps1_cpu alone.
 //      Runs a program image on ps1_cpu against a bench memory model, a 2 MB main RAM

@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        avalon_memory_mapped_traffic_generator_tb.sv
 // Module:      avalon_memory_mapped_traffic_generator_tb

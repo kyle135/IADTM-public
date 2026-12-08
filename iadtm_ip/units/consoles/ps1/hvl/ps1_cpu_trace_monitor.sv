@@ -2,6 +2,7 @@
 // File Name: ps1_cpu_trace_monitor.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: Gate 1 instruction-trace monitor, shared by ps1_cpu_trace_tb (ps1_cpu
 //      alone) and ps1_trace_tb (the ps1 top level). It writes the event trace that

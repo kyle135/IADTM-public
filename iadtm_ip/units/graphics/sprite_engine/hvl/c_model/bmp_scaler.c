@@ -1,5 +1,6 @@
 // =============================================================================
 // Author: Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 //
 // File: bmp_scaler.c
 //

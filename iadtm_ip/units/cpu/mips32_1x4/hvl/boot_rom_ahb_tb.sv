@@ -2,6 +2,7 @@
 `timescale 1ns/1ps
 //---------------------------------------------------------------------------------------
 //  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //  File:        boot_rom_ahb_tb.sv

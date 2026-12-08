@@ -1,6 +1,7 @@
 
 //---------------------------------------------------------------------------------------
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        shift_register.sv

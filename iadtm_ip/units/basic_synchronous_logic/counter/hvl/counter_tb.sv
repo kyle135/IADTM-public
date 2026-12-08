@@ -1,4 +1,5 @@
 // Company:     It's All Digital to Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        counter_tb.sv
 // Description: Directed testbench for the `counter` and `binary_behavioral_counter` modules.

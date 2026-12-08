@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 //  Copyright (c) 2025 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Description: SHA-256 (FIPS 180-4) and HMAC-SHA-256 (FIPS 198-1) engine.
 //
 //      A key and a message arrive on two valid/ready streams of 32-bit big-endian

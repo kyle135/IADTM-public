@@ -2,6 +2,7 @@
 // File Name: ps1_vram.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 GPU VRAM
 //      1024 x ROWS 16-bit pixels (ROWS = 512: the PS1's 1 MB), addressed {y, x}; a

@@ -2,6 +2,7 @@
 // File Name: ps1_bios.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 BIOS ROM
 //      512 KB mask ROM, addressed as 131,072 x 32-bit words. Mapped at

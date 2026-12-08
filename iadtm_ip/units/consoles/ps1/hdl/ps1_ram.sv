@@ -2,6 +2,7 @@
 // File Name: ps1_ram.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 Main RAM
 //      2 MB of main system RAM, addressed as 524,288 x 32-bit words and

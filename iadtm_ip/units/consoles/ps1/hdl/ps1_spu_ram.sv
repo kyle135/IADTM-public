@@ -2,6 +2,7 @@
 // File Name: ps1_spu_ram.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 SPU sound RAM
 //      WORDS 16-bit halfwords (262,144: the PS1's 512 KB), addressed by halfword; a

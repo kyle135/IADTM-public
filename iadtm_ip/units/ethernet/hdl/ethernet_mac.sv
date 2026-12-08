@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        ethernet_mac.sv
 // Module:      ethernet_mac

@@ -2,6 +2,7 @@
 // File Name: ps1_dma.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 DMA controller (0x1F801080-0x1F8010FF), per psx-spx.
 //      Registers: for each channel n (0 MDECin, 1 MDECout, 2 GPU, 3 CD-ROM, 4 SPU, 5 PIO,

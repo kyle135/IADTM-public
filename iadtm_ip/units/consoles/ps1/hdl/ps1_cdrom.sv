@@ -2,6 +2,7 @@
 // File Name: ps1_cdrom.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 CD-ROM Controller (SD-card-backed)
 //      There is no physical Sony CD-ROM mechanism here. Instead, a disc

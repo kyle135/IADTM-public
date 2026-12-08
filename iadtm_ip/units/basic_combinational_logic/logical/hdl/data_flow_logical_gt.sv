@@ -1,5 +1,6 @@
 //-----------------------------------------------------------------------------
 // Company: It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer: (Reconstructed by Copilot)
 // Design Name: data_flow_logical_gt (by n-bits)
 // Module Name: data_flow_logical_gt

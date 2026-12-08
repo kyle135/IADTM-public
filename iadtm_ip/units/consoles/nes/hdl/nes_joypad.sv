@@ -3,6 +3,7 @@
 // Module:      nes_joypad
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 //  Description:
 //      Minimal NES-compatible joypad serial interface for one controller port.

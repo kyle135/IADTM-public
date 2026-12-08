@@ -2,6 +2,7 @@
 // File Name: nes.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 // Description: NES Top-Level Wrapper
 //

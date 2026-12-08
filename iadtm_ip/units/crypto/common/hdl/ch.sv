@@ -1,6 +1,7 @@
 //-----------------------------------------------------------------------------
 // Company:      XONA Space Systems
 // Engineer:     Kyle D. Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project Name: Crypto
 // Module Name:  ch (Choose)
 // Description:  

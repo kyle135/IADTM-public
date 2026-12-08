@@ -1,6 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 
 // Engineer:     Kyle D. Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project Name: dds
 // Module Name:  dds
 // Description:

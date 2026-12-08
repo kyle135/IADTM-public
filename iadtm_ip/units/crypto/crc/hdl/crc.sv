@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 //  Copyright (c) 2025 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Description: Parameterised CRC generator / checker.
 //               Default configuration = CRC-32 (IEEE 802.3 / Ethernet).
 //               Known-good test vector: CRC-32("123456789") = 0xCBF43926

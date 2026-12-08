@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 //  Company:     It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //  File:        axim_fifo.sv
 //  Module:      axim_fifo

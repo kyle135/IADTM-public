@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        mips32_1x2_tb.sv
 // Module:      mips32_1x2_tb

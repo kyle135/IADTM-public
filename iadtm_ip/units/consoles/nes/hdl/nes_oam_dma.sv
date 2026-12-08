@@ -3,6 +3,7 @@
 // Module:      nes_oam_dma
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 //  Description:
 //      OAM DMA sequencer for CPU writes to $4014. Transfers consume one halt cycle,

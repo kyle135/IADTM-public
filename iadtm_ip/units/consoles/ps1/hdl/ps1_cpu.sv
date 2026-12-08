@@ -2,6 +2,7 @@
 // File Name: ps1_cpu.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 CPU
 //      MIPS R3000A-compatible 32-bit RISC core (LSI CoreWare CW33300),

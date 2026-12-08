@@ -1,5 +1,6 @@
 //-----------------------------------------------------------------------------
 // Company: It's All Digital To Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer: (Reconstructed by Copilot)
 // Design Name: structural_logical_lt (by n-bits)
 // Module Name: structural_logical_lt

@@ -250,7 +250,7 @@ and in the Appendix).
 
 WaveDrom block shape:
 
-```markdown
+````markdown
 ```wavedrom
 { "signal": [
     { "name": "i_clk",        "wave": "p........" },
@@ -261,7 +261,7 @@ WaveDrom block shape:
   "config": { "hscale": 1 }
 }
 ```
-```
+````
 
 Use the standard WaveDrom conventions: lowercase signals listed top-down,
 clock first, then valids, then readys, then payloads. `head.text` is the

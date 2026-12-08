@@ -3,6 +3,7 @@
 // Module:      nes_vga_bg_test
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 // Description: Resource-light VGA bridge for NES background rendering test.
 // Keeps timing and CPU-visible PPU register interfaces stable, while using

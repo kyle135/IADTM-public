@@ -1,5 +1,6 @@
 //-------------------------------------------------------------------------------------------------
 // Author: Kyle D. Gilsdorf (kyle@xonaspace.com)
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 //
 // I. Why This Won't Work the Way We Expect
 // Let's take a super simplified version of the signal generation with easy-to-work-with numbers,

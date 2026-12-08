@@ -2,6 +2,7 @@
 // File Name: ps1_ddr.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 memories in external DDR, over one AXI3 master (64 bits)
 //      For a ps1 built with EXT_MEM = 1: main RAM, BIOS and sound RAM live in a DDR

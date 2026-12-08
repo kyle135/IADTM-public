@@ -2,6 +2,7 @@
 // File Name: ps1_io.sv
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 Controller / Memory Card / Serial I/O
 //      Two SIO0 ports, each shared electrically between a controller and a

@@ -3,6 +3,7 @@
 // Module:      nes_ppu_regs
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 // Description:
 //      Basic CPU-visible PPU register bank skeleton for NES integration.
