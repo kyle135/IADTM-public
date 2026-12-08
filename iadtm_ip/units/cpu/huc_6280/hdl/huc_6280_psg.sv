@@ -7,7 +7,6 @@
 //  Module:      huc_6280_psg
 //  Description: HuC6280 six-channel wavetable/DDA register engine.
 //---------------------------------------------------------------------------------------
-`timescale 1ns/1ps
 `default_nettype none
 module huc_6280_psg (
     input  wire        i_clk,

@@ -27,6 +27,7 @@ module mos_6502_bus_interface_tb;
     logic [A-1:0] i_eff_addr_final;
     logic [A-1:0] i_pc_stack_base;
     logic [D-1:0] i_rmw_q;
+    logic [D-1:0] i_rmw_rdata;
     logic         i_mem_read;
     logic         i_mem_write;
     logic [D-1:0] i_read_data;
@@ -52,7 +53,7 @@ module mos_6502_bus_interface_tb;
         .i_op_lo(i_op_lo), .i_op_hi(i_op_hi),
         .i_eff_addr_preliminary(i_eff_addr_preliminary),
         .i_eff_addr_final(i_eff_addr_final),
-        .i_pc_stack_base(i_pc_stack_base), .i_rmw_q(i_rmw_q),
+        .i_pc_stack_base(i_pc_stack_base), .i_rmw_q(i_rmw_q), .i_rmw_rdata(i_rmw_rdata),
         .i_mem_read(i_mem_read),
         .i_mem_write(i_mem_write),
         .i_read_data(i_read_data),
@@ -96,6 +97,7 @@ module mos_6502_bus_interface_tb;
         i_eff_addr_final = 16'hC100;
         i_pc_stack_base = 16'h8123;
         i_rmw_q = 8'h82;
+        i_rmw_rdata = 8'hA7;
         i_mem_read = 1'b1;
         i_mem_write = 1'b0;
         i_read_data = 8'h42;
@@ -116,10 +118,11 @@ module mos_6502_bus_interface_tb;
         check_ok(o_rd_wr_n == 1'b0, 7);
         check_ok(o_data_to_cpu == 8'h99, 8);
 
+        // RMW dummy write: the byte the read took (BUG-064), not the live bus (0x99).
         i_ctrl_state = 5'd23;
         #1;
         check_ok(o_addr == 16'hC100, 9);
-        check_ok(o_write_data == 8'h99, 10);
+        check_ok(o_write_data == 8'hA7, 10);
 
         i_ctrl_state = 5'd24;
         #1;

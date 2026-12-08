@@ -1049,10 +1049,14 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 # timestamp is touched only when all of them succeeded. An empty TOPS fails, so a
 # unit with no bench cannot pass by building nothing. A bench that exits 0 without
 # printing a PASS line also fails, since it may not have simulated anything.
+# A unit whose benches run from its own targets (gate or check targets with their own
+# file lists) sets VERILATOR_ALL_TARGETS to them and adds them to verilator_all's
+# prerequisites; these two recipes then build no TOPS (VER-059).
+VL_ALL_TOPS = $(if $(strip $(VERILATOR_ALL_TARGETS)),,$(TOPS))
 .verilator.compile.timestamp: display_design_information
-	@if [ -z "$(strip $(TOPS))" ]; then echo "[verilator] TOPS is empty: this Makefile names no testbench" 1>&2; exit 1; fi
+	@if [ -z "$(strip $(VL_ALL_TOPS))$(strip $(VERILATOR_ALL_TARGETS))" ]; then echo "[verilator] TOPS is empty: this Makefile names no testbench" 1>&2; exit 1; fi
 	failed=; \
-	$(foreach top, $(TOPS), \
+	$(foreach top, $(VL_ALL_TOPS), \
 		set -o pipefail; \
 		$(VERILATOR) \
 			--binary \
@@ -1104,7 +1108,7 @@ sim_log_fails = { grep -avE '^(\# )?UVM_INFO' $(1) || true; } | grep -aqE '$(2)'
 
 .verilator.simulate.timestamp: .verilator.compile.timestamp
 	failed=; \
-	$(foreach top, $(TOPS), \
+	$(foreach top, $(VL_ALL_TOPS), \
 		set -o pipefail; \
 		if ./obj_dir_$(top)/V$(top)_tb | tee $(top)_verilator_sim.log; then \
 			if $(call sim_log_fails,$(top)_verilator_sim.log,$(VERILATOR_SIM_FAIL_REGEX)); then \

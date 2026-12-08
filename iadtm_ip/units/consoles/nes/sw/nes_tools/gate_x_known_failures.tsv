@@ -17,8 +17,9 @@
 # section included.
 # 2026-12-06, 69 of 87: nes_mapper4 has a REVISION parameter ("B" by default, "A" for the
 # NEC MMC3A IRQ counter); gate_x_roms.tsv builds 6-MMC3_alt with --mmc3-revision A.
+# 2026-12-08: mos_6502's read-modify-write rotates the byte it read, not the live bus
+# (BUG-064), which clears 03-dummy_reads.
 # path	issue	area
-instr_misc/rom_singles/03-dummy_reads.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 cpu_dummy_writes/cpu_dummy_writes_ppumem.nes	VER-032	PPU: single $2006 write during vblank
 cpu_exec_space/test_cpu_exec_space_ppuio.nes	VER-032	PPU open bus and decay
 ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	CNROM with 16 KB PRG not supported by nes_ines_to_cart.py

@@ -213,6 +213,17 @@ module mos_6502
                         (w_ctrl_state == 5'd6) || (w_ctrl_state == 5'd30);
     wire w_commit     = i_ready_n && i_m2_ext;  // the cycle's one unstalled commit strobe
 
+    // The byte a read-modify-write read (BUG-064). It is taken when the read cycle
+    // commits, and S_RMW_EXECUTE (state 23) rotates or shifts it and dummy-writes it,
+    // as the NMOS part does, instead of the live data bus: a read with a side effect
+    // (PPUSTATUS clears its vblank bit) shows a different byte in the next cycle.
+    logic [D-1:0] r_rmw_rdata;
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : RMW_READ_DATA
+        if (!i_rst_n)                         r_rmw_rdata <= '0;
+        else if (w_ctrl_mem_read && w_commit) r_rmw_rdata <= w_bus_rdata;
+    end : RMW_READ_DATA
+    wire [D-1:0] w_alu_rdata = (w_ctrl_state == 5'd23) ? r_rmw_rdata : w_bus_rdata;
+
     // SLO/RLA/SRE/RRA/DCP/ISB: the RMW (ASL/ROL/LSR/ROR/DEC/INC) runs as usual, P
     // taking its flags in S_RMW_EXECUTE, and its latched result feeds the second
     // operation in S_RMW_WRITE while that cycle writes the result to memory. A and P
@@ -570,7 +581,7 @@ module mos_6502
         .i_reg_y            ( w_reg_y_q              ), // [D] Y register
         .i_reg_sp           ( w_reg_sp_q             ), // [D] Stack pointer
         .i_op_lo            ( w_op_lo                ), // [D] Latched operand low byte
-        .i_bus_rdata        ( w_bus_rdata            ), // [D] Latched bus read data
+        .i_bus_rdata        ( w_alu_rdata            ), // [D] Bus read data (RMW: the latched read)
         .i_rmw_q            ( w_rmw_q                ), // [D] Latched RMW result
         //----------------------------------------------//-------------------------------
         // ALU control                                  // Size & Descriptions
@@ -711,6 +722,7 @@ module mos_6502
         .i_eff_addr_final   ( w_eff_addr_final       ), // [A] Indexed effective address
         .i_pc_stack_base    ( w_pc_stack_base        ), // [A] PC for stack push
         .i_rmw_q            ( w_rmw_q                ), // [D] Latched RMW result
+        .i_rmw_rdata        ( r_rmw_rdata            ), // [D] Byte the RMW read (dummy write)
         //----------------------------------------------//-------------------------------
         // Memory strobes and external bus              // Size & Descriptions
         //----------------------------------------------//-------------------------------

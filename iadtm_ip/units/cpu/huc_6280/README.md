@@ -81,8 +81,10 @@ and 8 block-transfer destinations moved from `$2000` to `$3000`.
 - Nothing in the CPU's gate ladder. The PC Engine around it (HuC6270 VDC, HuC6260
   VCE, HuCard, controller and audio output) is the
   [TurboGrafx-16 core](../../consoles/tg16/README.md), which runs on the ZedBoard.
-- `make gate10_lint` stops on six Verilator warnings, and the mapped synthesis has not
-  been rerun since the 2026-12-04 zero-page and `(zp)` fixes (`VER-047`).
+- The six `make gate10_lint` warnings are fixed in the source (2026-12-08: `huc_6280_psg`
+  drops its `timescale`, the only one among the core's files, and the timer's prescale
+  terminal is sized), not yet rerun; the mapped synthesis has not been rerun since the
+  2026-12-04 zero-page and `(zp)` fixes (`VER-047`).
 
 ## Design Work Spec
 
@@ -98,7 +100,7 @@ order they should be tackled.
 | ISA coverage | Done: 65C02 CMOS extensions, `T`-flag mode, block transfers, speed control, `TAM`/`TMA`; zero page at `$20xx`, stack at `$21xx`. | None. | Per-gate tests and the HuC6280 functional ROM pass. |
 | Memory management | Done (Gate 7): eight MPRs, 21-bit translation, chip-select decode. | None. | All 2,048 page/bank mappings checked. |
 | Interrupts / bus fidelity | Done (Gate 8): HuC vectors and priority, `$1402`/`$1403`, `SYNC`, `RDY`. | None. | Per-source entry/exit tests pass. |
-| Verification | Done (Gates 9 and 13): `make gates`. | Clear the six `gate10_lint` warnings (`VER-047`). | `make gates` green. |
+| Verification | Done (Gates 9 and 13): `make gates`. | Rerun `gate10_lint` and the OSU018 synthesis (`VER-047`). | `make gates` green. |
 | Synthesis | Verilator lint, OSU018 mapped synthesis and pre-layout OpenSTA at 7.16 MHz (last run before the 2026-12-04 fixes). | Rerun after the lint fix (`VER-047`); retarget when a production PDK is selected. | Zero lint warnings; timing met at 7.16 MHz. |
 | Integrated peripherals | Done (Gate 11): timer/TIQ, 6-channel PSG with signed stereo outputs, parallel I/O. | None in this unit. | Register-level and instruction-level tests pass. |
 
@@ -182,7 +184,7 @@ order they should be tackled.
 
 ### Roadmap Ladder
 
-All gates are complete. Open: the Gate 10 lint warnings and synthesis rerun (`VER-047`).
+All gates are complete. Open: the Gate 10 lint and synthesis rerun (`VER-047`).
 
 ## Gate Definitions
 
@@ -378,4 +380,5 @@ rerun since them. The latest result, from before them, is 7,380 cells, 302 flip-
 | 2026-10-13 | `1e8c47b2` | FPGA synthesis | `huc_6280_psg.sv`: the LFO temporaries (`lfo_sample`, `lfo_delta`, `effective_frequency`) get defaults at the top of the period `always_comb`. Assigned only inside the LFO branch they inferred latches, which Quartus rejects. They are read only where they are assigned, so behaviour is unchanged; `gate3_smoke` and `gate3_regression` pass, and the unit completes `xilinx_synth` and `altera_synth`. |
 | 2026-12-04 | `c80a0e86` | Gate 13 | Zero page and the stack moved to logical `$2000`/`$2100` (`ZP_PAGE`, `STACK_PAGE`) for every zp, zp-indexed, `TST`, pointer, `T`-mode and stack access; the 65C02 `(zp)` mode (`AM_IZP`) decoded for its eight opcodes. New Gate 13 bench; the flat-memory benches mirror `$2000-$21FF` onto `$0000-$01FF`. Gates 3-9 and 11-13 pass. Found running `Bonk's Adventure` on the TG-16 core. |
 | 2026-12-04 | `e626df53` | PSG output | `o_audio_left` / `o_audio_right` are bits 22:7 of the signed mix (were 30:15, which left about +/-96 of the 16-bit range): +/-24,575 with six channels at full volume. `huc6280` brings them out as ports. |
-| 2026-12-07 | _pending_ | Documentation | Accuracy pass: Gates 0-13 complete; the design-work table and roadmap no longer show finished areas as "None"; the PC Engine system is the TG16 core; the lint and synthesis rerun is `VER-047`. The core runs the 6502 directed regression with `--official-only` (the NMOS unofficial opcodes are off in the HuC6280). |
+| 2026-12-08 | _pending_ | Gate 10 lint | `huc_6280_psg.sv` drops its `` `timescale `` (no other core file has one, which gave five `TIMESCALEMOD` warnings); `huc_6280_timer.sv` sizes `PRESCALE_TERMINAL` (`WIDTHTRUNC`). `make verilator_all` now runs the gates (all but `gate10`) instead of a `huc6280_tb` that does not exist (`VER-059`). Not yet run (`VER-067`). |
+| 2026-12-07 | `6cb6f4d9` | Documentation | Accuracy pass: Gates 0-13 complete; the design-work table and roadmap no longer show finished areas as "None"; the PC Engine system is the TG16 core; the lint and synthesis rerun is `VER-047`. The core runs the 6502 directed regression with `--official-only` (the NMOS unofficial opcodes are off in the HuC6280). |

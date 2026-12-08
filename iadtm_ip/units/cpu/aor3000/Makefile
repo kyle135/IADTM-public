@@ -19,6 +19,9 @@ include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(MAKEFILE_DIRECTORY)/inc/aor3000_filelist.mk)
 
 TOPS := $(sort $(AOR3000_TOPS))
+# verilator_all runs the Avalon smoke bench, which has no <top>_tb name (VER-059).
+VERILATOR_ALL_TARGETS := verilator_avalon_smoke
+verilator_all: $(VERILATOR_ALL_TARGETS)
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 AVALON_SMOKE_TB_NAME := aor3000_avalon_smoke_tb

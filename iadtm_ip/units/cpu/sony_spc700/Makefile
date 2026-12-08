@@ -12,6 +12,10 @@ include $(abspath $(THIS_MAKEFILE_DIRECTORY)/inc/sony_spc700_filelist.mk)
 
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 
+# The bench runs from cycles_check; verilator_all runs `check` (VER-059).
+VERILATOR_ALL_TARGETS := check
+verilator_all: $(VERILATOR_ALL_TARGETS)
+
 clean: clean_global
 
 lint:

@@ -22,7 +22,7 @@ module huc_6280_timer #(
     output logic [7:0] o_rdata,
     output logic      o_tiq_n
 );
-    localparam logic [11:0] PRESCALE_TERMINAL = PRESCALE_CYCLES - 1;
+    localparam logic [11:0] PRESCALE_TERMINAL = 12'(PRESCALE_CYCLES - 1);
 
     logic [6:0] r_reload;
     logic [6:0] r_counter;

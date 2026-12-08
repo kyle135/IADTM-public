@@ -17,6 +17,10 @@ include $(abspath $(THIS_MAKEFILE_DIRECTORY)/inc/snes_filelist.mk)
 VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 
+# The benches run from the *_check targets; verilator_all runs `check` (VER-059).
+VERILATOR_ALL_TARGETS := check
+verilator_all: $(VERILATOR_ALL_TARGETS)
+
 clean: clean_global
 
 # $(call snes_bench,<top module>) builds and runs one standalone bench.

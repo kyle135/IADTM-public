@@ -39,4 +39,4 @@ No unit-specific open item is recorded. See the repository issue index for share
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-11-24 | _pending_ | Kyle D. Gilsdorf | Bench fixed: it expected `counter` to count down, as before `fa85d5a6` made it count up, and its `binary_behavioral_counter` sequence ended the run before the full-wrap test, which checked nothing. Both sequences now finish before the summary, the wrap and asynchronous reset are checked, and a failure exits non-zero. `counter.sv` header says "counts up". `NO_HVL.md` removed. |
+| 2026-11-24 | `e29fbc12` | Kyle D. Gilsdorf | Bench fixed: it expected `counter` to count down, as before `fa85d5a6` made it count up, and its `binary_behavioral_counter` sequence ended the run before the full-wrap test, which checked nothing. Both sequences now finish before the summary, the wrap and asynchronous reset are checked, and a failure exits non-zero. `counter.sv` header says "counts up". `NO_HVL.md` removed. |

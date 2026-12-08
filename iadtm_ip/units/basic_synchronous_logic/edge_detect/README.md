@@ -41,4 +41,4 @@ No unit-specific open item is recorded. See the repository issue index for share
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-11-24 | _pending_ | Kyle D. Gilsdorf | Bench fixed: it changed the inputs on the falling edge and sampled after the next rising edge, after the pulse had ended, and expected reset to suppress the pulse, which these detectors do not do. It now drives the inputs just after a rising edge and checks the RTL's behavior; a failure exits non-zero. README describes the pulse timing and the asynchronous reset of the behavioral modules. `NO_HVL.md` removed. |
+| 2026-11-24 | `e29fbc12` | Kyle D. Gilsdorf | Bench fixed: it changed the inputs on the falling edge and sampled after the next rising edge, after the pulse had ended, and expected reset to suppress the pulse, which these detectors do not do. It now drives the inputs just after a rising edge and checks the RTL's behavior; a failure exits non-zero. README describes the pulse timing and the asynchronous reset of the behavioral modules. `NO_HVL.md` removed. |

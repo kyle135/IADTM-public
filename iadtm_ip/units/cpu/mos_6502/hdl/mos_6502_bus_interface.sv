@@ -54,6 +54,7 @@ module mos_6502_bus_interface
     input  wire  [A-1:0] i_eff_addr_final,     // Indexed effective address
     input  wire  [A-1:0] i_pc_stack_base,      // PC value for stack push (JSR/BRK)
     input  wire  [D-1:0] i_rmw_q,              // Latched RMW ALU result
+    input  wire  [D-1:0] i_rmw_rdata,          // Byte the RMW read (for the dummy write)
     //------------------------------------------//---------------------------------------
     // Memory control strobes                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -159,7 +160,7 @@ module mos_6502_bus_interface
             o_write_data = i_hardware_interrupt ? ((i_reg_p | 8'h20) & 8'hEF)
                                                 : (i_reg_p | 8'h30);
         else if (i_ctrl_state == 5'd23)
-            o_write_data = i_read_data;             // RMW dummy write preserves original byte
+            o_write_data = i_rmw_rdata;             // RMW dummy write: the byte it read
         else if (i_ctrl_state == 5'd24)
             o_write_data = i_rmw_q;                // RMW write-back
     end : BUS_WDATA_MUX

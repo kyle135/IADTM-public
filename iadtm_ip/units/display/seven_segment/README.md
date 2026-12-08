@@ -85,5 +85,5 @@ shows the switches and a counter on the board's four-digit display.
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-11-23 | _pending_ | Kyle D. Gilsdorf | The terminal count of the refresh divider is an unsigned `localparam` (`TICK_MAX`). `DIV_W'(DIV - 1)` is a signed cast, which `sv2v` keeps, and XST 14.7 never matched it against the unsigned `tick_cnt` when its top bit was set, so in an ISE build the display stayed on digit 0. New bench `seven_segment_tb` (407 checks) replaces the one written for the removed `seg_display`; `NO_HVL.md` removed. Runs on the Basys 2 (`seg7`). |
-| 2026-05-21 | _pending_ | Kyle D. Gilsdorf | Rewrite: replace hardcoded traffic-light `seg_display` with general 4-digit hex driver; rename module/file to match unit dir |
+| 2026-11-23 | `863f54e1` | Kyle D. Gilsdorf | The terminal count of the refresh divider is an unsigned `localparam` (`TICK_MAX`). `DIV_W'(DIV - 1)` is a signed cast, which `sv2v` keeps, and XST 14.7 never matched it against the unsigned `tick_cnt` when its top bit was set, so in an ISE build the display stayed on digit 0. New bench `seven_segment_tb` (407 checks) replaces the one written for the removed `seg_display`; `NO_HVL.md` removed. Runs on the Basys 2 (`seg7`). |
+| 2026-05-21 | `f3d22940` | Kyle D. Gilsdorf | Rewrite: replace hardcoded traffic-light `seg_display` with general 4-digit hex driver; rename module/file to match unit dir |

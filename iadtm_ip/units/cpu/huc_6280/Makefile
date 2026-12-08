@@ -18,6 +18,11 @@ GATE10_YOSYS   ?= $(shell which yosys 2>/dev/null)
 GATE10_OPENSTA ?= $(shell which sta 2>/dev/null)
 
 TOPS              := $(sort $(HUC_6280_TOPS))
+# The gate benches have their own file lists, so verilator_all runs the gates rather
+# than building TOPS (VER-059). gate10 (lint, OSU018 synthesis and timing) is left
+# out: it needs Yosys and OpenSTA and is not a simulation.
+VERILATOR_ALL_TARGETS := gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate11 gate12 gate13
+verilator_all: $(VERILATOR_ALL_TARGETS)
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
