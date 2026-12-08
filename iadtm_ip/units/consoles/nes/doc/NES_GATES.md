@@ -188,11 +188,11 @@ others: 87 ROMs in all.
 **Closes when** the supported suite passes with recorded ROM provenance, expected
 results and simulator configuration, and no failures waived by hand.
 
-**Still failing (18):** sprite 0 hit timing, sprite overflow and OAM behaviour (11
+**Still failing (17):** sprite 0 hit timing, sprite overflow and OAM behaviour (11
 ROMs; sprite 0 hit timing comes from the VGA-scan renderer); PPU open bus, VRAM access,
 the power-up palette and a single `$2006` write in vblank (5); `ppu_read_buffer`, which
-the ROM converter rejects (CNROM with 16 KB PRG); and `instr_misc/03-dummy_reads`
-(`BUG-064`).
+the ROM converter rejects (CNROM with 16 KB PRG). `instr_misc/03-dummy_reads` passes since
+2026-12-08 (`BUG-064`, the 6502's read-modify-write data).
 
 ## Gate Y: Reproducible CI and Coverage
 

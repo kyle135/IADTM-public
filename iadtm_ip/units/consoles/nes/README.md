@@ -18,9 +18,9 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 | | |
 | --- | --- |
 | **Maturity** | Simulation Verified; not yet run on a console board |
-| **Works** | Whole-system golden parity (Gate W); 69 of 87 public test ROMs pass (Gate X); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
+| **Works** | Whole-system golden parity (Gate W); 70 of 87 public test ROMs pass (Gate X); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
 | **Boards** | ZedBoard (built, not yet tested); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
-| **Open issues** | `HW-026` (run on a board), `VER-032` (Gates X-Z), `BUG-064` (6502 dummy reads) |
+| **Open issues** | `HW-026` (run on a board), `VER-032` (Gates X-Z) |
 
 ## Quick Start
 
@@ -115,7 +115,7 @@ Full definitions, checks and exit criteria: [doc/NES_GATES.md](doc/NES_GATES.md)
 | U | Sample-accurate APU | Done |
 | V | Cartridge and persistence | Done |
 | W | System golden parity | Done |
-| X | Public conformance ROMs | In progress: 69 of 87 pass |
+| X | Public conformance ROMs | In progress: 70 of 87 pass |
 | Y | Clean-checkout CI and coverage matrix | In progress |
 | Z | Qualification on a board | Blocked by X, Y and `HW-026` |
 

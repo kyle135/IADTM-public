@@ -1148,11 +1148,10 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 | ID | Item |
 | -- | ---- |
-| `BUG-064` | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9 |
 | `VER-062` | The SO-pin change of revision 2.4 has not been simulated: run `make -C sw so_test` and `make verilator_all` |
 
-Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes); the remaining bus
-difference is the dummy-read order of `BUG-064`.
+Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes), and the NES
+`instr_misc` dummy-read ROMs pass.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -1193,7 +1192,7 @@ regression 100/100 and the Klaus-Dormann functional ROM.
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes); the dummy-read order of `ROL abs` does not (`BUG-064`).
+- Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes) and `instr_misc/03-dummy_reads` passes (`BUG-064` closed 2026-12-08); close the gate once the SO pin is simulated (`VER-062`).
 
 ---
 
@@ -1204,7 +1203,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
-| 2.5 | 2026-12-08 | _pending_ | **Read-modify-write rotates the byte it read (`BUG-064`).** `S_RMW_EXECUTE` (the dummy-write cycle) shifted or rotated, and dummy-wrote, the live data bus instead of the byte the previous cycle read; for a register whose read has a side effect (NES PPUSTATUS clears vblank) that is a different byte, so `ROL $2002` lost bit 7 (`instr_misc/03-dummy_reads` test 9). New `r_rmw_rdata` takes the byte when the read commits; the ALU and the dummy write use it in that cycle. New bench `mos_6502_rmw_read_tb` (`make -C sw rmw_read_test`): `ROL abs` and `ROL abs,X` on two such registers, checking the result and the read counts (1 and 2); `mos_6502_bus_interface_tb` check 10 expects the latched byte. `03-dummy_reads` is off the NES Gate X known-failure list, so CI's Gate X run checks it. |
+| 2.5 | 2026-12-08 | _pending_ | **Read-modify-write rotates the byte it read (`BUG-064` closed).** `S_RMW_EXECUTE` (the dummy-write cycle) shifted or rotated, and dummy-wrote, the live data bus instead of the byte the previous cycle read; for a register whose read has a side effect (NES PPUSTATUS clears vblank) that is a different byte, so `ROL $2002` lost bit 7 (`instr_misc/03-dummy_reads` test 9). New `r_rmw_rdata` takes the byte when the read commits; the ALU and the dummy write use it in that cycle. New bench `mos_6502_rmw_read_tb` (`make -C sw rmw_read_test`): `ROL abs` and `ROL abs,X` on two such registers, checking the result and the read counts (1 and 2); `mos_6502_bus_interface_tb` check 10 expects the latched byte. `03-dummy_reads` is off the NES Gate X known-failure list and passes in CI's Gate X run (`669a7794`). |
 | 2.4 | 2026-12-08 | `efb3fae7` | **SO pin (`FEAT-053` closed; not yet simulated).** V already followed an SO edge (`mos_6502_status_register`), but: the pin was edge-detected unsynchronized; an edge in a cycle with no P write loaded the current instruction's whole flag decode, so N, Z and C could change (for example during a branch); and the unofficial ANC..LAS path dropped the edge. SO now passes two synchronizing flops and sets only V, on top of the instruction's own update when both write P in the same cycle. `mos_6502_tb` waits three clocks for V. New `hvl/mos_6502_so_tb.sv` (`make -C sw so_test`): waits in `BVC` for SO at eight cycle offsets, checks the saved P has V set with N, Z, C and D unchanged, and that `CLV` with SO still low stays clear. The bus controller's `o_so_detected` (a rising-edge detector, unused) is documented as unused. New issue `VER-062`. | FEAT-053 |
 | 2.3 | 2026-12-07 | `e6fd39f1` | **Klaus Dormann functional ROM passes (`VER-048` closed); Gate 10 complete.** `python3 sw/run_klaus.py --rom-bin 6502_functional_test.bin --cycles 150000000` (Verilator 5.052): the `$3469` pass trap at cycle 96,241,549, decimal tests included. `hvl/mos_6502_klaus_tb.sv` printed a timeout `[FAIL]` after the `[PASS]`, because the process ran on after `$finish` under Verilator; the pass and fail exits now leave the loop, and the timeout is reported only when neither happened (a 5,000,000-cycle run still fails). | `VER-048` |
 | 2.2 | 2026-12-07 | `454ebf3a` | **`BIT` cases run.** `make -C sw regression` (Verilator 5.052, `6b565d2e`): 100/100, including `bit_zp_sets_nvz`, `bit_abs_clears_nvz`, `bit_abs_v_only` and `bit_zp_keeps_a`. `VER-048` now covers only the Klaus Dormann ROM. | |

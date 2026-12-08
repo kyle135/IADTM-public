@@ -635,7 +635,6 @@ The ZedBoard build uses all three.
   dots, so it is approximate. That is behind most of the public test ROM failures
   (`VER-032`).
 - **8x16 sprites** fetch from table `$1000` in the A12 model (section 8).
-- **`ROL abs` dummy reads** in the CPU are wrong (`BUG-064`).
 - **One game per bitstream** (`FEAT-041`).
 - **Not built:** PAL timing, the MMC5 vertical split and expansion audio, and mappers
   other than 0, 1, 2, 3, 4, 5 and 7.

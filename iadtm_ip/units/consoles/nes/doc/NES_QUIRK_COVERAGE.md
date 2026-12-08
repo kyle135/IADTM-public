@@ -37,7 +37,7 @@ Status values:
 |---|---|---|---|---|---|
 | Official opcodes: results and flags | `mos_6502` | `nes_gate_t_check` (`mos_6502/sw` `regression`, `integration_test`) | `nestest` (5003 states, cycle counts too) and `instr_test-v5` `official_only` pass | smoke state trace | Covered |
 | Decimal flag kept, BCD arithmetic disabled | `mos_6502` (`DECIMAL_ENABLE=0`) | `nes_gate_t_check` (`twoa03_decimal_test`) | `instr_test-v5` `official_only` passes | | Covered |
-| Indexed page-cross and branch dummy cycles | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `LDA abs,X` crossing, branch crossing) | `instr_misc` 01-02, `instr_timing` `2-branch_timing` and `branch_timing_tests` 1-3 pass; `instr_misc` `04-dummy_reads_apu` passes and `03-dummy_reads` fails (#9, after `ROL abs`); `cpu_dummy_reads` (not in the suite) | | Blocked (`BUG-064`) |
+| Indexed page-cross and branch dummy cycles | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `LDA abs,X` crossing, branch crossing) | `instr_misc` 01-02, `instr_timing` `2-branch_timing` and `branch_timing_tests` 1-3 pass; `instr_misc` `03-dummy_reads` and `04-dummy_reads_apu` pass; `cpu_dummy_reads` (not in the suite) | | Covered |
 | Read-modify-write original and final writes | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `ASL abs`) | `cpu_dummy_writes_oam` passes (the unofficial read-modify-writes included); `cpu_dummy_writes_ppumem` fails on the lone `$2006` write (a PPU fault: see Loopy scroll) | | Covered |
 | Official-instruction cycle counts (`JSR`, `PLA`, `RTI`, `RTS`, `BRK`, `JMP`, RMW, `(zp,X)`) | `mos_6502` | none directed | `nestest` cycle log, `branch_timing_tests` 1-3, `cpu_timing_test6` and `1-instr_timing` pass | system event trace | Partial: public ROMs pass, no directed check |
 | IRQ entry pushes P with B clear | `mos_6502` (`r_hw_interrupt`) | none directed | `cpu_interrupts_v2` 1-5 pass | system event trace | Partial: public ROMs pass, no directed check |
@@ -123,7 +123,6 @@ Status values:
 
 The rows marked Blocked, Not covered, Partial or Golden only are the open
 coverage work. Blocked rows close when their failing ROMs pass, which also
-empties `gate_x_known_failures.tsv` (`BUG-064` for the CPU timing rows, `VER-032`
-for the rest). Rows whose ROM is not in the suite need it added to
+empties `gate_x_known_failures.tsv` (`VER-032`). Rows whose ROM is not in the suite need it added to
 `gate_x_roms.tsv` (or a directed check). One failing ROM has no row here:
 `blargg_ppu_tests` `power_up_palette` (palette contents at power-up, $02).

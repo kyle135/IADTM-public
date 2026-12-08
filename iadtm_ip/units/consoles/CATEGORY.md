@@ -23,7 +23,7 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 
 | Console | CPU cores | Maturity | Boards | Open issues | Docs |
 | --- | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q, Gates R-W; 69 of 87 public test ROMs | ZedBoard: built, not yet run. QMTECH: no wrapper yet | `HW-026`, `VER-032`, `BUG-064` | [hardware](nes/doc/NES_HARDWARE.md), [gates](nes/doc/NES_GATES.md) |
+| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q, Gates R-W; 70 of 87 public test ROMs | ZedBoard: built, not yet run. QMTECH: no wrapper yet | `HW-026`, `VER-032`, `BUG-064` | [hardware](nes/doc/NES_HARDWARE.md), [gates](nes/doc/NES_GATES.md) |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | None yet (ZedBoard and QMTECH planned) | `HW-035`, `FEAT-041` | [hardware](sms/doc/SMS_HARDWARE.md), [phases](sms/doc/SMS_GATES.md) |
 | [TG16](tg16/README.md) | `huc_6280` | Hardware Verified (ZedBoard, HuCard, with sound); TurboDuo in simulation | ZedBoard: HuCard build runs; TurboDuo build not yet run | `FEAT-049`, `FEAT-041`, `FEAT-050` | [hardware](tg16/doc/TG16_HARDWARE.md), [gates](tg16/doc/TG16_GATES.md) |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified (ZedBoard, with sound, SD-card cartridges) | ZedBoard: runs. QMTECH: built and timed, not yet loaded | `HW-028` | [hardware](snes/doc/SNES_HARDWARE.md), [gates](snes/doc/SNES_GATES.md) |
