@@ -85,20 +85,20 @@ module newton_raphson_divide
     localparam logic [RW-1:0] C2  = RW'(((RW+6)'(32) << W) / (RW+6)'(17));  // 32/17
     localparam logic [RW-1:0] TWO = RW'(2) << W;                      // 2.0
 
-    integer                     i;
-    integer                     k;
-    integer                     s;
-    logic                       found;
-    logic [D-1:0]               dn;              // normalized divisor (d * 2^D)
-    logic [RW-1:0]              r;               // reciprocal 1/d, W fraction bits
-    logic [RW-1:0]              e;               // 2 - d * r
-    logic [D+RW-1:0]            dr;              // d * r (product)
-    logic [2*RW-1:0]            re;              // r * e (product)
-    logic [D+RW-1:0]            xr;              // x * r (product)
-    logic [D+1:0]               q;               // quotient estimate
-    logic signed [2*D+5:0]      rem;             // x - q * divisor
 
-    always_comb begin
+    always_comb begin : DIVIDE_CORE
+        automatic integer                     i;
+        automatic integer                     k;
+        automatic integer                     s;
+        automatic logic                       found;
+        automatic logic [D-1:0]               dn;              // normalized divisor (d * 2^D)
+        automatic logic [RW-1:0]              r;               // reciprocal 1/d, W fraction bits
+        automatic logic [RW-1:0]              e;               // 2 - d * r
+        automatic logic [D+RW-1:0]            dr;              // d * r (product)
+        automatic logic [2*RW-1:0]            re;              // r * e (product)
+        automatic logic [D+RW-1:0]            xr;              // x * r (product)
+        automatic logic [D+1:0]               q;               // quotient estimate
+        automatic logic signed [2*D+5:0]      rem;             // x - q * divisor
         u_quotient  = '0;
         u_remainder = '0;
         dn = '0; r = '0; e = '0; dr = '0; re = '0; xr = '0; q = '0; rem = '0;
@@ -145,7 +145,7 @@ module newton_raphson_divide
             u_quotient  = q[D-1:0];
             u_remainder = rem[D-1:0];
         end
-    end
+    end : DIVIDE_CORE
 
     //-------------------------------------------------------------------------
     // Result assembly

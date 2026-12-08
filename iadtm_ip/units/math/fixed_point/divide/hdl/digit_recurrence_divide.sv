@@ -75,16 +75,16 @@ module digit_recurrence_divide
         $error("digit_recurrence_divide: RADIX must be a power of two, at least 2");
     end
 
-    integer          j;
-    integer          c;
-    logic [XW-1:0]   x;
-    logic [RW-1:0]   r;
-    logic [RW-1:0]   m;                           // c * divisor
-    logic [B-1:0]    digit;
-    logic [RW-1:0]   sub;
-    logic [XW-1:0]   q;
 
-    always_comb begin
+    always_comb begin : DIVIDE_CORE
+        automatic integer          j;
+        automatic integer          c;
+        automatic logic [XW-1:0]   x;
+        automatic logic [RW-1:0]   r;
+        automatic logic [RW-1:0]   m;                           // c * divisor
+        automatic logic [B-1:0]    digit;
+        automatic logic [RW-1:0]   sub;
+        automatic logic [XW-1:0]   q;
         u_quotient  = '0;
         u_remainder = '0;
         x = XW'(abs_dividend);
@@ -110,7 +110,7 @@ module digit_recurrence_divide
             u_quotient  = q[D-1:0];
             u_remainder = r[D-1:0];
         end
-    end
+    end : DIVIDE_CORE
 
     //-------------------------------------------------------------------------
     // Result assembly

@@ -86,21 +86,21 @@ module goldschmidt_divide
 
     localparam integer NW = D + RW + 1;         // numerator width (x/d * 2^W)
 
-    integer                     i;
-    integer                     k;
-    integer                     s;
-    logic                       found;
-    logic [D-1:0]               dn;              // normalized divisor (d * 2^D)
-    logic [RW-1:0]              f;               // multiplier F
-    logic [RW-1:0]              dk;              // denominator D_i, W fraction bits
-    logic [NW-1:0]              nk;              // numerator N_i, W fraction bits
-    logic [D+RW-1:0]            df;              // d * F0 (product)
-    logic [2*RW-1:0]            dd;              // D_i * F (product)
-    logic [NW+RW-1:0]           nn;              // N_i * F (product)
-    logic [D+1:0]               q;               // quotient estimate
-    logic signed [2*D+5:0]      rem;             // x - q * divisor
 
-    always_comb begin
+    always_comb begin : DIVIDE_CORE
+        automatic integer                     i;
+        automatic integer                     k;
+        automatic integer                     s;
+        automatic logic                       found;
+        automatic logic [D-1:0]               dn;              // normalized divisor (d * 2^D)
+        automatic logic [RW-1:0]              f;               // multiplier F
+        automatic logic [RW-1:0]              dk;              // denominator D_i, W fraction bits
+        automatic logic [NW-1:0]              nk;              // numerator N_i, W fraction bits
+        automatic logic [D+RW-1:0]            df;              // d * F0 (product)
+        automatic logic [2*RW-1:0]            dd;              // D_i * F (product)
+        automatic logic [NW+RW-1:0]           nn;              // N_i * F (product)
+        automatic logic [D+1:0]               q;               // quotient estimate
+        automatic logic signed [2*D+5:0]      rem;             // x - q * divisor
         u_quotient  = '0;
         u_remainder = '0;
         dn = '0; f = '0; dk = '0; nk = '0; df = '0; dd = '0; nn = '0; q = '0; rem = '0;
@@ -150,7 +150,7 @@ module goldschmidt_divide
             u_quotient  = q[D-1:0];
             u_remainder = rem[D-1:0];
         end
-    end
+    end : DIVIDE_CORE
 
     //-------------------------------------------------------------------------
     // Result assembly

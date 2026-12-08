@@ -75,20 +75,20 @@ module radix4_srt_divide
     localparam integer QW   = 2 * N + 4;        // signed quotient accumulator width
     localparam integer RW   = D + 4;            // signed partial remainder width
 
-    integer                i;
-    integer                j;
-    integer                s;
-    logic                  found;
-    logic [D-1:0]          dn;                  // normalized divisor
-    logic [2*D-1:0]        xs;                  // dividend shifted with the divisor
-    logic signed [RW-1:0]  r;                   // partial remainder
-    logic signed [QW-1:0]  q;                   // quotient (signed digits accumulated)
-    logic signed [7:0]     y;                   // remainder estimate
-    logic signed [7:0]     tm1, t0, t1, t2;     // selection thresholds for this divisor
-    logic signed [2:0]     digit;
-    logic [RW-1:0]         r_pos;
 
-    always_comb begin
+    always_comb begin : DIVIDE_CORE
+        automatic integer                i;
+        automatic integer                j;
+        automatic integer                s;
+        automatic logic                  found;
+        automatic logic [D-1:0]          dn;                  // normalized divisor
+        automatic logic [2*D-1:0]        xs;                  // dividend shifted with the divisor
+        automatic logic signed [RW-1:0]  r;                   // partial remainder
+        automatic logic signed [QW-1:0]  q;                   // quotient (signed digits accumulated)
+        automatic logic signed [7:0]     y;                   // remainder estimate
+        automatic logic signed [7:0]     tm1, t0, t1, t2;     // selection thresholds for this divisor
+        automatic logic signed [2:0]     digit;
+        automatic logic [RW-1:0]         r_pos;
         u_quotient  = '0;
         u_remainder = '0;
         dn = '0; xs = '0; r = '0; q = '0; y = '0; digit = '0; r_pos = '0;
@@ -149,7 +149,7 @@ module radix4_srt_divide
             u_quotient  = q[D-1:0];
             u_remainder = D'(r_pos >> s);
         end
-    end
+    end : DIVIDE_CORE
 
     //-------------------------------------------------------------------------
     // Result assembly

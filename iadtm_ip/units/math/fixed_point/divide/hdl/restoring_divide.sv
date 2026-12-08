@@ -46,10 +46,6 @@ module restoring_divide
     wire          dividend_sign;                 // The sign of the Dividend
     wire          divisor_sign;                  // The sign of the Divisor
     wire          quotient_sign;                 // The sign of the Quotient
-    logic [D  :0] trial_remainder;
-    logic [D  :0] temp_remainder;
-    logic [D-1:0] temp_quotient;
-    integer       j;
 
 
 
@@ -64,7 +60,11 @@ module restoring_divide
     assign abs_dividend = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
     assign abs_divisor  = divisor_sign  ? (~i_divisor  + 1'b1) : i_divisor;
 
-    always_comb begin
+    always_comb begin : DIVIDE_CORE
+        automatic logic [D  :0] trial_remainder;
+        automatic logic [D  :0] temp_remainder;
+        automatic logic [D-1:0] temp_quotient;
+        automatic integer       j;
         temp_remainder = '0;
         temp_quotient  = '0;
         trial_remainder = '0;
@@ -89,7 +89,7 @@ module restoring_divide
             u_quotient  = temp_quotient;
             u_remainder = temp_remainder[D-1:0];
         end
-    end
+    end : DIVIDE_CORE
 
     assign o_quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
     assign o_remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
