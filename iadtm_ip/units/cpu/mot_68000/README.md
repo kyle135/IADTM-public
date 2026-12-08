@@ -121,11 +121,9 @@ is the history of how each piece landed; this section is the to-do list.
   - the EA unit's decode block is `always @*`;
   - the `(An)+`/`-(An)` arithmetic lives in continuous assigns;
   - one bench task avoids a `for (int i ...)` loop.
-- **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
-  before distributing the repository beyond its current private use. It needs
-  glibc 2.34, so the flows call it through `sw/bin/vasm`, which on an older host runs
-  it with the loader and C library in `VASM_GLIBC_DIR` (default
-  `/NAS/tools/oss-cad-suite/lib`).
+- **vasm:** not checked in. The flows call `sw/bin/vasm`, which builds vasm 2.0f
+  from source into `sw/tools/vasm/` on first use (`make -C sw tools`; needs `curl`
+  and a C compiler); see `sw/bin/VASM_LICENSE.txt`.
 - **ccache:** the Makefile sets `CCACHE_DISABLE`. With ccache on, stale objects made
   `mot_68000_exception_tb` and `mot_68000_interrupt_tb` end at time 0 with exit status
   0 and no PASS line.
@@ -589,10 +587,8 @@ Gate 10 (verification baseline) is complete. `make regression` is the regression
 floor: every unit bench, the EA bench, the software regression, and `mot_68000_tb`,
 green in one target and exiting non-zero on any failure. The new `sw/` flow (see
 [sw/README.md](sw/README.md)) assembles self-checking 68000 programs with vasm 2.0f,
-checked in as `sw/bin/vasmm68k_mot` with its licence notice. Its licence only
-covers redistributing the unmodified source archive non-commercially, so see
-`sw/bin/VASM_LICENSE.txt` before distributing further; `make -C sw tools` rebuilds
-it from source. It runs them
+which `sw/bin/vasm` builds from source on first use (`make -C sw tools`; licence
+in `sw/bin/VASM_LICENSE.txt`). It runs them
 on a new generic bench, `hvl/mot_68000_program_tb.sv`, which loads the image, runs
 it, and reads pass or fail from which trap vector the CPU fetches (TRAP #0 or
 TRAP #1).

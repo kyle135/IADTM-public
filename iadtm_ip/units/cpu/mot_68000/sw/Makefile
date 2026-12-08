@@ -6,9 +6,9 @@ PYTHON        ?= python3
 TOOLS_DIR     := tools
 VASM_DIR      := $(TOOLS_DIR)/vasm
 VASM_BUILT    := $(VASM_DIR)/vasmm68k_mot
-# The checked-in vasm 2.0f (bin/, see bin/VASM_LICENSE.txt) is used when present;
-# otherwise `make tools` builds it from source.
-VASM          := $(if $(wildcard bin/vasmm68k_mot),bin/vasm,$(VASM_BUILT))
+# vasm 2.0f is not checked in: bin/vasm builds it into tools/ on first use (see
+# bin/VASM_LICENSE.txt), or run `make tools`.
+VASM          := bin/vasm
 VASM_URL      ?= http://phoenix.owl.de/tags/vasm2_0f.tar.gz
 VASM_EXPECTED ?= vasm 2.0f
 

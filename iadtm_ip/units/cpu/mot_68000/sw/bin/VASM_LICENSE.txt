@@ -1,9 +1,10 @@
-vasmm68k_mot in this directory is vasm 2.0f (M68k cpu backend 2.8c, Motorola
-syntax module 3.19f), built unmodified for Linux x86-64 from the release archive
+vasm is not checked in. bin/vasm builds vasmm68k_mot, vasm 2.0f (M68k cpu backend
+2.8c, Motorola syntax module 3.19f), unmodified from the release archive with
+`make CPU=m68k SYNTAX=mot` into ../tools/vasm/ on first use (`make -C .. tools`).
+The suite was validated with the archive
 http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
-(archive SHA-256 c84b2de1cbb87831795fe64a85c5d9a7002a766e3a7c30b0a2d7d5e99d878f49)
-with `make CPU=m68k SYNTAX=mot`. It assembles the test programs in ../tests/ for
-non-commercial use. `make -C .. tools` rebuilds it from source into ../tools/.
+(SHA-256 c84b2de1cbb87831795fe64a85c5d9a7002a766e3a7c30b0a2d7d5e99d878f49).
+It assembles the test programs in ../tests/ for non-commercial use.
 
 Licence, as stated in the vasm documentation (doc/vasm.texi):
 

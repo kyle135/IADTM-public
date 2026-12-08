@@ -5,7 +5,7 @@ regression host. None of the outside images or toolchains is committed. See the
 [README](../README.md) for the commands that use them.
 
 Bench ROMs need a 68000 assembler and SDCC for the Z80. Use the `vasm` wrapper at
-`mot_68000/sw/bin/vasm`, which also runs on `alm8compute`; see the
+`mot_68000/sw/bin/vasm`, which builds vasm from source on first use; see the
 [`mot_68000` README](../../../cpu/mot_68000/README.md). SDCC 4.6.0 is at `/NAS/tools/sdcc/4.6.0`,
 which `iadtm_ip/inc/tools.mk` puts on `PATH` (`SDCC_HOME`). Its `bin/` wraps each tool to run
 through a newer glibc, since `alm8compute` has 2.28 and SDCC needs 2.33; see its `README.txt`.

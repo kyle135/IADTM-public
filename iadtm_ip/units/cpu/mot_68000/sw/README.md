@@ -170,16 +170,12 @@ address; a correct program can never leave one.
 
 ## Tools
 
-vasm 2.0f (`vasmm68k_mot`, Motorola syntax) is checked in as `bin/vasmm68k_mot`
-(Linux x86-64), and the flow uses it by default through `bin/vasm`. The binary needs
-glibc 2.34; on an older host `bin/vasm` runs it with the loader and C library in
-`VASM_GLIBC_DIR` (default `/NAS/tools/oss-cad-suite/lib`). `bin/VASM_LICENSE.txt` records
-the source archive and its hash, and vasm's licence. That licence permits
-redistributing the *unmodified archive* for non-commercial use and needs the
-author's written consent otherwise; a built binary is arguably outside that grant,
-so check the licence before distributing this repository further. On another
-platform, or to rebuild, `make tools` downloads and builds vasm from source into the
-ignored `tools/` directory, and `run_regression.py --vasm <path>` selects an
+vasm 2.0f (`vasmm68k_mot`, Motorola syntax) is not checked in. The flow runs it
+through `bin/vasm`, which on first use builds it from the release archive into
+`tools/vasm/` (`make tools`; needs `curl` and a C compiler). `bin/VASM_LICENSE.txt`
+records the archive and vasm's licence, which permits non-commercial use and
+redistributing only the unmodified archive. To rebuild, delete `tools/vasm/` and run
+`make tools`; `run_regression.py --vasm <path>` selects an
 assembler explicitly. `make tools` fetches the 2.0f source archive and warns if it
 builds anything else.
 Programs are assembled with `-Fbin -m68000 -no-opt`, so every instruction keeps the

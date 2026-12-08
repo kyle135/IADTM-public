@@ -1,19 +1,12 @@
 #!/bin/sh
-# Runs the checked-in vasmm68k_mot. The binary needs glibc 2.34, so on an older host it
-# runs through the loader and C library in VASM_GLIBC_DIR.
+# Runs vasmm68k_mot (vasm 2.0f, Motorola syntax). The assembler is not checked in:
+# the first call builds it from source into ../tools/vasm with `make -C .. tools`.
 bin_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-vasm="$bin_dir/vasmm68k_mot"
+sw_dir=$(dirname -- "$bin_dir")
+vasm="$sw_dir/tools/vasm/vasmm68k_mot"
 
-case "$("$vasm" -v 2>&1)" in
-    *"not found (required by"*) ;;
-    *) exec "$vasm" "$@" ;;
-esac
-
-glibc_dir=${VASM_GLIBC_DIR:-/NAS/tools/oss-cad-suite/lib}
-loader="$glibc_dir/ld-linux-x86-64.so.2"
-if [ ! -x "$loader" ]; then
-    echo "vasm: this host's glibc is too old for $vasm, and $loader is missing." >&2
-    echo "vasm: set VASM_GLIBC_DIR to a directory with glibc 2.34 or newer." >&2
-    exit 127
+if [ ! -x "$vasm" ]; then
+    echo "vasm: building $vasm from source (make -C $sw_dir tools)" >&2
+    make -s -C "$sw_dir" tools >&2 || exit 127
 fi
-exec "$loader" --library-path "$glibc_dir" "$vasm" "$@"
+exec "$vasm" "$@"
