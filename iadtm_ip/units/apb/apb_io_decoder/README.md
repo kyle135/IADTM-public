@@ -70,4 +70,4 @@ No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-09-06 | `1285ceea` | Kyle D. Gilsdorf | Initial 3-slave APB decoder for the basys2 `io_demo` peripheral set |
+| 2026-09-06 | `34bb436b` | Kyle D. Gilsdorf | Initial 3-slave APB decoder for the basys2 `io_demo` peripheral set |

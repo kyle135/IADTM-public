@@ -267,11 +267,11 @@ All issues have been resolved. See revision history below for implementation det
 
 | Hash | Date | Issues Resolved | Notes |
 |------|------|-----------------|-------|
-| `cdc4571e` | 2026-10-13 | Block-RAM inference | `vga_pixel_ram.sv`: neither the memory nor its read register is reset any more, so Vivado and Quartus map the framebuffer to block RAM; with the asynchronous reset it became 9.2 million registers at 640x480. Reset now only qualifies the write enable. `vga_controller` gates the pixel outputs with its own delayed active-video flag, so its outputs are unchanged. |
-| `48aa80ae` | 2026-06-15 | T1, T2, T5, T6 | Add `vga_hvl_pkg.sv` (UVM package integration) and `vga_controller_tb.sv` (framebuffer testbench with write/read/sync/reset tests). Closes all remaining known issues. |
-| `6edb21ed` | 2026-04-30 | T1, T2, T3 | Implement VGA sync counters, pixel RAM, and controller HDL modules. All core RTL complete with CODING_STANDARDS compliance. |
-| `f746aaf5` | 2026-04-30 | T4 | Rewrite `bitmap_sequence_item.svh` with proper BMP constraints, do_copy/do_compare/convert2string UVM methods. |
-| `a8aa2938` | 2026-04-01 | Refactor | Lowercase directory/file names for display units (part of codebase standardization). |
+| `f135c010` | 2026-10-13 | Block-RAM inference | `vga_pixel_ram.sv`: neither the memory nor its read register is reset any more, so Vivado and Quartus map the framebuffer to block RAM; with the asynchronous reset it became 9.2 million registers at 640x480. Reset now only qualifies the write enable. `vga_controller` gates the pixel outputs with its own delayed active-video flag, so its outputs are unchanged. |
+| `053d2ceb` | 2026-06-15 | T1, T2, T5, T6 | Add `vga_hvl_pkg.sv` (UVM package integration) and `vga_controller_tb.sv` (framebuffer testbench with write/read/sync/reset tests). Closes all remaining known issues. |
+| `e0d067a1` | 2026-04-30 | T1, T2, T3 | Implement VGA sync counters, pixel RAM, and controller HDL modules. All core RTL complete with CODING_STANDARDS compliance. |
+| `04b6d884` | 2026-04-30 | T4 | Rewrite `bitmap_sequence_item.svh` with proper BMP constraints, do_copy/do_compare/convert2string UVM methods. |
+| `fcde3434` | 2026-04-01 | Refactor | Lowercase directory/file names for display units (part of codebase standardization). |
 
 **Legend:**
 - **T1:** Framebuffer write interface and RAM integration

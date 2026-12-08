@@ -70,4 +70,4 @@ No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
-| 2026-09-06 | `1285ceea` | Kyle D. Gilsdorf | Initial APB wrapper around `seven_segment` |
+| 2026-09-06 | `34bb436b` | Kyle D. Gilsdorf | Initial APB wrapper around `seven_segment` |

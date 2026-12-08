@@ -418,24 +418,24 @@ Each sub-unit has its own `make verilator_all` in its directory.
 
 | # | File | Issue | Fix Applied | Fixed Date | Git Hash |
 |---|------|-------|-------------|------------|----------|
-| 1 | `fixed_point_add_subtract.sv` | `.D(32)` hardcoded — wrapper's `D` parameter ignored | Changed to `.D(D)` | 2026-06-10 | `00ed3dc8` |
-| 2 | `fixed_point_add_subtract.sv` | `.TOP("ripple_carry_add")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-06-10 | `00ed3dc8` |
-| 3 | `fixed_point_add_subtract.sv` | `.ci(subtract)` — wrapper's `ci` port unused; external carry ignored | Changed to `.ci(subtract ^ ci)` for proper carry/borrow chaining | 2026-06-10 | `00ed3dc8` |
-| 4 | `fixed_point_add_subtract.sv` | Typo: "Paramter" in comment | Corrected to "Parameter" | 2026-06-10 | `00ed3dc8` |
-| 5 | `fixed_point_add_subtract.sv` | Missing file header documentation | Added comprehensive header | 2026-06-10 | `00ed3dc8` |
+| 1 | `fixed_point_add_subtract.sv` | `.D(32)` hardcoded — wrapper's `D` parameter ignored | Changed to `.D(D)` | 2026-06-10 | `bb716be1` |
+| 2 | `fixed_point_add_subtract.sv` | `.TOP("ripple_carry_add")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-06-10 | `bb716be1` |
+| 3 | `fixed_point_add_subtract.sv` | `.ci(subtract)` — wrapper's `ci` port unused; external carry ignored | Changed to `.ci(subtract ^ ci)` for proper carry/borrow chaining | 2026-06-10 | `bb716be1` |
+| 4 | `fixed_point_add_subtract.sv` | Typo: "Paramter" in comment | Corrected to "Parameter" | 2026-06-10 | `bb716be1` |
+| 5 | `fixed_point_add_subtract.sv` | Missing file header documentation | Added comprehensive header | 2026-06-10 | `bb716be1` |
 | 6 | `fixed_point_compare.sv` | Typo: "defintions" in comment | Corrected to "definitions" | 2026-06-10 | `14436224` |
 | 7 | `fixed_point_compare.sv` | Missing file header documentation | Added comprehensive header | 2026-06-10 | `14436224` |
-| 8 | `fixed_point_count_leading_ones.sv` | Output comment said "Count of Leading Zeros" (copy-paste) | Corrected to "Count of Leading Ones" | 2026-05-08 | `addaad13` |
-| 9 | `fixed_point_count_leading_ones.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
-| 10 | `fixed_point_count_leading_zeros.sv` | Instance output comment said "Count Leading Ones" | Corrected to "Count Leading Zeros" | 2026-05-08 | `addaad13` |
-| 11 | `fixed_point_count_leading_zeros.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
-| 12 | `fixed_point_divide.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-06-11 | `b623189c` |
-| 13 | `fixed_point_divide.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `b623189c` |
-| 14 | `fixed_point_multiply.sv` | No `TOP` parameter exposed (inconsistent with divide/shift_rotate) | Added `TOP` parameter with passthrough | 2026-06-11 | `b623189c` |
-| 15 | `fixed_point_multiply.sv` | `.TOP("RTL")` hardcoded on inner instantiation | Changed to `.TOP(TOP)` | 2026-06-11 | `b623189c` |
-| 16 | `fixed_point_multiply.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `b623189c` |
-| 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-05-08 | `addaad13` |
-| 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
-| 19 | `inc/fixed_point_filelist.mk`, `count_leading/inc/count_leading_filelist.mk`, `divide/inc/divide_hdl_filelist.mk`, `shift_rotate/inc/shift_rotate_filelist.mk` | `math_common_pkg.sv`, imported for `clog2` since `8ae22b1f`, was in no filelist, so the units did not elaborate from their own filelists | Added `units/math/hdl/math_common_pkg.sv` to each filelist whose HDL imports it | 2026-10-13 | `407431e6` |
-| 20 | `fixed_point_count_leading_*.sv`, `count_leading/hdl/*.sv`, `fixed_point_alu.sv`, `mips32_1/alu/hdl/alu_count.sv` | The count width was clog2(D), 5 bits for D = 32, so a count of 32 (all-zero input to CLZ, all-one input to CLO) wrapped to 0; the benches' 5-bit expected values accepted it | Width is clog2(D+1) (6 bits for D = 32); benches widened and expect 32 | 2026-12-02 | `644d7716` |
+| 8 | `fixed_point_count_leading_ones.sv` | Output comment said "Count of Leading Zeros" (copy-paste) | Corrected to "Count of Leading Ones" | 2026-05-08 | `54ce4c77` |
+| 9 | `fixed_point_count_leading_ones.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `54ce4c77` |
+| 10 | `fixed_point_count_leading_zeros.sv` | Instance output comment said "Count Leading Ones" | Corrected to "Count Leading Zeros" | 2026-05-08 | `54ce4c77` |
+| 11 | `fixed_point_count_leading_zeros.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `54ce4c77` |
+| 12 | `fixed_point_divide.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-06-11 | `caa733d2` |
+| 13 | `fixed_point_divide.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `caa733d2` |
+| 14 | `fixed_point_multiply.sv` | No `TOP` parameter exposed (inconsistent with divide/shift_rotate) | Added `TOP` parameter with passthrough | 2026-06-11 | `caa733d2` |
+| 15 | `fixed_point_multiply.sv` | `.TOP("RTL")` hardcoded on inner instantiation | Changed to `.TOP(TOP)` | 2026-06-11 | `caa733d2` |
+| 16 | `fixed_point_multiply.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `caa733d2` |
+| 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-05-08 | `54ce4c77` |
+| 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `54ce4c77` |
+| 19 | `inc/fixed_point_filelist.mk`, `count_leading/inc/count_leading_filelist.mk`, `divide/inc/divide_hdl_filelist.mk`, `shift_rotate/inc/shift_rotate_filelist.mk` | `math_common_pkg.sv`, imported for `clog2` since `a3b6e7a4`, was in no filelist, so the units did not elaborate from their own filelists | Added `units/math/hdl/math_common_pkg.sv` to each filelist whose HDL imports it | 2026-10-13 | `e92886bf` |
+| 20 | `fixed_point_count_leading_*.sv`, `count_leading/hdl/*.sv`, `fixed_point_alu.sv`, `mips32_1/alu/hdl/alu_count.sv` | The count width was clog2(D), 5 bits for D = 32, so a count of 32 (all-zero input to CLZ, all-one input to CLO) wrapped to 0; the benches' 5-bit expected values accepted it | Width is clog2(D+1) (6 bits for D = 32); benches widened and expect 32 | 2026-12-02 | `0e3e0f99` |
 | 21 | `README.md` | Overview, wrapper table, divide ports, sub-module table, verification and directory tree were stale | Accuracy pass: `fixed_point_alu` documented; divide ports are `dividend`/`divisor`/`quotient`/`remainder` with `RADIX`, not `R`; compare has `TOP`; add has 8 architectures; divide and multiply placeholders noted; square_root listed; the wrapper UVM benches are not built (`VER-053`) | 2026-12-07 | _pending_ |

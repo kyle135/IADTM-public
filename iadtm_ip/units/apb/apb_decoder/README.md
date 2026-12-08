@@ -151,4 +151,4 @@ outside `[13:12]` as unused, and Quartus also `i_penable` (the unmapped error ca
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
-| 2026-10-25 | `0cb25f05` | Kyle D. Gilsdorf | New unit (FEAT-006): parameterized N-slave APB decoder with base/mask windows, a board-compatible default map, lowest-index priority and an error response for unmapped addresses; self-checking bench over seven configurations. |
+| 2026-10-25 | `7b16b75d` | Kyle D. Gilsdorf | New unit (FEAT-006): parameterized N-slave APB decoder with base/mask windows, a board-compatible default map, lowest-index priority and an error response for unmapped addresses; self-checking bench over seven configurations. |

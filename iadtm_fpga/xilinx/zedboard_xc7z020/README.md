@@ -266,5 +266,5 @@ The load is volatile. Booting the PL from QSPI or SD needs a boot image
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
-| 2026-12-04 | `1093b51e` | Gates 0-2: built with Vivado 2024.2 (timing met), loaded over JTAG, VGA patterns shown on a monitor; GPIO reported working. Maturity Stub -> Hardware Verified. | Kyle D. Gilsdorf |
-| 2026-12-03 | `016b32cf` | New platform: PL-only board shell (heartbeat, switch/button LEDs, 640 x 480 VGA test patterns), XDC from the master XDC, Vivado non-project scripts with a timing gate, JTAG programming, and a Verilator smoke bench. Not yet built, simulated or run on the board. | Kyle D. Gilsdorf |
+| 2026-12-04 | `0b5f93a8` | Gates 0-2: built with Vivado 2024.2 (timing met), loaded over JTAG, VGA patterns shown on a monitor; GPIO reported working. Maturity Stub -> Hardware Verified. | Kyle D. Gilsdorf |
+| 2026-12-03 | `85035876` | New platform: PL-only board shell (heartbeat, switch/button LEDs, 640 x 480 VGA test patterns), XDC from the master XDC, Vivado non-project scripts with a timing gate, JTAG programming, and a Verilator smoke bench. Not yet built, simulated or run on the board. | Kyle D. Gilsdorf |

@@ -61,6 +61,6 @@ For more information, see the top-level project documentation or contact the mai
 ## Revision History
 | Version | Date       | Commit    | Author | Notes                                                            |
 |---------|------------|-----------|--------|------------------------------------------------------------------|
-| v1.0    | 2026-03-27 | `34de08d` | KDG    | Initial stubs and documentation for unary reduction operators.   |
-| v1.1    | 2026-05-07 | `55c973e` | KDG    | Implemented all 7 behavioral reduction operators (and/nand/or/nor/xor/xnor/nxor). |
-| v2.0    | 2026-05-14 | `934f18b` | KDG    | Added UVM verification environment and documented `hvl/` layout, scoreboard checks, and `make` invocation. |
+| v1.0    | 2026-03-27 | `7cbd125` | KDG    | Initial stubs and documentation for unary reduction operators.   |
+| v1.1    | 2026-05-07 | `95eee48` | KDG    | Implemented all 7 behavioral reduction operators (and/nand/or/nor/xor/xnor/nxor). |
+| v2.0    | 2026-05-14 | `442c02a` | KDG    | Added UVM verification environment and documented `hvl/` layout, scoreboard checks, and `make` invocation. |

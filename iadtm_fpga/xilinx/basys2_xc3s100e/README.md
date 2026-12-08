@@ -74,8 +74,8 @@ on the ZedBoard and the ML505 instead.
 
 ## Implementation Results
 
-Re-run on 2026-11-23 from `1f9f3e0a` with `make TARGET=blink program`; the result
-matches the 2026-10-31 run from `8bd0f7e7`.
+Re-run on 2026-11-23 from `04201436` with `make TARGET=blink program`; the result
+matches the 2026-10-31 run from `6bfedc5a`.
 
 ### On the board
 
@@ -106,20 +106,20 @@ was a fault in `seven_segment`, now fixed (see its README).
 ### Console images on ISE 14.7 (`VER-003`)
 
 The Makefile no longer has the console targets, and the target directories
-moved to the Cmod A7 tree in `25e40b63` (the NES and SMS directories now live under
+moved to the Cmod A7 tree in `77b5ced3` (the NES and SMS directories now live under
 `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150`). To refresh the retained results, the
 console flow was rebuilt outside the repository from a `git archive` of
-`8bd0f7e7` and run on both parts:
+`6bfedc5a` and run on both parts:
 
 - Flow: `sv2v` 0.0.13 (`-D SYNTHESIS -D XILINX_ISE`, plus
   `-D XILINX_DUAL_PORT_RAM` for TG16), XST with the
   [`basys2.xst`](basys2.xst) options, then NGDBuild, MAP, PAR, and TRCE.
-- Constraints: the console UCF from `1285ceea^` (the `clk_50mhz` pin set, 50 MHz
+- Constraints: the console UCF from `34bb436b^` (the `clk_50mhz` pin set, 50 MHz
   period), without its `CONFIG PART` line.
 - Wrappers: `basys2_top.sv` from
   [`../../altera/cyclone_iv/qmtech_ep4cgx150/sms/hdl`](../../altera/cyclone_iv/qmtech_ep4cgx150/sms/hdl/basys2_top.sv) and
   [`../../altera/cyclone_iv/qmtech_ep4cgx150/nes/hdl`](../../altera/cyclone_iv/qmtech_ep4cgx150/nes/hdl/basys2_top.sv); the
-  TG16 wrapper, deleted in `25e40b63`, from `25e40b63^`.
+  TG16 wrapper, deleted in `77b5ced3`, from `77b5ced3^`.
 - Cores: the current `iadtm_ip/units/consoles/` sources and their CPU and
   memory units.
 
@@ -127,7 +127,7 @@ console flow was rebuilt outside the repository from a `git archive` of
 | --- | --- | --- |
 | SMS | Passes. 2,031 / 2,448 slices (82%), 3,711 / 4,896 LUTs (75%), 12 / 12 RAMB16, 31 / 92 I/O; 7.455 ns (134.1 MHz) against 20 ns, all constraints met. Matches the retained result. | MAP stops (`Pack:18`, `Pack:2310`): 1,906 / 960 slices (198%), 3,711 / 1,920 LUTs (193%), 12 / 4 RAMB16 (300%). |
 | NES | XST stops before mapping. `nes_cart` reads its 8 KB `r_prg_ram` inside `always @(*)` (`Xst:902`). With that read moved to a continuous assign, `nes_ppu_regs` stops the same way on `r_oam_mem` and on a loop bound that is not static (`Xst:2634`). | Same. The retained result, 1,225 slices, already exceeds 960. |
-| TG16 | XST stops before mapping. Its Spartan-3E Verilog parser rejects `$clog2` in parameter expressions and `localparam` inside generate loops, found in `simple_dual_port_memory` and `true_dual_port_memory` (since `b39ce413`) and in `tg16_line_buffer`. | Same. The retained result, 2,083 slices, already exceeds 960. |
+| TG16 | XST stops before mapping. Its Spartan-3E Verilog parser rejects `$clog2` in parameter expressions and `localparam` inside generate loops, found in `simple_dual_port_memory` and `true_dual_port_memory` (since `81b60116`) and in `tg16_line_buffer`. | Same. The retained result, 2,083 slices, already exceeds 960. |
 
 No console image can be built for this board. NES and TG16 would also need
 these RTL changes before ISE 14.7 could build them for an XC3S250E. Neither
@@ -198,5 +198,5 @@ ISE's older `libstdc++` ahead of the one the Adept libraries need. BitGen uses
 | 2026-12-08 | _pending_ | `hdl/fpga_top.sv` (the 6502 + APB top, not one of the default `TARGET`s): `btn[3]` now asserts reset at once but releases it through a two-flop synchronizer on `i_clk`, instead of releasing every flop asynchronously. Not built or run since. The divided CPU clock (`r_cpu_clk_div`) still has no PERIOD constraint of its own in `basys2.ucf`; add one once an ISE build confirms the net name. | Kyle D. Gilsdorf |
 | 2026-12-02 | `95886789` | `make program` runs `djtgcfg` directly on the host instead of in the `adept-djtgcfg` Docker image (`adept-image` removed). | Kyle D. Gilsdorf |
 | 2026-11-23 | _pending_ | New `seg7` target: the seven-segment display shows the switches and a counter, and the buttons light the decimal points; runs on the board. | Kyle D. Gilsdorf |
-| 2026-11-23 | `e19f9ab3` | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `1f9f3e0a` matches the 2026-10-31 result. | Kyle D. Gilsdorf |
+| 2026-11-23 | `ac7c2909` | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `04201436` matches the 2026-10-31 result. | Kyle D. Gilsdorf |
 | 2026-10-31 | _pending_ | Closed `VER-003`. Re-ran the console images on ISE 14.7 for the XC3S250E and the XC3S100E: SMS reproduces its retained XC3S250E result and overfills the XC3S100E; NES and TG16 no longer pass XST. Re-ran `blink`. Updated this README to the XC3S100E and `blink`. | Kyle D. Gilsdorf |

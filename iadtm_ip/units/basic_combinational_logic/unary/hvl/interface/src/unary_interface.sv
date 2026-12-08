@@ -40,6 +40,6 @@ endinterface : unary_interface
 
 //-----------------------------------------------------------------------------
 // Revision History
-//   v1.0  2026-05-14  934f18b  KDG  Initial release. Single-vector input
+//   v1.0  2026-05-14  442c02a  KDG  Initial release. Single-vector input
 //                                   interface for unary reduction operators.
 //-----------------------------------------------------------------------------

@@ -362,7 +362,7 @@ endmodule : wishbone_generic_master
 //-----------------------------------------------------------------------------
 // Revision History
 //   v1.0  2018-XX-XX  (pre-vc) KDG  Initial 44-line port-list-only stub.
-//   v2.0  2026-05-14  25bc523  KDG  Full Wishbone B4 pipelined master
+//   v2.0  2026-05-14  524207f  KDG  Full Wishbone B4 pipelined master
 //                                   implementation. Adds AXI4-Lite slave
 //                                   request interface (AW/W/B/AR/R), 4-state
 //                                   FSM (IDLE/REQ/WAIT/RSP), auto-retry on

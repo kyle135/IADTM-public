@@ -118,7 +118,7 @@ Re-run on 2026-10-24 after the `BUG-001` and `BUG-011` fixes, with Quartus Prime
 An earlier run the same day (`VER-002`) failed in three stacked ways, all fixed
 under `BUG-001`:
 
-- `adacc61f` had removed the divide-by-two CPU clock, so the 50 MHz design
+- `88e4c548` had removed the divide-by-two CPU clock, so the 50 MHz design
   missed setup (WNS −5.859 ns, Fmax 38.67 MHz) and every boot-ROM read reached
   the core one CPU cycle late: the CPU loaded PC `$2828` instead of its reset
   vector. `r_cpu_clk_div` and the `cpu_clk` generated clock are restored.
@@ -127,7 +127,7 @@ under `BUG-001`:
   SDRAM store became a read. The adapter now starts each access as a read and,
   if the CPU is writing in the release cycle, posts the write.
 - `ehbasic_rom.hex` had not been rebuilt since the peripheral window moved from
-  `$BE00` to `$1000` (`6abbdde0`), so the monitor wrote its sign-on to SDRAM at
+  `$BE00` to `$1000` (`32b2ecbd`), so the monitor wrote its sign-on to SDRAM at
   `$BE80`. The source could not produce a valid image either: the `$8E`-byte
   monitor overran `$FF80-$FFF9` into the vectors. The monitor now starts at
   `$FF00` and the image is rebuilt with `make -C sw rom`.

@@ -19,7 +19,7 @@
 //      Block RAM, not logic: the tag array (20-bit tags) and the data array (1024 words)
 //      are written through one port each and read synchronously, with no reset, so
 //      Quartus maps them to M9K. The earlier logic-built 4-way cache overflowed the
-//      EP4CGX150 (see 892b1355). The 256 valid bits are flip-flops, so reset and
+//      EP4CGX150 (see 7ccc556b). The 256 valid bits are flip-flops, so reset and
 //      i_invalidate clear every line in one cycle, and a snoop can clear one at any time.
 //
 //      Per burst, decided on its first (NONSEQ) beat:

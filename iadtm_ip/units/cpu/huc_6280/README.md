@@ -367,15 +367,15 @@ rerun since them. The latest result, from before them, is 7,380 cells, 302 flip-
 
 | Date | Commit | Area | Summary |
 |------|--------|------|---------|
-| 2026-07-21 | `6cd8d8e7` | Gates 0-2 | Added the external-interface skeleton, architectural-state and decode contracts, and staged gate ladder. |
-| 2026-08-02 | `a198447e` | Gate 3 | Completed the HuC6280-owned classic execution core; passed 74 directed cases and the Klaus functional ROM. |
-| 2026-08-02 | `4114ebbc` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
-| 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
-| 2026-08-02 | `e50bb247` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
-| 2026-08-02 | `56848feb` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
-| 2026-08-02 | `87cd4299` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
-| 2026-08-02 | `87cd4299` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
-| 2026-10-13 | `37f72ad5` | FPGA synthesis | `huc_6280_psg.sv`: the LFO temporaries (`lfo_sample`, `lfo_delta`, `effective_frequency`) get defaults at the top of the period `always_comb`. Assigned only inside the LFO branch they inferred latches, which Quartus rejects. They are read only where they are assigned, so behaviour is unchanged; `gate3_smoke` and `gate3_regression` pass, and the unit completes `xilinx_synth` and `altera_synth`. |
-| 2026-12-04 | `a60e9c4b` | Gate 13 | Zero page and the stack moved to logical `$2000`/`$2100` (`ZP_PAGE`, `STACK_PAGE`) for every zp, zp-indexed, `TST`, pointer, `T`-mode and stack access; the 65C02 `(zp)` mode (`AM_IZP`) decoded for its eight opcodes. New Gate 13 bench; the flat-memory benches mirror `$2000-$21FF` onto `$0000-$01FF`. Gates 3-9 and 11-13 pass. Found running `Bonk's Adventure` on the TG-16 core. |
-| 2026-12-04 | `255285bd` | PSG output | `o_audio_left` / `o_audio_right` are bits 22:7 of the signed mix (were 30:15, which left about +/-96 of the 16-bit range): +/-24,575 with six channels at full volume. `huc6280` brings them out as ports. |
+| 2026-07-21 | `fd1c6e01` | Gates 0-2 | Added the external-interface skeleton, architectural-state and decode contracts, and staged gate ladder. |
+| 2026-08-02 | `e9511e8e` | Gate 3 | Completed the HuC6280-owned classic execution core; passed 74 directed cases and the Klaus functional ROM. |
+| 2026-08-02 | `44631c54` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
+| 2026-08-02 | `8ee96e54` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
+| 2026-08-02 | `65c16c67` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
+| 2026-08-02 | `58cc7105` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
+| 2026-08-02 | `0e3394b5` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
+| 2026-08-02 | `0e3394b5` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
+| 2026-10-13 | `1e8c47b2` | FPGA synthesis | `huc_6280_psg.sv`: the LFO temporaries (`lfo_sample`, `lfo_delta`, `effective_frequency`) get defaults at the top of the period `always_comb`. Assigned only inside the LFO branch they inferred latches, which Quartus rejects. They are read only where they are assigned, so behaviour is unchanged; `gate3_smoke` and `gate3_regression` pass, and the unit completes `xilinx_synth` and `altera_synth`. |
+| 2026-12-04 | `c80a0e86` | Gate 13 | Zero page and the stack moved to logical `$2000`/`$2100` (`ZP_PAGE`, `STACK_PAGE`) for every zp, zp-indexed, `TST`, pointer, `T`-mode and stack access; the 65C02 `(zp)` mode (`AM_IZP`) decoded for its eight opcodes. New Gate 13 bench; the flat-memory benches mirror `$2000-$21FF` onto `$0000-$01FF`. Gates 3-9 and 11-13 pass. Found running `Bonk's Adventure` on the TG-16 core. |
+| 2026-12-04 | `e626df53` | PSG output | `o_audio_left` / `o_audio_right` are bits 22:7 of the signed mix (were 30:15, which left about +/-96 of the 16-bit range): +/-24,575 with six channels at full volume. `huc6280` brings them out as ports. |
 | 2026-12-07 | _pending_ | Documentation | Accuracy pass: Gates 0-13 complete; the design-work table and roadmap no longer show finished areas as "None"; the PC Engine system is the TG16 core; the lint and synthesis rerun is `VER-047`. The core runs the 6502 directed regression with `--official-only` (the NMOS unofficial opcodes are off in the HuC6280). |

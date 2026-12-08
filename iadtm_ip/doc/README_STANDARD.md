@@ -410,14 +410,14 @@ A four-column table, **newest entries on top**:
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
 | _pending_  | _TBD_     | **<title>.** <prose summary>. | • <issue 1> <br>• <issue 2> |
-| 2026-04-30 | `21a5708` | <summary>. | _n/a_ |
+| 2026-04-30 | `69c28e5` | <summary>. | _n/a_ |
 ```
 
 Rules:
 
 - **Date** is the commit date in `YYYY-MM-DD` (ISO 8601). For unmerged work,
   use the literal `_pending_`.
-- **Commit** is the short hash in backticks (e.g. `` `21a5708` ``), or the
+- **Commit** is the short hash in backticks (e.g. `` `69c28e5` ``), or the
   literal `_TBD_` for unmerged work.
 - **Summary** opens with a bolded title (the same title you'd use in the
   commit message subject), followed by a prose summary of the change.

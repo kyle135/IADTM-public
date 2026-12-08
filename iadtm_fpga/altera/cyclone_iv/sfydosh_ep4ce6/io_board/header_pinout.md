@@ -58,7 +58,7 @@ I/O columns, fixed rails at the right edge.
   the physical module before fabrication.
 
 - This is the same data originally captured in `cyclone_iv_ep4ce6_sms/README.md`
-  (added in commit `a913da2f`), which also had an unrelated 20-pin VGA/SD-card
+  (added in commit `136977ce`), which also had an unrelated 20-pin VGA/SD-card
   table and a paragraph of copy-pasted, unrelated third-party product
   marketing text mixed into the same edit. Those two things are **not**
   reproduced here: neither the VGA_R0-2/SD_CLK pin labels nor their claimed

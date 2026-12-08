@@ -9,9 +9,9 @@ Gate Y in the [NES README](../README.md) and `VER-032` in
 All directed checks below run in `make -C iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 nes_sim_all` and `make -C iadtm_ip/units/consoles/nes verilator_all
 nes_mapper4_check`. All of them last passed on 2026-11-28 on DESKTOP-AEVN4QH
-with Verilator 5.052: `nes_sim_all` at `7c979439`, the unit targets at
+with Verilator 5.052: `nes_sim_all` at `1bd8ee56`, the unit targets at
 `04285920` (no NES RTL or bench changed between the two), and again on 2026-12-06
-with the NES files of `651ef365`, and on 2026-12-06 after the vblank, NMI, APU, MMC3
+with the NES files of `d97c0823`, and on 2026-12-06 after the vblank, NMI, APU, MMC3
 and 6502 interrupt work (the Gate W system and MMC3 goldens re-recorded). CI (`.github/workflows/nes_ci_gate.yml`)
 runs the same targets from a clean checkout, and since 2026-12-06 its `nes-gate-x`
 job runs the Gate X public ROMs. The Public ROM column gives each ROM's result on

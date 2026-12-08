@@ -5,7 +5,7 @@ one of **Bug**, **Feature**, **Verification**, or **Hardware**, and ordered by r
 priority. Unit and board READMEs hold the technical context and history; this index
 states only the open issue.
 
-**Last audited:** 2026-12-07 (every row checked against the repository at `1021dc81`)
+**Last audited:** 2026-12-07 (every row checked against the repository at `f3b82809`)
 
 ## Priority and Category Rules
 
@@ -48,7 +48,7 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-016` | Verification | DVI | The VIRTEX5 serializer path (MASTER/SLAVE cascade) is unverified: check it with a SIMPRIM gate-level simulation or on hardware. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `VER-022` | Verification | Verilator 5.052 | Verilator 5.052 commits the `<=` writes of a block with timing controls in source order, not execution order ([verilator#8346](https://github.com/verilator/verilator/issues/8346)); the upstream fix is not in a release yet (latest is v5.054). Until it is, benches must write each signal at most once per time step. A patched build is in [`iadtm_ip/tools/verilator_nba8346/`](iadtm_ip/tools/verilator_nba8346/README.txt). | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 | `VER-023` | Verification | `graphics/sprite_engine` | The unit has no RTL (`hdl/sprite_engine.sv` declares ports only), so its bench fails. Implement it, or mark it a stub that the regression skips. | [Changelog](CHANGELOG.md) |
-| `VER-041` | Verification | MIPS32 OS smoke test | `make -C iadtm_ip/units/cpu/mips32_1 verilator_os_smoke` fails (`DDR probe pattern missing`): the smoke program's write to the DDR probe never lands. Bench or core fault, not yet known. Still failing at `913aca7e` (2026-12-07, 1 of 2 checks); the bench now ends with `$fatal` on a failed check, so the target fails. | [Unit README](iadtm_ip/units/cpu/mips32_1/README.md) |
+| `VER-041` | Verification | MIPS32 OS smoke test | `make -C iadtm_ip/units/cpu/mips32_1 verilator_os_smoke` fails (`DDR probe pattern missing`): the smoke program's write to the DDR probe never lands. Bench or core fault, not yet known. Still failing at `6b565d2e` (2026-12-07, 1 of 2 checks); the bench now ends with `$fatal` on a failed check, so the target fails. | [Unit README](iadtm_ip/units/cpu/mips32_1/README.md) |
 | `BUG-064` | Bug | mos_6502 | Dummy-read behaviour of `ROL abs` is wrong: `instr_misc/03-dummy_reads` fails at test #9. | [mos_6502 README](iadtm_ip/units/cpu/mos_6502/README.md) |
 | `BUG-018` | Bug | IADTM_1000 ASIC | No complete `make synthesize_design` run: the LibreLane run stopped during sky130 cell mapping with no error logged. Run it to completion and refresh the README's cell counts. | [ASIC README](iadtm_asic/README.md) |
 | `HW-026` | Hardware | NES board | The NES has not run on a board: test the ZedBoard image (built), or build an EP4CGX150 wrapper (none exists yet). | [NES README](iadtm_ip/units/consoles/nes/README.md) |
