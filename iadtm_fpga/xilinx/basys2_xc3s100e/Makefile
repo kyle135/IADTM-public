@@ -52,6 +52,7 @@ VGA_COUNTERS := $(IP_ROOT)/units/display/vga/hdl/vga_syn_counters.sv
 #
 # # Board I/O demo: mos_6502 as APB master + 7-segment display, PS/2, and VGA peripherals.
 # IO_DEMO_SOURCES := \
+# 	$(IP_ROOT)/units/math/hdl/math_common_pkg.sv \
 # 	$(wildcard $(IP_ROOT)/units/cpu/mos_6502/hdl/*.sv) \
 # 	$(wildcard $(IP_ROOT)/units/math/fixed_point/hdl/*.sv) \
 # 	$(wildcard $(IP_ROOT)/units/math/fixed_point/add/hdl/*.sv) \

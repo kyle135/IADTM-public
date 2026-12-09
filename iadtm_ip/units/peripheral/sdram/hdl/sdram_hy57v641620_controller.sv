@@ -109,12 +109,16 @@ module sdram_hy57v641620_controller
     // standard operation (A8:A7 = 00), burst write (A9 = 0), A11:A10 = 0.
     localparam logic [11:0] MODE_REG_VALUE = 12'(CAS_LATENCY << 4);
 
+    // Elaboration-time checks for the simulators. Quartus 18.0 Standard does not
+    // accept $error in a generate block (syntax error 10170), so synthesis skips them.
+    // synthesis translate_off
     if (CAS_LATENCY != 2 && CAS_LATENCY != 3) begin : gen_bad_cas
         $error("sdram_hy57v641620_controller: CAS_LATENCY must be 2 or 3");
     end
     if (INIT_WAIT_CYCLES > 65535) begin : gen_bad_clk
         $error("sdram_hy57v641620_controller: CLK_HZ too high for the 16-bit init counter");
     end
+    // synthesis translate_on
 
     typedef enum logic [4:0] {
         ST_RESET_WAIT  = 5'd0,

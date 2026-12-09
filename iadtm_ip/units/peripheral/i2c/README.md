@@ -17,7 +17,7 @@ protocol behavior isolated from bus/register front-end logic.
 
 `i2c_master` and `i2c_slave` pass SCL and SDA through two synchronizing flops
 (`ASYNC_REG`) before any logic uses them, since the bus pins are asynchronous to
-`i_clk` (2026-12-08; not yet simulated, `VER-063`). In the master, the SCL high half
+`i_clk` (2026-12-08; `make verilator_all` here, in `apb/apb_i2c` and in `axim/axim_i2c`, whose T20 measures the SCL half-periods, all pass). In the master, the SCL high half
 counts two fewer ticks to make up for the delay, so it stays `SCL_DIV_HIGH` clocks
 long (at least 3), and address and data ACKs are taken at the end of the SCL high half
 instead of at its start. The slave detects edges, START and STOP on the synchronized

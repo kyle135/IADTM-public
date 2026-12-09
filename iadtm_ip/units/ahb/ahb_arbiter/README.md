@@ -13,7 +13,7 @@ The arbiter is designed for CPU-cluster style front-side interconnect usage wher
 - a single shared slave (or downstream decoder/interconnect) is targeted,
 - fairness among simultaneously requesting masters must be guaranteed.
 
-The implementation uses **round-robin arbitration**. Each master port acts as an AHB-Lite input stage: it accepts a transfer at once, holds it in a pending register if the slave bus is busy, and tracks which master owns the slave data phase so write data and HREADY go to the right master. Not yet simulated (`VER-063`).
+The implementation uses **round-robin arbitration**. Each master port acts as an AHB-Lite input stage: it accepts a transfer at once, holds it in a pending register if the slave bus is busy, and tracks which master owns the slave data phase so write data and HREADY go to the right master. `ahb_arbiter_contention_tb` passes (2026-12-08).
 
 ---
 
@@ -141,7 +141,7 @@ The packed vector convention is:
 
 `hvl/ahb_arbiter_contention_tb.sv` (N = 3) runs three pipelined AHB-Lite masters at once against a word memory that inserts random wait states. Each master owns a 16-word region and runs 400 random writes and read-backs with random idle cycles. It checks that every read returns that master's last write to the word, that every word ends with its master's last write, that every master finishes, and that the slave never sees a SEQ after another master's transfer. Four phases: 0-3 wait states with idles, back to back with no waits, 0-7 wait states, and one master alone.
 
-A cycle model of the new logic in Python passed the same kind of test for N = 1 to 4 over 1,200 random runs; the same model of the previous arbiter failed 100 of 100 two-master runs. The SystemVerilog bench has not been run yet (`VER-063`).
+A cycle model of the new logic in Python passed the same kind of test for N = 1 to 4 over 1,200 random runs; the same model of the previous arbiter failed 100 of 100 two-master runs. `make verilator_all` (Verilator 5.052, 2026-12-08): 2,009 checks, 0 errors, over mixed, back-to-back, heavy-wait and single-master traffic. The `mips32_1x2` benches, which use the arbiter, pass; their dual-core contention check now also counts a cycle with both masters' transfers outstanding in the arbiter (`r_acc`), since a waiting master no longer keeps its request on its own port.
 
 ---
 

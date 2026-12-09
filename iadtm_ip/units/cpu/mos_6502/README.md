@@ -652,7 +652,7 @@ stores `SHA`/`SHX`/`SHY`/`TAS`. The twelve `JAM` (`KIL`) opcodes are not modelle
 Validation run summary (2026-12-06, Verilator 5.052; Questa 2021.1 for the NES ROMs):
 - `make -C sw regression`: **96/96 passing** (22 new `u_*` cases for the unofficial opcodes).
 - `make -C sw baseline_unit_tests`, `integration_test`, `bus_cycle_test`: PASS.
-- `make -C sw so_test` (`hvl/mos_6502_so_tb.sv`, the SO pin; added 2026-12-08, not yet run).
+- `make -C sw so_test` (`hvl/mos_6502_so_tb.sv`, the SO pin; added 2026-12-08): 24 checks, 0 errors (2026-12-08).
 - NES Gate X (`mos_6502` in the NES core): `nestest` matches its whole log, the unofficial
   section included; `cpu_dummy_writes_oam` and `instr_timing/1-instr_timing` pass.
 
@@ -1146,9 +1146,7 @@ removed when closed and recorded in [§11 Revision History](#11-revision-history
 
 The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this core:
 
-| ID | Item |
-| -- | ---- |
-| `VER-062` | The SO-pin change of revision 2.4 has not been simulated: run `make -C sw so_test` and `make verilator_all` |
+None open.
 
 Instruction cycle counts match the NMOS 6502 (NES `instr_timing` passes), and the NES
 `instr_misc` dummy-read ROMs pass.
@@ -1179,11 +1177,12 @@ collected in the Roadmap Ladder, with each item tied to a tracked
 - Gate 8 — verification baseline (directed regression 74/74 + Klaus-Dormann functional-ROM harness; [§8](#8-verification)). **Complete.**
 - Gate 9 — ASIC flow closure (lint + native LibreLane run; [§9](#9-asic-flow-results)). **Complete.**
 - Gate 10 — verification hardening (Klaus-Dormann functional ROM to `$3469`, `BIT` cases; [§8.4](#84-current-harness-status)). **Complete** (2026-12-07).
+- Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes), `instr_misc/03-dummy_reads` passes (`BUG-064`), and the SO pin is simulated (`mos_6502_so_tb`). **Complete** (2026-12-08).
 - Gate 13 — unofficial opcodes (`UNDOCUMENTED`; OI-R9, closed in rev 1.9). **Complete.**
 
 ### Completed Gates
 
-Gates 0–10 and 13 are all **Complete** — see the per-gate cross-references above and
+Gates 0–11 and 13 are all **Complete** — see the per-gate cross-references above and
 [§11 Revision History](#11-revision-history). The core is feature-complete for
 the official instruction set, executes the NMOS unofficial opcodes, and passes the directed
 regression 100/100 and the Klaus-Dormann functional ROM.
@@ -1192,7 +1191,7 @@ regression 100/100 and the Klaus-Dormann functional ROM.
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 11 — bus fidelity: instruction cycle counts match (NES `instr_timing` passes) and `instr_misc/03-dummy_reads` passes (`BUG-064` closed 2026-12-08); close the gate once the SO pin is simulated (`VER-062`).
+None: every gate is complete.
 
 ---
 
@@ -1203,6 +1202,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 2.6 | 2026-12-08 | _pending_ | **SO pin simulated (`VER-062` closed); Gate 11 complete.** `make -C sw so_test` (`mos_6502_so_tb`): 24 checks, 0 errors; `make verilator_all` passes (`mos_6502_tb` waits three clocks for V); `make -C sw rmw_read_test` (0 errors) and `make -C sw bus_test` pass (`VER-067`). Verilator 5.052. | VER-062 |
 | 2.5 | 2026-12-08 | _pending_ | **Read-modify-write rotates the byte it read (`BUG-064` closed).** `S_RMW_EXECUTE` (the dummy-write cycle) shifted or rotated, and dummy-wrote, the live data bus instead of the byte the previous cycle read; for a register whose read has a side effect (NES PPUSTATUS clears vblank) that is a different byte, so `ROL $2002` lost bit 7 (`instr_misc/03-dummy_reads` test 9). New `r_rmw_rdata` takes the byte when the read commits; the ALU and the dummy write use it in that cycle. New bench `mos_6502_rmw_read_tb` (`make -C sw rmw_read_test`): `ROL abs` and `ROL abs,X` on two such registers, checking the result and the read counts (1 and 2); `mos_6502_bus_interface_tb` check 10 expects the latched byte. `03-dummy_reads` is off the NES Gate X known-failure list and passes in CI's Gate X run (`669a7794`). |
 | 2.4 | 2026-12-08 | `efb3fae7` | **SO pin (`FEAT-053` closed; not yet simulated).** V already followed an SO edge (`mos_6502_status_register`), but: the pin was edge-detected unsynchronized; an edge in a cycle with no P write loaded the current instruction's whole flag decode, so N, Z and C could change (for example during a branch); and the unofficial ANC..LAS path dropped the edge. SO now passes two synchronizing flops and sets only V, on top of the instruction's own update when both write P in the same cycle. `mos_6502_tb` waits three clocks for V. New `hvl/mos_6502_so_tb.sv` (`make -C sw so_test`): waits in `BVC` for SO at eight cycle offsets, checks the saved P has V set with N, Z, C and D unchanged, and that `CLV` with SO still low stays clear. The bus controller's `o_so_detected` (a rising-edge detector, unused) is documented as unused. New issue `VER-062`. | FEAT-053 |
 | 2.3 | 2026-12-07 | `e6fd39f1` | **Klaus Dormann functional ROM passes (`VER-048` closed); Gate 10 complete.** `python3 sw/run_klaus.py --rom-bin 6502_functional_test.bin --cycles 150000000` (Verilator 5.052): the `$3469` pass trap at cycle 96,241,549, decimal tests included. `hvl/mos_6502_klaus_tb.sv` printed a timeout `[FAIL]` after the `[PASS]`, because the process ran on after `$finish` under Verilator; the pass and fail exits now leave the loop, and the timeout is reported only when neither happened (a 5,000,000-cycle run still fails). | `VER-048` |

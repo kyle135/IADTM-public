@@ -314,10 +314,18 @@ module mips32_1x2_tb;
         begin
             automatic bit [1:0] serviced = 2'b00;
             automatic bit simultaneous_request = 1'b0;
-            for (int cycle = 0; cycle < 500 && serviced != 2'b11; cycle++) begin
+            // Contention: both cores present a transfer in the same cycle, or both have
+            // one outstanding in u_i_arb at once. ahb_arbiter's input stages accept an
+            // idle master's transfer at once (HREADY = 1) and hold it in a pending
+            // register, so a core waiting for the bus no longer keeps its request on
+            // its own port; the overlap is visible in the arbiter's r_acc. Watch until
+            // both cores have been serviced and contention has been seen.
+            for (int cycle = 0; cycle < 500 && !(serviced == 2'b11 && simultaneous_request);
+                 cycle++) begin
                 @(posedge cpu_clk);
-                if (&u_dut.w_ci_HSEL &&
-                    u_dut.w_ci_HTRANS[1] && u_dut.w_ci_HTRANS[3]) begin
+                if ((&u_dut.w_ci_HSEL &&
+                     u_dut.w_ci_HTRANS[1] && u_dut.w_ci_HTRANS[3]) ||
+                    (&u_dut.u_i_arb.r_acc)) begin
                     simultaneous_request = 1'b1;
                 end
                 for (int core = 0; core < 2; core++) begin

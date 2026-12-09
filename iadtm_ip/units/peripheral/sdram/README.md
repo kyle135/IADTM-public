@@ -51,7 +51,7 @@ after the TANG SDRAM V1.1 header pins.
   mode asks for, drives read data for only the CAS-latency clock, and checks the command
   gaps. Tests: init, word write/read on two banks, byte mask, the next column left alone,
   ready/idle, and 400 random operations against a reference memory. `make verilator_all`
-  (24 checks; not yet run, `VER-065`).
+  (24 checks, 12 per configuration; all pass in Verilator and Questa, 2026-12-08).
 - 256m16 and 512m16 engines: a WRITE/READ round trip through each in the `apb_sdram` unit
   bench (`make verilator_all` in `units/apb/apb_sdram`). The full checks run in the
   [GX150 board benches](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)
