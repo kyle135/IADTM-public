@@ -67,3 +67,4 @@ Each downstream peripheral is instantiated with `O=1`/`I=0` and receives its
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
 | 2026-09-06 | `34bb436b` | Kyle D. Gilsdorf | Initial 3-slave APB decoder for the basys2 `io_demo` peripheral set |
+| 2026-12-08 | _pending_ | Kyle D. Gilsdorf | Bench passes in Questa 2021.1 (`VER-061`): `randomize_slaves` used `3'($urandom())`, which Questa with `+acc` gives X/Z bits for inside an automatic task (fatal "zero action code" at time 0); it now uses `$urandom_range(0, 7)`, and T5's address casts a wrapper, `urand()`. `make questa_all` and `make verilator_all` pass. |

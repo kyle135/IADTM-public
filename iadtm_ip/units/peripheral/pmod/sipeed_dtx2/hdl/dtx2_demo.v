@@ -128,15 +128,13 @@ module dtx2_demo #(
     localparam [6:0] L_H = 7'h09, L_E = 7'h06, L_d = 7'h21, L_C = 7'h46,
                      L_S = 7'h12, L_G = 7'h42, L_A = 7'h08, L_L = 7'h47;
 
-    reg [13:0] tag;
-    always @(*) begin
-        case (mode)
-            2'd0:    tag = {L_H, L_E};
-            2'd1:    tag = {L_d, L_C};
-            2'd2:    tag = {L_S, L_G};
-            default: tag = {L_A, L_L};
-        endcase
-    end
+    // A continuous assignment, not always @(*): mode only gets its initial value at
+    // time 0, which is no event, so Questa did not run an always @(*) here until the
+    // first press and the board's tag digits stayed X. Same logic in hardware.
+    wire [13:0] tag = (mode == 2'd0) ? {L_H, L_E} :
+                      (mode == 2'd1) ? {L_d, L_C} :
+                      (mode == 2'd2) ? {L_S, L_G} :
+                                       {L_A, L_L};
 
     reg [17:0] refresh = 18'd0;
     always @(posedge mclk) refresh <= refresh + 1'b1;

@@ -58,12 +58,15 @@ module oledrgb_demo_tb;
     always @(posedge clk) cyc <= cyc + 1;
 
     longint t_pmoden_up [$], t_pmoden_dn [$], t_res_dn [$], t_res_up [$], t_vcc_up [$], t_vcc_dn [$];
-    always @(posedge pmoden) t_pmoden_up.push_back(cyc);
-    always @(negedge pmoden) t_pmoden_dn.push_back(cyc);
-    always @(negedge res_n)  t_res_dn.push_back(cyc);
-    always @(posedge res_n)  t_res_up.push_back(cyc);
-    always @(posedge vccen)  t_vcc_up.push_back(cyc);
-    always @(negedge vccen)  t_vcc_dn.push_back(cyc);
+    // The DUT's outputs start from declared values; that X-to-0/1 change at time 0 is an
+    // edge in Questa and would put a bogus first entry in each list. The DUT moves these
+    // pins only on a clock edge, so nothing real happens at time 0.
+    always @(posedge pmoden) if ($time > 0) t_pmoden_up.push_back(cyc);
+    always @(negedge pmoden) if ($time > 0) t_pmoden_dn.push_back(cyc);
+    always @(negedge res_n)  if ($time > 0) t_res_dn.push_back(cyc);
+    always @(posedge res_n)  if ($time > 0) t_res_up.push_back(cyc);
+    always @(posedge vccen)  if ($time > 0) t_vcc_up.push_back(cyc);
+    always @(negedge vccen)  if ($time > 0) t_vcc_dn.push_back(cyc);
 
     // ------------------------------------------------------------------ SSD1331 SPI model
     logic [7:0] sr;

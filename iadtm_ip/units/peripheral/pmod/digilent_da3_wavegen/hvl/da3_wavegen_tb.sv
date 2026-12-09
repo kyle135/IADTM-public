@@ -44,9 +44,13 @@ module da3_wavegen_tb;
     int          frame_bad = 0;
     longint      t_frame [$];
     logic [15:0] words [$];
+    // A frame is CS# falling to CS# rising. in_frame keeps the X-to-1 change of CS#'s
+    // initial value at time 0, a posedge in Questa, from counting as an empty frame.
+    bit          in_frame = 1'b0;
     always @(posedge sclk) if (!cs_n) begin shreg = {shreg[14:0], din}; nbits++; end
-    always @(negedge cs_n) begin nbits = 0; t_frame.push_back($time); end
-    always @(posedge cs_n) begin
+    always @(negedge cs_n) begin nbits = 0; in_frame = 1'b1; t_frame.push_back($time); end
+    always @(posedge cs_n) if (in_frame) begin
+        in_frame = 1'b0;
         if (nbits != 16) frame_bad++;
         words.push_back(shreg);
     end

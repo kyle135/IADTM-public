@@ -48,9 +48,13 @@ module da4_wavegen_tb;
     int          nbits, frame_bad = 0;
     logic [31:0] words [$];
     longint      t_word [$];
+    // A frame is SYNC# falling to SYNC# rising. in_frame keeps the X-to-1 change of
+    // SYNC#'s initial value at time 0, a posedge in Questa, from being taken as a word.
+    bit          in_frame = 1'b0;
     always @(negedge sclk) if (!sync_n) begin shreg = {shreg[30:0], din}; nbits++; end
-    always @(negedge sync_n) nbits = 0;
-    always @(posedge sync_n) begin
+    always @(negedge sync_n) begin nbits = 0; in_frame = 1'b1; end
+    always @(posedge sync_n) if (in_frame) begin
+        in_frame = 1'b0;
         if (nbits != 32) frame_bad++;
         words.push_back(shreg); t_word.push_back($time);
     end

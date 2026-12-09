@@ -91,10 +91,17 @@ module apb_io_decoder_tb;
               o_pprot === pprot && o_pwdata === pwdata && o_pstrb === pstrb);
     endtask
 
+    // Questa 2021.1 with +acc gives X/Z bits for a size cast applied straight to
+    // $urandom or $urandom_range (3'($urandom()) here stopped the run at time 0 with
+    // "zero action code"). Cast a wrapper, or use $urandom_range uncast.
+    function automatic int unsigned urand();
+        return $urandom();
+    endfunction
+
     task automatic randomize_slaves();
         for (int k = 0; k < 3; k++) s_prdata[k] = $urandom();
-        s_pready  = 3'($urandom());
-        s_pslverr = 3'($urandom());
+        s_pready  = $urandom_range(0, 7);
+        s_pslverr = $urandom_range(0, 7);
     endtask
 
     initial begin
@@ -146,7 +153,7 @@ module apb_io_decoder_tb;
             pwdata  = $urandom();
             pstrb   = $urandom();
             // Half the addresses near the windows, half anywhere.
-            paddr   = (n % 2) ? A'($urandom()) : (16'h1F00 + A'($urandom_range(0, 16'h04FF)));
+            paddr   = (n % 2) ? A'(urand()) : (16'h1F00 + A'(urand() % 32'h0500));
             randomize_slaves();
             apply_and_check("T5 random");
         end
