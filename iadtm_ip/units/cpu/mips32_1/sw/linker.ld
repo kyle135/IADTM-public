@@ -33,5 +33,6 @@ SECTIONS {
         *(.MIPS.abiflags)
         *(.reginfo)
         *(.gnu.attributes)
+        *(.note.gnu.build-id)
     }
 }

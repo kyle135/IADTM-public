@@ -31,7 +31,7 @@ PYTHON   := python3
 ARCHFLAGS := -EL -march=mips32 -mabi=32 -mno-abicalls -fno-pic -G0
 CFLAGS   := $(ARCHFLAGS) -ffreestanding -fno-builtin -O2 -Wall -Wextra
 ASFLAGS  := $(ARCHFLAGS) -ffreestanding
-LDFLAGS  := -nostdlib -Wl,-T,$(LDSCRIPT) -Wl,-Map,$(OUT_DIR)/$(PROGRAM).map
+LDFLAGS  := -nostdlib -Wl,--build-id=none -Wl,-T,$(LDSCRIPT) -Wl,-Map,$(OUT_DIR)/$(PROGRAM).map
 
 ELF      := $(OUT_DIR)/$(PROGRAM).elf
 BIN      := $(OUT_DIR)/$(PROGRAM).bin

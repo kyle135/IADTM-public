@@ -86,7 +86,6 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-043` | Verification | Avalon-MM traffic generator | `TRANSACTION_MEMORY_TEST` never compares read data and always uses address 0, so it tests nothing. | [Unit README](iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator/README.md) |
 | `FEAT-046` | Feature | IADTM_1000 ASIC | No Phase 3 AXI-MM fabric: `asic_top.sv` ties off the UART1 and SRAM AXI interfaces. The external SRAM has no byte-lane pins, so a single-byte write overwrites its neighbour; handle that with read-modify-write or document it. | [ASIC README](iadtm_asic/README.md) |
 | `FEAT-049` | Feature | TurboDuo (TG16 + CD) | Compatibility testing (phase 7) of the TurboDuo ZedBoard build (`make bit DUO=1`); it runs `Exile` on the board (2026-12-07), no other disc tried yet. | [TG16 README](iadtm_ip/units/consoles/tg16/README.md) |
-| `BUG-078` | Bug | `mips32_1` software flow | `sw/linker.ld` does not discard `.note.gnu.build-id`, so Ubuntu's `mips-linux-gnu-gcc` (which links with a build ID by default) puts the note at address 0 and `_start` at `0x30`: an image booted from word 0 runs the note (`00000004`, then `00000014` = DSLLV, a MIPS64 opcode) first. Discard the section or link with `-Wl,--build-id=none`. | [sw README](iadtm_ip/units/cpu/mips32_1/sw/README.md) |
 
 ## P3 — Optional and Long-Term Work
 
