@@ -184,8 +184,12 @@ module mips32_1
     parameter logic [8:0] DCACHE_CFG = 9'd0, // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
     parameter bit       FPU_ENABLE = 1'b1, // 0: no CP1 (FPU); CP1 encodings raise Coprocessor Unusable
                                           //    (CE = 1), Config1.FP = 0, and synthesis drops u_coprocessor_1
-    parameter bit       COP2_ENABLE = 1'b0 // 1: the CP2 port is live (Config1.C2 = 1); 0: COP2 encodings
+    parameter bit       COP2_ENABLE = 1'b0,// 1: the CP2 port is live (Config1.C2 = 1); 0: COP2 encodings
                                           //    raise Coprocessor Unusable (CE = 2), the port is idle
+    parameter bit       R3000A = 1'b0,     // 1: R3000A mode (FEAT-051 step 6, doc/MIPS32_1_4KEC_R3000A_MAP.md
+                                          //    section 3): MIPS I only, R3000 COP0 with RFE, load delay
+                                          //    slot, cache isolation, no TLB. Needs FPU_ENABLE = 0
+    parameter logic [31:0] R3000A_PRID = 32'h0000_0230 // PRId in the R3000A mode (R3000A Rev 3.0)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -246,7 +250,12 @@ module mips32_1
     output logic [ 24:0] o_cop2_cmd,     // COP2 command field (instr[24:0])
     output logic         o_cop2_cmd_valid,// Command issue strobe (the command commits)
     input  wire          i_cop2_busy,    // CP2 busy: a CP2 instruction waits in EX
-    input  wire  [  7:0] i_cop2_cond     // Condition codes for BC2F/BC2T
+    input  wire  [  7:0] i_cop2_cond,    // Condition codes for BC2F/BC2T
+    //---------------------------------//------------------------------------------------
+    // Cache Isolation (R3000A mode)   // Descriptions (0 when R3000A = 0)
+    //---------------------------------//------------------------------------------------
+    output logic         o_isc_store,    // A store with SR.IsC set committed (it reached no bus)
+    output logic [A-1:0] o_isc_addr      // ...its physical address (selects the I-cache line)
 );
 
     //-----------------------------------------------------------------------------------
@@ -513,6 +522,21 @@ module mips32_1
     wire         eret_req;              // ERET commit pulse
     wire [A-1:0] exception_vector;      // CP0 → PC: exception target
     wire         exception_taken;       // CP0 → PC: redirect pulse
+    // R3000A mode                      //-----------------------------------------------
+    wire         cp0_status_isc;        // CP0 → EX: SR.IsC (R3000A mode; 0 otherwise)
+    reg          ex_rfe;                // EX: RFE (R3000A mode)
+    reg  [D-1:0] ex_instruction;        // EX: the instruction word (trace only)
+    // Register-file write port: the WB mux above, or in the R3000A mode a load-class
+    // result written one instruction late (the load delay slot)
+    wire [O-1:0] rf_c_adr;              // GPR write address
+    wire [D-1:0] rf_c_dat;              // GPR write data
+    wire         rf_c_val;              // GPR write enable
+    wire         rf_c_ld;               // The write is a load-class result (R3000A: not forwarded)
+    reg          r3k_pend_v;            // R3000A: a load-class result waits for its delay slot...
+    reg  [O-1:0] r3k_pend_adr;          // ...to leave RD (none was in RD when it completed)
+    reg  [D-1:0] r3k_pend_dat;
+    wire [A-1:0] im_line_base;          // instruction_memory: the buffered (or refilling) line
+    wire         im_invalidate;         // Drop the fetch line buffer
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -543,10 +567,12 @@ module mips32_1
     // WB steering hardens load-use when a load returns after multi-cycle AHB wait states.
     // registers.sv write-before-read handles many cases, but explicit WB muxing here ensures
     // RD-stage ALU/branch/memory-address logic sees the freshest value this cycle.
-    assign wb_fwd_a  = wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == rd_a_adr);
-    assign wb_fwd_b  = wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == rd_b_adr);
-    assign fwd_a_dat = ex_fwd_a ? ex_c_dat : (wb_fwd_a ? wb_c_dat : rd_a_dat);
-    assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? wb_c_dat : rd_b_dat);
+    // In the R3000A mode a load-class result (rf_c_ld) is not forwarded: the instruction in
+    // RD when it is written is the load's delay slot, which reads the old value.
+    assign wb_fwd_a  = rf_c_val && !rf_c_ld && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_a_adr);
+    assign wb_fwd_b  = rf_c_val && !rf_c_ld && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_b_adr);
+    assign fwd_a_dat = ex_fwd_a ? ex_c_dat : (wb_fwd_a ? rf_c_dat : rd_a_dat);
+    assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? rf_c_dat : rd_b_dat);
 
     assign ex_fwd_h  = ex_h_val;
     assign ex_fwd_l  = ex_l_val;
@@ -683,7 +709,7 @@ module mips32_1
 
     // CO-format COP0 instructions (opcode=COP0, rs=5'b10000) carry TLB operations
     // in the function field.  Decode here in RD so the result can be registered into EX.
-    wire rd_is_cop0_co = rd_is_cop0 && (rd_cop_rs == 5'b10000);
+    wire rd_is_cop0_co = !R3000A && rd_is_cop0 && (rd_cop_rs == 5'b10000);   // no TLB in the R3000A mode
     localparam logic [2:0] TLBOP_NONE = 3'b000;
     localparam logic [2:0] TLBOP_WI   = 3'b001;
     localparam logic [2:0] TLBOP_WR   = 3'b010;
@@ -744,16 +770,23 @@ module mips32_1
     // is read as the instruction leaves RD, so the instruction right after an MTC0 to
     // Status still sees the old value (one instruction of hazard). CpU takes precedence
     // over Reserved Instruction, and its instruction makes no access and changes nothing.
-    wire rd_cu0_op = rd_instruction_valid && ((rd_op == COP0) || (rd_op == CACHE));
+    // R3000A mode (MIPS I): CU0 covers COP0 only (CACHE is Reserved Instruction); CU1 covers
+    // COP1, LWC1 and SWC1, CU2 COP2, LWC2 and SWC2; COP3, LWC3 and SWC3 always raise CpU with
+    // CE = 3 (there is no coprocessor 3). The MIPS32 encodings LDC1/SDC1/COP1X/MOVCI and
+    // LDC2/SDC2 are Reserved Instruction there.
+    wire rd_cu0_op = rd_instruction_valid && ((rd_op == COP0) || ((rd_op == CACHE) && !R3000A));
     wire rd_cu1_op = rd_instruction_valid && ((rd_op == COP1) || (rd_op == LWC1) || (rd_op == SWC1)
-                     || (rd_op == 6'h35) || (rd_op == 6'h3D) || (rd_op == 6'h13)
-                     || ((rd_op == SPECIAL) && (rd_instruction[5:0] == 6'h01)));
-    wire rd_cu2_op = rd_instruction_valid && ((rd_op == 6'h12) || (rd_op == 6'h32) || (rd_op == 6'h36)
-                     || (rd_op == 6'h3A) || (rd_op == 6'h3E));
+                     || (!R3000A && ((rd_op == 6'h35) || (rd_op == 6'h3D) || (rd_op == 6'h13)
+                                     || ((rd_op == SPECIAL) && (rd_instruction[5:0] == 6'h01)))));
+    wire rd_cu2_op = rd_instruction_valid && ((rd_op == 6'h12) || (rd_op == 6'h32) || (rd_op == 6'h3A)
+                     || (!R3000A && ((rd_op == 6'h36) || (rd_op == 6'h3E))));
+    wire rd_cu3_op = R3000A && rd_instruction_valid
+                     && ((rd_op == 6'h13) || (rd_op == 6'h33) || (rd_op == 6'h3B));
     wire rd_cpu_unusable = (rd_cu0_op && cp0_user_mode && !cp0_status_cu[0])
                          || (rd_cu1_op && (!cp0_status_cu[1] || !FPU_ENABLE))
-                         || (rd_cu2_op && (!cp0_status_cu[2] || !COP2_ENABLE));
-    wire [1:0] rd_cpu_ce = rd_cu2_op ? 2'd2 : (rd_cu1_op ? 2'd1 : 2'd0);
+                         || (rd_cu2_op && (!cp0_status_cu[2] || !COP2_ENABLE))
+                         || rd_cu3_op;
+    wire [1:0] rd_cpu_ce = rd_cu3_op ? 2'd3 : (rd_cu2_op ? 2'd2 : (rd_cu1_op ? 2'd1 : 2'd0));
 
     // Reserved-instruction detect for unsupported opcode/funct patterns.
     logic rd_is_reserved_instr;
@@ -865,6 +898,51 @@ module mips32_1
         end
     end
 
+    // Reserved Instruction in the R3000A mode: the MIPS I integer ISA, the R3000 COP0
+    // (MFC0, MTC0, RFE) and the COP2 forms above. Everything MIPS II or later is reserved:
+    // branch-likely, traps, LL/SC, SYNC, MOVZ/MOVN, SPECIAL2, CACHE, PREF, ERET, the TLB
+    // instructions (no TLB) and SPECIAL3. REGIMM is reserved but for its four canonical
+    // branches (rt = 00000, 00001, 10000, 10001), as aoR3000 had it. COP1/COP3 and their
+    // loads and stores raise Coprocessor Unusable instead (rd_cpu_unusable).
+    logic rd_ri_r3k;
+    always_comb begin
+        rd_ri_r3k = 1'b0;
+        if (rd_instruction_valid) begin
+            case (rd_op)
+                SPECIAL: begin
+                    case (rd_instruction[5:0])
+                        SLL_FUNC, SRL_FUNC, SRA_FUNC, SLLV_FUNC, SRLV_FUNC, SRAV_FUNC,
+                        JR_FUNC, JALR_FUNC, SYSCALL_FUNC, BREAK_FUNC,
+                        MFHI_FUNC, MTHI_FUNC, MFLO_FUNC, MTLO_FUNC,
+                        MULT_FUNC, MULTU_FUNC, DIV_FUNC, DIVU_FUNC,
+                        ADD_FUNC, ADDU_FUNC, SUB_FUNC, SUBU_FUNC,
+                        AND_FUNC, OR_FUNC, XOR_FUNC, NOR_FUNC, SLT_FUNC, SLTU_FUNC:
+                            rd_ri_r3k = 1'b0;
+                        default: rd_ri_r3k = 1'b1;
+                    endcase
+                end
+                REGIMM: rd_ri_r3k = (rd_instruction[19:17] != 3'b000);   // rt[3:1] = 0
+                J, JAL,
+                BEQ, BNE, BLEZ, BGTZ,
+                ADDI, ADDIU, SLTI, SLTIU,
+                ANDI, ORI, XORI, LUI,
+                LB, LH, LW_OP, LWL, LWR, LBU, LHU,
+                SB, SH, SWL, SW, SWR,
+                LWC2, SWC2,
+                COP1, LWC1, SWC1,                       // Coprocessor Unusable (FPU_ENABLE = 0)
+                6'h13, 6'h33, 6'h3B: rd_ri_r3k = 1'b0;  // COP3, LWC3, SWC3: Coprocessor Unusable
+                COP0: rd_ri_r3k = !((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
+                                    || (rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000)));
+                COP2: rd_ri_r3k = !(rd_is_mfc2 || rd_is_cfc2 || rd_is_mtc2 || rd_is_ctc2
+                                    || rd_is_bc2 || rd_is_cop2_cmd);
+                default: rd_ri_r3k = 1'b1;
+            endcase
+        end
+    end
+    wire rd_reserved = R3000A ? rd_ri_r3k : rd_is_reserved_instr;
+    // RFE (R3000A mode): COP0 with rs[4] set and funct 010000
+    wire rd_is_rfe = R3000A && rd_is_cop0 && rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000);
+
     // ── Exception-generating instruction decode (RD stage) ─────────────────────────────
     //   SYSCALL : SPECIAL  + func = 001100
     //   BREAK   : SPECIAL  + func = 001101
@@ -901,14 +979,15 @@ module mips32_1
     // writing back. Every other CACHE operation (Fill, Fetch-and-Lock, Hit Writeback,
     // and all T/S-cache operations) is a no-op. The address operand is not translated,
     // so these never take a TLB or address-error exception.
-    wire rd_is_synci = rd_instruction_valid && (rd_op == REGIMM)
+    // None of these exist in the R3000A mode (SYNCI and CACHE are reserved there).
+    wire rd_is_synci = !R3000A && rd_instruction_valid && (rd_op == REGIMM)
                        && (rd_instruction[20:16] == 5'b11111);
-    wire rd_is_cache_iinv = rd_instruction_valid && (rd_op == CACHE)
+    wire rd_is_cache_iinv = !R3000A && rd_instruction_valid && (rd_op == CACHE)
                        && (rd_instruction[17:16] == 2'b00)
                        && ((rd_instruction[20:18] == 3'b000)    // Index Invalidate
                         || (rd_instruction[20:18] == 3'b010)    // Index Store Tag
                         || (rd_instruction[20:18] == 3'b100));  // Hit Invalidate
-    wire rd_is_cache_dinv = rd_instruction_valid && (rd_op == CACHE)
+    wire rd_is_cache_dinv = !R3000A && rd_instruction_valid && (rd_op == CACHE)
                        && (rd_instruction[17:16] == 2'b01)
                        && ((rd_instruction[20:18] == 3'b000)    // Index Writeback Invalidate
                         || (rd_instruction[20:18] == 3'b010)    // Index Store Tag
@@ -934,6 +1013,19 @@ module mips32_1
     // Uses forwarded operand A so a load/store immediately after a producing instruction
     // computes the correct base address.
     wire [A-1:0] rd_mem_address = fwd_a_dat + {{16{rd_immediate[I-1]}}, rd_immediate};
+
+    // LWL/LWR merge base. In the R3000A mode an LWL or LWR in the delay slot of a load to
+    // its rt merges with that load's value (the hardware forwards it), though every other
+    // read in the delay slot sees the old value.
+    wire rd_is_lwlr = (rd_op == LWL_OP) || (rd_op == LWR_OP);
+    wire [D-1:0] rd_merge_dat =
+        (R3000A && rd_is_lwlr && rf_c_val && rf_c_ld && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_b_adr))
+            ? rf_c_dat
+      : (R3000A && rd_is_lwlr && r3k_pend_v && (r3k_pend_adr != {O{1'b0}}) && (r3k_pend_adr == rd_b_adr))
+            ? r3k_pend_dat
+      : fwd_b_dat;
+    // R3000A: reserved instructions make no access and change no coprocessor state
+    wire rd_r3k_ri = R3000A && rd_ri_r3k;
 
     // ── EX-stage memory pipeline register ──────────────────────────────────────────────
     // Captures the RD-stage memory decode one clock later so it aligns with the
@@ -1018,20 +1110,22 @@ module mips32_1
             ex_ifault_adel    <= 1'b0;
             ex_cpu_unusable   <= 1'b0;
             ex_cpu_ce         <= 2'd0;
+            ex_rfe            <= 1'b0;
+            ex_instruction    <= {D{1'b0}};
         end
         else if (!ex_hold) begin
             ex_mem_op_code    <= rd_op;             //
             ex_mem_address    <= rd_mem_address;    //
             ex_mem_write_data <= fwd_b_dat;         // GPR[rt] — store data (forwarded)
-            ex_mem_reg_data   <= fwd_b_dat;         // GPR[rt] — LWL/LWR merge base (forwarded)
-            ex_mem_read       <= rd_mem_read  && !rd_cpu_unusable;
-            ex_mem_write      <= rd_mem_write && !rd_cpu_unusable;
+            ex_mem_reg_data   <= rd_merge_dat;      // GPR[rt] — LWL/LWR merge base (forwarded)
+            ex_mem_read       <= rd_mem_read  && !rd_cpu_unusable && !rd_r3k_ri;
+            ex_mem_write      <= rd_mem_write && !rd_cpu_unusable && !rd_r3k_ri;
             ex_mem_c_adr      <= rd_c_adr;          // destination register (rt for loads)
             ex_lui            <= rd_is_lui;
             ex_lui_adr        <= rd_c_adr;
             ex_lui_dat        <= {rd_immediate, 16'h0000};
 
-            ex_cp0_en         <= rd_is_cop0 && !rd_cpu_unusable;
+            ex_cp0_en         <= rd_is_cop0 && !rd_cpu_unusable && !rd_r3k_ri;
             ex_cp0_we         <= rd_is_mtc0;
             ex_cp0_adr        <= rd_cp0_adr;        // 8-bit {rd, sel} composite
             ex_cp0_wdata      <= fwd_b_dat;
@@ -1085,17 +1179,19 @@ module mips32_1
             ex_div_signed     <= (rd_instruction[5:0] == DIV_FUNC);
             ex_div_a          <= fwd_a_dat;
             ex_div_b          <= fwd_b_dat;
-            ex_eret           <= rd_is_eret;
+            ex_eret           <= rd_is_eret && !R3000A;
             ex_icache_inval   <= rd_is_synci || rd_is_cache_iinv;
             ex_dcache_inval   <= rd_is_cache_dinv;
-            ex_trap           <= (rd_is_trap_r && rd_trap_cond) || (rd_is_trap_i && rd_trap_i_cond);
-            ex_reserved_instr <= rd_is_reserved_instr && !rd_cpu_unusable;
+            ex_trap           <= !R3000A && ((rd_is_trap_r && rd_trap_cond) || (rd_is_trap_i && rd_trap_i_cond));
+            ex_reserved_instr <= rd_reserved && !rd_cpu_unusable;
             ex_valid          <= rd_instruction_valid;
             ex_ifault         <= rd_ifault        && rd_instruction_valid;
             ex_ifault_refill  <= rd_ifault_refill && rd_instruction_valid;
             ex_ifault_adel    <= rd_ifault_adel   && rd_instruction_valid;
             ex_cpu_unusable   <= rd_cpu_unusable;
             ex_cpu_ce         <= rd_cpu_ce;
+            ex_rfe            <= rd_is_rfe && !rd_cpu_unusable;
+            ex_instruction    <= rd_instruction;
         end
     end
 
@@ -1177,8 +1273,11 @@ module mips32_1
     // mode) raises its exception in EX and must not reach the bus: before BUG-055 it went
     // out to physical 0 (the DMMU's paddr for a failed translation).
     // An LWC2 or SWC2 starts its access only once CP2 is not busy.
+    // R3000A mode: with SR.IsC set a store (other than to kseg2) goes to the cache only. It
+    // reaches no bus here; o_isc_store tells the cache outside the core when it commits.
+    wire ex_isc_store        = R3000A && cp0_status_isc && ex_mem_write && (memory_address[31:30] != 2'b11);
     assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold;
-    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold;
+    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
 
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
@@ -1213,6 +1312,68 @@ module mips32_1
     // again after ERET, so writing its result now would accumulate twice (BUG-035).
     // The ALU never writes Hi/Lo while a divide holds EX (its outputs are stale then),
     // so the divider's write does not collide with one.
+    // ── Register-file write port and the R3000A load delay slot ─────────────────────────
+    // Default build: the WB mux above, unchanged (rf_c_* = wb_c_*).
+    //
+    // R3000A mode: a load-class result (a load, MFC0, MFC2 or CFC2) is not visible to the
+    // next instruction, its delay slot, which reads the old value; the instruction after
+    // that sees it. It is written once, as the instruction leaves EX:
+    //   * The delay slot is in RD then (the usual case): the result is written at once.
+    //     RD's operands were read before, and rf_c_ld keeps it out of RD's forwarding.
+    //   * RD is empty (a bubble): the result waits in r3k_pend_* and is written as the
+    //     next instruction (the delay slot) leaves RD. EX holds a bubble on that edge, so
+    //     the write port is free; nothing reads r3k_pend_* but an LWL/LWR merge.
+    // A write by the delay slot to the same register comes later and wins, which cancels
+    // the load as the R3000A does. An exception lets a waiting result land (an exception
+    // in the delay slot does not undo the load). While a load waits on the bus its
+    // destination is not written (the default build writes 0 there on every wait cycle).
+    generate
+        if (R3000A) begin : g_r3k_ld
+            wire ld_class  = wb_from_cp0 || wb_from_cop2 || (ex_mem_read && !ex_cop2_lwc2 && !ex_cp1_lwc1);
+            wire ld_done   = ld_class && !ex_hold && !exception_taken;
+            wire ld_direct = ld_done && rd_instruction_valid;
+            wire ld_wait   = ld_done && !rd_instruction_valid;
+            wire pend_wr   = r3k_pend_v && ((rd_instruction_valid && !ex_stall) || exception_taken);
+            wire other_val = wb_c_val && !ld_class;
+            assign rf_c_val = pend_wr || ld_direct || other_val;
+            assign rf_c_adr = pend_wr ? r3k_pend_adr : wb_c_adr;
+            assign rf_c_dat = pend_wr ? r3k_pend_dat : wb_c_dat;
+            assign rf_c_ld  = pend_wr || ld_direct;
+            always_ff @(posedge i_clk or negedge i_rst_n) begin : PEND
+                if (!i_rst_n) begin
+                    r3k_pend_v   <= 1'b0;
+                    r3k_pend_adr <= {O{1'b0}};
+                    r3k_pend_dat <= {D{1'b0}};
+                end else begin
+                    if (pend_wr) r3k_pend_v <= 1'b0;
+                    if (ld_wait) begin
+                        r3k_pend_v   <= 1'b1;
+                        r3k_pend_adr <= wb_c_adr;
+                        r3k_pend_dat <= wb_c_dat;
+                    end
+                end
+            end : PEND
+`ifndef SYNTHESIS
+            always @(posedge i_clk) if (i_rst_n) begin
+                if (pend_wr && other_val && (wb_c_adr != {O{1'b0}}))
+                    $error("mips32_1: R3000A delayed load write collides with a write from EX");
+                if (ld_wait && r3k_pend_v && !pend_wr)
+                    $error("mips32_1: R3000A load completed while an earlier one still waits");
+            end
+`endif
+        end else begin : g_no_ld_delay
+            assign rf_c_val = wb_c_val;
+            assign rf_c_adr = wb_c_adr;
+            assign rf_c_dat = wb_c_dat;
+            assign rf_c_ld  = 1'b0;
+            always_comb begin
+                r3k_pend_v   = 1'b0;
+                r3k_pend_adr = {O{1'b0}};
+                r3k_pend_dat = {D{1'b0}};
+            end
+        end
+    endgenerate
+
     assign wb_h_dat = w_div_hilo_wr ? w_div_remainder : ex_h_dat;
     assign wb_h_val = (ex_h_val && !exception_taken) || w_div_hilo_wr;
     assign wb_l_dat = w_div_hilo_wr ? w_div_quotient  : ex_l_dat;
@@ -1259,9 +1420,10 @@ module mips32_1
     // wrong-path instruction is. The branch leaves RD when nothing stalls EX; its slot
     // enters RD on the same edge if it is in ID, or later (nt_wait) if it is still being
     // fetched. BC1FL/BC1TL are Reserved Instruction here, so no CP1 branch is likely.
-    wire rd_likely_c    = (rd_op == BEQL) || (rd_op == BNEL) || (rd_op == BLEZL) || (rd_op == BGTZL)
-                       || ((rd_op == REGIMM) && rd_instruction[17])
-                       || (rd_bc2_ok && rd_instruction[17]);       // BC2FL/BC2TL
+    wire rd_likely_c    = !R3000A                                  // MIPS I has no branch-likely
+                       && ((rd_op == BEQL) || (rd_op == BNEL) || (rd_op == BLEZL) || (rd_op == BGTZL)
+                           || ((rd_op == REGIMM) && rd_instruction[17])
+                           || (rd_bc2_ok && rd_instruction[17]));  // BC2FL/BC2TL
     wire rd_not_taken_c = rd_instruction_valid && rd_branch_any && !rd_branch_zero
                        && (delay_slot_state == DS_IDLE) && !ex_stall;
     wire nt_slot_in_c   = id_instruction_valid && !ex_stall;
@@ -1424,6 +1586,16 @@ module mips32_1
     assign o_icache_invalidate = ex_icache_inval && !exception_req && !memory_stall;
     assign o_dcache_invalidate = ex_dcache_inval && !exception_req && !memory_stall;
 
+    // R3000A mode: an isolated store commits (it made no access, so nothing holds EX but a
+    // CP2 wait). The fetch line buffer drops its line for it, and for a store by this core
+    // to the line it holds or is refilling, so code written through kseg1 runs as written
+    // (an I-cache outside the core keeps its own copy until it is invalidated).
+    wire ex_store_hits_line = R3000A && memory_write && !memory_stall && !exception_req
+                            && (memory_phys_address[A-1:4] == im_line_base[A-1:4]);
+    assign o_isc_store   = ex_isc_store && ex_valid && !ex_hold && !exception_req;
+    assign o_isc_addr    = R3000A ? memory_phys_address : {A{1'b0}};
+    assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line;
+
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     // A divide holds EX the way a memory access does, from its first EX cycle until the
     // cycle alu_divide is done; Hi and Lo are written (and forwarded to RD) on that cycle.
@@ -1508,7 +1680,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .Stall               ( if_stall            ), // [I][1] Stall the IF/ID Pipeline Register
         .Flush               ( if_flush            ), // [I][1] Flush the IF/ID Pipeline Register
-        .Invalidate          ( o_icache_invalidate ), // [I][1] CACHE/SYNCI: drop the fetch line buffer
+        .Invalidate          ( im_invalidate       ), // [I][1] CACHE/SYNCI (R3000A: a store to the line): drop the line buffer
         .Redirect            ( fetch_redirect_c    ), // [I][1] Taken branch/jump: no wrong-path fetch
         .Defer               ( fetch_defer_c       ), // [I][1] Hold a refill while ID's branch resolves
         .program_counter     ( if_phys_pc          ), // [I][A] Physical instruction Address (after IMMU)
@@ -1535,7 +1707,8 @@ module mips32_1
         .o_line_addr         ( o_iline_addr        ), // [O][A] Line address
         .o_line_cacheable    ( o_iline_cacheable   ), // [O][1] Fetch is cacheable
         .i_line_hit          ( i_iline_hit         ), // [I][1] Line port hit (next cycle)
-        .i_line_data         ( i_iline_data        ));// [I][4D] Line port words
+        .i_line_data         ( i_iline_data        ), // [I][4D] Line port words
+        .o_line_base         ( im_line_base        ));// [O][A] Buffered (or refilling) line address
 
     program_counter
     #(  //--------------------------------------------//---------------------------------
@@ -1672,9 +1845,9 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // registers for Write Back Stage             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .wb_c_adr            ( wb_c_adr            ), // [I][O] Next GPR C Register Address
-        .wb_c_dat            ( wb_c_dat            ), // [I][D] Next GPR C Register Data
-        .wb_c_val            ( wb_c_val            ), // [I][1] Next GPR C Register Write Enable
+        .wb_c_adr            ( rf_c_adr            ), // [I][O] GPR write address (WB mux, or a delayed load)
+        .wb_c_dat            ( rf_c_dat            ), // [I][D] GPR write data
+        .wb_c_val            ( rf_c_val            ), // [I][1] GPR write enable
         .wb_c_sel            ( wb_c_sel            ), // [I][4] Byte Selects for register writes.
         .wb_h_dat            ( wb_h_dat            ), // [I][D] General Purpose Register Hi Data
         .wb_h_val            ( wb_h_val            ), // [I][1] General Purpose Register Hi Valid
@@ -1799,71 +1972,118 @@ module mips32_1
         .HRDATA              ( d_HRDATA            ), // [I][D] Read Data
         .HREADY              ( d_HREADY            ));// [I][1] Ready
 
-    coprocessor_0
-    #(  //--------------------------------------------//---------------------------------
-        // Parameters                                 // Description(s)
-        //--------------------------------------------//---------------------------------
-        .D                   ( D                   ), // Data path width in bits
-        .O                   ( OC                  ), // CP0 register address width: 8b {rd, sel}
-        .N                   ( N                   ), // TLB entry count (16)
-        .PIPELINED_READ      ( 1'b1                ), // Register CP0 read data before WB forwarding
-        .CORE_ID             ( CORE_ID             ), // This core's CPUNum for EBase[9:0]
-        .ICACHE_CFG          ( ICACHE_CFG          ), // Config1 I-cache fields
-        .DCACHE_CFG          ( DCACHE_CFG          ), // Config1 D-cache fields
-        .FPU                 ( FPU_ENABLE          ), // Config1.FP
-        .COP2                ( COP2_ENABLE         )) // Config1.C2
-    u_coprocessor_0                                   //---------------------------------
-    (   //--------------------------------------------//---------------------------------
-        // Global Signals                             // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
-        .i_rst_n                ( i_rst_n                ), // [I][1] Asynchronous Reset, Active-Low
-        //--------------------------------------------//---------------------------------
-        // CP0 Register Interface (MFC0 / MTC0)       // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .cp0_en              ( ex_cp0_en           ), // [I][1]  CP0 instruction enable
-        .cp0_we              ( ex_cp0_we           ), // [I][1]  CP0 register write enable (MTC0)
-        .cp0_addr            ( ex_cp0_adr          ), // [I][OC] CP0 {rd, sel} = {instr[15:11], instr[2:0]}
-        .cp0_raddr           ( memory_stall ? ex_cp0_adr : rd_cp0_adr ),
-        .cp0_wdata           ( ex_cp0_wdata        ), // [I][D]  CP0 write data (GPR[rt] forwarded)
-        .cp0_rdata           ( cp0_rdata           ), // [O][D]  CP0 read data → write-back mux (MFC0)
-        .cp0_ready           ( cp0_ready           ), // [O][1]  CP0 result ready
-        .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available
-        .cp0_tlbop           ( ex_cp0_tlbop        ), // [I][3]  TLB operation
-        .hw_irq              ( hw_irq              ), // [I][6]  Hardware interrupts → Cause.IP[7:2]
-        .perf_event          ( w_perf_event        ), // [I][8]  Performance-counter events (FEAT-026)
-        .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Pending enabled interrupt
-        .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [I][32] MMU TLBR readback high word
-        .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [I][32] MMU TLBR readback low word
-        .tlb_probe_hit       ( tlb_probe_hit       ), // [I][1] MMU probe hit flag
-        .tlb_probe_index     ( tlb_probe_index     ), // [I][5] MMU probe hit index
-        //--------------------------------------------//---------------------------------
-        // Exception Entry / Exit                     // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .exception_req       ( exception_req       ), // [I][1]  Commit a synchronous exception
-        .exc_code            ( exc_code            ), // [I][5]  Cause.ExcCode value
-        .exc_ce              ( exc_ce              ), // [I][2]  Cause.CE: the CpU coprocessor, else 0
-        .exc_epc             ( exc_epc             ), // [I][D]  EPC (BD-corrected)
-        .exc_bd               ( exc_bd              ), // [I][1]  Branch-delay-slot flag
-        .exc_bad_vaddr_we    ( exc_bad_vaddr_we    ), // [I][1]  BadVAddr capture enable
-        .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D]  Faulting virtual address
-        .exc_tlb_refill      ( exc_tlb_refill      ), // [I][1]  Use 0x000 (refill) offset
-        .eret_req            ( eret_req            ), // [I][1]  ERET commit pulse
-        .exception_vector    ( exception_vector    ), // [O][D]  Target PC for exception/ERET
-        .exception_taken     ( exception_taken     ), // [O][1]  PC redirect pulse
-        //--------------------------------------------//---------------------------------
-        // TLB Management — shared with u_immu/u_dmmu // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .tlb_we              ( tlb_we              ), // [O][1]  TLB write-enable pulse
-        .tlb_index           ( tlb_index           ), // [O][5]  TLB entry index to write
-        .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN + ASID
-        .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
-        .tlb_asid            ( tlb_asid            ), // [O][6]  Current ASID (CP0.EntryHi[11:6])
-        .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
-        .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
-        .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
-        .o_status_cu         ( cp0_status_cu       ), // [O][3] Status.CU2, CU1, CU0 → decode
-        .o_status_fr         ( cp0_status_fr       )); // [O][1] Status.FR → CP1
+    // R3000A mode: the R3000 coprocessor 0 (no TLB) in place of the MIPS32 one.
+    generate
+        if (R3000A) begin : g_cp0_r3k
+            wire [3:0] w_r3k_cu;
+            coprocessor_0_r3000a
+            #(  //----------------------------------------//---------------------------------
+                .D                   ( D                   ), // Data width
+                .PRID                ( R3000A_PRID         )) // PRId read value
+            u_coprocessor_0                               //---------------------------------
+            (   //----------------------------------------//---------------------------------
+                .i_clk               ( i_clk               ), // [I][1] Core clock
+                .i_rst_n             ( i_rst_n             ), // [I][1] Active-low reset
+                .cp0_we              ( ex_cp0_en && ex_cp0_we && !exception_req ), // [I][1] MTC0 commits
+                .cp0_addr            ( ex_cp0_adr[7:3]     ), // [I][5] rd of the COP0 instruction in EX
+                .cp0_wdata           ( ex_cp0_wdata        ), // [I][D] MTC0 data
+                .cp0_rdata           ( cp0_rdata           ), // [O][D] MFC0 data
+                .rfe_req             ( ex_rfe && ex_valid && !exception_req ), // [I][1] RFE commits
+                .hw_irq              ( hw_irq              ), // [I][6] Cause.IP7-2
+                .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Enabled interrupt pending
+                .exception_req       ( exception_req       ), // [I][1] Take an exception
+                .exc_code            ( exc_code            ), // [I][5] Cause.ExcCode
+                .exc_ce              ( exc_ce              ), // [I][2] Cause.CE
+                .exc_epc             ( exc_epc             ), // [I][D] EPC
+                .exc_bd              ( exc_bd              ), // [I][1] Cause.BD
+                .exc_bad_vaddr_we    ( exc_adel || exc_ades), // [I][1] BadVAddr: address errors only
+                .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D] Faulting address
+                .exception_vector    ( exception_vector    ), // [O][D] 0x80000080 / 0xBFC00180
+                .exception_taken     ( exception_taken     ), // [O][1] Redirect now
+                .o_user_mode         ( cp0_user_mode       ), // [O][1] SR.KUc
+                .o_status_cu         ( w_r3k_cu            ), // [O][4] SR.CU3-0
+                .o_status_isc        ( cp0_status_isc      )); // [O][1] SR.IsC
+            assign cp0_status_cu       = w_r3k_cu[2:0];
+            assign cp0_ready           = 1'b1;
+            assign cp0_usable          = 1'b1;
+            assign tlb_we              = 1'b0;
+            assign tlb_index           = 5'd0;
+            assign tlb_entry_hi        = 32'd0;
+            assign tlb_entry_lo        = 32'd0;
+            assign tlb_asid            = 6'd0;
+            assign cp0_status_erl      = 1'b0;
+            assign cp0_kseg0_cacheable = 1'b1;
+            assign cp0_status_fr       = 1'b0;
+        end else begin : g_cp0
+        coprocessor_0
+        #(  //--------------------------------------------//---------------------------------
+            // Parameters                                 // Description(s)
+            //--------------------------------------------//---------------------------------
+            .D                   ( D                   ), // Data path width in bits
+            .O                   ( OC                  ), // CP0 register address width: 8b {rd, sel}
+            .N                   ( N                   ), // TLB entry count (16)
+            .PIPELINED_READ      ( 1'b1                ), // Register CP0 read data before WB forwarding
+            .CORE_ID             ( CORE_ID             ), // This core's CPUNum for EBase[9:0]
+            .ICACHE_CFG          ( ICACHE_CFG          ), // Config1 I-cache fields
+            .DCACHE_CFG          ( DCACHE_CFG          ), // Config1 D-cache fields
+            .FPU                 ( FPU_ENABLE          ), // Config1.FP
+            .COP2                ( COP2_ENABLE         )) // Config1.C2
+        u_coprocessor_0                                   //---------------------------------
+        (   //--------------------------------------------//---------------------------------
+            // Global Signals                             // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+            .i_rst_n                ( i_rst_n                ), // [I][1] Asynchronous Reset, Active-Low
+            //--------------------------------------------//---------------------------------
+            // CP0 Register Interface (MFC0 / MTC0)       // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .cp0_en              ( ex_cp0_en           ), // [I][1]  CP0 instruction enable
+            .cp0_we              ( ex_cp0_we           ), // [I][1]  CP0 register write enable (MTC0)
+            .cp0_addr            ( ex_cp0_adr          ), // [I][OC] CP0 {rd, sel} = {instr[15:11], instr[2:0]}
+            .cp0_raddr           ( memory_stall ? ex_cp0_adr : rd_cp0_adr ),
+            .cp0_wdata           ( ex_cp0_wdata        ), // [I][D]  CP0 write data (GPR[rt] forwarded)
+            .cp0_rdata           ( cp0_rdata           ), // [O][D]  CP0 read data → write-back mux (MFC0)
+            .cp0_ready           ( cp0_ready           ), // [O][1]  CP0 result ready
+            .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available
+            .cp0_tlbop           ( ex_cp0_tlbop        ), // [I][3]  TLB operation
+            .hw_irq              ( hw_irq              ), // [I][6]  Hardware interrupts → Cause.IP[7:2]
+            .perf_event          ( w_perf_event        ), // [I][8]  Performance-counter events (FEAT-026)
+            .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Pending enabled interrupt
+            .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [I][32] MMU TLBR readback high word
+            .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [I][32] MMU TLBR readback low word
+            .tlb_probe_hit       ( tlb_probe_hit       ), // [I][1] MMU probe hit flag
+            .tlb_probe_index     ( tlb_probe_index     ), // [I][5] MMU probe hit index
+            //--------------------------------------------//---------------------------------
+            // Exception Entry / Exit                     // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .exception_req       ( exception_req       ), // [I][1]  Commit a synchronous exception
+            .exc_code            ( exc_code            ), // [I][5]  Cause.ExcCode value
+            .exc_ce              ( exc_ce              ), // [I][2]  Cause.CE: the CpU coprocessor, else 0
+            .exc_epc             ( exc_epc             ), // [I][D]  EPC (BD-corrected)
+            .exc_bd               ( exc_bd              ), // [I][1]  Branch-delay-slot flag
+            .exc_bad_vaddr_we    ( exc_bad_vaddr_we    ), // [I][1]  BadVAddr capture enable
+            .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D]  Faulting virtual address
+            .exc_tlb_refill      ( exc_tlb_refill      ), // [I][1]  Use 0x000 (refill) offset
+            .eret_req            ( eret_req            ), // [I][1]  ERET commit pulse
+            .exception_vector    ( exception_vector    ), // [O][D]  Target PC for exception/ERET
+            .exception_taken     ( exception_taken     ), // [O][1]  PC redirect pulse
+            //--------------------------------------------//---------------------------------
+            // TLB Management — shared with u_immu/u_dmmu // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .tlb_we              ( tlb_we              ), // [O][1]  TLB write-enable pulse
+            .tlb_index           ( tlb_index           ), // [O][5]  TLB entry index to write
+            .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN + ASID
+            .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
+            .tlb_asid            ( tlb_asid            ), // [O][6]  Current ASID (CP0.EntryHi[11:6])
+            .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
+            .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
+            .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
+            .o_status_cu         ( cp0_status_cu       ), // [O][3] Status.CU2, CU1, CU0 → decode
+            .o_status_fr         ( cp0_status_fr       )); // [O][1] Status.FR → CP1
+
+            assign cp0_status_isc = 1'b0;
+        end
+    endgenerate
 
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
     wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
@@ -1930,109 +2150,157 @@ module mips32_1
         .cp1_fp_except       ( cp1_fp_except_fpu   ), // [O][1] Enabled FP exception
         .cp1_fr              ( cp0_status_fr       ));// [I][1] Status.FR: FPR mode
 
-    // ── Instruction MMU ─────────────────────────────────────────────────────────────────
-    // Translates the virtual PC to a physical address before instruction_memory sees it.
-    // Direct-mapped regions (kseg0/kseg1) pass through combinationally; kuseg/kseg2/kseg3
-    // require a TLB entry installed by the OS refill handler (kuseg is unmapped while
-    // Status.ERL is set).
-    // vaddr_valid is always 1 (the PC is always valid).
-    // is_store is always 0 (instruction fetches are never stores).
-    // tlb_modified is unused — the IMMU never generates a modified exception.
-    memory_management_unit
-    #(  //--------------------------------------------//---------------------------------
-        // Parameters                                 // Description(s)
-        //--------------------------------------------//---------------------------------
-        .A                   ( A                   ), // Address width in bits
-        .N                   ( N                   )) // TLB entry count (16)
-    u_immu                                            //-----------------------------------
-    (   //--------------------------------------------//---------------------------------
-        // Global Signals                             // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
-        .i_rst_n                ( i_rst_n                ), // [I][1] Asynchronous Reset, Active-Low
-        //--------------------------------------------//-----------------------------------
-        // Translation Request                        // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .vaddr               ( if_program_counter  ), // [I][A] Virtual PC (from u_program_counter)
-        .vaddr_valid         ( 1'b1                ), // [I][1] Always valid — PC always present
-        .is_store            ( 1'b0                ), // [I][1] Always 0 — instruction fetches are loads
-        .i_erl               ( cp0_status_erl      ), // [I][1] Status.ERL: kuseg unmapped
-        .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
-        .i_user              ( cp0_user_mode       ), // [I][1] User mode: kernel addresses fault
-        .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
-        //--------------------------------------------//---------------------------------
-        // Translation Result                         // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
-        .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
-        .addr_error          ( i_addr_error        ), // [O][1] User-mode fetch from a kernel address
-        .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0, or mapped with N=0
-        .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
-        .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
-        .tlb_modified        (                     ), // [O][1] Unused — IMMU never stores
-        .tlb_re              ( tlb_re              ), // [I][1] TLBR read request
-        .tlb_probe           ( tlb_probe           ), // [I][1] TLBP probe request
-        .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [O][32] Readback hi for TLBR
-        .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [O][32] Readback lo for TLBR
-        .tlb_probe_hit       ( tlb_probe_hit       ), // [O][1] Probe hit
-        .tlb_probe_index     ( tlb_probe_index     ), // [O][5] Probe matched index
-        //--------------------------------------------//---------------------------------
-        // TLB Management (shared with u_dmmu)        // Direction, Size & Description(s)
-        //--------------------------------------------//---------------------------------
-        .tlb_we              ( tlb_we              ), // [I][1] Write-enable from CP0
-        .tlb_index           ( tlb_index           ), // [I][5] Entry index to write
-        .tlb_entry_hi        ( tlb_entry_hi        ), // [I][32] CP0.EntryHi: VPN + ASID
-        .tlb_entry_lo        ( tlb_entry_lo        ));// [I][32] CP0.EntryLo: PFN + V/D/G
+    // ── Address translation ─────────────────────────────────────────────────────────────
+    // R3000A mode (no TLB, as the PS1's CW33300): kuseg, kseg0 and kseg1 map to the low
+    // 512 MB (physical = vaddr[28:0]), kseg2 is not translated. kuseg and kseg0 are
+    // cacheable. In user mode (SR.KUc) an address at or above 0x80000000 is an address error.
+    generate
+        if (R3000A) begin : g_xlat_r3k
+            function automatic logic [A-1:0] r3k_phys(input logic [A-1:0] va);
+                return (va[31:30] == 2'b11) ? va : {3'b000, va[28:0]};
+            endfunction
+            assign if_phys_pc            = r3k_phys(if_program_counter);
+            assign i_paddr_valid         = !i_addr_error;
+            assign i_addr_error          = cp0_user_mode && if_program_counter[31];
+            assign if_phys_cacheable     = !if_program_counter[31] || (if_program_counter[31:29] == 3'b100);
+            assign i_tlb_miss            = 1'b0;
+            assign i_tlb_invalid         = 1'b0;
+            assign memory_phys_address   = r3k_phys(memory_address);
+            assign d_addr_error          = cp0_user_mode && memory_address[31];
+            assign d_paddr_valid         = !d_addr_error;
+            assign memory_phys_cacheable = !memory_address[31] || (memory_address[31:29] == 3'b100);
+            assign d_tlb_miss            = 1'b0;
+            assign d_tlb_invalid         = 1'b0;
+            assign d_tlb_modified        = 1'b0;
+            assign tlb_read_entry_hi     = 32'd0;
+            assign tlb_read_entry_lo     = 32'd0;
+            assign tlb_probe_hit         = 1'b0;
+            assign tlb_probe_index       = 5'd0;
+        end else begin : g_mmu
+        // ── Instruction MMU ─────────────────────────────────────────────────────────────────
+        // Translates the virtual PC to a physical address before instruction_memory sees it.
+        // Direct-mapped regions (kseg0/kseg1) pass through combinationally; kuseg/kseg2/kseg3
+        // require a TLB entry installed by the OS refill handler (kuseg is unmapped while
+        // Status.ERL is set).
+        // vaddr_valid is always 1 (the PC is always valid).
+        // is_store is always 0 (instruction fetches are never stores).
+        // tlb_modified is unused — the IMMU never generates a modified exception.
+        memory_management_unit
+        #(  //--------------------------------------------//---------------------------------
+            // Parameters                                 // Description(s)
+            //--------------------------------------------//---------------------------------
+            .A                   ( A                   ), // Address width in bits
+            .N                   ( N                   )) // TLB entry count (16)
+        u_immu                                            //-----------------------------------
+        (   //--------------------------------------------//---------------------------------
+            // Global Signals                             // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+            .i_rst_n                ( i_rst_n                ), // [I][1] Asynchronous Reset, Active-Low
+            //--------------------------------------------//-----------------------------------
+            // Translation Request                        // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .vaddr               ( if_program_counter  ), // [I][A] Virtual PC (from u_program_counter)
+            .vaddr_valid         ( 1'b1                ), // [I][1] Always valid — PC always present
+            .is_store            ( 1'b0                ), // [I][1] Always 0 — instruction fetches are loads
+            .i_erl               ( cp0_status_erl      ), // [I][1] Status.ERL: kuseg unmapped
+            .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
+            .i_user              ( cp0_user_mode       ), // [I][1] User mode: kernel addresses fault
+            .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+            //--------------------------------------------//---------------------------------
+            // Translation Result                         // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
+            .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
+            .addr_error          ( i_addr_error        ), // [O][1] User-mode fetch from a kernel address
+            .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0, or mapped with N=0
+            .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
+            .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
+            .tlb_modified        (                     ), // [O][1] Unused — IMMU never stores
+            .tlb_re              ( tlb_re              ), // [I][1] TLBR read request
+            .tlb_probe           ( tlb_probe           ), // [I][1] TLBP probe request
+            .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [O][32] Readback hi for TLBR
+            .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [O][32] Readback lo for TLBR
+            .tlb_probe_hit       ( tlb_probe_hit       ), // [O][1] Probe hit
+            .tlb_probe_index     ( tlb_probe_index     ), // [O][5] Probe matched index
+            //--------------------------------------------//---------------------------------
+            // TLB Management (shared with u_dmmu)        // Direction, Size & Description(s)
+            //--------------------------------------------//---------------------------------
+            .tlb_we              ( tlb_we              ), // [I][1] Write-enable from CP0
+            .tlb_index           ( tlb_index           ), // [I][5] Entry index to write
+            .tlb_entry_hi        ( tlb_entry_hi        ), // [I][32] CP0.EntryHi: VPN + ASID
+            .tlb_entry_lo        ( tlb_entry_lo        ));// [I][32] CP0.EntryLo: PFN + V/D/G
 
-    // ── Data MMU ────────────────────────────────────────────────────────────────────────
-    // Translates the effective data address to a physical address before data_memory.
-    // The physical address is only used when memory_read or memory_write is asserted;
-    // data_memory ignores HADDR when no transfer is active.
-    memory_management_unit
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .A                  ( A                  ), // Address width in bits
-        .N                  ( N                  )) // TLB entry count (16)
-    u_dmmu                                           //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .i_clk                ( i_clk                ), // [I][1] Core Clock
-        .i_rst_n               ( i_rst_n               ), // [I][1] Asynchronous Reset, Active-Low
-        //------------------------------------------//-----------------------------------
-        // Translation Request                      // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .vaddr              ( memory_address     ), // [I][A] Virtual data address (GPR[rs]+offset)
-        .vaddr_valid        ( ex_mem_read | ex_mem_write ), // [I][1] Load or store in EX
-        .is_store           ( ex_mem_write       ), // [I][1] Store in EX: check D-bit; raise modified if clear
-        .i_erl              ( cp0_status_erl     ), // [I][1] Status.ERL: kuseg unmapped
-        .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
-        .i_user             ( cp0_user_mode      ), // [I][1] User mode: kernel addresses fault
-        .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
-        //------------------------------------------//-----------------------------------
-        // Translation Result                       // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
-        .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded: gates the access
-        .addr_error         ( d_addr_error       ), // [O][1] User-mode access to a kernel address
-        .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0, or mapped with N=0
-        .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
-        .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
-        .tlb_modified       ( d_tlb_modified     ), // [O][1] Store to D=0 page (future: exception)
-        .tlb_re             ( tlb_re             ), // [I][1] TLBR read request
-        .tlb_probe          ( tlb_probe          ), // [I][1] TLBP probe request
-        .tlb_read_entry_hi  (                   ), // [O][32] Unused (same TLB contents as IMMU)
-        .tlb_read_entry_lo  (                   ), // [O][32] Unused (same TLB contents as IMMU)
-        .tlb_probe_hit      (                   ), // [O][1] Unused (IMMU copy consumed)
-        .tlb_probe_index    (                   ), // [O][5] Unused (IMMU copy consumed)
-        //------------------------------------------//-----------------------------------
-        // TLB Management (shared with u_immu)      // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .tlb_we             ( tlb_we             ), // [I][1] Write-enable from CP0
-        .tlb_index          ( tlb_index          ), // [I][5] Entry index to write
-        .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN + ASID
-        .tlb_entry_lo       ( tlb_entry_lo       ));// [I][32] CP0.EntryLo: PFN + V/D/G
+        // ── Data MMU ────────────────────────────────────────────────────────────────────────
+        // Translates the effective data address to a physical address before data_memory.
+        // The physical address is only used when memory_read or memory_write is asserted;
+        // data_memory ignores HADDR when no transfer is active.
+        memory_management_unit
+        #(  //------------------------------------------//-----------------------------------
+            // Parameters                               // Description(s)
+            //------------------------------------------//-----------------------------------
+            .A                  ( A                  ), // Address width in bits
+            .N                  ( N                  )) // TLB entry count (16)
+        u_dmmu                                           //-----------------------------------
+        (   //------------------------------------------//-----------------------------------
+            // Global Signals                           // Direction, Size & Description(s)
+            //------------------------------------------//-----------------------------------
+            .i_clk                ( i_clk                ), // [I][1] Core Clock
+            .i_rst_n               ( i_rst_n               ), // [I][1] Asynchronous Reset, Active-Low
+            //------------------------------------------//-----------------------------------
+            // Translation Request                      // Direction, Size & Description(s)
+            //------------------------------------------//-----------------------------------
+            .vaddr              ( memory_address     ), // [I][A] Virtual data address (GPR[rs]+offset)
+            .vaddr_valid        ( ex_mem_read | ex_mem_write ), // [I][1] Load or store in EX
+            .is_store           ( ex_mem_write       ), // [I][1] Store in EX: check D-bit; raise modified if clear
+            .i_erl              ( cp0_status_erl     ), // [I][1] Status.ERL: kuseg unmapped
+            .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
+            .i_user             ( cp0_user_mode      ), // [I][1] User mode: kernel addresses fault
+            .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+            //------------------------------------------//-----------------------------------
+            // Translation Result                       // Direction, Size & Description(s)
+            //------------------------------------------//-----------------------------------
+            .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
+            .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded: gates the access
+            .addr_error         ( d_addr_error       ), // [O][1] User-mode access to a kernel address
+            .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0, or mapped with N=0
+            .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
+            .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
+            .tlb_modified       ( d_tlb_modified     ), // [O][1] Store to D=0 page (future: exception)
+            .tlb_re             ( tlb_re             ), // [I][1] TLBR read request
+            .tlb_probe          ( tlb_probe          ), // [I][1] TLBP probe request
+            .tlb_read_entry_hi  (                   ), // [O][32] Unused (same TLB contents as IMMU)
+            .tlb_read_entry_lo  (                   ), // [O][32] Unused (same TLB contents as IMMU)
+            .tlb_probe_hit      (                   ), // [O][1] Unused (IMMU copy consumed)
+            .tlb_probe_index    (                   ), // [O][5] Unused (IMMU copy consumed)
+            //------------------------------------------//-----------------------------------
+            // TLB Management (shared with u_immu)      // Direction, Size & Description(s)
+            //------------------------------------------//-----------------------------------
+            .tlb_we             ( tlb_we             ), // [I][1] Write-enable from CP0
+            .tlb_index          ( tlb_index          ), // [I][5] Entry index to write
+            .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN + ASID
+            .tlb_entry_lo       ( tlb_entry_lo       ));// [I][32] CP0.EntryLo: PFN + V/D/G
+
+        end
+    endgenerate
+
+    // ── Trace taps (read hierarchically by instruction-trace benches) ───────────────────
+    // An instruction retires as it leaves EX, or when it raises an exception there; one
+    // that an interrupt kills in EX does not (it runs again after the handler). Nothing
+    // drives an output from these, so synthesis removes them.
+    wire         trace_retire    = ex_valid && ((!ex_hold && !exception_req) || (exception_req && !exc_int));
+    wire [A-1:0] trace_pc        = ex_pc;
+    wire [D-1:0] trace_instr     = ex_instruction;
+    wire         trace_exception = exception_req;
+    wire [O-1:0] trace_rf_index  = (rf_c_val && (rf_c_adr != {O{1'b0}})) ? rf_c_adr : {O{1'b0}};
+    wire [D-1:0] trace_rf_value  = rf_c_dat;
+
+`ifndef SYNTHESIS
+    initial begin
+        if (R3000A && FPU_ENABLE)
+            $fatal(1, "mips32_1: R3000A = 1 needs FPU_ENABLE = 0 (the R3010 CP1 subset is not built yet, FEAT-051)");
+    end
+`endif
 
     // NOTE: A dedicated WriteBack pipeline stage is not instantiated here.
     //       The MemToReg mux (wb_c_dat select) is implemented as a combinational

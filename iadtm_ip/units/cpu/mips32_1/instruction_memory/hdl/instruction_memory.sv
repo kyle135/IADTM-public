@@ -68,7 +68,8 @@ module instruction_memory
     output logic [A-1:0] o_line_addr,       // Line address of the missing line
     output logic        o_line_cacheable,   // That fetch is cacheable
     input  wire         i_line_hit,         // Next cycle: the I-cache holds the line...
-    input  wire  [4*D-1:0] i_line_data      // ...and these are its words (word 0 low)
+    input  wire  [4*D-1:0] i_line_data,     // ...and these are its words (word 0 low)
+    output logic [A-1:0] o_line_base        // The line buffered, or being refilled (for snooping)
 );
 
     //-----------------------------------------------------------------------------------
@@ -155,6 +156,7 @@ module instruction_memory
     assign o_line_req       = look_start_c;
     assign o_line_addr      = pc_line_c;
     assign o_line_cacheable = program_counter_cacheable;
+    assign o_line_base      = line_base_r;
 
     // Address for current refill beat (16-byte line, 4 words).
     wire [A-1:0] refill_addr_c = line_base_r + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
