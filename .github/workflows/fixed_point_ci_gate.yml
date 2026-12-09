@@ -21,3 +21,6 @@ jobs:
 
       - name: Run the six divide architectures against / and %
         run: make -C iadtm_ip/units/math/fixed_point/divide verilator_sim
+
+      - name: Run the seven multiply architectures against *
+        run: make -C iadtm_ip/units/math/fixed_point/multiply verilator_sim

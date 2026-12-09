@@ -571,6 +571,7 @@ caller-specified byte onto SDA during a read.
 | **T40** | NACK on the 2nd of 3 written bytes (`slave_nack_at`): the master stops after the NACKed byte (monitor sees `{0xA0, 0x11, 0x22}` and one STOP), `data_ack = 1`, `tx_count = 1` (the 3rd byte is unsent); after `CTRL.clear_fifos` the next write has `addr_ack = data_ack = 0` and reaches the slave |
 | **T41** | NACK on the 10-bit W-prefix, write to an absent device: the monitor sees one byte (`0xF4`) and one STOP; `addr_ack = 1`, `tx_count = 1` |
 | **T42** | NACK on the 10-bit second address byte (`slave_nack_addr2`): the slave ACKs `0xF4` and withholds the ACK of `0xA5`; the monitor sees `{0xF4, 0xA5}` and one STOP; `addr_ack = 1`, `tx_count = 1` |
+| **T43** | One write in flight: with `BREADY` low, a second `WDATA` write's AW/W is not accepted while the first B is pending; both B responses arrive once `BREADY` rises, `tx_count` = 2 and `WDATA` reads back the second byte |
 
 ### 7.3 How to Run
 

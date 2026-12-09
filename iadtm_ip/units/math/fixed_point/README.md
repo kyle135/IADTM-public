@@ -218,7 +218,7 @@ overflow, without truncating the product before addition.
 | **divide** | Signed/unsigned integer divider; six architectures implemented (restoring, non-restoring, radix-4 SRT, Newton-Raphson, Goldschmidt, digit recurrence) | Directed + random (not UVM), 4,038 vectors per architecture in CI | Yes |
 | **exponentiate** | Signed/unsigned-base integer exponentiation | Directed | Yes |
 | **fused_multiply_add** | Signed/unsigned full-product multiply-add | Directed + random | Yes |
-| **multiply** | Signed/unsigned integer multiplier; the six named architectures are loop-written models, and the bench checks only the default | Yes (default `TOP` only) | Yes |
+| **multiply** | Signed/unsigned integer multiplier; the six named architectures are loop-written models | Yes (UVM: default `TOP`; `multiply_sim_tb`: all seven, exhaustive at D = 8) | Yes |
 | **shift_rotate** | Barrel shifter with logical/arithmetic/circular modes | Yes | Yes |
 | **square_root** | Integer square root (digit-by-digit) | Directed, exhaustive at 8 and 16 bits | Yes |
 | **trigonometric** | Q-format sine, cosine, tangent, cosecant, secant, and cotangent | Directed | Yes |

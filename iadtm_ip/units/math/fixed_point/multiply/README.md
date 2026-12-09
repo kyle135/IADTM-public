@@ -24,8 +24,12 @@ Current default is `TOP="behavioral"` in:
 | `karatsuba` | `karatsuba_multiplier.sv` | One Karatsuba split over loop-written sub-products |
 
 None uses the `*` operator, and each handles signed mode by multiplying magnitudes and
-negating. The bench (`hvl/multiply_tb.sv`, UVM) instantiates `multiply` with the default
-`TOP` only, so the six named architectures are not simulated (`VER-054`).
+negating. The UVM bench (`hvl/multiply_tb.sv`) instantiates `multiply` with the default
+`TOP` only. `hvl/multiply_sim_tb.sv` checks all seven architectures side by side against
+the SystemVerilog `*` on the full 2*D-bit product, unsigned and signed: directed corners
+plus 20,000 random pairs per mode at D = 32, and every operand pair at D = 8 (131,360
+vectors). `make verilator_sim` runs both widths and all seven pass (Verilator 5.48,
+2026-12-09); `make verilator_sim_each` runs one architecture at a time.
 
 ## Wrapper Usage
 

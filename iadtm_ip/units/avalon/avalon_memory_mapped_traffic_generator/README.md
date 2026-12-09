@@ -37,6 +37,7 @@ checks the Avalon-MM master rules every clock against a bursting memory slave wi
 | `addressWidth` | 32 | Address bus width in bits |
 | `maxBurstCount` | 128 | Maximum burst length, a power of two (matches DDR controller limit); `avalon_mm_burstcount` is `$clog2(maxBurstCount) + 1` bits wide, so it carries 1 to `maxBurstCount` |
 | `epochLimit` | 10000 | Statistics epoch in `clock_10ns` cycles (10000 = 100 us at 100 MHz) |
+| `memoryTestBytes` | 1048576 | `TRANSACTION_MEMORY_TEST` window from address 0, in bytes: a multiple of `dataWidth/8`, at least one word |
 
 | Port group | Description |
 |-----------|-------------|
@@ -45,6 +46,7 @@ checks the Avalon-MM master rules every clock against a bursting memory slave wi
 | `avalon_clk`, `avalon_rst` | Avalon clock and active-high asynchronous reset |
 | `avalon_mm_*` | Avalon-MM master: address, data, control, burst, and response signals |
 | `avalon_sts_reads_count`, `avalon_sts_reads_average`, `avalon_sts_writes_count`, `avalon_sts_writes_average` | Performance statistics (`avalon_clk` domain) |
+| `avalon_sts_test_beats`, `avalon_sts_test_errors`, `avalon_sts_test_passes` | Memory-test results: read beats compared, beats that differed, whole-window passes completed; cleared when a memory test starts from idle |
 
 ---
 
@@ -59,7 +61,7 @@ with `cfg_enable = 1`. The encoding is defined in `inc/rtl_common.vh`.
 | `3'd1` | `TRANSACTION_READ_CONTINUOUSLY` | Read bursts back to back |
 | `3'd2` | `TRANSACTION_WRITE_CONTINUOUSLY` | Write bursts back to back |
 | `3'd3` | `TRANSACTION_WRITE_READ_CONTINUOUSLY` | Alternate a write burst and a read burst, starting with a write |
-| `3'd4` | `TRANSACTION_MEMORY_TEST` | Same traffic as `3'd3` (write, read, write, read ...). There is no read-back compare yet, so this mode does not check memory contents (`VER-043`) |
+| `3'd4` | `TRANSACTION_MEMORY_TEST` | Writes the `memoryTestBytes` window from address 0 in bursts (the last one cut at the window's end), reads it all back comparing every beat, then repeats with the data inverted. Word `w` holds 32-bit lanes `w ^ (lane x 0x01010101)`, inverted on odd passes, so stuck bits of either polarity and aliased address bits show up in `avalon_sts_test_errors` |
 | `3'd5` - `3'd7` | reserved | Treated like `3'd0`: no traffic. Do not rely on them; they may gain a meaning later |
 
 - A burst that is already running always completes. A different `cfg_transaction` value
@@ -181,7 +183,8 @@ have returned; `debugaccess` low.
 | T4 | Write bursts with 50%, 60% and 80% `waitrequest` |
 | T5 | Read bursts for `cfg_burst_count` 1, 2, 4, 8, 16, 127, 128, and 0, 200 (taken as 1, 128), read latency 1 to 7: one command per burst, `burstcount` beats returned, one burst every `cfg_burst_count + L + 1` clocks |
 | T6 | Read bursts with 20% to 80% `waitrequest` and up to 50% gaps between beats |
-| T9 | Write/read and memory-test traffic of 1, 4, 16 and 128 beats, with and without back-pressure: every read beat returns the data that the write burst before it stored |
+| T9 | Write/read traffic of 4 and 16 beats, with and without back-pressure: every read beat returns the data that the write burst before it stored |
+| T11 | Memory test over a 256-word window (the slave memory) with bursts of 1, 3, 16 and 128 beats and back-pressure: every word holds its pattern before the first read, the second pass writes the inverted patterns, 256 beats are compared per pass with no errors; a stuck data bit gives exactly 256 errors over two passes, an aliased address bit gives errors, one corrupted beat gives exactly one; a new run clears the counters |
 | T10 | `cfg_burst_count` changed every clock during write/read traffic: each burst keeps the length it started with |
 | Statistics | Counts equal accepted write beats and returned read beats every clock; averages equal events per epoch every clock; a write-only or read-only epoch gives a 0 average on the other counter; idle freezes the counts and clears the averages |
 | T7 | Disable returns the generator to idle; disabled and re-enabled during a read burst, the burst completes first |
@@ -197,8 +200,7 @@ low, which no slave samples.
 
 ## Known Issues / TODO
 
-- `TRANSACTION_MEMORY_TEST` has no read-back compare: `readdata` is not used.
-- `base_address` is fixed at 0, so every burst covers the same words.
+- Outside the memory test, `base_address` is fixed at 0, so every burst covers the same words.
 - One read burst is outstanding at a time; issuing the next command before the data
   returns (pipelined reads) would hide the read latency.
 

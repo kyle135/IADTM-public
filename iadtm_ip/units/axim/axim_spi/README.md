@@ -547,6 +547,7 @@ the `IN_DATA` phase to verify the captured `RDATA`.
 | **T18** | IRQ enabled: clear pending, enable, run a transaction; verify `o_irq` rises on idle, `IRQ` reads `0x3`, write 1 clears `pending`, `o_irq` falls |
 | **T19** | IRQ disabled: pending still latches but `o_irq` stays 0; enabling later asserts `o_irq` from the already-set pending bit |
 | **T20** | `CS_SEL` out-of-range writes (`NUM_CS`, `0x102`, `0xFFFF_FFFF`): `bresp = SLVERR` and `CS_SEL` unchanged; a write with no byte strobes is a no-op; the surviving selection still drives `o_spi_cs` |
+| **T21** | One write in flight: with `BREADY` low, a second `CMD` write's AW/W is not accepted while the first B is pending; both B responses arrive once `BREADY` rises and `CMD` holds the second value |
 
 ### 7.3 How to Run
 

@@ -72,6 +72,9 @@
 //         stays in the TX FIFO, STATUS.data_ack = 1; the next write starts clean.
 //   T41:  NACK, 10-bit write to an absent device -- stops after the W-prefix.
 //   T42:  NACK on the 10-bit second address byte (A7..A0) -- stops after it.
+//   T43:  Two WDATA writes with BREADY held low: the second AW/W is not taken while the
+//         first B is pending, both B responses arrive once BREADY rises, and exactly
+//         two bytes reach the TX FIFO, the second write's last.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -1796,6 +1799,40 @@ module axim_i2c_tb;
         check_eq("T42_mon_addr_low", {24'b0, mon_bytes[1]},    32'h0000_00A5);
         check_eq("T42_mon_stops",    mon_stop_cnt,             32'h0000_0001);
         axi_write(32'h0000_001C, 32'h0000_0000, 4'b0001);   // back to 7-bit addressing
+
+        // ------------------------------------------------------------------
+        // T43: Second write while the first B is pending (one write in flight)
+        // ------------------------------------------------------------------
+        $display("--- T43: Write with B pending ---");
+        begin : T43
+            integer b_count, k;
+            axi_write(ADDR_CTRL, 32'h0000_0002, 4'b0001);          // clear_fifos
+            s_axi_bready <= 1'b0;
+            axi_write(ADDR_WDATA, 32'h0000_005A, 4'b0001);         // returns at BVALID
+            @(cb);
+            s_axi_awaddr  <= ADDR_WDATA;
+            s_axi_wdata   <= 32'h0000_00C3;
+            s_axi_wstrb   <= 4'b0001;
+            s_axi_awvalid <= 1'b1;
+            s_axi_wvalid  <= 1'b1;
+            repeat (4) @(cb);
+            check_eq("T43_aw_held_off", {31'b0, cb.s_axi_awready}, 32'h0);
+            check_eq("T43_w_held_off",  {31'b0, cb.s_axi_wready},  32'h0);
+            b_count = 0;
+            s_axi_bready <= 1'b1;
+            for (k = 0; k < 20; k = k + 1) begin
+                @(cb);
+                if (cb.s_axi_bvalid) b_count = b_count + 1;        // bready is high
+                if (cb.s_axi_awready && s_axi_awvalid) s_axi_awvalid <= 1'b0;
+                if (cb.s_axi_wready  && s_axi_wvalid)  s_axi_wvalid  <= 1'b0;
+            end
+            check_eq("T43_two_resp", b_count, 32'd2);
+            axi_read(ADDR_STATUS);
+            check_eq("T43_tx_count_2", {24'b0, read_data[15:8]}, 32'h0000_0002);
+            axi_read(ADDR_WDATA);                                  // read-back: the last byte pushed
+            check_eq("T43_last_byte", read_data & 32'hFF, 32'h0000_00C3);
+            axi_write(ADDR_CTRL, 32'h0000_0002, 4'b0001);
+        end
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");

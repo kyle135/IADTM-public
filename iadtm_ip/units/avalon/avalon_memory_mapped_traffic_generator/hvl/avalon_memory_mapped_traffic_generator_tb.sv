@@ -26,11 +26,12 @@
 //   monitor checks every clock: read and write never together; a command held off by
 //   waitrequest does not change; burstcount 1..128 and a word-aligned address whenever
 //   read or write is high; within a write burst, address and burstcount constant, data =
-//   beat index, and no read; one read command per burst, and no command until all its
+//   beat index (memory test: the word's address pattern), and no read; one read command per burst, and no command until all its
 //   beats have returned.
 //   T1: Reset: outputs idle and known, statistics zero.
 //   T2: Every cfg_transaction value 0..7: 0 idle; 1 reads only; 2 writes only;
-//       3 and 4 alternate write, read, write, read ...; 5..7 reserved, no traffic.
+//       3 alternates write, read, write, read ...; 4 writes the test window, then reads
+//       it; 5..7 reserved, no traffic.
 //   T2b: cfg_transaction changed while enabled: the running burst completes, then the
 //       new mode (read, write, idle) takes over.
 //   T3: Write bursts for cfg_burst_count 1, 2, 3, 4, 8, 16, 127, 128, and 0 (taken as 1),
@@ -41,8 +42,16 @@
 //       1 to 7: one command per burst, burstcount beats returned, one burst every
 //       cfg_burst_count + latency + 1 clocks.
 //   T6: Read bursts with 20% to 80% waitrequest and up to 50% gaps between beats.
-//   T9: Write/read and memory-test traffic: every read beat returns the data that the
-//       write burst before it stored (1, 4, 16 and 128 beats, with back-pressure and gaps).
+//   T9: Write/read traffic: every read beat returns the data that the write burst before
+//       it stored (4 and 16 beats, with back-pressure and gaps).
+//   T11: Memory test (cfg_transaction 4, a 256-word window = the slave memory): the whole
+//       window is written (every word holds its address pattern when the first read
+//       starts), read back, then written inverted and read back; bursts of 1, 3 (the
+//       last clamped to the window), 16 and 128 beats with back-pressure and gaps;
+//       avalon_sts_test_beats = 256 per pass and avalon_sts_test_errors = 0 on a good
+//       memory; a stuck data bit gives exactly 256 errors over two passes, an aliased
+//       address bit gives errors, one corrupted beat gives exactly 1; a new run clears
+//       the counters.
 //   T10: cfg_burst_count changed during bursts: each burst keeps the length it started with.
 //   Statistics: counts equal accepted write beats and returned read beats every clock;
 //       averages equal events per epoch; a write-only or read-only epoch gives a zero
@@ -324,6 +333,9 @@ module avalon_memory_mapped_traffic_generator_tb;
     wire [31:0]            avalon_sts_reads_average;
     wire [31:0]            avalon_sts_writes_count;
     wire [31:0]            avalon_sts_writes_average;
+    wire [31:0]            avalon_sts_test_beats;
+    wire [31:0]            avalon_sts_test_errors;
+    wire [31:0]            avalon_sts_test_passes;
 
     always #(TM_NS / 2.0) clk_10ns   = ~clk_10ns;
     always #(AV_NS / 2.0) avalon_clk = ~avalon_clk;
@@ -332,7 +344,8 @@ module avalon_memory_mapped_traffic_generator_tb;
     #(  .dataWidth     ( DW        ),
         .addressWidth  ( AW        ),
         .maxBurstCount ( MAX_BURST ),
-        .epochLimit    ( EPOCH     ))
+        .epochLimit    ( EPOCH     ),
+        .memoryTestBytes ( MEM_WORDS * WORD_B ))
     u_dut
     (   .clock_10ns                ( clk_10ns                ),
         .cfg_enable                ( cfg_enable              ),
@@ -353,7 +366,10 @@ module avalon_memory_mapped_traffic_generator_tb;
         .avalon_sts_reads_count    ( avalon_sts_reads_count  ),
         .avalon_sts_reads_average  ( avalon_sts_reads_average),
         .avalon_sts_writes_count   ( avalon_sts_writes_count ),
-        .avalon_sts_writes_average ( avalon_sts_writes_average));
+        .avalon_sts_writes_average ( avalon_sts_writes_average),
+        .avalon_sts_test_beats     ( avalon_sts_test_beats   ),
+        .avalon_sts_test_errors    ( avalon_sts_test_errors  ),
+        .avalon_sts_test_passes    ( avalon_sts_test_passes  ));
 
     //-----------------------------------------------------------------------------------
     // Scorecard
@@ -381,6 +397,12 @@ module avalon_memory_mapped_traffic_generator_tb;
         end
     endfunction
 
+    // Memory-test data for word w: 32-bit lanes w ^ (lane x $01010101), inverted on odd passes
+    function automatic [DW-1:0] test_word(input integer w, input bit inv);
+        reg [DW-1:0] v;
+        for (int k = 0; k < DW / 32; k++) v[k*32 +: 32] = 32'(w) ^ (32'h0101_0101 * k) ^ {32{inv}};
+        return v;
+    endfunction
     // Burst length the generator uses for a cfg_burst_count value
     function automatic integer eff_len(input integer bc);
         eff_len = (bc == 0) ? 1 : ((bc > MAX_BURST) ? MAX_BURST : bc);
@@ -396,6 +418,9 @@ module avalon_memory_mapped_traffic_generator_tb;
     integer      wait_pct = 0;
     integer      rd_lat   = 1;
     integer      gap_pct  = 0;
+    integer      fault_bit   = -1;        // >= 0: that read data bit always returns 0
+    integer      fault_alias = 0;         // word-address bits the memory ignores (aliasing)
+    integer      fault_beat  = -1;        // >= 0: invert the read beat after this many more
     reg [DW-1:0] mem [0:MEM_WORDS-1];
     integer      s_cyc     = 0;
     integer      s_wr_left = 0, s_wr_word = 0;        // write burst being stored
@@ -425,7 +450,7 @@ module avalon_memory_mapped_traffic_generator_tb;
                     s_wr_left = avalon_mm_burstcount;
                     s_wr_word = avalon_mm_address / WORD_B;
                 end
-                mem[s_wr_word % MEM_WORDS] = avalon_mm_writedata;
+                mem[(s_wr_word & ~fault_alias) % MEM_WORDS] = avalon_mm_writedata;
                 s_wr_word = s_wr_word + 1;
                 s_wr_left = s_wr_left - 1;
             end
@@ -441,8 +466,13 @@ module avalon_memory_mapped_traffic_generator_tb;
                 rq_rp     = rq_rp + 1;
             end
             if (s_rd_left > 0 && $urandom_range(0, 99) >= gap_pct) begin
+                reg [DW-1:0] d;
+                d = mem[(s_rd_word & ~fault_alias) % MEM_WORDS];
+                if (fault_bit >= 0) d[fault_bit] = 1'b0;
+                if (fault_beat == 0) d = ~d;
+                if (fault_beat >= 0) fault_beat = fault_beat - 1;
                 avalon_mm_readdatavalid <= 1'b1;
-                avalon_mm_readdata      <= mem[s_rd_word % MEM_WORDS];
+                avalon_mm_readdata      <= d;
                 s_rd_word = s_rd_word + 1;
                 s_rd_left = s_rd_left - 1;
             end else begin
@@ -520,7 +550,9 @@ module avalon_memory_mapped_traffic_generator_tb;
                 end else if (avalon_mm_address !== m_wr_addr || avalon_mm_burstcount !== m_wr_bc) begin
                     viol_wburst = viol_wburst + 1;
                 end
-                if (avalon_mm_writedata !== beat_pattern(m_wr_beat)) viol_wdata = viol_wdata + 1;
+                if (avalon_mm_writedata !== beat_pattern(m_wr_beat) &&
+                    avalon_mm_writedata !== test_word(m_wr_addr / WORD_B + m_wr_beat, 1'b0) &&
+                    avalon_mm_writedata !== test_word(m_wr_addr / WORD_B + m_wr_beat, 1'b1)) viol_wdata = viol_wdata + 1;
                 if (shape_en && (avalon_mm_burstcount !== exp_bc || avalon_mm_address !== '0 ||
                                  avalon_mm_byteenable !== {(DW/8){1'b1}}))
                     shape_bad = shape_bad + 1;
@@ -736,9 +768,18 @@ module avalon_memory_mapped_traffic_generator_tb;
                     check("no reads", d_rd == 0);
                     check("only write bursts", same_w);
                 end
-                TXN_WRITE_READ, TXN_MEMORY: begin
+                TXN_WRITE_READ: begin
                     check("writes and reads issued", d_wr > 0 && d_rd > 0);
                     check("alternates write, read, write, read", alt_ok);
+                end
+                TXN_MEMORY: begin
+                    bit seen_rd = 1'b0, wr_after_rd = 1'b0;
+                    for (i = 0; i < 32 && i < rec_n; i = i + 1) begin
+                        if (rec_seq[i] == 2'd1) seen_rd = 1'b1;
+                        if (rec_seq[i] == 2'd2 && seen_rd) wr_after_rd = 1'b1;
+                    end
+                    check("writes and reads issued", d_wr > 0 && d_rd > 0);
+                    check("writes the whole window before the first read", !wr_after_rd && d_wr >= MEM_WORDS);
                 end
                 default: begin
                     check("no reads", d_rd == 0);
@@ -838,6 +879,52 @@ module avalon_memory_mapped_traffic_generator_tb;
         end
     endtask
 
+    // Memory test for two passes. exp_err: 0 none, -1 some, else exactly that many.
+    task automatic memory_test(input string what, input [7:0] bc, input integer lat, input integer pct,
+                               input integer gap, input integer fbit, input integer falias,
+                               input integer fbeat, input integer exp_err);
+        integer v0, c0, g, bad;
+        begin
+            cur_tag = $sformatf("T11 memory test, %s, bc=%0d latency=%0d wait=%0d%% gap=%0d%%", what, bc, lat, pct, gap);
+            mem_fill();
+            wait_pct = pct; rd_lat = lat; gap_pct = gap;
+            fault_bit = fbit; fault_alias = falias; fault_beat = fbeat;
+            v0 = viol_total();
+            c0 = cnt_rd_cmds;
+            gen_start(TXN_MEMORY, bc);
+            repeat (3) @(posedge avalon_clk);
+            check("a new run clears the test counters", avalon_sts_test_beats === 0 && avalon_sts_test_errors === 0 &&
+                                                         avalon_sts_test_passes === 0);
+            // pass 0: the window is written before the first read command
+            g = 0; while (cnt_rd_cmds == c0 && g < 100000) begin @(posedge avalon_clk); g++; end
+            if (falias == 0) begin
+                bad = 0;
+                for (int w = 0; w < MEM_WORDS; w++) if (mem[w] !== test_word(w, 1'b0)) bad++;
+                check($sformatf("pass 0 wrote every word's pattern before reading (%0d words wrong)", bad), bad == 0);
+            end
+            // pass 1: inverted data
+            g = 0; while (avalon_sts_test_passes < 1 && g < 200000) begin @(posedge avalon_clk); g++; end
+            check($sformatf("pass 0 read back %0d beats", avalon_sts_test_beats), avalon_sts_test_beats == MEM_WORDS);
+            c0 = cnt_rd_cmds;
+            g = 0; while (cnt_rd_cmds == c0 && g < 100000) begin @(posedge avalon_clk); g++; end
+            if (falias == 0) begin
+                bad = 0;
+                for (int w = 0; w < MEM_WORDS; w++) if (mem[w] !== test_word(w, 1'b1)) bad++;
+                check($sformatf("pass 1 wrote the inverted patterns (%0d words wrong)", bad), bad == 0);
+            end
+            g = 0; while (avalon_sts_test_passes < 2 && g < 200000) begin @(posedge avalon_clk); g++; end
+            check($sformatf("two passes, %0d beats compared", avalon_sts_test_beats),
+                  avalon_sts_test_passes == 2 && avalon_sts_test_beats == 2 * MEM_WORDS);
+            if (exp_err < 0) check($sformatf("errors reported (%0d)", avalon_sts_test_errors), avalon_sts_test_errors > 0);
+            else check($sformatf("%0d errors reported, expected %0d", avalon_sts_test_errors, exp_err),
+                       avalon_sts_test_errors == exp_err);
+            gen_stop();
+            check("protocol", viol_total() == v0);
+            fault_bit = -1; fault_alias = 0; fault_beat = -1;
+            wait_pct = 0; rd_lat = 1; gap_pct = 0;
+        end
+    endtask
+
     //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
@@ -928,8 +1015,15 @@ module avalon_memory_mapped_traffic_generator_tb;
         //-- T9: read data after write --------------------------------------------------
         read_data_test(TXN_WRITE_READ, 8'd4,   1, 0,  0);
         read_data_test(TXN_WRITE_READ, 8'd16,  3, 40, 30);
-        read_data_test(TXN_MEMORY,     8'd128, 5, 30, 30);
-        read_data_test(TXN_MEMORY,     8'd1,   2, 50, 0);
+
+        //-- T11: memory test ----------------------------------------------------------
+        memory_test("good memory",          8'd16,  3, 20, 20, -1, 0,  -1, 0);
+        memory_test("good memory",          8'd128, 5, 30, 30, -1, 0,  -1, 0);
+        memory_test("good memory",          8'd3,   2, 0,  0,  -1, 0,  -1, 0);
+        memory_test("good memory",          8'd1,   1, 40, 0,  -1, 0,  -1, 0);
+        memory_test("stuck data bit 77",    8'd16,  2, 10, 10, 77, 0,  -1, MEM_WORDS);
+        memory_test("address bit 4 aliased",8'd16,  2, 10, 10, -1, 16, -1, -1);
+        memory_test("one corrupted beat",   8'd8,   2, 0,  0,  -1, 0, 300,  1);
 
         //-- T10: cfg_burst_count changed during a burst ---------------------------------
         cur_tag = "T10 cfg_burst_count changed during a burst";
@@ -1065,7 +1159,7 @@ module avalon_memory_mapped_traffic_generator_tb;
         check("burstcount within 1..maxBurstCount", viol_bc == 0);
         check("addresses word aligned", viol_align == 0);
         check("write bursts: address and burstcount constant, no read inside", viol_wburst == 0);
-        check("write data is the beat index", viol_wdata == 0);
+        check("write data is the beat index (memory test: the address pattern)", viol_wdata == 0);
         check("no command while read beats are outstanding", viol_rburst == 0);
         check("no readdatavalid without an outstanding beat", viol_rdv == 0);
         check("read data matched the written data", viol_rdata == 0);

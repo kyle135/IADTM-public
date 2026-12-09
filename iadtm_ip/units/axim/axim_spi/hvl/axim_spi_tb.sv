@@ -41,6 +41,9 @@
 //   T20:  CS_SEL out-of-range write (value >= NUM_CS, incl. aliasing values and
 //         set upper bits): bresp=SLVERR, CS_SEL unchanged, o_spi_cs still follows
 //         the previous selection.
+//   T21:  Two CMD writes with BREADY held low: the second AW/W is not taken while the
+//         first B is pending, both B responses arrive once BREADY rises, and the
+//         second write's value is the one left in CMD.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -605,6 +608,36 @@ module axim_spi_tb;
         // ------------------------------------------------------------------
         // Summary
         // ------------------------------------------------------------------
+        // ------------------------------------------------------------------
+        // T21: Second write while the first B is pending (one write in flight)
+        // ------------------------------------------------------------------
+        $display("--- T21: Write with B pending ---");
+        begin : T21
+            integer b_count, k;
+            s_axi_bready <= 1'b0;
+            axi_write(ADDR_CMD, 32'h0000_0011, 4'hF);              // returns at BVALID
+            @(cb);
+            s_axi_awaddr  <= ADDR_CMD;
+            s_axi_wdata   <= 32'h0000_0022;
+            s_axi_wstrb   <= 4'hF;
+            s_axi_awvalid <= 1'b1;
+            s_axi_wvalid  <= 1'b1;
+            repeat (4) @(cb);
+            check_eq("T21_aw_held_off", {31'b0, cb.s_axi_awready}, 32'h0);
+            check_eq("T21_w_held_off",  {31'b0, cb.s_axi_wready},  32'h0);
+            b_count = 0;
+            s_axi_bready <= 1'b1;
+            for (k = 0; k < 20; k = k + 1) begin
+                @(cb);
+                if (cb.s_axi_bvalid) b_count = b_count + 1;        // bready is high
+                if (cb.s_axi_awready && s_axi_awvalid) s_axi_awvalid <= 1'b0;
+                if (cb.s_axi_wready  && s_axi_wvalid)  s_axi_wvalid  <= 1'b0;
+            end
+            check_eq("T21_two_resp", b_count, 32'd2);
+            axi_read(ADDR_CMD);
+            check_eq("T21_second_value", read_data, 32'h0000_0022);
+        end
+
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
         else                 $display("[TEST] FAILED");

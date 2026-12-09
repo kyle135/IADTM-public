@@ -11,7 +11,8 @@
 //   3'd2  WRITE_CONTINUOUSLY      write bursts back to back
 //   3'd3  WRITE_READ_CONTINUOUSLY alternate write burst, read burst, write burst, ...
 //                                 starting with a write
-//   3'd4  MEMORY_TEST             same traffic as 3'd3; there is no read-back compare yet
+//   3'd4  MEMORY_TEST             write the memoryTestBytes window from address 0, read it back
+//                                 comparing every beat, repeat with the data inverted
 //   3'd5..3'd7                    reserved: treated like DO_NOTHING (no traffic)
 //
 // A burst that is already running always completes. A different cfg_transaction value

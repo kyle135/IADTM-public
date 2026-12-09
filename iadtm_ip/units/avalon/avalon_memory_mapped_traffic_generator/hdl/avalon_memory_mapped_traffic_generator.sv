@@ -7,7 +7,8 @@ module avalon_memory_mapped_traffic_generator
     parameter int dataWidth     = 512,                               //
     parameter int addressWidth  =  32,                               //
     parameter int maxBurstCount = 128,                               // The DDR controller has a burst limit of 128 (this can be changed)
-    parameter int epochLimit    = 10000                              // Statistics epoch in clock_10ns cycles (10000 = 100 us at 100 MHz)
+    parameter int epochLimit    = 10000,                             // Statistics epoch in clock_10ns cycles (10000 = 100 us at 100 MHz)
+    parameter int memoryTestBytes = 1 << 20                          // MEMORY_TEST window from address 0: a multiple of dataWidth/8, at least one word
 )  (//---------------------------------------------------------------//---------------------------------------------
     //                                                               // Description(s)
     //---------------------------------------------------------------//---------------------------------------------
@@ -39,7 +40,13 @@ module avalon_memory_mapped_traffic_generator
     output wire [                     31:0] avalon_sts_reads_count,  //
     output wire [                     31:0] avalon_sts_reads_average,//
     output wire [                     31:0] avalon_sts_writes_count, //
-    output wire [                     31:0] avalon_sts_writes_average//
+    output wire [                     31:0] avalon_sts_writes_average,//
+    //---------------------------------------------------------------//---------------------------------------------
+    // Memory Test Results (cleared when a MEMORY_TEST run starts)   // Description(s)
+    //---------------------------------------------------------------//---------------------------------------------
+    output wire [                     31:0] avalon_sts_test_beats,   // Read beats compared
+    output wire [                     31:0] avalon_sts_test_errors,  // Read beats that differed from what was written
+    output wire [                     31:0] avalon_sts_test_passes   // Whole-window write-then-read passes completed
 );
 //
 
@@ -52,6 +59,9 @@ module avalon_memory_mapped_traffic_generator
     // Parameters, Type Definition, etc..                               ///////////////////////////////////////////////
     localparam int burstCountWidth = $clog2(maxBurstCount) + 1;         // Avalon-MM: n bits carry bursts of up to 2**(n-1) beats
     localparam int patternRepeat   = (dataWidth + burstCountWidth - 1) / burstCountWidth;
+    localparam int bytesPerWord    = dataWidth / 8;
+    localparam int memoryTestWords = memoryTestBytes / bytesPerWord;    // words in the MEMORY_TEST window
+    localparam int laneCount       = (dataWidth + 31) / 32;
 
     typedef enum {                                                      //
         STATE_IDLE,                                                     //
@@ -74,6 +84,19 @@ module avalon_memory_mapped_traffic_generator
     wire                                  last_beat;                    // cur_beat_count is the final beat of the burst
     wire   [patternRepeat*burstCountWidth-1:0] beat_pattern;            // Beat index repeated across the data word
     wire   [addressWidth-1:0]             base_address;                 //
+    // MEMORY_TEST: write the whole window, read it all back comparing every beat, then again with
+    // the data inverted. The data depends on the word address, so aliased addresses are caught.
+    reg                                   cur_memtest;                  // Synchronous: this burst is part of a memory test
+    wire                                  nxt_memtest;                  // cur_memtest for a burst starting now
+    reg                                   mt_phase;                     // 0 writing the window, 1 reading it back
+    reg    [addressWidth-1:0]             mt_addr;                      // Byte address of the next (or current) burst
+    reg    [31:0]                         mt_pass;                      // Passes completed; bit 0 inverts the data
+    reg    [31:0]                         mt_beats;                     // Read beats compared
+    reg    [31:0]                         mt_errors;                    // Read beats that differed
+    wire   [31:0]                         mt_word;                      // Word index of mt_addr
+    wire   [31:0]                         mt_words_left;                // Words from mt_addr to the end of the window
+    wire                                  mt_start;                     // A memory test run starts from idle
+    wire   [dataWidth-1:0]                mt_data;                      // Data of the current beat (write) or expected (read)
     //                                                                  ///////////////////////////////////////////////
 
 
@@ -85,6 +108,21 @@ module avalon_memory_mapped_traffic_generator
                                                                         burstCountWidth'(cfg_burst_count);
     assign last_beat        = (cur_beat_count == cur_burst_length - 1'b1);
     assign beat_pattern     = {patternRepeat {cur_beat_count}};
+
+    // Memory-test data for word w: 32-bit lanes w ^ (lane x $01010101), all inverted on odd passes
+    function automatic [dataWidth-1:0] test_word(input [31:0] w, input inv);
+        reg [laneCount*32-1:0] v;
+        for (int k = 0; k < laneCount; k++) v[k*32 +: 32] = w ^ (32'h0101_0101 * k) ^ {32{inv}};
+        return v[dataWidth-1:0];
+    endfunction
+
+    assign mt_word       = 32'(mt_addr) / bytesPerWord;
+    assign mt_words_left = memoryTestWords - mt_word;
+    assign mt_data       = test_word(mt_word + 32'(cur_beat_count), mt_pass[0]);
+    assign mt_start      = (cur_state == STATE_IDLE) && (nxt_state == STATE_WRITE_REQUEST) &&
+                           (cfg_transaction == TRANSACTION_MEMORY_TEST);
+    assign nxt_memtest   = (cfg_transaction == TRANSACTION_MEMORY_TEST) &&
+                           ((nxt_state == STATE_WRITE_REQUEST) || cur_memtest);
 
     always_comb case (cur_state)
         STATE_IDLE: begin : STATE_IDLE_BLOCK                                        ///////////////////////////////////
@@ -124,7 +162,7 @@ module avalon_memory_mapped_traffic_generator
             // Avalon Memory-Mapped Interface Control                            ///////////////////////////////////
             avalon_mm_burstcount  = cur_burst_length;                            // Held until the command is accepted
             avalon_mm_writedata   = {dataWidth {1'b0}};                          // We are not writing. So no..
-            avalon_mm_address     = base_address;                                // Held until the command is accepted
+            avalon_mm_address     = cur_memtest ? mt_addr : base_address;        // Held until the command is accepted
             avalon_mm_write       = FALSE;                                       //
             avalon_mm_read        = TRUE;                                        //
             avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       //
@@ -144,7 +182,7 @@ module avalon_memory_mapped_traffic_generator
             // Avalon Memory-Mapped Interface Control                            //---------------------------------
             avalon_mm_burstcount  = cur_burst_length;                            // Held for the burst; ignored while read is low
             avalon_mm_writedata   = {dataWidth {1'b0}};                          // We are not writing. So no..
-            avalon_mm_address     = base_address;                                // Held for the burst; ignored while read is low
+            avalon_mm_address     = cur_memtest ? mt_addr : base_address;        // Held for the burst; ignored while read is low
             avalon_mm_write       = FALSE;                                       //
             avalon_mm_read        = FALSE;                                       // The command was accepted; wait for the data
             avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       // Held from STATE_READ_REQUEST
@@ -175,8 +213,9 @@ module avalon_memory_mapped_traffic_generator
         STATE_WRITE_BURST: begin : STATE_WRITE_BLOCK                            ///////////////////////////////////
             // Avalon Memory-Mapped Interface Control                            //---------------------------------
             avalon_mm_burstcount  = cur_burst_length;                            // Held for every beat
-            avalon_mm_writedata   = beat_pattern[dataWidth-1:0];                 // Beat index, repeated across the word
-            avalon_mm_address     = base_address;                                // Held for every beat
+            avalon_mm_writedata   = cur_memtest ? mt_data                        // Memory test: data from the word address
+                                                : beat_pattern[dataWidth-1:0];   // Otherwise the beat index, repeated
+            avalon_mm_address     = cur_memtest ? mt_addr : base_address;        // Held for every beat
             avalon_mm_write       = TRUE;                                        //
             avalon_mm_read        = FALSE;                                       //
             avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       //
@@ -198,6 +237,10 @@ module avalon_memory_mapped_traffic_generator
             avalon_mm_byteenable    = {$bits (avalon_mm_byteenable) {1'b0}};    //
             avalon_mm_debugaccess    = 1'b0;                                            //
             // State-Machine Control                                                //---------------------------------
+            if (cur_memtest && (cfg_enable == ENABLE) && (cfg_transaction == TRANSACTION_MEMORY_TEST)) begin
+                if (mt_phase) {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY,  STATE_READ_REQUEST };
+                else          {nxt_transaction, nxt_state} = {TRANSACTION_WRITE_CONTINUOUSLY, STATE_WRITE_REQUEST};
+            end else
             casez ({cfg_enable, cfg_transaction, cur_transaction})
                 {ENABLE, TRANSACTION_DO_NOTHING,              TRANSACTION_DO_NOTHING        } : {nxt_transaction, nxt_state} = {TRANSACTION_DO_NOTHING,         STATE_IDLE         };
                 {ENABLE, TRANSACTION_READ_CONTINUOUSLY,       TRANSACTION_READ_CONTINUOUSLY } : {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY,  STATE_READ_REQUEST };
@@ -246,9 +289,50 @@ module avalon_memory_mapped_traffic_generator
         end : RESET_BLOCK
         else if (((cur_state == STATE_IDLE         ) || (cur_state == STATE_WAIT         )) &&
                  ((nxt_state == STATE_READ_REQUEST ) || (nxt_state == STATE_WRITE_REQUEST))) begin : BURST_START_BLOCK
-            cur_burst_length <= cfg_burst_length;
+            // A memory-test burst stops at the end of the window
+            cur_burst_length <= (nxt_memtest && (32'(cfg_burst_length) > mt_words_left)) ? burstCountWidth'(mt_words_left)
+                                                                                          : cfg_burst_length;
         end : BURST_START_BLOCK
     end : BURST_LENGTH_LATCH
+
+    always_ff @ (posedge avalon_clk, posedge avalon_rst) begin : MEMORY_TEST
+        if (avalon_rst == TRUE) begin
+            cur_memtest <= 1'b0;
+            mt_phase    <= 1'b0;
+            mt_addr     <= '0;
+            mt_pass     <= '0;
+            mt_beats    <= '0;
+            mt_errors   <= '0;
+        end else begin
+            if (((cur_state == STATE_IDLE) || (cur_state == STATE_WAIT)) &&
+                ((nxt_state == STATE_READ_REQUEST) || (nxt_state == STATE_WRITE_REQUEST)))
+                cur_memtest <= nxt_memtest;
+            if (cur_state == STATE_IDLE) begin
+                mt_phase <= 1'b0;
+                mt_addr  <= '0;
+                mt_pass  <= '0;
+            end else if (cur_memtest && (nxt_state == STATE_WAIT)) begin        // a memory-test burst has finished
+                if (mt_words_left <= 32'(cur_burst_length)) begin               // it reached the end of the window
+                    mt_addr  <= '0;
+                    mt_phase <= ~mt_phase;
+                    if (mt_phase) mt_pass <= mt_pass + 1'b1;
+                end else begin
+                    mt_addr  <= mt_addr + addressWidth'(32'(cur_burst_length) * bytesPerWord);
+                end
+            end
+            if (mt_start) begin
+                mt_beats  <= '0;
+                mt_errors <= '0;
+            end else if (cur_memtest && (cur_state == STATE_READ_BURST) && (avalon_mm_readdatavalid == TRUE)) begin
+                mt_beats  <= mt_beats + 1'b1;
+                if (avalon_mm_readdata != mt_data) mt_errors <= mt_errors + 1'b1;
+            end
+        end
+    end : MEMORY_TEST
+
+    assign avalon_sts_test_beats  = mt_beats;
+    assign avalon_sts_test_errors = mt_errors;
+    assign avalon_sts_test_passes = mt_pass;
 
     always_ff @ (posedge avalon_clk, posedge avalon_rst) begin : BEAT_COUNT_PROGRESS_TRACKER
         if            (avalon_rst                == TRUE                   ) begin : RESET_BLOCK
