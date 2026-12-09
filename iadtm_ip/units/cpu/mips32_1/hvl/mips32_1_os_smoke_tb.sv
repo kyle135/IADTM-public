@@ -46,10 +46,10 @@ module mips32_1_os_smoke_tb;
     logic [31:0] d_pending_addr;
     logic [31:0] d_pending_wdata;
     logic        d_have_wdata;
-    logic [1:0]  d_write_phase_ctr;
 
     integer pass_count = 0;
     integer tx_count = 0;
+    string  tx_text = "";
 
     string hex_file;
 
@@ -70,7 +70,6 @@ module mips32_1_os_smoke_tb;
         i_pending = 1'b0;
         d_pending = 1'b0;
         d_have_wdata = 1'b0;
-        d_write_phase_ctr = 2'b00;
 
         repeat (10) @(posedge i_clk);
         i_rst_n = 1'b1;
@@ -78,11 +77,11 @@ module mips32_1_os_smoke_tb;
         repeat (30000) @(posedge i_clk);
 
         $display("\n[mips32_1_os_smoke_tb] tx_count=%0d", tx_count);
-        if (tx_count >= 3) begin
+        if (tx_text == "OS\n") begin
             $display("[mips32_1_os_smoke_tb] PASS: firmware emitted UART output");
             pass_count = pass_count + 1;
         end else begin
-            $display("[mips32_1_os_smoke_tb] FAIL: insufficient UART output");
+            $display("[mips32_1_os_smoke_tb] FAIL: UART output was not \"OS\\n\" (%0d bytes)", tx_count);
         end
 
         if (dmem[0] == 32'h5A5A5A5A) begin
@@ -114,13 +113,12 @@ module mips32_1_os_smoke_tb;
     end
 
     always_ff @(posedge i_clk) begin
-        // AHB write data is driven by DUT in S_DATA, two cycles after address phase.
+        // AHB: write data is valid in the data phase, the cycle after the address phase.
+        // (Until 2026-12-09 this sampled one cycle later, after the core had dropped
+        // HWDATA, so every write stored 0: VER-041.)
         if (d_pending && d_pending_write && !d_have_wdata) begin
-            d_write_phase_ctr <= d_write_phase_ctr + 2'b01;
-            if (d_write_phase_ctr == 2'd1) begin
-                d_pending_wdata <= d_HWDATA;
-                d_have_wdata <= 1'b1;
-            end
+            d_pending_wdata <= d_HWDATA;
+            d_have_wdata <= 1'b1;
         end
 
         if (d_pending && ((!d_pending_write) || d_have_wdata)) begin
@@ -128,6 +126,7 @@ module mips32_1_os_smoke_tb;
                 if (d_pending_addr == UART_DATA_PADDR) begin
                     $write("%c", d_pending_wdata[7:0]);
                     tx_count <= tx_count + 1;
+                    tx_text = {tx_text, string'(d_pending_wdata[7:0])};
                 end else begin
                     dmem[d_pending_addr >> 2] <= d_pending_wdata;
                 end
@@ -139,7 +138,6 @@ module mips32_1_os_smoke_tb;
             end
             d_pending <= 1'b0;
             d_have_wdata <= 1'b0;
-            d_write_phase_ctr <= 2'b00;
         end
 
         if (d_HSEL && d_HTRANS[1]) begin
@@ -147,7 +145,6 @@ module mips32_1_os_smoke_tb;
             d_pending_write <= d_HWRITE;
             d_pending       <= 1'b1;
             d_have_wdata    <= 1'b0;
-            d_write_phase_ctr <= 2'b00;
         end
     end
 
