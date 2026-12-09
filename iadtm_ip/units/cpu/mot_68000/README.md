@@ -97,8 +97,9 @@ is the history of how each piece landed; this section is the to-do list.
   [Cycle Timing (Gate 13)](#cycle-timing-gate-13): the instruction's destination can't be
   fetched early enough for a register-indirect jump or a pulled return address. Exception, interrupt, STOP and RESET
   windows are governed by the table but have no cases in the cycle regression yet.
-- **Open from the Neo Geo (`FEAT-038`):** against MAME, `tst.w d16(sp)` followed by a taken
-  `bne.s` takes 4 clocks too many.
+- **Neo Geo (`FEAT-038`):** the slow `tst.w d16(sp)` / taken `bne.s` loop came from a masked
+  interrupt deferring every instruction boundary, fixed 2026-12-09 (rev 1.30); the MAME
+  comparison that found it has not been rerun.
 - **Gates 14-18** are tracked together as `FEAT-054`.
 - **Gate 14:** prefetch-queue fidelity.
 - **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
@@ -909,7 +910,7 @@ order they should be tackled.
 | Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
-| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,606 cases. | Seven cases exceed the table by 1-3 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for exceptions, interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,599 of 1,606 cases equal the datasheet exactly; the other seven are pinned to their measured excess. |
+| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,618 cases, 12 of them with a masked interrupt pending. | Seven cases exceed the table by 1-3 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for exceptions, interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,611 of 1,618 cases equal the datasheet exactly; the other seven are pinned to their measured excess. |
 
 ### Staged Design Gates
 
@@ -1506,7 +1507,7 @@ hold time. Success criteria: a per-instruction cycle-count table, checked
 against the datasheet, matches simulation for every implemented opcode across
 every addressing mode it supports. **Complete, with seven documented exceptions**:
 `hdl/mot_68000_cycle_table.sv` is the table, `sw/cycle_table.py` the independent
-datasheet model, and `make gate13` (`sw/timing_regression.py`) runs 1,606 cases
+datasheet model, and `make gate13` (`sw/timing_regression.py`) runs 1,618 cases
 on the program bench; 1,599 equal the datasheet exactly and the seven others
 (`sw/timing_known.txt`) are pinned to their measured excess of 1-3 clocks. See
 [Cycle Timing (Gate 13)](#cycle-timing-gate-13).
@@ -1805,15 +1806,16 @@ next state:
   work and delivered at its boundary, gated by the governor.
 
 **Measuring.** `sw/timing_regression.py` (`make gate13`) builds batches of cases from
-`sw/cycle_table.py` (1,606: MOVE with every source and destination, the ALU family, the
+`sw/cycle_table.py` (1,618: MOVE with every source and destination, the ALU family, the
 immediates, single-operand instructions, shifts, bit operations, control flow, MOVEM,
-extended-precision and BCD, CHK, MOVE to SR, MOVEP, MULx/DIVx with edge-case operands),
+extended-precision and BCD, CHK, MOVE to SR, MOVEP, MULx/DIVx with edge-case operands, and
+12 of these again with a masked level-3 interrupt pending, which must cost no time),
 four back-to-back copies of each, and runs them on the program bench, which logs every
 instruction's retire (`+COMMITS`); a case's time is the gap from the third copy to the
 fourth. Branches and jumps land past a run of NOPs so that the destination really has to be
 fetched. `sw/timing_known.txt` pins the exceptions.
 
-**Results.** 1,599 of 1,606 cases equal the datasheet exactly. The seven exceptions exceed it
+**Results.** 1,611 of 1,618 cases equal the datasheet exactly. The seven exceptions exceed it
 by 1-3 clocks:
 
 | Case | Datasheet | Measured | Why |
@@ -1924,6 +1926,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.30 | 2026-12-09 | _pending_ | **A masked interrupt no longer slows every instruction (`FEAT-038`).** Any interrupt request deferred the instruction-boundary decision a cycle, so while a request the mask held off was pending each instruction ran several clocks long: a `tst.w d16(sp)` / taken `bne.s` loop took 31 clocks instead of 22 under the Neo Geo's pending level-3 reset interrupt (the timing `FEAT-038` measured against MAME). The boundary now waits only when an interrupt could be taken: an NMI, a level above the current mask, or one above the mask the boundary cycle's SR write sets (`w_int_could_take`, replacing `w_int_request`). Gate 13 gains 12 cases with a masked level-3 request pending (1,618 cases: 1,611 exact, the seven known); against the old logic 9 of them fail. `make regression` passes (sw 21/21, `gate12`, `gate13`, `ce_check`, `verilator_all`), and `consoles/ng` and `consoles/md` `verilator_all` pass; Verilator 5.052 with the `verilator#8346` patch. Gate 11 synthesis not rerun. | `FEAT-038` (68000 part) |
 | 1.29 | 2026-12-07 | `e6fd39f1` | **`gate11_ml505` passes the ISE licence (`BUG-081` closed).** `GATE11_ISE` set only `XILINX`, so MAP stopped for want of a licence in a shell without `XILINXD_LICENSE_FILE`; it now adds `LM_LICENSE_FILE` from `tools.mk`'s `XILINX_ISE_LICENSE`, as `XILINX_ISE_ENV` does. `make gate11_ml505` with `XILINXD_LICENSE_FILE` unset: 30 ns met at 29.901 ns, 0 timing errors (as rev 1.28). | `BUG-081` |
 | 1.28 | 2026-12-07 | `0285ea04` | **`ea_ext` rewritten without early returns (`BUG-080` closed).** XST inferred six 3-bit latches from the `_sv2v_jump` flags sv2v makes of the early `return`s; the function now builds one result and returns it once (same logic). XST infers no latches. `make regression` passes (sw 21/21 with mcl68, `gate12`, `gate13`, `ce_check`, `verilator_all`), and `questa_all` passes. `make gate11`: lint clean, sv2v regression 21/21, OSU018 39,020 cells (2,359 flops), 1.44 mm², setup +8.6 ns, hold +0.05 ns, gate-level regression 20/20; ML505 11,278 LUTs, 2,253 slice registers, 3,706 slices, 30 ns met at 29.901 ns, 0 timing errors (`XILINXD_LICENSE_FILE` still set by hand, `BUG-081`). | `BUG-080` |
 | 1.27 | 2026-12-07 | `eef7451e` | **Gate 11 flows re-run after Gate 13 and the clock enable (`VER-049` closed).** `make gate11`: lint clean, sv2v regression 21/21, OSU018 39,353 cells (2,359 flops), 1.45 mm², setup +8.5 ns, hold +0.05 ns, gate-level regression 20/20; ML505 (ISE 14.7) 11,282 LUTs, 2,251 registers, 30 ns met at 29.973 ns. XST's six `ea_ext` latches recorded as `BUG-080`. The ISE steps needed `XILINXD_LICENSE_FILE` set by hand (`BUG-081`). | `VER-049` |

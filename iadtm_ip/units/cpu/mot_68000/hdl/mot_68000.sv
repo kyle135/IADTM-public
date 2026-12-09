@@ -500,7 +500,7 @@ module mot_68000
     logic        r_nmi_pending;                 // Level-7 transition not yet serviced
     logic [ 2:0] w_int_level;                   // Level to acknowledge
     logic        w_int_pending;                 // An interrupt should be taken now
-    logic        w_int_request;                 // Any interrupt request is present
+    logic        w_int_could_take;              // An interrupt request could be taken at this boundary
     logic        w_boundary;                    // An instruction (or stack op) just finished
     logic        w_trace_arm_now;               // That instruction began with T=1
     logic        w_boundary_defer;              // Settle state for a cycle before deciding
@@ -765,8 +765,15 @@ module mot_68000
     // cycle is still writing the finished instruction's results (SR, SP, PC), so the
     // decision is deferred one cycle (r_boundary_hold) whenever one could apply and
     // is made against the settled state -- e.g. an interrupt unmasked by the MOVE to
-    // SR or RTE that just finished, or an SSP the instruction just changed. With no
-    // trace armed and no interrupt request present, timing is unchanged.
+    // SR or RTE that just finished, or an SSP the instruction just changed. An
+    // interrupt could apply when it is an NMI, when its level is above the current
+    // mask, or when the SR this cycle writes has a mask it is above (w_int_could_take).
+    // A request the mask holds off defers nothing: with no trace armed and no
+    // interrupt that could be taken, timing is unchanged, as on the 68000, where a
+    // masked request costs no time. (Until 2026-12-09 any request deferred the
+    // boundary, which made each instruction several clocks slower while a masked
+    // interrupt was pending: on the Neo Geo, a 22-clock tst.w d16(sp) / bne.s loop
+    // took 31 clocks under the pending level-3 reset interrupt.)
     // A stack op whose completion starts another one (CHK trapping on the operand it
     // just read) is not a boundary either; the exception entry that follows ends it.
     // A sequenced instruction (MOVE with a memory operand) ends when its last bus
@@ -783,7 +790,7 @@ module mot_68000
                             : (w_stack_done && !w_stack_start) ? r_stack_trace
                             : w_xs_done                        ? r_xs_trace : 1'b0;
     assign w_next_pc_odd    = w_next_fetch_pc[0];
-    assign w_boundary_defer = w_trace_arm_now || w_int_request || w_next_pc_odd;
+    assign w_boundary_defer = w_trace_arm_now || w_int_could_take || w_next_pc_odd;
     assign w_take_adr_err   = r_boundary_hold && r_win_ok && r_pc_odd;
     assign w_take_trace     = r_boundary_hold && r_win_ok && r_trace_armed && !r_pc_odd;
     assign w_take_int       = (r_boundary_hold && r_win_ok && !r_trace_armed && !r_pc_odd && w_int_pending) ||
@@ -828,7 +835,8 @@ module mot_68000
     // taken whenever it exceeds the mask).
     assign w_int_level   = r_nmi_pending ? 3'd7 : r_ipl_level;
     assign w_int_pending = (r_ipl_level > w_sr_ipl_mask) || r_nmi_pending;
-    assign w_int_request = (r_ipl_level != 3'd0) || r_nmi_pending;
+    assign w_int_could_take = r_nmi_pending || (r_ipl_level > w_sr_ipl_mask) ||
+                              (w_sr_load && (r_ipl_level > w_sr_wdat[10:8]));
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : INTERRUPT_INPUT
         if (!i_rst_n) begin

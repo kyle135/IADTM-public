@@ -92,6 +92,7 @@ def sr_source(kind: str, value: str = "$2700") -> tuple[list[str], str, str]:
 
 MARK_ADR = "$F00010"
 SETUP_COMMON = [
+    "move.w #0,(IRQ0_LEVEL).l",          # cancel any request a masked-interrupt case left armed
     "lea (SCRATCH+$200).l,a0", "lea (SCRATCH+$400).l,a1", "lea (SCRATCH+$600).l,a2",
     "lea (SCRATCH+$800).l,a3", "lea (SCRATCH+$A00).l,a4",
     "moveq #0,d4", "moveq #5,d1", "moveq #7,d2", "moveq #3,d3",
@@ -442,7 +443,24 @@ def cases_muldiv() -> list[Case]:
     return out
 
 
+# The same instructions with a level-3 interrupt requested and held off by mask 7: a
+# request the mask holds off must cost no time (until 2026-12-09 it deferred every
+# instruction boundary, which made each instruction several clocks slower).
+# (Armed before the case's own setup: the SR write clears the condition codes it sets.)
+MASKED_IRQ_SETUP = ["move.w #$2700,sr", "move.w #0,(IRQ0_DELAY).l", "move.w #3,(IRQ0_LEVEL).l"]
+MASKED_IRQ_NAMES = ["nop", "moveq", "move.l Dn,Dn", "move.w Dn,(An)+", "add.w (An),Dn", "tst.w d16(An)",
+                    "lea d16(An)", "bra.s", "bcc.s taken", "bcc.s not taken", "dbcc loop", "bsr.s + rts"]
+
+
+def cases_masked_irq(base: list[Case]) -> list[Case]:
+    by_name = {c.name: c for c in base}
+    return [Case(f"{n}, masked interrupt pending", by_name[n].body, by_name[n].clocks,
+                 setup=MASKED_IRQ_SETUP + by_name[n].setup, exact=by_name[n].exact, pcd=by_name[n].pcd)
+            for n in MASKED_IRQ_NAMES]
+
+
 def all_cases() -> list[Case]:
-    return (cases_move() + cases_alu() + cases_immediate() + cases_single() + cases_shift() +
+    base = (cases_move() + cases_alu() + cases_immediate() + cases_single() + cases_shift() +
             cases_bit() + cases_control() + cases_movem() + cases_multi() + cases_misc() +
             cases_muldiv())
+    return base + cases_masked_irq(base)

@@ -163,10 +163,16 @@ sample.
 frames (byte for byte in MAME's colours) and the sound (lined up and gain-fitted).
 
 **Status.** 16 of the 18 examples match. `09-horizontal-sync` (its per-line wobble is 6 lines
-out of phase) and `16-sound-music` (FM notes drift up to 1 ms) fail on CPU timing measured by
-the comparison: `mot_68000` takes 4 clocks too many over `tst.w d16(sp)` and a taken `bne.s`,
-and `zil_z80` at `ng`'s clock enable 2 T-states too many per instruction. Both are to be fixed
-in their units. No commercial title has been tried.
+out of phase) and `16-sound-music` (FM notes drift up to 1 ms) failed on CPU timing:
+- `mot_68000`: a pending interrupt held off by the mask deferred every instruction boundary,
+  so instructions ran long while the reset interrupt (level 3) was pending; a `tst.w d16(sp)` /
+  taken `bne.s` loop took 31 clocks instead of 22. Fixed in `mot_68000` rev 1.30 (2026-12-09);
+  `mame_check` has not been rerun since.
+- `zil_z80`: its T-states do not follow the Z80 User Manual at any clock enable (an opcode
+  fetch takes 6 T-states instead of 4, data reads and writes 2 instead of 3, and internal
+  cycles are missing). To be fixed in the unit.
+
+No commercial title has been tried.
 
 **Closes when** all examples run, frames and audio match MAME over a fixed input script, and
 every commercial title tested is recorded with its known failures.
