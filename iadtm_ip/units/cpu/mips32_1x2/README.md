@@ -112,7 +112,7 @@ The programmer's model is summarized in [§2](#2-programmers-model), the microar
 map, boot phases, exception/TLB-refill flows, FPGA bring-up, SMP, long-term goals) lives in
 [§10](#10-bring-up--integration-plan).
 
-**Last verification result (2026-12-07, Verilator 5.052):** core-level UVM 1,522 commits and 451 writebacks with `UVM_ERROR` 0 (`mips32_1` rev 7.32); dual-core wrapper smoke 12/12 (booting through port B), AHB decoder 10/10, data-arbiter repro pass and LL/SC invalidation 5/5 (all four `make verilator_all` benches pass with that run). Interrupt delivery is checked by the CP0 interrupt bench in `mips32_1/coprocessor_0`, not by a bench of this complex.
+**Last verification result (2026-12-07, Verilator 5.052):** core-level UVM 1,522 commits and 451 writebacks with `UVM_ERROR` 0 (`mips32_1` rev 7.32); dual-core wrapper smoke 12/12 (booting through port B), AHB decoder 10/10, data-arbiter repro pass and LL/SC invalidation 5/5 (all four `make verilator_all` benches pass with that run). Interrupt delivery through the complex: `mips32_1x2_irq_tb` 18/18 (2026-12-09): each `hw_irq` line reaches both cores with the matching `Cause.IP` bit, and a core held in reset takes nothing.
 
 The following table summarizes the implementation maturity of the major architectural subsystems within the current RTL revision. The current multicore/SMP support level is summarized below.
 
@@ -836,6 +836,7 @@ data-phase response ownership while DDR inserts a wait state.
 | `hvl/mips32_1x2_tb.sv` | **Complete** | Directed dual-core reset/fetch/wait-state smoke. Boots from `hvl/mips32_1x2_tb_boot.hex`, which jumps to kseg0 so the cores fetch on `i_*`. |
 | `hvl/ahb_decoder_tb.sv` | **Complete** | Directed boot-ROM/peripheral/DDR/unmapped decode and wait-state response test. |
 | `hvl/data_arbiter_repro_tb.sv` | **Complete** | Two real `data_memory` masters contending through the shared registered arbiter. |
+| `hvl/mips32_1x2_irq_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_irq_boot.S` from the boot ROM, enable `hw_irq[5:0]` and log each interrupt's Cause on the peripheral port. Each line alone reaches both cores with only its `Cause.IP` bit set and ExcCode 0; nothing more is taken once the lines are masked; with `core_enable` = 01, core 1 takes nothing (`make verilator_irq`, 18 checks; fails with core 1's lines tied low or the lines reversed). |
 | `hvl/ll_sc_invalidation_tb.sv` | **Complete** | A remote store clears the LL reservation; the failed SC reports failure and makes no AHB store. |
 
 ### 8.2 Test Cases / Workloads
@@ -1395,7 +1396,6 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 | ID | Item |
 | -- | ---- |
-| `VER-046` | No bench drives `hw_irq`: interrupt delivery through the complex is untested |
 | `HW-036` | No synthesis numbers for the complex (OI-D2, below) |
 
 ### MEDIUM — Synthesis not yet characterized
@@ -1464,6 +1464,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 0.9 | 2026-12-09 | _pending_ | **Closed `VER-046`: a bench drives `hw_irq` through the complex.** New `hvl/mips32_1x2_irq_tb.sv` (`make verilator_irq`, added to `verilator_all`) and its boot program `hvl/mips32_1x2_irq_boot.S` (assembled with `llvm-mc -triple=mipsel`; `hvl/mips32_1x2_irq_boot.hex`). Both cores enable IM7..IM2, and the handler logs Cause to a per-core area on the peripheral port (`0x1000_0000 + 0x100 * CPUNum`, from EBase) and masks the lines it saw. Each of `hw_irq[0]`..`[5]` alone reaches both cores with only `Cause.IP2`..`IP7` set and ExcCode 0; nothing more is taken once every line is masked; with core 1 held in reset, core 0 takes `hw_irq[2]` and core 1 nothing. 18 of 18 (Verilator 5.052); copies with core 1's lines tied low or the six lines reversed fail. `make verilator_all` (all five benches) passes. No RTL change. | `VER-046` |
 | 0.8 | 2026-12-08 | _pending_ | **`mips32_1x2_tb` T5 follows `ahb_arbiter`'s input stages (`VER-063`).** The reworked arbiter accepts an idle master's transfer at once and holds it in a pending register, so a core waiting for the instruction bus no longer keeps its request on its own port, and T5 stopped as soon as both cores were serviced, before seeing both request in one cycle ("no simultaneous requests observed"; it passed against the arbiter before `d0350930`). T5 now also counts a cycle with both cores' transfers outstanding in `u_i_arb` (`r_acc`) and watches until it has seen contention and service for both. `make verilator_all` (all four benches) and `make questa_all` pass. | — |
 | 0.7 | 2026-12-07 | `454ebf3a` | **Closed `VER-050`: the boot ROM's port B is simulated.** `make verilator_all` (Verilator 5.052, `6b565d2e`): the wrapper bench boots its jump-to-kseg0 image through port B, 12 PASS; AHB decoder 10 PASS; data-arbiter repro passes; LL/SC 5 of 5. `IADTM_1000` `make check` elaborates with the new port. | `VER-050` |
 | 0.6 | 2026-12-07 | `9517075a` | **`BUG-072`: instruction fetches in the boot ROM window are served inside the complex.** `boot_rom_ahb` gains a read-only port B on the same array (`B_HSEL`, `B_HTRANS`, `B_HADDR`, `B_HRDATA`; no wait states). Between the instruction arbiter and the I-cache, a fetch in `0x1FC0_0000`–`0x1FC0_FFFF` goes to port B instead of the I-cache, with a data-phase select captured on HREADY as the data decoder does; everything else goes through the I-cache to `i_*` as before. The reset fetch at `0xBFC0_0000` no longer depends on the system answering it on `i_*` (in `IADTM_1000` it went to `ddr_arb`). `mips32_1x2_tb` boots from a new three-word image (`hvl/mips32_1x2_tb_boot.hex`: jump to kseg0) so its `i_*` checks still see fetches. Not yet simulated (`VER-050`). | BUG-072 |
