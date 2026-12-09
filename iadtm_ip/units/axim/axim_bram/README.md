@@ -332,7 +332,7 @@ not assume any particular initial value.
 | **T12** | AR one clock before the AW/W handshake: read returns the old word |
 | **T13** | Same-clock collision with `wstrb = 4'b0001`: read returns the old word; a later read returns the merged word |
 | **T14** | Concurrent read of a different word is unaffected by the write |
-| **T15** | Two writes with `BREADY` held low: the second AW/W waits for the first B, and both responses arrive (added 2026-12-07, `BUG-076`; passes) |
+| **T15** | Two writes with `BREADY` held low: the second AW/W waits for the first B (`AWREADY` and `WREADY` low on every clock while it is pending), and both responses arrive (added 2026-12-07, `BUG-076`; passes; fails against a copy with the bug put back, 2026-12-09) |
 
 ### 7.3 How to Run
 

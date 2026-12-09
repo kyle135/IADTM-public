@@ -92,7 +92,7 @@ module axim_bram_tb;
     //-----------------------------------------------------------------------------------
     integer pass_count = 0;
     integer fail_count = 0;
-    integer t15_i, t15_b;
+    integer t15_i, t15_b, aw_seen, w_seen;
 
     //-----------------------------------------------------------------------------------
     // Burst-test scratch buffers
@@ -426,7 +426,7 @@ module axim_bram_tb;
 
         // ------------------------------------------------------------------
         // T15: Second write while the first B is pending (BREADY held low): the
-        //      second AW/W waits, both responses arrive, the second value lands.
+        //      second AW/W waits (AWREADY and WREADY low on every clock), both responses arrive, the second value lands.
         // ------------------------------------------------------------------
         $display("--- T15: Write with B pending ---");
         s_axi_bready <= 1'b0;
@@ -437,8 +437,14 @@ module axim_bram_tb;
         s_axi_wstrb   <= 4'b1111;
         s_axi_awvalid <= 1'b1;
         s_axi_wvalid  <= 1'b1;
-        repeat (4) @(cb);
-        check_eq("T15_aw_held_off", {31'b0, cb.s_axi_awready}, 32'h0);
+        aw_seen = 0; w_seen = 0;                                   // every clock of the hold-off window
+        repeat (6) begin
+            @(cb);
+            if (cb.s_axi_awready) aw_seen = aw_seen + 1;
+            if (cb.s_axi_wready)  w_seen  = w_seen + 1;
+        end
+        check_eq("T15_aw_held_off", aw_seen, 32'h0);
+        check_eq("T15_w_held_off",  w_seen,  32'h0);
         t15_b = 0;
         s_axi_bready <= 1'b1;
         for (t15_i = 0; t15_i < 20; t15_i = t15_i + 1) begin

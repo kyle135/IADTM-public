@@ -309,7 +309,7 @@ the values shown in [§5](#5-register-map). When `SYNC_INPUT = 1` the two-stage
 | **T10** | Write to `INPUT_STATUS` (`0x08`, mapped RO); verify `bresp = OKAY` and that `OUTPUT_DATA` is unchanged |
 | **T11** | Partial-strobe write to `OUTPUT_ENABLE` (`wstrb = 4'b0001`); verify only byte 0 changes |
 | **T12** | Second DUT instanced with `SYNC_INPUT = 0`; drive its `i_gpio_in`, read `INPUT_STATUS` with no synchronizer settling delay, verify read-back matches in the same cycle the AR handshake completes |
-| **T13** | Two writes with `BREADY` held low: the second AW/W waits for the first B, and both responses arrive |
+| **T13** | Two writes with `BREADY` held low: the second AW/W waits for the first B (`AWREADY` and `WREADY` low on every clock while it is pending), and both responses arrive. Against a copy with `BUG-076` put back it fails (2026-12-09) |
 | **T14** | `OUTPUT_DATA` bits above `N` read as zero |
 
 ### 7.3 How to Run
