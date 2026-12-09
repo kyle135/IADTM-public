@@ -58,7 +58,6 @@ text is in [`LICENSE`](LICENSE). Source files carry
 without a notice of its own is under the same licence. (Until 2026-12-08 the headers said
 Creative Commons Attribution 4.0.)
 
-Third-party code keeps its own licence: `iadtm_ip/units/cpu/aor3000` (BSD; see its
-`LICENSE`), the `mcl68` and `vasm` tools and the NCSU 68000 assembler/simulator notes under
+Third-party code keeps its own licence: the `mcl68` and `vasm` tools and the NCSU 68000 assembler/simulator notes under
 `iadtm_ip/units/cpu/mot_68000/sw`, and the UVM library under
 `iadtm_ip/doc/Languages/UVM` (Apache 2.0).

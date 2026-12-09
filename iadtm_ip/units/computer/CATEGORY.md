@@ -14,4 +14,4 @@ pull these sources in by path.
 
 | System | CPU cores | Maturity | Board image | Open issues |
 | --- | --- | --- | --- | --- |
-| [SGI IRIS 4D/340](sgi_iris_4d340/README.md) | `mips32_1x4` or `aor3000` (to be decided) | No RTL; a Python reference model runs the CPU PROM through its power-on diagnostics | None | `FEAT-045` |
+| [SGI IRIS 4D/340](sgi_iris_4d340/README.md) | `mips32_1x4` with an R3000 mode (to be scoped; `aor3000`, the other candidate, was removed 2026-12-08) | No RTL; a Python reference model runs the CPU PROM through its power-on diagnostics | None | `FEAT-045` |

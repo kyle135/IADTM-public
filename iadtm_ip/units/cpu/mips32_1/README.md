@@ -1474,7 +1474,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `VER-041` | `make verilator_os_smoke` fails: the smoke program's write to the DDR probe never lands |
-| `FEAT-051` | Steps 2-7 of the 4KEc map and the R3000A mode |
+| `FEAT-051` | Steps 2-5 of the 4KEc map (steps 1, 6 and 7 are done) |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
 The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.

@@ -25,18 +25,20 @@ boards and an IO3 I/O board on the SGI sync bus and VME.
 
 The PROM and IRIX expect a big-endian R3000 with an R3010 FPU.
 
-| Need | `mips32_1x4` today | [`aor3000`](../../cpu/aor3000/README.md) today |
+| Need | `mips32_1x4` today | `mips32_1`'s [R3000A mode](../../cpu/mips32_1/README.md#67-r3000a-mode) today |
 | --- | --- | --- |
 | Big-endian | Little-endian (`data_memory`, Config.BE = 0) | Little-endian |
 | R3000 exception model (KU/IE stack, `RFE`) | MIPS32 Release 1 (EXL/ERL, `ERET`) | Yes |
-| 64-entry R3000 TLB, Context | 16 MIPS32 EntryLo0/1 pairs | Yes (`TLB_ENABLE = 1`, upstream default) |
-| Cache isolate and swap (Status.IsC/SwC) | No | IsC yes; SwC to check |
-| R3000 PRId | `0x0049_0101` | To check |
-| R3010 FPU, double precision | Single precision `coprocessor_1` | No FPU (COP1 not implemented) |
-| Four cores | Yes, with IPIs and run control | Single core |
+| 64-entry R3000 TLB, Context | 16 MIPS32 EntryLo0/1 pairs | No TLB (fixed map, as the PS1 needs) |
+| Cache isolate and swap (Status.IsC/SwC) | No | IsC yes; SwC no |
+| R3000 PRId | `0x0049_0101` | `R3000A_PRID` parameter (default `0x0000_0230`) |
+| R3010 FPU, double precision | Single precision `coprocessor_1` | No FPU (the mode needs `FPU_ENABLE = 0`) |
+| Four cores | Yes, with IPIs and run control | `mips32_1x4` wraps the default build only |
 
-Choosing between extending `mips32_1` with an R3000 mode and building a four-core
-complex from `aor3000` is the first design decision.
+The R3000A mode (`FEAT-051`, built for the PS1) is a start on the R3000 path; how far to
+take it (TLB, R3010, big-endian, four cores) is the first design decision. The other
+candidate, the vendored `aor3000` core, was removed on 2026-12-08 when the PS1 moved to
+`mips32_1`; it is in git history up to commit `04bad81a`.
 
 ### System board
 
@@ -156,9 +158,9 @@ Depends on: Gate 1.
 
 Goal: choose the CPU core and confirm the system fits the EP4CGX150.
 
-- [ ] Compare extending `mips32_1` with an R3000 mode against a four-core complex
-      built from `aor3000`: work for Gates 4-7, coherence, and the existing benches
-      each keeps.
+- [ ] Scope the R3000 work in `mips32_1` beyond its R3000A mode (TLB, R3010,
+      big-endian, four cores), against restoring `aor3000` from git history: work for
+      Gates 4-7, coherence, and the existing benches each keeps.
 - [ ] Estimate logic elements and M9K blocks for four cores with R3010 FPUs, the IO3
       devices and the sync bus against the GX150's 149,760 LEs (today's image uses
       113,892).

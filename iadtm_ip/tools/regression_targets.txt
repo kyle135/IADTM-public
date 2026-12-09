@@ -7,7 +7,6 @@
 # timing and lint-only targets stay out (huc_6280 gate10 is synthesis and STA).
 
 # CPU gates, smokes and software-image regressions
-iadtm_ip/units/cpu/aor3000                  verilator_avalon_smoke
 iadtm_ip/units/cpu/huc_6280                 gate1
 iadtm_ip/units/cpu/huc_6280                 gate2
 iadtm_ip/units/cpu/huc_6280                 gate3
@@ -128,7 +127,6 @@ skip iadtm_ip/units/memory                         category Makefile with no ben
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes         benches are the nes_*_check targets above
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms         bench is verilator_check_all above
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150 benches are hvl_check and the other targets above
-skip iadtm_ip/units/cpu/aor3000                    bench is verilator_avalon_smoke above
 skip iadtm_ip/units/cpu/huc_6280                   benches are the gate targets above
 skip iadtm_ip/units/cpu/sony_spc700                bench is check above
 skip iadtm_ip/units/consoles/ps1                   bench is sim above

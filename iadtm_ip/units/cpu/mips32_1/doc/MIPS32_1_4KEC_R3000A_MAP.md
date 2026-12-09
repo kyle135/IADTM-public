@@ -3,7 +3,7 @@
 This is the plan for bringing `mips32_1` into line with a real MIPS part. It has two layers:
 
 1. **Baseline: MIPS32 4KEc (Release 2).** `mips32_1` becomes a 4KEc-compatible core in its default build.
-2. **R3000A mode.** One parameter turns the same core into an R3000A for the PlayStation, in place of the vendored `cpu/aor3000`.
+2. **R3000A mode.** One parameter turns the same core into an R3000A for the PlayStation, in place of the vendored `cpu/aor3000` (removed 2026-12-08).
 
 Each row below lists what `mips32_1` does today, what the target does, and the proposed action:
 
@@ -216,7 +216,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
 | 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |
 | 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
-| 7 | PS1 on `mips32_1`; delete `cpu/aor3000` | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
+| 7 | PS1 on `mips32_1`; delete `cpu/aor3000`. **Done 2026-12-08: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42, ZedBoard bitstream timed (not yet run on the board); `cpu/aor3000` deleted (in git history up to `04bad81a`)** | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 

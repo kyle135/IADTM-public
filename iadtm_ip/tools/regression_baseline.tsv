@@ -123,7 +123,6 @@ PASS	sim	iadtm_ip/units/consoles/ps1	46	PASS: system_trace: 44/44 programs match
 PASS	verilator_all	iadtm_ip/units/consoles/sms	7	PASS: ROM fetch observed and video outputs toggled.
 PASS	check	iadtm_ip/units/consoles/snes	18	snes_ppu_sys_tb: 43 PASS, 0 FAIL
 PASS	verilator_all	iadtm_ip/units/consoles/tg16	62	[PASS] tg16_wram_mirror_tb
-PASS	verilator_avalon_smoke	iadtm_ip/units/cpu/aor3000	0	[aor3000_avalon_smoke_tb] PASS: reset-vector Avalon fetch observed
 PASS	gate1	iadtm_ip/units/cpu/huc_6280	2	[PASS] huc_6280_regs_tb
 PASS	gate11	iadtm_ip/units/cpu/huc_6280	9	[PASS] huc_6280_gate11_tb
 PASS	gate12	iadtm_ip/units/cpu/huc_6280	4	[PASS] huc_6280_gate12_tb
