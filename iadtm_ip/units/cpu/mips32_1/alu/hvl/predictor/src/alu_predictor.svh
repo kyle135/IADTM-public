@@ -74,7 +74,8 @@ class alu_predictor extends uvm_subscriber #(alu_sequence_item);
             //---------------------------------------------------------------------
             // Map the model's results to the alu's registered outputs. A GPR write
             // (I-type results to rt as well) appears on ex_c at the write address
-            // instruction_decoder gives (rd for SPECIAL and SPECIAL2, rt for I-type);
+            // instruction_decoder gives (rd for SPECIAL, SPECIAL2 and SPECIAL3 BSHFL, rt for
+            // I-type, EXT and INS);
             // Hi and Lo writes appear on ex_h and ex_l. Outputs that are not written
             // carry the inputs through, and ex_c_adr is 0, as alu.sv drives them.
             //---------------------------------------------------------------------
@@ -84,6 +85,8 @@ class alu_predictor extends uvm_subscriber #(alu_sequence_item);
             item.ex_c_dat = write_enables[0] ? gpr_c_result : item.gpr_c;
             item.ex_c_adr = !write_enables[0]                        ? '0 :
                             (OpCode inside {SPECIAL_OP, SPECIAL2_OP}) ? item.instruction[15:11] :
+                            ((OpCode == SPECIAL3_OP) && (item.instruction[5:0] == BSHFL_FUNC))
+                                                                      ? item.instruction[15:11] :
                                                                         item.instruction[20:16];
             item.ex_h_val = write_enables[1];
             item.ex_h_dat = write_enables[1] ? SPR_h_result : item.SPR_h;

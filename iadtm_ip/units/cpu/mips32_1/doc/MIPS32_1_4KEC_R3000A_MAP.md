@@ -12,7 +12,7 @@ Each row below lists what `mips32_1` does today, what the target does, and the p
 - **Keep:** an extension the target lacks, kept behind a parameter.
 - **Defer:** a 4KEc option left out for now (logged in `ISSUES.md` when the work starts).
 
-This is a review document; no RTL has changed. The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
+It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
 
 ---
 
@@ -36,14 +36,14 @@ This is a review document; no RTL has changed. The 4KEc facts come from the *MIP
 | Item | mips32_1 | 4KEc | Action |
 |---|---|---|---|
 | Release 1 integer ISA (MUL, MADD/MSUB, CLZ/CLO, MOVZ/MOVN, traps, branch-likely, LL/SC, SYNC, PREF, CACHE) | Present | Present | — |
-| `WAIT` | Reserved Instruction | Present: stops the pipeline until an interrupt, NMI or reset | **Add** (stall until `interrupt_pending`, with an `o_sleep` output) |
-| `EXT`, `INS` (SPECIAL3) | Reserved Instruction | Present | **Add** |
-| `SEB`, `SEH`, `WSBH` (SPECIAL3 BSHFL) | Reserved Instruction | Present | **Add** |
-| `ROTR`, `ROTRV` (SRL/SRLV with bit 21 / bit 6 set) | Decoded as SRL/SRLV | Present | **Change** (rotate when the R bit is set) |
-| `DI`, `EI` (MFMC0) | Reserved Instruction | Present | **Add** |
+| `WAIT` | Reserved Instruction | Present: stops the pipeline until an interrupt, NMI or reset | **Add** (stall until `interrupt_pending`, with an `o_sleep` output). Done (step 2) |
+| `EXT`, `INS` (SPECIAL3) | Reserved Instruction | Present | **Add**. Done (step 2) |
+| `SEB`, `SEH`, `WSBH` (SPECIAL3 BSHFL) | Reserved Instruction | Present | **Add**. Done (step 2) |
+| `ROTR`, `ROTRV` (SRL/SRLV with bit 21 / bit 6 set) | Decoded as SRL/SRLV | Present | **Change** (rotate when the R bit is set). Done (step 2) |
+| `DI`, `EI` (MFMC0) | Reserved Instruction | Present | **Add**. Done (step 2) |
 | `RDHWR` with `HWREna` (CPUNum, SYNCI_Step, CC, CCRes) | Reserved Instruction | Present | **Add** |
 | `RDPGPR`, `WRPGPR` | Reserved Instruction | Present (shadow sets) | **Add** with shadow sets (§2.4) |
-| `JR.HB`, `JALR.HB`, `EHB` | JR/JALR ignore the hint; EHB is a NOP | Hazard barriers | **Change**: decode the hint and hold the next instruction until a preceding MTC0 has taken effect (today's one-instruction CP0 hazard, BUG-055) |
+| `JR.HB`, `JALR.HB`, `EHB` | JR/JALR ignore the hint; EHB is a NOP | Hazard barriers | **Change**: decode the hint and hold the next instruction until a preceding MTC0 has taken effect (today's one-instruction CP0 hazard, BUG-055). Done (step 2): the CP0 hazard is one instruction, which EHB fills, so EHB needs no hold; JR.HB/JALR.HB drop the fetch line buffer (keyed by virtual address) as they redirect |
 | `SYNCI` | Present | Present | — |
 | `SDBBP`, `DERET` | Reserved Instruction | Present with EJTAG | **Defer** (EJTAG, §2.6) |
 | MIPS16e ASE | None | Present | **Defer** |
@@ -72,7 +72,7 @@ This is a review document; no RTL has changed. The 4KEc facts come from the *MIP
 | 14,0 | EPC | Present | Present | — |
 | 15,0 | PRId | 0x0049_0101 (IADTM, mips32_1) | 0x0001_90xx (MIPS, 4KEc R2) | **Keep** the IADTM value; the core is not MIPS silicon |
 | 15,1 | EBase | Present, CPUNum = CORE_ID | Present | — |
-| 16,0 | Config | AR = 0 (Release 1), MT = 1, K0 writable | AR = 1, MT = 1, K0, KU, K23 | **Change**: AR = 1 when the R2 instructions land |
+| 16,0 | Config | AR = 0 (Release 1), MT = 1, K0 writable | AR = 1, MT = 1, K0, KU, K23 | **Change**: AR = 1 when the R2 instructions land. Done (step 2) |
 | 16,1 | Config1 | MMU size, external cache geometry, PC = 1, FP | Same fields, plus C2, WR, CA, EP | **Change**: C2, WR as built |
 | 16,2 / 16,3 | Config2 / Config3 | — | Config3: VInt, VEIC, SP | **Add** (Config3 with VInt = 1, VEIC from the EIC option) |
 | 17,0 | LLAddr | — | Physical address of the LL | **Add** |
@@ -211,7 +211,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | Step | Work | Proves it |
 |---|---|---|
 | 1 | CP2 port (§2.7). **Done 2026-12-07: `verilator_cop2_check` 16 of 16** | New directed bench `mips32_1_cop2_tb` (`make verilator_cop2_check`) |
-| 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1) | UVM sequences and C model extended |
+| 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1). **Done 2026-12-08: ROTR/ROTRV, EXT/INS, WSBH/SEB/SEH, DI/EI, WAIT (`o_sleep`), EHB, JR.HB/JALR.HB; Config.AR = 1. RDHWR and RDPGPR/WRPGPR follow in steps 5 and 4. `alu` UVM 616 compared, core UVM 1,590 commits and 514 writebacks (Questa), `verilator_r2_check` 15 of 15** | UVM sequences and C model extended (`alu_sequence_bit_field`, ROTR/ROTRV in `alu_sequence_shift`, `aluc_model.c`; `mips32_1_sequence_r2` and the core predictor); new directed `mips32_1_r2_tb` for WAIT, DI/EI, EHB and JR.HB |
 | 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3) | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
 | 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |

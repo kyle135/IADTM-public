@@ -63,6 +63,9 @@ class instruction_decoder_predictor extends uvm_subscriber #(instruction_decoder
                 // RegDst mux: R-type writes to rd [15:11]; I-type writes to rt [20:16]; JAL writes to $ra
                 case (op)
                     SPECIAL, SPECIAL2: item.id_c_adr = item.instruction[15:11]; // rd field
+                    // SPECIAL3: BSHFL (WSBH, SEB, SEH) writes rd; EXT and INS write rt
+                    6'h1F:             item.id_c_adr = (item.instruction[5:0] == 6'h20)
+                                                       ? item.instruction[15:11] : item.instruction[20:16];
                     JAL:               item.id_c_adr = 5'd31;                   // $ra
                     default:           item.id_c_adr = item.instruction[20:16]; // rt field (I-type)
                 endcase

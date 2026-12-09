@@ -74,7 +74,8 @@ interface  alu_interface
         rd_b_adr            = i_instruction[20:16];
         // The write address as instruction_decoder gives it: rd for SPECIAL and
         // SPECIAL2 instructions, rt for I-type ones.
-        rd_c_adr            = (i_instruction[31:26] inside {6'h00, 6'h1C})  // SPECIAL, SPECIAL2
+        rd_c_adr            = ((i_instruction[31:26] inside {6'h00, 6'h1C})  // SPECIAL, SPECIAL2
+                               || ((i_instruction[31:26] == 6'h1F) && (i_instruction[5:0] == 6'h20))) // BSHFL
                               ? i_instruction[15:11] : i_instruction[20:16];
         rd_immediate        = i_instruction[15:0];
         rd_program_counter   = i_program_counter;

@@ -30,6 +30,12 @@
 // overflowed, the unchanged destination value) and for CLO, and the flag is
 // clear for every other instruction. The overflow flag is set by ADD, ADDI and
 // SUB when the signed result overflows; the destination is then not written.
+//
+// MIPS32 Release 2 (FEAT-051 step 2): ROTR is SRL with bit 21 (the R bit) set and
+// ROTRV is SRLV with sa = 1. SPECIAL3 holds EXT and INS, which write rt, and
+// WSBH, SEB and SEH (BSHFL, rs = 0), which write rd. EXT with pos+size > 32 reads
+// the bits above bit 31 as zero; INS with pos+size-1 < pos leaves rt unchanged,
+// as the alu does for those UNPREDICTABLE forms.
 //-----------------------------------------------------------------------------
 #include <stdio.h>
 #include <stdint.h>
@@ -39,6 +45,7 @@
 //-----------------------------------------------------------------------------
 #define SPECIAL_OP  0x00
 #define SPECIAL2_OP 0x1C
+#define SPECIAL3_OP 0x1F
 #define ADDI_OP     0x08
 #define ADDIU_OP    0x09
 #define SLTI_OP     0x0A
@@ -85,6 +92,15 @@
 #define MSUBU_FUNC  0x05
 #define CLZ_FUNC    0x20
 #define CLO_FUNC    0x21
+//-----------------------------------------------------------------------------
+// SPECIAL3 functions (Release 2)
+//-----------------------------------------------------------------------------
+#define EXT_FUNC    0x00
+#define INS_FUNC    0x04
+#define BSHFL_FUNC  0x20
+#define WSBH_SA     0x02
+#define SEB_SA      0x10
+#define SEH_SA      0x18
 
 #define WRITE_GPR   0x1
 #define WRITE_HI    0x2
@@ -143,6 +159,8 @@ int32_t c_alu(
     const uint32_t op    = ((uint32_t) instruction >> 26) & 0x3F;
     const uint32_t funct = ((uint32_t) instruction      ) & 0x3F;
     const uint32_t sa    = ((uint32_t) instruction >>  6) & 0x1F;
+    const uint32_t rs    = ((uint32_t) instruction >> 21) & 0x1F;
+    const uint32_t rdf   = ((uint32_t) instruction >> 11) & 0x1F;   // EXT: size-1; INS: pos+size-1
     const uint32_t imm   = ((uint32_t) instruction      ) & 0xFFFF;
     const uint32_t simm  = (uint32_t) (int32_t) (int16_t) imm;   // sign-extended
     const uint32_t a     = (uint32_t) gpr_a;
@@ -160,6 +178,7 @@ int32_t c_alu(
     int      known  = 1;
     uint64_t product;
     int64_t  sum;
+    uint32_t mask;
 
     (void) program_counter;
 
@@ -168,10 +187,21 @@ int32_t c_alu(
             switch (funct) {
                 // Shifts: rd = rt shifted by sa, or by GPR[rs][4:0] for the variable forms
                 case SLL_FUNC:  result = b << sa;                                 we = WRITE_GPR; break;
-                case SRL_FUNC:  result = b >> sa;                                 we = WRITE_GPR; break;
+                // ROTR: SRL with the R bit (bit 21) set
+                case SRL_FUNC:
+                    result = (rs & 1u) ? ((b >> sa) | (sa ? (b << (32u - sa)) : 0u)) : (b >> sa);
+                    we = WRITE_GPR;
+                    break;
                 case SRA_FUNC:  result = (uint32_t) ((int32_t) b >> sa);          we = WRITE_GPR; break;
                 case SLLV_FUNC: result = b << (a & 0x1F);                         we = WRITE_GPR; break;
-                case SRLV_FUNC: result = b >> (a & 0x1F);                         we = WRITE_GPR; break;
+                // SRLV with sa = 0; ROTRV with sa = 1. Other sa values write nothing.
+                case SRLV_FUNC:
+                    if (sa == 0)      { result = b >> (a & 0x1F); we = WRITE_GPR; }
+                    else if (sa == 1) {
+                        result = (b >> (a & 0x1F)) | ((a & 0x1F) ? (b << (32u - (a & 0x1F))) : 0u);
+                        we = WRITE_GPR;
+                    }
+                    break;
                 case SRAV_FUNC: result = (uint32_t) ((int32_t) b >> (a & 0x1F));  we = WRITE_GPR; break;
                 // Conditional moves: rd = rs when rt is zero (MOVZ) or nonzero (MOVN)
                 case MOVZ_FUNC: if (b == 0) { result = a; we = WRITE_GPR; } break;
@@ -252,6 +282,32 @@ int32_t c_alu(
                     break;
                 case CLZ_FUNC: result = leading_zeros(a);  we = WRITE_GPR; break;
                 case CLO_FUNC: result = leading_zeros(~a); we = WRITE_GPR; z = (result == 0); break;
+                default: known = 0; break;
+            }
+            break;
+        case SPECIAL3_OP:
+            switch (funct) {
+                case EXT_FUNC:      // rt = rs[sa+rdf : sa]
+                    result = (a >> sa) & (0xFFFFFFFFu >> (31u - rdf));
+                    we = WRITE_GPR;
+                    break;
+                case INS_FUNC:      // rt[rdf : sa] = rs[rdf-sa : 0]
+                    mask   = (0xFFFFFFFFu >> (31u - rdf)) & (0xFFFFFFFFu << sa);
+                    result = (b & ~mask) | ((a << sa) & mask);
+                    we = WRITE_GPR;
+                    break;
+                case BSHFL_FUNC:
+                    if (rs != 0) { known = 0; break; }
+                    switch (sa) {
+                        case WSBH_SA:
+                            result = ((b & 0x00FF00FFu) << 8) | ((b >> 8) & 0x00FF00FFu);
+                            we = WRITE_GPR;
+                            break;
+                        case SEB_SA: result = (uint32_t) (int32_t) (int8_t)  (b & 0xFF);   we = WRITE_GPR; break;
+                        case SEH_SA: result = (uint32_t) (int32_t) (int16_t) (b & 0xFFFF); we = WRITE_GPR; break;
+                        default: known = 0; break;
+                    }
+                    break;
                 default: known = 0; break;
             }
             break;

@@ -5,7 +5,19 @@
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Design Name:  MIPS I 32-bit alu
 // Module Name:  alu_logical
-// Description:  All of the logical instructions.
+// Description:  All of the logical instructions, and the MIPS32 Release 2
+//               bit-field and byte instructions (SPECIAL3, FEAT-051 step 2):
+//                 EXT  rt, rs, pos, size   rt = rs[pos+size-1:pos], zero-extended
+//                 INS  rt, rs, pos, size   rt[pos+size-1:pos] = rs[size-1:0]
+//                 WSBH rd, rt              swap the bytes in each halfword of rt
+//                 SEB  rd, rt              sign-extend rt[7:0]
+//                 SEH  rd, rt              sign-extend rt[15:0]
+//               EXT encodes size-1 in rd and pos in sa; INS encodes pos+size-1 in
+//               rd and pos in sa. Their UNPREDICTABLE forms (EXT with pos+size > 32,
+//               INS with pos+size-1 < pos) give what the same masks give: EXT reads
+//               the bits above bit 31 as zero, INS leaves rt unchanged. Every other
+//               SPECIAL3 encoding writes nothing (the core raises Reserved
+//               Instruction for it); with BIT_FIELD = 0 (the R3000A mode) none does.
 // Dependencies:
 // · BitWiseAND.sv
 // · BitWiseNAND.sv
@@ -23,7 +35,8 @@ module alu_logical
     parameter integer   D = 32,         // Data Path width in bits.
     parameter integer   A = 32,         // Address width
     parameter integer   R = 32,         // Register Count
-    parameter integer   O = clog2(R)   // Register Address width
+    parameter integer   O = clog2(R),  // Register Address width
+    parameter bit       BIT_FIELD = 1'b1 // Decode EXT/INS/WSBH/SEB/SEH (Release 2)
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Description(s)
     //----------------------------------//-------------------------------------
@@ -68,11 +81,68 @@ module alu_logical
     wire [D-1:0] OR_c;
     reg  [D-1:0] XOR_a, XOR_b;
     wire [D-1:0] XOR_c;
+    // Bit-field and byte instructions (SPECIAL3)
+    wire [  5:0] BF_op    = instruction[31:26];
+    wire [  4:0] BF_rs    = instruction[25:21];
+    wire [  4:0] BF_msb   = instruction[15:11];       // EXT: size-1; INS: pos+size-1
+    wire [  4:0] BF_lsb   = instruction[10:6];        // pos (EXT, INS); BSHFL selector
+    wire [  5:0] BF_funct = instruction[5:0];
+    wire [D-1:0] BF_low_mask  = {D{1'b1}} >> (5'd31 - BF_msb);   // bits msb..0
+    wire [D-1:0] BF_high_mask = {D{1'b1}} << BF_lsb;             // bits 31..lsb
+    wire [D-1:0] BF_ins_mask  = BF_low_mask & BF_high_mask;
+    reg  [D-1:0] BF_c;
+    reg          BF_val;
 
     //-------------------------------------------------------------------------
     // Combinational Logic
     //-------------------------------------------------------------------------
     assign Imm16 = instruction[15:0];
+
+    //    31    26 25   21 20   16 15   11 10    6 5      0
+    //   .--------.-------.-------.-------.-------.--------.
+    //   | 011111 | aaaaa | bbbbb | msb   | lsb   | 000000 | EXT  b, a, lsb, msb+1
+    //   | 011111 | aaaaa | bbbbb | msb   | lsb   | 000100 | INS  b, a, lsb, msb-lsb+1
+    //   | 011111 | 00000 | bbbbb | ccccc | 00010 | 100000 | WSBH c, b
+    //   | 011111 | 00000 | bbbbb | ccccc | 10000 | 100000 | SEB  c, b
+    //   | 011111 | 00000 | bbbbb | ccccc | 11000 | 100000 | SEH  c, b
+    //   '--------'-------'-------'-------'-------'--------'
+    // instruction_decoder gives rt as the write address for EXT and INS, rd for BSHFL.
+    always_comb begin
+        BF_c   = {D{1'b0}};
+        BF_val = 1'b0;
+        if (BIT_FIELD && (BF_op == SPECIAL3_OP)) begin
+            case (BF_funct)
+                6'h00: begin                                    // EXT
+                    BF_c   = (gpr_a >> BF_lsb) & BF_low_mask;
+                    BF_val = 1'b1;
+                end
+                6'h04: begin                                    // INS
+                    BF_c   = (gpr_b & ~BF_ins_mask) | ((gpr_a << BF_lsb) & BF_ins_mask);
+                    BF_val = 1'b1;
+                end
+                BSHFL_FUNC: begin
+                    if (BF_rs == 5'd0) begin
+                        case (BF_lsb)
+                            5'h02: begin                        // WSBH
+                                BF_c   = {gpr_b[23:16], gpr_b[31:24], gpr_b[7:0], gpr_b[15:8]};
+                                BF_val = 1'b1;
+                            end
+                            5'h10: begin                        // SEB
+                                BF_c   = {{(D-8){gpr_b[7]}}, gpr_b[7:0]};
+                                BF_val = 1'b1;
+                            end
+                            5'h18: begin                        // SEH
+                                BF_c   = {{(D-16){gpr_b[15]}}, gpr_b[15:0]};
+                                BF_val = 1'b1;
+                            end
+                            default: ;
+                        endcase
+                    end
+                end
+                default: ;
+            endcase
+        end
+    end
 
     // Case Z definition
     // In the casez the don't-care value can represented by the question mark (?)
@@ -267,6 +337,9 @@ module alu_logical
                 {gpr_o_val, gpr_z_val} = {1'b0,  1'b0};
             end
         endcase
+        // SPECIAL3 matches no case above
+        if (BF_val)
+            {gpr_c_val, gpr_c_dat} = {1'b1, BF_c};
     end
 
     //-----------------------------------------------------------------------------------

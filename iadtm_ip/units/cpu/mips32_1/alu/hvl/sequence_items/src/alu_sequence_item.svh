@@ -81,8 +81,14 @@ class  alu_sequence_item extends uvm_sequence_item;
     constraint c_zero_fields {
         if (instruction.r_instruction.instruction_fields.OpCode == SPECIAL_OP) {
             // rs: shifts by an immediate
-            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC, MFHI_FUNC, MFLO_FUNC})
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRA_FUNC, MFHI_FUNC, MFLO_FUNC})
                 instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd0;
+            // SRL with rs = 1 is ROTR (Release 2)
+            if (instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC)
+                instruction.r_instruction.instruction_fields.RegisterAddress_A inside {5'd0, 5'd1};
+            // SRLV with sa = 1 is ROTRV (Release 2)
+            if (instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC)
+                instruction.r_instruction.instruction_fields.ShiftAmount inside {5'd0, 5'd1};
             // rt: moves from or to Hi and Lo
             if (instruction.r_instruction.instruction_fields.FuncCode inside {MFHI_FUNC, MFLO_FUNC, MTHI_FUNC, MTLO_FUNC})
                 instruction.r_instruction.instruction_fields.RegisterAddress_B == 5'd0;
@@ -90,8 +96,16 @@ class  alu_sequence_item extends uvm_sequence_item;
             if (instruction.r_instruction.instruction_fields.FuncCode inside {MTHI_FUNC, MTLO_FUNC, MULT_FUNC, MULTU_FUNC, DIV_FUNC, DIVU_FUNC})
                 instruction.r_instruction.instruction_fields.RegisterAddress_C == 5'd0;
             // sa: everything but the shifts by an immediate
-            if (!(instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC}))
+            if (!(instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC, SRLV_FUNC}))
                 instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;
+        }
+        // SPECIAL3 (Release 2): EXT, INS, and BSHFL with rs = 0 and sa selecting WSBH, SEB or SEH
+        if (instruction.r_instruction.instruction_fields.OpCode == SPECIAL3_OP) {
+            instruction.r_instruction.instruction_fields.FuncCode inside {6'h00, 6'h04, BSHFL_FUNC};
+            if (instruction.r_instruction.instruction_fields.FuncCode == BSHFL_FUNC) {
+                instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd0;
+                instruction.r_instruction.instruction_fields.ShiftAmount inside {5'h02, 5'h10, 5'h18};
+            }
         }
         if (instruction.r_instruction.instruction_fields.OpCode == SPECIAL2_OP) {
             instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;

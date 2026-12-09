@@ -138,6 +138,7 @@ PASS	questa_all	iadtm_ip/units/cpu/mips32_1	38	# UVM_ERROR : 0
 PASS	verilator_assert_smoke	iadtm_ip/units/cpu/mips32_1	0	[mips32_1_assert_tb] PASS: SYNC-only directed check completed
 FAIL	verilator_os_smoke	iadtm_ip/units/cpu/mips32_1	0	exit 0, but: [mips32_1_os_smoke_tb] FAIL: DDR probe pattern missing (dmem[0]=00000000)
 PASS	verilator_refill_check	iadtm_ip/units/cpu/mips32_1	5	[TEST] PASSED
+PASS	verilator_r2_check	iadtm_ip/units/cpu/mips32_1	0	[mips32_1_r2_tb] SIMULATION PASS
 PASS	questa_all	iadtm_ip/units/cpu/mips32_1/alu	24	# [alu_tb] SIMULATION PASS
 PASS	questa_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	16	# [coprocessor_0_tb] SIMULATION PASS
 PASS	verilator_interrupt_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	0	[TEST] PASSED

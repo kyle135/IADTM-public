@@ -260,7 +260,11 @@ module mips32_1
     // Cache Isolation (R3000A mode)   // Descriptions (0 when R3000A = 0)
     //---------------------------------//------------------------------------------------
     output logic         o_isc_store,    // A store with SR.IsC set committed (it reached no bus)
-    output logic [A-1:0] o_isc_addr      // ...its physical address (selects the I-cache line)
+    output logic [A-1:0] o_isc_addr,     // ...its physical address (selects the I-cache line)
+    //---------------------------------//------------------------------------------------
+    // Power                           // Descriptions
+    //---------------------------------//------------------------------------------------
+    output logic         o_sleep         // WAIT holds the core until an enabled interrupt (FEAT-051)
 );
 
     //-----------------------------------------------------------------------------------
@@ -530,6 +534,11 @@ module mips32_1
     // R3000A mode                      //-----------------------------------------------
     wire         cp0_status_isc;        // CP0 → EX: SR.IsC (R3000A mode; 0 otherwise)
     reg          ex_rfe;                // EX: RFE (R3000A mode)
+    reg          ex_wait;               // EX: WAIT (Release 2)
+    reg          ex_mfmc0;              // EX: DI or EI (Release 2)
+    reg          ex_mfmc0_sc;           // EX: 1 = EI, 0 = DI
+    reg          pending_hb;            // The jump held in DS_WAIT is JR.HB or JALR.HB
+    wire         wait_hold;             // WAIT holds EX until an enabled interrupt is pending
     reg  [D-1:0] ex_instruction;        // EX: the instruction word (trace only)
     // Register-file write port: the WB mux above, or in the R3000A mode a load-class
     // result written one instruction late (the load delay slot)
@@ -799,6 +808,27 @@ module mips32_1
                          || rd_cu3_op;
     wire [1:0] rd_cpu_ce = rd_cu3_op ? 2'd3 : (rd_cu2_op ? 2'd2 : (rd_cu1_op ? 2'd1 : 2'd0));
 
+    // ── MIPS32 Release 2 decode (FEAT-051 step 2; none of these exist in the R3000A mode) ──
+    //   SPECIAL3: EXT (funct 000000), INS (000100), and BSHFL (100000) with rs = 0 and sa
+    //             selecting WSBH (00010), SEB (10000) or SEH (11000). The ALU computes them.
+    //   DI / EI : COP0 MFMC0 (rs = 01011) with rd = 12, sel = 0 and bit 5 = sc. rt gets
+    //             Status and Status.IE gets sc, through the MFC0 and MTC0 paths.
+    //   WAIT    : COP0 with CO (rs[4]) set and funct 100000; bits 24:6 are free.
+    //   JR.HB / JALR.HB : JR/JALR with hint bit 10 set. EHB (SLL r0, r0, 3) needs nothing:
+    //             the CP0 hazard here is one instruction (BUG-055), which EHB itself fills.
+    wire rd_is_special3_ok = !R3000A && rd_instruction_valid && (rd_op == SPECIAL3_OP)
+                          && ((rd_instruction[5:0] == 6'b000000) || (rd_instruction[5:0] == 6'b000100)
+                              || ((rd_instruction[5:0] == BSHFL_FUNC) && (rd_cop_rs == 5'b00000)
+                                  && ((rd_instruction[10:6] == 5'b00010) || (rd_instruction[10:6] == 5'b10000)
+                                      || (rd_instruction[10:6] == 5'b11000))));
+    wire rd_is_mfmc0   = !R3000A && rd_is_cop0 && (rd_cop_rs == 5'b01011)
+                          && (rd_instruction[15:11] == 5'd12) && (rd_instruction[10:6] == 5'd0)
+                          && (rd_instruction[4:0] == 5'd0);
+    wire rd_is_wait    = !R3000A && rd_is_cop0 && rd_cop_rs[4] && (rd_instruction[5:0] == 6'b100000);
+    wire rd_jump_hb    = !R3000A && rd_instruction_valid && (rd_op == SPECIAL)
+                          && ((rd_instruction[5:0] == JR_FUNC) || (rd_instruction[5:0] == JALR_FUNC))
+                          && rd_instruction[10];
+
     // Reserved-instruction detect for unsupported opcode/funct patterns.
     logic rd_is_reserved_instr;
     always_comb begin
@@ -854,6 +884,7 @@ module mips32_1
                                                  || (rd_instruction[20:16] == 5'b11111));
                 // SPECIAL2: MADD, MADDU, MUL, MSUB, MSUBU, CLZ, CLO. The core has no
                 // EJTAG, so SDBBP is reserved too (BUG-054).
+                SPECIAL3_OP: rd_is_reserved_instr = !rd_is_special3_ok;  // Release 2 (FEAT-051)
                 SPECIAL2: rd_is_reserved_instr = !((rd_instruction[5:0] == 6'h00)
                                                    || (rd_instruction[5:0] == 6'h01)
                                                    || (rd_instruction[5:0] == 6'h02)
@@ -876,6 +907,8 @@ module mips32_1
                 COP0: begin
                     if ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)) begin
                         rd_is_reserved_instr = 1'b0; // MFC0 / MTC0
+                    end else if (rd_is_mfmc0 || rd_is_wait) begin
+                        rd_is_reserved_instr = 1'b0; // DI / EI, WAIT (Release 2)
                     end else if (rd_cop_rs == 5'b10000) begin
                         case (rd_instruction[5:0])
                             6'b011000, // ERET
@@ -1122,6 +1155,9 @@ module mips32_1
             ex_cpu_unusable   <= 1'b0;
             ex_cpu_ce         <= 2'd0;
             ex_rfe            <= 1'b0;
+            ex_wait           <= 1'b0;
+            ex_mfmc0          <= 1'b0;
+            ex_mfmc0_sc       <= 1'b0;
             ex_instruction    <= {D{1'b0}};
         end
         else if (!ex_hold) begin
@@ -1137,10 +1173,10 @@ module mips32_1
             ex_lui_dat        <= {rd_immediate, 16'h0000};
 
             ex_cp0_en         <= rd_is_cop0 && !rd_cpu_unusable && !rd_r3k_ri;
-            ex_cp0_we         <= rd_is_mtc0;
+            ex_cp0_we         <= rd_is_mtc0 || rd_is_mfmc0;     // DI/EI write Status
             ex_cp0_adr        <= rd_cp0_adr;        // 8-bit {rd, sel} composite
             ex_cp0_wdata      <= fwd_b_dat;
-            ex_cp0_mfc        <= rd_is_mfc0;
+            ex_cp0_mfc        <= rd_is_mfc0 || rd_is_mfmc0;     // DI/EI read Status into rt
             ex_cp0_tlbop      <= rd_cp0_tlbop;
 
             ex_cp1_en         <= rd_is_cop1  && !rd_cpu_unusable;
@@ -1202,6 +1238,9 @@ module mips32_1
             ex_cpu_unusable   <= rd_cpu_unusable;
             ex_cpu_ce         <= rd_cpu_ce;
             ex_rfe            <= rd_is_rfe && !rd_cpu_unusable;
+            ex_wait           <= rd_is_wait && !rd_cpu_unusable;
+            ex_mfmc0          <= rd_is_mfmc0 && !rd_cpu_unusable;
+            ex_mfmc0_sc       <= rd_instruction[5];
             ex_instruction    <= rd_instruction;
         end
     end
@@ -1434,6 +1473,11 @@ module mips32_1
     wire redirect_wait_c   = (delay_slot_state == DS_WAIT) && ds_ready_c;
     assign pc_redirect_fire   = (redirect_idle_c || redirect_wait_c) && !exception_taken;
     assign pc_redirect_target = redirect_wait_c ? pending_target : pc_branch_target;
+    // JR.HB / JALR.HB (Release 2) clear instruction hazards: the fetch line buffer is keyed
+    // by virtual address, so after a change to EntryHi.ASID, Status or the TLB it could
+    // still hold words fetched under the old mapping. The jump drops it as it redirects,
+    // and the target is fetched afresh (also when the PC already points at it).
+    wire redirect_hb_c     = pc_redirect_fire && (redirect_wait_c ? pending_hb : rd_jump_hb);
 
     // Fetch around a taken branch (FEAT-039): no fetch in the redirect cycle unless the PC
     // is already the target (a branch to the next word after the delay slot), and no line
@@ -1442,7 +1486,7 @@ module mips32_1
     // once the delay slot itself has been fetched. Together they keep a wrong-path refill
     // from evicting the fetch line buffer; early restart's bubbles let the branch reach RD
     // before the PC passes its delay slot, hence the RD/WAIT terms.
-    wire fetch_redirect_c = pc_redirect_fire && (if_program_counter != pc_redirect_target);
+    wire fetch_redirect_c = pc_redirect_fire && ((if_program_counter != pc_redirect_target) || redirect_hb_c);
     wire fetch_defer_c    = (id_instruction_valid && (id_branch || id_jump))
                          || ((((delay_slot_state == DS_IDLE) && rd_take_branch_or_jump)
                               || (delay_slot_state == DS_WAIT)) && !pc_redirect_fire);
@@ -1492,6 +1536,7 @@ module mips32_1
             delay_slot_state       <= DS_IDLE;
             delay_slot_active      <= 1'b0;
             pending_target         <= {A{1'b0}};
+            pending_hb             <= 1'b0;
         end
         else if (exception_taken) begin
             // Exception/ERET redirect owns control flow; clear branch-delay bookkeeping.
@@ -1508,6 +1553,7 @@ module mips32_1
                     end
                     else if (rd_take_branch_or_jump && !ex_stall) begin
                         pending_target         <= pc_branch_target;
+                        pending_hb             <= rd_jump_hb;
                         delay_slot_state       <= DS_WAIT;
                     end
                 end
@@ -1573,8 +1619,10 @@ module mips32_1
     // A divide would restart from the beginning, and an FP operation (held in EX like a
     // divide) would write its result twice. Such an interrupt waits for the next instruction
     // that is none of these.
+    // WAIT takes no interrupt itself: it leaves EX once one is pending, and the interrupt is
+    // taken at the next instruction (EPC = the instruction after WAIT, MIPS32 Vol. II).
     assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
-                      && !ex_div && !ex_fp_en && cp1_ready;
+                      && !ex_div && !ex_fp_en && cp1_ready && !ex_wait;
     assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
@@ -1627,7 +1675,7 @@ module mips32_1
                             && (memory_phys_address[A-1:4] == im_line_base[A-1:4]);
     assign o_isc_store   = ex_isc_store && ex_valid && !ex_hold && !exception_req;
     assign o_isc_addr    = R3000A ? memory_phys_address : {A{1'b0}};
-    assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line;
+    assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line || redirect_hb_c;
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     // A divide holds EX the way a memory access does, from its first EX cycle until the
@@ -1636,7 +1684,11 @@ module mips32_1
     assign w_div_hilo_wr = ex_div && w_div_done && !exception_taken;
     assign cop2_hold     = COP2_ENABLE && i_cop2_busy
                          && (ex_cop2_mf || ex_cop2_mt || ex_cop2_cmd || ex_cop2_lwc2 || ex_cop2_swc2);
-    assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold;
+    // WAIT (Release 2) holds EX until an enabled interrupt is pending (Status.IE set, EXL
+    // and ERL clear, and the line unmasked by IM). A masked interrupt does not end it.
+    assign wait_hold     = ex_wait && !cp0_interrupt_pending;
+    assign o_sleep       = wait_hold;
+    assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold | wait_hold;
 
     // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
     // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
@@ -1897,7 +1949,8 @@ module mips32_1
         .I                   ( I                   ), // Immediate field width in bits
         .T                   ( T                   ), // Target field width in bits
         .R                   ( R                   ), // Number of GPR registers
-        .O                   ( O                   )) // GPR address width in bits
+        .O                   ( O                   ), // GPR address width in bits
+        .R2                  ( !R3000A             )) // Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
     u_alu                                             //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -2077,7 +2130,8 @@ module mips32_1
             .cp0_we              ( ex_cp0_we           ), // [I][1]  CP0 register write enable (MTC0)
             .cp0_addr            ( ex_cp0_adr          ), // [I][OC] CP0 {rd, sel} = {instr[15:11], instr[2:0]}
             .cp0_raddr           ( memory_stall ? ex_cp0_adr : rd_cp0_adr ),
-            .cp0_wdata           ( ex_cp0_wdata        ), // [I][D]  CP0 write data (GPR[rt] forwarded)
+            // DI/EI write Status with IE = sc; cp0_rdata holds Status for them (PIPELINED_READ)
+            .cp0_wdata           ( ex_mfmc0 ? {cp0_rdata[D-1:1], ex_mfmc0_sc} : ex_cp0_wdata ),
             .cp0_rdata           ( cp0_rdata           ), // [O][D]  CP0 read data → write-back mux (MFC0)
             .cp0_ready           ( cp0_ready           ), // [O][1]  CP0 result ready
             .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available

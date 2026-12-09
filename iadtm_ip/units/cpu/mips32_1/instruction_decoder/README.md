@@ -164,7 +164,7 @@ flowchart LR
     end
 
     subgraph RegDstMux["RegDst Mux → id_c_adr"]
-        RD_MUX["SPECIAL/SPECIAL2 → rd[15:11]\nJAL → $ra (R31)\nI-type → rt[20:16]"]
+        RD_MUX["SPECIAL/SPECIAL2 → rd[15:11]\nSPECIAL3 BSHFL → rd, EXT/INS → rt\nJAL → $ra (R31)\nI-type → rt[20:16]"]
     end
 
     subgraph jumpDecode["jump Decode → id_jump"]

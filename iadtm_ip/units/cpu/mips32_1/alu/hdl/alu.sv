@@ -27,7 +27,9 @@ module alu
     parameter integer I = 16,               // Immediate field width in bits
     parameter integer T = 26,               // Target field width in bits
     parameter integer R = 32,               // Number of GPR registers
-    parameter integer O = clog2(R)         // GPR Address width in bits
+    parameter integer O = clog2(R),        // GPR Address width in bits
+    parameter bit     R2 = 1'b1             // MIPS32 Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
+                                            // (0 in the R3000A mode, FEAT-051)
 )  (//--------------------------------------//--------------------------------------------
     // Global Signals                       // Description(s)
     //--------------------------------------//--------------------------------------------
@@ -285,7 +287,8 @@ module alu
     #(  //------------------------------------//-----------------------------------------
         // Parameters                         // Description(s)
         //------------------------------------//-----------------------------------------
-        .D              ( D                )) // Data Path width in bits.
+        .D              ( D                ), // Data Path width in bits.
+        .ROTATE         ( R2               )) // ROTR/ROTRV (Release 2)
     u_alu_shift                               //-----------------------------------------
     (   //------------------------------------//-----------------------------------------
         // Inputs                             // Direction, Size & Description(s)
@@ -317,7 +320,8 @@ module alu
     #(  //------------------------------------//-----------------------------------------
         // Parameters                         // Description(s)
         //------------------------------------//-----------------------------------------
-        .D              (  D               )) // Data Path width in bits.
+        .D              (  D               ), // Data Path width in bits.
+        .BIT_FIELD      (  R2              )) // EXT/INS/WSBH/SEB/SEH (Release 2)
     u_alu_logical                             //-----------------------------------------
     (   //------------------------------------//-----------------------------------------
         // Inputs                             // Direction, Size & Description(s)

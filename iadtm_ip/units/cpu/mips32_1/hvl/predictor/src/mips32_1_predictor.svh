@@ -223,8 +223,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     // or none. Codes are Cause.ExcCode values. Traps, overflow, address errors and the
     // reserved REGIMM and SPECIAL2 encodings follow MIPS32 Release 1, which Config.AR
     // reports. Elsewhere Reserved Instruction follows the instructions this core
-    // implements (mips32_1 README): it has no MOVCI, LDC1/SDC1 or WAIT and raises RI for
-    // them, and it takes MFHC1/MTHC1. Since BUG-055: a fetch from a misaligned PC, or from
+    // implements (mips32_1 README): it has no MOVCI or LDC1/SDC1 and raises RI for them,
+    // and it takes MFHC1/MTHC1. Release 2 (FEAT-051 step 2): SPECIAL3 EXT, INS and BSHFL
+    // (WSBH, SEB, SEH with rs = 0), MFMC0 (DI, EI) and WAIT are implemented; RDHWR,
+    // RDPGPR and WRPGPR are not yet. Since BUG-055: a fetch from a misaligned PC, or from
     // a kernel address in user mode, is AdEL with BadVAddr = PC; a load or store to a
     // kernel address in user mode is AdEL/AdES; Coprocessor Unusable (CE in `ce`) comes
     // before Reserved Instruction for CP0 instructions and CACHE in user mode without
@@ -322,12 +324,19 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 if (!(funct inside {6'h00, 6'h01, 6'h02, 6'h04, 6'h05, 6'h20, 6'h21}))
                     code = 5'd10;
             end
+            6'h1F: begin    // SPECIAL3: EXT INS, and WSBH SEB SEH (BSHFL, rs = 0)
+                if (!((funct inside {6'h00, 6'h04}) ||
+                      ((funct == 6'h20) && (rs == 5'd0) && (instr[10:6] inside {5'h02, 5'h10, 5'h18}))))
+                    code = 5'd10;
+            end
             6'h23, 6'h30, 6'h31: if (ea[1:0] != 2'b00) code = 5'd4;   // LW LL LWC1: AdEL
             6'h21, 6'h25:        if (ea[0])            code = 5'd4;   // LH LHU
             6'h2B, 6'h38, 6'h39: if (ea[1:0] != 2'b00) code = 5'd5;   // SW SC SWC1: AdES
             6'h29:               if (ea[0])            code = 5'd5;   // SH
-            6'h10: begin    // COP0: MFC0, MTC0, and CO-format ERET and TLB operations
+            6'h10: begin    // COP0: MFC0, MTC0, DI/EI, WAIT, and CO-format ERET and TLB operations
                 if (!((rs == 5'h00) || (rs == 5'h04) ||
+                      ((rs == 5'h0B) && (instr[15:11] == 5'd12) && (instr[10:6] == 5'd0) && (instr[4:0] == 5'd0)) ||
+                      (rs[4] && (funct == 6'h20)) ||
                       ((rs == 5'h10) && (funct inside {6'h01, 6'h02, 6'h06, 6'h08, 6'h18}))))
                     code = 5'd10;
             end
@@ -679,10 +688,19 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     SLT_FUNC:  begin result = (s_rs < s_rt) ? 32'd1 : 32'd0; write_gpr(rd, result); end
                     SLTU_FUNC: begin result = (gpr[rs] < gpr[rt]) ? 32'd1 : 32'd0; write_gpr(rd, result); end
                     SLL_FUNC:  begin result = gpr[rt] << shamt;    write_gpr(rd, result); end
-                    SRL_FUNC:  begin result = gpr[rt] >> shamt;    write_gpr(rd, result); end
+                    // ROTR (Release 2): SRL with the R bit (rs[0]) set
+                    SRL_FUNC:  begin
+                        result = rs[0] ? ((gpr[rt] >> shamt) | (gpr[rt] << (6'd32 - shamt))) : (gpr[rt] >> shamt);
+                        write_gpr(rd, result);
+                    end
                     SRA_FUNC:  begin result = $signed(gpr[rt]) >>> shamt; write_gpr(rd, result); end
                     SLLV_FUNC: begin result = gpr[rt] << gpr[rs][4:0]; write_gpr(rd, result); end
-                    SRLV_FUNC: begin result = gpr[rt] >> gpr[rs][4:0]; write_gpr(rd, result); end
+                    // ROTRV (Release 2): SRLV with sa = 1
+                    SRLV_FUNC: begin
+                        result = (shamt == 5'd1) ? ((gpr[rt] >> gpr[rs][4:0]) | (gpr[rt] << (6'd32 - gpr[rs][4:0])))
+                                                 : (gpr[rt] >> gpr[rs][4:0]);
+                        write_gpr(rd, result);
+                    end
                     SRAV_FUNC: begin result = $signed(gpr[rt]) >>> gpr[rs][4:0]; write_gpr(rd, result); end
                     MULT_FUNC: begin
                         s_mult = $signed(s_rs) * $signed(s_rt);
@@ -786,6 +804,26 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                         `uvm_info("mips32_1_predictor",
                             $sformatf("Unhandled SPECIAL2 funct=%06b", funct), UVM_HIGH)
                     end
+                endcase
+            end
+            // SPECIAL3 (Release 2): EXT and INS write rt; rd holds size-1 (EXT) or
+            // pos+size-1 (INS) and sa holds pos. BSHFL writes rd.
+            6'h1F: begin
+                case (funct)
+                    6'h00: write_gpr(rt, (gpr[rs] >> shamt) & (32'hFFFF_FFFF >> (5'd31 - rd)));
+                    6'h04: begin
+                        mem_word = (32'hFFFF_FFFF >> (5'd31 - rd)) & (32'hFFFF_FFFF << shamt);  // mask
+                        write_gpr(rt, (gpr[rt] & ~mem_word) | ((gpr[rs] << shamt) & mem_word));
+                    end
+                    6'h20: begin
+                        case (shamt)
+                            5'h02: write_gpr(rd, {gpr[rt][23:16], gpr[rt][31:24], gpr[rt][7:0], gpr[rt][15:8]});
+                            5'h10: write_gpr(rd, {{24{gpr[rt][7]}}, gpr[rt][7:0]});
+                            5'h18: write_gpr(rd, {{16{gpr[rt][15]}}, gpr[rt][15:0]});
+                            default: ;
+                        endcase
+                    end
+                    default: ;
                 endcase
             end
             ADDI_OP:  begin result = s_rs + $signed(imm);                  write_gpr(rt, result); end
@@ -949,6 +987,11 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                                 dontcare   = (instruction[2:0] != 3'd0) || (rd inside {5'd1, 5'd16});
                             end
                         endcase
+                    end
+                    // DI / EI (Release 2): rt = Status, then Status.IE = sc (bit 5)
+                    5'h0B: begin
+                        write_gpr(rt, cp0_reg[12]);
+                        cp0_reg[12][0] = instruction[5];
                     end
                     5'd4: begin
                         if ({rd, instruction[2:0]} == {5'd15, 3'd1})

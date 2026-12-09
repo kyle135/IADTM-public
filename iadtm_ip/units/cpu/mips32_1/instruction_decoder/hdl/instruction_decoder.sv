@@ -242,6 +242,9 @@ module instruction_decoder
                 // RegDst mux: R-type writes to rd [15:11]; I-type writes to rt [20:16]; JAL writes to $ra
                 case (if_op)
                     SPECIAL, SPECIAL2: id_c_adr <= if_word[C_Loc + C_Siz - 1:C_Loc];  // rd field
+                    // SPECIAL3: BSHFL (WSBH, SEB, SEH) writes rd; EXT and INS write rt
+                    SPECIAL3_OP:       id_c_adr <= (if_func == BSHFL_FUNC) ? if_word[C_Loc + C_Siz - 1:C_Loc]
+                                                                         : if_word[B_Loc + B_Siz - 1:B_Loc];
                     JAL:               id_c_adr <= 5'd31;                   // $ra
                     default:           id_c_adr <= if_word[B_Loc + B_Siz - 1:B_Loc];  // rt field (I-type)
                 endcase

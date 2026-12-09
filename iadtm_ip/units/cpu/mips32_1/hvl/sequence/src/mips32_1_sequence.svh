@@ -20,6 +20,7 @@
 //                 8. coprocessor  — MFC0/MTC0/MFC1/MTC1/CFC1/CTC1
 //                 9. exception    — SYSCALL/BREAK (synchronous exceptions)
 //                10. random       — randomised stress program
+//                11. r2           — MIPS32 Release 2 instructions (FEAT-051 step 2)
 //-----------------------------------------------------------------------------
 `ifndef __MIPS32_1_SEQUENCE__SVH
     `define __MIPS32_1_SEQUENCE__SVH
@@ -35,6 +36,7 @@
 `include "mips32_1_sequence_exception.svh"
 `include "mips32_1_sequence_opcode_sweep.svh"
 `include "mips32_1_sequence_random.svh"
+`include "mips32_1_sequence_r2.svh"
 
 class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
     typedef mips32_1_sequence this_type_t;
@@ -54,6 +56,7 @@ class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
     mips32_1_sequence_exception  exc_seq;
     mips32_1_sequence_opcode_sweep opcode_sweep_seq;
     mips32_1_sequence_random     rand_seq;
+    mips32_1_sequence_r2         r2_seq;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -107,6 +110,10 @@ class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
         `uvm_info("mips32_1_sequence", "Starting Random sub-sequence", UVM_MEDIUM)
         rand_seq = mips32_1_sequence_random::type_id::create("rand_seq");
         rand_seq.start(m_sequencer);
+
+        `uvm_info("mips32_1_sequence", "Starting R2 sub-sequence", UVM_MEDIUM)
+        r2_seq = mips32_1_sequence_r2::type_id::create("r2_seq");
+        r2_seq.start(m_sequencer);
     end
     endtask : body
 

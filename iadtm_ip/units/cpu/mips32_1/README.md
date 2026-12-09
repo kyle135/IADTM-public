@@ -23,7 +23,8 @@ port added later is not drawn). Source:
 `mips32_1` is a 5-stage pipelined MIPS32 CPU in SystemVerilog that masters two independent
 AHB-Lite buses (one for instruction fetch, one for data) so several cores can be aggregated
 behind an AHB arbiter. It implements the MIPS32 Release 1 integer instruction set (plus
-SYNCI), a Release 2 style CP0 (`{rd, sel}` addressing, EBase, IntCtl, Count/Compare,
+SYNCI) and most of Release 2 (ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH, DI/EI, WAIT, the hazard
+barriers), a Release 2 style CP0 (`{rd, sel}` addressing, EBase, IntCtl, Count/Compare,
 Config/Config1, two performance counters), a 16-entry single-page TLB in the R3000 register
 layout, the full exception model, an optional single-precision FPU (CP1, `FPU_ENABLE`) and an
 optional CP2 port (`COP2_ENABLE`). The UVM regression and the directed benches pass (latest
@@ -127,6 +128,8 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-07, Verilator 5.052 (rev 7.32) | 18 and 36 checks pass |
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
+| `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
+| Full UVM test (`make questa_all`) | 2026-12-08, Questa 2021.1 (rev 7.36) | 1,590 commits, 514 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-07, Verilator 5.052 | Fails: the DDR probe pattern never lands (`VER-041`); the bench now ends with `$fatal`, so the target fails |
 
 **What is implemented:** the MIPS32 Release 1 integer ISA (arithmetic with overflow,
@@ -137,8 +140,9 @@ the exception model (interrupts, TLB refill/invalid/modified, address errors, ov
 traps, Reserved Instruction, Coprocessor Unusable, FPE) with EPC and Cause.BD for delay
 slots, taken or not, and ERET; the CP0 of [§3.4](#34-coprocessor-interface); the MMU of
 [§3.5](#35-memory-management-unit); CP1 (S and W formats); and the CP2 port of
-[§6.5](#65-coprocessor-2-port). The Release 2 instructions (SPECIAL3, DI/EI, RDHWR), WAIT,
-EJTAG and the D format are not implemented: they raise Reserved Instruction. The UVM
+[§6.5](#65-coprocessor-2-port); and the Release 2 instructions of [§7.4](#74-notes)
+(step 2 of the 4KEc map). RDHWR, RDPGPR/WRPGPR, EJTAG and the D format are not implemented:
+they raise Reserved Instruction. The UVM
 predictor names the exception each instruction should take and checks every exception
 entry against it (`VER-038`, §8.2).
 
@@ -377,7 +381,7 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
 | {15, 0}   | PRId     | Read-only `PRID` parameter, default `0x00490101` (FEAT-044) |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
-| {16, 0}   | Config   | `0x80000083` at reset: M=1, BE=0, AT=0, AR=0 (Release 1), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
+| {16, 0}   | Config   | `0x80000483` at reset: M=1, BE=0, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
 | {16, 1}   | Config1  | Read-only: M=0, MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=0, CA=0, EP=0, FP=`FPU_ENABLE` (FEAT-044) |
 | {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
 | {25, 1}   | PerfCnt0 | Counts its event in the enabled modes (FEAT-026) |
@@ -419,9 +423,9 @@ advertises the counters (FEAT-044).
 **Identification (FEAT-044).** PRId is CompanyID `0x49` (`I`, for IADTM: not a
 company number MIPS assigned, so software reports an unknown vendor rather than mistaking
 the core for someone else's), ProcessorID `0x01` (`mips32_1`) and Revision `0x01`; the
-`PRID` parameter overrides it. Config.AR is 0 because the core has no Release 2
-instructions (SPECIAL3, EI/DI and RDHWR raise Reserved Instruction), although it has the
-Release 2 EBase and IntCtl registers. Config.MT = 1 is the closest encoding to this TLB,
+`PRID` parameter overrides it. Config.AR is 1 (Release 2) since step 2 of the 4KEc map
+added the Release 2 instructions; RDHWR and the shadow-set moves still raise Reserved
+Instruction until steps 4 and 5. Config.MT = 1 is the closest encoding to this TLB,
 which differs from the standard one: one page per entry (no EntryLo1 or PageMask), and
 EntryLo has an N bit at 11 in place of the C field. Config1.FP = 1 because CP1 is
 present, but it executes only the S and W formats; D-format operations raise Reserved
@@ -740,6 +744,10 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
 | `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
 
+The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
+which passes `R2 = !R3000A` to `alu` (and from there `ROTATE` to `alu_shift` and
+`BIT_FIELD` to `alu_logical`).
+
 All parameters propagate from `mips32_1` down through every submodule instantiation via
 explicit `#(.param(param))` port maps. The top adds a local `OC=8` for the CP0 composite
 address width. `mips32_1x2` and `mips32_1x4` set `CORE_ID` per core so SMP boot code can
@@ -819,6 +827,13 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 |----------------|-----|-----------|-------------|
 | `hw_irq`       | in  | 6         | Hardware interrupts HW5..HW0 → Cause.IP[7:2]. |
 | `perf_ext`     | in  | 4         | Performance-counter events 4-7, one pulse per occurrence (tie to 0 if none; FEAT-026). |
+| `o_sleep`      | out | 1         | High while `WAIT` holds the core (Release 2, the 4KEc's `SI_SLEEP`); low otherwise and always in the R3000A mode. |
+
+`WAIT` holds EX until an enabled interrupt is pending (Status.IE set, EXL and ERL clear, the
+line unmasked by IM). It takes no interrupt itself: it leaves EX, and the interrupt is
+taken at the next instruction, so EPC names the instruction after `WAIT` and `ERET` resumes
+there. A masked interrupt does not end it, so `WAIT` with interrupts disabled holds the core
+until reset (NMI arrives with step 4 of the map).
 
 ### 6.5 Coprocessor 2 Port
 
@@ -926,7 +941,10 @@ directed bench that drives each family.
 | Arithmetic | Adds/subtracts 32-bit integer operands, with trapping and non-trapping variants. | Yes | Yes | ADD, ADDU, ADDI, ADDIU, SUB, SUBU |
 | Immediate load | Loads an upper immediate into the top half of a GPR for address construction. | Yes | Yes | LUI (EX-stage dedicated `ex_lui` writeback path + directed assertion smoke check) |
 | Logical | Performs bitwise AND/OR/XOR/NOR on register or immediate operands. | Yes | Yes | AND, ANDI, OR, ORI, XOR, XORI, NOR |
-| Shift | Shifts a GPR left/right by immediate or variable count (no Release 2 rotates). | Yes | Yes | SLL, SLLV, SRL, SRLV, SRA, SRAV |
+| Shift | Shifts or rotates a GPR right/left by immediate or variable count. | Yes | Yes | SLL, SLLV, SRL, SRLV, SRA, SRAV, ROTR, ROTRV |
+| Bit field / byte (Release 2) | Extracts or inserts a bit field; swaps or sign-extends bytes and halfwords. | Yes | Yes | EXT, INS, WSBH, SEB, SEH |
+| Interrupt control (Release 2) | Reads Status and sets or clears IE; waits for an interrupt. | Yes | Yes | DI, EI, WAIT |
+| Hazard barriers (Release 2) | Clear execution and instruction hazards. | Yes | Yes | EHB, JR.HB, JALR.HB |
 | Multiply / Divide | Multiplies or divides integer operands and writes the product/quotient state. | Yes | Yes | MULT, MULTU, DIV, DIVU, MUL |
 | Multiply-Accumulate | Accumulates 64-bit multiply results into HI/LO with add or subtract semantics. | Yes | Yes | MADD, MADDU, MSUB, MSUBU |
 | Hi/Lo Move | Moves values between HI/LO and general-purpose registers. | Yes | Yes | MFHI, MFLO, MTHI, MTLO |
@@ -1013,6 +1031,23 @@ Shift-by-immediate forms use `shamt[10:6]`; variable forms shift by `rs[4:0]`.
 | `SLLV` | `rd ← rt << rs[4:0]` | Logical left shift by a variable amount. | Yes | Yes | `alu_shift` (SHIFT_LEFT_LOGICAL_VARIABLE); `mips32_1_sequence_shift_var` (SLLV) |
 | `SRLV` | `rd ← rt >> rs[4:0]` | Logical right shift by a variable amount. | Yes | Yes | `alu_shift` (SHIFT_RIGHT_LOGICAL_VARIABLE); `mips32_1_sequence_shift_var` (SRLV) |
 | `SRAV` | `rd ← rt >>> rs[4:0]` | Arithmetic right shift by a variable amount. | Yes | Yes | `alu_shift` (SHIFT_RIGHT_ARITHMETIC_VARIABLE); `mips32_1_sequence_shift_var` (SRAV) |
+| `ROTR` | `rd ← rt rotated right by shamt` | SRL with the R bit (bit 21) set (Release 2). | Yes | Yes | `alu_shift` (`ROTATE`); `alu` UVM `alu_sequence_shift`; `mips32_1_sequence_r2` |
+| `ROTRV` | `rd ← rt rotated right by rs[4:0]` | SRLV with sa = 1 (Release 2). | Yes | Yes | `alu_shift` (ROTATE_RIGHT_VARIABLE); `alu` UVM `alu_sequence_shift`; `mips32_1_sequence_r2` |
+
+#### Bit Field and Byte (Release 2)
+SPECIAL3 (opcode `011111`). EXT and INS write rt; WSBH, SEB and SEH (BSHFL, rs = 0) write rd.
+EXT encodes size-1 in rd and pos in sa; INS encodes pos+size-1 in rd and pos in sa. Their
+UNPREDICTABLE forms give what the masks give: EXT reads the bits above bit 31 as zero, INS
+with pos+size-1 < pos leaves rt unchanged. Every other SPECIAL3 encoding (RDHWR among them)
+raises Reserved Instruction.
+
+| Mnemonic | Operation | What it does | Impl | Tested | Evidence |
+|----------|-----------|--------------|------|--------|----------|
+| `EXT` | `rt ← rs[pos+size-1:pos]` | Extracts a bit field, zero-extended. | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_bit_field`; `mips32_1_sequence_r2` |
+| `INS` | `rt[pos+size-1:pos] ← rs[size-1:0]` | Inserts a bit field into rt. | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_bit_field`; `mips32_1_sequence_r2` |
+| `WSBH` | `rd ← rt` with the bytes of each halfword swapped | Byte swap within halfwords. | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_bit_field`; `mips32_1_sequence_r2` |
+| `SEB` | `rd ← sign_extend(rt[7:0])` | Sign-extends a byte. | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_bit_field`; `mips32_1_sequence_r2` |
+| `SEH` | `rd ← sign_extend(rt[15:0])` | Sign-extends a halfword. | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_bit_field`; `mips32_1_sequence_r2` |
 
 #### Multiply / Divide
 `MULT`/`MULTU`/`DIV`/`DIVU` write the `Hi`/`Lo` accumulators; `MUL` (SPECIAL2) writes a GPR and
@@ -1146,6 +1181,10 @@ Register transfers between the core and CP0/CP1/CP2, and the FP conditional move
 |----------|-----------|--------------|------|--------|----------|
 | `MFC0` | `rt ← CP0[{rd,sel}]` | Reads a CP0 register into a GPR. | Yes | Yes | `mips32_1.sv` rd_is_mfc0 + `coprocessor_0`; `mips32_1_sequence_coprocessor` (MFC0 Count/PRId) |
 | `MTC0` | `CP0[{rd,sel}] ← rt` | Writes a GPR into a CP0 register. | Yes | Yes | `mips32_1.sv` rd_is_mtc0 + `coprocessor_0`; `mips32_1_sequence_coprocessor` (MTC0 $1,Count) |
+| `DI` / `EI` | `rt ← Status; Status.IE ← 0 / 1` | Disables or enables interrupts, returning the old Status (Release 2). Uses the MFC0 read and the MTC0 write of Status in one instruction. | Yes | Yes | `mips32_1.sv` rd_is_mfmc0; `mips32_1_sequence_r2`; `mips32_1_r2_tb` T2 |
+| `WAIT` | wait for an interrupt | Holds EX with `o_sleep` high until an enabled interrupt is pending ([§6.4](#64-interrupts-and-performance-events)). | Yes | Yes | `mips32_1.sv` `wait_hold`; `mips32_1_r2_tb` T3 |
+| `EHB` | `SLL r0, r0, 3` | Execution hazard barrier. The CP0 hazard is one instruction, which EHB fills, so it needs no hold. | Yes | Yes | `mips32_1_r2_tb` T4 (MTC0 Status.CU1, EHB, MFC1); `mips32_1_sequence_r2` |
+| `JR.HB` / `JALR.HB` | jump, hint bit 10 set | Instruction hazard barrier: the jump drops the fetch line buffer (keyed by virtual address) as it redirects, so the target is fetched under the current mapping. | Yes | Yes | `mips32_1.sv` `redirect_hb_c`; `mips32_1_r2_tb` T5/T6; `mips32_1_sequence_r2` |
 | `MFC1` | `rt ← FPR[fs]` | Reads a floating-point register into a GPR. | Yes | Yes | `mips32_1.sv` rd_is_mfc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (MFC1 $5,$f0) |
 | `MTC1` | `FPR[fs] ← rt` | Writes a GPR into a floating-point register. | Yes | Yes | `mips32_1.sv` rd_is_mtc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (MTC1 $4,$f0) |
 | `CFC1` | `rt ← CP1ctrl[fs]` | Reads a CP1 control register (FIR/FCSR) into a GPR. | Yes | Yes | `mips32_1.sv` rd_is_cfc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (CFC1 FIR/FCSR) |
@@ -1180,9 +1219,11 @@ or a directed bench.
 
 ### 7.4 Notes
 
-- Not implemented, so Reserved Instruction: the Release 2 instructions (SPECIAL3 EXT/INS/
-  SEB/SEH/WSBH, ROTR/ROTRV, DI/EI, RDHWR), WAIT, SDBBP/DERET (no EJTAG), MOVCI, LDC1/SDC1,
-  MFHC2/MTHC2, LDC2/SDC2, and the D format (FPE, Unimplemented Operation).
+- Release 2 (step 2 of the 4KEc map, 2026-12-08): ROTR/ROTRV, EXT/INS, WSBH/SEB/SEH,
+  DI/EI, WAIT, EHB and JR.HB/JALR.HB; Config.AR = 1. None exists in the R3000A mode.
+- Not implemented, so Reserved Instruction: RDHWR (step 5), RDPGPR/WRPGPR (step 4, with
+  shadow sets), SDBBP/DERET (no EJTAG), MOVCI, LDC1/SDC1, MFHC2/MTHC2, LDC2/SDC2, and the D
+  format (FPE, Unimplemented Operation).
 - The 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md))
   lists what would be added.
 - See [§10 Open Items](#10-open-items) for tracked incomplete work.
@@ -1206,7 +1247,7 @@ against a predictor.
 | `hvl/interface/` | **Complete** | `mips32_1_interface` (reset + IMEM AHB slave) |
 | `hvl/driver/` | **Complete** | UVM driver — AHB slave response for instruction + data ports |
 | `hvl/monitor/` | **Complete** | Publishes each committed instruction (PC, word, GPR write) |
-| `hvl/sequence/` | **Complete** | UVM sequences (alu / branch / load_store / muldiv / shift_var / branch_ext / move / coprocessor / exception / opcode_sweep / random) |
+| `hvl/sequence/` | **Complete** | UVM sequences (alu / branch / load_store / muldiv / shift_var / branch_ext / move / coprocessor / exception / opcode_sweep / random / r2) |
 | `hvl/sequence_items/` | **Complete** | Sequence items |
 | `hvl/predictor/` | **Complete** | ISA reference model: program order, register writes, exceptions |
 | `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (commit order + GPR writeback compare) |
@@ -1216,6 +1257,7 @@ against a predictor.
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
+| `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_os_smoke_tb.sv` | **Fails** (`VER-041`) | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
 
 ### 8.2 Test Cases / Workloads
@@ -1233,6 +1275,7 @@ against a predictor.
 | `mips32_1_sequence_exception` | Directed exception-path programs | **Complete** |
 | `mips32_1_sequence_opcode_sweep` | Explicit broad opcode sweep workload | **Complete** |
 | `mips32_1_sequence_random` | Randomized program generation loop | **Complete** |
+| `mips32_1_sequence_r2` | Release 2: ROTR/ROTRV, EXT/INS, WSBH/SEB/SEH, DI/EI, EHB, JR.HB/JALR.HB, with forwarded operands | **Complete** |
 | `mips32_1_test_opcode_sweep` | Standalone opcode-sweep-only UVM test | **Complete** |
 
 The latest full run (2026-11-24, Verilator 5.052, rev 7.21) passes 1,522 commits and 451
@@ -1254,8 +1297,8 @@ BadVAddr with the address, and no other exception may write it. The handler's fi
 must be at the vector (BEV and Cause.IV select it), and an instruction that should fault but
 commits is an error. Traps, overflow, address errors and the reserved REGIMM and SPECIAL2
 encodings follow MIPS32 Release 1; elsewhere Reserved Instruction follows the instructions
-this core implements (it raises RI for MOVCI, LDC1/SDC1 and WAIT, and takes SYNCI and
-MFHC1/MTHC1). Since `BUG-055` it also predicts Coprocessor Unusable (CP0 and CACHE in user
+this core implements (it raises RI for MOVCI and LDC1/SDC1, and takes SYNCI, MFHC1/MTHC1
+and the Release 2 instructions). Since `BUG-055` it also predicts Coprocessor Unusable (CP0 and CACHE in user
 mode without CU0, every CP1 encoding without CU1, every CP2 encoding; Cause.CE), AdEL for a
 misaligned or user-mode kernel fetch, AdEL/AdES for a user-mode kernel data address, and
 branch-likely annulment in program order. FPE is not predicted. `mips32_1_sequence_exception` adds a taken interrupt through each vector
@@ -1474,7 +1517,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `VER-041` | `make verilator_os_smoke` fails: the smoke program's write to the DDR probe never lands |
-| `FEAT-051` | Steps 2-5 of the 4KEc map (steps 1, 6 and 7 are done) |
+| `FEAT-051` | Steps 3-5 of the 4KEc map (steps 1, 2, 6 and 7 are done) |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
 The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
@@ -1530,7 +1573,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 6, the R3000A mode, is done (without the R3000 TLB and the R3010 subset) and runs the PS1 (`cpu_trace` 66 of 66); steps 2 to 5 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 6, the R3000A mode, is done (without the R3000 TLB and the R3010 subset) and runs the PS1 (`cpu_trace` 66 of 66); steps 3 to 5 follow (`FEAT-051`).
 
 ---
 
@@ -1541,8 +1584,9 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 7.35 | 2026-12-08 | _pending_ | **R3000A mode (step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); the PS1 runs on it.** New parameters `R3000A` (default 0; needs `FPU_ENABLE = 0`), `R3000A_PRID` and `WRITE_STROBES`; new outputs `d_HWSTRB`, `o_isc_store` and `o_isc_addr` ([§6.7](#67-r3000a-mode)). The mode: MIPS I decode (the MIPS32 additions are Reserved Instruction, COP3 raises CpU with CE = 3); new `coprocessor_0/hdl/coprocessor_0_r3000a.sv` (SR, Cause, EPC, BadVAddr, PRId, `RFE`, the KU/IE stack, BEV vectors) in place of `coprocessor_0` and a fixed address map in place of the MMUs (both now in generate blocks `g_cp0`/`g_cp0_r3k` and `g_mmu`/`g_xlat_r3k`, so `mips32_1_assert_tb` names `g_cp0.u_coprocessor_0`); the load delay slot for loads, MFC0, MFC2 and CFC2 (forwarding now comes from the register-file write port, a load-class result is not forwarded to its delay slot, a load-class write to the same register in the slot cancels the first, LWL/LWR there merge with the value in flight, and an exception writes it); cache isolation (an SR.IsC store reaches no bus and pulses `o_isc_store`; a store into the fetch unit's line clears it); `instruction_memory` `UNCACHED_WORD` (an uncached fetch reads one word); `data_memory` `HWSTRB` and `WRITE_STROBES` (SWL/SWR as one strobed word beat). Trace taps `trace_retire`, `trace_pc`, `trace_instr`, `trace_exception`, `trace_rf_index`/`value` for the PS1 benches. Default build, Verilator 5.052: `verilator_all` passes (`UVM_ERROR` 0), `verilator_refill_check` 18, `verilator_branch_check` 36, `verilator_exception_check` 194, `verilator_cop2_check` 16, `verilator_assert_smoke` passes, `verilator_core_lint` has only the old `special_func_supported` latch; `verilator_os_smoke` still fails its DDR probe (`VER-041`). Questa 2021.1 `questa_all` passes for `mips32_1`, `instruction_memory`, `data_memory` and `coprocessor_0`; `mips32_1x1`/`x2`/`x4` `verilator_all` pass (`instruction_memory`'s Verilator bench fails five randomisations, as it does on the previous RTL; that unit is Questa-only in the regression list). R3000A mode, in the PS1: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42. | `FEAT-051` |
-| 7.34 | 2026-12-08 | _pending_ | **`sw/` images start at `_start` (`BUG-078`; no RTL change).** `sw/Makefile` links with `-Wl,--build-id=none` and `sw/linker.ld` discards `.note.gnu.build-id`, as the board flows do. Ubuntu's `mips-linux-gnu-gcc` 10.3 had put the build-ID note at address 0 and `_start` at `0x30`. Rebuilt: `_start` at 0, `program.hex` word 0 is `3c1d0001` (`lui sp`), and all 79 `.text` words match `objdump -d`. With `--build-id` forced on, the script alone still puts `_start` at 0 (ld warns that the note is discarded). Not run on the core: no bench loads `sw/program.hex`, and `mips32_1_os_smoke_tb` uses another memory map. | `BUG-078` |
+| 7.36 | 2026-12-08 | _pending_ | **Release 2 instructions (step 2 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `ROTR`/`ROTRV` (SRL/SRLV with the R bit), `EXT`/`INS`, `WSBH`/`SEB`/`SEH` in `alu_shift.sv` and `alu_logical.sv` (new `alu` parameter `R2`, off in the R3000A mode); `DI`/`EI` (one instruction through the MFC0 read and MTC0 write paths); `WAIT` (holds execute until an interrupt is pending, new output `o_sleep`; the interrupt is taken on the next instruction, EPC = WAIT + 4); `EHB` (the CP0 hazard is one instruction, so it needs no hold); `JR.HB`/`JALR.HB` drop the fetch line buffer as they redirect. Config.AR = 1 (Config 0x80000483). The decoder writes BSHFL results to rd. `aluc_model.c`, the ALU sequence item and new `alu_sequence_bit_field`; the core predictor and new `mips32_1_sequence_r2`; new directed bench `mips32_1_r2_tb` (`make verilator_r2_check`, 15 checks). Questa 2021.1 `questa_all` passes for `mips32_1` (1,590 commits, 514 writebacks), `alu` (616 compared), `instruction_decoder` and `coprocessor_0`; Verilator 5.052: `verilator_all` passes for `mips32_1`, `alu` and `coprocessor_0` (`UVM_ERROR` 0), `verilator_r2_check` 15 of 15, refill, branch, exception, CP2, `verilator_assert_smoke`, the CP0 interrupt bench, `data_memory` phase, `mips32_1x2` decoder and the `mips32_1x4` checks pass; `verilator_os_smoke` still fails its DDR probe (`VER-041`); `instruction_decoder`'s Verilator bench does not build (`instruction_decoder_tb.sv:115`, a virtual-interface parameter mismatch; the same at `befa8d08`, and that unit is Questa-only in the regression list). R3000A mode, in the PS1: `top_lint`, `cpu_smoke` and `cpu_trace` 66 of 66 pass. RDHWR and RDPGPR/WRPGPR follow in steps 5 and 4. | `FEAT-051` |
+| 7.35 | 2026-12-08 | `04bad81a` | **R3000A mode (step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); the PS1 runs on it.** New parameters `R3000A` (default 0; needs `FPU_ENABLE = 0`), `R3000A_PRID` and `WRITE_STROBES`; new outputs `d_HWSTRB`, `o_isc_store` and `o_isc_addr` ([§6.7](#67-r3000a-mode)). The mode: MIPS I decode (the MIPS32 additions are Reserved Instruction, COP3 raises CpU with CE = 3); new `coprocessor_0/hdl/coprocessor_0_r3000a.sv` (SR, Cause, EPC, BadVAddr, PRId, `RFE`, the KU/IE stack, BEV vectors) in place of `coprocessor_0` and a fixed address map in place of the MMUs (both now in generate blocks `g_cp0`/`g_cp0_r3k` and `g_mmu`/`g_xlat_r3k`, so `mips32_1_assert_tb` names `g_cp0.u_coprocessor_0`); the load delay slot for loads, MFC0, MFC2 and CFC2 (forwarding now comes from the register-file write port, a load-class result is not forwarded to its delay slot, a load-class write to the same register in the slot cancels the first, LWL/LWR there merge with the value in flight, and an exception writes it); cache isolation (an SR.IsC store reaches no bus and pulses `o_isc_store`; a store into the fetch unit's line clears it); `instruction_memory` `UNCACHED_WORD` (an uncached fetch reads one word); `data_memory` `HWSTRB` and `WRITE_STROBES` (SWL/SWR as one strobed word beat). Trace taps `trace_retire`, `trace_pc`, `trace_instr`, `trace_exception`, `trace_rf_index`/`value` for the PS1 benches. Default build, Verilator 5.052: `verilator_all` passes (`UVM_ERROR` 0), `verilator_refill_check` 18, `verilator_branch_check` 36, `verilator_exception_check` 194, `verilator_cop2_check` 16, `verilator_assert_smoke` passes, `verilator_core_lint` has only the old `special_func_supported` latch; `verilator_os_smoke` still fails its DDR probe (`VER-041`). Questa 2021.1 `questa_all` passes for `mips32_1`, `instruction_memory`, `data_memory` and `coprocessor_0`; `mips32_1x1`/`x2`/`x4` `verilator_all` pass (`instruction_memory`'s Verilator bench fails five randomisations, as it does on the previous RTL; that unit is Questa-only in the regression list). R3000A mode, in the PS1: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42. | `FEAT-051` |
+| 7.34 | 2026-12-08 | `e017b49b` | **`sw/` images start at `_start` (`BUG-078`; no RTL change).** `sw/Makefile` links with `-Wl,--build-id=none` and `sw/linker.ld` discards `.note.gnu.build-id`, as the board flows do. Ubuntu's `mips-linux-gnu-gcc` 10.3 had put the build-ID note at address 0 and `_start` at `0x30`. Rebuilt: `_start` at 0, `program.hex` word 0 is `3c1d0001` (`lui sp`), and all 79 `.text` words match `objdump -d`. With `--build-id` forced on, the script alone still puts `_start` at 0 (ld warns that the note is discarded). Not run on the core: no bench loads `sw/program.hex`, and `mips32_1_os_smoke_tb` uses another memory map. | `BUG-078` |
 | 7.33 | 2026-12-07 | `0285ea04` | **`mips32_1_os_smoke_tb` fails its run when a check fails (`BUG-079`).** It printed `FAIL:` and still called `$finish`, so `make verilator_os_smoke` exited 0; it now ends with `$fatal` unless both checks pass, and the target fails with `VER-041` (the DDR probe, 1 of 2 checks) still open. No RTL change. | `BUG-079` |
 | 7.32 | 2026-12-07 | `454ebf3a` | **Closed `VER-045`: the CP2 port and the rest of the core rerun after it (Verilator 5.052, `6b565d2e`).** `verilator_cop2_check` 16 of 16; UVM `verilator_all` 1,522 commits, 451 writebacks, `UVM_ERROR` 0; `verilator_exception_check` 194; `verilator_branch_check` 36; `verilator_refill_check` 18; `verilator_assert_smoke` passes; `verilator_core_lint` clean of new warnings; `coprocessor_0` `verilator_interrupt_all` 29. `verilator_os_smoke` still fails (`VER-041`). The `sw/` flow builds and its hex matches the disassembly (`VER-051` closed); the build-ID note at address 0 is `BUG-078`. | `VER-045`, `VER-051` |
 | 7.31 | 2026-12-07 | `1991854d` | **Documentation accuracy pass (no RTL change).** Overview and §1 give the current status and the latest runs; reset vector `0xBFC00000`; the address map; load-use and multi-cycle EX (§3.2); the four-state delay-slot FSM, not-taken delay slots and likely annulment (§3.3); the write-back priority with CP2, LUI and SC; CP0 rows for Index/Random/EntryLo0/EntryHi (R3000 layout), Count/Compare, BadVAddr, Status (CU2, FR) and Config1.C2; the MMU's refill rule; the line-buffer fetch unit, the PC mux, data_memory's beats and LL/SC; every parameter; new §6.6 (cache maintenance, line port, `ll_invalidate`); §7 coverage (FP arithmetic, CP2, traps, CACHE/SYNCI/PREF/SYNC, TLBR/TLBP rows; LWL/LWR/SWL/SWR/LL/SC no longer "Partial"; Hi/Lo moves implemented); the benches and make targets that exist; open items now point at `VER-041`/`VER-045` (OI-V5 closed: the writeback check has been clean since `BUG-038`); Gate 13 complete, Gate 15 the 4KEc map. | OI-V5 |

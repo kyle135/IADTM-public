@@ -99,3 +99,23 @@
         `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; gpr_a == 32'h0000_001F; gpr_b == 32'hFFFF_FFFF;})
         `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; gpr_a == 32'h0000_0010; gpr_b == 32'h0000_FFFF;})
         repeat(T) `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC;})
+        //--------------------------------------------------------------------------------
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | 00001 | bbbbb | ccccc | sssss | 000010 | ROTR
+        // R | 000000 | aaaaa | bbbbb | ccccc | 00001 | 000110 | ROTRV
+        //   '--------'-------'-------'-------'-------'--------'
+        // [Name]        Rotate Word Right (Variable), MIPS32 Release 2
+        // [Operation]   GPR[c] = GPR[b] rotated right by s, or by GPR[a][4:0]
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRL_OP; instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd1; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0; gpr_b == 32'h8000_0001;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRL_OP; instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd1; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1; gpr_b == 32'h0000_0001;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRL_OP; instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd1; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd4; gpr_b == 32'h1234_5678;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRL_OP; instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd1; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd16; gpr_b == 32'hFFFF_0000;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRL_OP; instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd1; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd31; gpr_b == 32'h8000_0000;})
+        repeat(T) `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRL_OP; instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd1;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1; gpr_a == 32'h0000_0000; gpr_b == 32'hDEAD_BEEF;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1; gpr_a == 32'h0000_0001; gpr_b == 32'h0000_0001;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1; gpr_a == 32'h0000_0008; gpr_b == 32'h1234_5678;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1; gpr_a == 32'hFFFF_FFFF; gpr_b == 32'h8000_0000;})
+        `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1; gpr_a == 32'h0000_0020; gpr_b == 32'hCAFE_F00D;})
+        repeat(T) `uvm_do_with(item, {instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1;})

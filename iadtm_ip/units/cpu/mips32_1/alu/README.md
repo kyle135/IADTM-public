@@ -1,25 +1,28 @@
-# alu — MIPS32 Release 1 Arithmetic Logic Unit
+# alu — MIPS32 Release 2 Arithmetic Logic Unit
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
 
 ## Overview
 
-The alu implements the integer execution pipeline for a MIPS32 Release 1 processor. It accepts a decoded instruction word together with register-file read data, executes the operation in a single clock cycle, and produces write-back data plus overflow and zero flags.
+The alu implements the integer execution pipeline for a MIPS32 Release 2 processor (the Release 1 set plus the Release 2 rotates, bit-field and byte instructions; `R2 = 0` leaves those out for the R3000A mode). It accepts a decoded instruction word together with register-file read data, executes the operation in a single clock cycle, and produces write-back data plus overflow and zero flags.
 
 ## Supported instructions
 
 | Sub-block        | instructions |
 |------------------|--------------|
 | **AddSubtract**  | `ADD`, `ADDI`, `ADDIU`, `ADDU`, `SUB`, `SUBU` |
-| **Logical**      | `AND`, `ANDI`, `NOR`, `OR`, `ORI`, `XOR`, `XORI`, `MOVZ`, `MOVN` |
-| **Shift**        | `SLL`, `SLLV`, `SRA`, `SRAV`, `SRL`, `SRLV` |
+| **Logical**      | `AND`, `ANDI`, `NOR`, `OR`, `ORI`, `XOR`, `XORI`, `MOVZ`, `MOVN`; Release 2 SPECIAL3: `EXT`, `INS` (write rt), `WSBH`, `SEB`, `SEH` (write rd) |
+| **Shift**        | `SLL`, `SLLV`, `SRA`, `SRAV`, `SRL`, `SRLV`; Release 2: `ROTR` (SRL with bit 21 set), `ROTRV` (SRLV with sa = 1) |
 | **compare**      | `SLT`, `SLTI`, `SLTIU`, `SLTU` |
 | **Count**        | `CLO`, `CLZ` |
 | **MultiplyDivide** | `MUL`, `MULT`, `MULTU`, `MADD`, `MADDU`, `MSUB`, `MSUBU`, `MFHI`, `MTHI`, `MFLO`, `MTLO`; `DIV`, `DIVU` are decoded but write nothing here |
 | **Link**         | `JAL`, `JALR`, `BLTZAL`, `BGEZAL` and their likely forms write `PC + 8` (`alu.sv`) |
 
-**Total: 40 instructions** (plus the link writes). `DIV`/`DIVU` run in `alu_divide.sv`, an
+**Total: 47 instructions** (plus the link writes). EXT encodes size-1 in rd and pos in sa;
+INS encodes pos+size-1 in rd and pos in sa. Their UNPREDICTABLE forms give what the masks
+give: EXT reads the bits above bit 31 as zero, INS with pos+size-1 < pos leaves rt
+unchanged. `DIV`/`DIVU` run in `alu_divide.sv`, an
 iterative divider that `mips32_1` instantiates beside the ALU and holds in EX for 33 cycles.
 
 ## Architecture
@@ -35,8 +38,8 @@ flowchart TB
         direction TB
         subgraph SubBlocks["Sub-Blocks (parallel decode)"]
             ADDSUB[alu_add_subtract\nADD ADDI ADDIU ADDU SUB SUBU]
-            LOGIC[alu_logical\nAND ANDI NOR OR ORI XOR XORI]
-            SHIFT[alu_shift\nSLL SLLV SRA SRAV SRL SRLV]
+            LOGIC[alu_logical\nAND ANDI NOR OR ORI XOR XORI\nEXT INS WSBH SEB SEH]
+            SHIFT[alu_shift\nSLL SLLV SRA SRAV SRL SRLV\nROTR ROTRV]
             CMP[alu_compare\nSLT SLTI SLTIU SLTU]
             CNT[alu_count\nCLO CLZ]
             MULDIV[alu_multiply_divide\nMUL MULT MULTU MADD MADDU\nMSUB MSUBU DIV DIVU]
@@ -68,6 +71,7 @@ Each sub-block independently decodes the instruction and asserts its result vali
 | `T`       | 26      | jump target field width (bits) |
 | `R`       | 32      | Number of GPR registers |
 | `O`       | `$clog2(R)` | GPR address width (bits) |
+| `R2`      | 1       | Release 2: ROTR/ROTRV (`alu_shift` `ROTATE`) and EXT/INS/WSBH/SEB/SEH (`alu_logical` `BIT_FIELD`). `mips32_1` passes `!R3000A`; with 0, SRL ignores its rs field as MIPS I does |
 
 ## Port Map
 
@@ -175,7 +179,7 @@ flowchart TB
     INTF <-->|signals| DUT[alu DUT]
 ```
 
-- **Sequences** generate constrained-random and directed MIPS instructions, split into per-category files (AddSubtract, Logic, Shift, compare, Count, MultiplyDivide).
+- **Sequences** generate constrained-random and directed MIPS instructions, split into per-category files (AddSubtract, Logic, Shift with ROTR/ROTRV, BitField, compare, Count, MultiplyDivide). The 2026-12-08 Questa run compares 616 outputs with 0 mismatches.
 - **Driver** drives instruction and register data through the `alu_interface` into the DUT.
 - **Monitor** captures DUT outputs every clock cycle and publishes `alu_sequence_item` transactions.
 - **Predictor** calls a DPI-C golden model (`c_alu()` compiled from `aluc_model.c`) to compute expected results, then maps them to the alu output signals based on opcode/function.

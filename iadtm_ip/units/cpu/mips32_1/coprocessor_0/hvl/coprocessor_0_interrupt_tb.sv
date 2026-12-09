@@ -240,18 +240,18 @@ module coprocessor_0_interrupt_tb;
           pipe_read({5'd15, 3'd0});
           check("PRId reads CP0_PRID_VALUE", pipe_cp0_rdata == CP0_PRID_VALUE);
           pipe_read({5'd16, 3'd0});
-          check("Config resets to M=1, BE=0, AT=0, AR=0, MT=1, K0=3",
-              pipe_cp0_rdata == 32'h8000_0083 && pipe_kseg0_cacheable);
+          check("Config resets to M=1, BE=0, AT=0, AR=1, MT=1, K0=3",
+              pipe_cp0_rdata == 32'h8000_0483 && pipe_kseg0_cacheable);
           pipe_read({5'd16, 3'd1});
           check("Config1: MMUSize-1=15, no caches, PC=1, FP=1",
               pipe_cp0_rdata == {1'b0, 6'd15, 18'd0, 7'b0010001});
           pipe_write({5'd16, 3'd0}, 32'hFFFF_FFFA);
           #1ns;
           check("MTC0 Config writes only K0 (same-edge read sees K0=2)",
-              pipe_cp0_rdata == 32'h8000_0082);
+              pipe_cp0_rdata == 32'h8000_0482);
           pipe_read({5'd16, 3'd0});
           check("Config K0=2 reads back and makes kseg0 uncached",
-              pipe_cp0_rdata == 32'h8000_0082 && !pipe_kseg0_cacheable);
+              pipe_cp0_rdata == 32'h8000_0482 && !pipe_kseg0_cacheable);
           pipe_write({5'd15, 3'd0}, 32'h0000_0000);
           pipe_write({5'd16, 3'd1}, 32'hFFFF_FFFF);
           pipe_read({5'd15, 3'd0});

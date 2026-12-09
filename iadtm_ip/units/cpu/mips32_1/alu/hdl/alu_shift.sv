@@ -18,7 +18,10 @@ module alu_shift
     //----------------------------------//-------------------------------------
     parameter integer   D = 32,         // Data Path width in bits.
     parameter integer   R = 32,         // Register Count
-    parameter integer   O = clog2(R)   // Address width for GPR registers.
+    parameter integer   O = clog2(R),  // Address width for GPR registers.
+    parameter bit       ROTATE = 1'b1   // MIPS32 Release 2 ROTR/ROTRV: SRL with rs[0] set and
+                                        // SRLV with sa[0] set rotate. 0 (the R3000A mode):
+                                        // SRL ignores rs, as MIPS I does.
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Description(s)
     //----------------------------------//-------------------------------------
@@ -177,10 +180,12 @@ module alu_shift
                 // The contents of the low-order 32-bit word of GPR rt are shifted right,
                 // inserting zeros into the emptied bits; the word ALUOut is placed in GPR
                 // rd. The bit shift count is specified by sa.
+                // ROTR c, b, s (Release 2) is SRL with the R bit (rs[0], bit 21) set: the
+                // bits shifted out on the right come back in on the left.
                 a = gpr_b;
                 shift_direction = SHIFT_RIGHT;
                 shift_amount = instruction[ShiftAmountLoc + ShiftAmountSiz - 1:ShiftAmountLoc];
-                shift_type = SHIFT_LOGICAL;
+                shift_type = (ROTATE && instruction[21]) ? SHIFT_CIRCULAR : SHIFT_LOGICAL;
                 {gpr_c_val, gpr_c_dat} = {1'b1, c};
             end : SHIFT_RIGHT_LOGICAL_INSTRUCTION
             {SRLV_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, SRLV_FUNC}: begin : SHIFT_RIGHT_LOGICAL_VARIABLE_INSTRUCTION
@@ -202,7 +207,24 @@ module alu_shift
                 shift_amount = gpr_a[4:0];
                 shift_type = SHIFT_LOGICAL;
                 {gpr_c_val, gpr_c_dat} = {1'b1, c };
-            end : SHIFT_RIGHT_LOGICAL_VARIABLE_INSTRUCTION        
+            end : SHIFT_RIGHT_LOGICAL_VARIABLE_INSTRUCTION
+            {SRLV_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00001, SRLV_FUNC}: begin : ROTATE_RIGHT_VARIABLE_INSTRUCTION
+                //-------------------------------------------------------------
+                //    31    26 25   21 20   16 15   11 10   7 6 5      0
+                //   .--------.-------.-------.-------.------.-.--------.
+                // R | 000000 | aaaaa | bbbbb | ccccc | 0000 |1| 000110 | ROTRV
+                //   '--------'-------'-------'-------'------'-'--------'
+                // [Name]        Rotate Word Right Variable (Release 2)
+                // [Assembly]    ROTRV c, b, a
+                // [Operation]   GPR[c] = GPR[b] rotated right by GPR[a][4:0]
+                if (ROTATE) begin
+                    a = gpr_b;
+                    shift_direction = SHIFT_RIGHT;
+                    shift_amount = gpr_a[4:0];
+                    shift_type = SHIFT_CIRCULAR;
+                    {gpr_c_val, gpr_c_dat} = {1'b1, c };
+                end
+            end : ROTATE_RIGHT_VARIABLE_INSTRUCTION
             default: begin
                 a = {D{1'b0}};
                 shift_direction = 1'b0;
