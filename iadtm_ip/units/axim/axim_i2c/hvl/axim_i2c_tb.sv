@@ -73,7 +73,7 @@
 //   T41:  NACK, 10-bit write to an absent device -- stops after the W-prefix.
 //   T42:  NACK on the 10-bit second address byte (A7..A0) -- stops after it.
 //   T43:  Two WDATA writes with BREADY held low: the second AW/W is not taken while the
-//         first B is pending, both B responses arrive once BREADY rises, and exactly
+//         first B is pending (AWREADY and WREADY low on every clock), both B responses arrive once BREADY rises, and exactly
 //         two bytes reach the TX FIFO, the second write's last.
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -1805,7 +1805,7 @@ module axim_i2c_tb;
         // ------------------------------------------------------------------
         $display("--- T43: Write with B pending ---");
         begin : T43
-            integer b_count, k;
+            integer b_count, k, aw_seen, w_seen;
             axi_write(ADDR_CTRL, 32'h0000_0002, 4'b0001);          // clear_fifos
             s_axi_bready <= 1'b0;
             axi_write(ADDR_WDATA, 32'h0000_005A, 4'b0001);         // returns at BVALID
@@ -1815,9 +1815,14 @@ module axim_i2c_tb;
             s_axi_wstrb   <= 4'b0001;
             s_axi_awvalid <= 1'b1;
             s_axi_wvalid  <= 1'b1;
-            repeat (4) @(cb);
-            check_eq("T43_aw_held_off", {31'b0, cb.s_axi_awready}, 32'h0);
-            check_eq("T43_w_held_off",  {31'b0, cb.s_axi_wready},  32'h0);
+            aw_seen = 0; w_seen = 0;                               // every clock of the hold-off window
+            repeat (6) begin
+                @(cb);
+                if (cb.s_axi_awready) aw_seen = aw_seen + 1;
+                if (cb.s_axi_wready)  w_seen  = w_seen + 1;
+            end
+            check_eq("T43_aw_held_off", aw_seen, 32'h0);
+            check_eq("T43_w_held_off",  w_seen,  32'h0);
             b_count = 0;
             s_axi_bready <= 1'b1;
             for (k = 0; k < 20; k = k + 1) begin
