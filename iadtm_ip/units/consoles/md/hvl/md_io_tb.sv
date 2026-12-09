@@ -54,6 +54,12 @@ module md_io_tb;
         .i_th        ( th        ), .o_ext_int   ( ext_int   )
     );
 
+    // Questa 2021.1 with +acc gives X/Z bits for a size cast applied straight to
+    // $urandom (N'($urandom) here). Cast this wrapper instead.
+    function automatic int unsigned urand();
+        return $urandom();
+    endfunction
+
     task automatic check(input bit ok, input string name, input string msg);
         if (!ok) begin
             failures++;
@@ -157,8 +163,8 @@ module md_io_tb;
         for (int p = 0; p < 3; p++) begin
             for (int k = 0; k < 64; k++) begin
                 logic [5:0] pins;
-                c = 8'($urandom) & 8'h3F;       // TH stays an input: phase untouched
-                d = 8'($urandom);
+                c = 8'(urand()) & 8'h3F;       // TH stays an input: phase untouched
+                d = 8'(urand());
                 if (k == 0) c = 8'h00;
                 if (k == 1) c = 8'h3F;
                 wreg(4'(4 + p), c);
@@ -175,7 +181,7 @@ module md_io_tb;
         //--- io_pad3 --------------------------------------------------------------------
         wreg(4'h4, 8'h40);                      // Port 1 TH an output
         for (int k = 0; k < 44; k++) begin
-            b = (k < 12) ? 12'(1 << k) : 12'($urandom);
+            b = (k < 12) ? 12'(1 << k) : 12'(urand());
             pad1 = b;
             for (int lvl = 1; lvl >= 0; lvl--) begin
                 wreg(4'h1, {1'b0, lvl[0], 6'h00});
@@ -199,7 +205,7 @@ module md_io_tb;
         wreg(4'h5, 8'h40);                      // ...when it becomes an output
         repeat (TIMEOUT + 10) @(negedge clk);   // Phase 0
         for (int k = 0; k < 28; k++) begin
-            b = (k < 12) ? 12'(1 << k) : 12'($urandom);
+            b = (k < 12) ? 12'(1 << k) : 12'(urand());
             pad2 = b;
             phase = 0;
             expect_reg(4'h2, {2'b01, ref_pins(2, b, 1, 0)}, "io_pad6",

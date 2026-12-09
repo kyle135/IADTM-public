@@ -288,7 +288,7 @@ module tg16_cd_tb;
             logic [7:0] lo, hi;
             repeat (FRAME_CLKS / 2) @(posedge clk);
             for (int t = 0; t < 8; t++) begin
-                bit ok = 0;
+                automatic bit ok = 0;   // reset each sample (Questa: no implicit static in a loop)
                 repeat (SAMPLE_CLKS) @(posedge clk);
                 for (int lba = 400; lba < 403 && !ok; lba++)
                     for (int i = 0; i < 588 && !ok; i++)

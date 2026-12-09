@@ -6,8 +6,10 @@ module tg16_wram_mirror_tb;
     wire [20:0] physical_address;
     wire write_n;
     wire sync;
-    wire [7:0] debug_wram0;
-    wire [7:0] debug_wram1;
+    // WRAM bytes 0 and 1 straight from the RAM: tg16_system drives o_debug_wram0/1 only
+    // under an ifdef VERILATOR (zeros elsewhere), so Questa saw 00 through those ports.
+    wire [7:0] debug_wram0 = dut.u_work_ram.mem[0];
+    wire [7:0] debug_wram1 = dut.u_work_ram.mem[1];
     logic test_passed;
     integer cycle_count;
     integer pass_hits;
@@ -29,8 +31,8 @@ module tg16_wram_mirror_tb;
         .o_wr_n(write_n),
         .o_sync(sync),
         .o_high_speed(),
-        .o_debug_wram0(debug_wram0),
-        .o_debug_wram1(debug_wram1)
+        .o_debug_wram0(),
+        .o_debug_wram1()
     );
 
     always #5 clk = ~clk;

@@ -89,15 +89,13 @@ module led8_demo #(
                      L_n = 7'h2B, L_t = 7'h07, L_H = 7'h09, L_d = 7'h21,
                      L_L = 7'h47, L__ = 7'h7F;
 
-    reg [27:0] word;                      // 4 glyphs, leftmost first
-    always @(*) begin
-        case (mode)
-            2'd0:    word = {L_C, L_h, L_A, L_S};
-            2'd1:    word = {L_C, L_n, L_t, L__};
-            2'd2:    word = {L_H, L_A, L_n, L_d};
-            default: word = {L_A, L_L, L_L, L__};
-        endcase
-    end
+    // 4 glyphs, leftmost first. A continuous assignment, not always @(*): mode only gets
+    // its initial value at time 0, which is no event, so Questa did not run an
+    // always @(*) here until the first press and the display stayed X. Same logic.
+    wire [27:0] word = (mode == 2'd0) ? {L_C, L_h, L_A, L_S} :
+                       (mode == 2'd1) ? {L_C, L_n, L_t, L__} :
+                       (mode == 2'd2) ? {L_H, L_A, L_n, L_d} :
+                                        {L_A, L_L, L_L, L__};
 
     reg [17:0] refresh = 18'd0;
     always @(posedge mclk) refresh <= refresh + 1'b1;

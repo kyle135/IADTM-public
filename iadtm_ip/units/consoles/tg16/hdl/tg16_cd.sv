@@ -95,13 +95,14 @@ module tg16_cd #(
     wire  [7:0] w_ad_buf, w_ad_status, w_ad_cmd;
     wire        w_ad_half, w_ad_end, w_ad_busy;
     wire  [7:0] w_port3 = {r_port3[7:4], w_ad_end, w_ad_half, r_port3[1:0]};
+    wire        w_sig = (i_adr[7:6] == 2'b11);  // A & $18C0 == $18C0 (A12:A10 by the decode)
+    // (declared before w_reg_wr/w_reg_rd use it: Questa vlog-2730)
     wire        w_reg_wr = i_cs && !w_sig && i_write;
     wire        w_reg_rd = i_cs && !w_sig && !i_write;
     // DMA: a data-in byte with REQ up and no write pending goes to the ADPCM RAM
     wire        w_dma = (r_port_b[1:0] != 2'b00) && !w_ad_busy && w_req && !r_ack &&
                         !w_cd && w_io && !(w_reg_rd && i_adr[3:0] == 4'h8);
 
-    wire        w_sig = (i_adr[7:6] == 2'b11);  // A & $18C0 == $18C0 (A12:A10 by the decode)
     wire  [7:0] w_bus = w_io ? w_tdb : r_db;    // The SCSI data lines, by who drives them
 
     tg16_cd_drive #(

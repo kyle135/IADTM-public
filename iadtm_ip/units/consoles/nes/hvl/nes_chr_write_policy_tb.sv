@@ -1,5 +1,10 @@
 `timescale 1ns/1ps
 `default_nettype none
+// The bench reads the NES_CHR_ROM_HAS_DATA macro itself. Questa compiles each file as its own unit,
+// so the macro from nes_vga_bg_test.sv's include does not reach this file there.
+`ifndef NES_CHR_ROM_HAS_DATA
+`include "nes_chr_rom_data.svh"
+`endif
 
 module nes_chr_write_policy_tb;
 

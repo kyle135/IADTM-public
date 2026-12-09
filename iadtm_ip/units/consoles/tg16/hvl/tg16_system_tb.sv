@@ -41,6 +41,11 @@ module tg16_system_tb;
         .o_debug_wram1()
     );
 
+    // WRAM bytes 0 and 1 straight from the RAM: tg16_system drives o_debug_wram0/1 only
+    // under an ifdef VERILATOR (zeros elsewhere), so Questa saw 00 through those ports.
+    wire [7:0] w_wram0 = dut.u_work_ram.mem[0];
+    wire [7:0] w_wram1 = dut.u_work_ram.mem[1];
+
     always #5 clk = ~clk;
 
     always @(posedge clk) begin
@@ -97,14 +102,14 @@ module tg16_system_tb;
             if (sync && reset_vector_low_seen && reset_vector_high_seen)
                 sync_seen_after_reset = 1'b1;
             if ((strict_checks != 0 &&
-                 (dut.o_debug_wram0 === 8'h3C) &&
-                 (dut.o_debug_wram1 === 8'h77) &&
+                 (w_wram0 === 8'h3C) &&
+                 (w_wram1 === 8'h77) &&
                  (gpio === 8'hA5)) ||
                 (strict_checks == 0 && sync_seen_after_reset)) begin
                 #1;
                 if (strict_checks != 0) begin
-                    if (dut.o_debug_wram0 !== 8'h3C ||
-                        dut.o_debug_wram1 !== 8'h77)
+                    if (w_wram0 !== 8'h3C ||
+                        w_wram1 !== 8'h77)
                         $fatal(1, "TG16 work-RAM side effects failed");
                     if (gpio !== 8'hA5)
                         $fatal(1, "TG16 GPIO side effect failed");
@@ -119,8 +124,8 @@ module tg16_system_tb;
                    reset_vector_high_seen,
                    execution_progress_seen,
                    work_ram_write_seen,
-                   dut.o_debug_wram0,
-                   dut.o_debug_wram1,
+                   w_wram0,
+                   w_wram1,
                    gpio);
         $display("[PASS] tg16_system_tb");
         $finish;

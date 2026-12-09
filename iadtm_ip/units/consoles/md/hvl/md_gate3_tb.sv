@@ -196,7 +196,10 @@ module md_gate3_tb;
                   $sformatf("$%06h: strobes U%0d L%0d", want, c_uds, c_lds));
             if (wr) check((odd ? c_dat[7:0] : c_dat[15:8]) == b, "g3_window",
                           $sformatf("$%06h: wrote %h, want %h", want, c_dat, b));
-            n_reg[ref_decode(want & 'hFFFFFE).region]++;
+            begin   // Questa: no function-call member select in an lvalue index
+                automatic exp_t d = ref_decode(want & 'hFFFFFE);
+                n_reg[d.region]++;
+            end
             if (wr && want == 'hC00011) psg_seen = 1;
             return;
         end

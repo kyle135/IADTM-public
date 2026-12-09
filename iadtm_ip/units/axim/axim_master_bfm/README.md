@@ -219,4 +219,5 @@ BREADY left high after the response, and the response ignored.
 
 | Version | Date | Commit | Author | Notes |
 |---------|------|--------|--------|-------|
+| v2.1 | 2026-12-08 | (pending) | KDG | `axi4_lite_memory_mapped_if` gets `` `timescale 1ns/1ps `` (the bench's): Questa stopped on `vsim-3009` with an interface that had none. |
 | v2.0 | 2026-10-24 | (pending) | KDG | Per-transaction PASS / FAIL reporting (`bfm_*` counters, verbosity, expected response, `bfm_report`) and a handshake timeout; tasks drive and sample through a new clocking block; responses and read data taken on the handshake edge; BREADY / RREADY dropped after use; burst length is the beat count (`AxLEN = beats - 1`) with RLAST checked. New self-test bench and `verilator_all` target. FEAT-024. |

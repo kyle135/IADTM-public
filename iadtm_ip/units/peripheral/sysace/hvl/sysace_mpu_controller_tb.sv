@@ -51,6 +51,7 @@ module sysace_mpu_model #(
     int setup_cnt, strobe_cnt, hold_cnt;
     bit in_strobe, was_wr;
     logic [6:0] cyc_addr;
+    logic [15:0] last_wdata;         // declared before the monitor that reads it (Questa)
 
     initial begin
         errors = 0; buf_reads = 0; lock_delay = -1; buf_delay = -1; buf_word = 16'hC000;
@@ -107,7 +108,6 @@ module sysace_mpu_model #(
             else setup_cnt++;
         end
     end
-    logic [15:0] last_wdata;
     always @(posedge clk) if (!wen_n && mpd_oe) last_wdata <= mpd_ctl;
 endmodule
 
@@ -202,7 +202,10 @@ module sysace_ctl_run (output logic done_o, output int fails);
         rst_n = 0; req = 0; wr = 0; addr = 0; wdata = 0;
         repeat (3) @(negedge clk); rst_n = 1;
         for (int n = 0; n < 200; n++) begin
-            automatic logic [6:0] a = (n % 4 == 0) ? 7'h16 : 7'(8'h20 + $urandom_range(0, 15) * 2);
+            // Even address 0x20..0x3E: bit 5 set, bits 4:1 random. No size cast on $urandom_range:
+            // Questa (+acc) returned Z bits for 7'(... $urandom_range ...).
+            automatic int unsigned r = $urandom_range(0, 15);
+            automatic logic [6:0] a = (n % 4 == 0) ? 7'h16 : {2'b01, r[3:0], 1'b0};
             @(negedge clk); while (busy) @(negedge clk);
             req = 1; wr = (a != 7'h16) && $urandom_range(0, 1); addr = a; wdata = $urandom();
             @(negedge clk); req = 0;

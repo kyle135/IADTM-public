@@ -96,7 +96,7 @@ module led8_demo_tb;
         begin
             int bad = 0, p = -1, dir = 1;
             for (int i = 0; i < q.size(); i++) begin
-                int k = -1;
+                automatic int k = -1;         // reset each sample (Questa: no implicit static in a loop)
                 for (int b = 0; b < 8; b++) if (q[i] === 8'(1 << b)) k = b;
                 if (k < 0) bad++;
                 else if (p >= 0) begin

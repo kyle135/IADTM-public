@@ -130,6 +130,7 @@ module md_gate4_tb;
     bit     h40_at_hs = 0;                      // Line mode at the last HSYNC fall
     int     n_mode_lines = 0;                   // Lines that changed mode (not measured)
     int     mode_lines_at_vs = 0;
+    int     n_h40_chg = 0;                      // Mode changes seen; declared before RASTER reads it (Questa)
 
     always @(posedge clk) if (rst_n) begin : RASTER
         if (pix_ce) pix_n++;
@@ -170,7 +171,7 @@ module md_gate4_tb;
     longint t_vint_last = 0;
     logic [7:0] reg10_q = 8'd0;
     bit     hint_skip = 0;
-    int     zmode_lines = 0, n_h40_chg = 0, vmode_chg = 0;
+    int     zmode_lines = 0, vmode_chg = 0;
     bit     h40_q = 0;
 
     always @(posedge clk) if (rst_n) begin : IRQS

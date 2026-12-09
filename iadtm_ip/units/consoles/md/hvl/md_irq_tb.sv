@@ -38,6 +38,12 @@ module md_irq_tb;
         .o_ipl_n ( ipl_n ), .o_vint_pend ( vp ), .o_hint_pend ( hp ), .o_ext_pend ( ep )
     );
 
+    // Questa 2021.1 with +acc gives X/Z bits for a size cast applied straight to
+    // $urandom (N'($urandom) here). Cast this wrapper instead.
+    function automatic int unsigned urand();
+        return $urandom();
+    endfunction
+
     task automatic check(input bit ok, input string name, input string msg);
         if (!ok) begin
             failures++;
@@ -126,9 +132,9 @@ module md_irq_tb;
 
         // irq_random
         for (int k = 0; k < 20000; k++) begin
-            if (($urandom % 16) == 0) ie = 3'($urandom);
+            if (($urandom % 16) == 0) ie = 3'(urand());
             step(($urandom % 10) == 0, ($urandom % 10) == 0, ($urandom % 10) == 0,
-                 ($urandom % 3) == 0, 3'($urandom), "irq_random");
+                 ($urandom % 3) == 0, 3'(urand()), "irq_random");
         end
         $display("[md_irq_tb] check irq_random done");
 
