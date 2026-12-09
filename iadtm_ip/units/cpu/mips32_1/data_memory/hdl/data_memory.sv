@@ -28,7 +28,9 @@ module data_memory
     // Parameter(s)                        // Description(s)
     //-------------------------------------//--------------------------------------------
     parameter int       A = 32,            // Bit-Width of Address bus
-    parameter int       D = 32             // Bit-Width of Data busses
+    parameter int       D = 32,            // Bit-Width of Data busses
+    parameter bit       WRITE_STROBES = 1'b0 // 1: SWL/SWR go out as one word beat whose
+                                           // lanes HWSTRB names (a bus with byte enables)
 )  (//-------------------------------------//--------------------------------------------
     // Global Signals                      // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -59,6 +61,7 @@ module data_memory
     output logic [  3:0] HPROT,            // Protection
     output logic [A-1:0] HADDR,            // Address
     output logic [D-1:0] HWDATA,           // Write Data
+    output logic [D/8-1:0] HWSTRB,         // Write strobes (AHB5), valid with HWDATA
     input  wire  [D-1:0] HRDATA,           // Read Data
     input  wire          HREADY            // Ready
 );
@@ -102,6 +105,8 @@ module data_memory
     logic         beat2_r;             // The data phase in progress is the second beat
     logic [A-1:0] haddr2_r;            // Second beat address
     logic [  2:0] hsize2_r;            // Second beat size
+    logic [D/8-1:0] wstrb_r;           // The data phase's write strobes
+    logic [D/8-1:0] wstrb1_c;          // The first beat's write strobes
 
     // Burst-tracking state for contiguous aligned word traffic.
     logic         burst_active_r;
@@ -236,7 +241,31 @@ module data_memory
                 haddr1_c = base;
             default: ;
         endcase
+        // With write strobes, an unaligned store is one beat: the aligned word, its
+        // bytes named by HWSTRB
+        if (WRITE_STROBES && (memory_op_code == SWL_OP || memory_op_code == SWR_OP)) begin
+            haddr1_c = base;
+            hsize1_c = 3'b010;
+            need2_c  = 1'b0;
+        end
     end : p_beat_plan
+
+    // The lanes a beat of HSIZE at HADDR covers (little-endian, word bus)
+    function automatic logic [3:0] beat_lanes(input logic [1:0] adr, input logic [2:0] size);
+        case (size)
+            3'b000:  return 4'b0001 << adr;
+            3'b001:  return adr[1] ? 4'b1100 : 4'b0011;
+            default: return 4'b1111;
+        endcase
+    endfunction
+
+    always_comb begin : p_strobes
+        wstrb1_c = beat_lanes(haddr1_c[1:0], hsize1_c);
+        if (WRITE_STROBES && memory_op_code == SWL_OP)
+            wstrb1_c = 4'b1111 >> (2'd3 - memory_address[1:0]);   // bytes 0..offset
+        if (WRITE_STROBES && memory_op_code == SWR_OP)
+            wstrb1_c = 4'b1111 << memory_address[1:0];            // bytes offset..3
+    end : p_strobes
 
     assign done_c           = (state_r == S_DATA) && HREADY && (!need2_r || beat2_r);
     assign is_active_c      = memory_read | memory_write;
@@ -361,8 +390,10 @@ module data_memory
             beat2_r       <= 1'b0;
             haddr2_r      <= {A{1'b0}};
             hsize2_r      <= 3'b000;
+            wstrb_r       <= '0;
         end
         else if (state_r == S_IDLE && state_next == S_DATA) begin
+            wstrb_r       <= wstrb1_c;
             op_r          <= memory_op_code;
             byte_offset_r <= memory_address[1:0];
             addr_r        <= memory_address;
@@ -377,6 +408,7 @@ module data_memory
         end
         else if (state_r == S_ADDR2 && state_next == S_DATA) begin
             beat2_r       <= 1'b1;
+            wstrb_r       <= beat_lanes(haddr2_r[1:0], hsize2_r);
         end
     end : p_capture
 
@@ -392,6 +424,7 @@ module data_memory
         HPROT  = 4'b0011;     // Idle default: non-cacheable
         HADDR  = {A{1'b0}};
         HWDATA = {D{1'b0}};
+        HWSTRB = '0;
 
         case (state_r)
             // Present address phase when starting a new transaction
@@ -419,6 +452,7 @@ module data_memory
                 HSEL   = 1'b1;
                 HTRANS = HTRANS_IDLE;
                 HWDATA = wdata_r;
+                HWSTRB = is_write_r ? wstrb_r : '0;
             end
             default: ;
         endcase

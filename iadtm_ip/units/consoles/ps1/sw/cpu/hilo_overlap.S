@@ -3,8 +3,9 @@
 //
 // MIPS I leaves these sequences undefined. DuckStation computes MULT and DIV at once, so
 // a later MULT, DIV, MTHI or MTLO replaces the earlier result, and MTHI/MTLO replace only
-// their own half. ps1_cpu matches it with aoR3000's MULDIV_REPLACE option (BUG-044);
-// without it, a DIV still running (33 cycles) overwrites HI/LO when it finishes.
+// their own half. ps1_cpu's mips32_1 holds a divide in execute until it finishes, so a
+// later MULT, DIV, MTHI or MTLO always lands after it (the aoR3000 core it replaced needed
+// its MULDIV_REPLACE option for this, BUG-044).
 //---------------------------------------------------------------------------------------
 #include "ps1_cpu_test.inc"
 

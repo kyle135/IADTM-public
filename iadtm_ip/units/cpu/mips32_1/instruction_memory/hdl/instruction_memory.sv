@@ -27,7 +27,9 @@ module instruction_memory
     //--------------------------------------//---------------------------------------
     parameter int       A = 32,             // Address width in bits
     parameter int       D = 32,             // Data width in bits
-    parameter bit       LINE_PORT = 1'b0    // 1: look a missing cacheable line up on the line port first
+    parameter bit       LINE_PORT = 1'b0,   // 1: look a missing cacheable line up on the line port first
+    parameter bit       UNCACHED_WORD = 1'b0 // 1: an uncacheable miss reads only the word fetched
+                                            //    (one beat), as the R3000A does
 )  (//--------------------------------------//---------------------------------------
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
@@ -68,7 +70,8 @@ module instruction_memory
     output logic [A-1:0] o_line_addr,       // Line address of the missing line
     output logic        o_line_cacheable,   // That fetch is cacheable
     input  wire         i_line_hit,         // Next cycle: the I-cache holds the line...
-    input  wire  [4*D-1:0] i_line_data      // ...and these are its words (word 0 low)
+    input  wire  [4*D-1:0] i_line_data,     // ...and these are its words (word 0 low)
+    output logic [A-1:0] o_line_base        // The line buffered, or being refilled (for snooping)
 );
 
     //-----------------------------------------------------------------------------------
@@ -111,6 +114,9 @@ module instruction_memory
     logic [3:0]   word_arrived_r;
     // Cacheable attribute of the line being refilled, sampled with line_base_r → HPROT[3].
     logic         line_cacheable_r;
+    // UNCACHED_WORD: the buffer holds the one word an uncacheable miss read (word_arrived_r
+    // names it); the other words of its line miss.
+    logic         line_single_r;
 
     // Refill tracking for sequential beat issue/capture.
     logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
@@ -128,7 +134,9 @@ module instruction_memory
     wire [A-1:0] pc_line_c = {program_counter[A-1:4], 4'b0000};
     wire [1:0]   pc_widx_c = program_counter[3:2];
 
-    wire line_hit_c = line_valid_r && (pc_line_c == line_base_r);
+    wire line_hit_c = line_valid_r && (pc_line_c == line_base_r)
+                      && (!line_single_r || word_arrived_r[pc_widx_c]);
+    wire single_c   = UNCACHED_WORD && !program_counter_cacheable;
 
     // Defer: ID holds a branch or jump and its delay slot is already in the output register,
     // so the PC is on the word after the delay slot, needed only if the branch is not
@@ -155,6 +163,7 @@ module instruction_memory
     assign o_line_req       = look_start_c;
     assign o_line_addr      = pc_line_c;
     assign o_line_cacheable = program_counter_cacheable;
+    assign o_line_base      = line_base_r;
 
     // Address for current refill beat (16-byte line, 4 words).
     wire [A-1:0] refill_addr_c = line_base_r + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
@@ -182,7 +191,7 @@ module instruction_memory
             S_DATA: begin
                 if (HREADY) begin
                     // Completed current beat; continue refill until beat 3.
-                    if (beat_idx_r == 2'd3)
+                    if (beat_idx_r == 2'd3 || line_single_r)
                         state_next = S_IDLE;
                     else
                         state_next = S_ADDR;
@@ -213,6 +222,7 @@ module instruction_memory
             line_poison_r   <= 1'b0;
             word_arrived_r  <= 4'b0000;
             line_cacheable_r <= 1'b0;
+            line_single_r   <= 1'b0;
             line_base_r     <= {A{1'b0}};
             beat_idx_r      <= 2'b00;
             line_data_r[0]  <= {D{1'b0}};
@@ -225,7 +235,8 @@ module instruction_memory
             if (miss_start_c) begin
                 line_base_r    <= pc_line_c;
                 line_cacheable_r <= program_counter_cacheable;
-                beat_idx_r     <= 2'b00;
+                line_single_r  <= single_c;
+                beat_idx_r     <= single_c ? pc_widx_c : 2'b00;
                 line_valid_r   <= 1'b0;
                 line_poison_r  <= 1'b0;
                 word_arrived_r <= 4'b0000;
@@ -244,7 +255,7 @@ module instruction_memory
             if (state_r == S_DATA && HREADY) begin
                 line_data_r[beat_idx_r] <= HRDATA;
                 word_arrived_r[beat_idx_r] <= 1'b1;
-                if (beat_idx_r == 2'd3) begin
+                if (beat_idx_r == 2'd3 || line_single_r) begin
                     // Refill complete; the next cycle's line hit delivers the word.
                     // A poisoned refill stays invalid, so the next fetch refills again.
                     line_valid_r <= !line_poison_r && !Invalidate;
@@ -288,7 +299,7 @@ module instruction_memory
             S_ADDR: begin
                 // Address phase for current refill beat.
                 HSEL   = 1'b1;
-                HTRANS = (beat_idx_r == 2'd0) ? HTRANS_NONSEQ : HTRANS_SEQ;
+                HTRANS = (beat_idx_r == 2'd0 || line_single_r) ? HTRANS_NONSEQ : HTRANS_SEQ;
                 HADDR  = refill_addr_c;
             end
             S_DATA: begin

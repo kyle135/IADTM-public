@@ -45,7 +45,8 @@ COPROCESSOR_0_MIPS32_1_HDL_PKG := $(abspath $(COPROCESSOR_0_DIRECTORY)/../hdl/mi
 ALL_VERILOG_HDL_FILES += \
 	$(COPROCESSOR_0_MIPS32_1_HDL_PKG) \
 	$(COPROCESSOR_0_HDL_DIRECTORY)/coprocessor_0_hdl_pkg.sv \
-	$(COPROCESSOR_0_HDL_DIRECTORY)/coprocessor_0.sv
+	$(COPROCESSOR_0_HDL_DIRECTORY)/coprocessor_0.sv \
+	$(COPROCESSOR_0_HDL_DIRECTORY)/coprocessor_0_r3000a.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \

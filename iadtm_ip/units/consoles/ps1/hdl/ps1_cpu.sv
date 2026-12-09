@@ -14,6 +14,21 @@
 //      scratchpad and the 4 KB instruction cache are both private to this
 //      module and are not exposed on the external system bus.
 //
+//      The core is the repository's mips32_1 in its R3000A mode (FEAT-051): MIPS I only,
+//      the R3000 COP0 with RFE, the load delay slot (MFC0 and MFC2/CFC2 included), cache
+//      isolation, no TLB, no FPU (COP1 raises Coprocessor Unusable), PRId 2, and the CP2
+//      port to the GTE (SR.CU2 set). This module adds what the CW33300 has around it:
+//        * the 4 KB instruction cache (256 lines of four words, physical tags 31:12),
+//          answering the core's line port for fetches through kuseg and kseg0 while
+//          cache-control bit 11 is set, and filled by the core's line refills;
+//        * the cache-control register at 0xFFFE0130 (bit 11 cache on, bit 2 tag test:
+//          with SR.IsC set, a store invalidates the line its address selects);
+//        * the 1 KB scratchpad at physical 0x1F800000;
+//        * the bridge from the core's two AHB-Lite masters (fetch and data) to the PS1's
+//          one-word, acknowledged system bus, data side first. The data master's write
+//          strobes (WRITE_STROBES) become the byte enables, so SWL/SWR are one bus store
+//          as on the R3000A.
+//
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -51,51 +66,126 @@ module ps1_cpu
     input  wire         i_cop2_busy     // GTE executing a command
 );
 
-    //-----------------------------------------------------------------------------------
-    // aoR3000 is a BSD-licensed, verified, little-endian R3000A implementation. Its
-    // options make it the PS1's CPU (LSI CW33300): no TLB, no data cache, the R3000A
-    // load delay slot (MFC0 included), HI/LO writes that replace a running multiply or
-    // divide, PRId 2, the cache-control register running the instruction cache, and
-    // COP2 transfers on the GTE port below (SR.CU2 set).
-    // Its combined Avalon-MM master is adapted to the PS1 simple bus below, except for
-    // the scratchpad and the cache-control register, which this module serves itself
-    // and never puts on the external bus.
-    //-----------------------------------------------------------------------------------
     localparam logic [31:0] SCRATCHPAD_BASE = 32'h1F80_0000;   // 1 KB data scratchpad
     localparam logic [31:0] CACHE_CONTROL   = 32'hFFFE_0130;   // kseg2, untranslated
 
-    logic [31:0] w_avm_adr;
-    logic [31:0] w_avm_wdat;
-    logic [ 3:0] w_avm_byte_en;
-    logic [ 2:0] w_avm_burst_count;
-    logic        w_avm_we;
-    logic        w_avm_re;
-    logic [31:0] r_bus_adr;
-    logic [31:0] r_bus_wdat;
-    logic [ 3:0] r_bus_byte_en;
-    logic [ 2:0] r_words_remaining;
-    logic        r_bus_we;
-    logic        r_bus_re;
-    logic        r_internal;
-    logic [ 1:0] r_bus_state;
-    logic        r_read_response_valid;
-    logic [31:0] r_read_response_data;
-    logic [31:0] w_cache_control;
-    logic [31:0] r_spad_rdat;
-    logic [ 7:0] r_spad0 [0:255];
-    logic [ 7:0] r_spad1 [0:255];
-    logic [ 7:0] r_spad2 [0:255];
-    logic [ 7:0] r_spad3 [0:255];
+    //-----------------------------------------------------------------------------------
+    // Core
+    //-----------------------------------------------------------------------------------
+    // Fetch master
+    logic        w_i_hsel;
+    logic [ 1:0] w_i_htrans;
+    logic [ 2:0] w_i_hsize;
+    logic [ 3:0] w_i_hprot;
+    logic [31:0] w_i_haddr;
+    logic [31:0] w_i_hrdata;
+    logic        w_i_hready;
+    // Data master
+    logic        w_d_hsel;
+    logic        w_d_hwrite;
+    logic [ 1:0] w_d_htrans;
+    logic [ 2:0] w_d_hsize;
+    logic [ 3:0] w_d_hprot;
+    logic [31:0] w_d_haddr;
+    logic [31:0] w_d_hwdata;
+    logic [ 3:0] w_d_hwstrb;
+    logic [31:0] w_d_hrdata;
+    logic        w_d_hready;
+    // Line port (the instruction cache)
+    logic         w_iline_req;
+    logic [31:0]  w_iline_addr;
+    logic         w_iline_cacheable;
+    logic         r_iline_hit;
+    logic [127:0] r_iline_data;
+    // Cache isolation
+    logic         w_isc_store;
+    logic [31:0]  w_isc_addr;
 
-    localparam logic [1:0] S_IDLE     = 2'd0;
-    localparam logic [1:0] S_ISSUE    = 2'd1;
-    localparam logic [1:0] S_WAIT_ACK = 2'd2;
-    localparam logic [1:0] S_RESPONSE = 2'd3;
+    mips32_1 #(
+        .FPU_ENABLE          ( 1'b0                   ),
+        .COP2_ENABLE         ( 1'b1                   ),
+        .LINE_PORT           ( 1'b1                   ),
+        .R3000A              ( 1'b1                   ),
+        .R3000A_PRID         ( 32'h0000_0002          ),
+        .WRITE_STROBES       ( 1'b1                   )
+    ) u_cpu (
+        .i_clk               ( i_clk                  ),
+        .i_rst_n             ( i_rst_n                ),
+        .ll_invalidate       ( 1'b0                   ),
+        .i_HSEL              ( w_i_hsel               ),
+        .i_HWRITE            (                        ),
+        .i_HTRANS            ( w_i_htrans             ),
+        .i_HSIZE             ( w_i_hsize              ),
+        .i_HPROT             ( w_i_hprot              ),
+        .i_HADDR             ( w_i_haddr              ),
+        .i_HWDATA            (                        ),
+        .i_HRDATA            ( w_i_hrdata             ),
+        .i_HREADY            ( w_i_hready             ),
+        .d_HSEL              ( w_d_hsel               ),
+        .d_HWRITE            ( w_d_hwrite             ),
+        .d_HTRANS            ( w_d_htrans             ),
+        .d_HSIZE             ( w_d_hsize              ),
+        .d_HPROT             ( w_d_hprot              ),
+        .d_HADDR             ( w_d_haddr              ),
+        .d_HWDATA            ( w_d_hwdata             ),
+        .d_HWSTRB            ( w_d_hwstrb             ),
+        .d_HRDATA            ( w_d_hrdata             ),
+        .d_HREADY            ( w_d_hready             ),
+        .hw_irq              ( {5'b00000, i_irq}      ),
+        .perf_ext            ( 4'd0                   ),
+        .o_icache_invalidate (                        ),
+        .o_dcache_invalidate (                        ),
+        .o_iline_req         ( w_iline_req            ),
+        .o_iline_addr        ( w_iline_addr           ),
+        .o_iline_cacheable   ( w_iline_cacheable      ),
+        .i_iline_hit         ( r_iline_hit            ),
+        .i_iline_data        ( r_iline_data           ),
+        .o_cop2_reg_adr      ( o_cop2_reg_adr         ),
+        .o_cop2_cn           ( o_cop2_cn              ),
+        .o_cop2_wr           ( o_cop2_wr              ),
+        .o_cop2_rd           ( o_cop2_rd              ),
+        .o_cop2_wdat         ( o_cop2_wdat            ),
+        .i_cop2_rdat         ( i_cop2_rdat            ),
+        .o_cop2_cmd          ( o_cop2_cmd             ),
+        .o_cop2_cmd_valid    ( o_cop2_cmd_valid       ),
+        .i_cop2_busy         ( i_cop2_busy            ),
+        .i_cop2_cond         ( 8'd0                   ),
+        .o_isc_store         ( w_isc_store            ),
+        .o_isc_addr          ( w_isc_addr             )
+    );
 
-    // aoR3000 hands over physical addresses: kuseg, kseg0 and kseg1 already masked to
-    // 29 bits, kseg2 as is. The PS1 reaches the scratchpad only through kuseg and kseg0;
-    // a kseg1 access goes to the bus, but the masked address cannot tell kseg1 apart, so
-    // here it reaches the scratchpad too.
+    //-----------------------------------------------------------------------------------
+    // AHB-Lite completers, one per core master
+    //-----------------------------------------------------------------------------------
+    // Neither master overlaps transfers (each beat's data phase ends before the next
+    // address phase), so each port is idle (HREADY high) or holds one transfer until the
+    // bus engine answers it: a registered response raises HREADY for one cycle.
+    logic        r_i_busy, r_i_issued, r_i_resp;
+    logic [31:0] r_i_adr;
+    logic        r_i_cacheable;
+    logic [31:0] r_i_rdat;
+    logic        r_d_busy, r_d_issued, r_d_resp;
+    logic [31:0] r_d_adr;
+    logic        r_d_we;
+    logic [ 2:0] r_d_size;
+    logic [31:0] r_d_rdat;
+
+    assign w_i_hready = !r_i_busy || r_i_resp;
+    assign w_i_hrdata = r_i_rdat;
+    assign w_d_hready = !r_d_busy || r_d_resp;
+    assign w_d_hrdata = r_d_rdat;
+
+    function automatic logic [3:0] lanes(input logic [2:0] size, input logic [1:0] adr);
+        case (size)
+            3'b000:  return 4'b0001 << adr;
+            3'b001:  return adr[1] ? 4'b1100 : 4'b0011;
+            default: return 4'b1111;
+        endcase
+    endfunction
+
+    // The PS1 reaches the scratchpad only through kuseg and kseg0; a kseg1 access goes to
+    // the bus, but the core hands over physical addresses (kuseg, kseg0 and kseg1 masked
+    // to 29 bits), which cannot tell kseg1 apart, so here it reaches the scratchpad too.
     function automatic logic is_scratchpad(input logic [31:0] adr);
         return adr[31:10] == SCRATCHPAD_BASE[31:10];
     endfunction
@@ -104,10 +194,39 @@ module ps1_cpu
         return is_scratchpad(adr) || ({adr[31:2], 2'b00} == CACHE_CONTROL);
     endfunction
 
-    wire         w_bus_active  = (r_bus_state == S_ISSUE) || (r_bus_state == S_WAIT_ACK);
-    wire         w_spad_write  = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && is_scratchpad(r_bus_adr);
-    wire [ 7:0]  w_spad_index  = r_bus_adr[9:2];
-    wire [31:0]  w_internal_rdat = is_scratchpad(r_bus_adr) ? r_spad_rdat : w_cache_control;
+    //-----------------------------------------------------------------------------------
+    // Bus engine: one access at a time, the data side first
+    //-----------------------------------------------------------------------------------
+    localparam logic [1:0] S_IDLE     = 2'd0;
+    localparam logic [1:0] S_ISSUE    = 2'd1;
+    localparam logic [1:0] S_WAIT_ACK = 2'd2;
+
+    logic [ 1:0] r_bus_state;
+    logic [31:0] r_bus_adr;
+    logic [31:0] r_bus_wdat;
+    logic [ 3:0] r_bus_byte_en;
+    logic        r_bus_we;
+    logic        r_bus_re;
+    logic        r_bus_is_d;            // The access in progress is the data port's
+    logic        r_internal;
+    logic [31:0] r_cache_control;
+    logic [31:0] r_spad_rdat;
+    logic [ 7:0] r_spad0 [0:255];
+    logic [ 7:0] r_spad1 [0:255];
+    logic [ 7:0] r_spad2 [0:255];
+    logic [ 7:0] r_spad3 [0:255];
+
+    wire         w_d_want     = r_d_busy && !r_d_issued;
+    wire         w_i_want     = r_i_busy && !r_i_issued;
+    wire         w_bus_active = (r_bus_state == S_ISSUE) || (r_bus_state == S_WAIT_ACK);
+    wire         w_spad_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && is_scratchpad(r_bus_adr);
+    wire         w_ctrl_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && !is_scratchpad(r_bus_adr);
+    wire [ 7:0]  w_spad_index = r_bus_adr[9:2];
+    wire [31:0]  w_internal_rdat = is_scratchpad(r_bus_adr) ? r_spad_rdat : r_cache_control;
+    wire [31:0]  w_lane_mask  = {{8{r_bus_byte_en[3]}}, {8{r_bus_byte_en[2]}},
+                                 {8{r_bus_byte_en[1]}}, {8{r_bus_byte_en[0]}}};
+    wire         w_done       = (r_bus_state == S_WAIT_ACK) && (i_bus_ack || r_internal);
+    wire [31:0]  w_done_rdat  = r_internal ? w_internal_rdat : i_bus_rdat;
 
     assign o_bus_adr     = r_bus_adr;
     assign o_bus_wdat    = r_bus_wdat;
@@ -115,69 +234,100 @@ module ps1_cpu
     assign o_bus_we      = r_bus_we && !r_internal && w_bus_active;
     assign o_bus_re      = r_bus_re && !r_internal && w_bus_active;
 
-    // Avalon commands may request up to four words. The PS1 fabric is a one-word,
-    // acknowledgement-based bus, so serialize each burst and return each read datum
-    // on a separate Avalon response cycle. Internal targets acknowledge themselves.
     always_ff @(posedge i_clk, negedge i_rst_n) begin
         if (!i_rst_n) begin
-            r_bus_adr             <= 32'd0;
-            r_bus_wdat            <= 32'd0;
-            r_bus_byte_en         <= 4'd0;
-            r_words_remaining     <= 3'd0;
-            r_bus_we              <= 1'b0;
-            r_bus_re              <= 1'b0;
-            r_internal            <= 1'b0;
-            r_bus_state           <= S_IDLE;
-            r_read_response_valid <= 1'b0;
-            r_read_response_data  <= 32'd0;
+            r_i_busy        <= 1'b0;
+            r_i_issued      <= 1'b0;
+            r_i_resp        <= 1'b0;
+            r_i_adr         <= 32'd0;
+            r_i_cacheable   <= 1'b0;
+            r_i_rdat        <= 32'd0;
+            r_d_busy        <= 1'b0;
+            r_d_issued      <= 1'b0;
+            r_d_resp        <= 1'b0;
+            r_d_adr         <= 32'd0;
+            r_d_we          <= 1'b0;
+            r_d_size        <= 3'd0;
+            r_d_rdat        <= 32'd0;
+            r_bus_state     <= S_IDLE;
+            r_bus_adr       <= 32'd0;
+            r_bus_wdat      <= 32'd0;
+            r_bus_byte_en   <= 4'd0;
+            r_bus_we        <= 1'b0;
+            r_bus_re        <= 1'b0;
+            r_bus_is_d      <= 1'b0;
+            r_internal      <= 1'b0;
+            r_cache_control <= 32'd0;
         end else begin
-            r_read_response_valid <= 1'b0;
+            r_i_resp <= 1'b0;
+            r_d_resp <= 1'b0;
+
+            // Address phases
+            if (!r_i_busy && w_i_hsel && w_i_htrans[1]) begin
+                r_i_busy      <= 1'b1;
+                r_i_issued    <= 1'b0;
+                r_i_adr       <= w_i_haddr;
+                r_i_cacheable <= w_i_hprot[3];
+            end else if (r_i_resp) begin
+                r_i_busy      <= 1'b0;
+            end
+            if (!r_d_busy && w_d_hsel && w_d_htrans[1]) begin
+                r_d_busy   <= 1'b1;
+                r_d_issued <= 1'b0;
+                r_d_adr    <= w_d_haddr;
+                r_d_we     <= w_d_hwrite;
+                r_d_size   <= w_d_hsize;
+            end else if (r_d_resp) begin
+                r_d_busy   <= 1'b0;
+            end
 
             case (r_bus_state)
                 S_IDLE: begin
-                    if (w_avm_we || w_avm_re) begin
-                        r_bus_adr         <= w_avm_adr;
-                        r_bus_wdat        <= w_avm_wdat;
-                        r_bus_byte_en     <= w_avm_byte_en;
-                        r_words_remaining <= w_avm_burst_count;
-                        r_bus_we          <= w_avm_we;
-                        r_bus_re          <= w_avm_re;
-                        r_internal        <= is_internal(w_avm_adr);
-                        r_bus_state       <= S_ISSUE;
+                    if (w_d_want) begin
+                        r_d_issued    <= 1'b1;
+                        r_bus_is_d    <= 1'b1;
+                        r_bus_adr     <= {r_d_adr[31:2], 2'b00};
+                        r_bus_wdat    <= w_d_hwdata;          // data phase: HWDATA is valid
+                        r_bus_byte_en <= r_d_we ? w_d_hwstrb : lanes(r_d_size, r_d_adr[1:0]);
+                        r_bus_we      <= r_d_we;
+                        r_bus_re      <= !r_d_we;
+                        r_internal    <= is_internal(r_d_adr);
+                        r_bus_state   <= S_ISSUE;
+                    end else if (w_i_want) begin
+                        r_i_issued    <= 1'b1;
+                        r_bus_is_d    <= 1'b0;
+                        r_bus_adr     <= {r_i_adr[31:2], 2'b00};
+                        r_bus_byte_en <= 4'b1111;
+                        r_bus_we      <= 1'b0;
+                        r_bus_re      <= 1'b1;
+                        r_internal    <= 1'b0;
+                        r_bus_state   <= S_ISSUE;
                     end
                 end
-                S_ISSUE: r_bus_state <= S_WAIT_ACK;
+                S_ISSUE: begin
+                    if (w_ctrl_write)
+                        r_cache_control <= (r_cache_control & ~w_lane_mask) | (r_bus_wdat & w_lane_mask);
+                    r_bus_state <= S_WAIT_ACK;
+                end
                 S_WAIT_ACK: begin
-                    if (i_bus_ack || r_internal) begin
-                        if (r_bus_re) begin
-                            r_read_response_data  <= r_internal ? w_internal_rdat : i_bus_rdat;
-                            r_read_response_valid <= 1'b1;
+                    if (w_done) begin
+                        if (r_bus_is_d) begin
+                            r_d_rdat <= w_done_rdat;
+                            r_d_resp <= 1'b1;
+                        end else begin
+                            r_i_rdat <= w_done_rdat;
+                            r_i_resp <= 1'b1;
                         end
-                        r_bus_state <= S_RESPONSE;
-                    end
-                end
-                S_RESPONSE: begin
-                    if (r_words_remaining == 3'd1) begin
-                        r_bus_we        <= 1'b0;
-                        r_bus_re        <= 1'b0;
-                        r_internal      <= 1'b0;
-                        r_bus_state     <= S_IDLE;
-                    end else begin
-                        r_bus_adr         <= r_bus_adr + 32'd4;
-                        r_words_remaining <= r_words_remaining - 3'd1;
-                        r_internal        <= is_internal(r_bus_adr + 32'd4);
-                        r_bus_state       <= S_ISSUE;
+                        r_bus_we    <= 1'b0;
+                        r_bus_re    <= 1'b0;
+                        r_internal  <= 1'b0;
+                        r_bus_state <= S_IDLE;
                     end
                 end
                 default: r_bus_state <= S_IDLE;
             endcase
         end
     end
-
-    // The cache-control register (0xFFFE0130) lives in aoR3000, which takes a store to it
-    // as the store executes and acts on bit 11 (instruction cache enable) and bit 2 (tag
-    // test: with SR.IsC set, a store invalidates the instruction-cache line it addresses).
-    // Its stores still arrive here, and are acknowledged; loads read aoR3000's copy.
 
     // Scratchpad: one byte-wide memory per lane, unreset, so it maps to block RAM. The
     // read is registered during S_ISSUE and used in S_WAIT_ACK.
@@ -190,38 +340,81 @@ module ps1_cpu
                         r_spad1[w_spad_index], r_spad0[w_spad_index]};
     end
 
-    aoR3000 #(
-        .TLB_ENABLE          ( 0                      ),
-        .DATA_CACHE_ENABLE   ( 0                      ),
-        .LOAD_DELAY_SLOT     ( 1                      ),
-        .MULDIV_REPLACE      ( 1                      ),
-        .PRID                ( 32'h0000_0002          ),
-        .CACHE_CONTROL       ( 1                      ),
-        .COP2_ENABLE         ( 1                      )
-    ) u_aor3000 (
-        .clk                 ( i_clk                  ),
-        .rst_n               ( i_rst_n                ),
-        .cache_control       ( w_cache_control        ),
-        .cop2_reg_adr        ( o_cop2_reg_adr         ),
-        .cop2_cn             ( o_cop2_cn              ),
-        .cop2_wr             ( o_cop2_wr              ),
-        .cop2_rd             ( o_cop2_rd              ),
-        .cop2_wdat           ( o_cop2_wdat            ),
-        .cop2_rdat           ( i_cop2_rdat            ),
-        .cop2_cmd            ( o_cop2_cmd             ),
-        .cop2_cmd_valid      ( o_cop2_cmd_valid       ),
-        .cop2_busy           ( i_cop2_busy            ),
-        .interrupt_vector    ( {5'b00000, i_irq}      ),
-        .avm_address         ( w_avm_adr               ),
-        .avm_writedata       ( w_avm_wdat              ),
-        .avm_byteenable      ( w_avm_byte_en           ),
-        .avm_burstcount      ( w_avm_burst_count       ),
-        .avm_write           ( w_avm_we                ),
-        .avm_read            ( w_avm_re                ),
-        .avm_waitrequest     ( r_bus_state != S_IDLE   ),
-        .avm_readdatavalid   ( r_read_response_valid   ),
-        .avm_readdata        ( r_read_response_data    )
-    );
+    //-----------------------------------------------------------------------------------
+    // Instruction cache
+    //-----------------------------------------------------------------------------------
+    // The core asks for a whole line on its line port when a cacheable fetch misses its
+    // line buffer; the answer comes the next cycle. A miss makes the core refill the line
+    // over its fetch port, four words in order, and those words fill the cache line (its
+    // tag at the first word, valid after the fourth) while bit 11 is set. An isolated store
+    // with tag test (bit 2) set invalidates the line its address selects, including one
+    // being filled. Isolated stores with bit 2 clear write the cache's data on the PS1;
+    // nothing relies on that, so they are ignored here.
+    logic [19:0]  r_tag [0:255];
+    logic [255:0] r_valid;
+    logic [31:0]  r_ic_word0 [0:255];
+    logic [31:0]  r_ic_word1 [0:255];
+    logic [31:0]  r_ic_word2 [0:255];
+    logic [31:0]  r_ic_word3 [0:255];
+    logic [19:0]  r_lookup_tag;
+    logic [ 7:0]  r_lookup_index;
+    logic         r_lookup;
+    logic         r_filling;
+    logic         r_fill_poison;
+    logic [ 7:0]  r_fill_index;
+
+    wire          w_cache_on   = r_cache_control[11];
+    wire [ 7:0]   w_look_index = w_iline_addr[11:4];
+    wire          w_fill_word  = r_i_resp && r_i_cacheable && w_cache_on;
+    wire [ 7:0]   w_fill_index = r_i_adr[11:4];
+    wire [ 1:0]   w_fill_widx  = r_i_adr[3:2];
+    wire          w_invalidate = w_isc_store && r_cache_control[2];
+    wire [ 7:0]   w_inv_index  = w_isc_addr[11:4];
+
+    // Data and tag arrays: one write port, one registered read port each (block RAM)
+    always_ff @(posedge i_clk) begin
+        if (w_fill_word && (w_fill_widx == 2'd0)) r_tag[w_fill_index]      <= r_i_adr[31:12];
+        if (w_fill_word && (w_fill_widx == 2'd0)) r_ic_word0[w_fill_index] <= r_i_rdat;
+        if (w_fill_word && (w_fill_widx == 2'd1)) r_ic_word1[w_fill_index] <= r_i_rdat;
+        if (w_fill_word && (w_fill_widx == 2'd2)) r_ic_word2[w_fill_index] <= r_i_rdat;
+        if (w_fill_word && (w_fill_widx == 2'd3)) r_ic_word3[w_fill_index] <= r_i_rdat;
+        r_lookup_tag <= r_tag[w_look_index];
+        r_iline_data <= {r_ic_word3[w_look_index], r_ic_word2[w_look_index],
+                         r_ic_word1[w_look_index], r_ic_word0[w_look_index]};
+    end
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            r_valid        <= '0;
+            r_lookup       <= 1'b0;
+            r_lookup_index <= 8'd0;
+            r_filling      <= 1'b0;
+            r_fill_poison  <= 1'b0;
+            r_fill_index   <= 8'd0;
+        end else begin
+            r_lookup       <= w_iline_req && w_iline_cacheable && w_cache_on;
+            r_lookup_index <= w_look_index;
+            if (w_fill_word && (w_fill_widx == 2'd0)) begin
+                r_valid[w_fill_index] <= 1'b0;
+                r_filling             <= 1'b1;
+                r_fill_poison         <= 1'b0;
+                r_fill_index          <= w_fill_index;
+            end else if (w_fill_word && (w_fill_widx == 2'd3) && r_filling) begin
+                r_valid[w_fill_index] <= !r_fill_poison && (r_fill_index == w_fill_index);
+                r_filling             <= 1'b0;
+            end
+            if (w_invalidate) begin
+                r_valid[w_inv_index] <= 1'b0;
+                if (r_filling && (r_fill_index == w_inv_index)) r_fill_poison <= 1'b1;
+            end
+        end
+    end
+
+    // The tag compare needs the registered tag, so the hit is worked out from the lookup
+    // registered last cycle; an invalidation or a fill of that line since then misses.
+    logic [19:0] r_lookup_want;
+    always_ff @(posedge i_clk) r_lookup_want <= w_iline_addr[31:12];
+    assign r_iline_hit = r_lookup && r_valid[r_lookup_index] && (r_lookup_tag == r_lookup_want);
 
 endmodule : ps1_cpu
 `default_nettype wire

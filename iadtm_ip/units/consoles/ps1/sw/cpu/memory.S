@@ -2,7 +2,7 @@
 // memory.S - Gate 1: every load and store form at every alignment
 //
 // The same suite runs through the kseg1 window (DATA1) and the kseg0 window (DATA0;
-// upstream aoR3000 caches it, ps1_cpu has no data cache): LB/LBU/LH/LHU/LW, SB/SH/SW,
+// ps1_cpu has no data cache): LB/LBU/LH/LHU/LW, SB/SH/SW,
 // LWL/LWR merging into a register, SWL/SWR merging into memory, the unaligned-word
 // LWR+LWL and SWR+SWL pairs, negative offsets, and a load straight after a store to the
 // same word. It then covers words that would conflict in a 2 KB data cache, and loads
@@ -169,7 +169,7 @@ _start:
     MEMSUITE $s0, 100
     MEMSUITE $s1, 200
 
-    // kseg0 words 2 KB and 4 KB apart (one index in upstream aoR3000's data cache)
+    // kseg0 words 2 KB and 4 KB apart (one index of a 2 KB direct-mapped data cache)
     li    $t1, 0x11111111
     li    $t3, 0x22222222
     li    $t4, 0x33333333

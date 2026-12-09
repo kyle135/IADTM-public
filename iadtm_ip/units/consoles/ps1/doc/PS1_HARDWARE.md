@@ -39,7 +39,7 @@ The RTL has one module per chip, all on one shared bus in `ps1.sv`:
 
 ```
 ps1
-├── ps1_cpu                    aoR3000 (iadtm_ip/units/cpu/aor3000) with PS1 options; scratchpad; I-cache
+├── ps1_cpu                    mips32_1 (iadtm_ip/units/cpu/mips32_1), R3000A mode; scratchpad; I-cache
 │   └── ps1_cpu_coprocessor_2  the GTE
 ├── ps1_ram                    2 MB main RAM          (or outside, EXT_MEM)
 ├── ps1_bios                   512 KB BIOS ROM        (or outside, EXT_MEM)
@@ -110,41 +110,57 @@ without it the CPU would wait forever.
 
 ## 4. The CPU: `ps1_cpu`
 
-`ps1_cpu` wraps the repository's vendored [`aoR3000`](../../../cpu/aor3000/README.md), a
-BSD-licensed, little-endian R3000A, and serialises its Avalon-MM bursts into one-word bus
-accesses with byte enables. It turns on aoR3000's PS1 options and serves the 1 KB scratchpad
-itself.
+`ps1_cpu` is the repository's [`mips32_1`](../../../cpu/mips32_1/README.md) in its R3000A
+mode (`R3000A = 1`, FEAT-051; see the core's
+[R3000A map](../../../cpu/mips32_1/doc/MIPS32_1_4KEC_R3000A_MAP.md)), with what the CW33300
+has around its R3000A: the 4 KB instruction cache, the cache-control register at
+`0xFFFE0130` and the 1 KB scratchpad at physical `0x1F800000`. A bridge turns the core's
+two AHB-Lite masters (fetch and data) into one-word accesses with byte enables on the PS1
+bus, the data side first. Until December 8, 2026 `ps1_cpu` wrapped the vendored aoR3000
+core instead, with seven PS1 options; the R3000A mode covers what those options did.
 
-The four [aoR3000 options](../../../cpu/aor3000/README.md#ps1-options) and why each is
-needed (the last column is the test that fails with the option switched back to upstream):
+What the R3000A mode changes in `mips32_1`, and why the PS1 needs it:
 
-| Behavior | aoR3000 upstream | Option | Fails without it |
-|---|---|---|---|
-| The instruction after a load reads the old value | interlocks: reads the loaded value | `LOAD_DELAY_SLOT=1` | `load_delay`, `memory_map`, 10 of 10 random |
-| A later MULT, DIV, MTHI or MTLO wins over a running operation (DuckStation; MIPS I leaves it undefined) | a running DIV overwrites HI/LO when it ends | `MULDIV_REPLACE=1` | `hilo_overlap`, 6 of 10 random |
-| No data cache: kseg0, kseg1 and kuseg views agree | 2 KB kseg0 data cache, not updated by uncached stores | `DATA_CACHE_ENABLE=0` | `memory_map`, 5 of 10 random |
-| No TLB: kuseg maps straight through, kseg2 is untranslated | kuseg and kseg2 go through the TLB | `TLB_ENABLE=0` | `memory_map`, 10 of 10 random |
+| Behavior | `mips32_1` default build | R3000A mode |
+|---|---|---|
+| The instruction after a load, MFC0, MFC2 or CFC2 reads the old value | interlocks: reads the loaded value | load delay slot; a load to the same register in the slot cancels the first, and LWL/LWR there merge with the value still in flight (`load_delay`, the random programs) |
+| No TLB | MIPS32 MMU | kuseg, kseg0 and kseg1 map to the low 512 MB, kseg2 is untranslated, user mode cannot reach `0x80000000` and up (`memory_map`) |
+| COP0 | MIPS32 (4KEc) | the R3000's: SR, Cause, EPC, BadVAddr, PRId 2, `RFE`, cache isolation (`SR.IsC`) |
+| Instruction set | MIPS32 | MIPS I; the MIPS32 additions are reserved instructions, COP1 and COP3 raise Coprocessor Unusable |
+| An SWL or SWR that covers three bytes | two AHB-Lite beats | one bus store: `WRITE_STROBES = 1` gives the data master byte strobes, which the bridge uses as byte enables |
+| An uncached fetch | refills the four-word line | reads only the word fetched, as the R3000A does (the BIOS runs uncached; `timers` sizes its spin loops for this) |
 
-Known differences that remain: the scratchpad also answers through kseg1, which on
-the PS1 goes to the bus (the wrapper sees only physical addresses).
+The core has no data cache in either build. A later MULT, DIV, MTHI or MTLO wins over an
+operation still running, as in DuckStation (MIPS I leaves it undefined): the core holds a
+divide in execute until it ends, so later writes land after it (`hilo_overlap`).
+
+Known differences that remain: the scratchpad also answers through kseg1, which on the
+PS1 goes to the bus (the core hands over physical addresses, so the bridge cannot tell
+kseg1 from kseg0).
 
 ### Instruction cache
 
 The PS1's only cache holds instructions fetched through kuseg and kseg0 while bit 11 of
 the cache-control register is set (it is clear at reset); code changed in memory keeps
-running from the cache until its lines are invalidated.
+running from the cache until its lines are invalidated. `ps1_cpu` builds it with the
+PS1's shape: 256 lines of four words, tagged with physical address bits 31:12. The core
+asks its line port for a whole line when a cacheable fetch misses the core's own one-line
+buffer; a hit answers the next cycle, and a miss makes the core read the line over its
+fetch master, which fills the cache line.
 
 The BIOS flushes the cache by setting `SR.IsC` and the register's tag-test bit (2) and
 storing to every line's address: each such store invalidates its line and changes no
-memory. aoR3000's `CACHE_CONTROL` option provides this (see its
-[README](../../../cpu/aor3000/README.md#ps1-options)). A write to the register takes effect
-for the next instruction, even with `SR.IsC` set.
+memory. The core reports such a store (`o_isc_store`) instead of putting it on the bus, and
+`ps1_cpu` clears the line it selects, including one being filled. A write to the register
+takes effect while the store is still in execute, even with `SR.IsC` set (`icache`).
 
-Differences that remain: aoR3000's cache is 2 KB of one-word entries, not 4 KB of
-16-byte lines, so a tag-test store invalidates both lines that share its index (more
-than the PS1 does, never less); with `SR.IsC` set and tag test clear, a store writes
-the cache's data on the PS1 (DuckStation) and nothing in `ps1_cpu`; loads with `SR.IsC`
-set are not modeled; and the register's scratchpad-enable bits are ignored.
+Differences that remain: a miss fills the whole line, where the PS1 fills from the word
+missed to the end of the line (the reference model fills only the words fetched), so the
+model can predict a stale hit on a word the RTL has refreshed; with `SR.IsC` set and tag
+test clear, a store writes the cache's data on the PS1 (DuckStation) and nothing in
+`ps1_cpu`; loads with `SR.IsC` set read memory; the register's scratchpad-enable bits are
+ignored; and the core's line buffer holds one line outside the cache (a store into it, or
+an isolated store, clears it).
 
 ## 5. Exceptions and Interrupts
 
@@ -169,20 +185,29 @@ interrupt line with `I_STAT` AND `I_MASK`. It commits an access on its first cyc
 | 9 | SPU |
 | 10 | Lightpen (no source, tied low) |
 
-| Behavior | Upstream aoR3000 | Fix |
-|---|---|---|
-| PRId | `0x00000230` | `PRID` option, `0x00000002` in `ps1_cpu` |
-| MFC0 delay slot | none | part of `LOAD_DELAY_SLOT` |
-| BadVAddr on AdEL/AdES | not loaded | loaded with the data address or PC |
-| MTC0 to Cause | also wrote BD, CE and ExcCode | only IP0/IP1 |
-| Cause.IP0/IP1 at exception entry | cleared | kept |
-| Cause.BD and EPC in a delay slot | only after a taken branch | after any branch or jump |
+The R3000A mode's COP0 (`coprocessor_0_r3000a.sv`) follows DuckStation:
 
-Known differences that remain: Cause.ExcCode resets to 31 (DuckStation: 0; no test
-reads it before an exception); COP0 keeps the TLB registers and lacks the R3000A debug
-registers (r3, r5-r7, r9, r11); the REGIMM encodings other than BLTZ, BGEZ, BLTZAL and BGEZAL are reserved
-instructions, where the R3000A decodes them as those four; and nothing raises bus
-errors (IBE, DBE), since `ps1.sv`'s open-bus responder acknowledges every access.
+| Behavior | R3000A mode |
+|---|---|
+| PRId | `0x00000002` (`R3000A_PRID`, set by `ps1_cpu`) |
+| MFC0 | has a delay slot, like a load |
+| MTC0 to SR | through the mask `0xF27FFF3F` |
+| MTC0 to Cause | only IP0/IP1 |
+| BadVAddr on AdEL/AdES | loaded with the data address or PC |
+| Cause.IP0/IP1 at exception entry | kept |
+| Cause.BD and EPC in a delay slot | after any branch or jump, taken or not |
+| Vector | `0xBFC00180` with `SR.BEV` set, else `0x80000080` |
+
+Known differences that remain: only BadVAddr, SR, Cause, EPC and PRId (r8, r12-r15)
+exist, and the R3000A debug registers (r3, r5-r7, r9, r11) read 0; the REGIMM encodings
+other than BLTZ, BGEZ, BLTZAL and BGEZAL, and MULT/DIV-class encodings with nonzero unused
+fields, are reserved instructions, where the R3000A ignores those bits; the core takes an
+interrupt only on an instruction in execute that is no load, store or divide, so it can
+come a few instructions late (the trace replays the RTL's points and reports the lag); after
+an MTC0 to SR or an `RFE`, the next instruction still sees the old user mode and
+coprocessor-usable bits; an isolated store's alignment check is skipped; and nothing
+raises bus errors (IBE, DBE), since `ps1.sv`'s open-bus responder acknowledges every
+access.
 
 ## 6. Peripheral Registers
 
@@ -250,8 +275,8 @@ timing](#display-control-and-video-timing)).
 ## 8. The GTE: `ps1_cpu_coprocessor_2`
 
 The GTE (Geometry Transformation Engine) is COP2: a fixed-point vector unit that rotates,
-translates and projects vertices and lights and colours them. aoR3000's `COP2_ENABLE`
-option sends the CPU's COP2 transfers to it while `SR.CU2` is set.
+translates and projects vertices and lights and colours them. The core's CP2 port
+(`COP2_ENABLE = 1`) sends the CPU's COP2 transfers to it while `SR.CU2` is set.
 
 ### GTE registers
 
@@ -263,8 +288,8 @@ returns SXY2; a write to IRGB sets IR1-3 to its 5-bit fields times 0x80, and IRG
 read IR1-3 / 0x80 saturated to 0-31; LZCR reads LZCS's count of leading sign bits; ORGB
 and LZCR ignore writes; FLAG keeps bits 30:12 and reads bit 31 as the OR of bits 30:23 and
 18:13. Reads are combinational, so an MFC2 returns its register in the cycle it asks.
-aoR3000's `COP2_ENABLE` option sends the CPU's COP2 transfers there while `SR.CU2` is set;
-MFC2 and CFC2 have a load delay slot.
+The core's CP2 port sends the CPU's COP2 transfers there while `SR.CU2` is set; MFC2 and
+CFC2 have a load delay slot.
 
 GTE registers' reset values are undefined;
 here they reset to 0, and LZCR then reads 32, where DuckStation reads 0 until LZCS is
@@ -290,7 +315,7 @@ times IR plus BK; colour times IR (`<< 4`); the depth cue toward FC in two halve
 first saturating IR with lm=0; or GPF/GPL. A colour command then pushes MAC >> 4,
 saturated to 0-255, with RGBC's CODE byte onto the colour FIFO. NCT, NCCT, NCDT and DPCT
 repeat their sequence for three vertices, and DPCT reads the FIFO's RGB0 afresh each time.
-aoR3000 holds any COP2 instruction in register fetch while the GTE is busy.
+The core holds a COP2 instruction in execute while the GTE is busy.
 
 Where psx-spx leaves room, the reference interpreter and the RTL make the same choices,
 following DuckStation's `src/core/gte.cpp`:

@@ -35,7 +35,7 @@ only from clean values, so they never carry taint.
 Branches are forward (their outcome is known when they are emitted; the skipped words
 hold poison that would show up in the trace if executed), except the back edge of short
 counted loops. Code alternates between the BIOS (kseg1, uncached fetch) and main RAM
-(kseg0, which aoR3000 fetches through its instruction cache) through JR/JALR. Data goes
+(kseg0, which ps1_cpu fetches through its instruction cache) through JR/JALR. Data goes
 to a kseg0 window, a kseg1 window, a kuseg or kseg1 alias of the kseg0 window, and the
 scratchpad, with a hot spot (store-to-load traffic) and a wide spread; a few accesses
 write and read the cache-control register.

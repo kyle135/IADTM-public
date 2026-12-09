@@ -3,8 +3,9 @@
 //
 // The PS1's R3000A does not interlock loads: the instruction after a load reads the
 // target register's old value (psx-spx, "CPU Load/Store Opcodes"); the loaded value is
-// there one instruction later. aoR3000 interlocks, and ps1_cpu turns on its
-// LOAD_DELAY_SLOT option (BUG-044) to get the R3000A behavior. Cases cover every way
+// there one instruction later. mips32_1 interlocks in its default build; its R3000A
+// mode, which ps1_cpu uses, has the delay slot (as aoR3000's LOAD_DELAY_SLOT option did
+// before it, BUG-044). Cases cover every way
 // the delay-slot instruction can read the register, a write to it in the delay slot,
 // and two loads to it in a row.
 //

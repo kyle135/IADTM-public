@@ -12,6 +12,12 @@ program on the RTL and on an R3000A reference interpreter
 (`sw/tools/ps1_mips_ref.py`) and require their instruction, register-write and store traces
 to match, with timed devices (timers, GPU, SPU, DMA) stepped to the cycles the RTL records.
 
+Since December 8, 2026 `ps1_cpu` is the repository's `mips32_1` in its R3000A mode
+(FEAT-051) in place of the vendored aoR3000 core. Every check was run again on it:
+`cpu_trace` (66 of 66 programs), `system_trace` (52 of 52) and `ddr_trace` (42 of 42) match
+the reference, and `top_lint`, `cpu_smoke` and `memory_smoke` pass. Results quoted under
+each gate are from when the gate closed, on aoR3000.
+
 | Gate | Goal | Status |
 | --- | --- |--- |
 | [0](#gate-0) | Structural sketch | Done |
@@ -74,8 +80,9 @@ its cache and memory interface.
       `sw/tools/ps1_mips_ref.py`.
 - [x] The load delay slot behaves as on the R3000A: the instruction after a load
       reads the old value (`sw/cpu/load_delay.S`, and 40-80 such reads in each
-      random program). aoR3000 interlocks; `ps1_cpu` turns on its
-      `LOAD_DELAY_SLOT` option.
+      random program). `ps1_cpu` is `mips32_1` in its R3000A mode, which has the delay
+      slot (the default `mips32_1` interlocks; the aoR3000 core used until December
+      2026 needed its `LOAD_DELAY_SLOT` option).
 
 Modules: `ps1_cpu`.
 
@@ -85,8 +92,8 @@ Modules: `ps1_cpu`.
 `sw/tools/run_cpu_trace.py`. For each program it runs the image on `ps1_cpu`, with
 0 to `CPU_TRACE_WAIT_MAX` (default 3) random wait states on every bus transfer, and
 on `sw/tools/ps1_mips_ref.py`, then compares four streams of events: each
-instruction that leaves aoR3000's execute stage (PC and word), each register-file
-write, each store on the bus (address, byte enables, data), and each exception taken
+instruction that leaves the core's execute stage, completed or trapping there (PC and
+word), each register-file write (a load's when it completes, in program order), each store on the bus (address, byte enables, data), and each exception taken
 (Cause.ExcCode, Cause.BD, EPC, BadVAddr). The register and
 store streams are what make the comparison strict: a wrong value shows up at the
 instruction that produced it, even if nothing reads it again.
@@ -117,7 +124,7 @@ instruction that produced it, even if nothing reads it again.
   loops). It seeks out the R3000A's corners: about a quarter of loads have their
   target read in the delay slot, others have it written or loaded again, and HI/LO
   writes land while a MULT or DIV is still running. Code alternates between the BIOS
-  (kseg1) and main RAM (kseg0, through aoR3000's instruction cache). Data goes to a
+  (kseg1) and main RAM (kseg0, through `ps1_cpu`'s instruction cache). Data goes to a
   kseg0 window, a kseg1 window, a kuseg or kseg1 alias of the kseg0 window, and the
   scratchpad, and a few accesses use the cache-control register. `--no-hazards`
   restores the interlock-safe programs of the first version.
@@ -153,11 +160,11 @@ over the shared system bus.
       external bus: `ps1_cpu` serves physical `0x1F800000`-`0x1F8003FF` from its
       own 1 KB block RAM (`sw/cpu/memory_map.S`; the trace bench reports any bus
       access there).
-- [x] Data accesses are never cached: aoR3000's `DATA_CACHE_ENABLE=0`
+- [x] Data accesses are never cached: `mips32_1`'s R3000A mode has no data cache
       (`memory_map.S`: a kseg1 store is visible through kseg0 at once).
-- [x] kuseg and kseg2 addresses are not translated: aoR3000's `TLB_ENABLE=0`, so the
+- [x] kuseg and kseg2 addresses are not translated: the R3000A mode has no TLB, so the
       BIOS's kuseg I/O addresses (`0x1F801xxx`) map straight through. The kseg2
-      cache-control register at `0xFFFE0130` lives in aoR3000 (`CACHE_CONTROL`).
+      cache-control register at `0xFFFE0130` lives in `ps1_cpu`, beside the core.
 - [x] The BIOS's instruction-cache flush works: with `SR.IsC` set and the
       cache-control register's tag-test bit set, a store invalidates the line it
       addresses and reaches no memory; bit 11 enables the cache; a write to the
@@ -178,8 +185,9 @@ Modules: `ps1_cpu`, `ps1_ram`, `ps1_bios`, `ps1_timers`.
 
 The BIOS flushes the cache by setting `SR.IsC` and the register's tag-test bit (2) and
 storing to every line's address: each such store invalidates its line and changes no
-memory. aoR3000's `CACHE_CONTROL` option provides this (see its
-[README](../../../cpu/aor3000/README.md#ps1-options)); the reference interpreter models a 4
+memory. `ps1_cpu`'s instruction cache provides this from the core's isolated-store
+output (see [Instruction cache](PS1_HARDWARE.md#instruction-cache)); the reference
+interpreter models a 4
 KB cache of 16-byte lines that fills only the word fetched, so it predicts a stale hit
 only for code that has run.
 
@@ -190,7 +198,9 @@ invalidating only the second line, through the address of its third word, a call
 the middle of that line and a call from the top see that line fresh and the first line
 stale; with the cache off, memory runs. Taking out the invalidation, invalidating one
 word instead of the line, or ignoring the enable bit each fails it. Writing the register
-through the bus (several cycles late) failed it until the register moved into aoR3000.
+through the bus (several cycles late) failed it until the register moved into the CPU
+(then aoR3000; since the switch to `mips32_1`, `ps1_cpu`'s bridge, which updates it while
+the store is still in execute).
 
 `make system_trace` builds `hvl/ps1_trace_tb.sv`, which instantiates the `ps1` top
 level, and runs the Gate 1 programs on it with the same reference comparison

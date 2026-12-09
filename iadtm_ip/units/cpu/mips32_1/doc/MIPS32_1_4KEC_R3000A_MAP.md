@@ -130,7 +130,7 @@ A 4KEc has a 32-bit CP2 interface (single issue, in-order transfers to the copro
 
 ## 3. Layer 2: 4KEc → R3000A mode (`R3000A = 1`)
 
-The mode changes behaviour; it does not delete anything from the default build. The PS1 builds the core with `R3000A = 1, TLB_ENABLE = 0, FPU_ENABLE = 0, COP2_ENABLE = 1, PRID = 32'h2`.
+The mode changes behaviour; it does not delete anything from the default build. The PS1 builds the core with `R3000A = 1, FPU_ENABLE = 0, COP2_ENABLE = 1, LINE_PORT = 1, R3000A_PRID = 32'h2, WRITE_STROBES = 1` (built 2026-12-08; the mode has no TLB, so there is no `TLB_ENABLE`). What was built, and the gaps, are in the core README's §6.7.
 
 ### 3.1 Instruction set
 
@@ -215,7 +215,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3) | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
 | 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |
-| 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3) | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
+| 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
 | 7 | PS1 on `mips32_1`; delete `cpu/aor3000` | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.

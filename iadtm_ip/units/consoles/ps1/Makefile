@@ -18,8 +18,6 @@ LIBRELANE_TOP        := $(FPGA_SYNTH_TOP)
 # The console's own HDL stays out of VERILOG_HDL_FILES (the smoke benches compile
 # single files from it), so add it here
 LIBRELANE_HDL_FILES  += $(PS1_HDL_FILES)
-# The embedded third-party aoR3000 core uses signals before declaring them
-LIBRELANE_SLANG_OPTS := --allow-use-before-declare
 # The 2 MB main RAM needs 512 RAMB36, and Vivado checks block RAM capacity
 # during synthesis: the xc7a35t has 50, the xcku035 has 540.
 XILINX_SYNTH_PART    := xcku035-fbva676-1-c

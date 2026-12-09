@@ -58,7 +58,7 @@ module mips32_1_assert_tb;
         @(posedge i_clk);
         #1step;
         force u_dut.eret_req      = 1'b0;
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b0) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b0) begin
             $display("[mips32_1_assert_tb] FAIL: EXL clear after ERET");
             fail_count++;
         end
@@ -98,28 +98,28 @@ module mips32_1_assert_tb;
         @(posedge i_clk);
         #1step;
 
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
             $display("[mips32_1_assert_tb] FAIL: %s EXL not set", name);
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== code) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== code) begin
             $display("[mips32_1_assert_tb] FAIL: %s ExcCode mismatch (got %0d exp %0d)",
                      name,
-                     u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB],
+                     u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB],
                      code);
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_epc !== epc) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_epc !== epc) begin
             $display("[mips32_1_assert_tb] FAIL: %s EPC mismatch (got 0x%08x exp 0x%08x)",
                      name,
-                     u_dut.u_coprocessor_0.r_cp0.r_epc,
+                     u_dut.g_cp0.u_coprocessor_0.r_cp0.r_epc,
                      epc);
             fail_count++;
         end
-        if (badv_we && (u_dut.u_coprocessor_0.r_cp0.r_badvaddr !== badv)) begin
+        if (badv_we && (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_badvaddr !== badv)) begin
             $display("[mips32_1_assert_tb] FAIL: %s BadVAddr mismatch (got 0x%08x exp 0x%08x)",
                      name,
-                     u_dut.u_coprocessor_0.r_cp0.r_badvaddr,
+                     u_dut.g_cp0.u_coprocessor_0.r_cp0.r_badvaddr,
                      badv);
             fail_count++;
         end
@@ -477,8 +477,8 @@ module mips32_1_assert_tb;
         clear_exl();
 
         // Enable global interrupts and unmask all IP lines.
-        force u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IE_BIT] = 1'b1;
-        force u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB] = 8'hFF;
+        force u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IE_BIT] = 1'b1;
+        force u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB] = 8'hFF;
 
         // Raise HW0 interrupt and check EX-stage encoder sees INT.
         hw_irq = 6'b000001;
@@ -507,11 +507,11 @@ module mips32_1_assert_tb;
         // Let exception commit into CP0 state.
         @(posedge i_clk);
         #1step;
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
             $display("[mips32_1_assert_tb] FAIL: interrupt did not set EXL");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_INT) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_INT) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause.ExcCode not INT after interrupt");
             fail_count++;
         end
@@ -524,8 +524,8 @@ module mips32_1_assert_tb;
         release u_dut.exc_bd;
         release u_dut.exc_epc;
         release u_dut.exc_code;
-        release u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB];
-        release u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IE_BIT];
+        release u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB];
+        release u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IE_BIT];
 
         if (fail_count == case_fail_start)
             $display("[mips32_1_assert_tb] PASS: external interrupt exception path");
@@ -567,11 +567,11 @@ module mips32_1_assert_tb;
         force u_dut.exception_req = 1'b1;
         @(posedge i_clk);
         #1step;
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_TLBL) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_TLBL) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause not TLBL for IMMU miss");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_badvaddr !== 32'h0040_1234) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_badvaddr !== 32'h0040_1234) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 BadVAddr mismatch for IMMU miss");
             fail_count++;
         end
@@ -607,11 +607,11 @@ module mips32_1_assert_tb;
         force u_dut.exception_req = 1'b1;
         @(posedge i_clk);
         #1step;
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_MOD) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_MOD) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause not MOD for DMMU modified fault");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_badvaddr !== 32'h1000_0008) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_badvaddr !== 32'h1000_0008) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 BadVAddr mismatch for DMMU modified fault");
             fail_count++;
         end
@@ -670,11 +670,11 @@ module mips32_1_assert_tb;
         @(posedge i_clk);
         #1step;
 
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
             $display("[mips32_1_assert_tb] FAIL: ALU overflow did not set EXL");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_OV) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_OV) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause not OV for ALU overflow");
             fail_count++;
         end
@@ -755,11 +755,11 @@ module mips32_1_assert_tb;
         // Hold TEQ one more cycle so CP0 commit samples TRAP through exception_req.
         @(posedge i_clk);
         #1step;
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
             $display("[mips32_1_assert_tb] FAIL: trap did not set EXL");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_TRAP) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_TRAP) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause not TRAP for TEQ condition");
             fail_count++;
         end
@@ -825,11 +825,11 @@ module mips32_1_assert_tb;
         // Commit one cycle and verify CP0 captures FPE cause.
         @(posedge i_clk);
         #1step;
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
             $display("[mips32_1_assert_tb] FAIL: FPE did not set EXL");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_FPE) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_FPE) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause not FPE for cp1_fp_except");
             fail_count++;
         end
@@ -906,11 +906,11 @@ module mips32_1_assert_tb;
         // Hold for commit and verify CP0 captures RI cause.
         @(posedge i_clk);
         #1step;
-        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
             $display("[mips32_1_assert_tb] FAIL: RI did not set EXL");
             fail_count++;
         end
-        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_RI) begin
+        if (u_dut.g_cp0.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_RI) begin
             $display("[mips32_1_assert_tb] FAIL: CP0 Cause not RI for reserved-instruction");
             fail_count++;
         end

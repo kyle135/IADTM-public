@@ -7,14 +7,14 @@ arpeggio with reverb on two SPU voices through the ADAU1761 codec.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware verified (2026-12-06)** with the cube demo (rev 1.4): the spinning textured cube and the tune through the reverb. `make sim` also passes, the whole top against a modelled DDR with random latency |
+| Status | **Built and timed on the `mips32_1` CPU (rev 1.5, 2026-12-08); not yet run on the board.** `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 29,222 LUTs (55%), 19,616 flip-flops, 140 / 140 block RAM tiles (VRAM 128), 133 DSPs |
-| Timing | PS1 clock: setup slack 1.97 ns, hold 0.044 ns at 33.854 MHz (Fmax 36.3 MHz). VGA and codec clocks: 23.5 ns and 35.8 ns of setup slack |
+| Resources | 29,691 LUTs (56%), 20,038 flip-flops, 135 / 140 block RAM tiles (VRAM 128), 133 DSPs |
+| Timing | PS1 clock: setup slack 1.335 ns, hold 0.046 ns at 33.854 MHz (Fmax 35.5 MHz). VGA and codec clocks: 22.3 ns and 37.1 ns of setup slack |
 
 ## Build and run
 
@@ -44,8 +44,8 @@ error, an SPU frame overrun or a VGA line of the wrong length.
 - **Memories in the DDR.** `ps1 #(EXT_MEM = 1)` hands main RAM, BIOS and sound RAM to `ps1_ddr`, an AXI3 master on HP0
   (the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv)). DDR map: main RAM 0100_0000h, BIOS
   0120_0000h, sound RAM 0140_0000h. The PS1 stays in reset until `ps1_ddr` has cleared its cache tags.
-  - `ps1_ddr` keeps a 4 KB direct-mapped cache of sound RAM for the SPU. It is in distributed RAM: VRAM, the CPU's caches
-    and TLB, and the GPU take all 140 block RAM tiles.
+  - `ps1_ddr` keeps a 4 KB direct-mapped cache of sound RAM for the SPU. It is in distributed RAM: VRAM, the CPU's
+    instruction cache and scratchpad, and the GPU take 135 of the 140 block RAM tiles.
   - CPU accesses go straight to the DDR, one at a time. The BIOS (kseg1) is never cached on a PS1, so the demo runs
     slowly, but it counts time in vblanks.
 - **VRAM is 256 rows** (1024 x 256 x 16 bits, 128 RAMB36), as in [`../ps1_gpu`](../ps1_gpu/README.md).
@@ -144,3 +144,4 @@ What a failure points to:
 | 1.2 | 2026-12-06 | The PS1 includes its DMA controller (`ps1_dma`; the demo does not use it). Built and timed (figures above), `make sim` passes; on the board the picture and sound are as before |
 | 1.3 | 2026-12-06 | `ps1_dma` gains chopping, the CPU running between DMA segments and the slice interrupt mode (the demo still uses no DMA). Rebuilt and timed, `make sim` passes; not yet run on the board |
 | 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; verified on the board |
+| 1.5 | 2026-12-08 | The CPU is `mips32_1` in its R3000A mode (`FEAT-051`) in place of the vendored aoR3000; `ps1_cpu`'s instruction cache now has the PS1's 4 KB shape. Rebuilt and timed (figures above, 5 fewer block RAM tiles); `make sim` passes with the cube's picture and the tune; not yet run on the board |

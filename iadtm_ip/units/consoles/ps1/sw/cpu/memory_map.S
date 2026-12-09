@@ -8,8 +8,8 @@
 //     never reaches the bus; the trace bench reports any bus access to it.
 //   * The cache-control register at 0xFFFE0130 (kseg2) is stored and read back inside
 //     the CPU.
-// ps1_cpu gets this from aoR3000's TLB_ENABLE=0 and DATA_CACHE_ENABLE=0 options and its
-// own scratchpad (BUG-045).
+// ps1_cpu gets this from mips32_1's R3000A mode (no TLB, no data cache) and its own
+// scratchpad and cache-control register (BUG-045).
 //---------------------------------------------------------------------------------------
 #include "ps1_cpu_test.inc"
 

@@ -3,8 +3,8 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-PlayStation core, top module `ps1`: the [`aoR3000`](../../cpu/aor3000/README.md) R3000A
-with the PS1's options, the GTE, 2 MB main RAM, the BIOS slot, the GPU with 1 MB VRAM and a
+PlayStation core, top module `ps1`: the CPU ([`mips32_1`](../../cpu/mips32_1/README.md) in
+its R3000A mode, with the PS1's instruction cache and scratchpad), the GTE, 2 MB main RAM, the BIOS slot, the GPU with 1 MB VRAM and a
 VGA scan-out, the SPU with 24 voices and reverb, the DMA controller, root counters and the
 interrupt controller. The memories can live in a board's DDR.
 
@@ -16,11 +16,11 @@ exit criteria and the checks that prove them.
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ZedBoard (a demo program as the BIOS: picture and sound) |
+| **Maturity** | Simulation Verified on the `mips32_1` CPU (every trace gate; ZedBoard bitstream built and timed, not yet run on the board). Hardware Verified on the ZedBoard on the earlier aoR3000 CPU (a demo program as the BIOS: picture and sound) |
 | **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; DMA channels 2, 3, 4 and 6 with chopping and linked lists; root counters; memories in external DDR |
 | **Missing** | Booting a real BIOS (needs an image the repository cannot hold), GTE and other conformance ROMs, controller ports (Gate 7), the CD-ROM (Gate 8) |
 | **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR; a GPU-only demo |
-| **Open issues** | `FEAT-040`, `HW-020` |
+| **Open issues** | `FEAT-040`, `FEAT-051`, `HW-020` |
 
 ## Quick Start
 
@@ -49,7 +49,7 @@ make ddr_trace       # the same through ps1_ddr and a random-latency AXI memory
 | Module | Role |
 | --- | --- |
 | `ps1` | Top level: bus, address decode, open-bus responder |
-| `ps1_cpu` | aoR3000 wrapper: PS1 options, scratchpad, bus serialiser |
+| `ps1_cpu` | `mips32_1` in R3000A mode; 4 KB instruction cache, cache-control register, scratchpad; bridge to the bus |
 | `ps1_cpu_coprocessor_2` | GTE: registers and the 22 commands |
 | `ps1_ram`, `ps1_bios` | 2 MB main RAM; 512 KB BIOS image |
 | `ps1_irq` | I_STAT, I_MASK |
@@ -120,7 +120,8 @@ Full definitions and checks: [doc/PS1_GATES.md](doc/PS1_GATES.md).
 
 - [`doc/PS1_HARDWARE.md`](doc/PS1_HARDWARE.md): how the RTL works
 - [`doc/PS1_GATES.md`](doc/PS1_GATES.md): gates and checks
-- [`aoR3000`](../../cpu/aor3000/README.md): the CPU core and its PS1 options
+- [`mips32_1`](../../cpu/mips32_1/README.md) and its
+  [R3000A map](../../cpu/mips32_1/doc/MIPS32_1_4KEC_R3000A_MAP.md): the CPU core and its R3000A mode
 - psx-spx (the primary reference) and DuckStation's source (where psx-spx is silent)
 - [Psy-Q SDK documentation](https://psx.arthus.net/sdk/Psy-Q/DOCS/)
 - [Console status](../CATEGORY.md#console-status)

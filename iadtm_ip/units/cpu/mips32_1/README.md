@@ -67,6 +67,7 @@ the core in line with a MIPS 4KEc and to add an R3000A mode for the PlayStation 
     - [6.4 Interrupts and Performance Events](#64-interrupts-and-performance-events)
     - [6.5 Coprocessor 2 Port](#65-coprocessor-2-port)
     - [6.6 Cache Maintenance, Line Port and LL/SC](#66-cache-maintenance-line-port-and-llsc)
+    - [6.7 R3000A Mode](#67-r3000a-mode)
   - [7. Instruction Set Coverage](#7-instruction-set-coverage)
     - [7.1 Instruction Families](#71-instruction-families)
     - [7.2 Per-Mnemonic Detail](#72-per-mnemonic-detail)
@@ -735,6 +736,9 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `ICACHE_CFG` / `DCACHE_CFG` | `0` | Config1 {S, L, A} fields of the outside caches; 0 = none |
 | `FPU_ENABLE` | `1` | 0: no CP1; CP1 encodings raise Coprocessor Unusable (CE = 1) and synthesis removes it |
 | `COP2_ENABLE` | `0` | 1: the CP2 port ([§6.5](#65-coprocessor-2-port)) is live and Config1.C2 = 1; 0: every COP2 encoding raises Coprocessor Unusable (CE = 2) |
+| `R3000A` | `0` | 1: the R3000A mode ([§6.7](#67-r3000a-mode)); needs `FPU_ENABLE = 0` |
+| `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
+| `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
 
 All parameters propagate from `mips32_1` down through every submodule instantiation via
 explicit `#(.param(param))` port maps. The top adds a local `OC=8` for the CP0 composite
@@ -807,6 +811,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | `d_HPROT`      | out | 4         | Data protection control. |
 | `d_HADDR`      | out | `[A-1:0]` | Data effective address. |
 | `d_HWDATA`     | out | `[D-1:0]` | Store write data. |
+| `d_HWSTRB`     | out | `[D/8-1:0]` | Write strobes (AHB5), valid with `d_HWDATA`: the bytes this beat writes. With `WRITE_STROBES = 0` they match each beat's `d_HSIZE`/`d_HADDR`; with 1 they also cover the one-beat SWL/SWR. Leave open if unused. |
 
 ### 6.4 Interrupts and Performance Events
 
@@ -855,6 +860,45 @@ Reserved Instruction. `mips32_1_cop2_tb` (`make verilator_cop2_check`) checks th
 
 The caches themselves live outside the core (`mips32_1x4`); the invalidate pulses clear every
 line of the cache they name.
+
+### 6.7 R3000A Mode
+
+`R3000A = 1` turns the core into an R3000A for the PlayStation (`consoles/ps1`, whose
+`ps1_cpu` builds it with `FPU_ENABLE = 0, COP2_ENABLE = 1, LINE_PORT = 1, R3000A_PRID = 2,
+WRITE_STROBES = 1`). It is step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md) (section 3);
+the default build is unchanged.
+
+- **Instruction set:** MIPS I. The MIPS32 additions (SPECIAL2, branch-likely, traps, ERET,
+  CACHE, SYNC, the TLB operations, LL/SC, MOVN/MOVZ, ...) are Reserved Instruction.
+  COP1, LWC1 and SWC1 raise Coprocessor Unusable (no FPU); COP3, LWC3 (PREF's encoding)
+  and SWC3 always do, with CE = 3.
+- **COP0:** `coprocessor_0_r3000a.sv` replaces `coprocessor_0.sv`: BadVAddr (r8), SR (r12,
+  written through the mask `0xF27FFF3F`), Cause (r13, only IP1:0 writable), EPC (r14) and
+  PRId (r15); other registers read 0. Exception entry pushes SR's KU/IE stack and `RFE` pops
+  it. The vector is `0xBFC00180` with SR.BEV set, else `0x80000080`.
+- **No TLB:** kuseg, kseg0 and kseg1 map to the low 512 MB, kseg2 is untranslated, kseg1
+  is uncached, and in user mode (SR.KUc) an address at or above `0x80000000` raises
+  AdEL/AdES.
+- **Load delay slot:** a load, MFC0, MFC2 or CFC2 writes its register one instruction late:
+  the next instruction reads the old value. A load-class instruction in the slot that writes
+  the same register cancels the first; LWL/LWR there merge with the value still in flight.
+  On an exception the value in flight is written.
+- **Cache isolation:** with SR.IsC set, a store below kseg2 reaches no bus; `o_isc_store`
+  pulses with its physical address on `o_isc_addr`, for an outside I-cache to invalidate a
+  line. A store into the line the fetch unit holds clears that buffer.
+- **Fetch:** an uncached fetch reads only its word, as the R3000A does, not the whole line.
+
+| Port          | Dir | Width     | Description |
+|---------------|-----|-----------|-------------|
+| `o_isc_store` | out | 1         | A store with SR.IsC set committed (0 outside the R3000A mode) |
+| `o_isc_addr`  | out | `[A-1:0]` | Its physical address |
+
+Known gaps: no TLB variant of the mode, no R3010 FPU, MULT/DIV-class encodings with nonzero
+unused fields and the non-canonical REGIMM encodings are Reserved Instruction (the R3000A
+ignores those bits), an isolated store's alignment check is skipped, the instruction after
+an MTC0 to SR or an `RFE` still sees the old KU and CU bits, and an interrupt is taken only
+on an instruction in EX that is no load, store or divide. The PS1's `make cpu_trace`,
+`system_trace` and `ddr_trace` check the mode against an R3000A reference interpreter.
 
 **Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rst_n)` per
 the coding standard). On reset, `program_counter` loads the MIPS boot vector `0xBFC00000`
@@ -1486,7 +1530,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; steps 2 to 7 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 6, the R3000A mode, is done (without the R3000 TLB and the R3010 subset) and runs the PS1 (`cpu_trace` 66 of 66); steps 2 to 5 follow (`FEAT-051`).
 
 ---
 
@@ -1497,6 +1541,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.35 | 2026-12-08 | _pending_ | **R3000A mode (step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); the PS1 runs on it.** New parameters `R3000A` (default 0; needs `FPU_ENABLE = 0`), `R3000A_PRID` and `WRITE_STROBES`; new outputs `d_HWSTRB`, `o_isc_store` and `o_isc_addr` ([§6.7](#67-r3000a-mode)). The mode: MIPS I decode (the MIPS32 additions are Reserved Instruction, COP3 raises CpU with CE = 3); new `coprocessor_0/hdl/coprocessor_0_r3000a.sv` (SR, Cause, EPC, BadVAddr, PRId, `RFE`, the KU/IE stack, BEV vectors) in place of `coprocessor_0` and a fixed address map in place of the MMUs (both now in generate blocks `g_cp0`/`g_cp0_r3k` and `g_mmu`/`g_xlat_r3k`, so `mips32_1_assert_tb` names `g_cp0.u_coprocessor_0`); the load delay slot for loads, MFC0, MFC2 and CFC2 (forwarding now comes from the register-file write port, a load-class result is not forwarded to its delay slot, a load-class write to the same register in the slot cancels the first, LWL/LWR there merge with the value in flight, and an exception writes it); cache isolation (an SR.IsC store reaches no bus and pulses `o_isc_store`; a store into the fetch unit's line clears it); `instruction_memory` `UNCACHED_WORD` (an uncached fetch reads one word); `data_memory` `HWSTRB` and `WRITE_STROBES` (SWL/SWR as one strobed word beat). Trace taps `trace_retire`, `trace_pc`, `trace_instr`, `trace_exception`, `trace_rf_index`/`value` for the PS1 benches. Default build, Verilator 5.052: `verilator_all` passes (`UVM_ERROR` 0), `verilator_refill_check` 18, `verilator_branch_check` 36, `verilator_exception_check` 194, `verilator_cop2_check` 16, `verilator_assert_smoke` passes, `verilator_core_lint` has only the old `special_func_supported` latch; `verilator_os_smoke` still fails its DDR probe (`VER-041`). Questa 2021.1 `questa_all` passes for `mips32_1`, `instruction_memory`, `data_memory` and `coprocessor_0`; `mips32_1x1`/`x2`/`x4` `verilator_all` pass (`instruction_memory`'s Verilator bench fails five randomisations, as it does on the previous RTL; that unit is Questa-only in the regression list). R3000A mode, in the PS1: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42. | `FEAT-051` |
 | 7.34 | 2026-12-08 | _pending_ | **`sw/` images start at `_start` (`BUG-078`; no RTL change).** `sw/Makefile` links with `-Wl,--build-id=none` and `sw/linker.ld` discards `.note.gnu.build-id`, as the board flows do. Ubuntu's `mips-linux-gnu-gcc` 10.3 had put the build-ID note at address 0 and `_start` at `0x30`. Rebuilt: `_start` at 0, `program.hex` word 0 is `3c1d0001` (`lui sp`), and all 79 `.text` words match `objdump -d`. With `--build-id` forced on, the script alone still puts `_start` at 0 (ld warns that the note is discarded). Not run on the core: no bench loads `sw/program.hex`, and `mips32_1_os_smoke_tb` uses another memory map. | `BUG-078` |
 | 7.33 | 2026-12-07 | `0285ea04` | **`mips32_1_os_smoke_tb` fails its run when a check fails (`BUG-079`).** It printed `FAIL:` and still called `$finish`, so `make verilator_os_smoke` exited 0; it now ends with `$fatal` unless both checks pass, and the target fails with `VER-041` (the DDR probe, 1 of 2 checks) still open. No RTL change. | `BUG-079` |
 | 7.32 | 2026-12-07 | `454ebf3a` | **Closed `VER-045`: the CP2 port and the rest of the core rerun after it (Verilator 5.052, `6b565d2e`).** `verilator_cop2_check` 16 of 16; UVM `verilator_all` 1,522 commits, 451 writebacks, `UVM_ERROR` 0; `verilator_exception_check` 194; `verilator_branch_check` 36; `verilator_refill_check` 18; `verilator_assert_smoke` passes; `verilator_core_lint` clean of new warnings; `coprocessor_0` `verilator_interrupt_all` 29. `verilator_os_smoke` still fails (`VER-041`). The `sw/` flow builds and its hex matches the disassembly (`VER-051` closed); the build-ID note at address 0 is `BUG-078`. | `VER-045`, `VER-051` |

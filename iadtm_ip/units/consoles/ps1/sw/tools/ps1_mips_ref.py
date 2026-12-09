@@ -2399,7 +2399,8 @@ class Cpu:
             else:
                 raise Trap(EXC_RI)
         elif op == 1:
-            # Canonical REGIMM encodings only; aoR3000 treats the others as reserved.
+            # Canonical REGIMM encodings only; mips32_1's R3000A mode treats the others as
+            # reserved.
             if rt not in (0x00, 0x01, 0x10, 0x11):
                 raise CpuError(f"non-canonical REGIMM {ins:08x} at {pc:08x}")
             value = s32(self.rd(rs))

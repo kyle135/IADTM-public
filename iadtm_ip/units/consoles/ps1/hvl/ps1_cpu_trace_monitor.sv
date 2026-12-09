@@ -7,8 +7,9 @@
 // Description: Gate 1 instruction-trace monitor, shared by ps1_cpu_trace_tb (ps1_cpu
 //      alone) and ps1_trace_tb (the ps1 top level). It writes the event trace that
 //      sw/tools/ps1_mips_ref.py checks against its reference interpreter:
-//          I <pc> <instr>        an instruction left aoR3000's execute stage (one an
-//                                exception kills there is not logged)
+//          I <pc> <instr>        an instruction left the core's execute stage: it
+//                                completed there, or raised an exception there (an
+//                                instruction an interrupt replaces is not logged)
 //          R <reg> <value>       a register-file write
 //          S <word> <be> <data>  an acknowledged bus store (disabled lanes zeroed)
 //          X <code> <bd> <epc> <badvaddr>
@@ -25,7 +26,8 @@
 //                                this cycle: a word into the GP0 FIFO or from GPUREAD,
 //                                an SPU halfword, a CD-ROM word
 //          C <cycle> <ch>        a DMA channel's transfer ended at this edge
-//          E <cycle>             the cycle of the end-of-test store (the last record)
+//          E <cycle>             the cycle of the end-of-test store (only the store's
+//                                own I record follows it)
 //      Cycles count clock edges from reset (the first edge is 1). The reference model
 //      cannot know when things happen, so it reads the Q, T, D and C records to step the
 //      root counters, the interrupt controller, the DMA controller, the GPU and the SPU
@@ -46,15 +48,15 @@ module ps1_cpu_trace_monitor
 (
     input wire         i_clk,
     input wire         i_rst_n,
-    // aoR3000 execute stage: each instruction holds exe_cmd for exactly one cycle (a
-    // stall only blocks the register-fetch stage)
-    input wire  [ 6:0] i_exe_cmd,
-    input wire  [31:0] i_exe_instr,
-    input wire  [31:0] i_exe_pc_plus4,
-    // aoR3000 register-file write port, in program order
+    // mips32_1 execute stage (its trace taps): i_retire is high for one cycle per
+    // instruction, as it completes or raises an exception there
+    input wire         i_retire,
+    input wire  [31:0] i_pc,
+    input wire  [31:0] i_instr,
+    // mips32_1 register-file write port, in program order (index 0: no write)
     input wire  [ 4:0] i_wb_index,
     input wire  [31:0] i_wb_value,
-    // aoR3000 exception entry and the COP0 registers it sets
+    // mips32_1 exception entry (in execute) and the COP0 registers it sets
     input wire         i_exception_start,
     input wire  [ 4:0] i_cause_exccode,
     input wire         i_cause_bd,
@@ -83,7 +85,6 @@ module ps1_cpu_trace_monitor
     localparam logic [31:0] TB_CTRL     = 32'h1F80_2100;
     localparam logic [31:0] TB_IRQ      = 32'h1F80_2104;
     localparam logic [31:0] TB_GPU      = 32'h1F80_2108;
-    localparam logic [6:0]  CMD_NULL    = 7'd0;
 
     string trace_path;
     int    max_cycles;
@@ -92,6 +93,8 @@ module ps1_cpu_trace_monitor
     int    errors;
     int    instructions;
     logic  exception_entered;
+    logic  ending;                      // the end-of-test store was acknowledged
+    logic [31:0] end_status;
 
     function automatic logic is_ram(input logic [31:0] adr);
         return adr < 32'h0080_0000;
@@ -144,6 +147,8 @@ module ps1_cpu_trace_monitor
         errors       = 0;
         instructions = 0;
         exception_entered = 1'b0;
+        ending       = 1'b0;
+        end_status   = 32'd0;
         if (!$value$plusargs("TRACE=%s", trace_path))      trace_path = "ps1_cpu_trace.rtl.trace";
         if (!$value$plusargs("MAX_CYCLES=%d", max_cycles)) max_cycles = 2_000_000;
         trace_fd = $fopen(trace_path, "w");
@@ -157,10 +162,8 @@ module ps1_cpu_trace_monitor
         if (i_rst_n) begin
             cycle <= cycle + 1;
 
-            // Exceptions are taken in the stage after execute and kill the instruction
-            // in execute that cycle.
-            if (i_exe_cmd != CMD_NULL && !i_exception_start) begin
-                $fdisplay(trace_fd, "I %08h %08h", i_exe_pc_plus4 - 32'd4, i_exe_instr);
+            if (i_retire) begin
+                $fdisplay(trace_fd, "I %08h %08h", i_pc, i_instr);
                 instructions <= instructions + 1;
             end
 
@@ -214,14 +217,21 @@ module ps1_cpu_trace_monitor
                           i_bus_wdat & lane_mask(i_bus_byte_en));
                 if ({i_bus_adr[31:2], 2'b00} == TB_CTRL) begin
                     $fdisplay(trace_fd, "E %0d", cycle);
-                    $display("TRACE_DONE status=%08h cycles=%0d instructions=%0d wait_cycles=%0d",
-                             i_bus_wdat, cycle, instructions, i_wait_cycles);
-                    $fclose(trace_fd);
-                    if (errors != 0) begin
-                        $display("FAIL: %0d bench error(s)", errors);
-                    end
-                    $finish;
+                    ending     <= 1'b1;
+                    end_status <= i_bus_wdat;
                 end
+            end
+
+            // The store is acknowledged while it still holds the execute stage: the run
+            // ends when it leaves (its I record is the last)
+            if (ending && i_retire) begin
+                $display("TRACE_DONE status=%08h cycles=%0d instructions=%0d wait_cycles=%0d",
+                         end_status, cycle, instructions + 1, i_wait_cycles);
+                $fclose(trace_fd);
+                if (errors != 0) begin
+                    $display("FAIL: %0d bench error(s)", errors);
+                end
+                $finish;
             end
 
             if (cycle >= max_cycles) begin

@@ -298,7 +298,7 @@ module ps1_cpu_tb;
         end
 
         if (failures == 0) begin
-            $display("PASS: aoR3000 executed MIPS I ALU, sub-word memory, control-flow, and wait-state checks");
+            $display("PASS: ps1_cpu (mips32_1, R3000A mode) executed MIPS I ALU, sub-word memory, control-flow, and wait-state checks");
         end else begin
             $display("FAIL: %0d mismatches", failures);
         end
