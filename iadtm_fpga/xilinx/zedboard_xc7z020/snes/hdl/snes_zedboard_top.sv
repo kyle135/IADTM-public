@@ -19,15 +19,16 @@
 //
 //      Pad 1 is a model of a standard pad's shift register, fed by:
 //        BTNU/BTND/BTNL/BTNR  Up/Down/Left/Right
-//        SW0 A, SW1 B, SW4 L, SW5 R, SW6 Select, SW7 Start (up = held)
-//      X and Y are never pressed: SW3-SW2 are the volume, as on the NES build. Pad 2 reads
-//      as nothing pressed. BTNC: reset.
+//        SW0 A, SW1 B, SW2 X, SW3 R, SW4 L, SW6 Select, SW7 Start (up = held)
+//      Y is never pressed. SW5 up: BTNU / BTND are the volume (below), not Up and Down.
+//      Pad 2 reads as nothing pressed. BTNC: reset.
 //
 //      Audio: the DSP's 16-bit stereo samples (32 kHz, held between samples) through
 //      adau1761_out to the headphone and line-out jacks; MCLK is the master clock, so the
 //      codec runs at 41.95 kHz and averages each 512-clock frame. The codec's outputs are
-//      fixed at 0 dB; SW3-SW2 set the level in the FPGA, 6 dB a step: down-down -18 dB
-//      (the quiet default), down-up -12 dB, up-down -6 dB, up-up 0 dB.
+//      fixed at 0 dB; the level is set in the FPGA (zedboard_volume): with SW5 up, BTNU /
+//      BTND step it 3 dB (16 levels, mute to 0 dB, -12 dB after configuration), and the
+//      LEDs show it as a bar.
 //
 //      Not connected on this board: the UART loader (the ZedBoard's USB-UART is on the
 //      PS side; i_rxd is held idle), the SDRAM (none on the PL side), and the 1-bit audio
@@ -138,9 +139,11 @@ module snes_zedboard_top
     // Pad bit order (first out first): B Y Select Start Up Down Left Right A X L R
     wire  [3:0]           w_dir = r_pad_s[1][11:8];     // {U, D, L, R}
     wire  [7:0]           w_sw  = r_pad_s[1][7:0];
+    wire                  w_vol_mode = w_sw[5];        // BTNU / BTND are the volume
     wire  [11:0]          w_held = { w_sw[1], 1'b0,    w_sw[6], w_sw[7],    // Y: never
-                                     w_dir[3], w_dir[2], w_dir[1], w_dir[0],
-                                     w_sw[0], 1'b0,    w_sw[4], w_sw[5] };  // X: never
+                                     w_dir[3] && !w_vol_mode, w_dir[2] && !w_vol_mode,
+                                     w_dir[1], w_dir[0],
+                                     w_sw[0], w_sw[2], w_sw[4], w_sw[3] };
 
     //-----------------------------------------------------------------------------------
     // Pad 1: latch high loads the buttons; each rising pin clock shifts the next out.
@@ -296,15 +299,22 @@ module snes_zedboard_top
     assign o_vga_b = w_b[4:1];
 
     //-----------------------------------------------------------------------------------
-    // Audio: the volume (SW3-SW2, 6 dB a step), then the codec
+    // Audio: the volume (zedboard_volume: SW5 up, BTNU / BTND, 3 dB a step), then the codec
     //-----------------------------------------------------------------------------------
-    logic signed [15:0]   r_audio_l, r_audio_r;
-    wire  [1:0]           w_vol = w_sw[3:2];    // 0 quietest .. 3 loudest
+    wire  signed [15:0]   r_audio_l, r_audio_r;
+    wire  [7:0]           w_vol_bar;
 
-    always_ff @(posedge w_clk) begin
-        r_audio_l <= $signed(w_sample_l) >>> (2'd3 - w_vol);
-        r_audio_r <= $signed(w_sample_r) >>> (2'd3 - w_vol);
-    end
+    zedboard_volume u_volume (
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_vol_mode        ),
+        .i_up           ( w_dir[3]          ),
+        .i_down         ( w_dir[2]          ),
+        .i_left         ( $signed(w_sample_l) ),
+        .i_right        ( $signed(w_sample_r) ),
+        .o_left         ( r_audio_l         ),
+        .o_right        ( r_audio_r         ),
+        .o_level        (                   ),
+        .o_bar          ( w_vol_bar         ));
 
     wire                  w_scl_oen, w_sda_oen;
 
@@ -351,8 +361,9 @@ module snes_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, w_sd_loaded, w_sd_none,
-                  w_cart_err ? 3'b111 : w_sd_err ? w_sd_err_code : 3'b000, w_overrun, r_blink};
+        if (w_vol_mode) o_led <= w_vol_bar;
+        else o_led <= {w_locked, w_sd_loaded, w_sd_none,
+                       w_cart_err ? 3'b111 : w_sd_err ? w_sd_err_code : 3'b000, w_overrun, r_blink};
     end
 
 endmodule

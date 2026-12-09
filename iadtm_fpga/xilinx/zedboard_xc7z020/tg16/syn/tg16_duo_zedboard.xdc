@@ -83,6 +83,22 @@ set_property -dict { PACKAGE_PIN AA9  IOSTANDARD LVCMOS33 } [get_ports { o_sd_sc
 set_false_path -from [get_ports { i_sd_miso }]
 set_false_path -to   [get_ports { o_sd_cs o_sd_mosi o_sd_sclk }]
 
+## iCESugar PMOD-USBHOST in JC (bank 13, 3.3 V): pins measured on the board 2026-12-09
+## (iadtm_ip/units/peripheral/pmod/iCESugar_usbhost). The pads' pull-downs are the host's.
+set_property -dict { PACKAGE_PIN AB6  IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb1_dp }] ; # JC2
+set_property -dict { PACKAGE_PIN T6   IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb1_dn }] ; # JC8
+set_property -dict { PACKAGE_PIN AB7  IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb2_dp }] ; # JC1
+set_property -dict { PACKAGE_PIN R6   IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb2_dn }] ; # JC7
+
+## USB is oversampled (a synchroniser on each pad), and the buttons cross from the 48 MHz
+## USB clock to the master clock through two flops a bit (zedboard_usb_pad)
+set_false_path -from [get_ports { io_usb* }]
+set_false_path -to   [get_ports { io_usb* }]
+set_false_path -to   [get_cells -hierarchical -filter { NAME =~ *u_usb_pad/r_meta_reg* }]
+
+## Remote control and status over the PS GPIO (asynchronous; two flops on the way in)
+set_false_path -to   [get_cells -hierarchical -filter { NAME =~ r_rem_s_reg[0]* }]
+
 ## OLED (SSD1306 128 x 32, bank 13): VDD and VBAT enables are active low
 set_property -dict { PACKAGE_PIN AB12 IOSTANDARD LVCMOS33 } [get_ports { o_oled_sclk }]
 set_property -dict { PACKAGE_PIN AA12 IOSTANDARD LVCMOS33 } [get_ports { o_oled_sdin }]

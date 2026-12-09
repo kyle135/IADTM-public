@@ -16,6 +16,7 @@ module tg16_ddr_cart_tb;
     localparam logic [31:0] BASE = 32'h1000_0000;
     localparam int MEM = 2 * 1024 * 1024;
     localparam int N_CYCLES = 2000000;
+    localparam int N_RESETS = 300;                      // Resets in the middle of traffic
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #23.28 clk = ~clk;
@@ -187,6 +188,44 @@ module tg16_ddr_cart_tb;
             for (int i = 0; i < 1048576; i++) if (ddr.mem[i] !== snap[i]) bad++;
             check("HuCard untouched", bad == 0, $sformatf("%0d bytes changed", bad));
         end
+        // The console's reset at any point of the traffic: the DDR does not see it, so what is
+        // in flight still comes back, and nothing after the reset may take it for its own.
+        // Writes still queued at the reset may be lost: the reference is taken again after it.
+        begin
+            int bad_before, first_bad;
+            bad_before = bad_reads; first_bad = -1;
+            for (int k = 0; k < N_RESETS; k++) begin
+                running = 1;
+                repeat ($urandom_range(1200, 100)) @(posedge clk);
+                if ($urandom_range(3) != 0) begin               // Mostly in a burst or a write
+                    for (int w = 0; w < 2000 && !(rvalid || (awvalid && !awready) || wvalid || arvalid); w++)
+                        @(posedge clk);
+                    repeat ($urandom_range(3)) @(posedge clk);
+                end
+                rst_n <= 1'b0; running = 0;
+                @(posedge clk); adr <= 21'h1F0000; wr <= 0;
+                repeat ($urandom_range(6, 3)) @(posedge clk);
+                rst_n <= 1'b1;
+                repeat (3) @(posedge clk);
+                wait (!busy);
+                @(posedge clk);
+                for (int i = 32'h100000; i < 32'h140000; i++) ref_mem[i] = ddr.mem[i];
+                if (first_bad < 0 && bad_reads != bad_before) first_bad = k;
+            end
+            running = 1;
+            repeat (5000) @(posedge clk);
+            wait (!cs || ready);
+            running = 0;
+            @(posedge clk); adr <= 21'h1F0000; wr <= 0;
+            repeat (2000) @(posedge clk);
+            check("reset in traffic: reads", bad_reads == bad_before,
+                  $sformatf("%0d wrong, the first after reset %0d of %0d", bad_reads - bad_before, first_bad, N_RESETS));
+            begin
+                int bad = 0;
+                for (int i = 32'h100000; i < 32'h140000; i++) if (ddr.mem[i] !== ref_mem[i]) bad++;
+                check("reset in traffic: RAM in the DDR", bad == 0, $sformatf("%0d bytes differ", bad));
+            end
+        end
         check("AXI faults", ddr_errors == 0, $sformatf("%0d", ddr_errors));
         check("o_err", !err);
         $display("tg16_ddr_cart_tb: %0d cycles ended (%0d reads, %0d writes), %0d stalled ena, %0d line fetches, %0d DDR writes",
@@ -202,6 +241,12 @@ module tg16_ddr_cart_tb;
         $finish;
     end
 
-    initial begin #2000ms; $fatal(1, "tg16_ddr_cart_tb: timeout"); end
+    initial begin
+        #2000ms;
+        $display("busy %b ready %b cs %b running %b fill %b err %b, bad reads %0d, AR %b/%b R %b/%b AW %b/%b W %b/%b",
+                 busy, ready, cs, running, fill, err, bad_reads, arvalid, arready, rvalid, rready,
+                 awvalid, awready, wvalid, wready);
+        $fatal(1, "tg16_ddr_cart_tb: timeout");
+    end
 endmodule
 `default_nettype wire

@@ -159,6 +159,67 @@ module tg16_duo_sys_tb;
         $display("  fetch %06h: %02h", u_board.u_tg16.u_system.o_phy_adr, u_board.u_tg16.u_system.w_dat_bus);
     end
 
+    // +TRACE_PAD=n +TRACE_PAD_AT=f: n accesses to the I/O port ($1000) from frame f
+    int trace_pad = 0, trace_pad_at = 0;
+    initial begin
+        void'($value$plusargs("TRACE_PAD=%d", trace_pad));
+        void'($value$plusargs("TRACE_PAD_AT=%d", trace_pad_at));
+    end
+    logic pad_cs_q = 1'b0;
+    wire  pad_cs = u_board.u_tg16.u_system.u_cpu.w_gpio_cs;
+    always @(posedge clk) begin
+        pad_cs_q <= pad_cs;
+        if (trace_pad > 0 && nframe >= trace_pad_at && pad_cs && !pad_cs_q) begin
+            trace_pad--;
+            $display("  pad frame %0d: %s %02h  (gpo %02h, pc %06h)", nframe,
+                     u_board.u_tg16.u_system.u_cpu.w_cpu_write ? "wr" : "rd",
+                     u_board.u_tg16.u_system.u_cpu.w_cpu_write ? u_board.u_tg16.u_system.u_cpu.w_cpu_wdata
+                                                                : u_board.u_tg16.u_system.u_cpu.w_gpio_rdata,
+                     u_board.u_tg16.u_system.o_gpio, u_board.u_tg16.u_system.o_phy_adr);
+        end
+    end
+
+    // +TRACE_CRASH=n: the last n instruction fetches, printed when the CPU first fetches from
+    // the I/O page (physical bank $FF), which no program runs from
+    int trace_crash = 0, crash_w = 0;
+    bit crashed = 0;
+    logic [28:0] crash_ring [0:8191];               // {byte, physical address}
+    initial void'($value$plusargs("TRACE_CRASH=%d", trace_crash));
+    always @(posedge clk) if (trace_crash > 0 && !crashed && u_board.u_tg16.u_system.w_cpu_ena
+                              && u_board.u_tg16.u_system.o_sync) begin
+        crash_ring[crash_w[12:0]] <= {u_board.u_tg16.u_system.w_dat_bus, u_board.u_tg16.u_system.o_phy_adr};
+        crash_w <= crash_w + 1;
+        if (u_board.u_tg16.u_system.o_phy_adr[20:13] == 8'hFF) begin
+            crashed = 1;
+            show_cpu_state("at the crash");
+            $display("  crash frame %0d: fetch from %06h; the %0d fetches before it:", nframe,
+                     u_board.u_tg16.u_system.o_phy_adr, trace_crash);
+            for (int i = crash_w - trace_crash; i < crash_w; i++)
+                if (i >= 0) $display("  crash %06h: %02h", crash_ring[i[12:0]][20:0], crash_ring[i[12:0]][28:21]);
+        end
+    end
+
+    // With +TRACE_CRASH: the CPU's MPRs and block-move registers, at the first write to the
+    // CD window ($1800) from frame TRACE_CDREG_AT and again at the crash
+    bit cpu_state_shown = 0;
+    task automatic show_cpu_state(string why);
+        $display("  cpu %s frame %0d: MPR %02h %02h %02h %02h %02h %02h %02h %02h  block move src %04h dst %04h len %04h",
+                 why, nframe,
+                 u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr0, u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr1,
+                 u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr2, u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr3,
+                 u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr4, u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr5,
+                 u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr6, u_board.u_tg16.u_system.u_cpu.u_mmu.r_mpr7,
+                 u_board.u_tg16.u_system.u_cpu.u_baseline_core.r_bmt_src,
+                 u_board.u_tg16.u_system.u_cpu.u_baseline_core.r_bmt_dst,
+                 u_board.u_tg16.u_system.u_cpu.u_baseline_core.r_bmt_length);
+    endtask
+    always @(posedge clk) if (CD_ENA && trace_crash > 0 && !cpu_state_shown && nframe >= trace_cdreg_at
+                              && u_board.u_tg16.w_cd_acc && u_board.u_tg16.w_cd_wr
+                              && u_board.u_tg16.w_cd_adr == '0) begin
+        cpu_state_shown = 1;
+        show_cpu_state("at the first $1800 write");
+    end
+
     // Sound: the mean of each 487 clocks, as adau1761_out sends it in this build
     int wav_fd = 0, wav_n = 0, acc_n = 0;
     longint acc_l = 0, acc_r = 0;

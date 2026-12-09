@@ -100,8 +100,8 @@ The built-in ROM has no SRAM.
 | --- | --- |
 | VGA | Picture: the core's 5 bits per color, top 4 bits used; 512 wide, 31.49 kHz, 60.10 Hz |
 | BTNU / BTND / BTNL / BTNR | Pad 1 Up / Down / Left / Right |
-| SW0, SW1, SW4-SW7 (up = held) | Pad 1 A, B, L, R, Select, Start. X and Y are never pressed until real pads are added |
-| SW3-SW2 | Volume, as on the NES build: down-down -18 dB (the quiet default), down-up -12 dB, up-down -6 dB, up-up 0 dB |
+| SW0, SW1, SW2, SW3, SW4, SW6, SW7 (up = held) | Pad 1 A, B, X, R, L, Select, Start. Y is never pressed until real pads are added (before 2026-12-08, R was SW5 and SW3-SW2 the volume) |
+| SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the pad's Up and Down, and the LEDs show the level as a bar |
 | HPH OUT, LINE OUT | Sound: the DSP's 16-bit stereo samples (32 kHz) through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at 41.95 kHz, MCLK the master clock; the codec's outputs at 0 dB |
 | BTNC | Reset: reads the SD card again, then starts the SNES |
 | JA1-JA4 | Digilent PmodSD: CS, MOSI, MISO (pull-up), SCLK |
@@ -149,7 +149,7 @@ Result on 2026-12-06: Super Mario World (512 KB LoROM, 2 KB SRAM) ran from the c
 Sound (2026-12-06). Its test:
 
 1. All switches down, headphones (quietly) in HPH OUT, `make program`; JA empty.
-2. The demo's 1 kHz tone in both ears, quiet; SW2 up, then SW3 up: louder at each step (6 dB).
+2. The demo's 1 kHz tone in both ears, quiet; SW5 up and BTNU pressed: louder each press (3 dB), the LEDs a growing bar; BTND quieter; SW5 down.
 3. Switches back down, the SMW card in JA, BTNC: the "Nintendo Presents" chime, then the title music.
 4. The other jack (LINE OUT): the same sound.
 
@@ -178,4 +178,4 @@ Between them these exercise all twelve pad buttons, Mode 7, HDMA and the auto jo
 
 - A faster SD data clock (the loader runs at 2.68 MHz; 4 MB takes about 13 s), and SRAM saved to the card.
 - Choosing among several ROMs on one card (a FAT file system, or several images).
-- Real pads on Pmod ports (giving X and Y back their switches' place, and freeing SW3-SW2 for the volume only).
+- Real pads on Pmod ports (Y has no switch yet).

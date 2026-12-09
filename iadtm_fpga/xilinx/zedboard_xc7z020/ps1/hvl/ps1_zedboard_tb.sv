@@ -46,7 +46,7 @@ module ps1_zedboard_tb;
     always @(negedge ac_scl) ack_low = (i2c_bit % 9 == 8);
 
     ps1_zedboard_top #(.CODEC_WAIT(1000)) u_top (
-        .i_clk_100  ( clk_100   ), .i_btn_c    ( 1'b0      ), .i_sw0 ( 1'b0 ), .o_led      ( led       ),
+        .i_clk_100  ( clk_100   ), .i_btn_c    ( 1'b0      ), .i_sw0 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
         .o_vga_r    ( vga_r     ), .o_vga_g    ( vga_g     ), .o_vga_b    ( vga_b     ),
         .o_vga_hs   ( vga_hs    ), .o_vga_vs   ( vga_vs    ),
         .o_ac_mclk  ( ac_mclk   ), .o_ac_bclk  ( ac_bclk   ), .o_ac_lrclk ( ac_lrclk  ),

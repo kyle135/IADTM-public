@@ -35,6 +35,9 @@
 //      transaction has completed.
 //      ps1_ddr and the PS1 stay in reset until the PS releases FCLK_RESET0_N
 //      (ps7_post_config, after the level shifters are on).
+//      Volume (zedboard_volume): with SW5 up, BTNU / BTND step it 3 dB up and down
+//      (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the
+//      level as a bar (over everything else).
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -48,6 +51,9 @@ module ps1_zedboard_top
     input  wire           i_clk_100,            // 100 MHz GCLK (Y9)
     input  wire           i_btn_c,              // BTNC: reset
     input  wire           i_sw0,                // SW0 up: the LEDs show ps1_ddr's debug byte
+    input  wire           i_sw5,                // SW5 up: BTNU / BTND are the volume
+    input  wire           i_btn_u,              // BTNU: louder (with SW5)
+    input  wire           i_btn_d,              // BTND: quieter (with SW5)
     output logic [7:0]    o_led,                // LD7-LD0
     //------------------------------------------//---------------------------------------
     // VGA                                      // Descriptions
@@ -233,12 +239,29 @@ module ps1_zedboard_top
         r_sda_sync <= {r_sda_sync[0], io_ac_sda};
     end
 
+    // The volume (zedboard_volume): SW5 up, BTNU / BTND, 3 dB a step
+    wire  signed [15:0]   w_vol_l, w_vol_r;
+    wire  [7:0]           w_vol_bar;
+    zedboard_volume #(
+        .CLK_HZ         ( 22_569_000        )
+    ) u_volume (
+        .i_clk          ( w_clk_aud         ),
+        .i_mode         ( i_sw5             ),
+        .i_up           ( i_btn_u           ),
+        .i_down         ( i_btn_d           ),
+        .i_left         ( r_left            ),
+        .i_right        ( r_right           ),
+        .o_left         ( w_vol_l           ),
+        .o_right        ( w_vol_r           ),
+        .o_level        (                   ),
+        .o_bar          ( w_vol_bar         ));
+
     adau1761_out #(
         .WAIT_CLKS      ( CODEC_WAIT        ),
         .SCL_DIV        ( 136               )   // 83 kHz SCL at 22.57 MHz
     ) u_codec (
         .i_clk          ( w_clk_aud         ), .i_rst_n        ( w_rst_aud_n       ),
-        .i_left         ( r_left            ), .i_right        ( r_right           ),
+        .i_left         ( w_vol_l           ), .i_right        ( w_vol_r           ),
         .o_bclk         ( o_ac_bclk         ), .o_lrclk        ( o_ac_lrclk        ),
         .o_sdata        ( o_ac_sdata        ),
         .o_scl_oen      ( w_scl_oen         ), .i_scl          ( r_scl_sync[1]     ),
@@ -265,7 +288,8 @@ module ps1_zedboard_top
     logic                 r_blink, r_vs_q, r_loud;
     (* ASYNC_REG = "TRUE" *) logic [1:0] r_vs_sync;     // VSYNC (VGA clock) on the PS1 clock
     logic [15:0]          r_loud_cnt;           // samples since the last loud one
-    logic [1:0]           r_sw0;                // SW0, synchronised
+    logic [1:0]           r_sw0, r_sw5;         // SW0, SW5, synchronised
+    logic [7:0]           r_vol_bar;            // The volume bar (codec clock; it changes slowly)
     always_ff @(posedge w_clk) begin
         r_vs_sync <= {r_vs_sync[0], o_vga_vs};
         r_vs_q    <= r_vs_sync[1];
@@ -294,7 +318,9 @@ module ps1_zedboard_top
             end
         end
         r_sw0 <= {r_sw0[0], i_sw0};
-        o_led <= r_sw0[1] ? w_ddr_dbg
+        r_sw5 <= {r_sw5[0], i_sw5};
+        r_vol_bar <= w_vol_bar;
+        o_led <= r_sw5[1] ? r_vol_bar : r_sw0[1] ? w_ddr_dbg
                           : {w_locked, r_loud, w_spu_late, w_ddr_err, w_ac_error, w_ac_ready,
                              w_ps1_rst_n, r_blink};
     end

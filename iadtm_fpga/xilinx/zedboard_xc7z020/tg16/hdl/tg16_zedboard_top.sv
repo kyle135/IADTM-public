@@ -21,6 +21,9 @@
 //      is set up, LD3 the codec never answered, LD4 the pad is a six-button one.
 //      Audio: the PSG's stereo samples through the ADAU1761 codec (adau1761_out) to the
 //      headphone and line-out jacks, 41.95 kHz; MCLK is the master clock.
+//      Volume (zedboard_volume; not with the six-button pad): with SW5 up, BTNU / BTND step
+//      it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of
+//      the pad's Up and Down, and the LEDs show the level as a bar.
 //      Not connected yet: the PmodSD loader.
 //  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
@@ -100,12 +103,14 @@ module tg16_zedboard_top
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
     // tg16 i_pad, pressed = 1: Run Select II I Left Down Right Up
-    wire  [7:0]           w_pad = {w_sw[7], w_sw[6], w_sw[1], w_sw[0],
-                                   w_dir[1], w_dir[2], w_dir[0], w_dir[3]};
-    wire  [3:0]           w_pad6 = w_sw[5:2];         // VI V IV III
     logic                 r_six;                      // BTNU held as the reset ended
     always_ff @(posedge w_clk)
         if (!w_rst_n) r_six <= w_dir[3];
+    // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
+    wire                  w_vol_mode = w_sw[5] && !r_six;
+    wire  [7:0]           w_pad = {w_sw[7], w_sw[6], w_sw[1], w_sw[0],
+                                   w_dir[1], w_dir[2] && !w_vol_mode, w_dir[0], w_dir[3] && !w_vol_mode};
+    wire  [3:0]           w_pad6 = w_sw[5:2];         // VI V IV III
 
     //-----------------------------------------------------------------------------------
     // The console
@@ -165,12 +170,26 @@ module tg16_zedboard_top
     // Audio
     //-----------------------------------------------------------------------------------
     wire                  w_scl_oen, w_sda_oen, w_ac_ready, w_ac_error;
+    wire  signed [15:0]   w_out_l, w_out_r;
+    wire  [7:0]           w_vol_bar;
+
+    zedboard_volume u_volume (                      // SW5 up: BTNU / BTND, 3 dB a step
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_vol_mode        ),
+        .i_up           ( w_dir[3]          ),
+        .i_down         ( w_dir[2]          ),
+        .i_left         ( w_audio_l         ),
+        .i_right        ( w_audio_r         ),
+        .o_left         ( w_out_l           ),
+        .o_right        ( w_out_r           ),
+        .o_level        (                   ),
+        .o_bar          ( w_vol_bar         ));
 
     adau1761_out u_codec (
         .i_clk          ( w_clk             ),
         .i_rst_n        ( w_rst_n           ),
-        .i_left         ( w_audio_l         ),
-        .i_right        ( w_audio_r         ),
+        .i_left         ( w_out_l           ),
+        .i_right        ( w_out_r           ),
         .o_bclk         ( o_ac_bclk         ),
         .o_lrclk        ( o_ac_lrclk        ),
         .o_sdata        ( o_ac_sdata        ),
@@ -209,7 +228,8 @@ module tg16_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, 2'd0, r_six, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
+        if (w_vol_mode) o_led <= w_vol_bar;
+        else o_led <= {w_locked, 2'd0, r_six, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
     end
 
 endmodule

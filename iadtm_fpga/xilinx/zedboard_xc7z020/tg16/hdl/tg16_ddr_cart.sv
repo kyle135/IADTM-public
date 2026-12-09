@@ -35,6 +35,12 @@
 //      TIMEOUT clocks (ps7_init has not run, or the PS has not released the PL's AXI
 //      reset): the transfer is given up (a read miss is then tried again).
 //
+//      Reset: the DDR port does not see it, so nothing in flight is dropped. A line being
+//      fetched is fetched to its end and the writes queued are finished; only then does
+//      o_busy fall (o_ready is low all through). Without this, beats of the old burst
+//      stay at the port and become the first line after the reset, and every later line
+//      is wrong (the bench resets in the middle of traffic).
+//
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -148,13 +154,15 @@ module tg16_ddr_cart
     // Read side: clear the tags after reset, then fetch a line on each miss
     //-----------------------------------------------------------------------------------
     typedef enum logic [1:0] { R_CLEAR, R_IDLE, R_ADDR, R_DATA } rstate_t;
-    rstate_t           r_rst;
-    logic [IDX_W-1:0]  r_clr;
+    rstate_t           r_rst = R_CLEAR;
+    logic [IDX_W-1:0]  r_clr = '0;
     logic [IDX_W-1:0]  r_fill_idx;
     logic [TAG_W-1:0]  r_fill_tag;
-    logic [1:0]        r_beat;
-    logic [TO_W-1:0]   r_rto;
-    logic              r_rerr;
+    logic [1:0]        r_beat = '0;
+    logic [TO_W-1:0]   r_rto = '0;
+    logic              r_rerr = 1'b0;
+    logic              r_rst_pend = 1'b0;                      // Reset during a fetch: clear after it
+    wire               w_rd_out = (r_rst == R_ADDR) || (r_rst == R_DATA);
 
     // Write queue state (below)
     logic              w_wq_empty, w_wq_full, w_wr_idle;
@@ -165,12 +173,12 @@ module tg16_ddr_cart
     // a clock old; the CPU holds its address for at least two clocks before it ends a cycle,
     // so that is the address it ends the cycle on. A write needs its line too (the CPU's
     // strobe is low until the cycle ends, so the cache sees a read and fetches it first).
-    wire w_look   = (r_rst == R_IDLE) && r_clean_q && w_same;   // The tag check is valid
+    wire w_look   = (r_rst == R_IDLE) && !r_rst_pend && r_clean_q && w_same;   // The tag check is valid
     wire w_commit = i_ena && i_cs && i_wr && o_ready;           // The CPU writes now
     wire w_wr_hit = w_commit && r_off_q[20];                    // ... a RAM byte (cached)
     wire w_miss   = i_cs && w_look && !w_hit_q && w_wr_idle;
 
-    assign o_ready = (r_rst == R_IDLE) && r_clean_q && w_hit_q && !w_wq_full;
+    assign o_ready = (r_rst == R_IDLE) && !r_rst_pend && r_clean_q && w_hit_q && !w_wq_full;
     assign o_fill  = (r_rst == R_ADDR) || (r_rst == R_DATA);
 
     wire w_fill_we = (r_rst == R_DATA) && i_rvalid;
@@ -189,20 +197,26 @@ module tg16_ddr_cart
     always_ff @(posedge i_clk) begin : READ_SIDE
         r_off_q   <= w_off;
         r_clean_q <= !(|w_lane_we) && !w_tag_we;
-        if (!i_rst_n) begin
-            r_rst  <= R_CLEAR;
-            r_clr  <= '0;
-            r_beat <= '0;
-            r_rto  <= '0;
-            r_rerr <= 1'b0;
+        if (!i_rst_n && !w_rd_out) begin
+            r_rst      <= R_CLEAR;
+            r_rst_pend <= 1'b0;
+            r_clr      <= '0;
+            r_beat     <= '0;
+            r_rto      <= '0;
+            r_rerr     <= 1'b0;
         end
         else begin
+            if (!i_rst_n) r_rst_pend <= 1'b1;               // After the fetch in progress
             case (r_rst)
-                R_CLEAR: begin
-                    r_clr <= r_clr + 1'b1;
-                    if (r_clr == IDX_W'(LINES - 1)) r_rst <= R_IDLE;
+                R_CLEAR: begin                              // ... and the writes in flight
+                    r_rerr <= 1'b0;
+                    if (r_clr != IDX_W'(LINES - 1)) r_clr <= r_clr + 1'b1;
+                    else if (w_wr_idle) r_rst <= R_IDLE;
                 end
-                R_IDLE: if (w_miss) begin
+                R_IDLE: if (r_rst_pend) begin
+                    r_rst_pend <= 1'b0; r_clr <= '0; r_rst <= R_CLEAR;
+                end
+                else if (w_miss) begin
                     r_fill_idx <= r_off_q[CACHE_ADR-1:LINE_ADR];
                     r_fill_tag <= r_off_q[20:CACHE_ADR];
                     r_beat     <= '0;
@@ -242,11 +256,11 @@ module tg16_ddr_cart
     logic [19:3]       r_wq_adr  [0:WQ_DEPTH-1];        // RAM word (window bits 19:3)
     logic [2:0]        r_wq_lane [0:WQ_DEPTH-1];
     logic [7:0]        r_wq_dat  [0:WQ_DEPTH-1];
-    logic [WQ_ADR:0]   r_wq_wp, r_wq_rp;
-    logic              r_aw_done, r_w_done;
-    logic [3:0]        r_b_out;                         // Writes issued, response not yet in
-    logic [TO_W-1:0]   r_wto, r_bto;
-    logic              r_werr;
+    logic [WQ_ADR:0]   r_wq_wp = '0, r_wq_rp = '0;
+    logic              r_aw_done = 1'b0, r_w_done = 1'b0;
+    logic [3:0]        r_b_out = '0;                         // Writes issued, response not yet in
+    logic [TO_W-1:0]   r_wto = '0, r_bto = '0;
+    logic              r_werr = 1'b0;
 
     wire [WQ_ADR-1:0] w_head = r_wq_rp[WQ_ADR-1:0];
     assign w_wq_empty = (r_wq_wp == r_wq_rp);
@@ -271,11 +285,7 @@ module tg16_ddr_cart
             r_wq_lane[r_wq_wp[WQ_ADR-1:0]] <= r_off_q[2:0];
             r_wq_dat [r_wq_wp[WQ_ADR-1:0]] <= i_wdat;
         end
-        if (!i_rst_n) begin
-            r_wq_wp <= '0; r_wq_rp <= '0; r_aw_done <= 1'b0; r_w_done <= 1'b0;
-            r_b_out <= '0; r_wto <= '0; r_bto <= '0; r_werr <= 1'b0;
-        end
-        else begin
+        begin                                       // (no reset: what is queued is finished)
             if (w_commit && r_off_q[20]) r_wq_wp <= r_wq_wp + 1'b1;
             // Issue the head
             if (w_pop) begin
@@ -298,10 +308,11 @@ module tg16_ddr_cart
                 r_bto <= r_bto + 1'b1;
                 if (r_bto == TO_W'(TIMEOUT)) begin r_werr <= 1'b1; r_b_out <= '0; end
             end
+            if (!i_rst_n || (r_rst == R_CLEAR)) r_werr <= 1'b0;
         end
     end : WRITE_SIDE
 
-    assign o_busy = (r_rst == R_CLEAR);
+    assign o_busy = (r_rst == R_CLEAR) || r_rst_pend;
     assign o_err  = r_rerr || r_werr;
 
 endmodule

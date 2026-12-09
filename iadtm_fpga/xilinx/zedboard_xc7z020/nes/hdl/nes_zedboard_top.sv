@@ -25,10 +25,11 @@
 //      Audio: the APU's 8-bit mix level, sampled on the 25 MHz clock, minus its average
 //      (a first-order DC blocker, corner about 1 Hz), times 128 as a signed 16-bit sample
 //      to both channels of adau1761_out (which averages each 512-clock frame), after
-//      the volume: SW3-SW2 down-down -18 dB, down-up -12 dB, up-down -6 dB, up-up 0 dB
-//      (the codec's outputs are fixed at 0 dB). MCLK = 25 MHz, so fs = 48.83 kHz.
+//      the volume (zedboard_volume: with SW5 up, BTNU / BTND step it 3 dB up and down,
+//      16 levels, mute to 0 dB, -12 dB after configuration, instead of the D-pad's Up and
+//      Down, and the LEDs show the level as a bar). MCLK = 25 MHz, so fs = 48.83 kHz.
 //      Pad (player 1): BTNU / BTND / BTNL / BTNR the D-pad, SW0 A, SW1 B, SW6 Select,
-//      SW7 Start (up = pressed). SW3-SW2: volume (above). BTNC: reset.
+//      SW7 Start (up = pressed). SW5: volume (above). BTNC: reset.
 //      LEDs: LD0 blinks every 30 NES frames (about once a second), LD2 the codec is set
 //      up, LD3 the codec never answered, LD7 MMCM locked.
 //  Date:        2026-12-05
@@ -152,8 +153,8 @@ module nes_zedboard_top
         .i_btn1_b_n     ( !w_sw[1]          ),
         .i_btn1_sel_n   ( !w_sw[6]          ),
         .i_btn1_start_n ( !w_sw[7]          ),
-        .i_btn1_up_n    ( !w_dir[3]         ),
-        .i_btn1_down_n  ( !w_dir[2]         ),
+        .i_btn1_up_n    ( !(w_dir[3] && !w_sw[5]) ),   // SW5 up: BTNU / BTND are the volume
+        .i_btn1_down_n  ( !(w_dir[2] && !w_sw[5]) ),
         .i_btn1_left_n  ( !w_dir[1]         ),
         .i_btn1_right_n ( !w_dir[0]         ),
         .i_btn2_a_n     ( 1'b1              ),
@@ -220,8 +221,8 @@ module nes_zedboard_top
     logic [7:0]                   r_level;
     logic [DC_SHIFT+8:0]          r_dc_acc;
     logic signed [15:0]           r_sample;
-    logic signed [15:0]           r_audio;      // r_sample after the volume
-    logic [1:0]                   r_vol;        // {SW3, SW2}: 0 quietest .. 3 loudest
+    wire  signed [15:0]           w_audio;      // r_sample after the volume
+    wire  [7:0]                   w_vol_bar;
     wire  signed [DC_SHIFT+10:0]  w_dc_diff = $signed({2'b00, r_level, DC_SHIFT'(0)}) -
                                               $signed({2'b00, r_dc_acc});
 
@@ -234,9 +235,21 @@ module nes_zedboard_top
             r_dc_acc <= r_dc_acc + (DC_SHIFT+9)'(r_level) - (DC_SHIFT+9)'(r_dc_acc >> DC_SHIFT);
             r_sample <= 16'(w_dc_diff >>> (DC_SHIFT - 7));
         end
-        r_vol   <= w_sw[3:2];                   // Synchronised on the 50 MHz clock
-        r_audio <= r_sample >>> (2'd3 - r_vol); // 6 dB a step
     end
+
+    zedboard_volume #(
+        .CLK_HZ         ( 25_000_000        )
+    ) u_volume (                                // SW5 up: BTNU / BTND, 3 dB a step
+        .i_clk          ( w_clk_pix         ),
+        .i_mode         ( w_sw[5]           ),
+        .i_up           ( w_dir[3]          ),
+        .i_down         ( w_dir[2]          ),
+        .i_left         ( r_sample          ),
+        .i_right        ( r_sample          ),
+        .o_left         ( w_audio           ),
+        .o_right        (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_vol_bar         ));
 
     wire                  w_scl_oen, w_sda_oen, w_ac_ready, w_ac_error;
 
@@ -246,8 +259,8 @@ module nes_zedboard_top
     ) u_codec (
         .i_clk          ( w_clk_pix         ),
         .i_rst_n        ( w_pix_rst_n       ),
-        .i_left         ( r_audio           ),
-        .i_right        ( r_audio           ),
+        .i_left         ( w_audio           ),
+        .i_right        ( w_audio           ),
         .o_bclk         ( o_ac_bclk         ),
         .o_lrclk        ( o_ac_lrclk        ),
         .o_sdata        ( o_ac_sdata        ),
@@ -285,7 +298,8 @@ module nes_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, 3'd0, w_ac_error, w_ac_ready, 1'b0, r_blink};
+        if (w_sw[5]) o_led <= w_vol_bar;
+        else o_led <= {w_locked, 3'd0, w_ac_error, w_ac_ready, 1'b0, r_blink};
     end
 
 endmodule

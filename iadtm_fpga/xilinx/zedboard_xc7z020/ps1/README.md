@@ -102,6 +102,7 @@ step is 10 vblanks, about a sixth of a second.
 | LD6 | The audio is not silent (a sample above 1/64 of full scale in the last second) |
 | LD7 | MMCM locked |
 | SW0 | Up: the LEDs show `ps1_ddr`'s debug byte instead (see below) |
+| SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the level as a bar (over SW0's debug byte) |
 | SW1-SW7, other buttons | Not used |
 
 ## Board test

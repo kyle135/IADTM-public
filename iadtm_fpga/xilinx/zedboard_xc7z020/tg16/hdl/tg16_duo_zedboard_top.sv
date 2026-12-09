@@ -22,6 +22,12 @@
 //      (up = held). BTNC: reset (and the SD card set up again: change discs with it).
 //      Six-button pad: hold BTNU while BTNC is pressed and released; SW2-SW5 are then
 //      III-VI.
+//      USB pad (zedboard_usb_pad): an SNES-style USB controller in either socket of an
+//      iCESugar PMOD-USBHOST in JC, beside the buttons and switches (either presses):
+//      A I, B II, Start Run, Select Select, and Y X L R III-VI with the six-button pad.
+//      Plug it in at any time.
+//      Remote (sw/tg16_remote.tcl, xsdb): the PS GPIO's EMIO pins press the pad, hold the
+//      reset and read the disc status, for tests without hands. Zero unless xsdb drives it.
 //      Audio: the mix of PSG, CD audio and ADPCM through adau1761_out, its core clock from
 //      its PLL at 1024 x fs, fs = master clock / 487 = 44,101 Hz: one CD sample a frame,
 //      no resampling. MCLK is the master clock.
@@ -29,11 +35,11 @@
 //      LD2 the SD card is being read, LD3 the SD card failed, LD4 the DDR failed or never
 //      answered (has ps7_init run?), LD5 the codec is set up, LD6 the pad is a six-button
 //      one, LD7 MMCM locked.
-//      Volume (not with the six-button pad): with SW5 up, BTNU / BTND step it 3 dB up and
-//      down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the pad's Up
-//      and Down. SW4 up as the reset ends: the SD clock after setup is 2.68 MHz, not 5.37.
+//      Volume (zedboard_volume; not with the six-button pad): with SW5 up, BTNU / BTND step
+//      it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of
+//      the pad's Up and Down, and the LEDs show the level as a bar. SW4 up as the reset ends: the SD clock after setup is 2.68 MHz, not 5.37.
 //      OLED: the card, the disc header, sectors asked, the last LBA, CD audio, the volume
-//      and the DDR (zedboard_oled_text).
+//      and the DDR (zedboard_oled_text); a P at the end of the first line is the USB pad.
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -70,6 +76,13 @@ module tg16_duo_zedboard_top
     output wire           o_sd_mosi,            // JA2 MOSI (card CMD)
     input  wire           i_sd_miso,            // JA3 MISO (card DAT0)
     output wire           o_sd_sclk,            // JA4 SCLK
+    //------------------------------------------//---------------------------------------
+    // iCESugar PMOD-USBHOST in JC              // Descriptions
+    //------------------------------------------//---------------------------------------
+    inout  wire           io_usb1_dp,           // JC2: top socket D+
+    inout  wire           io_usb1_dn,           // JC8: top socket D-
+    inout  wire           io_usb2_dp,           // JC1: bottom socket D+
+    inout  wire           io_usb2_dn,           // JC7: bottom socket D-
     //------------------------------------------//---------------------------------------
     // ADAU1761 audio codec                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -117,11 +130,15 @@ module tg16_duo_zedboard_top
     logic [1:0]           r_fclk_s;
     logic [3:0]           r_rst_sr;
     logic [1:0][11:0]     r_in_s;
+    wire  [63:0]          w_remote;                   // [7:0] pad, [8] reset, [9] slow SD
+    (* ASYNC_REG = "TRUE" *) logic [1:0][9:0] r_rem_s;
+    wire  [9:0]           w_rem = r_rem_s[1];
     wire                  w_rst_n = r_rst_sr[3];
 
     always_ff @(posedge w_clk) begin
         r_fclk_s <= {r_fclk_s[0], w_fclk_resetn};
-        if (i_btn_c || !w_locked || !r_fclk_s[1]) r_rst_sr <= '0;
+        r_rem_s  <= {r_rem_s[0], w_remote[9:0]};
+        if (i_btn_c || w_rem[8] || !w_locked || !r_fclk_s[1]) r_rst_sr <= '0;
         else                                      r_rst_sr <= {r_rst_sr[2:0], 1'b1};
         r_in_s <= {r_in_s[0], {i_btn, i_sw}};
     end
@@ -129,16 +146,43 @@ module tg16_duo_zedboard_top
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
     // tg16 i_pad, pressed = 1: Run Select II I Left Down Right Up
-    // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
-    wire                  w_vol_mode = w_sw[5] && !r_six;
-    wire  [7:0]           w_pad = {w_sw[7], w_sw[6], w_sw[1], w_sw[0],
-                                   w_dir[1], w_dir[2] && !w_vol_mode,
-                                   w_dir[0], w_dir[3] && !w_vol_mode};
-    wire  [3:0]           w_pad6 = w_sw[5:2];         // VI V IV III
     logic                 r_six;                      // BTNU held as the reset ended
     logic                 r_sd_slow;                  // SW4 up as the reset ended: SD at 2.68 MHz
     always_ff @(posedge w_clk)
-        if (!w_rst_n) begin r_six <= w_dir[3]; r_sd_slow <= w_sw[4]; end
+        if (!w_rst_n) begin r_six <= w_dir[3]; r_sd_slow <= w_sw[4] || w_rem[9]; end
+    // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
+    wire                  w_vol_mode = w_sw[5] && !r_six;
+    // The USB pad: {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}, either socket
+    wire  [11:0]          w_usb1, w_usb2;
+    wire  [1:0]           w_usb_present;
+    wire  [11:0]          w_usb = w_usb1 | w_usb2;
+
+`ifdef TG16_NO_USB                                    // Comparison builds only
+    assign w_usb1 = '0;
+    assign w_usb2 = '0;
+    assign w_usb_present = '0;
+`else
+    zedboard_usb_pad u_usb_pad (
+        .i_clk_100  ( i_clk_100         ),
+        .i_clk      ( w_clk             ),
+        .io_usb1_dp ( io_usb1_dp        ),
+        .io_usb1_dn ( io_usb1_dn        ),
+        .io_usb2_dp ( io_usb2_dp        ),
+        .io_usb2_dn ( io_usb2_dn        ),
+        .o_pad1     ( w_usb1            ),
+        .o_pad2     ( w_usb2            ),
+        .o_present  ( w_usb_present     ));
+`endif
+
+    wire  [7:0]           w_pad = w_rem[7:0] |
+                                  {w_sw[7] || w_usb[11], w_sw[6] || w_usb[10],   // Run, Select
+                                   w_sw[1] || w_usb[4],  w_sw[0] || w_usb[5],    // II B, I A
+                                   w_dir[1] || w_usb[2],                         // Left
+                                   (w_dir[2] && !w_vol_mode) || w_usb[1],        // Down
+                                   w_dir[0] || w_usb[3],                         // Right
+                                   (w_dir[3] && !w_vol_mode) || w_usb[0]};       // Up
+    wire  [3:0]           w_pad6 = w_sw[5:2] |                   // VI R, V L, IV X, III Y
+                                   {w_usb[9], w_usb[8], w_usb[7], w_usb[6]};
 
     //-----------------------------------------------------------------------------------
     // The TurboDuo
@@ -220,52 +264,29 @@ module tg16_duo_zedboard_top
         .i_wvalid  ( w_wvalid  ), .o_wready  ( w_wready  ),
         .o_bid     (           ), .o_bresp   ( w_bresp   ), .o_bvalid  ( w_bvalid ),
         .i_bready  ( w_bready  ),
-        .o_fclk_resetn ( w_fclk_resetn ));
+        .o_fclk_resetn ( w_fclk_resetn ),
+        .i_gpio    ( {w_sectors, w_usb_present, w_frame, w_locked, w_usb,
+                      w_disc, w_hdr_ok, w_hdr_done, w_hdr_asked, w_sd_busy, w_sd_err, w_ddr_err,
+                      w_sd_err_code, w_cd_state, w_lba} ),
+        .o_gpio    ( w_remote  ));
 
     //-----------------------------------------------------------------------------------
-    // Volume: 16 levels, 3 dB apart (15 = 0 dB, 0 = mute), BTNU / BTND with SW5 up; a
-    // press steps once, a hold repeats after 24 frames, every 6
+    // Volume (zedboard_volume): SW5 up, BTNU / BTND; the level on the LEDs and the OLED
     //-----------------------------------------------------------------------------------
-    localparam logic [3:0] VOL_START = 4'd11;          // -12 dB (kept across BTNC)
-    logic [3:0]           r_vol    = VOL_START;
-    logic [1:0]           r_vbtn   = 2'b00;            // {up, down} at the last frame
-    logic [4:0]           r_vhold  = '0;               // Frames held
-    logic                 r_vframe = 1'b0;
-    wire  [1:0]           w_vbtn   = w_vol_mode ? {w_dir[3], w_dir[2]} : 2'b00;
-    always_ff @(posedge w_clk) begin
-        r_vframe <= w_frame;
-        if (w_frame != r_vframe) begin                 // Once a frame: debounced
-            r_vbtn <= w_vbtn;
-            if (w_vbtn != r_vbtn) r_vhold <= '0;
-            else if (w_vbtn != 2'b00) r_vhold <= (r_vhold == 5'd23) ? 5'd17 : r_vhold + 5'd1;
-            if ((w_vbtn != r_vbtn) || (w_vbtn != 2'b00 && r_vhold == 5'd23)) begin
-                if (w_vbtn == 2'b10 && r_vol != 4'd15) r_vol <= r_vol + 4'd1;
-                if (w_vbtn == 2'b01 && r_vol != 4'd0)  r_vol <= r_vol - 4'd1;
-            end
-        end
-    end
-
-    function automatic logic [15:0] vol_gain(input logic [3:0] l);
-        case (l)
-            4'd0: vol_gain = 16'd0;     4'd1: vol_gain = 16'd260;   4'd2: vol_gain = 16'd368;
-            4'd3: vol_gain = 16'd519;   4'd4: vol_gain = 16'd734;   4'd5: vol_gain = 16'd1036;
-            4'd6: vol_gain = 16'd1464;  4'd7: vol_gain = 16'd2067;  4'd8: vol_gain = 16'd2920;
-            4'd9: vol_gain = 16'd4125;  4'd10: vol_gain = 16'd5827; 4'd11: vol_gain = 16'd8231;
-            4'd12: vol_gain = 16'd11626; 4'd13: vol_gain = 16'd16422; 4'd14: vol_gain = 16'd23197;
-            default: vol_gain = 16'd32767;
-        endcase
-    endfunction
-
-    logic signed [15:0]   r_out_l, r_out_r;
-    logic signed [16:0]   r_gain;
-    logic signed [32:0]   w_prod_l, w_prod_r;
-    assign w_prod_l = w_audio_l * r_gain;
-    assign w_prod_r = w_audio_r * r_gain;
-    always_ff @(posedge w_clk) begin
-        r_gain  <= $signed({1'b0, vol_gain(r_vol)});
-        r_out_l <= 16'(w_prod_l >>> 15);
-        r_out_r <= 16'(w_prod_r >>> 15);
-    end
+    wire  signed [15:0]   w_out_l, w_out_r;
+    wire  [3:0]           w_vol;
+    wire  [7:0]           w_vol_bar;
+    zedboard_volume u_volume (
+        .i_clk      ( w_clk             ),
+        .i_mode     ( w_vol_mode        ),
+        .i_up       ( w_dir[3]          ),
+        .i_down     ( w_dir[2]          ),
+        .i_left     ( w_audio_l         ),
+        .i_right    ( w_audio_r         ),
+        .o_left     ( w_out_l           ),
+        .o_right    ( w_out_r           ),
+        .o_level    ( w_vol             ),
+        .o_bar      ( w_vol_bar         ));
 
     //-----------------------------------------------------------------------------------
     // Audio: 44,101 Hz from the codec's PLL
@@ -282,8 +303,8 @@ module tg16_duo_zedboard_top
     ) u_codec (
         .i_clk          ( w_clk             ),
         .i_rst_n        ( w_rst_n           ),
-        .i_left         ( r_out_l           ),
-        .i_right        ( r_out_r           ),
+        .i_left         ( w_out_l           ),
+        .i_right        ( w_out_r           ),
         .o_bclk         ( o_ac_bclk         ),
         .o_lrclk        ( o_ac_lrclk        ),
         .o_sdata        ( o_ac_sdata        ),
@@ -322,13 +343,14 @@ module tg16_duo_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, r_six, w_ac_ready && !w_ac_error, w_ddr_err, w_sd_err, w_sd_busy,
-                  w_disc, r_blink};
+        if (w_vol_mode) o_led <= w_vol_bar;
+        else o_led <= {w_locked, r_six, w_ac_ready && !w_ac_error, w_ddr_err, w_sd_err, w_sd_busy,
+                       w_disc, r_blink};
     end
 
     //-----------------------------------------------------------------------------------
     // Status on the OLED
-    //   SD:V2 SC E0 RD     card version, capacity, error code, reading
+    //   SD:V2 SC E0 RD P   card version, capacity, error code, reading; a USB pad is set up
     //   HDR:OK SEC:01A3    the disc header ("IADTMPCE"), sectors asked (hex)
     //   LBA:00ABC CD:PLY   the last sector asked (hex), CD audio
     //   VOL:-12DB DDR:OK   the volume, the DDR
@@ -353,12 +375,12 @@ module tg16_duo_zedboard_top
         r_text <= {
             "SD:", w_disc ? (w_sd_v2 ? "V2" : "V1") : "--", " ",
             w_disc ? (w_sd_hc ? "HC" : "SC") : "--", " E", hex({1'b0, w_sd_err_code}), " ",
-            w_sd_busy ? "RD" : "  ", "  ",
+            w_sd_busy ? "RD" : "  ", " ", (|w_usb_present) ? "P" : " ",
             "HDR:", w_hdr_done ? (w_hdr_ok ? "OK " : "BAD") : (w_hdr_asked ? "..." : "-- "),
             " SEC:", hex(w_sectors[15:12]), hex(w_sectors[11:8]), hex(w_sectors[7:4]), hex(w_sectors[3:0]),
             "LBA:", hex(w_lba[19:16]), hex(w_lba[15:12]), hex(w_lba[11:8]), hex(w_lba[7:4]), hex(w_lba[3:0]),
             " CD:", (w_cd_state == 2'd0) ? "PLY" : (w_cd_state == 2'd2) ? "PAU" : (w_cd_state == 2'd3) ? "STP" : "---",
-            "VOL:", vol_text(r_vol), " DDR:", w_ddr_err ? "ER" : "OK"};
+            "VOL:", vol_text(w_vol), " DDR:", w_ddr_err ? "ER" : "OK"};
     end
 
     zedboard_oled_text u_oled (

@@ -29,6 +29,9 @@ set_property -dict { PACKAGE_PIN U14  IOSTANDARD LVCMOS33 } [get_ports { o_led[7
 ## Button (bank 34, VADJ)
 set_property -dict { PACKAGE_PIN P16  IOSTANDARD LVCMOS18 } [get_ports { i_btn_c }]  ; # BTNC reset
 set_property -dict { PACKAGE_PIN F22  IOSTANDARD LVCMOS18 } [get_ports { i_sw0 }]    ; # SW0: LEDs show ps1_ddr debug
+set_property -dict { PACKAGE_PIN H18  IOSTANDARD LVCMOS18 } [get_ports { i_sw5 }]    ; # SW5: volume mode
+set_property -dict { PACKAGE_PIN T18  IOSTANDARD LVCMOS18 } [get_ports { i_btn_u }]  ; # BTNU: louder
+set_property -dict { PACKAGE_PIN R16  IOSTANDARD LVCMOS18 } [get_ports { i_btn_d }]  ; # BTND: quieter
 
 ## VGA, 4 bits a channel (bank 33, 3.3 V); bit 0 is the master XDC's "1" net
 set_property -dict { PACKAGE_PIN V20  IOSTANDARD LVCMOS33 } [get_ports { o_vga_r[0] }] ; # VGA-R1
@@ -58,6 +61,6 @@ set_property -dict { PACKAGE_PIN AB5  IOSTANDARD LVCMOS33 PULLUP true } [get_por
 
 ## Board I/O: the button is synchronised; LEDs, the VGA ladder and the codec's pins (MCLK
 ## forwarded by an ODDR, I2S and I2C far slower than the clock) have no timing requirement
-set_false_path -from [get_ports { i_btn_c i_sw0 io_ac_scl io_ac_sda }]
+set_false_path -from [get_ports { i_btn_c i_sw0 i_sw5 i_btn_u i_btn_d io_ac_scl io_ac_sda }]
 set_false_path -to   [get_ports { o_led[*] o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_vga_vs }]
 set_false_path -to   [get_ports { o_ac_adr0 o_ac_adr1 o_ac_sdata o_ac_bclk o_ac_lrclk o_ac_mclk io_ac_scl io_ac_sda }]

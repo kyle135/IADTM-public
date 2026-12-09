@@ -12,6 +12,10 @@
 //   card 2: one block fails (R1 error): that request still gives 2352 bytes (zeros from
 //           the failed block on), o_err with code 5, and the next request reads correctly
 //   card 3: no card: o_present stays low, o_err with code 1
+//   card 4: as card 0, but it keeps the rest of a block cut off by CS, and starts inside one
+// Then console resets at random points of a read: no block may be cut off, no card set up
+// again, and the header and a sector must read correctly after each. Last, card 0 is swapped
+// for a new one with a reset: it must be set up and read.
 module tg16_sd_disc_tb;
     logic clk = 1'b0, rst_n = 1'b0;
     always #23.28 clk = ~clk;                       // 21.477 MHz
@@ -27,13 +31,14 @@ module tg16_sd_disc_tb;
     endfunction
 
     localparam int FAIL_LBA = 1234;                 // Card 2: its third block fails
-    localparam int N = 4;
+    localparam int N = 5;
     logic [N-1:0] req = '0, hdr = '0;
     logic [19:0]  lba [N];
     wire  [N-1:0] cs, sclk, mosi, miso, present, valid, busy, err;
     wire  [7:0]   data [N];
     wire  [2:0]   code [N];
-    int           reads [N], bad_adr [N];
+    int           reads [N], bad_adr [N], setups [N], cuts [N];
+    logic [N-1:0] replug = '0;
 
     for (genvar k = 0; k < N; k++) begin : CARD
         tg16_sd_disc #(.HALF_SLOW(8)) dut (
@@ -42,9 +47,11 @@ module tg16_sd_disc_tb;
             .i_lba(lba[k]), .o_valid(valid[k]), .o_data(data[k]), .o_busy(busy[k]),
             .o_err(err[k]), .o_err_code(code[k]));
         tg16_sd_card_model #(.V1(k == 1), .ABSENT(k == 3),
-                             .FAIL_BLOCK(k == 2 ? 1 + 5 * FAIL_LBA + 2 : -1)) card (
+                             .FAIL_BLOCK(k == 2 ? 1 + 5 * FAIL_LBA + 2 : -1),
+                             .KEEP_CUT(k == 4), .START_CUT(k == 4)) card (
             .cs(cs[k]), .sclk(sclk[k]), .mosi(mosi[k]), .miso(miso[k]),
-            .o_reads(reads[k]), .o_bad_adr(bad_adr[k]));
+            .o_reads(reads[k]), .o_bad_adr(bad_adr[k]),
+            .i_replug(replug[k]), .o_setups(setups[k]), .o_cuts(cuts[k]));
     end
 
     // Bytes received by each, in order
@@ -86,7 +93,7 @@ module tg16_sd_disc_tb;
         int t, tmax = 0;
         repeat (5) @(posedge clk);
         rst_n = 1'b1;
-        wait (present[0] && present[1] && present[2]);
+        wait (present[0] && present[1] && present[2] && present[4]);
         fork begin wait (err[3]); end begin repeat (200000) @(posedge clk); end join_any
         disable fork;
         check("card 3 (none): no disc", !present[3]);
@@ -135,6 +142,44 @@ module tg16_sd_disc_tb;
         check("failing sector: error 5", err[2] && code[2] == 3'd5, $sformatf("%0d %0d", err[2], code[2]));
         ask(2, 0, 8, t);
         check_bytes(2, "card 2 sector 8 after the error", 0, 8);
+
+        // Console resets in the middle of reads
+        begin
+            int s0, s4, lost;
+            s0 = setups[0]; s4 = setups[4]; lost = 0;
+            check("card 4: used as the last bitstream left it", s4 == 0, $sformatf("%0d setups", s4));
+            for (int n = 0; n < 80; n++) begin
+                @(posedge clk);
+                req[0] <= 1'b1; hdr[0] <= n[2]; lba[0] <= 20'(3000 + n);
+                req[4] <= 1'b1; hdr[4] <= n[2]; lba[4] <= 20'(4000 + n);
+                @(posedge clk); req <= '0;
+                repeat ($urandom_range(n[2] ? 30000 : 120000)) @(posedge clk);
+                rst_n <= 1'b0;
+                repeat ($urandom_range(n[0] ? 50000 : 8, 1)) @(posedge clk);
+                rst_n <= 1'b1;
+                @(posedge clk); @(posedge clk);
+                for (int w = 0; w < 400000 && !(present[0] && present[4]); w++) @(posedge clk);
+                if (!(present[0] && present[4])) lost++;
+                else foreach (cuts[k]) if (k == 0 || k == 4) begin
+                    ask(k, 1, 0, t);
+                    check_bytes(k, $sformatf("card %0d header after reset %0d", k, n), 1, 0);
+                    ask(k, 0, 5000 + n, t);
+                    check_bytes(k, $sformatf("card %0d sector after reset %0d", k, n), 0, 5000 + n);
+                end
+            end
+            check("resets: the disc comes back", lost == 0, $sformatf("%0d of 80 did not", lost));
+            check("resets: no block cut off", cuts[0] == 0 && cuts[4] == 0, $sformatf("%0d, %0d", cuts[0], cuts[4]));
+            check("resets: no card set up again", setups[0] == s0 && setups[4] == s4,
+                  $sformatf("%0d, %0d", setups[0] - s0, setups[4] - s4));
+            check("resets: no error", !err[0] && !err[4]);
+            // A swapped card, then the reset
+            replug[0] <= 1'b1; @(posedge clk); replug[0] <= 1'b0;
+            rst_n <= 1'b0; repeat (5) @(posedge clk); rst_n <= 1'b1; repeat (2) @(posedge clk);
+            for (int w = 0; w < 2000000 && !present[0]; w++) @(posedge clk);
+            check("swapped card: set up", present[0] && setups[0] == s0 + 1, $sformatf("%0d", setups[0] - s0));
+            ask(0, 1, 0, t);
+            check_bytes(0, "swapped card: header", 1, 0);
+        end
 
         $display("tg16_sd_disc_tb: %0d PASS, %0d FAIL", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "tg16_sd_disc_tb failed");

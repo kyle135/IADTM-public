@@ -40,6 +40,7 @@ XDC       := $(TG16_ROOT)/syn/tg16_zedboard.xdc
 endif
 HW_SERVER ?= localhost:3121
 TG16_ROM  ?=
+DEFINES   ?=
 XSDB      ?= $(XILINX_VIVADO_HOME)/bin/xsdb
 PS7_INIT  ?= $(XILINX_VIVADO_HOME)/data/embeddedsw/sample_sdt/zed/sdt/ps7_init.tcl
 ZED_ROOT  := $(abspath $(TG16_ROOT)/..)
@@ -56,11 +57,15 @@ SOURCES := \
 	$(addprefix $(TGH)/, tg16_controller_port.sv tg16_cd_drive.sv tg16_cd_adpcm.sv tg16_cd.sv tg16_vdc_render.sv tg16_vdc.sv tg16_vce.sv \
 		tg16_system.sv tg16.sv) \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
-	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv
+	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
+	$(ZED_ROOT)/hdl/zedboard_volume.sv
 # The TurboDuo board (also the system bench's), then the top
 DUO_BOARD := $(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)
+# The USB pad (an SNES-style USB controller on the PMOD-USBHOST in JC)
+USBH    := $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost
+USB_PAD := $(addprefix $(USBH)/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(ZED_ROOT)/hdl/zedboard_usb_pad.sv
 ifeq ($(DUO),1)
-SOURCES += $(DUO_BOARD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
+SOURCES += $(DUO_BOARD) $(USB_PAD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
 else
 SOURCES += $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
 endif
@@ -68,7 +73,7 @@ INCLUDES := $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom bit program clean cart_check sd_check oled_check check duo_sys_check
+.PHONY: rom bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check
 
 rom:
 	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(TG16_ROM))
@@ -79,7 +84,7 @@ bit: rom
 	printf '%s\n' $(INCLUDES) > $(BUILD_DIR)/includes.f
 	cd $(BUILD_DIR)/$(TOP) && XILINX_IMPL_BIT=1 $(VIVADO) \
 		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
-		-tclargs $(TOP) $(PART) $(BUILD_DIR)/sources.f $(BUILD_DIR)/includes.f $(XDC) XILINX_VIVADO
+		-tclargs $(TOP) $(PART) $(BUILD_DIR)/sources.f $(BUILD_DIR)/includes.f $(XDC) XILINX_VIVADO $(DEFINES)
 
 ifeq ($(DUO),1)
 # ps7_init first (the cartridge bus is in the PS DDR), the ROM, the bitstream, ps7_post_config
@@ -116,14 +121,23 @@ oled_check:
 	$(VERILATOR_BENCH) --top-module zedboard_oled_text_tb --Mdir $(OLED_SIM) -o sim \
 		$(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hvl/zedboard_oled_text_tb.sv
 	$(OLED_SIM)/sim
-check: cart_check sd_check oled_check
+# The USB pad against the modelled USB device (Vivado's xsim: the bench drives bus strengths)
+USB_SIM  := $(BUILD_DIR)/usb_sim
+XSIM_BIN := $(XILINX_VIVADO_HOME)/bin
+usb_pad_check:
+	mkdir -p $(USB_SIM)
+	cd $(USB_SIM) && $(XSIM_BIN)/xvlog -sv $(USB_PAD) $(USBH)/hvl/usb_hid_dev_model.sv \
+		$(ZED_ROOT)/hvl/zedboard_usb_pad_tb.sv && \
+		$(XSIM_BIN)/xelab -timescale 1ns/1ps zedboard_usb_pad_tb -s usb_pad && \
+		$(XSIM_BIN)/xsim usb_pad -R | tee usb_pad.log && grep -q "SIMULATION PASS" usb_pad.log
+check: cart_check sd_check oled_check usb_pad_check
 # The whole TurboDuo board: the System Card from a modelled DDR, a disc from a modelled card
 SYS_ROM    ?=
 SYS_DISC   ?=
 SYS_FRAMES ?= 600
 SYS_FRAME_AT ?= $(SYS_FRAMES)
 SYS_ARGS   ?=
-DUO_SYS_SOURCES := $(filter-out %/i2c_master.sv %/adau1761_out.sv,$(SOURCES)) $(DUO_BOARD)
+DUO_SYS_SOURCES := $(filter-out %/i2c_master.sv %/adau1761_out.sv $(USB_PAD),$(SOURCES)) $(DUO_BOARD)
 duo_sys_check:
 	@test -n "$(SYS_ROM)" || { echo "usage: make duo_sys_check SYS_ROM=<syscard.pce> [SYS_DISC=<game.img>] [SYS_FRAMES=n] [SYS_ARGS=...]"; exit 2; }
 	mkdir -p $(DUO_SIM)

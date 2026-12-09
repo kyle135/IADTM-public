@@ -15,7 +15,7 @@ switches act as the pad.
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
 | Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
 | Timing | Setup slack 6.24 ns, hold 0.034 ns at 21.477 MHz (2026-12-06 build) |
-| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work |
+| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work. With the USB pad and the reset fixes (2026-12-09): setup slack 4.93 ns, hold 0.033 ns. **Hardware Verified** 2026-12-09: `Rondo of Blood` played from its name screen into the first stage with the USB pad (direction pad, A, B and Start); 30 loads out of 30 after resets, 8 of the 29 resets between them during a disc read. The game's opening and story scenes take no buttons; Start works at the title, about 2 minutes in |
 
 ## Build and run
 
@@ -90,12 +90,13 @@ make duo_sys_check SYS_ROM=<syscard3.pce> SYS_DISC=<game.img> SYS_FRAMES=1000 SY
 | --- | --- |
 | Top | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv) (clock, PS7, codec, LEDs) around [`hdl/tg16_duo_board.sv`](hdl/tg16_duo_board.sv) (the console, the cartridge bus, the SD disc), with [`syn/tg16_duo_zedboard.xdc`](syn/tg16_duo_zedboard.xdc) |
 | ROM, Super RAM, CD RAM | In the PS DDR over S_AXI_HP0 ([`hdl/tg16_ddr_cart.sv`](hdl/tg16_ddr_cart.sv)): the HuCard image at `0x1000_0000` (1 MB, mirrored by [`sw/tg16_cart_image.py`](sw/tg16_cart_image.py), written by `make program` with the shared `tcl/ps7_program.tcl`), CD RAM and Super RAM at `0x1010_0000` (256 KB). A 64 KB direct-mapped, write-through cache in block RAM: a hit answers a clock after the address (no wait at the CPU's 7.16 MHz); a miss fetches a 32-byte line while the CPU waits; writes queue (8 deep) and go out as single bytes, and a miss waits for them. The HuCard can be up to 1 MB |
-| Disc | A Digilent PmodSD in JA ([`hdl/tg16_sd_disc.sv`](hdl/tg16_sd_disc.sv)): the image from [`tg16_cd_image.py`](../../../../iadtm_ip/units/consoles/tg16/sw/tg16_cd_image.py), raw from block 0; the header is block 0 and sector s blocks 1 + 5 s to 5 + 5 s. SPI at 250 kHz to set the card up, then 5.37 MHz; one CMD17 a block, about 4.3 ms a sector with a quick card (the drive's pace is 16.25 ms a sector, and since 2026-12-06 its sector timer runs from the request, so the card's time overlaps it). Swap discs with BTNC (it resets the console and sets the card up again) |
+| Disc | A Digilent PmodSD in JA ([`hdl/tg16_sd_disc.sv`](hdl/tg16_sd_disc.sv)): the image from [`tg16_cd_image.py`](../../../../iadtm_ip/units/consoles/tg16/sw/tg16_cd_image.py), raw from block 0; the header is block 0 and sector s blocks 1 + 5 s to 5 + 5 s. SPI at 250 kHz to set the card up, then 5.37 MHz; one CMD17 a block, about 4.3 ms a sector with a quick card (the drive's pace is 16.25 ms a sector, and since 2026-12-06 its sector timer runs from the request, so the card's time overlaps it). Swap discs with BTNC: it resets the console and sets up a new card; a card that is still ready is left as it is (see *Resets and the SD card*) |
 | Backup RAM, ADPCM RAM | Block RAM (the backup RAM is lost at power-off) |
 | Sound | The mix of PSG, CD audio and ADPCM. The codec's core runs from its PLL at 1024 x fs with fs = master clock / 487 = 44,101 Hz ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md) with `PLL_ENA`: MCLK / 2 x (4 + 100 / 487)), so each frame carries one CD sample |
 | Volume | SW5 up: BTNU / BTND step the volume 3 dB up and down (16 levels, mute to 0 dB; -12 dB after `make program`, kept across BTNC) instead of the pad's Up and Down. Applied to the mix before the codec. Not with the six-button pad (SW5 is its VI) |
-| OLED | Status on the ZedBoard's 128 x 32 OLED ([`../hdl/zedboard_oled_text.sv`](../hdl/zedboard_oled_text.sv), four lines of sixteen 5 x 7 characters): `SD:V2 SC E0 RD` (the card's version, high or standard capacity, error code, reading), `HDR:OK SEC:01A3` (the disc header's `IADTMPCE`: `--` not asked, `...` reading, `OK` or `BAD`; sectors asked, hex), `LBA:00ABC CD:PLY` (the last sector asked, CD audio playing, paused or stopped), `VOL:-12DB DDR:OK` |
+| OLED | Status on the ZedBoard's 128 x 32 OLED ([`../hdl/zedboard_oled_text.sv`](../hdl/zedboard_oled_text.sv), four lines of sixteen 5 x 7 characters): `SD:V2 SC E0 RD P` (the card's version, high or standard capacity, error code, reading, a USB pad ready), `HDR:OK SEC:01A3` (the disc header's `IADTMPCE`: `--` not asked, `...` reading, `OK` or `BAD`; sectors asked, hex), `LBA:00ABC CD:PLY` (the last sector asked, CD audio playing, paused or stopped), `VOL:-12DB DDR:OK` |
 | SD clock | SW4 up as a reset ends (BTNC): 2.68 MHz after setup instead of 5.37 MHz, for a card that misreads at the faster clock |
+| USB pad | An SNES-style USB controller in either socket of an iCESugar PMOD-USBHOST in JC ([`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv) around [`iCESugar_usbhost`](../../../../iadtm_ip/units/peripheral/pmod/iCESugar_usbhost/README.md)'s host): the direction pad, A = I, B = II, Start = Run, Select = Select, and Y / X / L / R = III / IV / V / VI with the six-button pad. The buttons and switches keep working beside it. It can be plugged in at any time and BTNC does not disconnect it; a `P` at the end of the OLED's first line shows it is ready |
 | Pad, picture | As the HuCard build |
 
 LEDs (DUO=1): LD0 blinks every 30 frames, LD1 the SD card is set up, LD2 the card is being read (it glows while a
@@ -106,6 +107,28 @@ The card must hold the image raw, from block 0: `dd` it to the whole device (`/d
 the `.img` onto the card's filesystem. A card that still has its filesystem shows `HDR:BAD` (the System Card stops at
 "Just a moment"). A desktop may mount a freshly formatted card on insertion; unmount it before `dd`.
 
+### Resets and the SD card
+
+BTNC resets the console, not the SD card or the DDR: both keep what they were doing. Until 2026-12-09 a reset dropped
+the read in progress:
+
+- A 1 GB SDSC card deselected inside a block keeps the rest of it and gives it as the answer to the next commands, so
+  the disc header could read wrong after a reset (`HDR:BAD`).
+- A burst in progress at the DDR port stayed there and answered the first read after the reset (found in simulation).
+
+Now a block or burst in progress is finished, and the card is set up again only if it does not answer CMD58 as ready.
+
+Do not test resets by reading only the header over and over. That 1 GB card (its controller calls itself `Chipsbank`)
+goes into a mode of its own after 64 reads of block 0 with no other block between: every address then reads 440 blocks
+early, with good CRCs, and `HDR:BAD` stays until the board is switched off and on. The card's contents are not changed.
+A disc that loads reads other blocks, so playing does not get there.
+
+### Driving it over JTAG
+
+[`sw/tg16_remote.tcl`](sw/tg16_remote.tcl) presses the pad, holds the reset and reads the disc status through the PS
+GPIO (EMIO), with no hands on the board: `xsdb sw/tg16_remote.tcl status`, or `load 10` for ten loads of the disc in
+the card, each from a reset, with the sectors each one read.
+
 The ZedBoard's boot-mode jumpers should select JTAG (or no bootable card in its own SD slot), as for the SNES and PS1
 builds. Everything set up by `make program` is lost at power-off.
 
@@ -114,9 +137,12 @@ builds. Everything set up by `make program` is lost at power-off.
 `make check`: `tg16_ddr_cart_tb` (the cache against a modelled HP port with random handshakes and latency, driven as
 the HuC6280 drives the bus, fast and slow cycles, the write strobe held or only in the cycle's last clock: about 61,000
 reads all correct, the RAM bytes in the DDR equal to the reference after a drain, the HuCard untouched, a dead port
-raises `o_err`; 7 checks) and `tg16_sd_disc_tb` (SDHC and v1 cards, a failing block, no card, sectors asked back to
-back as CD audio asks; 128 checks) and `zedboard_oled_text_tb` (the OLED driver against a model of the SSD1306's
-write side: the power-up order, the set-up commands, whole 512-byte screens, the text drawn as expected; 9 checks).
+raises `o_err`; and 300 resets in the middle of traffic; 9 checks) and `tg16_sd_disc_tb` (SDHC and v1 cards, a failing block, no card, sectors asked back to
+back as CD audio asks, 80 resets in the middle of a read on a card that keeps a block cut off, a swapped card; 776
+checks) and `zedboard_oled_text_tb` (the OLED driver against a model of the SSD1306's
+write side: the power-up order, the set-up commands, whole 512-byte screens, the text drawn as expected; 9 checks) and
+`zedboard_usb_pad_tb` (in Vivado's xsim: a modelled low-speed controller in each socket, every button's report as
+recorded from the real one, unplugging, and a keyboard's report ignored; 32 checks).
 
 `make duo_sys_check` runs the whole board (`tg16_duo_board`) with the System Card in the modelled DDR and a disc image
 on the modelled card. With the user's Super System Card 3.0 and `Exile` (2026-12-06, 1,400 frames, Run at frame 400):

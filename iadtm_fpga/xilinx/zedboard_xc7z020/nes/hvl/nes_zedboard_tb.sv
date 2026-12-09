@@ -58,8 +58,8 @@ module nes_zedboard_tb;
         end
         if (ac_lrclk && !lr_q) lr_frames <= lr_frames + 1;
         if (frame > 1) begin
-            if (dut.r_audio < s_min) s_min <= dut.r_audio;
-            if (dut.r_audio > s_max) s_max <= dut.r_audio;
+            if (dut.w_audio < s_min) s_min <= dut.w_audio;
+            if (dut.w_audio > s_max) s_max <= dut.w_audio;
         end
         if (frame == frames + 1) begin
             int fd;

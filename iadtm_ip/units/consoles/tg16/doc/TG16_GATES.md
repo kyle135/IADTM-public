@@ -24,7 +24,7 @@ benches that exist now. All run from this unit: `make verilator_all` runs the 16
 | [N](#gate-n-hucard-compatibility) | HuCard bank decode | Done |
 | [O](#gate-o-trace-parity) | CPU trace parity | Done |
 | [P](#gate-p-board) | Running on a board | ZedBoard: Hardware Verified |
-| [TurboDuo 0-7](#turboduo-phases-0-7) | CD-ROM² unit and Super System Card | 0-4 and 6 done in simulation; 6 not yet on the board; 7 open |
+| [TurboDuo 0-7](#turboduo-phases-0-7) | CD-ROM² unit and Super System Card | 0-6 done; 6 Hardware Verified on the ZedBoard; 7 open |
 
 ---
 
@@ -144,5 +144,5 @@ Card BIOS and disc images stay outside the repository.
 | 3 | ADPCM: RAM, ports, DMA, length counter, MSM5205 | `tg16_cd` | Done |
 | 4 | CD audio, the fader, the mix | `tg16_cd` (258 checks); `Exile`'s intro music matches its track (correlation 0.986) | Done in simulation |
 | 5 | The disc image script | `sw/tg16_cd_image.py` | Done |
-| 6 | The ZedBoard build: memories in the PS DDR, the disc from a PmodSD, the codec at 44.1 kHz | `make duo_sys_check` (ZedBoard): `Exile` to its intro with music on modelled DDR and SD | Built and timed; not yet run on the board |
+| 6 | The ZedBoard build: memories in the PS DDR, the disc from a PmodSD, the codec at 44.1 kHz | `make duo_sys_check` (ZedBoard): `Exile` to its intro with music on modelled DDR and SD | **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music |
 | 7 | Compatibility | Games on the board | Open |

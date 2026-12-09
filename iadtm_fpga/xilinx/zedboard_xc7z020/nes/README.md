@@ -52,8 +52,8 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 | BTNU / BTND / BTNL / BTNR | Pad Up / Down / Left / Right |
 | SW0 / SW1 (up = pressed) | Pad A / B |
 | SW6 / SW7 (up = pressed) | Pad Select / Start |
-| SW3-SW2 | Volume: down-down -18 dB (quietest), down-up -12 dB, up-down -6 dB, up-up 0 dB |
-| SW4-SW5 | Not used |
+| SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
+| SW2-SW4 | Not used (until 2026-12-08 SW3-SW2 were the volume) |
 | BTNC | Reset |
 | LD0 | Blinks every 30 NES frames (about once a second) |
 | LD2 | The audio codec is set up (every I2C write acknowledged) |
@@ -61,7 +61,7 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 | LD7 | MMCM locked |
 
 The codec's MCLK is the 25 MHz clock (512 x fs, no codec PLL), so fs = 48.83 kHz. Its headphone and line outputs are
-fixed at 0 dB; SW3-SW2 set the level in the FPGA, in 6 dB steps from the quiet default (all down). Not modelled: the MMC5's own sound
+fixed at 0 dB; the level is set in the FPGA (SW5 and BTNU / BTND, above). Not modelled: the MMC5's own sound
 channels (Castlevania III US does not use them) and player 2.
 
 ## Board test
@@ -73,7 +73,7 @@ With `Castlevania III - Dracula's Curse`, built with `make bit NES_ROM=<path to 
 2. `make program`.
 3. LD7 on, LD0 blinking about once a second, LD2 on, LD3 off.
 4. The intro: a film strip with sprocket holes down both sides scrolls up; after about ten seconds Dracula's castle
-   appears in a frame. Music plays, quietly, in both ears; SW2 and SW3 up raise it in 6 dB steps (up-up is loudest).
+   appears in a frame. Music plays in both ears; with SW5 up, BTNU raises it and BTND lowers it (3 dB a press, the LEDs a bar).
 5. SW7 up, then down (Start): the title / game-start screens.
 6. In play: the D-pad buttons move Trevor; SW0 up, then down (A): he jumps; SW1 (B): he attacks.
 7. BTNC: back to the intro.

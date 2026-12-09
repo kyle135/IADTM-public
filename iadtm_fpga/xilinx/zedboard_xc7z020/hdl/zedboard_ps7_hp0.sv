@@ -60,11 +60,18 @@ module zedboard_ps7_hp0
     //------------------------------------------//---------------------------------------
     // PS to PL                                 // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire           o_fclk_resetn         // FCLK_RESET0_N: low until ps7_post_config
+    output wire           o_fclk_resetn,        // FCLK_RESET0_N: low until ps7_post_config
+    //------------------------------------------//---------------------------------------
+    // PS GPIO banks 2 and 3 (EMIO), which xsdb reaches with mrd and mwr and no PS software
+    //------------------------------------------//---------------------------------------
+    input  wire  [63:0]   i_gpio,               // To DATA_2_RO, DATA_3_RO (0xE000A068, 6C)
+    output wire  [63:0]   o_gpio                // DATA_2, DATA_3 where DIRM and OEN are set, else 0
 );
 
 `ifdef XILINX_VIVADO
     wire  [3:0]           w_fclk_resetn;
+    wire  [63:0]          w_gpio_o, w_gpio_tn;        // TN: 1 where DIRM and OEN drive
+    assign o_gpio = w_gpio_o & w_gpio_tn;
     PS7 u_ps7 (
         .SAXIHP0ACLK          ( i_aclk      ),
         .SAXIHP0ARADDR        ( i_araddr    ), .SAXIHP0ARBURST ( i_arburst ), .SAXIHP0ARCACHE ( 4'b0011 ),
@@ -84,6 +91,7 @@ module zedboard_ps7_hp0
         .SAXIHP0RDISSUECAP1EN ( 1'b0        ), .SAXIHP0WRISSUECAP1EN ( 1'b0 ),
         .SAXIHP0ARESETN       (             ), .SAXIHP0RACOUNT ( ), .SAXIHP0RCOUNT ( ),
         .SAXIHP0WACOUNT       (             ), .SAXIHP0WCOUNT  ( ),
+        .EMIOGPIOI            ( i_gpio      ), .EMIOGPIOO ( w_gpio_o ), .EMIOGPIOTN ( w_gpio_tn ),
         .FCLKRESETN           ( w_fclk_resetn ));
     assign o_fclk_resetn = w_fclk_resetn[0];
 `else
@@ -92,6 +100,7 @@ module zedboard_ps7_hp0
     assign o_awready = 1'b0;  assign o_wready = 1'b0;
     assign o_bid     = '0;    assign o_bresp  = 2'b00; assign o_bvalid = 1'b0;
     assign o_fclk_resetn = 1'b1;
+    assign o_gpio    = '0;
 `endif
 
 endmodule

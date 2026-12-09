@@ -42,6 +42,7 @@ SOURCES := \
 	$(ALL_VERILOG_HDL_FILES) $(PS1_SOURCES) \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
+	$(ZED_ROOT)/hdl/zedboard_volume.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_clk.sv \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_top.sv

@@ -16,9 +16,9 @@ block. **Gates:** [doc/TG16_GATES.md](doc/TG16_GATES.md) defines each gate in fu
 | | |
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard (HuCard) |
-| **Works** | Gates A-P: every bench passes; `Bonk's Adventure` plays on the board with sound. TurboDuo phases 0-4 and 6 in simulation: `Exile` boots from a disc image and plays its intro with music |
-| **Boards** | ZedBoard: HuCard build runs; TurboDuo build (`DUO=1`) built, not yet run |
-| **Open issues** | `FEAT-049` (TurboDuo on the board), `FEAT-041` (run-time HuCard loading), `FEAT-050` (Arcade Card, SuperGrafx) |
+| **Works** | Gates A-P: every bench passes; `Bonk's Adventure` plays on the board with sound. TurboDuo phases 0-6: `Exile` boots from an SD card on the ZedBoard with its pictures and CD music |
+| **Boards** | ZedBoard: HuCard build and TurboDuo build (`DUO=1`) both run |
+| **Open issues** | `FEAT-049` (TurboDuo compatibility, phase 7), `FEAT-041` (run-time HuCard loading), `FEAT-050` (Arcade Card, SuperGrafx) |
 
 ## Quick Start
 
@@ -102,7 +102,7 @@ line is shown as two 682-clock VGA lines (31.5 kHz, 59.9 Hz).
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) | HuCard build Hardware Verified (`Bonk's Adventure`, sound); TurboDuo build (`make bit DUO=1`) built, not yet run |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) | HuCard build Hardware Verified (`Bonk's Adventure`, sound); TurboDuo build (`make bit DUO=1`) Hardware Verified (`Exile`, 2026-12-07) |
 
 ## Gates
 
@@ -112,7 +112,7 @@ Full definitions and checks: [doc/TG16_GATES.md](doc/TG16_GATES.md).
 | --- | --- | --- |
 | A-O | System, clocking, pad, VDC, VCE, PSG, bus, whole console, compatibility, trace parity | Done |
 | P | Board | ZedBoard: Hardware Verified |
-| TurboDuo 0-6 | CD-ROM² unit and System Card | Done in simulation; phase 6 not yet on the board |
+| TurboDuo 0-6 | CD-ROM² unit and System Card | Done; phase 6 Hardware Verified on the ZedBoard |
 | TurboDuo 7 | Compatibility | Open |
 
 ## References
