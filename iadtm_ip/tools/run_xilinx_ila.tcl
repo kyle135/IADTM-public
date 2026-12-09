@@ -54,7 +54,8 @@ if {$qualifier ne "-"} {
     set_property CONTROL.CAPTURE_CONDITION AND $ila
     set_property CAPTURE_COMPARE_VALUE eq1'b1 [get_hw_probes $qualifier -of_objects $ila]
 } else {
-    set_property CONTROL.CAPTURE_MODE ALWAYS $ila
+    # Read-only (and already ALWAYS) in an ILA built without storage qualification
+    catch {set_property CONTROL.CAPTURE_MODE ALWAYS $ila}
 }
 
 run_hw_ila $ila

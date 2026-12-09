@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" role="img"><title>The controller being plugged in and enumerated</title><rect width="980" height="560" fill="#ffffff"/>
+<text x="30.0" y="36.0" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#1f2933" text-anchor="start" font-weight="bold">A controller introduces itself: 0 to 311 ms after plugging in</text>
+<rect x="60.0" y="62.0" width="270.0" height="40.0" rx="0" fill="#e3e7eb" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="330.0" y="62.0" width="54.4" height="40.0" rx="0" fill="#f2c9a5" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="384.3" y="62.0" width="54.4" height="40.0" rx="0" fill="#bcd7ee" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="438.7" y="62.0" width="22.0" height="40.0" rx="0" fill="#e7a09a" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="460.7" y="62.0" width="271.6" height="40.0" rx="0" fill="#e3e7eb" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="732.3" y="62.0" width="54.4" height="40.0" rx="0" fill="#f2c9a5" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="786.7" y="62.0" width="54.4" height="40.0" rx="0" fill="#bcd7ee" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="841.1" y="62.0" width="43.5" height="40.0" rx="0" fill="#a9d3b8" stroke="none" stroke-width="1.5" opacity="1"/>
+<rect x="884.6" y="62.0" width="45.4" height="40.0" rx="0" fill="#cfe8d6" stroke="none" stroke-width="1.5" opacity="1"/>
+<line x1="60.0" y1="102.0" x2="60.0" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="60.0" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">0 ms</text>
+<line x1="168.8" y1="102.0" x2="168.8" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="168.8" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">40 ms</text>
+<line x1="277.5" y1="102.0" x2="277.5" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="277.5" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">80 ms</text>
+<line x1="386.2" y1="102.0" x2="386.2" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="386.2" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">120 ms</text>
+<line x1="495.0" y1="102.0" x2="495.0" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="495.0" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">160 ms</text>
+<line x1="603.8" y1="102.0" x2="603.8" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="603.8" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">200 ms</text>
+<line x1="712.5" y1="102.0" x2="712.5" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="712.5" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">240 ms</text>
+<line x1="821.2" y1="102.0" x2="821.2" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="821.2" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">280 ms</text>
+<line x1="930.0" y1="102.0" x2="930.0" y2="109.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="930.0" y="125.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">320 ms</text>
+<text x="195.0" y="87.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="normal">wait for steady pull-up</text>
+<text x="596.5" y="87.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="normal">wait again</text>
+<text x="357.2" y="87.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="normal">reset</text>
+<text x="411.5" y="87.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="normal">settle</text>
+<text x="759.5" y="87.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="normal">reset</text>
+<text x="813.9" y="87.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="normal">settle</text>
+<text x="60.0" y="168.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="bold">ms</text>
+<text x="130.0" y="168.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f6fb2" text-anchor="start" font-weight="bold">The host asks</text>
+<text x="440.0" y="168.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#c2571a" text-anchor="start" font-weight="bold">The controller answers</text>
+<line x1="60.0" y1="176.0" x2="930.0" y2="176.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="200.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">140.3</text>
+<text x="130.0" y="200.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: what are you?  (eight times)</text>
+<text x="440.0" y="200.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#b3261e" text-anchor="start" font-weight="normal">silence: the controller is still waking up</text>
+<line x1="60.0" y1="220.0" x2="930.0" y2="220.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="244.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">288.3</text>
+<text x="130.0" y="244.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: what are you?</text>
+<text x="440.0" y="244.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#c2571a" text-anchor="start" font-weight="normal">12 01 00 01 00 00 00 08  →  a USB 1.0 device, 8 bytes at a time</text>
+<line x1="60.0" y1="264.0" x2="930.0" y2="264.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="288.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">291.3</text>
+<text x="130.0" y="288.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: you are device 1 now</text>
+<text x="440.0" y="288.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#c2571a" text-anchor="start" font-weight="normal">accepted</text>
+<line x1="60.0" y1="308.0" x2="930.0" y2="308.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="332.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">295.3</text>
+<text x="130.0" y="332.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: describe yourself fully</text>
+<text x="440.0" y="332.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#c2571a" text-anchor="start" font-weight="normal">34 bytes in five pieces  →  a game pad (HID), 8-byte reports</text>
+<line x1="60.0" y1="352.0" x2="930.0" y2="352.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="376.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">302.3</text>
+<text x="130.0" y="376.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: switch on</text>
+<text x="440.0" y="376.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#c2571a" text-anchor="start" font-weight="normal">accepted</text>
+<line x1="60.0" y1="396.0" x2="930.0" y2="396.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="420.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">311.3</text>
+<text x="130.0" y="420.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: any news?</text>
+<text x="440.0" y="420.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#c2571a" text-anchor="start" font-weight="normal">7F 7F 00 80 80 0F 00 00  →  nothing pressed</text>
+<line x1="60.0" y1="440.0" x2="930.0" y2="440.0" stroke="#d5dbe1" stroke-width="1" stroke-dasharray=""/>
+<text x="60.0" y="464.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#66727f" text-anchor="start" font-weight="normal">319.3</text>
+<text x="130.0" y="464.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f6fb2" text-anchor="start" font-weight="normal">Host: any news?  (every 8 ms, forever)</text>
+<text x="440.0" y="464.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#c2571a" text-anchor="start" font-weight="normal">…</text>
+<text x="60.0" y="530.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">Real capture, low speed, top socket, after the pin fix.</text></svg>

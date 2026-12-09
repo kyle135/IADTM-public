@@ -16,17 +16,22 @@ shows its HID reports on the LEDs.
 - Interrupt-IN polling of the first HID interface's endpoint, DATA0/DATA1 tracking,
   CRC5/CRC16, NAK, STALL, retries, unplug detection
 
-**Status: not yet built or run.** The RTL, constraints, bench and build entry point
-are written. None of it has been through a simulator, Vivado or the board yet: no
-simulator was available when it was written. Run `make iverilog_all` first.
+**Status: Hardware Verified** on the ZedBoard, 2026-12-09, both sockets: a low-speed SNES-style USB
+controller enumerates and is polled every 8 ms with no failed polls. Right after plug-in it
+ignores the first attempt while it wakes up and answers the next one, 0.3 s after plug-in.
+The bench passes in Vivado's xsim. Not yet tried on the board: a full-speed device, a
+keyboard or mouse, or two devices at once.
+
+**New to this, or debugging another interface?** [`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md)
+tells the whole bring-up as an illustrated lesson, with recordings from the board.
 
 ## The module
 
 | Part | What it does |
 |---|---|
 | J1 (2x6 Pmod) | Four signals: both sockets' D+ and D- |
-| USB-1 (top socket) | D+ on J1.11, D- on J1.2 |
-| USB-2 (bottom socket) | D+ on J1.12, D- on J1.1 |
+| USB-1 (top socket) | D+ on JC2, D- on JC8 (see [Pin order](#pin-order)) |
+| USB-2 (bottom socket) | D+ on JC1, D- on JC7 |
 | U1 ME2188A50 + 22 µH | Boost converter: 5 V VBUS for both sockets from the Pmod's 3.3 V |
 
 There are **no resistors** on the module: no 15 kΩ host pull-downs and no series
@@ -49,6 +54,9 @@ with a plain keyboard or mouse.
 | `hvl/usb_hid_dev_model.sv` | Behavioural full/low-speed HID device with fault injection |
 | `hvl/usbh_hid_host_tb.sv` | Self-checking bench: a low-speed keyboard and a full-speed mouse |
 | `syn/usbhost_zedboard.xdc` | ZedBoard pins: GCLK, BTNC, switches, LEDs, the module on JC |
+| `syn/usbhost_zedboard_debug.tcl` | The recorder (`make xilinx_bit ILA=1`) |
+| `sw/usb_ila_decode.py` | Recording to USB packets |
+| `doc/USB_BRINGUP.md` | The bring-up, as a lesson |
 | `inc/iCESugar_usbhost_filelist.mk`, `Makefile` | Build entry points |
 
 ## Hardware
@@ -72,11 +80,27 @@ make xilinx_program   # load the bitstream over JTAG
 | SW3 = 0 | Status: LD0 connected, LD1 low speed, LD2 configured, LD3 HID interface found, LD5-LD4 protocol (`01` keyboard, `10` mouse), LD6 toggles on each report, LD7 heartbeat |
 | SW3 = 0, SW6 = 1 | The port's failed-transaction count |
 | SW3 = 1 | Byte SW2-SW0 of the last report |
+| SW4 = 1 | Pin check: both ports idle, LD0-LD3 = JC1-JC4, LD4-LD7 = JC7-JC10 |
 | BTNC | Reset |
 
 For a boot keyboard, byte 0 is the modifier keys (bit 1 = left Shift) and byte 2 the
 first key code (`a` = 0x04). For a boot mouse, byte 0 is the buttons and bytes 1 and 2
 the X and Y movement.
+
+## Controller report
+
+The SNES-style USB controller tested here is a low-speed HID device with no boot protocol
+(LD5-LD4 stay off). It sends eight bytes, `7F 7F 00 80 80 0F 00 00` with nothing pressed:
+
+| Byte (SW2-SW0) | Meaning |
+|---|---|
+| 0 | `00` Left, `7F` centre, `FF` Right |
+| 1 | `00` Up, `7F` centre, `FF` Down |
+| 5 | bit 7 Y, bit 6 B, bit 5 A, bit 4 X; low half always `F` |
+| 6 | bit 5 Start, bit 4 Select, bit 1 R, bit 0 L |
+
+Recorded on the board on 2026-12-09, every button. Other controllers use other layouts: record yours the same way, as
+[`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md#8-the-last-rung-what-the-bytes-mean) explains.
 
 ## How the design works
 
@@ -124,20 +148,28 @@ STALL is counted. Eight failures in a row, or SE0 for 10 µs while nobody is sen
 ## Pin order
 
 The module numbers its 2x6 header with pin 12 across from pin 1 (GND on 5 and 8,
-3.3 V on 6 and 7), so its pins 12 and 11 sit on the host's pins 7 and 8. From the
-schematic:
+3.3 V on 6 and 7). The schematic puts J1.1 (USB-2 D-) and J1.2 (USB-1 D-) on the first row,
+with each D+ straight across from its D-. On the board the pairs came out exchanged, as if
+the two rows were mirrored:
 
-| ZedBoard pin | Module pin | Signal |
+| ZedBoard pin | Signal | Checked |
 |---|---|---|
-| JC1 | J1.1 | USB-2 D- |
-| JC2 | J1.2 | USB-1 D- |
-| JC7 | J1.12 | USB-2 D+ |
-| JC8 | J1.11 | USB-1 D+ |
-| JC3, JC4, JC9, JC10 | J1.3, J1.4, J1.10, J1.9 | not connected |
+| JC2 | USB-1 D+ | on the board, 2026-12-09 |
+| JC8 | USB-1 D- | on the board, 2026-12-09 |
+| JC1 | USB-2 D+ | on the board, 2026-12-09 |
+| JC7 | USB-2 D- | on the board, 2026-12-09 |
+| JC3, JC4, JC9, JC10 | not connected | |
 
-If a device on one socket shows up as the wrong speed (LD1) or never enumerates while
-the other socket works, the D+/D- pair of that socket is probably swapped: swap its two
-lines in the XDC.
+If a device shows up as the wrong speed (LD1) or never enumerates (LD0 flickers), that
+socket's D+/D- pair is probably swapped: swap its two lines in the XDC.
+
+## Debugging with the recorder
+
+`make xilinx_bit ILA=1` adds a logic analyser that stores both USB pairs, who is driving
+them and the host's state whenever any of them changes. Capture it with
+`iadtm_ip/tools/run_xilinx_ila.tcl` (qualifier `r_dbg_chg`) and turn the CSV into packets
+with [`sw/usb_ila_decode.py`](sw/usb_ila_decode.py). The commands are in
+[`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md#10-try-it-yourself).
 
 ## Limitations
 
@@ -163,4 +195,5 @@ The bench checks the exact sequence of SETUP packets, the final address and
 configuration, the speed and HID protocol found, each report arriving once and in
 order, the error counts (1 for the bad CRC, 0 otherwise) and unplug detection.
 
-**Not yet run:** no simulator was available when the bench was written.
+The bench passes in xsim (2026-12-08). It needs `xelab -timescale 1ns/1ps`. The host's Icarus
+Verilog is too old for it, so `make iverilog_all` fails there.

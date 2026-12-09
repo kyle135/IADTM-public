@@ -16,6 +16,11 @@ XILINX_SYNTH_PART      := xc7z020clg484-1
 XILINX_IMPL_TOP        := usbhost_zedboard
 XILINX_IMPL_PART       := xc7z020clg484-1
 XILINX_IMPL_XDC        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/syn/usbhost_zedboard.xdc)
+# `make xilinx_bit ILA=1`: add a logic analyser on the r_dbg_* taps, read over JTAG with
+# iadtm_ip/tools/run_xilinx_ila.tcl.
+ifeq ($(ILA),1)
+export XILINX_IMPL_DEBUG_TCL := $(abspath $(THIS_MAKEFILE_DIRECTORY)/syn/usbhost_zedboard_debug.tcl)
+endif
 LIBRELANE_CLOCK_PORT   := i_clk_100
 LIBRELANE_CLOCK_PERIOD := 10
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

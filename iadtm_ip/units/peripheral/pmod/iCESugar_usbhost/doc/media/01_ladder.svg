@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" width="980" height="470" role="img"><title>The layers of an interface, and where this bring-up was stuck</title><rect width="980" height="470" fill="#ffffff"/>
+<text x="30.0" y="36.0" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#1f2933" text-anchor="start" font-weight="bold">Every interface is a ladder. Climb it from the bottom.</text>
+<rect x="30.0" y="62.0" width="500.0" height="52.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="46.0" y="85.0" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#1f2933" text-anchor="start" font-weight="bold">5  Meaning</text>
+<text x="46.0" y="104.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="normal">Which bit is the A button?</text>
+<text x="555.0" y="94.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#66727f" text-anchor="start" font-weight="normal">not reached</text>
+<rect x="30.0" y="126.0" width="500.0" height="52.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="46.0" y="149.0" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#1f2933" text-anchor="start" font-weight="bold">4  Conversation</text>
+<text x="46.0" y="168.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="normal">Request, answer, acknowledge, in the right order</text>
+<text x="555.0" y="158.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#b3261e" text-anchor="start" font-weight="bold">no answer, ever  ← we were stuck here</text>
+<rect x="30.0" y="190.0" width="500.0" height="52.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="46.0" y="213.0" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#1f2933" text-anchor="start" font-weight="bold">3  Packets</text>
+<text x="46.0" y="232.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="normal">Sync, bytes, checksums</text>
+<text x="555.0" y="222.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#2c7a4b" text-anchor="start" font-weight="bold">ours were perfect</text>
+<rect x="30.0" y="254.0" width="500.0" height="52.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="46.0" y="277.0" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#1f2933" text-anchor="start" font-weight="bold">2  Bits</text>
+<text x="46.0" y="296.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="normal">Speed, edges, sampling</text>
+<text x="555.0" y="286.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#b3261e" text-anchor="start" font-weight="bold">wrong speed  ← the symptom of the fault</text>
+<rect x="30.0" y="318.0" width="500.0" height="52.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="46.0" y="341.0" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#1f2933" text-anchor="start" font-weight="bold">1  Wires</text>
+<text x="46.0" y="360.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="normal">Right pin, right polarity, idle level</text>
+<text x="555.0" y="350.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#b3261e" text-anchor="start" font-weight="bold">D+ and D− exchanged  ← the fault itself</text>
+<rect x="30.0" y="382.0" width="500.0" height="52.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="46.0" y="405.0" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#1f2933" text-anchor="start" font-weight="bold">0  Power</text>
+<text x="46.0" y="424.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="start" font-weight="normal">Supply, ground, clock, reset</text>
+<text x="555.0" y="414.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#2c7a4b" text-anchor="start" font-weight="bold">good: the pull-up was visible</text></svg>

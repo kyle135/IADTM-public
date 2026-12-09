@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 430" width="980" height="430" role="img"><title>Expected and measured positions of the USB signals on the Pmod header</title><rect width="980" height="430" fill="#ffffff"/>
+<text x="30.0" y="36.0" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#1f2933" text-anchor="start" font-weight="bold">The header rows were mirrored, so every USB pair was exchanged</text>
+<text x="30.0" y="78.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="bold">What the pin file assumed (from the schematic)</text>
+<text x="30.0" y="138.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">JC1–JC6</text>
+<rect x="96.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#d3e4f3" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="122.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB2</text>
+<text x="122.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D−</text>
+<rect x="154.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#d3e4f3" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="180.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB1</text>
+<text x="180.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D−</text>
+<rect x="212.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="238.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="238.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="270.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="296.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="296.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="328.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="354.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="354.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="386.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="412.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="412.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">3V3</text>
+<text x="30.0" y="230.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">JC7–JC12</text>
+<rect x="96.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#f8dfcf" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="122.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB2</text>
+<text x="122.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D+</text>
+<rect x="154.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#f8dfcf" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="180.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB1</text>
+<text x="180.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D+</text>
+<rect x="212.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="238.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="238.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="270.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="296.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="296.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="328.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="354.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="354.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="386.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="412.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="412.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">3V3</text>
+<text x="530.0" y="78.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="bold">What the board measured</text>
+<text x="530.0" y="138.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">JC1–JC6</text>
+<rect x="596.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#f8dfcf" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="622.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB2</text>
+<text x="622.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D+</text>
+<rect x="654.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#f8dfcf" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="680.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB1</text>
+<text x="680.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D+</text>
+<rect x="712.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="738.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="738.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="770.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="796.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="796.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="828.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="854.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="854.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="886.0" y="100.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="912.0" y="129.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="912.0" y="148.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">3V3</text>
+<text x="530.0" y="230.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">JC7–JC12</text>
+<rect x="596.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#d3e4f3" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="622.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB2</text>
+<text x="622.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D−</text>
+<rect x="654.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#d3e4f3" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="680.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">USB1</text>
+<text x="680.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">D−</text>
+<rect x="712.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="738.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="738.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="770.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#ffffff" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="796.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold">·</text>
+<text x="796.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<rect x="828.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="854.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="854.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="886.0" y="192.0" width="52.0" height="66.0" rx="4" fill="#e3e7eb" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="912.0" y="221.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#1f2933" text-anchor="middle" font-weight="bold"></text>
+<text x="912.0" y="240.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="middle" font-weight="bold">3V3</text>
+<text x="30.0" y="322.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="normal">Ground and 3.3 V face themselves across the rows, so a mirrored module still powers up.</text>
+<text x="30.0" y="348.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="normal">Each D+ faces its own D−, so the same mirror exchanges both USB pairs. Nothing looks broken: the</text>
+<text x="30.0" y="372.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="normal">lights come on, a device is detected, and it never answers.</text>
+<text x="30.0" y="404.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">Header viewed the same way in both drawings. The dotted pins are not connected.</text></svg>

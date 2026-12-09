@@ -23,6 +23,10 @@
 //      SW3 = 1: report byte SW2-SW0 of the last report. For a boot keyboard byte 0 is
 //               the modifiers and byte 2 the first key code; for a boot mouse byte 0
 //               is the buttons and bytes 1-2 the X/Y movement.
+//      SW4 = 1: pin check. Both ports are held in reset (pads undriven) and the LEDs
+//               show the raw pad levels: LD0 JC1, LD1 JC2, LD2 JC3, LD3 JC4,
+//               LD4 JC7, LD5 JC8, LD6 JC9, LD7 JC10. A device's
+//               1.5 kohm pull-up lights the pin it sits on (D+ full speed, D- low).
 //      BTNC:    reset.
 //
 //  Date:        2026-12-08
@@ -39,10 +43,11 @@ module usbhost_zedboard
     //------------------------------------------//---------------------------------------
     // PMOD-USBHOST in JC                       // Descriptions
     //------------------------------------------//---------------------------------------
-    inout  wire           io_usb1_dp,           // JC8: USB-1 D+
-    inout  wire           io_usb1_dn,           // JC2: USB-1 D-
-    inout  wire           io_usb2_dp,           // JC7: USB-2 D+
-    inout  wire           io_usb2_dn            // JC1: USB-2 D-
+    inout  wire           io_usb1_dp,           // JC2: USB-1 D+
+    inout  wire           io_usb1_dn,           // JC8: USB-1 D-
+    inout  wire           io_usb2_dp,           // JC1: USB-2 D+
+    inout  wire           io_usb2_dn,           // JC7: USB-2 D-
+    input  wire  [3:0]    i_jc_spare            // JC10 JC9 JC4 JC3: pin check only
 );
 
     //-----------------------------------------------------------------------------------
@@ -95,6 +100,7 @@ module usbhost_zedboard
     wire  [1:0]           w_conn, w_ls, w_cfg, w_hid, w_rpt_v;
     wire  [7:0]           w_proto [0:1];
     wire  [7:0]           w_errs  [0:1];
+    wire  [7:0]           w_state [0:1];        // {host state, step}
     wire  [63:0]          w_rpt   [0:1];
 
     assign io_usb1_dp = w_oe[0] ? w_dp_o[0] : 1'bz;
@@ -112,7 +118,7 @@ module usbhost_zedboard
                 // Ports                           // Direction, width, description
                 //---------------------------------//------------------------------------
                 .i_clk          ( w_clk         ), // [I][1]  48 MHz
-                .i_rst_n        ( w_rst_n       ), // [I][1]  Reset
+                .i_rst_n        ( w_rst_n & ~w_sw[4] ), // [I][1]  Reset (SW4: pin check)
                 .i_dp           ( w_dp_i[gp]    ), // [I][1]  D+ pad
                 .i_dn           ( w_dn_i[gp]    ), // [I][1]  D- pad
                 .o_dp           ( w_dp_o[gp]    ), // [O][1]  D+ value
@@ -125,12 +131,43 @@ module usbhost_zedboard
                 .o_hid_subclass (               ), // [O][8]  Unused
                 .o_hid_protocol ( w_proto[gp]   ), // [O][8]  1 keyboard, 2 mouse
                 .o_err_count    ( w_errs[gp]    ), // [O][8]  Failures
-                .o_state        (               ), // [O][8]  Unused
+                .o_state        ( w_state[gp]   ), // [O][8]  Debug
                 .o_report       ( w_rpt[gp]     ), // [O][64] Last report
                 .o_report_len   (               ), // [O][7]  Unused
                 .o_report_valid ( w_rpt_v[gp]   )); // [O][1] New report
         end : GEN_PORT
     endgenerate
+
+    //-----------------------------------------------------------------------------------
+    // Debug taps for the ILA (make xilinx_bit ILA=1, syn/usbhost_zedboard_debug.tcl)
+    //-----------------------------------------------------------------------------------
+    // r_dbg_chg marks the samples where a tap changed; the ILA stores only those, and
+    // r_dbg_t (48 MHz clocks) says when, so one capture spans seconds of USB traffic.
+    (* keep = "true", mark_debug = "true" *) logic [3:0]  r_dbg_line;   // {2D+,2D-,1D+,1D-}
+    (* keep = "true", mark_debug = "true" *) logic [1:0]  r_dbg_oe;     // Drive, per port
+    (* keep = "true", mark_debug = "true" *) logic [1:0]  r_dbg_ls;     // Low speed, per port
+    (* keep = "true", mark_debug = "true" *) logic [5:0]  r_dbg_state1; // Port 1 state
+    (* keep = "true", mark_debug = "true" *) logic [5:0]  r_dbg_state2; // Port 2 state
+    (* keep = "true", mark_debug = "true" *) logic [7:0]  r_dbg_errs;   // Port 1 failures
+    (* keep = "true", mark_debug = "true" *) logic        r_dbg_chg;    // A tap changed
+    (* keep = "true", mark_debug = "true" *) logic [63:0] r_dbg_rpt1;   // Port 1 last report
+    (* keep = "true", mark_debug = "true" *) logic [63:0] r_dbg_rpt2;   // Port 2 last report
+    (* keep = "true", mark_debug = "true" *) logic [31:0] r_dbg_t;      // Timestamp (wraps at 89 s)
+    logic [3:0]           r_dbg_line_s;         // Pad synchroniser
+    wire  [27:0]          w_dbg_new = {r_dbg_line_s, w_oe, w_ls, w_state[0][5:0],
+                                       w_state[1][5:0], w_errs[0]};
+    wire  [27:0]          w_dbg_old = {r_dbg_line, r_dbg_oe, r_dbg_ls, r_dbg_state1,
+                                       r_dbg_state2, r_dbg_errs};
+
+    initial r_dbg_t = 32'd0;
+    always_ff @(posedge w_clk) begin : DEBUG_TAPS
+        r_dbg_line_s <= {w_dp_i[1], w_dn_i[1], w_dp_i[0], w_dn_i[0]};
+        {r_dbg_line, r_dbg_oe, r_dbg_ls, r_dbg_state1, r_dbg_state2, r_dbg_errs} <= w_dbg_new;
+        r_dbg_chg    <= (w_dbg_new != w_dbg_old);
+        r_dbg_rpt1   <= w_rpt[0];
+        r_dbg_rpt2   <= w_rpt[1];
+        r_dbg_t      <= r_dbg_t + 32'd1;
+    end : DEBUG_TAPS
 
     //-----------------------------------------------------------------------------------
     // LEDs
@@ -151,7 +188,10 @@ module usbhost_zedboard
     end : REPORT_TOGGLE
 
     always_ff @(posedge w_clk) begin : LED_REG
-        if (w_sw[3])
+        if (w_sw[4])
+            o_led <= {i_jc_spare[3:2], io_usb1_dn, io_usb2_dn,     // JC10 JC9 JC8 JC7
+                      i_jc_spare[1:0], io_usb1_dp, io_usb2_dp};    // JC4 JC3 JC2 JC1
+        else if (w_sw[3])
             o_led <= w_rpt[w_p][8*w_sw[2:0] +: 8];
         else if (w_sw[6])
             o_led <= w_errs[w_p];

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 400" width="980" height="400" role="img"><title>How the pull-up resistor signals speed and how exchanged wires change it</title><rect width="980" height="400" fill="#ffffff"/>
+<text x="30.0" y="36.0" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#1f2933" text-anchor="start" font-weight="bold">A USB device announces its speed with one resistor</text>
+<text x="30.0" y="74.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="bold">Full speed, 12 Mbit/s</text>
+<rect x="30.0" y="92.0" width="120.0" height="130.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="90.0" y="152.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="bold">Device</text>
+<text x="90.0" y="172.0" font-family="Helvetica,Arial,sans-serif" font-size="11" fill="#66727f" text-anchor="middle" font-weight="normal">1.5 kΩ to 3.3 V</text>
+<line x1="150.0" y1="122.0" x2="280.0" y2="122.0" stroke="#c2571a" stroke-width="3" stroke-dasharray=""/>
+<text x="215.0" y="113.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#c2571a" text-anchor="middle" font-weight="bold">D+  high</text>
+<line x1="150.0" y1="192.0" x2="280.0" y2="192.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="215.0" y="183.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="middle" font-weight="normal">D−  low</text>
+<text x="30.0" y="256.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="start" font-weight="bold">D+ is pulled up</text>
+<text x="350.0" y="74.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="bold">Low speed, 1.5 Mbit/s</text>
+<rect x="350.0" y="92.0" width="120.0" height="130.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="410.0" y="152.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="bold">Device</text>
+<text x="410.0" y="172.0" font-family="Helvetica,Arial,sans-serif" font-size="11" fill="#66727f" text-anchor="middle" font-weight="normal">1.5 kΩ to 3.3 V</text>
+<line x1="470.0" y1="122.0" x2="600.0" y2="122.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<text x="535.0" y="113.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66727f" text-anchor="middle" font-weight="normal">D+  low</text>
+<line x1="470.0" y1="192.0" x2="600.0" y2="192.0" stroke="#c2571a" stroke-width="3" stroke-dasharray=""/>
+<text x="535.0" y="183.0" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#c2571a" text-anchor="middle" font-weight="bold">D−  high</text>
+<text x="350.0" y="256.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1f2933" text-anchor="start" font-weight="bold">D− is pulled up</text>
+<text x="670.0" y="74.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="bold">Low speed, wires exchanged</text>
+<rect x="670.0" y="92.0" width="120.0" height="130.0" rx="4" fill="#f3f5f7" stroke="#d5dbe1" stroke-width="1.5" opacity="1"/>
+<text x="730.0" y="152.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="bold">Device</text>
+<text x="730.0" y="172.0" font-family="Helvetica,Arial,sans-serif" font-size="11" fill="#66727f" text-anchor="middle" font-weight="normal">1.5 kΩ to 3.3 V</text>
+<line x1="790.0" y1="122.0" x2="825.0" y2="122.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<line x1="825.0" y1="122.0" x2="880.0" y2="192.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<line x1="880.0" y1="192.0" x2="930.0" y2="192.0" stroke="#66727f" stroke-width="1.5" stroke-dasharray=""/>
+<line x1="790.0" y1="192.0" x2="825.0" y2="192.0" stroke="#c2571a" stroke-width="3" stroke-dasharray=""/>
+<line x1="825.0" y1="192.0" x2="880.0" y2="122.0" stroke="#c2571a" stroke-width="3" stroke-dasharray=""/>
+<line x1="880.0" y1="122.0" x2="930.0" y2="122.0" stroke="#c2571a" stroke-width="3" stroke-dasharray=""/>
+<text x="798.0" y="113.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="start" font-weight="normal">D+</text>
+<text x="798.0" y="210.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#c2571a" text-anchor="start" font-weight="bold">D−</text>
+<text x="905.0" y="113.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#c2571a" text-anchor="middle" font-weight="bold">“D+”</text>
+<text x="905.0" y="210.0" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#66727f" text-anchor="middle" font-weight="normal">“D−”</text>
+<text x="670.0" y="256.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#b3261e" text-anchor="start" font-weight="bold">Host sees D+ high:</text>
+<text x="670.0" y="277.0" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#b3261e" text-anchor="start" font-weight="bold">“full speed”</text>
+<text x="30.0" y="322.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="normal">The exchange does not garble the signal. The idle level still matches, so the two sides agree on which</text>
+<text x="30.0" y="346.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="normal">state is which. The only thing the host gets wrong is the speed, so it talks eight times too fast to a</text>
+<text x="30.0" y="370.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#1f2933" text-anchor="start" font-weight="normal">device that hears nothing it can recognise.</text></svg>
