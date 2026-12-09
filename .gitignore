@@ -245,3 +245,72 @@ iadtm_ip/units/cpu/zil_z80/runs/
 *.rpt
 iadtm_fpga/altera/boards/cyclone_iv_ep4cgx150_io_board/fabrication/*.zip
 *.whl
+
+# Vendor and IEEE PDFs removed from history by the 2026-12 rewrite (kept on disk, never re-add)
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Absorbed/Windows 7 USB-Blaster.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/ASM1117_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/BV05C_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/FPGA/Cyclone iv IC pdf english/Cyclone IV Device Handbook 1.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/FPGA/Cyclone iv IC pdf english/Cyclone IV Device Handbook 2.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/FPGA/Cyclone iv IC pdf english/Cyclone IV Device Handbook 3.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/LM2678_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/LT1764A_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/M25P128_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Datasheets/MIC49300_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Protocols/mnl_avalon_spec.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Schematics/88E111_POWER.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Schematics/88E_RJ45-A.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Schematics/88E_RJ45-B.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Schematics/PCIe x4 FPGA V3 SCH.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Schematics/pcie_v3_ddr2 sodimm.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Schematics/pciex4_v3_power.Sch.pdf
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/ug_ddr_sdram.pdf
+/iadtm_fpga/altera/cyclone_iv/doc/components_manual/64m_sdram.pdf
+/iadtm_fpga/altera/cyclone_iv/doc/components_manual/vga.pdf
+/iadtm_fpga/altera/cyclone_iv/doc/cyclone_iv_chip/cyclone_iv_datasheet.pdf
+/iadtm_fpga/altera/cyclone_iv/doc/cyclone_iv_chip/cyclone_iv_handbook.pdf
+/iadtm_fpga/altera/cyclone_iv/doc/cyclone_iv_chip/cyclone_iv_pin_connection_design_guide.pdf
+/iadtm_fpga/altera/cyclone_iv/doc/cyclone_iv_chip/cyclone_iv_quick_preview.pdf
+/iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/doc/QMTECH-EP4CGX150GX-CORE-BOARD-V01-20220207.pdf
+/iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/doc/QMTECH_CycloneIV_EP4CGX150GX_UserManual-(Quartus15.1)-V01.pdf
+/iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/doc/QMTECH_CycloneIV_EP4CGX150GX_User_Manual(CoreBoard)-V01.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/dev_board_manual.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/ep4ce6_package_information.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/ep4ce6_pin_information.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/hy57v641620.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/k4s641632h.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/max3232.pdf
+/iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/serial_configuration_devices_epcs4_epcs16.pdf
+/iadtm_fpga/altera/cyclone_iv/sfydosh_ep4ce6/doc/SZFYDOSH_EP4CE6E22C8N_FPGA_Board_User_Manual.pdf
+/iadtm_fpga/xilinx/basys2_xc3s100e/doc/basys2_rm.pdf
+/iadtm_ip/doc/IPXact/IPXACT-2022_user_guide.pdf
+/iadtm_ip/doc/Languages/SystemRDL/SystemRDL_2.0_Jan2018.pdf
+/iadtm_ip/doc/Languages/SystemVerilog/2012 System Verilog Language Reference Manual.pdf
+/iadtm_ip/doc/Languages/SystemVerilog/IEEE Std 1800™-2005 IEEE Standard for SystemVerilog - Unified Hardware Design, Specification, and Verification Language- {Author}-\[Subject\] 2012.pdf
+/iadtm_ip/doc/Languages/UVM/UVM_Class_Reference_Manual_1.2.pdf
+/iadtm_ip/doc/Languages/Verilog/IEEE 1364-1995.pdf
+/iadtm_ip/doc/Languages/Verilog/IEEE 1364-2005.pdf
+/iadtm_ip/units/apb/doc/ihi0024_e_amba_apb_architecture_spec.pdf
+/iadtm_ip/units/avalon/doc/avalon_protocol.pdf
+/iadtm_ip/units/axim/axim_spi/doc/adispi_rev_1p0_customer.pdf
+/iadtm_ip/units/axim/axim_uart/doc/pdf/uart_protocol.pdf
+/iadtm_ip/units/axim/doc/102202_0100_01_Introduction_to_AMBA_AXI.pdf
+/iadtm_ip/units/cpu/huc_6280/doc/HuC6280 - CMOS 8-bit Microprocessor Hardware Manual.pdf
+/iadtm_ip/units/cpu/mos_6502/doc/6502UsersManual.pdf
+/iadtm_ip/units/display/vga/doc/VGA.PDF
+/iadtm_ip/units/math/floating_point/doc/- ieee std 754-2019 (revision of ieee std 754-2008). ieee standard for floating-point arithmetic-ieee (2019) (1).pdf
+/iadtm_ip/units/math/floating_point/doc/ieee - ieee standard 754-2008 (floating-point arithmetic)-ieee (2008).pdf
+/iadtm_ip/units/peripheral/pmod/doc/pmod-vga-v1.1.pdf
+/iadtm_ip/units/peripheral/pmod/iCESugar_ethernet/doc/pmod-ethernet-v1.0.pdf
+/iadtm_ip/units/peripheral/pmod/iCESugar_microphone/doc/MSM261S4030H0R.pdf
+/iadtm_ip/units/peripheral/pmod/iCESugar_microphone/doc/pmod-microphone-v1.0.pdf
+/iadtm_ip/units/peripheral/pmod/iCESugar_sd_reader/doc/pmod-sdcard-v1.0.pdf
+/iadtm_ip/units/wishbone/doc/Wishbone_B4_Specification.pdf
+
+# Vendor driver archives and 68k tool binaries removed by the same rewrite (kept on disk, never re-add)
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Absorbed/WIN7_WIN8_WIN10_system_PCIE_test_and_driver.zip
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Absorbed/XP_Driver_code.rar
+/iadtm_fpga/altera/cyclone_iv/a-e4gx75/doc/Absorbed/win7_win8_win10_driver.rar
+/iadtm_ip/units/cpu/mot_68000/sw/bin/ASM.EXE
+/iadtm_ip/units/cpu/mot_68000/sw/bin/SIM.EXE
+/iadtm_ip/units/cpu/mot_68000/sw/bin/vasmm68k_mot
