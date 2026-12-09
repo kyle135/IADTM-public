@@ -12,7 +12,8 @@
 //               fall-through address or the branch target). No wait states. CE_DIV sets
 //               the clock enable (1: every clock; 6: master / 6 as in consoles/ng).
 //               Interrupt cases count from the M1 cycle the response replaces to the
-//               M1 cycle at the vector.
+//               M1 cycle at the vector, and the acknowledge must hold IORQ low for two
+//               T-states. Every refresh must drive {I, R} (R before the M1's increment).
 //               Prints one line per mismatch and "All tests PASSED" when none.
 //------------------------------------------------------------------------------
 `timescale 1ns / 1ps
@@ -57,6 +58,32 @@ module z80_tstate_tb;
 
     int fails = 0, cases = 0;
 
+    // Refresh address: each refresh drives {I, R} with R as it was before the M1 cycle it
+    // follows counted (R counts every M1, prefixes and interrupt acknowledges included, in
+    // bits 6:0). m1_seen is that count since reset. inta_iorq counts enabled clocks of an
+    // interrupt acknowledge with IORQ low (two: the automatic wait states).
+    int  m1_seen = 0, rfsh_bad = 0, rfsh_seen = 0, inta_iorq = 0;
+    bit  rchk = 1'b1;
+    logic p_rfsh_n = 1'b1, q_m1_n = 1'b1;
+    logic [15:0] q_m1_adr;
+    always @(posedge clk) if (ce && rst_n) begin
+        // A new M1 starts when M1 falls, or when its address moves while M1 stays low (a
+        // prefix's M1 follows the fetch here without a refresh between)
+        if (!m1_n && (q_m1_n || adr != q_m1_adr)) m1_seen++;
+        if (!m1_n) q_m1_adr = adr;
+        if (!rfsh_n && p_rfsh_n) begin
+            rfsh_seen++;
+            if (rchk && (adr !== {dut.w_i_q, 1'b0, 7'(m1_seen - 1)})) begin
+                if (rfsh_bad < 5)
+                    $display("  FAIL refresh address %04h, expected %04h", adr, {dut.w_i_q, 1'b0, 7'(m1_seen - 1)});
+                rfsh_bad++;
+            end
+        end
+        if (!m1_n && !iorq_n) inta_iorq++;
+        p_rfsh_n = rfsh_n;
+        q_m1_n   = m1_n;
+    end
+
     // setup: bytes from 0; instr: bytes at P = setup length; next: address of the next
     // instruction (-1: fall through); exp: T-states (UM0080)
     function automatic int hexbytes(input string h, input int at);        // writes "21 00 80" at `at`
@@ -77,7 +104,8 @@ module z80_tstate_tb;
         p   = hexbytes(setup, 0);
         len = hexbytes(instr, p);
         n = (next < 0) ? p + len : next;
-        rst_n = 1'b0; p_m1_n = 1'b1;
+        rst_n = 1'b0; p_m1_n = 1'b1; m1_seen = 0; p_rfsh_n = 1'b1; q_m1_n = 1'b1;
+        rchk = (name != "LD R,A");                                 // R is loaded from A there
         repeat (4 * CE_DIV) @(negedge clk);
         rst_n = 1'b1;
         for (int g = 0; g < 400 * CE_DIV && !seen[n]; g++) @(negedge clk);
@@ -92,16 +120,16 @@ module z80_tstate_tb;
     // Interrupt response: setup from 0 ends in JP 0100h; a NOP sled runs from 0100h and the
     // interrupt (nmi: NMI, else INT) is raised once 0104h is fetched. Counts from the M1
     // cycle of the last sled address fetched to the M1 cycle at the vector. During the
-    // acknowledge the bus reads FFh: RST 38h in IM 0, the vector table at I:FEh in IM 2 (bit 0 is forced low).
+    // acknowledge the bus reads FFh: RST 38h in IM 0, the vector table at I:FFh in IM 2.
     task automatic icase(input string name, input string setup, input bit nmi,
                          input int vec, input int exp);
         int last, got;
         for (int a = 0; a < 65536; a++) begin mem[a] = 8'h76; seen[a] = 1'b0; end
         void'(hexbytes(setup, 0));
         for (int a = 16'h0100; a < 16'h0140; a++) mem[a] = 8'h00;
-        mem[16'h80FE] = 8'h00; mem[16'h80FF] = 8'h02;          // IM 2 table entry: 0200h
-        int_n = 1'b1; nmi_n = 1'b1;
-        rst_n = 1'b0; p_m1_n = 1'b1;
+        mem[16'h80FF] = 8'h00; mem[16'h8100] = 8'h02;          // IM 2 table entry: 0200h
+        int_n = 1'b1; nmi_n = 1'b1; inta_iorq = 0; rchk = 1'b1;
+        rst_n = 1'b0; p_m1_n = 1'b1; m1_seen = 0; p_rfsh_n = 1'b1; q_m1_n = 1'b1;
         repeat (4 * CE_DIV) @(negedge clk);
         rst_n = 1'b1;
         for (int g = 0; g < 400 * CE_DIV && !seen[16'h0104]; g++) @(negedge clk);
@@ -115,6 +143,11 @@ module z80_tstate_tb;
         if (got != exp) begin
             fails++;
             $display("  FAIL %-22s %0d T-states, expected %0d", name, got, exp);
+        end
+        if (inta_iorq != (nmi ? 0 : 2)) begin
+            fails++;
+            $display("  FAIL %-22s IORQ low for %0d T-states of the acknowledge, expected %0d",
+                     name, inta_iorq, nmi ? 0 : 2);
         end
     endtask
 
@@ -242,7 +275,11 @@ module z80_tstate_tb;
         icase("INT IM 1",       "31 00 F0 ED 56 FB C3 00 01", 1'b0, 16'h0038, 13);
         icase("INT IM 2",       "31 00 F0 3E 80 ED 47 ED 5E FB C3 00 01", 1'b0, 16'h0200, 19);
 
-        $display("z80_tstate_tb: %0d cases, %0d mismatches", cases, fails);
+        if (rfsh_bad != 0 || rfsh_seen < 100) begin
+            fails++;
+            $display("  FAIL refresh: %0d of %0d refresh cycles had the wrong address", rfsh_bad, rfsh_seen);
+        end
+        $display("z80_tstate_tb: %0d cases, %0d refresh cycles checked, %0d mismatches", cases, rfsh_seen, fails);
         if (fails == 0) $display("All tests PASSED");
         $finish;
     end

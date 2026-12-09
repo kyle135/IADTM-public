@@ -504,6 +504,13 @@ module z80_writeback_unit (
             endcase
         end
 
+        // Maskable INT: clear IFF1 and IFF2 as the acknowledge ends (in IM 0 the instruction
+        // on the bus need not push anything)
+        if ((i_state == S_INT_ACK) && !i_wait_stall && f_is_int_ack(i_exec)) begin
+            o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b0;
+            o_rf_we_iff2 = 1'b1; o_rf_iff2_data = 1'b0;
+        end
+
         // Stack write completion (PUSH/CALL/LD(nn)IX/IY): SP -= 2 for stack pushes
         if ((i_state == S_STACK_WR2) && !i_wait_stall) begin
             if ((i_exec == X_PUSH_RR)  || (i_exec == X_CALL)    ||
@@ -522,11 +529,6 @@ module z80_writeback_unit (
             end
             if (i_exec == X_EX_SP_IY) begin
                 o_rf_we_iy = 1'b1; o_rf_iy_data = {i_op_hi, i_op_lo};
-            end
-            // Maskable INT: clear IFF1 and IFF2 to block further interrupts during ISR
-            if (f_is_int_ack(i_exec)) begin
-                o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b0;
-                o_rf_we_iff2 = 1'b1; o_rf_iff2_data = 1'b0;
             end
             // NMI: save IFF1 into IFF2, clear IFF1 (RETN restores via IFF1←IFF2)
             if (i_exec == X_INT_NMI) begin

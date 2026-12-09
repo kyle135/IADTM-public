@@ -41,6 +41,11 @@ module z80_isa_tb;
     logic        int_n = 1'b1;
     logic        nmi_n = 1'b1;
     logic [7:0]  int_vector = 8'hFF;
+    // IM 0: the bytes after the opcode, which the device supplies in the memory reads that
+    // follow its acknowledge (the PC is not advanced, so the address says nothing).
+    logic [7:0]  im0_dev [0:1];
+    int          im0_n = 0, im0_idx = 0;
+    logic        im0_arm = 1'b0, im0_rd_q = 1'b0;
     logic [7:0]  mem [0:65535];
     wire  [7:0]  dat_i;
     wire  [7:0]  dat_o;
@@ -126,8 +131,15 @@ module z80_isa_tb;
         end
     end : SLOW_MEMORY
 
+    wire im0_rd = im0_arm && (im0_idx < im0_n) && !mreq_n && !rd_n && m1_n;
+    always @(posedge clk) if (ce) begin
+        if (!iorq_n && !m1_n) begin im0_arm <= (im0_n > 0); im0_idx <= 0; end
+        else if (im0_rd_q && !im0_rd) im0_idx <= im0_idx + 1;   // a device read ended
+        im0_rd_q <= im0_rd;
+    end
     assign dat_i = !ready              ? garbage :
                    (!iorq_n && !m1_n) ? int_vector :
+                   im0_rd             ? im0_dev[im0_idx] :
                    (!iorq_n)          ? IO_READ_VALUE :
                                         mem[adr];
 
@@ -215,6 +227,7 @@ module z80_isa_tb;
         int_n       = 1'b1;
         nmi_n       = 1'b1;
         int_vector  = 8'hFF;
+        im0_n       = 0;
         foreach (mem[i]) mem[i] = 8'h00;
     endtask
 
@@ -1370,6 +1383,41 @@ module z80_isa_tb;
         load(16'h0000, "31 00 40 ED 46 FB 76");
         load(16'h0028, "3E 88 18 FE");
         int_vector = 8'hEF;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h88);
+        ck16("SP", sp, 16'h3FFE);
+        finish_test();
+
+        start("INT in IM 0 with CALL nn on the bus");
+        load(16'h0000, "31 00 40 ED 46 FB 76");
+        load(16'h3000, "3E 99 18 FE");
+        int_vector = 8'hCD; im0_dev[0] = 8'h00; im0_dev[1] = 8'h30; im0_n = 2;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h99);
+        ck16("SP", sp, 16'h3FFE);
+        ck16("return address", {mem[16'h3FFF], mem[16'h3FFE]}, 16'h0007);
+        ck8("IFF1", 8'(dut.u_register_file.r_iff1_q), 8'h00);
+        finish_test();
+
+        start("INT in IM 0 with INC A on the bus");
+        load(16'h0000, "31 00 40 3E 10 ED 46 FB 76 3C 76");
+        int_vector = 8'h3C;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h12);                       // INC A from the bus, then the INC A at 0009
+        ck16("SP", sp, 16'h4000);
+        ck8("IFF1", 8'(dut.u_register_file.r_iff1_q), 8'h00);
+        finish_test();
+
+        start("INT in IM 0 with a prefix byte on the bus (RST 38h)");
+        load(16'h0000, "31 00 40 ED 46 FB 76");
+        load(16'h0038, "3E 88 18 FE");
+        int_vector = 8'hED;
         int_n = 1'b0;
         release_reset();
         run_cycles(400);

@@ -46,7 +46,8 @@ package z80_pkg;
     localparam z80_state_t S_IDX_D      = 5'd16;         // DD/FD CB: read the displacement byte
     localparam z80_state_t S_IDX_OP     = 5'd17;         // DD/FD CB: read the final opcode byte
     localparam z80_state_t S_INT_ACK    = 5'd18;         // Maskable interrupt acknowledge: M1 with IORQ; sample the vector
-    localparam z80_state_t S_PAD        = 5'd19;         // Internal T-states that bring an instruction up to its UM0080 total
+    localparam z80_state_t S_PAD        = 5'd19;
+    localparam z80_state_t S_INT_RFSH   = 5'd20;         // Interrupt acknowledge T3-T4: the refresh (IM 1, IM 2, IM 0 with a prefix)         // Internal T-states that bring an instruction up to its UM0080 total
     // Instruction execution classes                    //-------------------------------
     localparam z80_exec_t X_NOP            = 6'd0;      // No operation (for unrecognized opcodes or as default)
     localparam z80_exec_t X_HALT           = 6'd1;      // 8-bit register operations

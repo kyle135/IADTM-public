@@ -71,6 +71,8 @@ module z80
     // (wait states excluded); when it ends early, S_PAD holds the next fetch back until the
     // instruction has taken its UM0080 total, so every instruction is exact from M1 to M1.
     // Where the bus cycles sit inside the instruction can still differ from a Z80.
+    logic         r_im0_q;                      // IM 0: running the instruction the device put on the bus
+    logic         r_im0_next;
     logic [5:0]   r_tcnt_q;                     // T-states so far in this instruction
     logic [5:0]   r_tcnt_next;
     logic [4:0]   r_tgt_q;                      // UM0080 total, condition false / no repeat
@@ -296,7 +298,10 @@ module z80
             S_FETCH:                        w_tstate_last = (r_tstate_q == 2'd1) |
                                                             (w_irq_window & (w_nmi_request | w_int_request));
             S_PREFIX:                       w_tstate_last = (r_tstate_q == 2'd1);
-            S_INT_ACK:                      w_tstate_last = (r_tstate_q == 2'd3);
+            // Interrupt acknowledge: T1 is the fetch's T1; T2 and two automatic wait states
+            // (IORQ from the first), the vector read as the second ends. T3-T4 refresh follows.
+            S_INT_ACK:                      w_tstate_last = (r_tstate_q == 2'd2);
+            S_INT_RFSH:                     w_tstate_last = (r_tstate_q == 2'd1);
             S_IDX_D, S_IDX_OP,
             S_OP_FETCH1, S_OP_FETCH2,
             S_MEM_RD,    S_MEM_WR,
@@ -307,7 +312,7 @@ module z80
         endcase
     end
     // WAIT is sampled in T2, except in an interrupt acknowledge, where IORQ only falls in
-    // T3: a device cannot ask for wait states before it sees IORQ, so WAIT extends T3.
+    // the first automatic wait state: WAIT extends the second, which ends with the vector.
     assign w_wait_tstate     = (r_state_q == S_INT_ACK) ? 2'd2 : 2'd1;
     // Combined wait: prevent state advance at non-last T-states; also extend on WAIT
     assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == w_wait_tstate & w_wait_stall);
@@ -667,7 +672,8 @@ module z80
     assign w_tgt = (r_exec_q == X_INT_NMI)                            ? 6'd11 :
                    ((r_exec_q == X_INT_IM0) || (r_exec_q == X_INT_IM1)) ? 6'd13 :
                    (r_exec_q == X_INT_IM2)                            ? 6'd19 :
-                   {1'b0, r_tgt_q} + (w_taken_now ? {3'b0, w_tgt_extra} : 6'd0);
+                   {1'b0, r_tgt_q} + (w_taken_now ? {3'b0, w_tgt_extra} : 6'd0) +
+                   (r_im0_q ? 6'd2 : 6'd0);                    // IM 0: a 6-T-state acknowledge for the M1
 
     always @* begin : Z80_CONTROL
         r_state_next = w_ctrl_state_next;
@@ -700,9 +706,32 @@ module z80
         // Timing governor: an instruction that would start the next fetch before its
         // UM0080 total goes through S_PAD first. HALT is not padded (it is 4T already).
         r_tcnt_next = r_tcnt_q + 6'd1;
+        // Interrupt acknowledge. IM 0 with an unprefixed instruction on the bus runs it: the
+        // byte becomes the opcode and decode follows (decode and the first execute state are
+        // the acknowledge's T3-T4, as for a fetch); its operand bytes come from memory read
+        // cycles the device answers, with the PC left at the interrupted address. IM 1,
+        // IM 2, and IM 0 with a prefix byte (taken as RST 38h) refresh in S_INT_RFSH, then
+        // push the PC.
+        r_im0_next = (r_state_q == S_FETCH) ? 1'b0 : r_im0_q;
+        if ((r_state_q == S_INT_ACK) && !w_ctrl_wait_stall) begin
+            if ((r_exec_q == X_INT_IM0) && (i_dat != 8'hCB) && (i_dat != 8'hDD) &&
+                (i_dat != 8'hED) && (i_dat != 8'hFD)) begin
+                r_ir_next     = i_dat;
+                r_prefix_next = 8'h00;
+                r_im0_next    = 1'b1;
+                r_state_next  = S_DECODE;
+            end else
+                r_state_next  = S_INT_RFSH;
+        end
+        if (r_state_q == S_INT_RFSH)
+            r_state_next = w_tstate_last ? S_STACK_WR1 : S_INT_RFSH;
+        // IM 0: no PC increment for the operand bytes either
+        if (r_im0_q && ((r_state_q == S_OP_FETCH1) || (r_state_q == S_OP_FETCH2)))
+            r_pc_next = r_pc_q;
+
         if ((r_state_q == S_PAD) && !r_busak_q) begin
             r_state_next = (r_tcnt_q + 6'd1 >= w_tgt) ? S_FETCH : S_PAD;
-        end else if ((w_ctrl_state_next == S_FETCH) && (r_state_q != S_FETCH) &&
+        end else if ((r_state_next == S_FETCH) && (r_state_q != S_FETCH) &&
                      (r_state_q != S_HALT) && (r_tcnt_q + 6'd1 < w_tgt)) begin
             r_state_next = S_PAD;
         end
@@ -748,10 +777,12 @@ module z80
             r_nmi_edge_q <= 1'b0;
             r_tstate_q   <= 2'd0;
             r_tcnt_q     <= 6'd0;
+            r_im0_q      <= 1'b0;
             r_tgt_q      <= 5'd4;
             r_taken_q    <= 1'b0;
         end else if (w_ce_core) begin
             r_tcnt_q <= r_tcnt_next;
+            r_im0_q  <= r_im0_next;
             if (r_state_q == S_DECODE)
                 r_tgt_q <= f_t_insn(r_prefix_q, (r_idx_sel_q != IDX_HL), r_ir_q);
             if (r_state_q == S_FETCH)
@@ -867,10 +898,10 @@ module z80
             if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_RST))
                 r_pc_q <= {10'b0, r_ir_q[5:3], 3'b0};
 
-            // INT (IM0): only an RST on the bus is supported; any other byte vectors to 0x0038
+            // INT (IM 0) with a prefix byte on the bus: taken as RST 38h. Any other byte is
+            // run as an instruction (r_im0_q) and never reaches here.
             if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM0))
-                r_pc_q <= ((r_op_lo_q[7:6] == 2'b11) && (r_op_lo_q[2:0] == 3'b111))
-                              ? {10'b0, r_op_lo_q[5:3], 3'b0} : 16'h0038;
+                r_pc_q <= 16'h0038;
 
             // INT (IM2): jump through the vector table once both bytes are read
             if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM2))

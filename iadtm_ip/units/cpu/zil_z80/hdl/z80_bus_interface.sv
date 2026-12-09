@@ -105,9 +105,12 @@ module z80_bus_interface
                     endcase
                 end
 
-                // Decode: the opcode fetch's T3, the refresh strobe.
-                S_DECODE: begin
-                    o_adr    = i_pc;
+                // Decode: the opcode fetch's T3, the refresh strobe, with the refresh address
+                // {I, R} on the bus. R has already counted this M1 (at T2), so the refresh
+                // shows the value before that increment, as on a Z80. S_INT_RFSH is the
+                // interrupt acknowledge's T3-T4.
+                S_DECODE, S_INT_RFSH: begin
+                    o_adr    = {i_i, i_r[7], i_r[6:0] - 7'd1};
                     o_mreq_n = 1'b0;
                     o_rfsh_n = 1'b0;
                 end
@@ -125,13 +128,14 @@ module z80_bus_interface
                 end
 
                 // ------------------------------------------------------------------
-                // Interrupt acknowledge (4 T-states): M1 with IORQ instead of MREQ.
-                // The device drives its vector while both are low.
+                // Interrupt acknowledge: M1 with IORQ instead of MREQ. With the fetch's T1
+                // before it, T2 and two automatic wait states (IORQ low from the first); the
+                // device drives its vector while both are low, read as the second ends.
                 // ------------------------------------------------------------------
                 S_INT_ACK: begin
                     o_adr  = i_pc;
                     o_m1_n = 1'b0;
-                    if (i_tstate >= 2'd2)
+                    if (i_tstate >= 2'd1)
                         o_iorq_n = 1'b0;
                 end
 
@@ -140,7 +144,7 @@ module z80_bus_interface
                 // ------------------------------------------------------------------
                 S_MEM_RD: begin
                     // Address — same complex mux as before
-                    o_adr = (i_exec == X_INT_IM2) ? {i_i, i_op_lo[7:1], 1'b0}
+                    o_adr = (i_exec == X_INT_IM2) ? {i_i, i_op_lo}
                           : (i_exec == X_LD_A_MEM_RR) ? (i_rrpair_sel[0] ? i_de : i_bc)
                           : (f_is_cb(i_exec) || (i_exec == X_RLD) || (i_exec == X_RRD) ||
                              f_is_block_cp(i_exec) || f_is_block_out(i_exec))
@@ -278,7 +282,7 @@ module z80_bus_interface
 
                 S_STACK_RD2: begin
                     if (i_exec == X_INT_IM2)
-                        o_adr = {i_i, i_op_lo[7:1], 1'b1};
+                        o_adr = {i_i, i_op_lo} + 16'd1;   // IM 2: the whole vector byte, as on a Z80
                     else if ((i_exec == X_LD_HL_MEM_NN) ||
                         (i_exec == X_LD_RR_MEM_NN) ||
                         (i_exec == X_LD_IX_MEM_NN) ||
