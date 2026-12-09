@@ -122,7 +122,7 @@ The core is verified by the instruction-set bench (`hvl/z80_isa_tb.sv`), the dir
 testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`) and
 a bare-metal C software-image regression, all run under Verilator.
 
-**Last verification result (2026-11-08, Verilator 5.052):** ZEXDOC PASS (all 67 groups,
+**Last verification result (2026-11-08, Verilator 5.052):** `tstate_check` PASS (105 of 105 at CE_DIV 1 and 6, 2026-12-09); ZEXDOC PASS (all 67 groups,
 run one group per image on one build); `isa_check` PASS (230 of 230 cases at CE_DIV 1
 and 6, with no wait states and with up to 6 random wait states a bus cycle, 2026-12-06,
 after the BUSRQ fix of rev 1.4); `z80_tb` PASS (21 of 21, 2026-12-06); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
@@ -204,7 +204,7 @@ multiple T-states (clock cycles), with per-state timing rules for M1 (instructio
 memory/stack access, I/O access, and internal operations. Each state has its Z80 length: M1 fetch cycles are 4 T-states; memory/stack cycles are 3 T-states;
 I/O cycles are 4 T-states. WAIT insertion at T2 prolongs memory/I/O access. The refresh cycle
 (RFSH strobe) is issued during T3-T4 of every M1 fetch; the address bus then carries the
-PC, not `{8'h00, R}` ([§10](#10-open-items)). Per-instruction T-state totals are not checked by any bench. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
+PC, not `{8'h00, R}` ([§10](#10-open-items)). Every instruction takes its Z80 User Manual (UM0080) T-state total from M1 to M1: a timing governor pads one that finishes early (see [Instruction T-State Totals](#instruction-t-state-totals)); `make tstate_check` measures 105 instructions and interrupt responses. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
 increment gating are synchronized to T-state timing. Details are in [§3.3](#33-t-state-bus-timing).
 
 The principal datapath blocks are:
@@ -247,10 +247,11 @@ are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter 
 
 | FSM State | Machine Cycle Type | T-States | M1 | MREQ | IORQ | RD | WR | RFSH | Notes |
 |-----------|-------------------|----------|----|----|------|----|----|------|-------|
-| S_FETCH, S_PREFIX | Instruction fetch (M1) | 4 (T1–T4) | 0–3 | T2–T2 | — | T2–T2 | — | T3–T4 | Address bus shows i_pc (T1–T2), R-register {0,R} (T3–T4) |
+| S_FETCH, S_PREFIX | Instruction fetch (M1), T1–T2 | 2 (T1–T2) | T1–T2 | T2 | — | T2 | — | — | The opcode is read in T2. The fetch's T3 is `S_DECODE` and its T4 is the first execute state; a prefix fetch ends in T2 and the next fetch starts. |
+| S_DECODE | Fetch T3 (refresh) | 1 | — | T3 | — | — | — | T3 | Address bus shows the PC (§10) |
 | S_OP_FETCH1, S_OP_FETCH2 | Operand fetch (M2/M3) | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows i_pc |
 | S_IDX_D, S_IDX_OP | `DD CB`/`FD CB` displacement and final opcode | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Read as memory reads, not M1 cycles |
-| S_INT_ACK | Maskable interrupt acknowledge | 4 (T1–T4) | T1–T4 | — | T3–T4 | — | — | — | The device drives its vector while M1 and IORQ are low. A real Z80 adds two automatic wait states (6 T-states); this core does not. |
+| S_INT_ACK | Maskable interrupt acknowledge | 4 (T1–T4) | T1–T4 | — | T3–T4 | — | — | — | The device drives its vector while M1 and IORQ are low. A real Z80 adds two automatic wait states (6 T-states); this core does not, but the governor pads the whole response to its UM0080 total. |
 | S_MEM_RD | Memory read | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows memory address (HL, IX+d, IY+d, nn); data latched at T3 |
 | S_MEM_WR | Memory write | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows memory address; data driven T2–T3 |
 | S_STACK_RD1, S_STACK_RD2 | Stack pop | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows SP; data latched at T3 |
@@ -259,6 +260,29 @@ are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter 
 | S_IO_WR | I/O write | 4 (T1–T4) | — | — | T2–T4 | — | T2–T4 | — | Address bus shows port address (BC); data driven T2–T4 |
 | S_EXEC | Internal operations | 1 (atomic) | — | — | — | — | — | — | No bus transaction |
 | S_LDI_WB | Block-move cleanup | 1 (atomic) | — | — | — | — | — | — | No bus transaction |
+| S_PAD | Timing governor | 1 each | — | — | — | — | — | — | Internal T-states that bring the instruction up to its UM0080 total |
+
+#### Instruction T-State Totals
+
+The bus cycles alone are shorter than a Z80 instruction: the Z80's internal cycles (the
+5 T-states of a taken `JR`, the 7 of `ADD HL,rr`, the address arithmetic of `(IX+d)`) are
+not modelled as states. Since rev 1.6 a governor in `z80.sv` makes each instruction's total
+exact instead. `r_tcnt_q` counts the T-states since the instruction's first M1 cycle (wait
+states excluded); at `S_DECODE`, `f_t_insn` looks up the UM0080 total from the prefix and
+opcode (`f_t_main`, `f_t_ed`, and the `CB`, `DD`/`FD` and `DD CB`/`FD CB` rules), and a taken
+`JR cc`/`DJNZ` (+5), a true `CALL cc` (+7) or `RET cc` (+6) and a repeating block instruction
+(+5) add their extra T-states. When the instruction would start the next fetch early,
+`S_PAD` holds it until the total is reached. Interrupt responses are counted from T1 of the
+fetch they replace: NMI 11, IM 0 (`RST` on the bus) and IM 1 13, IM 2 19. Each extra
+`DD`/`FD` prefix in a chain counts as a 4-T-state instruction. `HALT` is not padded.
+
+Totals are exact; the placement of bus cycles inside an instruction is not. Padding comes
+at the end, so, for example, a taken `JR e` reads its displacement in T5–T7 and then waits
+5 T-states, where a Z80 reads it and then computes for 5. Software that counts T-states
+between instructions, as the Neo Geo's and Sega's sound drivers do, sees Z80 timing.
+`hvl/z80_tstate_tb.sv` (`make tstate_check`) checks 105 instructions and interrupt
+responses from M1 to M1, and `z80_isa_tb` flags any instruction whose datapath runs past
+its total (the governor can only lengthen one).
 
 #### WAIT Signal Insertion
 
@@ -371,6 +395,7 @@ sw/
 | `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`, the shadow set `AF' BC' DE' HL'`, `IX`/`IY`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Complete** |
 | `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Complete** |
 | `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Complete** |
+| `hvl/z80_tstate_tb.sv`           | `z80_tstate_tb`           | T-state totals of 105 instructions and the four interrupt responses, M1 to M1, against UM0080, at CE_DIV 1 and 6 (`make tstate_check`). | Passing |
 | `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 230 cases (with NMIs and IM 1 interrupts at random bus phases), at CE_DIV 1 and 6, each with no wait states and with 0-6 random wait states a bus cycle from a slow memory (`make isa_check`). | Passing |
 | `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | ZEXDOC PASS, 67 of 67 (2026-11-08) |
 
@@ -473,6 +498,7 @@ This section separates:
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
 Validation run summary (2026-11-08, Verilator 5.052):
+- `make tstate_check`: **PASS**, 105 of 105 at CE_DIV 1 and 6 (2026-12-09). With the governor disabled, 81 fail.
 - `make isa_check`: **PASS**, 230 of 230 cases in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6, with
   no wait states and with `WAIT_MAX` = 6 (2026-12-06): each bus cycle, opcode fetches and
   interrupt acknowledges included, holds `/WAIT` low for 0-6 enabled clocks from its start,
@@ -920,6 +946,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.6 | 2026-12-09 | _pending_ | **UM0080 T-state totals.** Measured against the Z80 User Manual, 74 of 82 instructions had wrong T-state counts at any clock enable: separate decode and execute states added 1–2 T-states after each 4-T-state fetch, and internal cycles were missing. The opcode fetch now ends in T2, `S_DECODE` is its T3 (refresh) and the first execute state its T4, so the bus cycles never run past the Z80's; a governor (`r_tcnt_q`, `f_t_insn`, new state `S_PAD` = 19) then holds the next fetch until the instruction reaches its UM0080 total, including taken branches, true `CALL cc`/`RET cc`, block repeats, chained prefixes and the NMI, IM 0, IM 1 and IM 2 responses. The T-state counter now gives `/WAIT` priority over the end of an M-cycle (the fetch ends in T2, the T-state `/WAIT` extends). New `hvl/z80_tstate_tb.sv` (`make tstate_check`): 105 of 105 at CE_DIV 1 and 6; 81 fail with the governor disabled. `z80_isa_tb` counts instructions that run past their total (none; a lowered table entry is caught). `isa_check` (230 cases, 4 configurations), `sw_regression` (4 of 4) and `verilator_all` in `consoles/sms`, `md` and `ng` pass. Bus-cycle placement inside an instruction still differs from a Z80. | `FEAT-038` (Z80 part) |
 | 1.5 | 2026-12-07 | `6cb6f4d9` | **Documentation accuracy pass.** The "phase-1"/"phase-2" and Scaffold labels are gone (every block is complete); decode covers every documented opcode space; the file tree lists the ISA and ZEXDOC benches; isa_check is 230 cases throughout; RFSH drives the PC, not R, as §10 says; the harness notes drop the OI-V2 history; §10 is tracked as `FEAT-052`. | |
 | 1.4 | 2026-12-06 | `732d38d2` | **BUSRQ no longer aborts a bus cycle.** The Mega Drive's Gate 3 found that `/BUSRQ` arriving mid-cycle cut the cycle short and, after the release, issued its strobes again: the Mega Drive's write-only bank register shifted twice and its Z80 ran off into the window. BUSAK is now granted only at a clock enable that ends a bus cycle (`w_busak_next`), and while it is held the core's clock enable (`w_ce_core`) is withheld from the top-level state and the register file, so the CPU resumes exactly where it stopped. `w_busak_assert` and `w_busak_hold` are gone. `z80_tb` gains a mid-cycle test: `/BUSRQ` at each of 48 clock offsets, held 1 or 5 clocks, across fetches, operand reads and writes; every byte must be read once and every write strobed once. It fails with the grant ungated by the cycle end. `isa_check` (230 cases, with and without wait states) and `z80_tb` (21 of 21) pass. `sms` and `ng` tie `/BUSRQ` high and are unchanged. Needed by the Mega Drive (`FEAT-047`). | — |
 | 1.3 | 2026-12-06 | `4248c380` | **`/WAIT` verified, and the interrupt acknowledge made extendable.** `z80_isa_tb` gains `WAIT_MAX`: a slow memory holds `/WAIT` low for 0 to `WAIT_MAX` enabled clocks from the start of every bus cycle, returns a garbage byte until then, does writes only at the end, and checks that the address and write data hold. `isa_check` now also runs all 228 cases at CE_DIV 1 and 6 with `WAIT_MAX` = 6, and they pass: opcode fetches, memory, stack and I/O cycles all wait (the README's note that M1 cycles were never extended was stale). The interrupt acknowledge could not be extended, since WAIT was sampled in T2 and IORQ falls in T3; WAIT now holds T3 there (`w_wait_tstate` in `z80.sv`), which fixed IM 0 with `RST` under wait states. The bench fails with `/WAIT` ignored and with opcode fetches not waiting. The Neo Geo's M ROM port then found a second fault: an NMI or INT arriving in T2-T4 of a fetch forced its last T-state and cut it short, even with `/WAIT` low. Interrupts are now accepted only at T1 of a fetch (`w_irq_window`); the bench's slow memory became race-free (nonblocking state) and flags any cycle that ends while `/WAIT` is low, and two cases fire NMIs and IM 1 interrupts at random bus phases (230 cases), which fail with interrupts accepted mid-fetch. `z80_tb` and `sw_ci_gate` pass. Needed by the Neo Geo's M ROM port (`FEAT-038`). | — |

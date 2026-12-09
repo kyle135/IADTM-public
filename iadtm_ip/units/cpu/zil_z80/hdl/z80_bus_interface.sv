@@ -105,6 +105,13 @@ module z80_bus_interface
                     endcase
                 end
 
+                // Decode: the opcode fetch's T3, the refresh strobe.
+                S_DECODE: begin
+                    o_adr    = i_pc;
+                    o_mreq_n = 1'b0;
+                    o_rfsh_n = 1'b0;
+                end
+
                 // ------------------------------------------------------------------
                 // Operand-fetch cycles (3 T-states, M2/M3 memory read)
                 //   T1: address setup; T2-T3: MREQ+RD

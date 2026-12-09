@@ -173,6 +173,21 @@ module z80_isa_tb;
         .o_busak_n ( busak_n )
     );
 
+    // UM0080 timing: the core pads an instruction that ends early up to its total
+    // (S_PAD) but cannot shorten one, so an instruction whose datapath runs past its
+    // total would be long. Count every one that does.
+    integer timing_overruns = 0;
+    always @(posedge clk) begin
+        if (rst_n && dut.w_ce_core && (dut.r_state_next == S_FETCH) &&
+            (dut.r_state_q != S_FETCH) && (dut.r_state_q != S_PAD) && (dut.r_state_q != S_HALT) &&
+            ({2'b0, dut.r_tcnt_q} + 8'd1 > {2'b0, dut.w_tgt})) begin
+            if (timing_overruns < 10)
+                $display("  FAIL: timing overrun: prefix/opcode at %h exec %0d took %0d T, UM0080 %0d",
+                         dut.r_pc_q, dut.r_exec_q, dut.r_tcnt_q + 1, dut.w_tgt);
+            timing_overruns = timing_overruns + 1;
+        end
+    end
+
     wire [7:0]  a  = dut.u_register_file.r_a_q;
     wire [7:0]  f  = dut.u_register_file.r_f_q;
     wire [7:0]  b  = dut.u_register_file.r_b_q;
@@ -1402,6 +1417,10 @@ module z80_isa_tb;
                 $display("  FAIL: too few bus cycles with wait states");
                 tests_failed = tests_failed + 1;
             end
+        end
+        if (timing_overruns != 0) begin
+            $display("  FAIL: %0d instructions ran past their UM0080 total", timing_overruns);
+            tests_failed = tests_failed + 1;
         end
         if (tests_failed != 0)
             $fatal(1, "[z80_isa_tb] FAIL");

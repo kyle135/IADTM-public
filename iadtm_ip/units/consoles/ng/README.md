@@ -18,7 +18,7 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | --- | --- |
 | **Maturity** | Simulation Verified through Gate 8 |
 | **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 16 of 18 ngdevkit examples match MAME frame for frame and in sound |
-| **Missing** | The Z80's T-state timing and a MAME re-check for Gate 9 (the 68000's fix is in); the board image (Gate 10) |
+| **Missing** | A MAME re-check for Gate 9 (the 68000 and Z80 timing fixes are in); the board image (Gate 10) |
 | **Boards** | QMTECH EP4CGX150 planned (Gate 10) |
 | **Open issues** | `FEAT-038` |
 

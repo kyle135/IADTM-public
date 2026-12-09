@@ -35,6 +35,7 @@ help:
 	@echo "  verilator_compile_for_simulation - Compile z80_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                    - Compile + run z80_tb with Verilator (shared tools.mk recipe)"
 	@echo "  isa_check                        - Run z80_isa_tb at CE_DIV 1 and 6 (documented instruction families)"
+	@echo "  tstate_check                     - Check 105 instruction T-state totals against UM0080 at CE_DIV 1 and 6"
 	@echo "  zex_check ZEX_IMAGE=<path>       - Run a CP/M instruction exerciser such as ZEXDOC (slow)"
 	@echo "  sw_ci_gate                       - Run fast software-image CI gate (3 workloads)"
 	@echo "  sw_regression                    - Run the software-image regression (4 workloads)"
@@ -58,6 +59,19 @@ isa_check:
 	$(call z80_isa_run,6,0)
 	$(call z80_isa_run,1,6)
 	$(call z80_isa_run,6,6)
+
+# Counts M1-to-M1 T-states of 105 instructions and interrupt responses against the Z80
+# CPU User Manual (UM0080), at CE_DIV 1 and 6.
+define z80_tstate_run
+	$(VERILATOR) --binary --sv --timing -Wno-fatal -Wno-lint --top-module z80_tstate_tb \
+	    -GCE_DIV=$(1) --Mdir obj_dir_tstate_$(1) -o sim $(VERILOG_HDL_FILES) hvl/z80_tstate_tb.sv
+	obj_dir_tstate_$(1)/sim | tee obj_dir_tstate_$(1)/z80_tstate.log
+	grep -q "All tests PASSED" obj_dir_tstate_$(1)/z80_tstate.log
+endef
+
+tstate_check:
+	$(call z80_tstate_run,1)
+	$(call z80_tstate_run,6)
 
 # Runs a CP/M exerciser such as ZEXDOC, which is not in this repository:
 #   make zex_check ZEX_IMAGE=<path to zexdoc.com>

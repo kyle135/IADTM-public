@@ -168,10 +168,10 @@ out of phase) and `16-sound-music` (FM notes drift up to 1 ms) failed on CPU tim
   so instructions ran long while the reset interrupt (level 3) was pending; a `tst.w d16(sp)` /
   taken `bne.s` loop took 31 clocks instead of 22. Fixed in `mot_68000` rev 1.30 (2026-12-09);
   `mame_check` has not been rerun since.
-- `zil_z80`: its T-states do not follow the Z80 User Manual at any clock enable: separate
-  decode and execute states add 1-2 T-states to every instruction after its 4-T-state opcode
-  fetch, and internal cycles are missing, so instructions that have them run short. To be
-  fixed in the unit.
+- `zil_z80`: its T-states did not follow the Z80 User Manual at any clock enable: separate
+  decode and execute states added 1-2 T-states to every instruction, and internal cycles were
+  missing, so instructions that have them ran short. Fixed in `zil_z80` rev 1.6 (2026-12-09):
+  every instruction takes its UM0080 total; `mame_check` has not been rerun since.
 
 No commercial title has been tried.
 
