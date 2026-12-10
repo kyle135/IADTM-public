@@ -11,7 +11,7 @@
 //   Mode 3: (An)+ (postincrement)
 //   Mode 4: -(An) (predecrement)
 //   Mode 5: (d16,An) (displacement)
-//   Mode 6: (d8,An,Xn) (brief indexed)
+//   Mode 6: (d8,An,Xn) (brief indexed; extension bits 10-8 ignored, as on the 68000)
 //   Mode 7/0: (xxx).W (16-bit absolute)
 //   Mode 7/1: (xxx).L (32-bit absolute)
 //   Mode 7/2: (d16,PC) (PC-relative)
@@ -203,12 +203,18 @@ module mot_68000_ea_tb;
         if (o_is_memory !== 1'b1) $fatal(1, "(32,A0,D0.L): not memory");
         if (o_num_ext_words !== 2'd1) $fatal(1, "(32,A0,D0.L): ext words mismatch");
         if (o_ea !== (reg_a[0] + 32'h20 + reg_d[0])) $fatal(1, "(32,A0,D0.L): EA mismatch");
-        ext1 = 16'h0100;  // bit 8 = 1 (full format, illegal)
+        // The 68000 ignores extension bits 10-8 (the 68020's scale and full-format
+        // bits; SingleStepTests/m68000 has such words): still D0.W, d8 = 0.
+        ext1 = 16'h0100;  // bit 8 set
         #1;
-        if (o_illegal !== 1'b1) $fatal(1, "Full-format: should be illegal");
-        ext1 = 16'h0600;  // bits [10:9] = 01 (scale *2, illegal)
+        if (o_illegal !== 1'b0) $fatal(1, "Bit 8 set: marked illegal");
+        if (o_ea !== (reg_a[0] + {{16{reg_d[0][15]}}, reg_d[0][15:0]}))
+            $fatal(1, "Bit 8 set: EA mismatch");
+        ext1 = 16'h0600;  // bits [10:9] = 11 (a 68020 scale)
         #1;
-        if (o_illegal !== 1'b1) $fatal(1, "Scaled index: should be illegal");
+        if (o_illegal !== 1'b0) $fatal(1, "Bits 10-9 set: marked illegal");
+        if (o_ea !== (reg_a[0] + {{16{reg_d[0][15]}}, reg_d[0][15:0]}))
+            $fatal(1, "Bits 10-9 set: EA mismatch (scale must be ignored)");
         $display("[EA Mode 6] PASS");
 
         //--------- Mode 7 / Reg 0: (xxx).W ---------

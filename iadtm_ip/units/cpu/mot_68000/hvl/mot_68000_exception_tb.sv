@@ -329,10 +329,11 @@ module mot_68000_exception_tb;
         // --- JMP (A0) with A0 odd traps through vector 3 (address error) ---------
         dut.u_register_file.o_ssp = STACK_BASE;
         wait_pc(VECTOR3_TARGET);
-        // Group 0 long frame: a program-space read (status 0x0016: R/W=1, I/N=0,
-        // FC=110 supervisor program) of the odd target, with the JMP in the IR.
+        // Group 0 long frame: a program-space read (status 0x4ED6: R/W=1, I/N=0,
+        // FC=110 supervisor program, and bits 15-5 from the IR as the 68000 leaves
+        // them) of the odd target, with the JMP in the IR.
         addr_err_saved_pc = VECTOR7_TARGET + 32'd16; // address after the trapping JMP
-        check_long_frame("Address error", 16'h0016, 32'h0000_6001, 16'h4ED0, 16'h2700,
+        check_long_frame("Address error", 16'h4ED6, 32'h0000_6001, 16'h4ED0, 16'h2700,
                          addr_err_saved_pc);
         // JMP (A0) must not have actually executed: PC did not redirect to A0's odd
         // value on its way to the trap (it landed on the vector target instead).
@@ -347,9 +348,10 @@ module mot_68000_exception_tb;
         dut.u_register_file.o_ssp = STACK_BASE;
         wait_pc(VECTOR2_TARGET);
         // Group 0 long frame, built from the faulting cycle the arbiter latched: the
-        // opcode fetch at POISON_ADR (supervisor program read, status 0x0016). The IR
+        // opcode fetch at POISON_ADR (supervisor program read, status 0x4EF6 with the
+        // IR's bits 15-5). The IR
         // still holds the JMP abs.L that got there; the stacked PC is POISON_ADR.
-        check_long_frame("Bus error", 16'h0016, POISON_ADR, 16'h4EF9, 16'h2700, POISON_ADR);
+        check_long_frame("Bus error", 16'h4EF6, POISON_ADR, 16'h4EF9, 16'h2700, POISON_ADR);
 
         wait_pc(VECTOR2_TARGET + 32'd2); // NOP retired without a further trap
 

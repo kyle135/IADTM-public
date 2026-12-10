@@ -6,8 +6,10 @@ not valid BCD, and check cumulative carries and sums. This models those loops wi
 two implementations of the (undefined) invalid-BCD arithmetic:
   - EASy68K v5.16.1 (Sim68K CODE5.CPP), which MCL68 was developed on: it must
     reproduce every constant MCL68 checks;
-  - the Musashi 68000 core, which hdl/mot_68000_bcd.sv follows (checked exhaustively
-    by hvl/mot_68000_bcd_tb.sv): its values are the errata.
+  - the 68000's datapath, which hdl/mot_68000_bcd.sv follows (checked exhaustively
+    by hvl/mot_68000_bcd_tb.sv, and against MAME's 68000 by the SingleStepTests
+    vectors, make step_check): a binary add or subtract, corrected by 6 per digit
+    that carried or borrowed. Its values are the errata.
 Run it to see both; it exits non-zero if the EASy68K model disagrees with MCL68.
 """
 
@@ -46,31 +48,27 @@ def easy68k_nbcd(d, x):
     return (r + (t << 4)) & 0xFF, b
 
 
-def musashi_abcd(s, d, x):
-    r = (s & 0xF) + (d & 0xF) + x
-    if r > 9:
-        r += 6
-    r += (s & 0xF0) + (d & 0xF0)
-    c = int(r > 0x99)
-    return (r - 0xA0 if c else r) & 0xFF, c
+def m68k_abcd(s, d, x):
+    b = d + s + x                                     # binary sum, 9 bits
+    bc = ((d & s) | (~b & (d | s))) & 0x88            # binary carries out of bits 3 and 7
+    dc = (((b + 0x66) ^ b) & 0x110) >> 1              # decimal carries (digit > 9)
+    cr = (bc | dc) - ((bc | dc) >> 2)                 # 6 per carrying digit
+    f = (b + cr) & 0xFF
+    c = ((bc >> 7) | ((b >> 7) & ~(f >> 7)) | (dc >> 7)) & 1
+    return f, c
 
 
-def musashi_sbcd(s, d, x):
-    r = ((d & 0xF) - (s & 0xF) - x) & M
-    if r > 9:
-        r = (r - 6) & M
-    r = (r + (d & 0xF0) - (s & 0xF0)) & M
-    c = int(r > 0x99)
-    return ((r + 0xA0) & M if c else r) & 0xFF, c
+def m68k_sbcd(s, d, x):
+    b = (d - s - x) & 0xFF                            # binary difference
+    bc = ((~d & s) | (b & ~(d ^ s))) & 0x88           # binary borrows out of bits 3 and 7
+    cr = bc - (bc >> 2)                               # 6 per borrowing digit
+    f = (b - cr) & 0xFF
+    c = ((bc >> 7) | (~(b >> 7) & (f >> 7))) & 1
+    return f, c
 
 
-def musashi_nbcd(d, x):
-    r = (0x9A - d - x) & 0xFF
-    if r == 0x9A:
-        return 0, 0
-    if (r & 0x0F) == 0xA:
-        r = ((r & 0xF0) + 0x10) & 0xFF
-    return r, 1
+def m68k_nbcd(d, x):
+    return m68k_sbcd(d, 0, x)                         # NBCD is SBCD from 0
 
 
 def pair_loop(op, x_in):
@@ -111,14 +109,14 @@ def results(abcd, sbcd, nbcd):
 
 def main() -> int:
     easy = results(easy68k_abcd, easy68k_sbcd, easy68k_nbcd)
-    musashi = results(musashi_abcd, musashi_sbcd, musashi_nbcd)
+    m68k = results(m68k_abcd, m68k_sbcd, m68k_nbcd)
     ok = True
     for test, expected in MCL68.items():
         match = easy[test] == expected
         ok &= match
         print(f"{test:14s}  MCL68 {' '.join(f'{v:X}' for v in expected):20s}"
               f"  EASy68K {'matches' if match else 'DIFFERS'}"
-              f"  Musashi {' '.join(f'{v:X}' for v in musashi[test])}")
+              f"  68000 {' '.join(f'{v:X}' for v in m68k[test])}")
     return 0 if ok else 1
 
 

@@ -47,12 +47,12 @@ muldiv_tests:
         CHECK_CCR $08
         CHECK_L d0,$0000ffff
 
-        TEST    $0e03                   ; DIVU overflow: V set, N/Z kept, Dn unchanged
-        moveq   #-1,d0
-        LDI     $0000ffff,d1
+        TEST    $0e03                   ; DIVU overflow: N=1 Z=0 V=1 C=0, Dn unchanged
+        moveq   #-1,d0                  ; (N and Z are undefined in the manual; this is
+        LDI     $0000ffff,d1            ; MAME's 68000 and the SingleStepTests vectors)
         SETCCR  $0d                     ; N, Z, C set going in
         divu    d1,d0
-        CHECK_CCR $0e
+        CHECK_CCR $0a
         CHECK_L d0,$ffffffff
 
         TEST    $0e04                   ; DIVS: truncation toward zero, remainder sign = dividend's
@@ -75,12 +75,12 @@ muldiv_tests:
         LDI     $00008000,d0
         SETCCR  $00
         divs    #1,d0
-        CHECK_CCR $02
+        CHECK_CCR $0a                   ; N=1 Z=0 V=1 C=0, as for DIVU
         CHECK_L d0,$00008000
         LDI     $80000000,d0
         SETCCR  $04
         divs    #-1,d0
-        CHECK_CCR $06
+        CHECK_CCR $0a
         CHECK_L d0,$80000000
 
         TEST    $0e06                   ; divide by zero: vector 5, C cleared, next PC stacked

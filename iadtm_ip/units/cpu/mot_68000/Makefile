@@ -34,7 +34,7 @@ vl_run   = ./obj_dir_$(1)/V$(1)
 
 .PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
 	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 \
-	gate12 gate12_sw gate13 timing_probe ce_check
+	gate12 gate12_sw gate13 timing_probe ce_check step_check
 
 help:
 	@echo "Targets:"
@@ -59,6 +59,7 @@ help:
 	@echo "  verilator_fetch_controller_all    - Compile + run fetch-controller integration"
 	@echo "  verilator_instruction_prefix_all  - Compile + run prefix commit test"
 	@echo "  timing_probe                      - Diagnostic: per-instruction clocks for 43 register-direct cases; no pass/fail"
+	@echo "  step_check STEP_TESTS=<dir>       - Gate 17: SingleStepTests/m68000 vectors (v1/) against sw/step_baseline.txt"
 	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
 	@echo "  regression                        - The full suite: the Gate 7 unit benches, the EA bench, sw/, gate12, gate13, ce_check and mot_68000_tb"
 	@echo "  ce_check                          - sw/ and gate13 again with i_ce pulsing (CE_PERIOD=7 by default: the Mega Drive's MCLK/7)"
@@ -144,6 +145,15 @@ timing_probe:
 	python3 sw/mkhex.py $(GATE13_OUT)/timing.bin $(GATE13_OUT)/timing.hex
 	$(call vl_build,mot_68000_timing_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_timing_tb.sv)
 	$(call vl_run,mot_68000_timing_tb) +HEX=$(GATE13_OUT)/timing.hex
+
+# Gate 17: golden single-instruction vectors. STEP_TESTS is the v1/ directory of
+# https://github.com/SingleStepTests/m68000 (not in this repository). Fails if any file
+# passes fewer tests than sw/step_baseline.txt records; STEP_RECORD=1 rewrites it.
+STEP_TESTS ?=
+step_check:
+	@test -d "$(STEP_TESTS)" || { echo "Set STEP_TESTS to the SingleStepTests/m68000 v1/ directory"; exit 1; }
+	$(call vl_build,mot_68000_step_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_step_tb.sv)
+	python3 sw/run_step_tests.py "$(STEP_TESTS)" obj_dir_mot_68000_step_tb/Vmot_68000_step_tb sw/step_baseline.txt $(if $(STEP_RECORD),--record)
 
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:

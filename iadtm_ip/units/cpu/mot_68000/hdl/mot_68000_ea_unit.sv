@@ -14,10 +14,11 @@
 //      words, and reports the pre-decrement/post-increment adjustment and the extension
 //      word count the fetch sequencer must supply -- it does not perform the bus cycles
 //      or apply the register adjustment itself (Gate 9's bus sequencer drives both).
-//      The brief (word) index-extension format is the only one implemented; the
-//      68020-only full-format extension word (bit 8 set) and scaled index (bits
-//      [10:9] != 00) are flagged illegal, as are the three permanently reserved
-//      mode-111 sub-registers (101-111). The index register itself is sign-extended
+//      The brief (word) index-extension format is the only one implemented. A 68000
+//      ignores bits 10-8 of the extension word (the 68020's scale and full-format
+//      bits), so they do not make it illegal (until 2026-12-10 they did, which the
+//      SingleStepTests vectors caught); the three permanently reserved mode-111
+//      sub-registers (101-111) are flagged illegal. The index register itself is sign-extended
 //      from its low word or taken at full width per the brief extension word's
 //      word/long bit (bit 11). Verified against 17 hand-computed directed cases
 //      (one per addressing mode plus the illegal/reserved encodings) with an Icarus
@@ -90,7 +91,7 @@ module mot_68000_ea_unit
     //-----------------------------------------------------------------------------------
     assign c_disp16    = {{(D-16){i_ext1[15]}}, i_ext1};
     assign c_disp8     = {{(D-8){i_ext1[7]}}, i_ext1[7:0]};
-    assign c_brief_bad = i_ext1[8] || (i_ext1[10:9] != 2'b00);
+    assign c_brief_bad = 1'b0;                  // the 68000 ignores extension bits 10-8
     assign c_byte_adj  = (i_ea_reg == 3'b111) ? D'(2) : D'(1);
     // Kept outside EA_DECODE so that block never reads one of its own outputs (a
     // block that does can re-trigger itself forever in an event-driven simulator).

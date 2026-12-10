@@ -106,9 +106,10 @@ is the history of how each piece landed; this section is the to-do list.
   whose next fetch is an odd address is dropped in favour of the address error);
   exact stacked PC and address-error access address (both approximations now);
   address error from an odd SSP during exception stacking.
-- **Gates 16-18:** silicon quirks, golden-reference vectors (instruction-level
-  tests from a cycle-exact model, such as the MAME-generated SingleStepTests
-  suite), and real software on a board.
+- **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
+  87.6% pass, and 38,951 of the 39,478 failures end in an address error (Gate 15
+  frame fidelity). See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
+- **Gates 16 and 18:** silicon quirks, and real software on a board.
 
 ### 4. Tooling notes
 
@@ -750,12 +751,13 @@ Slice 7 covers the two-operand memory forms and the BCD instructions:
 - A new combinational `mot_68000_bcd.sv` does ABCD/SBCD (`Dy,Dx` and
   `-(Ay),-(Ax)`) and NBCD (`Dn` and memory, read-modify-write through the slice 4
   path). C and X take the decimal carry/borrow, and Z is sticky. N and V are
-  undefined on the 68000; they follow the Musashi core so software sees plausible
-  values.
+  undefined on the 68000; they followed the Musashi core at first, and since rev 1.31
+  follow the 68000's datapath (see Gate 17).
 - An odd word/long operand address is an address error.
 
-Verified by `hvl/mot_68000_bcd_tb.sv` (all 262,656 ABCD/SBCD/NBCD inputs against a
-transcription of Musashi's algorithms, including non-BCD inputs) and
+Verified by `hvl/mot_68000_bcd_tb.sv` (all 262,656 ABCD/SBCD/NBCD inputs, including
+non-BCD inputs, against a transcription of Musashi's algorithms; since rev 1.31 against
+the 68000's datapath) and
 `sw/tests/xy_bcd.s` (4-byte BCD and 64-bit binary adds through memory, SUBX on A7,
 string compare, NBCD on memory, address error). 10 injected RTL faults are each
 caught.
@@ -855,13 +857,16 @@ After Gate 11, the third-party functional test Gate 10 deferred landed:
   - ROL/ROR by a register count: a zero count left C set from a boundary bit
     instead of clearing it. A nonzero multiple of the size took C from the wrong
     end, where it should be the last bit rotated out (`shift.s` `$040c`).
-- **23 errata (`errata.txt`), each checked against the image before use:** checks
+- **18 errata (`errata.txt`), each checked against the image before use:** checks
   whose expected values are EASy68K's rather than the 68000's.
   - 8 MOVE-from-SR checks expect reserved SR bits back.
-  - 12 ABCD/SBCD checks sum results over operands that aren't valid BCD, where the
+  - 8 ABCD/SBCD checks sum results over operands that aren't valid BCD, where the
     68000's results are undefined. `bcd_models.py` shows that EASy68K's arithmetic
     reproduces all 16 of MCL68's BCD constants; the errata use its independent
-    model of the Musashi algorithm, which the core follows.
+    model of the 68000's datapath, which the core follows (23 errata with Musashi's
+    algorithm before rev 1.31).
+  - 2 DIVU/DIVS checks sum N and Z over overflowing divides, where they are
+    undefined: EASy68K clears both, the 68000 sets N (since rev 1.31, as the core).
 - **It has teeth:** of 7 faults injected in areas it covers, it catches 6. The
   seventh, a BCD carry not reaching X, is caught by `xy_bcd.s`.
 
@@ -904,10 +909,10 @@ order they should be tackled.
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Reset-vector loading is done (Gate 8: SSP/PC from vectors 0/1). Wire the remaining memory write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | None for the 68000 ISA: `mot_68000_control_length_unit.sv` counts every instruction's extension words (MOVE/MOVEA with up to four, the ALU family and immediates, bit operations and memory shifts, CHK, the SR/CCR immediates and STOP, MOVE to/from SR/CCR, Scc/TAS/NBCD, PEA, LINK, MOVEM, MOVEP and MULx/DIVx), and the PC-relative EA base is fixed. | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. The third-party MCL68 opcode test runs clean (23 documented EASy68K errata). Next, golden-reference instruction vectors (Gate 17). | Met: per-gate directed tests pass, and the MCL68 functional test program runs clean. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. The third-party MCL68 opcode test runs clean (18 documented EASy68K errata). Next, golden-reference instruction vectors (Gate 17). | Met: per-gate directed tests pass, and the MCL68 functional test program runs clean. |
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
-| Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
+| Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 18 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
 | Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,618 cases, 12 of them with a masked interrupt pending. | Seven cases exceed the table by 1-3 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for exceptions, interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,611 of 1,618 cases equal the datasheet exactly; the other seven are pinned to their measured excess. |
@@ -949,10 +954,13 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No roadmap gate is in progress. Gate 13 (cycle-accurate timing) is done, with the
-exceptions in [Cycle Timing (Gate 13)](#cycle-timing-gate-13), and Gate 12 (system
-bring-up) and Gate 11 (synthesis closure) before it. Next is Gate 14 (prefetch-queue
-fidelity); see [Remaining Work](#remaining-work) for the smaller open items.
+Gate 17 (golden-reference vectors) is in progress: see
+[Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17). Gate 13
+(cycle-accurate timing) is done, with the exceptions in
+[Cycle Timing (Gate 13)](#cycle-timing-gate-13), and Gate 12 (system bring-up) and
+Gate 11 (synthesis closure) before it. Most of Gate 17's remaining failures are
+address-error frames, which are Gate 15 work; Gate 14 (prefetch-queue fidelity) is
+also open. See [Remaining Work](#remaining-work) for the smaller open items.
 
 Gates 0 through 13 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
@@ -1845,6 +1853,56 @@ destination is known from the instruction itself.
   set it). Gate 14 takes this up.
 - The Gate 11 synthesis flows have not been re-run on the changed RTL (see Remaining Work).
 
+## Golden-Reference Vectors (Gate 17)
+
+`make step_check STEP_TESTS=<dir>` runs the
+[SingleStepTests/m68000](https://github.com/SingleStepTests/m68000) vectors: 127 files
+(one per instruction and size), 2,500 tests each, generated from MAME's microcoded
+68000. The suite isn't in this repository; clone it and point `STEP_TESTS` at its
+`v1/` directory. `sw/step_tests.py` converts each `.json.bin` file to a text
+vector file, and `hvl/mot_68000_step_tb.sv` runs it:
+
+- Memory is a sparse byte array loaded with the test's RAM. A small preamble ROM at
+  `$FFF000`, reached through the reset vectors, loads USP, D0-D7/A0-A6 and SSP, then
+  `RTE`s through a frame holding the test's SR and PC, so every test starts with the
+  trace bit, the supervisor bit and the prefetch exactly as specified. The preamble
+  and the frame are switched out of memory once the `RTE` has read them.
+- The test instruction is the first instruction boundary after the `RTE`'s. One clock
+  later the bench compares D0-D7, A0-A6, USP, SSP, SR, the PC (MAME's PC is the next
+  instruction's address plus 4, the prefetch; plus 0 after `STOP`) and every RAM byte
+  the test lists. An odd next PC is followed to the address-error boundary.
+- Clock counts are only reported (a histogram of measured minus expected), not
+  checked: Gate 13 covers timing.
+
+`sw/run_step_tests.py` runs every file and compares the passes with
+`sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
+`STEP_RECORD=1` rewrites the baseline. The run takes about seven minutes.
+
+Results (2026-12-10, Verilator 5.052): **278,022 of 317,500 (87.6%)**; 66 of the 127
+files pass all 2,500. Of the 39,478 failures, 38,951 are tests that end in an address
+error: the long frame's stacked PC, status word and SR, and how far an instruction
+gets (a predecrement, a `DBcc`'s count) before the fault, differ per instruction on the
+68000. That is Gate 15 work (exact stack frames). The other 527, not yet fixed:
+`LINK A7` (326: the 68000 pushes A7 as it was before the decrement; the core pushes
+the decremented value), `CHK` with a memory source (194: the stacked PC differs by 2
+in some forms), `ASL.b` by 8 or more (6: V should be set when a nonzero operand is
+shifted out entirely) and one `TST.w`. `run_step_tests.py` prints each file's
+address-error failures beside its pass count.
+
+Fixes the vectors found (rev 1.31):
+
+- Brief extension words: the 68000 ignores bits 10-8 (the 68020's scale and
+  full-format bits), where the EA unit had flagged them as illegal.
+- An address error from an odd PC (`RTS`, `RTR`, `RTE`, `JMP`, `Bcc` and others) stacks
+  the faulting instruction's address plus 2, as the 68000 does.
+- The long frame's status word carries IR bits 15-5 in its upper bits.
+- `CHK` traps with Z, V and C clear; a divide overflow leaves N=1, Z=0, V=1, C=0.
+- `ABCD`, `SBCD` and `NBCD` follow the 68000's datapath: a binary add or subtract
+  corrected by 6 per digit that carried or borrowed, so invalid (non-BCD) digits and
+  the undefined N and V come out as on the chip. `mot_68000_bcd_tb` now checks all
+  262,656 cases against that model; its old reference, Musashi's algorithm, differs
+  from the chip on 19,204 of them (invalid digits) and in V.
+
 ## Verification
 
 Everything here runs on Verilator 5.052 (`make regression`) except the gate-level
@@ -1926,6 +1984,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.31 | 2026-12-10 | _pending_ | **Gate 17 started: SingleStepTests/m68000 vectors (`FEAT-054`).** New `make step_check STEP_TESTS=<v1 dir>` (`hvl/mot_68000_step_tb.sv`, `sw/step_tests.py`, `sw/run_step_tests.py`, baseline `sw/step_baseline.txt`): 278,022 of 317,500 MAME-generated tests pass (87.6%, from 80.2% on the first run), 66 of 127 files completely; 38,951 of the 39,478 failures end in an address error (Gate 15). RTL fixes the vectors found: brief extension words ignore bits 10-8; an odd-PC address error stacks the instruction's address + 2; the long frame's status word carries IR bits 15-5; `CHK` clears Z, V and C as it traps; a divide overflow sets N=1, Z=0, V=1, C=0; `mot_68000_bcd` follows the 68000's datapath for invalid digits, N and V (was Musashi's algorithm). Benches updated to match: `mot_68000_bcd_tb` (new reference, 262,656 cases), `mot_68000_ea_tb`, `mot_68000_exception_tb`, `mot_68000_operand_tb`, `sw/tests/exc.s` and `muldiv.s`; MCL68's errata are now 18 (8 SR, 8 BCD, 2 divide-flag). `make regression` passes, run in two parts after the last bench edit (Verilator 5.052; sw 21/21 with mcl68, gate12, gate13 1,618 cases with the seven known, `ce_check`). | |
 | 1.30 | 2026-12-09 | _pending_ | **A masked interrupt no longer slows every instruction (`FEAT-038`).** Any interrupt request deferred the instruction-boundary decision a cycle, so while a request the mask held off was pending each instruction ran several clocks long: a `tst.w d16(sp)` / taken `bne.s` loop took 31 clocks instead of 22 under the Neo Geo's pending level-3 reset interrupt (the timing `FEAT-038` measured against MAME). The boundary now waits only when an interrupt could be taken: an NMI, a level above the current mask, or one above the mask the boundary cycle's SR write sets (`w_int_could_take`, replacing `w_int_request`). Gate 13 gains 12 cases with a masked level-3 request pending (1,618 cases: 1,611 exact, the seven known); against the old logic 9 of them fail. `make regression` passes (sw 21/21, `gate12`, `gate13`, `ce_check`, `verilator_all`), and `consoles/ng` and `consoles/md` `verilator_all` pass; Verilator 5.052 with the `verilator#8346` patch. Gate 11 synthesis not rerun. | `FEAT-038` (68000 part) |
 | 1.29 | 2026-12-07 | `e6fd39f1` | **`gate11_ml505` passes the ISE licence (`BUG-081` closed).** `GATE11_ISE` set only `XILINX`, so MAP stopped for want of a licence in a shell without `XILINXD_LICENSE_FILE`; it now adds `LM_LICENSE_FILE` from `tools.mk`'s `XILINX_ISE_LICENSE`, as `XILINX_ISE_ENV` does. `make gate11_ml505` with `XILINXD_LICENSE_FILE` unset: 30 ns met at 29.901 ns, 0 timing errors (as rev 1.28). | `BUG-081` |
 | 1.28 | 2026-12-07 | `0285ea04` | **`ea_ext` rewritten without early returns (`BUG-080` closed).** XST inferred six 3-bit latches from the `_sv2v_jump` flags sv2v makes of the early `return`s; the function now builds one result and returns it once (same logic). XST infers no latches. `make regression` passes (sw 21/21 with mcl68, `gate12`, `gate13`, `ce_check`, `verilator_all`), and `questa_all` passes. `make gate11`: lint clean, sv2v regression 21/21, OSU018 39,020 cells (2,359 flops), 1.44 mm², setup +8.6 ns, hold +0.05 ns, gate-level regression 20/20; ML505 11,278 LUTs, 2,253 slice registers, 3,706 slices, 30 ns met at 29.901 ns, 0 timing errors (`XILINXD_LICENSE_FILE` still set by hand, `BUG-081`). | `BUG-080` |

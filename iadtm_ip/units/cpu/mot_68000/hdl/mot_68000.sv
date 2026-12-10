@@ -472,6 +472,7 @@ module mot_68000
     logic [15:0] w_exc_old_sr;                  // SR as pushed on exception entry (CHK updates N first)
     logic        w_exc_group0;                  // Bus/address error: long (14-byte) frame
     logic        w_exc_pc_is_cur;               // Stack w_pc (not w_fc_next_pc) as the frame PC
+    logic [31:0] r_bnd_pc;                      // Executing instruction's address + 2 (odd-PC address error frame)
     logic [15:0] w_exc_status;                  // Group-0 status word: R/W, I/N, FC
     logic [31:0] w_exc_access;                  // Group-0 faulting access address
     // Function codes and bus-fault capture
@@ -862,10 +863,15 @@ module mot_68000
             r_trace_armed   <= 1'b0;
             r_stack_trace   <= 1'b0;
             r_pc_odd        <= 1'b0;
+            r_bnd_pc        <= 32'd0;
         end else if (i_ce) begin
             r_boundary_hold <= (w_boundary && w_boundary_defer) || (r_boundary_hold && !r_win_ok);
             if (w_boundary)
                 r_pc_odd <= w_next_pc_odd;
+            // The address of the instruction now executing, latched as its prefix commits:
+            // an odd-PC address error (taken at the following boundary) stacks it + 2.
+            if (w_fetch_pulse)
+                r_bnd_pc <= w_fc_asm_pc + 32'd2;
             if (w_boundary)
                 r_trace_armed <= w_trace_arm_now;
             // A BSR/JSR/RTS/RTR/RTE that began with T=1 is traced once its stack
@@ -1878,8 +1884,10 @@ module mot_68000
         else if (w_exec_imm_ccr)
             w_ccr_wdat = w_imm_ccr_wdat;
         else if (w_md_fin)
-            // N/Z from the product/quotient (kept on divide overflow), V = overflow, C = 0
-            w_ccr_wdat = {3'b000, w_sr_x, w_md_ovf ? w_sr_n : w_md_n, w_md_ovf ? w_sr_z : w_md_z,
+            // N/Z from the product/quotient, V = overflow, C = 0. On a divide overflow the
+            // manual leaves N and Z undefined; the 68000 sets N and clears Z (MAME's
+            // microcoded core; SingleStepTests).
+            w_ccr_wdat = {3'b000, w_sr_x, w_md_ovf ? 1'b1 : w_md_n, w_md_ovf ? 1'b0 : w_md_z,
                           w_md_ovf, 1'b0};
         else if (w_sx_exec && w_sx_mtccr)
             w_ccr_wdat = w_sx_val[7:0];
@@ -1918,7 +1926,8 @@ module mot_68000
     //   (An)+/-(An) update), and checked when that read completes -- a trap then
     //   starts straight from that completion. CHK sets N as part of the instruction
     //   (Dn's sign bit in either trapping case) before exception processing, so the
-    //   stacked SR carries the new N (w_exc_old_sr); Z/V/C are undefined and kept.
+    //   stacked SR carries the new N (w_exc_old_sr). Z/V/C are undefined in the manual;
+    //   the 68000 clears them (as MAME's microcoded core does; SingleStepTests).
     // Group 1 (stacked PC = the faulting instruction itself -- which is what lets a
     // Line-A/Line-F handler read the opcode it is emulating):
     //   illegal instruction ($4AFC and every other undefined encoding, vector 4),
@@ -1991,14 +2000,16 @@ module mot_68000
                                            w_pe_illegal || w_mm_illegal || w_md_illegal || w_chk_illegal ||
                                            w_exc_priv));
     // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
+    // Bits 15-5 are undefined on the 68000; it leaves the instruction register's bits
+    // there (as MAME's microcoded core does), so they are IR[15:5].
     assign w_exc_status   = w_exc_buserr
-                            ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
+                            ? {w_ir_opcode[15:5], w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
                             : w_take_adr_err                     // A prefetch: program read
-                            ? {11'd0, 1'b1, 1'b0, w_sr_s, 2'b10}
+                            ? {w_ir_opcode[15:5], 1'b1, 1'b0, w_sr_s, 2'b10}
                             : w_opaddr_err
-                            ? {11'd0, w_opaddr_rd, 1'b0, w_sr_s,
+                            ? {w_ir_opcode[15:5], w_opaddr_rd, 1'b0, w_sr_s,
                                (w_opaddr_rd && w_ea_pc_rel) ? 2'b10 : 2'b01}
-                            : {11'd0, 1'b1, 1'b0, w_sr_s,
+                            : {w_ir_opcode[15:5], 1'b1, 1'b0, w_sr_s,
                                (w_dec_is_chk && !w_ea_pc_rel) ? 2'b01 : 2'b10};
     assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr}
                           : w_take_adr_err ? w_pc
@@ -2006,7 +2017,7 @@ module mot_68000
     // The SR as it stands when exception processing begins: w_sr, except that CHK
     // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
     // same cycle a CHK happens to be retiring.
-    assign w_exc_old_sr   = (w_exc_chk && !w_exc_buserr)  ? {w_sr[15:4], w_chk_dn[15], w_sr[2:0]}
+    assign w_exc_old_sr   = (w_exc_chk && !w_exc_buserr)  ? {w_sr[15:4], w_chk_dn[15], 3'b000}
                           : (w_md_zdiv && !w_exc_buserr) ? {w_sr[15:1], 1'b0}   // DIVx: C cleared
                                                          : w_sr;
     // Bus error and trace are checked before the decode-based sources: those decode
@@ -2386,7 +2397,7 @@ module mot_68000
         .i_sp                ( w_exc_trigger ? w_reg_ssp : w_reg_a7 ),
         // Frame PC: the current instruction (w_pc) for group 0/1 sources and at an
         // instruction boundary, else the next instruction (see w_exc_pc_is_cur).
-        .i_return_pc         ( w_exc_pc_is_cur ? w_pc : w_fc_next_pc ),
+        .i_return_pc         ( w_take_adr_err ? r_bnd_pc : w_exc_pc_is_cur ? w_pc : w_fc_next_pc ),
         .i_target_pc         ( (w_exec_jsr || w_exec_chk_mem) ? w_ea_adr : w_branch_target ),
         .i_exc_sr            ( w_exc_old_sr          ),
         .i_exc_vector        ( w_exc_vector          ),

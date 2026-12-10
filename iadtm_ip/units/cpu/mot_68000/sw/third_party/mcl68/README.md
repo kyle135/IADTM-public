@@ -62,18 +62,25 @@ an internal `vvp` assertion.
 
 ## Errata
 
-`errata.txt` lists 23 words of the image that `run_regression.py` changes after
+`errata.txt` lists 18 words of the image that `run_regression.py` changes after
 loading it. Every entry is a check whose expected value encodes the EASy68K
 simulator rather than the MC68000. The source and S-record stay unmodified, and a
 word that doesn't hold the listed old value stops the run.
 
 - **SR reserved bits (8 checks).** MOVE from SR expects reserved bits back; the
   68000 reads them as 0.
-- **Invalid-BCD arithmetic (12 ABCD/SBCD checks, 15 words).** The loops run over
+- **Invalid-BCD arithmetic (8 ABCD/SBCD checks, 8 words).** The loops run over
   bytes that aren't valid BCD, where results are undefined. `bcd_models.py` shows
   that EASy68K's arithmetic reproduces all 16 of MCL68's BCD constants. The
-  replacement values come from its independent model of the Musashi algorithm,
-  which the core follows.
+  replacement values come from its independent model of the 68000's datapath
+  (binary add or subtract, corrected by 6 per digit that carried or borrowed), which
+  the core follows and the SingleStepTests vectors confirm. With it the SBCD sums
+  agree with MCL68; the ABCD sums and the four carry counts don't. (Until
+  2026-12-10 the core and these values followed Musashi's algorithm: 12 checks.)
+- **Divide overflow flags (2 checks).** The DIVU and DIVS loops sum N and Z over
+  hundreds of overflowing divides, where both are undefined. EASy68K clears them;
+  the 68000 sets N and clears Z (MAME's 68000 and the SingleStepTests vectors), as
+  the core does.
 
 ## What it found
 

@@ -1,0 +1,269 @@
+//------------------------------------------------------------------------------
+//  Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
+//               SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital To Me
+//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        mot_68000_step_tb.sv
+//  Module:      mot_68000_step_tb
+//  Description: Gate 17, golden single-instruction vectors (FEAT-054). Runs the
+//               SingleStepTests/m68000 tests (MAME's microcoded 68000; not in this
+//               repository) converted by sw/step_tests.py.
+//               For each test the core is reset into a preamble served from an overlay
+//               (the reset vectors and a ROM window at PRE_BASE, visible only until the
+//               preamble's last instruction): it loads USP and D0-D7/A0-A6, then RTE
+//               pops SR and PC (from an overlaid frame below SSP) into the instruction
+//               under test. When that instruction (or the
+//               exception it takes) ends, the registers, SR, next-instruction address
+//               and every RAM byte the test lists are compared with the test's final
+//               state. Tests with an odd SSP are skipped (the preamble's RTE pops its
+//               frame from SSP-6). Bus-cycle order and clock counts are not
+//               compared (Gate 14, prefetch fidelity, is open); the measured clocks are
+//               reported against the test's.
+//               Plusargs: +VEC=<file> (required), +MAX=<n> tests, +SHOW=<n> failures
+//               printed (default 10), +TRACE=1.
+//               Ends with $fatal if any test fails.
+//------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+
+module mot_68000_step_tb;
+
+    localparam logic [23:0] PRE_BASE = 24'hFFF000;   // preamble ROM window (overlay)
+
+    logic        clk = 1'b0;
+    logic        rst_n = 1'b0;
+    logic        as_n, rd_wr_n, uds_n, lds_n, bg_n, e, vma_n, cpu_clk, bus_oe_n, rst_out_n;
+    logic [23:1] adr;
+    tri   [15:0] dat;
+    logic [ 2:0] fc;
+    tri1         halt_n;
+    logic        dtack_n;
+    int          as_states;
+
+    always #5 clk = ~clk;
+
+    // Memory: the test's RAM (bytes), plus the preamble overlay.
+    logic [7:0]  mem [int];
+    logic [7:0]  snap_mem [int];
+    logic [7:0]  init_mem [int];
+    logic [31:0] snap_d [0:7], snap_a [0:6], snap_usp, snap_ssp;
+    logic [15:0] snap_sr;
+    logic [15:0] pre [0:63];
+    logic        pre_on;                             // overlay visible
+    logic        frame_last = 1'b0;
+    wire  [23:0] badr = {adr, 1'b0};
+    logic [23:0] frame_base;                         // RTE frame (SR, PC) the preamble pops
+    logic [15:0] frame [0:2];
+    wire         w_frame_hit = pre_on && (badr >= frame_base) && (badr < frame_base + 24'd6);
+    wire         w_pre_hit = pre_on && ((badr < 24'd8) || (badr[23:7] == PRE_BASE[23:7]));
+
+    function automatic logic [7:0] rd8(input int a);
+        return mem.exists(a) ? mem[a] : 8'h00;
+    endfunction
+    function automatic logic [7:0] rd_init(input int a);
+        return init_mem.exists(a) ? init_mem[a] : 8'h00;
+    endfunction
+    function automatic logic [7:0] snap8(input int a);
+        return snap_mem.exists(a) ? snap_mem[a] : 8'h00;
+    endfunction
+
+    wire [15:0] w_rdat = w_frame_hit ? frame[(badr - frame_base) >> 1] :
+                         w_pre_hit ? ((badr < 24'd8) ? (badr == 24'd4 ? {8'h00, PRE_BASE[23:16]} :
+                                                        badr == 24'd6 ? PRE_BASE[15:0] :
+                                                        badr == 24'd0 ? 16'h0000 : 16'h0400)
+                                                     : pre[badr[6:1]])
+                                   : {rd8(int'(badr)), rd8(int'(badr) | 1)};
+    assign dat     = (!as_n && rd_wr_n) ? w_rdat : 16'hzzzz;
+    assign dtack_n = !(!as_n && (as_states >= 2));
+
+    always @(posedge clk) begin
+        if (!rst_n || as_n) as_states <= 0;
+        else                as_states <= as_states + 1;
+        if (trace && !as_n && (as_states == 2))
+            $display("    bus %s %06h fc=%0d %04h uds=%0b lds=%0b", rd_wr_n ? "rd" : "WR", badr, fc,
+                     rd_wr_n ? w_rdat : dat, uds_n, lds_n);
+        // The RTE's last frame read ends the overlay, once that bus cycle ends.
+        if (!as_n && rd_wr_n && w_frame_hit && (badr == frame_base + 24'd4))
+            frame_last <= 1'b1;
+        else if (as_n && frame_last) begin
+            frame_last <= 1'b0;
+            pre_on     <= 1'b0;
+        end
+        if (!as_n && !rd_wr_n && (as_states == 2)) begin
+            if (!uds_n) mem[int'(badr)]     = dat[15:8];
+            if (!lds_n) mem[int'(badr) | 1] = dat[7:0];
+        end
+    end
+
+    mot_68000 dut (
+        .i_clk      ( clk      ), .i_rst_n    ( rst_n    ), .i_ce ( 1'b1 ),
+        .o_as_n     ( as_n     ), .o_rd_wr_n  ( rd_wr_n  ),
+        .o_uds_n    ( uds_n    ), .o_lds_n    ( lds_n    ),
+        .i_dtack_n  ( dtack_n  ), .o_adr      ( adr      ), .t_dat ( dat ),
+        .o_fc       ( fc       ), .i_ipl_n    ( 3'b111   ),
+        .i_berr_n   ( 1'b1     ), .t_halt_n   ( halt_n   ),
+        .i_br_n     ( 1'b1     ), .o_bg_n     ( bg_n     ), .i_bgack_n ( 1'b1 ),
+        .o_e        ( e        ), .o_vma_n    ( vma_n    ), .i_vpa_n   ( 1'b1 ),
+        .o_clk      ( cpu_clk  ), .o_bus_oe_n ( bus_oe_n ), .o_rst_n   ( rst_out_n )
+    );
+
+    // Instruction boundaries
+    wire boundary = dut.w_boundary;
+
+    // Vector file
+    int          fd;
+    string       vec_path;
+    int          max_tests = 1 << 30, show = 10, trace = 0;
+    int          n_run = 0, n_pass = 0, n_fail = 0, n_skip = 0, n_timeout = 0, n_fail_ae = 0, n_ae = 0;
+    int          clk_hist [int];
+
+    function automatic void put_pre(input int w, input logic [15:0] v); pre[w] = v; endfunction
+
+    task automatic build_preamble(input logic [31:0] r [0:18]);
+        // MOVEA.L #usp,A0 / MOVE A0,USP / MOVEM.L table,D0-D7/A0-A6 / MOVEA.L #ssp-6,A7 /
+        // RTE ; table of 15 longs at +32. RTE loads SR and PC together, so a set trace
+        // bit first applies to the instruction under test, and pops a frame served from
+        // the overlay (the test's RAM below SSP is left alone).
+        logic [31:0] tab = {8'h00, PRE_BASE} + 32'd32;
+        logic [31:0] tgt = r[18] - 32'd4;
+        logic [31:0] fsp = r[16] - 32'd6;
+        put_pre(0, 16'h207C); put_pre(1, r[15][31:16]); put_pre(2, r[15][15:0]);
+        put_pre(3, 16'h4E60);
+        put_pre(4, 16'h4CF9); put_pre(5, 16'h7FFF); put_pre(6, tab[31:16]); put_pre(7, tab[15:0]);
+        put_pre(8, 16'h2E7C); put_pre(9, fsp[31:16]); put_pre(10, fsp[15:0]);
+        put_pre(11, 16'h4E73);
+        frame_base = fsp[23:0];
+        frame[0] = r[17][15:0]; frame[1] = tgt[31:16]; frame[2] = tgt[15:0];
+        for (int i = 0; i < 15; i++) begin
+            put_pre(16 + 2*i, r[i][31:16]);
+            put_pre(17 + 2*i, r[i][15:0]);
+        end
+    endtask
+
+    initial begin
+        string       tag, name;
+        logic [31:0] ir [0:18], fr [0:18], pf0, pf1, v;
+        int          n, a, b, clocks, rc;
+        int          bcount, cyc, t0;
+        bit          bad, skip, ae;
+        logic [31:0] got_pc;
+
+        if (!$value$plusargs("VEC=%s", vec_path)) $fatal(1, "[step_tb] +VEC=<file> required");
+        void'($value$plusargs("MAX=%d", max_tests));
+        void'($value$plusargs("SHOW=%d", show));
+        void'($value$plusargs("TRACE=%d", trace));
+        fd = $fopen(vec_path, "r");
+        if (fd == 0) $fatal(1, "[step_tb] cannot open %s", vec_path);
+
+        while (n_run + n_skip < max_tests) begin
+            rc = $fscanf(fd, " %s", tag);
+            if (rc != 1 || tag == "E") break;
+            rc = $fscanf(fd, " %s", name);
+            rc = $fscanf(fd, " I");
+            for (int i = 0; i < 19; i++) rc = $fscanf(fd, " %h", ir[i]);
+            rc = $fscanf(fd, " %h %h", pf0, pf1);
+            mem.delete();
+            init_mem.delete();
+            snap_mem.delete();
+            rc = $fscanf(fd, " R %h", n);
+            for (int i = 0; i < n; i++) begin rc = $fscanf(fd, " %h %h", a, b); mem[a] = 8'(b); init_mem[a] = 8'(b); end
+            rc = $fscanf(fd, " F");
+            for (int i = 0; i < 19; i++) rc = $fscanf(fd, " %h", fr[i]);
+            skip = ir[16][0];                        // odd SSP: the preamble's RTE would fault
+            if (skip) begin
+                rc = $fscanf(fd, " M %h", n);
+                for (int i = 0; i < n; i++) rc = $fscanf(fd, " %h %h", a, b);
+                rc = $fscanf(fd, " L %h", clocks);
+                n_skip++;
+                continue;
+            end
+
+            // Run: reset into the preamble, count boundaries, stop after the test's.
+            build_preamble(ir);
+            pre_on = 1'b1;
+            rst_n  = 1'b0;
+            repeat (4) @(posedge clk);
+            rst_n  = 1'b1;
+            // One boundary per instruction (or exception). Once the RTE has read its frame,
+            // its boundary comes next, then the test's. At a boundary w_next_fetch_pc is
+            // the next instruction's address (MAME's final PC, m_au, is that + 4), and the
+            // finished instruction's results are written on that clock: sample one later.
+            bcount = 0; cyc = 0; t0 = -1; got_pc = 32'hFFFFFFFF;
+            while (cyc < 40000) begin
+                @(posedge clk);
+                cyc++;
+                if (boundary) begin
+                    bcount++;
+                    if (trace) $display("  [%0d] boundary %0d pc=%08h next=%08h sr=%04h", cyc, bcount,
+                                        dut.w_pc, dut.w_next_fetch_pc, dut.w_sr);
+                    // An odd next PC (a branch, RTS, RTE target) is an address error the
+                    // core takes at the following boundary; MAME's test includes it, so
+                    // run on to that one. (A trace exception is not part of the test.)
+                    if ((t0 >= 0) && !dut.w_next_pc_odd) begin   // the test's boundary
+                        // STOP prefetches nothing more, so m_au stays at the next address.
+                        got_pc = dut.w_next_fetch_pc + (dut.w_stop_enter ? 32'd0 : 32'd4);
+                        break;
+                    end
+                    if (!pre_on) t0 = cyc;                   // the RTE's
+                end
+            end
+            @(posedge clk);
+            for (int i = 0; i < 8; i++) snap_d[i] = dut.w_reg_d[i];
+            for (int i = 0; i < 7; i++) snap_a[i] = dut.w_reg_a[i];
+            snap_usp = dut.w_reg_usp; snap_ssp = dut.w_reg_ssp; snap_sr = dut.w_sr;
+            foreach (mem[k]) snap_mem[k] = mem[k];
+            n_run++;
+            bad = (cyc >= 40000);
+            if (bad) n_timeout++;
+
+            // Compare
+            for (int i = 0; i < 8; i++) if (snap_d[i] !== fr[i]) bad = 1;
+            for (int i = 0; i < 7; i++) if (snap_a[i] !== fr[8+i]) bad = 1;
+            if (snap_usp !== fr[15] || snap_ssp !== fr[16]) bad = 1;
+            if (snap_sr !== fr[17][15:0]) bad = 1;
+            if (got_pc[23:0] !== fr[18][23:0]) bad = 1;
+            rc = $fscanf(fd, " M %h", n);
+            for (int i = 0; i < n; i++) begin
+                rc = $fscanf(fd, " %h %h", a, b);
+                if (snap8(a) !== 8'(b)) begin
+                    bad = 1;
+                    if (n_fail < show) $display("    RAM %06h = %02h, expected %02h", a, snap8(a), b);
+                end
+            end
+            rc = $fscanf(fd, " L %h", clocks);
+            if (t0 >= 0) clk_hist[(cyc - t0) / 2 - clocks]++;
+
+            // Address-error tests end in the address-error handler (vector 3 at $0C).
+            ae = ({8'h00, fr[18][23:0]} == ({rd_init(12), rd_init(13), rd_init(14), rd_init(15)} & 32'h00FFFFFF) + 32'd4);
+            if (ae) n_ae++;
+            if (bad && ae) n_fail_ae++;
+            if (bad) begin
+                n_fail++;
+                if (n_fail <= show) begin
+                    $display("FAIL %s", name);
+                    for (int i = 0; i < 8; i++) if (snap_d[i] !== fr[i])
+                        $display("    D%0d %08h, expected %08h (was %08h)", i, snap_d[i], fr[i], ir[i]);
+                    for (int i = 0; i < 7; i++) if (snap_a[i] !== fr[8+i])
+                        $display("    A%0d %08h, expected %08h (was %08h)", i, snap_a[i], fr[8+i], ir[8+i]);
+                    if (snap_usp !== fr[15]) $display("    USP %08h, expected %08h", snap_usp, fr[15]);
+                    if (snap_ssp !== fr[16]) $display("    SSP %08h, expected %08h", snap_ssp, fr[16]);
+                    if (snap_sr !== fr[17][15:0]) $display("    SR %04h, expected %04h (was %04h)", snap_sr, fr[17][15:0], ir[17][15:0]);
+                    if (got_pc[23:0] !== fr[18][23:0])
+                        $display("    PC %06h, expected %06h (was %06h)", got_pc[23:0], fr[18][23:0], ir[18][23:0]);
+                    if (cyc >= 40000) $display("    timeout: %0d boundaries", bcount);
+                end
+            end else n_pass++;
+        end
+
+        $display("[step_tb] %s: %0d run, %0d pass, %0d fail (%0d timeouts), %0d skipped (odd SSP); address-error tests %0d, of which %0d fail",
+                 vec_path, n_run, n_pass, n_fail, n_timeout, n_skip, n_ae, n_fail_ae);
+        $write("[step_tb] measured clocks - test clocks:");
+        foreach (clk_hist[k]) $write(" %0d:%0d", k, clk_hist[k]);
+        $display("");
+        if (n_fail != 0) $fatal(1, "[step_tb] FAIL");
+        $display("[step_tb] PASS");
+        $finish;
+    end
+
+endmodule
+`default_nettype wire

@@ -160,10 +160,10 @@ exc_tests:
 .ob1:   CHECK_TAKEN
         move.l  (-12,a7),d0             ; access address: the odd target
         CHECK_L d0,.ob1a+3
-        move.l  (-4,a7),d0              ; stacked PC: the odd target
-        CHECK_L d0,.ob1a+3
-        move.w  (-14,a7),d0             ; status: read, instruction, supervisor program
-        CHECK_W d0,$0016
+        move.l  (-4,a7),d0              ; stacked PC: the branch's address + 2
+        CHECK_L d0,.ob1a+2
+        move.w  (-14,a7),d0             ; status: read, instruction, supervisor program,
+        CHECK_W d0,$6016                ; bits 15-5 from the IR
         move.w  (-8,a7),d0              ; IR: the branch
         CHECK_W d0,$6001
         NO_EXC
@@ -197,13 +197,13 @@ exc_tests:
         TEST    $080a                   ; address error: an odd return address (RTS, RTR, RTE)
         pea     ($00001235).l
         EXPECT_EXC 3,.or1
-        rts
+.or1a:  rts
         TEST_FAIL
 .or1:   CHECK_TAKEN
-        move.l  (-12,a7),d0             ; access address and stacked PC: the pulled PC
+        move.l  (-12,a7),d0             ; access address: the pulled PC
         CHECK_L d0,$00001235
-        move.l  (-4,a7),d0
-        CHECK_L d0,$00001235
+        move.l  (-4,a7),d0              ; stacked PC: the RTS's address + 2
+        CHECK_L d0,.or1a+2
         CHECK_A a7,STACK_TOP            ; RTS had popped it
         pea     ($00001237).l
         move.w  #$0015,-(a7)            ; RTR: CCR $15, then the odd PC
@@ -224,8 +224,8 @@ exc_tests:
 .or3:   CHECK_TAKEN
         move.w  (-6,a7),d0              ; stacked SR: the restored user-mode SR
         CHECK_W d0,$0000
-        move.w  (-14,a7),d0             ; status: user program (FC 010) read
-        CHECK_W d0,$0012
+        move.w  (-14,a7),d0             ; status: user program (FC 010) read, IR bits
+        CHECK_W d0,$4e72                ; 15-5 (RTE)
         CHECK_SYS $00002000             ; entry: supervisor again, mask 0 from the RTE
         CHECK_A a7,STACK_TOP
         move.w  #$2700,sr

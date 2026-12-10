@@ -284,7 +284,9 @@ module mot_68000_operand_tb;
         emit(16'h41BC); emit(16'h4AFC);      // CHK #$4AFC,D0     in bounds (and $4AFC is ILLEGAL)
         emit(16'h70FF);                      // MOVEQ #-1,D0
         emit(16'h7400);                      // MOVEQ #0,D2       N=0, Z=1 going in
-        expect_trap(1, 16'h200C, DATA);      //                   CHK must set N: SR $200C
+        expect_trap(1, 16'h2008, DATA);      //                   CHK sets N and clears Z, V
+                                             //                   and C (as MAME's 68000 and
+                                             //                   the SingleStepTests): SR $2008
         emit(16'h4190);                      // CHK (A0),D0       -1 < 0: trap
         emit(16'h7032);                      // MOVEQ #50,D0      (flags now clear)
         emit(16'h4190);                      // CHK (A0),D0       50 <= 100: in bounds
@@ -368,8 +370,9 @@ module mot_68000_operand_tb;
         ae_window = 1'b1;
         wait_pc(V3_TARGET);
         ae_window = 1'b0;
-        // status: R/W=1 (read), I/N=0, FC=101 (supervisor data)
-        check_long("CHK address error", ssp_p4 - 32'd14, 16'h0015, 32'h00006001, 16'h4191,
+        // status: R/W=1 (read), I/N=0, FC=101 (supervisor data); bits 15-5 are the
+        // IR's, as the 68000 leaves them
+        check_long("CHK address error", ssp_p4 - 32'd14, 16'h4195, 32'h00006001, 16'h4191,
                    sr_before, a_ae_chk + 32'd2);
         if (dut.u_register_file.o_a[1] !== 32'h00006001)
             $fatal(1, "CHK address error changed A1: %h", dut.u_register_file.o_a[1]);
@@ -378,7 +381,7 @@ module mot_68000_operand_tb;
         wait_pc(a_be_chk);
         sr_before = dut.u_status_register.o_sr;
         wait_pc(V2_TARGET);
-        check_long("CHK bus error", ssp_p4 - 32'd14, 16'h0015, POISON_ADR, 16'h41B9,
+        check_long("CHK bus error", ssp_p4 - 32'd14, 16'h41B5, POISON_ADR, 16'h41B9,
                    sr_before, a_be_chk + 32'd6);
 
         wait_pc(a_done + 32'd2);

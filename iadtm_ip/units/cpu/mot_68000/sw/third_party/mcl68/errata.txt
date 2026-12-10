@@ -20,22 +20,24 @@
 # of them not valid BCD -- and checks cumulative carries and sums. The 68000 leaves
 # invalid-BCD results undefined, and the expected values are EASy68K's arithmetic
 # (one decimal digit at a time, subtracting 10; bcd_models.py reproduces all 16 of
-# MCL68's BCD constants with it). The core follows the Musashi 68000 core
-# (hdl/mot_68000_bcd.sv, checked exhaustively by hvl/mot_68000_bcd_tb.sv), so these
-# expected values are recomputed with bcd_models.py's independent Musashi model. For
-# valid BCD the two agree; the NBCD checks agree as they stand and are unchanged.
-2D7C  5AFC  5FA0   ABCD Dy,Dx and -(Ay),-(Ax), X clear: carries $5AFC -> $5FA0
-2D84  9A34  F1F4   ABCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C9A34 -> $1CF1F4
-2D8C  0034  00F4   ABCD Dy,Dx and -(Ay),-(Ax), X clear: memory-form byte sum $34 -> $F4
-2DF6  5B60  6070   ABCD, X set: carries $5B60 -> $6070
-2DFC  001C  001D   ABCD, X set: register-form sum $1CCFC8 -> $1D1A08
-2DFE  CFC8  1A08   ABCD, X set: register-form sum $1CCFC8 -> $1D1A08
-2E06  0034  00F4   ABCD, X set: memory-form byte sum $34 -> $F4
+# MCL68's BCD constants with it). The core follows the 68000's datapath (binary add
+# or subtract, corrected by 6 per digit that carried or borrowed: hdl/mot_68000_bcd.sv,
+# checked exhaustively by hvl/mot_68000_bcd_tb.sv and against MAME's 68000 by the
+# SingleStepTests vectors), so these expected values are recomputed with
+# bcd_models.py's model of it. The SBCD sums and every NBCD check agree as they stand
+# and are unchanged; the ABCD sums and all four carry counts differ.
+2D7C  5AFC  5C0A   ABCD Dy,Dx and -(Ay),-(Ax), X clear: carries $5AFC -> $5C0A
+2D84  9A34  45D4   ABCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C9A34 -> $1C45D4
+2D8C  0034  00D4   ABCD Dy,Dx and -(Ay),-(Ax), X clear: memory-form byte sum $34 -> $D4
+2DF6  5B60  5CA4   ABCD, X set: carries $5B60 -> $5CA4
+2DFE  CFC8  59A8   ABCD, X set: register-form sum $1CCFC8 -> $1C59A8
+2E06  0034  00D4   ABCD, X set: memory-form byte sum $34 -> $D4
 2E92  5C0A  5D18   SBCD Dy,Dx and -(Ay),-(Ax), X clear: borrows $5C0A -> $5D18
-2E98  001C  001B   SBCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C459E -> $1BE6B2
-2E9A  459E  E6B2   SBCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C459E -> $1BE6B2
-2EA2  009E  00B2   SBCD Dy,Dx and -(Ay),-(Ax), X clear: memory-form byte sum $9E -> $B2
 2F0C  5CA4  5DE8   SBCD, X set: borrows $5CA4 -> $5DE8
-2F12  001C  001B   SBCD, X set: register-form sum $1C5C66 -> $1BF5E2
-2F14  5C66  F5E2   SBCD, X set: register-form sum $1C5C66 -> $1BF5E2
-2F1C  009E  00B2   SBCD, X set: memory-form byte sum $9E -> $B2
+#
+# DIVU/DIVS: each test sums N and Z over 465 divides, 380 (DIVU) and 423 (DIVS) of
+# which overflow. N and Z are undefined after an overflow; EASy68K clears both. The
+# 68000 sets N and clears Z (MAME's 68000 and the SingleStepTests vectors; the core
+# does the same since 2026-12-10), so each overflow adds 8. The data sums are unchanged.
+32CA  0110  0CF0   DIVU: flag sum $110 -> $CF0
+331C  0038  0D70   DIVS: flag sum $38 -> $D70
