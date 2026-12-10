@@ -92,16 +92,19 @@ module nes_ppu_regs
     //-------------------------------------------------//--------------------------------
     output logic [7:0] o_oam_adr,                      // OAM address
     output logic [7:0] o_oam_dat,                      // OAM data
-    output logic       o_oam_wr                        // OAM write enable
+    output logic       o_oam_wr,                       // OAM write enable
+    input  wire        i_dma_oam_wr,                   // $4014 DMA write into OAM, so $2004 reads see it
+    input  wire  [7:0] i_dma_oam_adr,                  // $4014 DMA OAM address
+    input  wire  [7:0] i_dma_oam_dat                   // $4014 DMA OAM data
 );
 
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
     logic        r_sts_vblank;              // Vblank status flag
-    logic        r_scroll_latch;            // Scroll latch flag
-    logic        r_adr_latch;               // Address latch flag
-    logic [13:0] r_ppu_adr;                 // PPU address register
+    logic        r_adr_latch;               // Write toggle shared by $2005 and $2006 (w)
+    logic [13:0] r_ppu_adr;                 // PPU address register (v)
+    logic [ 5:0] r_ppu_t_hi;                // First $2006 write, held until the second (t)
     logic        r_ppu_inc_pending;         // Pending increment flag
     logic [ 7:0] r_ppu_dat_rd_buf;          // PPU data read buffer
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
@@ -109,6 +112,15 @@ module nes_ppu_regs
     logic [7:0]  r_oam_mem [0:255];         // Object attribute memory backing store for OAMDATA reads/writes
     wire  [7:0]  w_oam_rdat;                // OAM byte at the current OAM address
     wire  [13:0] w_ppu_adr_next;
+    // PPU decay register (the PPU's own open bus, separate from the CPU's). Writing any PPU
+    // register loads it; reads refresh the bits the PPU drives (see o_cpu_rdat). A bit not
+    // refreshed decays to 0 after 64 ticks of 16,384 CPU cycles (about 585 ms at NTSC; a
+    // 2C02 takes about 600 ms, ppu_open_bus needs under one second).
+    logic [ 7:0] r_io_db;
+    logic [13:0] r_decay_tick;
+    logic [ 5:0] r_decay_age [0:7];
+    logic [ 7:0] w_io_refresh;                // bits a register access drives this cycle
+    logic [ 7:0] w_io_value;                  // and their values
 
 
     //-----------------------------------------------------------------------------------
@@ -154,24 +166,42 @@ module nes_ppu_regs
 
     // OAMDATA is read in a continuous assignment: XST rejects a memory read inside
     // a combinational always block (Xst:902, the array in its sensitivity list).
-    assign w_oam_rdat = r_oam_mem[o_oam_adr];
+    // Attribute bytes (each sprite's third) have no bits 2-4 in a 2C02's OAM: they read 0.
+    assign w_oam_rdat = r_oam_mem[o_oam_adr] & ((o_oam_adr[1:0] == 2'd2) ? 8'hE3 : 8'hFF);
 
     always_comb begin
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
-        o_cpu_rdat = i_cpu_open_bus;
+        // Undriven bits come from the PPU decay register, not the CPU's open bus.
+        o_cpu_rdat   = r_io_db;
+        w_io_refresh = 8'h00;
         unique case (i_cpu_reg_adr)                     // CPU register address decoding
-            3'd2: o_cpu_rdat = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, i_cpu_open_bus[4:0]}; // PPUSTATUS
-            3'd4: o_cpu_rdat = w_oam_rdat;              // OAMDATA reads return the byte at the current OAM address
-            3'd7: begin
-                if ((r_ppu_adr >= 14'h3F00) && (r_ppu_adr <= 14'h3FFF))
-                    o_cpu_rdat = {i_cpu_open_bus[7:6], i_ppu_dat_in[5:0]};
-                else
-                    o_cpu_rdat = r_ppu_dat_rd_buf;
+            3'd2: begin                                 // PPUSTATUS: bits 7-5 driven
+                o_cpu_rdat   = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, r_io_db[4:0]};
+                w_io_refresh = 8'hE0;
             end
-            default: begin                              // Default case for unmapped CPU register addresses
-                o_cpu_rdat = i_cpu_open_bus;            // Write-only registers expose the retained PPU bus.
+            3'd4: begin                                 // OAMDATA: all bits driven
+                o_cpu_rdat   = w_oam_rdat;
+                w_io_refresh = 8'hFF;
+            end
+            3'd7: begin
+                if ((r_ppu_adr >= 14'h3F00) && (r_ppu_adr <= 14'h3FFF)) begin
+                    o_cpu_rdat   = {r_io_db[7:6], i_ppu_dat_in[5:0]};   // palette: bits 5-0 driven
+                    w_io_refresh = 8'h3F;
+                end else begin
+                    o_cpu_rdat   = r_ppu_dat_rd_buf;
+                    w_io_refresh = 8'hFF;
+                end
+            end
+            default: begin                              // Write-only registers read the decay register
+                o_cpu_rdat = r_io_db;
             end
         endcase
+        w_io_value = o_cpu_rdat;
+        if (i_cpu_wr) begin                             // a write loads every bit
+            w_io_refresh = 8'hFF;
+            w_io_value   = i_cpu_wdat;
+        end else if (!i_cpu_rd)
+            w_io_refresh = 8'h00;
     end
 
 
@@ -190,6 +220,7 @@ module nes_ppu_regs
             o_ppu_dat_out <= 8'h00;
             o_ppu_dat_wr <= 1'b0;
             r_ppu_adr     <= 14'h0000;
+            r_ppu_t_hi    <= 6'h00;
             o_ppu_bus_a12 <= 1'b0;
             r_ppu_inc_pending <= 1'b0;
             r_ppu_dat_rd_buf <= 8'h00;
@@ -202,9 +233,12 @@ module nes_ppu_regs
                 r_oam_mem[i] <= 8'h00;
             end
             r_sts_vblank <= 1'b0;
-            r_scroll_latch <= 1'b0;
             r_adr_latch  <= 1'b0;
             r_vbl_set_late <= 1'b0;
+            r_io_db      <= 8'h00;
+            r_decay_tick <= 14'd0;
+            for (int b = 0; b < 8; b++)
+                r_decay_age[b] <= 6'd0;
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
             o_ppu_dat_wr <= 1'b0;
@@ -255,29 +289,31 @@ module nes_ppu_regs
                         o_oam_wr   <= 1'b1;
                     end
                     3'd5: begin                    // $2005 PPUSCROLL
-                        // First write targets X scroll, second write targets Y.
-                        // Read of PPUSTATUS resets this write-pair state.
-                        if (!r_scroll_latch) begin
+                        // First write targets X scroll, second write targets Y. $2005
+                        // and $2006 share one write toggle (the 2C02's w), and a
+                        // PPUSTATUS read resets it.
+                        if (!r_adr_latch) begin
                             o_ppu_scroll_x <= i_cpu_wdat;
                         end else begin
                             o_ppu_scroll_y <= i_cpu_wdat;
                         end
-                        r_scroll_latch <= ~r_scroll_latch;
+                        r_adr_latch <= ~r_adr_latch;
                     end
                     3'd6: begin                    // $2006 PPUADDR
                         // First write is high byte, second write is low byte.
                         // This forms the effective PPU address consumed by PPUDATA.
+                        // The 2C02 holds the first write in t and copies t to v (the
+                        // address PPUDATA uses, and the address bus) only on the
+                        // second write: a single write leaves the PPUDATA address
+                        // alone (cpu_exec_space, cpu_dummy_writes_ppumem), and bus A12
+                        // (the MMC3 IRQ clock) changes here, not on the first write.
                         if (!r_adr_latch) begin
-                            o_ppu_adr_hi <= i_cpu_wdat;
-                            r_ppu_adr[13:8] <= i_cpu_wdat[5:0];
+                            r_ppu_t_hi <= i_cpu_wdat[5:0];
                         end else begin
-                            o_ppu_adr_lo <= i_cpu_wdat;
-                            r_ppu_adr[7:0] <= i_cpu_wdat;
-                            // The real 2C02 holds the first write in t and copies
-                            // it to v (the address bus) only on the second write,
-                            // so bus A12 (MMC3 IRQ clock) changes here, not on
-                            // the first write.
-                            o_ppu_bus_a12 <= r_ppu_adr[12];
+                            o_ppu_adr_hi  <= {2'b00, r_ppu_t_hi};
+                            o_ppu_adr_lo  <= i_cpu_wdat;
+                            r_ppu_adr     <= {r_ppu_t_hi, i_cpu_wdat};
+                            o_ppu_bus_a12 <= r_ppu_t_hi[4];
                         end
                         r_adr_latch <= ~r_adr_latch;
                     end
@@ -294,8 +330,24 @@ module nes_ppu_regs
             end
 
             if (w_sts_rd) begin
-                r_scroll_latch <= 1'b0;
                 r_adr_latch   <= 1'b0;
+            end
+
+            // $4014 DMA writes OAM directly (not through a $2004 write strobe here); keep this
+            // copy, which serves $2004 reads, in step with the PPU's.
+            if (i_dma_oam_wr)
+                r_oam_mem[i_dma_oam_adr] <= i_dma_oam_dat;
+
+            // Decay register: refresh the driven bits, age the rest.
+            r_decay_tick <= r_decay_tick + 14'd1;
+            for (int b = 0; b < 8; b++) begin
+                if (w_io_refresh[b]) begin
+                    r_io_db[b]     <= w_io_value[b];
+                    r_decay_age[b] <= 6'd0;
+                end else if (r_decay_tick == 14'h3FFF) begin
+                    if (r_decay_age[b] == 6'd63) r_io_db[b] <= 1'b0;
+                    else                         r_decay_age[b] <= r_decay_age[b] + 6'd1;
+                end
             end
 
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd4)) begin

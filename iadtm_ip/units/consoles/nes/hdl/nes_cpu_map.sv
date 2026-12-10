@@ -122,6 +122,7 @@ module nes_cpu_map
     logic        w_ppu_sel;                         // PPU register space select
     logic [ 2:0] w_ppu_reg;                         // PPU register index (mirrored)
     logic        w_ppu_rd;                          // PPU register read strobe
+    logic        w_dma_rd;                          // OAM DMA read cycle
     logic        w_ppu_wr;                          // PPU register write strobe
     logic [ 7:0] w_ppu_rdat;                        // PPU register read data bus
     // Audio Processing Unit (APU)                  //-----------------------------------
@@ -202,9 +203,11 @@ module nes_cpu_map
 
     // PPU register space selection and mirrored sub-register index extraction.
     // i_cpu_adr[2:0] maps to $2000..$2007 regardless of upper mirrored bits.
-    assign w_ppu_sel = (i_cpu_adr >= 16'h2000) && (i_cpu_adr <= 16'h3FFF);
-    assign w_ppu_reg = i_cpu_adr[2:0];
-    assign w_ppu_rd  = w_ppu_sel & w_cpu_rd;
+    // Decoded from the bus address, so an OAM DMA read from $2000-$3FFF reads the PPU
+    // register it addresses, with its side effects ($2007 increments, $2002 clears).
+    assign w_ppu_sel = (w_bus_adr >= 16'h2000) && (w_bus_adr <= 16'h3FFF);
+    assign w_ppu_reg = w_bus_adr[2:0];
+    assign w_ppu_rd  = w_ppu_sel & (w_cpu_rd | w_dma_rd);
     assign w_ppu_wr  = w_ppu_sel & w_cpu_wr;
 
     assign w_apu_reg = i_cpu_adr[4:0];
@@ -362,7 +365,10 @@ module nes_cpu_map
         .o_ppu_dat_out     ( o_ppu_dat_out        ), // [ 8] PPU data output register
         .o_ppu_dat_wr      ( o_ppu_dat_wr         ), // [ 1] PPU data write strobe
         .o_ppu_bus_a12     ( o_ppu_bus_a12        ), // [ 1] v[12], PPU bus A12 when not rendering
-        .o_oam_wr          ( w_ppu_oam_wr         ));// [ 1] PPU OAM write strobe
+        .o_oam_wr          ( w_ppu_oam_wr         ), // [ 1] PPU OAM write strobe
+        .i_dma_oam_wr      ( w_dma_oam_wr         ), // [ 1] OAM DMA write (keeps the $2004 read copy current)
+        .i_dma_oam_adr     ( w_dma_oam_adr        ), // [ 8] OAM DMA address
+        .i_dma_oam_dat     ( w_dma_oam_dat        ));// [ 8] OAM DMA data
 
     nes_oam_dma u_nes_oam_dma
     (   //-------------------------------------------//----------------------------------
@@ -379,6 +385,7 @@ module nes_cpu_map
         .i_oam_start_adr   ( w_ppu_oam_adr        ), // [ 8] OAM DMA start address (from PPU)
         .i_src_dat         ( w_bus_rdat           ), // [ 8] OAM DMA source data (from CPU read)
         .o_act             ( w_dma_act            ), // [ 1] OAM DMA active flag (1=active, 0=idle)
+        .o_rd              ( w_dma_rd             ), // [ 1] OAM DMA read cycle
         .o_src_adr         ( w_dma_src_adr        ), // [16] OAM DMA source address (page << 8)
         .o_oam_wr          ( w_dma_oam_wr         ), // [ 1] OAM DMA write strobe (1=write, 0=idle)
         .o_oam_adr         ( w_dma_oam_adr        ), // [ 8] OAM DMA address (0-255)

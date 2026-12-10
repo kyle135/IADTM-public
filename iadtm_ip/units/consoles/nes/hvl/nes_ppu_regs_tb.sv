@@ -57,7 +57,8 @@ module nes_ppu_regs_tb;
         .o_ppu_adr_lo       (ppu_addr_lo),
         .o_ppu_dat_out      (ppu_data_out),
         .o_ppu_dat_wr       (ppu_data_wr),
-        .o_oam_wr           (oam_wr)
+        .o_oam_wr           (oam_wr),
+        .i_dma_oam_wr(1'b0), .i_dma_oam_adr(8'h00), .i_dma_oam_dat(8'h00)
     );
 
     initial begin
@@ -128,10 +129,11 @@ module nes_ppu_regs_tb;
         check_eq8(ppu_ctrl, 8'h84, "PPUCTRL write");
         check_eq8(ppu_mask, 8'h1E, "PPUMASK write");
 
-        // Reads from write-only PPU ports return the retained CPU/PPU bus value.
+        // Reads from write-only PPU ports return the PPU's decay register (its own open
+        // bus, loaded by the last PPU write: $1E above), not the CPU's open bus.
         cpu_open_bus = 8'hA6;
         cpu_read_reg(3'd0, read_val);
-        check_eq8(read_val, 8'hA6, "write-only PPU register read returns open bus");
+        check_eq8(read_val, 8'h1E, "write-only PPU register read returns the PPU decay value");
         cpu_open_bus = 8'h15;
 
         // $2005 scroll latch pair + latch reset on $2002 read.
@@ -145,7 +147,9 @@ module nes_ppu_regs_tb;
         cpu_write_reg(3'd5, 8'h78);
         check_eq8(ppu_scroll_x, 8'h78, "PPUSCROLL latch reset on PPUSTATUS read");
 
-        // $2006 address latch pair.
+        // $2006 address latch pair. $2005 and $2006 share one write toggle, and the single
+        // $2005 write above left it set: reset it first.
+        cpu_read_reg(3'd2, read_val);
         cpu_write_reg(3'd6, 8'h3F);
         cpu_write_reg(3'd6, 8'h10);
         check_eq8(ppu_addr_hi, 8'h3F, "PPUADDR high write");
@@ -179,8 +183,9 @@ module nes_ppu_regs_tb;
         @(posedge clk);
         #1;
         check_eq1(nmi_n, 1'b0, "NMI active when ctrl[7]=1 and vblank set");
+        cpu_write_reg(3'd2, 8'h15);                  // decay register low bits = 1_0101
         cpu_read_reg(3'd2, read_val);
-        check_eq8(read_val, 8'hF5, "PPUSTATUS shows vblank/sprite status and open-bus low bits");
+        check_eq8(read_val, 8'hF5, "PPUSTATUS shows vblank/sprite status and decay-value low bits");
         // The read clears the flag at the end of its cycle, and NMI drops with it.
         check_eq1(nmi_n, 1'b1, "PPUSTATUS read clears vblank and releases NMI");
         @(posedge clk);
@@ -205,9 +210,9 @@ module nes_ppu_regs_tb;
         cpu_write_reg(3'd6, 8'h00);
         ppu_data_in = 8'h33;
         ppu_data_underlay = 8'h44;
-        cpu_open_bus = 8'hC0;
+        cpu_write_reg(3'd2, 8'hC0);                  // load the decay register (a $2002 write)
         cpu_read_reg(3'd7, read_val);
-        check_eq8(read_val, 8'hF3, "palette read preserves open-bus high bits");
+        check_eq8(read_val, 8'hF3, "palette read takes its high bits from the decay value");
 
         $display("PASS: nes_ppu_regs directed semantics checks");
         $finish;

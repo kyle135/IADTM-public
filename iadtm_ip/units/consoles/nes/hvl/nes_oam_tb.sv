@@ -52,7 +52,8 @@ module nes_oam_tb;
         .o_ppu_adr_lo(ppu_addr_lo),
         .o_ppu_dat_out(ppu_data_out),
         .o_ppu_dat_wr(ppu_data_wr),
-        .o_oam_wr(oam_wr)
+        .o_oam_wr(oam_wr),
+        .i_dma_oam_wr(1'b0), .i_dma_oam_adr(8'h00), .i_dma_oam_dat(8'h00)
     );
 
     initial clk = 1'b0;

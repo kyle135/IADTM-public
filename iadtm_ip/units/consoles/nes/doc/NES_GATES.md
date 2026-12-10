@@ -17,7 +17,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 69 of 87 pass |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 76 of 87 pass |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
 | [Z](#gate-z-qualification) | Qualification on a board | Blocked by X, Y and `HW-026` |
 
@@ -188,10 +188,15 @@ others: 87 ROMs in all.
 **Closes when** the supported suite passes with recorded ROM provenance, expected
 results and simulator configuration, and no failures waived by hand.
 
-**Still failing (17):** sprite 0 hit timing, sprite overflow and OAM behaviour (11
-ROMs; sprite 0 hit timing comes from the VGA-scan renderer); PPU open bus, VRAM access,
-the power-up palette and a single `$2006` write in vblank (5); `ppu_read_buffer`, which
-the ROM converter rejects (CNROM with 16 KB PRG). `instr_misc/03-dummy_reads` passes since
+**Still failing (11):** sprite 0 hit timing, sprite overflow and OAM behaviour (sprite 0
+hit timing comes from the VGA-scan renderer), including `ppu_read_buffer`, whose sprite 0
+hit cases fail. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
+`vram_access`, `ppu_open_bus`, `test_cpu_exec_space_ppuio`, `cpu_dummy_writes_ppumem`): the
+power-up palette values, OAM DMA visible to `$2004` reads, the palette read's nametable
+underlay, the PPU decay register, attribute bytes reading with bits 2-4 clear, `$2006`'s
+first write held in t, one write toggle for `$2005` and `$2006`, and OAM DMA reads of
+`$2000`-`$3FFF` with their side effects. `nes_ines_to_cart.py` takes a 16 KB PRG on a
+banking mapper, so `ppu_read_buffer` runs. `instr_misc/03-dummy_reads` passes since
 2026-12-08 (`BUG-064`, the 6502's read-modify-write data).
 
 ## Gate Y: Reproducible CI and Coverage

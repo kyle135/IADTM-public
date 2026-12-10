@@ -82,12 +82,12 @@ def main() -> int:
         raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, 5, and 7; got mapper {mapper}")
     if mapper == 0 and prg_banks not in (1, 2):
         raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
-    if mapper in (1, 2, 3, 4) and prg_banks not in (2, 4, 8, 16, 32):
-        raise SystemExit(f"Mapper {mapper} supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
-    if mapper == 5 and prg_banks not in (2, 4, 8, 16, 32, 64):
-        raise SystemExit(f"Mapper 5 supports 32KB through 1MB PRG in powers of two, got {prg_banks * 16}KB")
-    if mapper == 7 and prg_banks not in (2, 4, 8, 16, 32):
-        raise SystemExit(f"Mapper 7 supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
+    if mapper in (1, 2, 3, 4) and prg_banks not in (1, 2, 4, 8, 16, 32):
+        raise SystemExit(f"Mapper {mapper} supports 16KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
+    if mapper == 5 and prg_banks not in (1, 2, 4, 8, 16, 32, 64):
+        raise SystemExit(f"Mapper 5 supports 16KB through 1MB PRG in powers of two, got {prg_banks * 16}KB")
+    if mapper == 7 and prg_banks not in (1, 2, 4, 8, 16, 32):
+        raise SystemExit(f"Mapper 7 supports 16KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
     if args.save_file is not None and not has_battery:
         raise SystemExit("--save-file requires the iNES battery-backed RAM flag")
 
@@ -104,6 +104,13 @@ def main() -> int:
     if len(data) < chr_end:
         raise SystemExit("ROM file is truncated")
     chr_raw = bytes(data[chr_start:chr_end]) if chr_banks else b""
+
+    # A 16KB PRG on a banking mapper (CNROM, UxROM, ...) appears at both $8000 and $C000:
+    # store it twice, as 32KB, so the bank select wraps onto the same bytes.
+    rom_prg_banks = prg_banks
+    if mapper != 0 and prg_banks == 1:
+        prg_raw = prg_raw * 2
+        prg_banks = 2
 
     if prg_banks == 1:
         bank_lo = bytes(prg_raw)
@@ -174,7 +181,7 @@ def main() -> int:
     cart_lines = [
         "// Auto-generated cartridge configuration for nes_cart",
         f"// Source ROM: {args.input_nes.name}",
-        f"// Mapper: {mapper}, PRG: {prg_banks * 16}KB, CHR: {chr_banks * 8}KB",
+        f"// Mapper: {mapper}, PRG: {rom_prg_banks * 16}KB, CHR: {chr_banks * 8}KB",
         f"// {fixed_bank_note}",
         f"`define NES_CART_MAPPER_NUM {mapper}",
         f"`define NES_CART_PRG_BANKS {prg_image_banks}",
@@ -209,7 +216,7 @@ def main() -> int:
     chr_lines = []
     chr_lines.append("// Auto-generated CHR ROM data table for nes_vga_bg_test")
     chr_lines.append(f"// Source ROM: {args.input_nes.name}")
-    chr_lines.append(f"// Mapper: {mapper}, PRG: {prg_banks * 16}KB, CHR: {chr_banks * 8}KB")
+    chr_lines.append(f"// Mapper: {mapper}, PRG: {rom_prg_banks * 16}KB, CHR: {chr_banks * 8}KB")
     chr_lines.append(f"`define NES_CHR_ROM_HAS_DATA {1 if chr_banks else 0}")
     chr_lines.append(f"`define NES_CART_MIRROR_VERTICAL {int(mirror_vertical)}")
     chr_lines.append(f"`define NES_CART_FOUR_SCREEN {int(four_screen)}")

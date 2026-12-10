@@ -164,6 +164,9 @@ module nes_vga_bg_test #(
     reg  [ 2:0] r_fine_x     = 3'd0;                // Fine X scroll (0..7)
     // Minimal PPU-visible storage for staged demos.//-----------------------------------
     reg  [ 7:0] r_pal [0:31];                       // Palette RAM (32 bytes)
+    localparam logic [7:0] PAL_POWER_UP [0:31] = '{
+        8'h09, 8'h01, 8'h00, 8'h01, 8'h00, 8'h02, 8'h02, 8'h0D, 8'h08, 8'h10, 8'h08, 8'h24, 8'h00, 8'h00, 8'h04, 8'h2C,
+        8'h09, 8'h01, 8'h34, 8'h03, 8'h00, 8'h04, 8'h00, 8'h14, 8'h08, 8'h3A, 8'h00, 8'h02, 8'h00, 8'h20, 8'h2C, 8'h08};
     reg  [ 7:0] r_nametable [0:(FOUR_SCREEN ? 4095 : 2047)];
     reg  [ 7:0] r_exram [0:1023];                   // MMC5 ExRAM (MMC5 builds only)
 `ifndef NES_SYNC_CHR
@@ -1205,7 +1208,9 @@ module nes_vga_bg_test #(
                            ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? r_pal[f_pal_adr(w_ppu_adr[4:0])] : // Palette range
                            ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? w_ppu_nt_rdat :                  // Nametable range
                            8'h00;
-    assign o_ppu_dat_underlay = o_ppu_dat_in;
+    // A palette read also loads the read buffer from the nametable byte "under" it
+    // ($3F00-$3FFF mirrors $2F00-$2FFF; w_ppu_nt_adr already ignores bits 13:12).
+    assign o_ppu_dat_underlay = ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? w_ppu_nt_rdat : o_ppu_dat_in;
 
 `ifdef NES_FRAME_BUFFER
 `ifndef NES_SYNC_CHR
@@ -1345,8 +1350,10 @@ module nes_vga_bg_test #(
     // instead of ~98k reset-driven flip-flops. A runtime reset no longer clears them,
     // which matches real PPU/cart memory behavior.
     initial begin
+        // Power-up palette: the values blargg read from his NES (power_up_palette.nes
+        // checks them; the contents differ between consoles, and emulators use these).
         for (int idx = 0; idx < 32; idx = idx + 1)
-            r_pal[idx] = idx[7:0];
+            r_pal[idx] = PAL_POWER_UP[idx];
         for (int idx = 0; idx < 1024; idx = idx + 1)
             r_exram[idx] = 8'h00;
         for (int idx = 0; idx < (FOUR_SCREEN ? 4096 : 2048); idx = idx + 1)

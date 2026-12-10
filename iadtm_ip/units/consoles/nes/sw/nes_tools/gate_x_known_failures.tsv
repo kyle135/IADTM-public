@@ -19,14 +19,14 @@
 # NEC MMC3A IRQ counter); gate_x_roms.tsv builds 6-MMC3_alt with --mmc3-revision A.
 # 2026-12-08: mos_6502's read-modify-write rotates the byte it read, not the live bus
 # (BUG-064), which clears 03-dummy_reads.
+# 2026-12-09, 76 of 87: power-up palette values, OAM DMA visible to $2004 reads, the palette
+# read's nametable underlay, the PPU decay register (its own open bus), attribute bytes read
+# with bits 2-4 clear, $2006's first write held in t, one write toggle for $2005/$2006, OAM DMA
+# reads of $2000-$3FFF with their register side effects, and 16KB PRG on banking mappers in
+# nes_ines_to_cart.py clear power_up_palette, sprite_ram, vram_access, ppu_open_bus,
+# test_cpu_exec_space_ppuio and cpu_dummy_writes_ppumem; ppu_read_buffer now runs to its report.
 # path	issue	area
-cpu_dummy_writes/cpu_dummy_writes_ppumem.nes	VER-032	PPU: single $2006 write during vblank
-cpu_exec_space/test_cpu_exec_space_ppuio.nes	VER-032	PPU open bus and decay
-ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	CNROM with 16 KB PRG not supported by nes_ines_to_cart.py
-ppu_open_bus/ppu_open_bus.nes	VER-032	PPU open bus and decay
-blargg_ppu_tests_2005.09.15b/power_up_palette.nes	VER-032	PPU palette, OAM and VRAM access
-blargg_ppu_tests_2005.09.15b/sprite_ram.nes	VER-032	PPU palette, OAM and VRAM access
-blargg_ppu_tests_2005.09.15b/vram_access.nes	VER-032	PPU palette, OAM and VRAM access
+ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	PPU sprite 0 hit timing (every "Hi" case), after DMA and RAM-mirror setups
 sprite_hit_tests_2005.10.05/07.screen_bottom.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_hit_tests_2005.10.05/09.timing_basics.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_hit_tests_2005.10.05/10.timing_order.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM

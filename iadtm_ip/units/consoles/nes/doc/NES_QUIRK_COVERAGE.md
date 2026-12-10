@@ -15,7 +15,7 @@ with the NES files of `d97c0823`, and on 2026-12-06 after the vblank, NMI, APU, 
 and 6502 interrupt work (the Gate W system and MMC3 goldens re-recorded). CI (`.github/workflows/nes_ci_gate.yml`)
 runs the same targets from a clean checkout, and since 2026-12-06 its `nes-gate-x`
 job runs the Gate X public ROMs. The Public ROM column gives each ROM's result on
-2026-12-06 (69 of 87 pass on Verilator 5.052; at 65 of 87 Questa 2021.1 agreed on every verdict, and the CPU ROMs re-run on Questa after the unofficial opcodes agree);
+2026-12-06 (69 of 87 pass on Verilator 5.052; 76 of 87 on 2026-12-09, with the rows above updated; at 65 of 87 Questa 2021.1 agreed on every verdict, and the CPU ROMs re-run on Questa after the unofficial opcodes agree);
 `sw/nes_tools/gate_x_known_failures.tsv` names the issue behind each failure. A ROM
 marked "not in the suite" is not in `gate_x_roms.tsv` yet.
 
@@ -38,7 +38,7 @@ Status values:
 | Official opcodes: results and flags | `mos_6502` | `nes_gate_t_check` (`mos_6502/sw` `regression`, `integration_test`) | `nestest` (5003 states, cycle counts too) and `instr_test-v5` `official_only` pass | smoke state trace | Covered |
 | Decimal flag kept, BCD arithmetic disabled | `mos_6502` (`DECIMAL_ENABLE=0`) | `nes_gate_t_check` (`twoa03_decimal_test`) | `instr_test-v5` `official_only` passes | | Covered |
 | Indexed page-cross and branch dummy cycles | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `LDA abs,X` crossing, branch crossing) | `instr_misc` 01-02, `instr_timing` `2-branch_timing` and `branch_timing_tests` 1-3 pass; `instr_misc` `03-dummy_reads` and `04-dummy_reads_apu` pass; `cpu_dummy_reads` (not in the suite) | | Covered |
-| Read-modify-write original and final writes | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `ASL abs`) | `cpu_dummy_writes_oam` passes (the unofficial read-modify-writes included); `cpu_dummy_writes_ppumem` fails on the lone `$2006` write (a PPU fault: see Loopy scroll) | | Covered |
+| Read-modify-write original and final writes | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `ASL abs`) | `cpu_dummy_writes_oam` passes (the unofficial read-modify-writes included); `cpu_dummy_writes_ppumem` passes (2026-12-09) | | Covered |
 | Official-instruction cycle counts (`JSR`, `PLA`, `RTI`, `RTS`, `BRK`, `JMP`, RMW, `(zp,X)`) | `mos_6502` | none directed | `nestest` cycle log, `branch_timing_tests` 1-3, `cpu_timing_test6` and `1-instr_timing` pass | system event trace | Partial: public ROMs pass, no directed check |
 | IRQ entry pushes P with B clear | `mos_6502` (`r_hw_interrupt`) | none directed | `cpu_interrupts_v2` 1-5 pass | system event trace | Partial: public ROMs pass, no directed check |
 | Interrupt polling: the next-to-last-cycle poll, 7-cycle IRQ/NMI with the dummy read second, NMI hijacking a `BRK`/IRQ, no poll after an interrupt sequence or in a taken same-page branch's last cycle, RDY holding the poll | `mos_6502` (`mos_6502_control_unit`, `mos_6502_interrupt_unit`) | `mos_6502_control_unit_tb` (the IRQ's dummy read), `jsr_irq_tb`, `nes_interrupt_check` | `cpu_interrupts_v2` 1-5 pass | system event trace | Partial: only the IRQ sequence order is checked directed |
@@ -64,17 +64,17 @@ Status values:
 | NMI when PPUCTRL bit 7 and vblank, edge timing | `nes_ppu_regs` | `nes_ppu_regs_check`, `nes_interrupt_check` | `ppu_vbl_nmi` `04-nmi_control`, `05-nmi_timing`, `07-nmi_on_timing` and `08-nmi_off_timing` pass | system event trace | Covered |
 | `$2002` read clears vblank and the write latch | `nes_ppu_regs` | `nes_ppu_regs_check` | `ppu_vbl_nmi` `01-vbl_basics` passes the checks before #7 (vblank period) | | Covered |
 | `$2002` read on the vblank-set cycle suppresses the flag and NMI | `nes_ppu_regs` | none | `ppu_vbl_nmi` `06-suppression` passes | system event trace | Partial: public ROMs pass, no directed check |
-| PPUDATA buffered reads, palette reads unbuffered | `nes_ppu_regs` | `nes_ppu_regs_check` | `blargg_ppu_tests` `palette_ram` passes; `vram_access` fails ($06) | | Blocked (`VER-032`) |
-| PPUDATA +1/+32 increment | `nes_ppu_regs` | `nes_ppu_regs_check` | no ROM in the suite isolates it (`blargg_ppu_tests` `vram_access` fails, $06) | | Covered |
-| Write-only register reads return open bus; PPUSTATUS low bits open bus | `nes_ppu_regs` | `nes_ppu_regs_check` | `ppu_open_bus` fails (#2: a write to any PPU register should set the decay value); `cpu_exec_space_ppuio` fails on PPU open bus | | Blocked (`VER-032`): no decay |
-| PPUDATA access during rendering | `nes_ppu_regs` | none | `ppu_read_buffer` does not load (`nes_ines_to_cart.py` rejects CNROM with 16 KB PRG) | | Not covered |
-| Loopy scroll: `t`/`v` copies, fine Y and coarse Y increments, fine X | `nes_2c02_background`, `nes_vga_bg_test` | `nes_ppu_timing_check` (`nes_ppu_timing_tb` T1-T8) | `cpu_dummy_writes_ppumem` fails (#5: a single `$2006` write during vblank must not change the address `$2007` uses); `scrolltest` (not in the suite) | | Blocked (`VER-032`): a lone `$2006` write |
+| PPUDATA buffered reads, palette reads unbuffered | `nes_ppu_regs` | `nes_ppu_regs_check` | `blargg_ppu_tests` `palette_ram` and `vram_access` pass (`vram_access` since 2026-12-09: a palette read loads the buffer from the nametable byte under it) | | Covered |
+| PPUDATA +1/+32 increment | `nes_ppu_regs` | `nes_ppu_regs_check` | no ROM in the suite isolates it (`blargg_ppu_tests` `vram_access` passes) | | Covered |
+| Write-only register reads return open bus; PPUSTATUS low bits open bus | `nes_ppu_regs` | `nes_ppu_regs_check` | `ppu_open_bus` and `cpu_exec_space_ppuio` pass (2026-12-09: the PPU decay register, about 585 ms) | | Covered |
+| PPUDATA access during rendering | `nes_ppu_regs` | none | `ppu_read_buffer` runs (2026-12-09) and fails on its sprite 0 hit cases; its DMA and RAM-mirror cases pass | | Partial |
+| Loopy scroll: `t`/`v` copies, fine Y and coarse Y increments, fine X | `nes_2c02_background`, `nes_vga_bg_test` | `nes_ppu_timing_check` (`nes_ppu_timing_tb` T1-T8) | `cpu_dummy_writes_ppumem` passes (2026-12-09: the first `$2006` write is held in t, and `$2005`/`$2006` share one write toggle); `scrolltest` (not in the suite) | | Covered |
 
 ## Sprites, OAM and Rendering
 
 | Behaviour | RTL owner | Directed evidence | Public ROM (Gate X) | Gate W golden | Status |
 |---|---|---|---|---|---|
-| OAMADDR/OAMDATA semantics, increment, wrap | `nes_ppu_regs` | `nes_oam_check` | `oam_read` passes; `blargg_ppu_tests` `sprite_ram` fails ($06) | | Blocked (`VER-032`) |
+| OAMADDR/OAMDATA semantics, increment, wrap | `nes_ppu_regs` | `nes_oam_check` | `oam_read` and `blargg_ppu_tests` `sprite_ram` pass (`sprite_ram` since 2026-12-09: OAM DMA reaches the copy `$2004` reads) | | Covered |
 | Secondary OAM clear, rendering-time OAMDATA value, deterministic decay | `nes_2c02_sprite_eval` | `nes_gate_s_check` (`nes_2c02_sprite_eval_tb`) | `oam_stress` fails | | Blocked (`VER-032`) |
 | Sprite overflow at the ninth sprite, clear at pre-render | `nes_2c02_sprite_eval`, `nes_vga_bg_test` | `nes_gate_s_check`, `nes_sprite_check` | `sprite_overflow_tests` 1-3 fail (#6, #3, #2) | | Blocked (`VER-032`) |
 | Sprite overflow hardware bug (diagonal OAM scan) | `nes_2c02_sprite_eval` | none asserts the false positives and negatives | `sprite_overflow_tests` 4-5 fail | | Blocked (`VER-032`) |
@@ -124,5 +124,5 @@ Status values:
 The rows marked Blocked, Not covered, Partial or Golden only are the open
 coverage work. Blocked rows close when their failing ROMs pass, which also
 empties `gate_x_known_failures.tsv` (`VER-032`). Rows whose ROM is not in the suite need it added to
-`gate_x_roms.tsv` (or a directed check). One failing ROM has no row here:
-`blargg_ppu_tests` `power_up_palette` (palette contents at power-up, $02).
+`gate_x_roms.tsv` (or a directed check). `blargg_ppu_tests` `power_up_palette` passes
+since 2026-12-09 (palette RAM starts with the values blargg read from his NES).

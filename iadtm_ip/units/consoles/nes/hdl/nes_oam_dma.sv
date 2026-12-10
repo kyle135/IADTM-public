@@ -26,6 +26,7 @@ module nes_oam_dma
     input  wire  [ 7:0] i_oam_start_adr,            // DMA OAM start address
     input  wire  [ 7:0] i_src_dat,                  // DMA source data
     output logic        o_act,                      // DMA active
+    output logic        o_rd,                       // DMA read cycle (CPU bus read at o_src_adr)
     output logic [15:0] o_src_adr,                  // DMA source address
     output logic        o_oam_wr,                   // DMA OAM write enable
     output logic [ 7:0] o_oam_adr,                  // DMA OAM address
@@ -58,6 +59,7 @@ module nes_oam_dma
     //-----------------------------------------------------------------------------------
     always_comb begin
         o_act = (r_state != DMA_IDLE);
+        o_rd  = (r_state == DMA_RD);
         // Get cycle (DMA_RD) reads page:offset; the put cycle (DMA_WR) writes
         // the byte latched at its end. Read data arrives in the same cycle
         // (work RAM reads on the falling clock edge, PRG reads are direct).
