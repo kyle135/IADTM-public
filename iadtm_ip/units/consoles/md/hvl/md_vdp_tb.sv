@@ -25,7 +25,8 @@
 //    vdp_v_timing  the V sequence of a frame (262 lines), 896,040 MCLK a frame, the
 //                  V-blank flag's edges, VSYNC lines
 //    vdp_slots     slots a line: 171 / 210, external 16 / 18 on active lines and
-//                  167 / 205 blanked
+//                  166 / 204 blanked; each external slot of an active line, and each
+//                  refresh slot of a blanked one, at its master clock from the V step
 //    vdp_vint      one V-interrupt a frame at V = $0E0, H = $002; the Z80's /INT low
 //                  for exactly one line from the same point
 //    vdp_hint      register 10 = 0, 3, 150 and 255: H-interrupts at the end of lines
@@ -70,6 +71,9 @@ module md_vdp_tb;
         .i_clk ( clk ), .i_rst_n ( rst_n ),
         .i_sel ( sel ), .i_rd_wr_n ( rw ), .i_rd ( rd ), .i_wr ( wr ), .i_adr ( adr ),
         .i_be ( be ), .i_dat ( wdat ), .o_dat ( rdat ), .o_ready ( ready ),
+        .i_ce_68k ( 1'b0 ), .o_br_n ( ), .i_hold_ok ( 1'b0 ), .i_granted ( 1'b0 ),
+        .o_bgack_n ( ), .o_dma_own ( ), .o_dma_rd ( ), .o_dma_adr ( ), .i_dma_ready ( 1'b0 ),
+        .i_dma_dat ( 16'h0000 ),
         .o_vint ( vint ), .o_hint ( hint ), .o_ie ( ie ), .i_vint_pend ( vint_pend ),
         .i_hl ( hl ), .o_z80_int_n ( z_int_n ), .o_psg_wr ( psg_wr ), .o_psg_dat ( psg_dat ),
         .o_pix_ce ( pix_ce ), .o_hsync_n ( hsync_n ), .o_vsync_n ( vsync_n ), .o_de ( de ),
@@ -186,6 +190,25 @@ module md_vdp_tb;
     int     ext_line  [0:511];
     bit     mon_on = 0;
     int     n_pop_bad = 0;
+    // Slot positions, in MCLK from the V step: the external slots of an active line as
+    // Genesis Plus GX tabulates them (its 352 is 358 here), and the refresh slots.
+    int     act32 [16] = '{230, 510, 810, 970, 1130, 1450, 1610, 1770, 2090, 2250, 2410,
+                           2730, 2890, 3050, 3350, 3370};
+    int     act40 [18] = '{358, 820, 948, 1076, 1332, 1460, 1588, 1844, 1972, 2100, 2356,
+                           2484, 2612, 2868, 2996, 3124, 3364, 3380};
+    int     ref32 [5]  = '{430, 1290, 1930, 2570, 3210};
+    int     ref40 [6]  = '{358, 1204, 1716, 2228, 2740, 3252};
+    longint t_vs = 0;
+    bit     mon_disp = 0, pos_on = 0;
+    int     slot_bad = 0;
+
+    function automatic bit special_slot(input int off, input bit act);
+        if (act && h40)  foreach (act40[i]) if (act40[i] == off) return 1;
+        if (act && !h40) foreach (act32[i]) if (act32[i] == off) return 1;
+        if (!act && h40)  foreach (ref40[i]) if (ref40[i] == off) return 1;
+        if (!act && !h40) foreach (ref32[i]) if (ref32[i] == off) return 1;
+        return 0;
+    endfunction
 
     always @(posedge clk) begin : SLOT_MON
         if (dut.c_pop && !slot_ext) n_pop_bad++;
@@ -194,7 +217,19 @@ module md_vdp_tb;
             if (slot_ext && dut.r_fcnt == 0) starved[vcnt] = 1;
             if (slot) slots_line[vcnt]++;
             if (slot_ext) ext_line[vcnt]++;
+            // An active line's external slots are the special ones; a blanked line's
+            // are the others.
+            if (slot && pos_on) begin
+                bit act;
+                act = mon_disp && (vcnt < 9'h0E0);
+                if (slot_ext != (special_slot(int'(mclk - t_vs), act) == act)) begin
+                    slot_bad++;
+                    if (slot_bad < 4)
+                        $display("[md_vdp_tb] slot at %0d MCLK, line %h, external %0d", mclk - t_vs, vcnt, slot_ext);
+                end
+            end
         end
+        if (dut.c_vstep) t_vs = mclk;
     end : SLOT_MON
 
     task automatic clear_mon();
@@ -333,13 +368,19 @@ module md_vdp_tb;
         int tot, act, blk;
         tot = mode40 ? 210 : 171;
         act = mode40 ? 18 : 16;
-        blk = mode40 ? 205 : 167;
+        blk = mode40 ? 204 : 166;
         while (vcnt != 9'h1FF) @(negedge clk);
         while (vcnt == 9'h1FF) @(negedge clk);
         clear_mon();
+        mon_disp = disp;
+        slot_bad = 0;
+        pos_on = 1;
         mon_on = 1;
         while (vcnt != 9'h1FF) @(negedge clk);
         mon_on = 0;
+        pos_on = 0;
+        check(slot_bad == 0, "vdp_slots", $sformatf("H%0d disp %0d: %0d slots misplaced",
+                                                    mode40 ? 40 : 32, disp, slot_bad));
         for (int v = 0; v < 512; v++) begin
             bit is_line;
             is_line = (v <= 'h0EA) || (v >= 'h1E5 && v < 'h1FF);
@@ -567,7 +608,7 @@ module md_vdp_tb;
                       $sformatf("H%0d active line, VRAM: %0d pops, want %0d", m ? 40 : 32, pops, want / 2));
                 $display("[md_vdp_tb] H%0d active VRAM: %0d words a line; longest 68000 wait %0d MCLK", m ? 40 : 32, pops, mw);
                 fill_line(6'b000011, 'hE4, pops, starve, mw);
-                want = m ? 205 : 167;
+                want = m ? 204 : 166;
                 check(!starve && pops == want, "vdp_fifo",
                       $sformatf("H%0d blanked line, CRAM: %0d pops (starved %0d), want %0d", m ? 40 : 32, pops, starve, want));
                 $display("[md_vdp_tb] H%0d blanked CRAM: %0d words a line", m ? 40 : 32, pops);

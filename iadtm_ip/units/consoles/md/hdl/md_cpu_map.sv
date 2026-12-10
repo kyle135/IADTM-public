@@ -38,6 +38,12 @@
 //      for a state), so a device clocked by MCLK takes exactly one. Read data must be
 //      valid by the end of S6; a registered memory read from the address meets this.
 //
+//      VDP DMA reads (Gate 7) don't run 68000 cycles: while i_dma_rd is high (the 68000
+//      is off the bus and /AS is high) the word at i_adr is on o_dma_dat: CART from the
+//      cartridge, with o_cart_rd high and o_dma_ready following i_cart_ready, and all of
+//      $800000-$FFFFFF from work RAM at A15-A1, as Genesis Plus GX models it but for the
+//      Z80 and I/O ranges; $400000-$7FFFFF reads $FFFF.
+//
 //      o_region codes: 0 idle, 1 CART, 2 Z80, 3 IO, 4 CTRL, 5 TIME, 6 VDP, 7 WRAM,
 //      8 NONE (unmapped), 9 IACK.
 //
@@ -68,6 +74,12 @@ module md_cpu_map
     // Status                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [ 3:0]   o_region,             // Region of the current cycle (above)
+    //------------------------------------------//---------------------------------------
+    // VDP DMA reads                            // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_dma_rd,             // A DMA read of i_adr (level)
+    output logic          o_dma_ready,          // Its word is ready
+    output logic [15:0]   o_dma_dat,            // Its word
     //------------------------------------------//---------------------------------------
     // Cartridge                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -199,7 +211,10 @@ module md_cpu_map
     assign o_dat_oe   = c_cyc && i_rd_wr_n;
     assign o_region   = c_iack ? R_IACK : (c_cyc ? c_map : R_IDLE);
 
-    assign o_cart_rd  = o_dat_oe && (c_map == R_CART);
+    assign o_dma_ready = (c_map != R_CART) || i_cart_ready;
+    assign o_dma_dat  = (c_map == R_CART) ? i_cart_dat : (i_adr[23] ? i_wram_dat : OPEN_BUS);
+
+    assign o_cart_rd  = (o_dat_oe || i_dma_rd) && (c_map == R_CART);
     assign o_cart_wr  = i_ce && c_strb_first && !i_rd_wr_n && (c_map == R_CART);
     assign o_cart_adr = i_adr[21:1];
     assign o_wram_adr = i_adr[15:1];

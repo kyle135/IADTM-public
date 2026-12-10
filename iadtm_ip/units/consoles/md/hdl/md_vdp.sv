@@ -6,12 +6,12 @@
 //  File:        md_vdp.sv
 //  Module:      md_vdp
 //  Description:
-//      Mega Drive VDP (315-5313), Gates 4 to 6: the 68000 ports, the 24 registers,
+//      Mega Drive VDP (315-5313), Gates 4 to 7: the 68000 ports, the 24 registers,
 //      the write FIFO and read prefetch, VRAM, CRAM and VSRAM, the raster timing with
 //      its access slots, the H-interrupt counter, the V-interrupt (to md_irq and the
 //      Z80), the HV counter, and the planes, window, sprites and backdrop drawn to RGB
-//      with shadow/highlight. Mode 5 only. DMA (Gate 7) comes later; a command with
-//      CD5 set runs as a plain port access.
+//      with shadow/highlight, and DMA from the 68000 bus, VRAM fill and VRAM copy.
+//      Mode 5 only.
 //
 //      Ports (A4-A1 within $C00000-$C0001F):
 //        $00-$03  data       word or byte; a byte write is taken on both halves
@@ -32,7 +32,8 @@
 //      Writes go into a 4-entry FIFO with their code and address; the 68000 waits
 //      (o_ready low) while the FIFO is full. Entries drain in external access slots:
 //      a VRAM word takes two slots (the VRAM port is byte-wide), a CRAM or VSRAM word
-//      one. Setting a read address, and every data-port read, schedules a prefetch,
+//      one (an entry with CD2-CD1 = 00 but no valid write code also takes two, and
+//      writes nothing). Setting a read address, and every data-port read, schedules a prefetch,
 //      done in the first external slot once the FIFO is empty; a data-port read waits
 //      for it (and asks for one if none is pending, as out of reset). Memory formats: a VRAM write at an odd address writes the word at the
 //      even address with its bytes swapped; a VRAM read ignores A0; CRAM keeps 9 bits
@@ -42,8 +43,9 @@
 //      in D7-D0 with D15-D8 0.
 //
 //      Status: {001101, FIFO empty, FIFO full, F (V-interrupt pending, from md_irq),
-//      sprite overflow, collision, odd frame, V-blank, H-blank, DMA, PAL}. DMA reads 0
-//      until Gate 7. V-blank also reads 1 while the display is disabled (register 1
+//      sprite overflow, collision, odd frame, V-blank, H-blank, DMA, PAL}. DMA is
+//      1 from the command that arms a fill, or starts a copy or a 68000-bus transfer,
+//      to its last unit. V-blank also reads 1 while the display is disabled (register 1
 //      bit 6). A status read clears the sprite flags at its strobe and shows them as
 //      they were until its cycle ends.
 //
@@ -70,13 +72,43 @@
 //      set, the HV counter port shows the value latched at the last i_hl pulse (the
 //      I/O chip's HL, md_io's TH interrupt) or at the write that set the bit.
 //
-//      Access slots: one every two pixels, at even H (171 a line in H32, 210 in H40).
-//      On an active line (display enabled, V < $0E0) a slot is external at H = 16g + 2
+//      Access slots: one every two pixels, at odd H (171 a line in H32, 210 in H40).
+//      On an active line (display enabled, V < $0E0) a slot is external at H = 16g + 5
 //      for each 2-cell group g of the display width with g mod 4 != 3, and at
-//      H = $104/$10C/$114/$11C (H32) or $144/$14C/$154 (H40): 16 (H32) or 18 (H40) a
-//      line. On other lines every slot is external but the refresh slots at
-//      H = 16g + 2 with g mod 4 = 3: 167 (H32) or 205 (H40). The counts match the
-//      console's DMA rates; the positions are this model's, to be refined in Gate 7.
+//      H = $103/$105/$121/$1E7 (H32) or $143/$145/$1D1 (H40): 16 (H32) or 18 (H40) a
+//      line. On other lines every slot is external but the refresh slots, one every 64
+//      pixels: H = 16g + 5 with g mod 4 = 3, and $1DF (H32) or $1D1 (H40), which
+//      leaves 166 (H32) or 204 (H40). The active slots are at Genesis Plus GX's
+//      master-clock times from the V step, except $1D1, 6 MCLK later than its 352. The
+//      refresh slot outside the display width is placed by the 64-pixel spacing.
+//
+//      DMA (Gate 7), as Genesis Plus GX models it. A second command word with CD5 set,
+//      while register 1 bit 4 (M1) is set, starts what register 23 bits 7-6 select.
+//      Registers 20-19 are the length (0 = 65,536) and registers 22-21 the source; both
+//      count as the DMA runs, so they end at 0 and at source + length.
+//
+//        68000 bus   (0x) words from {register 23 bits 6-0, registers 22-21, 0}; the
+//                    source wraps within its 128 KiB. The VDP takes the 68000's bus
+//                    (/BR, /BG, /BGACK), reads a word whenever the FIFO has room, and
+//                    pushes it with the command's code and address; the bus goes back
+//                    once the last word is pushed, with up to 4 words still to drain.
+//                    The command's write cycle is held (o_ready) until /BG, so the
+//                    68000 runs no further cycle before the transfer.
+//        Fill        (10) armed by the command, started by the next data-port write,
+//                    which is written as usual. Then, with the FIFO empty, one unit a
+//                    slot: to VRAM, the high byte of the last word written, at
+//                    address ^ 1; to CRAM or VSRAM, the word in the FIFO's next entry
+//                    (the one written four writes ago). Another code writes nothing.
+//        Copy        (11) VRAM bytes from source ^ 1 to address ^ 1, two slots each
+//                    (read, write). CD4 clear locks the console up; here it copies
+//                    nothing and ends.
+//
+//      The FIFO goes before a fill or a copy, and a read prefetch after them. On blanked
+//      lines a 68000-bus transfer to CRAM or VSRAM also loses the slot after each
+//      refresh slot: 161 (H32) or 198 (H40) words a line.
+//
+//      The DMA read port: o_dma_rd is high with o_dma_adr for at least DMA_RD_MCLK
+//      clocks, until i_dma_ready at the end of them, then low for at least two.
 //
 //      Drawing (Gates 5 and 6). From the V step to line y (0-223), before its first
 //      pixel, one engine on VRAM port B draws the line's sprites into a sprite line
@@ -154,7 +186,7 @@
 //      unshadowed pixel, else shadowed. o_r/o_g/o_b give c (shadow), 2c (normal) or
 //      c + 7 (highlight) for CRAM value c while o_de; 0 elsewhere.
 //
-//      Not yet: Mode 4, PAL and V30, 128 KiB VRAM, the extra line of an interlaced
+//      Not yet: a register write stopping a fill or copy; Mode 4, PAL and V30, 128 KiB VRAM, the extra line of an interlaced
 //      field and interlace mode 2's double-height tiles (drawn as normal), the debug
 //      register, the FIFO's bits in reads (they read 0), the palette-select bit
 //      (register 0 bit 2), a change of H32/H40 between the V step and the line, and
@@ -183,6 +215,19 @@ module md_vdp
     input  wire  [15:0]   i_dat,                // Write data
     output logic [15:0]   o_dat,                // Read data
     output logic          o_ready,              // The cycle can finish
+    //------------------------------------------//---------------------------------------
+    // 68000 bus master (DMA)                   // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_ce_68k,             // 68000 bus-state enable
+    output logic          o_br_n,               // /BR
+    input  wire           i_hold_ok,            // The 68000 will start no new cycle
+    input  wire           i_granted,            // The bus is free for the VDP to take
+    output logic          o_bgack_n,            // /BGACK
+    output logic          o_dma_own,            // The VDP has the bus
+    output logic          o_dma_rd,             // A DMA read (level)
+    output logic [23:1]   o_dma_adr,            // Its address
+    input  wire           i_dma_ready,          // Its word is ready
+    input  wire  [15:0]   i_dma_dat,            // Its word
     //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -230,6 +275,7 @@ module md_vdp
     localparam logic [8:0] V_VB_END  = 9'h1FF;  // V-blank ends when V reaches it
     localparam logic [8:0] H_VINT    = 9'h002;  // V-interrupt point
     localparam logic [3:0] FIFO_N    = 4'd4;
+    localparam logic [3:0] DMA_RD_MCLK = 4'd8;  // Shortest DMA read
     localparam logic [3:0] C_VRAM_W  = 4'b0001;
     localparam logic [3:0] C_CRAM_W  = 4'b0011;
     localparam logic [3:0] C_VSRAM_W = 4'b0101;
@@ -244,7 +290,7 @@ module md_vdp
     // Registers
     logic [7:0]   r_reg [0:23];                 // VDP registers 0-23
     /* verilator lint_off UNUSEDSIGNAL */
-    logic [5:0]   r_code;                       // CD5-CD0 (CD5-CD4, DMA: Gate 7)
+    logic [5:0]   r_code;                       // CD5-CD0 (CD5 acts as it is written)
     /* verilator lint_on UNUSEDSIGNAL */
     logic [16:0]  r_addr;                       // A16-A0
     logic         r_pend;                       // First command word pending
@@ -262,6 +308,8 @@ module md_vdp
     logic         c_vstep;                      // V steps at this pixel
     logic         c_active;                     // An active line (for slots)
     logic         c_slot, c_ext;                // Slot strobe, external
+    logic         c_refresh;                    // The slot is a refresh slot
+    logic         r_refresh_q;                  // The last slot was
     logic [7:0]   c_vrep;                       // V counter as the HV port shows it
     logic [15:0]  c_hv;                         // Live HV counter
     logic         c_interlace, c_im2;           // Interlace modes
@@ -275,6 +323,26 @@ module md_vdp
     logic         c_full, c_empty;
     logic         c_push, c_pop;                // FIFO push and pop this MCLK
     logic [15:0]  c_push_dat;
+    logic         c_two;                        // The entry takes two slots
+    logic         c_use;                        // A slot for the FIFO, DMA or prefetch
+    // DMA
+    typedef enum logic [2:0] {D_NONE, D_BUS, D_ARM, D_FILL, D_COPY} dma_t;
+    typedef enum logic [2:0] {V_IDLE, V_REQ, V_GAP, V_RD, V_HAVE, V_REL} vbus_t;
+    dma_t         r_dma;                        // What is running
+    vbus_t        r_vbus;                       // Bus master state
+    logic [3:0]   r_vcnt;                       // MCLK of the read
+    logic [15:0]  r_vdat;                       // The word read
+    logic         c_dpush;                      // ...goes into the FIFO
+    logic         c_trig;                       // This write starts a bus transfer
+    logic         r_trig_hold;                  // ...and is held until /BG
+    logic         c_fill, c_copy_rd, c_copy_wr; // A fill or copy access this slot
+    logic         c_step;                       // A DMA unit is done
+    logic         c_last;                       // ...the last one
+    logic         r_cphase;                     // Copy: the byte is read, write it
+    logic         r_copy_q;                     // Copy: the byte arrives next MCLK
+    logic [7:0]   r_copy_dat;
+    logic [15:0]  c_fill_word;                  // Fill data for CRAM and VSRAM
+    logic [7:0]   c_fill_byte;                  // Fill data for VRAM
     // Read prefetch
     logic         r_rd_req;                     // A prefetch is wanted
     logic [15:0]  r_rbuf;                       // Prefetched word
@@ -296,7 +364,13 @@ module md_vdp
     // Memories
     logic [15:1]  c_vram_adr;
     logic         c_vram_we;
+    logic [1:0]   c_vram_be;                    // {even (D15-D8), odd} bytes
     logic [15:0]  c_vram_wdat, w_vram_rdat;
+    logic         c_cram_we, c_vsram_we;
+    logic [5:0]   c_cv_idx;                     // CRAM or VSRAM entry
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [15:0]  c_cv_dat;                     // Its data (the formats leave bits out)
+    /* verilator lint_on UNUSEDSIGNAL */
     logic [8:0]   r_cram  [0:63];
     logic [10:0]  r_vsram [0:39];
     logic [3:0]   c_pop_code;
@@ -405,24 +479,26 @@ module md_vdp
     assign c_vstep  = c_pix && (c_h_next == (r_h40 ? 9'h14A : 9'h10A));
     assign c_v_next = (r_v == V_LAST) ? V_JUMP : r_v + 9'd1;
 
-    // Slots: at a pixel that lands on an even H.
+    // Slots: at a pixel that lands on an odd H.
     assign c_active = r_reg[1][6] && (r_v < V_VBLANK);
-    assign c_slot   = c_pix && !c_h_next[0];
+    assign c_slot   = c_pix && c_h_next[0];
 
     always_comb begin : SLOT_TYPE
         logic       in_cells;               // Within the display width
         logic       free;                   // The free slot of a 2-cell group
-        in_cells = c_h_next < (r_h40 ? 9'h140 : 9'h100);
-        free     = in_cells && (c_h_next[3:0] == 4'h2);
+        in_cells  = c_h_next < (r_h40 ? 9'h140 : 9'h100);
+        free      = in_cells && (c_h_next[3:0] == 4'h5);
+        c_refresh = !c_active && ((free && (c_h_next[5:4] == 2'b11)) ||
+                                  (c_h_next == (r_h40 ? 9'h1D1 : 9'h1DF)));
         if (!c_active)
-            c_ext = !(free && (c_h_next[5:4] == 2'b11));
+            c_ext = !c_refresh;
         else if (free)
             c_ext = (c_h_next[5:4] != 2'b11);
         else if (r_h40)
-            c_ext = (c_h_next == 9'h144) || (c_h_next == 9'h14C) || (c_h_next == 9'h154);
+            c_ext = (c_h_next == 9'h143) || (c_h_next == 9'h145) || (c_h_next == 9'h1D1);
         else
-            c_ext = (c_h_next == 9'h104) || (c_h_next == 9'h10C) || (c_h_next == 9'h114) ||
-                    (c_h_next == 9'h11C);
+            c_ext = (c_h_next == 9'h103) || (c_h_next == 9'h105) || (c_h_next == 9'h121) ||
+                    (c_h_next == 9'h1E7);
     end : SLOT_TYPE
 
     assign c_interlace = r_reg[12][1];
@@ -504,10 +580,17 @@ module md_vdp
     assign c_empty   = (r_fcnt == 4'd0);
     assign c_status  = {6'b001101, c_empty, c_full, i_vint_pend,
                         r_sflag_hold ? r_sflag_rd : {r_sovr, r_scol}, r_odd,
-                        r_vb || !r_reg[1][6], r_hb, 1'b0, 1'b0};
+                        r_vb || !r_reg[1][6], r_hb, (r_dma != D_NONE), 1'b0};
+
+    // The write that starts a 68000-bus transfer: a second command word with CD5, M1 set
+    // and register 23 bit 7 clear.
+    assign c_trig = i_sel && !i_rd_wr_n && c_p_ctrl && r_pend && c_wd[7] && r_reg[1][4] &&
+                    !r_reg[23][7];
 
     always_comb begin : READY
-        if (!i_sel || !c_p_data)
+        if (i_sel && c_p_ctrl)
+            o_ready = !c_trig && !r_trig_hold;
+        else if (!i_sel || !c_p_data)
             o_ready = 1'b1;
         else if (!i_rd_wr_n)
             o_ready = r_done || (!r_wr_pend && !c_full);
@@ -528,22 +611,55 @@ module md_vdp
     //-----------------------------------------------------------------------------------
     // FIFO and memories
     //-----------------------------------------------------------------------------------
-    // A data write pushes at its strobe when there is room, or later from r_wr_pend.
+    // A data write pushes at its strobe when there is room, or later from r_wr_pend; a
+    // DMA word as soon as there is room (the 68000 is off the bus then).
+    assign c_dpush    = (r_vbus == V_HAVE) && !c_full;
     assign c_push     = (i_wr && i_sel && c_p_data && !c_full && !r_wr_pend) ||
-                        (r_wr_pend && !c_full);
-    assign c_push_dat = r_wr_pend ? r_wp_dat : c_wd;
+                        (r_wr_pend && !c_full) || c_dpush;
+    assign c_push_dat = c_dpush ? r_vdat : (r_wr_pend ? r_wp_dat : c_wd);
     assign c_pop_code = f_code[r_frp];
     assign c_pop_adr  = f_adr[r_frp];
     assign c_pop_dat  = f_dat[r_frp];
-    // A FIFO entry is served first; a VRAM word pops at its second slot.
-    assign c_pop      = c_slot && c_ext && !c_empty && ((c_pop_code != C_VRAM_W) || r_fhalf);
-    assign c_fetch    = c_slot && c_ext && c_empty && r_rd_req;
+    assign c_two      = (c_pop_code[2:1] == 2'b00);
+    // A 68000-bus transfer to CRAM or VSRAM loses the slot after a refresh slot.
+    assign c_use      = c_slot && c_ext && !(r_refresh_q && (r_dma == D_BUS) && !c_two);
+    // A FIFO entry is served first, then a fill or copy, then the prefetch. An entry that
+    // takes two slots pops at its second.
+    assign c_pop      = c_use && !c_empty && (!c_two || r_fhalf);
+    assign c_fill     = c_use && c_empty && (r_dma == D_FILL);
+    assign c_copy_rd  = c_use && c_empty && (r_dma == D_COPY) && !r_cphase;
+    assign c_copy_wr  = c_use && c_empty && (r_dma == D_COPY) &&  r_cphase;
+    assign c_fetch    = c_use && c_empty && r_rd_req && (r_dma != D_FILL) && (r_dma != D_COPY);
+    assign c_step     = c_dpush || c_fill || c_copy_wr;
+    assign c_last     = ({r_reg[20], r_reg[19]} == 16'd1);
+    assign c_fill_byte = f_dat[r_fwp - 2'd1][15:8];
+    assign c_fill_word = f_dat[r_fwp];
 
+    // A fill or copy byte goes to the address with A0 inverted: the odd byte (D7-D0) for
+    // an even address.
     always_comb begin : VRAM_PORT
         c_vram_we   = c_pop && (c_pop_code == C_VRAM_W);
-        c_vram_adr  = c_vram_we ? c_pop_adr[15:1] : r_addr[15:1];
+        c_vram_adr  = r_addr[15:1];
+        c_vram_be   = 2'b11;
         c_vram_wdat = c_pop_adr[0] ? {c_pop_dat[7:0], c_pop_dat[15:8]} : c_pop_dat;
+        if (c_vram_we)
+            c_vram_adr = c_pop_adr[15:1];
+        else if (c_fill || c_copy_wr) begin
+            c_vram_we   = c_fill ? (r_code[3:0] == C_VRAM_W) : r_code[4];
+            c_vram_be   = r_addr[0] ? 2'b10 : 2'b01;
+            c_vram_wdat = c_fill ? {2{c_fill_byte}} : {2{r_copy_dat}};
+        end
+        else if (c_copy_rd)
+            c_vram_adr = {r_reg[22], r_reg[21][7:1]};
     end : VRAM_PORT
+
+    always_comb begin : CRAM_VSRAM_PORT
+        c_cv_idx   = c_fill ? r_addr[6:1] : c_pop_adr[6:1];
+        c_cram_we  = (c_pop && (c_pop_code == C_CRAM_W)) || (c_fill && (r_code[3:0] == C_CRAM_W));
+        c_vsram_we = ((c_pop && (c_pop_code == C_VSRAM_W)) ||
+                      (c_fill && (r_code[3:0] == C_VSRAM_W))) && (c_cv_idx < 6'd40);
+        c_cv_dat   = c_fill ? c_fill_word : c_pop_dat;
+    end : CRAM_VSRAM_PORT
 
     // VRAM: 32K words. Port A the ports; port B the renderer's.
     true_dual_port_memory
@@ -564,7 +680,7 @@ module md_vdp
         .i_aadr             ( c_vram_adr        ), // [I][15] Word address
         .i_aena             ( 1'b1              ), // [I][1]  Always enabled
         .i_awena            ( c_vram_we         ), // [I][1]  Write
-        .i_awstrb           ( 2'b11             ), // [I][2]  Whole words
+        .i_awstrb           ( c_vram_be         ), // [I][2]  Words, or DMA bytes
         .i_awdat            ( c_vram_wdat       ), // [I][16] Write data
         .o_ardat            ( w_vram_rdat       ), // [O][16] Read data
         //-----------------------------------------//------------------------------------
@@ -593,19 +709,55 @@ module md_vdp
                 f_dat[r_fwp]  <= c_push_dat;
                 r_fwp         <= r_fwp + 2'd1;
             end
-            if (c_slot && c_ext && !c_empty && (c_pop_code == C_VRAM_W) && !r_fhalf)
+            if (c_use && !c_empty && c_two && !r_fhalf)
                 r_fhalf <= 1'b1;
             if (c_pop) begin
                 r_frp   <= r_frp + 2'd1;
                 r_fhalf <= 1'b0;
-                if (c_pop_code == C_CRAM_W)
-                    r_cram[c_pop_adr[6:1]] <= {c_pop_dat[11:9], c_pop_dat[7:5], c_pop_dat[3:1]};
-                if ((c_pop_code == C_VSRAM_W) && (c_pop_adr[6:1] < 6'd40))
-                    r_vsram[c_pop_adr[6:1]] <= c_pop_dat[10:0];
             end
+            if (c_cram_we)
+                r_cram[c_cv_idx] <= {c_cv_dat[11:9], c_cv_dat[7:5], c_cv_dat[3:1]};
+            if (c_vsram_we)
+                r_vsram[c_cv_idx] <= c_cv_dat[10:0];
             r_fcnt <= r_fcnt + {3'd0, c_push} - {3'd0, c_pop};
         end
     end : FIFO
+
+    //-----------------------------------------------------------------------------------
+    // DMA: the 68000 bus master. It reads only while the FIFO has room for the word, so
+    // the reads keep to the rate the slots drain it at.
+    //-----------------------------------------------------------------------------------
+    assign o_br_n    = (r_vbus != V_REQ);
+    assign o_dma_own = (r_vbus != V_IDLE) && (r_vbus != V_REQ);
+    assign o_bgack_n = !o_dma_own;
+    assign o_dma_rd  = (r_vbus == V_RD);
+    assign o_dma_adr = {r_reg[23][6:0], r_reg[22], r_reg[21]};
+
+    always_ff @(posedge i_clk) begin : DMA_BUS
+        if (!i_rst_n) begin
+            r_vbus <= V_IDLE;
+            r_vcnt <= 4'd0;
+            r_vdat <= 16'h0000;
+        end
+        else
+            case (r_vbus)
+                V_IDLE: if (r_dma == D_BUS) r_vbus <= V_REQ;
+                V_REQ:  if (i_ce_68k && i_granted) r_vbus <= V_GAP;
+                V_GAP:  begin
+                            r_vcnt <= 4'd1;
+                            r_vbus <= V_RD;
+                        end
+                V_RD:   if (r_vcnt != DMA_RD_MCLK)
+                            r_vcnt <= r_vcnt + 4'd1;
+                        else if (i_dma_ready) begin
+                            r_vdat <= i_dma_dat;
+                            r_vbus <= V_HAVE;
+                        end
+                V_HAVE: if (!c_full) r_vbus <= c_last ? V_REL : V_GAP;
+                V_REL:  if (i_ce_68k) r_vbus <= V_IDLE;
+                default: r_vbus <= V_IDLE;
+            endcase
+    end : DMA_BUS
 
     //-----------------------------------------------------------------------------------
     // Registers, command words, prefetch and the 68000 cycle
@@ -629,14 +781,38 @@ module md_vdp
             r_rd_pend    <= 1'b0;
             r_rdat       <= 16'h0000;
             r_hv_latch   <= 16'h0000;
+            r_dma        <= D_NONE;
+            r_trig_hold  <= 1'b0;
+            r_cphase     <= 1'b0;
+            r_copy_q     <= 1'b0;
+            r_copy_dat   <= 8'h00;
+            r_refresh_q  <= 1'b0;
         end
         else begin
             // The cycle's flags last until the 68000 releases the region.
             if (!i_sel) r_done <= 1'b0;
 
-            // The address steps once for each push and each prefetch (both can come
-            // in one MCLK); a command word below overrides it.
-            case ({c_push, c_fetch})
+            if (c_slot) r_refresh_q <= c_refresh;
+
+            // DMA: each unit moves the length and source registers; a copy's byte is
+            // read in one slot and written in the next. The first data write after a
+            // fill command starts the fill. A command or register write below overrides.
+            if (c_step) begin
+                {r_reg[20], r_reg[19]} <= {r_reg[20], r_reg[19]} - 16'd1;
+                {r_reg[22], r_reg[21]} <= {r_reg[22], r_reg[21]} + 16'd1;
+                if (c_last) r_dma <= D_NONE;
+            end
+            if (c_push && (r_dma == D_ARM)) r_dma <= D_FILL;
+            r_copy_q <= c_copy_rd;
+            if (c_copy_rd) r_cphase <= 1'b1;
+            if (c_copy_wr) r_cphase <= 1'b0;
+            if (r_copy_q)  r_copy_dat <= r_reg[21][0] ? w_vram_rdat[15:8] : w_vram_rdat[7:0];
+            if (!i_sel || i_hold_ok) r_trig_hold <= 1'b0;
+
+            // The address steps once for each push, and for each prefetch or fill or
+            // copy unit (a push can come in the same MCLK as one of those); a command
+            // word below overrides it.
+            case ({c_push, c_fetch || c_fill || c_copy_wr})
                 2'b11:        r_addr <= r_addr + {8'd0, r_reg[15], 1'b0};
                 2'b10, 2'b01: r_addr <= r_addr + {9'd0, r_reg[15]};
                 default:      ;
@@ -717,6 +893,18 @@ module md_vdp
                         r_rbuf_ok     <= 1'b0;
                         r_fetch_q     <= 1'b0;       // Drop a prefetch in flight
                         r_rd_req      <= is_read({c_wd[5:4], r_code[1:0]});
+                        if (c_wd[7] && r_reg[1][4]) begin
+                            r_rd_req <= 1'b0;
+                            r_cphase <= 1'b0;
+                            case (r_reg[23][7:6])
+                                2'b10:   r_dma <= D_ARM;
+                                2'b11:   r_dma <= D_COPY;
+                                default: begin
+                                    r_dma       <= D_BUS;
+                                    r_trig_hold <= 1'b1;
+                                end
+                            endcase
+                        end
                     end
                 end
             end
@@ -1205,12 +1393,14 @@ module md_vdp
             end
         end
         else if (c_vram_we) begin
-            a   = c_pop_adr[15:1];
+            a   = c_vram_adr;
             hit = r_reg[12][0] ? (a[15:10] == r_reg[5][6:1]) : (a[15:9] == r_reg[5][6:0]);
             idx = r_reg[12][0] ? a[9:3] : {1'b0, a[8:3]};
             if (hit && (idx < 7'd80)) begin
-                if (a[2:1] == 2'd0) r_cy[idx]  <= c_vram_wdat[8:0];
-                if (a[2:1] == 2'd1) r_csl[idx] <= {c_vram_wdat[11:8], c_vram_wdat[6:0]};
+                if ((a[2:1] == 2'd0) && c_vram_be[1]) r_cy[idx][8]    <= c_vram_wdat[8];
+                if ((a[2:1] == 2'd0) && c_vram_be[0]) r_cy[idx][7:0]  <= c_vram_wdat[7:0];
+                if ((a[2:1] == 2'd1) && c_vram_be[1]) r_csl[idx][10:7] <= c_vram_wdat[11:8];
+                if ((a[2:1] == 2'd1) && c_vram_be[0]) r_csl[idx][6:0] <= c_vram_wdat[6:0];
             end
         end
     end : SAT_CACHE

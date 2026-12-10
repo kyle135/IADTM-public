@@ -2,8 +2,8 @@
 
 How the `md` RTL works: what each block is, how it is clocked, how the blocks talk to
 each other, and why they are built the way they are. The original console comes in
-only where it explains a design choice. The core is complete through Gate 6; sound,
-DMA, the cartridge SRAM and a board image are still to come (see
+only where it explains a design choice. The core is complete through Gate 7; sound,
+the cartridge SRAM and a board image are still to come (see
 [MD_GATES.md](MD_GATES.md)).
 
 For status and commands see the [README](../README.md).
@@ -107,11 +107,15 @@ cartridge if `i_cart_ready` is low.
 **Interrupt acknowledge** cycles (function code 7) are answered with `/VPA`, so the
 68000 uses its autovectors.
 
-### Two bus masters
+### Three bus masters
 
 The Z80's window into 68000 space (section 6) makes `md_zbus` a second 68000-bus master.
 While it holds the bus, `md` routes `md_zbus`'s address and strobes into `md_cpu_map`
 instead of the 68000's, and the bus monitor outputs follow whichever master has it.
+
+The VDP is the third, for DMA ([section 7](#dma)). It goes first when both want the bus,
+and a Z80 window access waits until the transfer ends. DMA reads are not 68000 cycles:
+`md_cpu_map` answers them from the cartridge or work RAM, with `/AS` high.
 
 ## 4. Controllers: `md_io`
 
@@ -281,17 +285,58 @@ decrements on lines 0-224 and reloads on the others, interrupting when it passes
 
 ### Access slots
 
-The VDP's VRAM port is shared between rendering and the CPU. The CPU (and later DMA) gets
+The VDP's VRAM port is shared between rendering and the CPU. The CPU and DMA get
 **access slots**, one per two pixels, only in certain places:
 
 | | Active line | Blanked line |
 | --- | --- | --- |
-| H32 | 16 slots | 167 slots |
-| H40 | 18 slots | 205 slots |
+| H32 | 16 slots | 166 slots |
+| H40 | 18 slots | 204 slots |
 
-A VRAM word takes two slots (the port is byte-wide) and a CRAM or VSRAM word one. These
-counts are the console's (they give its known DMA rates); the positions within the line
-are this model's, to be refined in Gate 7.
+A VRAM word takes two slots (the port is byte-wide) and a CRAM or VSRAM word one. The
+counts are Genesis Plus GX's, and so are the active slots' master-clock positions (one, in
+horizontal sync, is 6 clocks later). On a blanked line one slot every 64 pixels goes to
+refreshing the VRAM, and all the others are free.
+
+### DMA
+
+A command with CD5 set, while register 1 bit 4 is set, starts a DMA. Registers 19-20 hold
+the length and 21-23 the source and the kind:
+
+| Kind | Register 23 | Moves | Slots per unit |
+| --- | --- | --- | --- |
+| 68000 bus | bit 7 = 0 | Words from the cartridge or work RAM to VRAM, CRAM or VSRAM | VRAM 2, CRAM and VSRAM 1 |
+| Fill | `10` | One byte (VRAM) or word (CRAM, VSRAM), over and over | 1 |
+| Copy | `11` | VRAM bytes to VRAM | 2 |
+
+**A 68000-bus transfer** stops the 68000:
+
+1. The VDP raises `/BR` and holds the command's write cycle until the 68000 answers with
+   `/BG`. So the 68000 runs nothing between the command and the transfer. Software relies
+   on that: the next write may be a register the transfer must not see yet.
+2. The VDP takes the bus, and reads a word whenever the write FIFO has room. The FIFO
+   drains at the slots, so the slots set the pace.
+3. After the last word goes into the FIFO the VDP gives the bus back, with up to 4 words
+   still to write.
+
+| Words per line | H32 active | H40 active | H32 blanked | H40 blanked |
+| --- | --- | --- | --- | --- |
+| To VRAM | 8 | 9 | 83 | 102 |
+| To CRAM or VSRAM | 16 | 18 | 161 | 198 |
+
+That is why games save their DMA for the vertical blank. CRAM and VSRAM transfers lose one
+more slot after each refresh slot.
+
+**Why DMA reads are not 68000 cycles.** The fastest transfer needs a word every 16 master
+clocks, and a 68000 cycle takes 28. So the VDP leaves `/AS` high and gives `md_cpu_map` its
+address and a read level; each read takes 8 clocks, or until the cartridge is ready, and
+10 from one to the next.
+
+**A fill** starts at the first data write after its command, which is written as usual.
+Then the high byte of that word goes to VRAM at each address with bit 0 inverted (the
+byte-wide port's order). A CRAM or VSRAM fill writes the word the FIFO's next entry
+happens to hold, which is the one from four writes earlier. The 68000 keeps running
+during fills and copies, and polls the status's DMA bit. Its own data writes go first.
 
 ### Drawing a line
 
@@ -360,7 +405,7 @@ The left column blank (register 0 bit 5) and a disabled display show the backdro
 | --- | --- |
 | `i_clk`, `i_rst_n` | Master clock; reset (work RAM keeps its contents) |
 | `o_ce_68k`, `o_ce_fm`, `o_ce_z80`, `o_ce_psg` | The clock enables, for the board |
-| `o_cart_rd`, `o_cart_wr`, `o_cart_adr`, `i_cart_dat`, `i_cart_ready` | Cartridge: word address, data by the end of the cycle's S6 state, or wait |
+| `o_cart_rd`, `o_cart_wr`, `o_cart_adr`, `i_cart_dat`, `i_cart_ready` | Cartridge: word address, data by the end of the cycle's S6 state (8 master clocks for a DMA read), or wait |
 | `o_dev_*`, `i_time_dat` | The `/TIME` region (`$A13000`), for cartridge hardware |
 | `o_pix_ce`, `o_hsync_n`, `o_vsync_n`, `o_de`, `o_h40`, `o_r`, `o_g`, `o_b` | Video: pixel enable, syncs, picture area, line mode, 4-bit RGB |
 | `o_psg_wr`, `o_psg_dat` | PSG writes (Gate 8 adds the PSG) |
@@ -375,11 +420,12 @@ The left column blank (register 0 bit 5) and a disabled display show the backdro
 
 ## 9. Known Limits
 
-- **Not built yet:** DMA (Gate 7; a DMA command runs as a port access), FM and PSG sound
-  (Gate 8), cartridge SRAM (Gate 9), the board image (Gate 10).
+- **Not built yet:** FM and PSG sound (Gate 8), cartridge SRAM (Gate 9), the board image (Gate 10).
 - **VDP fetch timing** is not the console's: registers and VSRAM are taken once per line
   at the V step, so mid-line VSRAM writes don't reach later columns. Access slot positions
-  are modelled, not measured.
+  come from Genesis Plus GX, not from a console.
+- **DMA:** a register write does not stop a running fill or copy, and a copy with CD4
+  clear ends without copying (the console locks up).
 - **Interlace mode 2's** double-height tiles and 10-bit sprite Y are not built; each field
   stays 262 lines.
 - **Simplifications that hide game bugs:** the Z80 window reaches everything (on the

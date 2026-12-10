@@ -6,13 +6,13 @@
 //  File:        md.sv
 //  Module:      md
 //  Description:
-//      Mega Drive / Genesis system board (Gates 1-5): md_clkgen's enables, the
+//      Mega Drive / Genesis system board (Gates 1-7): md_clkgen's enables, the
 //      mot_68000 at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, the
 //      64 KiB work RAM, md_io (version register and controller ports), md_irq (the
 //      interrupt encoder), and the Z80 subsystem: zil_z80 at MCLK/15, md_zbus (its
 //      map, RAM, bank register, BUSREQ/RESET and its window into 68000 space) and
 //      md_ym2612 (register port and timers), and md_vdp (the VDP's ports, registers,
-//      memories, raster timing, interrupts, and the planes
+//      memories, raster timing, interrupts, DMA, and the planes and sprites
 //      drawn to RGB). The cartridge is a synchronous read
 //      port with a ready input, and the cartridge's /TIME region is a port a bench
 //      stands in for. The 68000 boots from the cartridge: there is no BIOS and
@@ -27,8 +27,15 @@
 //      the V- and H-interrupt requests and the three enables; the TH interrupt comes
 //      from md_io and also strobes the VDP's HV latch. md_irq's acknowledge is a
 //      one-clock pulse at the first bus state of each interrupt acknowledge cycle, with
-//      the level on A3-A1. The Z80's /INT is the VDP's; /NMI is idle. /BERR is idle;
-//      Gate 7 adds the VDP's DMA as a bus master.
+//      the level on A3-A1. The Z80's /INT is the VDP's; /NMI is idle. /BERR is idle.
+//
+//      The VDP is the third bus master, for DMA. It goes before md_zbus when both ask
+//      for the bus, and a Z80 window cycle waits until a transfer ends. Its reads are
+//      not 68000 cycles (a transfer needs a word every 16 MCLK, a 68000 cycle takes
+//      28): /AS stays high, and the address goes to md_cpu_map with a read level. To a
+//      cartridge a DMA read is o_cart_rd high with the address for at least 8 MCLK,
+//      until i_cart_ready, and low for at least 2 MCLK before the next; with
+//      i_cart_ready tied high the data must be valid in those 8.
 //
 //      Resets: i_rst_n is the board reset; everything but the work RAM takes it, and
 //      the work RAM keeps its contents.
@@ -128,9 +135,10 @@ module md
     wire  [23:1]  w_cpu_adr;                    // A23-A1
     wire  [ 2:0]  w_cpu_fc;                     // FC2-FC0
     wire          w_cpu_off;                    // o_bus_oe_n: the 68000 floats its bus
-    wire          w_br_n;                       // /BR from md_zbus
+    wire          w_br_n;                       // /BR: either bus master's
+    wire          w_z_br_n, w_z_bgack_n;        // /BR and /BGACK from md_zbus
     wire          w_bg_n;                       // /BG
-    wire          w_bgack_n;                    // /BGACK from md_zbus
+    wire          w_bgack_n;                    // /BGACK: either bus master's
     // 68000 bus, from whichever master has it
     wire          w_as_n;                       // /AS
     wire          w_rd_wr_n;                    // R/W
@@ -177,6 +185,12 @@ module md
     // VDP
     wire  [15:0]  w_vdp_dat;                    // Read data
     wire          w_vdp_ready;                  // The VDP cycle can finish
+    wire          w_v_br_n, w_v_bgack_n;        // /BR and /BGACK from md_vdp
+    wire          w_v_own;                      // md_vdp has the bus
+    wire          w_dma_rd;                     // DMA read (level)
+    wire  [23:1]  w_dma_adr;                    // DMA address
+    wire          w_dma_ready;                  // DMA word ready
+    wire  [15:0]  w_dma_dat;                    // DMA word
     wire          w_vint, w_hint;               // Interrupt requests
     wire  [ 2:0]  w_ie;                         // Enables {IE2, IE1 H, IE0 V}
     wire          w_vint_pend;                  // md_irq's V flag
@@ -191,11 +205,13 @@ module md
     //-----------------------------------------------------------------------------------
     assign w_dat          = w_map_oe ? w_map_dat : 16'hzzzz;
     assign w_dat          = w_m_dat_oe ? w_m_dat : 16'hzzzz;
-    assign w_as_n         = w_m_own ? w_m_as_n    : w_cpu_as_n;
+    assign w_br_n         = w_z_br_n && w_v_br_n;
+    assign w_bgack_n      = w_z_bgack_n && w_v_bgack_n;
+    assign w_as_n         = w_v_own ? 1'b1 : (w_m_own ? w_m_as_n : w_cpu_as_n);
     assign w_rd_wr_n      = w_m_own ? w_m_rd_wr_n : w_cpu_rd_wr_n;
     assign w_uds_n        = w_m_own ? w_m_uds_n   : w_cpu_uds_n;
     assign w_lds_n        = w_m_own ? w_m_lds_n   : w_cpu_lds_n;
-    assign w_adr          = w_m_own ? w_m_adr     : w_cpu_adr;
+    assign w_adr          = w_v_own ? w_dma_adr : (w_m_own ? w_m_adr : w_cpu_adr);
     assign w_fc           = w_m_own ? 3'b101      : w_cpu_fc;
     assign o_ce_68k       = w_ce_68k;
     assign o_dev_be       = w_be;
@@ -262,7 +278,7 @@ module md
         .i_ipl_n            ( w_ipl_n           ), // [I][3]  /IPL2-0 from md_irq
         .i_berr_n           ( 1'b1              ), // [I][1]  Every cycle gets /DTACK
         .t_halt_n           ( w_halt_n          ), // [IO][1] /HALT
-        .i_br_n             ( w_br_n            ), // [I][1]  /BR: the Z80's window
+        .i_br_n             ( w_br_n            ), // [I][1]  /BR: Z80 window, VDP DMA
         .o_bg_n             ( w_bg_n            ), // [O][1]  /BG
         .i_bgack_n          ( w_bgack_n         ), // [I][1]  /BGACK
         .o_e                (                   ), // [O][1]  E
@@ -293,6 +309,9 @@ module md
         .o_dat              ( w_map_dat         ), // [O][16] Read data
         .o_dat_oe           ( w_map_oe          ), // [O][1]  Drive the data bus
         .o_region           ( o_mon_region      ), // [O][4]  Region code
+        .i_dma_rd           ( w_dma_rd          ), // [I][1]  DMA read
+        .o_dma_ready        ( w_dma_ready       ), // [O][1]  DMA word ready
+        .o_dma_dat          ( w_dma_dat         ), // [O][16] DMA word
         //-----------------------------------------//------------------------------------
         // Cartridge and work RAM                  //
         //-----------------------------------------//------------------------------------
@@ -461,11 +480,11 @@ module md
         //-----------------------------------------//------------------------------------
         // 68000 bus master                        //
         //-----------------------------------------//------------------------------------
-        .o_br_n             ( w_br_n            ), // [O][1]  /BR
-        .i_bg_n             ( w_bg_n            ), // [I][1]  /BG
+        .o_br_n             ( w_z_br_n          ), // [O][1]  /BR
+        .i_bg_n             ( w_bg_n || !w_v_br_n || w_v_own ), // [I][1] /BG, after DMA
         .i_cpu_off          ( w_cpu_off         ), // [I][1]  68000 bus floated
         .i_cpu_as_n         ( w_cpu_as_n        ), // [I][1]  68000 /AS
-        .o_bgack_n          ( w_bgack_n         ), // [O][1]  /BGACK
+        .o_bgack_n          ( w_z_bgack_n       ), // [O][1]  /BGACK
         .o_m_own            ( w_m_own           ), // [O][1]  md_zbus has the bus
         .o_m_as_n           ( w_m_as_n          ), // [O][1]  /AS
         .o_m_rd_wr_n        ( w_m_rd_wr_n       ), // [O][1]  R/W
@@ -517,6 +536,16 @@ module md
         .i_dat              ( w_dat             ), // [I][16] Data bus
         .o_dat              ( w_vdp_dat         ), // [O][16] Read data
         .o_ready            ( w_vdp_ready       ), // [O][1]  Cycle can finish
+        .i_ce_68k           ( w_ce_68k          ), // [I][1]  68000 bus-state enable
+        .o_br_n             ( w_v_br_n          ), // [O][1]  /BR
+        .i_hold_ok          ( !w_bg_n || w_m_own ), // [I][1] No 68000 cycle follows
+        .i_granted          ( !w_bg_n && w_cpu_off && w_cpu_as_n && !w_m_own ), // [I][1]
+        .o_bgack_n          ( w_v_bgack_n       ), // [O][1]  /BGACK
+        .o_dma_own          ( w_v_own           ), // [O][1]  md_vdp has the bus
+        .o_dma_rd           ( w_dma_rd          ), // [O][1]  DMA read
+        .o_dma_adr          ( w_dma_adr         ), // [O][23] DMA address
+        .i_dma_ready        ( w_dma_ready       ), // [I][1]  DMA word ready
+        .i_dma_dat          ( w_dma_dat         ), // [I][16] DMA word
         .o_vint             ( w_vint            ), // [O][1]  V-interrupt request
         .o_hint             ( w_hint            ), // [O][1]  H-interrupt request
         .o_ie               ( w_ie              ), // [O][3]  Enables

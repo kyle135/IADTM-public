@@ -19,6 +19,8 @@
 //    map_ready       cartridge reads wait for i_cart_ready and device cycles for
 //                    i_dev_ready, 0 to 9 bus states late; cartridge writes, work RAM
 //                    and unmapped space never wait
+//    map_dma         a DMA read with /AS high: cartridge, work RAM ($800000 up) or $FFFF,
+//                    /CART read and ready only for the cartridge, no 68000 cycle seen
 //    map_iack        FC = 111 gets /VPA, no /DTACK, no select and no strobe
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -49,6 +51,8 @@ module md_cpu_map_tb;
     logic [ 1:0] be;
     logic [15:0] cart_dat, wram_dat, z80_dat, io_dat, ctrl_dat, time_dat, vdp_dat;
     logic        cart_ready, dev_ready;
+    logic        dma_rd = 1'b0, dma_ready;
+    logic [15:0] dma_dat;
 
     always #9.312 clk = ~clk;                   // 53.693175 MHz
 
@@ -82,6 +86,7 @@ module md_cpu_map_tb;
         .o_dtack_n   ( dtack_n   ), .o_vpa_n     ( vpa_n     ),
         .o_dat       ( dat       ), .o_dat_oe    ( dat_oe    ),
         .o_region    ( region    ),
+        .i_dma_rd    ( dma_rd    ), .o_dma_ready ( dma_ready ), .o_dma_dat ( dma_dat ),
         .o_cart_rd   ( cart_rd   ), .o_cart_wr   ( cart_wr   ), .o_cart_adr ( cart_adr ),
         .i_cart_dat  ( cart_dat  ), .i_cart_ready ( cart_ready ),
         .o_wram_adr  ( wram_adr  ), .o_wram_wr   ( wram_wr   ), .i_wram_dat ( wram_dat ),
@@ -286,6 +291,32 @@ module md_cpu_map_tb;
         cart_delay = 0; dev_delay = 0;
         $display("[md_cpu_map_tb] check map_ready done");
 
+        // DMA reads: the 68000 is off the bus, /AS high.
+        next_state();
+        for (int p = 0; p < 256; p++)
+            foreach (offs[i]) begin
+                logic [15:0] want;
+                int          a;
+                a = (p << 16) | offs[i];
+                adr = 23'(a >> 1);
+                @(negedge clk);
+                check(!cart_rd, "map_dma", $sformatf("$%06h: cartridge read before the DMA read", a));
+                dma_rd = 1'b1;
+                cart_delay = 1000;               // The cartridge is not ready
+                @(negedge clk);
+                want = (a < 'h400000) ? pattern(a >> 1) :
+                       (a >= 'h800000) ? 16'(((a & 'hFFFF) >> 1) ^ 'h3C3C) : 16'hFFFF;
+                check(dma_dat == want, "map_dma", $sformatf("$%06h: %h, want %h", a, dma_dat, want));
+                check(cart_rd == (a < 'h400000), "map_dma", $sformatf("$%06h: cartridge read %0d", a, cart_rd));
+                check(dma_ready == (a >= 'h400000), "map_dma", $sformatf("$%06h: ready %0d, cartridge not", a, dma_ready));
+                cart_delay = 0;
+                #1 check(dma_ready, "map_dma", $sformatf("$%06h: not ready", a));
+                check(region == 0 && dev_sel == 0 && dtack_n && !dat_oe && !dev_rd && !dev_wr &&
+                      !wram_wr && !cart_wr, "map_dma", $sformatf("$%06h: a 68000 cycle seen", a));
+                dma_rd = 1'b0;
+            end
+        $display("[md_cpu_map_tb] check map_dma done");
+
         // Interrupt acknowledge, at the address the 68000 puts out for level 1-7.
         for (int l = 1; l < 8; l++) bus('hFFFFF0 | (l << 1), 1, 2'b01, 3'b111, "map_iack");
         $display("[md_cpu_map_tb] check map_iack done");
@@ -302,7 +333,7 @@ module md_cpu_map_tb;
         check(n_late[R_WRAM] == 0 && n_late[R_NONE] == 0, "map_ready", "work RAM or NONE waited");
 
         if (failures != 0) $fatal(1, "[md_cpu_map_tb] FAIL: %0d check(s) failed", failures);
-        $display("[md_cpu_map_tb] PASS: map_reset, map_decode, map_boundaries, map_mirror, map_ready, map_iack (%0d bus cycles)",
+        $display("[md_cpu_map_tb] PASS: map_reset, map_decode, map_boundaries, map_mirror, map_ready, map_dma, map_iack (%0d bus cycles)",
                  n_cycles);
         $finish;
     end

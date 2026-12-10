@@ -16,9 +16,9 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified through Gate 6 |
-| **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; YM2612 timers; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites and shadow/highlight, matching a reference pixel for pixel |
-| **Missing** | DMA (Gate 7, next), sound (Gate 8), cartridge SRAM and compatibility (Gate 9), the ZedBoard image (Gate 10) |
+| **Maturity** | Simulation Verified through Gate 7 |
+| **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; YM2612 timers; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel |
+| **Missing** | Sound (Gate 8, next), cartridge SRAM and compatibility (Gate 9), the ZedBoard image (Gate 10) |
 | **Boards** | ZedBoard planned (Gate 10) |
 | **Open issues** | `FEAT-047` |
 
@@ -27,7 +27,7 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 Needs Verilator 5.052 and vasm (68000). From this directory:
 
 ```bash
-make verilator_all                    # the twelve benches
+make verilator_all                    # the fourteen benches
 make verilator_all TOPS=md_gate5      # one of them
 ```
 
@@ -46,14 +46,14 @@ make verilator_all TOPS=md_gate5      # one of them
 
 | Module | Role |
 | --- | --- |
-| `md` | System board: enables, CPUs, work RAM, the device ports, the two-master 68000 bus |
+| `md` | System board: enables, CPUs, work RAM, the device ports, the three-master 68000 bus |
 | `md_clkgen` | Clock enables: 68000 (two per 7 clocks), Z80 and PSG /15, FM /7, pixel |
 | `md_cpu_map` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
 | `md_io` | Version, controller and serial registers; 3- and 6-button pads; TH interrupt |
 | `md_irq` | V, H and external interrupt flags and the `/IPL` encoder |
 | `md_zbus` | Z80 decode and RAM, bank register, the window (as a 68000 bus master), BUSREQ and RESET |
 | `md_ym2612` | YM2612 register port and timers |
-| `md_vdp` | VDP: ports, FIFO, prefetch, VRAM, CRAM, VSRAM, raster timing, access slots, interrupts, HV counter, planes, window, sprites, RGB |
+| `md_vdp` | VDP: ports, FIFO, prefetch, VRAM, CRAM, VSRAM, raster timing, access slots, DMA, interrupts, HV counter, planes, window, sprites, RGB |
 
 ## Memory Map and Clocking
 
@@ -87,6 +87,7 @@ master clocks in both H32 and H40, every frame 262 lines.
 | `md_vdp_tb`, `md_gate4_tb` | 4 | VDP registers, memories, FIFO, slots, raster timing, interrupts, HV counter |
 | `md_gate5_tb` | 5 | Five plane screens against a reference, pixel for pixel |
 | `md_gate6_tb` | 6 | Five sprite screens against a reference, pixel for pixel; sprite flags |
+| `md_vdp_dma_tb`, `md_gate7_tb` | 7 | DMA transfers, fills and copies against a model; rates and end times by slot; the bus handover; Gate 6's screens uploaded by DMA |
 
 ## Board Builds
 
@@ -107,8 +108,8 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 | 4 | VDP ports, memories, timing | Done |
 | 5 | Planes, window, scroll | Done |
 | 6 | Sprites, shadow/highlight | Done |
-| 7 | DMA and access slots | Next |
-| 8 | Sound | Not started |
+| 7 | DMA and access slots | Done |
+| 8 | Sound | Next |
 | 9 | Cartridge SRAM, compatibility | Not started |
 | 10 | ZedBoard | Not started |
 

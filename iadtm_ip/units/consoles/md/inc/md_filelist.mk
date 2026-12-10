@@ -20,7 +20,9 @@ MD_TOPS := \
 	md_gate4 \
 	md_gate5 \
 	md_gate6 \
+	md_gate7 \
 	md_vdp \
+	md_vdp_dma \
 	md_io \
 	md_irq \
 	md_ym2612
@@ -102,9 +104,11 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_irq_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_ym2612_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_vdp_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_vdp_dma_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate2_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate3_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate4_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate5_tb.sv \
-	$(MD_HVL_DIRECTORY)/md_gate6_tb.sv
+	$(MD_HVL_DIRECTORY)/md_gate6_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_gate7_tb.sv

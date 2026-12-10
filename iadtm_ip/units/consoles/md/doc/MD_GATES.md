@@ -5,7 +5,7 @@ Each gate names its scope, the checks that prove it, and what must be true for i
 close. Gates 3 and 4 could run in parallel after Gate 2, and Gate 8 can start after
 Gate 3. See the [hardware description](MD_HARDWARE.md) for the blocks.
 
-All benches run from this unit with `make verilator_all` (twelve today).
+All benches run from this unit with `make verilator_all` (fourteen today).
 
 | Gate | Scope | Size | Status |
 | --- | --- | --- | --- |
@@ -16,8 +16,8 @@ All benches run from this unit with `make verilator_all` (twelve today).
 | [4](#gate-4-vdp-ports-memories-timing) | VDP ports, memories, raster timing | M | Done |
 | [5](#gate-5-planes) | Planes, window, scroll, video output | L | Done |
 | [6](#gate-6-sprites) | Sprites, priority, shadow/highlight | L | Done |
-| [7](#gate-7-dma) | VDP DMA and access-slot timing | L | Next |
-| [8](#gate-8-sound) | YM2612 and PSG | M | Not started |
+| [7](#gate-7-dma) | VDP DMA and access-slot timing | L | Done |
+| [8](#gate-8-sound) | YM2612 and PSG | M | Next |
 | [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Not started |
 | [10](#gate-10-zedboard) | ZedBoard image | L | Not started |
 
@@ -110,7 +110,8 @@ V-interrupt (to the 68000 and the Z80) and the HV counter.
 **Closes when** each register and memory passes directed tests, and line, frame and
 interrupt timing are measured in master clocks for H32 and H40.
 
-**Open questions:** slot positions are modelled (the counts are the console's); interlace
+**Open questions:** Gate 7 moved the slots and corrected the blanked
+counts; interlace
 fields stay 262 lines; some reads return 0 where the console returns the FIFO's next word;
 Mode 4, PAL, 128 KiB VRAM and the debug register are not built.
 
@@ -158,8 +159,22 @@ during line t - 1; overflow counts sprites only; interlace mode 2 sprites are no
 **Scope.** 68000-to-VDP DMA holding the 68000 off the bus, VRAM fill and VRAM copy, with
 FIFO and DMA rates set by the access slots in active and blanked lines.
 
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_vdp_dma_tb` | Transfers to VRAM, CRAM and VSRAM (every increment, odd addresses, the 128 KiB source wrap, length 0, slow memory), fills and copies against the bench's own model of every memory and the SAT cache; the busy bit; M1 clear; units per line in H32 and H40, active and blanked; 59 random transfers, 60 fills and 60 copies ending at the slot their length calls for |
+| `md_vdp_tb` | Also: every slot's master-clock position against Genesis Plus GX's tables |
+| `md_cpu_map_tb` | Also: DMA reads of every 64 KiB page |
+| `md_gate7_tb` | `sw/md_gate7.s` and `sw/md_gate7_z80.asm`: transfers read back by the 68000 (with a slow cartridge in tests 1-3), fill, copy, a register write straight after a DMA command, 24 transfers on active lines against a Z80 reading the cartridge, and Gate 6's five screens uploaded by DMA, which match the same frames; no 68000 cycle between the command and the transfer; the stall measured at the slots |
+
 **Closes when** transfers check word for word, and transfer lengths and 68000 stall times
 match the slot model.
+
+**Open questions:** the rules and rates are Genesis Plus GX's, not measured on a console;
+the refresh slot outside the display width is placed by spacing; a register write does not
+stop a running fill or copy; a copy with CD4 clear ends instead of locking up; DMA from
+the Z80 and I/O ranges reads work RAM.
 
 ## Gate 8: Sound
 
