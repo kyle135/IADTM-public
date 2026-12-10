@@ -2,8 +2,8 @@
 
 How the `md` RTL works: what each block is, how it is clocked, how the blocks talk to
 each other, and why they are built the way they are. The original console comes in
-only where it explains a design choice. The core is complete through Gate 7; sound,
-the cartridge SRAM and a board image are still to come (see
+only where it explains a design choice. The core is complete through Gate 8; the
+cartridge SRAM and a board image are still to come (see
 [MD_GATES.md](MD_GATES.md)).
 
 For status and commands see the [README](../README.md).
@@ -15,10 +15,11 @@ For status and commands see the [README](../README.md).
 3. [The 68000 and Its Bus: `md_cpu_map`](#3-the-68000-and-its-bus-md_cpu_map)
 4. [Controllers: `md_io`](#4-controllers-md_io)
 5. [Interrupts: `md_irq`](#5-interrupts-md_irq)
-6. [The Z80 Side: `md_zbus` and `md_ym2612`](#6-the-z80-side-md_zbus-and-md_ym2612)
+6. [The Z80 Side: `md_zbus`](#6-the-z80-side-md_zbus)
 7. [The VDP: `md_vdp`](#7-the-vdp-md_vdp)
-8. [Top-Level Ports](#8-top-level-ports)
-9. [Known Limits](#9-known-limits)
+8. [Sound: `md_ym2612`, `md_psg`, `md_snd_mix`](#8-sound-md_ym2612-md_psg-md_snd_mix)
+9. [Top-Level Ports](#9-top-level-ports)
+10. [Known Limits](#10-known-limits)
 
 ---
 
@@ -33,8 +34,8 @@ The Mega Drive has two CPUs and one big custom chip:
   from its own 64 KB VRAM. The SN76489 sound chip (the Master System's) is inside it.
 
 The RTL reuses existing cores: [`mot_68000`](../../../cpu/mot_68000/README.md),
-[`zil_z80`](../../../cpu/zil_z80/README.md), the Neo Geo's YM2610 FM engine (`ng_fm`) as
-the base of the YM2612, and the SMS's PSG (`sms_psg`). The VDP is new.
+[`zil_z80`](../../../cpu/zil_z80/README.md), and the Neo Geo's YM2610 FM engine (`ng_fm`)
+as the base of the YM2612. The VDP and the PSG are new.
 
 ```
 md                                  (53.693175 MHz master clock)
@@ -46,13 +47,15 @@ md                                  (53.693175 MHz master clock)
 ├── md_irq                          interrupt flags and the /IPL encoder
 ├── zil_z80                         Z80 at MCLK/15
 ├── md_zbus                         Z80 decode and RAM, bank register, 68000 window
-├── md_ym2612                       YM2612 register port and timers (FM in Gate 8)
-└── md_vdp                          VDP: ports, memories, timing, planes, sprites
+├── md_vdp                          VDP: ports, memories, timing, planes, sprites
+├── md_ym2612                       YM2612: register port, busy bit, timers
+│   └── md_fm                       six FM channels, DAC, output stage
+├── md_psg                          the PSG inside the VDP
+└── md_snd_mix                      YM2612 and PSG to one stereo output
 ```
 
-The cartridge, the `/TIME` region and the PSG's write port are ports of `md`; the core
-has no BIOS and no TMSS, like an early model 1, so the 68000 boots straight from the
-cartridge.
+The cartridge and the `/TIME` region are ports of `md`; the core has no BIOS and no TMSS,
+like an early model 1, so the 68000 boots straight from the cartridge.
 
 ## 2. One Master Clock and Its Enables: `md_clkgen`
 
@@ -168,7 +171,7 @@ flag and an enable for each source and drives the highest pending level:
 A flag set while its source is disabled stays set and interrupts once enabled. The
 acknowledge cycle clears only its own level.
 
-## 6. The Z80 Side: `md_zbus` and `md_ym2612`
+## 6. The Z80 Side: `md_zbus`
 
 ### The Z80's map
 
@@ -216,19 +219,6 @@ strobes); the core now grants only at the end of a bus cycle.
 Z80 RAM is dual-port, so the 68000 can reach it without holding BUSREQ. (On the console
 that corrupts one side's access; games take the bus first.)
 
-### The YM2612: `md_ym2612`
-
-Today: the register port at `$4000-$4003` (two parts, address and data each) and the two
-timers, built on the YM2610's:
-
-| Timer | Period per count | Range |
-| --- | --- | --- |
-| A | 1,008 master clocks | 10 bits |
-| B | 16,128 master clocks | 8 bits |
-
-Each sets a status flag when it overflows; the status reads at all four addresses. The
-busy bit always reads 0. FM sound, the channel 6 DAC and the output stage come in Gate 8.
-
 ## 7. The VDP: `md_vdp`
 
 The VDP is one module: the renderer shares its registers and VRAM's second port.
@@ -249,7 +239,7 @@ The VDP is one module: the renderer shares its registers and VRAM's second port.
 | `$C00000/2` | Data |
 | `$C00004/6` | Control: commands (write), status (read) |
 | `$C00008` | HV counter |
-| `$C00011` | PSG (passed to `o_psg_wr`) |
+| `$C00011` | PSG (to `md_psg`) |
 
 **Commands** are two words written to the control port: a code (VRAM, CRAM or VSRAM; read
 or write) and a 16-bit address, following Genesis Plus GX's model. A word with bits 15-14
@@ -399,7 +389,63 @@ channel.
 
 The left column blank (register 0 bit 5) and a disabled display show the backdrop.
 
-## 8. Top-Level Ports
+## 8. Sound: `md_ym2612`, `md_psg`, `md_snd_mix`
+
+Two chips make the sound. The YM2612 gives six FM channels in stereo, one of which can
+play samples instead; the PSG adds three square waves and noise, in mono.
+
+### The YM2612's port, busy bit and timers: `md_ym2612`
+
+The chip has two register sets, part I (channels 1-3 and everything global) and part II
+(channels 4-6), but **one address register**. Whichever address port was written last
+chooses the part, and either data port then reaches a channel register. The global
+registers, below `$30`, take data through port 1 only.
+
+A data write sets status bit 7, **busy**, for 192 FM clocks. The core accepts writes at any
+time, so busy only keeps software to the console's pace.
+
+| Timer | Period per count | Range |
+| --- | --- | --- |
+| A | 1,008 master clocks (one sample) | 10 bits |
+| B | 16,128 master clocks | 8 bits |
+
+Each timer sets a status flag when it overflows; the flags and busy read at all four
+addresses.
+
+### FM, DAC and output stage: `md_fm`
+
+One engine computes all six channels in turn, one operator every 9 master clocks: 236 of
+the 1,008 clocks in a sample. Its envelopes, phases, LFO, SSG-EG and operators are
+`ng_fm`'s, and its sine and exponent tables are the same file. The differences are the
+channel map (six channels; channel 3 has the multi-frequency and CSM modes) and the output:
+
+1. Each operator is cut to 9 bits before it is added, and the sum is limited to 9 bits.
+   This coarse DAC is much of the model 1's character.
+2. With `$2B` bit 7 set, channel 6 plays the DAC value (`$2A`, and a ninth bit in `$2C`).
+   Its operators run on underneath.
+3. The DAC steps at zero: +4 from zero up, -3 below, on every channel and side, even a
+   silent one. Quiet sounds come out louder than they should, as on the console, and
+   silence sits at +504.
+4. The six channels are averaged. The console sends them to the pin in turn, and its
+   filter averages them.
+
+### The PSG: `md_psg`
+
+An SN76489 as Sega built it into the VDP, writable by both CPUs at `$C00011`. A step is 240
+master clocks. Three details differ from the discrete chip: a tone period of 0 counts as 1,
+the noise register is 16 bits long with taps at bits 0 and 3, and it starts from `$8000`.
+
+### The mix: `md_snd_mix`
+
+Every 1,008 master clocks (53.3 kHz) it adds the YM2612's sample and the **average** of the
+PSG over those clocks, and limits the sum to 16 bits. An average, not a snapshot, because
+PSG tones reach 112 kHz and would alias. Its sample counter runs on while the Z80's reset
+line stops the YM2612, so the PSG is not interrupted.
+
+A PSG channel at full volume swings 2,800, about a quarter of an FM channel: the balance
+Genesis Plus GX tuned to a model 1.
+
+## 9. Top-Level Ports
 
 | Port | Meaning |
 | --- | --- |
@@ -408,7 +454,8 @@ The left column blank (register 0 bit 5) and a disabled display show the backdro
 | `o_cart_rd`, `o_cart_wr`, `o_cart_adr`, `i_cart_dat`, `i_cart_ready` | Cartridge: word address, data by the end of the cycle's S6 state (8 master clocks for a DMA read), or wait |
 | `o_dev_*`, `i_time_dat` | The `/TIME` region (`$A13000`), for cartridge hardware |
 | `o_pix_ce`, `o_hsync_n`, `o_vsync_n`, `o_de`, `o_h40`, `o_r`, `o_g`, `o_b` | Video: pixel enable, syncs, picture area, line mode, 4-bit RGB |
-| `o_psg_wr`, `o_psg_dat` | PSG writes (Gate 8 adds the PSG) |
+| `o_snd_tick`, `o_snd_l`, `o_snd_r` | Sound: a signed 16-bit stereo sample every 1,008 master clocks, with a DC offset |
+| `o_psg_wr`, `o_psg_dat` | PSG writes, for benches |
 | `i_pad1_type`, `i_pad1`, `i_pad2_type`, `i_pad2`, `i_th` | Pads: none, 3- or 6-button; buttons (high = pressed); a device on TH |
 | `o_mon_*` | 68000 bus monitor, for benches |
 
@@ -418,9 +465,9 @@ The left column blank (register 0 bit 5) and a disabled display show the backdro
 | `VERSION` | `$A0` |
 | `PAD_TIMEOUT` | 80,540 master clocks (1.5 ms) |
 
-## 9. Known Limits
+## 10. Known Limits
 
-- **Not built yet:** FM and PSG sound (Gate 8), cartridge SRAM (Gate 9), the board image (Gate 10).
+- **Not built yet:** cartridge SRAM (Gate 9), the board image (Gate 10).
 - **VDP fetch timing** is not the console's: registers and VSRAM are taken once per line
   at the V step, so mid-line VSRAM writes don't reach later columns. Access slot positions
   come from Genesis Plus GX, not from a console.
@@ -430,5 +477,8 @@ The left column blank (register 0 bit 5) and a disabled display show the backdro
   stays 262 lines.
 - **Simplifications that hide game bugs:** the Z80 window reaches everything (on the
   console some targets lock up); Z80 RAM is dual-port; unmapped reads return `$FFFF`.
+- **Sound** is checked against ymfm, not a console. The DC offset and the model 1's
+  low-pass filter are left to the board's audio output. A write during busy always works,
+  and the YM2612's test registers do nothing.
 - **Pads** answer TH at once (a real pad takes about a microsecond).
 - **Deferred:** PAL and V30, TMSS, Mode 4, the SSF2 mapper, EEPROM saves, Sega CD, 32X.

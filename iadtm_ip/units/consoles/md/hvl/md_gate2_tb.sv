@@ -76,6 +76,7 @@ module md_gate2_tb;
         .o_pix_ce      (            ), .o_hsync_n     (           ), .o_vsync_n ( ),
         .o_de          (            ), .o_h40         (           ), .o_r ( ), .o_g ( ), .o_b ( ),
         .o_psg_wr      (            ), .o_psg_dat     (           ),
+        .o_snd_tick    (            ), .o_snd_l       (           ), .o_snd_r ( ),
         .i_pad1_type   ( pad1_type  ), .i_pad1        ( pad1      ),
         .i_pad2_type   ( pad2_type  ), .i_pad2        ( pad2      ), .i_th ( th ),
         .o_mon_as_n    ( as_n       ), .o_mon_rd_wr_n ( rd_wr_n   ),

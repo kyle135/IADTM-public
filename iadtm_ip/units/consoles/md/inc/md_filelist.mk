@@ -21,6 +21,10 @@ MD_TOPS := \
 	md_gate5 \
 	md_gate6 \
 	md_gate7 \
+	md_gate8 \
+	md_fm \
+	md_psg \
+	md_snd_mix \
 	md_vdp \
 	md_vdp_dma \
 	md_io \
@@ -35,15 +39,18 @@ MD_HVL_DIRECTORY := $(abspath $(MD_DIRECTORY)/hvl)
 MOT_68000_DIRECTORY := $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000
 MEMORY_DIRECTORY    := $(IADTM_IP_DIRECTORY)/units/memory
 ZIL_Z80_DIRECTORY   := $(IADTM_IP_DIRECTORY)/units/cpu/zil_z80
+NG_HDL_DIRECTORY    := $(IADTM_IP_DIRECTORY)/units/consoles/ng/hdl
 #------------------------------------------------------------------------------
 # No DPI C-model for the Mega Drive
 ALL_C_INCLUDE =
 ALL_C_FILES   =
 #------------------------------------------------------------------------------
-# Specify Verilog Include Directories (hvl holds the benches' md_map_ref.svh)
+# Specify Verilog Include Directories (hvl holds the benches' md_map_ref.svh;
+# ng/hdl holds ng_fm_tables.svh, which md_fm includes)
 ALL_VERILOG_INCLUDE += \
 	$(MD_HDL_DIRECTORY) \
-	$(MD_HVL_DIRECTORY)
+	$(MD_HVL_DIRECTORY) \
+	$(NG_HDL_DIRECTORY)
 #------------------------------------------------------------------------------
 # Specify Verilog HDL Files (dependency order: leaf blocks first, top last)
 ALL_VERILOG_HDL_FILES += \
@@ -90,7 +97,10 @@ ALL_VERILOG_HDL_FILES += \
 	$(MD_HDL_DIRECTORY)/md_cpu_map.sv \
 	$(MD_HDL_DIRECTORY)/md_io.sv \
 	$(MD_HDL_DIRECTORY)/md_irq.sv \
+	$(MD_HDL_DIRECTORY)/md_fm.sv \
 	$(MD_HDL_DIRECTORY)/md_ym2612.sv \
+	$(MD_HDL_DIRECTORY)/md_psg.sv \
+	$(MD_HDL_DIRECTORY)/md_snd_mix.sv \
 	$(MD_HDL_DIRECTORY)/md_zbus.sv \
 	$(MD_HDL_DIRECTORY)/md_vdp.sv \
 	$(MD_HDL_DIRECTORY)/md.sv
@@ -103,6 +113,9 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_io_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_irq_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_ym2612_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_fm_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_psg_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_snd_mix_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_vdp_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_vdp_dma_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_tb.sv \
@@ -111,4 +124,5 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_gate4_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate5_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate6_tb.sv \
-	$(MD_HVL_DIRECTORY)/md_gate7_tb.sv
+	$(MD_HVL_DIRECTORY)/md_gate7_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_gate8_tb.sv

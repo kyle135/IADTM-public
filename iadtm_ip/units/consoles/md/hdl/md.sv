@@ -6,14 +6,15 @@
 //  File:        md.sv
 //  Module:      md
 //  Description:
-//      Mega Drive / Genesis system board (Gates 1-7): md_clkgen's enables, the
+//      Mega Drive / Genesis system board (Gates 1-8): md_clkgen's enables, the
 //      mot_68000 at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, the
 //      64 KiB work RAM, md_io (version register and controller ports), md_irq (the
 //      interrupt encoder), and the Z80 subsystem: zil_z80 at MCLK/15, md_zbus (its
 //      map, RAM, bank register, BUSREQ/RESET and its window into 68000 space) and
-//      md_ym2612 (register port and timers), and md_vdp (the VDP's ports, registers,
+//      md_ym2612 (the YM2612), and md_vdp (the VDP's ports, registers,
 //      memories, raster timing, interrupts, DMA, and the planes and sprites
-//      drawn to RGB). The cartridge is a synchronous read
+//      drawn to RGB), and md_psg and md_snd_mix (the PSG, and the YM2612 and PSG
+//      as one stereo output). The cartridge is a synchronous read
 //      port with a ready input, and the cartridge's /TIME region is a port a bench
 //      stands in for. The 68000 boots from the cartridge: there is no BIOS and
 //      no TMSS, as on an early model 1.
@@ -82,7 +83,7 @@ module md
     input  wire           i_dev_ready,          // The selected device can finish
     input  wire  [15:0]   i_time_dat,           // /TIME read data
     //------------------------------------------//---------------------------------------
-    // Video and PSG                            // Descriptions
+    // Video and PSG writes                     // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_pix_ce,             // Pixel clock enable
     output logic          o_hsync_n,            // Horizontal sync
@@ -92,8 +93,14 @@ module md
     output logic [ 3:0]   o_r,                  // Pixel colour (0-14), valid while o_de
     output logic [ 3:0]   o_g,
     output logic [ 3:0]   o_b,
-    output logic          o_psg_wr,             // PSG write pulse (Gate 8)
+    output logic          o_psg_wr,             // PSG write pulse (monitor)
     output logic [ 7:0]   o_psg_dat,            // PSG write data
+    //------------------------------------------//---------------------------------------
+    // Sound                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_snd_tick,           // Pulse: a new sample, every 1,008 MCLK
+    output logic signed [15:0] o_snd_l,         // Left, held between samples
+    output logic signed [15:0] o_snd_r,         // Right
     //------------------------------------------//---------------------------------------
     // Controllers                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -176,6 +183,9 @@ module md
     wire  [ 1:0]  w_ym_a;                       // YM2612 A1-A0
     wire  [ 7:0]  w_ym_wdat;                    // YM2612 write data
     wire  [ 7:0]  w_ym_rdat;                    // YM2612 status
+    // Sound
+    wire  signed [16:0] w_fm_l, w_fm_r;         // YM2612 output
+    wire  [13:0]  w_psg;                        // PSG level
     // md_zbus as 68000 bus master
     wire          w_m_own, w_m_as_n, w_m_rd_wr_n, w_m_uds_n, w_m_lds_n, w_m_dat_oe;
     wire  [23:1]  w_m_adr;
@@ -516,9 +526,35 @@ module md
         .i_dat              ( w_ym_wdat         ), // [I][8]  Write data
         .o_dat              ( w_ym_rdat         ), // [O][8]  Status
         .o_flags            (                   ), // [O][2]  Bench visibility only
-        .o_tick_a           (                   ), // [O][1]  FM sample clock (Gate 8)
-        .o_mode             (                   )); // [O][8]  Channel 3 mode (Gate 8)
+        .o_tick             (                   ), // [O][1]  Bench visibility only
+        .o_l                ( w_fm_l            ), // [O][17] Left
+        .o_r                ( w_fm_r            )); // [O][17] Right
     /* verilator lint_on PINCONNECTEMPTY */
+
+    // The PSG is part of the VDP and takes the board reset, not the Z80's.
+    md_psg u_md_psg                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_ce               ( o_ce_psg          ), // [I][1]  MCLK / 15
+        .i_wr               ( o_psg_wr          ), // [I][1]  Write pulse from md_vdp
+        .i_dat              ( o_psg_dat         ), // [I][8]  Write data
+        .o_level            ( w_psg             )); // [O][14] Level
+
+    md_snd_mix u_md_snd_mix                        //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_fm_l             ( w_fm_l            ), // [I][17] YM2612 left
+        .i_fm_r             ( w_fm_r            ), // [I][17] YM2612 right
+        .i_psg              ( w_psg             ), // [I][14] PSG level
+        .o_tick             ( o_snd_tick        ), // [O][1]  New sample
+        .o_l                ( o_snd_l           ), // [O][16] Left
+        .o_r                ( o_snd_r           )); // [O][16] Right
 
     /* verilator lint_off PINCONNECTEMPTY */
     md_vdp u_md_vdp                                //------------------------------------

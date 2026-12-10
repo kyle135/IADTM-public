@@ -35,7 +35,8 @@ PYTHON  ?= python3
 MD_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 MD_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
 MD_SW_HEX := sw/out/md_gate1.hex sw/out/md_gate2.hex sw/out/md_gate3.hex sw/out/md_gate4.hex \
-	sw/out/md_gate5.hex sw/out/md_gate6.hex sw/out/md_gate7.hex
+	sw/out/md_gate5.hex sw/out/md_gate6.hex sw/out/md_gate7.hex sw/out/md_gate8.hex \
+	sw/out/.md_fm_gen.stamp
 MD_Z80ASM := sw/z80asm.py
 
 # Z80 programs (sw/*_z80.asm) assemble with sw/z80asm.py (the host has no SDCC); a
@@ -47,6 +48,7 @@ sw/out/%_z80.bin: sw/%_z80.asm $(MD_Z80ASM)
 sw/out/md_gate3.hex: sw/out/md_gate3_z80.bin
 sw/out/md_gate4.hex: sw/out/md_gate4_z80.bin
 sw/out/md_gate7.hex: sw/out/md_gate7_z80.bin
+sw/out/md_gate8.hex: sw/out/md_gate8_z80.bin
 
 # Gate 5: sw/md_gate5_gen.py writes the screens' data (included by sw/md_gate5.s) and
 # the reference frames hvl/md_gate5_tb.sv compares with (the stamp stands for them).
@@ -67,6 +69,37 @@ sw/out/md_gate6.hex: sw/out/.md_gate6_gen.stamp
 # Gate 7 uploads Gate 6's screens by DMA and compares with the same frames.
 sw/out/md_gate7.hex: sw/out/.md_gate6_gen.stamp
 
+# Gate 8: the script md_fm_tb plays and its expected samples. The operators' model is
+# ng's (ng/sw/ng_fm_gen.py).
+MD_FM_GEN := sw/md_fm_gen.py
+sw/out/.md_fm_gen.stamp: $(MD_FM_GEN) ../ng/sw/ng_fm_gen.py
+	@mkdir -p sw/out
+	$(PYTHON) $(MD_FM_GEN) sw/out
+	@touch $@
+
+# The YM2612 against ymfm (BSD-3-Clause, https://github.com/aaronsgiles/ymfm; not stored
+# here). For each seed, sw/md_fm_gen.py writes a script and its model's samples,
+# sw/md_fm_ref.cpp plays the script on ymfm's ym2612, and md_fm_tb runs md_ym2612 against
+# ymfm's samples; the model's must equal ymfm's too. YMFM is ymfm's top directory.
+FM_SEEDS   ?= 1 2 3
+FM_REF_DIR ?= /tmp/md_fm_ref
+fm_ref_check:
+	@test -n "$(YMFM)" || (echo "usage: make fm_ref_check YMFM=<ymfm source dir>"; exit 2)
+	mkdir -p $(FM_REF_DIR)
+	g++ -std=c++14 -O2 -w -I$(YMFM)/src sw/md_fm_ref.cpp $(YMFM)/src/ymfm_adpcm.cpp \
+	    $(YMFM)/src/ymfm_ssg.cpp -o $(FM_REF_DIR)/md_fm_ref
+	$(VERILATOR) --binary --sv --timing --top-module md_fm_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(FM_REF_DIR)/obj -o sim \
+	    $(MD_HDL_DIRECTORY)/md_fm.sv $(MD_HDL_DIRECTORY)/md_ym2612.sv $(MD_HVL_DIRECTORY)/md_fm_tb.sv
+	@set -e; set -o pipefail; for seed in $(FM_SEEDS); do \
+	    d=$(FM_REF_DIR)/seed_$$seed; \
+	    $(PYTHON) $(MD_FM_GEN) $$d $$seed; \
+	    $(FM_REF_DIR)/md_fm_ref $$d/md_fm_writes.hex $$(wc -l < $$d/md_fm_expect.hex) > $$d/ymfm.hex; \
+	    cmp $$d/md_fm_expect.hex $$d/ymfm.hex; \
+	    echo "seed $$seed: the model equals ymfm in all $$(wc -l < $$d/ymfm.hex) samples"; \
+	    $(FM_REF_DIR)/obj/sim +WRITES=$$d/md_fm_writes.hex +EXPECT=$$d/ymfm.hex | grep -E 'check|PASS|FAIL'; \
+	done
+
 sw/out/%.hex: sw/%.s $(MD_MKHEX)
 	@mkdir -p sw/out
 	$(MD_VASM) -Fbin -m68000 -no-opt -quiet -L sw/out/$*.lst -o sw/out/$*.bin $<
@@ -74,21 +107,22 @@ sw/out/%.hex: sw/%.s $(MD_MKHEX)
 
 # Rebuild the benches when a source changes, and assemble the ROM before the run.
 .verilator.compile.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
-	$(MD_HVL_DIRECTORY)/md_map_ref.svh
+	$(MD_HVL_DIRECTORY)/md_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .verilator.simulate.timestamp: $(MD_SW_HEX)
 
 # The same for Questa (tools.mk's .questa.* flow, which units reach through questa_all).
 .questa.comp_sv.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
-	$(MD_HVL_DIRECTORY)/md_map_ref.svh
+	$(MD_HVL_DIRECTORY)/md_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .questa.simulate.timestamp: $(MD_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check clean
 
 help:
 	@echo "Targets:"
 	@echo "  verilator_all / sim  - Assemble the test ROMs, compile and run: $(MD_TOPS)"
 	@echo "  questa_all           - The same benches with Questa"
 	@echo "  sw                   - Assemble the test ROMs into $(MD_SW_HEX)"
+	@echo "  fm_ref_check YMFM=<dir> - md_ym2612 and its model against ymfm, seeds FM_SEEDS"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."

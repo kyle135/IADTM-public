@@ -6,7 +6,7 @@
 Mega Drive / Genesis core, top module `md`, NTSC, on one 53.693175 MHz master clock:
 [`mot_68000`](../../cpu/mot_68000/README.md) at MCLK/7,
 [`zil_z80`](../../cpu/zil_z80/README.md) at MCLK/15, the VDP (315-5313), and the YM2612
-built on the Neo Geo's FM engine. No BIOS or TMSS: the 68000 boots the cartridge, as on an
+and PSG. No BIOS or TMSS: the 68000 boots the cartridge, as on an
 early model 1.
 
 **How it works:** [doc/MD_HARDWARE.md](doc/MD_HARDWARE.md) describes the RTL block by
@@ -16,9 +16,9 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified through Gate 7 |
-| **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; YM2612 timers; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel |
-| **Missing** | Sound (Gate 8, next), cartridge SRAM and compatibility (Gate 9), the ZedBoard image (Gate 10) |
+| **Maturity** | Simulation Verified through Gate 8 |
+| **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; the YM2612 (FM, DAC, timers) matching ymfm sample for sample; the PSG; stereo output; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel |
+| **Missing** | Cartridge SRAM and compatibility (Gate 9, next), the ZedBoard image (Gate 10) |
 | **Boards** | ZedBoard planned (Gate 10) |
 | **Open issues** | `FEAT-047` |
 
@@ -27,8 +27,9 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 Needs Verilator 5.052 and vasm (68000). From this directory:
 
 ```bash
-make verilator_all                    # the fourteen benches
-make verilator_all TOPS=md_gate5      # one of them
+make verilator_all                    # the eighteen benches
+make verilator_all MD_TOPS=md_gate5   # one of them
+make fm_ref_check YMFM=<ymfm dir>     # the YM2612 against ymfm (not stored here)
 ```
 
 ## Layout
@@ -40,6 +41,7 @@ make verilator_all TOPS=md_gate5      # one of them
 | `sw/md_gate*.s` | 68000 test cartridges, one per gate |
 | `sw/md_gate*_z80.asm`, `sw/z80asm.py` | Z80 test programs and a small Z80 assembler |
 | `sw/md_gate5_gen.py`, `sw/md_gate6_gen.py` | Test-screen generators with their own reference renderers |
+| `sw/md_fm_gen.py`, `sw/md_fm_ref.cpp` | The YM2612's test script and model, and the ymfm player it is checked against |
 | `doc/` | Hardware description and gates |
 
 ## Modules
@@ -52,7 +54,10 @@ make verilator_all TOPS=md_gate5      # one of them
 | `md_io` | Version, controller and serial registers; 3- and 6-button pads; TH interrupt |
 | `md_irq` | V, H and external interrupt flags and the `/IPL` encoder |
 | `md_zbus` | Z80 decode and RAM, bank register, the window (as a 68000 bus master), BUSREQ and RESET |
-| `md_ym2612` | YM2612 register port and timers |
+| `md_ym2612` | YM2612: register port, busy bit, timers |
+| `md_fm` | Its six FM channels, channel 6 DAC and output stage |
+| `md_psg` | The PSG (SN76489 as Sega integrated it) |
+| `md_snd_mix` | YM2612 plus PSG: one 16-bit stereo sample every 1,008 clocks |
 | `md_vdp` | VDP: ports, FIFO, prefetch, VRAM, CRAM, VSRAM, raster timing, access slots, DMA, interrupts, HV counter, planes, window, sprites, RGB |
 
 ## Memory Map and Clocking
@@ -88,6 +93,7 @@ master clocks in both H32 and H40, every frame 262 lines.
 | `md_gate5_tb` | 5 | Five plane screens against a reference, pixel for pixel |
 | `md_gate6_tb` | 6 | Five sprite screens against a reference, pixel for pixel; sprite flags |
 | `md_vdp_dma_tb`, `md_gate7_tb` | 7 | DMA transfers, fills and copies against a model; rates and end times by slot; the bus handover; Gate 6's screens uploaded by DMA |
+| `md_fm_tb`, `md_psg_tb`, `md_snd_mix_tb`, `md_gate8_tb` | 8 | The YM2612 against a model that equals ymfm, every sample; PSG tones, noise and volumes; the mix; a 68000 and Z80 sound program at `md`'s output |
 
 ## Board Builds
 
@@ -109,8 +115,8 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 | 5 | Planes, window, scroll | Done |
 | 6 | Sprites, shadow/highlight | Done |
 | 7 | DMA and access slots | Done |
-| 8 | Sound | Next |
-| 9 | Cartridge SRAM, compatibility | Not started |
+| 8 | Sound | Done |
+| 9 | Cartridge SRAM, compatibility | Next |
 | 10 | ZedBoard | Not started |
 
 ## References
@@ -118,6 +124,7 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 - [`doc/MD_HARDWARE.md`](doc/MD_HARDWARE.md): how the RTL works
 - [`doc/MD_GATES.md`](doc/MD_GATES.md): gate definitions
 - [`mot_68000`](../../cpu/mot_68000/README.md), [`zil_z80`](../../cpu/zil_z80/README.md): the CPUs
-- [`ng`](../ng/README.md) (`ng_fm`), [`sms`](../sms/README.md) (`sms_psg`): the reused sound blocks
-- Genesis Plus GX: the reference for the VDP's command, timing and rendering model
+- [`ng`](../ng/README.md): `ng_fm`, which `md_fm` is built from (it shares its sine and exponent tables)
+- [ymfm](https://github.com/aaronsgiles/ymfm): the reference for the YM2612
+- Genesis Plus GX: the reference for the VDP's command, timing and rendering model, and for the PSG
 - [Console status](../CATEGORY.md#console-status)

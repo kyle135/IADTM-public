@@ -1,6 +1,6 @@
 //---------------------------------------------------------------------------------------
-//  Self-checking testbench for md_ym2612 (Gate 3: register port and timers), with i_ce
-//  every 7 master clocks as on the board. Named checks:
+//  Self-checking testbench for md_ym2612's register port, busy bit and timers, with i_ce
+//  every 7 master clocks as on the board (md_fm_tb checks its sound). Named checks:
 //    ym_reset      the status reads 0 at all four addresses out of reset
 //    ym_timer_a    for N = 1023, 1020, 1000 and 768: the first flag comes within one
 //                  count of (1024 - N) x 1,008 clocks after the load, and every later
@@ -9,7 +9,11 @@
 //    ym_enable     a running timer with its enable bit clear never sets its flag
 //    ym_flag_reset a reset bit clears its own flag only
 //    ym_stop       a load bit written 0 stops its timer
-//    ym_part2      writes through part II (A1 = 1) do not reach the timers
+//    ym_part2      writes through part II (A1 = 1) do not reach the timers, nor does data
+//                  port 3 after a part I address or data port 1 after a part II one
+//    ym_busy       bit 7 reads 1 for 192 clock enables from a data write, at every
+//                  address; a second write starts it again; an address write, or data
+//                  for a register part II does not have, leaves it alone
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -40,11 +44,14 @@ module md_ym2612_tb;
     end
     assign ce = (div7 == 0);
 
+    /* verilator lint_off PINCONNECTEMPTY */
     md_ym2612 dut (
         .i_clk   ( clk   ), .i_rst_n ( rst_n ), .i_ce ( ce ),
         .i_wr    ( wr    ), .i_a     ( a     ), .i_dat ( wdat ), .o_dat ( rdat ),
-        .o_flags ( flags ), .o_tick_a (       ), .o_mode (       )
+        .o_flags ( flags ), .o_tick ( ), .o_l ( ), .o_r ( )
     );
+
+    /* verilator lint_on PINCONNECTEMPTY */
 
     task automatic check(input bit ok, input string name, input string msg);
         if (!ok) begin
@@ -72,6 +79,15 @@ module md_ym2612_tb;
         while (mclk - t0 < limit) begin
             @(negedge clk);
             if (flags[f]) begin t = mclk - t0; return; end
+        end
+    endtask
+
+    // Master clocks until busy clears (at most 3,000).
+    task automatic wait_busy(output int n);
+        n = 0;
+        while (rdat[7] && n < 3000) begin
+            @(negedge clk);
+            n++;
         end
     endtask
 
@@ -105,8 +121,8 @@ module md_ym2612_tb;
 
     initial begin
         longint t;
-        int na [4] = '{1023, 1020, 1000, 768};
-        int nb [2] = '{255, 252};
+        automatic int na [4] = '{1023, 1020, 1000, 768};
+        automatic int nb [2] = '{255, 252};
         repeat (10) @(negedge clk);
         for (int p = 0; p < 4; p++) begin a = 2'(p); #1; check(rdat == 0, "ym_reset", "status not 0"); end
         rst_n = 1'b1;
@@ -133,7 +149,7 @@ module md_ym2612_tb;
         check(flags == 2'b10, "ym_flag_reset", $sformatf("after reset A: %b", flags));
         wreg(8'h27, 8'h20);
         check(flags == 2'b00, "ym_flag_reset", $sformatf("after reset B: %b", flags));
-        for (int p = 0; p < 4; p++) begin a = 2'(p); #1; check(rdat == {6'd0, flags}, "ym_flag_reset", "status"); end
+        for (int p = 0; p < 4; p++) begin a = 2'(p); #1; check(rdat == {1'b1, 5'd0, flags}, "ym_flag_reset", "status"); end
         $display("[md_ym2612_tb] check ym_flag_reset done");
 
         // ym_stop: loads at 0 with the enables on: no flag.
@@ -150,10 +166,37 @@ module md_ym2612_tb;
         wreg(8'h27, 8'h15);
         wait_flag(0, CNT_A + 100, t);
         check(t > 0 && t <= CNT_A + 4, "ym_part2", $sformatf("part I timer A after %0d", t));
+
+        wreg(8'h27, 8'h10);                     // Stop and clear
+        wport(2'd0, 8'h27); wport(2'd3, 8'h15); // Part I address, data port 3
+        wport(2'd2, 8'h27); wport(2'd1, 8'h15); // Part II address, data port 1
+        repeat (3 * CNT_A) @(negedge clk);
+        check(flags == 2'b00, "ym_part2", "$27 taken through the wrong port");
         $display("[md_ym2612_tb] check ym_part2 done");
 
+        begin : BUSY
+            automatic int n;
+            wport(2'd0, 8'h40);
+            #1 check(!rdat[7], "ym_busy", "busy after an address write");
+            wport(2'd1, 8'h7F);
+            for (int p = 0; p < 4; p++) begin
+                a = 2'(p); #1; check(rdat[7], "ym_busy", $sformatf("not busy at address %0d", p));
+            end
+            wait_busy(n);
+            check(n > 191 * 7 && n <= 192 * 7, "ym_busy", $sformatf("busy for %0d clocks", n));
+            wport(2'd1, 8'h7F);
+            repeat (1000) @(negedge clk);
+            wport(2'd3, 8'h7E);                 // $40 again, through the other data port
+            wait_busy(n);
+            check(n > 191 * 7 && n <= 192 * 7, "ym_busy", $sformatf("%0d clocks after a second write", n));
+            wport(2'd2, 8'h28);
+            wport(2'd3, 8'hF0);
+            #1 check(!rdat[7], "ym_busy", "busy after data for part II's $28");
+            $display("[md_ym2612_tb] check ym_busy done");
+        end : BUSY
+
         if (failures != 0) $fatal(1, "[md_ym2612_tb] FAIL: %0d check(s) failed", failures);
-        $display("[md_ym2612_tb] PASS: ym_reset, ym_timer_a, ym_timer_b, ym_enable, ym_flag_reset, ym_stop, ym_part2");
+        $display("[md_ym2612_tb] PASS: ym_reset, ym_timer_a, ym_timer_b, ym_enable, ym_flag_reset, ym_stop, ym_part2, ym_busy");
         $finish;
     end
 

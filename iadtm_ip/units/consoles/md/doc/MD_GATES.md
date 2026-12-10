@@ -5,7 +5,7 @@ Each gate names its scope, the checks that prove it, and what must be true for i
 close. Gates 3 and 4 could run in parallel after Gate 2, and Gate 8 can start after
 Gate 3. See the [hardware description](MD_HARDWARE.md) for the blocks.
 
-All benches run from this unit with `make verilator_all` (fourteen today).
+All benches run from this unit with `make verilator_all` (eighteen today).
 
 | Gate | Scope | Size | Status |
 | --- | --- | --- | --- |
@@ -17,8 +17,8 @@ All benches run from this unit with `make verilator_all` (fourteen today).
 | [5](#gate-5-planes) | Planes, window, scroll, video output | L | Done |
 | [6](#gate-6-sprites) | Sprites, priority, shadow/highlight | L | Done |
 | [7](#gate-7-dma) | VDP DMA and access-slot timing | L | Done |
-| [8](#gate-8-sound) | YM2612 and PSG | M | Next |
-| [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Not started |
+| [8](#gate-8-sound) | YM2612 and PSG | M | Done |
+| [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Next |
 | [10](#gate-10-zedboard) | ZedBoard image | L | Not started |
 
 Sizes are rough judgements relative to each other, not time estimates. Each closed gate's
@@ -178,11 +178,33 @@ the Z80 and I/O ranges reads work RAM.
 
 ## Gate 8: Sound
 
-**Scope.** `md_ym2612` from `ng_fm` (six channels, the channel 6 DAC, the output stage) and
-`sms_psg`, mixed to one signed stereo output.
+**Scope.** `md_ym2612` with its FM in `md_fm`, built from `ng_fm` (six channels, the
+channel 6 DAC, the output stage), and the PSG, mixed to one signed stereo output.
+`sms_psg` was planned for the PSG, but its noise cannot follow tone 3 and its output is one
+PWM bit, so `md_psg` is new.
 
-**Closes when** directed tests pass, then the FM matches ymfm's YM2612 engine sample for
-sample through a variant of `make fm_ref_check`.
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_fm_tb` | About 28,000 port writes over 74,800 samples, compared on both sides and both timer flags at every sample: every algorithm and feedback level, envelopes, SSG-EG, LFO, channel 3's modes, CSM from the real timer A, the DAC, the 9-bit limits, the address register, random traffic |
+| `md_ym2612_tb` | Also: the busy bit's length, and data through the wrong port |
+| `md_psg_tb` | All 16 volumes, tone periods (0 and 1 included), byte and latch forms, both noises at every rate against the bench's own shift register, the restart on a noise write |
+| `md_snd_mix_tb` | The PSG average, the limits, 2,000 random samples |
+| `md_gate8_tb` | `sw/md_gate8.s` and the Z80 driver `sw/md_gate8_z80.asm`: silence, a PSG tone, timer-paced DAC samples, an FM tone and all three at once at `md`'s output; the PSG through a YM2612 reset; every sample of the run against the bench's own mix |
+
+`make fm_ref_check YMFM=<dir>` plays the script on ymfm's `ym2612`, timers and status
+included, for three seeds (223,763 samples): `md_fm_gen.py`'s model and `md_ym2612` both
+equal it in every sample.
+
+**Closed when** directed tests passed and the FM matched ymfm's YM2612 engine sample for
+sample.
+
+**Open questions:** ymfm limits a channel to -257..256, one step wider at each end than the
+9-bit DAC that Nuked-OPN2 models; the core follows ymfm. The reference player corrects two
+ymfm shortcuts (see `sw/md_fm_ref.cpp`): when it samples the key state, and that channel 6
+stops while the DAC plays. The PSG's rules and its level against the FM are Genesis Plus
+GX's, and nothing here was compared with a console.
 
 ## Gate 9: Cartridge and Compatibility
 

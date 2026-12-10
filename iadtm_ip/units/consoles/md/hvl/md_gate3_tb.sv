@@ -74,6 +74,7 @@ module md_gate3_tb;
         .o_pix_ce      (            ), .o_hsync_n     (           ), .o_vsync_n ( ),
         .o_de          (            ), .o_h40         (           ), .o_r ( ), .o_g ( ), .o_b ( ),
         .o_psg_wr      (            ), .o_psg_dat     (           ),
+        .o_snd_tick    (            ), .o_snd_l       (           ), .o_snd_r ( ),
         .i_pad1_type   ( 2'd0       ), .i_pad1        ( 12'h000   ),
         .i_pad2_type   ( 2'd0       ), .i_pad2        ( 12'h000   ), .i_th ( 3'b111 ),
         .o_mon_as_n    ( as_n       ), .o_mon_rd_wr_n ( rd_wr_n   ),

@@ -254,6 +254,10 @@ start:
         bra.w   failed
 .ta_set:
         move.b  #$10,(YM_D0).l          ; clear the flag and stop
+        CHKB    YM_A0,$80               ; busy, no flag
+        move.w  #TIMEOUT,d5
+.busy:  tst.b   (YM_A0).l
+        dbpl    d5,.busy
         CHKB    YM_A0,$00
         bsr.w   z80_put
 
