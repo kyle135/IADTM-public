@@ -31,7 +31,12 @@ class shift_rotate_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constraints
     //-------------------------------------------------------------------------
-    constraint c_valid_type { shift_type inside {2'b00, 2'b01, 2'b10}; }
+    // shift_type 0-2 only (3 is not a shift type). Done in post_randomize, not as a
+    // constraint: Verilator needs an external SMT solver (z3 or cvc5) for constrained
+    // randomize, and fails every randomize() without one.
+    function void post_randomize();
+        if (shift_type == 2'b11) shift_type = 2'(a[1:0] % 3);
+    endfunction : post_randomize
 
     `uvm_object_utils_begin(shift_rotate_sequence_item)
         `uvm_field_int(a,               UVM_ALL_ON)

@@ -21,18 +21,20 @@ module fixed_point_divide_tb;
     parameter int R = 2*D;
 
     //-------------------------------------------------------------------------
-    // Interface — reuse divide's interface (identical port set)
+    // Interface — divide's interface; c = {remainder, quotient}
     //-------------------------------------------------------------------------
     divide_interface intf();
 
     //-------------------------------------------------------------------------
     // DUT — fixed_point_divide wrapper (not the raw divide module)
     //-------------------------------------------------------------------------
-    fixed_point_divide #(.D(D), .R(R), .TOP("RTL")) u_dut (
-        .a               ( intf.a               ),
-        .b               ( intf.b               ),
+    // The interface's c carries {remainder, quotient}
+    fixed_point_divide #(.D(D), .TOP("restoring")) u_dut (
+        .dividend        ( intf.a               ),
+        .divisor         ( intf.b               ),
         .signed_unsigned ( intf.signed_unsigned ),
-        .c               ( intf.c               )
+        .quotient        ( intf.c[D-1:0]        ),
+        .remainder       ( intf.c[R-1:D]        )
     );
 
     //-------------------------------------------------------------------------

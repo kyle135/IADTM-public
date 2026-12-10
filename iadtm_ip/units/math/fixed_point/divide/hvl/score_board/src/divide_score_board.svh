@@ -103,14 +103,17 @@ class divide_score_board extends uvm_scoreboard;
             out_item = out_queue.pop_front();
 
             // Compute expected result
+            // c = {remainder, quotient}. Signed division truncates toward zero (the
+            // remainder takes the dividend's sign); 0x80000000 / -1 gives 0x80000000
+            // remainder 0, as divide_sim_tb expects.
             if (in_item.b != 0) begin
-                if (in_item.signed_unsigned) begin
-                    // Signed division
-                    c_exp = $signed(in_item.a) / $signed(in_item.b);
-                end else begin
-                    // Unsigned division
-                    c_exp = {32'b0, in_item.a} / {32'b0, in_item.b};
-                end
+                if (in_item.signed_unsigned && in_item.a == 32'h8000_0000 && in_item.b == 32'hFFFF_FFFF)
+                    c_exp = {32'h0, 32'h8000_0000};
+                else if (in_item.signed_unsigned)
+                    c_exp = {32'($signed(in_item.a) % $signed(in_item.b)),
+                             32'($signed(in_item.a) / $signed(in_item.b))};
+                else
+                    c_exp = {in_item.a % in_item.b, in_item.a / in_item.b};
             end else begin
                 // divide-by-zero guard — should not occur with constraints
                 `uvm_warning(get_name(), $sformatf(

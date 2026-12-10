@@ -21,7 +21,12 @@ class divide_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constraints
     //-------------------------------------------------------------------------
-    constraint c_nonzero_b { b != 0; }
+    // No divide by zero. Done in post_randomize, not as a constraint: Verilator needs an
+    // external SMT solver (z3 or cvc5) for constrained randomize, and fails every
+    // randomize() without one.
+    function void post_randomize();
+        if (b == 0) b = 32'd1;
+    endfunction : post_randomize
 
     //-------------------------------------------------------------------------
     // DUT Results (filled by monitor)

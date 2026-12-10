@@ -227,15 +227,18 @@ overflow, without truncating the product before addition.
 
 ### Wrapper-Level UVM Testbenches
 
-These benches are in `hvl/`, but no make target builds them: this directory's
-`make verilator_all` runs only `hvl/fixed_point_alu_tb.sv` (`VER-053`).
+`make verilator_uvm` builds and runs all six (Verilator, with the UVM 1800.2-2020.3.0
+library in `iadtm_ip/doc/Languages/UVM`); `FP_UVM_ONLY="divide multiply"` picks some.
+Each build takes about 8 minutes: they run one at a time at `-O0`, since a UVM build at
+`-O2` with parallel jobs needs more than 8 GB. Last run 2026-12-09 (Verilator 5.052): all
+six pass, each checking 1,015 to 1,029 transactions with no UVM errors.
 
 | Testbench | Approach | TB Top File |
 |-----------|----------|-------------|
 | **fixed_point_add_subtract** | Full custom UVM (unique subtract/ci logic) | `hvl/fixed_point_add_subtract_tb.sv` |
 | **FixedPointCountLeading** | Full custom UVM (dual-DUT CLZ + CLO) | `hvl/fixed_point_count_leading_tb.sv` |
 | **fixed_point_compare** | Reuses `compare_hdl_pkg` | `hvl/fixed_point_compare_tb.sv` |
-| **fixed_point_divide** | Reuses `divide_hdl_pkg` | `hvl/fixed_point_divide_tb.sv` |
+| **fixed_point_divide** | Reuses `divide_hdl_pkg`; the interface's `c` carries `{remainder, quotient}` | `hvl/fixed_point_divide_tb.sv` |
 | **fixed_point_multiply** | Reuses `multiply_hdl_pkg` | `hvl/fixed_point_multiply_tb.sv` |
 | **fixed_point_shift_rotate** | Reuses `shift_rotate_hdl_pkg` | `hvl/fixed_point_shift_rotate_tb.sv` |
 
@@ -320,7 +323,7 @@ fixed_point/
 │   └── fixed_point_trigonometric.sv
 ├── hvl/
 │   ├── fixed_point_alu_tb.sv             directed smoke test (the one make target)
-│   ├── fixed_point_*_tb.sv               wrapper UVM benches (not built)
+│   ├── fixed_point_*_tb.sv               wrapper UVM benches (make verilator_uvm)
 │   ├── fixed_point_*_hdl_pkg.sv, fixed_point_hvl_pkg.sv
 │   ├── agent/ config/ driver/ environment/ interface/ monitor/
 │   │   score_board/ sequence/ sequence_items/ sequencer/ test/
@@ -407,6 +410,8 @@ LE (Map-Only).
 ```bash
 # From the fixed_point directory: the fixed_point_alu smoke test
 make verilator_all
+# The six wrapper UVM benches (about 50 minutes)
+make verilator_uvm
 ```
 
 Each sub-unit has its own `make verilator_all` in its directory.
@@ -440,3 +445,4 @@ Each sub-unit has its own `make verilator_all` in its directory.
 | 19 | `inc/fixed_point_filelist.mk`, `count_leading/inc/count_leading_filelist.mk`, `divide/inc/divide_hdl_filelist.mk`, `shift_rotate/inc/shift_rotate_filelist.mk` | `math_common_pkg.sv`, imported for `clog2` since `a3b6e7a4`, was in no filelist, so the units did not elaborate from their own filelists | Added `units/math/hdl/math_common_pkg.sv` to each filelist whose HDL imports it | 2026-10-13 | `e92886bf` |
 | 20 | `fixed_point_count_leading_*.sv`, `count_leading/hdl/*.sv`, `fixed_point_alu.sv`, `mips32_1/alu/hdl/alu_count.sv` | The count width was clog2(D), 5 bits for D = 32, so a count of 32 (all-zero input to CLZ, all-one input to CLO) wrapped to 0; the benches' 5-bit expected values accepted it | Width is clog2(D+1) (6 bits for D = 32); benches widened and expect 32 | 2026-12-02 | `0e3e0f99` |
 | 21 | `README.md` | Overview, wrapper table, divide ports, sub-module table, verification and directory tree were stale | Accuracy pass: `fixed_point_alu` documented; divide ports are `dividend`/`divisor`/`quotient`/`remainder` with `RADIX`, not `R`; compare has `TOP`; add has 8 architectures; divide and multiply placeholders noted; square_root listed; the wrapper UVM benches are not built (`VER-053`) | 2026-12-07 | _pending_ |
+| 22 | `Makefile`, `hvl/fixed_point_divide_tb.sv`, `divide/hvl/score_board`, `divide/hvl/sequence_items`, `shift_rotate/hvl/sequence_items`, `inc/tools.mk` | No make target built the six wrapper UVM benches (`VER-053`); once built, the divide bench did not compile (its DUT ports were a copy of multiply's) and shift_rotate failed all 1,000 randomisations | New `make verilator_uvm`. `fixed_point_divide_tb` connects `dividend`/`divisor`/`quotient`/`remainder`, and the divide scoreboard checks `{remainder, quotient}` (truncating signed division; `0x80000000 / -1` = `0x80000000` remainder 0, as `divide_sim_tb`). The divide and shift_rotate items enforce `b != 0` and `shift_type` 0-2 in `post_randomize`, since Verilator needs an external SMT solver for constraints. `tools.mk`'s default `UVM_SRC` is the repository copy. All six pass; with quotient and remainder swapped the divide bench fails. | 2026-12-09 | _pending_ |

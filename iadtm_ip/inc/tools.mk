@@ -283,7 +283,7 @@ export GDB       := $(shell which gdb 2>/dev/null)
 
 # Optional UVM source tree for Verilator flows.
 # Override per-invocation if needed: make UVM_SRC=/path/to/uvm/src .verilator.compile.timestamp
-UVM_SRC ?= /NAS/users/kgilsdorf/IADTM/iadtm_ip/doc/Languages/UVM/1800.2-2020.3.0/src
+UVM_SRC ?= $(IADTM_IP_DIRECTORY)/doc/Languages/UVM/1800.2-2020.3.0/src
 
 # Toggle explicit UVM package compilation in Verilator flows.
 # Set to 0 to skip auto-adding uvm_pkg.sv and its include directory.

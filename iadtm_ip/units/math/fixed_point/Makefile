@@ -25,8 +25,45 @@ clean:
 	-rm -f $(TOP_NAME)_tb *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
 	-rm -rf xsim.dir obj_dir_*
 verilator_all: .verilator.simulate.timestamp
+
+# The six wrapper-level UVM benches (VER-053). Each wrapper's bench reuses its sub-unit's
+# UVM environment (or this unit's, for add_subtract and count_leading); FP_UVM_<w> lists
+# that interface and package. One build at a time at -O0: a UVM build at -O2 with parallel
+# jobs needs more than 8 GB. A wrapper bench passes only on "SIMULATION PASS" with no UVM
+# errors.
+FP_DIR := $(THIS_MAKEFILE_DIRECTORY)
+FP_UVM_WRAPPERS     := add_subtract count_leading compare divide multiply shift_rotate
+FP_UVM_add_subtract := $(FP_DIR)hvl/interface/src/fixed_point_add_subtract_interface.sv $(FP_DIR)hvl/fixed_point_add_subtract_hdl_pkg.sv
+FP_UVM_count_leading:= $(FP_DIR)hvl/interface/src/fixed_point_count_leading_interface.sv $(FP_DIR)hvl/fixed_point_count_leading_hdl_pkg.sv
+FP_UVM_compare      := $(FP_DIR)compare/hvl/interface/src/compare_interface.sv $(FP_DIR)compare/hvl/compare_hdl_pkg.sv
+FP_UVM_divide       := $(FP_DIR)divide/hvl/interface/src/divide_interface.sv $(FP_DIR)divide/hvl/divide_hdl_pkg.sv
+FP_UVM_multiply     := $(FP_DIR)multiply/hvl/interface/src/multiply_interface.sv $(FP_DIR)multiply/hvl/multiply_hdl_pkg.sv
+FP_UVM_shift_rotate := $(FP_DIR)shift_rotate/hvl/interface/src/shift_rotate_interface.sv $(FP_DIR)shift_rotate/hvl/shift_rotate_hdl_pkg.sv
+FP_UVM_INC := $(FP_DIR)hvl $(foreach d,compare divide multiply shift_rotate,$(FP_DIR)$(d)/hvl $(FP_DIR)$(d)/hvl/interface/src)
+FP_UVM_ONLY ?= $(FP_UVM_WRAPPERS)
+
+verilator_uvm:
+	@test -f $(UVM_SRC)/uvm_pkg.sv || { echo "[fixed_point] no UVM library at UVM_SRC=$(UVM_SRC)" 1>&2; exit 1; }
+	failed=; for w in $(FP_UVM_ONLY); do \
+		case $$w in \
+		add_subtract) hvl="$(FP_UVM_add_subtract)";; count_leading) hvl="$(FP_UVM_count_leading)";; \
+		compare) hvl="$(FP_UVM_compare)";; divide) hvl="$(FP_UVM_divide)";; \
+		multiply) hvl="$(FP_UVM_multiply)";; shift_rotate) hvl="$(FP_UVM_shift_rotate)";; esac; \
+		echo "[fixed_point] building fixed_point_$${w}_tb"; \
+		$(VERILATOR) --binary --timing -sv -Wno-fatal -Wno-lint -Wno-style -j 1 -CFLAGS -O0 \
+			-CFLAGS "$(addprefix -I,$(ALL_C_INCLUDE))" -I$(UVM_SRC) $(addprefix -I,$(VERILOG_INCLUDE) $(FP_UVM_INC)) \
+			-DUVM_NO_DPI --top-module fixed_point_$${w}_tb --Mdir obj_dir_uvm_$$w -o V \
+			$(UVM_SRC)/uvm_pkg.sv $(VERILOG_HDL_FILES) $$hvl $(FP_DIR)hvl/fixed_point_$${w}_tb.sv $(ALL_C_FILES) \
+			> fixed_point_$${w}_uvm_build.log 2>&1 || { tail -20 fixed_point_$${w}_uvm_build.log; failed="$$failed $$w(build)"; continue; }; \
+		./obj_dir_uvm_$$w/V > fixed_point_$${w}_uvm.log 2>&1; \
+		grep -E "UVM_(ERROR|FATAL) :|SIMULATION" fixed_point_$${w}_uvm.log; \
+		if grep -q "SIMULATION PASS" fixed_point_$${w}_uvm.log && ! grep -qE "UVM_(ERROR|FATAL) *: *[1-9]" fixed_point_$${w}_uvm.log; \
+		then echo "[fixed_point] $$w PASS"; else echo "[fixed_point] $$w FAIL"; failed="$$failed $$w"; fi; \
+	done; \
+	if [ -n "$$failed" ]; then echo "[fixed_point] UVM wrapper benches failed:$$failed" 1>&2; exit 1; fi; \
+	echo "[fixed_point] all UVM wrapper benches PASS"
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
 
 
-.PHONY: clean verilator_all xilinx_all questa_all
+.PHONY: clean verilator_all verilator_uvm xilinx_all questa_all
