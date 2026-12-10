@@ -20,8 +20,10 @@
 //      Pad 1 is a model of a standard pad's shift register, fed by:
 //        BTNU/BTND/BTNL/BTNR  Up/Down/Left/Right
 //        SW0 A, SW1 B, SW2 X, SW3 R, SW4 L, SW6 Select, SW7 Start (up = held)
-//      Y is never pressed. SW5 up: BTNU / BTND are the volume (below), not Up and Down.
-//      Pad 2 reads as nothing pressed. BTNC: reset.
+//      and by a USB controller (zedboard_usb_pad, the PMOD-USBHOST in JC), whose twelve
+//      buttons are the pad's (Y only from there). A second controller is pad 2; without one
+//      pad 2 reads as nothing pressed.
+//      SW5 up: BTNU / BTND are the volume (below), not Up and Down. BTNC: reset.
 //
 //      Audio: the DSP's 16-bit stereo samples (32 kHz, held between samples) through
 //      adau1761_out to the headphone and line-out jacks; MCLK is the master clock, so the
@@ -84,7 +86,14 @@ module snes_zedboard_top
     output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
     output wire           o_ac_adr1,
     inout  wire           io_ac_scl,
-    inout  wire           io_ac_sda
+    inout  wire           io_ac_sda,
+    //------------------------------------------//---------------------------------------
+    // iCESugar PMOD-USBHOST in JC              // Descriptions
+    //------------------------------------------//---------------------------------------
+    inout  wire           io_usb1_dp,           // JC2: top socket D+
+    inout  wire           io_usb1_dn,           // JC8: top socket D-
+    inout  wire           io_usb2_dp,           // JC1: bottom socket D+
+    inout  wire           io_usb2_dn            // JC7: bottom socket D-
 );
 
     localparam int BLINK_FRAMES = 30;           // LD0 half period, in frames
@@ -136,22 +145,46 @@ module snes_zedboard_top
         r_pad_s <= {r_pad_s[0], {i_btn, i_sw}};
     end
 
+    // USB controllers (zedboard_usb_pad), pressed = 1:
+    // Start Select R L X Y A B Right Left Down Up
+    wire  [11:0]          w_p1, w_p2;
+    wire  [1:0]           w_usb_present;
+    wire                  w_two;
+
+    zedboard_usb_pad u_usb_pad (
+        .i_clk_100      ( i_clk_100         ),
+        .i_clk          ( w_clk             ),
+        .io_usb1_dp     ( io_usb1_dp        ),
+        .io_usb1_dn     ( io_usb1_dn        ),
+        .io_usb2_dp     ( io_usb2_dp        ),
+        .io_usb2_dn     ( io_usb2_dn        ),
+        .o_pad1         (                   ),
+        .o_pad2         (                   ),
+        .o_present      ( w_usb_present     ),
+        .o_p1           ( w_p1              ),
+        .o_p2           ( w_p2              ),
+        .o_two          ( w_two             ));
+
     // Pad bit order (first out first): B Y Select Start Up Down Left Right A X L R
+    function automatic logic [11:0] pad_order(input logic [11:0] p);    // From the USB pad's
+        return {p[4], p[6], p[10], p[11], p[0], p[1], p[2], p[3], p[5], p[7], p[8], p[9]};
+    endfunction
     wire  [3:0]           w_dir = r_pad_s[1][11:8];     // {U, D, L, R}
     wire  [7:0]           w_sw  = r_pad_s[1][7:0];
     wire                  w_vol_mode = w_sw[5];        // BTNU / BTND are the volume
-    wire  [11:0]          w_held = { w_sw[1], 1'b0,    w_sw[6], w_sw[7],    // Y: never
+    wire  [11:0]          w_held = { w_sw[1], 1'b0,    w_sw[6], w_sw[7],    // Y: USB only
                                      w_dir[3] && !w_vol_mode, w_dir[2] && !w_vol_mode,
                                      w_dir[1], w_dir[0],
-                                     w_sw[0], w_sw[2], w_sw[4], w_sw[3] };
+                                     w_sw[0], w_sw[2], w_sw[4], w_sw[3] } | pad_order(w_p1);
+    wire  [11:0]          w_held2 = pad_order(w_p2);
 
     //-----------------------------------------------------------------------------------
-    // Pad 1: latch high loads the buttons; each rising pin clock shifts the next out.
+    // The pads: latch high loads the buttons; each rising pin clock shifts the next out.
     // Data is low for a held button; the four ID bits read high, then low after 16.
     //-----------------------------------------------------------------------------------
     wire                  w_joy_latch, w_joy_clk1, w_joy_clk2;
-    logic [15:0]          r_pad_sr;
-    logic                 r_joy_clk1_q;
+    logic [15:0]          r_pad_sr, r_pad2_sr;
+    logic                 r_joy_clk1_q, r_joy_clk2_q;
 
     always_ff @(posedge w_clk) begin
         r_joy_clk1_q <= w_joy_clk1;
@@ -161,6 +194,14 @@ module snes_zedboard_top
             r_pad_sr <= {~w_held, 4'b1111};
         end else if (w_joy_clk1 && !r_joy_clk1_q) begin
             r_pad_sr <= {r_pad_sr[14:0], 1'b0};
+        end
+        r_joy_clk2_q <= w_joy_clk2;
+        if (!w_rst_n || !w_two) begin                   // No pad 2: the line stays high
+            r_pad2_sr <= '1;
+        end else if (w_joy_latch) begin
+            r_pad2_sr <= {~w_held2, 4'b1111};
+        end else if (w_joy_clk2 && !r_joy_clk2_q) begin
+            r_pad2_sr <= {r_pad2_sr[14:0], 1'b0};
         end
     end
 
@@ -262,7 +303,7 @@ module snes_zedboard_top
         .o_joy_clk1         ( w_joy_clk1        ), // [O][1]
         .o_joy_clk2         ( w_joy_clk2        ), // [O][1]
         .i_joy_d1_n         ( r_pad_sr[15]      ), // [I][1]   Pad 1 (model)
-        .i_joy_d2_n         ( 1'b1              ), // [I][1]   Pad 2: nothing pressed
+        .i_joy_d2_n         ( r_pad2_sr[15]     ), // [I][1]   Pad 2 (model)
         .o_frame            ( w_frame           ), // [O][1]
         .o_overrun          ( w_overrun         ), // [O][1]
         .o_loading          ( w_loading         ), // [O][1]

@@ -24,6 +24,9 @@
 //      Volume (zedboard_volume; not with the six-button pad): with SW5 up, BTNU / BTND step
 //      it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of
 //      the pad's Up and Down, and the LEDs show the level as a bar.
+//      USB controller (zedboard_usb_pad, the PMOD-USBHOST in JC, either socket), beside the
+//      buttons and switches: A is I, B II, Start Run, Select Select, Y X L R are III to VI;
+//      LD6 a controller is ready.
 //      Not connected yet: the PmodSD loader.
 //  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
@@ -56,7 +59,14 @@ module tg16_zedboard_top
     output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
     output wire           o_ac_adr1,
     inout  wire           io_ac_scl,
-    inout  wire           io_ac_sda
+    inout  wire           io_ac_sda,
+    //------------------------------------------//---------------------------------------
+    // iCESugar PMOD-USBHOST in JC              // Descriptions
+    //------------------------------------------//---------------------------------------
+    inout  wire           io_usb1_dp,           // JC2: top socket D+
+    inout  wire           io_usb1_dn,           // JC8: top socket D-
+    inout  wire           io_usb2_dp,           // JC1: bottom socket D+
+    inout  wire           io_usb2_dn            // JC7: bottom socket D-
 );
 
     localparam int BLINK_FRAMES = 30;
@@ -102,15 +112,41 @@ module tg16_zedboard_top
 
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
+    // USB controllers (zedboard_usb_pad), pressed = 1:
+    // Start Select R L X Y A B Right Left Down Up
+    wire  [11:0]          w_p1, w_p2;
+    wire  [1:0]           w_usb_present;
+    wire                  w_two;
+
+    zedboard_usb_pad u_usb_pad (
+        .i_clk_100      ( i_clk_100         ),
+        .i_clk          ( w_clk             ),
+        .io_usb1_dp     ( io_usb1_dp        ),
+        .io_usb1_dn     ( io_usb1_dn        ),
+        .io_usb2_dp     ( io_usb2_dp        ),
+        .io_usb2_dn     ( io_usb2_dn        ),
+        .o_pad1         (                   ),
+        .o_pad2         (                   ),
+        .o_present      ( w_usb_present     ),
+        .o_p1           ( w_p1              ),
+        .o_p2           ( w_p2              ),
+        .o_two          ( w_two             ));
+
     // tg16 i_pad, pressed = 1: Run Select II I Left Down Right Up
     logic                 r_six;                      // BTNU held as the reset ended
     always_ff @(posedge w_clk)
         if (!w_rst_n) r_six <= w_dir[3];
     // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
     wire                  w_vol_mode = w_sw[5] && !r_six;
-    wire  [7:0]           w_pad = {w_sw[7], w_sw[6], w_sw[1], w_sw[0],
-                                   w_dir[1], w_dir[2] && !w_vol_mode, w_dir[0], w_dir[3] && !w_vol_mode};
-    wire  [3:0]           w_pad6 = w_sw[5:2];         // VI V IV III
+    wire  [11:0]          w_usb = w_p1 | w_p2;        // One pad port: either controller plays
+    wire  [7:0]           w_pad = {w_sw[7] || w_usb[11], w_sw[6] || w_usb[10],
+                                   w_sw[1] || w_usb[4],  w_sw[0] || w_usb[5],
+                                   w_dir[1] || w_usb[2],
+                                   (w_dir[2] && !w_vol_mode) || w_usb[1],
+                                   w_dir[0] || w_usb[3],
+                                   (w_dir[3] && !w_vol_mode) || w_usb[0]};
+    wire  [3:0]           w_pad6 = w_sw[5:2] |        // VI R, V L, IV X, III Y
+                                   {w_usb[9], w_usb[8], w_usb[7], w_usb[6]};
 
     //-----------------------------------------------------------------------------------
     // The console
@@ -229,7 +265,7 @@ module tg16_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_vol_mode) o_led <= w_vol_bar;
-        else o_led <= {w_locked, 2'd0, r_six, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
+        else o_led <= {w_locked, |w_usb_present, 1'b0, r_six, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
     end
 
 endmodule

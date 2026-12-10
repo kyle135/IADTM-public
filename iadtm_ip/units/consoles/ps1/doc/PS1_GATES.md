@@ -27,7 +27,7 @@ each gate are from when the gate closed, on aoR3000.
 | [4](#gate-4) | GTE (COP2) bit-exact | Open: needs a GTE conformance ROM |
 | [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing, the BIOS logo |
 | [6](#gate-6) | First sound out | Open: the BIOS startup chime |
-| [7](#gate-7) | Controller I/O | Not started |
+| [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | [8](#gate-8) | CD-ROM via SD card | Not started |
 | [9](#gate-9) | DMA controller | Done (no CD data until Gate 8) |
 | [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | Not started |
@@ -233,7 +233,8 @@ instantiates `ps1_spu` and `ps1_cdrom` as the top level does.
 `sw/cpu/peripherals.S` makes the writes a BIOS makes early on to the GPU and the
 controller ports (GP1 reset and display off, JOY_CTRL and SIO1 resets), then loads
 every access size from the first and last register of each window through kseg1,
-kuseg and kseg0, from registers preset to all ones, and checks each reads 0. On the
+kuseg and kseg0, from registers preset to all ones, and checks each reads 0 (since Gate 7, the
+`JOY_*` registers' own values). On the
 stubs as they were before BUG-047, the system bench stalled at its first GPU store
 (12 instructions in, 2,000,000 cycles). The trace benches force the interrupt
 controller's source lines, so they cannot see the peripherals' interrupt outputs;
@@ -637,13 +638,19 @@ moves the buffer; every audio sample is compared. Its interrupt checks cover:
 
 Goal: a real or emulated digital pad enumerates through `ps1_io`.
 
-- [ ] The SIO0 transfer protocol (attention, 8-bit shift, ack handshake)
+- [x] The SIO0 transfer protocol (attention, 8-bit shift, ack handshake)
       matches spec timing.
 - [ ] The BIOS controller-scan routine reports the expected digital-pad ID.
 - [ ] Memory-card presence/absence is reported correctly (card emulation
       itself can land in a later gate).
 
-Modules: `ps1_io`.
+Modules: `ps1_io`, `ps1_digital_pad`.
+
+`make io_smoke` (592 checks) runs `hvl/ps1_io_tb.sv`: both ports scanned as a game does it, with
+every button alone and at random, the clock's timing, `/ACK`, an empty port, the memory card's
+address, the FIFO, the interrupts and the reset bit. `sw/cpu/peripherals.S` checks the registers
+from the CPU, with no byte sent. The ZedBoard demo reads two pads through the whole console in
+simulation. No BIOS image has run on the core, so its scan routine is untested.
 
 <a id="gate-8"></a>
 

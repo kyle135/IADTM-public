@@ -5,7 +5,7 @@
 #   make demo       the demo program (sw/ps1_zed_demo.S) as build/ps1_zed_demo.bin
 #   make sim        Verilator: the whole top with a modelled DDR (random latency); one VGA
 #                   frame to build/sim/frame.ppm (and .png), the SPU's samples to
-#                   build/sim/audio.wav
+#                   build/sim/audio.wav. SIM_ARGS adds plusargs, as +PAD1=010
 #   make bit        synthesis, place and route, bitstream (timing must be met)
 #   make program    ps7_init (the DDR), the demo into the DDR as the BIOS, the bitstream,
 #                   over the J17 USB-JTAG port (xsdb, ../tcl/ps7_program.tcl)
@@ -43,6 +43,8 @@ SOURCES := \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv \
+	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
+	$(ZED_ROOT)/hdl/zedboard_usb_pad.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_clk.sv \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_top.sv
@@ -77,7 +79,7 @@ sim: demo
 		$(SIM_SOURCES) > $(SIM_DIR)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(SIM_DIR)/build.log; exit 1; }
 	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_HEX=$(DEMO).hex \
-		+FRAME=frame.ppm +AUDIO=audio.txt | tee sim.log
+		+FRAME=frame.ppm +AUDIO=audio.txt $(SIM_ARGS) | tee sim.log
 	@grep -q '^PASS' $(SIM_DIR)/sim.log
 	python3 -c 'import sys, wave, struct; \
 		s = [tuple(map(int, l.split())) for l in open(sys.argv[1])]; \

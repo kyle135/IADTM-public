@@ -17,6 +17,8 @@ module zedboard_usb_pad_tb;
     logic at1 = 0, at2 = 0;
     wire  [11:0] pad1, pad2;
     wire  [1:0]  present;
+    wire  [11:0] pp1, pp2;                      // By player
+    wire         two;
     assign (highz1, weak0) p1 = 1'b0;           // Pad pull-downs
     assign (highz1, weak0) n1 = 1'b0;
     assign (highz1, weak0) p2 = 1'b0;
@@ -24,7 +26,8 @@ module zedboard_usb_pad_tb;
 
     zedboard_usb_pad #(.MS_CYCLES(MS), .CONNECT_MS(2), .RESET_MS(2), .RECOVER_MS(2), .POLL_MAX_MS(2)) dut (
         .i_clk_100(clk48), .i_clk(clk), .io_usb1_dp(p1), .io_usb1_dn(n1),
-        .io_usb2_dp(p2), .io_usb2_dn(n2), .o_pad1(pad1), .o_pad2(pad2), .o_present(present));
+        .io_usb2_dp(p2), .io_usb2_dn(n2), .o_pad1(pad1), .o_pad2(pad2), .o_present(present),
+        .o_p1(pp1), .o_p2(pp2), .o_two(two));
     usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev1 (.i_attach(at1), .dp(p1), .dn(n1));
     usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev2 (.i_attach(at2), .dp(p2), .dn(n2));
 
@@ -63,12 +66,18 @@ module zedboard_usb_pad_tb;
         check(pad1 == 0, "released");
         dev2.queue_report(rpt(8'h00, 8'hFF, 8'h6F, 8'h00)); ms(8);
         check(pad2 == 12'b0000_0011_0110 && pad1 == 0, $sformatf("bottom: Left Down A B (%b)", pad2));
+        check(two && pp1 == 0 && pp2 == pad2, "two pads: the bottom one is player 2");
         dev2.queue_report(64'h0000_0000_0005_0000); ms(8);
         check(pad2 == 12'b0000_0011_0110, "a keyboard's report is ignored");
         dev1.queue_report(r[5]); ms(8);
         at2 = 0; ms(2);
         check(present == 2'b01 && pad2 == 0, $sformatf("bottom unplugged: released (%b %b)", present, pad2));
         check(pad1 == 12'(1 << 5), "top pad still holds A");
+        check(!two && pp1 == pad1 && pp2 == 0, "top pad alone is player 1");
+        at1 = 0; at2 = 1;
+        for (int t = 0; t < 60 && present != 2'b10; t++) ms(1);
+        ms(4); dev2.queue_report(r[11]); ms(8);
+        check(!two && pp1 == 12'(1 << 11) && pp2 == 0, $sformatf("bottom pad alone is player 1 (%b %b)", present, pp1));
         $display("zedboard_usb_pad_tb: %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count == 0) $display("SIMULATION PASS"); else $display("SIMULATION FAIL");
         $finish;

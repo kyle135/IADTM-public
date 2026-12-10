@@ -52,7 +52,7 @@ ps1
 ├── ps1_spu                    24 voices, reverb, capture
 │   └── ps1_spu_ram            512 KB sound RAM       (or outside, EXT_MEM)
 ├── ps1_cdrom                  CD-ROM registers (no commands yet)
-└── ps1_io                     controller ports (stub)
+└── ps1_io                     controller ports (SIO1 a stub)
 ```
 
 `ps1_ddr` sits outside `ps1` on a board that keeps the memories in DDR (section 12).
@@ -215,8 +215,20 @@ Every peripheral acknowledges each access a cycle later (the same registered
 acknowledgement as `ps1_ram`), and outputs not yet modeled hold inactive levels:
 interrupts, DMA requests, video and audio low; the controller ports' command, clock
 and attention lines and SIO1's transmit line high (idle); the SD card deselected with
-its clock low. `ps1_io` (`0x1F801040`-`0x1F80105F`) is a stub until Gate 7: it reads 0
-and drops writes.
+its clock low.
+
+**The controller ports** (`ps1_io`, `JOY_*` at `0x1F801040`-`0x1F80104F`) are the PS1's SIO0.
+A byte written to `JOY_DATA` goes out LSB first at `JOY_BAUD` x factor clocks a bit (0088h =
+250 kHz). Command data changes at the falling clock edge, and the answer is taken at the rising
+one. Received bytes go to an 8-byte FIFO. `JOY_CTRL` selects port 1 or 2 (attention low), and
+enables the interrupts: transmit, receive after 1-8 bytes, and `/ACK`. Not modeled: character
+lengths other than 8, parity and an inverted clock. SIO1 (`0x1F801050`-`0x1F80105F`) is still a
+stub that reads 0 and drops writes.
+
+`ps1_digital_pad` is the other end: a digital pad (ID 5A41h) for a port, with its buttons given
+as a vector. It answers `01 42 00 00 00` with `FF 41 5A` and the two button bytes (0 = pressed),
+and pulls `/ACK` low 7 us after every byte but the last, for 3 us. It ignores any other first byte
+(81h addresses the memory card, which is not modeled).
 
 `ps1_cpu` issues word-aligned addresses with byte enables, so `ps1_spu`, `ps1_cdrom`
 and `ps1_io` take the word address, the byte enables and the whole data bus and pick
@@ -754,7 +766,7 @@ the picture and plays the tune.
 
 - **The CD-ROM** has only the registers that need no commands (Gate 8): no drive, no SD card
   reading, no sector data for DMA channel 3.
-- **The controller ports** (`ps1_io`) are a stub that acknowledges and reads 0 (Gate 7).
+- **Memory cards** and **SIO1**: nothing answers the card's address, and SIO1 is a stub (Gate 7).
 - **COP0** lacks the R3000A debug registers (r3, r5-r7, r9, r11).
 - **A BIOS image** cannot be stored in the repository, so the core has not booted one
   (Gate 2); booting one also needs the status registers a BIOS polls.

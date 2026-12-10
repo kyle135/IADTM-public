@@ -7,14 +7,14 @@ arpeggio with reverb on two SPU voices through the ADAU1761 codec.
 
 | Field | Value |
 | --- | --- |
-| Status | **Built and timed on the `mips32_1` CPU (rev 1.5, 2026-12-08); not yet run on the board.** `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
+| Status | **Built and timed with USB controllers in the controller ports (rev 1.6); Hardware Verified 2026-12-09 with one controller: the demo shows every button.** `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 29,691 LUTs (56%), 20,038 flip-flops, 135 / 140 block RAM tiles (VRAM 128), 133 DSPs |
-| Timing | PS1 clock: setup slack 1.335 ns, hold 0.046 ns at 33.854 MHz (Fmax 35.5 MHz). VGA and codec clocks: 22.3 ns and 37.1 ns of setup slack |
+| Resources | 31,353 LUTs (59%), 21,298 flip-flops, 135 / 140 block RAM tiles (VRAM 128), 135 DSPs |
+| Timing | PS1 clock: setup slack 0.929 ns, hold 0.032 ns at 33.854 MHz (Fmax 35.0 MHz). VGA, codec and USB (48 MHz) clocks: 25.3 ns, 36.7 ns and 10.9 ns of setup slack |
 
 ## Build and run
 
@@ -37,7 +37,8 @@ random handshake delays, preloaded with the demo as `ps7_program.tcl` would. The
 the display comes on (`+FRAMES=n` on the simulator's command line saves n frames from there, the later ones to
 `frame.ppm.1`, `.2`, ...). It collects 6,000 samples as the codec clock takes them, and at least a tenth must be non-silent. A
 modelled codec acknowledges every I2C byte, and the codec setup must have finished by the end. It fails on an AXI
-error, an SPU frame overrun or a VGA line of the wrong length.
+error, an SPU frame overrun or a VGA line of the wrong length. `make sim SIM_ARGS="+PAD1=818 +PAD2=0A0"` plugs in two
+controllers with those buttons held; in every run the demo must have read exactly the buttons given, or empty ports.
 
 ## How it works
 
@@ -84,6 +85,12 @@ the top of sound RAM, cleared first, since the DDR holds garbage at power-on). T
 samples peak near -23 dBFS). Each step lights its bar yellow, and each chord colours the background's lower edge. A
 step is 10 vblanks, about a sixth of a second.
 
+The demo reads both controller ports once a frame, the way a game does (bytes 01 42 00 00 00, each after the pad's
+`/ACK`). A pad's buttons show as a row of twelve squares at the top, lit while pressed, in the order they sit on the
+pad: L1, left, up, down, right, Select, Start, Square, Triangle, Cross, Circle, R1. Player 2's row is under player 1's;
+an empty port has none. The D-pad turns the cube that way in place of its own spin, Cross holds it still, and Start puts
+it back to its first position.
+
 ## Board connections
 
 | Board | Use |
@@ -103,6 +110,7 @@ step is 10 vblanks, about a sixth of a second.
 | LD7 | MMCM locked |
 | SW0 | Up: the LEDs show `ps1_ddr`'s debug byte instead (see below) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the level as a bar (over SW0's debug byte) |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): digital pads in the PS1's two controller ports ([`ps1_digital_pad`](../../../../iadtm_ip/units/consoles/ps1/hdl/ps1_digital_pad.sv)). By position: B = Cross, A = Circle, Y = Square, X = Triangle; L = L1, R = R1, Start, Select, the D-pad. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | SW1-SW7, other buttons | Not used |
 
 ## Board test
@@ -116,7 +124,9 @@ step is 10 vblanks, about a sixth of a second.
    (from `make sim`), with no tearing. The lit bar and the background's lower edge change with the tune.
 5. The headphones play a quiet, repeating C, Am, F, G arpeggio over a bass note, about six notes a second, with a
    short room echo.
-6. Press BTNC: the picture blanks for a moment, then the cube and the tune start again from the beginning.
+6. Plug a USB controller into the PMOD-USBHOST in JC. A row of twelve dark squares appears at the top. Each button
+   lights one, the D-pad turns the cube, B (Cross) holds it and Start resets it. Unplug it: the row goes away.
+7. Press BTNC: the picture blanks for a moment, then the cube and the tune start again from the beginning.
 
 What a failure points to:
 
@@ -146,3 +156,4 @@ What a failure points to:
 | 1.3 | 2026-12-06 | `ps1_dma` gains chopping, the CPU running between DMA segments and the slice interrupt mode (the demo still uses no DMA). Rebuilt and timed, `make sim` passes; not yet run on the board |
 | 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; verified on the board |
 | 1.5 | 2026-12-08 | The CPU is `mips32_1` in its R3000A mode (`FEAT-051`) in place of the vendored aoR3000; `ps1_cpu`'s instruction cache now has the PS1's 4 KB shape. Rebuilt and timed (figures above, 5 fewer block RAM tiles); `make sim` passes with the cube's picture and the tune; not yet run on the board |
+| 1.6 | 2026-12-09 | USB controllers (`zedboard_usb_pad`) are digital pads in the two controller ports: `ps1_io` gains its SIO0 registers, and `ps1_digital_pad` is the pad's end. The demo reads them, shows every button and lets the D-pad turn the cube; the bench can plug pads in (`+PAD1=`, `+PAD2=`). Built and timed (figures above), `make sim` passes; one controller verified on the board |

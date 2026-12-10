@@ -171,7 +171,8 @@ module tg16_duo_zedboard_top
         .io_usb2_dn ( io_usb2_dn        ),
         .o_pad1     ( w_usb1            ),
         .o_pad2     ( w_usb2            ),
-        .o_present  ( w_usb_present     ));
+        .o_present  ( w_usb_present     ),
+        .o_p1 ( ), .o_p2 ( ), .o_two ( ));    // One pad port: either controller plays
 `endif
 
     wire  [7:0]           w_pad = w_rem[7:0] |

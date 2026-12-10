@@ -21,6 +21,10 @@
 //      A report that is not 8 bytes or lacks the 1111 is ignored (another kind of device).
 //      Unplugging releases every button.
 //
+//      o_p1 and o_p2 are the same pads by player, for a console with two ports: a single
+//      controller is player 1 in either socket; with two, the top socket is player 1 and
+//      the bottom one player 2.
+//
 //  Date:        2026-12-09
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -51,7 +55,10 @@ module zedboard_usb_pad
     // {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}
     output wire  [11:0]   o_pad1,               // Top socket
     output wire  [11:0]   o_pad2,               // Bottom socket
-    output wire  [1:0]    o_present             // A controller is set up, per socket
+    output wire  [1:0]    o_present,            // A controller is set up, per socket
+    output wire  [11:0]   o_p1,                 // Player 1's buttons
+    output wire  [11:0]   o_p2,                 // Player 2's: 0 unless o_two
+    output wire           o_two                 // Two controllers
 );
 
     //-----------------------------------------------------------------------------------
@@ -94,8 +101,8 @@ module zedboard_usb_pad
     wire  [1:0]           w_dp_o, w_dn_o, w_oe, w_dp_i, w_dn_i, w_cfg, w_hid, w_valid;
     wire  [63:0]          w_rpt     [0:1];
     wire  [6:0]           w_rpt_len [0:1];
-    logic [1:0][11:0]     r_btn;                // Buttons, 48 MHz domain
-    logic [1:0]           r_ready;              // Set up, with a HID endpoint
+    logic [1:0][11:0]     r_btn = '0;              // Buttons, 48 MHz domain
+    logic [1:0]           r_ready = '0;            // Set up, with a HID endpoint
 
     assign io_usb1_dp = w_oe[0] ? w_dp_o[0] : 1'bz;
     assign io_usb1_dn = w_oe[0] ? w_dn_o[0] : 1'bz;
@@ -166,6 +173,9 @@ module zedboard_usb_pad
     end : TO_CONSOLE
 
     assign {o_present, o_pad2, o_pad1} = r_sync;
+    assign o_two = &o_present;
+    assign o_p1  = o_present[0] ? o_pad1 : o_pad2;
+    assign o_p2  = o_two ? o_pad2 : 12'd0;
 
 endmodule : zedboard_usb_pad
 `default_nettype wire

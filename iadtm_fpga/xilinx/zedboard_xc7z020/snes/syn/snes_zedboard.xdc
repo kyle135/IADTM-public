@@ -75,3 +75,16 @@ set_false_path -from [get_ports { io_ac_scl io_ac_sda }]
 
 set_false_path -from [get_ports { i_btn_c i_btn[*] i_sw[*] i_sd_miso }]
 set_false_path -to   [get_ports { o_led[*] o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_vga_vs o_sd_cs o_sd_mosi o_sd_sclk }]
+
+## iCESugar PMOD-USBHOST in JC (bank 13, 3.3 V): pins measured on the board 2026-12-09
+## (iadtm_ip/units/peripheral/pmod/iCESugar_usbhost). The pads' pull-downs are the host's.
+set_property -dict { PACKAGE_PIN AB6  IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb1_dp }] ; # JC2
+set_property -dict { PACKAGE_PIN T6   IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb1_dn }] ; # JC8
+set_property -dict { PACKAGE_PIN AB7  IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb2_dp }] ; # JC1
+set_property -dict { PACKAGE_PIN R6   IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb2_dn }] ; # JC7
+
+## USB is oversampled (a synchroniser on each pad), and the buttons cross from the 48 MHz
+## USB clock to the master clock through two flops a bit (zedboard_usb_pad)
+set_false_path -from [get_ports { io_usb* }]
+set_false_path -to   [get_ports { io_usb* }]
+set_false_path -to   [get_cells -hierarchical -filter { NAME =~ *u_usb_pad/r_meta_reg* }]

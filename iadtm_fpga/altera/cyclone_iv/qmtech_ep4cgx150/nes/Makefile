@@ -185,6 +185,20 @@ nes_joypad_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/nes_joypad_tb.sv
 	./obj_dir/Vnes_joypad_tb
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_joypad_map_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_oam_dma.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper1.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_joypad_map_tb.sv
+	./obj_dir/Vnes_joypad_map_tb
 
 nes_level_c:
 	$(MAKE) nes_level_b

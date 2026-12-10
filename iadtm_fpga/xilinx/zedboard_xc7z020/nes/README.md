@@ -7,14 +7,14 @@ codec to the headphone and line-out jacks, and the buttons and switches act as p
 
 | Field | Value |
 | --- | --- |
-| Status | **Built, not yet tested on the board** (2026-12-05): `Castlevania III - Dracula's Curse` (MMC5) runs in simulation through the whole top (`make sim`), the intro's castle scene on the VGA scanout |
+| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/nes_zedboard_top.sv`](hdl/nes_zedboard_top.sv) |
 | Constraints | [`syn/nes_zedboard.xdc`](syn/nes_zedboard.xdc) |
 | Clocks | 50 MHz from the MMCM (VCO 1000 MHz); the core's 25 MHz system clock (divide by 2) and its CPU clock (one cycle per three PPU dots) |
-| Resources (256 KB PRG, 128 KB CHR) | 16,897 LUTs (32%), 136 / 140 block RAM tiles (97%), no DSPs |
-| Timing | Met: worst setup slack 10.4 ns (CPU to system clock), hold 0.067 ns; system clock 40 ns (Fmax 36 MHz), CPU clock modelled at 13 system clocks |
+| Resources (256 KB PRG, 128 KB CHR) | 18,482 LUTs (35%), 136 / 140 block RAM tiles (97%), 1 DSP (2026-12-09 build, with the volume and the USB controllers) |
+| Timing | Met: worst setup slack 0.08 ns (CPU clock to system clock, half a system clock apart), hold 0.062 ns; system clock 40 ns, CPU clock modelled at 13 system clocks, rising on the system clock's falling edge |
 
 ## Build and run
 
@@ -53,6 +53,7 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 | SW0 / SW1 (up = pressed) | Pad A / B |
 | SW6 / SW7 (up = pressed) | Pad Select / Start |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: A or X = A, B or Y = B, Select, Start, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | SW2-SW4 | Not used (until 2026-12-08 SW3-SW2 were the volume) |
 | BTNC | Reset |
 | LD0 | Blinks every 30 NES frames (about once a second) |
@@ -62,7 +63,7 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 
 The codec's MCLK is the 25 MHz clock (512 x fs, no codec PLL), so fs = 48.83 kHz. Its headphone and line outputs are
 fixed at 0 dB; the level is set in the FPGA (SW5 and BTNU / BTND, above). Not modelled: the MMC5's own sound
-channels (Castlevania III US does not use them) and player 2.
+channels (Castlevania III US does not use them).
 
 ## Board test
 
@@ -76,4 +77,5 @@ With `Castlevania III - Dracula's Curse`, built with `make bit NES_ROM=<path to 
    appears in a frame. Music plays in both ears; with SW5 up, BTNU raises it and BTND lowers it (3 dB a press, the LEDs a bar).
 5. SW7 up, then down (Start): the title / game-start screens.
 6. In play: the D-pad buttons move Trevor; SW0 up, then down (A): he jumps; SW1 (B): he attacks.
-7. BTNC: back to the intro.
+7. Plug a USB controller into the PMOD-USBHOST in JC: LD6 comes on, and the controller plays Trevor.
+8. BTNC: back to the intro.

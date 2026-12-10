@@ -16,8 +16,8 @@
 //      timing, unless a word store to the port at 0x1F802108 with bit 3 set takes
 //      their inputs over: hblank (bit 0), vblank (bit 1) and the dot clock (bit 2),
 //      from the second edge after the store's acknowledgement. ps1_gpu, ps1_spu and
-//      ps1_cdrom answer their windows as on the top level; the controller I/O window
-//      reads 0 and drops writes, as the top level's stub does (BUG-047).
+//      ps1_cdrom answer their windows as on the top level, and so does ps1_io, with
+//      nothing plugged into its ports.
 //      ps1_cpu_trace_monitor writes the event trace that sw/tools/ps1_mips_ref.py
 //      checks; ps1_trace_tb runs the same programs on the ps1 top level.
 //
@@ -65,6 +65,10 @@ module ps1_cpu_trace_tb;
     logic        cdrom_sel;
     logic [31:0] cdrom_rdat;
     logic        cdrom_ack;
+    logic        io_sel;
+    logic [31:0] io_rdat;
+    logic        io_ack;
+    logic        io_irq;
     logic [ 4:0] cop2_reg_adr;
     logic        cop2_cn;
     logic        cop2_wr;
@@ -134,7 +138,7 @@ module ps1_cpu_trace_tb;
         .i_re             ( bus_re         ),
         .o_rdat           ( irq_rdat       ),
         .o_ack            ( irq_ack        ),
-        .i_irq_src        ( irq_src | {1'b0, spu_irq, 2'd0, timer_irq, 2'd0, gpu_irq, gpu_vblank} ),
+        .i_irq_src        ( irq_src | {1'b0, spu_irq, 1'b0, io_irq, timer_irq, 2'd0, gpu_irq, gpu_vblank} ),
         .o_irq            ( irq            )
     );
 
@@ -242,6 +246,33 @@ module ps1_cpu_trace_tb;
         .o_irq            (                )
     );
 
+    ps1_io u_io (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_sel            ( io_sel         ),
+        .i_adr            ( bus_adr[4:2]   ),
+        .i_wdat           ( bus_wdat       ),
+        .i_byte_en        ( bus_byte_en    ),
+        .i_we             ( bus_we         ),
+        .i_re             ( bus_re         ),
+        .o_rdat           ( io_rdat        ),
+        .o_ack            ( io_ack         ),
+        .o_ctl1_cmd       (                ),
+        .i_ctl1_dat       ( 1'b1           ),
+        .o_ctl1_att_n     (                ),
+        .o_ctl1_clk       (                ),
+        .i_ctl1_ack_n     ( 1'b1           ),
+        .o_ctl2_cmd       (                ),
+        .i_ctl2_dat       ( 1'b1           ),
+        .o_ctl2_att_n     (                ),
+        .o_ctl2_clk       (                ),
+        .i_ctl2_ack_n     ( 1'b1           ),
+        .o_sio1_tx        (                ),
+        .i_sio1_rx        ( 1'b1           ),
+        .o_irq_pad        ( io_irq         ),
+        .o_irq_sio1       (                )
+    );
+
     ps1_cpu_trace_monitor u_monitor (
         .i_clk             ( clk                                              ),
         .i_rst_n           ( rst_n                                            ),
@@ -280,11 +311,6 @@ module ps1_cpu_trace_tb;
         return (adr >= 32'h1FC0_0000) && (adr < 32'h1FC8_0000);
     endfunction
 
-    // ps1.sv's controller I/O stub window
-    function automatic logic is_peripheral(input logic [31:0] adr);
-        return adr >= 32'h1F80_1040 && adr <= 32'h1F80_105F;
-    endfunction
-
     //-----------------------------------------------------------------------------------
     // Memory slave: the adapter holds a request for at least two cycles and samples the
     // acknowledgement from its second cycle on, so ack after 1 + request_wait cycles.
@@ -294,6 +320,7 @@ module ps1_cpu_trace_tb;
         timer_sel = (bus_adr >= 32'h1F80_1100) && (bus_adr <= 32'h1F80_112F);
         spu_sel   = (bus_adr >= 32'h1F80_1C00) && (bus_adr <= 32'h1F80_1FFF);
         cdrom_sel = (bus_adr >= 32'h1F80_1800) && (bus_adr <= 32'h1F80_1803);
+        io_sel    = (bus_adr >= 32'h1F80_1040) && (bus_adr <= 32'h1F80_105F);
         gpu_sel   = (bus_adr == 32'h1F80_1810) || (bus_adr == 32'h1F80_1814);
         if (irq_sel) begin
             bus_rdat = irq_rdat;
@@ -303,14 +330,14 @@ module ps1_cpu_trace_tb;
             bus_rdat = spu_rdat;
         end else if (cdrom_sel) begin
             bus_rdat = cdrom_rdat;
+        end else if (io_sel) begin
+            bus_rdat = io_rdat;
         end else if (gpu_sel) begin
             bus_rdat = gpu_rdat;
         end else if (is_bios(bus_adr)) begin
             bus_rdat = bios[bus_adr[18:2]];
         end else if (is_ram(bus_adr)) begin
             bus_rdat = ram[bus_adr[20:2]];
-        end else if (is_peripheral(bus_adr)) begin
-            bus_rdat = 32'd0;
         end else begin
             bus_rdat = 32'hDEAD_BEEF;
         end
@@ -318,6 +345,7 @@ module ps1_cpu_trace_tb;
                 : timer_sel ? timer_ack
                 : spu_sel   ? spu_ack
                 : cdrom_sel ? cdrom_ack
+                : io_sel    ? io_ack
                 : gpu_sel   ? gpu_ack
                             : (bus_we || bus_re) && request_active && (request_cycles >= 1 + request_wait);
     end

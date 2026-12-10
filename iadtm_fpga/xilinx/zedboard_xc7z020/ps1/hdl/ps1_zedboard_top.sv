@@ -38,6 +38,9 @@
 //      Volume (zedboard_volume): with SW5 up, BTNU / BTND step it 3 dB up and down
 //      (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the
 //      level as a bar (over everything else).
+//      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC) are digital pads in the
+//      PS1's controller ports (ps1_digital_pad): one is player 1, a second one player 2.
+//      B is Cross, A Circle, Y Square, X Triangle (the same places), L and R are L1 and R1.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -73,7 +76,14 @@ module ps1_zedboard_top
     output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
     output wire           o_ac_adr1,
     inout  wire           io_ac_scl,
-    inout  wire           io_ac_sda
+    inout  wire           io_ac_sda,
+    //------------------------------------------//---------------------------------------
+    // iCESugar PMOD-USBHOST in JC              // Descriptions
+    //------------------------------------------//---------------------------------------
+    inout  wire           io_usb1_dp,           // JC2: top socket D+
+    inout  wire           io_usb1_dn,           // JC8: top socket D-
+    inout  wire           io_usb2_dp,           // JC1: bottom socket D+
+    inout  wire           io_usb2_dn            // JC7: bottom socket D-
 );
 
     localparam int BLINK = 30;                  // vsyncs a blink half-period
@@ -101,6 +111,47 @@ module ps1_zedboard_top
     logic                 r_ddr_ready;
     always_ff @(posedge w_clk) r_ddr_ready <= w_sys_rst_n && (r_ddr_ready || !w_ddr_busy);
     wire                  w_ps1_rst_n = w_sys_rst_n && r_ddr_ready;
+
+    //-----------------------------------------------------------------------------------
+    // USB controllers as digital pads in the controller ports
+    //-----------------------------------------------------------------------------------
+    wire  [11:0]          w_p1, w_p2;           // Start Select R L X Y A B Right Left Down Up
+    wire  [1:0]           w_usb_present;
+    wire                  w_two;
+    wire  [1:0]           w_ctl_cmd, w_ctl_dat, w_ctl_att_n, w_ctl_clk, w_ctl_ack_n;
+
+    zedboard_usb_pad u_usb_pad (
+        .i_clk_100      ( i_clk_100         ),
+        .i_clk          ( w_clk             ),
+        .io_usb1_dp     ( io_usb1_dp        ),
+        .io_usb1_dn     ( io_usb1_dn        ),
+        .io_usb2_dp     ( io_usb2_dp        ),
+        .io_usb2_dn     ( io_usb2_dn        ),
+        .o_pad1         (                   ),
+        .o_pad2         (                   ),
+        .o_present      ( w_usb_present     ),
+        .o_p1           ( w_p1              ),
+        .o_p2           ( w_p2              ),
+        .o_two          ( w_two             ));
+
+    // {Square, Cross, Circle, Triangle, R1, L1, R2, L2, Left, Down, Right, Up, Start, R3, L3, Select}
+    function automatic logic [15:0] pad_order(input logic [11:0] b);
+        return {b[6], b[4], b[5], b[7], b[9], b[8], 2'b00, b[2], b[1], b[3], b[0], b[11], 2'b00, b[10]};
+    endfunction
+
+    ps1_digital_pad u_pad1 (
+        .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
+        .i_present      ( |w_usb_present    ), .i_buttons      ( pad_order(w_p1)   ),
+        .i_att_n        ( w_ctl_att_n[0]    ), .i_sck          ( w_ctl_clk[0]      ),
+        .i_cmd          ( w_ctl_cmd[0]      ), .o_dat          ( w_ctl_dat[0]      ),
+        .o_ack_n        ( w_ctl_ack_n[0]    ));
+
+    ps1_digital_pad u_pad2 (
+        .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
+        .i_present      ( w_two             ), .i_buttons      ( pad_order(w_p2)   ),
+        .i_att_n        ( w_ctl_att_n[1]    ), .i_sck          ( w_ctl_clk[1]      ),
+        .i_cmd          ( w_ctl_cmd[1]      ), .o_dat          ( w_ctl_dat[1]      ),
+        .o_ack_n        ( w_ctl_ack_n[1]    ));
 
     //-----------------------------------------------------------------------------------
     // The PS1
@@ -135,12 +186,12 @@ module ps1_zedboard_top
         .o_sram_we      ( w_sram_we         ), .o_sram_re      ( w_sram_re         ),
         .o_sram_addr    ( w_sram_addr       ), .o_sram_wdat    ( w_sram_wdat       ),
         .i_sram_rdat    ( w_sram_rdat       ), .i_sram_rdy     ( w_sram_rdy        ),
-        .o_ctl1_cmd     (                   ), .i_ctl1_dat     ( 1'b1              ),
-        .o_ctl1_att_n   (                   ), .o_ctl1_clk     (                   ),
-        .i_ctl1_ack_n   ( 1'b1              ),
-        .o_ctl2_cmd     (                   ), .i_ctl2_dat     ( 1'b1              ),
-        .o_ctl2_att_n   (                   ), .o_ctl2_clk     (                   ),
-        .i_ctl2_ack_n   ( 1'b1              ),
+        .o_ctl1_cmd     ( w_ctl_cmd[0]      ), .i_ctl1_dat     ( w_ctl_dat[0]      ),
+        .o_ctl1_att_n   ( w_ctl_att_n[0]    ), .o_ctl1_clk     ( w_ctl_clk[0]      ),
+        .i_ctl1_ack_n   ( w_ctl_ack_n[0]    ),
+        .o_ctl2_cmd     ( w_ctl_cmd[1]      ), .i_ctl2_dat     ( w_ctl_dat[1]      ),
+        .o_ctl2_att_n   ( w_ctl_att_n[1]    ), .o_ctl2_clk     ( w_ctl_clk[1]      ),
+        .i_ctl2_ack_n   ( w_ctl_ack_n[1]    ),
         .o_sio1_tx      (                   ), .i_sio1_rx      ( 1'b1              ),
         .o_sd_sclk      (                   ), .o_sd_mosi      (                   ),
         .i_sd_miso      ( 1'b1              ), .o_sd_cs_n      (                   ),

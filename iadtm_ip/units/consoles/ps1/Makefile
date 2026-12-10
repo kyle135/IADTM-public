@@ -27,6 +27,7 @@ CPU_TB_FILE       := $(PS1_DIRECTORY)/hvl/$(CPU_TB_NAME).sv
 CPU_DUT_FILE      := $(PS1_DIRECTORY)/hdl/ps1_cpu.sv
 MEMORY_TB_NAME    := ps1_memory_tb
 MEMORY_TB_FILE    := $(PS1_DIRECTORY)/hvl/$(MEMORY_TB_NAME).sv
+IO_TB_NAME        := ps1_io_tb
 RAM_FILE          := $(PS1_DIRECTORY)/hdl/ps1_ram.sv
 BIOS_FILE         := $(PS1_DIRECTORY)/hdl/ps1_bios.sv
 
@@ -77,11 +78,11 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: cpu_smoke memory_smoke cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: cpu_smoke memory_smoke io_smoke cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace \
 	top_lint sim clean
 
-sim: top_lint cpu_smoke memory_smoke cpu_trace system_trace ddr_trace
+sim: top_lint cpu_smoke memory_smoke io_smoke cpu_trace system_trace ddr_trace
 
 cpu_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(CPU_TB_NAME) \
@@ -98,13 +99,22 @@ memory_smoke:
 		$(RAM_FILE) $(BIOS_FILE) $(MEMORY_TB_FILE)
 	./obj_dir_$(MEMORY_TB_NAME)/V$(MEMORY_TB_NAME)
 
+# The controller port: ps1_io with a ps1_digital_pad on each port
+io_smoke:
+	$(VERILATOR) --binary --sv --timing --top-module $(IO_TB_NAME) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP \
+		--Mdir obj_dir_$(IO_TB_NAME) -o V$(IO_TB_NAME) \
+		$(PS1_DIRECTORY)/hdl/ps1_io.sv $(PS1_DIRECTORY)/hdl/ps1_digital_pad.sv \
+		$(PS1_DIRECTORY)/hvl/$(IO_TB_NAME).sv
+	./obj_dir_$(IO_TB_NAME)/V$(IO_TB_NAME)
+
 cpu_trace_build:
 	$(VERILATOR) --binary --sv --timing --top-module $(TRACE_TB_NAME) \
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
 		$(addprefix -I,$(VERILOG_INCLUDE)) \
 		--Mdir obj_dir_$(TRACE_TB_NAME) -o V$(TRACE_TB_NAME) \
 		$(VERILOG_HDL_FILES) $(CPU_DUT_FILE) $(PS1_DIRECTORY)/hdl/ps1_irq.sv $(PS1_DIRECTORY)/hdl/ps1_timers.sv \
-		$(PS1_DIRECTORY)/hdl/ps1_spu.sv $(PS1_DIRECTORY)/hdl/ps1_spu_ram.sv $(PS1_DIRECTORY)/hdl/ps1_cdrom.sv $(PS1_DIRECTORY)/hdl/ps1_gpu.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_spu.sv $(PS1_DIRECTORY)/hdl/ps1_spu_ram.sv $(PS1_DIRECTORY)/hdl/ps1_cdrom.sv $(PS1_DIRECTORY)/hdl/ps1_io.sv $(PS1_DIRECTORY)/hdl/ps1_gpu.sv \
 		$(PS1_DIRECTORY)/hdl/ps1_vram.sv $(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv \
 		$(PS1_DIRECTORY)/hdl/ps1_cpu_coprocessor_2.sv \
 		$(TRACE_MONITOR_FILE) $(TRACE_TB_FILE)
@@ -151,6 +161,7 @@ top_lint:
 clean:
 	-rm -rf obj_dir_$(CPU_TB_NAME)
 	-rm -rf obj_dir_$(MEMORY_TB_NAME)
+	-rm -rf obj_dir_$(IO_TB_NAME)
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
 	-rm -rf $(DDR_DIR)

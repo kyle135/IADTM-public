@@ -30,7 +30,8 @@ module nes_zedboard_tb;
         .o_vga_hs ( vga_hs ), .o_vga_vs ( vga_vs ),
         .o_ac_mclk ( ac_mclk ), .o_ac_bclk ( ac_bclk ), .o_ac_lrclk ( ac_lrclk ),
         .o_ac_sdata ( ac_sdata ), .o_ac_adr0 ( ac_adr0 ), .o_ac_adr1 ( ac_adr1 ),
-        .io_ac_scl ( ac_scl ), .io_ac_sda ( ac_sda ));
+        .io_ac_scl ( ac_scl ), .io_ac_sda ( ac_sda ),
+        .io_usb1_dp ( ), .io_usb1_dn ( ), .io_usb2_dp ( ), .io_usb2_dn ( ));   // No controllers
 
     int          frames = 4;
     string       ppm;

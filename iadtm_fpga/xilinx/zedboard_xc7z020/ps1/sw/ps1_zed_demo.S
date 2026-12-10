@@ -27,6 +27,12 @@
 // are counted in vblanks, so the tempo follows the video timing. Each step lights its
 // bar; each chord colours the background's lower edge.
 //
+// The controller ports are read once a frame. A pad's twelve buttons show as a row of
+// squares at the top, lit while pressed, in the order they sit on the pad: L1, left, up,
+// down, right, select, start, square, triangle, cross, circle, R1 (port 2's row is under
+// port 1's; an empty port has none). The D-pad of either turns the cube that way in place
+// of its own spin, Cross holds it still and Start puts it back to its first position.
+//
 // Pitches: SPU pitch = f x 28 x 4096 / fs for the 28-sample block, with the board's
 // fs = 33.854 MHz / 768 = 44,081 Hz (ps1_zedboard_clk; a PS1's is 44,100 Hz). Equal
 // temperament, A4 = 440 Hz.
@@ -50,7 +56,23 @@
 #define LIT     0x0030E0F0          /* GP0 colours are 0xBBGGRR */
 #define TOP     0x00401008          /* the background's upper edge */
 
+// The controller ports
+#define JDATA   0x040
+#define JSTAT   0x044
+#define JMODE   0x048
+#define JCTRL   0x04A
+#define JBAUD   0x04E
+#define JPORT   0x1003              /* TXEN, select port 1, /ACK interrupt; + 2000h: port 2 */
+#define B_START 0x0008              /* a pad's bits, pressed = 1 */
+#define B_UP    0x0010
+#define B_RIGHT 0x0020
+#define B_DOWN  0x0040
+#define B_LEFT  0x0080
+#define B_CROSS 0x4000
+#define TURN    3                   /* steering speed, 1/256 turns a frame */
+
 // Main RAM (kseg1, uncached), and the physical addresses DMA uses
+#define PADS    0xA0006000          /* each port's buttons, or -1: empty */
 #define VERT    0xA0007000          /* SXY[9] at +0, SZ[9] at +48, light[6] at +96 */
 #define OT      0xA0008000          /* 64 entries */
 #define OTN     64
@@ -300,6 +322,17 @@ tex_k:
     // DMA: channels 2 (GPU) and 6 (ordering-table clear) enabled
     //-----------------------------------------------------------------------------------
     PUTW  DPCR, 0x0F654B21
+
+    //-----------------------------------------------------------------------------------
+    // The controller ports: reset, then 8 bits at 250 kHz
+    //-----------------------------------------------------------------------------------
+    PUT   JCTRL, 0x0040
+    PUT   JMODE, 0x000D
+    PUT   JBAUD, 0x0088
+    li    $t1, PADS
+    li    $t0, -1
+    sw    $t0, 0($t1)
+    sw    $t0, 4($t1)
 
     move  $s1, $zero                // the tune's step, 0-15
     move  $s2, $zero                // vblanks into the step
@@ -584,6 +617,54 @@ bar:
     li    $a1, 12
 
     //-----------------------------------------------------------------------------------
+    // Each pad's buttons, also in OT[0]: 12 squares a port
+    //-----------------------------------------------------------------------------------
+    li    $t9, PADS
+    li    $t8, 16                   // y
+row:
+    lw    $t4, 0($t9)
+    nop
+    bltz  $t4, row_next             // nothing in this port
+    nop
+    move  $t5, $zero
+    addiu $t6, $s6, 4
+    li    $t7, 30                   // x
+square:
+    la    $t0, rowbits
+    addu  $t0, $t0, $t5
+    lbu   $t0, 0($t0)
+    nop
+    srlv  $t0, $t4, $t0
+    andi  $t0, $t0, 1
+    li    $t1, DIM
+    beq   $t0, $zero, 1f
+    nop
+    li    $t1, LIT
+1:  lui   $at, 0x6000
+    or    $t1, $t1, $at
+    sw    $t1, 0($t6)
+    sll   $t1, $t8, 16
+    or    $t1, $t1, $t7
+    sw    $t1, 4($t6)
+    li    $t1, XY(16, 10)
+    sw    $t1, 8($t6)
+    addiu $t6, $t6, 12
+    addiu $t7, $t7, 22
+    addiu $t5, $t5, 1
+    slti  $t1, $t5, 12
+    bne   $t1, $zero, square
+    nop
+    move  $a0, $zero
+    jal   link
+    li    $a1, 36
+row_next:
+    addiu $t9, $t9, 4
+    addiu $t8, $t8, 14
+    slti  $t1, $t8, 40
+    bne   $t1, $zero, row
+    nop
+
+    //-----------------------------------------------------------------------------------
     // Draw: the area and offset of the buffer not on show, then the list by DMA
     //-----------------------------------------------------------------------------------
     GPUIDLE
@@ -618,10 +699,112 @@ bar:
     bne   $s5, $t0, 1f
     nop
     move  $s5, $zero
-1:  addiu $s3, $s3, 1
+1:
+    // The pads, then the cube: steered, held, or its own spin
+    li    $a2, PADS
+    jal   readpad
+    li    $a3, JPORT
+    li    $a2, PADS + 4
+    jal   readpad
+    li    $a3, JPORT + 0x2000
+    li    $t9, PADS
+    lw    $t0, 0($t9)
+    lw    $t1, 4($t9)
+    nop
+    bgez  $t0, 1f                   // an empty port presses nothing
+    nop
+    move  $t0, $zero
+1:  bgez  $t1, 2f
+    nop
+    move  $t1, $zero
+2:  or    $t0, $t0, $t1
+    andi  $t1, $t0, B_UP | B_RIGHT | B_DOWN | B_LEFT | B_CROSS
+    bne   $t1, $zero, 1f
+    nop
+    addiu $s3, $s3, 1
     addiu $s4, $s4, 2
-    b     frame
+1:  andi  $t1, $t0, B_UP
+    beq   $t1, $zero, 1f
+    nop
+    addiu $s3, $s3, -TURN
+1:  andi  $t1, $t0, B_DOWN
+    beq   $t1, $zero, 1f
+    nop
+    addiu $s3, $s3, TURN
+1:  andi  $t1, $t0, B_RIGHT
+    beq   $t1, $zero, 1f
+    nop
+    addiu $s4, $s4, -TURN
+1:  andi  $t1, $t0, B_LEFT
+    beq   $t1, $zero, 1f
+    nop
+    addiu $s4, $s4, TURN
+1:  andi  $t1, $t0, B_START
+    beq   $t1, $zero, 1f
+    nop
+    move  $s3, $zero
+    move  $s4, $zero
+1:  b     frame
     addiu $s7, $s7, 1
+
+//---------------------------------------------------------------------------------------
+// Read one controller port ($a3: its JOY_CTRL value) into the word at $a2: the buttons,
+// pressed = 1, or -1 without a digital pad (ID 5A41h). The bytes 01 42 00 00 00 go out,
+// each but the first after the pad's /ACK, which sets JOY_STAT bit 9. The waits are
+// counted, so an empty or odd port costs a fraction of a millisecond. Clobbers $t0-$t5.
+//---------------------------------------------------------------------------------------
+readpad:
+    sh    $a3, JCTRL($s0)           // select the port
+    li    $t0, 16                   // let the pad notice
+1:  addiu $t0, $t0, -1
+    bne   $t0, $zero, 1b
+    nop
+    la    $t5, padcmd
+    move  $t4, $zero                // the last four answers, the newest in the top byte
+    li    $t3, 5                    // bytes to go
+padbyte:
+    ori   $t0, $a3, 0x10
+    sh    $t0, JCTRL($s0)           // clear bit 9
+    lbu   $t0, 0($t5)
+    addiu $t5, $t5, 1
+    sb    $t0, JDATA($s0)
+    li    $t2, 200
+1:  lw    $t0, JSTAT($s0)           // wait for the answer (32 us)
+    addiu $t2, $t2, -1
+    andi  $t0, $t0, 2
+    bne   $t0, $zero, 2f
+    nop
+    bne   $t2, $zero, 1b
+    nop
+2:  lbu   $t0, JDATA($s0)
+    addiu $t3, $t3, -1
+    srl   $t4, $t4, 8
+    sll   $t0, $t0, 24
+    beq   $t3, $zero, padend        // the last byte has no /ACK
+    or    $t4, $t4, $t0
+    li    $t2, 50
+1:  lw    $t0, JSTAT($s0)           // wait for /ACK
+    addiu $t2, $t2, -1
+    andi  $t0, $t0, 0x200
+    bne   $t0, $zero, padbyte
+    nop
+    bne   $t2, $zero, 1b
+    nop
+padnone:
+    li    $t4, -1
+    b     padstore
+    nop
+padend:
+    andi  $t0, $t4, 0xFFFF
+    li    $t1, 0x5A41
+    bne   $t0, $t1, padnone
+    nop
+    srl   $t4, $t4, 16
+    xori  $t4, $t4, 0xFFFF
+padstore:
+    sh    $zero, JCTRL($s0)         // let go of the port
+    jr    $ra
+    sw    $t4, 0($a2)
 
 //---------------------------------------------------------------------------------------
 // Link the packet at $s6 ($a1 words after its tag) into OT[$a0], then step $s6 past it.
@@ -735,6 +918,11 @@ vblank:
     li    $t1, -2                   // a 0 bit acknowledges
     jr    $ra
     sw    $t1, ISTAT($s0)
+
+padcmd:                             // address the pad, read it
+    .byte 0x01, 0x42, 0x00, 0x00, 0x00
+rowbits:                            // the buttons' bits, in the row's order
+    .byte 10, 7, 4, 6, 5, 0, 3, 15, 12, 14, 13, 11
 
     .align 2
 melody:                             // C5 E5 G5 C6, A4 C5 E5 A5, F4 A4 C5 F5, G4 B4 D5 G5

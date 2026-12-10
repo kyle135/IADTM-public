@@ -67,7 +67,7 @@ USB_PAD := $(addprefix $(USBH)/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) 
 ifeq ($(DUO),1)
 SOURCES += $(DUO_BOARD) $(USB_PAD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
 else
-SOURCES += $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
+SOURCES += $(USB_PAD) $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
 endif
 INCLUDES := $(BUILD_DIR)
 

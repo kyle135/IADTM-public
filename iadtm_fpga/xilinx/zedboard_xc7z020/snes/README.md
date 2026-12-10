@@ -9,14 +9,14 @@ built-in 32 KB ROM runs.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-04) for the block-RAM cartridge: the demo, three third-party test ROMs built in, and one loaded from the SD card; picture and every pad button. PS DDR cartridge Hardware Verified 2026-12-06: Super Mario World from the SD card. Sound Hardware Verified 2026-12-06 |
+| Status | **Hardware Verified** (2026-12-04) for the block-RAM cartridge: the demo, three third-party test ROMs built in, and one loaded from the SD card; picture and every pad button. PS DDR cartridge Hardware Verified 2026-12-06: Super Mario World from the SD card. Sound Hardware Verified 2026-12-06. USB controller (2026-12-09): the D-pad moves the demo's square on the board; the other buttons and a second controller not tried |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/snes_zedboard_top.sv`](hdl/snes_zedboard_top.sv), with [`hdl/snes_sd_loader.sv`](hdl/snes_sd_loader.sv), [`hdl/snes_ddr_cart.sv`](hdl/snes_ddr_cart.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/snes_zedboard.xdc`](syn/snes_zedboard.xdc) |
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz) |
-| Resources | 11,149 LUTs (21%), 112 / 140 block RAM tiles (80%), 3 DSPs, the PS7 |
-| Timing | Setup slack 16.5 ns, hold 0.042 ns at 21.477 MHz |
+| Resources | 12,289 LUTs (23%), 112 / 140 block RAM tiles (80%), 5 DSPs, the PS7 (2026-12-09 build, with the USB controllers) |
+| Timing | Setup slack 12.2 ns, hold 0.051 ns |
 
 ## Build and run
 
@@ -100,8 +100,9 @@ The built-in ROM has no SRAM.
 | --- | --- |
 | VGA | Picture: the core's 5 bits per color, top 4 bits used; 512 wide, 31.49 kHz, 60.10 Hz |
 | BTNU / BTND / BTNL / BTNR | Pad 1 Up / Down / Left / Right |
-| SW0, SW1, SW2, SW3, SW4, SW6, SW7 (up = held) | Pad 1 A, B, X, R, L, Select, Start. Y is never pressed until real pads are added (before 2026-12-08, R was SW5 and SW3-SW2 the volume) |
+| SW0, SW1, SW2, SW3, SW4, SW6, SW7 (up = held) | Pad 1 A, B, X, R, L, Select, Start. Y is on the USB controllers only (before 2026-12-08, R was SW5 and SW3-SW2 the volume) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the pad's Up and Down, and the LEDs show the level as a bar |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: every button is the SNES button of the same name, Y included. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | HPH OUT, LINE OUT | Sound: the DSP's 16-bit stereo samples (32 kHz) through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at 41.95 kHz, MCLK the master clock; the codec's outputs at 0 dB |
 | BTNC | Reset: reads the SD card again, then starts the SNES |
 | JA1-JA4 | Digilent PmodSD: CS, MOSI, MISO (pull-up), SCLK |
@@ -113,7 +114,8 @@ The built-in ROM has no SRAM.
 | LD7 | MMCM locked |
 
 Pad 1 is a model of a standard pad's shift register: the latch loads the buttons, each rising pin clock shifts the
-next one out, and the four ID bits read high. Pad 2 reads as nothing pressed.
+next one out, and the four ID bits read high. Pad 2 is the same register with the second USB controller's buttons, or
+nothing pressed.
 
 Not connected: the UART loader (the ZedBoard's USB-UART is on the PS side, so the loader input is held idle), the
 SDRAM (none on the PL side; Vivado removes the SDRAM controller and its 43 MHz clock), and the 1-bit audio streams
@@ -178,4 +180,3 @@ Between them these exercise all twelve pad buttons, Mode 7, HDMA and the auto jo
 
 - A faster SD data clock (the loader runs at 2.68 MHz; 4 MB takes about 13 s), and SRAM saved to the card.
 - Choosing among several ROMs on one card (a FAT file system, or several images).
-- Real pads on Pmod ports (Y has no switch yet).

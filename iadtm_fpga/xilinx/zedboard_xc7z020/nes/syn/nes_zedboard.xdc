@@ -17,7 +17,9 @@ create_generated_clock -name nes_pix -source [get_pins r_pix_div_reg/C] -divide_
 ## (4 or 5 system clocks) every three dots (13 or 14 system clocks). Modelled at its
 ## shortest: high 4, period 13 system clocks (edges 2, 10 and 28 of the system clock's
 ## edges; falling-edge register, so one edge after the rising-edge 1, 9 and 27).
-create_generated_clock -name nes_cpu -source [get_pins u_nes/r_cpu_clk_reg/C] -edges {2 10 28} \
+## The source is the divider's output, not u_nes/r_cpu_clk_reg/C: that pin is inverted, so
+## Vivado counts its edges from the falling one and gives the clock no source latency.
+create_generated_clock -name nes_cpu -source [get_pins u_nes/r_sys_clk_div_reg/Q] -edges {2 10 28} \
     [get_pins u_nes/r_cpu_clk_reg/Q]
 
 ## LEDs LD0-LD7 (bank 33)
@@ -84,3 +86,16 @@ set_property -dict { PACKAGE_PIN AB5  IOSTANDARD LVCMOS33 PULLUP true } [get_por
 ## master clocks apart, so none has an external timing requirement.
 set_false_path -to   [get_ports { o_ac_adr0 o_ac_adr1 o_ac_sdata o_ac_bclk o_ac_lrclk o_ac_mclk io_ac_scl io_ac_sda }]
 set_false_path -from [get_ports { io_ac_scl io_ac_sda }]
+
+## iCESugar PMOD-USBHOST in JC (bank 13, 3.3 V): pins measured on the board 2026-12-09
+## (iadtm_ip/units/peripheral/pmod/iCESugar_usbhost). The pads' pull-downs are the host's.
+set_property -dict { PACKAGE_PIN AB6  IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb1_dp }] ; # JC2
+set_property -dict { PACKAGE_PIN T6   IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb1_dn }] ; # JC8
+set_property -dict { PACKAGE_PIN AB7  IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb2_dp }] ; # JC1
+set_property -dict { PACKAGE_PIN R6   IOSTANDARD LVCMOS33 SLEW SLOW DRIVE 8 PULLDOWN true } [get_ports { io_usb2_dn }] ; # JC7
+
+## USB is oversampled (a synchroniser on each pad), and the buttons cross from the 48 MHz
+## USB clock to the master clock through two flops a bit (zedboard_usb_pad)
+set_false_path -from [get_ports { io_usb* }]
+set_false_path -to   [get_ports { io_usb* }]
+set_false_path -to   [get_cells -hierarchical -filter { NAME =~ *u_usb_pad/r_meta_reg* }]

@@ -142,9 +142,12 @@ Memory map (physical), matching the trace bench:
                          place of the GPU's; bit 3 clear gives them back
   0x1F802104             test-bench interrupt port: bits 10:0 of a word store drive the
                          interrupt controller's source lines
-  0x1F801040-0x1F80105F  peripheral stub (BUG-047) for the controller ports and SIO1:
-                         every access completes, reads return 0 and writes are
-                         dropped, until Gate 7
+  0x1F801040-0x1F80105F  controller ports (hdl/ps1_io.sv) with no transfer running: the
+                         registers JOY_MODE, JOY_CTRL and JOY_BAUD, a byte held while
+                         TXEN is off, the reset bit. A program that starts a byte, sets an
+                         interrupt enable, or reads JOY_STAT with a baud rate set (the
+                         running timer) is refused: hvl/ps1_io_tb.sv covers those. SIO1 is
+                         a stub that reads 0 and drops writes
   0x1F801810, 0x1F801814 GPU: GP0/GPUREAD and GP1/GPUSTAT, display control and video
                          timing per hdl/ps1_gpu.sv (no drawing yet)
   0x1F801800-0x1F801803  CD-ROM: index/status, parameter FIFO count, interrupt enable
@@ -184,8 +187,8 @@ CACHE_CONTROL = 0xFFFE0130
 TIMER_BASE = 0x1F801100
 TIMER_TOP = 0x1F80112F
 TB_GPU = 0x1F802108
-# Peripheral stubs (physical word address ranges, inclusive): controller I/O
-PERIPHERAL_STUBS = ((0x1F801040, 0x1F80105C),)
+JOY_BASE = 0x1F801040
+JOY_TOP = 0x1F80105C                                      # the last SIO1 word
 GPU_GP0 = 0x1F801810
 GPU_GP1 = 0x1F801814
 CDROM = 0x1F801800
@@ -1399,6 +1402,46 @@ class Bus:
 #--------------------------------------------------------------------------------------
 # CD-ROM and SPU registers (until Gates 6 and 8 give them commands and sound)
 #--------------------------------------------------------------------------------------
+class JoyPorts:
+    """ps1_io's registers while no byte is being sent."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.mode, self.ctrl, self.baud, self.held = 0, 0, 0, False
+
+    def read(self, offset):
+        if offset == 0x0:
+            return 0
+        if offset == 0x4:
+            if self.baud:
+                raise CpuError("reading JOY_STAT with JOY_BAUD set (the timer) is not modeled")
+            return 0 if self.held else 0x5
+        if offset == 0x8:
+            return self.ctrl << 16 | self.mode
+        if offset == 0xC:
+            return self.baud << 16
+        return 0                                          # SIO1
+
+    def write(self, offset, data, byte_enable):
+        mask = sum(0xFF << 8 * lane for lane in range(4) if byte_enable & 1 << lane)
+        if offset == 0x0 and byte_enable & 1:
+            self.held = True
+        elif offset == 0x8:
+            word = (self.ctrl << 16 | self.mode) & ~mask | data & mask
+            if data & mask & 0x00400000:
+                self.reset()
+                return
+            self.mode, self.ctrl = word & 0x013F, word >> 16 & 0x3F2F
+            if self.ctrl & 0x1C00:
+                raise CpuError("JOY_CTRL's interrupt enables are not modeled")
+        elif offset == 0xC:
+            self.baud = ((self.baud << 16) & ~mask | data & mask) >> 16 & 0xFFFF
+        if self.held and self.ctrl & 1:
+            raise CpuError("sending a byte on the controller port is not modeled")
+
+
 class CdromRegs:
     """The CD-ROM registers that need no command (psx-spx CD-ROM I/O ports)."""
 
@@ -1972,6 +2015,7 @@ class Cpu:
         self.irq_src = 0
         self.bus = Bus(memory)           # root counters, DMA, GPU and SPU
         self.cdrom = CdromRegs()
+        self.joy = JoyPorts()
         self.spu = self.bus.spu
         # Timing from the RTL trace: the cycle of each timed access (T records, None
         # when there is no RTL trace) and of each interrupt taken (Q records)
@@ -2031,11 +2075,6 @@ class Cpu:
         if vaddr >= 0xC0000000:
             raise CpuError(f"kseg2 address {vaddr:08x} is not modeled")
         return None
-
-    @staticmethod
-    def peripheral_stub(phys):
-        """True for a word address in one of the peripheral stubs' windows."""
-        return any(base <= phys <= top for base, top in PERIPHERAL_STUBS)
 
     def user_mode(self):
         return bool(self.sr & 0x2)
@@ -2116,8 +2155,8 @@ class Cpu:
                 raise CpuError(f"reading {phys:08x} (GPU) needs the RTL's cycles")
             self.sync(cycle)
             return self.bus.access(cycle, phys)
-        if self.peripheral_stub(phys):
-            return 0
+        if JOY_BASE <= phys <= JOY_TOP:
+            return self.joy.read(phys - JOY_BASE)
         if phys == CDROM:
             return self.cdrom.read()
         if SPU_BASE <= phys <= SPU_TOP:
@@ -2214,7 +2253,8 @@ class Cpu:
             self.sync(cycle)
             self.bus.access(cycle, phys, (data, byte_enable))
             return
-        if self.peripheral_stub(phys):
+        if JOY_BASE <= phys <= JOY_TOP:
+            self.joy.write(phys - JOY_BASE, data, byte_enable)
             return
         if phys == CDROM:
             self.cdrom.write(data, byte_enable)

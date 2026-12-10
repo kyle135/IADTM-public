@@ -18,6 +18,11 @@
 //          have arrived; at least a tenth must be non-zero;
 //        * a modelled codec acknowledges every I2C byte: the codec setup must have
 //          finished (LD2 on, LD3 off) by the end;
+//        * +PAD1=<hex> plugs a controller in with those buttons held, +PAD2=<hex> a
+//          second one (zedboard_usb_pad's order: Start Select R L X Y A B Right Left
+//          Down Up); they are forced in after the USB host, which has its own benches.
+//          The demo must then have read exactly those buttons through the PS1's
+//          controller ports; without them it must have found the ports empty;
 //        * fails on an AXI error or timeout (LD4), an SPU frame overrun (LD5), a VGA
 //          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
 //          PS1 clocks).
@@ -51,7 +56,9 @@ module ps1_zedboard_tb;
         .o_vga_hs   ( vga_hs    ), .o_vga_vs   ( vga_vs    ),
         .o_ac_mclk  ( ac_mclk   ), .o_ac_bclk  ( ac_bclk   ), .o_ac_lrclk ( ac_lrclk  ),
         .o_ac_sdata ( ac_sdata  ), .o_ac_adr0  ( ac_adr0   ), .o_ac_adr1  ( ac_adr1   ),
-        .io_ac_scl  ( ac_scl    ), .io_ac_sda  ( ac_sda    ));
+        .io_ac_scl  ( ac_scl    ), .io_ac_sda  ( ac_sda    ),
+        .io_usb1_dp (           ), .io_usb1_dn (           ), .io_usb2_dp (           ),
+        .io_usb2_dn (           ));
 
     wire         clk     = u_top.w_clk;
     wire         clk_aud = u_top.w_clk_aud;
@@ -79,6 +86,25 @@ module ps1_zedboard_tb;
         #1;
         for (int i = 0; i < 65536; i++) u_top.u_ps7.u_mem.mem[BIOS_WORD + i] = bios[i];
     end
+
+    //-----------------------------------------------------------------------------------
+    // Controllers, and what the demo read (its PADS words, main RAM 6000h)
+    //-----------------------------------------------------------------------------------
+    localparam int PADS_WORD = 32'h6000 >> 3;
+    logic [11:0]  pad1 = '0, pad2 = '0;
+    logic         has1 = 1'b0, has2 = 1'b0;
+    initial begin
+        has1 = $value$plusargs("PAD1=%h", pad1) != 0;
+        has2 = $value$plusargs("PAD2=%h", pad2) != 0;
+        force u_top.w_p1          = pad1;
+        force u_top.w_p2          = pad2;
+        force u_top.w_usb_present = {has2, has1};
+        force u_top.w_two         = has1 && has2;
+    end
+    function automatic logic [31:0] want_pad(input logic has, input logic [11:0] b);
+        return !has ? 32'hFFFF_FFFF : {16'd0, b[6], b[4], b[5], b[7], b[9], b[8], 2'b00, b[2], b[1], b[3],
+                                       b[0], b[11], 2'b00, b[10]};
+    endfunction
 
     //-----------------------------------------------------------------------------------
     // VGA (on the pixel clock): line length, and one frame to a PPM
@@ -155,6 +181,10 @@ module ps1_zedboard_tb;
             end
             if (loud * 10 < samples) begin
                 errors++; $display("ERROR: only %0d of %0d samples are not silent", loud, samples);
+            end
+            if (u_top.u_ps7.u_mem.mem[PADS_WORD] != {want_pad(has2, pad2), want_pad(has1, pad1)}) begin
+                errors++; $display("ERROR: the demo read pads %h, expected %h %h",
+                                   u_top.u_ps7.u_mem.mem[PADS_WORD], want_pad(has2, pad2), want_pad(has1, pad1));
             end
             if (errors == 0)
                 $display("PASS: ps1_zedboard_tb: %0d samples (%0d not silent) in %s, %0d cycles",

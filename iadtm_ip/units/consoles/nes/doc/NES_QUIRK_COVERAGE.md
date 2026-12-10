@@ -100,7 +100,7 @@ Status values:
 
 | Behaviour | RTL owner | Directed evidence | Public ROM (Gate X) | Gate W golden | Status |
 |---|---|---|---|---|---|
-| Strobe, eight-bit serial order, reads after eight return 1 | `nes_joypad` | `nes_joypad_check` | `read_joy3` (not in the suite) | system event trace | Covered |
+| Strobe, eight-bit serial order, reads after eight return 1 | `nes_joypad` | `nes_joypad_check` (the pad alone, and through `nes_cpu_map` as the CPU reads it) | `read_joy3` (not in the suite) | system event trace | Covered |
 | Open-bus upper bits on `$4016`/`$4017` | `nes_cpu_map` | none | `read_joy3` (not in the suite) | | Not covered |
 
 ## Cartridge and Mappers

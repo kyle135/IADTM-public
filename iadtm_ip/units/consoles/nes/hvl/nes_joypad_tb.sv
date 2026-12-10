@@ -31,10 +31,12 @@ module nes_joypad_tb;
 
     task automatic pulse_rd_and_check(input logic exp, input [255:0] msg);
         begin
+            // The CPU takes the data within the read's cycle, before the edge that shifts
             rd_pulse = 1'b1;
+            #8;
+            check_eq1(serial_data, exp, msg);
             @(posedge clk);
             #1;
-            check_eq1(serial_data, exp, msg);
             rd_pulse = 1'b0;
             @(posedge clk);
             #1;

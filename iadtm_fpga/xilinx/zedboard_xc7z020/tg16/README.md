@@ -7,14 +7,14 @@ switches act as the pad.
 
 | Field | Value |
 | --- | --- |
-| Status | The 2026-12-06 build (six-button pad, sprite 0 collision, HSR/VPR placement) meets timing; not yet run on the board. **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
+| Status | The 2026-12-09 build (USB controllers, volume, six-button pad) runs `Bonk's Adventure` on the board with a USB controller; the six-button pad is not yet tried on it. **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/tg16_zedboard_top.sv`](hdl/tg16_zedboard_top.sv) |
 | Constraints | [`syn/tg16_zedboard.xdc`](syn/tg16_zedboard.xdc) |
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
 | Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
-| Timing | Setup slack 6.24 ns, hold 0.034 ns at 21.477 MHz (2026-12-06 build) |
+| Timing | Setup slack 7.25 ns, hold 0.009 ns (2026-12-09 build, with the volume and the USB controllers: 6,507 LUTs, 117.5 block RAM tiles, 16 DSPs) |
 | TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work. With the USB pad and the reset fixes (2026-12-09): setup slack 4.93 ns, hold 0.033 ns. **Hardware Verified** 2026-12-09: `Rondo of Blood` played from its name screen into the first stage with the USB pad (direction pad, A, B and Start); 30 loads out of 30 after resets, 8 of the 29 resets between them during a disc read. The game's opening and story scenes take no buttons; Start works at the title, about 2 minutes in |
 
 ## Build and run
@@ -48,6 +48,7 @@ HuCard image and saves frames.
 | BTNU / BTND / BTNL / BTNR | Pad Up / Down / Left / Right |
 | SW0 / SW1 (up = held) | Pad I / II |
 | SW6 / SW7 (up = held) | Pad Select / Run |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: A = I, B = II, Start = Run, Select, the D-pad; Y, X, L, R = III, IV, V, VI with the six-button pad. The console has one pad port, so either controller plays. LD6 lights when one is ready. |
 | SW2-SW5 (up = held) | Pad III / IV / V / VI, with the six-button pad |
 | BTNC | Reset. Held with BTNU (BTNU still held as BTNC is released): the pad is a six-button one until the next reset |
 | LD0 | Blinks every 30 frames (about once a second) |
