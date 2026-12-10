@@ -204,6 +204,14 @@ module z80
     logic [1:0]   w_dec_op_bytes;
     z80_rrpair_sel_t w_dec_rrpair_sel;     // Decoded register pair selector
     logic [4:0]   w_dec_next_state;
+    // DD CB d op / FD CB d op always work on (IX+d)/(IY+d). With a register in op[2:0]
+    // other than 6 (undocumented), a rotate, shift, SET or RES also copies its result to
+    // that register (H and L mean H and L here, not IXH/IXL); BIT only tests.
+    logic         w_is_ddcb;
+    logic [2:0]   w_ddcb_dst_sel;
+    logic [4:0]   w_ddcb_next_state;
+    logic         r_cbcopy_en_q;
+    logic [2:0]   r_cbcopy_sel_q;
     logic [4:0]   w_ctrl_state_next;
     z80_exec_t    w_ctrl_exec_next;
     logic [7:0]   w_ctrl_ir_next;
@@ -226,6 +234,14 @@ module z80
     logic [7:0]   w_alu_result;
     logic [15:0]  w_alu_result_16;        // 16-bit ALU result
     logic [7:0]   w_alu_flags;
+    logic [7:0]   w_wb_flags;                   // ALU flags as written (BIT (IX+d): bits 5/3 from the address)
+    // MEMPTR (WZ): the Z80's internal address latch. Only BIT n,(HL) exposes it (in flag
+    // bits 5 and 3). Tracked for the instructions that set it: 16-bit loads and stores
+    // through (nn) and LD A,(nn)/LD (nn),A, JP/CALL nn, taken JR/DJNZ, ADD/ADC/SBC
+    // HL/IX/IY, RLD/RRD and the (IX+d)/(IY+d) forms. Others (returns, RST, EX (SP),HL,
+    // LD A,(BC)/(DE), block and I/O instructions, interrupts) leave it unchanged.
+    logic [15:0]  r_wz_q;
+    logic         w_insn_end;
     logic         w_alu_write_a;
     logic         w_alu_write_flags;
     logic         w_alu_write_16;         // 16-bit result valid flag
@@ -239,6 +255,9 @@ module z80
     logic         w_rf_we_reg;
     logic [2:0]   w_rf_we_sel;
     logic [7:0]   w_rf_we_data;
+    logic         w_rf_we_reg_m;          // with the DD CB register copy merged in
+    logic [2:0]   w_rf_we_sel_m;
+    logic [7:0]   w_rf_we_data_m;
     logic         w_rf_ex_af;
     logic         w_rf_exx;
     logic         w_rf_we_a;
@@ -427,9 +446,9 @@ module z80
         .i_hl_idx    ( w_hl_idx       ),
         .o_read_a    ( w_src_val      ),
         .o_read_b    ( w_dst_val      ),
-        .i_we_reg    ( w_rf_we_reg    ),
-        .i_we_sel    ( w_rf_we_sel    ),
-        .i_we_data   ( w_rf_we_data   ),
+        .i_we_reg    ( w_rf_we_reg_m  ),
+        .i_we_sel    ( w_rf_we_sel_m  ),
+        .i_we_data   ( w_rf_we_data_m ),
         .i_we_a      ( w_rf_we_a      ),
         .i_a_data    ( w_rf_a_data    ),
         .i_we_f      ( w_rf_we_f      ),
@@ -491,10 +510,10 @@ module z80
         .i_int_request   ( w_int_request & w_irq_window ),
         .i_nmi_request   ( w_nmi_request & w_irq_window ),
         .i_dec_exec      ( w_dec_exec          ),
-        .i_dec_dst_sel   ( w_dec_dst_sel       ),
+        .i_dec_dst_sel   ( w_ddcb_dst_sel      ),
         .i_dec_src_sel   ( w_dec_src_sel       ),
         .i_dec_op_bytes  ( w_dec_op_bytes      ),
-        .i_dec_next_state( w_dec_next_state    ),
+        .i_dec_next_state( w_ddcb_next_state   ),
         .o_state_next    ( w_ctrl_state_next   ),
         .o_exec_next     ( w_ctrl_exec_next    ),
         .o_ir_next       ( w_ctrl_ir_next      ),
@@ -590,13 +609,14 @@ module z80
         .i_mem_lo        ( r_op_lo_q         ),
         .i_alu_result    ( w_alu_result      ),
         .i_alu_result_16 ( w_alu_result_16   ),
-        .i_alu_flags     ( w_alu_flags       ),
+        .i_alu_flags     ( w_wb_flags        ),
         .i_alu_write_a   ( w_alu_write_a     ),
         .i_alu_write_flags( w_alu_write_flags),
         .i_alu_write_16  ( w_alu_write_16    ),
         .i_wait_stall    ( w_ctrl_wait_stall ),
         .i_dat           ( i_dat             ),
         .i_a_q           ( w_a_q             ),
+        .i_mem_wr_data   ( r_mem_wr_data_q   ),
         .i_f_q           ( w_f_q             ),
         .i_i_q           ( w_i_q             ),
         .i_r_q           ( w_r_q             ),
@@ -674,6 +694,29 @@ module z80
                    (r_exec_q == X_INT_IM2)                            ? 6'd19 :
                    {1'b0, r_tgt_q} + (w_taken_now ? {3'b0, w_tgt_extra} : 6'd0) +
                    (r_im0_q ? 6'd2 : 6'd0);                    // IM 0: a 6-T-state acknowledge for the M1
+
+    // BIT n,(IX+d) / (IY+d): flag bits 5 and 3 come from the high byte of the address
+    // IX+d (the Z80's internal WZ register), not from the byte tested.
+    // BIT n,(HL) takes them from MEMPTR's high byte.
+    assign w_wb_flags = ((r_exec_q == X_BIT) && (r_idx_sel_q != IDX_HL))
+                      ? {w_alu_flags[7:6], w_idx_ea[13], w_alu_flags[4], w_idx_ea[11], w_alu_flags[2:0]}
+                      : ((r_exec_q == X_BIT) && (r_dst_sel_q == 3'd6))
+                      ? {w_alu_flags[7:6], r_wz_q[13], w_alu_flags[4], r_wz_q[11], w_alu_flags[2:0]}
+                      : w_alu_flags;
+    // The clock an instruction ends on (the next fetch, or the timing pad, is next).
+    assign w_insn_end = ((r_state_next == S_FETCH) || (r_state_next == S_PAD)) &&
+                        (r_state_q != S_FETCH) && (r_state_q != S_PAD) && (r_state_q != S_HALT);
+
+    assign w_is_ddcb         = (r_prefix_q == 8'hCB) && (r_idx_sel_q != IDX_HL);
+    assign w_ddcb_dst_sel    = w_is_ddcb ? 3'd6     : w_dec_dst_sel;
+    assign w_ddcb_next_state = w_is_ddcb ? S_MEM_RD : w_dec_next_state;
+
+    // The copy is written as the result goes to memory (the writeback unit does not use
+    // its register port in S_MEM_WR).
+    wire w_cbcopy_now = r_cbcopy_en_q && (r_state_q == S_MEM_WR) && !w_ctrl_wait_stall;
+    assign w_rf_we_reg_m  = w_cbcopy_now | w_rf_we_reg;
+    assign w_rf_we_sel_m  = w_cbcopy_now ? r_cbcopy_sel_q  : w_rf_we_sel;
+    assign w_rf_we_data_m = w_cbcopy_now ? r_mem_wr_data_q : w_rf_we_data;
 
     always @* begin : Z80_CONTROL
         r_state_next = w_ctrl_state_next;
@@ -777,14 +820,47 @@ module z80
             r_nmi_edge_q <= 1'b0;
             r_tstate_q   <= 2'd0;
             r_tcnt_q     <= 6'd0;
+            r_wz_q       <= 16'd0;
             r_im0_q      <= 1'b0;
+            r_cbcopy_en_q  <= 1'b0;
+            r_cbcopy_sel_q <= 3'd0;
             r_tgt_q      <= 5'd4;
             r_taken_q    <= 1'b0;
         end else if (w_ce_core) begin
             r_tcnt_q <= r_tcnt_next;
+            // MEMPTR updates
+            if ((r_state_q == S_EXEC) && ((r_exec_q == X_ADD_HL_RR) || (r_exec_q == X_ADC_HL_RR) ||
+                                          (r_exec_q == X_SBC_HL_RR)))
+                r_wz_q <= w_hl + 16'd1;
+            else if ((r_state_q == S_EXEC) && (r_exec_q == X_ADD_IX_RR))
+                r_wz_q <= w_ix_q + 16'd1;
+            else if ((r_state_q == S_EXEC) && (r_exec_q == X_ADD_IY_RR))
+                r_wz_q <= w_iy_q + 16'd1;
+            else if ((r_state_q == S_EXEC) && ((r_exec_q == X_JR) || (r_exec_q == X_JR_CC) ||
+                                               (r_exec_q == X_DJNZ)) && w_pc_we)
+                r_wz_q <= w_pc_exec_next;               // a jump taken: its target
+            else if (((r_state_q == S_MEM_RD) || (r_state_q == S_MEM_WR)) && (r_idx_sel_q != IDX_HL) &&
+                     !w_ctrl_wait_stall)
+                r_wz_q <= w_idx_ea;
+            else if (w_insn_end) begin
+                unique case (r_exec_q)
+                    X_LD_RR_MEM_NN, X_LD_MEM_NN_RR, X_LD_HL_MEM_NN, X_LD_IX_MEM_NN, X_LD_IY_MEM_NN,
+                    X_LD_MEM_NN_IX, X_LD_MEM_NN_IY, X_LD_A_MEM_NN:
+                        r_wz_q <= {r_op_hi_q, r_op_lo_q} + 16'd1;
+                    X_LD_MEM_NN_A:
+                        r_wz_q <= {w_a_q, r_op_lo_q + 8'd1};
+                    X_JP, X_JP_CC, X_CALL, X_CALL_CC:
+                        r_wz_q <= {r_op_hi_q, r_op_lo_q};
+                    X_RLD, X_RRD: r_wz_q <= w_hl + 16'd1;
+                    default: ;
+                endcase
+            end
             r_im0_q  <= r_im0_next;
-            if (r_state_q == S_DECODE)
-                r_tgt_q <= f_t_insn(r_prefix_q, (r_idx_sel_q != IDX_HL), r_ir_q);
+            if (r_state_q == S_DECODE) begin
+                r_tgt_q        <= f_t_insn(r_prefix_q, (r_idx_sel_q != IDX_HL), r_ir_q);
+                r_cbcopy_en_q  <= w_is_ddcb && (r_ir_q[2:0] != 3'd6) && (r_ir_q[7:6] != 2'b01);
+                r_cbcopy_sel_q <= r_ir_q[2:0];
+            end
             if (r_state_q == S_FETCH)
                 r_taken_q <= 1'b0;
             else if (w_taken_now)

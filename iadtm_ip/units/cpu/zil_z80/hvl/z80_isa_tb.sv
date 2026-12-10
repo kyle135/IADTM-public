@@ -473,6 +473,26 @@ module z80_isa_tb;
         ckm(16'h4001, writes ? result : value);
         ckf(flags, mask);
         finish_test();
+
+        // Undocumented DD CB d op with a register in op[2:0]: the operation is on (IX+d),
+        // and its result is also copied to that register (BIT only tests).
+        start({name, " (IX+d) copied to B"});
+        load(16'h0000, $sformatf("06 77 DD 21 00 40 DD CB 01 %02X 76", op & 8'hF8));
+        mem[16'h4001] = value;
+        run();
+        ckm(16'h4001, writes ? result : value);
+        ck8("B", b, writes ? result : 8'h77);
+        ckf(flags, mask);
+        finish_test();
+
+        start({name, " (IY+d) copied to H"});
+        load(16'h0000, $sformatf("26 77 FD 21 00 40 FD CB 01 %02X 76", (op & 8'hF8) | 8'h04));
+        mem[16'h4001] = value;
+        run();
+        ckm(16'h4001, writes ? result : value);
+        ck8("H", hl[15:8], writes ? result : 8'h77);
+        ck8("IYH", iy[15:8], 8'h40);
+        finish_test();
     endtask
 
     // Runs one DD or FD form; hex code uses the prefix given.

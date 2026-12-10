@@ -44,6 +44,7 @@ module z80_alu
     //-----------------------------------------------------------------------------------
     logic [ 8:0] v_sum;                     // 9-bit value to capture carry out for addition
     logic [ 8:0] v_sub;                     // 9-bit value to capture carry out for subtraction 
+    logic [ 7:0] v_n;                       // CPI/CPD: A - (HL) - H, for flag bits 5 and 3
     logic [16:0] v_sum_16;                  // 17-bit value to capture carry out for 16-bit addition
     logic [16:0] v_sub_16;                  // 17-bit value to capture carry out for 16-bit subtraction
     logic [ 7:0] v_daa;                     // DAA correction
@@ -88,9 +89,10 @@ module z80_alu
                 o_write_flags = 1'b1;
                 o_flags[7] = o_result[7];
                 o_flags[6] = (o_result == 8'h00);
-                o_flags[5] = o_result[5];
+                // Bits 5 and 3: the result's, but CP takes them from the operand.
+                o_flags[5] = (i_exec == X_CP_R || i_exec == X_CP_IMM8) ? i_src[5] : o_result[5];
                 o_flags[4] = (i_a[3:0] < i_src[3:0]);
-                o_flags[3] = o_result[3];
+                o_flags[3] = (i_exec == X_CP_R || i_exec == X_CP_IMM8) ? i_src[3] : o_result[3];
                 o_flags[2] = ((i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
                 o_flags[1] = 1'b1;
                 o_flags[0] = v_sub[8];
@@ -163,8 +165,8 @@ module z80_alu
                 // Preserve other flags
                 o_flags[7] = i_f[7];    // S flag preserved
                 o_flags[6] = i_f[6];    // Z flag preserved
-                o_flags[5] = i_f[5];    // undocumented bit preserved
-                o_flags[3] = i_f[3];    // undocumented bit preserved
+                o_flags[5] = v_sum_16[13];  // undocumented: bit 13 of the result
+                o_flags[3] = v_sum_16[11];  // undocumented: bit 11 of the result
                 o_flags[2] = i_f[2];    // P/V flag preserved
             end
 
@@ -262,9 +264,11 @@ module z80_alu
                 o_write_flags = 1'b1;
                 o_flags[7] = o_result[7];
                 o_flags[6] = (o_result == 8'h00);
-                o_flags[5] = o_result[5];
                 o_flags[4] = (i_a[3:0] < i_src[3:0]);
-                o_flags[3] = o_result[3];
+                // Undocumented: bits 5 and 3 are bits 1 and 3 of A - (HL) - H.
+                v_n        = o_result - {7'b0, o_flags[4]};
+                o_flags[5] = v_n[1];
+                o_flags[3] = v_n[3];
                 o_flags[1] = 1'b1;
             end
 
@@ -508,8 +512,8 @@ module z80_alu
                 o_flags[1] = 1'b0;
                 o_flags[0] = v_sum_16[16];
                 o_flags[4] = (({1'b0, i_ix[11:0]} + {1'b0, i_rr[11:0]}) > 13'h0FFF);
-                o_flags[7] = i_f[7]; o_flags[6] = i_f[6];
-                o_flags[5] = i_f[5]; o_flags[3] = i_f[3]; o_flags[2] = i_f[2];
+                o_flags[7] = i_f[7]; o_flags[6] = i_f[6]; o_flags[2] = i_f[2];
+                o_flags[5] = v_sum_16[13]; o_flags[3] = v_sum_16[11];   // bits 13, 11 of the result
             end
 
             X_ADD_IY_RR: begin
@@ -520,8 +524,8 @@ module z80_alu
                 o_flags[1] = 1'b0;
                 o_flags[0] = v_sum_16[16];
                 o_flags[4] = (({1'b0, i_iy[11:0]} + {1'b0, i_rr[11:0]}) > 13'h0FFF);
-                o_flags[7] = i_f[7]; o_flags[6] = i_f[6];
-                o_flags[5] = i_f[5]; o_flags[3] = i_f[3]; o_flags[2] = i_f[2];
+                o_flags[7] = i_f[7]; o_flags[6] = i_f[6]; o_flags[2] = i_f[2];
+                o_flags[5] = v_sum_16[13]; o_flags[3] = v_sum_16[11];   // bits 13, 11 of the result
             end
 
             X_LD_SP_IX: begin o_result_16 = i_ix; o_write_16 = 1'b1; end
@@ -599,8 +603,8 @@ module z80_alu
             X_CP_IDX_D: begin
                 v_sub = {1'b0, i_a} - {1'b0, i_src};
                 o_result = v_sub[7:0]; o_write_a = 1'b0; o_write_flags = 1'b1;
-                o_flags[7]=o_result[7]; o_flags[6]=(o_result==8'h00); o_flags[5]=o_result[5];
-                o_flags[4]=(i_a[3:0] < i_src[3:0]); o_flags[3]=o_result[3];
+                o_flags[7]=o_result[7]; o_flags[6]=(o_result==8'h00); o_flags[5]=i_src[5];  // CP: bits 5, 3
+                o_flags[4]=(i_a[3:0] < i_src[3:0]); o_flags[3]=i_src[3];                    // from the operand
                 o_flags[2]=((i_a[7]^i_src[7])&(i_a[7]^o_result[7]));
                 o_flags[1]=1'b1; o_flags[0]=v_sub[8];
             end

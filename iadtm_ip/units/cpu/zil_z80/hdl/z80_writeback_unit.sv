@@ -34,6 +34,7 @@ module z80_writeback_unit (
     input  wire        i_wait_stall,
     input  wire [7:0]  i_dat,
     input  wire [7:0]  i_a_q,
+    input  wire [7:0]  i_mem_wr_data,   // byte a block transfer writes (LDI/LDD flag bits 5/3)
     input  wire [7:0]  i_f_q,
     input  wire [7:0]  i_i_q,
     input  wire [7:0]  i_r_q,
@@ -77,6 +78,9 @@ module z80_writeback_unit (
     output logic [2:0] o_rf_we_sel2,
     output logic [7:0] o_rf_we_data2
 );
+
+    wire [7:0] v_ldi_n = i_a_q + i_mem_wr_data;   // LDI/LDD: A + the byte moved
+
 
     // Intermediate wires for block-op address arithmetic
     logic [15:0] v_hl_inc, v_hl_dec, v_de_inc, v_de_dec, v_bc_dec;
@@ -549,6 +553,9 @@ module z80_writeback_unit (
                 o_rf_f_data[2] = (v_bc_dec != 16'd0);
                 o_rf_f_data[4] = 1'b0;
                 o_rf_f_data[1] = 1'b0;
+                // Undocumented: bits 5 and 3 are bits 1 and 3 of A + the byte moved.
+                o_rf_f_data[5] = v_ldi_n[1];
+                o_rf_f_data[3] = v_ldi_n[3];
             end else if ((i_exec == X_LDD) || (i_exec == X_LDDR)) begin
                 // Write DE--
                 o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_D; o_rf_we_data  = v_de_dec[15:8];
@@ -558,6 +565,9 @@ module z80_writeback_unit (
                 o_rf_f_data[2] = (v_bc_dec != 16'd0);
                 o_rf_f_data[4] = 1'b0;
                 o_rf_f_data[1] = 1'b0;
+                // Undocumented: bits 5 and 3 are bits 1 and 3 of A + the byte moved.
+                o_rf_f_data[5] = v_ldi_n[1];
+                o_rf_f_data[3] = v_ldi_n[3];
             end
         end
 
