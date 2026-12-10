@@ -16,9 +16,9 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified through Gate 8 |
-| **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; the YM2612 (FM, DAC, timers) matching ymfm sample for sample; the PSG; stereo output; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel |
-| **Missing** | Cartridge SRAM and compatibility (Gate 9, next), the ZedBoard image (Gate 10) |
+| **Maturity** | Simulation Verified through Gate 9 |
+| **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; the YM2612 (FM, DAC, timers) matching ymfm sample for sample; the PSG; stereo output; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel; cartridges with battery RAM; commercial and homebrew titles (see [Compatibility](#compatibility)) |
+| **Missing** | The ZedBoard image (Gate 10, next) |
 | **Boards** | ZedBoard planned (Gate 10) |
 | **Open issues** | `FEAT-047` |
 
@@ -27,21 +27,36 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 Needs Verilator 5.052 and vasm (68000). From this directory:
 
 ```bash
-make verilator_all                    # the eighteen benches
+make verilator_all                    # the twenty benches
 make verilator_all MD_TOPS=md_gate5   # one of them
 make fm_ref_check YMFM=<ymfm dir>     # the YM2612 against ymfm (not stored here)
 ```
+
+To play a cartridge image in simulation (about 2 seconds a frame), and to compare it with
+MAME, which must be installed:
+
+```bash
+make play ROM=game.bin FRAMES=600 PPM=20 SAVE=game.srm PADS="300:6:START 400:60:RIGHT+A"
+make mame_check ROM=game.bin FRAMES=600     # the same, then every frame and the sound
+make timing_check                           # CPU and DMA throughput against MAME
+```
+
+`PADS` is a list of `frame:length:BUTTONS`. Pictures, `sound.wav` and raw frames go to
+`PLAY_OUT` (default under `/tmp/md_play`). ROMs are yours to supply; none are stored here.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `hdl/` | RTL (see Modules) |
-| `hvl/` | A bench per block, a system bench per gate, `md_rom_model.sv`, `md_map_ref.svh` (reference decoder) |
+| `hvl/` | A bench per block, a system bench per gate, `md_rom_model.sv`, `md_map_ref.svh` (reference decoder), `md_play_top.sv` (`md` with `md_cart`) |
 | `sw/md_gate*.s` | 68000 test cartridges, one per gate |
 | `sw/md_gate*_z80.asm`, `sw/z80asm.py` | Z80 test programs and a small Z80 assembler |
 | `sw/md_gate5_gen.py`, `sw/md_gate6_gen.py` | Test-screen generators with their own reference renderers |
 | `sw/md_fm_gen.py`, `sw/md_fm_ref.cpp` | The YM2612's test script and model, and the ymfm player it is checked against |
+| `sw/md_play.cpp` | The cartridge player: ROM, pads and save in; frames and sound out |
+| `sw/md_mame_dump.lua`, `sw/md_mame_cmp.py` | Record MAME's frames; compare frames and sound |
+| `sw/md_timing.s`, `sw/md_timing.py` | Throughput under 14 loads, against MAME |
 | `doc/` | Hardware description and gates |
 
 ## Modules
@@ -49,6 +64,7 @@ make fm_ref_check YMFM=<ymfm dir>     # the YM2612 against ymfm (not stored here
 | Module | Role |
 | --- | --- |
 | `md` | System board: enables, CPUs, work RAM, the device ports, the three-master 68000 bus |
+| `md_cart` | Cartridge: the ROM's header, 64 KiB battery RAM, `$A130F1`, the save port. Sits outside `md` |
 | `md_clkgen` | Clock enables: 68000 (two per 7 clocks), Z80 and PSG /15, FM /7, pixel |
 | `md_cpu_map` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
 | `md_io` | Version, controller and serial registers; 3- and 6-button pads; TH interrupt |
@@ -64,10 +80,11 @@ make fm_ref_check YMFM=<ymfm dir>     # the YM2612 against ymfm (not stored here
 
 | 68000 address | Device |
 | --- | --- |
-| `$000000-$3FFFFF` | Cartridge |
+| `$000000-$3FFFFF` | Cartridge: ROM, and battery RAM where its header says (often `$200001-$20FFFF`) |
 | `$A00000-$A0FFFF` | Z80 space |
 | `$A10000-$A1001F` | I/O |
 | `$A11100`, `$A11200` | Z80 BUSREQ and RESET |
+| `$A130F1` | Battery RAM enable and write protect |
 | `$C00000-$C0001F` | VDP and PSG |
 | `$E00000-$FFFFFF` | 64 KiB work RAM, mirrored |
 
@@ -89,11 +106,37 @@ master clocks in both H32 and H40, every frame 262 lines.
 | `md_clkgen_tb`, `md_cpu_map_tb`, `md_tb` | 1 | Enables; 4,481 decoded bus cycles; a ROM on the whole board |
 | `md_io_tb`, `md_irq_tb`, `md_gate2_tb` | 2 | Registers, pads, interrupts and acknowledge order |
 | `md_ym2612_tb`, `md_gate3_tb` | 3 | Timers; the Z80, window, stall, BUSREQ, RESET |
-| `md_vdp_tb`, `md_gate4_tb` | 4 | VDP registers, memories, FIFO, slots, raster timing, interrupts, HV counter |
+| `md_vdp_tb`, `md_gate4_tb` | 4 | VDP registers (the display bit and backdrop in mid-line too), memories, FIFO, slots, raster timing, interrupts, HV counter |
 | `md_gate5_tb` | 5 | Five plane screens against a reference, pixel for pixel |
 | `md_gate6_tb` | 6 | Five sprite screens against a reference, pixel for pixel; sprite flags |
 | `md_vdp_dma_tb`, `md_gate7_tb` | 7 | DMA transfers, fills and copies against a model; rates and end times by slot; the bus handover; Gate 6's screens uploaded by DMA |
 | `md_fm_tb`, `md_psg_tb`, `md_snd_mix_tb`, `md_gate8_tb` | 8 | The YM2612 against a model that equals ymfm, every sample; PSG tones, noise and volumes; the mix; a 68000 and Z80 sound program at `md`'s output |
+| `md_cart_tb`, `md_gate9_tb` | 9 | 18 cartridge headers, the RAM, its register and the save port; a cartridge that saves, resets and finds its save |
+
+## Compatibility
+
+Run on `md` with `md_cart` in simulation and compared with MAME 0.285 at the same button
+presses. "Equal" is pixel for pixel, all 224 lines. MAME charges the 68000 almost nothing for
+DMA, so it runs ahead of the core (15 frames by Sonic 3's menu). A frame is therefore
+matched to the same picture nearby in MAME's recording. Nothing here has run on a board or
+been compared with a console.
+
+| Title | Frames equal | Known failures, and why the rest differ |
+| --- | --- | --- |
+| **Sonic the Hedgehog 3** (USA), title to Angel Island Zone | 2,698 of 2,699 | None known in these 45 seconds. The other frame was caught half updated. Sound within 1.4 dB a band (median second); the 512-byte save is identical |
+| **Cave Story MD** 0.8.8 (homebrew), intro and title | 489 of 898 | The intro's sparkles land elsewhere: its random numbers read the HV counter. Sound within 1.4 dB |
+| SGDK: hello-world, tile-animation, h-int wobble, gentris, sound-test, tmx-map, benchmark | All | |
+| SGDK: image, starfield-donut, sprite-masking, platformer | All but 1-2 | Caught half updated |
+| SGDK: sprites-sharing-tiles, silhouette, linescroll | All but 1-5 | Different only while the screen is being set up |
+| SGDK: cube-3D, partic | 219 and 201 of 237 | The frame-rate readout. `partic` also turns the display off during line 191, which ends there here and is drawn whole by MAME |
+| SGDK: multitasking, xgm-player | 27 of 238, 132 of 418 | Their own loop counters and Z80 load meter |
+| SGDK: highlight-shadow | 28 of 238 | Uploads its sprite table by DMA during the picture; the DMA takes lines here and no time in MAME |
+| SGDK: h-int scaling | 32 of 238 | MAME applies a scroll written in the H-interrupt one line earlier |
+
+For Sonic 3, MAME's presses were moved earlier by the frames it is ahead, and the second one
+chosen so that Super Sonic's colour cycle is in step. The SGDK samples are commit
+`d63c5bd24088bf4ef0cdb8ff371e0399ad6023fb`, 240 to 600 frames each, without input. Their
+menus and music were not exercised.
 
 ## Board Builds
 
@@ -116,8 +159,8 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 | 6 | Sprites, shadow/highlight | Done |
 | 7 | DMA and access slots | Done |
 | 8 | Sound | Done |
-| 9 | Cartridge SRAM, compatibility | Next |
-| 10 | ZedBoard | Not started |
+| 9 | Cartridge SRAM, compatibility | Done |
+| 10 | ZedBoard | Next |
 
 ## References
 
@@ -126,5 +169,7 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 - [`mot_68000`](../../cpu/mot_68000/README.md), [`zil_z80`](../../cpu/zil_z80/README.md): the CPUs
 - [`ng`](../ng/README.md): `ng_fm`, which `md_fm` is built from (it shares its sine and exponent tables)
 - [ymfm](https://github.com/aaronsgiles/ymfm): the reference for the YM2612
+- [MAME](https://www.mamedev.org/) 0.285 (GPL-2.0+): run as a separate program to compare games; none of it is built in
+- [SGDK](https://github.com/Stephane-D/SGDK) (MIT): the sample ROMs in the compatibility table
 - Genesis Plus GX: the reference for the VDP's command, timing and rendering model, and for the PSG
 - [Console status](../CATEGORY.md#console-status)

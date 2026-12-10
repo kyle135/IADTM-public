@@ -34,6 +34,8 @@
 //    vdp_hv        the HV port against the counters; the latch (register 0 bit 1) on
 //                  the HL strobe; interlace modes 1 and 2 and the odd flag
 //    vdp_mode      a change of H32/H40 takes effect when H wraps to $000
+//    vdp_live      the display bit and the backdrop register act at the pixel being shown,
+//                  in mid-line and in the horizontal blank before a line
 //    vdp_psg       a byte write to $11 (and a word write to $10) reaches the PSG port
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -59,6 +61,7 @@ module md_vdp_tb;
     logic        hl = 1'b0;
     logic [7:0]  psg_dat;
     logic [8:0]  hcnt, vcnt;
+    logic [3:0]  r;
     logic        slot, slot_ext;
 
     int     failures = 0;
@@ -77,7 +80,7 @@ module md_vdp_tb;
         .o_vint ( vint ), .o_hint ( hint ), .o_ie ( ie ), .i_vint_pend ( vint_pend ),
         .i_hl ( hl ), .o_z80_int_n ( z_int_n ), .o_psg_wr ( psg_wr ), .o_psg_dat ( psg_dat ),
         .o_pix_ce ( pix_ce ), .o_hsync_n ( hsync_n ), .o_vsync_n ( vsync_n ), .o_de ( de ),
-        .o_h40 ( h40 ), .o_r ( ), .o_g ( ), .o_b ( ), .o_hcnt ( hcnt ), .o_vcnt ( vcnt ), .o_slot ( slot ),
+        .o_h40 ( h40 ), .o_r ( r ), .o_g ( ), .o_b ( ), .o_hcnt ( hcnt ), .o_vcnt ( vcnt ), .o_slot ( slot ),
         .o_slot_ext ( slot_ext )
     );
 
@@ -774,6 +777,52 @@ module md_vdp_tb;
         check(h40, "vdp_mode", "H40 not in effect at H = 0");
         $display("[md_vdp_tb] check vdp_mode done");
 
+        //--- vdp_live ----------------------------------------------------------------
+        phase = "vdp_live";
+        wait_hv('hE4, 0);
+        // Every pattern nibble is 1 and every name entry $1111, so a plane pixel is
+        // colour 1 wherever the display is on.
+        for (int i = 0; i < 32768; i++) begin dut.u_vram.mem[i] = 16'h1111; vm[i] = 16'h1111; end
+        set_reg(15, 2); set_reg(0, 8'h04); set_reg(12, 8'h81); set_reg(11, 0); set_reg(7, 2);
+        set_cmd(6'b000011, 17'h2);
+        cpu_wr(0, 16'h0222); cpu_wr(0, 16'h0444); cpu_wr(0, 16'h0666);
+        set_reg(1, 8'h44);
+        begin
+            logic [3:0] seen [6][320];          // Red of lines $40-$45
+            automatic int x = 0, bad = 0;
+            wait_frames(1);
+            fork
+                begin
+                    wait_hv('h40, 'h050); set_reg(1, 8'h04);
+                    wait_hv('h41, 'h050); set_reg(7, 3);
+                    wait_hv('h42, 'h050); set_reg(1, 8'h44);
+                    wait_hv('h44, 'h168); set_reg(1, 8'h04);
+                    wait_hv('h45, 'h168); set_reg(1, 8'h44);
+                end
+                begin
+                    for (int l = 0; l < 6; l++) begin
+                        while (!(vcnt == 9'h40 + 9'(l) && de && pix_ce)) @(negedge clk);
+                        for (x = 0; x < 320; x++) begin
+                            seen[l][x] = r;
+                            do @(negedge clk); while (!pix_ce);
+                        end
+                    end
+                end
+            join
+            for (int l = 0; l < 6; l++) begin
+                automatic int from = (l == 0 || l == 3) ? 2 : (l == 1) ? 4 : (l == 2 || l == 4) ? 6 : 2;
+                automatic int to   = (l == 0) ? 4 : (l == 1) ? 6 : (l == 2) ? 2 : from;
+                automatic int at = 0;
+                if (l == 4) begin from = 6; to = 6; end
+                while (at < 320 && int'(seen[l][at]) == from) at++;
+                for (x = at; x < 320; x++) if (int'(seen[l][x]) != to) bad++;
+                if (from == to) check(at == 320, "vdp_live", $sformatf("line $%h: colour %0d at pixel %0d, want %0d", 'h40 + l, seen[l][at % 320], at, from));
+                else            check(at > 'h50 && at < 'h60 && bad == 0, "vdp_live",
+                                      $sformatf("line $%h: changes at pixel %0d, %0d wrong after", 'h40 + l, at, bad));
+            end
+        end
+        $display("[md_vdp_tb] check vdp_live done");
+
         //--- vdp_psg -----------------------------------------------------------------
         phase = "vdp_psg";
         begin
@@ -795,7 +844,7 @@ module md_vdp_tb;
         $display("[md_vdp_tb] check vdp_psg done");
 
         if (failures != 0) $fatal(1, "[md_vdp_tb] FAIL: %0d check(s) failed", failures);
-        $display("[md_vdp_tb] PASS: vdp_reset, vdp_regs, vdp_ctrl, vdp_vram, vdp_cram, vdp_vsram, vdp_fifo, vdp_read_wait, vdp_h_timing, vdp_v_timing, vdp_slots, vdp_vint, vdp_hint, vdp_hv, vdp_mode, vdp_psg");
+        $display("[md_vdp_tb] PASS: vdp_reset, vdp_regs, vdp_ctrl, vdp_vram, vdp_cram, vdp_vsram, vdp_fifo, vdp_read_wait, vdp_h_timing, vdp_v_timing, vdp_slots, vdp_vint, vdp_hint, vdp_hv, vdp_mode, vdp_live, vdp_psg");
         $finish;
     end : RUN
 

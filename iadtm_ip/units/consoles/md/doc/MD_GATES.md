@@ -5,7 +5,7 @@ Each gate names its scope, the checks that prove it, and what must be true for i
 close. Gates 3 and 4 could run in parallel after Gate 2, and Gate 8 can start after
 Gate 3. See the [hardware description](MD_HARDWARE.md) for the blocks.
 
-All benches run from this unit with `make verilator_all` (eighteen today).
+All benches run from this unit with `make verilator_all` (twenty today).
 
 | Gate | Scope | Size | Status |
 | --- | --- | --- | --- |
@@ -18,8 +18,8 @@ All benches run from this unit with `make verilator_all` (eighteen today).
 | [6](#gate-6-sprites) | Sprites, priority, shadow/highlight | L | Done |
 | [7](#gate-7-dma) | VDP DMA and access-slot timing | L | Done |
 | [8](#gate-8-sound) | YM2612 and PSG | M | Done |
-| [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Next |
-| [10](#gate-10-zedboard) | ZedBoard image | L | Not started |
+| [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Done |
+| [10](#gate-10-zedboard) | ZedBoard image | L | Next |
 
 Sizes are rough judgements relative to each other, not time estimates. Each closed gate's
 benches were also checked by breaking the RTL on purpose and confirming a check fails.
@@ -104,7 +104,7 @@ V-interrupt (to the 68000 and the Z80) and the HV counter.
 
 | Bench | Checks |
 | --- | --- |
-| `md_vdp_tb` | Every register, the command protocol, VRAM (each increment, odd addresses, wrap, byte writes, all 64 KiB against a model), CRAM, VSRAM, the read wait, FIFO pops per line, every pixel's width, 3,420-clock lines, 896,040-clock frames, blanking edges, slot counts, interrupt positions, H-interrupts for several register 10 values, the HV counter and latch, interlace, the PSG port |
+| `md_vdp_tb` | Every register, the command protocol, VRAM (each increment, odd addresses, wrap, byte writes, all 64 KiB against a model), CRAM, VSRAM, the read wait, FIFO pops per line, every pixel's width, 3,420-clock lines, 896,040-clock frames, blanking edges, slot counts, interrupt positions, H-interrupts for several register 10 values, the HV counter and latch, interlace, the display bit and backdrop changed in mid-line and in the blank before a line, the PSG port |
 | `md_gate4_tb` | `sw/md_gate4.s` and `sw/md_gate4_z80.asm`: the memories through the ports, FIFO full then empty, V- and H-interrupts per frame, the Z80's interrupts, the Z80 reading the VDP through the window, the PSG from both CPUs; lines, frames, acknowledges and 4,457 HV reads measured at `md`'s pins |
 
 **Closes when** each register and memory passes directed tests, and line, frame and
@@ -211,14 +211,41 @@ GX's, and nothing here was compared with a console.
 **Scope.** `md_cart` with SRAM and its `$A130F1` enable; then public homebrew and test
 ROMs; then user-supplied images.
 
-**Closes when** frame hashes and audio match a reference emulator over a fixed input script,
-and every commercial title tested is recorded with its known failures. (Check the
-reference emulator's licence before building it into a harness.)
+**Checks.**
+
+| Bench | Checks |
+| --- | --- |
+| `md_cart_tb` | 18 headers (odd, even and 16-bit RAM, EEPROM, bad and missing ones); the map, lanes and `$A130F1` against a model; ROM latencies; the save port and its dirty flag |
+| `md_gate9_tb` | `sw/md_gate9.s` and `sw/md_gate9_z80.asm`: a cartridge that saves over its ROM, from the 68000 and the Z80, is reset and finds the save |
+
+| Comparison with MAME 0.285 | Checks |
+| --- | --- |
+| `make mame_check ROM=` | Plays an image on `md` and on MAME with the same presses; each frame must appear in MAME's recording within 120 frames, and each second's sound must match in third-octave levels (3 dB, median) |
+| `make timing_check` | Work done in four frames under 14 loads (CPU, DMA, FIFO, Z80 window) |
+
+Twenty-two titles were run; the [README](../README.md#compatibility) lists each with its
+differences. They found one bug: the display bit was taken at the V step, so a display turned
+on from an H-interrupt came a line late. It and the backdrop register now act at once, and
+`md_vdp_tb` checks both.
+
+**Closed when** Sonic 3 matched MAME over a 2,699-frame script (2,698 frames equal, one
+half updated; sound 1.4 dB; the save identical), and every title was recorded with its known
+failures. MAME is GPL-2.0+ and is only run as a separate program.
+
+**Open questions:**
+- One commercial game was tested, for 45 seconds.
+- MAME is not a console. It gives DMA and FIFO waits almost no time, so the core's DMA timing
+  is checked only against the documented slots.
+- The Gate 5-7 test ROMs differ from MAME in corner cases: prohibited plane sizes, H scroll
+  mode 1, two-cell V scroll with fine H scroll, and sprite masking. Gates 6 and 7 stop early
+  in MAME on their own checks. Which is right needs a console.
+- `mot_68000` runs short loops 2-4% slow (its Gate 14).
 
 ## Gate 10: ZedBoard
 
 **Scope.** `iadtm_fpga/xilinx/zedboard_xc7z020/md`: cartridge ROM loaded from a PmodSD into
 the PS DDR (through a cache or prefetch, so the 68000 sees zero-wait ROM), VGA, ADAU1761
-audio, and pads on the buttons and switches. Block RAM need is about 36 of the 140 RAMB36.
+audio, and pads on the buttons and switches. Block RAM need is about
+52 of the 140 RAMB36: 36 for `md` and 16 for the battery RAM.
 
 **Closes when** timing closes at 53.69 MHz and a ROM runs on the board.

@@ -29,7 +29,7 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified (ZedBoard, with sound, SD-card cartridges) | ZedBoard: runs. QMTECH: built and timed, not yet loaded | `HW-028` | [hardware](snes/doc/SNES_HARDWARE.md), [gates](snes/doc/SNES_GATES.md) |
 | [PS1](ps1/README.md) | `mips32_1` (R3000A mode) | Simulation Verified on `mips32_1` (ZedBoard build timed, not yet run); Hardware Verified on the earlier aoR3000 (ZedBoard, a demo as the BIOS: picture and sound) | ZedBoard: whole PS1 with memories in the PS DDR; GPU-only demo | `FEAT-040`, `HW-020` | [hardware](ps1/doc/PS1_HARDWARE.md), [gates](ps1/doc/PS1_GATES.md) |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | Simulation Verified through Gate 8; 16 of 18 ngdevkit examples match MAME | QMTECH planned (Gate 10) | `FEAT-038` | [hardware](ng/doc/NG_HARDWARE.md), [gates](ng/doc/NG_GATES.md) |
-| [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Simulation Verified through Gate 8 | ZedBoard planned (Gate 10) | `FEAT-047` | [hardware](md/doc/MD_HARDWARE.md), [gates](md/doc/MD_GATES.md) |
+| [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Simulation Verified through Gate 9 | ZedBoard planned (Gate 10) | `FEAT-047` | [hardware](md/doc/MD_HARDWARE.md), [gates](md/doc/MD_GATES.md) |
 
 ## Board Targets
 

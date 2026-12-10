@@ -36,6 +36,7 @@ MD_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 MD_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
 MD_SW_HEX := sw/out/md_gate1.hex sw/out/md_gate2.hex sw/out/md_gate3.hex sw/out/md_gate4.hex \
 	sw/out/md_gate5.hex sw/out/md_gate6.hex sw/out/md_gate7.hex sw/out/md_gate8.hex \
+	sw/out/md_gate9.hex \
 	sw/out/.md_fm_gen.stamp
 MD_Z80ASM := sw/z80asm.py
 
@@ -49,6 +50,7 @@ sw/out/md_gate3.hex: sw/out/md_gate3_z80.bin
 sw/out/md_gate4.hex: sw/out/md_gate4_z80.bin
 sw/out/md_gate7.hex: sw/out/md_gate7_z80.bin
 sw/out/md_gate8.hex: sw/out/md_gate8_z80.bin
+sw/out/md_gate9.hex: sw/out/md_gate9_z80.bin
 
 # Gate 5: sw/md_gate5_gen.py writes the screens' data (included by sw/md_gate5.s) and
 # the reference frames hvl/md_gate5_tb.sv compares with (the stamp stands for them).
@@ -100,6 +102,57 @@ fm_ref_check:
 	    $(FM_REF_DIR)/obj/sim +WRITES=$$d/md_fm_writes.hex +EXPECT=$$d/ymfm.hex | grep -E 'check|PASS|FAIL'; \
 	done
 
+# Gate 9: the player. sw/md_play.cpp runs a cartridge image on hvl/md_play_top.sv and
+# records frames and sound; `make play ROM=<bin>` runs it, and `make mame_check ROM=<bin>`
+# runs MAME on the same image with the same buttons and compares (MAME is GPL-2.0+ and
+# only run, not built in or copied), each time with a new, empty battery RAM directory.
+# Images are the user's own and are not stored here.
+PLAY_DIR     ?= /tmp/md_play
+PLAY_THREADS ?= 1
+PLAY_OUT     ?= $(PLAY_DIR)/$(basename $(notdir $(ROM)))
+FRAMES ?= 600
+PADS   ?=
+PPM    ?= 0
+MAME   ?= mame
+MAME_DIR = $(abspath $(PLAY_OUT))/mame
+MD_PLAY := $(PLAY_DIR)/obj/md_play
+MD_PLAY_HDL := $(filter-out %_tb.sv %md_rom_model.sv,$(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES))
+
+player: $(MD_PLAY)
+$(MD_PLAY): sw/md_play.cpp $(MD_PLAY_HDL) $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
+	@mkdir -p $(PLAY_DIR)
+	$(VERILATOR) --cc --exe --build -j $(VERILATOR_BUILD_JOBS) --sv --top-module md_play_top \
+	    -O3 --x-assign fast --x-initial fast --noassert --threads $(PLAY_THREADS) \
+	    -CFLAGS "-O3 -march=native -std=c++17" -MAKEFLAGS "OPT_FAST=-O3" \
+	    -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(PLAY_DIR)/obj -o md_play \
+	    $(MD_PLAY_HDL) $(abspath sw/md_play.cpp)
+
+play: $(MD_PLAY)
+	@test -f "$(ROM)" || (echo "usage: make play ROM=<bin> [FRAMES=n PADS=\"frame:length:BUTTONS ...\" PPM=n SAVE=<file> PLAY_OUT=<dir>]"; exit 2)
+	mkdir -p $(PLAY_OUT)
+	$(MD_PLAY) --rom $(ROM) --out $(PLAY_OUT) --frames $(FRAMES) --ppm $(PPM) --pads "$(PADS)" $(if $(SAVE),--save $(SAVE))
+
+mame_run:
+	@test -f "$(ROM)" || (echo "usage: make mame_run ROM=<bin> [FRAMES=n PADS=...]"; exit 2)
+	mkdir -p $(MAME_DIR)/cfg
+	mktemp -d $(MAME_DIR)/nv.XXXXXX > $(MAME_DIR)/nvram.txt
+	cd $(MAME_DIR) && MAME_OUT=. MAME_FRAMES=$$(($(FRAMES) + 5)) MAME_PADS="$(PADS)" \
+	    $(MAME) genesis -cart $(abspath $(ROM)) -video none -sound none -samplerate 53267 \
+	    -wavwrite sound.wav -nothrottle -noautosave -skip_gameinfo -cfg_directory cfg \
+	    -nvram_directory $$(cat nvram.txt) -snapshot_directory cfg -diff_directory cfg -state_directory cfg \
+	    -inipath cfg -autoboot_script $(abspath sw/md_mame_dump.lua) > mame.log 2>&1 || (cat mame.log; exit 1)
+
+# The 68000's speed under different loads, on md and on MAME.
+timing_check: sw/out/md_timing.hex $(MD_PLAY)
+	$(MAKE) play mame_run ROM=sw/out/md_timing.bin FRAMES=90 PLAY_OUT=$(PLAY_DIR)/md_timing \
+	    SAVE=$(PLAY_DIR)/md_timing/save.bin
+	$(PYTHON) sw/md_timing.py $(PLAY_DIR)/md_timing/save.bin \
+	    $$(find $$(cat $(PLAY_DIR)/md_timing/mame/nvram.txt) -type f)
+
+mame_check: play mame_run
+	$(PYTHON) sw/md_mame_cmp.py $(PLAY_OUT) $(MAME_DIR) $(CMP_ARGS)
+
 sw/out/%.hex: sw/%.s $(MD_MKHEX)
 	@mkdir -p sw/out
 	$(MD_VASM) -Fbin -m68000 -no-opt -quiet -L sw/out/$*.lst -o sw/out/$*.bin $<
@@ -115,7 +168,7 @@ sw/out/%.hex: sw/%.s $(MD_MKHEX)
 	$(MD_HVL_DIRECTORY)/md_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .questa.simulate.timestamp: $(MD_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check clean
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check player play mame_run mame_check timing_check clean
 
 help:
 	@echo "Targets:"
@@ -123,6 +176,9 @@ help:
 	@echo "  questa_all           - The same benches with Questa"
 	@echo "  sw                   - Assemble the test ROMs into $(MD_SW_HEX)"
 	@echo "  fm_ref_check YMFM=<dir> - md_ym2612 and its model against ymfm, seeds FM_SEEDS"
+	@echo "  play ROM=<bin>       - Run a cartridge image: FRAMES, PADS, PPM, SAVE, PLAY_OUT"
+	@echo "  mame_check ROM=<bin> - The same, then compare frames and sound with MAME's"
+	@echo "  timing_check         - sw/md_timing.s on md and MAME: the 68000's speed under load"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."

@@ -175,9 +175,11 @@
 //
 //      Output: each pixel is composed as it is shown: sprite high, A high, B high,
 //      sprite low, A low, B low, then the backdrop (register 7), colour 0
-//      transparent; register 0 bit 5 blanks the leftmost 8 pixels to the backdrop,
-//      and a disabled display (register 1 bit 6, both taken at the V step) shows the
-//      backdrop. CRAM is read then, so a CRAM write shows from the next pixel. With
+//      transparent; register 0 bit 5 blanks the leftmost 8 pixels to the backdrop
+//      (taken at the V step), and a disabled display (register 1 bit 6) shows the
+//      backdrop. CRAM, the backdrop register and the display bit are read then, so a
+//      write to them shows from the next pixel: software turns the display on from an
+//      H-interrupt just before the first line it wants. With
 //      shadow/highlight (register 12 bit 3): the planes and backdrop are shadowed
 //      unless A or B has its priority bit there (even on a transparent pixel); a sprite
 //      pixel that shows in colour 63 shadows the pixel under it and in colour 62
@@ -379,10 +381,10 @@ module md_vdp
     /* verilator lint_on UNUSEDSIGNAL */
     logic [15:0]  c_pop_dat;
     // Renderer: the line's state, snapshotted at the V step to it
-    logic         s_lcb, s_disp, s_h40, s_vscr, s_wrigt, s_wdown;
+    logic         s_lcb, s_h40, s_vscr, s_wrigt, s_wdown;
     logic [2:0]   s_nta, s_ntb;                 // Plane A and B tables (8 KiB units)
     logic [4:0]   s_ntw;                        // Window table (2 KiB units)
-    logic [5:0]   s_bd, s_hsb;                  // Backdrop; H scroll table (1 KiB units)
+    logic [5:0]   s_hsb;                        // H scroll table (1 KiB units)
     logic [1:0]   s_hscr, s_hsz, s_vsz;         // H scroll mode; plane size
     logic [4:0]   s_whp, s_wvp;                 // Window position
     logic [9:0]   s_vsram [0:39];               // V scroll (bit 10 is not used)
@@ -1148,7 +1150,6 @@ module md_vdp
             r_jwa      <= 1'b0;
             r_jmask    <= 1'b0;
             s_lcb      <= 1'b0;
-            s_disp     <= 1'b0;
             s_h40      <= 1'b0;
             s_vscr     <= 1'b0;
             s_wrigt    <= 1'b0;
@@ -1156,7 +1157,6 @@ module md_vdp
             s_nta      <= 3'd0;
             s_ntb      <= 3'd0;
             s_ntw      <= 5'd0;
-            s_bd       <= 6'd0;
             s_hsb      <= 6'd0;
             s_hscr     <= 2'd0;
             s_hsz      <= 2'd0;
@@ -1211,12 +1211,10 @@ module md_vdp
                 // Take the line's state: line y draws, and the parse for y + 1 (for
                 // line 0 at the V step to $1FF) uses the same values.
                 s_lcb   <= r_reg[0][5];
-                s_disp  <= r_reg[1][6];
                 s_nta   <= r_reg[2][5:3];
                 s_ntw   <= r_reg[3][5:1];
                 s_ntb   <= r_reg[4][2:0];
                 s_sat   <= r_reg[5][6:0];
-                s_bd    <= r_reg[7][5:0];
                 s_vscr  <= r_reg[11][2];
                 s_hscr  <= r_reg[11][1:0];
                 s_h40   <= r_reg[12][0];
@@ -1455,7 +1453,7 @@ module md_vdp
             else if (b[3:0] != 4'd0 && b[6]) begin bci = b[5:0]; bhi = 1'b1; end
             else if (a[3:0] != 4'd0)         bci = a[5:0];
             else if (b[3:0] != 4'd0)         bci = b[5:0];
-            else                             bci = s_bd;
+            else                             bci = r_reg[7][5:0];
             swin  = sop && (sp[6] || !bhi);
             bnorm = a[6] || b[6];
             ci    = swin ? sp[5:0] : bci;
@@ -1467,8 +1465,8 @@ module md_vdp
                 else if (sp[3:0] == 4'd14)                 lvl = 2'd1;
                 else                                       lvl = (sp[6] || bnorm) ? 2'd1 : 2'd0;
             end
-            if (!s_disp || (s_lcb && (c_h_next < 9'd8))) begin
-                ci  = s_bd;
+            if (!r_reg[1][6] || (s_lcb && (c_h_next < 9'd8))) begin
+                ci  = r_reg[7][5:0];
                 lvl = 2'd1;
             end
             c = r_cram[ci];

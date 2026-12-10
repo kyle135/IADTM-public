@@ -17,7 +17,8 @@ seeded generator: every plane size, every H scroll mode, both V scroll modes wit
 H scroll (the left column), the window on each side with the window bug, the left
 column blank, the prohibited plane sizes, and a raster screen whose H-interrupt changes
 plane A's table, the backdrop, the H scroll table, the plane size and VSRAM at line
-112, then blanks the display from line 223.
+112, then blanks the display from line 223. The backdrop and the display bit act at
+once, so the program writes those two in the horizontal blank before the line.
 
 The reference draws each pixel on its own from the rules in hdl/md_vdp.sv's header and
 the unit README (Gate 5): for pixel x of line y and each plane it works out the
@@ -395,13 +396,26 @@ def dcw(words, per=16):
     return out
 
 
-def code_writes(regs, vsw):
+def code_writes(regs, vsw, label=None):
+    """Register and VSRAM writes as code. With a label, for an H-interrupt: the registers
+    that act at once (1, the display, and 7, the backdrop) are written last, in the
+    horizontal blank at the end of the line the interrupt starts."""
+    live = [w for w in regs if label and (w >> 8) & 0x1F in (1, 7)]
     out = []
     for w in regs:
-        out.append("        move.w  #$%04X,(VDP_CTRL).l" % w)
+        if w not in live:
+            out.append("        move.w  #$%04X,(VDP_CTRL).l" % w)
     for i, val in sorted(vsw.items()):
         out.append("        move.l  #$%08X,(VDP_CTRL).l" % cmd_vsram(2 * i))
         out.append("        move.w  #$%04X,(VDP_DATA).l" % val)
+    if live:
+        out += ["        movem.l d0/a6,-(sp)", "        lea     VDP_CTRL,a6",
+                "%s_a: move.w  (a6),d0" % label, "        btst    #2,d0",
+                "        bne.s   %s_a" % label,
+                "%s_b: move.w  (a6),d0" % label, "        btst    #2,d0",
+                "        beq.s   %s_b" % label]
+        out += ["        move.w  #$%04X,(a6)" % w for w in live]
+        out.append("        movem.l (sp)+,d0/a6")
     out.append("        rts")
     return out
 
@@ -413,9 +427,9 @@ def write_inc(path, screens):
          "DISPLAY_ON      equ     $%04X" % DISPLAY_ON, ""]
     rs = screens[RASTER_SCREEN][0]
     L.append("raster_split1:")
-    L += code_writes(rs.splits[0][1], rs.splits[0][2])
+    L += code_writes(rs.splits[0][1], rs.splits[0][2], "split1")
     L.append("raster_split2:")
-    L += code_writes(rs.splits[1][1], rs.splits[1][2])
+    L += code_writes(rs.splits[1][1], rs.splits[1][2], "split2")
     L.append("raster_restore:")
     L += code_writes(*rs.restore)
     L.append("")

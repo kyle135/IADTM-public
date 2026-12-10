@@ -2,9 +2,8 @@
 
 How the `md` RTL works: what each block is, how it is clocked, how the blocks talk to
 each other, and why they are built the way they are. The original console comes in
-only where it explains a design choice. The core is complete through Gate 8; the
-cartridge SRAM and a board image are still to come (see
-[MD_GATES.md](MD_GATES.md)).
+only where it explains a design choice. The core is complete through Gate 9; a board
+image is still to come (see [MD_GATES.md](MD_GATES.md)).
 
 For status and commands see the [README](../README.md).
 
@@ -18,8 +17,9 @@ For status and commands see the [README](../README.md).
 6. [The Z80 Side: `md_zbus`](#6-the-z80-side-md_zbus)
 7. [The VDP: `md_vdp`](#7-the-vdp-md_vdp)
 8. [Sound: `md_ym2612`, `md_psg`, `md_snd_mix`](#8-sound-md_ym2612-md_psg-md_snd_mix)
-9. [Top-Level Ports](#9-top-level-ports)
-10. [Known Limits](#10-known-limits)
+9. [The Cartridge: `md_cart`](#9-the-cartridge-md_cart)
+10. [Top-Level Ports](#10-top-level-ports)
+11. [Known Limits](#11-known-limits)
 
 ---
 
@@ -54,7 +54,7 @@ md                                  (53.693175 MHz master clock)
 └── md_snd_mix                      YM2612 and PSG to one stereo output
 ```
 
-The cartridge and the `/TIME` region are ports of `md`; the core has no BIOS and no TMSS,
+The cartridge and the `/TIME` region are ports of `md`, and `md_cart` plugs into both. The core has no BIOS and no TMSS,
 like an early model 1, so the 68000 boots straight from the cartridge.
 
 ## 2. One Master Clock and Its Enables: `md_clkgen`
@@ -84,14 +84,14 @@ slack).
 
 | Address | Device |
 | --- | --- |
-| `$000000-$3FFFFF` | Cartridge ROM (SRAM at `$200000` when enabled, Gate 9) |
+| `$000000-$3FFFFF` | Cartridge: ROM, with battery RAM usually at `$200000` ([section 9](#9-the-cartridge-md_cart)) |
 | `$400000-$7FFFFF` | Expansion (Sega CD): nothing, reads `$FFFF` |
 | `$A00000-$A0FFFF` | Z80 space (RAM, YM2612, bank register, VDP) |
 | `$A10000-$A1001F` | I/O: version, controller data and control, serial registers |
 | `$A11000` | Memory mode (no effect on a cartridge console) |
 | `$A11100` | Z80 BUSREQ (write), bus granted (read, bit 8) |
 | `$A11200` | Z80 RESET |
-| `$A130F1` | SRAM enable and write protect (Gate 9) |
+| `$A130F1` | Battery RAM map and write protect, in `md_cart` |
 | `$C00000-$C0001F` | VDP: data `$C00000/2`, control `$C00004/6`, HV counter `$C00008`, PSG `$C00011` |
 | `$E00000-$FFFFFF` | 64 KiB work RAM, mirrored |
 
@@ -333,7 +333,9 @@ during fills and copies, and polls the status's DMA bit. Its own data writes go 
 A tile engine on VRAM port B draws line y **during the line before**, from the V step
 (about 760 master clocks before the line's first pixel), using register and VSRAM values
 taken at that step. That is when Genesis Plus GX draws a line, so a raster change made in
-the H-interrupt shows from the next line. Each line, the engine does three jobs:
+the H-interrupt shows from the next line. The colours, the backdrop register and the
+display bit are the exception: they act at once (see
+[Composing a pixel](#composing-a-pixel)). Each line, the engine does three jobs:
 
 1. **Line y's sprites** into a sprite line buffer.
 2. **Line y's planes,** column by column, into two line buffers (A, holding plane A or
@@ -387,7 +389,10 @@ highlights it; colour 14 of palettes 0-2 stays normal. The three levels of a 3-b
 c are c (shadow), 2c (normal) and c + 7 (highlight), so RGB comes out as 4 bits per
 channel.
 
-The left column blank (register 0 bit 5) and a disabled display show the backdrop.
+The left column blank (register 0 bit 5) and a disabled display (register 1 bit 6) show the
+backdrop (register 7). The display bit and the backdrop are read at each pixel, like CRAM,
+so a game can turn the display on in the horizontal blank just before the first line it
+wants.
 
 ## 8. Sound: `md_ym2612`, `md_psg`, `md_snd_mix`
 
@@ -445,7 +450,60 @@ line stops the YM2612, so the PSG is not interrupted.
 A PSG channel at full volume swings 2,800, about a quarter of an FM channel: the balance
 Genesis Plus GX tuned to a model 1.
 
-## 9. Top-Level Ports
+## 9. The Cartridge: `md_cart`
+
+`md`'s cartridge port is the cartridge slot: whatever answers there is the cartridge.
+`md_cart` is one with ROM and battery RAM. The ROM itself is a memory outside it (a model in
+the benches, DDR on the ZedBoard), and the RAM is 64 KiB of block RAM inside it.
+
+```
+md ── cartridge port ──┐            ┌── ROM port ── ROM memory (bench, DDR)
+                       ├─ md_cart ──┤
+md ── /TIME writes ────┘            └── battery port ── save file (SD card)
+                           64 KiB RAM
+```
+
+### Finding the RAM: the header
+
+Nothing on the bus says where a cartridge's RAM is, but the ROM's header does. So before the
+68000 runs, `md_cart` reads six words of it, then raises `o_ready`; the board holds `md` in
+reset until then.
+
+| Address | Holds |
+| --- | --- |
+| `$1B0` | `RA` if there is battery memory |
+| `$1B2` | Which bytes it has: `$F8` odd, `$F0` even, `$E0` both |
+| `$1B3` | `$20` for RAM (`$40` is a serial EEPROM, not built) |
+| `$1B4`, `$1B8` | First and last address |
+
+Many cartridges use an 8-bit RAM chip on the odd bytes. A byte the RAM lacks reads `$FF`.
+
+### RAM over ROM: `$A130F1`
+
+Cartridges up to 2 MiB put the RAM at `$200000`, after the ROM. In a larger one the two
+overlap, and the cartridge has a register to choose:
+
+| Bit | 1 means |
+| --- | --- |
+| 0 | The RAM is mapped, hiding the ROM under it |
+| 1 | The RAM can't be written |
+
+At reset the RAM is mapped only if it starts past the end of the ROM, so a cartridge without
+the register works too. The register is decoded for every cartridge, whether the real one
+had it or not.
+
+### Saves: the battery port
+
+The RAM's second port belongs to the board. It loads the save before it releases `md`, and
+reads the RAM back when `o_bat_dirty` says the game has written it. The RAM survives a
+reset. A save is the 64 KiB as they lie, word address A15-A1, even byte first.
+
+### Timing
+
+The RAM answers in one clock and never waits. ROM reads go straight through: `md_cart` adds
+only logic, and passes on the memory's ready signal, which stretches the 68000's cycle.
+
+## 10. Top-Level Ports
 
 | Port | Meaning |
 | --- | --- |
@@ -465,11 +523,18 @@ Genesis Plus GX tuned to a model 1.
 | `VERSION` | `$A0` |
 | `PAD_TIMEOUT` | 80,540 master clocks (1.5 ms) |
 
-## 10. Known Limits
+## 11. Known Limits
 
-- **Not built yet:** cartridge SRAM (Gate 9), the board image (Gate 10).
+- **Not built yet:** the board image (Gate 10).
+- **The 68000 runs a few percent slow in code full of jumps.** `mot_68000` reads up to two
+  words further ahead than the real chip and throws them away at a jump, and is 1-2 clocks
+  over in `RTS` and jumps through a register (its Gate 14). `make timing_check` measures
+  2-4% on short loops.
+- **Cartridge sizes** that are not a power of two must be padded by the loader. No ROM bank
+  switching, so nothing over 4 MiB.
 - **VDP fetch timing** is not the console's: registers and VSRAM are taken once per line
-  at the V step, so mid-line VSRAM writes don't reach later columns. Access slot positions
+  at the V step, so mid-line VSRAM writes don't reach later columns. (The backdrop and the
+  display bit are live.) Access slot positions
   come from Genesis Plus GX, not from a console.
 - **DMA:** a register write does not stop a running fill or copy, and a copy with CD4
   clear ends without copying (the console locks up).
@@ -477,7 +542,8 @@ Genesis Plus GX tuned to a model 1.
   stays 262 lines.
 - **Simplifications that hide game bugs:** the Z80 window reaches everything (on the
   console some targets lock up); Z80 RAM is dual-port; unmapped reads return `$FFFF`.
-- **Sound** is checked against ymfm, not a console. The DC offset and the model 1's
+- **Sound** is checked against ymfm, not a console. MAME mixes the PSG about 4 dB louder
+  against the YM2612 than this core does. The DC offset and the model 1's
   low-pass filter are left to the board's audio output. A write during busy always works,
   and the YM2612's test registers do nothing.
 - **Pads** answer TH at once (a real pad takes about a microsecond).

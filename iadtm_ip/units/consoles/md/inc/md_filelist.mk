@@ -22,6 +22,8 @@ MD_TOPS := \
 	md_gate6 \
 	md_gate7 \
 	md_gate8 \
+	md_gate9 \
+	md_cart \
 	md_fm \
 	md_psg \
 	md_snd_mix \
@@ -103,11 +105,14 @@ ALL_VERILOG_HDL_FILES += \
 	$(MD_HDL_DIRECTORY)/md_snd_mix.sv \
 	$(MD_HDL_DIRECTORY)/md_zbus.sv \
 	$(MD_HDL_DIRECTORY)/md_vdp.sv \
-	$(MD_HDL_DIRECTORY)/md.sv
+	$(MD_HDL_DIRECTORY)/md.sv \
+	$(MD_HDL_DIRECTORY)/md_cart.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_rom_model.sv \
+	$(MD_HVL_DIRECTORY)/md_play_top.sv \
+	$(MD_HVL_DIRECTORY)/md_cart_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_clkgen_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_cpu_map_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_io_tb.sv \
@@ -125,4 +130,5 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_gate5_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate6_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate7_tb.sv \
-	$(MD_HVL_DIRECTORY)/md_gate8_tb.sv
+	$(MD_HVL_DIRECTORY)/md_gate8_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_gate9_tb.sv
