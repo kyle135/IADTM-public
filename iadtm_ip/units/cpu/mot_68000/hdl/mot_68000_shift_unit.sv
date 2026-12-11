@@ -19,7 +19,9 @@
 //          (width-1-count) [clipped to width-1] and comparing against an all-sign-bit
 //          value: this is true iff any bit shifted through the sign position during
 //          the count differed from the original sign, without needing to inspect
-//          every intermediate step.
+//          every intermediate step. A count of the width or more shifts every bit
+//          through the sign position and a zero in after them, so V is then set for
+//          any nonzero operand (even all ones, whose sign only changes at the end).
 //        - ROL/ROR are a width-W circular rotate (count mod W); ROXL/ROXR are
 //          modeled as a (W+1)-bit circular rotate of {X, data}, which naturally
 //          reproduces the datasheet's zero-count behaviour (X unaffected, C=X, data
@@ -147,7 +149,7 @@ module mot_68000_shift_unit
     assign b_eff_cnt_v   = (i_count > 6'd7) ? 4'd7 : i_count[3:0];
     assign b_eff_shift_v = 4'd7 - b_eff_cnt_v;
     assign b_chk_s  = b_asr_s >>> b_eff_shift_v;
-    assign b_v_asl  = (b_chk_s != {8{b_data[7]}});
+    assign b_v_asl  = (i_count >= 6'd8)  ? (b_data != 8'd0)  : (b_chk_s != {8{b_data[7]}});
     assign b_rot_amt = i_count % 6'd8;
     assign b_rol = (b_rot_amt == 6'd0) ? b_data : ((b_data << b_rot_amt) | (b_data >> (6'd8 - b_rot_amt)));
     assign b_ror = (b_rot_amt == 6'd0) ? b_data : ((b_data >> b_rot_amt) | (b_data << (6'd8 - b_rot_amt)));
@@ -174,7 +176,7 @@ module mot_68000_shift_unit
     assign w_eff_cnt_v   = (i_count > 6'd15) ? 5'd15 : {1'b0, i_count[3:0]};
     assign w_eff_shift_v = 5'd15 - w_eff_cnt_v;
     assign w_chk_s  = w_asr_s >>> w_eff_shift_v;
-    assign w_v_asl  = (w_chk_s != {16{w_data[15]}});
+    assign w_v_asl  = (i_count >= 6'd16) ? (w_data != 16'd0) : (w_chk_s != {16{w_data[15]}});
     assign w_rot_amt = i_count % 6'd16;
     assign w_rol = (w_rot_amt == 6'd0) ? w_data : ((w_data << w_rot_amt) | (w_data >> (6'd16 - w_rot_amt)));
     assign w_ror = (w_rot_amt == 6'd0) ? w_data : ((w_data >> w_rot_amt) | (w_data << (6'd16 - w_rot_amt)));
@@ -200,7 +202,7 @@ module mot_68000_shift_unit
     assign l_eff_cnt_v   = (i_count > 6'd31) ? 6'd31 : i_count;
     assign l_eff_shift_v = 6'd31 - l_eff_cnt_v;
     assign l_chk_s  = l_asr_s >>> l_eff_shift_v;
-    assign l_v_asl  = (l_chk_s != {32{l_data[31]}});
+    assign l_v_asl  = (i_count >= 6'd32) ? (l_data != 32'd0) : (l_chk_s != {32{l_data[31]}});
     assign l_rot_amt = i_count % 6'd32;
     assign l_rol = (l_rot_amt == 6'd0) ? l_data : ((l_data << l_rot_amt) | (l_data >> (6'd32 - l_rot_amt)));
     assign l_ror = (l_rot_amt == 6'd0) ? l_data : ((l_data >> l_rot_amt) | (l_data << (6'd32 - l_rot_amt)));

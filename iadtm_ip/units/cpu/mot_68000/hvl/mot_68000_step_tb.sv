@@ -9,7 +9,7 @@
 //               SingleStepTests/m68000 tests (MAME's microcoded 68000; not in this
 //               repository) converted by sw/step_tests.py.
 //               For each test the core is reset into a preamble served from an overlay
-//               (the reset vectors and a ROM window at PRE_BASE, visible only until the
+//               (the reset vectors and a ROM window at pre_base, visible only until the
 //               preamble's last instruction): it loads USP and D0-D7/A0-A6, then RTE
 //               pops SR and PC (from an overlaid frame below SSP) into the instruction
 //               under test. When that instruction (or the
@@ -28,7 +28,7 @@
 
 module mot_68000_step_tb;
 
-    localparam logic [23:0] PRE_BASE = 24'hFFF000;   // preamble ROM window (overlay)
+    logic [23:0] pre_base = 24'hFFF000;               // preamble ROM window (overlay), chosen per test
 
     logic        clk = 1'b0;
     logic        rst_n = 1'b0;
@@ -55,7 +55,7 @@ module mot_68000_step_tb;
     logic [23:0] frame_base;                         // RTE frame (SR, PC) the preamble pops
     logic [15:0] frame [0:2];
     wire         w_frame_hit = pre_on && (badr >= frame_base) && (badr < frame_base + 24'd6);
-    wire         w_pre_hit = pre_on && ((badr < 24'd8) || (badr[23:7] == PRE_BASE[23:7]));
+    wire         w_pre_hit = pre_on && ((badr < 24'd8) || (badr[23:7] == pre_base[23:7]));
 
     function automatic logic [7:0] rd8(input int a);
         return mem.exists(a) ? mem[a] : 8'h00;
@@ -68,8 +68,8 @@ module mot_68000_step_tb;
     endfunction
 
     wire [15:0] w_rdat = w_frame_hit ? frame[(badr - frame_base) >> 1] :
-                         w_pre_hit ? ((badr < 24'd8) ? (badr == 24'd4 ? {8'h00, PRE_BASE[23:16]} :
-                                                        badr == 24'd6 ? PRE_BASE[15:0] :
+                         w_pre_hit ? ((badr < 24'd8) ? (badr == 24'd4 ? {8'h00, pre_base[23:16]} :
+                                                        badr == 24'd6 ? pre_base[15:0] :
                                                         badr == 24'd0 ? 16'h0000 : 16'h0400)
                                                      : pre[badr[6:1]])
                                    : {rd8(int'(badr)), rd8(int'(badr) | 1)};
@@ -124,9 +124,19 @@ module mot_68000_step_tb;
         // RTE ; table of 15 longs at +32. RTE loads SR and PC together, so a set trace
         // bit first applies to the instruction under test, and pops a frame served from
         // the overlay (the test's RAM below SSP is left alone).
-        logic [31:0] tab = {8'h00, PRE_BASE} + 32'd32;
         logic [31:0] tgt = r[18] - 32'd4;
         logic [31:0] fsp = r[16] - 32'd6;
+        logic [31:0] tab;
+        // The 128-byte window must not hide the RTE frame or any of the test's RAM
+        // (a test whose SSP is just above $FFF000 would otherwise read its frame
+        // words as register values).
+        logic [23:0] cand [0:3] = '{24'hFFF000, 24'hF00000, 24'h800000, 24'h400000};
+        foreach (cand[c]) begin
+            bit clash = (fsp[23:0] + 24'd6 > cand[c]) && (fsp[23:0] < cand[c] + 24'd128);
+            foreach (mem[a]) if (a >= int'(cand[c]) && a < int'(cand[c]) + 128) clash = 1;
+            if (!clash) begin pre_base = cand[c]; break; end
+        end
+        tab = {8'h00, pre_base} + 32'd32;
         put_pre(0, 16'h207C); put_pre(1, r[15][31:16]); put_pre(2, r[15][15:0]);
         put_pre(3, 16'h4E60);
         put_pre(4, 16'h4CF9); put_pre(5, 16'h7FFF); put_pre(6, tab[31:16]); put_pre(7, tab[15:0]);
@@ -240,7 +250,7 @@ module mot_68000_step_tb;
             if (bad) begin
                 n_fail++;
                 if (n_fail <= show) begin
-                    $display("FAIL %s", name);
+                    $display("FAIL %s%s", name, ae ? "  (address error)" : "");
                     for (int i = 0; i < 8; i++) if (snap_d[i] !== fr[i])
                         $display("    D%0d %08h, expected %08h (was %08h)", i, snap_d[i], fr[i], ir[i]);
                     for (int i = 0; i < 7; i++) if (snap_a[i] !== fr[8+i])

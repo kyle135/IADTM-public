@@ -107,7 +107,7 @@ is the history of how each piece landed; this section is the to-do list.
   exact stacked PC and address-error access address (both approximations now);
   address error from an odd SSP during exception stacking.
 - **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
-  87.6% pass, and 38,951 of the 39,478 failures end in an address error (Gate 15
+  87.6% pass, and 38,950 of the 39,470 failures end in an address error (Gate 15
   frame fidelity). See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
 - **Gates 16 and 18:** silicon quirks, and real software on a board.
 
@@ -1862,8 +1862,9 @@ destination is known from the instruction itself.
 `v1/` directory. `sw/step_tests.py` converts each `.json.bin` file to a text
 vector file, and `hvl/mot_68000_step_tb.sv` runs it:
 
-- Memory is a sparse byte array loaded with the test's RAM. A small preamble ROM at
-  `$FFF000`, reached through the reset vectors, loads USP, D0-D7/A0-A6 and SSP, then
+- Memory is a sparse byte array loaded with the test's RAM. A small preamble ROM
+  (normally at `$FFF000`; moved when that window would cover the test's RAM or the
+  `RTE` frame), reached through the reset vectors, loads USP, D0-D7/A0-A6 and SSP, then
   `RTE`s through a frame holding the test's SR and PC, so every test starts with the
   trace bit, the supervisor bit and the prefetch exactly as specified. The preamble
   and the frame are switched out of memory once the `RTE` has read them.
@@ -1878,16 +1879,15 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
 `sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
 `STEP_RECORD=1` rewrites the baseline. The run takes about seven minutes.
 
-Results (2026-12-10, Verilator 5.052): **278,022 of 317,500 (87.6%)**; 66 of the 127
-files pass all 2,500. Of the 39,478 failures, 38,951 are tests that end in an address
+Results (2026-12-11, Verilator 5.052): **278,030 of 317,500 (87.6%)**; 67 of the 127
+files pass all 2,500. Of the 39,470 failures, 38,950 are tests that end in an address
 error: the long frame's stacked PC, status word and SR, and how far an instruction
 gets (a predecrement, a `DBcc`'s count) before the fault, differ per instruction on the
-68000. That is Gate 15 work (exact stack frames). The other 527, not yet fixed:
+68000. That is Gate 15 work (exact stack frames). The other 520, not yet fixed:
 `LINK A7` (326: the 68000 pushes A7 as it was before the decrement; the core pushes
-the decremented value), `CHK` with a memory source (194: the stacked PC differs by 2
-in some forms), `ASL.b` by 8 or more (6: V should be set when a nonzero operand is
-shifted out entirely) and one `TST.w`. `run_step_tests.py` prints each file's
-address-error failures beside its pass count.
+the decremented value) and `CHK` with a memory source (194: the stacked PC differs by
+2 in some forms). `run_step_tests.py` prints each file's address-error failures beside
+its pass count, and the bench marks each failing address-error test.
 
 Fixes the vectors found (rev 1.31):
 
@@ -1897,6 +1897,8 @@ Fixes the vectors found (rev 1.31):
   the faulting instruction's address plus 2, as the 68000 does.
 - The long frame's status word carries IR bits 15-5 in its upper bits.
 - `CHK` traps with Z, V and C clear; a divide overflow leaves N=1, Z=0, V=1, C=0.
+- `ASL` by the operand width or more sets V for any nonzero operand, all ones included
+  (every bit passes through the sign and a zero follows them; rev 1.32).
 - `ABCD`, `SBCD` and `NBCD` follow the 68000's datapath: a binary add or subtract
   corrected by 6 per digit that carried or borrowed, so invalid (non-BCD) digits and
   the undefined N and V come out as on the chip. `mot_68000_bcd_tb` now checks all
@@ -1984,6 +1986,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.32 | 2026-12-11 | _pending_ | **Gate 17: `ASL` overflow and a bench fix.** `ASL` by a count of the operand width or more now sets V for any nonzero operand (it missed all ones, whose sign changes only when the first zero arrives). `mot_68000_step_tb` moves its preamble ROM away from `$FFF000` when that window would cover the test's RAM or `RTE` frame (one `TST.w` and one `MOVEA.l` test have SSP just above it), and marks failing address-error tests. Vectors: 278,030 of 317,500; the 520 failures that aren't address errors are `LINK A7` and `CHK` with a memory source. `make regression` passes (Verilator 5.052). | |
 | 1.31 | 2026-12-10 | _pending_ | **Gate 17 started: SingleStepTests/m68000 vectors (`FEAT-054`).** New `make step_check STEP_TESTS=<v1 dir>` (`hvl/mot_68000_step_tb.sv`, `sw/step_tests.py`, `sw/run_step_tests.py`, baseline `sw/step_baseline.txt`): 278,022 of 317,500 MAME-generated tests pass (87.6%, from 80.2% on the first run), 66 of 127 files completely; 38,951 of the 39,478 failures end in an address error (Gate 15). RTL fixes the vectors found: brief extension words ignore bits 10-8; an odd-PC address error stacks the instruction's address + 2; the long frame's status word carries IR bits 15-5; `CHK` clears Z, V and C as it traps; a divide overflow sets N=1, Z=0, V=1, C=0; `mot_68000_bcd` follows the 68000's datapath for invalid digits, N and V (was Musashi's algorithm). Benches updated to match: `mot_68000_bcd_tb` (new reference, 262,656 cases), `mot_68000_ea_tb`, `mot_68000_exception_tb`, `mot_68000_operand_tb`, `sw/tests/exc.s` and `muldiv.s`; MCL68's errata are now 18 (8 SR, 8 BCD, 2 divide-flag). `make regression` passes, run in two parts after the last bench edit (Verilator 5.052; sw 21/21 with mcl68, gate12, gate13 1,618 cases with the seven known, `ce_check`). | |
 | 1.30 | 2026-12-09 | _pending_ | **A masked interrupt no longer slows every instruction (`FEAT-038`).** Any interrupt request deferred the instruction-boundary decision a cycle, so while a request the mask held off was pending each instruction ran several clocks long: a `tst.w d16(sp)` / taken `bne.s` loop took 31 clocks instead of 22 under the Neo Geo's pending level-3 reset interrupt (the timing `FEAT-038` measured against MAME). The boundary now waits only when an interrupt could be taken: an NMI, a level above the current mask, or one above the mask the boundary cycle's SR write sets (`w_int_could_take`, replacing `w_int_request`). Gate 13 gains 12 cases with a masked level-3 request pending (1,618 cases: 1,611 exact, the seven known); against the old logic 9 of them fail. `make regression` passes (sw 21/21, `gate12`, `gate13`, `ce_check`, `verilator_all`), and `consoles/ng` and `consoles/md` `verilator_all` pass; Verilator 5.052 with the `verilator#8346` patch. Gate 11 synthesis not rerun. | `FEAT-038` (68000 part) |
 | 1.29 | 2026-12-07 | `e6fd39f1` | **`gate11_ml505` passes the ISE licence (`BUG-081` closed).** `GATE11_ISE` set only `XILINX`, so MAP stopped for want of a licence in a shell without `XILINXD_LICENSE_FILE`; it now adds `LM_LICENSE_FILE` from `tools.mk`'s `XILINX_ISE_LICENSE`, as `XILINX_ISE_ENV` does. `make gate11_ml505` with `XILINXD_LICENSE_FILE` unset: 30 ns met at 29.901 ns, 0 timing errors (as rev 1.28). | `BUG-081` |
