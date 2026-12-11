@@ -232,7 +232,7 @@ module mot_68000
     logic        w_xs_gen;                      // Retire of a single-operand sequenced form
     logic        w_pe_ok, w_pe_illegal;         // PEA with a control EA
     logic [31:0] w_sp_new;                      // SP - 4 (PEA/LINK push address)
-    logic [31:0] w_lk_val;                      // Value LINK pushes (An; SP-4 for A7)
+    logic [31:0] w_lk_val;                      // Value LINK pushes (An; A7 before the decrement)
     logic        w_stk_push;                    // PEA/LINK retire
     logic        w_stk_wr_start;                // ...push write started
     logic        w_ul_pop;                      // UNLK retire
@@ -463,6 +463,7 @@ module mot_68000
     logic signed [15:0] w_chk_bound;            // CHK: the upper bound (source <ea>, word, signed)
     logic        w_chk_eval;                    // CHK's source operand is available this cycle
     logic        w_exc_chk;                     // CHK <ea>,Dn bounds violated: Dn<0 or Dn><ea>
+    logic        w_chk_flags;                   // CHK in bounds: N, Z, V, C cleared
     logic        w_exec_chk_mem;                // Start CHK's memory-operand read (stack_unit READ)
     logic        r_stack_is_chk;                // The stack op in flight is CHK's operand read
     logic        w_ea_pc_rel;                   // EA is (d16,PC) or (d8,PC,Xn): program space
@@ -1263,7 +1264,9 @@ module mot_68000
     // PEA, LINK, UNLK, MOVEM (slice 5).
     //   PEA <ea> / LINK An,#d: one long write to SP-4 at retire, SP <- SP-4 then (LINK:
     //     An <- SP-4 on port B; when the write completes SP <- SP + d). LINK A7 pushes
-    //     the decremented SP.
+    //     SP as it was before the decrement, as the 68000 does (MAME's microcoded core
+    //     and the SingleStepTests vectors), not the Programmer's Reference Manual's
+    //     decremented value.
     //   UNLK An: one long read at An; when it completes An <- (An) and SP <- An+4 (port
     //     B; for UNLK A7 the popped value wins).
     //   MOVEM: one transfer per set mask bit (X_MM), word or long, at increasing
@@ -1275,7 +1278,7 @@ module mot_68000
     assign w_pe_ok      = w_dec_is_pea && w_ea_is_memory && !w_ea_illegal && !w_ea_predec && !w_ea_postinc;
     assign w_pe_illegal = w_dec_is_pea && !w_pe_ok;
     assign w_sp_new     = w_reg_a7 - 32'd4;
-    assign w_lk_val     = (w_dec_ea_reg == 3'b111) ? w_sp_new : w_sel_a_ea;
+    assign w_lk_val     = (w_dec_ea_reg == 3'b111) ? w_reg_a7 : w_sel_a_ea;
     assign w_stk_push   = r_retire && (w_pe_ok || w_dec_is_link);
     assign w_stk_wr_start = w_stk_push && !w_reg_a7[0];
     assign w_ul_pop     = r_retire && w_dec_is_unlk;
@@ -1874,7 +1877,7 @@ module mot_68000
                         w_exec_move_reg || w_exec_move_to_ccr || (w_xs_wr_done && w_mv) ||
                         w_ae_flags || w_exec_imm_ccr || w_sb_exec ||
                         (w_sx_exec && (w_sx_mtccr || w_sx_tas || w_sx_nbcd)) || w_md_fin ||
-                        (w_xy_exec && !w_xy_bcd) || w_bcd_flags;
+                        (w_xy_exec && !w_xy_bcd) || w_bcd_flags || w_chk_flags;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
@@ -1891,6 +1894,10 @@ module mot_68000
                           w_md_ovf, 1'b0};
         else if (w_sx_exec && w_sx_mtccr)
             w_ccr_wdat = w_sx_val[7:0];
+        else if (w_chk_flags)
+            // CHK within bounds: N is cleared, and the undefined Z, V and C too (the
+            // 68000, as MAME's microcoded core and the SingleStepTests vectors have it).
+            w_ccr_wdat = {3'b000, w_sr_x, 4'b0000};
         else if (w_bcd_flags)
             // BCD: C = X = decimal carry/borrow, Z cleared if nonzero (else unchanged)
             w_ccr_wdat = {3'b000, w_bcd_c, w_bcd_n, w_sr_z && (w_bcd_res == 8'd0), w_bcd_v, w_bcd_c};
@@ -1927,7 +1934,8 @@ module mot_68000
     //   starts straight from that completion. CHK sets N as part of the instruction
     //   (Dn's sign bit in either trapping case) before exception processing, so the
     //   stacked SR carries the new N (w_exc_old_sr). Z/V/C are undefined in the manual;
-    //   the 68000 clears them (as MAME's microcoded core does; SingleStepTests).
+    //   the 68000 clears them (as MAME's microcoded core does; SingleStepTests). A CHK
+    //   that doesn't trap clears N, Z, V and C (w_chk_flags).
     // Group 1 (stacked PC = the faulting instruction itself -- which is what lets a
     // Line-A/Line-F handler read the opcode it is emulating):
     //   illegal instruction ($4AFC and every other undefined encoding, vector 4),
@@ -1962,6 +1970,7 @@ module mot_68000
                             ((r_retire && (w_ea_is_dn_direct || w_ea_is_immediate)) ||
                              (w_stack_done && r_stack_is_chk));
     assign w_exc_chk      = w_chk_eval && ((w_chk_dn < 16'sd0) || (w_chk_dn > w_chk_bound));
+    assign w_chk_flags    = w_chk_eval && !w_exc_chk;
     assign w_dec_is_imm_sr = w_dec_is_ori_sr || w_dec_is_andi_sr || w_dec_is_eori_sr;
     // CHK takes a data-mode source: An direct, or a reserved mode, is an illegal
     // instruction (vector 4, stacking CHK's own address).

@@ -39,11 +39,11 @@ stack_mem_tests:
         unlk    a2
         CHECK_A a7,STACK_TOP
 
-        TEST    $0d02                   ; LINK A7: pushes the decremented SP
-        link    a7,#-4
-        CHECK_A a7,STACK_TOP-8
+        TEST    $0d02                   ; LINK A7: pushes SP as it was before the
+        link    a7,#-4                  ; decrement (the 68000; the manual's sequence
+        CHECK_A a7,STACK_TOP-8          ; would push SP-4)
         move.l  (STACK_TOP-4).l,d0
-        CHECK_L d0,STACK_TOP-4
+        CHECK_L d0,STACK_TOP
         lea     (STACK_TOP).l,a7
 
         TEST    $0d03                   ; MOVEM store, control EA: increasing addresses
