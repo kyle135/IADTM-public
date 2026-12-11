@@ -24,16 +24,20 @@
 #define ML505_DDR2_PHYS_ALL  0x20000000u
 #define ML505_DDR2_ALL_BYTES (256u * 1024u * 1024u)
 
-/* mips32_1's TLB has the R3000 layout: 16 entries, one 4 KB page each (no PageMask
-   or EntryLo1). Index [13:8] entry number; EntryHi [31:12] VPN, [11:6] ASID;
-   EntryLo0 [31:12] PFN, [11] N (uncached), [10] D (writable), [9] V, [8] G. */
-#define TLB_INDEX(n)       ((uint32_t)(n) << 8)
+/* mips32_1's 4KEc TLB (MIPS32 R2): 16 dual entries, each mapping an even/odd pair of
+   pages. Index [3:0] entry number; EntryHi [31:13] VPN2, [7:0] ASID; EntryLo0/1
+   [25:6] PFN (PA >> 12), [5:3] C (2 = uncached), [2] D (writable), [1] V, [0] G;
+   PageMask 0 = 4 KB pages. Two entries that match the same address make TLBWI take
+   a Machine Check, so two adjacent 4 KB pages always go in one entry. */
+#define TLB_INDEX(n)       ((uint32_t)(n))
 #define TLB_ENTRIES        16u
 #define TLB_PAGE_BYTES     4096u
-#define TLB_LO_N           (1u << 11)
-#define TLB_LO_D           (1u << 10)
-#define TLB_LO_V           (1u << 9)
-#define TLB_LO_G           (1u << 8)
+#define TLB_PAIR_BYTES     (2u * TLB_PAGE_BYTES)
+#define TLB_LO_PFN(pa)     (((uint32_t)(pa) >> 12) << 6)
+#define TLB_LO_C_UNCACHED  (2u << 3)
+#define TLB_LO_D           (1u << 2)
+#define TLB_LO_V           (1u << 1)
+#define TLB_LO_G           (1u << 0)
 #define KSEG2              0xC0000000u   /* kernel mapped */
 
 /* Slots 0 and 1: apb_uart (RS232 #1 and #2) */

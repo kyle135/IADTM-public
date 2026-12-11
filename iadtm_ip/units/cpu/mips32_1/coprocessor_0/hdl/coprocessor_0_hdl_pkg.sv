@@ -71,6 +71,7 @@ package coprocessor_0_hdl_pkg;
 	localparam int CP0_STATUS_KSU_MSB     = 4;
 	localparam int CP0_STATUS_IM_LSB      = 8;    // Interrupt mask [15:8]
 	localparam int CP0_STATUS_IM_MSB      = 15;
+	localparam int CP0_STATUS_TS_BIT      = 21;   // TLB shutdown: a Machine Check was taken (FEAT-051 step 3)
 	localparam int CP0_STATUS_BEV_BIT     = 22;   // Bootstrap exception vectors
 	localparam int CP0_STATUS_FR_BIT      = 26;   // FPU register mode: 1 = 64-bit FPRs
 
@@ -103,6 +104,7 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [4:0] CP0_EXC_OV     = 5'd12;  // Arithmetic overflow
 	localparam logic [4:0] CP0_EXC_TRAP   = 5'd13;  // Trap
 	localparam logic [4:0] CP0_EXC_FPE    = 5'd15;  // Floating-point exception
+	localparam logic [4:0] CP0_EXC_MCHECK = 5'd24;  // Machine Check: a TLB write would make two entries match
 
 	//-------------------------------------------------------------------------
 	// Exception-vector geometry (MIPS32r2 PRA §6.4)

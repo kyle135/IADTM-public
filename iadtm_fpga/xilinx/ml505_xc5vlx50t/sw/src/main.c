@@ -67,22 +67,27 @@ static void delay_us(uint32_t us)
 
 /* ---------------------------------------------------------------- TLB */
 
-/* Write TLB entry `index`: the 4 KB page at virtual `va` maps to physical `pa`,
-   global, valid, writable and uncached. */
-static void tlb_map(uint32_t index, uint32_t va, uint32_t pa)
+/* Write TLB entry `index`: the 8 KB pair at virtual `va` (8 KB aligned) maps its even
+   4 KB page to physical `pa_even` and its odd page to `pa_odd`, global, valid,
+   writable and uncached. */
+static void tlb_map(uint32_t index, uint32_t va, uint32_t pa_even, uint32_t pa_odd)
 {
-    const uint32_t hi = va & ~(TLB_PAGE_BYTES - 1u);        /* ASID 0 */
-    const uint32_t lo = (pa & ~(TLB_PAGE_BYTES - 1u)) | TLB_LO_N | TLB_LO_D | TLB_LO_V | TLB_LO_G;
+    const uint32_t flags = TLB_LO_C_UNCACHED | TLB_LO_D | TLB_LO_V | TLB_LO_G;
+    const uint32_t hi  = va & ~(TLB_PAIR_BYTES - 1u);       /* ASID 0 */
+    const uint32_t lo0 = TLB_LO_PFN(pa_even) | flags;
+    const uint32_t lo1 = TLB_LO_PFN(pa_odd)  | flags;
     __asm__ volatile(
         ".set push\n\t.set noreorder\n\t"
         "mtc0  %0, $0\n\t"          /* Index    */
         "mtc0  %1, $10\n\t"         /* EntryHi  */
         "mtc0  %2, $2\n\t"          /* EntryLo0 */
+        "mtc0  %3, $3\n\t"          /* EntryLo1 */
+        "mtc0  $0, $5\n\t"          /* PageMask: 4 KB pages */
         "nop\n\tnop\n\t"
         "tlbwi\n\t"
         "nop\n\tnop\n\tnop\n\tnop\n\t"
         ".set pop"
-        : : "r"(TLB_INDEX(index)), "r"(hi), "r"(lo) : "memory");
+        : : "r"(TLB_INDEX(index)), "r"(hi), "r"(lo0), "r"(lo1) : "memory");
 }
 
 /* ---------------------------------------------------------------- DDR2 */
@@ -107,12 +112,11 @@ static void ddr2_test(void)
     d[0] = 0xA5A5A5A5u;
     for (uint32_t k = 2; k < 27; k++)
         d[(1u << k) / 4u] = 0x5A000000u | k;
-    /* Offset 2^27, the upper 128 MB, only through the TLB: entry 0 maps it at kseg2,
-       entry 1 maps offset 0 there too. */
+    /* Offset 2^27, the upper 128 MB, only through the TLB: entry 0's even page maps
+       it at kseg2, its odd page maps offset 0 there too. */
     volatile uint32_t *const hi  = (volatile uint32_t *)KSEG2;
     volatile uint32_t *const lo0 = (volatile uint32_t *)(KSEG2 + TLB_PAGE_BYTES);
-    tlb_map(0, KSEG2, ML505_DDR2_PHYS_ALL + (1u << 27));
-    tlb_map(1, KSEG2 + TLB_PAGE_BYTES, ML505_DDR2_PHYS_ALL);
+    tlb_map(0, KSEG2, ML505_DDR2_PHYS_ALL + (1u << 27), ML505_DDR2_PHYS_ALL);
     hi[0] = 0x5A00001Bu;
     if (d[0] != 0xA5A5A5A5u)
         bad |= 1u;
@@ -177,11 +181,12 @@ static uint32_t soak_pattern(uint32_t word, uint32_t pass)
 /* Returns 1 when a pass finishes. */
 static uint32_t ddr2_soak_step(void)
 {
-    const uint32_t slot = soak_page % TLB_ENTRIES;
-    if (slot == 0)                        /* map the next 64 KB window, all 16 entries */
-        for (uint32_t n = 0; n < TLB_ENTRIES; n++)
-            tlb_map(n, KSEG2 + n * TLB_PAGE_BYTES,
-                    ML505_DDR2_PHYS_ALL + (soak_page + n) * TLB_PAGE_BYTES);
+    const uint32_t slot = soak_page % (2u * TLB_ENTRIES);
+    if (slot == 0)                        /* map the next 128 KB window, all 16 pairs */
+        for (uint32_t n = 0; n < TLB_ENTRIES; n++) {
+            const uint32_t pa = ML505_DDR2_PHYS_ALL + (soak_page + 2u * n) * TLB_PAGE_BYTES;
+            tlb_map(n, KSEG2 + n * TLB_PAIR_BYTES, pa, pa + TLB_PAGE_BYTES);
+        }
 
     volatile uint32_t *const p = (volatile uint32_t *)(KSEG2 + slot * TLB_PAGE_BYTES);
     const uint32_t base = soak_page * (TLB_PAGE_BYTES / 4u);

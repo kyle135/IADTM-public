@@ -26,6 +26,8 @@ module coprocessor_0_interrupt_tb;
     bit [2:0] pipe_cp0_tlbop = '0;
     bit [31:0] pipe_tlb_read_hi = '0;
     bit [31:0] pipe_tlb_read_lo = '0;
+    bit [31:0] pipe_tlb_read_lo1 = '0;
+    bit [31:0] pipe_tlb_read_pm = '0;
     bit pipe_tlb_probe_hit = 1'b0;
     bit [4:0] pipe_tlb_probe_index = '0;
 
@@ -72,13 +74,17 @@ module coprocessor_0_interrupt_tb;
             .exception_vector(exception_vector[core]),
             .exception_taken(exception_taken[core]),
             .tlb_read_entry_hi('0),
-            .tlb_read_entry_lo('0),
+            .tlb_read_entry_lo0('0),
+            .tlb_read_entry_lo1('0),
+            .tlb_read_page_mask('0),
             .tlb_probe_hit(1'b0),
             .tlb_probe_index('0),
             .tlb_we(),
             .tlb_index(),
             .tlb_entry_hi(),
-            .tlb_entry_lo(),
+            .tlb_entry_lo0(),
+            .tlb_entry_lo1(),
+            .tlb_page_mask(),
             .tlb_asid(),
             .o_status_erl(),
             .o_kseg0_cacheable(),
@@ -117,13 +123,17 @@ module coprocessor_0_interrupt_tb;
         .exception_vector(),
         .exception_taken(),
         .tlb_read_entry_hi(pipe_tlb_read_hi),
-        .tlb_read_entry_lo(pipe_tlb_read_lo),
+        .tlb_read_entry_lo0(pipe_tlb_read_lo),
+        .tlb_read_entry_lo1(pipe_tlb_read_lo1),
+        .tlb_read_page_mask(pipe_tlb_read_pm),
         .tlb_probe_hit(pipe_tlb_probe_hit),
         .tlb_probe_index(pipe_tlb_probe_index),
         .tlb_we(),
         .tlb_index(),
         .tlb_entry_hi(),
-        .tlb_entry_lo(),
+        .tlb_entry_lo0(),
+        .tlb_entry_lo1(),
+        .tlb_page_mask(),
         .tlb_asid(),
         .o_status_erl(),
         .o_kseg0_cacheable(pipe_kseg0_cacheable),
@@ -204,14 +214,15 @@ module coprocessor_0_interrupt_tb;
           pipe_cp0_wdata = 32'h1234_5678;
           @(posedge clk);
           #1ns;
-          check("pipelined MFC0 forwards a same-edge MTC0 value", pipe_cp0_rdata == 32'h1234_5678);
+          // EntryHi keeps VPN2[31:13] and ASID[7:0] (FEAT-051 step 3)
+          check("pipelined MFC0 forwards a same-edge MTC0 value (EntryHi mask)", pipe_cp0_rdata == 32'h1234_4078);
 
           @(negedge clk);
           pipe_cp0_en = 1'b0;
           pipe_cp0_we = 1'b0;
           @(posedge clk);
           #1ns;
-          check("pipelined MFC0 returns the registered CP0 value", pipe_cp0_rdata == 32'h1234_5678);
+          check("pipelined MFC0 returns the registered CP0 value", pipe_cp0_rdata == 32'h1234_4078);
 
           @(negedge clk);
           pipe_cp0_en = 1'b1;
@@ -223,14 +234,28 @@ module coprocessor_0_interrupt_tb;
           check("pipelined MFC0 forwards TLBR EntryLo0", pipe_cp0_rdata == 32'h89AB_CDEF);
 
           @(negedge clk);
+          pipe_cp0_raddr = {5'd3, 3'd0};
+          pipe_tlb_read_lo1 = 32'h0123_4567;
+          @(posedge clk);
+          #1ns;
+          check("pipelined MFC0 forwards TLBR EntryLo1", pipe_cp0_rdata == 32'h0123_4567);
+
+          @(negedge clk);
+          pipe_cp0_raddr = {5'd5, 3'd0};
+          pipe_tlb_read_pm = 32'h0001_E000;
+          @(posedge clk);
+          #1ns;
+          check("pipelined MFC0 forwards TLBR PageMask", pipe_cp0_rdata == 32'h0001_E000);
+
+          @(negedge clk);
           pipe_cp0_tlbop = 3'b100;
           pipe_cp0_raddr = {5'd0, 3'd0};
           pipe_tlb_probe_hit = 1'b1;
           pipe_tlb_probe_index = 5'd7;
           @(posedge clk);
           #1ns;
-          check("pipelined MFC0 forwards TLBP Index", pipe_cp0_rdata[31] == 1'b0
-              && pipe_cp0_rdata[13:8] == 6'd7);
+          check("pipelined MFC0 forwards TLBP Index (P = 0, Index[3:0] = 7)",
+              pipe_cp0_rdata == 32'h0000_0007);
 
           @(negedge clk);
           pipe_cp0_en = 1'b0;

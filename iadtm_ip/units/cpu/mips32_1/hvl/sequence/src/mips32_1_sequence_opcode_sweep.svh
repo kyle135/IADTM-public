@@ -201,8 +201,19 @@ class mips32_1_sequence_opcode_sweep extends uvm_sequence #(mips32_1_sequence_it
         program_mem.push_back({6'h11, 5'd0, 5'd14, 5'd0,  11'd0}); // MFC1 $14, F0
         program_mem.push_back({6'h11, 5'd2, 5'd15, 5'd0,  11'd0}); // CFC1 $15, FIR
         program_mem.push_back({6'h11, 5'd6, 5'd12, 5'd31, 11'd0}); // CTC1 $12, FCSR
+        // TLBWI writes EntryHi 0 at Index 0. Two entries that match the same address make a
+        // 4KEc TLBWI/TLBWR take a Machine Check (FEAT-051 step 3), so TLBWR gets its own
+        // VPN2, and Wired = 15 pins Random to 15 so a rerun rewrites the same entry.
         program_mem.push_back({6'h10, 5'b10000, 5'd0, 5'd0, 5'd0, 6'b000010}); // TLBWI
+        program_mem.push_back({LUI_OP, 5'd0, 5'd12, 16'h0040});                // $12 = 0x0040_0000
+        program_mem.push_back({6'h10, 5'd4, 5'd12, 5'd10, 11'd0});             // MTC0 $12, EntryHi
+        program_mem.push_back({ORI_OP, 5'd0, 5'd13, 16'd15});
+        program_mem.push_back({6'h10, 5'd4, 5'd13, 5'd6,  11'd0});             // MTC0 $13, Wired (Random = 15)
+        program_mem.push_back(32'h0000_00C0);                                  // EHB
         program_mem.push_back({6'h10, 5'b10000, 5'd0, 5'd0, 5'd0, 6'b000110}); // TLBWR
+        program_mem.push_back(32'h0000_00C0);                                  // EHB
+        program_mem.push_back({6'h10, 5'd4, 5'd0, 5'd6,  11'd0});              // MTC0 $0, Wired
+        program_mem.push_back({6'h10, 5'd4, 5'd0, 5'd10, 11'd0});              // MTC0 $0, EntryHi
 
         // SYSCALL, BREAK and the traps are in mips32_1_sequence_exception (VER-038).
         // Here the first of them vectored to 0x1FC0_0380, which is inside this program,

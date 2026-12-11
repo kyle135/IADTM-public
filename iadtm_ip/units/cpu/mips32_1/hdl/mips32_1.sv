@@ -99,8 +99,11 @@
 //   While CP0 Status.ERL is set (it is at reset), kuseg is unmapped and
 //   uncached: paddr = vaddr, with no TLB lookup.
 //
-//   Both u_immu and u_dmmu share a single 16-entry fully-associative TLB
-//   managed by CP0 (TLBWI / TLBWR instructions via u_coprocessor_0).
+//   Both u_immu and u_dmmu hold copies of one MIPS32 Release 2 (4KEc) TLB: 16
+//   dual entries (even/odd page pairs, PageMask 4 KB-256 MB, C field, 8-bit ASID),
+//   written in lockstep by TLBWI / TLBWR through u_coprocessor_0. A write lands
+//   only when the instruction commits (tlb_we_commit); one that would make two
+//   entries match raises a Machine Check (exc_mcheck, ExcCode 24) instead.
 //
 //
 // ── Coprocessor Integration ──────────────────────────────────────────────────
@@ -111,6 +114,7 @@
 //   MFC0         │ COP0, rs=00000 │ CP0 register[rd, sel] → GPR[rt]  (1-cycle)
 //   TLBWI        │ COP0, CO, func=000010 │ Write TLB[Index]
 //   TLBWR        │ COP0, CO, func=000110 │ Write TLB[Random]
+//   TLBR / TLBP  │ COP0, CO, func=000001 / 001000 │ Read TLB[Index] / probe EntryHi
 //   MTC1         │ COP1, rs=00100 │ GPR[rt] → FPR[fs]
 //   MFC1         │ COP1, rs=00000 │ FPR[fs] → GPR[rt]  (1-cycle read)
 //   CTC1         │ COP1, rs=00110 │ GPR[rt] → CP1 ctrl reg[fs] (FCSR only)
@@ -130,7 +134,7 @@
 // ── Completion Roadmap ───────────────────────────────────────────────────────
 //   · [DONE] Exception dispatch: i/d_tlb_miss, i/d_tlb_invalid, d_tlb_modified, SYSCALL/BREAK,
 //     timer/HW interrupts and ERET drive CP0 Cause/BadVAddr/EPC and redirect the PC.
-//   · TLBR / TLBP instructions in CP0.
+//   · [DONE] TLBR / TLBP instructions in CP0; the 4KEc TLB formats (FEAT-051 step 3).
 //   · [DONE] CP1 FP arithmetic pipeline (ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S).
 //   · [DONE] CP1 LWC1/SWC1 load-store path and BC1T/BC1F branch decode.
 //   · [DONE] cp1_fp_except → CP0.Cause.FPE exception dispatch (enabled FP exceptions on
@@ -164,6 +168,7 @@ import coprocessor_0_hdl_pkg::CP0_EXC_ADEL,
     coprocessor_0_hdl_pkg::CP0_EXC_OV,
     coprocessor_0_hdl_pkg::CP0_EXC_TRAP,
     coprocessor_0_hdl_pkg::CP0_EXC_FPE,
+    coprocessor_0_hdl_pkg::CP0_EXC_MCHECK,
     coprocessor_0_hdl_pkg::CP0_EXC_CPU;
 `default_nettype wire
 import math_common_pkg::clog2;
@@ -414,11 +419,15 @@ module mips32_1
     wire         wb_from_cp0;           // WB mux: source is CP0
     wire         wb_from_cp1;           // WB mux: source is CP1 (FPR or ctrl)
     // TLB management                   //-----------------------------------------------
-    wire         tlb_we;                // CP0 → MMU: TLB write pulse
-    wire [  4:0] tlb_index;             // CP0 → MMU: entry index to write
+    wire         tlb_we;                // CP0 → MMU: TLBWI/TLBWR in EX
+    wire         tlb_we_commit;         // → MMU: ...and it commits (no exception, not held)
+    wire [  4:0] tlb_index;             // CP0 → MMU: entry index to write or read
     wire [31:0]  tlb_entry_hi;          // CP0 → MMU: EntryHi value
-    wire [31:0]  tlb_entry_lo;          // CP0 → MMU: EntryLo0 value
-    wire [  5:0] tlb_asid;              // CP0 → MMU: current ASID
+    wire [31:0]  tlb_entry_lo0;         // CP0 → MMU: EntryLo0 value (even page)
+    wire [31:0]  tlb_entry_lo1;         // CP0 → MMU: EntryLo1 value (odd page)
+    wire [31:0]  tlb_page_mask;         // CP0 → MMU: PageMask value
+    wire [  7:0] tlb_asid;              // CP0 → MMU: current ASID
+    wire         tlb_wdup;              // MMU: the TLB write would make two entries match
     wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
     wire         cp0_kseg0_cacheable;   // CP0 → MMU: Config.K0 != 2 (FEAT-044)
     wire         cp0_user_mode;         // CP0 → MMU/decode: user mode (BUG-055)
@@ -447,7 +456,9 @@ module mips32_1
     wire         tlb_re;                // CP0 TLBR request to MMUs
     wire         tlb_probe;             // CP0 TLBP request to MMUs
     wire [31:0]  tlb_read_entry_hi;     // MMU readback of TLB entry-hi at tlb_index
-    wire [31:0]  tlb_read_entry_lo;     // MMU readback of TLB entry-lo at tlb_index
+    wire [31:0]  tlb_read_entry_lo0;    // MMU readback of the even page at tlb_index
+    wire [31:0]  tlb_read_entry_lo1;    // MMU readback of the odd page at tlb_index
+    wire [31:0]  tlb_read_page_mask;    // MMU readback of the page mask at tlb_index
     wire         tlb_probe_hit;         // MMU probe found a matching entry
     wire [  4:0] tlb_probe_index;       // MMU probe matched index
     // Write Back Stage                 //-----------------------------------------------
@@ -1613,6 +1624,7 @@ module mips32_1
     logic        exc_fpe;
     logic        exc_ri;
     logic        exc_cpu;
+    logic        exc_mcheck;
 
     // An interrupt needs a precise return address and nothing to undo. A bubble has no PC, and
     // a load or store may already be on the bus, where re-running it would repeat the access.
@@ -1635,13 +1647,18 @@ module mips32_1
     assign exc_trap = ex_trap;
     assign exc_fpe  = cp1_fp_except;
     assign exc_ri   = ex_reserved_instr;
+    // Machine Check (FEAT-051 step 3): a TLBWI/TLBWR whose entry would match an address
+    // another entry already matches. The write does not happen (tlb_we_commit).
+    assign exc_mcheck = ex_valid && tlb_we && tlb_wdup;
 
     assign exception_req    = exc_int | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
-                            | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu;
+                            | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu
+                            | exc_mcheck;
     // Coprocessor Unusable is an instruction-validity exception, below only the interrupt:
     // its instruction makes no access, so no data-side exception can come with it.
     assign exc_code         = exc_int  ? CP0_EXC_INT
                             : exc_cpu  ? CP0_EXC_CPU
+                            : exc_mcheck ? CP0_EXC_MCHECK
                             : exc_mod  ? CP0_EXC_MOD
                             : exc_tlbs ? CP0_EXC_TLBS
                             : exc_tlbl ? CP0_EXC_TLBL
@@ -1661,6 +1678,10 @@ module mips32_1
     assign exc_bad_vaddr_we = exc_adel | exc_ades | exc_tlbl | exc_tlbs | exc_mod;
     assign exc_tlb_refill   = ex_ifault_refill || (d_tlb_miss && (ex_mem_read || ex_mem_write));
     assign eret_req         = ex_eret && !exception_req;
+    // TLBWI/TLBWR write the TLB once, as they leave EX: not while EX is held (TLBWR's
+    // Random moves every cycle), and not when an exception (an interrupt, a Machine
+    // Check) takes the instruction.
+    assign tlb_we_commit    = tlb_we && ex_valid && !ex_hold && !exception_req;
     // EX holds its registers through a memory stall, so the pulse waits for the cycle the
     // instruction leaves EX. An exception in that cycle (an interrupt) cancels it; the
     // instruction re-executes after the handler returns.
@@ -2098,8 +2119,10 @@ module mips32_1
             assign tlb_we              = 1'b0;
             assign tlb_index           = 5'd0;
             assign tlb_entry_hi        = 32'd0;
-            assign tlb_entry_lo        = 32'd0;
-            assign tlb_asid            = 6'd0;
+            assign tlb_entry_lo0       = 32'd0;
+            assign tlb_entry_lo1       = 32'd0;
+            assign tlb_page_mask       = 32'd0;
+            assign tlb_asid            = 8'd0;
             assign cp0_status_erl      = 1'b0;
             assign cp0_kseg0_cacheable = 1'b1;
             assign cp0_status_fr       = 1'b0;
@@ -2139,8 +2162,10 @@ module mips32_1
             .hw_irq              ( hw_irq              ), // [I][6]  Hardware interrupts → Cause.IP[7:2]
             .perf_event          ( w_perf_event        ), // [I][8]  Performance-counter events (FEAT-026)
             .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Pending enabled interrupt
-            .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [I][32] MMU TLBR readback high word
-            .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [I][32] MMU TLBR readback low word
+            .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [I][32] MMU TLBR readback → EntryHi
+            .tlb_read_entry_lo0  ( tlb_read_entry_lo0  ), // [I][32] MMU TLBR readback → EntryLo0
+            .tlb_read_entry_lo1  ( tlb_read_entry_lo1  ), // [I][32] MMU TLBR readback → EntryLo1
+            .tlb_read_page_mask  ( tlb_read_page_mask  ), // [I][32] MMU TLBR readback → PageMask
             .tlb_probe_hit       ( tlb_probe_hit       ), // [I][1] MMU probe hit flag
             .tlb_probe_index     ( tlb_probe_index     ), // [I][5] MMU probe hit index
             //--------------------------------------------//---------------------------------
@@ -2160,11 +2185,13 @@ module mips32_1
             //--------------------------------------------//---------------------------------
             // TLB Management — shared with u_immu/u_dmmu // Direction, Size & Description(s)
             //--------------------------------------------//---------------------------------
-            .tlb_we              ( tlb_we              ), // [O][1]  TLB write-enable pulse
-            .tlb_index           ( tlb_index           ), // [O][5]  TLB entry index to write
-            .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN + ASID
-            .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
-            .tlb_asid            ( tlb_asid            ), // [O][6]  Current ASID (CP0.EntryHi[11:6])
+            .tlb_we              ( tlb_we              ), // [O][1]  TLBWI/TLBWR in EX
+            .tlb_index           ( tlb_index           ), // [O][5]  TLB entry index (Random for TLBWR)
+            .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN2, ASID
+            .tlb_entry_lo0       ( tlb_entry_lo0       ), // [O][32] CP0.EntryLo0: even page
+            .tlb_entry_lo1       ( tlb_entry_lo1       ), // [O][32] CP0.EntryLo1: odd page
+            .tlb_page_mask       ( tlb_page_mask       ), // [O][32] CP0.PageMask
+            .tlb_asid            ( tlb_asid            ), // [O][8]  Current ASID (CP0.EntryHi[7:0])
             .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
             .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
             .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
@@ -2263,7 +2290,10 @@ module mips32_1
             assign d_tlb_invalid         = 1'b0;
             assign d_tlb_modified        = 1'b0;
             assign tlb_read_entry_hi     = 32'd0;
-            assign tlb_read_entry_lo     = 32'd0;
+            assign tlb_read_entry_lo0    = 32'd0;
+            assign tlb_read_entry_lo1    = 32'd0;
+            assign tlb_read_page_mask    = 32'd0;
+            assign tlb_wdup              = 1'b0;
             assign tlb_probe_hit         = 1'b0;
             assign tlb_probe_index       = 5'd0;
         end else begin : g_mmu
@@ -2296,30 +2326,35 @@ module mips32_1
             .i_erl               ( cp0_status_erl      ), // [I][1] Status.ERL: kuseg unmapped
             .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
             .i_user              ( cp0_user_mode       ), // [I][1] User mode: kernel addresses fault
-            .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+            .asid                ( tlb_asid            ), // [I][8] Current ASID (from CP0.EntryHi[7:0])
             //--------------------------------------------//---------------------------------
             // Translation Result                         // Direction, Size & Description(s)
             //--------------------------------------------//---------------------------------
             .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
             .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
             .addr_error          ( i_addr_error        ), // [O][1] User-mode fetch from a kernel address
-            .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0, or mapped with N=0
+            .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0 (K0 != 2), or mapped with C != 2
             .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
             .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
             .tlb_modified        (                     ), // [O][1] Unused — IMMU never stores
             .tlb_re              ( tlb_re              ), // [I][1] TLBR read request
             .tlb_probe           ( tlb_probe           ), // [I][1] TLBP probe request
-            .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [O][32] Readback hi for TLBR
-            .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [O][32] Readback lo for TLBR
+            .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [O][32] TLBR → EntryHi
+            .tlb_read_entry_lo0  ( tlb_read_entry_lo0  ), // [O][32] TLBR → EntryLo0
+            .tlb_read_entry_lo1  ( tlb_read_entry_lo1  ), // [O][32] TLBR → EntryLo1
+            .tlb_read_page_mask  ( tlb_read_page_mask  ), // [O][32] TLBR → PageMask
             .tlb_probe_hit       ( tlb_probe_hit       ), // [O][1] Probe hit
             .tlb_probe_index     ( tlb_probe_index     ), // [O][5] Probe matched index
+            .o_tlb_wdup          ( tlb_wdup            ), // [O][1] Write would make two entries match
             //--------------------------------------------//---------------------------------
             // TLB Management (shared with u_dmmu)        // Direction, Size & Description(s)
             //--------------------------------------------//---------------------------------
-            .tlb_we              ( tlb_we              ), // [I][1] Write-enable from CP0
-            .tlb_index           ( tlb_index           ), // [I][5] Entry index to write
-            .tlb_entry_hi        ( tlb_entry_hi        ), // [I][32] CP0.EntryHi: VPN + ASID
-            .tlb_entry_lo        ( tlb_entry_lo        ));// [I][32] CP0.EntryLo: PFN + V/D/G
+            .tlb_we              ( tlb_we_commit       ), // [I][1] TLBWI/TLBWR commits
+            .tlb_index           ( tlb_index           ), // [I][5] Entry index to write or read
+            .tlb_entry_hi        ( tlb_entry_hi        ), // [I][32] CP0.EntryHi: VPN2, ASID
+            .tlb_entry_lo0       ( tlb_entry_lo0       ), // [I][32] CP0.EntryLo0: even page
+            .tlb_entry_lo1       ( tlb_entry_lo1       ), // [I][32] CP0.EntryLo1: odd page
+            .tlb_page_mask       ( tlb_page_mask       ));// [I][32] CP0.PageMask
 
         // ── Data MMU ────────────────────────────────────────────────────────────────────────
         // Translates the effective data address to a physical address before data_memory.
@@ -2346,30 +2381,35 @@ module mips32_1
             .i_erl              ( cp0_status_erl     ), // [I][1] Status.ERL: kuseg unmapped
             .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
             .i_user             ( cp0_user_mode      ), // [I][1] User mode: kernel addresses fault
-            .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+            .asid               ( tlb_asid           ), // [I][8] Current ASID (from CP0.EntryHi[7:0])
             //------------------------------------------//-----------------------------------
             // Translation Result                       // Direction, Size & Description(s)
             //------------------------------------------//-----------------------------------
             .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
             .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded: gates the access
             .addr_error         ( d_addr_error       ), // [O][1] User-mode access to a kernel address
-            .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0, or mapped with N=0
+            .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0 (K0 != 2), or mapped with C != 2
             .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
             .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
             .tlb_modified       ( d_tlb_modified     ), // [O][1] Store to D=0 page (future: exception)
             .tlb_re             ( tlb_re             ), // [I][1] TLBR read request
             .tlb_probe          ( tlb_probe          ), // [I][1] TLBP probe request
             .tlb_read_entry_hi  (                   ), // [O][32] Unused (same TLB contents as IMMU)
-            .tlb_read_entry_lo  (                   ), // [O][32] Unused (same TLB contents as IMMU)
+            .tlb_read_entry_lo0 (                   ), // [O][32] Unused (same TLB contents as IMMU)
+            .tlb_read_entry_lo1 (                   ), // [O][32] Unused (same TLB contents as IMMU)
+            .tlb_read_page_mask (                   ), // [O][32] Unused (same TLB contents as IMMU)
             .tlb_probe_hit      (                   ), // [O][1] Unused (IMMU copy consumed)
             .tlb_probe_index    (                   ), // [O][5] Unused (IMMU copy consumed)
+            .o_tlb_wdup         (                   ), // [O][1] Unused (IMMU copy consumed)
             //------------------------------------------//-----------------------------------
             // TLB Management (shared with u_immu)      // Direction, Size & Description(s)
             //------------------------------------------//-----------------------------------
-            .tlb_we             ( tlb_we             ), // [I][1] Write-enable from CP0
-            .tlb_index          ( tlb_index          ), // [I][5] Entry index to write
-            .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN + ASID
-            .tlb_entry_lo       ( tlb_entry_lo       ));// [I][32] CP0.EntryLo: PFN + V/D/G
+            .tlb_we             ( tlb_we_commit      ), // [I][1] TLBWI/TLBWR commits
+            .tlb_index          ( tlb_index          ), // [I][5] Entry index to write or read
+            .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN2, ASID
+            .tlb_entry_lo0      ( tlb_entry_lo0      ), // [I][32] CP0.EntryLo0: even page
+            .tlb_entry_lo1      ( tlb_entry_lo1      ), // [I][32] CP0.EntryLo1: odd page
+            .tlb_page_mask      ( tlb_page_mask      ));// [I][32] CP0.PageMask
 
         end
     endgenerate

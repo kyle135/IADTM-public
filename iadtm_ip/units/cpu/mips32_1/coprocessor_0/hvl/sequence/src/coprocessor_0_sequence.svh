@@ -21,10 +21,13 @@ class coprocessor_0_sequence extends uvm_sequence #(coprocessor_0_sequence_item)
     //-------------------------------------------------------------------------
     int unsigned n_random = 400;
 
-    localparam int unsigned N_RW = 14;
+    localparam int unsigned N_RW = 17;
     const logic [7:0] RW_ADDRS [N_RW] = '{
         coprocessor_0_hdl_pkg::CP0_INDEX,    coprocessor_0_hdl_pkg::CP0_RANDOM,
         coprocessor_0_hdl_pkg::CP0_ENTRYLO0, coprocessor_0_hdl_pkg::CP0_WIRED,
+        // 4KEc TLB registers (FEAT-051 step 3)
+        coprocessor_0_hdl_pkg::CP0_ENTRYLO1, coprocessor_0_hdl_pkg::CP0_CONTEXT,
+        coprocessor_0_hdl_pkg::CP0_PAGEMASK,
         coprocessor_0_hdl_pkg::CP0_BADVADDR, coprocessor_0_hdl_pkg::CP0_ENTRYHI,
         coprocessor_0_hdl_pkg::CP0_STATUS,   coprocessor_0_hdl_pkg::CP0_INTCTL,
         coprocessor_0_hdl_pkg::CP0_EPC,      coprocessor_0_hdl_pkg::CP0_EBASE,

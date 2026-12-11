@@ -46,37 +46,39 @@ module memory_management_unit_tb;
         .A (32),
         .N (16)
     ) u_dut (
-        .i_clk            ( i_clk                        ),
-        .i_rst_n           ( dut_if.i_rst_n         ),
-        .vaddr          ( dut_if.vaddr        ),
-        .vaddr_valid    ( dut_if.vaddr_valid  ),
-        .is_store       ( dut_if.is_store     ),
-        .i_erl          ( 1'b0                ), // TLB path only; ERL is checked in mips32_1_exception_tb
-        .i_kseg0_cacheable ( 1'b1             ), // Config.K0 = 3 (reset)
-        .i_user         ( 1'b0                ), // Kernel mode; user-mode address errors: mips32_1_exception_tb
-        .asid           ( dut_if.asid         ),
-        .paddr          ( dut_if.paddr        ),
-        .paddr_valid    ( dut_if.paddr_valid  ),
-        .addr_error     (                     ), // Unused: always 0 in kernel mode
-        .tlb_miss       ( dut_if.tlb_miss     ),
-        .tlb_invalid    ( dut_if.tlb_invalid  ),
-        .tlb_modified   ( dut_if.tlb_modified ),
-        .tlb_re         ( dut_if.tlb_re       ),
-        .tlb_probe      ( dut_if.tlb_probe    ),
-        .tlb_read_entry_hi( dut_if.tlb_read_entry_hi ),
-        .tlb_read_entry_lo( dut_if.tlb_read_entry_lo ),
-        .tlb_probe_hit  ( dut_if.tlb_probe_hit ),
-        .tlb_probe_index( dut_if.tlb_probe_index ),
-        .tlb_we         ( dut_if.tlb_we       ),
-        .tlb_index      ( dut_if.tlb_index    ),
-        .tlb_entry_hi   ( dut_if.tlb_entry_hi ),
-        .tlb_entry_lo   ( dut_if.tlb_entry_lo )
+        .i_clk              ( i_clk                     ),
+        .i_rst_n            ( dut_if.i_rst_n            ),
+        .vaddr              ( dut_if.vaddr              ),
+        .vaddr_valid        ( dut_if.vaddr_valid        ),
+        .is_store           ( dut_if.is_store           ),
+        .i_erl              ( 1'b0                      ), // TLB path only; ERL is checked in mips32_1_exception_tb
+        .i_kseg0_cacheable  ( 1'b1                      ), // Config.K0 = 3 (reset)
+        .i_user             ( 1'b0                      ), // Kernel mode; user-mode address errors: mips32_1_exception_tb
+        .asid               ( dut_if.asid               ),
+        .paddr              ( dut_if.paddr              ),
+        .paddr_valid        ( dut_if.paddr_valid        ),
+        .paddr_cacheable    ( dut_if.paddr_cacheable    ),
+        .addr_error         (                           ), // Unused: always 0 in kernel mode
+        .tlb_miss           ( dut_if.tlb_miss           ),
+        .tlb_invalid        ( dut_if.tlb_invalid        ),
+        .tlb_modified       ( dut_if.tlb_modified       ),
+        .tlb_re             ( dut_if.tlb_re             ),
+        .tlb_probe          ( dut_if.tlb_probe          ),
+        .tlb_read_entry_hi  ( dut_if.tlb_read_entry_hi  ),
+        .tlb_read_entry_lo0 ( dut_if.tlb_read_entry_lo0 ),
+        .tlb_read_entry_lo1 ( dut_if.tlb_read_entry_lo1 ),
+        .tlb_read_page_mask ( dut_if.tlb_read_page_mask ),
+        .tlb_probe_hit      ( dut_if.tlb_probe_hit      ),
+        .tlb_probe_index    ( dut_if.tlb_probe_index    ),
+        .o_tlb_wdup         ( dut_if.tlb_wdup           ),
+        .tlb_we             ( dut_if.tlb_we             ),
+        .tlb_index          ( dut_if.tlb_index          ),
+        .tlb_entry_hi       ( dut_if.tlb_entry_hi       ),
+        .tlb_entry_lo0      ( dut_if.tlb_entry_lo0      ),
+        .tlb_entry_lo1      ( dut_if.tlb_entry_lo1      ),
+        .tlb_page_mask      ( dut_if.tlb_page_mask      )
     );
 
-    initial begin
-        dut_if.tlb_re    = 1'b0;
-        dut_if.tlb_probe = 1'b0;
-    end
 
     // ── Push the virtual interface into config_db ─────────────────────────────
     // Every UVM component fetches it with:
@@ -89,7 +91,7 @@ module memory_management_unit_tb;
         if ($test$plusargs("UVM_TESTNAME"))
             run_test();
         else
-            run_test("mmu_random_test");
+            run_test("mmu_all_test");
     end
 
     // ── Simulation timeout guard ──────────────────────────────────────────────

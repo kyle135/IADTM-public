@@ -50,6 +50,8 @@ COP2_TB_NAME := mips32_1_cop2_tb
 COP2_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(COP2_TB_NAME).sv
 R2_TB_NAME := mips32_1_r2_tb
 R2_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(R2_TB_NAME).sv
+TLB_TB_NAME := mips32_1_tlb_tb
+TLB_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(TLB_TB_NAME).sv
 
 #------------------------------------------------------------------------------
 # Recipes
@@ -113,6 +115,13 @@ verilator_cop2_check:
 verilator_r2_check:
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(R2_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(R2_TB_NAME) -o V$(R2_TB_NAME) $(VERILOG_HDL_FILES) $(R2_TB_FILE)
 	./obj_dir_$(R2_TB_NAME)/V$(R2_TB_NAME)
+
+# Directed 4KEc TLB checks (FEAT-051 step 3): register masks, Wired/Random, dual entries,
+# C, ASID and G, 16 KB pages, TLBR/TLBP/TLBWR, the TLB exceptions with EntryHi/Context,
+# Machine Check on a duplicate entry, kseg2, and a fetch through the TLB.
+verilator_tlb_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(TLB_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(TLB_TB_NAME) -o V$(TLB_TB_NAME) $(VERILOG_HDL_FILES) $(TLB_TB_FILE)
+	./obj_dir_$(TLB_TB_NAME)/V$(TLB_TB_NAME)
 
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)

@@ -40,7 +40,7 @@
 //                access (it went out to physical 0).
 //   CPU_LWC1   : LWC1 with Status.CU1 clear: Coprocessor Unusable, CE = 1, no bus access.
 //   CPU_COP2   : a COP2 instruction: Coprocessor Unusable, CE = 2 (there is no CP2).
-//   USER_KADDR : in user mode (TLB entry 0 maps page 0 onto the ROM), a load from kseg0:
+//   USER_KADDR : in user mode (TLB entry 0's even page maps page 0 onto the ROM), a load from kseg0:
 //                AdEL, BadVAddr = the address, no bus access.
 //   USER_CP0   : MFC0 in user mode: Coprocessor Unusable, CE = 0.
 //   FETCH_ALIGN: JR to a misaligned address: AdEL, EPC = BadVAddr = that address.
@@ -546,19 +546,23 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 load_handler(224);
             end
             18, 19: begin
-                // TLB entry 0: VPN 0 -> the ROM page (PFN 0x1FC00, V, G).
-                rom[0]  = 32'h3C08_1FC0;       // lui   t0, 0x1FC0
-                rom[1]  = 32'h3508_0300;       // ori   t0, t0, 0x0300 (V, G)
+                // TLB entry 0 (4KEc format, FEAT-051 step 3): VPN2 0, 4 KB pages; the even
+                // page (VA 0) -> the ROM page (PFN 0x1FC00, C = 3, V, G); the odd page
+                // invalid, with G (an entry is global only when both EntryLo.G are set).
+                rom[0]  = 32'h3C08_007F;       // lui   t0, 0x007F
+                rom[1]  = 32'h3508_001B;       // ori   t0, t0, 0x001B (PFN 0x1FC00, C = 3, V, G)
                 rom[2]  = 32'h4088_1000;       // mtc0  t0, EntryLo0
                 rom[3]  = 32'h4080_5000;       // mtc0  zero, EntryHi
                 rom[4]  = 32'h4080_0000;       // mtc0  zero, Index
-                rom[6]  = 32'h4200_0002;       // tlbwi
-                rom[8]  = 32'h2408_0100;       // addiu t0, zero, 0x100 (user PC: rom[64])
-                rom[9]  = 32'h4088_7000;       // mtc0  t0, EPC
-                rom[10] = 32'h3C08_0040;       // lui   t0, 0x0040
-                rom[11] = 32'h3508_0012;       // ori   t0, t0, 0x0012 (BEV, KSU = user, EXL)
-                rom[12] = 32'h4088_6000;       // mtc0  t0, Status (ERL clear)
-                rom[14] = 32'h4200_0018;       // eret  (to user mode at 0x0000_0100)
+                rom[5]  = 32'h2409_0001;       // addiu t1, zero, 1 (G)
+                rom[6]  = 32'h4089_1800;       // mtc0  t1, EntryLo1
+                rom[8]  = 32'h4200_0002;       // tlbwi
+                rom[10] = 32'h2408_0100;       // addiu t0, zero, 0x100 (user PC: rom[64])
+                rom[11] = 32'h4088_7000;       // mtc0  t0, EPC
+                rom[12] = 32'h3C08_0040;       // lui   t0, 0x0040
+                rom[13] = 32'h3508_0012;       // ori   t0, t0, 0x0012 (BEV, KSU = user, EXL)
+                rom[14] = 32'h4088_6000;       // mtc0  t0, Status (ERL clear)
+                rom[16] = 32'h4200_0018;       // eret  (to user mode at 0x0000_0100)
                 rom[64] = (TEST == 18) ? 32'h3C04_8000    // lui  a0, 0x8000
                                        : 32'h4009_6000;   // mfc0 t1, Status
                 rom[65] = 32'h8C85_0000;       // lw    a1, 0(a0) (kseg0 from user mode)

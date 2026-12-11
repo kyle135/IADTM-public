@@ -14,7 +14,7 @@
 //
 //   SystemVerilog compilation order:
 //     1. iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/tlb.sv
-//        (tlb_hdl_pkg — EntryHi/EntryLo types)
+//        (tlb_hdl_pkg — 4KEc EntryHi/EntryLo/PageMask types)
 //     2. iadtm_ip/.../mmu/hdl/memory_management_unit.sv  (DUT)
 //     3. iadtm_ip/.../mmu/hvl/interface/src/memory_management_unit_if.sv
 //        (interface — NOT inside a package)
@@ -28,9 +28,11 @@ package memory_management_unit_hvl_pkg;
 
     // ── Shared enumeration types ──────────────────────────────────────────────
     // trans_type used by seq_item, driver, monitor, scoreboard, and coverage.
-    typedef enum bit {
-        MMU_TLB_WRITE = 1'b0,
-        MMU_TRANSLATE = 1'b1
+    typedef enum bit [1:0] {
+        MMU_TLB_WRITE = 2'd0,   // TLBWI/TLBWR: the write check, then the write
+        MMU_TRANSLATE = 2'd1,   // a lookup
+        MMU_TLB_READ  = 2'd2,   // TLBR
+        MMU_TLB_PROBE = 2'd3    // TLBP
     } mmu_trans_type_e;
 
     // ── Transaction type ──────────────────────────────────────────────────────

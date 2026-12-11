@@ -47,6 +47,8 @@ class memory_management_unit_coverage
         cp_trans_type: coverpoint item_q.trans_type {
             bins tlb_write = {MMU_TLB_WRITE};
             bins translate = {MMU_TRANSLATE};
+            bins tlb_read  = {MMU_TLB_READ};
+            bins tlb_probe = {MMU_TLB_PROBE};
         }
 
         // Virtual address segment (top 3 bits of vaddr) — TRANSLATE only.
@@ -82,13 +84,33 @@ class memory_management_unit_coverage
         }
 
         // Global bit set and clear — TLB_WRITE only.
-        cp_global: coverpoint item_q.wr_entry_lo[8]
+        cp_global: coverpoint (item_q.wr_entry_lo0[0] && item_q.wr_entry_lo1[0])
             iff (item_q.trans_type == MMU_TLB_WRITE) {
             bins non_global = {1'b0};
             bins global_bit = {1'b1};
         }
-
-        // Cross: load/store × result outcome — 8 bins.
+        // 4KEc TLB (FEAT-051 step 3): page sizes, the write check, TLBR/TLBP
+        cp_page_size: coverpoint $countones(item_q.wr_page_mask[28:13])
+            iff (item_q.trans_type == MMU_TLB_WRITE) {
+            bins size_4k   = {0};  bins size_16k  = {2};  bins size_64k  = {4};
+            bins size_256k = {6};  bins size_1m   = {8};  bins size_4m   = {10};
+            bins size_16m  = {12}; bins size_64m  = {14}; bins size_256m = {16};
+        }
+        cp_wdup: coverpoint item_q.wdup
+            iff (item_q.trans_type == MMU_TLB_WRITE) {
+            bins written = {1'b0};
+            bins refused = {1'b1};
+        }
+        cp_cacheable: coverpoint item_q.paddr_cacheable
+            iff ((item_q.trans_type == MMU_TRANSLATE) && item_q.paddr_valid) {
+            bins uncached  = {1'b0};
+            bins cacheable = {1'b1};
+        }
+        cp_probe: coverpoint item_q.probe_hit
+            iff (item_q.trans_type == MMU_TLB_PROBE) {
+            bins miss = {1'b0};
+            bins hit  = {1'b1};
+        }
         cx_op_x_result: cross cp_op, cp_result;
 
         // Cross: kseg segments × miss-vs-hit — 4 bins.

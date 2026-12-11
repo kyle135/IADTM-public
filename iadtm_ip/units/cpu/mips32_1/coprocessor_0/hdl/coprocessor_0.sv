@@ -12,10 +12,12 @@
 //                  and ignore writes — they DO NOT raise Reserved Instruction; that
 //                  exception is reserved for unimplemented opcodes only.
 //
-//                  TLB write operations (TLBWI/TLBWR) are signalled via cp0_tlbop:
-//                    2'b00  no TLB operation
-//                    2'b01  TLBWI — write TLB entry at CP0.Index
-//                    2'b10  TLBWR — write TLB entry at CP0.Random, then advance Random
+//                  TLB operations are signalled via cp0_tlbop:
+//                    3'b000  no TLB operation
+//                    3'b001  TLBWI — write the TLB entry at Index
+//                    3'b010  TLBWR — write the TLB entry at Random
+//                    3'b011  TLBR  — read the entry at Index into EntryHi/EntryLo0/EntryLo1/PageMask
+//                    3'b100  TLBP  — probe the TLB with EntryHi; the result goes to Index
 //
 //                  The tlb_we / tlb_index / tlb_entry_* outputs are consumed by the
 //                  mmu instances in the top-level CPU module.
@@ -57,6 +59,13 @@
 //                                           when FPU = 1 (reads 0 without one);
 //                                           o_status_fr selects CP1's FPR mode.
 //                    v2.6  2026-12-08  KDG  FEAT-051 step 2: Config.AR = 1 (Release 2).
+//                    v2.7  2026-12-11  KDG  FEAT-051 step 3: 4KEc TLB registers. Index and
+//                                           Random/Wired in the low clog2(N) bits; EntryLo0/1
+//                                           (PFN[25:6], C, D, V, G); Context {4,0}; PageMask
+//                                           {5,0}; EntryHi VPN2[31:13], ASID[7:0]. TLB
+//                                           exceptions load EntryHi.VPN2 and Context.BadVPN2;
+//                                           a Machine Check sets Status.TS. Random is read-only
+//                                           and a write to Wired resets it to N-1.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -117,8 +126,10 @@ module coprocessor_0
     input  wire          eret_req,               // [I][1] ERET instruction commits this cycle
     output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
     output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
-    input  wire [31:0]   tlb_read_entry_hi,      // [I][32] MMU readback for TLBR
-    input  wire [31:0]   tlb_read_entry_lo,      // [I][32] MMU readback for TLBR
+    input  wire [31:0]   tlb_read_entry_hi,      // [I][32] MMU readback for TLBR → EntryHi
+    input  wire [31:0]   tlb_read_entry_lo0,     // [I][32] MMU readback for TLBR → EntryLo0
+    input  wire [31:0]   tlb_read_entry_lo1,     // [I][32] MMU readback for TLBR → EntryLo1
+    input  wire [31:0]   tlb_read_page_mask,     // [I][32] MMU readback for TLBR → PageMask
     input  wire          tlb_probe_hit,          // [I][1] MMU probe hit flag for TLBP
     input  wire [ 4:0]   tlb_probe_index,        // [I][5] MMU probe index for TLBP
     //-------------------------------------------//--------------------------------------
@@ -126,9 +137,11 @@ module coprocessor_0
     //-------------------------------------------//--------------------------------------
     output logic         tlb_we,                 // Write-enable pulse to both MMUs
     output logic [  4:0] tlb_index,              // TLB entry index to write
-    output logic [31:0]  tlb_entry_hi,           // CP0.EntryHi  value (VPN + ASID)
-    output logic [31:0]  tlb_entry_lo,           // CP0.EntryLo0 value (PFN + V/D/G)
-    output logic [  5:0] tlb_asid,               // Current ASID (EntryHi[11:6])
+    output logic [31:0]  tlb_entry_hi,           // CP0.EntryHi  (VPN2, ASID)
+    output logic [31:0]  tlb_entry_lo0,          // CP0.EntryLo0 (even page: PFN, C, D, V, G)
+    output logic [31:0]  tlb_entry_lo1,          // CP0.EntryLo1 (odd page)
+    output logic [31:0]  tlb_page_mask,          // CP0.PageMask (Mask[28:13])
+    output logic [  7:0] tlb_asid,               // Current ASID (EntryHi[7:0])
     output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
     output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     output logic         o_user_mode,            // KSU = user with EXL and ERL clear (BUG-055)
@@ -139,8 +152,17 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
-    // TLB entry count as 6-bit value for Random arithmetic
+    // TLB entry count - 1 (Config1.MMUSize-1, and Random's reset and wrap value)
     localparam logic [5:0] TLB_N_MINUS_1 = N[5:0] - 6'd1;
+    // Index, Random and Wired use the low TLB_IW bits (4 for the 4KEc's 16 entries)
+    localparam int TLB_IW = (N <= 2) ? 1 : (N <= 4) ? 2 : (N <= 8) ? 3 : (N <= 16) ? 4 : 5;
+    localparam logic [TLB_IW-1:0] RANDOM_TOP = TLB_N_MINUS_1[TLB_IW-1:0];
+    // Software-writable bits of the TLB registers (MIPS32 PRA 9.x, 4KEc datasheet)
+    localparam logic [D-1:0] INDEX_WMASK    = (32'd1 << TLB_IW) - 32'd1; // Index[TLB_IW-1:0]; P is read-only
+    localparam logic [D-1:0] ENTRYLO_WMASK  = 32'h03FF_FFFF;   // PFN[25:6], C[5:3], D, V, G
+    localparam logic [D-1:0] CONTEXT_WMASK  = 32'hFF80_0000;   // PTEBase[31:23]; BadVPN2 is hardware-written
+    localparam logic [D-1:0] PAGEMASK_WMASK = 32'h1FFF_E000;   // Mask[28:13]
+    localparam logic [D-1:0] ENTRYHI_WMASK  = 32'hFFFF_E0FF;   // VPN2[31:13], ASID[7:0]
     localparam logic [2:0] TLBOP_NONE = 3'b000;
     localparam logic [2:0] TLBOP_WI   = 3'b001;
     localparam logic [2:0] TLBOP_WR   = 3'b010;
@@ -158,10 +180,13 @@ module coprocessor_0
     // ├──────┼─────┼───────────┼────────────────────────────────────────────────────┤
     // │   0  │  0  │ Index     │ TLB entry index for TLBWI/TLBR                     │
     // │   1  │  0  │ Random    │ Pseudo-random TLB index for TLBWR (HW-decremented) │
-    // │   2  │  0  │ EntryLo0  │ TLB entry low (even page) — PFN + flags            │
+    // │   2  │  0  │ EntryLo0  │ Even page of a TLB entry: PFN, C, D, V, G          │
+    // │   3  │  0  │ EntryLo1  │ Odd page of a TLB entry                            │
+    // │   4  │  0  │ Context   │ PTEBase[31:23], BadVPN2[22:4] (HW on TLB faults)   │
+    // │   5  │  0  │ PageMask  │ Page size of the entry TLBWI/TLBWR writes          │
     // │   6  │  0  │ Wired     │ Lower bound of Random — locks down N entries       │
     // │   9  │  0  │ Count     │ Free-running cycle counter (HW-incremented)        │
-    // │  10  │  0  │ EntryHi   │ TLB entry high — VPN + ASID                        │
+    // │  10  │  0  │ EntryHi   │ TLB entry tag — VPN2, ASID (the current ASID)      │
     // │  11  │  0  │ Compare   │ Timer-interrupt comparator                         │
     // │  12  │  0  │ Status    │ Processor status and mode control                  │
     // │  12  │  1  │ IntCtl    │ Interrupt control (vectored interrupts)            │
@@ -185,6 +210,9 @@ module coprocessor_0
         logic [D-1:0] r_index;       // {0,  0}
         logic [D-1:0] r_random;      // {1,  0}  HW-decremented every cycle
         logic [D-1:0] r_entrylo0;    // {2,  0}
+        logic [D-1:0] r_entrylo1;    // {3,  0}
+        logic [D-1:0] r_context;     // {4,  0}  BadVPN2 HW-captured on TLB exceptions
+        logic [D-1:0] r_pagemask;    // {5,  0}
         logic [D-1:0] r_wired;       // {6,  0}
         logic [D-1:0] r_badvaddr;    // {8,  0}  HW-captured on AdEL/AdES/TLB exceptions
         logic [D-1:0] r_count;       // {9,  0}  HW-incremented every cycle
@@ -208,7 +236,7 @@ module coprocessor_0
     logic [D-1:0] cp0_rdata_comb;
     logic [D-1:0] cp0_rdata_next;
     logic [D-1:0] cp0_rdata_q;
-    logic [5:0]   random_next;
+    logic [TLB_IW-1:0] random_next;
 
     assign cp0_rdata = PIPELINED_READ ? cp0_rdata_q : cp0_rdata_comb;
 
@@ -230,6 +258,24 @@ module coprocessor_0
     assign w_mtc0_write_count = cp0_en && cp0_we && (cp0_addr == `CP0(9, 0));
     assign w_mtc0_write_compare = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(11, 0));
     assign w_ip_hw = {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT] | w_pci, hw_irq[4:0]};
+
+    //-----------------------------------------------------------------------------------
+    // TLB registers (FEAT-051 step 3). wmerge keeps the bits software cannot write.
+    // A write to Wired sets Random to N-1 (MIPS32 PRA 9.6); Random itself is read-only
+    // and counts down from N-1 to Wired, one step a cycle. A TLB Refill, TLB Invalid or
+    // TLB Modified exception loads EntryHi.VPN2 and Context.BadVPN2 from the faulting
+    // address (BadVAddr[31:13]); EntryHi.ASID is left alone.
+    //-----------------------------------------------------------------------------------
+    function automatic logic [D-1:0] wmerge(input logic [D-1:0] old, input logic [D-1:0] wd,
+                                            input logic [D-1:0] m);
+        return (wd & m) | (old & ~m);
+    endfunction
+    wire w_mtc0_commit = cp0_en && cp0_we && !exception_req && !eret_req;
+    wire w_mtc0_wired  = w_mtc0_commit && (cp0_addr == `CP0(6, 0));
+    wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
+                         && ((exc_code == CP0_EXC_MOD) || (exc_code == CP0_EXC_TLBL)
+                             || (exc_code == CP0_EXC_TLBS));
+    wire [D-1:0] w_index_probe = {!tlb_probe_hit, {(D-6){1'b0}}, tlb_probe_index} & (INDEX_WMASK | 32'h8000_0000);
 
     //-----------------------------------------------------------------------------------
     // Config and Config1 (FEAT-044, MIPS32 PRA §9.30-9.31). Only Config.K0 is writable.
@@ -287,7 +333,7 @@ module coprocessor_0
             // Zero all architectural state, then apply reset-value overrides
             r_cp0           <= '0;
             // Random initialises to N-1 so TLBWR starts at the top of the wired range
-            r_cp0.r_random[13:8] <= TLB_N_MINUS_1;
+            r_cp0.r_random[TLB_IW-1:0] <= RANDOM_TOP;
             // Status.BEV = 1 and Status.ERL = 1 at reset (MIPS32 PRA §5.2.1): boot
             // vectors live in the BFC0_0xxx region, and kuseg is unmapped and uncached
             // until software clears ERL. ErrorEPC holds the restart PC on real silicon;
@@ -322,6 +368,14 @@ module coprocessor_0
                 r_cp0.r_status[CP0_STATUS_EXL_BIT] <= 1'b1;
                 if (exc_bad_vaddr_we)
                     r_cp0.r_badvaddr <= exc_bad_vaddr;
+                // TLB exceptions: the refill handler finds the page from EntryHi/Context
+                if (w_exc_tlb) begin
+                    r_cp0.r_entryhi[31:13] <= exc_bad_vaddr[31:13];
+                    r_cp0.r_context[22:4]  <= exc_bad_vaddr[31:13];
+                end
+                // Machine Check (a TLB write would make two entries match): Status.TS
+                if (exc_code == CP0_EXC_MCHECK)
+                    r_cp0.r_status[CP0_STATUS_TS_BIT] <= 1'b1;
             end
             //---------------------------------------------------------------------------
             // ERET — clears Status.ERL when it is set, otherwise Status.EXL.  Writes no
@@ -344,15 +398,16 @@ module coprocessor_0
             //---------------------------------------------------------------------------
             else if (cp0_en && cp0_we) begin
                 case (cp0_addr)
-                    `CP0(0,  0): r_cp0.r_index    <= cp0_wdata;
-                    // Random is HW-managed; MTC0 to it is implementation-defined.
-                    // We choose to allow it for ASID-tied flush sequences.
-                    `CP0(1,  0): r_cp0.r_random   <= cp0_wdata;
-                    `CP0(2,  0): r_cp0.r_entrylo0 <= cp0_wdata;
-                    `CP0(6,  0): r_cp0.r_wired    <= cp0_wdata;
+                    `CP0(0,  0): r_cp0.r_index    <= wmerge(r_cp0.r_index, cp0_wdata, INDEX_WMASK);
+                    // Random {1,0} is read-only: the write is ignored
+                    `CP0(2,  0): r_cp0.r_entrylo0 <= cp0_wdata & ENTRYLO_WMASK;
+                    `CP0(3,  0): r_cp0.r_entrylo1 <= cp0_wdata & ENTRYLO_WMASK;
+                    `CP0(4,  0): r_cp0.r_context  <= wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
+                    `CP0(5,  0): r_cp0.r_pagemask <= cp0_wdata & PAGEMASK_WMASK;
+                    `CP0(6,  0): r_cp0.r_wired    <= cp0_wdata & INDEX_WMASK;   // Random ← N-1 below
                     `CP0(8,  0): r_cp0.r_badvaddr <= cp0_wdata;  // SW-writable (debug); HW also captures
                     `CP0(9,  0): r_cp0.r_count    <= cp0_wdata;
-                    `CP0(10, 0): r_cp0.r_entryhi  <= cp0_wdata;
+                    `CP0(10, 0): r_cp0.r_entryhi  <= cp0_wdata & ENTRYHI_WMASK;
                     `CP0(11, 0): r_cp0.r_compare  <= cp0_wdata;
                     // FR is writable only with an FPU (FIR.F64 = 1); without one it reads 0
                     `CP0(12, 0): begin
@@ -381,13 +436,14 @@ module coprocessor_0
             end
             else if (cp0_en && !cp0_we) begin
                 if (cp0_tlbop == TLBOP_R) begin
-                    // TLBR: copy indexed TLB entry into EntryHi / EntryLo0.
+                    // TLBR: copy the indexed TLB entry into EntryHi/EntryLo0/EntryLo1/PageMask
                     r_cp0.r_entryhi  <= tlb_read_entry_hi;
-                    r_cp0.r_entrylo0 <= tlb_read_entry_lo;
+                    r_cp0.r_entrylo0 <= tlb_read_entry_lo0;
+                    r_cp0.r_entrylo1 <= tlb_read_entry_lo1;
+                    r_cp0.r_pagemask <= tlb_read_page_mask;
                 end else if (cp0_tlbop == TLBOP_P) begin
-                    // TLBP: update Index.P and Index[13:8] from probe result.
-                    r_cp0.r_index[31]   <= !tlb_probe_hit;
-                    r_cp0.r_index[13:8] <= tlb_probe_index;
+                    // TLBP: Index.P = no match; Index = the matching entry
+                    r_cp0.r_index <= w_index_probe;
                 end
             end
 
@@ -412,12 +468,9 @@ module coprocessor_0
                 r_cp0.r_cause[CP0_CAUSE_TI_BIT] <= 1'b1;
 
             //---------------------------------------------------------------------------
-            // Random auto-decrement, wrapping at the Wired boundary
+            // Random auto-decrement, wrapping at the Wired boundary; N-1 after a Wired write
             //---------------------------------------------------------------------------
-            if (r_cp0.r_random[13:8] <= r_cp0.r_wired[13:8])
-                r_cp0.r_random[13:8] <= TLB_N_MINUS_1;
-            else
-                r_cp0.r_random[13:8] <= r_cp0.r_random[13:8] - 6'd1;
+            r_cp0.r_random[TLB_IW-1:0] <= random_next;
         end
     end
 
@@ -429,6 +482,9 @@ module coprocessor_0
             `CP0(0,  0): cp0_rdata_comb = r_cp0.r_index;
             `CP0(1,  0): cp0_rdata_comb = r_cp0.r_random;
             `CP0(2,  0): cp0_rdata_comb = r_cp0.r_entrylo0;
+            `CP0(3,  0): cp0_rdata_comb = r_cp0.r_entrylo1;
+            `CP0(4,  0): cp0_rdata_comb = r_cp0.r_context;
+            `CP0(5,  0): cp0_rdata_comb = r_cp0.r_pagemask;
             `CP0(6,  0): cp0_rdata_comb = r_cp0.r_wired;
             `CP0(8,  0): cp0_rdata_comb = r_cp0.r_badvaddr;
             `CP0(9,  0): cp0_rdata_comb = r_cp0.r_count;
@@ -453,19 +509,21 @@ module coprocessor_0
     end
 
     always_comb begin
-        random_next = (r_cp0.r_random[13:8] <= r_cp0.r_wired[13:8])
-                    ? TLB_N_MINUS_1 : r_cp0.r_random[13:8] - 6'd1;
+        random_next = (w_mtc0_wired || (r_cp0.r_random[TLB_IW-1:0] <= r_cp0.r_wired[TLB_IW-1:0]))
+                    ? RANDOM_TOP : r_cp0.r_random[TLB_IW-1:0] - 1'b1;
         cp0_rdata_next = cp0_rdata_comb;
 
         if (cp0_en && cp0_we && (cp0_addr == cp0_read_addr)) begin
             case (cp0_addr)
-                `CP0(0,  0), `CP0(2,  0), `CP0(6,  0), `CP0(8,  0),
-                `CP0(9,  0), `CP0(10, 0), `CP0(11, 0), `CP0(12, 0),
+                `CP0(8,  0),
+                `CP0(9,  0), `CP0(11, 0), `CP0(12, 0),
                 `CP0(12, 1), `CP0(14, 0), `CP0(30, 0): cp0_rdata_next = cp0_wdata;
-                `CP0(1,  0): begin
-                    cp0_rdata_next = cp0_wdata;
-                    cp0_rdata_next[13:8] = random_next;
-                end
+                `CP0(0,  0): cp0_rdata_next = wmerge(r_cp0.r_index, cp0_wdata, INDEX_WMASK);
+                `CP0(2,  0), `CP0(3,  0): cp0_rdata_next = cp0_wdata & ENTRYLO_WMASK;
+                `CP0(4,  0): cp0_rdata_next = wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
+                `CP0(5,  0): cp0_rdata_next = cp0_wdata & PAGEMASK_WMASK;
+                `CP0(6,  0): cp0_rdata_next = cp0_wdata & INDEX_WMASK;
+                `CP0(10, 0): cp0_rdata_next = cp0_wdata & ENTRYHI_WMASK;
                 `CP0(13, 0):
                     cp0_rdata_next = {cp0_wdata[31], r_cp0.r_cause[CP0_CAUSE_TI_BIT], cp0_wdata[29:27], w_pci,
                                       cp0_wdata[25:16], w_ip_hw, cp0_wdata[9:0]};
@@ -478,20 +536,21 @@ module coprocessor_0
             endcase
         end else if (cp0_en && !cp0_we) begin
             if ((cp0_tlbop == TLBOP_R) && (cp0_read_addr == `CP0(2, 0)))
-                cp0_rdata_next = tlb_read_entry_lo;
+                cp0_rdata_next = tlb_read_entry_lo0;
+            else if ((cp0_tlbop == TLBOP_R) && (cp0_read_addr == `CP0(3, 0)))
+                cp0_rdata_next = tlb_read_entry_lo1;
+            else if ((cp0_tlbop == TLBOP_R) && (cp0_read_addr == `CP0(5, 0)))
+                cp0_rdata_next = tlb_read_page_mask;
             else if ((cp0_tlbop == TLBOP_R) && (cp0_read_addr == `CP0(10, 0)))
                 cp0_rdata_next = tlb_read_entry_hi;
-            else if ((cp0_tlbop == TLBOP_P) && (cp0_read_addr == `CP0(0, 0))) begin
-                cp0_rdata_next = r_cp0.r_index;
-                cp0_rdata_next[31] = !tlb_probe_hit;
-                cp0_rdata_next[13:8] = {1'b0, tlb_probe_index};
-            end
+            else if ((cp0_tlbop == TLBOP_P) && (cp0_read_addr == `CP0(0, 0)))
+                cp0_rdata_next = w_index_probe;
         end
 
         if ((cp0_read_addr == `CP0(9, 0)) && !w_mtc0_write_count)
             cp0_rdata_next = r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
         if (cp0_read_addr == `CP0(1, 0))
-            cp0_rdata_next[13:8] = random_next;
+            cp0_rdata_next = {{(D-TLB_IW){1'b0}}, random_next};
         if (cp0_read_addr == `CP0(25, 1)) cp0_rdata_next = w_perfcnt0_next;
         if (cp0_read_addr == `CP0(25, 3)) cp0_rdata_next = w_perfcnt1_next;
     end
@@ -567,9 +626,11 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     always_comb begin
         tlb_we       = cp0_en && ((cp0_tlbop == TLBOP_WI) || (cp0_tlbop == TLBOP_WR));
-        tlb_entry_hi = r_cp0.r_entryhi;
-        tlb_entry_lo = r_cp0.r_entrylo0;
-        tlb_asid     = r_cp0.r_entryhi[11:6];
+        tlb_entry_hi  = r_cp0.r_entryhi;
+        tlb_entry_lo0 = r_cp0.r_entrylo0;
+        tlb_entry_lo1 = r_cp0.r_entrylo1;
+        tlb_page_mask = r_cp0.r_pagemask;
+        tlb_asid      = r_cp0.r_entryhi[7:0];
         o_status_erl = r_cp0.r_status[CP0_STATUS_ERL_BIT];
         o_kseg0_cacheable = (r_cp0.r_config_k0 != CP0_CONFIG_K0_UNCACHED);
         // User mode (MIPS32 PRA 3.3): KSU = 10 with EXL and ERL clear. Supervisor mode is
@@ -579,12 +640,11 @@ module coprocessor_0
         o_status_cu = r_cp0.r_status[30:28];
         o_status_fr = r_cp0.r_status[CP0_STATUS_FR_BIT];
 
-        // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].
-        // This output is 5 bits wide, so pass the low 5 bits of the CP0 field.
+        // TLBWR writes the entry at Random; TLBWI, TLBR (and the write check) use Index
         if (cp0_tlbop == TLBOP_WR)
-            tlb_index = r_cp0.r_random[12:8];           // TLBWR
+            tlb_index = r_cp0.r_random[4:0];            // TLBWR
         else
-            tlb_index = r_cp0.r_index[12:8];            // TLBWI (or default)
+            tlb_index = r_cp0.r_index[4:0];             // TLBWI, TLBR
     end
 
     `undef CP0
@@ -651,7 +711,9 @@ module coprocessor_0
         @(posedge i_clk) disable iff (!i_rst_n)
         (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_R))
             |=> ((r_cp0.r_entryhi == $past(tlb_read_entry_hi))
-                 && (r_cp0.r_entrylo0 == $past(tlb_read_entry_lo)));
+                 && (r_cp0.r_entrylo0 == $past(tlb_read_entry_lo0))
+                 && (r_cp0.r_entrylo1 == $past(tlb_read_entry_lo1))
+                 && (r_cp0.r_pagemask == $past(tlb_read_page_mask)));
     endproperty
     a_tlbr_updates_entry_regs: assert property (p_tlbr_updates_entry_regs)
         else $error("coprocessor_0: TLBR did not latch MMU readback entry");
@@ -660,7 +722,7 @@ module coprocessor_0
         @(posedge i_clk) disable iff (!i_rst_n)
         (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_P))
             |=> ((r_cp0.r_index[31] == !$past(tlb_probe_hit))
-                 && (r_cp0.r_index[13:8] == $past(tlb_probe_index)));
+                 && (r_cp0.r_index[TLB_IW-1:0] == $past(tlb_probe_index[TLB_IW-1:0])));
     endproperty
     a_tlbp_updates_index: assert property (p_tlbp_updates_index)
         else $error("coprocessor_0: TLBP did not update Index.P/index field correctly");

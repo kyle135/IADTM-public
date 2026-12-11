@@ -22,6 +22,7 @@ iadtm_ip/units/cpu/mips32_1                 verilator_os_smoke
 iadtm_ip/units/cpu/mips32_1                 verilator_assert_smoke
 iadtm_ip/units/cpu/mips32_1                 verilator_refill_check
 iadtm_ip/units/cpu/mips32_1                 verilator_r2_check
+iadtm_ip/units/cpu/mips32_1                 verilator_tlb_check
 iadtm_ip/units/cpu/mips32_1/data_memory     verilator_phase_smoke
 iadtm_ip/units/cpu/mips32_1/coprocessor_0   verilator_interrupt_all
 iadtm_ip/units/cpu/mips32_1x2               verilator_decoder_all

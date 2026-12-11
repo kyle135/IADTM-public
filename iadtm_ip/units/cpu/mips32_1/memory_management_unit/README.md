@@ -11,7 +11,7 @@
 
 ## Overview
 
-The `memory_management_unit` implements the MIPS32 software-managed TLB for the `mips32_1` integer CPU. It translates 32-bit virtual addresses to 32-bit physical addresses using a 16-entry fully-associative TLB and handles the three exception conditions defined by the MIPS32 architecture: TLB miss, TLB invalid, and TLB modified.
+The `memory_management_unit` implements the MIPS32 software-managed TLB for the `mips32_1` integer CPU. It translates 32-bit virtual addresses to 32-bit physical addresses with the MIPS32 Release 2 (4KEc) TLB: 16 fully-associative dual entries, each mapping an even/odd pair of pages from 4 KB to 256 MB. It handles the three exception conditions defined by the MIPS32 architecture: TLB miss, TLB invalid, and TLB modified.
 
 The MMU is instantiated **twice** in `mips32_1.sv`:
 
@@ -20,7 +20,7 @@ The MMU is instantiated **twice** in `mips32_1.sv`:
 | `u_immu` | Instruction MMU | `if_program_counter` | `if_phys_pc` → `instruction_memory` |
 | `u_dmmu` | Data MMU | `memory_address` | `memory_phys_address` → `data_memory` |
 
-Both instances share the same CP0 TLB management signals (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`) so their internal TLB arrays are always written in lockstep.
+Both instances share the same CP0 TLB management signals (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo0`, `tlb_entry_lo1`, `tlb_page_mask`), so their TLB arrays are always written in lockstep. `u_immu` also serves TLBR, TLBP and the duplicate check (`o_tlb_wdup`).
 
 ---
 
@@ -78,22 +78,30 @@ While input `i_user` (CP0 user mode: KSU = user, EXL and ERL clear) is high, onl
 
 ### TLB Structure
 
-The TLB is a 16-entry, fully-associative content-addressable memory (CAM). All 16 entries are compared simultaneously on every lookup cycle (zero-latency, combinational):
+The TLB has N = 16 fully-associative dual entries (4KEc FEAT-051 step 3). All entries are compared at once on every lookup, combinationally:
 
 ```
   Entry fields (Structure-of-Arrays layout):
-  ┌────────┬──────────────────────────────────────────────────────────────┐
-  │ vpn    │ Virtual Page Number [31:12] — compared against vaddr[31:12]  │
-  │ pid    │ ASID [5:0]          — compared against current asid          │
-  │ pfn    │ Physical Frame Number [31:12] — output on hit                │
-  │ v      │ Valid bit — 0 → tlb_invalid exception                        │
-  │ d      │ Dirty bit — 0+store → tlb_modified exception                 │
-  │ g      │ Global bit — 1 → ASID ignored in match                       │
-  │ valid  │ Entry installed — 0 → never matches                          │
-  └────────┴──────────────────────────────────────────────────────────────┘
+  ┌──────────┬────────────────────────────────────────────────────────────┐
+  │ vpn2     │ VPN2 [31:13], stored with the PageMask bits cleared        │
+  │ mask     │ PageMask, packed: bit k = Mask[14+2k] (4 KB ... 256 MB)    │
+  │ asid     │ ASID [7:0], compared against the current asid              │
+  │ g        │ Global: EntryLo0.G AND EntryLo1.G → ASID ignored           │
+  │ pfn0/1   │ PFN of the even / odd page (PA >> 12)                      │
+  │ c0/1     │ Cache attribute of each page (2 = uncached)                │
+  │ d0/1     │ Dirty (writable) bit of each page                          │
+  │ v0/1     │ Valid bit of each page                                     │
+  │ valid    │ Entry written since reset; 0 → never matches               │
+  └──────────┴────────────────────────────────────────────────────────────┘
 ```
 
-A hit occurs when: `vpn[i] == vaddr[31:12]` AND (`g[i] == 1` OR `pid[i] == asid`) AND `valid[i] == 1`.
+A hit occurs when `(vaddr[31:13] & ~ignore) == vpn2[i]` AND (`g[i]` OR `asid[i] == asid`) AND `valid[i]`, where `ignore` is the entry's PageMask spread over VPN2. The odd/even page select is `vaddr[12]` for 4 KB pages, and the next bit above the mask for larger ones (for 16 KB, `vaddr[14]`). The physical address takes the page's PFN with the bits under the mask filled from the virtual address:
+
+```
+  paddr = { (pfn & ~offset_mask) | (vaddr[31:12] & offset_mask), vaddr[11:0] }
+```
+
+**Machine Check.** On a TLBWI or TLBWR, `o_tlb_wdup` compares the entry being written (EntryHi, PageMask, the AND of the G bits) with every other valid entry: two entries overlap when their VPN2s are equal outside both masks and either is global or the ASIDs match. The entry at `tlb_index` itself is skipped, so rewriting an entry in place is allowed. When `o_tlb_wdup` is high, `mips32_1` raises a Machine Check (ExcCode 24, Status.TS) and does not write, so a lookup can never match two entries.
 
 ### Exception Outputs
 
@@ -106,7 +114,7 @@ At most one exception output is asserted per cycle. The interface SVA assertions
 | `tlb_modified` | Store to page with D=0 |
 | `addr_error` | User mode (`i_user`) and a kernel address |
 | `paddr_valid` | Successful translation (no exception) |
-| `paddr_cacheable` | The translation is cacheable: kseg0 with `i_kseg0_cacheable`, or a mapped page with N = 0 (kseg1 and ERL-unmapped kuseg are uncached); `mips32_1` puts it on HPROT[3] |
+| `paddr_cacheable` | The translation is cacheable: kseg0 with `i_kseg0_cacheable`, or a mapped page with C != 2 (kseg1 and ERL-unmapped kuseg are uncached); `mips32_1` puts it on HPROT[3] |
 
 ### CP0 TLB Management Interface
 
@@ -114,16 +122,18 @@ TLB entries are written by the CP0 coprocessor via TLBWI (write-indexed) and TLB
 
 | Signal | Width | Description |
 | ------ | ----- | ----------- |
-| `tlb_we` | 1 | Write-enable pulse (one cycle only) |
-| `tlb_index` | 5 | Target entry index (0–15) |
-| `tlb_entry_hi` | 32 | CP0.EntryHi: `{VPN[31:12], ASID[11:6], 6'b0}` |
-| `tlb_entry_lo` | 32 | CP0.EntryLo: `{PFN[31:12], N[11], D[10], V[9], G[8], 8'b0}` |
-| `tlb_re` | 1 | TLBR: return entry `tlb_index` on `tlb_read_entry_hi`/`tlb_read_entry_lo` (0 for an entry never written) |
-| `tlb_probe` | 1 | TLBP: compare every entry with `tlb_entry_hi`; `tlb_probe_hit` and `tlb_probe_index` |
+| `tlb_we` | 1 | Write-enable pulse: TLBWI/TLBWR commits (`mips32_1` sends `tlb_we_commit`, which is low when the write would duplicate) |
+| `tlb_index` | 5 | Entry to write or read: CP0 Index, or Random for TLBWR |
+| `tlb_entry_hi` | 32 | CP0 EntryHi: `{VPN2[31:13], 5'b0, ASID[7:0]}` |
+| `tlb_entry_lo0` / `tlb_entry_lo1` | 32 | CP0 EntryLo0 (even page) / EntryLo1 (odd page): `{6'b0, PFN[25:6], C[5:3], D[2], V[1], G[0]}` |
+| `tlb_page_mask` | 32 | CP0 PageMask: `Mask[28:13]` (0 = 4 KB, `0x0000_6000` = 16 KB, `0x1FFF_E000` = 256 MB) |
+| `o_tlb_wdup` | 1 | Writing the CP0 registers at `tlb_index` would make two entries match (Machine Check) |
+| `tlb_re` | 1 | TLBR: return entry `tlb_index` on `tlb_read_entry_hi`, `tlb_read_entry_lo0`, `tlb_read_entry_lo1`, `tlb_read_page_mask` (0 for an entry never written) |
+| `tlb_probe` | 1 | TLBP: compare every entry with `tlb_entry_hi`, each under its own PageMask; `tlb_probe_hit` and `tlb_probe_index` |
 
-This is the R3000 register layout (one page per entry, Index in bits 13:8 of CP0 Index,
-6-bit ASID), not the MIPS32 paired-entry format; the
-[4KEc map](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.3 plans the change.
+The R3000 single-page layout this module had before 2026-12-11 is not kept. The PS1's
+R3000A mode builds the core without a TLB (see the
+[4KEc map](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §3.3).
 
 ---
 
@@ -132,7 +142,7 @@ This is the R3000 register layout (one page per entry, Index in bits 13:8 of CP0
 | Parameter | Default | Description |
 | --------- | ------- | ----------- |
 | `A` | 32 | Address bus width (bits) |
-| `N` | 16 | Number of TLB entries |
+| `N` | 16 | Number of dual TLB entries (1 to 32) |
 
 ---
 
@@ -145,13 +155,14 @@ This is the R3000 register layout (one page per entry, Index in bits 13:8 of CP0
 | tlb_miss / tlb_invalid / tlb_modified exceptions | ✅ Implemented |
 | TLBWI/TLBWR CP0 write path | ✅ Implemented (via coprocessor_0) |
 | Global-bit (ASID bypass) | ✅ Implemented |
-| UVM verification agent | ✅ Complete (6 test classes) |
+| UVM verification agent | ✅ Complete (9 test classes, `mmu_all_test` by default) |
 | TLBR (TLB read) | ✅ Implemented (`tlb_re`, read by `u_immu`'s copy) |
 | TLBP (TLB probe) | ✅ Implemented (`tlb_probe`) |
-| Cacheable attribute (N bit, Config.K0) | ✅ Implemented (`paddr_cacheable`) |
+| Cacheable attribute (C field, Config.K0) | ✅ Implemented (`paddr_cacheable`) |
 | User-mode address errors | ✅ Implemented (`addr_error`, BUG-055) |
 | Exception dispatch (refill, invalid, modified) | ✅ Implemented in `mips32_1` and CP0 |
-| PageMask (variable page sizes), paired entries | ❌ Not implemented — fixed 4 KB pages, one per entry (4KEc map step 3) |
+| PageMask (4 KB to 256 MB), dual entries, 8-bit ASID | ✅ Implemented (4KEc map step 3, 2026-12-11) |
+| Machine Check on a duplicate write | ✅ Implemented (`o_tlb_wdup`) |
 
 ---
 
@@ -167,15 +178,20 @@ The `memory_management_unit_hvl_pkg.sv` package contains the complete UVM enviro
 | `mmu_tlb_invalid_test` | V=0 entries → `tlb_invalid=1` |
 | `mmu_tlb_modified_test` | D=0 entries + stores → `tlb_modified=1`; loads → OK |
 | `mmu_random_test` | 200 randomized writes and translates |
+| `mmu_page_size_test` | Every page size from 4 KB to 256 MB, even and odd pages, address bits under the mask |
+| `mmu_dup_test` | Duplicate and overlapping writes (refused, `tlb_wdup`); in-place rewrites and writes in another ASID (allowed) |
+| `mmu_all_test` | The default: all of the above plus TLBR and TLBP sequences, against the scoreboard's own page-size model |
+
+The 2026-12-11 run (xsim): 346 writes, 16 refused as duplicates, 175 hits, 192 misses, 159 invalid, 43 modified, 183 TLBRs, 199 TLBPs, 0 errors, 99.0% coverage.
 
 ### Build Commands
 
 ```bash
-# Questa (preferred)
-make questa_all
-
-# Xsim
+# Xsim (Vivado 2024.2; Questa is not installed on the current host)
 make xilinx_all
+
+# Questa
+make questa_all
 
 # Clean
 make clean
@@ -185,19 +201,13 @@ make clean
 
 ## Known Issues and Recommendations
 
-### Variable-Page-Size Support Not Implemented
-
-The MIPS32 architecture supports pages of 4 KB through 256 MB via the CP0 `PageMask` register. The current implementation uses a fixed 4 KB page size (12-bit offset). The `PageMask` field is not stored in the TLB entries, and the VPN comparison always uses `vaddr[31:12]`.
-
-- **Recommendation:** Store `page_mask[19:0]` alongside each TLB entry. Mask both the VPN and the virtual address before comparison: `(vaddr[31:12] & ~page_mask) == (vpn[19:0] & ~page_mask)`. The PFN output must also be masked the same way.
-
 The TLB exceptions reach the core: `mips32_1`'s EX-stage priority encoder raises TLBL,
 TLBS and Mod from both MMUs, with the refill vector for a miss while Status.EXL is clear,
 and a faulting access never reaches the bus.
 
-The UVM tests drive translations and TLB writes; TLBR and TLBP are checked in the CP0
-interrupt bench (`../coprocessor_0/hvl/coprocessor_0_interrupt_tb.sv`) and the MMU tests do not
-drive them yet.
+The UVM tests drive translations, TLB writes, TLBR and TLBP. The core-level directed
+bench `../hvl/mips32_1_tlb_tb.sv` (`make verilator_tlb_check` in the core directory) checks
+the same features through real CP0 instructions and exception handlers.
 
 ---
 

@@ -215,3 +215,61 @@ class mmu_random_test extends mmu_base_test;
     endtask
 
 endclass : mmu_random_test
+
+//---------------------------------------------------------------------------------------
+// 4KEc TLB (FEAT-051 step 3)
+//---------------------------------------------------------------------------------------
+class mmu_page_size_test extends mmu_base_test;
+    `uvm_component_utils(mmu_page_size_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent);
+    endfunction
+    task run_test(uvm_phase phase);
+        mmu_page_size_seq seq = mmu_page_size_seq::type_id::create("seq");
+        seq.start(env.mmu_agt.sequencer);
+    endtask
+endclass : mmu_page_size_test
+
+class mmu_dup_test extends mmu_base_test;
+    `uvm_component_utils(mmu_dup_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent);
+    endfunction
+    task run_test(uvm_phase phase);
+        mmu_dup_seq seq = mmu_dup_seq::type_id::create("seq");
+        seq.start(env.mmu_agt.sequencer);
+    endtask
+endclass : mmu_dup_test
+
+// Every sequence in turn: the default test (memory_management_unit_tb)
+class mmu_all_test extends mmu_base_test;
+    `uvm_component_utils(mmu_all_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent);
+    endfunction
+    task run_test(uvm_phase phase);
+        mmu_tlb_load_seq       s_load  = mmu_tlb_load_seq::type_id::create("s_load");
+        mmu_kseg_translate_seq s_kseg  = mmu_kseg_translate_seq::type_id::create("s_kseg");
+        mmu_tlb_miss_seq       s_miss  = mmu_tlb_miss_seq::type_id::create("s_miss");
+        mmu_tlb_invalid_seq    s_inv   = mmu_tlb_invalid_seq::type_id::create("s_inv");
+        mmu_tlb_modified_seq   s_mod   = mmu_tlb_modified_seq::type_id::create("s_mod");
+        mmu_page_size_seq      s_size  = mmu_page_size_seq::type_id::create("s_size");
+        mmu_asid_seq           s_asid  = mmu_asid_seq::type_id::create("s_asid");
+        mmu_dup_seq            s_dup   = mmu_dup_seq::type_id::create("s_dup");
+        mmu_read_probe_seq     s_rp    = mmu_read_probe_seq::type_id::create("s_rp");
+        mmu_random_hit_seq     s_rhit  = mmu_random_hit_seq::type_id::create("s_rhit");
+        mmu_random_seq         s_rand  = mmu_random_seq::type_id::create("s_rand");
+        `uvm_info("TEST", "=== mmu_all_test ===", UVM_LOW)
+        s_load.start(env.mmu_agt.sequencer);
+        s_kseg.start(env.mmu_agt.sequencer);
+        s_miss.start(env.mmu_agt.sequencer);
+        s_inv.start(env.mmu_agt.sequencer);
+        s_mod.start(env.mmu_agt.sequencer);
+        s_size.start(env.mmu_agt.sequencer);
+        s_asid.start(env.mmu_agt.sequencer);
+        s_dup.start(env.mmu_agt.sequencer);
+        s_rp.start(env.mmu_agt.sequencer);
+        s_rhit.start(env.mmu_agt.sequencer);
+        s_rand.start(env.mmu_agt.sequencer);
+    endtask
+endclass : mmu_all_test

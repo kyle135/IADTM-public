@@ -25,8 +25,8 @@ AHB-Lite buses (one for instruction fetch, one for data) so several cores can be
 behind an AHB arbiter. It implements the MIPS32 Release 1 integer instruction set (plus
 SYNCI) and most of Release 2 (ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH, DI/EI, WAIT, the hazard
 barriers), a Release 2 style CP0 (`{rd, sel}` addressing, EBase, IntCtl, Count/Compare,
-Config/Config1, two performance counters), a 16-entry single-page TLB in the R3000 register
-layout, the full exception model, an optional single-precision FPU (CP1, `FPU_ENABLE`) and an
+Config/Config1, two performance counters), the MIPS32 Release 2 (4KEc) TLB with 16 dual
+entries, PageMask and Machine Check, the full exception model, an optional single-precision FPU (CP1, `FPU_ENABLE`) and an
 optional CP2 port (`COP2_ENABLE`). The UVM regression and the directed benches pass (latest
 runs in [§1](#1-overview)), including the CP2 port's directed bench. The plan to bring
 the core in line with a MIPS 4KEc and to add an R3000A mode for the PlayStation is in
@@ -123,12 +123,14 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 
 | Bench | Date, simulator | Result |
 |-------|-----------------|--------|
-| Full UVM test (`make verilator_all`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 1,522 commits, 451 writebacks, `UVM_ERROR` 0 |
-| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 194 checks pass |
-| `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-07, Verilator 5.052 (rev 7.32) | 18 and 36 checks pass |
+| Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
+| Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
+| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 194 checks pass |
+| `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-11, Verilator 5.052 (rev 7.38) | 18 and 36 checks pass |
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
+| `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 63 checks pass |
 | Full UVM test (`make questa_all`) | 2026-12-08, Questa 2021.1 (rev 7.36) | 1,590 commits, 514 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
 
@@ -367,15 +369,18 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 
 | {rd, sel} | Register | Notes |
 | --------- | -------- | ----- |
-| {0, 0}    | Index    | P [31] (TLBP missed), entry [13:8] (R3000 layout) |
-| {1, 0}    | Random   | [13:8], decremented every cycle from N-1, wrapping at Wired |
-| {2, 0}    | EntryLo0 | PFN [31:12], N [11], D [10], V [9], G [8] (R3000 layout; one page per entry) |
-| {6, 0}    | Wired    | Lower bound of Random |
+| {0, 0}    | Index    | P [31] (TLBP missed, read-only), entry [3:0] |
+| {1, 0}    | Random   | [3:0], read-only, decremented every cycle from N-1, wrapping at Wired; a Wired write resets it to N-1 |
+| {2, 0}    | EntryLo0 | Even page: PFN [25:6], C [5:3] (2 = uncached), D [2], V [1], G [0] |
+| {3, 0}    | EntryLo1 | Odd page, as EntryLo0 |
+| {4, 0}    | Context  | PTEBase [31:23] (SW-writable), BadVPN2 [22:4] (written by TLB exceptions) |
+| {5, 0}    | PageMask | Mask [28:13]: 0 = 4 KB pages, `0x1FFF_E000` = 256 MB |
+| {6, 0}    | Wired    | [3:0], lower bound of Random |
 | {8, 0}    | BadVAddr | Captured on address errors and TLB exceptions; SW-writable |
 | {9, 0}    | Count    | Increments every cycle; an MTC0 write wins |
-| {10, 0}   | EntryHi  | VPN [31:12], ASID [11:6] (6 bits, R3000 layout) |
+| {10, 0}   | EntryHi  | VPN2 [31:13], ASID [7:0]; TLB exceptions load VPN2 |
 | {11, 0}   | Compare  | Count == Compare sets Cause.TI (merged into IP7); an MTC0 to Compare clears it |
-| {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/BEV/FR/CU2..CU0 — BEV=1 and ERL=1 at reset; EXL set on exception entry; ERET clears ERL if set, else EXL; FR writable only with an FPU |
+| {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/TS/BEV/FR/CU2..CU0 — TS set by a Machine Check; BEV=1 and ERL=1 at reset; EXL set on exception entry; ERET clears ERL if set, else EXL; FR writable only with an FPU |
 | {12, 1}   | IntCtl   | Interrupt control |
 | {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq`; IP7 also carries the timer (TI) and counter (PCI, bit 26) interrupts |
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
@@ -425,9 +430,8 @@ company number MIPS assigned, so software reports an unknown vendor rather than 
 the core for someone else's), ProcessorID `0x01` (`mips32_1`) and Revision `0x01`; the
 `PRID` parameter overrides it. Config.AR is 1 (Release 2) since step 2 of the 4KEc map
 added the Release 2 instructions; RDHWR and the shadow-set moves still raise Reserved
-Instruction until steps 4 and 5. Config.MT = 1 is the closest encoding to this TLB,
-which differs from the standard one: one page per entry (no EntryLo1 or PageMask), and
-EntryLo has an N bit at 11 in place of the C field. Config1.FP = 1 because CP1 is
+Instruction until steps 4 and 5. Config.MT = 1 (standard TLB): since step 3 the TLB has
+the MIPS32 formats. Config1.FP = 1 because CP1 is
 present, but it executes only the S and W formats; D-format operations raise Reserved
 Instruction. The caches live outside the core, so `mips32_1` takes their Config1 fields
 as the `ICACHE_CFG` and `DCACHE_CFG` parameters ({S, L, A}, 3 bits each); `mips32_1x4`
@@ -450,12 +454,15 @@ FPR[fs] (FR = 1) or FPR[fs | 1] (FR = 0, the reset value). See the
 
 ### 3.5 Memory Management Unit
 
-The MMU is a 16-entry fully-associative TLB (parameter `N`), one 4 KB page per entry in the
-R3000 register layout (no EntryLo1 or PageMask; an N bit in place of the C field; 6-bit
-ASID), with kseg0/kseg1 direct mapping and TLBWI/TLBWR/TLBR/TLBP via CP0. A TLB miss with
+The MMU is the MIPS32 Release 2 (4KEc) TLB: 16 fully-associative dual entries (parameter `N`),
+each mapping an even/odd pair of pages of 4 KB to 256 MB (PageMask), with a C field per page
+and an 8-bit ASID; kseg0/kseg1 direct mapping; TLBWI/TLBWR/TLBR/TLBP via CP0. A TLBWI or TLBWR
+that would make two entries match the same address takes a Machine Check (ExcCode 24,
+Status.TS) and does not write: `u_immu`'s `o_tlb_wdup` raises `exc_mcheck` in EX, and both MMUs
+write only on `tlb_we_commit` (the TLB instruction commits). A TLB miss with
 Status.EXL clear goes to the refill vector (offset 0x000); a miss inside a handler, an
 invalid entry and a store to a clean page go to the general vector. kseg0 cacheability comes
-from Config.K0, mapped pages' from the entry's N bit, and both reach the bus on HPROT[3]. Two `memory_management_unit` instances are present: `u_immu` translates
+from Config.K0, mapped pages' from the page's C field (2 = uncached), and both reach the bus on HPROT[3]. Two `memory_management_unit` instances are present: `u_immu` translates
 the instruction-fetch PC to a physical address, and `u_dmmu` translates the data effective
 address. The MMU generates `tlb_miss`/`tlb_invalid`/`tlb_modified` conditions; these are wired
 into the EX-stage exception encoder and validated by directed assertion smoke.
@@ -734,7 +741,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `T` | `26` | Jump target field width (bits) |
 | `R` | `32` | Number of general-purpose registers |
 | `O` | `$clog2(R)` = `5` | Register address width (bits) |
-| `N` | `16` | TLB entries (must match both MMUs and CP0) |
+| `N` | `16` | Dual TLB entries (must match both MMUs and CP0) |
 | `CORE_ID` | `0` | EBase.CPUNum; unique per core in a multicore SoC |
 | `LINE_PORT` | `0` | 1: an outside I-cache answers the line port ([§6.6](#66-cache-maintenance-line-port-and-llsc)) |
 | `ICACHE_CFG` / `DCACHE_CFG` | `0` | Config1 {S, L, A} fields of the outside caches; 0 = none |
@@ -1206,16 +1213,15 @@ CP0 software-managed TLB writes, reads and probes.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `TLBWI` | `TLB[Index] ← EntryHi/Lo` | Writes the TLB entry selected by Index. | Yes | Yes | `mips32_1.sv` rd_cp0_tlbop + `coprocessor_0` + `memory_management_unit`; driven by `mips32_1_sequence_opcode_sweep` |
-| `TLBWR` | `TLB[Random] ← EntryHi/Lo` | Writes the TLB entry selected by Random. | Yes | Yes | `mips32_1.sv` rd_cp0_tlbop + `memory_management_unit`; driven by `mips32_1_sequence_opcode_sweep` |
-| `TLBR` | `EntryHi/Lo ← TLB[Index]` | Reads the TLB entry selected by Index. | Yes | Unit | `memory_management_unit` readback; CP0 interrupt bench (TLBR forwarding), MMU bench interface |
-| `TLBP` | `Index ← match(EntryHi)` | Probes for EntryHi; sets Index.P on a miss. | Yes | Unit | `memory_management_unit` probe; CP0 interrupt bench (TLBP Index), MMU bench interface |
+| `TLBWI` | `TLB[Index] ← EntryHi/Lo0/Lo1/PageMask` | Writes the TLB entry selected by Index; Machine Check on a duplicate. | Yes | Yes | `mips32_1.sv` rd_cp0_tlbop + `coprocessor_0` + `memory_management_unit`; `mips32_1_tlb_tb`; driven by `mips32_1_sequence_opcode_sweep` |
+| `TLBWR` | `TLB[Random] ← EntryHi/Lo0/Lo1/PageMask` | Writes the TLB entry selected by Random; Machine Check on a duplicate. | Yes | Yes | `mips32_1.sv` rd_cp0_tlbop + `memory_management_unit`; `mips32_1_tlb_tb` T11; driven by `mips32_1_sequence_opcode_sweep` |
+| `TLBR` | `EntryHi/Lo0/Lo1/PageMask ← TLB[Index]` | Reads the TLB entry selected by Index. | Yes | Yes | `mips32_1_tlb_tb` T8; `memory_management_unit` UVM; CP0 interrupt bench (TLBR forwarding) |
+| `TLBP` | `Index ← match(EntryHi)` | Probes for EntryHi; sets Index.P on a miss. | Yes | Yes | `mips32_1_tlb_tb` T9; `memory_management_unit` UVM; CP0 interrupt bench (TLBP Index) |
 
 ### 7.3 Decoded But Not Tested
 
-TLBR and TLBP are checked in the CP0 and MMU unit
-benches but by no core-level sequence. Every other implemented class is driven by a sequence
-or a directed bench.
+Every implemented class is driven by a sequence or a directed bench (TLBR and TLBP by
+`mips32_1_tlb_tb` since rev 7.38).
 
 ### 7.4 Notes
 
@@ -1258,6 +1264,7 @@ against a predictor.
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
+| `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB; 63 checks (`verilator_tlb_check`) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
 
 ### 8.2 Test Cases / Workloads
@@ -1516,7 +1523,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 | ID | Item |
 | -- | ---- |
-| `FEAT-051` | Steps 3-5 of the 4KEc map (steps 1, 2, 6 and 7 are done) |
+| `FEAT-051` | Steps 4 and 5 of the 4KEc map (steps 1, 2, 3, 6 and 7 are done) |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
 The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
@@ -1556,7 +1563,7 @@ collected in the Roadmap Ladder, with each item tied to a tracked
 - Gate 6 — load/store memory operations ([§7.1](#71-instruction-families)). **Complete.**
 - Gate 7 — CP0 system control (MIPS32r2 `{rd,sel}` addressing, EBase[CPUNum] for SMP; [§3.4](#34-coprocessor-interface)). **Complete.**
 - Gate 8 — CP1 floating-point unit (SP arithmetic, FCSR/FIR, CFC1/CTC1, MFHC1/MTHC1; [§3.4](#34-coprocessor-interface)). **Complete.**
-- Gate 9 — MMU (16-entry fully-associative TLB, kseg0/kseg1, TLBWI/TLBWR/TLBR/TLBP; [§3.5](#35-memory-management-unit)). **Complete.**
+- Gate 9 — MMU (16 dual-entry 4KEc TLB with PageMask and Machine Check, kseg0/kseg1, TLBWI/TLBWR/TLBR/TLBP; [§3.5](#35-memory-management-unit)). **Complete.**
 - Gate 10 — exception/interrupt model (sync exceptions, MIPS32r2 vector dispatch, ERET, external INT, TLB miss/invalid/mod, OV, trap class, FPE, RI; [§1](#1-overview)). **Complete.**
 - Gate 11 — verification baseline (UVM regression 1,522 commits and 451 writebacks clean, directed exceptions 12/12, `mips32_1_exception_tb` 194 checks; [§8](#8-verification)). **Complete.**
 - Gate 12 — synthesis closure (ORFS sky130hd mapped synthesis + STA; [§9](#9-synthesis-results)). **Complete.**
@@ -1572,7 +1579,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 6, the R3000A mode, is done (without the R3000 TLB and the R3010 subset) and runs the PS1 (`cpu_trace` 66 of 66); steps 3 to 5 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done (without the R3000 TLB and the R3010 subset) and runs the PS1 (`cpu_trace` 66 of 66); steps 4 and 5 follow (`FEAT-051`).
 
 ---
 
@@ -1583,6 +1590,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.38 | 2026-12-11 | _pending_ | **4KEc TLB (step 3 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `memory_management_unit` is rewritten as the MIPS32 Release 2 TLB: 16 dual entries (even/odd page pairs), PageMask 4 KB to 256 MB, a C field per page (`paddr_cacheable` = C != 2), 8-bit ASID, G = G0 AND G1; TLBR returns EntryHi, EntryLo0/1 and PageMask; TLBP uses each entry's own mask; new output `o_tlb_wdup` flags a TLBWI/TLBWR that would make two entries match (the entry being replaced is skipped). `coprocessor_0` (v2.7): Index[3:0], Random[3:0] (read-only; a Wired write resets it to 15), EntryLo0/EntryLo1, Context (PTEBase written by software, BadVPN2 by TLB exceptions), PageMask and EntryHi VPN2/ASID[7:0], each with its write mask; TLB exceptions load EntryHi.VPN2 and Context.BadVPN2; Status.TS. `mips32_1`: a Machine Check (ExcCode 24) when the write would duplicate, and both MMUs write only on `tlb_we_commit` (the TLB instruction commits; a TLBWR held in EX used to write at every held cycle). New directed bench `mips32_1_tlb_tb` (`make verilator_tlb_check`, 63 checks); the MMU UVM bench is rewritten for the new formats with an independent page-size model and new tests `mmu_page_size_test`, `mmu_dup_test`, `mmu_all_test` (default); the CP0 UVM predictor and sequence, the CP0 interrupt bench, the core predictor (CP0 write masks), `mips32_1_exception_tb` T18/T19 and `mips32_1x4` `icache_smc_tb` move to the new formats; the opcode sweep gives its TLBWR its own VPN2 (with EntryHi 0 it duplicated the TLBWI's entry and took a Machine Check). `tlb_hdl_pkg` types document the new layouts. Results: Verilator 5.052 `verilator_all` 1,621 commits, 515 writebacks, `UVM_ERROR` 0; Vivado 2024.2 xsim `xilinx_all` 1,606 commits, 516 writebacks, `UVM_ERROR` 0; `verilator_tlb_check` 63, exception 194, refill 18, branch 36, CP2 16, R2 15, OS smoke 2 of 2, `verilator_assert_smoke` passes, `verilator_core_lint` only the old `special_func_supported` latch; MMU UVM (xsim) passes, 0 errors, 99.0% coverage (a wrong odd-page bit gives 50 errors, dropping the new entry's G from the duplicate check 4); CP0 UVM (xsim) 601 checks, 0 failures; `verilator_interrupt_all` 31; `mips32_1x4` `icache_smc_check`, `boot_rom_check`, `irq_ctrl_check`, `irq_check`, arbiter phase smoke and `mips32_1x2` decoder pass; XST 14.7 synthesizes the MMU alone (sv2v as the ML505 flow runs it: 1,392 registers, 1,814 LUTs). R3000A mode (no TLB) unchanged: PS1 `cpu_trace` 66 of 66. ML505 firmware moves to pairs (`tlb_map(index, va, pa_even, pa_odd)`, 128 KB soak window) but is not compiled: this host has no MIPS C compiler, which also stops the GX150 `stage0_boot_check` targets. | `FEAT-051` |
 | 7.37 | 2026-12-09 | _pending_ | **Closed `VER-041`: the OS smoke bench sampled write data a cycle late (bench fault; no RTL change).** `mips32_1_os_smoke_tb` took `HWDATA` two cycles after the address phase; the core drives it in the AHB data phase, the cycle after, and drops it the next. Every write therefore stored 0: the probe word stayed 0, and the UART check, which only counted bytes, passed on three NULs. The bench now samples in the data phase and checks that the UART text is exactly `OS` and a newline. `make verilator_os_smoke` passes, 2 of 2 (Verilator 5.052). | `VER-041` |
 | 7.36 | 2026-12-08 | _pending_ | **Release 2 instructions (step 2 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `ROTR`/`ROTRV` (SRL/SRLV with the R bit), `EXT`/`INS`, `WSBH`/`SEB`/`SEH` in `alu_shift.sv` and `alu_logical.sv` (new `alu` parameter `R2`, off in the R3000A mode); `DI`/`EI` (one instruction through the MFC0 read and MTC0 write paths); `WAIT` (holds execute until an interrupt is pending, new output `o_sleep`; the interrupt is taken on the next instruction, EPC = WAIT + 4); `EHB` (the CP0 hazard is one instruction, so it needs no hold); `JR.HB`/`JALR.HB` drop the fetch line buffer as they redirect. Config.AR = 1 (Config 0x80000483). The decoder writes BSHFL results to rd. `aluc_model.c`, the ALU sequence item and new `alu_sequence_bit_field`; the core predictor and new `mips32_1_sequence_r2`; new directed bench `mips32_1_r2_tb` (`make verilator_r2_check`, 15 checks). Questa 2021.1 `questa_all` passes for `mips32_1` (1,590 commits, 514 writebacks), `alu` (616 compared), `instruction_decoder` and `coprocessor_0`; Verilator 5.052: `verilator_all` passes for `mips32_1`, `alu` and `coprocessor_0` (`UVM_ERROR` 0), `verilator_r2_check` 15 of 15, refill, branch, exception, CP2, `verilator_assert_smoke`, the CP0 interrupt bench, `data_memory` phase, `mips32_1x2` decoder and the `mips32_1x4` checks pass; `verilator_os_smoke` still fails its DDR probe (`VER-041`); `instruction_decoder`'s Verilator bench does not build (`instruction_decoder_tb.sv:115`, a virtual-interface parameter mismatch; the same at `befa8d08`, and that unit is Questa-only in the regression list). R3000A mode, in the PS1: `top_lint`, `cpu_smoke` and `cpu_trace` 66 of 66 pass. RDHWR and RDPGPR/WRPGPR follow in steps 5 and 4. | `FEAT-051` |
 | 7.35 | 2026-12-08 | `04bad81a` | **R3000A mode (step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); the PS1 runs on it.** New parameters `R3000A` (default 0; needs `FPU_ENABLE = 0`), `R3000A_PRID` and `WRITE_STROBES`; new outputs `d_HWSTRB`, `o_isc_store` and `o_isc_addr` ([§6.7](#67-r3000a-mode)). The mode: MIPS I decode (the MIPS32 additions are Reserved Instruction, COP3 raises CpU with CE = 3); new `coprocessor_0/hdl/coprocessor_0_r3000a.sv` (SR, Cause, EPC, BadVAddr, PRId, `RFE`, the KU/IE stack, BEV vectors) in place of `coprocessor_0` and a fixed address map in place of the MMUs (both now in generate blocks `g_cp0`/`g_cp0_r3k` and `g_mmu`/`g_xlat_r3k`, so `mips32_1_assert_tb` names `g_cp0.u_coprocessor_0`); the load delay slot for loads, MFC0, MFC2 and CFC2 (forwarding now comes from the register-file write port, a load-class result is not forwarded to its delay slot, a load-class write to the same register in the slot cancels the first, LWL/LWR there merge with the value in flight, and an exception writes it); cache isolation (an SR.IsC store reaches no bus and pulses `o_isc_store`; a store into the fetch unit's line clears it); `instruction_memory` `UNCACHED_WORD` (an uncached fetch reads one word); `data_memory` `HWSTRB` and `WRITE_STROBES` (SWL/SWR as one strobed word beat). Trace taps `trace_retire`, `trace_pc`, `trace_instr`, `trace_exception`, `trace_rf_index`/`value` for the PS1 benches. Default build, Verilator 5.052: `verilator_all` passes (`UVM_ERROR` 0), `verilator_refill_check` 18, `verilator_branch_check` 36, `verilator_exception_check` 194, `verilator_cop2_check` 16, `verilator_assert_smoke` passes, `verilator_core_lint` has only the old `special_func_supported` latch; `verilator_os_smoke` still fails its DDR probe (`VER-041`). Questa 2021.1 `questa_all` passes for `mips32_1`, `instruction_memory`, `data_memory` and `coprocessor_0`; `mips32_1x1`/`x2`/`x4` `verilator_all` pass (`instruction_memory`'s Verilator bench fails five randomisations, as it does on the previous RTL; that unit is Questa-only in the regression list). R3000A mode, in the PS1: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42. | `FEAT-051` |

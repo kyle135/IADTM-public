@@ -37,7 +37,7 @@ class coprocessor_0_sequence_item extends uvm_sequence_item;
     logic [  4:0]  tlb_index;
     logic [ 31:0]  tlb_entry_hi;
     logic [ 31:0]  tlb_entry_lo;
-    logic [  5:0]  tlb_asid;
+    logic [  7:0]  tlb_asid;
 
     `uvm_object_utils_begin(coprocessor_0_sequence_item)
         `uvm_field_int(cp0_en,       UVM_ALL_ON)

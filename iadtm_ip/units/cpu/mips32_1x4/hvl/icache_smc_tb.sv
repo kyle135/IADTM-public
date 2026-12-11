@@ -21,8 +21,9 @@
 //      SYNCI, and BUG-032 loses such jumps today.
 //
 //      The boot ROM (kseg1, uncached) first clears Status.ERL, which is set at reset and
-//      leaves kuseg unmapped (BUG-043), then writes two TLB entries for physical page 0,
-//      one with N=1 and one with N=0, and stores through both and through kseg1. HPROT[3]
+//      leaves kuseg unmapped (BUG-043), then writes one 4KEc TLB entry whose even page
+//      (C=2, uncached) and odd page (C=3, cacheable) both map physical page 0, and stores
+//      through both and through kseg1. HPROT[3]
 //      (cacheable) is checked on every fetch (0 from kseg1, 1 from kseg0) and on those
 //      stores and the kseg0 patch store (FEAT-015 step 3).
 //
@@ -135,8 +136,8 @@ module icache_smc_tb;
         if (d_HSEL && d_HTRANS[1] && d_HWRITE) begin  // NONSEQ or SEQ (consecutive words)
             case (d_HADDR)
                 32'h0000_0200: begin seen_200 = 1; if (d_HPROT[3] !== 1'b1) begin $display("FAIL: kseg0 store HPROT[3]=0"); prot_errs++; end end
-                32'h0000_0300: begin seen_300 = 1; if (d_HPROT[3] !== 1'b0) begin $display("FAIL: mapped N=1 store HPROT[3]=1"); prot_errs++; end end
-                32'h0000_0304: begin seen_304 = 1; if (d_HPROT[3] !== 1'b1) begin $display("FAIL: mapped N=0 store HPROT[3]=0"); prot_errs++; end end
+                32'h0000_0300: begin seen_300 = 1; if (d_HPROT[3] !== 1'b0) begin $display("FAIL: mapped C=2 store HPROT[3]=1"); prot_errs++; end end
+                32'h0000_0304: begin seen_304 = 1; if (d_HPROT[3] !== 1'b1) begin $display("FAIL: mapped C=3 store HPROT[3]=0"); prot_errs++; end end
                 32'h0000_0308: begin seen_308 = 1; if (d_HPROT[3] !== 1'b0) begin $display("FAIL: kseg1 store HPROT[3]=1"); prot_errs++; end end
                 default: ;
             endcase
@@ -165,26 +166,22 @@ module icache_smc_tb;
         end
         foreach (ram[i]) ram[i] = 32'h0000_0000;
         foreach (rom[i]) rom[i] = 32'h0000_0000;
-        // Boot (kseg1): TLB entries 0 and 1 map 0x0040_0000 (N=1) and 0x0040_1000 (N=0)
-        // to physical page 0; store through both and through kseg1; jump to kseg0
+        // Boot (kseg1): TLB entry 0 maps the pair at 0x0040_0000: even page C=2
+        // (uncached), odd page 0x0040_1000 C=3 (cacheable), both to physical page 0;
+        // store through both and through kseg1; jump to kseg0
         rom[0]   = 32'h3C08_0040;        // lui   t0, 0x0040         (BEV)
         rom[1]   = 32'h4088_6000;        // mtc0  t0, Status         (ERL clear: kuseg mapped)
         rom[3]   = 32'h3C18_0040;        // lui   t8, 0x0040
-        rom[4]   = 32'h4098_5000;        // mtc0  t8, EntryHi
-        rom[5]   = 32'h3419_0F00;        // ori   t9, zero, 0x0F00   (N D V G)
+        rom[4]   = 32'h4098_5000;        // mtc0  t8, EntryHi        (VPN2 0x0040_0, ASID 0)
+        rom[5]   = 32'h3419_0017;        // ori   t9, zero, 0x0017   (PFN 0, C=2, D V G)
         rom[6]   = 32'h4099_1000;        // mtc0  t9, EntryLo0
         rom[7]   = 32'h4080_0000;        // mtc0  zero, Index
-        rom[9]   = 32'h4200_0002;        // tlbwi
-        rom[11]  = 32'h3718_1000;        // ori   t8, t8, 0x1000
-        rom[12]  = 32'h4098_5000;        // mtc0  t8, EntryHi
-        rom[13]  = 32'h3419_0700;        // ori   t9, zero, 0x0700   (D V G)
-        rom[14]  = 32'h4099_1000;        // mtc0  t9, EntryLo0
-        rom[15]  = 32'h340F_0100;        // ori   t7, zero, 0x100
-        rom[16]  = 32'h408F_0000;        // mtc0  t7, Index          (entry 1: Index[13:8])
-        rom[18]  = 32'h4200_0002;        // tlbwi
+        rom[9]   = 32'h3419_001F;        // ori   t9, zero, 0x001F   (PFN 0, C=3, D V G)
+        rom[10]  = 32'h4099_1800;        // mtc0  t9, EntryLo1
+        rom[12]  = 32'h4200_0002;        // tlbwi                    (PageMask 0: 4 KB pages)
         rom[21]  = 32'h3C18_0040;        // lui   t8, 0x0040
-        rom[22]  = 32'hAF00_0300;        // sw    zero, 0x0300(t8)   (mapped, N=1)
-        rom[23]  = 32'hAF00_1304;        // sw    zero, 0x1304(t8)   (mapped, N=0)
+        rom[22]  = 32'hAF00_0300;        // sw    zero, 0x0300(t8)   (mapped, C=2)
+        rom[23]  = 32'hAF00_1304;        // sw    zero, 0x1304(t8)   (mapped, C=3)
         rom[24]  = 32'h3C19_A000;        // lui   t9, 0xA000
         rom[25]  = 32'hAF20_0308;        // sw    zero, 0x0308(t9)   (kseg1)
         rom[26]  = 32'h3C08_8000;        // lui   t0, 0x8000

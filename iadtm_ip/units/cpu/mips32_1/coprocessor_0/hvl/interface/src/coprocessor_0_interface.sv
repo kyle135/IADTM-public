@@ -30,7 +30,7 @@ interface coprocessor_0_interface
     logic [  4:0]  tlb_index;
     logic [ 31:0]  tlb_entry_hi;
     logic [ 31:0]  tlb_entry_lo;
-    logic [  5:0]  tlb_asid;
+    logic [  7:0]  tlb_asid;
 
     task drive_inputs;
     input logic          i_cp0_en;
@@ -71,7 +71,7 @@ interface coprocessor_0_interface
     output logic [  4:0]  o_tlb_index;
     output logic [ 31:0]  o_tlb_entry_hi;
     output logic [ 31:0]  o_tlb_entry_lo;
-    output logic [  5:0]  o_tlb_asid;
+    output logic [  7:0]  o_tlb_asid;
     begin
         #1ns;
         o_cp0_rdata    = cp0_rdata;

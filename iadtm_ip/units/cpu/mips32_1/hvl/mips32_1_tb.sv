@@ -322,7 +322,7 @@ module mips32_1_tb;
         cp0_intf.tlb_we         = u_dut.tlb_we;
         cp0_intf.tlb_index      = u_dut.tlb_index;
         cp0_intf.tlb_entry_hi   = u_dut.tlb_entry_hi;
-        cp0_intf.tlb_entry_lo   = u_dut.tlb_entry_lo;
+        cp0_intf.tlb_entry_lo   = u_dut.tlb_entry_lo0;
         cp0_intf.tlb_asid       = u_dut.tlb_asid;
     end
 
@@ -362,10 +362,14 @@ module mips32_1_tb;
         immu_intf.tlb_miss     = u_dut.i_tlb_miss;
         immu_intf.tlb_invalid  = u_dut.i_tlb_invalid;
         immu_intf.tlb_modified = 1'b0;
-        immu_intf.tlb_we       = u_dut.tlb_we;
+        immu_intf.tlb_wcheck   = u_dut.tlb_we;          // TLBWI/TLBWR in EX
+        immu_intf.tlb_wdup     = u_dut.tlb_wdup;        // would make two entries match
+        immu_intf.tlb_we       = u_dut.tlb_we_commit;   // the write that happens
         immu_intf.tlb_index    = u_dut.tlb_index;
         immu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
-        immu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+        immu_intf.tlb_entry_lo0 = u_dut.tlb_entry_lo0;
+        immu_intf.tlb_entry_lo1 = u_dut.tlb_entry_lo1;
+        immu_intf.tlb_page_mask = u_dut.tlb_page_mask;
 
         // Data MMU mirror
         dmmu_intf.vaddr        = u_dut.memory_address;
@@ -377,10 +381,14 @@ module mips32_1_tb;
         dmmu_intf.tlb_miss     = u_dut.d_tlb_miss;
         dmmu_intf.tlb_invalid  = u_dut.d_tlb_invalid;
         dmmu_intf.tlb_modified = u_dut.d_tlb_modified;
-        dmmu_intf.tlb_we       = u_dut.tlb_we;
+        dmmu_intf.tlb_wcheck   = u_dut.tlb_we;          // TLBWI/TLBWR in EX
+        dmmu_intf.tlb_wdup     = u_dut.tlb_wdup;        // would make two entries match
+        dmmu_intf.tlb_we       = u_dut.tlb_we_commit;   // the write that happens
         dmmu_intf.tlb_index    = u_dut.tlb_index;
         dmmu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
-        dmmu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+        dmmu_intf.tlb_entry_lo0 = u_dut.tlb_entry_lo0;
+        dmmu_intf.tlb_entry_lo1 = u_dut.tlb_entry_lo1;
+        dmmu_intf.tlb_page_mask = u_dut.tlb_page_mask;
     end
 
     //=========================================================================

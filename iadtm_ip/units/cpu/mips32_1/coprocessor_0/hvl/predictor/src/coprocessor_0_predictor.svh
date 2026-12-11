@@ -12,7 +12,11 @@
 //
 //   Architectural state modelled:
 //     - Status[BEV] = 1 and Status[ERL] = 1 at reset (per MIPS32 PRA §9.7).
-//     - Random[13:8] = N-1 at reset (top of TLB index range).
+//     - Random = N-1 at reset (top of TLB index range); it counts down to Wired,
+//       and a write to Wired sets it to N-1. Random is read-only.
+//     - 4KEc TLB register write masks (FEAT-051 step 3): Index[iw-1:0] (P read-only),
+//       EntryLo0/1 [25:0], Context PTEBase[31:23], PageMask [28:13], Wired [iw-1:0],
+//       EntryHi VPN2[31:13] and ASID[7:0] (iw = clog2(N), 4 for 16 entries).
 //     - EBase[CPUNum] tied to the DUT's CORE_ID parameter — MTC0 writes to
 //       EBase only update bits [29:12]; bits [31:30] = 2'b10 are constant
 //       and bits [9:0] always read back as CORE_ID.
@@ -72,31 +76,37 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         // and Status[ERL] = 1 (kuseg unmapped until software clears it).
         shadow_regs[coprocessor_0_hdl_pkg::CP0_STATUS][coprocessor_0_hdl_pkg::CP0_STATUS_BEV_BIT] = 1'b1;
         shadow_regs[coprocessor_0_hdl_pkg::CP0_STATUS][coprocessor_0_hdl_pkg::CP0_STATUS_ERL_BIT] = 1'b1;
-        // Random[13:8] = N-1 at reset so TLBWR begins at the top of the
-        // unwired TLB index range.
-        shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = (tlb_n - 1);
+        // Random = N-1 at reset so TLBWR begins at the top of the unwired range
+        shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM] = (tlb_n - 1);
         // Config.K0 resets to 3 (kseg0 cacheable); the shadow holds K0 only (FEAT-044)
         shadow_regs[coprocessor_0_hdl_pkg::CP0_CONFIG] = {29'd0, coprocessor_0_hdl_pkg::CP0_CONFIG_K0_RESET};
         // The monitor's first sample follows the first clock edge out of
         // reset (the bench releases reset on a negedge), and Random has
         // already decremented once on that edge.
-        random_step(shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8],
-                    shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED][13:8]);
+        random_step(shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM],
+                    shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED], 1'b0);
     end
     endfunction : build_phase
+
+    // Index/Random/Wired width: clog2(N)
+    virtual function int unsigned idx_mask();
+        int unsigned iw = (tlb_n <= 2) ? 1 : (tlb_n <= 4) ? 2 : (tlb_n <= 8) ? 3 : (tlb_n <= 16) ? 4 : 5;
+        return (1 << iw) - 1;
+    endfunction
 
     //-------------------------------------------------------------------------
     // Random auto-decrement, wrapping at the Wired boundary. Uses pre-clock
     // Random and Wired values, as the DUT does.
     //-------------------------------------------------------------------------
-    virtual function void random_step(logic [5:0] random_pre, logic [5:0] wired_pre);
-    logic [5:0] tlb_top_idx;
+    virtual function void random_step(logic [31:0] random_pre, logic [31:0] wired_pre,
+                                      bit wired_written);
+    logic [31:0] tlb_top_idx;
     begin
         tlb_top_idx = (tlb_n > 0) ? (tlb_n - 1) : 0;
-        if (random_pre <= wired_pre)
-            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = tlb_top_idx;
+        if (wired_written || (random_pre <= wired_pre))
+            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM] = tlb_top_idx;
         else
-            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = random_pre - 6'd1;
+            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM] = random_pre - 32'd1;
     end
     endfunction : random_step
 
@@ -108,6 +118,8 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         case (addr)
             coprocessor_0_hdl_pkg::CP0_INDEX,    coprocessor_0_hdl_pkg::CP0_RANDOM,
             coprocessor_0_hdl_pkg::CP0_ENTRYLO0, coprocessor_0_hdl_pkg::CP0_WIRED,
+            coprocessor_0_hdl_pkg::CP0_ENTRYLO1, coprocessor_0_hdl_pkg::CP0_CONTEXT,
+            coprocessor_0_hdl_pkg::CP0_PAGEMASK,
             coprocessor_0_hdl_pkg::CP0_BADVADDR, coprocessor_0_hdl_pkg::CP0_COUNT,
             coprocessor_0_hdl_pkg::CP0_ENTRYHI,  coprocessor_0_hdl_pkg::CP0_COMPARE,
             coprocessor_0_hdl_pkg::CP0_STATUS,   coprocessor_0_hdl_pkg::CP0_INTCTL,
@@ -138,8 +150,10 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
 
     virtual function void write(coprocessor_0_sequence_item t);
     coprocessor_0_sequence_item expected;
-    logic [5:0] random_pre;
-    logic [5:0] wired_pre;
+    logic [31:0] random_pre;
+    logic [31:0] wired_pre;
+    bit          wired_written;
+    logic [31:0] m;
     begin
         if (!$cast(expected, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
@@ -148,8 +162,9 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
 
         // Snapshot pre-state for Random update semantics. The DUT decrements
         // Random every cycle using pre-clock values and wraps at Wired.
-        random_pre = shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8];
-        wired_pre  = shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED][13:8];
+        random_pre = shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM];
+        wired_pre  = shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED];
+        wired_written = t.cp0_en && t.cp0_we && (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_WIRED);
 
         // Compose the predicted read value from pre-clock state: the DUT's
         // read mux is combinational (PIPELINED_READ=0), so a read in the same
@@ -185,13 +200,29 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG) begin
                 // Only Config.K0 is writable.
                 shadow_regs[t.cp0_addr][2:0] = t.cp0_wdata[2:0];
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_RANDOM) begin
+                // Random is read-only
+            end else if ((t.cp0_addr == coprocessor_0_hdl_pkg::CP0_INDEX)
+                         || (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONTEXT)) begin
+                // Index: P is read-only; Context: BadVPN2 is written by TLB exceptions
+                m = (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_INDEX) ? idx_mask() : 32'hFF80_0000;
+                shadow_regs[t.cp0_addr] = (t.cp0_wdata & m) | (shadow_regs[t.cp0_addr] & ~m);
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_WIRED) begin
+                shadow_regs[t.cp0_addr] = t.cp0_wdata & idx_mask();
+            end else if ((t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYLO0)
+                         || (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYLO1)) begin
+                shadow_regs[t.cp0_addr] = t.cp0_wdata & 32'h03FF_FFFF;
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PAGEMASK) begin
+                shadow_regs[t.cp0_addr] = t.cp0_wdata & 32'h1FFF_E000;
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYHI) begin
+                shadow_regs[t.cp0_addr] = t.cp0_wdata & 32'hFFFF_E0FF;
             end else begin
                 shadow_regs[t.cp0_addr] = t.cp0_wdata;
             end
         end
 
         // Random auto-decrement, wrapping at Wired boundary.
-        random_step(random_pre, wired_pre);
+        random_step(random_pre, wired_pre, wired_written);
 
         expected_port.write(expected);
     end

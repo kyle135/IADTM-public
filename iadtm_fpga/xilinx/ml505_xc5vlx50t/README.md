@@ -657,9 +657,15 @@ alone.
 
 In its main loop the firmware also soaks the whole 256 MB of DDR2, one 4 KB page
 per loop so the palette, PS/2 and UART keep running. Physical `0x2000_0000` is
-above kseg1's reach, so it maps the DDR2 through the TLB: the 16 entries (one 4 KB
-page each, in the R3000 layout: Index [13:8], EntryLo PFN [31:12] and N/D/V/G
-[11:8]) map a 64 KB window at kseg2 `0xC000_0000`, moved every 16 pages. Each pass
+above kseg1's reach, so it maps the DDR2 through the TLB. Since 2026-12-11 the core
+has the 4KEc TLB (`FEAT-051` step 3): each of the 16 entries maps an even/odd pair of
+4 KB pages (Index [3:0]; EntryHi VPN2 [31:13]; EntryLo0/EntryLo1 PFN [25:6], C [5:3]
+= 2 uncached, D, V, G; PageMask 0). `tlb_map(index, va, pa_even, pa_odd)` writes one
+pair, and the 16 pairs map a 128 KB window at kseg2 `0xC000_0000`, moved every 32
+pages. Two adjacent pages must share one entry: two entries matching the same address
+make the TLB write take a Machine Check. Before, with the R3000-layout TLB, the 16
+single-page entries mapped a 64 KB window. The pair version has not yet been compiled
+or run on the board (the current host has no MIPS C compiler). Each pass
 writes every word, then reads every word back, so each word waits about 40 s on
 refresh alone; the pattern depends on the address and the pass, and odd passes
 write the complement. Mailbox 2 words 7-11 hold passes, errors, progress (the byte

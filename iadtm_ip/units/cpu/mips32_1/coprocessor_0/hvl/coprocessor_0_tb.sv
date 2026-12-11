@@ -83,14 +83,18 @@ module coprocessor_0_tb
         .exception_vector(                     ),   // [O][D]
         .exception_taken(                      ),   // [O][1]
         .tlb_read_entry_hi(32'd0               ),   // [I][32]
-        .tlb_read_entry_lo(32'd0               ),   // [I][32]
+        .tlb_read_entry_lo0(32'd0              ),   // [I][32]
+        .tlb_read_entry_lo1(32'd0              ),   // [I][32]
+        .tlb_read_page_mask(32'd0              ),   // [I][32]
         .tlb_probe_hit  ( 1'b0                 ),   // [I][1]
         .tlb_probe_index( 5'd0                 ),   // [I][5]
         .tlb_we         ( cp0_intf.tlb_we      ),   // [O][1]
         .tlb_index      ( cp0_intf.tlb_index   ),   // [O][5]
         .tlb_entry_hi   ( cp0_intf.tlb_entry_hi),   // [O][32]
-        .tlb_entry_lo   ( cp0_intf.tlb_entry_lo),   // [O][32]
-        .tlb_asid       ( cp0_intf.tlb_asid    ),   // [O][6]
+        .tlb_entry_lo0  ( cp0_intf.tlb_entry_lo),   // [O][32] EntryLo0
+        .tlb_entry_lo1  (                      ),   // [O][32] Unused (MMU input)
+        .tlb_page_mask  (                      ),   // [O][32] Unused (MMU input)
+        .tlb_asid       ( cp0_intf.tlb_asid    ),   // [O][8]
         .o_status_erl   (                      ),   // [O][1] Unused (MMU input)
         .o_kseg0_cacheable (                   ),   // [O][1] Unused (MMU input)
         .o_user_mode    (                      ),   // [O][1] Unused (core decode)

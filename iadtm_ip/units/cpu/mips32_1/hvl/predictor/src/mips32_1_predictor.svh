@@ -18,6 +18,24 @@
 class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     typedef mips32_1_predictor this_type_t;
     `uvm_component_utils(mips32_1_predictor);
+
+    // CP0 write masks of the 4KEc TLB registers (FEAT-051 step 3), 16 entries: Index[3:0]
+    // (P read-only), EntryLo0/1 [25:0], Context PTEBase[31:23] (BadVPN2 hardware-written),
+    // PageMask [28:13], Wired [3:0], EntryHi VPN2[31:13] and ASID[7:0]. Others: whole word.
+    function automatic logic [31:0] cp0_write_merge(input logic [4:0] r, input logic [31:0] old,
+                                                     input logic [31:0] wd);
+        logic [31:0] m;
+        case (r)
+            5'd0:       m = 32'h0000_000F;
+            5'd2, 5'd3: return wd & 32'h03FF_FFFF;
+            5'd4:       m = 32'hFF80_0000;
+            5'd5:       return wd & 32'h1FFF_E000;
+            5'd6:       return wd & 32'h0000_000F;
+            5'd10:      return wd & 32'hFFFF_E0FF;
+            default:    return wd;
+        endcase
+        return (wd & m) | (old & ~m);
+    endfunction
     uvm_analysis_port #(mips32_1_sequence_item) expected_port;
     uvm_analysis_port #(mips32_1_sequence_item) wb_expected_port;
     uvm_analysis_imp_wb_actual #(mips32_1_sequence_item, mips32_1_predictor) wb_actual_imp;
@@ -997,7 +1015,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                         if ({rd, instruction[2:0]} == {5'd15, 3'd1})
                             cp0_ebase[29:12] = gpr[rt][29:12];
                         else if ((instruction[2:0] == 3'd0) && !(rd inside {5'd1, 5'd15, 5'd16}))
-                            cp0_reg[rd] = gpr[rt];
+                            cp0_reg[rd] = cp0_write_merge(rd, cp0_reg[rd], gpr[rt]);
                     end
                     default: begin end
                 endcase

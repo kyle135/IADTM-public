@@ -23,7 +23,7 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 | Pipeline | 5 stages (IF, ID, RD, EX, WB), single issue, branch delay slot, full forwarding | 4K/4KE (I, E, M, A, W) |
 | ISA | MIPS32 Release 1, plus SYNCI | 4Kc |
 | CP0 | Release 2 style: {rd, sel}, EBase, IntCtl, ERET/EXL/ERL, Count/Compare, Config/Config1, 2 performance counters | 4KEc (except the counters) |
-| TLB | 16 single-page entries, R3000 register formats (Index 13:8, EntryLo PFN/N/D/V/G, 6-bit ASID) | R3000 |
+| TLB | 16 dual entries, 4KEc formats: PageMask (4 KB to 256 MB), EntryLo0/1 with C, 8-bit ASID, Context, Machine Check (step 3, 2026-12-11; R3000 formats before) | 4KEc |
 | FPU | Optional CP1: single precision and word only | None (24Kf class) |
 | Caches | None in the core; `mips32_1x4` adds external 4 KB direct-mapped I/D caches | — |
 
@@ -53,18 +53,18 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 
 | Reg, sel | Name | mips32_1 | 4KEc | Action |
 |---|---|---|---|---|
-| 0,0 | Index | R3000 format: P[31], Index[13:8] | P[31], Index[3:0] or [4:0] | **Change** |
-| 1,0 | Random | [13:8], counts down to Wired | Low bits, Wired to N−1 | **Change** |
-| 2,0 | EntryLo0 | R3000 format: PFN[31:12], N, D, V, G | PFN[25:6], C[5:3], D, V, G | **Change** |
-| 3,0 | EntryLo1 | — | Odd page of the pair | **Add** |
-| 4,0 | Context | — | PTEBase[31:23], BadVPN2[22:4] | **Add** |
-| 5,0 | PageMask | — | Mask[28:13] (4 KB to 256 MB) | **Add** |
+| 0,0 | Index | R3000 format: P[31], Index[13:8] | P[31], Index[3:0] or [4:0] | **Change**. Done (step 3): P[31], Index[3:0] |
+| 1,0 | Random | [13:8], counts down to Wired | Low bits, Wired to N−1 | **Change**. Done (step 3): [3:0], read-only, reset to 15 by a Wired write |
+| 2,0 | EntryLo0 | R3000 format: PFN[31:12], N, D, V, G | PFN[25:6], C[5:3], D, V, G | **Change**. Done (step 3) |
+| 3,0 | EntryLo1 | — | Odd page of the pair | **Add**. Done (step 3) |
+| 4,0 | Context | — | PTEBase[31:23], BadVPN2[22:4] | **Add**. Done (step 3) |
+| 5,0 | PageMask | — | Mask[28:13] (4 KB to 256 MB) | **Add**. Done (step 3) |
 | 5,1 | PageGrain | — | Optional 1 KB pages | **Defer** |
 | 6,0 | Wired | Present | Present | — |
 | 7,0 | HWREna | — | RDHWR enables | **Add** |
 | 8,0 | BadVAddr | Present | Present | — |
 | 9,0 / 11,0 | Count / Compare | Present (timer in IP7) | Present | — |
-| 10,0 | EntryHi | R3000 format: VPN[31:12], ASID[11:6] (6 bits) | VPN2[31:13], ASID[7:0] (8 bits) | **Change** |
+| 10,0 | EntryHi | R3000 format: VPN[31:12], ASID[11:6] (6 bits) | VPN2[31:13], ASID[7:0] (8 bits) | **Change**. Done (step 3) |
 | 12,0 | Status | MIPS32 (BEV, ERL, EXL, KSU, IM, IE, CU, FR) | Same, plus RP, RE, NMI, SR | **Change**: add NMI/SR for the reset kinds; RE stays 0 |
 | 12,1 | IntCtl | Stored; only Cause.IV with a fixed 0x200 offset | IPTI, IPPCI, VS (vector spacing) | **Change**: vectored interrupts with VS, IPTI = 7 |
 | 12,2 / 12,3 | SRSCtl / SRSMap | — | Shadow set control | **Add** with shadow sets (§2.4) |
@@ -92,10 +92,16 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 | Cache attribute | N bit (cached or not) | C[2:0] per page (2 = uncached, 3 = cacheable) | **Change** |
 | ASID | 6 bits | 8 bits | **Change** |
 | Micro-TLBs | None (both MMU copies are full lookups) | 4-entry ITLB and DTLB | **Keep** as is (timing detail, not visible to software) |
-| Machine Check (two matching entries) | Not detected | TS / Machine Check exception (code 24) | **Add** (on TLBWI/TLBWR or lookup) |
+| Machine Check (two matching entries) | Not detected | TS / Machine Check exception (code 24) | **Add** (on TLBWI/TLBWR or lookup). Done (step 3) on TLBWI/TLBWR: the write is refused, so a lookup can never match twice |
 | Segments, ERL behaviour, kseg0 via Config.K0 | MIPS32 | MIPS32 | — |
 
 **Who this affects:** The ML505 firmware maps DDR2 through the TLB using the R3000 layout (`ml505.h`, mailbox 2 soak test). It has to move to EntryLo0/EntryLo1 pairs. The MMU unit bench (`memory_management_unit/hvl`) and the refill bench (`mips32_1_refill_tb.sv`) change with it. The R3000 format comes back in the R3000A mode (§3.3).
+
+**Done 2026-12-11 (step 3).** All of the table above is built, as 16 dual entries. What changed for the users:
+
+- **ML505 firmware:** `tlb_map(index, va, pa_even, pa_odd)` writes one pair per entry. Two adjacent 4 KB pages share a VPN2, so they must go in one entry; two entries would take a Machine Check. The soak test maps 128 KB windows (16 pairs). It has not been compiled here, because this host has no MIPS C compiler.
+- **`mips32_1x4` I-cache bench:** its two R3000 entries are now one pair: even page C = 2, odd page C = 3.
+- **Core:** a TLB write now happens only when the TLBWI or TLBWR commits (`tlb_we_commit`). Before, a TLBWR held in EX wrote again on every held cycle, each time at a new Random.
 
 ### 2.4 Exceptions and interrupts
 
@@ -212,7 +218,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 |---|---|---|
 | 1 | CP2 port (§2.7). **Done 2026-12-07: `verilator_cop2_check` 16 of 16** | New directed bench `mips32_1_cop2_tb` (`make verilator_cop2_check`) |
 | 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1). **Done 2026-12-08: ROTR/ROTRV, EXT/INS, WSBH/SEB/SEH, DI/EI, WAIT (`o_sleep`), EHB, JR.HB/JALR.HB; Config.AR = 1. RDHWR and RDPGPR/WRPGPR follow in steps 5 and 4. `alu` UVM 616 compared, core UVM 1,590 commits and 514 writebacks (Questa), `verilator_r2_check` 15 of 15** | UVM sequences and C model extended (`alu_sequence_bit_field`, ROTR/ROTRV in `alu_sequence_shift`, `aluc_model.c`; `mips32_1_sequence_r2` and the core predictor); new directed `mips32_1_r2_tb` for WAIT, DI/EI, EHB and JR.HB |
-| 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3) | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
+| 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3). **Done 2026-12-11: new directed `verilator_tlb_check` 63 of 63; `memory_management_unit` UVM passes (xsim, 99% coverage); CP0 UVM 601 checks; `verilator_interrupt_all` 31 of 31; exception 194, refill 18; `mips32_1x4` `icache_smc_check` passes; ML505 firmware updated (not compiled: no MIPS gcc on this host)** | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
 | 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |
 | 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |

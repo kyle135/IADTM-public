@@ -1,72 +1,53 @@
-
 //---------------------------------------------------------------------------------------
 // Licensing:       Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //                  SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:         It's All Digital To Me
 // Engineer:        Kyle D. Gilsdorf
 // Class Name:      memory_management_unit_scoreboard
-// Description:     Self-checking reference model for the MIPS32 MMU.
+// Description:     Reference model and checker for the MIPS32 MMU (4KEc-format TLB,
+//                  FEAT-051 step 3).
 //
-//   The scoreboard maintains a software mirror of the DUT's TLB and computes
-//   the expected translation result for every observed transaction.
+//   The model keeps its own copy of the TLB, written from the monitored TLB writes,
+//   and works in page sizes rather than the RTL's mask bits: an entry with page shift
+//   s (12 for 4 KB, 14 for 16 KB ... 28 for 256 MB) matches vaddr when
+//   vaddr >> (s+1) equals its VPN2 >> (s+1) and G is set or the ASIDs are equal;
+//   vaddr[s] picks the odd page; physical = (PFN << 12) with the low s bits from vaddr.
 //
-//   On every write() call (driven by the monitor's analysis port):
-//
-//     MMU_TLB_WRITE — update the software TLB mirror.  No DUT comparison is
-//                     needed; the write is treated as ground-truth stimulus.
-//
-//     MMU_TRANSLATE — run the reference translation model (same logic as the
-//                     DUT's always_comb blocks) and compare all five output
-//                     fields against what the monitor observed on the DUT:
-//                       paddr, paddr_valid, tlb_miss, tlb_invalid, tlb_modified.
-//
-//   Reference translation model:
-//
-//     Virtual address segmentation (vaddr[31:29]):
-//       3'b100 → kseg0: paddr = {1'b0, vaddr[30:0]};  no TLB lookup.
-//       3'b101 → kseg1: paddr = {3'b0, vaddr[28:0]};  no TLB lookup.
-//       other  → TLB-mapped region:  fully-associative CAM lookup.
-//
-//     CAM lookup:
-//       Search all 16 entries for a match where:
-//         sw_vpn[i]  == vaddr[31:12]           (VPN match)
-//         sw_pid[i]  == asid || sw_g[i] == 1   (ASID match or global)
-//         sw_valid[i] == 1                     (entry installed)
-//       If no match:  tlb_miss = 1.
-//       If match with V=0: tlb_invalid = 1.
-//       If match with V=1 and is_store and D=0: tlb_modified = 1.
-//       Otherwise: paddr = {sw_pfn[match], vaddr[11:0]}, paddr_valid = 1.
+//   Checks:
+//     MMU_TLB_WRITE  the write check (two entries would match an address) against the
+//                    DUT's tlb_wdup; the model takes the entry only when the DUT did
+//     MMU_TRANSLATE  paddr, paddr_valid, paddr_cacheable and the three exceptions
+//                    (kseg0 cacheable, kseg1 uncached, mapped pages cacheable unless C = 2)
+//     MMU_TLB_READ   EntryHi (VPN2 with the masked bits clear, ASID), EntryLo0/1 (G from
+//                    the entry), PageMask; zeros for an entry never written
+//     MMU_TLB_PROBE  hit and index
 //---------------------------------------------------------------------------------------
-
 `uvm_analysis_imp_decl(_mmu)
 
 class memory_management_unit_scoreboard extends uvm_scoreboard;
 
     `uvm_component_utils(memory_management_unit_scoreboard)
 
-    // ── Analysis import ───────────────────────────────────────────────────────
     uvm_analysis_imp_mmu #(memory_management_unit_seq_item,
                            memory_management_unit_scoreboard) mmu_imp;
 
-    // ── Software TLB mirror (structure-of-arrays, 16 entries) ─────────────────
     localparam int N = 16;
 
-    bit [19:0] sw_vpn   [N];   // VPN[31:12]
-    bit [ 5:0] sw_pid   [N];   // ASID[11:6]  (EntryHi[11:6])
-    bit [19:0] sw_pfn   [N];   // PFN[31:12]  (EntryLo[31:12])
-    bit        sw_v     [N];   // Valid bit    (EntryLo[9])
-    bit        sw_d     [N];   // Dirty bit    (EntryLo[10])
-    bit        sw_g     [N];   // Global bit   (EntryLo[8])
-    bit        sw_valid [N];   // Entry installed (initially 0)
+    typedef struct {
+        bit        valid;
+        int        shift;          // page shift: 12, 14, ... 28
+        bit [31:0] vpn2;           // pair base address (bits below shift+1 clear)
+        bit [ 7:0] asid;
+        bit        g;
+        bit [19:0] pfn [2];
+        bit [ 2:0] c   [2];
+        bit        d   [2];
+        bit        v   [2];
+    } entry_t;
+    entry_t tlb [N];
 
-    // ── Statistics ────────────────────────────────────────────────────────────
-    int unsigned n_tlb_writes   = 0;
-    int unsigned n_kseg_trans   = 0;
-    int unsigned n_tlb_hits     = 0;
-    int unsigned n_tlb_misses   = 0;
-    int unsigned n_tlb_invalids = 0;
-    int unsigned n_tlb_modified = 0;
-    int unsigned n_errors       = 0;
+    int unsigned n_writes = 0, n_dups = 0, n_kseg = 0, n_hits = 0, n_misses = 0;
+    int unsigned n_invalid = 0, n_modified = 0, n_reads = 0, n_probes = 0, n_errors = 0;
 
     function new(string name, uvm_component parent);
         super.new(name, parent);
@@ -75,175 +56,144 @@ class memory_management_unit_scoreboard extends uvm_scoreboard;
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         mmu_imp = new("mmu_imp", this);
-        for (int i = 0; i < N; i++)
-            sw_valid[i] = 1'b0;
+        foreach (tlb[i]) tlb[i].valid = 1'b0;
     endfunction
 
-    // ── Main analysis function ────────────────────────────────────────────────
+    // PageMask → page shift (12 + the number of mask bits set in [28:13])
+    function int pm_shift(bit [31:0] pm);
+        return 12 + $countones(pm[28:13]);
+    endfunction
+
+    function bit [31:0] pair_base(bit [31:0] va, int shift);
+        return (va >> (shift + 1)) << (shift + 1);
+    endfunction
 
     function void write_mmu(memory_management_unit_seq_item t);
-        if (t.trans_type == MMU_TLB_WRITE)
-            update_sw_tlb(t);
-        else
-            check_translation(t);
+        case (t.trans_type)
+            MMU_TLB_WRITE: check_write(t);
+            MMU_TLB_READ:  check_read(t);
+            MMU_TLB_PROBE: check_probe(t);
+            default:       check_translation(t);
+        endcase
     endfunction
 
-    // ── TLB mirror update ─────────────────────────────────────────────────────
-
-    function void update_sw_tlb(memory_management_unit_seq_item t);
-        int idx = int'(t.wr_index);
-        sw_vpn  [idx] = t.wr_entry_hi[31:12];
-        sw_pid  [idx] = t.wr_entry_hi[11:6];
-        sw_pfn  [idx] = t.wr_entry_lo[31:12];
-        sw_d    [idx] = t.wr_entry_lo[10];
-        sw_v    [idx] = t.wr_entry_lo[9];
-        sw_g    [idx] = t.wr_entry_lo[8];
-        sw_valid[idx] = 1'b1;
-        n_tlb_writes++;
-        `uvm_info("MMU_SB",
-            $sformatf("TLB_WRITE idx=%0d VPN=0x%05h ASID=%0d PFN=0x%05h V=%0b D=%0b G=%0b",
-                idx, sw_vpn[idx], sw_pid[idx], sw_pfn[idx],
-                sw_v[idx], sw_d[idx], sw_g[idx]),
-            UVM_HIGH)
+    function void error(string msg);
+        `uvm_error("MMU_SB", msg)
+        n_errors++;
     endfunction
 
-    // ── Translation reference model ───────────────────────────────────────────
+    //-----------------------------------------------------------------------------------
+    function void check_write(memory_management_unit_seq_item t);
+        entry_t e;
+        bit     exp_dup = 1'b0;
+        int     idx = int'(t.wr_index);
+        e.valid  = 1'b1;
+        e.shift  = pm_shift(t.wr_page_mask);
+        e.vpn2   = pair_base({t.wr_entry_hi[31:13], 13'd0}, e.shift);
+        e.asid   = t.wr_entry_hi[7:0];
+        e.g      = t.wr_entry_lo0[0] && t.wr_entry_lo1[0];
+        e.pfn[0] = t.wr_entry_lo0[25:6]; e.pfn[1] = t.wr_entry_lo1[25:6];
+        e.c[0]   = t.wr_entry_lo0[5:3];  e.c[1]   = t.wr_entry_lo1[5:3];
+        e.d[0]   = t.wr_entry_lo0[2];    e.d[1]   = t.wr_entry_lo1[2];
+        e.v[0]   = t.wr_entry_lo0[1];    e.v[1]   = t.wr_entry_lo1[1];
+        for (int j = 0; j < N; j++) begin
+            int s;
+            if (!tlb[j].valid || (j == idx)) continue;
+            s = ((tlb[j].shift > e.shift) ? tlb[j].shift : e.shift) + 1;
+            if (((tlb[j].vpn2 >> s) == (e.vpn2 >> s)) && (tlb[j].g || e.g || (tlb[j].asid == e.asid)))
+                exp_dup = 1'b1;
+        end
+        if (t.wdup !== exp_dup)
+            error($sformatf("write check mismatch: exp dup=%0b act=%0b  %s", exp_dup, t.wdup, t.convert2string()));
+        if (t.wdup) n_dups++;
+        else begin
+            tlb[idx] = e;
+            n_writes++;
+        end
+    endfunction
 
+    //-----------------------------------------------------------------------------------
     function void check_translation(memory_management_unit_seq_item t);
-        bit [31:0] exp_paddr;
-        bit        exp_paddr_valid;
-        bit        exp_tlb_miss;
-        bit        exp_tlb_invalid;
-        bit        exp_tlb_modified;
-
-        // Default: all outputs deasserted.
-        exp_paddr        = '0;
-        exp_paddr_valid  = 1'b0;
-        exp_tlb_miss     = 1'b0;
-        exp_tlb_invalid  = 1'b0;
-        exp_tlb_modified = 1'b0;
-
+        bit [31:0] exp_paddr = '0;
+        bit        exp_valid = 1'b0, exp_cache = 1'b0;
+        bit        exp_miss = 1'b0, exp_inv = 1'b0, exp_mod = 1'b0;
         case (t.vaddr[31:29])
-            // ── kseg0: direct-mapped cached ──────────────────────────────────
-            3'b100: begin
-                exp_paddr       = {1'b0, t.vaddr[30:0]};
-                exp_paddr_valid = 1'b1;
-                n_kseg_trans++;
-            end
-
-            // ── kseg1: direct-mapped uncached ─────────────────────────────────
-            3'b101: begin
-                exp_paddr       = {3'b0, t.vaddr[28:0]};
-                exp_paddr_valid = 1'b1;
-                n_kseg_trans++;
-            end
-
-            // ── TLB-mapped regions ────────────────────────────────────────────
+            3'b100: begin exp_paddr = {1'b0, t.vaddr[30:0]};  exp_valid = 1'b1; exp_cache = 1'b1; n_kseg++; end
+            3'b101: begin exp_paddr = {3'b000, t.vaddr[28:0]}; exp_valid = 1'b1; n_kseg++; end
             default: begin
-                int hit_idx;
-                bit found;
-                found   = 1'b0;
-                hit_idx = 0;
-
-                for (int i = 0; i < N; i++) begin
-                    if (sw_valid[i]
-                        && sw_vpn[i] == t.vaddr[31:12]
-                        && (sw_g[i] || sw_pid[i] == t.asid))
-                    begin
-                        found   = 1'b1;
-                        hit_idx = i;
+                int hit = -1;
+                for (int i = 0; i < N; i++)
+                    if (tlb[i].valid && (pair_base(t.vaddr, tlb[i].shift) == tlb[i].vpn2)
+                        && (tlb[i].g || (tlb[i].asid == t.asid))) begin
+                        hit = i;
                         break;
                     end
-                end
-
-                if (!found) begin
-                    exp_tlb_miss = 1'b1;
-                    n_tlb_misses++;
-                end else if (!sw_v[hit_idx]) begin
-                    exp_tlb_invalid = 1'b1;
-                    n_tlb_invalids++;
-                end else if (t.is_store && !sw_d[hit_idx]) begin
-                    exp_tlb_modified = 1'b1;
-                    n_tlb_modified++;
+                if (hit < 0) begin
+                    exp_miss = 1'b1; n_misses++;
                 end else begin
-                    exp_paddr       = {sw_pfn[hit_idx], t.vaddr[11:0]};
-                    exp_paddr_valid = 1'b1;
-                    n_tlb_hits++;
+                    int        s   = tlb[hit].shift;
+                    int        odd = t.vaddr[s];
+                    bit [31:0] off = (32'd1 << s) - 32'd1;
+                    if (!tlb[hit].v[odd]) begin
+                        exp_inv = 1'b1; n_invalid++;
+                    end else if (t.is_store && !tlb[hit].d[odd]) begin
+                        exp_mod = 1'b1; n_modified++;
+                    end else begin
+                        exp_paddr = ({tlb[hit].pfn[odd], 12'd0} & ~off) | (t.vaddr & off);
+                        exp_valid = 1'b1;
+                        exp_cache = (tlb[hit].c[odd] != 3'd2);
+                        n_hits++;
+                    end
                 end
             end
         endcase
-
-        // ── Compare expected vs. actual ───────────────────────────────────────
-        compare(t, exp_paddr, exp_paddr_valid,
-                exp_tlb_miss, exp_tlb_invalid, exp_tlb_modified);
-    endfunction
-
-    // ── Field-by-field comparison ─────────────────────────────────────────────
-
-    function void compare(
-        memory_management_unit_seq_item t,
-        bit [31:0] exp_paddr,
-        bit        exp_paddr_valid,
-        bit        exp_tlb_miss,
-        bit        exp_tlb_invalid,
-        bit        exp_tlb_modified
-    );
-        bit pass = 1'b1;
-
-        if (t.paddr_valid !== exp_paddr_valid) begin
-            `uvm_error("MMU_SB",
-                $sformatf("paddr_valid mismatch  vaddr=0x%08h  exp=%0b  act=%0b",
-                    t.vaddr, exp_paddr_valid, t.paddr_valid))
-            pass = 1'b0;
-        end
-
-        if (exp_paddr_valid && t.paddr !== exp_paddr) begin
-            `uvm_error("MMU_SB",
-                $sformatf("paddr mismatch  vaddr=0x%08h  exp=0x%08h  act=0x%08h",
-                    t.vaddr, exp_paddr, t.paddr))
-            pass = 1'b0;
-        end
-
-        if (t.tlb_miss !== exp_tlb_miss) begin
-            `uvm_error("MMU_SB",
-                $sformatf("tlb_miss mismatch  vaddr=0x%08h  exp=%0b  act=%0b",
-                    t.vaddr, exp_tlb_miss, t.tlb_miss))
-            pass = 1'b0;
-        end
-
-        if (t.tlb_invalid !== exp_tlb_invalid) begin
-            `uvm_error("MMU_SB",
-                $sformatf("tlb_invalid mismatch  vaddr=0x%08h  exp=%0b  act=%0b",
-                    t.vaddr, exp_tlb_invalid, t.tlb_invalid))
-            pass = 1'b0;
-        end
-
-        if (t.tlb_modified !== exp_tlb_modified) begin
-            `uvm_error("MMU_SB",
-                $sformatf("tlb_modified mismatch  vaddr=0x%08h  exp=%0b  act=%0b",
-                    t.vaddr, exp_tlb_modified, t.tlb_modified))
-            pass = 1'b0;
-        end
-
-        if (!pass)
-            n_errors++;
+        if ((t.paddr_valid !== exp_valid) || (exp_valid && (t.paddr !== exp_paddr))
+            || (exp_valid && (t.paddr_cacheable !== exp_cache))
+            || (t.tlb_miss !== exp_miss) || (t.tlb_invalid !== exp_inv) || (t.tlb_modified !== exp_mod))
+            error($sformatf("translate mismatch: exp paddr=%08h valid=%0b c=%0b miss=%0b inv=%0b mod=%0b | %s",
+                            exp_paddr, exp_valid, exp_cache, exp_miss, exp_inv, exp_mod, t.convert2string()));
         else
             `uvm_info("MMU_SB", $sformatf("OK  %s", t.convert2string()), UVM_HIGH)
     endfunction
 
-    // ── End-of-simulation summary ─────────────────────────────────────────────
+    //-----------------------------------------------------------------------------------
+    function void check_read(memory_management_unit_seq_item t);
+        bit [31:0] hi = '0, lo0 = '0, lo1 = '0, pm = '0;
+        int idx = int'(t.wr_index);
+        n_reads++;
+        if ((idx < N) && tlb[idx].valid) begin
+            entry_t e = tlb[idx];
+            hi  = {e.vpn2[31:13], 5'd0, e.asid};
+            lo0 = {6'd0, e.pfn[0], e.c[0], e.d[0], e.v[0], e.g};
+            lo1 = {6'd0, e.pfn[1], e.c[1], e.d[1], e.v[1], e.g};
+            pm  = ((32'd1 << (e.shift + 1)) - 32'd1) & 32'h1FFF_E000;
+        end
+        if ((t.rd_entry_hi !== hi) || (t.rd_entry_lo0 !== lo0) || (t.rd_entry_lo1 !== lo1) || (t.rd_page_mask !== pm))
+            error($sformatf("TLBR mismatch: exp hi=%08h lo0=%08h lo1=%08h pmask=%08h | %s",
+                            hi, lo0, lo1, pm, t.convert2string()));
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    function void check_probe(memory_management_unit_seq_item t);
+        bit exp_hit = 1'b0;
+        int exp_idx = 0;
+        n_probes++;
+        for (int i = 0; i < N; i++)
+            if (tlb[i].valid && (pair_base({t.wr_entry_hi[31:13], 13'd0}, tlb[i].shift) == tlb[i].vpn2)
+                && (tlb[i].g || (tlb[i].asid == t.wr_entry_hi[7:0]))) begin
+                exp_hit = 1'b1;
+                exp_idx = i;
+            end
+        if ((t.probe_hit !== exp_hit) || (exp_hit && (t.probe_index !== 5'(exp_idx))))
+            error($sformatf("TLBP mismatch: exp hit=%0b idx=%0d | %s", exp_hit, exp_idx, t.convert2string()));
+    endfunction
 
     function void report_phase(uvm_phase phase);
         `uvm_info("MMU_SB", $sformatf(
-            "Scoreboard summary: writes=%0d kseg=%0d hits=%0d misses=%0d invalid=%0d modified=%0d errors=%0d",
-            n_tlb_writes, n_kseg_trans, n_tlb_hits,
-            n_tlb_misses, n_tlb_invalids, n_tlb_modified, n_errors),
-            UVM_LOW)
-        if (n_errors == 0)
-            `uvm_info("MMU_SB", "** PASSED **", UVM_NONE)
-        else
-            `uvm_error("MMU_SB",
-                $sformatf("** FAILED — %0d error(s) **", n_errors))
+            "Scoreboard summary: writes=%0d refused(dup)=%0d kseg=%0d hits=%0d misses=%0d invalid=%0d modified=%0d reads=%0d probes=%0d errors=%0d",
+            n_writes, n_dups, n_kseg, n_hits, n_misses, n_invalid, n_modified, n_reads, n_probes, n_errors), UVM_LOW)
+        if (n_errors == 0) `uvm_info("MMU_SB", "** PASSED **", UVM_NONE)
+        else               `uvm_error("MMU_SB", $sformatf("** FAILED — %0d error(s) **", n_errors))
     endfunction
 
 endclass : memory_management_unit_scoreboard
