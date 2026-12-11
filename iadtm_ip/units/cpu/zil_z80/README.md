@@ -532,12 +532,11 @@ Validation run summary (2026-11-08, Verilator 5.052):
   one entry; four processes ran them in parallel on one build. `make zex_check` runs the
   unmodified image. ZEXDOC masks flag bits 5 and 3; ZEXALL checks them.
 - ZEXALL (2026-12-10, from GitHub `anotherlin/z80emu`'s `zexall.com`, split into one image
-  per group the same way): **19 of 67 groups pass**, every group run so far (some on an
-  earlier build whose later fixes don't touch them): `adc16`, `add16`, `add16x`, `add16y`, `alu8i`, `bitx`, `bitz80`, `cpd1`, `cpi1`, `daa`,
-  `ldd1`, `ldd2`, `ldi1`, `ldi2`, `neg`, `rld`, `rot8080`, `rotxy`, `srzx`. The other 48 have
-  not been run yet (about 11 hours in all). It found flag bits 5 and 3 wrong for `BIT`,
-  `CPI`/`CPD`, `LDI`/`LDD`, `ADD HL/IX/IY` and `CP`, and the missing MEMPTR and `DD CB`
-  register-copy forms.
+  per group the same way): **64 of 67 groups pass, and none fail**. The three not yet
+  finished are `alu8r`, `alu8rx` and `alu8x` (8-bit ALU operations on registers, `IXH`-
+  `IYL` and `(IX+d)`), which run for hours each in simulation. ZEXALL found flag bits 5 and
+  3 wrong for `BIT`, `CPI`/`CPD`, `LDI`/`LDD`, `ADD HL/IX/IY` and `CP`, and the missing
+  MEMPTR and `DD CB` register-copy forms.
 - `make sw_regression`: **PASS** (4 of 4) with SDCC 4.6.0 from `/NAS/tools/sdcc/4.6.0` (2026-11-08).
 
 Evidence in §7.1 is case names in `hvl/z80_isa_tb.sv`. The §7.2 tables still cite the
@@ -702,7 +701,7 @@ HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
 |------|--------|-------------|
 | `hvl/z80_tb.sv`            | Passing (21 of 21) | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
 | `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 255 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6. Flags exclude bits 5 and 3; T-states are checked by `z80_tstate_tb`. |
-| `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08); ZEXALL 19 of 67 run, all pass (2026-12-10) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
+| `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08); ZEXALL 64 of 67 pass, none fail, 3 not finished (2026-12-10) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
 | `sw/Makefile`              | Working | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
 | `sw/src/halt_test.c`       | Workload | Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). |
 | `sw/src/main.c`            | Workload | Basic sanity check (NOP, HALT). |
@@ -908,7 +907,7 @@ Tracked in [`ISSUES.md`](../../../../ISSUES.md) as `FEAT-052`.
 | Item | Status |
 |------|--------|
 | MEMPTR (WZ) for the instructions ZEXALL doesn't test | Not tracked for `RET`, `RST`, `EX (SP)`, interrupts, `LD A,(BC)/(DE)`, block and I/O instructions; only `BIT n,(HL)` shows it. |
-| ZEXALL groups not yet run | See [§8](#8-verification); the full image takes about 11 hours. |
+| ZEXALL `alu8r`, `alu8rx`, `alu8x` not finished | See [§8](#8-verification); each runs for hours in simulation. |
 | IM 0 with a prefixed instruction on the bus | Taken as `RST 38h`. A Z80 reads the further opcode bytes in more acknowledge cycles. |
 | Bus-cycle placement inside an instruction | Totals are exact (UM0080), but the Z80's internal T-states come at the end of the instruction here, and a prefix M1 has no refresh cycle. |
 
@@ -969,6 +968,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.9 | 2026-12-10 | _pending_ | ZEXALL: 64 of 67 groups pass and none fail; `alu8r`, `alu8rx` and `alu8x` are still running. | |
 | 1.8 | 2026-12-10 | _pending_ | **`FEAT-052` part: the `DD CB` register-copy forms, flag bits 5 and 3, and MEMPTR, checked by ZEXALL.** `DD CB d op`/`FD CB d op` with a register field other than 6 write the result to memory and copy it to the register (two new `isa_check` cases per CB operation: 255 cases). Flag bits 5 and 3: `ADD HL/IX/IY` from bits 13 and 11 of the result (they were kept), `CP` from the operand, `CPI`/`CPD` from A − (HL) − H, `LDI`/`LDD` from A + the byte moved, `BIT n,(IX+d)` from the address and `BIT n,(HL)` from a new MEMPTR (WZ) register, which 16-bit `ADD`/`ADC`/`SBC`, `JR`/`DJNZ`, indexed accesses, `(nn)` loads and stores, `JP`, `CALL` and `RLD`/`RRD` set. ZEXALL: 19 of 67 groups run, all pass. `isa_check` 255 of 255 in four configurations, `tstate_check`, `sw_regression` and `verilator_all` in `consoles/sms`, `md` and `ng` pass (Verilator 5.052). | |
 | 1.7 | 2026-12-09 | _pending_ | **`FEAT-052` part: IM 0 runs the instruction on the bus, a 6-T-state acknowledge, the `{I, R}` refresh address, and the full IM 2 vector.** IM 0 takes the acknowledge's byte as the opcode and decodes it (`r_im0_q`), with the PC left at the interrupted address for the opcode and its operand reads, which the device answers; its total is the instruction's plus 2. A prefix byte on the bus is taken as `RST 38h`. `IFF1`/`IFF2` now clear as the acknowledge ends, not at the stack write, since an IM 0 instruction need not push. The acknowledge is T1 (the fetch's), T2 and two automatic wait states with IORQ low in both (the vector read as the second ends; `/WAIT` extends it), then T3–T4 refresh in new state `S_INT_RFSH` (20): 6 T-states, as on a Z80. Refresh cycles drive `{I, R}`, with R before its M1 increment, instead of the PC. IM 2 reads its table at `{I, vector}` with the whole vector byte (bit 0 was forced low). `z80_isa_tb` gains three IM 0 cases (`CALL nn` with device-supplied operands, `INC A`, a prefix byte; the first two fail on rev 1.6): 233 of 233 in all four configurations. `z80_tstate_tb` checks every refresh address (220 cycles) and two IORQ T-states in each acknowledge: 105 of 105 at CE_DIV 1 and 6. `sw_regression` and `verilator_all` in `consoles/sms`, `md` and `ng` pass. | `FEAT-052` (part) |
 | 1.6 | 2026-12-09 | _pending_ | **UM0080 T-state totals.** Measured against the Z80 User Manual, 74 of 82 instructions had wrong T-state counts at any clock enable: separate decode and execute states added 1–2 T-states after each 4-T-state fetch, and internal cycles were missing. The opcode fetch now ends in T2, `S_DECODE` is its T3 (refresh) and the first execute state its T4, so the bus cycles never run past the Z80's; a governor (`r_tcnt_q`, `f_t_insn`, new state `S_PAD` = 19) then holds the next fetch until the instruction reaches its UM0080 total, including taken branches, true `CALL cc`/`RET cc`, block repeats, chained prefixes and the NMI, IM 0, IM 1 and IM 2 responses. The T-state counter now gives `/WAIT` priority over the end of an M-cycle (the fetch ends in T2, the T-state `/WAIT` extends). New `hvl/z80_tstate_tb.sv` (`make tstate_check`): 105 of 105 at CE_DIV 1 and 6; 81 fail with the governor disabled. `z80_isa_tb` counts instructions that run past their total (none; a lowered table entry is caught). `isa_check` (230 cases, 4 configurations), `sw_regression` (4 of 4) and `verilator_all` in `consoles/sms`, `md` and `ng` pass. Bus-cycle placement inside an instruction still differs from a Z80. | `FEAT-038` (Z80 part) |
