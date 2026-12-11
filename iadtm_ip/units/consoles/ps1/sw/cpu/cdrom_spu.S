@@ -123,17 +123,20 @@ _start:
     PUT   sb,  0x803, 0x5F
     EXPECT lbu, 0x800, 0x19, 34
 
-    // Wider accesses: a word read returns all four registers in their lanes, a
-    // halfword read two of them
+    // Wider reads repeat the register at their first byte (the PS1's bus interface does
+    // not increment the address for the CD-ROM): the status, or two bytes of sector data
     PUT   sb,  0x800, 0
-    EXPECT lw,  0x800, 0xFF000018, 35
-    EXPECT lhu, 0x802, 0xFF00, 36
-    // A word write acts on every lane with the index from before it: lane 0 selects
-    // index 1, lane 2 still pushes a parameter (index 0), not the interrupt enable
-    PUT   sw,  0x800, 0x00070001
-    EXPECT lbu, 0x800, 0x11, 37          // index 1, one parameter
+    EXPECT lw,  0x800, 0x18181818, 35
+    EXPECT lhu, 0x800, 0x1818, 41
+    EXPECT lhu, 0x802, 0x0000, 36
+    // A word write acts on every lane with the index from before it (1): lane 0 selects
+    // index 2, lane 2 still writes the interrupt enable, not index 2's audio volume
+    PUT   sb,  0x802, 0x77               // one parameter
+    PUT   sb,  0x800, 1
+    PUT   sw,  0x800, 0x00070002
+    EXPECT lbu, 0x800, 0x12, 37          // index 2, the parameter still there
+    EXPECT lbu, 0x803, 0xE7, 38          // the enable (mirror, index 2)
     PUT   sb,  0x800, 0
-    EXPECT lbu, 0x803, 0xFF, 38          // enable unchanged
     lbu   $t1, 0x800($s1)                // kuseg
     nop
     CHECK $t1, 0x10, 39

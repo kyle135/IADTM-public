@@ -28,8 +28,8 @@ each gate are from when the gate closed, on aoR3000.
 | [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing, the BIOS logo |
 | [6](#gate-6) | First sound out | Open: the BIOS startup chime |
 | [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
-| [8](#gate-8) | CD-ROM via SD card | Not started |
-| [9](#gate-9) | DMA controller | Done (no CD data until Gate 8) |
+| [8](#gate-8) | CD-ROM via SD card | Built and simulated; open: XA-ADPCM, the board run, a BIOS's disc check |
+| [9](#gate-9) | DMA controller | Done |
 | [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | Not started |
 | [11](#gate-11) | Conformance test suites, bit-exact | Not started |
 | [12](#gate-12) | Commercial compatibility & cycle accuracy ("perfection") | Not started |
@@ -659,19 +659,44 @@ simulation. No BIOS image has run on the core, so its scan routine is untested.
 Goal: `ps1_cdrom` makes an SD-hosted disc image indistinguishable from a
 real disc to BIOS/game code.
 
-- [ ] The SD card SPI init sequence (CMD0/CMD8/ACMD41/CMD58) brings the
-      card into data-transfer mode.
-- [ ] Raw sector reads (2352-byte or 2048-byte, matching the image's sector
-      size) are exposed through the INDEX-multiplexed register set exactly
-      as real CD-ROM firmware expects.
-- [ ] `GetTD`/`GetTN`/`SeekL`/`ReadN` behave correctly against a BIN/CUE
+- [x] The SD card SPI init sequence (CMD0/CMD8/ACMD41/CMD58) brings the
+      card into data-transfer mode. The board does this, outside the drive:
+      the TurboDuo's `tg16_sd_disc`, verified there on hardware.
+- [x] Raw sector reads (2048 or 2340 bytes) are exposed through the
+      INDEX-multiplexed register set as psx-spx describes.
+- [x] `GetTD`/`GetTN`/`SeekL`/`ReadN` behave correctly against a BIN/CUE
       image's table of contents.
-- [ ] CD-DA sectors decode to PCM and reach `ps1_spu` via
+- [x] CD-DA sectors decode to PCM and reach `ps1_spu` via
       `o_cdda_l`/`o_cdda_r`.
+- [ ] XA-ADPCM sectors are decoded and played (they are dropped silently).
+- [ ] The ZedBoard reads a disc image from a real SD card.
 - [ ] BIOS disc-detection screens ("no disc" / license check) behave
       correctly.
 
-Modules: `ps1_cdrom`, `ps1_spu`.
+Modules: `ps1_cdrom`, `ps1_spu`; `sw/tools/ps1_cd_image.py` makes the images.
+
+### Checks
+
+`make cdrom_smoke` (2575 checks) runs `hvl/ps1_cdrom_tb.sv`: the drive alone, its delays
+shortened, against `ps1_cd_disc_model`, a disc of one data and three audio tracks whose every
+byte follows from its position. It covers each command's answer and its errors, the interrupt
+order and gap, both sector sizes and speeds, a CPU too slow for the disc, seeks, audio
+samples and volumes, reports, autopause, the end of the disc and the door.
+
+`make cdrom_system` runs `sw/cpu/cdrom_dma.S` on the whole console at the drive's real timing.
+It reads three sectors through IRQ2 and DMA channel 3 and compares them, then starts an audio
+track; 1000 samples from the SPU must be the track's, in order, none missing or repeated.
+
+Each of 23 broken versions of `ps1_cdrom.sv`, each one change, fails `cdrom_smoke`. Among them: a
+sector lost when it arrives on the clock its predecessor's INT1 goes out, a freed slot still in
+use, no interrupt gap, swapped volumes, either clamp missing, autopause a sector late, the wrong
+mode bit for real-time audio, and a command run while an interrupt is unacknowledged.
+
+On the ZedBoard, `make cd_sim` runs a demo that reads its picture from a modelled SD card and
+plays an audio track: every pixel on the VGA pins and every sample to the codec is the disc's.
+
+No BIOS has run against the drive, so the order and timing real firmware relies on are
+untested beyond psx-spx's figures.
 
 <a id="gate-9"></a>
 
@@ -680,8 +705,7 @@ Modules: `ps1_cdrom`, `ps1_spu`.
 Goal: the DMA channels real games depend on for performance exist.
 
 - [x] DMA2 (GPU), DMA3 (CDROM), DMA4 (SPU), and DMA6 (GPU ordering-table
-      clear) implemented at minimum (DMA3 has no sector data until
-      Gate 8).
+      clear) implemented at minimum.
 - [x] Chopping, GPU linked-list mode, and IRQ-on-complete match spec:
       chopping in SyncMode 0, the CPU running while channels wait for DREQ and between
       blocks, list nodes and chopping windows, and the slice interrupt mode; see below.

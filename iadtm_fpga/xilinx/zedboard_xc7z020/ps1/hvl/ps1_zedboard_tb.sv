@@ -22,7 +22,9 @@
 //          second one (zedboard_usb_pad's order: Start Select R L X Y A B Right Left
 //          Down Up); they are forced in after the USB host, which has its own benches.
 //          The demo must then have read exactly those buttons through the PS1's
-//          controller ports; without them it must have found the ports empty;
+//          controller ports; without them it must have found the ports empty (+NOPADS
+//          leaves this out, for a program that does not read them);
+//        * +SD_IMAGE=<file> is the disc image on the SD card (tg16_sd_card_model);
 //        * fails on an AXI error or timeout (LD4), an SPU frame overrun (LD5), a VGA
 //          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
 //          PS1 clocks).
@@ -40,6 +42,7 @@ module ps1_zedboard_tb;
     wire         vga_hs, vga_vs;
     wire         ac_mclk, ac_bclk, ac_lrclk, ac_sdata, ac_adr0, ac_adr1;
     tri1         ac_scl, ac_sda;                // board pull-ups
+    wire         sd_cs, sd_mosi, sd_miso, sd_sclk;
 
     // The codec's I2C side: acknowledges every byte (pulls SDA low through the ninth
     // clock of each byte after a START), so adau1761_out can finish its setup
@@ -51,14 +54,21 @@ module ps1_zedboard_tb;
     always @(negedge ac_scl) ack_low = (i2c_bit % 9 == 8);
 
     ps1_zedboard_top #(.CODEC_WAIT(1000)) u_top (
-        .i_clk_100  ( clk_100   ), .i_btn_c    ( 1'b0      ), .i_sw0 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
+        .i_clk_100  ( clk_100   ), .i_btn_c    ( 1'b0      ), .i_sw0 ( 1'b0 ), .i_sw1 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
         .o_vga_r    ( vga_r     ), .o_vga_g    ( vga_g     ), .o_vga_b    ( vga_b     ),
         .o_vga_hs   ( vga_hs    ), .o_vga_vs   ( vga_vs    ),
         .o_ac_mclk  ( ac_mclk   ), .o_ac_bclk  ( ac_bclk   ), .o_ac_lrclk ( ac_lrclk  ),
         .o_ac_sdata ( ac_sdata  ), .o_ac_adr0  ( ac_adr0   ), .o_ac_adr1  ( ac_adr1   ),
         .io_ac_scl  ( ac_scl    ), .io_ac_sda  ( ac_sda    ),
         .io_usb1_dp (           ), .io_usb1_dn (           ), .io_usb2_dp (           ),
-        .io_usb2_dn (           ));
+        .io_usb2_dn (           ),
+        .o_sd_cs    ( sd_cs     ), .o_sd_mosi  ( sd_mosi   ), .i_sd_miso  ( sd_miso   ),
+        .o_sd_sclk  ( sd_sclk   ));
+
+    // The SD card: the disc image +SD_IMAGE=<file>, else a card with no image on it
+    tg16_sd_card_model u_card (
+        .cs ( sd_cs ), .sclk ( sd_sclk ), .mosi ( sd_mosi ), .miso ( sd_miso ), .i_replug ( 1'b0 ),
+        .o_reads ( ), .o_bad_adr ( ), .o_setups ( ), .o_cuts ( ));
 
     wire         clk     = u_top.w_clk;
     wire         clk_aud = u_top.w_clk_aud;
@@ -182,7 +192,7 @@ module ps1_zedboard_tb;
             if (loud * 10 < samples) begin
                 errors++; $display("ERROR: only %0d of %0d samples are not silent", loud, samples);
             end
-            if (u_top.u_ps7.u_mem.mem[PADS_WORD] != {want_pad(has2, pad2), want_pad(has1, pad1)}) begin
+            if (!$test$plusargs("NOPADS") && u_top.u_ps7.u_mem.mem[PADS_WORD] != {want_pad(has2, pad2), want_pad(has1, pad1)}) begin
                 errors++; $display("ERROR: the demo read pads %h, expected %h %h",
                                    u_top.u_ps7.u_mem.mem[PADS_WORD], want_pad(has2, pad2), want_pad(has1, pad1));
             end

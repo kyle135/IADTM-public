@@ -3,18 +3,19 @@
 The whole [PS1](../../../../iadtm_ip/units/consoles/ps1/README.md) on the ZedBoard: the CPU, the GPU and the SPU in the
 programmable logic. Main RAM, BIOS and sound RAM are in the Zynq PS's DDR, reached over the PS's `S_AXI_HP0` port. A
 small demo program runs as the BIOS. It spins a textured, lit cube (the GTE, DMA and the GPU) and plays a four-chord
-arpeggio with reverb on two SPU voices through the ADAU1761 codec.
+arpeggio with reverb on two SPU voices through the ADAU1761 codec. A second demo reads its picture and music from a
+disc image on an SD card, through the PS1's CD-ROM drive.
 
 | Field | Value |
 | --- | --- |
-| Status | **Built and timed with USB controllers in the controller ports (rev 1.6); Hardware Verified 2026-12-09 with one controller: the demo shows every button.** `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
+| Status | **Built and timed with the CD-ROM drive and its SD card (rev 1.7); `make cd_sim` passes, the CD demo has not run on the board.** Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 31,353 LUTs (59%), 21,298 flip-flops, 135 / 140 block RAM tiles (VRAM 128), 135 DSPs |
-| Timing | PS1 clock: setup slack 0.929 ns, hold 0.032 ns at 33.854 MHz (Fmax 35.0 MHz). VGA, codec and USB (48 MHz) clocks: 25.3 ns, 36.7 ns and 10.9 ns of setup slack |
+| Resources | 33,959 LUTs (64%), 22,801 flip-flops, 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 141 DSPs |
+| Timing | PS1 clock: setup slack 1.291 ns, hold 0.018 ns at 33.854 MHz (Fmax 35.4 MHz). VGA, codec and USB (48 MHz) clocks: 23.5 ns, 35.8 ns and 10.9 ns of setup slack |
 
 ## Build and run
 
@@ -23,6 +24,10 @@ make demo       # The demo program: build/ps1_zed_demo.bin (and .hex for the ben
 make sim        # The bench: build/sim/frame.png (one VGA frame) and build/sim/audio.wav
 make bit        # Synthesis, place and route, bitstream
 make program    # ps7_init, the demo into the DDR, the bitstream (xsdb over J17)
+
+make disc       # The CD demo's disc: build/ps1_zed_cd.img, written raw to an SD card
+make cd_sim     # The CD demo on the bench, the disc on a modelled SD card
+make cd_program # As make program, with the CD demo
 ```
 
 `build/` is not committed.
@@ -46,7 +51,7 @@ controllers with those buttons held; in every run the demo must have read exactl
   (the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv)). DDR map: main RAM 0100_0000h, BIOS
   0120_0000h, sound RAM 0140_0000h. The PS1 stays in reset until `ps1_ddr` has cleared its cache tags.
   - `ps1_ddr` keeps a 4 KB direct-mapped cache of sound RAM for the SPU. It is in distributed RAM: VRAM, the CPU's
-    instruction cache and scratchpad, and the GPU take 135 of the 140 block RAM tiles.
+    instruction cache and scratchpad, the GPU and the CD-ROM's sector slots take 137.5 of the 140 block RAM tiles.
   - CPU accesses go straight to the DDR, one at a time. The BIOS (kseg1) is never cached on a PS1, so the demo runs
     slowly, but it counts time in vblanks.
 - **VRAM is 256 rows** (1024 x 256 x 16 bits, 128 RAMB36), as in [`../ps1_gpu`](../ps1_gpu/README.md).
@@ -91,6 +96,21 @@ pad: L1, left, up, down, right, Select, Start, Square, Triangle, Cross, Circle, 
 an empty port has none. The D-pad turns the cube that way in place of its own spin, Cross holds it still, and Start puts
 it back to its first position.
 
+### The CD demo
+
+[`sw/ps1_zed_cd.S`](sw/ps1_zed_cd.S) uses the CD-ROM drive
+([`ps1_cdrom`](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_HARDWARE.md#the-cd-rom-drive)). It waits for a disc, with
+a red screen after about two seconds without one. It then reads 75 sectors at double speed through DMA channel 3, shows
+them as a 320 x 240 picture, and plays track 2 over and over at a low volume.
+
+The disc is an SD card in a Digilent PmodSD in JA, holding an image as
+[`ps1_cd_image.py`](../../../../iadtm_ip/units/consoles/ps1/sw/tools/ps1_cd_image.py) writes it. The TurboDuo's card
+reader ([`tg16_sd_disc`](../tg16/hdl/tg16_sd_disc.sv)) serves it unchanged, at 5.64 MHz: a sector takes about 4 ms, and
+double speed allows 6.67 ms. [`sw/ps1_zed_cd_disc.py`](sw/ps1_zed_cd_disc.py) makes the demo's own disc, so no game is
+needed.
+
+`make cd_sim` compares the picture on the VGA pins and the samples to the codec with the disc's own.
+
 ## Board connections
 
 | Board | Use |
@@ -109,9 +129,11 @@ it back to its first position.
 | LD6 | The audio is not silent (a sample above 1/64 of full scale in the last second) |
 | LD7 | MMCM locked |
 | SW0 | Up: the LEDs show `ps1_ddr`'s debug byte instead (see below) |
+| SW1 | Up (SW0 and SW5 down): the LEDs show the SD card instead (see the CD demo's board test) |
+| SD card (Digilent PmodSD in JA) | The disc. The cube demo does not need it |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the level as a bar (over SW0's debug byte) |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): digital pads in the PS1's two controller ports ([`ps1_digital_pad`](../../../../iadtm_ip/units/consoles/ps1/hdl/ps1_digital_pad.sv)). By position: B = Cross, A = Circle, Y = Square, X = Triangle; L = L1, R = R1, Start, Select, the D-pad. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
-| SW1-SW7, other buttons | Not used |
+| SW2-SW4, SW6, SW7, other buttons | Not used |
 
 ## Board test
 
@@ -128,7 +150,24 @@ it back to its first position.
    lights one, the D-pad turns the cube, B (Cross) holds it and Start resets it. Unplug it: the row goes away.
 7. Press BTNC: the picture blanks for a moment, then the cube and the tune start again from the beginning.
 
-What a failure points to:
+### The CD demo
+
+Writing the image overwrites the start of the card: whatever disc it held is lost.
+
+1. `make disc`. Put an SD card in the host and find its device with `lsblk`. Write the image to the whole card, not a
+   partition: `sudo dd if=build/ps1_zed_cd.img of=/dev/sdX bs=1M conv=fsync`.
+2. Power off. PmodSD in JA with the card in it. All switches (SW0-SW7) down. Power on.
+3. `make cd_program`.
+4. The monitor shows a compact disc on a dark blue background, as in `build/sim/cd_frame.png`. The headphones play a
+   quiet tune, which starts again when it ends. LD7, LD1, LD2 and LD6 are on.
+5. Put SW1 up. The LEDs show the card: LD7 set up, LD6 reading (flickers while the tune plays), LD1 version 2, LD0 high
+   capacity. LD5 is off. Put SW1 down again.
+
+A red screen means the drive has no disc. With SW1 up, LD5 on means a card error and LD4-LD2 give its place: 1 CMD0,
+2 CMD8, 3 ACMD41, 4 CMD58 or CMD16, 5 CMD17, 6 the data token. With LD7 on and LD5 off, the card works but does not start
+with the image's header.
+
+What a failure of the cube demo points to:
 
 - LD1 off: `ps1_ddr` is stuck clearing its tags, which should not happen. Check that LD7 is on.
 - LD1 off with LD7 on: the PS has not released FCLK_RESET0_N. `ps7_post_config` did not run.
@@ -157,3 +196,4 @@ What a failure points to:
 | 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; verified on the board |
 | 1.5 | 2026-12-08 | The CPU is `mips32_1` in its R3000A mode (`FEAT-051`) in place of the vendored aoR3000; `ps1_cpu`'s instruction cache now has the PS1's 4 KB shape. Rebuilt and timed (figures above, 5 fewer block RAM tiles); `make sim` passes with the cube's picture and the tune; not yet run on the board |
 | 1.6 | 2026-12-09 | USB controllers (`zedboard_usb_pad`) are digital pads in the two controller ports: `ps1_io` gains its SIO0 registers, and `ps1_digital_pad` is the pad's end. The demo reads them, shows every button and lets the D-pad turn the cube; the bench can plug pads in (`+PAD1=`, `+PAD2=`). Built and timed (figures above), `make sim` passes; one controller verified on the board |
+| 1.7 | 2026-12-11 | The CD-ROM drive, its disc an SD card in a PmodSD in JA; SW1 shows the card on the LEDs. New CD demo and its disc (`make disc`, `cd_sim`, `cd_program`). Built and timed (figures above); `make sim` and `make cd_sim` pass; not yet run on the board |

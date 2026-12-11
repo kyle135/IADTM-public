@@ -41,12 +41,20 @@
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC) are digital pads in the
 //      PS1's controller ports (ps1_digital_pad): one is player 1, a second one player 2.
 //      B is Cross, A Circle, Y Square, X Triangle (the same places), L and R are L1 and R1.
+//      The CD-ROM drive's disc is an SD card in a Digilent PmodSD in JA, written with the
+//      image sw/tools/ps1_cd_image.py makes; tg16_sd_disc (the TurboDuo's reader, its
+//      sector layout is the same) serves it. SPI at 5.64 MHz: a sector takes about 4 ms,
+//      within the 6.67 ms of double speed. With SW1 up the LEDs show the card: LD7 set up,
+//      LD6 reading, LD5 an error, LD4-LD2 its code (1 CMD0, 2 CMD8, 3 ACMD41, 4 CMD58 or
+//      CMD16, 5 CMD17, 6 data token), LD1 version 2, LD0 high capacity.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_zedboard_top
 #(
-    parameter int        CODEC_WAIT = 270000    // MCLKs before the codec setup (12 ms)
+    parameter int        CODEC_WAIT = 270000,   // MCLKs before the codec setup (12 ms)
+    parameter int        SD_HALF_SLOW = 68,     // SD clock: 33.854 MHz / 136 = 249 kHz in
+    parameter int        SD_HALF_FAST = 3       // setup, then / 6 = 5.64 MHz
 )
 (   //------------------------------------------//---------------------------------------
     // Clock and board I/O                      // Descriptions
@@ -54,6 +62,7 @@ module ps1_zedboard_top
     input  wire           i_clk_100,            // 100 MHz GCLK (Y9)
     input  wire           i_btn_c,              // BTNC: reset
     input  wire           i_sw0,                // SW0 up: the LEDs show ps1_ddr's debug byte
+    input  wire           i_sw1,                // SW1 up: the LEDs show the SD card's state
     input  wire           i_sw5,                // SW5 up: BTNU / BTND are the volume
     input  wire           i_btn_u,              // BTNU: louder (with SW5)
     input  wire           i_btn_d,              // BTND: quieter (with SW5)
@@ -83,7 +92,14 @@ module ps1_zedboard_top
     inout  wire           io_usb1_dp,           // JC2: top socket D+
     inout  wire           io_usb1_dn,           // JC8: top socket D-
     inout  wire           io_usb2_dp,           // JC1: bottom socket D+
-    inout  wire           io_usb2_dn            // JC7: bottom socket D-
+    inout  wire           io_usb2_dn,           // JC7: bottom socket D-
+    //------------------------------------------//---------------------------------------
+    // Digilent PmodSD in JA (SPI mode)         // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_cs,              // JA1
+    output wire           o_sd_mosi,            // JA2
+    input  wire           i_sd_miso,            // JA3
+    output wire           o_sd_sclk             // JA4
 );
 
     localparam int BLINK = 30;                  // vsyncs a blink half-period
@@ -166,6 +182,11 @@ module ps1_zedboard_top
     wire                  w_sram_we, w_sram_re, w_sram_rdy;
     wire  [17:0]          w_sram_addr;
     wire  [15:0]          w_sram_wdat, w_sram_rdat;
+    wire                  w_img_present, w_img_req, w_img_hdr, w_img_valid;
+    wire  [19:0]          w_img_lba;
+    wire  [7:0]           w_img_data;
+    wire                  w_sd_busy, w_sd_err, w_sd_v2, w_sd_hc;
+    wire  [2:0]           w_sd_err_code;
 
     ps1 #(
         .EXT_MEM        ( 1'b1              ),
@@ -193,9 +214,29 @@ module ps1_zedboard_top
         .o_ctl2_att_n   ( w_ctl_att_n[1]    ), .o_ctl2_clk     ( w_ctl_clk[1]      ),
         .i_ctl2_ack_n   ( w_ctl_ack_n[1]    ),
         .o_sio1_tx      (                   ), .i_sio1_rx      ( 1'b1              ),
-        .o_sd_sclk      (                   ), .o_sd_mosi      (                   ),
-        .i_sd_miso      ( 1'b1              ), .o_sd_cs_n      (                   ),
-        .i_sd_cd_n      ( 1'b1              ));
+        .i_img_present  ( w_img_present     ), .o_img_req      ( w_img_req         ),
+        .o_img_hdr      ( w_img_hdr         ), .o_img_lba      ( w_img_lba         ),
+        .i_img_valid    ( w_img_valid       ), .i_img_data     ( w_img_data        ));
+
+    //-----------------------------------------------------------------------------------
+    // The disc: an SD card (tg16_sd_disc serves the drive's image port)
+    //-----------------------------------------------------------------------------------
+    tg16_sd_disc #(
+        .HALF_SLOW      ( SD_HALF_SLOW      ),
+        .HALF_FAST      ( SD_HALF_FAST      ),
+        .HALF_ALT       ( 2 * SD_HALF_FAST  )
+    ) u_sd (
+        .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
+        .o_cs           ( o_sd_cs           ), .o_sclk         ( o_sd_sclk         ),
+        .o_mosi         ( o_sd_mosi         ), .i_miso         ( i_sd_miso         ),
+        .i_slow         ( 1'b0              ),
+        .o_present      ( w_img_present     ),
+        .i_req          ( w_img_req         ), .i_hdr          ( w_img_hdr         ),
+        .i_lba          ( w_img_lba         ),
+        .o_valid        ( w_img_valid       ), .o_data         ( w_img_data        ),
+        .o_busy         ( w_sd_busy         ), .o_err          ( w_sd_err          ),
+        .o_err_code     ( w_sd_err_code     ),
+        .o_v2           ( w_sd_v2           ), .o_hc           ( w_sd_hc           ));
 
     assign o_vga_r = w_r[7:4];
     assign o_vga_g = w_g[7:4];
@@ -339,7 +380,7 @@ module ps1_zedboard_top
     logic                 r_blink, r_vs_q, r_loud;
     (* ASYNC_REG = "TRUE" *) logic [1:0] r_vs_sync;     // VSYNC (VGA clock) on the PS1 clock
     logic [15:0]          r_loud_cnt;           // samples since the last loud one
-    logic [1:0]           r_sw0, r_sw5;         // SW0, SW5, synchronised
+    logic [1:0]           r_sw0, r_sw1, r_sw5;  // SW0, SW1, SW5, synchronised
     logic [7:0]           r_vol_bar;            // The volume bar (codec clock; it changes slowly)
     always_ff @(posedge w_clk) begin
         r_vs_sync <= {r_vs_sync[0], o_vga_vs};
@@ -369,9 +410,11 @@ module ps1_zedboard_top
             end
         end
         r_sw0 <= {r_sw0[0], i_sw0};
+        r_sw1 <= {r_sw1[0], i_sw1};
         r_sw5 <= {r_sw5[0], i_sw5};
         r_vol_bar <= w_vol_bar;
         o_led <= r_sw5[1] ? r_vol_bar : r_sw0[1] ? w_ddr_dbg
+                          : r_sw1[1] ? {w_img_present, w_sd_busy, w_sd_err, w_sd_err_code, w_sd_v2, w_sd_hc}
                           : {w_locked, r_loud, w_spu_late, w_ddr_err, w_ac_error, w_ac_ready,
                              w_ps1_rst_n, r_blink};
     end

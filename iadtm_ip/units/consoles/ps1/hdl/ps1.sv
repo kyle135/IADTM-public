@@ -14,14 +14,14 @@
 // │ SPU      │ 24-channel ADPCM, 512 KB sound RAM                          │
 // │ Main RAM │ 2 MB                                                        │
 // │ BIOS     │ 512 KB mask ROM                                             │
-// │ CD-ROM   │ SD card disc image (SPI), in place of the Sony mechanism    │
+// │ CD-ROM   │ Disc image (the board's, e.g. an SD card), no mechanism     │
 // │ I/O      │ 2x controller/memory-card ports, serial I/O                 │
 // └──────────┴─────────────────────────────────────────────────────────────┘
 //
-// NOTE: ps1_cdrom does not drive a physical CD-ROM mechanism - it streams a
-// raw BIN/ISO disc image from an SD card over SPI, behind the same
-// register/DMA/IRQ/CD-audio interfaces the real controller exposes. See
-// ps1_cdrom.sv for details.
+// NOTE: ps1_cdrom does not drive a physical CD-ROM mechanism - it reads a disc image
+// (sw/tools/ps1_cd_image.py) through the image port, behind the same
+// register/DMA/IRQ/CD-audio interfaces the real controller exposes. What holds the
+// image is the board's business. See ps1_cdrom.sv for details.
 //
 // System bus: ps1_cpu is the bus master except while ps1_dma owns it (o_own), when the
 // DMA controller's main RAM accesses take its place and the CPU's access waits, unseen
@@ -139,13 +139,14 @@ module ps1
     output wire        o_sio1_tx,       // Serial transmit
     input  wire        i_sio1_rx,       // Serial receive
     //----------------------------------//-----------------------------------------------
-    // SD card (disc image source)      // Descriptions
+    // Disc image (ps1_cdrom)           // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        o_sd_sclk,       // SPI clock
-    output wire        o_sd_mosi,       // SPI data out to card
-    input  wire        i_sd_miso,       // SPI data in from card
-    output wire        o_sd_cs_n,       // SPI chip select (active low)
-    input  wire        i_sd_cd_n        // Card-detect switch (active low, card present)
+    input  wire        i_img_present,   // An image is there; falling: the door was opened
+    output wire        o_img_req,       // One clock: send the header or a sector
+    output wire        o_img_hdr,       // With o_img_req: the header (512 bytes)
+    output wire [19:0] o_img_lba,       // With o_img_req: the sector (2352 bytes)
+    input  wire        i_img_valid,     // One byte of it, in order
+    input  wire [ 7:0] i_img_data       // The byte
 );
 
     //-----------------------------------------------------------------------------------
@@ -711,13 +712,14 @@ module ps1
         .o_cdda_r           ( w_cdda_r          ), // [16] Right channel CD-DA sample
         .o_cdda_valid       ( w_cdda_valid      ), // [ 1] Sample-rate strobe
         //-----------------------------------------//------------------------------------
-        // SD card (SPI mode)                      // Size & Descriptions
+        // Disc image                              // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_sd_sclk          ( o_sd_sclk         ), // [ 1] SPI clock
-        .o_sd_mosi          ( o_sd_mosi         ), // [ 1] SPI data out to card
-        .i_sd_miso          ( i_sd_miso         ), // [ 1] SPI data in from card
-        .o_sd_cs_n          ( o_sd_cs_n         ), // [ 1] SPI chip select (active low)
-        .i_sd_cd_n          ( i_sd_cd_n         ), // [ 1] Card-detect switch (active low)
+        .i_img_present      ( i_img_present     ), // [ 1] An image is there
+        .o_img_req          ( o_img_req         ), // [ 1] Send the header or a sector
+        .o_img_hdr          ( o_img_hdr         ), // [ 1] The header
+        .o_img_lba          ( o_img_lba         ), // [20] The sector
+        .i_img_valid        ( i_img_valid       ), // [ 1] One byte of it
+        .i_img_data         ( i_img_data        ), // [ 8] The byte
         //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------

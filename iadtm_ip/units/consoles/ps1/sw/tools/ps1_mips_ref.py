@@ -151,8 +151,10 @@ Memory map (physical), matching the trace bench:
   0x1F801810, 0x1F801814 GPU: GP0/GPUREAD and GP1/GPUSTAT, display control and video
                          timing per hdl/ps1_gpu.sv (no drawing yet)
   0x1F801800-0x1F801803  CD-ROM: index/status, parameter FIFO count, interrupt enable
-                         and flags, per hdl/ps1_cdrom.sv; each enabled byte lane is an
-                         access to that offset's register, with the index from before
+                         and flags, per hdl/ps1_cdrom.sv. A read repeats the register of
+                         its first byte; in a write each enabled lane is an access to that
+                         offset's register, with the index from before. Commands are
+                         refused: hvl/ps1_cdrom_tb.sv covers those
   0x1F801C00-0x1F801FFF  SPU: per hdl/ps1_spu.sv (24 ADPCM voices, reverb, IRQ9), stepped
                          with the other timed devices; its audio samples are compared
                          with the RTL's A records. Lanes 0-1 are the halfword at +0,
@@ -1451,13 +1453,16 @@ class CdromRegs:
         self.enable = 0                  # interrupt enable, bits 0-4
         self.flags = 0                   # interrupt flags: nothing sets them yet
 
-    def read(self):
+    def read(self, lane):
+        """The register at the load's first byte, in every lane (no address increment)."""
         status = self.index | (0x08 if self.params == 0 else 0) | (0x10 if self.params < 16 else 0)
         interrupt = 0xE0 | (self.flags if self.index & 1 else self.enable)
-        return status | (interrupt << 24)        # response and data FIFOs read 0
+        return (status, 0, 0, interrupt)[lane] * 0x01010101      # response and data FIFOs read 0
 
     def write(self, data, byte_enable):
         index = self.index                       # every lane uses the index from before
+        if byte_enable & 2 and index == 0:
+            raise CpuError("CD-ROM commands are not modeled (hvl/ps1_cdrom_tb.sv covers them)")
         if byte_enable & 1:
             self.index = data & 3
         if byte_enable & 4 and index == 0 and self.params < 16:
@@ -2015,6 +2020,7 @@ class Cpu:
         self.irq_src = 0
         self.bus = Bus(memory)           # root counters, DMA, GPU and SPU
         self.cdrom = CdromRegs()
+        self.load_lane = 0               # byte lane of the load in progress
         self.joy = JoyPorts()
         self.spu = self.bus.spu
         # Timing from the RTL trace: the cycle of each timed access (T records, None
@@ -2158,7 +2164,7 @@ class Cpu:
         if JOY_BASE <= phys <= JOY_TOP:
             return self.joy.read(phys - JOY_BASE)
         if phys == CDROM:
-            return self.cdrom.read()
+            return self.cdrom.read(self.load_lane)
         if SPU_BASE <= phys <= SPU_TOP:
             cycle = self.next_stamp(phys)
             if cycle is None:
@@ -2833,6 +2839,7 @@ class Cpu:
     def execute_load(self, op, rs, rt, simm, pc):
         addr = (self.rd(rs) + simm) & M32
         self.check_data_address(addr, {33: 2, 37: 2, 35: 4}.get(op, 1), store=False)
+        self.load_lane = addr & 3 if op not in (34, 35) else 0     # the first byte read
         word = self.load_word(addr & ~3)
         shift = (addr & 3) * 8
         if op == 32:

@@ -52,9 +52,6 @@ module ps1_trace_tb #(
     wire         ctl2_att_n;
     wire         ctl2_clk;
     wire         sio1_tx;
-    wire         sd_sclk;
-    wire         sd_mosi;
-    wire         sd_cs_n;
 
     logic [10:0] irq_src;
     logic [ 3:0] gpu_lines;
@@ -188,11 +185,12 @@ module ps1_trace_tb #(
         .i_ctl2_ack_n ( 1'b1       ),
         .o_sio1_tx    ( sio1_tx    ),
         .i_sio1_rx    ( 1'b1       ),
-        .o_sd_sclk    ( sd_sclk    ),
-        .o_sd_mosi    ( sd_mosi    ),
-        .i_sd_miso    ( 1'b1       ),
-        .o_sd_cs_n    ( sd_cs_n    ),
-        .i_sd_cd_n    ( 1'b1       )
+        .i_img_present( 1'b0       ),
+        .o_img_req    (            ),
+        .o_img_hdr    (            ),
+        .o_img_lba    (            ),
+        .i_img_valid  ( 1'b0       ),
+        .i_img_data   ( 8'd0       )
     );
 
     ps1_cpu_trace_monitor u_monitor (

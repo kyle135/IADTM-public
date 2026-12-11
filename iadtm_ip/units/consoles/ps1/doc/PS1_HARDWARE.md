@@ -51,7 +51,7 @@ ps1
 │   └── ps1_gpu_scanout        640 x 480 VGA output
 ├── ps1_spu                    24 voices, reverb, capture
 │   └── ps1_spu_ram            512 KB sound RAM       (or outside, EXT_MEM)
-├── ps1_cdrom                  CD-ROM registers (no commands yet)
+├── ps1_cdrom                  CD-ROM drive; its disc image comes from outside
 └── ps1_io                     controller ports (SIO1 a stub)
 ```
 
@@ -239,16 +239,66 @@ their registers by lane:
   at +2, so a word access reaches two registers, as on the PS1. SPUSTAT (`0x1F801DAE`)
   is read only and reads SPUCNT's bits 5-0 (psx-spx: the current mode, applied "a bit
   delayed"; here at once) and the capture half in bit 11.
-- **CD-ROM** (`0x1F801800`-`0x1F801803`, per psx-spx's I/O port list): the index
-  (bits 0-1) and status (parameter FIFO empty and not full; nothing busy, no
-  response, no data), the parameter FIFO's count (16 bytes, the bytes themselves
-  dropped until commands read them), the interrupt enable (written at `.1802` index
-  1, read at `.1803` index 0 and 2 with bits 5-7 set) and the interrupt flags (read
-  at `.1803` index 1 and 3 with bits 5-7 set; a written 1 in bits 0-4 acknowledges and
-  bit 6 empties the parameter FIFO). The response and data FIFOs read 0, and the
-  command, request and audio volume registers take writes and do nothing (Gate 8). Each
-  enabled lane is an access to that offset's register, every lane with the index from
-  before the access.
+- **CD-ROM** (`0x1F801800`-`0x1F801803`): see [The CD-ROM drive](#the-cd-rom-drive). A
+  read is of the register of its lowest lane, and a wider one repeats that register: a
+  halfword from `.1802` takes two data bytes. In a write each enabled lane is an access
+  to that offset's register, all with the bank from before the access.
+
+### The CD-ROM drive
+
+`ps1_cdrom` is the drive and its controller, after psx-spx's "CDROM Drive".
+
+**The disc** is an image behind a small port: `o_img_req` asks for the 512-byte header
+(`o_img_hdr`) or the 2352 raw bytes of sector `o_img_lba`, and they come back one byte at a
+time with `i_img_valid`. LBA 0 is 00:02:00. What holds the image is the board's business: an
+SD card reader on the ZedBoard, `ps1_cd_disc_model` in simulation.
+`sw/tools/ps1_cd_image.py` builds an image from a CUE sheet and its BIN files:
+
+| Byte | Contents (little-endian) |
+| --- | --- |
+| 0 | `IADTMPS1` |
+| 10, 12 | Last track number; lead-out LBA |
+| 16 | 5: the blocks of 512 bytes a sector takes |
+| 20 | `SCEA`, `SCEE` or `SCEI`, what GetID answers; zeros for an unlicensed disc |
+| 32 + 4 (t - 1) | Track t: start LBA (bits 0-18), pregap frames (19-30), data track (31) |
+| 512 + 2560 s | Sector s: 2352 raw bytes, then zeros |
+
+`i_img_present` falling means the door was opened: the header is read again when it returns.
+
+**Commands.**
+
+| Code | Commands |
+| --- | --- |
+| 01h-09h | GetStat, SetLoc, Play, Forward, Backward, ReadN, MotorOn, Stop, Pause |
+| 0Ah-0Fh | Init, Mute, Demute, SetFilter, SetMode, GetParam |
+| 10h-16h | GetLocL, GetLocP, SetSession, GetTN, GetTD, SeekL, SeekP |
+| 19h | Test 04h, 05h, 20h and 22h-25h: the licence counters, date, region and chips |
+| 1Ah, 1Bh, 1Ch, 1Eh | GetID, ReadS, Reset, ReadTOC |
+
+Anything else answers INT5 with 40h. A command runs `ACK_CLKS` (50,401) after its write, and
+not while an interrupt is unacknowledged. One interrupt stands at a time, and the next comes
+at least `INT_GAP_CLKS` (2000) after the acknowledge, in this order: door opened, command,
+second response, sector, audio report, end of the disc.
+
+**Reading.** A sector arrives every 451,584 clocks, or half that at double speed. Four
+sector slots (588 words each) hold the one the CPU is reading, the one of the last INT1, the
+newest one still waiting for its INT1 and the one arriving. A CPU that falls behind loses
+the older waiting sector, never part of one. Data leaves by register `.1802` or by DMA
+channel 3: 2048 bytes a sector, or 2340 with mode bit 5.
+
+**Audio.** Play puts out one stereo sample every 768 clocks, the SPU's own frame, so none is
+repeated or lost. It passes the four volume registers on its way to the SPU's CD input. The
+tick runs all the time and Play does not restart it, which keeps its phase to the SPU fixed.
+
+**Differences from the real drive.**
+
+- XA-ADPCM is not decoded. Real-time audio sectors are dropped when mode bits 3 or 6 ask for
+  that, as on the drive, but they are silent.
+- GetQ (1Dh), VideoCD (1Fh) and the sound map are not implemented.
+- Seek times are this core's own: 2,000,000 clocks, 64 more a sector of distance, and a
+  second more from a stopped motor. psx-spx gives none.
+- Unlicensed discs can be read. GetID still answers INT5 for them.
+- Forward and Backward step 8 sectors.
 
 ## 7. Root Counters: `ps1_timers`
 
@@ -722,7 +772,7 @@ psx-spx's constants.
     FIFO when it has room; GPUREAD is taken when no VRAM word is being fetched.
   - SPU: DREQ is the transfer mode in SPUCNT. Each word is two halfwords, low first,
     through the transfer address.
-  - CD-ROM: `ps1_cdrom`'s DMA port, which has no data yet.
+  - CD-ROM: DREQ is sector data left to read; each word is the next four bytes.
   - Channels 0, 1 and 5 have no device: they never raise DREQ, drop writes and read
     0.
 - **Timing.** Each RAM access takes a request cycle and then waits for the
@@ -764,8 +814,8 @@ the picture and plays the tune.
 
 ## 13. Not Built Yet
 
-- **The CD-ROM** has only the registers that need no commands (Gate 8): no drive, no SD card
-  reading, no sector data for DMA channel 3.
+- **XA-ADPCM**, the compressed audio in many games' music and films, is not decoded
+  ([The CD-ROM drive](#the-cd-rom-drive)).
 - **Memory cards** and **SIO1**: nothing answers the card's address, and SIO1 is a stub (Gate 7).
 - **COP0** lacks the R3000A debug registers (r3, r5-r7, r9, r11).
 - **A BIOS image** cannot be stored in the repository, so the core has not booted one

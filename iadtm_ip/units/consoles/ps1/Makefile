@@ -28,6 +28,9 @@ CPU_DUT_FILE      := $(PS1_DIRECTORY)/hdl/ps1_cpu.sv
 MEMORY_TB_NAME    := ps1_memory_tb
 MEMORY_TB_FILE    := $(PS1_DIRECTORY)/hvl/$(MEMORY_TB_NAME).sv
 IO_TB_NAME        := ps1_io_tb
+CDROM_TB_NAME     := ps1_cdrom_tb
+CDROM_SYS_NAME    := ps1_cdrom_system_tb
+CDROM_SYS_DIR     := obj_dir_$(CDROM_SYS_NAME)
 RAM_FILE          := $(PS1_DIRECTORY)/hdl/ps1_ram.sv
 BIOS_FILE         := $(PS1_DIRECTORY)/hdl/ps1_bios.sv
 
@@ -78,11 +81,11 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: cpu_smoke memory_smoke io_smoke cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace \
 	top_lint sim clean
 
-sim: top_lint cpu_smoke memory_smoke io_smoke cpu_trace system_trace ddr_trace
+sim: top_lint cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace
 
 cpu_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(CPU_TB_NAME) \
@@ -107,6 +110,29 @@ io_smoke:
 		$(PS1_DIRECTORY)/hdl/ps1_io.sv $(PS1_DIRECTORY)/hdl/ps1_digital_pad.sv \
 		$(PS1_DIRECTORY)/hvl/$(IO_TB_NAME).sv
 	./obj_dir_$(IO_TB_NAME)/V$(IO_TB_NAME)
+
+# The CD-ROM drive: ps1_cdrom with a modelled disc
+cdrom_smoke:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module $(CDROM_TB_NAME) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP \
+		--Mdir obj_dir_$(CDROM_TB_NAME) -o V$(CDROM_TB_NAME) \
+		$(PS1_DIRECTORY)/hdl/ps1_cdrom.sv $(PS1_DIRECTORY)/hvl/ps1_cd_disc_model.sv \
+		$(PS1_DIRECTORY)/hvl/$(CDROM_TB_NAME).sv
+	./obj_dir_$(CDROM_TB_NAME)/V$(CDROM_TB_NAME)
+
+# The whole console reading sectors by DMA and playing an audio track from that disc
+cdrom_system:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module $(CDROM_SYS_NAME) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir $(CDROM_SYS_DIR) -o V$(CDROM_SYS_NAME) \
+		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(PS1_DIRECTORY)/hvl/ps1_cd_disc_model.sv \
+		$(PS1_DIRECTORY)/hvl/$(CDROM_SYS_NAME).sv
+	$(PYTHON) -c 'import os, sys; sys.path.insert(0, "$(PS1_DIRECTORY)/sw/tools"); \
+		from run_cpu_trace import assemble; \
+		os.replace(assemble("$(PS1_DIRECTORY)/sw/cpu/cdrom_dma.S", "$(CDROM_SYS_DIR)/cdrom_dma", \
+		"$(MIPS_CROSS)")[0], "$(CDROM_SYS_DIR)/ps1_trace_bios.hex")'
+	cd $(CDROM_SYS_DIR) && ./V$(CDROM_SYS_NAME)
 
 cpu_trace_build:
 	$(VERILATOR) --binary --sv --timing --top-module $(TRACE_TB_NAME) \
@@ -162,6 +188,8 @@ clean:
 	-rm -rf obj_dir_$(CPU_TB_NAME)
 	-rm -rf obj_dir_$(MEMORY_TB_NAME)
 	-rm -rf obj_dir_$(IO_TB_NAME)
+	-rm -rf obj_dir_$(CDROM_TB_NAME)
+	-rm -rf $(CDROM_SYS_DIR)
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
 	-rm -rf $(DDR_DIR)

@@ -238,11 +238,12 @@ module ps1_cpu_trace_tb;
         .o_cdda_l         (                ),
         .o_cdda_r         (                ),
         .o_cdda_valid     (                ),
-        .o_sd_sclk        (                ),
-        .o_sd_mosi        (                ),
-        .i_sd_miso        ( 1'b1           ),
-        .o_sd_cs_n        (                ),
-        .i_sd_cd_n        ( 1'b1           ),
+        .i_img_present    ( 1'b0           ),
+        .o_img_req        (                ),
+        .o_img_hdr        (                ),
+        .o_img_lba        (                ),
+        .i_img_valid      ( 1'b0           ),
+        .i_img_data       ( 8'd0           ),
         .o_irq            (                )
     );
 
