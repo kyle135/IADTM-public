@@ -25,13 +25,23 @@ import sh2_ref  # noqa: E402
 CROSS = os.environ.get("SH_CROSS", "/NAS/tools/sh-elf/bin/sh-elf-")
 STACK = 0x8000
 
-# Vector table: 0 PC, 1 SP, 4 illegal, 6 slot illegal, 9 address error, 32 TRAPA #32.
-# Each handler puts its vector in r13 and sleeps, except TRAPA's, which returns.
+# Vector table: 0 PC, 1 SP, 4 illegal, 6 slot illegal, 9 address error, 11 NMI,
+# 32 TRAPA #32, 40 an IRL interrupt. The exception handlers put their vector in r13 and
+# sleep, except TRAPA's, which returns; the interrupt handlers add to r12 and return.
+# They sit below 0x100 so that start stays at 0x112.
 PRELUDE = """
         .text
-        .long   start, {stack}, 0, 0, ill, 0, slot, 0, 0, adr
-        .fill   22, 4, 0
+        .long   start, {stack}, 0, 0, ill, 0, slot, 0, 0, adr, 0, nmi11
+        .fill   20, 4, 0
         .long   trap32
+        .fill   7, 4, 0
+        .long   irq40
+irq40:  add     #1, r12
+        rte
+        nop
+nmi11:  add     #16, r12
+        rte
+        nop
         .org    0x100
 ill:    mov     #4, r13
         sleep
@@ -460,6 +470,135 @@ class GccProgram(unittest.TestCase):
         used = {sh2_ref.decode_table(False)[int(l.split()[2], 16)].mnemonic
                 for l in cpu.trace if l[0] == "I"}
         self.assertTrue({"div0s", "div0u", "div1", "dmuls.l"} <= used, sorted(used))
+
+
+# For the interrupt tests: I = 0 from instruction #3 on (after the LDC), then NOPs.
+# Instruction #k is at 0x112 + 2k: #3 = 0x118 (first NOP), #4 = 0x11a, ...
+IRQ_BODY = """
+        mov     #0, r12
+        mov     #0, r0
+        ldc     r0, sr
+        .rept   8
+        nop
+        .endr
+        sleep
+"""
+
+
+def irq_run(image, irl=None, nmi=(), points=None):
+    mem = sh2_ref.Memory([(0, 0x10000)])
+    mem.load(0, image)
+    cpu = sh2_ref.SH2(mem)
+    cpu.irl_schedule = dict(irl or {})
+    cpu.nmi_schedule = set(nmi)
+    if points is not None:
+        cpu.replay_interrupts = True
+        cpu.interrupt_points = {k: list(v) for k, v in points.items()}
+    cpu.reset()
+    assert cpu.run(1000) == "sleep"
+    return cpu
+
+
+class Interrupts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.image = assemble(IRQ_BODY)
+
+    def test_irl_waits_out_ldc_then_enters_and_returns(self):
+        # IRL 5 rises before #3, right after LDC lowered I: not accepted there (VERIFY
+        # 7), taken before #4; it drops before #6, inside the handler
+        cpu = irq_run(self.image, irl={3: (5, 40), 6: (0, 0)})
+        self.assertEqual(cpu.r[12], 1)
+        x = [l for l in cpu.trace if l.startswith("X")]
+        self.assertEqual(x, ["X 40 0000011a 00000000 irl5"])
+        k = cpu.trace.index(x[0])
+        self.assertEqual(cpu.trace[k + 1:k + 5], [
+            f"S {STACK - 4:08x} f 00000000 0000011a",
+            f"S {STACK - 8:08x} f 0000011a 0000011a",
+            f"R 15 {STACK - 8:08x} 0000011a",
+            "R sr 00000050 0000011a"])
+        ipcs = [int(l.split()[1], 16) for l in cpu.trace if l.startswith("I")]
+        self.assertEqual(ipcs[3:8], [0x118, 0xA4, 0xA6, 0xA8, 0x11A])   # handler, back
+        self.assertEqual((cpu.sr, cpu.r[15]), (0, STACK))
+
+    def test_irl_not_above_mask_is_not_taken(self):
+        cpu = irq_run(assemble("        mov #0, r12\n        nop\n        nop\n        sleep\n"),
+                      irl={0: (15, 40)})                     # I = 15 from reset
+        self.assertEqual(cpu.r[12], 0)
+        self.assertFalse([l for l in cpu.trace if l.startswith("X")])
+
+    def test_nmi_ignores_the_mask(self):
+        cpu = irq_run(assemble("        mov #0, r12\n        nop\n        nop\n        sleep\n"),
+                      nmi={1})
+        self.assertEqual(cpu.r[12], 16)
+        self.assertIn("X 11 00000114 000000f0 nmi", cpu.trace)
+        self.assertIn("R sr 000000f0 00000114", cpu.trace)
+
+    def test_replay_matches_free_run(self):
+        free = irq_run(self.image, irl={3: (5, 40), 6: (0, 0)})
+        with tempfile.TemporaryDirectory() as tmp:
+            rtl = os.path.join(tmp, "rtl.trace")
+            with open(rtl, "w") as f:
+                f.write("\n".join(free.trace) + "\n")
+            points = sh2_ref.interrupt_points(rtl)
+            self.assertEqual(points, {4: [(40, "irl", 5)]})
+            bare = irq_run(self.image, points=points)            # no pin schedule
+            self.assertEqual(bare.trace, free.trace)
+            pins = irq_run(self.image, irl={3: (5, 40), 6: (0, 0)}, points=points)
+            self.assertEqual((pins.trace, pins.irq_latency, pins.irq_missed),
+                             (free.trace, [0], []))
+            ref = os.path.join(tmp, "ref.trace")
+            with open(ref, "w") as f:
+                f.write("\n".join(pins.trace) + "\n")
+            self.assertEqual(sh2_ref.compare_traces(ref, rtl), [])
+
+    def test_replay_records_latency(self):
+        # the RTL takes it two boundaries after the pins allow it
+        cpu = irq_run(self.image, irl={3: (5, 40), 9: (0, 0)},
+                      points={6: [(40, "irl", 5)]})
+        self.assertEqual((cpu.irq_latency, cpu.irq_missed), ([2], []))
+        self.assertIn("X 40 0000011e 00000000 irl5", cpu.trace)
+
+    def test_replay_records_missed(self):
+        cpu = irq_run(self.image, irl={3: (5, 40), 6: (0, 0)}, points={})
+        self.assertEqual(cpu.irq_missed, [(6, 0x11E, 2)])
+
+    def test_replay_errors(self):
+        cases = {
+            "level not above SR.I": dict(points={2: [(40, "irl", 5)]}),     # I still 15
+            "right after LDC": dict(points={3: [(40, "irl", 5)]}),
+            "vector differs from the pins": dict(irl={3: (5, 40)}, points={4: [(41, "irl", 5)]}),
+            "level differs from the pins": dict(irl={3: (5, 40)}, points={4: [(40, "irl", 6)]}),
+        }
+        for name, kwargs in cases.items():
+            with self.assertRaises(sh2_ref.ModelError, msg=name):
+                irq_run(self.image, **kwargs)
+
+    def test_replay_between_branch_and_slot_is_an_error(self):
+        image = assemble("        mov #0, r0\n        ldc r0, sr\n        nop\n"
+                         "        bra 1f\n        nop\n1:      nop\n        sleep\n")
+        irq_run(image, points={5: [(40, "irl", 5)]})          # after the slot: fine
+        with self.assertRaises(sh2_ref.ModelError):
+            irq_run(image, points={4: [(40, "irl", 5)]})      # between bra and its slot
+
+    def test_two_interrupts_at_one_boundary(self):
+        # NMI and IRL both due: NMI first; IRL 5 is masked by I = 15 until NMI's RTE
+        cpu = irq_run(self.image, irl={4: (5, 40), 8: (0, 0)}, nmi={4})   # drops in its handler
+        x = [l.split()[-1] for l in cpu.trace if l.startswith("X")]
+        self.assertEqual((x, cpu.r[12]), (["nmi", "irl5"], 17))
+
+    def test_command_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            img, ref, rtl = (os.path.join(tmp, n) for n in ("t.bin", "ref.trace", "rtl.trace"))
+            with open(img, "wb") as f:
+                f.write(self.image)
+            run = ["run", "--image", img, "--irl", "3:5:40", "--irl", "6:0:0"]
+            self.assertEqual(sh2_ref.main(run + ["--trace", rtl]), 0)
+            self.assertEqual(sh2_ref.main(run + ["--trace", ref, "--rtl-trace", rtl]), 0)
+            self.assertEqual(sh2_ref.main(["compare", "--ref", ref, "--rtl", rtl]), 0)
+            # without the IRL interrupt in the reference, the X streams differ
+            self.assertEqual(sh2_ref.main(["run", "--image", img, "--trace", ref]), 0)
+            self.assertEqual(sh2_ref.main(["compare", "--ref", ref, "--rtl", rtl]), 1)
 
 
 class BusAndTrace(unittest.TestCase):

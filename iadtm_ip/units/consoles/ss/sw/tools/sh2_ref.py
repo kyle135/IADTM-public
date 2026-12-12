@@ -24,8 +24,12 @@ work the same way:
                               cache-through addresses), the byte enables (bit 3 =
                               D31-D24: big-endian, so a byte at a multiple of 4 is
                               lane 3), and the data with disabled lanes zeroed
-    X <vec> <pc> <sr>         an exception was taken: the vector number (decimal), and
-                              the PC and SR pushed on the stack
+    X <vec> <pc> <sr> [irl<level>|nmi]
+                              an exception or interrupt was taken: the vector number
+                              (decimal), and the PC and SR pushed on the stack. An
+                              interrupt adds its source: irl1-irl15 (the IRL level) or
+                              nmi; for IRL the vector is the one the system answered
+                              in the external vector fetch
 
 Numbers are hex except the R register number and the X vector. compare_traces
 compares the four streams (I, R, S, X) separately, as the PS1's does: the RTL may run
@@ -61,8 +65,31 @@ What the model follows:
     given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
     modules are not part of the core.
   * SLEEP ends the run.
-  * Interrupts and NMI are not modeled yet (they come with the RTL's interrupt
-    replay, as in the PS1 model).
+
+Interrupts: the IRL pins and NMI come from outside the CPU, so the model learns them
+in one of two ways, which can be combined:
+  * Replay (replay_interrupts, run --rtl-trace): the RTL trace's interrupt X records
+    give the instruction count (the number of I records before the X, delay-slot I
+    records included), the source, the level and the vector, and the model takes the
+    same interrupt at the same count. It stops with an error if the SH-2 could not have
+    accepted it there: an IRL level not above SR.I3-I0, or right after LDC, LDC.L, LDS,
+    LDS.L, STC, STC.L, STS or STS.L (VERIFY 7). A branch and its delay slot are one
+    step here, so the count between them never comes up as an instruction boundary,
+    and a point there is an error too.
+  * A pin schedule (irl_schedule / nmi_schedule, run --irl STEP:LEVEL:VECTOR and --nmi
+    STEP): what the bench drives, before instruction STEP (a step inside a branch and
+    its slot takes effect at the next boundary). IRL is a level, held until the
+    schedule changes it (level 0 = none); NMI is an edge, pending until taken. Without replay the model
+    takes an interrupt at the first boundary where it is acceptable, NMI first, then
+    IRL. With replay it checks each replayed interrupt against the pins and records
+    how many instructions late it was (irq_latency), and records an IRL interrupt that
+    was acceptable but went away before the RTL took it (irq_missed), as the PS1 model
+    does.
+Taking an interrupt pushes SR and the PC of the next instruction like an exception,
+then sets SR.I3-I0 to the level (15 for NMI), and fetches the vector from VBR + 4 x
+vector. Its records: X, the two stack stores, R 15, R sr. It does not count as a step.
+On-chip module interrupts (Gate 2) are not modeled; SLEEP still ends the run rather
+than waiting for an interrupt.
 
 To check against the manuals (marked VERIFY in the code, chosen as stated):
   1. The PC pushed on an address error: here the next instruction's address (the
@@ -75,6 +102,8 @@ To check against the manuals (marked VERIFY in the code, chosen as stated):
      MACH may hold fewer significant bits.
   6. An address error on the second operand read of MAC.W/MAC.L leaves the first
      register already incremented.
+  7. No interrupt is accepted right after LDC, LDC.L, LDS, LDS.L, STC, STC.L, STS and
+     STS.L (the next instruction runs first); NMI sets I3-I0 to 15.
 """
 
 import argparse
@@ -88,6 +117,7 @@ SR_T, SR_S, SR_Q, SR_M = 0x001, 0x002, 0x100, 0x200
 VEC_ILLEGAL = 4
 VEC_SLOT_ILLEGAL = 6
 VEC_ADDRESS = 9
+VEC_NMI = 11
 
 
 def sx(value, bits):
@@ -700,7 +730,8 @@ def _stc_l(name):
 # ---------------------------------------------------------------------------------------
 # Decode table: (pattern, mnemonic, handler, flags). Pattern letters: n, m = register
 # fields, d / i = displacement / immediate bits; the rest are fixed bits.
-# Flags: "sh2" = SH-2 only; "br" = changes the PC, slot illegal in a delay slot.
+# Flags: "sh2" = SH-2 only; "br" = changes the PC, slot illegal in a delay slot;
+# "noint" = no interrupt is accepted right after it.
 # Mnemonics are spelled as sh-elf-objdump prints them, for the selftest.
 # ---------------------------------------------------------------------------------------
 
@@ -824,46 +855,47 @@ INSTRUCTIONS = [
     # System control
     ("0000000000001000", "clrt", op_clrt, ""),
     ("0000000000101000", "clrmac", op_clrmac, ""),
-    ("0100nnnn00001110", "ldc", _ldc("sr"), ""),
-    ("0100nnnn00011110", "ldc", _ldc("gbr"), ""),
-    ("0100nnnn00101110", "ldc", _ldc("vbr"), ""),
-    ("0100nnnn00000111", "ldc.l", _ldc_l("sr"), ""),
-    ("0100nnnn00010111", "ldc.l", _ldc_l("gbr"), ""),
-    ("0100nnnn00100111", "ldc.l", _ldc_l("vbr"), ""),
-    ("0100nnnn00001010", "lds", _ldc("mach"), ""),
-    ("0100nnnn00011010", "lds", _ldc("macl"), ""),
-    ("0100nnnn00101010", "lds", _ldc("pr"), ""),
-    ("0100nnnn00000110", "lds.l", _ldc_l("mach"), ""),
-    ("0100nnnn00010110", "lds.l", _ldc_l("macl"), ""),
-    ("0100nnnn00100110", "lds.l", _ldc_l("pr"), ""),
+    ("0100nnnn00001110", "ldc", _ldc("sr"), "noint"),
+    ("0100nnnn00011110", "ldc", _ldc("gbr"), "noint"),
+    ("0100nnnn00101110", "ldc", _ldc("vbr"), "noint"),
+    ("0100nnnn00000111", "ldc.l", _ldc_l("sr"), "noint"),
+    ("0100nnnn00010111", "ldc.l", _ldc_l("gbr"), "noint"),
+    ("0100nnnn00100111", "ldc.l", _ldc_l("vbr"), "noint"),
+    ("0100nnnn00001010", "lds", _ldc("mach"), "noint"),
+    ("0100nnnn00011010", "lds", _ldc("macl"), "noint"),
+    ("0100nnnn00101010", "lds", _ldc("pr"), "noint"),
+    ("0100nnnn00000110", "lds.l", _ldc_l("mach"), "noint"),
+    ("0100nnnn00010110", "lds.l", _ldc_l("macl"), "noint"),
+    ("0100nnnn00100110", "lds.l", _ldc_l("pr"), "noint"),
     ("0000000000001001", "nop", op_nop, ""),
     ("0000000000101011", "rte", op_rte, "br"),
     ("0000000000011000", "sett", op_sett, ""),
     ("0000000000011011", "sleep", op_sleep, ""),
-    ("0000nnnn00000010", "stc", _stc("sr"), ""),
-    ("0000nnnn00010010", "stc", _stc("gbr"), ""),
-    ("0000nnnn00100010", "stc", _stc("vbr"), ""),
-    ("0100nnnn00000011", "stc.l", _stc_l("sr"), ""),
-    ("0100nnnn00010011", "stc.l", _stc_l("gbr"), ""),
-    ("0100nnnn00100011", "stc.l", _stc_l("vbr"), ""),
-    ("0000nnnn00001010", "sts", _stc("mach"), ""),
-    ("0000nnnn00011010", "sts", _stc("macl"), ""),
-    ("0000nnnn00101010", "sts", _stc("pr"), ""),
-    ("0100nnnn00000010", "sts.l", _stc_l("mach"), ""),
-    ("0100nnnn00010010", "sts.l", _stc_l("macl"), ""),
-    ("0100nnnn00100010", "sts.l", _stc_l("pr"), ""),
+    ("0000nnnn00000010", "stc", _stc("sr"), "noint"),
+    ("0000nnnn00010010", "stc", _stc("gbr"), "noint"),
+    ("0000nnnn00100010", "stc", _stc("vbr"), "noint"),
+    ("0100nnnn00000011", "stc.l", _stc_l("sr"), "noint"),
+    ("0100nnnn00010011", "stc.l", _stc_l("gbr"), "noint"),
+    ("0100nnnn00100011", "stc.l", _stc_l("vbr"), "noint"),
+    ("0000nnnn00001010", "sts", _stc("mach"), "noint"),
+    ("0000nnnn00011010", "sts", _stc("macl"), "noint"),
+    ("0000nnnn00101010", "sts", _stc("pr"), "noint"),
+    ("0100nnnn00000010", "sts.l", _stc_l("mach"), "noint"),
+    ("0100nnnn00010010", "sts.l", _stc_l("macl"), "noint"),
+    ("0100nnnn00100010", "sts.l", _stc_l("pr"), "noint"),
     ("11000011iiiiiiii", "trapa", op_trapa, "br"),
 ]
 
 
 class Entry:
-    __slots__ = ("mnemonic", "fn", "branch", "sh2_only")
+    __slots__ = ("mnemonic", "fn", "branch", "sh2_only", "noint")
 
     def __init__(self, mnemonic, fn, flags):
         self.mnemonic = mnemonic
         self.fn = fn
         self.branch = "br" in flags.split()
         self.sh2_only = "sh2" in flags.split()
+        self.noint = "noint" in flags.split()
 
 
 def build_decode(sh1):
@@ -913,8 +945,20 @@ class SH2:
         self.next_pc = 0
         self.delayed = None
         self.sleeping = False
-        self.steps = 0
+        self.steps = 0                   # I records so far
         self.trace = []
+        # Interrupts (see the module docstring)
+        self.inhibit = False             # the last instruction accepts no interrupt
+        self.irl_schedule = {}           # step -> (level, vector): IRL pins from then on
+        self.nmi_schedule = set()        # steps at which an NMI edge arrives
+        self.irl = (0, 0)                # current IRL (level, vector)
+        self.nmi_pending = False
+        self._pins_done = -1             # schedule applied through this step
+        self.replay_interrupts = False
+        self.interrupt_points = {}       # step -> [(vector, source, level), ...]
+        self.irq_waiting = 0             # boundaries an acceptable interrupt has waited
+        self.irq_latency = []
+        self.irq_missed = []
 
     # -- state ---------------------------------------------------------------------
     @property
@@ -979,9 +1023,9 @@ class SH2:
         self.sr = 0xF0
         self.vbr = 0
 
-    def exception(self, vector, saved_pc):
+    def exception(self, vector, saved_pc, tag=None):
         saved_sr = self.sr
-        self.trace.append(f"X {vector} {saved_pc:08x} {saved_sr:08x}")
+        self.trace.append(f"X {vector} {saved_pc:08x} {saved_sr:08x}" + (f" {tag}" if tag else ""))
         sp = self.r[15]
         try:
             self.wr(sp - 4, 4, saved_sr)
@@ -992,26 +1036,110 @@ class SH2:
             raise ModelError(f"address error at {e.addr:08x} while taking exception "
                              f"{vector}") from None
 
+    def _emit_i(self, pc, word):
+        self.trace.append(f"I {pc:08x} {word}")
+        self.steps += 1
+
     def _execute(self, pc, op):
-        self.trace.append(f"I {pc:08x} {op:04x}")
+        self._emit_i(pc, f"{op:04x}")
         entry = self.table[op]
         if entry is None:
             raise CpuException(VEC_ILLEGAL, pc)
         self.cur_pc = pc
         entry.fn(self, op)
+        self.inhibit = entry.noint
+
+    # -- interrupts ------------------------------------------------------------------
+    @property
+    def has_schedule(self):
+        return bool(self.irl_schedule or self.nmi_schedule)
+
+    def _pins(self):
+        """Apply the pin schedule up to this boundary: a change at a step that is not a
+        boundary (inside a branch and its delay slot) applies at the next one."""
+        due = sorted(k for k in self.irl_schedule if self._pins_done < k <= self.steps)
+        if due:
+            self.irl = self.irl_schedule[due[-1]]
+        if any(self._pins_done < k <= self.steps for k in self.nmi_schedule):
+            self.nmi_pending = True
+        self._pins_done = self.steps
+
+    def pending_interrupt(self):
+        """The interrupt the pins ask for that the CPU would accept now, or None:
+        (vector, source, level)."""
+        if self.inhibit:
+            return None
+        if self.nmi_pending:
+            return (VEC_NMI, "nmi", 15)
+        level, vector = self.irl
+        if level > (self.sr >> 4) & 15:
+            return (vector, "irl", level)
+        return None
+
+    def take_interrupt(self, vector, source, level):
+        saved_pc = self.pc
+        self.cur_pc = saved_pc
+        tag = "nmi" if source == "nmi" else f"irl{level}"
+        self.exception(vector, saved_pc, tag)
+        self.setsr((self.sr & ~0xF0) | (level << 4))
+        if source == "nmi":
+            self.nmi_pending = False
+
+    def _interrupt_boundary(self):
+        """At an instruction boundary: take an interrupt if one is due. Returns True if
+        one was taken (the caller then returns without executing an instruction)."""
+        self._pins()
+        pending = self.pending_interrupt()
+        if not self.replay_interrupts:
+            if pending:
+                self.take_interrupt(*pending)
+                return True
+            return False
+        points = self.interrupt_points.get(self.steps)
+        if points:
+            vector, source, level = points.pop(0)
+            if not points:
+                del self.interrupt_points[self.steps]
+            where = f"before instruction #{self.steps} ({self.pc:08x})"
+            if self.inhibit:
+                raise ModelError(f"the RTL takes {source} {where}, right after an "
+                                 f"instruction that accepts no interrupt")
+            if source == "irl" and level <= (self.sr >> 4) & 15:
+                raise ModelError(f"the RTL takes irl{level} {where}, but SR.I is "
+                                 f"{(self.sr >> 4) & 15}")
+            if self.has_schedule:
+                if pending is None or pending[1:] != (source, level):
+                    raise ModelError(f"the RTL takes {source} level {level} {where}; the "
+                                     f"pins ask for {pending}")
+                if source == "irl" and vector != pending[0]:
+                    raise ModelError(f"the RTL takes irl{level} {where} with vector "
+                                     f"{vector}; the schedule gives {pending[0]}")
+                self.irq_latency.append(self.irq_waiting)
+                self.irq_waiting = 0
+            self.take_interrupt(vector, source, level)
+            return True
+        if pending:
+            self.irq_waiting += 1
+        elif self.irq_waiting:
+            self.irq_missed.append((self.steps, self.pc, self.irq_waiting))
+            self.irq_waiting = 0
+        return False
 
     def step(self):
-        """Execute one instruction, with its delay slot if it has one."""
+        """At an instruction boundary: take an interrupt, or execute one instruction
+        with its delay slot if it has one."""
+        if self._interrupt_boundary():
+            return
         pc = self.pc
         self.cur_pc = pc
-        self.steps += 1
+        self.inhibit = False
         self.next_pc = (pc + 2) & M32
         self.delayed = None
         try:
             try:
                 op = self.fetch(pc)
             except AddressError:
-                self.trace.append(f"I {pc:08x} ----")
+                self._emit_i(pc, "----")
                 raise CpuException(VEC_ADDRESS, pc) from None  # VERIFY 1
             try:
                 self._execute(pc, op)
@@ -1025,7 +1153,7 @@ class SH2:
             sop = self.mem.read(self.phys(slot), 2)
             entry = self.table[sop]
             if entry is None or entry.branch:
-                self.trace.append(f"I {slot:08x} {sop:04x}")
+                self._emit_i(slot, f"{sop:04x}")
                 raise CpuException(VEC_SLOT_ILLEGAL, pc)
             self.delayed = None
             try:
@@ -1034,6 +1162,7 @@ class SH2:
                 raise CpuException(VEC_ADDRESS, target) from None  # VERIFY 1
             self.pc = target
         except CpuException as e:
+            self.inhibit = False
             self.exception(e.vector, e.saved_pc)
 
     def run(self, max_steps):
@@ -1041,8 +1170,16 @@ class SH2:
         while self.steps < max_steps:
             self.step()
             if self.sleeping:
-                return "sleep"
-        return "max_steps"
+                break
+        else:
+            return "max_steps"
+        # The RTL may run past SLEEP, but it cannot take an interrupt before an
+        # instruction the model executed without taking it there
+        late = sorted(k for k in self.interrupt_points if k < self.steps)
+        if late:
+            raise ModelError(f"the RTL takes an interrupt before instruction #{late[0]}, "
+                             f"which the model never reached as a boundary")
+        return "sleep"
 
 
 # ---------------------------------------------------------------------------------------
@@ -1083,12 +1220,38 @@ def read_trace(path):
                                          int(fields[3], 16), pc))
                 elif kind == "X":
                     streams["X"].append((int(fields[1]), int(fields[2], 16),
-                                         int(fields[3], 16)))
+                                         int(fields[3], 16),
+                                         fields[4] if len(fields) > 4 else None))
                 else:
                     raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
             except (IndexError, ValueError):
                 raise SystemExit(f"{path}:{number}: malformed record: {line.rstrip()}")
     return streams
+
+
+def parse_source(tag):
+    """'irl9' -> ("irl", 9); 'nmi' -> ("nmi", 15)."""
+    if tag == "nmi":
+        return "nmi", 15
+    if tag.startswith("irl") and tag[3:].isdigit() and 1 <= int(tag[3:]) <= 15:
+        return "irl", int(tag[3:])
+    raise ValueError(f"unknown interrupt source {tag!r}")
+
+
+def interrupt_points(path):
+    """{instruction count: [(vector, source, level), ...]} for the interrupt X records
+    of a trace (the count is the number of I records before each)."""
+    points, count = {}, 0
+    with open(path, encoding="ascii") as handle:
+        for line in handle:
+            fields = line.split()
+            if not fields:
+                continue
+            if fields[0] == "I":
+                count += 1
+            elif fields[0] == "X" and len(fields) > 4:
+                points.setdefault(count, []).append((int(fields[1]), *parse_source(fields[4])))
+    return points
 
 
 def compare_traces(ref_path, rtl_path, context=6):
@@ -1155,7 +1318,8 @@ def compare_traces(ref_path, rtl_path, context=6):
     if ref["X"] != rtl["X"]:
         k = next((i for i, (a, b) in enumerate(zip(ref["X"], rtl["X"])) if a != b),
                  min(len(ref["X"]), len(rtl["X"])))
-        fmt = lambda x: f"vector {x[0]}, pc {x[1]:08x}, sr {x[2]:08x}"
+        fmt = lambda x: (f"vector {x[0]}, pc {x[1]:08x}, sr {x[2]:08x}"
+                         + (f", {x[3]}" if x[3] else ""))
         a = fmt(ref["X"][k]) if k < len(ref["X"]) else "none"
         b = fmt(rtl["X"][k]) if k < len(rtl["X"]) else "none"
         failures.append(f"X stream: exception #{k} differs\n  reference: {a}\n  RTL:       {b}")
@@ -1168,6 +1332,13 @@ def compare_traces(ref_path, rtl_path, context=6):
 
 def _int(text):
     return int(text, 0)
+
+
+def _irl(text):
+    step, level, vector = (_int(v) for v in text.split(":"))
+    if not 0 <= level <= 15:
+        raise argparse.ArgumentTypeError(f"IRL level {level} is not 0-15")
+    return step, level, vector
 
 
 def _region(text):
@@ -1186,6 +1357,12 @@ def main(argv=None):
     run.add_argument("--trace", required=True, help="trace file to write")
     run.add_argument("--sh1", action="store_true", help="SH-1 instruction set")
     run.add_argument("--max-steps", type=int, default=1_000_000)
+    run.add_argument("--rtl-trace", help="replay the interrupts this RTL trace takes")
+    run.add_argument("--irl", type=_irl, action="append", default=[],
+                     help="STEP:LEVEL:VECTOR: the IRL pins from instruction STEP on "
+                          "(level 0 = none; repeatable)")
+    run.add_argument("--nmi", type=int, action="append", default=[],
+                     help="an NMI edge before instruction STEP (repeatable)")
     compare = sub.add_parser("compare", help="compare a reference and an RTL trace")
     compare.add_argument("--ref", required=True)
     compare.add_argument("--rtl", required=True)
@@ -1202,6 +1379,11 @@ def main(argv=None):
     with open(args.image, "rb") as f:
         mem.load(args.load, f.read())
     cpu = SH2(mem, sh1=args.sh1)
+    cpu.irl_schedule = {step: (level, vector) for step, level, vector in args.irl}
+    cpu.nmi_schedule = set(args.nmi)
+    if args.rtl_trace:
+        cpu.replay_interrupts = True
+        cpu.interrupt_points = interrupt_points(args.rtl_trace)
     status = "error"
     try:
         cpu.reset()
@@ -1211,8 +1393,15 @@ def main(argv=None):
     with open(args.trace, "w") as f:
         f.write("\n".join(cpu.trace) + "\n")
     mode = "SH-1" if args.sh1 else "SH-2"
-    print(f"sh2_ref run ({mode}): {status} after {cpu.steps} steps, pc {cpu.pc:08x}")
-    return 0 if status == "sleep" else 1
+    irq = ""
+    if cpu.irq_latency:
+        irq = (f" ({len(cpu.irq_latency)} interrupts, up to {max(cpu.irq_latency)} "
+               f"instructions late)")
+    print(f"sh2_ref run ({mode}): {status} after {cpu.steps} steps, pc {cpu.pc:08x}{irq}")
+    for steps, pc, waited in cpu.irq_missed:
+        print(f"sh2_ref: an interrupt acceptable for {waited} instructions went away "
+              f"before instruction #{steps} ({pc:08x}) without the RTL taking it")
+    return 0 if status == "sleep" and not cpu.irq_missed else 1
 
 
 if __name__ == "__main__":
