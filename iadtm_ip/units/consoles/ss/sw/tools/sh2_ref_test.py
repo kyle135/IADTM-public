@@ -656,18 +656,44 @@ IRQ_BODY = """
 """
 
 
-def irq_run(image, irl=None, nmi=(), points=None):
+def irq_run(image, irl=None, nmi=(), points=None, module=None, vecmd=True):
+    """vecmd: set ICR.VECMD after reset, as if the program had, so IRL interrupts use
+    the scheduled (external) vector; the IRL tests below rely on vector 40."""
     mem = sh2_ref.Memory([(0, 0x10000)])
     mem.load(0, image)
     cpu = sh2_ref.SH2(mem)
     cpu.irl_schedule = dict(irl or {})
     cpu.nmi_schedule = set(nmi)
+    for step, source, on in (module or ()):
+        cpu.module_schedule.setdefault(step, []).append((source, on))
     if points is not None:
         cpu.replay_interrupts = True
         cpu.interrupt_points = {k: list(v) for k, v in points.items()}
     cpu.reset()
+    if vecmd:
+        cpu.intc["icr"] |= sh2_ref.ICR_VECMD
     assert cpu.run(1000) == "sleep"
     return cpu
+
+
+def intc_program(writes, nops=8):
+    """A program that writes 16-bit INTC registers [(address, value)], lowers SR.I to
+    0 with LDC, then runs NOPs and sleeps. Returns (image, first): instruction #first
+    is the first NOP, so the first boundary that accepts an interrupt is #first + 1
+    (the one before #first follows the LDC). Instruction #k is at 0x112 + 2k."""
+    lines = ["        mov     #0, r12"]
+    for k, _ in enumerate(writes):
+        lines += [f"        mov.l   La{k}, r1", f"        mov.w   Lv{k}, r0",
+                  "        mov.w   r0, @r1"]
+    lines += ["        mov     #0, r0", "        ldc     r0, sr"]
+    lines += ["        nop"] * nops + ["        sleep", "        .align  2"]
+    lines += [f"La{k}:   .long   {a:#x}" for k, (a, _) in enumerate(writes)]
+    lines += [f"Lv{k}:   .word   {v:#x}" for k, (_, v) in enumerate(writes)]
+    return assemble("\n".join(lines) + "\n"), 1 + 3 * len(writes) + 2
+
+
+ICR, IPRA, IPRB, VCRA, VCRC, VCRD, VCRWDT = (0xFFFFFEE0, 0xFFFFFEE2, 0xFFFFFE60,
+                                            0xFFFFFE62, 0xFFFFFE66, 0xFFFFFE68, 0xFFFFFEE4)
 
 
 class Interrupts(unittest.TestCase):
@@ -761,15 +787,154 @@ class Interrupts(unittest.TestCase):
     def test_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             img, ref, rtl = (os.path.join(tmp, n) for n in ("t.bin", "ref.trace", "rtl.trace"))
+            image, first = intc_program([(ICR, 1)])          # VECMD = 1: external vector
             with open(img, "wb") as f:
-                f.write(self.image)
-            run = ["run", "--image", img, "--irl", "3:5:40", "--irl", "6:0:0"]
+                f.write(image)
+            run = ["run", "--image", img, "--irl", f"{first}:5:40", "--irl", f"{first + 3}:0:0"]
             self.assertEqual(sh2_ref.main(run + ["--trace", rtl]), 0)
             self.assertEqual(sh2_ref.main(run + ["--trace", ref, "--rtl-trace", rtl]), 0)
             self.assertEqual(sh2_ref.main(["compare", "--ref", ref, "--rtl", rtl]), 0)
             # without the IRL interrupt in the reference, the X streams differ
             self.assertEqual(sh2_ref.main(["run", "--image", img, "--trace", ref]), 0)
             self.assertEqual(sh2_ref.main(["compare", "--ref", ref, "--rtl", rtl]), 1)
+
+
+class ModuleInterrupts(unittest.TestCase):
+    def test_intc_registers(self):
+        regs = [ICR, IPRA, VCRWDT, IPRB, VCRA, 0xFFFFFE64, VCRC, VCRD]
+        body = "".join(f"        mov.l   La{k}, r1\n        mov.w   r0, @r1\n        mov.w   @r1, r{k + 2}\n"
+                       for k in range(len(regs)))
+        body = "        mov     #-1, r0\n" + body + """
+        mov.l   Ldma, r1
+        mov.l   r0, @r1         ! VCRDMA0, 32-bit
+        mov.l   @r1, r10
+        mov.l   Ldiv, r1
+        mov.l   r0, @r1         ! VCRDIV keeps 16 bits
+        mov.l   @r1, r11
+        mov.l   La1, r1
+        mov     #0, r0
+        mov.b   r0, @r1         ! IPRA high byte only
+        mov.w   @r1, r12
+        sleep
+        .align  2
+""" + "".join(f"La{k}:   .long   {a:#x}\n" for k, a in enumerate(regs)) + \
+            "Ldma:   .long   0xffffffa0\nLdiv:   .long   0xffffff0c\n"
+        cpu = run(assemble(body))
+        got = [cpu.r[k + 2] & 0xFFFF for k in range(len(regs))]
+        self.assertEqual(got, [0x8101, 0xFFF0, 0x7F7F, 0xFF00, 0x7F7F, 0x7F7F, 0x7F7F, 0x7F00])
+        self.assertEqual((cpu.r[10], cpu.r[11], cpu.r[12] & 0xFFFF), (0xFF, 0xFFFF, 0x00F0))
+        self.assertFalse([l for l in cpu.trace if l.startswith("S")])   # not bus stores
+
+    def test_unmodeled_registers_and_sizes_stop_the_run(self):
+        for body in ("        mov.l   L, r1\n        mov.w   @r1, r0\n        sleep\n"
+                     "        .align  2\nL:      .long   0xfffffe10\n",     # FRT: Gate 2
+                     "        mov.l   L, r1\n        mov.b   @r1, r0\n        sleep\n"
+                     "        .align  2\nL:      .long   0xffffffa0\n"):    # VCRDMA0 byte
+            with self.assertRaises(sh2_ref.ModelError):
+                run(assemble(body))
+
+    def test_fetch_from_onchip_area_is_an_address_error(self):
+        body = "        mov.l   L, r1\n        jmp     @r1\n        nop\n        sleep\n" \
+               "        .align  2\nL:      .long   0xfffffe00\n"
+        cpu = run(assemble(body))
+        self.assertEqual((cpu.r[13], cpu.mem.read(cpu.r[15], 4)), (9, 0xFFFFFE00))
+
+    def test_module_interrupt_uses_ipr_level_and_vcr_vector(self):
+        # FRT level 5 (IPRB bits 11-8), overflow vector 40 (VCRD bits 14-8)
+        image, first = intc_program([(IPRB, 0x0500), (VCRD, 40 << 8)])
+        cpu = irq_run(image, module=[(0, "frt-ovi", True), (first + 3, "frt-ovi", False)])
+        pc = 0x112 + 2 * (first + 1)
+        self.assertEqual(cpu.r[12], 1)
+        self.assertEqual([l for l in cpu.trace if l.startswith("X")],
+                         [f"X 40 {pc:08x} 00000000 frt-ovi"])
+        self.assertIn(f"R sr 00000050 {pc:08x}", cpu.trace)
+
+    def test_level_0_masks_a_module(self):
+        image, first = intc_program([(VCRD, 40 << 8)])             # IPRB still 0
+        self.assertEqual(irq_run(image, module=[(0, "frt-ovi", True)]).r[12], 0)
+
+    def test_priority_order(self):
+        def order(writes, irl=None, module=()):
+            image, first = intc_program(writes, nops=12)
+            cpu = irq_run(image, irl=irl, module=module)
+            return [l.split()[-1] for l in cpu.trace if l.startswith("X")]
+        frt5 = [(IPRB, 0x0500), (VCRC, (40 << 8) | 40), (VCRD, 40 << 8)]
+        # same level: FRT OCI before OVI (table 5.4); each drops inside its handler
+        image, first = intc_program(frt5, nops=12)
+        got = order(frt5, module=[(0, "frt-ovi", True), (0, "frt-oci", True),
+                                  (first + 3, "frt-oci", False), (first + 6, "frt-ovi", False)])
+        self.assertEqual(got, ["frt-oci", "frt-ovi"])
+        # same level: IRL before a module
+        got = order(frt5, irl={0: (5, 40), first + 3: (0, 0)},
+                    module=[(0, "frt-ovi", True), (first + 6, "frt-ovi", False)])
+        self.assertEqual(got, ["irl5", "frt-ovi"])
+        # a higher module level beats IRL
+        frt6 = [(IPRB, 0x0600)] + frt5[1:]
+        got = order(frt6, irl={0: (5, 40), first + 6: (0, 0)},
+                    module=[(0, "frt-ovi", True), (first + 3, "frt-ovi", False)])
+        self.assertEqual(got, ["frt-ovi", "irl5"])
+
+    def test_irl_auto_vectors(self):
+        # HM table 5.3: levels 15/14 -> 71, 13/12 -> 70, ..., 3/2 -> 65, 1 -> 64
+        cpu = sh2_ref.SH2(sh2_ref.Memory([(0, 4)]))
+        self.assertEqual([cpu.irl_vector(l, 99) for l in range(15, 0, -1)],
+                         [71, 71, 70, 70, 69, 69, 68, 68, 67, 67, 66, 66, 65, 65, 64])
+        cpu.intc["icr"] |= sh2_ref.ICR_VECMD
+        self.assertEqual(cpu.irl_vector(5, 99), 99)
+        # in a program: VECMD = 0, IRL 5 takes vector 66 (VBR moved so 66 -> irq40)
+        body = """
+        mova    Lvt, r0
+        add     #-128, r0
+        add     #-128, r0
+        add     #-8, r0
+        ldc     r0, vbr         ! VBR + 66 * 4 = Lvt
+        mov     #0, r12
+        mov     #0, r0
+        ldc     r0, sr
+        .rept   6
+        nop
+        .endr
+        sleep
+        .align  2
+Lvt:    .long   irq40
+"""
+        cpu = irq_run(assemble(body), irl={0: (5, 0), 10: (0, 0)}, vecmd=False)
+        self.assertEqual(cpu.r[12], 1)
+        self.assertEqual([l.split()[1] for l in cpu.trace if l.startswith("X")], ["66"])
+
+    def test_replay(self):
+        image, first = intc_program([(IPRB, 0x0500), (VCRD, 40 << 8)])
+        sched = [(0, "frt-ovi", True), (first + 3, "frt-ovi", False)]
+        free = irq_run(image, module=sched)
+        with tempfile.TemporaryDirectory() as tmp:
+            rtl = os.path.join(tmp, "rtl.trace")
+            with open(rtl, "w") as f:
+                f.write("\n".join(free.trace) + "\n")
+            points = sh2_ref.interrupt_points(rtl)
+        self.assertEqual(points, {first + 1: [(40, "frt-ovi", None)]})
+        self.assertEqual(irq_run(image, points=points).trace, free.trace)
+        pins = irq_run(image, points=points, module=sched)
+        self.assertEqual((pins.trace, pins.irq_latency), (free.trace, [0]))
+        bad = {
+            "wrong vector": {first + 1: [(41, "frt-ovi", None)]},
+            "level 0 (IPR not yet written)": {1: [(40, "frt-ovi", None)]},
+            "not requested": {first + 1: [(40, "frt-oci", None)]},
+        }
+        for name, pts in bad.items():
+            with self.assertRaises(sh2_ref.ModelError, msg=name):
+                irq_run(image, points=pts, module=sched if name == "not requested" else None)
+
+    def test_command_line(self):
+        image, first = intc_program([(IPRB, 0x0500), (VCRD, 40 << 8)])
+        with tempfile.TemporaryDirectory() as tmp:
+            img, trace = os.path.join(tmp, "t.bin"), os.path.join(tmp, "t.trace")
+            with open(img, "wb") as f:
+                f.write(image)
+            self.assertEqual(sh2_ref.main(["run", "--image", img, "--trace", trace,
+                                           "--module", "0:frt-ovi:1",
+                                           "--module", f"{first + 3}:frt-ovi:0"]), 0)
+            with open(trace) as f:
+                self.assertIn(" frt-ovi", f.read())
 
 
 class BusAndTrace(unittest.TestCase):

@@ -73,37 +73,64 @@ What the model follows:
     MACH keeps bits 9-0 and copies bit 9 into bits 31-10, after MAC.W with S = 0 and
     after LDS/LDS.L to MACH.
   * Memory: areas 0 (0x0xxxxxxx, cached) and 1 (0x2xxxxxxx, cache-through) both reach
-    the external bus at A26-A0, as on the SH7604. There is no cache. The other areas
-    (associative purge, address and data arrays, on-chip modules) arrive with Gate 2;
-    an access to one stops the run with an error, as does one outside the regions
-    given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
+    the external bus at A26-A0, as on the SH7604. There is no cache. Of the on-chip
+    module area (H'FFFFFE00-H'FFFFFFFF), only the INTC's registers are modeled
+    (below). The other areas (associative purge, address and data arrays) and the
+    other on-chip modules arrive with Gate 2; an access to one stops the run with an
+    error, as does one outside the regions given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
     modules are not part of the core.
   * SLEEP ends the run.
 
-Interrupts: the IRL pins and NMI come from outside the CPU, so the model learns them
-in one of two ways, which can be combined:
+Interrupts (HM section 5): NMI, IRL and the on-chip module interrupts. The model
+keeps the INTC's registers (below) and arbitrates as table 5.4 and figure 5.5 do: NMI
+first, then the highest priority level, an IRL before a module on the same level, and
+modules in the table's order (DIVU, DMAC0, DMAC1, WDT ITI, BSC CMI, SCI ERI, RXI, TXI,
+TEI, FRT ICI, OCI, OVI). An interrupt is accepted when its level is above SR.I3-I0,
+NMI always, but never right after LDC, LDC.L, LDS, LDS.L, STC, STC.L, STS or STS.L
+(HM 4.6, table 4.10). A module's level is its IPRA/IPRB field (0 masks it) and its
+vector the 7-bit field of its vector register (VCRWDT, VCRA-VCRD; bits 6-0 of VCRDIV,
+bits 7-0 of VCRDMA0/1). An IRL's level is the one on the pins; its vector is the auto
+vector 64 + level / 2 while ICR.VECMD = 0 (table 5.3), or the one the system answers
+in the external vector fetch while VECMD = 1. The user break interrupt is not modeled.
+
+The request lines come from outside the model: the IRL and NMI pins, and the
+modules, which are not modeled before Gate 2. The model learns them in one of two
+ways, which can be combined:
   * Replay (replay_interrupts, run --rtl-trace): the RTL trace's interrupt X records
     give the instruction count (the number of I records before the X, delay-slot I
-    records included), the source, the level and the vector, and the model takes the
-    same interrupt at the same count. It stops with an error if the SH-2 could not have
-    accepted it there: an IRL level not above SR.I3-I0, or right after LDC, LDC.L, LDS,
-    LDS.L, STC, STC.L, STS or STS.L (HM 4.6, table 4.10). A branch and its delay slot are one
-    step here, so the count between them never comes up as an instruction boundary,
-    and a point there is an error too.
-  * A pin schedule (irl_schedule / nmi_schedule, run --irl STEP:LEVEL:VECTOR and --nmi
-    STEP): what the bench drives, before instruction STEP (a step inside a branch and
-    its slot takes effect at the next boundary). IRL is a level, held until the
-    schedule changes it (level 0 = none); NMI is an edge, pending until taken. Without replay the model
-    takes an interrupt at the first boundary where it is acceptable, NMI first, then
-    IRL. With replay it checks each replayed interrupt against the pins and records
-    how many instructions late it was (irq_latency), and records an IRL interrupt that
-    was acceptable but went away before the RTL took it (irq_missed), as the PS1 model
-    does.
+    records included), the source and the vector, and the model takes the same
+    interrupt at the same count. It stops with an error if the SH-2 could not have
+    taken it there: a level not above SR.I3-I0 (for a module, the level its IPR field
+    gives now), right after an interrupt-disabled instruction, or a vector that is not
+    the auto vector (IRL with VECMD = 0) or the module's VCR field. A branch and its
+    delay slot are one step here, so the count between them never comes up as an
+    instruction boundary, and a point there is an error too.
+  * A request schedule (irl_schedule, nmi_schedule, module_schedule; run --irl
+    STEP:LEVEL:VECTOR, --nmi STEP, --module STEP:SOURCE:0|1): what the bench drives,
+    before instruction STEP (a step inside a branch and its slot takes effect at the
+    next boundary). IRL is a level, held until the schedule changes it (level 0 =
+    none; its vector is used only with VECMD = 1); a module request is held until the
+    schedule clears it, as the module's flag is until software clears it; NMI is an
+    edge, pending until taken (ICR.NMIE, the edge select, is not needed for that).
+    Without replay the model takes the winning interrupt at the first boundary where
+    it is acceptable. With replay it checks each replayed interrupt against the
+    requests and records how many instructions late it was (irq_latency), and records
+    an interrupt that was acceptable but went away before the RTL took it
+    (irq_missed), as the PS1 model does.
 Taking an interrupt pushes SR and the PC of the next instruction like an exception,
 then sets SR.I3-I0 to the level (15 for NMI), and fetches the vector from VBR + 4 x
-vector. Its records: X, the two stack stores, R 15, R sr. It does not count as a step.
-On-chip module interrupts (Gate 2) are not modeled; SLEEP still ends the run rather
-than waiting for an interrupt.
+vector. Its records: X (with the source: irl<level>, nmi, or the module source name,
+e.g. frt-ovi), the two stack stores, R 15, R sr. It does not count as a step. SLEEP
+still ends the run rather than waiting for an interrupt.
+
+On-chip registers: the INTC's ICR (H'FFFFFEE0), IPRA (EE2), VCRWDT (EE4), IPRB
+(H'FFFFFE60), VCRA-VCRD (E62-E68), all 16-bit with 8- and 16-bit access; VCRDIV
+(H'FFFFFF0C, 16- and 32-bit access) and VCRDMA0/1 (H'FFFFFFA0/A8, 32-bit access).
+Reserved bits read 0 and ignore writes; ICR.NMIL reads 1 (the NMI pin high). Reset
+clears them all (VCRDIV and VCRDMA, undefined on the chip, start at 0 here). They are
+inside the CPU, so a write to one is not a bus store and has no S record. Any other
+on-chip register, or an access size the table does not allow, stops the run with an
+error. An instruction fetch from the on-chip area is an address error (table 4.6).
 
 Sources: PM = Hitachi SH-1/SH-2 Programming Manual, 3rd edition (1995); HM = Hitachi
 SH7604 Hardware Manual, ADE-602-085C Rev. 4.0. Where the two manuals, or a manual's
@@ -131,6 +158,39 @@ VEC_ILLEGAL = 4
 VEC_SLOT_ILLEGAL = 6
 VEC_ADDRESS = 9
 VEC_NMI = 11
+
+# INTC registers (HM table 5.2): name -> (address, width, access sizes, writable bits)
+INTC_REGS = {
+    "icr":     (0xFFFFFEE0, 2, (1, 2), 0x0101),
+    "ipra":    (0xFFFFFEE2, 2, (1, 2), 0xFFF0),
+    "vcrwdt":  (0xFFFFFEE4, 2, (1, 2), 0x7F7F),
+    "iprb":    (0xFFFFFE60, 2, (1, 2), 0xFF00),
+    "vcra":    (0xFFFFFE62, 2, (1, 2), 0x7F7F),
+    "vcrb":    (0xFFFFFE64, 2, (1, 2), 0x7F7F),
+    "vcrc":    (0xFFFFFE66, 2, (1, 2), 0x7F7F),
+    "vcrd":    (0xFFFFFE68, 2, (1, 2), 0x7F00),
+    "vcrdiv":  (0xFFFFFF0C, 4, (2, 4), 0x0000FFFF),
+    "vcrdma0": (0xFFFFFFA0, 4, (4,), 0x000000FF),
+    "vcrdma1": (0xFFFFFFA8, 4, (4,), 0x000000FF),
+}
+ICR_NMIL, ICR_VECMD = 0x8000, 0x0001
+
+# On-chip module interrupt sources in default priority order (HM table 5.4):
+# name -> (IPR register, level field shift, vector register, shift, vector mask)
+MODULE_SOURCES = {
+    "divu":    ("ipra", 12, "vcrdiv", 0, 0x7F),
+    "dmac0":   ("ipra", 8, "vcrdma0", 0, 0xFF),
+    "dmac1":   ("ipra", 8, "vcrdma1", 0, 0xFF),
+    "wdt-iti": ("ipra", 4, "vcrwdt", 8, 0x7F),
+    "bsc-cmi": ("ipra", 4, "vcrwdt", 0, 0x7F),
+    "sci-eri": ("iprb", 12, "vcra", 8, 0x7F),
+    "sci-rxi": ("iprb", 12, "vcra", 0, 0x7F),
+    "sci-txi": ("iprb", 12, "vcrb", 8, 0x7F),
+    "sci-tei": ("iprb", 12, "vcrb", 0, 0x7F),
+    "frt-ici": ("iprb", 8, "vcrc", 8, 0x7F),
+    "frt-oci": ("iprb", 8, "vcrc", 0, 0x7F),
+    "frt-ovi": ("iprb", 8, "vcrd", 8, 0x7F),
+}
 
 
 def sx(value, bits):
@@ -987,6 +1047,10 @@ class SH2:
         self.nmi_schedule = set()        # steps at which an NMI edge arrives
         self.irl = (0, 0)                # current IRL (level, vector)
         self.nmi_pending = False
+        self.module_schedule = {}        # step -> [(source, 0|1), ...]
+        self.module_req = set()          # module sources requesting now
+        self.intc = {name: 0 for name in INTC_REGS}
+        self.intc["icr"] = ICR_NMIL
         self._pins_done = -1             # schedule applied through this step
         self.replay_interrupts = False
         self.interrupt_points = {}       # step -> [(vector, source, level), ...]
@@ -1028,11 +1092,41 @@ class SH2:
         raise ModelError(f"address {addr:08x}: area {area} (purge, cache arrays or on-chip "
                          f"modules) is not modeled before Gate 2")
 
+    @staticmethod
+    def onchip(addr):
+        return addr >= 0xFFFFFE00
+
+    def _intc_reg(self, addr, size):
+        """(name, byte offset into the register) for an on-chip access, or an error."""
+        for name, (base, width, sizes, _) in INTC_REGS.items():
+            if base <= addr < base + width:
+                if size not in sizes or addr + size > base + width:
+                    raise ModelError(f"{size}-byte access to {name.upper()} at {addr:08x}: "
+                                     f"not an access size the SH7604 allows")
+                return name, addr - base
+        raise ModelError(f"on-chip register {addr:08x}: only the INTC is modeled before "
+                         f"Gate 2")
+
+    def _intc_read(self, addr, size):
+        name, off = self._intc_reg(addr, size)
+        width = INTC_REGS[name][1]
+        shift = 8 * (width - size - off)
+        return (self.intc[name] >> shift) & ((1 << (8 * size)) - 1)
+
+    def _intc_write(self, addr, size, value):
+        name, off = self._intc_reg(addr, size)
+        width, writable = INTC_REGS[name][1], INTC_REGS[name][3]
+        shift = 8 * (width - size - off)
+        lanes = (((1 << (8 * size)) - 1) << shift) & writable
+        self.intc[name] = (self.intc[name] & ~lanes) | ((value << shift) & lanes)
+
     def rd(self, addr, size):
         addr &= M32
         if addr % size:
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return 0                         # VERIFY C: undefined data
+        if self.onchip(addr):
+            return self._intc_read(addr, size)
         return self.mem.read(self.phys(addr), size)
 
     def wr(self, addr, size, value):
@@ -1040,6 +1134,9 @@ class SH2:
         if addr % size:
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return                           # VERIFY C: no store
+        if self.onchip(addr):
+            self._intc_write(addr, size, value)  # inside the CPU: no bus store
+            return
         p = self.phys(addr)
         self.mem.write(p, size, value)
         shift = 8 * (4 - size - (p & 3))
@@ -1048,7 +1145,7 @@ class SH2:
         self.trace.append(f"S {p & ~3:08x} {be:x} {data:08x} {self.cur_pc:08x}")
 
     def fetch(self, pc):
-        if pc & 1:
+        if pc & 1 or self.onchip(pc):
             raise AddressError(pc)
         return self.mem.read(self.phys(pc), 2)
 
@@ -1058,6 +1155,8 @@ class SH2:
         self.r[15] = self.mem.read(self.phys(4), 4)
         self.sr = 0xF0
         self.vbr = 0
+        self.intc = {name: 0 for name in INTC_REGS}
+        self.intc["icr"] = ICR_NMIL
 
     def exception(self, vector, saved_pc, tag=None):
         saved_sr = self.sr
@@ -1091,34 +1190,63 @@ class SH2:
     # -- interrupts ------------------------------------------------------------------
     @property
     def has_schedule(self):
-        return bool(self.irl_schedule or self.nmi_schedule)
+        return bool(self.irl_schedule or self.nmi_schedule or self.module_schedule)
 
     def _pins(self):
-        """Apply the pin schedule up to this boundary: a change at a step that is not a
-        boundary (inside a branch and its delay slot) applies at the next one."""
+        """Apply the request schedule up to this boundary: a change at a step that is
+        not a boundary (inside a branch and its delay slot) applies at the next one."""
         due = sorted(k for k in self.irl_schedule if self._pins_done < k <= self.steps)
         if due:
             self.irl = self.irl_schedule[due[-1]]
         if any(self._pins_done < k <= self.steps for k in self.nmi_schedule):
             self.nmi_pending = True
+        for k in sorted(k for k in self.module_schedule if self._pins_done < k <= self.steps):
+            for source, on in self.module_schedule[k]:
+                (self.module_req.add if on else self.module_req.discard)(source)
         self._pins_done = self.steps
 
+    def module_level(self, source):
+        ipr, shift = MODULE_SOURCES[source][:2]
+        return (self.intc[ipr] >> shift) & 15
+
+    def module_vector(self, source):
+        _, _, vcr, shift, mask = MODULE_SOURCES[source]
+        return (self.intc[vcr] >> shift) & mask
+
+    def irl_vector(self, level, external):
+        """The vector an IRL interrupt uses: the auto vector unless ICR.VECMD = 1."""
+        return external if self.intc["icr"] & ICR_VECMD else 64 + level // 2
+
+    def requested_interrupt(self):
+        """The interrupt that wins arbitration among the requests, accepted or not:
+        (vector, source, level), or None (HM table 5.4)."""
+        if self.nmi_pending:
+            return (VEC_NMI, "nmi", 15)
+        best = None
+        level, vector = self.irl
+        if level:
+            best = (self.irl_vector(level, vector), "irl", level)
+        for source in MODULE_SOURCES:                    # default priority order
+            if source in self.module_req:
+                lvl = self.module_level(source)
+                if lvl and (best is None or lvl > best[2]):
+                    best = (self.module_vector(source), source, lvl)
+        return best
+
     def pending_interrupt(self):
-        """The interrupt the pins ask for that the CPU would accept now, or None:
+        """The interrupt the requests ask for that the CPU would accept now, or None:
         (vector, source, level)."""
         if self.inhibit:
             return None
-        if self.nmi_pending:
-            return (VEC_NMI, "nmi", 15)
-        level, vector = self.irl
-        if level > (self.sr >> 4) & 15:
-            return (vector, "irl", level)
+        best = self.requested_interrupt()
+        if best and (best[1] == "nmi" or best[2] > (self.sr >> 4) & 15):
+            return best
         return None
 
     def take_interrupt(self, vector, source, level):
         saved_pc = self.pc
         self.cur_pc = saved_pc
-        tag = "nmi" if source == "nmi" else f"irl{level}"
+        tag = f"irl{level}" if source == "irl" else source
         self.exception(vector, saved_pc, tag)
         self.setsr((self.sr & ~0xF0) | (level << 4))
         if source == "nmi":
@@ -1139,19 +1267,31 @@ class SH2:
             vector, source, level = points.pop(0)
             if not points:
                 del self.interrupt_points[self.steps]
+            name = f"irl{level}" if source == "irl" else source
             where = f"before instruction #{self.steps} ({self.pc:08x})"
+            mask = (self.sr >> 4) & 15
+            if source in MODULE_SOURCES:
+                level = self.module_level(source)
+                expected = self.module_vector(source)
+            elif source == "irl":
+                expected = self.irl_vector(level, vector)
+            else:
+                expected = VEC_NMI
             if self.inhibit:
-                raise ModelError(f"the RTL takes {source} {where}, right after an "
+                raise ModelError(f"the RTL takes {name} {where}, right after an "
                                  f"instruction that accepts no interrupt")
-            if source == "irl" and level <= (self.sr >> 4) & 15:
-                raise ModelError(f"the RTL takes irl{level} {where}, but SR.I is "
-                                 f"{(self.sr >> 4) & 15}")
+            if source != "nmi" and level <= mask:
+                raise ModelError(f"the RTL takes {name} {where} at level {level}, but "
+                                 f"SR.I is {mask}")
+            if vector != expected:
+                raise ModelError(f"the RTL takes {name} {where} with vector {vector}; "
+                                 f"the model's INTC gives {expected}")
             if self.has_schedule:
                 if pending is None or pending[1:] != (source, level):
-                    raise ModelError(f"the RTL takes {source} level {level} {where}; the "
-                                     f"pins ask for {pending}")
-                if source == "irl" and vector != pending[0]:
-                    raise ModelError(f"the RTL takes irl{level} {where} with vector "
+                    raise ModelError(f"the RTL takes {name} (level {level}) {where}; "
+                                     f"the requests give {pending}")
+                if vector != pending[0]:
+                    raise ModelError(f"the RTL takes {name} {where} with vector "
                                      f"{vector}; the schedule gives {pending[0]}")
                 self.irq_latency.append(self.irq_waiting)
                 self.irq_waiting = 0
@@ -1269,11 +1409,14 @@ def read_trace(path):
 
 
 def parse_source(tag):
-    """'irl9' -> ("irl", 9); 'nmi' -> ("nmi", 15)."""
+    """'irl9' -> ("irl", 9); 'nmi' -> ("nmi", 15); 'frt-ovi' -> ("frt-ovi", None): a
+    module's level comes from its IPR field when the interrupt is taken."""
     if tag == "nmi":
         return "nmi", 15
     if tag.startswith("irl") and tag[3:].isdigit() and 1 <= int(tag[3:]) <= 15:
         return "irl", int(tag[3:])
+    if tag in MODULE_SOURCES:
+        return tag, None
     raise ValueError(f"unknown interrupt source {tag!r}")
 
 
@@ -1380,6 +1523,15 @@ def _irl(text):
     return step, level, vector
 
 
+def _module(text):
+    step, source, on = text.split(":")
+    if source not in MODULE_SOURCES:
+        raise argparse.ArgumentTypeError(f"unknown module source {source!r}")
+    if on not in ("0", "1"):
+        raise argparse.ArgumentTypeError(f"request {on!r} is not 0 or 1")
+    return _int(step), source, on == "1"
+
+
 def _region(text):
     base, size = text.split(":")
     return _int(base), _int(size)
@@ -1402,6 +1554,9 @@ def main(argv=None):
                           "(level 0 = none; repeatable)")
     run.add_argument("--nmi", type=int, action="append", default=[],
                      help="an NMI edge before instruction STEP (repeatable)")
+    run.add_argument("--module", type=_module, action="append", default=[],
+                     help="STEP:SOURCE:0|1: a module interrupt request from instruction "
+                          f"STEP on; SOURCE is one of {', '.join(MODULE_SOURCES)} (repeatable)")
     compare = sub.add_parser("compare", help="compare a reference and an RTL trace")
     compare.add_argument("--ref", required=True)
     compare.add_argument("--rtl", required=True)
@@ -1420,6 +1575,8 @@ def main(argv=None):
     cpu = SH2(mem, sh1=args.sh1)
     cpu.irl_schedule = {step: (level, vector) for step, level, vector in args.irl}
     cpu.nmi_schedule = set(args.nmi)
+    for step, source, on in args.module:
+        cpu.module_schedule.setdefault(step, []).append((source, on))
     if args.rtl_trace:
         cpu.replay_interrupts = True
         cpu.interrupt_points = interrupt_points(args.rtl_trace)
