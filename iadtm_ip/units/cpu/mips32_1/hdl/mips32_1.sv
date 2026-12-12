@@ -956,8 +956,8 @@ module mips32_1
     // Reserved Instruction in the R3000A mode: the MIPS I integer ISA, the R3000 COP0
     // (MFC0, MTC0, RFE) and the COP2 forms above. Everything MIPS II or later is reserved:
     // branch-likely, traps, LL/SC, SYNC, MOVZ/MOVN, SPECIAL2, CACHE, PREF, ERET, the TLB
-    // instructions (no TLB) and SPECIAL3. REGIMM is reserved but for its four canonical
-    // branches (rt = 00000, 00001, 10000, 10001), as aoR3000 had it. COP1/COP3 and their
+    // instructions (no TLB) and SPECIAL3. No REGIMM rt is reserved: r3k_canonical maps
+    // each to BLTZ, BGEZ, BLTZAL or BGEZAL. COP1/COP3 and their
     // loads and stores raise Coprocessor Unusable instead (rd_cpu_unusable).
     logic rd_ri_r3k;
     always_comb begin
@@ -976,7 +976,7 @@ module mips32_1
                         default: rd_ri_r3k = 1'b1;
                     endcase
                 end
-                REGIMM: rd_ri_r3k = (rd_instruction[19:17] != 3'b000);   // rt[3:1] = 0
+                REGIMM: rd_ri_r3k = 1'b0;   // every rt is a branch (made canonical in IF)
                 J, JAL,
                 BEQ, BNE, BLEZ, BGTZ,
                 ADDI, ADDIU, SLTI, SLTIU,
@@ -1252,9 +1252,29 @@ module mips32_1
             ex_wait           <= rd_is_wait && !rd_cpu_unusable;
             ex_mfmc0          <= rd_is_mfmc0 && !rd_cpu_unusable;
             ex_mfmc0_sc       <= rd_instruction[5];
-            ex_instruction    <= rd_instruction;
+            ex_instruction    <= rd_instruction_raw;
         end
     end
+
+    // The fetched word, for the trace taps: the R3000A mode decodes a canonical copy
+    // (r3k_canonical above), so the original travels beside it with the same stalls and
+    // flushes as the ID (u_instruction_decoder) and RD (u_registers) registers.
+    wire [D-1:0] rd_instruction_raw;
+    generate
+        if (R3000A) begin : g_r3k_raw
+            reg [D-1:0] r3k_raw_id, r3k_raw_rd;
+            always @(posedge i_clk or negedge i_rst_n)
+                if (!i_rst_n)          r3k_raw_id <= {D{1'b0}};
+                else if (fe_flush)     r3k_raw_id <= {D{1'b0}};
+                else if (!rd_stall)    r3k_raw_id <= if_instruction_raw;
+            always @(posedge i_clk)
+                if (!i_rst_n || ex_flush || rd_kill) r3k_raw_rd <= {D{1'b0}};
+                else if (!ex_stall)                  r3k_raw_rd <= r3k_raw_id;
+            assign rd_instruction_raw = r3k_raw_rd;
+        end else begin : g_raw
+            assign rd_instruction_raw = rd_instruction;
+        end
+    endgenerate
 
     // ── Instruction-fetch TLB fault tagging ─────────────────────────────────────────────
     // instruction_memory registers its output, so the word for PC = X is delivered while
@@ -1283,7 +1303,44 @@ module mips32_1
     end
 
     wire if_fetch_fault        = if_instruction_valid && if_fault_q;
-    wire [D-1:0] if_instruction_nullified = if_fetch_fault ? {D{1'b0}} : if_instruction;
+    wire [D-1:0] if_instruction_raw = if_fetch_fault ? {D{1'b0}} : if_instruction;
+
+    // R3000A mode: the R3000A ignores operand fields an instruction does not use (psx-spx,
+    // "Illegal Opcodes": unused bits "do not necessarily trigger exceptions"), but this
+    // core's decoders match some forms on the whole word (a MULT with rd != 0 did
+    // nothing). So the word is made canonical once, before decode: those fields are
+    // cleared, and a REGIMM's rt becomes {link, 000, rt[0]} with link = (rt[4:1] == 1000),
+    // as the R3000A decodes every rt (DuckStation, cpu_core.cpp). ex_instruction still
+    // carries the fetched word for the trace taps (r3k_raw_* below).
+    function automatic logic [31:0] r3k_canonical(input logic [31:0] w);
+        logic [31:0] c;
+        c = w;
+        case (w[31:26])
+            SPECIAL: case (w[5:0])
+                6'h00, 6'h02, 6'h03:         c[25:21] = 5'd0;     // SLL SRL SRA: rs
+                6'h04, 6'h06, 6'h07:         c[10:6]  = 5'd0;     // SLLV SRLV SRAV: sa
+                6'h08:                       c[20:6]  = 15'd0;    // JR: rt, rd, sa
+                6'h09: begin                 c[20:16] = 5'd0;     // JALR: rt, sa
+                                             c[10:6]  = 5'd0; end
+                6'h10, 6'h12: begin          c[25:16] = 10'd0;    // MFHI MFLO: rs, rt, sa
+                                             c[10:6]  = 5'd0; end
+                6'h11, 6'h13:                c[20:6]  = 15'd0;    // MTHI MTLO: rt, rd, sa
+                6'h18, 6'h19, 6'h1A, 6'h1B:  c[15:6]  = 10'd0;    // MULT(U) DIV(U): rd, sa
+                6'h20, 6'h21, 6'h22, 6'h23, 6'h24, 6'h25, 6'h26, 6'h27,
+                6'h2A, 6'h2B:                c[10:6]  = 5'd0;     // three-register ALU: sa
+                default: ;                                        // SYSCALL/BREAK code; RI
+            endcase
+            REGIMM:     c[20:16] = {(w[20:17] == 4'b1000), 3'b000, w[16]};
+            BLEZ, BGTZ: c[20:16] = 5'd0;                          // rt
+            LUI:        c[25:21] = 5'd0;                          // rs
+            COP0, COP2: if (!w[25] && !w[24] && !w[21])           // rs = 0, 2, 4, 6: MFCz CFCz MTCz CTCz
+                            c[10:0] = 11'd0;
+            default: ;
+        endcase
+        return c;
+    endfunction
+    wire [D-1:0] if_instruction_nullified = R3000A ? r3k_canonical(if_instruction_raw)
+                                                   : if_instruction_raw;
 
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
@@ -1639,7 +1696,14 @@ module mips32_1
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
     assign exc_adel = (ex_ifault && ex_ifault_adel) || (ex_mem_read && (memory_align_fault || d_addr_error));
-    assign exc_ades = ex_mem_write && (memory_align_fault || d_addr_error);
+    // An isolated store (R3000A, SR.IsC) makes no data_memory access, so data_memory
+    // checks no alignment for it; the R3000A checks the address ahead of the cache, so
+    // a misaligned SH, SW or SWC2 still raises AdES here.
+    wire ex_isc_misalign = ex_isc_store
+                           && (((ex_mem_op_code == SH_OP) && memory_address[0])
+                               || (((ex_mem_op_code == SW_OP) || (ex_mem_op_code == SWC2))
+                                   && (memory_address[1:0] != 2'b00)));
+    assign exc_ades = ex_mem_write && (memory_align_fault || d_addr_error || ex_isc_misalign);
     assign exc_cpu  = ex_cpu_unusable;
     assign exc_sys  = ex_syscall;
     assign exc_bp   = ex_break;

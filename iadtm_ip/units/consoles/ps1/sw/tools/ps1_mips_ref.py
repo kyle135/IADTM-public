@@ -21,7 +21,10 @@ R3000A behavior that the model follows:
     The delay-slot instruction cancels a pending load to a register it writes.
   * DIV by zero: LO = -1 if rs >= 0 else +1, HI = rs.  DIVU by zero: LO = 0xFFFFFFFF,
     HI = rs.  DIV 0x80000000 / -1: LO = 0x80000000, HI = 0.
-  * BLTZAL/BGEZAL write $31 whether or not the branch is taken.
+  * BLTZAL/BGEZAL write $31 whether or not the branch is taken. Every REGIMM rt is a
+    branch: rt bit 0 selects GEZ, and only rt = 10h/11h link (DuckStation).
+  * Fields an instruction does not use are ignored (psx-spx: unused bits "do not
+    necessarily trigger exceptions"); only the N/A function codes raise RI.
   * A MULT/DIV result is available at once (DuckStation), so a later MULT, DIV, MTHI or
     MTLO replaces it even while the hardware would still be computing it.
   * kuseg, kseg0 and kseg1 all map to physical = vaddr & 0x1FFFFFFF (no TLB); kseg2 is
@@ -2445,13 +2448,11 @@ class Cpu:
             else:
                 raise Trap(EXC_RI)
         elif op == 1:
-            # Canonical REGIMM encodings only; mips32_1's R3000A mode treats the others as
-            # reserved.
-            if rt not in (0x00, 0x01, 0x10, 0x11):
-                raise CpuError(f"non-canonical REGIMM {ins:08x} at {pc:08x}")
+            # Every rt is a branch (none is reserved): rt bit 0 selects BGEZ or BLTZ, and $ra
+            # is linked, taken or not, only when rt[4:1] = 1000 (DuckStation, cpu_core.cpp)
             value = s32(self.rd(rs))
             taken = value >= 0 if rt & 1 else value < 0
-            if rt & 0x10:
+            if (rt & 0x1E) == 0x10:
                 self.wr(31, pc + 8)
             self.branch(pc + 4 + (simm << 2), taken)
         elif op in (2, 3):

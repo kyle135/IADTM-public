@@ -147,8 +147,8 @@ The mode changes behaviour; it does not delete anything from the default build. 
 | MIPS32 R1/R2 (MUL, MADD/MSUB, CLZ/CLO, MOVZ/MOVN, CACHE, PREF, SYNCI, WAIT, SPECIAL3, DI/EI, RDHWR, ROTR) | Present | Reserved Instruction; SRL/SRLV ignore the rotate bit |
 | `ERET` | Present | Reserved Instruction |
 | `RFE` (COP0 CO, funct 0x10) | Reserved Instruction | Pops the KU/IE stack. Not a jump: software returns with `JR k0; RFE` |
-| Don't-care fields (DIV/MULT rd and sa, SRA rs, shift-variable sa) | Must be 0 | Ignored, as the R3000A decodes them |
-| REGIMM | rt selects branch, link, likely, trap, SYNCI | Every rt branches: rt[0] picks BGEZ/BLTZ, rt[4:1] = 1000 links (taken or not) |
+| Don't-care fields (DIV/MULT rd and sa, SRA rs, shift-variable sa) | Must be 0 | Ignored, as the R3000A decodes them. Built 2026-12-11 (`r3k_canonical`; PS1 `encodings`) |
+| REGIMM | rt selects branch, link, likely, trap, SYNCI | Every rt branches: rt[0] picks BGEZ/BLTZ, rt[4:1] = 1000 links (taken or not). Built 2026-12-11 (PS1 `encodings`) |
 
 ### 3.2 CP0
 
