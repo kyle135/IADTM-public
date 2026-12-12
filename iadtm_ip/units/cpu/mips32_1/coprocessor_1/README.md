@@ -46,6 +46,21 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
 8. `cp1_usable` is always 1 here: the core itself raises Coprocessor Unusable from
    Status.CU1 (`BUG-055`), and `FPU_ENABLE = 0` in `mips32_1` removes CP1 altogether
 
+9. `R3000A = 1` (the core's R3000A mode with `FPU_ENABLE = 1`): the **R3010 FPA**.
+   FCR0 reads `0x0000_0300` and CTC1 writes FCSR through the mask `0x0083_FFFF` (C,
+   Cause, Enables, Flags, RM). What IEEE leaves to a default result the R3010 hands to
+   software as E: a denormal operand (`fp_dnorm_a`/`_b`, for the operands an op reads as
+   singles), a tiny result (`r3k_tiny`: the unit's underflow, which needs inexact, or a
+   denormal result, which is an exact tiny one; U is never set), and an invalid operation
+   with Enable.V clear. With Enable.V set an invalid operation traps V as before. ABS.S and
+   NEG.S write Cause (E for a denormal, E or V for a signalling NaN, else 0) and keep
+   FPR[fd] when they trap; MOV.S changes nothing. A compare the R3010 leaves to software
+   (`r3k_cmp_e`) writes Cause = E and keeps C. `cp1_fpa_int` is the FPA's interrupt line,
+   Cause.E or an enabled Cause bit, which the core puts on Int(3) = Cause.IP5. The core
+   decodes only the R3010's encodings (MIPS II forms, D format, odd FPRs, MFHC1/MTHC1 and
+   BC1 with rt >= 2 reach CP1 as `FP_UNIMP`). Checked by the PS1's `fpa` program on
+   `make cpu_trace_fpa`, against `consoles/ps1/sw/tools/r3010_ref.py`
+
 LWC1/SWC1 go through `data_memory`.
 
 ## 3. Architectural Context in mips32_1
@@ -277,7 +292,9 @@ This keeps verification modular and easier to debug.
 2. Double-precision register pair policy and `.D` operations, with tests
 3. Keep CP1 through the 4KEc map: an extension of the 4KEc baseline, and the R3010 FPA's
    coprocessor 1 in the R3000A mode, where MFC1/CFC1 get a load delay slot and the MIPS32-only
-   forms are turned off ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.5, §3.6)
+   forms are turned off ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.5, §3.6).
+   **Done 2026-12-12 for single precision** (section 2, item 9); the R3010's double
+   precision waits on item 2
 
 ## 12. Mental Model
 

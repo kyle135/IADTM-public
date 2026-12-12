@@ -65,12 +65,13 @@ def assemble(source, prefix, cross):
     return f"{prefix}.bios.hex", None
 
 
-def run_reference(bios_hex, ram_hex, trace_path, irq_points=(), replay=False, timing=None):
+def run_reference(bios_hex, ram_hex, trace_path, irq_points=(), replay=False, timing=None,
+                  fpa=False):
     memory = Memory()
     memory.load_hex(bios_hex, "bios")
     if ram_hex:
         memory.load_hex(ram_hex, "ram")
-    cpu = Cpu(memory)
+    cpu = Cpu(memory, fpa=fpa)
     cpu.replay_interrupts = replay
     cpu.interrupt_points = set(irq_points)
     if timing is not None:
@@ -148,10 +149,12 @@ def run_one(test, args):
     done, rtl_problems = run_rtl(args.sim, bios_hex, ram_hex, rtl_trace, f"{prefix}.rtl.log",
                                  seed, args.wait_max, args.bios_file, args.max_cycles)
     have_rtl = os.path.exists(rtl_trace)
-    irq_points = interrupt_points(rtl_trace) if have_rtl else []
-    timing = timing_records(rtl_trace) if have_rtl else None
+    irq_points = interrupt_points(rtl_trace, args.fpa) if have_rtl else []
+    # Q records of R3010 traps (counts the interrupts above leave out) carry no timing
+    fpa_traps = set(interrupt_points(rtl_trace)) - set(irq_points) if have_rtl else set()
+    timing = timing_records(rtl_trace, fpa_traps) if have_rtl else None
     cpu, problems = run_reference(bios_hex, ram_hex, ref_trace, irq_points,
-                                  replay=have_rtl, timing=timing)
+                                  replay=have_rtl, timing=timing, fpa=args.fpa)
     problems += rtl_problems
     if done:
         failures, _, _ = compare_traces(ref_trace, rtl_trace)
@@ -192,6 +195,8 @@ def main():
     parser.add_argument("--bios-file", help="BIOS image name the bench's BIOS_FILE expects "
                         "(the simulator then runs in a per-test directory)")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--fpa", action="store_true",
+                        help="the bench's core has the R3010 FPA (FPU_ENABLE = 1)")
     parser.add_argument("--max-cycles", type=int, help="the bench's cycle limit "
                         "(+MAX_CYCLES; the monitor's default is 2,000,000)")
     args = parser.parse_args()

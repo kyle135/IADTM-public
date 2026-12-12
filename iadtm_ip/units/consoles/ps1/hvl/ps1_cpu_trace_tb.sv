@@ -19,7 +19,8 @@
 //      ps1_cdrom answer their windows as on the top level, and so does ps1_io, with
 //      nothing plugged into its ports.
 //      ps1_cpu_trace_monitor writes the event trace that sw/tools/ps1_mips_ref.py
-//      checks; ps1_trace_tb runs the same programs on the ps1 top level.
+//      checks; ps1_trace_tb runs the same programs on the ps1 top level. FPA = 1 (make
+//      cpu_trace_fpa) builds the core with its R3010 FPA, which a PS1 does not have.
 //
 //      Plusargs: +BIOS_HEX=<file> (required), +RAM_HEX=<file>, +SEED=<n>,
 //                +WAIT_MAX=<n> (0 = no wait states), and the monitor's +TRACE=<file>,
@@ -28,7 +29,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module ps1_cpu_trace_tb;
+module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0);
     localparam int RAM_WORDS  = (2 * 1024 * 1024) / 4;
     localparam int BIOS_WORDS = (512 * 1024) / 4;
 
@@ -91,7 +92,7 @@ module ps1_cpu_trace_tb;
     int          request_wait;
     logic        request_active;
 
-    ps1_cpu uut (
+    ps1_cpu #(.FPU_ENABLE(FPA)) uut (
         .i_clk            ( clk            ),
         .i_rst_n          ( rst_n          ),
         .o_bus_adr        ( bus_adr        ),

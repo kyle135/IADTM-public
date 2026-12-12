@@ -42,6 +42,10 @@ TRACE_TB_FILE      := $(PS1_DIRECTORY)/hvl/$(TRACE_TB_NAME).sv
 TRACE_MONITOR_FILE := $(PS1_DIRECTORY)/hvl/ps1_cpu_trace_monitor.sv
 TRACE_SIM          := obj_dir_$(TRACE_TB_NAME)/V$(TRACE_TB_NAME)
 TRACE_BUILD        := obj_dir_$(TRACE_TB_NAME)/programs
+# The same bench with the core's R3010 FPA (FPU_ENABLE = 1), which a PS1 does not have:
+# every cpu_trace program, plus the FPA's own
+FPA_TRACE_DIR      := obj_dir_$(TRACE_TB_NAME)_fpa
+FPA_TRACE_TESTS     = $(CPU_TRACE_TESTS) fpa
 CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_overlap memory_map \
                       peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random shade \
                       shade_random texrect texpoly texpoly_random lines lines_random spu spu_random spu_reverb cop0 exceptions \
@@ -83,10 +87,11 @@ DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTE
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
 .PHONY: cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
-	ddr_trace_build ddr_trace \
+	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa \
 	top_lint sim clean
 
-sim: top_lint cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace
+sim: top_lint cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+	cpu_trace_fpa
 
 cpu_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(CPU_TB_NAME) \
@@ -149,6 +154,24 @@ cpu_trace_build:
 cpu_trace: cpu_trace_build
 	$(CPU_TRACE_RUN) --length $(CPU_TRACE_LENGTH) --seeds $(CPU_TRACE_SEEDS) \
 		--gte-seeds $(CPU_TRACE_GTE_SEEDS) --directed $(CPU_TRACE_DIRECTED)
+
+cpu_trace_fpa_build:
+	$(VERILATOR) --binary --sv --timing --top-module $(TRACE_TB_NAME) -GFPA=1 \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir $(FPA_TRACE_DIR) -o V$(TRACE_TB_NAME) \
+		$(VERILOG_HDL_FILES) $(CPU_DUT_FILE) $(PS1_DIRECTORY)/hdl/ps1_irq.sv $(PS1_DIRECTORY)/hdl/ps1_timers.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_spu.sv $(PS1_DIRECTORY)/hdl/ps1_spu_ram.sv $(PS1_DIRECTORY)/hdl/ps1_cdrom.sv $(PS1_DIRECTORY)/hdl/ps1_io.sv $(PS1_DIRECTORY)/hdl/ps1_gpu.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_vram.sv $(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_cpu_coprocessor_2.sv \
+		$(TRACE_MONITOR_FILE) $(TRACE_TB_FILE)
+
+cpu_trace_fpa: cpu_trace_fpa_build
+	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/r3010_ref_test.py
+	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(FPA_TRACE_DIR)/V$(TRACE_TB_NAME) \
+		--build $(FPA_TRACE_DIR)/programs --wait-max $(CPU_TRACE_WAIT_MAX) --cross $(MIPS_CROSS) \
+		--fpa --label cpu_trace_fpa \
+		--directed $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(FPA_TRACE_TESTS)))
 
 system_trace_build:
 	$(VERILATOR) --binary --sv --timing --top-module $(SYSTEM_TB_NAME) \

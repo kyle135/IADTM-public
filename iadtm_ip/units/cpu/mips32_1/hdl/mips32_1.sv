@@ -544,6 +544,8 @@ module mips32_1
     wire         exception_taken;       // CP0 → PC: redirect pulse
     // R3000A mode                      //-----------------------------------------------
     wire         cp0_status_isc;        // CP0 → EX: SR.IsC (R3000A mode; 0 otherwise)
+    wire         r3k_ip5_enabled;       // CP0 → EX: SR.IEc and SR.IM5 (R3000A mode; 0 otherwise)
+    wire         cp1_fpa_int;           // CP1 → CP0: R3010 FPA interrupt line (Int(3) = IP5)
     wire [D-1:0] dbg_bpc, dbg_bpcm;     // CP0 → EX: BPC, BPCM (R3000A mode; 0 otherwise)
     wire [D-1:0] dbg_bda, dbg_bdam;     // CP0 → EX: BDA, BDAM
     wire [D-1:0] dbg_dcic;              // CP0 → EX: DCIC
@@ -658,11 +660,16 @@ module mips32_1
     // MFHC1/MTHC1 (rs=00011/00111) target CP1's upper 32-bit lane.
     // CP1 exposes this through a dedicated fpr_hi bank, selected by
     // ex_cp1_hi_read / ex_cp1_hi_we in EX.
-    wire rd_is_mfhc1     = rd_is_cop1 && (rd_cop_rs == 5'b00011);
-    wire rd_is_mthc1     = rd_is_cop1 && (rd_cop_rs == 5'b00111);
-    wire rd_is_bc1       = rd_is_cop1 && (rd_cop_rs == 5'b01000) && (rd_instruction[17] == 1'b0);
+    // R3000A mode (the R3010): no MFHC1/MTHC1, and BC1 is BC1F/BC1T on the one condition
+    // bit (rt = 0 or 1); any other rt is an Unimplemented operation (rd_fp_op_r3k).
+    wire rd_is_cfc1_c    = rd_is_cop1 && (rd_cop_rs == 5'b00010);
+    wire rd_is_ctc1_c    = rd_is_cop1 && (rd_cop_rs == 5'b00110);
+    wire rd_is_mfhc1     = !R3000A && rd_is_cop1 && (rd_cop_rs == 5'b00011);
+    wire rd_is_mthc1     = !R3000A && rd_is_cop1 && (rd_cop_rs == 5'b00111);
+    wire rd_is_bc1       = rd_is_cop1 && (rd_cop_rs == 5'b01000)
+                         && (R3000A ? (rd_instruction[20:17] == 4'd0) : (rd_instruction[17] == 1'b0));
     wire rd_bc1_tf       = rd_instruction[16];
-    wire [2:0] rd_bc1_cc = rd_instruction[20:18];
+    wire [2:0] rd_bc1_cc = R3000A ? 3'd0 : rd_instruction[20:18];
     // BC2F/BC2T(L): only when CP2 is usable (otherwise the instruction raises CpU in EX)
     wire rd_bc2_ok       = rd_is_bc2 && COP2_ENABLE && cp0_status_cu[2];
     wire [2:0] rd_bc2_cc = rd_instruction[20:18];
@@ -699,8 +706,8 @@ module mips32_1
     assign rd_cp0_adr    = {rd_instruction[15:11], rd_instruction[2:0]}; // {rd, sel} — 8 bits
     assign rd_cp1_adr    = rd_instruction[15:11];                        // fs — 5 bits
 
-    wire rd_is_cfc1 = rd_is_cop1 && (rd_cop_rs == 5'b00010);  // CFC1: read CP1 ctrl reg → GPR
-    wire rd_is_ctc1 = rd_is_cop1 && (rd_cop_rs == 5'b00110);  // CTC1: write GPR → CP1 ctrl reg
+    wire rd_is_cfc1 = rd_is_cfc1_c;                           // CFC1: read CP1 ctrl reg → GPR
+    wire rd_is_ctc1 = rd_is_ctc1_c;                           // CTC1: write GPR → CP1 ctrl reg
     wire rd_is_lwc1 = rd_instruction_valid && (rd_op == LWC1);
     wire rd_is_swc1 = rd_instruction_valid && (rd_op == SWC1);
     wire rd_is_lui  = rd_instruction_valid && (rd_op == LUI);
@@ -710,7 +717,11 @@ module mips32_1
     //   rs=5'b10100 = fmt W (word)    — CVT.S.W only (no other word-source ops here)
     wire rd_is_fpop_s = rd_is_cop1 && (rd_cop_rs == 5'b10000);
     wire rd_is_fpop_w = rd_is_cop1 && (rd_cop_rs == 5'b10100);
-    wire rd_is_fpop   = rd_is_fpop_s || rd_is_fpop_w;
+    // R3000A mode: every COP1 encoding that is not a move or BC1F/BC1T reaches CP1 as an
+    // operation, so the ones the R3010 lacks become Unimplemented there (Cause.E).
+    wire rd_is_fpop   = R3000A ? (rd_is_cop1 && !rd_is_mfc1 && !rd_is_mtc1 && !rd_is_cfc1_c
+                                  && !rd_is_ctc1_c && !rd_is_bc1)
+                               : (rd_is_fpop_s || rd_is_fpop_w);
     wire [5:0] rd_fp_func = rd_instruction[5:0];
     // ROUND/TRUNC/CEIL/FLOOR.W.S (funct 0x0C-0x0F) are FP_RND_WS: CVT.W.S rounded in
     // funct[1:0] (RN, RZ, RP, RM) instead of FCSR.RM; CP1 reads funct[3:0] on
@@ -720,7 +731,27 @@ module mips32_1
     // RSQRT, and every W-format funct but CVT.S.W) is FP_UNIMP: CP1 sets
     // FCSR.Cause.E and raises FPE (Unimplemented Operation) without writing FPR[fd].
     // Before BUG-066 these fell through to ADD.S and wrote fs + ft to fd.
-    wire [3:0] rd_fp_op   =
+    // R3000A mode: the R3010's single-precision subset (ADD, SUB, MUL, DIV, ABS, MOV, NEG,
+    // CVT.W.S, C.cond.S, CVT.S.W). An S or W operation names even FPRs only (IDT: "odd FPR
+    // register numbers are invalid"); an odd fs, ft or fd it uses is Unimplemented, as is
+    // every other encoding (D and L formats, MIPS II and later functs, BC1 with rt > 1,
+    // MFHC1/MTHC1 and the other rs values).
+    wire [3:0] rd_fp_r3k_op =
+        rd_is_fpop_w ? ((rd_fp_func == 6'b100000) ? 4'hA : 4'hB) :
+        !rd_is_fpop_s                               ? 4'hB :
+        (rd_fp_func[5:2] == 4'b0000)                ? {2'b00, rd_fp_func[1:0]} : // ADD/SUB/MUL/DIV
+        (rd_fp_func == 6'b000101)                   ? 4'h6 :  // ABS.S
+        (rd_fp_func == 6'b000110)                   ? 4'h8 :  // MOV.S
+        (rd_fp_func == 6'b000111)                   ? 4'h7 :  // NEG.S
+        (rd_fp_func == 6'b100100)                   ? 4'h9 :  // CVT.W.S
+        (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.S
+        4'hB;
+    wire rd_fp_r3k_odd =
+        (rd_fp_r3k_op == 4'h4) ? (rd_instruction[11] | rd_instruction[16])            // fs, ft
+      : (rd_fp_r3k_op <= 4'h3) ? (rd_instruction[11] | rd_instruction[16] | rd_instruction[6])
+      : (rd_fp_r3k_op == 4'hB) ? 1'b0
+      :                          (rd_instruction[11] | rd_instruction[6]);           // fs, fd
+    wire [3:0] rd_fp_op_r2 =
         rd_is_fpop_w ? ((rd_fp_func == 6'b100000) ? 4'hA       // CVT.S.W → FP_CVT_SW
                                                   : 4'hB) :    // other W  → FP_UNIMP
         // The remaining decode lines are S-fmt (rd_is_fpop_s).
@@ -739,10 +770,11 @@ module mips32_1
         (rd_fp_func == 6'b010011)                   ? 4'hD :  // MOVN.S → FP_MOVC
         (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.S → FP_CMP
         4'hB;                                                 // other S  → FP_UNIMP
+    wire [3:0] rd_fp_op = R3000A ? (rd_fp_r3k_odd ? 4'hB : rd_fp_r3k_op) : rd_fp_op_r2;
     wire [O-1:0] rd_fp_fs   = rd_instruction[15:11];  // fs: first source FPR
     wire [O-1:0] rd_fp_ft   = rd_instruction[20:16];  // ft: second source FPR
     wire [O-1:0] rd_fp_fd   = rd_instruction[10:6];   // fd: dest FPR (arithmetic)
-    wire [  2:0] rd_fp_cc   = rd_instruction[10:8];   // cc: condition code index (C.cond.S)
+    wire [  2:0] rd_fp_cc   = R3000A ? 3'd0 : rd_instruction[10:8]; // cc (C.cond.S); FCC0 only on the R3010
     wire [  3:0] rd_fp_cond = rd_fp_func[3:0];        // cond: condition type (C.cond.S)
 
     // CO-format COP0 instructions (opcode=COP0, rs=5'b10000) carry TLB operations
@@ -1494,7 +1526,7 @@ module mips32_1
     // ── Register-file write port and the R3000A load delay slot ─────────────────────────
     // Default build: the WB mux above, unchanged (rf_c_* = wb_c_*).
     //
-    // R3000A mode: a load-class result (a load, MFC0, MFC2 or CFC2) is not visible to the
+    // R3000A mode: a load-class result (a load, MFC0, MFC1, CFC1, MFC2 or CFC2) is not visible to the
     // next instruction, its delay slot, which reads the old value; the instruction after
     // that sees it. It is written once, as the instruction leaves EX:
     //   * The delay slot is in RD then (the usual case): the result is written at once.
@@ -1508,7 +1540,8 @@ module mips32_1
     // destination is not written (the default build writes 0 there on every wait cycle).
     generate
         if (R3000A) begin : g_r3k_ld
-            wire ld_class  = wb_from_cp0 || wb_from_cop2 || (ex_mem_read && !ex_cop2_lwc2 && !ex_cp1_lwc1);
+            wire ld_class  = wb_from_cp0 || wb_from_cp1 || wb_from_cop2
+                             || (ex_mem_read && !ex_cop2_lwc2 && !ex_cp1_lwc1);
             wire ld_done   = ld_class && !ex_hold && !exception_taken;
             wire ld_direct = ld_done && rd_instruction_valid;
             wire ld_wait   = ld_done && !rd_instruction_valid;
@@ -1779,7 +1812,11 @@ module mips32_1
     assign exc_bp   = ex_break;
     assign exc_ov   = ex_o_val;
     assign exc_trap = ex_trap;
-    assign exc_fpe  = cp1_fp_except;
+    // R3000A mode: the R3010 signals a trap on its interrupt (Cause.IP5, interrupt input
+    // 3), and the CPU takes it at the operation (EPC = it) as an interrupt when SR lets IP5
+    // in (IEc and IM5). Otherwise the operation completes, writing nothing, and the
+    // interrupt stays pending until software clears FCSR.Cause.
+    assign exc_fpe  = cp1_fp_except && (!R3000A || r3k_ip5_enabled);
     assign exc_ri   = ex_reserved_instr;
     // Machine Check (FEAT-051 step 3): a TLBWI/TLBWR whose entry would match an address
     // another entry already matches. The write does not happen (tlb_we_commit).
@@ -1808,7 +1845,7 @@ module mips32_1
                             : exc_bp   ? CP0_EXC_BP
                             : exc_ov   ? CP0_EXC_OV
                             : exc_trap ? CP0_EXC_TRAP
-                            : exc_fpe  ? CP0_EXC_FPE
+                            : exc_fpe  ? (R3000A ? CP0_EXC_INT : CP0_EXC_FPE)
                             : exc_ri   ? CP0_EXC_RI
                             :            5'd0;
     assign exc_ce           = (exc_cpu && !exc_int) ? ex_cpu_ce : 2'd0;
@@ -2239,7 +2276,7 @@ module mips32_1
                 .cp0_wdata           ( ex_cp0_wdata        ), // [I][D] MTC0 data
                 .cp0_rdata           ( cp0_rdata           ), // [O][D] MFC0 data
                 .rfe_req             ( ex_rfe && ex_valid && !exception_req ), // [I][1] RFE commits
-                .hw_irq              ( hw_irq              ), // [I][6] Cause.IP7-2
+                .hw_irq              ( hw_irq | {2'b00, cp1_fpa_int, 3'b000} ), // [I][6] Cause.IP7-2; FPA on Int(3) = IP5
                 .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Enabled interrupt pending
                 .exception_req       ( exception_req       ), // [I][1] Take an exception
                 .exc_code            ( exc_code            ), // [I][5] Cause.ExcCode
@@ -2256,6 +2293,7 @@ module mips32_1
                 .o_user_mode         ( cp0_user_mode       ), // [O][1] SR.KUc
                 .o_status_cu         ( w_r3k_cu            ), // [O][4] SR.CU3-0
                 .o_status_isc        ( cp0_status_isc      ), // [O][1] SR.IsC
+                .o_ip5_enabled       ( r3k_ip5_enabled     ), // [O][1] SR.IEc && SR.IM5 (R3010 traps)
                 .dbg_status_set      ( dbg_status_set      ), // [I][6] DCIC bits 5-0 to set
                 .o_dbg_bpc           ( dbg_bpc             ), // [O][D] BPC
                 .o_dbg_bpcm          ( dbg_bpcm            ), // [O][D] BPCM
@@ -2276,6 +2314,7 @@ module mips32_1
             assign cp0_kseg0_cacheable = 1'b1;
             assign cp0_status_fr       = 1'b0;
         end else begin : g_cp0
+        assign r3k_ip5_enabled = 1'b0;
         assign dbg_bpc  = {D{1'b0}};
         assign dbg_bpcm = {D{1'b0}};
         assign dbg_bda  = {D{1'b0}};
@@ -2366,6 +2405,7 @@ module mips32_1
     wire [D-1:0] cp1_rdata_fpu, cp1_ctrl_rdata_fpu;
     wire [7:0]   cp1_fcc_fpu;
     wire         cp1_ready_fpu, cp1_hold_fpu, cp1_usable_fpu, cp1_fp_except_fpu;
+    wire         cp1_fpa_int_fpu;
     assign cp1_rdata      = FPU_ENABLE ? cp1_rdata_fpu      : {D{1'b0}};
     assign cp1_ctrl_rdata = FPU_ENABLE ? cp1_ctrl_rdata_fpu : {D{1'b0}};
     assign cp1_fcc        = FPU_ENABLE ? cp1_fcc_fpu        : 8'd0;
@@ -2373,13 +2413,15 @@ module mips32_1
     assign cp1_hold       = FPU_ENABLE ? cp1_hold_fpu       : 1'b0;
     assign cp1_usable     = FPU_ENABLE ? cp1_usable_fpu     : 1'b0;
     assign cp1_fp_except  = FPU_ENABLE ? cp1_fp_except_fpu  : 1'b0;
+    assign cp1_fpa_int    = FPU_ENABLE ? cp1_fpa_int_fpu    : 1'b0;
 
     coprocessor_1
     #(  //--------------------------------------------//---------------------------------
         // Parameters                                 // Description(s)
         //--------------------------------------------//---------------------------------
         .D                   ( D                   ), // Data path width in bits
-        .O                   ( O                   )) // FPR address width: 5 bits (no sel field)
+        .O                   ( O                   ), // FPR address width: 5 bits (no sel field)
+        .R3000A              ( R3000A              )) // R3010 FPA behaviour
     u_coprocessor_1                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -2419,6 +2461,7 @@ module mips32_1
         .cp1_fp_cond         ( ex_fp_cond          ), // [I][4] Condition type
         .cp1_fcc             ( cp1_fcc_fpu         ), // [O][8] FCC[7:0] for BC1T/BC1F
         .cp1_fp_except       ( cp1_fp_except_fpu   ), // [O][1] Enabled FP exception
+        .cp1_fpa_int         ( cp1_fpa_int_fpu     ), // [O][1] R3000A: FPA interrupt line
         .cp1_fr              ( cp0_status_fr       ));// [I][1] Status.FR: FPR mode
 
     // ── Address translation ─────────────────────────────────────────────────────────────
@@ -2578,13 +2621,6 @@ module mips32_1
     wire         trace_exception = exception_req;
     wire [O-1:0] trace_rf_index  = r3k_trace_val ? wb_c_adr : {O{1'b0}};
     wire [D-1:0] trace_rf_value  = wb_c_dat;
-
-`ifndef SYNTHESIS
-    initial begin
-        if (R3000A && FPU_ENABLE)
-            $fatal(1, "mips32_1: R3000A = 1 needs FPU_ENABLE = 0 (the R3010 CP1 subset is not built yet, FEAT-051)");
-    end
-`endif
 
     // NOTE: A dedicated WriteBack pipeline stage is not instantiated here.
     //       The MemToReg mux (wb_c_dat select) is implemented as a combinational

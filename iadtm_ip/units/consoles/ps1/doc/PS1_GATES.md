@@ -7,7 +7,7 @@ that seems to pass by luck will come back as a regression later. See the
 [hardware description](PS1_HARDWARE.md) for what each block does.
 
 `make sim` runs every check that needs no outside image: `top_lint`, `cpu_smoke`,
-`memory_smoke`, `cpu_trace`, `system_trace` and `ddr_trace`. The trace suites run each
+`memory_smoke`, `cpu_trace`, `cpu_trace_fpa`, `system_trace` and `ddr_trace`. The trace suites run each
 program on the RTL and on an R3000A reference interpreter
 (`sw/tools/ps1_mips_ref.py`) and require their instruction, register-write and store traces
 to match, with timed devices (timers, GPU, SPU, DMA) stepped to the cycles the RTL records.
@@ -345,6 +345,22 @@ BadVAddr, SR and a count:
   status bits set; a kuseg address needs UD. In user mode a UD breakpoint traps kuseg
   code and RFE returns to it. Breaking the access gate, Cause.BT or the RI decode
   each fails it.
+- `fpa` (2026-12-12; `make cpu_trace_fpa` only): the R3010 FPA of `mips32_1`'s R3000A
+  mode. A PS1 has none, so this runs on a second build of `ps1_cpu_trace_tb` with
+  `FPU_ENABLE = 1` (`-GFPA=1`), against `sw/tools/r3010_ref.py` (IDT 79R3081 manual,
+  chapters 3 and 6; unit tests in `r3010_ref_test.py`), and `cpu_trace_fpa` runs every
+  `cpu_trace` program there too. It checks FCR0 `0x300` and the FCSR mask, the
+  MFC1/CFC1 delay slots, each single-precision operation in each rounding mode,
+  compares with BC1T/BC1F, and untrapped Z, O and I. With SR.IEc clear, 21 encodings
+  and operands raise Unimplemented (Cause.E with IP5 pending and the destination
+  unchanged): a denormal operand, tiny results (exact, rounding to a denormal and
+  rounding to zero), invalid operations with Enable.V clear, SQRT.S, ADD.D, odd FPRs,
+  MFHC1 and BC1 with rt = 2. With SR.IEc and IM5 set the FPA's interrupt is taken at
+  the operation (ExcCode 0, EPC the operation or its branch); enabled V, Z, O and I
+  trap the same way; a CTC1 or an operation that raised the interrupt while it was
+  masked is taken later. In the bench's interrupt replay, an interrupt whose EPC is the
+  FPA operation itself counts as that operation's trap. Ten RTL mutations (the FCSR
+  mask, FCR0, each E rule, the IP5 wiring, the trap gate) each fail it.
 - `irq_controller`: `I_MASK` keeps bits 0-10; an `I_STAT` bit is set by a rising
   source edge, holds when the source falls, is not set again by a source that stays
   high, and clears on a written 0; byte and halfword writes leave the other lanes; a

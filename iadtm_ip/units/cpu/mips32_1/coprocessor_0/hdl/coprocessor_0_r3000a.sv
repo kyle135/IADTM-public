@@ -87,6 +87,7 @@ module coprocessor_0_r3000a
     output logic         o_user_mode,           // SR.KUc: user mode
     output logic [  3:0] o_status_cu,           // SR.CU3-0
     output logic         o_status_isc,          // SR.IsC: stores go to the cache only
+    output logic         o_ip5_enabled,         // SR.IEc and SR.IM5: an R3010 trap is taken
     //------------------------------------------//------------------------------------
     // Debug registers (COP0 breakpoints)       // Description(s)
     //------------------------------------------//------------------------------------
@@ -199,6 +200,7 @@ module coprocessor_0_r3000a
     assign o_user_mode       = r_sr[1];
     assign o_status_cu       = r_sr[31:28];
     assign o_status_isc      = r_sr[16];
+    assign o_ip5_enabled     = r_sr[0] && r_sr[13];
     assign o_dbg_bpc         = r_bpc;
     assign o_dbg_bpcm        = r_bpcm;
     assign o_dbg_bda         = r_bda;

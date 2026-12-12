@@ -134,6 +134,11 @@ only; the division is the hardware's UNR algorithm. An interrupt taken at a GTE 
 kills it and RFE runs it again; the hardware runs the command and points EPC at it, and
 the BIOS handler then skips it (open until BIOS bring-up).
 
+R3010 FPA (--fpa; r3010_ref.py), for mips32_1's R3000A mode with FPU_ENABLE = 1 (a PS1
+has none): MFC1, CFC1 (delayed like a load), MTC1, CTC1, LWC1, SWC1, BC1F/BC1T and the
+single-precision operations; its interrupt is Cause.IP5, taken at the operation that
+raises it when SR lets IP5 in.
+
 Not modeled: GTE commands, the DCIC trace and jump-redirection breaks, TLB
 instructions and registers, loads with SR.IsC set, and the rest of kseg2: the
 interpreter stops with an error.
@@ -186,6 +191,9 @@ import argparse
 import collections
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from r3010_ref import R3010  # noqa: E402
 
 M32 = 0xFFFFFFFF
 RESET_PC = 0xBFC00000
@@ -2006,8 +2014,9 @@ class Spu:
 # CPU
 #--------------------------------------------------------------------------------------
 class Cpu:
-    def __init__(self, memory, reset_pc=RESET_PC):
+    def __init__(self, memory, reset_pc=RESET_PC, fpa=False):
         self.mem = memory
+        self.fpa = R3010() if fpa else None   # R3010 FPA (mips32_1 FPU_ENABLE = 1); none on a PS1
         self.r = [0] * 32
         self.hi = 0
         self.lo = 0
@@ -2159,6 +2168,10 @@ class Cpu:
     def irq_line(self):
         """Cause.IP2: the interrupt controller's output."""
         return int(bool(self.irq_stat & self.irq_mask))
+
+    def ip_lines(self):
+        """Cause.IP7-2: IP2 from the interrupt controller, IP5 from the R3010."""
+        return (self.irq_line() << 10) | (int(self.fpa.line()) << 13 if self.fpa else 0)
 
     def next_stamp(self, phys):
         """The cycle the RTL committed this timed access in (None without a trace)."""
@@ -2325,7 +2338,7 @@ class Cpu:
 
     # Execution -----------------------------------------------------------------------
     def interrupt_pending(self):
-        ip = (self.cause & 0x300) | (self.irq_line() << 10)
+        ip = (self.cause & 0x300) | self.ip_lines()
         return bool(self.sr & 1) and bool(ip & self.sr & 0xFF00)
 
     def enter_exception(self, code, epc_pc, in_slot, badvaddr=None, ce=0, debug=False):
@@ -2545,6 +2558,17 @@ class Cpu:
             self.execute_cop0(ins, rs, rt, rd)
         elif op == 18 and self.sr & 0x40000000:
             self.execute_cop2(ins, rs, rt, rd, pc)
+        elif op == 17 and self.fpa and self.sr & 0x20000000:
+            self.execute_cop1(ins, rs, rt, rd, simm, pc)
+        elif op in (49, 57) and self.fpa:                 # LWC1, SWC1
+            if not self.sr & 0x20000000:
+                raise Trap(EXC_CPU, ce=1)
+            addr = (self.rd(rs) + simm) & M32
+            self.check_data_address(addr, 4, store=op == 57)
+            if op == 49:
+                self.fpa.fgr[rt] = self.load_word(addr)
+            else:
+                self.store(addr, self.fpa.fgr[rt], 0xF)
         elif op in (17, 18, 19):
             cop = op - 16
             if self.sr & (1 << (28 + cop)):
@@ -2569,6 +2593,33 @@ class Cpu:
         else:
             raise Trap(EXC_RI)
 
+    def execute_cop1(self, ins, rs, rt, rd, simm, pc):
+        """The R3010 (r3010_ref.py). An operation that raises the FPA's interrupt traps
+        here, at the operation, when SR lets IP5 in (IEc and IM5); otherwise the
+        interrupt waits like any other."""
+        fpa = self.fpa
+        if rs == 0:                                       # MFC1: delayed like a load
+            self.wr_load(rt, fpa.fgr[rd])
+            return
+        if rs == 2:                                       # CFC1
+            self.wr_load(rt, fpa.cfc(rd))
+            return
+        if rs == 4:                                       # MTC1
+            fpa.fgr[rd] = self.rd(rt)
+            return
+        if rs == 6:                                       # CTC1: the line may rise; no trap here
+            fpa.ctc(rd, self.rd(rt))
+            return
+        if rs == 8 and rt in (0, 1):                      # BC1F, BC1T
+            self.branch((pc + 4 + (simm << 2)) & M32, fpa.condition() == bool(rt))
+            return
+        if rs == 8:
+            fpa.unimplemented()
+        else:
+            fpa.cop1(ins)
+        if fpa.line() and self.sr & 1 and self.sr & (1 << 13):
+            raise Trap(EXC_INT)
+
     def execute_cop0(self, ins, rs, rt, rd):
         garbage = rs in (0, 4) and rd >= 16               # r16-r31: no CpU, no RI
         if self.user_mode() and not self.sr & 0x10000000 and not garbage:
@@ -2590,7 +2641,7 @@ class Cpu:
             elif rd == 12:
                 value = self.sr
             elif rd == 13:
-                value = self.cause | (self.irq_line() << 10)
+                value = self.cause | self.ip_lines()
             elif rd == 14:
                 value = self.epc
             elif rd == 15:
@@ -3049,19 +3100,27 @@ EXC_NAMES = {0: "Int", 4: "AdEL", 5: "AdES", 6: "IBE", 7: "DBE", 8: "Syscall", 9
              10: "RI", 11: "CpU", 12: "Ov"}
 
 
-def interrupt_points(path):
-    """Instruction counts at which a trace takes interrupts (I records before each)."""
-    points, count = [], 0
+def interrupt_points(path, fpa=False):
+    """Instruction counts at which a trace takes interrupts (I records before each).
+    With fpa, an R3010 trap is left out: it is an Int entry at an FP operation that
+    retired (the last I record is the instruction EPC names, or the delay slot after
+    it), which the model raises itself; an interrupt never retires its instruction."""
+    points, count, last_pc = [], 0, None
     with open(path, encoding="ascii") as handle:
         for line in handle:
             if line.startswith("I "):
                 count += 1
+                last_pc = int(line.split()[1], 16)
             elif line.startswith("X ") and int(line.split()[1]) == EXC_INT:
-                points.append(count)
+                fields = line.split()
+                epc = int(fields[3], 16)
+                at = (epc + 4) & M32 if fields[2] == "1" else epc
+                if not (fpa and last_pc == at):
+                    points.append(count)
     return points
 
 
-def timing_records(path):
+def timing_records(path, skip=()):
     """The RTL trace's T cycles, in order, its Q cycles by instruction count, the
     cycle of its end-of-test store (E; None if there is none) and its DMA records
     (cycle, "B", "D" or "C", channel, data)."""
@@ -3072,7 +3131,7 @@ def timing_records(path):
                 count += 1
             elif line.startswith("T "):
                 stamps.append(int(line.split()[1]))
-            elif line.startswith("Q "):
+            elif line.startswith("Q ") and count not in skip:
                 cycles[count] = int(line.split()[1])
             elif line.startswith("E "):
                 end = int(line.split()[1])
@@ -3216,16 +3275,16 @@ def compare_traces(ref_path, rtl_path, context=6):
 #--------------------------------------------------------------------------------------
 # Command line
 #--------------------------------------------------------------------------------------
-def build_cpu(bios_hex, ram_hex):
+def build_cpu(bios_hex, ram_hex, fpa=False):
     memory = Memory()
     memory.load_hex(bios_hex, "bios")
     if ram_hex:
         memory.load_hex(ram_hex, "ram")
-    return Cpu(memory)
+    return Cpu(memory, fpa=fpa)
 
 
 def command_run(args):
-    cpu = build_cpu(args.bios, args.ram)
+    cpu = build_cpu(args.bios, args.ram, args.fpa)
     error = None
     try:
         cpu.run(args.max_steps)
@@ -3272,6 +3331,8 @@ def main():
     run.add_argument("--ram", help="optional main-RAM image ($readmemh words)")
     run.add_argument("--trace", required=True, help="trace file to write")
     run.add_argument("--max-steps", type=int, default=1_000_000)
+    run.add_argument("--fpa", action="store_true",
+                     help="model an R3010 FPA (mips32_1 R3000A mode with FPU_ENABLE = 1)")
     run.add_argument("--hazards", choices=("warn", "error"), default="warn",
                      help="what to do when the program reads a load's target in its delay "
                           "slot (error: for a core that interlocks loads)")

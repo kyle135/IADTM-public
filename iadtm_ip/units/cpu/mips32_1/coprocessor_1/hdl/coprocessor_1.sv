@@ -124,6 +124,17 @@
 //   9. [DONE] ROUND/TRUNC/CEIL/FLOOR.W.S, MOVF/MOVT/MOVZ/MOVN.S and Status.FR
 //      (cpu/fpu_integration, 2026-12-05). With FR = 1 MTHC1/MFHC1 use the high lane
 //      of FPR[fs]; with FR = 0 they use FPR[fs | 1], the odd register of the pair.
+//  10. [DONE] R3000A = 1: the R3010 FPA of the PlayStation-class R3000A (FEAT-051).
+//      FCR0 reads 0x0000_0300 and FCSR keeps only C, Cause, Enables, Flags and RM
+//      (mask 0x0083_FFFF). What IEEE leaves to a default result the R3010 hands to
+//      software as E (Unimplemented): a denormal operand, a tiny result (exact or
+//      not; U is never set), and an invalid operation (sNaN operand, inf - inf,
+//      0 x inf, 0/0, inf/inf, a NaN, inf or out-of-range CVT.W.S, or an ordered
+//      compare of a NaN) while Enable.V is clear. ABS.S and NEG.S write Cause (0,
+//      V or E) like the arithmetic; MOV.S changes nothing. cp1_fpa_int is the FPA
+//      interrupt line, Cause.E or an enabled Cause bit: the core delivers it on
+//      Int(3) = Cause.IP5, the R3081's default, and an op that raises it traps at
+//      that op when Status.IEc and IM5 are set.
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
@@ -132,7 +143,8 @@ module coprocessor_1
     // Parameters                            // Description(s)
     //---------------------------------------//------------------------------------------
     parameter integer D = 32,                // Data path width in bits
-    parameter integer O = 5                  // FPR address width (log2 of FPR_COUNT)
+    parameter integer O = 5,                 // FPR address width (log2 of FPR_COUNT)
+    parameter bit     R3000A = 1'b0          // 1: R3010 FPA behaviour (roadmap item 10)
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s)
     //---------------------------------------//------------------------------------------
@@ -173,6 +185,8 @@ module coprocessor_1
     input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
     output wire [7:0]    cp1_fcc,            // FCC[7:0] consumed by BC1T/BC1F branch decode
     output wire          cp1_fp_except,      // Enabled FP exception or E → CP0.Cause.FPE
+    output wire          cp1_fpa_int,        // R3000A: FPA interrupt line (Cause.E or an
+                                             // enabled Cause bit); 0 otherwise
     //---------------------------------------//------------------------------------------
     // Mode                                  // Description(s)
     //---------------------------------------//------------------------------------------
@@ -203,6 +217,11 @@ module coprocessor_1
     localparam logic [3:0] FP_RND_WS = 4'hC;  // ROUND/TRUNC/CEIL/FLOOR.W.S: CVT.W.S in RM = funct[1:0]
     localparam logic [3:0] FP_MOVC   = 4'hD;  // MOVF/MOVT.S (funct[1:0] = 1), MOVZ.S (2), MOVN.S (3)
 
+    //   R3000A = 1 (R3010 FPA): FCR0 (Imp = 3, Rev = 0) and the FCSR bits it implements
+    //   (C 23, Cause 17:12, Enables 11:7, Flags 6:2, RM 1:0).
+    localparam logic [31:0] R3010_FCR0      = 32'h0000_0300;
+    localparam logic [31:0] R3010_FCSR_MASK = 32'h0083_FFFF;
+
     //-----------------------------------------------------------------------------------
     // Internal Storage
     //-----------------------------------------------------------------------------------
@@ -220,6 +239,13 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     wire [D-1:0] fpr_a_dat = fpr[cp1_fp_fs];  // FPR[fs] — first  source operand
     wire [D-1:0] fpr_b_dat = fpr[cp1_fp_ft];  // FPR[ft] — second source operand
+
+    //   Operand classes. NaNs are legacy MIPS (FIR.Has2008 = 0): fraction bit 22 set
+    //   marks a signalling NaN. A denormal operand is Unimplemented (E) on the R3010.
+    wire fp_snan_a  = (fpr_a_dat[30:23] == 8'hFF) && fpr_a_dat[22];
+    wire fp_snan_b  = (fpr_b_dat[30:23] == 8'hFF) && fpr_b_dat[22];
+    wire fp_dnorm_a = (fpr_a_dat[30:23] == 8'h00) && (fpr_a_dat[22:0] != '0);
+    wire fp_dnorm_b = (fpr_b_dat[30:23] == 8'h00) && (fpr_b_dat[22:0] != '0);
 
     //   Status.FR (cpu/fpu_integration): with FR = 1 the 32 FPRs are 64 bits wide and
     //   MTHC1/MFHC1 move the high lane of FPR[fs] (fpr_hi). With FR = 0 a 64-bit value
@@ -268,7 +294,21 @@ module coprocessor_1
             default: fp_movc_true = 1'b0;
         endcase
     end : fp_movc_eval
-    wire fp_unary_wr = fp_is_unary && ((cp1_fp_op != FP_MOVC) || fp_movc_true);
+
+    //   R3010 (R3000A = 1): ops that read fs as a single (ADD..C.cond, ABS, NEG,
+    //   CVT.W.S) and ft (ADD..C.cond) raise E for a denormal there. ABS.S and NEG.S
+    //   also raise E for a signalling NaN with Enable.V clear, or trap V with it set;
+    //   either way FPR[fd] keeps its value.
+    wire fcsr_en_v     = fcsr[CP1_FCSR_ENABLE_LSB + CP1_EXC_V];
+    wire fp_reads_a    = (cp1_fp_op <= FP_CMP) || (cp1_fp_op == FP_ABS) ||
+                         (cp1_fp_op == FP_NEG) || (cp1_fp_op == FP_CVT_WS);
+    wire fp_reads_b    = (cp1_fp_op <= FP_CMP);
+    wire r3k_dnorm     = R3000A && ((fp_reads_a && fp_dnorm_a) || (fp_reads_b && fp_dnorm_b));
+    wire r3k_sign_op   = R3000A && cp1_fp_en && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
+    wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || (fp_snan_a && !fcsr_en_v));
+    wire r3k_sign_v    = r3k_sign_op && !r3k_dnorm && fp_snan_a && fcsr_en_v;
+    wire r3k_sign_trap = r3k_sign_e || r3k_sign_v;
+    wire fp_unary_wr = fp_is_unary && ((cp1_fp_op != FP_MOVC) || fp_movc_true) && !r3k_sign_trap;
     wire fp_is_unimp = cp1_fp_en && (cp1_fp_op == FP_UNIMP);
 
     //-----------------------------------------------------------------------------------
@@ -425,11 +465,12 @@ module coprocessor_1
     //   which raises Invalid in every compare. A compare writes Cause (V or nothing)
     //   and ORs V into Flags; with Enable.V set it traps instead and FCC is unchanged.
     //-----------------------------------------------------------------------------------
+    //   R3000A: a denormal operand, or Invalid with Enable.V clear, is E instead:
+    //   Cause = E, FCC (C) and Flags unchanged.
     logic fp_cond_true;
-    wire  fp_snan_a   = (fpr_a_dat[30:23] == 8'hFF) && fpr_a_dat[22];
-    wire  fp_snan_b   = (fpr_b_dat[30:23] == 8'hFF) && fpr_b_dat[22];
     wire  fp_cmp_inv  = fp_snan_a | fp_snan_b | (cp1_fp_cond[3] & fp_unordered);
-    wire  fp_cmp_trap = fp_is_cmp && fp_cmp_inv && fcsr[CP1_FCSR_ENABLE_LSB + CP1_EXC_V];
+    wire  r3k_cmp_e   = R3000A && fp_is_cmp && (r3k_dnorm || (fp_cmp_inv && !fcsr_en_v));
+    wire  fp_cmp_trap = fp_is_cmp && fp_cmp_inv && fcsr_en_v && !r3k_cmp_e;
 
     always_comb begin : fp_cond_eval
         case (cp1_fp_cond)
@@ -497,8 +538,16 @@ module coprocessor_1
     //   {V, Z, O, U, I} lines up with Cause[4:0]). The trap is taken on its last EX
     //   cycle (fp_done), when the multicycle result and flags have settled; Cause is
     //   written and FPR[fd] and Flags are left unchanged.
-    wire fp_trap = fp_done &&
-        |(fp_cause_vec[CP1_EXC_V:CP1_EXC_I] & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]);
+    //   R3000A: E instead for a denormal operand, for Invalid with Enable.V clear,
+    //   and for a tiny result. The floating_point unit's underflow is tiny before
+    //   rounding and inexact; an exact tiny result is a denormal, so that is E too.
+    //   Cause = E only; FPR[fd] and Flags unchanged, and the op always traps.
+    wire r3k_tiny    = fp_tree_op && (fp_underflow ||
+                       ((fp_result[30:23] == 8'h00) && (fp_result[22:0] != '0)));
+    wire r3k_arith_e = R3000A && (r3k_dnorm ||
+                       (fp_cause_vec[CP1_EXC_V] ? !fcsr_en_v : r3k_tiny));
+    wire fp_trap = fp_done && (r3k_arith_e ||
+        |(fp_cause_vec[CP1_EXC_V:CP1_EXC_I] & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]));
 
 `ifdef XILINX_ISE
     //-----------------------------------------------------------------------------------
@@ -586,17 +635,23 @@ module coprocessor_1
 
             // ── FCSR updates — priority chain ──────────────────────────────────
             if (cp1_ctrl_we && (cp1_ctrl_addr == CP1_CTRL_FCSR)) begin
-                // CTC1: software full-write (highest priority)
-                fcsr <= cp1_ctrl_wdata;
+                // CTC1: software full-write (highest priority); the R3010 keeps only
+                // C, Cause, Enables, Flags and RM
+                fcsr <= R3000A ? (cp1_ctrl_wdata & R3010_FCSR_MASK) : cp1_ctrl_wdata;
             end else if (fp_done) begin
                 // FP arithmetic (incl. SQRT and the conversions): update Cause, and the
                 // Flags unless the op traps
-                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= fp_cause_vec;
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= r3k_arith_e ? 6'b10_0000
+                                                                           : fp_cause_vec;
                 if (!fp_trap)
                     fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
                         fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | fp_cause_vec[4:0];
-            end else if (fp_is_unimp) begin
-                // Unimplemented operation: Cause = E only (E has no Enable or Flag bit)
+            end else if (r3k_sign_op) begin
+                // R3000A ABS.S/NEG.S: Cause = E, V (trapped) or nothing; no Flags
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= {r3k_sign_e, r3k_sign_v, 4'b0000};
+            end else if (fp_is_unimp || r3k_cmp_e) begin
+                // Unimplemented operation, or an R3000A compare the R3010 leaves to
+                // software: Cause = E only (E has no Enable or Flag bit)
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= 6'b10_0000;
             end else if (fp_is_cmp) begin
                 // C.cond.S: Cause = V or nothing; unless that traps, V into Flags and
@@ -634,7 +689,15 @@ module coprocessor_1
     //   so each cause met the enable of the next lower exception, and it fired on the
     //   op's first EX cycle, before the multicycle flags had settled.)
     //-----------------------------------------------------------------------------------
-    assign cp1_fp_except = fp_trap || fp_is_unimp || fp_cmp_trap;
+    assign cp1_fp_except = fp_trap || fp_is_unimp || fp_cmp_trap || r3k_cmp_e || r3k_sign_trap;
+
+    //   R3000A: the FPA interrupt line, from FCSR as it stands: Cause.E, or a Cause bit
+    //   whose Enable is set. It stays up until software rewrites FCSR (CTC1) or a later
+    //   op clears Cause, so an op that raised it while interrupts were off is taken as
+    //   an interrupt once they are on.
+    assign cp1_fpa_int = R3000A && (fcsr[CP1_FCSR_CAUSE_MSB] ||
+        |(fcsr[CP1_FCSR_CAUSE_LSB + CP1_EXC_V:CP1_FCSR_CAUSE_LSB]
+          & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]));
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — FPR Read (MFC1)
@@ -659,7 +722,7 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     always_comb begin : ctrl_reg_read
         case (cp1_ctrl_addr)
-            CP1_CTRL_FIR:  cp1_ctrl_rdata = CP1_FIR_VALUE;
+            CP1_CTRL_FIR:  cp1_ctrl_rdata = R3000A ? R3010_FCR0 : CP1_FIR_VALUE;
             CP1_CTRL_FCSR: cp1_ctrl_rdata = fcsr;
             default:       cp1_ctrl_rdata = '0;
         endcase
