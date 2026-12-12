@@ -108,8 +108,9 @@ module z80_bus_interface
                 // Decode: the opcode fetch's T3, the refresh strobe, with the refresh address
                 // {I, R} on the bus. R has already counted this M1 (at T2), so the refresh
                 // shows the value before that increment, as on a Z80. S_INT_RFSH is the
-                // interrupt acknowledge's T3-T4.
-                S_DECODE, S_INT_RFSH: begin
+                // interrupt acknowledge's (or NMI fetch's) T3-T4, S_RFSH a prefix M1's. T4 of an
+                // M1 that ends in S_DECODE repeats the T3 outputs (z80.sv).
+                S_DECODE, S_INT_RFSH, S_RFSH: begin
                     o_adr    = {i_i, i_r[7], i_r[6:0] - 7'd1};
                     o_mreq_n = 1'b0;
                     o_rfsh_n = 1'b0;

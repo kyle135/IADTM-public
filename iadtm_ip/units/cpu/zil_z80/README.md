@@ -113,7 +113,9 @@ and `SLL` forms that ZEXDOC exercises, the `DD CB` register-copy forms, and flag
 and 3 as ZEXALL checks them, and the MEMPTR register that `BIT n,(HL)` shows, for every
 instruction that sets it. IM 0 runs any instruction the device puts on the bus, prefixed
 ones included (see [§7.4](#74-notes); how a Z80 reads a prefix's opcode byte there is
-assumed, not measured). The software-visible
+assumed, not measured). Bus timing follows the Z80 CPU User Manual T-state by T-state:
+every instruction has its total, and every bus cycle starts on the T-state a Z80 starts it on
+(see [Instruction T-State Totals](#instruction-t-state-totals)). The software-visible
 state, ISA coverage, and external interface are detailed in [§2](#2-programmers-model),
 [§7](#7-instruction-set-coverage), and [§6](#6-external-interface) respectively.
 
@@ -124,11 +126,13 @@ The core is verified by the instruction-set bench (`hvl/z80_isa_tb.sv`), the dir
 testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`) and
 a bare-metal C software-image regression, all run under Verilator.
 
-**Last verification result (2026-12-10, Verilator 5.052):** ZEXALL PASS (all 67 groups, flag bits 5 and 3
-included, one group per image); ZEXDOC PASS (all 67 groups); `isa_check` PASS (297 of 297 cases at CE_DIV 1
+**Last verification result (2026-12-12, Verilator 5.052):** `isa_check` PASS (297 of 297 cases at CE_DIV 1
 and 6, with no wait states and with up to 6 random wait states a bus cycle); `tstate_check` PASS (110 of 110
-at CE_DIV 1 and 6); `z80_tb` PASS (21 of 21, 2026-12-06); `sw_regression` PASS (4 of 4, SDCC 4.6.0);
-`verilator_all` in `consoles/sms`, `md` and `ng` PASS.
+at CE_DIV 1 and 6, each bus cycle's start T-state and each refresh checked); `z80_tb` PASS (21 of 21);
+`md_tb` and `md_gate3_tb` in `consoles/md` PASS. Before rev 1.12's bus-cycle placement: ZEXALL PASS (all 67
+groups, flag bits 5 and 3 included, one group per image, 2026-12-10); ZEXDOC PASS (all 67 groups);
+`sw_regression` PASS (4 of 4, SDCC 4.6.0) and `verilator_all` in `consoles/sms` and `ng` PASS (not rerun:
+SDCC is not on this host).
 
 ---
 
@@ -215,8 +219,8 @@ such as fetch, operand fetch, execute, and memory access. Each FSM state encompa
 multiple T-states (clock cycles), with per-state timing rules for M1 (instruction fetch),
 memory/stack access, I/O access, and internal operations. Each state has its Z80 length: M1 fetch cycles are 4 T-states; memory/stack cycles are 3 T-states;
 I/O cycles are 4 T-states. WAIT insertion at T2 prolongs memory/I/O access. The refresh cycle
-(RFSH strobe) is issued in T3 of every opcode fetch (the decode state) and in T3-T4 of an
-interrupt acknowledge, with `{I, R}` on the address bus. Every instruction takes its Z80 User Manual (UM0080) T-state total from M1 to M1: a timing governor pads one that finishes early (see [Instruction T-State Totals](#instruction-t-state-totals)); `make tstate_check` measures 105 instructions and interrupt responses. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
+(RFSH strobe) is issued in T3-T4 of every M1 (opcode and prefix fetches, interrupt
+acknowledges and the NMI's fetch), with `{I, R}` on the address bus. Every instruction takes its Z80 User Manual (UM0080) T-state total from M1 to M1, and each of its bus cycles starts on the T-state a Z80 starts it on: a timing governor holds a bus cycle back while the Z80 would still be running internal T-states (see [Instruction T-State Totals](#instruction-t-state-totals)); `make tstate_check` measures 110 instructions and interrupt responses bus cycle by bus cycle. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
 increment gating are synchronized to T-state timing. Details are in [§3.3](#33-t-state-bus-timing).
 
 The principal datapath blocks are:
@@ -259,21 +263,22 @@ are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter 
 
 | FSM State | Machine Cycle Type | T-States | M1 | MREQ | IORQ | RD | WR | RFSH | Notes |
 |-----------|-------------------|----------|----|----|------|----|----|------|-------|
-| S_FETCH, S_PREFIX | Instruction fetch (M1), T1–T2 | 2 (T1–T2) | T1–T2 | T2 | — | T2 | — | — | The opcode is read in T2. The fetch's T3 is `S_DECODE` and its T4 is the first execute state; a prefix fetch ends in T2 and the next fetch starts. |
-| S_DECODE | Fetch T3 (refresh) | 1 | — | T3 | — | — | — | T3 | Address bus shows `{I, R}` |
-| S_OP_FETCH1, S_OP_FETCH2 | Operand fetch (M2/M3) | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows i_pc |
+| S_FETCH, S_PREFIX | Instruction fetch (M1), T1–T2 | 2 (T1–T2) | T1–T2 | T2 | — | T2 | — | — | The opcode is read in T2. The fetch's T3 is `S_DECODE` and its T4 the state after it, which repeats T3's outputs; a prefix byte's T3–T4 is `S_RFSH`. |
+| S_DECODE | Fetch T3 (refresh) | 1 | — | T3 | — | — | — | T3 | Address bus shows `{I, R}`. After the final opcode byte of `DD CB d op`, a memory read, it drives no strobe. |
+| S_RFSH | Prefix fetch T3–T4 | 2 | — | T3–T4 | — | — | — | T3–T4 | Refresh with `{I, R}`, then the next opcode byte's M1 (`S_PREFIX`) or the `DD CB` displacement (`S_IDX_D`) |
+| S_OP_FETCH1, S_OP_FETCH2 | Operand fetch (M2/M3) | 3 (T1–T3); 2 (T1–T2) when `S_EXEC` follows | — | T2–T3 | — | T2–T3 | — | — | Address bus shows i_pc. When `S_EXEC` follows, the byte is read in T2 (as an opcode is) and `S_EXEC` is T3, repeating T2's outputs. |
 | S_IDX_D, S_IDX_OP | `DD CB`/`FD CB` displacement and final opcode | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Read as memory reads, not M1 cycles |
 | S_INT_ACK | Maskable interrupt acknowledge, after the fetch's T1 | 3 (T2, TW, TW) | T2–TW | — | TW–TW | — | — | — | Two automatic wait states, IORQ low in both; the device drives its vector, read as the second ends, and `/WAIT` extends the second. With the fetch's T1 and the T3–T4 that follow, 6 T-states, as on a Z80. |
-| S_INT_RFSH | Interrupt acknowledge T3–T4 | 2 | — | T3–T4 | — | — | — | T3–T4 | Refresh with `{I, R}`; IM 1 and IM 2 then push the PC, and IM 0 with a prefix byte goes on to `S_PREFIX`. IM 0 with an unprefixed instruction goes to `S_DECODE` instead, as a fetch does. |
+| S_INT_RFSH | Interrupt acknowledge or NMI fetch T3–T4 | 2 | — | T3–T4 | — | — | — | T3–T4 | Refresh with `{I, R}`; IM 1, IM 2 and NMI then push the PC, and IM 0 with a prefix byte goes on to `S_PREFIX`. IM 0 with an unprefixed instruction goes to `S_DECODE` instead, as a fetch does. |
 | S_MEM_RD | Memory read | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows memory address (HL, IX+d, IY+d, nn); data latched at T3 |
-| S_MEM_WR | Memory write | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows memory address; data driven T2–T3 |
+| S_MEM_WR | Memory write | 3 (T1–T3); 2 for `INI`/`IND`/`INIR`/`INDR` | — | T2–T3 | — | — | T2–T3 | — | Address bus shows memory address; data driven T2–T3. For the block inputs `S_LDI_WB` is T3. |
 | S_STACK_RD1, S_STACK_RD2 | Stack pop | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows SP; data latched at T3 |
 | S_STACK_WR1, S_STACK_WR2 | Stack push | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows SP; data driven T2–T3 |
 | S_IO_RD | I/O read | 4 (T1–T4) | — | — | T2–T4 | T2–T4 | — | — | Address bus shows port address (BC); data latched at T4 |
-| S_IO_WR | I/O write | 4 (T1–T4) | — | — | T2–T4 | — | T2–T4 | — | Address bus shows port address (BC); data driven T2–T4 |
-| S_EXEC | Internal operations | 1 (atomic) | — | — | — | — | — | — | No bus transaction |
-| S_LDI_WB | Block-move cleanup | 1 (atomic) | — | — | — | — | — | — | No bus transaction |
-| S_PAD | Timing governor | 1 each | — | — | — | — | — | — | Internal T-states that bring the instruction up to its UM0080 total |
+| S_IO_WR | I/O write | 4 (T1–T4); 3 for `OUTI`/`OUTD`/`OTIR`/`OTDR` | — | — | T2–T4 | — | T2–T4 | — | Address bus shows port address (BC); data driven T2–T4. For the block outputs `S_LDI_WB` is T4. |
+| S_EXEC | Internal operations | 1 (atomic) | — | — | — | — | — | — | No bus transaction of its own: T4 of the M1 before it, or the last T-state of the operand read before it |
+| S_LDI_WB | Block-move cleanup | 1 (atomic) | — | — | — | — | — | — | No bus transaction of its own: the last T-state of a block input's memory write or a block output's port write |
+| S_PAD | Timing governor | 1 each | — | — | — | — | — | — | Internal T-states: a Z80's, before the next bus cycle or the next fetch. The first after `S_DECODE` is the M1's T4 (refresh). |
 
 #### Instruction T-State Totals
 
@@ -290,13 +295,36 @@ fetch they replace: NMI 11, IM 1 13, IM 2 19, and in IM 0 the instruction's own 
 2 (the acknowledge's M1 is 6 T-states, not 4), so 13 for an `RST` and 19 for `CALL nn`. Each extra
 `DD`/`FD` prefix in a chain counts as a 4-T-state instruction. `HALT` is not padded.
 
-Totals are exact; the placement of bus cycles inside an instruction is not. Padding comes
-at the end, so, for example, a taken `JR e` reads its displacement in T5–T7 and then waits
-5 T-states, where a Z80 reads it and then computes for 5. Software that counts T-states
-between instructions, as the Neo Geo's and Sega's sound drivers do, sees Z80 timing.
-`hvl/z80_tstate_tb.sv` (`make tstate_check`) checks 105 instructions, the interrupt
-responses and five prefixed IM 0 instructions from M1 to M1, and `z80_isa_tb` flags any instruction whose datapath runs past
-its total (the governor can only lengthen one).
+**Bus-cycle placement (rev 1.12).** A Z80 runs its internal T-states at fixed points: the
+M1 of `PUSH`, `RST`, `RET cc` and `DJNZ` is 5 T-states, `CALL nn` waits 1 T-state after its
+high operand byte, `INC (HL)` 1 between its read and write, `LD A,(IX+d)` 5 after the
+displacement, `DD CB d op` 2 after the opcode byte and 1 after the operand read. The UM0080
+breakdown lists them with the machine cycle before them: `PUSH` is 5, 3, 3 and
+`LD A,(IX+d)` 4, 4, 3, 5, 3. The governor places each bus cycle the same way. `r_cs_q` holds
+the T-state the current bus cycle started on, `r_base_q` its length on the bus (an M1 4, a
+memory cycle 3, an I/O cycle 4, an interrupt acknowledge 6), and `r_k_q` its number in the
+instruction. `f_ext` gives the internal T-states a Z80 runs after bus cycle k (taken at
+`S_DECODE`, from the same prefix and opcode as `f_t_insn`; an NMI's M1 and an IM 1/IM 2
+acknowledge add 1). A bus cycle that would start before `r_cs_q + r_base_q + ext` goes
+through `S_PAD` first and then on (`r_resume_q`). Internal T-states after the last bus cycle
+(`INC rr`, `ADD HL,rr`, a taken `JR`, a repeat) are the `S_PAD` before the next fetch, as
+before.
+
+The datapath's own extra states would make some instructions late once every M1 has its
+T4: `S_EXEC` after an operand read (`LD A,n`, `LD BC,nn`, `JP nn`, `IN A,(n)`) and
+`S_LDI_WB` after the write of `INI` or `OUTI`. Those bus cycles end a T-state early and
+the state after them repeats their last T-state's bus outputs (`r_tail_q` in `z80.sv`), so
+the read, the write or the M1's refresh lasts as long as on a Z80. An operand read
+followed by `S_EXEC` therefore takes its byte in T2, as an opcode fetch does: a memory
+must have the byte by then or hold `/WAIT` low.
+
+The address bus during internal T-states is the PC here; a Z80 shows other addresses (often
+the last one it used), which matters only to hardware that decodes the address without
+`MREQ` or `IORQ`, such as ZX Spectrum memory contention. `hvl/z80_tstate_tb.sv`
+(`make tstate_check`) checks 110 cases: each instruction's total and the T-state each of
+its bus cycles starts on, written as the UM0080 breakdown, plus the interrupt responses and
+five prefixed IM 0 instructions; every refresh must last two T-states. `z80_isa_tb` flags
+any instruction whose datapath runs past its total (the governor can only lengthen one).
 
 #### WAIT Signal Insertion
 
@@ -336,26 +364,29 @@ refreshed. The strobe occurs in T3 of the fetch, the decode state, when the addr
 
 - **T1–T2 of M1:** Address bus = `i_pc`, `M1_N=0`, `MREQ_N=0` (T2), `RD_N=0` (T2) → opcode fetch
 - **T3 of M1 (`S_DECODE`):** Address bus = `{I, R}`, `M1_N=1`, `MREQ_N=0`, `RFSH_N=0`. T4 is
-  the first execute state, with no strobe.
-- **T3–T4 of an interrupt acknowledge (`S_INT_RFSH`):** the same refresh, for both T-states.
+  the state after it (`S_EXEC` or `S_PAD`), which repeats T3's outputs.
+- **T3–T4 of a prefix M1 (`S_RFSH`), of an interrupt acknowledge and of the NMI's fetch
+  (`S_INT_RFSH`):** the same refresh, for both T-states.
 
 The R-register increments at the end of every M1 (and prefix) cycle. The increment is gated
 to the last T-state of S_FETCH/S_PREFIX, so R does not increment during operand fetch,
 memory access, or internal-operation states.
 
 R has already counted the M1 (at T2) when the refresh runs, so the bus shows R minus one
-in bits 6:0, the value a Z80 shows before its increment. **Simplification:** a prefix byte's
-fetch ends in T2 and the next fetch starts at once, so a prefix M1 has no refresh cycle (R
-still counts it); the instruction's total is unchanged. `make tstate_check` checks every
-refresh address against a count of M1 cycles.
+in bits 6:0, the value a Z80 shows before its increment. Before rev 1.12 a prefix byte's
+fetch ended in T2 with no refresh, and every other refresh lasted one T-state. `make
+tstate_check` checks every refresh address against a count of M1 cycles, and that it lasts
+two T-states.
 
 #### Interrupt Interception and Timing
 
-During S_FETCH at T1, if an interrupt (INT or NMI) is pending, the state machine is
-rerouted to S_STACK_WR1 (NMI: save PC to stack, then jump to `$0066`) or S_INT_ACK
-(INT) instead of proceeding to S_DECODE. This prevents MREQ and RD from being asserted;
-the opcode fetch is abandoned before it reaches the bus and the interrupt is entered
-immediately. T1 is the only place a fetch takes an interrupt (`w_irq_window` in
+During S_FETCH at T1, if INT is pending, the state machine is rerouted to S_INT_ACK
+instead of proceeding to S_DECODE. This prevents MREQ and RD from being asserted;
+the opcode fetch becomes the acknowledge. An NMI seen at T1 (`r_nmi_take_q`) lets the fetch
+complete as the NMI's M1, as on a Z80: the byte is read and ignored, the PC is not
+advanced, R counts it, `S_INT_RFSH` refreshes, and after one more T-state (the M1 is 5)
+the PC is pushed and `$0066` fetched, 11 T-states in all. Before rev 1.12 the NMI took the
+fetch at T1 with no read or refresh. T1 is the only place a fetch takes an interrupt (`w_irq_window` in
 `z80.sv`): a request that arrives in T2-T4 waits for the next instruction's T1, so a
 fetch on the bus always completes. Before 2026-12-06 such a request forced the fetch's
 last T-state and cut it short even while a device held WAIT low; with no wait states
@@ -413,7 +444,7 @@ sw/
 | `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`, the shadow set `AF' BC' DE' HL'`, `IX`/`IY`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Complete** |
 | `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Complete** |
 | `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Complete** |
-| `hvl/z80_tstate_tb.sv`           | `z80_tstate_tb`           | T-state totals of 105 instructions, the four interrupt responses and five prefixed instructions run in IM 0 (their total + 2), M1 to M1, against UM0080, at CE_DIV 1 and 6 (`make tstate_check`). | Passing |
+| `hvl/z80_tstate_tb.sv`           | `z80_tstate_tb`           | T-state totals and bus-cycle start T-states of 101 instructions, the four interrupt responses and five prefixed instructions run in IM 0 (their total + 2), against the UM0080 machine-cycle breakdown, and every refresh's address and length, at CE_DIV 1 and 6 (`make tstate_check`). | Passing |
 | `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 297 cases (with NMIs and IM 1 interrupts at random bus phases, and IM 0 running instructions from the bus, and MEMPTR after each instruction that sets it), at CE_DIV 1 and 6, each with no wait states and with 0-6 random wait states a bus cycle from a slow memory (`make isa_check`). | Passing |
 | `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | ZEXDOC PASS, 67 of 67 (2026-11-08) |
 
@@ -516,7 +547,7 @@ This section separates:
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
 Validation run summary (2026-11-08, Verilator 5.052):
-- `make tstate_check`: **PASS**, 110 of 110 at CE_DIV 1 and 6 (2026-12-11). With the governor disabled, 81 fail.
+- `make tstate_check`: **PASS**, 110 of 110 at CE_DIV 1 and 6 (2026-12-12), each bus cycle's start T-state included. With the governor disabled, 81 fail on their totals; on rev 1.11 (totals only), 90 fail on bus-cycle placement.
 - `make isa_check`: **PASS**, 297 of 297 cases (2026-12-11) in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6, with
   no wait states and with `WAIT_MAX` = 6 (2026-12-06): each bus cycle, opcode fetches and
   interrupt acknowledges included, holds `/WAIT` low for 0-6 enabled clocks from its start,
@@ -913,7 +944,7 @@ Tracked in [`ISSUES.md`](../../../../ISSUES.md) as `FEAT-052`.
 
 | Item | Status |
 |------|--------|
-| Bus-cycle placement inside an instruction | Totals are exact (UM0080), but the Z80's internal T-states come at the end of the instruction here, and a prefix M1 has no refresh cycle. |
+| None | `FEAT-052`'s items are closed (rev 1.12). |
 
 
 References:
@@ -972,6 +1003,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.12 | 2026-12-12 | _pending_ | **`FEAT-052` closed: bus cycles start where a Z80 starts them.** The governor placed internal T-states only at the end of an instruction; now `f_ext` gives a Z80's internal T-states after each bus cycle (`PUSH`'s 5-T M1, 1 after `CALL`'s high byte, 5 after an `(IX+d)` displacement ...), and `S_PAD` holds each bus cycle back to its start (`r_cs_q`, `r_base_q`, `r_k_q`, `r_resume_q`). Every M1 has its T4: a prefix byte refreshes in the new `S_RFSH`, and the state after `S_DECODE` repeats the refresh. An operand read followed by `S_EXEC` takes its byte in T2 and `S_EXEC` is its T3; the memory write of `INI`/`IND` and the port write of `OUTI`/`OUTD` end a T-state early and `S_LDI_WB` is their last (`r_tail_q` repeats the bus outputs). The NMI's M1 is now a full fetch with a refresh (5 T-states), not 1. `S_DECODE` after `DD CB d op`'s opcode read no longer drives a refresh. `z80_tstate_tb` checks every case's bus-cycle start T-states against the UM0080 breakdown ("4,3,5,3") and that every refresh is two T-states; on rev 1.11, 90 of its 110 cases fail on placement and 269 of 276 refreshes last one T-state. `tstate_check` 110 of 110 at CE_DIV 1 and 6, `isa_check` 297 of 297 in four configurations, `z80_tb` 21 of 21, `md_gate3_tb` and `md_tb` pass; ZEXALL, `sw_regression`, `sms` and `ng` not run (no SDCC on this host). | `FEAT-052` |
 | 1.11 | 2026-12-11 | `79ddf0f4` | **`FEAT-052` part: IM 0 runs prefixed instructions.** A `CB`, `DD`, `ED` or `FD` on the bus in IM 0 was taken as `RST 38h`. Now the acknowledge sets `r_prefix_q` and `r_im0_q`, refreshes in `S_INT_RFSH`, and goes to `S_PREFIX`: the next opcode byte comes in a normal M1 cycle, and any displacement and operands in memory reads, all with the PC held at the interrupted address, which the device answers. The M1 cycle for that byte is an assumption (the Z80 User Manual says only "a normal memory read sequence"). `X_INT_IM0` no longer pushes the PC. `z80_isa_tb` replaces its `RST 38h` case with five (`ED 44`, `CB 07`, `DD 21 nn`, `DD CB d C6`, `ED 4B nn`; 297 cases), and its IM 0 device now answers M1 reads and is disarmed at reset (a case could be answered by the last case's device). `z80_tstate_tb` gains the same five, at their total + 2: 110 of 110 at CE_DIV 1 and 6, refresh addresses included. All ten fail on rev 1.10. `isa_check` in four configurations, `z80_tb`, `md_gate3_tb` and `md_tb` pass; `sw_regression`, `sms` and `ng` not run (no SDCC on this host). | `FEAT-052` (part) |
 | 1.10 | 2026-12-11 | `c4d7abd0` | **`FEAT-052` part: MEMPTR for every instruction that sets it.** Following `memptr_eng.txt` (boo_boo, Vladimir Kladov): returns, `RST` and interrupts (IM 0 with a prefix, IM 1, IM 2, NMI) set it to the address they jump to; `EX (SP),HL/IX/IY` to the value from the stack; `LD A,(BC)/(DE)` to rr + 1 and `LD (BC)/(DE),A` to `{A, rr + 1}` low byte; I/O to the port address + 1 (`IND`, `OUTD`: − 1; `OUT (n),A`: `{A, n + 1}`), taken from the bus, where `INI` drives BC before B counts down and `OUTI` after; `CPI`/`CPD` to MEMPTR ± 1; a repeating `LDIR`/`LDDR`/`CPIR`/`CPDR` to the instruction's address + 1. `z80_isa_tb` reads MEMPTR (`dut.r_wz_q`) after 38 programs and through `BIT 0,(HL)`'s flag bits 5 and 3 in one more: 294 cases; 35 of the new ones fail on rev 1.9 (the other 4 check that MEMPTR is left alone). `isa_check` 294 of 294 in four configurations, `tstate_check` 105 of 105 at CE_DIV 1 and 6, `z80_tb` 21 of 21, and `md_gate3_tb` and `md_tb` in `consoles/md` pass (Verilator 5.052). `sw_regression` and the `sms` and `ng` benches were not run: SDCC is not installed on this host. | `FEAT-052` (part) |
 | 1.9 | 2026-12-10 | `19c2b5b8` | ZEXALL passes, 67 of 67 groups. | |

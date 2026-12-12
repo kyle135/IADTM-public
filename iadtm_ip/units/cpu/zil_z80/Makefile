@@ -35,7 +35,7 @@ help:
 	@echo "  verilator_compile_for_simulation - Compile z80_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                    - Compile + run z80_tb with Verilator (shared tools.mk recipe)"
 	@echo "  isa_check                        - Run z80_isa_tb at CE_DIV 1 and 6 (documented instruction families)"
-	@echo "  tstate_check                     - Check 110 instruction T-state totals against UM0080 at CE_DIV 1 and 6"
+	@echo "  tstate_check                     - Check 110 cases' T-state totals and bus-cycle starts against UM0080 at CE_DIV 1 and 6"
 	@echo "  zex_check ZEX_IMAGE=<path>       - Run a CP/M instruction exerciser such as ZEXDOC (slow)"
 	@echo "  sw_ci_gate                       - Run fast software-image CI gate (3 workloads)"
 	@echo "  sw_regression                    - Run the software-image regression (4 workloads)"

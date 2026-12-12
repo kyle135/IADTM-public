@@ -70,7 +70,6 @@ module z80
     // the Z80's internal cycles. r_tcnt_q counts the T-states of the current instruction
     // (wait states excluded); when it ends early, S_PAD holds the next fetch back until the
     // instruction has taken its UM0080 total, so every instruction is exact from M1 to M1.
-    // Where the bus cycles sit inside the instruction can still differ from a Z80.
     logic         r_im0_q;                      // IM 0: running the instruction the device put on the bus
     logic         r_im0_next;
     logic [5:0]   r_tcnt_q;                     // T-states so far in this instruction
@@ -81,6 +80,103 @@ module z80
     logic         w_block_repeat;               // Block instruction repeats (PC -= 2)
     logic [5:0]   w_tgt;                        // Total for the instruction now running
     logic [2:0]   w_tgt_extra;                  // T-states added when taken or repeating
+
+    // Bus-cycle placement. A Z80 runs an instruction's internal T-states at fixed points
+    // between its bus cycles (PUSH: a 5-T M1; CALL: 1 T after the high operand byte;
+    // LD A,(IX+d): 5 T after the displacement). r_cs_q is the T-state the current bus cycle
+    // started on, r_base_q its length on the bus, r_k_q its number in the instruction (the
+    // first M1 is 0) and w_ext_k the internal T-states a Z80 runs after it. The next bus
+    // cycle waits in S_PAD until r_cs_q + r_base_q + w_ext_k, then goes on (r_resume_q).
+    // Internal T-states after the last bus cycle are the S_PAD before the next fetch.
+    z80_state_t   r_resume_q;                   // State after S_PAD or S_RFSH
+    z80_state_t   r_resume_next;
+    logic [5:0]   r_cs_q;                       // T-state the current bus cycle started on
+    logic [2:0]   r_base_q;                     // Its length on the bus: M1 4, read/write 3, I/O 4, acknowledge 6
+    logic [2:0]   r_k_q;                        // Its number in the instruction
+    logic [17:0]  r_ext_q;                      // Internal T-states after bus cycle k, at [3k +: 3]
+    logic [17:0]  w_ext_all;
+    logic [2:0]   w_ext_k;
+    logic [5:0]   w_cyc_end;                    // T-state the next bus cycle starts on
+    logic         w_bus_enter;                  // The next T-state starts a bus cycle (not the next fetch)
+    // Tail: a T-state that repeats the bus outputs of the one before it. An M1 ending in
+    // S_DECODE (its T3, the refresh) has its T4 so; an operand read followed by S_EXEC ends
+    // after T2 (the byte is taken there, as for an opcode) and S_EXEC is its T3; the memory
+    // write of INI/IND and the port write of OUTI/OUTD end a T-state early and S_LDI_WB is
+    // their last. The datapath's extra state then costs no time on the bus.
+    logic         w_op_to_exec;                 // Operand read followed by S_EXEC
+    logic         w_short;                      // This bus cycle ends a T-state early
+    logic         w_tail_next;
+    logic         r_tail_q;
+    logic [15:0]  r_tail_adr;
+    logic [7:0]   r_tail_dat;
+    logic [5:0]   r_tail_ctl;                   // {M1, MREQ, IORQ, RD, WR, RFSH}
+    logic         r_nmi_take_q;                 // NMI seen at T1 of this fetch: it is the NMI's M1
+    logic         w_nmi_take;
+
+    // Internal T-states after bus cycle k (packed at [3k +: 3]) where they come before a
+    // later bus cycle, counted from the opcode's M1 (k = 0). Internal T-states after the
+    // last bus cycle (INC rr, ADD HL,rr, JR, LDIR's repeat ...) are in the total instead.
+    function automatic logic [17:0] f_ext_main(input logic [7:0] op);
+        f_ext_main = '0;
+        case (op)
+            8'hC5, 8'hD5, 8'hE5, 8'hF5,                                     // PUSH: 5-T M1
+            8'hC7, 8'hCF, 8'hD7, 8'hDF, 8'hE7, 8'hEF, 8'hF7, 8'hFF,         // RST
+            8'hC0, 8'hC8, 8'hD0, 8'hD8, 8'hE0, 8'hE8, 8'hF0, 8'hF8,         // RET cc
+            8'h10:                                                          // DJNZ
+                f_ext_main[0 +: 3] = 3'd1;
+            8'h34, 8'h35:                                                   // INC/DEC (HL): read, 1, write
+                f_ext_main[3 +: 3] = 3'd1;
+            8'hCD, 8'hC4, 8'hCC, 8'hD4, 8'hDC, 8'hE4, 8'hEC, 8'hF4, 8'hFC,  // CALL: high byte, 1, push
+            8'hE3:                                                          // EX (SP),HL: (SP+1), 1, writes
+                f_ext_main[6 +: 3] = 3'd1;
+            default: ;
+        endcase
+    endfunction
+
+    // The same from the first M1 of a prefixed instruction (prefix and decode as f_t_insn)
+    function automatic logic [17:0] f_ext(input logic [7:0] pfx, input logic idx, input logic [7:0] op);
+        f_ext = '0;
+        if (pfx == 8'hCB) begin
+            if (idx) begin                                                  // DD CB d op: op, 2, (IX+d), 1, write
+                f_ext[9 +: 3]  = 3'd2;
+                f_ext[12 +: 3] = 3'd1;
+            end else if (op[2:0] == 3'd6)
+                f_ext[6 +: 3] = 3'd1;                                       // CB op (HL): read, 1, write
+        end else if (pfx == 8'hED)
+            case (op)
+                8'hA2, 8'hAA, 8'hB2, 8'hBA, 8'hA3, 8'hAB, 8'hB3, 8'hBB:     // INI ... OTDR: 5-T M1
+                    f_ext[3 +: 3] = 3'd1;
+                8'h67, 8'h6F:                                               // RRD, RLD: read, 4, write
+                    f_ext[6 +: 3] = 3'd4;
+                default: ;
+            endcase
+        else if ((pfx == 8'hDD) || (pfx == 8'hFD))
+            case (op)
+                8'h34, 8'h35: begin                                         // INC (IX+d): d, 5, read, 1, write
+                    f_ext[6 +: 3] = 3'd5;
+                    f_ext[9 +: 3] = 3'd1;
+                end
+                8'h36:                                                      // LD (IX+d),n: n, 2, write
+                    f_ext[9 +: 3] = 3'd2;
+                8'h46, 8'h4E, 8'h56, 8'h5E, 8'h66, 8'h6E, 8'h7E,
+                8'h70, 8'h71, 8'h72, 8'h73, 8'h74, 8'h75, 8'h77,
+                8'h86, 8'h8E, 8'h96, 8'h9E, 8'hA6, 8'hAE, 8'hB6, 8'hBE:     // (IX+d): d, 5, access
+                    f_ext[6 +: 3] = 3'd5;
+                default: f_ext = {f_ext_main(op)[14:0], 3'b0};              // One M1 later
+            endcase
+        else
+            f_ext = f_ext_main(op);
+    endfunction
+
+    // States a bus cycle starts in (S_FETCH is the next instruction; S_INT_ACK goes on
+    // from the fetch's T1)
+    function automatic logic f_is_bus(input z80_state_t st);
+        case (st)
+            S_PREFIX, S_IDX_D, S_IDX_OP, S_OP_FETCH1, S_OP_FETCH2, S_MEM_RD, S_MEM_WR,
+            S_STACK_WR1, S_STACK_WR2, S_STACK_RD1, S_STACK_RD2, S_IO_RD, S_IO_WR: f_is_bus = 1'b1;
+            default:                                                          f_is_bus = 1'b0;
+        endcase
+    endfunction
 
     // Main table (no prefix); conditional entries are the condition-false totals.
     function automatic logic [4:0] f_t_main(input logic [7:0] op);
@@ -315,25 +411,37 @@ module z80
         case (r_state_q)
             // The opcode fetch ends after T2: the decode and execute states that follow
             // are its T3 and T4 (refresh), so a simple instruction takes 4 T-states.
+            // An NMI lets the fetch run on (it is the NMI's M1); INT ends it at T1.
             S_FETCH:                        w_tstate_last = (r_tstate_q == 2'd1) |
-                                                            (w_irq_window & (w_nmi_request | w_int_request));
+                                                            (w_irq_window & w_int_request & !w_nmi_take);
             S_PREFIX:                       w_tstate_last = (r_tstate_q == 2'd1);
             // Interrupt acknowledge: T1 is the fetch's T1; T2 and two automatic wait states
             // (IORQ from the first), the vector read as the second ends. T3-T4 refresh follows.
             S_INT_ACK:                      w_tstate_last = (r_tstate_q == 2'd2);
-            S_INT_RFSH:                     w_tstate_last = (r_tstate_q == 2'd1);
+            S_INT_RFSH, S_RFSH:             w_tstate_last = (r_tstate_q == 2'd1);
             S_IDX_D, S_IDX_OP,
-            S_OP_FETCH1, S_OP_FETCH2,
-            S_MEM_RD,    S_MEM_WR,
+            S_MEM_RD,
             S_STACK_WR1, S_STACK_WR2,
             S_STACK_RD1, S_STACK_RD2:       w_tstate_last = (r_tstate_q == 2'd2);
-            S_IO_RD, S_IO_WR:               w_tstate_last = (r_tstate_q == 2'd3);
+            // Cycles with a tail (see w_short) end a T-state early
+            S_OP_FETCH1, S_OP_FETCH2:       w_tstate_last = (r_tstate_q == (w_op_to_exec ? 2'd1 : 2'd2));
+            S_MEM_WR:                       w_tstate_last = (r_tstate_q == (f_is_block_in(r_exec_q) ? 2'd1 : 2'd2));
+            S_IO_RD:                        w_tstate_last = (r_tstate_q == 2'd3);
+            S_IO_WR:                        w_tstate_last = (r_tstate_q == (f_is_block_out(r_exec_q) ? 2'd2 : 2'd3));
             default:                         w_tstate_last = 1'b1; // 1-cycle internal states
         endcase
     end
     // WAIT is sampled in T2, except in an interrupt acknowledge, where IORQ only falls in
     // the first automatic wait state: WAIT extends the second, which ends with the vector.
-    assign w_wait_tstate     = (r_state_q == S_INT_ACK) ? 2'd2 : 2'd1;
+    // A refresh does not sample WAIT (2'd3: a T-state it never reaches).
+    assign w_wait_tstate     = (r_state_q == S_INT_ACK) ? 2'd2 :
+                               ((r_state_q == S_RFSH) || (r_state_q == S_INT_RFSH)) ? 2'd3 : 2'd1;
+    assign w_short = (((r_state_q == S_OP_FETCH1) || (r_state_q == S_OP_FETCH2)) && w_op_to_exec) ||
+                     ((r_state_q == S_MEM_WR) && f_is_block_in(r_exec_q)) ||
+                     ((r_state_q == S_IO_WR) && f_is_block_out(r_exec_q));
+    // NMI: taken at T1 of a fetch, which then completes as the NMI's M1
+    assign w_nmi_take = (r_state_q == S_FETCH) &&
+                        (((r_tstate_q == 2'd0) && w_nmi_request) || r_nmi_take_q);
     // Combined wait: prevent state advance at non-last T-states; also extend on WAIT
     assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == w_wait_tstate & w_wait_stall);
     // During S_FETCH/S_PREFIX the control unit decides decode when the M1 cycle ends
@@ -351,7 +459,9 @@ module z80
     // again afterwards, so a device saw one access twice.)
     logic w_busak_next;
     logic w_ce_core;                                          // Core clock enable
-    assign w_busak_next = w_busrq_request & (r_busak_q | !w_ctrl_wait_stall);
+    // A tail continues the bus cycle before it, so the bus is not given up in between.
+    assign w_tail_next  = ((r_state_q == S_DECODE) && !w_is_ddcb) || (w_short && !w_ctrl_wait_stall);
+    assign w_busak_next = w_busrq_request & (r_busak_q | (!w_ctrl_wait_stall & !w_tail_next));
     assign w_ce_core    = i_ce & !r_busak_q;
     
     assign w_hl = {w_h_q, w_l_q};
@@ -508,8 +618,8 @@ module z80
         .i_im            ( w_im_q              ),
         .i_wait_stall    ( w_ctrl_wait_stall  ),
         .i_busrq_request ( r_busak_q           ),
-        .i_int_request   ( w_int_request & w_irq_window ),
-        .i_nmi_request   ( w_nmi_request & w_irq_window ),
+        .i_int_request   ( w_int_request & w_irq_window & !w_nmi_take ),
+        .i_nmi_request   ( (r_state_q == S_FETCH) ? w_nmi_take : (w_nmi_request & w_irq_window) ),
         .i_dec_exec      ( w_dec_exec          ),
         .i_dec_dst_sel   ( w_ddcb_dst_sel      ),
         .i_dec_src_sel   ( w_dec_src_sel       ),
@@ -522,7 +632,8 @@ module z80
         .o_pc_next       ( w_ctrl_pc_next      ),
         .o_dst_sel_next  ( w_ctrl_dst_sel_next ),
         .o_src_sel_next  ( w_ctrl_src_sel_next ),
-        .o_op_bytes_next ( w_ctrl_op_bytes_next)
+        .o_op_bytes_next ( w_ctrl_op_bytes_next),
+        .o_op_to_exec    ( w_op_to_exec        )
     );
 
     z80_bus_interface u_bus_interface (
@@ -696,6 +807,15 @@ module z80
                    {1'b0, r_tgt_q} + (w_taken_now ? {3'b0, w_tgt_extra} : 6'd0) +
                    (r_im0_q ? 6'd2 : 6'd0);                    // IM 0: a 6-T-state acknowledge for the M1
 
+    // Bus-cycle placement: where the next bus cycle starts (see r_cs_q). Interrupt
+    // responses: the NMI's M1 and the acknowledge (IM 1, IM 2) have 1 more T-state.
+    assign w_ext_all = (r_state_q == S_DECODE) ? f_ext(r_prefix_q, (r_idx_sel_q != IDX_HL), r_ir_q) : r_ext_q;
+    assign w_ext_k   = (r_k_q > 3'd5) ? 3'd0 :
+                       ((r_k_q == 3'd0) && (r_state_q != S_DECODE) &&
+                        ((r_exec_q == X_INT_NMI) || (r_exec_q == X_INT_IM1) || (r_exec_q == X_INT_IM2))) ? 3'd1 :
+                       w_ext_all[3 * r_k_q +: 3];
+    assign w_cyc_end = r_cs_q + {3'b0, r_base_q} + {3'b0, w_ext_k};
+
     // BIT n,(IX+d) / (IY+d): flag bits 5 and 3 come from the high byte of the address
     // IX+d (the Z80's internal WZ register), not from the byte tested.
     // BIT n,(HL) takes them from MEMPTR's high byte.
@@ -705,7 +825,7 @@ module z80
                       ? {w_alu_flags[7:6], r_wz_q[13], w_alu_flags[4], r_wz_q[11], w_alu_flags[2:0]}
                       : w_alu_flags;
     // The clock an instruction ends on (the next fetch, or the timing pad, is next).
-    assign w_insn_end = ((r_state_next == S_FETCH) || (r_state_next == S_PAD)) &&
+    assign w_insn_end = ((r_state_next == S_FETCH) || ((r_state_next == S_PAD) && (r_resume_next == S_FETCH))) &&
                         (r_state_q != S_FETCH) && (r_state_q != S_PAD) && (r_state_q != S_HALT);
 
     assign w_is_ddcb         = (r_prefix_q == 8'hCB) && (r_idx_sel_q != IDX_HL);
@@ -781,27 +901,51 @@ module z80
                         (r_state_q == S_OP_FETCH1) || (r_state_q == S_OP_FETCH2)))
             r_pc_next = r_pc_q;
 
-        if ((r_state_q == S_PAD) && !r_busak_q) begin
-            r_state_next = (r_tcnt_q + 6'd1 >= w_tgt) ? S_FETCH : S_PAD;
+        // NMI: the fetch has run as the NMI's M1 (its byte is ignored); refresh, then push.
+        r_resume_next = r_resume_q;
+        if ((r_state_q == S_FETCH) && !w_ctrl_wait_stall && (w_ctrl_state_next == S_STACK_WR1))
+            r_state_next = S_INT_RFSH;
+        // A prefix's M1 refreshes (S_RFSH) before the next opcode byte or the displacement.
+        if (((r_state_q == S_FETCH) || (r_state_q == S_PREFIX)) && !w_ctrl_wait_stall &&
+            ((w_ctrl_state_next == S_PREFIX) || (w_ctrl_state_next == S_IDX_D))) begin
+            r_state_next  = S_RFSH;
+            r_resume_next = w_ctrl_state_next;
+        end
+        if (r_state_q == S_RFSH)
+            r_state_next = !w_tstate_last ? S_RFSH : r_resume_q;
+
+        // Bus-cycle placement: S_PAD holds the next fetch back to the instruction's total
+        // and any other bus cycle back to the T-state a Z80 starts it on.
+        if (r_state_q == S_PAD) begin
+            if (r_resume_q == S_FETCH)
+                r_state_next = (r_tcnt_q + 6'd1 >= w_tgt) ? S_FETCH : S_PAD;
+            else
+                r_state_next = (r_tcnt_q + 6'd1 >= w_cyc_end) ? r_resume_q : S_PAD;
         end else if ((r_state_next == S_FETCH) && (r_state_q != S_FETCH) &&
                      (r_state_q != S_HALT) && (r_tcnt_q + 6'd1 < w_tgt)) begin
-            r_state_next = S_PAD;
+            r_state_next  = S_PAD;
+            r_resume_next = S_FETCH;
+        end else if (f_is_bus(r_state_next) && !w_ctrl_wait_stall && (r_tcnt_q + 6'd1 < w_cyc_end)) begin
+            r_resume_next = r_state_next;
+            r_state_next  = S_PAD;
         end
+        w_bus_enter = f_is_bus(r_state_next) && ((r_state_q == S_PAD) || !w_ctrl_wait_stall);
         if ((r_tstate_q == w_wait_tstate) && w_wait_stall)
             r_tcnt_next = r_tcnt_q;                         // Wait states are not counted
         else if ((r_state_next == S_FETCH) && (r_state_q != S_FETCH))
             r_tcnt_next = 6'd0;                             // Next instruction starts
-        else if ((r_state_q == S_PREFIX) && (r_state_next == S_PREFIX) && w_tstate_last)
+        else if ((r_state_q == S_PREFIX) && (w_ctrl_state_next == S_PREFIX) && !w_ctrl_wait_stall)
             r_tcnt_next = r_tcnt_q - 6'd3;                  // DD/FD chain: the earlier prefix was a 4T instruction
 
-        o_dat = w_bus_dat;
-        o_adr = w_bus_adr;
-        o_m1_n = w_bus_m1_n;
-        o_mreq_n = w_bus_mreq_n;
-        o_iorq_n = w_bus_iorq_n;
-        o_rd_n = w_bus_rd_n;
-        o_wr_n = w_bus_wr_n;
-        o_rfsh_n = w_bus_rfsh_n;
+        o_dat = r_tail_q ? r_tail_dat : w_bus_dat;
+        o_adr = r_tail_q ? r_tail_adr : w_bus_adr;
+        {o_m1_n, o_mreq_n, o_iorq_n, o_rd_n, o_wr_n, o_rfsh_n} = r_tail_q ? r_tail_ctl :
+            {w_bus_m1_n, w_bus_mreq_n, w_bus_iorq_n, w_bus_rd_n, w_bus_wr_n, w_bus_rfsh_n};
+        // DD CB d op decodes after a memory read, not an M1: no refresh there.
+        if ((r_state_q == S_DECODE) && w_is_ddcb) begin
+            o_adr = r_pc_q;
+            {o_m1_n, o_mreq_n, o_iorq_n, o_rd_n, o_wr_n, o_rfsh_n} = 6'b111111;
+        end
         o_halt_n = w_bus_halt_n;
         o_busak_n = w_bus_busak_n;
 
@@ -835,8 +979,43 @@ module z80
             r_cbcopy_sel_q <= 3'd0;
             r_tgt_q      <= 5'd4;
             r_taken_q    <= 1'b0;
+            r_resume_q   <= S_FETCH;
+            r_cs_q       <= 6'd0;
+            r_base_q     <= 3'd4;
+            r_k_q        <= 3'd0;
+            r_ext_q      <= '0;
+            r_tail_q     <= 1'b0;
+            r_tail_adr   <= '0;
+            r_tail_dat   <= '0;
+            r_tail_ctl   <= '1;
+            r_nmi_take_q <= 1'b0;
         end else if (w_ce_core) begin
             r_tcnt_q <= r_tcnt_next;
+            // Bus-cycle placement bookkeeping (see r_cs_q)
+            r_resume_q <= r_resume_next;
+            if (r_state_q == S_FETCH)
+                r_ext_q <= '0;
+            else if (r_state_q == S_DECODE)
+                r_ext_q <= w_ext_all;
+            if ((r_state_next == S_FETCH) && (r_state_q != S_FETCH)) begin
+                r_cs_q <= 6'd0; r_k_q <= 3'd0; r_base_q <= 3'd4;
+            end else if ((r_state_q == S_FETCH) && (r_state_next == S_INT_ACK))
+                r_base_q <= 3'd6;                           // T1, T2, two wait states, T3, T4
+            else if ((r_state_q == S_PREFIX) && (w_ctrl_state_next == S_PREFIX) && !w_ctrl_wait_stall) begin
+                r_cs_q <= 6'd0; r_k_q <= 3'd0;              // DD/FD chain: this prefix starts the instruction
+            end else if (w_bus_enter) begin
+                r_cs_q   <= r_tcnt_q + 6'd1;
+                r_k_q    <= r_k_q + 3'd1;
+                r_base_q <= ((r_state_next == S_PREFIX) || (r_state_next == S_IO_RD) ||
+                             (r_state_next == S_IO_WR)) ? 3'd4 : 3'd3;
+            end
+            r_tail_q <= w_tail_next;
+            if (w_tail_next) begin
+                r_tail_adr <= w_bus_adr;
+                r_tail_dat <= w_bus_dat;
+                r_tail_ctl <= {w_bus_m1_n, w_bus_mreq_n, w_bus_iorq_n, w_bus_rd_n, w_bus_wr_n, w_bus_rfsh_n};
+            end
+            r_nmi_take_q <= w_nmi_take && (r_state_next == S_FETCH);
             // MEMPTR updates
             if ((r_state_q == S_EXEC) && ((r_exec_q == X_ADD_HL_RR) || (r_exec_q == X_ADC_HL_RR) ||
                                           (r_exec_q == X_SBC_HL_RR)))

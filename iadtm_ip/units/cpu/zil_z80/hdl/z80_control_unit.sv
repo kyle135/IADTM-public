@@ -44,7 +44,8 @@ module z80_control_unit
     output logic [15:0] o_pc_next,          // Next program counter value (for control-flow instructions)
     output logic [ 2:0] o_dst_sel_next,     // Next destination select value
     output logic [ 2:0] o_src_sel_next,     // Next source select value (for operand fetches and control-flow instructions)
-    output logic [ 1:0] o_op_bytes_next     // Next operand byte count (for operand fetches)
+    output logic [ 1:0] o_op_bytes_next,    // Next operand byte count (for operand fetches)
+    output logic        o_op_to_exec        // An operand read goes on to S_EXEC (WAIT not considered)
 );
 
     //-----------------------------------------------------------------------------------
@@ -57,6 +58,46 @@ module z80_control_unit
     //-----------------------------------------------------------------------------------
     assign w_is_prefix_opcode = (i_dat == 8'hDD) || (i_dat == 8'hFD) ||
                                 (i_dat == 8'hED) || (i_dat == 8'hCB);
+
+    // The state after an operand read: the second operand byte, the memory access the
+    // operand addresses, or S_EXEC.
+    function automatic logic [4:0] f_op_next(input logic second, input logic [7:0] exec,
+                                             input logic [1:0] op_bytes, input logic [7:0] ir);
+        if (!second) begin
+            if (op_bytes == 2'd2)
+                f_op_next = S_OP_FETCH2;
+            else if (exec == X_LD_MEM_HL_IMM8)
+                f_op_next = S_MEM_WR;
+            // Displacement ops: after fetching displacement → memory access
+            else if ((exec == X_LD_R_IDX_D)   || (exec == X_INC_IDX_D)   ||
+                     (exec == X_DEC_IDX_D)    || (exec == X_ADD_A_IDX_D) ||
+                     (exec == X_ADC_A_IDX_D)  || (exec == X_SUB_IDX_D)   ||
+                     (exec == X_SBC_A_IDX_D)  || (exec == X_AND_IDX_D)   ||
+                     (exec == X_XOR_IDX_D)    || (exec == X_OR_IDX_D)    ||
+                     (exec == X_CP_IDX_D))
+                f_op_next = S_MEM_RD;
+            else if (exec == X_LD_IDX_D_R)
+                f_op_next = S_MEM_WR;
+            else
+                f_op_next = S_EXEC;
+        end else begin
+            if ((exec == X_LD_A_MEM_NN) || (exec == X_LD_HL_MEM_NN) || (exec == X_LD_RR_MEM_NN) ||
+                (exec == X_LD_IX_MEM_NN) || (exec == X_LD_IY_MEM_NN))
+                f_op_next = S_MEM_RD;
+            else if (exec == X_LD_MEM_NN_A)
+                f_op_next = (ir == 8'h22) ? S_STACK_WR1 : S_MEM_WR;
+            else if ((exec == X_LD_MEM_NN_RR) || (exec == X_LD_MEM_NN_IX) || (exec == X_LD_MEM_NN_IY))
+                f_op_next = S_STACK_WR1;  // 2-byte write via stack write states
+            else if (exec == X_LD_IDX_D_IMM8)
+                f_op_next = S_MEM_WR;
+            else
+                f_op_next = S_EXEC;
+        end
+    endfunction
+
+    // The core shortens such a read to T1-T2 and runs S_EXEC as its T3 (z80.sv).
+    assign o_op_to_exec = ((i_state == S_OP_FETCH1) || (i_state == S_OP_FETCH2)) &&
+                          (f_op_next(i_state == S_OP_FETCH2, i_exec, i_op_bytes, i_ir) == S_EXEC);
 
     always @* begin
         o_state_next = i_state;
@@ -176,56 +217,10 @@ module z80_control_unit
                     o_prefix_next = 8'h00;
                 end
 
-                S_OP_FETCH1: begin
+                S_OP_FETCH1, S_OP_FETCH2: begin
                     if (!i_wait_stall) begin
                         o_pc_next = i_pc + 16'd1;
-                        if (i_op_bytes == 2'd2)
-                            o_state_next = S_OP_FETCH2;
-                        else if (i_exec == X_LD_MEM_HL_IMM8)
-                            o_state_next = S_MEM_WR;
-                        // Displacement ops: after fetching displacement → memory access
-                        else if ((i_exec == X_LD_R_IDX_D)   ||
-                                 (i_exec == X_INC_IDX_D)     ||
-                                 (i_exec == X_DEC_IDX_D)     ||
-                                 (i_exec == X_ADD_A_IDX_D)   ||
-                                 (i_exec == X_ADC_A_IDX_D)   ||
-                                 (i_exec == X_SUB_IDX_D)     ||
-                                 (i_exec == X_SBC_A_IDX_D)   ||
-                                 (i_exec == X_AND_IDX_D)     ||
-                                 (i_exec == X_XOR_IDX_D)     ||
-                                 (i_exec == X_OR_IDX_D)      ||
-                                 (i_exec == X_CP_IDX_D))
-                            o_state_next = S_MEM_RD;
-                        else if (i_exec == X_LD_IDX_D_R)
-                            o_state_next = S_MEM_WR;
-                        else
-                            o_state_next = S_EXEC;
-                    end
-                end
-
-                S_OP_FETCH2: begin
-                    if (!i_wait_stall) begin
-                        o_pc_next = i_pc + 16'd1;
-                        if ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN) ||
-                            (i_exec == X_LD_RR_MEM_NN))
-                            o_state_next = S_MEM_RD;
-                        else if (i_exec == X_LD_MEM_NN_A) begin
-                            if (i_ir == 8'h22)
-                                o_state_next = S_STACK_WR1;
-                            else
-                                o_state_next = S_MEM_WR;
-                        end else if ((i_exec == X_LD_MEM_NN_RR) ||
-                                     (i_exec == X_LD_MEM_NN_IX) ||
-                                     (i_exec == X_LD_MEM_NN_IY))
-                            o_state_next = S_STACK_WR1;  // 2-byte write via stack write states
-                        else if (i_exec == X_LD_IDX_D_IMM8)
-                            o_state_next = S_MEM_WR;
-                        else if ((i_exec == X_LD_IX_MEM_NN) || (i_exec == X_LD_IY_MEM_NN))
-                            o_state_next = S_MEM_RD;
-                        else if ((i_exec == X_LD_RR_IMM16) || (i_exec == X_CALL))
-                            o_state_next = S_EXEC;
-                        else
-                            o_state_next = S_EXEC;
+                        o_state_next = f_op_next(i_state == S_OP_FETCH2, i_exec, i_op_bytes, i_ir);
                     end
                 end
 
