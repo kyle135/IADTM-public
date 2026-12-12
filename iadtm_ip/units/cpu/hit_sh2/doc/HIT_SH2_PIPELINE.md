@@ -162,8 +162,9 @@ So a slot is MA states + IF states, as PM 7.4 says, with no special case.
    table B.1 and figures 7.6, 7.8, 7.9, 7.24, 7.27-7.29, 7.64 and 7.68), the bench's
    +ZERO_WAIT and +TIMING, `run_sh2_trace.py --timing` and `make sh2_timing`. The
    multi-cycle core takes about 1.7 times the model's states: that is the baseline.
-2. The monitor's stage-ordered write ports (section 2), still passing 257 of 257 on
-   the present core.
+2. **Done.** The monitor's stage-ordered write ports (section 2): the core drives
+   `w_tri`, `w_trm_*`, `w_tre_*`, `w_trs` and `w_trx`; the multi-cycle core reports all
+   its writes as EX's. 257 of 257.
 3. The pipeline for single-slot instructions: ALU, loads and stores, IF/MA contention,
    the fetch buffer, load-use splits. Multi-slot instructions still go through a
    sequencer.

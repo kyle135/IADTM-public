@@ -183,6 +183,43 @@ module hit_sh2
     wire  [31:0]  w_tm_pc = r_pc;
 
     //-----------------------------------------------------------------------------------
+    // Trace ports (read by ss/hvl/ss_sh2_trace_monitor.sv), each an event in the clock
+    // it is high. Register writes are reported by pipeline stage: within a clock the
+    // monitor prints the MA stage's (GPR 1, control, GPR 2), then EX's (GPR, control).
+    // This sequencer keeps sh2_ref.py's order on its own, so all its writes are EX's.
+    //-----------------------------------------------------------------------------------
+    wire          w_tri       = w_adv && w_tr_i;
+    wire          w_tri_fault = w_tr_ifault;
+    wire  [31:0]  w_tri_pc    = r_pc;
+    wire  [15:0]  w_tri_ir    = r_ir;
+    wire  [31:0]  w_trm_pc    = r_pc;
+    wire          w_trm_g1_we = 1'b0;
+    wire  [3:0]   w_trm_g1_wi = 4'd0;
+    wire  [31:0]  w_trm_g1_wd = 32'd0;
+    wire  [5:0]   w_trm_ctl_we = 6'd0;
+    /* verilator lint_off UNUSEDSIGNAL */  // the control-write arrays are read by the bench
+    wire  [31:0]  w_trm_ctl_wd [6];
+    /* verilator lint_on UNUSEDSIGNAL */
+    wire          w_trm_lh    = 1'b0;
+    wire          w_trm_g2_we = 1'b0;
+    wire  [3:0]   w_trm_g2_wi = 4'd0;
+    wire  [31:0]  w_trm_g2_wd = 32'd0;
+    wire  [31:0]  w_tre_pc    = r_pc;
+    wire          w_tre_g_we  = w_adv && w_gpr_we;
+    wire  [3:0]   w_tre_g_wi  = w_gpr_wi;
+    wire  [31:0]  w_tre_g_wd  = w_gpr_wd;
+    wire  [5:0]   w_tre_ctl_we = {6{w_adv}} & {w_sr_we, w_gbr_we, w_vbr_we,
+                                               w_mach_we, w_macl_we, w_pr_we};
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire  [31:0]  w_tre_ctl_wd [6];
+    /* verilator lint_on UNUSEDSIGNAL */
+    wire          w_trs       = w_adv && w_tr_s && i_bus_ready;
+    wire  [31:0]  w_trs_pc    = r_pc;
+    wire          w_trx       = w_adv && w_tr_x;
+    assign w_trm_ctl_wd = '{default: 32'd0};
+    assign w_tre_ctl_wd = '{w_pr_wd, w_macl_wd, w_mach_wd, w_vbr_wd, w_gbr_wd, w_sr_wd};
+
+    //-----------------------------------------------------------------------------------
     // Decode fields and operands
     //-----------------------------------------------------------------------------------
     wire  [3:0]   f_n    = r_ir[11:8];
@@ -1060,6 +1097,10 @@ module hit_sh2
     endfunction
 
     wire unused = &{1'b0, i_fti, MASTER, w_sleeping, w_tr_i, w_tr_ifault, w_tr_x, w_tr_s,
-                    w_tm_ex, w_tm_pc, w_mul_p[65:64]};
+                    w_tm_ex, w_tm_pc, w_tri, w_tri_fault, w_tri_pc, w_tri_ir, w_trm_pc,
+                    w_trm_g1_we, w_trm_g1_wi, w_trm_g1_wd, w_trm_ctl_we, w_trm_lh,
+                    w_trm_g2_we, w_trm_g2_wi, w_trm_g2_wd, w_tre_pc, w_tre_g_we,
+                    w_tre_g_wi, w_tre_g_wd, w_tre_ctl_we, w_trs, w_trs_pc, w_trx,
+                    w_mul_p[65:64]};
 endmodule
 `default_nettype wire

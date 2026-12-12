@@ -7,10 +7,21 @@
 //  Module:      ss_sh2_trace_monitor
 //  Description:
 //      Writes hit_sh2's event trace in the format sw/tools/sh2_ref.py writes and
-//      compares (I, R, S and X records; see that file's header). Connected to the
-//      core's write ports and trace strobes by the bench. Within one clock it prints
-//      the general register write, then SR, GBR, VBR, MACH, MACL and PR, the order the
-//      core keeps for instructions that write several registers.
+//      compares (I, R, S and X records; see that file's header). Connected by the bench
+//      to the core's trace ports, each of which is an event in the clock it is high.
+//
+//      Register writes come from two pipeline stages. Within one clock the monitor
+//      prints the MA stage's (general register port 1, then SR, GBR, VBR, MACH, MACL,
+//      PR, then general register port 2), then the EX stage's (general register, then
+//      the control registers in the same order). An instruction's MA is never later
+//      than the next instruction's EX, so the R records come out in program order;
+//      the core puts each instruction's writes on the ports that give the order
+//      sh2_ref.py writes them in (units/cpu/hit_sh2/doc/HIT_SH2_PIPELINE.md). With
+//      i_m_lh the MA stage's MACL is printed before its MACH (the SH-1's MAC.W with
+//      S = 1, which sets MACH bit 0 after writing MACL).
+//
+//      I, S and X records are separate streams in the comparison, so their order
+//      against the R records within a clock does not matter.
 //
 //      Plusargs: +TRACE=<file> (default sh2_rtl.trace)
 //  Date:        2026-12-12
@@ -20,27 +31,37 @@
 module ss_sh2_trace_monitor (
     input  wire          i_clk,
     input  wire          i_rst_n,
-    input  wire          i_adv,           // the core's state advances this clock
-    input  wire  [31:0]  i_pc,            // address of the instruction in progress
-    input  wire  [15:0]  i_ir,            // its opcode
-    input  wire          i_tr_i,          // an instruction executes
-    input  wire          i_tr_ifault,     // its fetch faulted
-    input  wire          i_gpr_we,
-    input  wire  [3:0]   i_gpr_wi,
-    input  wire  [31:0]  i_gpr_wd,
-    input  wire  [5:0]   i_ctl_we,        // SR, GBR, VBR, MACH, MACL, PR (bit 5 = SR)
-    input  wire  [31:0]  i_sr_wd,
-    input  wire  [31:0]  i_gbr_wd,
-    input  wire  [31:0]  i_vbr_wd,
-    input  wire  [31:0]  i_mach_wd,
-    input  wire  [31:0]  i_macl_wd,
-    input  wire  [31:0]  i_pr_wd,
-    input  wire          i_tr_s,          // a store completes
-    input  wire          i_bus_ready,
+    // I: an instruction executes (or its fetch faulted)
+    input  wire          i_i,
+    input  wire          i_i_fault,
+    input  wire  [31:0]  i_i_pc,
+    input  wire  [15:0]  i_i_ir,
+    // MA-stage register writes
+    input  wire  [31:0]  i_m_pc,          // the writing instruction (for messages)
+    input  wire          i_m_g1_we,
+    input  wire  [3:0]   i_m_g1_wi,
+    input  wire  [31:0]  i_m_g1_wd,
+    input  wire  [5:0]   i_m_ctl_we,      // SR, GBR, VBR, MACH, MACL, PR (bit 5 = SR)
+    input  wire  [31:0]  i_m_ctl_wd [6],  // indexed as the bits: [5] = SR ... [0] = PR
+    input  wire          i_m_lh,          // MACL before MACH
+    input  wire          i_m_g2_we,
+    input  wire  [3:0]   i_m_g2_wi,
+    input  wire  [31:0]  i_m_g2_wd,
+    // EX-stage register writes
+    input  wire  [31:0]  i_e_pc,
+    input  wire          i_e_g_we,
+    input  wire  [3:0]   i_e_g_wi,
+    input  wire  [31:0]  i_e_g_wd,
+    input  wire  [5:0]   i_e_ctl_we,
+    input  wire  [31:0]  i_e_ctl_wd [6],
+    // S: a store completes on the bus
+    input  wire          i_s,
+    input  wire  [31:0]  i_s_pc,
     input  wire  [26:0]  i_bus_adr,
     input  wire  [3:0]   i_bus_be,
     input  wire  [31:0]  i_bus_wdat,
-    input  wire          i_tr_x,          // an exception is taken
+    // X: an exception is taken (i_sr = the SR pushed)
+    input  wire          i_x,
     input  wire  [7:0]   i_xvec,
     input  wire  [31:0]  i_xpc,
     input  wire  [31:0]  i_sr,
@@ -61,23 +82,36 @@ module ss_sh2_trace_monitor (
         return d & {{8{be[3]}}, {8{be[2]}}, {8{be[1]}}, {8{be[0]}}};
     endfunction
 
+    task automatic ctl(input logic [5:0] we, input logic [31:0] wd [6],
+                       input logic lh, input logic [31:0] pc);
+        if (we[5]) $fdisplay(fd, "R sr %08x %08x", wd[5] & 32'h3F3, pc);
+        if (we[4]) $fdisplay(fd, "R gbr %08x %08x", wd[4], pc);
+        if (we[3]) $fdisplay(fd, "R vbr %08x %08x", wd[3], pc);
+        if (lh) begin
+            if (we[1]) $fdisplay(fd, "R macl %08x %08x", wd[1], pc);
+            if (we[2]) $fdisplay(fd, "R mach %08x %08x", wd[2], pc);
+        end else begin
+            if (we[2]) $fdisplay(fd, "R mach %08x %08x", wd[2], pc);
+            if (we[1]) $fdisplay(fd, "R macl %08x %08x", wd[1], pc);
+        end
+        if (we[0]) $fdisplay(fd, "R pr %08x %08x", wd[0], pc);
+    endtask
+
     always @(posedge i_clk) begin
-        if (i_rst_n && i_adv) begin
-            if (i_tr_i) begin
-                if (i_tr_ifault) $fdisplay(fd, "I %08x ----", i_pc);
-                else             $fdisplay(fd, "I %08x %04x", i_pc, i_ir);
+        if (i_rst_n) begin
+            if (i_i) begin
+                if (i_i_fault) $fdisplay(fd, "I %08x ----", i_i_pc);
+                else           $fdisplay(fd, "I %08x %04x", i_i_pc, i_i_ir);
             end
-            if (i_gpr_we)    $fdisplay(fd, "R %0d %08x %08x", i_gpr_wi, i_gpr_wd, i_pc);
-            if (i_ctl_we[5]) $fdisplay(fd, "R sr %08x %08x", i_sr_wd & 32'h3F3, i_pc);
-            if (i_ctl_we[4]) $fdisplay(fd, "R gbr %08x %08x", i_gbr_wd, i_pc);
-            if (i_ctl_we[3]) $fdisplay(fd, "R vbr %08x %08x", i_vbr_wd, i_pc);
-            if (i_ctl_we[2]) $fdisplay(fd, "R mach %08x %08x", i_mach_wd, i_pc);
-            if (i_ctl_we[1]) $fdisplay(fd, "R macl %08x %08x", i_macl_wd, i_pc);
-            if (i_ctl_we[0]) $fdisplay(fd, "R pr %08x %08x", i_pr_wd, i_pc);
-            if (i_tr_s && i_bus_ready)
+            if (i_m_g1_we) $fdisplay(fd, "R %0d %08x %08x", i_m_g1_wi, i_m_g1_wd, i_m_pc);
+            ctl(i_m_ctl_we, i_m_ctl_wd, i_m_lh, i_m_pc);
+            if (i_m_g2_we) $fdisplay(fd, "R %0d %08x %08x", i_m_g2_wi, i_m_g2_wd, i_m_pc);
+            if (i_e_g_we)  $fdisplay(fd, "R %0d %08x %08x", i_e_g_wi, i_e_g_wd, i_e_pc);
+            ctl(i_e_ctl_we, i_e_ctl_wd, 1'b0, i_e_pc);
+            if (i_s)
                 $fdisplay(fd, "S %08x %x %08x %08x", {5'b0, i_bus_adr[26:2], 2'b00},
-                          i_bus_be, lanes(i_bus_be, i_bus_wdat), i_pc);
-            if (i_tr_x) begin
+                          i_bus_be, lanes(i_bus_be, i_bus_wdat), i_s_pc);
+            if (i_x) begin
                 if (i_xnmi)      $fdisplay(fd, "X %0d %08x %08x nmi", i_xvec, i_xpc, i_sr);
                 else if (i_xint) $fdisplay(fd, "X %0d %08x %08x irl%0d", i_xvec, i_xpc, i_sr,
                                            i_xlvl);

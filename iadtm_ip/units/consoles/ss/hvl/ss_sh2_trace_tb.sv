@@ -88,28 +88,32 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     ss_sh2_trace_monitor u_mon (
         .i_clk       ( clk                  ),
         .i_rst_n     ( rst_n                ),
-        .i_adv       ( u_cpu.w_adv          ),
-        .i_pc        ( u_cpu.r_pc           ),
-        .i_ir        ( u_cpu.r_ir           ),
-        .i_tr_i      ( u_cpu.w_tr_i         ),
-        .i_tr_ifault ( u_cpu.w_tr_ifault    ),
-        .i_gpr_we    ( u_cpu.w_gpr_we       ),
-        .i_gpr_wi    ( u_cpu.w_gpr_wi       ),
-        .i_gpr_wd    ( u_cpu.w_gpr_wd       ),
-        .i_ctl_we    ( {u_cpu.w_sr_we, u_cpu.w_gbr_we, u_cpu.w_vbr_we,
-                        u_cpu.w_mach_we, u_cpu.w_macl_we, u_cpu.w_pr_we} ),
-        .i_sr_wd     ( u_cpu.w_sr_wd        ),
-        .i_gbr_wd    ( u_cpu.w_gbr_wd       ),
-        .i_vbr_wd    ( u_cpu.w_vbr_wd       ),
-        .i_mach_wd   ( u_cpu.w_mach_wd      ),
-        .i_macl_wd   ( u_cpu.w_macl_wd      ),
-        .i_pr_wd     ( u_cpu.w_pr_wd        ),
-        .i_tr_s      ( u_cpu.w_tr_s         ),
-        .i_bus_ready ( bus_ready            ),
+        .i_i         ( u_cpu.w_tri          ),
+        .i_i_fault   ( u_cpu.w_tri_fault    ),
+        .i_i_pc      ( u_cpu.w_tri_pc       ),
+        .i_i_ir      ( u_cpu.w_tri_ir       ),
+        .i_m_pc      ( u_cpu.w_trm_pc       ),
+        .i_m_g1_we   ( u_cpu.w_trm_g1_we    ),
+        .i_m_g1_wi   ( u_cpu.w_trm_g1_wi    ),
+        .i_m_g1_wd   ( u_cpu.w_trm_g1_wd    ),
+        .i_m_ctl_we  ( u_cpu.w_trm_ctl_we   ),
+        .i_m_ctl_wd  ( u_cpu.w_trm_ctl_wd   ),
+        .i_m_lh      ( u_cpu.w_trm_lh       ),
+        .i_m_g2_we   ( u_cpu.w_trm_g2_we    ),
+        .i_m_g2_wi   ( u_cpu.w_trm_g2_wi    ),
+        .i_m_g2_wd   ( u_cpu.w_trm_g2_wd    ),
+        .i_e_pc      ( u_cpu.w_tre_pc       ),
+        .i_e_g_we    ( u_cpu.w_tre_g_we     ),
+        .i_e_g_wi    ( u_cpu.w_tre_g_wi     ),
+        .i_e_g_wd    ( u_cpu.w_tre_g_wd     ),
+        .i_e_ctl_we  ( u_cpu.w_tre_ctl_we   ),
+        .i_e_ctl_wd  ( u_cpu.w_tre_ctl_wd   ),
+        .i_s         ( u_cpu.w_trs          ),
+        .i_s_pc      ( u_cpu.w_trs_pc       ),
         .i_bus_adr   ( bus_adr              ),
         .i_bus_be    ( bus_be               ),
         .i_bus_wdat  ( bus_wdat             ),
-        .i_tr_x      ( u_cpu.w_tr_x         ),
+        .i_x         ( u_cpu.w_trx          ),
         .i_xvec      ( u_cpu.r_xvec         ),
         .i_xpc       ( u_cpu.r_xpc          ),
         .i_sr        ( u_cpu.r_sr           ),
@@ -149,7 +153,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     //-----------------------------------------------------------------------------------
     always @(posedge clk) begin
         ivec_ready <= 1'b0;
-        if (rst_n && u_cpu.w_adv && u_cpu.w_tr_i) icount <= icount + 1;
+        if (rst_n && u_cpu.w_tri) icount <= icount + 1;
         if (irl_at >= 0 && icount >= irl_at) begin
             irl    <= 4'(irl_lvl);
             irl_at <= -1;
@@ -162,7 +166,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
             ivec_ready <= 1'b1;
             ivec       <= 8'(irl_vec);
         end
-        if (u_cpu.w_adv && u_cpu.w_tr_x && u_cpu.r_xint && !u_cpu.r_xnmi) irl <= 4'd0;
+        if (u_cpu.w_trx && u_cpu.r_xint && !u_cpu.r_xnmi) irl <= 4'd0;
         if (dbg_retire) retired <= retired + 1;
     end
 
