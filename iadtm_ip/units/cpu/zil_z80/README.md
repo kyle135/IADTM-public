@@ -129,8 +129,8 @@ a bare-metal C software-image regression, all run under Verilator.
 **Last verification result (2026-12-12, Verilator 5.052):** `isa_check` PASS (297 of 297 cases at CE_DIV 1
 and 6, with no wait states and with up to 6 random wait states a bus cycle); `tstate_check` PASS (110 of 110
 at CE_DIV 1 and 6, each bus cycle's start T-state and each refresh checked); `z80_tb` PASS (21 of 21);
-`md_tb` and `md_gate3_tb` in `consoles/md` PASS. Before rev 1.12's bus-cycle placement: ZEXALL PASS (all 67
-groups, flag bits 5 and 3 included, one group per image, 2026-12-10); ZEXDOC PASS (all 67 groups);
+`md_tb` and `md_gate3_tb` in `consoles/md` PASS; ZEXALL PASS (all 67 groups, flag bits 5 and 3 included,
+one group per image, rerun on rev 1.12). Before rev 1.12's bus-cycle placement: ZEXDOC PASS (all 67 groups);
 `sw_regression` PASS (4 of 4, SDCC 4.6.0) and `verilator_all` in `consoles/sms` and `ng` PASS (not rerun:
 SDCC is not on this host).
 
@@ -570,7 +570,8 @@ Validation run summary (2026-11-08, Verilator 5.052):
   per group the same way): **PASS, 67 of 67 groups**, flag bits 5 and 3 included.
   The longest, `alu8r`, simulates about 2 × 10¹⁰ clocks (several hours). ZEXALL found flag bits 5 and
   3 wrong for `BIT`, `CPI`/`CPD`, `LDI`/`LDD`, `ADD HL/IX/IY` and `CP`, and the missing
-  MEMPTR and `DD CB` register-copy forms.
+  MEMPTR and `DD CB` register-copy forms. Rerun on rev 1.12 (2026-12-12, same image,
+  sha256 `6e2da551…8537e8`): **PASS, 67 of 67 groups**; `alu8r` took about 6 hours.
 - `make sw_regression`: **PASS** (4 of 4) with SDCC 4.6.0 from `/NAS/tools/sdcc/4.6.0` (2026-11-08).
 
 Evidence in §7.1 is case names in `hvl/z80_isa_tb.sv`. The §7.2 tables still cite the
@@ -739,7 +740,7 @@ HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
 |------|--------|-------------|
 | `hvl/z80_tb.sv`            | Passing (21 of 21) | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
 | `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 297 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6; 39 check MEMPTR against `memptr_eng.txt`. Flags exclude bits 5 and 3; T-states are checked by `z80_tstate_tb`. |
-| `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08); ZEXALL PASS, 67 of 67 (2026-12-10) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
+| `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08); ZEXALL PASS, 67 of 67 (2026-12-12, rev 1.12) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
 | `sw/Makefile`              | Working | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
 | `sw/src/halt_test.c`       | Workload | Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). |
 | `sw/src/main.c`            | Workload | Basic sanity check (NOP, HALT). |
@@ -1003,6 +1004,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.13 | 2026-12-12 | _pending_ | ZEXALL passes on rev 1.12, 67 of 67 groups, flag bits 5 and 3 included (one group per image, four processes in parallel). | |
 | 1.12 | 2026-12-12 | `9cf2311d` | **`FEAT-052` closed: bus cycles start where a Z80 starts them.** The governor placed internal T-states only at the end of an instruction; now `f_ext` gives a Z80's internal T-states after each bus cycle (`PUSH`'s 5-T M1, 1 after `CALL`'s high byte, 5 after an `(IX+d)` displacement ...), and `S_PAD` holds each bus cycle back to its start (`r_cs_q`, `r_base_q`, `r_k_q`, `r_resume_q`). Every M1 has its T4: a prefix byte refreshes in the new `S_RFSH`, and the state after `S_DECODE` repeats the refresh. An operand read followed by `S_EXEC` takes its byte in T2 and `S_EXEC` is its T3; the memory write of `INI`/`IND` and the port write of `OUTI`/`OUTD` end a T-state early and `S_LDI_WB` is their last (`r_tail_q` repeats the bus outputs). The NMI's M1 is now a full fetch with a refresh (5 T-states), not 1. `S_DECODE` after `DD CB d op`'s opcode read no longer drives a refresh. `z80_tstate_tb` checks every case's bus-cycle start T-states against the UM0080 breakdown ("4,3,5,3") and that every refresh is two T-states; on rev 1.11, 90 of its 110 cases fail on placement and 269 of 276 refreshes last one T-state. `tstate_check` 110 of 110 at CE_DIV 1 and 6, `isa_check` 297 of 297 in four configurations, `z80_tb` 21 of 21, `md_gate3_tb` and `md_tb` pass; ZEXALL, `sw_regression`, `sms` and `ng` not run (no SDCC on this host). | `FEAT-052` |
 | 1.11 | 2026-12-11 | `79ddf0f4` | **`FEAT-052` part: IM 0 runs prefixed instructions.** A `CB`, `DD`, `ED` or `FD` on the bus in IM 0 was taken as `RST 38h`. Now the acknowledge sets `r_prefix_q` and `r_im0_q`, refreshes in `S_INT_RFSH`, and goes to `S_PREFIX`: the next opcode byte comes in a normal M1 cycle, and any displacement and operands in memory reads, all with the PC held at the interrupted address, which the device answers. The M1 cycle for that byte is an assumption (the Z80 User Manual says only "a normal memory read sequence"). `X_INT_IM0` no longer pushes the PC. `z80_isa_tb` replaces its `RST 38h` case with five (`ED 44`, `CB 07`, `DD 21 nn`, `DD CB d C6`, `ED 4B nn`; 297 cases), and its IM 0 device now answers M1 reads and is disarmed at reset (a case could be answered by the last case's device). `z80_tstate_tb` gains the same five, at their total + 2: 110 of 110 at CE_DIV 1 and 6, refresh addresses included. All ten fail on rev 1.10. `isa_check` in four configurations, `z80_tb`, `md_gate3_tb` and `md_tb` pass; `sw_regression`, `sms` and `ng` not run (no SDCC on this host). | `FEAT-052` (part) |
 | 1.10 | 2026-12-11 | `c4d7abd0` | **`FEAT-052` part: MEMPTR for every instruction that sets it.** Following `memptr_eng.txt` (boo_boo, Vladimir Kladov): returns, `RST` and interrupts (IM 0 with a prefix, IM 1, IM 2, NMI) set it to the address they jump to; `EX (SP),HL/IX/IY` to the value from the stack; `LD A,(BC)/(DE)` to rr + 1 and `LD (BC)/(DE),A` to `{A, rr + 1}` low byte; I/O to the port address + 1 (`IND`, `OUTD`: − 1; `OUT (n),A`: `{A, n + 1}`), taken from the bus, where `INI` drives BC before B counts down and `OUTI` after; `CPI`/`CPD` to MEMPTR ± 1; a repeating `LDIR`/`LDDR`/`CPIR`/`CPDR` to the instruction's address + 1. `z80_isa_tb` reads MEMPTR (`dut.r_wz_q`) after 38 programs and through `BIT 0,(HL)`'s flag bits 5 and 3 in one more: 294 cases; 35 of the new ones fail on rev 1.9 (the other 4 check that MEMPTR is left alone). `isa_check` 294 of 294 in four configurations, `tstate_check` 105 of 105 at CE_DIV 1 and 6, `z80_tb` 21 of 21, and `md_gate3_tb` and `md_tb` in `consoles/md` pass (Verilator 5.052). `sw_regression` and the `sms` and `ng` benches were not run: SDCC is not installed on this host. | `FEAT-052` (part) |
