@@ -178,6 +178,9 @@ module hit_sh2
     logic         w_tr_s;                   // a store completes
     logic         w_fin;                    // an instruction retires
     logic         w_sleeping;               // in SLEEP
+    // Timing (read by the trace bench's +TIMING records): an instruction's EX ends
+    wire          w_tm_ex = w_adv && w_tr_i;
+    wire  [31:0]  w_tm_pc = r_pc;
 
     //-----------------------------------------------------------------------------------
     // Decode fields and operands
@@ -1057,6 +1060,6 @@ module hit_sh2
     endfunction
 
     wire unused = &{1'b0, i_fti, MASTER, w_sleeping, w_tr_i, w_tr_ifault, w_tr_x, w_tr_s,
-                    w_mul_p[65:64]};
+                    w_tm_ex, w_tm_pc, w_mul_p[65:64]};
 endmodule
 `default_nettype wire

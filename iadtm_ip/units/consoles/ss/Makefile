@@ -71,12 +71,25 @@ sh2_trace: sh2_trace_build
 	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
 	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX)
 
-.PHONY: help sim top_lint sh2_trace_build sh2_trace verilator_compile_for_simulation verilator_all questa_all clean
+# Gate 1 cycle counts: the same programs with memory that answers in the cycle it is
+# asked (a cache hit), each instruction's states checked against sw/tools/sh2_timing.py,
+# a model of the manual's pipeline (units/cpu/hit_sh2/doc/HIT_SH2_PIPELINE.md).
+sh2_timing: sh2_trace_build
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/sh2_timing.py selftest
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py --timing \
+	    --sim $(SH2_TRACE_DIR)/V$(SH2_TRACE_TB) --sim-sh1 $(SH2_TRACE_SH1_DIR)/V$(SH2_TRACE_TB) \
+	    --build $(SH2_TRACE_DIR)/timing --cross $(SH_CROSS) \
+	    --directed $(addprefix $(SS_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(SH2_TRACE_TESTS))) \
+	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
+	    --length $(SH2_TRACE_LENGTH)
+
+.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_timing verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
 	@echo "  sim                  - top_lint, sh2_trace, then verilator_all"
 	@echo "  sh2_trace            - Gate 1: hit_sh2 against sw/tools/sh2_ref.py (needs sh-elf GCC)"
+	@echo "  sh2_timing           - Gate 1: hit_sh2's cycle counts against sw/tools/sh2_timing.py"
 	@echo "  top_lint             - Verilator -Wall lint of the whole ss design"
 	@echo "  verilator_all        - Compile and run the benches: $(SS_TOPS)"
 	@echo "  questa_all           - The same benches with Questa"

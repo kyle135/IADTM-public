@@ -19,9 +19,16 @@
 //      interrupt (its exception stacking starts), standing in for the SCU, whose
 //      request software acknowledges. +NMI_AT=<n> gives an NMI falling edge there.
 //
+//      Timing: +ZERO_WAIT answers every access in the cycle it is requested (ready
+//      and read data combinational), as the cache does on a hit, so each access takes
+//      one state; +TIMING=<file> writes "E <pc> <clock>" when each instruction's EX
+//      ends, for sw/tools/sh2_timing.py to compare with its model of the manual's
+//      pipeline.
+//
 //      Plusargs: +IMAGE_HEX=<file> (required; one big-endian longword per line from
-//                address 0), +SEED=<n>, +WAIT_MAX=<n> (0 = no wait states),
-//                +MAX_CYCLES=<n>, and the monitor's +TRACE=<file>
+//                address 0), +SEED=<n>, +WAIT_MAX=<n> (0 = no wait states: an access
+//                still takes two clocks), +ZERO_WAIT, +MAX_CYCLES=<n>, +TIMING=<file>,
+//                and the monitor's +TRACE=<file>
 //  Date:        2026-12-12
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -31,10 +38,10 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
 
     logic        clk = 1'b0;
     logic        rst_n = 1'b0;
-    logic        bus_req, bus_we, bus_burst, bus_ready;
+    logic        bus_req, bus_we, bus_burst, bus_ready, ready_q;
     logic [26:0] bus_adr;
     logic [3:0]  bus_be;
-    logic [31:0] bus_wdat, bus_rdat;
+    logic [31:0] bus_wdat, bus_rdat, rdat_q;
     logic [3:0]  irl;
     logic        iack, ivec_ready, nmi;
     logic [3:0]  iack_lvl;
@@ -49,6 +56,9 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     longint      max_cycles, cycles;
     int          irl_at, irl_lvl, irl_vec, nmi_at;
     int          icount, retired;
+    bit          zero_wait;
+    string       timing_file;
+    int          timing_fd;
 
     always #5 clk = ~clk;
 
@@ -111,13 +121,16 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     //-----------------------------------------------------------------------------------
     // Memory with wait states
     //-----------------------------------------------------------------------------------
+    assign bus_ready = zero_wait ? bus_req : ready_q;
+    assign bus_rdat  = zero_wait ? mem[bus_adr[19:2]] : rdat_q;
+
     always @(posedge clk) begin
-        bus_ready <= 1'b0;
-        if (rst_n && bus_req && !bus_ready) begin
-            if (wait_cnt == 0) begin
+        ready_q <= 1'b0;
+        if (rst_n && bus_req && (zero_wait || !ready_q)) begin
+            if (zero_wait || wait_cnt == 0) begin
                 automatic int w = int'(bus_adr[19:2]);
-                bus_ready <= 1'b1;
-                bus_rdat  <= mem[w];
+                ready_q   <= !zero_wait;
+                rdat_q    <= mem[w];
                 if (bus_we) begin
                     if (bus_be[3]) mem[w][31:24] <= bus_wdat[31:24];
                     if (bus_be[2]) mem[w][23:16] <= bus_wdat[23:16];
@@ -154,6 +167,17 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     end
 
     //-----------------------------------------------------------------------------------
+    // Timing records: the clock at which each instruction's EX ends
+    //-----------------------------------------------------------------------------------
+    longint clock;
+    always @(posedge clk) begin
+        if (!rst_n) clock <= 0;
+        else        clock <= clock + 1;
+        if (rst_n && timing_fd != 0 && u_cpu.w_tm_ex)
+            $fwrite(timing_fd, "E %08x %0d\n", u_cpu.w_tm_pc, clock);
+    end
+
+    //-----------------------------------------------------------------------------------
     // Run
     //-----------------------------------------------------------------------------------
     initial begin
@@ -165,11 +189,14 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         if (!$value$plusargs("IRL_LVL=%d", irl_lvl)) irl_lvl = 0;
         if (!$value$plusargs("IRL_VEC=%d", irl_vec)) irl_vec = 64;
         if (!$value$plusargs("NMI_AT=%d", nmi_at)) nmi_at = -1;
+        zero_wait = $test$plusargs("ZERO_WAIT");
+        timing_fd = 0;
+        if ($value$plusargs("TIMING=%s", timing_file)) timing_fd = $fopen(timing_file, "w");
         void'($urandom(seed));
         for (int i = 0; i < MEM_WORDS; i++) mem[i] = '0;
         $readmemh(image_hex, mem);
-        irl = 4'd0; nmi = 1'b1; ivec = '0; ivec_ready = 1'b0; bus_ready = 1'b0;
-        bus_rdat = '0; wait_cnt = 0; icount = 0; retired = 0;
+        irl = 4'd0; nmi = 1'b1; ivec = '0; ivec_ready = 1'b0; ready_q = 1'b0;
+        rdat_q = '0; wait_cnt = 0; icount = 0; retired = 0;
         repeat (4) @(posedge clk);
         rst_n = 1'b1;
         for (cycles = 0; cycles < max_cycles; cycles++) begin
@@ -182,6 +209,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
                      max_cycles, u_cpu.r_pc);
             $finish(1);
         end
+        if (timing_fd != 0) $fclose(timing_fd);
         $display("ss_sh2_trace_tb: SLEEP after %0d cycles, %0d instructions, %0d retired",
                  cycles, icount, retired);
         $finish;

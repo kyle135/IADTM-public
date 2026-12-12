@@ -12,6 +12,10 @@ program can ask for bench plusargs (interrupt pins) with a comment line
     /* trace-args: +IRL_AT=40 +IRL_LVL=9 +IRL_VEC=70 */
 and is run on the SH-1 build (--sim-sh1) and the reference's --sh1 when its name
 starts with "sh1_".
+
+With --timing the bench's memory answers in the cycle it is asked (+ZERO_WAIT), and
+each instruction's execution states (the clocks between EX ends) must also match
+sh2_timing.py's model of the manual's pipeline.
 """
 
 import argparse
@@ -27,6 +31,7 @@ from sh2_random import generate  # noqa: E402
 
 STATUS = 0x000FFFFC
 REF = os.path.join(HERE, "sh2_ref.py")
+TIMING = os.path.join(HERE, "sh2_timing.py")
 CROSS_FLAGS = ["-m2", "-nostdlib", "-ffreestanding", "-x", "assembler-with-cpp",
                "-Wl,-Ttext=0", "-Wl,-e,_start", "-Wl,--build-id=none"]
 
@@ -81,6 +86,9 @@ def run_one(job, args):
     seed = int(re.sub(r"\D", "", name) or 1) + 1
     cmd = [sim, f"+IMAGE_HEX={hex_path}", f"+TRACE={rtl}", f"+SEED={seed}",
            f"+WAIT_MAX={args.wait_max}", *extra]
+    rtl_timing, ref_timing = f"{prefix}.rtl.timing", f"{prefix}.ref.timing"
+    if args.timing:
+        cmd += ["+ZERO_WAIT", f"+TIMING={rtl_timing}"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     log = r.stdout + r.stderr
     if r.returncode != 0 or "SLEEP after" not in log:
@@ -100,6 +108,19 @@ def run_one(job, args):
     with open(ref, encoding="ascii") as f:
         excs = sum(1 for line in f if line.startswith("X"))
     note = f"{insns} instructions, {excs} exceptions"
+    if args.timing:
+        model_cmd = [sys.executable, TIMING, "model", "--ref", ref, "--out", ref_timing]
+        if sh1:
+            model_cmd.append("--sh1")
+        r = subprocess.run(model_cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            return name, False, "timing model: " + (r.stdout + r.stderr).strip()
+        r = subprocess.run([sys.executable, TIMING, "compare", "--ref", ref_timing,
+                            "--rtl", rtl_timing], capture_output=True, text=True)
+        last = r.stdout.strip().splitlines()
+        if r.returncode != 0:
+            return name, False, "timing: " + "; ".join(last[:3] + last[-1:])
+        note += ", " + last[-1].split("(", 1)[1].rstrip(")")
     if directed:
         status = status_of(rtl)
         if status != 0:
@@ -130,6 +151,9 @@ def main():
     p.add_argument("--sh1-seeds", default="", help="random seeds on the SH-1 build")
     p.add_argument("--length", type=int, default=2000)
     p.add_argument("--wait-max", type=int, default=2)
+    p.add_argument("--timing", action="store_true",
+                   help="zero-wait memory; check each instruction's states against "
+                        "sh2_timing.py's model of the manual's pipeline")
     p.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     args = p.parse_args()
     os.makedirs(args.build, exist_ok=True)
