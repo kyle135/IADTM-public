@@ -209,6 +209,7 @@ module z80_isa_tb;
     wire [15:0] sp = dut.u_register_file.r_sp_q;
     wire [15:0] ix = dut.u_register_file.r_ix_q;
     wire [15:0] iy = dut.u_register_file.r_iy_q;
+    wire [15:0] wz = dut.r_wz_q;                // MEMPTR
 
     //--------------------------------------------------------------------------
     // Test helpers
@@ -366,6 +367,36 @@ module z80_isa_tb;
             test_errors = test_errors + 1;
         end
         repeat (8 * CE_DIV) @(negedge clk);
+    endtask
+
+    // MEMPTR (WZ) after a program that ends in HALT, against memptr_eng.txt (boo_boo,
+    // Vladimir Kladov). The stack at 3FFE holds 1234 and 1234, 0018 and 0028 hold HALT.
+    task automatic mp_case(input string name, input string prog, input logic [15:0] expected);
+        start({"MEMPTR: ", name});
+        load(16'h0000, prog);
+        load(16'h3FFE, "34 12");
+        mem[16'h1234] = 8'h76;
+        mem[16'h0018] = 8'h76;
+        run();
+        ck16("MEMPTR", wz, expected);
+        finish_test();
+    endtask
+
+    // MEMPTR after an interrupt that jumps to a HALT.
+    task automatic mp_int_case(input string name, input string prog, input logic [15:0] handler,
+                               input logic [7:0] vector, input bit nmi, input logic [15:0] expected);
+        start({"MEMPTR: ", name});
+        load(16'h0000, prog);
+        load(16'h1234, "00 30");                // IM 2 table entry for I = 12, vector 34
+        mem[handler] = 8'h76;
+        int_vector = vector;
+        release_reset();
+        run_cycles(100);
+        if (nmi) nmi_n = 1'b0; else int_n = 1'b0;
+        run_cycles(300);
+        ck8("HALT", 8'(!halt_n), 8'h01);
+        ck16("MEMPTR", wz, expected);
+        finish_test();
     endtask
 
     task automatic finish_test();
@@ -1475,6 +1506,56 @@ module z80_isa_tb;
         ckm(16'h2002, 8'd40);
         ck8("E", de[7:0], mem[16'h2000]);
         ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // MEMPTR (WZ), FEAT-052. "3A 00 20" (LD A,(2000)) first sets it to 2001 where the
+        // instruction under test should leave it unchanged.
+        //----------------------------------------------------------------------
+        mp_case("LD A,(BC)",        "01 FF 40 0A 76",                         16'h4100);
+        mp_case("LD A,(DE)",        "11 34 12 1A 76",                         16'h1235);
+        mp_case("LD (BC),A",        "01 FF 40 3E 5A 02 76",                   16'h5A00);
+        mp_case("LD (DE),A",        "11 34 12 3E 77 12 76",                   16'h7735);
+        mp_case("RET",              "31 FE 3F C9",                            16'h1234);
+        mp_case("RET Z taken",      "31 FE 3F AF C8",                         16'h1234);
+        mp_case("RET NZ not taken", "3A 00 20 31 FE 3F AF C0 76",             16'h2001);
+        mp_case("RETI",             "31 FE 3F ED 4D",                         16'h1234);
+        mp_case("RETN",             "31 FE 3F ED 45",                         16'h1234);
+        mp_case("RST 18h",          "31 00 40 DF",                            16'h0018);
+        mp_case("EX (SP),HL",       "31 FE 3F 21 78 56 E3 76",                16'h1234);
+        mp_case("EX (SP),IX",       "31 FE 3F DD E3 76",                      16'h1234);
+        mp_case("EX (SP),IY",       "31 FE 3F FD E3 76",                      16'h1234);
+        mp_case("JP (HL) keeps it", "3A 00 20 21 07 00 E9 76",                16'h2001);
+        mp_case("IN A,(n)",         "3E 12 DB FF 76",                         16'h1300);
+        mp_case("OUT (n),A",        "3E 12 D3 FF 76",                         16'h1200);
+        mp_case("IN r,(C)",         "01 FF 12 ED 78 76",                      16'h1300);
+        mp_case("OUT (C),r",        "01 34 12 ED 79 76",                      16'h1235);
+        mp_case("INI",              "21 00 40 01 FF 12 ED A2 76",             16'h1300);
+        mp_case("IND",              "21 00 40 01 34 12 ED AA 76",             16'h1233);
+        mp_case("OUTI",             "21 00 40 01 34 12 ED A3 76",             16'h1135);
+        mp_case("OUTD",             "21 00 40 01 34 12 ED AB 76",             16'h1133);
+        mp_case("INIR",             "21 00 40 01 10 02 ED B2 76",             16'h0111);
+        mp_case("OTIR",             "21 00 40 01 10 02 ED B3 76",             16'h0011);
+        mp_case("LDI keeps it",     "3A 00 20 21 00 40 11 00 50 01 03 00 ED A0 76", 16'h2001);
+        mp_case("LDIR, BC=1",       "3A 00 20 21 00 40 11 00 50 01 01 00 ED B0 76", 16'h2001);
+        mp_case("LDIR repeats",     "21 00 40 11 00 50 01 03 00 ED B0 76",    16'h000A);
+        mp_case("LDDR repeats",     "21 00 40 11 00 50 01 03 00 ED B8 76",    16'h000A);
+        mp_case("CPI",              "3A 00 20 21 00 40 01 05 00 ED A1 76",    16'h2002);
+        mp_case("CPD",              "3A 00 20 21 00 40 01 05 00 ED A9 76",    16'h2000);
+        mp_case("CPIR, no match",   "3A 00 20 21 00 40 01 03 00 3E FF ED B1 76", 16'h000D);
+        mp_case("CPDR, no match",   "3A 00 20 21 00 40 01 03 00 3E FF ED B9 76", 16'h000B);
+        mp_case("CPIR, first byte", "3A 00 20 21 00 40 01 03 00 ED B1 76",    16'h2002);
+        mp_int_case("INT in IM 1",  "31 00 40 ED 56 FB 18 FE",             16'h0038, 8'hFF, 1'b0, 16'h0038);
+        mp_int_case("INT in IM 2",  "31 00 40 3E 12 ED 47 ED 5E FB 18 FE", 16'h3000, 8'h34, 1'b0, 16'h3000);
+        mp_int_case("INT in IM 0, RST 28h", "31 00 40 ED 46 FB 18 FE",     16'h0028, 8'hEF, 1'b0, 16'h0028);
+        mp_int_case("INT in IM 0, prefix",  "31 00 40 ED 46 FB 18 FE",     16'h0038, 8'hED, 1'b0, 16'h0038);
+        mp_int_case("NMI",          "31 00 40 18 FE",                      16'h0066, 8'hFF, 1'b1, 16'h0066);
+
+        // Seen by software: BIT n,(HL) takes flag bits 5 and 3 from MEMPTR bits 13 and 11.
+        start("MEMPTR: LD A,(BC) then BIT 0,(HL) shows bits 13 and 11");
+        load(16'h0000, "01 FF 27 0A 21 00 40 CB 46 76");     // MEMPTR = 2800: both set
+        run();
+        ckf(8'h28, 8'h28);
         finish_test();
 
         $display("[z80_isa_tb] CE_DIV=%0d WAIT_MAX=%0d: %0d passed, %0d failed",

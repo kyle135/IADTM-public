@@ -236,10 +236,11 @@ module z80
     logic [7:0]   w_alu_flags;
     logic [7:0]   w_wb_flags;                   // ALU flags as written (BIT (IX+d): bits 5/3 from the address)
     // MEMPTR (WZ): the Z80's internal address latch. Only BIT n,(HL) exposes it (in flag
-    // bits 5 and 3). Tracked for the instructions that set it: 16-bit loads and stores
-    // through (nn) and LD A,(nn)/LD (nn),A, JP/CALL nn, taken JR/DJNZ, ADD/ADC/SBC
-    // HL/IX/IY, RLD/RRD and the (IX+d)/(IY+d) forms. Others (returns, RST, EX (SP),HL,
-    // LD A,(BC)/(DE), block and I/O instructions, interrupts) leave it unchanged.
+    // bits 5 and 3). Set as memptr_eng.txt (boo_boo, Vladimir Kladov) describes: 16-bit
+    // loads and stores through (nn), LD A,(nn)/(rr) and LD (nn)/(rr),A, JP/CALL nn (taken
+    // or not), taken JR/DJNZ, returns, RST, interrupts, EX (SP),rr, ADD/ADC/SBC HL/IX/IY,
+    // RLD/RRD, the (IX+d)/(IY+d) forms, I/O, CPI/CPD and repeating LDIR/LDDR/CPIR/CPDR.
+    // Others leave it unchanged.
     logic [15:0]  r_wz_q;
     logic         w_insn_end;
     logic         w_alu_write_a;
@@ -842,6 +843,29 @@ module z80
             else if (((r_state_q == S_MEM_RD) || (r_state_q == S_MEM_WR)) && (r_idx_sel_q != IDX_HL) &&
                      !w_ctrl_wait_stall)
                 r_wz_q <= w_idx_ea;
+            // A return, RST or interrupt: the address it jumps to (as the PC, below)
+            else if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall &&
+                     ((r_exec_q == X_RET) || (r_exec_q == X_RET_CC) || (r_exec_q == X_RETI) ||
+                      (r_exec_q == X_RETN) || (r_exec_q == X_INT_IM2)))
+                r_wz_q <= {i_dat, (r_exec_q == X_INT_IM2) ? r_ld_lo_q : r_op_lo_q};
+            else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_RST))
+                r_wz_q <= {10'b0, r_ir_q[5:3], 3'b0};
+            else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall &&
+                     ((r_exec_q == X_INT_IM0) || (r_exec_q == X_INT_IM1)))
+                r_wz_q <= 16'h0038;
+            else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_NMI))
+                r_wz_q <= 16'h0066;
+            // I/O: the port address + 1 (IND, OUTD: - 1). INI puts BC on the bus before B
+            // counts down and OUTI after, as MEMPTR takes it. OUT (n),A: {A, n + 1}.
+            else if (((r_state_q == S_IO_RD) || (r_state_q == S_IO_WR)) && !w_ctrl_wait_stall) begin
+                if ((r_exec_q == X_IND) || (r_exec_q == X_INDR) ||
+                    (r_exec_q == X_OUTD) || (r_exec_q == X_OTDR))
+                    r_wz_q <= w_bus_adr - 16'd1;
+                else if (r_exec_q == X_OUT)
+                    r_wz_q <= {w_bus_adr[15:8], w_bus_adr[7:0] + 8'd1};
+                else
+                    r_wz_q <= w_bus_adr + 16'd1;
+            end
             else if (w_insn_end) begin
                 unique case (r_exec_q)
                     X_LD_RR_MEM_NN, X_LD_MEM_NN_RR, X_LD_HL_MEM_NN, X_LD_IX_MEM_NN, X_LD_IY_MEM_NN,
@@ -852,6 +876,22 @@ module z80
                     X_JP, X_JP_CC, X_CALL, X_CALL_CC:
                         r_wz_q <= {r_op_hi_q, r_op_lo_q};
                     X_RLD, X_RRD: r_wz_q <= w_hl + 16'd1;
+                    X_EX_SP_HL, X_EX_SP_IX, X_EX_SP_IY:
+                        r_wz_q <= {r_op_hi_q, r_op_lo_q};      // the value from the stack
+                    X_LD_A_MEM_RR:
+                        r_wz_q <= w_rr_pair + 16'd1;
+                    X_LD_MEM_RR_A: begin
+                        logic [15:0] v_rr1;
+                        v_rr1 = w_rr_pair + 16'd1;
+                        r_wz_q <= {w_a_q, v_rr1[7:0]};
+                    end
+                    // A repeat: the instruction's address + 1 (the PC goes back to it)
+                    X_LDIR, X_LDDR:
+                        if (w_block_repeat) r_wz_q <= r_pc_q - 16'd1;
+                    X_CPI:  r_wz_q <= r_wz_q + 16'd1;
+                    X_CPD:  r_wz_q <= r_wz_q - 16'd1;
+                    X_CPIR: r_wz_q <= w_block_repeat ? r_pc_q - 16'd1 : r_wz_q + 16'd1;
+                    X_CPDR: r_wz_q <= w_block_repeat ? r_pc_q - 16'd1 : r_wz_q - 16'd1;
                     default: ;
                 endcase
             end
