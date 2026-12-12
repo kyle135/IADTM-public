@@ -16,7 +16,7 @@
 //   +0.5   = 32'h3F00_0000
 //   +Inf   = 32'h7F80_0000
 //   -Inf   = 32'hFF80_0000
-//   qNaN   = 32'h7FC0_0000
+//   NaN    = 32'h7FC0_0000 (signalling in legacy MIPS: fraction bit 22 set)
 //
 // Test Plan:
 //   T1: 1.0 + 2.0 = 3.0            (normal addition)

@@ -15,7 +15,7 @@
 //   +2.0  = 32'h4000_0000
 //   +Inf  = 32'h7F80_0000
 //   -Inf  = 32'hFF80_0000
-//   qNaN  = 32'h7FC0_0000
+//   NaN   = 32'h7FC0_0000 (signalling in legacy MIPS: fraction bit 22 set)
 //
 // Test Plan:
 //   T1: 1.0  >  0.5  → gt=1, eq=0, lt=0, unordered=0

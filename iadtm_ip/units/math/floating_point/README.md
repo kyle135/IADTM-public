@@ -54,8 +54,14 @@ holds the SP/DP/QP format structs; each arithmetic unit carries its own copy of 
 | 0x00     | 0        | Positive/Negative Zero               |
 | 0x00     | != 0     | Denormalised (subnormal)             |
 | 0xFF     | 0        | Positive/Negative Infinity           |
-| 0xFF     | != 0     | NaN (quiet NaN = 0xFFC00000)         |
+| 0xFF     | != 0     | NaN: signalling if fraction bit 22 is set, quiet if clear (legacy MIPS) |
 | Other    | Any      | Normal number                        |
+
+NaNs follow legacy MIPS, as `mips32_1`'s FIR says (Has2008 = 0): fraction bit 22 set marks a
+signalling NaN, clear a quiet one. A signalling NaN operand or an invalid operation gives
+the default NaN `0x7FBFFFFF` and `invalid`; a quiet NaN operand passes through unchanged
+and raises nothing (`a`'s if both are quiet). `compare` only reports
+`unordered`; `coprocessor_1` decides which compares raise Invalid.
 
 ---
 

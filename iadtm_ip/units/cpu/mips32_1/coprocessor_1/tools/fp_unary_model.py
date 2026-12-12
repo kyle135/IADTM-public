@@ -13,13 +13,12 @@ ref_round. Run:  python3 fp_unary_model.py [N]
 """
 from fractions import Fraction
 import math, os, random, sys
-import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 '../../../../math/floating_point/tools'))
 import fp_model as F                                          # noqa: E402  (ref_round, to_frac)
 
-SQRT_QNAN = 0x7FC00000          # fp_sqrt's NaN result (existing behaviour)
+DNAN      = 0x7FBFFFFF          # legacy MIPS default NaN (fraction bit 22 set = signalling)
 POS_INF   = 0x7F800000
 
 def fields(x):
@@ -55,9 +54,9 @@ def isqrt_bits(x, nbits):
 
 def sqrt_model(a, rm):
     s, e, f = fields(a)
-    if e == 255 and f != 0: return SQRT_QNAN, int(not (f >> 22) & 1), 0   # sNaN: invalid
+    if e == 255 and f != 0: return (DNAN, 1, 0) if (f >> 22) & 1 else (a, 0, 0)  # sNaN; qNaN through
     if e == 0 and f == 0: return a, 0, 0                                   # +0 / -0
-    if s: return SQRT_QNAN, 1, 0                                           # x < 0, -inf
+    if s: return DNAN, 1, 0                                                # x < 0, -inf
     if e == 255: return POS_INF, 0, 0
     sig = f | ((1 << 23) if e else 0)
     ee = e if e else 1
@@ -77,9 +76,9 @@ def sqrt_model(a, rm):
 
 def sqrt_ref(a, rm):
     s, e, f = fields(a)
-    if e == 255 and f != 0: return SQRT_QNAN, int(not (f >> 22) & 1), 0
+    if e == 255 and f != 0: return (DNAN, 1, 0) if (f >> 22) & 1 else (a, 0, 0)
     if e == 0 and f == 0: return a, 0, 0
-    if s: return SQRT_QNAN, 1, 0
+    if s: return DNAN, 1, 0
     if e == 255: return POS_INF, 0, 0
     v = F.to_frac(a)                              # N / 2^k
     t = 160                                       # v * 4^t is an integer (k <= 149 + 23)
@@ -160,7 +159,7 @@ def rand_single(rng):
     c = rng.random()
     if c < 0.35: return rng.getrandbits(32)
     if c < 0.50: return (rng.getrandbits(1) << 31) | rng.getrandbits(23)            # denormal
-    if c < 0.60: return rng.choice([0, 0x80000000, 0x7F800000, 0xFF800000, 0x7FC00000,
+    if c < 0.60: return rng.choice([0, 0x80000000, 0x7F800000, 0xFF800000, 0x7FC00000, 0x7FBFFFFF, 0xFF800001,
                                     0x7F800001, 0x3F800000, 0x40000000, 0x40800000,
                                     0x00000001, 0x007FFFFF, 0x00800000, 0x7F7FFFFF,
                                     0x3F000000, 0xBF000000, 0x3FC00000, 0xBFC00000,
@@ -204,6 +203,7 @@ def check(n, seed):
 
 def numpy_check(n, seed):
     """Round to nearest against numpy: sqrt and int32 -> float32 (hardware IEEE)."""
+    import numpy as np
     rng = np.random.default_rng(seed)
     a = rng.integers(0, 1 << 31, n, dtype=np.uint64).astype(np.uint32)   # non-negative
     w = rng.integers(0, 1 << 32, n, dtype=np.uint64).astype(np.uint32)
@@ -221,4 +221,7 @@ def numpy_check(n, seed):
 if __name__ == '__main__':
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 20000
     print('exact reference, all rounding modes:', {k: f'{v}/{n}' for k, v in check(n, 1).items()})
-    print('numpy float32, round to nearest:   ', {k: f'{v}/{n * 5}' for k, v in numpy_check(n * 5, 2).items()})
+    try:
+        print('numpy float32, round to nearest:   ', {k: f'{v}/{n * 5}' for k, v in numpy_check(n * 5, 2).items()})
+    except ImportError:
+        print('numpy float32: skipped (no numpy)')

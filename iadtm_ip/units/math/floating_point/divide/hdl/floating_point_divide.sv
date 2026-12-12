@@ -24,9 +24,14 @@
 //                 5. fp_round: round to 24 bits in mode rm, with denormal results,
 //                    overflow to inf or the largest finite value, and the flags.
 //
-//               Exceptions: invalid for a NaN operand, 0/0 or inf/inf (the result is
-//               0xFFC00000); div_by_zero for a finite non-zero dividend over zero (the
-//               result is inf); overflow, underflow and inexact from fp_round.
+//               Exceptions: invalid for a signalling NaN operand, 0/0 or inf/inf;
+//               div_by_zero for a finite non-zero dividend over zero (the result is
+//               inf); overflow, underflow and inexact from fp_round.
+//               NaNs follow legacy MIPS (FIR.Has2008 = 0): fraction bit 22 set marks a
+//               signalling NaN, clear a quiet one. A signalling NaN operand or an
+//               invalid operation (0/0, inf/inf) gives the default NaN 0x7FBFFFFF and invalid; a
+//               quiet NaN operand passes through unchanged and raises nothing (a's if
+//               both are quiet).
 //
 // Parameters:
 //   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
@@ -142,10 +147,15 @@ module floating_point_divide
     wire zero_a = (a[30:0] == 31'h0);
     wire zero_b = (b[30:0] == 31'h0);
 
-    wire is_invalid  = nan_a | nan_b | (inf_a & inf_b) | (zero_a & zero_b);
-    wire is_div_zero = zero_b & ~zero_a & ~is_invalid & ~inf_a;
-    wire is_inf      = ((inf_a & ~is_invalid) | is_div_zero);
-    wire is_zero_r   = ((zero_a | inf_b) & ~is_invalid & ~is_inf);
+    // NaNs, legacy MIPS: fraction bit 22 set = signalling
+    wire snan_a = nan_a & man_a[22];
+    wire snan_b = nan_b & man_b[22];
+    wire any_nan = nan_a | nan_b;
+    wire is_invalid  = snan_a | snan_b | (~any_nan & ((inf_a & inf_b) | (zero_a & zero_b)));
+    wire is_nan_r    = any_nan | is_invalid;            // the result is a NaN
+    wire is_div_zero = zero_b & ~zero_a & ~is_nan_r & ~inf_a;
+    wire is_inf      = ((inf_a & ~is_nan_r) | is_div_zero);
+    wire is_zero_r   = ((zero_a | inf_b) & ~is_nan_r & ~is_inf);
     wire sign_res    = sign_a ^ sign_b;
 
     // A denormal has exponent 1 and no implicit 1
@@ -220,8 +230,10 @@ module floating_point_divide
     //-----------------------------------------------------------------------------------
     // Output mux (special cases first)
     //-----------------------------------------------------------------------------------
-    wire normal = ~is_invalid & ~is_inf & ~is_zero_r;
-    assign result      = is_invalid ? 32'hFFC0_0000            :
+    wire normal = ~is_nan_r & ~is_inf & ~is_zero_r;
+    assign result      = is_invalid ? 32'h7FBF_FFFF            :  // default NaN
+                         nan_a      ? a                        :  // quiet NaN through
+                         nan_b      ? b                        :
                          is_inf     ? {sign_res, 8'hFF, 23'h0} :
                          is_zero_r  ? {sign_res, 31'h0}        :
                                       rnd[31:0];

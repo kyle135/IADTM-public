@@ -38,7 +38,8 @@ module floating_point_tb;
     localparam logic [31:0] FP_THREE = 32'h40400000;  //   3.0
     localparam logic [31:0] FP_SIX   = 32'h40C00000;  //   6.0
     localparam logic [31:0] FP_PINF  = 32'h7F800000;  //  +Inf
-    localparam logic [31:0] FP_QNAN  = 32'h7FC00000;  // qNaN
+    localparam logic [31:0] FP_QNAN  = 32'h7FC00000;  // a signalling NaN in legacy MIPS (bit 22 set)
+    localparam logic [31:0] FP_LQNAN = 32'h7FBFFFFF;  // a quiet NaN (bit 22 clear): the default NaN
 
     //-----------------------------------------------------------------------------------
     // DUT Signals
@@ -187,7 +188,16 @@ module floating_point_tb;
         check_arith("1.0 / 0 = +Inf",    FP_PINF,  0, 0, 0, 1, 0);
 
         op = FP_DIV; a = FP_QNAN;  b = FP_QNAN;
-        check_arith("NaN / NaN = inv",    32'hFFC00000, 0, 0, 1, 0, 0);
+        check_arith("sNaN / sNaN = inv",  32'h7FBFFFFF, 0, 0, 1, 0, 0);
+
+        op = FP_DIV; a = 32'hFF800001; b = FP_ONE;
+        check_arith("qNaN / 1.0 passes",  32'hFF800001, 0, 0, 0, 0, 0);
+
+        op = FP_ADD; a = FP_ONE;   b = FP_LQNAN;
+        check_arith("1.0 + qNaN passes",  FP_LQNAN, 0, 0, 0, 0, 0);
+
+        op = FP_MUL; a = FP_LQNAN; b = FP_QNAN;
+        check_arith("qNaN * sNaN = inv",  32'h7FBFFFFF, 0, 0, 1, 0, 0);
 
         // ── Inexact (BUG-066) ────────────────────────────────────────────────────
         $display("--- Inexact ---");

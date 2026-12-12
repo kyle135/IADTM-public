@@ -36,7 +36,10 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
 5. `ABS.S`, `NEG.S` and `MOV.S` in one cycle, and the conditional moves (`FP_MOVC`):
    `MOVF.S`/`MOVT.S` write when FCC[cc] = tf, `MOVZ.S`/`MOVN.S` when the forwarded
    GPR[rt] (on `cp1_wdata`) is zero / non-zero; they never change FCSR
-6. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`
+6. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`.
+   A signalling NaN operand, or any NaN in a signalling compare (cond bit 3), raises
+   Invalid: Cause = V and Flags.V, or with Enable.V a trap that leaves FCC and Flags alone.
+   Any other compare clears Cause
 7. `cp1_fp_except`: an exception whose FCSR Enable bit is set (taken on the
    instruction's last EX cycle), or an FP operation this unit does not implement
    (Cause.E); the core raises it as FPE
@@ -93,6 +96,16 @@ denormal operands and results, `SQRT.S` is correctly rounded (a denormal operand
 included), `CVT.W.S` rounds to an integer in RM and `CVT.S.W` rounds a word that needs
 more than 24 bits. I (inexact) is set when the delivered result differs from the exact
 one, overflow included, and never together with V.
+
+NaNs are legacy MIPS, as FIR says (Has2008 = 0): fraction bit 22 set marks a signalling
+NaN. `ADD.S` to `DIV.S` and `SQRT.S` give the default NaN `0x7FBFFFFF` and V for a
+signalling NaN operand or an invalid operation (inf - inf, 0 * inf, 0/0, inf/inf, the root
+of a negative number), and pass a quiet NaN operand through unchanged with no V (fs's
+if both are quiet). The conversions to a word give V for any NaN. `MOV.S`, `NEG.S` and
+`ABS.S` copy the bits and never signal. Until 2026-12-12 the arithmetic gave `0xFFC00000`
+and V for every NaN operand, `SQRT.S` gave `0x7FC00000` and took bit 22 clear as
+signalling, and compares never raised V. `mips32_1_exception_tb` test 30 (`FPU_CMP_NAN`)
+checks the compares.
 
 An S- or W-format funct this unit does not implement (CVT.D.S, RECIP, RSQRT, and every
 W-format funct but CVT.S.W) is decoded as `FP_UNIMP`: Cause is set to E only, nothing else changes, and the instruction

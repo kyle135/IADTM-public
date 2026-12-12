@@ -21,8 +21,10 @@
 // Special cases:
 //   * +0 -> +0, -0 -> -0
 //   * +Inf -> +Inf
-//   * NaN -> qNaN (0x7FC00000); Invalid only for a signalling NaN
-//   * x < 0 (including -Inf and negative denormals) -> qNaN, Invalid
+//   * NaNs are legacy MIPS (FIR.Has2008 = 0): fraction bit 22 set marks a signalling
+//     NaN. A quiet NaN passes through unchanged; a signalling one gives the default
+//     NaN (0x7FBFFFFF) and Invalid
+//   * x < 0 (including -Inf and negative denormals) -> the default NaN, Invalid
 //
 // Flags: invalid as above; inexact when the root is not exact (never with invalid).
 // tools/fp_unary_model.py models this datapath bit for bit and checks it against an
@@ -47,7 +49,7 @@ module fp_sqrt
     //-----------------------------------------------------------------------------------
     // IEEE 754 single-precision field extraction
     //-----------------------------------------------------------------------------------
-    localparam logic [D-1:0] QNAN    = 32'h7FC0_0000;  // canonical quiet NaN
+    localparam logic [D-1:0] DNAN    = 32'h7FBF_FFFF;  // legacy MIPS default NaN
     localparam logic [D-1:0] POS_INF = 32'h7F80_0000;
 
     wire        a_sign  = a[31];
@@ -57,7 +59,7 @@ module fp_sqrt
     wire a_is_zero    = (a_exp == 8'h00) && (a_frac == 23'h0);
     wire a_is_inf     = (a_exp == 8'hFF) && (a_frac == 23'h0);
     wire a_is_nan     = (a_exp == 8'hFF) && (a_frac != 23'h0);
-    wire a_is_snan    = a_is_nan && (a_frac[22] == 1'b0);
+    wire a_is_snan    = a_is_nan && a_frac[22];       // legacy MIPS: bit 22 set
 
     //-----------------------------------------------------------------------------------
     // 1. Normalise. A denormal has no implicit 1 and exponent 1.
@@ -133,13 +135,13 @@ module fp_sqrt
         invalid = 1'b0;
         inexact = 1'b0;
         if (a_is_nan) begin
-            result  = QNAN;
-            invalid = a_is_snan;          // signaling NaN raises Invalid
+            result  = a_is_snan ? DNAN : a;   // a quiet NaN passes through
+            invalid = a_is_snan;              // a signalling NaN raises Invalid
         end else if (a_is_zero) begin
             result  = a;                  // +0 or -0
         end else if (a_sign) begin
             // Any non-zero negative (including -Inf): Invalid -> qNaN
-            result  = QNAN;
+            result  = DNAN;
             invalid = 1'b1;
         end else if (a_is_inf) begin
             result  = POS_INF;

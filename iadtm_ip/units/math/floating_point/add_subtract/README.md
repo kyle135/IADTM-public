@@ -26,7 +26,7 @@ when `subtract=1` it computes `result = a - b`.
 | `result`    | Output    | `D`     | IEEE 754 SP result                 |
 | `overflow`  | Output    | 1       | Result exceeds max finite value    |
 | `underflow` | Output    | 1       | Result magnitude too small         |
-| `invalid`   | Output    | 1       | NaN input or Inf-Inf               |
+| `invalid`   | Output    | 1       | Signalling NaN input or Inf-Inf    |
 | `inexact`   | Output    | 1       | Rounded result differs from exact  |
 
 ## Algorithm
@@ -53,7 +53,12 @@ the exponent is below 1, and on overflow gives inf, or the largest finite value 
 the mode rounds toward zero for that sign. `overflow`: the result rounded with
 unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^-126)
 and inexact. `inexact`: the delivered result differs from the exact one (overflow
-included; special results are exact). An invalid operation gives `0xFFC00000`.
+included; special results are exact).
+
+NaNs follow legacy MIPS, as the FPU's FIR says (Has2008 = 0): fraction bit 22 set marks a
+signalling NaN, clear a quiet one. A signalling NaN operand or an invalid operation gives
+the default NaN `0x7FBFFFFF` and `invalid`; a quiet NaN operand passes through unchanged
+and raises nothing (`a`'s if both are quiet; `b` as given, its sign not flipped by a subtract).
 
 ## Verification
 

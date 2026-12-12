@@ -9,15 +9,29 @@ Rounding modes are MIPS FCSR.RM: 0 nearest-even, 1 toward zero, 2 toward +inf, 3
 Flags: overflow  = the result rounded with unbounded exponent is >= 2^128
        underflow = tiny before rounding (|exact| < 2^-126, nonzero) and inexact
        inexact   = the delivered result differs from the exact one (includes overflow)
-       invalid   = any NaN operand, inf-inf, 0*inf, 0/0, inf/inf (existing behaviour)
+       invalid   = a signalling NaN operand, inf-inf, 0*inf, 0/0, inf/inf
        div_by_zero = finite nonzero / 0
-NaN result: 0xFFC00000 (existing behaviour; any NaN counts as a match against numpy).
+NaNs are legacy MIPS (FIR.Has2008 = 0): fraction bit 22 set marks a signalling NaN. A
+signalling NaN operand or an invalid operation gives the default NaN 0x7FBFFFFF; a quiet NaN
+operand passes through unchanged (a's first, b as given). numpy (IEEE 754-2008 NaNs) is
+compared only where no operand is a NaN; it is needed only for that check.
 """
 from fractions import Fraction
 import random, struct, sys
-import numpy as np
 
-QNAN = 0xFFC00000
+DNAN = 0x7FBFFFFF                               # legacy MIPS default NaN
+
+def is_nan(x): return ((x >> 23) & 0xFF) == 255 and (x & 0x7FFFFF) != 0
+def is_snan(x): return is_nan(x) and (x >> 22) & 1 == 1
+
+def nan_rule(a, b, op_invalid):
+    """The result tuple when it is a NaN, else None. op_invalid: inf-inf and the like,
+    for operands that are not NaNs."""
+    if is_snan(a) or is_snan(b): return DNAN, 0, 0, 1, 0, 0
+    if is_nan(a): return a, 0, 0, 0, 0, 0
+    if is_nan(b): return b, 0, 0, 0, 0, 0
+    if op_invalid: return DNAN, 0, 0, 1, 0, 0
+    return None
 MASK27 = (1 << 27) - 1
 
 def fields(x):
@@ -85,8 +99,8 @@ def fp_addsub(a, b, sub, rm):
     sa, ea, siga, nana, infa, zeroa = unpack(a)
     sb, eb, sigb, nanb, infb, zerob = unpack(b)
     sb ^= sub
-    invalid = nana or nanb or (infa and infb and sa != sb)
-    if invalid: return QNAN, 0, 0, 1, 0, 0
+    n = nan_rule(a, b, infa and infb and sa != sb)
+    if n: return n
     if infa or infb: return ((sa if infa else sb) << 31) | (255 << 23), 0, 0, 0, 0, 0
     if zeroa and zerob: return zero_sign_exact(sa, sb, rm) << 31, 0, 0, 0, 0, 0
     # order by magnitude: compare {exponent, fraction} of the encodings
@@ -118,7 +132,8 @@ def fp_mul(a, b, rm):
     sa, ea, siga, nana, infa, zeroa = unpack(a)
     sb, eb, sigb, nanb, infb, zerob = unpack(b)
     sr = sa ^ sb
-    if nana or nanb or (infa and zerob) or (zeroa and infb): return QNAN, 0, 0, 1, 0, 0
+    n = nan_rule(a, b, (infa and zerob) or (zeroa and infb))
+    if n: return n
     if infa or infb: return (sr << 31) | (255 << 23), 0, 0, 0, 0, 0
     if zeroa or zerob: return sr << 31, 0, 0, 0, 0, 0
     p = siga * sigb                             # 48 bits
@@ -133,7 +148,8 @@ def fp_div(a, b, rm):
     sa, ea, siga, nana, infa, zeroa = unpack(a)
     sb, eb, sigb, nanb, infb, zerob = unpack(b)
     sr = sa ^ sb
-    if nana or nanb or (infa and infb) or (zeroa and zerob): return QNAN, 0, 0, 1, 0, 0
+    n = nan_rule(a, b, (infa and infb) or (zeroa and zerob))
+    if n: return n
     if infa: return (sr << 31) | (255 << 23), 0, 0, 0, 0, 0
     if infb: return sr << 31, 0, 0, 0, 0, 0
     if zerob: return (sr << 31) | (255 << 23), 0, 0, 0, 1, 0
@@ -196,11 +212,11 @@ def ref_round(v, rm):
 
 def ref_op(op, a, b, rm):
     sa, ea, fa = fields(a); sb, eb, fb = fields(b)
-    nan = lambda e, f: e == 255 and f != 0
     inf = lambda e, f: e == 255 and f == 0
     if op in ('add', 'sub'):
         sb2 = sb ^ (op == 'sub')
-        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and inf(eb, fb) and sa != sb2): return QNAN, 0, 0, 1, 0, 0
+        n = nan_rule(a, b, inf(ea, fa) and inf(eb, fb) and sa != sb2)
+        if n: return n
         if inf(ea, fa): return a & 0xFF800000, 0, 0, 0, 0, 0
         if inf(eb, fb): return (sb2 << 31) | (255 << 23), 0, 0, 0, 0, 0
         v = to_frac(a) + (to_frac(b) if op == 'add' else -to_frac(b))
@@ -209,8 +225,9 @@ def ref_op(op, a, b, rm):
             if za and sa == sb2: return sa << 31, 0, 0, 0, 0, 0
             return (1 if rm == 3 else 0) << 31, 0, 0, 0, 0, 0
     elif op == 'mul':
-        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and (b & 0x7FFFFFFF) == 0) or \
-           (inf(eb, fb) and (a & 0x7FFFFFFF) == 0): return QNAN, 0, 0, 1, 0, 0
+        n = nan_rule(a, b, (inf(ea, fa) and (b & 0x7FFFFFFF) == 0) or
+                           (inf(eb, fb) and (a & 0x7FFFFFFF) == 0))
+        if n: return n
         s = sa ^ sb
         if inf(ea, fa) or inf(eb, fb): return (s << 31) | (255 << 23), 0, 0, 0, 0, 0
         v = to_frac(a) * to_frac(b)
@@ -218,7 +235,8 @@ def ref_op(op, a, b, rm):
     else:
         s = sa ^ sb
         za = (a & 0x7FFFFFFF) == 0; zb = (b & 0x7FFFFFFF) == 0
-        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and inf(eb, fb)) or (za and zb): return QNAN, 0, 0, 1, 0, 0
+        n = nan_rule(a, b, (inf(ea, fa) and inf(eb, fb)) or (za and zb))
+        if n: return n
         if inf(ea, fa): return (s << 31) | (255 << 23), 0, 0, 0, 0, 0
         if inf(eb, fb): return s << 31, 0, 0, 0, 0, 0
         if zb: return (s << 31) | (255 << 23), 0, 0, 0, 1, 0
@@ -234,8 +252,6 @@ def model_op(op, a, b, rm):
     if op == 'mul': return fp_mul(a, b, rm)
     return fp_div(a, b, rm)
 
-def is_nan(x): return ((x >> 23) & 0xFF) == 255 and (x & 0x7FFFFF) != 0
-
 # ---------------------------------------------------------------------------------------
 # Operand generators
 # ---------------------------------------------------------------------------------------
@@ -244,7 +260,7 @@ def rand_operand(rng):
     if c < 0.40: return rng.getrandbits(32)                              # anything
     if c < 0.55: return (rng.getrandbits(1) << 31) | rng.getrandbits(23)  # denormal
     if c < 0.65: return (rng.getrandbits(1) << 31) | (rng.choice([1, 2, 3, 253, 254, 126, 127, 128]) << 23) | rng.getrandbits(23)
-    if c < 0.72: return rng.choice([0, 0x80000000, 0x7F800000, 0xFF800000, 0x7FC00000, 0x7F800001,
+    if c < 0.72: return rng.choice([0, 0x80000000, 0x7F800000, 0xFF800000, 0x7FC00000, 0x7F800001, 0xFFBFFFFF, 0x7FA00001,
                                     0x3F800000, 0xBF800000, 0x00000001, 0x80000001, 0x007FFFFF, 0x00800000,
                                     0x7F7FFFFF, 0xFF7FFFFF])
     if c < 0.80:
@@ -275,7 +291,7 @@ def check(n, seed, ops=('add', 'sub', 'mul', 'div')):
         for op in ops:
             m = model_op(op, a, b, rm); r = ref_op(op, a, b, rm)
             cnt[op] += 1
-            same = (m[0] == r[0] or (is_nan(m[0]) and is_nan(r[0]))) and m[1:] == r[1:]
+            same = m == r
             if not same:
                 bad[op] += 1
                 if shown < 12:
@@ -285,6 +301,7 @@ def check(n, seed, ops=('add', 'sub', 'mul', 'div')):
 
 def numpy_check(n, seed):
     """Round-to-nearest results against numpy float32 (hardware IEEE, denormals on)."""
+    import numpy as np
     rng = np.random.default_rng(seed)
     a = rng.integers(0, 1 << 32, n, dtype=np.uint64).astype(np.uint32)
     b = rng.integers(0, 1 << 32, n, dtype=np.uint64).astype(np.uint32)
@@ -299,6 +316,7 @@ def numpy_check(n, seed):
     for i in range(n):
         ai, bi = int(a[i]), int(b[i])
         for op, arr in outs.items():
+            if is_nan(ai) or is_nan(bi): continue       # numpy's NaNs are 2008 ones
             exp = int(arr[i]); got = model_op(op, ai, bi, 0)[0]
             if not (got == exp or (is_nan(got) and is_nan(exp))):
                 bad[op] += 1
@@ -309,5 +327,8 @@ if __name__ == '__main__':
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 20000
     cnt, bad = check(n, 1)
     print('exact reference, all rounding modes:', {k: f'{bad[k]}/{cnt[k]}' for k in cnt})
-    nn, nbad = numpy_check(n * 5, 2)
-    print('numpy float32, round to nearest:   ', {k: f'{nbad[k]}/{nn}' for k in nbad})
+    try:
+        nn, nbad = numpy_check(n * 5, 2)
+        print('numpy float32, round to nearest:   ', {k: f'{nbad[k]}/{nn}' for k in nbad})
+    except ImportError:
+        print('numpy float32: skipped (no numpy)')

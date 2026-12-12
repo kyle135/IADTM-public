@@ -420,9 +420,16 @@ module coprocessor_1
     //
     //   Maps func[3:0] (cp1_fp_cond) to a single boolean result using the IEEE 754 / MIPS32
     //   comparison truth table.  cond[3]=1 selects the "signaling" variant of the
-    //   same comparison (same arithmetic result; future: signal Invalid on QNaN input).
+    //   same comparison: the same result, but any NaN operand raises Invalid. NaNs are
+    //   legacy MIPS (FIR.Has2008 = 0): fraction bit 22 set marks a signalling NaN,
+    //   which raises Invalid in every compare. A compare writes Cause (V or nothing)
+    //   and ORs V into Flags; with Enable.V set it traps instead and FCC is unchanged.
     //-----------------------------------------------------------------------------------
     logic fp_cond_true;
+    wire  fp_snan_a   = (fpr_a_dat[30:23] == 8'hFF) && fpr_a_dat[22];
+    wire  fp_snan_b   = (fpr_b_dat[30:23] == 8'hFF) && fpr_b_dat[22];
+    wire  fp_cmp_inv  = fp_snan_a | fp_snan_b | (cp1_fp_cond[3] & fp_unordered);
+    wire  fp_cmp_trap = fp_is_cmp && fp_cmp_inv && fcsr[CP1_FCSR_ENABLE_LSB + CP1_EXC_V];
 
     always_comb begin : fp_cond_eval
         case (cp1_fp_cond)
@@ -592,11 +599,20 @@ module coprocessor_1
                 // Unimplemented operation: Cause = E only (E has no Enable or Flag bit)
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= 6'b10_0000;
             end else if (fp_is_cmp) begin
-                // C.cond.S: set or clear the addressed FCC bit
-                if (fp_cond_true)
-                    fcsr <= fcsr |  fcsr_fcc_mask;
-                else
-                    fcsr <= fcsr & ~fcsr_fcc_mask;
+                // C.cond.S: Cause = V or nothing; unless that traps, V into Flags and
+                // the addressed FCC bit set or cleared
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= {1'b0, fp_cmp_inv, 4'b0000};
+                if (!fp_cmp_trap) begin
+                    fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
+                        fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | {fp_cmp_inv, 4'b0000};
+                    fcsr[CP1_FCSR_FCC0_BIT] <= fcsr_fcc_mask[CP1_FCSR_FCC0_BIT] ? fp_cond_true
+                                                                                 : fcsr[CP1_FCSR_FCC0_BIT];
+                    fcsr[CP1_FCSR_FCC_HI_MSB:CP1_FCSR_FCC_HI_LSB] <=
+                        (fcsr[CP1_FCSR_FCC_HI_MSB:CP1_FCSR_FCC_HI_LSB]
+                         & ~fcsr_fcc_mask[CP1_FCSR_FCC_HI_MSB:CP1_FCSR_FCC_HI_LSB])
+                        | (fcsr_fcc_mask[CP1_FCSR_FCC_HI_MSB:CP1_FCSR_FCC_HI_LSB]
+                           & {7{fp_cond_true}});
+                end
             end
         end
     end : cp1_state
@@ -618,7 +634,7 @@ module coprocessor_1
     //   so each cause met the enable of the next lower exception, and it fired on the
     //   op's first EX cycle, before the multicycle flags had settled.)
     //-----------------------------------------------------------------------------------
-    assign cp1_fp_except = fp_trap || fp_is_unimp;
+    assign cp1_fp_except = fp_trap || fp_is_unimp || fp_cmp_trap;
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — FPR Read (MFC1)

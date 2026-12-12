@@ -77,6 +77,11 @@
 //                FCSR alone; MTHC1/MFHC1 with Status.FR = 0 use $f21 for $f20, and with
 //                FR = 1 the high lane of $f20; Status reads FR back; FIR = 0x00510000.
 //   NO_FPU_FR  : a core built with FPU_ENABLE = 0: Status.FR stays 0 when written.
+//   FPU_CMP_NAN: C.cond.S with legacy MIPS NaNs (bit 22 set = signalling). C.UEQ.S of a
+//                quiet NaN sets FCC0 with no exception; C.LT.S (signalling) of it gives
+//                Cause.V and Flags.V and clears FCC0; C.UEQ.S of a signalling NaN gives V
+//                and sets FCC0; with Enable.V it traps (FPE at its PC, Cause = V, Flags
+//                and FCC0 unchanged).
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -485,6 +490,30 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[51] = 32'h1000_FFFF;    // b .
                 load_handler(224);
             end
+            30: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h3C10_7FC0;       // lui   s0, 0x7FC0 (a signalling NaN)
+                rom[3]  = 32'h4490_0800;       // mtc1  s0, $f1
+                rom[4]  = 32'h3C11_7FBF;       // lui   s1, 0x7FBF
+                rom[5]  = 32'h3631_FFFF;       // ori   s1, s1, 0xFFFF (a quiet NaN)
+                rom[6]  = 32'h4491_1000;       // mtc1  s1, $f2
+                rom[7]  = 32'h3C12_3F80;       // lui   s2, 0x3F80 (1.0)
+                rom[8]  = 32'h4492_1800;       // mtc1  s2, $f3
+                rom[10] = 32'h4603_1033;       // c.ueq.s $f2, $f3 (quiet NaN: true, no V)
+                rom[12] = 32'h444C_F800;       // cfc1  t4, FCSR
+                rom[13] = 32'h4603_103C;       // c.lt.s  $f2, $f3 (signalling compare: V)
+                rom[15] = 32'h444D_F800;       // cfc1  t5, FCSR
+                rom[16] = 32'h44C0_F800;       // ctc1  zero, FCSR
+                rom[18] = 32'h4603_0833;       // c.ueq.s $f1, $f3 (signalling NaN: true, V)
+                rom[20] = 32'h444E_F800;       // cfc1  t6, FCSR
+                rom[21] = 32'h2404_0800;       // addiu a0, zero, 0x800 (FCSR.Enable.V)
+                rom[22] = 32'h44C4_F800;       // ctc1  a0, FCSR
+                rom[24] = 32'h4603_0833;       // c.ueq.s $f1, $f3 (traps)
+                rom[25] = 32'h2405_0077;       // addiu a1, zero, 0x77 (must not run)
+                rom[26] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
             29: begin
                 rom[0]  = 32'h3C08_2440;       // lui   t0, 0x2440 (CU1, FR, BEV)
                 rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
@@ -842,7 +871,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(f[12] == 32'hC030_0000,   $sformatf("movn.s rt = 5 forwarded from EX: moves (%08h)", f[12]));
                 check(f[13] == 32'h3F80_0000,   $sformatf("movz.s rt = 5 forwarded from WB: does not move (%08h)", f[13]));
                 check(f[14] == 32'h3F80_0000,   $sformatf("movn.s rt = 0 forwarded from EX: does not move (%08h)", f[14]));
-                check(gpr(17) == 32'h0200_1006, $sformatf("moves: FCSR unchanged but FCC1 (%08h)", gpr(17)));
+                // C.EQ.S writes Cause (no exception: Cause.I from the FLOOR.W.S goes); the moves leave FCSR alone
+                check(gpr(17) == 32'h0200_0006, $sformatf("moves: FCSR unchanged but FCC1 and the compare's Cause (%08h)", gpr(17)));
                 check(f[16] == 32'h7FFF_FFFF,   $sformatf("floor.w.s 3.0e9: saturates (%08h)", f[16]));
                 check(gpr(18) == 32'h0201_0046, $sformatf("floor.w.s 3.0e9: Cause = V, Flags V | I (%08h)", gpr(18)));
                 check(fp_hold_cycles == 5 * 24, $sformatf("round..floor: 5 operations held in EX like CVT.W.S (%0d)", fp_hold_cycles));
@@ -853,6 +883,16 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(22) == 32'h1234_5678 && u_dut.u_coprocessor_1.fpr_hi[21] == 32'h0,
                       $sformatf("FR = 0: mthc1 $f20 wrote $f21, no high lane (%08h, hi %08h)", gpr(22), u_dut.u_coprocessor_1.fpr_hi[21]));
                 check(gpr(23) == 32'h0051_0000, $sformatf("FIR = F64 | W | S (%08h)", gpr(23)));
+            end
+            30: begin
+                check(gpr(12) == 32'h0080_0000, $sformatf("cmp: C.UEQ.S of a quiet NaN sets FCC0, no V (%08h)", gpr(12)));
+                check(gpr(13) == 32'h0001_0040, $sformatf("cmp: C.LT.S of a quiet NaN: Cause.V, Flags.V, FCC0 clear (%08h)", gpr(13)));
+                check(gpr(14) == 32'h0081_0040, $sformatf("cmp: C.UEQ.S of a signalling NaN: FCC0, Cause.V, Flags.V (%08h)", gpr(14)));
+                check(exc_count == 1,           $sformatf("cmp: one exception taken (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd15,    $sformatf("cmp: ExcCode = FPE (%0d)", gpr(11)[6:2]));
+                check(gpr(9)  == 32'hBFC0_0060, $sformatf("cmp: EPC = the trapping C.UEQ.S (%08h)", gpr(9)));
+                check(u_dut.u_coprocessor_1.fcsr == 32'h0001_0800, $sformatf("cmp: FCSR = Cause.V and Enable.V; Flags and FCC0 unchanged (%08h)", u_dut.u_coprocessor_1.fcsr));
+                check(gpr(5)  == 32'h0,         $sformatf("cmp: next instruction does not run (a1 = %08h)", gpr(5)));
             end
             29: begin
                 check(exc_count == 0,           $sformatf("no FPU: no exception (%0d)", exc_count));
@@ -881,7 +921,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 30;
+    localparam int N = 31;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -916,6 +956,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(27)) u_env_fpu_ctxsw   (done[27], pass[27], fail[27]);
     mips32_1_exception_env #(.TEST(28)) u_env_fpu_ops     (done[28], pass[28], fail[28]);
     mips32_1_exception_env #(.TEST(29)) u_env_no_fpu_fr   (done[29], pass[29], fail[29]);
+    mips32_1_exception_env #(.TEST(30)) u_env_fpu_cmp_nan (done[30], pass[30], fail[30]);
 
     initial begin
         wait (&done);
