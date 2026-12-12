@@ -689,9 +689,9 @@ module z80
         endcase
     end
     // Interrupt responses (counted from T1 of the fetch they replace): NMI 11,
-    // IM 0 (RST on the bus) and IM 1 13, IM 2 19.
+    // IM 1 13, IM 2 19. IM 0 runs an instruction: its total + 2 (r_im0_q).
     assign w_tgt = (r_exec_q == X_INT_NMI)                            ? 6'd11 :
-                   ((r_exec_q == X_INT_IM0) || (r_exec_q == X_INT_IM1)) ? 6'd13 :
+                   (r_exec_q == X_INT_IM1)                            ? 6'd13 :
                    (r_exec_q == X_INT_IM2)                            ? 6'd19 :
                    {1'b0, r_tgt_q} + (w_taken_now ? {3'b0, w_tgt_extra} : 6'd0) +
                    (r_im0_q ? 6'd2 : 6'd0);                    // IM 0: a 6-T-state acknowledge for the M1
@@ -753,24 +753,32 @@ module z80
         // Interrupt acknowledge. IM 0 with an unprefixed instruction on the bus runs it: the
         // byte becomes the opcode and decode follows (decode and the first execute state are
         // the acknowledge's T3-T4, as for a fetch); its operand bytes come from memory read
-        // cycles the device answers, with the PC left at the interrupted address. IM 1,
-        // IM 2, and IM 0 with a prefix byte (taken as RST 38h) refresh in S_INT_RFSH, then
-        // push the PC.
+        // cycles the device answers, with the PC left at the interrupted address. IM 0 with
+        // a prefix byte (CB, DD, ED, FD) refreshes in S_INT_RFSH and then fetches the rest
+        // of the opcode in normal M1 cycles (S_PREFIX), again at the interrupted address,
+        // which the device answers. Zilog says only that later bytes come by "a normal memory
+        // read sequence"; an M1 fetch for a prefix's opcode byte is an assumption, not
+        // measured on a Z80. IM 1 and IM 2 refresh in S_INT_RFSH, then push the PC.
         r_im0_next = (r_state_q == S_FETCH) ? 1'b0 : r_im0_q;
         if ((r_state_q == S_INT_ACK) && !w_ctrl_wait_stall) begin
-            if ((r_exec_q == X_INT_IM0) && (i_dat != 8'hCB) && (i_dat != 8'hDD) &&
-                (i_dat != 8'hED) && (i_dat != 8'hFD)) begin
-                r_ir_next     = i_dat;
-                r_prefix_next = 8'h00;
-                r_im0_next    = 1'b1;
-                r_state_next  = S_DECODE;
+            if (r_exec_q == X_INT_IM0) begin
+                r_im0_next = 1'b1;
+                if ((i_dat == 8'hCB) || (i_dat == 8'hDD) || (i_dat == 8'hED) || (i_dat == 8'hFD)) begin
+                    r_prefix_next = i_dat;
+                    r_state_next  = S_INT_RFSH;
+                end else begin
+                    r_ir_next     = i_dat;
+                    r_prefix_next = 8'h00;
+                    r_state_next  = S_DECODE;
+                end
             end else
                 r_state_next  = S_INT_RFSH;
         end
         if (r_state_q == S_INT_RFSH)
-            r_state_next = w_tstate_last ? S_STACK_WR1 : S_INT_RFSH;
-        // IM 0: no PC increment for the operand bytes either
-        if (r_im0_q && ((r_state_q == S_OP_FETCH1) || (r_state_q == S_OP_FETCH2)))
+            r_state_next = !w_tstate_last ? S_INT_RFSH : r_im0_q ? S_PREFIX : S_STACK_WR1;
+        // IM 0: no PC increment for the further opcode bytes, displacement or operands
+        if (r_im0_q && ((r_state_q == S_PREFIX) || (r_state_q == S_IDX_D) || (r_state_q == S_IDX_OP) ||
+                        (r_state_q == S_OP_FETCH1) || (r_state_q == S_OP_FETCH2)))
             r_pc_next = r_pc_q;
 
         if ((r_state_q == S_PAD) && !r_busak_q) begin
@@ -850,8 +858,7 @@ module z80
                 r_wz_q <= {i_dat, (r_exec_q == X_INT_IM2) ? r_ld_lo_q : r_op_lo_q};
             else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_RST))
                 r_wz_q <= {10'b0, r_ir_q[5:3], 3'b0};
-            else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall &&
-                     ((r_exec_q == X_INT_IM0) || (r_exec_q == X_INT_IM1)))
+            else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM1))
                 r_wz_q <= 16'h0038;
             else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_NMI))
                 r_wz_q <= 16'h0066;
@@ -1013,11 +1020,6 @@ module z80
             // RST: after stack push, jump to the page-zero vector in the opcode
             if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_RST))
                 r_pc_q <= {10'b0, r_ir_q[5:3], 3'b0};
-
-            // INT (IM 0) with a prefix byte on the bus: taken as RST 38h. Any other byte is
-            // run as an instruction (r_im0_q) and never reaches here.
-            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM0))
-                r_pc_q <= 16'h0038;
 
             // INT (IM2): jump through the vector table once both bytes are read
             if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM2))

@@ -180,7 +180,7 @@ package z80_pkg;
     localparam z80_exec_t X_RETN           = 7'd117;    // RETN (ED 45) - Return from NMI: pop PC, IFF1←IFF2
     localparam z80_exec_t X_INT_IM1        = 7'd118;    // Maskable INT acknowledge (IM0/1): push PC, jump 0x0038, IFF1=0
     localparam z80_exec_t X_INT_NMI        = 7'd119;    // NMI acknowledge: push PC, jump 0x0066, IFF2←IFF1, IFF1=0
-    localparam z80_exec_t X_INT_IM0        = 8'd150;    // Maskable INT acknowledge in IM 0: push PC, jump to the RST on the bus
+    localparam z80_exec_t X_INT_IM0        = 8'd150;    // Maskable INT acknowledge in IM 0: run the instruction the device puts on the bus
     localparam z80_exec_t X_INT_IM2        = 8'd151;    // Maskable INT acknowledge in IM 2: push PC, jump through the {I,vector} table
     localparam z80_exec_t X_SLL_R          = 8'd152;    // SLL R (CB 30-37), undocumented: shift left, bit 0 <- 1
     // Accumulator, flag and memory-through-pair classes //------------------------------

@@ -36,7 +36,30 @@ module z80_tstate_tb;
         ce       = (ce_count == 0);
     end
 
-    wire [7:0] dat_i = (!iorq_n && !m1_n) ? 8'hFF : (!iorq_n) ? 8'h5A : mem[adr];
+    // IM 0 device: the acknowledge reads inta_vec, and the M1 and memory reads after it read
+    // dev[0..dev_n-1] (the PC is held, so the address says nothing).
+    logic [7:0] inta_vec = 8'hFF;
+    logic [7:0] dev [0:3];
+    int         dev_n = 0, dev_i = 0;
+    logic       dev_arm = 1'b0, dev_rd_q = 1'b0;
+    wire        dev_rd = dev_arm && (dev_i < dev_n) && !mreq_n && !rd_n;
+    always @(posedge clk) if (ce) begin
+        if (!rst_n) dev_arm <= 1'b0;                        // armed only by this case's acknowledge
+        else if (!iorq_n && !m1_n) begin dev_arm <= (dev_n > 0); dev_i <= 0; end
+        else if (dev_rd_q && !dev_rd) dev_i <= dev_i + 1;
+        dev_rd_q <= dev_rd;
+    end
+    wire [7:0] dat_i = (!iorq_n && !m1_n) ? inta_vec : dev_rd ? dev[dev_i] : (!iorq_n) ? 8'h5A : mem[adr];
+
+    // The clock at which each M1 cycle starts, and which one was an interrupt acknowledge
+    int          m1_t [0:4095];
+    int          m1_k = 0, ack_k = -1;
+    logic        r_m1_n = 1'b1;
+    always @(posedge clk) if (ce && rst_n) begin
+        if (!m1_n && r_m1_n && (m1_k < 4096)) begin m1_t[m1_k] = ticks; m1_k++; end
+        if (!m1_n && !iorq_n && (ack_k < 0)) ack_k = m1_k - 1;
+        r_m1_n = m1_n;
+    end
     always @(posedge clk) if (ce && !mreq_n && !wr_n) mem[adr] = dat_o;
 
     z80 dut (
@@ -121,6 +144,36 @@ module z80_tstate_tb;
     // interrupt (nmi: NMI, else INT) is raised once 0104h is fetched. Counts from the M1
     // cycle of the last sled address fetched to the M1 cycle at the vector. During the
     // acknowledge the bus reads FFh: RST 38h in IM 0, the vector table at I:FFh in IM 2.
+    // IM 0 running a prefixed instruction from the bus: vec is the acknowledge's byte, bytes
+    // the rest. Counts from the acknowledge's M1 to the M1 two after it (the prefix's opcode
+    // fetch, then the next instruction): the instruction's UM0080 total + 2.
+    task automatic im0case(input string name, input string setup, input logic [7:0] vec,
+                           input string bytes, input int exp);
+        int got, n;
+        for (int a = 0; a < 65536; a++) begin mem[a] = 8'h76; seen[a] = 1'b0; end
+        void'(hexbytes(setup, 0));
+        for (int a = 16'h0100; a < 16'h0140; a++) mem[a] = 8'h00;
+        n = (bytes.len() + 1) / 3;
+        for (int i = 0; i < n; i++) void'($sscanf(bytes.substr(3 * i, 3 * i + 1), "%h", dev[i]));
+        inta_vec = vec; dev_n = n;
+        int_n = 1'b1; nmi_n = 1'b1; rchk = 1'b1; m1_k = 0; ack_k = -1;
+        rst_n = 1'b0; p_m1_n = 1'b1; m1_seen = 0; p_rfsh_n = 1'b1; q_m1_n = 1'b1; r_m1_n = 1'b1;
+        repeat (4 * CE_DIV) @(negedge clk);
+        rst_n = 1'b1;
+        for (int g = 0; g < 400 * CE_DIV && !seen[16'h0104]; g++) @(negedge clk);
+        int_n = 1'b0;
+        for (int g = 0; g < 400 * CE_DIV && !(ack_k >= 0 && m1_k > ack_k + 2); g++) @(negedge clk);
+        int_n = 1'b1;
+        cases++;
+        got = (ack_k >= 0 && m1_k > ack_k + 2) ? m1_t[ack_k + 2] - m1_t[ack_k] : -1;
+        if (got != exp || dev_i != n) begin
+            fails++;
+            $display("  FAIL %-22s %0d T-states, expected %0d; %0d of %0d device bytes read",
+                     name, got, exp, dev_i, n);
+        end
+        inta_vec = 8'hFF; dev_n = 0;
+    endtask
+
     task automatic icase(input string name, input string setup, input bit nmi,
                          input int vec, input int exp);
         int last, got;
@@ -157,6 +210,7 @@ module z80_tstate_tb;
     localparam string S_IX  = "DD 21 00 80";                    // LD IX,8000h
     localparam string S_RET = "31 00 F0 21 00 01 E5";           // SP = F000h; PUSH 0100h
     localparam string NONE  = "";
+    localparam string IM0   = "31 00 F0 ED 46 FB C3 00 01";     // SP, IM 0, EI, JP 0100h
 
     initial begin
         $display("z80_tstate_tb: CE_DIV = %0d", CE_DIV);
@@ -272,6 +326,11 @@ module z80_tstate_tb;
         // Interrupt responses
         icase("NMI",            "31 00 F0 C3 00 01", 1'b1, 16'h0066, 11);
         icase("INT IM 0 (RST 38h)", "31 00 F0 ED 46 FB C3 00 01", 1'b0, 16'h0038, 13);
+        im0case("IM 0 ED 44 (NEG)",   IM0, 8'hED, "44", 10);
+        im0case("IM 0 CB 07 (RLC A)", IM0, 8'hCB, "07", 10);
+        im0case("IM 0 DD 21 LD IX,nn", IM0, 8'hDD, "21 34 12", 16);
+        im0case("IM 0 SET 0,(IX+d)",  {"DD 21 00 80 ", IM0}, 8'hDD, "CB 05 C6", 25);
+        im0case("IM 0 ED 4B LD BC,(nn)", IM0, 8'hED, "4B 00 80", 22);
         icase("INT IM 1",       "31 00 F0 ED 56 FB C3 00 01", 1'b0, 16'h0038, 13);
         icase("INT IM 2",       "31 00 F0 3E 80 ED 47 ED 5E FB C3 00 01", 1'b0, 16'h0200, 19);
 

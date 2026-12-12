@@ -41,9 +41,9 @@ module z80_isa_tb;
     logic        int_n = 1'b1;
     logic        nmi_n = 1'b1;
     logic [7:0]  int_vector = 8'hFF;
-    // IM 0: the bytes after the opcode, which the device supplies in the memory reads that
-    // follow its acknowledge (the PC is not advanced, so the address says nothing).
-    logic [7:0]  im0_dev [0:1];
+    // IM 0: the bytes after the first, which the device supplies in the M1 and memory reads
+    // that follow its acknowledge (the PC is not advanced, so the address says nothing).
+    logic [7:0]  im0_dev [0:3];
     int          im0_n = 0, im0_idx = 0;
     logic        im0_arm = 1'b0, im0_rd_q = 1'b0;
     logic [7:0]  mem [0:65535];
@@ -131,9 +131,10 @@ module z80_isa_tb;
         end
     end : SLOW_MEMORY
 
-    wire im0_rd = im0_arm && (im0_idx < im0_n) && !mreq_n && !rd_n && m1_n;
+    wire im0_rd = im0_arm && (im0_idx < im0_n) && !mreq_n && !rd_n;
     always @(posedge clk) if (ce) begin
-        if (!iorq_n && !m1_n) begin im0_arm <= (im0_n > 0); im0_idx <= 0; end
+        if (!rst_n) im0_arm <= 1'b0;                        // armed only by this case's acknowledge
+        else if (!iorq_n && !m1_n) begin im0_arm <= (im0_n > 0); im0_idx <= 0; end
         else if (im0_rd_q && !im0_rd) im0_idx <= im0_idx + 1;   // a device read ended
         im0_rd_q <= im0_rd;
     end
@@ -1465,15 +1466,65 @@ module z80_isa_tb;
         ck8("IFF1", 8'(dut.u_register_file.r_iff1_q), 8'h00);
         finish_test();
 
-        start("INT in IM 0 with a prefix byte on the bus (RST 38h)");
-        load(16'h0000, "31 00 40 ED 46 FB 76");
-        load(16'h0038, "3E 88 18 FE");
-        int_vector = 8'hED;
+        // IM 0 with a prefixed instruction: the opcode bytes after the prefix come in normal
+        // M1 cycles at the interrupted address, then any displacement and operands in memory
+        // reads; the device answers all of them. After it, INC A at 0009 and HALT.
+        start("INT in IM 0 with ED 44 (NEG) on the bus");
+        load(16'h0000, "31 00 40 3E 10 ED 46 FB 76 3C 76");
+        int_vector = 8'hED; im0_dev[0] = 8'h44; im0_n = 1;
         int_n = 1'b0;
         release_reset();
         run_cycles(400);
-        ck8("A", a, 8'h88);
-        ck16("SP", sp, 16'h3FFE);
+        ck8("A", a, 8'hF1);
+        ck16("SP", sp, 16'h4000);
+        ck8("device bytes read", 8'(im0_idx), 8'd1);
+        ck8("IFF1", 8'(dut.u_register_file.r_iff1_q), 8'h00);
+        finish_test();
+
+        start("INT in IM 0 with CB 07 (RLC A) on the bus");
+        load(16'h0000, "31 00 40 3E 10 ED 46 FB 76 3C 76");
+        int_vector = 8'hCB; im0_dev[0] = 8'h07; im0_n = 1;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h21);
+        ck16("SP", sp, 16'h4000);
+        ck8("device bytes read", 8'(im0_idx), 8'd1);
+        finish_test();
+
+        start("INT in IM 0 with DD 21 nn (LD IX,nn) on the bus");
+        load(16'h0000, "31 00 40 3E 10 ED 46 FB 76 3C 76");
+        int_vector = 8'hDD; im0_dev[0] = 8'h21; im0_dev[1] = 8'h34; im0_dev[2] = 8'h12; im0_n = 3;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck16("IX", ix, 16'h1234);
+        ck8("A", a, 8'h11);
+        ck8("device bytes read", 8'(im0_idx), 8'd3);
+        finish_test();
+
+        start("INT in IM 0 with DD CB d C6 (SET 0,(IX+d)) on the bus");
+        load(16'h0000, "DD 21 00 50 31 00 40 3E 10 ED 46 FB 76 3C 76");
+        int_vector = 8'hDD; im0_dev[0] = 8'hCB; im0_dev[1] = 8'h05; im0_dev[2] = 8'hC6; im0_n = 3;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(500);
+        ckm(16'h5005, 8'h01);
+        ck8("A", a, 8'h11);
+        ck8("device bytes read", 8'(im0_idx), 8'd3);
+        finish_test();
+
+        start("INT in IM 0 with ED 4B nn (LD BC,(nn)) on the bus");
+        load(16'h0000, "31 00 40 3E 10 ED 46 FB 76 3C 76");
+        load(16'h2000, "34 12");
+        int_vector = 8'hED; im0_dev[0] = 8'h4B; im0_dev[1] = 8'h00; im0_dev[2] = 8'h20; im0_n = 3;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(500);
+        ck16("BC", bc, 16'h1234);
+        ck16("MEMPTR", wz, 16'h2001);
+        ck8("A", a, 8'h11);
+        ck8("device bytes read", 8'(im0_idx), 8'd3);
         finish_test();
 
         start("NMI and RETN");
@@ -1548,7 +1599,6 @@ module z80_isa_tb;
         mp_int_case("INT in IM 1",  "31 00 40 ED 56 FB 18 FE",             16'h0038, 8'hFF, 1'b0, 16'h0038);
         mp_int_case("INT in IM 2",  "31 00 40 3E 12 ED 47 ED 5E FB 18 FE", 16'h3000, 8'h34, 1'b0, 16'h3000);
         mp_int_case("INT in IM 0, RST 28h", "31 00 40 ED 46 FB 18 FE",     16'h0028, 8'hEF, 1'b0, 16'h0028);
-        mp_int_case("INT in IM 0, prefix",  "31 00 40 ED 46 FB 18 FE",     16'h0038, 8'hED, 1'b0, 16'h0038);
         mp_int_case("NMI",          "31 00 40 18 FE",                      16'h0066, 8'hFF, 1'b1, 16'h0066);
 
         // Seen by software: BIT n,(HL) takes flag bits 5 and 3 from MEMPTR bits 13 and 11.

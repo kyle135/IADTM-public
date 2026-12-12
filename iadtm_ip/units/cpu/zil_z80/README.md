@@ -111,8 +111,9 @@ family (NEG, special loads, 16-bit ADC/SBC, block moves, block search and block 
 shadow register set, interrupt modes 0, 1 and 2, and the undocumented `IXH`/`IXL`/`IYH`/`IYL`
 and `SLL` forms that ZEXDOC exercises, the `DD CB` register-copy forms, and flag bits 5
 and 3 as ZEXALL checks them, and the MEMPTR register that `BIT n,(HL)` shows, for every
-instruction that sets it. Not implemented: IM 0 with a prefixed instruction on the bus (see
-[§10 Open Items](#10-open-items)). The software-visible
+instruction that sets it. IM 0 runs any instruction the device puts on the bus, prefixed
+ones included (see [§7.4](#74-notes); how a Z80 reads a prefix's opcode byte there is
+assumed, not measured). The software-visible
 state, ISA coverage, and external interface are detailed in [§2](#2-programmers-model),
 [§7](#7-instruction-set-coverage), and [§6](#6-external-interface) respectively.
 
@@ -124,8 +125,8 @@ testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_t
 a bare-metal C software-image regression, all run under Verilator.
 
 **Last verification result (2026-12-10, Verilator 5.052):** ZEXALL PASS (all 67 groups, flag bits 5 and 3
-included, one group per image); ZEXDOC PASS (all 67 groups); `isa_check` PASS (294 of 294 cases at CE_DIV 1
-and 6, with no wait states and with up to 6 random wait states a bus cycle); `tstate_check` PASS (105 of 105
+included, one group per image); ZEXDOC PASS (all 67 groups); `isa_check` PASS (297 of 297 cases at CE_DIV 1
+and 6, with no wait states and with up to 6 random wait states a bus cycle); `tstate_check` PASS (110 of 110
 at CE_DIV 1 and 6); `z80_tb` PASS (21 of 21, 2026-12-06); `sw_regression` PASS (4 of 4, SDCC 4.6.0);
 `verilator_all` in `consoles/sms`, `md` and `ng` PASS.
 
@@ -263,7 +264,7 @@ are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter 
 | S_OP_FETCH1, S_OP_FETCH2 | Operand fetch (M2/M3) | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows i_pc |
 | S_IDX_D, S_IDX_OP | `DD CB`/`FD CB` displacement and final opcode | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Read as memory reads, not M1 cycles |
 | S_INT_ACK | Maskable interrupt acknowledge, after the fetch's T1 | 3 (T2, TW, TW) | T2–TW | — | TW–TW | — | — | — | Two automatic wait states, IORQ low in both; the device drives its vector, read as the second ends, and `/WAIT` extends the second. With the fetch's T1 and the T3–T4 that follow, 6 T-states, as on a Z80. |
-| S_INT_RFSH | Interrupt acknowledge T3–T4 | 2 | — | T3–T4 | — | — | — | T3–T4 | Refresh with `{I, R}`; IM 1, IM 2, and IM 0 with a prefix byte. IM 0 with an unprefixed instruction goes to `S_DECODE` instead, as a fetch does. |
+| S_INT_RFSH | Interrupt acknowledge T3–T4 | 2 | — | T3–T4 | — | — | — | T3–T4 | Refresh with `{I, R}`; IM 1 and IM 2 then push the PC, and IM 0 with a prefix byte goes on to `S_PREFIX`. IM 0 with an unprefixed instruction goes to `S_DECODE` instead, as a fetch does. |
 | S_MEM_RD | Memory read | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows memory address (HL, IX+d, IY+d, nn); data latched at T3 |
 | S_MEM_WR | Memory write | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows memory address; data driven T2–T3 |
 | S_STACK_RD1, S_STACK_RD2 | Stack pop | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows SP; data latched at T3 |
@@ -293,8 +294,8 @@ Totals are exact; the placement of bus cycles inside an instruction is not. Padd
 at the end, so, for example, a taken `JR e` reads its displacement in T5–T7 and then waits
 5 T-states, where a Z80 reads it and then computes for 5. Software that counts T-states
 between instructions, as the Neo Geo's and Sega's sound drivers do, sees Z80 timing.
-`hvl/z80_tstate_tb.sv` (`make tstate_check`) checks 105 instructions and interrupt
-responses from M1 to M1, and `z80_isa_tb` flags any instruction whose datapath runs past
+`hvl/z80_tstate_tb.sv` (`make tstate_check`) checks 105 instructions, the interrupt
+responses and five prefixed IM 0 instructions from M1 to M1, and `z80_isa_tb` flags any instruction whose datapath runs past
 its total (the governor can only lengthen one).
 
 #### WAIT Signal Insertion
@@ -412,8 +413,8 @@ sw/
 | `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`, the shadow set `AF' BC' DE' HL'`, `IX`/`IY`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Complete** |
 | `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Complete** |
 | `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Complete** |
-| `hvl/z80_tstate_tb.sv`           | `z80_tstate_tb`           | T-state totals of 105 instructions and the four interrupt responses, M1 to M1, against UM0080, at CE_DIV 1 and 6 (`make tstate_check`). | Passing |
-| `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 294 cases (with NMIs and IM 1 interrupts at random bus phases, and IM 0 running instructions from the bus, and MEMPTR after each instruction that sets it), at CE_DIV 1 and 6, each with no wait states and with 0-6 random wait states a bus cycle from a slow memory (`make isa_check`). | Passing |
+| `hvl/z80_tstate_tb.sv`           | `z80_tstate_tb`           | T-state totals of 105 instructions, the four interrupt responses and five prefixed instructions run in IM 0 (their total + 2), M1 to M1, against UM0080, at CE_DIV 1 and 6 (`make tstate_check`). | Passing |
+| `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 297 cases (with NMIs and IM 1 interrupts at random bus phases, and IM 0 running instructions from the bus, and MEMPTR after each instruction that sets it), at CE_DIV 1 and 6, each with no wait states and with 0-6 random wait states a bus cycle from a slow memory (`make isa_check`). | Passing |
 | `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | ZEXDOC PASS, 67 of 67 (2026-11-08) |
 
 #### `z80.sv`
@@ -515,8 +516,8 @@ This section separates:
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
 Validation run summary (2026-11-08, Verilator 5.052):
-- `make tstate_check`: **PASS**, 105 of 105 at CE_DIV 1 and 6 (2026-12-09). With the governor disabled, 81 fail.
-- `make isa_check`: **PASS**, 294 of 294 cases (2026-12-11) in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6, with
+- `make tstate_check`: **PASS**, 110 of 110 at CE_DIV 1 and 6 (2026-12-11). With the governor disabled, 81 fail.
+- `make isa_check`: **PASS**, 297 of 297 cases (2026-12-11) in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6, with
   no wait states and with `WAIT_MAX` = 6 (2026-12-06): each bus cycle, opcode fetches and
   interrupt acknowledges included, holds `/WAIT` low for 0-6 enabled clocks from its start,
   reads give a garbage byte until then, writes wait for the end, the address and write
@@ -578,7 +579,7 @@ every instruction in §7.2 also has a `z80_isa_tb` case.
 | `DI` | IFF1←0, IFF2←0 | — | Disable maskable interrupts immediately. | Yes | Yes | DI_EI test |
 | `RETI` | PC←stack; IFF1←IFF2 | — | Return from maskable interrupt service routine; restore interrupt state. | Yes | Yes | INT_RETI test |
 | `RETN` | PC←stack; IFF1←IFF2 | — | Return from NMI service routine; restore pre-NMI interrupt state. | Yes | Yes | NMI_RETN test |
-| `IM 0` | mode←0 | — | Set interrupt mode 0; the interrupting device puts an unprefixed instruction on the bus, which runs with the PC unchanged (a prefix byte is taken as `RST 38h`). | Yes | Yes | `INT in IM 0 with RST on the bus`, `INT in IM 0 with CALL nn on the bus`, `INT in IM 0 with INC A on the bus`, `INT in IM 0 with a prefix byte on the bus (RST 38h)` |
+| `IM 0` | mode←0 | — | Set interrupt mode 0; the interrupting device puts an instruction on the bus, which runs with the PC unchanged; after a prefix byte the rest of the opcode comes in M1 cycles (§7.4). | Yes | Yes | `INT in IM 0 with RST on the bus`, `INT in IM 0 with CALL nn on the bus`, `INT in IM 0 with INC A on the bus`, `INT in IM 0 with ED 44 (NEG) on the bus` and four more prefixed forms |
 | `IM 1` | mode←1 | — | Set interrupt mode 1; vectors to fixed address `$0038`. | Yes | Yes | `IM 1`, `INT in IM 1, waking HALT` |
 | `IM 2` | mode←2 | — | Set interrupt mode 2; the vector is read from the table at `{I, vector}`. | Yes | Yes | `IM 2`, `INT in IM 2` |
 
@@ -672,10 +673,14 @@ and `SLL` forms are implemented and checked by ZEXDOC only.
 - The shadow register set (`AF'`, `BC'`, `DE'`, `HL'`) is modeled; `EX AF,AF'` and `EXX`
   swap it.
 - IM 2 reads its vector from the table at `{I, vector}`, using the whole vector byte.
-- IM 0 runs the unprefixed instruction the device puts on the bus: the acknowledge's byte is
-  the opcode, and the device answers the memory reads that follow for its operands; the PC is
-  not advanced, so `RST` and `CALL nn` push the interrupted address. A prefix byte on the bus
-  (`CB`, `DD`, `ED`, `FD`) is taken as `RST 38h`.
+- IM 0 runs the instruction the device puts on the bus: the acknowledge's byte is the first
+  opcode byte, and the device answers the cycles that follow for the rest; the PC is not
+  advanced, so `RST` and `CALL nn` push the interrupted address. After a prefix byte (`CB`,
+  `DD`, `ED`, `FD`) the acknowledge refreshes, then the core reads the next opcode byte in a
+  normal M1 cycle (MREQ, with a refresh) at the interrupted address, and any displacement and
+  operands in memory reads, as for a fetch. The total is the instruction's + 2. The Z80 User
+  Manual says only that later bytes come by "a normal memory read sequence"; an M1 cycle for
+  a prefix's opcode byte is an assumption, not measured on a Z80.
 - `hvl/z80_isa_tb.sv` runs every case at full rate and with `i_ce` high one clock in six,
   as the Neo Geo runs the core. Both must give the same result.
 - The software suite currently includes the workloads listed in `sw/src/` (see
@@ -702,7 +707,7 @@ HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
 | File | Status | Description |
 |------|--------|-------------|
 | `hvl/z80_tb.sv`            | Passing (21 of 21) | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
-| `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 294 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6; 39 check MEMPTR against `memptr_eng.txt`. Flags exclude bits 5 and 3; T-states are checked by `z80_tstate_tb`. |
+| `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 297 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6; 39 check MEMPTR against `memptr_eng.txt`. Flags exclude bits 5 and 3; T-states are checked by `z80_tstate_tb`. |
 | `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08); ZEXALL PASS, 67 of 67 (2026-12-10) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
 | `sw/Makefile`              | Working | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
 | `sw/src/halt_test.c`       | Workload | Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). |
@@ -908,7 +913,6 @@ Tracked in [`ISSUES.md`](../../../../ISSUES.md) as `FEAT-052`.
 
 | Item | Status |
 |------|--------|
-| IM 0 with a prefixed instruction on the bus | Taken as `RST 38h`. A Z80 reads the further opcode bytes in more acknowledge cycles. |
 | Bus-cycle placement inside an instruction | Totals are exact (UM0080), but the Z80's internal T-states come at the end of the instruction here, and a prefix M1 has no refresh cycle. |
 
 
@@ -968,6 +972,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.11 | 2026-12-11 | _pending_ | **`FEAT-052` part: IM 0 runs prefixed instructions.** A `CB`, `DD`, `ED` or `FD` on the bus in IM 0 was taken as `RST 38h`. Now the acknowledge sets `r_prefix_q` and `r_im0_q`, refreshes in `S_INT_RFSH`, and goes to `S_PREFIX`: the next opcode byte comes in a normal M1 cycle, and any displacement and operands in memory reads, all with the PC held at the interrupted address, which the device answers. The M1 cycle for that byte is an assumption (the Z80 User Manual says only "a normal memory read sequence"). `X_INT_IM0` no longer pushes the PC. `z80_isa_tb` replaces its `RST 38h` case with five (`ED 44`, `CB 07`, `DD 21 nn`, `DD CB d C6`, `ED 4B nn`; 297 cases), and its IM 0 device now answers M1 reads and is disarmed at reset (a case could be answered by the last case's device). `z80_tstate_tb` gains the same five, at their total + 2: 110 of 110 at CE_DIV 1 and 6, refresh addresses included. All ten fail on rev 1.10. `isa_check` in four configurations, `z80_tb`, `md_gate3_tb` and `md_tb` pass; `sw_regression`, `sms` and `ng` not run (no SDCC on this host). | `FEAT-052` (part) |
 | 1.10 | 2026-12-11 | `c4d7abd0` | **`FEAT-052` part: MEMPTR for every instruction that sets it.** Following `memptr_eng.txt` (boo_boo, Vladimir Kladov): returns, `RST` and interrupts (IM 0 with a prefix, IM 1, IM 2, NMI) set it to the address they jump to; `EX (SP),HL/IX/IY` to the value from the stack; `LD A,(BC)/(DE)` to rr + 1 and `LD (BC)/(DE),A` to `{A, rr + 1}` low byte; I/O to the port address + 1 (`IND`, `OUTD`: − 1; `OUT (n),A`: `{A, n + 1}`), taken from the bus, where `INI` drives BC before B counts down and `OUTI` after; `CPI`/`CPD` to MEMPTR ± 1; a repeating `LDIR`/`LDDR`/`CPIR`/`CPDR` to the instruction's address + 1. `z80_isa_tb` reads MEMPTR (`dut.r_wz_q`) after 38 programs and through `BIT 0,(HL)`'s flag bits 5 and 3 in one more: 294 cases; 35 of the new ones fail on rev 1.9 (the other 4 check that MEMPTR is left alone). `isa_check` 294 of 294 in four configurations, `tstate_check` 105 of 105 at CE_DIV 1 and 6, `z80_tb` 21 of 21, and `md_gate3_tb` and `md_tb` in `consoles/md` pass (Verilator 5.052). `sw_regression` and the `sms` and `ng` benches were not run: SDCC is not installed on this host. | `FEAT-052` (part) |
 | 1.9 | 2026-12-10 | `19c2b5b8` | ZEXALL passes, 67 of 67 groups. | |
 | 1.8 | 2026-12-10 | `309f81f3` | **`FEAT-052` part: the `DD CB` register-copy forms, flag bits 5 and 3, and MEMPTR, checked by ZEXALL.** `DD CB d op`/`FD CB d op` with a register field other than 6 write the result to memory and copy it to the register (two new `isa_check` cases per CB operation: 255 cases). Flag bits 5 and 3: `ADD HL/IX/IY` from bits 13 and 11 of the result (they were kept), `CP` from the operand, `CPI`/`CPD` from A − (HL) − H, `LDI`/`LDD` from A + the byte moved, `BIT n,(IX+d)` from the address and `BIT n,(HL)` from a new MEMPTR (WZ) register, which 16-bit `ADD`/`ADC`/`SBC`, `JR`/`DJNZ`, indexed accesses, `(nn)` loads and stores, `JP`, `CALL` and `RLD`/`RRD` set. ZEXALL: 19 of 67 groups run, all pass. `isa_check` 255 of 255 in four configurations, `tstate_check`, `sw_regression` and `verilator_all` in `consoles/sms`, `md` and `ng` pass (Verilator 5.052). | |
