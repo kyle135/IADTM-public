@@ -544,6 +544,13 @@ module mips32_1
     wire         exception_taken;       // CP0 → PC: redirect pulse
     // R3000A mode                      //-----------------------------------------------
     wire         cp0_status_isc;        // CP0 → EX: SR.IsC (R3000A mode; 0 otherwise)
+    wire [D-1:0] dbg_bpc, dbg_bpcm;     // CP0 → EX: BPC, BPCM (R3000A mode; 0 otherwise)
+    wire [D-1:0] dbg_bda, dbg_bdam;     // CP0 → EX: BDA, BDAM
+    wire [D-1:0] dbg_dcic;              // CP0 → EX: DCIC
+    wire [  5:0] dbg_status_set;        // EX → CP0: DCIC bits 5-0 to set
+    wire         exc_debug;             // The exception is a COP0 breakpoint (debug vector)
+    reg          ex_bt;                 // EX: in the delay slot of a taken branch (Cause.BT)
+    reg  [A-1:0] r3k_tar;               // Target of the last taken branch (TAR)
     reg          ex_rfe;                // EX: RFE (R3000A mode)
     reg          ex_wait;               // EX: WAIT (Release 2)
     reg          ex_mfmc0;              // EX: DI or EI (Release 2)
@@ -805,7 +812,11 @@ module mips32_1
     // COP1, LWC1 and SWC1, CU2 COP2, LWC2 and SWC2; COP3, LWC3 and SWC3 always raise CpU with
     // CE = 3 (there is no coprocessor 3). The MIPS32 encodings LDC1/SDC1/COP1X/MOVCI and
     // LDC2/SDC2 are Reserved Instruction there.
-    wire rd_cu0_op = rd_instruction_valid && ((rd_op == COP0) || ((rd_op == CACHE) && !R3000A));
+    // R3000A: MFC0/MTC0 with r16-r31 ("garbage", psx-spx) need no CU0 in user mode.
+    wire rd_cop0_garbage = R3000A && (rd_op == COP0) && rd_instruction[15]
+                         && ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100));
+    wire rd_cu0_op = rd_instruction_valid && (((rd_op == COP0) && !rd_cop0_garbage)
+                                              || ((rd_op == CACHE) && !R3000A));
     wire rd_cu1_op = rd_instruction_valid && ((rd_op == COP1) || (rd_op == LWC1) || (rd_op == SWC1)
                      || (!R3000A && ((rd_op == 6'h35) || (rd_op == 6'h3D) || (rd_op == 6'h13)
                                      || ((rd_op == SPECIAL) && (rd_instruction[5:0] == 6'h01)))));
@@ -987,7 +998,12 @@ module mips32_1
                 COP1, LWC1, SWC1,                       // Coprocessor Unusable (FPU_ENABLE = 0)
                 6'h13, 6'h33, 6'h3B: rd_ri_r3k = 1'b0;  // COP3, LWC3, SWC3: Coprocessor Unusable
                 COP0: rd_ri_r3k = !((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
-                                    || (rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000)));
+                                    || (rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000)))
+                                  // MFC0/MTC0 with r0-r2, r4 or r10 (no such register)
+                                  || (((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100))
+                                      && ((rd_instruction[15:11] <= 5'd2)
+                                          || (rd_instruction[15:11] == 5'd4)
+                                          || (rd_instruction[15:11] == 5'd10)));
                 COP2: rd_ri_r3k = !(rd_is_mfc2 || rd_is_cfc2 || rd_is_mtc2 || rd_is_ctc2
                                     || rd_is_bc2 || rd_is_cop2_cmd);
                 default: rd_ri_r3k = 1'b1;
@@ -1148,6 +1164,7 @@ module mips32_1
 
             ex_pc             <= {A{1'b0}};
             ex_in_delay_slot  <= 1'b0;
+            ex_bt             <= 1'b0;
             ex_syscall        <= 1'b0;
             ex_break          <= 1'b0;
             ex_div            <= 1'b0;
@@ -1231,6 +1248,7 @@ module mips32_1
             // as a delay slot of a taken branch when set.
             ex_pc             <= rd_program_counter - 32'd4; // the fetch PC runs one word ahead of the instruction it accompanies
             ex_in_delay_slot  <= delay_slot_active || nt_slot;
+            ex_bt             <= delay_slot_active;
             ex_syscall        <= rd_is_syscall;
             ex_break          <= rd_is_break;
             ex_div            <= rd_is_div;
@@ -1391,11 +1409,54 @@ module mips32_1
     // mode) raises its exception in EX and must not reach the bus: before BUG-055 it went
     // out to physical 0 (the DMMU's paddr for a failed translation).
     // An LWC2 or SWC2 starts its access only once CP2 is not busy.
+    // ── COP0 breakpoints (R3000A mode; psx-spx "COP0 - Debug Registers") ─────────────────
+    // DCIC.DE, a kind enable (PCE; DAE with DR or DW) and KD or UD (by bit 31 of the
+    // address, not by SR.KUc) arm a compare: ((address ^ BPC) & BPCM) == 0 for the
+    // instruction in EX, ((address ^ BDA) & BDAM) == 0 for its load or store; a zero mask
+    // never matches. A match sets DCIC status bits; with DCIC.TR it also takes a Break
+    // exception to the debug vector before the instruction acts: it makes no access
+    // (memory_read/memory_write), and the rest is gated by exception_req as for any
+    // exception. The compare uses the registers as they are while the instruction is in
+    // EX, so an MTC0 to them acts from the next instruction on. An execution match beats
+    // everything but an interrupt and a faulting fetch (which still sets the status); an
+    // address error beats a data trap (the status is still set). DCIC.TE and the jump
+    // redirection bits (12-13) do nothing.
+    function automatic logic dbg_armed(input logic [31:0] dcic, input logic [31:0] addr,
+                                       input logic [31:0] kind);
+        logic [31:0] m;
+        m = 32'h0080_0000 | kind | (addr[31] ? 32'h2000_0000 : 32'h4000_0000);
+        return (dcic & m) == m;
+    endfunction
+    wire ex_dbg_pc_match = R3000A && ex_valid && (dbg_bpcm != {D{1'b0}})
+                         && (((ex_pc ^ dbg_bpc) & dbg_bpcm) == {D{1'b0}})
+                         && dbg_armed(dbg_dcic, ex_pc, 32'h0100_0000);
+    wire ex_dbg_exec_trap = ex_dbg_pc_match && dbg_dcic[31] && !ex_ifault;
+    wire ex_dbg_d_match  = R3000A && !ex_dbg_exec_trap && (dbg_bdam != {D{1'b0}})
+                         && (((memory_address ^ dbg_bda) & dbg_bdam) == {D{1'b0}})
+                         && ((ex_mem_read  && dbg_armed(dbg_dcic, memory_address, 32'h0600_0000))
+                          || (ex_mem_write && dbg_armed(dbg_dcic, memory_address, 32'h0A00_0000)));
+    // The data trap waits on address errors, computed here from the op code rather than
+    // from data_memory's alignment check (which depends on memory_read).
+    wire ex_dbg_misalign = (((ex_mem_op_code == LH_OP) || (ex_mem_op_code == LHU_OP)
+                             || (ex_mem_op_code == SH_OP)) && memory_address[0])
+                         || (((ex_mem_op_code == LW_OP) || (ex_mem_op_code == SW_OP)
+                              || (ex_mem_op_code == LWC2) || (ex_mem_op_code == SWC2))
+                             && (memory_address[1:0] != 2'b00));
+    wire ex_dbg_data_trap = ex_dbg_d_match && dbg_dcic[31] && !ex_dbg_misalign && !d_addr_error;
+    wire ex_dbg_trap      = ex_dbg_exec_trap || ex_dbg_data_trap;
+    // TAR: the target of the last taken branch. Its delay slot is in EX before another
+    // branch can redirect (the next one waits in RD for EX to move), so it is the right
+    // value while the slot is there.
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n)              r3k_tar <= {A{1'b0}};
+        else if (pc_redirect_fire) r3k_tar <= pc_redirect_target;
+
     // R3000A mode: with SR.IsC set a store (other than to kseg2) goes to the cache only. It
     // reaches no bus here; o_isc_store tells the cache outside the core when it commits.
     wire ex_isc_store        = R3000A && cp0_status_isc && ex_mem_write && (memory_address[31:30] != 2'b11);
-    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold;
-    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store;
+    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap;
+    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store
+                               && !ex_dbg_trap;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
 
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
@@ -1692,6 +1753,15 @@ module mips32_1
     // taken at the next instruction (EPC = the instruction after WAIT, MIPS32 Vol. II).
     assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
                       && !ex_div && !ex_fp_en && cp1_ready && !ex_wait;
+    // DCIC status: an interrupt is taken before the instruction, which sets nothing then
+    // (it runs again after RFE); the data compare needs a load or store, which takes no
+    // interrupt.
+    assign dbg_status_set = {1'b0,                                     // T (trace: not built)
+                             ex_dbg_d_match && ex_mem_write,           // W
+                             ex_dbg_d_match && ex_mem_read,            // R
+                             ex_dbg_d_match,                           // DA
+                             ex_dbg_pc_match && !exc_int,              // PC
+                             (ex_dbg_pc_match && !exc_int) || ex_dbg_d_match}; // DB
     assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
@@ -1717,10 +1787,16 @@ module mips32_1
 
     assign exception_req    = exc_int | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
                             | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu
-                            | exc_mcheck;
+                            | exc_mcheck | ex_dbg_trap;
+    // A COP0 breakpoint: an execution match is below only the interrupt (and a faulting
+    // fetch, which ex_dbg_exec_trap excludes); a data match below the address errors
+    // (ex_dbg_data_trap excludes them) and CpU (whose instruction makes no access).
+    assign exc_debug        = !exc_int && (ex_dbg_exec_trap
+                                           || (ex_dbg_data_trap && !exc_cpu && !exc_adel && !exc_ades));
     // Coprocessor Unusable is an instruction-validity exception, below only the interrupt:
     // its instruction makes no access, so no data-side exception can come with it.
     assign exc_code         = exc_int  ? CP0_EXC_INT
+                            : exc_debug ? CP0_EXC_BP
                             : exc_cpu  ? CP0_EXC_CPU
                             : exc_mcheck ? CP0_EXC_MCHECK
                             : exc_mod  ? CP0_EXC_MOD
@@ -2172,11 +2248,20 @@ module mips32_1
                 .exc_bd              ( exc_bd              ), // [I][1] Cause.BD
                 .exc_bad_vaddr_we    ( exc_adel || exc_ades), // [I][1] BadVAddr: address errors only
                 .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D] Faulting address
+                .exc_bt              ( ex_bt && ex_in_delay_slot ), // [I][1] Cause.BT
+                .exc_tar             ( r3k_tar             ), // [I][D] TAR
+                .exc_debug           ( exc_debug           ), // [I][1] COP0 breakpoint: debug vector
                 .exception_vector    ( exception_vector    ), // [O][D] 0x80000080 / 0xBFC00180
                 .exception_taken     ( exception_taken     ), // [O][1] Redirect now
                 .o_user_mode         ( cp0_user_mode       ), // [O][1] SR.KUc
                 .o_status_cu         ( w_r3k_cu            ), // [O][4] SR.CU3-0
-                .o_status_isc        ( cp0_status_isc      )); // [O][1] SR.IsC
+                .o_status_isc        ( cp0_status_isc      ), // [O][1] SR.IsC
+                .dbg_status_set      ( dbg_status_set      ), // [I][6] DCIC bits 5-0 to set
+                .o_dbg_bpc           ( dbg_bpc             ), // [O][D] BPC
+                .o_dbg_bpcm          ( dbg_bpcm            ), // [O][D] BPCM
+                .o_dbg_bda           ( dbg_bda             ), // [O][D] BDA
+                .o_dbg_bdam          ( dbg_bdam            ), // [O][D] BDAM
+                .o_dbg_dcic          ( dbg_dcic            )); // [O][D] DCIC
             assign cp0_status_cu       = w_r3k_cu[2:0];
             assign cp0_ready           = 1'b1;
             assign cp0_usable          = 1'b1;
@@ -2191,6 +2276,11 @@ module mips32_1
             assign cp0_kseg0_cacheable = 1'b1;
             assign cp0_status_fr       = 1'b0;
         end else begin : g_cp0
+        assign dbg_bpc  = {D{1'b0}};
+        assign dbg_bpcm = {D{1'b0}};
+        assign dbg_bda  = {D{1'b0}};
+        assign dbg_bdam = {D{1'b0}};
+        assign dbg_dcic = {D{1'b0}};
         coprocessor_0
         #(  //--------------------------------------------//---------------------------------
             // Parameters                                 // Description(s)

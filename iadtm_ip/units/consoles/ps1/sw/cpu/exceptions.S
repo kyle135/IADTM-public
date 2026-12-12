@@ -2,10 +2,11 @@
 // exceptions.S - Gate 3: synchronous exceptions, EPC, Cause, BadVAddr and the SR stack
 //
 // Each case takes one exception and checks what the handler logged: the count, Cause
-// (ExcCode, CE, BD), EPC, BadVAddr where it applies, and SR at entry, whose KU/IE stack
+// (ExcCode, CE, BD, BT), EPC, BadVAddr where it applies, and SR at entry, whose KU/IE stack
 // has been pushed; RFE pops it on the way back. Expected values follow the R3000A as
 // psx-spx and DuckStation describe it: Cause.BD and EPC = the branch whenever the
-// faulting instruction sits in a delay slot, taken or not; BadVAddr = the faulting
+// faulting instruction sits in a delay slot, taken or not, and Cause.BT when the branch
+// is taken (TAR is checked in debugregs.S); BadVAddr = the faulting
 // address for AdEL/AdES, including a misaligned jump target.
 //---------------------------------------------------------------------------------------
 #include "ps1_cpu_test.inc"
@@ -121,13 +122,13 @@ fetch_ok:
     CHECK_LOG_ADDR EXC_BADV, fetch_ok + 2, 54
     CHECK_LOG EXC_COUNT, 14, 55
 
-    // In delay slots: EPC is the branch and Cause.BD is set
+    // In delay slots: EPC is the branch, Cause.BD is set, and Cause.BT when it is taken
     SET_RESUME ds1_done
 ds1:
     beq   $zero, $zero, ds1_done     // taken
     syscall
 ds1_done:
-    CHECK_LOG EXC_CAUSE, 0x80000020, 60
+    CHECK_LOG EXC_CAUSE, 0xC0000020, 60
     CHECK_LOG_ADDR EXC_EPC, ds1, 61
     SET_RESUME ds2_done
 ds2:
@@ -141,7 +142,7 @@ ds3:
     j     ds3_done
     break
 ds3_done:
-    CHECK_LOG EXC_CAUSE, 0x80000024, 64
+    CHECK_LOG EXC_CAUSE, 0xC0000024, 64
     CHECK_LOG_ADDR EXC_EPC, ds3, 65
     li    $t0, 0x7FFFFFFF
     la    $t5, ds4_done
@@ -150,7 +151,7 @@ ds4:
     jr    $t5
     add   $t2, $t0, $t0              // overflow in a JR delay slot
 ds4_done:
-    CHECK_LOG EXC_CAUSE, 0x80000030, 66
+    CHECK_LOG EXC_CAUSE, 0xC0000030, 66
     CHECK_LOG_ADDR EXC_EPC, ds4, 67
     CHECK_LOG EXC_COUNT, 18, 68
 

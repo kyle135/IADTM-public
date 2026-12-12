@@ -40,7 +40,22 @@ CpU (COP0 in user mode without CU0, COP1/COP3, and COP2 without CU2) and Ov, wit
 pointing at the branch and Cause.BD set when the faulting or interrupted instruction is
 in a branch delay slot, taken or not; the vector is 0xBFC00180 with SR.BEV set, else
 0x80000080; a load in its delay slot completes. User mode (SR.KUc) cannot reach
-addresses at or above 0x80000000.
+addresses at or above 0x80000000. Cause.BT (bit 30) is set when the instruction was in
+the delay slot of a taken branch, and TAR (r6) then takes the branch target (psx-spx).
+
+COP0 debug registers (psx-spx "COP0 - Debug Registers"; DuckStation cpu_core.cpp): BPC
+(r3), BDA (r5), BDAM (r9) and BPCM (r11) read and write in full, DCIC (r7) through the
+mask 0xFF80F03F. An execution breakpoint matches an instruction when DCIC.DE, DCIC.PCE
+and DCIC.KD (kernel address) or DCIC.UD (user address, bit 31 clear) are set, BPCM is
+not 0 and ((PC ^ BPC) & BPCM) == 0; a data breakpoint matches a load or store likewise
+with DCIC.DAE, DCIC.DR or DCIC.DW, BDA and BDAM. A match sets DCIC.DB and DCIC.PC (or
+DCIC.DA and DCIC.R or DCIC.W); with DCIC.TR set it also takes a Break exception
+(ExcCode 9) at 0x80000040 (0xBFC00140 with SR.BEV) before the instruction runs. An
+execution match is checked first; an address error on the access wins over a data
+trap (the status bits are still set). The trace and jump-redirection breaks (DCIC.TE,
+DCIC bits 12-13) are not modeled: DCIC keeps the bits and nothing happens. MFC0 or
+MTC0 with r0-r2, r4 or r10 is Reserved Instruction; r16-r31 read 0, ignore writes
+and are reachable in user mode without CU0 (psx-spx: they read "garbage").
 
 Interrupt controller: I_STAT (0x1F801070) latches rising edges of eleven source lines
 and a written 0 bit acknowledges; I_MASK (0x1F801074) enables them; Cause.IP2 is set
@@ -119,7 +134,7 @@ only; the division is the hardware's UNR algorithm. An interrupt taken at a GTE 
 kills it and RFE runs it again; the hardware runs the command and points EPC at it, and
 the BIOS handler then skips it (open until BIOS bring-up).
 
-Not modeled: GTE commands, the COP0 debug registers (r3, r5-r7, r9, r11), TLB
+Not modeled: GTE commands, the DCIC trace and jump-redirection breaks, TLB
 instructions and registers, loads with SR.IsC set, and the rest of kseg2: the
 interpreter stops with an error.
 
@@ -185,6 +200,7 @@ I_MASK = 0x1F801074
 SR_WRITE_MASK = 0xF27FFF3F
 CAUSE_WRITE_MASK = 0x00000300
 PRID = 0x00000002
+DCIC_WRITE_MASK = 0xFF80F03F
 EXC_INT, EXC_ADEL, EXC_ADES, EXC_SYS, EXC_BP, EXC_RI, EXC_CPU, EXC_OV = 0, 4, 5, 8, 9, 10, 11, 12
 SCRATCHPAD = 0x1F800000
 SCRATCHPAD_SIZE = 1024
@@ -215,11 +231,12 @@ class CpuError(Exception):
 class Trap(Exception):
     """An exception the CPU takes: raised while executing, handled by Cpu.step."""
 
-    def __init__(self, code, badvaddr=None, ce=0):
+    def __init__(self, code, badvaddr=None, ce=0, debug=False):
         super().__init__(code)
         self.code = code
         self.badvaddr = badvaddr
         self.ce = ce
+        self.debug = debug               # a COP0 breakpoint: the debug vector
 
 
 def s16(value):
@@ -2018,6 +2035,10 @@ class Cpu:
         self.cause = 0
         self.epc = 0
         self.badvaddr = 0
+        self.tar = 0
+        self.bpc = self.bpcm = self.bda = self.bdam = self.dcic = 0
+        self.slot_taken = False          # the branch before the delay slot was taken
+        self.slot_target = 0             # ... and its target (TAR)
         self.irq_stat = 0                # interrupt controller
         self.irq_mask = 0
         self.irq_src = 0
@@ -2066,8 +2087,10 @@ class Cpu:
         if self.branch_in_slot:
             raise CpuError(f"branch at {self.cur_pc:08x} is in a branch delay slot")
         self.slot_follows = True
+        self.next_slot_taken = taken
         if taken:
             self.npc = target & M32
+            self.next_slot_target = target & M32
 
     # Memory access -------------------------------------------------------------------
     @staticmethod
@@ -2089,8 +2112,31 @@ class Cpu:
         return bool(self.sr & 0x2)
 
     def check_data_address(self, addr, align, store):
+        dtrap = self.data_breakpoint(addr, store)
         if addr & (align - 1) or (self.user_mode() and addr >= 0x80000000):
             raise Trap(EXC_ADES if store else EXC_ADEL, badvaddr=addr)
+        if dtrap:
+            raise Trap(EXC_BP, debug=True)
+
+    # COP0 breakpoints (DCIC) -----------------------------------------------------------
+    def dcic_enabled(self, addr, kind_bits):
+        mask = (1 << 23) | kind_bits | (1 << (30 if addr < 0x80000000 else 29))
+        return self.dcic & mask == mask
+
+    def exec_breakpoint(self, pc):
+        """Check the instruction at pc: set the status bits; True to trap."""
+        if not self.dcic_enabled(pc, 1 << 24) or not self.bpcm or (pc ^ self.bpc) & self.bpcm:
+            return False
+        self.dcic |= 0x03                                    # DB, PC
+        return bool(self.dcic & 0x80000000)
+
+    def data_breakpoint(self, addr, store):
+        """Check a load or store address: set the status bits; True to trap."""
+        kind = (1 << 25) | (1 << (27 if store else 26))
+        if not self.dcic_enabled(addr, kind) or not self.bdam or (addr ^ self.bda) & self.bdam:
+            return False
+        self.dcic |= 0x05 | (0x10 if store else 0x08)        # DB, DA, W or R
+        return bool(self.dcic & 0x80000000)
 
     def fetch_word(self, vaddr):
         if vaddr & 3 or (self.user_mode() and vaddr >= 0x80000000):
@@ -2282,7 +2328,7 @@ class Cpu:
         ip = (self.cause & 0x300) | (self.irq_line() << 10)
         return bool(self.sr & 1) and bool(ip & self.sr & 0xFF00)
 
-    def enter_exception(self, code, epc_pc, in_slot, badvaddr=None, ce=0):
+    def enter_exception(self, code, epc_pc, in_slot, badvaddr=None, ce=0, debug=False):
         """Exception entry: Cause, EPC, BadVAddr, the KU/IE stack, and the vector."""
         # A load in its delay slot completes; a load the faulting instruction issued
         # does not happen.
@@ -2292,11 +2338,15 @@ class Cpu:
         self.next_ld_reg = 0
         self.r[0] = 0
         self.epc = (epc_pc - 4) & M32 if in_slot else epc_pc
-        self.cause = (self.cause & 0x300) | (code << 2) | (ce << 28) | (int(in_slot) << 31)
+        taken = in_slot and self.slot_taken
+        self.cause = ((self.cause & 0x300) | (code << 2) | (ce << 28) | (int(taken) << 30)
+                      | (int(in_slot) << 31))
+        if taken:
+            self.tar = self.slot_target
         if badvaddr is not None:
             self.badvaddr = badvaddr & M32
         self.sr = (self.sr & ~0x3F) | ((self.sr << 2) & 0x3F)
-        self.pc = 0xBFC00180 if self.sr & 0x00400000 else 0x80000080
+        self.pc = (0xBFC00100 if self.sr & 0x00400000 else 0x80000000) | (0x40 if debug else 0x80)
         self.npc = (self.pc + 4) & M32
         self.branch_in_slot = False
         self.events.append(("X", code, int(in_slot), self.epc, self.badvaddr))
@@ -2330,21 +2380,28 @@ class Cpu:
         self.cur_pc = pc
         in_slot = self.branch_in_slot
         self.slot_follows = False
+        self.next_slot_taken = False
         try:
             try:
                 instr = self.fetch_word(pc)
             except Trap:
+                self.exec_breakpoint(pc)                     # status only: AdEL wins
                 self.events.append(("I", pc, None))
                 raise
             self.events.append(("I", pc, instr))
+            if self.exec_breakpoint(pc):
+                raise Trap(EXC_BP, debug=True)
             self.pc = self.npc
             self.npc = (self.npc + 4) & M32
             self.execute(instr, pc)
         except Trap as trap:
             self.steps += 1
-            self.enter_exception(trap.code, pc, in_slot, trap.badvaddr, trap.ce)
+            self.enter_exception(trap.code, pc, in_slot, trap.badvaddr, trap.ce, trap.debug)
             return
         self.branch_in_slot = self.slot_follows
+        self.slot_taken = self.next_slot_taken
+        if self.next_slot_taken:
+            self.slot_target = self.next_slot_target
         # The load issued by the previous instruction lands now; the one issued by this
         # instruction becomes the pending load.
         if self.ld_reg:
@@ -2513,10 +2570,22 @@ class Cpu:
             raise Trap(EXC_RI)
 
     def execute_cop0(self, ins, rs, rt, rd):
-        if self.user_mode() and not self.sr & 0x10000000:
+        garbage = rs in (0, 4) and rd >= 16               # r16-r31: no CpU, no RI
+        if self.user_mode() and not self.sr & 0x10000000 and not garbage:
             raise Trap(EXC_CPU, ce=0)
+        if rs in (0, 4) and rd in (0, 1, 2, 4, 10):
+            raise Trap(EXC_RI)
+        debug_regs = {3: "bpc", 5: "bda", 9: "bdam", 11: "bpcm"}
         if rs == 0:                                       # MFC0: delayed like a load
-            if rd == 8:
+            if garbage:
+                value = 0
+            elif rd in debug_regs:
+                value = getattr(self, debug_regs[rd])
+            elif rd == 6:
+                value = self.tar
+            elif rd == 7:
+                value = self.dcic
+            elif rd == 8:
                 value = self.badvaddr
             elif rd == 12:
                 value = self.sr
@@ -2535,7 +2604,11 @@ class Cpu:
                 self.sr = (self.sr & ~SR_WRITE_MASK) | (value & SR_WRITE_MASK)
             elif rd == 13:
                 self.cause = (self.cause & ~CAUSE_WRITE_MASK) | (value & CAUSE_WRITE_MASK)
-            elif rd in (8, 14, 15):
+            elif rd in debug_regs:
+                setattr(self, debug_regs[rd], value)
+            elif rd == 7:
+                self.dcic = (self.dcic & ~DCIC_WRITE_MASK) | (value & DCIC_WRITE_MASK)
+            elif rd in (6, 8, 14, 15) or garbage:
                 pass                                      # read-only
             else:
                 raise CpuError(f"MTC0 to COP0 register {rd} is not modeled")

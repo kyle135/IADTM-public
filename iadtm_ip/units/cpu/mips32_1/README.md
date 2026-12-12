@@ -896,8 +896,9 @@ the default build is unchanged.
   and SWC3 always do, with CE = 3.
 - **COP0:** `coprocessor_0_r3000a.sv` replaces `coprocessor_0.sv`: BadVAddr (r8), SR (r12,
   written through the mask `0xF27FFF3F`), Cause (r13, only IP1:0 writable), EPC (r14) and
-  PRId (r15); other registers read 0. Exception entry pushes SR's KU/IE stack and `RFE` pops
-  it. The vector is `0xBFC00180` with SR.BEV set, else `0x80000080`.
+  PRId (r15), and the debug registers (r3, r5-r7, r9, r11; below); r16-r31 read 0.
+  Exception entry pushes SR's KU/IE stack and `RFE` pops it. The vector is `0xBFC00180`
+  with SR.BEV set, else `0x80000080`; a COP0 breakpoint uses `0xBFC00140` or `0x80000040`.
 - **No TLB:** kuseg, kseg0 and kseg1 map to the low 512 MB, kseg2 is untranslated, kseg1
   is uncached, and in user mode (SR.KUc) an address at or above `0x80000000` raises
   AdEL/AdES.
@@ -922,8 +923,29 @@ linked only for rt = 10h/11h (DuckStation's decode). The trace taps still see th
 word. A misaligned SH, SW or SWC2 with SR.IsC set raises AdES (the check used to be
 skipped with the access). The PS1's `encodings` program checks all of this.
 
-Known gaps: no TLB variant of the mode, no R3010 FPU, and COP0's debug registers (BPC, BDA,
-JUMPDEST, DCIC, BDAM, BPCM) are absent. Two timing differences are kept on purpose. The
+COP0 debug registers (2026-12-12), after psx-spx ("COP0 - Debug Registers", from LSI's
+LR33300 datasheet) and DuckStation:
+- **Registers:** BPC (r3), BDA (r5), BDAM (r9) and BPCM (r11) read and write in full,
+  DCIC (r7) through the mask `0xFF80F03F`. TAR (r6) takes the branch target when an
+  exception hits the delay slot of a taken branch, which also sets Cause.BT (bit 30).
+  MFC0 or MTC0 with r0-r2, r4 or r10 is Reserved Instruction; r16-r31 read 0, ignore
+  writes and need no CU0 in user mode (psx-spx: they read "garbage").
+- **Breakpoints:** the instruction in EX is compared with `((PC ^ BPC) & BPCM) == 0`, and
+  its load or store address with `((addr ^ BDA) & BDAM) == 0`, when DCIC.DE, the kind
+  enable (PCE; DAE with DR or DW) and KD or UD are set. KD and UD go by bit 31 of the
+  address, not by SR.KUc, and a zero mask never matches. A match sets DCIC's status bits
+  (DB, PC, DA, R, W). With DCIC.TR it also raises Break (ExcCode 9) at `0x80000040`
+  (`0xBFC00140` with SR.BEV) before the instruction acts: the access is blocked
+  (`ex_dbg_trap` gates `memory_read`/`memory_write`) and everything else is gated by
+  `exception_req`. An execution trap ranks below only an interrupt and a faulting fetch;
+  an address error beats a data trap, though the status bits are still set. The compare
+  reads the registers live in EX, so an MTC0 to them acts from the next instruction on.
+  The PS1's `debugregs` program checks all of this.
+
+Known gaps: no TLB variant of the mode, no R3010 FPU, and DCIC's trace break (TE, any
+jump or branch) and jump redirection (bits 12-13) are not built: DCIC keeps the bits and
+nothing happens. The data compare is on the address path into `memory_read`, so the
+ZedBoard PS1 build should be checked for timing. Two timing differences are kept on purpose. The
 instruction after an MTC0 to SR or an `RFE` still sees the old KU and CU bits; psx-spx
 says the hardware's CU2 also acts about two cycles late, and it says nothing about KU.
 An interrupt is taken only on an instruction in EX that is no load, store or divide,
@@ -1600,6 +1622,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.40 | 2026-12-12 | _pending_ | **R3000A COP0 debug registers (`FEAT-051`).** `coprocessor_0_r3000a.sv` gains BPC (r3), BDA (r5), TAR (r6), DCIC (r7, mask 0xFF80F03F), BDAM (r9), BPCM (r11) and Cause.BT (bit 30); TAR takes the target of the taken branch whose delay slot an exception hits (`r3k_tar`, `ex_bt`). In EX, `ex_dbg_pc_match` and `ex_dbg_d_match` compare the instruction's PC and its load/store address under the masks when DCIC.DE, the kind enable and KD/UD (by address bit 31) are set; a match sets DCIC bits 5-0 (`dbg_status_set`, not on an instruction an interrupt takes), and with DCIC.TR `ex_dbg_trap` raises Break (ExcCode 9) at the debug vector 0x80000040/0xBFC00140 (`exc_debug`) and blocks the access. An execution trap ranks below only an interrupt and a faulting fetch; an address error beats a data trap. MFC0/MTC0 with r0-r2, r4 or r10 is Reserved Instruction; r16-r31 need no CU0 (`rd_cop0_garbage`). DCIC's trace and jump-redirection breaks are not built. The PS1 reference model gains the same (psx-spx; DuckStation where psx-spx is silent, except TAR only on a taken branch and no RI for r16-r31, per psx-spx). New PS1 directed program `debugregs`; `exceptions` now expects Cause.BT for its taken-branch slots. Breaking the access gate, Cause.BT or the RI decode each fails `debugregs`. PS1 `cpu_trace` 68 of 68, `system_trace` 54 of 54, `ddr_trace` 44 of 44; `verilator_core_lint` clean in both builds; default build: exception 194, TLB 63, refill 18, branch 36, CP2 16, R2 15, OS smoke and assert smoke pass. The UVM `verilator_all` run had not finished at commit; the ZedBoard PS1 bitstream was not rebuilt (the data compare is on the path into `memory_read`). | `FEAT-051` |
 | 7.39 | 2026-12-11 | `117bfc51` | **R3000A mode decode fidelity (`FEAT-051`).** In the R3000A mode each fetched word is made canonical before decode (`r3k_canonical` in `mips32_1.sv`): fields an instruction does not use are cleared (rd/sa of MULT/DIV, rs/rt/sa of MFHI/MFLO, rt/rd/sa of JR, rt/sa of JALR, rs of the immediate shifts, sa of the variable shifts and register ALU forms, rs of LUI, rt of BLEZ/BGTZ, bits 10:0 of the COP0/COP2 moves), as the R3000A ignores them (psx-spx); and every REGIMM rt is a branch, rt[0] selecting BGEZ and $ra linked only for rt = 10h/11h (DuckStation's decode). A MULT with rd != 0 used to do nothing, and every REGIMM rt but 00h, 01h, 10h and 11h was Reserved Instruction. The fetched word travels beside the canonical one (`g_r3k_raw`) so the trace taps are unchanged. A misaligned SH, SW or SWC2 with SR.IsC set now raises AdES (`ex_isc_misalign`; it took no exception). Kept on purpose and documented in §6.7: the one-instruction KU/CU hazard after MTC0 SR or RFE (psx-spx: the hardware's CU2 is about two cycles late), and interrupts waiting past loads, stores and divides (a latency difference only). The PS1 reference model links REGIMM only for rt[4:1] = 1000 and accepts every rt. New PS1 directed program `encodings` (generated by `sw/tools/ps1_gen_encodings.py`); breaking the link rule or dropping the IsC check each fails it. PS1 `cpu_trace` 67 of 67, `system_trace` 53 of 53, `ddr_trace` 43 of 43; default build (Verilator 5.052): exception 194, TLB 63, refill 18, branch 36, CP2 16, R2 15, OS smoke, assert smoke and `verilator_core_lint` pass, UVM `verilator_all` 1,621 commits, 515 writebacks, `UVM_ERROR` 0. The ZedBoard PS1 bitstream was not rebuilt. | `FEAT-051` |
 | 7.38 | 2026-12-11 | `460a410b` | **4KEc TLB (step 3 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `memory_management_unit` is rewritten as the MIPS32 Release 2 TLB: 16 dual entries (even/odd page pairs), PageMask 4 KB to 256 MB, a C field per page (`paddr_cacheable` = C != 2), 8-bit ASID, G = G0 AND G1; TLBR returns EntryHi, EntryLo0/1 and PageMask; TLBP uses each entry's own mask; new output `o_tlb_wdup` flags a TLBWI/TLBWR that would make two entries match (the entry being replaced is skipped). `coprocessor_0` (v2.7): Index[3:0], Random[3:0] (read-only; a Wired write resets it to 15), EntryLo0/EntryLo1, Context (PTEBase written by software, BadVPN2 by TLB exceptions), PageMask and EntryHi VPN2/ASID[7:0], each with its write mask; TLB exceptions load EntryHi.VPN2 and Context.BadVPN2; Status.TS. `mips32_1`: a Machine Check (ExcCode 24) when the write would duplicate, and both MMUs write only on `tlb_we_commit` (the TLB instruction commits; a TLBWR held in EX used to write at every held cycle). New directed bench `mips32_1_tlb_tb` (`make verilator_tlb_check`, 63 checks); the MMU UVM bench is rewritten for the new formats with an independent page-size model and new tests `mmu_page_size_test`, `mmu_dup_test`, `mmu_all_test` (default); the CP0 UVM predictor and sequence, the CP0 interrupt bench, the core predictor (CP0 write masks), `mips32_1_exception_tb` T18/T19 and `mips32_1x4` `icache_smc_tb` move to the new formats; the opcode sweep gives its TLBWR its own VPN2 (with EntryHi 0 it duplicated the TLBWI's entry and took a Machine Check). `tlb_hdl_pkg` types document the new layouts. Results: Verilator 5.052 `verilator_all` 1,621 commits, 515 writebacks, `UVM_ERROR` 0; Vivado 2024.2 xsim `xilinx_all` 1,606 commits, 516 writebacks, `UVM_ERROR` 0; `verilator_tlb_check` 63, exception 194, refill 18, branch 36, CP2 16, R2 15, OS smoke 2 of 2, `verilator_assert_smoke` passes, `verilator_core_lint` only the old `special_func_supported` latch; MMU UVM (xsim) passes, 0 errors, 99.0% coverage (a wrong odd-page bit gives 50 errors, dropping the new entry's G from the duplicate check 4); CP0 UVM (xsim) 601 checks, 0 failures; `verilator_interrupt_all` 31; `mips32_1x4` `icache_smc_check`, `boot_rom_check`, `irq_ctrl_check`, `irq_check`, arbiter phase smoke and `mips32_1x2` decoder pass; XST 14.7 synthesizes the MMU alone (sv2v as the ML505 flow runs it: 1,392 registers, 1,814 LUTs). R3000A mode (no TLB) unchanged: PS1 `cpu_trace` 66 of 66. ML505 firmware moves to pairs (`tlb_map(index, va, pa_even, pa_odd)`, 128 KB soak window) but is not compiled: this host has no MIPS C compiler, which also stops the GX150 `stage0_boot_check` targets. | `FEAT-051` |
 | 7.37 | 2026-12-09 | _pending_ | **Closed `VER-041`: the OS smoke bench sampled write data a cycle late (bench fault; no RTL change).** `mips32_1_os_smoke_tb` took `HWDATA` two cycles after the address phase; the core drives it in the AHB data phase, the cycle after, and drops it the next. Every write therefore stored 0: the probe word stayed 0, and the UART check, which only counted bytes, passed on three NULs. The bench now samples in the data phase and checks that the UART text is exactly `OS` and a newline. `make verilator_os_smoke` passes, 2 of 2 (Verilator 5.052). | `VER-041` |
