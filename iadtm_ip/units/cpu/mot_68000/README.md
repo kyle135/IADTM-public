@@ -107,7 +107,7 @@ is the history of how each piece landed; this section is the to-do list.
   exact stacked PC and address-error access address (both approximations now);
   address error from an odd SSP during exception stacking.
 - **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
-  87.7% pass, and every one of the 38,950 failures ends in an address error (Gate 15
+  89.8% pass, and every one of the 32,275 failures ends in an address error (Gate 15
   frame fidelity). See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
 - **Gates 16 and 18:** silicon quirks, and real software on a board.
 
@@ -1879,8 +1879,8 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
 `sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
 `STEP_RECORD=1` rewrites the baseline. The run takes about seven minutes.
 
-Results (2026-12-11, Verilator 5.052): **278,550 of 317,500 (87.7%)**; 68 of the 127
-files pass all 2,500. All 38,950 failures are tests that end in an address error: the long frame's stacked PC, status word and SR, and how far an instruction
+Results (2026-12-11, Verilator 5.052): **285,225 of 317,500 (89.8%)**; 68 of the 127
+files pass all 2,500. All 32,275 failures are tests that end in an address error: the long frame's stacked PC, status word and SR, and how far an instruction
 gets (a predecrement, a `DBcc`'s count) before the fault, differ per instruction on the
 68000. That is Gate 15 work (exact stack frames). `run_step_tests.py` prints each file's address-error failures beside
 its pass count, and the bench marks each failing address-error test.
@@ -1897,6 +1897,10 @@ Fixes the vectors found (rev 1.31):
   (every bit passes through the sign and a zero follows them; rev 1.32).
 - `LINK A7` pushes A7 as it was before the decrement (the manual's sequence reads as
   the decremented value), and a `CHK` that doesn't trap clears N, Z, V and C (rev 1.33).
+- An `(An)+` or `-(An)` operand at an odd address has already stepped An when the
+  address error is taken, except a long `(An)+`, which leaves An unchanged; `CMPM`'s
+  `(An)+` steps by 2 at any size (rev 1.34). Most remaining failures now differ only in
+  the stacked PC.
 - `ABCD`, `SBCD` and `NBCD` follow the 68000's datapath: a binary add or subtract
   corrected by 6 per digit that carried or borrowed, so invalid (non-BCD) digits and
   the undefined N and V come out as on the chip. `mot_68000_bcd_tb` now checks all
@@ -1984,6 +1988,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.34 | 2026-12-11 | _pending_ | **Gate 17: An is stepped before an operand address error.** An `(An)+`/`-(An)` operand at an odd address updates An before the address error, as the 68000 does: the source of the ALU, MOVE, CHK and `ADDX`/`SUBX`/`CMPM` families and MOVE's destination; a long `(An)+` leaves An unchanged, and `CMPM`'s `(An)+` steps by 2. Vectors: 285,225 of 317,500 (89.8%, from 87.7%); all 32,275 failures end in an address error. `make regression` passes (Verilator 5.052). | |
 | 1.33 | 2026-12-11 | _pending_ | **Gate 17: `LINK A7` and `CHK` flags; every remaining vector failure is an address error.** `LINK A7` pushes A7 as it was before the decrement, as the 68000 does (was the decremented value; `sw/tests/stack_mem.s` updated). A `CHK` that doesn't trap clears N, Z, V and C (the 194 failures put down to a stacked-PC difference were these flags). Vectors: 278,550 of 317,500 (87.7%), 68 files complete; all 38,950 failures end in an address error. `make regression` passes (Verilator 5.052). | |
 | 1.32 | 2026-12-11 | _pending_ | **Gate 17: `ASL` overflow and a bench fix.** `ASL` by a count of the operand width or more now sets V for any nonzero operand (it missed all ones, whose sign changes only when the first zero arrives). `mot_68000_step_tb` moves its preamble ROM away from `$FFF000` when that window would cover the test's RAM or `RTE` frame (one `TST.w` and one `MOVEA.l` test have SSP just above it), and marks failing address-error tests. Vectors: 278,030 of 317,500; the 520 failures that aren't address errors are `LINK A7` and `CHK` with a memory source. `make regression` passes (Verilator 5.052). | |
 | 1.31 | 2026-12-10 | _pending_ | **Gate 17 started: SingleStepTests/m68000 vectors (`FEAT-054`).** New `make step_check STEP_TESTS=<v1 dir>` (`hvl/mot_68000_step_tb.sv`, `sw/step_tests.py`, `sw/run_step_tests.py`, baseline `sw/step_baseline.txt`): 278,022 of 317,500 MAME-generated tests pass (87.6%, from 80.2% on the first run), 66 of 127 files completely; 38,951 of the 39,478 failures end in an address error (Gate 15). RTL fixes the vectors found: brief extension words ignore bits 10-8; an odd-PC address error stacks the instruction's address + 2; the long frame's status word carries IR bits 15-5; `CHK` clears Z, V and C as it traps; a divide overflow sets N=1, Z=0, V=1, C=0; `mot_68000_bcd` follows the 68000's datapath for invalid digits, N and V (was Musashi's algorithm). Benches updated to match: `mot_68000_bcd_tb` (new reference, 262,656 cases), `mot_68000_ea_tb`, `mot_68000_exception_tb`, `mot_68000_operand_tb`, `sw/tests/exc.s` and `muldiv.s`; MCL68's errata are now 18 (8 SR, 8 BCD, 2 divide-flag). `make regression` passes, run in two parts after the last bench edit (Verilator 5.052; sw 21/21 with mcl68, gate12, gate13 1,618 cases with the seven known, `ce_check`). | |

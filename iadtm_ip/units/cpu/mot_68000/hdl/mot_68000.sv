@@ -286,6 +286,7 @@ module mot_68000
     logic [31:0] w_xy_adr_y, w_xy_adr_x;        // Source / destination operand address
     logic        w_xy_go;                       // Retire
     logic        w_xy_rd1, w_xy_rd2;            // Source read / destination read started
+    logic        w_xy_ae1, w_xy_ae2;            // ... or its address error (odd word/long address)
     logic        w_xy_exec;                     // Both operands in: compute
     logic        w_xy_wr_start;                 // Write-back started (all but CMPM)
     logic [31:0] r_xsrc;                        // Source operand (first read)
@@ -1374,6 +1375,8 @@ module mot_68000
     assign w_xy_rd1   = w_xy_go && !((w_xy_size != 2'b00) && w_xy_adr_y[0]);
     assign w_xy_rd2   = (r_xs == X_SRC) && w_opu_done && w_xy &&
                         !((w_xy_size != 2'b00) && w_xy_adr_x[0]);
+    assign w_xy_ae1   = w_xy_go && (w_xy_size != 2'b00) && w_xy_adr_y[0];
+    assign w_xy_ae2   = (r_xs == X_SRC) && w_opu_done && w_xy && (w_xy_size != 2'b00) && w_xy_adr_x[0];
     assign w_xy_exec  = (r_xs == X_SRC2) && w_opu_done;
     assign w_xy_wr_start = w_xy_exec && !w_xy_cmpm;
 
@@ -1406,8 +1409,18 @@ module mot_68000
     // size (the EA unit's adjust: 1, or 2 for a byte on A7; 2; 4).
     assign w_src_an_next = w_ea_predec ? w_ea_adr : w_ea_adr + w_ea_adjust;
     assign w_dst_an_next = w_dst_ea_predec ? w_dst_ea_adr : w_dst_ea_adr + w_dst_ea_adjust;
-    assign w_src_an_step = (w_exec_chk_mem || w_xs_rd_start) && (w_ea_predec || w_ea_postinc);
-    assign w_dst_an_step = w_xs_wr_start && w_mv && (w_dst_ea_predec || w_dst_ea_postinc);
+    // An odd address still updates An: the 68000 has stepped the register before the
+    // address error is taken -- except a long (An)+, which faults with An unchanged
+    // (SingleStepTests/m68000).
+    assign w_src_an_step = (w_exec_chk_mem || w_xs_rd_start ||
+                            (w_xs_gen && w_ea_is_memory && (w_ea_predec || (w_ea_size == 2'b01))) ||
+                            (r_retire && w_dec_is_chk && w_ea_is_memory && !w_ea_illegal &&
+                             !w_stack_busy && w_ea_adr[0])) &&
+                           (w_ea_predec || w_ea_postinc);
+    assign w_dst_an_step = (w_xs_wr_start ||
+                            (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                             w_mv_dst_misaligned && (w_dst_ea_predec || (w_dec_move_size == 2'b01)))) &&
+                           w_mv && (w_dst_ea_predec || w_dst_ea_postinc);
 
     // The destination EA's extension words follow the source EA's.
     // A PC-relative EA's base is the address of its own extension word. Its words
@@ -1677,15 +1690,18 @@ module mot_68000
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
-        else if (w_xy_rd1) begin
-            // -(Ay)/(Ay)+ as the source read starts
-            w_rf_wdat = w_xy_cmpm ? w_sel_a_ea + w_xy_stepy : w_xy_adr_y;
+        else if (w_xy_rd1 || w_xy_ae1) begin
+            // -(Ay)/(Ay)+ as the source read starts, or as it faults on an odd address
+            // (CMPM's (Ay)+ then has moved by 2 whatever the size)
+            w_rf_wdat = !w_xy_cmpm ? w_xy_adr_y
+                      : w_sel_a_ea + (w_xy_ae1 ? 32'd2 : w_xy_stepy);
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
-        else if (w_xy_rd2) begin
-            // -(Ax)/(Ax)+ as the destination read starts
-            w_rf_wdat = w_xy_cmpm ? w_sel_a_reg9 + w_xy_stepx : w_xy_adr_x;
+        else if (w_xy_rd2 || w_xy_ae2) begin
+            // -(Ax)/(Ax)+ as the destination read starts, or as it faults
+            w_rf_wdat = !w_xy_cmpm ? w_xy_adr_x
+                      : w_sel_a_reg9 + (w_xy_ae2 ? 32'd2 : w_xy_stepx);
             if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
             else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
         end
