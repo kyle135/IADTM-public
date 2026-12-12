@@ -1,17 +1,33 @@
 //---------------------------------------------------------------------------------------
-//  Gate 0 smoke testbench for the ss top level: it elaborates the whole board (two
-//  hit_sh2, the C-bus, the SCU and its DSP, the SMPC, the CD block, the SCSP with
-//  mot_68000, VDP1 and VDP2) with every clock enable running, and checks that with the
-//  Gate 0 stubs the board stays idle.
+//  Smoke testbench for the ss top level: it elaborates the whole board (two hit_sh2,
+//  the C-bus, the SCU and its DSP, the SMPC, the CD block, the SCSP with mot_68000,
+//  VDP1 and VDP2) with every clock enable running. The BIOS window answers from a
+//  13-longword program: the master SH-2 (Gate 1 core) loads two constants, stores
+//  0x12345678 to WRAM-H offset 0, then branches to itself.
 //  Named checks:
-//    top_idle   for 20,000 clocks after reset: no memory, cartridge or sector request,
-//               no sound sample, no pixel, the C-bus with its reset owner
+//    master_boot  after 20,000 clocks: exactly one C-bus memory write (WRAM-H,
+//                 offset 0, all byte enables, 0x12345678); the master's last retired
+//                 PC is the branch loop (0x26); the slave is still in reset (no
+//                 retired PC)
+//    top_idle     every clock: no cartridge, VDP1, sound, CD or sector request, no
+//                 sound sample, no pixel, the C-bus with the master (owner 1)
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 
 module ss_tb;
+`include "ss_defs.svh"
+
+    // BIOS: vectors (PC 0x20, SP 0x060FFFF0), then at 0x20
+    //   D102 mov.l @(2,pc),r1   r1 = 0x06000000   (literal at 0x2C)
+    //   D203 mov.l @(3,pc),r2   r2 = 0x12345678   (literal at 0x30)
+    //   2122 mov.l r2,@r1
+    //   AFFE bra   0x26         (itself)
+    //   0009 nop                (delay slot)
+    localparam logic [31:0] BIOS [13] = '{
+        32'h0000_0020, 32'h060F_FFF0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0, 32'h0,
+        32'hD102_D203, 32'h2122_AFFE, 32'h0009_0009, 32'h0600_0000, 32'h1234_5678};
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
@@ -34,12 +50,15 @@ module ss_tb;
     logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
     logic [7:0]  r, g, b;
 
+    wire [31:0] bios_rdat = (cmem_rgn == SS_RGN_BIOS && cmem_ofs[18:2] < 17'd13)
+                          ? BIOS[cmem_ofs[5:2]] : 32'h0;
+
     ss dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
         .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
         .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
         .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat),
-        .i_cmem_ready(cmem_req), .i_cmem_rdat(32'h0),
+        .i_cmem_ready(cmem_req), .i_cmem_rdat(bios_rdat),
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
@@ -58,7 +77,20 @@ module ss_tb;
         .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
         .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
 
-    int errors = 0, clocks = 0;
+    int errors = 0, clocks = 0, writes = 0;
+
+    // C-bus memory writes (ready is req, so each clock with req and we is one write)
+    always @(posedge clk) begin
+        if (rst_n && cmem_req && cmem_we) begin
+            writes <= writes + 1;
+            if (cmem_rgn != SS_RGN_WRAMH || cmem_ofs != 20'h0 || cmem_be != 4'hF ||
+                cmem_wdat != 32'h1234_5678) begin
+                errors <= errors + 1;
+                $display("FAIL master_boot: write rgn %0d ofs %05x be %x data %08x",
+                         cmem_rgn, cmem_ofs, cmem_be, cmem_wdat);
+            end
+        end
+    end
 
     initial begin
         repeat (8) @(posedge clk);
@@ -67,13 +99,19 @@ module ss_tb;
             @(posedge clk);
             #1;
             clocks++;
-            if (cmem_req || cart_req || v1_req || s_req || cd_req || sec_req || pix_ce ||
+            if (cart_req || v1_req || s_req || cd_req || sec_req || pix_ce ||
                 smp_ce || owner != 2'd1 || clk352) begin
                 errors++;
-                if (errors <= 10) $display("FAIL top_idle at clock %0d", clocks);
+                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 %b snd %b cd %b sec %b pix %b smp %b owner %0d clk352 %b", clocks, cart_req, v1_req, s_req, cd_req, sec_req, pix_ce, smp_ce, owner, clk352);
             end
         end
         $display("check top_idle: %0d clocks", clocks);
+        $display("check master_boot: %0d write(s), master pc %08x, slave pc %08x",
+                 writes, m_pc, s_pc);
+        if (writes != 1 || m_pc != 32'h26 || s_pc != 32'h0) begin
+            errors++;
+            $display("FAIL master_boot");
+        end
         if (errors != 0) $fatal(1, "ss_tb: %0d failures", errors);
         $display("ss_tb: PASS");
         $finish;

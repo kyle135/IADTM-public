@@ -17,20 +17,22 @@ what is reused, the memory plan, the fit budget, the risks, the decisions and ea
 Needs Verilator 5.052. From this directory:
 
 ```bash
-make sim            # top_lint, then the three benches
+make sim            # top_lint, sh2_trace, then the three benches
 make top_lint       # Verilator -Wall over the whole design
+make sh2_trace      # Gate 1: hit_sh2 against sw/tools/sh2_ref.py (257 programs)
 make verilator_all  # ss_map_tb, ss_cbus_tb, ss_tb
 ```
 
-SH-2 programs build with `/NAS/tools/sh-elf/bin/sh-elf-gcc -m2`.
+SH-2 programs build with `/NAS/tools/sh-elf/bin/sh-elf-gcc -m2` (`sh2_trace` needs it
+for its directed programs; `SH_CROSS=` points elsewhere).
 
 ## Status
 
 | | |
 | --- | --- |
-| **Maturity** | Gate 0 (2026-12-11): structure, address decode, C-bus arbiter; every other block a port list |
-| **Works** | `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT; the whole top lints and elaborates with `mot_68000` |
-| **Missing** | The address map against the SCU manual (Gate 0); everything from Gate 1 on |
+| **Maturity** | Gate 1 in progress (2026-12-12): the SH-2 core executes the whole instruction set; structure, address decode and C-bus arbiter from Gate 0; every other block a port list |
+| **Works** | `hit_sh2` (257 of 257 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
+| **Missing** | The address map against the SCU manual (Gate 0); the SH-2 pipeline's cycle counts and a Yaul program (Gate 1); everything from Gate 2 on |
 | **Boards** | ZedBoard planned; the QMTECH EP4CGX150 if the ZedBoard can't hold it |
 | **Open issues** | `FEAT-082` |
 
@@ -46,7 +48,7 @@ ZedBoard after Gates 2, 6 and 8, and the board decision is revisited each time (
 | Gate | Goal | Status |
 | --- | --- | --- |
 | 0 | Structural sketch and toolchain | Done but one item: the map against the SCU manual |
-| 1 | SH-2 instruction correctness | Not started |
+| 1 | SH-2 instruction correctness | In progress: instructions, branches, exceptions and interrupts match the reference; cycle counts and Yaul remain |
 | 2 | SH-2 on-chip modules and cache | Not started |
 | 3 | Two CPUs on the bus; the BIOS starts | Not started |
 | 4 | SCU: interrupts, DMA, timers, DSP | Not started |

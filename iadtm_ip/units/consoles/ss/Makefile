@@ -35,11 +35,48 @@ top_lint:
 	@if grep -q '%Error' ss_top_lint.log; then grep '%Error' ss_top_lint.log; exit 1; fi
 	@echo "top_lint: no errors, $$(grep -c '%Warning' ss_top_lint.log) warnings (ss_top_lint.log)"
 
-.PHONY: help sim top_lint verilator_compile_for_simulation verilator_all questa_all clean
+#------------------------------------------------------------------------------
+# Gate 1 SH-2 trace suite: directed (sw/cpu/*.S, built with sh-elf GCC) and
+# constrained-random (sw/tools/sh2_random.py) programs run on hit_sh2 alone
+# (hvl/ss_sh2_trace_tb.sv, SH1 = 0 and SH1 = 1 builds) and on sw/tools/sh2_ref.py,
+# and the traces must match (sw/tools/run_sh2_trace.py).
+#------------------------------------------------------------------------------
+SH2_TRACE_TB        := ss_sh2_trace_tb
+SH2_TRACE_SOURCES   := $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv \
+                       $(SS_HVL_DIRECTORY)/ss_sh2_trace_monitor.sv \
+                       $(SS_HVL_DIRECTORY)/$(SH2_TRACE_TB).sv
+SH2_TRACE_DIR       := obj_dir_$(SH2_TRACE_TB)
+SH2_TRACE_SH1_DIR   := obj_dir_$(SH2_TRACE_TB)_sh1
+SH2_TRACE_TESTS     := branch exceptions muldiv interrupts irl_auto nmi sh1_illegal
+SH2_TRACE_SEEDS     ?= 1-200
+SH2_TRACE_SH1_SEEDS ?= 1-50
+SH2_TRACE_LENGTH    ?= 2000
+SH2_TRACE_WAIT_MAX  ?= 3
+SH_CROSS            ?= /NAS/tools/sh-elf/bin/sh-elf-
+PYTHON              ?= python3
+
+sh2_trace_build:
+	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=0 \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    --Mdir $(SH2_TRACE_DIR) -o V$(SH2_TRACE_TB) $(SH2_TRACE_SOURCES)
+	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=1 \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    --Mdir $(SH2_TRACE_SH1_DIR) -o V$(SH2_TRACE_TB) $(SH2_TRACE_SOURCES)
+
+sh2_trace: sh2_trace_build
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py \
+	    --sim $(SH2_TRACE_DIR)/V$(SH2_TRACE_TB) --sim-sh1 $(SH2_TRACE_SH1_DIR)/V$(SH2_TRACE_TB) \
+	    --build $(SH2_TRACE_DIR)/programs --cross $(SH_CROSS) \
+	    --directed $(addprefix $(SS_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(SH2_TRACE_TESTS))) \
+	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
+	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX)
+
+.PHONY: help sim top_lint sh2_trace_build sh2_trace verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
-	@echo "  sim                  - top_lint, then verilator_all"
+	@echo "  sim                  - top_lint, sh2_trace, then verilator_all"
+	@echo "  sh2_trace            - Gate 1: hit_sh2 against sw/tools/sh2_ref.py (needs sh-elf GCC)"
 	@echo "  top_lint             - Verilator -Wall lint of the whole ss design"
 	@echo "  verilator_all        - Compile and run the benches: $(SS_TOPS)"
 	@echo "  questa_all           - The same benches with Questa"
@@ -47,7 +84,7 @@ help:
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
 
-sim: top_lint verilator_all
+sim: top_lint sh2_trace verilator_all
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp

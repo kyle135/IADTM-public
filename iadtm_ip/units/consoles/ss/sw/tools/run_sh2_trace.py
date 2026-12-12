@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Run the Saturn Gate 1 SH-2 trace suite.
+
+For every program: assemble it (directed .S, with sh-elf GCC) or generate it (random
+seed, sh2_random.py), run it on the RTL bench (hvl/ss_sh2_trace_tb.sv) and then on the
+reference interpreter (sh2_ref.py, replaying the interrupts the RTL took), and compare
+the two traces with sh2_ref.py's compare.
+
+Directed programs report a status: the last longword they store to STATUS (0x000FFFFC)
+must be 0 (every self-check passed); a program that never stores it fails. A directed
+program can ask for bench plusargs (interrupt pins) with a comment line
+    /* trace-args: +IRL_AT=40 +IRL_LVL=9 +IRL_VEC=70 */
+and is run on the SH-1 build (--sim-sh1) and the reference's --sh1 when its name
+starts with "sh1_".
+"""
+
+import argparse
+import concurrent.futures
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from sh2_random import generate  # noqa: E402
+
+STATUS = 0x000FFFFC
+REF = os.path.join(HERE, "sh2_ref.py")
+CROSS_FLAGS = ["-m2", "-nostdlib", "-ffreestanding", "-x", "assembler-with-cpp",
+               "-Wl,-Ttext=0", "-Wl,-e,_start", "-Wl,--build-id=none"]
+
+
+def write_hex(path, data):
+    data = bytes(data) + b"\0" * (-len(data) % 4)
+    with open(path, "w", encoding="ascii") as f:
+        for i in range(0, len(data), 4):
+            f.write(f"{int.from_bytes(data[i:i + 4], 'big'):08x}\n")
+
+
+def assemble(source, prefix, cross):
+    elf, binary = f"{prefix}.elf", f"{prefix}.bin"
+    subprocess.run([f"{cross}gcc", *CROSS_FLAGS, "-I", os.path.dirname(source),
+                    "-o", elf, source], check=True)
+    subprocess.run([f"{cross}objcopy", "-O", "binary", "-j", ".text", elf, binary], check=True)
+    with open(f"{prefix}.lst", "w", encoding="ascii") as listing:
+        subprocess.run([f"{cross}objdump", "-d", elf], check=True, stdout=listing)
+    with open(binary, "rb") as f:
+        return f.read()
+
+
+def trace_args(source):
+    args = []
+    with open(source, encoding="ascii") as f:
+        for line in f:
+            m = re.search(r"trace-args:\s*(.*?)\s*\*/", line)
+            if m:
+                args += m.group(1).split()
+    return args
+
+
+def status_of(trace):
+    status = None
+    with open(trace, encoding="ascii") as f:
+        for line in f:
+            fields = line.split()
+            if fields and fields[0] == "S" and int(fields[1], 16) == STATUS:
+                status = int(fields[3], 16)
+    return status
+
+
+def run_one(job, args):
+    name, image, sh1, extra, directed = job
+    prefix = os.path.join(args.build, name)
+    bin_path, hex_path = f"{prefix}.img", f"{prefix}.hex"
+    rtl, ref = f"{prefix}.rtl.trace", f"{prefix}.ref.trace"
+    with open(bin_path, "wb") as f:
+        f.write(image)
+    write_hex(hex_path, image)
+    sim = args.sim_sh1 if sh1 else args.sim
+    seed = int(re.sub(r"\D", "", name) or 1) + 1
+    cmd = [sim, f"+IMAGE_HEX={hex_path}", f"+TRACE={rtl}", f"+SEED={seed}",
+           f"+WAIT_MAX={args.wait_max}", *extra]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    log = r.stdout + r.stderr
+    if r.returncode != 0 or "SLEEP after" not in log:
+        return name, False, "RTL: " + log.strip().splitlines()[-1] if log.strip() else "RTL failed"
+    insns = re.search(r"(\d+) instructions", log).group(1)
+    ref_cmd = [sys.executable, REF, "run", "--image", bin_path, "--trace", ref,
+               "--rtl-trace", rtl]
+    if sh1:
+        ref_cmd.append("--sh1")
+    r = subprocess.run(ref_cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        return name, False, "reference: " + (r.stdout + r.stderr).strip()
+    r = subprocess.run([sys.executable, REF, "compare", "--ref", ref, "--rtl", rtl],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return name, False, r.stdout.strip()
+    with open(ref, encoding="ascii") as f:
+        excs = sum(1 for line in f if line.startswith("X"))
+    note = f"{insns} instructions, {excs} exceptions"
+    if directed:
+        status = status_of(rtl)
+        if status != 0:
+            return name, False, f"self-check status {status if status is None else hex(status)}"
+        note += ", status 0"
+    return name, True, note
+
+
+def seeds(text):
+    out = []
+    for part in text.split(","):
+        if "-" in part:
+            a, b = part.split("-")
+            out += range(int(a), int(b) + 1)
+        elif part:
+            out.append(int(part))
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--sim", required=True, help="the SH-2 bench binary")
+    p.add_argument("--sim-sh1", help="the SH-1 bench binary (-GSH1=1)")
+    p.add_argument("--build", required=True, help="work directory")
+    p.add_argument("--cross", default="sh-elf-")
+    p.add_argument("--directed", nargs="*", default=[])
+    p.add_argument("--seeds", default="", help="random seeds, e.g. 1-20")
+    p.add_argument("--sh1-seeds", default="", help="random seeds on the SH-1 build")
+    p.add_argument("--length", type=int, default=2000)
+    p.add_argument("--wait-max", type=int, default=2)
+    p.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    args = p.parse_args()
+    os.makedirs(args.build, exist_ok=True)
+
+    jobs = []
+    for source in args.directed:
+        name = os.path.splitext(os.path.basename(source))[0]
+        image = assemble(source, os.path.join(args.build, name), args.cross)
+        jobs.append((name, image, name.startswith("sh1_"), trace_args(source), True))
+    for s in seeds(args.seeds):
+        jobs.append((f"random{s}", generate(s, args.length), False, [], False))
+    for s in seeds(args.sh1_seeds):
+        jobs.append((f"sh1_random{s}", generate(s, args.length, sh1=True), True, [], False))
+    if any(j[2] for j in jobs) and not args.sim_sh1:
+        p.error("SH-1 programs need --sim-sh1")
+
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for name, ok, note in pool.map(lambda j: run_one(j, args), jobs):
+            print(f"{'PASS' if ok else 'FAIL'} {name}: {note}")
+            failed += not ok
+    print(f"run_sh2_trace: {len(jobs) - failed}/{len(jobs)} pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

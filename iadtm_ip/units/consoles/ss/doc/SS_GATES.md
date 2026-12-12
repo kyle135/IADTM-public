@@ -170,7 +170,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | Gate | Goal | Size | Status |
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
-| [1](#gate-1) | SH-2 instruction correctness | L | Not started |
+| [1](#gate-1) | SH-2 instruction correctness | L | In progress: every instruction, branch and exception matches `sh2_ref.py`; the pipeline's cycle counts and Yaul remain |
 | [2](#gate-2) | SH-2 on-chip modules and cache | L | Not started |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
@@ -220,20 +220,38 @@ programs can be built.
 Goal: `hit_sh2` (new unit under `iadtm_ip/units/cpu/`) executes the SH-2 instruction set
 like the SH-1/SH-2 programming manual.
 
-- [ ] `sw/tools/sh2_ref.py`: a reference interpreter that writes instruction,
-      register-write and store traces.
-- [ ] Every instruction in trace programs matches the reference: arithmetic, logic,
+- [x] `sw/tools/sh2_ref.py`: a reference interpreter that writes instruction,
+      register-write and store traces, checked against the SH-1/SH-2 Programming
+      Manual and the SH7604 Hardware Manual (3.80), with interrupt replay (3.79) and
+      the INTC's registers and vectors.
+- [x] Every instruction in trace programs matches the reference: arithmetic, logic,
       shifts, `DIV0S`/`DIV0U`/`DIV1`, `DMULS`/`DMULU`, `MUL.L`, `MAC.W`/`MAC.L` with the
-      S bit, T-bit compares, all addressing modes.
-- [ ] Delayed branches and their slots, including slot-illegal instructions.
-- [ ] Exceptions: reset vectors, address errors, illegal instructions, `TRAPA`, `RTE`,
-      interrupts by level with SR.I masking.
+      S bit, T-bit compares, all addressing modes. `make sh2_trace` (2026-12-12):
+      hit_sh2 alone (`hvl/ss_sh2_trace_tb.sv`, 0-3 random wait states per bus cycle)
+      against `sh2_ref.py`, 257 of 257 programs: seven directed (`sw/cpu/*.S`, with
+      their own known-answer checks) and 250 constrained-random of 2,000 instructions
+      (`sw/tools/sh2_random.py`; 200 SH-2, 50 SH-1).
+- [x] Delayed branches and their slots, including slot-illegal instructions
+      (`branch.S`, `exceptions.S`): the slot illegal pushes the branch's target, and
+      PC-relative addressing in a slot uses the target + 2.
+- [x] Exceptions: reset vectors, address errors (data: the instruction completes and
+      the exception follows it or its branch's slot; odd and on-chip fetches),
+      illegal instructions, `TRAPA`, `RTE`, a moved VBR (`exceptions.S`); IRL
+      interrupts by level with SR.I masking, with the auto vector (ICR.VECMD = 0,
+      `irl_auto.S`) and the external vector fetch (VECMD = 1, `interrupts.S`); NMI
+      (`nmi.S`); none between a branch and its slot or after LDC/LDS/STC/STS (checked
+      by the reference's replay).
 - [ ] Pipeline interlocks (load use, MAC busy) give the cycle counts in the manual.
+      **Open:** the Gate 1 core is multi-cycle (fetch, a one-clock execute, then the
+      instruction's bus cycles), built for correctness first; the five-stage pipeline
+      replaces its sequencing, with the trace suite as its regression.
 - [ ] Yaul (libyaul) builds a test image with the `sh-elf` toolchain (moved from Gate 0),
       and a Yaul-built program runs to completion on the RTL.
 - [ ] `SH1 = 1`: the SH-2-only instructions trap as illegal (slot-illegal in a delay
       slot), and multiply and MAC take the SH-1's cycle counts; `sh2_ref.py` has the
       same switch. Keeps a low-level CD block (real SH-1 and its ROM) possible later (D2).
+      **Done but the cycle counts:** `sh1_illegal.S` and 50 random SH-1 programs match,
+      with the SH-1's 10-bit MACH and its MACH bit 0 on MAC.W saturation.
 
 <a id="gate-2"></a>
 

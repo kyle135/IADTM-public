@@ -1,0 +1,192 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ss_sh2_trace_tb.sv
+//  Module:      ss_sh2_trace_tb
+//  Description:
+//      Saturn Gate 1 instruction-trace bench: hit_sh2 alone on a 1 MB memory at
+//      physical address 0 (sh2_ref.py's default region; A19-A0, so the cache-through
+//      area 0x2xxxxxxx reaches it too), with a pseudo-random number of wait states on
+//      every bus cycle. ss_sh2_trace_monitor writes the trace that
+//      sw/tools/run_sh2_trace.py compares with the reference's. The run ends when the
+//      core reaches SLEEP.
+//
+//      Interrupts: +IRL_AT=<n> raises IRL to +IRL_LVL=<level> once n instructions
+//      have executed (I records, delay slots included) and answers the vector fetch
+//      with +IRL_VEC=<vector> when ICR.VECMD = 1. IRL drops when the CPU takes the
+//      interrupt (its exception stacking starts), standing in for the SCU, whose
+//      request software acknowledges. +NMI_AT=<n> gives an NMI falling edge there.
+//
+//      Plusargs: +IMAGE_HEX=<file> (required; one big-endian longword per line from
+//                address 0), +SEED=<n>, +WAIT_MAX=<n> (0 = no wait states),
+//                +MAX_CYCLES=<n>, and the monitor's +TRACE=<file>
+//  Date:        2026-12-12
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 build
+    localparam int MEM_WORDS = (1024 * 1024) / 4;
+
+    logic        clk = 1'b0;
+    logic        rst_n = 1'b0;
+    logic        bus_req, bus_we, bus_burst, bus_ready;
+    logic [26:0] bus_adr;
+    logic [3:0]  bus_be;
+    logic [31:0] bus_wdat, bus_rdat;
+    logic [3:0]  irl;
+    logic        iack, ivec_ready, nmi;
+    logic [3:0]  iack_lvl;
+    logic [7:0]  ivec;
+    logic [31:0] dbg_pc;
+    logic        dbg_retire;
+
+    logic [31:0] mem [MEM_WORDS];
+
+    string       image_hex;
+    int          seed, wait_max, wait_cnt;
+    longint      max_cycles, cycles;
+    int          irl_at, irl_lvl, irl_vec, nmi_at;
+    int          icount, retired;
+
+    always #5 clk = ~clk;
+
+    hit_sh2 #(.MASTER(1'b1), .SH1(SH1)) u_cpu (
+        .i_clk        ( clk        ),
+        .i_ce         ( 1'b1       ),
+        .i_rst_n      ( rst_n      ),
+        .o_bus_req    ( bus_req    ),
+        .o_bus_adr    ( bus_adr    ),
+        .o_bus_we     ( bus_we     ),
+        .o_bus_be     ( bus_be     ),
+        .o_bus_wdat   ( bus_wdat   ),
+        .o_bus_burst  ( bus_burst  ),
+        .i_bus_ready  ( bus_ready  ),
+        .i_bus_rdat   ( bus_rdat   ),
+        .i_irl        ( irl        ),
+        .o_iack       ( iack       ),
+        .o_iack_lvl   ( iack_lvl   ),
+        .i_ivec_ready ( ivec_ready ),
+        .i_ivec       ( ivec       ),
+        .i_nmi        ( nmi        ),
+        .i_fti        ( 1'b0       ),
+        .o_pc         ( dbg_pc     ),
+        .o_retire     ( dbg_retire )
+    );
+
+    ss_sh2_trace_monitor u_mon (
+        .i_clk       ( clk                  ),
+        .i_rst_n     ( rst_n                ),
+        .i_adv       ( u_cpu.w_adv          ),
+        .i_pc        ( u_cpu.r_pc           ),
+        .i_ir        ( u_cpu.r_ir           ),
+        .i_tr_i      ( u_cpu.w_tr_i         ),
+        .i_tr_ifault ( u_cpu.w_tr_ifault    ),
+        .i_gpr_we    ( u_cpu.w_gpr_we       ),
+        .i_gpr_wi    ( u_cpu.w_gpr_wi       ),
+        .i_gpr_wd    ( u_cpu.w_gpr_wd       ),
+        .i_ctl_we    ( {u_cpu.w_sr_we, u_cpu.w_gbr_we, u_cpu.w_vbr_we,
+                        u_cpu.w_mach_we, u_cpu.w_macl_we, u_cpu.w_pr_we} ),
+        .i_sr_wd     ( u_cpu.w_sr_wd        ),
+        .i_gbr_wd    ( u_cpu.w_gbr_wd       ),
+        .i_vbr_wd    ( u_cpu.w_vbr_wd       ),
+        .i_mach_wd   ( u_cpu.w_mach_wd      ),
+        .i_macl_wd   ( u_cpu.w_macl_wd      ),
+        .i_pr_wd     ( u_cpu.w_pr_wd        ),
+        .i_tr_s      ( u_cpu.w_tr_s         ),
+        .i_bus_ready ( bus_ready            ),
+        .i_bus_adr   ( bus_adr              ),
+        .i_bus_be    ( bus_be               ),
+        .i_bus_wdat  ( bus_wdat             ),
+        .i_tr_x      ( u_cpu.w_tr_x         ),
+        .i_xvec      ( u_cpu.r_xvec         ),
+        .i_xpc       ( u_cpu.r_xpc          ),
+        .i_sr        ( u_cpu.r_sr           ),
+        .i_xint      ( u_cpu.r_xint         ),
+        .i_xnmi      ( u_cpu.r_xnmi         ),
+        .i_xlvl      ( u_cpu.r_xlvl         )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Memory with wait states
+    //-----------------------------------------------------------------------------------
+    always @(posedge clk) begin
+        bus_ready <= 1'b0;
+        if (rst_n && bus_req && !bus_ready) begin
+            if (wait_cnt == 0) begin
+                automatic int w = int'(bus_adr[19:2]);
+                bus_ready <= 1'b1;
+                bus_rdat  <= mem[w];
+                if (bus_we) begin
+                    if (bus_be[3]) mem[w][31:24] <= bus_wdat[31:24];
+                    if (bus_be[2]) mem[w][23:16] <= bus_wdat[23:16];
+                    if (bus_be[1]) mem[w][15:8]  <= bus_wdat[15:8];
+                    if (bus_be[0]) mem[w][7:0]   <= bus_wdat[7:0];
+                end
+                wait_cnt <= (wait_max > 0) ? int'($urandom_range(0, wait_max)) : 0;
+            end else begin
+                wait_cnt <= wait_cnt - 1;
+            end
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Interrupt pins
+    //-----------------------------------------------------------------------------------
+    always @(posedge clk) begin
+        ivec_ready <= 1'b0;
+        if (rst_n && u_cpu.w_adv && u_cpu.w_tr_i) icount <= icount + 1;
+        if (irl_at >= 0 && icount >= irl_at) begin
+            irl    <= 4'(irl_lvl);
+            irl_at <= -1;
+        end
+        if (nmi_at >= 0 && icount >= nmi_at) begin
+            nmi    <= 1'b0;                                   // falling edge
+            nmi_at <= -1;
+        end
+        if (iack && !ivec_ready) begin
+            ivec_ready <= 1'b1;
+            ivec       <= 8'(irl_vec);
+        end
+        if (u_cpu.w_adv && u_cpu.w_tr_x && u_cpu.r_xint && !u_cpu.r_xnmi) irl <= 4'd0;
+        if (dbg_retire) retired <= retired + 1;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Run
+    //-----------------------------------------------------------------------------------
+    initial begin
+        if (!$value$plusargs("IMAGE_HEX=%s", image_hex)) $fatal(1, "+IMAGE_HEX=<file> required");
+        if (!$value$plusargs("SEED=%d", seed)) seed = 1;
+        if (!$value$plusargs("WAIT_MAX=%d", wait_max)) wait_max = 2;
+        if (!$value$plusargs("MAX_CYCLES=%d", max_cycles)) max_cycles = 2_000_000;
+        if (!$value$plusargs("IRL_AT=%d", irl_at)) irl_at = -1;
+        if (!$value$plusargs("IRL_LVL=%d", irl_lvl)) irl_lvl = 0;
+        if (!$value$plusargs("IRL_VEC=%d", irl_vec)) irl_vec = 64;
+        if (!$value$plusargs("NMI_AT=%d", nmi_at)) nmi_at = -1;
+        void'($urandom(seed));
+        for (int i = 0; i < MEM_WORDS; i++) mem[i] = '0;
+        $readmemh(image_hex, mem);
+        irl = 4'd0; nmi = 1'b1; ivec = '0; ivec_ready = 1'b0; bus_ready = 1'b0;
+        bus_rdat = '0; wait_cnt = 0; icount = 0; retired = 0;
+        repeat (4) @(posedge clk);
+        rst_n = 1'b1;
+        for (cycles = 0; cycles < max_cycles; cycles++) begin
+            @(posedge clk);
+            if (u_cpu.w_sleeping) break;
+        end
+        repeat (2) @(posedge clk);
+        if (cycles >= max_cycles) begin
+            $display("ss_sh2_trace_tb: FAIL: no SLEEP after %0d cycles (pc %08x)",
+                     max_cycles, u_cpu.r_pc);
+            $finish(1);
+        end
+        $display("ss_sh2_trace_tb: SLEEP after %0d cycles, %0d instructions, %0d retired",
+                 cycles, icount, retired);
+        $finish;
+    end
+
+    wire unused = &{1'b0, bus_burst, iack_lvl, dbg_pc};
+endmodule
+`default_nettype wire

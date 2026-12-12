@@ -3,8 +3,10 @@
 This describes the RTL as it stands, block by block. It grows with each gate; what the
 machine contains and the plan are in [SS_GATES.md](SS_GATES.md).
 
-**State (Gate 0):** the structure is in place. `ss_map`, `ss_cbus` and the MINIT/SINIT
-pulses are real logic; every other block has its full port list and an idle body.
+**State (Gate 1 in progress):** the structure is in place. `ss_map`, `ss_cbus`, the
+MINIT/SINIT pulses and the two SH-2 cores are real logic; every other block has its full
+port list and an idle body. The master SH-2 runs from reset; the slave stays in reset
+until the SMPC's SSHON, which arrives with the SMPC at Gate 3.
 
 ## Top level (`ss`)
 
@@ -86,9 +88,20 @@ The SMPC's registers are bytes on odd addresses. A read returns the byte on both
 lanes (D23-D16 and D7-D0); a write takes D23-D16 when byte enable 2 is set, otherwise
 D7-D0.
 
+## The SH-2s
+
+Both are [`hit_sh2`](../../../cpu/hit_sh2/README.md), the Gate 1 core: every SH-2
+instruction, delayed branches, exceptions, IRL and NMI interrupts, and of the on-chip
+modules only the interrupt controller's ICR. It is multi-cycle for now (the pipeline
+and its cycle counts come later in Gate 1), with no cache (Gate 2), so every fetch is a
+C-bus cycle; a one-longword buffer saves the second fetch of each pair. Neither CPU
+has an interrupt source yet: `i_irl` is 0 until the SCU's interrupt controller
+(Gate 4). The core's own checks are in its README; here, `ss_tb` boots the master
+from a small BIOS.
+
 ## Blocks still idle
 
-`hit_sh2` (Gates 1-2), `ss_scu` and `ss_scu_dsp` (Gate 4; for now the SCU passes A- and
+`ss_scu` and `ss_scu_dsp` (Gate 4; for now the SCU passes A- and
 B-bus cycles straight through and its registers read 0), `ss_vdp2` (Gates 5 and 8),
 `ss_vdp1` (Gate 6), `ss_scsp` (Gate 7; `mot_68000` is instantiated and held in reset),
 `ss_smpc` (Gates 3 and 9) and `ss_cdblock` (Gate 10). Each answers its bus at once with 0.
@@ -99,5 +112,6 @@ B-bus cycles straight through and its registers read 0), `ss_vdp2` (Gates 5 and 
 | --- | --- |
 | `ss_map_tb` | 235,513 addresses against a reference decode written as plain ranges: every 64 KB page at 16 offsets, both sides of every window edge, mirrors, 200,000 random addresses |
 | `ss_cbus_tb` | 9,000 random cycles from three masters against a device with 0-5 clocks of wait: each cycle gets exactly one `ready` with the right address, data and owner; the device side holds still while waiting; priority at an idle bus; read data |
-| `ss_tb` | The whole top elaborates with `mot_68000` and stays idle for 20,000 clocks |
+| `ss_tb` | The whole top elaborates with `mot_68000`. A 13-longword BIOS boots the master SH-2, which stores 0x12345678 to WRAM-H and loops (`master_boot`: exactly that one write, its PC in the loop, the slave still in reset); the cartridge, VDP1, sound, CD, sector, video and audio ports stay idle and the C-bus stays with the master for 20,000 clocks (`top_idle`) |
+| `make sh2_trace` | `hit_sh2` alone against `sw/tools/sh2_ref.py`: 257 programs, directed and random (see the [`hit_sh2` README](../../../cpu/hit_sh2/README.md)) |
 | `make top_lint` | Verilator `-Wall` over the whole design: no errors |
