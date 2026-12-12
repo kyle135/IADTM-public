@@ -1,0 +1,519 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ss.sv
+//  Module:      ss
+//  Description:
+//      Sega Saturn system board (Gate 0: structural sketch). Two hit_sh2 (master and
+//      slave) and the SCU's DMA share the C-bus through ss_cbus; ss_map decodes the
+//      address. The C-bus memories (BIOS, WRAM-L, WRAM-H, backup RAM) leave the core on
+//      one memory port, as do the cartridge (A-bus CS0/CS1/dummy), the VDP1's VRAM and
+//      framebuffers, sound RAM and the CD sector buffer, so a board can put them in DDR.
+//      The SMPC sits on the C-bus; ss_scu carries every A-bus and B-bus cycle to the
+//      CD block, the cartridge, the SCSP, VDP1 and VDP2. MINIT and SINIT writes pulse
+//      the other CPU's FRT input capture.
+//
+//      Every port uses the req/ready handshake described in ss_cbus. Clock enables come
+//      from the board: the system clock (26.8465 or 28.6364 MHz, o_clk352 tells which),
+//      the VDP2 dot clock, the SCSP clock (22.5792 MHz), the 68000's bus states and the
+//      SMPC's clock.
+//
+//      Resets: i_rst_n resets everything; the slave SH-2 and the 68000 also wait for the
+//      SMPC (SSHON, SNDON).
+//  Date:        2026-12-11
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ss
+(   //------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_clk,                // Fabric clock
+    input  wire           i_rst_n,              // Active-low synchronous reset
+    input  wire           i_ce_sys,             // System clock enable (SH-2s, SCU, VDP1)
+    input  wire           i_ce_dot,             // VDP2 dot clock enable
+    input  wire           i_ce_scsp,            // SCSP clock enable
+    input  wire           i_ce_68k,             // 68000 bus-state enable
+    input  wire           i_ce_smpc,            // SMPC clock enable
+    output logic          o_clk352,             // System clock: 1 28.6364, 0 26.8465 MHz
+    //------------------------------------------//---------------------------------------
+    // C-bus memories: BIOS, WRAM-L/H, backup   // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_cmem_req,           // Cycle request
+    output logic [4:0]    o_cmem_rgn,           // SS_RGN_BIOS/WRAML/WRAMH/BACKUP
+    output logic [19:0]   o_cmem_ofs,           // Byte offset in the memory
+    output logic          o_cmem_we,            // Write
+    output logic [3:0]    o_cmem_be,            // Byte enables
+    output logic [31:0]   o_cmem_wdat,          // Write data
+    input  wire           i_cmem_ready,         // Cycle done
+    input  wire  [31:0]   i_cmem_rdat,          // Read data
+    //------------------------------------------//---------------------------------------
+    // Cartridge (A-bus CS0, CS1, dummy)        // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_cart_req,           // Cycle request
+    output logic [4:0]    o_cart_rgn,           // SS_RGN_CS0/CS1/DUMMY
+    output logic [24:0]   o_cart_ofs,           // Offset in the region
+    output logic          o_cart_we,            // Write
+    output logic [3:0]    o_cart_be,            // Byte enables
+    output logic [31:0]   o_cart_wdat,          // Write data
+    input  wire           i_cart_ready,         // Cycle done
+    input  wire  [31:0]   i_cart_rdat,          // Read data
+    //------------------------------------------//---------------------------------------
+    // VDP1 VRAM and framebuffers               // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_v1mem_req,          // Cycle request
+    output logic [19:0]   o_v1mem_adr,          // Byte address (see ss_vdp1)
+    output logic          o_v1mem_we,           // Write
+    output logic [1:0]    o_v1mem_be,           // Byte enables
+    output logic [15:0]   o_v1mem_wdat,         // Write data
+    input  wire           i_v1mem_ready,        // Cycle done
+    input  wire  [15:0]   i_v1mem_rdat,         // Read data
+    //------------------------------------------//---------------------------------------
+    // Sound RAM                                // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_smem_req,           // Cycle request
+    output logic [18:0]   o_smem_adr,           // Byte address
+    output logic          o_smem_we,            // Write
+    output logic [1:0]    o_smem_be,            // Byte enables
+    output logic [15:0]   o_smem_wdat,          // Write data
+    input  wire           i_smem_ready,         // Cycle done
+    input  wire  [15:0]   i_smem_rdat,          // Read data
+    //------------------------------------------//---------------------------------------
+    // CD sector buffer                         // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_cdmem_req,          // Cycle request
+    output logic [18:0]   o_cdmem_adr,          // Byte address
+    output logic          o_cdmem_we,           // Write
+    output logic [1:0]    o_cdmem_be,           // Byte enables
+    output logic [15:0]   o_cdmem_wdat,         // Write data
+    input  wire           i_cdmem_ready,        // Cycle done
+    input  wire  [15:0]   i_cdmem_rdat,         // Read data
+    //------------------------------------------//---------------------------------------
+    // Disc image                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_sec_req,            // Read one 2352-byte sector
+    output logic [31:0]   o_sec_lba,            // Sector in the image
+    input  wire           i_sec_ack,            // Request taken
+    input  wire           i_sec_valid,          // One byte of the sector
+    input  wire  [7:0]    i_sec_dat,            // Sector byte
+    input  wire           i_sec_done,           // Sector complete
+    input  wire           i_disc_present,       // An image with a valid header
+    //------------------------------------------//---------------------------------------
+    // Video and audio out                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_pix_ce,             // One pixel
+    output logic [7:0]    o_r,                  // Red
+    output logic [7:0]    o_g,                  // Green
+    output logic [7:0]    o_b,                  // Blue
+    output logic          o_hs,                 // Horizontal sync
+    output logic          o_vs,                 // Vertical sync
+    output logic          o_de,                 // Active picture
+    output logic          o_smp_ce,             // One 44.1 kHz stereo sample
+    output logic [15:0]   o_snd_l,              // Left
+    output logic [15:0]   o_snd_r,              // Right
+    //------------------------------------------//---------------------------------------
+    // Controls                                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [15:0]   i_pad1,               // Port 1 standard pad, active-high
+    input  wire  [15:0]   i_pad2,               // Port 2 standard pad, active-high
+    input  wire           i_reset_btn,          // Console reset button
+    //------------------------------------------//---------------------------------------
+    // Debug                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]   o_m_pc,               // Master SH-2 last retired PC
+    output logic [31:0]   o_s_pc,               // Slave SH-2 last retired PC
+    output logic [1:0]    o_bus_owner           // C-bus owner (0 DMA, 1 master, 2 slave)
+);
+    `include "ss_defs.svh"
+
+    //-----------------------------------------------------------------------------------
+    // Wires
+    //-----------------------------------------------------------------------------------
+    // C-bus masters: 0 SCU DMA, 1 master SH-2, 2 slave SH-2
+    logic [2:0]  w_m_req, w_m_we, w_m_ready;
+    logic [26:0] w_m_adr  [3];
+    logic [3:0]  w_m_be   [3];
+    logic [31:0] w_m_wdat [3];
+    logic [31:0] w_m_rdat;
+    logic [1:0]  w_m_burst_unused;
+
+    // C-bus device side
+    logic        w_c_req, w_c_we, w_c_ready;
+    logic [26:0] w_c_adr;
+    logic [3:0]  w_c_be;
+    logic [31:0] w_c_wdat, w_c_rdat;
+    logic [4:0]  w_rgn;
+    logic [24:0] w_ofs;
+
+    // Interrupts and system control
+    logic [3:0]  w_irl;
+    logic        w_iack, w_ivec_ready;
+    logic [3:0]  w_iack_lvl;
+    logic [7:0]  w_ivec;
+    logic        w_fti_m, w_fti_s;
+    logic        w_slave_on, w_snd_on, w_cd_on, w_sys_reset, w_nmi;
+    logic        w_smpc_irq, w_pad_irq, w_scsp_irq, w_cd_irq, w_draw_end;
+    logic        w_vblank_in, w_vblank_out, w_hblank_in, w_vblank, w_hres352;
+
+    // SMPC port
+    logic        w_smpc_ready;
+    logic [7:0]  w_smpc_rdat;
+
+    // SCU CPU side, A-bus and B-bus
+    logic        w_scu_ready;
+    logic [31:0] w_scu_rdat;
+    logic        w_a_req, w_a_we, w_a_ready;
+    logic [4:0]  w_a_rgn;
+    logic [24:0] w_a_ofs;
+    logic [3:0]  w_a_be;
+    logic [31:0] w_a_wdat, w_a_rdat;
+    logic        w_b_req, w_b_we, w_b_ready;
+    logic [4:0]  w_b_rgn;
+    logic [24:0] w_b_ofs;
+    logic [3:0]  w_b_be;
+    logic [31:0] w_b_wdat, w_b_rdat;
+
+    // B-bus and A-bus devices
+    logic        w_v1_ready, w_v2_ready, w_sc_ready, w_cd_ready;
+    logic [31:0] w_v1_rdat, w_v2_rdat, w_sc_rdat, w_cd_rdat;
+    logic        w_spr_req, w_spr_ready;
+    logic [17:0] w_spr_adr;
+    logic [15:0] w_spr_dat;
+    logic        w_cdda_ce;
+    logic [15:0] w_cdda_l, w_cdda_r;
+
+    //-----------------------------------------------------------------------------------
+    // CPUs
+    //-----------------------------------------------------------------------------------
+    /* verilator lint_off PINCONNECTEMPTY */
+    hit_sh2 #(.MASTER(1'b1)) u_sh2_master
+    (   .i_clk        ( i_clk         ),
+        .i_ce         ( i_ce_sys      ),
+        .i_rst_n      ( i_rst_n && !w_sys_reset ),
+        .o_bus_req    ( w_m_req[1]    ),
+        .o_bus_adr    ( w_m_adr[1]    ),
+        .o_bus_we     ( w_m_we[1]     ),
+        .o_bus_be     ( w_m_be[1]     ),
+        .o_bus_wdat   ( w_m_wdat[1]   ),
+        .o_bus_burst  ( w_m_burst_unused[0] ),
+        .i_bus_ready  ( w_m_ready[1]  ),
+        .i_bus_rdat   ( w_m_rdat      ),
+        .i_irl        ( w_irl         ),
+        .o_iack       ( w_iack        ),
+        .o_iack_lvl   ( w_iack_lvl    ),
+        .i_ivec_ready ( w_ivec_ready  ),
+        .i_ivec       ( w_ivec        ),
+        .i_nmi        ( w_nmi         ),
+        .i_fti        ( w_fti_m       ),
+        .o_pc         ( o_m_pc        ),
+        .o_retire     (               ));
+
+    // Slave: its interrupt wiring is decided at Gate 4.
+    hit_sh2 #(.MASTER(1'b0)) u_sh2_slave
+    (   .i_clk        ( i_clk         ),
+        .i_ce         ( i_ce_sys      ),
+        .i_rst_n      ( i_rst_n && !w_sys_reset && w_slave_on ),
+        .o_bus_req    ( w_m_req[2]    ),
+        .o_bus_adr    ( w_m_adr[2]    ),
+        .o_bus_we     ( w_m_we[2]     ),
+        .o_bus_be     ( w_m_be[2]     ),
+        .o_bus_wdat   ( w_m_wdat[2]   ),
+        .o_bus_burst  ( w_m_burst_unused[1] ),
+        .i_bus_ready  ( w_m_ready[2]  ),
+        .i_bus_rdat   ( w_m_rdat      ),
+        .i_irl        ( 4'd0          ),
+        .o_iack       (               ),
+        .o_iack_lvl   (               ),
+        .i_ivec_ready ( 1'b0          ),
+        .i_ivec       ( 8'd0          ),
+        .i_nmi        ( 1'b0          ),
+        .i_fti        ( w_fti_s       ),
+        .o_pc         ( o_s_pc        ),
+        .o_retire     (               ));
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    //-----------------------------------------------------------------------------------
+    // C-bus
+    //-----------------------------------------------------------------------------------
+    ss_cbus u_cbus
+    (   .i_clk     ( i_clk     ),
+        .i_rst_n   ( i_rst_n   ),
+        .i_m_req   ( w_m_req   ),
+        .i_m_adr   ( w_m_adr   ),
+        .i_m_we    ( w_m_we    ),
+        .i_m_be    ( w_m_be    ),
+        .i_m_wdat  ( w_m_wdat  ),
+        .o_m_ready ( w_m_ready ),
+        .o_m_rdat  ( w_m_rdat  ),
+        .o_req     ( w_c_req   ),
+        .o_adr     ( w_c_adr   ),
+        .o_we      ( w_c_we    ),
+        .o_be      ( w_c_be    ),
+        .o_wdat    ( w_c_wdat  ),
+        .o_owner   ( o_bus_owner ),
+        .i_ready   ( w_c_ready ),
+        .i_rdat    ( w_c_rdat  ));
+
+    ss_map u_map
+    (   .i_adr ( w_c_adr ),
+        .o_rgn ( w_rgn   ),
+        .o_ofs ( w_ofs   ));
+
+    wire sel_cmem = (w_rgn == SS_RGN_BIOS)  || (w_rgn == SS_RGN_WRAML) ||
+                    (w_rgn == SS_RGN_WRAMH) || (w_rgn == SS_RGN_BACKUP);
+    wire sel_smpc = (w_rgn == SS_RGN_SMPC);
+    wire sel_init = (w_rgn == SS_RGN_MINIT) || (w_rgn == SS_RGN_SINIT);
+    wire sel_none = (w_rgn == SS_RGN_NONE);
+    wire sel_scu  = !sel_cmem && !sel_smpc && !sel_init && !sel_none;
+
+    assign o_cmem_req  = w_c_req && sel_cmem;
+    assign o_cmem_rgn  = w_rgn;
+    assign o_cmem_ofs  = w_ofs[19:0];
+    assign o_cmem_we   = w_c_we;
+    assign o_cmem_be   = w_c_be;
+    assign o_cmem_wdat = w_c_wdat;
+
+    // MINIT/SINIT: a write pulses the other side's FRT input capture pin.
+    assign w_fti_m = w_c_req && w_c_we && (w_rgn == SS_RGN_MINIT);
+    assign w_fti_s = w_c_req && w_c_we && (w_rgn == SS_RGN_SINIT);
+
+    always_comb begin
+        if (sel_cmem) begin
+            w_c_ready = i_cmem_ready;  w_c_rdat = i_cmem_rdat;
+        end else if (sel_smpc) begin    // SMPC bytes sit on odd addresses
+            w_c_ready = w_smpc_ready;  w_c_rdat = {8'h00, w_smpc_rdat, 8'h00, w_smpc_rdat};
+        end else if (sel_scu) begin
+            w_c_ready = w_scu_ready;   w_c_rdat = w_scu_rdat;
+        end else begin                  // MINIT/SINIT and unmapped
+            w_c_ready = w_c_req;       w_c_rdat = '0;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // SMPC
+    //-----------------------------------------------------------------------------------
+    ss_smpc u_smpc
+    (   .i_clk       ( i_clk       ),
+        .i_ce        ( i_ce_smpc   ),
+        .i_rst_n     ( i_rst_n     ),
+        .i_req       ( w_c_req && sel_smpc ),
+        .i_ofs       ( w_ofs[6:0]  ),
+        .i_we        ( w_c_we      ),
+        .i_wdat      ( w_c_be[2] ? w_c_wdat[23:16] : w_c_wdat[7:0] ),
+        .o_ready     ( w_smpc_ready ),
+        .o_rdat      ( w_smpc_rdat ),
+        .o_slave_on  ( w_slave_on  ),
+        .o_snd_on    ( w_snd_on    ),
+        .o_cd_on     ( w_cd_on     ),
+        .o_clk352    ( o_clk352    ),
+        .o_sys_reset ( w_sys_reset ),
+        .o_nmi       ( w_nmi       ),
+        .o_irq       ( w_smpc_irq  ),
+        .o_pad_irq   ( w_pad_irq   ),
+        .i_pad1      ( i_pad1      ),
+        .i_pad2      ( i_pad2      ),
+        .i_reset_btn ( i_reset_btn ));
+
+    //-----------------------------------------------------------------------------------
+    // SCU
+    //-----------------------------------------------------------------------------------
+    ss_scu u_scu
+    (   .i_clk        ( i_clk        ),
+        .i_ce         ( i_ce_sys     ),
+        .i_rst_n      ( i_rst_n      ),
+        .i_cpu_req    ( w_c_req && sel_scu ),
+        .i_cpu_rgn    ( w_rgn        ),
+        .i_cpu_ofs    ( w_ofs        ),
+        .i_cpu_we     ( w_c_we       ),
+        .i_cpu_be     ( w_c_be       ),
+        .i_cpu_wdat   ( w_c_wdat     ),
+        .o_cpu_ready  ( w_scu_ready  ),
+        .o_cpu_rdat   ( w_scu_rdat   ),
+        .o_dma_req    ( w_m_req[0]   ),
+        .o_dma_adr    ( w_m_adr[0]   ),
+        .o_dma_we     ( w_m_we[0]    ),
+        .o_dma_be     ( w_m_be[0]    ),
+        .o_dma_wdat   ( w_m_wdat[0]  ),
+        .i_dma_ready  ( w_m_ready[0] ),
+        .i_dma_rdat   ( w_m_rdat     ),
+        .o_a_req      ( w_a_req      ),
+        .o_a_rgn      ( w_a_rgn      ),
+        .o_a_ofs      ( w_a_ofs      ),
+        .o_a_we       ( w_a_we       ),
+        .o_a_be       ( w_a_be       ),
+        .o_a_wdat     ( w_a_wdat     ),
+        .i_a_ready    ( w_a_ready    ),
+        .i_a_rdat     ( w_a_rdat     ),
+        .o_b_req      ( w_b_req      ),
+        .o_b_rgn      ( w_b_rgn      ),
+        .o_b_ofs      ( w_b_ofs      ),
+        .o_b_we       ( w_b_we       ),
+        .o_b_be       ( w_b_be       ),
+        .o_b_wdat     ( w_b_wdat     ),
+        .i_b_ready    ( w_b_ready    ),
+        .i_b_rdat     ( w_b_rdat     ),
+        .i_vblank_in  ( w_vblank_in  ),
+        .i_vblank_out ( w_vblank_out ),
+        .i_hblank_in  ( w_hblank_in  ),
+        .i_vdp1_end   ( w_draw_end   ),
+        .i_scsp_irq   ( w_scsp_irq   ),
+        .i_smpc_irq   ( w_smpc_irq   ),
+        .i_pad_irq    ( w_pad_irq    ),
+        .i_abus_irq   ( w_cd_irq     ),
+        .o_irl        ( w_irl        ),
+        .i_iack       ( w_iack       ),
+        .i_iack_lvl   ( w_iack_lvl   ),
+        .o_ivec_ready ( w_ivec_ready ),
+        .o_ivec       ( w_ivec       ));
+
+    //-----------------------------------------------------------------------------------
+    // A-bus: CD block on CS2, the rest to the cartridge port
+    //-----------------------------------------------------------------------------------
+    wire a_cd = (w_a_rgn == SS_RGN_CS2);
+
+    assign o_cart_req  = w_a_req && !a_cd;
+    assign o_cart_rgn  = w_a_rgn;
+    assign o_cart_ofs  = w_a_ofs;
+    assign o_cart_we   = w_a_we;
+    assign o_cart_be   = w_a_be;
+    assign o_cart_wdat = w_a_wdat;
+    assign w_a_ready   = a_cd ? w_cd_ready : i_cart_ready;
+    assign w_a_rdat    = a_cd ? w_cd_rdat  : i_cart_rdat;
+
+    ss_cdblock u_cdblock
+    (   .i_clk          ( i_clk          ),
+        .i_rst_n        ( i_rst_n        ),
+        .i_cd_on        ( w_cd_on        ),
+        .i_req          ( w_a_req && a_cd ),
+        .i_ofs          ( w_a_ofs[19:0]  ),
+        .i_we           ( w_a_we         ),
+        .i_be           ( w_a_be         ),
+        .i_wdat         ( w_a_wdat       ),
+        .o_ready        ( w_cd_ready     ),
+        .o_rdat         ( w_cd_rdat      ),
+        .o_irq          ( w_cd_irq       ),
+        .o_sec_req      ( o_sec_req      ),
+        .o_sec_lba      ( o_sec_lba      ),
+        .i_sec_ack      ( i_sec_ack      ),
+        .i_sec_valid    ( i_sec_valid    ),
+        .i_sec_dat      ( i_sec_dat      ),
+        .i_sec_done     ( i_sec_done     ),
+        .i_disc_present ( i_disc_present ),
+        .o_mem_req      ( o_cdmem_req    ),
+        .o_mem_adr      ( o_cdmem_adr    ),
+        .o_mem_we       ( o_cdmem_we     ),
+        .o_mem_be       ( o_cdmem_be     ),
+        .o_mem_wdat     ( o_cdmem_wdat   ),
+        .i_mem_ready    ( i_cdmem_ready  ),
+        .i_mem_rdat     ( i_cdmem_rdat   ),
+        .o_cdda_ce      ( w_cdda_ce      ),
+        .o_cdda_l       ( w_cdda_l       ),
+        .o_cdda_r       ( w_cdda_r       ));
+
+    //-----------------------------------------------------------------------------------
+    // B-bus: SCSP, VDP1, VDP2
+    //-----------------------------------------------------------------------------------
+    wire b_sc = (w_b_rgn == SS_RGN_SNDRAM) || (w_b_rgn == SS_RGN_SCSP);
+    wire b_v1 = (w_b_rgn == SS_RGN_VDP1_VRAM) || (w_b_rgn == SS_RGN_VDP1_FB) ||
+                (w_b_rgn == SS_RGN_VDP1_REG);
+    wire b_v2 = (w_b_rgn == SS_RGN_VDP2_VRAM) || (w_b_rgn == SS_RGN_VDP2_CRAM) ||
+                (w_b_rgn == SS_RGN_VDP2_REG);
+
+    always_comb begin
+        if      (b_sc) begin w_b_ready = w_sc_ready; w_b_rdat = w_sc_rdat; end
+        else if (b_v1) begin w_b_ready = w_v1_ready; w_b_rdat = w_v1_rdat; end
+        else if (b_v2) begin w_b_ready = w_v2_ready; w_b_rdat = w_v2_rdat; end
+        else           begin w_b_ready = w_b_req;    w_b_rdat = '0;        end
+    end
+
+    ss_scsp u_scsp
+    (   .i_clk       ( i_clk       ),
+        .i_ce_scsp   ( i_ce_scsp   ),
+        .i_ce_68k    ( i_ce_68k    ),
+        .i_rst_n     ( i_rst_n     ),
+        .i_snd_on    ( w_snd_on    ),
+        .i_b_req     ( w_b_req && b_sc ),
+        .i_b_sel     ( w_b_rgn == SS_RGN_SCSP ),
+        .i_b_ofs     ( w_b_ofs[18:0] ),
+        .i_b_we      ( w_b_we      ),
+        .i_b_be      ( w_b_be      ),
+        .i_b_wdat    ( w_b_wdat    ),
+        .o_b_ready   ( w_sc_ready  ),
+        .o_b_rdat    ( w_sc_rdat   ),
+        .o_mem_req   ( o_smem_req  ),
+        .o_mem_adr   ( o_smem_adr  ),
+        .o_mem_we    ( o_smem_we   ),
+        .o_mem_be    ( o_smem_be   ),
+        .o_mem_wdat  ( o_smem_wdat ),
+        .i_mem_ready ( i_smem_ready ),
+        .i_mem_rdat  ( i_smem_rdat ),
+        .i_cdda_ce   ( w_cdda_ce   ),
+        .i_cdda_l    ( w_cdda_l    ),
+        .i_cdda_r    ( w_cdda_r    ),
+        .o_smp_ce    ( o_smp_ce    ),
+        .o_l         ( o_snd_l     ),
+        .o_r         ( o_snd_r     ),
+        .o_irq       ( w_scsp_irq  ));
+
+    ss_vdp1 u_vdp1
+    (   .i_clk       ( i_clk        ),
+        .i_ce        ( i_ce_sys     ),
+        .i_rst_n     ( i_rst_n      ),
+        .i_b_req     ( w_b_req && b_v1 ),
+        .i_b_sel     ( (w_b_rgn == SS_RGN_VDP1_VRAM) ? 2'd0 :
+                       (w_b_rgn == SS_RGN_VDP1_FB)   ? 2'd1 : 2'd2 ),
+        .i_b_ofs     ( w_b_ofs[18:0] ),
+        .i_b_we      ( w_b_we       ),
+        .i_b_be      ( w_b_be       ),
+        .i_b_wdat    ( w_b_wdat     ),
+        .o_b_ready   ( w_v1_ready   ),
+        .o_b_rdat    ( w_v1_rdat    ),
+        .o_mem_req   ( o_v1mem_req  ),
+        .o_mem_adr   ( o_v1mem_adr  ),
+        .o_mem_we    ( o_v1mem_we   ),
+        .o_mem_be    ( o_v1mem_be   ),
+        .o_mem_wdat  ( o_v1mem_wdat ),
+        .i_mem_ready ( i_v1mem_ready ),
+        .i_mem_rdat  ( i_v1mem_rdat ),
+        .i_vblank    ( w_vblank     ),
+        .i_spr_req   ( w_spr_req    ),
+        .i_spr_adr   ( w_spr_adr    ),
+        .o_spr_ready ( w_spr_ready  ),
+        .o_spr_dat   ( w_spr_dat    ),
+        .o_draw_end  ( w_draw_end   ));
+
+    ss_vdp2 u_vdp2
+    (   .i_clk        ( i_clk        ),
+        .i_ce_dot     ( i_ce_dot     ),
+        .i_rst_n      ( i_rst_n      ),
+        .i_b_req      ( w_b_req && b_v2 ),
+        .i_b_sel      ( (w_b_rgn == SS_RGN_VDP2_VRAM) ? 2'd0 :
+                        (w_b_rgn == SS_RGN_VDP2_CRAM) ? 2'd1 : 2'd2 ),
+        .i_b_ofs      ( w_b_ofs[18:0] ),
+        .i_b_we       ( w_b_we       ),
+        .i_b_be       ( w_b_be       ),
+        .i_b_wdat     ( w_b_wdat     ),
+        .o_b_ready    ( w_v2_ready   ),
+        .o_b_rdat     ( w_v2_rdat    ),
+        .o_spr_req    ( w_spr_req    ),
+        .o_spr_adr    ( w_spr_adr    ),
+        .i_spr_ready  ( w_spr_ready  ),
+        .i_spr_dat    ( w_spr_dat    ),
+        .o_vblank_in  ( w_vblank_in  ),
+        .o_vblank_out ( w_vblank_out ),
+        .o_hblank_in  ( w_hblank_in  ),
+        .o_vblank     ( w_vblank     ),
+        .o_hres352    ( w_hres352    ),
+        .o_pix_ce     ( o_pix_ce     ),
+        .o_r          ( o_r          ),
+        .o_g          ( o_g          ),
+        .o_b          ( o_b          ),
+        .o_hs         ( o_hs         ),
+        .o_vs         ( o_vs         ),
+        .o_de         ( o_de         ));
+
+    wire unused = &{1'b0, w_m_burst_unused, w_hres352, w_ofs[24:20], w_b_ofs[24:19],
+                    w_a_ofs[24:20]};
+endmodule
+`default_nettype wire

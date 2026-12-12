@@ -1,0 +1,103 @@
+# Sega Saturn — How the RTL Works
+
+This describes the RTL as it stands, block by block. It grows with each gate; what the
+machine contains and the plan are in [SS_GATES.md](SS_GATES.md).
+
+**State (Gate 0):** the structure is in place. `ss_map`, `ss_cbus` and the MINIT/SINIT
+pulses are real logic; every other block has its full port list and an idle body.
+
+## Top level (`ss`)
+
+```
+ hit_sh2 master ─┐                          ┌─ o_cmem_*  BIOS, WRAM-L, WRAM-H, backup RAM
+ hit_sh2 slave  ─┼─ ss_cbus ─ ss_map ─┬─────┤
+ ss_scu DMA     ─┘   (arbiter) (decode)│     ├─ ss_smpc
+                                       │     ├─ MINIT/SINIT → FRT input capture pins
+                                       │     └─ ss_scu ─┬─ A-bus ─┬─ ss_cdblock (CS2) ─ o_cdmem_*, o_sec_*
+                                       │                │         └─ o_cart_* (CS0, CS1, dummy)
+                                       │                └─ B-bus ─┬─ ss_scsp (+ mot_68000) ─ o_smem_*
+                                       │                          ├─ ss_vdp1 ─ o_v1mem_*
+                                       │                          └─ ss_vdp2 (VRAM, colour RAM inside)
+```
+
+Every memory except VDP2's leaves the core on a port, so a board decides where it lives
+(the ZedBoard puts them in PS DDR; see the memory plan in SS_GATES.md section 4).
+
+### The port handshake
+
+Every bus and memory port in the core uses one cycle form: the requester raises `req`
+with its address, write, byte enables and write data, and holds them all until `ready` is
+high for one clock; read data is valid in that clock. A device may give `ready` in the
+same clock it sees `req`. Byte enables are big-endian, as on the SH-2: bit 3 is D31-D24.
+
+### Clocks
+
+One fabric clock, `i_clk`, and clock enables from the board: `i_ce_sys` (the SH-2s, SCU
+and VDP1, 26.8465 or 28.6364 MHz: `o_clk352` from the SMPC says which), `i_ce_dot` (VDP2),
+`i_ce_scsp` (22.5792 MHz), `i_ce_68k` (the 68000's bus states) and `i_ce_smpc`. A clock
+generator (`ss_clkgen`) comes with the first board build.
+
+### Resets
+
+`i_rst_n` resets everything. The SMPC holds the slave SH-2 (until SSHON) and the 68000
+(until SNDON) in reset, and its SYSRES/CKCHG reset (`w_sys_reset`) resets the master too.
+
+## `ss_map`: address decode
+
+Combinational. The SH-2 external address is A26-A0; `ss_map` compares its 64 KB page
+(A26-A16) with the window edges and gives a region code (`ss_defs.svh`) and the offset in
+the window, with mirrors folded (only the address bits the device decodes are kept).
+Unmapped space is `SS_RGN_NONE`: it answers at once, reads 0 and drops writes.
+
+| Region | Window | Mirror | Offset bits |
+| --- | --- | --- | --- |
+| BIOS | `0x000_0000`-`0x00F_FFFF` | 512 KB | A18-A0 |
+| SMPC | `0x010_0000`-`0x017_FFFF` | 128 B | A6-A0 |
+| Backup RAM | `0x018_0000`-`0x01F_FFFF` | 64 KB (32 KB on odd bytes) | A15-A0 |
+| WRAM-L | `0x020_0000`-`0x03F_FFFF` | 1 MB | A19-A0 |
+| MINIT / SINIT | `0x100_0000`-`0x17F_FFFF` / `0x180_0000`-`0x1FF_FFFF` | — | — |
+| A-bus CS0 / CS1 / dummy | `0x200_0000`-`0x3FF_FFFF` / `0x400_0000`-`0x4FF_FFFF` / `0x500_0000`-`0x57F_FFFF` | none / none / — | A24-A0 / A23-A0 / — |
+| A-bus CS2 (CD block) | `0x580_0000`-`0x58F_FFFF` | 1 MB | A19-A0 |
+| Sound RAM / SCSP | `0x5A0_0000`-`0x5AF_FFFF` / `0x5B0_0000`-`0x5BF_FFFF` | 512 KB / 4 KB | A18-A0 / A11-A0 |
+| VDP1 VRAM / FB / registers | `0x5C0_0000` / `0x5C8_0000` / `0x5D0_0000` (512 KB windows) | 512 KB / 256 KB / 32 B | A18-A0 / A17-A0 / A4-A0 |
+| VDP2 VRAM / colour RAM / registers | `0x5E0_0000` (1 MB) / `0x5F0_0000` (512 KB) / `0x5F8_0000` (256 KB) | 512 KB / 4 KB / 512 B | A18-A0 / A11-A0 / A8-A0 |
+| SCU | `0x5FE_0000`-`0x5FE_FFFF` | 256 B | A7-A0 |
+| WRAM-H | `0x600_0000`-`0x7FF_FFFF` | 1 MB | A19-A0 |
+
+The register mirror sizes are the smallest power of two that holds each device's
+registers. Check them against the manuals when each device's registers are built.
+
+## `ss_cbus`: C-bus arbiter
+
+Three masters: 0 the SCU's DMA, 1 the master SH-2, 2 the slave SH-2. When the bus is
+idle and anyone asks, the lowest index wins, and the grant is held until that cycle's
+`ready`. A new grant takes one idle clock. This is a placeholder for the real protocol
+(the SH-2s' BREQ/BACK and the SCU holding the bus for DMA, Gate 3).
+
+## MINIT and SINIT
+
+A write anywhere in `0x100_0000`-`0x17F_FFFF` pulses the master SH-2's FRT input capture
+pin (`i_fti`) for the clock of the write, and `0x180_0000`-`0x1FF_FFFF` the slave's. This
+is how the two CPUs signal each other. The cycle finishes at once.
+
+## SMPC data lanes
+
+The SMPC's registers are bytes on odd addresses. A read returns the byte on both odd
+lanes (D23-D16 and D7-D0); a write takes D23-D16 when byte enable 2 is set, otherwise
+D7-D0.
+
+## Blocks still idle
+
+`hit_sh2` (Gates 1-2), `ss_scu` and `ss_scu_dsp` (Gate 4; for now the SCU passes A- and
+B-bus cycles straight through and its registers read 0), `ss_vdp2` (Gates 5 and 8),
+`ss_vdp1` (Gate 6), `ss_scsp` (Gate 7; `mot_68000` is instantiated and held in reset),
+`ss_smpc` (Gates 3 and 9) and `ss_cdblock` (Gate 10). Each answers its bus at once with 0.
+
+## Checks
+
+| Bench | What it checks |
+| --- | --- |
+| `ss_map_tb` | 235,513 addresses against a reference decode written as plain ranges: every 64 KB page at 16 offsets, both sides of every window edge, mirrors, 200,000 random addresses |
+| `ss_cbus_tb` | 9,000 random cycles from three masters against a device with 0-5 clocks of wait: each cycle gets exactly one `ready` with the right address, data and owner; the device side holds still while waiting; priority at an idle bus; read data |
+| `ss_tb` | The whole top elaborates with `mot_68000` and stays idle for 20,000 clocks |
+| `make top_lint` | Verilator `-Wall` over the whole design: no errors |

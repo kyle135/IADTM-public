@@ -1,0 +1,81 @@
+#------------------------------------------------------------------------------
+# Licensing:    Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
+#               SPDX-License-Identifier: CERN-OHL-P-2.0
+# Company:      It's All Digital To Me
+# Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+# Description:  File list for the Sega Saturn console unit build.
+#------------------------------------------------------------------------------
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+SS_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
+
+# One TOPS entry per hvl/*_tb.sv testbench (base name, tools.mk appends _tb).
+SS_TOPS := \
+	ss \
+	ss_cbus \
+	ss_map
+#------------------------------------------------------------------------------
+# Localism
+SS_HDL_DIRECTORY := $(abspath $(SS_DIRECTORY)/hdl)
+SS_HVL_DIRECTORY := $(abspath $(SS_DIRECTORY)/hvl)
+#------------------------------------------------------------------------------
+# Cross-unit dependencies
+MOT_68000_DIRECTORY := $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000
+HIT_SH2_DIRECTORY   := $(IADTM_IP_DIRECTORY)/units/cpu/hit_sh2
+#------------------------------------------------------------------------------
+ALL_C_INCLUDE =
+ALL_C_FILES   =
+#------------------------------------------------------------------------------
+# Verilog include directories (hdl: ss_defs.svh; hvl: ss_map_ref.svh)
+ALL_VERILOG_INCLUDE += \
+	$(SS_HDL_DIRECTORY) \
+	$(SS_HVL_DIRECTORY)
+#------------------------------------------------------------------------------
+# Verilog HDL files (dependency order: leaf blocks first, top last)
+ALL_VERILOG_HDL_FILES += \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_register_file.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_program_counter.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_status_register.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_instruction_register.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_decoder.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_ea_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_movem_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_move_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_alu.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_shift_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bit_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_condition_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_branch_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bus_cycle_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bus_grant.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bus_arbiter.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_stack_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_operand_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_muldiv.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_cycle_table.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bcd.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_fetch_sequencer.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_prefetch.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_prefetch_queue.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_control_length_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_fetch_controller.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_instruction_prefix.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000.sv \
+	$(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv \
+	$(SS_HDL_DIRECTORY)/ss_map.sv \
+	$(SS_HDL_DIRECTORY)/ss_cbus.sv \
+	$(SS_HDL_DIRECTORY)/ss_scu_dsp.sv \
+	$(SS_HDL_DIRECTORY)/ss_scu.sv \
+	$(SS_HDL_DIRECTORY)/ss_smpc.sv \
+	$(SS_HDL_DIRECTORY)/ss_cdblock.sv \
+	$(SS_HDL_DIRECTORY)/ss_scsp.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp2.sv \
+	$(SS_HDL_DIRECTORY)/ss.sv
+#------------------------------------------------------------------------------
+# Verilog HVL files
+ALL_VERILOG_HVL_FILES += \
+	$(SS_HVL_DIRECTORY)/ss_map_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_cbus_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_tb.sv

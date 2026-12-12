@@ -1,0 +1,1219 @@
+#!/usr/bin/env python3
+"""Saturn SH-2 reference interpreter (with an SH-1 switch) and trace checker.
+
+This is the Gate 1 reference model for hit_sh2 (doc/SS_GATES.md), built the way the
+PS1's sw/tools/ps1_mips_ref.py is for mips32_1: it executes a program image one
+instruction at a time, as the Hitachi SH-1/SH-2 Programming Manual describes, and
+writes an event trace that an RTL bench writes too, so the two can be compared.
+
+Trace records, one per line, in program order, the same kinds as the PS1's
+(ps1_mips_ref.py and hvl/ps1_cpu_trace_monitor.sv), so read_trace and compare_traces
+work the same way:
+
+    I <pc> <op>               an instruction executed (or faulted): the 16-bit opcode,
+                              or "----" when its fetch faulted; a delay-slot
+                              instruction comes right after its branch
+    R <reg> <value> [<pc>]    a register write: 0-15 for R0-R15, or sr, gbr, vbr,
+                              mach, macl, pr; every write, also one that leaves the
+                              value unchanged (an instruction that sets T writes sr).
+                              The optional pc is the writing instruction's, for
+                              messages only
+    S <word> <be> <data> [<pc>]
+                              a store on the bus: the A26-A0 longword address (the
+                              address on o_bus_adr, the same for cached and
+                              cache-through addresses), the byte enables (bit 3 =
+                              D31-D24: big-endian, so a byte at a multiple of 4 is
+                              lane 3), and the data with disabled lanes zeroed
+    X <vec> <pc> <sr>         an exception was taken: the vector number (decimal), and
+                              the PC and SR pushed on the stack
+
+Numbers are hex except the R register number and the X vector. compare_traces
+compares the four streams (I, R, S, X) separately, as the PS1's does: the RTL may run
+past the reference's SLEEP in the I and R streams (instructions already in its
+pipeline), so the reference must be a prefix of those; S and X must match exactly.
+
+SH1 switch (--sh1, SH2(sh1=True)): the SH-1 instruction set, which is the SH-2's minus
+DMULS.L, DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF. Each raises the general
+illegal instruction exception (vector 4), or the slot-illegal one (vector 6) in a delay
+slot, as any undefined opcode does. The model is instruction-level: cycle counts,
+including the SH-1's multiply and MAC timing, are checked by the RTL benches against the
+manuals, not here. The selftest checks the legal opcode set of both modes against GNU
+binutils' disassembler (sh-elf-objdump -m sh / -m sh2), opcode by opcode.
+
+What the model follows:
+  * Reset: PC and R15 from vectors 0 and 1 (addresses 0 and 4), SR = 0x000000F0, VBR
+    = 0; every other register is 0 (the RTL bench must reset them to 0 too). Reset
+    writes are not traced.
+  * SR keeps M, Q, I3-I0, S and T (mask 0x3F3).
+  * Delayed branches (BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE, BT/S and BF/S taken):
+    the slot instruction runs, then the PC is the target, computed before the slot.
+    A branch, TRAPA or an illegal opcode in a slot raises slot illegal with the
+    branch's address pushed. BT/S and BF/S not taken have no slot.
+  * Exceptions push SR, then PC (R15 - 4 and R15 - 8), and fetch the vector from VBR +
+    4 x vector. General illegal pushes the illegal instruction's address; TRAPA the
+    next instruction's.
+  * Address errors (vector 9): a word access at an odd address, a longword access not
+    at a multiple of 4, or a fetch from an odd PC.
+  * Memory: areas 0 (0x0xxxxxxx, cached) and 1 (0x2xxxxxxx, cache-through) both reach
+    the external bus at A26-A0, as on the SH7604. There is no cache. The other areas
+    (associative purge, address and data arrays, on-chip modules) arrive with Gate 2;
+    an access to one stops the run with an error, as does one outside the regions
+    given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
+    modules are not part of the core.
+  * SLEEP ends the run.
+  * Interrupts and NMI are not modeled yet (they come with the RTL's interrupt
+    replay, as in the PS1 model).
+
+To check against the manuals (marked VERIFY in the code, chosen as stated):
+  1. The PC pushed on an address error: here the next instruction's address (the
+     branch target when the fault is in a delay slot; the odd address on a fetch).
+  2. PC-relative addressing (MOV.W/MOV.L @(disp,PC), MOVA) in a delay slot: here the
+     slot instruction's own address + 4.
+  3. MAC.W with S = 1: MACL saturates to 32 bits and MACH is left unchanged.
+  4. MAC.L with S = 1: the 64-bit sum is clamped to the signed 48-bit range.
+  5. SH-1 MAC.W with S = 0: here the full 64-bit MACH:MACL, as on the SH-2; the SH-1's
+     MACH may hold fewer significant bits.
+  6. An address error on the second operand read of MAC.W/MAC.L leaves the first
+     register already incremented.
+"""
+
+import argparse
+import sys
+
+M32 = 0xFFFFFFFF
+M64 = 0xFFFFFFFFFFFFFFFF
+SR_MASK = 0x3F3
+SR_T, SR_S, SR_Q, SR_M = 0x001, 0x002, 0x100, 0x200
+
+VEC_ILLEGAL = 4
+VEC_SLOT_ILLEGAL = 6
+VEC_ADDRESS = 9
+
+
+def sx(value, bits):
+    """Sign-extend the low `bits` of value to a Python int."""
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
+
+
+class ModelError(Exception):
+    """The program did something the model does not cover; the run stops."""
+
+
+class CpuException(Exception):
+    def __init__(self, vector, saved_pc):
+        super().__init__(vector, saved_pc)
+        self.vector = vector
+        self.saved_pc = saved_pc & M32
+
+
+class AddressError(Exception):
+    def __init__(self, addr):
+        super().__init__(addr)
+        self.addr = addr
+
+
+class Memory:
+    """Physical memory as a list of (base, bytearray) regions, big-endian."""
+
+    def __init__(self, regions):
+        self.regions = [(base, bytearray(size)) for base, size in regions]
+
+    def _find(self, addr, size):
+        for base, buf in self.regions:
+            if base <= addr and addr + size <= base + len(buf):
+                return buf, addr - base
+        raise ModelError(f"physical address {addr:08x} is outside every region")
+
+    def read(self, addr, size):
+        buf, off = self._find(addr, size)
+        return int.from_bytes(buf[off:off + size], "big")
+
+    def write(self, addr, size, value):
+        buf, off = self._find(addr, size)
+        buf[off:off + size] = (value & ((1 << (8 * size)) - 1)).to_bytes(size, "big")
+
+    def load(self, addr, data):
+        buf, off = self._find(addr, len(data))
+        buf[off:off + len(data)] = data
+
+
+# ---------------------------------------------------------------------------------------
+# Instructions. Each handler takes (cpu, op). n = op[11:8], m = op[7:4].
+# ---------------------------------------------------------------------------------------
+
+def _n(op):
+    return (op >> 8) & 15
+
+
+def _m(op):
+    return (op >> 4) & 15
+
+
+SIZE_BITS = {1: 8, 2: 16, 4: 32}
+
+
+def _load(size):
+    def fn(c, op):            # MOV.x @Rm,Rn
+        c.setr(_n(op), sx(c.rd(c.r[_m(op)], size), SIZE_BITS[size]))
+    return fn
+
+
+def _store(size):
+    def fn(c, op):            # MOV.x Rm,@Rn
+        c.wr(c.r[_n(op)], size, c.r[_m(op)])
+    return fn
+
+
+def _store_predec(size):
+    def fn(c, op):            # MOV.x Rm,@-Rn: stores Rm as it was, also when n == m
+        n = _n(op)
+        addr = (c.r[n] - size) & M32
+        c.wr(addr, size, c.r[_m(op)])
+        c.setr(n, addr)
+    return fn
+
+
+def _load_postinc(size):
+    def fn(c, op):            # MOV.x @Rm+,Rn: Rn gets the data when n == m
+        n, m = _n(op), _m(op)
+        addr = c.r[m]
+        value = sx(c.rd(addr, size), SIZE_BITS[size])
+        c.setr(n, value)
+        if n != m:
+            c.setr(m, addr + size)
+    return fn
+
+
+def _store_r0idx(size):
+    def fn(c, op):            # MOV.x Rm,@(R0,Rn)
+        c.wr(c.r[_n(op)] + c.r[0], size, c.r[_m(op)])
+    return fn
+
+
+def _load_r0idx(size):
+    def fn(c, op):            # MOV.x @(R0,Rm),Rn
+        c.setr(_n(op), sx(c.rd(c.r[_m(op)] + c.r[0], size), SIZE_BITS[size]))
+    return fn
+
+
+def _store_gbr(size):
+    def fn(c, op):            # MOV.x R0,@(disp,GBR)
+        c.wr(c.gbr + (op & 0xFF) * size, size, c.r[0])
+    return fn
+
+
+def _load_gbr(size):
+    def fn(c, op):            # MOV.x @(disp,GBR),R0
+        c.setr(0, sx(c.rd(c.gbr + (op & 0xFF) * size, size), SIZE_BITS[size]))
+    return fn
+
+
+def op_mov(c, op):
+    c.setr(_n(op), c.r[_m(op)])
+
+
+def op_mov_imm(c, op):
+    c.setr(_n(op), sx(op, 8))
+
+
+def op_movw_pc(c, op):        # VERIFY 2: PC in a delay slot
+    c.setr(_n(op), sx(c.rd(c.cur_pc + 4 + (op & 0xFF) * 2, 2), 16))
+
+
+def op_movl_pc(c, op):
+    c.setr(_n(op), c.rd(((c.cur_pc + 4) & ~3) + (op & 0xFF) * 4, 4))
+
+
+def op_mova(c, op):
+    c.setr(0, ((c.cur_pc + 4) & ~3) + (op & 0xFF) * 4)
+
+
+def op_movl_st_disp(c, op):   # MOV.L Rm,@(disp,Rn)
+    c.wr(c.r[_n(op)] + (op & 15) * 4, 4, c.r[_m(op)])
+
+
+def op_movb_st_disp(c, op):   # MOV.B R0,@(disp,Rn)
+    c.wr(c.r[_m(op)] + (op & 15), 1, c.r[0])
+
+
+def op_movw_st_disp(c, op):   # MOV.W R0,@(disp,Rn)
+    c.wr(c.r[_m(op)] + (op & 15) * 2, 2, c.r[0])
+
+
+def op_movl_ld_disp(c, op):   # MOV.L @(disp,Rm),Rn
+    c.setr(_n(op), c.rd(c.r[_m(op)] + (op & 15) * 4, 4))
+
+
+def op_movb_ld_disp(c, op):   # MOV.B @(disp,Rm),R0
+    c.setr(0, sx(c.rd(c.r[_m(op)] + (op & 15), 1), 8))
+
+
+def op_movw_ld_disp(c, op):   # MOV.W @(disp,Rm),R0
+    c.setr(0, sx(c.rd(c.r[_m(op)] + (op & 15) * 2, 2), 16))
+
+
+def op_movt(c, op):
+    c.setr(_n(op), c.t)
+
+
+def op_swapb(c, op):
+    v = c.r[_m(op)]
+    c.setr(_n(op), (v & 0xFFFF0000) | ((v & 0xFF) << 8) | ((v >> 8) & 0xFF))
+
+
+def op_swapw(c, op):
+    v = c.r[_m(op)]
+    c.setr(_n(op), ((v << 16) | (v >> 16)) & M32)
+
+
+def op_xtrct(c, op):
+    n = _n(op)
+    c.setr(n, ((c.r[_m(op)] << 16) | (c.r[n] >> 16)) & M32)
+
+
+# Arithmetic
+
+def op_add(c, op):
+    n = _n(op)
+    c.setr(n, c.r[n] + c.r[_m(op)])
+
+
+def op_add_imm(c, op):
+    n = _n(op)
+    c.setr(n, c.r[n] + sx(op, 8))
+
+
+def op_addc(c, op):
+    n = _n(op)
+    s = c.r[n] + c.r[_m(op)] + c.t
+    c.setr(n, s)
+    c.sett(s >> 32)
+
+
+def op_addv(c, op):
+    n = _n(op)
+    s = sx(c.r[n], 32) + sx(c.r[_m(op)], 32)
+    c.setr(n, s)
+    c.sett(not -0x80000000 <= s <= 0x7FFFFFFF)
+
+
+def op_sub(c, op):
+    n = _n(op)
+    c.setr(n, c.r[n] - c.r[_m(op)])
+
+
+def op_subc(c, op):
+    n = _n(op)
+    d = c.r[n] - c.r[_m(op)] - c.t
+    c.setr(n, d)
+    c.sett(d < 0)
+
+
+def op_subv(c, op):
+    n = _n(op)
+    d = sx(c.r[n], 32) - sx(c.r[_m(op)], 32)
+    c.setr(n, d)
+    c.sett(not -0x80000000 <= d <= 0x7FFFFFFF)
+
+
+def op_neg(c, op):
+    c.setr(_n(op), -c.r[_m(op)])
+
+
+def op_negc(c, op):
+    d = -c.r[_m(op)] - c.t
+    c.setr(_n(op), d)
+    c.sett(d < 0)
+
+
+def op_dt(c, op):
+    n = _n(op)
+    c.setr(n, c.r[n] - 1)
+    c.sett(c.r[n] == 0)
+
+
+def _cmp(test):
+    def fn(c, op):
+        c.sett(test(c.r[_n(op)], c.r[_m(op)]))
+    return fn
+
+
+op_cmp_eq = _cmp(lambda n, m: n == m)
+op_cmp_hs = _cmp(lambda n, m: n >= m)
+op_cmp_ge = _cmp(lambda n, m: sx(n, 32) >= sx(m, 32))
+op_cmp_hi = _cmp(lambda n, m: n > m)
+op_cmp_gt = _cmp(lambda n, m: sx(n, 32) > sx(m, 32))
+
+
+def op_cmp_str(c, op):
+    x = c.r[_n(op)] ^ c.r[_m(op)]
+    c.sett(any(((x >> s) & 0xFF) == 0 for s in (0, 8, 16, 24)))
+
+
+def op_cmp_pz(c, op):
+    c.sett(sx(c.r[_n(op)], 32) >= 0)
+
+
+def op_cmp_pl(c, op):
+    c.sett(sx(c.r[_n(op)], 32) > 0)
+
+
+def op_cmp_eq_imm(c, op):
+    c.sett(c.r[0] == (sx(op, 8) & M32))
+
+
+def op_exts_b(c, op):
+    c.setr(_n(op), sx(c.r[_m(op)], 8))
+
+
+def op_exts_w(c, op):
+    c.setr(_n(op), sx(c.r[_m(op)], 16))
+
+
+def op_extu_b(c, op):
+    c.setr(_n(op), c.r[_m(op)] & 0xFF)
+
+
+def op_extu_w(c, op):
+    c.setr(_n(op), c.r[_m(op)] & 0xFFFF)
+
+
+# Division step (manual's DIV1 pseudocode, unsigned 32-bit compares)
+
+def op_div0s(c, op):
+    q = c.r[_n(op)] >> 31
+    m = c.r[_m(op)] >> 31
+    c.setsr((c.sr & ~(SR_Q | SR_M | SR_T)) | (q << 8) | (m << 9) | (q ^ m))
+
+
+def op_div0u(c, op):
+    c.setsr(c.sr & ~(SR_Q | SR_M | SR_T))
+
+
+def op_div1(c, op):
+    n = _n(op)
+    old_q = (c.sr >> 8) & 1
+    mbit = (c.sr >> 9) & 1
+    rn = c.r[n]
+    q = rn >> 31
+    divisor = c.r[_m(op)]
+    rn = ((rn << 1) | c.t) & M32
+    tmp0 = rn
+    if old_q == mbit:
+        rn = (rn - divisor) & M32
+        tmp1 = rn > tmp0
+    else:
+        rn = (rn + divisor) & M32
+        tmp1 = rn < tmp0
+    if old_q == 0:
+        if mbit == 0:
+            q = tmp1 if q == 0 else (not tmp1)
+        else:
+            q = (not tmp1) if q == 0 else tmp1
+    else:
+        if mbit == 0:
+            q = tmp1 if q == 0 else (not tmp1)
+        else:
+            q = (not tmp1) if q == 0 else tmp1
+    q = int(bool(q))
+    c.setr(n, rn)
+    c.setsr((c.sr & ~(SR_Q | SR_T)) | (q << 8) | int(q == mbit))
+
+
+# Multiply and multiply-accumulate
+
+def op_mul_l(c, op):
+    c.setctl("macl", c.r[_n(op)] * c.r[_m(op)])
+
+
+def op_muls_w(c, op):
+    c.setctl("macl", sx(c.r[_n(op)], 16) * sx(c.r[_m(op)], 16))
+
+
+def op_mulu_w(c, op):
+    c.setctl("macl", (c.r[_n(op)] & 0xFFFF) * (c.r[_m(op)] & 0xFFFF))
+
+
+def _set_mac64(c, value):
+    value &= M64
+    c.setctl("mach", value >> 32)
+    c.setctl("macl", value)
+
+
+def op_dmuls(c, op):
+    _set_mac64(c, sx(c.r[_n(op)], 32) * sx(c.r[_m(op)], 32))
+
+
+def op_dmulu(c, op):
+    _set_mac64(c, c.r[_n(op)] * c.r[_m(op)])
+
+
+def _mac_operands(c, op, size):
+    """Read @Rn+ then @Rm+ (Rn first), as the manual's pseudocode. VERIFY 6."""
+    n, m = _n(op), _m(op)
+    a = sx(c.rd(c.r[n], size), 8 * size)
+    c.setr(n, c.r[n] + size)
+    b = sx(c.rd(c.r[m], size), 8 * size)
+    c.setr(m, c.r[m] + size)
+    return a * b
+
+
+def op_mac_w(c, op):
+    prod = _mac_operands(c, op, 2)
+    if c.sr & SR_S:           # VERIFY 3
+        s = sx(c.macl, 32) + prod
+        c.setctl("macl", min(max(s, -0x80000000), 0x7FFFFFFF))
+    else:                     # VERIFY 5 (SH-1 MACH width)
+        _set_mac64(c, sx((c.mach << 32) | c.macl, 64) + prod)
+
+
+def op_mac_l(c, op):
+    prod = _mac_operands(c, op, 4)
+    s = sx((c.mach << 32) | c.macl, 64) + prod
+    if c.sr & SR_S:           # VERIFY 4
+        s = min(max(s, -(1 << 47)), (1 << 47) - 1)
+    _set_mac64(c, s)
+
+
+# Logic
+
+def _logic(fn):
+    def h(c, op):
+        n = _n(op)
+        c.setr(n, fn(c.r[n], c.r[_m(op)]))
+    return h
+
+
+op_and = _logic(lambda a, b: a & b)
+op_or = _logic(lambda a, b: a | b)
+op_xor = _logic(lambda a, b: a ^ b)
+
+
+def op_not(c, op):
+    c.setr(_n(op), ~c.r[_m(op)])
+
+
+def op_tst(c, op):
+    c.sett((c.r[_n(op)] & c.r[_m(op)]) == 0)
+
+
+def _logic_imm(fn):
+    def h(c, op):
+        c.setr(0, fn(c.r[0], op & 0xFF))
+    return h
+
+
+op_and_imm = _logic_imm(lambda a, b: a & b)
+op_or_imm = _logic_imm(lambda a, b: a | b)
+op_xor_imm = _logic_imm(lambda a, b: a ^ b)
+
+
+def op_tst_imm(c, op):
+    c.sett((c.r[0] & op & 0xFF) == 0)
+
+
+def _logic_gbr(fn):
+    def h(c, op):             # x.B #imm,@(R0,GBR)
+        addr = c.gbr + c.r[0]
+        c.wr(addr, 1, fn(c.rd(addr, 1), op & 0xFF))
+    return h
+
+
+op_and_b = _logic_gbr(lambda a, b: a & b)
+op_or_b = _logic_gbr(lambda a, b: a | b)
+op_xor_b = _logic_gbr(lambda a, b: a ^ b)
+
+
+def op_tst_b(c, op):
+    c.sett((c.rd(c.gbr + c.r[0], 1) & op & 0xFF) == 0)
+
+
+def op_tas_b(c, op):
+    addr = c.r[_n(op)]
+    v = c.rd(addr, 1)
+    c.sett(v == 0)
+    c.wr(addr, 1, v | 0x80)
+
+
+# Shifts and rotates
+
+def _shift(fn):
+    def h(c, op):
+        n = _n(op)
+        value, t = fn(c.r[n], c.t)
+        c.setr(n, value)
+        if t is not None:
+            c.sett(t)
+    return h
+
+
+op_shll = _shift(lambda v, t: (v << 1, v >> 31))
+op_shlr = _shift(lambda v, t: (v >> 1, v & 1))
+op_shar = _shift(lambda v, t: (sx(v, 32) >> 1, v & 1))
+op_rotl = _shift(lambda v, t: ((v << 1) | (v >> 31), v >> 31))
+op_rotr = _shift(lambda v, t: ((v >> 1) | ((v & 1) << 31), v & 1))
+op_rotcl = _shift(lambda v, t: ((v << 1) | t, v >> 31))
+op_rotcr = _shift(lambda v, t: ((v >> 1) | (t << 31), v & 1))
+op_shll2 = _shift(lambda v, t: (v << 2, None))
+op_shlr2 = _shift(lambda v, t: (v >> 2, None))
+op_shll8 = _shift(lambda v, t: (v << 8, None))
+op_shlr8 = _shift(lambda v, t: (v >> 8, None))
+op_shll16 = _shift(lambda v, t: (v << 16, None))
+op_shlr16 = _shift(lambda v, t: (v >> 16, None))
+
+
+# Branches
+
+def _disp8(c, op):
+    return c.cur_pc + 4 + sx(op, 8) * 2
+
+
+def _disp12(c, op):
+    return c.cur_pc + 4 + sx(op, 12) * 2
+
+
+def op_bt(c, op):
+    if c.t:
+        c.next_pc = _disp8(c, op) & M32
+
+
+def op_bf(c, op):
+    if not c.t:
+        c.next_pc = _disp8(c, op) & M32
+
+
+def op_bt_s(c, op):
+    if c.t:
+        c.delay(_disp8(c, op))
+
+
+def op_bf_s(c, op):
+    if not c.t:
+        c.delay(_disp8(c, op))
+
+
+def op_bra(c, op):
+    c.delay(_disp12(c, op))
+
+
+def op_bsr(c, op):
+    c.delay(_disp12(c, op))
+    c.setctl("pr", c.cur_pc + 4)
+
+
+def op_braf(c, op):
+    c.delay(c.cur_pc + 4 + c.r[_n(op)])
+
+
+def op_bsrf(c, op):
+    c.delay(c.cur_pc + 4 + c.r[_n(op)])
+    c.setctl("pr", c.cur_pc + 4)
+
+
+def op_jmp(c, op):
+    c.delay(c.r[_n(op)])
+
+
+def op_jsr(c, op):
+    c.delay(c.r[_n(op)])
+    c.setctl("pr", c.cur_pc + 4)
+
+
+def op_rts(c, op):
+    c.delay(c.pr)
+
+
+def op_rte(c, op):
+    sp = c.r[15]
+    target = c.rd(sp, 4)
+    sr = c.rd(sp + 4, 4)
+    c.delay(target)
+    c.setsr(sr)
+    c.setr(15, sp + 8)
+
+
+def op_trapa(c, op):
+    raise CpuException(op & 0xFF, c.cur_pc + 2)
+
+
+# System control
+
+def op_clrt(c, op):
+    c.sett(0)
+
+
+def op_sett(c, op):
+    c.sett(1)
+
+
+def op_clrmac(c, op):
+    c.setctl("mach", 0)
+    c.setctl("macl", 0)
+
+
+def op_nop(c, op):
+    pass
+
+
+def op_sleep(c, op):
+    c.sleeping = True
+
+
+def _ldc(name):
+    def h(c, op):             # LDC/LDS Rm,<reg>
+        value = c.r[_n(op)]
+        if name == "sr":
+            c.setsr(value)
+        else:
+            c.setctl(name, value)
+    return h
+
+
+def _ldc_l(name):
+    def h(c, op):             # LDC.L/LDS.L @Rm+,<reg>
+        m = _n(op)
+        value = c.rd(c.r[m], 4)
+        if name == "sr":
+            c.setsr(value)
+        else:
+            c.setctl(name, value)
+        c.setr(m, c.r[m] + 4)
+    return h
+
+
+def _stc(name):
+    def h(c, op):             # STC/STS <reg>,Rn
+        c.setr(_n(op), getattr(c, name))
+    return h
+
+
+def _stc_l(name):
+    def h(c, op):             # STC.L/STS.L <reg>,@-Rn
+        n = _n(op)
+        addr = (c.r[n] - 4) & M32
+        c.wr(addr, 4, getattr(c, name))
+        c.setr(n, addr)
+    return h
+
+
+# ---------------------------------------------------------------------------------------
+# Decode table: (pattern, mnemonic, handler, flags). Pattern letters: n, m = register
+# fields, d / i = displacement / immediate bits; the rest are fixed bits.
+# Flags: "sh2" = SH-2 only; "br" = changes the PC, slot illegal in a delay slot.
+# Mnemonics are spelled as sh-elf-objdump prints them, for the selftest.
+# ---------------------------------------------------------------------------------------
+
+INSTRUCTIONS = [
+    # Data transfer
+    ("0110nnnnmmmm0011", "mov", op_mov, ""),
+    ("1110nnnniiiiiiii", "mov", op_mov_imm, ""),
+    ("1001nnnndddddddd", "mov.w", op_movw_pc, ""),
+    ("1101nnnndddddddd", "mov.l", op_movl_pc, ""),
+    ("11000111dddddddd", "mova", op_mova, ""),
+    ("0110nnnnmmmm0000", "mov.b", _load(1), ""),
+    ("0110nnnnmmmm0001", "mov.w", _load(2), ""),
+    ("0110nnnnmmmm0010", "mov.l", _load(4), ""),
+    ("0010nnnnmmmm0000", "mov.b", _store(1), ""),
+    ("0010nnnnmmmm0001", "mov.w", _store(2), ""),
+    ("0010nnnnmmmm0010", "mov.l", _store(4), ""),
+    ("0010nnnnmmmm0100", "mov.b", _store_predec(1), ""),
+    ("0010nnnnmmmm0101", "mov.w", _store_predec(2), ""),
+    ("0010nnnnmmmm0110", "mov.l", _store_predec(4), ""),
+    ("0110nnnnmmmm0100", "mov.b", _load_postinc(1), ""),
+    ("0110nnnnmmmm0101", "mov.w", _load_postinc(2), ""),
+    ("0110nnnnmmmm0110", "mov.l", _load_postinc(4), ""),
+    ("0001nnnnmmmmdddd", "mov.l", op_movl_st_disp, ""),
+    ("10000000nnnndddd", "mov.b", op_movb_st_disp, ""),
+    ("10000001nnnndddd", "mov.w", op_movw_st_disp, ""),
+    ("0101nnnnmmmmdddd", "mov.l", op_movl_ld_disp, ""),
+    ("10000100mmmmdddd", "mov.b", op_movb_ld_disp, ""),
+    ("10000101mmmmdddd", "mov.w", op_movw_ld_disp, ""),
+    ("0000nnnnmmmm0100", "mov.b", _store_r0idx(1), ""),
+    ("0000nnnnmmmm0101", "mov.w", _store_r0idx(2), ""),
+    ("0000nnnnmmmm0110", "mov.l", _store_r0idx(4), ""),
+    ("0000nnnnmmmm1100", "mov.b", _load_r0idx(1), ""),
+    ("0000nnnnmmmm1101", "mov.w", _load_r0idx(2), ""),
+    ("0000nnnnmmmm1110", "mov.l", _load_r0idx(4), ""),
+    ("11000000dddddddd", "mov.b", _store_gbr(1), ""),
+    ("11000001dddddddd", "mov.w", _store_gbr(2), ""),
+    ("11000010dddddddd", "mov.l", _store_gbr(4), ""),
+    ("11000100dddddddd", "mov.b", _load_gbr(1), ""),
+    ("11000101dddddddd", "mov.w", _load_gbr(2), ""),
+    ("11000110dddddddd", "mov.l", _load_gbr(4), ""),
+    ("0000nnnn00101001", "movt", op_movt, ""),
+    ("0110nnnnmmmm1000", "swap.b", op_swapb, ""),
+    ("0110nnnnmmmm1001", "swap.w", op_swapw, ""),
+    ("0010nnnnmmmm1101", "xtrct", op_xtrct, ""),
+    # Arithmetic
+    ("0011nnnnmmmm1100", "add", op_add, ""),
+    ("0111nnnniiiiiiii", "add", op_add_imm, ""),
+    ("0011nnnnmmmm1110", "addc", op_addc, ""),
+    ("0011nnnnmmmm1111", "addv", op_addv, ""),
+    ("10001000iiiiiiii", "cmp/eq", op_cmp_eq_imm, ""),
+    ("0011nnnnmmmm0000", "cmp/eq", op_cmp_eq, ""),
+    ("0011nnnnmmmm0010", "cmp/hs", op_cmp_hs, ""),
+    ("0011nnnnmmmm0011", "cmp/ge", op_cmp_ge, ""),
+    ("0011nnnnmmmm0110", "cmp/hi", op_cmp_hi, ""),
+    ("0011nnnnmmmm0111", "cmp/gt", op_cmp_gt, ""),
+    ("0100nnnn00010101", "cmp/pl", op_cmp_pl, ""),
+    ("0100nnnn00010001", "cmp/pz", op_cmp_pz, ""),
+    ("0010nnnnmmmm1100", "cmp/str", op_cmp_str, ""),
+    ("0010nnnnmmmm0111", "div0s", op_div0s, ""),
+    ("0000000000011001", "div0u", op_div0u, ""),
+    ("0011nnnnmmmm0100", "div1", op_div1, ""),
+    ("0011nnnnmmmm1101", "dmuls.l", op_dmuls, "sh2"),
+    ("0011nnnnmmmm0101", "dmulu.l", op_dmulu, "sh2"),
+    ("0100nnnn00010000", "dt", op_dt, "sh2"),
+    ("0110nnnnmmmm1110", "exts.b", op_exts_b, ""),
+    ("0110nnnnmmmm1111", "exts.w", op_exts_w, ""),
+    ("0110nnnnmmmm1100", "extu.b", op_extu_b, ""),
+    ("0110nnnnmmmm1101", "extu.w", op_extu_w, ""),
+    ("0000nnnnmmmm1111", "mac.l", op_mac_l, "sh2"),
+    ("0100nnnnmmmm1111", "mac.w", op_mac_w, ""),
+    ("0000nnnnmmmm0111", "mul.l", op_mul_l, "sh2"),
+    ("0010nnnnmmmm1111", "muls.w", op_muls_w, ""),
+    ("0010nnnnmmmm1110", "mulu.w", op_mulu_w, ""),
+    ("0110nnnnmmmm1011", "neg", op_neg, ""),
+    ("0110nnnnmmmm1010", "negc", op_negc, ""),
+    ("0011nnnnmmmm1000", "sub", op_sub, ""),
+    ("0011nnnnmmmm1010", "subc", op_subc, ""),
+    ("0011nnnnmmmm1011", "subv", op_subv, ""),
+    # Logic
+    ("0010nnnnmmmm1001", "and", op_and, ""),
+    ("11001001iiiiiiii", "and", op_and_imm, ""),
+    ("11001101iiiiiiii", "and.b", op_and_b, ""),
+    ("0110nnnnmmmm0111", "not", op_not, ""),
+    ("0010nnnnmmmm1011", "or", op_or, ""),
+    ("11001011iiiiiiii", "or", op_or_imm, ""),
+    ("11001111iiiiiiii", "or.b", op_or_b, ""),
+    ("0100nnnn00011011", "tas.b", op_tas_b, ""),
+    ("0010nnnnmmmm1000", "tst", op_tst, ""),
+    ("11001000iiiiiiii", "tst", op_tst_imm, ""),
+    ("11001100iiiiiiii", "tst.b", op_tst_b, ""),
+    ("0010nnnnmmmm1010", "xor", op_xor, ""),
+    ("11001010iiiiiiii", "xor", op_xor_imm, ""),
+    ("11001110iiiiiiii", "xor.b", op_xor_b, ""),
+    # Shifts
+    ("0100nnnn00000100", "rotl", op_rotl, ""),
+    ("0100nnnn00000101", "rotr", op_rotr, ""),
+    ("0100nnnn00100100", "rotcl", op_rotcl, ""),
+    ("0100nnnn00100101", "rotcr", op_rotcr, ""),
+    ("0100nnnn00100000", "shal", op_shll, ""),
+    ("0100nnnn00100001", "shar", op_shar, ""),
+    ("0100nnnn00000000", "shll", op_shll, ""),
+    ("0100nnnn00000001", "shlr", op_shlr, ""),
+    ("0100nnnn00001000", "shll2", op_shll2, ""),
+    ("0100nnnn00001001", "shlr2", op_shlr2, ""),
+    ("0100nnnn00011000", "shll8", op_shll8, ""),
+    ("0100nnnn00011001", "shlr8", op_shlr8, ""),
+    ("0100nnnn00101000", "shll16", op_shll16, ""),
+    ("0100nnnn00101001", "shlr16", op_shlr16, ""),
+    # Branches
+    ("10001011dddddddd", "bf", op_bf, "br"),
+    ("10001111dddddddd", "bf.s", op_bf_s, "br sh2"),
+    ("10001001dddddddd", "bt", op_bt, "br"),
+    ("10001101dddddddd", "bt.s", op_bt_s, "br sh2"),
+    ("1010dddddddddddd", "bra", op_bra, "br"),
+    ("0000nnnn00100011", "braf", op_braf, "br sh2"),
+    ("1011dddddddddddd", "bsr", op_bsr, "br"),
+    ("0000nnnn00000011", "bsrf", op_bsrf, "br sh2"),
+    ("0100nnnn00101011", "jmp", op_jmp, "br"),
+    ("0100nnnn00001011", "jsr", op_jsr, "br"),
+    ("0000000000001011", "rts", op_rts, "br"),
+    # System control
+    ("0000000000001000", "clrt", op_clrt, ""),
+    ("0000000000101000", "clrmac", op_clrmac, ""),
+    ("0100nnnn00001110", "ldc", _ldc("sr"), ""),
+    ("0100nnnn00011110", "ldc", _ldc("gbr"), ""),
+    ("0100nnnn00101110", "ldc", _ldc("vbr"), ""),
+    ("0100nnnn00000111", "ldc.l", _ldc_l("sr"), ""),
+    ("0100nnnn00010111", "ldc.l", _ldc_l("gbr"), ""),
+    ("0100nnnn00100111", "ldc.l", _ldc_l("vbr"), ""),
+    ("0100nnnn00001010", "lds", _ldc("mach"), ""),
+    ("0100nnnn00011010", "lds", _ldc("macl"), ""),
+    ("0100nnnn00101010", "lds", _ldc("pr"), ""),
+    ("0100nnnn00000110", "lds.l", _ldc_l("mach"), ""),
+    ("0100nnnn00010110", "lds.l", _ldc_l("macl"), ""),
+    ("0100nnnn00100110", "lds.l", _ldc_l("pr"), ""),
+    ("0000000000001001", "nop", op_nop, ""),
+    ("0000000000101011", "rte", op_rte, "br"),
+    ("0000000000011000", "sett", op_sett, ""),
+    ("0000000000011011", "sleep", op_sleep, ""),
+    ("0000nnnn00000010", "stc", _stc("sr"), ""),
+    ("0000nnnn00010010", "stc", _stc("gbr"), ""),
+    ("0000nnnn00100010", "stc", _stc("vbr"), ""),
+    ("0100nnnn00000011", "stc.l", _stc_l("sr"), ""),
+    ("0100nnnn00010011", "stc.l", _stc_l("gbr"), ""),
+    ("0100nnnn00100011", "stc.l", _stc_l("vbr"), ""),
+    ("0000nnnn00001010", "sts", _stc("mach"), ""),
+    ("0000nnnn00011010", "sts", _stc("macl"), ""),
+    ("0000nnnn00101010", "sts", _stc("pr"), ""),
+    ("0100nnnn00000010", "sts.l", _stc_l("mach"), ""),
+    ("0100nnnn00010010", "sts.l", _stc_l("macl"), ""),
+    ("0100nnnn00100010", "sts.l", _stc_l("pr"), ""),
+    ("11000011iiiiiiii", "trapa", op_trapa, "br"),
+]
+
+
+class Entry:
+    __slots__ = ("mnemonic", "fn", "branch", "sh2_only")
+
+    def __init__(self, mnemonic, fn, flags):
+        self.mnemonic = mnemonic
+        self.fn = fn
+        self.branch = "br" in flags.split()
+        self.sh2_only = "sh2" in flags.split()
+
+
+def build_decode(sh1):
+    """A 65536-entry list: the Entry for each opcode, or None for an illegal one."""
+    table = [None] * 65536
+    for pattern, mnemonic, fn, flags in INSTRUCTIONS:
+        assert len(pattern) == 16, pattern
+        entry = Entry(mnemonic, fn, flags)
+        if sh1 and entry.sh2_only:
+            continue
+        fixed = int("".join(b if b in "01" else "0" for b in pattern), 2)
+        free = [15 - i for i, b in enumerate(pattern) if b not in "01"]
+        for k in range(1 << len(free)):
+            op = fixed
+            for j, bit in enumerate(free):
+                if (k >> j) & 1:
+                    op |= 1 << bit
+            if table[op] is not None:
+                raise AssertionError(f"opcode {op:04x}: {table[op].mnemonic} and {mnemonic}")
+            table[op] = entry
+    return table
+
+
+_DECODE = {}
+
+
+def decode_table(sh1):
+    if sh1 not in _DECODE:
+        _DECODE[sh1] = build_decode(sh1)
+    return _DECODE[sh1]
+
+
+# ---------------------------------------------------------------------------------------
+# The CPU
+# ---------------------------------------------------------------------------------------
+
+class SH2:
+    def __init__(self, memory, sh1=False):
+        self.mem = memory
+        self.sh1 = sh1
+        self.table = decode_table(sh1)
+        self.r = [0] * 16
+        self.sr = 0xF0
+        self.gbr = self.vbr = self.mach = self.macl = self.pr = 0
+        self.pc = 0
+        self.cur_pc = 0
+        self.next_pc = 0
+        self.delayed = None
+        self.sleeping = False
+        self.steps = 0
+        self.trace = []
+
+    # -- state ---------------------------------------------------------------------
+    @property
+    def t(self):
+        return self.sr & SR_T
+
+    def setr(self, n, value):
+        value &= M32
+        self.r[n] = value
+        self.trace.append(f"R {n} {value:08x} {self.cur_pc:08x}")
+
+    def setsr(self, value):
+        self.sr = value & SR_MASK
+        self.trace.append(f"R sr {self.sr:08x} {self.cur_pc:08x}")
+
+    def sett(self, bit):
+        self.setsr((self.sr & ~SR_T) | int(bool(bit)))
+
+    def setctl(self, name, value):
+        value &= M32
+        setattr(self, name, value)
+        self.trace.append(f"R {name} {value:08x} {self.cur_pc:08x}")
+
+    def delay(self, target):
+        self.delayed = target & M32
+
+    # -- memory --------------------------------------------------------------------
+    @staticmethod
+    def phys(addr):
+        area = (addr >> 29) & 7
+        if area in (0, 1):
+            return addr & 0x07FFFFFF
+        raise ModelError(f"address {addr:08x}: area {area} (purge, cache arrays or on-chip "
+                         f"modules) is not modeled before Gate 2")
+
+    def rd(self, addr, size):
+        addr &= M32
+        if addr % size:
+            raise AddressError(addr)
+        return self.mem.read(self.phys(addr), size)
+
+    def wr(self, addr, size, value):
+        addr &= M32
+        if addr % size:
+            raise AddressError(addr)
+        p = self.phys(addr)
+        self.mem.write(p, size, value)
+        shift = 8 * (4 - size - (p & 3))
+        be = ((1 << size) - 1) << (shift // 8)
+        data = (value & ((1 << (8 * size)) - 1)) << shift
+        self.trace.append(f"S {p & ~3:08x} {be:x} {data:08x} {self.cur_pc:08x}")
+
+    def fetch(self, pc):
+        if pc & 1:
+            raise AddressError(pc)
+        return self.mem.read(self.phys(pc), 2)
+
+    # -- reset, exceptions, stepping -----------------------------------------------
+    def reset(self):
+        self.pc = self.mem.read(self.phys(0), 4)
+        self.r[15] = self.mem.read(self.phys(4), 4)
+        self.sr = 0xF0
+        self.vbr = 0
+
+    def exception(self, vector, saved_pc):
+        saved_sr = self.sr
+        self.trace.append(f"X {vector} {saved_pc:08x} {saved_sr:08x}")
+        sp = self.r[15]
+        try:
+            self.wr(sp - 4, 4, saved_sr)
+            self.wr(sp - 8, 4, saved_pc)
+            self.setr(15, sp - 8)
+            self.pc = self.rd(self.vbr + 4 * vector, 4)
+        except AddressError as e:
+            raise ModelError(f"address error at {e.addr:08x} while taking exception "
+                             f"{vector}") from None
+
+    def _execute(self, pc, op):
+        self.trace.append(f"I {pc:08x} {op:04x}")
+        entry = self.table[op]
+        if entry is None:
+            raise CpuException(VEC_ILLEGAL, pc)
+        self.cur_pc = pc
+        entry.fn(self, op)
+
+    def step(self):
+        """Execute one instruction, with its delay slot if it has one."""
+        pc = self.pc
+        self.cur_pc = pc
+        self.steps += 1
+        self.next_pc = (pc + 2) & M32
+        self.delayed = None
+        try:
+            try:
+                op = self.fetch(pc)
+            except AddressError:
+                self.trace.append(f"I {pc:08x} ----")
+                raise CpuException(VEC_ADDRESS, pc) from None  # VERIFY 1
+            try:
+                self._execute(pc, op)
+            except AddressError:
+                raise CpuException(VEC_ADDRESS, pc + 2) from None  # VERIFY 1
+            if self.delayed is None:
+                self.pc = self.next_pc
+                return
+            target = self.delayed
+            slot = (pc + 2) & M32
+            sop = self.mem.read(self.phys(slot), 2)
+            entry = self.table[sop]
+            if entry is None or entry.branch:
+                self.trace.append(f"I {slot:08x} {sop:04x}")
+                raise CpuException(VEC_SLOT_ILLEGAL, pc)
+            self.delayed = None
+            try:
+                self._execute(slot, sop)          # VERIFY 2: PC-relative uses slot + 4
+            except AddressError:
+                raise CpuException(VEC_ADDRESS, target) from None  # VERIFY 1
+            self.pc = target
+        except CpuException as e:
+            self.exception(e.vector, e.saved_pc)
+
+    def run(self, max_steps):
+        """Run until SLEEP; returns "sleep" or "max_steps"."""
+        while self.steps < max_steps:
+            self.step()
+            if self.sleeping:
+                return "sleep"
+        return "max_steps"
+
+
+# ---------------------------------------------------------------------------------------
+# Trace comparison
+# ---------------------------------------------------------------------------------------
+
+REG_NAMES = ("sr", "gbr", "vbr", "mach", "macl", "pr")
+
+
+def disassemble(op):
+    """The mnemonic only (enough to place a failure)."""
+    if op is None:
+        return "(fetch faulted)"
+    entry = decode_table(False)[op]
+    return entry.mnemonic if entry else "(illegal)"
+
+
+def read_trace(path):
+    """Return the I, R, S and X streams of a trace file as lists of tuples."""
+    streams = {"I": [], "R": [], "S": [], "X": []}
+    with open(path, encoding="ascii") as handle:
+        for number, line in enumerate(handle, 1):
+            fields = line.split()
+            if not fields or fields[0].startswith("#"):
+                continue
+            kind = fields[0]
+            try:
+                if kind == "I":
+                    op = None if fields[2].startswith("-") else int(fields[2], 16)
+                    streams["I"].append((int(fields[1], 16), op))
+                elif kind == "R":
+                    reg = fields[1] if fields[1] in REG_NAMES else int(fields[1])
+                    pc = int(fields[3], 16) if len(fields) > 3 else None
+                    streams["R"].append((reg, int(fields[2], 16), pc))
+                elif kind == "S":
+                    pc = int(fields[4], 16) if len(fields) > 4 else None
+                    streams["S"].append((int(fields[1], 16), int(fields[2], 16),
+                                         int(fields[3], 16), pc))
+                elif kind == "X":
+                    streams["X"].append((int(fields[1]), int(fields[2], 16),
+                                         int(fields[3], 16)))
+                else:
+                    raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
+            except (IndexError, ValueError):
+                raise SystemExit(f"{path}:{number}: malformed record: {line.rstrip()}")
+    return streams
+
+
+def compare_traces(ref_path, rtl_path, context=6):
+    """Check the RTL trace against the reference. Returns a list of failure messages.
+
+    The reference stops at SLEEP. The RTL trace may run on past it in the I and R
+    streams, so the reference must be a prefix of those; S and X must match exactly.
+    """
+    ref = read_trace(ref_path)
+    rtl = read_trace(rtl_path)
+    failures = []
+
+    def describe_i(stream, index):
+        lines = []
+        for k in range(max(0, index - context), min(len(stream), index + 1)):
+            pc, op = stream[k]
+            marker = ">>" if k == index else "  "
+            word = "----" if op is None else f"{op:04x}"
+            lines.append(f"    {marker} #{k:<6d} {pc:08x}: {word}  {disassemble(op)}")
+        return "\n".join(lines)
+
+    def source(pc):
+        if pc is None:
+            return ""
+        op = next((o for p, o in ref["I"] if p == pc), None)
+        return f" (by {pc:08x}: {disassemble(op)})"
+
+    for k, ref_event in enumerate(ref["I"]):
+        if k >= len(rtl["I"]):
+            failures.append(f"I stream: RTL stops after {len(rtl['I'])} instructions; "
+                            f"the reference executes {len(ref['I'])}")
+            break
+        rtl_pc, rtl_op = rtl["I"][k]
+        if rtl_pc != ref_event[0] or (ref_event[1] is not None and rtl_op != ref_event[1]):
+            failures.append(
+                f"I stream: instruction #{k} differs\n  reference:\n{describe_i(ref['I'], k)}"
+                f"\n  RTL:\n{describe_i(rtl['I'], k)}")
+            break
+
+    for k, (reg, value, pc) in enumerate(ref["R"]):
+        if k >= len(rtl["R"]):
+            failures.append(f"R stream: RTL stops after {len(rtl['R'])} register writes; "
+                            f"the reference makes {len(ref['R'])}")
+            break
+        rtl_reg, rtl_value, _ = rtl["R"][k]
+        if (rtl_reg, rtl_value) != (reg, value):
+            failures.append(f"R stream: write #{k} differs{source(pc)}\n"
+                            f"  reference: {reg} = {value:08x}\n"
+                            f"  RTL:       {rtl_reg} = {rtl_value:08x}")
+            break
+
+    ref_s = [e[:3] for e in ref["S"]]
+    rtl_s = [e[:3] for e in rtl["S"]]
+    for k in range(max(len(ref_s), len(rtl_s))):
+        a = ref_s[k] if k < len(ref_s) else None
+        b = rtl_s[k] if k < len(rtl_s) else None
+        if a != b:
+            fmt = lambda e: "none" if e is None else f"{e[0]:08x} be {e[1]:x} {e[2]:08x}"
+            pc = ref["S"][k][3] if a is not None else None
+            failures.append(f"S stream: store #{k} differs{source(pc)}\n"
+                            f"  reference: {fmt(a)}\n  RTL:       {fmt(b)}")
+            break
+
+    if ref["X"] != rtl["X"]:
+        k = next((i for i, (a, b) in enumerate(zip(ref["X"], rtl["X"])) if a != b),
+                 min(len(ref["X"]), len(rtl["X"])))
+        fmt = lambda x: f"vector {x[0]}, pc {x[1]:08x}, sr {x[2]:08x}"
+        a = fmt(ref["X"][k]) if k < len(ref["X"]) else "none"
+        b = fmt(rtl["X"][k]) if k < len(rtl["X"]) else "none"
+        failures.append(f"X stream: exception #{k} differs\n  reference: {a}\n  RTL:       {b}")
+    return failures
+
+
+# ---------------------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------------------
+
+def _int(text):
+    return int(text, 0)
+
+
+def _region(text):
+    base, size = text.split(":")
+    return _int(base), _int(size)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run", help="run an image and write its trace")
+    run.add_argument("--image", required=True, help="raw big-endian binary")
+    run.add_argument("--load", type=_int, default=0, help="physical load address")
+    run.add_argument("--region", type=_region, action="append",
+                     help="physical memory BASE:SIZE (repeatable; default 0:0x100000)")
+    run.add_argument("--trace", required=True, help="trace file to write")
+    run.add_argument("--sh1", action="store_true", help="SH-1 instruction set")
+    run.add_argument("--max-steps", type=int, default=1_000_000)
+    compare = sub.add_parser("compare", help="compare a reference and an RTL trace")
+    compare.add_argument("--ref", required=True)
+    compare.add_argument("--rtl", required=True)
+    args = parser.parse_args(argv)
+
+    if args.cmd == "compare":
+        failures = compare_traces(args.ref, args.rtl)
+        for failure in failures:
+            print(failure)
+        print(f"sh2_ref compare: {'FAIL' if failures else 'PASS'}")
+        return 1 if failures else 0
+
+    mem = Memory(args.region or [(0, 0x100000)])
+    with open(args.image, "rb") as f:
+        mem.load(args.load, f.read())
+    cpu = SH2(mem, sh1=args.sh1)
+    status = "error"
+    try:
+        cpu.reset()
+        status = cpu.run(args.max_steps)
+    except ModelError as e:
+        print(f"sh2_ref: model error after {cpu.steps} steps: {e}", file=sys.stderr)
+    with open(args.trace, "w") as f:
+        f.write("\n".join(cpu.trace) + "\n")
+    mode = "SH-1" if args.sh1 else "SH-2"
+    print(f"sh2_ref run ({mode}): {status} after {cpu.steps} steps, pc {cpu.pc:08x}")
+    return 0 if status == "sleep" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
