@@ -52,12 +52,26 @@ What the model follows:
   * Delayed branches (BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE, BT/S and BF/S taken):
     the slot instruction runs, then the PC is the target, computed before the slot.
     A branch, TRAPA or an illegal opcode in a slot raises slot illegal with the
-    branch's address pushed. BT/S and BF/S not taken have no slot.
+    branch's jump address pushed (SH7604 HM 4.5.3, table 4.11). In a slot, MOV.W and
+    MOV.L @(disp,PC) and MOVA take PC = the branch target + 2 (PM 6.33, 6.36). BT/S
+    and BF/S not taken have no slot.
   * Exceptions push SR, then PC (R15 - 4 and R15 - 8), and fetch the vector from VBR +
     4 x vector. General illegal pushes the illegal instruction's address; TRAPA the
     next instruction's.
   * Address errors (vector 9): a word access at an odd address, a longword access not
-    at a multiple of 4, or a fetch from an odd PC.
+    at a multiple of 4, or a fetch from an odd PC. A data address error lets the
+    instruction complete, register updates included, and is taken after it (after
+    the delay slot when it comes from a delayed branch or its slot), pushing the next
+    instruction's address: the branch target after a slot (HM 4.3.2, 4.6.1, table
+    4.11). The manual leaves the faulting access's data undefined; the model's choice
+    is that a faulting read returns 0 and a faulting write changes nothing and writes
+    no S record. A fetch from an odd PC pushes that PC.
+  * MAC (PM 6.28-6.31): MAC.W with S = 1 saturates MACL to 32 bits; on overflow the
+    SH-1 also sets MACH bit 0, the SH-2 leaves MACH alone. MAC.L with S = 1 adds to
+    the low 48 bits of MAC as a signed 48-bit value and saturates to
+    H'FFFF800000000000-H'00007FFFFFFFFFFF. On the SH-1 (SH1 switch) MAC is 42 bits:
+    MACH keeps bits 9-0 and copies bit 9 into bits 31-10, after MAC.W with S = 0 and
+    after LDS/LDS.L to MACH.
   * Memory: areas 0 (0x0xxxxxxx, cached) and 1 (0x2xxxxxxx, cache-through) both reach
     the external bus at A26-A0, as on the SH7604. There is no cache. The other areas
     (associative purge, address and data arrays, on-chip modules) arrive with Gate 2;
@@ -73,7 +87,7 @@ in one of two ways, which can be combined:
     records included), the source, the level and the vector, and the model takes the
     same interrupt at the same count. It stops with an error if the SH-2 could not have
     accepted it there: an IRL level not above SR.I3-I0, or right after LDC, LDC.L, LDS,
-    LDS.L, STC, STC.L, STS or STS.L (VERIFY 7). A branch and its delay slot are one
+    LDS.L, STC, STC.L, STS or STS.L (HM 4.6, table 4.10). A branch and its delay slot are one
     step here, so the count between them never comes up as an instruction boundary,
     and a point there is an error too.
   * A pin schedule (irl_schedule / nmi_schedule, run --irl STEP:LEVEL:VECTOR and --nmi
@@ -91,19 +105,18 @@ vector. Its records: X, the two stack stores, R 15, R sr. It does not count as a
 On-chip module interrupts (Gate 2) are not modeled; SLEEP still ends the run rather
 than waiting for an interrupt.
 
-To check against the manuals (marked VERIFY in the code, chosen as stated):
-  1. The PC pushed on an address error: here the next instruction's address (the
-     branch target when the fault is in a delay slot; the odd address on a fetch).
-  2. PC-relative addressing (MOV.W/MOV.L @(disp,PC), MOVA) in a delay slot: here the
-     slot instruction's own address + 4.
-  3. MAC.W with S = 1: MACL saturates to 32 bits and MACH is left unchanged.
-  4. MAC.L with S = 1: the 64-bit sum is clamped to the signed 48-bit range.
-  5. SH-1 MAC.W with S = 0: here the full 64-bit MACH:MACL, as on the SH-2; the SH-1's
-     MACH may hold fewer significant bits.
-  6. An address error on the second operand read of MAC.W/MAC.L leaves the first
-     register already incremented.
-  7. No interrupt is accepted right after LDC, LDC.L, LDS, LDS.L, STC, STC.L, STS and
-     STS.L (the next instruction runs first); NMI sets I3-I0 to 15.
+Sources: PM = Hitachi SH-1/SH-2 Programming Manual, 3rd edition (1995); HM = Hitachi
+SH7604 Hardware Manual, ADE-602-085C Rev. 4.0. Where the two manuals, or a manual's
+text and its pseudocode, disagree, the model follows the choice marked VERIFY in the
+code; only the real chip can settle these:
+  A. MAC.W with S = 1 on the SH-2: PM 6.31's text says an overflow sets MACH bit 0, its
+     pseudocode sets it only on the SH-1. The model follows the pseudocode.
+  B. MAC.L with S = 1: PM 6.29's pseudocode adds MACH & 0xFFFF as unsigned and
+     saturates the negative side to MACH = H'00008000, MACL = 0, which disagrees with
+     its own text (a signed 48-bit range with minimum H'FFFF800000000000). The model
+     follows the text.
+  C. What a faulting data access reads and writes (undefined in HM 4.3.2): the model's
+     choice is stated above.
 """
 
 import argparse
@@ -247,16 +260,16 @@ def op_mov_imm(c, op):
     c.setr(_n(op), sx(op, 8))
 
 
-def op_movw_pc(c, op):        # VERIFY 2: PC in a delay slot
-    c.setr(_n(op), sx(c.rd(c.cur_pc + 4 + (op & 0xFF) * 2, 2), 16))
+def op_movw_pc(c, op):        # PC = c.pc_rel: instruction + 4, or target + 2 in a slot
+    c.setr(_n(op), sx(c.rd(c.pc_rel + (op & 0xFF) * 2, 2), 16))
 
 
 def op_movl_pc(c, op):
-    c.setr(_n(op), c.rd(((c.cur_pc + 4) & ~3) + (op & 0xFF) * 4, 4))
+    c.setr(_n(op), c.rd((c.pc_rel & ~3) + (op & 0xFF) * 4, 4))
 
 
 def op_mova(c, op):
-    c.setr(0, ((c.cur_pc + 4) & ~3) + (op & 0xFF) * 4)
+    c.setr(0, (c.pc_rel & ~3) + (op & 0xFF) * 4)
 
 
 def op_movl_st_disp(c, op):   # MOV.L Rm,@(disp,Rn)
@@ -480,7 +493,7 @@ def op_dmulu(c, op):
 
 
 def _mac_operands(c, op, size):
-    """Read @Rn+ then @Rm+ (Rn first), as the manual's pseudocode. VERIFY 6."""
+    """Read @Rn+ then @Rm+ (Rn first), as the manual's pseudocode."""
     n, m = _n(op), _m(op)
     a = sx(c.rd(c.r[n], size), 8 * size)
     c.setr(n, c.r[n] + size)
@@ -489,20 +502,35 @@ def _mac_operands(c, op, size):
     return a * b
 
 
+def _sh1_mach(c, value):
+    """The SH-1's MACH keeps bits 9-0 and copies bit 9 into bits 31-10 (PM 6.28, 6.31)."""
+    value &= 0x3FF
+    return value | 0xFFFFFC00 if value & 0x200 else value
+
+
 def op_mac_w(c, op):
     prod = _mac_operands(c, op, 2)
-    if c.sr & SR_S:           # VERIFY 3
+    if c.sr & SR_S:
         s = sx(c.macl, 32) + prod
         c.setctl("macl", min(max(s, -0x80000000), 0x7FFFFFFF))
-    else:                     # VERIFY 5 (SH-1 MACH width)
-        _set_mac64(c, sx((c.mach << 32) | c.macl, 64) + prod)
+        if c.sh1 and not -0x80000000 <= s <= 0x7FFFFFFF:
+            c.setctl("mach", c.mach | 1)     # VERIFY A: SH-1 only, per the pseudocode
+    else:
+        total = (sx((c.mach << 32) | c.macl, 64) + prod) & M64
+        mach = total >> 32
+        if c.sh1:
+            mach = _sh1_mach(c, mach)
+        c.setctl("mach", mach)
+        c.setctl("macl", total)
 
 
 def op_mac_l(c, op):
     prod = _mac_operands(c, op, 4)
-    s = sx((c.mach << 32) | c.macl, 64) + prod
-    if c.sr & SR_S:           # VERIFY 4
-        s = min(max(s, -(1 << 47)), (1 << 47) - 1)
+    if c.sr & SR_S:           # VERIFY B: the text's signed 48-bit saturation
+        mac = sx(((c.mach & 0xFFFF) << 32) | c.macl, 48)
+        s = min(max(mac + prod, -(1 << 47)), (1 << 47) - 1)
+    else:
+        s = sx((c.mach << 32) | c.macl, 64) + prod
     _set_mac64(c, s)
 
 
@@ -693,6 +721,8 @@ def op_sleep(c, op):
 def _ldc(name):
     def h(c, op):             # LDC/LDS Rm,<reg>
         value = c.r[_n(op)]
+        if name == "mach" and c.sh1:
+            value = _sh1_mach(c, value)
         if name == "sr":
             c.setsr(value)
         else:
@@ -704,6 +734,8 @@ def _ldc_l(name):
     def h(c, op):             # LDC.L/LDS.L @Rm+,<reg>
         m = _n(op)
         value = c.rd(c.r[m], 4)
+        if name == "mach" and c.sh1:
+            value = _sh1_mach(c, value)
         if name == "sr":
             c.setsr(value)
         else:
@@ -944,6 +976,8 @@ class SH2:
         self.cur_pc = 0
         self.next_pc = 0
         self.delayed = None
+        self.pc_rel = 0                  # PC as PC-relative addressing sees it
+        self.addr_fault = None           # first data address error of this step
         self.sleeping = False
         self.steps = 0                   # I records so far
         self.trace = []
@@ -997,13 +1031,15 @@ class SH2:
     def rd(self, addr, size):
         addr &= M32
         if addr % size:
-            raise AddressError(addr)
+            self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
+            return 0                         # VERIFY C: undefined data
         return self.mem.read(self.phys(addr), size)
 
     def wr(self, addr, size, value):
         addr &= M32
         if addr % size:
-            raise AddressError(addr)
+            self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
+            return                           # VERIFY C: no store
         p = self.phys(addr)
         self.mem.write(p, size, value)
         shift = 8 * (4 - size - (p & 3))
@@ -1027,25 +1063,28 @@ class SH2:
         saved_sr = self.sr
         self.trace.append(f"X {vector} {saved_pc:08x} {saved_sr:08x}" + (f" {tag}" if tag else ""))
         sp = self.r[15]
-        try:
-            self.wr(sp - 4, 4, saved_sr)
-            self.wr(sp - 8, 4, saved_pc)
-            self.setr(15, sp - 8)
-            self.pc = self.rd(self.vbr + 4 * vector, 4)
-        except AddressError as e:
-            raise ModelError(f"address error at {e.addr:08x} while taking exception "
-                             f"{vector}") from None
+        if sp & 3 or self.vbr & 3:
+            # HM 4.8.3: an address error while stacking; not modeled
+            raise ModelError(f"exception {vector} with R15 = {sp:08x}, VBR = {self.vbr:08x}: "
+                             f"not a multiple of 4")
+        self.wr(sp - 4, 4, saved_sr)
+        self.wr(sp - 8, 4, saved_pc)
+        self.setr(15, sp - 8)
+        self.pc = self.rd(self.vbr + 4 * vector, 4)
 
     def _emit_i(self, pc, word):
         self.trace.append(f"I {pc:08x} {word}")
         self.steps += 1
 
-    def _execute(self, pc, op):
+    def _execute(self, pc, op, pc_rel=None):
         self._emit_i(pc, f"{op:04x}")
         entry = self.table[op]
         if entry is None:
             raise CpuException(VEC_ILLEGAL, pc)
         self.cur_pc = pc
+        if pc_rel is None:
+            pc_rel = pc + 4
+        self.pc_rel = pc_rel & M32
         entry.fn(self, op)
         self.inhibit = entry.noint
 
@@ -1135,32 +1174,32 @@ class SH2:
         self.inhibit = False
         self.next_pc = (pc + 2) & M32
         self.delayed = None
+        self.addr_fault = None
         try:
             try:
                 op = self.fetch(pc)
             except AddressError:
                 self._emit_i(pc, "----")
-                raise CpuException(VEC_ADDRESS, pc) from None  # VERIFY 1
-            try:
-                self._execute(pc, op)
-            except AddressError:
-                raise CpuException(VEC_ADDRESS, pc + 2) from None  # VERIFY 1
+                raise CpuException(VEC_ADDRESS, pc) from None
+            self._execute(pc, op)
             if self.delayed is None:
                 self.pc = self.next_pc
+                if self.addr_fault is not None:
+                    raise CpuException(VEC_ADDRESS, self.pc)
                 return
+            # A delayed branch: its slot runs before any exception is taken (HM 4.6.1)
             target = self.delayed
             slot = (pc + 2) & M32
             sop = self.mem.read(self.phys(slot), 2)
             entry = self.table[sop]
             if entry is None or entry.branch:
                 self._emit_i(slot, f"{sop:04x}")
-                raise CpuException(VEC_SLOT_ILLEGAL, pc)
+                raise CpuException(VEC_SLOT_ILLEGAL, target)
             self.delayed = None
-            try:
-                self._execute(slot, sop)          # VERIFY 2: PC-relative uses slot + 4
-            except AddressError:
-                raise CpuException(VEC_ADDRESS, target) from None  # VERIFY 1
+            self._execute(slot, sop, pc_rel=target + 2)
             self.pc = target
+            if self.addr_fault is not None:
+                raise CpuException(VEC_ADDRESS, target)
         except CpuException as e:
             self.inhibit = False
             self.exception(e.vector, e.saved_pc)

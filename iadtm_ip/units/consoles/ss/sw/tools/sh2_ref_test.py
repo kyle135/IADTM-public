@@ -255,7 +255,7 @@ class Exceptions(unittest.TestCase):
         image = assemble("        bra     1f\n        bra     1f\n1:      sleep\n")
         cpu = run(image)
         self.assertEqual(cpu.r[13], 6)
-        self.assertEqual(self.pushed(cpu)[0], 0x112)          # the branch's address
+        self.assertEqual(self.pushed(cpu)[0], 0x116)          # the jump address (HM 4.5.3)
 
     def test_illegal_opcode_in_slot_is_slot_illegal(self):
         cpu = run(assemble("        bra     1f\n        .word 0xffff\n1:      sleep\n"))
@@ -277,6 +277,177 @@ class Exceptions(unittest.TestCase):
         cpu = run(assemble(body))
         self.assertEqual(cpu.r[13], 9)
         self.assertEqual(self.pushed(cpu)[0], 0x116)          # VERIFY 1: next instruction
+
+
+class ManualChecks(unittest.TestCase):
+    """Behaviour checked against the manuals (see sh2_ref.py's docstring for sources)."""
+
+    @staticmethod
+    def pushed_pc(cpu):
+        return cpu.mem.read(cpu.r[15], 4)
+
+    def test_pc_relative_in_a_delay_slot_uses_target_plus_2(self):
+        # PM 6.33/6.36: in a slot, PC = branch destination + 2. Raw opcodes, since the
+        # assembler would compute the displacement from the slot's own address.
+        body = """
+        bra     t1
+        .word   0xc700          ! mova @(0,pc),r0
+        nop
+        .align  2
+t1:     bra     t2
+        .word   0x9100          ! mov.w @(0,pc),r1
+        nop
+        .align  2
+        nop
+t2:     bra     t3
+        .word   0xd200          ! mov.l @(0,pc),r2
+        nop
+        .align  2
+t3:     sleep
+"""
+        cpu = run(assemble(body))
+        ipcs = [int(l.split()[1], 16) for l in cpu.trace if l.startswith("I")]
+        t1, t2, t3 = ipcs[2], ipcs[4], ipcs[6]          # each branch's target
+        self.assertEqual(cpu.r[0], (t1 + 2) & ~3)
+        # t2 + 2 holds the next slot's opcode, 0xd200, sign-extended by MOV.W
+        self.assertEqual(cpu.r[1], sh2_ref.sx(cpu.mem.read(t2 + 2, 2), 16) & 0xFFFFFFFF)
+        self.assertEqual(cpu.r[1], 0xFFFFD200)
+        self.assertEqual(cpu.r[2], cpu.mem.read((t3 + 2) & ~3, 4))
+
+    def test_address_error_lets_the_instruction_complete(self):
+        # HM 4.3.2: handling starts after the instruction completes; the PC pushed is
+        # the next instruction's. Faulting read = 0 (model's choice, VERIFY C).
+        body = "        mov     #2, r1\n        mov     #-1, r2\n        mov.l   @r1+, r2\n        sleep\n"
+        cpu = run(assemble(body))
+        self.assertEqual((cpu.r[13], cpu.r[1], cpu.r[2]), (9, 6, 0))
+        self.assertEqual(self.pushed_pc(cpu), 0x118)
+
+    def test_faulting_store_and_mac_second_operand(self):
+        body = """
+        mova    Ld, r0
+        mov     r0, r1          ! aligned
+        mov     r0, r2
+        add     #1, r2          ! odd: the second operand read faults
+        mov     #9, r3
+        mov.w   r3, @r2         ! faulting store first: no S record
+        sleep
+        .align  2
+Ld:     .long   0x00020003
+"""
+        cpu = run(assemble(body))
+        self.assertEqual(cpu.r[13], 9)
+        self.assertFalse([l for l in cpu.trace if l.startswith("S") and "f" != l.split()[2]])
+        body = body.replace("mov.w   r3, @r2         ! faulting store first: no S record",
+                            "mac.w   @r2+, @r1+")
+        cpu = run(assemble(body))
+        self.assertEqual(cpu.r[13], 9)
+        ld = next(int(l.split()[2], 16) for l in cpu.trace if l.startswith("R 0 "))
+        self.assertEqual((cpu.r[1], cpu.r[2]), (ld + 2, ld + 3))   # both incremented
+
+    def test_address_error_in_a_slot_waits_and_pushes_the_target(self):
+        # HM 4.6.1: no address error between a delayed branch and its slot; the slot
+        # completes and the PC pushed is the branch target
+        body = "        mov     #2, r1\n        bra     1f\n        mov.l   @r1, r2\n        nop\n1:      sleep\n"
+        cpu = run(assemble(body))
+        self.assertEqual(cpu.r[13], 9)
+        self.assertEqual(self.pushed_pc(cpu), 0x11a)
+
+    def test_sh1_mach_is_10_bits(self):
+        # PM 6.28: LDS to MACH keeps 10 bits on the SH-1, bit 9 copied upward
+        body = """
+        mov.l   La, r0
+        lds     r0, mach
+        sts     mach, r1
+        mov.l   Lb, r0
+        lds     r0, mach
+        sts     mach, r2
+        sleep
+""" + literal("La", 0x12345) + literal("Lb", 0x1FF)
+        image = assemble(body, isa="sh")
+        self.assertEqual((run(image, sh1=True).r[1], run(image, sh1=True).r[2]), (0xFFFFFF45, 0x1FF))
+        self.assertEqual((run(image).r[1], run(image).r[2]), (0x12345, 0x1FF))
+
+    def test_sh1_mac_w_is_42_bits(self):
+        # PM 6.31: S = 0 is 16 x 16 + 42 -> 42 bits on the SH-1, 64 bits on the SH-2
+        body = """
+        mov     #0x7f, r0
+        shll    r0
+        shll    r0
+        add     #3, r0          ! 0x1ff
+        lds     r0, mach
+        mov     #-1, r0
+        lds     r0, macl
+        mova    Lone, r0
+        mov     r0, r1
+        mov     r0, r2
+        mac.w   @r1+, @r2+      ! + 1 * 1
+        sts     mach, r3
+        sts     macl, r4
+        sleep
+        .align  2
+Lone:   .word   1
+"""
+        image = assemble(body, isa="sh")
+        self.assertEqual((run(image).r[3], run(image).r[4]), (0x200, 0))
+        self.assertEqual((run(image, sh1=True).r[3], run(image, sh1=True).r[4]), (0xFFFFFE00, 0))
+
+    def test_mac_w_saturation_mach_bit_0_on_sh1_only(self):
+        # PM 6.31 pseudocode: MACH |= 1 on overflow, SH-1 only (VERIFY A)
+        body = """
+        mova    Ld, r0
+        mov     r0, r1
+        mov     r0, r2
+        mov.l   Lbig, r3
+        lds     r3, macl
+        mov     #0x10, r3
+        lds     r3, mach
+        mov     #2, r3
+        ldc     r3, sr          ! S = 1
+        mac.w   @r1+, @r2+      ! 0x7ffffff0 + 0x7fff * 0x7fff overflows
+        sts     mach, r5
+        sts     macl, r6
+        sleep
+        .align  2
+Ld:     .word   0x7fff
+        .align  2
+Lbig:   .long   0x7ffffff0
+"""
+        image = assemble(body, isa="sh")
+        self.assertEqual((run(image).r[5], run(image).r[6]), (0x10, 0x7FFFFFFF))
+        self.assertEqual((run(image, sh1=True).r[5], run(image, sh1=True).r[6]), (0x11, 0x7FFFFFFF))
+
+    def test_mac_l_saturates_at_48_bits(self):
+        # PM 6.29 text: S = 1 uses the low 48 bits of MAC, range FFFF8000:00000000 to
+        # 00007FFF:FFFFFFFF (VERIFY B)
+        def mac_l(mach, macl, a, b):
+            body = f"""
+        mova    La, r0
+        mov     r0, r1
+        mova    Lb, r0
+        mov     r0, r2
+        mov.l   Lh, r3
+        lds     r3, mach
+        mov.l   Ll, r3
+        lds     r3, macl
+        mov     #2, r3
+        ldc     r3, sr
+        mac.l   @r1+, @r2+
+        sts     mach, r5
+        sts     macl, r6
+        sleep
+        .align  2
+La:     .long   {a & 0xFFFFFFFF:#x}
+Lb:     .long   {b & 0xFFFFFFFF:#x}
+Lh:     .long   {mach:#x}
+Ll:     .long   {macl:#x}
+"""
+            cpu = run(assemble(body))
+            return cpu.r[5], cpu.r[6]
+        neg15 = (0xFFFFFFFF, 0xFFFFFFF1)
+        self.assertEqual(mac_l(*neg15, -3, 5), (0xFFFFFFFF, 0xFFFFFFE2))     # -15 - 15
+        self.assertEqual(mac_l(0x00007FFF, 0xFFFFFFF0, 0x100, 1), (0x00007FFF, 0xFFFFFFFF))
+        self.assertEqual(mac_l(0, 0, -0x80000000, 0x7FFFFFFF), (0xFFFF8000, 0))
+        self.assertEqual(mac_l(0x12340000, 5, 1, 1), (0, 6))     # MACH bits 31-16 ignored
 
 
 class Sh1Switch(unittest.TestCase):
