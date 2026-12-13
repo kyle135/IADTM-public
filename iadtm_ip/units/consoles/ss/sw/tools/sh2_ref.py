@@ -158,11 +158,14 @@ SH7604 Hardware Manual, ADE-602-085C Rev. 4.0. Where the two manuals, or a manua
 text and its pseudocode, disagree, the model follows the choice marked VERIFY in the
 code; only the real chip can settle these:
   A. MAC.W with S = 1 on the SH-2: PM 6.31's text says an overflow sets MACH bit 0, its
-     pseudocode sets it only on the SH-1. The model follows the pseudocode.
+     pseudocode sets it only on the SH-1. The model follows the pseudocode. Renesas'
+     SH-1/SH-2/SH-DSP Software Manual (REJ09B0171, Rev. 5.00, 2004; SM below) keeps
+     the same text but labels those pseudocode lines "For SH-1 CPU (these 2 lines not
+     needed for SH-2 and SH-DSP CPU)" (SM 6.1.32), which supports the choice.
   B. MAC.L with S = 1: PM 6.29's pseudocode adds MACH & 0xFFFF as unsigned and
      saturates the negative side to MACH = H'00008000, MACL = 0, which disagrees with
      its own text (a signed 48-bit range with minimum H'FFFF800000000000). The model
-     follows the text.
+     follows the text. SM 6.1.31 repeats both unchanged.
   C. What a faulting data access reads and writes (undefined in HM 4.3.2): the model's
      choice is stated above.
 """

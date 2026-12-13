@@ -299,6 +299,8 @@ iadtm_fpga/altera/boards/cyclone_iv_ep4cgx150_io_board/fabrication/*.zip
 /iadtm_ip/units/cpu/hit_sh2/doc/SH-1_SH-2_Programming_Manual_3rd_Edition_1995.txt
 /iadtm_ip/units/cpu/hit_sh2/doc/SH7604_Hardware_Manual_ADE-602-085C.pdf
 /iadtm_ip/units/cpu/hit_sh2/doc/SH7604_Hardware_Manual_ADE-602-085C.txt
+/iadtm_ip/units/cpu/hit_sh2/doc/SH-1_SH-2_SH-DSP_Software_Manual_REJ09B0171_Rev5_2004.pdf
+/iadtm_ip/units/cpu/hit_sh2/doc/SH-1_SH-2_SH-DSP_Software_Manual_REJ09B0171_Rev5_2004.txt
 /iadtm_ip/units/cpu/huc_6280/doc/HuC6280 - CMOS 8-bit Microprocessor Hardware Manual.pdf
 /iadtm_ip/units/cpu/mos_6502/doc/6502UsersManual.pdf
 /iadtm_ip/units/display/vga/doc/VGA.PDF
