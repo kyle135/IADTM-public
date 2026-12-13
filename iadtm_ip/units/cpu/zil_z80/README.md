@@ -943,11 +943,8 @@ placed DEF and do not regenerate the visualization.
 All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
-Tracked in [`ISSUES.md`](../../../../ISSUES.md) as `FEAT-052`.
-
-| Item | Status |
-|------|--------|
-| None | `FEAT-052`'s items are closed (rev 1.12). |
+None are open. New gaps are tracked in [`ISSUES.md`](../../../../ISSUES.md); the last, `FEAT-052`,
+closed in rev 1.12.
 
 
 References:
