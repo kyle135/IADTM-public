@@ -35,7 +35,8 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
    FCSR.RM; held in EX like CVT.W.S, with the same Invalid and Inexact
 5. `ABS.S`, `NEG.S` and `MOV.S` in one cycle, and the conditional moves (`FP_MOVC`):
    `MOVF.S`/`MOVT.S` write when FCC[cc] = tf, `MOVZ.S`/`MOVN.S` when the forwarded
-   GPR[rt] (on `cp1_wdata`) is zero / non-zero; they never change FCSR
+   GPR[rt] (on `cp1_wdata`) is zero / non-zero; they never change FCSR. `ABS.S` and
+   `NEG.S` write Cause: V for a signalling NaN (see NaNs below), else 0
 6. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`.
    A signalling NaN operand, or any NaN in a signalling compare (cond bit 3), raises
    Invalid: Cause = V and Flags.V, or with Enable.V a trap that leaves FCC and Flags alone.
@@ -116,11 +117,15 @@ NaNs are legacy MIPS, as FIR says (Has2008 = 0): fraction bit 22 set marks a sig
 NaN. `ADD.S` to `DIV.S` and `SQRT.S` give the default NaN `0x7FBFFFFF` and V for a
 signalling NaN operand or an invalid operation (inf - inf, 0 * inf, 0/0, inf/inf, the root
 of a negative number), and pass a quiet NaN operand through unchanged with no V (fs's
-if both are quiet). The conversions to a word give V for any NaN. `MOV.S`, `NEG.S` and
-`ABS.S` copy the bits and never signal. Until 2026-12-12 the arithmetic gave `0xFFC00000`
-and V for every NaN operand, `SQRT.S` gave `0x7FC00000` and took bit 22 clear as
-signalling, and compares never raised V. `mips32_1_exception_tb` test 30 (`FPU_CMP_NAN`)
-checks the compares.
+if both are quiet). The conversions to a word give V for any NaN. `ABS.S` and `NEG.S`
+change only the sign of anything but a signalling NaN, quiet NaNs included, with no V;
+a signalling NaN gives the default NaN and V (with Enable.V a trap, FPR[fd] and Flags
+unchanged). This is the IEEE 754 rule and the R3010's (IDT 79R3081 manual, table 6.9).
+`MOV.S` copies the bits and never signals. Until 2026-12-12 the arithmetic gave
+`0xFFC00000` and V for every NaN operand, `SQRT.S` gave `0x7FC00000` and took bit 22
+clear as signalling, compares never raised V, and `ABS.S`/`NEG.S` copied a signalling
+NaN with its sign changed and left FCSR alone. `mips32_1_exception_tb` tests 30
+(`FPU_CMP_NAN`) and 31 (`FPU_SIGN_NAN`) check the compares and `ABS.S`/`NEG.S`.
 
 An S- or W-format funct this unit does not implement (CVT.D.S, RECIP, RSQRT, and every
 W-format funct but CVT.S.W) is decoded as `FP_UNIMP`: Cause is set to E only, nothing else changes, and the instruction

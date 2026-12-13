@@ -112,7 +112,8 @@
 // ── Completion Roadmap ───────────────────────────────────────────────────────
 //   1. COP1 unusable trap: assert exception when cp1_usable=0 (CP0 Status.CU1).
 //   2. [DONE] FP arithmetic pipeline: ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S.
-//   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit).
+//   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit). ABS.S and
+//      NEG.S of a signalling NaN give the default NaN and V (BUG-084).
 //   4. [DONE] LWC1/SWC1: load/store FPR via data_memory.
 //   5. [DONE] BC1T/BC1F: branch on cp1_fcc[cc] in RD-stage branch decoder.
 //   6. [DONE] IEEE 754 rounding (BUG-066): guard/round/sticky in FCSR.RM in the
@@ -308,7 +309,15 @@ module coprocessor_1
     wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || (fp_snan_a && !fcsr_en_v));
     wire r3k_sign_v    = r3k_sign_op && !r3k_dnorm && fp_snan_a && fcsr_en_v;
     wire r3k_sign_trap = r3k_sign_e || r3k_sign_v;
-    wire fp_unary_wr = fp_is_unary && ((cp1_fp_op != FP_MOVC) || fp_movc_true) && !r3k_sign_trap;
+    //   MIPS32 (R3000A = 0): ABS.S and NEG.S are arithmetic in legacy NaN mode. A
+    //   signalling NaN in fs is Invalid: Cause.V, and the default NaN 0x7FBF_FFFF and
+    //   Flags.V with Enable.V clear, or a trap with it set (FPR[fd] and Flags kept).
+    //   Anything else, quiet NaNs included, changes only the sign, with Cause cleared.
+    wire m32_sign_op   = !R3000A && cp1_fp_en && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
+    wire m32_sign_v    = m32_sign_op && fp_snan_a;
+    wire m32_sign_trap = m32_sign_v && fcsr_en_v;
+    wire fp_unary_wr = fp_is_unary && ((cp1_fp_op != FP_MOVC) || fp_movc_true) &&
+                       !r3k_sign_trap && !m32_sign_trap;
     wire fp_is_unimp = cp1_fp_en && (cp1_fp_op == FP_UNIMP);
 
     //-----------------------------------------------------------------------------------
@@ -400,8 +409,9 @@ module coprocessor_1
         .inexact        ( fp_sqrt_inexact    ));
 
     //-----------------------------------------------------------------------------------
-    // Single-cycle unary ops — MOV.S / NEG.S / ABS.S: pure bit manipulation of
-    // fpr_a_dat. (CVT.W.S / CVT.S.W are multi-cycle; see u_fp_convert above.)
+    // Single-cycle unary ops — MOV.S / NEG.S / ABS.S: bit manipulation of fpr_a_dat
+    // (a signalling NaN in ABS.S/NEG.S gives the default NaN instead: m32_sign_v).
+    // (CVT.W.S / CVT.S.W are multi-cycle; see u_fp_convert above.)
     //-----------------------------------------------------------------------------------
     wire [D-1:0] fp_mov_result = fpr_a_dat;
     wire [D-1:0] fp_neg_result = {~fpr_a_dat[31], fpr_a_dat[30:0]};
@@ -444,8 +454,8 @@ module coprocessor_1
     always_comb begin : fpr_writeback_mux
         unique case (cp1_fp_op)
             FP_SQRT  : fp_writeback = fp_sqrt_result;
-            FP_ABS   : fp_writeback = fp_abs_result;
-            FP_NEG   : fp_writeback = fp_neg_result;
+            FP_ABS   : fp_writeback = m32_sign_v ? 32'h7FBF_FFFF : fp_abs_result;
+            FP_NEG   : fp_writeback = m32_sign_v ? 32'h7FBF_FFFF : fp_neg_result;
             FP_MOV   : fp_writeback = fp_mov_result;
             FP_MOVC  : fp_writeback = fp_mov_result;
             FP_CVT_WS: fp_writeback = fp_cvt_ws_result;
@@ -649,6 +659,12 @@ module coprocessor_1
             end else if (r3k_sign_op) begin
                 // R3000A ABS.S/NEG.S: Cause = E, V (trapped) or nothing; no Flags
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= {r3k_sign_e, r3k_sign_v, 4'b0000};
+            end else if (m32_sign_op) begin
+                // MIPS32 ABS.S/NEG.S: Cause = V or nothing; unless that traps, V into Flags
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= {1'b0, m32_sign_v, 4'b0000};
+                if (!m32_sign_trap)
+                    fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
+                        fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | {m32_sign_v, 4'b0000};
             end else if (fp_is_unimp || r3k_cmp_e) begin
                 // Unimplemented operation, or an R3000A compare the R3010 leaves to
                 // software: Cause = E only (E has no Enable or Flag bit)
@@ -689,7 +705,8 @@ module coprocessor_1
     //   so each cause met the enable of the next lower exception, and it fired on the
     //   op's first EX cycle, before the multicycle flags had settled.)
     //-----------------------------------------------------------------------------------
-    assign cp1_fp_except = fp_trap || fp_is_unimp || fp_cmp_trap || r3k_cmp_e || r3k_sign_trap;
+    assign cp1_fp_except = fp_trap || fp_is_unimp || fp_cmp_trap || r3k_cmp_e || r3k_sign_trap ||
+                           m32_sign_trap;
 
     //   R3000A: the FPA interrupt line, from FCSR as it stands: Cause.E, or a Cause bit
     //   whose Enable is set. It stays up until software rewrites FCSR (CTC1) or a later

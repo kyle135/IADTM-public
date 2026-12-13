@@ -82,6 +82,11 @@
 //                Cause.V and Flags.V and clears FCC0; C.UEQ.S of a signalling NaN gives V
 //                and sets FCC0; with Enable.V it traps (FPE at its PC, Cause = V, Flags
 //                and FCC0 unchanged).
+//   FPU_SIGN_NAN: ABS.S and NEG.S with legacy MIPS NaNs. Of a quiet NaN (0xFF800001)
+//                they change only the sign, with no exception, and clear the Cause.I
+//                CTC1 left; NEG.S of a signalling NaN gives the default NaN 0x7FBFFFFF
+//                with Cause.V and Flags.V; with Enable.V, ABS.S of it traps (FPE at its
+//                PC, Cause = V, FPR[fd] and Flags unchanged).
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -514,6 +519,28 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[26] = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
+            31: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h3C10_7FC0;       // lui   s0, 0x7FC0 (a signalling NaN)
+                rom[3]  = 32'h4490_0800;       // mtc1  s0, $f1
+                rom[4]  = 32'h3C11_FF80;       // lui   s1, 0xFF80
+                rom[5]  = 32'h3631_0001;       // ori   s1, s1, 1 (a negative quiet NaN)
+                rom[6]  = 32'h4491_1000;       // mtc1  s1, $f2
+                rom[7]  = 32'h2404_1000;       // addiu a0, zero, 0x1000 (FCSR.Cause.I)
+                rom[8]  = 32'h44C4_F800;       // ctc1  a0, FCSR
+                rom[10] = 32'h4600_1105;       // abs.s $f4, $f2 (quiet NaN: sign only)
+                rom[11] = 32'h4600_1147;       // neg.s $f5, $f2 (quiet NaN: sign only)
+                rom[13] = 32'h444C_F800;       // cfc1  t4, FCSR
+                rom[14] = 32'h4600_0987;       // neg.s $f6, $f1 (signalling NaN: V)
+                rom[16] = 32'h444D_F800;       // cfc1  t5, FCSR
+                rom[17] = 32'h2404_0800;       // addiu a0, zero, 0x800 (FCSR.Enable.V)
+                rom[18] = 32'h44C4_F800;       // ctc1  a0, FCSR
+                rom[20] = 32'h4600_09C5;       // abs.s $f7, $f1 (traps)
+                rom[21] = 32'h2405_0077;       // addiu a1, zero, 0x77 (must not run)
+                rom[22] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
             29: begin
                 rom[0]  = 32'h3C08_2440;       // lui   t0, 0x2440 (CU1, FR, BEV)
                 rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
@@ -894,6 +921,21 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(u_dut.u_coprocessor_1.fcsr == 32'h0001_0800, $sformatf("cmp: FCSR = Cause.V and Enable.V; Flags and FCC0 unchanged (%08h)", u_dut.u_coprocessor_1.fcsr));
                 check(gpr(5)  == 32'h0,         $sformatf("cmp: next instruction does not run (a1 = %08h)", gpr(5)));
             end
+            31: begin
+                automatic logic [31:0] f [32];
+                foreach (f[i]) f[i] = u_dut.u_coprocessor_1.fpr[i];
+                check(f[4] == 32'h7F80_0001,    $sformatf("abs.s of a quiet NaN: sign cleared (%08h)", f[4]));
+                check(f[5] == 32'h7F80_0001,    $sformatf("neg.s of a quiet NaN: sign flipped (%08h)", f[5]));
+                check(gpr(12) == 32'h0,         $sformatf("abs/neg.s of a quiet NaN: no V, Cause.I cleared (%08h)", gpr(12)));
+                check(f[6] == 32'h7FBF_FFFF,    $sformatf("neg.s of a signalling NaN: the default NaN (%08h)", f[6]));
+                check(gpr(13) == 32'h0001_0040, $sformatf("neg.s of a signalling NaN: Cause.V, Flags.V (%08h)", gpr(13)));
+                check(exc_count == 1,           $sformatf("sign: one exception taken (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd15,    $sformatf("sign: ExcCode = FPE (%0d)", gpr(11)[6:2]));
+                check(gpr(9)  == 32'hBFC0_0050, $sformatf("sign: EPC = the trapping ABS.S (%08h)", gpr(9)));
+                check(f[7] == 32'h0,            $sformatf("sign: the trapping ABS.S leaves $f7 (%08h)", f[7]));
+                check(u_dut.u_coprocessor_1.fcsr == 32'h0001_0800, $sformatf("sign: FCSR = Cause.V and Enable.V; Flags unchanged (%08h)", u_dut.u_coprocessor_1.fcsr));
+                check(gpr(5)  == 32'h0,         $sformatf("sign: next instruction does not run (a1 = %08h)", gpr(5)));
+            end
             29: begin
                 check(exc_count == 0,           $sformatf("no FPU: no exception (%0d)", exc_count));
                 check(gpr(18) == 32'h2040_0000, $sformatf("no FPU: Status.FR stays 0 (%08h)", gpr(18)));
@@ -921,7 +963,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 31;
+    localparam int N = 32;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -957,6 +999,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(28)) u_env_fpu_ops     (done[28], pass[28], fail[28]);
     mips32_1_exception_env #(.TEST(29)) u_env_no_fpu_fr   (done[29], pass[29], fail[29]);
     mips32_1_exception_env #(.TEST(30)) u_env_fpu_cmp_nan (done[30], pass[30], fail[30]);
+    mips32_1_exception_env #(.TEST(31)) u_env_fpu_sign_nan (done[31], pass[31], fail[31]);
 
     initial begin
         wait (&done);
