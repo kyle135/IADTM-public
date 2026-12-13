@@ -5,7 +5,7 @@
 
 ## Overview
 
-The **divide** module implements IEEE 754 single-precision floating-point
+The **divide** module implements IEEE 754 floating-point (binary32 at `D = 32`, binary64 at `D = 64`)
 division using a 28-step restoring division of the significands.
 It computes `result = a / b` and raises `div_by_zero` when dividing a
 finite nonzero value by zero.
@@ -14,16 +14,16 @@ finite nonzero value by zero.
 
 | Parameter | Type | Default | Description                    |
 |-----------|------|---------|--------------------------------|
-| `D`       | int  | 32      | Operand width in bits (SP = 32)|
+| `D`       | int  | 32      | 32 (binary32) or 64 (binary64) |
 
 ## Ports
 
 | Port          | Direction | Width | Description                        |
 |---------------|-----------|-------|------------------------------------|
 | `rm`          | Input     | 2     | Rounding mode (FCSR.RM): 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf |
-| `a`           | Input     | `D`   | Dividend (IEEE 754 SP)             |
-| `b`           | Input     | `D`   | Divisor  (IEEE 754 SP)             |
-| `result`      | Output    | `D`   | IEEE 754 SP quotient               |
+| `a`           | Input     | `D`   | Dividend (IEEE 754, D bits)        |
+| `b`           | Input     | `D`   | Divisor  (IEEE 754, D bits)        |
+| `result`      | Output    | `D`   | IEEE 754 quotient                  |
 | `overflow`    | Output    | 1     | Result exceeds max finite value    |
 | `underflow`   | Output    | 1     | Result magnitude too small         |
 | `invalid`     | Output    | 1     | Signalling NaN input, Inf/Inf, or 0/0 |
@@ -53,7 +53,7 @@ still holds every FP op for `FPU_LATENCY` cycles, so the timing constraints are
 unchanged.
 
 `fp_round`, the rounding stage, is the same function in the add/subtract, multiply
-and divide units (keep the three in step): it rounds a 27-bit significand (24 bits,
+and divide units, and `coprocessor_1`'s `fp_convert_d` a binary32 copy (keep the four in step): it rounds a 27-bit significand (24 bits,
 guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal when
 the exponent is below 1, and on overflow gives inf, or the largest finite value when
 the mode rounds toward zero for that sign. `overflow`: the result rounded with
@@ -61,9 +61,11 @@ unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^
 and inexact. `inexact`: the delivered result differs from the exact one (overflow
 included; special results are exact).
 
-NaNs follow legacy MIPS, as the FPU's FIR says (Has2008 = 0): fraction bit 22 set marks a
+The figures above are for `D = 32`; at `D = 64` the operands normalise to bit 52, the recurrence takes 57 steps on a 54-bit remainder and the bias is 1023.
+
+NaNs follow legacy MIPS, as the FPU's FIR says (Has2008 = 0): the fraction's top bit (22, or 51 at `D = 64`) set marks a
 signalling NaN, clear a quiet one. A signalling NaN operand or an invalid operation gives
-the default NaN `0x7FBFFFFF` and `invalid`; a quiet NaN operand passes through unchanged
+the default NaN `0x7FBFFFFF` (`0x7FF7FFFFFFFFFFFF` at `D = 64`) and `invalid`; a quiet NaN operand passes through unchanged
 and raises nothing (`a`'s if both are quiet).
 
 `hvl/floating_point_divide_tb.sv` runs 8 directed cases and 2,000 reference vectors

@@ -6,7 +6,7 @@
 // IP Name:      floating_point_arithmetic
 // Unit Name:    floating_point
 // Modeling:     Structural
-// Description:  Top-level integration module for IEEE 754 single-precision floating-
+// Description:  Top-level integration module for IEEE 754 binary32 or binary64 (D = 32 or 64) floating-
 //               point arithmetic.  All four functional units (add/subtract, multiply,
 //               divide, compare) operate on the shared operand pair (a, b) in
 //               parallel.  The 3-bit `op` selector muxes one arithmetic result to
@@ -82,21 +82,21 @@
 //                 are exact. Always 0 for FP_CMP.
 //
 // ── Parameters ───────────────────────────────────────────────────────────────────────
-//   D — Operand and result width in bits.  Must equal 32 for IEEE 754 SP.
+//   D — Operand and result width in bits.  32 for binary32, 64 for binary64.
 //---------------------------------------------------------------------------------------
 `default_nettype wire
 module floating_point
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//---------------------------------------------
-    parameter int D = 32                // Operand width in bits (IEEE 754 SP = 32)
+    parameter int D = 32                // Operand width in bits (32: binary32, 64: binary64)
 )  (//----------------------------------//---------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//---------------------------------------------
     input  wire [2:0]   op,             // Operation selector (FP_ADD/SUB/MUL/DIV/CMP)
     input  wire [1:0]   rm,             // Rounding mode (FCSR.RM): 0 RN, 1 RZ, 2 RP, 3 RM
-    input  wire [D-1:0] a,              // Operand A (IEEE 754 SP)
-    input  wire [D-1:0] b,              // Operand B (IEEE 754 SP)
+    input  wire [D-1:0] a,              // Operand A (IEEE 754)
+    input  wire [D-1:0] b,              // Operand B (IEEE 754)
     //----------------------------------//---------------------------------------------
     // Arithmetic Output                // Descriptions
     //----------------------------------//---------------------------------------------
@@ -193,19 +193,19 @@ module floating_point
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( D                 )) // Operand width in bits (IEEE 754 SP)
+        .D              ( D                 )) // Operand width in bits (IEEE 754)
     u_floating_point_add_subtract              //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
         .subtract       ( op[0]             ), // [I][1]   0=add, 1=subtract (op LSB)
         .rm             ( rm                ), // [I][2]   Rounding mode
-        .a              ( a                 ), // [I][D]   Operand A (IEEE 754 SP)
-        .b              ( b                 ), // [I][D]   Operand B (IEEE 754 SP)
+        .a              ( a                 ), // [I][D]   Operand A (IEEE 754)
+        .b              ( b                 ), // [I][D]   Operand B (IEEE 754)
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .result         ( add_sub_result    ), // [O][D]   IEEE 754 SP result
+        .result         ( add_sub_result    ), // [O][D]   IEEE 754 result
         .overflow       ( add_sub_overflow  ), // [O][1]   Overflow exception
         .underflow      ( add_sub_underflow ), // [O][1]   Underflow exception
         .invalid        ( add_sub_invalid   ), // [O][1]   Invalid / NaN exception
@@ -218,18 +218,18 @@ module floating_point
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( D                 )) // Operand width in bits (IEEE 754 SP)
+        .D              ( D                 )) // Operand width in bits (IEEE 754)
     u_floating_point_multiply                  //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
         .rm             ( rm                ), // [I][2]   Rounding mode
-        .a              ( a                 ), // [I][D]   Multiplicand A (IEEE 754 SP)
-        .b              ( b                 ), // [I][D]   Multiplier   B (IEEE 754 SP)
+        .a              ( a                 ), // [I][D]   Multiplicand A (IEEE 754)
+        .b              ( b                 ), // [I][D]   Multiplier   B (IEEE 754)
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .result         ( mul_result        ), // [O][D]   IEEE 754 SP product
+        .result         ( mul_result        ), // [O][D]   IEEE 754 product
         .overflow       ( mul_overflow      ), // [O][1]   Overflow exception
         .underflow      ( mul_underflow     ), // [O][1]   Underflow exception
         .invalid        ( mul_invalid       ), // [O][1]   Invalid / NaN exception
@@ -242,18 +242,18 @@ module floating_point
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( D                 )) // Operand width in bits (IEEE 754 SP)
+        .D              ( D                 )) // Operand width in bits (IEEE 754)
     u_floating_point_divide                    //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
         .rm             ( rm                ), // [I][2]   Rounding mode
-        .a              ( a                 ), // [I][D]   Dividend  (IEEE 754 SP)
-        .b              ( b                 ), // [I][D]   Divisor   (IEEE 754 SP)
+        .a              ( a                 ), // [I][D]   Dividend  (IEEE 754)
+        .b              ( b                 ), // [I][D]   Divisor   (IEEE 754)
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .result         ( div_result        ), // [O][D]   IEEE 754 SP quotient
+        .result         ( div_result        ), // [O][D]   IEEE 754 quotient
         .overflow       ( div_overflow      ), // [O][1]   Overflow exception
         .underflow      ( div_underflow     ), // [O][1]   Underflow exception
         .invalid        ( div_invalid       ), // [O][1]   Invalid / NaN exception
@@ -269,13 +269,13 @@ module floating_point
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( D                 )) // Operand width in bits (IEEE 754 SP)
+        .D              ( D                 )) // Operand width in bits (IEEE 754)
     u_floating_point_compare                   //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .a              ( a                 ), // [I][D]   Operand A (IEEE 754 SP)
-        .b              ( b                 ), // [I][D]   Operand B (IEEE 754 SP)
+        .a              ( a                 ), // [I][D]   Operand A (IEEE 754)
+        .b              ( b                 ), // [I][D]   Operand B (IEEE 754)
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------

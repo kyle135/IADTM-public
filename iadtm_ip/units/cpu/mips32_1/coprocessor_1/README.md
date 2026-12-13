@@ -14,7 +14,8 @@ CP1 is the floating-point coprocessor subsystem in MIPS32. In a full implementat
 
 In this project CP1 holds the FPR file and FCSR and executes the single-precision
 (`.S`) arithmetic, compare, conversion and move instructions, rounded per IEEE 754.
-Double precision is not implemented yet (section 10).
+In the R3000A mode it also executes the R3010's double-precision (`.D`) operations on
+even/odd FPR pairs (section 2, item 9); the MIPS32 mode has no `.D` formats yet (section 10).
 
 ## 2. Current RTL Status
 
@@ -58,9 +59,26 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
    FPR[fd] when they trap; MOV.S changes nothing. A compare the R3010 leaves to software
    (`r3k_cmp_e`) writes Cause = E and keeps C. `cp1_fpa_int` is the FPA's interrupt line,
    Cause.E or an enabled Cause bit, which the core puts on Int(3) = Cause.IP5. The core
-   decodes only the R3010's encodings (MIPS II forms, D format, odd FPRs, MFHC1/MTHC1 and
-   BC1 with rt >= 2 reach CP1 as `FP_UNIMP`). Checked by the PS1's `fpa` program on
-   `make cpu_trace_fpa`, against `consoles/ps1/sw/tools/r3010_ref.py`
+   decodes only the R3010's encodings (MIPS II forms, MFHC1/MTHC1, BC1 with rt >= 2, and
+   any functions the R3010 lacks, SQRT included, reach CP1 as `FP_UNIMP`). Checked by the PS1's `fpa`
+   program on `make cpu_trace_fpa`, against `consoles/ps1/sw/tools/r3010_ref.py`.
+
+   **Double precision** (2026-12-12): ADD, SUB, MUL, DIV, ABS, MOV, NEG, C.cond and
+   CVT.W.D in D format, plus CVT.S.D, CVT.D.S and CVT.D.W. A double is the pair FPR[n]
+   (low word) and FPR[n | 1] (high word: sign, exponent and the fraction's top 20 bits);
+   an odd register number in a D operand or result is not an R3010 encoding and traps E.
+   The decoder passes `cp1_fp_fmt_d` (the operands are doubles) and `cp1_fp_res_d` (the
+   result is one). CP1 reads `{FPR[fs | 1], FPR[fs]}` and writes FPR[fd] and FPR[fd | 1]
+   in the same cycle. The arithmetic is a second `floating_point`, built at `D = 64`
+   (binary64), and `fp_convert_d` does the four cross-format conversions; both exist only
+   when `R3000A = 1`, so the MIPS32 build is unchanged. The E rules are those of the
+   single ops. For the conversions: CVT.D.S and CVT.D.W are exact, CVT.S.D rounds in
+   FCSR.RM and can overflow or produce a tiny single (E), and a quiet NaN operand to
+   CVT.S.D or CVT.D.S is E, since the R3010 converts no NaN between formats. Doubles move
+   to and from memory as two LWC1/SWC1 words, because the R3010 is MIPS I and has no
+   LDC1/SDC1. Checked by the PS1's `fpa_double` program, against the same reference
+   model; the binary64 units are checked against the host's double arithmetic by
+   `make host_check` in `math/floating_point`.
 
 LWC1/SWC1 go through `data_memory`.
 
@@ -172,7 +190,7 @@ an enabled Invalid traps after the latency with Flags and FPR[fd] unchanged.
 2. guard/round/sticky rounding under FCSR.RM and denormals (done, `BUG-066`): ADD/SUB/
    MUL/DIV in `floating_point`, SQRT.S in `fp_sqrt`, CVT.S.W and CVT.W.S in `fp_convert`
 3. the E (unimplemented) and I (inexact) Cause bits (done, `BUG-066`)
-4. double precision (`.D` formats on even/odd FPR pairs)
+4. double precision (`.D` formats on even/odd FPR pairs): done in the R3000A mode
 
 ## 6. CP1-CP0 Interaction Model
 
@@ -285,7 +303,8 @@ This keeps verification modular and easier to debug.
 
 ## 10. Known Gaps
 
-1. no double precision: no `.D` formats and no LDC1/SDC1; FIR.D reads 0
+1. no double precision in the MIPS32 mode: no `.D` formats and no LDC1/SDC1; FIR.D reads
+   0 (the R3000A mode has the R3010's `.D` operations, section 2, item 9)
 2. the unimplemented S-format operations (RECIP, RSQRT, CVT.D.S) trap with Cause.E for
    software emulation
 3. no FP unit bench drives `coprocessor_1`'s FP path directly (section 9.3)
@@ -294,12 +313,13 @@ This keeps verification modular and easier to debug.
 
 1. A unit bench for the FP path with vectors from `tools/fp_unary_model.py` and
    `math/floating_point/tools/fp_model.py`
-2. Double-precision register pair policy and `.D` operations, with tests
+2. Double-precision register pair policy and `.D` operations, with tests. **Done
+   2026-12-12 in the R3000A mode** (strict even/odd pairs, section 2, item 9); the
+   MIPS32 mode's `.D`, LDC1/SDC1 and the FR = 1 register model remain
 3. Keep CP1 through the 4KEc map: an extension of the 4KEc baseline, and the R3010 FPA's
    coprocessor 1 in the R3000A mode, where MFC1/CFC1 get a load delay slot and the MIPS32-only
    forms are turned off ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.5, §3.6).
-   **Done 2026-12-12 for single precision** (section 2, item 9); the R3010's double
-   precision waits on item 2
+   **Done 2026-12-12**, single and double precision (section 2, item 9)
 
 ## 12. Mental Model
 
@@ -309,6 +329,6 @@ CP1 is not just a storage block; it is a three-layer subsystem:
 2. arithmetic layer (FPU datapath)
 3. architecture layer (instruction semantics, traps, exception contract)
 
-The state and architecture layers are in place; the arithmetic layer is IEEE 754
-single precision with all four rounding modes and needs double precision (sections 10
-and 11).
+The state and architecture layers are in place; the arithmetic layer is IEEE 754 with
+all four rounding modes, single precision in both modes and double precision in the
+R3000A mode (sections 10 and 11).

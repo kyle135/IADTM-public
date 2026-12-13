@@ -6,7 +6,7 @@
 // IP Name:      floating_point_arithmetic
 // Unit Name:    floating_point_compare
 // Modeling:     Structural
-// Description:  IEEE 754 single-precision floating-point ordered comparator.
+// Description:  IEEE 754 binary32 or binary64 (D = 32 or 64) floating-point ordered comparator.
 //               Delegates 31-bit magnitude comparison to fixed_point_compare;
 //               this module owns sign handling, ±0 equality, and NaN classification.
 //
@@ -43,19 +43,19 @@
 //                         gt     eq     lt     unordered
 //
 // Parameters:
-//   D — Operand width in bits (must be 32 for IEEE 754 SP).
+//   D — Operand width in bits (32 for binary32, 64 for binary64).
 //---------------------------------------------------------------------------------------
 `default_nettype wire
 module floating_point_compare
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//---------------------------------------------
-    parameter int D = 32                // Operand width in bits (IEEE 754 SP = 32)
+    parameter int D = 32                // Operand width in bits (32: binary32, 64: binary64)
 )  (//----------------------------------//---------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//---------------------------------------------
-    input  wire [D-1:0]  a,             // Operand A (IEEE 754 SP)
-    input  wire [D-1:0]  b,             // Operand B (IEEE 754 SP)
+    input  wire [D-1:0]  a,             // Operand A (IEEE 754)
+    input  wire [D-1:0]  b,             // Operand B (IEEE 754)
     //----------------------------------//---------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//---------------------------------------------
@@ -68,31 +68,31 @@ module floating_point_compare
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
-    localparam int EXP_W = 8;           // Exponent field width
-    localparam int MAN_W = 23;          // Mantissa fraction field width
+    localparam int EXP_W = (D == 64) ? 11 : 8; // Exponent field width (binary64 / binary32)
+    localparam int MAN_W = D - 1 - EXP_W;      // Mantissa fraction field width
 
     //-----------------------------------------------------------------------------------
     // Field Extraction
     //-----------------------------------------------------------------------------------
-    wire              sign_a = a[31];
-    wire              sign_b = b[31];
-    wire [EXP_W-1:0]  exp_a  = a[30:23];
-    wire [EXP_W-1:0]  exp_b  = b[30:23];
-    wire [MAN_W-1:0]  man_a  = a[22:0];
-    wire [MAN_W-1:0]  man_b  = b[22:0];
+    wire              sign_a = a[D-1];
+    wire              sign_b = b[D-1];
+    wire [EXP_W-1:0]  exp_a  = a[D-2:MAN_W];
+    wire [EXP_W-1:0]  exp_b  = b[D-2:MAN_W];
+    wire [MAN_W-1:0]  man_a  = a[MAN_W-1:0];
+    wire [MAN_W-1:0]  man_b  = b[MAN_W-1:0];
 
     //-----------------------------------------------------------------------------------
     // Special-Case Detection
     //-----------------------------------------------------------------------------------
-    wire nan_a_w     = (exp_a == 8'hFF) && (man_a != 23'h0);
-    wire nan_b_w     = (exp_b == 8'hFF) && (man_b != 23'h0);
+    wire nan_a_w     = (exp_a == '1) && (man_a != '0);
+    wire nan_b_w     = (exp_b == '1) && (man_b != '0);
     wire unordered_w = nan_a_w | nan_b_w;
-    wire both_zero   = (a[30:0] == 31'h0) && (b[30:0] == 31'h0);
+    wire both_zero   = (a[D-2:0] == '0) && (b[D-2:0] == '0);
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — fixed_point_compare (unsigned magnitude comparison)
     //
-    //   IEEE 754 SP encoding preserves magnitude order when the sign bit is excluded.
+    //   IEEE 754 encoding preserves magnitude order when the sign bit is excluded.
     //-----------------------------------------------------------------------------------
     wire mag_gt, mag_eq, mag_lt;
 
@@ -100,13 +100,13 @@ module floating_point_compare
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( 31                )) // Magnitude field width (bits [30:0])
+        .D              ( D-1               )) // Magnitude field width (bits [D-2:0])
     u_mag_cmp                                  //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .a              ( a[30:0]           ), // [I][31]  Magnitude of operand A
-        .b              ( b[30:0]           ), // [I][31]  Magnitude of operand B
+        .a              ( a[D-2:0]          ), // [I][D-1] Magnitude of operand A
+        .b              ( b[D-2:0]          ), // [I][D-1] Magnitude of operand B
         .signed_unsigned( 1'b0              ), // [I][1]   Unsigned comparison
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions

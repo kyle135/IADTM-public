@@ -25,4 +25,16 @@ xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
 
 
-.PHONY: clean verilator_all xilinx_all questa_all
+# host_check: every sub-unit at D = 32 and D = 64 against the host's IEEE 754 arithmetic
+# in all four rounding modes (tools/host_check/fp_host_check.cpp), HOST_CHECK_N operand pairs.
+HOST_CHECK_N   ?= 1000000
+HOST_CHECK_DIR := obj_dir_host_check
+host_check:
+	$(VERILATOR) --cc --exe --build -O2 -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style \
+		--top-module fp_host_check_top --Mdir $(HOST_CHECK_DIR) -CFLAGS "-O2 -frounding-math" \
+		$(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES) \
+		$(THIS_MAKEFILE_DIRECTORY)tools/host_check/fp_host_check_top.sv \
+		$(abspath $(THIS_MAKEFILE_DIRECTORY)tools/host_check/fp_host_check.cpp) -o fp_host_check
+	./$(HOST_CHECK_DIR)/fp_host_check $(HOST_CHECK_N)
+
+.PHONY: clean verilator_all xilinx_all questa_all host_check

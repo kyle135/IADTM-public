@@ -354,13 +354,29 @@ BadVAddr, SR and a count:
   compares with BC1T/BC1F, and untrapped Z, O and I. With SR.IEc clear, 21 encodings
   and operands raise Unimplemented (Cause.E with IP5 pending and the destination
   unchanged): a denormal operand, tiny results (exact, rounding to a denormal and
-  rounding to zero), invalid operations with Enable.V clear, SQRT.S, ADD.D, odd FPRs,
+  rounding to zero), invalid operations with Enable.V clear, SQRT.S, ROUND.W.S, odd FPRs,
   MFHC1 and BC1 with rt = 2. With SR.IEc and IM5 set the FPA's interrupt is taken at
   the operation (ExcCode 0, EPC the operation or its branch); enabled V, Z, O and I
   trap the same way; a CTC1 or an operation that raised the interrupt while it was
   masked is taken later. In the bench's interrupt replay, an interrupt whose EPC is the
   FPA operation itself counts as that operation's trap. Ten RTL mutations (the FCSR
   mask, FCR0, each E rule, the IP5 wiring, the trap gate) each fail it.
+- `fpa_double` (2026-12-12; `make cpu_trace_fpa` only): the R3010's double precision,
+  on the same bench and model. A double is an even/odd pair, the low word in the even
+  register; the expected values come from the host's binary64. It checks the pair
+  layout, ADD/SUB/MUL/DIV/ABS/NEG/MOV.D (MOV.D copies even a denormal and leaves FCSR
+  alone), untrapped Z and O, a quiet NaN passed through, C.cond.D with BC1T/BC1F,
+  CVT.S.D on exact ties in all four modes and on overflow, CVT.D.S, CVT.D.W and CVT.W.D
+  in all four modes. With SR.IEc clear, 15 cases raise Unimplemented with both words of
+  the destination unchanged: a denormal in fs, in ft of a compare and as CVT.S.D's
+  source (its low word alone is +0, so treating the pair as a single would miss it), a
+  product rounding to zero, an exact tiny difference, a signalling NaN and 0/0 with
+  Enable.V clear, SQRT.D, CVT.S.D of a quiet NaN and to a tiny single, CVT.W.D of 2^31,
+  C.LT.D of a quiet NaN, an odd source, an odd destination and CVT.D.D. With SR.IEc and
+  IM5 set, enabled Z, I, V and O trap at the operation. Thirteen RTL mutations (no high
+  word written, the pair read wrongly, each double E rule, CVT.S.D overflow, the
+  compare's format select, ABS.D, the CVT.S.D/CVT.D.S and result-format decode) each
+  fail it.
 - `irq_controller`: `I_MASK` keeps bits 0-10; an `I_STAT` bit is set by a rising
   source edge, holds when the source falls, is not set again by a source that stays
   high, and clears on a written 0; byte and halfword writes leave the other lanes; a

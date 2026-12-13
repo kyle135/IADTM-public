@@ -5,53 +5,53 @@
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:      floating_point_arithmetic
 // Unit Name:    floating_point_divide
-// Modeling:     Combinational (28-step restoring significand divide)
-// Description:  IEEE 754 single-precision floating-point divider, correctly rounded in
+// Modeling:     Combinational ((P + 4)-step restoring significand divide)
+// Description:  IEEE 754 binary32 or binary64 (D = 32 or 64) floating-point divider, correctly rounded in
 //               the four IEEE rounding modes (BUG-066).
 //
 //               Algorithm:
 //                 1. Extract sign, exponent and significand; a denormal has no implicit
 //                    1 and exponent 1. Classify NaN, inf and zero.
-//                 2. Normalise both significands so their leading 1 is at bit 23,
+//                 2. Normalise both significands so their leading 1 is at bit P - 1 (P = 24 or 53),
 //                    lowering the exponents by the shift (denormal operands).
-//                 3. Divide {sig_a, 27 zero bits} by sig_b: a 28-step restoring
-//                    recurrence on a 25-bit partial remainder (a 52-bit fixed_point_divide
+//                 3. Divide {sig_a, P + 3 zero bits} by sig_b: a (P + 4)-step restoring
+//                    recurrence on a (P + 1)-bit partial remainder (a 52-bit fixed_point_divide
 //                    before 2026-12-01, 3.7x the logic). The quotient lies in
-//                    (2^26, 2^28) and the remainder is the sticky.
+//                    (2^(P+2), 2^(P+4)) and the remainder is the sticky.
 //                 4. A quotient of 2^27 or more drops its LSB into the sticky bit;
 //                    otherwise the exponent is one lower. Biased exponent:
-//                    (exp_a - shift_a) - (exp_b - shift_b) + 127, any value.
-//                 5. fp_round: round to 24 bits in mode rm, with denormal results,
+//                    (exp_a - shift_a) - (exp_b - shift_b) + bias (127 or 1023), any value.
+//                 5. fp_round: round to P bits in mode rm, with denormal results,
 //                    overflow to inf or the largest finite value, and the flags.
 //
 //               Exceptions: invalid for a signalling NaN operand, 0/0 or inf/inf;
 //               div_by_zero for a finite non-zero dividend over zero (the result is
 //               inf); overflow, underflow and inexact from fp_round.
-//               NaNs follow legacy MIPS (FIR.Has2008 = 0): fraction bit 22 set marks a
+//               NaNs follow legacy MIPS (FIR.Has2008 = 0): the fraction's top bit (22, or 51 for binary64) set marks a
 //               signalling NaN, clear a quiet one. A signalling NaN operand or an
-//               invalid operation (0/0, inf/inf) gives the default NaN 0x7FBFFFFF and invalid; a
+//               invalid operation (0/0, inf/inf) gives the default NaN (0x7FBFFFFF; 0x7FF7FFFFFFFFFFFF for binary64) and invalid; a
 //               quiet NaN operand passes through unchanged and raises nothing (a's if
 //               both are quiet).
 //
 // Parameters:
-//   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
+//   D — Operand and result width in bits (32 for binary32, 64 for binary64).
 //---------------------------------------------------------------------------------------
 `default_nettype wire
 module floating_point_divide
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//---------------------------------------------
-    parameter int D = 32                // Operand width in bits (IEEE 754 SP = 32)
+    parameter int D = 32                // Operand width in bits (32: binary32, 64: binary64)
 )  (//----------------------------------//---------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//---------------------------------------------
     input  wire [1:0]    rm,            // Rounding mode (FCSR.RM): 0 RN, 1 RZ, 2 RP, 3 RM
-    input  wire [D-1:0]  a,             // Dividend  (IEEE 754 SP)
-    input  wire [D-1:0]  b,             // Divisor   (IEEE 754 SP)
+    input  wire [D-1:0]  a,             // Dividend  (IEEE 754)
+    input  wire [D-1:0]  b,             // Divisor   (IEEE 754)
     //----------------------------------//---------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//---------------------------------------------
-    output wire [D-1:0]  result,        // IEEE 754 SP quotient
+    output wire [D-1:0]  result,        // IEEE 754 quotient
     output wire          overflow,      // Overflow exception flag
     output wire          underflow,     // Underflow exception flag
     output wire          invalid,       // Invalid / NaN exception flag
@@ -60,54 +60,67 @@ module floating_point_divide
 );
 
     //-----------------------------------------------------------------------------------
+    // Format (D = 32: binary32, D = 64: binary64)
+    //-----------------------------------------------------------------------------------
+    localparam int EW    = (D == 64) ? 11 : 8;          // exponent field width
+    localparam int MW    = D - 1 - EW;                  // fraction field width
+    localparam int P     = MW + 1;                      // significand bits
+    localparam int BIAS  = (1 << (EW - 1)) - 1;         // exponent bias
+    localparam int EMAX  = (1 << EW) - 1;               // all-ones exponent (inf, NaN)
+    localparam int XW    = EW + 5;                      // signed working exponent width
+    localparam int RW    = P + 3;                       // significand, guard, round
+    localparam int SW    = $clog2(RW);                  // shift-amount width
+    localparam logic [D-1:0] DEFAULT_NAN = {1'b0, {EW{1'b1}}, 1'b0, {(MW-1){1'b1}}};
+
+    //-----------------------------------------------------------------------------------
     // fp_round — rounding stage (BUG-066). The same function is in
     // floating_point_add_subtract, floating_point_multiply and floating_point_divide:
     // keep the three in step.
     //
-    //   mant  : 27 bits with the leading 1 at bit 26: 24 significant bits, guard, round
+    //   mant  : RW bits with the leading 1 at the top: P significant bits, guard, round
     //   sticky: OR of every bit below mant
-    //   e     : biased exponent of mant[26], any value (below 1 gives a denormal)
+    //   e     : biased exponent of mant's top bit, any value (below 1 gives a denormal)
     //   rm    : FCSR.RM: 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf
     //
-    //   Returns {inexact, underflow, overflow, result[31:0]}. Overflow: the result rounded
-    //   with unbounded exponent is 2^128 or more; it becomes inf, or the largest finite
-    //   value when the mode rounds toward zero for that sign. Underflow: tiny before
-    //   rounding (e < 1) and inexact.
+    //   Returns {inexact, underflow, overflow, result[D-1:0]}. Overflow: the result
+    //   rounded with unbounded exponent is 2^(BIAS+1) or more; it becomes inf, or the
+    //   largest finite value when the mode rounds toward zero for that sign. Underflow:
+    //   tiny before rounding (e < 1) and inexact.
     //-----------------------------------------------------------------------------------
-    function automatic logic [34:0] fp_round(
-        input logic               sign,
-        input logic signed [10:0] e,
-        input logic        [26:0] mant,
-        input logic               sticky,
-        input logic        [1:0]  rm
+    function automatic logic [D+2:0] fp_round(
+        input logic                 sign,
+        input logic signed [XW-1:0] e,
+        input logic        [RW-1:0] mant,
+        input logic                 sticky,
+        input logic        [1:0]    rm
     );
-        logic        [26:0] m;
-        logic               st;
-        logic        [7:0]  exp_field;
-        logic signed [10:0] sh;
-        logic               g;
-        logic               rs;
-        logic               inexact;
-        logic               inc;
-        logic        [31:0] packed_r;
-        logic               ovf;
-        logic               to_inf;
-        logic        [31:0] res;
+        logic        [RW-1:0] m;
+        logic                 st;
+        logic        [EW-1:0] exp_field;
+        logic signed [XW-1:0] sh;
+        logic                 g;
+        logic                 rs;
+        logic                 inexact;
+        logic                 inc;
+        logic        [D-1:0]  packed_r;
+        logic                 ovf;
+        logic                 to_inf;
+        logic        [D-1:0]  res;
         m  = mant;
         st = sticky;
-        if (e < 11'sd1) begin
+        if (e < XW'(1)) begin
             // Denormal: shift right by 1 - e, into the sticky bit
-            sh = 11'sd1 - e;
-            if (sh >= 11'sd27) begin
+            sh = XW'(1) - e;
+            if (sh >= XW'(RW)) begin
                 st = st | (|m);
                 m  = '0;
             end else begin
-                st = st | (|(m & ~(27'h7FF_FFFF << sh[4:0])));
-                m  = m >> sh[4:0];
+                st = st | (|(m & ~({RW{1'b1}} << sh[SW-1:0])));
+                m  = m >> sh[SW-1:0];
             end
-            exp_field = 8'd0;
+            exp_field = '0;
         end else begin
-            exp_field = (e > 11'sd254) ? 8'd255 : e[7:0];
+            exp_field = (e > XW'(EMAX - 1)) ? EW'(EMAX) : e[EW-1:0];
         end
         g       = m[2];
         rs      = m[1] | m[0] | st;
@@ -119,37 +132,39 @@ module floating_point_divide
             default: inc =  sign & inexact;           // toward -inf
         endcase
         // {exponent, fraction} + increment: a carry out of the fraction bumps the
-        // exponent, and a denormal that rounds up to 2^-126 becomes exponent 1
-        packed_r = {1'b0, exp_field, m[25:3]} + 32'(inc);
-        ovf      = (e > 11'sd254) || (packed_r[30:23] == 8'hFF);
+        // exponent, and a denormal that rounds up to the smallest normal becomes
+        // exponent 1
+        packed_r = {1'b0, exp_field, m[RW-2:3]} + D'(inc);
+        ovf      = (e > XW'(EMAX - 1)) || (packed_r[D-2:MW] == {EW{1'b1}});
         to_inf   = (rm == 2'd0) || ((rm == 2'd2) && !sign) || ((rm == 2'd3) && sign);
         if (ovf)
-            res = to_inf ? {sign, 8'hFF, 23'h0} : {sign, 8'hFE, 23'h7F_FFFF};
+            res = to_inf ? {sign, {EW{1'b1}}, {MW{1'b0}}}
+                         : {sign, {(EW-1){1'b1}}, 1'b0, {MW{1'b1}}};
         else
-            res = {sign, packed_r[30:0]};
-        return {inexact | ovf, (e < 11'sd1) & inexact, ovf, res};
+            res = {sign, packed_r[D-2:0]};
+        return {inexact | ovf, (e < XW'(1)) & inexact, ovf, res};
     endfunction : fp_round
 
     //-----------------------------------------------------------------------------------
     // Field extraction and classification
     //-----------------------------------------------------------------------------------
-    wire        sign_a = a[31];
-    wire        sign_b = b[31];
-    wire [7:0]  exp_a  = a[30:23];
-    wire [7:0]  exp_b  = b[30:23];
-    wire [22:0] man_a  = a[22:0];
-    wire [22:0] man_b  = b[22:0];
+    wire          sign_a = a[D-1];
+    wire          sign_b = b[D-1];
+    wire [EW-1:0] exp_a  = a[D-2:MW];
+    wire [EW-1:0] exp_b  = b[D-2:MW];
+    wire [MW-1:0] man_a  = a[MW-1:0];
+    wire [MW-1:0] man_b  = b[MW-1:0];
 
-    wire nan_a  = (exp_a == 8'hFF) && (man_a != 23'h0);
-    wire nan_b  = (exp_b == 8'hFF) && (man_b != 23'h0);
-    wire inf_a  = (exp_a == 8'hFF) && (man_a == 23'h0);
-    wire inf_b  = (exp_b == 8'hFF) && (man_b == 23'h0);
-    wire zero_a = (a[30:0] == 31'h0);
-    wire zero_b = (b[30:0] == 31'h0);
+    wire nan_a  = (exp_a == EW'(EMAX)) && (man_a != '0);
+    wire nan_b  = (exp_b == EW'(EMAX)) && (man_b != '0);
+    wire inf_a  = (exp_a == EW'(EMAX)) && (man_a == '0);
+    wire inf_b  = (exp_b == EW'(EMAX)) && (man_b == '0);
+    wire zero_a = (a[D-2:0] == '0);
+    wire zero_b = (b[D-2:0] == '0);
 
-    // NaNs, legacy MIPS: fraction bit 22 set = signalling
-    wire snan_a = nan_a & man_a[22];
-    wire snan_b = nan_b & man_b[22];
+    // NaNs, legacy MIPS: the fraction's top bit set = signalling
+    wire snan_a = nan_a & man_a[MW-1];
+    wire snan_b = nan_b & man_b[MW-1];
     wire any_nan = nan_a | nan_b;
     wire is_invalid  = snan_a | snan_b | (~any_nan & ((inf_a & inf_b) | (zero_a & zero_b)));
     wire is_nan_r    = any_nan | is_invalid;            // the result is a NaN
@@ -159,48 +174,50 @@ module floating_point_divide
     wire sign_res    = sign_a ^ sign_b;
 
     // A denormal has exponent 1 and no implicit 1
-    wire [7:0]  eexp_a = (exp_a == 8'h00) ? 8'd1 : exp_a;
-    wire [7:0]  eexp_b = (exp_b == 8'h00) ? 8'd1 : exp_b;
-    wire [23:0] sig_a  = {(exp_a != 8'h00), man_a};
-    wire [23:0] sig_b  = {(exp_b != 8'h00), man_b};
+    wire [EW-1:0] eexp_a = (exp_a == '0) ? EW'(1) : exp_a;
+    wire [EW-1:0] eexp_b = (exp_b == '0) ? EW'(1) : exp_b;
+    wire [P-1:0]  sig_a  = {(exp_a != '0), man_a};
+    wire [P-1:0]  sig_b  = {(exp_b != '0), man_b};
 
     //-----------------------------------------------------------------------------------
-    // Normalise the significands (leading 1 to bit 23)
+    // Normalise the significands (leading 1 to bit P-1)
     //-----------------------------------------------------------------------------------
-    logic [4:0]  lz_a;
-    logic [4:0]  lz_b;
-    logic [23:0] nsig_a;
-    logic [23:0] nsig_b;
+    localparam int LW = $clog2(P + 1);
+    logic [LW-1:0] lz_a;
+    logic [LW-1:0] lz_b;
+    logic [P-1:0]  nsig_a;
+    logic [P-1:0]  nsig_b;
     always_comb begin : NORM_IN
-        lz_a = 5'd24;
-        lz_b = 5'd24;
-        for (int i = 0; i <= 23; i++) begin
-            if (sig_a[i]) lz_a = 5'(23 - i);
-            if (sig_b[i]) lz_b = 5'(23 - i);
+        lz_a = LW'(P);
+        lz_b = LW'(P);
+        for (int i = 0; i <= P - 1; i++) begin
+            if (sig_a[i]) lz_a = LW'(P - 1 - i);
+            if (sig_b[i]) lz_b = LW'(P - 1 - i);
         end
         nsig_a = sig_a << lz_a;
         nsig_b = sig_b << lz_b;
     end : NORM_IN
 
     //-----------------------------------------------------------------------------------
-    // Significand quotient: {nsig_a, 27'b0} / nsig_b, in (2^26, 2^28)
-    //   Both significands are normalised to [2^23, 2^24), so the quotient has 28 bits
-    //   and the partial remainder stays below 2 * nsig_b < 2^25. A 28-step restoring
-    //   recurrence on a 25-bit remainder gives the same quotient and remainder as a
-    //   full 52-bit divide of {nsig_a, 27'b0} by nsig_b: 2,106 LEs for the unit on a
-    //   Cyclone IV GX, against 7,825 with the 52-bit fixed_point_divide it replaced.
+    // Significand quotient: {nsig_a, (P+3)'b0} / nsig_b, in (2^(P+2), 2^(P+4))
+    //   Both significands are normalised to [2^(P-1), 2^P), so the quotient has P+4
+    //   bits and the partial remainder stays below 2 * nsig_b < 2^(P+1). A (P+4)-step
+    //   restoring recurrence on a (P+1)-bit remainder gives the same quotient and
+    //   remainder as a full divide of {nsig_a, (P+3)'b0} by nsig_b: for binary32, 2,106
+    //   LEs for the unit on a Cyclone IV GX, against 7,825 with the 52-bit
+    //   fixed_point_divide it replaced.
     //-----------------------------------------------------------------------------------
-    logic [27:0] quotient_raw;
-    logic [24:0] remainder_raw;
+    logic [P+3:0] quotient_raw;
+    logic [P:0]   remainder_raw;
     always_comb begin : SIG_DIV
-        logic [24:0] r;
-        logic [25:0] diff;
+        logic [P:0]   r;
+        logic [P+1:0] diff;
         r = {1'b0, nsig_a};
-        for (int i = 27; i >= 0; i--) begin
+        for (int i = P + 3; i >= 0; i--) begin
             diff = {1'b0, r} - {2'b00, nsig_b};
-            quotient_raw[i] = ~diff[25];                 // r >= nsig_b
-            if (!diff[25]) r = diff[24:0];
-            if (i != 0)    r = {r[23:0], 1'b0};          // next quotient bit
+            quotient_raw[i] = ~diff[P+1];                // r >= nsig_b
+            if (!diff[P+1]) r = diff[P:0];
+            if (i != 0)     r = {r[P-1:0], 1'b0};       // next quotient bit
         end
         remainder_raw = r;
     end : SIG_DIV
@@ -208,21 +225,21 @@ module floating_point_divide
     //-----------------------------------------------------------------------------------
     // Round
     //-----------------------------------------------------------------------------------
-    wire [27:0] q       = quotient_raw[27:0];
-    wire        rem_nz  = |remainder_raw;
-    logic signed [10:0] e_norm;
-    logic [26:0]        mant;
-    logic               sticky;
-    logic [34:0]        rnd;
+    wire [P+3:0] q       = quotient_raw;
+    wire         rem_nz  = |remainder_raw;
+    logic signed [XW-1:0] e_norm;
+    logic [RW-1:0]        mant;
+    logic                 sticky;
+    logic [D+2:0]         rnd;
     always_comb begin : ROUND
-        e_norm = (11'(eexp_a) - 11'(lz_a)) - (11'(eexp_b) - 11'(lz_b)) + 11'sd127;
-        if (q[27]) begin
-            mant   = q[27:1];
+        e_norm = (XW'(eexp_a) - XW'(lz_a)) - (XW'(eexp_b) - XW'(lz_b)) + XW'(BIAS);
+        if (q[P+3]) begin
+            mant   = q[P+3:1];
             sticky = q[0] | rem_nz;
         end else begin
-            mant   = q[26:0];
+            mant   = q[P+2:0];
             sticky = rem_nz;
-            e_norm = e_norm - 11'sd1;
+            e_norm = e_norm - XW'(1);
         end
         rnd = fp_round(sign_res, e_norm, mant, sticky, rm);
     end : ROUND
@@ -231,17 +248,17 @@ module floating_point_divide
     // Output mux (special cases first)
     //-----------------------------------------------------------------------------------
     wire normal = ~is_nan_r & ~is_inf & ~is_zero_r;
-    assign result      = is_invalid ? 32'h7FBF_FFFF            :  // default NaN
-                         nan_a      ? a                        :  // quiet NaN through
-                         nan_b      ? b                        :
-                         is_inf     ? {sign_res, 8'hFF, 23'h0} :
-                         is_zero_r  ? {sign_res, 31'h0}        :
-                                      rnd[31:0];
-    assign overflow    = normal & rnd[32];
-    assign underflow   = normal & rnd[33];
+    assign result      = is_invalid ? DEFAULT_NAN                         :
+                         nan_a      ? a                                   :  // quiet NaN through
+                         nan_b      ? b                                   :
+                         is_inf     ? {sign_res, {EW{1'b1}}, {MW{1'b0}}}  :
+                         is_zero_r  ? {sign_res, {(D-1){1'b0}}}           :
+                                      rnd[D-1:0];
+    assign overflow    = normal & rnd[D];
+    assign underflow   = normal & rnd[D+1];
     assign invalid     = is_invalid;
     assign div_by_zero = is_div_zero;
-    assign inexact     = normal & rnd[34];
+    assign inexact     = normal & rnd[D+2];
 
 endmodule : floating_point_divide
 `default_nettype wire

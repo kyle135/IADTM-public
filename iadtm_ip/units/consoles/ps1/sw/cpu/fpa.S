@@ -12,7 +12,7 @@
 //     operand passes through.
 //   * Unimplemented (Cause.E alone, destination unchanged, the FPA's interrupt raised on
 //     Cause.IP5): a denormal operand, a tiny result, a signalling NaN and inf - inf with
-//     Enable.V clear, SQRT.S, ADD.D, an odd FPR, BC1 with rt = 2 (no branch) and MFHC1
+//     Enable.V clear, SQRT.S, ROUND.W.S, an odd FPR, BC1 with rt = 2 (no branch) and MFHC1
 //     (no GPR write); also NEG.S of a signalling NaN, ABS.S of a denormal, an exact tiny
 //     difference, C.OLT.S of a denormal, C.LT.S of a quiet NaN, CVT.W.S of inf, 2^31 and
 //     a denormal, 0 x inf, 0 / 0, and inexact tiny products that round to a denormal and to zero. With SR.IEc clear none of them traps.
@@ -243,7 +243,7 @@ main:
     UNIMP_CASE 49
     .word 0x46000104                    // sqrt.s $f4, $f0 (MIPS II)
     UNIMP_CASE 52
-    .word 0x46220100                    // add.d $f4, $f0, $f2 (no double precision)
+    .word 0x4600010C                    // round.w.s $f4, $f0 (MIPS II; doubles: fpa_double.S)
     UNIMP_CASE 55
     PUTF  $f0, 0x3F800000
     .word 0x46000940                    // add.s $f5, $f1, $f0: odd registers

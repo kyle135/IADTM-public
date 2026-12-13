@@ -403,6 +403,8 @@ module mips32_1
     reg  [O-1:0]  ex_fp_fd;              // Dest FPR fd
     reg  [2:0]    ex_fp_cc;              // Condition code index (C.cond.S)
     reg  [3:0]    ex_fp_cond;            // Condition type (C.cond.S func[3:0])
+    reg           ex_fp_fmt_d;           // R3000A: double operands (fmt D)
+    reg           ex_fp_res_d;           // R3000A: double result
     //                                  //-----------------------------------------------
     wire [D-1:0] cp0_rdata;             // CP0 read data → WB mux
     wire         cp0_ready;             // CP0 result ready
@@ -717,6 +719,7 @@ module mips32_1
     //   rs=5'b10100 = fmt W (word)    — CVT.S.W only (no other word-source ops here)
     wire rd_is_fpop_s = rd_is_cop1 && (rd_cop_rs == 5'b10000);
     wire rd_is_fpop_w = rd_is_cop1 && (rd_cop_rs == 5'b10100);
+    wire rd_is_fpop_d = rd_is_cop1 && (rd_cop_rs == 5'b10001);   // fmt D (R3000A mode only)
     // R3000A mode: every COP1 encoding that is not a move or BC1F/BC1T reaches CP1 as an
     // operation, so the ones the R3010 lacks become Unimplemented there (Cause.E).
     wire rd_is_fpop   = R3000A ? (rd_is_cop1 && !rd_is_mfc1 && !rd_is_mtc1 && !rd_is_cfc1_c
@@ -731,21 +734,30 @@ module mips32_1
     // RSQRT, and every W-format funct but CVT.S.W) is FP_UNIMP: CP1 sets
     // FCSR.Cause.E and raises FPE (Unimplemented Operation) without writing FPR[fd].
     // Before BUG-066 these fell through to ADD.S and wrote fs + ft to fd.
-    // R3000A mode: the R3010's single-precision subset (ADD, SUB, MUL, DIV, ABS, MOV, NEG,
-    // CVT.W.S, C.cond.S, CVT.S.W). An S or W operation names even FPRs only (IDT: "odd FPR
-    // register numbers are invalid"); an odd fs, ft or fd it uses is Unimplemented, as is
-    // every other encoding (D and L formats, MIPS II and later functs, BC1 with rt > 1,
-    // MFHC1/MTHC1 and the other rs values).
+    // R3000A mode: the R3010's operations: ADD, SUB, MUL, DIV, ABS, MOV, NEG and C.cond
+    // in S and D; CVT.S.D, CVT.S.W, CVT.D.S, CVT.D.W, CVT.W.S and CVT.W.D. An operation
+    // names even FPRs only (IDT: "odd FPR register numbers are invalid"; a double is the
+    // pair n, n+1); an odd fs, ft or fd it uses is Unimplemented, as is every other
+    // encoding (the L format, MIPS II and later functs, BC1 with rt > 1, MFHC1/MTHC1 and
+    // the other rs values). rd_fp_fmt_d marks double operands, rd_fp_res_d a double
+    // result; CVT.S.D and CVT.D.S are FP_CVT_FF (4'hE), CVT.D.W is FP_CVT_SW with a
+    // double result and CVT.W.D FP_CVT_WS with a double operand.
+    wire rd_is_fpop_sd = rd_is_fpop_s || rd_is_fpop_d;
     wire [3:0] rd_fp_r3k_op =
-        rd_is_fpop_w ? ((rd_fp_func == 6'b100000) ? 4'hA : 4'hB) :
-        !rd_is_fpop_s                               ? 4'hB :
+        rd_is_fpop_w ? ((rd_fp_func[5:1] == 5'b10000) ? 4'hA : 4'hB) :  // CVT.S.W, CVT.D.W
+        !rd_is_fpop_sd                              ? 4'hB :
         (rd_fp_func[5:2] == 4'b0000)                ? {2'b00, rd_fp_func[1:0]} : // ADD/SUB/MUL/DIV
-        (rd_fp_func == 6'b000101)                   ? 4'h6 :  // ABS.S
-        (rd_fp_func == 6'b000110)                   ? 4'h8 :  // MOV.S
-        (rd_fp_func == 6'b000111)                   ? 4'h7 :  // NEG.S
-        (rd_fp_func == 6'b100100)                   ? 4'h9 :  // CVT.W.S
-        (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.S
+        (rd_fp_func == 6'b000101)                   ? 4'h6 :  // ABS.fmt
+        (rd_fp_func == 6'b000110)                   ? 4'h8 :  // MOV.fmt
+        (rd_fp_func == 6'b000111)                   ? 4'h7 :  // NEG.fmt
+        (rd_fp_func == 6'b100100)                   ? 4'h9 :  // CVT.W.fmt
+        (rd_fp_func == {5'b10000, rd_is_fpop_s})    ? 4'hE :  // CVT.S.D, CVT.D.S
+        (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.fmt
         4'hB;
+    wire rd_fp_fmt_d = R3000A && rd_is_fpop_d;
+    wire rd_fp_res_d = R3000A && (rd_is_fpop_d ? ((rd_fp_r3k_op <= 4'h3) || (rd_fp_r3k_op == 4'h6) ||
+                                                  (rd_fp_r3k_op == 4'h7) || (rd_fp_r3k_op == 4'h8))
+                                               : (rd_fp_func == 6'b100001));   // CVT.D.S, CVT.D.W
     wire rd_fp_r3k_odd =
         (rd_fp_r3k_op == 4'h4) ? (rd_instruction[11] | rd_instruction[16])            // fs, ft
       : (rd_fp_r3k_op <= 4'h3) ? (rd_instruction[11] | rd_instruction[16] | rd_instruction[6])
@@ -1193,6 +1205,8 @@ module mips32_1
             ex_fp_fd          <= {O{1'b0}};
             ex_fp_cc          <= 3'b0;
             ex_fp_cond        <= 4'b0;
+            ex_fp_fmt_d       <= 1'b0;
+            ex_fp_res_d       <= 1'b0;
 
             ex_pc             <= {A{1'b0}};
             ex_in_delay_slot  <= 1'b0;
@@ -1273,6 +1287,8 @@ module mips32_1
             ex_fp_fd          <= rd_fp_fd;
             ex_fp_cc          <= rd_fp_cc;
             ex_fp_cond        <= rd_fp_cond;
+            ex_fp_fmt_d       <= rd_fp_fmt_d;
+            ex_fp_res_d       <= rd_fp_res_d;
 
             // Exception-related capture — needed in EX for EPC computation and the
             // synchronous exception priority encoder.  `delay_slot_active` is the
@@ -2459,6 +2475,8 @@ module mips32_1
         .cp1_fp_fd           ( ex_fp_fd            ), // [I][O] Dest FPR fd
         .cp1_fp_cc           ( ex_fp_cc            ), // [I][3] Condition code index
         .cp1_fp_cond         ( ex_fp_cond          ), // [I][4] Condition type
+        .cp1_fp_fmt_d        ( ex_fp_fmt_d         ), // [I][1] R3000A: double operands
+        .cp1_fp_res_d        ( ex_fp_res_d         ), // [I][1] R3000A: double result
         .cp1_fcc             ( cp1_fcc_fpu         ), // [O][8] FCC[7:0] for BC1T/BC1F
         .cp1_fp_except       ( cp1_fp_except_fpu   ), // [O][1] Enabled FP exception
         .cp1_fpa_int         ( cp1_fpa_int_fpu     ), // [O][1] R3000A: FPA interrupt line

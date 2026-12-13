@@ -894,10 +894,11 @@ the default build is unchanged.
   CACHE, SYNC, the TLB operations, LL/SC, MOVN/MOVZ, ...) are Reserved Instruction.
   COP1, LWC1 and SWC1 raise Coprocessor Unusable when `FPU_ENABLE = 0` (the PS1) or
   SR.CU1 is clear; COP3, LWC3 (PREF's encoding) and SWC3 always do, with CE = 3.
-- **R3010 FPA (`FPU_ENABLE = 1`):** CP1 becomes the R3000A's FPA, single precision only:
-  FCR0 `0x300`, FCSR mask `0x0083FFFF`, BC1F/BC1T on C, MFC1 and CFC1 with a load delay
-  slot. Operations it lacks (MIPS II forms, D format, odd FPRs, MFHC1/MTHC1, BC1 with
-  rt >= 2) and the IEEE cases it leaves to software (denormal operands, tiny results, an
+- **R3010 FPA (`FPU_ENABLE = 1`):** CP1 becomes the R3000A's FPA, single and double
+  precision (a double in an even/odd FPR pair, low word even; a binary64 `floating_point`
+  and `fp_convert_d` built only in this mode): FCR0 `0x300`, FCSR mask `0x0083FFFF`,
+  BC1F/BC1T on C, MFC1 and CFC1 with a load delay slot. Operations it lacks (MIPS II
+  forms, odd FPRs, MFHC1/MTHC1, BC1 with rt >= 2) and the IEEE cases it leaves to software (denormal operands, tiny results, an
   invalid operation with Enable.V clear) raise Unimplemented (Cause.E). The FPA's
   interrupt (`cp1_fpa_int`: Cause.E or an enabled Cause bit) drives Int(3) = Cause.IP5;
   with SR.IEc and IM5 set, the operation that raised it traps there (`exc_fpe` with
@@ -952,7 +953,7 @@ LR33300 datasheet) and DuckStation:
   reads the registers live in EX, so an MTC0 to them acts from the next instruction on.
   The PS1's `debugregs` program checks all of this.
 
-Known gaps: no TLB variant of the mode, no R3010 FPU, and DCIC's trace break (TE, any
+Known gaps: no TLB variant of the mode, and DCIC's trace break (TE, any
 jump or branch) and jump redirection (bits 12-13) are not built: DCIC keeps the bits and
 nothing happens. The data compare is on the address path into `memory_read`, so the
 ZedBoard PS1 build should be checked for timing. Two timing differences are kept on purpose. The
@@ -1621,7 +1622,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done (without the R3000 TLB and the R3010 subset) and runs the PS1 (`cpu_trace` 66 of 66); steps 4 and 5 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done (without the R3000 TLB; the R3010 FPA followed on 2026-12-12) and runs the PS1 (`cpu_trace` 66 of 66); steps 4 and 5 follow (`FEAT-051`).
 
 ---
 
@@ -1632,6 +1633,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.44 | 2026-12-12 | _pending_ | **R3010 double precision in the R3000A mode (`FEAT-051`).** With `FPU_ENABLE = 1` the R3000A mode runs the R3010's D format: ADD, SUB, MUL, DIV, ABS, MOV, NEG, C.cond and CVT.W.D, and CVT.S.D, CVT.D.S and CVT.D.W, on even/odd FPR pairs (low word in the even register). The decoder passes `cp1_fp_fmt_d` and `cp1_fp_res_d` (`ex_fp_fmt_d`, `ex_fp_res_d`); `coprocessor_1` reads `{FPR[fs\|1], FPR[fs]}`, writes FPR[fd] and FPR[fd\|1] together, and in `generate if (R3000A)` adds a binary64 `floating_point` and the new `fp_convert_d`, so the default build is unchanged. `math/floating_point`'s four units now take `D = 32` or `64`. The E rules are those of single precision; a quiet NaN to CVT.S.D or CVT.D.S is E. See §6.7 and [`coprocessor_1/README.md`](coprocessor_1/README.md) §2 item 9. New PS1 program `fpa_double`; `fpa` swaps its ADD.D case (now implemented) for ROUND.W.S. PS1 `cpu_trace_fpa` 40 of 40, `cpu_trace` 68 of 68, `system_trace` 54 of 54, `ddr_trace` 44 of 44; thirteen RTL mutations each fail `fpa_double`; default build: exception, TLB, refill, branch, R2, CP2, OS and assert smoke, UVM `verilator_all` and `coprocessor_1`'s UVM pass. | `FEAT-051` |
 | 7.43 | 2026-12-12 | `5575b6e2` | **ABS.S and NEG.S signal on a signalling NaN (`BUG-084`).** In the MIPS32 mode a signalling NaN in fs gives the default NaN `0x7FBFFFFF` with Cause.V and Flags.V, or with Enable.V traps FPE leaving FPR[fd] and Flags; anything else, quiet NaNs included, changes only the sign, and both now write Cause. The R3000A mode keeps the R3010's rule. New `mips32_1_exception_tb` test 31 (`FPU_SIGN_NAN`): 213 checks pass. | `BUG-084` |
 | 7.42 | 2026-12-12 | `bada447c` | **R3010 FPA in the R3000A mode (`FEAT-051`).** With `FPU_ENABLE = 1` the R3000A mode decodes only the R3010's COP1 encodings (others reach CP1 as `FP_UNIMP`), gives MFC1/CFC1 a load delay slot, and takes CP1's exceptions as the FPA interrupt: `coprocessor_1` gains `R3000A` (FCR0 `0x300`, FCSR mask `0x0083FFFF`, E for denormal operands, tiny results and invalid operations with Enable.V clear, Cause from ABS.S/NEG.S) and `cp1_fpa_int`, ORed into Int(3) = Cause.IP5; `exc_fpe` fires only with SR.IEc and IM5 (`o_ip5_enabled`), with ExcCode 0. See §6.7 and [`coprocessor_1/README.md`](coprocessor_1/README.md) §2 item 9. PS1 `cpu_trace_fpa` 39 of 39 (new `fpa`), `cpu_trace` 68 of 68, `system_trace` 54 of 54, `ddr_trace` 44 of 44; default build: exception, TLB 63, refill, branch, R2 15, CP2, OS and assert smoke and UVM `verilator_all` pass. | `FEAT-051` |
 | 7.41 | 2026-12-12 | `03d34c23` | **Legacy MIPS NaNs in the FPU (`BUG-082`).** NaNs follow FIR's legacy encoding (bit 22 set = signalling): arithmetic and `SQRT.S` give the default NaN `0x7FBFFFFF` and V for a signalling NaN or an invalid operation and pass quiet NaNs through; `C.cond.S` raises V for a signalling NaN, or any NaN when signalling, traps with Enable.V and writes Cause. `mips32_1_exception_tb` test 30 (`FPU_CMP_NAN`); T28 expects the compare's Cause. See [`coprocessor_1/README.md`](coprocessor_1/README.md) §4. |

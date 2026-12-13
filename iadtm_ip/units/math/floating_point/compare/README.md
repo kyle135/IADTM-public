@@ -5,8 +5,8 @@
 
 ## Overview
 
-The **compare** module implements IEEE 754 single-precision floating-point
-ordered comparison. It compares two 32-bit IEEE 754 SP values and asserts
+The **compare** module implements IEEE 754 floating-point (binary32 at `D = 32`, binary64 at `D = 64`)
+ordered comparison. It compares two IEEE 754 values of `D` bits and asserts
 exactly one of three mutually-exclusive output flags (`gt`, `eq`, `lt`), or
 asserts `unordered` when at least one input is NaN.
 
@@ -14,14 +14,14 @@ asserts `unordered` when at least one input is NaN.
 
 | Parameter | Type | Default | Description                    |
 |-----------|------|---------|--------------------------------|
-| `D`       | int  | 32      | Operand width in bits (SP = 32)|
+| `D`       | int  | 32      | 32 (binary32) or 64 (binary64) |
 
 ## Ports
 
 | Port        | Direction | Width | Description                        |
 |-------------|-----------|-------|------------------------------------|
-| `a`         | Input     | `D`   | Operand A (IEEE 754 SP)            |
-| `b`         | Input     | `D`   | Operand B (IEEE 754 SP)            |
+| `a`         | Input     | `D`   | Operand A (IEEE 754, D bits)       |
+| `b`         | Input     | `D`   | Operand B (IEEE 754, D bits)       |
 | `gt`        | Output    | 1     | Asserted when `a > b`              |
 | `eq`        | Output    | 1     | Asserted when `a == b`             |
 | `lt`        | Output    | 1     | Asserted when `a < b`              |
@@ -33,6 +33,8 @@ asserts `unordered` when at least one input is NaN.
 2. ±0 equality: both bit-31:0 = 0 → `eq`
 3. Different signs: negative < positive
 4. Same sign: compare bits 30:0 as unsigned integer (IEEE 754 magnitude order)
+
+At `D = 64` the same rules apply to the 64-bit encoding (`fixed_point_compare` over bits 62:0).
 
 ## Build
 

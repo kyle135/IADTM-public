@@ -45,7 +45,7 @@ TRACE_BUILD        := obj_dir_$(TRACE_TB_NAME)/programs
 # The same bench with the core's R3010 FPA (FPU_ENABLE = 1), which a PS1 does not have:
 # every cpu_trace program, plus the FPA's own
 FPA_TRACE_DIR      := obj_dir_$(TRACE_TB_NAME)_fpa
-FPA_TRACE_TESTS     = $(CPU_TRACE_TESTS) fpa
+FPA_TRACE_TESTS     = $(CPU_TRACE_TESTS) fpa fpa_double
 CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_overlap memory_map \
                       peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random shade \
                       shade_random texrect texpoly texpoly_random lines lines_random spu spu_random spu_reverb cop0 exceptions \

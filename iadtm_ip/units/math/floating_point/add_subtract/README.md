@@ -5,7 +5,7 @@
 
 ## Overview
 
-The **add_subtract** module implements IEEE 754 single-precision floating-point
+The **add_subtract** module implements IEEE 754 floating-point (binary32 at `D = 32`, binary64 at `D = 64`)
 addition and subtraction. When `subtract=0` the module computes `result = a + b`;
 when `subtract=1` it computes `result = a - b`.
 
@@ -13,7 +13,7 @@ when `subtract=1` it computes `result = a - b`.
 
 | Parameter | Type | Default | Description                    |
 |-----------|------|---------|--------------------------------|
-| `D`       | int  | 32      | Operand width in bits (SP = 32)|
+| `D`       | int  | 32      | 32 (binary32) or 64 (binary64) |
 
 ## Ports
 
@@ -21,9 +21,9 @@ when `subtract=1` it computes `result = a - b`.
 |-------------|-----------|---------|-------------------------------------|
 | `subtract`  | Input     | 1       | 0 = add, 1 = subtract              |
 | `rm`        | Input     | 2       | Rounding mode (FCSR.RM): 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf |
-| `a`         | Input     | `D`     | Operand A (IEEE 754 SP)            |
-| `b`         | Input     | `D`     | Operand B (IEEE 754 SP)            |
-| `result`    | Output    | `D`     | IEEE 754 SP result                 |
+| `a`         | Input     | `D`     | Operand A (IEEE 754, D bits)       |
+| `b`         | Input     | `D`     | Operand B (IEEE 754, D bits)       |
+| `result`    | Output    | `D`     | IEEE 754 result                    |
 | `overflow`  | Output    | 1       | Result exceeds max finite value    |
 | `underflow` | Output    | 1       | Result magnitude too small         |
 | `invalid`   | Output    | 1       | Signalling NaN input or Inf-Inf    |
@@ -47,7 +47,7 @@ when `subtract=1` it computes `result = a - b`.
 ```
 
 `fp_round`, the rounding stage, is the same function in the add/subtract, multiply
-and divide units (keep the three in step): it rounds a 27-bit significand (24 bits,
+and divide units, and `coprocessor_1`'s `fp_convert_d` a binary32 copy (keep the four in step): it rounds a 27-bit significand (24 bits,
 guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal when
 the exponent is below 1, and on overflow gives inf, or the largest finite value when
 the mode rounds toward zero for that sign. `overflow`: the result rounded with
@@ -55,9 +55,11 @@ unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^
 and inexact. `inexact`: the delivered result differs from the exact one (overflow
 included; special results are exact).
 
-NaNs follow legacy MIPS, as the FPU's FIR says (Has2008 = 0): fraction bit 22 set marks a
+The figures above are for `D = 32`; at `D = 64` the significand is 53 bits, the leading 1 goes to bit 55 and the bias is 1023.
+
+NaNs follow legacy MIPS, as the FPU's FIR says (Has2008 = 0): the fraction's top bit (22, or 51 at `D = 64`) set marks a
 signalling NaN, clear a quiet one. A signalling NaN operand or an invalid operation gives
-the default NaN `0x7FBFFFFF` and `invalid`; a quiet NaN operand passes through unchanged
+the default NaN `0x7FBFFFFF` (`0x7FF7FFFFFFFFFFFF` at `D = 64`) and `invalid`; a quiet NaN operand passes through unchanged
 and raises nothing (`a`'s if both are quiet; `b` as given, its sign not flipped by a subtract).
 
 ## Verification

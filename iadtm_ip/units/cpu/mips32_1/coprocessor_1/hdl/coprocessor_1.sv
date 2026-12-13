@@ -135,7 +135,10 @@
 //      V or E) like the arithmetic; MOV.S changes nothing. cp1_fpa_int is the FPA
 //      interrupt line, Cause.E or an enabled Cause bit: the core delivers it on
 //      Int(3) = Cause.IP5, the R3081's default, and an op that raises it traps at
-//      that op when Status.IEc and IM5 are set.
+//      that op when Status.IEc and IM5 are set. Double precision: ADD, SUB, MUL, DIV,
+//      ABS, MOV, NEG, C.cond and CVT.W in D format, CVT.S.D, CVT.D.S and CVT.D.W, on
+//      even/odd pairs (FPR[n] low word, FPR[n | 1] high), by a floating_point at
+//      D = 64 and fp_convert_d, built only when R3000A = 1, under the same E rules.
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
@@ -184,6 +187,8 @@ module coprocessor_1
     input  wire [O-1:0]  cp1_fp_fd,          // Dest FPR fd (instr[10:6]); unused for C.cond.S
     input  wire [2:0]    cp1_fp_cc,          // Condition code index (C.cond.S instr[10:8])
     input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
+    input  wire          cp1_fp_fmt_d,       // R3000A: the operands are doubles (fmt D)
+    input  wire          cp1_fp_res_d,       // R3000A: the result is a double
     output wire [7:0]    cp1_fcc,            // FCC[7:0] consumed by BC1T/BC1F branch decode
     output wire          cp1_fp_except,      // Enabled FP exception or E → CP0.Cause.FPE
     output wire          cp1_fpa_int,        // R3000A: FPA interrupt line (Cause.E or an
@@ -217,6 +222,7 @@ module coprocessor_1
     localparam logic [3:0] FP_UNIMP  = 4'hB;  // any other S/W-format funct: Cause.E, FPE
     localparam logic [3:0] FP_RND_WS = 4'hC;  // ROUND/TRUNC/CEIL/FLOOR.W.S: CVT.W.S in RM = funct[1:0]
     localparam logic [3:0] FP_MOVC   = 4'hD;  // MOVF/MOVT.S (funct[1:0] = 1), MOVZ.S (2), MOVN.S (3)
+    localparam logic [3:0] FP_CVT_FF = 4'hE;  // R3000A: CVT.S.D (cp1_fp_fmt_d) / CVT.D.S (cp1_fp_res_d)
 
     //   R3000A = 1 (R3010 FPA): FCR0 (Imp = 3, Rev = 0) and the FCSR bits it implements
     //   (C 23, Cause 17:12, Enables 11:7, Flags 6:2, RM 1:0).
@@ -247,6 +253,29 @@ module coprocessor_1
     wire fp_snan_b  = (fpr_b_dat[30:23] == 8'hFF) && fpr_b_dat[22];
     wire fp_dnorm_a = (fpr_a_dat[30:23] == 8'h00) && (fpr_a_dat[22:0] != '0);
     wire fp_dnorm_b = (fpr_b_dat[30:23] == 8'h00) && (fpr_b_dat[22:0] != '0);
+    wire fp_nan_a   = (fpr_a_dat[30:23] == 8'hFF) && (fpr_a_dat[22:0] != '0);
+
+    //   R3000A double precision (the R3010's D format): a double is the pair fs, fs | 1
+    //   (fs is even: the core makes an odd one Unimplemented), low word in the even
+    //   register. fp_dbl_in: the operands are doubles; fp_dbl_out: the result is one.
+    //   The *_x classes are those of the operands in their format.
+    wire          fp_dbl_in  = R3000A && cp1_fp_fmt_d;
+    wire          fp_dbl_out = R3000A && cp1_fp_res_d;
+    wire [O-1:0]  fp_fs_hi   = {cp1_fp_fs[O-1:1], 1'b1};
+    wire [O-1:0]  fp_ft_hi   = {cp1_fp_ft[O-1:1], 1'b1};
+    wire [O-1:0]  fp_fd_hi   = {cp1_fp_fd[O-1:1], 1'b1};
+    wire [63:0]   fpr_a64    = {fpr[fp_fs_hi], fpr_a_dat};
+    wire [63:0]   fpr_b64    = {fpr[fp_ft_hi], fpr_b_dat};
+    wire fp_snan_a64  = (fpr_a64[62:52] == 11'h7FF) && fpr_a64[51];
+    wire fp_snan_b64  = (fpr_b64[62:52] == 11'h7FF) && fpr_b64[51];
+    wire fp_dnorm_a64 = (fpr_a64[62:52] == 11'h000) && (fpr_a64[51:0] != '0);
+    wire fp_dnorm_b64 = (fpr_b64[62:52] == 11'h000) && (fpr_b64[51:0] != '0);
+    wire fp_nan_a64   = (fpr_a64[62:52] == 11'h7FF) && (fpr_a64[51:0] != '0);
+    wire fp_snan_a_x  = fp_dbl_in ? fp_snan_a64  : fp_snan_a;
+    wire fp_snan_b_x  = fp_dbl_in ? fp_snan_b64  : fp_snan_b;
+    wire fp_dnorm_a_x = fp_dbl_in ? fp_dnorm_a64 : fp_dnorm_a;
+    wire fp_dnorm_b_x = fp_dbl_in ? fp_dnorm_b64 : fp_dnorm_b;
+    wire fp_nan_a_x   = fp_dbl_in ? fp_nan_a64   : fp_nan_a;
 
     //   Status.FR (cpu/fpu_integration): with FR = 1 the 32 FPRs are 64 bits wide and
     //   MTHC1/MFHC1 move the high lane of FPR[fs] (fpr_hi). With FR = 0 a 64-bit value
@@ -277,7 +306,8 @@ module coprocessor_1
         (cp1_fp_op == FP_ADD) || (cp1_fp_op == FP_SUB) ||
         (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV) ||
         (cp1_fp_op == FP_SQRT) ||
-        (cp1_fp_op == FP_CVT_WS) || (cp1_fp_op == FP_CVT_SW) || (cp1_fp_op == FP_RND_WS));
+        (cp1_fp_op == FP_CVT_WS) || (cp1_fp_op == FP_CVT_SW) || (cp1_fp_op == FP_RND_WS) ||
+        (R3000A && (cp1_fp_op == FP_CVT_FF)));
     wire fp_is_unary = cp1_fp_en && (
         (cp1_fp_op == FP_MOV)    || (cp1_fp_op == FP_NEG) ||
         (cp1_fp_op == FP_ABS)    || (cp1_fp_op == FP_MOVC));
@@ -296,18 +326,19 @@ module coprocessor_1
         endcase
     end : fp_movc_eval
 
-    //   R3010 (R3000A = 1): ops that read fs as a single (ADD..C.cond, ABS, NEG,
-    //   CVT.W.S) and ft (ADD..C.cond) raise E for a denormal there. ABS.S and NEG.S
-    //   also raise E for a signalling NaN with Enable.V clear, or trap V with it set;
-    //   either way FPR[fd] keeps its value.
+    //   R3010 (R3000A = 1): ops that read fs as a single or double (ADD..C.cond, ABS,
+    //   NEG, CVT.W, CVT.S.D/CVT.D.S) and ft (ADD..C.cond) raise E for a denormal there.
+    //   ABS and NEG also raise E for a signalling NaN with Enable.V clear, or trap V
+    //   with it set; either way FPR[fd] keeps its value.
     wire fcsr_en_v     = fcsr[CP1_FCSR_ENABLE_LSB + CP1_EXC_V];
     wire fp_reads_a    = (cp1_fp_op <= FP_CMP) || (cp1_fp_op == FP_ABS) ||
-                         (cp1_fp_op == FP_NEG) || (cp1_fp_op == FP_CVT_WS);
+                         (cp1_fp_op == FP_NEG) || (cp1_fp_op == FP_CVT_WS) ||
+                         (cp1_fp_op == FP_CVT_FF);
     wire fp_reads_b    = (cp1_fp_op <= FP_CMP);
-    wire r3k_dnorm     = R3000A && ((fp_reads_a && fp_dnorm_a) || (fp_reads_b && fp_dnorm_b));
+    wire r3k_dnorm     = R3000A && ((fp_reads_a && fp_dnorm_a_x) || (fp_reads_b && fp_dnorm_b_x));
     wire r3k_sign_op   = R3000A && cp1_fp_en && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
-    wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || (fp_snan_a && !fcsr_en_v));
-    wire r3k_sign_v    = r3k_sign_op && !r3k_dnorm && fp_snan_a && fcsr_en_v;
+    wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || (fp_snan_a_x && !fcsr_en_v));
+    wire r3k_sign_v    = r3k_sign_op && !r3k_dnorm && fp_snan_a_x && fcsr_en_v;
     wire r3k_sign_trap = r3k_sign_e || r3k_sign_v;
     //   MIPS32 (R3000A = 0): ABS.S and NEG.S are arithmetic in legacy NaN mode. A
     //   signalling NaN in fs is Invalid: Cause.V, and the default NaN 0x7FBF_FFFF and
@@ -445,23 +476,112 @@ module coprocessor_1
         .sw_inexact     ( fp_cvt_sw_inexact  ));
 
     //-----------------------------------------------------------------------------------
+    // R3000A double precision: a binary64 floating_point (the same units at D = 64) and
+    // fp_convert_d (CVT.S.D, CVT.D.S, CVT.D.W, CVT.W.D). Issued as arithmetic ops, held
+    // in EX for FPU_LATENCY cycles like the single-precision ones. Not built otherwise.
+    //-----------------------------------------------------------------------------------
+    wire [63:0] fp_result_d;
+    wire        fp_overflow_d, fp_underflow_d, fp_invalid_d, fp_div_by_zero_d, fp_inexact_d;
+    wire        fp_gt_d, fp_eq_d, fp_lt_d, fp_unordered_d;
+    wire [63:0] fp_cvt_ds_result, fp_cvt_dw_result;
+    wire        fp_cvt_ds_invalid;
+    wire [31:0] fp_cvt_sd_result, fp_cvt_wd_result;
+    wire        fp_cvt_sd_invalid, fp_cvt_sd_overflow, fp_cvt_sd_underflow, fp_cvt_sd_inexact;
+    wire        fp_cvt_wd_invalid, fp_cvt_wd_inexact;
+    generate
+        if (R3000A) begin : g_double
+            floating_point
+            #(  .D              ( 64                 ))
+            u_floating_point_d
+            (   .op             ( cp1_fp_op[2:0]     ),
+                .rm             ( fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB] ),
+                .a              ( fpr_a64            ),
+                .b              ( fpr_b64            ),
+                .result         ( fp_result_d        ),
+                .overflow       ( fp_overflow_d      ),
+                .underflow      ( fp_underflow_d     ),
+                .invalid        ( fp_invalid_d       ),
+                .div_by_zero    ( fp_div_by_zero_d   ),
+                .inexact        ( fp_inexact_d       ),
+                .gt             ( fp_gt_d            ),
+                .eq             ( fp_eq_d            ),
+                .lt             ( fp_lt_d            ),
+                .unordered      ( fp_unordered_d     ));
+
+            fp_convert_d
+            u_fp_convert_d
+            (   .ad             ( fpr_a64            ),
+                .as             ( fpr_a_dat          ),
+                .rm             ( fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB] ),
+                .ds_result      ( fp_cvt_ds_result   ),
+                .ds_invalid     ( fp_cvt_ds_invalid  ),
+                .dw_result      ( fp_cvt_dw_result   ),
+                .sd_result      ( fp_cvt_sd_result   ),
+                .sd_invalid     ( fp_cvt_sd_invalid  ),
+                .sd_overflow    ( fp_cvt_sd_overflow ),
+                .sd_underflow   ( fp_cvt_sd_underflow),
+                .sd_inexact     ( fp_cvt_sd_inexact  ),
+                .wd_result      ( fp_cvt_wd_result   ),
+                .wd_invalid     ( fp_cvt_wd_invalid  ),
+                .wd_inexact     ( fp_cvt_wd_inexact  ));
+        end else begin : g_no_double
+            assign fp_result_d         = '0;
+            assign {fp_overflow_d, fp_underflow_d, fp_invalid_d, fp_div_by_zero_d,
+                    fp_inexact_d}      = '0;
+            assign {fp_gt_d, fp_eq_d, fp_lt_d, fp_unordered_d} = '0;
+            assign fp_cvt_ds_result    = '0;
+            assign fp_cvt_dw_result    = '0;
+            assign fp_cvt_ds_invalid   = 1'b0;
+            assign fp_cvt_sd_result    = '0;
+            assign fp_cvt_wd_result    = '0;
+            assign {fp_cvt_sd_invalid, fp_cvt_sd_overflow, fp_cvt_sd_underflow,
+                    fp_cvt_sd_inexact} = '0;
+            assign {fp_cvt_wd_invalid, fp_cvt_wd_inexact} = '0;
+        end
+    endgenerate
+
+    //   The arithmetic tree's outputs in the operands' format
+    wire [63:0] fpt_result    = fp_dbl_in ? fp_result_d      : {32'h0, fp_result};
+    wire        fpt_overflow  = fp_dbl_in ? fp_overflow_d    : fp_overflow;
+    wire        fpt_underflow = fp_dbl_in ? fp_underflow_d   : fp_underflow;
+    wire        fpt_invalid   = fp_dbl_in ? fp_invalid_d     : fp_invalid;
+    wire        fpt_div_zero  = fp_dbl_in ? fp_div_by_zero_d : fp_div_by_zero;
+    wire        fpt_inexact   = fp_dbl_in ? fp_inexact_d     : fp_inexact;
+    wire        fpc_eq        = fp_dbl_in ? fp_eq_d          : fp_eq;
+    wire        fpc_lt        = fp_dbl_in ? fp_lt_d          : fp_lt;
+    wire        fpc_unordered = fp_dbl_in ? fp_unordered_d   : fp_unordered;
+
+    //-----------------------------------------------------------------------------------
     // Unified FPR-write result mux — selects which sub-unit's output is
     // committed back to FPR[fd] this cycle. Only one of {arith, unary} is
     // active per cycle (the decoder is mutually exclusive); C.cond.S never
     // writes FPR.
     //-----------------------------------------------------------------------------------
+    //   R3000A: a double result is 64 bits; fp_writeback goes to FPR[fd] and
+    //   fp_writeback_hi to FPR[fd | 1] when fp_dbl_out.
     logic [D-1:0] fp_writeback;
+    logic [D-1:0] fp_writeback_hi;
     always_comb begin : fpr_writeback_mux
+        fp_writeback_hi = fpr_a64[63:32];
         unique case (cp1_fp_op)
             FP_SQRT  : fp_writeback = fp_sqrt_result;
-            FP_ABS   : fp_writeback = m32_sign_v ? 32'h7FBF_FFFF : fp_abs_result;
-            FP_NEG   : fp_writeback = m32_sign_v ? 32'h7FBF_FFFF : fp_neg_result;
-            FP_MOV   : fp_writeback = fp_mov_result;
+            FP_ABS   : begin
+                fp_writeback    = fp_dbl_in ? fpr_a_dat : m32_sign_v ? 32'h7FBF_FFFF : fp_abs_result;
+                fp_writeback_hi = {1'b0, fpr_a64[62:32]};
+            end
+            FP_NEG   : begin
+                fp_writeback    = fp_dbl_in ? fpr_a_dat : m32_sign_v ? 32'h7FBF_FFFF : fp_neg_result;
+                fp_writeback_hi = {~fpr_a64[63], fpr_a64[62:32]};
+            end
+            FP_MOV   : fp_writeback = fp_mov_result;           // hi: fpr_a64[63:32]
             FP_MOVC  : fp_writeback = fp_mov_result;
-            FP_CVT_WS: fp_writeback = fp_cvt_ws_result;
+            FP_CVT_WS: fp_writeback = fp_dbl_in ? fp_cvt_wd_result : fp_cvt_ws_result;
             FP_RND_WS: fp_writeback = fp_cvt_ws_result;
-            FP_CVT_SW: fp_writeback = fp_cvt_sw_result;
-            default  : fp_writeback = fp_result;          // ADD/SUB/MUL/DIV
+            FP_CVT_SW: {fp_writeback_hi, fp_writeback} = fp_dbl_out ? fp_cvt_dw_result
+                                                                    : {32'h0, fp_cvt_sw_result};
+            FP_CVT_FF: {fp_writeback_hi, fp_writeback} = fp_dbl_out ? fp_cvt_ds_result
+                                                                    : {32'h0, fp_cvt_sd_result};
+            default  : {fp_writeback_hi, fp_writeback} = fpt_result;   // ADD/SUB/MUL/DIV
         endcase
     end : fpr_writeback_mux
 
@@ -478,20 +598,20 @@ module coprocessor_1
     //   R3000A: a denormal operand, or Invalid with Enable.V clear, is E instead:
     //   Cause = E, FCC (C) and Flags unchanged.
     logic fp_cond_true;
-    wire  fp_cmp_inv  = fp_snan_a | fp_snan_b | (cp1_fp_cond[3] & fp_unordered);
+    wire  fp_cmp_inv  = fp_snan_a_x | fp_snan_b_x | (cp1_fp_cond[3] & fpc_unordered);
     wire  r3k_cmp_e   = R3000A && fp_is_cmp && (r3k_dnorm || (fp_cmp_inv && !fcsr_en_v));
     wire  fp_cmp_trap = fp_is_cmp && fp_cmp_inv && fcsr_en_v && !r3k_cmp_e;
 
     always_comb begin : fp_cond_eval
         case (cp1_fp_cond)
             4'h0, 4'h8: fp_cond_true = 1'b0;                            // F  / SF
-            4'h1, 4'h9: fp_cond_true = fp_unordered;                     // UN / NGLE
-            4'h2, 4'hA: fp_cond_true = fp_eq  & ~fp_unordered;           // EQ / SEQ
-            4'h3, 4'hB: fp_cond_true = fp_eq  |  fp_unordered;           // UEQ / NGL
-            4'h4, 4'hC: fp_cond_true = fp_lt  & ~fp_unordered;           // OLT / LT
-            4'h5, 4'hD: fp_cond_true = fp_lt  |  fp_unordered;           // ULT / NGE
-            4'h6, 4'hE: fp_cond_true = (fp_lt | fp_eq) & ~fp_unordered;  // OLE / LE
-            4'h7, 4'hF: fp_cond_true = fp_lt  | fp_eq | fp_unordered;    // ULE / NGT
+            4'h1, 4'h9: fp_cond_true = fpc_unordered;                       // UN / NGLE
+            4'h2, 4'hA: fp_cond_true = fpc_eq  & ~fpc_unordered;            // EQ / SEQ
+            4'h3, 4'hB: fp_cond_true = fpc_eq  |  fpc_unordered;            // UEQ / NGL
+            4'h4, 4'hC: fp_cond_true = fpc_lt  & ~fpc_unordered;            // OLT / LT
+            4'h5, 4'hD: fp_cond_true = fpc_lt  |  fpc_unordered;            // ULT / NGE
+            4'h6, 4'hE: fp_cond_true = (fpc_lt | fpc_eq) & ~fpc_unordered;  // OLE / LE
+            4'h7, 4'hF: fp_cond_true = fpc_lt  | fpc_eq | fpc_unordered;    // ULE / NGT
             default:    fp_cond_true = 1'b0;
         endcase
     end : fp_cond_eval
@@ -527,21 +647,30 @@ module coprocessor_1
     //   The tree's flags count only for its own ops (codes 0..7, op[3] = 0; it
     //   reports none for 4..7). MOV/CVT.W.S/CVT.S.W (8..A) reuse op[2:0] = 0..2
     //   and would otherwise pick up the flags of ADD/SUB/MUL on fs and ft.
+    //   R3000A doubles: the tree's flags in the operands' format (fpt_*); CVT.W.D,
+    //   CVT.S.D and CVT.D.S from fp_convert_d (CVT.D.W is exact).
     wire       fp_tree_op = ~cp1_fp_op[3];
+    wire       fp_is_ff   = (cp1_fp_op == FP_CVT_FF);
+    wire       fp_ff_sd   = fp_is_ff && fp_dbl_in;                                  // CVT.S.D
     wire [5:0] fp_cause_vec = {
         1'b0,                                                                       // Cause[5] = E (unimplemented)
-        (fp_tree_op & fp_invalid)
+        (fp_tree_op & fpt_invalid)
                    | (cp1_fp_op == FP_SQRT   ? fp_sqrt_invalid   : 1'b0)
-                   | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_invalid : 1'b0)
-                   | (cp1_fp_op == FP_RND_WS ? fp_cvt_ws_invalid : 1'b0),           // Cause[4] = V
-        fp_tree_op & fp_div_by_zero,                                                 // Cause[3] = Z
-        fp_tree_op & fp_overflow,                                                    // Cause[2] = O
-        fp_tree_op & fp_underflow,                                                   // Cause[1] = U
-        (fp_tree_op & fp_inexact)
+                   | (cp1_fp_op == FP_CVT_WS ? (fp_dbl_in ? fp_cvt_wd_invalid
+                                                          : fp_cvt_ws_invalid) : 1'b0)
+                   | (cp1_fp_op == FP_RND_WS ? fp_cvt_ws_invalid : 1'b0)
+                   | (fp_is_ff ? (fp_dbl_in ? fp_cvt_sd_invalid
+                                            : fp_cvt_ds_invalid) : 1'b0),           // Cause[4] = V
+        fp_tree_op & fpt_div_zero,                                                   // Cause[3] = Z
+        (fp_tree_op & fpt_overflow)  | (fp_ff_sd & fp_cvt_sd_overflow),              // Cause[2] = O
+        (fp_tree_op & fpt_underflow) | (fp_ff_sd & fp_cvt_sd_underflow),             // Cause[1] = U
+        (fp_tree_op & fpt_inexact)
                    | (cp1_fp_op == FP_SQRT   ? fp_sqrt_inexact   : 1'b0)
-                   | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_inexact : 1'b0)
+                   | (cp1_fp_op == FP_CVT_WS ? (fp_dbl_in ? fp_cvt_wd_inexact
+                                                          : fp_cvt_ws_inexact) : 1'b0)
                    | (cp1_fp_op == FP_RND_WS ? fp_cvt_ws_inexact : 1'b0)
-                   | (cp1_fp_op == FP_CVT_SW ? fp_cvt_sw_inexact : 1'b0)            // Cause[0] = I
+                   | (cp1_fp_op == FP_CVT_SW && !fp_dbl_out ? fp_cvt_sw_inexact : 1'b0)
+                   | (fp_ff_sd & fp_cvt_sd_inexact)                                 // Cause[0] = I
     };
 
     //   An arithmetic op traps when a Cause bit it sets is enabled (Enable[4:0] =
@@ -552,9 +681,15 @@ module coprocessor_1
     //   and for a tiny result. The floating_point unit's underflow is tiny before
     //   rounding and inexact; an exact tiny result is a denormal, so that is E too.
     //   Cause = E only; FPR[fd] and Flags unchanged, and the op always traps.
-    wire r3k_tiny    = fp_tree_op && (fp_underflow ||
-                       ((fp_result[30:23] == 8'h00) && (fp_result[22:0] != '0)));
-    wire r3k_arith_e = R3000A && (r3k_dnorm ||
+    //   Doubles: the same in binary64, CVT.S.D's tiny single included, and a quiet
+    //   NaN converted between S and D (no result carries it bit for bit).
+    wire fpt_res_dnorm = fp_dbl_in ? ((fp_result_d[62:52] == 11'h000) && (fp_result_d[51:0] != '0))
+                                   : ((fp_result[30:23] == 8'h00) && (fp_result[22:0] != '0));
+    wire fp_sd_dnorm   = (fp_cvt_sd_result[30:23] == 8'h00) && (fp_cvt_sd_result[22:0] != '0);
+    wire r3k_tiny    = (fp_tree_op && (fpt_underflow || fpt_res_dnorm)) ||
+                       (fp_ff_sd && (fp_cvt_sd_underflow || fp_sd_dnorm));
+    wire r3k_ff_qnan = fp_is_ff && fp_nan_a_x && !fp_snan_a_x;
+    wire r3k_arith_e = R3000A && (r3k_dnorm || r3k_ff_qnan ||
                        (fp_cause_vec[CP1_EXC_V] ? !fcsr_en_v : r3k_tiny));
     wire fp_trap = fp_done && (r3k_arith_e ||
         |(fp_cause_vec[CP1_EXC_V:CP1_EXC_I] & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]));
@@ -587,6 +722,8 @@ module coprocessor_1
     always_ff @(posedge i_clk) begin : FPR_WRITE
         if (c_fpr_wr)
             fpr[c_fpr_wa] <= c_fpr_wd;
+        if (c_fpr_fp_wr && fp_dbl_out)                 // R3000A double: the odd register
+            fpr[fp_fd_hi] <= fp_writeback_hi;
         if (cp1_hi_lane_we)
             fpr_hi[cp1_addr] <= cp1_wdata;
     end : FPR_WRITE
@@ -639,8 +776,11 @@ module coprocessor_1
 
             // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
             //    (not when the op traps: the destination keeps its value)
-            if ((fp_done && !fp_trap) || fp_unary_wr)
+            if ((fp_done && !fp_trap) || fp_unary_wr) begin
                 fpr[cp1_fp_fd] <= fp_writeback;
+                if (fp_dbl_out)                        // R3000A double: the odd register
+                    fpr[fp_fd_hi] <= fp_writeback_hi;
+            end
 `endif
 
             // ── FCSR updates — priority chain ──────────────────────────────────

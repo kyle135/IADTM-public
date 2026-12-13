@@ -55,6 +55,7 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_convert.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_convert_d.sv \
 	$(IADTM_IP)/units/math/fixed_point/count_leading/hdl/count_leading_ones.sv \
 	$(IADTM_IP)/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \

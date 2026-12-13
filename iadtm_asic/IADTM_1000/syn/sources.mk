@@ -27,6 +27,7 @@ CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_convert.sv \
+    $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_convert_d.sv \
     $(IADTM_IP)/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
     $(IADTM_IP)/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv \
     $(IADTM_IP)/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \

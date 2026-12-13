@@ -138,5 +138,122 @@ class R3010Test(unittest.TestCase):
             self.assertEqual(self.cause(fpa), 0)
 
 
+def d2b(x):
+    return struct.unpack("<Q", struct.pack("<d", x))[0]
+
+
+def b2d(b):
+    return struct.unpack("<d", struct.pack("<Q", b))[0]
+
+
+def d_op(fn, fd=4, fs=0, ft=2):
+    return (0x11 << 26) | (17 << 21) | (ft << 16) | (fs << 11) | (fd << 6) | fn
+
+
+class R3010DoubleTest(unittest.TestCase):
+    def run_op(self, ins, a=0, b=0, fcsr=0, dest=0xDEADBEEF_CAFEF00D):
+        fpa = R3010()
+        for r, v in ((0, a), (2, b), (4, dest)):
+            fpa.fgr[r], fpa.fgr[r + 1] = v & 0xFFFFFFFF, v >> 32
+        fpa.fcsr = fcsr
+        fpa.cop1(ins)
+        return fpa
+
+    @staticmethod
+    def pair(fpa, r=4):
+        return fpa.fgr[r] | (fpa.fgr[r + 1] << 32)
+
+    def cause(self, fpa):
+        return (fpa.fcsr >> 12) & 0x3F
+
+    def test_random_nearest_matches_host(self):
+        # Host floats are binary64, correctly rounded to nearest: the reference itself.
+        rng = random.Random(2)
+        for _ in range(4000):
+            a = d2b(rng.uniform(-1, 1) * 2.0 ** rng.randint(-400, 400))
+            b = d2b(rng.uniform(-1, 1) * 2.0 ** rng.randint(-400, 400))
+            if b2d(b) == 0:
+                continue
+            for fn, op in ((ADD, float.__add__), (SUB, float.__sub__),
+                           (MUL, float.__mul__), (DIV, float.__truediv__)):
+                fpa = self.run_op(d_op(fn), a, b)
+                want = d2b(op(b2d(a), b2d(b)))
+                self.assertEqual(self.pair(fpa), want, (fn, hex(a), hex(b)))
+                fa, fb = Fraction(b2d(a)), Fraction(b2d(b))
+                exact = {ADD: fa + fb, SUB: fa - fb, MUL: fa * fb, DIV: fa / fb}[fn] \
+                    == Fraction(b2d(want))
+                self.assertEqual(self.cause(fpa), 0 if exact else 1)
+
+    def test_pairs_and_unary(self):
+        fpa = self.run_op(d_op(NEG), d2b(1.5))
+        self.assertEqual((fpa.fgr[4], fpa.fgr[5]), (0, 0xBFF80000))      # low word even
+        fpa = self.run_op(d_op(ABS), d2b(-2.0))
+        self.assertEqual(self.pair(fpa), d2b(2.0))
+        fpa = self.run_op(d_op(MOV), 0x00000000_00000001, fcsr=0x3F000)  # MOV.D copies a denormal
+        self.assertEqual((self.pair(fpa), fpa.fcsr), (1, 0x3F000))
+        fpa = self.run_op(d_op(ADD, fs=1), d2b(1.0), d2b(1.0))           # odd register
+        self.assertEqual((self.cause(fpa), self.pair(fpa)), (0x20, 0xDEADBEEF_CAFEF00D))
+
+    def test_unimplemented(self):
+        one = d2b(1.0)
+        for ins, a, b in ((d_op(ADD), 1, one),                               # denormal
+                          (d_op(MUL), d2b(2.0 ** -600), d2b(2.0 ** -600)),   # tiny
+                          (d_op(SUB), d2b(2.0 ** -1021), d2b(1.5 * 2.0 ** -1022)),  # exact tiny
+                          (d_op(ADD), 0x7FF80000_00000000, one),             # sNaN, V off
+                          (d_op(DIV), 0, 0),                                 # 0/0, V off
+                          (d_op(0x04), one, one),                            # SQRT.D
+                          (d_op(0x20), 0x7FF00000_00000001, 0),              # CVT.S.D of a qNaN
+                          (d_op(CVTWS), d2b(2.0 ** 31), 0),                  # CVT.W.D range
+                          (d_op(0x20), d2b(2.0 ** -140), 0),                 # CVT.S.D tiny
+                          (d_op(0x21), one, 0),                              # CVT.D.D
+                          (d_op(0x3C), 0x7FF00000_00000001, one)):           # C.LT.D, qNaN
+            fpa = self.run_op(ins, a, b, fcsr=0x7C)
+            self.assertEqual(self.cause(fpa), 0x20, hex(ins))
+            self.assertEqual(self.pair(fpa), 0xDEADBEEF_CAFEF00D, hex(ins))
+            self.assertEqual(fpa.fcsr & 0x7C, 0x7C)
+
+    def test_conversions(self):
+        rng = random.Random(3)
+        for _ in range(3000):
+            x = rng.uniform(-1, 1) * 2.0 ** rng.randint(-120, 120)
+            for rm in range(4):
+                # CVT.S.D against the host's binary64 -> binary32, made exact with Fraction
+                fpa = self.run_op(d_op(0x20), d2b(x), fcsr=rm)
+                want = f2b(x) if rm == 0 else R3010Ref.single(Fraction(x), rm)
+                self.assertEqual(fpa.fgr[4], want, (x, rm))
+            fpa = self.run_op(d_op(CVTWS), d2b(x * 2.0 ** 20))               # CVT.W.D, nearest
+            y = x * 2.0 ** 20
+            if abs(y) < 2.0 ** 31 - 1:
+                self.assertEqual(fpa.fgr[4], round(y) & 0xFFFFFFFF, y)
+            w = rng.getrandbits(32)
+            fpa = self.run_op((0x11 << 26) | (20 << 21) | (4 << 6) | 0x21, w)   # CVT.D.W
+            self.assertEqual(self.pair(fpa), d2b(float(w - ((w & 0x80000000) << 1))))
+            s = f2b(rng.uniform(-1, 1) * 2.0 ** rng.randint(-100, 125))   # normal singles
+            fpa = R3010()
+            fpa.fgr[0] = s
+            fpa.cop1(s_op(0x21))                                          # CVT.D.S
+            self.assertEqual(self.pair(fpa), d2b(b2f(s)))
+        fpa = self.run_op(d_op(0x20), d2b(3.5e38), fcsr=1)                   # CVT.S.D overflow, RZ
+        self.assertEqual((fpa.fgr[4], self.cause(fpa)), (0x7F7FFFFF, 0x05))
+        fpa = self.run_op(d_op(0x20), 0x7FF80000_00000000, fcsr=0x800)       # sNaN, V on: trap
+        self.assertEqual((self.cause(fpa), self.pair(fpa)), (0x10, 0xDEADBEEF_CAFEF00D))
+
+    def test_compare(self):
+        one, two = d2b(1.0), d2b(2.0)
+        for cond, a, b, want in ((0x2, one, one, True), (0x4, one, two, True),
+                                 (0x4, two, one, False), (0x6, 1 << 63, 0, True),
+                                 (0x1, 0x7FF00000_00000001, one, True)):
+            fpa = self.run_op(d_op(0x30 | cond), a, b)
+            self.assertEqual(fpa.condition(), want, (cond, hex(a)))
+            self.assertEqual(self.cause(fpa), 0)
+
+
+class R3010Ref:
+    @staticmethod
+    def single(exact, rm):
+        from r3010_ref import to_float, S
+        return to_float(exact, rm, S, 1 if exact < 0 else 0)[0]
+
+
 if __name__ == "__main__":
     unittest.main()
