@@ -32,6 +32,7 @@ CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv \
     $(IADTM_IP)/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \
     $(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv \
+    $(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit_r3000.sv \
     $(IADTM_IP)/units/cpu/mips32_1/program_counter/hdl/program_counter.sv \
     $(IADTM_IP)/units/cpu/mips32_1/registers/hdl/registers.sv \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/ahb_decoder.sv \

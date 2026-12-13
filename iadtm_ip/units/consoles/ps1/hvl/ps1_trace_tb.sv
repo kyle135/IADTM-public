@@ -206,6 +206,7 @@ module ps1_trace_tb #(
         .i_cause_bd        ( dut.u_ps1_cpu.u_cpu.g_cp0_r3k.u_coprocessor_0.r_cause_bd      ),
         .i_epc             ( dut.u_ps1_cpu.u_cpu.g_cp0_r3k.u_coprocessor_0.r_epc           ),
         .i_badvaddr        ( dut.u_ps1_cpu.u_cpu.g_cp0_r3k.u_coprocessor_0.r_badvaddr      ),
+        .i_random          ( 6'd0                                                          ),
         .i_bus_adr         ( dut.w_cpu_adr                                              ),
         .i_bus_wdat        ( dut.w_cpu_wdat                                             ),
         .i_bus_byte_en     ( dut.w_cpu_byte_en                                          ),

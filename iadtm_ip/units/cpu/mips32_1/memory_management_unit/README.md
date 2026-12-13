@@ -29,7 +29,8 @@ Both instances share the same CP0 TLB management signals (`tlb_we`, `tlb_index`,
 ```text
 memory_management_unit/
 ├── hdl/
-│   └── memory_management_unit.sv    # RTL module
+│   ├── memory_management_unit.sv    # RTL module (4KEc TLB)
+│   └── memory_management_unit_r3000.sv  # R3000 TLB for the R3000A mode (TLB_ENABLE = 1)
 ├── hvl/
 │   ├── interface/
 │   │   └── src/
@@ -131,9 +132,17 @@ TLB entries are written by the CP0 coprocessor via TLBWI (write-indexed) and TLB
 | `tlb_re` | 1 | TLBR: return entry `tlb_index` on `tlb_read_entry_hi`, `tlb_read_entry_lo0`, `tlb_read_entry_lo1`, `tlb_read_page_mask` (0 for an entry never written) |
 | `tlb_probe` | 1 | TLBP: compare every entry with `tlb_entry_hi`, each under its own PageMask; `tlb_probe_hit` and `tlb_probe_index` |
 
-The R3000 single-page layout this module had before 2026-12-11 is not kept. The PS1's
-R3000A mode builds the core without a TLB (see the
-[4KEc map](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §3.3).
+The R3000 single-page layout this module had before 2026-12-11 now lives in its own module,
+`hdl/memory_management_unit_r3000.sv` (2026-12-12), which `mips32_1` builds only with
+`R3000A = 1, TLB_ENABLE = 1` (the PS1 builds neither TLB). It holds 64 entries of one 4 KB
+page, `{VPN, PID}` / `{PFN, N, D, V, G}`, and serves both the fetch and the data side
+(`i_*` and `d_*` ports): each returns the physical address, the cacheable flag (N clear in a
+mapped segment, else kseg0), an address error (bit 31 in user mode), a miss, an invalid
+entry, `d_tlb_modified` (a store to D = 0) and `*_multi` (more than one entry matched; the
+lowest index is used). The management ports are `tlb_we`, `tlb_windex`, `tlb_entry_hi`,
+`tlb_entry_lo`, `tlb_rindex` (TLBR) and the probe outputs `tlb_probe_hit` and
+`tlb_probe_index`. See the core README §6.7 and the
+[4KEc map](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §3.3.
 
 ---
 

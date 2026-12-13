@@ -208,7 +208,7 @@ This keeps correctness and verification tractable.
 4. **Step 4** *(done)*: `Count/Compare` timer interrupt — Count increments every cycle; Count == Compare raises IP7.
 5. **Step 5** *(done)*: directed and random exception sequences (`mips32_1_sequence_exception`, `mips32_1_exception_tb`, `mips32_1_assert_tb`) and the UVM predictor's exception check (`VER-038`).
 
-What comes next is the 4KEc map ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.2): the 4KEc's CP0 registers and formats, then the R3000A CP0 for the R3000A mode. The TLB registers are done (step 3, 2026-12-11); HWREna, LLAddr, Watch, Config3 and the interrupt registers (SRSCtl, IntCtl.VS) remain (steps 4 and 5).
+What comes next is the 4KEc map ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.2): the 4KEc's CP0 registers and formats, then the R3000A CP0 for the R3000A mode. The TLB registers are done (step 3, 2026-12-11); HWREna, LLAddr, Watch, Config3 and the interrupt registers (SRSCtl, IntCtl.VS) remain (steps 4 and 5). The R3000A mode's CP0 is a separate module, `hdl/coprocessor_0_r3000a.sv` (step 6, 2026-12-08); with `TLB_ENABLE = 1` (2026-12-12) it adds the R3000's Index, Random, EntryLo, Context and EntryHi, TLBR/TLBP and SR.TS. See the core README §6.7.
 
 ---
 

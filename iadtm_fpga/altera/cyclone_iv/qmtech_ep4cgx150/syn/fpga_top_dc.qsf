@@ -318,6 +318,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom_ahb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit_r3000.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/compare/hdl/floating_point_compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/divide/hdl/floating_point_divide.sv

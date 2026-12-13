@@ -136,7 +136,7 @@ A 4KEc has a 32-bit CP2 interface (single issue, in-order transfers to the copro
 
 ## 3. Layer 2: 4KEc → R3000A mode (`R3000A = 1`)
 
-The mode changes behaviour; it does not delete anything from the default build. The PS1 builds the core with `R3000A = 1, FPU_ENABLE = 0, COP2_ENABLE = 1, LINE_PORT = 1, R3000A_PRID = 32'h2, WRITE_STROBES = 1` (built 2026-12-08; the mode has no TLB, so there is no `TLB_ENABLE`). What was built, and the gaps, are in the core README's §6.7.
+The mode changes behaviour; it does not delete anything from the default build. The PS1 builds the core with `R3000A = 1, FPU_ENABLE = 0, COP2_ENABLE = 1, LINE_PORT = 1, R3000A_PRID = 32'h2, WRITE_STROBES = 1` (built 2026-12-08; `TLB_ENABLE = 1` adds the R3000 TLB, built 2026-12-12, which the PS1 leaves out). What was built, and the gaps, are in the core README's §6.7.
 
 ### 3.1 Instruction set
 
@@ -168,8 +168,8 @@ The mode changes behaviour; it does not delete anything from the default build. 
 
 | Item | 4KEc | R3000A mode |
 |---|---|---|
-| Entries | 16 dual, PageMask | 64 single 4 KB pages (`N` parameter), Random 63 down to 8 |
-| Formats | EntryLo0/1, C field, 8-bit ASID | EntryLo PFN/N/D/V/G, 6-bit PID: today's single-page TLB, kept for this mode |
+| Entries | 16 dual, PageMask | 64 single 4 KB pages, Random 63 down to 8 every clock. Built 2026-12-12 as `memory_management_unit_r3000.sv` behind `TLB_ENABLE = 1` (core README §6.7); PS1 `make cpu_trace_tlb` |
+| Formats | EntryLo0/1, C field, 8-bit ASID | EntryLo PFN/N/D/V/G, 6-bit PID; Index, Random, Context, EntryHi; UTLB miss, TLBL/TLBS, Mod; SR.TS on a double match |
 | Segments | kuseg, kseg0, kseg1, kseg2, kseg3; ERL unmaps kuseg | kuseg, kseg0, kseg1, kseg2 (kseg2 = 0xC000_0000 up, mapped); no ERL |
 | `TLB_ENABLE = 0` (PS1) | — | Nothing mapped: kuseg is physical = vaddr[28:0] and cacheable, kseg2 untranslated and uncached (the PS1 cache-control register is at 0xFFFE_0130) |
 
@@ -225,7 +225,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3). **Done 2026-12-11: new directed `verilator_tlb_check` 63 of 63; `memory_management_unit` UVM passes (xsim, 99% coverage); CP0 UVM 601 checks; `verilator_interrupt_all` 31 of 31; exception 194, refill 18; `mips32_1x4` `icache_smc_check` passes; ML505 firmware updated (not compiled: no MIPS gcc on this host)** | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4) | `mips32_1_exception_tb` |
 | 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |
-| 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66. The R3010 subset followed 2026-12-12, single precision only (§3.6): PS1 `make cpu_trace_fpa` runs every CPU program and `fpa` on an `FPU_ENABLE = 1` bench against `r3010_ref.py`** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
+| 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66. The R3010 subset followed 2026-12-12, single then double precision (§3.6): PS1 `make cpu_trace_fpa` runs every CPU program and `fpa` on an `FPU_ENABLE = 1` bench against `r3010_ref.py`. The R3000 TLB followed 2026-12-12 behind `TLB_ENABLE` (§3.3): PS1 `make cpu_trace_tlb` runs `tlb` against `r3000_tlb_ref.py`** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
 | 7 | PS1 on `mips32_1`; delete `cpu/aor3000`. **Done 2026-12-08: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42, ZedBoard bitstream timed (not yet run on the board); `cpu/aor3000` deleted (in git history up to `04bad81a`)** | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.

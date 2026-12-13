@@ -747,7 +747,8 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `ICACHE_CFG` / `DCACHE_CFG` | `0` | Config1 {S, L, A} fields of the outside caches; 0 = none |
 | `FPU_ENABLE` | `1` | 0: no CP1; CP1 encodings raise Coprocessor Unusable (CE = 1) and synthesis removes it |
 | `COP2_ENABLE` | `0` | 1: the CP2 port ([§6.5](#65-coprocessor-2-port)) is live and Config1.C2 = 1; 0: every COP2 encoding raises Coprocessor Unusable (CE = 2) |
-| `R3000A` | `0` | 1: the R3000A mode ([§6.7](#67-r3000a-mode)); needs `FPU_ENABLE = 0` |
+| `R3000A` | `0` | 1: the R3000A mode ([§6.7](#67-r3000a-mode)); `FPU_ENABLE = 1` there builds the R3010 FPA |
+| `TLB_ENABLE` | `0` | R3000A mode only. 1: the R3000's 64-entry TLB and its COP0 registers ([§6.7](#67-r3000a-mode)); 0: no TLB, as on the PS1 |
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
 | `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
 
@@ -906,13 +907,14 @@ the default build is unchanged.
   [`coprocessor_1/README.md`](coprocessor_1/README.md) §2 item 9 and the
   [map](doc/MIPS32_1_4KEC_R3000A_MAP.md) §3.6.
 - **COP0:** `coprocessor_0_r3000a.sv` replaces `coprocessor_0.sv`: BadVAddr (r8), SR (r12,
-  written through the mask `0xF27FFF3F`), Cause (r13, only IP1:0 writable), EPC (r14) and
+  written through the mask `0xF27FFF3F`, `0xF25FFF3F` with the TLB), Cause (r13, only IP1:0 writable), EPC (r14) and
   PRId (r15), and the debug registers (r3, r5-r7, r9, r11; below); r16-r31 read 0.
   Exception entry pushes SR's KU/IE stack and `RFE` pops it. The vector is `0xBFC00180`
   with SR.BEV set, else `0x80000080`; a COP0 breakpoint uses `0xBFC00140` or `0x80000040`.
-- **No TLB:** kuseg, kseg0 and kseg1 map to the low 512 MB, kseg2 is untranslated, kseg1
-  is uncached, and in user mode (SR.KUc) an address at or above `0x80000000` raises
-  AdEL/AdES.
+- **No TLB (`TLB_ENABLE = 0`, the PS1):** kuseg, kseg0 and kseg1 map to the low 512 MB,
+  kseg2 is untranslated, kseg1 is uncached, and in user mode (SR.KUc) an address at or
+  above `0x80000000` raises AdEL/AdES.
+- **R3000 TLB (`TLB_ENABLE = 1`):** see below.
 - **Load delay slot:** a load, MFC0, MFC2 or CFC2 writes its register one instruction late:
   the next instruction reads the old value. A load-class instruction in the slot that writes
   the same register cancels the first; LWL/LWR there merge with the value still in flight.
@@ -953,7 +955,36 @@ LR33300 datasheet) and DuckStation:
   reads the registers live in EX, so an MTC0 to them acts from the next instruction on.
   The PS1's `debugregs` program checks all of this.
 
-Known gaps: no TLB variant of the mode, and DCIC's trace break (TE, any
+R3000 TLB (2026-12-12, `TLB_ENABLE = 1`), after the IDT 79R3081 manual (chapters 5 and 6;
+the R3000A's MMU is the same):
+- **Entries:** `memory_management_unit/hdl/memory_management_unit_r3000.sv` holds 64 fully
+  associative entries of one 4 KB page each: EntryHi `{VPN[31:12], PID[11:6]}`, EntryLo
+  `{PFN[31:12], N, D, V, G}`. An entry matches on its VPN and on its PID or G. kuseg and
+  kseg2 go through it; kseg0 and kseg1 still map to `va[28:0]`, and in user mode bit 31 set
+  is still AdEL/AdES before any lookup. N clears the cacheable flag.
+- **Registers:** Index (r0: P[31], index[13:8]; MTC0 keeps P), Random (r1: `[13:8]`, counts
+  down 63..8 every clock and wraps to 63; reset 63; MTC0 ignored), EntryLo (r2, mask
+  `0xFFFFFF00`), Context (r4: PTEBase[31:21] writable, BadVPN[20:2] = `va[30:12]`) and
+  EntryHi (r10, mask `0xFFFFFFC0`). They are no longer Reserved Instruction.
+- **Operations:** TLBR, TLBWI, TLBWR (at Random) and TLBP (Index.P set on a miss), COP0
+  CO-format words with rs bit 4 set.
+- **Exceptions:** a kuseg miss is a UTLB miss at `0x80000000` (`0xBFC00100` with SR.BEV);
+  a kseg2 miss, V = 0 (TLBL for a fetch or load, TLBS for a store) and a store to a D = 0
+  page (Mod, ExcCode 1) use the general vector. Each loads BadVAddr, Context.BadVPN and
+  EntryHi.VPN, keeping the PID; an address error loads only BadVAddr. A data address
+  error outranks the data TLB exceptions (manual table 6.7), so the alignment check now
+  comes from the op-code (`ex_misalign`), not from the access that was let through.
+- **SR.TS (bit 21):** set when a lookup matches more than one entry, read-only, cleared
+  only by reset. The manual leaves such a translation undefined; the lowest index wins.
+- **Reset:** entry i holds VPN `0x80000 + i` (a kseg0 page, never looked up), PID 0 and
+  EntryLo 0, so no entry matches until software writes one.
+
+The PS1's `cpu_trace_tlb` (`TLB_ENABLE = 1`, program `tlb`) checks all of this against
+`r3000_tlb_ref.py` in the reference interpreter. Random cannot be predicted from the
+program alone, so the trace monitor writes a `W <random>` record before each TLBWR or MFC0
+from Random, and the interpreter replays it.
+
+Known gaps: DCIC's trace break (TE, any
 jump or branch) and jump redirection (bits 12-13) are not built: DCIC keeps the bits and
 nothing happens. The data compare is on the address path into `memory_read`, so the
 ZedBoard PS1 build should be checked for timing. Two timing differences are kept on purpose. The
@@ -1622,7 +1653,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done (without the R3000 TLB; the R3010 FPA followed on 2026-12-12) and runs the PS1 (`cpu_trace` 66 of 66); steps 4 and 5 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; steps 4 and 5 follow (`FEAT-051`).
 
 ---
 
@@ -1633,6 +1664,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.45 | 2026-12-13 | _pending_ | **R3000 TLB in the R3000A mode (`FEAT-051`).** New parameter `TLB_ENABLE` (R3000A mode only, default 0; the PS1 leaves it off). With it the mode builds `memory_management_unit/hdl/memory_management_unit_r3000.sv`: 64 fully associative 4 KB entries (`{VPN, PID}` / `{PFN, N, D, V, G}`) serving fetch and data, and `coprocessor_0_r3000a` gains Index, Random (63 down to 8 every clock), EntryLo, Context and EntryHi with their write masks, TLBR/TLBWI/TLBWR/TLBP, and SR.TS (set on a double match, read-only, cleared by reset). A kuseg miss goes to the UTLB vector (`0x80000000`, `0xBFC00100` with BEV); a kseg2 miss, an invalid entry and a store to a clean page raise TLBL/TLBS/Mod at the general vector, loading BadVAddr, Context.BadVPN and EntryHi.VPN. A data address error now outranks the data TLB exceptions in the R3000A mode (`ex_misalign`, from the op-code). See §6.7. New PS1 `make cpu_trace_tlb` (program `tlb`, model `r3000_tlb_ref.py`; trace record `W` replays Random) 1 of 1, and twenty-two RTL mutations each fail it; PS1 `cpu_trace` 68 of 68, `cpu_trace_fpa` 40 of 40, `system_trace` 54 of 54, `ddr_trace` 44 of 44; default build: exception 213, TLB 63, refill, branch, R2 15, CP2, OS and assert smoke and UVM `verilator_all` pass. | `FEAT-051` |
 | 7.44 | 2026-12-12 | `5bebd1e3` | **R3010 double precision in the R3000A mode (`FEAT-051`).** With `FPU_ENABLE = 1` the R3000A mode runs the R3010's D format: ADD, SUB, MUL, DIV, ABS, MOV, NEG, C.cond and CVT.W.D, and CVT.S.D, CVT.D.S and CVT.D.W, on even/odd FPR pairs (low word in the even register). The decoder passes `cp1_fp_fmt_d` and `cp1_fp_res_d` (`ex_fp_fmt_d`, `ex_fp_res_d`); `coprocessor_1` reads `{FPR[fs\|1], FPR[fs]}`, writes FPR[fd] and FPR[fd\|1] together, and in `generate if (R3000A)` adds a binary64 `floating_point` and the new `fp_convert_d`, so the default build is unchanged. `math/floating_point`'s four units now take `D = 32` or `64`. The E rules are those of single precision; a quiet NaN to CVT.S.D or CVT.D.S is E. See §6.7 and [`coprocessor_1/README.md`](coprocessor_1/README.md) §2 item 9. New PS1 program `fpa_double`; `fpa` swaps its ADD.D case (now implemented) for ROUND.W.S. PS1 `cpu_trace_fpa` 40 of 40, `cpu_trace` 68 of 68, `system_trace` 54 of 54, `ddr_trace` 44 of 44; thirteen RTL mutations each fail `fpa_double`; default build: exception, TLB, refill, branch, R2, CP2, OS and assert smoke, UVM `verilator_all` and `coprocessor_1`'s UVM pass. | `FEAT-051` |
 | 7.43 | 2026-12-12 | `5575b6e2` | **ABS.S and NEG.S signal on a signalling NaN (`BUG-084`).** In the MIPS32 mode a signalling NaN in fs gives the default NaN `0x7FBFFFFF` with Cause.V and Flags.V, or with Enable.V traps FPE leaving FPR[fd] and Flags; anything else, quiet NaNs included, changes only the sign, and both now write Cause. The R3000A mode keeps the R3010's rule. New `mips32_1_exception_tb` test 31 (`FPU_SIGN_NAN`): 213 checks pass. | `BUG-084` |
 | 7.42 | 2026-12-12 | `bada447c` | **R3010 FPA in the R3000A mode (`FEAT-051`).** With `FPU_ENABLE = 1` the R3000A mode decodes only the R3010's COP1 encodings (others reach CP1 as `FP_UNIMP`), gives MFC1/CFC1 a load delay slot, and takes CP1's exceptions as the FPA interrupt: `coprocessor_1` gains `R3000A` (FCR0 `0x300`, FCSR mask `0x0083FFFF`, E for denormal operands, tiny results and invalid operations with Enable.V clear, Cause from ABS.S/NEG.S) and `cp1_fpa_int`, ORed into Int(3) = Cause.IP5; `exc_fpe` fires only with SR.IEc and IM5 (`o_ip5_enabled`), with ExcCode 0. See §6.7 and [`coprocessor_1/README.md`](coprocessor_1/README.md) §2 item 9. PS1 `cpu_trace_fpa` 39 of 39 (new `fpa`), `cpu_trace` 68 of 68, `system_trace` 54 of 54, `ddr_trace` 44 of 44; default build: exception, TLB 63, refill, branch, R2 15, CP2, OS and assert smoke and UVM `verilator_all` pass. | `FEAT-051` |

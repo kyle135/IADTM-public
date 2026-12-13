@@ -31,7 +31,8 @@ MEMORY_MANAGEMENT_UNIT_HVL_DIRECTORY := $(abspath $(MEMORY_MANAGEMENT_UNIT_DIREC
 ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1_DIRECTORY)/coprocessor_0/hdl/tlb.sv \
-	$(MEMORY_MANAGEMENT_UNIT_HDL_DIRECTORY)/memory_management_unit.sv
+	$(MEMORY_MANAGEMENT_UNIT_HDL_DIRECTORY)/memory_management_unit.sv \
+	$(MEMORY_MANAGEMENT_UNIT_HDL_DIRECTORY)/memory_management_unit_r3000.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \

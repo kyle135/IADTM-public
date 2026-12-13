@@ -20,7 +20,8 @@
 //      nothing plugged into its ports.
 //      ps1_cpu_trace_monitor writes the event trace that sw/tools/ps1_mips_ref.py
 //      checks; ps1_trace_tb runs the same programs on the ps1 top level. FPA = 1 (make
-//      cpu_trace_fpa) builds the core with its R3010 FPA, which a PS1 does not have.
+//      cpu_trace_fpa) builds the core with its R3010 FPA, and TLB = 1 (make cpu_trace_tlb)
+//      with the R3000's TLB; a PS1 has neither.
 //
 //      Plusargs: +BIOS_HEX=<file> (required), +RAM_HEX=<file>, +SEED=<n>,
 //                +WAIT_MAX=<n> (0 = no wait states), and the monitor's +TRACE=<file>,
@@ -29,7 +30,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0);
+module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
     localparam int RAM_WORDS  = (2 * 1024 * 1024) / 4;
     localparam int BIOS_WORDS = (512 * 1024) / 4;
 
@@ -92,7 +93,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0);
     int          request_wait;
     logic        request_active;
 
-    ps1_cpu #(.FPU_ENABLE(FPA)) uut (
+    ps1_cpu #(.FPU_ENABLE(FPA), .TLB_ENABLE(TLB)) uut (
         .i_clk            ( clk            ),
         .i_rst_n          ( rst_n          ),
         .o_bus_adr        ( bus_adr        ),
@@ -288,6 +289,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0);
         .i_cause_bd        ( uut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_cause_bd      ),
         .i_epc             ( uut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_epc           ),
         .i_badvaddr        ( uut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_badvaddr      ),
+        .i_random          ( uut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_random        ),
         .i_bus_adr         ( bus_adr                                          ),
         .i_bus_wdat        ( bus_wdat                                         ),
         .i_bus_byte_en     ( bus_byte_en                                      ),

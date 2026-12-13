@@ -16,7 +16,8 @@
 //
 //      The core is the repository's mips32_1 in its R3000A mode (FEAT-051): MIPS I only,
 //      the R3000 COP0 with RFE, the load delay slot (MFC0 and MFC2/CFC2 included), cache
-//      isolation, no TLB, no FPU (COP1 raises Coprocessor Unusable; FPU_ENABLE = 1 adds
+//      isolation, no TLB (TLB_ENABLE = 1 adds the R3000's TLB for the cpu_trace_tlb bench
+//      only), no FPU (COP1 raises Coprocessor Unusable; FPU_ENABLE = 1 adds
 //      the core's R3010 FPA for the cpu_trace_fpa bench only), PRId 2, and the CP2
 //      port to the GTE (SR.CU2 set). This module adds what the CW33300 has around it:
 //        * the 4 KB instruction cache (256 lines of four words, physical tags 31:12),
@@ -37,7 +38,8 @@ module ps1_cpu
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
-    parameter bit FPU_ENABLE = 1'b0     // 1: the R3010 FPA (a test build; the PS1 has none)
+    parameter bit FPU_ENABLE = 1'b0,    // 1: the R3010 FPA (a test build; the PS1 has none)
+    parameter bit TLB_ENABLE = 1'b0     // 1: the R3000's TLB (a test build; the PS1 has none)
 )  (//----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -112,6 +114,7 @@ module ps1_cpu
         .LINE_PORT           ( 1'b1                   ),
         .R3000A              ( 1'b1                   ),
         .R3000A_PRID         ( 32'h0000_0002          ),
+        .TLB_ENABLE          ( TLB_ENABLE             ),
         .WRITE_STROBES       ( 1'b1                   )
     ) u_cpu (
         .i_clk               ( i_clk                  ),

@@ -14,6 +14,9 @@
 //          S <word> <be> <data>  an acknowledged bus store (disabled lanes zeroed)
 //          X <code> <bd> <epc> <badvaddr>
 //                                an exception was taken (COP0 after entry)
+//          W <random>            before the I record of a TLBWR or an MFC0 from Random
+//                                (TLB builds): the Random value it used, which counts
+//                                clock cycles the reference model cannot see
 //          Q <cycle>             before the X record of an interrupt: the cycle whose
 //                                closing edge the CPU took it at
 //          T <cycle>             an access to the root counters, the interrupt
@@ -62,6 +65,8 @@ module ps1_cpu_trace_monitor
     input wire         i_cause_bd,
     input wire  [31:0] i_epc,
     input wire  [31:0] i_badvaddr,
+    // CP0 Random (TLB builds; 0 otherwise)
+    input wire  [ 5:0] i_random,
     // CPU system bus
     input wire  [31:0] i_bus_adr,
     input wire  [31:0] i_bus_wdat,
@@ -163,6 +168,12 @@ module ps1_cpu_trace_monitor
             cycle <= cycle + 1;
 
             if (i_retire) begin
+                // TLBWR (COP0, CO format, funct 6) or MFC0 (rs 0) from r1 (Random)
+                if (!i_exception_start && (i_instr[31:26] == 6'h10)
+                    && ((i_instr[25] && (i_instr[5:0] == 6'h06))
+                        || ((i_instr[25:21] == 5'd0) && (i_instr[15:11] == 5'd1)))) begin
+                    $fdisplay(trace_fd, "W %0d", i_random);
+                end
                 $fdisplay(trace_fd, "I %08h %08h", i_pc, i_instr);
                 instructions <= instructions + 1;
             end

@@ -79,6 +79,7 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit_r3000.sv \
 	$(IADTM_IP)/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv \
 	$(IADTM_IP)/units/math/floating_point/compare/hdl/floating_point_compare.sv \
 	$(IADTM_IP)/units/math/floating_point/divide/hdl/floating_point_divide.sv \

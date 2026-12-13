@@ -195,6 +195,9 @@ module mips32_1
                                           //    section 3): MIPS I only, R3000 COP0 with RFE, load delay
                                           //    slot, cache isolation, no TLB. Needs FPU_ENABLE = 0
     parameter logic [31:0] R3000A_PRID = 32'h0000_0230, // PRId in the R3000A mode (R3000A Rev 3.0)
+    parameter bit       TLB_ENABLE = 1'b0, // R3000A mode only: 1 builds the R3000's 64-entry TLB
+                                          //    (memory_management_unit_r3000), its COP0 registers
+                                          //    and TLBR/TLBWI/TLBWR/TLBP; 0 (the PS1) maps nothing
     parameter bit       WRITE_STROBES = 1'b0 // 1: SWL/SWR go out on d_* as one word beat with
                                           //    d_HWSTRB naming its bytes (the completer has
                                           //    byte enables); 0: as AHB-Lite beats, d_HWSTRB
@@ -462,6 +465,13 @@ module mips32_1
     wire [31:0]  tlb_read_entry_lo1;    // MMU readback of the odd page at tlb_index
     wire [31:0]  tlb_read_page_mask;    // MMU readback of the page mask at tlb_index
     wire         tlb_probe_hit;         // MMU probe found a matching entry
+    wire         i_tlb_multi;           // R3000A TLB: the fetch lookup matched two entries
+    wire         d_tlb_multi;           // R3000A TLB: the data lookup matched two entries
+    wire [  5:0] r3k_probe_index;       // R3000A TLB: TLBP's entry
+    wire [ 31:0] r3k_entry_hi;          // R3000A TLB: CP0 EntryHi
+    wire [ 31:0] r3k_entry_lo;          // R3000A TLB: CP0 EntryLo
+    wire [  5:0] r3k_index;             // R3000A TLB: CP0 Index
+    wire [  5:0] r3k_random;            // R3000A TLB: CP0 Random
     wire [  4:0] tlb_probe_index;       // MMU probe matched index
     // Write Back Stage                 //-----------------------------------------------
     wire [O-1:0] wb_c_adr;              // Next GPR C Register Address
@@ -520,6 +530,8 @@ module mips32_1
     reg          id_ifault_adel;        // ID: the fetch is an address error (misaligned PC, or a
     reg          rd_ifault_adel;        //     kernel address in user mode), not a TLB fault
     reg          ex_ifault_adel;
+    reg          id_imulti, rd_imulti;  // R3000A TLB: the fetch matched two entries
+    reg          ex_imulti;             //     (sets SR.TS when the instruction executes)
     reg          ex_cpu_unusable;       // EX: Coprocessor Unusable (BUG-055)
     reg  [  1:0] ex_cpu_ce;             // EX: ...for this coprocessor (Cause.CE)
     reg          nt_wait;               // a branch not taken left RD before its delay slot was fetched
@@ -791,7 +803,9 @@ module mips32_1
 
     // CO-format COP0 instructions (opcode=COP0, rs=5'b10000) carry TLB operations
     // in the function field.  Decode here in RD so the result can be registered into EX.
-    wire rd_is_cop0_co = !R3000A && rd_is_cop0 && (rd_cop_rs == 5'b10000);   // no TLB in the R3000A mode
+    // R3000A (TLB_ENABLE): any rs with bit 4 set is the CO format, as RFE's decode
+    wire rd_is_cop0_co = (!R3000A || TLB_ENABLE) && rd_is_cop0
+                         && (R3000A ? rd_cop_rs[4] : (rd_cop_rs == 5'b10000));
     localparam logic [2:0] TLBOP_NONE = 3'b000;
     localparam logic [2:0] TLBOP_WI   = 3'b001;
     localparam logic [2:0] TLBOP_WR   = 3'b010;
@@ -1042,9 +1056,17 @@ module mips32_1
                 COP1, LWC1, SWC1,                       // Coprocessor Unusable (FPU_ENABLE = 0)
                 6'h13, 6'h33, 6'h3B: rd_ri_r3k = 1'b0;  // COP3, LWC3, SWC3: Coprocessor Unusable
                 COP0: rd_ri_r3k = !((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
-                                    || (rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000)))
-                                  // MFC0/MTC0 with r0-r2, r4 or r10 (no such register)
-                                  || (((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100))
+                                    || (rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000))
+                                    // TLB_ENABLE: TLBR, TLBWI, TLBWR, TLBP
+                                    || (TLB_ENABLE && rd_cop_rs[4]
+                                        && ((rd_instruction[5:0] == 6'b000001)
+                                            || (rd_instruction[5:0] == 6'b000010)
+                                            || (rd_instruction[5:0] == 6'b000110)
+                                            || (rd_instruction[5:0] == 6'b001000))))
+                                  // MFC0/MTC0 with r0-r2, r4 or r10 (no such register
+                                  // without the TLB)
+                                  || (!TLB_ENABLE
+                                      && ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100))
                                       && ((rd_instruction[15:11] <= 5'd2)
                                           || (rd_instruction[15:11] == 5'd4)
                                           || (rd_instruction[15:11] == 5'd10)));
@@ -1226,6 +1248,7 @@ module mips32_1
             ex_ifault         <= 1'b0;
             ex_ifault_refill  <= 1'b0;
             ex_ifault_adel    <= 1'b0;
+            ex_imulti         <= 1'b0;
             ex_cpu_unusable   <= 1'b0;
             ex_cpu_ce         <= 2'd0;
             ex_rfe            <= 1'b0;
@@ -1312,6 +1335,7 @@ module mips32_1
             ex_ifault         <= rd_ifault        && rd_instruction_valid;
             ex_ifault_refill  <= rd_ifault_refill && rd_instruction_valid;
             ex_ifault_adel    <= rd_ifault_adel   && rd_instruction_valid;
+            ex_imulti         <= rd_imulti        && rd_instruction_valid;
             ex_cpu_unusable   <= rd_cpu_unusable;
             ex_cpu_ce         <= rd_cpu_ce;
             ex_rfe            <= rd_is_rfe && !rd_cpu_unusable;
@@ -1355,16 +1379,19 @@ module mips32_1
     reg if_fault_q;
     reg if_fault_refill_q;
     reg if_fault_adel_q;
+    reg if_multi_q;                    // R3000A TLB: the fetch matched two entries (SR.TS)
     wire if_addr_fault = (if_program_counter[1:0] != 2'b00) || i_addr_error;
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             if_fault_q        <= 1'b0;
             if_fault_refill_q <= 1'b0;
             if_fault_adel_q   <= 1'b0;
+            if_multi_q        <= 1'b0;
         end else if (!if_stall) begin
             if_fault_q        <= i_tlb_miss || i_tlb_invalid || if_addr_fault;
             if_fault_refill_q <= i_tlb_miss && !if_addr_fault;
             if_fault_adel_q   <= if_addr_fault;
+            if_multi_q        <= i_tlb_multi && (if_program_counter[1:0] == 2'b00);
         end
     end
 
@@ -1413,27 +1440,33 @@ module mips32_1
             id_ifault        <= 1'b0;
             id_ifault_refill <= 1'b0;
             id_ifault_adel   <= 1'b0;
+            id_imulti        <= 1'b0;
             rd_ifault        <= 1'b0;
             rd_ifault_refill <= 1'b0;
             rd_ifault_adel   <= 1'b0;
+            rd_imulti        <= 1'b0;
         end else begin
             if (fe_flush) begin
                 id_ifault        <= 1'b0;
                 id_ifault_refill <= 1'b0;
                 id_ifault_adel   <= 1'b0;
+                id_imulti        <= 1'b0;
             end else if (!rd_stall) begin
                 id_ifault        <= if_fetch_fault;
                 id_ifault_refill <= if_fetch_fault && if_fault_refill_q;
                 id_ifault_adel   <= if_fetch_fault && if_fault_adel_q;
+                id_imulti        <= if_instruction_valid && if_multi_q;
             end
             if (rd_flush) begin
                 rd_ifault        <= 1'b0;
                 rd_ifault_refill <= 1'b0;
                 rd_ifault_adel   <= 1'b0;
+                rd_imulti        <= 1'b0;
             end else if (!rd_stall) begin
                 rd_ifault        <= id_ifault;
                 rd_ifault_refill <= id_ifault_refill;
                 rd_ifault_adel   <= id_ifault_adel;
+                rd_imulti        <= id_imulti;
             end
         end
     end
@@ -1483,14 +1516,17 @@ module mips32_1
                          && (((memory_address ^ dbg_bda) & dbg_bdam) == {D{1'b0}})
                          && ((ex_mem_read  && dbg_armed(dbg_dcic, memory_address, 32'h0600_0000))
                           || (ex_mem_write && dbg_armed(dbg_dcic, memory_address, 32'h0A00_0000)));
-    // The data trap waits on address errors, computed here from the op code rather than
-    // from data_memory's alignment check (which depends on memory_read).
-    wire ex_dbg_misalign = (((ex_mem_op_code == LH_OP) || (ex_mem_op_code == LHU_OP)
-                             || (ex_mem_op_code == SH_OP)) && memory_address[0])
-                         || (((ex_mem_op_code == LW_OP) || (ex_mem_op_code == SW_OP)
-                              || (ex_mem_op_code == LWC2) || (ex_mem_op_code == SWC2))
-                             && (memory_address[1:0] != 2'b00));
-    wire ex_dbg_data_trap = ex_dbg_d_match && dbg_dcic[31] && !ex_dbg_misalign && !d_addr_error;
+    // A misaligned load or store, from the op code rather than from data_memory's
+    // alignment check, which needs memory_read/memory_write and so says nothing when the
+    // access does not go out (a TLB miss, a data breakpoint). The data trap and, in the
+    // R3000A mode, the TLB exceptions wait on it: an address error outranks both.
+    wire ex_misalign = (((ex_mem_op_code == LH_OP) || (ex_mem_op_code == LHU_OP)
+                         || (ex_mem_op_code == SH_OP)) && memory_address[0])
+                     || (((ex_mem_op_code == LW_OP) || (ex_mem_op_code == SW_OP)
+                          || (ex_mem_op_code == LWC1) || (ex_mem_op_code == SWC1)
+                          || (ex_mem_op_code == LWC2) || (ex_mem_op_code == SWC2))
+                         && (memory_address[1:0] != 2'b00));
+    wire ex_dbg_data_trap = ex_dbg_d_match && dbg_dcic[31] && !ex_misalign && !d_addr_error;
     wire ex_dbg_trap      = ex_dbg_exec_trap || ex_dbg_data_trap;
     // TAR: the target of the last taken branch. Its delay slot is in EX before another
     // branch can redirect (the next one waits in RD for EX to move), so it is the right
@@ -1811,10 +1847,14 @@ module mips32_1
                              ex_dbg_d_match,                           // DA
                              ex_dbg_pc_match && !exc_int,              // PC
                              (ex_dbg_pc_match && !exc_int) || ex_dbg_d_match}; // DB
-    assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
-    assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
-    assign exc_mod  = ex_mem_write && d_tlb_modified;
-    assign exc_adel = (ex_ifault && ex_ifault_adel) || (ex_mem_read && (memory_align_fault || d_addr_error));
+    // R3000A mode: a data address error outranks Mod, TLBL and TLBS (IDT 79R3081 manual,
+    // table 6.7), so a misaligned access to an unmapped page is AdEL/AdES.
+    wire   ex_d_tlb_ok = !R3000A || !ex_misalign;
+    assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && ex_d_tlb_ok && (d_tlb_miss || d_tlb_invalid));
+    assign exc_tlbs = ex_mem_write && ex_d_tlb_ok && (d_tlb_miss || d_tlb_invalid);
+    assign exc_mod  = ex_mem_write && ex_d_tlb_ok && d_tlb_modified;
+    assign exc_adel = (ex_ifault && ex_ifault_adel)
+                      || (ex_mem_read && (memory_align_fault || d_addr_error || (R3000A && ex_misalign)));
     // An isolated store (R3000A, SR.IsC) makes no data_memory access, so data_memory
     // checks no alignment for it; the R3000A checks the address ahead of the cache, so
     // a misaligned SH, SW or SWC2 still raises AdES here.
@@ -1822,7 +1862,8 @@ module mips32_1
                            && (((ex_mem_op_code == SH_OP) && memory_address[0])
                                || (((ex_mem_op_code == SW_OP) || (ex_mem_op_code == SWC2))
                                    && (memory_address[1:0] != 2'b00)));
-    assign exc_ades = ex_mem_write && (memory_align_fault || d_addr_error || ex_isc_misalign);
+    assign exc_ades = ex_mem_write && (memory_align_fault || d_addr_error || ex_isc_misalign
+                                       || (R3000A && ex_misalign));
     assign exc_cpu  = ex_cpu_unusable;
     assign exc_sys  = ex_syscall;
     assign exc_bp   = ex_break;
@@ -2275,14 +2316,26 @@ module mips32_1
         .HRDATA              ( d_HRDATA            ), // [I][D] Read Data
         .HREADY              ( d_HREADY            ));// [I][1] Ready
 
-    // R3000A mode: the R3000 coprocessor 0 (no TLB) in place of the MIPS32 one.
+    // R3000A mode: the R3000 coprocessor 0 in place of the MIPS32 one. With TLB_ENABLE a
+    // Mod, TLBL or TLBS taken loads Context and EntryHi (r3k_exc_tlb), and a UTLB miss (no
+    // entry for a kuseg address) takes the 0x000 vector (r3k_exc_utlb).
+    wire r3k_exc_tlb  = (exc_code == CP0_EXC_MOD) || (exc_code == CP0_EXC_TLBL)
+                        || (exc_code == CP0_EXC_TLBS);
+    wire r3k_exc_utlb = r3k_exc_tlb && !exc_bad_vaddr[31]
+                        && (ex_ifault ? ex_ifault_refill : d_tlb_miss);
+    // SR.TS: a fetch or a data lookup that matched two entries, for an instruction that
+    // executes (an interrupt takes it before it does; it runs again after)
+    wire r3k_tlb_multi = ex_valid && !exc_int
+                         && (ex_imulti || ((ex_mem_read || ex_mem_write) && !ex_misalign
+                                           && d_tlb_multi));
     generate
         if (R3000A) begin : g_cp0_r3k
             wire [3:0] w_r3k_cu;
             coprocessor_0_r3000a
             #(  //----------------------------------------//---------------------------------
                 .D                   ( D                   ), // Data width
-                .PRID                ( R3000A_PRID         )) // PRId read value
+                .PRID                ( R3000A_PRID         ), // PRId read value
+                .TLB_ENABLE          ( TLB_ENABLE          )) // R3000 TLB registers
             u_coprocessor_0                               //---------------------------------
             (   //----------------------------------------//---------------------------------
                 .i_clk               ( i_clk               ), // [I][1] Core clock
@@ -2299,11 +2352,13 @@ module mips32_1
                 .exc_ce              ( exc_ce              ), // [I][2] Cause.CE
                 .exc_epc             ( exc_epc             ), // [I][D] EPC
                 .exc_bd              ( exc_bd              ), // [I][1] Cause.BD
-                .exc_bad_vaddr_we    ( exc_adel || exc_ades), // [I][1] BadVAddr: address errors only
+                .exc_bad_vaddr_we    ( exc_adel || exc_ades || (TLB_ENABLE && r3k_exc_tlb) ), // [I][1] BadVAddr
                 .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D] Faulting address
                 .exc_bt              ( ex_bt && ex_in_delay_slot ), // [I][1] Cause.BT
                 .exc_tar             ( r3k_tar             ), // [I][D] TAR
                 .exc_debug           ( exc_debug           ), // [I][1] COP0 breakpoint: debug vector
+                .exc_tlb             ( r3k_exc_tlb         ), // [I][1] Mod/TLBL/TLBS: Context, EntryHi
+                .exc_utlb            ( r3k_exc_utlb        ), // [I][1] UTLB miss: vector 0x000
                 .exception_vector    ( exception_vector    ), // [O][D] 0x80000080 / 0xBFC00180
                 .exception_taken     ( exception_taken     ), // [O][1] Redirect now
                 .o_user_mode         ( cp0_user_mode       ), // [O][1] SR.KUc
@@ -2315,11 +2370,23 @@ module mips32_1
                 .o_dbg_bpcm          ( dbg_bpcm            ), // [O][D] BPCM
                 .o_dbg_bda           ( dbg_bda             ), // [O][D] BDA
                 .o_dbg_bdam          ( dbg_bdam            ), // [O][D] BDAM
-                .o_dbg_dcic          ( dbg_dcic            )); // [O][D] DCIC
+                .o_dbg_dcic          ( dbg_dcic            ), // [O][D] DCIC
+                .tlbr_req            ( tlb_re && ex_valid && !exception_req ),    // [I][1] TLBR commits
+                .tlbp_req            ( tlb_probe && ex_valid && !exception_req ), // [I][1] TLBP commits
+                .tlb_multi           ( r3k_tlb_multi       ), // [I][1] Two entries matched: SR.TS
+                .tlb_read_hi         ( tlb_read_entry_hi   ), // [I][32] Entry Index as EntryHi
+                .tlb_read_lo         ( tlb_read_entry_lo0  ), // [I][32] Entry Index as EntryLo
+                .tlb_probe_hit       ( tlb_probe_hit       ), // [I][1] TLBP hit
+                .tlb_probe_index     ( r3k_probe_index     ), // [I][6] TLBP index
+                .o_entry_hi          ( r3k_entry_hi        ), // [O][32] EntryHi
+                .o_entry_lo          ( r3k_entry_lo        ), // [O][32] EntryLo
+                .o_index             ( r3k_index           ), // [O][6] Index
+                .o_random            ( r3k_random          )); // [O][6] Random
             assign cp0_status_cu       = w_r3k_cu[2:0];
             assign cp0_ready           = 1'b1;
             assign cp0_usable          = 1'b1;
-            assign tlb_we              = 1'b0;
+            assign tlb_we              = TLB_ENABLE && ex_cp0_en
+                                         && ((ex_cp0_tlbop == TLBOP_WI) || (ex_cp0_tlbop == TLBOP_WR));
             assign tlb_index           = 5'd0;
             assign tlb_entry_hi        = 32'd0;
             assign tlb_entry_lo0       = 32'd0;
@@ -2331,6 +2398,10 @@ module mips32_1
             assign cp0_status_fr       = 1'b0;
         end else begin : g_cp0
         assign r3k_ip5_enabled = 1'b0;
+        assign r3k_entry_hi    = 32'd0;
+        assign r3k_entry_lo    = 32'd0;
+        assign r3k_index       = 6'd0;
+        assign r3k_random      = 6'd0;
         assign dbg_bpc  = {D{1'b0}};
         assign dbg_bpcm = {D{1'b0}};
         assign dbg_bda  = {D{1'b0}};
@@ -2486,8 +2557,55 @@ module mips32_1
     // R3000A mode (no TLB, as the PS1's CW33300): kuseg, kseg0 and kseg1 map to the low
     // 512 MB (physical = vaddr[28:0]), kseg2 is not translated. kuseg and kseg0 are
     // cacheable. In user mode (SR.KUc) an address at or above 0x80000000 is an address error.
+    // With TLB_ENABLE, kuseg and kseg2 go through the R3000's TLB instead
+    // (memory_management_unit_r3000, one TLB with a fetch and a data lookup).
     generate
-        if (R3000A) begin : g_xlat_r3k
+        if (R3000A && TLB_ENABLE) begin : g_xlat_r3k_tlb
+            memory_management_unit_r3000
+            #(  //----------------------------------------//---------------------------------
+                .A                   ( A                   )) // Address width
+            u_mmu_r3000                                   //---------------------------------
+            (   //----------------------------------------//---------------------------------
+                .i_clk               ( i_clk               ), // [I][1] Core clock
+                .i_rst_n             ( i_rst_n             ), // [I][1] Active-low reset
+                .i_user              ( cp0_user_mode       ), // [I][1] SR.KUc
+                .i_pid               ( r3k_entry_hi[11:6]  ), // [I][6] EntryHi.PID
+                .i_vaddr             ( if_program_counter  ), // [I][A] Fetch address
+                .i_paddr             ( if_phys_pc          ), // [O][A] Physical PC
+                .i_cacheable         ( if_phys_cacheable   ), // [O][1] Cacheable
+                .i_addr_error        ( i_addr_error        ), // [O][1] User fetch from kernel space
+                .i_tlb_miss          ( i_tlb_miss          ), // [O][1] No entry
+                .i_tlb_invalid       ( i_tlb_invalid       ), // [O][1] Entry with V clear
+                .i_multi             ( i_tlb_multi         ), // [O][1] Two entries matched
+                .d_vaddr             ( memory_address      ), // [I][A] Load/store address
+                .d_valid             ( ex_mem_read | ex_mem_write ), // [I][1] Load or store in EX
+                .d_store             ( ex_mem_write        ), // [I][1] Store
+                .d_paddr             ( memory_phys_address ), // [O][A] Physical address
+                .d_cacheable         ( memory_phys_cacheable ), // [O][1] Cacheable
+                .d_addr_error        ( d_addr_error        ), // [O][1] User access to kernel space
+                .d_tlb_miss          ( d_tlb_miss          ), // [O][1] No entry
+                .d_tlb_invalid       ( d_tlb_invalid       ), // [O][1] Entry with V clear
+                .d_tlb_modified      ( d_tlb_modified      ), // [O][1] Store, entry with D clear
+                .d_multi             ( d_tlb_multi         ), // [O][1] Two entries matched
+                .tlb_we              ( tlb_we_commit       ), // [I][1] TLBWI/TLBWR commits
+                .tlb_windex          ( (ex_cp0_tlbop == TLBOP_WR) ? r3k_random : r3k_index ), // [I][6]
+                .tlb_entry_hi        ( r3k_entry_hi        ), // [I][32] EntryHi
+                .tlb_entry_lo        ( r3k_entry_lo        ), // [I][32] EntryLo
+                .tlb_rindex          ( r3k_index           ), // [I][6] Index (TLBR)
+                .tlb_read_hi         ( tlb_read_entry_hi   ), // [O][32] TLBR: EntryHi
+                .tlb_read_lo         ( tlb_read_entry_lo0  ), // [O][32] TLBR: EntryLo
+                .tlb_probe_hit       ( tlb_probe_hit       ), // [O][1] TLBP hit
+                .tlb_probe_index     ( r3k_probe_index     )); // [O][6] TLBP index
+            assign i_paddr_valid      = !i_addr_error && !i_tlb_miss && !i_tlb_invalid;
+            assign d_paddr_valid      = !d_addr_error && !d_tlb_miss && !d_tlb_invalid && !d_tlb_modified;
+            assign tlb_read_entry_lo1 = 32'd0;
+            assign tlb_read_page_mask = 32'd0;
+            assign tlb_wdup           = 1'b0;
+            assign tlb_probe_index    = 5'd0;
+        end else if (R3000A) begin : g_xlat_r3k
+            assign i_tlb_multi     = 1'b0;
+            assign d_tlb_multi     = 1'b0;
+            assign r3k_probe_index = 6'd0;
             function automatic logic [A-1:0] r3k_phys(input logic [A-1:0] va);
                 return (va[31:30] == 2'b11) ? va : {3'b000, va[28:0]};
             endfunction
@@ -2512,6 +2630,9 @@ module mips32_1
             assign tlb_probe_hit         = 1'b0;
             assign tlb_probe_index       = 5'd0;
         end else begin : g_mmu
+        assign i_tlb_multi     = 1'b0;
+        assign d_tlb_multi     = 1'b0;
+        assign r3k_probe_index = 6'd0;
         // ── Instruction MMU ─────────────────────────────────────────────────────────────────
         // Translates the virtual PC to a physical address before instruction_memory sees it.
         // Direct-mapped regions (kseg0/kseg1) pass through combinationally; kuseg/kseg2/kseg3

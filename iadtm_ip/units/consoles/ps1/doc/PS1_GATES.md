@@ -7,7 +7,7 @@ that seems to pass by luck will come back as a regression later. See the
 [hardware description](PS1_HARDWARE.md) for what each block does.
 
 `make sim` runs every check that needs no outside image: `top_lint`, `cpu_smoke`,
-`memory_smoke`, `cpu_trace`, `cpu_trace_fpa`, `system_trace` and `ddr_trace`. The trace suites run each
+`memory_smoke`, `cpu_trace`, `cpu_trace_fpa`, `cpu_trace_tlb`, `system_trace` and `ddr_trace`. The trace suites run each
 program on the RTL and on an R3000A reference interpreter
 (`sw/tools/ps1_mips_ref.py`) and require their instruction, register-write and store traces
 to match, with timed devices (timers, GPU, SPU, DMA) stepped to the cycles the RTL records.
@@ -377,6 +377,27 @@ BadVAddr, SR and a count:
   word written, the pair read wrongly, each double E rule, CVT.S.D overflow, the
   compare's format select, ABS.D, the CVT.S.D/CVT.D.S and result-format decode) each
   fail it.
+- `tlb` (2026-12-12; `make cpu_trace_tlb` only): the R3000 TLB of `mips32_1`'s R3000A
+  mode, on a bench built with `TLB_ENABLE = 1` (`-GTLB=1`; the PS1 itself has no TLB).
+  The reference is `sw/tools/r3000_tlb_ref.py` (IDT 79R3081 manual, chapters 5 and 6;
+  unit tests built in), which `ps1_mips_ref.py --tlb` uses. Random counts down every
+  clock, so the monitor writes a `W <random>` record before each TLBWR and each MFC0 from
+  Random, and the interpreter replays those values. The program checks the reset state
+  (Random 63, Index, TS clear), the register masks, TS read-only, TLBR and TLBP (P on a
+  miss); translation by PID and by G, a kseg2 page, N; TLBL, TLBS and Mod with BadVAddr,
+  Context.BadVPN and EntryHi.VPN loaded and the PID kept; a UTLB miss at `0xBFC00100`
+  and a kseg2 miss at the general vector; a misaligned load or store to an unmapped page
+  (AdEL/AdES win, Context and EntryHi untouched); fetch misses, including a delay slot
+  that crosses into an unmapped page (Cause.BD); user mode running from a mapped page
+  (a mapped load, a kseg2 AdEL, TLBP as CpU); TLBWR, and the manual's UTLB refill
+  handler filling the TLB from a page table; SR.TS set by a double match; Random moving
+  and staying within 8-63 over 64 samples; and TLBR keeping N and D apart. Twenty-two RTL
+  mutations each fail it: the UTLB vector, PID ignored, no Mod, V ignored on either side,
+  kseg2 unmapped, TLBWR at Index, Random frozen or not wrapping at 8, no Context.BadVPN or
+  EntryHi.VPN, Context on AdEL, no TS or a writable TS, TLBP without P, MTC0 Index
+  writing P, the EntryHi mask, a TLB exception beating AdE, the highest matching entry
+  winning, a kseg2 miss at the UTLB vector, N and D swapped on TLBR, and user-mode kseg2
+  looked up.
 - `irq_controller`: `I_MASK` keeps bits 0-10; an `I_STAT` bit is set by a rising
   source edge, holds when the source falls, is not set again by a source that stays
   high, and clears on a written 0; byte and halfword writes leave the other lanes; a

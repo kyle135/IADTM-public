@@ -139,9 +139,14 @@ has none): MFC1, CFC1 (delayed like a load), MTC1, CTC1, LWC1, SWC1, BC1F/BC1T a
 single-precision operations; its interrupt is Cause.IP5, taken at the operation that
 raises it when SR lets IP5 in.
 
-Not modeled: GTE commands, the DCIC trace and jump-redirection breaks, TLB
-instructions and registers, loads with SR.IsC set, and the rest of kseg2: the
-interpreter stops with an error.
+R3000 TLB (--tlb; r3000_tlb_ref.py), for mips32_1's R3000A mode with TLB_ENABLE = 1 (a
+PS1 has none): kuseg and kseg2 mapped, Index, Random, EntryLo, Context and EntryHi,
+TLBR, TLBWI, TLBWR and TLBP, Mod/TLBL/TLBS (a kuseg miss at the UTLB vector) and SR.TS.
+Random comes from the RTL trace's W records.
+
+Not modeled: GTE commands, the DCIC trace and jump-redirection breaks, the TLB
+instructions without --tlb, loads with SR.IsC set, and the rest of kseg2 without
+--tlb: the interpreter stops with an error.
 
 Every read of a load's target by the instruction in its delay slot is recorded as a
 load-delay hazard. ps1_cpu implements the delay slot, so hazards are exercised, not
@@ -194,6 +199,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from r3010_ref import R3010  # noqa: E402
+from r3000_tlb_ref import R3000Tlb, TlbFault, mapped  # noqa: E402
 
 M32 = 0xFFFFFFFF
 RESET_PC = 0xBFC00000
@@ -239,12 +245,14 @@ class CpuError(Exception):
 class Trap(Exception):
     """An exception the CPU takes: raised while executing, handled by Cpu.step."""
 
-    def __init__(self, code, badvaddr=None, ce=0, debug=False):
+    def __init__(self, code, badvaddr=None, ce=0, debug=False, tlb=False, utlb=False):
         super().__init__(code)
         self.code = code
         self.badvaddr = badvaddr
         self.ce = ce
         self.debug = debug               # a COP0 breakpoint: the debug vector
+        self.tlb = tlb                   # Mod/TLBL/TLBS: Context and EntryHi too
+        self.utlb = utlb                 # ...a kuseg miss: the UTLB vector
 
 
 def s16(value):
@@ -2014,9 +2022,11 @@ class Spu:
 # CPU
 #--------------------------------------------------------------------------------------
 class Cpu:
-    def __init__(self, memory, reset_pc=RESET_PC, fpa=False):
+    def __init__(self, memory, reset_pc=RESET_PC, fpa=False, tlb=False):
         self.mem = memory
         self.fpa = R3010() if fpa else None   # R3010 FPA (mips32_1 FPU_ENABLE = 1); none on a PS1
+        self.tlb = R3000Tlb() if tlb else None  # R3000 TLB (mips32_1 TLB_ENABLE = 1); none on a PS1
+        self.randoms = None              # Random at each TLBWR/MFC0 from it (W records)
         self.r = [0] * 32
         self.hi = 0
         self.lo = 0
@@ -2102,10 +2112,13 @@ class Cpu:
             self.next_slot_target = target & M32
 
     # Memory access -------------------------------------------------------------------
-    @staticmethod
-    def internal(vaddr):
+    def phys(self, vaddr):
+        """The physical address of an access the checks have allowed."""
+        return self.tlb.phys(vaddr) if self.tlb else Memory.translate(vaddr)
+
+    def internal(self, vaddr):
         """'spad' or 'ctrl' for a CPU-internal data address, else None."""
-        phys = Memory.translate(vaddr)
+        phys = self.phys(vaddr)
         if SCRATCHPAD <= phys < SCRATCHPAD + SCRATCHPAD_SIZE:
             if vaddr >> 29 == 5:
                 raise CpuError(f"scratchpad through kseg1 ({vaddr:08x}) is a bus access "
@@ -2113,9 +2126,19 @@ class Cpu:
             return "spad"
         if phys & ~3 == CACHE_CONTROL:
             return "ctrl"
-        if vaddr >= 0xC0000000:
+        if vaddr >= 0xC0000000 and not self.tlb:
             raise CpuError(f"kseg2 address {vaddr:08x} is not modeled")
         return None
+
+    def tlb_translate(self, vaddr, store):
+        """With --tlb, look vaddr up (setting SR.TS on a double match): None, or the
+        Trap its fault raises (a data breakpoint outranks it). Returns (trap, cacheable)."""
+        if not self.tlb:
+            return None, None
+        try:
+            return None, self.tlb.translate(vaddr, store)[1]
+        except TlbFault as fault:
+            return Trap(fault.code, badvaddr=vaddr, tlb=True, utlb=fault.utlb), None
 
     def user_mode(self):
         return bool(self.sr & 0x2)
@@ -2124,8 +2147,11 @@ class Cpu:
         dtrap = self.data_breakpoint(addr, store)
         if addr & (align - 1) or (self.user_mode() and addr >= 0x80000000):
             raise Trap(EXC_ADES if store else EXC_ADEL, badvaddr=addr)
+        fault, _ = self.tlb_translate(addr, store)
         if dtrap:
             raise Trap(EXC_BP, debug=True)
+        if fault:
+            raise fault
 
     # COP0 breakpoints (DCIC) -----------------------------------------------------------
     def dcic_enabled(self, addr, kind_bits):
@@ -2150,10 +2176,15 @@ class Cpu:
     def fetch_word(self, vaddr):
         if vaddr & 3 or (self.user_mode() and vaddr >= 0x80000000):
             raise Trap(EXC_ADEL, badvaddr=vaddr)
-        if vaddr >= 0xC0000000 or self.internal(vaddr):
+        fault, cacheable = self.tlb_translate(vaddr, False)
+        if fault:
+            raise fault
+        if (vaddr >= 0xC0000000 and not self.tlb) or self.internal(vaddr):
             raise CpuError(f"instruction fetch from {vaddr:08x}")
-        phys = Memory.translate(vaddr)
-        if vaddr >= 0xA0000000 or not self.cache_control & 0x800:
+        phys = self.phys(vaddr)
+        if cacheable is None:
+            cacheable = vaddr < 0xA0000000
+        if not cacheable or not self.cache_control & 0x800:
             return self.mem.read_word(phys)
         index, word, tag = (phys >> 4) & 0xFF, (phys >> 2) & 3, phys >> 12
         line = self.icache.get(index)
@@ -2199,7 +2230,7 @@ class Cpu:
     def load_word(self, vaddr):
         if self.sr & 0x10000:
             raise CpuError(f"load from {vaddr:08x} with SR.IsC set is not modeled")
-        phys = Memory.translate(vaddr) & ~3
+        phys = self.phys(vaddr) & ~3
         if phys in (I_STAT, I_MASK):
             cycle = self.next_stamp(phys)
             if cycle is not None:
@@ -2235,14 +2266,14 @@ class Cpu:
             return self.bus.access(cycle, phys)
         target = self.internal(vaddr)
         if target == "spad":
-            offset = Memory.translate(vaddr) & (SCRATCHPAD_SIZE - 4)
+            offset = self.phys(vaddr) & (SCRATCHPAD_SIZE - 4)
             return int.from_bytes(self.scratchpad[offset:offset + 4], "little")
         if target == "ctrl":
             return self.cache_control
-        return self.mem.read_word(Memory.translate(vaddr))
+        return self.mem.read_word(self.phys(vaddr))
 
     def store(self, vaddr, data, byte_enable):
-        phys = Memory.translate(vaddr) & ~3
+        phys = self.phys(vaddr) & ~3
         mask = 0
         for lane in range(4):
             if byte_enable & (1 << lane):
@@ -2341,7 +2372,8 @@ class Cpu:
         ip = (self.cause & 0x300) | self.ip_lines()
         return bool(self.sr & 1) and bool(ip & self.sr & 0xFF00)
 
-    def enter_exception(self, code, epc_pc, in_slot, badvaddr=None, ce=0, debug=False):
+    def enter_exception(self, code, epc_pc, in_slot, badvaddr=None, ce=0, debug=False,
+                        tlb=False, utlb=False):
         """Exception entry: Cause, EPC, BadVAddr, the KU/IE stack, and the vector."""
         # A load in its delay slot completes; a load the faulting instruction issued
         # does not happen.
@@ -2358,8 +2390,11 @@ class Cpu:
             self.tar = self.slot_target
         if badvaddr is not None:
             self.badvaddr = badvaddr & M32
+        if tlb:
+            self.tlb.fault(self.badvaddr)
         self.sr = (self.sr & ~0x3F) | ((self.sr << 2) & 0x3F)
-        self.pc = (0xBFC00100 if self.sr & 0x00400000 else 0x80000000) | (0x40 if debug else 0x80)
+        self.pc = ((0xBFC00100 if self.sr & 0x00400000 else 0x80000000)
+                   | (0x40 if debug else 0x00 if utlb else 0x80))
         self.npc = (self.pc + 4) & M32
         self.branch_in_slot = False
         self.events.append(("X", code, int(in_slot), self.epc, self.badvaddr))
@@ -2409,7 +2444,8 @@ class Cpu:
             self.execute(instr, pc)
         except Trap as trap:
             self.steps += 1
-            self.enter_exception(trap.code, pc, in_slot, trap.badvaddr, trap.ce, trap.debug)
+            self.enter_exception(trap.code, pc, in_slot, trap.badvaddr, trap.ce, trap.debug,
+                                 trap.tlb, trap.utlb)
             return
         self.branch_in_slot = self.slot_follows
         self.slot_taken = self.next_slot_taken
@@ -2624,12 +2660,16 @@ class Cpu:
         garbage = rs in (0, 4) and rd >= 16               # r16-r31: no CpU, no RI
         if self.user_mode() and not self.sr & 0x10000000 and not garbage:
             raise Trap(EXC_CPU, ce=0)
-        if rs in (0, 4) and rd in (0, 1, 2, 4, 10):
+        if rs in (0, 4) and rd in (0, 1, 2, 4, 10) and not self.tlb:
             raise Trap(EXC_RI)
         debug_regs = {3: "bpc", 5: "bda", 9: "bdam", 11: "bpcm"}
         if rs == 0:                                       # MFC0: delayed like a load
             if garbage:
                 value = 0
+            elif rd == 1:
+                value = self.next_random() << 8
+            elif rd in (0, 2, 4, 10):
+                value = self.tlb.mfc0(rd)
             elif rd in debug_regs:
                 value = getattr(self, debug_regs[rd])
             elif rd == 6:
@@ -2639,7 +2679,7 @@ class Cpu:
             elif rd == 8:
                 value = self.badvaddr
             elif rd == 12:
-                value = self.sr
+                value = self.sr | (0x00200000 if self.tlb and self.tlb.ts else 0)
             elif rd == 13:
                 value = self.cause | self.ip_lines()
             elif rd == 14:
@@ -2652,21 +2692,47 @@ class Cpu:
         elif rs == 4:                                     # MTC0
             value = self.rd(rt)
             if rd == 12:
-                self.sr = (self.sr & ~SR_WRITE_MASK) | (value & SR_WRITE_MASK)
+                mask = SR_WRITE_MASK & ~0x00200000 if self.tlb else SR_WRITE_MASK  # TS read-only
+                self.sr = (self.sr & ~mask) | (value & mask)
+            elif rd in (0, 2, 4, 10):
+                self.tlb.mtc0(rd, value)
             elif rd == 13:
                 self.cause = (self.cause & ~CAUSE_WRITE_MASK) | (value & CAUSE_WRITE_MASK)
             elif rd in debug_regs:
                 setattr(self, debug_regs[rd], value)
             elif rd == 7:
                 self.dcic = (self.dcic & ~DCIC_WRITE_MASK) | (value & DCIC_WRITE_MASK)
-            elif rd in (6, 8, 14, 15) or garbage:
+            elif rd in (1, 6, 8, 14, 15) or garbage:
                 pass                                      # read-only
             else:
                 raise CpuError(f"MTC0 to COP0 register {rd} is not modeled")
         elif rs & 0x10 and ins & 0x3F == 0x10:            # RFE
             self.sr = (self.sr & ~0xF) | ((self.sr >> 2) & 0xF)
+        elif rs & 0x10 and self.tlb and ins & 0x3F in (1, 2, 6, 8):
+            funct = ins & 0x3F
+            if funct == 1:                                # TLBR
+                self.tlb.tlbr()
+            elif funct == 2:                              # TLBWI
+                self.tlb.write(self.tlb.index)
+            elif funct == 6:                              # TLBWR
+                self.tlb.write(self.next_random())
+            else:                                         # TLBP
+                self.tlb.tlbp()
         else:
             raise CpuError(f"COP0 instruction {ins:08x} is not modeled")
+
+    def next_random(self):
+        """Random for a TLBWR or an MFC0 from it: the RTL's value (its W records), or
+        without a trace 63 - (instructions % 56)."""
+        if self.randoms is None:
+            return 63 - self.steps % 56
+        if not self.randoms:
+            raise CpuError(f"the RTL trace has no W record for the Random read at "
+                           f"{self.cur_pc:08x}")
+        value = self.randoms.popleft()
+        if not 8 <= value <= 63:
+            raise CpuError(f"Random read as {value} at {self.cur_pc:08x}: outside 8-63")
+        return value
 
     # GTE registers -------------------------------------------------------------------
     GTE_SIGNED16 = (1, 3, 5, 8, 9, 10, 11, 32 + 4, 32 + 12, 32 + 20, 32 + 26, 32 + 27,
@@ -3122,9 +3188,9 @@ def interrupt_points(path, fpa=False):
 
 def timing_records(path, skip=()):
     """The RTL trace's T cycles, in order, its Q cycles by instruction count, the
-    cycle of its end-of-test store (E; None if there is none) and its DMA records
-    (cycle, "B", "D" or "C", channel, data)."""
-    stamps, cycles, count, end, dma = [], {}, 0, None, []
+    cycle of its end-of-test store (E; None if there is none), its DMA records
+    (cycle, "B", "D" or "C", channel, data) and its Random values (W), in order."""
+    stamps, cycles, count, end, dma, randoms = [], {}, 0, None, [], []
     with open(path, encoding="ascii") as handle:
         for line in handle:
             if line.startswith("I "):
@@ -3141,7 +3207,9 @@ def timing_records(path, skip=()):
             elif line.startswith("C ") or line.startswith("B "):
                 fields = line.split()
                 dma.append((int(fields[1]), fields[0], int(fields[2]), None))
-    return stamps, cycles, end, dma
+            elif line.startswith("W "):
+                randoms.append(int(line.split()[1]))
+    return stamps, cycles, end, dma, randoms
 
 
 def read_trace(path):
@@ -3168,7 +3236,7 @@ def read_trace(path):
                                      int(fields[3], 16), pc))
             elif kind == "A":
                 streams["A"].append((int(fields[1], 16), int(fields[2], 16)))
-            elif kind not in ("T", "Q", "E", "B", "D", "C"):  # timing records: not compared
+            elif kind not in ("T", "Q", "E", "B", "D", "C", "W"):  # timing records: not compared
                 raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
     return streams
 
@@ -3275,16 +3343,16 @@ def compare_traces(ref_path, rtl_path, context=6):
 #--------------------------------------------------------------------------------------
 # Command line
 #--------------------------------------------------------------------------------------
-def build_cpu(bios_hex, ram_hex, fpa=False):
+def build_cpu(bios_hex, ram_hex, fpa=False, tlb=False):
     memory = Memory()
     memory.load_hex(bios_hex, "bios")
     if ram_hex:
         memory.load_hex(ram_hex, "ram")
-    return Cpu(memory, fpa=fpa)
+    return Cpu(memory, fpa=fpa, tlb=tlb)
 
 
 def command_run(args):
-    cpu = build_cpu(args.bios, args.ram, args.fpa)
+    cpu = build_cpu(args.bios, args.ram, args.fpa, args.tlb)
     error = None
     try:
         cpu.run(args.max_steps)
@@ -3333,6 +3401,8 @@ def main():
     run.add_argument("--max-steps", type=int, default=1_000_000)
     run.add_argument("--fpa", action="store_true",
                      help="model an R3010 FPA (mips32_1 R3000A mode with FPU_ENABLE = 1)")
+    run.add_argument("--tlb", action="store_true",
+                     help="model the R3000 TLB (mips32_1 R3000A mode with TLB_ENABLE = 1)")
     run.add_argument("--hazards", choices=("warn", "error"), default="warn",
                      help="what to do when the program reads a load's target in its delay "
                           "slot (error: for a core that interlocks loads)")
