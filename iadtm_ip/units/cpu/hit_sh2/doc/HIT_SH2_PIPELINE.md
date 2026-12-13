@@ -188,4 +188,28 @@ So a slot is MA states + IF states, as PM 7.4 says, with no special case.
    rules), `manual_reset.S` and `sleep_wake.S`; the timing model does not check the
    states from a SLEEP to the instruction after the wake-up (a "W" record), which
    are the bench's. 260 of 260 in both suites.
-5. Fit and timing estimate (the Gate 2 fit checkpoint includes it).
+5. **Done.** Fit and timing estimate: `make sh2_fit` in `consoles/ss` places and routes
+   `hit_sh2` alone, out of context, on the XC7Z020 (`syn/sh2_fit.xdc`: 57.27 MHz, twice
+   the Saturn's 28.6364 MHz SH-2 clock). Vivado 2024.2, 2026-12-12:
+
+   | | |
+   | --- | --- |
+   | LUTs | 5,392 (10.1%) |
+   | Flip-flops | 1,396 |
+   | DSP48E1 | 4 |
+   | Block RAM | 0 |
+   | Fmax | 53.0 MHz (setup WNS -1.42 ns at 57.27 MHz) |
+
+   * The worst paths all end at MACH/MACL: MAC's second operand read, the 33 x 33
+     multiply (two cascaded DSPs) and the 64-bit accumulate with saturation, in one
+     clock (18.8 ns, 29 levels). This is the risk section 2 names.
+   * With those paths excluded (an experiment, not a constraint kept), Fmax is 57.7
+     MHz. The next limit is the slot engine's control: from the MA stage through the
+     slot-end decision to the fetch buffer's enable (21 levels).
+   * Out of context, paths from the input ports (bus read data, ready) to registers are
+     not timed, so the core in a system will be slower than these figures.
+   * So one core meets the Saturn's own clock with 85% margin, but not a fabric clock of
+     twice it with single-cycle paths. Moving the multiply-accumulate into the mm
+     states would only just reach 2x. The way the core is clocked in the system
+     (its own 28.64 MHz clock, or `i_ce` on a faster fabric clock with multicycle
+     constraints) is decided at Gate 2, with the cache.

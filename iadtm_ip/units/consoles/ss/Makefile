@@ -84,13 +84,31 @@ sh2_timing: sh2_trace_build
 	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
 	    --length $(SH2_TRACE_LENGTH)
 
-.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_timing verilator_compile_for_simulation verilator_all questa_all clean
+# Gate 1 fit and timing estimate: hit_sh2 alone, synthesised, placed and routed out of
+# context for the ZedBoard's XC7Z020 at twice the Saturn's SH-2 clock (syn/sh2_fit.xdc).
+# Reports in $(SH2_FIT_DIR): utilization, timing summary, and the Fmax summary.
+SH2_FIT_DIR  := obj_sh2_fit
+SH2_FIT_PART := xc7z020clg484-1
+
+sh2_fit:
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { echo "sh2_fit: Vivado not found" >&2; exit 1; }
+	mkdir -p $(SH2_FIT_DIR)
+	printf '%s\n' $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv > $(SH2_FIT_DIR)/sources.f
+	: > $(SH2_FIT_DIR)/includes.f
+	cd $(SH2_FIT_DIR) && XILINX_IMPL_OOC=1 $(XILINX_SYNTH_VIVADO) -mode batch -nojournal \
+	    -notrace -log hit_sh2.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_impl.tcl \
+	    -tclargs hit_sh2 $(SH2_FIT_PART) sources.f includes.f $(SS_DIRECTORY)/syn/sh2_fit.xdc
+	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
+	    $(SH2_FIT_DIR)/hit_sh2_utilization.rpt | head -8
+
+.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_timing sh2_fit verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
 	@echo "  sim                  - top_lint, sh2_trace, then verilator_all"
 	@echo "  sh2_trace            - Gate 1: hit_sh2 against sw/tools/sh2_ref.py (needs sh-elf GCC)"
 	@echo "  sh2_timing           - Gate 1: hit_sh2's cycle counts against sw/tools/sh2_timing.py"
+	@echo "  sh2_fit              - Gate 1: hit_sh2 alone, Vivado out of context, XC7Z020"
 	@echo "  top_lint             - Verilator -Wall lint of the whole ss design"
 	@echo "  verilator_all        - Compile and run the benches: $(SS_TOPS)"
 	@echo "  questa_all           - The same benches with Questa"

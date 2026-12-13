@@ -15,7 +15,8 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | **Maturity** | Saturn Gate 1 in progress (2026-12-12): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts; no cache |
 | **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 257 of 257 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 257 of 257 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
-| **Next** | Gate 1: fit and timing estimate; a Yaul program. Gate 2: the cache and the on-chip modules |
+| **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
+| **Next** | Gate 1: a Yaul program. Gate 2: the cache and the on-chip modules |
 
 ## Parameters
 

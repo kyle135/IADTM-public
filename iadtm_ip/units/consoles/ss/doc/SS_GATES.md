@@ -117,7 +117,7 @@ and the SNES 12,289.
 
 | Block | LUTs (estimate) |
 | --- | --- |
-| 2 × `hit_sh2` with caches and on-chip modules | 12,000-18,000 |
+| 2 × `hit_sh2` with caches and on-chip modules (one core without them measured 5,392, Gate 1) | 12,000-18,000 |
 | SCU + DSP | 4,000-6,000 |
 | VDP1 | 6,000-10,000 |
 | VDP2 | 10,000-18,000 |
