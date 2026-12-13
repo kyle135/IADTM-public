@@ -92,9 +92,9 @@ D7-D0.
 
 Both are [`hit_sh2`](../../../cpu/hit_sh2/README.md), the Gate 1 core: every SH-2
 instruction, delayed branches, exceptions, IRL and NMI interrupts, and of the on-chip
-modules only the interrupt controller's ICR. It is multi-cycle for now (the pipeline
-and its cycle counts come later in Gate 1), with no cache (Gate 2), so every fetch is a
-C-bus cycle; a one-longword buffer saves the second fetch of each pair. Neither CPU
+modules only the interrupt controller's ICR. It runs the SH-2's five-stage pipeline
+with the manual's cycle counts, with no cache (Gate 2), so every fetch is a C-bus
+cycle; the 32-bit fetch saves the second fetch of each pair. Neither CPU
 has an interrupt source yet: `i_irl` is 0 until the SCU's interrupt controller
 (Gate 4). The core's own checks are in its README; here, `ss_tb` boots the master
 from a small BIOS.

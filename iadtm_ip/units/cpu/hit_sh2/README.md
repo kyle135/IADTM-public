@@ -12,10 +12,10 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 in progress (2026-12-12): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; multi-cycle, no cache |
-| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 257 of 257 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace |
+| **Maturity** | Saturn Gate 1 in progress (2026-12-12): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts; no cache |
+| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 257 of 257 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 257 of 257 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
-| **Next** | Gate 1: the five-stage pipeline and the manual's cycle counts; a Yaul program. Gate 2: the cache and the on-chip modules |
+| **Next** | Gate 1: manual reset and the HM table 4.6 address errors; fit and timing estimate; a Yaul program. Gate 2: the cache and the on-chip modules |
 
 ## Parameters
 
@@ -26,34 +26,32 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 ## How the Gate 1 core works
 
-**One instruction at a time.** A sequencer (`r_state`) steps each instruction through
-fetch, a one-clock execute, and then whatever bus cycles it needs:
+**The pipeline.** The core runs the SH-2's five stages, IF, ID, EX, MA and WB, and
+advances them together one *slot* at a time, as the Programming Manual's section 7
+describes. [`doc/HIT_SH2_PIPELINE.md`](doc/HIT_SH2_PIPELINE.md) has the rules and the
+design; in short:
 
-```
- S_FETCH ──► S_EXEC ──┬──► next S_FETCH                    (ALU, branches, most)
-                      ├──► S_RD ──► [S_POST] ──► S_FETCH   (loads; LDC.L; @Rm+)
-                      ├──► S_WR ─────────────────► S_FETCH (stores; @-Rn)
-                      ├──► S_RD ──► S_MAC2 ──► S_RD ──► S_FETCH          (MAC.W/L)
-                      ├──► S_RD ──► S_RD ──► S_POST ──► S_FETCH          (RTE)
-                      └──► S_EXC0 ──► S_EXC1 ──► S_EXC2 ──► S_EXC3 ──► S_FETCH
-                           push SR    push PC    R15 -= 8   read vector
-```
+- A slot runs the MA stage's memory or multiplier access, then the bus fetch if the
+  slot has one, then in its last clock EX executes, ID issues and every stage moves
+  on. An MA and a bus fetch in one slot therefore take MA + IF states, as PM 7.4 says.
+- ID issues each instruction as one or more micro-operations, one per slot, and holds
+  the next instruction meanwhile. TAS.B, the `#imm,@(R0,GBR)` logic forms, LDC.L,
+  STC.L, MAC, MUL.L, DMULx, RTE, TRAPA and the exception and interrupt sequences all
+  use the manual's stage lists.
+- EX reads registers through a forward of the MA stage's writes in the same clock; the
+  load-use split is inserted only for the manual's timing.
+- The multiplier computes in the MA that starts it and stays busy for the manual's mm
+  states (more on the SH-1); a later multiplier MA waits for it.
+- `i_ce` paces the clock; a bus access moves on at `i_bus_ready`.
 
-`S_EXEC` decodes and executes in one big `casez` over the opcode. Anything that needs
-the bus sets up an access (address, size, data) and a *continuation* (`r_k`): what to
-do when the data comes back. TAS.B and AND.B/OR.B/XOR.B `#imm,@(R0,GBR)` read and then
-write; MAC reads both operands. `i_ce` paces the non-bus states. A bus state moves on at
-`i_bus_ready`, whatever the clock enable.
-
-**Fetch.** A fetch reads the whole longword at PC and keeps it (`r_fbuf`), so the
-second instruction of each aligned pair needs no bus cycle. Any store empties the
-buffer, so a program that writes its own next instruction still sees it. The real
-SH7604 has a cache here; that arrives at Gate 2.
+**Fetch.** A bus fetch reads the whole longword and keeps it, so the second
+instruction of an aligned pair is fetched with no bus cycle (the manual's `if`). As on
+the SH-2, an instruction already fetched is not fetched again after a store to it. The
+real SH7604 has a cache here; that arrives at Gate 2.
 
 **Delayed branches.** A delayed branch (BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE, and
-BT/S or BF/S when taken) retires with `r_slot` set and its target in `r_stgt`. The
-next instruction is then executed as its slot, and retiring it jumps to the target.
-In a slot:
+BT/S or BF/S when taken) passes its target to the fetch after its slot instruction's
+EX; a taken BT or BF discards the two instructions fetched behind it. In a slot:
 
 - A branch, TRAPA or an undefined opcode raises slot illegal (vector 6). It pushes the
   branch's target (SH7604 HM 4.5.3).
@@ -77,7 +75,8 @@ In a slot:
 - **Stacking:** every exception pushes SR at R15-4, then PC at R15-8, then reads its
   vector from VBR + 4 × vector.
 
-**Interrupts.** Interrupts are checked at instruction boundaries only. That is never
+**Interrupts.** An interrupt is accepted in an instruction's ID, which the exception
+sequence replaces (PM 7.7.7). That is never
 between a branch and its slot, and never right after LDC, LDS, STC or STS (or their
 `.L` forms), as HM table 4.10 requires.
 
@@ -99,24 +98,23 @@ Gate 2.
 DMULU.L and both MAC forms; its operands are sign- or zero-extended to suit each one.
 
 - **MAC.W with S = 1** saturates MACL to 32 bits and leaves MACH alone. On the SH-1, an
-  overflow also sets MACH bit 0, which takes one more clock (`S_MACH1`) so it is
-  written after MACL, as the reference writes it.
+  overflow also sets MACH bit 0, after MACL, as the reference writes it; a flag tells
+  the trace monitor to print MACL first.
 - **MAC.L with S = 1** adds the product to MAC's low 48 bits, taken as a signed value,
   and saturates the result to 48 bits.
 
-**Register writes and the trace.** The core has one general-register write port
-(`w_gpr_*`) and a write strobe for each control register (`w_sr_we`, `w_gbr_we`, ...).
-When an instruction writes several registers, it writes them in the order
-`sh2_ref.py` does: for example MAC writes Rn, Rm, MACH, MACL, and LDC.L writes SR,
-then Rm. The Saturn's trace monitor can then print them as they happen, and a trace
-from the RTL lines up with the reference's.
+**Register writes and the trace.** The MA stage has two general-register write ports
+and one for the control registers, and EX one of each; the core drives them out as
+trace events (`w_trm_*`, `w_tre_*`, with `w_tri` for each instruction, `w_trs` for a
+store and `w_trx` for an exception). Within a clock the monitor prints MA's writes
+before EX's. An instruction's MA is never later than the next one's EX, and its own
+writes come in the order `sh2_ref.py` uses (MAC: Rn, Rm, MACH, MACL; LDC.L: SR, then
+Rm), so a trace from the RTL lines up with the reference's.
 
 ### Not yet
 
-- The **five-stage pipeline**: fetch, decode, execute, memory access and write-back,
-  overlapped, with load-use and MAC-busy interlocks. A typical instruction takes two or
-  three clocks here, where the SH-2 takes one. The manual's cycle counts come with the
-  pipeline, as does the SH-1's slower multiplier.
+- **Manual reset** (NMI low as reset ends: PC and SP from vectors 2 and 3) and the
+  on-chip address errors of HM table 4.6, which `sh2_ref.py` already models.
 - **Gate 2:** the cache (`o_bus_burst` stays 0), the cache areas (purge, address and
   data arrays), the other on-chip modules and their interrupts.
 - `MASTER`, and `i_fti` (FRT input capture, Gate 2).
@@ -133,6 +131,14 @@ and exception (`X`). `ss/sw/tools/run_sh2_trace.py` then:
 2. runs it on the reference interpreter `sh2_ref.py`, replaying any interrupts the RTL
    took and checking that each was allowed where it happened;
 3. compares the two traces stream by stream.
+
+`make sh2_timing` runs the same programs with memory that answers in the clock it is
+asked (`+ZERO_WAIT`). The bench then also writes the clock at which each instruction's
+EX ends, and the runner compares the states between them with
+`ss/sw/tools/sh2_timing.py`. That is a slot-level model of the manual's pipeline,
+itself checked (`sh2_timing.py selftest`) against table B.1 and the manual's worked
+figures. A program passes model options in a `/* timing-args: ... */` comment line
+(`interrupts.S`: `--ext-vector`, the external vector fetch).
 
 | Programs | What they cover |
 | --- | --- |

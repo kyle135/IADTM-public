@@ -19,26 +19,33 @@
 //
 //      External bus: one cycle at a time on the req/ready handshake used across the
 //      Saturn core (hold req and the address, write and byte enables until ready;
-//      read data valid with ready). o_bus_burst marks the four longword reads of a
-//      cache line fill. A26-A0 only: A31-A27 select the cache areas inside the CPU.
+//      read data valid with ready; ready may come in the clock req is raised, as a
+//      cache hit does). o_bus_burst marks the four longword reads of a cache line
+//      fill. A26-A0 only: A31-A27 select the cache areas inside the CPU.
 //
 //      Interrupts: i_irl is the level on IRL3-IRL0 (0 = none). When the CPU takes an
-//      external interrupt it raises o_iack with the level; the system answers with
-//      i_ivec_ready and the vector number on i_ivec (external vector fetch).
+//      external interrupt with ICR.VECMD = 1 it raises o_iack with the level; the
+//      system answers with i_ivec_ready and the vector number on i_ivec.
 //
-//      Gate 1 core: multi-cycle, one instruction at a time. Each instruction is
-//      fetched (a longword read kept in a one-entry buffer, so the second instruction
-//      of a pair costs no bus cycle; any store empties it), executed in one clock,
-//      then given the bus cycles it needs. This is the instruction-correctness core
-//      checked against sw/tools/sh2_ref.py; the five-stage pipeline with the
-//      manual's cycle counts replaces the sequencing later in Gate 1.
+//      Pipeline (units/cpu/hit_sh2/doc/HIT_SH2_PIPELINE.md): the manual's five stages
+//      IF, ID, EX, MA, WB, advancing together a slot at a time (SH-1/SH-2 Programming
+//      Manual section 7). A slot runs its MA (a memory access, or a multiplier access
+//      that waits until the multiplier is free), then its bus fetch (an instruction at
+//      4n or a branch target; one at 4n+2 after its 4n comes from the longword already
+//      fetched), or one extra state for a load-use split; in its last clock EX
+//      executes, ID decodes and the stage registers advance. So a slot lasts MA states
+//      plus IF states, as PM 7.4 says. The WB of a load is folded into its MA. EX reads
+//      registers through a forward of the writes MA makes in the same clock.
 //
-//      Register writes go through one register-file port (w_gpr_*) and the control
-//      register strobes (w_sr_we, w_gbr_we, ...). An instruction that writes several
-//      registers writes them in the order sh2_ref.py does, so the Saturn trace
-//      monitor (ss/hvl/ss_sh2_trace_monitor.sv) can print them as they happen: within
-//      one clock the order is the general register, then SR, GBR, VBR, MACH, MACL, PR.
-//      Reset's loads of PC and R15 do not use the port and are not traced.
+//      ID issues an instruction as one micro-operation per slot for as many slots as
+//      the manual stalls the next instruction's ID (TAS.B four, LDC.L three, ...), and
+//      replaces it with the exception sequence of PM 7.7.7 for an illegal instruction,
+//      TRAPA, an interrupt or an address error.
+//
+//      Register writes come from MA (two general register ports and the control
+//      registers) and EX (one general register port, control registers); the trace
+//      monitor prints MA's before EX's in a clock (ss/hvl/ss_sh2_trace_monitor.sv),
+//      which is program order. Reset's loads of PC and R15 are not traced.
 //  Date:        2026-12-12
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -78,8 +85,8 @@ module hit_sh2
     //------------------------------------------//---------------------------------------
     // Debug                                    // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic [31:0]   o_pc,                 // Program counter of the last retired
-    output logic          o_retire              // One clock per retired instruction
+    output logic [31:0]   o_pc,                 // Program counter of the last executed
+    output logic          o_retire              // One clock per executed instruction
 );
     //-----------------------------------------------------------------------------------
     // Constants
@@ -89,182 +96,172 @@ module hit_sh2
     localparam logic [7:0]  VEC_SLOT  = 8'd6;
     localparam logic [7:0]  VEC_ADR   = 8'd9;
     localparam logic [7:0]  VEC_NMI   = 8'd11;
+    localparam logic [2:0]  MM_W      = SH1 ? 3'd3 : 3'd2;   // MULS.W, MULU.W, MAC.W
+    localparam logic [2:0]  MM_L      = 3'd4;                // MAC.L, MUL.L, DMULx.L
 
-    typedef enum logic [3:0] {
-        S_RST0,     // read the reset PC (address 0)
-        S_RST1,     // read the reset SP (address 4)
-        S_FETCH,    // fetch the instruction at PC (or take an interrupt)
-        S_EXEC,     // execute: one clock, then a bus cycle, POST or the next fetch
-        S_RD,       // data read, then the continuation in r_k
-        S_WR,       // data write, then the continuation in r_k
-        S_POST,     // one register write after a load (post-increment, LDC.L, RTE)
-        S_MAC2,     // MAC.W/MAC.L: start the second operand read
-        S_EXC0,     // exception: push SR
-        S_EXC1,     // exception: push PC
-        S_EXC2,     // exception: R15 -= 8 (and SR.I for an interrupt)
-        S_EXC3,     // exception: read the vector
-        S_IACK,     // external interrupt: vector fetch from the system
-        S_SLEEP,    // SLEEP: wait for an interrupt
-        S_MACH1     // SH-1 MAC.W, S = 1, overflow: MACH bit 0 (after MACL)
-    } state_t;
+    // Exception sequences that replace an instruction in ID (PM 7.7.6-7.7.7)
+    localparam logic [1:0]  SEQ_NONE  = 2'd0;
+    localparam logic [1:0]  SEQ_TRAP  = 2'd1;   // TRAPA, illegal, slot illegal: 9 stages
+    localparam logic [1:0]  SEQ_INT   = 2'd2;   // interrupt, address error: 10 stages
+    localparam logic [3:0]  GAP_TRAP  = 4'd8;
+    localparam logic [3:0]  GAP_INT   = 4'd9;
 
+    // What an MA does
     typedef enum logic [3:0] {
-        K_LD,       // load into a general register
-        K_LDC,      // LDC.L/LDS.L: load into a control register, then POST Rm += 4
-        K_ST,       // store, then an optional general register write (pre-decrement)
-        K_TAS,      // TAS.B: read, set T, write with bit 7 set
-        K_RMW,      // AND.B/OR.B/XOR.B #imm,@(R0,GBR): read, write
-        K_TSTB,     // TST.B #imm,@(R0,GBR): read, set T
+        K_NONE,     // the stage is there (it splits a slot with a bus fetch), no access
+        K_LD,       // load into a general register (and a post-increment on port 2)
+        K_LDC,      // LDC.L/LDS.L: load into a control register, Rm += 4 on port 2
+        K_RDT,      // TAS.B, x.B #imm,@(R0,GBR): read the byte for the second step
+        K_ST,       // store
         K_MAC1,     // MAC: first operand, Rn += size
-        K_MAC2,     // MAC: second operand, Rm += size, MACH/MACL
+        K_MAC2,     // MAC: second operand, Rm += size, multiply and accumulate
+        K_MUL,      // MULS.W MULU.W DMULS.L DMULU.L MUL.L: multiply
+        K_LDSM,     // LDS Rm,MACH/MACL, CLRMAC: write MAC
+        K_STSM,     // STS MACH/MACL,Rn: read MAC
+        K_STSLM,    // STS.L MACH/MACL,@-Rn: store MAC
         K_RTE1,     // RTE: the PC from @R15
-        K_RTE2      // RTE: the SR from @(R15+4), then POST R15 += 8
-    } cont_t;
+        K_RTE2,     // RTE: the SR from @(R15+4), R15 += 8
+        K_PUSH,     // exception: push SR or PC
+        K_VEC       // exception: (external vector fetch,) read the vector
+    } mak_t;
 
     //-----------------------------------------------------------------------------------
     // Architectural state
     //-----------------------------------------------------------------------------------
     logic [31:0]  r_gpr [16];
-    logic [31:0]  r_sr, r_gbr, r_vbr, r_mach, r_macl, r_pr, r_pc;
+    logic [31:0]  r_sr, r_gbr, r_vbr, r_mach, r_macl, r_pr;
 
     //-----------------------------------------------------------------------------------
-    // Sequencer state (r_*) and its next values (n_*)
+    // Control state
     //-----------------------------------------------------------------------------------
-    state_t       r_state,    n_state;
-    logic [15:0]  r_ir,       n_ir;         // instruction being executed
-    logic [31:0]  r_fbuf,     n_fbuf;       // fetch buffer: one longword
-    logic [29:0]  r_ftag,     n_ftag;       // its address, PC[31:2]
-    logic         r_fval,     n_fval;
-    logic         r_slot,     n_slot;       // the instruction at PC is a delay slot
-    logic [31:0]  r_stgt,     n_stgt;       // its branch's target
-    logic [31:0]  r_madr,     n_madr;       // data access address
-    logic [1:0]   r_msz,      n_msz;        // data access size: 0 byte, 1 word, 2 long
-    logic [31:0]  r_mwd,      n_mwd;        // data to write
-    cont_t        r_k,        n_k;          // what to do with the access
-    logic [3:0]   r_kreg,     n_kreg;       // the general register a load writes
-    logic [2:0]   r_kctl,     n_kctl;       // the control register LDC.L/LDS.L writes
-    logic         r_pst,      n_pst;        // a register write follows the access
-    logic [3:0]   r_pidx,     n_pidx;       // that register
-    logic [31:0]  r_pval,     n_pval;       // and its value
-    logic         r_pbr,      n_pbr;        // the instruction is a delayed branch (RTE)
-    logic [31:0]  r_ptgt,     n_ptgt;       // its target
-    logic [31:0]  r_maca,     n_maca;       // MAC first operand
-    logic [7:0]   r_xvec,     n_xvec;       // exception vector
-    logic [31:0]  r_xpc,      n_xpc;        // PC pushed
-    logic         r_xint,     n_xint;       // it is an interrupt: set SR.I
-    logic [3:0]   r_xlvl,     n_xlvl;       // the interrupt level
-    logic         r_xnmi,     n_xnmi;       // it is the NMI
-    logic         r_iblk,     n_iblk;       // the last instruction blocks interrupts
-    logic         r_nmip,     n_nmip;       // NMI pending
-    logic         r_nmiq;                   // NMI pin, last clock
-    logic         r_mflt,     n_mflt;       // the access in S_RD/S_WR is misaligned
-    logic         r_aerr,     n_aerr;       // an address error is pending
-    logic         r_onc,      n_onc;        // the access is to an on-chip register
+    logic [1:0]   r_rst;                    // 0: read PC, 1: read SP, 2: run
+    logic         r_ph;                     // slot phase: 0 MA, 1 IF (after the MA)
+    // Fetch
+    logic [31:0]  r_fpc;                    // next fetch address
+    logic         r_ftgt;                   // it is a branch target (an IF)
+    logic         r_fen;                    // fetching is on
+    logic [31:0]  r_lw;                     // last longword fetched
+    logic [29:0]  r_lwtag;                  // its address
+    logic         r_bv;                     // fetch buffer: an instruction waiting for ID
+    logic [15:0]  r_bir;
+    logic [31:0]  r_bpc;
+    logic         r_bflt;                   // its fetch faulted
+    // ID
+    logic         r_dv;                     // an instruction is in ID
+    logic [15:0]  r_dir;
+    logic [31:0]  r_dpc;
+    logic         r_dflt;
+    logic         r_dslot;                  // it is a delay slot
+    logic         r_dwake;                  // a wake from SLEEP: take the interrupt
+    logic [3:0]   r_dk;                     // the micro-operation ID issues next
+    logic [3:0]   r_dgap;                   // slots the instruction holds ID
+    logic [1:0]   r_dseq;                   // the exception sequence it became
+    logic         r_direc;                  // its micro-operation 0 writes an I record
+    logic         r_nxslot;                 // the next instruction into ID is a delay slot
+    logic         r_iblk;                   // the last instruction blocks interrupts
+    // EX (ID/EX register)
+    logic         r_ev;
+    logic [15:0]  r_eir;
+    logic [31:0]  r_epc;
+    logic [3:0]   r_ek;
+    logic [1:0]   r_eseq;
+    logic         r_eslot, r_eirec, r_eflt;
+    logic [16:0]  r_euse, r_erd;            // registers used / read (16 = PR), load-use
+    logic         r_eisld, r_emac;
+    logic [4:0]   r_eldd;
+    // MA (EX/MA register)
+    logic         r_mv;                     // an MA is in this slot
+    mak_t         r_mk;
+    logic         r_mmem;                   // it is a bus access
+    logic         r_mwe;
+    logic [31:0]  r_madr;
+    logic [1:0]   r_msz;
+    logic [31:0]  r_mwd;
+    logic         r_mflt;                   // misaligned: no bus cycle, reads 0
+    logic         r_monc;                   // an on-chip register: no bus cycle
+    logic [3:0]   r_mreg;                   // general register a load writes
+    logic [2:0]   r_mctl;                   // control register (ctl code) LDC.L writes
+    logic         r_mpst;                   // a second general register write
+    logic [3:0]   r_mpidx;
+    logic [31:0]  r_mpval;
+    logic         r_mmult;                  // the MA uses the multiplier
+    logic [2:0]   r_mmm;                    // mm cycles it starts
+    logic [2:0]   r_mmop;                   // K_MUL: 0 MULS.W 1 MULU.W 2 DMULS 3 DMULU 4 MUL.L
+    logic         r_mld;                    // a load: its register is r_mldr (load-use)
+    logic [4:0]   r_mldr;
+    logic [31:0]  r_mpc;                    // the instruction (trace)
+    logic         r_miack;                  // K_VEC: the external vector fetch first
+    // Multiplier and operands
+    logic [2:0]   r_mmbusy;                 // mm states left, this one included
+    logic [31:0]  r_maca;                   // MAC first operand
+    logic signed [32:0] r_mula, r_mulb;     // multiply operands
+    logic [7:0]   r_tmp;                    // the byte TAS.B and x.B read
+    // Branches, exceptions, interrupts
+    logic [31:0]  r_stgt;                   // the delay slot's branch target
+    logic         r_aerr;                   // a data address error is pending
+    logic [7:0]   r_xvec;
+    logic [31:0]  r_xpc;
+    logic         r_xint, r_xnmi;
+    logic [3:0]   r_xlvl;
+    logic         r_nmip, r_nmiq;           // NMI pending, pin last clock
     logic         r_nmie;                   // ICR.NMIE: 1 = NMI on the rising edge
     logic         r_vecmd;                  // ICR.VECMD: 1 = IRL vector from outside
+    logic         r_sleep;                  // SLEEP executed
+    logic [31:0]  r_spc;                    // the PC after it
 
     //-----------------------------------------------------------------------------------
-    // Write ports (read by the trace monitor)
+    // Clock-level control
     //-----------------------------------------------------------------------------------
-    logic         w_adv;                    // the state advances this clock
-    logic         w_gpr_we;
-    logic [3:0]   w_gpr_wi;
-    logic [31:0]  w_gpr_wd;
-    logic         w_sr_we, w_gbr_we, w_vbr_we, w_mach_we, w_macl_we, w_pr_we;
-    logic [31:0]  w_sr_wd, w_gbr_wd, w_vbr_wd, w_mach_wd, w_macl_wd, w_pr_wd;
-    logic         w_tr_i;                   // an instruction executes (or faults)
-    logic         w_tr_ifault;              // its fetch faulted (odd PC)
-    logic         w_tr_x;                   // an exception is taken (SR pushed)
-    logic         w_tr_s;                   // a store completes
-    logic         w_fin;                    // an instruction retires
-    logic         w_sleeping;               // in SLEEP
-    // Timing (read by the trace bench's +TIMING records): an instruction's EX ends
-    wire          w_tm_ex = w_adv && w_tr_i;
-    wire  [31:0]  w_tm_pc = r_pc;
+    wire          w_run = (r_rst == 2'd2);
+    logic         w_slot_end;               // this clock ends the slot
+    logic         w_ma_done;                // the MA completes this clock
+    logic         w_fetch;                  // this slot fetches
+    logic         w_fbus;                   // ... with a bus cycle
+    logic         w_ffault;                 // ... from an address that faults
+    logic         w_lu;                     // load-use split
 
     //-----------------------------------------------------------------------------------
-    // Trace ports (read by ss/hvl/ss_sh2_trace_monitor.sv), each an event in the clock
-    // it is high. Register writes are reported by pipeline stage: within a clock the
-    // monitor prints the MA stage's (GPR 1, control, GPR 2), then EX's (GPR, control).
-    // This sequencer keeps sh2_ref.py's order on its own, so all its writes are EX's.
+    // Register writes, by stage (also the trace ports)
     //-----------------------------------------------------------------------------------
-    wire          w_tri       = w_adv && w_tr_i;
-    wire          w_tri_fault = w_tr_ifault;
-    wire  [31:0]  w_tri_pc    = r_pc;
-    wire  [15:0]  w_tri_ir    = r_ir;
-    wire  [31:0]  w_trm_pc    = r_pc;
-    wire          w_trm_g1_we = 1'b0;
-    wire  [3:0]   w_trm_g1_wi = 4'd0;
-    wire  [31:0]  w_trm_g1_wd = 32'd0;
-    wire  [5:0]   w_trm_ctl_we = 6'd0;
-    /* verilator lint_off UNUSEDSIGNAL */  // the control-write arrays are read by the bench
-    wire  [31:0]  w_trm_ctl_wd [6];
-    /* verilator lint_on UNUSEDSIGNAL */
-    wire          w_trm_lh    = 1'b0;
-    wire          w_trm_g2_we = 1'b0;
-    wire  [3:0]   w_trm_g2_wi = 4'd0;
-    wire  [31:0]  w_trm_g2_wd = 32'd0;
-    wire  [31:0]  w_tre_pc    = r_pc;
-    wire          w_tre_g_we  = w_adv && w_gpr_we;
-    wire  [3:0]   w_tre_g_wi  = w_gpr_wi;
-    wire  [31:0]  w_tre_g_wd  = w_gpr_wd;
-    wire  [5:0]   w_tre_ctl_we = {6{w_adv}} & {w_sr_we, w_gbr_we, w_vbr_we,
-                                               w_mach_we, w_macl_we, w_pr_we};
-    /* verilator lint_off UNUSEDSIGNAL */
-    wire  [31:0]  w_tre_ctl_wd [6];
-    /* verilator lint_on UNUSEDSIGNAL */
-    wire          w_trs       = w_adv && w_tr_s && i_bus_ready;
-    wire  [31:0]  w_trs_pc    = r_pc;
-    wire          w_trx       = w_adv && w_tr_x;
-    assign w_trm_ctl_wd = '{default: 32'd0};
-    assign w_tre_ctl_wd = '{w_pr_wd, w_macl_wd, w_mach_wd, w_vbr_wd, w_gbr_wd, w_sr_wd};
+    logic         m_g1_we, m_g2_we, e_g_we;
+    logic [3:0]   m_g1_wi, m_g2_wi, e_g_wi;
+    logic [31:0]  m_g1_wd, m_g2_wd, e_g_wd;
+    logic [5:0]   m_ctl_we, e_ctl_we;       // SR GBR VBR MACH MACL PR (bit 5 = SR)
+    logic [31:0]  m_ctl_wd [6];
+    logic [31:0]  e_ctl_wd [6];
+    logic         m_lh;                     // MACL before MACH (trace order)
 
     //-----------------------------------------------------------------------------------
-    // Decode fields and operands
+    // Fetch: one instruction per slot when the buffer is empty
     //-----------------------------------------------------------------------------------
-    wire  [3:0]   f_n    = r_ir[11:8];
-    wire  [3:0]   f_m    = r_ir[7:4];
-    wire  [31:0]  v_rn   = r_gpr[f_n];
-    wire  [31:0]  v_rm   = r_gpr[f_m];
-    wire  [31:0]  v_r0   = r_gpr[0];
-    wire  [31:0]  v_r15  = r_gpr[15];
-    wire  [31:0]  v_imm8 = {24'h0, r_ir[7:0]};
-    wire  [31:0]  v_sim8 = {{24{r_ir[7]}}, r_ir[7:0]};
-    wire  [31:0]  v_pc2  = r_pc + 32'd2;
-    wire  [31:0]  v_pc4  = r_pc + 32'd4;
-    // PC-relative base: the instruction + 4, or in a delay slot the target + 2 (PM 6.33)
-    wire  [31:0]  v_prel = r_slot ? (r_stgt + 32'd2) : v_pc4;
-    wire  [31:0]  v_pcl  = {v_prel[31:2], 2'b00};
-    wire  [31:0]  v_bt8  = v_pc4 + {{23{r_ir[7]}}, r_ir[7:0], 1'b0};
-    wire  [31:0]  v_bt12 = v_pc4 + {{19{r_ir[11]}}, r_ir[11:0], 1'b0};
-    wire          v_t    = r_sr[0];
-    wire  [31:0]  v_add  = v_rn + v_rm;
-    wire  [31:0]  v_sub  = v_rn - v_rm;
-    wire  [31:0]  v_xor  = v_rn ^ v_rm;
-    wire  [32:0]  v_addc = {1'b0, v_rn} + {1'b0, v_rm} + {32'h0, v_t};
-    wire  [32:0]  v_subc = {1'b0, v_rn} - {1'b0, v_rm} - {32'h0, v_t};
-    wire  [32:0]  v_negc = 33'h0 - {1'b0, v_rm} - {32'h0, v_t};
+    // SLEEP is issued until the IF of the next instruction (PM figure 7.94): no fetch in
+    // its EX slot
+    wire          w_esleep = r_ev && r_ek == 0 && r_eir == 16'h001B;
+    assign w_fetch  = w_run && r_fen && !r_bv && !r_sleep && !w_esleep;
+    assign w_ffault = r_fpc[0] || (r_fpc[31:9] == 23'h7F_FFFF);
+    assign w_fbus   = w_fetch && !w_ffault &&
+                      (r_ftgt || !r_fpc[1] || (r_lwtag != r_fpc[31:2]));
+    wire  [31:0]  w_fword = w_fbus ? i_bus_rdat : r_lw;
+    wire  [15:0]  w_fir   = w_ffault ? 16'h0009 : (r_fpc[1] ? w_fword[15:0] : w_fword[31:16]);
 
     //-----------------------------------------------------------------------------------
-    // Bus read data, aligned and extended
+    // MA: data read, aligned and extended
     //-----------------------------------------------------------------------------------
-    logic [31:0]  w_rd_u;                   // zero-extended
-    logic [31:0]  w_rd_s;                   // sign-extended
-    // A misaligned access does not reach the bus and reads 0 (sh2_ref.py VERIFY C:
-    // the data is undefined in HM 4.3.2)
+    // A misaligned access does not reach the bus and reads 0 (sh2_ref.py VERIFY C).
     // On-chip registers (H'FFFFFE00 up) answer inside the CPU. Gate 1 has ICR only
     // (H'FFFFFEE0: NMIL = the NMI pin, NMIE, VECMD); the other modules, and the rest
     // of the INTC, read 0 and ignore writes until Gate 2.
-    wire  [15:0]  w_icr  = {i_nmi, 6'h0, r_nmie, 7'h0, r_vecmd};
+    wire  [15:0]  w_icr      = {i_nmi, 6'h0, r_nmie, 7'h0, r_vecmd};
     wire  [31:0]  w_onc_rdat = (r_madr[31:2] == 30'h3FFF_FFB8) ? {w_icr, 16'h0} : 32'h0;
-    wire  [31:0]  w_rdat = r_mflt ? 32'h0 : r_onc ? w_onc_rdat : i_bus_rdat;
+    wire  [31:0]  w_rdat     = r_mflt ? 32'h0 : r_monc ? w_onc_rdat : i_bus_rdat;
+    logic [31:0]  w_rd_u, w_rd_s;
     always_comb begin
         unique case (r_msz)
             2'd0: begin
                 unique case (r_madr[1:0])
-                    2'd0: w_rd_u = {24'h0, w_rdat[31:24]};
-                    2'd1: w_rd_u = {24'h0, w_rdat[23:16]};
-                    2'd2: w_rd_u = {24'h0, w_rdat[15:8]};
+                    2'd0:    w_rd_u = {24'h0, w_rdat[31:24]};
+                    2'd1:    w_rd_u = {24'h0, w_rdat[23:16]};
+                    2'd2:    w_rd_u = {24'h0, w_rdat[15:8]};
                     default: w_rd_u = {24'h0, w_rdat[7:0]};
                 endcase
                 w_rd_s = {{24{w_rd_u[7]}}, w_rd_u[7:0]};
@@ -281,46 +278,20 @@ module hit_sh2
     end
 
     //-----------------------------------------------------------------------------------
-    // Multiplier: one signed 33 x 33, shared by MUL/MULS/MULU/DMULS/DMULU and MAC
+    // Multiplier: one signed 33 x 33 in the MA that starts it
     //-----------------------------------------------------------------------------------
-    logic signed [32:0] w_mul_a, w_mul_b;
+    wire  signed [32:0] w_mul_a = (r_mk == K_MAC2) ? {r_maca[31], r_maca} : r_mula;
+    wire  signed [32:0] w_mul_b = (r_mk == K_MAC2) ? {w_rd_s[31], w_rd_s} : r_mulb;
     wire  signed [65:0] w_mul_p = w_mul_a * w_mul_b;
     wire         [63:0] w_prod  = w_mul_p[63:0];
 
-    always_comb begin
-        if (r_state == S_RD) begin                              // MAC: both operands signed
-            w_mul_a = {r_maca[31], r_maca};
-            w_mul_b = {w_rd_s[31], w_rd_s};
-        end else begin
-            unique casez (r_ir[3:0])
-                4'b1111: begin                                  // MULS.W (0010....1111)
-                    w_mul_a = {{17{v_rn[15]}}, v_rn[15:0]};
-                    w_mul_b = {{17{v_rm[15]}}, v_rm[15:0]};
-                end
-                4'b1110: begin                                  // MULU.W
-                    w_mul_a = {17'h0, v_rn[15:0]};
-                    w_mul_b = {17'h0, v_rm[15:0]};
-                end
-                4'b0101: begin                                  // DMULU.L
-                    w_mul_a = {1'b0, v_rn};
-                    w_mul_b = {1'b0, v_rm};
-                end
-                default: begin                                  // DMULS.L, MUL.L
-                    w_mul_a = {v_rn[31], v_rn};
-                    w_mul_b = {v_rm[31], v_rm};
-                end
-            endcase
-        end
-    end
-
-    // MAC accumulate (second operand cycle)
-    // PM 6.28-6.31. MAC.W, S = 1: MACL saturates to 32 bits and MACH is not written
-    // (the SH-1 sets MACH bit 0 on overflow, in S_MACH1). MAC.L, S = 1: the low 48 bits
-    // of MAC as a signed value plus the product, saturated to 48 bits. The SH-1's MACH
-    // keeps 10 bits (sh1_mach).
+    // MAC accumulate (PM 6.28-6.31). MAC.W, S = 1: MACL saturates to 32 bits and MACH
+    // is not written (the SH-1 sets MACH bit 0 on overflow, after MACL). MAC.L, S = 1:
+    // the low 48 bits of MAC as a signed value plus the product, saturated to 48 bits.
+    // The SH-1's MACH keeps 10 bits (sh1_mach).
     logic [31:0]  w_mac_h, w_mac_l;
     logic         w_mac_hwe;
-    logic         w_mac_ovf;                // MAC.W, S = 1 saturated
+    logic         w_mac_ovf;
     always_comb begin
         logic signed [65:0] acc, sum;
         logic signed [32:0] s32;
@@ -357,8 +328,171 @@ module hit_sh2
     end
 
     //-----------------------------------------------------------------------------------
-    // DIV1
+    // MA stage
     //-----------------------------------------------------------------------------------
+    logic         ma_req, ma_redirect, ma_x, ma_s, ma_icr;
+    logic [31:0]  ma_adr, ma_tgt;
+    logic         ma_setmm;
+    wire          w_mult_ok = !r_mmult || (r_mmbusy <= 3'd1);
+    wire          w_ma_act  = w_run && !r_ph && r_mv;
+
+    always_comb begin
+        m_g1_we = 1'b0; m_g1_wi = r_mreg; m_g1_wd = w_rd_s;
+        m_g2_we = 1'b0; m_g2_wi = r_mpidx; m_g2_wd = r_mpval;
+        m_ctl_we = '0;  m_lh = 1'b0;
+        m_ctl_wd = '{default: 32'd0};
+        ma_req = 1'b0; ma_adr = r_madr; ma_redirect = 1'b0; ma_tgt = w_rdat;
+        ma_x = 1'b0; ma_s = 1'b0; ma_icr = 1'b0; ma_setmm = 1'b0;
+        w_ma_done = 1'b0;
+        o_iack = 1'b0; o_iack_lvl = r_xlvl;
+        if (r_mk == K_VEC) ma_adr = r_vbr + {22'h0, r_xvec, 2'b00};
+
+        if (w_ma_act && w_mult_ok) begin
+            if (r_mk == K_VEC && r_miack) begin
+                o_iack = 1'b1;                                  // then the vector read
+            end else if (r_mmem && !r_mflt && !r_monc) begin
+                ma_req    = 1'b1;
+                w_ma_done = i_bus_ready;
+            end else begin
+                w_ma_done = 1'b1;
+            end
+        end
+
+        if (w_ma_done) begin
+            unique case (r_mk)
+                K_LD: begin
+                    m_g1_we = 1'b1;
+                    m_g2_we = r_mpst;
+                end
+                K_LDC: begin
+                    m_g2_we = 1'b1;
+                    unique case (r_mctl)
+                        3'b100:  begin m_ctl_we[5] = 1'b1; m_ctl_wd[5] = w_rdat & SR_MASK; end
+                        3'b101:  begin m_ctl_we[4] = 1'b1; m_ctl_wd[4] = w_rdat; end
+                        3'b110:  begin m_ctl_we[3] = 1'b1; m_ctl_wd[3] = w_rdat; end
+                        3'b000:  begin m_ctl_we[2] = 1'b1; m_ctl_wd[2] = sh1_mach(w_rdat); end
+                        3'b001:  begin m_ctl_we[1] = 1'b1; m_ctl_wd[1] = w_rdat; end
+                        default: begin m_ctl_we[0] = 1'b1; m_ctl_wd[0] = w_rdat; end
+                    endcase
+                end
+                K_ST, K_PUSH, K_STSLM: begin
+                    ma_s   = !r_mflt && !r_monc;
+                    ma_icr = r_monc && !r_mflt && (r_madr[31:2] == 30'h3FFF_FFB8);
+                end
+                K_MAC1: begin
+                    m_g1_we = 1'b1; m_g1_wi = r_mpidx; m_g1_wd = r_mpval;
+                end
+                K_MAC2: begin
+                    m_g1_we = 1'b1; m_g1_wi = r_mpidx; m_g1_wd = r_mpval;
+                    m_ctl_we[1] = 1'b1; m_ctl_wd[1] = w_mac_l;
+                    m_ctl_we[2] = w_mac_hwe; m_ctl_wd[2] = w_mac_h;
+                    if (SH1 && w_mac_ovf) begin                     // MACH bit 0, after MACL
+                        m_ctl_we[2] = 1'b1; m_ctl_wd[2] = r_mach | 32'h1; m_lh = 1'b1;
+                    end
+                    ma_setmm = 1'b1;
+                end
+                K_MUL: begin
+                    unique case (r_mmop)
+                        3'd2, 3'd3: begin
+                            m_ctl_we[2] = 1'b1; m_ctl_wd[2] = w_prod[63:32];
+                            m_ctl_we[1] = 1'b1; m_ctl_wd[1] = w_prod[31:0];
+                        end
+                        default: begin m_ctl_we[1] = 1'b1; m_ctl_wd[1] = w_prod[31:0]; end
+                    endcase
+                    ma_setmm = 1'b1;
+                end
+                K_LDSM: begin                                   // r_mctl[1:0]: 1 MACH 2 MACL 3 both (CLRMAC)
+                    m_ctl_we[2] = r_mctl[0]; m_ctl_wd[2] = sh1_mach(r_mwd);
+                    m_ctl_we[1] = r_mctl[1]; m_ctl_wd[1] = r_mwd;
+                end
+                K_STSM: begin
+                    m_g1_we = 1'b1; m_g1_wd = r_mctl[0] ? r_mach : r_macl;
+                end
+                K_RTE1: begin
+                    ma_redirect = 1'b1;
+                end
+                K_RTE2: begin
+                    m_ctl_we[5] = 1'b1; m_ctl_wd[5] = w_rdat & SR_MASK;
+                    m_g2_we = 1'b1;
+                end
+                K_VEC: begin
+                    ma_redirect = 1'b1;
+                    ma_x        = 1'b1;
+                end
+                default: ;                                      // K_NONE, K_RDT
+            endcase
+        end
+    end
+
+    wire  [3:0]   w_mbe = be_of(r_msz, r_madr[1:0]);
+
+    // Store data: MAC stores read MAC in MA
+    wire  [31:0]  w_ma_wd = (r_mk == K_STSLM) ? (r_mctl[0] ? r_mach : r_macl) : r_mwd;
+    wire  [31:0]  w_ma_lanes = wdat_of(r_msz, w_ma_wd);       // store data on its lanes
+
+    //-----------------------------------------------------------------------------------
+    // Register reads for EX, with this clock's MA writes forwarded
+    //-----------------------------------------------------------------------------------
+    function automatic logic [31:0] rf(input logic [3:0] i);
+        if (m_g2_we && m_g2_wi == i) return m_g2_wd;
+        if (m_g1_we && m_g1_wi == i) return m_g1_wd;
+        return r_gpr[i];
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // Load-use split (PM 7.5): the MA of a load in the slot of the next instruction's
+    // EX that uses the loaded register, unless that one loads the same register without
+    // reading it, or is a MAC
+    //-----------------------------------------------------------------------------------
+    assign w_lu = r_mv && r_mld && r_ev && (r_ek == 4'd0) && (r_eseq == SEQ_NONE) &&
+                  !r_emac && r_euse[r_mldr] &&
+                  !(r_eisld && r_eldd == r_mldr && !r_erd[r_mldr]);
+
+    //-----------------------------------------------------------------------------------
+    // Slot end
+    //-----------------------------------------------------------------------------------
+    logic         w_fdo;                    // the fetch bus cycle is on this clock
+    always_comb begin
+        w_slot_end = 1'b0;
+        w_fdo      = 1'b0;
+        if (w_run && i_ce) begin
+            if (!r_ph && r_mv) begin
+                w_slot_end = w_ma_done && !(w_fbus || w_lu);
+            end else begin
+                w_fdo      = w_fbus;
+                w_slot_end = w_fbus ? i_bus_ready : 1'b1;
+            end
+        end
+    end
+    wire          w_ma_split = w_ma_done && !w_slot_end;   // MA done, the slot goes on
+
+    //-----------------------------------------------------------------------------------
+    // EX stage
+    //-----------------------------------------------------------------------------------
+    wire  [15:0]  ir     = r_eir;
+    wire  [3:0]   f_n    = ir[11:8];
+    wire  [3:0]   f_m    = ir[7:4];
+    wire  [31:0]  v_rn   = rf(f_n);
+    wire  [31:0]  v_rm   = rf(f_m);
+    wire  [31:0]  v_r0   = rf(4'd0);
+    wire  [31:0]  v_r15  = rf(4'd15);
+    wire  [31:0]  v_imm8 = {24'h0, ir[7:0]};
+    wire  [31:0]  v_sim8 = {{24{ir[7]}}, ir[7:0]};
+    wire  [31:0]  v_pc4  = r_epc + 32'd4;
+    // PC-relative base: the instruction + 4, or in a delay slot the target + 2 (PM 6.33)
+    wire  [31:0]  v_prel = r_eslot ? (r_stgt + 32'd2) : v_pc4;
+    wire  [31:0]  v_pcl  = {v_prel[31:2], 2'b00};
+    wire  [31:0]  v_bt8  = v_pc4 + {{23{ir[7]}}, ir[7:0], 1'b0};
+    wire  [31:0]  v_bt12 = v_pc4 + {{19{ir[11]}}, ir[11:0], 1'b0};
+    wire          v_t    = r_sr[0];
+    wire  [31:0]  v_add  = v_rn + v_rm;
+    wire  [31:0]  v_sub  = v_rn - v_rm;
+    wire  [31:0]  v_xor  = v_rn ^ v_rm;
+    wire  [32:0]  v_addc = {1'b0, v_rn} + {1'b0, v_rm} + {32'h0, v_t};
+    wire  [32:0]  v_subc = {1'b0, v_rn} - {1'b0, v_rm} - {32'h0, v_t};
+    wire  [32:0]  v_negc = 33'h0 - {1'b0, v_rm} - {32'h0, v_t};
+
+    // DIV1
     logic [31:0]  w_div_rn;
     logic         w_div_q;
     always_comb begin
@@ -375,632 +509,688 @@ module hit_sh2
         w_div_q = v_rn[31] ^ tmp1 ^ r_sr[9];
     end
 
-    //-----------------------------------------------------------------------------------
-    // Interrupt request
-    //-----------------------------------------------------------------------------------
-    wire          w_irq    = r_nmip || (i_irl > r_sr[7:4]);
-    wire          w_int_ok = !r_slot && !r_iblk;
-
-    //-----------------------------------------------------------------------------------
-    // Sequencer
-    //-----------------------------------------------------------------------------------
-    // Flags set by the state's actions, then acted on in one place
-    logic         a_mem, a_mwe, a_fin, a_dly, a_exc, a_ill, a_br, a_sleep, a_xint, a_xnmi;
-    logic [31:0]  a_madr, a_mwd, a_next, a_tgt, a_xpc;
-    logic [1:0]   a_msz;
-    logic [7:0]   a_xvec;
-    logic [3:0]   a_xlvl;
+    // EX results
+    logic         e_mv;                     // the micro-operation has an MA
+    mak_t         e_mk;
+    logic         e_mmem, e_mwe, e_mpst, e_mmult, e_mld;
+    logic [31:0]  e_madr, e_mwd, e_mpval;
+    logic [1:0]   e_msz;
+    logic [3:0]   e_mreg, e_mpidx;
+    logic [2:0]   e_mctl, e_mmm, e_mmop;
+    logic [4:0]   e_mldr;
+    logic         e_miack;
+    logic         e_mul;                    // latch multiply operands
+    logic signed [32:0] e_mula, e_mulb;
+    logic         e_br;                     // redirect the fetch to e_tgt
+    logic [31:0]  e_tgt;
+    logic         e_squash;                 // discard ID and the fetch buffer
+    logic         e_hold;                   // BT/S, BF/S taken: hold the slot in ID
+    logic         e_stgt;                   // the next instruction is a slot with target e_tgt
+    logic         e_sleep;
 
     always_comb begin
-        // Defaults: hold
-        n_state = r_state;  n_ir   = r_ir;    n_fbuf = r_fbuf;  n_ftag = r_ftag;
-        n_fval  = r_fval;   n_slot = r_slot;  n_stgt = r_stgt;
-        n_madr  = r_madr;   n_msz  = r_msz;   n_mwd  = r_mwd;   n_k    = r_k;
-        n_kreg  = r_kreg;   n_kctl = r_kctl;  n_pst  = r_pst;   n_pidx = r_pidx;
-        n_pval  = r_pval;   n_pbr  = r_pbr;   n_ptgt = r_ptgt;  n_maca = r_maca;
-        n_xvec  = r_xvec;   n_xpc  = r_xpc;   n_xint = r_xint;  n_xlvl = r_xlvl;
-        n_xnmi  = r_xnmi;
-        n_iblk  = r_iblk;   n_nmip = r_nmip || (r_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi));
-        n_mflt  = r_mflt;   n_aerr = r_aerr;   n_onc  = r_onc;
+        logic [1:0] sz;
+        e_g_we = 1'b0; e_g_wi = f_n; e_g_wd = '0;
+        e_ctl_we = '0;
+        e_ctl_wd = '{default: 32'd0};
+        e_mv = 1'b0; e_mk = K_NONE; e_mmem = 1'b0; e_mwe = 1'b0; e_mpst = 1'b0;
+        e_mmult = 1'b0; e_mld = 1'b0; e_madr = '0; e_mwd = '0; e_mpval = '0;
+        e_msz = 2'd2; e_mreg = f_n; e_mpidx = f_n; e_mctl = '0; e_mmm = '0; e_mmop = '0;
+        e_mldr = {1'b0, f_n}; e_miack = 1'b0;
+        e_mul = 1'b0; e_mula = '0; e_mulb = '0;
+        e_br = 1'b0; e_tgt = '0; e_squash = 1'b0; e_hold = 1'b0; e_stgt = 1'b0;
+        e_sleep = 1'b0;
+        sz = ir[1:0];
 
-        w_gpr_we = 1'b0; w_gpr_wi = '0; w_gpr_wd = '0;
-        w_sr_we  = 1'b0; w_sr_wd  = r_sr;
-        w_gbr_we = 1'b0; w_gbr_wd = '0;
-        w_vbr_we = 1'b0; w_vbr_wd = '0;
-        w_mach_we = 1'b0; w_mach_wd = '0;
-        w_macl_we = 1'b0; w_macl_wd = '0;
-        w_pr_we  = 1'b0; w_pr_wd  = '0;
-        w_tr_i = 1'b0; w_tr_ifault = 1'b0; w_tr_x = 1'b0; w_tr_s = 1'b0; w_fin = 1'b0;
-
-        a_mem = 1'b0; a_mwe = 1'b0; a_madr = '0; a_msz = 2'd2; a_mwd = '0;
-        a_fin = 1'b0; a_dly = 1'b0; a_next = v_pc2; a_tgt = '0; a_sleep = 1'b0;
-        a_exc = 1'b0; a_xvec = '0; a_xpc = '0; a_xint = 1'b0; a_xlvl = '0; a_xnmi = 1'b0;
-        a_ill = 1'b1; a_br = 1'b0;
-
-        o_bus_req = 1'b0; o_bus_we = 1'b0; o_bus_adr = '0; o_bus_be = 4'hF;
-        o_bus_wdat = '0;
-        o_iack = 1'b0; o_iack_lvl = r_xlvl;
-        w_adv = i_ce;
-
-        unique case (r_state)
-            //---------------------------------------------------------------------------
-            S_RST0, S_RST1: begin
-                o_bus_req = i_rst_n;                    // nothing while reset is held
-                o_bus_adr = (r_state == S_RST0) ? 27'h0 : 27'h4;
-                w_adv     = i_bus_ready;
-                n_state   = (r_state == S_RST0) ? S_RST1 : S_FETCH;
-            end
-            //---------------------------------------------------------------------------
-            S_FETCH: begin
-                if (w_irq && w_int_ok) begin
-                    if (r_nmip) begin
-                        n_nmip = 1'b0;
-                        a_exc = 1'b1; a_xvec = VEC_NMI; a_xpc = r_pc;
-                        a_xint = 1'b1; a_xlvl = 4'd15; a_xnmi = 1'b1;
-                    end else if (!r_vecmd) begin                // auto vector (HM table 5.3)
-                        a_exc = 1; a_xvec = 8'd64 + {5'h0, i_irl[3:1]}; a_xpc = r_pc;
-                        a_xint = 1'b1; a_xlvl = i_irl;
-                    end else begin                              // external vector fetch
-                        n_xlvl  = i_irl;
-                        n_xpc   = r_pc;
-                        n_state = S_IACK;
-                    end
-                end else if (r_pc[0] || r_pc[31:9] == 23'h7F_FFFF) begin  // odd, on-chip
-                    w_tr_i = 1'b1; w_tr_ifault = 1'b1;
-                    a_exc = 1'b1; a_xvec = VEC_ADR; a_xpc = r_pc;
-                end else if (r_fval && r_ftag == r_pc[31:2]) begin
-                    n_ir    = r_pc[1] ? r_fbuf[15:0] : r_fbuf[31:16];
-                    n_state = S_EXEC;
-                end else begin
-                    o_bus_req = 1'b1;
-                    o_bus_adr = {r_pc[26:2], 2'b00};
-                    w_adv     = i_bus_ready;
-                    n_fbuf    = i_bus_rdat;
-                    n_ftag    = r_pc[31:2];
-                    n_fval    = 1'b1;
-                    n_ir      = r_pc[1] ? i_bus_rdat[15:0] : i_bus_rdat[31:16];
-                    n_state   = S_EXEC;
-                end
-            end
-            //---------------------------------------------------------------------------
-            S_IACK: begin
-                o_iack = 1'b1;
-                w_adv  = i_ivec_ready;
-                a_exc = 1'b1; a_xvec = i_ivec; a_xpc = r_xpc;
-                a_xint = 1'b1; a_xlvl = r_xlvl;
-            end
-            //---------------------------------------------------------------------------
-            S_SLEEP: begin
-                if (w_irq) begin
-                    if (r_nmip) begin
-                        n_nmip = 1'b0;
-                        a_exc = 1'b1; a_xvec = VEC_NMI; a_xpc = r_pc;
-                        a_xint = 1'b1; a_xlvl = 4'd15; a_xnmi = 1'b1;
-                    end else if (!r_vecmd) begin                // auto vector (HM table 5.3)
-                        a_exc = 1; a_xvec = 8'd64 + {5'h0, i_irl[3:1]}; a_xpc = r_pc;
-                        a_xint = 1'b1; a_xlvl = i_irl;
-                    end else begin                              // external vector fetch
-                        n_xlvl  = i_irl;
-                        n_xpc   = r_pc;
-                        n_state = S_IACK;
-                    end
-                end
-            end
-            //---------------------------------------------------------------------------
-            S_EXEC: begin
-                w_tr_i = 1'b1;
-                n_iblk = 1'b0;
-                n_pst  = 1'b0;
-                n_pbr  = 1'b0;
-                priority casez (r_ir)      // MOV Rm,Rn and MOVA before their groups
-                    //------------------------------------------------------- data transfer
-                    16'b0110_????_????_0011: begin a_ill = 0; a_fin = 1;          // MOV Rm,Rn
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_rm; end
-                    16'b1110_????_????_????: begin a_ill = 0; a_fin = 1;          // MOV #imm,Rn
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_sim8; end
-                    16'b1001_????_????_????: begin a_ill = 0; a_mem = 1;          // MOV.W @(d,PC),Rn
-                        a_madr = v_prel + {23'h0, r_ir[7:0], 1'b0}; a_msz = 1;
-                        n_k = K_LD; n_kreg = f_n; end
-                    16'b1101_????_????_????: begin a_ill = 0; a_mem = 1;          // MOV.L @(d,PC),Rn
-                        a_madr = v_pcl + {22'h0, r_ir[7:0], 2'b00}; a_msz = 2;
-                        n_k = K_LD; n_kreg = f_n; end
-                    16'b1100_0111_????_????: begin a_ill = 0; a_fin = 1;          // MOVA
-                        w_gpr_we = 1; w_gpr_wi = 0;
-                        w_gpr_wd = v_pcl + {22'h0, r_ir[7:0], 2'b00}; end
-                    16'b0110_????_????_00??: begin a_ill = 0; a_mem = 1;          // MOV.x @Rm,Rn
-                        a_madr = v_rm; a_msz = r_ir[1:0];
-                        n_k = K_LD; n_kreg = f_n; end
-                    16'b0010_????_????_00??: begin                               // MOV.x Rm,@Rn
-                        if (r_ir[1:0] != 2'b11) begin a_ill = 0; a_mem = 1; a_mwe = 1;
-                            a_madr = v_rn; a_msz = r_ir[1:0]; a_mwd = v_rm;
-                            n_k = K_ST;
-                        end
-                    end
-                    16'b0010_????_????_01??: begin                               // MOV.x Rm,@-Rn
-                        if (r_ir[1:0] != 2'b11) begin a_ill = 0; a_mem = 1; a_mwe = 1;
-                            a_madr = v_rn - sz_bytes(r_ir[1:0]); a_msz = r_ir[1:0];
-                            a_mwd = v_rm; n_k = K_ST;
-                            n_pst = 1; n_pidx = f_n; n_pval = v_rn - sz_bytes(r_ir[1:0]);
-                        end else begin a_ill = 0; a_fin = 1;                     // DIV0S
-                            w_sr_we = 1;
-                            w_sr_wd = {r_sr[31:10], v_rm[31], v_rn[31], r_sr[7:1],
+        if (r_ev && r_eseq == SEQ_TRAP) begin
+            // TRAPA, illegal, slot illegal: EX EX MA MA MA EX EX (PM 7.7.6)
+            unique case (r_ek)
+                4'd1: begin e_mv = 1; e_mk = K_PUSH; e_mmem = 1; e_mwe = 1;
+                            e_madr = v_r15 - 32'd4; e_mwd = r_sr; end
+                4'd2: begin e_mv = 1; e_mk = K_PUSH; e_mmem = 1; e_mwe = 1;
+                            e_madr = v_r15 - 32'd8; e_mwd = r_xpc; end
+                4'd3: begin e_mv = 1; e_mk = K_VEC; e_mmem = 1; end
+                4'd5: begin e_g_we = 1; e_g_wi = 4'd15; e_g_wd = v_r15 - 32'd8; end
+                default: ;
+            endcase
+        end else if (r_ev && r_eseq == SEQ_INT) begin
+            // Interrupt, address error: EX EX MA MA EX MA EX EX (PM 7.7.7)
+            unique case (r_ek)
+                4'd1: begin e_mv = 1; e_mk = K_PUSH; e_mmem = 1; e_mwe = 1;
+                            e_madr = v_r15 - 32'd4; e_mwd = r_sr; end
+                4'd2: begin e_mv = 1; e_mk = K_PUSH; e_mmem = 1; e_mwe = 1;
+                            e_madr = v_r15 - 32'd8; e_mwd = r_xpc; end
+                4'd4: begin e_mv = 1; e_mk = K_VEC; e_mmem = 1;
+                            e_miack = r_xint && !r_xnmi && r_vecmd; end
+                4'd5: begin e_g_we = 1; e_g_wi = 4'd15; e_g_wd = v_r15 - 32'd8; end
+                4'd6: if (r_xint) begin
+                          e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:8], r_xlvl, r_sr[3:0]};
+                      end
+                default: ;
+            endcase
+        end else if (r_ev) begin
+            priority casez (ir)      // MOV Rm,Rn and MOVA before their groups
+                //----------------------------------------------------------- data transfer
+                16'b0110_????_????_0011: if (r_ek == 0) begin                // MOV Rm,Rn
+                    e_g_we = 1; e_g_wd = v_rm; end
+                16'b1110_????_????_????: if (r_ek == 0) begin                // MOV #imm,Rn
+                    e_g_we = 1; e_g_wd = v_sim8; end
+                16'b1001_????_????_????: if (r_ek == 0) begin                // MOV.W @(d,PC),Rn
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = 1;
+                    e_madr = v_prel + {23'h0, ir[7:0], 1'b0}; end
+                16'b1101_????_????_????: if (r_ek == 0) begin                // MOV.L @(d,PC),Rn
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1;
+                    e_madr = v_pcl + {22'h0, ir[7:0], 2'b00}; end
+                16'b1100_0111_????_????: if (r_ek == 0) begin                // MOVA
+                    e_g_we = 1; e_g_wi = 0; e_g_wd = v_pcl + {22'h0, ir[7:0], 2'b00}; end
+                16'b0110_????_????_00??: if (r_ek == 0) begin                // MOV.x @Rm,Rn
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = sz;
+                    e_madr = v_rm; end
+                16'b0010_????_????_00??: if (r_ek == 0) begin                // MOV.x Rm,@Rn
+                    e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = sz;
+                    e_madr = v_rn; e_mwd = v_rm; end
+                16'b0010_????_????_01??: if (r_ek == 0) begin                // MOV.x Rm,@-Rn / DIV0S
+                    if (sz != 2'b11) begin
+                        e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = sz;
+                        e_madr = v_rn - sz_bytes(sz); e_mwd = v_rm;
+                        e_g_we = 1; e_g_wd = v_rn - sz_bytes(sz);
+                    end else begin
+                        e_ctl_we[5] = 1;
+                        e_ctl_wd[5] = {r_sr[31:10], v_rm[31], v_rn[31], r_sr[7:1],
                                        v_rm[31] ^ v_rn[31]};
-                        end
                     end
-                    16'b0110_????_????_01??: begin                               // MOV.x @Rm+,Rn / NOT
-                        if (r_ir[1:0] != 2'b11) begin a_ill = 0; a_mem = 1;
-                            a_madr = v_rm; a_msz = r_ir[1:0];
-                            n_k = K_LD; n_kreg = f_n;
-                            n_pst = (f_n != f_m); n_pidx = f_m;
-                            n_pval = v_rm + sz_bytes(r_ir[1:0]);
-                        end else begin a_ill = 0; a_fin = 1;                     // NOT
-                            w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = ~v_rm;
-                        end
+                end
+                16'b0110_????_????_01??: if (r_ek == 0) begin                // MOV.x @Rm+,Rn / NOT
+                    if (sz != 2'b11) begin
+                        e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = sz;
+                        e_madr = v_rm;
+                        e_mpst = (f_n != f_m); e_mpidx = f_m; e_mpval = v_rm + sz_bytes(sz);
+                    end else begin
+                        e_g_we = 1; e_g_wd = ~v_rm;
                     end
-                    16'b0001_????_????_????: begin a_ill = 0; a_mem = 1; a_mwe = 1; // MOV.L Rm,@(d,Rn)
-                        a_madr = v_rn + {26'h0, r_ir[3:0], 2'b00}; a_mwd = v_rm;
-                        n_k = K_ST; end
-                    16'b1000_0000_????_????: begin a_ill = 0; a_mem = 1; a_mwe = 1; // MOV.B R0,@(d,Rn)
-                        a_madr = v_rm + {28'h0, r_ir[3:0]}; a_msz = 0; a_mwd = v_r0;
-                        n_k = K_ST; end
-                    16'b1000_0001_????_????: begin a_ill = 0; a_mem = 1; a_mwe = 1; // MOV.W R0,@(d,Rn)
-                        a_madr = v_rm + {27'h0, r_ir[3:0], 1'b0}; a_msz = 1; a_mwd = v_r0;
-                        n_k = K_ST; end
-                    16'b0101_????_????_????: begin a_ill = 0; a_mem = 1;          // MOV.L @(d,Rm),Rn
-                        a_madr = v_rm + {26'h0, r_ir[3:0], 2'b00};
-                        n_k = K_LD; n_kreg = f_n; end
-                    16'b1000_0100_????_????: begin a_ill = 0; a_mem = 1;          // MOV.B @(d,Rm),R0
-                        a_madr = v_rm + {28'h0, r_ir[3:0]}; a_msz = 0;
-                        n_k = K_LD; n_kreg = 0; end
-                    16'b1000_0101_????_????: begin a_ill = 0; a_mem = 1;          // MOV.W @(d,Rm),R0
-                        a_madr = v_rm + {27'h0, r_ir[3:0], 1'b0}; a_msz = 1;
-                        n_k = K_LD; n_kreg = 0; end
-                    16'b0000_????_????_01??: begin                               // MOV.x Rm,@(R0,Rn) / MUL.L
-                        if (r_ir[1:0] != 2'b11) begin a_ill = 0; a_mem = 1; a_mwe = 1;
-                            a_madr = v_rn + v_r0; a_msz = r_ir[1:0]; a_mwd = v_rm;
-                            n_k = K_ST;
-                        end else if (!SH1) begin a_ill = 0; a_fin = 1;           // MUL.L
-                            w_macl_we = 1; w_macl_wd = w_prod[31:0];
+                end
+                16'b0001_????_????_????: if (r_ek == 0) begin                // MOV.L Rm,@(d,Rn)
+                    e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1;
+                    e_madr = v_rn + {26'h0, ir[3:0], 2'b00}; e_mwd = v_rm; end
+                16'b1000_0000_????_????: if (r_ek == 0) begin                // MOV.B R0,@(d,Rn)
+                    e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = 0;
+                    e_madr = v_rm + {28'h0, ir[3:0]}; e_mwd = v_r0; end
+                16'b1000_0001_????_????: if (r_ek == 0) begin                // MOV.W R0,@(d,Rn)
+                    e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = 1;
+                    e_madr = v_rm + {27'h0, ir[3:0], 1'b0}; e_mwd = v_r0; end
+                16'b0101_????_????_????: if (r_ek == 0) begin                // MOV.L @(d,Rm),Rn
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1;
+                    e_madr = v_rm + {26'h0, ir[3:0], 2'b00}; end
+                16'b1000_0100_????_????: if (r_ek == 0) begin                // MOV.B @(d,Rm),R0
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = 0;
+                    e_mreg = 0; e_mldr = 0; e_madr = v_rm + {28'h0, ir[3:0]}; end
+                16'b1000_0101_????_????: if (r_ek == 0) begin                // MOV.W @(d,Rm),R0
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = 1;
+                    e_mreg = 0; e_mldr = 0; e_madr = v_rm + {27'h0, ir[3:0], 1'b0}; end
+                16'b0000_????_????_01??: begin                               // MOV.x Rm,@(R0,Rn) / MUL.L
+                    if (sz != 2'b11) begin
+                        if (r_ek == 0) begin
+                            e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = sz;
+                            e_madr = v_rn + v_r0; e_mwd = v_rm;
                         end
-                    end
-                    16'b0000_????_????_11??: begin                               // MOV.x @(R0,Rm),Rn / MAC.L
-                        if (r_ir[1:0] != 2'b11) begin a_ill = 0; a_mem = 1;
-                            a_madr = v_rm + v_r0; a_msz = r_ir[1:0];
-                            n_k = K_LD; n_kreg = f_n;
-                        end else if (!SH1) begin a_ill = 0; a_mem = 1;          // MAC.L
-                            a_madr = v_rn; a_msz = 2; n_k = K_MAC1;
-                        end
-                    end
-                    16'b1100_00??_????_????: begin                               // MOV.x R0,@(d,GBR)
-                        if (r_ir[9:8] != 2'b11) begin a_ill = 0; a_mem = 1; a_mwe = 1;
-                            a_msz = r_ir[9:8]; a_mwd = v_r0; n_k = K_ST;
-                            a_madr = r_gbr + (v_imm8 << r_ir[9:8]);
-                        end else begin a_ill = 0; a_br = 1;                      // TRAPA
-                            a_exc = 1; a_xvec = r_ir[7:0]; a_xpc = v_pc2;
-                        end
-                    end
-                    16'b1100_01??_????_????: begin                               // MOV.x @(d,GBR),R0
-                        if (r_ir[9:8] != 2'b11) begin a_ill = 0; a_mem = 1;
-                            a_msz = r_ir[9:8]; n_k = K_LD; n_kreg = 0;
-                            a_madr = r_gbr + (v_imm8 << r_ir[9:8]);
-                        end
-                        // 11000111: MOVA, above
-                    end
-                    16'b0000_????_0010_1001: begin a_ill = 0; a_fin = 1;          // MOVT
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = {31'h0, v_t}; end
-                    16'b0110_????_????_1000: begin a_ill = 0; a_fin = 1;          // SWAP.B
-                        w_gpr_we = 1; w_gpr_wi = f_n;
-                        w_gpr_wd = {v_rm[31:16], v_rm[7:0], v_rm[15:8]}; end
-                    16'b0110_????_????_1001: begin a_ill = 0; a_fin = 1;          // SWAP.W
-                        w_gpr_we = 1; w_gpr_wi = f_n;
-                        w_gpr_wd = {v_rm[15:0], v_rm[31:16]}; end
-                    16'b0010_????_????_1101: begin a_ill = 0; a_fin = 1;          // XTRCT
-                        w_gpr_we = 1; w_gpr_wi = f_n;
-                        w_gpr_wd = {v_rm[15:0], v_rn[31:16]}; end
-                    //---------------------------------------------------------- arithmetic
-                    16'b0011_????_????_1100: begin a_ill = 0; a_fin = 1;          // ADD
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_add; end
-                    16'b0111_????_????_????: begin a_ill = 0; a_fin = 1;          // ADD #imm
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_rn + v_sim8; end
-                    16'b0011_????_????_1110: begin a_ill = 0; a_fin = 1;          // ADDC
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_addc[31:0];
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_addc[32]}; end
-                    16'b0011_????_????_1111: begin a_ill = 0; a_fin = 1;          // ADDV
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_add;
-                        w_sr_we = 1;
-                        w_sr_wd = {r_sr[31:1], (v_rn[31] == v_rm[31]) && (v_add[31] != v_rn[31])}; end
-                    16'b0011_????_????_1000: begin a_ill = 0; a_fin = 1;          // SUB
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_sub; end
-                    16'b0011_????_????_1010: begin a_ill = 0; a_fin = 1;          // SUBC
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_subc[31:0];
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_subc[32]}; end
-                    16'b0011_????_????_1011: begin a_ill = 0; a_fin = 1;          // SUBV
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_sub;
-                        w_sr_we = 1;
-                        w_sr_wd = {r_sr[31:1], (v_rn[31] != v_rm[31]) && (v_sub[31] != v_rn[31])}; end
-                    16'b0110_????_????_1011: begin a_ill = 0; a_fin = 1;          // NEG
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = 32'h0 - v_rm; end
-                    16'b0110_????_????_1010: begin a_ill = 0; a_fin = 1;          // NEGC
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_negc[31:0];
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_negc[32]}; end
-                    16'b0011_????_????_0000: begin a_ill = 0; a_fin = 1;          // CMP/EQ
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_rn == v_rm}; end
-                    16'b0011_????_????_0010: begin a_ill = 0; a_fin = 1;          // CMP/HS
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_rn >= v_rm}; end
-                    16'b0011_????_????_0011: begin a_ill = 0; a_fin = 1;          // CMP/GE
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], $signed(v_rn) >= $signed(v_rm)}; end
-                    16'b0011_????_????_0110: begin a_ill = 0; a_fin = 1;          // CMP/HI
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_rn > v_rm}; end
-                    16'b0011_????_????_0111: begin a_ill = 0; a_fin = 1;          // CMP/GT
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], $signed(v_rn) > $signed(v_rm)}; end
-                    16'b0100_????_0001_0101: begin a_ill = 0; a_fin = 1;          // CMP/PL
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], $signed(v_rn) > 0}; end
-                    16'b0100_????_0001_0001: begin a_ill = 0; a_fin = 1;          // CMP/PZ
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], !v_rn[31]}; end
-                    16'b0010_????_????_1100: begin a_ill = 0; a_fin = 1;          // CMP/STR
-                        w_sr_we = 1;
-                        w_sr_wd = {r_sr[31:1], (v_xor[31:24] == 0) || (v_xor[23:16] == 0) ||
-                                               (v_xor[15:8] == 0)  || (v_xor[7:0] == 0)}; end
-                    16'b1000_1000_????_????: begin a_ill = 0; a_fin = 1;          // CMP/EQ #imm,R0
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_r0 == v_sim8}; end
-                    16'b0000_0000_0001_1001: begin a_ill = 0; a_fin = 1;          // DIV0U
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:10], 2'b00, r_sr[7:1], 1'b0}; end
-                    16'b0011_????_????_0100: begin a_ill = 0; a_fin = 1;          // DIV1
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = w_div_rn;
-                        w_sr_we = 1;
-                        w_sr_wd = {r_sr[31:9], w_div_q, r_sr[7:1], w_div_q == r_sr[9]}; end
-                    16'b0011_????_????_1101,                                      // DMULS.L
-                    16'b0011_????_????_0101: begin                                // DMULU.L
-                        if (!SH1) begin a_ill = 0; a_fin = 1;
-                            w_mach_we = 1; w_mach_wd = w_prod[63:32];
-                            w_macl_we = 1; w_macl_wd = w_prod[31:0];
-                        end
-                    end
-                    16'b0100_????_0001_0000: begin                                // DT
-                        if (!SH1) begin a_ill = 0; a_fin = 1;
-                            w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_rn - 32'd1;
-                            w_sr_we = 1; w_sr_wd = {r_sr[31:1], v_rn == 32'd1};
-                        end
-                    end
-                    16'b0110_????_????_1110: begin a_ill = 0; a_fin = 1;          // EXTS.B
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = {{24{v_rm[7]}}, v_rm[7:0]}; end
-                    16'b0110_????_????_1111: begin a_ill = 0; a_fin = 1;          // EXTS.W
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = {{16{v_rm[15]}}, v_rm[15:0]}; end
-                    16'b0110_????_????_1100: begin a_ill = 0; a_fin = 1;          // EXTU.B
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = {24'h0, v_rm[7:0]}; end
-                    16'b0110_????_????_1101: begin a_ill = 0; a_fin = 1;          // EXTU.W
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = {16'h0, v_rm[15:0]}; end
-                    16'b0100_????_????_1111: begin a_ill = 0; a_mem = 1;          // MAC.W
-                        a_madr = v_rn; a_msz = 1; n_k = K_MAC1; end
-                    16'b0010_????_????_1111,                                      // MULS.W
-                    16'b0010_????_????_1110: begin a_ill = 0; a_fin = 1;          // MULU.W
-                        w_macl_we = 1; w_macl_wd = w_prod[31:0]; end
-                    //--------------------------------------------------------------- logic
-                    16'b0010_????_????_1001: begin a_ill = 0; a_fin = 1;          // AND
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_rn & v_rm; end
-                    16'b0010_????_????_1011: begin a_ill = 0; a_fin = 1;          // OR
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_rn | v_rm; end
-                    16'b0010_????_????_1010: begin a_ill = 0; a_fin = 1;          // XOR
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_gpr_wd = v_xor; end
-                    16'b0010_????_????_1000: begin a_ill = 0; a_fin = 1;          // TST
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], (v_rn & v_rm) == 0}; end
-                    16'b1100_10??_????_????: begin a_ill = 0; a_fin = 1;          // TST/AND/XOR/OR #imm,R0
-                        if (r_ir[9:8] == 2'b00) begin
-                            w_sr_we = 1; w_sr_wd = {r_sr[31:1], (v_r0 & v_imm8) == 0};
+                    end else begin                                          // MUL.L: MA MA
+                        e_mv = 1;
+                        if (r_ek == 0) begin
+                            e_mul = 1; e_mula = {v_rn[31], v_rn}; e_mulb = {v_rm[31], v_rm};
                         end else begin
-                            w_gpr_we = 1; w_gpr_wi = 0;
-                            unique case (r_ir[9:8])
-                                2'b01:   w_gpr_wd = v_r0 & v_imm8;
-                                2'b10:   w_gpr_wd = v_r0 ^ v_imm8;
-                                default: w_gpr_wd = v_r0 | v_imm8;
+                            e_mk = K_MUL; e_mmult = 1; e_mmm = MM_L; e_mmop = 3'd4;
+                        end
+                    end
+                end
+                16'b0000_????_????_11??: begin                               // MOV.x @(R0,Rm),Rn / MAC.L
+                    if (sz != 2'b11) begin
+                        if (r_ek == 0) begin
+                            e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = sz;
+                            e_madr = v_rm + v_r0;
+                        end
+                    end else if (r_ek == 0) begin                           // MAC.L
+                        e_mv = 1; e_mk = K_MAC1; e_mmem = 1; e_msz = 2;
+                        e_madr = v_rn; e_mpidx = f_n; e_mpval = v_rn + 32'd4;
+                    end else begin
+                        e_mv = 1; e_mk = K_MAC2; e_mmem = 1; e_msz = 2; e_mmult = 1;
+                        e_mmm = MM_L; e_madr = v_rm; e_mpidx = f_m; e_mpval = v_rm + 32'd4;
+                    end
+                end
+                16'b1100_00??_????_????: if (r_ek == 0) begin                // MOV.x R0,@(d,GBR)
+                    e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = ir[9:8];
+                    e_mwd = v_r0; e_madr = r_gbr + (v_imm8 << ir[9:8]); end
+                16'b1100_01??_????_????: if (r_ek == 0) begin                // MOV.x @(d,GBR),R0
+                    e_mv = 1; e_mk = K_LD; e_mmem = 1; e_mld = 1; e_msz = ir[9:8];
+                    e_mreg = 0; e_mldr = 0; e_madr = r_gbr + (v_imm8 << ir[9:8]); end
+                16'b0000_????_0010_1001: if (r_ek == 0) begin                // MOVT
+                    e_g_we = 1; e_g_wd = {31'h0, v_t}; end
+                16'b0110_????_????_1000: if (r_ek == 0) begin                // SWAP.B
+                    e_g_we = 1; e_g_wd = {v_rm[31:16], v_rm[7:0], v_rm[15:8]}; end
+                16'b0110_????_????_1001: if (r_ek == 0) begin                // SWAP.W
+                    e_g_we = 1; e_g_wd = {v_rm[15:0], v_rm[31:16]}; end
+                16'b0010_????_????_1101: if (r_ek == 0) begin                // XTRCT
+                    e_g_we = 1; e_g_wd = {v_rm[15:0], v_rn[31:16]}; end
+                //-------------------------------------------------------------- arithmetic
+                16'b0011_????_????_1100: if (r_ek == 0) begin                // ADD
+                    e_g_we = 1; e_g_wd = v_add; end
+                16'b0111_????_????_????: if (r_ek == 0) begin                // ADD #imm
+                    e_g_we = 1; e_g_wd = v_rn + v_sim8; end
+                16'b0011_????_????_1110: if (r_ek == 0) begin                // ADDC
+                    e_g_we = 1; e_g_wd = v_addc[31:0];
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_addc[32]}; end
+                16'b0011_????_????_1111: if (r_ek == 0) begin                // ADDV
+                    e_g_we = 1; e_g_wd = v_add; e_ctl_we[5] = 1;
+                    e_ctl_wd[5] = {r_sr[31:1], (v_rn[31] == v_rm[31]) && (v_add[31] != v_rn[31])}; end
+                16'b0011_????_????_1000: if (r_ek == 0) begin                // SUB
+                    e_g_we = 1; e_g_wd = v_sub; end
+                16'b0011_????_????_1010: if (r_ek == 0) begin                // SUBC
+                    e_g_we = 1; e_g_wd = v_subc[31:0];
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_subc[32]}; end
+                16'b0011_????_????_1011: if (r_ek == 0) begin                // SUBV
+                    e_g_we = 1; e_g_wd = v_sub; e_ctl_we[5] = 1;
+                    e_ctl_wd[5] = {r_sr[31:1], (v_rn[31] != v_rm[31]) && (v_sub[31] != v_rn[31])}; end
+                16'b0110_????_????_1011: if (r_ek == 0) begin                // NEG
+                    e_g_we = 1; e_g_wd = 32'h0 - v_rm; end
+                16'b0110_????_????_1010: if (r_ek == 0) begin                // NEGC
+                    e_g_we = 1; e_g_wd = v_negc[31:0];
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_negc[32]}; end
+                16'b0011_????_????_0000: if (r_ek == 0) begin                // CMP/EQ
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_rn == v_rm}; end
+                16'b0011_????_????_0010: if (r_ek == 0) begin                // CMP/HS
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_rn >= v_rm}; end
+                16'b0011_????_????_0011: if (r_ek == 0) begin                // CMP/GE
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], $signed(v_rn) >= $signed(v_rm)}; end
+                16'b0011_????_????_0110: if (r_ek == 0) begin                // CMP/HI
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_rn > v_rm}; end
+                16'b0011_????_????_0111: if (r_ek == 0) begin                // CMP/GT
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], $signed(v_rn) > $signed(v_rm)}; end
+                16'b0100_????_0001_0101: if (r_ek == 0) begin                // CMP/PL
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], $signed(v_rn) > 0}; end
+                16'b0100_????_0001_0001: if (r_ek == 0) begin                // CMP/PZ
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], !v_rn[31]}; end
+                16'b0010_????_????_1100: if (r_ek == 0) begin                // CMP/STR
+                    e_ctl_we[5] = 1;
+                    e_ctl_wd[5] = {r_sr[31:1], (v_xor[31:24] == 0) || (v_xor[23:16] == 0) ||
+                                               (v_xor[15:8] == 0)  || (v_xor[7:0] == 0)}; end
+                16'b1000_1000_????_????: if (r_ek == 0) begin                // CMP/EQ #imm,R0
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_r0 == v_sim8}; end
+                16'b0000_0000_0001_1001: if (r_ek == 0) begin                // DIV0U
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:10], 2'b00, r_sr[7:1], 1'b0}; end
+                16'b0011_????_????_0100: if (r_ek == 0) begin                // DIV1
+                    e_g_we = 1; e_g_wd = w_div_rn; e_ctl_we[5] = 1;
+                    e_ctl_wd[5] = {r_sr[31:9], w_div_q, r_sr[7:1], w_div_q == r_sr[9]}; end
+                16'b0011_????_????_1101,                                     // DMULS.L
+                16'b0011_????_????_0101: begin                               // DMULU.L: MA MA
+                    e_mv = 1;
+                    if (r_ek == 0) begin
+                        e_mul = 1;
+                        e_mula = {ir[3] & v_rn[31], v_rn};
+                        e_mulb = {ir[3] & v_rm[31], v_rm};
+                    end else begin
+                        e_mk = K_MUL; e_mmult = 1; e_mmm = MM_L;
+                        e_mmop = ir[3] ? 3'd2 : 3'd3;
+                    end
+                end
+                16'b0100_????_0001_0000: if (r_ek == 0) begin                // DT
+                    e_g_we = 1; e_g_wd = v_rn - 32'd1;
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], v_rn == 32'd1}; end
+                16'b0110_????_????_1110: if (r_ek == 0) begin                // EXTS.B
+                    e_g_we = 1; e_g_wd = {{24{v_rm[7]}}, v_rm[7:0]}; end
+                16'b0110_????_????_1111: if (r_ek == 0) begin                // EXTS.W
+                    e_g_we = 1; e_g_wd = {{16{v_rm[15]}}, v_rm[15:0]}; end
+                16'b0110_????_????_1100: if (r_ek == 0) begin                // EXTU.B
+                    e_g_we = 1; e_g_wd = {24'h0, v_rm[7:0]}; end
+                16'b0110_????_????_1101: if (r_ek == 0) begin                // EXTU.W
+                    e_g_we = 1; e_g_wd = {16'h0, v_rm[15:0]}; end
+                16'b0100_????_????_1111: begin                               // MAC.W
+                    if (r_ek == 0) begin
+                        e_mv = 1; e_mk = K_MAC1; e_mmem = 1; e_msz = 1;
+                        e_madr = v_rn; e_mpidx = f_n; e_mpval = v_rn + 32'd2;
+                    end else begin
+                        e_mv = 1; e_mk = K_MAC2; e_mmem = 1; e_msz = 1; e_mmult = 1;
+                        e_mmm = MM_W; e_madr = v_rm; e_mpidx = f_m; e_mpval = v_rm + 32'd2;
+                    end
+                end
+                16'b0010_????_????_1111,                                     // MULS.W
+                16'b0010_????_????_1110: if (r_ek == 0) begin                // MULU.W
+                    e_mv = 1; e_mk = K_MUL; e_mmult = 1; e_mmm = MM_W; e_mul = 1;
+                    e_mmop = ir[0] ? 3'd0 : 3'd1;
+                    e_mula = ir[0] ? {{17{v_rn[15]}}, v_rn[15:0]} : {17'h0, v_rn[15:0]};
+                    e_mulb = ir[0] ? {{17{v_rm[15]}}, v_rm[15:0]} : {17'h0, v_rm[15:0]};
+                end
+                //------------------------------------------------------------------- logic
+                16'b0010_????_????_1001: if (r_ek == 0) begin                // AND
+                    e_g_we = 1; e_g_wd = v_rn & v_rm; end
+                16'b0010_????_????_1011: if (r_ek == 0) begin                // OR
+                    e_g_we = 1; e_g_wd = v_rn | v_rm; end
+                16'b0010_????_????_1010: if (r_ek == 0) begin                // XOR
+                    e_g_we = 1; e_g_wd = v_xor; end
+                16'b0010_????_????_1000: if (r_ek == 0) begin                // TST
+                    e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], (v_rn & v_rm) == 0}; end
+                16'b1100_10??_????_????: if (r_ek == 0) begin                // TST/AND/XOR/OR #imm,R0
+                    if (ir[9:8] == 2'b00) begin
+                        e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], (v_r0 & v_imm8) == 0};
+                    end else begin
+                        e_g_we = 1; e_g_wi = 0;
+                        unique case (ir[9:8])
+                            2'b01:   e_g_wd = v_r0 & v_imm8;
+                            2'b10:   e_g_wd = v_r0 ^ v_imm8;
+                            default: e_g_wd = v_r0 | v_imm8;
+                        endcase
+                    end
+                end
+                16'b1100_11??_????_????: begin                               // x.B #imm,@(R0,GBR)
+                    if (r_ek == 0) begin                                     // EX MA EX MA
+                        e_mv = 1; e_mk = K_RDT; e_mmem = 1; e_msz = 0; e_madr = r_gbr + v_r0;
+                    end else if (r_ek == 2) begin
+                        e_mv = 1;
+                        if (ir[9:8] == 2'b00) begin                         // TST.B: no write
+                            e_ctl_we[5] = 1;
+                            e_ctl_wd[5] = {r_sr[31:1], (r_tmp & ir[7:0]) == 8'h0};
+                        end else begin
+                            e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = 0;
+                            e_madr = r_gbr + v_r0;
+                            unique case (ir[9:8])
+                                2'b01:   e_mwd = {24'h0, r_tmp & ir[7:0]};
+                                2'b10:   e_mwd = {24'h0, r_tmp ^ ir[7:0]};
+                                default: e_mwd = {24'h0, r_tmp | ir[7:0]};
                             endcase
                         end
                     end
-                    16'b1100_11??_????_????: begin a_ill = 0; a_mem = 1;          // x.B #imm,@(R0,GBR)
-                        a_madr = r_gbr + v_r0; a_msz = 0;
-                        n_k = (r_ir[9:8] == 2'b00) ? K_TSTB : K_RMW; end
-                    16'b0100_????_0001_1011: begin a_ill = 0; a_mem = 1;          // TAS.B
-                        a_madr = v_rn; a_msz = 0; n_k = K_TAS; end
-                    //-------------------------------------------------------------- shifts
-                    16'b0100_????_00?0_0?0?: begin a_ill = 0; a_fin = 1;          // SHLL SHLR ROTL ROTR
-                        w_gpr_we = 1; w_gpr_wi = f_n; w_sr_we = 1;              // ROTCL ROTCR SHAL SHAR
-                        unique case ({r_ir[5], r_ir[2], r_ir[0]})
-                            3'b000, 3'b100: begin                               // SHLL, SHAL
-                                w_gpr_wd = {v_rn[30:0], 1'b0}; w_sr_wd[0] = v_rn[31]; end
-                            3'b001: begin                                       // SHLR
-                                w_gpr_wd = {1'b0, v_rn[31:1]}; w_sr_wd[0] = v_rn[0]; end
-                            3'b101: begin                                       // SHAR
-                                w_gpr_wd = {v_rn[31], v_rn[31:1]}; w_sr_wd[0] = v_rn[0]; end
-                            3'b010: begin                                       // ROTL
-                                w_gpr_wd = {v_rn[30:0], v_rn[31]}; w_sr_wd[0] = v_rn[31]; end
-                            3'b011: begin                                       // ROTR
-                                w_gpr_wd = {v_rn[0], v_rn[31:1]}; w_sr_wd[0] = v_rn[0]; end
-                            3'b110: begin                                       // ROTCL
-                                w_gpr_wd = {v_rn[30:0], v_t}; w_sr_wd[0] = v_rn[31]; end
-                            default: begin                                      // ROTCR
-                                w_gpr_wd = {v_t, v_rn[31:1]}; w_sr_wd[0] = v_rn[0]; end
-                        endcase
+                end
+                16'b0100_????_0001_1011: begin                               // TAS.B
+                    if (r_ek == 0) begin
+                        e_mv = 1; e_mk = K_RDT; e_mmem = 1; e_msz = 0; e_madr = v_rn;
+                    end else if (r_ek == 2) begin
+                        e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], r_tmp == 8'h00};
+                        e_mv = 1; e_mk = K_ST; e_mmem = 1; e_mwe = 1; e_msz = 0;
+                        e_madr = v_rn; e_mwd = {24'h0, r_tmp | 8'h80};
                     end
-                    16'b0100_????_00??_100?: begin a_ill = 0; a_fin = 1;          // SHLL/SHLR 2 8 16
-                        w_gpr_we = 1; w_gpr_wi = f_n;
-                        unique case (r_ir[5:4])
-                            2'b00:   w_gpr_wd = r_ir[0] ? (v_rn >> 2)  : (v_rn << 2);
-                            2'b01:   w_gpr_wd = r_ir[0] ? (v_rn >> 8)  : (v_rn << 8);
-                            2'b10:   w_gpr_wd = r_ir[0] ? (v_rn >> 16) : (v_rn << 16);
-                            default: begin a_ill = 1; a_fin = 0; w_gpr_we = 0; end
-                        endcase
+                end
+                //------------------------------------------------------------------ shifts
+                16'b0100_????_00?0_0?0?: if (r_ek == 0) begin                // SHLL SHLR ROTL ROTR
+                    e_g_we = 1; e_ctl_we[5] = 1; e_ctl_wd[5] = r_sr;         // ROTCL ROTCR SHAL SHAR
+                    unique case ({ir[5], ir[2], ir[0]})
+                        3'b000, 3'b100: begin                                   // SHLL, SHAL
+                            e_g_wd = {v_rn[30:0], 1'b0}; e_ctl_wd[5][0] = v_rn[31]; end
+                        3'b001: begin                                           // SHLR
+                            e_g_wd = {1'b0, v_rn[31:1]}; e_ctl_wd[5][0] = v_rn[0]; end
+                        3'b101: begin                                           // SHAR
+                            e_g_wd = {v_rn[31], v_rn[31:1]}; e_ctl_wd[5][0] = v_rn[0]; end
+                        3'b010: begin                                           // ROTL
+                            e_g_wd = {v_rn[30:0], v_rn[31]}; e_ctl_wd[5][0] = v_rn[31]; end
+                        3'b011: begin                                           // ROTR
+                            e_g_wd = {v_rn[0], v_rn[31:1]}; e_ctl_wd[5][0] = v_rn[0]; end
+                        3'b110: begin                                           // ROTCL
+                            e_g_wd = {v_rn[30:0], v_t}; e_ctl_wd[5][0] = v_rn[31]; end
+                        default: begin                                          // ROTCR
+                            e_g_wd = {v_t, v_rn[31:1]}; e_ctl_wd[5][0] = v_rn[0]; end
+                    endcase
+                end
+                16'b0100_????_00??_100?: if (r_ek == 0) begin                // SHLL/SHLR 2 8 16
+                    e_g_we = 1;
+                    unique case (ir[5:4])
+                        2'b00:   e_g_wd = ir[0] ? (v_rn >> 2)  : (v_rn << 2);
+                        2'b01:   e_g_wd = ir[0] ? (v_rn >> 8)  : (v_rn << 8);
+                        default: e_g_wd = ir[0] ? (v_rn >> 16) : (v_rn << 16);
+                    endcase
+                end
+                //---------------------------------------------------------------- branches
+                16'b1000_1???_????_????: if (r_ek == 0) begin                // BT BF BT/S BF/S
+                    if (v_t == !ir[9]) begin                                 // taken
+                        e_br = 1; e_tgt = v_bt8;
+                        if (ir[10]) begin e_hold = 1; e_stgt = 1; end        // the slot runs
+                        else        e_squash = 1;                            // two discarded
                     end
-                    //------------------------------------------------------------ branches
-                    16'b1000_1?01_????_????: begin a_ill = 0; a_br = 1; a_fin = 1;  // BT, BT/S
-                        if (r_ir[10] && SH1) a_ill = 1;
-                        else if (v_t) begin
-                            if (r_ir[10]) begin a_dly = 1; a_tgt = v_bt8; end
-                            else a_next = v_bt8;
-                        end
+                end
+                16'b1010_????_????_????: if (r_ek == 0) begin                // BRA
+                    e_br = 1; e_tgt = v_bt12; e_stgt = 1; end
+                16'b1011_????_????_????: if (r_ek == 0) begin                // BSR
+                    e_br = 1; e_tgt = v_bt12; e_stgt = 1;
+                    e_ctl_we[0] = 1; e_ctl_wd[0] = v_pc4; end
+                16'b0000_????_00?0_0011: if (r_ek == 0) begin                // BSRF, BRAF
+                    e_br = 1; e_tgt = v_pc4 + v_rn; e_stgt = 1;
+                    if (!ir[5]) begin e_ctl_we[0] = 1; e_ctl_wd[0] = v_pc4; end
+                end
+                16'b0100_????_00?0_1011: if (r_ek == 0) begin                // JSR, JMP
+                    e_br = 1; e_tgt = v_rn; e_stgt = 1;
+                    if (!ir[5]) begin e_ctl_we[0] = 1; e_ctl_wd[0] = v_pc4; end
+                end
+                16'b0000_0000_0000_1011: if (r_ek == 0) begin                // RTS
+                    e_br = 1; e_tgt = r_pr; e_stgt = 1; end
+                16'b0000_0000_0010_1011: begin                               // RTE: EX MA MA
+                    if (r_ek == 0) begin
+                        e_mv = 1; e_mk = K_RTE1; e_mmem = 1; e_madr = v_r15;
+                    end else if (r_ek == 1) begin
+                        e_mv = 1; e_mk = K_RTE2; e_mmem = 1; e_madr = v_r15 + 32'd4;
+                        e_mpst = 1; e_mpidx = 4'd15; e_mpval = v_r15 + 32'd8;
                     end
-                    16'b1000_1?11_????_????: begin a_ill = 0; a_br = 1; a_fin = 1;  // BF, BF/S
-                        if (r_ir[10] && SH1) a_ill = 1;
-                        else if (!v_t) begin
-                            if (r_ir[10]) begin a_dly = 1; a_tgt = v_bt8; end
-                            else a_next = v_bt8;
-                        end
+                end
+                //---------------------------------------------------------- system control
+                16'b0000_0000_00??_1000: if (r_ek == 0) begin                // CLRT SETT CLRMAC
+                    if (ir[5]) begin
+                        e_mv = 1; e_mk = K_LDSM; e_mmult = 1; e_mctl = 3'b011; e_mwd = '0;
+                    end else begin
+                        e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:1], ir[4]};
                     end
-                    16'b1010_????_????_????: begin a_ill = 0; a_br = 1; a_fin = 1;  // BRA
-                        a_dly = 1; a_tgt = v_bt12; end
-                    16'b1011_????_????_????: begin a_ill = 0; a_br = 1; a_fin = 1;  // BSR
-                        a_dly = 1; a_tgt = v_bt12;
-                        w_pr_we = 1; w_pr_wd = v_pc4; end
-                    16'b0000_????_00?0_0011: begin                                  // BSRF, BRAF
-                        if (!SH1) begin a_ill = 0; a_br = 1; a_fin = 1;
-                            a_dly = 1; a_tgt = v_pc4 + v_rn;
-                            if (!r_ir[5]) begin w_pr_we = 1; w_pr_wd = v_pc4; end
-                        end
+                end
+                16'b0000_0000_0001_1011: if (r_ek == 0) e_sleep = 1;         // SLEEP
+                16'b0100_????_00??_1110: if (r_ek == 0) begin                // LDC Rm,SR/GBR/VBR
+                    unique case (ir[5:4])
+                        2'b00:   begin e_ctl_we[5] = 1; e_ctl_wd[5] = v_rn & SR_MASK; end
+                        2'b01:   begin e_ctl_we[4] = 1; e_ctl_wd[4] = v_rn; end
+                        default: begin e_ctl_we[3] = 1; e_ctl_wd[3] = v_rn; end
+                    endcase
+                end
+                16'b0100_????_00??_1010: if (r_ek == 0) begin                // LDS Rm,MACH/MACL/PR
+                    if (ir[5]) begin
+                        e_ctl_we[0] = 1; e_ctl_wd[0] = v_rn;
+                    end else begin
+                        e_mv = 1; e_mk = K_LDSM; e_mmult = 1; e_mwd = v_rn;
+                        e_mctl = ir[4] ? 3'b010 : 3'b001;
                     end
-                    16'b0100_????_00?0_1011: begin a_ill = 0; a_br = 1; a_fin = 1;  // JSR, JMP
-                        a_dly = 1; a_tgt = v_rn;
-                        if (!r_ir[5]) begin w_pr_we = 1; w_pr_wd = v_pc4; end
+                end
+                16'b0100_????_00??_0111,                                     // LDC.L @Rm+
+                16'b0100_????_00??_0110: if (r_ek == 0) begin                // LDS.L @Rm+
+                    e_mv = 1; e_mk = K_LDC; e_mmem = 1; e_madr = v_rn;
+                    e_mctl = {ir[0], ir[5:4]};
+                    e_mmult = !ir[0] && !ir[5];                              // to MACH/MACL
+                    e_mld = !ir[0] && ir[5]; e_mldr = 5'd16;                 // to PR: a load
+                    e_mpidx = f_n; e_mpval = v_rn + 32'd4;
+                end
+                16'b0000_????_00??_0010: if (r_ek == 0) begin                // STC SR/GBR/VBR,Rn
+                    e_g_we = 1; e_g_wd = ctl_rd({1'b1, ir[5:4]}); end
+                16'b0000_????_00??_1010: if (r_ek == 0) begin                // STS MACH/MACL/PR,Rn
+                    if (ir[5]) begin
+                        e_g_we = 1; e_g_wd = r_pr;
+                    end else begin
+                        e_mv = 1; e_mk = K_STSM; e_mmult = 1; e_mld = 1;
+                        e_mctl = {2'b00, !ir[4]};
                     end
-                    16'b0000_0000_0000_1011: begin a_ill = 0; a_br = 1; a_fin = 1;  // RTS
-                        a_dly = 1; a_tgt = r_pr; end
-                    16'b0000_0000_0010_1011: begin a_ill = 0; a_br = 1; a_mem = 1;  // RTE
-                        a_madr = v_r15; a_msz = 2; n_k = K_RTE1;
-                        n_pst = 1; n_pidx = 4'd15; n_pval = v_r15 + 32'd8; end
-                    //------------------------------------------------------ system control
-                    16'b0000_0000_00??_1000: begin                                // CLRT SETT CLRMAC
-                        if (r_ir[5:4] != 2'b11) begin a_ill = 0; a_fin = 1;
-                            if (r_ir[5]) begin
-                                w_mach_we = 1; w_mach_wd = 0;
-                                w_macl_we = 1; w_macl_wd = 0;
-                            end else begin
-                                w_sr_we = 1; w_sr_wd = {r_sr[31:1], r_ir[4]};
-                            end
-                        end
+                end
+                16'b0100_????_00??_0011,                                     // STC.L @-Rn
+                16'b0100_????_00??_0010: if (r_ek == 0) begin                // STS.L @-Rn
+                    e_g_we = 1; e_g_wd = v_rn - 32'd4;
+                    e_mv = 1; e_mmem = 1; e_mwe = 1; e_madr = v_rn - 32'd4;
+                    if (!ir[0] && !ir[5]) begin                              // MACH/MACL
+                        e_mk = K_STSLM; e_mmult = 1; e_mctl = {2'b00, !ir[4]};
+                    end else begin
+                        e_mk = K_ST; e_mwd = ctl_rd({ir[0], ir[5:4]});
                     end
-                    16'b0000_0000_0000_1001: begin a_ill = 0; a_fin = 1; end        // NOP
-                    16'b0000_0000_0001_1011: begin a_ill = 0; a_fin = 1;            // SLEEP
-                        a_sleep = 1; end
-                    16'b0100_????_00??_1110,                                      // LDC Rm,SR/GBR/VBR
-                    16'b0100_????_00??_1010: begin                                // LDS Rm,MACH/MACL/PR
-                        if (r_ir[5:4] != 2'b11) begin a_ill = 0; a_fin = 1; n_iblk = 1;
-                            unique case ({r_ir[2], r_ir[5:4]})
-                                3'b100: begin w_sr_we = 1; w_sr_wd = v_rn & SR_MASK; end
-                                3'b101: begin w_gbr_we = 1; w_gbr_wd = v_rn; end
-                                3'b110: begin w_vbr_we = 1; w_vbr_wd = v_rn; end
-                                3'b000: begin w_mach_we = 1; w_mach_wd = sh1_mach(v_rn); end
-                                3'b001: begin w_macl_we = 1; w_macl_wd = v_rn; end
-                                default: begin w_pr_we = 1; w_pr_wd = v_rn; end
-                            endcase
-                        end
-                    end
-                    16'b0100_????_00??_0111,                                      // LDC.L @Rm+
-                    16'b0100_????_00??_0110: begin                                // LDS.L @Rm+
-                        if (r_ir[5:4] != 2'b11) begin a_ill = 0; a_mem = 1; n_iblk = 1;
-                            a_madr = v_rn; a_msz = 2; n_k = K_LDC;
-                            n_kctl = {r_ir[0], r_ir[5:4]};
-                            n_pst = 1; n_pidx = f_n; n_pval = v_rn + 32'd4;
-                        end
-                    end
-                    16'b0000_????_00??_0010,                                      // STC SR/GBR/VBR,Rn
-                    16'b0000_????_00??_1010: begin                                // STS MACH/MACL/PR,Rn
-                        if (r_ir[5:4] != 2'b11) begin a_ill = 0; a_fin = 1; n_iblk = 1;
-                            w_gpr_we = 1; w_gpr_wi = f_n;
-                            w_gpr_wd = ctl_rd({!r_ir[3], r_ir[5:4]});
-                        end
-                    end
-                    16'b0100_????_00??_0011,                                      // STC.L @-Rn
-                    16'b0100_????_00??_0010: begin                                // STS.L @-Rn
-                        if (r_ir[5:4] != 2'b11) begin a_ill = 0; a_mem = 1; a_mwe = 1;
-                            n_iblk = 1;
-                            a_madr = v_rn - 32'd4; a_msz = 2; n_k = K_ST;
-                            a_mwd = ctl_rd({r_ir[0], r_ir[5:4]});
-                            n_pst = 1; n_pidx = f_n; n_pval = v_rn - 32'd4;
-                        end
-                    end
-                    default: ;                                                    // illegal
-                endcase
+                end
+                default: ;                                                   // NOP
+            endcase
+        end
+    end
 
-                // Illegal, or a branch in a delay slot: undo everything and trap
-                if (a_ill || (r_slot && a_br)) begin
-                    w_gpr_we = 0; w_sr_we = 0; w_gbr_we = 0; w_vbr_we = 0;
-                    w_mach_we = 0; w_macl_we = 0; w_pr_we = 0;
-                    a_mem = 0; a_fin = 0; a_sleep = 0;
-                    a_exc = 1;
-                    a_xvec = r_slot ? VEC_SLOT : VEC_ILL;
-                    a_xpc  = r_slot ? r_stgt : r_pc;      // HM 4.5.3, table 4.11
-                    n_iblk = 0;
+    // Data address error (HM 4.3.2): known in EX, taken by the next instruction to
+    // reach ID (not a delay slot)
+    wire          e_mflt = e_mmem && ((e_msz == 2'd1 && e_madr[0]) ||
+                                      (e_msz == 2'd2 && e_madr[1:0] != 2'b00));
+    wire          e_aerr = e_mv && e_mflt;
+
+    //-----------------------------------------------------------------------------------
+    // ID: decode for the issue
+    //-----------------------------------------------------------------------------------
+    typedef struct packed {
+        logic        ill;       // not an instruction (for this CPU)
+        logic        br;        // changes the PC: slot illegal in a delay slot
+        logic        trapa;
+        logic        dly;       // a delayed branch (its next instruction is a slot)
+        logic        noint;     // no interrupt right after it
+        logic [3:0]  gap;       // slots it holds ID
+        logic        isld;      // a load: its register in WB
+        logic [4:0]  ldd;       // that register (16 = PR)
+        logic [16:0] use_;      // registers it uses (16 = PR)
+        logic [16:0] rd;        // of a load: the registers it reads
+        logic        mac;       // MAC.W, MAC.L
+    } dec_t;
+
+    function automatic dec_t decode(input logic [15:0] o);
+        dec_t        d;
+        logic        hn, hm, r0;
+        d = '0;
+        d.gap = 4'd1;
+        d.ill = 1'b1;
+        hn = 1'b0; hm = 1'b0; r0 = 1'b0;
+        unique case (o[15:12])
+            4'h0: begin
+                hn = 1'b1;
+                hm = (o[3:2] == 2'b01) || (o[3:2] == 2'b11);
+                r0 = (o[3:0] inside {4'h4, 4'h5, 4'h6, 4'hC, 4'hD, 4'hE});
+                unique casez (o[7:0])
+                    8'b????_0100, 8'b????_0101, 8'b????_0110: d.ill = 1'b0;     // MOV.x Rm,@(R0,Rn)
+                    8'b????_1100, 8'b????_1101, 8'b????_1110: d.ill = 1'b0;     // MOV.x @(R0,Rm),Rn
+                    8'b????_0111: begin d.ill = SH1; d.gap = 4'd2; end          // MUL.L
+                    8'b????_1111: begin d.ill = SH1; d.gap = 4'd2; d.mac = 1; end // MAC.L
+                    8'b0000_0010, 8'b0001_0010, 8'b0010_0010,                   // STC
+                    8'b0000_1010, 8'b0001_1010, 8'b0010_1010:                   // STS
+                        begin d.ill = 1'b0; d.noint = 1'b1; end
+                    8'b0010_1001: d.ill = 1'b0;                                 // MOVT
+                    8'b0000_0011, 8'b0010_0011: begin                          // BSRF BRAF
+                        d.ill = SH1; d.br = 1; d.dly = 1; d.gap = 4'd2; end
+                    8'b0000_1000, 8'b0001_1000, 8'b0010_1000,                   // CLRT SETT CLRMAC
+                    8'b0000_1001, 8'b0001_1001, 8'b0001_1011:                   // NOP DIV0U SLEEP
+                        if (o[11:8] == 4'h0) begin d.ill = 1'b0; hn = 1'b0; end
+                    8'b0000_1011: if (o[11:8] == 4'h0) begin                    // RTS
+                        d.ill = 1'b0; hn = 1'b0; d.br = 1; d.dly = 1; d.gap = 4'd2;
+                        d.use_[16] = 1'b1; end
+                    8'b0010_1011: if (o[11:8] == 4'h0) begin                    // RTE
+                        d.ill = 1'b0; hn = 1'b0; d.br = 1; d.dly = 1; d.gap = 4'd4;
+                        d.use_[15] = 1'b1; end
+                    default: ;
+                endcase
+                if (o[7:0] == 8'h2A || (o[7:0] == 8'h03)) d.use_[16] = 1'b1; // STS PR, BSRF
+                if (o[3:0] inside {4'hC, 4'hD, 4'hE} && !d.ill) begin
+                    d.isld = 1'b1; d.ldd = {1'b0, o[11:8]};
+                    d.rd[{1'b0, o[7:4]}] = 1'b1; d.rd[0] = 1'b1;
                 end
             end
-            //---------------------------------------------------------------------------
-            S_RD: begin
-                o_bus_req = !r_mflt && !r_onc;
-                o_bus_adr = r_madr[26:0];
-                o_bus_be  = be_of(r_msz, r_madr[1:0]);
-                w_adv     = (r_mflt || r_onc) ? i_ce : i_bus_ready;
-                unique case (r_k)
-                    K_LD: begin
-                        w_gpr_we = 1; w_gpr_wi = r_kreg; w_gpr_wd = w_rd_s;
-                        if (r_pst) n_state = S_POST; else a_fin = 1;
-                    end
-                    K_LDC: begin
-                        unique case (r_kctl)
-                            3'b100: begin w_sr_we = 1; w_sr_wd = w_rdat & SR_MASK; end
-                            3'b101: begin w_gbr_we = 1; w_gbr_wd = w_rdat; end
-                            3'b110: begin w_vbr_we = 1; w_vbr_wd = w_rdat; end
-                            3'b000: begin w_mach_we = 1; w_mach_wd = sh1_mach(w_rdat); end
-                            3'b001: begin w_macl_we = 1; w_macl_wd = w_rdat; end
-                            default: begin w_pr_we = 1; w_pr_wd = w_rdat; end
-                        endcase
-                        n_state = S_POST;
-                    end
-                    K_TAS: begin
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], w_rd_u[7:0] == 8'h00};
-                        a_mem = 1; a_mwe = 1; a_madr = r_madr; a_msz = 0;
-                        a_mwd = w_rd_u | 32'h80; n_k = K_ST;
-                    end
-                    K_RMW: begin
-                        a_mem = 1; a_mwe = 1; a_madr = r_madr; a_msz = 0; n_k = K_ST;
-                        unique case (r_ir[9:8])
-                            2'b01:   a_mwd = w_rd_u & v_imm8;
-                            2'b10:   a_mwd = w_rd_u ^ v_imm8;
-                            default: a_mwd = w_rd_u | v_imm8;
-                        endcase
-                    end
-                    K_TSTB: begin
-                        w_sr_we = 1; w_sr_wd = {r_sr[31:1], (w_rd_u & v_imm8) == 0};
-                        a_fin = 1;
-                    end
-                    K_MAC1: begin
-                        n_maca  = w_rd_s;
-                        w_gpr_we = 1; w_gpr_wi = f_n;
-                        w_gpr_wd = v_rn + sz_bytes(r_msz);
-                        n_state = S_MAC2;
-                    end
-                    K_MAC2: begin
-                        w_gpr_we = 1; w_gpr_wi = f_m;
-                        w_gpr_wd = v_rm + sz_bytes(r_msz);
-                        w_mach_we = w_mac_hwe; w_mach_wd = w_mac_h;
-                        w_macl_we = 1;         w_macl_wd = w_mac_l;
-                        if (SH1 && w_mac_ovf) n_state = S_MACH1;
-                        else                  a_fin = 1;
-                    end
-                    K_RTE1: begin
-                        n_ptgt = w_rdat;
-                        a_mem = 1; a_madr = r_madr + 32'd4; a_msz = 2; n_k = K_RTE2;
-                    end
-                    K_RTE2: begin
-                        w_sr_we = 1; w_sr_wd = w_rdat & SR_MASK;
-                        n_pbr   = 1'b1;
-                        n_state = S_POST;
-                    end
-                    default: a_fin = 1;
+            4'h1: begin d.ill = 1'b0; hn = 1; hm = 1; end                     // MOV.L Rm,@(d,Rn)
+            4'h2: begin
+                hn = 1; hm = 1;
+                d.ill = (o[3:0] == 4'h3);
+                if (o[3:0] == 4'hF || o[3:0] == 4'hE) d.ill = 1'b0;               // MULS.W MULU.W
+            end
+            4'h3: begin
+                hn = 1; hm = 1;
+                d.ill = (o[3:0] == 4'h1) || (o[3:0] == 4'h9) ||
+                        (SH1 && (o[3:0] == 4'h5 || o[3:0] == 4'hD));
+                if (o[3:0] == 4'h5 || o[3:0] == 4'hD) d.gap = 4'd2;               // DMULx.L
+            end
+            4'h4: begin
+                hn = 1;
+                if (o[3:0] == 4'hF) begin                                       // MAC.W
+                    d.ill = 1'b0; hm = 1; d.gap = 4'd2; d.mac = 1'b1;
+                end else begin
+                    unique casez (o[7:0])
+                        8'b0000_0000, 8'b0000_0001, 8'b0000_0100, 8'b0000_0101,
+                        8'b0000_1000, 8'b0000_1001, 8'b0001_0001, 8'b0001_0101,
+                        8'b0001_1000, 8'b0001_1001, 8'b0010_0000, 8'b0010_0001,
+                        8'b0010_0100, 8'b0010_0101, 8'b0010_1000, 8'b0010_1001:
+                            d.ill = 1'b0;                                       // shifts, CMP/PZ/PL
+                        8'b0001_0000: d.ill = SH1;                              // DT
+                        8'b0001_1011: begin d.ill = 1'b0; d.gap = 4'd4; end     // TAS.B
+                        8'b0000_1011, 8'b0010_1011: begin                       // JSR JMP
+                            d.ill = 1'b0; d.br = 1; d.dly = 1; d.gap = 4'd2;
+                            if (!o[5]) d.use_[16] = 1'b1; end
+                        8'b00??_1110: if (o[5:4] != 2'b11) begin                // LDC Rm
+                            d.ill = 1'b0; d.noint = 1'b1; end
+                        8'b00??_1010: if (o[5:4] != 2'b11) begin                // LDS Rm
+                            d.ill = 1'b0; d.noint = 1'b1;
+                            if (o[5]) d.use_[16] = 1'b1; end
+                        8'b00??_0111: if (o[5:4] != 2'b11) begin                // LDC.L
+                            d.ill = 1'b0; d.noint = 1'b1; d.gap = 4'd3; end
+                        8'b00??_0110: if (o[5:4] != 2'b11) begin                // LDS.L
+                            d.ill = 1'b0; d.noint = 1'b1;
+                            if (o[5]) begin d.isld = 1'b1; d.ldd = 5'd16;
+                                            d.rd[{1'b0, o[11:8]}] = 1'b1; end
+                        end
+                        8'b00??_0011: if (o[5:4] != 2'b11) begin                // STC.L
+                            d.ill = 1'b0; d.noint = 1'b1; d.gap = 4'd2; end
+                        8'b00??_0010: if (o[5:4] != 2'b11) begin                // STS.L
+                            d.ill = 1'b0; d.noint = 1'b1;
+                            if (o[5]) d.use_[16] = 1'b1; end
+                        default: ;
+                    endcase
+                end
+            end
+            4'h5: begin d.ill = 1'b0; hn = 1; hm = 1;                         // MOV.L @(d,Rm),Rn
+                        d.isld = 1'b1; d.ldd = {1'b0, o[11:8]}; d.rd[{1'b0, o[7:4]}] = 1'b1; end
+            4'h6: begin d.ill = 1'b0; hn = 1; hm = 1;
+                        if (o[3:0] inside {4'h0, 4'h1, 4'h2, 4'h4, 4'h5, 4'h6}) begin
+                            d.isld = 1'b1; d.ldd = {1'b0, o[11:8]}; d.rd[{1'b0, o[7:4]}] = 1'b1;
+                        end
+                  end
+            4'h7, 4'hE: begin d.ill = 1'b0; hn = 1; end
+            4'h9, 4'hD: begin d.ill = 1'b0; hn = 1;
+                              d.isld = 1'b1; d.ldd = {1'b0, o[11:8]}; end
+            4'h8: begin
+                unique case (o[11:8])
+                    4'h0, 4'h1: begin d.ill = 1'b0; r0 = 1; d.use_[{1'b0, o[7:4]}] = 1'b1; end
+                    4'h4, 4'h5: begin d.ill = 1'b0; r0 = 1; d.use_[{1'b0, o[7:4]}] = 1'b1;
+                                      d.isld = 1'b1; d.ldd = 5'd0; d.rd[{1'b0, o[7:4]}] = 1'b1; end
+                    4'h8:       begin d.ill = 1'b0; r0 = 1; end
+                    4'h9, 4'hB: begin d.ill = 1'b0; d.br = 1; end           // BT BF
+                    4'hD, 4'hF: begin d.ill = SH1; d.br = 1; end            // BT/S BF/S
+                    default: ;
                 endcase
             end
-            //---------------------------------------------------------------------------
-            S_WR: begin
-                o_bus_req  = !r_mflt && !r_onc;
-                o_bus_we   = 1'b1;
-                o_bus_adr  = r_madr[26:0];
-                o_bus_be   = be_of(r_msz, r_madr[1:0]);
-                o_bus_wdat = r_mwd;
-                w_adv      = (r_mflt || r_onc) ? i_ce : i_bus_ready;
-                w_tr_s     = !r_mflt && !r_onc;
-                n_fval     = r_fval && (r_mflt || r_onc);
-                if (r_pst) begin w_gpr_we = 1; w_gpr_wi = r_pidx; w_gpr_wd = r_pval; end
-                a_fin = 1;
+            4'hA: begin d.ill = 1'b0; d.br = 1; d.dly = 1; d.gap = 4'd2; end  // BRA
+            4'hB: begin d.ill = 1'b0; d.br = 1; d.dly = 1; d.gap = 4'd2;      // BSR
+                        d.use_[16] = 1'b1; end
+            4'hC: begin
+                d.ill = 1'b0;
+                if (o[11:8] == 4'h3) begin d.br = 1; d.trapa = 1; d.use_[15] = 1'b1; end
+                else r0 = 1;
+                if (o[11:8] inside {4'hC, 4'hD, 4'hE, 4'hF}) d.gap = 4'd3;      // x.B #imm,@(R0,GBR)
+                if (o[11:8] inside {4'h4, 4'h5, 4'h6}) begin d.isld = 1'b1; d.ldd = 5'd0; end
             end
-            //---------------------------------------------------------------------------
-            S_POST: begin
-                w_gpr_we = 1; w_gpr_wi = r_pidx; w_gpr_wd = r_pval;
-                a_fin = 1;
-                a_dly = r_pbr; a_tgt = r_ptgt;
-            end
-            //---------------------------------------------------------------------------
-            S_MACH1: begin
-                w_mach_we = 1; w_mach_wd = r_mach | 32'h1;
-                a_fin = 1;
-            end
-            S_MAC2: begin
-                a_mem = 1; a_madr = v_rm; a_msz = r_msz; n_k = K_MAC2;
-            end
-            //---------------------------------------------------------------------------
-            S_EXC0, S_EXC1: begin
-                o_bus_req  = 1'b1;
-                o_bus_we   = 1'b1;
-                o_bus_adr  = (r_state == S_EXC0) ? (v_r15[26:0] - 27'd4) : (v_r15[26:0] - 27'd8);
-                o_bus_wdat = (r_state == S_EXC0) ? r_sr : r_xpc;
-                w_adv      = i_bus_ready;
-                w_tr_s     = 1'b1;
-                w_tr_x     = (r_state == S_EXC0);
-                n_fval     = 1'b0;
-                n_state    = (r_state == S_EXC0) ? S_EXC1 : S_EXC2;
-            end
-            S_EXC2: begin
-                w_gpr_we = 1; w_gpr_wi = 4'd15; w_gpr_wd = v_r15 - 32'd8;
-                if (r_xint) begin w_sr_we = 1; w_sr_wd = {r_sr[31:8], r_xlvl, r_sr[3:0]}; end
-                n_state = S_EXC3;
-            end
-            S_EXC3: begin
-                o_bus_req = 1'b1;
-                o_bus_adr = r_vbr[26:0] + {17'h0, r_xvec, 2'b00};
-                w_adv     = i_bus_ready;
-                n_state   = S_FETCH;
-            end
-            default: n_state = S_RST0;
+            default: ;                                                          // 1111
         endcase
+        if (hn) d.use_[{1'b0, o[11:8]}] = 1'b1;
+        if (hm) d.use_[{1'b0, o[7:4]}]  = 1'b1;
+        if (r0) d.use_[0]       = 1'b1;
+        if (d.ill) d.gap = 4'd1;
+        return d;
+    endfunction
 
-        //-------------------------------------------------------------------------------
-        // Act on the flags
-        //-------------------------------------------------------------------------------
-        // A misaligned data access is an address error, but the instruction completes
-        // (it reads 0, its write does nothing) and the exception follows it, or follows
-        // the delay slot of a delayed branch, pushing the next PC (HM 4.3.2, 4.6.1)
-        if (a_mem && !a_exc) begin
-            n_state = a_mwe ? S_WR : S_RD;
-            n_madr  = a_madr;
-            n_msz   = a_msz;
-            n_mwd   = wdat_of(a_msz, a_mwd);
-            n_mflt  = (a_msz == 2'd1 && a_madr[0]) || (a_msz == 2'd2 && a_madr[1:0] != 2'b00);
-            if (n_mflt) n_aerr = 1'b1;
-            n_onc   = (a_madr[31:9] == 23'h7F_FFFF);
-        end
-        if (a_fin && !a_exc && r_aerr && !a_dly) begin
-            a_exc = 1; a_xvec = VEC_ADR; a_xpc = r_slot ? r_stgt : a_next;
-            w_fin = 1'b1;
-        end
-        if (a_exc) begin
-            n_state = S_EXC0;
-            n_xvec  = a_xvec;
-            n_xpc   = a_xpc;
-            n_xint  = a_xint;
-            n_xnmi  = a_xnmi;
-            n_xlvl  = a_xlvl;
-            n_slot  = 1'b0;
-            n_pst   = 1'b0;
-            n_aerr  = 1'b0;
-            n_mflt  = 1'b0;
-            n_onc   = 1'b0;
-            n_iblk  = 1'b0;
-        end else if (a_fin) begin
-            w_fin = 1'b1;
-            if (a_dly) begin
-                n_slot = 1'b1; n_stgt = a_tgt;
-            end else begin
-                n_slot = 1'b0;
-            end
-            n_state = a_sleep ? S_SLEEP : S_FETCH;
-        end
-    end
+    wire  dec_t   w_dd   = decode(r_dir);
+    wire          w_irq  = r_nmip || (i_irl > r_sr[7:4]);
 
-    // Address of the next instruction once this one retires
-    logic [31:0]  w_next_pc;
+    //-----------------------------------------------------------------------------------
+    // Trace ports (read by ss/hvl/ss_sh2_trace_monitor.sv), and timing
+    //-----------------------------------------------------------------------------------
+    wire          w_ex_go     = w_slot_end && r_ev;
+    wire          w_tri       = w_ex_go && r_ek == 4'd0 && r_eirec;
+    wire          w_tri_fault = r_eflt;
+    wire  [31:0]  w_tri_pc    = r_epc;
+    wire  [15:0]  w_tri_ir    = r_eir;
+    wire  [31:0]  w_trm_pc    = r_mpc;
+    wire          w_trm_g1_we = w_run && i_ce && m_g1_we;
+    wire  [3:0]   w_trm_g1_wi = m_g1_wi;
+    wire  [31:0]  w_trm_g1_wd = m_g1_wd;
+    wire  [5:0]   w_trm_ctl_we = {6{w_run && i_ce}} & m_ctl_we;
+    /* verilator lint_off UNUSEDSIGNAL */  // the control-write arrays are read by the bench
+    wire  [31:0]  w_trm_ctl_wd [6];
+    wire  [31:0]  w_tre_ctl_wd [6];
+    /* verilator lint_on UNUSEDSIGNAL */
+    wire          w_trm_lh    = m_lh;
+    wire          w_trm_g2_we = w_run && i_ce && m_g2_we;
+    wire  [3:0]   w_trm_g2_wi = m_g2_wi;
+    wire  [31:0]  w_trm_g2_wd = m_g2_wd;
+    wire  [31:0]  w_tre_pc    = r_epc;
+    wire          w_tre_g_we  = w_ex_go && e_g_we;
+    wire  [3:0]   w_tre_g_wi  = e_g_wi;
+    wire  [31:0]  w_tre_g_wd  = e_g_wd;
+    wire  [5:0]   w_tre_ctl_we = {6{w_ex_go}} & e_ctl_we;
+    wire          w_trs       = w_run && i_ce && ma_s;
+    wire  [31:0]  w_trs_pc    = r_mpc;
+    wire          w_trx       = w_run && i_ce && ma_x;
+    wire          w_tm_ex     = w_tri;
+    wire  [31:0]  w_tm_pc     = r_epc;
+    wire          w_sleeping  = r_sleep && !r_mv && !r_ev;
+    assign w_trm_ctl_wd = m_ctl_wd;
+    assign w_tre_ctl_wd = e_ctl_wd;
+
+    //-----------------------------------------------------------------------------------
+    // Bus
+    //-----------------------------------------------------------------------------------
     always_comb begin
-        if (a_dly)       w_next_pc = v_pc2;                     // the delay slot
-        else if (r_slot) w_next_pc = r_stgt;                    // the slot's branch target
-        else             w_next_pc = a_next;
+        o_bus_req = 1'b0; o_bus_we = 1'b0; o_bus_adr = '0; o_bus_be = 4'hF; o_bus_wdat = '0;
+        if (r_rst != 2'd2) begin
+            o_bus_req = i_rst_n;                                    // nothing while reset is held
+            o_bus_adr = (r_rst == 2'd0) ? 27'h0 : 27'h4;
+        end else if (ma_req) begin
+            o_bus_req  = 1'b1;
+            o_bus_we   = r_mwe;
+            o_bus_adr  = ma_adr[26:0];
+            o_bus_be   = be_of(r_msz, ma_adr[1:0]);
+            o_bus_wdat = w_ma_lanes;
+        end else if (w_fdo) begin
+            o_bus_req  = 1'b1;
+            o_bus_adr  = {r_fpc[26:2], 2'b00};
+        end
     end
-
-    assign w_sleeping  = (r_state == S_SLEEP);
     assign o_bus_burst = 1'b0;
+
+    //-----------------------------------------------------------------------------------
+    // ID issue (at the slot end)
+    //-----------------------------------------------------------------------------------
+    // The instruction in ID is replaced by an exception sequence on its first slot
+    logic         i_go;                     // ID issues a micro-operation this slot
+    logic         i_start;                  // ... its first
+    logic [1:0]   i_seq;                    // the sequence it starts (or SEQ_NONE)
+    logic [7:0]   i_xvec;
+    logic [31:0]  i_xpc;
+    logic         i_xint, i_xnmi, i_irec, i_takenmi;
+    logic [3:0]   i_xlvl;
+    logic [3:0]   i_gap;
+    logic         i_last;                   // the micro-operation it issues is its last
+    always_comb begin
+        i_go    = r_dv && !e_squash && !e_hold && !e_sleep;
+        i_start = i_go && r_dk == 4'd0 && r_dseq == SEQ_NONE;
+        i_seq   = SEQ_NONE; i_xvec = '0; i_xpc = r_dpc; i_xint = 1'b0; i_xnmi = 1'b0;
+        i_xlvl  = '0; i_irec = 1'b1; i_takenmi = 1'b0;
+        i_gap   = w_dd.gap;
+        if (i_start) begin
+            if ((r_aerr || (w_ex_go && e_aerr)) && !r_dslot) begin
+                i_seq = SEQ_INT; i_xvec = VEC_ADR; i_irec = 1'b0;
+            end else if (w_irq && (r_dwake || (!r_dslot && !r_iblk))) begin
+                i_seq = SEQ_INT; i_irec = 1'b0; i_xint = 1'b1;
+                if (r_nmip) begin
+                    i_xvec = VEC_NMI; i_xnmi = 1'b1; i_xlvl = 4'd15; i_takenmi = 1'b1;
+                end else begin
+                    i_xvec = 8'd64 + {5'h0, i_irl[3:1]};              // auto vector (HM 5.3)
+                    i_xlvl = i_irl;
+                end
+            end else if (r_dflt) begin
+                i_seq = SEQ_INT; i_xvec = VEC_ADR;                    // I record "----"
+            end else if (r_dslot && (w_dd.ill || w_dd.br)) begin
+                i_seq = SEQ_TRAP; i_xvec = VEC_SLOT; i_xpc = r_stgt;  // HM 4.5.3, table 4.11
+            end else if (w_dd.ill) begin
+                i_seq = SEQ_TRAP; i_xvec = VEC_ILL;
+            end else if (w_dd.trapa) begin
+                i_seq = SEQ_TRAP; i_xvec = r_dir[7:0]; i_xpc = r_dpc + 32'd2;
+            end
+            if (i_seq == SEQ_TRAP) i_gap = GAP_TRAP;
+            if (i_seq == SEQ_INT)  i_gap = GAP_INT;
+        end else begin
+            i_irec = r_direc;
+            i_gap  = r_dgap;
+        end
+        i_last = i_go && (r_dk + 4'd1 >= i_gap);
+    end
+    wire  [1:0]   i_eseq = i_start ? i_seq : r_dseq;
+    // Fetch control during an exception sequence: TRAP-like fetch the instruction after
+    // next (overrun) then stop, an interrupt stops at once; both fetch the handler in
+    // the slot of their last EX
+    wire  [3:0]   i_k    = i_start ? 4'd0 : r_dk;
+    wire          i_fstop  = i_go && ((i_eseq == SEQ_INT && i_k == 4'd0) ||
+                                      (i_eseq == SEQ_TRAP && i_k == 4'd1));
+    wire          i_fflush = i_go && (i_eseq == SEQ_TRAP && i_k == 4'd0);
+    wire          i_fresume = i_go && ((i_eseq == SEQ_INT && i_k == 4'd7) ||
+                                       (i_eseq == SEQ_TRAP && i_k == 4'd6));
 
     //-----------------------------------------------------------------------------------
     // Registers
@@ -1009,48 +1199,170 @@ module hit_sh2
         r_nmiq   <= i_nmi;
         o_retire <= 1'b0;
         if (!i_rst_n) begin
-            r_state <= S_RST0;
+            r_rst <= 2'd0; r_ph <= 1'b0;
             for (int i = 0; i < 16; i++) r_gpr[i] <= '0;
             r_sr  <= 32'h0000_00F0;
-            r_gbr <= '0; r_vbr <= '0; r_mach <= '0; r_macl <= '0; r_pr <= '0; r_pc <= '0;
-            r_ir  <= '0; r_fbuf <= '0; r_ftag <= '0; r_fval <= 1'b0;
-            r_slot <= 1'b0; r_stgt <= '0;
-            r_madr <= '0; r_msz <= '0; r_mwd <= '0; r_k <= K_LD;
-            r_kreg <= '0; r_kctl <= '0; r_pst <= 1'b0; r_pidx <= '0; r_pval <= '0;
-            r_pbr <= 1'b0; r_ptgt <= '0; r_maca <= '0;
-            r_xvec <= '0; r_xpc <= '0; r_xint <= 1'b0; r_xlvl <= '0; r_xnmi <= 1'b0;
-            r_iblk <= 1'b0; r_nmip <= 1'b0; r_mflt <= 1'b0; r_aerr <= 1'b0; r_onc <= 1'b0;
-            r_nmie <= 1'b0; r_vecmd <= 1'b0;
-            o_pc  <= '0;
+            r_gbr <= '0; r_vbr <= '0; r_mach <= '0; r_macl <= '0; r_pr <= '0;
+            r_fpc <= '0; r_ftgt <= 1'b1; r_fen <= 1'b1; r_lw <= '0; r_lwtag <= '1;
+            r_bv <= 1'b0; r_bir <= '0; r_bpc <= '0; r_bflt <= 1'b0;
+            r_dv <= 1'b0; r_dir <= '0; r_dpc <= '0; r_dflt <= 1'b0; r_dslot <= 1'b0;
+            r_dwake <= 1'b0; r_dk <= '0; r_dgap <= 4'd1; r_dseq <= SEQ_NONE; r_direc <= 1'b0;
+            r_nxslot <= 1'b0; r_iblk <= 1'b0;
+            r_ev <= 1'b0; r_eir <= '0; r_epc <= '0; r_ek <= '0; r_eseq <= SEQ_NONE;
+            r_eslot <= 1'b0; r_eirec <= 1'b0; r_eflt <= 1'b0; r_euse <= '0; r_erd <= '0;
+            r_eisld <= 1'b0; r_emac <= 1'b0; r_eldd <= '0;
+            r_mv <= 1'b0; r_mk <= K_NONE; r_mmem <= 1'b0; r_mwe <= 1'b0; r_madr <= '0;
+            r_msz <= '0; r_mwd <= '0; r_mflt <= 1'b0; r_monc <= 1'b0; r_mreg <= '0;
+            r_mctl <= '0; r_mpst <= 1'b0; r_mpidx <= '0; r_mpval <= '0; r_mmult <= 1'b0;
+            r_mmm <= '0; r_mmop <= '0; r_mld <= 1'b0; r_mldr <= '0; r_mpc <= '0;
+            r_miack <= 1'b0;
+            r_mmbusy <= '0; r_maca <= '0; r_mula <= '0; r_mulb <= '0; r_tmp <= '0;
+            r_stgt <= '0; r_aerr <= 1'b0;
+            r_xvec <= '0; r_xpc <= '0; r_xint <= 1'b0; r_xnmi <= 1'b0; r_xlvl <= '0;
+            r_nmip <= 1'b0; r_nmie <= 1'b0; r_vecmd <= 1'b0; r_sleep <= 1'b0; r_spc <= '0;
+            o_pc <= '0;
         end else begin
-            r_nmip <= n_nmip;
-            if (w_adv) begin
-                r_state <= n_state; r_ir   <= n_ir;   r_fbuf <= n_fbuf; r_ftag <= n_ftag;
-                r_fval  <= n_fval;  r_slot <= n_slot; r_stgt <= n_stgt;
-                r_madr  <= n_madr;  r_msz  <= n_msz;  r_mwd  <= n_mwd;  r_k    <= n_k;
-                r_kreg  <= n_kreg;  r_kctl <= n_kctl; r_pst  <= n_pst;  r_pidx <= n_pidx;
-                r_pval  <= n_pval;  r_pbr  <= n_pbr;  r_ptgt <= n_ptgt; r_maca <= n_maca;
-                r_xvec  <= n_xvec;  r_xpc  <= n_xpc;  r_xint <= n_xint; r_xlvl <= n_xlvl; r_xnmi <= n_xnmi;
-                r_iblk  <= n_iblk;  r_mflt <= n_mflt; r_aerr <= n_aerr; r_onc <= n_onc;
-                // ICR write (byte lanes 3 and 2 of the longword at H'FFFFFEE0)
-                if (r_state == S_WR && r_onc && !r_mflt && r_madr[31:2] == 30'h3FFF_FFB8) begin
-                    if (o_bus_be[3]) r_nmie  <= r_mwd[24];
-                    if (o_bus_be[2]) r_vecmd <= r_mwd[16];
+            if (r_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi)) r_nmip <= 1'b1;
+            if (i_ce) begin
+                //-------------------------------------------------------------- reset
+                if (r_rst == 2'd0 && i_bus_ready) begin r_fpc <= i_bus_rdat; r_rst <= 2'd1; end
+                if (r_rst == 2'd1 && i_bus_ready) begin r_gpr[15] <= i_bus_rdat; r_rst <= 2'd2; end
+
+                if (r_mmbusy != 3'd0) r_mmbusy <= r_mmbusy - 3'd1;
+
+                //------------------------------------------------------------- MA side
+                if (w_ma_act && w_mult_ok && r_mk == K_VEC && r_miack && i_ivec_ready) begin
+                    r_miack <= 1'b0;                        // external vector fetched
+                    r_xvec  <= i_ivec;
                 end
-                if (w_gpr_we)  r_gpr[w_gpr_wi] <= w_gpr_wd;
-                if (w_sr_we)   r_sr   <= w_sr_wd & SR_MASK;
-                if (w_gbr_we)  r_gbr  <= w_gbr_wd;
-                if (w_vbr_we)  r_vbr  <= w_vbr_wd;
-                if (w_mach_we) r_mach <= w_mach_wd;
-                if (w_macl_we) r_macl <= w_macl_wd;
-                if (w_pr_we)   r_pr   <= w_pr_wd;
-                // PC
-                if (r_state == S_RST0 || r_state == S_EXC3) r_pc <= i_bus_rdat;
-                if (r_state == S_RST1) r_gpr[15] <= i_bus_rdat;
-                if (w_fin) begin
-                    r_pc     <= w_next_pc;
-                    o_pc     <= r_pc;
-                    o_retire <= 1'b1;
+                if (w_ma_done) begin
+                    if (m_g1_we) r_gpr[m_g1_wi] <= m_g1_wd;
+                    if (m_g2_we) r_gpr[m_g2_wi] <= m_g2_wd;
+                    if (m_ctl_we[5]) r_sr   <= m_ctl_wd[5] & SR_MASK;
+                    if (m_ctl_we[4]) r_gbr  <= m_ctl_wd[4];
+                    if (m_ctl_we[3]) r_vbr  <= m_ctl_wd[3];
+                    if (m_ctl_we[2]) r_mach <= m_ctl_wd[2];
+                    if (m_ctl_we[1]) r_macl <= m_ctl_wd[1];
+                    if (m_ctl_we[0]) r_pr   <= m_ctl_wd[0];
+                    if (ma_setmm) r_mmbusy <= r_mmm;
+                    if (r_mk == K_RDT) r_tmp <= w_rd_u[7:0];
+                    if (r_mk == K_MAC1) r_maca <= w_rd_s;
+                    if (ma_redirect) begin
+                        r_fpc <= ma_tgt; r_ftgt <= 1'b1;
+                        if (r_mk == K_RTE1) r_stgt <= ma_tgt;
+                    end
+                    if (ma_icr) begin                       // ICR (lanes 3 and 2 of H'FFFFFEE0)
+                        if (w_mbe[3]) r_nmie  <= w_ma_lanes[24];
+                        if (w_mbe[2]) r_vecmd <= w_ma_lanes[16];
+                    end
+                end
+                if (w_ma_split) r_ph <= 1'b1;
+
+                //------------------------------------------------------------- slot end
+                if (w_slot_end) begin
+                    r_ph <= 1'b0;
+                    // EX
+                    if (r_ev) begin
+                        if (e_g_we) r_gpr[e_g_wi] <= e_g_wd;
+                        if (e_ctl_we[5]) r_sr  <= e_ctl_wd[5] & SR_MASK;
+                        if (e_ctl_we[4]) r_gbr <= e_ctl_wd[4];
+                        if (e_ctl_we[3]) r_vbr <= e_ctl_wd[3];
+                        if (e_ctl_we[0]) r_pr  <= e_ctl_wd[0];
+                        if (e_mul) begin r_mula <= e_mula; r_mulb <= e_mulb; end
+                        if (e_aerr) r_aerr <= 1'b1;
+                        if (w_tri) begin o_pc <= r_epc; o_retire <= 1'b1; end
+                    end
+                    // EX -> MA
+                    r_mv <= r_ev && e_mv; r_mk <= e_mk; r_mmem <= e_mmem; r_mwe <= e_mwe;
+                    r_madr <= e_madr; r_msz <= e_msz; r_mwd <= e_mwd;
+                    r_mflt <= e_mflt; r_monc <= e_mmem && (e_madr[31:9] == 23'h7F_FFFF);
+                    r_mreg <= e_mreg; r_mctl <= e_mctl; r_mpst <= e_mpst;
+                    r_mpidx <= e_mpidx; r_mpval <= e_mpval; r_mmult <= e_mmult;
+                    r_mmm <= e_mmm; r_mmop <= e_mmop; r_mld <= r_ev && e_mld;
+                    r_mldr <= e_mldr; r_mpc <= r_epc; r_miack <= e_miack;
+
+                    // Fetch buffer and ID, then the fetch
+                    begin
+                        logic        fv;            // what was fetched this slot
+                        logic [15:0] fir;
+                        logic [31:0] fpc;
+                        logic        fflt;
+                        logic        take;          // ID takes a new instruction
+                        fv = w_fetch; fir = w_fir; fpc = r_fpc; fflt = w_ffault;
+                        if (w_fetch) begin
+                            r_fpc  <= r_fpc + 32'd2;
+                            r_ftgt <= 1'b0;
+                            if (w_fbus) begin r_lw <= i_bus_rdat; r_lwtag <= r_fpc[31:2]; end
+                        end
+
+                        // ID issues to EX
+                        r_ev <= i_go;
+                        r_eir <= r_dir; r_epc <= r_dpc; r_ek <= i_k; r_eseq <= i_eseq;
+                        r_eslot <= r_dslot; r_eirec <= i_irec; r_eflt <= r_dflt;
+                        r_euse <= w_dd.use_; r_erd <= w_dd.rd; r_eisld <= w_dd.isld;
+                        r_emac <= w_dd.mac; r_eldd <= w_dd.ldd;
+                        if (i_go) begin
+                            r_dk <= r_dk + 4'd1;
+                            if (i_start) begin
+                                r_dseq <= i_seq; r_dgap <= i_gap; r_direc <= i_irec;
+                                r_dk <= 4'd1;
+                                if (i_seq != SEQ_NONE) begin
+                                    r_xvec <= i_xvec; r_xpc <= i_xpc; r_xint <= i_xint;
+                                    r_xnmi <= i_xnmi; r_xlvl <= i_xlvl;
+                                    if (i_takenmi) r_nmip <= 1'b0;
+                                    if (i_xvec == VEC_ADR && !r_dflt && !i_xint) r_aerr <= 1'b0;
+                                    if (r_dwake) r_dwake <= 1'b0;
+                                end else begin
+                                    r_iblk <= w_dd.noint;
+                                    if (w_dd.dly && !r_dslot) r_nxslot <= 1'b1;
+                                end
+                                if (i_seq != SEQ_NONE) r_iblk <= 1'b0;
+                            end
+                        end
+                        if (i_fflush) begin fv = 1'b0; end
+                        if (i_fstop) begin fv = 1'b0; r_fen <= 1'b0; end
+                        if (i_fresume) r_fen <= 1'b1;
+
+                        take = !r_dv || i_last;
+                        if (e_squash || e_sleep) begin
+                            r_dv <= 1'b0; r_bv <= 1'b0;
+                        end else if (e_hold) begin
+                            r_dslot <= 1'b1;            // BT/S, BF/S: the slot waits a slot
+                            r_bv <= 1'b0;               // the next one is discarded
+                        end else if (take) begin
+                            r_dk <= 4'd0; r_dseq <= SEQ_NONE;
+                            if (r_bv) begin
+                                r_dv <= 1'b1; r_dir <= r_bir; r_dpc <= r_bpc; r_dflt <= r_bflt;
+                                r_bv <= 1'b0;
+                            end else begin
+                                r_dv <= fv; r_dir <= fir; r_dpc <= fpc; r_dflt <= fflt;
+                                fv = 1'b0;
+                            end
+                            r_dslot  <= r_nxslot || (i_go && i_start && i_seq == SEQ_NONE &&
+                                                     w_dd.dly && !r_dslot);
+                            r_nxslot <= 1'b0;
+                            if (r_bv && fv) begin r_bv <= 1'b1; r_bir <= fir; r_bpc <= fpc; r_bflt <= fflt; end
+                        end else if (fv) begin
+                            r_bv <= 1'b1; r_bir <= fir; r_bpc <= fpc; r_bflt <= fflt;
+                        end
+                        if (i_fflush || i_fstop) r_bv <= 1'b0;
+                    end
+
+                    // Branches
+                    if (r_ev && e_br) begin
+                        r_fpc <= e_tgt; r_ftgt <= 1'b1;
+                        if (e_stgt) r_stgt <= e_tgt;
+                    end
+                    if (r_ev && e_sleep) begin
+                        r_sleep <= 1'b1; r_spc <= r_epc + 32'd2; r_fen <= 1'b0;
+                    end
+                end
+
+                // Sleep: an interrupt wakes the CPU into its exception sequence
+                if (r_sleep && !r_mv && !r_ev && w_irq) begin
+                    r_sleep <= 1'b0;
+                    r_dv <= 1'b1; r_dir <= 16'h0009; r_dpc <= r_spc; r_dflt <= 1'b0;
+                    r_dslot <= 1'b0; r_dwake <= 1'b1; r_dk <= '0; r_dseq <= SEQ_NONE;
                 end
             end
         end
@@ -1096,11 +1408,11 @@ module hit_sh2
         endcase
     endfunction
 
-    wire unused = &{1'b0, i_fti, MASTER, w_sleeping, w_tr_i, w_tr_ifault, w_tr_x, w_tr_s,
-                    w_tm_ex, w_tm_pc, w_tri, w_tri_fault, w_tri_pc, w_tri_ir, w_trm_pc,
-                    w_trm_g1_we, w_trm_g1_wi, w_trm_g1_wd, w_trm_ctl_we, w_trm_lh,
-                    w_trm_g2_we, w_trm_g2_wi, w_trm_g2_wd, w_tre_pc, w_tre_g_we,
-                    w_tre_g_wi, w_tre_g_wd, w_tre_ctl_we, w_trs, w_trs_pc, w_trx,
-                    w_mul_p[65:64]};
+    wire unused = &{1'b0, i_fti, MASTER, w_sleeping, w_tri, w_tri_fault, w_tri_pc, w_tri_ir,
+                    w_trm_pc, w_trm_g1_we, w_trm_g1_wi, w_trm_g1_wd, w_trm_ctl_we, w_trm_lh,
+                    w_trm_g2_we, w_trm_g2_wi, w_trm_g2_wd, w_tre_pc, w_tre_g_we, w_tre_g_wi,
+                    w_tre_g_wd, w_tre_ctl_we, w_trs, w_trs_pc, w_trx, w_tm_ex, w_tm_pc,
+                    w_mul_p[65:64], w_rd_u[31:8], ma_adr[31:27],
+                    w_mbe[1:0]};
 endmodule
 `default_nettype wire

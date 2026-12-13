@@ -202,6 +202,9 @@ INT_STAGES = ["EX", "EX", ("MA", False, 0), ("MA", False, 0), "EX", ("MA", False
               "EX", "EX"]
 ILLEGAL = Kind(TRAP_STAGES, flow="trap")
 INTERRUPT = Kind(INT_STAGES, flow="int")
+# An IRL interrupt with ICR.VECMD = 1 also reads its vector number from outside (HM
+# figure 5.4): one more bus cycle, before the vector table read, that figure 7.95 omits.
+INTERRUPT_EXT = Kind(INT_STAGES[:5] + [("MA", False, 0)] + INT_STAGES[5:], flow="int")
 
 _KINDS = {}
 
@@ -270,7 +273,7 @@ def read_stream(path, sh1):
                 index += 1
                 if it.kind.flow in ("bc", "bcs"):
                     t = sr & 1
-                    is_bt = (op & 0xFD00) == 0x8900                      # BT, BT/S
+                    is_bt = not op & 0x0200                              # BT, BT/S
                     it.taken = bool(t) == is_bt
                 items.append(("I", it))
             elif f[0] == "R" and f[1] == "sr":
@@ -280,8 +283,9 @@ def read_stream(path, sh1):
     return items
 
 
-def build(items):
-    """Turn trace records into pipeline occupants."""
+def build(items, ext_vector=False):
+    """Turn trace records into pipeline occupants. ext_vector: IRL interrupts fetch
+    their vector number from outside (ICR.VECMD = 1)."""
     out = []
     for rec in items:
         if rec[0] == "I":
@@ -296,7 +300,8 @@ def build(items):
             prev.kind = ILLEGAL                 # slot illegal on a legal opcode
             prev.exc = True
         else:
-            occ = Item(None, pushed, None, INTERRUPT)   # interrupt, data address error
+            ext = ext_vector and tag is not None and tag.startswith("irl")
+            occ = Item(None, pushed, None, INTERRUPT_EXT if ext else INTERRUPT)
             occ.exc = True
             out.append(occ)
     return out
@@ -386,6 +391,10 @@ def _place(seq, contention):
             pending_target = None
         in_slot = next_in_slot
         prev, prev_gap = it, gap
+    # The run ends with SLEEP, which is issued until the IF of the next instruction
+    # (figure 7.94): that fetch, in its ID slot, is in no traced record.
+    if prev is not None and not prev.exc and prev.kind.flow is None:
+        add(prev.id_slot, ("IF", contention and ((prev.pc + 2) & 2) == 0))
     return slots
 
 
@@ -442,8 +451,8 @@ def timing(seq, contention=True):
 # Files
 # ---------------------------------------------------------------------------------------
 
-def model(ref_path, out_path, sh1):
-    seq = build(read_stream(ref_path, sh1))
+def model(ref_path, out_path, sh1, ext_vector=False):
+    seq = build(read_stream(ref_path, sh1), ext_vector)
     result, _ = timing(seq)
     with open(out_path, "w", encoding="ascii") as f:
         for it, t in result:
@@ -639,6 +648,8 @@ def main(argv=None):
     m.add_argument("--ref", required=True)
     m.add_argument("--out", required=True)
     m.add_argument("--sh1", action="store_true")
+    m.add_argument("--ext-vector", action="store_true",
+                   help="IRL interrupts fetch their vector number (ICR.VECMD = 1)")
     c = sub.add_parser("compare")
     c.add_argument("--ref", required=True)
     c.add_argument("--rtl", required=True)
@@ -647,7 +658,7 @@ def main(argv=None):
     if a.cmd == "selftest":
         return selftest()
     if a.cmd == "model":
-        n = model(a.ref, a.out, a.sh1)
+        n = model(a.ref, a.out, a.sh1, a.ext_vector)
         print(f"sh2_timing model: {n} instructions")
         return 0
     fails, tm, tr = compare(a.ref, a.rtl)

@@ -15,7 +15,9 @@ starts with "sh1_".
 
 With --timing the bench's memory answers in the cycle it is asked (+ZERO_WAIT), and
 each instruction's execution states (the clocks between EX ends) must also match
-sh2_timing.py's model of the manual's pipeline.
+sh2_timing.py's model of the manual's pipeline. A directed program passes the model
+options with a comment line such as
+    /* timing-args: --ext-vector */
 """
 
 import argparse
@@ -54,11 +56,11 @@ def assemble(source, prefix, cross):
         return f.read()
 
 
-def trace_args(source):
+def trace_args(source, key="trace-args"):
     args = []
     with open(source, encoding="ascii") as f:
         for line in f:
-            m = re.search(r"trace-args:\s*(.*?)\s*\*/", line)
+            m = re.search(key + r":\s*(.*?)\s*\*/", line)
             if m:
                 args += m.group(1).split()
     return args
@@ -75,7 +77,7 @@ def status_of(trace):
 
 
 def run_one(job, args):
-    name, image, sh1, extra, directed = job
+    name, image, sh1, extra, model_extra, directed = job
     prefix = os.path.join(args.build, name)
     bin_path, hex_path = f"{prefix}.img", f"{prefix}.hex"
     rtl, ref = f"{prefix}.rtl.trace", f"{prefix}.ref.trace"
@@ -115,6 +117,7 @@ def run_one(job, args):
         model_cmd = [sys.executable, TIMING, "model", "--ref", ref, "--out", ref_timing]
         if sh1:
             model_cmd.append("--sh1")
+        model_cmd += model_extra
         r = subprocess.run(model_cmd, capture_output=True, text=True)
         if r.returncode != 0:
             return name, False, "timing model: " + (r.stdout + r.stderr).strip()
@@ -165,11 +168,13 @@ def main():
     for source in args.directed:
         name = os.path.splitext(os.path.basename(source))[0]
         image = assemble(source, os.path.join(args.build, name), args.cross)
-        jobs.append((name, image, name.startswith("sh1_"), trace_args(source), True))
+        jobs.append((name, image, name.startswith("sh1_"), trace_args(source),
+                     trace_args(source, "timing-args"), True))
     for s in seeds(args.seeds):
-        jobs.append((f"random{s}", generate(s, args.length), False, [], False))
+        jobs.append((f"random{s}", generate(s, args.length), False, [], [], False))
     for s in seeds(args.sh1_seeds):
-        jobs.append((f"sh1_random{s}", generate(s, args.length, sh1=True), True, [], False))
+        jobs.append((f"sh1_random{s}", generate(s, args.length, sh1=True), True, [], [],
+                     False))
     if any(j[2] for j in jobs) and not args.sim_sh1:
         p.error("SH-1 programs need --sim-sh1")
 

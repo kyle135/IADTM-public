@@ -51,13 +51,13 @@ a MAC whose operand register it is.
 | BRA, BSR, BRAF, BSRF, JMP, JSR, RTS | 2 | IF ID EX | delayed; the slot's ID stalls one cycle; the target is fetched after the slot's EX |
 | RTE | 4 | 5 | |
 | TRAPA | 8 | 9 | |
-| SLEEP | 3 | IF ID EX | |
+| SLEEP | 3 | IF ID EX | the next instruction is fetched in SLEEP's ID slot, then nothing more (figure 7.94) |
 | LDS Rm,MACH/MACL; STS MACH/MACL,Rn; LDS.L/STS.L MAC | 1 + multiplier | 4-5 | MA is a multiplier access: waits for the multiplier |
 | MULS.W, MULU.W | 1 to 3 | 6 (SH-1: 7) | MA, then 2 mm cycles (SH-1: 3) |
 | MUL.L, DMULS.L, DMULU.L (SH-2) | 2 to 4 | up to 9 | |
 | MAC.W | 3, or 2 in a sequence | 7 (SH-1: 8) | MA MA, then mm; next ID stalls one slot |
 | MAC.L (SH-2) | 3, or 2 to 4 | 9 | MA MA, then 4 mm |
-| Interrupt acceptance | | 10 | received in an instruction's ID, which is replaced by the exception sequence |
+| Interrupt acceptance | | 10 | received in an instruction's ID, which is replaced by the exception sequence; an external vector fetch (ICR.VECMD = 1, HM figure 5.4) adds one bus cycle that figure 7.95 does not show |
 
 **The multiplier (PM 7.7.2).** After its MA, a multiply or MAC keeps the multiplier
 busy for its mm cycles "regardless of slot". A later instruction that needs the
@@ -99,6 +99,13 @@ replaced by the exception sequence.
 **Bus.** The pipeline's port is the CPU side of the SH7604's cache (Gate 2). Until the
 cache exists it goes straight to `o_bus_*`, so each access takes as long as the
 system's `ready`; with a one-cycle memory the counts are the manual's.
+
+### As built (step 3)
+
+The plan above kept a sequencer for multi-slot instructions until steps 4-6. Step 3
+built them all into one slot engine instead: every instruction kind, branches,
+exceptions, interrupts and the multiplier issue from ID as micro-operations, so the
+old sequencer is gone. The slot engine below is what `hdl/hit_sh2.sv` implements.
 
 ### The slot engine (decided while writing the model)
 
@@ -165,11 +172,16 @@ So a slot is MA states + IF states, as PM 7.4 says, with no special case.
 2. **Done.** The monitor's stage-ordered write ports (section 2): the core drives
    `w_tri`, `w_trm_*`, `w_tre_*`, `w_trs` and `w_trx`; the multi-cycle core reports all
    its writes as EX's. 257 of 257.
-3. The pipeline for single-slot instructions: ALU, loads and stores, IF/MA contention,
-   the fetch buffer, load-use splits. Multi-slot instructions still go through a
-   sequencer.
-4. Branches: delayed, conditional, BT/S and BF/S; the slot rules.
-5. Multi-slot instructions as micro-operations: STC.L, LDC.L, memory logic, TAS,
-   RTE, TRAPA, SLEEP, exceptions and interrupts.
-6. The multiplier and its contention cases; the SH-1's longer mm.
-7. Fit and timing estimate (the Gate 2 fit checkpoint includes it).
+3. **Done**, together with what were steps 4-6 (see "As built"): the pipeline core,
+   with single-slot instructions, IF/MA contention, the fetch buffer, load-use splits,
+   branches and slot rules, multi-slot instructions, exceptions, interrupts and the
+   multiplier (the SH-1's longer mm too). `make sh2_trace` 257 of 257 with wait
+   states, and `make sh2_timing` 257 of 257: every instruction's states equal the
+   model's. Bringing it up also corrected the model (BT/S taken; the fetch in SLEEP's
+   ID slot; the external vector fetch, `--ext-vector`, passed by a program's
+   `timing-args:` comment line).
+4. The reference model's newer rules in the RTL: a manual reset when the NMI pin is
+   low as reset ends (PC and SP from vectors 2 and 3, HM 4.2); the on-chip address
+   errors of HM table 4.6, with `ss/sw/cpu/onchip_access.S` joining the suite; and the
+   bench delivering a pending +IRL_AT/+NMI_AT event while the CPU sleeps.
+5. Fit and timing estimate (the Gate 2 fit checkpoint includes it).

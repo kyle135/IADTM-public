@@ -170,7 +170,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | Gate | Goal | Size | Status |
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
-| [1](#gate-1) | SH-2 instruction correctness | L | In progress: every instruction, branch and exception matches `sh2_ref.py`; the pipeline's cycle counts and Yaul remain |
+| [1](#gate-1) | SH-2 instruction correctness | L | In progress: every instruction, branch and exception matches `sh2_ref.py`, and the pipeline gives the manual's cycle counts; manual reset, the table 4.6 address errors and Yaul remain |
 | [2](#gate-2) | SH-2 on-chip modules and cache | L | Not started |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
@@ -241,17 +241,19 @@ like the SH-1/SH-2 programming manual.
       `irl_auto.S`) and the external vector fetch (VECMD = 1, `interrupts.S`); NMI
       (`nmi.S`); none between a branch and its slot or after LDC/LDS/STC/STS (checked
       by the reference's replay).
-- [ ] Pipeline interlocks (load use, MAC busy) give the cycle counts in the manual.
-      **Open:** the Gate 1 core is multi-cycle (fetch, a one-clock execute, then the
-      instruction's bus cycles), built for correctness first; the five-stage pipeline
-      replaces its sequencing, with the trace suite as its regression.
+- [x] Pipeline interlocks (load use, MAC busy) give the cycle counts in the manual.
+      `hit_sh2` runs the five-stage pipeline (`hit_sh2/doc/HIT_SH2_PIPELINE.md`).
+      `make sh2_timing` runs every trace program with one-clock memory: 257 of 257
+      take exactly the states of `ss/sw/tools/sh2_timing.py`, a model of PM section 7
+      checked against table B.1 and the manual's worked figures.
 - [ ] Yaul (libyaul) builds a test image with the `sh-elf` toolchain (moved from Gate 0),
       and a Yaul-built program runs to completion on the RTL.
-- [ ] `SH1 = 1`: the SH-2-only instructions trap as illegal (slot-illegal in a delay
+- [x] `SH1 = 1`: the SH-2-only instructions trap as illegal (slot-illegal in a delay
       slot), and multiply and MAC take the SH-1's cycle counts; `sh2_ref.py` has the
       same switch. Keeps a low-level CD block (real SH-1 and its ROM) possible later (D2).
-      **Done but the cycle counts:** `sh1_illegal.S` and 50 random SH-1 programs match,
-      with the SH-1's 10-bit MACH and its MACH bit 0 on MAC.W saturation.
+      `sh1_illegal.S` and 50 random SH-1 programs match, with the SH-1's 10-bit MACH
+      and its MACH bit 0 on MAC.W saturation, and take the SH-1's multiplier states in
+      `make sh2_timing`.
 
 <a id="gate-2"></a>
 

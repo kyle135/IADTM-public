@@ -10,6 +10,7 @@
   irl_auto.S is the same with VECMD = 0 (the auto vector).
 ---------------------------------------------------------------------------------------*/
 /* trace-args: +IRL_AT=40 +IRL_LVL=9 +IRL_VEC=70 */
+/* timing-args: --ext-vector */
 #include "sh2_test.inc"
 
 #ifndef VECMD
