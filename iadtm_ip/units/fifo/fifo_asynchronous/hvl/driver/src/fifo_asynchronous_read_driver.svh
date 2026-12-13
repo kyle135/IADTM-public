@@ -50,15 +50,15 @@ class fifo_asynchronous_read_driver extends uvm_driver #(fifo_asynchronous_read_
         forever begin
             seq_item_port.get_next_item(item);
 
-            // Wait for FIFO to have data
-            while (intf.empty) @(posedge intf.rclk);
-
-            // Assert read enable (setup between clock edges)
+            // Raise rena 1 after an edge, never on one: raised at an edge's own time
+            // step, the DUT took that edge as a read too, and one item became two
+            // reads (BUG-085).
+            @(posedge intf.rclk);
             #1;
             intf.drive_read(1'b1);
 
-            // Wait for DUT to sample rena and latch rdat
-            @(posedge intf.rclk);
+            // Hold it until the edge where the DUT accepts the read (not empty)
+            do @(posedge intf.rclk); while (intf.empty);
             #1;
 
             // Deassert read enable

@@ -356,7 +356,7 @@ occupancy levels, and full / empty conditions.
 ```bash
 cd iadtm_ip/units/fifo/fifo_asynchronous
 make verilator_all                          # self-checking bench (fifo_asynchronous_tb)
-make verilator_all TOPS=fifo_asynchronous_uvm  # UVM environment (not run since the 2026-10-27 changes)
+make verilator_all TOPS=fifo_asynchronous_uvm  # UVM environment (216 checks; ~6 min, most of it the C++ build)
 make xilinx_all        # xvlog + xelab + xsim
 make questa_all        # vlib + vlog + vsim
 ```
@@ -468,8 +468,6 @@ Both are gone.
 - The write clock's critical path is the full flag into the block RAM write
   enable (§9.3); a registered, decoded copy of the synchronized read pointer
   would shorten it at the cost of one more clock of full-flag latency.
-- The UVM environment (`fifo_asynchronous_uvm_tb`) has not been run since the
-  2026-10-27 changes and no longer builds: it uses the core's old port names (`BUG-085`).
 
 Writes and reads are already gated internally with `~o_full` and `~o_empty`,
 respectively. Both pointer synchronizers use their destination-domain reset,
@@ -489,3 +487,4 @@ so synchronized pointers return deterministically to zero.
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form with this Revision History. Added §6.3 (Pointer Synchronisation), §6.4 (Full/Empty), §9.2 placeholder, and explicit §10 follow-ups (generic synth flow, internal full/empty gates, synchroniser reset gap). Trimmed the duplicated Design Note about counter direction (the counter now increments after the 2026-05-18 fix above). | • README didn't conform to README_STANDARD §1–§11<br>• Missing Revision History<br>• Stale `SYNC_READ` line in §3<br>• Outdated "counter decrements" note |
 | 2026-10-09 | Kyle Gilsdorf  | **Pass the address width to the storage memory.** `fifo_asynchronous` instantiated `true_dual_port_memory` without `.A(A)`, so the memory kept its default 10-bit address while the pointers were `$clog2(N)` bits wide. For `N > 1024` the upper pointer bits were dropped and words more than 1024 entries apart aliased. Found while adding a deep-FIFO test to `axis_to_axim_dma`; `N <= 1024` is unaffected. | • FIFO depths above 1024 corrupted data once more than 1024 words were buffered |
 | 2026-10-27 | Kyle Gilsdorf  | **Vendor place and route (HW-014); registered Gray pointers.** Vivado's `report_cdc` flagged CDC-10 (combinational logic before a synchronizer, Critical) on every pointer bit: the Gray encoder, which can glitch while the binary pointer steps over several bits, fed the synchronizers directly. Each Gray pointer is now registered in its own domain (`r_gwptr`, `r_grptr`) before it crosses, so full and empty clear one source clock later. Both synchronizer stages carry ASYNC_REG (here and in the shared `two_stage_synchronizer`), so placement does not replicate stage 2. New XDC and SDC constraints, and `make xilinx_impl` / `make altera_impl`: both tools meet timing (§9.3). A new self-checking bench (`hvl/fifo_asynchronous_tb.sv`, six configurations, 192 checks) replaces `hvl/fifo_asynchronous_tb_basic.sv`, which defined the same module as the UVM top; that top is renamed `fifo_asynchronous_uvm_tb`, the name the Makefile already used, so `make verilator_all` runs again. | HW-014 |
+| 2026-12-13 | Kyle Gilsdorf  | **The UVM environment builds and passes again (`BUG-085`).** `fifo_asynchronous_uvm_tb` connected the core's ports by their names before the `i_`/`o_` prefixes and did not build; it now uses the current names and leaves `o_almost_full`/`o_almost_empty` open. Running it then showed two bench races, both from changing an enable `#1` after a clock edge: the read monitor tested `rena` at that same `#1` and missed reads the DUT took, and a driver whose `#1` fell on an edge's own time step had that edge taken as a transfer too, so one item became two reads and the read sequence waited forever on an empty FIFO. The monitor now decides at the edge, as the DUT does, and both drivers raise their enable `#1` after an edge and hold it until the edge where the DUT accepts the transfer. `make verilator_all TOPS=fifo_asynchronous_uvm`: 216 PASS, 0 FAIL (16 directed, 200 concurrent random), no UVM errors; `make verilator_all`: 192 PASS. | `BUG-085` |

@@ -44,31 +44,23 @@ class fifo_asynchronous_read_monitor extends uvm_monitor;
 
     virtual task monitor();
         fifo_asynchronous_read_sequence_item item;
-        bit read_pending;
 
         // Wait for reset deassertion
         @(posedge intf.rrst_n);
 
-        read_pending = 1'b0;
-
         forever begin
+            // Decide at the edge, as the DUT does, whether a read is accepted. The
+            // driver changes rena #1 after an edge; sampling at that same #1 raced it
+            // and missed reads the DUT took (BUG-085).
             @(posedge intf.rclk);
-            #1; // Allow NBA from simple_dual_port_memory to settle
-
-            // If a read was initiated last cycle, rdat is now valid
-            if (read_pending) begin
+            if (intf.rrst_n && intf.rena && !intf.empty) begin
+                #1; // the registered read data is on rdat after this edge
                 item = fifo_asynchronous_read_sequence_item::type_id::create("item");
                 item.rdat  = intf.rdat;
                 item.empty = intf.empty;
                 `uvm_info("fifo_asynchronous_read_monitor",
                     $sformatf("Read captured: rdat=0x%08h", item.rdat), UVM_HIGH)
                 rd_ap.write(item);
-                read_pending = 1'b0;
-            end
-
-            // Check if a new read was initiated THIS cycle
-            if (intf.rrst_n && intf.rena && !intf.empty) begin
-                read_pending = 1'b1;
             end
         end
     endtask : monitor

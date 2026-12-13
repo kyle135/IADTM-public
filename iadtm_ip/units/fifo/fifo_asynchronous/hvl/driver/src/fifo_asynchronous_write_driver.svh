@@ -50,15 +50,13 @@ class fifo_asynchronous_write_driver extends uvm_driver #(fifo_asynchronous_writ
         forever begin
             seq_item_port.get_next_item(item);
 
-            // Wait for FIFO to have space
-            while (intf.full) @(posedge intf.wclk);
-
-            // Drive write data (setup between clock edges)
+            // Drive the write 1 after an edge, never on one (see the read driver,
+            // BUG-085), and hold it until the edge where the DUT accepts it (not full)
+            @(posedge intf.wclk);
             #1;
             intf.drive_write(1'b1, item.wdat);
 
-            // Wait for DUT to sample on next posedge
-            @(posedge intf.wclk);
+            do @(posedge intf.wclk); while (intf.full);
             #1;
 
             // Deassert write enable

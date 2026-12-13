@@ -53,16 +53,18 @@ module fifo_asynchronous_uvm_tb;
         .D ( D ),
         .N ( N )
     ) u_dut (
-        .wclk  ( intf.wclk  ),
-        .wrst_n ( intf.wrst_n ),
-        .wena  ( intf.wena  ),
-        .wdat  ( intf.wdat  ),
-        .full  ( intf.full  ),
-        .rclk  ( intf.rclk  ),
-        .rrst_n ( intf.rrst_n ),
-        .rena  ( intf.rena  ),
-        .rdat  ( intf.rdat  ),
-        .empty ( intf.empty )
+        .i_wclk         ( intf.wclk   ),
+        .i_wrst_n       ( intf.wrst_n ),
+        .i_wena         ( intf.wena   ),
+        .i_wdat         ( intf.wdat   ),
+        .o_full         ( intf.full   ),
+        .o_almost_full  (             ),
+        .i_rclk         ( intf.rclk   ),
+        .i_rrst_n       ( intf.rrst_n ),
+        .i_rena         ( intf.rena   ),
+        .o_rdat         ( intf.rdat   ),
+        .o_empty        ( intf.empty  ),
+        .o_almost_empty (             )
     );
 
     //-------------------------------------------------------------------------
