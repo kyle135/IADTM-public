@@ -4,8 +4,8 @@
 # Company:      It's All Digital To Me
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 # Description:  File list for the floating_point_add_subtract sub-unit.
-#               This sub-unit has no standalone testbench; it is verified
-#               through the top-level floating_point testbench.
+#               Its bench (hvl/floating_point_add_subtract_tb.sv) runs here with
+#               make verilator_all; floating_point's bench covers it too.
 #------------------------------------------------------------------------------
 export CURRENT_MAKEFILE              := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 export MAKEFILE_DIRECTORY            := $(dir $(CURRENT_MAKEFILE))
@@ -15,12 +15,6 @@ export FP_ADD_SUB_HVL_DIRECTORY      := $(abspath $(FP_ADD_SUB_DIRECTORY)/hvl)
 export FP_ADD_SUB_INC_DIRECTORY      := $(abspath $(FP_ADD_SUB_DIRECTORY)/inc)
 
 FP_ADD_SUB_TOPS := floating_point_add_subtract
-
-#------------------------------------------------------------------------------
-# Cross-unit dependencies. floating_point_add_subtract instantiates
-# fixed_point_compare and fixed_point_add_subtract; pull in fixed_point's
-# umbrella filelist so those cells exist in the work library.
-include $(IADTM_IP_DIRECTORY)/units/math/fixed_point/inc/fixed_point_filelist.mk
 
 #------------------------------------------------------------------------------
 # Verilog Include Directories

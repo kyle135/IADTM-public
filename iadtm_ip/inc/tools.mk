@@ -794,13 +794,15 @@ clean_fpga_impl:
 # reported a pass), the log has no failure signature, and it matches
 # XILINX_SIM_PASS_REGEX (when the unit sets one). XILINX_SIM_TIMEOUT is in seconds;
 # empty disables it. A snapshot named exactly like its top makes xsim 2023.2 run nothing
-# and exit 0, hence the _snapshot suffix.
+# and exit 0, hence the _snapshot suffix. As in SIM_FAIL_REGEX (below), a failure word
+# after a nonzero count fails the run only when no : or = follows it: "3 ERRORS" fails,
+# the "320" in a scoreboard's "PASS: 320  FAIL: 0" does not.
 #----------------------------------------------------------------------------------------
 XILINX_SIM_BIN        ?= $(dir $(XILINX_SYNTH_VIVADO))
 XILINX_SIM_TIMEOUT    ?= 3600
 XILINX_SIM_PASS_REGEX ?=
 XILINX_SIM_DONE_REGEX ?= \$$finish called|\bPASS(ED)?\b
-XILINX_SIM_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|^(Error|Fatal|ERROR|FATAL_ERROR):|^ *(\[[^]]*\] *)?(\[FAIL(ED)?\]|FAIL(ED)?\b)|\b[1-9][0-9]* +(FAIL(ED|S|URES?)?|ERRORS?)\b|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?) *[:=] *[1-9]
+XILINX_SIM_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|^(Error|Fatal|ERROR|FATAL_ERROR):|^ *(\[[^]]*\] *)?(\[FAIL(ED)?\]|FAIL(ED)?\b)|\b[1-9][0-9]* +(FAIL(ED|S|URES?)?|ERRORS?)([^:=A-Za-z]|$$)|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?) *[:=] *[1-9]
 XILINX_SIM_LIBS       := uvm unisims_ver unimacro_ver secureip xpm
 XILINX_SIM_DPI_DIR    := xsim.dir/work/xsc
 # A directed bench that leaves the DPI C models out of its Verilator build (an empty

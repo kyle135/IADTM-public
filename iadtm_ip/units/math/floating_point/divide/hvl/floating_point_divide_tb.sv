@@ -198,7 +198,7 @@ module floating_point_divide_tb;
         // ------------------------------------------------------------------
         $display("--- TREF: %0d reference vectors ---", NVEC);
         begin : REFERENCE
-            int ref_fail = 0;
+            automatic int ref_fail = 0;
             load_vectors();
             for (int i = 0; i < NVEC; i++) begin
                 rm = vec[i][105:104];

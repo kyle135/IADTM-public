@@ -250,7 +250,7 @@ module floating_point_add_subtract_tb;
         // ------------------------------------------------------------------
         $display("--- T16: 4000 random operands ---");
         begin : RANDOM
-            int          rnd_fail = 0;
+            automatic int rnd_fail = 0;
             real         ra, rb, rr;
             logic [31:0] expect_bits;
             int          ulps;
@@ -288,7 +288,7 @@ module floating_point_add_subtract_tb;
         // ------------------------------------------------------------------
         $display("--- TREF: %0d reference vectors ---", NVEC);
         begin : REFERENCE
-            int ref_fail = 0;
+            automatic int ref_fail = 0;
             load_vectors();
             for (int i = 0; i < NVEC; i++) begin
                 subtract = vec[i][108];

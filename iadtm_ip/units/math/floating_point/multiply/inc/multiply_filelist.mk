@@ -4,8 +4,8 @@
 # Company:      It's All Digital To Me
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 # Description:  File list for the floating_point_multiply sub-unit.
-#               This sub-unit has no standalone testbench; it is verified
-#               through the top-level floating_point testbench.
+#               Its bench (hvl/floating_point_multiply_tb.sv) runs here with
+#               make verilator_all; floating_point's bench covers it too.
 #------------------------------------------------------------------------------
 export CURRENT_MAKEFILE              := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 export MAKEFILE_DIRECTORY            := $(dir $(CURRENT_MAKEFILE))
