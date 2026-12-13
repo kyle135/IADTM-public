@@ -122,7 +122,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 * ✅ [cache](units/cache/README.md)
   * ✅ [direct_mapped_cache_controller](units/cache/direct_mapped_cache_controller/README.md)
 * ✅ cpu
-  * ✅🔌 [mips32_1](units/cpu/mips32_1/README.md) — 🔌 inside hardware-verified images: the core of `mips32_1x1` (ML505, A-E4GX GX75) and `mips32_1x4` (QMTECH EP4CGX150). Runs firmware on three boards inside `mips32_1x1` and `mips32_1x4`. Since the last update: branch-likely annulment, Coprocessor Unusable and the missing address errors (`BUG-055`); correctly rounded single-precision FPU in FCSR.RM with denormals (`BUG-066`); multi-cycle CVT.W.S/CVT.S.W; an `FPU_ENABLE` parameter to build without CP1; a 28-step iterative FPU divider; CP0 PRId/Config/Config1 and per-core performance counters. Open: the OS smoke bench fails (`VER-041`)
+  * ✅🔌 [mips32_1](units/cpu/mips32_1/README.md) — 🔌 inside hardware-verified images: the core of `mips32_1x1` (ML505, A-E4GX GX75) and `mips32_1x4` (QMTECH EP4CGX150). Runs firmware on three boards inside `mips32_1x1` and `mips32_1x4`. Since the last update: branch-likely annulment, Coprocessor Unusable and the missing address errors (`BUG-055`); correctly rounded single-precision FPU in FCSR.RM with denormals (`BUG-066`); multi-cycle CVT.W.S/CVT.S.W; an `FPU_ENABLE` parameter to build without CP1; a 28-step iterative FPU divider; CP0 PRId/Config/Config1 and per-core performance counters. The OS smoke bench passes since `VER-041` (2026-12-09: the bench was at fault, not the core)
     * ✅ [alu](units/cpu/mips32_1/alu/README.md)
     * ✅ [coprocessor_0](units/cpu/mips32_1/coprocessor_0/README.md)
     * ✅ [coprocessor_1](units/cpu/mips32_1/coprocessor_1/README.md)

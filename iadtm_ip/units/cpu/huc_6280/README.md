@@ -83,7 +83,7 @@ and 8 block-transfer destinations moved from `$2000` to `$3000`.
   [TurboGrafx-16 core](../../consoles/tg16/README.md), which runs on the ZedBoard.
 - The six `make gate10_lint` warnings are fixed in the source (2026-12-08: `huc_6280_psg`
   drops its `timescale`, the only one among the core's files, and the timer's prescale
-  terminal is sized), not yet rerun; the mapped synthesis has not been rerun since the
+  terminal is sized), and the rerun has none (CHANGELOG 3.45); the mapped synthesis has not been rerun since the
   2026-12-04 zero-page and `(zp)` fixes (`VER-047`).
 
 ## Design Work Spec

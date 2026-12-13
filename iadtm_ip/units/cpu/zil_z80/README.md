@@ -992,7 +992,7 @@ defects):
 - Gate 13 — shadow-register set. **Complete** in `aeed58af` (`BUG-033`).
 - Gate 14 — IM 2 vector-table dispatch and an IORQ+M1 interrupt-acknowledge cycle. **Complete** in `aeed58af`; the acknowledge has its 6 T-states since rev 1.7.
 - Gate 14a — full documented instruction set, checked by `make isa_check` (233 cases), and a clock enable (`i_ce`). **Complete** in `aeed58af`; ZEXDOC passes after the fixes in rev 1.2.
-- Gate 15 — RFSH driving `{I, R}` ([§3.3](#33-t-state-bus-timing)). **Complete** in rev 1.7. The rest of [§10](#10-open-items) is `FEAT-052`.
+- Gate 15 — RFSH driving `{I, R}` ([§3.3](#33-t-state-bus-timing)). **Complete** in rev 1.7. The rest of [§10](#10-open-items) closed with `FEAT-052` in rev 1.12.
 
 ---
 

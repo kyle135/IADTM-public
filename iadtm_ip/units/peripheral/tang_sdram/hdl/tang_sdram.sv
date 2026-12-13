@@ -33,7 +33,7 @@
 //        shorts an FPGA output to ground (doc/media/tang_sdram_vs_mister_sdram.jpg).
 //
 //  Verification status: hvl/tang_sdram_tb.sv against the GX150 board's behavioral
-//      SDRAM (make verilator_all). Not yet run on hardware (BUG-023).
+//      SDRAM (make verilator_all). Not yet run on hardware (HW-033).
 //
 //  Date:        2026-11-27
 //---------------------------------------------------------------------------------------

@@ -113,7 +113,7 @@ Re-run on 2026-10-24 after the `BUG-001` and `BUG-011` fixes, with Quartus Prime
 | `make bit`: Assembler | Passes; writes `syn/fpga_top.sof` |
 | `make bit`: Timing Analyzer | **Passes in every corner** (`clk_50` 50 MHz, generated `cpu_clk` 25 MHz). Slow 85 °C setup slack: `cpu_clk` +2.410 ns, `clk_50` +3.370 ns; slow 0 °C: +3.570 ns, +4.380 ns. Hold, recovery, removal, and pulse width pass. Both worst paths are the half-cycle crossings between the clocks: boot-ROM output to the 6502 P register (`clk_50` to `cpu_clk`), and the 6502 opcode register to the boot-ROM address register (`cpu_clk` to `clk_50`). |
 | `make verilator_lint` | 0 errors, 231 warnings (mostly `GENUNNAMED`, `UNUSEDPARAM`, `UNUSEDSIGNAL`, `EOFNEWLINE`, `PINCONNECTEMPTY`, `SYNCASYNCNET`) |
-| `make verilator_sim` | **Boot passes:** `PASS: CPU boot smoke complete (fetch, LED, UART signon)`; the monitor prints `IADTM EhBASIC [C]old/[W]arm ?` on the UART. The PS/2 cold start is not reached: `INFO: EhBASIC cold start not reached: no "Memory size" prompt (UART_TX=40025)`. The sign-on repeats for the whole 80 ms run (`BUG-016`). |
+| `make verilator_sim` | **Boot passes:** `PASS: CPU boot smoke complete (fetch, LED, UART signon)`; the monitor prints `IADTM EhBASIC [C]old/[W]arm ?` on the UART. The PS/2 cold start is not reached: `INFO: EhBASIC cold start not reached: no "Memory size" prompt (UART_TX=40025)`. The sign-on repeats for the whole 80 ms run (`BUG-016`; this run predates its fix, see [Simulation smoke test](#simulation-smoke-test)). |
 
 An earlier run the same day (`VER-002`) failed in three stacked ways, all fixed
 under `BUG-001`:

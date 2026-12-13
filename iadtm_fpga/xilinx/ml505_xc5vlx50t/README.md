@@ -569,7 +569,12 @@ with no receive errors, but the hard block's data link layer never finishes flow
 initialisation: `l0_dl_up_down` shows InitFC2, `l0_dll_vc_status` stays 0, and the core
 advertises no receive credits. Only the two TLPs that arrive right after link-up are
 received (and rejected as unsupported); the host's configuration reads never reach the
-card and come back as all ones. `ISSUES.md` lists what has been ruled out.
+card and come back as all ones. Ruled out: the IDs and BARs (the core's defaults behave
+the same), reference-clock termination, the BRAM sites (they match Xilinx's example UCF)
+and the AR 25427 items (L0s replay, the Link Upconfigure TS2 bit). Next: try a
+CPU-attached slot (`00:01.x` or `00:02.0`), then simulate the core (ISim with the
+secureip PCIE_EP and GTP models) against a root-port model to see why InitFC2 does not
+complete.
 
 ## Clocks and timing
 

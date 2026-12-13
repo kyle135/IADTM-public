@@ -17,10 +17,10 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified; not yet run on a console board |
+| **Maturity** | Hardware Verified on the ZedBoard (2026-12-09: `Castlevania III` with picture, sound and a USB controller) |
 | **Works** | Whole-system golden parity (Gate W); 76 of 87 public test ROMs pass (Gate X); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
-| **Boards** | ZedBoard (built, not yet tested); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
-| **Open issues** | `HW-026` (run on a board), `VER-032` (Gates X-Z) |
+| **Boards** | ZedBoard (runs); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
+| **Open issues** | `HW-037` (QMTECH board wrapper), `VER-032` (Gates X-Z) |
 
 ## Quick Start
 
@@ -99,7 +99,7 @@ benches, `nes_sim_all` and the public ROMs from a clean checkout.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/nes`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/nes/README.md) | Built, not yet tested on the board |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/nes`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/nes/README.md) | Runs on the board (2026-12-09) |
 | QMTECH EP4CGX150 | [`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/README.md) | Simulation flow; no board wrapper |
 
 ## Gates
@@ -117,7 +117,7 @@ Full definitions, checks and exit criteria: [doc/NES_GATES.md](doc/NES_GATES.md)
 | W | System golden parity | Done |
 | X | Public conformance ROMs | In progress: 76 of 87 pass |
 | Y | Clean-checkout CI and coverage matrix | In progress |
-| Z | Qualification on a board | Blocked by X, Y and `HW-026` |
+| Z | Qualification on a board | Blocked by X and Y |
 
 ## References
 

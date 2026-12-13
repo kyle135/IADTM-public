@@ -29,14 +29,14 @@ The PROM and IRIX expect a big-endian R3000 with an R3010 FPU.
 | --- | --- | --- |
 | Big-endian | Little-endian (`data_memory`, Config.BE = 0) | Little-endian |
 | R3000 exception model (KU/IE stack, `RFE`) | MIPS32 Release 1 (EXL/ERL, `ERET`) | Yes |
-| 64-entry R3000 TLB, Context | 16 MIPS32 EntryLo0/1 pairs | No TLB (fixed map, as the PS1 needs) |
+| 64-entry R3000 TLB, Context | 16 MIPS32 EntryLo0/1 pairs | Yes, with `TLB_ENABLE = 1` (off on the PS1, which uses the fixed map) |
 | Cache isolate and swap (Status.IsC/SwC) | No | IsC yes; SwC no |
 | R3000 PRId | `0x0049_0101` | `R3000A_PRID` parameter (default `0x0000_0230`) |
-| R3010 FPU, double precision | Single precision `coprocessor_1` | No FPU (the mode needs `FPU_ENABLE = 0`) |
+| R3010 FPU, double precision | Single precision `coprocessor_1` | Single and double precision with `FPU_ENABLE = 1` (off on the PS1) |
 | Four cores | Yes, with IPIs and run control | `mips32_1x4` wraps the default build only |
 
 The R3000A mode (`FEAT-051`, built for the PS1) is a start on the R3000 path; how far to
-take it (TLB, R3010, big-endian, four cores) is the first design decision. The other
+take it (big-endian, SwC, four cores; the R3000 TLB and the R3010 are done) is the first design decision. The other
 candidate, the vendored `aor3000` core, was removed on 2026-12-08 when the PS1 moved to
 `mips32_1`; it is in git history up to commit `04bad81a`.
 

@@ -12,7 +12,7 @@ measured on a module with a meter.
 - One chip select (`CS0`). There is no CKE pin; CKE is tied high on the module.
 - `sdram_512m16_controller` addresses it as one 512 Mbit x16 part, with column bit A9
   selecting the die. This mapping comes from the Sipeed reference controller and has not
-  been run on hardware (`BUG-023`).
+  been run on hardware (`HW-033`).
 - Connector: 2x20, 2.54 mm, `Conn_02x20_Odd_Even`. The module has a female header.
 - Power: VIN on pin 11 and GND on pin 12. The drawing shows the module running at +3V3.
 

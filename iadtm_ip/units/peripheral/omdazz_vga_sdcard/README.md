@@ -221,8 +221,8 @@ its FPGA pin and says whether the scan may drive it.
 3. Drive colour bars through the found pins with a monitor on the module to settle the
    bit order.
 4. Record the confirmed mapping as Rev B of the
-   [P2 module notes](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md),
-   fix the console QSFs, and close `BUG-053`.
+   [P2 module notes](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md)
+   and close `BUG-053`.
 
 ## Files
 

@@ -34,7 +34,7 @@ for its directed programs; `SH_CROSS=` points elsewhere).
 | | |
 | --- | --- |
 | **Maturity** | Gate 1 done (2026-12-12): the SH-2 core executes the whole instruction set with the manual's cycle counts, and runs a Yaul-built program; structure, address decode and C-bus arbiter from Gate 0; every other block a port list |
-| **Works** | `hit_sh2` (257 of 257 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
+| **Works** | `hit_sh2` (260 of 260 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
 | **Missing** | The address map against the SCU manual (Gate 0); everything from Gate 2 on |
 | **Boards** | ZedBoard planned; the QMTECH EP4CGX150 if the ZedBoard can't hold it |
 | **Open issues** | `FEAT-082` |

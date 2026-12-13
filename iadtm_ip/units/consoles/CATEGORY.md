@@ -23,12 +23,12 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 
 | Console | CPU cores | Maturity | Boards | Open issues | Docs |
 | --- | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q, Gates R-W; 70 of 87 public test ROMs | ZedBoard: built, not yet run. QMTECH: no wrapper yet | `HW-026`, `VER-032`, `BUG-064` | [hardware](nes/doc/NES_HARDWARE.md), [gates](nes/doc/NES_GATES.md) |
+| [NES](nes/README.md) | `mos_6502` | Hardware Verified (ZedBoard, with sound and a USB controller); Levels A-Q, Gates R-W; 76 of 87 public test ROMs | ZedBoard: runs. QMTECH: no wrapper yet | `VER-032`, `HW-037` | [hardware](nes/doc/NES_HARDWARE.md), [gates](nes/doc/NES_GATES.md) |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | None yet (ZedBoard and QMTECH planned) | `HW-035`, `FEAT-041` | [hardware](sms/doc/SMS_HARDWARE.md), [phases](sms/doc/SMS_GATES.md) |
-| [TG16](tg16/README.md) | `huc_6280` | Hardware Verified (ZedBoard, HuCard, with sound); TurboDuo in simulation | ZedBoard: HuCard build runs; TurboDuo build not yet run | `FEAT-049`, `FEAT-041`, `FEAT-050` | [hardware](tg16/doc/TG16_HARDWARE.md), [gates](tg16/doc/TG16_GATES.md) |
+| [TG16](tg16/README.md) | `huc_6280` | Hardware Verified (ZedBoard, HuCard, with sound); TurboDuo runs one disc (`Exile`) | ZedBoard: HuCard and TurboDuo builds run | `FEAT-049`, `FEAT-041`, `FEAT-050` | [hardware](tg16/doc/TG16_HARDWARE.md), [gates](tg16/doc/TG16_GATES.md) |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified (ZedBoard, with sound, SD-card cartridges) | ZedBoard: runs. QMTECH: built and timed, not yet loaded | `HW-028` | [hardware](snes/doc/SNES_HARDWARE.md), [gates](snes/doc/SNES_GATES.md) |
-| [PS1](ps1/README.md) | `mips32_1` (R3000A mode) | Hardware Verified (ZedBoard, a demo as the BIOS: picture, sound, a controller); the CD-ROM drive Simulation Verified, not yet run on the board | ZedBoard: whole PS1 with memories in the PS DDR; GPU-only demo | `FEAT-040`, `HW-020` | [hardware](ps1/doc/PS1_HARDWARE.md), [gates](ps1/doc/PS1_GATES.md) |
-| [Saturn](ss/README.md) | `hit_sh2` ×2 (port list only), `mot_68000` | Gate 0: structure, address decode and C-bus arbiter checked; the other blocks are port lists | ZedBoard planned (fit to be checked) | `FEAT-082` | [hardware](ss/doc/SS_HARDWARE.md), [gates](ss/doc/SS_GATES.md) |
+| [PS1](ps1/README.md) | `mips32_1` (R3000A mode) | Hardware Verified (ZedBoard, a demo as the BIOS: picture, sound, a controller); the CD-ROM drive Simulation Verified, not yet run on the board | ZedBoard: whole PS1 with memories in the PS DDR; GPU-only demo | `FEAT-040`, `FEAT-051`, `HW-020` | [hardware](ps1/doc/PS1_HARDWARE.md), [gates](ps1/doc/PS1_GATES.md) |
+| [Saturn](ss/README.md) | `hit_sh2` ×2, `mot_68000` | Gate 1: the SH-2 core runs the whole instruction set with the manual's cycle counts; Gate 0: structure, address decode and C-bus arbiter checked; the other blocks are port lists | ZedBoard planned (fit to be checked) | `FEAT-082` | [hardware](ss/doc/SS_HARDWARE.md), [gates](ss/doc/SS_GATES.md) |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | Simulation Verified through Gate 8; 16 of 18 ngdevkit examples match MAME | QMTECH planned (Gate 10) | `FEAT-038` | [hardware](ng/doc/NG_HARDWARE.md), [gates](ng/doc/NG_GATES.md) |
 | [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Simulation Verified through Gate 9 | ZedBoard planned (Gate 10) | `FEAT-047` | [hardware](md/doc/MD_HARDWARE.md), [gates](md/doc/MD_GATES.md) |
 
@@ -36,7 +36,7 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 
 | Board | Device | Consoles |
 | --- | --- | --- |
-| ZedBoard | XC7Z020 | SNES, TG16 and PS1 run; NES built; SMS and Mega Drive planned |
+| ZedBoard | XC7Z020 | SNES, TG16, NES and PS1 run; SMS and Mega Drive planned |
 | QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES built and timed; NES (with the I/O board), SMS and Neo Geo planned |
 | RZRD EP4CE6 | EP4CE6E22C8 | None: too small for the consoles |
 | Basys 2 | XC3S100E | None: no console image fits |
