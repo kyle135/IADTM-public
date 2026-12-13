@@ -155,6 +155,9 @@ def main():
     p.add_argument("--build", required=True, help="work directory")
     p.add_argument("--cross", default="sh-elf-")
     p.add_argument("--directed", nargs="*", default=[])
+    p.add_argument("--image", nargs="*", default=[],
+                   help="prebuilt flat images (NAME.bin, loaded at 0), run as directed "
+                        "programs (a status is required), e.g. a Yaul-built C program")
     p.add_argument("--seeds", default="", help="random seeds, e.g. 1-20")
     p.add_argument("--sh1-seeds", default="", help="random seeds on the SH-1 build")
     p.add_argument("--length", type=int, default=2000)
@@ -172,6 +175,10 @@ def main():
         image = assemble(source, os.path.join(args.build, name), args.cross)
         jobs.append((name, image, name.startswith("sh1_"), trace_args(source),
                      trace_args(source, "timing-args"), True))
+    for path in args.image:
+        name = os.path.splitext(os.path.basename(path))[0]
+        with open(path, "rb") as f:
+            jobs.append((name, f.read(), False, [], [], True))
     for s in seeds(args.seeds):
         jobs.append((f"random{s}", generate(s, args.length), False, [], [], False))
     for s in seeds(args.sh1_seeds):

@@ -170,7 +170,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | Gate | Goal | Size | Status |
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
-| [1](#gate-1) | SH-2 instruction correctness | L | In progress: every instruction, branch and exception matches `sh2_ref.py`, and the pipeline gives the manual's cycle counts; Yaul remains |
+| [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-12): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
 | [2](#gate-2) | SH-2 on-chip modules and cache | L | Not started |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
@@ -228,7 +228,7 @@ like the SH-1/SH-2 programming manual.
       shifts, `DIV0S`/`DIV0U`/`DIV1`, `DMULS`/`DMULU`, `MUL.L`, `MAC.W`/`MAC.L` with the
       S bit, T-bit compares, all addressing modes. `make sh2_trace` (2026-12-12):
       hit_sh2 alone (`hvl/ss_sh2_trace_tb.sv`, 0-3 random wait states per bus cycle)
-      against `sh2_ref.py`, 257 of 257 programs: seven directed (`sw/cpu/*.S`, with
+      against `sh2_ref.py`, 260 of 260 programs: ten directed (`sw/cpu/*.S`, with
       their own known-answer checks) and 250 constrained-random of 2,000 instructions
       (`sw/tools/sh2_random.py`; 200 SH-2, 50 SH-1).
 - [x] Delayed branches and their slots, including slot-illegal instructions
@@ -245,11 +245,20 @@ like the SH-1/SH-2 programming manual.
       by the reference's replay).
 - [x] Pipeline interlocks (load use, MAC busy) give the cycle counts in the manual.
       `hit_sh2` runs the five-stage pipeline (`hit_sh2/doc/HIT_SH2_PIPELINE.md`).
-      `make sh2_timing` runs every trace program with one-clock memory: 257 of 257
+      `make sh2_timing` runs every trace program with one-clock memory: 260 of 260
       take exactly the states of `ss/sw/tools/sh2_timing.py`, a model of PM section 7
       checked against table B.1 and the manual's worked figures.
-- [ ] Yaul (libyaul) builds a test image with the `sh-elf` toolchain (moved from Gate 0),
-      and a Yaul-built program runs to completion on the RTL.
+- [x] Yaul (libyaul) builds a test image with the `sh-elf` toolchain (moved from Gate 0),
+      and a Yaul-built program runs to completion on the RTL. libyaul (2026-12-09
+      `e509124`) builds with the `sh-elf` GCC, given C++ (`sw/yaul/README.md`).
+      `make sh2_yaul`: `sw/yaul/yaul_smoke.c`, compiled with Yaul's flags and specs and
+      linked with libyaul, calls its libc (`snprintf`, `strtol`, strings), CRC,
+      xorshift and fix16 code (multiply, square root, sine table, matrices) and checks
+      known answers. On hit_sh2 and `sh2_ref.py`: 4,683 instructions, traces equal,
+      status 0, and 6,196 states, the timing model's count. Its startup is our own
+      (`sw/yaul/start.S`): Yaul's (`crt0`, `__sys_init`) calls the BIOS's function
+      table (Gate 3), clears VDP1 memory with the on-chip DMAC (Gate 2) and waits for
+      VDP2's vertical blank (Gate 6), so it runs from those gates on.
 - [x] `SH1 = 1`: the SH-2-only instructions trap as illegal (slot-illegal in a delay
       slot), and multiply and MAC take the SH-1's cycle counts; `sh2_ref.py` has the
       same switch. Keeps a low-level CD block (real SH-1 and its ROM) possible later (D2).
