@@ -110,8 +110,18 @@ ways, which can be combined:
     before instruction STEP (a step inside a branch and its slot takes effect at the
     next boundary). IRL is a level, held until the schedule changes it (level 0 =
     none; its vector is used only with VECMD = 1); a module request is held until the
-    schedule clears it, as the module's flag is until software clears it; NMI is an
-    edge, pending until taken (ICR.NMIE, the edge select, is not needed for that).
+    schedule clears it, as the module's flag is until software clears it. NMI is an
+    edge, pending until taken. It comes either as a bare edge (nmi_schedule, --nmi
+    STEP) or from the NMI pin's level (nmi_pin_schedule, --nmi-pin STEP:0|1): the pin
+    is high unless the schedule says otherwise, a level at step 0 is the one at reset
+    (no edge), and a later change requests an NMI if it is the edge ICR.NMIE selects
+    (0 = falling, the reset value; 1 = rising) when it applies. ICR.NMIL reads the
+    pin. A pin low at reset makes the reset a manual reset (HM 4.2): PC and SP come
+    from vectors 2 and 3, H'08 and H'0C, and everything else is as at power-on (the
+    BSC, UBC and FMR that it leaves alone are not modeled). Replay checks a replayed
+    interrupt against the requests only if its own source is scheduled (NMI by --nmi
+    or --nmi-pin, IRL by --irl, modules by --module), so a bench can pass the NMI pin
+    and still replay IRLs it does not schedule.
     Without replay the model takes the winning interrupt at the first boundary where
     it is acceptable. With replay it checks each replayed interrupt against the
     requests and records how many instructions late it was (irq_latency), and records
@@ -120,17 +130,28 @@ ways, which can be combined:
 Taking an interrupt pushes SR and the PC of the next instruction like an exception,
 then sets SR.I3-I0 to the level (15 for NMI), and fetches the vector from VBR + 4 x
 vector. Its records: X (with the source: irl<level>, nmi, or the module source name,
-e.g. frt-ovi), the two stack stores, R 15, R sr. It does not count as a step. SLEEP
-still ends the run rather than waiting for an interrupt.
+e.g. frt-ovi), the two stack stores, R 15, R sr. It does not count as a step.
+
+SLEEP waits for an interrupt (PM 6.59, HM 14.3.2): only one the CPU would accept
+wakes it, and its X record follows the SLEEP's I record at the same count, saving the
+address after the SLEEP, so RTE resumes there. The instruction count stands still
+while the CPU sleeps, so a scheduled change after the SLEEP's count arrives during the
+sleep: the model applies the schedule's next changes, one step at a time, until one
+wakes it. With replay, the CPU wakes if the RTL trace takes an interrupt at the
+SLEEP's count (the requests are then checked as at any boundary). If nothing wakes
+it, the run ends there.
 
 On-chip registers: the INTC's ICR (H'FFFFFEE0), IPRA (EE2), VCRWDT (EE4), IPRB
 (H'FFFFFE60), VCRA-VCRD (E62-E68), all 16-bit with 8- and 16-bit access; VCRDIV
 (H'FFFFFF0C, 16- and 32-bit access) and VCRDMA0/1 (H'FFFFFFA0/A8, 32-bit access).
-Reserved bits read 0 and ignore writes; ICR.NMIL reads 1 (the NMI pin high). Reset
-clears them all (VCRDIV and VCRDMA, undefined on the chip, start at 0 here). They are
-inside the CPU, so a write to one is not a bus store and has no S record. Any other
-on-chip register, or an access size the table does not allow, stops the run with an
-error. An instruction fetch from the on-chip area is an address error (table 4.6).
+Table 4.6 makes some on-chip accesses address errors, handled as a misaligned access
+is: a longword in H'FFFFFE00-FFFFFEFF, a byte in H'FFFFFF00-FFFFFFFF, and TAS.B
+anywhere on chip. Reserved bits read 0 and ignore writes; ICR.NMIL reads the NMI pin
+(above). Reset
+clears them all but NMIL (VCRDIV and VCRDMA, undefined on the chip, start at 0 here).
+They are inside the CPU, so a write to one is not a bus store and has no S record. Any
+other on-chip register, or an access size the table does not allow, stops the run with
+an error. An instruction fetch from the on-chip area is an address error (table 4.6).
 
 Sources: PM = Hitachi SH-1/SH-2 Programming Manual, 3rd edition (1995); HM = Hitachi
 SH7604 Hardware Manual, ADE-602-085C Rev. 4.0. Where the two manuals, or a manual's
@@ -173,7 +194,7 @@ INTC_REGS = {
     "vcrdma0": (0xFFFFFFA0, 4, (4,), 0x000000FF),
     "vcrdma1": (0xFFFFFFA8, 4, (4,), 0x000000FF),
 }
-ICR_NMIL, ICR_VECMD = 0x8000, 0x0001
+ICR_NMIL, ICR_NMIE, ICR_VECMD = 0x8000, 0x0100, 0x0001
 
 # On-chip module interrupt sources in default priority order (HM table 5.4):
 # name -> (IPR register, level field shift, vector register, shift, vector mask)
@@ -649,9 +670,9 @@ def op_tst_b(c, op):
 
 def op_tas_b(c, op):
     addr = c.r[_n(op)]
-    v = c.rd(addr, 1)
+    v = c.rd(addr, 1, tas=True)
     c.sett(v == 0)
-    c.wr(addr, 1, v | 0x80)
+    c.wr(addr, 1, v | 0x80, tas=True)
 
 
 # Shifts and rotates
@@ -1039,12 +1060,15 @@ class SH2:
         self.pc_rel = 0                  # PC as PC-relative addressing sees it
         self.addr_fault = None           # first data address error of this step
         self.sleeping = False
+        self.reset_kind = None           # "power-on" or "manual", set by reset()
         self.steps = 0                   # I records so far
         self.trace = []
         # Interrupts (see the module docstring)
         self.inhibit = False             # the last instruction accepts no interrupt
         self.irl_schedule = {}           # step -> (level, vector): IRL pins from then on
         self.nmi_schedule = set()        # steps at which an NMI edge arrives
+        self.nmi_pin_schedule = {}       # step -> NMI pin level (step 0: at reset)
+        self.nmi_pin = 1
         self.irl = (0, 0)                # current IRL (level, vector)
         self.nmi_pending = False
         self.module_schedule = {}        # step -> [(source, 0|1), ...]
@@ -1120,18 +1144,30 @@ class SH2:
         lanes = (((1 << (8 * size)) - 1) << shift) & writable
         self.intc[name] = (self.intc[name] & ~lanes) | ((value << shift) & lanes)
 
-    def rd(self, addr, size):
-        addr &= M32
+    @staticmethod
+    def access_fault(addr, size, tas=False):
+        """True if a data access is an address error (HM table 4.6): misaligned; a
+        longword in on-chip H'FFFFFE00-FFFFFEFF; a byte in H'FFFFFF00-FFFFFFFF; TAS.B
+        to the on-chip area. (PC-relative and TAS.B accesses to the cache purge and
+        array areas also are, but those areas stop the run before Gate 2.)"""
         if addr % size:
+            return True
+        if addr >= 0xFFFFFE00:
+            return tas or (size == 4 and addr < 0xFFFFFF00) or (size == 1 and addr >= 0xFFFFFF00)
+        return False
+
+    def rd(self, addr, size, tas=False):
+        addr &= M32
+        if self.access_fault(addr, size, tas):
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return 0                         # VERIFY C: undefined data
         if self.onchip(addr):
             return self._intc_read(addr, size)
         return self.mem.read(self.phys(addr), size)
 
-    def wr(self, addr, size, value):
+    def wr(self, addr, size, value, tas=False):
         addr &= M32
-        if addr % size:
+        if self.access_fault(addr, size, tas):
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return                           # VERIFY C: no store
         if self.onchip(addr):
@@ -1151,12 +1187,17 @@ class SH2:
 
     # -- reset, exceptions, stepping -----------------------------------------------
     def reset(self):
-        self.pc = self.mem.read(self.phys(0), 4)
-        self.r[15] = self.mem.read(self.phys(4), 4)
+        """Power-on reset, or a manual reset if the NMI pin is low as reset ends:
+        PC and SP from vectors 2 and 3 instead of 0 and 1 (HM 4.2, tables 4.2, 4.5)."""
+        self.nmi_pin = self.nmi_pin_schedule.get(0, 1)
+        self.reset_kind = "power-on" if self.nmi_pin else "manual"
+        base = 0 if self.nmi_pin else 8
+        self.pc = self.mem.read(self.phys(base), 4)
+        self.r[15] = self.mem.read(self.phys(base + 4), 4)
         self.sr = 0xF0
         self.vbr = 0
         self.intc = {name: 0 for name in INTC_REGS}
-        self.intc["icr"] = ICR_NMIL
+        self.intc["icr"] = ICR_NMIL if self.nmi_pin else 0
 
     def exception(self, vector, saved_pc, tag=None):
         saved_sr = self.sr
@@ -1190,20 +1231,77 @@ class SH2:
     # -- interrupts ------------------------------------------------------------------
     @property
     def has_schedule(self):
-        return bool(self.irl_schedule or self.nmi_schedule or self.module_schedule)
+        """Any request schedule at all (a pin level at reset is not a request)."""
+        return bool(self.irl_schedule or self.nmi_schedule or self.module_schedule
+                    or self.nmi_pin_schedule.keys() - {0})
 
-    def _pins(self):
-        """Apply the request schedule up to this boundary: a change at a step that is
-        not a boundary (inside a branch and its delay slot) applies at the next one."""
-        due = sorted(k for k in self.irl_schedule if self._pins_done < k <= self.steps)
+    def scheduled(self, source):
+        """True if the schedules describe this source's requests, so replay checks a
+        replayed interrupt from it against them: NMI by its edge or pin schedule, IRL
+        by its schedule, a module by the module schedule."""
+        if source == "nmi":
+            return bool(self.nmi_schedule or self.nmi_pin_schedule.keys() - {0})
+        if source == "irl":
+            return bool(self.irl_schedule)
+        return bool(self.module_schedule)
+
+    def _pins(self, upto=None):
+        """Apply the request schedule up to this boundary (or through step upto): a
+        change at a step that is not a boundary (inside a branch and its delay slot)
+        applies at the next one."""
+        upto = self.steps if upto is None else upto
+        if upto <= self._pins_done:
+            return
+        due = sorted(k for k in self.irl_schedule if self._pins_done < k <= upto)
         if due:
             self.irl = self.irl_schedule[due[-1]]
-        if any(self._pins_done < k <= self.steps for k in self.nmi_schedule):
+        if any(self._pins_done < k <= upto for k in self.nmi_schedule):
             self.nmi_pending = True
-        for k in sorted(k for k in self.module_schedule if self._pins_done < k <= self.steps):
+        for k in sorted(k for k in self.nmi_pin_schedule   # step 0: reset set it
+                        if self._pins_done < k <= upto):
+            self._nmi_pin(self.nmi_pin_schedule[k])
+        for k in sorted(k for k in self.module_schedule if self._pins_done < k <= upto):
             for source, on in self.module_schedule[k]:
                 (self.module_req.add if on else self.module_req.discard)(source)
-        self._pins_done = self.steps
+        self._pins_done = upto
+
+    def _next_event(self):
+        """While asleep: apply the next scheduled change after those applied so far,
+        as if it arrived during sleep. False if the schedule has no more."""
+        later = [k for sched in (self.irl_schedule, self.nmi_schedule,
+                                 self.nmi_pin_schedule, self.module_schedule)
+                 for k in sched if k > self._pins_done]
+        if not later:
+            return False
+        self._pins(min(later))
+        return True
+
+    def _wake(self):
+        """After SLEEP: True if an interrupt wakes the CPU (the next boundary then
+        takes it), False if nothing will and the run ends (HM 14.3.2)."""
+        self._pins()
+        if self.replay_interrupts:
+            if self.steps not in self.interrupt_points:
+                return False                 # the RTL did not wake here
+            if self.has_schedule:
+                while not self.pending_interrupt() and self._next_event():
+                    pass
+        else:
+            while not self.pending_interrupt():
+                if not self._next_event():
+                    return False
+        self.sleeping = False
+        return True
+
+    def _nmi_pin(self, level):
+        """The NMI pin goes to level: ICR.NMIL follows it, and the edge ICR.NMIE
+        selects (0 falling, 1 rising) requests an NMI (HM 5.2.1, 5.3.1)."""
+        if level == self.nmi_pin:
+            return
+        self.nmi_pin = level
+        self.intc["icr"] = (self.intc["icr"] & ~ICR_NMIL) | (ICR_NMIL if level else 0)
+        if bool(self.intc["icr"] & ICR_NMIE) == bool(level):
+            self.nmi_pending = True
 
     def module_level(self, source):
         ipr, shift = MODULE_SOURCES[source][:2]
@@ -1286,7 +1384,7 @@ class SH2:
             if vector != expected:
                 raise ModelError(f"the RTL takes {name} {where} with vector {vector}; "
                                  f"the model's INTC gives {expected}")
-            if self.has_schedule:
+            if self.scheduled(source):
                 if pending is None or pending[1:] != (source, level):
                     raise ModelError(f"the RTL takes {name} (level {level}) {where}; "
                                      f"the requests give {pending}")
@@ -1345,10 +1443,10 @@ class SH2:
             self.exception(e.vector, e.saved_pc)
 
     def run(self, max_steps):
-        """Run until SLEEP; returns "sleep" or "max_steps"."""
+        """Run until SLEEP with nothing to wake it; returns "sleep" or "max_steps"."""
         while self.steps < max_steps:
             self.step()
-            if self.sleeping:
+            if self.sleeping and not self._wake():
                 break
         else:
             return "max_steps"
@@ -1532,6 +1630,13 @@ def _module(text):
     return _int(step), source, on == "1"
 
 
+def _nmi_pin(text):
+    step, level = text.split(":")
+    if level not in ("0", "1"):
+        raise argparse.ArgumentTypeError(f"NMI pin level {level!r} is not 0 or 1")
+    return _int(step), int(level)
+
+
 def _region(text):
     base, size = text.split(":")
     return _int(base), _int(size)
@@ -1554,6 +1659,9 @@ def main(argv=None):
                           "(level 0 = none; repeatable)")
     run.add_argument("--nmi", type=int, action="append", default=[],
                      help="an NMI edge before instruction STEP (repeatable)")
+    run.add_argument("--nmi-pin", type=_nmi_pin, action="append", default=[],
+                     help="STEP:0|1: the NMI pin level from instruction STEP on; step 0 "
+                          "is the level at reset (default high; repeatable)")
     run.add_argument("--module", type=_module, action="append", default=[],
                      help="STEP:SOURCE:0|1: a module interrupt request from instruction "
                           f"STEP on; SOURCE is one of {', '.join(MODULE_SOURCES)} (repeatable)")
@@ -1575,6 +1683,7 @@ def main(argv=None):
     cpu = SH2(mem, sh1=args.sh1)
     cpu.irl_schedule = {step: (level, vector) for step, level, vector in args.irl}
     cpu.nmi_schedule = set(args.nmi)
+    cpu.nmi_pin_schedule = dict(args.nmi_pin)
     for step, source, on in args.module:
         cpu.module_schedule.setdefault(step, []).append((source, on))
     if args.rtl_trace:
@@ -1593,6 +1702,8 @@ def main(argv=None):
     if cpu.irq_latency:
         irq = (f" ({len(cpu.irq_latency)} interrupts, up to {max(cpu.irq_latency)} "
                f"instructions late)")
+    if cpu.reset_kind == "manual":
+        mode += ", manual reset"
     print(f"sh2_ref run ({mode}): {status} after {cpu.steps} steps, pc {cpu.pc:08x}{irq}")
     for steps, pc, waited in cpu.irq_missed:
         print(f"sh2_ref: an interrupt acceptable for {waited} instructions went away "

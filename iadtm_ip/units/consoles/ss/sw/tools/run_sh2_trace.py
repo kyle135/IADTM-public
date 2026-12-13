@@ -98,6 +98,9 @@ def run_one(job, args):
                "--rtl-trace", rtl]
     if sh1:
         ref_cmd.append("--sh1")
+    for arg in extra:                       # the bench's NMI pin goes low and stays low
+        if arg.startswith("+NMI_AT="):
+            ref_cmd += ["--nmi-pin", f"{int(arg.split('=', 1)[1])}:0"]
     r = subprocess.run(ref_cmd, capture_output=True, text=True)
     if r.returncode != 0:
         return name, False, "reference: " + (r.stdout + r.stderr).strip()

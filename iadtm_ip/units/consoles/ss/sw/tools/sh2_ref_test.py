@@ -11,6 +11,8 @@ Needs the sh-elf binutils (SH_CROSS, default /NAS/tools/sh-elf/bin/sh-elf-).
 Run: python3 sh2_ref_test.py [-v]
 """
 
+import contextlib
+import io
 import os
 import random
 import struct
@@ -25,13 +27,14 @@ import sh2_ref  # noqa: E402
 CROSS = os.environ.get("SH_CROSS", "/NAS/tools/sh-elf/bin/sh-elf-")
 STACK = 0x8000
 
-# Vector table: 0 PC, 1 SP, 4 illegal, 6 slot illegal, 9 address error, 11 NMI,
+# Vector table: 0 PC, 1 SP, 2 manual-reset PC (the same start), 3 manual-reset SP
+# (STACK - 0x100, so a test can tell the resets apart), 4 illegal, 6 slot illegal, 9 address error, 11 NMI,
 # 32 TRAPA #32, 40 an IRL interrupt. The exception handlers put their vector in r13 and
 # sleep, except TRAPA's, which returns; the interrupt handlers add to r12 and return.
 # They sit below 0x100 so that start stays at 0x112.
 PRELUDE = """
         .text
-        .long   start, {stack}, 0, 0, ill, 0, slot, 0, 0, adr, 0, nmi11
+        .long   start, {stack}, start, {stack} - 0x100, ill, 0, slot, 0, 0, adr, 0, nmi11
         .fill   20, 4, 0
         .long   trap32
         .fill   7, 4, 0
@@ -656,7 +659,7 @@ IRQ_BODY = """
 """
 
 
-def irq_run(image, irl=None, nmi=(), points=None, module=None, vecmd=True):
+def irq_run(image, irl=None, nmi=(), points=None, module=None, vecmd=True, nmi_pin=None):
     """vecmd: set ICR.VECMD after reset, as if the program had, so IRL interrupts use
     the scheduled (external) vector; the IRL tests below rely on vector 40."""
     mem = sh2_ref.Memory([(0, 0x10000)])
@@ -664,6 +667,7 @@ def irq_run(image, irl=None, nmi=(), points=None, module=None, vecmd=True):
     cpu = sh2_ref.SH2(mem)
     cpu.irl_schedule = dict(irl or {})
     cpu.nmi_schedule = set(nmi)
+    cpu.nmi_pin_schedule = dict(nmi_pin or {})
     for step, source, on in (module or ()):
         cpu.module_schedule.setdefault(step, []).append((source, on))
     if points is not None:
@@ -828,10 +832,34 @@ class ModuleInterrupts(unittest.TestCase):
     def test_unmodeled_registers_and_sizes_stop_the_run(self):
         for body in ("        mov.l   L, r1\n        mov.w   @r1, r0\n        sleep\n"
                      "        .align  2\nL:      .long   0xfffffe10\n",     # FRT: Gate 2
-                     "        mov.l   L, r1\n        mov.b   @r1, r0\n        sleep\n"
-                     "        .align  2\nL:      .long   0xffffffa0\n"):    # VCRDMA0 byte
+                     "        mov.l   L, r1\n        mov.w   @r1, r0\n        sleep\n"
+                     "        .align  2\nL:      .long   0xffffffa0\n"):    # VCRDMA0 word
             with self.assertRaises(sh2_ref.ModelError):
                 run(assemble(body))
+
+    def test_table_4_6_onchip_accesses_are_address_errors(self):
+        # each faulting access completes (read 0, write dropped), then vector 9 with
+        # the address after it saved; r0 = 0x55 shows a dropped read did not load
+        for op, addr in (("mov.b   @r1, r0", 0xFFFFFFA0),      # byte in FFFFFF00-FFFFFFFF
+                         ("mov.l   @r1, r0", 0xFFFFFE60),      # long in FFFFFE00-FFFFFEFF
+                         ("mov.l   r0, @r1", 0xFFFFFE10),      # (FRT: the error comes first)
+                         ("tas.b   @r1", 0xFFFFFEE0)):         # TAS.B on chip
+            body = (f"        mov     #0x55, r0\n        mov.l   L, r1\n        {op}\n"
+                    f"        sleep\n        .align  2\nL:      .long   {addr:#x}\n")
+            cpu = run(assemble(body))
+            self.assertEqual((cpu.r[13], cpu.mem.read(cpu.r[15], 4), cpu.r[0] & 0xFF),
+                             (9, 0x118, 0 if op.startswith("mov.b") or op.startswith("mov.l   @")
+                              else 0x55), op)
+            stores = [l.split()[1] for l in cpu.trace if l.startswith("S")]
+            self.assertEqual(stores, [f"{STACK - 4:08x}", f"{STACK - 8:08x}"], op)
+
+    def test_word_and_byte_onchip_accesses_are_not_errors(self):
+        # ICR word, ICR byte (FFFFFE00-FEFF), VCRDIV word (FFFFFF00-FFFF)
+        for op, addr in (("mov.w   @r1, r0", 0xFFFFFEE0), ("mov.b   @r1, r0", 0xFFFFFEE0),
+                         ("mov.w   @r1, r0", 0xFFFFFF0C)):
+            body = (f"        mov     #0, r13\n        mov.l   L, r1\n        {op}\n"
+                    f"        sleep\n        .align  2\nL:      .long   {addr:#x}\n")
+            self.assertEqual(run(assemble(body)).r[13], 0, op)
 
     def test_fetch_from_onchip_area_is_an_address_error(self):
         body = "        mov.l   L, r1\n        jmp     @r1\n        nop\n        sleep\n" \
@@ -935,6 +963,174 @@ Lvt:    .long   irq40
                                            "--module", f"{first + 3}:frt-ovi:0"]), 0)
             with open(trace) as f:
                 self.assertIn(" frt-ovi", f.read())
+
+
+def icr_program(nmie=False):
+    """Reads ICR into r2 (#2), runs NOPs, reads it into r3 (#5 + 2 x nmie) and
+    sleeps; with nmie, first writes ICR = NMIE (#2, #3) and then reads it. Instruction
+    #k is at 0x112 + 2k."""
+    lines = ["        mov     #0, r12", "        mov.l   Licr, r1"]
+    if nmie:
+        lines += ["        mov.w   Lnmie, r0", "        mov.w   r0, @r1"]
+    lines += ["        mov.w   @r1, r2", "        nop", "        nop",
+              "        mov.w   @r1, r3", "        sleep", "        .align  2",
+              "Licr:   .long   0xfffffee0", "Lnmie:  .word   0x0100"]
+    return assemble("\n".join(lines) + "\n")
+
+
+class NmiPin(unittest.TestCase):
+    """ICR.NMIL reads the NMI pin; ICR.NMIE picks the edge that requests NMI (HM 5.3.1)."""
+
+    def test_falling_edge_requests_nmi_and_nmil_follows(self):
+        cpu = irq_run(icr_program(), nmi_pin={3: 0}, vecmd=False)
+        self.assertEqual(cpu.r[12], 16)
+        self.assertIn("X 11 00000118 000000f0 nmi", cpu.trace)
+        self.assertEqual((cpu.r[2], cpu.r[3]), (0xFFFF8000, 0))
+
+    def test_default_pin_is_high_and_unchanged(self):
+        cpu = irq_run(icr_program(), vecmd=False)
+        self.assertEqual((cpu.r[12], cpu.r[2], cpu.r[3]), (0, 0xFFFF8000, 0xFFFF8000))
+
+    def test_low_at_reset_is_no_edge_and_rising_is_ignored_with_nmie_0(self):
+        cpu = irq_run(icr_program(), nmi_pin={0: 0, 3: 1}, vecmd=False)
+        self.assertEqual((cpu.r[12], cpu.r[2], cpu.r[3]), (0, 0, 0xFFFF8000))
+        self.assertFalse([l for l in cpu.trace if l.startswith("X")])
+
+    def test_rising_edge_with_nmie_1(self):
+        # the write sets NMIE and cannot set NMIL: the pin is low, so ICR reads 0x0100;
+        # the pin rises before #5 (NMI), then falls before #6 (ignored now)
+        cpu = irq_run(icr_program(nmie=True), nmi_pin={0: 0, 5: 1, 6: 0}, vecmd=False)
+        self.assertEqual((cpu.r[12], cpu.r[2], cpu.r[3]), (16, 0x100, 0x100))
+        self.assertEqual([l for l in cpu.trace if l.startswith("X")],
+                         ["X 11 0000011c 000000f0 nmi"])
+
+    def test_reset_loads_nmil_from_the_pin(self):
+        cpu = sh2_ref.SH2(sh2_ref.Memory([(0, 0x100)]))
+        cpu.nmi_pin_schedule = {0: 0}
+        cpu.reset()
+        self.assertEqual(cpu.intc["icr"], 0)
+        cpu.nmi_pin_schedule = {}
+        cpu.reset()
+        self.assertEqual(cpu.intc["icr"], sh2_ref.ICR_NMIL)
+
+    def test_pin_low_at_reset_is_a_manual_reset(self):
+        # HM 4.2: PC and SP from vectors 2 and 3; SR.I = 15 and VBR = 0 as at power-on
+        mem = sh2_ref.Memory([(0, 0x100)])
+        mem.load(0, struct.pack(">4L", 0x10, 0x80, 0x20, 0x40))
+        cpu = sh2_ref.SH2(mem)
+        cpu.vbr, cpu.sr = 0x44, 0
+        cpu.nmi_pin_schedule = {0: 0}
+        cpu.reset()
+        self.assertEqual((cpu.pc, cpu.r[15], cpu.sr, cpu.vbr, cpu.reset_kind),
+                         (0x20, 0x40, 0xF0, 0, "manual"))
+        cpu.nmi_pin_schedule = {3: 0}                 # low only later: power-on
+        cpu.reset()
+        self.assertEqual((cpu.pc, cpu.r[15], cpu.reset_kind), (0x10, 0x80, "power-on"))
+
+    def test_manual_reset_runs_from_vectors_2_and_3(self):
+        cpu = irq_run(icr_program(), nmi_pin={0: 0}, vecmd=False)
+        self.assertEqual((cpu.reset_kind, cpu.r[15], cpu.r[2]), ("manual", STACK - 0x100, 0))
+
+    def test_pin_alone_does_not_make_replay_check_requests(self):
+        # an IRL the bench does not schedule still replays when only the pin is given
+        cpu = irq_run(assemble(IRQ_BODY), points={4: [(40, "irl", 5)]}, nmi_pin={9: 1})
+        self.assertIn("X 40 0000011a 00000000 irl5", cpu.trace)
+
+    def test_replayed_nmi_with_the_pin_matches_free_run(self):
+        free = irq_run(icr_program(), nmi_pin={3: 0}, vecmd=False)
+        cpu = irq_run(icr_program(), nmi_pin={3: 0}, vecmd=False,
+                      points={3: [(11, "nmi", 15)]})
+        self.assertEqual(cpu.trace, free.trace)
+        self.assertEqual(cpu.r[3], 0)
+
+    def test_replayed_late_nmi_from_the_pin_is_latency_not_missed(self):
+        # the Saturn nmi program's case: the runner passes only --nmi-pin, and the RTL
+        # takes the NMI one boundary after the pin allows it
+        cpu = irq_run(icr_program(), nmi_pin={3: 0}, vecmd=False,
+                      points={4: [(11, "nmi", 15)]})
+        self.assertEqual((cpu.irq_latency, cpu.irq_missed), ([1], []))
+        self.assertIn("X 11 0000011a 000000f0 nmi", cpu.trace)
+
+    def test_replayed_nmi_must_match_the_pin(self):
+        # the pin schedule makes NMI a checked source: an NMI the pin never asked for
+        with self.assertRaises(sh2_ref.ModelError):
+            irq_run(icr_program(), nmi_pin={0: 1, 9: 1}, vecmd=False,
+                    points={4: [(11, "nmi", 15)]})
+
+    def test_cli_option(self):
+        args = ["--nmi-pin", "3:0"]
+        self.assertEqual(sh2_ref._nmi_pin("3:0"), (3, 0))
+        with self.assertRaises(Exception):
+            sh2_ref._nmi_pin("3:2")
+        with tempfile.TemporaryDirectory() as tmp:
+            img, out = os.path.join(tmp, "t.bin"), os.path.join(tmp, "t.trace")
+            with open(img, "wb") as f:
+                f.write(icr_program())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(sh2_ref.main(["run", "--image", img, "--trace", out] + args), 0)
+            with open(out) as f:
+                self.assertIn("X 11 00000118 000000f0 nmi", f.read())
+
+
+# For the SLEEP tests: I = 0 after the LDC (#2), SLEEP is #3 at 0x118, then #4 copies
+# r12 to r5 and #5 sleeps again. The IRL handler is three instructions.
+SLEEP_BODY = """
+        mov     #0, r12
+        mov     #0, r0
+        ldc     r0, sr
+        sleep
+        mov     r12, r5
+        sleep
+"""
+
+
+class SleepWake(unittest.TestCase):
+    """SLEEP waits for an acceptable interrupt (PM 6.59, HM 14.3.2)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.image = assemble(SLEEP_BODY)
+
+    def test_irl_pending_at_sleep_wakes_it_at_once(self):
+        # requested from reset; the LDC holds it off before #3, so SLEEP runs first
+        cpu = irq_run(self.image, irl={0: (5, 40), 7: (0, 0)})
+        self.assertEqual([l for l in cpu.trace if l[0] == "X"], ["X 40 0000011a 00000000 irl5"])
+        k = [l[0] for l in cpu.trace].index("X")
+        self.assertEqual(cpu.trace[k - 1], "I 00000118 001b")         # right after SLEEP
+        self.assertEqual((cpu.r[12], cpu.r[5], cpu.pc), (1, 1, 0x11e))
+
+    def test_scheduled_irl_arrives_during_sleep(self):
+        # the count stops at 4 while asleep; the change at 5 arrives then
+        cpu = irq_run(self.image, irl={5: (5, 40), 7: (0, 0)})
+        self.assertEqual([l for l in cpu.trace if l[0] == "X"], ["X 40 0000011a 00000000 irl5"])
+        self.assertEqual((cpu.r[12], cpu.r[5]), (1, 1))
+
+    def test_nmi_wakes_and_returns_after_sleep(self):
+        cpu = irq_run(self.image, nmi={20})
+        self.assertEqual([l for l in cpu.trace if l[0] == "X"], ["X 11 0000011a 00000000 nmi"])
+        self.assertEqual(cpu.r[5], 16)
+
+    def test_masked_request_does_not_wake(self):
+        # no LDC: I stays 15, so an IRL 5 cannot wake the CPU and the run ends
+        cpu = irq_run(assemble("        mov #0, r12\n        sleep\n        mov #7, r12\n"),
+                      irl={3: (5, 40)})
+        self.assertFalse([l for l in cpu.trace if l[0] == "X"])
+        self.assertEqual((cpu.r[12], cpu.steps), (0, 2))
+
+    def test_unscheduled_sleep_still_ends_the_run(self):
+        cpu = irq_run(self.image)
+        self.assertEqual((cpu.steps, cpu.pc), (4, 0x11a))
+
+    def test_replay_wakes_where_the_rtl_did(self):
+        free = irq_run(self.image, irl={5: (5, 40), 7: (0, 0)})
+        points = {4: [(40, "irl", 5)]}
+        bare = irq_run(self.image, points=points)
+        self.assertEqual(bare.trace, free.trace)
+        pins = irq_run(self.image, irl={5: (5, 40), 7: (0, 0)}, points=points)
+        self.assertEqual(pins.trace, free.trace)
+        # the RTL ended at the SLEEP (no X at 4): so does the model, schedule or not
+        ended = irq_run(self.image, irl={5: (5, 40), 7: (0, 0)}, points={})
+        self.assertEqual(ended.steps, 4)
 
 
 class BusAndTrace(unittest.TestCase):
