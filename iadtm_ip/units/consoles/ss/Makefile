@@ -42,13 +42,13 @@ top_lint:
 # and the traces must match (sw/tools/run_sh2_trace.py).
 #------------------------------------------------------------------------------
 SH2_TRACE_TB        := ss_sh2_trace_tb
-SH2_TRACE_SOURCES   := $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv \
+SH2_TRACE_SOURCES   := $(HIT_SH2_SOURCES) \
                        $(SS_HVL_DIRECTORY)/ss_sh2_trace_monitor.sv \
                        $(SS_HVL_DIRECTORY)/$(SH2_TRACE_TB).sv
 SH2_TRACE_DIR       := obj_dir_$(SH2_TRACE_TB)
 SH2_TRACE_SH1_DIR   := obj_dir_$(SH2_TRACE_TB)_sh1
 SH2_TRACE_TESTS     := branch exceptions muldiv interrupts irl_auto nmi sh1_illegal \
-                       onchip_access manual_reset sleep_wake
+                       onchip_access manual_reset sleep_wake intc divu
 SH2_TRACE_SEEDS     ?= 1-200
 SH2_TRACE_SH1_SEEDS ?= 1-50
 SH2_TRACE_LENGTH    ?= 2000
@@ -123,7 +123,7 @@ SH2_FIT_PART := xc7z020clg484-1
 sh2_fit:
 	@test -x "$(XILINX_SYNTH_VIVADO)" || { echo "sh2_fit: Vivado not found" >&2; exit 1; }
 	mkdir -p $(SH2_FIT_DIR)
-	printf '%s\n' $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv > $(SH2_FIT_DIR)/sources.f
+	printf '%s\n' $(HIT_SH2_SOURCES) > $(SH2_FIT_DIR)/sources.f
 	: > $(SH2_FIT_DIR)/includes.f
 	cd $(SH2_FIT_DIR) && XILINX_IMPL_OOC=1 $(XILINX_SYNTH_VIVADO) -mode batch -nojournal \
 	    -notrace -log hit_sh2.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_impl.tcl \

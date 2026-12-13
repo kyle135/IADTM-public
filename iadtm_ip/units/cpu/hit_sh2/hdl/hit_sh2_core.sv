@@ -3,12 +3,12 @@
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        hit_sh2.sv
-//  Module:      hit_sh2
+//  File:        hit_sh2_core.sv
+//  Module:      hit_sh2_core
 //  Description:
-//      Hitachi SH-2 (SH7604) CPU: the core, its 4 KB cache and its on-chip modules
-//      (DIVU, FRT, WDT, DMAC, INTC, BSC, SCI, UBC). The cache and modules arrive at
-//      Saturn Gate 2; this is the Gate 1 core.
+//      Hitachi SH-2 (SH7604) CPU core: the instruction set, the pipeline and the
+//      exception sequences. hit_sh2.sv wraps it with the on-chip modules and the cache
+//      (units/cpu/hit_sh2/doc/HIT_SH2_GATE2.md).
 //
 //      SH1 = 1 gives the SH-1 instruction set, which is the SH-2's minus DMULS.L,
 //      DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF (each raises the illegal
@@ -25,7 +25,13 @@
 //
 //      Interrupts: i_irl is the level on IRL3-IRL0 (0 = none). When the CPU takes an
 //      external interrupt with ICR.VECMD = 1 it raises o_iack with the level; the
-//      system answers with i_ivec_ready and the vector number on i_ivec.
+//      system answers with i_ivec_ready and the vector number on i_ivec. The INTC
+//      (hit_sh2_intc) gives ICR's NMIE and VECMD and the winning on-chip module
+//      request; NMI wins, then IRL, then a module, an IRL winning a tie (HM 5.4).
+//
+//      On-chip registers (H'FFFFFE00-FFFFFFFF): the MA stage's accesses that are not
+//      address errors leave on the peripheral port (o_pb_*), with the external bus's
+//      lanes and handshake; a module may hold i_pb_ready low (the DIVU while busy).
 //
 //      Pipeline (units/cpu/hit_sh2/doc/HIT_SH2_PIPELINE.md): the manual's five stages
 //      IF, ID, EX, MA, WB, advancing together a slot at a time (SH-1/SH-2 Programming
@@ -49,11 +55,10 @@
 //  Date:        2026-12-12
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module hit_sh2
+module hit_sh2_core
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter bit         MASTER = 1'b1,        // Reset as master (MD5 pin): 1 master
     parameter bit         SH1    = 1'b0         // 1: SH-1 instruction set and timing
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -73,6 +78,25 @@ module hit_sh2
     input  wire           i_bus_ready,          // Cycle done
     input  wire  [31:0]   i_bus_rdat,           // Read data
     //------------------------------------------//---------------------------------------
+    // Peripheral port (on-chip registers)      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_pb_req,             // Access request (held until ready)
+    output logic [8:0]    o_pb_adr,             // Address A8-A0 (H'FFFFFE00 + o_pb_adr)
+    output logic          o_pb_we,              // Write
+    output logic [3:0]    o_pb_be,              // Byte enables, bit 3 = D31-D24
+    output logic [31:0]   o_pb_wdat,            // Write data, on its lanes
+    input  wire           i_pb_ready,           // Access done (a write takes effect)
+    input  wire  [31:0]   i_pb_rdat,            // Read data, on its lanes
+    //------------------------------------------//---------------------------------------
+    // Interrupt controller                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_nmie,               // ICR.NMIE: 1 = NMI on the rising edge
+    input  wire           i_vecmd,              // ICR.VECMD: 1 = external IRL vector
+    input  wire           i_mreq,               // An on-chip module requests
+    input  wire  [3:0]    i_mlvl,               // ... at this level (1-15)
+    input  wire  [7:0]    i_mvec,               // ... with this vector
+    input  wire  [3:0]    i_msrc,               // ... from this source (trace only)
+    //------------------------------------------//---------------------------------------
     // Interrupts and pins                      // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [3:0]    i_irl,                // Interrupt level on IRL3-0 (0 none)
@@ -81,7 +105,6 @@ module hit_sh2
     input  wire           i_ivec_ready,         // Vector valid
     input  wire  [7:0]    i_ivec,               // Vector number
     input  wire           i_nmi,                // NMI pin (edge set by ICR.NMIE)
-    input  wire           i_fti,                // FRT input capture pin (MINIT/SINIT)
     //------------------------------------------//---------------------------------------
     // Debug                                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -203,10 +226,10 @@ module hit_sh2
     logic [7:0]   r_xvec;
     logic [31:0]  r_xpc;
     logic         r_xint, r_xnmi;
+    logic         r_xmod;                   // the interrupt is an on-chip module's
+    logic [3:0]   r_xsrc;                   // ... which (hit_sh2_intc's numbering)
     logic [3:0]   r_xlvl;
     logic         r_nmip, r_nmiq;           // NMI pending, pin last clock
-    logic         r_nmie;                   // ICR.NMIE: 1 = NMI on the rising edge
-    logic         r_vecmd;                  // ICR.VECMD: 1 = IRL vector from outside
     logic         r_sleep;                  // SLEEP executed
     logic [31:0]  r_spc;                    // the PC after it
 
@@ -249,12 +272,8 @@ module hit_sh2
     // MA: data read, aligned and extended
     //-----------------------------------------------------------------------------------
     // A misaligned access does not reach the bus and reads 0 (sh2_ref.py VERIFY C).
-    // On-chip registers (H'FFFFFE00 up) answer inside the CPU. Gate 1 has ICR only
-    // (H'FFFFFEE0: NMIL = the NMI pin, NMIE, VECMD); the other modules, and the rest
-    // of the INTC, read 0 and ignore writes until Gate 2.
-    wire  [15:0]  w_icr      = {i_nmi, 6'h0, r_nmie, 7'h0, r_vecmd};
-    wire  [31:0]  w_onc_rdat = (r_madr[31:2] == 30'h3FFF_FFB8) ? {w_icr, 16'h0} : 32'h0;
-    wire  [31:0]  w_rdat     = r_mflt ? 32'h0 : r_monc ? w_onc_rdat : i_bus_rdat;
+    // On-chip registers (H'FFFFFE00 up) answer on the peripheral port.
+    wire  [31:0]  w_rdat     = r_mflt ? 32'h0 : r_monc ? i_pb_rdat : i_bus_rdat;
     logic [31:0]  w_rd_u, w_rd_s;
     always_comb begin
         unique case (r_msz)
@@ -331,7 +350,7 @@ module hit_sh2
     //-----------------------------------------------------------------------------------
     // MA stage
     //-----------------------------------------------------------------------------------
-    logic         ma_req, ma_redirect, ma_x, ma_s, ma_icr;
+    logic         ma_req, ma_redirect, ma_x, ma_s, ma_pb;
     logic [31:0]  ma_adr, ma_tgt;
     logic         ma_setmm;
     wire          w_mult_ok = !r_mmult || (r_mmbusy <= 3'd1);
@@ -343,7 +362,7 @@ module hit_sh2
         m_ctl_we = '0;  m_lh = 1'b0;
         m_ctl_wd = '{default: 32'd0};
         ma_req = 1'b0; ma_adr = r_madr; ma_redirect = 1'b0; ma_tgt = w_rdat;
-        ma_x = 1'b0; ma_s = 1'b0; ma_icr = 1'b0; ma_setmm = 1'b0;
+        ma_x = 1'b0; ma_s = 1'b0; ma_pb = 1'b0; ma_setmm = 1'b0;
         w_ma_done = 1'b0;
         o_iack = 1'b0; o_iack_lvl = r_xlvl;
         if (r_mk == K_VEC) ma_adr = r_vbr + {22'h0, r_xvec, 2'b00};
@@ -354,6 +373,9 @@ module hit_sh2
             end else if (r_mmem && !r_mflt && !r_monc) begin
                 ma_req    = 1'b1;
                 w_ma_done = i_bus_ready;
+            end else if (r_mmem && !r_mflt) begin
+                ma_pb     = 1'b1;                               // on-chip register
+                w_ma_done = i_pb_ready;
             end else begin
                 w_ma_done = 1'b1;
             end
@@ -378,7 +400,6 @@ module hit_sh2
                 end
                 K_ST, K_PUSH, K_STSLM: begin
                     ma_s   = !r_mflt && !r_monc;
-                    ma_icr = r_monc && !r_mflt && (r_madr[31:2] == 30'h3FFF_FFB8);
                 end
                 K_MAC1: begin
                     m_g1_we = 1'b1; m_g1_wi = r_mpidx; m_g1_wd = r_mpval;
@@ -562,7 +583,7 @@ module hit_sh2
                 4'd2: begin e_mv = 1; e_mk = K_PUSH; e_mmem = 1; e_mwe = 1;
                             e_madr = v_r15 - 32'd8; e_mwd = r_xpc; end
                 4'd4: begin e_mv = 1; e_mk = K_VEC; e_mmem = 1;
-                            e_miack = r_xint && !r_xnmi && r_vecmd; end
+                            e_miack = r_xint && !r_xnmi && !r_xmod && i_vecmd; end
                 4'd5: begin e_g_we = 1; e_g_wi = 4'd15; e_g_wd = v_r15 - 32'd8; end
                 4'd6: if (r_xint) begin
                           e_ctl_we[5] = 1; e_ctl_wd[5] = {r_sr[31:8], r_xlvl, r_sr[3:0]};
@@ -1083,7 +1104,11 @@ module hit_sh2
     endfunction
 
     wire  dec_t   w_dd   = decode(r_dir);
-    wire          w_irq  = r_nmip || (i_irl > r_sr[7:4]);
+    // Interrupt requests (HM 5.4): NMI, then IRL or a module by level, IRL on a tie
+    wire          w_irl_ok = i_irl > r_sr[7:4];
+    wire          w_mod_ok = i_mreq && (i_mlvl > r_sr[7:4]);
+    wire          w_use_mod = w_mod_ok && (!w_irl_ok || i_mlvl > i_irl);
+    wire          w_irq  = r_nmip || w_irl_ok || w_mod_ok;
 
     //-----------------------------------------------------------------------------------
     // Trace ports (read by ss/hvl/ss_sh2_trace_monitor.sv), and timing
@@ -1141,6 +1166,13 @@ module hit_sh2
     end
     assign o_bus_burst = 1'b0;
 
+    // Peripheral port: the MA's on-chip access
+    assign o_pb_req  = ma_pb;
+    assign o_pb_adr  = r_madr[8:0];
+    assign o_pb_we   = r_mwe;
+    assign o_pb_be   = w_mbe;
+    assign o_pb_wdat = w_ma_lanes;
+
     //-----------------------------------------------------------------------------------
     // ID issue (at the slot end)
     //-----------------------------------------------------------------------------------
@@ -1150,7 +1182,7 @@ module hit_sh2
     logic [1:0]   i_seq;                    // the sequence it starts (or SEQ_NONE)
     logic [7:0]   i_xvec;
     logic [31:0]  i_xpc;
-    logic         i_xint, i_xnmi, i_irec, i_takenmi;
+    logic         i_xint, i_xnmi, i_xmod, i_irec, i_takenmi;
     logic [3:0]   i_xlvl;
     logic [3:0]   i_gap;
     logic         i_last;                   // the micro-operation it issues is its last
@@ -1158,6 +1190,7 @@ module hit_sh2
         i_go    = r_dv && !e_squash && !e_hold && !e_sleep;
         i_start = i_go && r_dk == 4'd0 && r_dseq == SEQ_NONE;
         i_seq   = SEQ_NONE; i_xvec = '0; i_xpc = r_dpc; i_xint = 1'b0; i_xnmi = 1'b0;
+        i_xmod  = 1'b0;
         i_xlvl  = '0; i_irec = 1'b1; i_takenmi = 1'b0;
         i_gap   = w_dd.gap;
         if (i_start) begin
@@ -1167,6 +1200,8 @@ module hit_sh2
                 i_seq = SEQ_INT; i_irec = 1'b0; i_xint = 1'b1;
                 if (r_nmip) begin
                     i_xvec = VEC_NMI; i_xnmi = 1'b1; i_xlvl = 4'd15; i_takenmi = 1'b1;
+                end else if (w_use_mod) begin
+                    i_xvec = i_mvec; i_xmod = 1'b1; i_xlvl = i_mlvl;  // its VCR (HM 5.3)
                 end else begin
                     i_xvec = 8'd64 + {5'h0, i_irl[3:1]};              // auto vector (HM 5.3)
                     i_xlvl = i_irl;
@@ -1226,10 +1261,11 @@ module hit_sh2
             r_mmbusy <= '0; r_maca <= '0; r_mula <= '0; r_mulb <= '0; r_tmp <= '0;
             r_stgt <= '0; r_aerr <= 1'b0;
             r_xvec <= '0; r_xpc <= '0; r_xint <= 1'b0; r_xnmi <= 1'b0; r_xlvl <= '0;
-            r_nmip <= 1'b0; r_nmie <= 1'b0; r_vecmd <= 1'b0; r_sleep <= 1'b0; r_spc <= '0;
+            r_xmod <= 1'b0; r_xsrc <= '0;
+            r_nmip <= 1'b0; r_sleep <= 1'b0; r_spc <= '0;
             o_pc <= '0;
         end else begin
-            if (r_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi)) r_nmip <= 1'b1;
+            if (i_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi)) r_nmip <= 1'b1;
             if (i_ce) begin
                 //-------------------------------------------------------------- reset
                 if (r_rst == 2'd0 && i_bus_ready) begin r_fpc <= i_bus_rdat; r_rst <= 2'd1; end
@@ -1257,10 +1293,6 @@ module hit_sh2
                     if (ma_redirect) begin
                         r_fpc <= ma_tgt; r_ftgt <= 1'b1;
                         if (r_mk == K_RTE1) r_stgt <= ma_tgt;
-                    end
-                    if (ma_icr) begin                       // ICR (lanes 3 and 2 of H'FFFFFEE0)
-                        if (w_mbe[3]) r_nmie  <= w_ma_lanes[24];
-                        if (w_mbe[2]) r_vecmd <= w_ma_lanes[16];
                     end
                 end
                 if (w_ma_split) r_ph <= 1'b1;
@@ -1316,6 +1348,7 @@ module hit_sh2
                                 if (i_seq != SEQ_NONE) begin
                                     r_xvec <= i_xvec; r_xpc <= i_xpc; r_xint <= i_xint;
                                     r_xnmi <= i_xnmi; r_xlvl <= i_xlvl;
+                                    r_xmod <= i_xmod; r_xsrc <= i_msrc;
                                     if (i_takenmi) r_nmip <= 1'b0;
                                     if (i_xvec == VEC_ADR && !r_dflt && !i_xint) r_aerr <= 1'b0;
                                     if (r_dwake) r_dwake <= 1'b0;
@@ -1415,11 +1448,11 @@ module hit_sh2
         endcase
     endfunction
 
-    wire unused = &{1'b0, i_fti, MASTER, w_sleeping, w_tri, w_tri_fault, w_tri_pc, w_tri_ir,
+    wire unused = &{1'b0, w_sleeping, r_xsrc, w_tri, w_tri_fault, w_tri_pc, w_tri_ir,
                     w_trm_pc, w_trm_g1_we, w_trm_g1_wi, w_trm_g1_wd, w_trm_ctl_we, w_trm_lh,
                     w_trm_g2_we, w_trm_g2_wi, w_trm_g2_wd, w_tre_pc, w_tre_g_we, w_tre_g_wi,
                     w_tre_g_wd, w_tre_ctl_we, w_trs, w_trs_pc, w_trx, w_tm_ex, w_tm_pc,
                     w_mul_p[65:64], w_rd_u[31:8], ma_adr[31:27],
-                    w_mbe[1:0]};
+                    1'b0};
 endmodule
 `default_nettype wire

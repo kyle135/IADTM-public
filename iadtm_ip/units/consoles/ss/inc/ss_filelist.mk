@@ -23,6 +23,11 @@ SS_HVL_DIRECTORY := $(abspath $(SS_DIRECTORY)/hvl)
 # Cross-unit dependencies
 MOT_68000_DIRECTORY := $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000
 HIT_SH2_DIRECTORY   := $(IADTM_IP_DIRECTORY)/units/cpu/hit_sh2
+# hit_sh2: the SH7604 (core, on-chip modules); the top, hit_sh2.sv, last
+HIT_SH2_SOURCES     := $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_core.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_intc.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_divu.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv
 #------------------------------------------------------------------------------
 ALL_C_INCLUDE =
 ALL_C_FILES   =
@@ -62,7 +67,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MOT_68000_DIRECTORY)/hdl/mot_68000_fetch_controller.sv \
 	$(MOT_68000_DIRECTORY)/hdl/mot_68000_instruction_prefix.sv \
 	$(MOT_68000_DIRECTORY)/hdl/mot_68000.sv \
-	$(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv \
+	$(HIT_SH2_SOURCES) \
 	$(SS_HDL_DIRECTORY)/ss_map.sv \
 	$(SS_HDL_DIRECTORY)/ss_cbus.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu_dsp.sv \

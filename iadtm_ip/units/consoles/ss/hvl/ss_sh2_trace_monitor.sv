@@ -67,7 +67,9 @@ module ss_sh2_trace_monitor (
     input  wire  [31:0]  i_sr,
     input  wire          i_xint,
     input  wire          i_xnmi,
-    input  wire  [3:0]   i_xlvl
+    input  wire  [3:0]   i_xlvl,
+    input  wire          i_xmod,                // an on-chip module's interrupt
+    input  wire  [3:0]   i_xsrc                 // ... which (hit_sh2_intc's numbering)
 );
     int    fd;
     string path;
@@ -80,6 +82,24 @@ module ss_sh2_trace_monitor (
 
     function automatic logic [31:0] lanes(input logic [3:0] be, input logic [31:0] d);
         return d & {{8{be[3]}}, {8{be[2]}}, {8{be[1]}}, {8{be[0]}}};
+    endfunction
+
+    // sh2_ref.py's names for the on-chip interrupt sources, by hit_sh2_intc's number
+    function automatic string msrc(input logic [3:0] n);
+        case (n)
+            4'd0:    return "divu";
+            4'd1:    return "dmac0";
+            4'd2:    return "dmac1";
+            4'd3:    return "wdt-iti";
+            4'd4:    return "bsc-cmi";
+            4'd5:    return "sci-eri";
+            4'd6:    return "sci-rxi";
+            4'd7:    return "sci-txi";
+            4'd8:    return "sci-tei";
+            4'd9:    return "frt-ici";
+            4'd10:   return "frt-oci";
+            default: return "frt-ovi";
+        endcase
     endfunction
 
     task automatic ctl(input logic [5:0] we, input logic [31:0] wd [6],
@@ -113,6 +133,8 @@ module ss_sh2_trace_monitor (
                           i_bus_be, lanes(i_bus_be, i_bus_wdat), i_s_pc);
             if (i_x) begin
                 if (i_xnmi)      $fdisplay(fd, "X %0d %08x %08x nmi", i_xvec, i_xpc, i_sr);
+                else if (i_xmod) $fdisplay(fd, "X %0d %08x %08x %s", i_xvec, i_xpc, i_sr,
+                                           msrc(i_xsrc));
                 else if (i_xint) $fdisplay(fd, "X %0d %08x %08x irl%0d", i_xvec, i_xpc, i_sr,
                                            i_xlvl);
                 else             $fdisplay(fd, "X %0d %08x %08x", i_xvec, i_xpc, i_sr);

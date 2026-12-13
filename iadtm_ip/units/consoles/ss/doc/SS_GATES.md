@@ -170,8 +170,8 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | Gate | Goal | Size | Status |
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
-| [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-12): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | Not started |
+| [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; step 1 of 5 (INTC, DIVU) done |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
@@ -270,13 +270,23 @@ like the SH-1/SH-2 programming manual.
 
 ## Gate 2: SH-2 on-chip modules and cache
 
-Goal: the SH7604's own modules, which Saturn software uses directly.
+Goal: the SH7604's own modules, which Saturn software uses directly. The plan, in
+five steps, is [`hit_sh2/doc/HIT_SH2_GATE2.md`](../../../cpu/hit_sh2/doc/HIT_SH2_GATE2.md).
+
+Progress (2026-12-13): step 1 done. `hit_sh2` is now the SH7604: the Gate 1 core
+(`hit_sh2_core`) with its on-chip registers on a peripheral port, the INTC
+(`hit_sh2_intc`: every register, module arbitration by IPRA/IPRB level and table 5.4's
+order, IRL winning a tie) and the DIVU (`hit_sh2_divu`). `sh2_ref.py` models the DIVU
+and checks its interrupts. `intc.S` and `divu.S` join `make sh2_trace` (262 of 262);
+they leave `make sh2_timing` (260 of 260, 2 skipped), since on-chip access times are
+Gate 13's.
 
 - [ ] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
       purge and address/data-array areas; `CCR`.
 - [ ] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
       capture), WDT (interval mode), DMAC (both channels, auto request), INTC (vectors,
-      levels, on-chip priorities), BSC registers, UBC stub, SCI stub.
+      levels, on-chip priorities), BSC registers, UBC stub, SCI stub. **Done:** the
+      INTC and the DIVU (step 1).
 - [ ] Each checked against the SH7604 hardware manual with self-checking benches.
 - [ ] **Fit checkpoint 1** recorded.
 

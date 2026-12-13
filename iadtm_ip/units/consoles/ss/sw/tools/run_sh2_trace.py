@@ -18,6 +18,10 @@ each instruction's execution states (the clocks between EX ends) must also match
 sh2_timing.py's model of the manual's pipeline. A directed program passes the model
 options with a comment line such as
     /* timing-args: --ext-vector */
+A program whose timing the model does not cover (on-chip module access times and
+cache misses, Saturn Gate 13) says so with
+    /* timing: skip <reason> */
+and --timing leaves it out, printing the reason.
 """
 
 import argparse
@@ -64,6 +68,16 @@ def trace_args(source, key="trace-args"):
             if m:
                 args += m.group(1).split()
     return args
+
+
+def timing_skip(source):
+    """The reason a directed program gives for leaving the timing check, or None."""
+    with open(source, encoding="ascii") as f:
+        for line in f:
+            m = re.search(r"timing:\s*skip\b\s*(.*?)\s*\*/", line)
+            if m:
+                return m.group(1) or "no reason given"
+    return None
 
 
 def status_of(trace):
@@ -170,8 +184,14 @@ def main():
     os.makedirs(args.build, exist_ok=True)
 
     jobs = []
+    skipped = 0
     for source in args.directed:
         name = os.path.splitext(os.path.basename(source))[0]
+        reason = timing_skip(source) if args.timing else None
+        if reason:
+            print(f"SKIP {name}: {reason}")
+            skipped += 1
+            continue
         image = assemble(source, os.path.join(args.build, name), args.cross)
         jobs.append((name, image, name.startswith("sh1_"), trace_args(source),
                      trace_args(source, "timing-args"), True))
@@ -192,7 +212,8 @@ def main():
         for name, ok, note in pool.map(lambda j: run_one(j, args), jobs):
             print(f"{'PASS' if ok else 'FAIL'} {name}: {note}")
             failed += not ok
-    print(f"run_sh2_trace: {len(jobs) - failed}/{len(jobs)} pass")
+    print(f"run_sh2_trace: {len(jobs) - failed}/{len(jobs)} pass"
+          + (f", {skipped} skipped" if skipped else ""))
     return 1 if failed else 0
 
 

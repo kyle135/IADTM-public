@@ -1,0 +1,299 @@
+# hit_sh2 Gate 2: the cache and the on-chip modules
+
+Saturn Gate 2 ([`SS_GATES.md`](../../../consoles/ss/doc/SS_GATES.md#gate-2)) adds the parts
+of the SH7604 around the CPU core that Saturn software uses directly:
+
+- the 4 KB cache;
+- the division unit (DIVU);
+- the free-running timer (FRT);
+- the watchdog timer (WDT);
+- the two-channel DMA controller (DMAC);
+- the rest of the interrupt controller (INTC);
+- the bus state controller's registers (BSC);
+- stubs for the user break controller (UBC) and the serial interface (SCI).
+
+This note fixes the structure and the order of work, as
+[`HIT_SH2_PIPELINE.md`](HIT_SH2_PIPELINE.md) did for Gate 1.
+
+Sources:
+- **HM:** the SH7604 Hardware Manual (ADE-602-085C):
+  - section 5, the INTC;
+  - section 7.11.2, the internal buses;
+  - section 8, the cache;
+  - section 9, the DMAC;
+  - section 10, the DIVU;
+  - section 11, the FRT;
+  - section 12, the WDT.
+- **PM:** the SH-1/SH-2 Programming Manual.
+
+## Structure
+
+The SH7604 has three buses inside (HM 7.11.2):
+
+- the **cache bus**, which joins the CPU and the cache;
+- the **internal bus**, which joins the DMAC, the BSC and the way off the chip;
+- the **peripheral bus**, for the slow modules.
+
+The cache bus can reach the internal bus, and the internal bus can reach the peripheral
+bus, but neither goes the other way. So the DMAC never writes the cache, and it can
+reach the DIVU, the FRT and the SCI, but not itself, the BSC or the UBC.
+
+`hit_sh2` follows that split:
+
+```
+                       hit_sh2 (the SH7604)
+  +---------------------------------------------------------------+
+  |  hit_sh2_core ---- cache bus ---- hit_sh2_cache --+           |
+  |   (Gate 1 CPU)                    (step 3)        |           |
+  |       |                                           v           |
+  |       |  on-chip registers               external bus  <----- hit_sh2_dmac
+  |       v  (H'FFFFFE00-FFFFFFFF)            arbiter               (step 4)
+  |   peripheral bus <-------------------------------------------- (DMAC side)
+  |    |      |      |      |      |                  |           |
+  |   INTC   DIVU   FRT    WDT    BSC regs   UBC/SCI stubs        |
+  |   (1)    (1)    (2)    (2)    (2)        (2)                  |
+  +---------------------------------------------------------------+
+```
+
+- **`hit_sh2_core`** is the Gate 1 CPU, renamed from `hit_sh2`. It keeps the pipeline
+  and the exception sequences. It loses ICR: NMIE and VECMD now come from the INTC.
+  It gains two things:
+  - **A peripheral port.** The MA stage's on-chip accesses leave the core on a
+    req/ready port. Data arrives on its byte lanes, as on the external bus. A module
+    can hold ready low: the DIVU does while it divides.
+  - **A module interrupt input.** The INTC passes in the winning module request, with
+    its level, vector and source.
+- **`hit_sh2`** keeps its port list. It decodes the peripheral port to the modules and
+  ORs their read data.
+- **Address errors** stay in the core: misalignment and HM table 4.6. The modules never
+  see a faulting access.
+
+### Interrupt arbitration (HM 5.4, table 5.4)
+
+- **NMI** wins.
+- **IRL** is next, if `i_irl` is above SR.I. A module on the same level loses to IRL.
+- **Modules.** The INTC picks the highest IPRA/IPRB level among the requesting modules.
+  It breaks ties in the table's default order: DIVU, DMAC0, DMAC1, WDT ITI, BSC CMI,
+  SCI ERI, RXI, TXI and TEI, then FRT ICI, OCI and OVI. Level 0 masks a module.
+- **The vector:**
+  - a module's comes from its vector register;
+  - IRL's is the auto vector, or the external vector fetch with ICR.VECMD = 1, as at
+    Gate 1.
+
+  A module never makes an external vector fetch.
+- **The trace.** The core keeps the source it took, and the trace monitor names it in
+  the X record with `sh2_ref.py`'s names (`divu`, `frt-ovi`, ...).
+
+## Verification
+
+The trace comparison stays the main check, as it was for Gate 1. `sh2_ref.py` gains each
+module's registers and behaviour as the module arrives.
+
+- **Self-checking programs.** Each module has a directed program in `ss/sw/cpu/` that
+  checks known answers from the HM and stores a status. These are the gate's
+  "self-checking benches": both models could misread the manual the same way, and the
+  known answers catch that.
+- **Replayed reads.** Some values depend on time: the FRT and WDT counters, the
+  DMAC's flags, and a flag set while the program waits. The reference can't know
+  those. The RTL trace therefore gets a new record:
+
+  `V <address> <size> <value>`
+
+  The monitor writes one for every read of a *volatile* on-chip register. The
+  reference replays those values in order, as it already replays interrupts. It checks
+  that the address and size match its own read. It then uses the RTL's value for that
+  read, and for nothing else. The rest of the module state stays the reference's own.
+- **Module interrupts.**
+  - For a module the reference models fully, it computes the request itself: the DIVU's
+    OVF and OVFIE, for example. It checks each replayed interrupt from that module
+    against it.
+  - For a module driven by time (the timers), it accepts the replayed interrupt if the
+    level and vector fit, as it does for an unscheduled IRL now.
+- **Timing.** `make sh2_timing` keeps checking the manual's pipeline counts:
+  - The programs with the cache off still run with one-clock memory.
+  - With the cache on, a hit is that same one-clock access.
+  - Two things belong to Gate 13 (timing accuracy) and are not checked here: on-chip
+    module access times (the HM's extra peripheral-bus cycles) and cache misses.
+  - A program whose timing depends on them carries `/* timing: skip */`, and
+    `make sh2_timing` leaves it out.
+
+## Steps
+
+### Step 1: the split, the peripheral port, the INTC and the DIVU
+
+**Done (2026-12-13).**
+- **Regression:** `make sh2_trace` passes 262 of 262 with `intc.S` and `divu.S`.
+  `make sh2_timing` passes 260 of 260, with those two skipped. `make sh2_yaul` and
+  `make top_lint` pass, and Verilator `-Wall` is clean on the four `hit_sh2` files.
+- **Deliberate bugs**, each in a scratch copy of the RTL:
+
+  | Bug | Caught by |
+  | --- | --- |
+  | The DIVU never makes an access wait | the trace comparison |
+  | The remainder takes the divisor's sign | the trace comparison |
+  | A module interrupt ignores SR.I | the reference's replay check |
+  | A module wins a tie with IRL | `intc.S`'s own check |
+  | IPRA's reserved bits become writable | the trace comparison |
+
+- **The split.**
+  - `hit_sh2.sv` becomes `hit_sh2_core.sv` (git mv, so the history stays).
+  - A new `hit_sh2.sv` holds the core and the modules.
+  - The bench and the monitor follow the new hierarchy (`u_cpu.u_core`).
+- **`hit_sh2_intc.sv`** holds these registers, with the writable bits `sh2_ref.py`
+  already uses:
+  - ICR: NMIL reads the pin; NMIE and VECMD are writable;
+  - IPRA and IPRB;
+  - VCRA-VCRD;
+  - VCRWDT;
+  - VCRDMA0 and VCRDMA1, until the DMAC owns them (step 4).
+
+  It also does the arbitration above.
+- **`hit_sh2_divu.sv`.**
+  - **Registers:** DVSR, DVDNT, DVCR, VCRDIV, DVDNTH and DVDNTL.
+  - **Starting:** a write to DVDNT starts a 32 ÷ 32 division. It also writes DVDNTL and
+    sign-extends into DVDNTH. A write to DVDNTL starts a 64 ÷ 32 division.
+  - **Results:** the division is signed. The quotient truncates toward zero. The
+    remainder takes the dividend's sign and goes to DVDNTH, and the quotient goes to
+    DVDNTL. DVDNT and DVDNTL are one register.
+  - **Overflow:** a zero divisor, or a quotient outside 32 bits signed, sets DVCR.OVF.
+    - With OVFIE = 1, it requests OVFI.
+    - With OVFIE = 0, DVDNTL takes H'7FFFFFFF or H'80000000 by the quotient's sign.
+  - **The interrupt request** is OVF and OVFIE.
+  - **Busy time:** one bit per clock, busy for 39 clocks (HM 10.3). A DIVU access while
+    it is busy waits for the end (HM 10.4.1).
+  - **Not done (Gate 13):** the 6-clock end of an overflow, and the extra clock for a
+    read right after a write.
+- **`sh2_ref.py`:**
+  - the DIVU registers and the division itself;
+  - the `divu` request comes from DVCR;
+  - replay checks a modelled source's interrupts.
+- **Programs:**
+  - `intc.S`: every INTC register, its writable bits and its access sizes; a DIVU
+    overflow interrupt at each IPRA level against SR.I; a tie between levels.
+  - `divu.S`: 32 ÷ 32 and 64 ÷ 32 with every sign combination; a remainder; overflow
+    by a zero divisor, by H'80000000 ÷ -1 and by a 64-bit quotient, each with OVFIE 0
+    and 1; OVF staying set until written 0; a read during the division, which must
+    wait.
+
+### Step 2: FRT, WDT, BSC, SBYCR, UBC and SCI stubs, V records
+
+- **FRT:**
+  - FRC counts at φ/8, φ/32 or φ/128, or not at all for the external clock: FTCI isn't
+    on a Saturn pin.
+  - OCRA and OCRB share an address, picked by TOCR.OCRS. A compare match A can clear
+    FRC (CCLRA).
+  - Input capture comes on `i_fti`, the edge TCR.IEDG selects. ICR is the 16-bit
+    capture register, read high byte first through the TEMP latch (HM 11.3).
+  - OVF, OCFA, OCFB and ICF have their TIER enables. A flag clears when software reads
+    it as 1, then writes 0.
+  - The Saturn uses FRT input capture for MINIT/SINIT (Gate 3).
+- **WDT** in interval mode:
+  - the WTCSR, WTCNT and RSTCSR write protocol (word writes with H'A5 and H'5A keys);
+  - the eight clock divisors;
+  - ITI from OVF.
+
+  Watchdog mode's reset is decoded, but only a power-on reset of the core: the Saturn
+  doesn't use it.
+- **BSC:**
+  - BCR1, BCR2, WCR, MCR, RTCSR, RTCNT and RTCOR;
+  - writes need H'A55A in the upper 16 bits (HM 7.1.4);
+  - RTCNT counts with RTCSR's clock, and compare match sets CMF and requests CMI.
+
+  The registers don't change the external bus: the Saturn's bus timing is the
+  system's.
+- **SBYCR** is a plain register.
+- **UBC and SCI:** registers with their reset values and no function. SCI's TDRE and
+  TEND read 1, so a polling program never hangs.
+- **V records** for the volatile registers: FRC, ICR, FTCSR, WTCNT, WTCSR, RSTCSR,
+  RTCNT and RTCSR.
+- **Programs:** `frt.S`, `wdt.S` and `bsc.S`. The bench's `+FTI_AT` raises the input
+  capture pin.
+
+### Step 3: the cache
+
+`hit_sh2_cache.sv`:
+
+- **Geometry:** 64 entries of four ways. Each entry has a 19-bit tag and a valid bit
+  per way, and the six-bit pseudo-LRU of HM table 8.3 and 8.4.
+- **Data:** 4 KB in one block RAM (or LUT RAM, whichever the fit prefers).
+- **CCR:** W1-W0, CP, TW, OD, ID and CE. CE clears on reset.
+- **Reads and fills:**
+  - A read of the cache area (A31-A29 = 000) with CE = 1 looks up the tag. A hit
+    answers in the clock of the request, so the core sees Gate 1's one-clock memory.
+  - A miss reads four longwords with `o_bus_burst`. It starts with the longword after
+    the one wanted and wraps, so the wanted one comes last (HM 8.4.1, figure 8.4).
+  - The line is replaced as the LRU picks, unless OD or ID forbids it for that kind of
+    access.
+- **Writes** go through to memory every time. They update the data on a hit only.
+- **Other areas:**
+  - Cache-through (001) and I/O (111) bypass the cache.
+  - The associative purge area (010) clears the matching line.
+  - The address array (011) reads and writes a tag, the LRU and the valid bit of the
+    way CCR.W picks.
+  - The data array (110) is 4 KB of RAM, or the 2 KB of ways 0 and 1 with TW = 1.
+- **TAS.B** reads past the cache and writes through it (HM 8.4.4).
+- **TW = 1** replaces only ways 2 and 3.
+- **CP** clears every valid bit and the LRU.
+- **`sh2_ref.py`** models the arrays, the LRU and the areas, with fetches in program
+  order. The RTL fetches ahead of the reference's order, so the LRU of a set shared by
+  code and data could differ. The programs keep code and the data they test in
+  different sets, and the note will say so if replay is ever needed instead.
+- **Programs:** `cache.S` covers:
+  - fills, hits and LRU order;
+  - cache-through;
+  - purges, by line and by CP;
+  - the address and data arrays, and the 2 KB RAM;
+  - OD and ID;
+  - TAS.B;
+  - stale data after memory changes behind the cache, made through the cache-through
+    alias.
+
+  The constrained-random programs also run with the cache on.
+
+### Step 4: the DMAC
+
+`hit_sh2_dmac.sv`:
+
+- **Registers:** SAR, DAR, TCR, CHCR, VCRDMA and DRCR for each channel, and DMAOR.
+- **Transfers:**
+  - auto request (the Saturn's use) and DREQ;
+  - cycle-steal and burst;
+  - dual address;
+  - byte, word, longword and 16-byte units;
+  - the source and destination address modes.
+- **Ending and errors:**
+  - TE at the end, with its interrupt;
+  - DMAOR's DME, priority mode, AE (address error) and NMIF (an NMI stops DMA).
+- **Bus access.** It masters the external bus through an arbiter with the cache. It can
+  also reach the peripheral bus (DIVU, FRT, SCI), but never the cache.
+- **Checking:**
+  - The monitor writes DMA stores as their own trace stream (`D`).
+  - The reference performs a channel's whole transfer when it starts.
+  - Programs wait for TE (a volatile read, replayed) before they read the destination.
+- **Programs:** `dmac.S`, and Yaul's own startup, which clears VDP1 memory with the
+  DMAC, run as far as the bench's memory allows.
+
+### Step 5: fit checkpoint 1 and the clocking decision
+
+- **The fit:** two `hit_sh2`, with caches and modules, out of context on the XC7Z020.
+  It is recorded in `SS_GATES.md`'s fit budget as checkpoint 1.
+- **The clock:** decide how the cores are clocked in the system. The Gate 1 core alone
+  makes 53.0 MHz, limited by MAC.
+
+## Decisions marked VERIFY
+
+As in `sh2_ref.py`, these are choices that only the real chip can settle. Both models
+make the same choice:
+
+- **D. The DIVU after an overflow.** HM table 10.2 says DVDNTH, and DVDNTL with
+  OVFIE = 1, "hold the results of operations until overflow generation is detected",
+  which isn't specified. Here they hold the dividend as written:
+  - DVDNTH holds the high word, or the sign extension after a DVDNT write;
+  - DVDNTL holds the low word.
+
+  With OVFIE = 0, DVDNTL takes the maximum or minimum, as the HM says.
+- **E. DVDNT and DVDNTL are one register.** HM 10.2.2 says a DVDNT write sets DVDNTL
+  too, and that the 32 ÷ 32 quotient goes to DVDNT. Here a read of either gives the
+  last quotient.
+- **F. A zero divisor's overflow sign** follows the dividend's sign, so a positive
+  dividend gives the maximum.

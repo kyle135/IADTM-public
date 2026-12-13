@@ -74,8 +74,8 @@ What the model follows:
     after LDS/LDS.L to MACH.
   * Memory: areas 0 (0x0xxxxxxx, cached) and 1 (0x2xxxxxxx, cache-through) both reach
     the external bus at A26-A0, as on the SH7604. There is no cache. Of the on-chip
-    module area (H'FFFFFE00-H'FFFFFFFF), only the INTC's registers are modeled
-    (below). The other areas (associative purge, address and data arrays) and the
+    module area (H'FFFFFE00-H'FFFFFFFF), the INTC's and the DIVU's registers are
+    modeled (below). The other areas (associative purge, address and data arrays) and the
     other on-chip modules arrive with Gate 2; an access to one stops the run with an
     error, as does one outside the regions given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
     modules are not part of the core.
@@ -144,6 +144,12 @@ it, the run ends there.
 On-chip registers: the INTC's ICR (H'FFFFFEE0), IPRA (EE2), VCRWDT (EE4), IPRB
 (H'FFFFFE60), VCRA-VCRD (E62-E68), all 16-bit with 8- and 16-bit access; VCRDIV
 (H'FFFFFF0C, 16- and 32-bit access) and VCRDMA0/1 (H'FFFFFFA0/A8, 32-bit access).
+The DIVU's (HM section 10): DVSR (H'FFFFFF00), DVDNT (FF04), DVCR (FF08, 16- and 32-bit
+access), DVDNTH (FF10) and DVDNTL (FF14), the others 32-bit only. A write to DVDNT
+(32/32: it also sets DVDNTL and sign-extends into DVDNTH) or DVDNTL (64/32) divides at
+once; see SH2.divide and VERIFY D-F. DVCR.OVF with OVFIE requests the divu interrupt,
+which the model computes itself (MODELLED_SOURCES), so replay checks the RTL's divu
+interrupts against it with no schedule.
 Table 4.6 makes some on-chip accesses address errors, handled as a misaligned access
 is: a longword in H'FFFFFE00-FFFFFEFF, a byte in H'FFFFFF00-FFFFFFFF, and TAS.B
 anywhere on chip. Reserved bits read 0 and ignore writes; ICR.NMIL reads the NMI pin
@@ -168,6 +174,13 @@ code; only the real chip can settle these:
      follows the text. SM 6.1.31 repeats both unchanged.
   C. What a faulting data access reads and writes (undefined in HM 4.3.2): the model's
      choice is stated above.
+  D. The DIVU after an overflow: HM table 10.2 says DVDNTH, and DVDNTL with OVFIE = 1,
+     hold "the results of operations until overflow generation is detected", which it
+     does not give. The model keeps the dividend as written.
+  E. DVDNT and DVDNTL are one register: HM 10.2.2 sets DVDNTL on a DVDNT write and
+     puts the 32/32 quotient in DVDNT.
+  F. A zero divisor's overflow takes the dividend's sign: a positive dividend gives
+     H'7FFFFFFF with OVFIE = 0.
 """
 
 import argparse
@@ -198,6 +211,22 @@ INTC_REGS = {
     "vcrdma1": (0xFFFFFFA8, 4, (4,), 0x000000FF),
 }
 ICR_NMIL, ICR_NMIE, ICR_VECMD = 0x8000, 0x0100, 0x0001
+
+# DIVU registers (HM table 10.1), kept with the INTC's; VCRDIV is in INTC_REGS. DVDNT
+# and DVDNTL are one register (VERIFY E): DVDNT reads and writes "dvdntl".
+DIVU_REGS = {
+    "dvsr":    (0xFFFFFF00, 4, (4,), M32),
+    "dvdnt":   (0xFFFFFF04, 4, (4,), M32),
+    "dvcr":    (0xFFFFFF08, 4, (2, 4), 0x00000003),
+    "dvdnth":  (0xFFFFFF10, 4, (4,), M32),
+    "dvdntl":  (0xFFFFFF14, 4, (4,), M32),
+}
+DVCR_OVF, DVCR_OVFIE = 0x1, 0x2
+ONCHIP_REGS = {**INTC_REGS, **DIVU_REGS}
+
+# Module interrupt sources whose requests the model computes from its own state; replay
+# checks their interrupts against it, schedule or not
+MODELLED_SOURCES = {"divu"}
 
 # On-chip module interrupt sources in default priority order (HM table 5.4):
 # name -> (IPR register, level field shift, vector register, shift, vector mask)
@@ -1076,7 +1105,7 @@ class SH2:
         self.nmi_pending = False
         self.module_schedule = {}        # step -> [(source, 0|1), ...]
         self.module_req = set()          # module sources requesting now
-        self.intc = {name: 0 for name in INTC_REGS}
+        self.intc = {name: 0 for name in ONCHIP_REGS}
         self.intc["icr"] = ICR_NMIL
         self._pins_done = -1             # schedule applied through this step
         self.replay_interrupts = False
@@ -1125,27 +1154,67 @@ class SH2:
 
     def _intc_reg(self, addr, size):
         """(name, byte offset into the register) for an on-chip access, or an error."""
-        for name, (base, width, sizes, _) in INTC_REGS.items():
+        for name, (base, width, sizes, _) in ONCHIP_REGS.items():
             if base <= addr < base + width:
                 if size not in sizes or addr + size > base + width:
                     raise ModelError(f"{size}-byte access to {name.upper()} at {addr:08x}: "
                                      f"not an access size the SH7604 allows")
                 return name, addr - base
-        raise ModelError(f"on-chip register {addr:08x}: only the INTC is modeled before "
-                         f"Gate 2")
+        raise ModelError(f"on-chip register {addr:08x}: not modeled (Gate 2 models the INTC "
+                         f"and the DIVU so far)")
 
     def _intc_read(self, addr, size):
         name, off = self._intc_reg(addr, size)
-        width = INTC_REGS[name][1]
+        width = ONCHIP_REGS[name][1]
+        if name == "dvdnt":
+            name = "dvdntl"
         shift = 8 * (width - size - off)
         return (self.intc[name] >> shift) & ((1 << (8 * size)) - 1)
 
     def _intc_write(self, addr, size, value):
         name, off = self._intc_reg(addr, size)
-        width, writable = INTC_REGS[name][1], INTC_REGS[name][3]
+        width, writable = ONCHIP_REGS[name][1], ONCHIP_REGS[name][3]
         shift = 8 * (width - size - off)
         lanes = (((1 << (8 * size)) - 1) << shift) & writable
+        if name == "dvdnt":                   # 32/32: the dividend sign-extended, start
+            value &= M32
+            self.intc["dvdntl"] = value
+            self.intc["dvdnth"] = M32 if value >> 31 else 0
+            self.divide()
+            return
         self.intc[name] = (self.intc[name] & ~lanes) | ((value << shift) & lanes)
+        if name == "dvdntl":                  # 64/32: start
+            self.divide()
+
+    def divide(self):
+        """The DIVU's signed division of DVDNTH:DVDNTL by DVSR (HM 10.3): the quotient,
+        truncated toward 0, to DVDNTL, the remainder (the dividend's sign) to DVDNTH. A
+        zero divisor or a quotient outside signed 32 bits sets DVCR.OVF; the dividend
+        stays (VERIFY D), but with OVFIE = 0 DVDNTL takes H'7FFFFFFF or H'80000000 by
+        the quotient's sign, the dividend's for a zero divisor (VERIFY F). The DIVU
+        takes 39 clocks; that is the RTL's concern (accesses wait), not the model's."""
+        r = self.intc
+        n = sx((r["dvdnth"] << 32) | r["dvdntl"], 64)
+        d = sx(r["dvsr"], 32)
+        if d:
+            q = abs(n) // abs(d)
+            q = -q if (n < 0) != (d < 0) else q
+            rem = n - q * d
+        if d == 0 or not -0x80000000 <= q <= 0x7FFFFFFF:
+            r["dvcr"] |= DVCR_OVF
+            if not r["dvcr"] & DVCR_OVFIE:
+                neg = (n < 0) != (d < 0)
+                r["dvdntl"] = 0x80000000 if neg else 0x7FFFFFFF
+            return
+        r["dvdntl"] = q & M32
+        r["dvdnth"] = rem & M32
+
+    def modelled_requests(self):
+        """The module requests the model computes: DIVU OVFI = DVCR.OVF and OVFIE."""
+        req = set()
+        if self.intc["dvcr"] & DVCR_OVF and self.intc["dvcr"] & DVCR_OVFIE:
+            req.add("divu")
+        return req
 
     @staticmethod
     def access_fault(addr, size, tas=False):
@@ -1199,7 +1268,7 @@ class SH2:
         self.r[15] = self.mem.read(self.phys(base + 4), 4)
         self.sr = 0xF0
         self.vbr = 0
-        self.intc = {name: 0 for name in INTC_REGS}
+        self.intc = {name: 0 for name in ONCHIP_REGS}
         self.intc["icr"] = ICR_NMIL if self.nmi_pin else 0
 
     def exception(self, vector, saved_pc, tag=None):
@@ -1246,7 +1315,7 @@ class SH2:
             return bool(self.nmi_schedule or self.nmi_pin_schedule.keys() - {0})
         if source == "irl":
             return bool(self.irl_schedule)
-        return bool(self.module_schedule)
+        return source in MODELLED_SOURCES or bool(self.module_schedule)
 
     def _pins(self, upto=None):
         """Apply the request schedule up to this boundary (or through step upto): a
@@ -1327,8 +1396,9 @@ class SH2:
         level, vector = self.irl
         if level:
             best = (self.irl_vector(level, vector), "irl", level)
+        requesting = self.module_req | self.modelled_requests()
         for source in MODULE_SOURCES:                    # default priority order
-            if source in self.module_req:
+            if source in requesting:
                 lvl = self.module_level(source)
                 if lvl and (best is None or lvl > best[2]):
                     best = (self.module_vector(source), source, lvl)

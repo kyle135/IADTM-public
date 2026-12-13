@@ -12,20 +12,29 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 in progress (2026-12-12): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts; no cache |
-| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 257 of 257 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 257 of 257 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` |
+| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller and the division unit are in; the cache, FRT, WDT, DMAC and BSC registers are not |
+| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 262 of 262 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 260 of 260 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S` and `divu.S` are left out: on-chip access times are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
 | **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
-| **Next** | Gate 2: the cache and the on-chip modules |
+| **Next** | Gate 2 step 2: FRT, WDT, BSC registers, UBC and SCI stubs |
+
+## Files
+
+| File | Module |
+| --- | --- |
+| `hdl/hit_sh2.sv` | `hit_sh2`, the SH7604: the core and the on-chip modules, on a peripheral bus |
+| `hdl/hit_sh2_core.sv` | `hit_sh2_core`, the CPU: the instruction set, the pipeline, exceptions and interrupts |
+| `hdl/hit_sh2_intc.sv` | `hit_sh2_intc`, the interrupt controller's registers and on-chip arbitration |
+| `hdl/hit_sh2_divu.sv` | `hit_sh2_divu`, the division unit |
 
 ## Parameters
 
 | Parameter | Meaning |
 | --- | --- |
-| `MASTER` | Reset as master (the MD5 pin). Not used yet |
+| `MASTER` | Reset as master (the MD5 pin). Not used yet (`hit_sh2` only) |
 | `SH1` | 1: the SH-1 instruction set. DMULS.L, DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF raise the illegal instruction exception (slot illegal in a delay slot), and MACH keeps 10 bits as the SH-1's does. For a low-level CD block later (Saturn decision D2) |
 
-## How the Gate 1 core works
+## How the core works
 
 **The pipeline.** The core runs the SH-2's five stages, IF, ID, EX, MA and WB, and
 advances them together one *slot* at a time, as the Programming Manual's section 7
@@ -94,10 +103,27 @@ between a branch and its slot, and never right after LDC, LDS, STC or STS (or th
 - `o_iack_lvl` gives the level being acknowledged.
 - SLEEP waits for an interrupt.
 
-**On-chip registers** (H'FFFFFE00 and up) answer inside the CPU, with no bus cycle.
-Gate 1 has only ICR (H'FFFFFEE0: NMIL reads the NMI pin, plus NMIE and VECMD). The
-rest of the interrupt controller and the other modules read 0 and ignore writes until
-Gate 2.
+**On-chip registers** (H'FFFFFE00 and up) answer inside the CPU, with no external
+bus cycle. The core's MA stage sends them out on a peripheral port with the external
+bus's lanes and handshake; each module decodes its own addresses, and one may hold
+ready low (the DIVU while it divides). Address errors (HM table 4.6) never reach it.
+So far:
+
+- **INTC** (`hit_sh2_intc`): ICR (NMIL reads the NMI pin; NMIE, VECMD), IPRA, IPRB,
+  VCRA-VCRD, VCRWDT, and VCRDMA0/1 until the DMAC arrives; reserved bits read 0. It
+  picks the requesting module with the highest IPRA/IPRB level (level 0 masks it),
+  ties in HM table 5.4's order, and hands it to the core: NMI wins, then IRL or the
+  module by level, IRL winning a tie. A module's vector is its VCR field; it never
+  makes an external vector fetch. The trace's X record names the source as
+  `sh2_ref.py` does (`divu`, `frt-ovi`, ...).
+- **DIVU** (`hit_sh2_divu`): 32/32 by a DVDNT write, 64/32 by a DVDNTL write; signed,
+  the quotient truncated toward 0 and the remainder with the dividend's sign; overflow
+  (a zero divisor, or a quotient outside 32 bits) sets OVF, saturates DVDNTL when
+  OVFIE = 0, and with OVFIE requests OVFI. One quotient bit per clock, 39 clocks per
+  division; an access waits for the end (HM 10.4.1). The choices the manual leaves
+  open are [the Gate 2 note's VERIFY D-F](doc/HIT_SH2_GATE2.md#decisions-marked-verify).
+
+The other modules' registers read 0 and ignore writes until their Gate 2 step.
 
 **Multiplier.** One signed 33 × 33 multiplier serves MUL.L, MULS.W, MULU.W, DMULS.L,
 DMULU.L and both MAC forms; its operands are sign- or zero-extended to suit each one.
@@ -118,9 +144,12 @@ Rm), so a trace from the RTL lines up with the reference's.
 
 ### Not yet
 
-- **Gate 2:** the cache (`o_bus_burst` stays 0), the cache areas (purge, address and
-  data arrays), the other on-chip modules and their interrupts.
-- `MASTER`, and `i_fti` (FRT input capture, Gate 2).
+- **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): the cache (`o_bus_burst` stays 0) and its
+  areas (purge, address and data arrays); the FRT (and `i_fti`), WDT, DMAC and BSC
+  registers; the UBC and SCI stubs.
+- **Gate 13:** on-chip module access times (the HM's peripheral bus cycles), the
+  DIVU's 6-clock overflow end and its extra clock for a read right after a write.
+- `MASTER`.
 
 ## Verification
 
@@ -141,7 +170,9 @@ EX ends, and the runner compares the states between them with
 `ss/sw/tools/sh2_timing.py`. That is a slot-level model of the manual's pipeline,
 itself checked (`sh2_timing.py selftest`) against table B.1 and the manual's worked
 figures. A program passes model options in a `/* timing-args: ... */` comment line
-(`interrupts.S`: `--ext-vector`, the external vector fetch).
+(`interrupts.S`: `--ext-vector`, the external vector fetch). A program whose timing the
+model does not cover says `/* timing: skip <reason> */` and is left out (`intc.S` and
+`divu.S`: the DIVU's waits).
 
 | Programs | What they cover |
 | --- | --- |
@@ -152,6 +183,8 @@ figures. A program passes model options in a `/* timing-args: ... */` comment li
 | `sleep_wake.S` | SLEEP waits for IRL 9, which the bench gives while the CPU sleeps; the handler returns after the SLEEP |
 | `manual_reset.S` | NMI low from reset (`+NMI_LOW`): PC and SP from vectors 2 and 3, SR.I 15, VBR 0, ICR.NMIL 0, no NMI |
 | `onchip_access.S` | HM table 4.6: longword accesses in FE00-FEFF, byte accesses in FF00-FFFF and TAS.B on chip raise vector 9 after the instruction, also in a delay slot; the legal sizes do not |
+| `intc.S` | Every INTC register: writable bits by 16-bit access, distinct values in all at once, byte access, VCRDMA0/1; IRL 10 and the DIVU at level 10 at once: IRL (auto vector) first, then the DIVU |
+| `divu.S` | The DIVU: 32/32 and 64/32 in every sign combination, read before the division ends; overflow by H'80000000 / -1, zero divisors and 64-bit quotients, and the -2^31 edges, with OVFIE 0 and 1; OVF sticking; 16-bit access to DVCR and VCRDIV; OVFI masked at SR.I 15 and 10, taken at 9 |
 | `sh1_illegal.S` (SH1 = 1) | The nine SH-2-only instructions trap; one in a slot is slot illegal; MULS.W and MAC.W still work |
 | 200 random (SH-2) and 50 random (SH-1) | `sh2_random.py`: 2,000 instructions each from every non-branch instruction, every addressing mode, and forward BT, BF, BT/S, BF/S, BRA and BSR with random slot instructions |
 
