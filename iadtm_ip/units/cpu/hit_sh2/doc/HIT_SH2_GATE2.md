@@ -177,6 +177,37 @@ module's registers and behaviour as the module arrives.
 
 ### Step 2: FRT, WDT, BSC, SBYCR, UBC and SCI stubs, V records
 
+**Done (2026-12-13).**
+- **New modules:** `hit_sh2_frt`, `hit_sh2_wdt`, `hit_sh2_bsc` and `hit_sh2_stubs`
+  (SBYCR, the SCI and the UBC).
+- **V records.** The monitor writes one for every on-chip read.
+  - `sh2_ref.py` models every register that doesn't depend on time.
+  - For the registers that do (`VOLATILE`), it replays the RTL's value.
+  - `compare` checks the V stream.
+- **Regression:** `make sh2_trace` passes 266 of 266 with `frt.S`, `wdt.S`, `bsc.S`
+  and `stubs.S`. `make sh2_timing` passes 264 of 264, these four included, since FRT,
+  WDT and BSC accesses never wait; `intc.S` and `divu.S` are skipped. `make sh2_yaul`,
+  `make top_lint` and Verilator `-Wall` on the unit are clean.
+- **Deliberate bugs**, each in a scratch copy of the RTL:
+
+  | Bug | Caught by |
+  | --- | --- |
+  | FRC's high-byte read doesn't load TEMP | `frt.S`'s own check |
+  | CCLRA is ignored | `frt.S`'s own check |
+  | ICR captures FRC + 1 | `frt.S`'s own check |
+  | The WDT takes any key as WTCNT's | `wdt.S`'s own check |
+  | The WDT clears OVF without the read as 1 | `wdt.S`'s own check |
+  | The BSC writes without the H'A55A key | the reference's V check |
+  | The FRT's OCI and OVI are swapped at the INTC | the reference's replay check |
+
+  The time-dependent registers are replayed, so their behaviour rests on the
+  programs' own known-answer checks. The trace comparison catches the rest.
+
+**As built,** differing from the plan below:
+- The watchdog's internal reset (RSTE) isn't modelled; RSTE and RSTS are only bits.
+- The bench's input capture pin is driven by `+FTI_FALL_AT` and `+FTI_RISE_AT`.
+- The stubs have their own program, `stubs.S`.
+
 - **FRT:**
   - FRC counts at φ/8, φ/32 or φ/128, or not at all for the external clock: FTCI isn't
     on a Saturn pin.
@@ -297,3 +328,10 @@ make the same choice:
   last quotient.
 - **F. A zero divisor's overflow sign** follows the dividend's sign, so a positive
   dividend gives the maximum.
+- **G. SBYCR's reset value.** HM table 14.2 gives H'60, but the bit diagram in HM
+  14.2.1 gives H'00, with bit 5 reserved and reading 0. Here it is H'00, with bit 5
+  reading 0.
+- **H. The refresh counter's clear.** HM 7.2.6 says RTCNT is cleared when it matches
+  RTCOR. Here the count that would reach RTCOR sets CMF and gives 0 instead, so
+  RTCNT runs from 0 to RTCOR - 1. Similarly, with CCLRA the FRT counts from 0 to
+  OCRA: OCFA sets as FRC reaches OCRA, and the next count is 0.

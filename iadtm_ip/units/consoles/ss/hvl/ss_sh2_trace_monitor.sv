@@ -7,7 +7,7 @@
 //  Module:      ss_sh2_trace_monitor
 //  Description:
 //      Writes hit_sh2's event trace in the format sw/tools/sh2_ref.py writes and
-//      compares (I, R, S and X records; see that file's header). Connected by the bench
+//      compares (I, R, S, X and V records; see that file's header). Connected by the bench
 //      to the core's trace ports, each of which is an event in the clock it is high.
 //
 //      Register writes come from two pipeline stages. Within one clock the monitor
@@ -20,11 +20,12 @@
 //      i_m_lh the MA stage's MACL is printed before its MACH (the SH-1's MAC.W with
 //      S = 1, which sets MACH bit 0 after writing MACL).
 //
-//      I, S and X records are separate streams in the comparison, so their order
-//      against the R records within a clock does not matter.
+//      I, S, X and V records are separate streams in the comparison, so their order
+//      against the R records within a clock does not matter. A V record is an on-chip
+//      register read: address, size in bytes, the value read (zero-extended).
 //
 //      Plusargs: +TRACE=<file> (default sh2_rtl.trace)
-//  Date:        2026-12-12
+//  Date:        2026-12-13
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -69,7 +70,12 @@ module ss_sh2_trace_monitor (
     input  wire          i_xnmi,
     input  wire  [3:0]   i_xlvl,
     input  wire          i_xmod,                // an on-chip module's interrupt
-    input  wire  [3:0]   i_xsrc                 // ... which (hit_sh2_intc's numbering)
+    input  wire  [3:0]   i_xsrc,                // ... which (hit_sh2_intc's numbering)
+    // V: an on-chip register read (sh2_ref.py replays the time-dependent ones)
+    input  wire          i_v,
+    input  wire  [31:0]  i_v_adr,
+    input  wire  [1:0]   i_v_sz,                // 0 byte, 1 word, 2 longword
+    input  wire  [31:0]  i_v_val
 );
     int    fd;
     string path;
@@ -131,6 +137,8 @@ module ss_sh2_trace_monitor (
             if (i_s)
                 $fdisplay(fd, "S %08x %x %08x %08x", {5'b0, i_bus_adr[26:2], 2'b00},
                           i_bus_be, lanes(i_bus_be, i_bus_wdat), i_s_pc);
+            if (i_v)
+                $fdisplay(fd, "V %08x %0d %08x", i_v_adr, 1 << i_v_sz, i_v_val);
             if (i_x) begin
                 if (i_xnmi)      $fdisplay(fd, "X %0d %08x %08x nmi", i_xvec, i_xpc, i_sr);
                 else if (i_xmod) $fdisplay(fd, "X %0d %08x %08x %s", i_xvec, i_xpc, i_sr,

@@ -8,9 +8,11 @@
 //  Description:
 //      Hitachi SH-2 (SH7604): the CPU core (hit_sh2_core) and its on-chip modules,
 //      built up at Saturn Gate 2 (units/cpu/hit_sh2/doc/HIT_SH2_GATE2.md). So far: the
-//      interrupt controller (hit_sh2_intc) and the division unit (hit_sh2_divu). The
-//      cache, FRT, WDT, DMAC, BSC registers and the UBC and SCI stubs follow; until
-//      then their registers read 0 and ignore writes.
+//      interrupt controller (hit_sh2_intc), the division unit (hit_sh2_divu), the
+//      free-running timer (hit_sh2_frt), the watchdog timer (hit_sh2_wdt), the bus
+//      state controller's registers (hit_sh2_bsc), and SBYCR with the UBC and SCI
+//      stubs (hit_sh2_stubs). The cache (CCR) and the DMAC follow; until then their
+//      registers read 0 and ignore writes.
 //
 //      The core's on-chip register accesses (H'FFFFFE00-FFFFFFFF) come out on its
 //      peripheral port; every module decodes its own addresses, drives 0 on the read
@@ -74,10 +76,10 @@ module hit_sh2
     logic [8:0]   pb_adr;
     logic [3:0]   pb_be;
     logic [31:0]  pb_wdat, pb_rdat;
-    logic [31:0]  intc_rdat, divu_rdat;
+    logic [31:0]  intc_rdat, divu_rdat, frt_rdat, wdt_rdat, bsc_rdat, stub_rdat;
     logic         divu_ready;
 
-    assign pb_rdat  = intc_rdat | divu_rdat;
+    assign pb_rdat  = intc_rdat | divu_rdat | frt_rdat | wdt_rdat | bsc_rdat | stub_rdat;
     assign pb_ready = divu_ready;
 
     // Interrupts
@@ -85,9 +87,10 @@ module hit_sh2
     logic [3:0]   mlvl, msrc;
     logic [7:0]   mvec;
     logic [11:0]  mod_req;
-    logic         divu_req;
+    logic         divu_req, frt_ici, frt_oci, frt_ovi, wdt_iti, bsc_cmi;
     logic [6:0]   divu_vec;
-    assign mod_req = {11'h0, divu_req};
+    // by hit_sh2_intc's source number (SCI ERI, RXI, TXI, TEI: the stub never requests)
+    assign mod_req = {frt_ovi, frt_oci, frt_ici, 4'h0, bsc_cmi, wdt_iti, 2'b00, divu_req};
 
     //-----------------------------------------------------------------------------------
     // CPU core
@@ -171,6 +174,63 @@ module hit_sh2
         .o_vec          ( divu_vec      )
     );
 
-    wire unused = &{1'b0, MASTER, i_fti};
+    //-----------------------------------------------------------------------------------
+    // Free-running timer, watchdog timer, bus state controller, stubs
+    //-----------------------------------------------------------------------------------
+    hit_sh2_frt u_frt (
+        .i_clk          ( i_clk         ),
+        .i_ce           ( i_ce          ),
+        .i_rst_n        ( i_rst_n       ),
+        .i_pb_req       ( pb_req        ),
+        .i_pb_adr       ( pb_adr        ),
+        .i_pb_we        ( pb_we         ),
+        .i_pb_be        ( pb_be         ),
+        .i_pb_wdat      ( pb_wdat       ),
+        .o_pb_rdat      ( frt_rdat      ),
+        .i_fti          ( i_fti         ),
+        .o_ici          ( frt_ici       ),
+        .o_oci          ( frt_oci       ),
+        .o_ovi          ( frt_ovi       )
+    );
+
+    hit_sh2_wdt u_wdt (
+        .i_clk          ( i_clk         ),
+        .i_ce           ( i_ce          ),
+        .i_rst_n        ( i_rst_n       ),
+        .i_pb_req       ( pb_req        ),
+        .i_pb_adr       ( pb_adr        ),
+        .i_pb_we        ( pb_we         ),
+        .i_pb_be        ( pb_be         ),
+        .i_pb_wdat      ( pb_wdat       ),
+        .o_pb_rdat      ( wdt_rdat      ),
+        .o_iti          ( wdt_iti       )
+    );
+
+    hit_sh2_bsc #(
+        .MASTER         ( MASTER        )
+    ) u_bsc (
+        .i_clk          ( i_clk         ),
+        .i_ce           ( i_ce          ),
+        .i_rst_n        ( i_rst_n       ),
+        .i_pb_req       ( pb_req        ),
+        .i_pb_adr       ( pb_adr        ),
+        .i_pb_we        ( pb_we         ),
+        .i_pb_be        ( pb_be         ),
+        .i_pb_wdat      ( pb_wdat       ),
+        .o_pb_rdat      ( bsc_rdat      ),
+        .o_cmi          ( bsc_cmi       )
+    );
+
+    hit_sh2_stubs u_stubs (
+        .i_clk          ( i_clk         ),
+        .i_ce           ( i_ce          ),
+        .i_rst_n        ( i_rst_n       ),
+        .i_pb_req       ( pb_req        ),
+        .i_pb_adr       ( pb_adr        ),
+        .i_pb_we        ( pb_we         ),
+        .i_pb_be        ( pb_be         ),
+        .i_pb_wdat      ( pb_wdat       ),
+        .o_pb_rdat      ( stub_rdat     )
+    );
 endmodule
 `default_nettype wire

@@ -20,6 +20,9 @@
 //      request software acknowledges. +NMI_AT=<n> gives an NMI falling edge there.
 //      An event not yet given when the core sleeps is given then (SLEEP waits for an
 //      interrupt). +NMI_LOW holds the NMI pin low from reset: a manual reset (HM 4.2).
+//      FRT input capture: the FTI pin starts high, falls once +FTI_FALL_AT=<n>
+//      instructions have run and rises again at +FTI_RISE_AT=<n> (either also while
+//      the CPU sleeps).
 //
 //      Timing: +ZERO_WAIT answers every access in the cycle it is requested (ready
 //      and read data combinational), as the cache does on a hit, so each access takes
@@ -57,6 +60,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     int          seed, wait_max, wait_cnt;
     longint      max_cycles, cycles;
     int          irl_at, irl_lvl, irl_vec, nmi_at, idle;
+    int          fti_fall_at, fti_rise_at;
+    logic        fti;
     int          icount, retired;
     bit          zero_wait;
     string       timing_file;
@@ -82,7 +87,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         .i_ivec_ready ( ivec_ready ),
         .i_ivec       ( ivec       ),
         .i_nmi        ( nmi        ),
-        .i_fti        ( 1'b0       ),
+        .i_fti        ( fti        ),
         .o_pc         ( dbg_pc     ),
         .o_retire     ( dbg_retire )
     );
@@ -123,7 +128,11 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         .i_xnmi      ( u_cpu.u_core.r_xnmi  ),
         .i_xlvl      ( u_cpu.u_core.r_xlvl  ),
         .i_xmod      ( u_cpu.u_core.r_xmod  ),
-        .i_xsrc      ( u_cpu.u_core.r_xsrc  )
+        .i_xsrc      ( u_cpu.u_core.r_xsrc  ),
+        .i_v         ( u_cpu.u_core.w_trv   ),
+        .i_v_adr     ( u_cpu.u_core.w_trv_adr ),
+        .i_v_sz      ( u_cpu.u_core.w_trv_sz ),
+        .i_v_val     ( u_cpu.u_core.w_trv_val )
     );
 
     //-----------------------------------------------------------------------------------
@@ -164,6 +173,15 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
             irl    <= 4'(irl_lvl);
             irl_at <= -1;
         end
+        if (fti_fall_at >= 0 && (icount >= fti_fall_at || u_cpu.u_core.w_sleeping)) begin
+            fti         <= 1'b0;
+            fti_fall_at <= -1;
+        end
+        if (fti_fall_at < 0 && fti_rise_at >= 0 &&
+            (icount >= fti_rise_at || u_cpu.u_core.w_sleeping)) begin
+            fti         <= 1'b1;
+            fti_rise_at <= -1;
+        end
         if (nmi_at >= 0 && (icount >= nmi_at || u_cpu.u_core.w_sleeping)) begin
             nmi    <= 1'b0;                                   // falling edge
             nmi_at <= -1;
@@ -197,6 +215,9 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         if (!$value$plusargs("IRL_LVL=%d", irl_lvl)) irl_lvl = 0;
         if (!$value$plusargs("IRL_VEC=%d", irl_vec)) irl_vec = 64;
         if (!$value$plusargs("NMI_AT=%d", nmi_at)) nmi_at = -1;
+        if (!$value$plusargs("FTI_FALL_AT=%d", fti_fall_at)) fti_fall_at = -1;
+        if (!$value$plusargs("FTI_RISE_AT=%d", fti_rise_at)) fti_rise_at = -1;
+        fti = 1'b1;
         zero_wait = $test$plusargs("ZERO_WAIT");
         timing_fd = 0;
         if ($value$plusargs("TIMING=%s", timing_file)) timing_fd = $fopen(timing_file, "w");
@@ -210,7 +231,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         idle = 0;
         for (cycles = 0; cycles < max_cycles; cycles++) begin
             @(posedge clk);
-            idle = (u_cpu.u_core.w_sleeping && irl_at < 0 && nmi_at < 0) ? idle + 1 : 0;
+            idle = (u_cpu.u_core.w_sleeping && irl_at < 0 && nmi_at < 0 && fti_fall_at < 0 &&
+                    fti_rise_at < 0) ? idle + 1 : 0;
             if (idle == 8) break;                   // asleep, nothing left to wake it
         end
         repeat (2) @(posedge clk);

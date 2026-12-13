@@ -24,17 +24,29 @@ work the same way:
                               cache-through addresses), the byte enables (bit 3 =
                               D31-D24: big-endian, so a byte at a multiple of 4 is
                               lane 3), and the data with disabled lanes zeroed
-    X <vec> <pc> <sr> [irl<level>|nmi]
+    X <vec> <pc> <sr> [irl<level>|nmi|<module source>]
                               an exception or interrupt was taken: the vector number
                               (decimal), and the PC and SR pushed on the stack. An
-                              interrupt adds its source: irl1-irl15 (the IRL level) or
-                              nmi; for IRL the vector is the one the system answered
-                              in the external vector fetch
+                              interrupt adds its source: irl1-irl15 (the IRL level),
+                              nmi, or an on-chip module's (MODULE_SOURCES); for IRL the
+                              vector is the one the system answered in the external
+                              vector fetch
+    V <addr> <size> <value>   an on-chip register read (H'FFFFFE00 up, not an address
+                              error): the address, the size in bytes, and the value
+                              read, zero-extended
 
-Numbers are hex except the R register number and the X vector. compare_traces
-compares the four streams (I, R, S, X) separately, as the PS1's does: the RTL may run
-past the reference's SLEEP in the I and R streams (instructions already in its
-pipeline), so the reference must be a prefix of those; S and X must match exactly.
+Numbers are hex except the R register number, the X vector and the V size.
+compare_traces compares the five streams (I, R, S, X, V) separately, as the PS1's does:
+the RTL may run past the reference's SLEEP in the I, R and V streams (instructions
+already in its pipeline), so the reference must be a prefix of those; S and X must
+match exactly.
+
+Replayed reads (Saturn Gate 2): some on-chip registers change with time (VOLATILE: the
+FRT's FTCSR, FRC and ICR, the WDT's registers, the BSC's RTCSR and RTCNT), which an
+instruction-level model cannot know. Given an RTL trace (run --rtl-trace), the model
+takes each on-chip read's V record in order, checks that its address and size are the
+model's own read's, and for a volatile register uses the RTL's value. For every other
+register the V streams are simply compared.
 
 SH1 switch (--sh1, SH2(sh1=True)): the SH-1 instruction set, which is the SH-2's minus
 DMULS.L, DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF. Each raises the general
@@ -74,8 +86,9 @@ What the model follows:
     after LDS/LDS.L to MACH.
   * Memory: areas 0 (0x0xxxxxxx, cached) and 1 (0x2xxxxxxx, cache-through) both reach
     the external bus at A26-A0, as on the SH7604. There is no cache. Of the on-chip
-    module area (H'FFFFFE00-H'FFFFFFFF), the INTC's and the DIVU's registers are
-    modeled (below). The other areas (associative purge, address and data arrays) and the
+    module area (H'FFFFFE00-H'FFFFFFFF), the INTC, the DIVU, the FRT, the WDT, the
+    BSC's registers, SBYCR, and the UBC and SCI stubs are modeled (below, and
+    SH2._module_read); the cache's CCR and the DMAC arrive with Gate 2 steps 3 and 4. The other areas (associative purge, address and data arrays) and the
     other on-chip modules arrive with Gate 2; an access to one stops the run with an
     error, as does one outside the regions given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
     modules are not part of the core.
@@ -223,6 +236,42 @@ DIVU_REGS = {
 }
 DVCR_OVF, DVCR_OVFIE = 0x1, 0x2
 ONCHIP_REGS = {**INTC_REGS, **DIVU_REGS}
+
+# The other on-chip modules (HM sections 6, 7, 11-14); see SH2._module_read/_write.
+# Time-dependent registers, by address: their reads replay the RTL's value
+VOLATILE = ({0xFFFFFE11, 0xFFFFFE12, 0xFFFFFE13, 0xFFFFFE18, 0xFFFFFE19,   # FRT
+             0xFFFFFE80, 0xFFFFFE81, 0xFFFFFE83}                           # WDT
+            | set(range(0xFFFFFFF0, 0xFFFFFFF8)))                          # RTCSR, RTCNT
+# BSC registers (HM table 7.2): name -> (longword address, writable bits, reset)
+BSC_REGS = {
+    "bcr1":  (0xFFFFFFE0, 0x1FF7, 0x03F0),
+    "bcr2":  (0xFFFFFFE4, 0x00FC, 0x00FC),
+    "wcr":   (0xFFFFFFE8, 0xFFFF, 0xAAFF),
+    "mcr":   (0xFFFFFFEC, 0xFEFC, 0x0000),
+    "rtcsr": (0xFFFFFFF0, 0x0078, 0x0000),
+    "rtcnt": (0xFFFFFFF4, 0x00FF, 0x0000),
+    "rtcor": (0xFFFFFFF8, 0x00FF, 0x0000),
+}
+# UBC stub: its 16-bit registers (HM table 6.1); the halfwords after BBRA, BBRB and
+# BRCR read 0
+UBC_CELLS = [0xFFFFFF40, 0xFFFFFF42, 0xFFFFFF44, 0xFFFFFF46, 0xFFFFFF48,
+             0xFFFFFF60, 0xFFFFFF62, 0xFFFFFF64, 0xFFFFFF66, 0xFFFFFF68,
+             0xFFFFFF70, 0xFFFFFF72, 0xFFFFFF74, 0xFFFFFF76, 0xFFFFFF78]
+UBC_EMPTY = [0xFFFFFF4A, 0xFFFFFF6A, 0xFFFFFF7A]
+
+
+def _module_reset():
+    """The FRT, WDT, BSC, SBYCR, SCI and UBC state at reset."""
+    return {
+        "frt": {"tier": 0x01, "cclra": 0, "frc": 0, "ocra": 0xFFFF, "ocrb": 0xFFFF,
+                "tcr": 0x00, "tocr": 0xE0, "icr": 0, "temp": 0},
+        "wdt": {"wtcsr": 0x18, "wtcnt": 0, "rstcsr": 0x1F},
+        "bsc": {name: reset for name, (_, _, reset) in BSC_REGS.items()},
+        "sbycr": 0x00,
+        "sci": {0xFFFFFE00: 0x00, 0xFFFFFE01: 0xFF, 0xFFFFFE02: 0x00, 0xFFFFFE03: 0xFF},
+        "ubc": {a: 0 for a in UBC_CELLS},
+    }
+
 
 # Module interrupt sources whose requests the model computes from its own state; replay
 # checks their interrupts against it, schedule or not
@@ -1107,6 +1156,9 @@ class SH2:
         self.module_req = set()          # module sources requesting now
         self.intc = {name: 0 for name in ONCHIP_REGS}
         self.intc["icr"] = ICR_NMIL
+        self.mod = _module_reset()
+        self.v_replay = None             # the RTL's V records (replay_volatile)
+        self.v_pos = 0
         self._pins_done = -1             # schedule applied through this step
         self.replay_interrupts = False
         self.interrupt_points = {}       # step -> [(vector, source, level), ...]
@@ -1152,6 +1204,156 @@ class SH2:
     def onchip(addr):
         return addr >= 0xFFFFFE00
 
+    @staticmethod
+    def _size_error(addr, size, what):
+        raise ModelError(f"{size}-byte access to {what} at {addr:08x}: not an access "
+                         f"size the SH7604 allows")
+
+    def _module_read(self, addr, size):
+        """A read of the FRT, WDT, BSC, SBYCR, SCI or UBC: the value, or None if the
+        address is none of theirs (HM sections 6, 7.2, 11.2, 12.2, 13.2, 14.2)."""
+        m = self.mod
+        if 0xFFFFFE10 <= addr <= 0xFFFFFE19:                     # FRT: bytes only
+            if size != 1:
+                self._size_error(addr, size, "the FRT")
+            f = m["frt"]
+            ocr = f["ocrb"] if f["tocr"] & 0x10 else f["ocra"]
+            if addr == 0xFFFFFE12:
+                f["temp"] = f["frc"] & 0xFF
+            if addr == 0xFFFFFE18:
+                f["temp"] = f["icr"] & 0xFF
+            return {0x10: f["tier"] | 0x01, 0x11: f["cclra"], 0x12: f["frc"] >> 8,
+                    0x13: f["temp"], 0x14: ocr >> 8, 0x15: ocr & 0xFF, 0x16: f["tcr"],
+                    0x17: f["tocr"] | 0xE0, 0x18: f["icr"] >> 8,
+                    0x19: f["temp"]}[addr & 0xFF]
+        if addr in (0xFFFFFE80, 0xFFFFFE81, 0xFFFFFE83):        # WDT: bytes
+            if size != 1:
+                self._size_error(addr, size, "the WDT (reads are bytes)")
+            w = m["wdt"]
+            return {0x80: w["wtcsr"], 0x81: w["wtcnt"], 0x83: w["rstcsr"]}[addr & 0xFF]
+        if 0xFFFFFFE0 <= addr <= 0xFFFFFFFB:                     # BSC: 32, or 16 at +2
+            name = next(n for n, (a, _, _) in BSC_REGS.items() if a <= addr < a + 4)
+            value = m["bsc"][name] & (0x7FFF if name == "bcr1" else 0xFFFF)  # MASTER 0
+            if size == 4 and addr % 4 == 0:
+                return value
+            if size == 2 and addr % 4 == 2:
+                return value
+            if size == 2 and addr % 4 == 0:
+                return 0
+            self._size_error(addr, size, "the BSC")
+        if addr == 0xFFFFFE91:                                   # SBYCR
+            if size != 1:
+                self._size_error(addr, size, "SBYCR")
+            return m["sbycr"]
+        if 0xFFFFFE00 <= addr <= 0xFFFFFE05:                     # SCI stub: bytes
+            if size != 1:
+                self._size_error(addr, size, "the SCI")
+            return m["sci"].get(addr, 0x84 if addr == 0xFFFFFE04 else 0)
+        if 0xFFFFFF40 <= addr <= 0xFFFFFF7B:                     # UBC stub: 16, 32
+            return self._ubc(addr, size)
+        return None
+
+    def _ubc(self, addr, size, value=None):
+        cells = [addr, addr + 2] if size == 4 else [addr]
+        if size not in (2, 4) or addr % size or any(
+                c not in UBC_CELLS and c not in UBC_EMPTY for c in cells):
+            raise ModelError(f"{size}-byte access to the UBC at {addr:08x}: not a "
+                             f"register, or not an access size the SH7604 allows")
+        ubc = self.mod["ubc"]
+        if value is None:
+            out = 0
+            for c in cells:
+                out = (out << 16) | ubc.get(c, 0)
+            return out
+        for k, c in enumerate(reversed(cells)):
+            if c in ubc:
+                ubc[c] = (value >> (16 * k)) & 0xFFFF
+        return None
+
+    def _module_write(self, addr, size, value):
+        """A write to the FRT, WDT, BSC, SBYCR, SCI or UBC; False if the address is
+        none of theirs. Flags that clear by reading 1 and then writing 0 (FTCSR,
+        WTCSR.OVF, RSTCSR.WOVF, RTCSR.CMF) are not kept: those registers' reads are
+        replayed (VOLATILE)."""
+        m = self.mod
+        if 0xFFFFFE10 <= addr <= 0xFFFFFE19:
+            if size != 1:
+                self._size_error(addr, size, "the FRT")
+            f, reg = m["frt"], addr & 0xFF
+            if reg == 0x10:
+                f["tier"] = value & 0x8E
+            elif reg == 0x11:
+                f["cclra"] = value & 1
+            elif reg in (0x12, 0x14):
+                f["temp"] = value & 0xFF
+            elif reg == 0x13:
+                f["frc"] = (f["temp"] << 8) | (value & 0xFF)
+            elif reg == 0x15:
+                f["ocrb" if f["tocr"] & 0x10 else "ocra"] = (f["temp"] << 8) | (value & 0xFF)
+            elif reg == 0x16:
+                f["tcr"] = value & 0x83
+            elif reg == 0x17:
+                f["tocr"] = value & 0x13
+            return True                                          # ICR: read-only
+        if addr in (0xFFFFFE80, 0xFFFFFE82):                     # WDT: keyed words
+            if size != 2:
+                self._size_error(addr, size, "the WDT (writes are words)")
+            w, key, data = m["wdt"], (value >> 8) & 0xFF, value & 0xFF
+            if addr == 0xFFFFFE80 and key == 0xA5:
+                w["wtcsr"] = (w["wtcsr"] & 0x80) | (data & 0x67) | 0x18
+                if not data & 0x20:
+                    w["wtcnt"] = 0
+            elif addr == 0xFFFFFE80 and key == 0x5A:
+                w["wtcnt"] = data
+            elif addr == 0xFFFFFE82 and key == 0x5A:
+                w["rstcsr"] = (w["rstcsr"] & 0x80) | (data & 0x60) | 0x1F
+            return True
+        if 0xFFFFFFE0 <= addr <= 0xFFFFFFFB:                     # BSC: keyed longwords
+            if size == 4 and addr % 4 == 0 and (value >> 16) == 0xA55A:
+                name = next(n for n, (a, _, _) in BSC_REGS.items() if a == addr)
+                writable = BSC_REGS[name][1]
+                b = m["bsc"]
+                b[name] = (b[name] & ~writable) | (value & writable)
+            elif size not in (2, 4) or addr % size:
+                self._size_error(addr, size, "the BSC")
+            return True                                          # anything else: ignored
+        if addr == 0xFFFFFE91:
+            if size != 1:
+                self._size_error(addr, size, "SBYCR")
+            m["sbycr"] = value & 0xDF
+            return True
+        if 0xFFFFFE00 <= addr <= 0xFFFFFE05:
+            if size != 1:
+                self._size_error(addr, size, "the SCI")
+            if addr in m["sci"]:
+                m["sci"][addr] = value & 0xFF
+            return True                                          # SSR, RDR: ignored
+        if 0xFFFFFF40 <= addr <= 0xFFFFFF7B:
+            self._ubc(addr, size, value & M32)
+            return True
+        return False
+
+    def _onchip_read(self, addr, size):
+        """An on-chip register read (not an address error), with its V record."""
+        value = self._module_read(addr, size)
+        if value is None:
+            value = self._intc_read(addr, size)
+        volatile = any(a in VOLATILE for a in range(addr, addr + size))
+        if self.v_replay is not None:
+            if self.v_pos >= len(self.v_replay):
+                raise ModelError(f"on-chip read at {addr:08x}: the RTL trace has no V "
+                                 f"record left for it")
+            v_addr, v_size, v_value = self.v_replay[self.v_pos]
+            self.v_pos += 1
+            if (v_addr, v_size) != (addr, size):
+                raise ModelError(f"on-chip read #{self.v_pos - 1}: the model reads "
+                                 f"{size} bytes at {addr:08x}, the RTL {v_size} at "
+                                 f"{v_addr:08x}")
+            if volatile:
+                value = v_value
+        self.trace.append(f"V {addr:08x} {size} {value:08x} {self.cur_pc:08x}")
+        return value
+
     def _intc_reg(self, addr, size):
         """(name, byte offset into the register) for an on-chip access, or an error."""
         for name, (base, width, sizes, _) in ONCHIP_REGS.items():
@@ -1160,8 +1362,8 @@ class SH2:
                     raise ModelError(f"{size}-byte access to {name.upper()} at {addr:08x}: "
                                      f"not an access size the SH7604 allows")
                 return name, addr - base
-        raise ModelError(f"on-chip register {addr:08x}: not modeled (Gate 2 models the INTC "
-                         f"and the DIVU so far)")
+        raise ModelError(f"on-chip register {addr:08x}: not modeled (Gate 2 models the INTC, "
+                         f"DIVU, FRT, WDT, BSC, SBYCR, and UBC and SCI stubs so far)")
 
     def _intc_read(self, addr, size):
         name, off = self._intc_reg(addr, size)
@@ -1234,7 +1436,7 @@ class SH2:
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return 0                         # VERIFY C: undefined data
         if self.onchip(addr):
-            return self._intc_read(addr, size)
+            return self._onchip_read(addr, size)
         return self.mem.read(self.phys(addr), size)
 
     def wr(self, addr, size, value, tas=False):
@@ -1242,8 +1444,9 @@ class SH2:
         if self.access_fault(addr, size, tas):
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return                           # VERIFY C: no store
-        if self.onchip(addr):
-            self._intc_write(addr, size, value)  # inside the CPU: no bus store
+        if self.onchip(addr):                # inside the CPU: no bus store
+            if not self._module_write(addr, size, value):
+                self._intc_write(addr, size, value)
             return
         p = self.phys(addr)
         self.mem.write(p, size, value)
@@ -1270,6 +1473,7 @@ class SH2:
         self.vbr = 0
         self.intc = {name: 0 for name in ONCHIP_REGS}
         self.intc["icr"] = ICR_NMIL if self.nmi_pin else 0
+        self.mod = _module_reset()
 
     def exception(self, vector, saved_pc, tag=None):
         saved_sr = self.sr
@@ -1548,8 +1752,8 @@ def disassemble(op):
 
 
 def read_trace(path):
-    """Return the I, R, S and X streams of a trace file as lists of tuples."""
-    streams = {"I": [], "R": [], "S": [], "X": []}
+    """Return the I, R, S, X and V streams of a trace file as lists of tuples."""
+    streams = {"I": [], "R": [], "S": [], "X": [], "V": []}
     with open(path, encoding="ascii") as handle:
         for number, line in enumerate(handle, 1):
             fields = line.split()
@@ -1572,6 +1776,10 @@ def read_trace(path):
                     streams["X"].append((int(fields[1]), int(fields[2], 16),
                                          int(fields[3], 16),
                                          fields[4] if len(fields) > 4 else None))
+                elif kind == "V":
+                    pc = int(fields[4], 16) if len(fields) > 4 else None
+                    streams["V"].append((int(fields[1], 16), int(fields[2]),
+                                         int(fields[3], 16), pc))
                 else:
                     raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
             except (IndexError, ValueError):
@@ -1589,6 +1797,11 @@ def parse_source(tag):
     if tag in MODULE_SOURCES:
         return tag, None
     raise ValueError(f"unknown interrupt source {tag!r}")
+
+
+def volatile_reads(path):
+    """The V records of an RTL trace, in order: [(address, size, value), ...]."""
+    return [v[:3] for v in read_trace(path)["V"]]
 
 
 def interrupt_points(path):
@@ -1665,6 +1878,14 @@ def compare_traces(ref_path, rtl_path, context=6):
             fmt = lambda e: "none" if e is None else f"{e[0]:08x} be {e[1]:x} {e[2]:08x}"
             pc = ref["S"][k][3] if a is not None else None
             failures.append(f"S stream: store #{k} differs{source(pc)}\n"
+                            f"  reference: {fmt(a)}\n  RTL:       {fmt(b)}")
+            break
+
+    for k, a in enumerate(e[:3] for e in ref["V"]):
+        b = rtl["V"][k][:3] if k < len(rtl["V"]) else None
+        if a != b:
+            fmt = lambda e: "none" if e is None else f"{e[1]} bytes at {e[0]:08x}: {e[2]:08x}"
+            failures.append(f"V stream: on-chip read #{k} differs{source(ref['V'][k][3])}\n"
                             f"  reference: {fmt(a)}\n  RTL:       {fmt(b)}")
             break
 
@@ -1762,6 +1983,7 @@ def main(argv=None):
     if args.rtl_trace:
         cpu.replay_interrupts = True
         cpu.interrupt_points = interrupt_points(args.rtl_trace)
+        cpu.v_replay = volatile_reads(args.rtl_trace)
     status = "error"
     try:
         cpu.reset()

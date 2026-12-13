@@ -12,11 +12,11 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller and the division unit are in; the cache, FRT, WDT, DMAC and BSC registers are not |
-| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 262 of 262 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 260 of 260 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S` and `divu.S` are left out: on-chip access times are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
+| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, and SBYCR with UBC and SCI stubs are in; the cache and the DMAC are not |
+| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 266 of 266 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S` and `divu.S` are left out: on-chip access times are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
 | **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
-| **Next** | Gate 2 step 2: FRT, WDT, BSC registers, UBC and SCI stubs |
+| **Next** | Gate 2 step 3: the cache |
 
 ## Files
 
@@ -26,12 +26,16 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | `hdl/hit_sh2_core.sv` | `hit_sh2_core`, the CPU: the instruction set, the pipeline, exceptions and interrupts |
 | `hdl/hit_sh2_intc.sv` | `hit_sh2_intc`, the interrupt controller's registers and on-chip arbitration |
 | `hdl/hit_sh2_divu.sv` | `hit_sh2_divu`, the division unit |
+| `hdl/hit_sh2_frt.sv` | `hit_sh2_frt`, the free-running timer |
+| `hdl/hit_sh2_wdt.sv` | `hit_sh2_wdt`, the watchdog timer |
+| `hdl/hit_sh2_bsc.sv` | `hit_sh2_bsc`, the bus state controller's registers and refresh timer |
+| `hdl/hit_sh2_stubs.sv` | `hit_sh2_stubs`, SBYCR and the UBC and SCI registers, without function |
 
 ## Parameters
 
 | Parameter | Meaning |
 | --- | --- |
-| `MASTER` | Reset as master (the MD5 pin). Not used yet (`hit_sh2` only) |
+| `MASTER` | Reset as master (the MD5 pin): BCR1.MASTER reads 0 when set (`hit_sh2` only) |
 | `SH1` | 1: the SH-1 instruction set. DMULS.L, DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF raise the illegal instruction exception (slot illegal in a delay slot), and MACH keeps 10 bits as the SH-1's does. For a low-level CD block later (Saturn decision D2) |
 
 ## How the core works
@@ -123,7 +127,23 @@ So far:
   division; an access waits for the end (HM 10.4.1). The choices the manual leaves
   open are [the Gate 2 note's VERIFY D-F](doc/HIT_SH2_GATE2.md#decisions-marked-verify).
 
-The other modules' registers read 0 and ignore writes until their Gate 2 step.
+- **FRT** (`hit_sh2_frt`): FRC at phi/8, /32 or /128 (the external clock never
+  counts: FTCI is unconnected on the Saturn), OCRA/OCRB with CCLRA, input capture on
+  `i_fti` (the edge TCR.IEDG picks), the 16-bit registers through TEMP (HM 11.3), and
+  ICI, OCI and OVI.
+- **WDT** (`hit_sh2_wdt`): keyed word writes (H'5A to WTCNT, H'A5 to WTCSR; H'A500
+  and H'5A to RSTCSR), byte reads; interval mode's OVF and ITI, watchdog mode's WOVF.
+  The WDTOVF pin and internal reset are not modelled.
+- **BSC** (`hit_sh2_bsc`): BCR1, BCR2, WCR, MCR written only by a longword with
+  H'A55A on top; the refresh timer's RTCNT, RTCOR, CMF and CMI. The registers don't
+  change the external bus, whose timing on the Saturn is the system's.
+- **Stubs** (`hit_sh2_stubs`): SBYCR, the SCI's registers (SSR always reads H'84,
+  the transmitter empty) and the UBC's, read and written with no function.
+
+Flags that HM says clear "when read as 1, then written 0" do exactly that: each
+remembers being read as 1 until the next write to its register.
+
+The cache's CCR and the DMAC's registers read 0 and ignore writes until their steps.
 
 **Multiplier.** One signed 33 × 33 multiplier serves MUL.L, MULS.W, MULU.W, DMULS.L,
 DMULU.L and both MAC forms; its operands are sign- or zero-extended to suit each one.
@@ -145,8 +165,7 @@ Rm), so a trace from the RTL lines up with the reference's.
 ### Not yet
 
 - **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): the cache (`o_bus_burst` stays 0) and its
-  areas (purge, address and data arrays); the FRT (and `i_fti`), WDT, DMAC and BSC
-  registers; the UBC and SCI stubs.
+  areas (purge, address and data arrays); the DMAC.
 - **Gate 13:** on-chip module access times (the HM's peripheral bus cycles), the
   DIVU's 6-clock overflow end and its extra clock for a read right after a write.
 - `MASTER`.
@@ -157,12 +176,18 @@ The core is checked by trace comparison, as `mips32_1` is for the PS1.
 `ss/hvl/ss_sh2_trace_tb.sv` runs a program on `hit_sh2` alone, with 1 MB of memory
 and 0-3 random wait states on every bus cycle. `ss/hvl/ss_sh2_trace_monitor.sv` writes
 one record for each executed instruction (`I`), register write (`R`), bus store (`S`)
-and exception (`X`). `ss/sw/tools/run_sh2_trace.py` then:
+and exception (`X`), and one for each on-chip register read (`V`).
+`ss/sw/tools/run_sh2_trace.py` then:
 
 1. runs the program on the RTL;
-2. runs it on the reference interpreter `sh2_ref.py`, replaying any interrupts the RTL
-   took and checking that each was allowed where it happened;
+2. runs it on the reference interpreter `sh2_ref.py`. The reference replays any
+   interrupts the RTL took, checking that each was allowed where it happened. It also
+   takes the RTL's value for each read of a register that changes with time: the
+   timers' counters and flags, which an instruction-level model can't know;
 3. compares the two traces stream by stream.
+
+Because those reads are replayed, the timers' own behaviour is checked by the
+directed programs' known answers, not by the comparison.
 
 `make sh2_timing` runs the same programs with memory that answers in the clock it is
 asked (`+ZERO_WAIT`). The bench then also writes the clock at which each instruction's
@@ -185,6 +210,10 @@ model does not cover says `/* timing: skip <reason> */` and is left out (`intc.S
 | `onchip_access.S` | HM table 4.6: longword accesses in FE00-FEFF, byte accesses in FF00-FFFF and TAS.B on chip raise vector 9 after the instruction, also in a delay slot; the legal sizes do not |
 | `intc.S` | Every INTC register: writable bits by 16-bit access, distinct values in all at once, byte access, VCRDMA0/1; IRL 10 and the DIVU at level 10 at once: IRL (auto vector) first, then the DIVU |
 | `divu.S` | The DIVU: 32/32 and 64/32 in every sign combination, read before the division ends; overflow by H'80000000 / -1, zero divisors and 64-bit quotients, and the -2^31 edges, with OVFIE 0 and 1; OVF sticking; 16-bit access to DVCR and VCRDIV; OVFI masked at SR.I 15 and 10, taken at 9 |
+| `frt.S` | The FRT: reset values and writable bits; TEMP (a high-byte read loads it, a low-byte write uses it); OCRA/OCRB by OCRS; input capture of a stopped FRC on the bench's falling and rising FTI edges; ICF's read-then-write clear; counting, overflow, compare match with CCLRA; ICI, OVI and OCI |
+| `wdt.S` | The WDT: reset values, keys, TME clearing WTCNT; interval overflow, OVF kept when not read first; ITI; watchdog mode's WOVF and RSTCSR writes |
+| `bsc.S` | The BSC: reset values, longword and 16-bit reads, the H'A55A key (no key, 16-bit writes ignored), writable bits; the refresh timer's CMF, CMF's clear and CMI |
+| `stubs.S` | SCI registers and SSR's fixed H'84; SBYCR; UBC by 16- and 32-bit access |
 | `sh1_illegal.S` (SH1 = 1) | The nine SH-2-only instructions trap; one in a slot is slot illegal; MULS.W and MAC.W still work |
 | 200 random (SH-2) and 50 random (SH-1) | `sh2_random.py`: 2,000 instructions each from every non-branch instruction, every addressing mode, and forward BT, BF, BT/S, BF/S, BRA and BSR with random slot instructions |
 

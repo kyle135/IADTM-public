@@ -143,6 +143,6 @@ module hit_sh2_intc
 
     wire unused = &{1'b0, r_icr[15], r_ipra[3:0], r_iprb[7:0], r_vcrd[7:0], r_vcrwdt[15],
                     r_vcrwdt[7], r_vcra[15], r_vcra[7], r_vcrb[15], r_vcrb[7], r_vcrc[15],
-                    r_vcrc[7], r_vcrd[15], i_pb_adr[1:0], i_pb_wdat[31:8] & 24'h0};
+                    r_vcrc[7], r_vcrd[15], i_pb_adr[1:0]};
 endmodule
 `default_nettype wire

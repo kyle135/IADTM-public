@@ -27,6 +27,10 @@ HIT_SH2_DIRECTORY   := $(IADTM_IP_DIRECTORY)/units/cpu/hit_sh2
 HIT_SH2_SOURCES     := $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_core.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_intc.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_divu.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_frt.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_wdt.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_bsc.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_stubs.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv
 #------------------------------------------------------------------------------
 ALL_C_INCLUDE =

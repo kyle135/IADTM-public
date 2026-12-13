@@ -19,7 +19,7 @@ Needs Verilator 5.052. From this directory:
 ```bash
 make sim            # top_lint, sh2_trace, then the three benches
 make top_lint       # Verilator -Wall over the whole design
-make sh2_trace      # Gates 1-2: hit_sh2 against sw/tools/sh2_ref.py (262 programs)
+make sh2_trace      # Gates 1-2: hit_sh2 against sw/tools/sh2_ref.py (266 programs)
 make sh2_timing     # Gate 1: the same programs' cycle counts against the pipeline model
 make sh2_yaul       # Gate 1: a Yaul-built C program (needs libyaul: sw/yaul/README.md)
 make sh2_fit        # Gate 1: hit_sh2 alone in Vivado, out of context, on the XC7Z020
@@ -33,9 +33,9 @@ for its directed programs; `SH_CROSS=` points elsewhere).
 
 | | |
 | --- | --- |
-| **Maturity** | Gate 1 done (2026-12-13): the SH-2 core executes the whole instruction set with the manual's cycle counts, and runs a Yaul-built program. Gate 2 in progress: the interrupt controller and the division unit. Structure, address decode and C-bus arbiter from Gate 0; every other block a port list |
-| **Works** | `hit_sh2` (262 of 262 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
-| **Missing** | The address map against the SCU manual (Gate 0); the SH-2's cache, FRT, WDT, DMAC and BSC registers (Gate 2); everything from Gate 3 on |
+| **Maturity** | Gate 1 done (2026-12-13): the SH-2 core executes the whole instruction set with the manual's cycle counts, and runs a Yaul-built program. Gate 2 in progress: the interrupt controller, division unit, FRT, WDT, BSC registers and stubs. Structure, address decode and C-bus arbiter from Gate 0; every other block a port list |
+| **Works** | `hit_sh2` (266 of 266 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
+| **Missing** | The address map against the SCU manual (Gate 0); the SH-2's cache and DMAC (Gate 2); everything from Gate 3 on |
 | **Boards** | ZedBoard planned; the QMTECH EP4CGX150 if the ZedBoard can't hold it |
 | **Open issues** | `FEAT-082` |
 
@@ -52,7 +52,7 @@ ZedBoard after Gates 2, 6 and 8, and the board decision is revisited each time (
 | --- | --- | --- |
 | 0 | Structural sketch and toolchain | Done but one item: the map against the SCU manual |
 | 1 | SH-2 instruction correctness | Done: instructions, branches, exceptions and interrupts match the reference; the manual's cycle counts; a Yaul-built program |
-| 2 | SH-2 on-chip modules and cache | In progress: INTC and DIVU (step 1 of 5) |
+| 2 | SH-2 on-chip modules and cache | In progress: INTC, DIVU, FRT, WDT, BSC, stubs (steps 1-2 of 5) |
 | 3 | Two CPUs on the bus; the BIOS starts | Not started |
 | 4 | SCU: interrupts, DMA, timers, DSP | Not started |
 | 5 | VDP2 first pixel | Not started |

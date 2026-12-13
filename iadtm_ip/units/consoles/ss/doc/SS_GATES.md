@@ -171,7 +171,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
 | [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; step 1 of 5 (INTC, DIVU) done |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-2 of 5 done: INTC, DIVU, FRT, WDT, BSC, stubs |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
@@ -281,12 +281,22 @@ and checks its interrupts. `intc.S` and `divu.S` join `make sh2_trace` (262 of 2
 they leave `make sh2_timing` (260 of 260, 2 skipped), since on-chip access times are
 Gate 13's.
 
+Step 2 done (2026-12-13):
+- **Modules.** `hit_sh2_frt` (the free-running timer, with input capture on FTI for
+  MINIT/SINIT), `hit_sh2_wdt` (the watchdog timer), `hit_sh2_bsc` (the bus state
+  controller's registers and refresh timer) and `hit_sh2_stubs` (SBYCR, the UBC and
+  the SCI).
+- **V records.** The trace has a record for each on-chip read. `sh2_ref.py` replays
+  the RTL's value for registers that change with time, and checks the rest.
+- **Programs.** `frt.S`, `wdt.S`, `bsc.S` and `stubs.S`. `make sh2_trace` passes 266
+  of 266 and `make sh2_timing` 264 of 264 (2 skipped).
+
 - [ ] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
       purge and address/data-array areas; `CCR`.
 - [ ] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
       capture), WDT (interval mode), DMAC (both channels, auto request), INTC (vectors,
-      levels, on-chip priorities), BSC registers, UBC stub, SCI stub. **Done:** the
-      INTC and the DIVU (step 1).
+      levels, on-chip priorities), BSC registers, UBC stub, SCI stub. **Done:** all
+      but the DMAC (steps 1-2).
 - [ ] Each checked against the SH7604 hardware manual with self-checking benches.
 - [ ] **Fit checkpoint 1** recorded.
 

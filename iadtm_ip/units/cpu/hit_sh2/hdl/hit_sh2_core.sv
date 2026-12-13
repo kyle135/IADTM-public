@@ -1142,6 +1142,11 @@ module hit_sh2_core
     wire          w_tm_ex     = w_tri;
     wire  [31:0]  w_tm_pc     = r_epc;
     wire          w_sleeping  = r_sleep && !r_mv && !r_ev;
+    // V: an on-chip register read (address, size, the value zero-extended)
+    wire          w_trv       = w_run && i_ce && w_ma_done && ma_pb && !r_mwe;
+    wire  [31:0]  w_trv_adr   = r_madr;
+    wire  [1:0]   w_trv_sz    = r_msz;
+    wire  [31:0]  w_trv_val   = w_rd_u;
     assign w_trm_ctl_wd = m_ctl_wd;
     assign w_tre_ctl_wd = e_ctl_wd;
 
@@ -1448,7 +1453,7 @@ module hit_sh2_core
         endcase
     endfunction
 
-    wire unused = &{1'b0, w_sleeping, r_xsrc, w_tri, w_tri_fault, w_tri_pc, w_tri_ir,
+    wire unused = &{1'b0, w_sleeping, r_xsrc, w_trv, w_trv_adr, w_trv_sz, w_trv_val, w_tri, w_tri_fault, w_tri_pc, w_tri_ir,
                     w_trm_pc, w_trm_g1_we, w_trm_g1_wi, w_trm_g1_wd, w_trm_ctl_we, w_trm_lh,
                     w_trm_g2_we, w_trm_g2_wi, w_trm_g2_wd, w_tre_pc, w_tre_g_we, w_tre_g_wi,
                     w_tre_g_wd, w_tre_ctl_we, w_trs, w_trs_pc, w_trx, w_tm_ex, w_tm_pc,
