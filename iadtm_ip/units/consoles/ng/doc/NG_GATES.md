@@ -6,7 +6,10 @@ checks that prove it, and what must be true for it to close. See the
 
 The 22 benches run from this unit with `make questa_all` (Questa 2021.1) or
 `make verilator_all`. The BIOS, example and MAME checks need outside images and tools
-(ngdevkit, ngdevkit-examples, MAME 0.242, ymfm), which are never committed.
+(ngdevkit, ngdevkit-examples, MAME 0.242, ymfm), which are never committed. They run on
+`NG_SIM`: Questa when `QUESTA_HOME` holds it, otherwise Verilator. On 2026-12-13, with
+Verilator, `bios_boot_check` and `examples_check` pass and `mame_check` passes on
+`02-sprite`.
 
 | Gate | Scope | Size | Status |
 | --- | --- | --- | --- |

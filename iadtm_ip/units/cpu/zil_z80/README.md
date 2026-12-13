@@ -126,13 +126,13 @@ The core is verified by the instruction-set bench (`hvl/z80_isa_tb.sv`), the dir
 testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`) and
 a bare-metal C software-image regression, all run under Verilator.
 
-**Last verification result (2026-12-12, Verilator 5.052):** `isa_check` PASS (297 of 297 cases at CE_DIV 1
+**Last verification result (2026-12-13, Verilator 5.052):** `isa_check` PASS (297 of 297 cases at CE_DIV 1
 and 6, with no wait states and with up to 6 random wait states a bus cycle); `tstate_check` PASS (110 of 110
 at CE_DIV 1 and 6, each bus cycle's start T-state and each refresh checked); `z80_tb` PASS (21 of 21);
 `md_tb` and `md_gate3_tb` in `consoles/md` PASS; ZEXALL PASS (all 67 groups, flag bits 5 and 3 included,
-one group per image, rerun on rev 1.12); ZEXDOC PASS (all 67 groups, rerun on rev 1.12). Before rev 1.12's
-bus-cycle placement: `sw_regression` PASS (4 of 4, SDCC 4.6.0) and `verilator_all` in `consoles/sms` and `ng` PASS (not rerun:
-SDCC is not on this host).
+one group per image, rerun on rev 1.12); ZEXDOC PASS (all 67 groups, rerun on rev 1.12); `sw_regression`
+PASS (4 of 4, SDCC 4.6.0, rebuilt on the host 2026-12-13); `verilator_all` in `consoles/sms` and `ng` PASS
+(`ng_gate3_tb` included).
 
 ---
 
@@ -574,7 +574,8 @@ Validation run summary (2026-11-08, Verilator 5.052):
   3 wrong for `BIT`, `CPI`/`CPD`, `LDI`/`LDD`, `ADD HL/IX/IY` and `CP`, and the missing
   MEMPTR and `DD CB` register-copy forms. Rerun on rev 1.12 (2026-12-12, same image,
   sha256 `6e2da551…8537e8`): **PASS, 67 of 67 groups**; `alu8r` took about 6 hours.
-- `make sw_regression`: **PASS** (4 of 4) with SDCC 4.6.0 from `/NAS/tools/sdcc/4.6.0` (2026-11-08).
+- `make sw_regression`: **PASS** (4 of 4) with SDCC 4.6.0 from `/NAS/tools/sdcc/4.6.0` (2026-11-08;
+  rerun on rev 1.12, 2026-12-13).
 
 Evidence in §7.1 is case names in `hvl/z80_isa_tb.sv`. The §7.2 tables still cite the
 `hvl/z80_tb.sv` programs and `sw/` workloads used before `BUG-033`. Those passed while many
@@ -1003,6 +1004,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.15 | 2026-12-13 | _pending_ | `sw_regression` (4 of 4) and `verilator_all` in `consoles/sms` and `ng` pass on rev 1.12, with SDCC 4.6.0 rebuilt on the host; every check rev 1.12 left unrun has now run. | |
 | 1.14 | 2026-12-12 | `2003f83e` | ZEXDOC passes on rev 1.12, 67 of 67 groups (one group per image, four processes in parallel). | |
 | 1.13 | 2026-12-12 | `505167ba` | ZEXALL passes on rev 1.12, 67 of 67 groups, flag bits 5 and 3 included (one group per image, four processes in parallel). | |
 | 1.12 | 2026-12-12 | `9cf2311d` | **`FEAT-052` closed: bus cycles start where a Z80 starts them.** The governor placed internal T-states only at the end of an instruction; now `f_ext` gives a Z80's internal T-states after each bus cycle (`PUSH`'s 5-T M1, 1 after `CALL`'s high byte, 5 after an `(IX+d)` displacement ...), and `S_PAD` holds each bus cycle back to its start (`r_cs_q`, `r_base_q`, `r_k_q`, `r_resume_q`). Every M1 has its T4: a prefix byte refreshes in the new `S_RFSH`, and the state after `S_DECODE` repeats the refresh. An operand read followed by `S_EXEC` takes its byte in T2 and `S_EXEC` is its T3; the memory write of `INI`/`IND` and the port write of `OUTI`/`OUTD` end a T-state early and `S_LDI_WB` is their last (`r_tail_q` repeats the bus outputs). The NMI's M1 is now a full fetch with a refresh (5 T-states), not 1. `S_DECODE` after `DD CB d op`'s opcode read no longer drives a refresh. `z80_tstate_tb` checks every case's bus-cycle start T-states against the UM0080 breakdown ("4,3,5,3") and that every refresh is two T-states; on rev 1.11, 90 of its 110 cases fail on placement and 269 of 276 refreshes last one T-state. `tstate_check` 110 of 110 at CE_DIV 1 and 6, `isa_check` 297 of 297 in four configurations, `z80_tb` 21 of 21, `md_gate3_tb` and `md_tb` pass; ZEXALL, `sw_regression`, `sms` and `ng` not run (no SDCC on this host). | `FEAT-052` |

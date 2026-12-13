@@ -261,8 +261,8 @@ endif
 #----------------------------------------------------------------------------------------
 # SDCC (Z80 software for zil_z80, sms and Neo Geo)
 #----------------------------------------------------------------------------------------
-# The default build's bin/ holds wrappers that run SDCC 4.6.0 through a newer glibc; see
-# its README.txt. Its bin/ goes first on PATH, so sdcc, sdasz80 and makebin resolve there.
+# The default is SDCC 4.6.0 built from source on the host (see consoles/ng/doc/NG_SETUP.md).
+# Its bin/ goes first on PATH, so sdcc, sdasz80 and makebin resolve there.
 # A SDCC_HOME set on the command line or in the environment must exist.
 SDCC_HOME ?= /NAS/tools/sdcc/4.6.0
 ifneq ($(origin SDCC_HOME),file)

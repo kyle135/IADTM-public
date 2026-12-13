@@ -113,46 +113,68 @@ fm_ref_check:
 	    $(FM_REF_DIR)/obj/sim +WRITES=$$d/ng_fm_writes.hex +EXPECT=$$d/ymfm.hex | grep -E 'check|PASS|FAIL'; \
 	done
 
+# The outside-image checks below (bios_boot_check, cart_check and so examples_check and
+# mame_check) run on NG_SIM: questa when QUESTA_HOME holds a Questa install, else
+# verilator. Each Verilator bench is built alone into obj_dir_<bench>_ext/sim from the same
+# sources as verilator_all, and rebuilt when one of them changes.
+NG_SIM ?= $(if $(wildcard $(QUESTA_HOME_BIN)/vsim*),questa,verilator)
+ifeq ($(filter questa verilator,$(NG_SIM)),)
+$(error NG_SIM=$(NG_SIM): use questa or verilator)
+endif
+NG_EXT_SV := $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) $(NG_HVL_DIRECTORY)/ng_map_ref.svh \
+	$(NG_HVL_DIRECTORY)/ng_spr_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
+# (obj_dir_filelist/verilator.f is NG_VERILATOR_F, defined below.)
+obj_dir_%_ext/sim: $(NG_HVL_DIRECTORY)/%_tb.sv $(NG_EXT_SV) obj_dir_filelist/verilator.f
+	$(VERILATOR) --binary --sv $(VERILATOR_TIMING) -O3 -j $(VERILATOR_BUILD_JOBS) \
+	    -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --top-module $*_tb --Mdir $(@D) -o sim -f $(abspath $(NG_VERILATOR_F)) $< \
+	    > $*_ext_verilator_compile.log 2>&1 || { tail -n 30 $*_ext_verilator_compile.log; exit 1; }
+# The run line for bench $(1) with plusargs $(2), its log $(IP_NAME)_$(1)_$(NG_SIM).log,
+# then the log's verdict: no simulator error or FAIL, and the bench's PASS line.
+NG_EXT_DEP = $(if $(filter questa,$(NG_SIM)),.questa.comp_sv.timestamp,obj_dir_$(1)_ext/sim)
+define NG_EXT_RUN
+	set -o pipefail; $(if $(filter questa,$(NG_SIM)),$(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
+	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_$(1)" \
+	    -do "run -all;" -voptargs=+acc -t ps $(1)_tb,obj_dir_$(1)_ext/sim) $(2) | tee $(IP_NAME)_$(1)_$(NG_SIM).log
+	! grep -aqE '\*\* (Fatal|Error)|%(Error|Fatal)|FAIL' $(IP_NAME)_$(1)_$(NG_SIM).log
+	grep -aq '\[$(1)_tb\] PASS' $(IP_NAME)_$(1)_$(NG_SIM).log
+endef
+
 # Gate 7 BIOS boot with ngdevkit's nullbios (LGPL-3.0, https://github.com/dciabrin/ngdevkit;
 # not stored here). NGDEVKIT is an ngdevkit tree in which nullbios/rom/aes-bios.bin has been
 # built with the m68k-neogeo-elf toolchain. Its words are byte-swapped, as BIOS dumps are;
 # dd swaps them back and mkhex turns them into $readmemh words under BOOT_DIR (in the
-# ignored sw/out/). ng_boot_tb then boots it in Questa, with sw/ng_boot_cart.s as the
-# cartridge. Not part of questa_all, as it needs the outside image, nor in the shared
-# filelist: it is compiled here instead, into the same Questa library.
+# ignored sw/out/). ng_boot_tb then boots it on NG_SIM, with sw/ng_boot_cart.s as the
+# cartridge. Not part of questa_all or verilator_all, as it needs the outside image, nor in
+# the shared filelist: it is compiled here instead (for Questa, into the same library).
 BOOT_DIR ?= sw/out/nullbios
-bios_boot_check: .questa.comp_sv.timestamp sw/out/ng_boot_cart.hex sw/out/ng_idle_z80.hex
+bios_boot_check: $(call NG_EXT_DEP,ng_boot) sw/out/ng_boot_cart.hex sw/out/ng_idle_z80.hex
 	@test -n "$(NGDEVKIT)" || (echo "usage: make bios_boot_check NGDEVKIT=<ngdevkit tree with nullbios built>"; exit 2)
 	@test -f "$(NGDEVKIT)/nullbios/rom/aes-bios.bin" || (echo "$(NGDEVKIT)/nullbios/rom/aes-bios.bin is missing: build it with make -C nullbios rom/aes-bios.bin"; exit 2)
-	$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
-	    $(call to_win,$(NG_HVL_DIRECTORY)/ng_boot_tb.sv)
+	$(if $(filter questa,$(NG_SIM)),$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
+	    $(call to_win,$(NG_HVL_DIRECTORY)/ng_boot_tb.sv))
 	mkdir -p $(BOOT_DIR)
 	dd if=$(NGDEVKIT)/nullbios/rom/aes-bios.bin of=$(BOOT_DIR)/aes-bios.bin conv=swab status=none
 	$(PYTHON) $(NG_MKHEX) $(BOOT_DIR)/aes-bios.bin $(BOOT_DIR)/aes-bios.hex
-	set -o pipefail; $(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
-	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_ng_boot" \
-	    -do "run -all;" -voptargs=+acc -t ps ng_boot_tb \
-	    +SROM=$(BOOT_DIR)/aes-bios.hex +PROM=sw/out/ng_boot_cart.hex | tee $(IP_NAME)_ng_boot_vsim.log
-	! grep -aqE '\*\* (Fatal|Error)|FAIL' $(IP_NAME)_ng_boot_vsim.log
-	grep -aq '\[ng_boot_tb\] PASS' $(IP_NAME)_ng_boot_vsim.log
+	$(call NG_EXT_RUN,ng_boot,+SROM=$(BOOT_DIR)/aes-bios.hex +PROM=sw/out/ng_boot_cart.hex)
 
 # Gate 7 with a real cartridge: nullbios (as above) boots CART, the path prefix of a
 # cartridge's ROM files as ngdevkit builds them (<prefix>-p1.p1, -s1.s1, -m1.m1, -c1.c1,
-# -c2.c2, -v1.v1, and -p2.p2 if there is one), in ng_cart_tb (Questa), which checks every
+# -c2.c2, -v1.v1, and -p2.p2 if there is one), in ng_cart_tb (on NG_SIM), which checks every
 # pixel and writes the frames as sw/out/cart/<name>/frame_<n>.ppm and the sound as
 # frame_snd.txt. The P ROMs are byte-swapped, as P ROM dumps are;
 # the other images become $readmemh bytes. CART_ARGS adds plusargs (see ng_cart_tb).
 # examples_check builds nothing: it runs the ngdevkit examples already built under NGEX
 # (an ngdevkit-examples tree; see the README's Software Setup). Neither is part of
-# questa_all, as both need outside images.
+# questa_all or verilator_all, as both need outside images.
 CART_NAME = $(notdir $(CART))
 CART_DIR  = sw/out/cart/$(CART_NAME)
-cart_check: .questa.comp_sv.timestamp
+cart_check: $(call NG_EXT_DEP,ng_cart)
 	@test -n "$(NGDEVKIT)" -a -n "$(CART)" || (echo "usage: make cart_check NGDEVKIT=<ngdevkit tree with nullbios built> CART=<ROM path prefix>"; exit 2)
 	@test -f "$(NGDEVKIT)/nullbios/rom/aes-bios.bin" || (echo "$(NGDEVKIT)/nullbios/rom/aes-bios.bin is missing: build it with make -C nullbios rom/aes-bios.bin"; exit 2)
 	@test -f "$(CART)-p1.p1" || (echo "$(CART)-p1.p1 is missing"; exit 2)
-	$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
-	    +incdir+$(call to_win,$(NG_HVL_DIRECTORY)) $(call to_win,$(NG_HVL_DIRECTORY)/ng_cart_tb.sv)
+	$(if $(filter questa,$(NG_SIM)),$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
+	    +incdir+$(call to_win,$(NG_HVL_DIRECTORY)) $(call to_win,$(NG_HVL_DIRECTORY)/ng_cart_tb.sv))
 	mkdir -p $(BOOT_DIR) $(CART_DIR)
 	dd if=$(NGDEVKIT)/nullbios/rom/aes-bios.bin of=$(BOOT_DIR)/aes-bios.bin conv=swab status=none
 	$(PYTHON) $(NG_MKHEX) $(BOOT_DIR)/aes-bios.bin $(BOOT_DIR)/aes-bios.hex
@@ -162,15 +184,10 @@ cart_check: .questa.comp_sv.timestamp
 	$(if $(wildcard $(CART)-p2.p2),$(PYTHON) $(NG_MKHEX) $(CART_DIR)/p2.bin $(CART_DIR)/p2.hex)
 	for r in s1 m1 c1 c2 v1; do xxd -p -c1 $(CART)-$$r.$$r > $(CART_DIR)/$$r.hex; done
 	rm -f $(CART_DIR)/frame_*.ppm
-	set -o pipefail; $(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
-	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_ng_cart" \
-	    -do "run -all;" -voptargs=+acc -t ps ng_cart_tb \
-	    +SROM=$(BOOT_DIR)/aes-bios.hex +PROM=$(CART_DIR)/p1.hex +FIX=$(CART_DIR)/s1.hex \
+	$(call NG_EXT_RUN,ng_cart,+SROM=$(BOOT_DIR)/aes-bios.hex +PROM=$(CART_DIR)/p1.hex +FIX=$(CART_DIR)/s1.hex \
 	    $(if $(wildcard $(CART)-p2.p2),+PROM2=$(CART_DIR)/p2.hex) \
 	    +MROM=$(CART_DIR)/m1.hex +C1=$(CART_DIR)/c1.hex +C2=$(CART_DIR)/c2.hex \
-	    +VROM=$(CART_DIR)/v1.hex +PPM=$(CART_DIR)/frame $(CART_ARGS) | tee $(IP_NAME)_ng_cart_vsim.log
-	! grep -aqE '\*\* (Fatal|Error)|FAIL' $(IP_NAME)_ng_cart_vsim.log
-	grep -aq '\[ng_cart_tb\] PASS' $(IP_NAME)_ng_cart_vsim.log
+	    +VROM=$(CART_DIR)/v1.hex +PPM=$(CART_DIR)/frame $(CART_ARGS))
 
 # Gate 9: the same cartridge in ng_cart_tb (zero wait states, the P ROM in one clock, as
 # MAME has no wait states) and in MAME 0.242's aes driver with nullbios (NGDEVKIT's
@@ -256,9 +273,11 @@ help:
 	@echo "  verilator_all / sim  - Assemble the test ROMs, compile and run: $(NG_TOPS)"
 	@echo "  sw                   - Assemble the test ROMs into $(NG_SW_HEX)"
 	@echo "  fm_ref_check YMFM=<dir> - ng_fm and the FM model against ymfm, seeds FM_SEEDS"
-	@echo "  bios_boot_check NGDEVKIT=<dir> - ngdevkit's nullbios boots sw/ng_boot_cart.s (Questa)"
-	@echo "  cart_check NGDEVKIT=<dir> CART=<prefix> - nullbios boots a cartridge's ROMs; every pixel checked (Questa)"
+	@echo "  bios_boot_check NGDEVKIT=<dir> - ngdevkit's nullbios boots sw/ng_boot_cart.s"
+	@echo "  cart_check NGDEVKIT=<dir> CART=<prefix> - nullbios boots a cartridge's ROMs; every pixel checked"
 	@echo "  examples_check NGDEVKIT=<dir> NGEX=<dir> - cart_check on ngdevkit examples 01 and 02"
+	@echo "  mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame> - cart_check's frames and sound against MAME 0.242"
+	@echo "  The four checks above run on NG_SIM=$(NG_SIM) (questa if QUESTA_HOME holds Questa, else verilator)."
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
@@ -278,4 +297,4 @@ clean:
 	-rm -rf sw/out
 	-rm -f *.vcd
 	-rm -rf consoles_ng_work
-	-rm -f modelsim.ini transcript consoles_*_vsim.log
+	-rm -f modelsim.ini transcript consoles_*_vsim.log consoles_*_questa.log consoles_*_verilator.log *_ext_verilator_compile.log

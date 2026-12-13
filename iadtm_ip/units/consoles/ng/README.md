@@ -24,7 +24,7 @@ request and acknowledge port, so a board can serve them from SDRAM.
 
 ## Quick Start
 
-Needs Questa 2021.1 or Verilator 5.052, vasm (68000) and SDCC (Z80). From this directory:
+Needs Verilator 5.052 or Questa 2021.1, vasm (68000) and SDCC (Z80). From this directory:
 
 ```bash
 make questa_all                             # the 22 benches in Questa
@@ -34,6 +34,9 @@ make bios_boot_check NGDEVKIT=<ngdevkit>    # nullbios boots a test cartridge
 make examples_check NGDEVKIT=<ngdevkit> NGEX=<ngdevkit-examples>
 make mame_check NGDEVKIT=<ngdevkit> CART=<rom prefix> MAME=<mame>
 ```
+
+The last three run on `NG_SIM`: Questa when `QUESTA_HOME` holds it, otherwise Verilator
+(each bench built alone into `obj_dir_<bench>_ext/`). `NG_SIM=verilator` forces Verilator.
 
 The outside tools and images (ngdevkit and its m68k toolchain, ngdevkit-examples, ymfm,
 MAME) are built outside the repository and never committed; [doc/NG_SETUP.md](doc/NG_SETUP.md)
