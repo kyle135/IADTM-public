@@ -135,6 +135,7 @@ module hit_sh2
     // Control state
     //-----------------------------------------------------------------------------------
     logic [1:0]   r_rst;                    // 0: read PC, 1: read SP, 2: run
+    logic         r_mrst;                   // NMI low as reset ends: manual reset (HM 4.2)
     logic         r_ph;                     // slot phase: 0 MA, 1 IF (after the MA)
     // Fetch
     logic [31:0]  r_fpc;                    // next fetch address
@@ -924,9 +925,15 @@ module hit_sh2
     end
 
     // Data address error (HM 4.3.2): known in EX, taken by the next instruction to
-    // reach ID (not a delay slot)
+    // reach ID (not a delay slot). Besides a misaligned access, HM table 4.6 makes these
+    // on-chip accesses errors: a longword in H'FFFFFE00-FFFFFEFF, a byte in
+    // H'FFFFFF00-FFFFFFFF, and TAS.B anywhere on chip (its read and its write: one error)
+    wire          e_onc  = e_madr[31:9] == 23'h7F_FFFF;
+    wire          e_tas  = ir[15:12] == 4'b0100 && ir[7:0] == 8'h1B;
     wire          e_mflt = e_mmem && ((e_msz == 2'd1 && e_madr[0]) ||
-                                      (e_msz == 2'd2 && e_madr[1:0] != 2'b00));
+                                      (e_msz == 2'd2 && e_madr[1:0] != 2'b00) ||
+                                      (e_onc && e_msz == 2'd2 && !e_madr[8]) ||
+                                      (e_onc && e_msz == 2'd0 && (e_madr[8] || e_tas)));
     wire          e_aerr = e_mv && e_mflt;
 
     //-----------------------------------------------------------------------------------
@@ -1120,7 +1127,7 @@ module hit_sh2
         o_bus_req = 1'b0; o_bus_we = 1'b0; o_bus_adr = '0; o_bus_be = 4'hF; o_bus_wdat = '0;
         if (r_rst != 2'd2) begin
             o_bus_req = i_rst_n;                                    // nothing while reset is held
-            o_bus_adr = (r_rst == 2'd0) ? 27'h0 : 27'h4;
+            o_bus_adr = {23'h0, r_mrst, r_rst == 2'd1, 2'b00};    // vectors 0 and 1, or 2 and 3
         end else if (ma_req) begin
             o_bus_req  = 1'b1;
             o_bus_we   = r_mwe;
@@ -1199,7 +1206,7 @@ module hit_sh2
         r_nmiq   <= i_nmi;
         o_retire <= 1'b0;
         if (!i_rst_n) begin
-            r_rst <= 2'd0; r_ph <= 1'b0;
+            r_rst <= 2'd0; r_ph <= 1'b0; r_mrst <= !i_nmi;
             for (int i = 0; i < 16; i++) r_gpr[i] <= '0;
             r_sr  <= 32'h0000_00F0;
             r_gbr <= '0; r_vbr <= '0; r_mach <= '0; r_macl <= '0; r_pr <= '0;

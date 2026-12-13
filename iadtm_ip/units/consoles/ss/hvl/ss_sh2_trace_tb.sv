@@ -11,13 +11,15 @@
 //      area 0x2xxxxxxx reaches it too), with a pseudo-random number of wait states on
 //      every bus cycle. ss_sh2_trace_monitor writes the trace that
 //      sw/tools/run_sh2_trace.py compares with the reference's. The run ends when the
-//      core reaches SLEEP.
+//      core sleeps with no interrupt event left to give it.
 //
 //      Interrupts: +IRL_AT=<n> raises IRL to +IRL_LVL=<level> once n instructions
 //      have executed (I records, delay slots included) and answers the vector fetch
 //      with +IRL_VEC=<vector> when ICR.VECMD = 1. IRL drops when the CPU takes the
 //      interrupt (its exception stacking starts), standing in for the SCU, whose
 //      request software acknowledges. +NMI_AT=<n> gives an NMI falling edge there.
+//      An event not yet given when the core sleeps is given then (SLEEP waits for an
+//      interrupt). +NMI_LOW holds the NMI pin low from reset: a manual reset (HM 4.2).
 //
 //      Timing: +ZERO_WAIT answers every access in the cycle it is requested (ready
 //      and read data combinational), as the cache does on a hit, so each access takes
@@ -54,7 +56,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     string       image_hex;
     int          seed, wait_max, wait_cnt;
     longint      max_cycles, cycles;
-    int          irl_at, irl_lvl, irl_vec, nmi_at;
+    int          irl_at, irl_lvl, irl_vec, nmi_at, idle;
     int          icount, retired;
     bit          zero_wait;
     string       timing_file;
@@ -156,11 +158,11 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     always @(posedge clk) begin
         ivec_q <= 1'b0;
         if (rst_n && u_cpu.w_tri) icount <= icount + 1;
-        if (irl_at >= 0 && icount >= irl_at) begin
+        if (irl_at >= 0 && (icount >= irl_at || u_cpu.w_sleeping)) begin
             irl    <= 4'(irl_lvl);
             irl_at <= -1;
         end
-        if (nmi_at >= 0 && icount >= nmi_at) begin
+        if (nmi_at >= 0 && (icount >= nmi_at || u_cpu.w_sleeping)) begin
             nmi    <= 1'b0;                                   // falling edge
             nmi_at <= -1;
         end
@@ -198,13 +200,15 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         void'($urandom(seed));
         for (int i = 0; i < MEM_WORDS; i++) mem[i] = '0;
         $readmemh(image_hex, mem);
-        irl = 4'd0; nmi = 1'b1; ivec_q = 1'b0; ready_q = 1'b0;
+        irl = 4'd0; nmi = !$test$plusargs("NMI_LOW"); ivec_q = 1'b0; ready_q = 1'b0;
         rdat_q = '0; wait_cnt = 0; icount = 0; retired = 0;
         repeat (4) @(posedge clk);
         rst_n = 1'b1;
+        idle = 0;
         for (cycles = 0; cycles < max_cycles; cycles++) begin
             @(posedge clk);
-            if (u_cpu.w_sleeping) break;
+            idle = (u_cpu.w_sleeping && irl_at < 0 && nmi_at < 0) ? idle + 1 : 0;
+            if (idle == 8) break;                   // asleep, nothing left to wake it
         end
         repeat (2) @(posedge clk);
         if (cycles >= max_cycles) begin

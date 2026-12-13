@@ -47,7 +47,8 @@ SH2_TRACE_SOURCES   := $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv \
                        $(SS_HVL_DIRECTORY)/$(SH2_TRACE_TB).sv
 SH2_TRACE_DIR       := obj_dir_$(SH2_TRACE_TB)
 SH2_TRACE_SH1_DIR   := obj_dir_$(SH2_TRACE_TB)_sh1
-SH2_TRACE_TESTS     := branch exceptions muldiv interrupts irl_auto nmi sh1_illegal
+SH2_TRACE_TESTS     := branch exceptions muldiv interrupts irl_auto nmi sh1_illegal \
+                       onchip_access manual_reset sleep_wake
 SH2_TRACE_SEEDS     ?= 1-200
 SH2_TRACE_SH1_SEEDS ?= 1-50
 SH2_TRACE_LENGTH    ?= 2000

@@ -15,7 +15,7 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | **Maturity** | Saturn Gate 1 in progress (2026-12-12): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts; no cache |
 | **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 257 of 257 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 257 of 257 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
-| **Next** | Gate 1: manual reset and the HM table 4.6 address errors; fit and timing estimate; a Yaul program. Gate 2: the cache and the on-chip modules |
+| **Next** | Gate 1: fit and timing estimate; a Yaul program. Gate 2: the cache and the on-chip modules |
 
 ## Parameters
 
@@ -60,10 +60,14 @@ EX; a taken BT or BF discards the two instructions fetched behind it. In a slot:
 
 **Exceptions.**
 
+- **Reset:** PC and SP come from vectors 0 and 1 (power-on), or from vectors 2 and 3
+  (H'08, H'0C) when the NMI pin is low as reset ends: a manual reset (HM 4.2). SR.I is
+  15 and VBR 0 either way.
 - **Illegal instruction** (vector 4): pushes the instruction's own address.
 - **TRAPA** pushes the next instruction's address.
-- **Data address error** (a word access at an odd address, or a longword access not on
-  a multiple of 4):
+- **Data address error** (a word access at an odd address, a longword access not on
+  a multiple of 4, or one of the on-chip accesses of HM table 4.6: a longword in
+  H'FFFFFE00-FFFFFEFF, a byte in H'FFFFFF00-FFFFFFFF, TAS.B anywhere on chip):
   - The access does not reach the bus. It reads 0, and a write does nothing.
   - The instruction still completes, register updates included, and the exception
     (vector 9) follows it. If the access was in a delayed branch or its slot, the
@@ -113,8 +117,6 @@ Rm), so a trace from the RTL lines up with the reference's.
 
 ### Not yet
 
-- **Manual reset** (NMI low as reset ends: PC and SP from vectors 2 and 3) and the
-  on-chip address errors of HM table 4.6, which `sh2_ref.py` already models.
 - **Gate 2:** the cache (`o_bus_burst` stays 0), the cache areas (purge, address and
   data arrays), the other on-chip modules and their interrupts.
 - `MASTER`, and `i_fti` (FRT input capture, Gate 2).
@@ -146,6 +148,9 @@ figures. A program passes model options in a `/* timing-args: ... */` comment li
 | `exceptions.S` | Illegal and slot illegal (a branch, TRAPA, an undefined opcode in a slot), TRAPA, RTE restoring SR, a moved VBR, address errors (odd word read, misaligned longword write and pre-decrement, in a delay slot, odd fetch, MAC.W's second operand) |
 | `muldiv.S` | Every multiply, MAC.W/MAC.L with S = 0 and 1 (saturation both ways), 32/16 and 64/32 unsigned and 16/16 signed division by DIV1 |
 | `interrupts.S`, `irl_auto.S`, `nmi.S` | IRL 9 masked at SR.I 15 and 9 and taken at 8, with the external vector (VECMD = 1) and the auto vector (VECMD = 0); NMI at SR.I 15 |
+| `sleep_wake.S` | SLEEP waits for IRL 9, which the bench gives while the CPU sleeps; the handler returns after the SLEEP |
+| `manual_reset.S` | NMI low from reset (`+NMI_LOW`): PC and SP from vectors 2 and 3, SR.I 15, VBR 0, ICR.NMIL 0, no NMI |
+| `onchip_access.S` | HM table 4.6: longword accesses in FE00-FEFF, byte accesses in FF00-FFFF and TAS.B on chip raise vector 9 after the instruction, also in a delay slot; the legal sizes do not |
 | `sh1_illegal.S` (SH1 = 1) | The nine SH-2-only instructions trap; one in a slot is slot illegal; MULS.W and MAC.W still work |
 | 200 random (SH-2) and 50 random (SH-1) | `sh2_random.py`: 2,000 instructions each from every non-branch instruction, every addressing mode, and forward BT, BF, BT/S, BF/S, BRA and BSR with random slot instructions |
 

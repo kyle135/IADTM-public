@@ -180,8 +180,12 @@ So a slot is MA states + IF states, as PM 7.4 says, with no special case.
    model's. Bringing it up also corrected the model (BT/S taken; the fetch in SLEEP's
    ID slot; the external vector fetch, `--ext-vector`, passed by a program's
    `timing-args:` comment line).
-4. The reference model's newer rules in the RTL: a manual reset when the NMI pin is
-   low as reset ends (PC and SP from vectors 2 and 3, HM 4.2); the on-chip address
-   errors of HM table 4.6, with `ss/sw/cpu/onchip_access.S` joining the suite; and the
-   bench delivering a pending +IRL_AT/+NMI_AT event while the CPU sleeps.
+4. **Done.** The reference model's newer rules in the RTL: a manual reset when the NMI
+   pin is low as reset ends (PC and SP from vectors 2 and 3, HM 4.2; bench
+   `+NMI_LOW`); the on-chip address errors of HM table 4.6; and the bench giving a
+   pending +IRL_AT/+NMI_AT event while the CPU sleeps, ending the run only when it
+   sleeps with none left. New programs `onchip_access.S` (written with the reference's
+   rules), `manual_reset.S` and `sleep_wake.S`; the timing model does not check the
+   states from a SLEEP to the instruction after the wake-up (a "W" record), which
+   are the bench's. 260 of 260 in both suites.
 5. Fit and timing estimate (the Gate 2 fit checkpoint includes it).

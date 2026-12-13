@@ -16,7 +16,8 @@ A timing file has one line per I record, in trace order: "E <pc> <state>". The R
 bench writes it with +TIMING=<file> (the state is its clock count when the
 instruction's EX ends). compare checks the differences between consecutive EX ends,
 which are the manual's execution states (PM 7.3), so the two files may start at
-different clocks.
+different clocks. The model writes "W" instead of "E" for the first instruction after a
+SLEEP: how long the CPU slept is the bench's, so that difference is not checked.
 
 The rules (PM 7.1-7.7; section numbers are the manual's):
   * Stages advance together, a slot at a time. A slot lasts one state unless an MA
@@ -200,6 +201,7 @@ TRAP_STAGES = ["EX", "EX", ("MA", False, 0), ("MA", False, 0), ("MA", False, 0),
 # Interrupt and address error: IF ID EX EX MA MA EX MA EX EX (7.7.7).
 INT_STAGES = ["EX", "EX", ("MA", False, 0), ("MA", False, 0), "EX", ("MA", False, 0),
               "EX", "EX"]
+SLEEP_OP = 0x001B
 ILLEGAL = Kind(TRAP_STAGES, flow="trap")
 INTERRUPT = Kind(INT_STAGES, flow="int")
 # An IRL interrupt with ICR.VECMD = 1 also reads its vector number from outside (HM
@@ -455,18 +457,24 @@ def model(ref_path, out_path, sh1, ext_vector=False):
     seq = build(read_stream(ref_path, sh1), ext_vector)
     result, _ = timing(seq)
     with open(out_path, "w", encoding="ascii") as f:
+        prev = None
         for it, t in result:
-            f.write(f"E {it.pc:08x} {t}\n")
+            # "W": the first instruction after a SLEEP. The CPU slept until an interrupt
+            # came, so the states since the SLEEP are the bench's, not the pipeline's.
+            tag = "W" if prev is not None and prev.op == SLEEP_OP else "E"
+            f.write(f"{tag} {it.pc:08x} {t}\n")
+            prev = it
     return len(result)
 
 
 def read_timing(path):
+    """[(pc, EX end, after a sleep)]: E records, and the model's W records."""
     out = []
     with open(path, encoding="ascii") as f:
         for line in f:
             p = line.split()
-            if p and p[0] == "E":
-                out.append((int(p[1], 16), int(p[2])))
+            if p and p[0] in ("E", "W"):
+                out.append((int(p[1], 16), int(p[2]), p[0] == "W"))
     return out
 
 
@@ -481,7 +489,7 @@ def compare(ref_path, rtl_path, limit=8):
             fails.append(f"#{i}: pc {rtl[i][0]:08x}, the model has {ref[i][0]:08x}")
             break
         dm, dr = ref[i][1] - ref[i - 1][1], rtl[i][1] - rtl[i - 1][1]
-        if dm != dr:
+        if dm != dr and not ref[i][2]:
             fails.append(f"#{i} {ref[i - 1][0]:08x} -> {ref[i][0]:08x}: {dr} states, "
                          f"the model {dm}")
             if len(fails) >= limit:

@@ -170,7 +170,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | Gate | Goal | Size | Status |
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
-| [1](#gate-1) | SH-2 instruction correctness | L | In progress: every instruction, branch and exception matches `sh2_ref.py`, and the pipeline gives the manual's cycle counts; manual reset, the table 4.6 address errors and Yaul remain |
+| [1](#gate-1) | SH-2 instruction correctness | L | In progress: every instruction, branch and exception matches `sh2_ref.py`, and the pipeline gives the manual's cycle counts; Yaul remains |
 | [2](#gate-2) | SH-2 on-chip modules and cache | L | Not started |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
@@ -234,12 +234,14 @@ like the SH-1/SH-2 programming manual.
 - [x] Delayed branches and their slots, including slot-illegal instructions
       (`branch.S`, `exceptions.S`): the slot illegal pushes the branch's target, and
       PC-relative addressing in a slot uses the target + 2.
-- [x] Exceptions: reset vectors, address errors (data: the instruction completes and
-      the exception follows it or its branch's slot; odd and on-chip fetches),
+- [x] Exceptions: reset vectors, a manual reset with NMI low (`manual_reset.S`),
+      address errors (data: the instruction completes and the exception follows it or
+      its branch's slot; odd and on-chip fetches; the on-chip accesses of HM table 4.6,
+      `onchip_access.S`),
       illegal instructions, `TRAPA`, `RTE`, a moved VBR (`exceptions.S`); IRL
       interrupts by level with SR.I masking, with the auto vector (ICR.VECMD = 0,
       `irl_auto.S`) and the external vector fetch (VECMD = 1, `interrupts.S`); NMI
-      (`nmi.S`); none between a branch and its slot or after LDC/LDS/STC/STS (checked
+      (`nmi.S`); SLEEP woken by an interrupt (`sleep_wake.S`); none between a branch and its slot or after LDC/LDS/STC/STS (checked
       by the reference's replay).
 - [x] Pipeline interlocks (load use, MAC busy) give the cycle counts in the manual.
       `hit_sh2` runs the five-stage pipeline (`hit_sh2/doc/HIT_SH2_PIPELINE.md`).

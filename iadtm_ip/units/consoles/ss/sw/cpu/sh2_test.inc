@@ -21,6 +21,7 @@
 
 #define STATUS  0x000FFFFC
 #define STACK   0x000F0000
+#define MSTACK  0x000EF000              /* SP after a manual reset */
 #define CNT     0x000E0000
 #define LASTVEC 0x000E0400
 #define LASTPC  0x000E0404
@@ -126,7 +127,7 @@ h_\vec:
         .global _start
 vectors:
         .long   _start, STACK                   /* 0, 1: reset PC, SP */
-        .long   h_bad, h_bad                    /* 2, 3 */
+        .long   _start, MSTACK                  /* 2, 3: manual reset PC, SP */
         .long   h_4, h_bad, h_6, h_bad          /* 4: illegal, 6: slot illegal */
         .long   h_bad, h_9, h_bad, h_11         /* 9: address error, 11: NMI */
         .rept   20
