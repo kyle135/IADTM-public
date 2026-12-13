@@ -552,7 +552,7 @@ module mips32_1
     wire [  1:0] exc_ce;                // Cause.CE value (Coprocessor Unusable only)
     wire         exc_bad_vaddr_we;      // BadVAddr capture enable
     wire [A-1:0] exc_bad_vaddr;         // BadVAddr value
-    wire         exc_tlb_refill;        // TLB refill (Phase 1: tied 0; Phase 3 will drive)
+    wire         exc_tlb_refill;        // The exception taken is a TLB refill (refill vector)
     wire         eret_req;              // ERET commit pulse
     wire [A-1:0] exception_vector;      // CP0 → PC: exception target
     wire         exception_taken;       // CP0 → PC: redirect pulse
@@ -1518,11 +1518,13 @@ module mips32_1
                           || (ex_mem_write && dbg_armed(dbg_dcic, memory_address, 32'h0A00_0000)));
     // A misaligned load or store, from the op code rather than from data_memory's
     // alignment check, which needs memory_read/memory_write and so says nothing when the
-    // access does not go out (a TLB miss, a data breakpoint). The data trap and, in the
-    // R3000A mode, the TLB exceptions wait on it: an address error outranks both.
+    // access does not go out (a TLB miss, a data breakpoint). The data trap and the TLB
+    // exceptions wait on it: an address error outranks both (MIPS32 PRA table 6.1; the
+    // R3081 manual's table 6.7). The op codes are data_memory's alignment list.
     wire ex_misalign = (((ex_mem_op_code == LH_OP) || (ex_mem_op_code == LHU_OP)
                          || (ex_mem_op_code == SH_OP)) && memory_address[0])
                      || (((ex_mem_op_code == LW_OP) || (ex_mem_op_code == SW_OP)
+                          || (ex_mem_op_code == LL_OP) || (ex_mem_op_code == SC_OP)
                           || (ex_mem_op_code == LWC1) || (ex_mem_op_code == SWC1)
                           || (ex_mem_op_code == LWC2) || (ex_mem_op_code == SWC2))
                          && (memory_address[1:0] != 2'b00));
@@ -1847,14 +1849,15 @@ module mips32_1
                              ex_dbg_d_match,                           // DA
                              ex_dbg_pc_match && !exc_int,              // PC
                              (ex_dbg_pc_match && !exc_int) || ex_dbg_d_match}; // DB
-    // R3000A mode: a data address error outranks Mod, TLBL and TLBS (IDT 79R3081 manual,
-    // table 6.7), so a misaligned access to an unmapped page is AdEL/AdES.
-    wire   ex_d_tlb_ok = !R3000A || !ex_misalign;
+    // A data address error outranks Mod, TLBL and TLBS (MIPS32 PRA table 6.1; the IDT
+    // 79R3081 manual's table 6.7), so a misaligned access to an unmapped, invalid or
+    // clean page is AdEL/AdES.
+    wire   ex_d_tlb_ok = !ex_misalign;
     assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && ex_d_tlb_ok && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && ex_d_tlb_ok && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && ex_d_tlb_ok && d_tlb_modified;
     assign exc_adel = (ex_ifault && ex_ifault_adel)
-                      || (ex_mem_read && (memory_align_fault || d_addr_error || (R3000A && ex_misalign)));
+                      || (ex_mem_read && (memory_align_fault || d_addr_error || ex_misalign));
     // An isolated store (R3000A, SR.IsC) makes no data_memory access, so data_memory
     // checks no alignment for it; the R3000A checks the address ahead of the cache, so
     // a misaligned SH, SW or SWC2 still raises AdES here.
@@ -1863,7 +1866,7 @@ module mips32_1
                                || (((ex_mem_op_code == SW_OP) || (ex_mem_op_code == SWC2))
                                    && (memory_address[1:0] != 2'b00)));
     assign exc_ades = ex_mem_write && (memory_align_fault || d_addr_error || ex_isc_misalign
-                                       || (R3000A && ex_misalign));
+                                       || ex_misalign);
     assign exc_cpu  = ex_cpu_unusable;
     assign exc_sys  = ex_syscall;
     assign exc_bp   = ex_break;
@@ -1893,11 +1896,11 @@ module mips32_1
                             : exc_debug ? CP0_EXC_BP
                             : exc_cpu  ? CP0_EXC_CPU
                             : exc_mcheck ? CP0_EXC_MCHECK
+                            : exc_adel ? CP0_EXC_ADEL
+                            : exc_ades ? CP0_EXC_ADES
                             : exc_mod  ? CP0_EXC_MOD
                             : exc_tlbs ? CP0_EXC_TLBS
                             : exc_tlbl ? CP0_EXC_TLBL
-                            : exc_adel ? CP0_EXC_ADEL
-                            : exc_ades ? CP0_EXC_ADES
                             : exc_sys  ? CP0_EXC_SYS
                             : exc_bp   ? CP0_EXC_BP
                             : exc_ov   ? CP0_EXC_OV
@@ -1910,7 +1913,12 @@ module mips32_1
     assign exc_epc          = ex_in_delay_slot ? (ex_pc - 32'd4) : ex_pc;
     assign exc_bad_vaddr    = ex_ifault ? ex_pc : ex_mem_address;
     assign exc_bad_vaddr_we = exc_adel | exc_ades | exc_tlbl | exc_tlbs | exc_mod;
-    assign exc_tlb_refill   = ex_ifault_refill || (d_tlb_miss && (ex_mem_read || ex_mem_write));
+    // The refill offset only when the exception taken is the TLB miss itself: an
+    // interrupt on a fetch that missed (its NOP takes interrupts) and an address error
+    // that outranks a data miss use their own vectors.
+    assign exc_tlb_refill   = ((exc_code == CP0_EXC_TLBL) || (exc_code == CP0_EXC_TLBS))
+                              && (ex_ifault_refill
+                                  || (d_tlb_miss && ex_d_tlb_ok && (ex_mem_read || ex_mem_write)));
     assign eret_req         = ex_eret && !exception_req;
     // TLBWI/TLBWR write the TLB once, as they leave EX: not while EX is held (TLBWR's
     // Random moves every cycle), and not when an exception (an interrupt, a Machine

@@ -25,6 +25,14 @@
 //   T11 TLBWR with Wired = 14 writes entry 14 or 15
 //   T12 kseg2 is mapped; instruction fetch through the TLB (JALR to a kuseg alias of
 //       the ROM)
+//   T13 a data address error outranks the data TLB exceptions (MIPS32 PRA table 6.1):
+//       a misaligned LW, SW, LL and SC to an unmapped page, LH to an invalid page and
+//       SW to a clean page take AdEL/AdES at the general vector, not TLB Refill, TLBL
+//       or Mod
+//   T14 an interrupt taken on a fetch that missed the TLB uses the interrupt's vector,
+//       not the refill vector: a JALR to an unmapped page with Status.IE set in its
+//       delay slot and Int(0) held high. Each exception logged must have the vector
+//       of its own ExcCode
 // ============================================================================
 `timescale 1ns/1ps
 `default_nettype none
@@ -52,6 +60,7 @@ module mips32_1_tlb_tb;
     logic [31:0] d_HADDR, d_HWDATA, d_HRDATA;
 
     logic [31:0] rom [0:ROM_WORDS-1];
+    logic [5:0]  irq = 6'b0;                    // hw_irq; T14 raises Int(0)
     logic [31:0] dmem [logic [31:0]];          // written words, by physical word address
 
     // Register numbers
@@ -92,6 +101,10 @@ module mips32_1_tlb_tb;
         ddph_w    <= d_HWRITE;
         ddph_addr <= d_HADDR;
         if (d_HSEL && d_HTRANS[1]) xfers.push_back('{d_HADDR, d_HWRITE, d_HPROT});
+        // T14: a store to result slot 35 raises Int(0); the next store to the exception
+        // log (the handler) drops it
+        if (ddph && ddph_w && (ddph_addr == RES_PA + 32'(4 * 35))) irq <= 6'b000001;
+        else if (ddph && ddph_w && (ddph_addr >= LOG_PA) && (ddph_addr < RES_PA)) irq <= 6'b0;
     end
 
     mips32_1 #(.A(32), .D(32), .O(5)) u_dut (
@@ -101,7 +114,7 @@ module mips32_1_tlb_tb;
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .perf_ext(4'h0), .hw_irq(6'b0),
+        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .perf_ext(4'h0), .hw_irq(irq),
         .o_icache_invalidate(), .o_dcache_invalidate(),
         .o_iline_req(), .o_iline_addr(), .o_iline_cacheable(),
         .i_iline_hit(1'b0), .i_iline_data('0),
@@ -128,6 +141,15 @@ module mips32_1_tlb_tb;
     endfunction
     function automatic logic [31:0] sw(input int rt, base, input logic [15:0] off);
         return {6'h2B, base[4:0], rt[4:0], off};
+    endfunction
+    function automatic logic [31:0] lh(input int rt, base, input logic [15:0] off);
+        return {6'h21, base[4:0], rt[4:0], off};
+    endfunction
+    function automatic logic [31:0] ll(input int rt, base, input logic [15:0] off);
+        return {6'h30, base[4:0], rt[4:0], off};
+    endfunction
+    function automatic logic [31:0] sc(input int rt, base, input logic [15:0] off);
+        return {6'h38, base[4:0], rt[4:0], off};
     endfunction
     function automatic logic [31:0] mtc0(input int rt, rd, input logic [2:0] sel = 3'd0);
         return {6'h10, 5'h04, rt[4:0], rd[4:0], 8'd0, sel};
@@ -238,6 +260,7 @@ module mips32_1_tlb_tb;
 
     // PCs of the instructions that fault, for the EPC checks
     int pc_mod, pc_refill, pc_inval, pc_mc_dup, pc_mc_ovl;
+    int pc_ade [6];
 
     initial begin
         foreach (rom[i]) rom[i] = NOP;
@@ -373,11 +396,39 @@ module mips32_1_tlb_tb;
         emit(jalr(RA, T9));
         emit(NOP);
         res(S0, 33);
+        // T13: the log pointer first (no exception since T10), then six misaligned
+        // accesses whose page would also fault: entries 5-10 of the log
+        res(K1, 34);
+        li(T3, 32'h0060_0000);                             // no entry
+        pc_ade[0] = pc; emit(lw(T1, T3, 16'h0002));
+        pc_ade[1] = pc; emit(sw(T1, T3, 16'h0001));
+        li(T3, 32'h0080_1000);                             // entry 1's odd page, V = 0
+        pc_ade[2] = pc; emit(lh(T1, T3, 16'h0005));
+        li(T3, 32'h0040_1000);                             // entry 0's odd page, D = 0
+        pc_ade[3] = pc; emit(sw(T1, T3, 16'h0002));
+        li(T3, 32'h0060_0000);
+        pc_ade[4] = pc; emit(ll(T1, T3, 16'h0006));
+        pc_ade[5] = pc; emit(sc(T1, T3, 16'h000A));
+        // T14: entry 8 maps 0x0070_2000 to ROM offset 0x1000 (jr ra); 0x0070_1FFC, the
+        // word before it, has no entry. The handler returns to EPC + 4, into that page
+        tlbwi_at(8, 32'h0070_2005, elo(20'h1FC01, 3'd2, 0, 1, 0), elo(20'h0, 3'd0, 0, 0, 0), 32'h0);
+        setc0(C_STATUS, 32'h0040_0400);                    // IM2, IE clear
+        res(ZERO, 35);                                     // Int(0) goes high
+        li(T0, 32'h0040_0401);                             // IM2, IE
+        li(T9, 32'h0070_1FFC);
+        emit(jalr(RA, T9));
+        emit(mtc0(T0, C_STATUS));
+        setc0(C_STATUS, 32'h0040_0000);
+        res(K1, 36);                                       // log pointer after T14
         // Done
         li(T1, 32'h0000_D0D0);
         res(T1, 63);
         emit(32'h1000_FFFF);                               // b .
         emit(NOP);
+        if (pc > 12'hFFC) $fatal(1, "program overlaps the T14 routine at 0x1000");
+        pc = 32'h1000;                                     // T14: VA 0x0070_2000
+        emit(jr(RA));   emit(NOP);
+        emit(jr(RA));   emit(NOP);                         // if EPC + 4 skipped the first
     end
 
     //-------------------------------------------------------------------------
@@ -466,7 +517,7 @@ module mips32_1_tlb_tb;
         check(rslot(27) == 32'h0,         $sformatf("T10 entry 3 not written (EntryLo0 %08h)", rslot(27)));
         check(lg(4, 0)[6:2] == 5'd24,        $sformatf("T10 overlap with a 16 KB entry: Machine Check (%08h)", lg(4, 0)));
         check(lg(4, 1) == 32'hBFC0_0000 + 32'(pc_mc_ovl), $sformatf("T10 EPC = the TLBWI (%08h)", lg(4, 1)));
-        check(lg(5, 6) == 32'h0,             $sformatf("T10 in-place rewrite and another ASID: no exception (%0h)", lg(5, 6)));
+        check(rslot(34) == 32'hA000_80A0,    $sformatf("T10 in-place rewrite and another ASID: no exception (log at %08h)", rslot(34)));
         check(rslot(28) == 32'h0088_8008, $sformatf("T10 ASID 7 uses entry 5 (%08h)", rslot(28)));
         check(rslot(29) == 32'h0012_3008, $sformatf("T10 ASID 5 still uses entry 0 (%08h)", rslot(29)));
         // T11
@@ -475,6 +526,37 @@ module mips32_1_tlb_tb;
         // T12
         check(rslot(32) == 32'h00CC_1004, $sformatf("T12 kseg2 0xC000_1004 -> 0x00CC_1004 (%08h)", rslot(32)));
         check(rslot(33) == 32'h0000_1234, $sformatf("T12 fetch through the TLB ran the routine (s0 = %08h)", rslot(33)));
+        // T13
+        begin
+            string       what [6] = '{"LW, no entry", "SW, no entry", "LH, invalid page",
+                                      "SW, clean page", "LL, no entry", "SC, no entry"};
+            logic [4:0]  code [6] = '{5'd4, 5'd5, 5'd4, 5'd5, 5'd4, 5'd5};
+            logic [31:0] bad  [6] = '{32'h0060_0002, 32'h0060_0001, 32'h0080_1005,
+                                      32'h0040_1002, 32'h0060_0006, 32'h0060_000A};
+            for (int k = 0; k < 6; k++) begin
+                check(lg(5 + k, 0)[6:2] == code[k],
+                      $sformatf("T13 %s: %s, not a TLB exception (Cause %08h)", what[k],
+                                code[k] == 5'd4 ? "AdEL" : "AdES", lg(5 + k, 0)));
+                check(lg(5 + k, 6) == 32'h380,
+                      $sformatf("T13 %s: general vector (%0h)", what[k], lg(5 + k, 6)));
+                check((lg(5 + k, 1) == 32'hBFC0_0000 + 32'(pc_ade[k])) && (lg(5 + k, 2) == bad[k]),
+                      $sformatf("T13 %s: EPC, BadVAddr (%08h, %08h)", what[k], lg(5 + k, 1), lg(5 + k, 2)));
+            end
+        end
+
+        // T14
+        begin
+            int n;
+            n = int'((rslot(36) - 32'hA000_8000) >> 5);
+            check(n > 11, $sformatf("T14 an exception was taken (log entries %0d..%0d)", 11, n - 1));
+            for (int e = 11; e < n; e++) begin
+                logic [4:0] c;
+                c = lg(e, 0)[6:2];
+                $display("       T14 log %0d: Cause %08h EPC %08h vector %0h", e, lg(e, 0), lg(e, 1), lg(e, 6));
+                check(((c == 5'd0) && (lg(e, 6) == 32'h380)) || ((c == 5'd2) && (lg(e, 6) == 32'h200)),
+                      $sformatf("T14 log %0d: ExcCode %0d has its own vector (%0h)", e, c, lg(e, 6)));
+            end
+        end
 
         $display("[mips32_1_tlb_tb] %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count == 0) $display("[mips32_1_tlb_tb] SIMULATION PASS");
