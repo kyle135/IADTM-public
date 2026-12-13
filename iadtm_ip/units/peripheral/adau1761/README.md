@@ -94,5 +94,5 @@ clocks, 64 BCLKs a frame with halves of 3 or 4 clocks, and the frame means of co
 
 - Hardware: heard on the ZedBoard (2026-12-05, TG-16 title music in both ears and in-game
   sound, one output jack). The other jack and the LD2/LD3 setup indicators were not checked.
-- The PLL mode (TurboDuo build) has not yet been heard on the board.
+- The PLL mode is heard on the board in the TurboDuo build (`Exile`'s CD music, 2026-12-07).
 - No volume control or record path.

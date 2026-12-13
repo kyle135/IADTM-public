@@ -283,7 +283,7 @@ cmd <= 48'h51_0000_0000_01;   // 0x51 = CMD17, then address, then CRC
 - Known issue: a card that answers CMD0 but gives no reply to CMD8 is treated
   as a version 1 card (the timeout value 0xFF has the "illegal command" bit
   set), so it fails at step 3 and shows `Err3` instead of `Err2`.
-- The design has not been simulated or tested on hardware.
+- The design has not been tested on hardware. Its bench is `hvl/sd_reader_tb.sv`.
 
 ## Simulation
 

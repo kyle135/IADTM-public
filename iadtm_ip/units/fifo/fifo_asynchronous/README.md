@@ -469,7 +469,7 @@ Both are gone.
   enable (§9.3); a registered, decoded copy of the synchronized read pointer
   would shorten it at the cost of one more clock of full-flag latency.
 - The UVM environment (`fifo_asynchronous_uvm_tb`) has not been run since the
-  2026-10-27 changes.
+  2026-10-27 changes and no longer builds: it uses the core's old port names (`BUG-085`).
 
 Writes and reads are already gated internally with `~o_full` and `~o_empty`,
 respectively. Both pointer synchronizers use their destination-domain reset,

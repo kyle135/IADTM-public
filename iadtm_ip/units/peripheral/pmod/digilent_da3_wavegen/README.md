@@ -214,7 +214,7 @@ at the output within 4 µs. For example, `16'h4000` gives about 0.625 V.
   board's XC3S100E-4CP132. On 2026-11-13 the full ISE flow (XST through
   BitGen, with the UCF) placed and routed it in 104 of 960 slices and 1 of 4 block RAMs (the sine table), with
   a worst path of 6.7 ns against the 20 ns clock constraint.
-- The design has not been simulated or tested on hardware.
+- The design has not been tested on hardware. Its bench is `hvl/da3_wavegen_tb.sv`.
 
 ## Simulation
 
