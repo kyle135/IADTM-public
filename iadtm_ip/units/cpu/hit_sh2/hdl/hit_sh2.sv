@@ -11,8 +11,15 @@
 //      interrupt controller (hit_sh2_intc), the division unit (hit_sh2_divu), the
 //      free-running timer (hit_sh2_frt), the watchdog timer (hit_sh2_wdt), the bus
 //      state controller's registers (hit_sh2_bsc), SBYCR with the UBC and SCI stubs
-//      (hit_sh2_stubs), and the cache with CCR (hit_sh2_cache). The DMAC follows; until
-//      then its registers read 0 and ignore writes.
+//      (hit_sh2_stubs), the cache with CCR (hit_sh2_cache) and the DMA controller
+//      (hit_sh2_dmac).
+//
+//      Internal bus: the CPU (its cache misses and uncached accesses, and its on-chip
+//      register accesses) and the DMAC share it (HM 7.11.2). An access in progress
+//      keeps it, a line fill for all four reads; the DMAC keeps it for a whole unit,
+//      and in burst mode for the whole transfer. After a cycle-steal unit a waiting
+//      CPU access goes first. Cache hits and the cache's own areas need no bus, so the
+//      CPU runs on during DMA while it hits.
 //
 //      The core's on-chip register accesses (H'FFFFFE00-FFFFFFFF) come out on its
 //      peripheral port; every module decodes its own addresses, drives 0 on the read
@@ -64,6 +71,7 @@ module hit_sh2
     input  wire  [7:0]    i_ivec,               // Vector number
     input  wire           i_nmi,                // NMI pin (edge set by ICR.NMIE)
     input  wire           i_fti,                // FRT input capture pin (MINIT/SINIT)
+    input  wire  [1:0]    i_dreq,               // DMAC request pins DREQ1, DREQ0
     //------------------------------------------//---------------------------------------
     // Debug                                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -73,20 +81,103 @@ module hit_sh2
     //-----------------------------------------------------------------------------------
     // Peripheral bus
     //-----------------------------------------------------------------------------------
+    // The modules see pb_*; the core's port is cpb_*, the DMAC's dm_* (arbitrated)
     logic         pb_req, pb_we, pb_ready;
     logic [8:0]   pb_adr;
     logic [3:0]   pb_be;
     logic [31:0]  pb_wdat, pb_rdat;
+    logic         cpb_req, cpb_we, cpb_ready;
+    logic [8:0]   cpb_adr;
+    logic [3:0]   cpb_be;
+    logic [31:0]  cpb_wdat;
     logic [31:0]  intc_rdat, divu_rdat, frt_rdat, wdt_rdat, bsc_rdat, stub_rdat, ccr_rdat;
+    logic [31:0]  dmac_rdat;
     logic         divu_ready;
 
     assign pb_rdat  = intc_rdat | divu_rdat | frt_rdat | wdt_rdat | bsc_rdat | stub_rdat |
-                      ccr_rdat;
+                      ccr_rdat | dmac_rdat;
 
-    // The core's bus port, before the cache
+    // The core's bus port, before the cache; the cache's bus side, before the arbiter
     logic         c_req, c_we, c_ifetch, c_tas, c_ready;
     logic [31:0]  c_adr, c_wdat, c_rdat;
     logic [3:0]   c_be;
+    logic         x_req, x_we, x_burst, x_more, x_ready;
+    logic [26:0]  x_adr;
+    logic [3:0]   x_be;
+    logic [31:0]  x_wdat;
+
+    // DMAC master port
+    logic         dm_req, dm_onc, dm_we, dm_own, dm_yield, dm_ready, dmae, nmi_ev;
+    logic [31:0]  dm_adr, dm_wdat, dm_rdat;
+    logic [3:0]   dm_be;
+    logic [1:0]   dei;
+    /* verilator lint_off UNUSEDSIGNAL */      // the trace bench reads these
+    logic         dm_busy, trd, trd_ch;
+    logic [31:0]  trd_adr, trd_val;
+    logic [1:0]   trd_sz;
+    /* verilator lint_on UNUSEDSIGNAL */
+
+    //-----------------------------------------------------------------------------------
+    // Internal bus arbiter: the CPU or the DMAC
+    //-----------------------------------------------------------------------------------
+    logic         r_lock_cpu;                   // a CPU access (or line fill) in progress
+    logic         r_yield;                      // a cycle-steal unit ended: CPU first
+    wire          cpu_req   = x_req || cpb_req;
+    wire          grant_dma = !r_lock_cpu && dm_own && !(r_yield && cpu_req);
+    wire          bus_rdy   = i_bus_ready;
+    wire          cpu_done  = !grant_dma && ((x_req && bus_rdy) || (cpb_req && pb_ready));
+    wire          dm_done   = grant_dma && dm_req && (dm_onc ? pb_ready : bus_rdy);
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_lock_cpu <= 1'b0;
+            r_yield    <= 1'b0;
+        end else if (i_ce) begin
+            r_lock_cpu <= !grant_dma && cpu_req && (!cpu_done || (x_req && x_more));
+            if (cpu_done || dm_done) r_yield <= 1'b0;
+            if (dm_yield)            r_yield <= 1'b1;
+        end
+    end
+
+    // External bus
+    always_comb begin
+        if (grant_dma) begin
+            o_bus_req  = dm_req && !dm_onc;
+            o_bus_adr  = dm_adr[26:0];
+            o_bus_we   = dm_we;
+            o_bus_be   = dm_be;
+            o_bus_wdat = dm_wdat;
+            o_bus_burst = 1'b0;
+        end else begin
+            o_bus_req  = x_req;
+            o_bus_adr  = x_adr;
+            o_bus_we   = x_we;
+            o_bus_be   = x_be;
+            o_bus_wdat = x_wdat;
+            o_bus_burst = x_burst;
+        end
+    end
+    assign x_ready = !grant_dma && i_bus_ready;
+
+    // Peripheral bus
+    always_comb begin
+        if (grant_dma) begin
+            pb_req  = dm_req && dm_onc;
+            pb_adr  = dm_adr[8:0];
+            pb_we   = dm_we;
+            pb_be   = dm_be;
+            pb_wdat = dm_wdat;
+        end else begin
+            pb_req  = cpb_req;
+            pb_adr  = cpb_adr;
+            pb_we   = cpb_we;
+            pb_be   = cpb_be;
+            pb_wdat = cpb_wdat;
+        end
+    end
+    assign cpb_ready = !grant_dma && pb_ready;
+    assign dm_ready  = dm_done;
+    assign dm_rdat   = dm_onc ? pb_rdat : i_bus_rdat;
     assign pb_ready = divu_ready;
 
     // Interrupts
@@ -97,7 +188,7 @@ module hit_sh2
     logic         divu_req, frt_ici, frt_oci, frt_ovi, wdt_iti, bsc_cmi;
     logic [6:0]   divu_vec;
     // by hit_sh2_intc's source number (SCI ERI, RXI, TXI, TEI: the stub never requests)
-    assign mod_req = {frt_ovi, frt_oci, frt_ici, 4'h0, bsc_cmi, wdt_iti, 2'b00, divu_req};
+    assign mod_req = {frt_ovi, frt_oci, frt_ici, 4'h0, bsc_cmi, wdt_iti, dei, divu_req};
 
     //-----------------------------------------------------------------------------------
     // CPU core
@@ -117,12 +208,12 @@ module hit_sh2
         .o_bus_tas      ( c_tas         ),
         .i_bus_ready    ( c_ready       ),
         .i_bus_rdat     ( c_rdat        ),
-        .o_pb_req       ( pb_req        ),
-        .o_pb_adr       ( pb_adr        ),
-        .o_pb_we        ( pb_we         ),
-        .o_pb_be        ( pb_be         ),
-        .o_pb_wdat      ( pb_wdat       ),
-        .i_pb_ready     ( pb_ready      ),
+        .o_pb_req       ( cpb_req       ),
+        .o_pb_adr       ( cpb_adr       ),
+        .o_pb_we        ( cpb_we        ),
+        .o_pb_be        ( cpb_be        ),
+        .o_pb_wdat      ( cpb_wdat      ),
+        .i_pb_ready     ( cpb_ready     ),
         .i_pb_rdat      ( pb_rdat       ),
         .i_nmie         ( nmie          ),
         .i_vecmd        ( vecmd         ),
@@ -130,6 +221,8 @@ module hit_sh2
         .i_mlvl         ( mlvl          ),
         .i_mvec         ( mvec          ),
         .i_msrc         ( msrc          ),
+        .i_dmae         ( dmae          ),
+        .o_nmi_ev       ( nmi_ev        ),
         .i_irl          ( i_irl         ),
         .o_iack         ( o_iack        ),
         .o_iack_lvl     ( o_iack_lvl    ),
@@ -158,13 +251,14 @@ module hit_sh2
         .i_tas          ( c_tas         ),
         .o_ready        ( c_ready       ),
         .o_rdat         ( c_rdat        ),
-        .o_bus_req      ( o_bus_req     ),
-        .o_bus_adr      ( o_bus_adr     ),
-        .o_bus_we       ( o_bus_we      ),
-        .o_bus_be       ( o_bus_be      ),
-        .o_bus_wdat     ( o_bus_wdat    ),
-        .o_bus_burst    ( o_bus_burst   ),
-        .i_bus_ready    ( i_bus_ready   ),
+        .o_bus_req      ( x_req         ),
+        .o_bus_adr      ( x_adr         ),
+        .o_bus_we       ( x_we          ),
+        .o_bus_be       ( x_be          ),
+        .o_bus_wdat     ( x_wdat        ),
+        .o_bus_burst    ( x_burst       ),
+        .o_bus_more     ( x_more        ),
+        .i_bus_ready    ( x_ready       ),
         .i_bus_rdat     ( i_bus_rdat    ),
         .i_pb_req       ( pb_req        ),
         .i_pb_adr       ( pb_adr        ),
@@ -172,6 +266,41 @@ module hit_sh2
         .i_pb_be        ( pb_be         ),
         .i_pb_wdat      ( pb_wdat       ),
         .o_pb_rdat      ( ccr_rdat      )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // DMA controller
+    //-----------------------------------------------------------------------------------
+    hit_sh2_dmac u_dmac (
+        .i_clk          ( i_clk         ),
+        .i_ce           ( i_ce          ),
+        .i_rst_n        ( i_rst_n       ),
+        .i_pb_req       ( pb_req        ),
+        .i_pb_adr       ( pb_adr        ),
+        .i_pb_we        ( pb_we         ),
+        .i_pb_be        ( pb_be         ),
+        .i_pb_wdat      ( pb_wdat       ),
+        .o_pb_rdat      ( dmac_rdat     ),
+        .o_req          ( dm_req        ),
+        .o_adr          ( dm_adr        ),
+        .o_onc          ( dm_onc        ),
+        .o_we           ( dm_we         ),
+        .o_be           ( dm_be         ),
+        .o_wdat         ( dm_wdat       ),
+        .o_own          ( dm_own        ),
+        .o_yield        ( dm_yield      ),
+        .i_ready        ( dm_ready      ),
+        .i_rdat         ( dm_rdat       ),
+        .i_dreq         ( i_dreq        ),
+        .i_nmi_ev       ( nmi_ev        ),
+        .o_dei          ( dei           ),
+        .o_dmae         ( dmae          ),
+        .o_busy         ( dm_busy       ),
+        .o_trd          ( trd           ),
+        .o_trd_ch       ( trd_ch        ),
+        .o_trd_adr      ( trd_adr       ),
+        .o_trd_sz       ( trd_sz        ),
+        .o_trd_val      ( trd_val       )
     );
 
     //-----------------------------------------------------------------------------------
@@ -274,5 +403,7 @@ module hit_sh2
         .i_pb_wdat      ( pb_wdat       ),
         .o_pb_rdat      ( stub_rdat     )
     );
+
+    wire unused = &{1'b0, dm_adr[31:27]};
 endmodule
 `default_nettype wire

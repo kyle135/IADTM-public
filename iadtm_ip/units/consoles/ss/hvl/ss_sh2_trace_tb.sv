@@ -23,6 +23,9 @@
 //      FRT input capture: the FTI pin starts high, falls once +FTI_FALL_AT=<n>
 //      instructions have run and rises again at +FTI_RISE_AT=<n> (either also while
 //      the CPU sleeps).
+//      DMAC requests: DREQ0 and DREQ1 start high; +DREQ<n>_FALL_AT=<i> drives one low
+//      once i instructions have run and +DREQ<n>_RISE_AT=<i> high again (either also
+//      while the CPU sleeps). The run does not end while the DMAC is busy.
 //
 //      Cache line fills (o_bus_burst) are checked: four longword reads of the line
 //      the CPU asks for, the wanted longword last (HM figure 8.4); the run fails
@@ -66,6 +69,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     int          irl_at, irl_lvl, irl_vec, nmi_at, idle;
     int          fti_fall_at, fti_rise_at;
     logic        fti;
+    int          dreq_fall_at [2], dreq_rise_at [2];
+    logic [1:0]  dreq;
     int          icount, retired;
     bit          zero_wait;
     string       timing_file;
@@ -92,6 +97,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         .i_ivec       ( ivec       ),
         .i_nmi        ( nmi        ),
         .i_fti        ( fti        ),
+        .i_dreq       ( dreq       ),
         .o_pc         ( dbg_pc     ),
         .o_retire     ( dbg_retire )
     );
@@ -136,7 +142,13 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         .i_v         ( u_cpu.u_core.w_trv   ),
         .i_v_adr     ( u_cpu.u_core.w_trv_adr ),
         .i_v_sz      ( u_cpu.u_core.w_trv_sz ),
-        .i_v_val     ( u_cpu.u_core.w_trv_val )
+        .i_v_val     ( u_cpu.u_core.w_trv_val ),
+        .i_xdma      ( u_cpu.u_core.r_xdma  ),
+        .i_d         ( u_cpu.trd            ),
+        .i_d_ch      ( u_cpu.trd_ch         ),
+        .i_d_adr     ( u_cpu.trd_adr        ),
+        .i_d_sz      ( u_cpu.trd_sz         ),
+        .i_d_val     ( u_cpu.trd_val        )
     );
 
     //-----------------------------------------------------------------------------------
@@ -185,6 +197,17 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
             (icount >= fti_rise_at || u_cpu.u_core.w_sleeping)) begin
             fti         <= 1'b1;
             fti_rise_at <= -1;
+        end
+        for (int c = 0; c < 2; c++) begin
+            if (dreq_fall_at[c] >= 0 && (icount >= dreq_fall_at[c] || u_cpu.u_core.w_sleeping)) begin
+                dreq[c]         <= 1'b0;
+                dreq_fall_at[c] <= -1;
+            end
+            if (dreq_fall_at[c] < 0 && dreq_rise_at[c] >= 0 &&
+                (icount >= dreq_rise_at[c] || u_cpu.u_core.w_sleeping)) begin
+                dreq[c]         <= 1'b1;
+                dreq_rise_at[c] <= -1;
+            end
         end
         if (nmi_at >= 0 && (icount >= nmi_at || u_cpu.u_core.w_sleeping)) begin
             nmi    <= 1'b0;                                   // falling edge
@@ -244,6 +267,11 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         if (!$value$plusargs("FTI_FALL_AT=%d", fti_fall_at)) fti_fall_at = -1;
         if (!$value$plusargs("FTI_RISE_AT=%d", fti_rise_at)) fti_rise_at = -1;
         fti = 1'b1;
+        if (!$value$plusargs("DREQ0_FALL_AT=%d", dreq_fall_at[0])) dreq_fall_at[0] = -1;
+        if (!$value$plusargs("DREQ0_RISE_AT=%d", dreq_rise_at[0])) dreq_rise_at[0] = -1;
+        if (!$value$plusargs("DREQ1_FALL_AT=%d", dreq_fall_at[1])) dreq_fall_at[1] = -1;
+        if (!$value$plusargs("DREQ1_RISE_AT=%d", dreq_rise_at[1])) dreq_rise_at[1] = -1;
+        dreq = 2'b11;
         zero_wait = $test$plusargs("ZERO_WAIT");
         timing_fd = 0;
         if ($value$plusargs("TIMING=%s", timing_file)) timing_fd = $fopen(timing_file, "w");
@@ -258,7 +286,9 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         for (cycles = 0; cycles < max_cycles; cycles++) begin
             @(posedge clk);
             idle = (u_cpu.u_core.w_sleeping && irl_at < 0 && nmi_at < 0 && fti_fall_at < 0 &&
-                    fti_rise_at < 0) ? idle + 1 : 0;
+                    fti_rise_at < 0 && dreq_fall_at[0] < 0 && dreq_rise_at[0] < 0 &&
+                    dreq_fall_at[1] < 0 && dreq_rise_at[1] < 0 && !u_cpu.dm_busy)
+                   ? idle + 1 : 0;
             if (idle == 8) break;                   // asleep, nothing left to wake it
         end
         repeat (2) @(posedge clk);

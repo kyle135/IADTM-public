@@ -7,7 +7,7 @@
 //  Module:      ss_sh2_trace_monitor
 //  Description:
 //      Writes hit_sh2's event trace in the format sw/tools/sh2_ref.py writes and
-//      compares (I, R, S, X and V records; see that file's header). Connected by the bench
+//      compares (I, R, S, X, V and D records; see that file's header). Connected by the bench
 //      to the core's trace ports, each of which is an event in the clock it is high.
 //
 //      Register writes come from two pipeline stages. Within one clock the monitor
@@ -22,7 +22,10 @@
 //
 //      I, S, X and V records are separate streams in the comparison, so their order
 //      against the R records within a clock does not matter. A V record is an on-chip
-//      register read: address, size in bytes, the value read (zero-extended).
+//      register read: address, size in bytes, the value read (zero-extended). A D
+//      record is a write the DMAC makes: channel, address, size in bytes, value; the
+//      comparison takes each channel's D records as a stream of its own. An X record
+//      for a DMA address error carries the tag dmaae.
 //
 //      Plusargs: +TRACE=<file> (default sh2_rtl.trace)
 //  Date:        2026-12-13
@@ -75,7 +78,14 @@ module ss_sh2_trace_monitor (
     input  wire          i_v,
     input  wire  [31:0]  i_v_adr,
     input  wire  [1:0]   i_v_sz,                // 0 byte, 1 word, 2 longword
-    input  wire  [31:0]  i_v_val
+    input  wire  [31:0]  i_v_val,
+    input  wire          i_xdma,                // a DMA address error (vector 10)
+    // D: a write the DMAC makes
+    input  wire          i_d,
+    input  wire          i_d_ch,
+    input  wire  [31:0]  i_d_adr,
+    input  wire  [1:0]   i_d_sz,                // 0 byte, 1 word, 2 longword
+    input  wire  [31:0]  i_d_val
 );
     int    fd;
     string path;
@@ -139,10 +149,13 @@ module ss_sh2_trace_monitor (
                           i_bus_be, lanes(i_bus_be, i_bus_wdat), i_s_pc);
             if (i_v)
                 $fdisplay(fd, "V %08x %0d %08x", i_v_adr, 1 << i_v_sz, i_v_val);
+            if (i_d)
+                $fdisplay(fd, "D %0d %08x %0d %08x", i_d_ch, i_d_adr, 1 << i_d_sz, i_d_val);
             if (i_x) begin
                 if (i_xnmi)      $fdisplay(fd, "X %0d %08x %08x nmi", i_xvec, i_xpc, i_sr);
                 else if (i_xmod) $fdisplay(fd, "X %0d %08x %08x %s", i_xvec, i_xpc, i_sr,
                                            msrc(i_xsrc));
+                else if (i_xdma) $fdisplay(fd, "X %0d %08x %08x dmaae", i_xvec, i_xpc, i_sr);
                 else if (i_xint) $fdisplay(fd, "X %0d %08x %08x irl%0d", i_xvec, i_xpc, i_sr,
                                            i_xlvl);
                 else             $fdisplay(fd, "X %0d %08x %08x", i_xvec, i_xpc, i_sr);

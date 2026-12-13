@@ -22,7 +22,7 @@
 //
 //      Resets: i_rst_n resets everything; the slave SH-2 and the 68000 also wait for the
 //      SMPC (SSHON, SNDON).
-//  Date:        2026-12-11
+//  Date:        2026-12-13
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss
@@ -206,6 +206,7 @@ module ss
         .i_ivec       ( w_ivec        ),
         .i_nmi        ( w_nmi         ),
         .i_fti        ( w_fti_m       ),
+        .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
         .o_pc         ( o_m_pc        ),
         .o_retire     (               ));
 
@@ -229,6 +230,7 @@ module ss
         .i_ivec       ( 8'd0          ),
         .i_nmi        ( 1'b0          ),
         .i_fti        ( w_fti_s       ),
+        .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
         .o_pc         ( o_s_pc        ),
         .o_retire     (               ));
     /* verilator lint_on PINCONNECTEMPTY */

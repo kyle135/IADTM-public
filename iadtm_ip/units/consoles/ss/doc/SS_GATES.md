@@ -171,7 +171,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
 | [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-3 of 5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-4 of 5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
@@ -301,13 +301,24 @@ Step 3 done (2026-12-13):
   `make sh2_trace` passes 317 of 317 and `make sh2_timing` 264 of 264 (3 skipped).
   Sixteen planted RTL bugs are each caught.
 
+Step 4 done (2026-12-13):
+- **The DMAC.** `hit_sh2_dmac`: two channels, auto request and DREQ, every unit size
+  and address mode, cycle steal and burst, both priority modes, DEI, NMIF and DMA
+  address errors (vector 10). It shares the pins with the CPU through an arbiter in
+  `hit_sh2`. `ss.sv` ties DREQ high until Gate 3. The trace has a D record for each
+  DMA write; `sh2_ref.py` models the DMAC and compares them.
+- **Programs.** `dmac.S` checks 90 answers. `make sh2_trace` passes 318 of 318 and
+  `make sh2_timing` 264 of 264 (4 skipped).
+  Eighteen planted RTL bugs are each caught.
+
 - [x] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
       purge and address/data-array areas; `CCR`. (Step 3.)
-- [ ] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
+- [x] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
       capture), WDT (interval mode), DMAC (both channels, auto request), INTC (vectors,
-      levels, on-chip priorities), BSC registers, UBC stub, SCI stub. **Done:** all
-      but the DMAC (steps 1-2).
-- [ ] Each checked against the SH7604 hardware manual with self-checking benches.
+      levels, on-chip priorities), BSC registers, UBC stub, SCI stub. **Done**
+      (steps 1, 2 and 4).
+- [x] Each checked against the SH7604 hardware manual with self-checking benches
+      (`intc.S`, `divu.S`, `frt.S`, `wdt.S`, `bsc.S`, `stubs.S`, `cache.S`, `dmac.S`).
 - [ ] **Fit checkpoint 1** recorded.
 
 <a id="gate-3"></a>

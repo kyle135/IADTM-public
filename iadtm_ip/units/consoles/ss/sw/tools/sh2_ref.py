@@ -24,29 +24,45 @@ work the same way:
                               cache-through addresses), the byte enables (bit 3 =
                               D31-D24: big-endian, so a byte at a multiple of 4 is
                               lane 3), and the data with disabled lanes zeroed
-    X <vec> <pc> <sr> [irl<level>|nmi|<module source>]
+    X <vec> <pc> <sr> [irl<level>|nmi|<module source>|dmaae]
                               an exception or interrupt was taken: the vector number
                               (decimal), and the PC and SR pushed on the stack. An
                               interrupt adds its source: irl1-irl15 (the IRL level),
                               nmi, or an on-chip module's (MODULE_SOURCES); for IRL the
                               vector is the one the system answered in the external
-                              vector fetch
+                              vector fetch; dmaae marks a DMA address error (vector 10)
     V <addr> <size> <value>   an on-chip register read (H'FFFFFE00 up, not an address
                               error): the address, the size in bytes, and the value
                               read, zero-extended
+    D <ch> <addr> <size> <value>
+                              a write the DMAC made: the channel, the full address,
+                              the size in bytes and the value, zero-extended
 
-Numbers are hex except the R register number, the X vector and the V size.
-compare_traces compares the five streams (I, R, S, X, V) separately, as the PS1's does:
-the RTL may run past the reference's SLEEP in the I, R and V streams (instructions
-already in its pipeline), so the reference must be a prefix of those; S and X must
-match exactly.
+Numbers are hex except the R register number, the X vector, the V and D sizes and the
+D channel. compare_traces compares the six streams (I, R, S, X, V, D) separately, as
+the PS1's does: the RTL may run past the reference's SLEEP in the I, R and V streams
+(instructions already in its pipeline), so the reference must be a prefix of those; S
+and X must match exactly; D must match exactly for each channel, but the two channels'
+writes are not compared with each other's order.
+
+The DMAC (Saturn Gate 2, HM section 9): SAR, DAR, TCR and CHCR of both channels
+(H'FFFFFF80-9C) and DMAOR (H'FFFFFFB0), 32-bit only and volatile (replayed), and DRCR0/1
+(H'FFFFFE71/72, bytes). A channel's whole transfer runs as soon as a register write or
+a DREQ pin change (run --dreq-pin, applied like the NMI pin) lets it start, choosing
+between channels as the RTL does (fixed priority, or round robin with channel 1 first
+after reset: VERIFY N); the programs wait for TE before reading what it wrote. Its
+reads and writes bypass the cache. A 16-byte unit writes DAR + 0, 4, 8, 12 unless DM is
+fixed (VERIFY O). An address error skips that access (a read gives 0), sets AE after
+the unit and stops the channels; the model owes a vector 10 exception, taken where the
+RTL's dmaae X record says (or at the next boundary without an RTL trace). An NMI sets
+NMIF. Single address mode (TA = 1) never transfers, as in the RTL.
 
 Replayed reads (Saturn Gate 2): some on-chip registers change with time (VOLATILE: the
-FRT's FTCSR, FRC and ICR, the WDT's registers, the BSC's RTCSR and RTCNT), which an
-instruction-level model cannot know. Given an RTL trace (run --rtl-trace), the model
-takes each on-chip read's V record in order, checks that its address and size are the
-model's own read's, and for a volatile register uses the RTL's value. For every other
-register the V streams are simply compared.
+FRT's FTCSR, FRC and ICR, the WDT's registers, the BSC's RTCSR and RTCNT, the DMAC's
+longword registers), which an instruction-level model cannot know. Given an RTL trace
+(run --rtl-trace), the model takes each on-chip read's V record in order, checks
+that its address and size are the model's own read's, and for a volatile register
+uses the RTL's value. For every other register the V streams are simply compared.
 
 SH1 switch (--sh1, SH2(sh1=True)): the SH-1 instruction set, which is the SH-2's minus
 DMULS.L, DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF. Each raises the general
@@ -265,7 +281,14 @@ ONCHIP_REGS = {**INTC_REGS, **DIVU_REGS}
 # Time-dependent registers, by address: their reads replay the RTL's value
 VOLATILE = ({0xFFFFFE11, 0xFFFFFE12, 0xFFFFFE13, 0xFFFFFE18, 0xFFFFFE19,   # FRT
              0xFFFFFE80, 0xFFFFFE81, 0xFFFFFE83}                           # WDT
-            | set(range(0xFFFFFFF0, 0xFFFFFFF8)))                          # RTCSR, RTCNT
+            | set(range(0xFFFFFFF0, 0xFFFFFFF8))                           # RTCSR, RTCNT
+            | set(range(0xFFFFFF80, 0xFFFFFFA0))                           # SAR-CHCR 0/1
+            | set(range(0xFFFFFFB0, 0xFFFFFFB4)))                          # DMAOR
+# DMAC (HM table 9.2): channel c's SAR, DAR, TCR, CHCR at DMAC_BASE + 16c + 0/4/8/12
+DMAC_BASE = 0xFFFFFF80
+DMAOR = 0xFFFFFFB0
+DRCR = (0xFFFFFE71, 0xFFFFFE72)
+VEC_DMA_ADDRESS = 10
 # BSC registers (HM table 7.2): name -> (longword address, writable bits, reset)
 BSC_REGS = {
     "bcr1":  (0xFFFFFFE0, 0x1FF7, 0x03F0),
@@ -294,6 +317,10 @@ def _module_reset():
         "sbycr": 0x00,
         "sci": {0xFFFFFE00: 0x00, 0xFFFFFE01: 0xFF, 0xFFFFFE02: 0x00, 0xFFFFFE03: 0xFF},
         "ubc": {a: 0 for a in UBC_CELLS},
+        "dmac": {"sar": [0, 0], "dar": [0, 0], "tcr": [0, 0], "chcr": [0, 0],
+                 "drcr": [0, 0], "dmaor": 0, "terd": [False, False], "aerd": False,
+                 "nmird": False, "rr": 1, "hold": None, "pin": [1, 1],
+                 "edge": [False, False], "bedge": [False, False]},
     }
 
 
@@ -1292,6 +1319,7 @@ class SH2:
         self.irl_schedule = {}           # step -> (level, vector): IRL pins from then on
         self.nmi_schedule = set()        # steps at which an NMI edge arrives
         self.nmi_pin_schedule = {}       # step -> NMI pin level (step 0: at reset)
+        self.dreq_schedule = {}          # step -> [(channel, DREQ pin level), ...]
         self.nmi_pin = 1
         self.irl = (0, 0)                # current IRL (level, vector)
         self.nmi_pending = False
@@ -1301,6 +1329,7 @@ class SH2:
         self.intc["icr"] = ICR_NMIL
         self.mod = _module_reset()
         self.cache = Cache()             # its arrays survive reset; CCR does not
+        self.dma_ae_owed = 0             # DMA address errors not yet taken (vector 10)
         self.v_replay = None             # the RTL's V records (replay_volatile)
         self.v_pos = 0
         self._pins_done = -1             # schedule applied through this step
@@ -1405,6 +1434,18 @@ class SH2:
             return m["sci"].get(addr, 0x84 if addr == 0xFFFFFE04 else 0)
         if 0xFFFFFF40 <= addr <= 0xFFFFFF7B:                     # UBC stub: 16, 32
             return self._ubc(addr, size)
+        d = m["dmac"]
+        if DMAC_BASE <= addr < DMAC_BASE + 0x20 or addr == DMAOR:
+            if size != 4:
+                self._size_error(addr, size, "the DMAC (longwords)")
+            if addr == DMAOR:
+                return d["dmaor"]
+            c, reg = (addr - DMAC_BASE) >> 4, (addr >> 2) & 3
+            return d[("sar", "dar", "tcr", "chcr")[reg]][c]
+        if addr in DRCR:
+            if size != 1:
+                self._size_error(addr, size, "DRCR")
+            return d["drcr"][DRCR.index(addr)]
         return None
 
     def _ubc(self, addr, size, value=None):
@@ -1491,7 +1532,182 @@ class SH2:
         if 0xFFFFFF40 <= addr <= 0xFFFFFF7B:
             self._ubc(addr, size, value & M32)
             return True
+        d = m["dmac"]
+        if DMAC_BASE <= addr < DMAC_BASE + 0x20 or addr == DMAOR:
+            if size != 4:
+                self._size_error(addr, size, "the DMAC (longwords)")
+            if addr == DMAOR:
+                old = d["dmaor"]
+                ae = old & 4 and (value & 4 or not d["aerd"])
+                nmif = old & 2 and (value & 2 or not d["nmird"])
+                d["dmaor"] = (value & 9) | (4 if ae else 0) | (2 if nmif else 0)
+                d["aerd"] = d["nmird"] = False
+            else:
+                c, reg = (addr - DMAC_BASE) >> 4, (addr >> 2) & 3
+                if reg == 0:
+                    d["sar"][c] = value & M32
+                elif reg == 1:
+                    d["dar"][c] = value & M32
+                elif reg == 2:
+                    d["tcr"][c] = value & 0xFFFFFF
+                else:
+                    te = d["chcr"][c] & 2 and (value & 2 or not d["terd"][c])
+                    d["chcr"][c] = (value & 0xFFFD) | (2 if te else 0)
+                    d["terd"][c] = False
+            self._dma_run()
+            return True
+        if addr in DRCR:
+            if size != 1:
+                self._size_error(addr, size, "DRCR")
+            d["drcr"][DRCR.index(addr)] = value & 3
+            return True
         return False
+
+    # -- DMAC ------------------------------------------------------------------------
+    def _dma_flags_read(self, addr, value):
+        """Remember TE, AE and NMIF read as 1 (they clear when then written 0)."""
+        d = self.mod["dmac"]
+        if addr == DMAOR:
+            d["aerd"] = d["aerd"] or bool(value & 4)
+            d["nmird"] = d["nmird"] or bool(value & 2)
+        elif addr in (DMAC_BASE + 0x0C, DMAC_BASE + 0x1C):
+            c = (addr - DMAC_BASE) >> 4
+            d["terd"][c] = d["terd"][c] or bool(value & 2)
+
+    def _dma_enabled(self, c):
+        """DE, DME, and not TE, NMIF, AE or single address mode (TA, not built)."""
+        d = self.mod["dmac"]
+        chcr = d["chcr"][c]
+        return bool(chcr & 1 and d["dmaor"] & 1 and not chcr & 2
+                    and not d["dmaor"] & 6 and not chcr & 8)
+
+    def _dma_requests(self):
+        """The channels that ask for a unit: enabled, and auto request (AR), or DREQ
+        (DRCR = 0) at its active level (DS = 0, AL), or an edge (DS = 1) waiting or
+        continuing a burst."""
+        d = self.mod["dmac"]
+        out = []
+        for c in range(2):
+            chcr = d["chcr"][c]
+            if not self._dma_enabled(c):
+                d["edge"][c] = d["bedge"][c] = False
+                continue
+            if chcr & 0x200:
+                out.append(c)
+            elif d["drcr"][c] == 0:
+                if chcr & 0x40:
+                    if d["edge"][c] or d["bedge"][c]:
+                        out.append(c)
+                elif d["pin"][c] == (chcr >> 5) & 1:
+                    out.append(c)
+        return out
+
+    def _dreq_pin(self, c, level):
+        """The DREQ pin of channel c goes to level: the edge AL selects (0 falling,
+        1 rising) is a request for an enabled channel in edge mode."""
+        d = self.mod["dmac"]
+        if self.sh1 or d["pin"][c] == level:
+            return
+        d["pin"][c] = level
+        chcr = d["chcr"][c]
+        if chcr & 0x40 and level == (chcr >> 5) & 1 and self._dma_enabled(c):
+            d["edge"][c] = True
+        self._dma_run()
+
+    @staticmethod
+    def dma_fault(addr, size):
+        """HM table 4.6 for the DMAC: misaligned, a longword in H'FFFFFE00-FFFFFEFF, a
+        byte in H'FFFFFF00-FFFFFFFF."""
+        if addr % size:
+            return True
+        if addr >= 0xFFFFFE00:
+            return (size == 4 and addr < 0xFFFFFF00) or (size == 1 and addr >= 0xFFFFFF00)
+        return False
+
+    def _dma_access(self, addr, size, value=None):
+        """A DMAC read (value None) or write: on chip, or external memory at A26-A0;
+        never the cache."""
+        if self.onchip(addr):
+            if value is None:
+                v = self._module_read(addr, size)
+                return self._intc_read(addr, size) if v is None else v
+            if not self._module_write(addr, size, value):
+                self._intc_write(addr, size, value)
+            return None
+        if value is None:
+            return self.mem.read(addr & 0x07FFFFFF, size)
+        self.mem.write(addr & 0x07FFFFFF, size, value)
+        return None
+
+    def _dma_run(self):
+        """Run every enabled channel to its end, one transfer unit at a time, with the
+        RTL's choice of channel (HM 9.3.3). The model moves a whole transfer at once: the
+        programs read the destination only after TE (a replayed read)."""
+        d = self.mod["dmac"]
+        if self.sh1 or getattr(self, "_dma_busy", False):
+            return
+        self._dma_busy = True                 # a unit's own register writes re-enter
+        try:
+            while True:
+                req = self._dma_requests()
+                if not req:
+                    d["hold"] = None
+                    return
+                if d["hold"] in req:
+                    c = d["hold"]
+                elif len(req) == 2:
+                    c = d["rr"] if d["dmaor"] & 8 else 0
+                else:
+                    c = req[0]
+                self._dma_unit(c)
+        finally:
+            self._dma_busy = False
+
+    def _dma_unit(self, c):
+        d = self.mod["dmac"]
+        chcr = d["chcr"][c]
+        ts, sm, dm = (chcr >> 10) & 3, (chcr >> 12) & 3, (chcr >> 14) & 3
+        size = 4 if ts == 3 else 1 << ts
+        n = 16 if ts == 3 else size
+        tcr = d["tcr"][c]
+        nwr = 1 if ts != 3 else (4 if tcr == 0 or tcr >= 4 else tcr)
+        sar, dar = d["sar"][c], d["dar"][c]
+        if chcr & 0x40 and not chcr & 0x200:  # an edge starts the unit (and a burst)
+            d["edge"][c] = False
+            if chcr & 0x10:
+                d["bedge"][c] = True
+        aerr = False
+        data = []
+        for i in range(4 if ts == 3 else 1):
+            a = (sar + 4 * i) & M32 if ts == 3 else sar
+            if self.dma_fault(a, size):
+                aerr = True
+                data.append(0)
+            else:
+                data.append(self._dma_access(a, size))
+        for i in range(nwr):
+            # VERIFY O: a 16-byte unit writes DAR + 0, 4, 8, 12 unless DM is fixed
+            a = (dar + 4 * i) & M32 if ts == 3 and dm != 0 else dar
+            if self.dma_fault(a, size):
+                aerr = True
+                continue
+            self._dma_access(a, size, data[i])
+            self.trace.append(f"D {c} {a:08x} {size} {data[i]:08x}")
+        if ts == 3:
+            d["sar"][c] = (sar + 16) & M32
+        elif sm in (1, 2):
+            d["sar"][c] = (sar + (n if sm == 1 else -n)) & M32
+        if dm in (1, 2):
+            d["dar"][c] = (dar + (n if dm == 1 else -n)) & M32
+        d["tcr"][c] = (tcr - (nwr if ts == 3 else 1)) & 0xFFFFFF
+        if d["tcr"][c] == 0:
+            d["chcr"][c] |= 2
+            d["bedge"][c] = False
+        if aerr:
+            d["dmaor"] |= 4
+            self.dma_ae_owed += 1
+        d["rr"] = 1 - c
+        d["hold"] = c if chcr & 0x10 and d["tcr"][c] else None
 
     def _onchip_read(self, addr, size):
         """An on-chip register read (not an address error), with its V record."""
@@ -1511,6 +1727,7 @@ class SH2:
                                  f"{v_addr:08x}")
             if volatile:
                 value = v_value
+        self._dma_flags_read(addr, value)
         self.trace.append(f"V {addr:08x} {size} {value:08x} {self.cur_pc:08x}")
         return value
 
@@ -1523,7 +1740,7 @@ class SH2:
                                      f"not an access size the SH7604 allows")
                 return name, addr - base
         raise ModelError(f"on-chip register {addr:08x}: not modeled (Gate 2 models the INTC, "
-                         f"DIVU, FRT, WDT, BSC, SBYCR, and UBC and SCI stubs so far)")
+                         f"DIVU, FRT, WDT, BSC, SBYCR, DMAC, and UBC and SCI stubs so far)")
 
     def _intc_read(self, addr, size):
         name, off = self._intc_reg(addr, size)
@@ -1654,6 +1871,7 @@ class SH2:
         self.intc["icr"] = ICR_NMIL if self.nmi_pin else 0
         self.mod = _module_reset()
         self.cache.ccr = 0
+        self.dma_ae_owed = 0
 
     def exception(self, vector, saved_pc, tag=None):
         saved_sr = self.sr
@@ -1712,10 +1930,13 @@ class SH2:
         if due:
             self.irl = self.irl_schedule[due[-1]]
         if any(self._pins_done < k <= upto for k in self.nmi_schedule):
-            self.nmi_pending = True
+            self._nmi_request()
         for k in sorted(k for k in self.nmi_pin_schedule   # step 0: reset set it
                         if self._pins_done < k <= upto):
             self._nmi_pin(self.nmi_pin_schedule[k])
+        for k in sorted(k for k in self.dreq_schedule if self._pins_done < k <= upto):
+            for c, level in self.dreq_schedule[k]:
+                self._dreq_pin(c, level)
         for k in sorted(k for k in self.module_schedule if self._pins_done < k <= upto):
             for source, on in self.module_schedule[k]:
                 (self.module_req.add if on else self.module_req.discard)(source)
@@ -1725,7 +1946,8 @@ class SH2:
         """While asleep: apply the next scheduled change after those applied so far,
         as if it arrived during sleep. False if the schedule has no more."""
         later = [k for sched in (self.irl_schedule, self.nmi_schedule,
-                                 self.nmi_pin_schedule, self.module_schedule)
+                                 self.nmi_pin_schedule, self.module_schedule,
+                                 self.dreq_schedule)
                  for k in sched if k > self._pins_done]
         if not later:
             return False
@@ -1743,7 +1965,7 @@ class SH2:
                 while not self.pending_interrupt() and self._next_event():
                     pass
         else:
-            while not self.pending_interrupt():
+            while not self.pending_interrupt() and not self.dma_ae_owed:
                 if not self._next_event():
                     return False
         self.sleeping = False
@@ -1757,7 +1979,14 @@ class SH2:
         self.nmi_pin = level
         self.intc["icr"] = (self.intc["icr"] & ~ICR_NMIL) | (ICR_NMIL if level else 0)
         if bool(self.intc["icr"] & ICR_NMIE) == bool(level):
-            self.nmi_pending = True
+            self._nmi_request()
+
+    def _nmi_request(self):
+        """An NMI request: pending, and DMAOR.NMIF set (HM 9.2.5), which stops the
+        DMAC; the model's transfers are already done."""
+        self.nmi_pending = True
+        if not self.sh1:
+            self.mod["dmac"]["dmaor"] |= 2
 
     def module_level(self, source):
         ipr, shift = MODULE_SOURCES[source][:2]
@@ -1798,6 +2027,14 @@ class SH2:
             return best
         return None
 
+    def _take_dmaae(self):
+        """A DMA address error (HM 4.6, 9.3.6): vector 10, SR.I unchanged, taken at
+        the next boundary not in a delay slot, even after an instruction that accepts
+        no interrupt (as the RTL does)."""
+        self.dma_ae_owed -= 1
+        self.cur_pc = self.pc
+        self.exception(VEC_DMA_ADDRESS, self.pc, "dmaae")
+
     def take_interrupt(self, vector, source, level):
         saved_pc = self.pc
         self.cur_pc = saved_pc
@@ -1813,6 +2050,9 @@ class SH2:
         self._pins()
         pending = self.pending_interrupt()
         if not self.replay_interrupts:
+            if self.dma_ae_owed:              # the RTL takes it ahead of interrupts
+                self._take_dmaae()
+                return True
             if pending:
                 self.take_interrupt(*pending)
                 return True
@@ -1822,6 +2062,13 @@ class SH2:
             vector, source, level = points.pop(0)
             if not points:
                 del self.interrupt_points[self.steps]
+            if source == "dmaae":
+                if not self.dma_ae_owed:
+                    raise ModelError(f"the RTL takes a DMA address error before "
+                                     f"instruction #{self.steps} ({self.pc:08x}); the "
+                                     f"model's DMAC made none")
+                self._take_dmaae()
+                return True
             name = f"irl{level}" if source == "irl" else source
             where = f"before instruction #{self.steps} ({self.pc:08x})"
             mask = (self.sr >> 4) & 15
@@ -1933,7 +2180,7 @@ def disassemble(op):
 
 def read_trace(path):
     """Return the I, R, S, X and V streams of a trace file as lists of tuples."""
-    streams = {"I": [], "R": [], "S": [], "X": [], "V": []}
+    streams = {"I": [], "R": [], "S": [], "X": [], "V": [], "D": []}
     with open(path, encoding="ascii") as handle:
         for number, line in enumerate(handle, 1):
             fields = line.split()
@@ -1960,6 +2207,9 @@ def read_trace(path):
                     pc = int(fields[4], 16) if len(fields) > 4 else None
                     streams["V"].append((int(fields[1], 16), int(fields[2]),
                                          int(fields[3], 16), pc))
+                elif kind == "D":
+                    streams["D"].append((int(fields[1]), int(fields[2], 16),
+                                         int(fields[3]), int(fields[4], 16)))
                 else:
                     raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
             except (IndexError, ValueError):
@@ -1974,7 +2224,7 @@ def parse_source(tag):
         return "nmi", 15
     if tag.startswith("irl") and tag[3:].isdigit() and 1 <= int(tag[3:]) <= 15:
         return "irl", int(tag[3:])
-    if tag in MODULE_SOURCES:
+    if tag in MODULE_SOURCES or tag == "dmaae":
         return tag, None
     raise ValueError(f"unknown interrupt source {tag!r}")
 
@@ -2069,6 +2319,18 @@ def compare_traces(ref_path, rtl_path, context=6):
                             f"  reference: {fmt(a)}\n  RTL:       {fmt(b)}")
             break
 
+    for ch in range(2):                       # each channel's DMA writes, in order
+        ref_d = [d[1:] for d in ref["D"] if d[0] == ch]
+        rtl_d = [d[1:] for d in rtl["D"] if d[0] == ch]
+        for k in range(max(len(ref_d), len(rtl_d))):
+            a = ref_d[k] if k < len(ref_d) else None
+            b = rtl_d[k] if k < len(rtl_d) else None
+            if a != b:
+                fmt = lambda e: "none" if e is None else f"{e[1]} bytes at {e[0]:08x}: {e[2]:08x}"
+                failures.append(f"D stream: channel {ch} write #{k} differs\n"
+                                f"  reference: {fmt(a)}\n  RTL:       {fmt(b)}")
+                break
+
     if ref["X"] != rtl["X"]:
         k = next((i for i, (a, b) in enumerate(zip(ref["X"], rtl["X"])) if a != b),
                  min(len(ref["X"]), len(rtl["X"])))
@@ -2111,6 +2373,13 @@ def _nmi_pin(text):
     return _int(step), int(level)
 
 
+def _dreq_pin(text):
+    channel, step, level = text.split(":")
+    if channel not in ("0", "1") or level not in ("0", "1"):
+        raise argparse.ArgumentTypeError(f"DREQ {text!r} is not CHANNEL:STEP:0|1")
+    return int(channel), _int(step), int(level)
+
+
 def _region(text):
     base, size = text.split(":")
     return _int(base), _int(size)
@@ -2136,6 +2405,9 @@ def main(argv=None):
     run.add_argument("--nmi-pin", type=_nmi_pin, action="append", default=[],
                      help="STEP:0|1: the NMI pin level from instruction STEP on; step 0 "
                           "is the level at reset (default high; repeatable)")
+    run.add_argument("--dreq-pin", type=_dreq_pin, action="append", default=[],
+                     help="CHANNEL:STEP:0|1: a DMAC DREQ pin's level from instruction "
+                          "STEP on (default high; repeatable)")
     run.add_argument("--module", type=_module, action="append", default=[],
                      help="STEP:SOURCE:0|1: a module interrupt request from instruction "
                           f"STEP on; SOURCE is one of {', '.join(MODULE_SOURCES)} (repeatable)")
@@ -2158,6 +2430,8 @@ def main(argv=None):
     cpu.irl_schedule = {step: (level, vector) for step, level, vector in args.irl}
     cpu.nmi_schedule = set(args.nmi)
     cpu.nmi_pin_schedule = dict(args.nmi_pin)
+    for channel, step, level in args.dreq_pin:
+        cpu.dreq_schedule.setdefault(step, []).append((channel, level))
     for step, source, on in args.module:
         cpu.module_schedule.setdefault(step, []).append((source, on))
     if args.rtl_trace:

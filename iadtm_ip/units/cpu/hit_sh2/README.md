@@ -12,11 +12,11 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, and the cache are in; the DMAC is not |
-| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 317 of 317 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace, 51 of them with the cache on; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S`, `divu.S` and `cache.S` are left out: on-chip access times and cache misses are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
+| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, the cache and the DMAC are in; the fit checkpoint is next |
+| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 318 of 318 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace, 51 of them with the cache on; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S`, `divu.S`, `cache.S` and `dmac.S` are left out: on-chip access times, cache misses and DMA cycles are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
 | **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
-| **Next** | Gate 2 step 4: the DMAC |
+| **Next** | Gate 2 step 5: fit checkpoint 1 and the clocking decision |
 
 ## Files
 
@@ -31,6 +31,7 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | `hdl/hit_sh2_bsc.sv` | `hit_sh2_bsc`, the bus state controller's registers and refresh timer |
 | `hdl/hit_sh2_stubs.sv` | `hit_sh2_stubs`, SBYCR and the UBC and SCI registers, without function |
 | `hdl/hit_sh2_cache.sv` | `hit_sh2_cache`, the 4 KB cache and CCR, between the core and the pins |
+| `hdl/hit_sh2_dmac.sv` | `hit_sh2_dmac`, the two-channel DMA controller |
 
 ## Parameters
 
@@ -115,7 +116,7 @@ ready low (the DIVU while it divides). Address errors (HM table 4.6) never reach
 So far:
 
 - **INTC** (`hit_sh2_intc`): ICR (NMIL reads the NMI pin; NMIE, VECMD), IPRA, IPRB,
-  VCRA-VCRD, VCRWDT, and VCRDMA0/1 until the DMAC arrives; reserved bits read 0. It
+  VCRA-VCRD, VCRWDT and VCRDMA0/1 (the DMAC's vectors); reserved bits read 0. It
   picks the requesting module with the highest IPRA/IPRB level (level 0 masks it),
   ties in HM table 5.4's order, and hands it to the core: NMI wins, then IRL or the
   module by level, IRL winning a tie. A module's vector is its VCR field; it never
@@ -163,7 +164,22 @@ remembers being read as 1 until the next write to its register.
 - **New address errors** (HM table 4.6) on the SH-2: a PC-relative access to the purge
   or address array area, and TAS.B to those or the data array area.
 
-The DMAC's registers read 0 and ignore writes until its step.
+- **DMAC** (`hit_sh2_dmac`, HM section 9): two channels in dual address mode, with
+  SAR, DAR, TCR, CHCR, DMAOR and DRCR on the peripheral bus.
+  - **Requests:** auto request, or the new `i_dreq[1:0]` pins by level or edge.
+    Single address mode (TA = 1) is not built, and the SCI's requests never come.
+  - **Units:** byte, word, longword or 16 bytes, with fixed, incrementing or
+    decrementing addresses, in cycle-steal or burst mode.
+  - **Priority:** fixed or round robin.
+  - **Ending:** TE (with DEI through the INTC); a DE or DME of 0, NMIF (each NMI
+    edge) or AE stops the channels after the unit in progress.
+  - **Address errors** (a misaligned access; a size HM table 4.6 forbids on chip)
+    skip that access, set AE, and make the core take vector 10.
+  - **Its accesses** share the pins and the peripheral bus with the CPU through an
+    arbiter in `hit_sh2`. They never look in the cache, so a DMA write behind a
+    cached line leaves it stale.
+  - The choices the manual leaves open are
+    [VERIFY N-P](doc/HIT_SH2_GATE2.md#decisions-marked-verify).
 
 **Multiplier.** One signed 33 × 33 multiplier serves MUL.L, MULS.W, MULU.W, DMULS.L,
 DMULU.L and both MAC forms; its operands are sign- or zero-extended to suit each one.
@@ -184,7 +200,7 @@ Rm), so a trace from the RTL lines up with the reference's.
 
 ### Not yet
 
-- **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): the DMAC.
+- **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): fit checkpoint 1. Single address DMA.
 - **Gate 13:** on-chip module access times (the HM's peripheral bus cycles), the
   DIVU's 6-clock overflow end and its extra clock for a read right after a write, and
   the cache's timing: a miss's cycles, a purge's two, and the fetches the real chip
@@ -218,7 +234,8 @@ itself checked (`sh2_timing.py selftest`) against table B.1 and the manual's wor
 figures. A program passes model options in a `/* timing-args: ... */` comment line
 (`interrupts.S`: `--ext-vector`, the external vector fetch). A program whose timing the
 model does not cover says `/* timing: skip <reason> */` and is left out (`intc.S` and
-`divu.S`: the DIVU's waits; `cache.S`: its misses).
+`divu.S`: the DIVU's waits; `cache.S`: its misses; `dmac.S`: the bus cycles DMA
+steals).
 
 | Programs | What they cover |
 | --- | --- |
@@ -236,6 +253,7 @@ model does not cover says `/* timing: skip <reason> */` and is left out (`intc.S
 | `bsc.S` | The BSC: reset values, longword and 16-bit reads, the H'A55A key (no key, 16-bit writes ignored), writable bits; the refresh timer's CMF, CMF's clear and CMI |
 | `stubs.S` | SCI registers and SSR's fixed H'84; SBYCR; UBC by 16- and 32-bit access |
 | `cache.S` | The cache, 87 known answers worked from HM tables 8.3 and 8.4, running in the cache-through area: CCR, CP; fills, hits of each size, LRU order through read hits, write hits and fills, a purged way not preferred; write-through and stale lines; associative purge; OD and ID; TAS.B past the cache; a cached routine changed behind the cache; the data array of each way, an address array write making a line; two-way mode and its RAM; TAS.B address errors in the cache's areas |
+| `dmac.S` | The DMAC, 90 known answers: registers; NMIF from a bench NMI; TE, AE and NMIF's read-then-write clear; round robin from reset and fixed priority; byte, word, longword and 16-byte units, every address mode, burst and cycle steal; TCR not a multiple of 4; DEI on both channels; a misaligned source and an on-chip longword destination (vector 10); the DIVU as destination and source; a DMA write behind a cached line; DREQ0 by level and DREQ1 by edge from the bench |
 | `sh1_illegal.S` (SH1 = 1) | The nine SH-2-only instructions trap; one in a slot is slot illegal; MULS.W and MAC.W still work |
 | 200 random (SH-2), 50 with the cache on, and 50 random (SH-1) | `sh2_random.py`: 2,000 instructions each from every non-branch instruction, every addressing mode, and forward BT, BF, BT/S, BF/S, BRA and BSR with random slot instructions; the cache-on ones purge and enable the cache first, and the bench checks each line fill's order |
 

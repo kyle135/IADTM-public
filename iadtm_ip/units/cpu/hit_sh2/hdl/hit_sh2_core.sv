@@ -29,6 +29,10 @@
 //      system answers with i_ivec_ready and the vector number on i_ivec. The INTC
 //      (hit_sh2_intc) gives ICR's NMIE and VECMD and the winning on-chip module
 //      request; NMI wins, then IRL, then a module, an IRL winning a tie (HM 5.4).
+//      A pulse on i_dmae (the DMAC's address error) is held until taken, as vector 10
+//      at the next instruction boundary outside a delay slot, after a CPU address
+//      error and before any interrupt (HM table 4.1); it also wakes SLEEP. o_nmi_ev
+//      marks each NMI edge, which sets the DMAC's NMIF.
 //
 //      On-chip registers (H'FFFFFE00-FFFFFFFF): the MA stage's accesses that are not
 //      address errors leave on the peripheral port (o_pb_*), with the external bus's
@@ -98,6 +102,8 @@ module hit_sh2_core
     input  wire  [3:0]    i_mlvl,               // ... at this level (1-15)
     input  wire  [7:0]    i_mvec,               // ... with this vector
     input  wire  [3:0]    i_msrc,               // ... from this source (trace only)
+    input  wire           i_dmae,               // DMAC address error (a pulse; vector 10)
+    output logic          o_nmi_ev,             // An NMI edge (sets DMAOR.NMIF)
     //------------------------------------------//---------------------------------------
     // Interrupts and pins                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -121,6 +127,7 @@ module hit_sh2_core
     localparam logic [7:0]  VEC_SLOT  = 8'd6;
     localparam logic [7:0]  VEC_ADR   = 8'd9;
     localparam logic [7:0]  VEC_NMI   = 8'd11;
+    localparam logic [7:0]  VEC_DMAE  = 8'd10;
     localparam logic [2:0]  MM_W      = SH1 ? 3'd3 : 3'd2;   // MULS.W, MULU.W, MAC.W
     localparam logic [2:0]  MM_L      = 3'd4;                // MAC.L, MUL.L, DMULx.L
 
@@ -231,9 +238,15 @@ module hit_sh2_core
     logic [31:0]  r_xpc;
     logic         r_xint, r_xnmi;
     logic         r_xmod;                   // the interrupt is an on-chip module's
+    /* verilator lint_off UNUSEDSIGNAL */  // read by the trace monitor
+    logic         r_xdma;                   // the exception is a DMA address error
+    /* verilator lint_on UNUSEDSIGNAL */
+    logic         r_dmae;                   // a DMA address error is pending
     logic [3:0]   r_xsrc;                   // ... which (hit_sh2_intc's numbering)
     logic [3:0]   r_xlvl;
     logic         r_nmip, r_nmiq;           // NMI pending, pin last clock
+    wire          w_nmi_edge = i_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi);
+    assign        o_nmi_ev   = i_rst_n && w_nmi_edge;
     logic         r_sleep;                  // SLEEP executed
     logic [31:0]  r_spc;                    // the PC after it
 
@@ -1201,7 +1214,7 @@ module hit_sh2_core
     logic [1:0]   i_seq;                    // the sequence it starts (or SEQ_NONE)
     logic [7:0]   i_xvec;
     logic [31:0]  i_xpc;
-    logic         i_xint, i_xnmi, i_xmod, i_irec, i_takenmi;
+    logic         i_xint, i_xnmi, i_xmod, i_xdma, i_irec, i_takenmi;
     logic [3:0]   i_xlvl;
     logic [3:0]   i_gap;
     logic         i_last;                   // the micro-operation it issues is its last
@@ -1209,12 +1222,15 @@ module hit_sh2_core
         i_go    = r_dv && !e_squash && !e_hold && !e_sleep;
         i_start = i_go && r_dk == 4'd0 && r_dseq == SEQ_NONE;
         i_seq   = SEQ_NONE; i_xvec = '0; i_xpc = r_dpc; i_xint = 1'b0; i_xnmi = 1'b0;
-        i_xmod  = 1'b0;
+        i_xmod  = 1'b0; i_xdma = 1'b0;
         i_xlvl  = '0; i_irec = 1'b1; i_takenmi = 1'b0;
         i_gap   = w_dd.gap;
         if (i_start) begin
             if ((r_aerr || (w_ex_go && e_aerr)) && !r_dslot) begin
                 i_seq = SEQ_INT; i_xvec = VEC_ADR; i_irec = 1'b0;
+            end else if (r_dmae && !r_dslot) begin
+                // DMA address error (HM table 4.1: after the CPU's, before interrupts)
+                i_seq = SEQ_INT; i_xvec = VEC_DMAE; i_irec = 1'b0; i_xdma = 1'b1;
             end else if (w_irq && (r_dwake || (!r_dslot && !r_iblk))) begin
                 i_seq = SEQ_INT; i_irec = 1'b0; i_xint = 1'b1;
                 if (r_nmip) begin
@@ -1281,11 +1297,11 @@ module hit_sh2_core
             r_mmbusy <= '0; r_maca <= '0; r_mula <= '0; r_mulb <= '0; r_tmp <= '0;
             r_stgt <= '0; r_aerr <= 1'b0;
             r_xvec <= '0; r_xpc <= '0; r_xint <= 1'b0; r_xnmi <= 1'b0; r_xlvl <= '0;
-            r_xmod <= 1'b0; r_xsrc <= '0;
+            r_xmod <= 1'b0; r_xsrc <= '0; r_xdma <= 1'b0; r_dmae <= 1'b0;
             r_nmip <= 1'b0; r_sleep <= 1'b0; r_spc <= '0;
             o_pc <= '0;
         end else begin
-            if (i_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi)) r_nmip <= 1'b1;
+            if (w_nmi_edge) r_nmip <= 1'b1;
             if (i_ce) begin
                 //-------------------------------------------------------------- reset
                 if (r_rst == 2'd0 && i_bus_ready) begin r_fpc <= i_bus_rdat; r_rst <= 2'd1; end
@@ -1370,7 +1386,8 @@ module hit_sh2_core
                                 if (i_seq != SEQ_NONE) begin
                                     r_xvec <= i_xvec; r_xpc <= i_xpc; r_xint <= i_xint;
                                     r_xnmi <= i_xnmi; r_xlvl <= i_xlvl;
-                                    r_xmod <= i_xmod; r_xsrc <= i_msrc;
+                                    r_xmod <= i_xmod; r_xsrc <= i_msrc; r_xdma <= i_xdma;
+                                    if (i_xdma) r_dmae <= 1'b0;
                                     if (i_takenmi) r_nmip <= 1'b0;
                                     if (i_xvec == VEC_ADR && !r_dflt && !i_xint) r_aerr <= 1'b0;
                                     if (r_dwake) r_dwake <= 1'b0;
@@ -1420,13 +1437,14 @@ module hit_sh2_core
                     end
                 end
 
-                // Sleep: an interrupt wakes the CPU into its exception sequence
-                if (r_sleep && !r_mv && !r_ev && w_irq) begin
+                // Sleep: an interrupt or a DMA address error wakes the CPU into its exception sequence
+                if (r_sleep && !r_mv && !r_ev && (w_irq || r_dmae)) begin
                     r_sleep <= 1'b0;
                     r_dv <= 1'b1; r_dir <= 16'h0009; r_dpc <= r_spc; r_dflt <= 1'b0;
                     r_dslot <= 1'b0; r_dwake <= 1'b1; r_dk <= '0; r_dseq <= SEQ_NONE;
                 end
             end
+            if (i_dmae) r_dmae <= 1'b1;
         end
     end
 

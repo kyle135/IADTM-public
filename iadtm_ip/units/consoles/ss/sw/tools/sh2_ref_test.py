@@ -1257,5 +1257,80 @@ class CacheModel(unittest.TestCase):
         self.assertIsNone(self.ways()[3])                            # V (A2) = 0
 
 
+
+class DmacModel(unittest.TestCase):
+    """SH2's DMAC: whole transfers at a register write, as dmac.S checks on the RTL."""
+    SRC, DST = 0x00020000, 0x00030000
+    AUTO_LONG = 0x5A01                      # DM, SM incrementing, longword, AR, DE
+
+    def setUp(self):
+        self.cpu = sh2_ref.SH2(sh2_ref.Memory([(0, 0x100000)]))
+        for i in range(8):
+            self.cpu.mem.write(self.SRC + 4 * i, 4, 0x10203040 + i * 0x01010101)
+
+    def channel(self, c, sar, dar, tcr, chcr):
+        for k, v in enumerate((sar, dar, tcr, chcr)):
+            self.cpu.wr(0xFFFFFF80 + 16 * c + 4 * k, 4, v)
+
+    def writes(self):
+        return [line for line in self.cpu.trace if line.startswith("D")]
+
+    def test_whole_transfer_at_dme(self):
+        self.channel(0, self.SRC, self.DST, 3, self.AUTO_LONG)
+        self.assertEqual(self.writes(), [])                         # DME = 0
+        self.cpu.wr(sh2_ref.DMAOR, 4, 1)
+        self.assertEqual(self.writes(), ["D 0 00030000 4 10203040", "D 0 00030004 4 11213141",
+                                         "D 0 00030008 4 12223242"])
+        self.assertEqual(self.cpu.rd(0xFFFFFF88, 4), 0)              # TCR
+        self.assertEqual(self.cpu.rd(0xFFFFFF8C, 4), self.AUTO_LONG | 2)   # TE
+
+    def test_te_clears_only_after_a_read_of_1(self):
+        self.cpu.wr(sh2_ref.DMAOR, 4, 1)
+        self.channel(0, self.SRC, self.DST, 1, self.AUTO_LONG)
+        self.cpu.wr(0xFFFFFF8C, 4, 0)
+        self.assertEqual(self.cpu.rd(0xFFFFFF8C, 4), 2)
+        self.cpu.wr(0xFFFFFF8C, 4, 0)
+        self.assertEqual(self.cpu.rd(0xFFFFFF8C, 4), 0)
+
+    def test_round_robin_starts_with_channel_1(self):              # VERIFY N
+        self.channel(0, self.SRC, self.DST, 2, 0x1A01)              # DM fixed
+        self.channel(1, self.SRC + 16, self.DST, 2, 0x1A01)
+        self.cpu.wr(sh2_ref.DMAOR, 4, 9)                            # PR, DME
+        self.assertEqual([w.split()[1] for w in self.writes()], ["1", "0", "1", "0"])
+        self.assertEqual(self.cpu.mem.read(self.DST, 4), 0x11213141)
+
+    def test_16_byte_unit_with_tcr_6(self):                         # VERIFY O, HM 9.3.8
+        self.cpu.wr(sh2_ref.DMAOR, 4, 1)
+        self.channel(0, self.SRC, self.DST, 6, 0x5E01)
+        self.assertEqual(len(self.writes()), 6)
+        self.assertEqual(self.cpu.rd(0xFFFFFF80, 4), self.SRC + 32)
+        self.assertEqual(self.cpu.rd(0xFFFFFF84, 4), self.DST + 32)
+
+    def test_misaligned_source_owes_vector_10(self):
+        self.cpu.wr(sh2_ref.DMAOR, 4, 1)
+        self.channel(0, self.SRC + 2, self.DST, 2, self.AUTO_LONG)
+        self.assertEqual(self.writes(), ["D 0 00030000 4 00000000"])  # read gave 0
+        self.assertEqual(self.cpu.dma_ae_owed, 1)
+        self.assertEqual(self.cpu.rd(sh2_ref.DMAOR, 4), 5)           # AE stopped it
+        self.assertEqual(self.cpu.rd(0xFFFFFF88, 4), 1)
+
+    def test_dreq_edge_moves_one_unit(self):
+        self.cpu.wr(sh2_ref.DMAOR, 4, 1)
+        self.channel(1, self.SRC, self.DST, 2, 0x5841)              # DS: falling edge
+        self.assertEqual(self.writes(), [])
+        self.cpu._dreq_pin(1, 0)
+        self.assertEqual(len(self.writes()), 1)
+        self.cpu._dreq_pin(1, 1)
+        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(self.cpu.rd(0xFFFFFF98, 4), 1)
+
+    def test_nmi_sets_nmif(self):
+        self.cpu._nmi_request()
+        self.assertEqual(self.cpu.rd(sh2_ref.DMAOR, 4), 2)
+        self.channel(0, self.SRC, self.DST, 1, self.AUTO_LONG)
+        self.cpu.wr(sh2_ref.DMAOR, 4, 3)
+        self.assertEqual(self.writes(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

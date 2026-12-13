@@ -81,6 +81,7 @@ module hit_sh2_cache
     output logic [3:0]    o_bus_be,             // Byte enables
     output logic [31:0]   o_bus_wdat,           // Write data
     output logic          o_bus_burst,          // Part of a line fill
+    output logic          o_bus_more,           // ... and more of the fill follows
     input  wire           i_bus_ready,          // Cycle done
     input  wire  [31:0]   i_bus_rdat,           // Read data
     //------------------------------------------//---------------------------------------
@@ -180,6 +181,7 @@ module hit_sh2_cache
     logic [1:0]   r_beat;                       // fill longwords done
     wire  [1:0]   w_bword  = i_adr[3:2] + 2'd1 + r_beat;   // wanted longword last
     wire          w_step   = i_ce && i_req;
+    assign o_bus_more = i_req && w_fill && r_beat != 2'd3;
 
     // Data array read port: the way that hit, the data array area's own address, or the
     // way a fill writes

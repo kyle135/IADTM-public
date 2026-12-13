@@ -122,6 +122,9 @@ def run_one(job, args):
             ref_cmd += ["--nmi-pin", f"{int(arg.split('=', 1)[1])}:0"]
         elif arg == "+NMI_LOW":             # low from reset: a manual reset
             ref_cmd += ["--nmi-pin", "0:0"]
+        elif m := re.match(r"\+DREQ([01])_(FALL|RISE)_AT=(\d+)$", arg):
+            level = 0 if m.group(2) == "FALL" else 1
+            ref_cmd += ["--dreq-pin", f"{m.group(1)}:{m.group(3)}:{level}"]
     r = subprocess.run(ref_cmd, capture_output=True, text=True)
     if r.returncode != 0:
         note = "reference: " + (r.stdout + r.stderr).strip()

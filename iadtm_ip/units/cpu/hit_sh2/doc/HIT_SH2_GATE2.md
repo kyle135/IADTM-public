@@ -341,6 +341,97 @@ The plan:
 
 ### Step 4: the DMAC
 
+**Done (2026-12-13).**
+- **New module:** `hit_sh2_dmac`, with its registers on the peripheral bus and the
+  transfers on the internal bus. VCRDMA0/1 stay in the INTC, which already gives the
+  vectors. The SH-1 build includes it too, as it does the other modules; no SH-1
+  program uses it.
+- **One engine** moves one transfer unit at a time for either channel: a read, then
+  a write; four reads, then up to four writes, for a 16-byte unit. Between units it
+  picks the next channel by DMAOR.PR.
+- **The internal bus arbiter** in `hit_sh2` shares the pins and the peripheral bus
+  between the CPU side (the cache's misses and through-accesses, the core's on-chip
+  accesses) and the DMAC:
+  - an access in progress, or a line fill with beats still to come, keeps the bus;
+  - otherwise the DMAC gets it while it is moving a unit or holding a burst;
+  - when a cycle-steal unit ends, a waiting CPU access goes first.
+- **DREQ0/1** are new `hit_sh2` inputs, synchronized by two flops. `ss.sv` ties them
+  high (inactive) until Gate 3 decides what drives them on the board.
+- **The core** takes the DMA address error as vector 10 at the next instruction
+  boundary that is not a delay slot, and wakes from SLEEP for it. It tells the DMAC
+  of each NMI edge, which sets NMIF.
+- **The trace:**
+  - the monitor writes a `D <channel> <address> <size> <value>` record for each
+    write the DMAC makes;
+  - a DMA address error's X record is tagged `dmaae`.
+- **`sh2_ref.py`:**
+  - The DMAC's registers.
+  - A channel's whole transfer runs as soon as a register write or a DREQ change
+    lets it start, with the RTL's choice of channel.
+  - DREQ pins come from a schedule (`--dreq-pin`), which the runner builds from the
+    bench plusargs.
+  - It takes vector 10 where the RTL's `dmaae` record says, and only if its own
+    transfer made the error.
+  - `compare` checks each channel's D stream in order. The two channels' writes
+    interleave differently in the two models, so they are not compared across
+    channels.
+- **Programs:** `dmac.S`, 90 known-answer checks:
+  - the registers;
+  - NMIF from a bench NMI;
+  - the read-1/write-0 clear of TE, AE and NMIF;
+  - round robin from reset and fixed priority, seen in the last write to a shared
+    destination;
+  - every unit size and address mode, burst and cycle steal;
+  - 16-byte units with TCR 8 and 6, and with the destination fixed;
+  - DEI on both channels;
+  - both kinds of address error, with vector 10;
+  - the DIVU as destination and source;
+  - a DMA write behind a cached line;
+  - DREQ0 by level and DREQ1 by edge, from bench plusargs (`+DREQ<n>_FALL_AT`,
+    `_RISE_AT`).
+- **Regression:**
+  - `make sh2_trace`: 318 of 318, with `dmac.S`.
+  - `make sh2_timing`: 264 of 264, with `dmac.S` skipped: its stolen bus cycles
+    are Gate 13's.
+  - `make sh2_yaul`, `make top_lint`, `sh2_ref_test.py` (84 tests, 7 of them on the
+    DMAC) and Verilator `-Wall` on the unit (both builds) are clean.
+- **Deliberate bugs**, each in a scratch copy of the RTL. Eighteen, all caught. A
+  nineteenth, DRCR0 taken from DRCR1's data lanes, can't change anything: the core
+  copies a byte store into all four lanes.
+
+  | Bug | Caught by |
+  | --- | --- |
+  | Round robin starts with channel 0 | `dmac.S` (check 15) |
+  | Fixed priority prefers channel 1 | `dmac.S` (19) |
+  | A TE write of 0 clears it without a read of 1 | `dmac.S` (20) |
+  | The same for AE | `dmac.S` (73), added after a first run missed it |
+  | The same for NMIF | `dmac.S` (4), added after a first run missed it |
+  | A 16-byte unit with DM fixed writes four addresses | `dmac.S` (61) |
+  | A word source decrements by 1 | the trace comparison: a DMA address error the reference doesn't make |
+  | A 16-byte unit always writes four longwords | `dmac.S` never ends: TCR wraps past 0 |
+  | A byte at A1-A0 = 1 is taken from the wrong lane | `dmac.S` (30) |
+  | A faulting read gives memory's value, not 0 | `dmac.S` (68) |
+  | AE doesn't stop the channels | the trace comparison: a second DMA address error |
+  | An NMI doesn't set NMIF | `dmac.S` (2) |
+  | An edge's request isn't used up by its unit | `dmac.S` (88) |
+  | DREQ's level is inverted | `dmac.S` (85), after a pause was added before the check |
+  | DEI goes to the other channel's vector | `dmac.S` never ends: it waits for vector 72 |
+  | DRCR0 is written from DRCR1's byte enable | `dmac.S` (13) |
+  | The core ignores the DMA address error | `dmac.S` never ends: it waits for vector 10 |
+  | TCR loses bit 0 on a write | `dmac.S` (9) |
+
+**As built,** differing from the plan below:
+- Not built: single address mode (TA = 1), which needs a device with DACK. A
+  channel with TA = 1 never transfers. The SCI's requests (DRCR = 1 or 2) never
+  come, since the SCI is a stub.
+- Not run: Yaul's startup clearing VDP1 memory with the DMAC. The smoke program
+  doesn't use the DMAC, and VDP1 memory arrives with Gate 3's bus.
+- Not tested: a DE or DME write of 0 in the middle of a transfer (VERIFY P). The
+  reference moves a transfer all at once, so only the RTL could see it stop.
+- VERIFY N-P below are new.
+
+The plan:
+
 `hit_sh2_dmac.sv`:
 
 - **Registers:** SAR, DAR, TCR, CHCR, VCRDMA and DRCR for each channel, and DMAOR.
@@ -407,3 +498,15 @@ make the same choice:
 - **M. When a fill writes the tag.** HM 8.4.5 writes the tag and valid bit as the
   fill starts. Here they are written with its last longword. Only a reset in the
   middle of a fill tells the two apart, and the HM says to purge after one.
+- **N. Round robin after reset.** The manual disagrees with itself. HM 9.3.3 says
+  channel 0 has the higher priority after reset. DMAOR's PR description (HM 9.2.7)
+  says the first transfer after a reset goes to channel 1, and figure 9.5 starts that
+  way. Here channel 1 goes first, as if channel 0 had just run.
+- **O. A 16-byte unit's destination.** HM 9.2.4 says SAR moves by 16 whatever SM
+  says, and DM's table gives +16 and -16, but not how the four writes of one unit use
+  DAR. Here they go to DAR, DAR + 4, DAR + 8 and
+  DAR + 12, unless DM is fixed, when all four go to DAR. DAR then moves by 16 for
+  an incrementing or decrementing DM.
+- **P. Stopping in the middle.** HM 9.3.8 says a DE or DME of 0, NMIF or AE stops
+  the transfer, but not where. Here the unit in progress finishes first, so a
+  16-byte unit is never cut short.
