@@ -171,7 +171,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
 | [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-2 of 5 done: INTC, DIVU, FRT, WDT, BSC, stubs |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-3 of 5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
@@ -291,8 +291,18 @@ Step 2 done (2026-12-13):
 - **Programs.** `frt.S`, `wdt.S`, `bsc.S` and `stubs.S`. `make sh2_trace` passes 266
   of 266 and `make sh2_timing` 264 of 264 (2 skipped).
 
-- [ ] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
-      purge and address/data-array areas; `CCR`.
+Step 3 done (2026-12-13):
+- **The cache.** `hit_sh2_cache` sits between the core and the pins: four ways,
+  write-through, the HM's pseudo-LRU, line fills with the wanted longword last, OD,
+  ID, two-way mode with its 2 KB RAM, the purge and array areas, and CCR.
+  `sh2_ref.py` models it (class `Cache`).
+- **Programs.** `cache.S` checks 87 answers worked from the HM's tables, and 50
+  random programs run with the cache on. The bench checks each line fill.
+  `make sh2_trace` passes 317 of 317 and `make sh2_timing` 264 of 264 (3 skipped).
+  Sixteen planted RTL bugs are each caught.
+
+- [x] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
+      purge and address/data-array areas; `CCR`. (Step 3.)
 - [ ] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
       capture), WDT (interval mode), DMAC (both channels, auto request), INTC (vectors,
       levels, on-chip priorities), BSC registers, UBC stub, SCI stub. **Done:** all

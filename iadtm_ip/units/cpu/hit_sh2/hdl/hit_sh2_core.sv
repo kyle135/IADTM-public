@@ -20,8 +20,9 @@
 //      External bus: one cycle at a time on the req/ready handshake used across the
 //      Saturn core (hold req and the address, write and byte enables until ready;
 //      read data valid with ready; ready may come in the clock req is raised, as a
-//      cache hit does). o_bus_burst marks the four longword reads of a cache line
-//      fill. A26-A0 only: A31-A27 select the cache areas inside the CPU.
+//      cache hit does). The address is the full 32 bits: the cache (hit_sh2_cache)
+//      sits between this port and the pins and decodes A31-A29's areas. o_bus_ifetch
+//      marks an instruction fetch, o_bus_tas TAS.B's read (which bypasses the cache).
 //
 //      Interrupts: i_irl is the level on IRL3-IRL0 (0 = none). When the CPU takes an
 //      external interrupt with ICR.VECMD = 1 it raises o_iack with the level; the
@@ -52,7 +53,7 @@
 //      registers) and EX (one general register port, control registers); the trace
 //      monitor prints MA's before EX's in a clock (ss/hvl/ss_sh2_trace_monitor.sv),
 //      which is program order. Reset's loads of PC and R15 are not traced.
-//  Date:        2026-12-12
+//  Date:        2026-12-13
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module hit_sh2_core
@@ -70,11 +71,12 @@ module hit_sh2_core
     // External bus                             // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_bus_req,            // Cycle request
-    output logic [26:0]   o_bus_adr,            // Byte address, A26-A0
+    output logic [31:0]   o_bus_adr,            // Byte address, all 32 bits
     output logic          o_bus_we,             // Write
     output logic [3:0]    o_bus_be,             // Byte enables, bit 3 = D31-D24
     output logic [31:0]   o_bus_wdat,           // Write data
-    output logic          o_bus_burst,          // Part of a cache line fill
+    output logic          o_bus_ifetch,         // An instruction fetch
+    output logic          o_bus_tas,            // TAS.B's read
     input  wire           i_bus_ready,          // Cycle done
     input  wire  [31:0]   i_bus_rdat,           // Read data
     //------------------------------------------//---------------------------------------
@@ -203,6 +205,8 @@ module hit_sh2_core
     logic [31:0]  r_mwd;
     logic         r_mflt;                   // misaligned: no bus cycle, reads 0
     logic         r_monc;                   // an on-chip register: no bus cycle
+    logic         r_marr;                   // the cache's purge or array areas: no bus
+    logic         r_mtas;                   // TAS.B's read
     logic [3:0]   r_mreg;                   // general register a load writes
     logic [2:0]   r_mctl;                   // control register (ctl code) LDC.L writes
     logic         r_mpst;                   // a second general register write
@@ -399,7 +403,7 @@ module hit_sh2_core
                     endcase
                 end
                 K_ST, K_PUSH, K_STSLM: begin
-                    ma_s   = !r_mflt && !r_monc;
+                    ma_s   = !r_mflt && !r_monc && !r_marr;
                 end
                 K_MAC1: begin
                     m_g1_we = 1'b1; m_g1_wi = r_mpidx; m_g1_wd = r_mpval;
@@ -949,12 +953,20 @@ module hit_sh2_core
     // reach ID (not a delay slot). Besides a misaligned access, HM table 4.6 makes these
     // on-chip accesses errors: a longword in H'FFFFFE00-FFFFFEFF, a byte in
     // H'FFFFFF00-FFFFFFFF, and TAS.B anywhere on chip (its read and its write: one error)
+    // On the SH-2 the cache's areas add two (table 4.6): PC-relative addressing into the purge or
+    // address array areas, and TAS.B into those or the data array area.
     wire          e_onc  = e_madr[31:9] == 23'h7F_FFFF;
-    wire          e_tas  = ir[15:12] == 4'b0100 && ir[7:0] == 8'h1B;
+    wire          e_ins  = r_eseq == SEQ_NONE;     // an instruction, not an exception
+    wire          e_tas  = e_ins && ir[15:12] == 4'b0100 && ir[7:0] == 8'h1B;
+    wire          e_pcr  = e_ins && (ir[15:12] == 4'b1001 || ir[15:12] == 4'b1101);
+    wire  [2:0]   e_area = e_madr[31:29];
+    wire          e_parr = e_area == 3'b010 || e_area == 3'b011;   // purge, address array
     wire          e_mflt = e_mmem && ((e_msz == 2'd1 && e_madr[0]) ||
                                       (e_msz == 2'd2 && e_madr[1:0] != 2'b00) ||
                                       (e_onc && e_msz == 2'd2 && !e_madr[8]) ||
-                                      (e_onc && e_msz == 2'd0 && (e_madr[8] || e_tas)));
+                                      (e_onc && e_msz == 2'd0 && (e_madr[8] || e_tas)) ||
+                                      (!SH1 && e_pcr && e_parr) ||
+                                      (!SH1 && e_tas && (e_parr || e_area == 3'b110)));
     wire          e_aerr = e_mv && e_mflt;
 
     //-----------------------------------------------------------------------------------
@@ -1155,21 +1167,23 @@ module hit_sh2_core
     //-----------------------------------------------------------------------------------
     always_comb begin
         o_bus_req = 1'b0; o_bus_we = 1'b0; o_bus_adr = '0; o_bus_be = 4'hF; o_bus_wdat = '0;
+        o_bus_ifetch = 1'b0; o_bus_tas = 1'b0;
         if (r_rst != 2'd2) begin
             o_bus_req = i_rst_n;                                    // nothing while reset is held
-            o_bus_adr = {23'h0, r_mrst, r_rst == 2'd1, 2'b00};    // vectors 0 and 1, or 2 and 3
+            o_bus_adr = {28'h0, r_mrst, r_rst == 2'd1, 2'b00};    // vectors 0 and 1, or 2 and 3
         end else if (ma_req) begin
             o_bus_req  = 1'b1;
             o_bus_we   = r_mwe;
-            o_bus_adr  = ma_adr[26:0];
+            o_bus_adr  = ma_adr;
             o_bus_be   = be_of(r_msz, ma_adr[1:0]);
             o_bus_wdat = w_ma_lanes;
+            o_bus_tas  = r_mtas;
         end else if (w_fdo) begin
-            o_bus_req  = 1'b1;
-            o_bus_adr  = {r_fpc[26:2], 2'b00};
+            o_bus_req    = 1'b1;
+            o_bus_adr    = {r_fpc[31:2], 2'b00};
+            o_bus_ifetch = 1'b1;
         end
     end
-    assign o_bus_burst = 1'b0;
 
     // Peripheral port: the MA's on-chip access
     assign o_pb_req  = ma_pb;
@@ -1260,6 +1274,7 @@ module hit_sh2_core
             r_eisld <= 1'b0; r_emac <= 1'b0; r_eldd <= '0;
             r_mv <= 1'b0; r_mk <= K_NONE; r_mmem <= 1'b0; r_mwe <= 1'b0; r_madr <= '0;
             r_msz <= '0; r_mwd <= '0; r_mflt <= 1'b0; r_monc <= 1'b0; r_mreg <= '0;
+            r_marr <= 1'b0; r_mtas <= 1'b0;
             r_mctl <= '0; r_mpst <= 1'b0; r_mpidx <= '0; r_mpval <= '0; r_mmult <= 1'b0;
             r_mmm <= '0; r_mmop <= '0; r_mld <= 1'b0; r_mldr <= '0; r_mpc <= '0;
             r_miack <= 1'b0;
@@ -1320,6 +1335,8 @@ module hit_sh2_core
                     r_mv <= r_ev && e_mv; r_mk <= e_mk; r_mmem <= e_mmem; r_mwe <= e_mwe;
                     r_madr <= e_madr; r_msz <= e_msz; r_mwd <= e_mwd;
                     r_mflt <= e_mflt; r_monc <= e_mmem && (e_madr[31:9] == 23'h7F_FFFF);
+                    r_marr <= !SH1 && (e_parr || e_area == 3'b110);
+                    r_mtas <= e_tas && e_mk == K_RDT;
                     r_mreg <= e_mreg; r_mctl <= e_mctl; r_mpst <= e_mpst;
                     r_mpidx <= e_mpidx; r_mpval <= e_mpval; r_mmult <= e_mmult;
                     r_mmm <= e_mmm; r_mmop <= e_mmop; r_mld <= r_ev && e_mld;

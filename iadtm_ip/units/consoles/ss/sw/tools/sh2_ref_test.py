@@ -6,6 +6,7 @@
   * Programs assembled with sh-elf-as give the results the manual defines: division
     sequences against Python, delayed branches, exceptions, the SH1 switch, carries
     and overflows, MAC, stores on the bus, and the trace comparison.
+  * The cache model (class Cache) against HM tables 8.3 and 8.4, worked by hand.
 
 Needs the sh-elf binutils (SH_CROSS, default /NAS/tools/sh-elf/bin/sh-elf-).
 Run: python3 sh2_ref_test.py [-v]
@@ -1183,6 +1184,77 @@ class BusAndTrace(unittest.TestCase):
             self.assertEqual(sh2_ref.main(["run", "--image", img, "--trace", trace]), 0)
             self.assertEqual(sh2_ref.main(["run", "--image", img, "--trace", trace, "--sh1"]), 0)
             self.assertEqual(sh2_ref.main(["compare", "--ref", trace, "--rtl", trace]), 0)
+
+
+
+class CacheModel(unittest.TestCase):
+    """sh2_ref.Cache against HM tables 8.3 and 8.4, worked by hand."""
+
+    @staticmethod
+    def line(k):
+        return 0x00030200 + k * 0x400                # entry H'20
+
+    def setUp(self):
+        self.mem = sh2_ref.Memory([(0, 0x100000)])
+        for k in range(8):
+            for w in range(4):
+                self.mem.write(self.line(k) + 4 * w, 4, 0xC0DE0000 + k * 0x100 + w)
+        self.c = sh2_ref.Cache()
+        self.c.write_ccr(sh2_ref.CCR_CP)
+        self.c.write_ccr(sh2_ref.CCR_CE)
+
+    def ways(self):
+        return [self.c.tag[w][0x20] if self.c.valid[w][0x20] else None for w in range(4)]
+
+    def test_fill_order_and_lru(self):
+        for k in range(4):
+            self.assertEqual(self.c.read(self.mem, self.line(k), 4, False), 0xC0DE0000 + k * 0x100)
+        tags = [self.line(k) >> 10 for k in range(8)]
+        self.assertEqual(self.ways(), [tags[3], tags[2], tags[1], tags[0]])
+        self.assertEqual(self.c.lru[0x20], 0)
+        self.c.read(self.mem, self.line(2) + 12, 4, False)           # hit way 1
+        self.assertEqual(self.c.lru[0x20], 0x20)
+        self.c.read(self.mem, self.line(4), 4, False)                # way 3
+        self.c.read(self.mem, self.line(5), 4, False)                # way 2
+        self.assertEqual(self.ways(), [tags[3], tags[2], tags[5], tags[4]])
+        self.assertEqual(self.c.lru[0x20], 0x3E)
+
+    def test_purged_way_is_not_preferred(self):
+        for k in range(4):
+            self.c.read(self.mem, self.line(k), 4, False)
+        self.c.read(self.mem, self.line(2), 4, False)                # LRU H'20
+        self.c.area_write(0x40000000 | self.line(1), 4, 0)          # purge way 2
+        self.assertIsNone(self.ways()[2])
+        self.c.read(self.mem, self.line(5), 4, False)
+        self.assertEqual(self.ways()[3], self.line(5) >> 10)          # way 3, by the LRU
+        self.assertIsNone(self.ways()[2])
+
+    def test_two_way_mode_and_stale_line(self):
+        self.c.write_ccr(sh2_ref.CCR_CP)
+        self.c.write_ccr(sh2_ref.CCR_TW | sh2_ref.CCR_CE)
+        for k in range(3):
+            self.c.read(self.mem, self.line(k), 4, False)
+        self.assertEqual(self.ways(), [None, None, self.line(1) >> 10, self.line(2) >> 10])
+        self.assertEqual(self.c.lru[0x20], 0x1F)
+        self.mem.write(self.line(2), 4, 0x22222222)                  # behind the cache
+        self.assertEqual(self.c.read(self.mem, self.line(2), 4, False), 0xC0DE0200)
+
+    def test_od_and_id(self):
+        self.c.write_ccr(sh2_ref.CCR_OD | sh2_ref.CCR_CE)
+        self.c.read(self.mem, self.line(0), 4, False)
+        self.c.read(self.mem, self.line(1), 2, True)                 # a fetch fills
+        self.assertEqual(self.ways(), [None, None, None, self.line(1) >> 10])
+        self.c.write_ccr(sh2_ref.CCR_ID | sh2_ref.CCR_CE)
+        self.c.read(self.mem, self.line(2), 2, True)
+        self.assertEqual(self.ways(), [None, None, None, self.line(1) >> 10])
+
+    def test_address_array(self):
+        self.c.read(self.mem, self.line(0), 4, False)
+        self.c.write_ccr(0xC0 | sh2_ref.CCR_CE)                     # W = way 3
+        self.assertEqual(self.c.area_read(0x60000200, 4),
+                         (self.line(0) & 0x1FFFFC00) | (0x0B << 4) | 4)
+        self.c.area_write(0x60000000 | (self.line(7) & 0x1FFFFC00) | 0x200, 4, 0)
+        self.assertIsNone(self.ways()[3])                            # V (A2) = 0
 
 
 if __name__ == "__main__":

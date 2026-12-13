@@ -242,6 +242,64 @@ module's registers and behaviour as the module arrives.
 
 ### Step 3: the cache
 
+**Done (2026-12-13).**
+- **New module:** `hit_sh2_cache`, between the core's bus port and the pins, with CCR
+  on the peripheral bus. The SH-1 build (`SH1 = 1`) has no cache: everything passes
+  straight through and CCR reads 0.
+- **The core's bus port** now carries all 32 address bits, so the cache can decode
+  A31-A29. It also flags an instruction fetch (for ID) and TAS.B's read (which
+  bypasses the cache). Stores to the purge and array areas stay inside the CPU, so
+  they make no S record.
+- **New address errors** (HM table 4.6), SH-2 only: a PC-relative access to the
+  purge or address array area, and TAS.B to those or the data array area.
+- **`sh2_ref.py`** has a `Cache` class: tags, valid bits, LRU, 4 KB of data and CCR,
+  with fetches in program order.
+- **Programs:**
+  - **`cache.S`**: 87 known-answer checks, worked by hand from HM tables 8.3 and 8.4.
+    It runs in the cache-through area with VBR on a cache-through vector table. Its
+    only cached code is a 16-byte routine, so the RTL's fetch-ahead can't make the
+    two models' caches differ.
+  - **`cache_random1-50`**: the random programs with init purging and enabling the
+    cache first (`sh2_random.py`'s `cache=True`, `run_sh2_trace.py --cache-seeds`).
+    They have about 275 line fills each, with random wait states.
+- **The bench** checks every line fill: four reads of the line the CPU wants, from
+  the longword after the wanted one, so that the wanted one comes last; never a
+  write; never cut short. The runner prints the number of fills.
+- **Regression:**
+  - `make sh2_trace`: 317 of 317, with `cache.S` and the 50 cache seeds.
+  - `make sh2_timing`: 264 of 264, with `cache.S` skipped: its misses are Gate 13's.
+  - `make sh2_yaul`, `make top_lint`, `sh2_ref_test.py` (77 tests, 5 of them on the
+    `Cache` class) and Verilator `-Wall` on the unit (both builds) are clean.
+- **Deliberate bugs**, each in a scratch copy of the RTL. Sixteen, all caught:
+
+  | Bug | Caught by |
+  | --- | --- |
+  | A fill starts with the wanted longword | the bench's fill check |
+  | Table 8.3's way 2 row sets LRU bit 0 | `cache.S` (check 19) |
+  | A write hit doesn't update the line | `cache.S` (14); the random programs' I stream |
+  | TAS.B reads through the cache | `cache.S` (52) |
+  | A purge clears every way of the entry | `cache.S` (35) |
+  | OD is ignored | `cache.S` (44) |
+  | ID and OD are swapped | `cache.S` (44) |
+  | Two-way mode fills ways 0 and 1 | `cache.S` (76) |
+  | A fill prefers an invalid way | `cache.S` (41) |
+  | A cache-through write updates the line | `cache.S` (12) |
+  | CP leaves the LRU | `cache.S` (87), added after the trace comparison caught it alone |
+  | An address array write takes V from A3 | `cache.S` (70) |
+  | The data array's A11 and A10 are swapped | `cache.S` (85) |
+  | TAS.B to the cache's areas isn't an error | `cache.S` (83) |
+  | The core never flags a fetch | `cache.S` (64) |
+  | The array areas' stores reach the bus | the trace comparison (S stream) |
+
+**As built,** differing from the plan below:
+- Not tested: a PC-relative access to the purge or address array areas. The PC would
+  have to be at the top of the cache-through area.
+- The arrays are inferred as RAM with asynchronous reads, which fits LUT RAM. Whether
+  block RAM is better is for the fit (step 5).
+- VERIFY I-M below are new.
+
+The plan:
+
 `hit_sh2_cache.sv`:
 
 - **Geometry:** 64 entries of four ways. Each entry has a 19-bit tag and a valid bit
@@ -335,3 +393,17 @@ make the same choice:
   RTCOR. Here the count that would reach RTCOR sets CMF and gives 0 instead, so
   RTCNT runs from 0 to RTCOR - 1. Similarly, with CCLRA the FRT counts from 0 to
   OCRA: OCFA sets as FRC reaches OCRA, and the next count is 0.
+- **I. Two-way mode's replacement.** HM 8.5.4 says only that ways 3 and 2 are used,
+  in that order, after a purge. Here LRU bit 0 picks: way 2 when it is 1, else way 3.
+  Those are the two ways' rows of table 8.4 with the other ways' bits left out.
+- **J. LRU values outside table 8.4.** 32 of the 64 values match no row; the 24 that
+  updates can reach from 0 each match exactly one. HM 8.4.5 tells software to write
+  only 0. Here an unmatched value replaces way 3.
+- **K. What leaves the LRU alone.** HM 8.4.5 updates it on a cache-area read hit,
+  write hit and fill. Here a cache-through write, and TAS.B's read, leave it alone.
+- **L. Unused bits and addresses.** The address array's unused bits read 0. A read
+  of the purge area gives 0 and purges nothing. A28-A12 are ignored in the data
+  array area, so it repeats every 4 KB.
+- **M. When a fill writes the tag.** HM 8.4.5 writes the tag and valid bit as the
+  fill starts. Here they are written with its last longword. Only a reset in the
+  middle of a fill tells the two apart, and the HM says to purge after one.

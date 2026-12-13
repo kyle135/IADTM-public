@@ -24,6 +24,10 @@
 //      instructions have run and rises again at +FTI_RISE_AT=<n> (either also while
 //      the CPU sleeps).
 //
+//      Cache line fills (o_bus_burst) are checked: four longword reads of the line
+//      the CPU asks for, the wanted longword last (HM figure 8.4); the run fails
+//      otherwise, and the SLEEP line counts the fills.
+//
 //      Timing: +ZERO_WAIT answers every access in the cycle it is requested (ready
 //      and read data combinational), as the cache does on a hit, so each access takes
 //      one state, an external vector fetch (iack) too; +TIMING=<file> writes "E <pc> <clock>" when each instruction's EX
@@ -34,7 +38,7 @@
 //                address 0), +SEED=<n>, +WAIT_MAX=<n> (0 = no wait states: an access
 //                still takes two clocks), +ZERO_WAIT, +MAX_CYCLES=<n>, +TIMING=<file>,
 //                and the monitor's +TRACE=<file>
-//  Date:        2026-12-12
+//  Date:        2026-12-13
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -195,6 +199,28 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     //-----------------------------------------------------------------------------------
     // Timing records: the clock at which each instruction's EX ends
     //-----------------------------------------------------------------------------------
+    // Line fills (o_bus_burst): four longword reads of the line the CPU asks for, from
+    // the longword after the one it wants, wrapping, so that the wanted one comes last
+    // (HM 8.4.1, figure 8.4); never a write, never cut short.
+    logic [1:0]  beat;
+    int          fills;
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            beat <= 2'd0;
+        end else if (bus_req && bus_ready) begin
+            if (bus_burst) begin
+                if (bus_we || bus_adr[26:4] != u_cpu.c_adr[26:4] ||
+                    bus_adr[3:2] != 2'(u_cpu.c_adr[3:2] + 2'd1 + beat))
+                    $fatal(1, "ss_sh2_trace_tb: line fill beat %0d at %07x for %08x",
+                           beat, bus_adr, u_cpu.c_adr);
+                beat <= beat + 2'd1;
+                if (beat == 2'd3) fills <= fills + 1;
+            end else if (beat != 2'd0) begin
+                $fatal(1, "ss_sh2_trace_tb: line fill cut short after %0d beats", beat);
+            end
+        end
+    end
+
     longint clock;
     always @(posedge clk) begin
         if (!rst_n) clock <= 0;
@@ -225,7 +251,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         for (int i = 0; i < MEM_WORDS; i++) mem[i] = '0;
         $readmemh(image_hex, mem);
         irl = 4'd0; nmi = !$test$plusargs("NMI_LOW"); ivec_q = 1'b0; ready_q = 1'b0;
-        rdat_q = '0; wait_cnt = 0; icount = 0; retired = 0;
+        rdat_q = '0; wait_cnt = 0; icount = 0; retired = 0; fills = 0;
         repeat (4) @(posedge clk);
         rst_n = 1'b1;
         idle = 0;
@@ -242,11 +268,11 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
             $finish(1);
         end
         if (timing_fd != 0) $fclose(timing_fd);
-        $display("ss_sh2_trace_tb: SLEEP after %0d cycles, %0d instructions, %0d retired",
-                 cycles, icount, retired);
+        $display("ss_sh2_trace_tb: SLEEP after %0d cycles, %0d instructions, %0d retired, %0d line fills",
+                 cycles, icount, retired, fills);
         $finish;
     end
 
-    wire unused = &{1'b0, bus_burst, iack_lvl, dbg_pc};
+    wire unused = &{1'b0, iack_lvl, dbg_pc};
 endmodule
 `default_nettype wire

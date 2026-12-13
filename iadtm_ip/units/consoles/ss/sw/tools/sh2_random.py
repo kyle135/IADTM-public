@@ -17,7 +17,10 @@ access with its own setup (the base register is R14 plus an aligned offset, R0 a
 index), so every access lands in DATA; or a forward branch to a later block's start
 (BT, BF, BT/S, BF/S, BRA, BSR) with an ALU instruction in the delay slot. Destination
 registers are R0-R13: R14 and R15 (the stack) are never written. With sh1=True the
-SH-2-only instructions are not generated.
+SH-2-only instructions are not generated. With cache=True (Saturn Gate 2) init first
+purges the cache and enables it (CCR = H'10, then H'01), so the body's fetches and its
+DATA accesses run through it: hits, fills and replacement, with every access coherent
+(the body writes only through the cache area).
 """
 
 import random
@@ -27,6 +30,7 @@ DATA_SIZE = 0x1000
 CODE = 0x400
 SP = 0x000F0000
 HANDLER = 0x200
+CCR = 0xFFFFFE92
 
 OP_SLEEP = 0x001B
 OP_NOP = 0x0009
@@ -41,9 +45,10 @@ def _n(base, n):
 
 
 class Program:
-    def __init__(self, seed, length, sh1=False):
+    def __init__(self, seed, length, sh1=False, cache=False):
         self.rng = random.Random(seed)
         self.sh1 = sh1
+        self.cache = cache
         self.length = length
 
     # -- values -----------------------------------------------------------------------
@@ -210,12 +215,14 @@ class Program:
         # init: (register, value) loads through R1 for the control registers
         sr = 0xF0 | g.choice([0, 1]) | (g.choice([0, 2])) | (g.choice([0, 0x100])) | \
             (g.choice([0, 0x200]))
-        loads = [(1, DATA, 0x411E),                 # LDC R1,GBR
-                 (1, self.value(), 0x410A),         # LDS R1,MACH
-                 (1, self.value(), 0x411A),         # LDS R1,MACL
-                 (1, sr, 0x410E)]                   # LDC R1,SR
-        loads += [(r, self.value(), None) for r in range(14)] + [(14, DATA, None)]
-        n_ops = sum(2 if extra else 1 for _, _, extra in loads) + 2   # + BRA, NOP
+        loads = [(1, DATA, [0x411E]),               # LDC R1,GBR
+                 (1, self.value(), [0x410A]),       # LDS R1,MACH
+                 (1, self.value(), [0x411A]),       # LDS R1,MACL
+                 (1, sr, [0x410E])]                 # LDC R1,SR
+        if self.cache:                              # MOV #H'10,R0; MOV.B R0,@R1 (CP);
+            loads.insert(0, (1, CCR, [0xE010, 0x2100, 0xE001, 0x2100]))   # #1: CE
+        loads += [(r, self.value(), []) for r in range(14)] + [(14, DATA, [])]
+        n_ops = sum(1 + len(extra) for _, _, extra in loads) + 2   # + BRA, NOP
         pool = (CODE + 2 * n_ops + 3) & ~3
         pc = CODE
         for i, (reg, value, extra) in enumerate(loads):
@@ -225,8 +232,8 @@ class Program:
             put16(pc, 0xD000 | (reg << 8) | disp)
             put32(lit, value)
             pc += 2
-            if extra:
-                put16(pc, extra)
+            for op in extra:
+                put16(pc, op)
                 pc += 2
         body = pool + 4 * len(loads)
         disp = (body - (pc + 4)) // 2
@@ -257,5 +264,5 @@ class Program:
         return bytes(image)
 
 
-def generate(seed, length, sh1=False):
-    return Program(seed, length, sh1).build()
+def generate(seed, length, sh1=False, cache=False):
+    return Program(seed, length, sh1, cache).build()

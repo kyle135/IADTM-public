@@ -10,9 +10,9 @@
 //      built up at Saturn Gate 2 (units/cpu/hit_sh2/doc/HIT_SH2_GATE2.md). So far: the
 //      interrupt controller (hit_sh2_intc), the division unit (hit_sh2_divu), the
 //      free-running timer (hit_sh2_frt), the watchdog timer (hit_sh2_wdt), the bus
-//      state controller's registers (hit_sh2_bsc), and SBYCR with the UBC and SCI
-//      stubs (hit_sh2_stubs). The cache (CCR) and the DMAC follow; until then their
-//      registers read 0 and ignore writes.
+//      state controller's registers (hit_sh2_bsc), SBYCR with the UBC and SCI stubs
+//      (hit_sh2_stubs), and the cache with CCR (hit_sh2_cache). The DMAC follows; until
+//      then its registers read 0 and ignore writes.
 //
 //      The core's on-chip register accesses (H'FFFFFE00-FFFFFFFF) come out on its
 //      peripheral port; every module decodes its own addresses, drives 0 on the read
@@ -21,8 +21,9 @@
 //      External bus: one cycle at a time on the req/ready handshake used across the
 //      Saturn core (hold req and the address, write and byte enables until ready;
 //      read data valid with ready; ready may come in the clock req is raised, as a
-//      cache hit does). o_bus_burst marks the four longword reads of a cache line
-//      fill. A26-A0 only: A31-A27 select the cache areas inside the CPU.
+//      cache hit does). The core's accesses pass through the cache, which decodes
+//      A31-A29 (HM table 8.2); o_bus_burst marks the four longword reads of a line
+//      fill. A26-A0 only.
 //
 //      Interrupts: i_irl is the level on IRL3-IRL0 (0 = none). When the CPU takes an
 //      external interrupt with ICR.VECMD = 1 it raises o_iack with the level; the
@@ -76,10 +77,16 @@ module hit_sh2
     logic [8:0]   pb_adr;
     logic [3:0]   pb_be;
     logic [31:0]  pb_wdat, pb_rdat;
-    logic [31:0]  intc_rdat, divu_rdat, frt_rdat, wdt_rdat, bsc_rdat, stub_rdat;
+    logic [31:0]  intc_rdat, divu_rdat, frt_rdat, wdt_rdat, bsc_rdat, stub_rdat, ccr_rdat;
     logic         divu_ready;
 
-    assign pb_rdat  = intc_rdat | divu_rdat | frt_rdat | wdt_rdat | bsc_rdat | stub_rdat;
+    assign pb_rdat  = intc_rdat | divu_rdat | frt_rdat | wdt_rdat | bsc_rdat | stub_rdat |
+                      ccr_rdat;
+
+    // The core's bus port, before the cache
+    logic         c_req, c_we, c_ifetch, c_tas, c_ready;
+    logic [31:0]  c_adr, c_wdat, c_rdat;
+    logic [3:0]   c_be;
     assign pb_ready = divu_ready;
 
     // Interrupts
@@ -101,14 +108,15 @@ module hit_sh2
         .i_clk          ( i_clk         ),
         .i_ce           ( i_ce          ),
         .i_rst_n        ( i_rst_n       ),
-        .o_bus_req      ( o_bus_req     ),
-        .o_bus_adr      ( o_bus_adr     ),
-        .o_bus_we       ( o_bus_we      ),
-        .o_bus_be       ( o_bus_be      ),
-        .o_bus_wdat     ( o_bus_wdat    ),
-        .o_bus_burst    ( o_bus_burst   ),
-        .i_bus_ready    ( i_bus_ready   ),
-        .i_bus_rdat     ( i_bus_rdat    ),
+        .o_bus_req      ( c_req         ),
+        .o_bus_adr      ( c_adr         ),
+        .o_bus_we       ( c_we          ),
+        .o_bus_be       ( c_be          ),
+        .o_bus_wdat     ( c_wdat        ),
+        .o_bus_ifetch   ( c_ifetch      ),
+        .o_bus_tas      ( c_tas         ),
+        .i_bus_ready    ( c_ready       ),
+        .i_bus_rdat     ( c_rdat        ),
         .o_pb_req       ( pb_req        ),
         .o_pb_adr       ( pb_adr        ),
         .o_pb_we        ( pb_we         ),
@@ -130,6 +138,40 @@ module hit_sh2
         .i_nmi          ( i_nmi         ),
         .o_pc           ( o_pc          ),
         .o_retire       ( o_retire      )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Cache (the SH-1 has none)
+    //-----------------------------------------------------------------------------------
+    hit_sh2_cache #(
+        .ENABLE         ( !SH1          )
+    ) u_cache (
+        .i_clk          ( i_clk         ),
+        .i_ce           ( i_ce          ),
+        .i_rst_n        ( i_rst_n       ),
+        .i_req          ( c_req         ),
+        .i_adr          ( c_adr         ),
+        .i_we           ( c_we          ),
+        .i_be           ( c_be          ),
+        .i_wdat         ( c_wdat        ),
+        .i_ifetch       ( c_ifetch      ),
+        .i_tas          ( c_tas         ),
+        .o_ready        ( c_ready       ),
+        .o_rdat         ( c_rdat        ),
+        .o_bus_req      ( o_bus_req     ),
+        .o_bus_adr      ( o_bus_adr     ),
+        .o_bus_we       ( o_bus_we      ),
+        .o_bus_be       ( o_bus_be      ),
+        .o_bus_wdat     ( o_bus_wdat    ),
+        .o_bus_burst    ( o_bus_burst   ),
+        .i_bus_ready    ( i_bus_ready   ),
+        .i_bus_rdat     ( i_bus_rdat    ),
+        .i_pb_req       ( pb_req        ),
+        .i_pb_adr       ( pb_adr        ),
+        .i_pb_we        ( pb_we         ),
+        .i_pb_be        ( pb_be         ),
+        .i_pb_wdat      ( pb_wdat       ),
+        .o_pb_rdat      ( ccr_rdat      )
     );
 
     //-----------------------------------------------------------------------------------

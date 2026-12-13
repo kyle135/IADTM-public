@@ -22,6 +22,9 @@ A program whose timing the model does not cover (on-chip module access times and
 cache misses, Saturn Gate 13) says so with
     /* timing: skip <reason> */
 and --timing leaves it out, printing the reason.
+
+--cache-seeds runs random programs that purge and enable the SH-2's cache first
+(Saturn Gate 2); they are trace-only, since misses are not in the timing model.
 """
 
 import argparse
@@ -121,7 +124,11 @@ def run_one(job, args):
             ref_cmd += ["--nmi-pin", "0:0"]
     r = subprocess.run(ref_cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        return name, False, "reference: " + (r.stdout + r.stderr).strip()
+        note = "reference: " + (r.stdout + r.stderr).strip()
+        status = status_of(rtl) if directed else 0
+        if status:                          # the RTL failed a self-check first
+            note += f" (RTL self-check status {hex(status)})"
+        return name, False, note
     r = subprocess.run([sys.executable, REF, "compare", "--ref", ref, "--rtl", rtl],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -129,6 +136,9 @@ def run_one(job, args):
     with open(ref, encoding="ascii") as f:
         excs = sum(1 for line in f if line.startswith("X"))
     note = f"{insns} instructions, {excs} exceptions"
+    fills = re.search(r"(\d+) line fills", log)
+    if fills and int(fills.group(1)):
+        note += f", {fills.group(1)} line fills"
     if args.timing:
         model_cmd = [sys.executable, TIMING, "model", "--ref", ref, "--out", ref_timing]
         if sh1:
@@ -174,6 +184,9 @@ def main():
                         "programs (a status is required), e.g. a Yaul-built C program")
     p.add_argument("--seeds", default="", help="random seeds, e.g. 1-20")
     p.add_argument("--sh1-seeds", default="", help="random seeds on the SH-1 build")
+    p.add_argument("--cache-seeds", default="",
+                   help="random seeds with the cache on (not with --timing: misses "
+                        "are Gate 13's)")
     p.add_argument("--length", type=int, default=2000)
     p.add_argument("--wait-max", type=int, default=2)
     p.add_argument("--timing", action="store_true",
@@ -201,9 +214,14 @@ def main():
             jobs.append((name, f.read(), False, [], [], True))
     for s in seeds(args.seeds):
         jobs.append((f"random{s}", generate(s, args.length), False, [], [], False))
+    for s in seeds(args.cache_seeds):
+        jobs.append((f"cache_random{s}", generate(s, args.length, cache=True), False, [],
+                     [], False))
     for s in seeds(args.sh1_seeds):
         jobs.append((f"sh1_random{s}", generate(s, args.length, sh1=True), True, [], [],
                      False))
+    if args.timing and args.cache_seeds:
+        p.error("--cache-seeds: cache misses are not in the timing model")
     if any(j[2] for j in jobs) and not args.sim_sh1:
         p.error("SH-1 programs need --sim-sh1")
 

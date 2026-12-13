@@ -84,14 +84,24 @@ What the model follows:
     H'FFFF800000000000-H'00007FFFFFFFFFFF. On the SH-1 (SH1 switch) MAC is 42 bits:
     MACH keeps bits 9-0 and copies bit 9 into bits 31-10, after MAC.W with S = 0 and
     after LDS/LDS.L to MACH.
-  * Memory: areas 0 (0x0xxxxxxx, cached) and 1 (0x2xxxxxxx, cache-through) both reach
-    the external bus at A26-A0, as on the SH7604. There is no cache. Of the on-chip
-    module area (H'FFFFFE00-H'FFFFFFFF), the INTC, the DIVU, the FRT, the WDT, the
-    BSC's registers, SBYCR, and the UBC and SCI stubs are modeled (below, and
-    SH2._module_read); the cache's CCR and the DMAC arrive with Gate 2 steps 3 and 4. The other areas (associative purge, address and data arrays) and the
-    other on-chip modules arrive with Gate 2; an access to one stops the run with an
-    error, as does one outside the regions given (--region). The SH1 switch keeps this map: the SH7034's own map, ROM, RAM and
-    modules are not part of the core.
+  * Memory: areas 0 (0x0xxxxxxx, cached), 1 (0x2xxxxxxx, cache-through) and 7
+    (0xExxxxxxx below the on-chip modules, I/O) reach the external bus at A26-A0, as
+    on the SH7604. The cache (class Cache, HM section 8) keeps its tags, valid bits,
+    LRU and 4 KB of data, with CCR at H'FFFFFE92: with CE = 1 a read in area 0 looks
+    in it and a miss fills the line, unless OD (data) or ID (instruction fetch) is
+    set; a write always reaches memory and also writes a line that hits. The purge
+    (2, 0x4xxxxxxx), address array (3, 0x6xxxxxxx) and data array (6, 0xCxxxxxxx)
+    areas are the cache's own and never make a bus store. Instructions are fetched
+    in program order, one per instruction; the RTL fetches longwords and ahead of the
+    program, so the LRU of a set that holds code can differ between the two, and the
+    programs that look at the cache keep their code out of it (sw/cpu/cache.S runs
+    in the cache-through area). Of the on-chip module area (H'FFFFFE00-H'FFFFFFFF),
+    the INTC, the DIVU, the FRT, the WDT, the BSC's registers, SBYCR, CCR, and the
+    UBC and SCI stubs are modeled (below, and SH2._module_read); the DMAC arrives with
+    Gate 2 step 4. Areas 4 and 5, the other on-chip modules, and an access outside
+    the regions given (--region) stop the run with an error. The SH1 switch has no
+    cache and keeps areas 0 and 1 only: the SH7034's own map, ROM, RAM and modules
+    are not part of the core.
   * SLEEP ends the run.
 
 Interrupts (HM section 5): NMI, IRL and the on-chip module interrupts. The model
@@ -165,7 +175,9 @@ which the model computes itself (MODELLED_SOURCES), so replay checks the RTL's d
 interrupts against it with no schedule.
 Table 4.6 makes some on-chip accesses address errors, handled as a misaligned access
 is: a longword in H'FFFFFE00-FFFFFEFF, a byte in H'FFFFFF00-FFFFFFFF, and TAS.B
-anywhere on chip. Reserved bits read 0 and ignore writes; ICR.NMIL reads the NMI pin
+anywhere on chip; and, for the cache's areas, a PC-relative access (MOV.W and MOV.L
+@(disp,PC)) to the purge or address array area, and TAS.B to the purge, address array
+or data array area. Reserved bits read 0 and ignore writes; ICR.NMIL reads the NMI pin
 (above). Reset
 clears them all but NMIL (VCRDIV and VCRDMA, undefined on the chip, start at 0 here).
 They are inside the CPU, so a write to one is not a bus store and has no S record. Any
@@ -194,6 +206,18 @@ code; only the real chip can settle these:
      puts the 32/32 quotient in DVDNT.
   F. A zero divisor's overflow takes the dividend's sign: a positive dividend gives
      H'7FFFFFFF with OVFIE = 0.
+  G, H: see units/cpu/hit_sh2/doc/HIT_SH2_GATE2.md (SBYCR's reset value; the FRT
+     and refresh counters' ranges).
+  I. Two-way mode (CCR.TW) replaces way 2 when LRU bit 0 is 1, else way 3: the two
+     ways' rows of HM table 8.4 with the other ways' bits left out.
+  J. An LRU value that no row of table 8.4 selects (32 of the 64; HM 8.4.5 says to
+     write only 0) replaces way 3.
+  K. A cache-through write, and TAS.B's read, leave the LRU alone (HM 8.4.3 and 8.4.5
+     name only cache-area read and write hits and fills).
+  L. The address array's unused bits read 0; a read of the purge area gives 0 and
+     purges nothing; A28-A12 are ignored in the data array area.
+  M. A fill writes the tag and valid bit when the line is complete (HM 8.4.5 writes
+     them first; only a reset in the middle of a fill tells the two apart).
 """
 
 import argparse
@@ -343,6 +367,125 @@ class Memory:
         buf[off:off + len(data)] = data
 
 
+CCR = 0xFFFFFE92
+CCR_CE, CCR_ID, CCR_OD, CCR_TW, CCR_CP = 0x01, 0x02, 0x04, 0x08, 0x10
+
+
+class Cache:
+    """The SH7604 cache (HM section 8): four ways of 64 lines of 16 bytes. Line
+    `entry` of way `w` is data[w * 1024 + entry * 16:][:16], which is also its place
+    in the data array area (A11-A10 way, A9-A4 entry). Reset clears CCR only."""
+
+    def __init__(self):
+        self.ccr = 0
+        self.tag = [[0] * 64 for _ in range(4)]
+        self.valid = [[False] * 64 for _ in range(4)]
+        self.lru = [0] * 64
+        self.data = bytearray(4096)
+
+    @property
+    def enabled(self):
+        return bool(self.ccr & CCR_CE)
+
+    def write_ccr(self, value):
+        if value & CCR_CP:                   # every valid bit and LRU (HM 8.4.6)
+            self.valid = [[False] * 64 for _ in range(4)]
+            self.lru = [0] * 64
+        self.ccr = value & 0xCF
+
+    @staticmethod
+    def _split(addr):
+        return (addr >> 4) & 63, (addr >> 10) & 0x7FFFF
+
+    def _hit(self, addr):
+        entry, tag = self._split(addr)
+        for w in range(4):
+            if self.valid[w][entry] and self.tag[w][entry] == tag:
+                return w
+        return None
+
+    def _use(self, entry, w):
+        """HM table 8.3."""
+        set_bits, clear_bits = {0: (0, 0b111000), 1: (0b100000, 0b000110),
+                                2: (0b010100, 0b000001), 3: (0b001011, 0)}[w]
+        self.lru[entry] = (self.lru[entry] & ~clear_bits) | set_bits
+
+    def _victim(self, entry):
+        """HM table 8.4; VERIFY I (two-way mode) and J (no row matches: way 3)."""
+        lru = self.lru[entry]
+        b = [(lru >> i) & 1 for i in range(6)]
+        if self.ccr & CCR_TW:
+            return 2 if b[0] else 3
+        if b[5] and b[4] and b[3]:
+            return 0
+        if not b[5] and b[2] and b[1]:
+            return 1
+        if not b[4] and not b[2] and b[0]:
+            return 2
+        return 3
+
+    def read(self, mem, addr, size, fetch):
+        """A read in the cache area with CE = 1."""
+        p = addr & 0x07FFFFFF
+        entry, tag = self._split(addr)
+        w = self._hit(addr)
+        if w is None:
+            if self.ccr & (CCR_ID if fetch else CCR_OD):
+                return mem.read(p, size)     # no replacement: just the access
+            w = self._victim(entry)
+            base = w * 1024 + entry * 16
+            self.data[base:base + 16] = mem.read(p & ~15, 16).to_bytes(16, "big")
+            self.tag[w][entry] = tag
+            self.valid[w][entry] = True
+        self._use(entry, w)
+        off = w * 1024 + entry * 16 + (addr & 15)
+        return int.from_bytes(self.data[off:off + size], "big")
+
+    def write(self, addr, size, value):
+        """A write in the cache area with CE = 1, after memory: a hit takes it too."""
+        w = self._hit(addr)
+        if w is not None:
+            entry, _ = self._split(addr)
+            off = w * 1024 + entry * 16 + (addr & 15)
+            self.data[off:off + size] = (value & ((1 << (8 * size)) - 1)).to_bytes(size, "big")
+            self._use(entry, w)
+
+    def area_read(self, addr, size):
+        """A read of the purge (2), address array (3) or data array (6) area."""
+        area = addr >> 29
+        if area == 6:
+            off = addr & 0xFFF               # VERIFY L: A28-A12 ignored
+            return int.from_bytes(self.data[off:off + size], "big")
+        if area == 3:
+            if size != 4:
+                raise ModelError(f"{size}-byte read of the cache address array at "
+                                 f"{addr:08x}: longwords only (HM 8.4.9)")
+            entry, _ = self._split(addr)
+            w = self.ccr >> 6
+            return ((self.tag[w][entry] << 10) | (self.lru[entry] << 4)
+                    | (int(self.valid[w][entry]) << 2))
+        return 0                             # VERIFY L: the purge area reads 0
+
+    def area_write(self, addr, size, value):
+        area = addr >> 29
+        entry, tag = self._split(addr)
+        if area == 6:
+            off = addr & 0xFFF
+            self.data[off:off + size] = (value & ((1 << (8 * size)) - 1)).to_bytes(size, "big")
+        elif area == 3:
+            if size != 4:
+                raise ModelError(f"{size}-byte write of the cache address array at "
+                                 f"{addr:08x}: longwords only (HM 8.4.9)")
+            w = self.ccr >> 6
+            self.tag[w][entry] = tag
+            self.valid[w][entry] = bool(addr & 4)
+            self.lru[entry] = (value >> 4) & 63
+        else:                                # associative purge (HM 8.4.7)
+            w = self._hit(addr)
+            if w is not None:
+                self.valid[w][entry] = False
+
+
 # ---------------------------------------------------------------------------------------
 # Instructions. Each handler takes (cpu, op). n = op[11:8], m = op[7:4].
 # ---------------------------------------------------------------------------------------
@@ -423,11 +566,11 @@ def op_mov_imm(c, op):
 
 
 def op_movw_pc(c, op):        # PC = c.pc_rel: instruction + 4, or target + 2 in a slot
-    c.setr(_n(op), sx(c.rd(c.pc_rel + (op & 0xFF) * 2, 2), 16))
+    c.setr(_n(op), sx(c.rd(c.pc_rel + (op & 0xFF) * 2, 2, pcrel=True), 16))
 
 
 def op_movl_pc(c, op):
-    c.setr(_n(op), c.rd((c.pc_rel & ~3) + (op & 0xFF) * 4, 4))
+    c.setr(_n(op), c.rd((c.pc_rel & ~3) + (op & 0xFF) * 4, 4, pcrel=True))
 
 
 def op_mova(c, op):
@@ -1157,6 +1300,7 @@ class SH2:
         self.intc = {name: 0 for name in ONCHIP_REGS}
         self.intc["icr"] = ICR_NMIL
         self.mod = _module_reset()
+        self.cache = Cache()             # its arrays survive reset; CCR does not
         self.v_replay = None             # the RTL's V records (replay_volatile)
         self.v_pos = 0
         self._pins_done = -1             # schedule applied through this step
@@ -1192,13 +1336,19 @@ class SH2:
         self.delayed = target & M32
 
     # -- memory --------------------------------------------------------------------
-    @staticmethod
-    def phys(addr):
+    def phys(self, addr):
         area = (addr >> 29) & 7
-        if area in (0, 1):
+        if area in (0, 1) or (area == 7 and not self.sh1):
             return addr & 0x07FFFFFF
-        raise ModelError(f"address {addr:08x}: area {area} (purge, cache arrays or on-chip "
-                         f"modules) is not modeled before Gate 2")
+        raise ModelError(f"address {addr:08x}: area {area} is not modeled"
+                         + (" on the SH-1" if self.sh1 else ""))
+
+    def cache_area(self, addr):
+        """True for the cache's purge, address array and data array areas."""
+        return not self.sh1 and (addr >> 29) in (2, 3, 6)
+
+    def cached(self, addr):
+        return not self.sh1 and addr >> 29 == 0 and self.cache.enabled
 
     @staticmethod
     def onchip(addr):
@@ -1245,6 +1395,10 @@ class SH2:
             if size != 1:
                 self._size_error(addr, size, "SBYCR")
             return m["sbycr"]
+        if addr == CCR:
+            if size != 1:
+                self._size_error(addr, size, "CCR")
+            return 0 if self.sh1 else self.cache.ccr
         if 0xFFFFFE00 <= addr <= 0xFFFFFE05:                     # SCI stub: bytes
             if size != 1:
                 self._size_error(addr, size, "the SCI")
@@ -1321,6 +1475,12 @@ class SH2:
             if size != 1:
                 self._size_error(addr, size, "SBYCR")
             m["sbycr"] = value & 0xDF
+            return True
+        if addr == CCR:
+            if size != 1:
+                self._size_error(addr, size, "CCR")
+            if not self.sh1:
+                self.cache.write_ccr(value)
             return True
         if 0xFFFFFE00 <= addr <= 0xFFFFFE05:
             if size != 1:
@@ -1418,25 +1578,31 @@ class SH2:
             req.add("divu")
         return req
 
-    @staticmethod
-    def access_fault(addr, size, tas=False):
+    def access_fault(self, addr, size, tas=False, pcrel=False):
         """True if a data access is an address error (HM table 4.6): misaligned; a
         longword in on-chip H'FFFFFE00-FFFFFEFF; a byte in H'FFFFFF00-FFFFFFFF; TAS.B
-        to the on-chip area. (PC-relative and TAS.B accesses to the cache purge and
-        array areas also are, but those areas stop the run before Gate 2.)"""
+        to the on-chip area; on the SH-2, PC-relative to the purge or address array
+        area, and TAS.B to those or the data array area."""
         if addr % size:
             return True
         if addr >= 0xFFFFFE00:
             return tas or (size == 4 and addr < 0xFFFFFF00) or (size == 1 and addr >= 0xFFFFFF00)
+        if not self.sh1:
+            area = addr >> 29
+            return (pcrel and area in (2, 3)) or (tas and area in (2, 3, 6))
         return False
 
-    def rd(self, addr, size, tas=False):
+    def rd(self, addr, size, tas=False, pcrel=False):
         addr &= M32
-        if self.access_fault(addr, size, tas):
+        if self.access_fault(addr, size, tas, pcrel):
             self.addr_fault = self.addr_fault if self.addr_fault is not None else addr
             return 0                         # VERIFY C: undefined data
         if self.onchip(addr):
             return self._onchip_read(addr, size)
+        if self.cache_area(addr):
+            return self.cache.area_read(addr, size)
+        if self.cached(addr) and not tas:    # TAS.B reads past the cache (HM 8.4.4)
+            return self.cache.read(self.mem, addr, size, fetch=False)
         return self.mem.read(self.phys(addr), size)
 
     def wr(self, addr, size, value, tas=False):
@@ -1448,8 +1614,13 @@ class SH2:
             if not self._module_write(addr, size, value):
                 self._intc_write(addr, size, value)
             return
+        if self.cache_area(addr):            # inside the CPU too
+            self.cache.area_write(addr, size, value)
+            return
         p = self.phys(addr)
         self.mem.write(p, size, value)
+        if self.cached(addr):
+            self.cache.write(addr, size, value)
         shift = 8 * (4 - size - (p & 3))
         be = ((1 << size) - 1) << (shift // 8)
         data = (value & ((1 << (8 * size)) - 1)) << shift
@@ -1458,6 +1629,14 @@ class SH2:
     def fetch(self, pc):
         if pc & 1 or self.onchip(pc):
             raise AddressError(pc)
+        return self.ifetch(pc)
+
+    def ifetch(self, pc):
+        """An instruction word, through the cache as a fetch."""
+        if self.cache_area(pc):
+            return self.cache.area_read(pc, 2)
+        if self.cached(pc):
+            return self.cache.read(self.mem, pc, 2, fetch=True)
         return self.mem.read(self.phys(pc), 2)
 
     # -- reset, exceptions, stepping -----------------------------------------------
@@ -1474,6 +1653,7 @@ class SH2:
         self.intc = {name: 0 for name in ONCHIP_REGS}
         self.intc["icr"] = ICR_NMIL if self.nmi_pin else 0
         self.mod = _module_reset()
+        self.cache.ccr = 0
 
     def exception(self, vector, saved_pc, tag=None):
         saved_sr = self.sr
@@ -1705,7 +1885,7 @@ class SH2:
             # A delayed branch: its slot runs before any exception is taken (HM 4.6.1)
             target = self.delayed
             slot = (pc + 2) & M32
-            sop = self.mem.read(self.phys(slot), 2)
+            sop = self.ifetch(slot)
             entry = self.table[sop]
             if entry is None or entry.branch:
                 self._emit_i(slot, f"{sop:04x}")

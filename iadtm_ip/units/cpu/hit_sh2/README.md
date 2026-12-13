@@ -12,11 +12,11 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, and SBYCR with UBC and SCI stubs are in; the cache and the DMAC are not |
-| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 266 of 266 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S` and `divu.S` are left out: on-chip access times are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
+| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, and the cache are in; the DMAC is not |
+| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 317 of 317 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace, 51 of them with the cache on; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S`, `divu.S` and `cache.S` are left out: on-chip access times and cache misses are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
 | **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
-| **Next** | Gate 2 step 3: the cache |
+| **Next** | Gate 2 step 4: the DMAC |
 
 ## Files
 
@@ -30,6 +30,7 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | `hdl/hit_sh2_wdt.sv` | `hit_sh2_wdt`, the watchdog timer |
 | `hdl/hit_sh2_bsc.sv` | `hit_sh2_bsc`, the bus state controller's registers and refresh timer |
 | `hdl/hit_sh2_stubs.sv` | `hit_sh2_stubs`, SBYCR and the UBC and SCI registers, without function |
+| `hdl/hit_sh2_cache.sv` | `hit_sh2_cache`, the 4 KB cache and CCR, between the core and the pins |
 
 ## Parameters
 
@@ -61,7 +62,7 @@ design; in short:
 **Fetch.** A bus fetch reads the whole longword and keeps it, so the second
 instruction of an aligned pair is fetched with no bus cycle (the manual's `if`). As on
 the SH-2, an instruction already fetched is not fetched again after a store to it. The
-real SH7604 has a cache here; that arrives at Gate 2.
+fetch goes through the cache (below), flagged as a fetch for CCR.ID.
 
 **Delayed branches.** A delayed branch (BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE, and
 BT/S or BF/S when taken) passes its target to the fetch after its slot instruction's
@@ -143,7 +144,26 @@ So far:
 Flags that HM says clear "when read as 1, then written 0" do exactly that: each
 remembers being read as 1 until the next write to its register.
 
-The cache's CCR and the DMAC's registers read 0 and ignore writes until their steps.
+- **Cache** (`hit_sh2_cache`, HM section 8): between the core's bus port, which
+  carries all 32 address bits, and the pins. Four ways of 64 lines of 16 bytes,
+  write-through, with the pseudo-LRU of HM tables 8.3 and 8.4 and CCR at H'FFFFFE92.
+  - **Areas** by A31-A29: the cache area (cached when CE = 1), cache-through and I/O
+    (straight to the bus), the associative purge, the address array (tag, LRU and
+    valid bit of the way CCR.W picks) and the data array (the 4 KB as RAM). The last
+    three never reach the bus.
+  - **A hit** answers in the clock of the request, so the core sees Gate 1's
+    one-clock memory. **A miss** fills the line with four longword reads marked
+    `o_bus_burst`, the wanted longword last (HM figure 8.4), and hands it to the core
+    with the fourth. OD and ID turn off the fill for data and for fetches.
+  - **Writes** always go to the bus, and also to a line that hits. TAS.B reads past
+    the cache. CP clears every valid bit and LRU at once; reset clears only CCR.
+  - **Two-way mode** fills ways 2 and 3 only; ways 0 and 1 are 2 KB of RAM.
+  - The SH-1 build has no cache. The choices the manual leaves open are
+    [VERIFY I-M](doc/HIT_SH2_GATE2.md#decisions-marked-verify).
+- **New address errors** (HM table 4.6) on the SH-2: a PC-relative access to the purge
+  or address array area, and TAS.B to those or the data array area.
+
+The DMAC's registers read 0 and ignore writes until its step.
 
 **Multiplier.** One signed 33 × 33 multiplier serves MUL.L, MULS.W, MULU.W, DMULS.L,
 DMULU.L and both MAC forms; its operands are sign- or zero-extended to suit each one.
@@ -164,10 +184,11 @@ Rm), so a trace from the RTL lines up with the reference's.
 
 ### Not yet
 
-- **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): the cache (`o_bus_burst` stays 0) and its
-  areas (purge, address and data arrays); the DMAC.
+- **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): the DMAC.
 - **Gate 13:** on-chip module access times (the HM's peripheral bus cycles), the
-  DIVU's 6-clock overflow end and its extra clock for a read right after a write.
+  DIVU's 6-clock overflow end and its extra clock for a read right after a write, and
+  the cache's timing: a miss's cycles, a purge's two, and the fetches the real chip
+  makes ahead of the program.
 - `MASTER`.
 
 ## Verification
@@ -197,7 +218,7 @@ itself checked (`sh2_timing.py selftest`) against table B.1 and the manual's wor
 figures. A program passes model options in a `/* timing-args: ... */` comment line
 (`interrupts.S`: `--ext-vector`, the external vector fetch). A program whose timing the
 model does not cover says `/* timing: skip <reason> */` and is left out (`intc.S` and
-`divu.S`: the DIVU's waits).
+`divu.S`: the DIVU's waits; `cache.S`: its misses).
 
 | Programs | What they cover |
 | --- | --- |
@@ -214,8 +235,9 @@ model does not cover says `/* timing: skip <reason> */` and is left out (`intc.S
 | `wdt.S` | The WDT: reset values, keys, TME clearing WTCNT; interval overflow, OVF kept when not read first; ITI; watchdog mode's WOVF and RSTCSR writes |
 | `bsc.S` | The BSC: reset values, longword and 16-bit reads, the H'A55A key (no key, 16-bit writes ignored), writable bits; the refresh timer's CMF, CMF's clear and CMI |
 | `stubs.S` | SCI registers and SSR's fixed H'84; SBYCR; UBC by 16- and 32-bit access |
+| `cache.S` | The cache, 87 known answers worked from HM tables 8.3 and 8.4, running in the cache-through area: CCR, CP; fills, hits of each size, LRU order through read hits, write hits and fills, a purged way not preferred; write-through and stale lines; associative purge; OD and ID; TAS.B past the cache; a cached routine changed behind the cache; the data array of each way, an address array write making a line; two-way mode and its RAM; TAS.B address errors in the cache's areas |
 | `sh1_illegal.S` (SH1 = 1) | The nine SH-2-only instructions trap; one in a slot is slot illegal; MULS.W and MAC.W still work |
-| 200 random (SH-2) and 50 random (SH-1) | `sh2_random.py`: 2,000 instructions each from every non-branch instruction, every addressing mode, and forward BT, BF, BT/S, BF/S, BRA and BSR with random slot instructions |
+| 200 random (SH-2), 50 with the cache on, and 50 random (SH-1) | `sh2_random.py`: 2,000 instructions each from every non-branch instruction, every addressing mode, and forward BT, BF, BT/S, BF/S, BRA and BSR with random slot instructions; the cache-on ones purge and enable the cache first, and the bench checks each line fill's order |
 
 The directed programs also check known answers themselves and store a status word,
 which must be 0. Both models could share the same misreading of the manual; the known
