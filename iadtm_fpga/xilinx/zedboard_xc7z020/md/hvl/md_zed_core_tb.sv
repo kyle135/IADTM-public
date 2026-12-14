@@ -5,7 +5,11 @@
 // random handshakes and a 6-24 clock read latency), the cartridge files preloaded into it
 // as xsdb would write them.
 //
-//   +ROM=<rom.bin> +DESC=<desc.bin>   the files md_cart_image.py makes (DESC optional)
+//   +ROM=<rom.bin> +DESC=<desc.bin>   the files md_cart_image.py makes (DESC optional),
+//                    preloaded as xsdb would write them
+//   +SD=<card.img>   instead: an SD card image (sw/zedboard_sd_image.py, tag MD) that the
+//                    loader must copy into the DDR (+ROM may still name the ROM, to check
+//                    the copy)
 //   +frames=N        VGA frames to run after md starts (default 6)
 //   +ppm=<file>      the last frame's picture (320 x 448, one pixel per 4 clocks)
 //   +right=N         hold BTNR from VGA frame N on
@@ -42,6 +46,12 @@ module md_zed_core_tb;
     int          ddr_errors, ddr_reads, ddr_writes;
 
     tri1 usb1_dp, usb1_dn, usb2_dp, usb2_dn;
+    wire sd_cs, sd_sclk, sd_mosi, sd_miso, sd_loaded;
+    int  sd_reads, sd_bad;
+    wire [31:0] awaddr; wire [3:0] awlen; wire [63:0] wdata;
+    wire awvalid, awready, wvalid, wready, wlast, bvalid, bready, beat_we;
+    wire [1:0] bresp; wire [31:0] beat_adr; wire [63:0] beat_dat;
+    int  wr_faults, wr_bursts;
     tri1 scl, sda;
     wire scl_oen, sda_oen, bclk, lrclk, sdata;
 
@@ -56,6 +66,11 @@ module md_zed_core_tb;
         .o_araddr ( araddr ), .o_arvalid ( arvalid ), .i_arready ( arready ), .o_arlen ( arlen ),
         .i_rdata ( rdata ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ),
         .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awlen ( awlen ), .o_awvalid ( awvalid ), .i_awready ( awready ),
+        .o_wdata ( wdata ), .o_wlast ( wlast ), .o_wvalid ( wvalid ), .i_wready ( wready ),
+        .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
+        .o_sd_cs ( sd_cs ), .o_sd_sclk ( sd_sclk ), .o_sd_mosi ( sd_mosi ), .i_sd_miso ( sd_miso ),
+        .o_sd_loaded ( sd_loaded ),
         .o_run ( run ), .o_no_rom ( no_rom ), .o_frame ( frame ),
         .o_snd_l ( snd_l ), .o_snd_r ( snd_r ), .o_halted ( halted ));
 
@@ -68,6 +83,21 @@ module md_zed_core_tb;
         .i_wlast ( 1'b1 ), .i_wvalid ( 1'b0 ), .o_wready ( ), .o_bresp ( ), .o_bvalid ( ),
         .i_bready ( 1'b1 ),
         .o_errors ( ddr_errors ), .o_reads ( ddr_reads ), .o_writes ( ddr_writes ));
+
+    zedboard_sd_card_model card (
+        .i_cs ( sd_cs ), .i_sclk ( sd_sclk ), .i_mosi ( sd_mosi ), .o_miso ( sd_miso ),
+        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ));
+
+    zedboard_axi_write_model wr (
+        .i_clk ( clk ), .i_awaddr ( awaddr ), .i_awlen ( awlen ), .i_awvalid ( awvalid ),
+        .o_awready ( awready ), .i_wdata ( wdata ), .i_wlast ( wlast ), .i_wvalid ( wvalid ),
+        .o_wready ( wready ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ),
+        .o_beat_we ( beat_we ), .o_beat_adr ( beat_adr ), .o_beat_dat ( beat_dat ),
+        .o_faults ( wr_faults ), .o_bursts ( wr_bursts ));
+
+    // The written beats into the read model's memory
+    always @(posedge clk) if (beat_we)
+        for (int i = 0; i < 8; i++) ddr.mem[int'(beat_adr - 32'h1000_0000) + i] = beat_dat[8*i +: 8];
 
     //-----------------------------------------------------------------------------------
     // Load the DDR
@@ -164,22 +194,25 @@ module md_zed_core_tb;
     initial begin
         string rom_path, desc_path, ppm;
         int frames, n, fd, colours;
-        bit nodesc;
+        bit nodesc, use_sd;
         bit seen [logic [11:0]];
         frames = 6;
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("right=%d", right_at));
         nodesc = $test$plusargs("nodesc");
-        if (!$value$plusargs("ROM=%s", rom_path)) $fatal(1, "usage: +ROM=<rom.bin> [+DESC=<desc.bin>]");
-        n = load(rom_path, 0);
-        $display("ROM: %0d bytes", n);
-        if ($value$plusargs("DESC=%s", desc_path)) void'(load(desc_path, 4 << 20));
+        use_sd = $test$plusargs("SD=");
+        if (!use_sd) begin
+            if (!$value$plusargs("ROM=%s", rom_path)) $fatal(1, "usage: +ROM=<rom.bin> [+DESC=<desc.bin>] or +SD=<img>");
+            n = load(rom_path, 0);
+            $display("ROM: %0d bytes", n);
+            if ($value$plusargs("DESC=%s", desc_path)) void'(load(desc_path, 4 << 20));
+        end
 
         repeat (20) @(posedge clk);
         rst_n = 1;
 
         if (nodesc) begin
-            repeat (40000) @(posedge clk);
+            repeat (1000000) @(posedge clk);
             if (!no_rom || run || !led[5]) $fatal(1, "FAIL: no descriptor, but no_rom %0b run %0b LEDs %08b", no_rom, run, led);
             $display("PASS: no descriptor: md held in reset, LEDs %08b", led);
             $finish;
@@ -187,10 +220,19 @@ module md_zed_core_tb;
 
         fork
             begin wait (run); end
-            begin repeat (100000) @(posedge clk); $fatal(1, "FAIL: md never started (LEDs %08b)", led); end
+            begin repeat (4000000) @(posedge clk); $fatal(1, "FAIL: md never started (LEDs %08b)", led); end
         join_any
         disable fork;
-        $display("md running at clock %0d", cyc);
+        $display("md running at clock %0d (%0d SD blocks read, %0d bursts written)", cyc, sd_reads, wr_bursts);
+        if (use_sd && (!sd_loaded || wr_faults != 0)) $fatal(1, "FAIL: SD load: loaded %0b, %0d write faults", sd_loaded, wr_faults);
+        if (use_sd && $value$plusargs("ROM=%s", rom_path)) begin : COPY_CHECK
+            int fd2, k, bad; logic [7:0] b2;
+            fd2 = $fopen(rom_path, "rb"); k = 0; bad = 0;
+            while ($fread(b2, fd2) == 1) begin if (ddr.mem[k] != b2) bad++; k++; end
+            $fclose(fd2);
+            if (bad != 0) $fatal(1, "FAIL: %0d of %0d ROM bytes wrong in the DDR", bad, k);
+            $display("SD: the ROM's %0d bytes are in the DDR", k);
+        end
 
         wait (vframe == frames);
         if (halted) $fatal(1, "FAIL: the 68000 halted");

@@ -7,7 +7,9 @@
 #                                bitstream, ps7_post_config: xsdb over J17 ("PROG")
 #   make sim [SIM_FRAMES=n]      Verilator: md_zed_core with a modelled DDR holding the
 #                                demo cartridge; build/sim/frame.ppm is the last frame
-#   make sim_check               sim, then the same with BTNR held, then with no descriptor
+#   make sim_check               sim, then from an SD card image, with BTNR held, with no
+#                                descriptor
+#   make sd_image [MD_ROM=...]   build/sd/md_sd.img: the card for the PmodSD in JA
 #   make cart [MD_ROM=<path>]    the two DDR files only (build/cart/)
 #
 # The core is iadtm_ip/units/consoles/md. MD_ROM is a raw cartridge image (.bin, .md or
@@ -53,6 +55,8 @@ CORE_SOURCES := \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv \
 	$(USB_PAD) \
+	$(ZED_ROOT)/hdl/zedboard_sd_loader.sv \
+	$(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \
 	$(MD_ROOT)/hdl/md_ddr_cart.sv \
 	$(MD_ROOT)/hdl/md_vga_doubler.sv \
 	$(MD_ROOT)/hdl/md_zed_core.sv
@@ -60,7 +64,7 @@ SOURCES := $(CORE_SOURCES) \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(MD_ROOT)/hdl/md_zedboard_top.sv
 
-.PHONY: rom cart bit program sim sim_check clean FORCE
+.PHONY: rom cart sd_image bit program sim sim_check clean FORCE
 
 # The demo cartridge
 rom: $(DEMO_ROM)
@@ -73,6 +77,13 @@ $(DEMO_ROM): $(MD_ROOT)/sw/md_zed_demo.s
 cart: $(filter $(DEMO_ROM),$(MD_ROM)) FORCE
 	mkdir -p $(CART_DIR)
 	python3 $(MD_ROOT)/sw/md_cart_image.py "$(MD_ROM)" $(CART_DIR)/rom.bin $(CART_DIR)/desc.bin
+
+# The SD card image (tag MD): write it raw to a card for the PmodSD in JA
+SD_IMG := $(BUILD_DIR)/sd/md_sd.img
+sd_image: cart
+	mkdir -p $(BUILD_DIR)/sd
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) MD \
+		$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE)
 
 bit:
 	mkdir -p $(RUN_DIR)
@@ -89,12 +100,14 @@ program: cart
 # md_zed_core with the modelled DDR (no MMCM, PS7 or ODDR)
 SIM_DIR := $(BUILD_DIR)/sim
 SIM_BIN := $(SIM_DIR)/obj_dir/Vmd_zed_core_tb
-$(SIM_BIN): $(CORE_SOURCES) $(MD_ROOT)/hvl/md_zed_core_tb.sv $(ZED_ROOT)/snes/hvl/axi3_ddr_model.sv
+SIM_HVL := $(ZED_ROOT)/snes/hvl/axi3_ddr_model.sv $(ZED_ROOT)/hvl/zedboard_sd_card_model.sv \
+	$(ZED_ROOT)/hvl/zedboard_axi_write_model.sv
+$(SIM_BIN): $(CORE_SOURCES) $(MD_ROOT)/hvl/md_zed_core_tb.sv $(SIM_HVL)
 	mkdir -p $(SIM_DIR)
 	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
 		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
 		--top-module md_zed_core_tb $(addprefix -I,$(ALL_VERILOG_INCLUDE)) \
-		--Mdir $(SIM_DIR)/obj_dir $(ZED_ROOT)/snes/hvl/axi3_ddr_model.sv \
+		--Mdir $(SIM_DIR)/obj_dir $(SIM_HVL) \
 		$(MD_ROOT)/hvl/md_zed_core_tb.sv $(CORE_SOURCES) > $(SIM_DIR)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(SIM_DIR)/build.log; exit 1; }
 
@@ -102,7 +115,8 @@ sim: cart $(SIM_BIN)
 	cd $(SIM_DIR) && ./obj_dir/Vmd_zed_core_tb +ROM=$(CART_DIR)/rom.bin +DESC=$(CART_DIR)/desc.bin \
 		+frames=$(SIM_FRAMES) +ppm=frame.ppm
 
-sim_check: sim
+sim_check: sim sd_image
+	cd $(SIM_DIR) && ./obj_dir/Vmd_zed_core_tb +SD=$(SD_IMG) +ROM=$(CART_DIR)/rom.bin +frames=$(SIM_FRAMES)
 	cd $(SIM_DIR) && ./obj_dir/Vmd_zed_core_tb +ROM=$(CART_DIR)/rom.bin +DESC=$(CART_DIR)/desc.bin \
 		+frames=9 +right=3
 	cd $(SIM_DIR) && ./obj_dir/Vmd_zed_core_tb +ROM=$(CART_DIR)/rom.bin +nodesc

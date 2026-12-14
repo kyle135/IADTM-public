@@ -1,0 +1,120 @@
+`timescale 1ns/1ps
+`default_nettype none
+//---------------------------------------------------------------------------------------
+// A behavioural SD card in SPI mode (SDHC: block addresses; +sd_v1 for a v1 card with
+// byte addresses and CMD16), serving the raw image file named by the plusarg PLUSARG from
+// block 0, for the ZedBoard benches of zedboard_sd_loader. Commands: CMD0, CMD8, CMD55 +
+// ACMD41, CMD58, CMD16, CMD17, CMD18 (blocks until CMD12), CMD12 (a stuff byte, R1, a few
+// busy bytes). Bytes past the image read 0. With no file the card answers nothing (no
+// card). Mode 0: MOSI sampled on SCLK's rising edge, MISO changed after its falling edge.
+// o_reads counts the blocks sent; o_bad_adr misaligned v1 addresses.
+//---------------------------------------------------------------------------------------
+module zedboard_sd_card_model #(
+    parameter string PLUSARG = "SD"
+) (
+    input  wire   i_cs,
+    input  wire   i_sclk,
+    input  wire   i_mosi,
+    output logic  o_miso,
+    output int    o_reads,
+    output int    o_bad_adr
+);
+    bit [7:0]   img [longint];
+    longint     img_len = 0;
+    bit         present = 0, v1 = 0;
+    initial begin
+        string path;
+        int fd; logic [7:0] b;
+        o_miso = 1'b1; o_reads = 0; o_bad_adr = 0;
+        v1 = $test$plusargs("sd_v1");
+        if ($value$plusargs({PLUSARG, "=%s"}, path)) begin
+            fd = $fopen(path, "rb");
+            if (fd == 0) $fatal(1, "zedboard_sd_card_model: cannot open %s", path);
+            while ($fread(b, fd) == 1) begin img[img_len] = b; img_len++; end
+            $fclose(fd);
+            present = 1;
+            $display("zedboard_sd_card_model: %s, %0d bytes", path, img_len);
+        end
+    end
+
+    logic [7:0] q [$];
+    logic [7:0] rx_sh = 8'hFF, tx_sh = 8'hFF;
+    int         nbits = 0;
+    logic [7:0] cmd [0:5];
+    int         ncmd = 0;
+    bit         idle = 1, app = 0, streaming = 0;
+    longint     next_blk;
+    int         acmd41_left = 3;
+
+    task automatic push_block(input longint blk);
+        q.push_back(8'hFF); q.push_back(8'hFF);   // Access time
+        q.push_back(8'hFE);
+        for (int i = 0; i < 512; i++)
+            q.push_back(img.exists(blk * 512 + i) ? img[blk * 512 + i] : 8'h00);
+        q.push_back(8'h12); q.push_back(8'h34);   // CRC, not checked
+        o_reads++;
+    endtask
+
+    task automatic respond(input logic [7:0] c [0:5]);
+        logic [5:0]  idx = c[0][5:0];
+        logic [31:0] arg = {c[1], c[2], c[3], c[4]};
+        bit was_app = app;
+        longint blk;
+        app = 0;
+        if (idx == 12) begin                       // Stop: drop the stream
+            streaming = 0; q.delete();
+            q.push_back(8'hFF);                    // Stuff byte
+            q.push_back(8'h00);                    // R1
+            repeat (4) q.push_back(8'h00);         // Busy
+            return;
+        end
+        q.push_back(8'hFF);                        // Ncr: one byte before R1
+        if (idx == 0) begin idle = 1; streaming = 0; q.push_back(8'h01); end
+        else if (idx == 8) begin
+            if (v1) q.push_back(8'h05);
+            else begin q.push_back(8'h01); q.push_back(8'h00); q.push_back(8'h00);
+                       q.push_back(8'h01); q.push_back(arg[7:0]); end
+        end
+        else if (idx == 55) begin app = 1; q.push_back(idle ? 8'h01 : 8'h00); end
+        else if (idx == 41 && was_app) begin
+            if (acmd41_left > 0) begin acmd41_left--; q.push_back(8'h01); end
+            else begin idle = 0; q.push_back(8'h00); end
+        end
+        else if (idx == 58) begin
+            q.push_back(8'h00); q.push_back(v1 ? 8'h80 : 8'hC0); q.push_back(8'hFF);
+            q.push_back(8'h80); q.push_back(8'h00);
+        end
+        else if (idx == 16) q.push_back(arg == 512 ? 8'h00 : 8'h40);
+        else if (idx == 17 || idx == 18) begin
+            if (v1 && arg[8:0] != 0) o_bad_adr++;
+            blk = v1 ? longint'(arg >> 9) : longint'(arg);
+            q.push_back(8'h00);
+            push_block(blk);
+            if (idx == 18) begin streaming = 1; next_blk = blk + 1; end
+        end
+        else q.push_back(8'h04);
+    endtask
+
+    always @(posedge i_sclk) if (!i_cs && present) begin
+        rx_sh = {rx_sh[6:0], i_mosi};
+        nbits++;
+        if (nbits == 8) begin
+            nbits = 0;
+            if (ncmd > 0 || rx_sh[7:6] == 2'b01) begin
+                cmd[ncmd] = rx_sh; ncmd++;
+                if (ncmd == 6) begin ncmd = 0; respond(cmd); end
+            end
+        end
+    end
+    always @(negedge i_sclk) if (!i_cs && present) begin
+        if (nbits == 0) begin
+            if (streaming && q.size() < 4) begin push_block(next_blk); next_blk++; end
+            tx_sh = (q.size() > 0) ? q.pop_front() : 8'hFF;
+        end
+        else tx_sh = {tx_sh[6:0], 1'b1};
+        o_miso <= #2 tx_sh[7];
+    end
+    always @(posedge i_cs) begin nbits = 0; ncmd = 0; q.delete(); o_miso <= #2 1'b1; end
+    always @(negedge i_cs) begin tx_sh = 8'hFF; end
+endmodule
+`default_nettype wire

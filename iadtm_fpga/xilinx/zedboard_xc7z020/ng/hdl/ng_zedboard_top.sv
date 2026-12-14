@@ -15,8 +15,8 @@
 //                          (AES 24.167829 MHz: 48 ppm slow)
 //      Resets: BTNC or loss of lock resets ng (master clock); the DDR side is reset only
 //      by loss of lock and waits for the PS's FCLK_RESET0_N.
-//      The cartridge and system ROM must be in the DDR before the PL starts: make program
-//      (xsdb) writes them.
+//      The cartridge and system ROM come from an SD card in JA (ng_zed_core), or are written
+//      into the DDR by make program (xsdb) before the PL starts.
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -54,7 +54,14 @@ module ng_zedboard_top
     inout  wire           io_usb1_dp,           // JC2: top socket D+
     inout  wire           io_usb1_dn,           // JC8: top socket D-
     inout  wire           io_usb2_dp,           // JC1: bottom socket D+
-    inout  wire           io_usb2_dn            // JC7: bottom socket D-
+    inout  wire           io_usb2_dn,           // JC7: bottom socket D-
+    //------------------------------------------//---------------------------------------
+    // Digilent PmodSD in JA                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_cs,
+    output wire           o_sd_mosi,
+    input  wire           i_sd_miso,
+    output wire           o_sd_sclk
 );
 
     //-----------------------------------------------------------------------------------
@@ -101,7 +108,7 @@ module ng_zedboard_top
     end
 
     //-----------------------------------------------------------------------------------
-    // The PS: S_AXI_HP0 onto the DDR, read only
+    // The PS: S_AXI_HP0 onto the DDR
     //-----------------------------------------------------------------------------------
     wire  [31:0]          w_araddr;
     wire  [3:0]           w_arlen;
@@ -109,6 +116,11 @@ module ng_zedboard_top
     wire                  w_arvalid, w_arready, w_rready, w_rvalid, w_rlast;
     wire  [63:0]          w_rdata;
     wire  [1:0]           w_rresp;
+    wire  [31:0]          w_awaddr;
+    wire  [3:0]           w_awlen;
+    wire  [63:0]          w_wdata;
+    wire                  w_awvalid, w_awready, w_wvalid, w_wready, w_wlast, w_bvalid, w_bready;
+    wire  [1:0]           w_bresp;
 
     zedboard_ps7_hp0 u_ps7 (
         .i_aclk    ( w_fclk    ),
@@ -116,12 +128,12 @@ module ng_zedboard_top
         .i_arburst ( w_arburst ), .i_arvalid ( w_arvalid ), .o_arready ( w_arready ),
         .o_rdata   ( w_rdata   ), .o_rid  (      ), .o_rresp ( w_rresp ), .o_rlast  ( w_rlast ),
         .o_rvalid  ( w_rvalid  ), .i_rready  ( w_rready  ),
-        .i_awaddr  ( 32'd0     ), .i_awid ( 6'd0 ), .i_awlen ( 4'd0    ), .i_awsize ( 2'b11 ),
-        .i_awburst ( 2'b01     ), .i_awvalid ( 1'b0    ), .o_awready (          ),
-        .i_wdata   ( 64'd0     ), .i_wid  ( 6'd0 ), .i_wstrb ( 8'h00   ), .i_wlast  ( 1'b1 ),
-        .i_wvalid  ( 1'b0      ), .o_wready  (           ),
-        .o_bid     (           ), .o_bresp   (           ), .o_bvalid  (          ),
-        .i_bready  ( 1'b1      ),
+        .i_awaddr  ( w_awaddr  ), .i_awid ( 6'd0 ), .i_awlen ( w_awlen ), .i_awsize ( 2'b11 ),
+        .i_awburst ( 2'b01     ), .i_awvalid ( w_awvalid ), .o_awready ( w_awready ),
+        .i_wdata   ( w_wdata   ), .i_wid  ( 6'd0 ), .i_wstrb ( 8'hFF   ), .i_wlast  ( w_wlast ),
+        .i_wvalid  ( w_wvalid  ), .o_wready  ( w_wready  ),
+        .o_bid     (           ), .o_bresp   ( w_bresp   ), .o_bvalid  ( w_bvalid ),
+        .i_bready  ( w_bready  ),
         .o_fclk_resetn ( w_ps_rst_n ),
         .i_gpio    ( 64'd0     ), .o_gpio    (           ));
 
@@ -166,8 +178,24 @@ module ng_zedboard_top
         .i_rlast        ( w_rlast           ),
         .i_rvalid       ( w_rvalid          ),
         .o_rready       ( w_rready          ),
+        .o_awaddr       ( w_awaddr          ),
+        .o_awlen        ( w_awlen           ),
+        .o_awvalid      ( w_awvalid         ),
+        .i_awready      ( w_awready         ),
+        .o_wdata        ( w_wdata           ),
+        .o_wlast        ( w_wlast           ),
+        .o_wvalid       ( w_wvalid          ),
+        .i_wready       ( w_wready          ),
+        .i_bresp        ( w_bresp           ),
+        .i_bvalid       ( w_bvalid          ),
+        .o_bready       ( w_bready          ),
+        .o_sd_cs        ( o_sd_cs           ),
+        .o_sd_sclk      ( o_sd_sclk         ),
+        .o_sd_mosi      ( o_sd_mosi         ),
+        .i_sd_miso      ( i_sd_miso         ),
         .o_run          (                   ),
         .o_no_rom       (                   ),
+        .o_sd_loaded    (                   ),
         .o_frame        (                   ),
         .o_vga_de       (                   ),
         .o_spr_late     (                   ),

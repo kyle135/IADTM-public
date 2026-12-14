@@ -13,7 +13,7 @@ controllers.
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. Not yet built with Vivado or run on the board (`FEAT-038`) |
+| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. Not yet built with Vivado or run on the board (`FEAT-038`) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; vasm and SDCC (sdasz80) for the demo |
 | Top level | [`hdl/ng_zedboard_top.sv`](hdl/ng_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/ng_zed_core.sv`](hdl/ng_zed_core.sv), with [`hdl/ng_zed_mem.sv`](hdl/ng_zed_mem.sv), [`hdl/ng_zed_cache.sv`](hdl/ng_zed_cache.sv), [`hdl/ng_vga_doubler.sv`](hdl/ng_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
@@ -29,7 +29,8 @@ make bit                       # Synthesis, place and route, bitstream (only if 
 make program                   # ps7_init, the demo into the DDR, the bitstream: xsdb over J17 ("PROG")
 make program NG_CART="--bios <bios> --p <p1> [<p2>] --s <s1> --m <m1> --c <c1> <c2> [...] --v <v1> [...]"
 make sim [SIM_FRAMES=7]        # Verilator: ng_zed_core with a modelled DDR; build/sim/frame.ppm is the last frame
-make sim_check                 # sim, then with BTNR held, then a slower DDR (40-60 fast clocks), then no descriptor
+make sim_check                 # sim, from an SD card image, BTNC reloading it, BTNR held, a slower DDR, no descriptor
+make sd_image [NG_CART="..."]  # build/sd/ng_sd.img, the card for the PmodSD in JA
 make stress_check [STRESS_LAT="+lat_min=n +lat_max=n"]   # Late sprite rows with a C ROM that misses the cache
 ```
 
@@ -50,6 +51,27 @@ Without `NG_CART` the cartridge is the demo, which needs no BIOS:
 the M ROM (sdasz80), and `ng_cart_image.py demo-gfx` makes its tiles: ten colour bars of twenty chained sprites over a
 dark-blue backdrop, moving one pixel a frame, and an SSG tone.
 
+## The SD card
+
+The cartridge normally comes from an SD card in a Digilent PmodSD in JA. After each power-up and each BTNC the shared
+[`zedboard_sd_loader`](../hdl/zedboard_sd_loader.sv) reads the card while the console is held in reset and writes its
+files into the PS DDR through [`zedboard_ddr_writer`](../hdl/zedboard_ddr_writer.sv). LD0 blinks fast while it reads.
+Then the console boots from the DDR as below. A card without an image tagged `NG` (an ordinary card, another
+console's card, or no card) is left alone, and whatever `make program` wrote is used instead.
+
+```sh
+make sd_image NG_CART="..."                                  # build/sd/ng_sd.img
+sudo dd if=build/sd/ng_sd.img of=/dev/sdX bs=1M conv=fsync       # check sdX first; erases the card
+```
+
+The image ([`../sw/zedboard_sd_image.py`](../sw/zedboard_sd_image.py)) is block 0, holding the marker `IADTMIMG`, the
+tag and a table of files with their DDR addresses, then the files. The loader uses the card commands of the
+Hardware Verified SNES loader, then one multi-block read (CMD18) at 12.08 MHz, about 1.4 MB a second: a 40 MB cartridge takes about half a minute.
+`make program` is still needed after each power-up, because only `ps7_init` (xsdb) sets up the PS DDR.
+
+BTNC holds the DDR side until no read burst is outstanding, then resets it with the loader, so a new card is read and
+the caches start empty.
+
 ## The ROMs in the PS DDR
 
 [`sw/ng_cart_image.py`](sw/ng_cart_image.py) writes the files, each padded to a power of two the way a cartridge's
@@ -67,7 +89,7 @@ address lines repeat it, and `make program` writes them here:
 
 After each power-up `ng_zed_mem` waits for the PS to release the PL (`FCLK_RESET0_N`) and clears the caches' tags,
 reads the descriptor, copies the system ROM into block RAM (ng reads it with no wait state), and then lets ng run.
-Without the descriptor's marker ng stays in reset and LD5 lights. BTNC resets ng only; the caches keep their contents.
+Without the descriptor's marker ng stays in reset and LD5 lights.
 
 **The clock crossing.** ng's ROM ports are requests and acknowledges on the master clock. The caches and the AXI port
 run at exactly four times it, from the same MMCM, so each crossing is between related clocks and Vivado times it.
@@ -94,6 +116,7 @@ fast clocks (2,240 of a line's 3,072), with a 3.8 us sync. The top 4 bits of ng'
 | Board | Use |
 | --- | --- |
 | VGA | Picture (above) |
+| PmodSD in JA | The cartridge's SD card (above) |
 | HPH OUT, LINE OUT | Sound: ng's stereo mix (FM, SSG, ADPCM-A, ADPCM-B) after the volume, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at fs = MCLK / 512 = 47.2 kHz |
 | BTNU / BTND / BTNL / BTNR | Player 1 up / down / left / right |
 | SW0 / SW1 / SW2 / SW3 (up = pressed) | Player 1 A / B / C / D |
@@ -101,12 +124,12 @@ fast clocks (2,240 of a line's 3,072), with a 3.8 us sync. The top 4 bits of ng'
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the stick's up and down, and the LEDs show the level as a bar |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): the first is player 1 (with the buttons), the second player 2. B = A, A = B, Y = C, X = D, Start, Select. LD6 lights when one is ready |
 | SW4 | Not used |
-| BTNC | Reset (ng only) |
-| LD0 | Blinks every 30 frames (about once a second) |
+| BTNC | Reset: the SD card is read again |
+| LD0 | Blinks every 30 frames (about once a second); fast while the SD card is read |
 | LD1 | ng is running |
 | LD2 | The audio codec is set up |
 | LD3 | The codec never answered (three attempts); should stay off |
-| LD4 | DDR read error |
+| LD4 | SD card error (a card that answered, then failed) or DDR read error |
 | LD5 | No cartridge descriptor in the DDR |
 | LD7 | MMCM locked |
 
@@ -124,4 +147,5 @@ With the demo:
 7. A USB controller in JC: LD6 on; its D-pad and buttons do the same.
 8. Any bar with a missing band of lines, or bars that flicker, means sprite rows came late: note it with the game.
 
-Then a game with an AES BIOS: `make program NG_CART="..."`.
+Then a game with an AES BIOS from the SD card: `make sd_image NG_CART="..."`, write the image to a card, put it in
+the PmodSD in JA, then `make program`. Without the card, `make program NG_CART="..."` loads it over JTAG instead.

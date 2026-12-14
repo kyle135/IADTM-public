@@ -11,11 +11,14 @@
 //      with a model of the DDR port.
 //
 //      Cartridge: md_cart (header, battery RAM, $A130F1) with its ROM in the PS DDR
-//      through md_ddr_cart. xsdb writes two files there before the PL starts: the ROM at
-//      BASE (padded to a power of two) and a 16-byte descriptor at BASE + 4 MB:
+//      through md_ddr_cart. Two files go there: the ROM at BASE (padded to a power of two)
+//      and a 16-byte descriptor at BASE + 4 MB. After each reset zedboard_sd_loader copies
+//      them from an SD card in a PmodSD (JA, an image tagged "MD") through
+//      zedboard_ddr_writer; without such a card, whatever make program wrote with xsdb
+//      before the PL started is used. The descriptor:
 //        "IADTM-MD", then the ROM's size in 16-bit words less 1 (32 bits, big-endian).
-//      After reset (and once the PS has released the PL: i_ps_rst_n) the descriptor is
-//      read through the cache. With the marker the size becomes md_cart's ROM mask and md
+//      After reset, once the PS has released the PL (i_ps_rst_n) and the card has been
+//      read, the descriptor is read through the cache. With the marker the size becomes md_cart's ROM mask and md
 //      starts; without it (no image, or the DDR not set up) md stays in reset and LD5
 //      lights. An AXI error or timeout lights LD4.
 //      Battery RAM: md_cart's 64 KiB of block RAM, lost at power-off.
@@ -34,9 +37,10 @@
 //        Pad 2: the second USB controller.
 //        USB (SNES layout): Y A, B B, A C, L X, X Y, R Z, Select Mode, Start Start.
 //        SW6 up: both pads are 6-button pads, else 3-button.
-//      LEDs: LD0 blinks every 30 frames, LD1 md running, LD2 codec set up, LD3 the codec
-//      never answered, LD4 AXI error, LD5 no cartridge image, LD6 a USB controller ready,
-//      LD7 i_locked. With SW5 up: the volume bar.
+//      LEDs: LD0 blinks every 30 frames (fast while the card is read), LD1 md running,
+//      LD2 codec set up, LD3 the codec never answered, LD4 an SD card error (a card that answered, then failed) or an AXI error, LD5 no
+//      cartridge image, LD6 a USB controller ready, LD7 i_locked. With SW5 up: the volume
+//      bar.
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -79,8 +83,12 @@ module md_zed_core
     inout  wire           io_usb1_dn,
     inout  wire           io_usb2_dp,
     inout  wire           io_usb2_dn,
+    output wire           o_sd_cs,              // Digilent PmodSD in JA
+    output wire           o_sd_sclk,
+    output wire           o_sd_mosi,
+    input  wire           i_sd_miso,
     //------------------------------------------//---------------------------------------
-    // AXI3 master read channels, 64-bit (to S_AXI_HP0)
+    // AXI3 master, 64-bit (to S_AXI_HP0)
     //------------------------------------------//---------------------------------------
     output logic [31:0]   o_araddr,
     output logic          o_arvalid,
@@ -91,11 +99,23 @@ module md_zed_core
     input  wire           i_rlast,
     input  wire           i_rvalid,
     output logic          o_rready,
+    output logic [31:0]   o_awaddr,
+    output logic [3:0]    o_awlen,
+    output logic          o_awvalid,
+    input  wire           i_awready,
+    output logic [63:0]   o_wdata,
+    output logic          o_wlast,
+    output logic          o_wvalid,
+    input  wire           i_wready,
+    input  wire  [1:0]    i_bresp,
+    input  wire           i_bvalid,
+    output logic          o_bready,
     //------------------------------------------//---------------------------------------
     // Monitor (benches)                        // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_run,                // md is out of reset
     output logic          o_no_rom,             // No descriptor
+    output logic          o_sd_loaded,          // The cartridge came from the SD card
     output logic          o_frame,              // Pulse: a VGA frame began
     output logic signed [15:0] o_snd_l,         // md's samples
     output logic signed [15:0] o_snd_r,
@@ -117,6 +137,34 @@ module md_zed_core
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
     wire                  w_rst_n = i_rst_n && r_ps_s[1];
+
+    //-----------------------------------------------------------------------------------
+    // The SD card: its files into the DDR
+    //-----------------------------------------------------------------------------------
+    wire                  w_sd_we, w_sd_busy, w_sd_err, w_wr_busy, w_wr_err;
+    wire  [31:0]          w_sd_wadr;
+    wire  [7:0]           w_sd_wdat;
+    wire  [2:0]           w_sd_code;
+    wire                  w_sd_fault = w_sd_err && (w_sd_code != 3'd1);   // Not "no card"
+
+    zedboard_sd_loader #(
+        .TAG            ( "MD      "        ),
+        .HALF_SLOW      ( 90                ),  // 298 kHz
+        .HALF_FAST      ( 3                 )   // 8.95 MHz
+    ) u_sd (
+        .i_clk ( i_clk ), .i_rst_n ( w_rst_n ),
+        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
+        .o_loaded ( o_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
+        .o_err_code ( w_sd_code ), .o_len0 ( ));
+
+    zedboard_ddr_writer #( .TIMEOUT ( TIMEOUT ) ) u_ddr_wr (
+        .i_clk ( i_clk ), .i_rst_n ( w_rst_n ),
+        .i_we ( w_sd_we ), .i_wadr ( w_sd_wadr ), .i_wdat ( w_sd_wdat ),
+        .o_busy ( w_wr_busy ), .o_err ( w_wr_err ),
+        .o_awaddr ( o_awaddr ), .o_awlen ( o_awlen ), .o_awvalid ( o_awvalid ), .i_awready ( i_awready ),
+        .o_wdata ( o_wdata ), .o_wlast ( o_wlast ), .o_wvalid ( o_wvalid ), .i_wready ( i_wready ),
+        .i_bresp ( i_bresp ), .i_bvalid ( i_bvalid ), .o_bready ( o_bready ));
 
     //-----------------------------------------------------------------------------------
     // Cartridge ROM in the DDR, and the descriptor read at reset
@@ -182,7 +230,7 @@ module md_zed_core
             r_mask    <= '0;
         end
         else case (r_boot)
-            B_WAIT: if (!w_cache_busy) r_boot <= B_DESC;
+            B_WAIT: if (!w_cache_busy && !w_sd_busy && !w_wr_busy) r_boot <= B_DESC;
             B_DESC: begin
                 if (w_cache_err)
                     r_boot <= B_NONE;
@@ -385,9 +433,11 @@ module md_zed_core
     logic [1:0]           r_ac_ready_s, r_ac_error_s;
     logic [5:0]           r_blink_cnt;
     logic                 r_blink;
+    logic [22:0]          r_fast;               // About 6 Hz while the card is read
     always_ff @(posedge i_clk) begin : LEDS
         r_ac_ready_s <= {r_ac_ready_s[0], w_ac_ready_c};
         r_ac_error_s <= {r_ac_error_s[0], w_ac_error_c};
+        r_fast <= r_fast + 1'b1;
         if (!i_rst_n) begin
             r_blink_cnt <= '0; r_blink <= 1'b0;
         end else if (o_frame) begin
@@ -397,8 +447,9 @@ module md_zed_core
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
-        else o_led <= {i_locked, |w_usb_present, o_no_rom, w_cache_err,
-                       r_ac_error_s[1], r_ac_ready_s[1], r_run, r_blink};
+        else o_led <= {i_locked, |w_usb_present, o_no_rom, w_cache_err || w_sd_fault || w_wr_err,
+                       r_ac_error_s[1], r_ac_ready_s[1], r_run,
+                       w_sd_busy ? r_fast[22] : r_blink};
     end : LEDS
 
 endmodule : md_zed_core

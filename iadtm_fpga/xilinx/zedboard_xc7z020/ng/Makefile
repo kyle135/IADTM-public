@@ -7,7 +7,9 @@
 #                                DDR, the bitstream, ps7_post_config: xsdb over J17 ("PROG")
 #   make sim [SIM_FRAMES=n]      Verilator: ng_zed_core with a modelled DDR holding the
 #                                demo; build/sim/frame.ppm is the last frame
-#   make sim_check               sim, then with BTNR held, then a slow DDR, then no descriptor
+#   make sim_check               sim, then from an SD card image, with BTNR held, a slow
+#                                DDR, no descriptor
+#   make sd_image [NG_CART=...]  build/sd/ng_sd.img: the card for the PmodSD in JA
 #   make cart [NG_CART=...]      the DDR files only (build/cart/)
 #
 # NG_CART is the cartridge, as ROM files with MAME's names in one directory and a BIOS:
@@ -63,6 +65,8 @@ CORE_SOURCES := \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv \
 	$(USB_PAD) \
+	$(ZED_ROOT)/hdl/zedboard_sd_loader.sv \
+	$(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \
 	$(NG_ROOT)/hdl/ng_zed_cache.sv \
 	$(NG_ROOT)/hdl/ng_zed_mem.sv \
 	$(NG_ROOT)/hdl/ng_vga_doubler.sv \
@@ -71,7 +75,7 @@ SOURCES := $(CORE_SOURCES) \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(NG_ROOT)/hdl/ng_zedboard_top.sv
 
-.PHONY: demo cart bit program sim sim_check stress_check clean FORCE
+.PHONY: demo cart sd_image bit program sim sim_check stress_check clean FORCE
 
 # The demo cartridge
 demo: $(DEMO_DIR)/ng_zed_demo.bin $(DEMO_DIR)/ng_zed_demo_z80.bin $(DEMO_DIR)/demo-c1.c1
@@ -90,6 +94,12 @@ $(DEMO_DIR)/demo-c1.c1: $(NG_ROOT)/sw/ng_cart_image.py
 cart: $(if $(NG_CART),,demo) FORCE
 	$(IMAGE) image $(CART_DIR) $(if $(NG_CART),$(NG_CART),$(DEMO_ARGS))
 
+# The SD card image (tag NG): write it raw to a card for the PmodSD in JA
+SD_IMG := $(BUILD_DIR)/sd/ng_sd.img
+sd_image: cart
+	mkdir -p $(BUILD_DIR)/sd
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) NG $(addprefix $(CART_DIR)/,$(ADDRS))
+
 bit:
 	mkdir -p $(RUN_DIR)
 	printf '%s\n' $(SOURCES) > $(BUILD_DIR)/sources.f
@@ -106,19 +116,23 @@ program: cart
 SIM_DIR := $(BUILD_DIR)/sim
 SIM_BIN := $(SIM_DIR)/obj_dir/Vng_zed_core_tb
 SIM_RUN := cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(CART_DIR)
-$(SIM_BIN): $(CORE_SOURCES) $(NG_ROOT)/hvl/ng_zed_core_tb.sv $(NG_ROOT)/hvl/ng_axi_ddr_model.sv
+SIM_HVL := $(NG_ROOT)/hvl/ng_axi_ddr_model.sv $(ZED_ROOT)/hvl/zedboard_sd_card_model.sv \
+	$(ZED_ROOT)/hvl/zedboard_axi_write_model.sv
+$(SIM_BIN): $(CORE_SOURCES) $(NG_ROOT)/hvl/ng_zed_core_tb.sv $(SIM_HVL)
 	mkdir -p $(SIM_DIR)
 	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
 		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
 		--top-module ng_zed_core_tb $(addprefix -I,$(ALL_VERILOG_INCLUDE)) \
-		--Mdir $(SIM_DIR)/obj_dir $(NG_ROOT)/hvl/ng_axi_ddr_model.sv \
+		--Mdir $(SIM_DIR)/obj_dir $(SIM_HVL) \
 		$(NG_ROOT)/hvl/ng_zed_core_tb.sv $(CORE_SOURCES) > $(SIM_DIR)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(SIM_DIR)/build.log; exit 1; }
 
 sim: cart $(SIM_BIN)
 	$(SIM_RUN) +frames=$(SIM_FRAMES) +ppm=frame.ppm $(if $(NG_CART),+any_motion)
 
-sim_check: sim
+sim_check: sim sd_image
+	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +SD=$(SD_IMG) +frames=6
+	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +SD=$(SD_IMG) +btnc
 	$(SIM_RUN) +frames=9 +right=4
 	$(SIM_RUN) +frames=$(SIM_FRAMES) +lat_min=40 +lat_max=60
 	$(SIM_RUN) +nodesc

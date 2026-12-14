@@ -38,7 +38,7 @@ TB_SOURCES  := $(SOURCES) $(BOARD_ROOT)/hvl/$(TB_TOP).sv
 TB_OBJ_DIR  := $(BUILD_DIR)/obj_$(TB_TOP)
 TB_LOG      := $(BUILD_DIR)/$(TB_TOP)_verilator_sim.log
 
-.PHONY: tool-check display verilog synth bit timing program \
+.PHONY: tool-check display verilog synth bit timing program sd_check \
 	verilator_lint verilator_smoke clean
 
 tool-check:
@@ -91,6 +91,30 @@ verilator_smoke:
 		--top-module $(TB_TOP) --Mdir $(TB_OBJ_DIR) $(TB_SOURCES)
 	set -o pipefail; $(TB_OBJ_DIR)/V$(TB_TOP) | tee $(TB_LOG)
 	@grep -q '^PASS' $(TB_LOG)
+
+# The shared SD loader (hdl/zedboard_sd_loader.sv) and DDR writer against a modelled card:
+# three random files on an SDHC card and on a v1 card, a card for another console, an
+# ordinary card (no marker) and no card
+SD_SIM := $(BUILD_DIR)/sd_sim
+sd_check:
+	mkdir -p $(SD_SIM)
+	$(VERILATOR) --binary --timing -sv -Wno-fatal -Wno-TIMESCALEMOD -j 2 --top-module zedboard_sd_loader_tb \
+		--Mdir $(SD_SIM)/obj_dir -o sim $(BOARD_ROOT)/hdl/zedboard_sd_loader.sv \
+		$(BOARD_ROOT)/hdl/zedboard_ddr_writer.sv $(BOARD_ROOT)/hvl/zedboard_sd_card_model.sv \
+		$(BOARD_ROOT)/hvl/zedboard_sd_loader_tb.sv > $(SD_SIM)/build.log 2>&1 || { grep -m10 %Error $(SD_SIM)/build.log; exit 1; }
+	head -c 70000 /dev/urandom > $(SD_SIM)/a.bin
+	head -c 512 /dev/urandom > $(SD_SIM)/b.bin
+	head -c 3000 /dev/urandom > $(SD_SIM)/c.bin
+	printf '%s %s\n' $(SD_SIM)/a.bin 10000000 $(SD_SIM)/b.bin 10400000 $(SD_SIM)/c.bin 1600A000 > $(SD_SIM)/files.txt
+	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SD_SIM)/ok.img TESTTAG \
+		$(SD_SIM)/a.bin@0x10000000 $(SD_SIM)/b.bin@0x10400000 $(SD_SIM)/c.bin@0x1600A000
+	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SD_SIM)/wrong.img OTHER $(SD_SIM)/b.bin@0x10400000
+	head -c 4096 /dev/zero > $(SD_SIM)/blank.img
+	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded
+	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +sd_v1
+	cd $(SD_SIM) && ./obj_dir/sim +SD=wrong.img +EXPECT=wrong
+	cd $(SD_SIM) && ./obj_dir/sim +SD=blank.img +EXPECT=none
+	cd $(SD_SIM) && ./obj_dir/sim +EXPECT=nocard
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -12,7 +12,7 @@ the ADAU1761 codec, and the buttons, switches and USB controllers act as the pad
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, and md held in reset without a cartridge descriptor. Not yet built with Vivado or run on the board (`FEAT-047`) |
+| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, the cartridge copied from a modelled SD card into the DDR byte for byte, and md held in reset without a cartridge descriptor. Not yet built with Vivado or run on the board (`FEAT-047`) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program` |
 | Top level | [`hdl/md_zedboard_top.sv`](hdl/md_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/md_zed_core.sv`](hdl/md_zed_core.sv), with [`hdl/md_ddr_cart.sv`](hdl/md_ddr_cart.sv), [`hdl/md_vga_doubler.sv`](hdl/md_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
@@ -28,7 +28,8 @@ make bit                       # Synthesis, place and route, bitstream (only if 
 make program                   # ps7_init, the demo cartridge into the DDR, the bitstream: xsdb over J17 ("PROG")
 make program MD_ROM=<game.bin> # The same with a cartridge image of up to 4 MB
 make sim [SIM_FRAMES=6]        # Verilator: md_zed_core with a modelled DDR; build/sim/frame.ppm is the last frame
-make sim_check                 # sim, then with BTNR held, then with no descriptor
+make sim_check                 # sim, then from an SD card image, with BTNR held, with no descriptor
+make sd_image [MD_ROM=...]     # build/sd/md_sd.img, the card for the PmodSD in JA
 ```
 
 `make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
@@ -40,6 +41,24 @@ bootable card. The bitstream does not depend on the cartridge: change games with
 `MD_ROM` is a raw image (`.bin`, `.md` or `.gen`, byte 0 of the cartridge first; an interleaved `.smd` with a copier
 header is refused). ROMs are not stored here, and `build/` is not committed. Without `MD_ROM` the cartridge is
 [`sw/md_zed_demo.s`](sw/md_zed_demo.s), assembled with `mot_68000`'s vasm.
+
+## The SD card
+
+The cartridge normally comes from an SD card in a Digilent PmodSD in JA. After each power-up and each BTNC the shared
+[`zedboard_sd_loader`](../hdl/zedboard_sd_loader.sv) reads the card while the console is held in reset and writes its
+files into the PS DDR through [`zedboard_ddr_writer`](../hdl/zedboard_ddr_writer.sv). LD0 blinks fast while it reads.
+Then the console boots from the DDR as below. A card without an image tagged `MD` (an ordinary card, another
+console's card, or no card) is left alone, and whatever `make program` wrote is used instead.
+
+```sh
+make sd_image MD_ROM=<game.bin>                                  # build/sd/md_sd.img
+sudo dd if=build/sd/md_sd.img of=/dev/sdX bs=1M conv=fsync       # check sdX first; erases the card
+```
+
+The image ([`../sw/zedboard_sd_image.py`](../sw/zedboard_sd_image.py)) is block 0, holding the marker `IADTMIMG`, the
+tag and a table of files with their DDR addresses, then the files. The loader uses the card commands of the
+Hardware Verified SNES loader, then one multi-block read (CMD18) at 8.95 MHz: a 4 MB cartridge takes about 5 seconds.
+`make program` is still needed after each power-up, because only `ps7_init` (xsdb) sets up the PS DDR.
 
 ## The cartridge in the PS DDR
 
@@ -74,6 +93,7 @@ picture a line in both H32 and H40 (a pixel every 5 or 4 clocks). md's 4-bit col
 | Board | Use |
 | --- | --- |
 | VGA | Picture (above) |
+| PmodSD in JA | The cartridge's SD card (above) |
 | HPH OUT, LINE OUT | Sound: md's stereo mix after the volume, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at fs = MCLK / 512 = 52.43 kHz |
 | BTNU / BTND / BTNL / BTNR | Pad 1 Up / Down / Left / Right |
 | SW0 / SW1 / SW2 (up = pressed) | Pad 1 A / B / C |
@@ -83,11 +103,11 @@ picture a line in both H32 and H40 (a pixel every 5 or 4 clocks). md's 4-bit col
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): the first is pad 1 (with the buttons), the second pad 2. Y = A, B = B, A = C, L = X, X = Y, R = Z, Select = Mode, Start = Start. LD6 lights when one is ready |
 | BTNC | Reset (the descriptor is read again) |
-| LD0 | Blinks every 30 frames (about once a second) |
+| LD0 | Blinks every 30 frames (about once a second); fast while the SD card is read |
 | LD1 | md is running |
 | LD2 | The audio codec is set up |
 | LD3 | The codec never answered (three attempts); should stay off |
-| LD4 | DDR read error or timeout |
+| LD4 | SD card error (a card that answered, then failed) or DDR error |
 | LD5 | No cartridge descriptor in the DDR |
 | LD7 | MMCM locked |
 
@@ -105,4 +125,6 @@ With the demo cartridge:
 7. A USB controller in JC: LD6 on; its D-pad and buttons do the same.
 8. BTNC: the bars start again from their first position.
 
-Then a game: `make program MD_ROM=<game.bin>`.
+Then a game from the SD card: `make sd_image MD_ROM=<game.bin>`, write the image to a card, put it in the PmodSD in
+JA, then `make program` (or BTNC if the PS is already set up). LD0 blinks fast while the card is read, then the game
+starts. Without the card, `make program MD_ROM=<game.bin>` loads the game over JTAG instead.

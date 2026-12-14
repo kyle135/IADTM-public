@@ -5,11 +5,15 @@
 // INCR bursts, several in flight, 16-32 fast clocks to the first beat unless +lat_min /
 // +lat_max), loaded with the files ng_cart_image.py makes, as xsdb would write them.
 //
-//   +DIR=<dir>      c.bin p.bin v.bin s.bin m.bin bios.bin desc.bin (desc.bin optional)
+//   +DIR=<dir>      c.bin p.bin v.bin s.bin m.bin bios.bin desc.bin (desc.bin optional),
+//                   preloaded as xsdb would write them
+//   +SD=<card.img>  instead: an SD card image (tag NG) the loader must copy into the DDR
 //   +frames=N       VGA frames to run after ng starts (default 7)
 //   +ppm=<file>     the last frame's picture (320 x 448, one pixel per 7 fast clocks)
 //   +right=N        hold BTNR from VGA frame N on
 //   +nodesc         expect no descriptor: LD5 on and ng held in reset
+//   +btnc           with +SD: press BTNC two frames after ng starts; ng must stop, the card
+//                   be read again and ng run again (then the stress checks only)
 //   +any_motion     only require the bars to move (for a game ROM: no shift checks)
 //   +stress         only count late rows (and check timing, AXI and the 68000): for the
 //                   core's Gate 6 program over random tiles, which misses nearly every row
@@ -49,6 +53,12 @@ module ng_zed_core_tb;
     int          ddr_errors, ddr_bursts;
 
     tri1 usb1_dp, usb1_dn, usb2_dp, usb2_dn;
+    wire sd_cs, sd_sclk, sd_mosi, sd_miso, sd_loaded;
+    int  sd_reads, sd_bad;
+    wire [31:0] awaddr; wire [3:0] awlen; wire [63:0] wdata;
+    wire awvalid, awready, wvalid, wready, wlast, bvalid, bready, beat_we;
+    wire [1:0] bresp; wire [31:0] beat_adr; wire [63:0] beat_dat;
+    int  wr_faults, wr_bursts;
     tri1 scl, sda;
     wire scl_oen, sda_oen, bclk, lrclk, sdata;
 
@@ -63,6 +73,11 @@ module ng_zed_core_tb;
         .o_araddr ( araddr ), .o_arlen ( arlen ), .o_arburst ( arburst ), .o_arvalid ( arvalid ),
         .i_arready ( arready ), .i_rdata ( rdata ), .i_rresp ( rresp ), .i_rlast ( rlast ),
         .i_rvalid ( rvalid ), .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awlen ( awlen ), .o_awvalid ( awvalid ), .i_awready ( awready ),
+        .o_wdata ( wdata ), .o_wlast ( wlast ), .o_wvalid ( wvalid ), .i_wready ( wready ),
+        .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
+        .o_sd_cs ( sd_cs ), .o_sd_sclk ( sd_sclk ), .o_sd_mosi ( sd_mosi ), .i_sd_miso ( sd_miso ),
+        .o_sd_loaded ( sd_loaded ),
         .o_run ( run ), .o_no_rom ( no_rom ), .o_frame ( frame ), .o_vga_de ( vde ),
         .o_spr_late ( spr_late ), .o_fix_late ( fix_late ),
         .o_snd_l ( snd_l ), .o_snd_r ( snd_r ), .o_halted ( halted ));
@@ -72,6 +87,20 @@ module ng_zed_core_tb;
         .i_arvalid ( arvalid ), .o_arready ( arready ), .o_rdata ( rdata ), .o_rresp ( rresp ),
         .o_rlast ( rlast ), .o_rvalid ( rvalid ), .i_rready ( rready ),
         .o_errors ( ddr_errors ), .o_bursts ( ddr_bursts ));
+
+    zedboard_sd_card_model card (
+        .i_cs ( sd_cs ), .i_sclk ( sd_sclk ), .i_mosi ( sd_mosi ), .o_miso ( sd_miso ),
+        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ));
+
+    zedboard_axi_write_model wr (
+        .i_clk ( fclk ), .i_awaddr ( awaddr ), .i_awlen ( awlen ), .i_awvalid ( awvalid ),
+        .o_awready ( awready ), .i_wdata ( wdata ), .i_wlast ( wlast ), .i_wvalid ( wvalid ),
+        .o_wready ( wready ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ),
+        .o_beat_we ( beat_we ), .o_beat_adr ( beat_adr ), .o_beat_dat ( beat_dat ),
+        .o_faults ( wr_faults ), .o_bursts ( wr_bursts ));
+
+    always @(posedge fclk) if (beat_we)
+        for (int i = 0; i < 8; i++) ddr.poke(longint'(beat_adr) + i, beat_dat[8*i +: 8]);
 
     function automatic int load(string path, longint at, bit optional = 0);
         int fd, n; logic [7:0] b;
@@ -171,19 +200,20 @@ module ng_zed_core_tb;
     initial begin
         string dir, ppm;
         int frames, fd, colours;
-        bit nodesc;
+        bit nodesc, use_sd;
         bit seen [logic [11:0]];
         frames = 7;
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("right=%d", right_at));
         any_motion = $test$plusargs("any_motion");
         nodesc = $test$plusargs("nodesc");
-        if (!$value$plusargs("DIR=%s", dir)) $fatal(1, "usage: +DIR=<cartridge files>");
-        $display("C %0d, P %0d, V %0d, S %0d, M %0d, BIOS %0d bytes",
+        use_sd = $test$plusargs("SD=");
+        if (!use_sd && !$value$plusargs("DIR=%s", dir)) $fatal(1, "usage: +DIR=<cartridge files> or +SD=<img>");
+        if (!use_sd) $display("C %0d, P %0d, V %0d, S %0d, M %0d, BIOS %0d bytes",
             load({dir, "/c.bin"}, BASE), load({dir, "/p.bin"}, BASE + 64'h0400_0000),
             load({dir, "/v.bin"}, BASE + 64'h0500_0000), load({dir, "/s.bin"}, BASE + 64'h0600_0000),
             load({dir, "/m.bin"}, BASE + 64'h0602_0000), load({dir, "/bios.bin"}, BASE + 64'h0610_0000));
-        if (!nodesc) void'(load({dir, "/desc.bin"}, BASE + 64'h0620_0000));
+        if (!nodesc && !use_sd) void'(load({dir, "/desc.bin"}, BASE + 64'h0620_0000));
 
         repeat (40) @(posedge fclk);
         frst_n = 1;
@@ -191,7 +221,7 @@ module ng_zed_core_tb;
         rst_n = 1;
 
         if (nodesc) begin
-            repeat (20000) @(posedge clk);
+            repeat (1000000) @(posedge clk);
             if (!no_rom || run || !led[5]) $fatal(1, "FAIL: no descriptor, but no_rom %0b run %0b LEDs %08b", no_rom, run, led);
             $display("PASS: no descriptor: ng held in reset, LEDs %08b", led);
             $finish;
@@ -199,11 +229,36 @@ module ng_zed_core_tb;
 
         fork
             begin wait (run); end
-            begin repeat (2000000) @(posedge clk); $fatal(1, "FAIL: ng never started (LEDs %08b)", led); end
+            begin repeat (40000000) @(posedge clk); $fatal(1, "FAIL: ng never started (LEDs %08b)", led); end
         join_any
         disable fork;
-        $display("ng running at fast clock %0d (system ROM copied)", cyc);
+        $display("ng running at fast clock %0d (system ROM copied; %0d SD blocks read, %0d bursts written)",
+                 cyc, sd_reads, wr_bursts);
+        if (use_sd && (!sd_loaded || wr_faults != 0)) $fatal(1, "FAIL: SD load: loaded %0b, %0d write faults", sd_loaded, wr_faults);
 
+        if ($test$plusargs("btnc")) begin : BTNC
+            int first;
+            first = sd_reads;
+            wait (vframe == 2);
+            repeat (3) @(posedge fclk);                         // Mid-frame, ROM traffic on
+            rst_n = 0;
+            repeat (100) @(posedge clk);
+            if (run) $fatal(1, "FAIL: ng still running in reset");
+            rst_n = 1;
+            fork
+                begin wait (run); end
+                begin repeat (40000000) @(posedge clk); $fatal(1, "FAIL: ng did not start again"); end
+            join_any
+            disable fork;
+            if (sd_reads < 2 * first - 2) $fatal(1, "FAIL: the card was not read again (%0d, then %0d blocks)", first, sd_reads);
+            $display("BTNC: the card read again (%0d blocks in all), ng running again", sd_reads);
+            // ng's video restarts with it: the doubler's line count resynchronises during the
+            // first frame, so the checks start from the second
+            vframe = 0;
+            wait (vframe == 2);
+            hs_bad = 0; vs_bad = 0;
+            frames = 5;
+        end
         wait (vframe == frames);
         if (halted) $fatal(1, "FAIL: the 68000 halted");
         if (hs_bad || vs_bad) $fatal(1, "FAIL: %0d hsync and %0d vsync periods wrong", hs_bad, vs_bad);
@@ -223,7 +278,7 @@ module ng_zed_core_tb;
         $display("Late: %0d sprite lines, %0d fix rows; sound left %0d..%0d; DDR: %0d bursts, %0d faults; LEDs %08b",
                  n_spr_late, n_fix_late, snd_min, snd_max, ddr_bursts, ddr_errors, led);
         if (n_spr_late || n_fix_late) $fatal(1, "FAIL: ROM data late");
-        if ($test$plusargs("stress")) begin
+        if ($test$plusargs("stress") || $test$plusargs("btnc")) begin
             if (ddr_errors != 0) $fatal(1, "FAIL: AXI faults");
             $display("PASS (stress)");
         end

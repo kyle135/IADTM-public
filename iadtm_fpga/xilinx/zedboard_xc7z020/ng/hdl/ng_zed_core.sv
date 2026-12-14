@@ -11,7 +11,11 @@
 //      with a model of the DDR port.
 //
 //      ROMs: ng_zed_mem (the cartridge and the system ROM in the PS DDR, behind caches on
-//      the fast clock). ng is held in reset until the system ROM is in block RAM.
+//      the fast clock). ng is held in reset until the system ROM is in block RAM. After
+//      each power-up and each BTNC, zedboard_sd_loader copies the files from an SD card
+//      in a PmodSD (JA, an image tagged "NG") into the DDR through zedboard_ddr_writer;
+//      without such a card, whatever make program wrote with xsdb is used. BTNC holds the
+//      DDR side until no read burst is outstanding, then resets it with the loader.
 //      Video: ng_vga_doubler, VGA on the fast clock.
 //      Audio: ng's mix, after zedboard_volume, to adau1761_out on the master clock (the
 //      codec's MCLK, fs = MCLK / 512 = 47.2 kHz).
@@ -20,9 +24,10 @@
 //        volume instead), SW0 A, SW1 B, SW2 C, SW3 D, SW7 Start, SW6 Select (up =
 //        pressed), and the first USB controller. Player 2: the second USB controller.
 //        USB (SNES layout): B = A, A = B, Y = C, X = D, Start, Select.
-//      LEDs: LD0 blinks every 30 frames, LD1 ng running, LD2 codec set up, LD3 the codec
-//      never answered, LD4 AXI error, LD5 no cartridge descriptor, LD6 a USB controller
-//      ready, LD7 i_locked. With SW5 up: the volume bar.
+//      LEDs: LD0 blinks every 30 frames (fast while the card is read), LD1 ng running,
+//      LD2 codec set up, LD3 the codec never answered, LD4 an SD card error (a card that
+//      answered, then failed) or an AXI error, LD5 no cartridge descriptor, LD6 a USB
+//      controller ready, LD7 i_locked. With SW5 up: the volume bar.
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -64,8 +69,12 @@ module ng_zed_core
     inout  wire           io_usb1_dn,
     inout  wire           io_usb2_dp,
     inout  wire           io_usb2_dn,
+    output wire           o_sd_cs,              // Digilent PmodSD in JA (i_fclk)
+    output wire           o_sd_sclk,
+    output wire           o_sd_mosi,
+    input  wire           i_sd_miso,
     //------------------------------------------//---------------------------------------
-    // AXI3 master read channels (i_fclk)       // Descriptions
+    // AXI3 master (i_fclk)                     // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [31:0]   o_araddr,
     output logic [3:0]    o_arlen,
@@ -77,11 +86,23 @@ module ng_zed_core
     input  wire           i_rlast,
     input  wire           i_rvalid,
     output logic          o_rready,
+    output logic [31:0]   o_awaddr,
+    output logic [3:0]    o_awlen,
+    output logic          o_awvalid,
+    input  wire           i_awready,
+    output logic [63:0]   o_wdata,
+    output logic          o_wlast,
+    output logic          o_wvalid,
+    input  wire           i_wready,
+    input  wire  [1:0]    i_bresp,
+    input  wire           i_bvalid,
+    output logic          o_bready,
     //------------------------------------------//---------------------------------------
     // Monitor (benches)                        // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_run,                // ng is out of reset
     output logic          o_no_rom,
+    output logic          o_sd_loaded,          // The cartridge came from the SD card
     output logic          o_frame,              // On i_fclk: a VGA frame began
     output logic          o_vga_de,             // On i_fclk
     output logic          o_spr_late,           // Pulse: a sprite line was not finished
@@ -134,6 +155,49 @@ module ng_zed_core
     end : PADS
 
     //-----------------------------------------------------------------------------------
+    // The DDR side's reset: power-up and the PS, or BTNC once no read burst is outstanding
+    //-----------------------------------------------------------------------------------
+    wire          w_mem_idle, w_sd_we, w_sd_busy, w_sd_err, w_wr_busy, w_wr_err;
+    wire  [31:0]  w_sd_wadr;
+    wire  [7:0]   w_sd_wdat;
+    wire  [2:0]   w_sd_code;
+    logic [1:0]   r_hold_s;
+    logic         r_mrst_n;
+    always_ff @(posedge i_fclk) begin : MEM_RESET
+        r_hold_s <= {r_hold_s[0], !i_rst_n};
+        r_mrst_n <= i_frst_n && !(r_hold_s[1] && w_mem_idle && !w_wr_busy);
+    end : MEM_RESET
+
+    //-----------------------------------------------------------------------------------
+    // The SD card: its files into the DDR (fast clock)
+    //-----------------------------------------------------------------------------------
+    zedboard_sd_loader #(
+        .TAG            ( "NG      "        ),
+        .HALF_SLOW      ( 161               ),  // 300 kHz
+        .HALF_FAST      ( 4                 )   // 12.08 MHz
+    ) u_sd (
+        .i_clk ( i_fclk ), .i_rst_n ( r_mrst_n ),
+        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
+        .o_loaded ( o_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
+        .o_err_code ( w_sd_code ), .o_len0 ( ));
+
+    zedboard_ddr_writer u_ddr_wr (
+        .i_clk ( i_fclk ), .i_rst_n ( r_mrst_n ),
+        .i_we ( w_sd_we ), .i_wadr ( w_sd_wadr ), .i_wdat ( w_sd_wdat ),
+        .o_busy ( w_wr_busy ), .o_err ( w_wr_err ),
+        .o_awaddr ( o_awaddr ), .o_awlen ( o_awlen ), .o_awvalid ( o_awvalid ), .i_awready ( i_awready ),
+        .o_wdata ( o_wdata ), .o_wlast ( o_wlast ), .o_wvalid ( o_wvalid ), .i_wready ( i_wready ),
+        .i_bresp ( i_bresp ), .i_bvalid ( i_bvalid ), .o_bready ( o_bready ));
+
+    // Status to the master clock
+    logic [1:0]   r_sd_busy_s, r_sd_fault_s;
+    always_ff @(posedge i_clk) begin
+        r_sd_busy_s  <= {r_sd_busy_s[0], w_sd_busy};
+        r_sd_fault_s <= {r_sd_fault_s[0], (w_sd_err && w_sd_code != 3'd1) || w_wr_err};
+    end
+
+    //-----------------------------------------------------------------------------------
     // ROMs
     //-----------------------------------------------------------------------------------
     wire          w_mem_run, w_mem_err;
@@ -150,8 +214,9 @@ module ng_zed_core
     wire  [63:0]  w_crom_dat;
 
     ng_zed_mem #( .BASE ( BASE ) ) u_mem (
-        .i_sclk ( i_clk ), .i_fclk ( i_fclk ), .i_frst_n ( i_frst_n ),
+        .i_sclk ( i_clk ), .i_fclk ( i_fclk ), .i_frst_n ( r_mrst_n ),
         .o_run ( w_mem_run ), .o_no_rom ( o_no_rom ), .o_err ( w_mem_err ),
+        .i_hold ( r_hold_s[1] ), .o_idle ( w_mem_idle ), .i_loading ( w_sd_busy || w_wr_busy ),
         .i_prom_req ( w_prom_req ), .i_prom_adr ( w_prom_adr ), .o_prom_ack ( w_prom_ack ), .o_prom_dat ( w_prom_dat ),
         .i_srom_adr ( w_srom_adr ), .o_srom_dat ( w_srom_dat ),
         .i_mrom_req ( w_mrom_req ), .i_mrom_adr ( w_mrom_adr ), .o_mrom_ack ( w_mrom_ack ), .o_mrom_dat ( w_mrom_dat ),
@@ -283,8 +348,10 @@ module ng_zed_core
     //-----------------------------------------------------------------------------------
     logic [5:0]           r_blink_cnt;
     logic                 r_blink, r_vs_q;
+    logic [21:0]          r_fast;               // About 6 Hz while the card is read
     always_ff @(posedge i_clk) begin : LEDS
         r_vs_q <= w_vid_vs;
+        r_fast <= r_fast + 1'b1;
         if (!i_rst_n) begin
             r_blink_cnt <= '0; r_blink <= 1'b0;
         end else if (w_vid_vs && !r_vs_q) begin
@@ -294,8 +361,8 @@ module ng_zed_core
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
-        else o_led <= {i_locked, |w_usb_present, o_no_rom, w_mem_err,
-                       w_ac_error, w_ac_ready, r_run, r_blink};
+        else o_led <= {i_locked, |w_usb_present, o_no_rom, w_mem_err || r_sd_fault_s[1],
+                       w_ac_error, w_ac_ready, r_run, r_sd_busy_s[1] ? r_fast[21] : r_blink};
     end : LEDS
 
 endmodule : ng_zed_core

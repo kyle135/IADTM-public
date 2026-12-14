@@ -28,7 +28,8 @@
 //                      P words - 1, C tiles - 1, V bytes - 1, M bytes - 1, S tiles - 1
 //      Each ROM is padded to a power of two, so its mask wraps the addresses.
 //
-//      Boot (after reset and the caches' tag clear): the descriptor is read; without its
+//      Boot (after reset, the caches' tag clear and the SD card's copy, i_loading): the
+//      descriptor is read; without its
 //      marker o_no_rom is set and ng stays in reset. Otherwise the system ROM is copied
 //      into block RAM (ng reads it with no wait), then o_run rises.
 //
@@ -38,6 +39,8 @@
 //      Arbiter: fixed priority C, S, ADPCM-A, ADPCM-B, M, P, boot; up to four bursts
 //      outstanding, all with ID 0, so the beats come back in order and go to the cache
 //      whose burst is oldest.
+//      Reset: i_frst_n must not fall while a burst is outstanding (its beats would reach
+//      the new state): the board raises i_hold, waits for o_idle, then resets.
 //      Errors: an AXI read response other than OKAY sets o_err (sticky). A port that
 //      never answers (ps7_init not run) leaves o_run low.
 //  Date:        2026-12-14
@@ -58,6 +61,9 @@ module ng_zed_mem
     output logic          o_run,                // On i_sclk: the system ROM is in, ng may run
     output logic          o_no_rom,             // On i_sclk: no descriptor
     output logic          o_err,                // On i_sclk: AXI error
+    input  wire           i_hold,               // On i_fclk: start no more bursts
+    output logic          o_idle,               // On i_fclk: no burst outstanding
+    input  wire           i_loading,            // On i_fclk: the DDR is still being written
     //------------------------------------------//---------------------------------------
     // ng's ROM ports (i_sclk)                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -289,7 +295,7 @@ module ng_zed_mem
             r_pmask <= '0; r_cmask <= '0; r_vmask <= '0; r_mmask <= '0; r_smask <= '0;
         end
         else case (r_boot)
-            B_WAIT:    if (&w_ready) r_boot <= B_DESC_AR;
+            B_WAIT:    if (&w_ready && !i_loading) r_boot <= B_DESC_AR;
             B_DESC_AR: if (w_ar_ack[6]) r_boot <= B_DESC;
             B_DESC:    if (w_r_valid[6]) begin
                 r_dbeat <= r_dbeat + 2'd1;
@@ -358,7 +364,7 @@ module ng_zed_mem
             // A new burst once the last address is taken (that port's request has
             // dropped by then) and fewer than four are outstanding
             if (w_ar_hs) o_arvalid <= 1'b0;
-            else if (!o_arvalid && c_any && r_out < 3'd4) begin
+            else if (!o_arvalid && c_any && r_out < 3'd4 && !i_hold) begin
                 o_arvalid <= 1'b1;
                 r_ar_id   <= c_pick;
                 o_araddr  <= w_ar_addr[c_pick];
@@ -374,6 +380,8 @@ module ng_zed_mem
             if (w_r_hs && i_rresp != 2'b00) r_rerr <= 1'b1;
         end
     end : ARBITER
+
+    assign o_idle = (r_out == 3'd0) && !o_arvalid;
 
     //-----------------------------------------------------------------------------------
     // Status to the master clock
