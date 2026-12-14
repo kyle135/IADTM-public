@@ -33,7 +33,8 @@ bring-up (Gates 3-7) is planned: the consoles need none of it.
 | **Expansion** | Five Pmod headers (JA-JD on the PL, JE on PS MIO), one FMC-LPC connector, XADC header |
 | **Programming** | `make program`: Vivado hardware manager over the on-board Digilent USB-JTAG (micro-USB J17, "PROG"); image is `build/zedboard.bit` |
 | **Image** | PL board shell (`hdl/fpga_top.sv`): heartbeat, switch/button LEDs, 640 x 480 VGA test patterns |
-| **Other images** | [`snes/`](snes/README.md): the SNES console on VGA, buttons and switches as pad 1 (Hardware Verified). [`tg16/`](tg16/README.md): the TurboGrafx-16 with a HuCard of up to 384 KB in block RAM (Hardware Verified with `Bonk's Adventure`, picture, pad and sound). [`ps1_gpu/`](ps1_gpu/README.md): the PS1 GPU alone, drawing a scene from a command ROM and showing it on VGA (Hardware Verified, picture) |
+| **Sign-off** | The ZedBoard is the project's sign-off board for functionality: a console or unit counts as working on hardware when its ZedBoard image runs. Other boards are ports |
+| **Other images** | [`sms/`](sms/README.md): the Sega Master System, cartridge in block RAM, VGA, sound through the ADAU1761, buttons, switches and USB controllers (Simulation Verified; not yet built). [`snes/`](snes/README.md): the SNES console on VGA, buttons and switches as pad 1 (Hardware Verified). [`tg16/`](tg16/README.md): the TurboGrafx-16 with a HuCard of up to 384 KB in block RAM (Hardware Verified with `Bonk's Adventure`, picture, pad and sound). [`ps1_gpu/`](ps1_gpu/README.md): the PS1 GPU alone, drawing a scene from a command ROM and showing it on VGA (Hardware Verified, picture) |
 
 ## FPGA Resources
 

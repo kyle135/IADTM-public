@@ -528,6 +528,7 @@ module sms_fpga_top_tb;
         .o_dig       ( dig          ), // [ 4] 7-segment display digits
         .o_seg       ( seg          ), // [ 8] 7-segment display segments
         .o_beep      ( beep         ), // [ 1] Beep signal
+        .o_audio_level (            ), // [ 6] PSG mix (unused here)
         //-----------------------------//------------------------------------------------
         // VGA signals                 // Size & Descriptions
         //-----------------------------//------------------------------------------------

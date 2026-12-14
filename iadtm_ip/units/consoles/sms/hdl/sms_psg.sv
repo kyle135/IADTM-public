@@ -37,7 +37,8 @@ module sms_psg
     //-----------------------------------------//----------------------------------------
     // Audio output                            // Descriptions
     //-----------------------------------------//----------------------------------------
-    output wire        o_audio                 // PWM audio output (to buzzer)
+    output wire        o_audio,                // PWM audio output (to buzzer)
+    output wire [5:0]  o_level                 // The mix the PWM encodes, 0-60 (for a board DAC or codec)
 );
 
     //-----------------------------------------------------------------------------------
@@ -289,6 +290,7 @@ module sms_psg
     // 1-bit PWM DAC: o_audio is high while the ramp counter is below the mix,
     // so duty cycle = w_mix/64; an external RC low-pass reconstructs the level.
     assign o_audio = (r_pwm_cnt < w_mix);
+    assign o_level = w_mix;
 
 endmodule : sms_psg
 `default_nettype wire

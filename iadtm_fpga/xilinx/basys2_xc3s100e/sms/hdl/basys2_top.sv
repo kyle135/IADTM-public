@@ -34,6 +34,7 @@ module basys2_top (
         .o_dig(),
         .o_seg(),
         .o_beep(),
+        .o_audio_level(),
         .o_vga_hsync(vga_hsync),
         .o_vga_vsync(vga_vsync),
         .o_vga_r(core_vga_r),

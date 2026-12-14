@@ -1,0 +1,305 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        sms_zedboard_top.sv
+//  Module:      sms_zedboard_top
+//  Description:
+//      The Sega Master System console (iadtm_ip/units/consoles/sms) on the ZedBoard's
+//      PL (no processing system): the cartridge ROM in block RAM, the picture on the
+//      12-bit VGA port, the PSG through the ADAU1761 codec, the buttons and switches and
+//      up to two USB controllers as the pads.
+//
+//      Clock: an MMCM makes 25 MHz from GCLK (VCO 1000 MHz, / 40). It clocks the whole
+//      console, as on the ML505 image: its VGA counters and renderer (one clock per
+//      640x480 pixel, 59.5 Hz) and its CPU clock divider (CPU_DIV = 7: 3.571 MHz). The
+//      VDP's frame interrupt comes from that VGA frame, so a game runs locked to the
+//      picture. The same clock is the codec's MCLK (512 x fs: fs = 48.83 kHz).
+//      Cartridge ROM: the core is built with SMS_EXTERNAL_ROM and puts out the mapped
+//      byte address; the block RAM here returns the byte two clocks later, well inside
+//      the seven clocks of a CPU T-state. A ROM smaller than 512 KB is mirrored.
+//      Video: the core's RGB (5/6/5, the SMS's 2 bits a colour repeated) is combinational
+//      from its counters; it is registered with the syncs and its top 4 bits a colour go
+//      to the VGA port.
+//      Audio: the PSG's mix level (0-60) minus its average (a first-order DC blocker,
+//      corner about 1 Hz), times 512 as a signed 16-bit sample to both channels of
+//      adau1761_out, after the volume (zedboard_volume: with SW5 up, BTNU / BTND step it
+//      3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level).
+//      Pad 1: BTNU / BTND / BTNL / BTNR the D-pad, SW0 button 1, SW1 button 2 (up =
+//      pressed). SW7: Pause (NMI). BTNC: reset.
+//      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC): B or Y is button 1,
+//      A or X button 2, Start Pause; one is player 1 beside the buttons, a second one is
+//      player 2, of whose pad only Up and Down reach the core (port $DC; the core has no
+//      port $DD pad yet).
+//      LEDs: LD0 blinks every 30 frames (about once a second), LD1 Pause held,
+//      LD2 the codec is set up, LD3 the codec never answered, LD6 a USB controller is
+//      ready, LD7 MMCM locked.
+//  Date:        2026-12-14
+//---------------------------------------------------------------------------------------
+`default_nettype none
+`include "sms_zedboard_rom.svh"                 // SMS_ZED_ROM_HEX, SMS_ZED_ROM_BYTES (make)
+module sms_zedboard_top
+(   //------------------------------------------//---------------------------------------
+    // Clock and board I/O                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_clk_100,            // 100 MHz GCLK (Y9)
+    input  wire           i_btn_c,              // BTNC: reset
+    input  wire  [3:0]    i_btn,                // {BTNU, BTND, BTNL, BTNR}
+    input  wire  [7:0]    i_sw,                 // SW7-SW0
+    output logic [7:0]    o_led,                // LD7-LD0
+    //------------------------------------------//---------------------------------------
+    // VGA                                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [3:0]    o_vga_r,
+    output logic [3:0]    o_vga_g,
+    output logic [3:0]    o_vga_b,
+    output logic          o_vga_hs,
+    output logic          o_vga_vs,
+    //------------------------------------------//---------------------------------------
+    // ADAU1761 audio codec                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_ac_mclk,            // Master clock, forwarded
+    output wire           o_ac_bclk,
+    output wire           o_ac_lrclk,
+    output wire           o_ac_sdata,           // To the DACs
+    output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
+    output wire           o_ac_adr1,
+    inout  wire           io_ac_scl,
+    inout  wire           io_ac_sda,
+    //------------------------------------------//---------------------------------------
+    // iCESugar PMOD-USBHOST in JC              // Descriptions
+    //------------------------------------------//---------------------------------------
+    inout  wire           io_usb1_dp,           // JC2: top socket D+
+    inout  wire           io_usb1_dn,           // JC8: top socket D-
+    inout  wire           io_usb2_dp,           // JC1: bottom socket D+
+    inout  wire           io_usb2_dn            // JC7: bottom socket D-
+);
+
+    localparam int BLINK_FRAMES = 30;
+    localparam int ROM_BYTES    = `SMS_ZED_ROM_BYTES;   // A power of 2, 64 KB to 512 KB
+    localparam int ROM_AW       = $clog2(ROM_BYTES);
+    localparam int DC_SHIFT     = 22;           // DC blocker: corner 25 MHz / 2^22 / 2 pi
+
+    //-----------------------------------------------------------------------------------
+    // Clock
+    //-----------------------------------------------------------------------------------
+    wire                  w_clk, w_locked;
+`ifdef XILINX_VIVADO
+    wire                  w_fb, w_clk_unbuf;
+    MMCME2_BASE #(
+        .CLKIN1_PERIOD    ( 10.0  ),
+        .DIVCLK_DIVIDE    ( 1     ),
+        .CLKFBOUT_MULT_F  ( 10.0  ),            // VCO 1000 MHz
+        .CLKOUT0_DIVIDE_F ( 40.0  )             // 25 MHz
+    ) u_mmcm (
+        .CLKIN1   ( i_clk_100   ), .CLKFBIN  ( w_fb ), .CLKFBOUT ( w_fb ),
+        .CLKOUT0  ( w_clk_unbuf ), .LOCKED   ( w_locked ),
+        .RST      ( 1'b0 ), .PWRDWN ( 1'b0 ),
+        .CLKOUT0B (), .CLKOUT1 (), .CLKOUT1B (), .CLKOUT2 (), .CLKOUT2B (), .CLKOUT3 (),
+        .CLKOUT3B (), .CLKOUT4 (), .CLKOUT5 (), .CLKOUT6 (), .CLKFBOUTB ());
+    BUFG u_bufg ( .I ( w_clk_unbuf ), .O ( w_clk ) );
+`else
+    logic                 r_c = 1'b0;           // Behavioural clock for simulation
+    always #20 r_c = ~r_c;
+    assign w_clk    = r_c;
+    assign w_locked = 1'b1;
+`endif
+
+    //-----------------------------------------------------------------------------------
+    // Reset and input synchronisers
+    //-----------------------------------------------------------------------------------
+    logic [3:0]           r_rst_sr;             // Board reset: BTNC and MMCM lock
+    logic [1:0][11:0]     r_in_s;
+    wire                  w_rst_n = r_rst_sr[3];
+
+    always_ff @(posedge w_clk) begin
+        if (i_btn_c || !w_locked) r_rst_sr <= '0;
+        else                      r_rst_sr <= {r_rst_sr[2:0], 1'b1};
+        r_in_s <= {r_in_s[0], {i_btn, i_sw}};
+    end
+
+    wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
+    wire  [7:0]           w_sw  = r_in_s[1][7:0];
+
+    // USB controllers (zedboard_usb_pad), pressed = 1:
+    // Start Select R L X Y A B Right Left Down Up
+    wire  [11:0]          w_p1, w_p2;
+    wire  [1:0]           w_usb_present;
+
+    zedboard_usb_pad u_usb_pad (
+        .i_clk_100      ( i_clk_100         ),
+        .i_clk          ( w_clk             ),
+        .io_usb1_dp     ( io_usb1_dp        ),
+        .io_usb1_dn     ( io_usb1_dn        ),
+        .io_usb2_dp     ( io_usb2_dp        ),
+        .io_usb2_dn     ( io_usb2_dn        ),
+        .o_pad1         (                   ),
+        .o_pad2         (                   ),
+        .o_present      ( w_usb_present     ),
+        .o_p1           ( w_p1              ),
+        .o_p2           ( w_p2              ),
+        .o_two          (                   ));
+
+    // Port $DC (0 = pressed): [0] Up [1] Down [2] Left [3] Right [4] Button 1
+    // [5] Button 2 [6] P2 Up [7] P2 Down. SW5 up: BTNU / BTND are the volume.
+    wire  [7:0]           w_pad_n = ~{w_p2[1], w_p2[0],
+                                      w_sw[1] || w_p1[5] || w_p1[7],          // Button 2: A, X
+                                      w_sw[0] || w_p1[4] || w_p1[6],          // Button 1: B, Y
+                                      w_dir[0] || w_p1[3],                    // Right
+                                      w_dir[1] || w_p1[2],                    // Left
+                                      (w_dir[2] && !w_sw[5]) || w_p1[1],      // Down
+                                      (w_dir[3] && !w_sw[5]) || w_p1[0]};     // Up
+    wire                  w_pause = w_sw[7] || w_p1[11] || w_p2[11];
+
+    //-----------------------------------------------------------------------------------
+    // The console
+    //-----------------------------------------------------------------------------------
+    wire                  w_hsync, w_vsync;
+    wire  [4:0]           w_r, w_b;
+    wire  [5:0]           w_g, w_level;
+    wire  [18:0]          w_rom_adr;
+    logic [7:0]           r_rom_rdat;
+
+    sms #(
+        .ROM_DEPTH      ( 524288            ),
+        .ROM_ADDR_BITS  ( 19                ),
+        .CPU_DIV        ( 7                 )   // 25 MHz / 7 = 3.571 MHz
+    ) u_sms (
+        .i_clk          ( w_clk             ),
+        .i_rst_n        ( w_rst_n           ),
+        .o_leds         (                   ),
+        .i_ckey         ( 2'b11             ),  // Unused (SMS_EXTERNAL_PAD)
+        .o_dig          (                   ),
+        .o_seg          (                   ),
+        .o_beep         (                   ),  // PWM: the codec takes the level instead
+        .o_audio_level  ( w_level           ),
+        .o_vga_hsync    ( w_hsync           ),
+        .o_vga_vsync    ( w_vsync           ),
+        .o_vga_r        ( w_r               ),
+        .o_vga_g        ( w_g               ),
+        .o_vga_b        ( w_b               ),
+        .o_sd_mosi      (                   ),
+        .o_sd_cs_n      (                   ),
+        .i_sd_miso      ( 1'b1              ),
+        .o_sd_clk       (                   ),
+        .o_ext_rom_adr  ( w_rom_adr         ),
+        .i_ext_rom_rdat ( r_rom_rdat        ),
+        .i_pad1_n       ( w_pad_n           ),
+        .i_pause_n      ( !w_pause          ));
+
+    //-----------------------------------------------------------------------------------
+    // Cartridge ROM: block RAM, address and data registered (two clocks)
+    //-----------------------------------------------------------------------------------
+    (* rom_style = "block" *) logic [7:0] r_rom [0:ROM_BYTES-1];
+    logic [ROM_AW-1:0]    r_rom_adr;
+    initial $readmemh(`SMS_ZED_ROM_HEX, r_rom, 0, ROM_BYTES - 1);
+
+    always_ff @(posedge w_clk) begin
+        r_rom_adr  <= w_rom_adr[ROM_AW-1:0];
+        r_rom_rdat <= r_rom[r_rom_adr];
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Video: the core's pixel and syncs, registered together, top 4 bits a colour
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge w_clk) begin
+        o_vga_r  <= w_r[4:1];
+        o_vga_g  <= w_g[5:2];
+        o_vga_b  <= w_b[4:1];
+        o_vga_hs <= w_hsync;
+        o_vga_vs <= w_vsync;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Audio: DC blocker on the PSG level, then the codec
+    //-----------------------------------------------------------------------------------
+    // r_dc_acc holds the level's running average times 2^DC_SHIFT; the sample is the
+    // level minus that average, times 512 (the 0-60 range spans about 30,000).
+    logic [5:0]                   r_level;
+    logic [DC_SHIFT+6:0]          r_dc_acc;
+    logic signed [15:0]           r_sample;
+    wire  signed [15:0]           w_audio;      // r_sample after the volume
+    wire  [7:0]                   w_vol_bar;
+    wire  signed [DC_SHIFT+8:0]   w_dc_diff = $signed({2'b00, r_level, DC_SHIFT'(0)}) -
+                                              $signed({2'b00, r_dc_acc});
+
+    always_ff @(posedge w_clk) begin
+        r_level <= w_level;                     // CPU-clock register, timed as related
+        if (!w_rst_n) begin
+            r_dc_acc <= '0;
+            r_sample <= '0;
+        end else begin
+            r_dc_acc <= r_dc_acc + (DC_SHIFT+7)'(r_level) - (DC_SHIFT+7)'(r_dc_acc >> DC_SHIFT);
+            r_sample <= 16'(w_dc_diff >>> (DC_SHIFT - 9));
+        end
+    end
+
+    zedboard_volume #(
+        .CLK_HZ         ( 25_000_000        )
+    ) u_volume (                                // SW5 up: BTNU / BTND, 3 dB a step
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_sw[5]           ),
+        .i_up           ( w_dir[3]          ),
+        .i_down         ( w_dir[2]          ),
+        .i_left         ( r_sample          ),
+        .i_right        ( r_sample          ),
+        .o_left         ( w_audio           ),
+        .o_right        (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_vol_bar         ));
+
+    wire                  w_scl_oen, w_sda_oen, w_ac_ready, w_ac_error;
+
+    adau1761_out #(
+        .WAIT_CLKS      ( 300000            ),  // 12 ms at 25 MHz
+        .SCL_DIV        ( 150               )   // 83 kHz SCL
+    ) u_codec (
+        .i_clk          ( w_clk             ),
+        .i_rst_n        ( w_rst_n           ),
+        .i_left         ( w_audio           ),
+        .i_right        ( w_audio           ),
+        .o_bclk         ( o_ac_bclk         ),
+        .o_lrclk        ( o_ac_lrclk        ),
+        .o_sdata        ( o_ac_sdata        ),
+        .o_scl_oen      ( w_scl_oen         ),
+        .i_scl          ( io_ac_scl         ),
+        .o_sda_oen      ( w_sda_oen         ),
+        .i_sda          ( io_ac_sda         ),
+        .o_ready        ( w_ac_ready        ),
+        .o_error        ( w_ac_error        ));
+
+    assign io_ac_scl = w_scl_oen ? 1'bz : 1'b0;     // Open drain (board and pin pull-ups)
+    assign io_ac_sda = w_sda_oen ? 1'bz : 1'b0;
+    assign o_ac_adr0 = 1'b1;
+    assign o_ac_adr1 = 1'b1;
+
+`ifdef XILINX_VIVADO
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) u_mclk (     // MCLK = the 25 MHz clock
+        .C ( w_clk ), .CE ( 1'b1 ), .D1 ( 1'b1 ), .D2 ( 1'b0 ), .R ( 1'b0 ), .S ( 1'b0 ),
+        .Q ( o_ac_mclk ));
+`else
+    assign o_ac_mclk = w_clk;
+`endif
+
+    //-----------------------------------------------------------------------------------
+    // LEDs
+    //-----------------------------------------------------------------------------------
+    logic [5:0]           r_blink_cnt;
+    logic                 r_blink, r_vs_q;
+    always_ff @(posedge w_clk) begin
+        r_vs_q <= w_vsync;
+        if (!w_rst_n) begin
+            r_blink_cnt <= '0; r_blink <= 1'b0;
+        end else if (r_vs_q && !w_vsync) begin      // A frame (VSync falls)
+            if (r_blink_cnt == 6'(BLINK_FRAMES - 1)) begin
+                r_blink_cnt <= '0; r_blink <= !r_blink;
+            end else
+                r_blink_cnt <= r_blink_cnt + 6'd1;
+        end
+        if (w_sw[5]) o_led <= w_vol_bar;
+        else o_led <= {w_locked, |w_usb_present, 2'd0, w_ac_error, w_ac_ready, w_pause, r_blink};
+    end
+
+endmodule
+`default_nettype wire

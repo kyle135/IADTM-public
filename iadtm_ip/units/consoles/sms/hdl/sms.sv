@@ -69,6 +69,7 @@ module sms #(
     output wire [3:0]   o_dig,                  // Seven-segment digit enables
     output wire [7:0]   o_seg,                  // Seven-segment segment outputs
     output wire         o_beep,                 // Buzzer output
+    output wire [5:0]   o_audio_level,          // PSG mix, 0-60, on the CPU clock (for a codec)
     //------------------------------------------//---------------------------------------
     // VGA output                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -351,7 +352,8 @@ module sms #(
         //-----------------------------------------//------------------------------------
         // Audio output                            // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_audio            ( w_psg_audio       ));// [ 1] PWM audio output
+        .o_audio            ( w_psg_audio       ), // [ 1] PWM audio output
+        .o_level            ( o_audio_level     ));// [ 6] Mix level
 
     sms_vdp_regs u_sms_vdp_regs
     (   //-----------------------------------------//-----------------------------------

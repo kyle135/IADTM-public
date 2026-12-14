@@ -14,10 +14,10 @@ its checks.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified; no console board yet |
+| **Maturity** | Simulation Verified; the ZedBoard image (the sign-off board) is written and simulated, not yet built or run |
 | **Works** | Phases P0-P4 pass in simulation: memory and I/O decode, Sega mapper (512 KB), VDP registers, background, sprites, scrolling, line and frame interrupts, PSG |
 | **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, correct PSG pitch, cartridge RAM, pad 2 |
-| **Boards** | None yet: the QMTECH EP4CGX150 and the ZedBoard are planned (`HW-035`) |
+| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Simulation Verified; QMTECH EP4CGX150 planned (`HW-035`) |
 | **Open issues** | `HW-035` (board builds), `FEAT-041` |
 
 ## Quick Start
@@ -89,7 +89,7 @@ by `CPU_DIV` (7 for a 25 MHz pixel clock: 3.571 MHz). The 256 x 192 picture is d
 | Board | Directory | State |
 | --- | --- | --- |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` | Simulation flow only; board build planned (`HW-035`) |
-| ZedBoard | | Planned (`HW-035`) |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/sms` | Image written; `make sim` passes; not yet built or run (`HW-035`) |
 
 ## Gates
 

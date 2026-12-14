@@ -37,6 +37,7 @@ resolution in the affected README revision history or the repository changelog.
 
 | ID | Category | Area | Issue | Source |
 |----|----------|------|-------|--------|
+| `BUG-087` | Bug | SMS QMTECH bench | `make verilator_check_bg` in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` fails: "No visible non-black content found at/after frame 6" (`sms_fpga_top_tb.sv:158`); `verilator_check` before it passes. | `make verilator_check_all` |
 | `HW-029` | Hardware | ML505 XC5VLX50T | Board peripherals not yet checked from the CPU: the RS-232 UARTs (the DB9 is wired DCE, so a PC needs a null-modem adapter; parked until a pin 2-3 loopback checks the cable alone), PS/2, the IIC EEPROM, the digital DVI output, System ACE sector reads, the push-buttons, the reset button and the `led_pos` bank. Ethernet is not implemented. | [ML505 README](iadtm_fpga/xilinx/ml505_xc5vlx50t/README.md) |
 | `HW-031` | Hardware | ML505 XC5VLX50T | The PCIe endpoint links (x1, 2.5 GT/s) but never enumerates: flow-control initialisation stops in InitFC2 with no receive credits. Next: a CPU-attached slot, then simulate the core against a root-port model. | [ML505 README](iadtm_fpga/xilinx/ml505_xc5vlx50t/README.md#pci-express) |
 | `HW-006` | Hardware | Cyclone IV GX150 | `apb_sdcard` not validated with a physical microSD card (CRC/timing, R2/R3 responses, multi-block transfers). | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
@@ -45,7 +46,7 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-016` | Verification | DVI | The VIRTEX5 serializer path (MASTER/SLAVE cascade) is unverified: check it with a SIMPRIM gate-level simulation or on hardware. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `VER-022` | Verification | Verilator 5.052 | Verilator 5.052 commits the `<=` writes of a block with timing controls in source order, not execution order ([verilator#8346](https://github.com/verilator/verilator/issues/8346)); the upstream fix is not in a release yet (latest is v5.054). Until it is, benches must write each signal at most once per time step. A patch for 5.052, a reproducer and install notes are in [`iadtm_ip/tools/verilator_nba8346/`](iadtm_ip/tools/verilator_nba8346/README.txt). | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 | `BUG-018` | Bug | IADTM_1000 ASIC | No complete `make synthesize_design` run is on record. Run it to completion and refresh the README's cell counts. | [ASIC README](iadtm_asic/README.md) |
-| `HW-035` | Hardware | SMS board | The SMS has no console board build: add one for the QMTECH EP4CGX150 with its I/O board and one for the ZedBoard, and run it on both. | [SMS README](iadtm_ip/units/consoles/sms/README.md) |
+| `HW-035` | Hardware | SMS board | The SMS's ZedBoard image (`iadtm_fpga/xilinx/zedboard_xc7z020/sms`, the sign-off board) passes `make sim` but has not been built with Vivado or run on the board; the QMTECH EP4CGX150 with its I/O board has no SMS build. | [SMS README](iadtm_ip/units/consoles/sms/README.md) |
 | `HW-028` | Hardware | SNES board | The SNES image for the QMTECH EP4CGX150 builds and meets timing but has never been loaded on the board. | [SNES board README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes/README.md) |
 
 ## P2 — Planned Capability and Implementation Quality

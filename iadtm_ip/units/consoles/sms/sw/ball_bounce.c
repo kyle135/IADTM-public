@@ -46,6 +46,12 @@
 #define FRAME_HOLD_TICKS 5000u
 #endif
 
+// PSG_TONE=1: start a steady tone on PSG channel 0 (N = 254: about 440 Hz on an SN76489,
+// at full volume) before the ball, to check a board's sound path (the ZedBoard image).
+#ifndef PSG_TONE
+#define PSG_TONE 0
+#endif
+
 #ifndef VDP_REG0_VALUE
 #define VDP_REG0_VALUE 0x04u
 #endif
@@ -212,6 +218,19 @@ static void vdp_data_out(uint8_t value) __naked
     __endasm;
 }
 
+#if PSG_TONE
+// Write one byte to the PSG (port 0x7F).
+static void psg_out(uint8_t value) __naked
+{
+    value;
+    __asm
+        ld c, #0x7f
+        out (c), a
+        ret
+    __endasm;
+}
+#endif
+
 // Read and discard one byte from the SMS VDP control/status port (0xBF).
 // Used by collision-status tests to trigger the hardware clear-on-read path.
 static void vdp_ctrl_read_discard(void) __naked
@@ -294,6 +313,13 @@ void main(void)
     uint8_t sprite_active_count;
     uint8_t status_read_done;
     uint16_t status_read_delay;
+#endif
+
+#if PSG_TONE
+    // Channel 0: tone N = 254, attenuation 0.
+    psg_out(0x80 | (254 & 0x0F));
+    psg_out((254 >> 4) & 0x3F);
+    psg_out(0x90);
 #endif
 
     // No CRT startup is used, so initialize globals explicitly.
