@@ -1,5 +1,9 @@
 # Sega Master System on the ZedBoard
 
+![SMS on the ZedBoard: block diagram](doc/sms_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
 The [SMS core](../../../../iadtm_ip/units/consoles/sms/README.md) on the ZedBoard's programmable logic (no processing
 system). The ZedBoard is the project's sign-off board for functionality: the SMS counts as working on hardware when
 this image runs on it. The cartridge ROM is a block RAM in the top, the picture goes straight from the core's 640 x

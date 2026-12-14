@@ -1,5 +1,9 @@
 # TurboGrafx-16 on the ZedBoard
 
+![TG16 on the ZedBoard: block diagram](doc/tg16_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
 The [TurboGrafx-16 core](../../../../iadtm_ip/units/consoles/tg16/README.md) on the ZedBoard's programmable logic (no
 processing system). The HuCard ROM is built into block RAM, the line-doubled picture goes to the board's 12-bit VGA
 port, the sound goes through the board's ADAU1761 codec to the headphone and line-out jacks, and the buttons and

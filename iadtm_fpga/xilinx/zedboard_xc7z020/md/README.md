@@ -1,5 +1,9 @@
 # Mega Drive / Genesis on the ZedBoard
 
+![MD on the ZedBoard: block diagram](doc/md_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
 The [Mega Drive core](../../../../iadtm_ip/units/consoles/md/README.md) on the ZedBoard (its Gate 10). The ZedBoard is
 the project's sign-off board for functionality: the Mega Drive counts as working on hardware when this image runs on
 it. The cartridge ROM (up to 4 MB) is in the Zynq PS's DDR, read through a 64 KB cache in block RAM; the processing

@@ -1,5 +1,9 @@
 # PS1 on the ZedBoard
 
+![PS1 on the ZedBoard: block diagram](doc/ps1_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
 The whole [PS1](../../../../iadtm_ip/units/consoles/ps1/README.md) on the ZedBoard: the CPU, the GPU and the SPU in the
 programmable logic. Main RAM, BIOS and sound RAM are in the Zynq PS's DDR, reached over the PS's `S_AXI_HP0` port. A
 small demo program runs as the BIOS. It spins a textured, lit cube (the GTE, DMA and the GPU) and plays a four-chord

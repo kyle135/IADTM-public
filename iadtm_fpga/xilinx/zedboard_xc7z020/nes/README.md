@@ -1,5 +1,9 @@
 # NES on the ZedBoard
 
+![NES on the ZedBoard: block diagram](doc/nes_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
 The [NES core](../../../../iadtm_ip/units/consoles/nes/README.md) on the ZedBoard's programmable logic (no processing
 system). The cartridge's PRG ROM is a block RAM in the top, its CHR ROM sits in the core's synchronous pattern planes,
 the picture goes through two frame buffers to the board's 12-bit VGA port, the APU goes through the board's ADAU1761

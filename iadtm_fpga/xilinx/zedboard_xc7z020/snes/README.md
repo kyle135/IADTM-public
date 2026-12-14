@@ -1,5 +1,9 @@
 # SNES on the ZedBoard
 
+![SNES on the ZedBoard: block diagram](doc/snes_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
 The [SNES core](../../../../iadtm_ip/units/consoles/snes/README.md) on the ZedBoard's programmable logic, using
 `snes_board` from the [QMTECH EP4CGX150 build](../../../altera/cyclone_iv/qmtech_ep4cgx150/snes/README.md). The
 line-doubled picture goes to the board's 12-bit VGA port and the board's buttons and switches act as pad 1. Cartridges
