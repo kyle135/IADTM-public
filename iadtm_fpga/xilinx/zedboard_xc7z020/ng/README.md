@@ -1,0 +1,127 @@
+# Neo Geo AES on the ZedBoard
+
+![NG on the ZedBoard: block diagram](doc/ng_zedboard_blocks.png)
+
+<sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
+
+The [Neo Geo core](../../../../iadtm_ip/units/consoles/ng/README.md) on the ZedBoard (its Gate 10). The ZedBoard is the
+project's sign-off board for functionality: the Neo Geo counts as working on hardware when this image runs on it. The
+cartridge's five ROMs and the system ROM are in the Zynq PS's DDR, read through caches in block RAM on a clock four
+times the console's; the processing system is used for nothing but its DDR. The line-doubled picture goes to the
+12-bit VGA port, the sound through the ADAU1761 codec, and the buttons, switches and USB controllers act as the
+controllers.
+
+| Field | Value |
+| --- | --- |
+| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. Not yet built with Vivado or run on the board (`FEAT-038`) |
+| FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
+| Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; vasm and SDCC (sdasz80) for the demo |
+| Top level | [`hdl/ng_zedboard_top.sv`](hdl/ng_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/ng_zed_core.sv`](hdl/ng_zed_core.sv), with [`hdl/ng_zed_mem.sv`](hdl/ng_zed_mem.sv), [`hdl/ng_zed_cache.sv`](hdl/ng_zed_cache.sv), [`hdl/ng_vga_doubler.sv`](hdl/ng_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
+| Constraints | [`syn/ng_zedboard.xdc`](syn/ng_zedboard.xdc) |
+| Clocks | One MMCM, VCO 100 MHz x 10.875 = 1,087.5 MHz: / 45 = 24.1667 MHz, the master clock and the codec's MCLK (AES 24.167829 MHz, 48 ppm slow); / 11.25 = 96.667 MHz, exactly four times it, for the caches, the AXI port and the VGA output |
+| Resources | Not yet measured. Block RAM estimate: the system ROM 32 tiles, the caches about 26 (C 16, P 4, S 2, M, ADPCM-A and -B 1 each, tags), the console's own memories and the line buffer the rest |
+| Timing | Not yet known |
+
+## Build and run
+
+```sh
+make bit                       # Synthesis, place and route, bitstream (only if timing is met)
+make program                   # ps7_init, the demo into the DDR, the bitstream: xsdb over J17 ("PROG")
+make program NG_CART="--bios <bios> --p <p1> [<p2>] --s <s1> --m <m1> --c <c1> <c2> [...] --v <v1> [...]"
+make sim [SIM_FRAMES=7]        # Verilator: ng_zed_core with a modelled DDR; build/sim/frame.ppm is the last frame
+make sim_check                 # sim, then with BTNR held, then a slower DDR (40-60 fast clocks), then no descriptor
+make stress_check [STRESS_LAT="+lat_min=n +lat_max=n"]   # Late sprite rows with a C ROM that misses the cache
+```
+
+`make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
+`ps7_init.tcl` that Vivado ships: it sets up the PS and its DDR, writes the seven files below into the DDR with the
+Cortex-A9 stopped, then loads the bitstream and releases the PL. The PS setup is lost at power-off: run `make program`
+again after each power cycle. The boot-mode jumpers should select JTAG, or the ZedBoard's own SD slot should hold no
+bootable card. The bitstream does not depend on the cartridge.
+
+`NG_CART` names a cartridge's ROM files as dumped (MAME's names: `p1`, `p2`, `s1`, `m1`, `c1`/`c2` pairs, `v1`,
+`v2`...) and an AES system ROM, for [`sw/ng_cart_image.py`](sw/ng_cart_image.py). The P ROMs and the system ROM are
+taken as byte-swapped dumps, as MAME's are. A game needs a real BIOS; ROMs and BIOS files are not stored here, and
+`build/` is not committed. The core is an AES: there is no SFIX or SM1, the cartridge's S and M ROMs serve always, and
+memory cards and the MVS registers are not built.
+
+Without `NG_CART` the cartridge is the demo, which needs no BIOS:
+[`sw/ng_zed_demo.s`](sw/ng_zed_demo.s) runs as the system ROM (vasm), [`sw/ng_zed_demo_z80.s`](sw/ng_zed_demo_z80.s) is
+the M ROM (sdasz80), and `ng_cart_image.py demo-gfx` makes its tiles: ten colour bars of twenty chained sprites over a
+dark-blue backdrop, moving one pixel a frame, and an SSG tone.
+
+## The ROMs in the PS DDR
+
+[`sw/ng_cart_image.py`](sw/ng_cart_image.py) writes the files, each padded to a power of two the way a cartridge's
+address lines repeat it, and `make program` writes them here:
+
+| DDR address | File | Contents | Cache |
+| --- | --- | --- | --- |
+| `0x1000_0000` | `c.bin` | C ROM, up to 64 MB: each sprite tile row as the 8 bytes `ng_sprite` takes, so a tile is 128 bytes | 64 KB of whole tiles; a miss fetches the tile with a 16-beat WRAP burst that starts at the row asked for |
+| `0x1400_0000` | `p.bin` | P ROM, up to 16 MB, big-endian words, P1 then P2 | 16 KB, 32-byte lines |
+| `0x1500_0000` | `v.bin` | V ROM, up to 16 MB (ADPCM-A and ADPCM-B both read it) | 4 KB each for ADPCM-A and -B |
+| `0x1600_0000` | `s.bin` | S ROM, 128 KB: each fix tile row as the 4 bytes `ng_fix` takes | 8 KB |
+| `0x1602_0000` | `m.bin` | M ROM, up to 512 KB | 4 KB |
+| `0x1610_0000` | `bios.bin` | System ROM, 128 KB, big-endian words | Copied whole into block RAM at reset |
+| `0x1620_0000` | `desc.bin` | `IADTM-NG`, then the masks (P words, C tiles, V bytes, M bytes, S tiles, each less 1) | Read at reset |
+
+After each power-up `ng_zed_mem` waits for the PS to release the PL (`FCLK_RESET0_N`) and clears the caches' tags,
+reads the descriptor, copies the system ROM into block RAM (ng reads it with no wait state), and then lets ng run.
+Without the descriptor's marker ng stays in reset and LD5 lights. BTNC resets ng only; the caches keep their contents.
+
+**The clock crossing.** ng's ROM ports are requests and acknowledges on the master clock. The caches and the AXI port
+run at exactly four times it, from the same MMCM, so each crossing is between related clocks and Vivado times it.
+The fast side knows which of its edges follows a master clock edge from a register the master clock toggles. It samples
+requests at that edge, and changes an acknowledge only there, so ng sees each one for exactly one clock. A hit answers
+two master clocks after the request.
+
+**The sprite budget.** `ng_sprite` wants each 8-byte row within 12 master clocks (48 fast clocks), or the rest of that
+sprite line is dropped. The C cache holds whole tiles, so only a tile's first row can miss, and the miss's burst
+brings that row first. The arbiter puts C ahead of S, ADPCM-A, ADPCM-B, M and P (and the boot copy), and keeps up
+to four bursts in flight, so a C miss waits at most for the beats of bursts already on their way. The HP port's real
+read latency on the board is not known here. In `make stress_check` no row is late up to about 56 fast clocks
+(580 ns) from a burst's address to its first beat, and rows start to be dropped from about 60. If the board shows
+dropped sprite lines, the fallback is to have `ng_sprite` request rows earlier.
+
+## Picture
+
+[`ng_vga_doubler`](hdl/ng_vga_doubler.sv) stores each of ng's lines (1,536 master clocks, 320 pixels) and shows it
+twice during the next, on the fast clock: VGA at 31.47 kHz, 528 lines (448 of them picture), 59.6 Hz, each pixel 7
+fast clocks (2,240 of a line's 3,072), with a 3.8 us sync. The top 4 bits of ng's 8-bit colours go to the port.
+
+## Board connections
+
+| Board | Use |
+| --- | --- |
+| VGA | Picture (above) |
+| HPH OUT, LINE OUT | Sound: ng's stereo mix (FM, SSG, ADPCM-A, ADPCM-B) after the volume, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at fs = MCLK / 512 = 47.2 kHz |
+| BTNU / BTND / BTNL / BTNR | Player 1 up / down / left / right |
+| SW0 / SW1 / SW2 / SW3 (up = pressed) | Player 1 A / B / C / D |
+| SW7 / SW6 (up = pressed) | Player 1 Start / Select |
+| SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the stick's up and down, and the LEDs show the level as a bar |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): the first is player 1 (with the buttons), the second player 2. B = A, A = B, Y = C, X = D, Start, Select. LD6 lights when one is ready |
+| SW4 | Not used |
+| BTNC | Reset (ng only) |
+| LD0 | Blinks every 30 frames (about once a second) |
+| LD1 | ng is running |
+| LD2 | The audio codec is set up |
+| LD3 | The codec never answered (three attempts); should stay off |
+| LD4 | DDR read error |
+| LD5 | No cartridge descriptor in the DDR |
+| LD7 | MMCM locked |
+
+## Board test
+
+With the demo:
+
+1. All switches (SW0-SW7) down. Monitor on VGA, headphones in HPH OUT, PROG USB to the host, power on.
+2. `make program`.
+3. LD7, LD1 and LD2 on, LD0 blinking about once a second, LD3, LD4 and LD5 off.
+4. Ten colour bars (white, yellow, cyan, green, magenta, red, blue, grey, then white and yellow again) over a dark-blue
+   backdrop, moving left one pixel a frame; a 440 Hz tone plays. With SW5 up, BTNU raises it and BTND lowers it.
+5. BTNR: the bars move right; BTNL: left again. BTNU / BTND (SW5 down): they move up / down while held.
+6. SW1 up (B): the tone rises to 554 Hz; SW2 up (C): 659 Hz; SW3 up (D): silence; SW0 up (A): 440 Hz again.
+7. A USB controller in JC: LD6 on; its D-pad and buttons do the same.
+8. Any bar with a missing band of lines, or bars that flicker, means sprite rows came late: note it with the game.
+
+Then a game with an AES BIOS: `make program NG_CART="..."`.

@@ -183,9 +183,11 @@ every commercial title tested is recorded with its known failures.
 
 ## Gate 10: Board
 
-**Scope.** `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng`: an SDRAM arbiter serving the
-five ROM ports within their latency budgets, a ROM loader, a VGA scan doubler for the
-15.6 kHz video, and audio output.
+**Scope.** `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (the ZedBoard is the project's sign-off
+board for functionality): the ROMs in the PS DDR, written there by xsdb with `make program`,
+served to the ROM ports within their latency budgets through caches and an arbiter, a VGA
+scan doubler for the 15.6 kHz video, and audio output. A QMTECH EP4CGX150 build with SDRAM
+may follow.
 
 **Closes when** the design fits and meets timing at the required clocks, and a ROM runs on
 the board.

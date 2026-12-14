@@ -18,8 +18,8 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | --- | --- |
 | **Maturity** | Simulation Verified through Gate 8 |
 | **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 16 of 18 ngdevkit examples match MAME frame for frame and in sound |
-| **Missing** | A MAME re-check for Gate 9 (the 68000 and Z80 timing fixes are in); the board image (Gate 10) |
-| **Boards** | QMTECH EP4CGX150 planned (Gate 10) |
+| **Missing** | A MAME re-check for Gate 9 (the 68000 and Z80 timing fixes are in); a Vivado build and a run of the ZedBoard image (Gate 10) |
+| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Simulation Verified; QMTECH EP4CGX150 planned |
 | **Open issues** | `FEAT-038` |
 
 ## Quick Start
@@ -105,7 +105,8 @@ pixels at 6 MHz, the Z80 at 4 MHz. Video is 384 x 264 total, 320 x 224 visible, 
 
 | Board | Directory | State |
 | --- | --- | --- |
-| QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng` (Gate 10) | Not started |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Written; `make sim_check` and `make stress_check` pass; not yet built or run |
+| QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng` | Not started |
 
 ## Gates
 
@@ -123,7 +124,7 @@ Full definitions and checks: [doc/NG_GATES.md](doc/NG_GATES.md).
 | 7 | Cartridge ports and BIOS boot | Done |
 | 8 | YM2610 sound | Done |
 | 9 | Compatibility against MAME | 16 of 18 examples match |
-| 10 | Board | Not started |
+| 10 | Board | In progress: the ZedBoard image written and simulated |
 
 ## References
 

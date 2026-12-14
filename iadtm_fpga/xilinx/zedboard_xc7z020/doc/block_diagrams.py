@@ -149,6 +149,21 @@ SPECS = {
             ("core", "fb", ""), ("fb", "vga", ""), ("core", "vol", "SPU"), ("core", "ledlog", "")],
         "notes": ["make program: ps7_init, the BIOS (demo) into the DDR, then the bitstream."],
     },
+    "ng": {
+        "title": "Neo Geo AES on the ZedBoard",
+        "nodes": [GCLK, BTNS, USB, VGA, CODEC, LEDS,
+                  ("ps", "Zynq PS DDR\nC, P, V, S, M ROMs,\nsystem ROM, descriptor\n(written by xsdb)", 1, 2, 15, 13, "ps"),
+                  *common_pl("MMCM 24.17 MHz\n+ 96.67 MHz (DDR, VGA)"),
+                  ("mem", "ng_zed_mem (96.67 MHz)\n6 caches: C 64 KB (whole tiles),\nS, P, M, ADPCM-A, -B; arbiter;\nsystem ROM in block RAM", 21, 2, 26, 13, "pl"),
+                  ("core", "ng core\n68000 (12 MHz), Z80,\nLSPC, YM2610", 47, 26, 14, 18, "core"),
+                  ("dbl", "ng_vga_doubler\n15.7 -> 31.5 kHz", 63, 46, 16, 7, "pl")],
+        "edges": COMMON_EDGES + [
+            ("ps", "mem", "AXI3 64-bit"), ("mem", "core", "6 ROM ports"),
+            ("mmcm", "core", ""), ("btns", "core", "player 1"), ("usbpad", "core", "players 1, 2"),
+            ("core", "dbl", ""), ("dbl", "vga", ""), ("core", "vol", "stereo"), ("core", "ledlog", "")],
+        "notes": ["make program: ps7_init, the ROMs into the DDR, then the bitstream."],
+    },
+
 }
 
 
