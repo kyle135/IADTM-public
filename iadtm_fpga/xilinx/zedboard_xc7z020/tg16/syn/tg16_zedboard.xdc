@@ -6,6 +6,15 @@
 set_property -dict { PACKAGE_PIN Y9   IOSTANDARD LVCMOS33 } [get_ports { i_clk_100 }]
 create_clock -period 10.000 -name gclk [get_ports { i_clk_100 }]
 
+## Digilent PmodSD in JA (bank 13, 3.3 V): as ../snes/syn/snes_zedboard.xdc (checked on the board)
+set_property -dict { PACKAGE_PIN Y11  IOSTANDARD LVCMOS33 } [get_ports { o_sd_cs }]   ; # JA1 CS
+set_property -dict { PACKAGE_PIN AA11 IOSTANDARD LVCMOS33 } [get_ports { o_sd_mosi }] ; # JA2 MOSI
+set_property -dict { PACKAGE_PIN Y10  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { i_sd_miso }] ; # JA3 MISO
+set_property -dict { PACKAGE_PIN AA9  IOSTANDARD LVCMOS33 } [get_ports { o_sd_sclk }] ; # JA4 SCLK
+## SPI at 3.6 MHz, MISO through two flops: no I/O timing
+set_false_path -from [get_ports { i_sd_miso }]
+set_false_path -to   [get_ports { o_sd_cs o_sd_mosi o_sd_sclk }]
+
 ## LEDs LD0-LD7 (bank 33)
 set_property -dict { PACKAGE_PIN T22  IOSTANDARD LVCMOS33 } [get_ports { o_led[0] }]
 set_property -dict { PACKAGE_PIN T21  IOSTANDARD LVCMOS33 } [get_ports { o_led[1] }]

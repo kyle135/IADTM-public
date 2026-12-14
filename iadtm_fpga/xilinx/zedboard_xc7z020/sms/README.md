@@ -12,7 +12,7 @@ line-out jacks, and the buttons, switches and USB controllers act as the pads.
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-14): `make sim` runs the whole top in Verilator with the default ROM (the ball on a black screen, the PSG tone reaching the codec's sample, 640 x 480 timing). Not yet built with Vivado or run on the board (`HW-035`) |
+| Status | **Simulation Verified** (2026-12-14): `make sim` runs the whole top in Verilator with the default ROM (the ball on a black screen, the PSG tone reaching the codec's sample, 640 x 480 timing); `make sim_check` also loads a different ROM from a modelled SD card and finds it in the block RAM byte for byte, the console running it. Not yet built with Vivado or run on the board (`HW-035`) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/sms_zedboard_top.sv`](hdl/sms_zedboard_top.sv) |
@@ -26,6 +26,8 @@ line-out jacks, and the buttons, switches and USB controllers act as the pads.
 make bit [SMS_ROM=<game.sms>]                 # Convert the cartridge, then synthesis, place and route, bitstream
 make program                                  # Load it over the J17 ("PROG") USB-JTAG port
 make sim [SMS_ROM=<game.sms>] SIM_FRAMES=4    # Verilator: the whole top; build/sim/frame.ppm is the last frame
+make sim_check                                # sim, then a different ROM from a modelled SD card
+make sd_image SD_ROM=<game.sms>               # build/sd/sms_sd.img, the card for the PmodSD in JA
 ```
 
 `make cart` converts the cartridge with the core's
@@ -42,6 +44,21 @@ address, well inside the seven clocks of a CPU T-state) and `SMS_EXTERNAL_PAD`.
 `make sim` fails if the picture is one colour, the syncs do not have the 640 x 480 periods, LD7 is off, or (with the
 default ROM) the codec's sample stays silent.
 
+## The SD card
+
+Games come from an SD card in a Digilent PmodSD in JA, so the bitstream does not have to be rebuilt for each one. The
+cartridge block RAM is always 512 KB. It starts with the built-in ROM (`SMS_ROM` at `make bit`, by default the ball).
+After each power-up and each BTNC the shared [`zedboard_sd_loader`](../hdl/zedboard_sd_loader.sv) reads the card
+while the console waits. With an image tagged `SMS`, its file replaces the ROM, and the address is masked to the file's
+size rounded up to a power of two, so a smaller ROM is mirrored. LD0 blinks fast while the card is read (about a
+second for 512 KB at 4.17 MHz), and LD5 lights when the ROM came from the card. A card without such an image, or no
+card, leaves the built-in ROM.
+
+```sh
+make sd_image SD_ROM=<game.sms>                                  # build/sd/sms_sd.img
+sudo dd if=build/sd/sms_sd.img of=/dev/sdX bs=1M conv=fsync      # check sdX first; erases the card
+```
+
 ## Board connections
 
 | Board | Use |
@@ -54,8 +71,11 @@ default ROM) the codec's sample stays silent.
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): B or Y = button 1, A or X = button 2, Start = Pause, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the bottom one is player 2, of whose pad only Up and Down reach the core (port `$DC`; the core has no port `$DD` pad yet) |
 | SW2-SW4, SW6 | Not used |
-| BTNC | Reset |
-| LD0 | Blinks every 30 frames (about once a second) |
+| PmodSD in JA | The game's SD card (above) |
+| BTNC | Reset; the SD card is read again |
+| LD0 | Blinks every 30 frames (about once a second); fast while the SD card is read |
+| LD4 | SD card error (a card that answered, then failed) |
+| LD5 | The ROM came from the SD card |
 | LD1 | Pause held |
 | LD2 | The audio codec is set up (every I2C write acknowledged) |
 | LD3 | The codec never answered (three attempts); should stay off |

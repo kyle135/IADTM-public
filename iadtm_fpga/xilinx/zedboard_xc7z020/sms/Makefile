@@ -4,6 +4,8 @@
 #   make bit [SMS_ROM=<path>]   a cartridge (.sms, up to 512 KB), then synthesis, place
 #                               and route, bitstream
 #   make program                load it over the J17 ("PROG") USB-JTAG port
+#   make sd_image [SD_ROM=...]  build/sd/sms_sd.img: the card for the PmodSD in JA
+#   make sim_check              sim, then with a different ROM from a modelled SD card
 #   make sim [SMS_ROM=<path>]   Verilator: run the top for SIM_FRAMES frames and write
 #                               the VGA picture of the last one to build/sim/frame.ppm
 #
@@ -49,11 +51,12 @@ SOURCES := \
 	$(SMS_ROOT)/../hdl/zedboard_volume.sv \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
 	$(SMS_ROOT)/../hdl/zedboard_usb_pad.sv \
+	$(SMS_ROOT)/../hdl/zedboard_sd_loader.sv \
 	$(SMS_ROOT)/hdl/sms_zedboard_top.sv
 
 BIT := $(RUN_DIR)/$(TOP).bit
 
-.PHONY: rom cart bit program sim clean FORCE
+.PHONY: rom cart sd_image bit program sim sim_check clean FORCE
 
 # The default cartridge: the core's ball test, waiting for vblank each frame, with a tone
 rom: $(BALL_ROM)
@@ -80,6 +83,13 @@ $(CART_DIR)/sms_zedboard_rom.svh: $(CART_DIR)/rom.txt $(ROM_TO_HEX)
 
 cart: $(CART_DIR)/sms_zedboard_rom.svh
 
+# The SD card image (tag SMS): SD_ROM (default SMS_ROM) as one file at offset 0
+SD_ROM ?= $(SMS_ROM)
+SD_IMG := $(BUILD_DIR)/sd/sms_sd.img
+sd_image: $(filter $(BALL_ROM),$(SD_ROM))
+	mkdir -p $(BUILD_DIR)/sd
+	python3 $(SMS_ROOT)/../sw/zedboard_sd_image.py $(SD_IMG) SMS "$(SD_ROM)@0"
+
 bit: cart
 	mkdir -p $(RUN_DIR)
 	printf '%s\n' $(SOURCES) > $(BUILD_DIR)/sources.f
@@ -98,10 +108,23 @@ sim: cart
 	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style \
 		--top-module sms_zedboard_tb -I$(CART_DIR) $(addprefix -I,$(ALL_VERILOG_INCLUDE)) \
 		--Mdir $(BUILD_DIR)/sim/obj_dir -DSMS_EXTERNAL_ROM -DSMS_EXTERNAL_PAD \
+		$(SMS_ROOT)/../hvl/zedboard_sd_card_model.sv \
 		$(SMS_ROOT)/hvl/sms_zedboard_tb.sv $(SOURCES) > $(BUILD_DIR)/sim/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(BUILD_DIR)/sim/build.log; exit 1; }
 	cd $(BUILD_DIR)/sim && ./obj_dir/Vsms_zedboard_tb +frames=$(SIM_FRAMES) +ppm=frame.ppm \
 		$(if $(filter $(BALL_ROM),$(SMS_ROM)),+tone)
+
+# sim, then the static-background ball (no tone) from an SD card image over the built-in
+# ROM: the card's ROM must be in the block RAM, and the picture as before
+SD_TEST_ROM := $(BUILD_DIR)/ball_static.sms
+$(SD_TEST_ROM): $(SMS_CORE)/sw/ball_bounce.c
+	mkdir -p $(BUILD_DIR)/static
+	cd $(BUILD_DIR)/static && sdcc -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 \
+		-DBALL_MODE=BALL_MODE_STATIC_BG -DVBLANK_SYNC=1 -o ball_static.ihx $<
+	objcopy -Iihex -Obinary $(BUILD_DIR)/static/ball_static.ihx $@
+sim_check: sim $(SD_TEST_ROM)
+	$(MAKE) sd_image SD_ROM=$(SD_TEST_ROM)
+	cd $(BUILD_DIR)/sim && ./obj_dir/Vsms_zedboard_tb +frames=$(SIM_FRAMES) +SD=$(SD_IMG) +SDROM=$(SD_TEST_ROM)
 
 clean:
 	rm -rf $(BUILD_DIR)

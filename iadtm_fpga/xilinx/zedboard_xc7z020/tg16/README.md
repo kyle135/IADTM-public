@@ -27,6 +27,8 @@ switches act as the pad.
 make bit                                   # The 8 KB test card, then synthesis, place and route, bitstream
 make bit TG16_ROM=<game.pce>               # The same with a HuCard image of up to 384 KB built in
 make program                               # Load it over the J17 ("PROG") USB-JTAG port
+make sd_image TG16_ROM=<game.pce>          # build/sd/tg16_sd.img, the HuCard for the PmodSD in JA
+make hucard_sd_check                       # Verilator: the top loading a 384 KB HuCard from a modelled SD card
 ```
 
 `make rom` runs [`sw/tg16_rom_image.py`](sw/tg16_rom_image.py), which writes `build/tg16_rom.hex` and
@@ -43,6 +45,23 @@ The core's benches run from [`iadtm_ip/units/consoles/tg16`](../../../../iadtm_i
 (`make verilator_all`). Its `tg16_fpga_top` bench runs the test card on the whole console, and `tg16_rom_tb` runs a
 HuCard image and saves frames.
 
+## The SD card (HuCard build)
+
+HuCards come from an SD card in a Digilent PmodSD in JA, so the bitstream does not have to be rebuilt for each one.
+The HuCard block RAM always holds 384 KB mapped as a real 3 Mbit HuCard: [`sw/tg16_rom_image.py`](sw/tg16_rom_image.py)
+mirrors any smaller card into it, so a card of up to 128 KB reads exactly as on a console, and a 256 KB card's banks
+$60-$7F mirror its first 128 KB rather than its last. It starts with the built-in HuCard (`TG16_ROM` at `make bit`).
+After each power-up and each BTNC the shared [`zedboard_sd_loader`](../hdl/zedboard_sd_loader.sv) reads the card while
+the console waits. With an image tagged `TG16`, its file is written through the core's HuCard write port. LD0 blinks
+fast while the card is read (about a second for 384 KB at 3.58 MHz). LD5 lights when the HuCard came from the card and
+blinks if the card answered and then failed. A card without such an image, or no card, leaves the built-in HuCard.
+Games over 384 KB need the TurboDuo build.
+
+```sh
+make sd_image TG16_ROM=<game.pce>                                # build/sd/tg16_sd.img
+sudo dd if=build/sd/tg16_sd.img of=/dev/sdX bs=1M conv=fsync     # check sdX first; erases the card
+```
+
 ## Board connections
 
 | Board | Use |
@@ -55,7 +74,9 @@ HuCard image and saves frames.
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: A = I, B = II, Start = Run, Select, the D-pad; Y, X, L, R = III, IV, V, VI with the six-button pad. The console has one pad port, so either controller plays. LD6 lights when one is ready. |
 | SW2-SW5 (up = held) | Pad III / IV / V / VI, with the six-button pad |
 | BTNC | Reset. Held with BTNU (BTNU still held as BTNC is released): the pad is a six-button one until the next reset |
-| LD0 | Blinks every 30 frames (about once a second) |
+| LD0 | Blinks every 30 frames (about once a second); fast while the SD card is read |
+| LD5 | The HuCard came from the SD card (blinking: the card answered, then failed) |
+| PmodSD in JA | The HuCard's SD card (above) |
 | LD1 | The pad's SEL line: lit or glowing while the game reads the pad |
 | LD2 | The audio codec is set up (every I2C write acknowledged), a fraction of a second after reset |
 | LD3 | The codec never answered (three attempts); should stay off |

@@ -7,8 +7,12 @@
 //  Module:      tg16_zedboard_top
 //  Description:
 //      The TurboGrafx-16 core (iadtm_ip tg16) on the ZedBoard's PL: the HuCard ROM in block
-//      RAM (filled from the image make writes, sw/tg16_rom_image.py), the line-doubled
-//      picture on the 12-bit VGA port, the buttons and switches as the pad.
+//      RAM (384 KB, mapped as a 3 Mbit HuCard; filled at configuration from the image make
+//      writes, sw/tg16_rom_image.py), the line-doubled picture on the 12-bit VGA port, the
+//      buttons and switches as the pad.
+//      SD card: after each reset zedboard_sd_loader reads a PmodSD in JA; with an image
+//      tagged "TG16" (sw/tg16_rom_image.py's tg16_rom.bin as its file) it writes the HuCard
+//      ROM through the core's i_cart_we port while the console waits.
 //
 //      Clock: an MMCM makes the 21.477 MHz master clock from GCLK (100 MHz x 47.25 / 5 =
 //      945 MHz VCO, / 44), as the SNES build.
@@ -16,7 +20,9 @@
 //      (up = held). BTNC: reset. Six-button pad: hold BTNU while BTNC is pressed and
 //      released (the pad's 2/6 switch, kept until the next reset); SW2-SW5 are then
 //      III, IV, V, VI.
-//      LEDs: LD0 blinks every 30 frames (about once a second), LD7 MMCM locked; LD1 shows
+//      LEDs: LD0 blinks every 30 frames (about once a second; fast while the SD card is
+//      read), LD5 the HuCard came from the SD card (blinking: the card answered, then
+//      failed), LD7 MMCM locked; LD1 shows
 //      the pad's SEL line (the game reading the pad makes it glow); LD2 the audio codec
 //      is set up, LD3 the codec never answered, LD4 the pad is a six-button one.
 //      Audio: the PSG's stereo samples through the ADAU1761 codec (adau1761_out) to the
@@ -27,7 +33,6 @@
 //      USB controller (zedboard_usb_pad, the PMOD-USBHOST in JC, either socket), beside the
 //      buttons and switches: A is I, B II, Start Run, Select Select, Y X L R are III to VI;
 //      LD6 a controller is ready.
-//      Not connected yet: the PmodSD loader.
 //  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -66,7 +71,14 @@ module tg16_zedboard_top
     inout  wire           io_usb1_dp,           // JC2: top socket D+
     inout  wire           io_usb1_dn,           // JC8: top socket D-
     inout  wire           io_usb2_dp,           // JC1: bottom socket D+
-    inout  wire           io_usb2_dn            // JC7: bottom socket D-
+    inout  wire           io_usb2_dn,           // JC7: bottom socket D-
+    //------------------------------------------//---------------------------------------
+    // Digilent PmodSD in JA                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_cs,
+    output wire           o_sd_mosi,
+    input  wire           i_sd_miso,
+    output wire           o_sd_sclk
 );
 
     localparam int BLINK_FRAMES = 30;
@@ -103,6 +115,27 @@ module tg16_zedboard_top
     logic [3:0]           r_rst_sr;
     logic [1:0][11:0]     r_in_s;
     wire                  w_rst_n = r_rst_sr[3];
+
+    //-----------------------------------------------------------------------------------
+    // The SD card: a HuCard into the block RAM
+    //-----------------------------------------------------------------------------------
+    wire                  w_sd_we, w_sd_busy, w_sd_loaded, w_sd_err;
+    wire  [31:0]          w_sd_wadr;
+    wire  [7:0]           w_sd_wdat;
+    wire  [2:0]           w_sd_code;
+
+    zedboard_sd_loader #(
+        .TAG            ( "TG16    "        ),
+        .HALF_SLOW      ( 36                ),  // 298 kHz
+        .HALF_FAST      ( 3                 )   // 3.58 MHz
+    ) u_sd (
+        .i_clk ( w_clk ), .i_rst_n ( w_rst_n ),
+        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
+        .o_loaded ( w_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
+        .o_err_code ( w_sd_code ), .o_len0 ( ));
+
+    wire                  w_tg16_rst_n = w_rst_n && !w_sd_busy;
 
     always_ff @(posedge w_clk) begin
         if (i_btn_c || !w_locked) r_rst_sr <= '0;
@@ -161,7 +194,7 @@ module tg16_zedboard_top
         .CART_BYTES     ( CART_BYTES        )
     ) u_tg16 (
         .i_clk          ( w_clk             ),
-        .i_rst_n        ( w_rst_n           ),
+        .i_rst_n        ( w_tg16_rst_n      ),
         .i_pad          ( w_pad             ),
         .i_pad6         ( w_pad6            ),
         .i_pad6_ena     ( r_six             ),
@@ -176,9 +209,9 @@ module tg16_zedboard_top
         .o_cd_adpcm     (                   ),
         .o_cd_left      (                   ),
         .o_cd_right     (                   ),
-        .i_cart_we      ( 1'b0              ),
-        .i_cart_wadr    ( '0                ),
-        .i_cart_wdat    ( 8'h00             ),
+        .i_cart_we      ( w_sd_we && (w_sd_wadr < 32'(CART_BYTES)) ),
+        .i_cart_wadr    ( w_sd_wadr[18:0]   ),
+        .i_cart_wdat    ( w_sd_wdat         ),
         .o_cart_cs      (                   ),  // The HuCard is in block RAM
         .o_cart_wr      (                   ),
         .o_cart_adr     (                   ),
@@ -254,6 +287,8 @@ module tg16_zedboard_top
     //-----------------------------------------------------------------------------------
     logic [5:0]           r_blink_cnt;
     logic                 r_blink, r_frame_q;
+    logic [21:0]          r_fast;               // About 5 Hz
+    always_ff @(posedge w_clk) r_fast <= r_fast + 1'b1;
     always_ff @(posedge w_clk) begin
         r_frame_q <= w_frame;
         if (!w_rst_n) begin
@@ -265,7 +300,9 @@ module tg16_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_vol_mode) o_led <= w_vol_bar;
-        else o_led <= {w_locked, |w_usb_present, 1'b0, r_six, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
+        else o_led <= {w_locked, |w_usb_present,
+                       (w_sd_err && w_sd_code != 3'd1) ? r_fast[21] : w_sd_loaded,
+                       r_six, w_ac_error, w_ac_ready, w_gpio[0], w_sd_busy ? r_fast[21] : r_blink};
     end
 
 endmodule

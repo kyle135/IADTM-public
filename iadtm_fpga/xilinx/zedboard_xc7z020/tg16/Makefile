@@ -67,16 +67,38 @@ USB_PAD := $(addprefix $(USBH)/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) 
 ifeq ($(DUO),1)
 SOURCES += $(DUO_BOARD) $(USB_PAD) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(ZED_ROOT)/hdl/zedboard_oled_text.sv $(TG16_ROOT)/hdl/tg16_duo_zedboard_top.sv
 else
-SOURCES += $(USB_PAD) $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
+SOURCES += $(USB_PAD) $(ZED_ROOT)/hdl/zedboard_sd_loader.sv $(TG16_ROOT)/hdl/tg16_zedboard_top.sv
 endif
 INCLUDES := $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check
+.PHONY: rom sd_image bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check hucard_sd_check
 
 rom:
 	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(TG16_ROM))
+
+# The HuCard build's SD card image (tag TG16): TG16_ROM (or the test card) laid out as
+# 384 KB, for the PmodSD in JA
+SD_IMG := $(BUILD_DIR)/sd/tg16_sd.img
+sd_image:
+	mkdir -p $(BUILD_DIR)/sd
+	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR)/sd $(TG16_ROM)
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) TG16 $(BUILD_DIR)/sd/tg16_rom.bin@0
+
+# The HuCard top in Verilator with a card holding a random 384 KB HuCard (every byte must
+# reach the core's write port while it is held in reset), then with no card
+HSD := $(BUILD_DIR)/hucard_sd
+hucard_sd_check: rom
+	mkdir -p $(HSD)
+	$(VERILATOR) --binary --timing -sv -O2 -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+		--top-module tg16_hucard_sd_tb -I$(BUILD_DIR) $(addprefix -I,$(TG16_INC)) --Mdir $(HSD)/obj_dir -o sim \
+		$(ZED_ROOT)/hvl/zedboard_sd_card_model.sv $(TG16_ROOT)/hvl/tg16_hucard_sd_tb.sv $(SOURCES) \
+		> $(HSD)/build.log 2>&1 || { grep -m10 %Error $(HSD)/build.log; exit 1; }
+	head -c 393216 /dev/urandom > $(HSD)/rnd.bin
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(HSD)/rnd.img TG16 $(HSD)/rnd.bin@0
+	cd $(HSD) && ./obj_dir/sim +SD=rnd.img +ROM=rnd.bin
+	cd $(HSD) && ./obj_dir/sim
 
 bit: rom
 	mkdir -p $(BUILD_DIR)/$(TOP)

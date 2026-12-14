@@ -33,6 +33,13 @@ module sms_zedboard_tb;
     wire         vga_hs, vga_vs;
     wire         ac_mclk, ac_bclk, ac_lrclk, ac_sdata, ac_adr0, ac_adr1;
     tri1         ac_scl, ac_sda;                // Board pull-ups
+    wire         sd_cs, sd_sclk, sd_mosi, sd_miso;
+    int          sd_reads, sd_bad;
+
+    // An SD card (zedboard_sd_card_model, +SD=<img>; none without it)
+    zedboard_sd_card_model card (
+        .i_cs ( sd_cs ), .i_sclk ( sd_sclk ), .i_mosi ( sd_mosi ), .o_miso ( sd_miso ),
+        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ));
 
     sms_zedboard_top dut (
         .i_clk_100 ( 1'b0 ), .i_btn_c ( btn_c ), .i_btn ( btn ), .i_sw ( sw ), .o_led ( led ),
@@ -41,7 +48,8 @@ module sms_zedboard_tb;
         .o_ac_mclk ( ac_mclk ), .o_ac_bclk ( ac_bclk ), .o_ac_lrclk ( ac_lrclk ),
         .o_ac_sdata ( ac_sdata ), .o_ac_adr0 ( ac_adr0 ), .o_ac_adr1 ( ac_adr1 ),
         .io_ac_scl ( ac_scl ), .io_ac_sda ( ac_sda ),
-        .io_usb1_dp ( ), .io_usb1_dn ( ), .io_usb2_dp ( ), .io_usb2_dn ( ));   // No controllers
+        .io_usb1_dp ( ), .io_usb1_dn ( ), .io_usb2_dp ( ), .io_usb2_dn ( ),    // No controllers
+        .o_sd_cs ( sd_cs ), .o_sd_mosi ( sd_mosi ), .i_sd_miso ( sd_miso ), .o_sd_sclk ( sd_sclk ));
 
     int          frames = 4, hold = 0;
     string       ppm;
@@ -103,6 +111,18 @@ module sms_zedboard_tb;
             if (!led[7])           $fatal(1, "[sms_zedboard_tb] LD7 (lock) is off");
             if ($test$plusargs("tone") && (s_max - s_min < 16'sd256))
                                    $fatal(1, "[sms_zedboard_tb] no sound: sample %0d..%0d", s_min, s_max);
+            if ($test$plusargs("SD=")) begin : SD_CHECK
+                string rp; int fdr, k, bad; logic [7:0] b;
+                if (!dut.w_sd_loaded) $fatal(1, "[sms_zedboard_tb] the card was not loaded");
+                if ($value$plusargs("SDROM=%s", rp)) begin
+                    fdr = $fopen(rp, "rb"); k = 0; bad = 0;
+                    while ($fread(b, fdr) == 1) begin if (dut.r_rom[k] != b) bad++; k++; end
+                    $fclose(fdr);
+                    if (bad) $fatal(1, "[sms_zedboard_tb] %0d of %0d ROM bytes differ from the card's", bad, k);
+                    $display("[sms_zedboard_tb] the card's %0d-byte ROM is in the block RAM (%0d blocks read), mask %05h",
+                             k, sd_reads, dut.r_mask);
+                end
+            end
             $display("[sms_zedboard_tb] PASS");
             $finish;
         end

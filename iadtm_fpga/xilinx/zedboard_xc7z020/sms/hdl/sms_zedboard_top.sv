@@ -17,8 +17,12 @@
 //      VDP's frame interrupt comes from that VGA frame, so a game runs locked to the
 //      picture. The same clock is the codec's MCLK (512 x fs: fs = 48.83 kHz).
 //      Cartridge ROM: the core is built with SMS_EXTERNAL_ROM and puts out the mapped
-//      byte address; the block RAM here returns the byte two clocks later, well inside
-//      the seven clocks of a CPU T-state. A ROM smaller than 512 KB is mirrored.
+//      byte address; the block RAM here (512 KB) returns the byte two clocks later, well
+//      inside the seven clocks of a CPU T-state. It starts with the built-in ROM (make's
+//      SMS_ROM). After each reset zedboard_sd_loader reads an SD card in a PmodSD (JA):
+//      with an image tagged "SMS" its file replaces the ROM, and the console waits. The
+//      address is masked to the ROM's size rounded up to a power of two, so a smaller ROM
+//      is mirrored.
 //      Video: the core's RGB (5/6/5, the SMS's 2 bits a colour repeated) is combinational
 //      from its counters; it is registered with the syncs and its top 4 bits a colour go
 //      to the VGA port.
@@ -32,9 +36,10 @@
 //      A or X button 2, Start Pause; one is player 1 beside the buttons, a second one is
 //      player 2, of whose pad only Up and Down reach the core (port $DC; the core has no
 //      port $DD pad yet).
-//      LEDs: LD0 blinks every 30 frames (about once a second), LD1 Pause held,
-//      LD2 the codec is set up, LD3 the codec never answered, LD6 a USB controller is
-//      ready, LD7 MMCM locked.
+//      LEDs: LD0 blinks every 30 frames (about once a second; fast while the card is
+//      read), LD1 Pause held, LD2 the codec is set up, LD3 the codec never answered,
+//      LD4 an SD card error (a card that answered, then failed), LD5 the ROM came from the
+//      card, LD6 a USB controller is ready, LD7 MMCM locked.
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -73,12 +78,20 @@ module sms_zedboard_top
     inout  wire           io_usb1_dp,           // JC2: top socket D+
     inout  wire           io_usb1_dn,           // JC8: top socket D-
     inout  wire           io_usb2_dp,           // JC1: bottom socket D+
-    inout  wire           io_usb2_dn            // JC7: bottom socket D-
+    inout  wire           io_usb2_dn,           // JC7: bottom socket D-
+    //------------------------------------------//---------------------------------------
+    // Digilent PmodSD in JA                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_cs,
+    output wire           o_sd_mosi,
+    input  wire           i_sd_miso,
+    output wire           o_sd_sclk
 );
 
     localparam int BLINK_FRAMES = 30;
-    localparam int ROM_BYTES    = `SMS_ZED_ROM_BYTES;   // A power of 2, 64 KB to 512 KB
-    localparam int ROM_AW       = $clog2(ROM_BYTES);
+    localparam int ROM_BYTES    = `SMS_ZED_ROM_BYTES;   // Built in: a power of 2, 64 KB to 512 KB
+    localparam int ROM_MAX      = 524288;                // The block RAM
+    localparam int ROM_AW       = 19;
     localparam int DC_SHIFT     = 22;           // DC blocker: corner 25 MHz / 2^22 / 2 pi
 
     //-----------------------------------------------------------------------------------
@@ -112,6 +125,8 @@ module sms_zedboard_top
     logic [3:0]           r_rst_sr;             // Board reset: BTNC and MMCM lock
     logic [1:0][11:0]     r_in_s;
     wire                  w_rst_n = r_rst_sr[3];
+    wire                  w_sd_busy;
+    wire                  w_sms_rst_n = w_rst_n && !w_sd_busy;   // The console waits for the card
 
     always_ff @(posedge w_clk) begin
         if (i_btn_c || !w_locked) r_rst_sr <= '0;
@@ -167,7 +182,7 @@ module sms_zedboard_top
         .CPU_DIV        ( 7                 )   // 25 MHz / 7 = 3.571 MHz
     ) u_sms (
         .i_clk          ( w_clk             ),
-        .i_rst_n        ( w_rst_n           ),
+        .i_rst_n        ( w_sms_rst_n       ),
         .o_leds         (                   ),
         .i_ckey         ( 2'b11             ),  // Unused (SMS_EXTERNAL_PAD)
         .o_dig          (                   ),
@@ -191,12 +206,40 @@ module sms_zedboard_top
     //-----------------------------------------------------------------------------------
     // Cartridge ROM: block RAM, address and data registered (two clocks)
     //-----------------------------------------------------------------------------------
-    (* rom_style = "block" *) logic [7:0] r_rom [0:ROM_BYTES-1];
+    // and the SD card's copy into it (byte stream from zedboard_sd_loader)
+    //-----------------------------------------------------------------------------------
+    (* ram_style = "block" *) logic [7:0] r_rom [0:ROM_MAX-1];
     logic [ROM_AW-1:0]    r_rom_adr;
+    logic [ROM_AW-1:0]    r_mask = ROM_AW'(ROM_BYTES - 1);
     initial $readmemh(`SMS_ZED_ROM_HEX, r_rom, 0, ROM_BYTES - 1);
 
+    wire                  w_sd_we, w_sd_loaded, w_sd_err;
+    wire  [31:0]          w_sd_wadr, w_sd_len;
+    wire  [7:0]           w_sd_wdat;
+    wire  [2:0]           w_sd_code;
+
+    zedboard_sd_loader #(
+        .TAG            ( "SMS     "        ),
+        .HALF_SLOW      ( 42                ),  // 298 kHz
+        .HALF_FAST      ( 3                 )   // 4.17 MHz
+    ) u_sd (
+        .i_clk ( w_clk ), .i_rst_n ( w_rst_n ),
+        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
+        .o_loaded ( w_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
+        .o_err_code ( w_sd_code ), .o_len0 ( w_sd_len ));
+
+    // The size rounded up to a power of two, less 1: every bit below the top one set
+    function automatic logic [ROM_AW-1:0] smear(input logic [31:0] x);
+        logic [31:0] m;
+        m = x | (x >> 1); m = m | (m >> 2); m = m | (m >> 4); m = m | (m >> 8); m = m | (m >> 16);
+        smear = (m > 32'(ROM_MAX - 1)) ? ROM_AW'(ROM_MAX - 1) : m[ROM_AW-1:0];
+    endfunction
+
     always_ff @(posedge w_clk) begin
-        r_rom_adr  <= w_rom_adr[ROM_AW-1:0];
+        if (w_sd_we && w_sd_wadr < 32'(ROM_MAX)) r_rom[w_sd_wadr[ROM_AW-1:0]] <= w_sd_wdat;
+        if (w_sd_loaded) r_mask <= smear(w_sd_len - 32'd1);
+        r_rom_adr  <= w_rom_adr & r_mask;
         r_rom_rdat <= r_rom[r_rom_adr];
     end
 
@@ -287,8 +330,10 @@ module sms_zedboard_top
     //-----------------------------------------------------------------------------------
     logic [5:0]           r_blink_cnt;
     logic                 r_blink, r_vs_q;
+    logic [21:0]          r_fast;               // About 6 Hz while the card is read
     always_ff @(posedge w_clk) begin
         r_vs_q <= w_vsync;
+        r_fast <= r_fast + 1'b1;
         if (!w_rst_n) begin
             r_blink_cnt <= '0; r_blink <= 1'b0;
         end else if (r_vs_q && !w_vsync) begin      // A frame (VSync falls)
@@ -298,7 +343,8 @@ module sms_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
-        else o_led <= {w_locked, |w_usb_present, 2'd0, w_ac_error, w_ac_ready, w_pause, r_blink};
+        else o_led <= {w_locked, |w_usb_present, w_sd_loaded, w_sd_err && (w_sd_code != 3'd1),
+                       w_ac_error, w_ac_ready, w_pause, w_sd_busy ? r_fast[21] : r_blink};
     end
 
 endmodule
