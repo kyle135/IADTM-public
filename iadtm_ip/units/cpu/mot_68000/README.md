@@ -40,7 +40,8 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Remaining Work
 
-**Where things stand.** Gates 0-11 are complete. Gates 4-6 (data movement,
+**Where things stand.** Gates 0-13 are complete, and Gate 17 (the SingleStepTests
+vectors) is in progress. Gates 4-6 (data movement,
 arithmetic, logic/shift/bit) were first closed for register-direct operands. Their
 memory-operand forms, and the instructions that didn't execute at all, were
 finished in nine slices: MOVE/MOVEA (1), the ALU family and immediates (2), memory

@@ -360,9 +360,8 @@ make clean
 ```
 
 Gate 10 uses OSU018 pre-layout estimates rather than placed-and-routed signoff.
-On 2026-12-04 `gate10_lint` stops on six Verilator warnings, the same six with
-the core as it was before that day's fixes, and the mapped synthesis has not been
-rerun since them. The latest result, from before them, is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
+`gate10_lint` passes with no warnings (2026-12-08), but the mapped synthesis has
+not been rerun since the 2026-12-04 fixes (`VER-047`). The latest result, from before them, is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
 123.6213 ns worst setup slack at a 139.665 ns period, and zero TNS.
 
 ## Revision History

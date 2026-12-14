@@ -12,7 +12,7 @@ It sits under the QMTECH EP4CGX150 tree (moved from the retired Cmod A7 tree on
 2026-12-05). The EP4CGX150 with its I/O board is one of the NES's two boards, with
 the [ZedBoard](../../../../xilinx/zedboard_xc7z020/nes/README.md), but there is no
 EP4CGX150 NES wrapper yet, so no NES board image builds from this directory
-(`HW-026`). The RZRD EP4CE6 Quartus project that used to live in `syn/`, and its
+(`HW-037`). The RZRD EP4CE6 Quartus project that used to live in `syn/`, and its
 `nes_ci` target, were removed on 2026-12-06: the EP4CE6 is too small for the NES.
 
 ## What lives here

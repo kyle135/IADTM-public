@@ -19,7 +19,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
 | [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 76 of 87 pass |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
-| [Z](#gate-z-qualification) | Qualification on a board | Blocked by X, Y and `HW-026` |
+| [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
 
 ---
 
@@ -227,5 +227,5 @@ the hardware's video, audio and controller behaviour.
 
 **Closes when** Gates W-Y are closed, supported ROMs run reproducibly in simulation and
 on hardware, timing closes on each supported board, and every remaining deviation is
-written down as a compatibility limit. Needs `HW-026`: the NES running on the ZedBoard
-or the QMTECH EP4CGX150 with its I/O board.
+written down as a compatibility limit. The NES runs on the ZedBoard (2026-12-09); the
+QMTECH EP4CGX150 with its I/O board has no wrapper yet (`HW-037`).
