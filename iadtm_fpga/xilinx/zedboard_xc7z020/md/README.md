@@ -1,0 +1,104 @@
+# Mega Drive / Genesis on the ZedBoard
+
+The [Mega Drive core](../../../../iadtm_ip/units/consoles/md/README.md) on the ZedBoard (its Gate 10). The ZedBoard is
+the project's sign-off board for functionality: the Mega Drive counts as working on hardware when this image runs on
+it. The cartridge ROM (up to 4 MB) is in the Zynq PS's DDR, read through a 64 KB cache in block RAM; the processing
+system is used for nothing but its DDR. The line-doubled picture goes to the 12-bit VGA port, the stereo sound through
+the ADAU1761 codec, and the buttons, switches and USB controllers act as the pads.
+
+| Field | Value |
+| --- | --- |
+| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, and md held in reset without a cartridge descriptor. Not yet built with Vivado or run on the board (`FEAT-047`) |
+| FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
+| Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program` |
+| Top level | [`hdl/md_zedboard_top.sv`](hdl/md_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/md_zed_core.sv`](hdl/md_zed_core.sv), with [`hdl/md_ddr_cart.sv`](hdl/md_ddr_cart.sv), [`hdl/md_vga_doubler.sv`](hdl/md_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
+| Constraints | [`syn/md_zedboard.xdc`](syn/md_zedboard.xdc) |
+| Clocks | One MMCM, VCO 100 MHz x 23.625 / 2 = 1,181.25 MHz: / 22 = 53.693182 MHz, the master clock (NTSC 53.693175 MHz, +0.13 ppm); / 44 = 26.846591 MHz, the codec's clock and MCLK |
+| Resources | Not yet measured. Block RAM estimate (Gate 10): about 36 tiles for `md`, 16 for the battery RAM and 16 for the cache |
+| Timing | Not yet known: the core has not been through Vivado at 53.69 MHz |
+
+## Build and run
+
+```sh
+make bit                       # Synthesis, place and route, bitstream (only if timing is met)
+make program                   # ps7_init, the demo cartridge into the DDR, the bitstream: xsdb over J17 ("PROG")
+make program MD_ROM=<game.bin> # The same with a cartridge image of up to 4 MB
+make sim [SIM_FRAMES=6]        # Verilator: md_zed_core with a modelled DDR; build/sim/frame.ppm is the last frame
+make sim_check                 # sim, then with BTNR held, then with no descriptor
+```
+
+`make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
+`ps7_init.tcl` that Vivado ships: it sets up the PS and its DDR, writes the cartridge into the DDR with the Cortex-A9
+stopped, then loads the bitstream and releases the PL. The PS setup is lost at power-off, so run `make program` again
+after each power cycle. The boot-mode jumpers should select JTAG, or the ZedBoard's own SD slot should hold no
+bootable card. The bitstream does not depend on the cartridge: change games with `make program MD_ROM=...` alone.
+
+`MD_ROM` is a raw image (`.bin`, `.md` or `.gen`, byte 0 of the cartridge first; an interleaved `.smd` with a copier
+header is refused). ROMs are not stored here, and `build/` is not committed. Without `MD_ROM` the cartridge is
+[`sw/md_zed_demo.s`](sw/md_zed_demo.s), assembled with `mot_68000`'s vasm.
+
+## The cartridge in the PS DDR
+
+[`sw/md_cart_image.py`](sw/md_cart_image.py) makes two files, which `make program` writes into the DDR:
+
+| DDR address | File | Contents |
+| --- | --- | --- |
+| `0x1000_0000` | `build/cart/rom.bin` | The ROM, padded to a power of two (2 KB to 4 MB) the way a cartridge's address lines repeat it |
+| `0x1040_0000` | `build/cart/desc.bin` | 16 bytes: `IADTM-MD`, then the ROM's size in 16-bit words less 1 (32 bits, big-endian), then zeros |
+
+After each reset (power-up, BTNC) `md_zed_core` waits for the PS to release the PL (`FCLK_RESET0_N`), reads the
+descriptor through the cache, and with the marker gives its size to `md_cart` as the ROM mask and starts the console.
+Without the marker the console stays in reset and LD5 lights.
+
+[`md_ddr_cart`](hdl/md_ddr_cart.sv) is `snes_ddr_cart`'s read side (Hardware Verified on the SNES image) with 16-bit
+big-endian words and an 8 MB window: a 64 KB direct-mapped cache of 32-byte lines; a hit answers a clock after the
+address, a miss fetches the line with one 4-beat burst from S_AXI_HP0 while `md_cart` holds md's bus cycle (its ROM
+ready). A read the HP port does not answer within 2^20 clocks (20 ms), or answers with an error, lights LD4; the usual
+cause is a bitstream loaded without `ps7_init`.
+
+The cartridge's battery RAM (up to 64 KB, from its header, as `md_cart` builds it) is block RAM and is lost at
+power-off.
+
+## Picture
+
+[`md_vga_doubler`](hdl/md_vga_doubler.sv) stores each of md's lines (3,420 master clocks, 256 or 320 pixels) and
+shows it twice during the next: VGA at 31.4 kHz and 59.92 Hz, 524 lines (448 or 480 of them picture), 1,280 clocks of
+picture a line in both H32 and H40 (a pixel every 5 or 4 clocks). md's 4-bit colours go straight to the port.
+
+## Board connections
+
+| Board | Use |
+| --- | --- |
+| VGA | Picture (above) |
+| HPH OUT, LINE OUT | Sound: md's stereo mix after the volume, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at fs = MCLK / 512 = 52.43 kHz |
+| BTNU / BTND / BTNL / BTNR | Pad 1 Up / Down / Left / Right |
+| SW0 / SW1 / SW2 (up = pressed) | Pad 1 A / B / C |
+| SW3 / SW4 (up = pressed) | Pad 1 X / Y (6-button) |
+| SW7 (up = pressed) | Pad 1 Start |
+| SW6 | Up: both pads are 6-button pads; down: 3-button |
+| SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): the first is pad 1 (with the buttons), the second pad 2. Y = A, B = B, A = C, L = X, X = Y, R = Z, Select = Mode, Start = Start. LD6 lights when one is ready |
+| BTNC | Reset (the descriptor is read again) |
+| LD0 | Blinks every 30 frames (about once a second) |
+| LD1 | md is running |
+| LD2 | The audio codec is set up |
+| LD3 | The codec never answered (three attempts); should stay off |
+| LD4 | DDR read error or timeout |
+| LD5 | No cartridge descriptor in the DDR |
+| LD7 | MMCM locked |
+
+## Board test
+
+With the demo cartridge:
+
+1. All switches (SW0-SW7) down. Monitor on VGA, headphones in HPH OUT, PROG USB to the host, power on.
+2. `make program`.
+3. LD7, LD1 and LD2 on, LD0 blinking about once a second, LD3, LD4 and LD5 off.
+4. Five of eight colour bars (white, yellow, cyan, green, magenta, then red, blue, grey) fill the screen and move left
+   one pixel a frame; a 440 Hz tone plays. With SW5 up, BTNU raises it and BTND lowers it.
+5. BTNR: the bars move right; BTNL: left again. BTNU / BTND (SW5 down): they move up / down while held.
+6. SW1 up (B): the tone rises to 554 Hz; SW2 up (C): 659 Hz; SW7 up (Start): silence.
+7. A USB controller in JC: LD6 on; its D-pad and buttons do the same.
+8. BTNC: the bars start again from their first position.
+
+Then a game: `make program MD_ROM=<game.bin>`.

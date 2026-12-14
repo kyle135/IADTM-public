@@ -16,10 +16,10 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified through Gate 9 |
+| **Maturity** | Simulation Verified through Gate 9; the ZedBoard image (Gate 10, the sign-off board) is written and simulated, not yet built or run |
 | **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; the YM2612 (FM, DAC, timers) matching ymfm sample for sample; the PSG; stereo output; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel; cartridges with battery RAM; commercial and homebrew titles (see [Compatibility](#compatibility)) |
-| **Missing** | The ZedBoard image (Gate 10, next) |
-| **Boards** | ZedBoard planned (Gate 10) |
+| **Missing** | A Vivado build and a run on the ZedBoard (Gate 10) |
+| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/md`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/md/README.md), Simulation Verified |
 | **Open issues** | `FEAT-047` |
 
 ## Quick Start
@@ -142,7 +142,7 @@ menus and music were not exercised.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | `iadtm_fpga/xilinx/zedboard_xc7z020/md` (Gate 10) | Not started |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/md` (Gate 10) | Written; `make sim_check` passes; not yet built or run |
 
 ## Gates
 
@@ -160,7 +160,7 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 | 7 | DMA and access slots | Done |
 | 8 | Sound | Done |
 | 9 | Cartridge SRAM, compatibility | Done |
-| 10 | ZedBoard | Next |
+| 10 | ZedBoard | In progress: image written and simulated |
 
 ## References
 

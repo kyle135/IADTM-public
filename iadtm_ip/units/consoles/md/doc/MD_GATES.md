@@ -243,9 +243,10 @@ failures. MAME is GPL-2.0+ and is only run as a separate program.
 
 ## Gate 10: ZedBoard
 
-**Scope.** `iadtm_fpga/xilinx/zedboard_xc7z020/md`: cartridge ROM loaded from a PmodSD into
-the PS DDR (through a cache or prefetch, so the 68000 sees zero-wait ROM), VGA, ADAU1761
-audio, and pads on the buttons and switches. Block RAM need is about
+**Scope.** `iadtm_fpga/xilinx/zedboard_xc7z020/md`: cartridge ROM in the PS DDR, written
+there by xsdb with `make program` and read through a 64 KB cache, VGA through a line
+doubler, ADAU1761 audio, and pads on the buttons, switches and USB controllers. The
+ZedBoard is the project's sign-off board for functionality. Block RAM need is about
 52 of the 140 RAMB36: 36 for `md` and 16 for the battery RAM.
 
 **Closes when** timing closes at 53.69 MHz and a ROM runs on the board.
