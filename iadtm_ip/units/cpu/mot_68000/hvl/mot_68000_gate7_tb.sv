@@ -1,7 +1,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 // Real bus-backed regression for the Gate 7 program-control path: BSR/RTS, RTR, JSR,
-// JMP, and the illegal long-branch/BSR fall-through, all driven by the CPU's own
+// JMP, and BSR/BRA with a $FF displacement byte (-1 on the 68000: an odd target and an
+// address error, where the 68020 would read a 32-bit displacement), all driven by the CPU's own
 // autonomous fetch/retire pipeline (mot_68000_fetch_controller) reading a single
 // unified word-addressed memory image, rather than an injected fetch interface. Each
 // phase either falls through naturally into the next or is bridged by a real JMP;
@@ -28,7 +29,6 @@ module mot_68000_gate7_tb;
     logic vma_n;
     tri1 halt_n;                                   // /HALT pull-up
     logic [15:0] mem [0:32767];
-    logic [31:0] branch_pc_before;
     logic [31:0] jsr_expected_return;
 
     localparam logic [31:0] STACK_BASE     = 32'h0000F000;
@@ -38,9 +38,10 @@ module mot_68000_gate7_tb;
     localparam logic [31:0] PHASE2_ADDR    = 32'h00000040; // RTR
     localparam logic [31:0] PHASE3_ADDR    = 32'h00002000; // JSR test, reached via RTR's pulled PC
     localparam logic [31:0] JSR_TARGET     = 32'h00000120; // JSR's target; also launches the JMP test
-    localparam logic [31:0] JMP_TARGET     = 32'h00000240; // JMP's target; launches the illegal-BSR test
-    localparam logic [31:0] PHASE5_BRIDGE  = 32'h00000242; // Illegal-BSR fall-through; bridges to phase 6
-    localparam logic [31:0] PHASE6_ADDR    = 32'h00000280; // Illegal-BRA test
+    localparam logic [31:0] JMP_TARGET     = 32'h00000240; // JMP's target: BSR with a $FF byte
+    localparam logic [31:0] AE_HANDLER5    = 32'h00000300; // Vector 3 for it: JMP to phase 6
+    localparam logic [31:0] PHASE6_ADDR    = 32'h00000280; // BRA with a $FF byte
+    localparam logic [31:0] AE_HANDLER6    = 32'h00000320; // Vector 3 for that one
 
     assign halt_n = 1'bz;
     assign dtack_n = as_n;
@@ -124,14 +125,16 @@ module mot_68000_gate7_tb;
         mem[JSR_TARGET[15:1]+1]     = JMP_TARGET[31:16];
         mem[JSR_TARGET[15:1]+2]     = JMP_TARGET[15:0];
 
-        // At JMP's target: an unsupported 68020 long-displacement BSR, which must be
-        // rejected and simply fall through (no stack activity), then bridge onward.
+        // At JMP's target: BSR with a $FF byte, a displacement of -1 on the 68000, so its
+        // target ($241) is odd and it takes an address error (vector 3).
         mem[JMP_TARGET[15:1]]       = 16'h61FF;
-        mem[PHASE5_BRIDGE[15:1]]    = 16'h4EF9; // JMP $00000280
-        mem[PHASE5_BRIDGE[15:1]+1]  = PHASE6_ADDR[31:16];
-        mem[PHASE5_BRIDGE[15:1]+2]  = PHASE6_ADDR[15:0];
+        mem[16'h0006]               = AE_HANDLER5[31:16];      // vector 3 ($0C)
+        mem[16'h0007]               = AE_HANDLER5[15:0];
+        mem[AE_HANDLER5[15:1]]      = 16'h4EF9; // JMP $00000280
+        mem[AE_HANDLER5[15:1]+1]    = PHASE6_ADDR[31:16];
+        mem[AE_HANDLER5[15:1]+2]    = PHASE6_ADDR[15:0];
 
-        // PHASE 6: an unsupported 68020 long-displacement BRA, same fall-through check.
+        // PHASE 6: BRA with a $FF byte, the same odd target ($281) and address error.
         mem[PHASE6_ADDR[15:1]]      = 16'h60FF;
 
         // The CCR/PC pair RTR (phase 2) will pull, at whatever SSP is in effect there.
@@ -180,18 +183,22 @@ module mot_68000_gate7_tb;
         // --- PHASE 4: JMP absolute-long ------------------------------------------
         wait_pc(JMP_TARGET);
 
-        // --- PHASE 5: unsupported long-displacement BSR must not touch the stack -
-        branch_pc_before = dut.u_program_counter.o_pc;
-        wait_pc(PHASE5_BRIDGE);
-        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd2)
-            $fatal(1, "illegal long BSR redirected PC: got %h expected %h",
-                   dut.u_program_counter.o_pc, branch_pc_before + 32'd2);
+        // --- PHASE 5: BSR $FF goes to $241 and takes an address error, stacking ---
+        // the odd target as the frame PC (as the 68000 does).
+        wait_pc(AE_HANDLER5);
+        if ({mem[(dut.u_register_file.o_ssp + 32'd10) >> 1], mem[(dut.u_register_file.o_ssp + 32'd12) >> 1]}
+            !== (JMP_TARGET + 32'd1))
+            $fatal(1, "BSR $FF: frame PC %h%h, expected %h",
+                   mem[(dut.u_register_file.o_ssp + 32'd10) >> 1],
+                   mem[(dut.u_register_file.o_ssp + 32'd12) >> 1], JMP_TARGET + 32'd1);
 
-        // --- PHASE 6: unsupported long-displacement BRA falls through -----------
+        // --- PHASE 6: BRA $FF goes to $281 and takes an address error too ---------
         wait_pc(PHASE6_ADDR);
-        wait_pc(PHASE6_ADDR + 32'd2);
+        mem[16'h0006] = AE_HANDLER6[31:16];
+        mem[16'h0007] = AE_HANDLER6[15:0];
+        wait_pc(AE_HANDLER6);
 
-        $display("[mot_68000_gate7_tb] PASS: integrated BSR, JSR, RTS, RTR, JMP, and branch checks");
+        $display("[mot_68000_gate7_tb] PASS: integrated BSR, JSR, RTS, RTR, JMP, and $FF-displacement branch checks");
         $finish;
     end
 endmodule : mot_68000_gate7_tb

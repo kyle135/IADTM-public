@@ -153,18 +153,20 @@ module mot_68000_fetch_controller_tb;
             $fatal(1, "DBcc fetch-controller result mismatch: opcode=%h ext1=%h words=%d next=%h illegal=%b",
                    opcode, ext1, instruction_words, next_pc, length_illegal);
 
-        memory_opcode = 16'h60FF; // Unsupported 68020 long-displacement BRA
+        memory_opcode = 16'h60FF; // BRA with a $FF byte: -1 on the 68000, one word (the
+                                  // 68020 reads a 32-bit displacement after it)
         pc = 32'h0000010C;
         start = 1'b1;
         tick;
         start = 1'b0;
         while (!opcode_valid) tick;
-        while (busy) tick;
-        if (!length_illegal || valid)
-            $fatal(1, "illegal branch was reported as valid: illegal=%b valid=%b",
-                   length_illegal, valid);
+        while (!valid) tick;
+        if (error || opcode !== 16'h60FF || instruction_words !== 3'd1 ||
+            next_pc !== 32'h0000010E || length_illegal)
+            $fatal(1, "$FF-byte BRA fetch-controller result mismatch: opcode=%h words=%d next=%h illegal=%b",
+                   opcode, instruction_words, next_pc, length_illegal);
 
-        $display("[mot_68000_fetch_controller_tb] PASS: JSR, BRA, DBcc, and illegal-branch fetches");
+        $display("[mot_68000_fetch_controller_tb] PASS: JSR, BRA, DBcc, and $FF-byte BRA fetches");
         $finish;
     end
 endmodule : mot_68000_fetch_controller_tb

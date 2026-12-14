@@ -63,6 +63,7 @@ module mot_68000_step_tb;
     function automatic logic [7:0] rd_init(input int a);
         return init_mem.exists(a) ? init_mem[a] : 8'h00;
     endfunction
+    bit aedump;                                   // +AEDUMP: print the stacked frame of address-error tests
     function automatic logic [7:0] snap8(input int a);
         return snap_mem.exists(a) ? snap_mem[a] : 8'h00;
     endfunction
@@ -162,6 +163,7 @@ module mot_68000_step_tb;
         void'($value$plusargs("MAX=%d", max_tests));
         void'($value$plusargs("SHOW=%d", show));
         void'($value$plusargs("TRACE=%d", trace));
+        aedump = $test$plusargs("AEDUMP");
         fd = $fopen(vec_path, "r");
         if (fd == 0) $fatal(1, "[step_tb] cannot open %s", vec_path);
 
@@ -247,6 +249,14 @@ module mot_68000_step_tb;
             ae = ({8'h00, fr[18][23:0]} == ({rd_init(12), rd_init(13), rd_init(14), rd_init(15)} & 32'h00FFFFFF) + 32'd4);
             if (ae) n_ae++;
             if (bad && ae) n_fail_ae++;
+            // +AEDUMP: the frame the core stacked for each address-error test (status,
+            // access address, IR, SR, PC), for working out the 68000's frame rules.
+            if (ae && aedump)
+                $display("AE %s %0d %04h %02h%02h%02h%02h %02h%02h %02h%02h %02h%02h%02h%02h", name, bad,
+                         {snap8(snap_ssp), snap8(snap_ssp+1)},
+                         snap8(snap_ssp+2), snap8(snap_ssp+3), snap8(snap_ssp+4), snap8(snap_ssp+5),
+                         snap8(snap_ssp+6), snap8(snap_ssp+7), snap8(snap_ssp+8), snap8(snap_ssp+9),
+                         snap8(snap_ssp+10), snap8(snap_ssp+11), snap8(snap_ssp+12), snap8(snap_ssp+13));
             if (bad) begin
                 n_fail++;
                 if (n_fail <= show) begin

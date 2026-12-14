@@ -55,13 +55,13 @@ module mot_68000_branch_tb;
         check_target(32'h00001004, 1'b1, 1'b0, "DBcc word branch");
 
         is_dbcc = 1'b0;
-        disp8 = 8'hFF;
-        check_target(32'h00001000, 1'b0, 1'b1, "unsupported long branch");
+        disp8 = 8'hFF;                                  // -1 on the 68000 (the 68020's long form)
+        check_target(32'h00000FFF, 1'b0, 1'b0, "0xFF byte branch is -1");
 
         is_branch = 1'b0;
         check_target(32'h00000FFF, 1'b0, 1'b0, "non-branch 0xFF byte");
 
-        $display("[mot_68000_branch_tb] PASS: byte, word, DBcc, and illegal long displacement targets");
+        $display("[mot_68000_branch_tb] PASS: byte, word, DBcc, and 0xFF (-1) displacement targets");
         $finish;
     end
 endmodule : mot_68000_branch_tb

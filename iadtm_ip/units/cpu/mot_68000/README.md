@@ -108,8 +108,8 @@ is the history of how each piece landed; this section is the to-do list.
   exact stacked PC and address-error access address (both approximations now);
   address error from an odd SSP during exception stacking.
 - **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
-  89.8% pass, and every one of the 32,275 failures ends in an address error (Gate 15
-  frame fidelity). See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
+  317,380 of 317,500 pass (99.96%); the 120 left are one MOVE.W address-error case
+  (Gate 14 prefetch order). See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
 - **Gates 16 and 18:** silicon quirks, and real software on a board.
 
 ### 4. Tooling notes
@@ -1880,8 +1880,12 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
 `sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
 `STEP_RECORD=1` rewrites the baseline. The run takes about seven minutes.
 
-Results (2026-12-11, Verilator 5.052): **285,225 of 317,500 (89.8%)**; 68 of the 127
-files pass all 2,500. All 32,275 failures are tests that end in an address error: the long frame's stacked PC, status word and SR, and how far an instruction
+Results (2026-12-14, Verilator 5.052): **317,380 of 317,500 (99.96%)**; 126 of the 127
+files pass all 2,500. The 120 failures are all in `MOVE.w`: a word MOVE to `-(An)`
+whose write takes an address error, where the 68000 has already loaded the next
+opcode into IR (the frame's IR and the status word's bits 15-5 carry it) and this
+core has not fetched that word yet; fixing it needs the next-opcode prefetch moved
+ahead of MOVE's write (Gate 14). Before rev 1.35 most failures were address errors: the long frame's stacked PC, status word and SR, and how far an instruction
 gets (a predecrement, a `DBcc`'s count) before the fault, differ per instruction on the
 68000. That is Gate 15 work (exact stack frames). `run_step_tests.py` prints each file's address-error failures beside
 its pass count, and the bench marks each failing address-error test.
@@ -1900,8 +1904,24 @@ Fixes the vectors found (rev 1.31):
   the decremented value), and a `CHK` that doesn't trap clears N, Z, V and C (rev 1.33).
 - An `(An)+` or `-(An)` operand at an odd address has already stepped An when the
   address error is taken, except a long `(An)+`, which leaves An unchanged; `CMPM`'s
-  `(An)+` steps by 2 at any size (rev 1.34). Most remaining failures now differ only in
-  the stacked PC.
+  `(An)+` steps by 2 at any size (rev 1.34; rev 1.35 narrows it: MOVE's destination
+  steps only for a word `-(An)`, and `CMPM`'s `(Ax)+` and `ADDX`/`SUBX.L`'s operands
+  not at all).
+- Address-error frames (rev 1.35). The stacked PC is where the 68000's microcode has
+  its PC when the access faults: for a source read, after any words ahead of the EA's
+  own, with `(d16,An)`/`(d8,An,Xn)`/PC-relative words not yet counted, `(xxx).W`/`.L`
+  counted, and 2 more for a byte or word `-(An)`; for MOVE's destination write, the
+  next instruction, plus 2 when the destination has no extension words (minus 2 for
+  `(xxx).L` from memory); for MOVEM, UNLK and `ADDX`/`SUBX`/`CMPM`, the next instruction
+  plus 2; for `CHK`, the source-read rule; for `JMP` to an odd address the instruction
+  + 2 (`JSR`: the next instruction); for `BSR`, the odd target; for `DBcc`, the
+  instruction + 4 (and Dn is not written). A long `-(An)` in `ADDX`/`SUBX`, MOVEM or
+  MOVE's destination reports An + 2 as the access address. A MOVE whose write faults
+  stacks the flags it has set by then (`w_mv_ae_sr`; a long MOVE sets fewer).
+- A branch displacement byte of `$FF` is -1, as on the 68000 (it was treated as the
+  68020's 32-bit form and ignored), so its odd target takes an address error.
+- `+AEDUMP` makes the step bench print the frame it stacked for each address-error
+  test, for comparing with the vectors.
 - `ABCD`, `SBCD` and `NBCD` follow the 68000's datapath: a binary add or subtract
   corrected by 6 per digit that carried or borrowed, so invalid (non-BCD) digits and
   the undefined N and V come out as on the chip. `mot_68000_bcd_tb` now checks all
@@ -1989,6 +2009,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.35 | 2026-12-14 | _pending_ | **Gate 17: address-error frames; `$FF` branch displacement.** The stacked PC of every operand address error follows the 68000's microcode (source reads, MOVE's destination, MOVEM, UNLK, `ADDX`/`SUBX`/`CMPM`, `CHK`, `JMP`/`JSR`, `BSR`, `DBcc`), with the access address of a long `-(An)`, the flags a faulting MOVE has set, and which registers have stepped, as in the vectors; `DBcc` to an odd target leaves Dn. `Bcc`/`BRA`/`BSR` with a `$FF` byte branch by -1 (it was taken as the 68020's long form and ignored). `mot_68000_step_tb` has `+AEDUMP`; `mot_68000_branch_tb`, `mot_68000_fetch_controller_tb` and `mot_68000_gate7_tb` now expect a `$FF` byte to branch by -1 (Gate 7's BSR and BRA take address errors, the BSR stacking its odd target). Vectors: 317,380 of 317,500 (99.96%, from 89.8%), 126 of 127 files complete; the 120 left are a word MOVE to `-(An)` whose frame IR should hold the next opcode, which this core has not fetched yet. `make regression` passes (Verilator 5.052). | |
 | 1.34 | 2026-12-11 | _pending_ | **Gate 17: An is stepped before an operand address error.** An `(An)+`/`-(An)` operand at an odd address updates An before the address error, as the 68000 does: the source of the ALU, MOVE, CHK and `ADDX`/`SUBX`/`CMPM` families and MOVE's destination; a long `(An)+` leaves An unchanged, and `CMPM`'s `(An)+` steps by 2. Vectors: 285,225 of 317,500 (89.8%, from 87.7%); all 32,275 failures end in an address error. `make regression` passes (Verilator 5.052). | |
 | 1.33 | 2026-12-11 | _pending_ | **Gate 17: `LINK A7` and `CHK` flags; every remaining vector failure is an address error.** `LINK A7` pushes A7 as it was before the decrement, as the 68000 does (was the decremented value; `sw/tests/stack_mem.s` updated). A `CHK` that doesn't trap clears N, Z, V and C (the 194 failures put down to a stacked-PC difference were these flags). Vectors: 278,550 of 317,500 (87.7%), 68 files complete; all 38,950 failures end in an address error. `make regression` passes (Verilator 5.052). | |
 | 1.32 | 2026-12-11 | _pending_ | **Gate 17: `ASL` overflow and a bench fix.** `ASL` by a count of the operand width or more now sets V for any nonzero operand (it missed all ones, whose sign changes only when the first zero arrives). `mot_68000_step_tb` moves its preamble ROM away from `$FFF000` when that window would cover the test's RAM or `RTE` frame (one `TST.w` and one `MOVEA.l` test have SSP just above it), and marks failing address-error tests. Vectors: 278,030 of 317,500; the 520 failures that aren't address errors are `LINK A7` and `CHK` with a memory source. `make regression` passes (Verilator 5.052). | |

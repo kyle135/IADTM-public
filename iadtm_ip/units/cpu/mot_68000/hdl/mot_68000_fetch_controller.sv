@@ -294,8 +294,9 @@ module mot_68000_fetch_controller
     );
     /* verilator lint_on PINCONNECTEMPTY */
 
-    assign w_peek_branch_illegal = (w_peek_is_bra || w_peek_is_bsr || w_peek_is_bcc) &&
-                                   (w_fetch_opcode[7:0] == 8'hFF);
+    // A 0xFF displacement byte is the 68020's 32-bit form; on the 68000 it is -1, a
+    // one-word branch like any other byte displacement.
+    assign w_peek_branch_illegal = 1'b0;
 
     mot_68000_control_length_unit u_control_length (
         .i_opcode            ( w_fetch_opcode        ),

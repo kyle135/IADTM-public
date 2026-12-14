@@ -9,8 +9,10 @@
 //      Combinational branch-target generator for Bcc/BRA/BSR and DBcc. Bcc/BRA/BSR use
 //      the operation word's low byte (o_disp8) as an 8-bit signed displacement unless
 //      that byte is exactly 0, in which case a 16-bit extension word supplies the
-//      displacement instead (the 68000 has no 32-bit branch-displacement form -- that is
-//      68020-only, selected there by a 0xFF byte, which this core does not implement).
+//      displacement instead. The 68000 has no 32-bit branch-displacement form (the
+//      68020's, selected by a 0xFF byte): on the 68000 0xFF is a displacement of -1,
+//      whose odd target takes an address error (SingleStepTests/m68000), so o_illegal is
+//      always 0.
 //      DBcc has no byte-displacement form at all; it always consumes a 16-bit extension
 //      word. Both add their signed displacement to i_base_pc, which the caller must set
 //      to the address of the word immediately after the operation word (i.e. where the
@@ -46,7 +48,7 @@ module mot_68000_branch_unit
     // Local nets
     //-----------------------------------------------------------------------------------
     logic         c_word_form;                    // 1 selects the 16-bit displacement
-    logic         c_long_form;                    // 1 selects unsupported 68020 long form
+                    // 1 selects unsupported 68020 long form
     logic [D-1:0] c_disp8_ext;                     // Sign-extended 8-bit displacement
     logic [D-1:0] c_disp16_ext;                    // Sign-extended 16-bit displacement
 
@@ -54,14 +56,12 @@ module mot_68000_branch_unit
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign c_word_form  = i_is_dbcc || (i_disp8 == 8'h00);
-    assign c_long_form  = i_is_branch && !i_is_dbcc && (i_disp8 == 8'hFF);
     assign c_disp8_ext  = {{(D-8){i_disp8[7]}}, i_disp8};
     assign c_disp16_ext = {{(D-16){i_ext_disp16[15]}}, i_ext_disp16};
 
     assign o_uses_ext_word = c_word_form;
-    assign o_illegal = c_long_form;
-    assign o_target = c_long_form ? i_base_pc
-                    : i_base_pc + (c_word_form ? c_disp16_ext : c_disp8_ext);
+    assign o_illegal = 1'b0;
+    assign o_target  = i_base_pc + (c_word_form ? c_disp16_ext : c_disp8_ext);
 
 endmodule : mot_68000_branch_unit
 `default_nettype wire

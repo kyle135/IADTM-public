@@ -474,6 +474,11 @@ module mot_68000
     logic [15:0] w_exc_old_sr;                  // SR as pushed on exception entry (CHK updates N first)
     logic        w_exc_group0;                  // Bus/address error: long (14-byte) frame
     logic        w_exc_pc_is_cur;               // Stack w_pc (not w_fc_next_pc) as the frame PC
+    logic [31:0] w_ae_pc;                       // Frame PC of an operand address error
+    logic        w_mv_wr_ae;                    // MOVE's destination write faults (odd address)
+    logic [15:0] w_exc_ir;                      // IR in the group-0 frame (and the status word's bits 15-5)
+    logic [31:0] w_ae_access;                   // Access address in an operand address error's frame
+    logic [15:0] w_mv_ae_sr;                    // SR a MOVE's write fault stacks
     logic [31:0] r_bnd_pc;                      // Executing instruction's address + 2 (odd-PC address error frame)
     logic [15:0] w_exc_status;                  // Group-0 status word: R/W, I/N, FC
     logic [31:0] w_exc_access;                  // Group-0 faulting access address
@@ -514,6 +519,7 @@ module mot_68000
     logic        w_take_int;                    // Take an interrupt now
     logic        w_next_pc_odd;                 // The next fetch would be from an odd address
     logic        r_pc_odd;                      // ...seen at the deferred boundary
+    logic        r_odd_bsr, r_odd_dbcc;         // ...and the instruction that jumped there was BSR / DBcc
     logic        w_take_adr_err;                // Take that address error now (vector 3)
     logic        w_chk_illegal;                 // CHK with An or a reserved-mode source
     logic        w_exc_trap_traced;             // A traced trap: trace follows its entry
@@ -865,11 +871,16 @@ module mot_68000
             r_trace_armed   <= 1'b0;
             r_stack_trace   <= 1'b0;
             r_pc_odd        <= 1'b0;
+            r_odd_bsr       <= 1'b0;
+            r_odd_dbcc      <= 1'b0;
             r_bnd_pc        <= 32'd0;
         end else if (i_ce) begin
             r_boundary_hold <= (w_boundary && w_boundary_defer) || (r_boundary_hold && !r_win_ok);
-            if (w_boundary)
-                r_pc_odd <= w_next_pc_odd;
+            if (w_boundary) begin
+                r_pc_odd   <= w_next_pc_odd;
+                r_odd_bsr  <= (w_ir_opcode[15:8] == 8'h61);
+                r_odd_dbcc <= (w_ir_opcode[15:12] == 4'h5) && (w_ir_opcode[7:3] == 5'b11001);
+            end
             // The address of the instruction now executing, latched as its prefix commits:
             // an odd-PC address error (taken at the following boundary) stacks it + 2.
             if (w_fetch_pulse)
@@ -1095,6 +1106,78 @@ module mot_68000
                             (w_mm_go && w_ea_adr[0]) ||
                             (w_xy_go && (w_xy_size != 2'b00) && w_xy_adr_y[0]) ||
                             ((r_xs == X_SRC) && w_opu_done && w_xy && (w_xy_size != 2'b00) && w_xy_adr_x[0]);
+    // The PC an operand address error stacks is where the 68000's microcode has its PC
+    // when the access faults, not the next instruction (SingleStepTests/m68000):
+    //  - a source read, after any words ahead of the EA's own (an immediate, MOVE's
+    //    destination words come after): the EA's extension words are not counted,
+    //    except that (xxx).W and (xxx).L have moved it on by theirs; -(An) adds 2 for a
+    //    byte or word;
+    //  - MOVE's destination write: the next instruction, plus 2 when the destination
+    //    has no extension words, minus 2 for (xxx).L from a memory source;
+    //  - MOVEM, UNLK and ADDX/SUBX/CMPM: the next instruction plus 2.
+    // CHK's odd operand (w_exc_addr_err) follows the source-read rule; JMP to an odd
+    // address stacks the instruction + 2, JSR the next instruction. A long
+    // -(An) that faults in ADDX/SUBX, MOVEM or MOVE's destination reports An + 2 (it
+    // accesses the low word first). A MOVE's write fault stacks the SR with the flags
+    // MOVE has set by then (w_mv_ae_sr). A MOVE.W/.B to -(An) has already loaded the
+    // next opcode into IR on the 68000, which its frame and status word carry; this core
+    // has not fetched that word yet when the write faults (Gate 14 prefetch order), so
+    // its frame carries the MOVE (`FEAT-054`).
+    // Pushes onto an odd SP (w_stk_push) still stack the next instruction.
+    always_comb begin
+        logic [31:0] src_base;
+        src_base = w_fc_next_pc - {29'd0, w_ea_num_ext_words, 1'b0}
+                 - (w_mv ? {29'd0, w_dst_ea_num_ext_words, 1'b0} : 32'd0);
+        if ((w_xs_gen && w_ea_is_memory && w_src_misaligned) || (w_exc_addr_err && w_dec_is_chk))
+            w_ae_pc = src_base
+                    + ((w_dec_ea_mode == 3'd7 && w_dec_ea_reg == 3'd0) ? 32'd2
+                    :  (w_dec_ea_mode == 3'd7 && w_dec_ea_reg == 3'd1) ? 32'd4
+                    :  (w_ea_predec && (w_ea_size != 2'b10))           ? 32'd2 : 32'd0);
+        else if (w_exc_addr_err)                            // JMP: the instruction + 2; JSR: the next
+            w_ae_pc = w_dec_is_jmp ? src_base : w_fc_next_pc;
+        else if (w_mv)                                      // (xxx).L from memory: 2 short of it
+            w_ae_pc = w_fc_next_pc + ((w_dst_ea_num_ext_words == 2'd0) ? 32'd2 : 32'd0)
+                    - (((w_dst_ea_num_ext_words == 2'd2) && w_ea_is_memory) ? 32'd2 : 32'd0);
+        else if (w_stk_push)
+            w_ae_pc = w_fc_next_pc;
+        else
+            w_ae_pc = w_fc_next_pc + 32'd2;                 // UNLK, MOVEM, ADDX/SUBX/CMPM
+    end
+    assign w_mv_wr_ae = w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                        w_mv_dst_misaligned && !(w_xs_gen && w_ea_is_memory && w_src_misaligned);
+    assign w_ae_access = w_opaddr_adr +
+                         ((((w_xy_go || w_xy) && !w_xy_cmpm && (w_xy_size == 2'b10)) ||
+                           (w_mm_go && w_ea_predec && (w_mm_size == 2'b10)) ||
+                           (w_mv_wr_ae && w_dst_ea_predec && (w_dec_move_size == 2'b10))) ? 32'd2 : 32'd0);
+    assign w_exc_ir    = w_ir_opcode;   // (see the comment above: the next opcode is not fetched yet)
+    // The flags a MOVE has set when its write faults, as the 68000's microcode leaves
+    // them (SingleStepTests/m68000): N and Z of the value with V and C clear, except
+    // that a long MOVE has done less by then. To (An), (An)+ or (xxx).L from a
+    // register or immediate it has set nothing (except (xxx).L from a register: all of
+    // it); from memory to (An)/(An)+/(xxx).L, N and Z of the low word only; to
+    // (d16,An)/(d8,An,Xn) from a register or immediate, N and Z with V and C kept.
+    always_comb begin
+        logic [2:0] dm, dr;
+        logic       src_rimm, lo_n, lo_z, full_n, full_z;
+        dm       = w_ir_opcode[8:6];
+        dr       = w_ir_opcode[11:9];
+        src_rimm = w_ea_is_dn_direct || w_ea_is_an_direct ||
+                   ((w_dec_ea_mode == 3'd7) && (w_dec_ea_reg == 3'd4));
+        lo_n     = w_mv_value[15];
+        lo_z     = (w_mv_value[15:0] == 16'd0);
+        full_n   = (w_dec_move_size == 2'b10) ? w_mv_value[31] : (w_dec_move_size == 2'b01) ? w_mv_value[15] : w_mv_value[7];
+        full_z   = (w_dec_move_size == 2'b10) ? (w_mv_value == 32'd0)
+                 : (w_dec_move_size == 2'b01) ? (w_mv_value[15:0] == 16'd0) : (w_mv_value[7:0] == 8'd0);
+        w_mv_ae_sr = {w_sr[15:4], full_n, full_z, 2'b00};
+        if (w_dec_move_size == 2'b10) begin
+            if ((dm == 3'd2) || (dm == 3'd3) || ((dm == 3'd7) && (dr == 3'd1))) begin
+                if (src_rimm && (dm != 3'd7))  w_mv_ae_sr = w_sr;
+                else if (!src_rimm)            w_mv_ae_sr = {w_sr[15:4], lo_n, lo_z, 2'b00};
+            end else if ((dm == 3'd5) || (dm == 3'd6)) begin
+                if (src_rimm)                  w_mv_ae_sr = {w_sr[15:4], full_n, full_z, w_sr[1:0]};
+            end
+        end
+    end
     assign w_opaddr_rd    = (w_xs_gen && w_ea_is_memory) || w_ul_pop || (w_mm_go && w_mm_load) || w_xy;
     assign w_opaddr_adr   = w_xy_go ? w_xy_adr_y : w_xy ? w_xy_adr_x
                           : w_stk_push ? w_sp_new : w_ul_pop ? w_sel_a_ea
@@ -1375,7 +1458,8 @@ module mot_68000
     assign w_xy_rd1   = w_xy_go && !((w_xy_size != 2'b00) && w_xy_adr_y[0]);
     assign w_xy_rd2   = (r_xs == X_SRC) && w_opu_done && w_xy &&
                         !((w_xy_size != 2'b00) && w_xy_adr_x[0]);
-    assign w_xy_ae1   = w_xy_go && (w_xy_size != 2'b00) && w_xy_adr_y[0];
+    // ADDX/SUBX.L's -(Ay) faults with Ay unchanged (the word forms and CMPM step it)
+    assign w_xy_ae1   = w_xy_go && (w_xy_size != 2'b00) && w_xy_adr_y[0] && (w_xy_cmpm || (w_xy_size != 2'b10));
     assign w_xy_ae2   = (r_xs == X_SRC) && w_opu_done && w_xy && (w_xy_size != 2'b00) && w_xy_adr_x[0];
     assign w_xy_exec  = (r_xs == X_SRC2) && w_opu_done;
     assign w_xy_wr_start = w_xy_exec && !w_xy_cmpm;
@@ -1419,7 +1503,7 @@ module mot_68000
                            (w_ea_predec || w_ea_postinc);
     assign w_dst_an_step = (w_xs_wr_start ||
                             (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
-                             w_mv_dst_misaligned && (w_dst_ea_predec || (w_dec_move_size == 2'b01)))) &&
+                             w_mv_dst_misaligned && w_dst_ea_predec && (w_dec_move_size == 2'b01))) &&
                            w_mv && (w_dst_ea_predec || w_dst_ea_postinc);
 
     // The destination EA's extension words follow the source EA's.
@@ -1698,10 +1782,10 @@ module mot_68000
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
-        else if (w_xy_rd2 || w_xy_ae2) begin
+        else if (w_xy_rd2 || (w_xy_ae2 && !w_xy_cmpm && (w_xy_size != 2'b10))) begin
             // -(Ax)/(Ax)+ as the destination read starts, or as it faults
-            w_rf_wdat = !w_xy_cmpm ? w_xy_adr_x
-                      : w_sel_a_reg9 + (w_xy_ae2 ? 32'd2 : w_xy_stepx);
+            w_rf_wdat = !w_xy_cmpm ? w_xy_adr_x : w_sel_a_reg9 + w_xy_stepx;
+            // (CMPM's (Ax)+ and ADDX/SUBX.L's -(Ax) fault unstepped)
             if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
             else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
         end
@@ -1812,7 +1896,8 @@ module mot_68000
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdat = w_scc_wdat;
         end
-        else if (w_exec_dbcc_decrement) begin
+        else if (w_exec_dbcc_decrement && !(w_exec_dbcc_branch && w_branch_target[0])) begin
+            // A DBcc whose branch goes to an odd address faults before it writes Dn.
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdat = w_dbcc_wdat;
         end
@@ -2028,22 +2113,23 @@ module mot_68000
     // Bits 15-5 are undefined on the 68000; it leaves the instruction register's bits
     // there (as MAME's microcoded core does), so they are IR[15:5].
     assign w_exc_status   = w_exc_buserr
-                            ? {w_ir_opcode[15:5], w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
+                            ? {w_exc_ir[15:5], w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
                             : w_take_adr_err                     // A prefetch: program read
-                            ? {w_ir_opcode[15:5], 1'b1, 1'b0, w_sr_s, 2'b10}
+                            ? {w_exc_ir[15:5], 1'b1, 1'b0, w_sr_s, 2'b10}
                             : w_opaddr_err
-                            ? {w_ir_opcode[15:5], w_opaddr_rd, 1'b0, w_sr_s,
+                            ? {w_exc_ir[15:5], w_opaddr_rd, 1'b0, w_sr_s,
                                (w_opaddr_rd && w_ea_pc_rel) ? 2'b10 : 2'b01}
-                            : {w_ir_opcode[15:5], 1'b1, 1'b0, w_sr_s,
+                            : {w_exc_ir[15:5], 1'b1, 1'b0, w_sr_s,
                                (w_dec_is_chk && !w_ea_pc_rel) ? 2'b01 : 2'b10};
     assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr}
                           : w_take_adr_err ? w_pc
-                          : w_opaddr_err ? w_opaddr_adr : w_ea_adr;
+                          : w_opaddr_err ? w_ae_access : w_ea_adr;
     // The SR as it stands when exception processing begins: w_sr, except that CHK
     // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
     // same cycle a CHK happens to be retiring.
     assign w_exc_old_sr   = (w_exc_chk && !w_exc_buserr)  ? {w_sr[15:4], w_chk_dn[15], 3'b000}
                           : (w_md_zdiv && !w_exc_buserr) ? {w_sr[15:1], 1'b0}   // DIVx: C cleared
+                          : (w_opaddr_err && w_mv_wr_ae && !w_exc_buserr) ? w_mv_ae_sr
                                                          : w_sr;
     // Bus error and trace are checked before the decode-based sources: those decode
     // flags stay asserted after their instruction retires, so they must only win on
@@ -2422,13 +2508,15 @@ module mot_68000
         .i_sp                ( w_exc_trigger ? w_reg_ssp : w_reg_a7 ),
         // Frame PC: the current instruction (w_pc) for group 0/1 sources and at an
         // instruction boundary, else the next instruction (see w_exc_pc_is_cur).
-        .i_return_pc         ( w_take_adr_err ? r_bnd_pc : w_exc_pc_is_cur ? w_pc : w_fc_next_pc ),
+        .i_return_pc         ( w_take_adr_err ? (r_odd_bsr ? w_pc : r_odd_dbcc ? r_bnd_pc + 32'd2 : r_bnd_pc)
+                               : w_exc_pc_is_cur ? w_pc
+                                 : (w_opaddr_err || w_exc_addr_err) ? w_ae_pc : w_fc_next_pc ),
         .i_target_pc         ( (w_exec_jsr || w_exec_chk_mem) ? w_ea_adr : w_branch_target ),
         .i_exc_sr            ( w_exc_old_sr          ),
         .i_exc_vector        ( w_exc_vector          ),
         .i_exc_status        ( w_exc_status          ),
         .i_exc_access        ( w_exc_access          ),
-        .i_exc_ir            ( w_ir_opcode           ),
+        .i_exc_ir            ( w_exc_ir              ),
         .i_int_level         ( w_int_level           ),
         .i_read_program      ( w_ea_pc_rel           ),
         .o_bus_req           ( w_stack_req             ),
