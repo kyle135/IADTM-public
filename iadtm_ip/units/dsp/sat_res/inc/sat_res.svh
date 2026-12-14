@@ -140,10 +140,13 @@ begin
 
         X/Z values in the input can make the guard-bit decision ambiguous.
         This check helps catch upstream reset/state/validity problems during
-        simulation without affecting synthesis.
+        simulation without affecting synthesis. It ignores time 0: a continuous
+        assignment may call the function before its driver's declaration
+        initializer has run, which is X for a moment in a 4-state simulator, not a
+        design fault (Questa, VER-061).
     */
     // synthesis translate_off
-    if ($isunknown(x)) begin
+    if ($isunknown(x) && ($time != 0)) begin
         $error("sat_resize received X/Z input: x=%b", x);
     end
     // synthesis translate_on

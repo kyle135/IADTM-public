@@ -892,6 +892,10 @@ xilinx_all: .xilinx.simulate.timestamp
 # limit, and vlog.exe then failed with "Invalid argument".
 .questa.comp_sv.timestamp: .questa.map_libraries.timestamp
 	@printf '%s\n' $(addprefix +incdir+,$(QUESTA_VERILOG_INCLUDE)) > .questa_incdirs.f
+	@# The sources go in a file list too: a unit with many (consoles/ps1, all of
+	@# mips32_1) made vlog.exe's command line longer than Windows' 32,767 characters
+	@# (VER-061).
+	@printf '%s\n' $(QUESTA_VERILOG_HDL_FILES) $(QUESTA_VERILOG_HVL_FILES) > .questa_files.f
 	$(VLOG) \
 		-64 \
 		-sv \
@@ -912,8 +916,7 @@ xilinx_all: .xilinx.simulate.timestamp
 		+define+HOUR=$(HOUR) \
 		+define+MINUTE=$(MINUTE) \
 		+define+SECOND=$(SECOND) \
-		$(QUESTA_VERILOG_HDL_FILES) \
-		$(QUESTA_VERILOG_HVL_FILES)
+		-f .questa_files.f
 	$(if $(strip $(C_FILES)), \
 		$(QUESTA_VSIM_ENV) $(VLOG) -64 \
 			$(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) \
@@ -944,9 +947,19 @@ xilinx_all: .xilinx.simulate.timestamp
 	if [ -n "$$failed" ]; then echo "[questa] simulation failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
-# As with verilator_all, a unit Makefile may repeat this rule. Without it, a unit
-# that left it out printed "Nothing to be done" and exited 0 (VER-060).
-questa_all: .questa.simulate.timestamp
+# As with verilator_all, a unit Makefile may repeat `questa_all:
+# .questa.simulate.timestamp`. Without a rule, a unit that left it out printed "Nothing
+# to be done" and exited 0 (VER-060). A unit whose benches are not TOPS (a category
+# Makefile that runs the units below it, or gate targets with their own file lists)
+# sets QUESTA_ALL_TARGETS to the targets that run them instead, and does not repeat
+# the rule; questa_all then builds no TOPS. The choice is made when the recipe runs,
+# so QUESTA_ALL_TARGETS may be set after this file is included (VER-061).
+questa_all:
+	@if [ -n "$(strip $(QUESTA_ALL_TARGETS))" ]; then \
+		$(MAKE) --no-print-directory $(QUESTA_ALL_TARGETS); \
+	else \
+		$(MAKE) --no-print-directory .questa.simulate.timestamp; \
+	fi
 
 .questa.gui_simulate.timestamp: .questa.comp_sv.timestamp
 	$(foreach top, $(TOPS), \

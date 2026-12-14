@@ -182,6 +182,7 @@ module dvi_serializer
             // MASTER/SLAVE OSERDES2 cascade for DATA_WIDTH=5, DDR mode.
             //-----------------------------------------------------------------------
             wire w_shiftout1_m, w_shiftout2_m, w_shiftout3_m, w_shiftout4_m;
+            wire w_shiftout3_s, w_shiftout4_s;   // declared before the master uses them
             assign serial_out_n = ~serial_out; // dvi_tx uses OBUFDS on serial_out instead
 
             OSERDES2 #(
@@ -219,7 +220,6 @@ module dvi_serializer
                 .TRAIN     ( 1'b0 )
             );
 
-            wire w_shiftout3_s, w_shiftout4_s;
 
             OSERDES2 #(
                 .DATA_RATE_OQ ( "DDR"    ),

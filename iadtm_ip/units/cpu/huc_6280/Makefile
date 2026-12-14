@@ -23,6 +23,15 @@ TOPS              := $(sort $(HUC_6280_TOPS))
 # out: it needs Yosys and OpenSTA and is not a simulation.
 VERILATOR_ALL_TARGETS := gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate11 gate12 gate13
 verilator_all: $(VERILATOR_ALL_TARGETS)
+# questa_all runs the same gate benches in Questa (SIM=questa) instead of building
+# TOPS, whose huc6280_tb does not exist (VER-061). Left out: gate3_check (a Verilator
+# lint) and gate3_regression, whose runner drives a Verilator binary.
+QUESTA_GATES       := gate1 gate2 gate3_smoke gate4 gate5 gate6 gate7 gate8 gate9_functional \
+                      gate11 gate12 gate13
+QUESTA_ALL_TARGETS := questa_gates
+questa_gates:
+	$(MAKE) --no-print-directory SIM=questa $(QUESTA_GATES)
+.PHONY: questa_gates
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
@@ -30,11 +39,21 @@ VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 MOS_HDL  := ../mos_6502/hdl
 
 # Each gate bench is built with Verilator into obj_dir_<bench>/ (git ignores
-# obj_dir_*) and run directly, with the same plusargs as before.
+# obj_dir_*) and run directly, with the same plusargs as before. With SIM=questa the
+# same recipes compile each bench into its own Questa library, qs_work_<bench>, and run
+# it in vsim, failing on a Questa error or fatal (questa_all, VER-061).
 # $(call vl_build,<top module>,<sources>)
+ifeq ($(SIM),questa)
+vl_build = $(VLIB) qs_work_$(1) && $(QUESTA_VSIM_ENV) $(VLOG) -64 -sv -work qs_work_$(1) \
+	$(call to_win_list,$(2))
+vl_bin   = set -o pipefail; $(QUESTA_VSIM_ENV) $(VSIM) -c -work qs_work_$(1) -t ps \
+	-do "run -all; quit -f" $(1) | tee qs_$(1).log \
+	&& ! $(call sim_log_fails,qs_$(1).log,$(QUESTA_SIM_FAIL_REGEX))
+else
 vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JOBS) \
 	--top-module $(1) --Mdir obj_dir_$(1) -o V$(1) $(2)
 vl_bin   = ./obj_dir_$(1)/V$(1)
+endif
 
 help:
 	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 gate13"
@@ -229,7 +248,7 @@ gate13:
 gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 gate13
 
 clean:
-	-rm -rf obj_dir_*
+	-rm -rf obj_dir_* qs_work_* qs_*.log
 	-rm -f $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_sta.log
 	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta
 

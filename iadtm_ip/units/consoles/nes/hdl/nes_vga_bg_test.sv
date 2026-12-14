@@ -1420,24 +1420,12 @@ module nes_vga_bg_test #(
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    // Handles the main PPU state updates on each pixel clock: horizontal and vertical
-    // counters, scanline and frame registers, and writes to CHR ROM/RAM, palette RAM,
-    // nametable RAM, and OAM. Array contents are set up in the initial block above;
-    // reset clears only the timing counters.
-    always_ff @(posedge i_pix_clk) begin
-        if (!i_rst_n) begin
-            r_h          <= 10'd0;
-            r_v          <= 10'd0;
-            r_v_frame    <= 15'd0;
-            r_v_scanline <= 15'd0;
-            r_fine_x     <= 3'd0;
-            r_sprite0_hit_status <= 1'b0;
-        end else begin
-            if ((r_v == 10'(V_TOTAL - 3)) && (r_h == 10'd0))
-                r_sprite0_hit_status <= 1'b0;
-            else if (w_sprite0_hit_event)
-                r_sprite0_hit_status <= 1'b1;
-
+    // Writes to CHR RAM, palette RAM, nametable RAM, ExRAM and OAM, outside reset. These
+    // arrays also take their power-up contents from the initial block above, so they are
+    // written from a plain always block: always_ff may not share a variable with another
+    // process (IEEE 1800-2017 9.2.2.4; Questa vlog-7061, VER-061).
+    always @(posedge i_pix_clk) begin : MEMORY_WRITES
+        if (i_rst_n) begin
 `ifndef NES_SYNC_CHR
             if (i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
                 r_chr[w_chr_cpu_adr] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.
@@ -1462,6 +1450,25 @@ module nes_vga_bg_test #(
             if (i_oam_wr) begin                                                             // OAM write operation
                 r_oam[i_oam_adr] <= i_oam_dat;                                              // Write the data to the OAM based on the OAM address.
             end
+        end
+    end : MEMORY_WRITES
+
+    // Handles the main PPU state updates on each pixel clock: horizontal and vertical
+    // counters and the scanline and frame registers; reset clears only the timing
+    // counters.
+    always_ff @(posedge i_pix_clk) begin
+        if (!i_rst_n) begin
+            r_h          <= 10'd0;
+            r_v          <= 10'd0;
+            r_v_frame    <= 15'd0;
+            r_v_scanline <= 15'd0;
+            r_fine_x     <= 3'd0;
+            r_sprite0_hit_status <= 1'b0;
+        end else begin
+            if ((r_v == 10'(V_TOTAL - 3)) && (r_h == 10'd0))
+                r_sprite0_hit_status <= 1'b0;
+            else if (w_sprite0_hit_event)
+                r_sprite0_hit_status <= 1'b1;
 
             // Horizontal and vertical counters update logic.                               //----------------------
             if (r_h == (H_TOTAL - 1)) begin                                                 // If the horizontal counter reaches the end of the line,

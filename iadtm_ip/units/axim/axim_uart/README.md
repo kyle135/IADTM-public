@@ -97,5 +97,5 @@ shared `peripheral/uart` benches check the bare transmitter and receiver separat
 - The banked/DLAB 16550-style register map sketched in `inc/axim_uart_registers.vh` /
   `hvl/axim_uart.rdl` was never wired up and was deliberately not adopted — this unit
   instead mirrors the simpler flat register map used by the sibling `apb_uart` unit.
-- `hvl/c_model/uart.c` is a placeholder that stops any build linking it with `#error`; the
-  Verilator flow leaves it out.
+- The bench has no C model: the placeholder `hvl/c_model/uart.c`, which stopped any build
+  linking it with `#error` (Questa's `questa_all` among them), was removed on 2026-12-14.

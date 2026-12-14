@@ -29,7 +29,9 @@ module snes_dsp_ref_tb;
 
     always #5 clk = ~clk;
 
-    always_ff @(posedge clk) begin
+    // A plain always: the tasks below also write ram, which always_ff forbids
+    // (IEEE 1800-2017 9.2.2.4; Questa vlog-7061, VER-061).
+    always @(posedge clk) begin
         ram_q <= ram[ram_adr];
         if (busy && ram_wr) ram[ram_adr] <= ram_wdat;
     end

@@ -58,7 +58,18 @@ regression_units:
 .PHONY: regression_units
 verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
-questa_all: .questa.simulate.timestamp
+# questa_all runs questa_all in each unit below this category that has a Makefile,
+# then fails naming those that failed (VER-061): the category has no bench of its own.
+QUESTA_ALL_TARGETS := questa_units
+questa_units:
+	@failed=; \
+	for mk in */Makefile; do \
+		[ -f "$$mk" ] || continue; \
+		d=$$(dirname $$mk); \
+		$(MAKE) --no-print-directory -C $$d questa_all || failed="$$failed $$d"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "[questa] failed:$$failed" 1>&2; exit 1; fi
+.PHONY: questa_units
 
 # Synthesize
 .PHONY: clean verilator_all xilinx_all synthesize_design

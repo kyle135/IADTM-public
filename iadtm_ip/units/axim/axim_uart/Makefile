@@ -14,8 +14,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := axim
 UNIT_NAME := axim_uart
 TOP_NAME := axim_uart
-# axim_uart_tb uses neither UVM nor DPI, and hvl/c_model/uart.c is a placeholder
-# that stops the build with #error, so the Verilator build links neither.
+# axim_uart_tb uses neither UVM nor DPI.
 VERILATOR_USE_UVM    := 0
 VERILATOR_EXTRA_SRCS :=
 
