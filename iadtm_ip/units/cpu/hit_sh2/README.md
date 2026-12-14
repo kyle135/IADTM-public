@@ -12,11 +12,11 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, the cache and the DMAC are in; the fit checkpoint is next |
-| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 318 of 318 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace, 51 of them with the cache on; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S`, `divu.S`, `cache.S` and `dmac.S` are left out: on-chip access times, cache misses and DMA cycles are Saturn Gate 13's); `make sh2_yaul` runs a Yaul-built C program |
+| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, the cache and the DMAC are in; fit checkpoint 1: two cores take 21,591 LUTs on the XC7Z020 and meet 57.27 MHz with `i_ce` every other clock |
+| **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 318 of 318 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace, 51 of them with the cache on; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S`, `divu.S`, `cache.S` and `dmac.S` are left out: on-chip access times, cache misses and DMA cycles are Saturn Gate 13's); `make sh2_trace_ce`: the same 318 with idle clocks between `i_ce` pulses; `make sh2_yaul` runs a Yaul-built C program |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
 | **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
-| **Next** | Gate 2 step 5: fit checkpoint 1 and the clocking decision |
+| **Next** | A ZedBoard smoke test of one core at 57.27 MHz with `i_ce` every other clock (D7); the board decision (D1) after the fit; then Saturn Gate 3 |
 
 ## Files
 
@@ -58,7 +58,10 @@ design; in short:
   load-use split is inserted only for the manual's timing.
 - The multiplier computes in the MA that starts it and stays busy for the manual's mm
   states (more on the SH-1); a later multiplier MA waits for it.
-- `i_ce` paces the clock; a bus access moves on at `i_bus_ready`.
+- `i_ce` paces the clock; a bus access moves on at `i_bus_ready`. Every register moves
+  only on `i_ce` and every input is sampled only on `i_ce`, so `i_clk` may run faster
+  than the SH-2 with the core's paths given two clocks (`ss/syn/sh2_fit_mc.xdc`); the
+  system holds ready, read data and the vector until an `i_ce` clock takes them.
 
 **Fetch.** A bus fetch reads the whole longword and keeps it, so the second
 instruction of an aligned pair is fetched with no bus cycle (the manual's `if`). As on
@@ -200,7 +203,8 @@ Rm), so a trace from the RTL lines up with the reference's.
 
 ### Not yet
 
-- **Gate 2** ([plan](doc/HIT_SH2_GATE2.md)): fit checkpoint 1. Single address DMA.
+- Single address DMA. The caches in block RAM and a smaller DMAC (fit checkpoint 1's
+  savings). MAC's memory operand from a register, for timing margin.
 - **Gate 13:** on-chip module access times (the HM's peripheral bus cycles), the
   DIVU's 6-clock overflow end and its extra clock for a read right after a write, and
   the cache's timing: a miss's cycles, a purge's two, and the fetches the real chip

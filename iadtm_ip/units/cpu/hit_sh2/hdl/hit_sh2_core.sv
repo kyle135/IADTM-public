@@ -244,8 +244,10 @@ module hit_sh2_core
     logic         r_dmae;                   // a DMA address error is pending
     logic [3:0]   r_xsrc;                   // ... which (hit_sh2_intc's numbering)
     logic [3:0]   r_xlvl;
-    logic         r_nmip, r_nmiq;           // NMI pending, pin last clock
-    wire          w_nmi_edge = i_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi);
+    logic         r_nmip, r_nmiq;           // NMI pending, pin at the last i_ce
+    // The pin is sampled on i_ce only, so with a fabric clock faster than the SH-2's
+    // an edge is seen once, by the core and the DMAC alike.
+    wire          w_nmi_edge = i_ce && (i_nmie ? (!r_nmiq && i_nmi) : (r_nmiq && !i_nmi));
     assign        o_nmi_ev   = i_rst_n && w_nmi_edge;
     logic         r_sleep;                  // SLEEP executed
     logic [31:0]  r_spc;                    // the PC after it
@@ -1273,7 +1275,7 @@ module hit_sh2_core
     // Registers
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
-        r_nmiq   <= i_nmi;
+        if (i_ce) r_nmiq <= i_nmi;
         o_retire <= 1'b0;
         if (!i_rst_n) begin
             r_rst <= 2'd0; r_ph <= 1'b0; r_mrst <= !i_nmi;

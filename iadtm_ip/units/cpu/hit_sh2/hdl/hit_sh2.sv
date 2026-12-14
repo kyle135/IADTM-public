@@ -32,6 +32,12 @@
 //      A31-A29 (HM table 8.2); o_bus_burst marks the four longword reads of a line
 //      fill. A26-A0 only.
 //
+//      Clock: i_clk may run faster than the SH-2; i_ce marks the SH-2's clocks. Every
+//      register moves only on i_ce, except the synchronous reset and o_retire's
+//      one-clock pulse, and every input is sampled only on i_ce: the system holds
+//      ready, read data and the vector until an i_ce clock takes them, and a pin
+//      (NMI, FTI, DREQ) is seen as the chip sees it, once per SH-2 clock.
+//
 //      Interrupts: i_irl is the level on IRL3-IRL0 (0 = none). When the CPU takes an
 //      external interrupt with ICR.VECMD = 1 it raises o_iack with the level; the
 //      system answers with i_ivec_ready and the vector number on i_ivec.

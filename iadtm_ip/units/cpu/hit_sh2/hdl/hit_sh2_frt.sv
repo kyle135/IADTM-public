@@ -113,8 +113,8 @@ module hit_sh2_frt
             r_rd1 <= '0; r_frc <= '0; r_ocra <= 16'hFFFF; r_ocrb <= 16'hFFFF; r_icr <= '0;
             r_pre <= '0; r_fti <= 2'b11;
         end else begin
-            r_fti <= {r_fti[0], i_fti};
             if (i_ce) begin
+                r_fti <= {r_fti[0], i_fti};     // sampled per SH-2 clock: an edge is seen
                 r_pre <= r_pre + 7'd1;
                 if (w_tick) begin
                     r_frc <= w_next;

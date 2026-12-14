@@ -23,6 +23,9 @@ cache misses, Saturn Gate 13) says so with
     /* timing: skip <reason> */
 and --timing leaves it out, printing the reason.
 
+--ce-gap N runs the bench with 0 to N idle clocks after each clock enable, as a fabric
+clock faster than the SH-2's would (Saturn Gate 2 step 5); the traces must not change.
+
 --cache-seeds runs random programs that purge and enable the SH-2's cache first
 (Saturn Gate 2); they are trace-only, since misses are not in the timing model.
 """
@@ -104,7 +107,7 @@ def run_one(job, args):
     sim = args.sim_sh1 if sh1 else args.sim
     seed = int(re.sub(r"\D", "", name) or 1) + 1
     cmd = [sim, f"+IMAGE_HEX={hex_path}", f"+TRACE={rtl}", f"+SEED={seed}",
-           f"+WAIT_MAX={args.wait_max}", *extra]
+           f"+WAIT_MAX={args.wait_max}", f"+CE_GAP={args.ce_gap}", *extra]
     rtl_timing, ref_timing = f"{prefix}.rtl.timing", f"{prefix}.ref.timing"
     if args.timing:
         cmd += ["+ZERO_WAIT", f"+TIMING={rtl_timing}"]
@@ -195,8 +198,13 @@ def main():
     p.add_argument("--timing", action="store_true",
                    help="zero-wait memory; check each instruction's states against "
                         "sh2_timing.py's model of the manual's pipeline")
+    p.add_argument("--ce-gap", type=int, default=0,
+                   help="0 to N idle clocks after each i_ce (a faster fabric clock); "
+                        "the bench's memory and pins move only on i_ce")
     p.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     args = p.parse_args()
+    if args.timing and args.ce_gap:
+        p.error("--timing counts clocks, so it can't be used with --ce-gap")
     os.makedirs(args.build, exist_ok=True)
 
     jobs = []

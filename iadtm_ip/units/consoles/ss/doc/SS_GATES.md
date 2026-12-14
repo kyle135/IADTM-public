@@ -86,6 +86,7 @@ Proposed at scoping. **Confirmed** rows were decided by the user on 2026-12-11; 
 | D4 | Zynq ARM | Proposed: **PL only**, as on the TurboDuo | Keeps the build one bitstream plus the DDR load. Moving the CD firmware to the ARM is the first fallback if logic runs out |
 | D5 | Test content | **Confirmed:** the user has a Saturn BIOS and game discs and will supply the dumps (paths asked for when a gate needs them). No audio CD: Gate 10's CD-player check uses an audio-only image made from a game disc's CD-DA tracks. Never commit any of them | As for the PS1 and TurboDuo |
 | D6 | Out of scope | PAL timing, the MPEG/Video CD card, the Saturn modem, keyboard/mouse/analog pad, the Saturn link cable | Can be added later |
+| D7 | SH-2 clocking | **Confirmed (2026-12-13): one fabric clock, `i_ce` for the SH-2s**: the fabric at least twice the SH-2 clock (57.27 MHz at fit checkpoint 1), `i_ce_sys` marking the SH-2's clocks (every second fabric clock at 28.6364 MHz, a little less often at 26.8465), and `hit_sh2`'s paths constrained to two fabric clocks. The bus holds what it gives an SH-2 until an `i_ce` clock | A single-clock SH-2 makes only about 28.8 MHz (a cache hit feeds MAC in one clock), so its own clock domain would gain nothing and add crossings and a clock switch for CKCHG320/352. `make sh2_trace_ce` checks the cores with idle clocks between `i_ce` pulses ([Gate 2](#gate-2)) |
 
 ## 4. Memory plan (ZedBoard)
 
@@ -117,17 +118,18 @@ and the SNES 12,289.
 
 | Block | LUTs (estimate) |
 | --- | --- |
-| 2 × `hit_sh2` with caches and on-chip modules (one core without them measured 5,392, Gate 1) | 12,000-18,000 |
+| 2 × `hit_sh2` with caches and on-chip modules (**measured** at fit checkpoint 1; the estimate was 12,000-18,000) | 21,591 |
 | SCU + DSP | 4,000-6,000 |
 | VDP1 | 6,000-10,000 |
 | VDP2 | 10,000-18,000 |
 | SCSP + `mot_68000` | 8,000-12,000 |
 | CD block (soft CPU + sector/audio RTL) + SMPC | 4,000-6,000 |
 | DDR ports and caches, SD, video out, audio, USB, OLED | 4,000-6,000 |
-| **Total** | **48,000-76,000** |
+| **Total** | **57,600-79,600** |
 
 The XC7Z020 has 53,200 LUTs. **Whether it fits is the largest risk in the scope**, so
-it is measured early rather than discovered at Gate 11.
+it is measured early rather than discovered at Gate 11. After checkpoint 1 even the low
+end of the total is over it.
 
 <a id="fit-checkpoints"></a>
 
@@ -138,9 +140,12 @@ D1 again at each one:
 
 | Checkpoint | Contents | LUTs | Block RAM | Decision |
 | --- | --- | --- | --- | --- |
-| After Gate 2 | 2 × `hit_sh2` | — | — | — |
+| After Gate 2 (2026-12-13) | 2 × `hit_sh2`, out of context | 21,591 (40.6%) | 0 (caches in LUT RAM) | Open: the total estimate is now 57,600-79,600 LUTs. D1 to be decided again by the user; the savings below come first |
 | After Gate 6 | + SCU, VDP1, VDP2 basics | — | — | — |
 | After Gate 8 | + SCSP, full VDP2 | — | — | — |
+
+Savings found at checkpoint 1: the caches in block RAM (about 1,000 LUTs a core) and a
+smaller DMAC (1,564 LUTs a core now).
 
 Fallbacks, in order: move the CD-block firmware to the Zynq ARM (D4); share one SH-2
 datapath between master and slave at twice the clock; move to the QMTECH EP4CGX150; a
@@ -171,7 +176,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
 | [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-4 of 5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC, fit checkpoint 1; D7 (clocking) confirmed; D1 (the board, after the fit) awaits the user |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
@@ -311,6 +316,15 @@ Step 4 done (2026-12-13):
   `make sh2_timing` 264 of 264 (4 skipped).
   Eighteen planted RTL bugs are each caught.
 
+Step 5 done (2026-12-13):
+- **Fit checkpoint 1.** `make sh2_pair_fit`: the master and slave `hit_sh2` take
+  21,591 LUTs (40.6%), 6,514 flip-flops, 8 DSPs and no block RAM, and meet 57.27 MHz
+  with two fabric clocks a path. Recorded in [section 5](#fit-checkpoints).
+- **Clocking.** D7, confirmed: one fabric clock, `i_ce` for the SH-2s. A single-clock
+  core makes only about 28.8 MHz, since a cache hit feeds MAC in one clock.
+  `make sh2_trace_ce` runs the suite with idle clocks between `i_ce` pulses (318 of
+  318); it found and fixed two pins sampled off `i_ce` (NMI for the DMAC, FTI).
+
 - [x] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
       purge and address/data-array areas; `CCR`. (Step 3.)
 - [x] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
@@ -319,7 +333,8 @@ Step 4 done (2026-12-13):
       (steps 1, 2 and 4).
 - [x] Each checked against the SH7604 hardware manual with self-checking benches
       (`intc.S`, `divu.S`, `frt.S`, `wdt.S`, `bsc.S`, `stubs.S`, `cache.S`, `dmac.S`).
-- [ ] **Fit checkpoint 1** recorded.
+- [x] **Fit checkpoint 1** recorded ([section 5](#fit-checkpoints)): 21,591 LUTs for the
+      two `hit_sh2`.
 
 <a id="gate-3"></a>
 

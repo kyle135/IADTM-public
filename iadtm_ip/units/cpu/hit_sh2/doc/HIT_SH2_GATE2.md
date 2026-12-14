@@ -455,6 +455,56 @@ The plan:
 
 ### Step 5: fit checkpoint 1 and the clocking decision
 
+**Done (2026-12-13).** The clocking decision is `SS_GATES.md` D7, confirmed.
+
+- **The fit:** `make sh2_pair_fit` places and routes the master and the slave, each a
+  whole `hit_sh2` (`syn/ss_sh2_pair.sv`, separate ports so neither can be merged into
+  the other), out of context on the XC7Z020. Vivado 2024.2:
+
+  | | Two `hit_sh2` | One, synthesis only |
+  | --- | --- | --- |
+  | LUTs | 21,591 (40.6%) | 11,135 |
+  | of them LUT RAM | | 976 (the cache) |
+  | Flip-flops | 6,514 | 3,253 |
+  | DSP48E1 | 8 | 4 |
+  | Block RAM | 0 | 0 |
+  | Timing | WNS +0.21 ns at 57.27 MHz, two clocks a path | |
+
+  One core by module, after synthesis: the CPU core 7,471 LUTs, the DMAC 1,564, the
+  cache 1,425 (976 of them LUT RAM), the DIVU 449, the FRT 92, the INTC 76, the BSC 44,
+  the WDT 14, the stubs none (279 flip-flops).
+- **The longest path** is one clock of: the MA stage's address, the cache's tag
+  lookup and hit, the internal bus arbiter, the read data mux, MAC's operand, the
+  33 x 33 multiply and the 64-bit accumulate (34.7 ns, 46 levels). Gate 1's 53.0 MHz
+  never saw it: out of context the read data came from an input port, which isn't
+  timed. With the cache inside, a single-clock core would make about 28.8 MHz, only
+  just over the Saturn's 28.64.
+- **The clock** (D7): one fabric clock for the whole Saturn, at least
+  twice the SH-2's (57.27 MHz here), with `i_ce` marking the SH-2's clocks. Every
+  `hit_sh2` register moves only on `i_ce`, so its paths get two fabric clocks
+  (`syn/sh2_fit_mc.xdc`: a multicycle path of 2). The system must hold what it gives
+  `hit_sh2` (ready, read data, the vector) until an `i_ce` clock takes it.
+- **Checking it:** the bench's `+CE_GAP=<n>` puts 0 to n idle clocks after each
+  `i_ce`, with its memory and pins moving only on `i_ce`; `make sh2_trace_ce` runs the
+  whole suite so (`--ce-gap 3`), and the traces must not change. It found two bugs,
+  each invisible with `i_ce` always high, now fixed:
+  - The core saw an NMI edge on any clock, but the DMAC only on `i_ce`, so NMIF
+    could be missed (`dmac.S` check 2, one run in three). The core now samples the
+    pin on `i_ce`.
+  - The FRT's FTI synchronizer ran every clock, but its edge was used only on
+    `i_ce`, so an input capture could be missed (`frt.S`, every run). It now runs
+    on `i_ce`.
+- **Regression:** `make sh2_trace` and `make sh2_trace_ce` 318 of 318 each, `make
+  sh2_timing` 264 of 264 (4 skipped), `make sh2_yaul`.
+
+**Left for later:**
+- The 0.21 ns margin is thin. Taking MAC's memory operand from a register (it already
+  waits in the mm states) would cut the longest path; the timing model must agree.
+- Area: the caches in block RAM would save about 1,000 LUTs a core; the DMAC (1,564)
+  is larger than its job needs.
+
+The plan:
+
 - **The fit:** two `hit_sh2`, with caches and modules, out of context on the XC7Z020.
   It is recorded in `SS_GATES.md`'s fit budget as checkpoint 1.
 - **The clock:** decide how the cores are clocked in the system. The Gate 1 core alone

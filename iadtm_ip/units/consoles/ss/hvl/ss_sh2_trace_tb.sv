@@ -37,10 +37,15 @@
 //      ends, for sw/tools/sh2_timing.py to compare with its model of the manual's
 //      pipeline.
 //
+//      Clock enable: i_ce is high every clock unless +CE_GAP=<n> puts 0 to n idle
+//      clocks (random) after each enabled one, as a fabric clock faster than the SH-2's
+//      would. The memory and the pins then move only on enabled clocks, as the
+//      Saturn's bus will (Gate 2 step 5's clocking decision); not with +TIMING.
+//
 //      Plusargs: +IMAGE_HEX=<file> (required; one big-endian longword per line from
 //                address 0), +SEED=<n>, +WAIT_MAX=<n> (0 = no wait states: an access
-//                still takes two clocks), +ZERO_WAIT, +MAX_CYCLES=<n>, +TIMING=<file>,
-//                and the monitor's +TRACE=<file>
+//                still takes two clocks), +ZERO_WAIT, +CE_GAP=<n>, +MAX_CYCLES=<n>,
+//                +TIMING=<file>, and the monitor's +TRACE=<file>
 //  Date:        2026-12-13
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -73,14 +78,27 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     logic [1:0]  dreq;
     int          icount, retired;
     bit          zero_wait;
+    int          ce_gap, ce_wait;
+    logic        ce = 1'b1;
     string       timing_file;
     int          timing_fd;
 
     always #5 clk = ~clk;
 
+    // the clock enable: every clock, or after 0 to ce_gap idle clocks
+    always @(posedge clk) begin
+        if (ce_wait == 0) begin
+            ce      <= 1'b1;
+            ce_wait <= (ce_gap > 0) ? int'($urandom_range(0, ce_gap)) : 0;
+        end else begin
+            ce      <= 1'b0;
+            ce_wait <= ce_wait - 1;
+        end
+    end
+
     hit_sh2 #(.MASTER(1'b1), .SH1(SH1)) u_cpu (
         .i_clk        ( clk        ),
-        .i_ce         ( 1'b1       ),
+        .i_ce         ( ce         ),
         .i_rst_n      ( rst_n      ),
         .o_bus_req    ( bus_req    ),
         .o_bus_adr    ( bus_adr    ),
@@ -159,7 +177,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     assign ivec_ready = zero_wait ? iack : ivec_q;
     assign ivec       = 8'(irl_vec);
 
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         ready_q <= 1'b0;
         if (rst_n && bus_req && (zero_wait || !ready_q)) begin
             if (zero_wait || wait_cnt == 0) begin
@@ -182,7 +200,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     //-----------------------------------------------------------------------------------
     // Interrupt pins
     //-----------------------------------------------------------------------------------
-    always @(posedge clk) begin
+    always @(posedge clk) if (dbg_retire) retired <= retired + 1;
+    always @(posedge clk) if (ce) begin
         ivec_q <= 1'b0;
         if (rst_n && u_cpu.u_core.w_tri) icount <= icount + 1;
         if (irl_at >= 0 && (icount >= irl_at || u_cpu.u_core.w_sleeping)) begin
@@ -216,7 +235,6 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         if (iack && !ivec_q) ivec_q <= 1'b1;
         if (u_cpu.u_core.w_trx && u_cpu.u_core.r_xint && !u_cpu.u_core.r_xnmi && !u_cpu.u_core.r_xmod)
             irl <= 4'd0;
-        if (dbg_retire) retired <= retired + 1;
     end
 
     //-----------------------------------------------------------------------------------
@@ -230,7 +248,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
     always @(posedge clk) begin
         if (!rst_n) begin
             beat <= 2'd0;
-        end else if (bus_req && bus_ready) begin
+        end else if (ce && bus_req && bus_ready) begin
             if (bus_burst) begin
                 if (bus_we || bus_adr[26:4] != u_cpu.c_adr[26:4] ||
                     bus_adr[3:2] != 2'(u_cpu.c_adr[3:2] + 2'd1 + beat))
@@ -273,6 +291,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         if (!$value$plusargs("DREQ1_RISE_AT=%d", dreq_rise_at[1])) dreq_rise_at[1] = -1;
         dreq = 2'b11;
         zero_wait = $test$plusargs("ZERO_WAIT");
+        if (!$value$plusargs("CE_GAP=%d", ce_gap)) ce_gap = 0;
+        ce_wait = 0;
         timing_fd = 0;
         if ($value$plusargs("TIMING=%s", timing_file)) timing_fd = $fopen(timing_file, "w");
         void'($urandom(seed));
@@ -288,7 +308,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
             idle = (u_cpu.u_core.w_sleeping && irl_at < 0 && nmi_at < 0 && fti_fall_at < 0 &&
                     fti_rise_at < 0 && dreq_fall_at[0] < 0 && dreq_rise_at[0] < 0 &&
                     dreq_fall_at[1] < 0 && dreq_rise_at[1] < 0 && !u_cpu.dm_busy)
-                   ? idle + 1 : 0;
+                   ? idle + int'(ce) : 0;
             if (idle == 8) break;                   // asleep, nothing left to wake it
         end
         repeat (2) @(posedge clk);

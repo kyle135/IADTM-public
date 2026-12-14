@@ -20,9 +20,11 @@ Needs Verilator 5.052. From this directory:
 make sim            # top_lint, sh2_trace, then the three benches
 make top_lint       # Verilator -Wall over the whole design
 make sh2_trace      # Gates 1-2: hit_sh2 against sw/tools/sh2_ref.py (318 programs)
+make sh2_trace_ce   # Gate 2: the same with idle clocks between the SH-2's i_ce pulses
 make sh2_timing     # Gate 1: the same programs' cycle counts against the pipeline model
 make sh2_yaul       # Gate 1: a Yaul-built C program (needs libyaul: sw/yaul/README.md)
 make sh2_fit        # Gate 1: hit_sh2 alone in Vivado, out of context, on the XC7Z020
+make sh2_pair_fit   # Gate 2: master and slave hit_sh2, fit checkpoint 1
 make verilator_all  # ss_map_tb, ss_cbus_tb, ss_tb
 ```
 
@@ -33,9 +35,9 @@ for its directed programs; `SH_CROSS=` points elsewhere).
 
 | | |
 | --- | --- |
-| **Maturity** | Gate 1 done (2026-12-13): the SH-2 core executes the whole instruction set with the manual's cycle counts, and runs a Yaul-built program. Gate 2 in progress: the interrupt controller, division unit, FRT, WDT, BSC registers, stubs, cache and DMAC. Structure, address decode and C-bus arbiter from Gate 0; every other block a port list |
+| **Maturity** | Gate 1 done (2026-12-13): the SH-2 core executes the whole instruction set with the manual's cycle counts, and runs a Yaul-built program. Gate 2 in progress: the interrupt controller, division unit, FRT, WDT, BSC registers, stubs, cache and DMAC; fit checkpoint 1 (two SH-2s: 21,591 LUTs). Structure, address decode and C-bus arbiter from Gate 0; every other block a port list |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
-| **Missing** | The address map against the SCU manual (Gate 0); fit checkpoint 1 (Gate 2); everything from Gate 3 on |
+| **Missing** | The address map against the SCU manual (Gate 0); the board decision (D1) after fit checkpoint 1; everything from Gate 3 on |
 | **Boards** | ZedBoard planned; the QMTECH EP4CGX150 if the ZedBoard can't hold it |
 | **Open issues** | `FEAT-082` |
 

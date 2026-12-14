@@ -55,6 +55,7 @@ SH2_TRACE_SH1_SEEDS ?= 1-50
 SH2_TRACE_CACHE_SEEDS ?= 1-50
 SH2_TRACE_LENGTH    ?= 2000
 SH2_TRACE_WAIT_MAX  ?= 3
+SH2_TRACE_CE_GAP    ?= 3
 SH_CROSS            ?= /NAS/tools/sh-elf/bin/sh-elf-
 PYTHON              ?= python3
 
@@ -74,6 +75,17 @@ sh2_trace: sh2_trace_build
 	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
 	    --cache-seeds $(SH2_TRACE_CACHE_SEEDS) \
 	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX)
+
+# Gate 2 step 5: the same suite with 0 to SH2_TRACE_CE_GAP idle clocks after each i_ce,
+# as on a fabric clock faster than the SH-2's; the traces must not change.
+sh2_trace_ce: sh2_trace_build
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py \
+	    --sim $(SH2_TRACE_DIR)/V$(SH2_TRACE_TB) --sim-sh1 $(SH2_TRACE_SH1_DIR)/V$(SH2_TRACE_TB) \
+	    --build $(SH2_TRACE_DIR)/programs_ce --cross $(SH_CROSS) \
+	    --directed $(addprefix $(SS_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(SH2_TRACE_TESTS))) \
+	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
+	    --cache-seeds $(SH2_TRACE_CACHE_SEEDS) \
+	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX) --ce-gap $(SH2_TRACE_CE_GAP)
 
 # Gate 1 cycle counts: the same programs with memory that answers in the cycle it is
 # asked (a cache hit), each instruction's states checked against sw/tools/sh2_timing.py,
@@ -134,15 +146,33 @@ sh2_fit:
 	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
 	    $(SH2_FIT_DIR)/hit_sh2_utilization.rpt | head -8
 
-.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_timing sh2_yaul sh2_fit verilator_compile_for_simulation verilator_all questa_all clean
+# Gate 2 fit checkpoint 1 (doc/SS_GATES.md): the master and slave hit_sh2, each with its
+# cache and on-chip modules (syn/ss_sh2_pair.sv), out of context on the XC7Z020: the
+# same 57.27 MHz clock as sh2_fit, with i_ce every other clock (syn/sh2_fit_mc.xdc).
+SH2_PAIR_FIT_DIR := obj_sh2_pair_fit
+
+sh2_pair_fit:
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { echo "sh2_pair_fit: Vivado not found" >&2; exit 1; }
+	mkdir -p $(SH2_PAIR_FIT_DIR)
+	printf '%s\n' $(HIT_SH2_SOURCES) $(SS_DIRECTORY)/syn/ss_sh2_pair.sv > $(SH2_PAIR_FIT_DIR)/sources.f
+	: > $(SH2_PAIR_FIT_DIR)/includes.f
+	cd $(SH2_PAIR_FIT_DIR) && XILINX_IMPL_OOC=1 $(XILINX_SYNTH_VIVADO) -mode batch -nojournal \
+	    -notrace -log ss_sh2_pair.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_impl.tcl \
+	    -tclargs ss_sh2_pair $(SH2_FIT_PART) sources.f includes.f $(SS_DIRECTORY)/syn/sh2_fit_mc.xdc
+	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
+	    $(SH2_PAIR_FIT_DIR)/ss_sh2_pair_utilization.rpt | head -8
+
+.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
 	@echo "  sim                  - top_lint, sh2_trace, then verilator_all"
 	@echo "  sh2_trace            - Gate 1: hit_sh2 against sw/tools/sh2_ref.py (needs sh-elf GCC)"
+	@echo "  sh2_trace_ce         - Gate 2: sh2_trace with idle clocks between i_ce pulses"
 	@echo "  sh2_timing           - Gate 1: hit_sh2's cycle counts against sw/tools/sh2_timing.py"
 	@echo "  sh2_yaul             - Gate 1: a Yaul-built C program, trace and timing (needs libyaul)"
 	@echo "  sh2_fit              - Gate 1: hit_sh2 alone, Vivado out of context, XC7Z020"
+	@echo "  sh2_pair_fit         - Gate 2: master and slave hit_sh2, out of context, XC7Z020"
 	@echo "  top_lint             - Verilator -Wall lint of the whole ss design"
 	@echo "  verilator_all        - Compile and run the benches: $(SS_TOPS)"
 	@echo "  questa_all           - The same benches with Questa"
@@ -159,7 +189,7 @@ questa_all: .questa.simulate.timestamp
 clean:
 	-rm -f .*.timestamp
 	-rm -f *_verilator_lint.log *_verilator_compile.log *_verilator_sim.log ss_top_lint.log
-	-rm -rf obj_dir obj_dir_*
+	-rm -rf obj_dir obj_dir_* $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR)
 	-rm -f *.vcd
 	-rm -rf consoles_ss_work
 	-rm -f modelsim.ini transcript consoles_*_vsim.log
