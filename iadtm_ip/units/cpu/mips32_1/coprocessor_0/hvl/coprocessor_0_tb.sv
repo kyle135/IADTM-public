@@ -79,6 +79,8 @@ module coprocessor_0_tb
         .exc_bad_vaddr_we(1'b0                 ),   // [I][1]
         .exc_bad_vaddr  ( 32'd0                ),   // [I][D]
         .exc_tlb_refill ( 1'b0                 ),   // [I][1]
+        .exc_nmi        ( 1'b0                 ),   // [I][1]
+        .exc_soft_reset ( 1'b0                 ),   // [I][1]
         .eret_req       ( 1'b0                 ),   // [I][1]
         .exception_vector(                     ),   // [O][D]
         .exception_taken(                      ),   // [O][1]

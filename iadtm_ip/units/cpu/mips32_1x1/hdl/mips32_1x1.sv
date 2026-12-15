@@ -84,6 +84,8 @@ module mips32_1x1 #(
         .d_HWDATA   ( d_HWDATA    ),
         .d_HRDATA   ( d_HRDATA    ),
         .d_HREADY   ( d_HREADY    ),
+        .nmi        ( 1'b0        ), // NMI: none (FEAT-051 step 4)
+        .soft_reset ( 1'b0        ), // Soft reset: none (FEAT-051 step 4)
         .perf_ext   ( 4'h0        ), // Performance-counter events 4-7: none (FEAT-026)
         .hw_irq     ( 6'b0        ),
         .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)

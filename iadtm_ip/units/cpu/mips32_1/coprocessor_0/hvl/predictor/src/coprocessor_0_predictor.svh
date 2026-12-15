@@ -17,6 +17,7 @@
 //     - 4KEc TLB register write masks (FEAT-051 step 3): Index[iw-1:0] (P read-only),
 //       EntryLo0/1 [25:0], Context PTEBase[31:23], PageMask [28:13], Wired [iw-1:0],
 //       EntryHi VPN2[31:13] and ASID[7:0] (iw = clog2(N), 4 for 16 entries).
+//     - Status.SR and Status.NMI can be cleared but not set by MTC0 (FEAT-051 step 4).
 //     - IntCtl (FEAT-051 step 4): only VS[9:5] is writable; IPTI and IPPCI read 7.
 //       Config2 = 0x8000_0000 and Config3 = 0x0000_0020 (VInt) are constants.
 //     - EBase[CPUNum] tied to the DUT's CORE_ID parameter — MTC0 writes to
@@ -222,6 +223,11 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             end else if ((t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYLO0)
                          || (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYLO1)) begin
                 shadow_regs[t.cp0_addr] = t.cp0_wdata & 32'h03FF_FFFF;
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_STATUS) begin
+                // SR [20] and NMI [19] are clear-only (FEAT-051 step 4)
+                m = t.cp0_wdata;
+                m[20:19] = shadow_regs[t.cp0_addr][20:19] & t.cp0_wdata[20:19];
+                shadow_regs[t.cp0_addr] = m;
             end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_INTCTL) begin
                 shadow_regs[t.cp0_addr] = t.cp0_wdata & coprocessor_0_hdl_pkg::CP0_INTCTL_WMASK;
             end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PAGEMASK) begin

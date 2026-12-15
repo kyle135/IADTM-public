@@ -32,6 +32,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             5'd5:       return wd & 32'h1FFF_E000;
             5'd6:       return wd & 32'h0000_000F;
             5'd10:      return wd & 32'hFFFF_E0FF;
+            // Status: SR [20] and NMI [19] can be cleared, not set (FEAT-051 step 4)
+            5'd12:      return {wd[31:21], old[20:19] & wd[20:19], wd[18:0]};
             default:    return wd;
         endcase
         return (wd & m) | (old & ~m);

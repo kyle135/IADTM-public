@@ -73,6 +73,8 @@ package coprocessor_0_hdl_pkg;
 	localparam int CP0_STATUS_KSU_MSB     = 4;
 	localparam int CP0_STATUS_IM_LSB      = 8;    // Interrupt mask [15:8]
 	localparam int CP0_STATUS_IM_MSB      = 15;
+	localparam int CP0_STATUS_NMI_BIT     = 19;   // Entry through the reset vector was an NMI (FEAT-051 step 4)
+	localparam int CP0_STATUS_SR_BIT      = 20;   // Entry through the reset vector was a soft reset (FEAT-051 step 4)
 	localparam int CP0_STATUS_TS_BIT      = 21;   // TLB shutdown: a Machine Check was taken (FEAT-051 step 3)
 	localparam int CP0_STATUS_BEV_BIT     = 22;   // Bootstrap exception vectors
 	localparam int CP0_STATUS_FR_BIT      = 26;   // FPU register mode: 1 = 64-bit FPRs
@@ -122,6 +124,8 @@ package coprocessor_0_hdl_pkg;
 	// The reset vector 0xBFC0_0000 is owned by program_counter, not CP0.
 	//-------------------------------------------------------------------------
 	localparam logic [31:0] CP0_BEV_VECTOR_BASE   = 32'hBFC0_0200;
+	// Reset, soft reset and NMI share the reset vector (FEAT-051 step 4)
+	localparam logic [31:0] CP0_RESET_VECTOR      = 32'hBFC0_0000;
 	localparam logic [11:0] CP0_OFFSET_TLBREFILL  = 12'h000;
 	localparam logic [11:0] CP0_OFFSET_GENERAL    = 12'h180;
 	localparam logic [11:0] CP0_OFFSET_INTERRUPT  = 12'h200;

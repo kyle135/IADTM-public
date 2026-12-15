@@ -32,7 +32,7 @@ Current RTL (`hdl/coprocessor_0.sv`) is a **MIPS32r2-addressed sparse register f
 - Always-ready response (`cp0_ready = 1`) and always-usable indicator (`cp0_usable = 1`).
 - Privilege outputs for the core's decode and MMUs (BUG-055): `o_user_mode` (Status.KSU = user with EXL and ERL clear; supervisor mode is not implemented, so KSU = 01 is kernel) and `o_status_cu` (Status.CU2, CU1, CU0; CU2 since the CP2 port, parameter `COP2` sets Config1.C2). `mips32_1` raises Coprocessor Unusable from them, and input `exc_ce` writes Cause.CE on every exception entry (the coprocessor for a Coprocessor Unusable, 0 otherwise).
 
-- Exception entry (`exception_req`, highest priority, overriding a same-cycle MTC0): Cause.ExcCode, Cause.CE, BadVAddr when `exc_bad_vaddr_we`, Status.EXL ← 1; EPC and Cause.BD only when EXL was clear. `exception_vector` is the refill (0x000, a TLB miss with EXL clear), interrupt (0x200 with Cause.IV) or general (0x180) offset from `0xBFC0_0200` (BEV) or EBase. With Cause.IV = 1, BEV = 0 and IntCtl.VS ≠ 0 the interrupt offset is 0x200 + VN × VS × 32 (vectored interrupts, FEAT-051 step 4): VN is the highest line in `IP & IM`, IP7 = 7 down to IP0 = 0. VS = 0 or BEV = 1 keep the single 0x200 vector.
+- Exception entry (`exception_req`, highest priority, overriding a same-cycle MTC0): Cause.ExcCode, Cause.CE, BadVAddr when `exc_bad_vaddr_we`, Status.EXL ← 1; EPC and Cause.BD only when EXL was clear. `exception_vector` is the refill (0x000, a TLB miss with EXL clear), interrupt (0x200 with Cause.IV) or general (0x180) offset from `0xBFC0_0200` (BEV) or EBase. With Cause.IV = 1, BEV = 0 and IntCtl.VS ≠ 0 the interrupt offset is 0x200 + VN × VS × 32 (vectored interrupts, FEAT-051 step 4): VN is the highest line in `IP & IM`, IP7 = 7 down to IP0 = 0. VS = 0 or BEV = 1 keep the single 0x200 vector. An exception with `exc_nmi` or `exc_soft_reset` set is an NMI or a soft reset instead (FEAT-051 step 4): `exception_vector` is `0xBFC0_0000`, ErrorEPC ← `exc_epc`, Status BEV ← 1, TS ← 0, ERL ← 1 and NMI or SR ← 1; EPC, Cause and EXL are untouched, and a soft reset also returns Config.K0 to 3 and clears PerfCtl0/1.IE. Status.SR and Status.NMI can be cleared by MTC0 but not set.
 - `ERET` (`eret_req`): clears ERL and returns to ErrorEPC while ERL is set, otherwise clears EXL and returns to EPC.
 - Interrupts: `interrupt_pending` = IE and not EXL or ERL and an unmasked Cause.IP bit; IP[7:2] are `hw_irq` live, with the timer (Count == Compare sets Cause.TI, an MTC0 to Compare clears it) and the counter overflow (Cause.PCI) merged into IP7.
 - Status.FR is writable only with `FPU = 1` (`o_status_fr` selects CP1's FPR mode).
@@ -183,7 +183,8 @@ This keeps correctness and verification tractable.
 5. Delay-slot exception sets `Cause.BD` correctly.
 6. Masked interrupts do not trigger when `Status.IE=0` or corresponding `IM` bit is 0.
 7. Timer compare interrupt behavior for `Count/Compare` is stable and clearable.
-8. Vectored interrupts: each legal VS (1, 2, 4, 8, 0x10) and each vector number 0 to 7, the highest pending and enabled line winning, VS ignored with BEV = 1 or IV = 0 (`make verilator_interrupt_all`, 50 checks).
+8. Vectored interrupts: each legal VS (1, 2, 4, 8, 0x10) and each vector number 0 to 7, the highest pending and enabled line winning, VS ignored with BEV = 1 or IV = 0.
+9. NMI and soft reset: the reset vector, ErrorEPC, Status BEV/TS/SR/NMI/ERL, EPC, Cause and EXL untouched, ERET to ErrorEPC, SR and NMI clear-only, a soft reset restoring Config.K0 and clearing PerfCtl IE (`make verilator_interrupt_all`, 65 checks).
 
 ---
 
@@ -209,7 +210,7 @@ This keeps correctness and verification tractable.
 4. **Step 4** *(done)*: `Count/Compare` timer interrupt — Count increments every cycle; Count == Compare raises IP7.
 5. **Step 5** *(done)*: directed and random exception sequences (`mips32_1_sequence_exception`, `mips32_1_exception_tb`, `mips32_1_assert_tb`) and the UVM predictor's exception check (`VER-038`).
 
-What comes next is the 4KEc map ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.2): the 4KEc's CP0 registers and formats, then the R3000A CP0 for the R3000A mode. The TLB registers are done (step 3, 2026-12-11); Vectored interrupts are done (IntCtl.VS, Config2, Config3.VInt; step 4, 2026-12-14); NMI, the shadow sets (SRSCtl, SRSMap) and the EIC option finish step 4, and HWREna, LLAddr, Watch and the rest of Config3 are step 5. The R3000A mode's CP0 is a separate module, `hdl/coprocessor_0_r3000a.sv` (step 6, 2026-12-08); with `TLB_ENABLE = 1` (2026-12-12) it adds the R3000's Index, Random, EntryLo, Context and EntryHi, TLBR/TLBP and SR.TS. See the core README §6.7.
+What comes next is the 4KEc map ([`../doc/MIPS32_1_4KEC_R3000A_MAP.md`](../doc/MIPS32_1_4KEC_R3000A_MAP.md) §2.2): the 4KEc's CP0 registers and formats, then the R3000A CP0 for the R3000A mode. The TLB registers are done (step 3, 2026-12-11); Vectored interrupts and NMI/soft reset are done (step 4, 2026-12-14); the shadow sets (SRSCtl, SRSMap) and the EIC option finish step 4, and HWREna, LLAddr, Watch and the rest of Config3 are step 5. The R3000A mode's CP0 is a separate module, `hdl/coprocessor_0_r3000a.sv` (step 6, 2026-12-08); with `TLB_ENABLE = 1` (2026-12-12) it adds the R3000's Index, Random, EntryLo, Context and EntryHi, TLBR/TLBP and SR.TS. See the core README §6.7.
 
 ---
 

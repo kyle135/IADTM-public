@@ -70,6 +70,9 @@
 //                                           = 7 (read-only), VS[9:5] writable; Config1.M = 1,
 //                                           Config2 = 0x8000_0000, Config3.VInt = 1. With IV, BEV = 0
 //                                           and VS != 0 an interrupt vectors to 0x200 + VN*VS*32.
+//                                           NMI and soft reset (exc_nmi, exc_soft_reset): vector
+//                                           0xBFC0_0000, ErrorEPC, Status BEV/TS/SR/NMI/ERL; SR and
+//                                           NMI are clear-only from software.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -127,6 +130,8 @@ module coprocessor_0
     input  wire          exc_bad_vaddr_we,       // [I][1] Capture exc_bad_vaddr into BadVAddr
     input  wire  [D-1:0] exc_bad_vaddr,          // [I][D] Faulting virtual address
     input  wire          exc_tlb_refill,         // [I][1] TLB miss → use refill (0x000) offset
+    input  wire          exc_nmi,                // [I][1] The exception is an NMI (FEAT-051 step 4)
+    input  wire          exc_soft_reset,         // [I][1] The exception is a soft reset (FEAT-051 step 4)
     input  wire          eret_req,               // [I][1] ERET instruction commits this cycle
     output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
     output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
@@ -274,6 +279,19 @@ module coprocessor_0
                                             input logic [D-1:0] m);
         return (wd & m) | (old & ~m);
     endfunction
+    // Status (FEAT-051 step 4): software can clear SR and NMI but not set them; FR is
+    // writable only with an FPU (FIR.F64 = 1), without one it reads 0.
+    function automatic logic [D-1:0] status_wmerge(input logic [D-1:0] old, input logic [D-1:0] wd);
+        logic [D-1:0] v;
+        v = wd;
+        v[CP0_STATUS_FR_BIT]  = FPU & wd[CP0_STATUS_FR_BIT];
+        v[CP0_STATUS_SR_BIT]  = old[CP0_STATUS_SR_BIT]  & wd[CP0_STATUS_SR_BIT];
+        v[CP0_STATUS_NMI_BIT] = old[CP0_STATUS_NMI_BIT] & wd[CP0_STATUS_NMI_BIT];
+        return v;
+    endfunction
+    // NMI and soft reset (MIPS32 PRA Vol III 6.2.2-6.2.3) come through exception_req with
+    // exc_nmi or exc_soft_reset set: they write ErrorEPC and Status, not EPC, Cause or EXL
+    wire w_exc_reset_kind = exc_nmi || exc_soft_reset;
     wire w_mtc0_commit = cp0_en && cp0_we && !exception_req && !eret_req;
     wire w_mtc0_wired  = w_mtc0_commit && (cp0_addr == `CP0(6, 0));
     wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
@@ -362,7 +380,26 @@ module coprocessor_0
             // EPC and Cause.BD are not updated if Status.EXL was already set (nested
             // exception while EXL=1 retains the original EPC/BD).
             //---------------------------------------------------------------------------
-            if (exception_req) begin
+            //---------------------------------------------------------------------------
+            // NMI / soft reset (FEAT-051 step 4): ErrorEPC ← restart PC (the branch when in
+            // a delay slot); Status BEV ← 1, TS ← 0, SR ← soft reset, NMI ← NMI, ERL ← 1.
+            // A soft reset also returns Config.K0 to its reset value and clears the
+            // counters' IE (Config1-3 are constants here).
+            //---------------------------------------------------------------------------
+            if (exception_req && w_exc_reset_kind) begin
+                r_cp0.r_errorepc <= exc_epc;
+                r_cp0.r_status[CP0_STATUS_BEV_BIT] <= 1'b1;
+                r_cp0.r_status[CP0_STATUS_TS_BIT]  <= 1'b0;
+                r_cp0.r_status[CP0_STATUS_SR_BIT]  <= exc_soft_reset;
+                r_cp0.r_status[CP0_STATUS_NMI_BIT] <= !exc_soft_reset;
+                r_cp0.r_status[CP0_STATUS_ERL_BIT] <= 1'b1;
+                if (exc_soft_reset) begin
+                    r_cp0.r_config_k0  <= CP0_CONFIG_K0_RESET;
+                    r_cp0.r_perfctl0[4] <= 1'b0;
+                    r_cp0.r_perfctl1[4] <= 1'b0;
+                end
+            end
+            else if (exception_req) begin
                 if (!r_cp0.r_status[CP0_STATUS_EXL_BIT]) begin
                     r_cp0.r_epc                  <= exc_epc;
                     r_cp0.r_cause[CP0_CAUSE_BD_BIT] <= exc_bd;
@@ -414,10 +451,7 @@ module coprocessor_0
                     `CP0(10, 0): r_cp0.r_entryhi  <= cp0_wdata & ENTRYHI_WMASK;
                     `CP0(11, 0): r_cp0.r_compare  <= cp0_wdata;
                     // FR is writable only with an FPU (FIR.F64 = 1); without one it reads 0
-                    `CP0(12, 0): begin
-                        r_cp0.r_status <= cp0_wdata;
-                        r_cp0.r_status[CP0_STATUS_FR_BIT] <= FPU & cp0_wdata[CP0_STATUS_FR_BIT];
-                    end
+                    `CP0(12, 0): r_cp0.r_status   <= status_wmerge(r_cp0.r_status, cp0_wdata);
                     `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata & CP0_INTCTL_WMASK;
                     // IP[7:2] are hardware-driven (hw_irq); only IP[1:0] and other fields are SW-writable
                     `CP0(13, 0): begin
@@ -522,8 +556,9 @@ module coprocessor_0
         if (cp0_en && cp0_we && (cp0_addr == cp0_read_addr)) begin
             case (cp0_addr)
                 `CP0(8,  0),
-                `CP0(9,  0), `CP0(11, 0), `CP0(12, 0),
+                `CP0(9,  0), `CP0(11, 0),
                 `CP0(14, 0), `CP0(30, 0): cp0_rdata_next = cp0_wdata;
+                `CP0(12, 0): cp0_rdata_next = status_wmerge(r_cp0.r_status, cp0_wdata);
                 `CP0(12, 1): cp0_rdata_next = CP0_INTCTL_RO | (cp0_wdata & CP0_INTCTL_WMASK);
                 `CP0(0,  0): cp0_rdata_next = wmerge(r_cp0.r_index, cp0_wdata, INDEX_WMASK);
                 `CP0(2,  0), `CP0(3,  0): cp0_rdata_next = cp0_wdata & ENTRYLO_WMASK;
@@ -629,7 +664,9 @@ module coprocessor_0
             // part of the vector base.  We zero [11:0] before adding the offset.
             w_exc_base = {2'b10, w_ebase_sw, 12'h000};
 
-        if (exception_req)
+        if (exception_req && w_exc_reset_kind)
+            exception_vector = CP0_RESET_VECTOR;
+        else if (exception_req)
             exception_vector = w_exc_base + {{(D-16){1'b0}}, w_exc_offset};
         else if (eret_req)
             exception_vector = r_cp0.r_status[CP0_STATUS_ERL_BIT] ? r_cp0.r_errorepc
@@ -677,25 +714,39 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     property p_exception_sets_exl;
         @(posedge i_clk) disable iff (!i_rst_n)
-        exception_req |=> r_cp0.r_status[CP0_STATUS_EXL_BIT];
+        (exception_req && !w_exc_reset_kind) |=> r_cp0.r_status[CP0_STATUS_EXL_BIT];
     endproperty
     a_exception_sets_exl: assert property (p_exception_sets_exl)
         else $error("coprocessor_0: exception_req did not set Status.EXL");
 
     property p_exception_latches_exc_code;
         @(posedge i_clk) disable iff (!i_rst_n)
-        exception_req |=> (r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] == $past(exc_code));
+        (exception_req && !w_exc_reset_kind)
+            |=> (r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] == $past(exc_code));
     endproperty
     a_exception_latches_exc_code: assert property (p_exception_latches_exc_code)
         else $error("coprocessor_0: Cause.ExcCode mismatch after exception_req");
 
     property p_exception_latches_epc_when_exl_clear;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (exception_req && !$past(r_cp0.r_status[CP0_STATUS_EXL_BIT]))
+        (exception_req && !w_exc_reset_kind && !$past(r_cp0.r_status[CP0_STATUS_EXL_BIT]))
             |=> (r_cp0.r_epc == $past(exc_epc));
     endproperty
     a_exception_latches_epc_when_exl_clear: assert property (p_exception_latches_epc_when_exl_clear)
         else $error("coprocessor_0: EPC not updated on first-level exception");
+
+    // NMI / soft reset: ErrorEPC, ERL and the reset vector (FEAT-051 step 4)
+    property p_reset_kind_entry;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        (exception_req && w_exc_reset_kind)
+            |-> (exception_vector == CP0_RESET_VECTOR)
+            ##1 (r_cp0.r_errorepc == $past(exc_epc)) && r_cp0.r_status[CP0_STATUS_ERL_BIT]
+                && r_cp0.r_status[CP0_STATUS_BEV_BIT]
+                && (r_cp0.r_status[CP0_STATUS_SR_BIT] == $past(exc_soft_reset))
+                && (r_cp0.r_status[CP0_STATUS_NMI_BIT] == !$past(exc_soft_reset));
+    endproperty
+    a_reset_kind_entry: assert property (p_reset_kind_entry)
+        else $error("coprocessor_0: NMI / soft reset entry wrong (vector, ErrorEPC or Status)");
 
     property p_exception_latches_badvaddr_when_enabled;
         @(posedge i_clk) disable iff (!i_rst_n)

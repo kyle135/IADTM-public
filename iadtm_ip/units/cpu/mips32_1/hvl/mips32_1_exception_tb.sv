@@ -93,6 +93,15 @@
 //                EBase + 0x240; that handler clears IP1 and ERETs, HW0 then rises and
 //                enters VN 2 at EBase + 0x280. The single interrupt vector (0x200) and
 //                the general vector (0x180) do not run.
+//   NMI_SRST   : NMI and soft reset (FEAT-051 step 4). The boot code at 0xBFC0_0000 sorts
+//                its entries by Status.NMI and Status.SR. A normal boot sets Config.K0 = 2
+//                and PerfCtl0.IE, clears Status (IE = 0) and counts in a loop. NMI rises
+//                and stays high: one NMI is taken anyway (Status = BEV | NMI | ERL,
+//                ErrorEPC in the loop), the handler clears NMI and ERETs to ErrorEPC, and
+//                the loop runs on. A soft reset then enters with Status = BEV | SR | ERL,
+//                Config.K0 back to 3 and PerfCtl0.IE clear. No other vector runs.
+//   NMI_WAIT   : WAIT with interrupts disabled sleeps until NMI rises; the NMI is taken at
+//                the instruction after WAIT (ErrorEPC), and ERET resumes there.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -165,6 +174,21 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     wire  irq = (irq_armed && (macc_in_ex || div_seen))
               || ((TEST == 32) && (u_dut.u_registers.gpr[16] == 32'h241));   // VEC_INT
 
+    // NMI_SRST / NMI_WAIT (FEAT-051 step 4): levels that rise once and stay high, so each
+    // gives one edge. NMI_SRST raises NMI when the loop count s0 reaches 8 and the soft
+    // reset once the NMI handler has run (s5 = 1) and s0 reaches 20; NMI_WAIT raises NMI
+    // after 20 cycles asleep.
+    logic nmi = 1'b0, soft_reset = 1'b0;
+    int   sleep_cycles = 0;
+    always @(posedge clk) if (rst_n) begin
+        if (u_dut.o_sleep) sleep_cycles <= sleep_cycles + 1;
+        if (((TEST == 33) && (u_dut.u_registers.gpr[16] >= 32'd8))
+            || ((TEST == 34) && (sleep_cycles >= 20)))
+            nmi <= 1'b1;
+        if ((TEST == 33) && (u_dut.u_registers.gpr[21] == 32'd1) && (u_dut.u_registers.gpr[16] >= 32'd20))
+            soft_reset <= 1'b1;
+    end
+
     // Cycles a divide held EX.
     int div_hold_cycles = 0;
     int fp_hold_cycles  = 0;
@@ -186,7 +210,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .perf_ext(4'h0), .hw_irq({5'b0, irq}),
+        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .nmi(nmi), .soft_reset(soft_reset),
+        .perf_ext(4'h0), .hw_irq({5'b0, irq}),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .i_iline_hit(1'b0), .i_iline_data('0));
 
@@ -716,6 +741,53 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[162] = 32'h400C_7000;      // mfc0  t4, EPC
                 rom[163] = 32'h1000_FFFF;      // b .
             end
+            33, 34: begin
+                // Boot: sort the entry by Status.NMI and Status.SR
+                rom[0]  = 32'h4008_6000;       // mfc0  t0, Status
+                rom[1]  = 32'h3C09_0008;       // lui   t1, 0x0008       (NMI)
+                rom[2]  = 32'h0109_5024;       // and   t2, t0, t1
+                rom[3]  = 32'h1540_0024;       // bne   t2, zero, nmi    (word 40)
+                rom[5]  = 32'h3C09_0010;       // lui   t1, 0x0010       (SR)
+                rom[6]  = 32'h0109_5024;       // and   t2, t0, t1
+                rom[7]  = 32'h1540_0034;       // bne   t2, zero, srst   (word 60)
+                if (TEST == 33) begin
+                    rom[9]  = 32'h26F7_0001;   // addiu s7, s7, 1        (boots)
+                    rom[10] = 32'h2408_0002;   // addiu t0, zero, 2
+                    rom[11] = 32'h4088_8000;   // mtc0  t0, Config       (K0 = 2)
+                    rom[12] = 32'h2408_0010;   // addiu t0, zero, 0x10
+                    rom[13] = 32'h4088_C800;   // mtc0  t0, PerfCtl0     (IE)
+                    rom[14] = 32'h4080_6000;   // mtc0  zero, Status     (IE = ERL = BEV = 0)
+                    rom[15] = 32'h2610_0001;   // loop: addiu s0, s0, 1
+                    rom[16] = 32'h1000_FFFE;   // b     loop
+                end else begin
+                    rom[9]  = 32'h4080_6000;   // mtc0  zero, Status     (IE = 0)
+                    rom[11] = 32'h4200_0020;   // wait
+                    rom[12] = 32'h2410_0077;   // addiu s0, zero, 0x77
+                    rom[13] = 32'h1000_FFFF;   // b .
+                end
+                // NMI handler
+                rom[40] = 32'h4011_6000;       // mfc0  s1, Status
+                rom[41] = 32'h4012_F000;       // mfc0  s2, ErrorEPC
+                rom[42] = 32'h4013_6800;       // mfc0  s3, Cause
+                rom[43] = 32'h26B5_0001;       // addiu s5, s5, 1        (NMIs)
+                rom[44] = 32'h2408_0004;       // addiu t0, zero, 4
+                rom[45] = 32'h4088_6000;       // mtc0  t0, Status       (ERL only: NMI cleared)
+                rom[47] = 32'h4200_0018;       // eret                   (to ErrorEPC)
+                // Soft reset handler
+                rom[60] = 32'h4014_6000;       // mfc0  s4, Status
+                rom[61] = 32'h4016_F000;       // mfc0  s6, ErrorEPC
+                rom[62] = 32'h400B_8000;       // mfc0  t3, Config
+                rom[63] = 32'h400C_C800;       // mfc0  t4, PerfCtl0
+                rom[64] = 32'h240D_005A;       // addiu t5, zero, 0x5A
+                rom[65] = 32'h1000_FFFF;       // b .
+                // Other vectors: must not run (0x180 and 0x200 from EBase or kseg0, 0x380 with BEV)
+                rom[96]  = 32'h240E_0180;      // addiu t6, zero, 0x180
+                rom[97]  = 32'h1000_FFFF;      // b .
+                rom[128] = 32'h240E_0200;      // addiu t6, zero, 0x200
+                rom[129] = 32'h1000_FFFF;      // b .
+                rom[224] = 32'h240E_0380;      // addiu t6, zero, 0x380
+                rom[225] = 32'h1000_FFFF;      // b .
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -991,6 +1063,32 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(18) == 32'h0,         $sformatf("vec int: 0x180 and 0x200 vectors did not run (s2 = %08h)", gpr(18)));
                 check(exc_count == 2,           $sformatf("vec int: two exceptions taken (%0d)", exc_count));
             end
+            33: begin
+                check(gpr(21) == 32'd1,         $sformatf("nmi: one NMI for a line held high (%0d)", gpr(21)));
+                check(gpr(17) == 32'h0048_0004, $sformatf("nmi: Status = BEV | NMI | ERL with IE = 0 (%08h)", gpr(17)));
+                check(gpr(18) == 32'hBFC0_003C || gpr(18) == 32'hBFC0_0040,
+                                                $sformatf("nmi: ErrorEPC in the loop (%08h)", gpr(18)));
+                check(gpr(19)[6:2] == 5'd0 && !gpr(19)[31], $sformatf("nmi: Cause untouched (%08h)", gpr(19)));
+                check(gpr(16) >= 32'd20,        $sformatf("nmi: ERET resumed the loop (s0 = %0d)", gpr(16)));
+                check(gpr(13) == 32'h5A,        $sformatf("soft reset: handler ran (t5 = %08h)", gpr(13)));
+                check(gpr(20) == 32'h0050_0004, $sformatf("soft reset: Status = BEV | SR | ERL (%08h)", gpr(20)));
+                check(gpr(22) == 32'hBFC0_003C || gpr(22) == 32'hBFC0_0040,
+                                                $sformatf("soft reset: ErrorEPC in the loop (%08h)", gpr(22)));
+                check(gpr(11)[2:0] == 3'd3,     $sformatf("soft reset: Config.K0 back to 3 (Config %08h)", gpr(11)));
+                check(gpr(12)[4] == 1'b0,       $sformatf("soft reset: PerfCtl0.IE cleared (%08h)", gpr(12)));
+                check(gpr(23) == 32'd1,         $sformatf("boot path ran once (%0d)", gpr(23)));
+                check(gpr(14) == 32'h0,         $sformatf("no other vector ran (t6 = %08h)", gpr(14)));
+                check(exc_count == 2,           $sformatf("nmi + soft reset: two entries (%0d)", exc_count));
+            end
+            34: begin
+                check(sleep_cycles >= 20,       $sformatf("nmi wait: WAIT slept with IE = 0 (%0d cycles)", sleep_cycles));
+                check(gpr(21) == 32'd1,         $sformatf("nmi wait: NMI taken (%0d)", gpr(21)));
+                check(gpr(18) == 32'hBFC0_0030, $sformatf("nmi wait: ErrorEPC = the instruction after WAIT (%08h)", gpr(18)));
+                check(gpr(17) == 32'h0048_0004, $sformatf("nmi wait: Status = BEV | NMI | ERL (%08h)", gpr(17)));
+                check(gpr(16) == 32'h77,        $sformatf("nmi wait: ERET resumed after WAIT (s0 = %08h)", gpr(16)));
+                check(gpr(14) == 32'h0,         $sformatf("nmi wait: no other vector ran (t6 = %08h)", gpr(14)));
+                check(exc_count == 1,           $sformatf("nmi wait: one entry (%0d)", exc_count));
+            end
             29: begin
                 check(exc_count == 0,           $sformatf("no FPU: no exception (%0d)", exc_count));
                 check(gpr(18) == 32'h2040_0000, $sformatf("no FPU: Status.FR stays 0 (%08h)", gpr(18)));
@@ -1018,7 +1116,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 33;
+    localparam int N = 35;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1056,6 +1154,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(30)) u_env_fpu_cmp_nan (done[30], pass[30], fail[30]);
     mips32_1_exception_env #(.TEST(31)) u_env_fpu_sign_nan (done[31], pass[31], fail[31]);
     mips32_1_exception_env #(.TEST(32)) u_env_vec_int      (done[32], pass[32], fail[32]);
+    mips32_1_exception_env #(.TEST(33)) u_env_nmi_srst     (done[33], pass[33], fail[33]);
+    mips32_1_exception_env #(.TEST(34)) u_env_nmi_wait     (done[34], pass[34], fail[34]);
 
     initial begin
         wait (&done);

@@ -219,6 +219,8 @@ module mips32_1x2
                 .d_HWDATA ( w_cd_HWDATA[ci*D +: D]   ),  // [  D]
                 .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
                 .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
+                .nmi      ( 1'b0                     ), // [  1]  NMI: none (FEAT-051 step 4)
+                .soft_reset( 1'b0                    ), // [  1]  Soft reset: none (FEAT-051 step 4)
                 .perf_ext ( 4'h0                     ), // [  4]  Performance-counter events 4-7: none (FEAT-026)
                 .hw_irq   ( hw_irq                   ), // [  6]  HW interrupt lines
                 .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)

@@ -170,7 +170,7 @@ module mips32_1_os_smoke_tb;
         .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA),
         .d_HREADY(d_HREADY),
-        .perf_ext(4'h0), .hw_irq(hw_irq),
+        .nmi(1'b0), .soft_reset(1'b0), .perf_ext(4'h0), .hw_irq(hw_irq),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .i_iline_hit(1'b0),
         .i_iline_data('0)

@@ -238,6 +238,8 @@ module mips32_1
     //---------------------------------//------------------------------------------------
     input  wire [  5:0] hw_irq,        // HW interrupt lines HW5..HW0 → CP0.Cause.IP[7:2]
     input  wire [  3:0] perf_ext,      // Performance-counter events 4-7 from outside the core (tie 0 if none; FEAT-026)
+    input  wire         nmi,           // Non-maskable interrupt: a rising edge requests one (the 4KEc's SI_NMI; FEAT-051 step 4). Tie 0 if unused; ignored in the R3000A mode
+    input  wire         soft_reset,    // Soft reset: a rising edge requests one (FEAT-051 step 4). Tie 0 if unused; ignored in the R3000A mode
     //---------------------------------//------------------------------------------------
     // Cache Maintenance               // Descriptions
     //---------------------------------//------------------------------------------------
@@ -1835,6 +1837,8 @@ module mips32_1
     //     ERET re-executes the branch and the delay slot together).
     //   • BadVAddr is captured for address-error exceptions only.
     logic        exc_int;
+    logic        exc_nmi;               // NMI taken (FEAT-051 step 4)
+    logic        exc_srst;              // soft reset taken (FEAT-051 step 4)
     logic        exc_tlbl;
     logic        exc_tlbs;
     logic        exc_mod;
@@ -1856,8 +1860,30 @@ module mips32_1
     // that is none of these.
     // WAIT takes no interrupt itself: it leaves EX once one is pending, and the interrupt is
     // taken at the next instruction (EPC = the instruction after WAIT, MIPS32 Vol. II).
-    assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
-                      && !ex_div && !ex_fp_en && cp1_ready && !ex_wait;
+    wire   ex_async_ok = ex_valid && !ex_mem_read && !ex_mem_write
+                         && !ex_div && !ex_fp_en && cp1_ready && !ex_wait;
+    assign exc_int  = cp0_interrupt_pending && ex_async_ok;
+    // NMI and soft reset (FEAT-051 step 4, MIPS32 PRA Vol III 6.2.2-6.2.3). A rising edge
+    // of `nmi` or `soft_reset` leaves a request pending; it is taken where an interrupt
+    // would be, whatever Status.IE, EXL, ERL and IM say, and ends WAIT. A soft reset
+    // outranks an NMI and drops it. CP0 vectors both to 0xBFC0_0000 with ErrorEPC = the
+    // restart PC. The R3000A has neither: the mode ignores both inputs. A line high as
+    // reset ends is not an edge.
+    reg    r_nmi_q, r_srst_q, r_nmi_pend, r_srst_pend;
+    assign exc_srst = !R3000A && r_srst_pend && ex_async_ok;
+    assign exc_nmi  = !R3000A && r_nmi_pend && !r_srst_pend && ex_async_ok;
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            r_nmi_q     <= 1'b1;
+            r_srst_q    <= 1'b1;
+            r_nmi_pend  <= 1'b0;
+            r_srst_pend <= 1'b0;
+        end else begin
+            r_nmi_q     <= nmi;
+            r_srst_q    <= soft_reset;
+            r_srst_pend <= (r_srst_pend && !exc_srst) || (soft_reset && !r_srst_q);
+            r_nmi_pend  <= (r_nmi_pend && !exc_nmi && !exc_srst) || (nmi && !r_nmi_q);
+        end
     // DCIC status: an interrupt is taken before the instruction, which sets nothing then
     // (it runs again after RFE); the data compare needs a load or store, which takes no
     // interrupt.
@@ -1901,7 +1927,7 @@ module mips32_1
     // another entry already matches. The write does not happen (tlb_we_commit).
     assign exc_mcheck = ex_valid && tlb_we && tlb_wdup;
 
-    assign exception_req    = exc_int | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
+    assign exception_req    = exc_int | exc_nmi | exc_srst | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
                             | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu
                             | exc_mcheck | ex_dbg_trap;
     // A COP0 breakpoint: an execution match is below only the interrupt (and a faulting
@@ -1968,7 +1994,8 @@ module mips32_1
                          && (ex_cop2_mf || ex_cop2_mt || ex_cop2_cmd || ex_cop2_lwc2 || ex_cop2_swc2);
     // WAIT (Release 2) holds EX until an enabled interrupt is pending (Status.IE set, EXL
     // and ERL clear, and the line unmasked by IM). A masked interrupt does not end it.
-    assign wait_hold     = ex_wait && !cp0_interrupt_pending;
+    assign wait_hold     = ex_wait && !cp0_interrupt_pending
+                           && !(!R3000A && (r_nmi_pend || r_srst_pend));   // NMI and soft reset end WAIT too
     assign o_sleep       = wait_hold;
     assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold | wait_hold;
 
@@ -2486,6 +2513,8 @@ module mips32_1
             .exc_bad_vaddr_we    ( exc_bad_vaddr_we    ), // [I][1]  BadVAddr capture enable
             .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D]  Faulting virtual address
             .exc_tlb_refill      ( exc_tlb_refill      ), // [I][1]  Use 0x000 (refill) offset
+            .exc_nmi             ( exc_nmi             ), // [I][1]  NMI: reset vector, ErrorEPC, Status.NMI
+            .exc_soft_reset      ( exc_srst            ), // [I][1]  Soft reset: reset vector, ErrorEPC, Status.SR
             .eret_req            ( eret_req            ), // [I][1]  ERET commit pulse
             .exception_vector    ( exception_vector    ), // [O][D]  Target PC for exception/ERET
             .exception_taken     ( exception_taken     ), // [O][1]  PC redirect pulse
@@ -2781,7 +2810,8 @@ module mips32_1
     // An instruction retires as it leaves EX, or when it raises an exception there; one
     // that an interrupt kills in EX does not (it runs again after the handler). Nothing
     // drives an output from these, so synthesis removes them.
-    wire         trace_retire    = ex_valid && ((!ex_hold && !exception_req) || (exception_req && !exc_int));
+    wire         trace_retire    = ex_valid && ((!ex_hold && !exception_req)
+                                                    || (exception_req && !exc_int && !exc_nmi && !exc_srst));
     wire [A-1:0] trace_pc        = ex_pc;
     wire [D-1:0] trace_instr     = ex_instruction;
     wire         trace_exception = exception_req;

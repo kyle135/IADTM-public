@@ -18,6 +18,8 @@ module coprocessor_0_interrupt_tb;
     bit [1:0] exception_req = '0;
     bit [1:0] eret_req = '0;
     bit tlb_refill = 1'b0;
+    bit [1:0] exc_nmi = '0;
+    bit [1:0] exc_srst = '0;
     bit pipe_cp0_en = 1'b0;
     bit pipe_cp0_we = 1'b0;
     bit [7:0] pipe_cp0_addr = '0;
@@ -73,6 +75,8 @@ module coprocessor_0_interrupt_tb;
             .exc_bad_vaddr_we(1'b0),
             .exc_bad_vaddr('0),
             .exc_tlb_refill(tlb_refill),
+            .exc_nmi(exc_nmi[core]),
+            .exc_soft_reset(exc_srst[core]),
             .eret_req(eret_req[core]),
             .exception_vector(exception_vector[core]),
             .exception_taken(exception_taken[core]),
@@ -122,6 +126,8 @@ module coprocessor_0_interrupt_tb;
         .exc_bad_vaddr_we(1'b0),
         .exc_bad_vaddr(32'b0),
         .exc_tlb_refill(1'b0),
+        .exc_nmi(1'b0),
+        .exc_soft_reset(1'b0),
         .eret_req(1'b0),
         .exception_vector(),
         .exception_taken(),
@@ -484,6 +490,79 @@ module coprocessor_0_interrupt_tb;
         hw_irq = 6'b000000;
         write_cp0(0, {5'd13, 3'd0}, 32'd0);
         write_cp0(0, {5'd12, 3'd1}, 32'd0);
+
+        // FEAT-051 step 4: NMI and soft reset (MIPS32 PRA Vol III 6.2.2, 6.2.3). Both go to
+        // 0xBFC0_0000 with ErrorEPC = the restart PC and Status BEV = 1, TS = 0, ERL = 1;
+        // NMI sets Status.NMI, a soft reset Status.SR. Neither touches EPC, Cause or EXL.
+        write_cp0(0, {5'd14, 3'd0}, 32'h1234_5670);              // EPC
+        write_cp0(0, {5'd13, 3'd0}, 32'h8000_0300);              // Cause: BD, IP1, IP0
+        write_status(0, 32'h0020_FF01);                          // TS, IM, IE; EXL = BEV = ERL = 0
+        begin
+            logic [31:0] cause_before;
+            cause_before = gen_cp0[0].u_dut.r_cp0.r_cause;
+            @(negedge clk);
+            exception_req = 2'b01;
+            exc_nmi = 2'b01;
+            #1ns;
+            check("NMI vectors to 0xBFC0_0000", exception_taken[0] && exception_vector[0] == 32'hBFC0_0000);
+            @(posedge clk);
+            @(negedge clk);
+            exception_req = 2'b00;
+            exc_nmi = 2'b00;
+            #1ns;
+            check("NMI: Status NMI=1, SR=0, BEV=1, ERL=1, TS=0; EXL stays 0, IE and IM kept",
+                  gen_cp0[0].u_dut.r_cp0.r_status == 32'h0048_FF05);
+            check("NMI: ErrorEPC = the restart PC", gen_cp0[0].u_dut.r_cp0.r_errorepc == 32'h8000_1000);
+            check("NMI: EPC and Cause (BD, ExcCode) unchanged",
+                  gen_cp0[0].u_dut.r_cp0.r_epc == 32'h1234_5670
+                  && gen_cp0[0].u_dut.r_cp0.r_cause == cause_before);
+        end
+        @(negedge clk);
+        eret_req = 2'b01;
+        #1ns;
+        check("ERET after NMI returns to ErrorEPC", exception_vector[0] == 32'h8000_1000);
+        @(posedge clk);
+        @(negedge clk);
+        eret_req = 2'b00;
+        #1ns;
+        check("ERET after NMI clears ERL only",
+              gen_cp0[0].u_dut.r_cp0.r_status == 32'h0048_FF01);
+        write_status(0, 32'h0018_0000);                          // try to set SR, keep NMI
+        #1ns;
+        check("MTC0 Status cannot set SR; NMI written 1 stays 1",
+              gen_cp0[0].u_dut.r_cp0.r_status[20:19] == 2'b01);
+        write_status(0, 32'h0000_0000);
+        #1ns;
+        check("MTC0 Status 0 clears NMI", gen_cp0[0].u_dut.r_cp0.r_status[20:19] == 2'b00);
+        write_status(0, 32'h0008_0000);
+        #1ns;
+        check("MTC0 Status cannot set NMI", gen_cp0[0].u_dut.r_cp0.r_status[20:19] == 2'b00);
+
+        write_cp0(0, {5'd16, 3'd0}, 32'd2);                      // Config.K0 = 2 (uncached)
+        write_cp0(0, {5'd25, 3'd0}, 32'h0000_001F);              // PerfCtl0: IE, U, S, K, EXL
+        write_cp0(0, {5'd25, 3'd2}, 32'h0000_0050);              // PerfCtl1: event 2, IE
+        write_status(0, 32'h0000_0001);
+        @(negedge clk);
+        exception_req = 2'b01;
+        exc_srst = 2'b01;
+        #1ns;
+        check("soft reset vectors to 0xBFC0_0000", exception_taken[0] && exception_vector[0] == 32'hBFC0_0000);
+        @(posedge clk);
+        @(negedge clk);
+        exception_req = 2'b00;
+        exc_srst = 2'b00;
+        #1ns;
+        check("soft reset: Status SR=1, NMI=0, BEV=1, ERL=1",
+              gen_cp0[0].u_dut.r_cp0.r_status == 32'h0050_0005);
+        check("soft reset: ErrorEPC = the restart PC", gen_cp0[0].u_dut.r_cp0.r_errorepc == 32'h8000_1000);
+        check("soft reset: Config.K0 back to 3", gen_cp0[0].u_dut.r_cp0.r_config_k0 == 3'd3);
+        check("soft reset: PerfCtl0/1 IE cleared, other fields kept",
+              gen_cp0[0].u_dut.r_cp0.r_perfctl0 == 11'h00F && gen_cp0[0].u_dut.r_cp0.r_perfctl1 == 11'h040);
+        write_cp0(0, {5'd25, 3'd0}, 32'd0);
+        write_cp0(0, {5'd25, 3'd2}, 32'd0);
+        write_status(0, 32'h0000_0000);
+        #1ns;
+        check("MTC0 Status 0 clears SR", gen_cp0[0].u_dut.r_cp0.r_status[20:19] == 2'b00);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0)
