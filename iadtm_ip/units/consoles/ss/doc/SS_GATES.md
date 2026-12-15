@@ -80,7 +80,7 @@ Proposed at scoping. **Confirmed** rows were decided by the user on 2026-12-11; 
 
 | # | Decision | Choice | Why |
 | --- | --- | --- | --- |
-| D1 | Target board | **Confirmed: ZedBoard first**, with fit checkpoints; the QMTECH EP4CGX150 if the checkpoints say it won't fit | All the reused board pieces (DDR, SD, codec, USB pad, OLED) are on the ZedBoard. The fit is uncertain ([section 5](#5-fit-budget-estimate)) |
+| D1 | Target board | **Confirmed: ZedBoard first**, with fit checkpoints; the QMTECH EP4CGX150 if the checkpoints say it won't fit. **Confirmed again after fit checkpoint 1 (2026-12-14): the ZedBoard**, with the savings and fallbacks of [section 5](#fit-checkpoints) | All the reused board pieces (DDR, SD, codec, USB pad, OLED) are on the ZedBoard. The fit is uncertain ([section 5](#5-fit-budget-estimate)) |
 | D2 | CD block | **Confirmed: our own CD-block firmware**, written from the documented host command set, on a small soft CPU (`mips32_1`), with sector movement and CD audio in RTL | Low-level needs the SH-1 firmware ROM (copyrighted, not in hand) and an SH-1 core. ISO 9660 and buffer management are easier as firmware than as state machines. `hit_sh2` with an SH-1 mode would keep the low-level route open |
 | D3 | SMPC | Proposed: **high-level**: the command set (MSHON, SSHON/SSHOFF, SNDON/SNDOFF, CDON/CDOFF, SYSRES, CKCHG320/352, INTBACK, SETTIME, SETSMEM, NMIREQ, RESENAB/RESDISA) in RTL | Its MCU firmware is a mask ROM. Every emulator does it this way |
 | D4 | Zynq ARM | Proposed: **PL only**, as on the TurboDuo | Keeps the build one bitstream plus the DDR load. Moving the CD firmware to the ARM is the first fallback if logic runs out |
@@ -140,7 +140,7 @@ D1 again at each one:
 
 | Checkpoint | Contents | LUTs | Block RAM | Decision |
 | --- | --- | --- | --- | --- |
-| After Gate 2 (2026-12-13) | 2 × `hit_sh2`, out of context | 21,591 (40.6%) | 0 (caches in LUT RAM) | Open: the total estimate is now 57,600-79,600 LUTs. D1 to be decided again by the user; the savings below come first |
+| After Gate 2 (2026-12-13) | 2 × `hit_sh2`, out of context | 21,591 (40.6%) | 0 (caches in LUT RAM) | ZedBoard (the user, 2026-12-14), though the total estimate is now 57,600-79,600 LUTs: the savings below come first, then the fallbacks |
 | After Gate 6 | + SCU, VDP1, VDP2 basics | — | — | — |
 | After Gate 8 | + SCSP, full VDP2 | — | — | — |
 
@@ -176,8 +176,8 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
 | [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC, fit checkpoint 1; D7 (clocking) confirmed and run on the ZedBoard (smoke test, 2026-12-14); D1 (the board, after the fit) awaits the user |
-| [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | Done (2026-12-14): INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC (`hit_sh2/doc/HIT_SH2_GATE2.md`); fit checkpoint 1; D7 (clocking) confirmed and run on the ZedBoard; D1 confirmed: the ZedBoard |
+| [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | In progress: the plan is [`SS_GATE3.md`](SS_GATE3.md), five steps |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
 | [6](#gate-6) | VDP1 and the sprite layer: the BIOS logo | XL | Not started |
@@ -359,12 +359,12 @@ Board smoke test (2026-12-14):
 ## Gate 3: Two CPUs on the bus; the BIOS starts
 
 Goal: master and slave share the C-bus, the memories answer, the SMPC starts the slave,
-and the BIOS runs.
+and the BIOS runs. The plan, in five steps, is [`SS_GATE3.md`](SS_GATE3.md).
 
 - [ ] C-bus arbitration between master, slave and the SCU's DMA.
 - [ ] WRAM-H, WRAM-L, BIOS and backup RAM in a modelled DDR, through the cached path
       used on the board; HP-port miss latency measured.
-- [ ] MINIT/SINIT raise the other CPU's FRT input capture.
+- [x] MINIT/SINIT raise the other CPU's FRT input capture (step 1: `make ss_dual`).
 - [ ] SMPC commands except INTBACK's peripheral data; CKCHG changes the clock enables.
 - [ ] CD block answers status as "no disc" (enough for the BIOS).
 - [ ] With the user's BIOS: the master reaches its first VDP2 register writes, and the

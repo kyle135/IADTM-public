@@ -12,11 +12,11 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 
 | | |
 | --- | --- |
-| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 in progress ([plan](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, the cache and the DMAC are in; fit checkpoint 1: two cores take 21,591 LUTs on the XC7Z020 and meet 57.27 MHz with `i_ce` every other clock. On the ZedBoard (2026-12-14) one core at 57.23 MHz, `i_ce` every other clock, passes eight of the directed programs from block RAM (`make sh2_board_bit` in `consoles/ss`) |
+| **Maturity** | Saturn Gate 1 done (2026-12-13): the whole instruction set, delayed branches, exceptions, IRL and NMI interrupts; the five-stage pipeline with the manual's cycle counts. Gate 2 done (2026-12-14, [note](doc/HIT_SH2_GATE2.md)): the interrupt controller, division unit, free-running and watchdog timers, the bus controller's registers, SBYCR with UBC and SCI stubs, the cache and the DMAC are in; fit checkpoint 1: two cores take 21,591 LUTs on the XC7Z020 and meet 57.27 MHz with `i_ce` every other clock. On the ZedBoard (2026-12-14) one core at 57.23 MHz, `i_ce` every other clock, passes eight of the directed programs from block RAM (`make sh2_board_bit` in `consoles/ss`) |
 | **Verified** | `make sh2_trace` in [`consoles/ss`](../../consoles/ss/README.md): 318 of 318 programs match the reference interpreter `ss/sw/tools/sh2_ref.py`, trace for trace, 51 of them with the cache on; `make sh2_timing`: 264 of 264 take exactly the states of the pipeline model `ss/sw/tools/sh2_timing.py` (`intc.S`, `divu.S`, `cache.S` and `dmac.S` are left out: on-chip access times, cache misses and DMA cycles are Saturn Gate 13's); `make sh2_trace_ce`: the same 318 with idle clocks between `i_ce` pulses; `make sh2_yaul` runs a Yaul-built C program |
 | **Used by** | [Sega Saturn](../../consoles/ss/README.md) (`FEAT-082`): the master boots on the `ss` top |
 | **Resources** | Out of context on the ZedBoard's XC7Z020 (`make sh2_fit` in `consoles/ss`, Vivado 2024.2): 5,392 LUTs (10%), 1,396 flip-flops, 4 DSPs, no block RAM; Fmax 53.0 MHz. The worst path is MAC's second operand read, multiply and accumulate in one clock (see [the pipeline note](doc/HIT_SH2_PIPELINE.md), step 5) |
-| **Next** | The board decision (D1), which fit checkpoint 1 reopened; then Saturn Gate 3 |
+| **Next** | Saturn Gate 3 ([plan](../../consoles/ss/doc/SS_GATE3.md)): master and slave on the C-bus, the BIOS starts |
 
 ## Files
 

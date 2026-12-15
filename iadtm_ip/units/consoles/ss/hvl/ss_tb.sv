@@ -7,8 +7,8 @@
 //  Named checks:
 //    master_boot  after 20,000 clocks: exactly one C-bus memory write (WRAM-H,
 //                 offset 0, all byte enables, 0x12345678); the master's last retired
-//                 PC is the branch loop (0x26); the slave is still in reset (no
-//                 retired PC)
+//                 PC is in the branch loop (the BRA at 0x26 or its delay slot at
+//                 0x28); the slave is still in reset (no retired PC)
 //    top_idle     every clock: no cartridge, VDP1, sound, CD or sector request, no
 //                 sound sample, no pixel, the C-bus with the master (owner 1)
 //  Failures accumulate; a nonzero count ends with $fatal.
@@ -111,7 +111,7 @@ module ss_tb;
         $display("check top_idle: %0d clocks", clocks);
         $display("check master_boot: %0d write(s), master pc %08x, slave pc %08x",
                  writes, m_pc, s_pc);
-        if (writes != 1 || m_pc != 32'h26 || s_pc != 32'h0) begin
+        if (writes != 1 || (m_pc != 32'h26 && m_pc != 32'h28) || s_pc != 32'h0) begin
             errors++;
             $display("FAIL master_boot");
         end

@@ -12,8 +12,12 @@
 //      one memory port, as do the cartridge (A-bus CS0/CS1/dummy), the VDP1's VRAM and
 //      framebuffers, sound RAM and the CD sector buffer, so a board can put them in DDR.
 //      The SMPC sits on the C-bus; ss_scu carries every A-bus and B-bus cycle to the
-//      CD block, the cartridge, the SCSP, VDP1 and VDP2. MINIT and SINIT writes pulse
-//      the other CPU's FRT input capture.
+//      CD block, the cartridge, the SCSP, VDP1 and VDP2. A MINIT or SINIT write pulls
+//      the other CPU's FTI pin (FRT input capture) low for one SH-2 clock: the pin idles
+//      high, and the FRT's reset edge is the falling one.
+//
+//      The C-bus masters run on i_ce_sys; ss_cbus holds a device's answer until an
+//      i_ce_sys clock takes it, so the devices may answer on any fabric clock.
 //
 //      Every port uses the req/ready handshake described in ss_cbus. Clock enables come
 //      from the board: the system clock (26.8465 or 28.6364 MHz, o_clk352 tells which),
@@ -22,7 +26,7 @@
 //
 //      Resets: i_rst_n resets everything; the slave SH-2 and the 68000 also wait for the
 //      SMPC (SSHON, SNDON).
-//  Date:        2026-12-13
+//  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss
@@ -136,7 +140,7 @@ module ss
     logic [3:0]  w_m_be   [3];
     logic [31:0] w_m_wdat [3];
     logic [31:0] w_m_rdat;
-    logic [1:0]  w_m_burst_unused;
+    logic [2:1]  w_m_burst;                 // line fills (the DMA has none)
 
     // C-bus device side
     logic        w_c_req, w_c_we, w_c_ready;
@@ -196,7 +200,7 @@ module ss
         .o_bus_we     ( w_m_we[1]     ),
         .o_bus_be     ( w_m_be[1]     ),
         .o_bus_wdat   ( w_m_wdat[1]   ),
-        .o_bus_burst  ( w_m_burst_unused[0] ),
+        .o_bus_burst  ( w_m_burst[1]  ),
         .i_bus_ready  ( w_m_ready[1]  ),
         .i_bus_rdat   ( w_m_rdat      ),
         .i_irl        ( w_irl         ),
@@ -204,7 +208,7 @@ module ss
         .o_iack_lvl   ( w_iack_lvl    ),
         .i_ivec_ready ( w_ivec_ready  ),
         .i_ivec       ( w_ivec        ),
-        .i_nmi        ( w_nmi         ),
+        .i_nmi        ( !w_nmi        ),    // the pin idles high: low at reset is a manual reset (HM 4.2)
         .i_fti        ( w_fti_m       ),
         .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
         .o_pc         ( o_m_pc        ),
@@ -220,7 +224,7 @@ module ss
         .o_bus_we     ( w_m_we[2]     ),
         .o_bus_be     ( w_m_be[2]     ),
         .o_bus_wdat   ( w_m_wdat[2]   ),
-        .o_bus_burst  ( w_m_burst_unused[1] ),
+        .o_bus_burst  ( w_m_burst[2]  ),
         .i_bus_ready  ( w_m_ready[2]  ),
         .i_bus_rdat   ( w_m_rdat      ),
         .i_irl        ( 4'd0          ),
@@ -240,12 +244,15 @@ module ss
     //-----------------------------------------------------------------------------------
     ss_cbus u_cbus
     (   .i_clk     ( i_clk     ),
+        .i_ce      ( i_ce_sys  ),
         .i_rst_n   ( i_rst_n   ),
         .i_m_req   ( w_m_req   ),
         .i_m_adr   ( w_m_adr   ),
         .i_m_we    ( w_m_we    ),
         .i_m_be    ( w_m_be    ),
         .i_m_wdat  ( w_m_wdat  ),
+        .i_m_burst ( {w_m_burst, 1'b0} ),
+        .i_m_off   ( {!w_slave_on || w_sys_reset, w_sys_reset, 1'b0} ),
         .o_m_ready ( w_m_ready ),
         .o_m_rdat  ( w_m_rdat  ),
         .o_req     ( w_c_req   ),
@@ -276,9 +283,21 @@ module ss
     assign o_cmem_be   = w_c_be;
     assign o_cmem_wdat = w_c_wdat;
 
-    // MINIT/SINIT: a write pulses the other side's FRT input capture pin.
-    assign w_fti_m = w_c_req && w_c_we && (w_rgn == SS_RGN_MINIT);
-    assign w_fti_s = w_c_req && w_c_we && (w_rgn == SS_RGN_SINIT);
+    // MINIT/SINIT: a write pulls the other side's FTI low until the next i_ce_sys
+    // clock has sampled it (the write's ready comes at once, so it lasts one clock).
+    logic r_fti_m_low, r_fti_s_low;
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_fti_m_low <= 1'b0; r_fti_s_low <= 1'b0;
+        end else begin
+            if (w_c_req && w_c_we && (w_rgn == SS_RGN_MINIT)) r_fti_m_low <= 1'b1;
+            else if (i_ce_sys)                                r_fti_m_low <= 1'b0;
+            if (w_c_req && w_c_we && (w_rgn == SS_RGN_SINIT)) r_fti_s_low <= 1'b1;
+            else if (i_ce_sys)                                r_fti_s_low <= 1'b0;
+        end
+    end
+    assign w_fti_m = !r_fti_m_low;
+    assign w_fti_s = !r_fti_s_low;
 
     always_comb begin
         if (sel_cmem) begin
@@ -515,7 +534,7 @@ module ss
         .o_vs         ( o_vs         ),
         .o_de         ( o_de         ));
 
-    wire unused = &{1'b0, w_m_burst_unused, w_hres352, w_ofs[24:20], w_b_ofs[24:19],
+    wire unused = &{1'b0, w_hres352, w_ofs[24:20], w_b_ofs[24:19],
                     w_a_ofs[24:20]};
 endmodule
 `default_nettype wire

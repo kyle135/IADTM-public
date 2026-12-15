@@ -162,6 +162,25 @@ sh2_pair_fit:
 	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
 	    $(SH2_PAIR_FIT_DIR)/ss_sh2_pair_utilization.rpt | head -8
 
+# Gate 3 step 1 (doc/SS_GATE3.md): the master and slave on the C-bus, on the whole top
+# (hvl/ss_dual_tb.sv running sw/cpu/dual.S from the BIOS slot). Four runs: the cache off
+# and on, each with i_ce_sys every other clock and memory answering at once, and with
+# random i_ce_sys gaps (CE_GAP 3) and memory latency (LAT 7).
+SS_DUAL_DIR := obj_ss_dual
+
+ss_dual:
+	mkdir -p $(SS_DUAL_DIR)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py dual --out $(SS_DUAL_DIR)/dual.hex \
+	    --build $(SS_DUAL_DIR)/programs --cross $(SH_CROSS)
+	$(VERILATOR) --binary --sv --timing --top-module ss_dual_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_DUAL_DIR)/sim -o Vss_dual_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_dual_tb.sv
+	cd $(SS_DUAL_DIR) && for c in 0 1; do \
+	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c || exit 1; \
+	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c +CE_GAP=3 +LAT=7 +verilator+seed+$$((7 + c)) || exit 1; \
+	done
+
 # Gate 2 board smoke test: one hit_sh2 on the ZedBoard (syn/ss_sh2_zedboard.sv), 57.23
 # MHz with i_ce every other clock, running eight directed programs from block RAM; the
 # LEDs show the results. sh2_board_rom assembles the programs into the ROM image;
@@ -203,7 +222,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
@@ -214,6 +233,7 @@ help:
 	@echo "  sh2_yaul             - Gate 1: a Yaul-built C program, trace and timing (needs libyaul)"
 	@echo "  sh2_fit              - Gate 1: hit_sh2 alone, Vivado out of context, XC7Z020"
 	@echo "  sh2_pair_fit         - Gate 2: master and slave hit_sh2, out of context, XC7Z020"
+	@echo "  ss_dual              - Gate 3: master and slave SH-2 on the C-bus (four runs)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"
 	@echo "  sh2_board_bit        - Gate 2: the ZedBoard smoke test's bitstream (syn/ss_sh2_zedboard.sv)"
 	@echo "  sh2_board_program    - Gate 2: load that bitstream over JTAG"
@@ -233,7 +253,7 @@ questa_all: .questa.simulate.timestamp
 clean:
 	-rm -f .*.timestamp
 	-rm -f *_verilator_lint.log *_verilator_compile.log *_verilator_sim.log ss_top_lint.log
-	-rm -rf obj_dir obj_dir_* $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR) $(SH2_BOARD_DIR)
+	-rm -rf obj_dir obj_dir_* $(SS_DUAL_DIR) $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR) $(SH2_BOARD_DIR)
 	-rm -f *.vcd
 	-rm -rf consoles_ss_work
 	-rm -f modelsim.ini transcript consoles_*_vsim.log
