@@ -894,8 +894,10 @@ xilinx_all: .xilinx.simulate.timestamp
 	@printf '%s\n' $(addprefix +incdir+,$(QUESTA_VERILOG_INCLUDE)) > .questa_incdirs.f
 	@# The sources go in a file list too: a unit with many (consoles/ps1, all of
 	@# mips32_1) made vlog.exe's command line longer than Windows' 32,767 characters
-	@# (VER-061).
-	@printf '%s\n' $(QUESTA_VERILOG_HDL_FILES) $(QUESTA_VERILOG_HVL_FILES) > .questa_files.f
+	@# (VER-061). Each path is quoted: under WSL they are //wsl.localhost/... paths,
+	@# and vlog reads a line of an argument file that starts with // as a comment,
+	@# so unquoted it saw no sources and printed its help.
+	@printf '"%s"\n' $(QUESTA_VERILOG_HDL_FILES) $(QUESTA_VERILOG_HVL_FILES) > .questa_files.f
 	$(VLOG) \
 		-64 \
 		-sv \
