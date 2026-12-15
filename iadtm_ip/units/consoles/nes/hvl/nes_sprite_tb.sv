@@ -61,6 +61,22 @@ module nes_sprite_tb;
         .i_cart_mirror_mode ( cart_mirror_mode ),
         .i_cart_mapper1_active(cart_mapper1_active),
         .i_cart_chr_4k_mode ( cart_chr_4k_mode ),
+        // Mappers 3, 4 and 5 unused: tied off (Questa leaves an unconnected input Z,
+        // which reached the CHR address as X; VER-061)
+        .i_cart_mapper3_active      ( 1'b0 ),
+        .i_cart_mapper3_chr_bank    ( 5'd0 ),
+        .i_cart_mapper4_active      ( 1'b0 ),
+        .i_cart_mapper4_chr_2k_mode ( 1'b0 ),
+        .i_cart_mapper4_chr_bank0_2k( 8'd0 ),
+        .i_cart_mapper4_chr_bank1_2k( 8'd0 ),
+        .i_cart_mapper4_chr_bank2_1k( 8'd0 ),
+        .i_cart_mapper4_chr_bank3_1k( 8'd0 ),
+        .i_cart_mapper4_chr_bank4_1k( 8'd0 ),
+        .i_cart_mapper4_chr_bank5_1k( 8'd0 ),
+        .i_cart_mmc5                ( '0   ),
+        .i_exram_wr                 ( 1'b0 ),
+        .i_exram_adr                ( 10'd0 ),
+        .i_exram_wdat               ( 8'd0 ),
         .i_ppu_scroll_x     ( ppu_scroll_x      ), // [ 8] PPU Scroll X
         .i_ppu_scroll_y     ( ppu_scroll_y      ), // [ 8] PPU Scroll Y
         .i_ppu_adr_hi       ( ppu_adr_hi        ), // [ 8] PPU Address High

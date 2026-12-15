@@ -250,16 +250,19 @@ module hit_sh2_cache
         end
     end
 
-    always_ff @(posedge i_clk) begin
+    // Plain always, not always_ff: the initial block above also writes these arrays,
+    // which Questa rejects for always_ff (vlog-7061, as in VER-061). Same hardware.
+    always @(posedge i_clk) begin
         if (w_twe) r_tag[w_tadr] <= w_tagin;
         for (int l = 0; l < 4; l++)
             if (w_dbe[l]) r_data[l][w_dadr] <= w_dwd[8 * l +: 8];
     end
 
     //-----------------------------------------------------------------------------------
-    // CCR, fill sequence, valid bits and LRU
+    // CCR, fill sequence, valid bits and LRU (plain always: r_v and r_lru are preloaded
+    // by the initial block, vlog-7061)
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk) begin
+    always @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_ccr  <= 8'h00;
             r_beat <= 2'd0;

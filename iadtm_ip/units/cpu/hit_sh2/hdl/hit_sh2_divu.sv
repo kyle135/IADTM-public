@@ -87,13 +87,16 @@ module hit_sh2_divu
         if (!w_sel) o_pb_rdat = 32'h0;
     end
 
-    function automatic logic [31:0] merge(input logic [31:0] old);
+    // The byte enables and data are arguments, not read from the ports inside: w_lo is a
+    // continuous assign, sensitive only to what it passes (VER-061).
+    function automatic logic [31:0] merge(input logic [31:0] old, input logic [3:0] be,
+                                          input logic [31:0] wd);
         merge = old;
-        for (int b = 0; b < 4; b++) if (i_pb_be[b]) merge[8*b +: 8] = i_pb_wdat[8*b +: 8];
+        for (int b = 0; b < 4; b++) if (be[b]) merge[8*b +: 8] = wd[8*b +: 8];
     endfunction
 
     // The dividend a starting write gives (DVDNT: sign-extended; DVDNTL: with DVDNTH)
-    wire  [31:0]  w_lo  = merge(r_dvdntl);
+    wire  [31:0]  w_lo  = merge(r_dvdntl, i_pb_be, i_pb_wdat);
     wire  [31:0]  w_hi  = (w_reg == 3'd1) ? {32{w_lo[31]}} : r_dvdnth;
     wire          w_nneg = w_hi[31];
     wire  [63:0]  w_nm  = w_nneg ? -{w_hi, w_lo} : {w_hi, w_lo};     // |dividend|
@@ -118,7 +121,7 @@ module hit_sh2_divu
         end else if (i_ce) begin
             if (w_wr) begin
                 unique case (w_reg)
-                    3'd0: r_dvsr <= merge(r_dvsr);
+                    3'd0: r_dvsr <= merge(r_dvsr, i_pb_be, i_pb_wdat);
                     3'd1, 3'd5: begin                               // start
                         r_dvdntl <= w_lo; r_dvdnth <= w_hi;
                         r_cnt  <= 6'd39;
@@ -135,7 +138,7 @@ module hit_sh2_divu
                         if (i_pb_be[1]) r_vcrdiv[15:8] <= i_pb_wdat[15:8];
                         if (i_pb_be[0]) r_vcrdiv[7:0]  <= i_pb_wdat[7:0];
                     end
-                    3'd4: r_dvdnth <= merge(r_dvdnth);
+                    3'd4: r_dvdnth <= merge(r_dvdnth, i_pb_be, i_pb_wdat);
                     default: ;
                 endcase
             end

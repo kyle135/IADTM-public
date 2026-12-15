@@ -159,14 +159,17 @@ module usbhost_zedboard
     wire  [27:0]          w_dbg_old = {r_dbg_line, r_dbg_oe, r_dbg_ls, r_dbg_state1,
                                        r_dbg_state2, r_dbg_errs};
 
+    // The timestamp has no reset, so it starts from an initial value; Questa rejects an
+    // initial value on an always_ff variable (vlog-7061), so it counts in a plain always.
     initial r_dbg_t = 32'd0;
+    always @(posedge w_clk) r_dbg_t <= r_dbg_t + 32'd1;
+
     always_ff @(posedge w_clk) begin : DEBUG_TAPS
         r_dbg_line_s <= {w_dp_i[1], w_dn_i[1], w_dp_i[0], w_dn_i[0]};
         {r_dbg_line, r_dbg_oe, r_dbg_ls, r_dbg_state1, r_dbg_state2, r_dbg_errs} <= w_dbg_new;
         r_dbg_chg    <= (w_dbg_new != w_dbg_old);
         r_dbg_rpt1   <= w_rpt[0];
         r_dbg_rpt2   <= w_rpt[1];
-        r_dbg_t      <= r_dbg_t + 32'd1;
     end : DEBUG_TAPS
 
     //-----------------------------------------------------------------------------------

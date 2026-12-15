@@ -246,7 +246,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/dis
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/display/vga/hdl/vga_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_vga/hdl/apb_vga.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/apb_peripherals.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/sdram_hy57v641620_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/sdram/hdl/sdram_hy57v641620_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/sdram/hdl/sdram_256m16_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/sdram/hdl/sdram_512m16_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv

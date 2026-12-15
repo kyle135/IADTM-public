@@ -189,7 +189,11 @@ module ahb_direct_mapped_cache_tb;
             s_hwdata = data1;
             @(posedge clk);
 
+            // Sample #1 after the edge, as drive_ahb_write_and_wait_ready does: at the
+            // edge itself the DUT's state flop may not have updated yet, and Questa and
+            // that simulator order it differently (VER-061).
             repeat (2) begin
+                #1;
                 if (s_hready !== 1'b0) begin
                     $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected HREADY low while the first transfer is still pending");
                     $fatal(1);

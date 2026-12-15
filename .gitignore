@@ -39,6 +39,7 @@ vivado.log
 # QuestaSim / ModelSim simulator artifacts
 modelsim.ini
 *_work/
+qs_work_*/
 *.wlf
 *.ucdb
 vsim.wlf
