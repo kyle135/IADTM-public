@@ -1006,10 +1006,18 @@ manual was not available, so its timing is a stated choice:
   too, so it must clear DCIC first, as psx-spx says.
 The PS1's `trace` program checks all of this.
 
-Known gaps: DCIC's jump redirection (bits 12-13) is not built: DCIC keeps the bits and
-nothing happens. psx-spx describes a load-then-jump pattern match that leaves no EPC and calls the
-feature "more or less unusable".
-The data compare is on the address path into `memory_read`, so the
+DCIC jump redirection (bits 12-13) is not built, by decision (2026-12-14): DCIC keeps the
+bits and nothing acts on them. Its only description is psx-spx's note that the PSX "seems
+to" spot a load into a register followed by a jump or call through it, and then sets PC to
+the word at address 0 without writing EPC or any other COP0 register; it calls the
+feature "more or less unusable". The note gives no meaning for the values 1-3, which
+loads count, how far apart they may be, whether DE or KD/UD gate it, or what happens to
+the delay slot and JALR's link. DuckStation parses the field and ignores it, Mednafen
+cannot write it, and no PS1 software is known to use it. Building it would mean
+inventing all of that and adding a data read to the jump path. Revisit only with LSI's
+LR33300/LR33310 manual (J14028) or the L64360 datasheet, chapter 14.
+
+Known gaps: the data compare is on the address path into `memory_read`, so the
 ZedBoard PS1 build should be checked for timing. Two timing differences are kept on purpose. The
 instruction after an MTC0 to SR or an `RFE` still sees the old KU and CU bits; psx-spx
 says the hardware's CU2 also acts about two cycles late, and it says nothing about KU.
