@@ -20,7 +20,7 @@
 //   P9 the overflow interrupt: a counter near 2^31 with IE set takes an interrupt (IP7)
 //      into a handler generated at EBase + 0x180 in SDRAM, which sees Cause.PCI and IP7
 //  P10 (FEAT-044) PRId, Config and Config1 on all four cores (cores 1-3 store theirs): PRId
-//      0x00490101, Config 0x80000083 (M, MT = TLB, little-endian, Release 1, K0 = 3),
+//      0x00490101, Config 0x80000483 (M, MT = TLB, little-endian, Release 2, K0 = 3),
 //      Config1 with 16 TLB entries, the 4 KB direct-mapped I-cache and D-cache (16-byte
 //      lines; no D-cache fields when P6 found the D-caches built as wires), PC and FP;
 //      EBase.CPUNum is each core's number
@@ -76,7 +76,7 @@
 
 // FEAT-044 identification values
 #define PRID_IADTM       0x00490101u    // CompanyID 0x49, ProcessorID 1 (mips32_1), Revision 1
-#define CONFIG_RESET     0x80000083u    // M, MT = 1 (TLB), BE = 0, AT = AR = 0, K0 = 3
+#define CONFIG_RESET     0x80000483u    // M, MT = 1 (TLB), BE = 0, AT = 0, AR = 1, K0 = 3
 #define CONFIG1_DC       0x1E984C11u    // MMUSize-1 15; IS 2, IL 3, IA 0; DS 2, DL 3, DA 0; PC; FP
 #define CONFIG1_NODC     0x1E980011u    // the same with no D-cache
 #define K0_UNCACHED      2u
