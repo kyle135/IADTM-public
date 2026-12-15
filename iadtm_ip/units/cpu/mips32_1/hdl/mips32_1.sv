@@ -313,6 +313,8 @@ module mips32_1
     wire         id_branch;             // branch Flag
     //                                  //-----------------------------------------------
     wire [D-1:0] rd_instruction;        // instruction
+    wire [D-1:0] rd_instruction_raw;    // instruction as fetched (R3000A trace; assigned below)
+    wire [D-1:0] if_instruction_raw;    // fetched word, NOP on a fetch fault (assigned below)
     wire         rd_instruction_valid;  // instruction Valid
     wire [O-1:0] rd_a_adr;              // GPR A Address
     wire [O-1:0] rd_b_adr;              // GPR B Address
@@ -1349,7 +1351,6 @@ module mips32_1
     // The fetched word, for the trace taps: the R3000A mode decodes a canonical copy
     // (r3k_canonical above), so the original travels beside it with the same stalls and
     // flushes as the ID (u_instruction_decoder) and RD (u_registers) registers.
-    wire [D-1:0] rd_instruction_raw;
     generate
         if (R3000A) begin : g_r3k_raw
             reg [D-1:0] r3k_raw_id, r3k_raw_rd;
@@ -1396,7 +1397,7 @@ module mips32_1
     end
 
     wire if_fetch_fault        = if_instruction_valid && if_fault_q;
-    wire [D-1:0] if_instruction_raw = if_fetch_fault ? {D{1'b0}} : if_instruction;
+    assign if_instruction_raw = if_fetch_fault ? {D{1'b0}} : if_instruction;
 
     // R3000A mode: the R3000A ignores operand fields an instruction does not use (psx-spx,
     // "Illegal Opcodes": unused bits "do not necessarily trigger exceptions"), but this
