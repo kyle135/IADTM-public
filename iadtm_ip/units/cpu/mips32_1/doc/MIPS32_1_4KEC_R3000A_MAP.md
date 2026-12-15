@@ -162,7 +162,7 @@ The mode changes behaviour; it does not delete anything from the default build. 
 | Vectors | EBase or BEV, refill/general/interrupt offsets | UTLB miss on kuseg 0x8000_0000 (BEV: 0xBFC0_0100); everything else 0x8000_0080 (BEV: 0xBFC0_0180) |
 | Timer, counters, EBase, Config, Watch, shadow sets | Present | Absent (registers read 0) |
 | PRId | IADTM value | 0x0000_0230 (R3000A Rev 3.0); PS1 overrides to 0x0000_0002 |
-| PS1 debug registers (CW33300: 3, 5, 6, 7, 9, 11) | — | Built 2026-12-12: BPC, BDA, BDAM, BPCM, DCIC (mask 0xFF80_F03F), TAR with Cause.BT; execution and data breakpoints to 0x8000_0040 (BEV: 0xBFC0_0140); r0-r2, r4, r10 Reserved Instruction; DCIC trace and jump redirection not built (PS1 `debugregs`) |
+| PS1 debug registers (CW33300: 3, 5, 6, 7, 9, 11) | — | Built 2026-12-12: BPC, BDA, BDAM, BPCM, DCIC (mask 0xFF80_F03F), TAR with Cause.BT; execution and data breakpoints to 0x8000_0040 (BEV: 0xBFC0_0140); r0-r2, r4, r10 Reserved Instruction; DCIC jump redirection not built (PS1 `debugregs`). The trace break (DCIC.TE) followed 2026-12-13, with a stated timing: the target of a taken branch or jump traps (PS1 `trace`) |
 
 ### 3.3 TLB and memory map
 

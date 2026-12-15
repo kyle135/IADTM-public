@@ -52,8 +52,12 @@ with DCIC.DAE, DCIC.DR or DCIC.DW, BDA and BDAM. A match sets DCIC.DB and DCIC.P
 DCIC.DA and DCIC.R or DCIC.W); with DCIC.TR set it also takes a Break exception
 (ExcCode 9) at 0x80000040 (0xBFC00140 with SR.BEV) before the instruction runs. An
 execution match is checked first; an address error on the access wins over a data
-trap (the status bits are still set). The trace and jump-redirection breaks (DCIC.TE,
-DCIC bits 12-13) are not modeled: DCIC keeps the bits and nothing happens. MFC0 or
+trap (the status bits are still set). The trace break (DCIC.TE; psx-spx gives no
+timing, so this follows the RTL's stated choice): the instruction after the delay slot
+of a taken branch or jump (its target) is a trace event; with DE, TE and KD or UD (by
+the target's bit 31) it sets DCIC.T and DB, and with TR it traps before the target runs
+(EPC = the target). An exception drops a pending event (an interrupt at the target, a
+faulting delay slot). The jump-redirection bits (12-13) are not modeled. MFC0 or
 MTC0 with r0-r2, r4 or r10 is Reserved Instruction; r16-r31 read 0, ignore writes
 and are reachable in user mode without CU0 (psx-spx: they read "garbage").
 
@@ -144,7 +148,7 @@ PS1 has none): kuseg and kseg2 mapped, Index, Random, EntryLo, Context and Entry
 TLBR, TLBWI, TLBWR and TLBP, Mod/TLBL/TLBS (a kuseg miss at the UTLB vector) and SR.TS.
 Random comes from the RTL trace's W records.
 
-Not modeled: GTE commands, the DCIC trace and jump-redirection breaks, the TLB
+Not modeled: GTE commands, the DCIC jump-redirection break, the TLB
 instructions without --tlb, loads with SR.IsC set, and the rest of kseg2 without
 --tlb: the interpreter stops with an error.
 
@@ -2057,6 +2061,7 @@ class Cpu:
         self.tar = 0
         self.bpc = self.bpcm = self.bda = self.bdam = self.dcic = 0
         self.slot_taken = False          # the branch before the delay slot was taken
+        self.trace_pending = False       # the next instruction follows a taken branch's slot
         self.slot_target = 0             # ... and its target (TAR)
         self.irq_stat = 0                # interrupt controller
         self.irq_mask = 0
@@ -2171,6 +2176,13 @@ class Cpu:
         if not self.dcic_enabled(addr, kind) or not self.bdam or (addr ^ self.bda) & self.bdam:
             return False
         self.dcic |= 0x05 | (0x10 if store else 0x08)        # DB, DA, W or R
+        return bool(self.dcic & 0x80000000)
+
+    def trace_breakpoint(self, pc):
+        """Check the instruction after a taken branch's delay slot: status; True to trap."""
+        if not self.trace_pending or not self.dcic_enabled(pc, 1 << 28):
+            return False
+        self.dcic |= 0x21                                    # DB, T
         return bool(self.dcic & 0x80000000)
 
     def fetch_word(self, vaddr):
@@ -2397,6 +2409,7 @@ class Cpu:
                    | (0x40 if debug else 0x00 if utlb else 0x80))
         self.npc = (self.pc + 4) & M32
         self.branch_in_slot = False
+        self.trace_pending = False
         self.events.append(("X", code, int(in_slot), self.epc, self.badvaddr))
 
     def step(self):
@@ -2434,10 +2447,11 @@ class Cpu:
                 instr = self.fetch_word(pc)
             except Trap:
                 self.exec_breakpoint(pc)                     # status only: AdEL wins
+                self.trace_breakpoint(pc)
                 self.events.append(("I", pc, None))
                 raise
             self.events.append(("I", pc, instr))
-            if self.exec_breakpoint(pc):
+            if self.exec_breakpoint(pc) | self.trace_breakpoint(pc):
                 raise Trap(EXC_BP, debug=True)
             self.pc = self.npc
             self.npc = (self.npc + 4) & M32
@@ -2447,6 +2461,7 @@ class Cpu:
             self.enter_exception(trap.code, pc, in_slot, trap.badvaddr, trap.ce, trap.debug,
                                  trap.tlb, trap.utlb)
             return
+        self.trace_pending = in_slot and self.slot_taken
         self.branch_in_slot = self.slot_follows
         self.slot_taken = self.next_slot_taken
         if self.next_slot_taken:

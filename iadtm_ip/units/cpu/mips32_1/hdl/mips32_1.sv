@@ -1500,8 +1500,15 @@ module mips32_1
     // exception. The compare uses the registers as they are while the instruction is in
     // EX, so an MTC0 to them acts from the next instruction on. An execution match beats
     // everything but an interrupt and a faulting fetch (which still sets the status); an
-    // address error beats a data trap (the status is still set). DCIC.TE and the jump
-    // redirection bits (12-13) do nothing.
+    // address error beats a data trap (the status is still set). The trace break (DCIC.TE,
+    // psx-spx: "break on branch/jump/call/etc."; no source gives its timing, so this is a
+    // stated choice): once the delay slot of a taken branch or jump leaves EX, the next
+    // instruction to reach EX (the target) is a trace event. With DE, TE and KD or UD (by
+    // bit 31 of the target) it sets DCIC.T and DB, and with TR it takes Break at the debug
+    // vector before the target acts: EPC = the target, BD clear. Like an execution trap it
+    // ranks below an interrupt (which drops the event) and a faulting fetch (which still
+    // sets the status). Any exception drops a pending event, so a delay slot that faults
+    // makes none. The jump redirection bits (12-13) do nothing.
     function automatic logic dbg_armed(input logic [31:0] dcic, input logic [31:0] addr,
                                        input logic [31:0] kind);
         logic [31:0] m;
@@ -1512,7 +1519,17 @@ module mips32_1
                          && (((ex_pc ^ dbg_bpc) & dbg_bpcm) == {D{1'b0}})
                          && dbg_armed(dbg_dcic, ex_pc, 32'h0100_0000);
     wire ex_dbg_exec_trap = ex_dbg_pc_match && dbg_dcic[31] && !ex_ifault;
-    wire ex_dbg_d_match  = R3000A && !ex_dbg_exec_trap && (dbg_bdam != {D{1'b0}})
+    reg  r3k_trace_pend;                // the instruction in EX follows a taken branch's slot
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n)                       r3k_trace_pend <= 1'b0;
+        else if (exception_taken)           r3k_trace_pend <= 1'b0;
+        else if (ex_valid && !ex_hold && !exception_req)
+                                            r3k_trace_pend <= ex_bt && ex_in_delay_slot;
+    wire ex_dbg_trace_hit  = R3000A && ex_valid && r3k_trace_pend
+                           && dbg_armed(dbg_dcic, ex_pc, 32'h1000_0000);
+    wire ex_dbg_trace_trap = ex_dbg_trace_hit && dbg_dcic[31] && !ex_ifault;
+    wire ex_dbg_d_match  = R3000A && !ex_dbg_exec_trap && !ex_dbg_trace_trap
+                         && (dbg_bdam != {D{1'b0}})
                          && (((memory_address ^ dbg_bda) & dbg_bdam) == {D{1'b0}})
                          && ((ex_mem_read  && dbg_armed(dbg_dcic, memory_address, 32'h0600_0000))
                           || (ex_mem_write && dbg_armed(dbg_dcic, memory_address, 32'h0A00_0000)));
@@ -1529,7 +1546,7 @@ module mips32_1
                           || (ex_mem_op_code == LWC2) || (ex_mem_op_code == SWC2))
                          && (memory_address[1:0] != 2'b00));
     wire ex_dbg_data_trap = ex_dbg_d_match && dbg_dcic[31] && !ex_misalign && !d_addr_error;
-    wire ex_dbg_trap      = ex_dbg_exec_trap || ex_dbg_data_trap;
+    wire ex_dbg_trap      = ex_dbg_exec_trap || ex_dbg_trace_trap || ex_dbg_data_trap;
     // TAR: the target of the last taken branch. Its delay slot is in EX before another
     // branch can redirect (the next one waits in RD for EX to move), so it is the right
     // value while the slot is there.
@@ -1843,12 +1860,13 @@ module mips32_1
     // DCIC status: an interrupt is taken before the instruction, which sets nothing then
     // (it runs again after RFE); the data compare needs a load or store, which takes no
     // interrupt.
-    assign dbg_status_set = {1'b0,                                     // T (trace: not built)
+    assign dbg_status_set = {ex_dbg_trace_hit && !exc_int,             // T
                              ex_dbg_d_match && ex_mem_write,           // W
                              ex_dbg_d_match && ex_mem_read,            // R
                              ex_dbg_d_match,                           // DA
                              ex_dbg_pc_match && !exc_int,              // PC
-                             (ex_dbg_pc_match && !exc_int) || ex_dbg_d_match}; // DB
+                             ((ex_dbg_pc_match || ex_dbg_trace_hit) && !exc_int)
+                             || ex_dbg_d_match};                       // DB
     // A data address error outranks Mod, TLBL and TLBS (MIPS32 PRA table 6.1; the IDT
     // 79R3081 manual's table 6.7), so a misaligned access to an unmapped, invalid or
     // clean page is AdEL/AdES.
@@ -1888,7 +1906,7 @@ module mips32_1
     // A COP0 breakpoint: an execution match is below only the interrupt (and a faulting
     // fetch, which ex_dbg_exec_trap excludes); a data match below the address errors
     // (ex_dbg_data_trap excludes them) and CpU (whose instruction makes no access).
-    assign exc_debug        = !exc_int && (ex_dbg_exec_trap
+    assign exc_debug        = !exc_int && (ex_dbg_exec_trap || ex_dbg_trace_trap
                                            || (ex_dbg_data_trap && !exc_cpu && !exc_adel && !exc_ades));
     // Coprocessor Unusable is an instruction-validity exception, below only the interrupt:
     // its instruction makes no access, so no data-side exception can come with it.

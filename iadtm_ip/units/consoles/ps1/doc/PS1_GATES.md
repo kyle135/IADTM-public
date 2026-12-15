@@ -107,7 +107,8 @@ instruction that produced it, even if nothing reads it again.
   the CPU, and since Gate 3 COP0 and exceptions. It is not DuckStation itself (that
   cross-check belongs to Gate 11). It stops on what it does not model: the TLB
   registers, undefined GTE opcodes, and the rest of kseg2 (the COP0 debug registers are
-  modeled since 2026-12-12, except DCIC's trace and jump-redirection breaks).
+  modeled since 2026-12-12, and DCIC's trace break since 2026-12-13; not its
+  jump-redirection break).
 - **Directed programs** (`sw/cpu/*.S`, built with `MIPS_CROSS`, default
   `mips-linux-gnu-`; where there is no cross gcc, as on Ubuntu 26.04, which ships only
   `binutils-mips-linux-gnu`, `run_cpu_trace.py` preprocesses with the host's gcc and
@@ -345,6 +346,19 @@ BadVAddr, SR and a count:
   status bits set; a kuseg address needs UD. In user mode a UD breakpoint traps kuseg
   code and RFE returns to it. Breaking the access gate, Cause.BT or the RI decode
   each fails it.
+- `trace` (2026-12-13): DCIC's trace break (DCIC.TE). psx-spx defines it only as
+  "break on branch/jump/call/etc." and neither emulator builds it, so the core and the
+  reference model follow a stated choice: the target of a taken branch or jump (the
+  instruction after its delay slot) is the event. The program checks: TE without TR sets
+  T and DB and the target runs; a branch not taken and straight-line code make no event;
+  with TR a taken BEQ, J, JAL, JR, JALR and BGEZAL each trap at the target (Cause
+  0x24, EPC = the target, the delay slot ran, the target did not); a kernel target needs
+  KD; a BPC match on the target gives one trap with DB, PC and T; a delay slot that
+  traps makes no event (else the debug stub would trap again); and a target whose fetch
+  faults (JR to 0x00000002, UD) takes AdEL with T still set. Eight RTL mutations (no
+  event, a branch not taken counting, the event kept across an exception, no T, no DB,
+  the trap beating a faulting fetch, the trap without TR, TE not required) each fail it
+  or `debugregs`.
 - `fpa` (2026-12-12; `make cpu_trace_fpa` only): the R3010 FPA of `mips32_1`'s R3000A
   mode. A PS1 has none, so this runs on a second build of `ps1_cpu_trace_tb` with
   `FPU_ENABLE = 1` (`-GFPA=1`), against `sw/tools/r3010_ref.py` (IDT 79R3081 manual,
