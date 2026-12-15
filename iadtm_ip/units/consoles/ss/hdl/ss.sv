@@ -228,7 +228,7 @@ module ss
         .o_iack_lvl   (               ),
         .i_ivec_ready ( 1'b0          ),
         .i_ivec       ( 8'd0          ),
-        .i_nmi        ( 1'b0          ),
+        .i_nmi        ( 1'b1          ),    // idle high: a power-on reset, vectors 0 and 1
         .i_fti        ( w_fti_s       ),
         .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
         .o_pc         ( o_s_pc        ),

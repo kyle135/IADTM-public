@@ -513,10 +513,16 @@ module hit_sh2_core
     wire  [15:0]  ir     = r_eir;
     wire  [3:0]   f_n    = ir[11:8];
     wire  [3:0]   f_m    = ir[7:4];
-    wire  [31:0]  v_rn   = rf(f_n);
-    wire  [31:0]  v_rm   = rf(f_m);
-    wire  [31:0]  v_r0   = rf(4'd0);
-    wire  [31:0]  v_r15  = rf(4'd15);
+    // always_comb, not continuous assigns: rf() reads the MA write ports and r_gpr,
+    // which an assign is not sensitive to (only to rf's argument), so Questa kept a
+    // stale value when a load's result arrived (ss_tb stored 0, VER-061).
+    logic [31:0]  v_rn, v_rm, v_r0, v_r15;
+    always_comb begin
+        v_rn  = rf(f_n);
+        v_rm  = rf(f_m);
+        v_r0  = rf(4'd0);
+        v_r15 = rf(4'd15);
+    end
     wire  [31:0]  v_imm8 = {24'h0, ir[7:0]};
     wire  [31:0]  v_sim8 = {{24{ir[7]}}, ir[7:0]};
     wire  [31:0]  v_pc4  = r_epc + 32'd4;

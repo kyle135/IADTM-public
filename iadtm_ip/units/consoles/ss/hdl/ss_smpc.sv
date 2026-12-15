@@ -59,7 +59,7 @@ module ss_smpc
     assign o_cd_on     = 1'b0;
     assign o_clk352    = 1'b0;
     assign o_sys_reset = 1'b0;
-    assign o_nmi       = 1'b0;
+    assign o_nmi       = 1'b1;          // the NMI pin idles high: low as reset ends is a manual reset (HM 4.2)
     assign o_irq       = 1'b0;
     assign o_pad_irq   = 1'b0;
 
