@@ -1004,7 +1004,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
-| 1.16 | 2026-12-14 | _pending_ | Questa 2021.1 compiles the core again: `f_ext`'s `{f_ext_main(op)[14:0], 3'b0}` (a part-select of a function call) crashed vopt's code generator; it is now `f_ext_main(op) << 3`, the same value. `questa_all` passes here and in `consoles/sms`, `md` and `ng`; Verilator `verilator_all` and `sw_regression` (4 of 4) pass. | `VER-061` |
+| 1.16 | 2026-12-14 | `90b296d3` | Questa 2021.1 compiles the core again: `f_ext`'s `{f_ext_main(op)[14:0], 3'b0}` (a part-select of a function call) crashed vopt's code generator; it is now `f_ext_main(op) << 3`, the same value. `questa_all` passes here and in `consoles/sms`, `md` and `ng`; Verilator `verilator_all` and `sw_regression` (4 of 4) pass. | `VER-061` |
 | 1.15 | 2026-12-13 | `4a6f2aa6` | `sw_regression` (4 of 4) and `verilator_all` in `consoles/sms` and `ng` pass on rev 1.12, with SDCC 4.6.0 rebuilt on the host; every check rev 1.12 left unrun has now run. | |
 | 1.14 | 2026-12-12 | `2003f83e` | ZEXDOC passes on rev 1.12, 67 of 67 groups (one group per image, four processes in parallel). | |
 | 1.13 | 2026-12-12 | `505167ba` | ZEXALL passes on rev 1.12, 67 of 67 groups, flag bits 5 and 3 included (one group per image, four processes in parallel). | |
