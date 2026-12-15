@@ -22,6 +22,7 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_ext_prg.svh"
+`include "nes_runtime_cart.svh"
 `include "nes_mmc5.svh"
 module nes_cpu_map
 (   //----------------------------------------------//-----------------------------------
@@ -95,6 +96,7 @@ module nes_cpu_map
     ,output wire  [7:0] o_cart_exram_wdat           // ExRAM write data
     ,output wire  [`NES_MMC5_W-1:0] o_cart_mmc5     // MMC5 state bus
     `NES_EXT_PRG_PORTS
+    `NES_RT_PORTS
 );
 
     //-----------------------------------------------------------------------------------
@@ -309,7 +311,7 @@ module nes_cpu_map
         .o_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
         .o_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .o_mapper4_active  ( w_cart_mapper4_active),
-        .o_mapper4_irq_n   ( w_cart_mapper4_irq_n  ) `NES_EXT_PRG_CONN);
+        .o_mapper4_irq_n   ( w_cart_mapper4_irq_n  ) `NES_EXT_PRG_CONN `NES_RT_CONN);
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram

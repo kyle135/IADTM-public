@@ -8,8 +8,13 @@
 //      It also reports what reached the audio path: the sample's range after the volume (switches
 //      all down: -18 dB) and the LRCLK frames sent. The codec is absent, so its I2C set-up ends in o_error.
 //
-//      Plusargs: +frames=N   scanout frames to run (default 4); the last is written
+//      Plusargs: +frames=N   scanout frames to run after the console leaves reset
+//                            (default 4); the last is written
 //                +ppm=path   output picture (default frame.ppm)
+//                +SD=img     an SD card (zedboard_sd_card_model); the game on it must load
+//                            (LD5) before the console starts
+//                +hold_ns=N  BTNC held for N ns at the start (a later start)
+//                +dump       write the CHR planes, PRG RAM, nametables and palette as hex
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -23,6 +28,12 @@ module nes_zedboard_tb;
     wire         vga_hs, vga_vs;
     wire         ac_mclk, ac_bclk, ac_lrclk, ac_sdata, ac_adr0, ac_adr1;
     tri1         ac_scl, ac_sda;                // Board pull-ups
+    wire         sd_cs, sd_sclk, sd_mosi, sd_miso;
+    int          sd_reads, sd_bad;
+
+    zedboard_sd_card_model card (
+        .i_cs ( sd_cs ), .i_sclk ( sd_sclk ), .i_mosi ( sd_mosi ), .o_miso ( sd_miso ),
+        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ));
 
     nes_zedboard_top dut (
         .i_clk_100 ( 1'b0 ), .i_btn_c ( btn_c ), .i_btn ( btn ), .i_sw ( sw ), .o_led ( led ),
@@ -31,7 +42,8 @@ module nes_zedboard_tb;
         .o_ac_mclk ( ac_mclk ), .o_ac_bclk ( ac_bclk ), .o_ac_lrclk ( ac_lrclk ),
         .o_ac_sdata ( ac_sdata ), .o_ac_adr0 ( ac_adr0 ), .o_ac_adr1 ( ac_adr1 ),
         .io_ac_scl ( ac_scl ), .io_ac_sda ( ac_sda ),
-        .io_usb1_dp ( ), .io_usb1_dn ( ), .io_usb2_dp ( ), .io_usb2_dn ( ));   // No controllers
+        .io_usb1_dp ( ), .io_usb1_dn ( ), .io_usb2_dp ( ), .io_usb2_dn ( ),    // No controllers
+        .o_sd_cs ( sd_cs ), .o_sd_mosi ( sd_mosi ), .i_sd_miso ( sd_miso ), .o_sd_sclk ( sd_sclk ));
 
     int          frames = 4;
     string       ppm;
@@ -41,14 +53,21 @@ module nes_zedboard_tb;
     logic signed [15:0] s_min = 16'sh7FFF, s_max = -16'sh8000;
 
     initial begin
+        int hold_ns;
         void'($value$plusargs("frames=%d", frames));
+        if ($value$plusargs("hold_ns=%d", hold_ns)) begin  // +hold_ns=N: BTNC held N ns at the start
+            btn_c = 1'b1;
+            #(hold_ns * 1ns);
+            btn_c = 1'b0;
+        end
     end
 
     // Scanout capture on the 25 MHz clock: DE marks the 640x480 picture
     always @(posedge dut.w_clk_pix) begin
         vs_q <= vga_vs; de_q <= dut.w_scan_de; lr_q <= ac_lrclk;
         if (vs_q && !vga_vs) begin
-            frame <= frame + 1; y <= 0;
+            if (dut.r_nes_rst_n) frame <= frame + 1;    // Counted from the console's start
+            y <= 0;
             if (frame % 100 == 0) $display("[nes_zedboard_tb] scanout frame %0d  LEDs %08b", frame, led);
         end
         if (dut.w_scan_de) begin
@@ -73,6 +92,18 @@ module nes_zedboard_tb;
             $fclose(fd);
             $display("[nes_zedboard_tb] wrote %s (scanout frame %0d); audio sample %0d..%0d, %0d LRCLK frames; LEDs %08b",
                      ppm, frames, s_min, s_max, lr_frames, led);
+            if ($test$plusargs("dump")) begin
+                $writememh("dump_chr_lo.hex", dut.u_nes.u_nes_vga_bg_test.r_chr_lo, 0, 16383);
+                $writememh("dump_chr_hi.hex", dut.u_nes.u_nes_vga_bg_test.r_chr_hi, 0, 16383);
+                $writememh("dump_prg.hex", dut.r_prg, 0, 32767);
+                $writememh("dump_nt.hex", dut.u_nes.u_nes_vga_bg_test.r_nametable);
+                $writememh("dump_pal.hex", dut.u_nes.u_nes_vga_bg_test.r_pal);
+            end
+            if ($test$plusargs("SD=")) begin
+                if (!dut.w_sd_loaded) $fatal(1, "[nes_zedboard_tb] FAIL: the card's game did not load");
+                $display("[nes_zedboard_tb] the card's game: mapper %0d, PRG mask %05h, CHR mask %05h, %0d blocks read",
+                         dut.r_mapper, dut.r_prg_mask, dut.r_chr_mask, sd_reads);
+            end
             $finish;
         end
     end

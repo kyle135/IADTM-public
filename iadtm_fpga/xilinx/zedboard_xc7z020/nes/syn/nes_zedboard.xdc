@@ -22,6 +22,15 @@ create_generated_clock -name nes_pix -source [get_pins r_pix_div_reg/C] -divide_
 create_generated_clock -name nes_cpu -source [get_pins u_nes/r_sys_clk_div_reg/Q] -edges {2 10 28} \
     [get_pins u_nes/r_cpu_clk_reg/Q]
 
+## Digilent PmodSD in JA (bank 13, 3.3 V): as ../snes/syn/snes_zedboard.xdc (checked on the board)
+set_property -dict { PACKAGE_PIN Y11  IOSTANDARD LVCMOS33 } [get_ports { o_sd_cs }]   ; # JA1 CS
+set_property -dict { PACKAGE_PIN AA11 IOSTANDARD LVCMOS33 } [get_ports { o_sd_mosi }] ; # JA2 MOSI
+set_property -dict { PACKAGE_PIN Y10  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { i_sd_miso }] ; # JA3 MISO
+set_property -dict { PACKAGE_PIN AA9  IOSTANDARD LVCMOS33 } [get_ports { o_sd_sclk }] ; # JA4 SCLK
+## SPI at 6.25 MHz, MISO through two flops: no I/O timing
+set_false_path -from [get_ports { i_sd_miso }]
+set_false_path -to   [get_ports { o_sd_cs o_sd_mosi o_sd_sclk }]
+
 ## LEDs LD0-LD7 (bank 33)
 set_property -dict { PACKAGE_PIN T22  IOSTANDARD LVCMOS33 } [get_ports { o_led[0] }]
 set_property -dict { PACKAGE_PIN T21  IOSTANDARD LVCMOS33 } [get_ports { o_led[1] }]

@@ -34,6 +34,7 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_ext_prg.svh"
+`include "nes_runtime_cart.svh"
 `include "nes_cart_data.svh"
 `include "nes_mmc5.svh"
 module nes
@@ -78,6 +79,7 @@ module nes
     output wire [7:0] o_vga_g,          // VGA green signal (8-bit)
     output wire [7:0] o_vga_b           // VGA blue signal (8-bit)
     `NES_EXT_PRG_PORTS
+    `NES_RT_PORTS
 `ifdef NES_FRAME_BUFFER
     // Frame buffer pixels (NES_FRAME_BUFFER; see nes_vga_bg_test), on the system clock.
     ,output wire      o_fb_we,          // One NES pixel this clock
@@ -380,7 +382,11 @@ module nes
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
+`ifdef NES_RUNTIME_CART
+        if (!i_rt_clk_rst_n) begin                      // Runs through the console's reset
+`else
         if (!i_rst_n) begin
+`endif
             r_sys_clk_div <= 1'b0;
         end else begin
             r_sys_clk_div <= ~r_sys_clk_div;
@@ -515,14 +521,19 @@ module nes
         .o_cart_exram_wdat  ( w_cart_exram_wdat ),
         .o_cart_mmc5        ( w_cart_mmc5       ), // [146] MMC5 state bus
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
-        .o_apu_level        ( w_apu_level       ) `NES_EXT_PRG_CONN);// [ 8] Audio level debug output
+        .o_apu_level        ( w_apu_level       ) `NES_EXT_PRG_CONN `NES_RT_CONN);// [ 8] Audio level debug output
 
     // VGA Background Test Module
     // - Provides a test pattern for the VGA background using PPU register inputs
     // - Useful for debugging and verifying PPU behavior without a full VGA implementation
     // - Does not generate actual VGA signals, only a test pattern for background verification
+`ifdef NES_RUNTIME_CART
+    // Any mapper may be loaded: MMC5's features built in, CHR sized by the run-time cart
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS(16), .MMC5(1'b1)) u_nes_vga_bg_test
+`else
     nes_vga_bg_test #(.CHR_STORAGE_BANKS((`NES_CART_MAPPER_NUM == 4 || `NES_CART_MAPPER_NUM == 5) ? 32 : 1),
                       .MMC5(`NES_CART_MAPPER_NUM == 5)) u_nes_vga_bg_test
+`endif
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -582,7 +593,7 @@ module nes
         .o_fb_y             ( o_fb_y             ), // [ 8]
         .o_fb_idx           ( o_fb_idx           )  // [ 6]
 `endif
-        );
+        `NES_RT_CONN);
 
 endmodule : nes
 `default_nettype wire

@@ -41,7 +41,7 @@ CART_DIR := $(BUILD_DIR)/cart
 CART_GEN := $(IP_ROOT)/units/consoles/nes/sw/nes_tools/nes_ines_to_cart.py
 CHR_HEX  := $(NES_ROOT)/scripts/chr_init_to_hex.py
 RUN_DIR  := $(BUILD_DIR)/$(TOP)
-DEFINES  := XILINX_VIVADO NES_EXTERNAL_PRG NES_SYNC_CHR NES_FRAME_BUFFER
+DEFINES  := XILINX_VIVADO NES_EXTERNAL_PRG NES_SYNC_CHR NES_FRAME_BUFFER NES_RUNTIME_CART
 
 MATH := $(IP_ROOT)/units/math
 OTHER_SOURCES := \
@@ -56,6 +56,7 @@ OTHER_SOURCES := \
 	$(NES_ROOT)/../hdl/zedboard_volume.sv \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
 	$(NES_ROOT)/../hdl/zedboard_usb_pad.sv \
+	$(NES_ROOT)/../hdl/zedboard_sd_loader.sv \
 	$(NES_ROOT)/hdl/nes_frame_buffer.sv \
 	$(NES_ROOT)/hdl/nes_palette.sv \
 	$(NES_ROOT)/hdl/nes_zedboard_top.sv
@@ -64,7 +65,7 @@ CORE_SOURCES = $(filter-out %/nes_2c02_reference.sv,$(sort $(wildcard $(NES_SRC)
 
 BIT := $(RUN_DIR)/$(TOP).bit
 
-.PHONY: cart bit program sim clean FORCE
+.PHONY: cart sd_image bit program sim sim_check clean FORCE
 
 # rom.txt names the ROM the cartridge was made from and its SHA-256; it changes (and the
 # cartridge is remade) only when either does. NES_ROM stays out of make's prerequisites,
@@ -113,10 +114,39 @@ sim: cart
 	cp $(NES_SRC)/nes_chr_lo.hex $(NES_SRC)/nes_chr_hi.hex $(BUILD_DIR)/sim/
 	$(VERILATOR) -sv --timing --binary -O3 -j 8 -Wno-fatal -Wno-lint -Wno-style \
 		--top-module nes_zedboard_tb -I$(NES_SRC) --Mdir $(BUILD_DIR)/sim/obj_dir \
-		-DNES_EXTERNAL_PRG -DNES_SYNC_CHR -DNES_FRAME_BUFFER \
+		-DNES_EXTERNAL_PRG -DNES_SYNC_CHR -DNES_FRAME_BUFFER -DNES_RUNTIME_CART \
+		$(NES_ROOT)/../hvl/zedboard_sd_card_model.sv \
 		$(NES_ROOT)/hvl/nes_zedboard_tb.sv $(CORE_SOURCES) $(OTHER_SOURCES) > $(BUILD_DIR)/sim/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(BUILD_DIR)/sim/build.log; exit 1; }
-	cd $(BUILD_DIR)/sim && ./obj_dir/Vnes_zedboard_tb +frames=$(SIM_FRAMES) +ppm=frame.ppm
+	cd $(BUILD_DIR)/sim && ./obj_dir/Vnes_zedboard_tb +frames=$(SIM_FRAMES) +ppm=frame.ppm $(SIM_ARGS)
+
+# The SD card image (tag NES) of SD_ROM, for the PmodSD in JA
+SD_ROM ?= $(NES_ROM)
+SD_DIR := $(BUILD_DIR)/sd
+sd_image:
+	mkdir -p $(SD_DIR)
+	python3 $(NES_ROOT)/../sw/zedboard_sd_image.py $(SD_DIR)/nes_sd.img NES \
+		$$(python3 $(NES_ROOT)/sw/nes_sd_files.py "$(SD_ROM)" $(SD_DIR)/files)
+
+# Each CHECK_ROMS game built in, then the same game from a modelled SD card over the
+# default built-in game: the two pictures, counted from the console's start, must be the
+# same. Mappers 4 (MMC3), 1 (256 KB PRG, CHR RAM), 3 (16 KB PRG, 32 KB CHR banked) and
+# 0 (CHR RAM)
+TR := $(IP_ROOT)/units/consoles/nes/sw/test_roms
+CHECK_ROMS   ?= $(TR)/mmc3_test_2/rom_singles/1-clocking.nes $(TR)/instr_test-v5/official_only.nes \
+	$(TR)/ppu_read_buffer/test_ppu_read_buffer.nes $(TR)/blargg_apu_2005.07.30/01.len_ctr.nes
+CHECK_FRAMES ?= 90
+sim_check:
+	set -e; for rom in $(CHECK_ROMS); do \
+		echo "== $$rom"; \
+		$(MAKE) --no-print-directory sim NES_ROM=$$rom SIM_FRAMES=$(CHECK_FRAMES) > $(BUILD_DIR)/check_a.log 2>&1; \
+		cp $(BUILD_DIR)/sim/frame.ppm $(BUILD_DIR)/check_builtin.ppm; \
+		$(MAKE) --no-print-directory sd_image SD_ROM=$$rom > /dev/null; \
+		$(MAKE) --no-print-directory sim SIM_FRAMES=$(CHECK_FRAMES) SIM_ARGS=+SD=$(SD_DIR)/nes_sd.img > $(BUILD_DIR)/check_b.log 2>&1; \
+		grep "card's game" $(BUILD_DIR)/check_b.log; \
+		cmp -s $(BUILD_DIR)/sim/frame.ppm $(BUILD_DIR)/check_builtin.ppm \
+			|| { echo "FAIL: the frames differ for $$rom"; exit 1; }; \
+	done; echo "PASS: every game from the SD card draws the same frame as built in"
 
 clean:
 	rm -rf $(BUILD_DIR)

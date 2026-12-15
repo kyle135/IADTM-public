@@ -19,8 +19,9 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard (2026-12-09: `Castlevania III` with picture, sound and a USB controller) |
 | **Works** | Whole-system golden parity (Gate W); 76 of 87 public test ROMs pass (Gate X); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
+| **Run-time cartridges** | With `NES_RUNTIME_CART` ([`hdl/nes_runtime_cart.svh`](hdl/nes_runtime_cart.svh), and `NES_EXTERNAL_PRG`) every mapper is built and the board picks one while it runs, with the PRG and CHR sizes, mirroring and CHR RAM, and writes the CHR planes itself: the ZedBoard image loads games from an SD card this way (simulated only). Without it the build is as before |
 | **Boards** | ZedBoard (runs); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
-| **Open issues** | `HW-037` (QMTECH board wrapper), `VER-032` (Gates X-Z) |
+| **Open issues** | `HW-037` (QMTECH board wrapper), `VER-032` (Gates X-Z), `FEAT-083` (the ZedBoard's run-time cartridges on the board) |
 
 ## Quick Start
 
@@ -99,7 +100,7 @@ benches, `nes_sim_all` and the public ROMs from a clean checkout.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/nes`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/nes/README.md) | Runs on the board (2026-12-09) |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/nes`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/nes/README.md) | Runs on the board (2026-12-09); since 2026-12-15 built with `NES_RUNTIME_CART` (any supported game from an SD card), simulated only |
 | QMTECH EP4CGX150 | [`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/README.md) | Simulation flow; no board wrapper |
 
 ## Gates

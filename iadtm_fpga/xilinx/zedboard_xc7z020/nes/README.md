@@ -11,7 +11,7 @@ codec to the headphone and line-out jacks, and the buttons and switches act as p
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried |
+| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Since 2026-12-15 the image loads games from an SD card (run-time cartridges, below): Simulation Verified only.** `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. That build has not been through Vivado (the 2026-12-09 timing had 0.08 ns of slack) or run on the board (`FEAT-083`) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/nes_zedboard_top.sv`](hdl/nes_zedboard_top.sv) |
@@ -26,6 +26,8 @@ codec to the headphone and line-out jacks, and the buttons and switches act as p
 make bit NES_ROM=<game.nes>                # Convert the cartridge, then synthesis, place and route, bitstream
 make program                               # Load it over the J17 ("PROG") USB-JTAG port
 make sim NES_ROM=<game.nes> SIM_FRAMES=620 # Verilator: the whole top; build/sim/frame.ppm is the last frame
+make sd_image SD_ROM=<game.nes>            # build/sd/nes_sd.img, the game for the PmodSD in JA
+make sim_check                             # Four games, each built in and then from a modelled SD card: same frame
 ```
 
 `make cart` runs the core's [`nes_ines_to_cart.py`](../../../../iadtm_ip/units/consoles/nes/sw/nes_tools/nes_ines_to_cart.py)
@@ -44,6 +46,40 @@ frame buffer and its palette are [`hdl/nes_frame_buffer.sv`](hdl/nes_frame_buffe
 Cartridges: mappers 0, 1, 2, 3, 4, 5 (MMC5) and 7. The block RAM sets the size limit: a PRG ROM of up to 256 KB and a
 CHR ROM of up to 128 KB (256 KB + 128 KB fills 136 of the 140 tiles with the frame buffers and the console's RAMs).
 
+## Games from the SD card
+
+The core is built with `NES_RUNTIME_CART`
+([`nes_runtime_cart.svh`](../../../../iadtm_ip/units/consoles/nes/hdl/nes_runtime_cart.svh)): every mapper is in the
+bitstream and the game's iNES header picks one at run time. The PRG block RAM is always 256 KB and the CHR planes 128 KB,
+each masked to the game's size so a smaller game's banks mirror. CHR RAM is used when the game has no CHR ROM. The
+cartridge built in at `make bit` (`NES_ROM`) is what runs without a card.
+
+After each power-up and each BTNC the shared [`zedboard_sd_loader`](../hdl/zedboard_sd_loader.sv) reads an SD card in a
+Digilent PmodSD in JA while the console waits. With an image tagged `NES` it writes three files:
+
+| Address | File ([`sw/nes_sd_files.py`](sw/nes_sd_files.py)) | Goes to |
+| --- | --- | --- |
+| `0x00000` | `prg.bin` | The PRG block RAM |
+| `0x40000` | `chr.bin` (none for a CHR RAM game) | The core's CHR pattern planes |
+| `0x60000` | `header.bin` (the 16-byte iNES header) | The settings: mapper, mirroring, CHR RAM, the PRG and CHR sizes |
+
+LD0 blinks fast while the card is read: a 256 KB + 128 KB game takes about a second at 6.25 MHz. LD5 lights when the
+game came from the card. A card without an image tagged `NES`, or no card, leaves the built-in game.
+
+```sh
+make sd_image SD_ROM=<game.nes>                                  # build/sd/nes_sd.img
+sudo dd if=build/sd/nes_sd.img of=/dev/sdX bs=1M conv=fsync      # check sdX first; erases the card
+```
+
+[`sw/nes_sd_files.py`](sw/nes_sd_files.py) refuses games the board cannot run:
+- other mappers;
+- PRG over 256 KB or CHR over 128 KB, or sizes that are not powers of two;
+- four-screen nametables;
+- NES 2.0 headers.
+
+A trainer is dropped. Unlike the build-time converter, which keeps one 16 KB bank of a 32 KB mapper 0 game, a mapper 0
+game from the card has its whole 32 KB.
+
 The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip/units/consoles/nes/README.md);
 `make nes_mapper5_check` there is the MMC5 bench.
 
@@ -59,10 +95,13 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: A or X = A, B or Y = B, Select, Start, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | SW2-SW4 | Not used (until 2026-12-08 SW3-SW2 were the volume) |
-| BTNC | Reset |
-| LD0 | Blinks every 30 NES frames (about once a second) |
+| PmodSD in JA | The game's SD card (above) |
+| BTNC | Reset; the SD card is read again |
+| LD0 | Blinks every 30 NES frames (about once a second); fast while the SD card is read |
 | LD2 | The audio codec is set up (every I2C write acknowledged) |
 | LD3 | The codec never answered (three attempts); should stay off |
+| LD4 | SD card error (a card that answered, then failed) |
+| LD5 | The game came from the SD card |
 | LD7 | MMCM locked |
 
 The codec's MCLK is the 25 MHz clock (512 x fs, no codec PLL), so fs = 48.83 kHz. Its headphone and line outputs are
@@ -83,3 +122,8 @@ With `Castlevania III - Dracula's Curse`, built with `make bit NES_ROM=<path to 
 6. In play: the D-pad buttons move Trevor; SW0 up, then down (A): he jumps; SW1 (B): he attacks.
 7. Plug a USB controller into the PMOD-USBHOST in JC: LD6 comes on, and the controller plays Trevor.
 8. BTNC: back to the intro.
+
+From the SD card: `make sd_image SD_ROM=<game.nes>`, write the image to a card, put it in the PmodSD in JA, and press
+BTNC (or `make program`). LD0 blinks fast for a moment, LD5 comes on, and the game starts. Try one game of each
+mapper you have; a card with the same `Castlevania III` over a bitstream built with another game should play as in
+steps 4-8.

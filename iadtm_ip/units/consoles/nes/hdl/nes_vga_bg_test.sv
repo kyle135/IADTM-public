@@ -12,6 +12,7 @@
 `default_nettype none
 `include "nes_chr_rom_data.svh"
 `include "nes_mmc5.svh"
+`include "nes_runtime_cart.svh"
 `ifndef NES_CHR_LO_HEX_FILE
 `define NES_CHR_LO_HEX_FILE "nes_chr_lo.hex"
 `endif
@@ -95,6 +96,7 @@ module nes_vga_bg_test #(
     output wire [7:0]  o_fb_y,              // ... its y (0-239)
     output wire [5:0]  o_fb_idx             // ... its NES palette index
 `endif
+    `NES_RT_PORTS
 );
 
     //-----------------------------------------------------------------------------------
@@ -185,7 +187,15 @@ module nes_vga_bg_test #(
 `else
     localparam integer CHR_ROM_BANKS = CHR_STORAGE_BANKS;
 `endif
+`ifdef NES_RUNTIME_CART
+    // Run-time cartridges: room for the largest CHR ROM (CHR_STORAGE_BANKS x 8 KB), the
+    // game's own size set by i_rt_chr_mask; the build-time cartridge's planes load first.
+    localparam integer CHR_BYTES     = CHR_STORAGE_BANKS * 8192;
+    localparam integer CHR_INIT_BYTES = (`NES_CHR_ROM_HAS_DATA ? CHR_ROM_BANKS : 0) * 8192;
+`else
     localparam integer CHR_BYTES     = (`NES_CHR_ROM_HAS_DATA ? CHR_ROM_BANKS : CHR_STORAGE_BANKS) * 8192;
+    localparam integer CHR_INIT_BYTES = CHR_BYTES;
+`endif
     // log2 of the plane size, spelled out: XST 14.7 does not take $clog2.
     localparam integer CHR_PLANE_AW  = (CHR_BYTES > 131072) ? 17 : (CHR_BYTES > 65536) ? 16 :
                                        (CHR_BYTES > 32768)  ? 15 : (CHR_BYTES > 16384) ? 14 :
@@ -364,7 +374,11 @@ module nes_vga_bg_test #(
             else if (MMC5 && w_mmc5_on)                 // $5105: 0/1 CIRAM, 2 ExRAM, 3 fill
                 f_cart_nt_page = w_mmc5_nt_map[2*i_raw +: 2];
             else if (!i_cart_mapper1_active && !i_cart_mapper4_active)
+`ifdef NES_RUNTIME_CART
+                f_cart_nt_page = {1'b0, f_nt_page(i_raw, i_rt_mirror_v)};
+`else
                 f_cart_nt_page = {1'b0, f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL)};
+`endif
             else begin
                 case (i_cart_mirror_mode)
                     2'b00: f_cart_nt_page = 2'b00;
@@ -1289,12 +1303,32 @@ module nes_vga_bg_test #(
     wire [17:0] w_fet_adr  = w_fet_base + {15'b0, w_fet_row[2:0]};
 
     // Plane address: drop address bit 3 (the plane) and keep what the planes hold.
-    wire [16:0] w_chr_a_full = w_spr_fetch_act ? {w_fet_adr[17:4], w_fet_adr[2:0]}
-                                               : {w_bg_pattern_adr0[17:4], w_bg_pattern_adr0[2:0]};
+    wire [16:0] w_chr_a_full = (w_spr_fetch_act ? {w_fet_adr[17:4], w_fet_adr[2:0]}
+                                                : {w_bg_pattern_adr0[17:4], w_bg_pattern_adr0[2:0]})
+`ifdef NES_RUNTIME_CART
+                               & {i_rt_chr_mask[16:4], i_rt_chr_mask[2:0]}
+`endif
+                               ;
+`ifdef NES_RUNTIME_CART
+    // CHR RAM when the loaded game has no CHR ROM; the board's CHR bytes (in reset) take
+    // port B; every address is masked to the game's CHR size, so its banks mirror.
+    wire        w_chr_wr     = (i_ppu_dat_wr && i_rt_chr_ram && (w_ppu_adr <= 14'h1FFF)) || i_rt_chr_we;
+    wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr;
+    wire [17:0] w_chr_b_src  = i_rt_chr_we ? {1'b0, i_rt_chr_adr} : w_chr_cpu_adr;
+    // The board's bytes go where it says (the mask is still the last game's while it loads)
+    wire [16:0] w_plane_mask = i_rt_chr_we ? 17'h0FFFF : {1'b0, i_rt_chr_mask[16:4], i_rt_chr_mask[2:0]};
+    wire [16:0] w_chr_b_full = (w_chr_b_cpu ? {w_chr_b_src[17:4], w_chr_b_src[2:0]}
+                                            : {w_pat_adr0_nxt[17:4], w_pat_adr0_nxt[2:0]}) & w_plane_mask;
+    wire        w_chr_b_plane = i_rt_chr_we ? i_rt_chr_adr[3] : w_chr_cpu_adr[3];
+    wire [ 7:0] w_chr_b_wdat  = i_rt_chr_we ? i_rt_chr_dat : i_ppu_dat_out;
+`else
     wire        w_chr_wr     = i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr <= 14'h1FFF);
     wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr;
     wire [16:0] w_chr_b_full = w_chr_b_cpu ? {w_chr_cpu_adr[17:4], w_chr_cpu_adr[2:0]}
                                            : {w_pat_adr0_nxt[17:4], w_pat_adr0_nxt[2:0]};
+    wire        w_chr_b_plane = w_chr_cpu_adr[3];
+    wire [ 7:0] w_chr_b_wdat  = i_ppu_dat_out;
+`endif
     // keep: one net per address bit. Vivado otherwise builds the address logic again for
     // each RAMB36 of a 64K-deep plane's cascaded pair, and place_design rejects a pair
     // whose ADDR15 pins are not the same net (DRC REQP-1962).
@@ -1307,8 +1341,8 @@ module nes_vga_bg_test #(
     end : CHR_PORT_A
 
     always_ff @(posedge i_pix_clk) begin : CHR_PORT_B
-        if (w_chr_wr && !w_chr_cpu_adr[3]) r_chr_lo[w_chr_b_adr] <= i_ppu_dat_out;
-        if (w_chr_wr &&  w_chr_cpu_adr[3]) r_chr_hi[w_chr_b_adr] <= i_ppu_dat_out;
+        if (w_chr_wr && !w_chr_b_plane) r_chr_lo[w_chr_b_adr] <= w_chr_b_wdat;
+        if (w_chr_wr &&  w_chr_b_plane) r_chr_hi[w_chr_b_adr] <= w_chr_b_wdat;
         r_chr_b_lo <= r_chr_lo[w_chr_b_adr];
         r_chr_b_hi <= r_chr_hi[w_chr_b_adr];
     end : CHR_PORT_B
@@ -1360,8 +1394,8 @@ module nes_vga_bg_test #(
             r_nametable[idx] = 8'h00;
 `ifdef NES_SYNC_CHR
         if (`NES_CHR_ROM_HAS_DATA) begin
-            $readmemh(`NES_CHR_LO_HEX_FILE, r_chr_lo, 0, (CHR_BYTES / 2) - 1);
-            $readmemh(`NES_CHR_HI_HEX_FILE, r_chr_hi, 0, (CHR_BYTES / 2) - 1);
+            $readmemh(`NES_CHR_LO_HEX_FILE, r_chr_lo, 0, (CHR_INIT_BYTES / 2) - 1);
+            $readmemh(`NES_CHR_HI_HEX_FILE, r_chr_hi, 0, (CHR_INIT_BYTES / 2) - 1);
         end
 `elsif XILINX_ISE
         // XST 14.7 keeps none of this array's contents when they come from the

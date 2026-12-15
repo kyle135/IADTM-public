@@ -18,8 +18,19 @@
 //      audio, codec MCLK) is in phase with the core's: the console leaves reset only on
 //      an edge where r_pix_div is 1, so both are 0 after it and toggle together.
 //      PRG ROM: the core is built with NES_EXTERNAL_PRG and reads its PRG byte address
-//      out; the block RAM here returns the byte two system clocks later, well inside the
-//      14 system clocks before the CPU samples it.
+//      out; the block RAM here (256 KB) returns the byte two system clocks later, well
+//      inside the 14 system clocks before the CPU samples it. The address is masked to
+//      the game's PRG size, so a smaller game's banks mirror.
+//      Cartridges: the core is built with NES_RUNTIME_CART (every mapper, 128 KB of CHR).
+//      The build-time cartridge (NES_ROM at make bit) is the power-up contents and
+//      settings. After each reset zedboard_sd_loader reads an SD card in a PmodSD (JA):
+//      with an image tagged "NES" (sw/nes_sd_files.py) it writes the game's PRG ROM into
+//      the block RAM, its CHR ROM into the core's pattern planes, and its iNES header
+//      into the settings here (mapper, mirroring, CHR RAM, the PRG and CHR sizes), while
+//      the console waits. Each byte is held for four 50 MHz clocks, so the 25 MHz
+//      domains see it. The core's 25 MHz divider runs through the console's reset (its
+//      reset is w_rst_n, as r_pix_div's, so the two stay in phase), so the CHR planes
+//      are clocked during the load.
 //      Video: NES_FRAME_BUFFER: each NES frame goes into one buffer while the other is
 //      shown at 640x480 60 Hz (nes_frame_buffer, generic RTL), 4 bits a colour.
 //      Audio: the APU's 8-bit mix level, sampled on the 25 MHz clock, minus its average
@@ -32,12 +43,16 @@
 //      SW7 Start (up = pressed). SW5: volume (above). BTNC: reset.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC): A or X is A, B or Y is
 //      B; one is player 1 beside the buttons, a second one is player 2.
-//      LEDs: LD0 blinks every 30 NES frames (about once a second), LD2 the codec is set
-//      up, LD3 the codec never answered, LD6 a USB controller is ready, LD7 MMCM locked.
+//      LEDs: LD0 blinks every 30 NES frames (about once a second; fast while the SD card
+//      is read), LD2 the codec is set up, LD3 the codec never answered, LD4 an SD card
+//      error (a card that answered, then failed), LD5 the game came from the card, LD6 a
+//      USB controller is ready, LD7 MMCM locked.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_zedboard_rom.svh"                 // NES_ZED_PRG_HEX, NES_ZED_PRG_BYTES (make)
+`include "nes_cart_data.svh"                    // The built-in cartridge's settings
+`include "nes_chr_rom_data.svh"
 module nes_zedboard_top
 (   //------------------------------------------//---------------------------------------
     // Clock and board I/O                      // Descriptions
@@ -72,12 +87,21 @@ module nes_zedboard_top
     inout  wire           io_usb1_dp,           // JC2: top socket D+
     inout  wire           io_usb1_dn,           // JC8: top socket D-
     inout  wire           io_usb2_dp,           // JC1: bottom socket D+
-    inout  wire           io_usb2_dn            // JC7: bottom socket D-
+    inout  wire           io_usb2_dn,           // JC7: bottom socket D-
+    //------------------------------------------//---------------------------------------
+    // Digilent PmodSD in JA                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_cs,
+    output wire           o_sd_mosi,
+    input  wire           i_sd_miso,
+    output wire           o_sd_sclk
 );
 
     localparam int BLINK_FRAMES = 30;
-    localparam int PRG_BYTES    = `NES_ZED_PRG_BYTES;
-    localparam int PRG_AW       = $clog2(PRG_BYTES);
+    localparam int PRG_BYTES    = `NES_ZED_PRG_BYTES;   // The built-in cartridge's
+    localparam int PRG_MAX      = 262144;               // The block RAM
+    localparam int PRG_AW       = 18;
+    localparam int CHR_MAX      = 131072;               // The core's pattern planes
     localparam int DC_SHIFT     = 22;           // DC blocker: corner 25 MHz / 2^22 / 2 pi
 
     //-----------------------------------------------------------------------------------
@@ -125,9 +149,73 @@ module nes_zedboard_top
         else          r_pix_div <= ~r_pix_div;
     end
 
+    wire                  w_sd_busy;
     always_ff @(posedge w_clk_50) begin
-        if (!w_rst_n)       r_nes_rst_n <= 1'b0;
-        else if (r_pix_div) r_nes_rst_n <= 1'b1;
+        if (!w_rst_n)                     r_nes_rst_n <= 1'b0;
+        else if (r_pix_div && !w_sd_busy) r_nes_rst_n <= 1'b1;   // After the SD card
+    end
+
+    //-----------------------------------------------------------------------------------
+    // The SD card: a game into the PRG block RAM, the CHR planes and the settings (50 MHz)
+    //-----------------------------------------------------------------------------------
+    wire                  w_sd_we, w_sd_loaded, w_sd_err;
+    wire  [31:0]          w_sd_wadr;
+    wire  [7:0]           w_sd_wdat;
+    wire  [2:0]           w_sd_code;
+
+    zedboard_sd_loader #(
+        .TAG            ( "NES     "        ),
+        .HALF_SLOW      ( 84                ),  // 298 kHz
+        .HALF_FAST      ( 4                 )   // 6.25 MHz
+    ) u_sd (
+        .i_clk ( w_clk_50 ), .i_rst_n ( w_rst_n ),
+        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
+        .o_loaded ( w_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
+        .o_err_code ( w_sd_code ), .o_len0 ( ));
+
+    // Each byte held four clocks: PRG at 0x00000, CHR at 0x40000, the header at 0x60000
+    logic [2:0]           r_ld_hold;
+    logic [19:0]          r_ld_adr;
+    logic [7:0]           r_ld_dat;
+    always_ff @(posedge w_clk_50) begin
+        if (!w_rst_n)
+            r_ld_hold <= 3'd0;
+        else if (w_sd_we) begin
+            r_ld_hold <= 3'd4; r_ld_adr <= w_sd_wadr[19:0]; r_ld_dat <= w_sd_wdat;
+        end else if (r_ld_hold != 3'd0)
+            r_ld_hold <= r_ld_hold - 3'd1;
+    end
+    wire                  w_ld_on  = (r_ld_hold != 3'd0);
+    wire                  w_ld_prg = w_ld_on && (r_ld_adr[19:18] == 2'b00);
+    wire                  w_ld_chr = w_ld_on && (r_ld_adr[19:17] == 3'b010);
+    wire                  w_ld_hdr = w_ld_on && (r_ld_adr[19:4] == 16'h6000);
+
+    // The cartridge's settings: the built-in cartridge's until a card's header is in
+    function automatic logic [31:0] smear(input logic [31:0] x);
+        logic [31:0] m;
+        m = x | (x >> 1); m = m | (m >> 2); m = m | (m >> 4); m = m | (m >> 8); m = m | (m >> 16);
+        smear = m;
+    endfunction
+    localparam logic [16:0] CHR_MASK0 = `NES_CHR_ROM_HAS_DATA ? 17'(`NES_CART_CHR_BANKS * 8192 - 1) : 17'd8191;
+    logic [7:0]           r_hdr [0:15];
+    logic [7:0]           r_mapper   = 8'(`NES_CART_MAPPER_NUM);
+    logic                 r_mirror_v = `NES_CART_MIRROR_VERTICAL;
+    logic                 r_chr_ram  = !`NES_CHR_ROM_HAS_DATA;
+    logic [16:0]          r_chr_mask = CHR_MASK0;
+    logic [17:0]          r_prg_mask = 18'(PRG_BYTES - 1);
+    logic                 r_loaded_q = 1'b0;
+    always_ff @(posedge w_clk_50) begin
+        r_loaded_q <= w_sd_loaded;
+        if (w_ld_hdr) r_hdr[r_ld_adr[3:0]] <= r_ld_dat;
+        if (w_sd_loaded && !r_loaded_q) begin                   // A card's game is in
+            r_mapper   <= {r_hdr[7][7:4], r_hdr[6][7:4]};
+            r_mirror_v <= r_hdr[6][0];
+            r_chr_ram  <= (r_hdr[5] == 8'd0);
+            r_chr_mask <= (r_hdr[5] == 8'd0) ? 17'd8191 :
+                          17'(smear({11'd0, r_hdr[5], 13'd0} - 32'd1) & 32'(CHR_MAX - 1));
+            r_prg_mask <= 18'(smear({10'd0, r_hdr[4], 14'd0} - 32'd1) & 32'(PRG_MAX - 1));
+        end
     end
 
 `ifdef XILINX_VIVADO
@@ -206,17 +294,27 @@ module nes_zedboard_top
         .o_fb_we        ( w_fb_we           ),
         .o_fb_x         ( w_fb_x            ),
         .o_fb_y         ( w_fb_y            ),
-        .o_fb_idx       ( w_fb_idx          ));
+        .o_fb_idx       ( w_fb_idx          ),
+        .i_rt_clk_rst_n ( w_rst_n           ),  // The core's divider, as r_pix_div's
+        .i_rt_mapper    ( r_mapper          ),
+        .i_rt_mirror_v  ( r_mirror_v        ),
+        .i_rt_chr_ram   ( r_chr_ram         ),
+        .i_rt_chr_mask  ( r_chr_mask        ),
+        .i_rt_chr_we    ( w_ld_chr          ),
+        .i_rt_chr_adr   ( r_ld_adr[16:0]    ),
+        .i_rt_chr_dat   ( r_ld_dat          ));
 
     //-----------------------------------------------------------------------------------
-    // PRG ROM: block RAM, address and data registered (two system clocks)
+    // PRG ROM: block RAM, address and data registered (two system clocks); the card's
+    // bytes are written while the console is in reset
     //-----------------------------------------------------------------------------------
-    (* rom_style = "block" *) logic [7:0] r_prg [0:PRG_BYTES-1];
+    (* ram_style = "block" *) logic [7:0] r_prg [0:PRG_MAX-1];
     logic [PRG_AW-1:0]    r_prg_adr;
     initial $readmemh(`NES_ZED_PRG_HEX, r_prg, 0, PRG_BYTES - 1);
 
     always_ff @(posedge w_clk_pix) begin
-        r_prg_adr  <= w_prg_adr[PRG_AW-1:0];
+        if (w_ld_prg) r_prg[r_ld_adr[PRG_AW-1:0]] <= r_ld_dat;
+        r_prg_adr  <= w_prg_adr[PRG_AW-1:0] & r_prg_mask;
         r_prg_rdat <= r_prg[r_prg_adr];
     end
 
@@ -318,6 +416,8 @@ module nes_zedboard_top
     //-----------------------------------------------------------------------------------
     logic [5:0]           r_blink_cnt;
     logic                 r_blink;
+    logic [21:0]          r_fast;               // About 6 Hz while the card is read
+    always_ff @(posedge w_clk_pix) r_fast <= r_fast + 1'b1;
     always_ff @(posedge w_clk_pix) begin
         if (!w_pix_rst_n) begin
             r_blink_cnt <= '0; r_blink <= 1'b0;
@@ -328,7 +428,8 @@ module nes_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
-        else o_led <= {w_locked, |w_usb_present, 2'd0, w_ac_error, w_ac_ready, 1'b0, r_blink};
+        else o_led <= {w_locked, |w_usb_present, w_sd_loaded, w_sd_err && (w_sd_code != 3'd1),
+                       w_ac_error, w_ac_ready, 1'b0, w_sd_busy ? r_fast[21] : r_blink};
     end
 
 endmodule
