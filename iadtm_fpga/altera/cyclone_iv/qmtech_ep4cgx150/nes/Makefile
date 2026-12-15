@@ -483,6 +483,11 @@ NES_PUBLIC_NAME ?= $(basename $(notdir $(NES_PUBLIC_ROM)))
 NES_PUBLIC_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/public/$(NES_PUBLIC_NAME)
 NES_PUBLIC_ARGS ?=
 NES_PUBLIC_CART_ARGS ?=
+# The ZedBoard's renderer configuration (the sign-off board): the CHR planes in
+# synchronous RAM and the frame-buffer build, whose raster is locked to the 2C02
+# so sprite 0 hit and overflow land on the 2C02's dots. Set it empty for the
+# VGA-scan raster (the QMTECH build), whose sprite timing is approximate.
+NES_PUBLIC_DEFINES ?= NES_FRAME_BUFFER NES_SYNC_CHR
 NES_PUBLIC_SIM_SRCS := $(NES_FULL_CART_SIM_SRCS) $(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv
 nes_public_rom_check:
 	@set -e; \
@@ -494,6 +499,7 @@ nes_public_rom_check:
 	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths $(NES_PUBLIC_CART_ARGS) \
 		--output "$(NES_PUBLIC_DIR)/nes_cart_data.svh" --manifest "$(NES_PUBLIC_DIR)/rom_manifest.txt"; \
 	if ! CCACHE_DISABLE=1 $(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
+		$(addprefix -D,$(NES_PUBLIC_DEFINES)) \
 		--top-module nes_fpga_rom_tb --Mdir "$(NES_PUBLIC_DIR)/obj" \
 		-I"$(NES_PUBLIC_DIR)" -I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vpublic \
 		$(NES_PUBLIC_SIM_SRCS) > "$(NES_PUBLIC_DIR)/build.log" 2>&1; then \
@@ -535,7 +541,7 @@ nes_public_rom_questa:
 	win_dir=$$(wslpath -m "$(NES_PUBLIC_QUESTA_DIR)"); \
 	sed -i "s|$(NES_PUBLIC_QUESTA_DIR)|$$win_dir|g" "$(NES_PUBLIC_QUESTA_DIR)"/*.svh; \
 	"$(VLIB)" "$$win_dir/work" > /dev/null; \
-	if ! "$(VLOG)" -sv -suppress 7061 -work "$$win_dir/work" \
+	if ! "$(VLOG)" -sv -suppress 7061 -work "$$win_dir/work" $(addprefix +define+,$(NES_PUBLIC_DEFINES)) \
 		+incdir+$$win_dir +incdir+$(call to_win,$(IADTM_CONSOLE_DIR)/hdl) \
 		-y $(call to_win,$(IADTM_CONSOLE_DIR)/hdl) +libext+.sv \
 		$(call to_win_list,$(subst ",,$(NES_PUBLIC_SIM_SRCS))) > "$(NES_PUBLIC_QUESTA_DIR)/vlog.log" 2>&1; then \

@@ -309,6 +309,41 @@ module nes
         end
     end
 
+`ifdef NES_FRAME_BUFFER
+    // The frame buffer drives the monitor, so the renderer's raster is locked to the
+    // 2C02 (nes_vga_bg_test LINE_LOCK): it starts each scanline at dot LOCK_DOT of the
+    // one before, and sprite 0 hit is reported on its dot. Sprite overflow comes from
+    // nes_2c02_sprite_eval, which scans OAM on the 2C02's dots (its own 256-byte copy),
+    // the hardware's diagonal scan after the eighth sprite included.
+    localparam logic [8:0] LOCK_DOT = 9'd290;
+    logic r_line_go;
+    logic r_frame_go;
+    wire  w_eval_sprite_overflow;
+    always_ff @(posedge w_sys_clk) begin
+        if (!w_sys_rst_n) begin
+            r_line_go  <= 1'b0;
+            r_frame_go <= 1'b0;
+        end else begin
+            r_line_go  <= w_ppu_tick && (w_ppu_dot == LOCK_DOT) && (w_ppu_scanline <= 9'd238);
+            r_frame_go <= w_ppu_tick && (w_ppu_dot == LOCK_DOT) && (w_ppu_scanline == 9'd261);
+        end
+    end
+    nes_2c02_sprite_eval u_nes_2c02_sprite_eval (
+        .i_clk(w_sys_clk), .i_rst_n(w_sys_rst_n), .i_ppu_tick(w_ppu_tick),
+        .i_dot(w_ppu_dot), .i_scanline(w_ppu_scanline),
+        .i_rendering_enabled(w_ppu_mask[3] || w_ppu_mask[4]),
+        .i_sprite_16(w_ppu_ctrl[5]), .i_oam_wr(w_ppu_oam_wr),
+        .i_oam_adr(w_ppu_oam_adr), .i_oam_dat(w_ppu_oam_dat),
+        .i_cpu_oam_adr(w_ppu_oam_adr), .i_secondary_adr(5'd0),
+        .o_cpu_oam_dat(), .o_secondary_dat(),
+        .o_sprite_overflow(w_eval_sprite_overflow),
+        .o_eval_n(), .o_eval_m()
+    );
+    wire w_status_sprite_overflow = w_eval_sprite_overflow;
+`else
+    wire w_status_sprite_overflow = w_sprite_overflow;
+`endif
+
     nes_2c02_timing u_nes_2c02_timing
     (
         .i_clk               ( w_sys_clk              ),
@@ -484,7 +519,7 @@ module nes
         .i_ppu_vblend_first_dot( r_ppu_vblend_first_dot), // [ 1] vblank ended in a CPU cycle's first dot
         .i_ppu_a12          ( r_ppu_a12_cyc     ), // [ 1] MMC3 pattern-fetch A12 (per CPU cycle)
         .i_ppu_sprite0_hit  ( w_sprite0_hit     ), // [ 1] PPU sprite 0 hit status
-        .i_ppu_sprite_overflow( w_sprite_overflow ), // [ 1] PPU sprite overflow status
+        .i_ppu_sprite_overflow( w_status_sprite_overflow ), // [ 1] PPU sprite overflow status
         .i_ppu_dat_in       ( w_ppu_dat_in      ), // [ 8] PPUDATA read input from video memory model
         .i_ppu_dat_underlay ( w_ppu_dat_underlay), // [ 8] Palette-underlay byte for PPUDATA read buffering
         .o_ppu_ctrl         ( w_ppu_ctrl        ), // [ 8] PPU control register
@@ -587,7 +622,10 @@ module nes
         .o_sprite0_hit      ( w_sprite0_hit     ), // [ 1] Sprite 0 hit indicator
         .o_sprite_overflow  ( w_sprite_overflow  )  // [ 1] Sprite overflow indicator
 `ifdef NES_FRAME_BUFFER
-        ,.i_frame_sync      ( w_frame_start      ), // [ 1] NES frame start
+        ,.i_line_go         ( r_line_go          ), // [ 1] Draw the next scanline
+        .i_frame_go         ( r_frame_go         ), // [ 1] Draw the frame
+        .i_ppu_dot          ( w_ppu_dot          ), // [ 9] 2C02 dot
+        .i_ppu_scanline     ( w_ppu_scanline     ), // [ 9] 2C02 scanline
         .o_fb_we            ( o_fb_we            ), // [ 1] Frame buffer pixel
         .o_fb_x             ( o_fb_x             ), // [ 8]
         .o_fb_y             ( o_fb_y             ), // [ 8]

@@ -284,9 +284,11 @@ must see exactly and what a VGA monitor needs are not the same thing:
 The CPU-visible timing (vblank, NMI, the MMC3's A12 clock) comes from
 `nes_2c02_timing` and is exact to the dot. The picture comes from `nes_vga_bg_test`,
 which draws on VGA timing. A program therefore sees a correctly timed 2C02, while the
-monitor sees a standard 640 x 480 picture with the NES image scaled 2x. The cost is
-that anything the renderer reports back, sprite 0 hit and sprite overflow, is timed by
-the VGA scan rather than the 2C02's dots (section 16).
+monitor sees a standard 640 x 480 picture with the NES image scaled 2x. Without
+`NES_FRAME_BUFFER` the cost is that anything the renderer reports back, sprite 0 hit and
+sprite overflow, is timed by the VGA scan rather than the 2C02's dots (section 16). With
+it (the ZedBoard build) the renderer's raster is locked to the 2C02's scanlines, sprite 0
+hit is reported on its dot, and overflow comes from `nes_2c02_sprite_eval` (below).
 
 ## 7. PPU Registers: `nes_ppu_regs`
 
@@ -371,7 +373,7 @@ Despite its name, it renders backgrounds, sprites, palettes and the MMC5's exten
 
 | | Visible | Front porch | Sync | Back porch | Total |
 | --- | --- | --- | --- | --- | --- |
-| Horizontal (pixels) | 640 | 16 | 96 | 48 | 800 |
+| Horizontal (pixels) | 640 | 16 (4 with `NES_FRAME_BUFFER`) | 96 | 48 | 800 (788) |
 | Vertical (lines) | 480 | 10 | 2 | 33 (8 with `NES_FRAME_BUFFER`) | 525 (500) |
 
 At 25 MHz that is the standard 640 x 480 at about 60 Hz. The NES image (256 x 240) is
@@ -437,7 +439,8 @@ then decides between it and an opaque background pixel.
 
 **Sprite 0 hit** sets when an opaque pixel of OAM sprite 0 overlaps an opaque
 background pixel, except at x = 255, in a clipped left column, or with either layer
-hidden. It latches and clears at the pre-render line, as does overflow.
+hidden. It latches and clears at the pre-render line, as does overflow. With
+`NES_FRAME_BUFFER` both are timed to the 2C02's dots instead (next section).
 
 ### Colour
 
@@ -446,12 +449,34 @@ approximates the 2C02's NTSC colours. **Greyscale** (PPUMASK bit 0) masks the in
 with `$30`, leaving the four greys of column 0. **Emphasis** (PPUMASK bits 5-7)
 attenuates the two channels that are not emphasised.
 
-### The frame-buffer stream
+### The frame-buffer stream and the line lock
 
 With `NES_FRAME_BUFFER` the renderer also emits each NES pixel once, as
-(x, y, palette index), on `o_fb_*`, synchronised to the 2C02 frame start. A board top
-can write that into its own frame buffer and scan it out at any resolution (the ZedBoard
-build does, with its `nes_frame_buffer`). The vertical back porch then shrinks to 8 lines.
+(x, y, palette index), on `o_fb_*`. A board top writes that into its own frame buffer
+and scans it out at any resolution (the ZedBoard build does, with its
+`nes_frame_buffer`), so the renderer's own raster no longer has to be a monitor's. It is
+locked to the 2C02 instead (`LINE_LOCK`):
+
+- Each NES scanline is drawn on two raster lines (788 clocks each: the front porch is
+  4 pixels), which start when `nes.sv` pulses `i_line_go` at dot `LOCK_DOT` (290) of the
+  scanline before it, or `i_frame_go` at dot 290 of the pre-render line for scanline 0.
+  Each odd visible line, and the frame's last (of 500), waits at the end of its front
+  porch for the next pulse, so the spacing from hsync to the picture is unchanged.
+- Pixel x of scanline y is then drawn about 7 + 0.57x dots before the 2C02's dot x + 1
+  (7 dots for x = 0, about 150 for x = 255).
+  The first sprite 0 hit drawn in a frame (on the first of the two lines) is held with
+  its x and y and reported when the 2C02 reaches scanline y, dot x + 1, as the 2C02 does.
+  It clears at the pre-render line's dot 1.
+- Sprite overflow comes from `nes_2c02_sprite_eval`, which scans its own copy of OAM on
+  the 2C02's dots (dots 65-256, two per entry), the hardware's diagonal scan after the
+  eighth sprite included, and clears at the pre-render line's dot 1.
+- The vertical scroll (t to v) is copied when the frame starts, at the pre-render line's
+  dot 290 (the 2C02 copies it at dots 280-304).
+
+Because the picture is drawn ahead of the 2C02, a register write while a scanline is
+drawn (a mid-line palette or PPUMASK change) reaches the picture a few pixels later than
+on the 2C02, and the horizontal scroll is taken at about dot 335 of the scanline before
+rather than dot 257. The status flags the CPU reads are not affected.
 
 ## 10. The Reference Renderer (Simulation)
 
@@ -625,14 +650,16 @@ that ExRAM accepts writes only while rendering.
 | --- | --- |
 | `NES_EXTERNAL_PRG` | PRG ROM leaves the core: `nes_prg_banks` drives the banked byte address on `o_ext_prg_adr` (20 bits) and returns `i_ext_prg_rdat`, carried up through every level by `nes_ext_prg.svh`. The data must be valid within one CPU cycle, about 14 system clocks; the ZedBoard's block RAM answers in 2 |
 | `NES_SYNC_CHR` | Pattern memory as two synchronous dual-port plane memories (block RAM) instead of one asynchronous array |
-| `NES_FRAME_BUFFER` | Adds the `o_fb_*` pixel stream and shortens the VGA frame to 500 lines |
+| `NES_FRAME_BUFFER` | Adds the `o_fb_*` pixel stream, shortens the VGA frame to 500 lines of 788 clocks and locks it to the 2C02 (sprite 0 hit and overflow on the 2C02's dots; section 9) |
 
 The ZedBoard build uses all three.
 
 ## 16. Known Limits
 
-- **Sprite 0 hit and overflow timing** comes from the VGA-scan renderer, not the 2C02's
-  dots, so it is approximate. That is behind most of the public test ROM failures
+- **Sprite 0 hit and overflow timing** without `NES_FRAME_BUFFER` (the QMTECH build)
+  comes from the VGA-scan renderer, not the 2C02's dots, so it is approximate. Gate X
+  runs the ZedBoard's configuration (`NES_FRAME_BUFFER`), where it is exact. Before that
+  it was behind most of the public test ROM failures
   (`VER-032`).
 - **8x16 sprites** fetch from table `$1000` in the A12 model (section 8).
 - **One game per bitstream** (`FEAT-041`).

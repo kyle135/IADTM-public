@@ -17,7 +17,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 77 of 87 pass |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 86 of 87 pass |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
 | [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
 
@@ -191,9 +191,14 @@ results and simulator configuration, and no failures waived by hand.
 `oam_stress` passes since 2026-12-15: it runs for about 1,800 frames, and its budget is now
 3600 frames (it was 300, so it always timed out).
 
-**Still failing (10):** sprite 0 hit timing and sprite overflow (sprite 0
-hit timing comes from the VGA-scan renderer), including `ppu_read_buffer`, whose sprite 0
-hit cases fail. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
+The run builds the ZedBoard's renderer configuration (`NES_PUBLIC_DEFINES`, by default
+`NES_FRAME_BUFFER NES_SYNC_CHR`): its raster is locked to the 2C02, sprite 0 hit is
+reported on its dot and overflow comes from `nes_2c02_sprite_eval`, which since
+2026-12-15 passes every `sprite_hit_tests` and `sprite_overflow_tests` ROM.
+
+**Still failing (1):** `ppu_read_buffer`. Its sprite 0 hit, DMA and RAM-mirror cases
+pass; its code run through the PPU registers (`$2000`-`$3FFF`) then reaches `$4013` and
+executes BRK. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
 `vram_access`, `ppu_open_bus`, `test_cpu_exec_space_ppuio`, `cpu_dummy_writes_ppumem`): the
 power-up palette values, OAM DMA visible to `$2004` reads, the palette read's nametable
 underlay, the PPU decay register, attribute bytes reading with bits 2-4 clear, `$2006`'s

@@ -27,14 +27,9 @@
 # test_cpu_exec_space_ppuio and cpu_dummy_writes_ppumem; ppu_read_buffer now runs to its report.
 # 2026-12-15, 77 of 87: oam_stress had a 300-frame budget for a test of about 1,800 frames;
 # with 3600 it passes. $2004 writes now reach the PPU's OAM at the written address.
+# 2026-12-15, 86 of 87 (the run now builds the ZedBoard's NES_FRAME_BUFFER NES_SYNC_CHR,
+# whose raster is locked to the 2C02): sprite 0 hit is reported on the 2C02's dot and
+# overflow comes from nes_2c02_sprite_eval, which clears every sprite_hit and
+# sprite_overflow row.
 # path	issue	area
-ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	PPU sprite 0 hit timing (every "Hi" case), after DMA and RAM-mirror setups
-sprite_hit_tests_2005.10.05/07.screen_bottom.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_hit_tests_2005.10.05/09.timing_basics.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_hit_tests_2005.10.05/10.timing_order.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_overflow_tests/1.Basics.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_overflow_tests/2.Details.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_overflow_tests/3.Timing.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_overflow_tests/4.Obscure.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_overflow_tests/5.Emulator.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-sprite_hit_tests_2005.10.05/11.edge_timing.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
+ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	Code run through the PPU registers ($2000-$3FFF) reaches $4013 and executes BRK; its sprite 0 hit, DMA and RAM-mirror cases pass

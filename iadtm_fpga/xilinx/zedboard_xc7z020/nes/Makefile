@@ -137,6 +137,7 @@ CHECK_ROMS   ?= $(TR)/mmc3_test_2/rom_singles/1-clocking.nes $(TR)/instr_test-v5
 	$(TR)/ppu_read_buffer/test_ppu_read_buffer.nes $(TR)/blargg_apu_2005.07.30/01.len_ctr.nes
 CHECK_FRAMES ?= 90
 sim_check:
+	mkdir -p $(BUILD_DIR)
 	set -e; for rom in $(CHECK_ROMS); do \
 		echo "== $$rom"; \
 		$(MAKE) --no-print-directory sim NES_ROM=$$rom SIM_FRAMES=$(CHECK_FRAMES) > $(BUILD_DIR)/check_a.log 2>&1; \

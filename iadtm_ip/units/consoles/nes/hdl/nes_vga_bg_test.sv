@@ -90,7 +90,11 @@ module nes_vga_bg_test #(
     //--------------------------------------//-------------------------------------------
     // Frame buffer output (NES_FRAME_BUFFER) // Descriptions
     //--------------------------------------//-------------------------------------------
-    ,input  wire       i_frame_sync,        // NES frame start (2C02 scanline 0, dot 0)
+    ,input  wire       i_line_go,           // Start drawing the next scanline (2C02 dot LOCK_DOT
+                                            // of the scanline before it, scanlines 0-238)
+    input  wire        i_frame_go,          // Start drawing the frame (dot LOCK_DOT of line 261)
+    input  wire [8:0]  i_ppu_dot,           // 2C02 dot (sprite 0 hit is reported on its dot)
+    input  wire [8:0]  i_ppu_scanline,      // 2C02 scanline
     output wire        o_fb_we,             // One NES pixel this clock
     output wire [7:0]  o_fb_x,              // ... its x (0-255)
     output wire [7:0]  o_fb_y,              // ... its y (0-239)
@@ -113,7 +117,11 @@ module nes_vga_bg_test #(
     // │                  └──────────────────────────────────────────┘                  │
     // └────────────────────────────────────────────────────────────────────────────────┘
     localparam integer H_VISIBLE = 640;                 // 640 pixel visible area
+`ifdef NES_FRAME_BUFFER
+    localparam integer H_FRONT   = 4;                   // Line-locked: two lines fit one NES scanline
+`else
     localparam integer H_FRONT   = 16;                  // 16 pixel front porch
+`endif
     localparam integer H_SYNC    = 96;                  // 96 pixel sync pulse
     localparam integer H_BACK    = 48;                  // 48 pixel back porch
     localparam integer H_TOTAL   = H_VISIBLE + H_FRONT + H_SYNC + H_BACK;
@@ -1099,7 +1107,11 @@ module nes_vga_bg_test #(
 `else
     wire w_sprite0_hit_event = r_d_spr_vis && r_d_spr0 && w_bg_visible && r_d_x_not255;
 `endif
+`ifdef NES_FRAME_BUFFER
+    assign o_sprite0_hit = r_sprite0_hit_status;
+`else
     assign o_sprite0_hit = r_sprite0_hit_status | w_sprite0_hit_event;
+`endif
 
     //-----------------------------------------------------------------------------------
     // Sprite Evaluation and Pattern Fetch
@@ -1230,36 +1242,61 @@ module nes_vga_bg_test #(
 `ifndef NES_SYNC_CHR
     NES_FRAME_BUFFER_needs_NES_SYNC_CHR u_check ();   // the outputs use the r_d_* signals
 `endif
-    // NES_FRAME_BUFFER: the raster is locked to the NES frame. Its 500 lines take
-    // 16.0 ms, the NES frame 16.64 ms, so the last line repeats until the 2C02's
-    // frame start and the raster then begins with it; a line pair (64 us) is close to
-    // an NES scanline (63.6 us), so the raster tracks the NES picture to within about
-    // two scanlines. Each NES pixel (the first of its 2x2 VGA pixels) is then put out
+    // NES_FRAME_BUFFER: the raster is locked to the 2C02's scanlines (LINE_LOCK,
+    // below). Each NES pixel (the first of its 2x2 VGA pixels) is put out
     // for a frame buffer as its palette index, from the same one-clock-late signals as
     // o_r/o_g/o_b (greyscale as f_nes_rgb_masked applies it; colour emphasis is not
     // carried).
-    reg         r_frame_sync_d;                     // i_frame_sync, one clock earlier
-    reg         r_frame_go;                         // The NES frame has started
+    // Line lock. The frame buffer, not this raster, drives the monitor, so the raster
+    // follows the 2C02: each NES scanline is drawn on two lines of the raster that start
+    // when i_line_go (or i_frame_go, for scanline 0) says, about 50 dots before the 2C02
+    // reaches that scanline. Each odd visible line, and the frame's last, waits at the end
+    // of its front porch for the next go, so hsync-to-picture spacing is unchanged. The
+    // picture is drawn a little ahead of the 2C02's dots, and sprite 0 hit is reported
+    // on the dot the 2C02 would report it (below).
+    reg         r_go_line;                          // i_line_go seen, not yet used
+    reg         r_go_frame;                         // i_frame_go seen, not yet used
+    wire        w_hold_point = (r_h == 10'(H_VISIBLE + H_FRONT - 1)) && r_v[0] &&
+                               ((r_v < 10'(NES_WIN_H - 1)) || (r_v == 10'(V_TOTAL - 1)));
+    wire        w_frame_line = (r_v == 10'(V_TOTAL - 1));
+    wire        w_hold       = w_hold_point && (w_frame_line ? !r_go_frame : !r_go_line);
+    wire        w_frame_release = w_hold_point && w_frame_line && r_go_frame;
     reg         r_d_fb_we;
     reg  [ 7:0] r_d_fb_x;
     reg  [ 7:0] r_d_fb_y;
     reg  [ 5:0] r_d_spr_idx6;
     reg         r_d_grey;
     wire [ 5:0] w_fb_idx_raw;
+    // The pixel the hit event belongs to (the event is a clock late with NES_SYNC_CHR).
+    reg         r_hit_pending;                      // A hit drawn, its dot not yet reached
+    reg  [ 7:0] r_hit_x;
+    reg  [ 7:0] r_hit_y;
+  `ifdef NES_SYNC_CHR
+    wire [ 7:0] w_hit_x = r_d_fb_x;
+    wire [ 7:0] w_hit_y = r_d_fb_y;
+  `else
+    wire [ 7:0] w_hit_x = w_nes_x;
+    wire [ 7:0] w_hit_y = w_nes_y;
+  `endif
 
-    always_ff @(posedge i_pix_clk) begin : FRAME_SYNC
+    always_ff @(posedge i_pix_clk) begin : LINE_LOCK
         if (!i_rst_n) begin
-            r_frame_sync_d <= 1'b0;
-            r_frame_go     <= 1'b0;
+            r_go_line  <= 1'b0;
+            r_go_frame <= 1'b0;
+        end
+        else if (w_frame_release) begin
+            r_go_line  <= 1'b0;
+            r_go_frame <= 1'b0;
         end
         else begin
-            r_frame_sync_d <= i_frame_sync;
-            if (i_frame_sync && !r_frame_sync_d)
-                r_frame_go <= 1'b1;
-            else if ((r_h == (H_TOTAL - 1)) && (r_v == (V_TOTAL - 1)))
-                r_frame_go <= 1'b0;
+            if (i_line_go)
+                r_go_line <= 1'b1;
+            else if (w_hold_point && !w_frame_line && r_go_line)
+                r_go_line <= 1'b0;
+            if (i_frame_go)
+                r_go_frame <= 1'b1;
         end
-    end : FRAME_SYNC
+    end : LINE_LOCK
 
     always_ff @(posedge i_pix_clk) begin : FRAME_BUFFER_PIXEL
         r_d_fb_we    <= w_visible && w_in_nes_view && !w_src_x[0] && !r_v[0];
@@ -1498,22 +1535,48 @@ module nes_vga_bg_test #(
             r_v_scanline <= 15'd0;
             r_fine_x     <= 3'd0;
             r_sprite0_hit_status <= 1'b0;
+`ifdef NES_FRAME_BUFFER
+            r_hit_pending        <= 1'b0;
+            r_hit_x              <= 8'd0;
+            r_hit_y              <= 8'd0;
+`endif
         end else begin
+`ifdef NES_FRAME_BUFFER
+            // Sprite 0 hit on the 2C02's dot: the line-locked raster draws pixel x before
+            // the 2C02 reaches dot x + 1, so the first hit of the frame is held until then.
+            // It clears at the pre-render line's dot 1.
+            if ((i_ppu_scanline == 9'd261) && (i_ppu_dot == 9'd1)) begin
+                r_sprite0_hit_status <= 1'b0;
+                r_hit_pending        <= 1'b0;
+            end else begin
+                if (w_sprite0_hit_event && !r_v[0] && !r_hit_pending && !r_sprite0_hit_status) begin
+                    r_hit_pending <= 1'b1;
+                    r_hit_x       <= w_hit_x;
+                    r_hit_y       <= w_hit_y;
+                end
+                if (r_hit_pending && (i_ppu_scanline == {1'b0, r_hit_y}) &&
+                    (i_ppu_dot > {1'b0, r_hit_x})) begin
+                    r_sprite0_hit_status <= 1'b1;
+                    r_hit_pending        <= 1'b0;
+                end
+            end
+`else
             if ((r_v == 10'(V_TOTAL - 3)) && (r_h == 10'd0))
                 r_sprite0_hit_status <= 1'b0;
             else if (w_sprite0_hit_event)
                 r_sprite0_hit_status <= 1'b1;
+`endif
 
             // Horizontal and vertical counters update logic.                               //----------------------
+`ifdef NES_FRAME_BUFFER
+            if (w_hold) begin
+                // Wait for the 2C02 (see LINE_LOCK).
+            end else
+`endif
             if (r_h == (H_TOTAL - 1)) begin                                                 // If the horizontal counter reaches the end of the line,
                 r_h <= 10'd0;                                                               // reset the horizontal counter to 0
                 if (r_v == (V_TOTAL - 1)) begin                                             // If the vertical counter reaches the end of the frame,
-`ifdef NES_FRAME_BUFFER
-                    if (r_frame_go)                                                         // start the next one with the NES frame
-                        r_v <= 10'd0;                                                       // (until then the last line repeats).
-`else
                     r_v <= 10'd0;                                                           // reset the vertical counter to 0.
-`endif
                 end
                 else                                                                        // Otherwise, 
                     r_v <= r_v + 10'd1;                                                     // increment the vertical counter.
@@ -1522,7 +1585,11 @@ module nes_vga_bg_test #(
             end
 
             // Update the vertical frame register 
+`ifdef NES_FRAME_BUFFER
+            if (w_frame_release) // The 2C02 is at the pre-render line's dot LOCK_DOT (it copies t to v at dots 280-304)
+`else
             if (r_v == 10'(V_TOTAL - 3) && r_h == 10'd0) // Are we at the end of the last scanline of the frame? (scanline 261 in 0-based counting; line 522 of 525)
+`endif
                 r_v_frame <= w_t_reg; // Update the vertical frame register with the temporary register value (w_t_reg) at the end of the last scanline of the frame.
 
             // Update the vertical scanline register and fine X scroll at the start of each visible scanline.
