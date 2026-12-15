@@ -497,6 +497,43 @@ The plan:
 - **Regression:** `make sh2_trace` and `make sh2_trace_ce` 318 of 318 each, `make
   sh2_timing` 264 of 264 (4 skipped), `make sh2_yaul`.
 
+**The board smoke test (2026-12-14).** One `hit_sh2` on the ZedBoard, clocked as D7
+says, runs eight of the directed programs:
+
+- **The system** (`syn/ss_sh2_zedboard.sv`, `syn/ss_sh2_board_sys.sv` in `consoles/ss`):
+  - an MMCM makes 57.23 MHz from the board's 100 MHz, and `i_ce` is every other clock
+    (an SH-2 clock of 28.6 MHz);
+  - the programs are `branch`, `exceptions`, `muldiv`, `onchip_access`, `divu`, `wdt`,
+    `bsc` and `cache`, in block RAM;
+  - each in turn is copied into a cleared RAM, the core is reset and runs it, and the
+    program's STATUS word decides pass or fail;
+  - the LEDs show the results. All switches off, LDn stays lit while program n has
+    passed every run. SW3 runs the program SW2-SW0 selects, again and again, and the
+    LEDs latch the first failure's check number.
+- **Targets:** `make sh2_board_sim` (one round in Verilator), `make sh2_board_bit`
+  (written only if timing is met) and `make sh2_board_program` (JTAG; a power cycle
+  erases it).
+- **The build:** 11,139 LUTs, 3,643 flip-flops, 64 block RAM tiles, 4 DSPs, WNS
+  +0.354 ns (Fmax 58.4 MHz). The XDC gives two clocks only to paths between the
+  system's own registers; paths from the `i_ce` register keep one.
+- **A D7 bug it found:** the core ANDed `i_ce` into the fetch's bus request (`w_fdo`).
+  - That request heads the cache lookup, the bus arbiter and MAC's operand, so those
+    paths started at a register that changes every clock, and had one clock, not two.
+    The first build missed timing by 11.2 ns.
+  - The out-of-context fit missed it: there `i_ce` came from an input port, and paths
+    from input ports aren't timed.
+  - Now `w_fdo` is the same on both fabric clocks of an SH-2 clock; only the slot's end
+    takes `i_ce`. The rule: `i_ce` may enable a register, but must not enter logic at
+    the head of a two-clock path.
+  - After the fix: `make sh2_trace` and `make sh2_trace_ce` 318 of 318, `make
+    sh2_timing` 264 of 264 (4 skipped), `make sh2_yaul` and `make top_lint` pass.
+- **On the board:** all eight pass, round after round, after BTNC and straight after a
+  fresh configuration. `divu` alone ran for minutes, thousands of runs, without a
+  failure.
+- **Not explained:** on an earlier build (WNS +0.120 ns), `divu`'s LED was once seen
+  dark. It never recurred; a switch left on, or a rare timing failure, are both
+  possible.
+
 **Left for later:**
 - The 0.21 ns margin is thin. Taking MAC's memory operand from a register (it already
   waits in the mm states) would cut the longest path; the timing model must agree.

@@ -492,16 +492,19 @@ module hit_sh2_core
     //-----------------------------------------------------------------------------------
     // Slot end
     //-----------------------------------------------------------------------------------
-    logic         w_fdo;                    // the fetch bus cycle is on this clock
+    // w_fdo, the fetch's bus request, is the same on every fabric clock of an SH-2 clock:
+    // it must not carry i_ce, which would start the cache, arbiter and MAC paths at a
+    // register that toggles every clock and cost D7 its two clocks (multicycle 2).
+    logic         w_fdo;                    // the fetch bus cycle is on this SH-2 clock
     always_comb begin
         w_slot_end = 1'b0;
         w_fdo      = 1'b0;
-        if (w_run && i_ce) begin
+        if (w_run) begin
             if (!r_ph && r_mv) begin
-                w_slot_end = w_ma_done && !(w_fbus || w_lu);
+                w_slot_end = i_ce && w_ma_done && !(w_fbus || w_lu);
             end else begin
                 w_fdo      = w_fbus;
-                w_slot_end = w_fbus ? i_bus_ready : 1'b1;
+                w_slot_end = i_ce && (w_fbus ? i_bus_ready : 1'b1);
             end
         end
     end

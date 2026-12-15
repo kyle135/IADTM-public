@@ -86,7 +86,7 @@ Proposed at scoping. **Confirmed** rows were decided by the user on 2026-12-11; 
 | D4 | Zynq ARM | Proposed: **PL only**, as on the TurboDuo | Keeps the build one bitstream plus the DDR load. Moving the CD firmware to the ARM is the first fallback if logic runs out |
 | D5 | Test content | **Confirmed:** the user has a Saturn BIOS and game discs and will supply the dumps (paths asked for when a gate needs them). No audio CD: Gate 10's CD-player check uses an audio-only image made from a game disc's CD-DA tracks. Never commit any of them | As for the PS1 and TurboDuo |
 | D6 | Out of scope | PAL timing, the MPEG/Video CD card, the Saturn modem, keyboard/mouse/analog pad, the Saturn link cable | Can be added later |
-| D7 | SH-2 clocking | **Confirmed (2026-12-13): one fabric clock, `i_ce` for the SH-2s**: the fabric at least twice the SH-2 clock (57.27 MHz at fit checkpoint 1), `i_ce_sys` marking the SH-2's clocks (every second fabric clock at 28.6364 MHz, a little less often at 26.8465), and `hit_sh2`'s paths constrained to two fabric clocks. The bus holds what it gives an SH-2 until an `i_ce` clock | A single-clock SH-2 makes only about 28.8 MHz (a cache hit feeds MAC in one clock), so its own clock domain would gain nothing and add crossings and a clock switch for CKCHG320/352. `make sh2_trace_ce` checks the cores with idle clocks between `i_ce` pulses ([Gate 2](#gate-2)) |
+| D7 | SH-2 clocking | **Confirmed (2026-12-13): one fabric clock, `i_ce` for the SH-2s**: the fabric at least twice the SH-2 clock (57.27 MHz at fit checkpoint 1), `i_ce_sys` marking the SH-2's clocks (every second fabric clock at 28.6364 MHz, a little less often at 26.8465), and `hit_sh2`'s paths constrained to two fabric clocks. The bus holds what it gives an SH-2 until an `i_ce` clock | A single-clock SH-2 makes only about 28.8 MHz (a cache hit feeds MAC in one clock), so its own clock domain would gain nothing and add crossings and a clock switch for CKCHG320/352. `make sh2_trace_ce` checks the cores with idle clocks between `i_ce` pulses ([Gate 2](#gate-2)). Checked on the board (2026-12-14): one `hit_sh2` at 57.23 MHz passes eight directed programs on the ZedBoard. `i_ce` may enable registers, but must not enter logic at the head of a two-clock path (the smoke test found one such path) |
 
 ## 4. Memory plan (ZedBoard)
 
@@ -176,7 +176,7 @@ Size is relative: **S** about a TurboDuo phase, **M** a few, **L** about a PS1 g
 | --- | --- | --- | --- |
 | [0](#gate-0) | Structural sketch and toolchain | S | Done but one item: the map against the SCU manual (Yaul moved to Gate 1) |
 | [1](#gate-1) | SH-2 instruction correctness | L | Done (2026-12-13): every instruction, branch and exception matches `sh2_ref.py`; the pipeline gives the manual's cycle counts; a Yaul-built program runs |
-| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC, fit checkpoint 1; D7 (clocking) confirmed; D1 (the board, after the fit) awaits the user |
+| [2](#gate-2) | SH-2 on-chip modules and cache | L | In progress: the plan is `hit_sh2/doc/HIT_SH2_GATE2.md`; steps 1-5 done: INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC, fit checkpoint 1; D7 (clocking) confirmed and run on the ZedBoard (smoke test, 2026-12-14); D1 (the board, after the fit) awaits the user |
 | [3](#gate-3) | Two CPUs on the bus; the BIOS starts | M | Not started |
 | [4](#gate-4) | SCU: interrupts, DMA, timers, DSP | L | Not started |
 | [5](#gate-5) | VDP2 first pixel | L | Not started |
@@ -325,6 +325,22 @@ Step 5 done (2026-12-13):
   `make sh2_trace_ce` runs the suite with idle clocks between `i_ce` pulses (318 of
   318); it found and fixed two pins sampled off `i_ce` (NMI for the DMAC, FTI).
 
+Board smoke test (2026-12-14):
+- **The test.** `make sh2_board_bit` and `make sh2_board_program`: one `hit_sh2` on
+  the ZedBoard at 57.23 MHz with `i_ce` every other clock, running eight directed
+  programs (`branch`, `exceptions`, `muldiv`, `onchip_access`, `divu`, `wdt`, `bsc`,
+  `cache`) in turn from block RAM. The LEDs show which pass (`syn/ss_sh2_zedboard.sv`
+  explains them). `make sh2_board_sim` runs the same system in Verilator.
+- **The build.** 11,139 LUTs, 3,643 flip-flops, 64 block RAM tiles, 4 DSPs; WNS
+  +0.354 ns.
+- **A D7 bug found.** The core gated its fetch's bus request with `i_ce`, which gave
+  the cache, arbiter and MAC paths one fabric clock instead of two (the first build
+  missed timing by 11.2 ns). Fixed in `hit_sh2_core.sv`; the SH-2 suites pass again.
+- **Result.** All eight pass, round after round, after BTNC and straight after a
+  fresh configuration; `divu` alone ran thousands of times without a failure. One
+  earlier reading of `divu` failing, on a build with less timing margin, never
+  recurred.
+
 - [x] Cache: 4-way, 16-byte lines, LRU; two-way + 2 KB RAM mode; cache-through,
       purge and address/data-array areas; `CCR`. (Step 3.)
 - [x] DIVU (32/32 and 64/32, overflow, its interrupt), FRT (compare, overflow, input
@@ -335,6 +351,8 @@ Step 5 done (2026-12-13):
       (`intc.S`, `divu.S`, `frt.S`, `wdt.S`, `bsc.S`, `stubs.S`, `cache.S`, `dmac.S`).
 - [x] **Fit checkpoint 1** recorded ([section 5](#fit-checkpoints)): 21,591 LUTs for the
       two `hit_sh2`.
+- [x] **Board smoke test**: one `hit_sh2` passes eight directed programs on the
+      ZedBoard with D7's clocking (2026-12-14).
 
 <a id="gate-3"></a>
 

@@ -162,7 +162,48 @@ sh2_pair_fit:
 	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
 	    $(SH2_PAIR_FIT_DIR)/ss_sh2_pair_utilization.rpt | head -8
 
-.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit verilator_compile_for_simulation verilator_all questa_all clean
+# Gate 2 board smoke test: one hit_sh2 on the ZedBoard (syn/ss_sh2_zedboard.sv), 57.23
+# MHz with i_ce every other clock, running eight directed programs from block RAM; the
+# LEDs show the results. sh2_board_rom assembles the programs into the ROM image;
+# sh2_board_sim runs one round of them on the system in Verilator
+# (hvl/ss_sh2_board_tb.sv); sh2_board_bit builds the bitstream (written only if timing
+# is met); sh2_board_program loads it over JTAG.
+SH2_BOARD_DIR      := obj_sh2_board
+SH2_BOARD_ROM      := $(SH2_BOARD_DIR)/ss_sh2_board_rom.hex
+SH2_BOARD_SOURCES  := $(HIT_SH2_SOURCES) $(SS_DIRECTORY)/syn/ss_sh2_board_sys.sv
+SH2_BOARD_HW_URL   ?= localhost:3121
+
+sh2_board_rom:
+	mkdir -p $(SH2_BOARD_DIR)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_sh2_board_rom.py --out $(SH2_BOARD_ROM) \
+	    --build $(SH2_BOARD_DIR)/programs --cross $(SH_CROSS)
+
+sh2_board_sim: sh2_board_rom
+	$(VERILATOR) --binary --sv --timing --top-module ss_sh2_board_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    --Mdir $(SH2_BOARD_DIR)/sim -o Vss_sh2_board_tb \
+	    $(SH2_BOARD_SOURCES) $(SS_HVL_DIRECTORY)/ss_sh2_board_tb.sv
+	cd $(SH2_BOARD_DIR) && sim/Vss_sh2_board_tb
+
+sh2_board_bit: sh2_board_rom
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { echo "sh2_board_bit: Vivado not found" >&2; exit 1; }
+	printf '%s\n' $(SH2_BOARD_SOURCES) $(SS_DIRECTORY)/syn/ss_sh2_zedboard.sv \
+	    > $(SH2_BOARD_DIR)/sources.f
+	: > $(SH2_BOARD_DIR)/includes.f
+	cd $(SH2_BOARD_DIR) && XILINX_IMPL_BIT=1 $(XILINX_SYNTH_VIVADO) -mode batch -nojournal \
+	    -notrace -log ss_sh2_zedboard.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_impl.tcl \
+	    -tclargs ss_sh2_zedboard $(SH2_FIT_PART) sources.f includes.f \
+	    $(SS_DIRECTORY)/syn/ss_sh2_zedboard.xdc XILINX_VIVADO
+	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
+	    $(SH2_BOARD_DIR)/ss_sh2_zedboard_utilization.rpt | head -8
+
+sh2_board_program:
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { echo "sh2_board_program: Vivado not found" >&2; exit 1; }
+	cd $(SH2_BOARD_DIR) && $(XILINX_SYNTH_VIVADO) -mode batch -nojournal -notrace \
+	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
+	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
+
+.PHONY: help sim top_lint sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
@@ -173,6 +214,9 @@ help:
 	@echo "  sh2_yaul             - Gate 1: a Yaul-built C program, trace and timing (needs libyaul)"
 	@echo "  sh2_fit              - Gate 1: hit_sh2 alone, Vivado out of context, XC7Z020"
 	@echo "  sh2_pair_fit         - Gate 2: master and slave hit_sh2, out of context, XC7Z020"
+	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"
+	@echo "  sh2_board_bit        - Gate 2: the ZedBoard smoke test's bitstream (syn/ss_sh2_zedboard.sv)"
+	@echo "  sh2_board_program    - Gate 2: load that bitstream over JTAG"
 	@echo "  top_lint             - Verilator -Wall lint of the whole ss design"
 	@echo "  verilator_all        - Compile and run the benches: $(SS_TOPS)"
 	@echo "  questa_all           - The same benches with Questa"
@@ -189,7 +233,7 @@ questa_all: .questa.simulate.timestamp
 clean:
 	-rm -f .*.timestamp
 	-rm -f *_verilator_lint.log *_verilator_compile.log *_verilator_sim.log ss_top_lint.log
-	-rm -rf obj_dir obj_dir_* $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR)
+	-rm -rf obj_dir obj_dir_* $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR) $(SH2_BOARD_DIR)
 	-rm -f *.vcd
 	-rm -rf consoles_ss_work
 	-rm -f modelsim.ini transcript consoles_*_vsim.log
