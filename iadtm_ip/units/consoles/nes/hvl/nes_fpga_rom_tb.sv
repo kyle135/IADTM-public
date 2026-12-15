@@ -499,6 +499,10 @@ module nes_fpga_rom_tb;
     //   screen   the nametable text (blargg's console writes ASCII as tiles)
     //            says "PASSED" and not "FAIL" when the ROM reaches its final
     //            loop.
+    //   screen_end  blargg's 2011 shell (dmc_dma_during_read4, read_joy3): its
+    //            exit beeps the result in a loop, so it never reaches a final
+    //            loop; the ROM runs its whole frame budget and the screen must
+    //            then say "PASSED" and not "FAIL".
     //   code01   blargg's 2005 PPU and APU tests print only a result code;
     //            the screen shows "$01" (all passed) at the final loop.
     //   nestest  every instruction fetch matches nestest.log's PC, A, X, Y,
@@ -614,6 +618,8 @@ module nes_fpga_rom_tb;
             "f8":      passed = (reason == "final loop") && (zp_f8 == 8'h01);
             "screen":  passed = (reason == "final loop") && contains(upper(screen), "PASSED") &&
                                 !contains(upper(screen), "FAIL");
+            "screen_end": passed = (reason == "timeout") && contains(upper(screen), "PASSED") &&
+                                   !contains(upper(screen), "FAIL");
             "code01":  passed = (reason == "final loop") && contains(screen, "$01");
             // nestest writes a nonzero error code to $02/$03 only on a failure, so
             // 0 or unwritten (X in a 4-state simulator) counts as no error.

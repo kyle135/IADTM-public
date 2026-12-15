@@ -17,7 +17,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 86 of 87 pass |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 87 of 91 pass |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
 | [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
 
@@ -171,7 +171,8 @@ mismatch names the first divergent cycle and its subsystem.
 blargg's CPU, PPU, APU and MMC3 suites, `instr_test`, `cpu_dummy_reads`,
 `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`,
 `oam_stress`, `nestest` (checked against its log, state by state and cycle by cycle) and
-others: 87 ROMs in all.
+others: 91 ROMs in all (`dmc_dma_during_read4` and `read_joy3` since 2026-12-15, judged by
+`screen_end`: blargg's 2011 shell never stops in a final loop).
 
 **Check.**
 
@@ -196,9 +197,10 @@ The run builds the ZedBoard's renderer configuration (`NES_PUBLIC_DEFINES`, by d
 reported on its dot and overflow comes from `nes_2c02_sprite_eval`, which since
 2026-12-15 passes every `sprite_hit_tests` and `sprite_overflow_tests` ROM.
 
-**Still failing (1):** `ppu_read_buffer`. Its sprite 0 hit, DMA and RAM-mirror cases
+**Still failing (4):** `ppu_read_buffer`. Its sprite 0 hit, DMA and RAM-mirror cases
 pass; its code run through the PPU registers (`$2000`-`$3FFF`) then reaches `$4013` and
-executes BRK. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
+executes BRK. Three `dmc_dma_during_read4` ROMs: a DMC DMA during a `$2007` write or a
+`$4016` read, and a `$2007` read just before a write. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
 `vram_access`, `ppu_open_bus`, `test_cpu_exec_space_ppuio`, `cpu_dummy_writes_ppumem`): the
 power-up palette values, OAM DMA visible to `$2004` reads, the palette read's nametable
 underlay, the PPU decay register, attribute bytes reading with bits 2-4 clear, `$2006`'s

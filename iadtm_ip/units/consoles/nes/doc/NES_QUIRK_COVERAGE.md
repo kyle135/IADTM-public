@@ -52,8 +52,8 @@ Status values:
 | Behaviour | RTL owner | Directed evidence | Public ROM (Gate X) | Gate W golden | Status |
 |---|---|---|---|---|---|
 | OAM DMA: 513/514 cycles by start parity, CPU stalled and released, held `$4014` write does not retrigger | `nes_oam_dma` | `nes_oam_dma_check` | `sprdma_and_dmc_dma` (not in the suite) | system event trace | Covered |
-| DMC DMA: 3/4-cycle stall, fetch address, buffer load, remaining count | `nes_dmc_dma`, `nes_apu` | `nes_dmc_dma_check`, `nes_interrupt_check` | `dmc_dma_during_read4` (not in the suite) | | Covered |
-| DMC fetch double-reading `$2007`, `$4016` | `nes_dmc_dma`, `nes_cpu_map` | none | `dmc_dma_during_read4` (not in the suite) | | Not covered |
+| DMC DMA: 3/4-cycle stall, fetch address, buffer load, remaining count | `nes_dmc_dma`, `nes_apu` | `nes_dmc_dma_check`, `nes_interrupt_check` | `read_joy3/thorough_test` passes (2026-12-15: DMC DMA at every timing against the joypad reads) | | Covered |
+| DMC fetch double-reading `$2007`, `$4016` | `nes_dmc_dma`, `nes_cpu_map` | none | `dmc_dma_during_read4` (2026-12-15): `dma_2007_write` and `read_write_2007` fail their CRCs and `dma_4016_read` prints nothing | | Blocked (`VER-032`) |
 
 ## PPU Timing and Registers
 
@@ -100,8 +100,8 @@ Status values:
 
 | Behaviour | RTL owner | Directed evidence | Public ROM (Gate X) | Gate W golden | Status |
 |---|---|---|---|---|---|
-| Strobe, eight-bit serial order, reads after eight return 1 | `nes_joypad` | `nes_joypad_check` (the pad alone, and through `nes_cpu_map` as the CPU reads it) | `read_joy3` (not in the suite) | system event trace | Covered |
-| Open-bus upper bits on `$4016`/`$4017` | `nes_cpu_map` | none | `read_joy3` (not in the suite) | | Not covered |
+| Strobe, eight-bit serial order, reads after eight return 1 | `nes_joypad` | `nes_joypad_check` (the pad alone, and through `nes_cpu_map` as the CPU reads it) | `read_joy3/thorough_test` passes (2026-12-15) | system event trace | Covered |
+| Open-bus upper bits on `$4016`/`$4017` | `nes_cpu_map` | none | none: `read_joy3`'s routine keeps only bits 0 and 1 | | Not covered |
 
 ## Cartridge and Mappers
 
