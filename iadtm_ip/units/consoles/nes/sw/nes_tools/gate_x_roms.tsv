@@ -4,7 +4,8 @@
 # downloads each path from that commit and checks its SHA-256. protocol is how the bench judges
 # the result (GATE_X in hvl/nes_fpga_rom_tb.sv); frames is the run budget (twice the collection's
 # runframes, 300 to 1800, or 600; 1300 for cpu_timing_test6, which runs for 16 seconds,
-# and 3000 for instr_test-v5/official_only, which runs all 16 instruction tests). suite
+# 3000 for instr_test-v5/official_only, which runs all 16 instruction tests, and 3600 for
+# oam_stress, which runs for about 30 seconds). suite
 # groups the results table. cart, optional, is passed to nes_ines_to_cart.py
 # (NES_PUBLIC_CART_ARGS): 6-MMC3_alt tests the MMC3 revision A IRQ counter.
 # path	sha256	protocol	frames	suite	cart
@@ -63,7 +64,7 @@ sprite_overflow_tests/3.Timing.nes	2252ec8fc35932b408f409ef9b6863edf084aa871fc10
 sprite_overflow_tests/4.Obscure.nes	aebf2199344321465ae0d8dcd81f6c528c7f661f31f1814711365b4e573a8263	f8	300	PPU
 sprite_overflow_tests/5.Emulator.nes	cf994454219696de82794f0b84f2bd63458444d12a1171c85bba8697ab94acb4	f8	300	PPU
 oam_read/oam_read.nes	f298973dabeb61ca35007445f7a615f77e87703c958c870986af83b1aabde926	6000	300	PPU
-oam_stress/oam_stress.nes	95882d72a7acabe928fd277e3b3e0372f21ef3d41e36d7d8fb17fc017a356f70	6000	300	PPU
+oam_stress/oam_stress.nes	95882d72a7acabe928fd277e3b3e0372f21ef3d41e36d7d8fb17fc017a356f70	6000	3600	PPU
 apu_test/rom_singles/1-len_ctr.nes	aacf86c1d773badd11392e54506a43a06a3dd0b67a4c255909d1daf770a4a1e2	6000	300	APU
 apu_test/rom_singles/2-len_table.nes	c002ff1483b4dfb36a6eb004d49739cd58a2dff16e0bac167d5a7c12235caeeb	6000	300	APU
 apu_test/rom_singles/3-irq_flag.nes	dd888551665937391a2d691b1f96d1858316dbfce4951306146e9e396367f079	6000	300	APU

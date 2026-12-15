@@ -115,10 +115,12 @@ module nes_2c02_sprite_eval #(
                             end
                         end
                     end else begin
-                        if (w_eval_in_range) begin
+                        // Eight found: the 2C02 reads OAM[n][m] as a Y. In range sets the
+                        // overflow flag. Out of range steps n and m together (m without a
+                        // carry into n), the hardware's diagonal scan.
+                        if (w_eval_in_range)
                             o_sprite_overflow <= 1'b1;
-                            o_eval_m <= o_eval_m + 2'd1;
-                        end
+                        o_eval_m <= o_eval_m + 2'd1;
                         o_eval_n <= o_eval_n + 7'd1;
                     end
                 end

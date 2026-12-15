@@ -25,6 +25,8 @@
 # reads of $2000-$3FFF with their register side effects, and 16KB PRG on banking mappers in
 # nes_ines_to_cart.py clear power_up_palette, sprite_ram, vram_access, ppu_open_bus,
 # test_cpu_exec_space_ppuio and cpu_dummy_writes_ppumem; ppu_read_buffer now runs to its report.
+# 2026-12-15, 77 of 87: oam_stress had a 300-frame budget for a test of about 1,800 frames;
+# with 3600 it passes. $2004 writes now reach the PPU's OAM at the written address.
 # path	issue	area
 ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	PPU sprite 0 hit timing (every "Hi" case), after DMA and RAM-mirror setups
 sprite_hit_tests_2005.10.05/07.screen_bottom.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
@@ -35,5 +37,4 @@ sprite_overflow_tests/2.Details.nes	VER-032	PPU sprite 0 hit timing, sprite over
 sprite_overflow_tests/3.Timing.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_overflow_tests/4.Obscure.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_overflow_tests/5.Emulator.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
-oam_stress/oam_stress.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM
 sprite_hit_tests_2005.10.05/11.edge_timing.nes	VER-032	PPU sprite 0 hit timing, sprite overflow and OAM

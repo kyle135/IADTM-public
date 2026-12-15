@@ -153,6 +153,7 @@ module nes_2c02_background_tb;
         chr_poke(17'h00010, 8'h80);
         chr_poke(17'h00011, 8'hC0);
         dut.r_palette[0] = 6'h20;
+        dut.r_palette[1] = 6'h20;   // pixel 0 is the tile's opaque column 0 (dot 1 draws x = 0)
         dut.r_oam[0] = 8'hFF;
         dut.r_oam[1] = 8'h00;
         dut.r_oam[2] = 8'h00;

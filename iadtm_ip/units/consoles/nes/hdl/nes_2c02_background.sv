@@ -231,13 +231,23 @@ module nes_2c02_background #(
     //-----------------------------------------------------------------------------------
     // Clock 1: nametable and attribute addresses
     //-----------------------------------------------------------------------------------
+    // Dot d draws pixel x = d - 1. The scrolled x carries into the nametable select at
+    // 256; the scrolled y wraps at 240 into the other nametable.
+    logic [8:0] w_scroll_sum_x;
+    logic [8:0] w_scroll_sum_y;
+    logic       w_wrap_y;
     always_comb begin
-        w_coarse_x = (i_scroll_x[7:3] + i_dot[8:3]) & 5'h1F;
-        w_coarse_y = (i_scroll_y[7:3] + (i_scanline[7:3])) & 5'h1F;
-        w_fine_x = i_scroll_x[2:0] + i_dot[2:0];
-        w_fine_y = i_scroll_y[2:0] + i_scanline[2:0];
-        w_nametable_page = {i_ppu_ctrl[1] ^ (w_coarse_y >= 5'd30),
-                             i_ppu_ctrl[0] ^ (w_coarse_x[4] != 1'b0)};
+        w_scroll_sum_x = {1'b0, i_scroll_x} + {1'b0, i_dot[7:0] - 8'd1};
+        w_scroll_sum_y = {1'b0, i_scroll_y} + {1'b0, i_scanline[7:0]};
+        w_wrap_y = (i_scroll_y < 8'd240) && (w_scroll_sum_y >= 9'd240);
+        if (w_wrap_y)
+            w_scroll_sum_y = w_scroll_sum_y - 9'd240;
+        w_coarse_x = w_scroll_sum_x[7:3];
+        w_coarse_y = w_scroll_sum_y[7:3];
+        w_fine_x = w_scroll_sum_x[2:0];
+        w_fine_y = w_scroll_sum_y[2:0];
+        w_nametable_page = {i_ppu_ctrl[1] ^ w_wrap_y,
+                             i_ppu_ctrl[0] ^ w_scroll_sum_x[8]};
         w_nametable_address = {f_page(w_nametable_page), w_coarse_y[4:0], w_coarse_x[4:0]};
         w_attribute_address = {f_page(w_nametable_page), 4'b1111,
                                w_coarse_y[4:2], w_coarse_x[4:2]};

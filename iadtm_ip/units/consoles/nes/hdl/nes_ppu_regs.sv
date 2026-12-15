@@ -109,6 +109,8 @@ module nes_ppu_regs
     logic [ 7:0] r_ppu_dat_rd_buf;          // PPU data read buffer
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
     logic        r_vbl_set_late;            // flag set at the last edge, in that cycle's last two dots
+    logic        r_oam_inc_pending;         // A $2004 write steps OAMADDR next cycle
+    wire  [7:0]  w_oam_adr_now;             // OAMADDR with that step applied
     logic [7:0]  r_oam_mem [0:255];         // Object attribute memory backing store for OAMDATA reads/writes
     wire  [7:0]  w_oam_rdat;                // OAM byte at the current OAM address
     wire  [13:0] w_ppu_adr_next;
@@ -167,7 +169,10 @@ module nes_ppu_regs
     // OAMDATA is read in a continuous assignment: XST rejects a memory read inside
     // a combinational always block (Xst:902, the array in its sensitivity list).
     // Attribute bytes (each sprite's third) have no bits 2-4 in a 2C02's OAM: they read 0.
-    assign w_oam_rdat = r_oam_mem[o_oam_adr] & ((o_oam_adr[1:0] == 2'd2) ? 8'hE3 : 8'hFF);
+    // OAMADDR as software sees it: a $2004 write's step is held one cycle so the strobe
+    // carries the written address, and a write or read in that cycle sees the step.
+    assign w_oam_adr_now = r_oam_inc_pending ? (o_oam_adr + 8'd1) : o_oam_adr;
+    assign w_oam_rdat = r_oam_mem[w_oam_adr_now] & ((w_oam_adr_now[1:0] == 2'd2) ? 8'hE3 : 8'hFF);
 
     always_comb begin
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
@@ -227,6 +232,7 @@ module nes_ppu_regs
             r_prev_ppu_vblank <= 1'b0;
             // OAM (Object Attribute Memory) registers
             o_oam_adr    <= 8'h00;
+            r_oam_inc_pending <= 1'b0;
             o_oam_dat    <= 8'h00;
             o_oam_wr      <= 1'b0;
             for (int i = 0; i < 256; i++) begin
@@ -246,6 +252,11 @@ module nes_ppu_regs
 
             // Defer PPUDATA-driven address increment by one cycle so downstream
             // memory sees the current address during the write/read pulse cycle.
+            if (r_oam_inc_pending) begin
+                o_oam_adr         <= o_oam_adr + 8'd1;
+                r_oam_inc_pending <= 1'b0;
+            end
+
             if (r_ppu_inc_pending) begin
                 r_ppu_adr  <= w_ppu_adr_next;
                 o_ppu_bus_a12 <= w_ppu_adr_next[12];
@@ -281,12 +292,16 @@ module nes_ppu_regs
                 unique case (i_cpu_reg_adr)
                     3'd0: o_ppu_ctrl <= i_cpu_wdat; // $2000 PPUCTRL
                     3'd1: o_ppu_mask <= i_cpu_wdat; // $2001 PPUMASK
-                    3'd3: o_oam_adr <= i_cpu_wdat; // $2003 OAMADDR
+                    3'd3: begin                    // $2003 OAMADDR
+                        o_oam_adr         <= i_cpu_wdat;
+                        r_oam_inc_pending <= 1'b0;
+                    end
                     3'd4: begin                     // $2004 OAMDATA
-                        r_oam_mem[o_oam_adr] <= i_cpu_wdat;
+                        r_oam_mem[w_oam_adr_now] <= i_cpu_wdat;
+                        o_oam_adr  <= w_oam_adr_now;
                         o_oam_dat <= i_cpu_wdat;
-                        o_oam_adr <= o_oam_adr + 8'd1;
-                        o_oam_wr   <= 1'b1;
+                        o_oam_wr   <= 1'b1;     // OAMADDR steps after the strobe, so
+                        r_oam_inc_pending <= 1'b1; // the PPU's OAM sees this address
                     end
                     3'd5: begin                    // $2005 PPUSCROLL
                         // First write targets X scroll, second write targets Y. $2005
@@ -351,7 +366,7 @@ module nes_ppu_regs
             end
 
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd4)) begin
-                o_oam_dat <= r_oam_mem[o_oam_adr];
+                o_oam_dat <= r_oam_mem[w_oam_adr_now];
             end
 
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd7)) begin

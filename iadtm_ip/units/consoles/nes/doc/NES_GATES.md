@@ -17,7 +17,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 76 of 87 pass |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 77 of 87 pass |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
 | [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
 
@@ -188,7 +188,10 @@ others: 87 ROMs in all.
 **Closes when** the supported suite passes with recorded ROM provenance, expected
 results and simulator configuration, and no failures waived by hand.
 
-**Still failing (11):** sprite 0 hit timing, sprite overflow and OAM behaviour (sprite 0
+`oam_stress` passes since 2026-12-15: it runs for about 1,800 frames, and its budget is now
+3600 frames (it was 300, so it always timed out).
+
+**Still failing (10):** sprite 0 hit timing and sprite overflow (sprite 0
 hit timing comes from the VGA-scan renderer), including `ppu_read_buffer`, whose sprite 0
 hit cases fail. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
 `vram_access`, `ppu_open_bus`, `test_cpu_exec_space_ppuio`, `cpu_dummy_writes_ppumem`): the

@@ -115,13 +115,18 @@ module nes_oam_tb;
         // OAMDATA write stores data and auto-increments OAMADDR.
         cpu_write_reg(3'd4, 8'h11);
         check_eq8(oam_data, 8'h11, "OAMDATA write stores value");
-        check_eq8(oam_addr, 8'h41, "OAMDATA write increments address");
+        // The strobe carries the written address; OAMADDR steps on the next clock.
+        check_eq8(oam_addr, 8'h40, "OAMDATA write strobe carries the written address");
         check_eq8({7'b0, oam_wr}, 8'h01, "OAMDATA write pulses OAM write strobe");
+        @(posedge clk); #1;
+        check_eq8(oam_addr, 8'h41, "OAMDATA write increments address");
 
         cpu_write_reg(3'd4, 8'h22);
         check_eq8(oam_data, 8'h22, "second OAMDATA write updates value");
-        check_eq8(oam_addr, 8'h42, "second OAMDATA write increments address again");
+        check_eq8(oam_addr, 8'h41, "second OAMDATA write strobe carries its address");
         check_eq8({7'b0, oam_wr}, 8'h01, "second OAMDATA write pulses OAM write strobe");
+        @(posedge clk); #1;
+        check_eq8(oam_addr, 8'h42, "second OAMDATA write increments address again");
 
         // OAMDATA reads return the byte at the current OAMADDR without incrementing it.
         cpu_write_reg(3'd3, 8'h41);
@@ -133,7 +138,22 @@ module nes_oam_tb;
         cpu_write_reg(3'd3, 8'hFE);
         check_eq8(oam_addr, 8'hFE, "OAMADDR can be repositioned");
         cpu_write_reg(3'd4, 8'hA5);
+        @(posedge clk); #1;
         check_eq8(oam_addr, 8'hFF, "OAMDATA increments at page end");
+        // Back-to-back writes (a read-modify-write's two write cycles) use the stepped
+        // address for the second one.
+        cpu_write_reg(3'd3, 8'h10);
+        cpu_write_reg(3'd4, 8'h5A);
+        cpu_write_reg(3'd4, 8'hA5);
+        check_eq8(oam_addr, 8'h11, "second back-to-back OAMDATA write uses the stepped address");
+        @(posedge clk); #1;
+        check_eq8(oam_addr, 8'h12, "back-to-back OAMDATA writes step OAMADDR twice");
+        cpu_write_reg(3'd3, 8'h10);
+        cpu_read_reg(3'd4, read_val);
+        check_eq8(read_val, 8'h5A, "first back-to-back write landed at OAMADDR");
+        cpu_write_reg(3'd3, 8'h11);
+        cpu_read_reg(3'd4, read_val);
+        check_eq8(read_val, 8'hA5, "second back-to-back write landed at OAMADDR + 1");
 
         // Memory-backed OAM reads must return the value at the current OAMADDR,
         // not the last byte written globally. This catches the stub behavior that
