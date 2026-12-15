@@ -17,6 +17,8 @@
 //     - 4KEc TLB register write masks (FEAT-051 step 3): Index[iw-1:0] (P read-only),
 //       EntryLo0/1 [25:0], Context PTEBase[31:23], PageMask [28:13], Wired [iw-1:0],
 //       EntryHi VPN2[31:13] and ASID[7:0] (iw = clog2(N), 4 for 16 entries).
+//     - IntCtl (FEAT-051 step 4): only VS[9:5] is writable; IPTI and IPPCI read 7.
+//       Config2 = 0x8000_0000 and Config3 = 0x0000_0020 (VInt) are constants.
 //     - EBase[CPUNum] tied to the DUT's CORE_ID parameter — MTC0 writes to
 //       EBase only update bits [29:12]; bits [31:30] = 2'b10 are constant
 //       and bits [9:0] always read back as CORE_ID.
@@ -184,7 +186,15 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             expected.cp0_rdata = {1'b1, 15'd0, 1'b0, 2'd0, 3'd1, 3'd1, 3'd0, 1'b0,
                                   shadow_regs[t.cp0_addr][2:0]};
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG1)
-            expected.cp0_rdata = {1'b0, 6'(tlb_n - 1), 18'd0, 7'b0010001};
+            expected.cp0_rdata = {1'b1, 6'(tlb_n - 1), 18'd0, 7'b0010001};
+        // FEAT-051 step 4: Config2 (M=1) and Config3 (VInt=1) are constants; IntCtl reads
+        // IPTI = IPPCI = 7 over the writable VS field
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG2)
+            expected.cp0_rdata = coprocessor_0_hdl_pkg::CP0_CONFIG2_VALUE;
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG3)
+            expected.cp0_rdata = coprocessor_0_hdl_pkg::CP0_CONFIG3_VALUE;
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_INTCTL)
+            expected.cp0_rdata = coprocessor_0_hdl_pkg::CP0_INTCTL_RO | shadow_regs[t.cp0_addr];
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PERFCTL0)
             expected.cp0_rdata = {1'b1, 20'd0, shadow_regs[t.cp0_addr][10:0]};
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PERFCTL1)
@@ -212,6 +222,8 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             end else if ((t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYLO0)
                          || (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYLO1)) begin
                 shadow_regs[t.cp0_addr] = t.cp0_wdata & 32'h03FF_FFFF;
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_INTCTL) begin
+                shadow_regs[t.cp0_addr] = t.cp0_wdata & coprocessor_0_hdl_pkg::CP0_INTCTL_WMASK;
             end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PAGEMASK) begin
                 shadow_regs[t.cp0_addr] = t.cp0_wdata & 32'h1FFF_E000;
             end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_ENTRYHI) begin

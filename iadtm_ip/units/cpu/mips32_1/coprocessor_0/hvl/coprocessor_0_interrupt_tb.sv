@@ -39,6 +39,9 @@ module coprocessor_0_interrupt_tb;
     wire pipe_user_mode;
     wire [2:0] pipe_status_cu;
 
+    // IntCtl.VS values the architecture defines: 32, 64, 128, 256 and 512 bytes per vector
+    localparam logic [4:0] VS_LEGAL [5] = '{5'h01, 5'h02, 5'h04, 5'h08, 5'h10};
+
     int pass_count = 0;
     int fail_count = 0;
 
@@ -268,8 +271,13 @@ module coprocessor_0_interrupt_tb;
           check("Config resets to M=1, BE=0, AT=0, AR=1, MT=1, K0=3",
               pipe_cp0_rdata == 32'h8000_0483 && pipe_kseg0_cacheable);
           pipe_read({5'd16, 3'd1});
-          check("Config1: MMUSize-1=15, no caches, PC=1, FP=1",
-              pipe_cp0_rdata == {1'b0, 6'd15, 18'd0, 7'b0010001});
+          check("Config1: M=1, MMUSize-1=15, no caches, PC=1, FP=1",
+              pipe_cp0_rdata == {1'b1, 6'd15, 18'd0, 7'b0010001});
+          // FEAT-051 step 4: Config2 says only that Config3 follows; Config3.VInt = 1
+          pipe_read({5'd16, 3'd2});
+          check("Config2: M=1, no L2 or L3", pipe_cp0_rdata == 32'h8000_0000);
+          pipe_read({5'd16, 3'd3});
+          check("Config3: VInt=1, VEIC=0, M=0", pipe_cp0_rdata == 32'h0000_0020);
           pipe_write({5'd16, 3'd0}, 32'hFFFF_FFFA);
           #1ns;
           check("MTC0 Config writes only K0 (same-edge read sees K0=2)",
@@ -282,7 +290,27 @@ module coprocessor_0_interrupt_tb;
           pipe_read({5'd15, 3'd0});
           check("MTC0 PRId is ignored", pipe_cp0_rdata == CP0_PRID_VALUE);
           pipe_read({5'd16, 3'd1});
-          check("MTC0 Config1 is ignored", pipe_cp0_rdata == {1'b0, 6'd15, 18'd0, 7'b0010001});
+          check("MTC0 Config1 is ignored", pipe_cp0_rdata == {1'b1, 6'd15, 18'd0, 7'b0010001});
+          pipe_write({5'd16, 3'd2}, 32'h0000_0000);
+          pipe_write({5'd16, 3'd3}, 32'hFFFF_FFFF);
+          pipe_read({5'd16, 3'd2});
+          check("MTC0 Config2 is ignored", pipe_cp0_rdata == 32'h8000_0000);
+          pipe_read({5'd16, 3'd3});
+          check("MTC0 Config3 is ignored", pipe_cp0_rdata == 32'h0000_0020);
+
+          // FEAT-051 step 4: IntCtl. IPTI and IPPCI read 7 (the timer and the performance
+          // counter interrupt share IP7); only VS[9:5] is writable.
+          pipe_read({5'd12, 3'd1});
+          check("IntCtl resets to IPTI=7, IPPCI=7, VS=0", pipe_cp0_rdata == 32'hFC00_0000);
+          pipe_write({5'd12, 3'd1}, 32'h0000_0000);
+          pipe_write({5'd12, 3'd1}, 32'hFFFF_FFFF);
+          #1ns;
+          check("MTC0 IntCtl writes only VS (same-edge read)", pipe_cp0_rdata == 32'hFC00_03E0);
+          pipe_read({5'd12, 3'd1});
+          check("IntCtl VS=0x1F reads back; IPTI and IPPCI stay 7", pipe_cp0_rdata == 32'hFC00_03E0);
+          pipe_write({5'd12, 3'd1}, 32'h0000_0000);
+          pipe_read({5'd12, 3'd1});
+          check("MTC0 IntCtl 0 cannot clear IPTI or IPPCI", pipe_cp0_rdata == 32'hFC00_0000);
           pipe_write({5'd16, 3'd0}, 32'h0000_0003);
           #1ns;
           check("Config K0=3 makes kseg0 cacheable again", pipe_kseg0_cacheable);
@@ -372,6 +400,90 @@ module coprocessor_0_interrupt_tb;
         check("TLB miss with EXL=1 uses the general vector", exception_vector[0] == 32'hBFC0_0380);
         exception_req = 2'b00;
         tlb_refill = 1'b0;
+
+        // FEAT-051 step 4: vectored interrupts (MIPS32 PRA Vol III 6.1.1.2). With Cause.IV = 1,
+        // Status.BEV = 0 and IntCtl.VS != 0 an interrupt goes to EBase + 0x200 + VN * VS * 32,
+        // where VN is the highest pending and enabled line: HW5 = 7 ... HW0 = 2, SW1 = 1, SW0 = 0.
+        @(negedge clk);
+        exception_req = 2'b00;
+        eret_req = 2'b01;                                        // leave the refill test's EXL
+        @(posedge clk);
+        @(negedge clk);
+        eret_req = 2'b00;
+        write_cp0(0, {5'd15, 3'd1}, 32'h8001_0000);              // EBase 0x8001_0000
+        write_status(0, 32'h0000_FF01);                          // IM all, IE, BEV = 0
+        write_cp0(0, {5'd13, 3'd0}, 32'd1 << CP0_CAUSE_IV_BIT);  // Cause.IV
+        hw_irq = 6'b000001;
+        @(negedge clk);
+        exception_req = 2'b01;
+        #1ns;
+        check("IV=1, VS=0: compatibility vector EBase + 0x200", exception_vector[0] == 32'h8001_0200);
+        exception_req = 2'b00;
+        hw_irq = 6'b000000;
+
+        foreach (VS_LEGAL[v]) begin
+            bit ok;
+            logic [31:0] want;
+            ok = 1'b1;
+            write_cp0(0, {5'd12, 3'd1}, {22'd0, VS_LEGAL[v], 5'd0});
+            for (int vn = 0; vn < 8; vn++) begin
+                // SW0/SW1 through Cause.IP[1:0]; HW lines through hw_irq
+                write_cp0(0, {5'd13, 3'd0}, (32'd1 << CP0_CAUSE_IV_BIT)
+                                            | ((vn < 2) ? (32'd1 << (8 + vn)) : 32'd0));
+                hw_irq = (vn >= 2) ? (6'd1 << (vn - 2)) : 6'd0;
+                @(negedge clk);
+                exception_req = 2'b01;
+                #1ns;
+                want = 32'h8001_0200 + vn * VS_LEGAL[v] * 32;
+                if (exception_vector[0] !== want) begin
+                    ok = 1'b0;
+                    $display("       VS=%0d VN=%0d: vector %h, want %h", VS_LEGAL[v], vn,
+                             exception_vector[0], want);
+                end
+                exception_req = 2'b00;
+            end
+            check($sformatf("VS=%0d: VN 0..7 vector to EBase + 0x200 + VN*%0d", VS_LEGAL[v],
+                            VS_LEGAL[v] * 32), ok);
+        end
+
+        // VS = 8 (256-byte spacing) for the priority and compatibility cases
+        write_cp0(0, {5'd12, 3'd1}, 32'd8 << 5);
+        write_cp0(0, {5'd13, 3'd0}, (32'd1 << CP0_CAUSE_IV_BIT) | (32'd3 << 8));
+        hw_irq = 6'b000101;                                      // HW2 and HW0, with SW1 and SW0
+        @(negedge clk);
+        exception_req = 2'b01;
+        #1ns;
+        check("highest pending line wins: HW2 (VN 4)", exception_vector[0] == 32'h8001_0600);
+        exception_req = 2'b00;
+        write_status(0, 32'h0000_EF01);                          // mask HW2 (IM4)
+        @(negedge clk);
+        exception_req = 2'b01;
+        #1ns;
+        check("masked line is skipped: HW0 (VN 2)", exception_vector[0] == 32'h8001_0400);
+        exception_req = 2'b00;
+        write_status(0, 32'h0000_E301);                          // mask HW2, HW0 (IM4, IM2)
+        @(negedge clk);
+        exception_req = 2'b01;
+        #1ns;
+        check("software interrupt SW1 is VN 1", exception_vector[0] == 32'h8001_0300);
+        exception_req = 2'b00;
+        write_status(0, 32'h0040_FF01);                          // BEV = 1
+        @(negedge clk);
+        exception_req = 2'b01;
+        #1ns;
+        check("BEV=1: VS ignored, BEV interrupt vector 0xBFC0_0400",
+              exception_vector[0] == 32'hBFC0_0400);
+        exception_req = 2'b00;
+        write_status(0, 32'h0000_FF01);
+        write_cp0(0, {5'd13, 3'd0}, 32'd3 << 8);                 // IV = 0
+        @(negedge clk);
+        exception_req = 2'b01;
+        #1ns;
+        check("IV=0: VS ignored, general vector EBase + 0x180", exception_vector[0] == 32'h8001_0180);
+        exception_req = 2'b00;
+        hw_irq = 6'b000000;
+        write_cp0(0, {5'd13, 3'd0}, 32'd0);
+        write_cp0(0, {5'd12, 3'd1}, 32'd0);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0)

@@ -42,6 +42,8 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [CP0_ADDR_W-1:0] CP0_EBASE      = {5'd15, 3'd1};  // 8'h79
 	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG     = {5'd16, 3'd0};  // 8'h80
 	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG1    = {5'd16, 3'd1};  // 8'h81  (FEAT-044)
+	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG2    = {5'd16, 3'd2};  // 8'h82  (FEAT-051 step 4)
+	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG3    = {5'd16, 3'd3};  // 8'h83  (FEAT-051 step 4)
 	localparam logic [CP0_ADDR_W-1:0] CP0_LLADDR     = {5'd17, 3'd0};  // 8'h88
 	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHLO    = {5'd18, 3'd0};  // 8'h90
 	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHHI    = {5'd19, 3'd0};  // 8'h98
@@ -123,6 +125,22 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [11:0] CP0_OFFSET_TLBREFILL  = 12'h000;
 	localparam logic [11:0] CP0_OFFSET_GENERAL    = 12'h180;
 	localparam logic [11:0] CP0_OFFSET_INTERRUPT  = 12'h200;
+
+	//-------------------------------------------------------------------------
+	// Vectored interrupts (FEAT-051 step 4, MIPS32 PRA Vol III 6.1.1.2 and 9.15)
+	//   IntCtl {12,1}: IPTI [31:29] = 7 and IPPCI [28:26] = 7 (the timer and the
+	//   performance-counter interrupt are ORed onto IP7, hw_irq[5]); VS [9:5] is the
+	//   only writable field. With Cause.IV = 1, Status.BEV = 0 and VS != 0 an
+	//   interrupt vectors to EBase + 0x200 + VN * (VS << 5).
+	//   Config2 {16,2}: M = 1 (Config3 follows), no L2 or L3 cache.
+	//   Config3 {16,3}: VInt = 1 (bit 5), VEIC = 0, M = 0.
+	//-------------------------------------------------------------------------
+	localparam logic [31:0] CP0_INTCTL_RO       = 32'hFC00_0000;
+	localparam logic [31:0] CP0_INTCTL_WMASK    = 32'h0000_03E0;
+	localparam int          CP0_INTCTL_VS_LSB   = 5;
+	localparam int          CP0_INTCTL_VS_MSB   = 9;
+	localparam logic [31:0] CP0_CONFIG2_VALUE   = 32'h8000_0000;
+	localparam logic [31:0] CP0_CONFIG3_VALUE   = 32'h0000_0020;
 
 	//-------------------------------------------------------------------------
 	// Identification and configuration (FEAT-044)

@@ -66,6 +66,10 @@
 //                                           exceptions load EntryHi.VPN2 and Context.BadVPN2;
 //                                           a Machine Check sets Status.TS. Random is read-only
 //                                           and a write to Wired resets it to N-1.
+//                    v2.8  2026-12-14  KDG  FEAT-051 step 4: vectored interrupts. IntCtl IPTI = IPPCI
+//                                           = 7 (read-only), VS[9:5] writable; Config1.M = 1,
+//                                           Config2 = 0x8000_0000, Config3.VInt = 1. With IV, BEV = 0
+//                                           and VS != 0 an interrupt vectors to 0x200 + VN*VS*32.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -281,14 +285,14 @@ module coprocessor_0
     // Config and Config1 (FEAT-044, MIPS32 PRA §9.30-9.31). Only Config.K0 is writable.
     //   Config:  M=1 (Config1 follows), BE=0 (little-endian), AT=0 (MIPS32), AR=1
     //            (Release 2, FEAT-051 step 2), MT=1 (TLB), VI=0.
-    //   Config1: M=0, MMUSize-1 = N-1, the I- and D-cache geometry from ICACHE_CFG and
+    //   Config1: M=1 (Config2 follows, FEAT-051 step 4), MMUSize-1 = N-1, the I- and D-cache geometry from ICACHE_CFG and
     //            DCACHE_CFG (the core has no caches itself; the SoC that adds them says
     //            so), C2=COP2, MD=0, PC=1 (FEAT-026 counters), WR=0, CA=0, EP=0, FP=FPU.
     //-----------------------------------------------------------------------------------
     function automatic logic [D-1:0] config_compose(input logic [2:0] k0);
         return {1'b1, 15'd0, 1'b0, 2'd0, 3'd1, 3'd1, 3'd0, 1'b0, k0};
     endfunction
-    localparam logic [D-1:0] CONFIG1_VALUE = {1'b0, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
+    localparam logic [D-1:0] CONFIG1_VALUE = {1'b1, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
                                               COP2, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, FPU};
 
     //-----------------------------------------------------------------------------------
@@ -414,7 +418,7 @@ module coprocessor_0
                         r_cp0.r_status <= cp0_wdata;
                         r_cp0.r_status[CP0_STATUS_FR_BIT] <= FPU & cp0_wdata[CP0_STATUS_FR_BIT];
                     end
-                    `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata;
+                    `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata & CP0_INTCTL_WMASK;
                     // IP[7:2] are hardware-driven (hw_irq); only IP[1:0] and other fields are SW-writable
                     `CP0(13, 0): begin
                         r_cp0.r_cause[31]    <= cp0_wdata[31];    // BD
@@ -491,7 +495,7 @@ module coprocessor_0
             `CP0(10, 0): cp0_rdata_comb = r_cp0.r_entryhi;
             `CP0(11, 0): cp0_rdata_comb = r_cp0.r_compare;
             `CP0(12, 0): cp0_rdata_comb = r_cp0.r_status;
-            `CP0(12, 1): cp0_rdata_comb = r_cp0.r_intctl;
+            `CP0(12, 1): cp0_rdata_comb = CP0_INTCTL_RO | r_cp0.r_intctl;
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
             `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:27], w_pci, r_cp0.r_cause[25:16], w_ip_hw, r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
@@ -499,6 +503,8 @@ module coprocessor_0
             `CP0(15, 1): cp0_rdata_comb = w_ebase_read;
             `CP0(16, 0): cp0_rdata_comb = config_compose(r_cp0.r_config_k0);
             `CP0(16, 1): cp0_rdata_comb = CONFIG1_VALUE;
+            `CP0(16, 2): cp0_rdata_comb = CP0_CONFIG2_VALUE;
+            `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE;
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
             `CP0(25, 0): cp0_rdata_comb = {1'b1, 20'd0, r_cp0.r_perfctl0};
             `CP0(25, 1): cp0_rdata_comb = r_cp0.r_perfcnt0;
@@ -517,7 +523,8 @@ module coprocessor_0
             case (cp0_addr)
                 `CP0(8,  0),
                 `CP0(9,  0), `CP0(11, 0), `CP0(12, 0),
-                `CP0(12, 1), `CP0(14, 0), `CP0(30, 0): cp0_rdata_next = cp0_wdata;
+                `CP0(14, 0), `CP0(30, 0): cp0_rdata_next = cp0_wdata;
+                `CP0(12, 1): cp0_rdata_next = CP0_INTCTL_RO | (cp0_wdata & CP0_INTCTL_WMASK);
                 `CP0(0,  0): cp0_rdata_next = wmerge(r_cp0.r_index, cp0_wdata, INDEX_WMASK);
                 `CP0(2,  0), `CP0(3,  0): cp0_rdata_next = cp0_wdata & ENTRYLO_WMASK;
                 `CP0(4,  0): cp0_rdata_next = wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
@@ -574,11 +581,17 @@ module coprocessor_0
     //     TLB refill →  base + 0x000
     //     General    →  base + 0x180
     //     Interrupt  →  base + 0x200      (if Cause.IV=1, else general path)
+    //                   +  VN * (IntCtl.VS << 5)   when VS != 0 (vectored interrupts,
+    //                   FEAT-051 step 4). VN is the highest pending and enabled line:
+    //                   IP7 (HW5) = 7 ... IP2 (HW0) = 2, IP1 = 1, IP0 = 0. BEV = 1 keeps
+    //                   the single interrupt vector whatever VS holds.
     //
     // For ERET, the vector is ErrorEPC while Status.ERL is set, else EPC.  Exception requests take priority over ERET
     // (mutually exclusive in practice but explicit here).
     //-----------------------------------------------------------------------------------
-    logic [11:0]  w_exc_offset;
+    logic [15:0]  w_exc_offset;        // 0x200 + 7 * 0x3E0 fits in 14 bits
+    logic [2:0]   w_vec_num;
+    logic [7:0]   w_vec_lines;
     logic [D-1:0] w_exc_base;
     logic         w_use_iv;
     logic [7:0]   w_pending_ip;
@@ -591,14 +604,23 @@ module coprocessor_0
                             && (|(w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]));
 
         w_use_iv = r_cp0.r_cause[CP0_CAUSE_IV_BIT] && (exc_code == CP0_EXC_INT);
+        // Vector number: priority encoder over the pending and enabled lines, IP7 first
+        w_vec_lines = w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB];
+        w_vec_num = 3'd0;
+        for (int i = 0; i < 8; i++)
+            if (w_vec_lines[i])
+                w_vec_num = 3'(i);
         // The refill vector applies only when the miss occurs with Status.EXL clear;
         // a miss inside an exception handler uses the general vector.
         if (exc_tlb_refill && !r_cp0.r_status[CP0_STATUS_EXL_BIT])
-            w_exc_offset = CP0_OFFSET_TLBREFILL;
+            w_exc_offset = {4'd0, CP0_OFFSET_TLBREFILL};
+        else if (w_use_iv && !r_cp0.r_status[CP0_STATUS_BEV_BIT])
+            w_exc_offset = {4'd0, CP0_OFFSET_INTERRUPT}
+                         + 16'(w_vec_num * {r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB], 5'd0});
         else if (w_use_iv)
-            w_exc_offset = CP0_OFFSET_INTERRUPT;
+            w_exc_offset = {4'd0, CP0_OFFSET_INTERRUPT};
         else
-            w_exc_offset = CP0_OFFSET_GENERAL;
+            w_exc_offset = {4'd0, CP0_OFFSET_GENERAL};
 
         if (r_cp0.r_status[CP0_STATUS_BEV_BIT])
             w_exc_base = CP0_BEV_VECTOR_BASE;
@@ -608,7 +630,7 @@ module coprocessor_0
             w_exc_base = {2'b10, w_ebase_sw, 12'h000};
 
         if (exception_req)
-            exception_vector = w_exc_base + {{(D-12){1'b0}}, w_exc_offset};
+            exception_vector = w_exc_base + {{(D-16){1'b0}}, w_exc_offset};
         else if (eret_req)
             exception_vector = r_cp0.r_status[CP0_STATUS_ERL_BIT] ? r_cp0.r_errorepc
                                                                   : r_cp0.r_epc;

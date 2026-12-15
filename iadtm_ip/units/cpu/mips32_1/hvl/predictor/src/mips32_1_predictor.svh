@@ -103,6 +103,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     // names, so the model can say which exception that instruction should take.
     logic [D-1:0] pred_imem [logic [A-1:0]];
     logic [D-1:0] cp0_ebase;           // EBase {15,1}: only [29:12] is writable
+    logic [4:0]   cp0_intctl_vs;       // IntCtl {12,1}.VS (FEAT-051 step 4); IPTI = IPPCI = 7
     bit           wb_pred_dontcare[int unsigned]; // a CP0 read the model does not follow
     int unsigned  exc_checked_count;   // exception entries checked against the model
     int unsigned  exc_int_count;       //   of which interrupts
@@ -157,6 +158,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         lo = {D{1'b0}};
         cp0_reg[12] = 32'h0040_0004; // Status: BEV and ERL set at reset
         cp0_ebase   = 32'h8000_0000;
+        cp0_intctl_vs = 5'd0;
         pc = 32'h1FC0_0000;
         next_pc = 32'hBFC0_0000;
         next_pc_known = 1'b1;
@@ -380,7 +382,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     // interrupt the model's Status allows; address errors write BadVAddr with the
     // address, and nothing else writes it. The handler's first commit must be at the
     // vector: BEV ? 0xBFC0_0200 : EBase, plus 0x200 for an interrupt with Cause.IV set,
-    // else 0x180. The model then writes EPC and Cause.BD unless Status.EXL was already
+    // else 0x180. With IntCtl.VS != 0, BEV = 0 and Cause.IV the interrupt vector also
+    // adds VN * VS * 32 for the highest pending line, which the model cannot see, so the
+    // handler's PC is not checked there (mips32_1_exception_tb VEC_INT and the CP0
+    // interrupt bench check it). The model then writes EPC and Cause.BD unless Status.EXL was already
     // set, Cause.ExcCode, BadVAddr, and sets EXL. ERET returns to ErrorEPC and clears
     // ERL while ERL is set, else returns to EPC and clears EXL.
     virtual function void write_exc(input mips32_1_sequence_item t);
@@ -485,6 +490,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         ds_pending = 1'b0;
         if (t.exc_code inside {5'd1, 5'd2, 5'd3})
             next_pc_known = 1'b0;   // the refill vector also depends on the TLB
+        else if ((t.exc_code == 5'd0) && cp0_reg[13][23] && !status[22] && (cp0_intctl_vs != 5'd0))
+            next_pc_known = 1'b0;   // vectored interrupt: the offset depends on the IP lines
         else begin
             next_pc = (status[22] ? 32'hBFC0_0200 : {2'b10, cp0_ebase[29:12], 12'h000})
                     + (((t.exc_code == 5'd0) && cp0_reg[13][23]) ? 32'h200 : 32'h180);
@@ -510,6 +517,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         lo = {D{1'b0}};
         cp0_reg[12] = 32'h0040_0004; // Status: BEV and ERL set at reset
         cp0_ebase   = 32'h8000_0000;
+        cp0_intctl_vs = 5'd0;
         pc = 32'h1FC0_0000; // Reset vector
         next_pc = 32'hBFC0_0000;
         next_pc_known = 1'b1;
@@ -991,7 +999,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 ll_valid = 1'b0;
             end
             // CP0 moves name {rd, sel}. The model follows the sel-0 registers it writes,
-            // PRId (read-only), and EBase's writable field; another read (Config, Random,
+            // PRId (read-only), EBase's writable field and IntCtl.VS; another read (Config, Random,
             // the performance counters) takes the core's value.
             COP0_OP: begin
                 case (cop_rs)
@@ -999,6 +1007,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                         case ({rd, instruction[2:0]})
                             {5'd15, 3'd0}: write_gpr(rt, coprocessor_0_hdl_pkg::CP0_PRID_VALUE);
                             {5'd15, 3'd1}: write_gpr(rt, {cp0_ebase[31:12], 12'h000});
+                            {5'd12, 3'd1}: write_gpr(rt, {6'b111111, 16'd0, cp0_intctl_vs, 5'd0});
                             default: begin
                                 write_gpr(rt, cp0_reg[rd]);
                                 count_read = (rd == 5'd9) && (instruction[2:0] == 3'd0);
@@ -1014,6 +1023,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     5'd4: begin
                         if ({rd, instruction[2:0]} == {5'd15, 3'd1})
                             cp0_ebase[29:12] = gpr[rt][29:12];
+                        else if ({rd, instruction[2:0]} == {5'd12, 3'd1})
+                            cp0_intctl_vs = gpr[rt][9:5];
                         else if ((instruction[2:0] == 3'd0) && !(rd inside {5'd1, 5'd15, 5'd16}))
                             cp0_reg[rd] = cp0_write_merge(rd, cp0_reg[rd], gpr[rt]);
                     end

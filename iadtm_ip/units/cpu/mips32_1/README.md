@@ -174,7 +174,7 @@ multiply/divide accumulators, implemented in `registers.sv`. GPR `$0` is hardwir
 Architecturally-visible control state that lives in the coprocessors is documented with the
 subsystems in [§3.4 Coprocessor Interface](#34-coprocessor-interface): the CP0 sparse
 named-field register file (Index, Random, EntryLo0, Wired, BadVAddr, Count, EntryHi, Compare,
-Status, IntCtl, Cause, EPC, PRId, EBase, Config, Config1, PerfCtl0/1, PerfCnt0/1, ErrorEPC)
+Status, IntCtl, Cause, EPC, PRId, EBase, Config, Config1-3, PerfCtl0/1, PerfCnt0/1, ErrorEPC)
 and, with `FPU_ENABLE = 1`, the CP1 control registers (the read-only FIR at address 0 and the
 read-write FCSR at address 31) plus the 32 floating-point registers `F0`–`F31`.
 
@@ -195,7 +195,8 @@ little-endian (`data_memory`'s byte lanes; software builds `-EL`, and Config.BE 
 
 Exception-vector composition follows MIPS32r2 §6.4: `Status.BEV` selects between a
 `0xBFC0_0200`-relative base and an `EBase`-relative base; the offset is `0x000` (TLB refill),
-`0x200` (vectored interrupt when `Cause.IV=1`), or `0x180` (general). See
+`0x200` (interrupt when `Cause.IV=1`), or `0x180` (general). With `Cause.IV=1`, `Status.BEV=0`
+and `IntCtl.VS` ≠ 0 the interrupt offset is `0x200 + VN × VS × 32` (vectored interrupts, §6.4). See
 [§3.4 Coprocessor Interface](#34-coprocessor-interface) for the exception interface detail.
 
 ---
@@ -381,13 +382,15 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {10, 0}   | EntryHi  | VPN2 [31:13], ASID [7:0]; TLB exceptions load VPN2 |
 | {11, 0}   | Compare  | Count == Compare sets Cause.TI (merged into IP7); an MTC0 to Compare clears it |
 | {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/TS/BEV/FR/CU2..CU0 — TS set by a Machine Check; BEV=1 and ERL=1 at reset; EXL set on exception entry; ERET clears ERL if set, else EXL; FR writable only with an FPU |
-| {12, 1}   | IntCtl   | Interrupt control |
+| {12, 1}   | IntCtl   | IPTI [31:29] = 7 and IPPCI [28:26] = 7, read-only (timer and counter interrupts on IP7); VS [9:5], the vector spacing, is the only writable field (FEAT-051 step 4) |
 | {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq`; IP7 also carries the timer (TI) and counter (PCI, bit 26) interrupts |
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
 | {15, 0}   | PRId     | Read-only `PRID` parameter, default `0x00490101` (FEAT-044) |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
 | {16, 0}   | Config   | `0x80000483` at reset: M=1, BE=0, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
-| {16, 1}   | Config1  | Read-only: M=0, MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=0, CA=0, EP=0, FP=`FPU_ENABLE` (FEAT-044) |
+| {16, 1}   | Config1  | Read-only: M=1 (Config2 follows, since FEAT-051 step 4), MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=0, CA=0, EP=0, FP=`FPU_ENABLE` (FEAT-044) |
+| {16, 2}   | Config2  | Read-only `0x80000000`: M=1 (Config3 follows), no L2 or L3 cache |
+| {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC=0, M=0 |
 | {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
 | {25, 1}   | PerfCnt0 | Counts its event in the enabled modes (FEAT-026) |
 | {25, 2}   | PerfCtl1 | As PerfCtl0; M reads 0 (the last pair) |
@@ -848,6 +851,25 @@ line unmasked by IM). It takes no interrupt itself: it leaves EX, and the interr
 taken at the next instruction, so EPC names the instruction after `WAIT` and `ERET` resumes
 there. A masked interrupt does not end it, so `WAIT` with interrupts disabled holds the core
 until reset (NMI arrives with step 4 of the map).
+
+**Vectored interrupts** (Release 2 VInt, map step 4). Config3.VInt reads 1. With Cause.IV = 1,
+Status.BEV = 0 and IntCtl.VS ≠ 0, an interrupt goes to its own vector instead of the single
+one at EBase + 0x200:
+
+```text
+  vector = EBase + 0x200 + VN × (VS × 32)        VS = 1, 2, 4, 8, 0x10 → 32 … 512 bytes apart
+
+  VN = the highest line in Cause.IP & Status.IM:
+       IP7 (HW5, timer, counters) = 7   IP6 (HW4) = 6 … IP2 (HW0) = 2   IP1 (SW1) = 1   IP0 (SW0) = 0
+
+  e.g. EBase 0x8000_0000, VS = 2 (64 bytes):   SW1 → 0x8000_0240   HW0 → 0x8000_0280   HW5 → 0x8000_0380
+```
+
+VS = 0 or BEV = 1 keeps the single vector (EBase + 0x200, or 0xBFC0_0400 with BEV), so
+software that never writes IntCtl sees no change. Only the line's number picks the vector;
+the hardware does not acknowledge or clear the line, and the handler must clear its
+source as before. `make verilator_exception_check` T32 (VEC_INT) runs it end to end, and
+`coprocessor_0`'s `make verilator_interrupt_all` sweeps every legal VS and every VN.
 
 ### 6.5 Coprocessor 2 Port
 
@@ -1695,6 +1717,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.49 | 2026-12-14 | _pending_ | **Vectored interrupts (step 4 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `coprocessor_0`: IntCtl reads IPTI = 7 and IPPCI = 7 (read-only) over VS [9:5], its only writable field, on the MFC0 path and the pipelined read's same-edge forward; Config1.M = 1; new read-only Config2 `{16, 2}` = `0x80000000` and Config3 `{16, 3}` = `0x00000020` (VInt = 1, VEIC = 0); package constants `CP0_CONFIG2/3`, `CP0_INTCTL_RO/WMASK`, `CP0_CONFIG2/3_VALUE`. The exception offset widens to 16 bits. With Cause.IV = 1, Status.BEV = 0 and VS ≠ 0 the interrupt offset is 0x200 + VN × VS × 32, VN from a priority encoder over `IP & IM` (IP7 = 7 … IP0 = 0); VS = 0 or BEV = 1 keep 0x200 (§6.4). Verification: `coprocessor_0_interrupt_tb` 31 → 50 checks (each legal VS with VN 0-7, the highest line winning, a masked line skipped, SW1, BEV = 1, IV = 0, IntCtl's write mask and reset value, Config1-3 and their ignored writes); `mips32_1_exception_tb` T32 VEC_INT, 10 checks (EBase in kseg1, VS = 2: SW1 enters EBase + 0x240, clears IP1 and ERETs, HW0 enters + 0x280; neither 0x180 nor 0x200 runs). On the old CP0 the bench's 19 new checks and T32's 10 all fail (T32 lands on 0x200). Mutations caught: priority reversed (3 checks), BEV gate dropped (1), unmasked IntCtl forward (1). The CP0 UVM predictor and sequence model IntCtl and Config2/3; the core UVM predictor tracks IntCtl.VS, reads IntCtl exactly and leaves a vectored interrupt's handler PC to the directed benches. Results: `verilator_interrupt_all` 50, exception 223, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS smoke, assert smoke, `verilator_core_lint` with no new warnings, CP0 UVM and core UVM `verilator_all` `UVM_ERROR` 0; `mips32_1x4` lint, `irq_check` 45, `irq_ctrl_check`, `fpu_check` 23, `run_check` 17, `debug_check` 34, `boot_rom_check`, `coh_check` 11, `icache_core_check` 9, `dcache_core_check` pass. The R3000A mode has its own CP0 and is unchanged: PS1 `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. The GX150, ML505 and A-E4GX75 firmware regressions were not run: this host has no MIPS C compiler. | `FEAT-051` |
 | 7.48 | 2026-12-14 | `2d905cc3` | **DCIC trace break in the R3000A mode (`FEAT-051`).** psx-spx defines DCIC.TE only as "break on branch/jump/call/etc." and neither DuckStation nor Mednafen builds it, so its timing is a stated choice: once the delay slot of a taken branch or jump leaves EX, the next instruction in EX (the target) is a trace event (`r3k_trace_pend`; a branch not taken makes none). With DE, TE and KD or UD (by the target's bit 31) it sets DCIC.T and DB, and with TR it raises Break at the debug vector before the target acts (EPC = the target, BD clear). It ranks like an execution trap: below an interrupt, which drops the event, and a faulting fetch, which keeps T. Any exception drops a pending event. Jump redirection (bits 12-13) is still not built. See §6.7. New PS1 program `trace`; `ps1_mips_ref.py` models the same rule. Eight RTL mutations each fail `trace` or `debugregs`. PS1 `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45; default build: exception 213, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke and UVM `verilator_all` pass. | `FEAT-051` |
 | 7.47 | 2026-12-14 | `514cca95` | **Questa compiles the core again.** `rd_instruction_raw` and `if_instruction_raw` (added with the R3000A decode-fidelity change) were used before they were declared, which Verilator accepts and Questa rejects (`vlog-2730`); both are now declared with `rd_instruction` and assigned where they were. No logic change. Questa 2021.1 `questa_all` from an empty library: 1,606 commits, 516 writebacks, `UVM_ERROR` 0. Verilator 5.052: `verilator_all` (`UVM_ERROR` 0), `verilator_r2_check`, refill, branch, exception, CP2, `verilator_assert_smoke` and `verilator_core_lint` pass; the PS1 on the R3000A mode: `top_lint`, `cpu_smoke`, `cpu_trace` 68 of 68 and `system_trace` 54 of 54 pass. | `VER-061` |
 | 7.46 | 2026-12-13 | `d32e1f80` | **Closed `BUG-086`: a data address error lost to a data TLB exception, and an interrupt on a fetch that missed took the refill vector.** (1) `data_memory` raises its alignment fault only for an access that goes out, and a TLB fault stops the access, so in the MIPS32 mode a misaligned load or store to an unmapped, invalid or clean page took TLB Refill (at the refill vector), TLBL, TLBS or Mod; `exc_code` also ranked those above AdEL/AdES. MIPS32 PRA table 6.1 ranks the data address error first. The op-code check `ex_misalign` (until now R3000A only) now serves both modes and covers LL and SC; it gates the data TLB exceptions, AdEL/AdES come before Mod/TLBS/TLBL in `exc_code`. (2) `exc_tlb_refill` was `ex_ifault_refill` alone, so an interrupt taken on a fetch that missed (the faulted word is a NOP, which takes interrupts) went to offset 0x000; it now requires that the exception taken be TLBL/TLBS from a miss. See §3.5. `mips32_1_tlb_tb` gains T13 (misaligned LW, SW, LL and SC to an unmapped page, LH to an invalid page, SW to a clean page: AdEL/AdES at the general vector) and T14 (Int(0) high, Status.IE set in the delay slot of a JALR to an unmapped page: the interrupt is taken on that fetch at the general vector); both fail on the old RTL, and T13's LL/SC cases fail without LL/SC in `ex_misalign`. `verilator_tlb_check` 83 of 83; exception 213, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke and UVM `verilator_all` pass; PS1 `cpu_trace` 68/68, `cpu_trace_fpa` 40/40, `cpu_trace_tlb` 1/1, `system_trace` 54/54, `ddr_trace` 44/44. | `BUG-086` |
