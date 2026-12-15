@@ -162,7 +162,7 @@ module z80
                 8'h70, 8'h71, 8'h72, 8'h73, 8'h74, 8'h75, 8'h77,
                 8'h86, 8'h8E, 8'h96, 8'h9E, 8'hA6, 8'hAE, 8'hB6, 8'hBE:     // (IX+d): d, 5, access
                     f_ext[6 +: 3] = 3'd5;
-                default: f_ext = {f_ext_main(op)[14:0], 3'b0};              // One M1 later
+                default: f_ext = f_ext_main(op) << 3;                       // One M1 later (no part-select of a call: Questa 2021.1 vopt crashes on it)
             endcase
         else
             f_ext = f_ext_main(op);

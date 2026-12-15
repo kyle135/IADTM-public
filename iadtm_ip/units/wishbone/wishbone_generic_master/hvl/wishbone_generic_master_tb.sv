@@ -59,6 +59,16 @@ module wgm_env
     output integer fail_count
 );
 
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom or $urandom_range, and for $urandom() passed as a task argument (sel_o
+    // went Z, RULE 3.60, VER-061). Cast or pass these wrappers instead.
+    function automatic int unsigned urand();
+        return $urandom();
+    endfunction
+    function automatic int unsigned urand_range(input int unsigned lo, input int unsigned hi);
+        return $urandom_range(lo, hi);
+    endfunction
+
     localparam int D       = 32;
     localparam int A       = 32;
     localparam int B       = D / 8;
@@ -444,8 +454,8 @@ module wgm_env
 
     // A disabled feature's inputs change at random every clock; they must have no effect.
     always @(posedge clk_i) begin : IGNORED_INPUTS
-        if (USE_LOCK == 0) req_lock_i <= 1'($urandom_range(0, 1));
-        if (USE_TGC  == 0) req_tgc_i  <= 3'($urandom_range(0, 7));
+        if (USE_LOCK == 0) req_lock_i <= 1'(urand_range(0, 1));
+        if (USE_TGC  == 0) req_tgc_i  <= 3'(urand_range(0, 7));
     end : IGNORED_INPUTS
 
     task automatic clear_stats();
@@ -494,7 +504,7 @@ module wgm_env
     int prot_sel = -1;
 
     function automatic [2:0] pick_prot(input [A-1:0] addr);
-        pick_prot = (prot_sel < 0) ? 3'($urandom_range(0, 7)) : 3'(prot_sel);
+        pick_prot = (prot_sel < 0) ? 3'(urand_range(0, 7)) : 3'(prot_sel);
         exp_prot[widx(addr)] = pick_prot;
     endfunction
 
@@ -1029,7 +1039,7 @@ module wgm_env
             b_gap        = $urandom_range(0, 2);
             rr_gap       = $urandom_range(0, 2);
             for (int k = 0; k < 24; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'($urandom_range(1, 15)));
+                add_op(1'b1, addr_w(k), urand(), 4'(urand_range(1, 15)));
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 case ($urandom_range(0, 7))
                     0:       set_fault(addr_w(k), 1, 0);
@@ -1080,7 +1090,7 @@ module wgm_env
             aw_gap_max   = $urandom_range(0, 3);
             wd_gap_max   = $urandom_range(0, 3);
             for (int k = 0; k < 24; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'($urandom_range(1, 15)));
+                add_op(1'b1, addr_w(k), urand(), 4'(urand_range(1, 15)));
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 case ($urandom_range(0, 7))
                     0:       set_fault(addr_w(k), 1, 0);
@@ -1162,7 +1172,7 @@ module wgm_env
             w_gap        = $urandom_range(0, 2);
             r_gap        = $urandom_range(0, 2);
             for (int k = 0; k < 20; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b1, addr_w(k), urand(), 4'hF);
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 case ($urandom_range(0, 5))
                     0:       set_fault(addr_w(k), 2, $urandom_range(1, MAX_RETRIES + 2));
@@ -1187,7 +1197,7 @@ module wgm_env
             aw_gap_max   = $urandom_range(0, 3);
             wd_gap_max   = $urandom_range(0, 3);
             for (int k = 0; k < 20; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b1, addr_w(k), urand(), 4'hF);
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 case ($urandom_range(0, 5))
                     0:       set_fault(addr_w(k), 2, $urandom_range(1, MAX_RETRIES + 2));
@@ -1302,7 +1312,7 @@ module wgm_env
             clear_faults();  stall_cycles = rnd;  rsp_lat = 3;
             init_mem(32'h5000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
             for (int k = 0; k < 12; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'($urandom_range(1, 15)));
+                add_op(1'b1, addr_w(k), urand(), 4'(urand_range(1, 15)));
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 random_faults(k);
             end
@@ -1324,7 +1334,7 @@ module wgm_env
             clear_faults();  stall_cycles = rnd;  rsp_lat = 8;
             init_mem(32'h5800_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
             for (int k = 0; k < 8; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b1, addr_w(k), urand(), 4'hF);
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
             end
             set_fault(addr_w(0), 2, 1);               // the oldest request, whichever goes first
@@ -1369,7 +1379,7 @@ module wgm_env
         init_mem(32'h6100_0000);  clear_stats();  new_burst();
         wr_split = 1;  aw_gap_max = 2;  wd_gap_max = 2;
         for (int k = 0; k < 16; k++) begin
-            add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+            add_op(1'b1, addr_w(k), urand(), 4'hF);
             add_op(1'b0, addr_r(k), 32'h0, 4'h0);
             random_faults(k);
         end
@@ -1407,7 +1417,7 @@ module wgm_env
             // (11-25 on other seeds and on Verilator), under the >= 8 the check needs
             w_gap = 2;  r_gap = 3;
             for (int k = 0; k < 32; k++) begin
-                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b1, addr_w(k), urand(), 4'hF);
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 random_faults(k);
             end
@@ -1418,7 +1428,7 @@ module wgm_env
                     tgc_run = 1'b0;
                 end
                 while (tgc_run) begin
-                    req_tgc_i <= 3'($urandom_range(0, 7));
+                    req_tgc_i <= 3'(urand_range(0, 7));
                     @(cb);
                 end
             join
