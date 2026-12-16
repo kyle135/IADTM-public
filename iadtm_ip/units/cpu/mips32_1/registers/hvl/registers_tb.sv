@@ -113,7 +113,12 @@ module registers_tb;
         .wb_h_dat            ( reg_intf.wb_h_dat            ),
         .wb_h_val            ( reg_intf.wb_h_val            ),
         .wb_l_dat            ( reg_intf.wb_l_dat            ),
-        .wb_l_val            ( reg_intf.wb_l_val            )
+        .wb_l_val            ( reg_intf.wb_l_val            ),
+        .rd_set              ( 2'd0                         ), // one set: SETS = 1
+        .wb_c_set            ( 2'd0                         ),
+        .ss_set              ( 2'd0                         ),
+        .ss_adr              ( 5'd0                         ),
+        .ss_dat              (                              )
     );
 
     //-------------------------------------------------------------------------

@@ -73,6 +73,12 @@
 //                                           NMI and soft reset (exc_nmi, exc_soft_reset): vector
 //                                           0xBFC0_0000, ErrorEPC, Status BEV/TS/SR/NMI/ERL; SR and
 //                                           NMI are clear-only from software.
+//                    v2.9  2026-12-14  KDG  FEAT-051 step 4: shadow register sets (SHADOW_SETS = 1,
+//                                           2 or 4). SRSCtl {12,2} (HSS, ESS, PSS, CSS) and SRSMap
+//                                           {12,3}; an exception with EXL, ERL and BEV clear moves
+//                                           CSS to PSS and selects ESS, or SRSMap[VN] for a vectored
+//                                           interrupt; ERET with ERL clear and BEV = 0 restores CSS
+//                                           from PSS. o_srs_css / o_srs_pss tell the register file.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -89,7 +95,8 @@ module coprocessor_0
     parameter logic [8:0]  ICACHE_CFG = 9'd0,    // Config1 {IS, IL, IA} of the I-cache; 0 = none
     parameter logic [8:0]  DCACHE_CFG = 9'd0,    // Config1 {DS, DL, DA} of the D-cache; 0 = none
     parameter bit          FPU     = 1'b1,       // Config1.FP: CP1 is present
-    parameter bit          COP2    = 1'b0        // Config1.C2: the CP2 port is present
+    parameter bit          COP2    = 1'b0,       // Config1.C2: the CP2 port is present
+    parameter int          SHADOW_SETS = 1       // GPR sets: 1 (none), 2 or 4 (SRSCtl.HSS = SHADOW_SETS - 1)
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -155,7 +162,9 @@ module coprocessor_0
     output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     output logic         o_user_mode,            // KSU = user with EXL and ERL clear (BUG-055)
     output logic [  2:0] o_status_cu,            // Status.CU2, CU1, CU0: coprocessors usable (BUG-055)
-    output logic         o_status_fr             // Status.FR: CP1 64-bit FPR mode (0 without an FPU)
+    output logic         o_status_fr,            // Status.FR: CP1 64-bit FPR mode (0 without an FPU)
+    output logic [  1:0] o_srs_css,              // SRSCtl.CSS: the GPR set instructions use
+    output logic [  1:0] o_srs_pss               // SRSCtl.PSS: the set RDPGPR / WRPGPR reach
 );
 
     //-----------------------------------------------------------------------------------
@@ -172,6 +181,10 @@ module coprocessor_0
     localparam logic [D-1:0] CONTEXT_WMASK  = 32'hFF80_0000;   // PTEBase[31:23]; BadVPN2 is hardware-written
     localparam logic [D-1:0] PAGEMASK_WMASK = 32'h1FFF_E000;   // Mask[28:13]
     localparam logic [D-1:0] ENTRYHI_WMASK  = 32'hFFFF_E0FF;   // VPN2[31:13], ASID[7:0]
+    // Shadow register sets (FEAT-051 step 4): the set-number bits that exist
+    localparam logic [1:0] SRS_MASK = (SHADOW_SETS >= 4) ? 2'd3 : ((SHADOW_SETS == 2) ? 2'd1 : 2'd0);
+    localparam logic [3:0] SRS_HSS  = 4'(SHADOW_SETS - 1);
+    localparam bit         SRS_ON   = (SHADOW_SETS > 1);
     localparam logic [2:0] TLBOP_NONE = 3'b000;
     localparam logic [2:0] TLBOP_WI   = 3'b001;
     localparam logic [2:0] TLBOP_WR   = 3'b010;
@@ -199,6 +212,8 @@ module coprocessor_0
     // │  11  │  0  │ Compare   │ Timer-interrupt comparator                         │
     // │  12  │  0  │ Status    │ Processor status and mode control                  │
     // │  12  │  1  │ IntCtl    │ Interrupt control (vectored interrupts)            │
+    // │  12  │  2  │ SRSCtl    │ Shadow sets: HSS, ESS, PSS, CSS                    │
+    // │  12  │  3  │ SRSMap    │ Shadow set for each vectored interrupt             │
     // │  13  │  0  │ Cause     │ Cause of last exception (HW-driven)                │
     // │  14  │  0  │ EPC       │ Exception program counter                          │
     // │  15  │  0  │ PRId      │ Processor ID (read-only, PRID parameter)           │
@@ -238,6 +253,10 @@ module coprocessor_0
         logic [10:0]  r_perfctl1;    // {25, 2}  (M reads 0: the last pair)
         logic [D-1:0] r_perfcnt1;    // {25, 3}
         logic [2:0]   r_config_k0;   // {16, 0}  Config.K0, the kseg0 cache policy
+        logic [1:0]   r_srs_ess;     // {12, 2}  SRSCtl.ESS: set an exception switches to
+        logic [1:0]   r_srs_pss;     // {12, 2}  SRSCtl.PSS: the set before the last switch
+        logic [1:0]   r_srs_css;     // {12, 2}  SRSCtl.CSS: the current set (read-only)
+        logic [15:0]  r_srsmap;      // {12, 3}  SSV7..SSV0, two bits each
     } cp0_regfile_t;
 
     cp0_regfile_t r_cp0;             // Architectural register state
@@ -289,9 +308,30 @@ module coprocessor_0
         v[CP0_STATUS_NMI_BIT] = old[CP0_STATUS_NMI_BIT] & wd[CP0_STATUS_NMI_BIT];
         return v;
     endfunction
+    // SRSCtl and SRSMap (FEAT-051 step 4). A set number keeps the bits SHADOW_SETS needs.
+    function automatic logic [D-1:0] srsctl_compose(input logic [1:0] ess, input logic [1:0] pss,
+                                                    input logic [1:0] css);
+        return {2'b00, SRS_HSS, 4'd0, 4'd0 /* EICSS */, 2'b00, 2'b00, ess, 2'b00,
+                2'b00, pss, 2'b00, 2'b00, css};
+    endfunction
+    function automatic logic [D-1:0] srsmap_compose(input logic [15:0] m);
+        logic [D-1:0] v;
+        v = '0;
+        for (int i = 0; i < 8; i++)
+            v[4*i +: 2] = m[2*i +: 2];
+        return v;
+    endfunction
+    function automatic logic [15:0] srsmap_wmask(input logic [D-1:0] wd);
+        logic [15:0] m;
+        for (int i = 0; i < 8; i++)
+            m[2*i +: 2] = wd[4*i +: 2] & SRS_MASK;
+        return m;
+    endfunction
     // NMI and soft reset (MIPS32 PRA Vol III 6.2.2-6.2.3) come through exception_req with
     // exc_nmi or exc_soft_reset set: they write ErrorEPC and Status, not EPC, Cause or EXL
     wire w_exc_reset_kind = exc_nmi || exc_soft_reset;
+    logic         w_srs_switch;        // This exception changes the shadow set
+    logic [1:0]   w_srs_new;           // The set the handler runs in
     wire w_mtc0_commit = cp0_en && cp0_we && !exception_req && !eret_req;
     wire w_mtc0_wired  = w_mtc0_commit && (cp0_addr == `CP0(6, 0));
     wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
@@ -397,12 +437,24 @@ module coprocessor_0
                     r_cp0.r_config_k0  <= CP0_CONFIG_K0_RESET;
                     r_cp0.r_perfctl0[4] <= 1'b0;
                     r_cp0.r_perfctl1[4] <= 1'b0;
+                    // Shadow sets as after a hard reset: the boot code runs in set 0
+                    r_cp0.r_srs_ess <= 2'd0;
+                    r_cp0.r_srs_pss <= 2'd0;
+                    r_cp0.r_srs_css <= 2'd0;
+                    r_cp0.r_srsmap  <= 16'd0;
                 end
             end
             else if (exception_req) begin
                 if (!r_cp0.r_status[CP0_STATUS_EXL_BIT]) begin
                     r_cp0.r_epc                  <= exc_epc;
                     r_cp0.r_cause[CP0_CAUSE_BD_BIT] <= exc_bd;
+                end
+                // Shadow sets (MIPS32 PRA 6.1.2.1): with EXL, ERL and BEV clear the set in
+                // use becomes PSS and the handler runs in ESS, or in SRSMap[VN] when the
+                // interrupt is vectored
+                if (w_srs_switch) begin
+                    r_cp0.r_srs_pss <= r_cp0.r_srs_css;
+                    r_cp0.r_srs_css <= w_srs_new;
                 end
                 r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] <= exc_code;
                 r_cp0.r_cause[29:28] <= exc_ce;      // CE: meaningful for Coprocessor Unusable
@@ -426,8 +478,12 @@ module coprocessor_0
             else if (eret_req) begin
                 if (r_cp0.r_status[CP0_STATUS_ERL_BIT])
                     r_cp0.r_status[CP0_STATUS_ERL_BIT] <= 1'b0;
-                else
+                else begin
                     r_cp0.r_status[CP0_STATUS_EXL_BIT] <= 1'b0;
+                    // Back to the set the exception left (MIPS32 PRA, ERET)
+                    if (SRS_ON && !r_cp0.r_status[CP0_STATUS_BEV_BIT])
+                        r_cp0.r_srs_css <= r_cp0.r_srs_pss;
+                end
             end
 
             //---------------------------------------------------------------------------
@@ -453,6 +509,12 @@ module coprocessor_0
                     // FR is writable only with an FPU (FIR.F64 = 1); without one it reads 0
                     `CP0(12, 0): r_cp0.r_status   <= status_wmerge(r_cp0.r_status, cp0_wdata);
                     `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata & CP0_INTCTL_WMASK;
+                    // SRSCtl: ESS and PSS are writable, HSS and CSS read-only
+                    `CP0(12, 2): begin
+                        r_cp0.r_srs_ess <= cp0_wdata[CP0_SRSCTL_ESS_LSB +: 2] & SRS_MASK;
+                        r_cp0.r_srs_pss <= cp0_wdata[CP0_SRSCTL_PSS_LSB +: 2] & SRS_MASK;
+                    end
+                    `CP0(12, 3): r_cp0.r_srsmap   <= srsmap_wmask(cp0_wdata);
                     // IP[7:2] are hardware-driven (hw_irq); only IP[1:0] and other fields are SW-writable
                     `CP0(13, 0): begin
                         r_cp0.r_cause[31]    <= cp0_wdata[31];    // BD
@@ -530,6 +592,8 @@ module coprocessor_0
             `CP0(11, 0): cp0_rdata_comb = r_cp0.r_compare;
             `CP0(12, 0): cp0_rdata_comb = r_cp0.r_status;
             `CP0(12, 1): cp0_rdata_comb = CP0_INTCTL_RO | r_cp0.r_intctl;
+            `CP0(12, 2): cp0_rdata_comb = srsctl_compose(r_cp0.r_srs_ess, r_cp0.r_srs_pss, r_cp0.r_srs_css);
+            `CP0(12, 3): cp0_rdata_comb = srsmap_compose(r_cp0.r_srsmap);
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
             `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:27], w_pci, r_cp0.r_cause[25:16], w_ip_hw, r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
@@ -560,6 +624,10 @@ module coprocessor_0
                 `CP0(14, 0), `CP0(30, 0): cp0_rdata_next = cp0_wdata;
                 `CP0(12, 0): cp0_rdata_next = status_wmerge(r_cp0.r_status, cp0_wdata);
                 `CP0(12, 1): cp0_rdata_next = CP0_INTCTL_RO | (cp0_wdata & CP0_INTCTL_WMASK);
+                `CP0(12, 2): cp0_rdata_next = srsctl_compose(cp0_wdata[CP0_SRSCTL_ESS_LSB +: 2] & SRS_MASK,
+                                                             cp0_wdata[CP0_SRSCTL_PSS_LSB +: 2] & SRS_MASK,
+                                                             r_cp0.r_srs_css);
+                `CP0(12, 3): cp0_rdata_next = srsmap_compose(srsmap_wmask(cp0_wdata));
                 `CP0(0,  0): cp0_rdata_next = wmerge(r_cp0.r_index, cp0_wdata, INDEX_WMASK);
                 `CP0(2,  0), `CP0(3,  0): cp0_rdata_next = cp0_wdata & ENTRYLO_WMASK;
                 `CP0(4,  0): cp0_rdata_next = wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
@@ -657,6 +725,14 @@ module coprocessor_0
         else
             w_exc_offset = {4'd0, CP0_OFFSET_GENERAL};
 
+        // Shadow sets: the handler's set is SRSMap[VN] for a vectored interrupt (IV, BEV = 0,
+        // VS != 0), else ESS. Nothing changes with EXL, ERL or BEV set, or without sets.
+        w_srs_new    = (w_use_iv && !r_cp0.r_status[CP0_STATUS_BEV_BIT]
+                        && (r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB] != 5'd0))
+                     ? r_cp0.r_srsmap[2*w_vec_num +: 2] : r_cp0.r_srs_ess;
+        w_srs_switch = SRS_ON && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
+                     && !r_cp0.r_status[CP0_STATUS_ERL_BIT] && !r_cp0.r_status[CP0_STATUS_BEV_BIT];
+
         if (r_cp0.r_status[CP0_STATUS_BEV_BIT])
             w_exc_base = CP0_BEV_VECTOR_BASE;
         else
@@ -698,6 +774,8 @@ module coprocessor_0
                       && !r_cp0.r_status[CP0_STATUS_EXL_BIT] && !r_cp0.r_status[CP0_STATUS_ERL_BIT];
         o_status_cu = r_cp0.r_status[30:28];
         o_status_fr = r_cp0.r_status[CP0_STATUS_FR_BIT];
+        o_srs_css   = r_cp0.r_srs_css;
+        o_srs_pss   = r_cp0.r_srs_pss;
 
         // TLBWR writes the entry at Random; TLBWI, TLBR (and the write check) use Index
         if (cp0_tlbop == TLBOP_WR)
@@ -747,6 +825,32 @@ module coprocessor_0
     endproperty
     a_reset_kind_entry: assert property (p_reset_kind_entry)
         else $error("coprocessor_0: NMI / soft reset entry wrong (vector, ErrorEPC or Status)");
+
+    // Shadow sets (FEAT-051 step 4): entry with EXL, ERL and BEV clear switches the set,
+    // ERET with ERL and BEV clear switches back, and no set number exceeds HSS
+    property p_srs_entry;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        (exception_req && !w_exc_reset_kind && w_srs_switch)
+            |=> (r_cp0.r_srs_css == $past(w_srs_new)) && (r_cp0.r_srs_pss == $past(r_cp0.r_srs_css));
+    endproperty
+    a_srs_entry: assert property (p_srs_entry)
+        else $error("coprocessor_0: shadow set not switched on exception entry");
+
+    property p_srs_eret;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        (eret_req && !exception_req && SRS_ON && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
+         && !r_cp0.r_status[CP0_STATUS_BEV_BIT])
+            |=> (r_cp0.r_srs_css == $past(r_cp0.r_srs_pss));
+    endproperty
+    a_srs_eret: assert property (p_srs_eret)
+        else $error("coprocessor_0: ERET did not restore SRSCtl.CSS from PSS");
+
+    property p_srs_in_range;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        ((r_cp0.r_srs_css & ~SRS_MASK) == 2'd0) && ((r_cp0.r_srs_pss & ~SRS_MASK) == 2'd0);
+    endproperty
+    a_srs_in_range: assert property (p_srs_in_range)
+        else $error("coprocessor_0: a shadow set number exceeds SRSCtl.HSS");
 
     property p_exception_latches_badvaddr_when_enabled;
         @(posedge i_clk) disable iff (!i_rst_n)

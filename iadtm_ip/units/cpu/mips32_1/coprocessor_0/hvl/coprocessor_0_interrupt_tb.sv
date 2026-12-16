@@ -150,6 +150,128 @@ module coprocessor_0_interrupt_tb;
         .o_status_cu(pipe_status_cu)
     );
 
+
+    // Shadow register sets (FEAT-051 step 4): four sets, read like the core reads CP0
+    // (PIPELINED_READ), and two sets for the field widths
+    bit        s4_en = 1'b0;
+    bit        s4_we = 1'b0;
+    bit [7:0]  s4_addr = '0;
+    bit [31:0] s4_wdata = '0;
+    bit [5:0]  s4_irq = '0;
+    bit        s4_exc = 1'b0;
+    bit [4:0]  s4_code = CP0_EXC_SYS;
+    bit        s4_eret = 1'b0;
+    bit        s4_nmi = 1'b0;
+    bit        s4_srst = 1'b0;
+    wire [31:0] s4_rdata;
+    wire [31:0] s4_vector;
+    wire [1:0]  s4_css;
+    wire [1:0]  s4_pss;
+    bit        s2_we = 1'b0;
+    bit [7:0]  s2_addr = '0;
+    bit [31:0] s2_wdata = '0;
+    wire [31:0] s2_rdata;
+
+    for (genvar k = 0; k < 2; k++) begin : gen_srs
+        localparam int SETS = (k == 0) ? 4 : 2;
+        coprocessor_0 #(
+            .PIPELINED_READ(k == 0),
+            .CORE_ID(3 + k),
+            .SHADOW_SETS(SETS)
+        ) u_srs (
+            .i_clk(clk),
+            .i_rst_n(rst_n),
+            .cp0_en((k == 0) ? s4_en : s2_we),
+            .cp0_we((k == 0) ? s4_we : s2_we),
+            .cp0_addr((k == 0) ? s4_addr : s2_addr),
+            .cp0_raddr((k == 0) ? s4_addr : s2_addr),
+            .cp0_wdata((k == 0) ? s4_wdata : s2_wdata),
+            .cp0_rdata(),
+            .cp0_ready(),
+            .cp0_usable(),
+            .cp0_tlbop(3'b000),
+            .perf_event(8'h00),
+            .hw_irq((k == 0) ? s4_irq : 6'd0),
+            .interrupt_pending(),
+            .exception_req((k == 0) && s4_exc),
+            .exc_code(s4_code),
+            .exc_ce(2'd0),
+            .exc_epc(32'h8000_2000),
+            .exc_bd(1'b0),
+            .exc_bad_vaddr_we(1'b0),
+            .exc_bad_vaddr('0),
+            .exc_tlb_refill(1'b0),
+            .exc_nmi((k == 0) && s4_nmi),
+            .exc_soft_reset((k == 0) && s4_srst),
+            .eret_req((k == 0) && s4_eret),
+            .exception_vector(),
+            .exception_taken(),
+            .tlb_read_entry_hi('0),
+            .tlb_read_entry_lo0('0),
+            .tlb_read_entry_lo1('0),
+            .tlb_read_page_mask('0),
+            .tlb_probe_hit(1'b0),
+            .tlb_probe_index('0),
+            .tlb_we(),
+            .tlb_index(),
+            .tlb_entry_hi(),
+            .tlb_entry_lo0(),
+            .tlb_entry_lo1(),
+            .tlb_page_mask(),
+            .tlb_asid(),
+            .o_status_erl(),
+            .o_kseg0_cacheable(),
+            .o_user_mode(),
+            .o_status_cu(),
+            .o_status_fr(),
+            .o_srs_css(),
+            .o_srs_pss()
+        );
+    end
+    assign s4_rdata  = gen_srs[0].u_srs.cp0_rdata;
+    assign s4_vector = gen_srs[0].u_srs.exception_vector;
+    assign s4_css    = gen_srs[0].u_srs.o_srs_css;
+    assign s4_pss    = gen_srs[0].u_srs.o_srs_pss;
+    assign s2_rdata  = gen_srs[1].u_srs.cp0_rdata;
+
+    // Four-set CP0: MTC0, MFC0 (read data registered at the edge), one exception, one ERET
+    task automatic s4_write(input logic [7:0] addr, input logic [31:0] value);
+        @(negedge clk);
+        s4_en = 1'b1; s4_we = 1'b1; s4_addr = addr; s4_wdata = value;
+        @(posedge clk);
+        @(negedge clk);
+        s4_en = 1'b0; s4_we = 1'b0;
+    endtask
+    task automatic s4_read(input logic [7:0] addr);
+        @(negedge clk);
+        s4_en = 1'b1; s4_we = 1'b0; s4_addr = addr;
+        @(posedge clk);
+        #1ns;
+        @(negedge clk);
+        s4_en = 1'b0;
+        #1ns;
+    endtask
+    // An exception with code `code` (an interrupt takes its vector from Cause/IntCtl);
+    // `vec` returns the vector on its cycle
+    task automatic s4_exception(input logic [4:0] code, output logic [31:0] vec);
+        @(negedge clk);
+        s4_exc = 1'b1; s4_code = code;
+        #1ns;
+        vec = s4_vector;
+        @(posedge clk);
+        @(negedge clk);
+        s4_exc = 1'b0;
+        #1ns;
+    endtask
+    task automatic s4_do_eret();
+        @(negedge clk);
+        s4_eret = 1'b1;
+        @(posedge clk);
+        @(negedge clk);
+        s4_eret = 1'b0;
+        #1ns;
+    endtask
+
     task automatic check(input string label_text, input bit condition);
         if (condition) begin
             $display("[PASS] %s", label_text);
@@ -563,6 +685,135 @@ module coprocessor_0_interrupt_tb;
         write_status(0, 32'h0000_0000);
         #1ns;
         check("MTC0 Status 0 clears SR", gen_cp0[0].u_dut.r_cp0.r_status[20:19] == 2'b00);
+
+
+        //-------------------------------------------------------------------------------
+        // Shadow register sets (FEAT-051 step 4)
+        //-------------------------------------------------------------------------------
+        begin : SRS
+            logic [31:0] v;
+            // One set (the default): SRSCtl and SRSMap read 0 and absorb writes
+            pipe_read({5'd12, 3'd2});
+            check("SRS one set: SRSCtl reads 0 (HSS = 0)", pipe_cp0_rdata == 32'h0);
+            pipe_write({5'd12, 3'd2}, 32'hFFFF_FFFF);
+            pipe_write({5'd12, 3'd3}, 32'hFFFF_FFFF);
+            pipe_read({5'd12, 3'd2});
+            check("SRS one set: MTC0 SRSCtl all ones still reads 0", pipe_cp0_rdata == 32'h0);
+            pipe_read({5'd12, 3'd3});
+            check("SRS one set: MTC0 SRSMap all ones still reads 0", pipe_cp0_rdata == 32'h0);
+
+            // Two sets: every set field is one bit wide
+            @(negedge clk);
+            s2_we = 1'b1; s2_addr = {5'd12, 3'd2}; s2_wdata = 32'hFFFF_FFFF;
+            @(posedge clk);
+            @(negedge clk);
+            s2_addr = {5'd12, 3'd3};
+            @(posedge clk);
+            @(negedge clk);
+            s2_we = 1'b0; s2_addr = {5'd12, 3'd2};
+            #1ns;
+            check("SRS two sets: SRSCtl = HSS 1, ESS 1, PSS 1, CSS 0", s2_rdata == 32'h0400_1040);
+            s2_addr = {5'd12, 3'd3};
+            #1ns;
+            check("SRS two sets: SRSMap all ones reads SSVn = 1", s2_rdata == 32'h1111_1111);
+
+            // Four sets
+            s4_read({5'd12, 3'd2});
+            check("SRS four sets: SRSCtl resets to HSS = 3, all sets 0", s4_rdata == 32'h0C00_0000);
+            s4_read({5'd12, 3'd3});
+            check("SRS four sets: SRSMap resets to 0", s4_rdata == 32'h0);
+            // Same-edge read of the value written (the core's MTC0 then MFC0)
+            @(negedge clk);
+            s4_en = 1'b1; s4_we = 1'b1; s4_addr = {5'd12, 3'd2}; s4_wdata = 32'hFFFF_FFFF;
+            @(posedge clk);
+            #1ns;
+            check("SRS MTC0 SRSCtl all ones: same-edge read 0x0C00_30C0 (CSS, HSS read-only)",
+                  s4_rdata == 32'h0C00_30C0);
+            @(negedge clk);
+            s4_addr = {5'd12, 3'd3}; s4_wdata = 32'hFEDC_BA98;
+            @(posedge clk);
+            #1ns;
+            check("SRS MTC0 SRSMap: same-edge read keeps two bits of each SSV", s4_rdata == 32'h3210_3210);
+            @(negedge clk);
+            s4_en = 1'b0; s4_we = 1'b0;
+            s4_read({5'd12, 3'd3});
+            check("SRS SRSMap reads back 0x3210_3210", s4_rdata == 32'h3210_3210);
+            check("SRS reset: CSS = 0 and PSS = 3 on the outputs", s4_css == 2'd0 && s4_pss == 2'd3);
+
+            // Reset state has BEV and ERL set: an exception switches nothing
+            s4_write({5'd12, 3'd2}, 32'h0000_2000);               // ESS = 2, PSS = 0
+            s4_exception(CP0_EXC_SYS, v);
+            check("SRS exception with BEV and ERL set keeps CSS 0", s4_css == 2'd0 && s4_pss == 2'd0);
+            s4_write({5'd12, 3'd0}, 32'h0000_0000);               // BEV = ERL = EXL = 0
+            s4_exception(CP0_EXC_SYS, v);
+            check("SRS exception: CSS = ESS (2), PSS = old CSS (0)", s4_css == 2'd2 && s4_pss == 2'd0);
+            s4_read({5'd12, 3'd2});
+            check("SRS SRSCtl reads ESS 2, PSS 0, CSS 2", s4_rdata == 32'h0C00_2002);
+            s4_write({5'd12, 3'd2}, 32'h0000_1000);               // ESS = 1
+            s4_exception(CP0_EXC_SYS, v);
+            check("SRS nested exception (EXL set) switches nothing", s4_css == 2'd2 && s4_pss == 2'd0);
+            s4_do_eret();
+            check("SRS ERET: CSS = PSS (0), EXL cleared",
+                  s4_css == 2'd0 && !gen_srs[0].u_srs.r_cp0.r_status[CP0_STATUS_EXL_BIT]);
+
+            // Vectored interrupt: IV, VS = 1, HW3 (IP5) pending and enabled, SSV5 = 3
+            s4_write({5'd13, 3'd0}, 32'h0080_0000);               // Cause.IV
+            s4_write({5'd12, 3'd1}, 32'h0000_0020);               // IntCtl.VS = 1
+            s4_write({5'd12, 3'd2}, 32'h0000_1040);               // ESS = 1, PSS = 1
+            s4_write({5'd12, 3'd0}, 32'h0000_2001);               // IM5, IE
+            @(negedge clk);
+            s4_irq = 6'b00_1000;
+            s4_exception(CP0_EXC_INT, v);
+            check("SRS vectored interrupt 5: vector EBase + 0x200 + 5 * 32",
+                  v == 32'h8000_02A0);
+            // SRSMap 0x3210_3210: SSV5 = 1 (bits 21:20); CSS = 1, PSS = 0
+            check("SRS vectored interrupt 5: CSS = SRSMap.SSV5 (1), PSS = 0", s4_css == 2'd1 && s4_pss == 2'd0);
+            s4_irq = 6'b00_0000;
+            s4_do_eret();
+            check("SRS ERET from the interrupt: CSS back to 0", s4_css == 2'd0);
+            // IV with VS = 0: one vector, and the handler's set is ESS
+            s4_write({5'd12, 3'd1}, 32'h0000_0000);
+            s4_write({5'd12, 3'd2}, 32'h0000_3000);               // ESS = 3
+            s4_write({5'd12, 3'd0}, 32'h0000_2001);
+            @(negedge clk);
+            s4_irq = 6'b00_1000;
+            s4_exception(CP0_EXC_INT, v);
+            check("SRS interrupt with VS = 0: vector 0x8000_0200, CSS = ESS (3)",
+                  v == 32'h8000_0200 && s4_css == 2'd3 && s4_pss == 2'd0);
+            s4_irq = 6'b00_0000;
+            // ERET with BEV set leaves CSS (PRA: the restore needs BEV = 0)
+            s4_write({5'd12, 3'd0}, 32'h0040_0002);               // BEV, EXL
+            s4_do_eret();
+            check("SRS ERET with BEV set leaves CSS 3", s4_css == 2'd3);
+            s4_write({5'd12, 3'd0}, 32'h0000_0000);
+            // ERL set: neither the exception nor the ERET (which clears ERL) switches
+            s4_write({5'd12, 3'd2}, 32'h0000_2000 | (32'd3 << 6)); // ESS = 2, PSS = 3
+            s4_write({5'd12, 3'd0}, 32'h0000_0004);               // ERL
+            s4_exception(CP0_EXC_SYS, v);
+            check("SRS exception with ERL set switches nothing", s4_css == 2'd3 && s4_pss == 2'd3);
+            s4_write({5'd12, 3'd2}, 32'h0000_2000);               // PSS = 0
+            s4_write({5'd12, 3'd0}, 32'h0000_0004);               // ERL only
+            s4_do_eret();
+            check("SRS ERET that clears ERL leaves CSS 3", s4_css == 2'd3);
+            // NMI keeps the sets; a soft reset clears them
+            @(negedge clk);
+            s4_exc = 1'b1; s4_nmi = 1'b1;
+            @(posedge clk);
+            @(negedge clk);
+            s4_exc = 1'b0; s4_nmi = 1'b0;
+            #1ns;
+            check("SRS NMI keeps CSS 3, ESS 2", s4_css == 2'd3 && gen_srs[0].u_srs.r_cp0.r_srs_ess == 2'd2);
+            @(negedge clk);
+            s4_exc = 1'b1; s4_srst = 1'b1;
+            @(posedge clk);
+            @(negedge clk);
+            s4_exc = 1'b0; s4_srst = 1'b0;
+            #1ns;
+            s4_read({5'd12, 3'd2});
+            check("SRS soft reset: SRSCtl back to HSS = 3, all sets 0", s4_rdata == 32'h0C00_0000 && s4_css == 2'd0);
+            s4_read({5'd12, 3'd3});
+            check("SRS soft reset: SRSMap 0", s4_rdata == 32'h0);
+        end : SRS
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0)

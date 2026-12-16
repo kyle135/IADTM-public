@@ -36,6 +36,8 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [CP0_ADDR_W-1:0] CP0_COMPARE    = {5'd11, 3'd0};  // 8'h58
 	localparam logic [CP0_ADDR_W-1:0] CP0_STATUS     = {5'd12, 3'd0};  // 8'h60
 	localparam logic [CP0_ADDR_W-1:0] CP0_INTCTL     = {5'd12, 3'd1};  // 8'h61
+	localparam logic [CP0_ADDR_W-1:0] CP0_SRSCTL     = {5'd12, 3'd2};  // 8'h62  (FEAT-051 step 4)
+	localparam logic [CP0_ADDR_W-1:0] CP0_SRSMAP     = {5'd12, 3'd3};  // 8'h63  (FEAT-051 step 4)
 	localparam logic [CP0_ADDR_W-1:0] CP0_CAUSE      = {5'd13, 3'd0};  // 8'h68
 	localparam logic [CP0_ADDR_W-1:0] CP0_EPC        = {5'd14, 3'd0};  // 8'h70
 	localparam logic [CP0_ADDR_W-1:0] CP0_PRID       = {5'd15, 3'd0};  // 8'h78
@@ -145,6 +147,19 @@ package coprocessor_0_hdl_pkg;
 	localparam int          CP0_INTCTL_VS_MSB   = 9;
 	localparam logic [31:0] CP0_CONFIG2_VALUE   = 32'h8000_0000;
 	localparam logic [31:0] CP0_CONFIG3_VALUE   = 32'h0000_0020;
+
+	//-------------------------------------------------------------------------
+	// Shadow register sets (FEAT-051 step 4, MIPS32 PRA 9.x SRSCtl / SRSMap)
+	//   SRSCtl {12,2}: HSS [29:26] = SHADOW_SETS - 1 (read-only), EICSS [21:18]
+	//   (EIC mode only, reads 0 here), ESS [15:12] and PSS [9:6] writable,
+	//   CSS [3:0] read-only. SRSMap {12,3}: SSV7..SSV0, four bits each, the set a
+	//   vectored interrupt VN switches to. Fields hold only the bits a set number
+	//   needs; with SHADOW_SETS = 1 both registers read 0.
+	//-------------------------------------------------------------------------
+	localparam int          CP0_SRSCTL_HSS_LSB  = 26;
+	localparam int          CP0_SRSCTL_ESS_LSB  = 12;
+	localparam int          CP0_SRSCTL_PSS_LSB  = 6;
+	localparam int          CP0_SRSCTL_CSS_LSB  = 0;
 
 	//-------------------------------------------------------------------------
 	// Identification and configuration (FEAT-044)

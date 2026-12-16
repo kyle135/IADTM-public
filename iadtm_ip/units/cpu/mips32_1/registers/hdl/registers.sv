@@ -6,6 +6,13 @@
 // Engineer:        Kyle D. Gilsdorf
 // Module Name:     registers
 // Description:     General Purpose registers for MIPS 32-bit CPU (HDL)
+//
+//                  Shadow register sets (FEAT-051 step 4): with SETS = 2 or 4 the file
+//                  holds SETS banks of R registers, entry {set, register}, so set 0 is
+//                  entries 0..R-1 as with SETS = 1. The three operand reads use rd_set
+//                  (SRSCtl.CSS); the write goes to wb_c_set; a fourth read, ss_adr in
+//                  set ss_set, serves RDPGPR in EX. With SETS = 1 every set input is
+//                  ignored and ss_dat reads 0.
 //---------------------------------------------------------------------------------------
 `default_nettype wire
 import math_common_pkg::clog2;
@@ -18,7 +25,8 @@ module registers
     parameter integer   I = 16,              // Immediate field width in bits
     parameter integer   T = 26,              // Target field width in bits
     parameter integer   R = 32,              // Number of GPR registers
-    parameter integer   O = clog2(R)        // GPR Address width in bits
+    parameter integer   O = clog2(R),       // GPR Address width in bits
+    parameter integer   SETS = 1             // Shadow register sets: 1 (none), 2 or 4
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s) 
     //---------------------------------------//------------------------------------------
@@ -77,13 +85,28 @@ module registers
     input  wire [D-1:0] wb_h_dat,            // Special Purpose Register Hi Data
     input  wire         wb_h_val,            // Special Purpose Register Hi Valid
     input  wire [D-1:0] wb_l_dat,            // Special Purpose Register Lo Data
-    input  wire         wb_l_val             // Special Purpose Register Lo Valid    
+    input  wire         wb_l_val,            // Special Purpose Register Lo Valid
+    //---------------------------------------//------------------------------------------
+    // Shadow register sets                  // Description(s)
+    //---------------------------------------//------------------------------------------
+    input  wire [  1:0] rd_set,              // Set the operand reads use (SRSCtl.CSS)
+    input  wire [  1:0] wb_c_set,            // Set the GPR C write goes to
+    input  wire [  1:0] ss_set,              // Set of the RDPGPR read (SRSCtl.PSS)
+    input  wire [O-1:0] ss_adr,              // Register of the RDPGPR read (rt)
+    output wire [D-1:0] ss_dat               // RDPGPR read data
 );   
    
     //-----------------------------------------------------------------------------------
     // Local net declarations
     //-----------------------------------------------------------------------------------
     reg [D-1:0] h, l;
+    // Shadow sets: entry {set, register}; SB set bits, RS entries in all
+    localparam integer SB = (SETS > 2) ? 2 : 1;
+    localparam integer RS = R * SETS;
+    localparam integer IW = (SETS > 1) ? (O + SB) : O;
+    wire [IW-1:0] c_a_ix, c_b_ix, c_c_ix, c_w_ix, c_s_ix;  // entry of each read and the write
+    // The write lands in the set operand reads see (else there is no WB->RD bypass)
+    wire c_wb_same_set = (SETS == 1) || (wb_c_set[SB-1:0] == rd_set[SB-1:0]);
     // Read addresses: the instruction entering RD, or the held one while stalled.
     wire [O-1:0] c_a_ra = rd_stall ? rd_a_adr : id_a_adr;
     wire [O-1:0] c_b_ra = rd_stall ? rd_b_adr : id_b_adr;
@@ -91,6 +114,21 @@ module registers
     wire [D-1:0] c_gpr_a;                       // GPR contents at the three read addresses
     wire [D-1:0] c_gpr_b;
     wire [D-1:0] c_gpr_c;
+    generate
+        if (SETS > 1) begin : g_sets
+            assign c_a_ix = {rd_set[SB-1:0], c_a_ra};
+            assign c_b_ix = {rd_set[SB-1:0], c_b_ra};
+            assign c_c_ix = {rd_set[SB-1:0], c_c_ra};
+            assign c_w_ix = {wb_c_set[SB-1:0], wb_c_adr};
+            assign c_s_ix = {ss_set[SB-1:0], ss_adr};
+        end else begin : g_one_set
+            assign c_a_ix = c_a_ra;
+            assign c_b_ix = c_b_ra;
+            assign c_c_ix = c_c_ra;
+            assign c_w_ix = wb_c_adr;
+            assign c_s_ix = ss_adr;
+        end
+    endgenerate
 `ifdef XILINX_ISE
     // XST builds the GPRs as LUT RAM only without a reset and with byte writes split
     // into separate arrays; with the reset loop and byte-enabled writes below it
@@ -99,35 +137,38 @@ module registers
     // it reads 0. The initial block is the RAMs' INIT value: a documented exception
     // to CODING_STANDARDS.md's no-initial rule, since a RAM cannot be cleared in a
     // reset branch.
-    reg [7:0] r_gpr_b0 [0:R-1];
-    reg [7:0] r_gpr_b1 [0:R-1];
-    reg [7:0] r_gpr_b2 [0:R-1];
-    reg [7:0] r_gpr_b3 [0:R-1];
+    reg [7:0] r_gpr_b0 [0:RS-1];
+    reg [7:0] r_gpr_b1 [0:RS-1];
+    reg [7:0] r_gpr_b2 [0:RS-1];
+    reg [7:0] r_gpr_b3 [0:RS-1];
     initial begin : GPR_INIT
-        for (int gi = 0; gi < R; gi++) begin
+        for (int gi = 0; gi < RS; gi++) begin
             r_gpr_b0[gi] = 8'h00;
             r_gpr_b1[gi] = 8'h00;
             r_gpr_b2[gi] = 8'h00;
             r_gpr_b3[gi] = 8'h00;
         end
     end : GPR_INIT
-    assign c_gpr_a = {r_gpr_b3[c_a_ra], r_gpr_b2[c_a_ra], r_gpr_b1[c_a_ra], r_gpr_b0[c_a_ra]};
-    assign c_gpr_b = {r_gpr_b3[c_b_ra], r_gpr_b2[c_b_ra], r_gpr_b1[c_b_ra], r_gpr_b0[c_b_ra]};
-    assign c_gpr_c = {r_gpr_b3[c_c_ra], r_gpr_b2[c_c_ra], r_gpr_b1[c_c_ra], r_gpr_b0[c_c_ra]};
+    assign c_gpr_a = {r_gpr_b3[c_a_ix], r_gpr_b2[c_a_ix], r_gpr_b1[c_a_ix], r_gpr_b0[c_a_ix]};
+    assign c_gpr_b = {r_gpr_b3[c_b_ix], r_gpr_b2[c_b_ix], r_gpr_b1[c_b_ix], r_gpr_b0[c_b_ix]};
+    assign c_gpr_c = {r_gpr_b3[c_c_ix], r_gpr_b2[c_c_ix], r_gpr_b1[c_c_ix], r_gpr_b0[c_c_ix]};
+    assign ss_dat  = (SETS > 1) ? {r_gpr_b3[c_s_ix], r_gpr_b2[c_s_ix], r_gpr_b1[c_s_ix], r_gpr_b0[c_s_ix]}
+                                : {D{1'b0}};
     // No reset: a RAM (see above).
     always_ff @(posedge i_clk) begin : GPR_WRITE
         if (wb_c_val & (wb_c_adr != {O{1'b0}})) begin
-            if (wb_c_sel[0]) r_gpr_b0[wb_c_adr] <= wb_c_dat[ 7: 0];
-            if (wb_c_sel[1]) r_gpr_b1[wb_c_adr] <= wb_c_dat[15: 8];
-            if (wb_c_sel[2]) r_gpr_b2[wb_c_adr] <= wb_c_dat[23:16];
-            if (wb_c_sel[3]) r_gpr_b3[wb_c_adr] <= wb_c_dat[31:24];
+            if (wb_c_sel[0]) r_gpr_b0[c_w_ix] <= wb_c_dat[ 7: 0];
+            if (wb_c_sel[1]) r_gpr_b1[c_w_ix] <= wb_c_dat[15: 8];
+            if (wb_c_sel[2]) r_gpr_b2[c_w_ix] <= wb_c_dat[23:16];
+            if (wb_c_sel[3]) r_gpr_b3[c_w_ix] <= wb_c_dat[31:24];
         end
     end : GPR_WRITE
 `else
-    reg [D-1:0] gpr [R-1:0];
-    assign c_gpr_a = gpr[c_a_ra];
-    assign c_gpr_b = gpr[c_b_ra];
-    assign c_gpr_c = gpr[c_c_ra];
+    reg [D-1:0] gpr [RS-1:0];
+    assign c_gpr_a = gpr[c_a_ix];
+    assign c_gpr_b = gpr[c_b_ix];
+    assign c_gpr_c = gpr[c_c_ix];
+    assign ss_dat  = (SETS > 1) ? gpr[c_s_ix] : {D{1'b0}};
 `endif
 
     //-----------------------------------------------------------------------------------
@@ -179,11 +220,11 @@ module registers
             // Capture operand values for the instruction entering RD this cycle
             // (use ID addresses), but keep operands aligned to held RD control
             // while stalled (use latched RD addresses).
-            rd_a_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_a_ra))
+            rd_a_dat <= (wb_c_val && c_wb_same_set && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_a_ra))
                         ? wb_c_dat : c_gpr_a;
-            rd_b_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_b_ra))
+            rd_b_dat <= (wb_c_val && c_wb_same_set && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_b_ra))
                         ? wb_c_dat : c_gpr_b;
-            rd_c_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_c_ra))
+            rd_c_dat <= (wb_c_val && c_wb_same_set && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_c_ra))
                         ? wb_c_dat : c_gpr_c;
             rd_h_dat <= wb_h_val ? wb_h_dat : h;
             rd_l_dat <= wb_l_val ? wb_l_dat : l;
@@ -193,7 +234,7 @@ module registers
     always@(posedge i_clk, negedge i_rst_n) begin : WRITE_BLOCK
         if (~i_rst_n) begin
 `ifndef XILINX_ISE
-            for (int i = 0; i < R; i = i + 1)
+            for (int i = 0; i < RS; i = i + 1)
                 gpr[i] <= {D{1'b0}};
 `endif
             h <= {D{1'b0}};
@@ -204,10 +245,10 @@ module registers
             // results still need to retire while front-end is held.
 `ifndef XILINX_ISE
             if (wb_c_val & (wb_c_adr != {O{1'b0}})) begin
-                if (wb_c_sel[0]) gpr[wb_c_adr][ 7: 0] <= wb_c_dat[ 7: 0];
-                if (wb_c_sel[1]) gpr[wb_c_adr][15: 8] <= wb_c_dat[15: 8];
-                if (wb_c_sel[2]) gpr[wb_c_adr][23:16] <= wb_c_dat[23:16];
-                if (wb_c_sel[3]) gpr[wb_c_adr][31:24] <= wb_c_dat[31:24];
+                if (wb_c_sel[0]) gpr[c_w_ix][ 7: 0] <= wb_c_dat[ 7: 0];
+                if (wb_c_sel[1]) gpr[c_w_ix][15: 8] <= wb_c_dat[15: 8];
+                if (wb_c_sel[2]) gpr[c_w_ix][23:16] <= wb_c_dat[23:16];
+                if (wb_c_sel[3]) gpr[c_w_ix][31:24] <= wb_c_dat[31:24];
             end
 `endif
             if (wb_h_val) h <= wb_h_dat;

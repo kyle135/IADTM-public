@@ -102,6 +102,18 @@
 //                Config.K0 back to 3 and PerfCtl0.IE clear. No other vector runs.
 //   NMI_WAIT   : WAIT with interrupts disabled sleeps until NMI rises; the NMI is taken at
 //                the instruction after WAIT (ErrorEPC), and ERET resumes there.
+//   SRS        : shadow register sets (FEAT-051 step 4) on a core built with SHADOW_SETS = 4.
+//                EBase = 0x9FC0_0000 (kseg0, fetched through the line port from an I-cache
+//                that always hits, so one instruction a cycle), BEV = 0, SRSCtl.ESS = 2. SYSCALL enters set 2 with
+//                PSS = 0: RDPGPR reads set 0 (and forwards to the next instruction), WRPGPR
+//                writes set 0 without being forwarded into set 2 (readers 1 and 2 behind,
+//                which the bench sees happen), a WRPGPR and an RDPGPR
+//                right behind MTC0 SRSCtl (no EHB) use the new PSS, and ERET returns to set
+//                0 with its registers intact. Then a vectored interrupt (VN 0, SRSMap.SSV0
+//                = 3) runs in set 3 and reads SRSCtl.CSS = 3. Back in set 0, WRPGPR with
+//                PSS = CSS is a move that forwards.
+//   SRS_ONE    : the same program on the default core (one set): SRSCtl reads 0, nothing
+//                switches, and RDPGPR / WRPGPR are moves within the one set.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -189,6 +201,26 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
             soft_reset <= 1'b1;
     end
 
+    // SRS (T35): an I-cache that always hits answers the line port from the ROM, so kseg0
+    // code runs at one instruction a cycle (the AHB fetch here gives one every two) and a
+    // reader can follow a WRPGPR at distance 1.
+    logic         iline_hit = 1'b0;
+    logic [127:0] iline_data = '0;
+    wire  [9:0]   iline_idx = 10'(((u_dut.o_iline_addr & 32'hFFFF_FFF0) - ROM_BASE) >> 2);
+    always @(posedge clk) begin
+        iline_hit  <= (TEST == 35) && u_dut.o_iline_req;
+        iline_data <= {rom[iline_idx + 3], rom[iline_idx + 2], rom[iline_idx + 1], rom[iline_idx]};
+    end
+
+    // SRS: a WRPGPR in EX with a reader of its rd right behind it in RD (distance 1, the
+    // EX->RD forward) and one entering RD (distance 2, the register file's bypass). The
+    // program places both; these say the pipeline really ran them that way.
+    int srs_d1 = 0, srs_d2 = 0;
+    always @(posedge clk) if (rst_n && u_dut.ex_wrpgpr && !u_dut.ex_stall) begin
+        if (u_dut.rd_instruction_valid && (u_dut.rd_a_adr == u_dut.ex_pgpr_rd)) srs_d1 <= srs_d1 + 1;
+        if (u_dut.id_instruction_valid && (u_dut.id_a_adr == u_dut.ex_pgpr_rd)) srs_d2 <= srs_d2 + 1;
+    end
+
     // Cycles a divide held EX.
     int div_hold_cycles = 0;
     int fp_hold_cycles  = 0;
@@ -203,7 +235,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
 
-    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29))) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
+               .SHADOW_SETS((TEST == 35) ? 4 : 1), .LINE_PORT(TEST == 35)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -213,7 +246,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .nmi(nmi), .soft_reset(soft_reset),
         .perf_ext(4'h0), .hw_irq({5'b0, irq}),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
-        .i_iline_hit(1'b0), .i_iline_data('0));
+        .i_iline_hit(iline_hit), .i_iline_data(iline_data));
 
     task automatic check(input bit cond, input string name);
         if (cond) begin
@@ -227,6 +260,11 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     function automatic logic [31:0] gpr(input int r);
         return u_dut.u_registers.gpr[r];
+    endfunction
+
+    // A register of shadow set s (entry {s, r}; set 0 is gpr()).
+    function automatic logic [31:0] sgpr(input int set, input int r);
+        return u_dut.u_registers.gpr[32*set + r];
     endfunction
 
     // Hi and Lo, read from the register file.
@@ -788,6 +826,60 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[224] = 32'h240E_0380;      // addiu t6, zero, 0x380
                 rom[225] = 32'h1000_FFFF;      // b .
             end
+            35, 36: begin
+                // SRS / SRS_ONE (FEAT-051 step 4): boot in set 0, the general vector
+                // (EBase + 0x180) in set ESS = 2, interrupt VN 0 (EBase + 0x200) in set 3.
+                // EBase = 0x9FC0_0000: the handlers run from kseg0, which T35 fetches through
+                // the line port, one instruction a cycle.
+                    rom[0] = 32'h3c08_9fc0; // lui $8,0x9fc0
+                    rom[1] = 32'h4088_7801; // mtc0 $8,$15,1
+                    rom[2] = 32'h4080_6000; // mtc0 $0,$12
+                    rom[3] = 32'h2410_0100; // li $16,256
+                    rom[4] = 32'h2411_0101; // li $17,257
+                    rom[5] = 32'h2408_2000; // li $8,8192
+                    rom[6] = 32'h4088_6002; // mtc0 $8,$12,2
+                    rom[7] = 32'h0000_000c; // syscall
+                    rom[8] = 32'h0220_9821; // move $19,$17
+                    rom[9] = 32'h2614_0000; // addiu $20,$16,0
+                    rom[10] = 32'h2408_0020; // li $8,32
+                    rom[11] = 32'h4088_6001; // mtc0 $8,$12,1
+                    rom[12] = 32'h2408_0003; // li $8,3
+                    rom[13] = 32'h4088_6003; // mtc0 $8,$12,3
+                    rom[14] = 32'h2408_0101; // li $8,257
+                    rom[15] = 32'h4088_6000; // mtc0 $8,$12
+                    rom[16] = 32'h3c08_0080; // lui $8,0x80
+                    rom[17] = 32'h3508_0100; // ori $8,$8,0x100
+                    rom[18] = 32'h4088_6800; // mtc0 $8,$13
+                    rom[22] = 32'h4015_6002; // mfc0 $21,$12,2
+                    rom[23] = 32'h41d4_b800; // wrpgpr $23,$20
+                    rom[24] = 32'h02e0_c021; // move $24,$23
+                    rom[25] = 32'h2416_0001; // li $22,1
+                    rom[26] = 32'h1000_ffff; // b 68 <done>
+                    rom[96] = 32'h4150_4800; // rdpgpr $9,$16
+                    rom[97] = 32'h252a_0001; // addiu $10,$9,1
+                    rom[98] = 32'h2410_0222; // li $16,546
+                    rom[100] = 32'h41d0_8800; // wrpgpr $17,$16
+                    rom[101] = 32'h0220_5821; // move $11,$17
+                    rom[102] = 32'h4151_6000; // rdpgpr $12,$17
+                    rom[104] = 32'h41d0_a000; // wrpgpr $20,$16
+                    rom[106] = 32'h0280_c821; // move $25,$20
+                    rom[107] = 32'h2408_2040; // li $8,8256
+                    rom[108] = 32'h4088_6002; // mtc0 $8,$12,2
+                    rom[109] = 32'h41ca_9000; // wrpgpr $18,$10
+                    rom[110] = 32'h4152_6800; // rdpgpr $13,$18
+                    rom[111] = 32'h2408_2000; // li $8,8192
+                    rom[112] = 32'h4088_6002; // mtc0 $8,$12,2
+                    rom[113] = 32'h4150_7000; // rdpgpr $14,$16
+                    rom[114] = 32'h400f_7000; // mfc0 $15,$14
+                    rom[115] = 32'h25ef_0004; // addiu $15,$15,4
+                    rom[116] = 32'h408f_7000; // mtc0 $15,$14
+                    rom[118] = 32'h4200_0018; // eret
+                    rom[128] = 32'h4153_4800; // rdpgpr $9,$19
+                    rom[129] = 32'h400a_6002; // mfc0 $10,$12,2
+                    rom[130] = 32'h3c08_0080; // lui $8,0x80
+                    rom[131] = 32'h4088_6800; // mtc0 $8,$13
+                    rom[133] = 32'h4200_0018; // eret
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -1089,6 +1181,48 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(14) == 32'h0,         $sformatf("nmi wait: no other vector ran (t6 = %08h)", gpr(14)));
                 check(exc_count == 1,           $sformatf("nmi wait: one entry (%0d)", exc_count));
             end
+            35: begin
+                check(exc_count == 2,           $sformatf("srs: two exceptions taken (%0d)", exc_count));
+                check(sgpr(2, 9)  == 32'h100,   $sformatf("srs: RDPGPR in set 2 reads set 0 s0 (%08h)", sgpr(2, 9)));
+                check(sgpr(2, 10) == 32'h101,   $sformatf("srs: the RDPGPR result forwards to the next instruction (%08h)", sgpr(2, 10)));
+                check(sgpr(2, 16) == 32'h222,   $sformatf("srs: set 2 s0 written in the handler (%08h)", sgpr(2, 16)));
+                check(srs_d1 >= 1 && srs_d2 >= 1, $sformatf("srs: a reader ran 1 and 2 behind a WRPGPR (%0d, %0d)", srs_d1, srs_d2));
+                check(sgpr(2, 11) == 32'h0,     $sformatf("srs: WRPGPR to set 0 not forwarded into set 2 (%08h)", sgpr(2, 11)));
+                check(sgpr(2, 25) == 32'h0,     $sformatf("srs: nor bypassed in the register file 2 behind (%08h)", sgpr(2, 25)));
+                check(sgpr(2, 12) == 32'h222,   $sformatf("srs: RDPGPR reads what WRPGPR wrote in set 0 (%08h)", sgpr(2, 12)));
+                check(sgpr(1, 18) == 32'h101,   $sformatf("srs: WRPGPR right after MTC0 SRSCtl writes set 1 (%08h)", sgpr(1, 18)));
+                check(sgpr(2, 13) == 32'h101,   $sformatf("srs: RDPGPR reads set 1 back (%08h)", sgpr(2, 13)));
+                check(sgpr(2, 14) == 32'h100,   $sformatf("srs: RDPGPR right after MTC0 SRSCtl reads set 0 (%08h)", sgpr(2, 14)));
+                check(gpr(9) == 32'h0 && gpr(10) == 32'h0 && gpr(12) == 32'h0,
+                                                $sformatf("srs: the handler wrote no set 0 temporaries (%08h %08h %08h)", gpr(9), gpr(10), gpr(12)));
+                check(gpr(16) == 32'h100,       $sformatf("srs: set 0 s0 survives the handler (%08h)", gpr(16)));
+                check(gpr(17) == 32'h222,       $sformatf("srs: set 0 s1 = the WRPGPR value (%08h)", gpr(17)));
+                check(gpr(19) == 32'h222 && gpr(20) == 32'h100,
+                                                $sformatf("srs: after ERET the code runs in set 0 (s3 %08h, s4 %08h)", gpr(19), gpr(20)));
+                check(sgpr(3, 9) == 32'h222,    $sformatf("srs: vectored interrupt in set SSV0 = 3 reads set 0 (%08h)", sgpr(3, 9)));
+                check(sgpr(3, 10) == 32'h0C00_2003, $sformatf("srs: SRSCtl in the interrupt: HSS 3, ESS 2, PSS 0, CSS 3 (%08h)", sgpr(3, 10)));
+                check(gpr(21) == 32'h0C00_2000, $sformatf("srs: SRSCtl after ERET: CSS 0 (%08h)", gpr(21)));
+                check(gpr(23) == 32'h100 && gpr(24) == 32'h100,
+                                                $sformatf("srs: WRPGPR with PSS = CSS moves and forwards (%08h, %08h)", gpr(23), gpr(24)));
+                check(gpr(22) == 32'd1,         $sformatf("srs: program finished (%0d)", gpr(22)));
+            end
+            36: begin
+                check(exc_count == 2,           $sformatf("srs one set: two exceptions taken (%0d)", exc_count));
+                check(gpr(10) == 32'h0,         $sformatf("srs one set: SRSCtl reads 0 in the interrupt (%08h)", gpr(10)));
+                check(gpr(21) == 32'h0,         $sformatf("srs one set: SRSCtl reads 0 (%08h)", gpr(21)));
+                check(gpr(11) == 32'h222,       $sformatf("srs one set: WRPGPR is a move that forwards (%08h)", gpr(11)));
+                check(gpr(12) == 32'h222 && gpr(13) == 32'h101 && gpr(14) == 32'h222,
+                                                $sformatf("srs one set: RDPGPR reads the one set (%08h %08h %08h)", gpr(12), gpr(13), gpr(14)));
+                check(gpr(18) == 32'h101,       $sformatf("srs one set: WRPGPR wrote s2 (%08h)", gpr(18)));
+                check(gpr(25) == 32'h222,       $sformatf("srs one set: WRPGPR reaches a reader 2 behind (%08h)", gpr(25)));
+                check(gpr(16) == 32'h222 && gpr(17) == 32'h222 && gpr(19) == 32'h222 && gpr(20) == 32'h222,
+                                                $sformatf("srs one set: handler and main share registers (%08h %08h %08h %08h)",
+                                                          gpr(16), gpr(17), gpr(19), gpr(20)));
+                check(gpr(9) == 32'h222,        $sformatf("srs one set: interrupt RDPGPR reads s3 (%08h)", gpr(9)));
+                check(gpr(23) == 32'h222 && gpr(24) == 32'h222,
+                                                $sformatf("srs one set: WRPGPR / forward at the end (%08h, %08h)", gpr(23), gpr(24)));
+                check(gpr(22) == 32'd1,         $sformatf("srs one set: program finished (%0d)", gpr(22)));
+            end
             29: begin
                 check(exc_count == 0,           $sformatf("no FPU: no exception (%0d)", exc_count));
                 check(gpr(18) == 32'h2040_0000, $sformatf("no FPU: Status.FR stays 0 (%08h)", gpr(18)));
@@ -1116,7 +1250,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 35;
+    localparam int N = 37;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1156,6 +1290,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(32)) u_env_vec_int      (done[32], pass[32], fail[32]);
     mips32_1_exception_env #(.TEST(33)) u_env_nmi_srst     (done[33], pass[33], fail[33]);
     mips32_1_exception_env #(.TEST(34)) u_env_nmi_wait     (done[34], pass[34], fail[34]);
+    mips32_1_exception_env #(.TEST(35)) u_env_srs          (done[35], pass[35], fail[35]);
+    mips32_1_exception_env #(.TEST(36)) u_env_srs_one      (done[36], pass[36], fail[36]);
 
     initial begin
         wait (&done);

@@ -355,9 +355,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             6'h21, 6'h25:        if (ea[0])            code = 5'd4;   // LH LHU
             6'h2B, 6'h38, 6'h39: if (ea[1:0] != 2'b00) code = 5'd5;   // SW SC SWC1: AdES
             6'h29:               if (ea[0])            code = 5'd5;   // SH
-            6'h10: begin    // COP0: MFC0, MTC0, DI/EI, WAIT, and CO-format ERET and TLB operations
+            6'h10: begin    // COP0: MFC0, MTC0, DI/EI, RDPGPR/WRPGPR, WAIT, and CO-format ERET and TLB operations
                 if (!((rs == 5'h00) || (rs == 5'h04) ||
                       ((rs == 5'h0B) && (instr[15:11] == 5'd12) && (instr[10:6] == 5'd0) && (instr[4:0] == 5'd0)) ||
+                      (((rs == 5'h0A) || (rs == 5'h0E)) && (instr[10:0] == 11'd0)) ||
                       (rs[4] && (funct == 6'h20)) ||
                       ((rs == 5'h10) && (funct inside {6'h01, 6'h02, 6'h06, 6'h08, 6'h18}))))
                     code = 5'd10;
@@ -1017,6 +1018,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                             end
                         endcase
                     end
+                    // RDPGPR / WRPGPR (Release 2, FEAT-051 step 4): the bench's core has one
+                    // shadow set, so both move rt to rd
+                    5'h0A, 5'h0E: write_gpr(rd, gpr[rt]);
                     // DI / EI (Release 2): rt = Status, then Status.IE = sc (bit 5)
                     5'h0B: begin
                         write_gpr(rt, cp0_reg[12]);

@@ -198,6 +198,9 @@ module mips32_1
     parameter bit       TLB_ENABLE = 1'b0, // R3000A mode only: 1 builds the R3000's 64-entry TLB
                                           //    (memory_management_unit_r3000), its COP0 registers
                                           //    and TLBR/TLBWI/TLBWR/TLBP; 0 (the PS1) maps nothing
+    parameter int       SHADOW_SETS = 1,   // GPR shadow register sets: 1 (none), 2 or 4 (FEAT-051
+                                          //    step 4; SRSCtl, SRSMap, RDPGPR/WRPGPR). The R3000A
+                                          //    mode has one set whatever this says
     parameter bit       WRITE_STROBES = 1'b0 // 1: SWL/SWR go out on d_* as one word beat with
                                           //    d_HWSTRB naming its bytes (the completer has
                                           //    byte enables); 0: as AHB-Lite beats, d_HWSTRB
@@ -442,6 +445,12 @@ module mips32_1
     wire         cp0_user_mode;         // CP0 → MMU/decode: user mode (BUG-055)
     wire [  2:0] cp0_status_cu;         // CP0 → decode: Status.CU2, CU1, CU0 (BUG-055)
     wire         cp0_status_fr;         // CP0 → CP1: Status.FR (FPR mode for MTHC1/MFHC1)
+    // Shadow register sets (FEAT-051 step 4). SRS_N is the number built: one in the R3000A mode.
+    localparam int SRS_N = R3000A ? 1 : SHADOW_SETS;
+    wire [1:0]   srs_css;               // CP0 SRSCtl.CSS: the set every operand read and write uses
+    wire [1:0]   srs_pss;               // CP0 SRSCtl.PSS: the set RDPGPR reads and WRPGPR writes
+    wire [D-1:0] srs_rdata;             // u_registers: GPR[rt] in set PSS, for RDPGPR in EX
+    wire [1:0]   rf_c_set;              // Set the GPR write goes to: PSS for WRPGPR, else CSS
     wire         i_addr_error;          // IMMU: user-mode fetch from a kernel address
     wire         d_addr_error;          // DMMU: user-mode access to a kernel address
     // MMU translation results          //-----------------------------------------------
@@ -574,6 +583,9 @@ module mips32_1
     reg          ex_rfe;                // EX: RFE (R3000A mode)
     reg          ex_wait;               // EX: WAIT (Release 2)
     reg          ex_mfmc0;              // EX: DI or EI (Release 2)
+    reg          ex_rdpgpr;             // EX: RDPGPR rd, rt (Release 2, FEAT-051 step 4)
+    reg          ex_wrpgpr;             // EX: WRPGPR rd, rt
+    reg  [O-1:0] ex_pgpr_rd;            // EX: rd of RDPGPR / WRPGPR, the register written
     reg          ex_mfmc0_sc;           // EX: 1 = EI, 0 = DI
     reg          pending_hb;            // The jump held in DS_WAIT is JR.HB or JALR.HB
     wire         wait_hold;             // WAIT holds EX until an enabled interrupt is pending
@@ -627,8 +639,10 @@ module mips32_1
     // RD-stage ALU/branch/memory-address logic sees the freshest value this cycle.
     // In the R3000A mode a load-class result (rf_c_ld) is not forwarded: the instruction in
     // RD when it is written is the load's delay slot, which reads the old value.
-    assign wb_fwd_a  = rf_c_val && !rf_c_ld && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_a_adr);
-    assign wb_fwd_b  = rf_c_val && !rf_c_ld && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_b_adr);
+    // A WRPGPR whose PSS is not CSS writes a register RD cannot see: no forwarding.
+    wire   wb_fwd_set = (rf_c_set == srs_css);
+    assign wb_fwd_a  = rf_c_val && !rf_c_ld && wb_fwd_set && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_a_adr);
+    assign wb_fwd_b  = rf_c_val && !rf_c_ld && wb_fwd_set && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_b_adr);
     assign fwd_a_dat = ex_fwd_a ? ex_c_dat : (wb_fwd_a ? rf_c_dat : rd_a_dat);
     assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? rf_c_dat : rd_b_dat);
 
@@ -909,6 +923,13 @@ module mips32_1
                           && (rd_instruction[15:11] == 5'd12) && (rd_instruction[10:6] == 5'd0)
                           && (rd_instruction[4:0] == 5'd0);
     wire rd_is_wait    = !R3000A && rd_is_cop0 && rd_cop_rs[4] && (rd_instruction[5:0] == 6'b100000);
+    //   RDPGPR / WRPGPR (FEAT-051 step 4): COP0 rs = 01010 / 01110, bits 10:0 zero. RDPGPR
+    //             writes rd (current set) with rt of set SRSCtl.PSS; WRPGPR writes rd of set
+    //             PSS with rt (current set). Both write in EX through the WB mux; RDPGPR
+    //             reads its source there too, through u_registers' ss_* port, so an MTC0 to
+    //             SRSCtl just before it needs no hazard barrier.
+    wire rd_is_rdpgpr  = !R3000A && rd_is_cop0 && (rd_cop_rs == 5'b01010) && (rd_instruction[10:0] == 11'd0);
+    wire rd_is_wrpgpr  = !R3000A && rd_is_cop0 && (rd_cop_rs == 5'b01110) && (rd_instruction[10:0] == 11'd0);
     wire rd_jump_hb    = !R3000A && rd_instruction_valid && (rd_op == SPECIAL)
                           && ((rd_instruction[5:0] == JR_FUNC) || (rd_instruction[5:0] == JALR_FUNC))
                           && rd_instruction[10];
@@ -991,8 +1012,8 @@ module mips32_1
                 COP0: begin
                     if ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)) begin
                         rd_is_reserved_instr = 1'b0; // MFC0 / MTC0
-                    end else if (rd_is_mfmc0 || rd_is_wait) begin
-                        rd_is_reserved_instr = 1'b0; // DI / EI, WAIT (Release 2)
+                    end else if (rd_is_mfmc0 || rd_is_wait || rd_is_rdpgpr || rd_is_wrpgpr) begin
+                        rd_is_reserved_instr = 1'b0; // DI / EI, WAIT, RDPGPR / WRPGPR (Release 2)
                     end else if (rd_cop_rs == 5'b10000) begin
                         case (rd_instruction[5:0])
                             6'b011000, // ERET
@@ -1259,6 +1280,9 @@ module mips32_1
             ex_wait           <= 1'b0;
             ex_mfmc0          <= 1'b0;
             ex_mfmc0_sc       <= 1'b0;
+            ex_rdpgpr         <= 1'b0;
+            ex_wrpgpr         <= 1'b0;
+            ex_pgpr_rd        <= {O{1'b0}};
             ex_instruction    <= {D{1'b0}};
         end
         else if (!ex_hold) begin
@@ -1346,6 +1370,9 @@ module mips32_1
             ex_wait           <= rd_is_wait && !rd_cpu_unusable;
             ex_mfmc0          <= rd_is_mfmc0 && !rd_cpu_unusable;
             ex_mfmc0_sc       <= rd_instruction[5];
+            ex_rdpgpr         <= rd_is_rdpgpr && !rd_cpu_unusable;
+            ex_wrpgpr         <= rd_is_wrpgpr && !rd_cpu_unusable;
+            ex_pgpr_rd        <= rd_instruction[15:11];
             ex_instruction    <= rd_instruction_raw;
         end
     end
@@ -1568,11 +1595,17 @@ module mips32_1
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
     // Loads: write memory_read_data to the destination register (rt).
     // All other instructions: write the ALU result directly.
-    assign wb_c_adr = (wb_from_cp0 || wb_from_cp1 || wb_from_cop2) ? ex_cp_gpr_adr :
+    // RDPGPR / WRPGPR write rd. RDPGPR's data is rt of set PSS (with one set, the rt read as
+    // it left RD, held in ex_cp0_wdata); WRPGPR's is rt of the current set.
+    wire wb_from_pgpr = ex_rdpgpr || ex_wrpgpr;
+    wire [D-1:0] wb_pgpr_dat = (ex_rdpgpr && (SRS_N > 1)) ? srs_rdata : ex_cp0_wdata;
+    assign wb_c_adr = wb_from_pgpr ? ex_pgpr_rd :
+                      (wb_from_cp0 || wb_from_cp1 || wb_from_cop2) ? ex_cp_gpr_adr :
                       (wb_from_lui ? ex_lui_adr :
                       ((ex_mem_read || ex_mem_sc) ? ex_mem_c_adr : ex_c_adr));
     wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
-    assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
+    assign wb_c_dat = wb_from_pgpr ? wb_pgpr_dat :
+                      wb_from_cp0 ? cp0_rdata :
                       (wb_from_cp1 ? cp1_wb_dat :
                       (wb_from_cop2 ? i_cop2_rdat :
                       (wb_from_lui ? ex_lui_dat :
@@ -1582,7 +1615,7 @@ module mips32_1
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
-    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
+    assign wb_c_val = (wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
                        | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2) | ex_mem_sc | ex_c_val)
                     && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
@@ -1597,6 +1630,13 @@ module mips32_1
     // again after ERET, so writing its result now would accumulate twice (BUG-035).
     // The ALU never writes Hi/Lo while a divide holds EX (its outputs are stale then),
     // so the divider's write does not collide with one.
+    // Shadow sets: a write goes to the current set, or to PSS for WRPGPR (one set in R3000A mode)
+    assign rf_c_set = (ex_wrpgpr && (SRS_N > 1)) ? srs_pss : srs_css;
+`ifndef SYNTHESIS
+    initial if (!((SHADOW_SETS == 1) || (SHADOW_SETS == 2) || (SHADOW_SETS == 4)))
+        $fatal(1, "mips32_1: SHADOW_SETS must be 1, 2 or 4 (it is %0d)", SHADOW_SETS);
+`endif
+
     // ── Register-file write port and the R3000A load delay slot ─────────────────────────
     // Default build: the WB mux above, unchanged (rf_c_* = wb_c_*).
     //
@@ -2187,7 +2227,8 @@ module mips32_1
         .I                   ( I                   ), // Immediate field width in bits
         .T                   ( T                   ), // Target field width in bits
         .R                   ( R                   ), // Number of GPR registers
-        .O                   ( O                   )) // GPR address width in bits
+        .O                   ( O                   ), // GPR address width in bits
+        .SETS                ( SRS_N               )) // Shadow register sets (FEAT-051 step 4)
     u_registers                                       //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -2247,7 +2288,15 @@ module mips32_1
         .wb_h_dat            ( wb_h_dat            ), // [I][D] General Purpose Register Hi Data
         .wb_h_val            ( wb_h_val            ), // [I][1] General Purpose Register Hi Valid
         .wb_l_dat            ( wb_l_dat            ), // [I][D] General Purpose Register Lo Data
-        .wb_l_val            ( wb_l_val            ));// [I][1] General Purpose Register Lo Valid
+        .wb_l_val            ( wb_l_val            ), // [I][1] General Purpose Register Lo Valid
+        //--------------------------------------------//---------------------------------
+        // Shadow register sets (FEAT-051 step 4)     // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .rd_set              ( srs_css             ), // [I][2] Operand reads: SRSCtl.CSS
+        .wb_c_set            ( rf_c_set            ), // [I][2] The write's set (PSS for WRPGPR)
+        .ss_set              ( srs_pss             ), // [I][2] RDPGPR source set: SRSCtl.PSS
+        .ss_adr              ( ex_cp_gpr_adr       ), // [I][O] RDPGPR source register (rt, in EX)
+        .ss_dat              ( srs_rdata           )); // [O][D] GPR[PSS][rt]
 
     alu
     #(  //--------------------------------------------//---------------------------------
@@ -2450,6 +2499,8 @@ module mips32_1
             assign cp0_status_erl      = 1'b0;
             assign cp0_kseg0_cacheable = 1'b1;
             assign cp0_status_fr       = 1'b0;
+            assign srs_css             = 2'd0;         // one GPR set
+            assign srs_pss             = 2'd0;
         end else begin : g_cp0
         assign r3k_ip5_enabled = 1'b0;
         assign r3k_entry_hi    = 32'd0;
@@ -2473,7 +2524,8 @@ module mips32_1
             .ICACHE_CFG          ( ICACHE_CFG          ), // Config1 I-cache fields
             .DCACHE_CFG          ( DCACHE_CFG          ), // Config1 D-cache fields
             .FPU                 ( FPU_ENABLE          ), // Config1.FP
-            .COP2                ( COP2_ENABLE         )) // Config1.C2
+            .COP2                ( COP2_ENABLE         ), // Config1.C2
+            .SHADOW_SETS         ( SRS_N               )) // SRSCtl.HSS + 1 (FEAT-051 step 4)
         u_coprocessor_0                                   //---------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)
@@ -2532,7 +2584,9 @@ module mips32_1
             .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
             .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
             .o_status_cu         ( cp0_status_cu       ), // [O][3] Status.CU2, CU1, CU0 → decode
-            .o_status_fr         ( cp0_status_fr       )); // [O][1] Status.FR → CP1
+            .o_status_fr         ( cp0_status_fr       ), // [O][1] Status.FR → CP1
+            .o_srs_css           ( srs_css             ), // [O][2] SRSCtl.CSS → u_registers
+            .o_srs_pss           ( srs_pss             )); // [O][2] SRSCtl.PSS → u_registers, RDPGPR/WRPGPR
 
             assign cp0_status_isc = 1'b0;
         end

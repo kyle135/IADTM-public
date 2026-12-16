@@ -32,6 +32,7 @@ The **registers** module implements the MIPS32 General Purpose Register (GPR) fi
 | `T` | 26 | Target field width in bits |
 | `R` | 32 | Number of GPR registers |
 | `O` | `$clog2(R)` = 5 | GPR address width in bits |
+| `SETS` | 1 | Shadow register sets: 1, 2 or 4 (MIPS32 Release 2, FEAT-051 step 4). The file holds `SETS` × `R` registers, entry {set, register}, so set 0 is entries 0..R-1 |
 
 ---
 
@@ -107,6 +108,18 @@ The **registers** module implements the MIPS32 General Purpose Register (GPR) fi
 | `wb_h_val` | Input | 1 | Hi register write enable |
 | `wb_l_dat` | Input | D | Lo register write data |
 | `wb_l_val` | Input | 1 | Lo register write enable |
+
+### Shadow Register Sets
+
+With `SETS = 1` the set inputs are ignored and `ss_dat` reads 0; tie them to 0.
+
+| Port | Direction | Width | Description |
+|------|-----------|-------|-------------|
+| `rd_set` | Input | 2 | Set the three operand reads use (SRSCtl.CSS) |
+| `wb_c_set` | Input | 2 | Set the GPR C write goes to (SRSCtl.PSS for WRPGPR, else CSS) |
+| `ss_set` | Input | 2 | Set of the fourth read (SRSCtl.PSS) |
+| `ss_adr` | Input | O | Register of the fourth read (RDPGPR's rt, from EX) |
+| `ss_dat` | Output | D | Fourth read, combinational: GPR[`ss_set`][`ss_adr`] |
 
 ---
 
@@ -242,7 +255,7 @@ block-beta
 
 ### Write-Before-Read Semantics
 
-When a read and a write target the same register on the same clock edge, the read returns the **new** value: READ\_BLOCK forwards `wb_c_dat` (`wb_h_dat`, `wb_l_dat`) itself. `mips32_1` adds EX→RD and WB→RD forwarding in front of the ALU for results produced while the instruction is already in RD.
+When a read and a write target the same register on the same clock edge, the read returns the **new** value: READ\_BLOCK forwards `wb_c_dat` (`wb_h_dat`, `wb_l_dat`) itself. With shadow sets it does so only when `wb_c_set` equals `rd_set`: a write into another set is a different register. `mips32_1` adds EX→RD and WB→RD forwarding in front of the ALU for results produced while the instruction is already in RD.
 
 ---
 
