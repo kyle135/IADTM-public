@@ -1,6 +1,6 @@
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/ps1_zedboard_top.sv: the PS1
 # with its memories in the PS DDR, the picture on the VGA port, sound through the ADAU1761.
-# Pins as in ../ps1_gpu (VGA, LEDs, BTNC, checked on the board) and ../nes (the codec).
+# Pins as in the GPU-only demo (removed 2026-12-16; VGA, LEDs, BTNC checked on the board) and ../nes (the codec).
 # The PS's DDR and MIO pins belong to the PS7 and are set up by ps7_init, not here.
 
 ## Clock: 100 MHz GCLK

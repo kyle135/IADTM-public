@@ -58,7 +58,7 @@ controllers with those buttons held; in every run the demo must have read exactl
     instruction cache and scratchpad, the GPU and the CD-ROM's sector slots take 137.5 of the 140 block RAM tiles.
   - CPU accesses go straight to the DDR, one at a time. The BIOS (kseg1) is never cached on a PS1, so the demo runs
     slowly, but it counts time in vblanks.
-- **VRAM is 256 rows** (1024 x 256 x 16 bits, 128 RAMB36), as in [`../ps1_gpu`](../ps1_gpu/README.md).
+- **VRAM is 256 rows** (1024 x 256 x 16 bits, 128 RAMB36).
 - **33.854 MHz, 0.04% below a PS1's 33.8688 MHz.** Two one-cycle dividers were the only paths too long for it. They
   now take more cycles:
   - the GPU's edge-slope divide: two cycles per edge, so three more cycles per triangle, matched in the reference model

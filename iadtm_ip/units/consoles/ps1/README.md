@@ -97,7 +97,6 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | Board | Directory | State |
 | --- | --- | --- |
 | ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md) | Hardware Verified: the whole PS1, memories in the PS DDR, a spinning-cube demo with music |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu/README.md) | Hardware Verified: the GPU alone playing a command ROM |
 
 ## Gates
 

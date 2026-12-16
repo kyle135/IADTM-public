@@ -634,11 +634,10 @@ second port of `ps1_vram`, on that clock.
   takes a new set once a frame, after the last visible line.
 
 `ps1_gpu`'s `VRAM_ROWS` parameter (default 512) gives `ps1_vram` fewer rows for a board
-that cannot hold 1 MB on chip; rows then wrap. The ZedBoard GPU demo
-([`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu/README.md))
-uses 256 rows. It plays a command ROM into the GPU with no CPU and shows the result. On
-the board the monitor shows the same picture. `make sim` still passes
-(`cpu_trace` 63/63, `system_trace` 48/48).
+that cannot hold 1 MB on chip; rows then wrap. The ZedBoard PS1 build
+([`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md))
+uses 256 rows. (A GPU-only ZedBoard demo that played a command ROM with no CPU was
+removed on 2026-12-16; it is in git history up to CHANGELOG 4.48.)
 
 ## 10. The SPU: `ps1_spu`
 
