@@ -390,7 +390,7 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {16, 0}   | Config   | `0x80000483` at reset: M=1, BE=0, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
 | {16, 1}   | Config1  | Read-only: M=1 (Config2 follows, since FEAT-051 step 4), MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=0, CA=0, EP=0, FP=`FPU_ENABLE` (FEAT-044) |
 | {16, 2}   | Config2  | Read-only `0x80000000`: M=1 (Config3 follows), no L2 or L3 cache |
-| {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC=0, M=0 |
+| {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC = `EIC_ENABLE` (`0x00000060` with it), M=0 |
 | {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
 | {25, 1}   | PerfCnt0 | Counts its event in the enabled modes (FEAT-026) |
 | {25, 2}   | PerfCtl1 | As PerfCtl0; M reads 0 (the last pair) |
@@ -760,6 +760,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `TLB_ENABLE` | `0` | R3000A mode only. 1: the R3000's 64-entry TLB and its COP0 registers ([§6.7](#67-r3000a-mode)); 0: no TLB, as on the PS1 |
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
+| `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
 | `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
@@ -843,10 +844,13 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 
 | Port           | Dir | Width     | Description |
 |----------------|-----|-----------|-------------|
-| `hw_irq`       | in  | 6         | Hardware interrupts HW5..HW0 → Cause.IP[7:2]. |
+| `hw_irq`       | in  | 6         | Hardware interrupts HW5..HW0 → Cause.IP[7:2]; in EIC mode, the controller's encoded RIPL (0 = none). |
 | `perf_ext`     | in  | 4         | Performance-counter events 4-7, one pulse per occurrence (tie to 0 if none; FEAT-026). |
 | `nmi`          | in  | 1         | Non-maskable interrupt: a rising edge requests one (the 4KEc's `SI_NMI`). Tie to 0 if unused; ignored in the R3000A mode. |
 | `soft_reset`   | in  | 1         | Soft reset: a rising edge requests one. Tie to 0 if unused; ignored in the R3000A mode. |
+| `eic_ss`       | in  | 4         | EIC: the shadow set for the interrupt `hw_irq` presents (the 4KEc's `SI_EISS`). Tie to 0 without `EIC_ENABLE`. |
+| `eic_local`    | out | 4         | EIC: {Cause.PCI, Cause.TI, IP1, IP0}, the core's own requests, for the controller to prioritize (`SI_PCInt`, `SI_TimerInt`, `SI_SWInt`); 0 without `EIC_ENABLE`. |
+| `eic_ack`      | out | 1         | EIC: one clock when the core takes the interrupt `hw_irq` presents; 0 without `EIC_ENABLE`. |
 | `o_sleep`      | out | 1         | High while `WAIT` holds the core (Release 2, the 4KEc's `SI_SLEEP`); low otherwise and always in the R3000A mode. |
 
 `WAIT` holds EX until an enabled interrupt is pending (Status.IE set, EXL and ERL clear, the
@@ -904,7 +908,8 @@ without saving any. SRSCtl {12,2} names the sets; SRSMap {12,3} gives each vecto
 interrupt its set:
 
 ```text
-  SRSCtl  [29:26] HSS = SHADOW_SETS-1 (ro)  [15:12] ESS  [9:6] PSS  [3:0] CSS (ro)   EICSS reads 0
+  SRSCtl  [29:26] HSS = SHADOW_SETS-1 (ro)  [21:18] EICSS (ro, EIC below)
+          [15:12] ESS  [9:6] PSS  [3:0] CSS (ro)
   SRSMap  SSV7 [31:28] … SSV0 [3:0]: the set vectored interrupt VN runs in
 
   exception, with EXL = ERL = BEV = 0:   PSS ← CSS
@@ -929,6 +934,37 @@ R3000A mode has neither instruction (Reserved Instruction). Set 0 is entries 0-3
 T35 (SRS, four sets) and T36 (SRS_ONE, the default core) run both instructions, a syscall
 into set 2 and a vectored interrupt into set 3; `coprocessor_0`'s
 `make verilator_interrupt_all` checks the registers with one, two and four sets.
+
+**External interrupt controller** (Release 2 EIC mode, map step 4). With `EIC_ENABLE` = 1,
+Config3.VEIC reads 1 and an interrupt controller outside the core does the prioritizing.
+The core is in EIC mode while Cause.IV = 1, IntCtl.VS ≠ 0 and Status.BEV = 0; otherwise
+(the boot state included) `hw_irq` is six interrupt lines as before. In EIC mode:
+
+```text
+  controller ── hw_irq = RIPL (0..63, 0 = none) ──► core: pending when IE, !EXL, !ERL
+             ── eic_ss = its shadow set ─────────►       and RIPL > Status.IPL [15:10]
+             ◄─ eic_ack (one clock at the take) ──  vector EBase + 0x200 + RIPL × VS × 32
+             ◄─ eic_local = {PCI, TI, IP1, IP0} ──  set    PSS ← CSS, CSS ← eic_ss
+
+  Status[15:10]  IPL: the level the handler runs at (IM7..IM2 outside EIC mode)
+  Cause[15:10]   RIPL: the level of the EIC interrupt last taken
+  SRSCtl[21:18]  EICSS: its shadow set
+```
+
+The core takes the request when RIPL is above Status.IPL and acknowledges it on `eic_ack`
+in the same clock; the controller then presents its next request. Cause.RIPL and
+SRSCtl.EICSS are loaded at the take and hold until the next one, so a handler that copies
+RIPL into IPL (the PRA's handler pattern) gets the level it serves, not the one the
+controller has moved on to. The live `hw_irq` decides pending and the vector. The core's
+own interrupt sources (software IP1/IP0, the timer, the performance counters) do not
+interrupt it in EIC mode: they leave on `eic_local` for the controller to rank. A handler
+that raises IPL and clears EXL lets a higher level nest (it saves EPC and SRSCtl first, as
+the nested entry overwrites both); a lower level waits. SRSMap is not used in EIC mode.
+With `EIC_ENABLE` = 0 (the default) Config3.VEIC is 0, `eic_local` and `eic_ack` stay 0
+and nothing changes. `make verilator_exception_check` T37 (EIC) runs a three-device model
+controller with a nested interrupt; `coprocessor_0`'s `make verilator_interrupt_all` checks
+the mode switch, the level compare, vectors up to RIPL 63 with VS = 512 bytes, the set,
+the held RIPL and EICSS, and `eic_local`.
 
 ### 6.5 Coprocessor 2 Port
 
@@ -1776,6 +1812,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.52 | 2026-12-16 | _pending_ | **External interrupt controller option (step 4 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`; step 4 complete).** New parameter `EIC_ENABLE` (default 0, so default builds are unchanged) sets Config3.VEIC. In EIC mode (Cause.IV, IntCtl.VS ≠ 0, Status.BEV = 0) `hw_irq` is the controller's encoded RIPL: an interrupt is pending when RIPL > Status.IPL, vectors to EBase + 0x200 + RIPL × VS × 32 (the exception offset keeps 16 bits; RIPL 63 with VS = 512 bytes is 0x8000) and switches to shadow set `eic_ss` instead of SRSMap's. Cause.RIPL and SRSCtl.EICSS are loaded at the take and held, so a handler that copies RIPL into IPL sees the level it serves after the acknowledge has moved the controller on. New core ports `eic_ss` (in), `eic_local` = {PCI, TI, IP1, IP0} and `eic_ack` (out); in EIC mode the timer, counter and software interrupts leave on `eic_local` instead of interrupting the core. The R3000A mode ignores all of it. Every instance ties `eic_ss` to 0: `mips32_1x1`, `mips32_1x2`, `mips32_1x4`, `ps1_cpu` and the benches. `coprocessor_0` (v2.10): new SVA `a_eic_off`, `a_eic_vector`; `a_interrupt_pending_formula` covers EIC mode. Verification: `coprocessor_0_interrupt_tb` 91 → 115 (a four-set EIC instance: Config3, compatibility mode, the level compare, IP0 and the timer going out, vectors and sets, held RIPL/EICSS, the acknowledge, SYSCALL and BEV = 1); `mips32_1_exception_tb` T37 EIC, a three-device model controller with a nested interrupt (A at RIPL 9 in set 1, B at 20 nesting in A with PSS 1, C at 5 waiting for A), 274 → 286. Mutations caught: `>=` for `>` (1 + 11 checks), vector by IP line (`a_eic_vector`), SRSMap's set (2 + 11), timer into IP7 (4 + 2), live RIPL (3 + 2), no acknowledge (8 + 10). Results: `verilator_interrupt_all` 115, exception 286, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke, `verilator_core_lint` with `EIC_ENABLE` 0 and 1 (no new warnings), CP0 and core UVM `verilator_all` (`UVM_ERROR` 0); `mips32_1x4` lint, irq 45, irq_ctrl, fpu 23, run 17, debug, boot ROM, coh, icache_core 9, dcache_core, icache_smc, fetch_cpi; `mips32_1x2` decoder 10, irq 18, LL/SC 5; `mips32_1x1` `verilator_all`; PS1 `top_lint`, `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. `registers` is unchanged. | `FEAT-051` |
 | 7.51 | 2026-12-14 | `d9395100` | **Shadow register sets (step 4 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `mips32_1`: new parameter `SHADOW_SETS` (1, 2 or 4; default 1; one set in the R3000A mode, and other values stop simulation) and the Release 2 instructions RDPGPR and WRPGPR (COP0 rs = 01010 / 01110, bits 10:0 zero; Reserved Instruction in the R3000A mode; CpU in user mode without CU0) (§6.4). Both write rd through the WB mux (`wb_from_pgpr`, `ex_pgpr_rd`). RDPGPR's data is GPR[PSS][rt], read in EX through the register file's new fourth port (`srs_rdata`, address `ex_cp_gpr_adr`), or with one set the rt operand. WRPGPR writes rt into set PSS (`rf_c_set`). Every operand read uses SRSCtl.CSS, which changes only at an exception or ERET; those flush everything younger, and WB happens in EX, so no instruction in flight needs a set tag. WB→RD forwarding is off when `rf_c_set` ≠ CSS (`wb_fwd_set`). An MTC0 to SRSCtl needs no EHB before RDPGPR/WRPGPR. `registers`: parameter `SETS`; the file is `SETS` × 32 entries {set, register}, so set 0 is still `gpr[0..31]` for the benches' peeks. New ports `rd_set`, `wb_c_set`, `ss_set`, `ss_adr`, `ss_dat`; the write-before-read bypass compares sets. `coprocessor_0` (v2.9): parameter `SHADOW_SETS`. SRSCtl {12,2} has HSS = sets - 1, ESS/PSS writable, CSS read-only and EICSS 0; SRSMap {12,3} holds SSV7..0, two bits each. Both have same-edge read forwards. Entry with EXL, ERL and BEV clear sets PSS ← CSS and CSS ← ESS, or SRSMap[VN] for a vectored interrupt. ERET with ERL and BEV clear sets CSS ← PSS. A soft reset clears the fields and SRSMap; an NMI leaves them. Outputs `o_srs_css`, `o_srs_pss`; new SVA `a_srs_entry`, `a_srs_eret`, `a_srs_in_range`. Verification: `coprocessor_0_interrupt_tb` 65 → 91. Its one-set instance reads SRSCtl/SRSMap as 0; new two- and four-set instances cover the field widths, same-edge reads, the switch on entry, nested entry, ERET, a vectored interrupt through SRSMap, VS = 0, BEV and ERL, NMI and soft reset. `mips32_1_exception_tb`: T35 SRS (four sets; handlers in kseg0 fetched through `LINE_PORT` from an always-hit line model, so a reader runs one and two behind a WRPGPR, which the bench counts) and T36 SRS_ONE (the default core), 243 → 274 checks. Mutations caught: WRPGPR writing CSS (8 checks), WB forward ignoring the set (1), register-file bypass ignoring the set (1), RDPGPR without the fourth port (7), and ERET not restoring CSS (`a_srs_eret`). The core UVM predictor accepts RDPGPR/WRPGPR as moves. Results: `verilator_interrupt_all` 91, exception 274, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke, `verilator_core_lint` at 1, 2 and 4 sets with no new warnings, CP0 and core UVM `verilator_all` `UVM_ERROR` 0; `mips32_1x4` lint, irq 45, irq_ctrl, fpu 23, run 17, debug 34, boot ROM, coh, icache_core 9, dcache_core, icache_smc, fetch_cpi; `mips32_1x2` decoder 10, irq 18, LL/SC 5; `mips32_1x1` `verilator_all`; PS1 `top_lint`, `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. `registers`' own bench is Questa/xsim only and was not run. | `FEAT-051` |
 | 7.50 | 2026-12-14 | `bdfd110e` | **NMI and soft reset (step 4 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `mips32_1`: new inputs `nmi` and `soft_reset` (§6.4). A rising edge sets a pending request (a line high as the hard reset ends is not an edge); it is taken where an interrupt could be (`ex_async_ok`: a valid instruction that is not a load, store, divide, FP operation or WAIT), with no regard to Status.IE/EXL/ERL/IM, and `wait_hold` releases for it. A soft reset outranks and drops a pending NMI. The R3000A mode ignores both. `coprocessor_0` (v2.8): new ports `exc_nmi`, `exc_soft_reset` qualify `exception_req`. Such an entry vectors to `CP0_RESET_VECTOR` (0xBFC0_0000) and writes ErrorEPC ← `exc_epc` and Status BEV ← 1, TS ← 0, ERL ← 1, SR or NMI ← 1, leaving EPC, Cause and EXL. A soft reset also sets Config.K0 ← 3 and clears PerfCtl0/1.IE. MTC0 Status (and its same-edge forward) can clear SR and NMI but not set them (`status_wmerge`, which also keeps the FR rule). The SVA for EXL, ExcCode and EPC on entry exclude the two kinds; new `a_reset_kind_entry`. Every instance ties the inputs to 0: `mips32_1x1`, `mips32_1x2`, `mips32_1x4` (no SoC pin yet), `ps1_cpu` and the benches. Verification: `coprocessor_0_interrupt_tb` 50 → 65 checks (NMI and soft-reset entry, ERET to ErrorEPC, the Status write rule, K0 and PerfCtl IE); `mips32_1_exception_tb` T33 NMI_SRST (boot code sorts entries by Status.NMI/SR; one NMI for a line held high with IE = 0, ERET resumes, then a soft reset with K0 and PerfCtl0.IE restored) and T34 NMI_WAIT (NMI wakes WAIT with IE = 0, ErrorEPC = the instruction after WAIT), 20 checks. With the core ignoring both inputs, 12 of them fail; mutations caught: WAIT not released (5 checks), NMI level- rather than edge-triggered (14), soft reset leaving K0 (1). The CP0 and core UVM predictors make SR and NMI clear-only. Results: `verilator_interrupt_all` 65, exception 243, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS smoke, assert smoke, `verilator_core_lint` with no new warnings, CP0 and core UVM `verilator_all` `UVM_ERROR` 0; `mips32_1x4` lint, irq 45, irq_ctrl, fpu 23, run 17, debug 34, boot ROM, coh 11, icache_core 9, dcache_core, icache_smc; `mips32_1x2` decoder 10, irq, LL/SC 5; `mips32_1x1` `verilator_all`; PS1 `top_lint`, `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. | `FEAT-051` |
 | 7.49 | 2026-12-14 | `39482d78` | **Vectored interrupts (step 4 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `coprocessor_0`: IntCtl reads IPTI = 7 and IPPCI = 7 (read-only) over VS [9:5], its only writable field, on the MFC0 path and the pipelined read's same-edge forward; Config1.M = 1; new read-only Config2 `{16, 2}` = `0x80000000` and Config3 `{16, 3}` = `0x00000020` (VInt = 1, VEIC = 0); package constants `CP0_CONFIG2/3`, `CP0_INTCTL_RO/WMASK`, `CP0_CONFIG2/3_VALUE`. The exception offset widens to 16 bits. With Cause.IV = 1, Status.BEV = 0 and VS ≠ 0 the interrupt offset is 0x200 + VN × VS × 32, VN from a priority encoder over `IP & IM` (IP7 = 7 … IP0 = 0); VS = 0 or BEV = 1 keep 0x200 (§6.4). Verification: `coprocessor_0_interrupt_tb` 31 → 50 checks (each legal VS with VN 0-7, the highest line winning, a masked line skipped, SW1, BEV = 1, IV = 0, IntCtl's write mask and reset value, Config1-3 and their ignored writes); `mips32_1_exception_tb` T32 VEC_INT, 10 checks (EBase in kseg1, VS = 2: SW1 enters EBase + 0x240, clears IP1 and ERETs, HW0 enters + 0x280; neither 0x180 nor 0x200 runs). On the old CP0 the bench's 19 new checks and T32's 10 all fail (T32 lands on 0x200). Mutations caught: priority reversed (3 checks), BEV gate dropped (1), unmasked IntCtl forward (1). The CP0 UVM predictor and sequence model IntCtl and Config2/3; the core UVM predictor tracks IntCtl.VS, reads IntCtl exactly and leaves a vectored interrupt's handler PC to the directed benches. Results: `verilator_interrupt_all` 50, exception 223, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS smoke, assert smoke, `verilator_core_lint` with no new warnings, CP0 UVM and core UVM `verilator_all` `UVM_ERROR` 0; `mips32_1x4` lint, `irq_check` 45, `irq_ctrl_check`, `fpu_check` 23, `run_check` 17, `debug_check` 34, `boot_rom_check`, `coh_check` 11, `icache_core_check` 9, `dcache_core_check` pass. The R3000A mode has its own CP0 and is unchanged: PS1 `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. The GX150, ML505 and A-E4GX75 firmware regressions were not run: this host has no MIPS C compiler. | `FEAT-051` |

@@ -142,6 +142,9 @@ module ps1_cpu
         .hw_irq              ( {5'b00000, i_irq}      ),
         .nmi                 ( 1'b0                   ), // R3000A mode: no NMI
         .soft_reset          ( 1'b0                   ), // R3000A mode: no soft reset
+        .eic_ss              ( 4'd0                   ), // R3000A mode: no interrupt controller
+        .eic_local           (                        ),
+        .eic_ack             (                        ),
         .perf_ext            ( 4'd0                   ),
         .o_icache_invalidate (                        ),
         .o_dcache_invalidate (                        ),

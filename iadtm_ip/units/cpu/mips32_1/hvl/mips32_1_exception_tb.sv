@@ -114,6 +114,15 @@
 //                PSS = CSS is a move that forwards.
 //   SRS_ONE    : the same program on the default core (one set): SRSCtl reads 0, nothing
 //                switches, and RDPGPR / WRPGPR are moves within the one set.
+//   EIC        : the EIC option (FEAT-051 step 4) on a core built with EIC_ENABLE and four
+//                sets, driven by a model controller with three devices: A (RIPL 9, set 1),
+//                B (RIPL 20, set 2) and C (RIPL 5, set 3); an acknowledge clears the device
+//                presented. VS = 32 bytes, so each level has its own vector at EBase +
+//                0x200 + RIPL*32. Main raises A; handler A saves EPC and SRSCtl, sets
+//                IPL 9 and clears EXL, and the bench raises B and C. B (20 > 9) nests in A,
+//                with PSS 1, and writes A's set through WRPGPR; C (5 <= 9) waits. A restores
+//                EPC and SRSCtl and returns; C is then taken in main, reads what A left in
+//                set 0 and releases main through WRPGPR.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -221,6 +230,32 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         if (u_dut.id_instruction_valid && (u_dut.id_a_adr == u_dut.ex_pgpr_rd)) srs_d2 <= srs_d2 + 1;
     end
 
+    // EIC (T37): the model controller. It presents the highest pending device's RIPL on
+    // hw_irq and its set on eic_ss; the core's acknowledge clears that device. Main raises
+    // A (set 0 s0 = 1); handler A raises B and C (set 1 s0 = 0x55).
+    logic [2:0] eic_dev = '0;                       // pending: [0] A, [1] B, [2] C
+    logic       eic_a_up = 1'b0, eic_bc_up = 1'b0;
+    wire  [5:0] eic_ripl = eic_dev[1] ? 6'd20 : eic_dev[0] ? 6'd9 : eic_dev[2] ? 6'd5 : 6'd0;
+    wire  [3:0] eic_set  = eic_dev[1] ? 4'd2  : eic_dev[0] ? 4'd1 : eic_dev[2] ? 4'd3 : 4'd0;
+    wire        eic_ack;
+    int         eic_acks = 0, eic_c_held = 0;
+    always @(posedge clk) if (rst_n && (TEST == 37)) begin
+        if (!eic_a_up && (u_dut.u_registers.gpr[16] == 32'd1)) begin
+            eic_dev[0] <= 1'b1; eic_a_up <= 1'b1;
+        end
+        if (!eic_bc_up && (sgpr(1, 16) == 32'h55)) begin
+            eic_dev[2:1] <= 2'b11; eic_bc_up <= 1'b1;
+        end
+        if (eic_ack) begin
+            eic_acks <= eic_acks + 1;
+            if (eic_dev[1])      eic_dev[1] <= 1'b0;
+            else if (eic_dev[0]) eic_dev[0] <= 1'b0;
+            else                 eic_dev[2] <= 1'b0;
+        end
+        // C presented while handler A runs at IPL 9: it must wait
+        if ((eic_ripl == 6'd5) && (u_dut.srs_css == 2'd1)) eic_c_held <= eic_c_held + 1;
+    end
+
     // Cycles a divide held EX.
     int div_hold_cycles = 0;
     int fp_hold_cycles  = 0;
@@ -236,7 +271,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
 
     mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
-               .SHADOW_SETS((TEST == 35) ? 4 : 1), .LINE_PORT(TEST == 35)) u_dut (
+               .SHADOW_SETS(((TEST == 35) || (TEST == 37)) ? 4 : 1), .LINE_PORT(TEST == 35),
+               .EIC_ENABLE(TEST == 37)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -244,7 +280,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .nmi(nmi), .soft_reset(soft_reset),
-        .perf_ext(4'h0), .hw_irq({5'b0, irq}),
+        .eic_ss(eic_set), .eic_local(), .eic_ack(eic_ack),
+        .perf_ext(4'h0), .hw_irq((TEST == 37) ? eic_ripl : {5'b0, irq}),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .i_iline_hit(iline_hit), .i_iline_data(iline_data));
 
@@ -880,6 +917,53 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[131] = 32'h4088_6800; // mtc0 $8,$13
                     rom[133] = 32'h4200_0018; // eret
             end
+            37: begin
+                // EIC (FEAT-051 step 4): boot in set 0, EIC mode with VS = 32 bytes; RIPL 5
+                // at EBase + 0x2A0 (set 3), RIPL 9 at 0x320 (set 1, body at 0x640), RIPL 20
+                // at 0x480 (set 2). EBase = 0x9FC0_0000.
+                    rom[0] = 32'h3c08_9fc0; // lui t0,0x9fc0
+                    rom[1] = 32'h4088_7801; // mtc0 t0,c0_ebase
+                    rom[2] = 32'h4080_6000; // mtc0 zero,c0_status
+                    rom[3] = 32'h2408_0020; // li t0,32
+                    rom[4] = 32'h4088_6001; // mtc0 t0,c0_intctl
+                    rom[5] = 32'h3c08_0080; // lui t0,0x80
+                    rom[6] = 32'h4088_6800; // mtc0 t0,c0_cause
+                    rom[7] = 32'h2408_0001; // li t0,1
+                    rom[8] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[9] = 32'h2410_0001; // li s0,1
+                    rom[10] = 32'h1220_ffff; // beqz s1,28 <wait>
+                    rom[12] = 32'h2416_0001; // li s6,1
+                    rom[13] = 32'h1000_ffff; // b 34 <done>
+                    rom[96] = 32'h240e_0380; // li t6,896
+                    rom[97] = 32'h1000_ffff; // b 184 <done+0x150>
+                    rom[168] = 32'h4152_5000; // rdpgpr t2,s2
+                    rom[169] = 32'h400b_6002; // mfc0 t3,c0_srsctl
+                    rom[170] = 32'h400c_6800; // mfc0 t4,c0_cause
+                    rom[171] = 32'h2409_0001; // li t1,1
+                    rom[172] = 32'h41c9_8800; // wrpgpr s1,t1
+                    rom[173] = 32'h4200_0018; // eret
+                    rom[200] = 32'h1000_00c7; // b 640 <handler_a>
+                    rom[288] = 32'h2409_000b; // li t1,11
+                    rom[289] = 32'h400a_6002; // mfc0 t2,c0_srsctl
+                    rom[290] = 32'h41c9_5800; // wrpgpr t3,t1
+                    rom[291] = 32'h4200_0018; // eret
+                    rom[400] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[401] = 32'h401b_6002; // mfc0 k1,c0_srsctl
+                    rom[402] = 32'h400d_6800; // mfc0 t5,c0_cause
+                    rom[403] = 32'h2409_00a1; // li t1,161
+                    rom[404] = 32'h2408_2401; // li t0,9217
+                    rom[405] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[406] = 32'h2410_0055; // li s0,85
+                    rom[407] = 32'h1160_ffff; // beqz t3,65c <loop_a>
+                    rom[409] = 32'h0160_6021; // move t4,t3
+                    rom[410] = 32'h240a_00a2; // li t2,162
+                    rom[411] = 32'h2408_0003; // li t0,3
+                    rom[412] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[413] = 32'h409a_7000; // mtc0 k0,c0_epc
+                    rom[414] = 32'h409b_6002; // mtc0 k1,c0_srsctl
+                    rom[415] = 32'h41c9_9000; // wrpgpr s2,t1
+                    rom[416] = 32'h4200_0018; // eret
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -1223,6 +1307,27 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                                                 $sformatf("srs one set: WRPGPR / forward at the end (%08h, %08h)", gpr(23), gpr(24)));
                 check(gpr(22) == 32'd1,         $sformatf("srs one set: program finished (%0d)", gpr(22)));
             end
+            37: begin
+                check(exc_count == 3 && eic_acks == 3, $sformatf("eic: three interrupts taken and acknowledged (%0d, %0d)", exc_count, eic_acks));
+                check(gpr(14) == 32'h0,         $sformatf("eic: the general vector did not run (%08h)", gpr(14)));
+                check(sgpr(1, 13)[15:10] == 6'd9 && sgpr(1, 13)[6:2] == 5'd0,
+                                                $sformatf("eic: A's Cause shows RIPL 9, ExcCode Int (%08h)", sgpr(1, 13)));
+                check(sgpr(1, 27) == 32'h0C04_0001,
+                                                $sformatf("eic: A runs in set 1: HSS 3, EICSS 1, PSS 0, CSS 1 (SRSCtl %08h)", sgpr(1, 27)));
+                check(sgpr(2, 9) == 32'hB && sgpr(2, 10) == 32'h0C08_0042,
+                                                $sformatf("eic: B nests in A: EICSS 2, PSS 1, CSS 2 (SRSCtl %08h)", sgpr(2, 10)));
+                check(sgpr(1, 12) == 32'hB,     $sformatf("eic: B wrote A's set through WRPGPR before A went on (%08h)", sgpr(1, 12)));
+                check(sgpr(1, 9) == 32'hA1 && sgpr(1, 10) == 32'hA2,
+                                                $sformatf("eic: after B's ERET, A runs on in set 1 (%08h, %08h)", sgpr(1, 9), sgpr(1, 10)));
+                check(eic_c_held > 0,           $sformatf("eic: C (RIPL 5) waited while A held IPL 9 (%0d cycles)", eic_c_held));
+                check(sgpr(3, 10) == 32'hA1,    $sformatf("eic: C ran after A returned (read A's 0xA1 from set 0: %08h)", sgpr(3, 10)));
+                check(sgpr(3, 11) == 32'h0C0C_0003 && sgpr(3, 12)[15:10] == 6'd5,
+                                                $sformatf("eic: C: EICSS 3, PSS 0, CSS 3, RIPL 5 (SRSCtl %08h, Cause %08h)", sgpr(3, 11), sgpr(3, 12)));
+                check(gpr(9) == 32'h0 && gpr(10) == 32'h0 && gpr(13) == 32'h0,
+                                                $sformatf("eic: no handler wrote set 0 temporaries (%08h %08h %08h)", gpr(9), gpr(10), gpr(13)));
+                check(gpr(18) == 32'hA1 && gpr(17) == 32'd1 && gpr(22) == 32'd1,
+                                                $sformatf("eic: main finished in set 0 (s2 %08h, s1 %0d, s6 %0d)", gpr(18), gpr(17), gpr(22)));
+            end
             29: begin
                 check(exc_count == 0,           $sformatf("no FPU: no exception (%0d)", exc_count));
                 check(gpr(18) == 32'h2040_0000, $sformatf("no FPU: Status.FR stays 0 (%08h)", gpr(18)));
@@ -1250,7 +1355,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 37;
+    localparam int N = 38;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1292,6 +1397,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(34)) u_env_nmi_wait     (done[34], pass[34], fail[34]);
     mips32_1_exception_env #(.TEST(35)) u_env_srs          (done[35], pass[35], fail[35]);
     mips32_1_exception_env #(.TEST(36)) u_env_srs_one      (done[36], pass[36], fail[36]);
+    mips32_1_exception_env #(.TEST(37)) u_env_eic          (done[37], pass[37], fail[37]);
 
     initial begin
         wait (&done);

@@ -79,6 +79,12 @@
 //                                           CSS to PSS and selects ESS, or SRSMap[VN] for a vectored
 //                                           interrupt; ERET with ERL clear and BEV = 0 restores CSS
 //                                           from PSS. o_srs_css / o_srs_pss tell the register file.
+//                    v2.10 2026-12-16  KDG  FEAT-051 step 4: the EIC option (EIC_ENABLE, default 0)
+//                                           sets Config3.VEIC. With IV, VS != 0 and BEV = 0, hw_irq
+//                                           is the controller's RIPL: an interrupt is pending when
+//                                           RIPL > Status.IPL, it vectors to 0x200 + RIPL*VS*32 and
+//                                           runs in shadow set eic_ss (SRSCtl.EICSS). IP1, IP0, TI
+//                                           and PCI go out on o_eic_local; o_eic_ack marks the take.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -96,7 +102,8 @@ module coprocessor_0
     parameter logic [8:0]  DCACHE_CFG = 9'd0,    // Config1 {DS, DL, DA} of the D-cache; 0 = none
     parameter bit          FPU     = 1'b1,       // Config1.FP: CP1 is present
     parameter bit          COP2    = 1'b0,       // Config1.C2: the CP2 port is present
-    parameter int          SHADOW_SETS = 1       // GPR sets: 1 (none), 2 or 4 (SRSCtl.HSS = SHADOW_SETS - 1)
+    parameter int          SHADOW_SETS = 1,      // GPR sets: 1 (none), 2 or 4 (SRSCtl.HSS = SHADOW_SETS - 1)
+    parameter bit          EIC_ENABLE  = 1'b0    // Config3.VEIC: an external interrupt controller drives hw_irq
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -164,7 +171,11 @@ module coprocessor_0
     output logic [  2:0] o_status_cu,            // Status.CU2, CU1, CU0: coprocessors usable (BUG-055)
     output logic         o_status_fr,            // Status.FR: CP1 64-bit FPR mode (0 without an FPU)
     output logic [  1:0] o_srs_css,              // SRSCtl.CSS: the GPR set instructions use
-    output logic [  1:0] o_srs_pss               // SRSCtl.PSS: the set RDPGPR / WRPGPR reach
+    output logic [  1:0] o_srs_pss,              // SRSCtl.PSS: the set RDPGPR / WRPGPR reach
+    // External interrupt controller (EIC_ENABLE; the 4KEc's SI_EISS, SI_SWInt, SI_TimerInt, SI_PCInt)
+    input  wire  [  3:0] eic_ss,                 // Shadow set for the interrupt RIPL names (SRSCtl.EICSS)
+    output logic [  3:0] o_eic_local,            // {PCI, TI, IP1, IP0}: requests the controller prioritizes; 0 without EIC
+    output logic         o_eic_ack               // One clock: the core takes the interrupt RIPL presents
 );
 
     //-----------------------------------------------------------------------------------
@@ -280,12 +291,25 @@ module coprocessor_0
     logic         w_mtc0_write_compare;// MTC0 write targeting Compare this cycle
     logic [5:0]   w_ip_hw;           // Cause.IP[7:2]: hw_irq with the timer and counter interrupts merged into IP7
     logic         w_pci;             // Cause.PCI: a counter with IE has bit 31 set
+    logic         w_eic_mode;        // EIC interrupt mode: VEIC, IV, VS != 0 and BEV = 0
+    logic [1:0]   w_eicss;           // eic_ss masked to the sets built: the set an EIC interrupt takes
+    logic [5:0]   r_eic_ripl;        // Cause.RIPL in EIC mode: the level of the last EIC interrupt taken
+    logic [1:0]   r_eic_ss;          // SRSCtl.EICSS: the set of the last EIC interrupt taken
 
     assign w_ebase_sw   = r_cp0.r_ebase[29:12];
     assign w_ebase_read = {2'b10, w_ebase_sw, 2'b00, CORE_ID[9:0]};
     assign w_mtc0_write_count = cp0_en && cp0_we && (cp0_addr == `CP0(9, 0));
     assign w_mtc0_write_compare = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(11, 0));
-    assign w_ip_hw = {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT] | w_pci, hw_irq[4:0]};
+    // EIC mode (MIPS32 PRA 6.1.1.3): hw_irq is the encoded RIPL; it decides pending and the
+    // vector. Cause.RIPL and SRSCtl.EICSS are loaded when the core takes an EIC interrupt and
+    // hold until the next one, so a handler reads the level it serves even after the
+    // acknowledge has moved the controller on. The timer and counter interrupts go to the
+    // controller instead of into IP7.
+    assign w_eic_mode = EIC_ENABLE && r_cp0.r_cause[CP0_CAUSE_IV_BIT] && !r_cp0.r_status[CP0_STATUS_BEV_BIT]
+                        && (r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB] != 5'd0);
+    assign w_eicss = EIC_ENABLE ? (eic_ss[1:0] & SRS_MASK) : 2'd0;
+    assign w_ip_hw = w_eic_mode ? r_eic_ripl
+                                : {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT] | w_pci, hw_irq[4:0]};
 
     //-----------------------------------------------------------------------------------
     // TLB registers (FEAT-051 step 3). wmerge keeps the bits software cannot write.
@@ -310,8 +334,8 @@ module coprocessor_0
     endfunction
     // SRSCtl and SRSMap (FEAT-051 step 4). A set number keeps the bits SHADOW_SETS needs.
     function automatic logic [D-1:0] srsctl_compose(input logic [1:0] ess, input logic [1:0] pss,
-                                                    input logic [1:0] css);
-        return {2'b00, SRS_HSS, 4'd0, 4'd0 /* EICSS */, 2'b00, 2'b00, ess, 2'b00,
+                                                    input logic [1:0] css, input logic [1:0] eicss);
+        return {2'b00, SRS_HSS, 4'd0, 2'b00, eicss, 2'b00, 2'b00, ess, 2'b00,
                 2'b00, pss, 2'b00, 2'b00, css};
     endfunction
     function automatic logic [D-1:0] srsmap_compose(input logic [15:0] m);
@@ -592,7 +616,7 @@ module coprocessor_0
             `CP0(11, 0): cp0_rdata_comb = r_cp0.r_compare;
             `CP0(12, 0): cp0_rdata_comb = r_cp0.r_status;
             `CP0(12, 1): cp0_rdata_comb = CP0_INTCTL_RO | r_cp0.r_intctl;
-            `CP0(12, 2): cp0_rdata_comb = srsctl_compose(r_cp0.r_srs_ess, r_cp0.r_srs_pss, r_cp0.r_srs_css);
+            `CP0(12, 2): cp0_rdata_comb = srsctl_compose(r_cp0.r_srs_ess, r_cp0.r_srs_pss, r_cp0.r_srs_css, r_eic_ss);
             `CP0(12, 3): cp0_rdata_comb = srsmap_compose(r_cp0.r_srsmap);
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
             `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:27], w_pci, r_cp0.r_cause[25:16], w_ip_hw, r_cp0.r_cause[9:0]};
@@ -602,7 +626,7 @@ module coprocessor_0
             `CP0(16, 0): cp0_rdata_comb = config_compose(r_cp0.r_config_k0);
             `CP0(16, 1): cp0_rdata_comb = CONFIG1_VALUE;
             `CP0(16, 2): cp0_rdata_comb = CP0_CONFIG2_VALUE;
-            `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE;
+            `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE | (EIC_ENABLE ? CP0_CONFIG3_VEIC : 32'd0);
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
             `CP0(25, 0): cp0_rdata_comb = {1'b1, 20'd0, r_cp0.r_perfctl0};
             `CP0(25, 1): cp0_rdata_comb = r_cp0.r_perfcnt0;
@@ -626,7 +650,7 @@ module coprocessor_0
                 `CP0(12, 1): cp0_rdata_next = CP0_INTCTL_RO | (cp0_wdata & CP0_INTCTL_WMASK);
                 `CP0(12, 2): cp0_rdata_next = srsctl_compose(cp0_wdata[CP0_SRSCTL_ESS_LSB +: 2] & SRS_MASK,
                                                              cp0_wdata[CP0_SRSCTL_PSS_LSB +: 2] & SRS_MASK,
-                                                             r_cp0.r_srs_css);
+                                                             r_cp0.r_srs_css, r_eic_ss);
                 `CP0(12, 3): cp0_rdata_next = srsmap_compose(srsmap_wmask(cp0_wdata));
                 `CP0(0,  0): cp0_rdata_next = wmerge(r_cp0.r_index, cp0_wdata, INDEX_WMASK);
                 `CP0(2,  0), `CP0(3,  0): cp0_rdata_next = cp0_wdata & ENTRYLO_WMASK;
@@ -672,6 +696,17 @@ module coprocessor_0
             cp0_rdata_q <= cp0_rdata_next;
     end
 
+    // EIC (FEAT-051 step 4): the level and set of the EIC interrupt last taken
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            r_eic_ripl <= 6'd0;
+            r_eic_ss   <= 2'd0;
+        end else if (o_eic_ack) begin
+            r_eic_ripl <= hw_irq;
+            r_eic_ss   <= w_eicss;
+        end
+    end
+
     //-----------------------------------------------------------------------------------
     // Exception Vector Composition (MIPS32r2 PRA §6.4)
     //
@@ -688,12 +723,13 @@ module coprocessor_0
     //                   FEAT-051 step 4). VN is the highest pending and enabled line:
     //                   IP7 (HW5) = 7 ... IP2 (HW0) = 2, IP1 = 1, IP0 = 0. BEV = 1 keeps
     //                   the single interrupt vector whatever VS holds.
+    //                   In EIC mode VN is the controller's RIPL (hw_irq, 0..63) instead.
     //
     // For ERET, the vector is ErrorEPC while Status.ERL is set, else EPC.  Exception requests take priority over ERET
     // (mutually exclusive in practice but explicit here).
     //-----------------------------------------------------------------------------------
-    logic [15:0]  w_exc_offset;        // 0x200 + 7 * 0x3E0 fits in 14 bits
-    logic [2:0]   w_vec_num;
+    logic [15:0]  w_exc_offset;        // 0x200 + 63 * 0x3E0 = 0xF620 fits in 16 bits
+    logic [5:0]   w_vec_num;
     logic [7:0]   w_vec_lines;
     logic [D-1:0] w_exc_base;
     logic         w_use_iv;
@@ -701,25 +737,29 @@ module coprocessor_0
 
     always_comb begin
         w_pending_ip = {w_ip_hw, r_cp0.r_cause[9:8]};
+        // EIC mode: Status[15:10] is IPL, and the controller's request is taken when RIPL > IPL
         interrupt_pending = r_cp0.r_status[CP0_STATUS_IE_BIT]
                             && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                             && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
-                            && (|(w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]));
+                            && (w_eic_mode ? (hw_irq > r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB+2])
+                                           : (|(w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB])));
 
         w_use_iv = r_cp0.r_cause[CP0_CAUSE_IV_BIT] && (exc_code == CP0_EXC_INT);
         // Vector number: priority encoder over the pending and enabled lines, IP7 first
         w_vec_lines = w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB];
-        w_vec_num = 3'd0;
+        w_vec_num = 6'd0;
         for (int i = 0; i < 8; i++)
             if (w_vec_lines[i])
-                w_vec_num = 3'(i);
+                w_vec_num = 6'(i);
+        if (w_eic_mode)
+            w_vec_num = hw_irq;
         // The refill vector applies only when the miss occurs with Status.EXL clear;
         // a miss inside an exception handler uses the general vector.
         if (exc_tlb_refill && !r_cp0.r_status[CP0_STATUS_EXL_BIT])
             w_exc_offset = {4'd0, CP0_OFFSET_TLBREFILL};
         else if (w_use_iv && !r_cp0.r_status[CP0_STATUS_BEV_BIT])
             w_exc_offset = {4'd0, CP0_OFFSET_INTERRUPT}
-                         + 16'(w_vec_num * {r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB], 5'd0});
+                         + ({10'd0, w_vec_num} * {6'd0, r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB], 5'd0});
         else if (w_use_iv)
             w_exc_offset = {4'd0, CP0_OFFSET_INTERRUPT};
         else
@@ -727,9 +767,14 @@ module coprocessor_0
 
         // Shadow sets: the handler's set is SRSMap[VN] for a vectored interrupt (IV, BEV = 0,
         // VS != 0), else ESS. Nothing changes with EXL, ERL or BEV set, or without sets.
-        w_srs_new    = (w_use_iv && !r_cp0.r_status[CP0_STATUS_BEV_BIT]
-                        && (r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB] != 5'd0))
-                     ? r_cp0.r_srsmap[2*w_vec_num +: 2] : r_cp0.r_srs_ess;
+        // In EIC mode the controller names the set (eic_ss, SRSCtl.EICSS) and SRSMap is unused.
+        if (w_use_iv && w_eic_mode)
+            w_srs_new = w_eicss;
+        else if (w_use_iv && !r_cp0.r_status[CP0_STATUS_BEV_BIT]
+                 && (r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB] != 5'd0))
+            w_srs_new = r_cp0.r_srsmap[2*w_vec_num[2:0] +: 2];
+        else
+            w_srs_new = r_cp0.r_srs_ess;
         w_srs_switch = SRS_ON && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                      && !r_cp0.r_status[CP0_STATUS_ERL_BIT] && !r_cp0.r_status[CP0_STATUS_BEV_BIT];
 
@@ -776,6 +821,9 @@ module coprocessor_0
         o_status_fr = r_cp0.r_status[CP0_STATUS_FR_BIT];
         o_srs_css   = r_cp0.r_srs_css;
         o_srs_pss   = r_cp0.r_srs_pss;
+        // EIC: the core's own interrupt sources go to the controller, and the take is acknowledged
+        o_eic_local = EIC_ENABLE ? {w_pci, r_cp0.r_cause[CP0_CAUSE_TI_BIT], r_cp0.r_cause[9:8]} : 4'd0;
+        o_eic_ack   = EIC_ENABLE && exception_req && !w_exc_reset_kind && w_use_iv && w_eic_mode;
 
         // TLBWR writes the entry at Random; TLBWI, TLBR (and the write check) use Index
         if (cp0_tlbop == TLBOP_WR)
@@ -852,6 +900,23 @@ module coprocessor_0
     a_srs_in_range: assert property (p_srs_in_range)
         else $error("coprocessor_0: a shadow set number exceeds SRSCtl.HSS");
 
+    // EIC (FEAT-051 step 4): without EIC_ENABLE nothing goes out and nothing is acknowledged;
+    // a taken EIC interrupt vectors by RIPL
+    property p_eic_off;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        !EIC_ENABLE |-> (!w_eic_mode && !o_eic_ack && (o_eic_local == 4'd0));
+    endproperty
+    a_eic_off: assert property (p_eic_off)
+        else $error("coprocessor_0: EIC signals active with EIC_ENABLE = 0");
+
+    property p_eic_vector;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        o_eic_ack |-> (exception_vector == w_exc_base + {20'd0, CP0_OFFSET_INTERRUPT}
+                       + {16'd0, {10'd0, hw_irq} * {6'd0, r_cp0.r_intctl[CP0_INTCTL_VS_MSB:CP0_INTCTL_VS_LSB], 5'd0}});
+    endproperty
+    a_eic_vector: assert property (p_eic_vector)
+        else $error("coprocessor_0: EIC interrupt vector is not 0x200 + RIPL * VS * 32");
+
     property p_exception_latches_badvaddr_when_enabled;
         @(posedge i_clk) disable iff (!i_rst_n)
         (exception_req && exc_bad_vaddr_we) |=> (r_cp0.r_badvaddr == $past(exc_bad_vaddr));
@@ -910,8 +975,10 @@ module coprocessor_0
             == (r_cp0.r_status[CP0_STATUS_IE_BIT]
                 && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                 && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
-                && (|(({w_ip_hw, r_cp0.r_cause[9:8]})
-                       & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]))));
+                && (w_eic_mode
+                    ? (hw_irq > r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB+2])
+                    : (|(({w_ip_hw, r_cp0.r_cause[9:8]})
+                         & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB])))));
     endproperty
     a_interrupt_pending_formula: assert property (p_interrupt_pending_formula)
         else $error("coprocessor_0: interrupt_pending formula mismatch");

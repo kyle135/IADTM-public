@@ -201,6 +201,9 @@ module mips32_1
     parameter int       SHADOW_SETS = 1,   // GPR shadow register sets: 1 (none), 2 or 4 (FEAT-051
                                           //    step 4; SRSCtl, SRSMap, RDPGPR/WRPGPR). The R3000A
                                           //    mode has one set whatever this says
+    parameter bit       EIC_ENABLE = 1'b0, // 1: an external interrupt controller drives hw_irq as
+                                          //    the encoded RIPL in EIC mode (Config3.VEIC; FEAT-051
+                                          //    step 4). Ignored in the R3000A mode
     parameter bit       WRITE_STROBES = 1'b0 // 1: SWL/SWR go out on d_* as one word beat with
                                           //    d_HWSTRB naming its bytes (the completer has
                                           //    byte enables); 0: as AHB-Lite beats, d_HWSTRB
@@ -243,6 +246,9 @@ module mips32_1
     input  wire [  3:0] perf_ext,      // Performance-counter events 4-7 from outside the core (tie 0 if none; FEAT-026)
     input  wire         nmi,           // Non-maskable interrupt: a rising edge requests one (the 4KEc's SI_NMI; FEAT-051 step 4). Tie 0 if unused; ignored in the R3000A mode
     input  wire         soft_reset,    // Soft reset: a rising edge requests one (FEAT-051 step 4). Tie 0 if unused; ignored in the R3000A mode
+    input  wire [  3:0] eic_ss,        // EIC: shadow set for the interrupt hw_irq presents (the 4KEc's SI_EISS). Tie 0 without EIC_ENABLE
+    output wire [  3:0] eic_local,     // EIC: {PCI, TI, IP1, IP0}, the core's own requests, for the controller to prioritize; 0 without EIC_ENABLE
+    output wire         eic_ack,       // EIC: one clock when the core takes the interrupt hw_irq presents; 0 without EIC_ENABLE
     //---------------------------------//------------------------------------------------
     // Cache Maintenance               // Descriptions
     //---------------------------------//------------------------------------------------
@@ -2501,6 +2507,8 @@ module mips32_1
             assign cp0_status_fr       = 1'b0;
             assign srs_css             = 2'd0;         // one GPR set
             assign srs_pss             = 2'd0;
+            assign eic_local           = 4'd0;         // no EIC in the R3000A mode
+            assign eic_ack             = 1'b0;
         end else begin : g_cp0
         assign r3k_ip5_enabled = 1'b0;
         assign r3k_entry_hi    = 32'd0;
@@ -2525,7 +2533,8 @@ module mips32_1
             .DCACHE_CFG          ( DCACHE_CFG          ), // Config1 D-cache fields
             .FPU                 ( FPU_ENABLE          ), // Config1.FP
             .COP2                ( COP2_ENABLE         ), // Config1.C2
-            .SHADOW_SETS         ( SRS_N               )) // SRSCtl.HSS + 1 (FEAT-051 step 4)
+            .SHADOW_SETS         ( SRS_N               ), // SRSCtl.HSS + 1 (FEAT-051 step 4)
+            .EIC_ENABLE          ( EIC_ENABLE          )) // Config3.VEIC (FEAT-051 step 4)
         u_coprocessor_0                                   //---------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)
@@ -2586,7 +2595,10 @@ module mips32_1
             .o_status_cu         ( cp0_status_cu       ), // [O][3] Status.CU2, CU1, CU0 → decode
             .o_status_fr         ( cp0_status_fr       ), // [O][1] Status.FR → CP1
             .o_srs_css           ( srs_css             ), // [O][2] SRSCtl.CSS → u_registers
-            .o_srs_pss           ( srs_pss             )); // [O][2] SRSCtl.PSS → u_registers, RDPGPR/WRPGPR
+            .o_srs_pss           ( srs_pss             ), // [O][2] SRSCtl.PSS → u_registers, RDPGPR/WRPGPR
+            .eic_ss              ( eic_ss              ), // [I][4] EIC shadow set → SRSCtl.EICSS
+            .o_eic_local         ( eic_local           ), // [O][4] {PCI, TI, IP1, IP0} → the controller
+            .o_eic_ack           ( eic_ack             )); // [O][1] EIC interrupt taken
 
             assign cp0_status_isc = 1'b0;
         end

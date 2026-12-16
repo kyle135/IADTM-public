@@ -171,29 +171,36 @@ module coprocessor_0_interrupt_tb;
     bit [7:0]  s2_addr = '0;
     bit [31:0] s2_wdata = '0;
     wire [31:0] s2_rdata;
+    // EIC (FEAT-051 step 4): gen_srs[2] is a four-set CP0 with EIC_ENABLE. The s4_* tasks
+    // drive it instead of gen_srs[0] while s_eic is set.
+    bit        s_eic = 1'b0;
+    bit [3:0]  s4_eicss = '0;
+    int        eic_acks = 0;
 
-    for (genvar k = 0; k < 2; k++) begin : gen_srs
-        localparam int SETS = (k == 0) ? 4 : 2;
+    for (genvar k = 0; k < 3; k++) begin : gen_srs
+        localparam int SETS = (k == 1) ? 2 : 4;
+        wire           sel  = (k == 0) ? !s_eic : s_eic;
         coprocessor_0 #(
-            .PIPELINED_READ(k == 0),
+            .PIPELINED_READ(k != 1),
             .CORE_ID(3 + k),
-            .SHADOW_SETS(SETS)
+            .SHADOW_SETS(SETS),
+            .EIC_ENABLE(k == 2)
         ) u_srs (
             .i_clk(clk),
             .i_rst_n(rst_n),
-            .cp0_en((k == 0) ? s4_en : s2_we),
-            .cp0_we((k == 0) ? s4_we : s2_we),
-            .cp0_addr((k == 0) ? s4_addr : s2_addr),
-            .cp0_raddr((k == 0) ? s4_addr : s2_addr),
-            .cp0_wdata((k == 0) ? s4_wdata : s2_wdata),
+            .cp0_en((k != 1) ? (s4_en && sel) : s2_we),
+            .cp0_we((k != 1) ? s4_we : s2_we),
+            .cp0_addr((k != 1) ? s4_addr : s2_addr),
+            .cp0_raddr((k != 1) ? s4_addr : s2_addr),
+            .cp0_wdata((k != 1) ? s4_wdata : s2_wdata),
             .cp0_rdata(),
             .cp0_ready(),
             .cp0_usable(),
             .cp0_tlbop(3'b000),
             .perf_event(8'h00),
-            .hw_irq((k == 0) ? s4_irq : 6'd0),
+            .hw_irq((k != 1) ? s4_irq : 6'd0),
             .interrupt_pending(),
-            .exception_req((k == 0) && s4_exc),
+            .exception_req((k != 1) && sel && s4_exc),
             .exc_code(s4_code),
             .exc_ce(2'd0),
             .exc_epc(32'h8000_2000),
@@ -201,9 +208,9 @@ module coprocessor_0_interrupt_tb;
             .exc_bad_vaddr_we(1'b0),
             .exc_bad_vaddr('0),
             .exc_tlb_refill(1'b0),
-            .exc_nmi((k == 0) && s4_nmi),
-            .exc_soft_reset((k == 0) && s4_srst),
-            .eret_req((k == 0) && s4_eret),
+            .exc_nmi((k != 1) && sel && s4_nmi),
+            .exc_soft_reset((k != 1) && sel && s4_srst),
+            .eret_req((k != 1) && sel && s4_eret),
             .exception_vector(),
             .exception_taken(),
             .tlb_read_entry_hi('0),
@@ -225,13 +232,17 @@ module coprocessor_0_interrupt_tb;
             .o_status_cu(),
             .o_status_fr(),
             .o_srs_css(),
-            .o_srs_pss()
+            .o_srs_pss(),
+            .eic_ss((k == 2) ? s4_eicss : 4'd0),
+            .o_eic_local(),
+            .o_eic_ack()
         );
     end
-    assign s4_rdata  = gen_srs[0].u_srs.cp0_rdata;
-    assign s4_vector = gen_srs[0].u_srs.exception_vector;
-    assign s4_css    = gen_srs[0].u_srs.o_srs_css;
-    assign s4_pss    = gen_srs[0].u_srs.o_srs_pss;
+    assign s4_rdata  = s_eic ? gen_srs[2].u_srs.cp0_rdata        : gen_srs[0].u_srs.cp0_rdata;
+    assign s4_vector = s_eic ? gen_srs[2].u_srs.exception_vector : gen_srs[0].u_srs.exception_vector;
+    assign s4_css    = s_eic ? gen_srs[2].u_srs.o_srs_css        : gen_srs[0].u_srs.o_srs_css;
+    assign s4_pss    = s_eic ? gen_srs[2].u_srs.o_srs_pss        : gen_srs[0].u_srs.o_srs_pss;
+    always @(posedge clk) if (gen_srs[2].u_srs.o_eic_ack) eic_acks++;
     assign s2_rdata  = gen_srs[1].u_srs.cp0_rdata;
 
     // Four-set CP0: MTC0, MFC0 (read data registered at the edge), one exception, one ERET
@@ -814,6 +825,92 @@ module coprocessor_0_interrupt_tb;
             s4_read({5'd12, 3'd3});
             check("SRS soft reset: SRSMap 0", s4_rdata == 32'h0);
         end : SRS
+
+        // EIC option (FEAT-051 step 4). gen_srs[0] has no EIC; gen_srs[2] has EIC and four sets.
+        begin : EIC
+            logic [31:0] vec;
+            s4_read({5'd16, 3'd3});
+            check("EIC off: Config3 = 0x20 (VInt, no VEIC)", s4_rdata == 32'h0000_0020);
+            s_eic = 1'b1;
+            s4_read({5'd16, 3'd3});
+            check("EIC: Config3 = 0x60 (VInt, VEIC)", s4_rdata == 32'h0000_0060);
+            // Compatibility mode (IV = 0): hw_irq lines and IM work as before
+            s4_write({5'd12, 3'd0}, 32'h0000_0401);          // IE, IM2
+            s4_irq = 6'b000001;
+            #1ns;
+            check("EIC compatibility: HW0 with IM2 is pending", gen_srs[2].u_srs.interrupt_pending);
+            s4_irq = 6'b000010;
+            #1ns;
+            check("EIC compatibility: HW1 masked", !gen_srs[2].u_srs.interrupt_pending);
+            // EIC mode: VS = 1 (32 bytes), IV, BEV = 0; IPL = 5
+            s4_write({5'd12, 3'd1}, 32'h0000_0020);
+            s4_write({5'd13, 3'd0}, 32'h0080_0000);
+            s4_write({5'd12, 3'd0}, (32'd5 << 10) | 32'h1);
+            s4_irq = 6'd5;
+            #1ns;
+            check("EIC: RIPL 5 = IPL 5 is not pending", !gen_srs[2].u_srs.interrupt_pending);
+            s4_irq = 6'd6;
+            #1ns;
+            check("EIC: RIPL 6 > IPL 5 is pending", gen_srs[2].u_srs.interrupt_pending);
+            s4_read({5'd13, 3'd0});
+            check("EIC: Cause.RIPL reads 0 until an EIC interrupt is taken", s4_rdata[15:10] == 6'd0);
+            // Software interrupt IP0 goes out to the controller, not into the core
+            s4_irq = 6'd0;
+            s4_write({5'd12, 3'd0}, (32'd5 << 10) | 32'h0000_0101); // IM0 too
+            s4_write({5'd13, 3'd0}, 32'h0080_0100);                  // IV, IP0
+            #1ns;
+            check("EIC: IP0 goes out on o_eic_local", gen_srs[2].u_srs.o_eic_local[1:0] == 2'b01);
+            // Count passed Compare (0) long ago, so Cause.TI is set: it goes out, not into IP7
+            s4_read({5'd13, 3'd0});
+            check("EIC: the timer (TI) goes out on o_eic_local, Cause[15:10] stays RIPL 0",
+                  s4_rdata[30] && gen_srs[2].u_srs.o_eic_local[2] && s4_rdata[15:10] == 6'd0);
+            check("EIC: IP0 alone is not pending in the core", !gen_srs[2].u_srs.interrupt_pending);
+            s4_write({5'd13, 3'd0}, 32'h0080_0000);
+            // RIPL 37, controller set 2, ESS 1: vector 0x200 + 37*32 = 0x6A0, CSS = 2
+            s4_write({5'd12, 3'd2}, 32'h0000_1000);                  // ESS = 1
+            s4_irq = 6'd37; s4_eicss = 4'd2;
+            #1ns;
+            s4_read({5'd12, 3'd2});
+            check("EIC: SRSCtl.EICSS reads 0 until an EIC interrupt is taken", s4_rdata[21:18] == 4'd0);
+            s4_exception(CP0_EXC_INT, vec);
+            check("EIC: RIPL 37, VS 32 bytes vectors to 0x8000_06A0", vec == 32'h8000_06A0);
+            s4_irq = 6'd0; s4_eicss = 4'd0;                         // the acknowledge moved the controller on
+            s4_read({5'd13, 3'd0});
+            check("EIC: Cause.RIPL holds the level taken, 37", s4_rdata[15:10] == 6'd37);
+            s4_read({5'd12, 3'd2});
+            check("EIC: SRSCtl.EICSS holds the set taken, 2", s4_rdata[21:18] == 4'd2);
+            check("EIC: the take is acknowledged once", eic_acks == 1);
+            check("EIC: handler runs in set EICSS 2, PSS 0", s4_css == 2'd2 && s4_pss == 2'd0);
+            s4_do_eret();
+            check("EIC: ERET restores set 0", s4_css == 2'd0);
+            // RIPL 63 with VS = 512 bytes: 0x200 + 63*512 = 0x8000, the widest offset; set 3
+            s4_write({5'd12, 3'd1}, 32'h0000_0200);
+            s4_write({5'd12, 3'd0}, 32'h0000_0001);                  // IE, IPL 0
+            s4_irq = 6'd63; s4_eicss = 4'd3;
+            s4_read({5'd13, 3'd0});
+            check("EIC: a new request does not change Cause.RIPL before it is taken", s4_rdata[15:10] == 6'd37);
+            s4_exception(CP0_EXC_INT, vec);
+            check("EIC: RIPL 63, VS 512 bytes vectors to 0x8000_8000", vec == 32'h8000_8000);
+            s4_read({5'd13, 3'd0});
+            check("EIC: Cause.RIPL now 63", s4_rdata[15:10] == 6'd63);
+            check("EIC: handler runs in set 3, ack 2", s4_css == 2'd3 && eic_acks == 2);
+            s4_do_eret();
+            // Not an interrupt: general vector, set ESS 1, no acknowledge
+            s4_exception(CP0_EXC_SYS, vec);
+            check("EIC: SYSCALL uses 0x180 and ESS 1, no ack",
+                  vec == 32'h8000_0180 && s4_css == 2'd1 && eic_acks == 2);
+            s4_do_eret();
+            // BEV = 1 leaves EIC mode: the single interrupt vector, no set change, no ack
+            s4_write({5'd12, 3'd0}, 32'h0040_0001);                  // BEV, IE, IPL 0
+            s4_irq = 6'd1;                                          // HW0, IM2 clear
+            #1ns;
+            check("EIC: BEV = 1 is compatibility mode (HW0 masked by IM2)", !gen_srs[2].u_srs.interrupt_pending);
+            s4_exception(CP0_EXC_INT, vec);
+            check("EIC: BEV = 1 interrupt uses 0xBFC0_0400, no ack, set 0",
+                  vec == 32'hBFC0_0400 && eic_acks == 2 && s4_css == 2'd0);
+            s4_irq = 6'd0; s4_eicss = 4'd0;
+            s_eic = 1'b0;
+        end : EIC
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0)

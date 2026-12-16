@@ -246,6 +246,9 @@ module mips32_1x4 #(
                 // misses, D-cache load hits, other cores' stores on the shared data bus
                 .nmi            ( 1'b0 ),                // NMI: none yet (FEAT-051 step 4)
                 .soft_reset     ( 1'b0 ),                // Soft reset: none yet (FEAT-051 step 4)
+                .eic_ss         ( 4'd0 ),                // No interrupt controller (FEAT-051 step 4)
+                .eic_local      (      ),
+                .eic_ack        (      ),
                 .perf_ext       ({w_snoop && (w_d_master != D_GW'(core_id)), w_dc_load_hit[core_id],
                                   w_dc_load_miss[core_id], w_ic_fill[core_id]}),
 

@@ -139,7 +139,7 @@ package coprocessor_0_hdl_pkg;
 	//   only writable field. With Cause.IV = 1, Status.BEV = 0 and VS != 0 an
 	//   interrupt vectors to EBase + 0x200 + VN * (VS << 5).
 	//   Config2 {16,2}: M = 1 (Config3 follows), no L2 or L3 cache.
-	//   Config3 {16,3}: VInt = 1 (bit 5), VEIC = 0, M = 0.
+	//   Config3 {16,3}: VInt = 1 (bit 5), VEIC (bit 6) = EIC_ENABLE, M = 0.
 	//-------------------------------------------------------------------------
 	localparam logic [31:0] CP0_INTCTL_RO       = 32'hFC00_0000;
 	localparam logic [31:0] CP0_INTCTL_WMASK    = 32'h0000_03E0;
@@ -147,16 +147,18 @@ package coprocessor_0_hdl_pkg;
 	localparam int          CP0_INTCTL_VS_MSB   = 9;
 	localparam logic [31:0] CP0_CONFIG2_VALUE   = 32'h8000_0000;
 	localparam logic [31:0] CP0_CONFIG3_VALUE   = 32'h0000_0020;
+	localparam logic [31:0] CP0_CONFIG3_VEIC    = 32'h0000_0040;
 
 	//-------------------------------------------------------------------------
 	// Shadow register sets (FEAT-051 step 4, MIPS32 PRA 9.x SRSCtl / SRSMap)
 	//   SRSCtl {12,2}: HSS [29:26] = SHADOW_SETS - 1 (read-only), EICSS [21:18]
-	//   (EIC mode only, reads 0 here), ESS [15:12] and PSS [9:6] writable,
+	//   (read-only: the controller's set, 0 without EIC), ESS [15:12] and PSS [9:6] writable,
 	//   CSS [3:0] read-only. SRSMap {12,3}: SSV7..SSV0, four bits each, the set a
 	//   vectored interrupt VN switches to. Fields hold only the bits a set number
 	//   needs; with SHADOW_SETS = 1 both registers read 0.
 	//-------------------------------------------------------------------------
 	localparam int          CP0_SRSCTL_HSS_LSB  = 26;
+	localparam int          CP0_SRSCTL_EICSS_LSB = 18;
 	localparam int          CP0_SRSCTL_ESS_LSB  = 12;
 	localparam int          CP0_SRSCTL_PSS_LSB  = 6;
 	localparam int          CP0_SRSCTL_CSS_LSB  = 0;
