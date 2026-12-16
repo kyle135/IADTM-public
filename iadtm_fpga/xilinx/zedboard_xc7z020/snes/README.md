@@ -13,7 +13,7 @@ built-in 32 KB ROM runs.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-04) for the block-RAM cartridge: the demo, three third-party test ROMs built in, and one loaded from the SD card; picture and every pad button. PS DDR cartridge Hardware Verified 2026-12-06: Super Mario World from the SD card. Sound Hardware Verified 2026-12-06. USB controller (2026-12-09): the D-pad moves the demo's square on the board; the other buttons and a second controller not tried |
+| Status | **Hardware Verified** (2026-12-04) for the block-RAM cartridge: the demo, three third-party test ROMs built in, and one loaded from the SD card; picture and every pad button. PS DDR cartridge Hardware Verified 2026-12-06: Super Mario World from the SD card. Sound Hardware Verified 2026-12-06. USB controller (2026-12-09): the D-pad moves the demo's square on the board. 2026-12-16 build (setup slack 12.21 ns, hold 0.051 ns): Super Mario World from the SD card (LD6) with its music, played with a USB controller, and the SW5 volume; a second controller not tried |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/snes_zedboard_top.sv`](hdl/snes_zedboard_top.sv), with [`hdl/snes_sd_loader.sv`](hdl/snes_sd_loader.sv), [`hdl/snes_ddr_cart.sv`](hdl/snes_ddr_cart.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
