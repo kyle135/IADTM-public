@@ -53,6 +53,7 @@ module program_counter_tb
         .redirect_target  ( pc_intf.redirect_target  ), // [I][A]
         .jump_target      ( pc_intf.jump_target      ), // [I][A]
         .stall            ( pc_intf.stall            ), // [I][1]
+        .half_step        ( 1'b0                     ), // [I][1] MIPS32 only here
         .exception_taken  ( pc_intf.exception_taken  ), // [I][1]
         .exception_vector ( pc_intf.exception_vector ), // [I][A]
         //-----------------------------------------//----------------------------

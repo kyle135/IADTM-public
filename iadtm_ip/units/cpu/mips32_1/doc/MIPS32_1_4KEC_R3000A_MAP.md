@@ -12,7 +12,7 @@ Each row below lists what `mips32_1` does today, what the target does, and the p
 - **Keep:** an extension the target lacks, kept behind a parameter.
 - **Defer:** a 4KEc option left out for now (logged in `ISSUES.md` when the work starts).
 
-It began as a review document; steps 1 to 9 have since been built (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
+It began as a review document; steps 1 to 9 have since been built, and step 10 is under way (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
 
 ---
 
@@ -46,7 +46,7 @@ It began as a review document; steps 1 to 9 have since been built (§4). The 4KE
 | `JR.HB`, `JALR.HB`, `EHB` | JR/JALR ignore the hint; EHB is a NOP | Hazard barriers | **Change**: decode the hint and hold the next instruction until a preceding MTC0 has taken effect (today's one-instruction CP0 hazard, BUG-055). Done (step 2): the CP0 hazard is one instruction, which EHB fills, so EHB needs no hold; JR.HB/JALR.HB drop the fetch line buffer (keyed by virtual address) as they redirect |
 | `SYNCI` | Present | Present | — |
 | `SDBBP`, `DERET` | Reserved Instruction | Present with EJTAG | **Add** behind a parameter. Done (step 9): `EJTAG = 1` builds them with debug mode; without it they stay Reserved Instruction |
-| MIPS16e ASE | None | Present | **Defer** |
+| MIPS16e ASE | None | Present | **Add** behind `MIPS16` (step 10, in progress): 10a built the ISA mode, JALX and every 16-bit instruction, expanded to MIPS32 ahead of the decoder; EXTEND, ADDIUPC/LWPC and SAVE/RESTORE follow |
 | Endianness | Little only | Pin selected | **Add** as a parameter. Done (step 8): `BIG_ENDIAN` selects BE-32 in `data_memory` and Config.BE; fetch needs no change, since instruction words are word-invariant |
 
 ### 2.2 CP0 registers
@@ -73,7 +73,7 @@ It began as a review document; steps 1 to 9 have since been built (§4). The 4KE
 | 15,0 | PRId | 0x0049_0101 (IADTM, mips32_1) | 0x0001_90xx (MIPS, 4KEc R2) | **Keep** the IADTM value; the core is not MIPS silicon |
 | 15,1 | EBase | Present, CPUNum = CORE_ID | Present | — |
 | 16,0 | Config | AR = 0 (Release 1), MT = 1, K0 writable | AR = 1, MT = 1, K0, KU, K23 | **Change**: AR = 1 when the R2 instructions land. Done (step 2) |
-| 16,1 | Config1 | MMU size, external cache geometry, PC = 1, FP | Same fields, plus C2, WR, CA, EP | **Change**: C2, WR as built. M = 1 since step 4 (Config2 follows) |
+| 16,1 | Config1 | MMU size, external cache geometry, PC = 1, FP | Same fields, plus C2, WR, CA, EP | **Change**: C2, WR as built. M = 1 since step 4 (Config2 follows); CA = `MIPS16` since step 10 |
 | 16,2 / 16,3 | Config2 / Config3 | — | Config3: VInt, VEIC, SP | **Add** (Config3 with VInt = 1, VEIC from the EIC option). Done in part (step 4): Config2 = 0x8000_0000 (M = 1, no L2/L3), Config3 = 0x0000_0020 (VInt), VEIC = `EIC_ENABLE`. Done (step 5): the fields the 4KEc leaves out (SP, MT, SM, TL, LPA, DSPP, ULRI) read 0 |
 | 17,0 | LLAddr | — | Physical address of the LL | **Add**. Done (step 5): bits [27:0] = PAddr[31:4] of the most recent LL, read-only; ERET now clears the LL link (it did not before) |
 | 18,x / 19,x | WatchLo / WatchHi | — | 0 to 8 pairs | **Add** (1 pair; Watch exception, code 23). Done (step 5): one pair, Config1.WR = 1; fetch, load and store compares with Mask [11:3] and G/ASID; deferred with EXL or ERL through Cause.WP |
@@ -126,7 +126,7 @@ It began as a review document; steps 1 to 9 have since been built (§4). The 4KE
 
 ### 2.6 Deferred 4KEc options
 
-EJTAG's probe side (the TAP, dmseg/drseg, the Debug Control Register and the hardware breakpoints; step 9 built the processor side, and `mips32_1x4_debug` already gives JTAG memory access), MIPS16e, PageGrain 1 KB pages, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
+EJTAG's probe side (the TAP, dmseg/drseg, the Debug Control Register and the hardware breakpoints; step 9 built the processor side, and `mips32_1x4_debug` already gives JTAG memory access), PageGrain 1 KB pages, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
 
 ### 2.7 Coprocessor 2 interface
 
@@ -216,7 +216,7 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 ## 4. Order of Work
 
-Steps 2 to 9 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`.
+Steps 2 to 10 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`.
 
 | Step | Work | Proves it |
 |---|---|---|
@@ -229,6 +229,7 @@ Steps 2 to 9 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | 7 | PS1 on `mips32_1`; delete `cpu/aor3000`. **Done 2026-12-08: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42, ZedBoard bitstream timed; `cpu/aor3000` deleted (in git history up to `04bad81a`). Hardware Verified on the ZedBoard 2026-12-09 (board README rev 1.6: the cube demo with a USB controller, on `mips32_1`); the 2026-12-16 rebuild with the debug registers (rev 1.8) meets timing and has not yet run on the board** | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
 | 8 | Big-endian option (§2.1). **Done 2026-12-16: parameter `BIG_ENDIAN` (default 0). `data_memory` XORs the low address bits (3 for bytes and LWL/LWR/SWL/SWR, 2 for halfwords) before its little-endian lane logic, so `d_HADDR` carries the lane address and the existing slaves work unchanged; Config.BE = `BIG_ENDIAN`. Exception bench 408 (new BE and BE_STROBES, and a check on every test that each data transfer is aligned to its `d_HSIZE`); the default build is unchanged** | `mips32_1_exception_tb` T43/T44 against hand-worked big-endian values |
 | 9 | EJTAG debug mode, the processor side (§2.1, §2.2, §2.6). **Done 2026-12-16: parameter `EJTAG` (default 0) and input `dint`. SDBBP, DERET, single step (Debug.SSt; a branch steps with its delay slot, a stepped exception stops at its handler, and a step stops a load or store before its bus access), the debug interrupt, debug mode exceptions (Debug.DExcCode), Debug/DEPC/DESAVE, CountDM, vector 0xBFC0_0480 (no probe, so ProbEn = 0 and NoDCR = 1). Exception bench 444 (new EJTAG, SSTEP, DINT, NO_EJTAG); the default build is unchanged** | `mips32_1_exception_tb` T45-T48 |
+| 10 | MIPS16e (§2.1, §2.6). **In progress. 10a done 2026-12-16: parameter `MIPS16` (default 0). The ISA mode (bit 0 of every jump target and EPC), MIPS32 JALX, a PC that steps by 2, and an expander ahead of the decoder that turns each 16-bit instruction, and JAL/JALX, into the MIPS32 instruction that does the same, with its target, link and "no delay slot" carried beside it; EPC bit 0 and delay-slot EPCs for MIPS16e; Config1.CA. Exception bench 521 (new M16_ALU, M16_BRANCH, M16_EXC, NO_M16, M16_BE); the default build is unchanged. Next: EXTEND and the PC-relative instructions (10b), SAVE/RESTORE (10c), a GCC `-mips16` program (10d)** | `mips32_1_exception_tb` T49-T53 |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 
@@ -239,4 +240,4 @@ Settled 2026-12-07 (the proposed defaults):
 1. **Shadow sets:** `SHADOW_SETS = 1` (none) by default, with 2 and 4 as options.
 2. **JTLB size:** 16 dual entries (the 4KEc minimum).
 3. **PRId:** IADTM's 0x0049_0101 stays.
-4. **EJTAG and MIPS16e:** deferred.
+4. **EJTAG and MIPS16e:** deferred at first; built later behind `EJTAG` (step 9) and `MIPS16` (step 10), both off by default.

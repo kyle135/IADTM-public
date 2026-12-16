@@ -323,8 +323,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                .EIC_ENABLE(TEST == 37),
                .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
                .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000),
-               .BIG_ENDIAN(TEST inside {[43:44]}), .WRITE_STROBES(TEST == 44),
-               .EJTAG(TEST inside {[45:47]})) u_dut (
+               .BIG_ENDIAN(TEST inside {[43:44], 53}), .WRITE_STROBES(TEST == 44),
+               .EJTAG(TEST inside {[45:47]}), .MIPS16(TEST inside {[49:51], 53})) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -1420,6 +1420,290 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[415] = 32'h41c9_9000; // wrpgpr s2,t1
                     rom[416] = 32'h4200_0018; // eret
             end
+            49: begin
+                // MIPS16e: JALX from MIPS32 into a 16-bit routine that runs every 16-bit
+                // ALU, shift, compare, extend, multiply/divide, load/store and move
+                // instruction and stores each result to dmem[0..31] and dmem[32..47]; JR $31
+                // returns to MIPS32. Assembled with mips-linux-gnu-as -mips32r2 at 0xBFC00000.
+                dmem[33] = 32'h8899_AABB;
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h2611_0080; // addiu s1,s0,128
+                    rom[6] = 32'h261d_00c0; // addiu sp,s0,192
+                    rom[7] = 32'h4012_8001; // mfc0 s2,c0_config1
+                    rom[8] = 32'h77f0_0180; // jalx bfc00600 <m16>
+                    rom[10] = 32'h2402_0001; // li v0,1
+                    rom[11] = 32'h1000_ffff; // b bfc0002c <_ftext+0x2c>
+                    rom[384] = 32'h6b07_6a64; // li v0,100 ; li v1,7
+                    rom[385] = 32'hd880_e271; // addu a0,v0,v1 ; sw a0,0(s0)
+                    rom[386] = 32'hd8a1_e277; // subu a1,v0,v1 ; sw a1,4(s0)
+                    rom[387] = 32'hd882_428d; // addiu a0,v0,-3 ; sw a0,8(s0)
+                    rom[388] = 32'hd8a3_4d9c; // addiu a1,-100 ; sw a1,12(s0)
+                    rom[389] = 32'hd8c4_3660; // sll a2,v1,8 ; sw a2,16(s0)
+                    rom[390] = 32'hd8c5_36a7; // sra a2,a1,1 ; sw a2,20(s0)
+                    rom[391] = 32'hd8c6_36b2; // srl a2,a1,4 ; sw a2,24(s0)
+                    rom[392] = 32'hd8c7_ee6b; // neg a2,v1 ; sw a2,28(s0)
+                    rom[393] = 32'hd8c8_ee6f; // not a2,v1 ; sw a2,32(s0)
+                    rom[394] = 32'hef6c_6f64; // li a3,100 ; and a3,v1
+                    rom[395] = 32'h6f50_d8e9; // sw a3,36(s0) ; li a3,80
+                    rom[396] = 32'hd8ea_ef6d; // or a3,v1 ; sw a3,40(s0)
+                    rom[397] = 32'hef4e_6f0f; // li a3,15 ; xor a3,v0
+                    rom[398] = 32'heb42_d8eb; // sw a3,44(s0) ; slt v1,v0
+                    rom[399] = 32'hd8cc_67d8; // move a2,t8 ; sw a2,48(s0)
+                    rom[400] = 32'h67d8_ed43; // sltu a1,v0 ; move a2,t8
+                    rom[401] = 32'h5308_d8cd; // sw a2,52(s0) ; slti v1,8
+                    rom[402] = 32'hd8ce_67d8; // move a2,t8 ; sw a2,56(s0)
+                    rom[403] = 32'h67d8_7264; // cmpi v0,100 ; move a2,t8
+                    rom[404] = 32'hea6a_d8cf; // sw a2,60(s0) ; cmp v0,v1
+                    rom[405] = 32'hd8d0_67d8; // move a2,t8 ; sw a2,64(s0)
+                    rom[406] = 32'hee91_6ef0; // li a2,240 ; seb a2
+                    rom[407] = 32'hed11_d8d1; // sw a2,68(s0) ; zeb a1
+                    rom[408] = 32'h6f80_d8b2; // sw a1,72(s0) ; li a3,128
+                    rom[409] = 32'hefb1_37e0; // sll a3,8 ; seh a3
+                    rom[410] = 32'hee6b_d8f3; // sw a3,76(s0) ; neg a2,v1
+                    rom[411] = 32'hd8d4_ee31; // zeh a2 ; sw a2,80(s0)
+                    rom[412] = 32'hee12_ea78; // mult v0,v1 ; mflo a2
+                    rom[413] = 32'hea7a_d8d5; // sw a2,84(s0) ; div zero,v0,v1
+                    rom[414] = 32'hd8d6_ee12; // mflo a2 ; sw a2,88(s0)
+                    rom[415] = 32'hd8d7_ee10; // mfhi a2 ; sw a2,92(s0)
+                    rom[416] = 32'h6f05_6e01; // li a2,1 ; li a3,5
+                    rom[417] = 32'hd8d8_efc4; // sllv a2,a3 ; sw a2,96(s0)
+                    rom[418] = 32'h6f01_ee6b; // neg a2,v1 ; li a3,1
+                    rom[419] = 32'hd8d9_efc7; // srav a2,a3 ; sw a2,100(s0)
+                    rom[420] = 32'hd8da_81c5; // lb a2,5(s1) ; sw a2,104(s0)
+                    rom[421] = 32'hd8db_a1c7; // lbu a2,7(s1) ; sw a2,108(s0)
+                    rom[422] = 32'hd8dc_89c3; // lh a2,6(s1) ; sw a2,112(s0)
+                    rom[423] = 32'hd8dd_a9c2; // lhu a2,4(s1) ; sw a2,116(s0)
+                    rom[424] = 32'hd8de_99c1; // lw a2,4(s1) ; sw a2,120(s0)
+                    rom[425] = 32'hc1c8_6e55; // li a2,85 ; sb a2,8(s1)
+                    rom[426] = 32'hc9c7_6e77; // li a2,119 ; sh a2,14(s1)
+                    rom[427] = 32'h6202_63fe; // addiu sp,-16 ; sw ra,8(sp)
+                    rom[428] = 32'hd603_6e33; // li a2,51 ; sw a2,12(sp)
+                    rom[429] = 32'hd9e0_9703; // lw a3,12(sp) ; sw a3,0(s1)
+                    rom[430] = 32'hd8df_0602; // addiu a2,sp,8 ; sw a2,124(s0)
+                    rom[431] = 32'h653b_6302; // addiu sp,16 ; move t9,v1
+                    rom[432] = 32'hd9c4_67d9; // move a2,t9 ; sw a2,16(s1)
+                    rom[433] = 32'h6500_e820; // jr ra ; nop
+                    rom[434] = 32'h6500_6500; // nop ; nop
+                    rom[435] = 32'h6500_6500; // nop ; nop
+            end
+            50: begin
+                // MIPS16e branches and jumps: a MIPS32 JALR to an odd address enters MIPS16e;
+                // a counted BNEZ loop; compact B, BEQZ, BTEQZ (the next instruction never runs)
+                // and BNEZ, BTNEZ not taken; JAL and JALR (16-bit delay slot); JALX to a
+                // MIPS32 routine whose JR $31 returns to MIPS16e; JALRC and JRC (no delay
+                // slot); JR $31 back to MIPS32. A JAL on the wrong path, 0 to 3 halfwords
+                // behind a compact branch, must not join its first half to the target's. Results in dmem[0..8]; dmem[15] = 0xEE
+                // marks a wrong branch.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h261d_00c0; // addiu sp,s0,192
+                    rom[6] = 32'h3c06_bfc0; // lui a2,0xbfc0
+                    rom[7] = 32'h24c6_0683; // addiu a2,a2,1667
+                    rom[8] = 32'h3c07_bfc0; // lui a3,0xbfc0
+                    rom[9] = 32'h24e7_0671; // addiu a3,a3,1649
+                    rom[10] = 32'h3c09_bfc0; // lui t1,0xbfc0
+                    rom[11] = 32'h2529_0601; // addiu t1,t1,1537
+                    rom[12] = 32'h0120_f809; // jalr t1
+                    rom[14] = 32'h2402_0001; // li v0,1
+                    rom[15] = 32'h1000_ffff; // b bfc0003c <_ftext+0x3c>
+                    rom[256] = 32'h24a5_0100; // addiu a1,a1,256
+                    rom[257] = 32'h03e0_0008; // jr ra
+                    rom[258] = 32'h24a5_0001; // addiu a1,a1,1
+                    rom[384] = 32'h6200_63ff; // addiu sp,-8 ; sw ra,0(sp)
+                    rom[385] = 32'h6b05_6a00; // li v0,0 ; li v1,5
+                    rom[386] = 32'h4bff_4a03; // addiu v0,3 ; addiu v1,-1
+                    rom[387] = 32'h4a64_2bfd; // bnez v1,bfc00608 <loop> ; addiu v0,100
+                    rom[388] = 32'h1003_d840; // sw v0,0(s0) ; b bfc0061a <f1>
+                    rom[389] = 32'h019a_1a1f; // jal bfc00668 <bad>
+                    rom[390] = 32'hd841_6a78; // li v0,120 ; sw v0,4(s0)
+                    rom[391] = 32'h2403_6c00; // li a0,0 ; beqz a0,bfc00626 <f2>
+                    rom[392] = 32'h1a1f_6c66; // li a0,102 ; jal bfc00668 <bad>
+                    rom[393] = 32'h2c20_019a; // bnez a0,bfc00668 <bad>
+                    rom[394] = 32'hd882_6c09; // li a0,9 ; sw a0,8(s0)
+                    rom[395] = 32'h6004_7409; // cmpi a0,9 ; bteqz bfc00638 <f3>
+                    rom[396] = 32'h6c56_6c55; // li a0,85 ; li a0,86
+                    rom[397] = 32'h019a_1a1f; // jal bfc00668 <bad>
+                    rom[398] = 32'hd883_6117; // btnez bfc00668 <bad> ; sw a0,12(s0)
+                    rom[399] = 32'h1a1f_6d00; // li a1,0 ; jal bfc0067c <sub16>
+                    rom[400] = 32'h6d01_019f; // li a1,1
+                    rom[401] = 32'h1e1f_d8a4; // sw a1,16(s0) ; jalx bfc00400 <m32f>
+                    rom[402] = 32'h4d02_0100; // addiu a1,2
+                    rom[403] = 32'h6d00_d8a5; // sw a1,20(s0) ; li a1,0
+                    rom[404] = 32'h6d03_ee40; // jalr a2 ; li a1,3
+                    rom[405] = 32'heec0_d8a6; // sw a1,24(s0) ; jalrc a2
+                    rom[406] = 32'hef80_d8a7; // sw a1,28(s0) ; jrc a3
+                    rom[407] = 32'h6d9a_6d99; // li a1,153 ; li a1,154
+                    rom[408] = 32'h1a1f_6d9b; // li a1,155 ; jal bfc00668 <bad>
+                    rom[409] = 32'h6500_019a; // nop
+                    rom[410] = 32'hd84f_6aee; // li v0,238 ; sw v0,60(s0)
+                    rom[411] = 32'h6500_17fd; // b bfc00668 <bad> ; nop
+                    rom[412] = 32'h9700_d8a8; // sw a1,32(s0) ; lw a3,0(sp)
+                    rom[413] = 32'h6301_65ff; // move ra,a3 ; addiu sp,8
+                    rom[414] = 32'h6500_e820; // jr ra ; nop
+                    rom[415] = 32'he820_4d10; // addiu a1,16 ; jr ra
+                    rom[416] = 32'h4d20_6500; // nop ; addiu a1,32
+                    rom[417] = 32'h6500_e8a0; // jrc ra ; nop
+                    rom[418] = 32'h6500_6500; // nop ; nop
+                    rom[419] = 32'h6500_6500; // nop ; nop
+            end
+            51: begin
+                // MIPS16e exceptions. The MIPS32 handler at the general vector logs Cause, EPC
+                // and BadVAddr to dmem[32...] and returns past the instruction (by 2 when EPC
+                // bit 0 is set) or, when $t2 is set, to $t2. In MIPS16e: BREAK, a reserved RR
+                // encoding (RI), a misaligned LW (AdEL), BREAK in a JR delay slot and in a JAL
+                // delay slot (EPC = the jump, BD), and BREAK after a not-taken BNEZ (no
+                // delay slot: BD = 0); ERET returns to MIPS16e each time. Then a
+                // MIPS32 fetch with PC[1] set takes AdEL with EPC bit 0 clear.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h260d_0080; // addiu t5,s0,128
+                    rom[6] = 32'h0000_5025; // move t2,zero
+                    rom[7] = 32'h3c06_bfc0; // lui a2,0xbfc0
+                    rom[8] = 32'h24c6_061d; // addiu a2,a2,1565
+                    rom[9] = 32'h3c07_bfc0; // lui a3,0xbfc0
+                    rom[10] = 32'h24e7_0629; // addiu a3,a3,1577
+                    rom[11] = 32'h3c09_bfc0; // lui t1,0xbfc0
+                    rom[12] = 32'h2529_0044; // addiu t1,t1,68
+                    rom[13] = 32'h3c0c_bfc0; // lui t4,0xbfc0
+                    rom[14] = 32'h258c_0601; // addiu t4,t4,1537
+                    rom[15] = 32'h0180_f809; // jalr t4
+                    rom[17] = 32'h3c0a_bfc0; // lui t2,0xbfc0
+                    rom[18] = 32'h254a_005c; // addiu t2,t2,92
+                    rom[19] = 32'h3c0c_bfc0; // lui t4,0xbfc0
+                    rom[20] = 32'h358c_0802; // ori t4,t4,0x802
+                    rom[21] = 32'h0180_0008; // jr t4
+                    rom[23] = 32'h2402_0001; // li v0,1
+                    rom[24] = 32'h1000_ffff; // b bfc00060 <fin+0x4>
+                    rom[224] = 32'h401a_6800; // mfc0 k0,c0_cause
+                    rom[225] = 32'hadba_0000; // sw k0,0(t5)
+                    rom[226] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[227] = 32'hadba_0004; // sw k0,4(t5)
+                    rom[228] = 32'h401a_4000; // mfc0 k0,c0_badvaddr
+                    rom[229] = 32'hadba_0008; // sw k0,8(t5)
+                    rom[230] = 32'h25ad_000c; // addiu t5,t5,12
+                    rom[231] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[232] = 32'h1540_0006; // bnez t2,bfc003bc <handler+0x3c>
+                    rom[234] = 32'h335b_0001; // andi k1,k0,0x1
+                    rom[235] = 32'h275a_0004; // addiu k0,k0,4
+                    rom[236] = 32'h035b_d023; // subu k0,k0,k1
+                    rom[237] = 32'h1000_0003; // b bfc003c4 <handler+0x44>
+                    rom[238] = 32'h035b_d023; // subu k0,k0,k1
+                    rom[239] = 32'h0140_d025; // move k0,t2
+                    rom[240] = 32'h0000_5025; // move t2,zero
+                    rom[241] = 32'h409a_7000; // mtc0 k0,c0_epc
+                    rom[242] = 32'h0000_00c0; // ehb
+                    rom[243] = 32'h4200_0018; // eret
+                    rom[384] = 32'he865_6a01; // li v0,1 ; break 0x3
+                    rom[385] = 32'he81f_6b02; // li v1,2 ; .word 0x4082e81f
+                    rom[386] = 32'h9ca0_4082; // lw a1,0(a0)
+                    rom[387] = 32'h2c06_6c00; // li a0,0 ; bnez a0,bfc0061c <jr_t>
+                    rom[388] = 32'h654e_e8c5; // break 0x6 ; move t2,a2
+                    rom[389] = 32'he885_ee00; // jr a2 ; break 0x4
+                    rom[390] = 32'hd84f_6aee; // li v0,238 ; sw v0,60(s0)
+                    rom[391] = 32'h1a1f_654f; // move t2,a3 ; jal bfc00628 <jal_t>
+                    rom[392] = 32'he8a5_018a; // break 0x5
+                    rom[393] = 32'hd84f_6aee; // li v0,238 ; sw v0,60(s0)
+                    rom[394] = 32'hd8a0_6d42; // li a1,66 ; sw a1,0(s0)
+                    rom[395] = 32'hd862_d841; // sw v0,4(s0) ; sw v1,8(s0)
+                    rom[396] = 32'hea00_6749; // move v0,t1 ; jr v0
+                    rom[397] = 32'h6500_6500; // nop ; nop
+                    rom[398] = 32'h6500_6500; // nop ; nop
+                    rom[399] = 32'h6500_6500; // nop ; nop
+            end
+            52: begin
+                // MIPS16=0: JALX is a Reserved Instruction and Config1.CA reads 0.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h260d_0080; // addiu t5,s0,128
+                    rom[6] = 32'h0000_5025; // move t2,zero
+                    rom[7] = 32'h4012_8001; // mfc0 s2,c0_config1
+                    rom[8] = 32'h77f0_0100; // jalx bfc00400 <handler+0x80>
+                    rom[10] = 32'h2402_0001; // li v0,1
+                    rom[11] = 32'h1000_ffff; // b bfc0002c <e1+0xc>
+                    rom[224] = 32'h401a_6800; // mfc0 k0,c0_cause
+                    rom[225] = 32'hadba_0000; // sw k0,0(t5)
+                    rom[226] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[227] = 32'hadba_0004; // sw k0,4(t5)
+                    rom[228] = 32'h401a_4000; // mfc0 k0,c0_badvaddr
+                    rom[229] = 32'hadba_0008; // sw k0,8(t5)
+                    rom[230] = 32'h25ad_000c; // addiu t5,t5,12
+                    rom[231] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[232] = 32'h275a_0008; // addiu k0,k0,8
+                    rom[233] = 32'h409a_7000; // mtc0 k0,c0_epc
+                    rom[234] = 32'h0000_00c0; // ehb
+                    rom[235] = 32'h4200_0018; // eret
+            end
+            53: begin
+                // T50 assembled big-endian, on a BIG_ENDIAN core: the halfword at the lower
+                // address is the upper half of the fetched word.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h261d_00c0; // addiu sp,s0,192
+                    rom[6] = 32'h3c06_bfc0; // lui a2,0xbfc0
+                    rom[7] = 32'h24c6_0683; // addiu a2,a2,1667
+                    rom[8] = 32'h3c07_bfc0; // lui a3,0xbfc0
+                    rom[9] = 32'h24e7_0671; // addiu a3,a3,1649
+                    rom[10] = 32'h3c09_bfc0; // lui t1,0xbfc0
+                    rom[11] = 32'h2529_0601; // addiu t1,t1,1537
+                    rom[12] = 32'h0120_f809; // jalr t1
+                    rom[14] = 32'h2402_0001; // li v0,1
+                    rom[15] = 32'h1000_ffff; // b bfc0003c <_ftext+0x3c>
+                    rom[256] = 32'h24a5_0100; // addiu a1,a1,256
+                    rom[257] = 32'h03e0_0008; // jr ra
+                    rom[258] = 32'h24a5_0001; // addiu a1,a1,1
+                    rom[384] = 32'h63ff_6200; // addiu sp,-8 ; sw ra,0(sp)
+                    rom[385] = 32'h6a00_6b05; // li v0,0 ; li v1,5
+                    rom[386] = 32'h4a03_4bff; // addiu v0,3 ; addiu v1,-1
+                    rom[387] = 32'h2bfd_4a64; // bnez v1,bfc00608 <loop> ; addiu v0,100
+                    rom[388] = 32'hd840_1003; // sw v0,0(s0) ; b bfc0061a <f1>
+                    rom[389] = 32'h1a1f_019a; // jal bfc00668 <bad>
+                    rom[390] = 32'h6a78_d841; // li v0,120 ; sw v0,4(s0)
+                    rom[391] = 32'h6c00_2403; // li a0,0 ; beqz a0,bfc00626 <f2>
+                    rom[392] = 32'h6c66_1a1f; // li a0,102 ; jal bfc00668 <bad>
+                    rom[393] = 32'h019a_2c20; // bnez a0,bfc00668 <bad>
+                    rom[394] = 32'h6c09_d882; // li a0,9 ; sw a0,8(s0)
+                    rom[395] = 32'h7409_6004; // cmpi a0,9 ; bteqz bfc00638 <f3>
+                    rom[396] = 32'h6c55_6c56; // li a0,85 ; li a0,86
+                    rom[397] = 32'h1a1f_019a; // jal bfc00668 <bad>
+                    rom[398] = 32'h6117_d883; // btnez bfc00668 <bad> ; sw a0,12(s0)
+                    rom[399] = 32'h6d00_1a1f; // li a1,0 ; jal bfc0067c <sub16>
+                    rom[400] = 32'h019f_6d01; // li a1,1
+                    rom[401] = 32'hd8a4_1e1f; // sw a1,16(s0) ; jalx bfc00400 <m32f>
+                    rom[402] = 32'h0100_4d02; // addiu a1,2
+                    rom[403] = 32'hd8a5_6d00; // sw a1,20(s0) ; li a1,0
+                    rom[404] = 32'hee40_6d03; // jalr a2 ; li a1,3
+                    rom[405] = 32'hd8a6_eec0; // sw a1,24(s0) ; jalrc a2
+                    rom[406] = 32'hd8a7_ef80; // sw a1,28(s0) ; jrc a3
+                    rom[407] = 32'h6d99_6d9a; // li a1,153 ; li a1,154
+                    rom[408] = 32'h6d9b_1a1f; // li a1,155 ; jal bfc00668 <bad>
+                    rom[409] = 32'h019a_6500; // nop
+                    rom[410] = 32'h6aee_d84f; // li v0,238 ; sw v0,60(s0)
+                    rom[411] = 32'h17fd_6500; // b bfc00668 <bad> ; nop
+                    rom[412] = 32'hd8a8_9700; // sw a1,32(s0) ; lw a3,0(sp)
+                    rom[413] = 32'h65ff_6301; // move ra,a3 ; addiu sp,8
+                    rom[414] = 32'he820_6500; // jr ra ; nop
+                    rom[415] = 32'h4d10_e820; // addiu a1,16 ; jr ra
+                    rom[416] = 32'h6500_4d20; // nop ; addiu a1,32
+                    rom[417] = 32'he8a0_6500; // jrc ra ; nop
+                    rom[418] = 32'h6500_6500; // nop ; nop
+                    rom[419] = 32'h6500_6500; // nop ; nop
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -1829,6 +2113,63 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(16) == 32'd40 && gpr(17) == 32'd1 && gpr(18) == 32'd1 && gpr(2) == 32'd1,
                                                 $sformatf("dint: the program ran on to the end (%0d %0d %0d %0d)", gpr(16), gpr(17), gpr(18), gpr(2)));
             end
+            49: begin : m16_alu
+                logic [31:0] want [32];
+                want = '{32'd107, 32'd93, 32'd97, 32'hFFFF_FFF9, 32'h700, 32'hFFFF_FFFC, 32'h0FFF_FFFF, 32'hFFFF_FFF9,
+                         32'hFFFF_FFF8, 32'd4, 32'h57, 32'h6B, 32'd1, 32'd0, 32'd1, 32'd0,
+                         32'h63, 32'hFFFF_FFF0, 32'hF9, 32'hFFFF_8000, 32'hFFF9, 32'd700, 32'd14, 32'd2,
+                         32'd32, 32'hFFFF_FFFC, 32'hFFFF_FFAA, 32'h88, 32'hFFFF_8899, 32'hAABB, 32'h8899_AABB, 32'hA000_01B8};
+                foreach (want[i])
+                    check(dmem[i] == want[i], $sformatf("mips16 alu: result %0d = %08h (%08h)", i, want[i], dmem[i]));
+                check(dmem[32] == 32'h33 && dmem[34] == 32'h1122_3355 && dmem[35] == 32'h0077_3344 && dmem[36] == 32'd7,
+                      $sformatf("mips16 alu: SWSP/LWSP, SB, SH, MOV32R/MOVR32 (%08h %08h %08h %08h)", dmem[32], dmem[34], dmem[35], dmem[36]));
+                check(dmem[46] == 32'hBFC0_0028 && dmem[47] == 32'h33,
+                      $sformatf("mips16 alu: ADJSP, SWRASP stores the JALX link (%08h %08h)", dmem[46], dmem[47]));
+                check(exc_count == 0 && gpr(2) == 32'd1 && gpr(29) == 32'hA000_01C0,
+                      $sformatf("mips16 alu: JR $31 returns to MIPS32, sp restored (%0d %0d %08h)", exc_count, gpr(2), gpr(29)));
+                check(gpr(18)[2], $sformatf("mips16: Config1.CA = 1 (%08h)", gpr(18)));
+            end
+            50: begin : m16_branch
+                logic [31:0] want [9];
+                want = '{32'd115, 32'd115, 32'd9, 32'd9, 32'h11, 32'h114, 32'h23, 32'h43, 32'h43};
+                foreach (want[i])
+                    check(dmem[i] == want[i], $sformatf("mips16 branch: result %0d = %08h (%08h)", i, want[i], dmem[i]));
+                check(dmem[15] == 32'h1122_3344, $sformatf("mips16 branch: no wrong branch (%08h)", dmem[15]));
+                check(exc_count == 0 && gpr(2) == 32'd1 && gpr(29) == 32'hA000_01C0,
+                      $sformatf("mips16 branch: JR $31 returns to MIPS32 (%0d %0d %08h)", exc_count, gpr(2), gpr(29)));
+            end
+            51: begin : m16_exc
+                logic [31:0] epc [7];
+                logic [4:0]  code [7];
+                logic        bd [7];
+                epc  = '{32'hBFC0_0603, 32'hBFC0_0607, 32'hBFC0_060B, 32'hBFC0_0611, 32'hBFC0_0615, 32'hBFC0_061F, 32'hBFC0_0802};
+                code = '{5'd9, 5'd10, 5'd4, 5'd9, 5'd9, 5'd9, 5'd4};
+                bd   = '{1'b0, 1'b0, 1'b0, 1'b0, 1'b1, 1'b1, 1'b0};
+                check(exc_count == 7, $sformatf("mips16 exc: seven exceptions (%0d)", exc_count));
+                for (int i = 0; i < 7; i++)
+                    check(dmem[32 + 3*i][6:2] == code[i] && dmem[32 + 3*i][31] == bd[i] && dmem[33 + 3*i] == epc[i],
+                          $sformatf("mips16 exc %0d: ExcCode %0d BD %0d EPC %08h (Cause %08h EPC %08h)",
+                                    i + 1, code[i], bd[i], epc[i], dmem[32 + 3*i], dmem[33 + 3*i]));
+                check(dmem[40] == 32'hA000_0102, $sformatf("mips16 exc: LW AdEL BadVAddr (%08h)", dmem[40]));
+                check(dmem[52] == 32'hBFC0_0802, $sformatf("mips16 exc: MIPS32 fetch AdEL BadVAddr (%08h)", dmem[52]));
+                check(dmem[0] == 32'h42 && dmem[1] == 32'd1 && dmem[2] == 32'd2 && dmem[15] == 32'h1122_3344,
+                      $sformatf("mips16 exc: ERET resumes MIPS16e each time (%08h %08h %08h %08h)", dmem[0], dmem[1], dmem[2], dmem[15]));
+                check(gpr(2) == 32'd1, $sformatf("mips16 exc: the program ran to the end (%0d)", gpr(2)));
+            end
+            52: begin : no_m16
+                check(exc_count == 1 && dmem[32][6:2] == 5'd10 && dmem[33] == 32'hBFC0_0020,
+                      $sformatf("no mips16: JALX is RI (%0d, %08h %08h)", exc_count, dmem[32], dmem[33]));
+                check(!gpr(18)[2] && gpr(2) == 32'd1, $sformatf("no mips16: Config1.CA = 0 (%08h)", gpr(18)));
+            end
+            53: begin : m16_be
+                logic [31:0] want [9];
+                want = '{32'd115, 32'd115, 32'd9, 32'd9, 32'h11, 32'h114, 32'h23, 32'h43, 32'h43};
+                foreach (want[i])
+                    check(dmem[i] == want[i], $sformatf("mips16 be: result %0d = %08h (%08h)", i, want[i], dmem[i]));
+                check(dmem[15] == 32'h1122_3344, $sformatf("mips16 be: no wrong branch (%08h)", dmem[15]));
+                check(exc_count == 0 && gpr(2) == 32'd1 && gpr(29) == 32'hA000_01C0,
+                      $sformatf("mips16 be: JR $31 returns to MIPS32 (%0d %0d %08h)", exc_count, gpr(2), gpr(29)));
+            end
             48: begin
                 check(exc_count == 2 && dmem[32][6:2] == 5'd10 && dmem[33][6:2] == 5'd10,
                                                 $sformatf("no ejtag: SDBBP and DERET are RI (%0d, %08h %08h)", exc_count, dmem[32], dmem[33]));
@@ -1939,7 +2280,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 49;
+    localparam int N = 54;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1993,6 +2334,11 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(46)) u_env_sstep        (done[46], pass[46], fail[46]);
     mips32_1_exception_env #(.TEST(47)) u_env_dint         (done[47], pass[47], fail[47]);
     mips32_1_exception_env #(.TEST(48)) u_env_no_ejtag     (done[48], pass[48], fail[48]);
+    mips32_1_exception_env #(.TEST(49)) u_env_m16_alu      (done[49], pass[49], fail[49]);
+    mips32_1_exception_env #(.TEST(50)) u_env_m16_branch   (done[50], pass[50], fail[50]);
+    mips32_1_exception_env #(.TEST(51)) u_env_m16_exc      (done[51], pass[51], fail[51]);
+    mips32_1_exception_env #(.TEST(52)) u_env_no_m16       (done[52], pass[52], fail[52]);
+    mips32_1_exception_env #(.TEST(53)) u_env_m16_be       (done[53], pass[53], fail[53]);
 
     initial begin
         wait (&done);

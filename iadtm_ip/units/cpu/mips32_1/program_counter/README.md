@@ -70,6 +70,7 @@ flowchart LR
 | `redirect_target`  | Input     | A     | Taken branch or jump target |
 | `jump_target`      | Input     | A     | JR/JALR target (forwarded GPR[rs]) |
 | `stall`            | Input     | 1     | Hold the PC (fetch in flight or downstream stall) |
+| `half_step`        | Input     | 1     | Step by 2, not 4 (MIPS16e mode; `mips32_1` drives it with `MIPS16`, the UVM bench ties it to 0) |
 | `exception_taken`  | Input     | 1     | CP0 redirects the PC this cycle |
 | `exception_vector` | Input     | A     | Exception vector, EPC or ErrorEPC |
 | `branch_target`    | Output    | A     | Target of the RD-stage branch or jump |

@@ -30,6 +30,7 @@ module program_counter
     input  wire [A-1:0] redirect_target,    // [I][A] Taken branch/jump target to load
     input  wire [A-1:0] jump_target,         // [I][A] Register-based jump target (JR/JALR)
     input  wire         stall,              // [I][1] Hold PC (fetch in-flight or downstream stall)
+    input  wire         half_step,          // [I][1] MIPS16e mode: the PC steps by 2 (FEAT-051 step 10)
     input  wire         exception_taken,    // [I][1] CP0 commands a PC redirect this cycle
     input  wire [A-1:0] exception_vector,   // [I][A] Vector target (CP0 exception entry or EPC for ERET)
     //--------------------------------------//-------------------------------------------
@@ -60,7 +61,7 @@ module program_counter
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign incremented_pc    = program_counter + PC_INCREMENT;
+    assign incremented_pc    = program_counter + (half_step ? {{(A-2){1'b0}}, 2'b10} : PC_INCREMENT);
     assign sign_extend_offset = {{(A-16){instruction[15]}}, instruction[15:0]};
     assign pc_offset         = sign_extend_offset << 2;
     // The PC runs ahead of the RD stage, so branch targets are relative to the fetch PC that

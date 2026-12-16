@@ -120,7 +120,8 @@ module coprocessor_0
     parameter int          SHADOW_SETS = 1,      // GPR sets: 1 (none), 2 or 4 (SRSCtl.HSS = SHADOW_SETS - 1)
     parameter bit          EIC_ENABLE  = 1'b0,   // Config3.VEIC: an external interrupt controller drives hw_irq
     parameter bit          BIG_ENDIAN  = 1'b0,   // Config.BE: the core's data lanes are big-endian (FEAT-051 step 8)
-    parameter bit          EJTAG       = 1'b0    // EJTAG debug mode: Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
+    parameter bit          EJTAG       = 1'b0,   // EJTAG debug mode: Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
+    parameter bit          MIPS16      = 1'b0    // Config1.CA: the MIPS16e ASE (FEAT-051 step 10)
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -502,13 +503,13 @@ module coprocessor_0
     //            (Release 2, FEAT-051 step 2), MT=1 (TLB), VI=0.
     //   Config1: M=1 (Config2 follows, FEAT-051 step 4), MMUSize-1 = N-1, the I- and D-cache geometry from ICACHE_CFG and
     //            DCACHE_CFG (the core has no caches itself; the SoC that adds them says
-    //            so), C2=COP2, MD=0, PC=1 (FEAT-026 counters), WR=1, CA=0, EP=EJTAG, FP=FPU.
+    //            so), C2=COP2, MD=0, PC=1 (FEAT-026 counters), WR=1, CA=MIPS16, EP=EJTAG, FP=FPU.
     //-----------------------------------------------------------------------------------
     function automatic logic [D-1:0] config_compose(input logic [2:0] k0);
         return {1'b1, 15'd0, BIG_ENDIAN, 2'd0, 3'd1, 3'd1, 3'd0, 1'b0, k0};
     endfunction
     localparam logic [D-1:0] CONFIG1_VALUE = {1'b1, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
-                                              COP2, 1'b0, 1'b1, 1'b1 /* WR */, 1'b0, EJTAG /* EP */, FPU};
+                                              COP2, 1'b0, 1'b1, 1'b1 /* WR */, MIPS16 /* CA */, EJTAG /* EP */, FPU};
 
     //-----------------------------------------------------------------------------------
     // Performance counters (FEAT-026, MIPS32 PRA PerfCtl/PerfCnt). PerfCtl:
