@@ -21,7 +21,7 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | **Sequential Bursts** | Back-to-back aligned word accesses to consecutive addresses go out as SEQ beats |
 | **Cacheable Attribute** | HPROT[3] = `memory_cacheable` (the DMMU's attribute) |
 | **HSEL Gating** | Bus select only asserted during active transactions (reduces switching) |
-| **Little-Endian** | Standard little-endian byte ordering |
+| **Byte Order** | Little-endian by default; `BIG_ENDIAN = 1` selects big-endian (BE-32) by swizzling the low address bits before the lane logic |
 
 ## Parameters
 
@@ -29,6 +29,8 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 |-----------|---------|-------------|
 | `A` | 32 | Address bus width in bits |
 | `D` | 32 | Data bus width in bits |
+| `WRITE_STROBES` | 0 | 1: SWL/SWR go out as one word beat whose bytes `HWSTRB` names; 0: as AHB-Lite beats |
+| `BIG_ENDIAN` | 0 | 1: big-endian (BE-32) byte lanes ([Big-Endian Option](#big-endian-option)); 0: little-endian |
 
 ## Port Description
 
@@ -283,6 +285,9 @@ graph LR
 
 ## Byte-Lane Steering (Little-Endian)
 
+The tables below use the lane address. With `BIG_ENDIAN = 0` that is the program's address;
+with `BIG_ENDIAN = 1` see [Big-Endian Option](#big-endian-option).
+
 ### Store Byte (SB)
 
 ```
@@ -309,6 +314,24 @@ addr[1:0] = 01 → result = sign/zero_ext(HRDATA[15: 8])
 addr[1:0] = 10 → result = sign/zero_ext(HRDATA[23:16])
 addr[1:0] = 11 → result = sign/zero_ext(HRDATA[31:24])
 ```
+
+## Big-Endian Option
+
+With `BIG_ENDIAN = 1`, block `p_swizzle` makes a lane address `maddr_c` from the
+program's address before the beat plan, strobes and load steering see it:
+
+| Access | Lane address |
+|--------|--------------|
+| LB, LBU, SB, LWL, LWR, SWL, SWR | `addr[1:0] ^ 2'b11` |
+| LH, LHU, SH | `addr[1:0] ^ 2'b10` |
+| Words | `addr[1:0]` |
+
+The byte at address *A* is then in lane 3 − *A*[1:0], which is BE-32 (word-invariant). A
+big-endian LWL/LWR/SWL/SWR at offset *k* merges the lanes of the little-endian instruction at
+offset 3 − *k*, so the merge logic is shared. `HADDR[1:0]` carries the lane address, so
+slaves that decode lanes little-endian from `HADDR`/`HSIZE` (every slave in this repo) need
+no change. The alignment checks and the LL/SC link use the program's address. The core
+README §6.8 has the details and the tests.
 
 ## LL/SC Atomic Operations
 

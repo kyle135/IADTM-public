@@ -12,7 +12,7 @@ Each row below lists what `mips32_1` does today, what the target does, and the p
 - **Keep:** an extension the target lacks, kept behind a parameter.
 - **Defer:** a 4KEc option left out for now (logged in `ISSUES.md` when the work starts).
 
-It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
+It began as a review document; steps 1 to 8 have since been built (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
 
 ---
 
@@ -47,7 +47,7 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 | `SYNCI` | Present | Present | — |
 | `SDBBP`, `DERET` | Reserved Instruction | Present with EJTAG | **Defer** (EJTAG, §2.6) |
 | MIPS16e ASE | None | Present | **Defer** |
-| Endianness | Little only | Pin selected | **Defer** (big-endian is a data_memory lane swap plus fetch; no current user needs it) |
+| Endianness | Little only | Pin selected | **Add** as a parameter. Done (step 8): `BIG_ENDIAN` selects BE-32 in `data_memory` and Config.BE; fetch needs no change, since instruction words are word-invariant |
 
 ### 2.2 CP0 registers
 
@@ -126,7 +126,7 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 
 ### 2.6 Deferred 4KEc options
 
-EJTAG (Debug, DEPC, DESAVE, SDBBP, DERET; `mips32_1x4_debug` already gives JTAG memory access), MIPS16e, PageGrain 1 KB pages, big-endian, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
+EJTAG (Debug, DEPC, DESAVE, SDBBP, DERET; `mips32_1x4_debug` already gives JTAG memory access), MIPS16e, PageGrain 1 KB pages, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
 
 ### 2.7 Coprocessor 2 interface
 
@@ -216,7 +216,7 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 ## 4. Order of Work
 
-Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`.
+Steps 2 to 8 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`.
 
 | Step | Work | Proves it |
 |---|---|---|
@@ -227,6 +227,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2). **HWREna/RDHWR done 2026-12-16: exception 297 (new HWR_USER, HWR_KERNEL, HWR_CU0). LLAddr done 2026-12-16, with ERET clearing the LL link: exception 302 (new LLADDR). Watch done 2026-12-16: one pair, Config1.WR = 1, deferred through Cause.WP; exception 317 (new WATCH), `verilator_interrupt_all` 125. Config3's remaining fields read 0. Step 5 is complete** | Directed tests |
 | 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66. The R3010 subset followed 2026-12-12, single then double precision (§3.6): PS1 `make cpu_trace_fpa` runs every CPU program and `fpa` on an `FPU_ENABLE = 1` bench against `r3010_ref.py`. The R3000 TLB followed 2026-12-12 behind `TLB_ENABLE` (§3.3): PS1 `make cpu_trace_tlb` runs `tlb` against `r3000_tlb_ref.py`. The ZedBoard PS1 build with the debug registers and the trace break was rebuilt 2026-12-16: timing met, every CPU path with at least 0.450 ns of slack (core README §6.7)** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
 | 7 | PS1 on `mips32_1`; delete `cpu/aor3000`. **Done 2026-12-08: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42, ZedBoard bitstream timed; `cpu/aor3000` deleted (in git history up to `04bad81a`). Hardware Verified on the ZedBoard 2026-12-09 (board README rev 1.6: the cube demo with a USB controller, on `mips32_1`); the 2026-12-16 rebuild with the debug registers (rev 1.8) meets timing and has not yet run on the board** | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
+| 8 | Big-endian option (§2.1). **Done 2026-12-16: parameter `BIG_ENDIAN` (default 0). `data_memory` XORs the low address bits (3 for bytes and LWL/LWR/SWL/SWR, 2 for halfwords) before its little-endian lane logic, so `d_HADDR` carries the lane address and the existing slaves work unchanged; Config.BE = `BIG_ENDIAN`. Exception bench 408 (new BE and BE_STROBES, and a check on every test that each data transfer is aligned to its `d_HSIZE`); the default build is unchanged** | `mips32_1_exception_tb` T43/T44 against hand-worked big-endian values |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 

@@ -133,6 +133,10 @@
 //                (bits 31:4), through kseg1 and kseg0; an LL/SC pair succeeds; an ERET
 //                between LL and SC clears the link, so that SC fails and writes nothing;
 //                MTC0 to LLAddr changes nothing.
+//   BE         : a BIG_ENDIAN core (FEAT-051 step 8): every load and store width, LWL/LWR/
+//                SWL/SWR at each offset, an unaligned word read and written with a pair,
+//                and Config.BE, against big-endian (BE-32) results.
+//   BE_STROBES : the same with WRITE_STROBES = 1, the bench writing the lanes HWSTRB names.
 //   WATCH      : WatchLo/WatchHi (FEAT-051 step 5): load, store, masked store, ASID and
 //                fetch matches each take Watch (ExcCode 23) and make no access; with EXL set
 //                a store and a load complete and set Cause.WP and WatchHi's status, writing
@@ -165,6 +169,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     logic [2:0]  d_HSIZE;
     logic [3:0]  d_HPROT;
     logic [31:0] d_HADDR, d_HWDATA;
+    logic [3:0]  d_HWSTRB;
 
     logic [31:0] rom [0:ROM_WORDS-1];
 
@@ -184,8 +189,9 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         ddsz  <= d_HSIZE;
         if (ddph && ddwr)
             for (int l = 0; l < 4; l++)
-                if ((ddsz == 3'd2) || (ddsz == 3'd1 && (l >> 1) == ddadr[1]) ||
-                    (ddsz == 3'd0 && l == ddadr[1:0]))
+                if ((TEST == 44) ? d_HWSTRB[l] :      // BE_STROBES: the lanes HWSTRB names
+                    ((ddsz == 3'd2) || (ddsz == 3'd1 && (l >> 1) == ddadr[1]) ||
+                     (ddsz == 3'd0 && l == ddadr[1:0])))
                     dmem[ddidx][8*l +: 8] <= d_HWDATA[8*l +: 8];
     end
 
@@ -279,6 +285,13 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     // Exceptions taken (ERET is not counted) and data-bus transfers started.
     int exc_count  = 0;
     int dbus_count = 0;
+    // AHB-Lite: a transfer's address is aligned to its size (FEAT-051 step 8 added this
+    // check after a big-endian halfword with HADDR[0] set went unnoticed here)
+    int bus_misalign = 0;
+    always @(posedge clk)
+        if (rst_n && d_HSEL && d_HTRANS[1]
+            && (((d_HSIZE == 3'd1) && d_HADDR[0]) || ((d_HSIZE == 3'd2) && (d_HADDR[1:0] != 2'b00))))
+            bus_misalign <= bus_misalign + 1;
     int dwr_count  = 0;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1] && d_HWRITE) dwr_count <= dwr_count + 1;
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
@@ -288,13 +301,14 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                .SHADOW_SETS(((TEST == 35) || (TEST == 37)) ? 4 : 1), .LINE_PORT(TEST == 35),
                .EIC_ENABLE(TEST == 37),
                .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
-               .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000)) u_dut (
+               .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000),
+               .BIG_ENDIAN(TEST inside {[43:44]}), .WRITE_STROBES(TEST == 44)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
-        .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
+        .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA), .d_HWSTRB(d_HWSTRB),
         .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .nmi(nmi), .soft_reset(soft_reset),
         .eic_ss(eic_set), .eic_local(), .eic_ack(eic_ack),
         .perf_ext(4'h0), .hw_irq((TEST == 37) ? eic_ripl : {5'b0, irq}),
@@ -997,6 +1011,70 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[67] = 32'h1000_ffff; // b 0x10c
                 load_handler(224);
             end
+            43, 44: begin
+                // BIG_ENDIAN (FEAT-051 step 8): a BIG_ENDIAN core (BE_STROBES: with
+                // WRITE_STROBES, the bench taking write lanes from HWSTRB). Every load and
+                // store width, and LWL/LWR/SWL/SWR at each offset, against big-endian
+                // (BE-32) results: the byte at address A of a word is its lane 3 - A[1:0].
+                dmem[1] = 32'h8899_AABB;
+                    rom[0] = 32'h3c04_a000; // lui	a0,0xa000
+                    rom[1] = 32'h3484_0100; // ori	a0,a0,0x100
+                    rom[2] = 32'h9090_0000; // lbu	s0,0(a0)
+                    rom[3] = 32'h9091_0003; // lbu	s1,3(a0)
+                    rom[4] = 32'h8092_0004; // lb	s2,4(a0)
+                    rom[5] = 32'h8493_0006; // lh	s3,6(a0)
+                    rom[6] = 32'h9494_0004; // lhu	s4,4(a0)
+                    rom[7] = 32'h8c95_0004; // lw	s5,4(a0)
+                    rom[8] = 32'h2408_0055; // li	t0,85
+                    rom[9] = 32'ha088_0008; // sb	t0,8(a0)
+                    rom[10] = 32'h2408_6677; // li	t0,26231
+                    rom[11] = 32'ha488_000e; // sh	t0,14(a0)
+                    rom[12] = 32'h8896_0005; // lwl	s6,5(a0)
+                    rom[13] = 32'h9896_0008; // lwr	s6,8(a0)
+                    rom[14] = 32'h3c09_cafe; // lui	t1,0xcafe
+                    rom[15] = 32'h3529_babe; // ori	t1,t1,0xbabe
+                    rom[16] = 32'ha889_0011; // swl	t1,17(a0)
+                    rom[17] = 32'hb889_0014; // swr	t1,20(a0)
+                    rom[18] = 32'h3c0a_0102; // lui	t2,0x102
+                    rom[19] = 32'h354a_0304; // ori	t2,t2,0x304
+                    rom[20] = 32'h0140_5821; // move	t3,t2
+                    rom[21] = 32'h888b_0004; // lwl	t3,4(a0)
+                    rom[22] = 32'hac8b_0040; // sw	t3,64(a0)
+                    rom[23] = 32'h0140_5821; // move	t3,t2
+                    rom[24] = 32'h888b_0005; // lwl	t3,5(a0)
+                    rom[25] = 32'hac8b_0044; // sw	t3,68(a0)
+                    rom[26] = 32'h0140_5821; // move	t3,t2
+                    rom[27] = 32'h888b_0006; // lwl	t3,6(a0)
+                    rom[28] = 32'hac8b_0048; // sw	t3,72(a0)
+                    rom[29] = 32'h0140_5821; // move	t3,t2
+                    rom[30] = 32'h888b_0007; // lwl	t3,7(a0)
+                    rom[31] = 32'hac8b_004c; // sw	t3,76(a0)
+                    rom[32] = 32'h0140_5821; // move	t3,t2
+                    rom[33] = 32'h988b_0004; // lwr	t3,4(a0)
+                    rom[34] = 32'hac8b_0050; // sw	t3,80(a0)
+                    rom[35] = 32'h0140_5821; // move	t3,t2
+                    rom[36] = 32'h988b_0005; // lwr	t3,5(a0)
+                    rom[37] = 32'hac8b_0054; // sw	t3,84(a0)
+                    rom[38] = 32'h0140_5821; // move	t3,t2
+                    rom[39] = 32'h988b_0006; // lwr	t3,6(a0)
+                    rom[40] = 32'hac8b_0058; // sw	t3,88(a0)
+                    rom[41] = 32'h0140_5821; // move	t3,t2
+                    rom[42] = 32'h988b_0007; // lwr	t3,7(a0)
+                    rom[43] = 32'hac8b_005c; // sw	t3,92(a0)
+                    rom[44] = 32'ha889_0020; // swl	t1,32(a0)
+                    rom[45] = 32'ha889_0025; // swl	t1,37(a0)
+                    rom[46] = 32'ha889_002a; // swl	t1,42(a0)
+                    rom[47] = 32'ha889_002f; // swl	t1,47(a0)
+                    rom[48] = 32'hb889_0030; // swr	t1,48(a0)
+                    rom[49] = 32'hb889_0035; // swr	t1,53(a0)
+                    rom[50] = 32'hb889_003a; // swr	t1,58(a0)
+                    rom[51] = 32'hb889_003f; // swr	t1,63(a0)
+                    rom[52] = 32'h4017_8000; // mfc0	s7,c0_config
+                    rom[53] = 32'h2402_0001; // li	v0,1
+                    rom[54] = 32'h1000_ffff; // b	0xd8
+                    rom[55] = 32'h0000_0000; // nop
+                load_handler(224);
+            end
             42: begin
                 // WATCH (FEAT-051 step 5): kernel mode, BEV. Load, store, masked, ASID and
                 // fetch matches, then a load and store with EXL set (deferred: Cause.WP).
@@ -1165,6 +1243,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
         repeat ((TEST >= 8) ? 1200 : 600) @(posedge clk);
+        check(bus_misalign == 0, $sformatf("bus: every data transfer is aligned to its HSIZE (%0d not)", bus_misalign));
         case (TEST)
             0: begin
                 check(gpr(9)  == 32'h0040_0000, $sformatf("fetch miss: EPC = faulting PC (%08h)", gpr(9)));
@@ -1525,6 +1604,31 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(5) == 32'd5 && gpr(4) != 32'h0 && gpr(6) == 32'h77,
                                                 $sformatf("hwr cu0: user RDHWR with CU0 reads CPUNum 5 and CC (%08h %08h %08h)", gpr(5), gpr(4), gpr(6)));
             end
+            43, 44: begin : be_checks
+                automatic string nm = (TEST == 43) ? "be" : "be strobes";
+                logic [31:0] lwl [4], lwr [4], swl [4], swr [4];
+                lwl = '{32'h8899_AABB, 32'h99AA_BB04, 32'hAABB_0304, 32'hBB02_0304};
+                lwr = '{32'h0102_0388, 32'h0102_8899, 32'h0188_99AA, 32'h8899_AABB};
+                swl = '{32'hCAFE_BABE, 32'h11CA_FEBA, 32'h1122_CAFE, 32'h1122_33CA};
+                swr = '{32'hBE22_3344, 32'hBABE_3344, 32'hFEBA_BE44, 32'hCAFE_BABE};
+                check(exc_count == 0 && gpr(2) == 32'd1, $sformatf("%s: no exception, finished (%0d, %0d)", nm, exc_count, gpr(2)));
+                check(gpr(23)[15],              $sformatf("%s: Config.BE = 1 (%08h)", nm, gpr(23)));
+                check(gpr(16) == 32'h11 && gpr(17) == 32'h44,
+                                                $sformatf("%s: LBU of byte 0 and 3 reads the MSB and LSB (%08h %08h)", nm, gpr(16), gpr(17)));
+                check(gpr(18) == 32'hFFFF_FF88 && gpr(19) == 32'hFFFF_AABB && gpr(20) == 32'h8899 && gpr(21) == 32'h8899_AABB,
+                                                $sformatf("%s: LB, LH at 2, LHU at 0, LW (%08h %08h %08h %08h)", nm, gpr(18), gpr(19), gpr(20), gpr(21)));
+                check(dmem[2] == 32'h5522_3344 && dmem[3] == 32'h1122_6677,
+                                                $sformatf("%s: SB at 0, SH at 2 (%08h %08h)", nm, dmem[2], dmem[3]));
+                check(gpr(22) == 32'h99AA_BB55, $sformatf("%s: LWL/LWR pair reads the word at 0x105 (%08h)", nm, gpr(22)));
+                check(dmem[4] == 32'h11CA_FEBA && dmem[5] == 32'hBE22_3344,
+                                                $sformatf("%s: SWL/SWR pair writes the word at 0x111 (%08h %08h)", nm, dmem[4], dmem[5]));
+                for (int k = 0; k < 4; k++) begin
+                    check(dmem[16 + k] == lwl[k], $sformatf("%s: LWL offset %0d: %08h (%08h)", nm, k, lwl[k], dmem[16 + k]));
+                    check(dmem[20 + k] == lwr[k], $sformatf("%s: LWR offset %0d: %08h (%08h)", nm, k, lwr[k], dmem[20 + k]));
+                    check(dmem[8 + k]  == swl[k], $sformatf("%s: SWL offset %0d: %08h (%08h)", nm, k, swl[k], dmem[8 + k]));
+                    check(dmem[12 + k] == swr[k], $sformatf("%s: SWR offset %0d: %08h (%08h)", nm, k, swr[k], dmem[12 + k]));
+                end
+            end
             42: begin : watch_checks
                 logic [31:0] whi [6];
                 logic [31:0] epc [6];
@@ -1604,7 +1708,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 43;
+    localparam int N = 45;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1652,6 +1756,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(40)) u_env_hwr_cu0      (done[40], pass[40], fail[40]);
     mips32_1_exception_env #(.TEST(41)) u_env_lladdr       (done[41], pass[41], fail[41]);
     mips32_1_exception_env #(.TEST(42)) u_env_watch        (done[42], pass[42], fail[42]);
+    mips32_1_exception_env #(.TEST(43)) u_env_be           (done[43], pass[43], fail[43]);
+    mips32_1_exception_env #(.TEST(44)) u_env_be_strobes   (done[44], pass[44], fail[44]);
 
     initial begin
         wait (&done);

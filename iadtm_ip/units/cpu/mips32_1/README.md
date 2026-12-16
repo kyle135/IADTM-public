@@ -69,6 +69,7 @@ the core in line with a MIPS 4KEc and to add an R3000A mode for the PlayStation 
     - [6.5 Coprocessor 2 Port](#65-coprocessor-2-port)
     - [6.6 Cache Maintenance, Line Port and LL/SC](#66-cache-maintenance-line-port-and-llsc)
     - [6.7 R3000A Mode](#67-r3000a-mode)
+    - [6.8 Big-Endian Option](#68-big-endian-option)
   - [7. Instruction Set Coverage](#7-instruction-set-coverage)
     - [7.1 Instruction Families](#71-instruction-families)
     - [7.2 Per-Mnemonic Detail](#72-per-mnemonic-detail)
@@ -125,7 +126,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 |-------|-----------------|--------|
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
 | Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
-| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-12, Verilator 5.052 (rev 7.43) | 213 checks pass |
+| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-16, Verilator 5.052 (rev 7.56) | 408 checks pass |
 | `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-11, Verilator 5.052 (rev 7.38) | 18 and 36 checks pass |
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
@@ -182,7 +183,7 @@ read-write FCSR at address 31) plus the 32 floating-point registers `F0`–`F31`
 
 The core masters two 32-bit AHB-Lite buses (instruction + data), so both the address and data
 widths are 32 bits (parameters `A` = 32, `D` = 32). The architectural memory model is MIPS32
-little-endian (`data_memory`'s byte lanes; software builds `-EL`, and Config.BE reads 0) with kseg0/kseg1 direct mapping handled by the MMU (see
+little-endian by default (`data_memory`'s byte lanes; software builds `-EL`, and Config.BE reads 0), or big-endian with `BIG_ENDIAN = 1` (software builds `-EB`, Config.BE reads 1; [§6.8](#68-big-endian-option)), with kseg0/kseg1 direct mapping handled by the MMU (see
 [§3.5 Memory Management Unit](#35-memory-management-unit)).
 
 ```text
@@ -388,7 +389,7 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
 | {15, 0}   | PRId     | Read-only `PRID` parameter, default `0x00490101` (FEAT-044) |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
-| {16, 0}   | Config   | `0x80000483` at reset: M=1, BE=0, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
+| {16, 0}   | Config   | `0x80000483` at reset (`0x80008483` with `BIG_ENDIAN = 1`): M=1, BE=`BIG_ENDIAN`, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
 | {16, 1}   | Config1  | Read-only: M=1 (Config2 follows, since FEAT-051 step 4), MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=1 (one Watch pair, since FEAT-051 step 5), CA=0, EP=0, FP=`FPU_ENABLE` (FEAT-044) |
 | {16, 2}   | Config2  | Read-only `0x80000000`: M=1 (Config3 follows), no L2 or L3 cache |
 | {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC = `EIC_ENABLE` (`0x00000060` with it), M=0. The fields the 4KEc leaves out read 0: SP (no 1 KB pages), MT, SM, TL, LPA, DSPP, ULRI |
@@ -784,6 +785,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
 | `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
 | `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
+| `BIG_ENDIAN` | `0` | 1: big-endian loads and stores (BE-32) and Config.BE = 1 ([§6.8](#68-big-endian-option)); 0: little-endian |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
 which passes `R2 = !R3000A` to `alu` (and from there `ROTATE` to `alu_shift` and
@@ -1185,6 +1187,53 @@ return to their `S_IDLE` FSM state. The two masters are logically independent an
 internal arbitration between them in standalone `mips32_1`; system integration uses
 `mips32_1x2` instruction/data AHB arbiters plus address decode for shared fabrics.
 
+### 6.8 Big-Endian Option
+
+`BIG_ENDIAN = 1` builds a big-endian core, the 4KEc's other byte order (step 8 of the
+[map](doc/MIPS32_1_4KEC_R3000A_MAP.md)). Config.BE reads 1 and software builds with `-EB`.
+The default, 0, is the little-endian core every board uses, unchanged.
+
+The byte order is BE-32 (word-invariant). A word keeps its bit pattern on the bus, and
+only the place of a byte or halfword inside the word changes. In software terms, the byte at
+address *A* lives in byte lane 3 − *A*[1:0] (bits `8*(3-A[1:0]) +: 8`), and the halfword at *A*
+in lanes 3:2 when *A*[1] = 0. `data_memory` does this with one XOR on the low address bits
+before the lane logic it already has:
+
+| Access | Lane address | Example: LBU at `0x101` |
+| ------ | ------------ | ----------------------- |
+| LB, LBU, SB, LWL, LWR, SWL, SWR | *A*[1:0] XOR 3 | lane 2 (bits 23:16) |
+| LH, LHU, SH | *A*[1:0] XOR 2 | n/a |
+| Word (LW, SW, LL, SC, LWC1/2, SWC1/2) | *A*[1:0] | n/a |
+
+```text
+ word 0x8899AABB at 0x104      bits 31:24   23:16   15:8    7:0
+                               +-------+-------+-------+-------+
+ little-endian: byte at        | 0x107 | 0x106 | 0x105 | 0x104 |
+ big-endian:    byte at        | 0x104 | 0x105 | 0x106 | 0x107 |
+                               +-------+-------+-------+-------+
+ LBU 0x104 reads 0xBB (LE) or 0x88 (BE); LW 0x104 reads 0x8899AABB in both
+```
+
+The unaligned instructions need no logic of their own. A big-endian LWL at byte offset *k*
+merges the same lanes as a little-endian LWL at offset 3 − *k*, and the same is true of LWR, SWL
+and SWR. The XOR 3 turns one into the other. Instruction words are unchanged: the fetch
+unit reads whole words.
+
+**Bus addresses.** `d_HADDR[1:0]` carries the lane address, not the program's address:
+an LBU of `0x101` drives `d_HADDR = 0x102` with `d_HSIZE` = byte. The repo's slaves, caches and
+memories therefore decode lanes as they always have, little-endian from `d_HADDR`/`d_HSIZE`,
+and work unchanged in a big-endian build. A byte-wide device wired to D7:0 then sits at
+offset +3 for software, as on big-endian MIPS boards. A slave written for strict AHB
+BE-32 (the program's address on `d_HADDR`, lanes decoded big-endian) would need its own
+swap. `d_HWSTRB` follows the lane address, so a byte-enable completer needs no change
+either.
+
+`make verilator_exception_check` T43 (BE) and T44 (BE_STROBES, with `WRITE_STROBES = 1`)
+run every load and store width, and LWL/LWR and SWL/SWR at all four offsets, against
+big-endian values worked out by hand. Every test of that bench also checks each data
+transfer for alignment to its `d_HSIZE`. That check catches a halfword sent to an odd lane
+address: the data would still be right, but the bus transfer would not be legal AHB.
+
 ---
 
 ## 7. Instruction Set Coverage
@@ -1525,7 +1574,7 @@ against a predictor.
 | `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (commit order + GPR writeback compare) |
 | `hvl/test/` | **Complete** | UVM tests (`mips32_1_test`, `mips32_1_test_opcode_sweep`) |
 | `hvl/mips32_1_assert_tb.sv` | **Complete** | Directed exception classes with assertions (`questa_assert_smoke`, `vcs_assert_smoke`, `verilator_assert_smoke`) |
-| `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide and FPU tests, 194 checks (`verilator_exception_check`) |
+| `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide, FPU and big-endian tests, 408 checks (`verilator_exception_check`) |
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
@@ -1644,7 +1693,7 @@ The other directed benches:
 
 ```bash
 make verilator_branch_check      # branches and jumps into the line buffer
-make verilator_exception_check   # exceptions, interrupts, divide, FPU (194 checks)
+make verilator_exception_check   # exceptions, interrupts, divide, FPU, big-endian (408 checks)
 make verilator_cop2_check        # CP2 port (16 checks)
 make verilator_assert_smoke      # exception classes with assertions
 make verilator_core_lint         # lint the CPU RTL only
@@ -1789,7 +1838,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 | ID | Item |
 | -- | ---- |
-| `FEAT-051` | Steps 4 and 5 of the 4KEc map (steps 1, 2, 3, 6 and 7 are done) |
+| `FEAT-051` | Hardware runs left in the 4KEc map: the ZedBoard PS1 rev 1.8 build and the ML505 TLB-pair firmware (steps 1 to 8 are built) |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
 The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
@@ -1845,7 +1894,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; steps 4 and 5 follow (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44 (`FEAT-051`).
 
 ---
 
@@ -1856,6 +1905,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.56 | 2026-12-16 | _pending_ | **Big-endian option (step 8 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `BIG_ENDIAN` (default 0, so every existing build is unchanged), passed to `data_memory` and `coprocessor_0`. `data_memory`: new block `p_swizzle` makes the lane address `maddr_c` (address bits 1:0 XOR 3 for LB/LBU/SB and LWL/LWR/SWL/SWR, XOR 2 for LH/LHU/SH, unchanged for words), which the beat plan, strobes and load steering now use, so the byte at address A is in lane 3 − A[1:0] (BE-32, word-invariant) and a big-endian LWL/LWR/SWL/SWR at offset k reuses the little-endian merge for offset 3 − k; `d_HADDR[1:0]` carries the lane address, so the repo's slaves work unchanged; alignment checks and the LL/SC link still use the program's address. `coprocessor_0`: Config.BE (bit 15) = `BIG_ENDIAN` (`0x80008483` at reset with it). New [§6.8](#68-big-endian-option). `mips32_1_exception_tb`: new T43 (BE) and T44 (BE_STROBES, `WRITE_STROBES = 1`), every load and store width and LWL/LWR/SWL/SWR at all four offsets against hand-worked values, plus a check on every test that each data transfer is aligned to its `d_HSIZE` (a halfword XOR of 3 instead of 2 passed the data checks and failed only this one); 408 checks pass (was 317). Mutants: no swizzle fails 42 checks, the halfword XOR of 3 fails 2, Config.BE forced to 0 fails 2. `verilator_core_lint` shows its 6 baseline warnings for both values of `BIG_ENDIAN`; `data_memory` UVM (xsim) passes, `UVM_ERROR` 0; the regression of 34 jobs passes (core, CP0, `mips32_1x1`/`x2`/`x4` and the PS1 `cpu_trace`, `cpu_trace_fpa`, `cpu_trace_tlb`, `system_trace` and `ddr_trace`). |
 | 7.55 | 2026-12-16 | `c67ab95e` | **ZedBoard PS1 timing with the R3000A debug registers (step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); documentation only.** §6.7's known gap is closed: the PS1 board build with the COP0 data compare on the `memory_read` address path meets timing at 33.854 MHz (0.337 ns of setup slack on a GPU path; every CPU path has at least 0.450 ns). |
 | 7.54 | 2026-12-16 | `0718a6ec` | **LLAddr, Watch and Config3 (step 5 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); step 5 is complete.** LLAddr {17, 0}: `r_ll_paddr` takes `memory_phys_address` as an LL completes, and CP0 reads `{4'b0, ll_paddr[31:4]}` from the next-edge value `ll_paddr_n`; `data_memory`'s `ll_invalidate` now also takes `eret_req` ([§6.6](#66-cache-maintenance-line-port-and-llsc)). Watch ([§3.4](#34-coprocessor-interface)): `watch_addr_hit` compares `ex_pc` (WatchLo.I) and `memory_address` (R, W) with WatchLo under WatchHi.Mask and G/ASID (`tlb_asid`); `exc_watch` joins `exception_req` with ExcCode 23 above `exc_debug`, gates `memory_read`/`memory_write`, and leaves BadVAddr and Cause.CE alone; with `cp0_exl_or_erl` a match drives `watch_defer` (Cause.WP) instead, and `exc_wdef` takes the deferred Watch on `ex_async_ok` below the interrupt, NMI and soft reset. Config1.WR = 1; Config3's remaining fields read 0. Tests: exception T41 LLADDR, T42 WATCH (297 → 317); `coprocessor_0_interrupt_tb` 125. Results: exception 317, `verilator_interrupt_all` 125, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke, `verilator_core_lint` with no new warnings, CP0 and core UVM `verilator_all` (`UVM_ERROR` 0); `mips32_1x4` lint, irq 45, irq_ctrl, fpu 23, run 17, debug, boot ROM, coh, icache_core 9, dcache_core, icache_smc, fetch_cpi; `mips32_1x2` decoder 10, irq 18, LL/SC 5; `mips32_1x1` `verilator_all`; PS1 `top_lint`, `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. |
 | 7.53 | 2026-12-16 | `88c2bec8` | **RDHWR and HWREna (step 5 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** RDHWR rt, rd (SPECIAL3 funct 111011, rs = 0, bits 10:6 zero) writes rt through the MFC0 path: rd 0 CPUNum (`CORE_ID`), 1 SYNCI_Step (the smaller line of the caches `ICACHE_CFG`/`DCACHE_CFG` describe, 0 with none), 2 CC (Count, read through CP0 at {9, 0}), 3 CCRes (1: Count advances every clock). rd above 3, or a register whose HWREna bit is clear in user mode without Status.CU0, is Reserved Instruction; the R3000A mode keeps RDHWR reserved. `coprocessor_0` (v2.11): HWREna {7, 0}, bits [3:0] writable, reset 0, same-edge read forward, output `o_hwrena`. The core UVM predictor accepts RDHWR 0-3 (CC as a Count read) and masks HWREna writes. Results: exception 297 (new T38 HWR_USER, T39 HWR_KERNEL, T40 HWR_CU0), `verilator_interrupt_all` 115, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke, `verilator_core_lint` with no new warnings, CP0 and core UVM `verilator_all` (`UVM_ERROR` 0); `mips32_1x4` lint, irq 45, irq_ctrl, fpu 23, run 17, debug, boot ROM, coh, icache_core 9, dcache_core, icache_smc, fetch_cpi; `mips32_1x2` decoder 10, irq 18, LL/SC 5; `mips32_1x1` `verilator_all`; PS1 `top_lint`, `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. | `FEAT-051` |

@@ -204,10 +204,14 @@ module mips32_1
     parameter bit       EIC_ENABLE = 1'b0, // 1: an external interrupt controller drives hw_irq as
                                           //    the encoded RIPL in EIC mode (Config3.VEIC; FEAT-051
                                           //    step 4). Ignored in the R3000A mode
-    parameter bit       WRITE_STROBES = 1'b0 // 1: SWL/SWR go out on d_* as one word beat with
+    parameter bit       WRITE_STROBES = 1'b0,// 1: SWL/SWR go out on d_* as one word beat with
                                           //    d_HWSTRB naming its bytes (the completer has
                                           //    byte enables); 0: as AHB-Lite beats, d_HWSTRB
                                           //    then matching each beat's HSIZE/HADDR
+    parameter bit       BIG_ENDIAN = 1'b0  // 1: big-endian (BE-32, word-invariant) data byte
+                                          //    lanes and Config.BE = 1 (FEAT-051 step 8);
+                                          //    d_HADDR[1:0] is the lane address (byte XOR 3,
+                                          //    halfword XOR 2). Instruction words are unchanged
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -2467,7 +2471,8 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .A                   ( A                   ), // Address width in bits
         .D                   ( D                   ), // Data path width in bits
-        .WRITE_STROBES       ( WRITE_STROBES       )) // SWL/SWR as one strobed beat
+        .WRITE_STROBES       ( WRITE_STROBES       ), // SWL/SWR as one strobed beat
+        .BIG_ENDIAN          ( BIG_ENDIAN          )) // BE-32 byte lanes (FEAT-051 step 8)
     u_data_memory                                     //-----------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -2617,7 +2622,8 @@ module mips32_1
             .FPU                 ( FPU_ENABLE          ), // Config1.FP
             .COP2                ( COP2_ENABLE         ), // Config1.C2
             .SHADOW_SETS         ( SRS_N               ), // SRSCtl.HSS + 1 (FEAT-051 step 4)
-            .EIC_ENABLE          ( EIC_ENABLE          )) // Config3.VEIC (FEAT-051 step 4)
+            .EIC_ENABLE          ( EIC_ENABLE          ), // Config3.VEIC (FEAT-051 step 4)
+            .BIG_ENDIAN          ( BIG_ENDIAN          )) // Config.BE (FEAT-051 step 8)
         u_coprocessor_0                                   //---------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)

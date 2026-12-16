@@ -17,7 +17,13 @@
 //                  7. Proper AHB-Lite 2-phase protocol (address phase -> data phase)
 //                  8. HSEL gated — only asserted during active transactions
 //                  9. Registered pipeline outputs for improved timing
-//                  10. Little-endian byte ordering
+//                  10. Little-endian byte ordering, or big-endian with BIG_ENDIAN (FEAT-051
+//                      step 8): word-invariant (BE-32). A word keeps its bit pattern; the byte
+//                      at address A of a word is on lane 3 - A[1:0]. The lane offset is the
+//                      address XOR 3 for a byte access and LWL/LWR/SWL/SWR, XOR 2 for a
+//                      halfword (a big-endian LWL at offset k is the little-endian LWL at
+//                      3 - k), and HADDR[1:0] carries that lane offset, so slaves that take
+//                      their lanes from HADDR and HSIZE little-endian work unchanged.
 //
 // Dependencies:    mips32_1_hdl_pkg
 //---------------------------------------------------------------------------------------
@@ -29,8 +35,9 @@ module data_memory
     //-------------------------------------//--------------------------------------------
     parameter int       A = 32,            // Bit-Width of Address bus
     parameter int       D = 32,            // Bit-Width of Data busses
-    parameter bit       WRITE_STROBES = 1'b0 // 1: SWL/SWR go out as one word beat whose
+    parameter bit       WRITE_STROBES = 1'b0,// 1: SWL/SWR go out as one word beat whose
                                            // lanes HWSTRB names (a bus with byte enables)
+    parameter bit       BIG_ENDIAN = 1'b0  // 1: big-endian (BE-32) byte lanes (FEAT-051 step 8)
 )  (//-------------------------------------//--------------------------------------------
     // Global Signals                      // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -200,10 +207,25 @@ module data_memory
     //          2: half @0, byte @2            2: half @2
     //          3: word @0                     3: byte @3
     //-----------------------------------------------------------------------------------
+    // Lane address (FEAT-051 step 8): the address with its low bits swizzled for a
+    // big-endian sub-word or unaligned access; the address itself when little-endian.
+    logic [1:0]   swz_c;
+    logic [A-1:0] maddr_c;
+    always_comb begin : p_swizzle
+        swz_c = 2'b00;
+        if (BIG_ENDIAN)
+            case (memory_op_code)
+                LB_OP, LBU_OP, SB_OP, LWL_OP, LWR_OP, SWL_OP, SWR_OP: swz_c = 2'b11;
+                LH_OP, LHU_OP, SH_OP:                                  swz_c = 2'b10;
+                default: ;
+            endcase
+        maddr_c = {memory_address[A-1:2], memory_address[1:0] ^ swz_c};
+    end : p_swizzle
+
     always_comb begin : p_beat_plan
         logic [A-1:0] base;
-        base     = {memory_address[A-1:2], 2'b00};
-        haddr1_c = memory_address;
+        base     = {maddr_c[A-1:2], 2'b00};
+        haddr1_c = maddr_c;
         hsize1_c = hsize_c;
         need2_c  = 1'b0;
         haddr2_c = base;
@@ -211,7 +233,7 @@ module data_memory
         case (memory_op_code)
             SWL_OP: begin
                 haddr1_c = base;
-                case (memory_address[1:0])
+                case (maddr_c[1:0])
                     2'b00: hsize1_c = 3'b000;
                     2'b01: hsize1_c = 3'b001;
                     2'b10: begin
@@ -224,7 +246,7 @@ module data_memory
                 endcase
             end
             SWR_OP: begin
-                case (memory_address[1:0])
+                case (maddr_c[1:0])
                     2'b00: begin haddr1_c = base;     hsize1_c = 3'b010; end
                     2'b01: begin
                         haddr1_c = base | 1;
@@ -262,9 +284,9 @@ module data_memory
     always_comb begin : p_strobes
         wstrb1_c = beat_lanes(haddr1_c[1:0], hsize1_c);
         if (WRITE_STROBES && memory_op_code == SWL_OP)
-            wstrb1_c = 4'b1111 >> (2'd3 - memory_address[1:0]);   // bytes 0..offset
+            wstrb1_c = 4'b1111 >> (2'd3 - maddr_c[1:0]);   // bytes 0..offset
         if (WRITE_STROBES && memory_op_code == SWR_OP)
-            wstrb1_c = 4'b1111 << memory_address[1:0];            // bytes offset..3
+            wstrb1_c = 4'b1111 << maddr_c[1:0];            // bytes offset..3
     end : p_strobes
 
     assign done_c           = (state_r == S_DATA) && HREADY && (!need2_r || beat2_r);
@@ -292,7 +314,7 @@ module data_memory
 
         case (memory_op_code)
             SB_OP: begin
-                case (memory_address[1:0])
+                case (maddr_c[1:0])
                     2'b00: wdata_steered_c = {24'b0, memory_write_data[7:0]};
                     2'b01: wdata_steered_c = {16'b0, memory_write_data[7:0], 8'b0};
                     2'b10: wdata_steered_c = { 8'b0, memory_write_data[7:0], 16'b0};
@@ -300,14 +322,14 @@ module data_memory
                 endcase
             end
             SH_OP: begin
-                case (memory_address[1])
+                case (maddr_c[1])
                     1'b0: wdata_steered_c = {16'b0, memory_write_data[15:0]};
                     1'b1: wdata_steered_c = {       memory_write_data[15:0], 16'b0};
                 endcase
             end
             SWL_OP: begin
                 // Store upper register bytes to addressed byte and below
-                case (memory_address[1:0])
+                case (maddr_c[1:0])
                     2'b00: wdata_steered_c = {24'b0, memory_write_data[31:24]};
                     2'b01: wdata_steered_c = {16'b0, memory_write_data[31:16]};
                     2'b10: wdata_steered_c = { 8'b0, memory_write_data[31: 8]};
@@ -316,7 +338,7 @@ module data_memory
             end
             SWR_OP: begin
                 // Store lower register bytes from addressed byte and above
-                case (memory_address[1:0])
+                case (maddr_c[1:0])
                     2'b00: wdata_steered_c =         memory_write_data[31: 0];
                     2'b01: wdata_steered_c = {       memory_write_data[23:0],  8'b0};
                     2'b10: wdata_steered_c = {       memory_write_data[15:0], 16'b0};
@@ -395,7 +417,7 @@ module data_memory
         else if (state_r == S_IDLE && state_next == S_DATA) begin
             wstrb_r       <= wstrb1_c;
             op_r          <= memory_op_code;
-            byte_offset_r <= memory_address[1:0];
+            byte_offset_r <= maddr_c[1:0];
             addr_r        <= memory_address;
             wdata_r       <= wdata_steered_c;
             reg_data_r    <= memory_reg_data;
