@@ -6,7 +6,28 @@
 ## Clock: 100 MHz GCLK. The MMCM's 53.69 MHz master clock and 26.85 MHz codec clock are
 ## derived by Vivado; they come from one MMCM, so the samples crossing between them are
 ## timed as related clocks.
+set_property -dict { PACKAGE_PIN Y9   IOSTANDARD LVCMOS33 } [get_ports { i_clk_100 }]
 create_clock -period 10.000 -name gclk [get_ports { i_clk_100 }]
+
+## The 68000 (mot_68000) changes state only on w_ce_68k, two enables every 7 master clocks
+## and never fewer than 3 clocks apart, so paths from its registers to its registers get 3
+## clocks (hold 2). The enable itself and the paths into the core from outside it stay
+## single-cycle. See the mot_68000 README, "Clock Enable" (+28.96 ns out of context).
+set_multicycle_path -setup 3 \
+    -from [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_mot_68000/* && IS_SEQUENTIAL }] \
+    -to   [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_mot_68000/* && IS_SEQUENTIAL }]
+set_multicycle_path -hold 2 \
+    -from [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_mot_68000/* && IS_SEQUENTIAL }] \
+    -to   [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_mot_68000/* && IS_SEQUENTIAL }]
+
+## The Z80 (zil_z80) changes state only on o_ce_z80, one enable every 15 master clocks
+## (its README, i_ce), so paths from its registers to its registers get 2 clocks (hold 1).
+set_multicycle_path -setup 2 \
+    -from [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_z80/* && IS_SEQUENTIAL }] \
+    -to   [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_z80/* && IS_SEQUENTIAL }]
+set_multicycle_path -hold 1 \
+    -from [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_z80/* && IS_SEQUENTIAL }] \
+    -to   [get_cells -hierarchical -filter { NAME =~ u_core/u_md/u_z80/* && IS_SEQUENTIAL }]
 
 ## The PS's FCLK_RESET0_N is synchronised (two flops) on the master clock
 set_false_path -to [get_cells -hierarchical -filter { NAME =~ *u_core/r_ps_s_reg[0]* }]

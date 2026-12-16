@@ -114,9 +114,9 @@ module sms_psg
     // reloaded into the counter.  Thus, higher 10-bit numbers produce 
     // lower frequencies.
     //
-    // The down-counter is clocked directly by i_clk (no /16 prescaler like a
-    // real SN76489): value N gives a half-period of (N+1) clocks, so
-    // f = i_clk / (2*(N+1)). r_freq == 0 holds the output (no toggle).
+    // As in the SN76489, the down-counter steps once every 16 clocks (w_tick) and value
+    // N gives a half-period of N steps, so f = i_clk / (32 * N): N = 254 is 440 Hz at
+    // 3.58 MHz. r_freq == 0 holds the output (no toggle).
     //
     // To load a new frequency value into one of the tone generators, 
     // you write a pair of bytes to I/O locations $7F according to the 
@@ -135,6 +135,14 @@ module sms_psg
 
     // 10-bit data is (msb) d9 d8 d7 d6 d5 d4 d3 d2 d1 d0 (lsb)
 
+    // The SN76489's /16 prescaler: the tone and noise counters step on w_tick
+    logic [3:0] r_pre;
+    wire        w_tick = (r_pre == 4'hF);
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : PRESCALER
+        if (!i_rst_n) r_pre <= 4'h0;
+        else          r_pre <= r_pre + 4'h1;
+    end : PRESCALER
+
     integer tone_idx;
     // The reset test is the outer if, around the loop, so synthesis sees the usual
     // asynchronous-reset flip-flop pattern
@@ -145,10 +153,10 @@ module sms_psg
                 r_out[tone_idx] <= 1'b0;
             end
         end
-        else begin
+        else if (w_tick) begin
             for (tone_idx = 0; tone_idx < 3; tone_idx = tone_idx + 1) begin
                 if (r_cnt[tone_idx] == 10'd0) begin         // Counter has reached zero, reload and toggle output if frequency is non-zero
-                    r_cnt[tone_idx] <= r_freq[tone_idx];    // Reload the counter with the current frequency value
+                    r_cnt[tone_idx] <= r_freq[tone_idx] - 10'(r_freq[tone_idx] != 10'd0); // N steps a half period
                     if (r_freq[tone_idx] != 10'd0)          // Toggle the output only if the frequency is non-zero
                         r_out[tone_idx] <= ~r_out[tone_idx];// Toggle the output to generate the square wave for the tone channel
                 end
@@ -179,7 +187,7 @@ module sms_psg
             r_noise_lfsr <= 16'h8000;
             r_noise_out  <= 1'b0;
         end
-        else begin
+        else if (w_tick) begin
             if (r_noise_cnt == 7'd0) begin
                 // The frequency of the noise is selected by two bits NF1:NF0 
                 // according to the following table:
@@ -192,16 +200,16 @@ module sms_psg
                     //  0   1    Clock/4
                     //  1   0    Clock/8  [Lower pitch, "more coarse"]
                     //  1   1    Tone Generator #3
-                    // This shell divides i_clk directly: reload N -> period N+1
-                    // clocks (÷16/÷32/÷64). The datasheet's Clock/2,/4,/8 are
-                    // relative to the chip's internal shift clock, not i_clk.
-                    2'b00:   r_noise_cnt <= 7'd15;    // rate 0: ÷16
-                    2'b01:   r_noise_cnt <= 7'd31;    // rate 1: ÷32
-                    2'b10:   r_noise_cnt <= 7'd63;    // rate 2: ÷64
+                    // As in the SN76489, the noise counter (N = 16, 32 or 64 steps of
+                    // w_tick) toggles a flip-flop and the LFSR shifts on its rising edge,
+                    // so it shifts every 2N steps: i_clk / 512, / 1024, / 2048.
+                    2'b00:   r_noise_cnt <= 7'd31;    // rate 0: N = 16
+                    2'b01:   r_noise_cnt <= 7'd63;    // rate 1: N = 32
+                    2'b10:   r_noise_cnt <= 7'd127;   // rate 2: N = 64
                     // When NF1:NF0 is 11, Tone Generator #3 supplies the noise clock 
                     // source.  This allows the noise to be "swept" in frequency. This
                     // effect might be used for a jet engine runup, for example.                    
-                    default: r_noise_cnt <= 7'd31;    // rate 3 (NF=11): chip clocks noise from Tone Gen #3; approximated here as fixed ÷32
+                    default: r_noise_cnt <= 7'd63;    // rate 3 (NF=11): chip clocks noise from Tone Gen #3; approximated here as rate 1
                 endcase
                 // 16-bit LFSR: shifts right (feedback -> bit 15), output = bit 0.
                 // White noise feeds back bit0 ^ bit3 (the SMS taps); periodic

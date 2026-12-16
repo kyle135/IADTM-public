@@ -16,8 +16,8 @@ its checks.
 | --- | --- |
 | **Maturity** | Simulation Verified; the ZedBoard image (the sign-off board) is written and simulated, not yet built or run |
 | **Works** | Phases P0-P4 pass in simulation: memory and I/O decode, Sega mapper (512 KB), VDP registers, background, sprites, scrolling, line and frame interrupts, PSG |
-| **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, correct PSG pitch, cartridge RAM, pad 2 |
-| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Simulation Verified; QMTECH EP4CGX150 planned (`HW-035`) |
+| **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, cartridge RAM, pad 2 |
+| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Hardware Verified (2026-12-16, `Alex Kidd in Miracle World`); QMTECH EP4CGX150 planned (`HW-035`) |
 | **Open issues** | `HW-035` (board builds), `FEAT-041` |
 
 ## Quick Start
@@ -52,7 +52,7 @@ Unit benches run from this directory with `make verilator_all`.
 | `sms_cpu_map` | Z80 memory and I/O decode, Sega mapper, read mux |
 | `sms_wram` | 8 KB work RAM |
 | `sms_vdp_regs` | VDP ports `$BE`/`$BF`: command protocol, registers, status, frame interrupt |
-| `sms_vdp_render` | VRAM, CRAM, background and sprite rendering, line interrupt, VGA output |
+| `sms_vdp_render` | VRAM, CRAM, background and sprite rendering, line interrupt, VGA output. Each 16-clock window (one SMS tile on the doubled screen) fetches the name entry and then, a clock later, the four planes of the tile two tiles ahead, into a two-entry buffer tagged by column; each pixel takes its bit from the buffer holding its scrolled column, so fine scroll needs no extra fetch. Sprite slots 0-1 are read at h_count 24-31, before the first background window at 32. The sprite table's shadow copy matches on the address's top bits (the table at `$3F00` ends at `$4000`) |
 | `sms_vram`, `sms_ram_dp` | Dual-port VRAM (16 KB) and CRAM |
 | `sms_vdp_render_ise` | 1-bit stub renderer for the Basys 2's ISE flow |
 | `sms_psg` | SN76489: three tones, noise, attenuation, PWM output |
@@ -89,7 +89,7 @@ by `CPU_DIV` (7 for a 25 MHz pixel clock: 3.571 MHz). The 256 x 192 picture is d
 | Board | Directory | State |
 | --- | --- | --- |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` | Simulation flow only; board build planned (`HW-035`) |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/sms` | Image written; `make sim` passes; not yet built or run (`HW-035`) |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/sms` | Hardware Verified 2026-12-16: `Alex Kidd in Miracle World` from the SD card, with picture, sprites, sound, the USB controller and the volume |
 
 ## Gates
 

@@ -12,7 +12,7 @@ line-out jacks, and the buttons, switches and USB controllers act as the pads.
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-14): `make sim` runs the whole top in Verilator with the default ROM (the ball on a black screen, the PSG tone reaching the codec's sample, 640 x 480 timing); `make sim_check` also loads a different ROM from a modelled SD card and finds it in the block RAM byte for byte, the console running it. Not yet built with Vivado or run on the board (`HW-035`) |
+| Status | **Simulation Verified** (2026-12-14): `make sim` runs the whole top in Verilator with the default ROM (the ball on a black screen, the PSG tone reaching the codec's sample, 640 x 480 timing); `make sim_check` also loads a different ROM from a modelled SD card and finds it in the block RAM byte for byte, the console running it. **Hardware Verified** (2026-12-16): `Alex Kidd in Miracle World` loaded from the SD card (LD5), its title, attract mode and play with a correct picture (background and sprites), its music, the USB controller and the SW5 volume, as reported by the user. Setup slack 12.436 ns. The first board build showed the game torn into stripes and without sprites: three renderer bugs, fixed in the core (see its README) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/sms_zedboard_top.sv`](hdl/sms_zedboard_top.sv) |
@@ -81,8 +81,8 @@ sudo dd if=build/sd/sms_sd.img of=/dev/sdX bs=1M conv=fsync      # check sdX fir
 | LD3 | The codec never answered (three attempts); should stay off |
 | LD7 | MMCM locked |
 
-The codec's MCLK is the 25 MHz clock (512 x fs, no codec PLL), so fs = 48.83 kHz. The core's PSG pitch is not yet
-exact (see the core's README), so tones are off key.
+The codec's MCLK is the 25 MHz clock (512 x fs, no codec PLL), so fs = 48.83 kHz. The core's PSG divides by 32N like the
+SN76489, so a tone is 3.571 MHz / (32N): 0.2% below an NTSC console's.
 
 ## Board test
 

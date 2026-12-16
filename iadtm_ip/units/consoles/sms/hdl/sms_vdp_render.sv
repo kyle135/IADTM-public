@@ -191,13 +191,27 @@ module sms_vdp_render
     logic [ 4:0] r_cram_rd_addr;             // Registered CRAM read address
     logic [ 7:0] r_nt_lo;                    // Name-table low byte latch
     logic [ 8:0] r_bg_tile_num;              // Current BG tile number including high bit
-    logic [ 2:0] r_bg_px;                    // X bit index within current BG tile
     logic [ 2:0] r_bg_py;                    // Y row index within current BG tile
     logic        r_bg_pal;                   // BG palette bank select bit
     logic [ 7:0] r_bg_pat0;                  // BG pattern plane-0 byte
     logic [ 7:0] r_bg_pat1;                  // BG pattern plane-1 byte
     logic [ 7:0] r_bg_pat2;                  // BG pattern plane-2 byte
     logic [ 7:0] r_bg_pat3;                  // BG pattern plane-3 byte
+    logic        r_bg_hf;                    // Fetched tile's H-flip bit
+    logic [ 4:0] r_bg_col;                   // Fetched tile's name-table column
+    // Two fetched tiles waiting to be shown (buffer 0 the older): each window shows at
+    // most two tile columns, chosen by tag against the live scrolled column
+    logic [31:0] r_bgb_pat [0:1];            // {plane3, plane2, plane1, plane0}
+    logic        r_bgb_hf  [0:1];            // H-flip
+    logic        r_bgb_pal [0:1];            // Palette bank
+    logic [ 4:0] r_bgb_col [0:1];            // Name-table column (tag)
+    logic        c_bgb_sel;                  // Buffer holding the current pixel's column
+    logic [ 2:0] c_bg_bit;                   // Bit index within the plane bytes
+    logic        c_bg_fetch_win;             // BG fetch windows (two before the image)
+    logic [ 7:0] c_fx;                       // Scrolled X of the tile fetched this window
+    logic        c_fvsi;                     // VSI for the fetched column
+    logic [ 8:0] c_fraw_y;                   // Fetch row before the 224-line wrap
+    logic [ 7:0] c_fscr_y;                   // Fetch row, wrapped
     logic [ 7:0] r_spr_pat0 [0:7];           // Cached sprite plane-0 bytes for 8 slots
     logic [ 7:0] r_spr_pat1 [0:7];           // Cached sprite plane-1 bytes for 8 slots
     logic [ 7:0] r_spr_pat2 [0:7];           // Cached sprite plane-2 bytes for 8 slots
@@ -401,9 +415,9 @@ module sms_vdp_render
     // SMS image window that starts at SMS_XOFF=64, so all 8 slots x 4 planes are read
     // ahead of time: slots 2..7 during h_count 0..23, slots 0..1 during 32..39.
     assign c_preload_sprite_23 = c_in_sms_v && i_active_video && (i_h_count < 11'd24);
-    assign c_preload_sprite_01 = c_in_sms_v && i_active_video && (i_h_count >= 11'd32) && (i_h_count < 11'd40);
+    assign c_preload_sprite_01 = c_in_sms_v && i_active_video && (i_h_count >= 11'd24) && (i_h_count < 11'd32);
     assign c_preload_sprite_line = c_preload_sprite_23 || c_preload_sprite_01;
-    assign c_preload_sprite_01_off = 5'(i_h_count[4:0] - 6'd32);
+    assign c_preload_sprite_01_off = 5'(i_h_count[4:0] - 5'd24);
     assign c_vram_fetch_sel_req = c_preload_sprite_23 ? (6'd40 + i_h_count[4:0]) :
                                       c_preload_sprite_01 ? (6'd32 + c_preload_sprite_01_off) :
                                       {2'b00, i_h_count[3:0]};
@@ -416,17 +430,19 @@ module sms_vdp_render
     assign c_vram_cpu_addr = i_vram_wr ? i_vram_addr : i_vram_cpu_rd_addr;
 
     // VRAM render-address scheduler (drives Port-B read address):
-    //   - Normal BG path (c_preload_sprite_line=0) uses a 6-step micro-sequence
+    //   - Normal BG path (c_preload_sprite_line=0) uses a 7-step micro-sequence
     //     selected by c_vram_fetch_sel_req[3:0]:
     //       0: name table low byte      (tile number[7:0])
     //       1: name table high/attrs    (tile[8], H/V flip, palette)
-    //       2: pattern plane 0 byte
-    //       3: pattern plane 1 byte
-    //       4: pattern plane 2 byte
-    //       5: pattern plane 3 byte
+    //       2: idle (the attrs land this clock; the plane addresses need them)
+    //       3: pattern plane 0 byte
+    //       4: pattern plane 1 byte
+    //       5: pattern plane 2 byte
+    //       6: pattern plane 3 byte
     //     Other selector values fall back to plane-3 address.
     //     A BG tile spans 16 VGA pixels (8 SMS px x 2x scale), so h_count[3:0] indexes
-    //     this 6-of-16 sequence; selectors 6..15 idle on the plane-3 address.
+    //     this 7-of-16 sequence; selectors 7..15 idle on the plane-3 address. The tile
+    //     fetched is two tiles ahead of the one shown (see c_fx).
     //
     //   - Sprite preload windows repurpose early left-border cycles to read sprite
     //     pattern planes ahead of the SMS active region:
@@ -446,10 +462,10 @@ module sms_vdp_render
                                                  i_reg1[1], i_reg6[2]) :
                                 (c_vram_fetch_sel_req[3:0] == 4'h0) ? c_name_addr :
                                 (c_vram_fetch_sel_req[3:0] == 4'h1) ? (c_name_addr + 14'd1) :
-                                (c_vram_fetch_sel_req[3:0] == 4'h2) ? c_pat0_addr :
-                                (c_vram_fetch_sel_req[3:0] == 4'h3) ? c_pat1_addr :
-                                (c_vram_fetch_sel_req[3:0] == 4'h4) ? c_pat2_addr :
-                                (c_vram_fetch_sel_req[3:0] == 4'h5) ? c_pat3_addr :
+                                (c_vram_fetch_sel_req[3:0] == 4'h3) ? c_pat0_addr :
+                                (c_vram_fetch_sel_req[3:0] == 4'h4) ? c_pat1_addr :
+                                (c_vram_fetch_sel_req[3:0] == 4'h5) ? c_pat2_addr :
+                                (c_vram_fetch_sel_req[3:0] == 4'h6) ? c_pat3_addr :
                                 c_pat3_addr;
 
     assign o_vram_cpu_rdata = w_vram_cpu_rdata_i;
@@ -630,10 +646,20 @@ module sms_vdp_render
     // 16 KByte Video RAM.
 
     // BG tile renderer (scrolled coordinates)
-    assign c_tile_col  = c_scr_x[7:3];
-    assign c_tile_row  = c_scr_y[7:3];
+    // The background is fetched two 16-clock windows (two tiles) ahead of the pixel being
+    // shown: window k (h_count[3:0] = 0..5) fetches the tile at screen X 8k+16, so with any
+    // fine scroll both columns a window shows were fetched in full before it starts. The
+    // windows run from h_count SMS_XOFF-32, where c_sms_x wraps to 240 and 248.
+    assign c_bg_fetch_win = c_in_sms_v && i_active_video && (i_h_count >= 11'(SMS_XOFF - 32))
+                            && (i_h_count < 11'(SMS_XOFF + SMS_XW));
+    assign c_fx        = {c_sms_x[7:3], 3'b0} + 8'd16 + (c_hsi_active ? 8'h00 : r_hscroll_latched);
+    assign c_fvsi      = i_reg0[7] && (8'({c_sms_x[7:3], 3'b0} + 8'd16) >= 8'd192);
+    assign c_fraw_y    = {1'b0, c_sms_y} + {1'b0, (c_fvsi ? 8'h00 : r_vscroll_latched)};
+    assign c_fscr_y    = (c_fraw_y >= 9'd224) ? c_fraw_y[7:0] - 8'd224 : c_fraw_y[7:0];
+    assign c_tile_col  = c_fx[7:3];
+    assign c_tile_row  = c_fscr_y[7:3];
     assign c_bit_x     = c_scr_x[2:0];
-    assign c_bit_y     = c_scr_y[2:0];
+    assign c_bit_y     = c_fscr_y[2:0];
     // Name-table address: base = reg2[3:1]*2048 (2 KB boundary; reg2=$FF -> $3800)
     // + tile_row*64 (row = 32 tiles * 2 bytes) + tile_col*2 (2 bytes per name entry).
     assign c_name_base = {i_reg2[3:1], 11'b0};
@@ -780,12 +806,16 @@ module sms_vdp_render
     // Sega Mk3 Hardware Reference Manual (Rev1) Page 14
 
     // Four-stage BG pattern fetch: use planes 0/1/2/3 for full 4-bit BG index.
-    assign c_bg_patbit  = r_bg_pat0[3'd7 - r_bg_px];
-    assign c_bg_patbit1 = r_bg_pat1[3'd7 - r_bg_px];
-    assign c_bg_patbit2 = r_bg_pat2[3'd7 - r_bg_px];
-    assign c_bg_patbit3 = r_bg_pat3[3'd7 - r_bg_px];
+    // The shown pixel's buffer is the one tagged with its scrolled column; its bit is
+    // 7 - x within the tile (bit 7 is the leftmost pixel), or x when the tile is H-flipped.
+    assign c_bgb_sel    = (r_bgb_col[0] != c_scr_x[7:3]);
+    assign c_bg_bit     = r_bgb_hf[c_bgb_sel] ? c_bit_x : (3'd7 - c_bit_x);
+    assign c_bg_patbit  = r_bgb_pat[c_bgb_sel][{2'd0, c_bg_bit}];
+    assign c_bg_patbit1 = r_bgb_pat[c_bgb_sel][{2'd1, c_bg_bit}];
+    assign c_bg_patbit2 = r_bgb_pat[c_bgb_sel][{2'd2, c_bg_bit}];
+    assign c_bg_patbit3 = r_bgb_pat[c_bgb_sel][{2'd3, c_bg_bit}];
     assign c_bg_cidx    = {c_bg_patbit3, c_bg_patbit2, c_bg_patbit1, c_bg_patbit};
-    assign c_bg_cram    = {r_bg_pal, c_bg_cidx};
+    assign c_bg_cram    = {r_bgb_pal[c_bgb_sel], c_bg_cidx};
 
     // SPRITES
 
@@ -1430,7 +1460,7 @@ module sms_vdp_render
     assign o_sprite_ovr = r_sprite_ovr;
     assign o_sprite_col = r_sprite_col;
 
-    assign c_sat_base    = {i_reg5[6:0], 7'b0};
+    assign c_sat_base    = {i_reg5[6:1], 8'b0};    // R5 bits 6-1 are A13-A8 (R5 = $FF: $3F00)
     assign c_sat_xn_base = c_sat_base + 14'd128;
 
     //-----------------------------------------------------------------------------------
@@ -1445,10 +1475,10 @@ module sms_vdp_render
     //   --------  ---------------------------------------------
     //   0x0       name-table low byte   -> r_nt_lo
     //   0x1       name attrs/high       -> tile[8], flip bits, palette
-    //   0x2       BG plane 0            -> r_bg_pat0
-    //   0x3       BG plane 1            -> r_bg_pat1
-    //   0x4       BG plane 2            -> r_bg_pat2
-    //   0x5       BG plane 3            -> r_bg_pat3
+    //   0x3       BG plane 0            -> r_bg_pat0
+    //   0x4       BG plane 1            -> r_bg_pat1
+    //   0x5       BG plane 2            -> r_bg_pat2
+    //   0x6       BG plane 3            -> r_bg_pat3
     //   0x20..    sprite preload plane bytes for cached sprite slots
     //
     // Timing relationship:
@@ -1463,7 +1493,11 @@ module sms_vdp_render
             r_vram_fetch_sel <= 6'h00;
             r_nt_lo <= 8'h00;
             r_bg_tile_num <= 9'h000;
-            r_bg_px <= 3'b000;
+            r_bg_hf <= 1'b0;
+            r_bg_col <= 5'd0;
+            for (int b = 0; b < 2; b++) begin
+                r_bgb_pat[b] <= 32'h0; r_bgb_hf[b] <= 1'b0; r_bgb_pal[b] <= 1'b0; r_bgb_col[b] <= 5'd0;
+            end
             r_bg_py <= 3'b000;
             r_bg_pal <= 1'b0;
             r_bg_pat0 <= 8'h00;
@@ -1502,7 +1536,7 @@ module sms_vdp_render
             r_spr_pat3[5] <= 8'h00;
             r_spr_pat3[6] <= 8'h00;
             r_spr_pat3[7] <= 8'h00;
-        end else if (c_in_sms || c_preload_sprite_line) begin
+        end else if (c_bg_fetch_win || c_preload_sprite_line) begin
             if ((r_vram_fetch_sel >= 6'd32) && (r_vram_fetch_sel <= 6'd63)) begin
                 case (r_vram_fetch_sel[1:0])
                     2'd0: r_spr_pat0[r_vram_fetch_sel[4:2]] <= w_vram_render_rdata;
@@ -1515,17 +1549,27 @@ module sms_vdp_render
                     6'd0: r_nt_lo <= w_vram_render_rdata;
                     6'd1: begin
                         r_bg_tile_num <= {w_vram_render_rdata[0], r_nt_lo};
-                        r_bg_px <= w_vram_render_rdata[1] ? (3'd7 - c_bit_x) : c_bit_x;
+                        r_bg_hf <= w_vram_render_rdata[1];
+                        r_bg_col <= c_tile_col;
                         r_bg_py <= w_vram_render_rdata[2] ? (3'd7 - c_bit_y) : c_bit_y;
                         r_bg_pal <= w_vram_render_rdata[3];
                     end
-                    6'd2: r_bg_pat0 <= w_vram_render_rdata;
-                    6'd3: r_bg_pat1 <= w_vram_render_rdata;
-                    6'd4: r_bg_pat2 <= w_vram_render_rdata;
-                    6'd5: r_bg_pat3 <= w_vram_render_rdata;
+                    6'd3: r_bg_pat0 <= w_vram_render_rdata;
+                    6'd4: r_bg_pat1 <= w_vram_render_rdata;
+                    6'd5: r_bg_pat2 <= w_vram_render_rdata;
+                    6'd6: r_bg_pat3 <= w_vram_render_rdata;
                     default: begin
                     end
                 endcase
+            end
+
+            // Each window start retires the oldest tile and takes the one fetched in the
+            // window before (plane 3 lands at h_count[3:0] = 7, well before)
+            if (c_bg_fetch_win && (i_h_count[3:0] == 4'h0) && (i_h_count >= 11'(SMS_XOFF - 16))) begin
+                r_bgb_pat[0] <= r_bgb_pat[1]; r_bgb_hf[0] <= r_bgb_hf[1];
+                r_bgb_pal[0] <= r_bgb_pal[1]; r_bgb_col[0] <= r_bgb_col[1];
+                r_bgb_pat[1] <= {r_bg_pat3, r_bg_pat2, r_bg_pat1, r_bg_pat0};
+                r_bgb_hf[1]  <= r_bg_hf; r_bgb_pal[1] <= r_bg_pal; r_bgb_col[1] <= r_bg_col;
             end
 
             r_vram_fetch_sel <= c_vram_fetch_sel_req;
@@ -1613,14 +1657,17 @@ module sms_vdp_render
                 r_sprite_ovr <= 1'b0;
 
             if (i_vram_wr) begin
-                if ((i_vram_addr >= c_sat_base) && (i_vram_addr < (c_sat_base + 14'd64))) begin
-                    r_sat_y_shadow[(i_vram_addr - c_sat_base) & 14'h003F] <= i_vram_wdata;
+                // The table is 256-byte aligned: Y at base+$00-$3F, X/N pairs at base+$80-$FF.
+                // Matched on the high address bits (base + 128 is $4000 at R5 = $FF, which
+                // a 14-bit sum wraps to 0)
+                if (i_vram_addr[13:6] == {c_sat_base[13:8], 2'b00}) begin
+                    r_sat_y_shadow[i_vram_addr[5:0]] <= i_vram_wdata;
                 end
-                if ((i_vram_addr >= c_sat_xn_base) && (i_vram_addr < (c_sat_xn_base + 14'd128))) begin
-                    if (((i_vram_addr - c_sat_xn_base) & 14'd1) == 14'd0)
-                        r_sat_x_shadow[((i_vram_addr - c_sat_xn_base) >> 1) & 14'h003F] <= i_vram_wdata;
+                if (i_vram_addr[13:7] == {c_sat_base[13:8], 1'b1}) begin
+                    if (!i_vram_addr[0])
+                        r_sat_x_shadow[i_vram_addr[6:1]] <= i_vram_wdata;
                     else
-                        r_sat_n_shadow[((i_vram_addr - c_sat_xn_base) >> 1) & 14'h003F] <= i_vram_wdata;
+                        r_sat_n_shadow[i_vram_addr[6:1]] <= i_vram_wdata;
                 end
             end
 

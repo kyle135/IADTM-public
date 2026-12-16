@@ -19,7 +19,7 @@ the ADAU1761 codec, and the buttons, switches and USB controllers act as the pad
 | Constraints | [`syn/md_zedboard.xdc`](syn/md_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 23.625 / 2 = 1,181.25 MHz: / 22 = 53.693182 MHz, the master clock (NTSC 53.693175 MHz, +0.13 ppm); / 44 = 26.846591 MHz, the codec's clock and MCLK |
 | Resources | Not yet measured. Block RAM estimate (Gate 10): about 36 tiles for `md`, 16 for the battery RAM and 16 for the cache |
-| Timing | Not yet known: the core has not been through Vivado at 53.69 MHz |
+| Timing | Setup slack 0.755 ns, hold 0.032 ns at 53.69 MHz (2026-12-15), with the 68000's documented 3-cycle multicycle (its registers to its registers; enables never fewer than 3 clocks apart) and a 2-cycle one for the Z80 (MCLK/15). Without them: -8.129 ns (the 68000's opcode register to its read-ahead address) and then -0.179 ns (the Z80) |
 
 ## Build and run
 
