@@ -659,6 +659,8 @@ module mips32_1
     wire         wb_fwd_a;             // WB→RD forward enable for operand A
     wire         wb_fwd_b;             // WB→RD forward enable for operand B
     wire [D-1:0] fwd_a_dat;            // Forwarded operand A (ALU, PC jump target, mem base)
+    reg          rd_s_opa_v;           // MIPS16e ADDIUPC/LWPC in RD: operand A is rd_s_opa
+    reg  [A-1:0] rd_s_opa;
     wire [D-1:0] fwd_b_dat;            // Forwarded operand B (ALU, mem store data)
     wire         ex_fwd_h;             // EX→RD forward enable for Hi
     wire         ex_fwd_l;             // EX→RD forward enable for Lo
@@ -682,7 +684,9 @@ module mips32_1
     wire   wb_fwd_set = (rf_c_set == srs_css);
     assign wb_fwd_a  = rf_c_val && !rf_c_ld && wb_fwd_set && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_a_adr);
     assign wb_fwd_b  = rf_c_val && !rf_c_ld && wb_fwd_set && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_b_adr);
-    assign fwd_a_dat = ex_fwd_a ? ex_c_dat : (wb_fwd_a ? rf_c_dat : rd_a_dat);
+    // MIPS16e ADDIUPC/LWPC: operand A is the PC (their rs is $0, so nothing forwards)
+    assign fwd_a_dat = (M16 && rd_s_opa_v) ? rd_s_opa
+                     : ex_fwd_a ? ex_c_dat : (wb_fwd_a ? rf_c_dat : rd_a_dat);
     assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? rf_c_dat : rd_b_dat);
 
     assign ex_fwd_h  = ex_h_val;
@@ -1549,6 +1553,8 @@ module mips32_1
     //   m16x.compact  no delay slot (B, BEQZ, BNEZ, BTEQZ, BTNEZ, JRC, JALRC)
     //   m16x.link  the return address of JAL/JALX/JALR/JALRC (bit 0 = 1)
     //   m16x.ri    Reserved Instruction (an undefined encoding, or one not built yet)
+    //   m16x.opa   operand A in place of GPR[rs] (ADDIUPC, LWPC: the PC, low 2 bits clear)
+    //   m16x.dslot the instruction has a delay slot (JAL, JALX, JR, JALR)
     // A 32-bit MIPS16e instruction (JAL/JALX, or EXTEND and the instruction it extends) is
     // two fetches: the first half is held (m16_pend) and a bubble goes to ID; the second
     // completes it. The pair is joined only when the second halfword's address follows the
@@ -1561,6 +1567,9 @@ module mips32_1
         logic [31:0] tgt;
         logic        link_v;
         logic [31:0] link;
+        logic        opa_v;
+        logic [31:0] opa;
+        logic        dslot;
     } m16x_t;
     // MIPS16e register field → GPR: 0, 1 are $16, $17; 2-7 are $2-$7
     function automatic logic [4:0] m16r(input logic [2:0] r);
@@ -1574,8 +1583,77 @@ module mips32_1
                                            input logic [15:0] imm);
         return {op, rs, rt, imm};
     endfunction
+    // An extended instruction: EXTEND (e) and the instruction it extends (i). The immediate is
+    // {e[4:0], e[10:5], i[4:0]} (16 bits, not scaled), {e[3:0], e[10:4], i[3:0]} for RRI-A
+    // ADDIU (15 bits), and e[10:6] is the shift amount of a shift.
+    function automatic m16x_t m16_extended(input logic [15:0] e, input logic [15:0] i, input logic [31:0] pc);
+        m16x_t       x;
+        logic [4:0]  rx, ry;
+        logic [15:0] imm;
+        logic [31:0] nxt, br;
+        x   = '0;
+        rx  = m16r(i[10:8]);
+        ry  = m16r(i[7:5]);
+        imm = {e[4:0], e[10:5], i[4:0]};
+        nxt = pc + 32'd4;
+        br  = (nxt + {{15{imm[15]}}, imm, 1'b0}) | 32'd1;
+        case (i[15:11])
+            5'b00000: x.w = m16_it(6'h09, 5'd29, rx, imm);                     // ADDIU rx, sp, imm
+            5'b00001: begin                                                    // ADDIUPC rx, imm
+                x.w = m16_it(6'h09, 5'd0, rx, imm);
+                x.opa_v = 1'b1; x.opa = {pc[31:2], 2'b00};
+            end
+            5'b00010: begin                                                    // B
+                x.w = m16_it(6'h04, 5'd0, 5'd0, 16'd0);
+                x.compact = 1'b1; x.tgt_v = 1'b1; x.tgt = br;
+            end
+            5'b00100, 5'b00101: begin                                          // BEQZ / BNEZ rx
+                x.w = m16_it(i[11] ? 6'h05 : 6'h04, rx, 5'd0, 16'd0);
+                x.compact = 1'b1; x.tgt_v = 1'b1; x.tgt = br;
+            end
+            5'b00110: case (i[1:0])                                            // SLL / SRL / SRA, sa = e[10:6]
+                2'b00:   x.w = m16_rt(5'd0, ry, rx, e[10:6], 6'h00);
+                2'b10:   x.w = m16_rt(5'd0, ry, rx, e[10:6], 6'h02);
+                2'b11:   x.w = m16_rt(5'd0, ry, rx, e[10:6], 6'h03);
+                default: x.ri = 1'b1;
+            endcase
+            5'b01000: if (!i[4]) x.w = m16_it(6'h09, rx, ry, {e[3], e[3:0], e[10:4], i[3:0]});  // ADDIU ry, rx, simm15
+                      else       x.ri = 1'b1;
+            5'b01001: x.w = m16_it(6'h09, rx, rx, imm);                        // ADDIU rx, imm
+            5'b01010: x.w = m16_it(6'h0A, rx, 5'd24, imm);                     // SLTI  (sign-extended)
+            5'b01011: x.w = m16_it(6'h0B, rx, 5'd24, imm);                     // SLTIU (sign-extended)
+            5'b01100: case (i[10:8])                                           // I8
+                3'b000, 3'b001: begin                                          // BTEQZ / BTNEZ
+                    x.w = m16_it(i[8] ? 6'h05 : 6'h04, 5'd24, 5'd0, 16'd0);
+                    x.compact = 1'b1; x.tgt_v = 1'b1; x.tgt = br;
+                end
+                3'b010:  x.w = m16_it(6'h2B, 5'd29, 5'd31, imm);               // SW ra, imm(sp)
+                3'b011:  x.w = m16_it(6'h09, 5'd29, 5'd29, imm);               // ADJSP imm
+                default: x.ri = 1'b1;                                          // SAVE/RESTORE: step 10c
+            endcase
+            5'b01101: x.w = m16_it(6'h0D, 5'd0, rx, imm);                      // LI   (zero-extended)
+            5'b01110: x.w = m16_it(6'h0E, rx, 5'd24, imm);                     // CMPI (zero-extended)
+            5'b10000: x.w = m16_it(6'h20, rx, ry, imm);                        // LB  ry, imm(rx)
+            5'b10001: x.w = m16_it(6'h21, rx, ry, imm);                        // LH
+            5'b10010: x.w = m16_it(6'h23, 5'd29, rx, imm);                     // LW rx, imm(sp)
+            5'b10011: x.w = m16_it(6'h23, rx, ry, imm);                        // LW
+            5'b10100: x.w = m16_it(6'h24, rx, ry, imm);                        // LBU
+            5'b10101: x.w = m16_it(6'h25, rx, ry, imm);                        // LHU
+            5'b10110: begin                                                    // LWPC rx, imm
+                x.w = m16_it(6'h23, 5'd0, rx, imm);
+                x.opa_v = 1'b1; x.opa = {pc[31:2], 2'b00};
+            end
+            5'b11000: x.w = m16_it(6'h28, rx, ry, imm);                        // SB
+            5'b11001: x.w = m16_it(6'h29, rx, ry, imm);                        // SH
+            5'b11010: x.w = m16_it(6'h2B, 5'd29, rx, imm);                     // SW rx, imm(sp)
+            5'b11011: x.w = m16_it(6'h2B, rx, ry, imm);                        // SW
+            default:  x.ri = 1'b1;          // RRR, RR, JAL, EXTEND and the MIPS64 opcodes take no EXTEND
+        endcase
+        return x;
+    endfunction
+    // pcrel: the base of a 16-bit ADDIUPC/LWPC (its own address, or the jump's in a delay slot)
     function automatic m16x_t m16_expand(input logic [15:0] h, input logic [15:0] h2, input logic is32,
-                                         input logic [31:0] pc);
+                                         input logic [31:0] pc, input logic [31:0] pcrel);
         m16x_t       x;
         logic [4:0]  rx, ry, rz, sa;
         logic [31:0] nxt;
@@ -1591,11 +1669,20 @@ module mips32_1
                 x.tgt    = {nxt[31:28], h[4:0], h[9:5], h2, 1'b0, !h[10]};  // JALX (h[10]) leaves MIPS16e
                 x.link_v = 1'b1;
                 x.link   = (pc + 32'd6) | 32'd1;               // past the 16-bit delay slot
+                x.dslot  = 1'b1;
             end else
-                x.ri = 1'b1;                                   // EXTEND: step 10b
+                x = m16_extended(h, h2, pc);                   // EXTEND
             return x;
         end
         case (h[15:11])
+            5'b00001: begin                                                    // ADDIUPC rx, imm8<<2
+                x.w = m16_it(6'h09, 5'd0, rx, {6'd0, h[7:0], 2'b00});
+                x.opa_v = 1'b1; x.opa = {pcrel[31:2], 2'b00};
+            end
+            5'b10110: begin                                                    // LWPC rx, imm8<<2
+                x.w = m16_it(6'h23, 5'd0, rx, {6'd0, h[7:0], 2'b00});
+                x.opa_v = 1'b1; x.opa = {pcrel[31:2], 2'b00};
+            end
             5'b00000: x.w = m16_it(6'h09, 5'd29, rx, {6'd0, h[7:0], 2'b00});    // ADDIU rx, sp, imm8<<2
             5'b00010: begin                                                    // B
                 x.w = m16_it(6'h04, 5'd0, 5'd0, 16'd0);
@@ -1655,10 +1742,12 @@ module mips32_1
                     3'b000, 3'b001, 3'b100, 3'b101: begin                      // JR(C) rx / ra
                         x.w = m16_rt(h[5] ? 5'd31 : rx, 5'd0, 5'd0, 5'd0, 6'h08);
                         x.compact = h[7];
+                        x.dslot = !h[7];
                     end
                     3'b010, 3'b110: begin                                      // JALR(C) ra, rx
                         x.w = m16_rt(rx, 5'd0, 5'd31, 5'd0, 6'h09);
                         x.compact = h[7];
+                        x.dslot = !h[7];
                         x.link_v = 1'b1;
                         x.link = (pc + (h[7] ? 32'd2 : 32'd4)) | 32'd1;
                     end
@@ -1692,7 +1781,7 @@ module mips32_1
                 5'b11011: x.w = m16_rt(rx, ry, 5'd0, 5'd0, 6'h1B);             // DIVU
                 default:  x.ri = 1'b1;
             endcase
-            default: x.ri = 1'b1;           // ADDIUPC, LWPC: step 10b; MIPS64 opcodes
+            default: x.ri = 1'b1;           // the MIPS64 opcodes
         endcase
         return x;
     endfunction
@@ -1717,9 +1806,14 @@ module mips32_1
     wire         m16_pair  = m16_pend && (if_fpc_q == m16_ppc + 32'd2) && !if_fetch_fault;
     wire         m16_first = !m16_pair && !if_fetch_fault
                              && ((m16_h[15:11] == 5'b11110) || (m16_h[15:11] == 5'b00011));
+    // A 16-bit ADDIUPC/LWPC in a delay slot takes the jump's address as its base. A jump
+    // redirects only once its delay slot is in ID, so the flag is always that of the
+    // instruction just before; after an exception the handler's MIPS32 code clears it.
+    reg          m16_dsj;               // the last instruction delivered has a delay slot
+    reg  [A-1:0] m16_jpc;               // ... and this address
     m16x_t       m16x_c;
     assign       m16x_c    = m16_expand(m16_pair ? m16_ph : m16_h, m16_h, m16_pair,
-                                        m16_pair ? m16_ppc : if_fpc_q);
+                                        m16_pair ? m16_ppc : if_fpc_q, m16_dsj ? m16_jpc : if_fpc_q);
     wire [A-1:0] m16_ipc   = m16_pair ? m16_ppc : if_fpc_q;
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n) begin
@@ -1732,6 +1826,14 @@ module mips32_1
             m16_pend <= m16_in && m16_first;
             m16_ph   <= m16_h;
             m16_ppc  <= if_fpc_q;
+        end
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            m16_dsj <= 1'b0;
+            m16_jpc <= {A{1'b0}};
+        end else if (!rd_stall && if_dec_valid) begin     // every instruction delivered rewrites it
+            m16_dsj <= m16_in && !if_fetch_fault && m16x_c.dslot;
+            m16_jpc <= m16_ipc;
         end
     // MIPS32 JALX (with MIPS16e): JAL to the target, entering MIPS16e mode
     wire         m32_jalx  = M16 && !if_isa_q && (if_instruction_raw[31:26] == 6'h1D);
@@ -1749,26 +1851,29 @@ module mips32_1
     wire         if_s_link_v  = m16_in && !if_fetch_fault && m16x_c.link_v;
     wire [A-1:0] if_s_link    = m16x_c.link;
     wire [A-1:0] if_s_ipc     = m16_ipc;
+    wire         if_s_opa_v   = m16_in && !if_fetch_fault && m16x_c.opa_v;
+    wire [A-1:0] if_s_opa     = m16x_c.opa;
     // ID and RD copies, with the decoder's and the register file's stall and flush
-    reg          id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v;
-    reg  [A-1:0] id_s_tgt, id_s_link, id_s_ipc;
+    reg          id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v;
+    reg  [A-1:0] id_s_tgt, id_s_link, id_s_ipc, id_s_opa;
     reg          rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v;
     reg  [A-1:0] rd_s_tgt, rd_s_link, rd_s_ipc;
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n)
-            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_tgt, id_s_link, id_s_ipc} <= '0;
+            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_tgt, id_s_link, id_s_ipc, id_s_opa} <= '0;
         else if (fe_flush)
-            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v} <= '0;
+            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v} <= '0;
         else if (!rd_stall)
-            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_tgt, id_s_link, id_s_ipc}
+            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_tgt, id_s_link, id_s_ipc, id_s_opa}
                 <= {if_s_is16 && if_dec_valid, if_s_ri && if_dec_valid, if_s_compact && if_dec_valid,
-                    if_s_tgt_v && if_dec_valid, if_s_link_v && if_dec_valid, if_s_tgt, if_s_link, if_s_ipc};
+                    if_s_tgt_v && if_dec_valid, if_s_link_v && if_dec_valid, if_s_opa_v && if_dec_valid,
+                    if_s_tgt, if_s_link, if_s_ipc, if_s_opa};
     always @(posedge i_clk)
         if (!i_rst_n || ex_flush || rd_kill)
-            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v} <= '0;
+            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v} <= '0;
         else if (!ex_stall)
-            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_tgt, rd_s_link, rd_s_ipc}
-                <= {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_tgt, id_s_link, id_s_ipc};
+            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v, rd_s_tgt, rd_s_link, rd_s_ipc, rd_s_opa}
+                <= {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_tgt, id_s_link, id_s_ipc, id_s_opa};
     // ISA mode of the fetch PC
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n)                r_isa16 <= 1'b0;
