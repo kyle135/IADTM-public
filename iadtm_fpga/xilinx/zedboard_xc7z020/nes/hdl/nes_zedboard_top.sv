@@ -135,6 +135,7 @@ module nes_zedboard_top
     logic [3:0]           r_rst_sr;             // Board reset: BTNC and MMCM lock
     logic                 r_pix_div;            // 25 MHz: the core's divider, in phase
     logic                 r_nes_rst_n;          // The console's reset
+    logic                 r_loaded_q = 1'b0;    // w_sd_loaded a clock late: the settings are in
     logic [1:0][11:0]     r_in_s;
     wire                  w_rst_n = r_rst_sr[3];
 
@@ -149,16 +150,19 @@ module nes_zedboard_top
         else          r_pix_div <= ~r_pix_div;
     end
 
-    wire                  w_sd_busy;
+    wire                  w_sd_busy, w_sd_loaded;
+    // The console stays in reset while the card loads and until the card's settings
+    // (r_mapper and the rest, below) have latched: they change only in reset, which is
+    // what lets syn/nes_zedboard.xdc take them out of timing.
     always_ff @(posedge w_clk_50) begin
-        if (!w_rst_n)                     r_nes_rst_n <= 1'b0;
-        else if (r_pix_div && !w_sd_busy) r_nes_rst_n <= 1'b1;   // After the SD card
+        if (!w_rst_n || w_sd_busy || (w_sd_loaded != r_loaded_q)) r_nes_rst_n <= 1'b0;
+        else if (r_pix_div)                                       r_nes_rst_n <= 1'b1;
     end
 
     //-----------------------------------------------------------------------------------
     // The SD card: a game into the PRG block RAM, the CHR planes and the settings (50 MHz)
     //-----------------------------------------------------------------------------------
-    wire                  w_sd_we, w_sd_loaded, w_sd_err;
+    wire                  w_sd_we, w_sd_err;
     wire  [31:0]          w_sd_wadr;
     wire  [7:0]           w_sd_wdat;
     wire  [2:0]           w_sd_code;
@@ -204,7 +208,6 @@ module nes_zedboard_top
     logic                 r_chr_ram  = !`NES_CHR_ROM_HAS_DATA;
     logic [16:0]          r_chr_mask = CHR_MASK0;
     logic [17:0]          r_prg_mask = 18'(PRG_BYTES - 1);
-    logic                 r_loaded_q = 1'b0;
     always_ff @(posedge w_clk_50) begin
         r_loaded_q <= w_sd_loaded;
         if (w_ld_hdr) r_hdr[r_ld_adr[3:0]] <= r_ld_dat;

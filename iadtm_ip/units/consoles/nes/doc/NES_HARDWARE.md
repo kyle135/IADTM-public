@@ -602,7 +602,7 @@ reads an iNES ROM and writes:
 `nes_cart` selects **one** mapper module at elaboration from `NES_CART_MAPPER_NUM`, so a
 bitstream holds one game. Loading another means rebuilding, except in the ZedBoard's
 `NES_RUNTIME_CART` build, which builds every mapper and loads the game from the SD card
-(`FEAT-083`).
+(Hardware Verified 2026-12-16 with `Super Mario Bros. 3`).
 
 ### What `nes_cart` owns
 
@@ -663,6 +663,6 @@ The ZedBoard build uses all three.
   it was behind most of the public test ROM failures
   (`VER-032`).
 - **8x16 sprites** fetch from table `$1000` in the A12 model (section 8).
-- **One game per bitstream**, except the ZedBoard's `NES_RUNTIME_CART` build (`FEAT-083`).
+- **One game per bitstream**, except the ZedBoard's `NES_RUNTIME_CART` build.
 - **Not built:** PAL timing, the MMC5 vertical split and expansion audio, and mappers
   other than 0, 1, 2, 3, 4, 5 and 7.

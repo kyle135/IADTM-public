@@ -22,6 +22,22 @@ create_generated_clock -name nes_pix -source [get_pins r_pix_div_reg/C] -divide_
 create_generated_clock -name nes_cpu -source [get_pins u_nes/r_sys_clk_div_reg/Q] -edges {2 10 28} \
     [get_pins u_nes/r_cpu_clk_reg/Q]
 
+## The card's settings (hdl/nes_zedboard_top.sv: r_mapper, r_mirror_v, r_chr_ram, r_chr_mask,
+## r_prg_mask) latch once, when the card's game is in, and the console is held in reset
+## until they have: no path from them is timed.
+set_false_path -from [get_cells { r_mapper_reg[*] r_mirror_v_reg r_chr_ram_reg r_chr_mask_reg[*] r_prg_mask_reg[*] }]
+
+## The mappers' bank and mirroring registers (CPU clock) to the CHR and nametable RAMs'
+## address pins (system clock). They only steer the PPU's fetches. A CPU write to a mapper
+## is never the cycle of a CHR or nametable write (the renderer's write strobes come from
+## other CPU cycles), so a fetch in the first system clock after the write may see the
+## old bank or the new one, as on the console, and nothing is written with it. Two system
+## clocks for setup; the hold check stays on the edge before.
+set_multicycle_path -setup -end 2 -from [get_cells -hierarchical -filter { NAME =~ u_nes/u_nes_cpu_map/u_nes_cart/* && IS_SEQUENTIAL }] \
+    -to [get_pins -hierarchical -filter { NAME =~ u_nes/u_nes_vga_bg_test/r_chr_*/ADDR* || NAME =~ u_nes/u_nes_vga_bg_test/r_nametable_*/RADR* || NAME =~ u_nes/u_nes_vga_bg_test/r_nametable_*/WADR* }]
+set_multicycle_path -hold  -end 1 -from [get_cells -hierarchical -filter { NAME =~ u_nes/u_nes_cpu_map/u_nes_cart/* && IS_SEQUENTIAL }] \
+    -to [get_pins -hierarchical -filter { NAME =~ u_nes/u_nes_vga_bg_test/r_chr_*/ADDR* || NAME =~ u_nes/u_nes_vga_bg_test/r_nametable_*/RADR* || NAME =~ u_nes/u_nes_vga_bg_test/r_nametable_*/WADR* }]
+
 ## Digilent PmodSD in JA (bank 13, 3.3 V): as ../snes/syn/snes_zedboard.xdc (checked on the board)
 set_property -dict { PACKAGE_PIN Y11  IOSTANDARD LVCMOS33 } [get_ports { o_sd_cs }]   ; # JA1 CS
 set_property -dict { PACKAGE_PIN AA11 IOSTANDARD LVCMOS33 } [get_ports { o_sd_mosi }] ; # JA2 MOSI
