@@ -16,11 +16,11 @@ exit criteria and the checks that prove them.
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). No real BIOS or game has run on the core |
+| **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card runs to its warning screen, then waits for the MDEC |
 | **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; DMA channels 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
-| **Missing** | Booting a real BIOS (needs an image the repository cannot hold), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
-| **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR; a GPU-only demo |
-| **Open issues** | `FEAT-040`, `FEAT-051`, `HW-020` |
+| **Missing** | The MDEC ([plan](doc/PS1_MDEC_PLAN.md)), 512 VRAM rows on the ZedBoard (it has 256), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
+| **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR |
+| **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-085` (the MDEC), `HW-020` |
 
 ## Quick Start
 

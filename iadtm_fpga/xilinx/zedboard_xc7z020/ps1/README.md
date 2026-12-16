@@ -12,7 +12,7 @@ disc image on an SD card, through the PS1's CD-ROM drive.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
+| Status | **A real BIOS and game (rev 1.10, 2026-12-16): the user's SCPH-5501 BIOS boots (its logos, chime, shell and disc check), and `Silent Hill` from the SD card runs to its warning screen, then waits for its first film: the core has no MDEC ([plan](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_MDEC_PLAN.md)). The 256 VRAM rows wrap the BIOS's 480-line screens.** Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
@@ -32,6 +32,9 @@ make program    # ps7_init, the demo into the DDR, the bitstream (xsdb over J17)
 make disc       # The CD demo's disc: build/ps1_zed_cd.img, written raw to an SD card
 make cd_sim     # The CD demo on the bench, the disc on a modelled SD card
 make cd_program # As make program, with the CD demo
+
+make bios_program BIOS=<scph5501.bin>   # As make program, with a real BIOS (never committed)
+make game_disc CHD=<game.chd>           # A game's disc for the SD card: build/game.img (or CUE=<game.cue>)
 ```
 
 `build/` is not committed.
@@ -189,6 +192,29 @@ What a failure of the cube demo points to:
 - LD3 on: the codec did not acknowledge over I2C.
 - No picture with LD1 on: the CPU is not running the demo. Check that the `wrote ... to 0x01200000` line appeared.
 
+### A real BIOS and a game
+
+The BIOS and the game are the user's. Neither goes into the repository, and `build/` is
+not committed.
+
+1. `make game_disc CHD=<game.chd>` (`chdman` from MAME) or `CUE=<game.cue>`. Write
+   `build/game.img` to the whole card, as for the CD demo. `Silent Hill (USA)` makes a
+   671 MB image: one licensed (SCEA) Mode 2 track of 262,115 sectors.
+2. Card in JA, all switches down, `make bios_program BIOS=<scph5501.bin>`.
+3. What the SCPH-5501 BIOS showed on 2026-12-16 (times after programming, to within 4 s):
+
+   | About | Screen |
+   | --- | --- |
+   | 8-24 s | The Sony logo, its lower part wrapped to the top (256 VRAM rows), with the chime |
+   | 28-32 s | The PlayStation logo (the disc is licensed), with a second copy below it |
+   | 36 s | `Silent Hill`'s warning screen |
+   | 44 s on | A fade, then grey: the game waits for the MDEC to decode its Konami logo film |
+
+   With no card the BIOS goes to its shell (MAIN MENU), wrapped and speckled the same way:
+   the BIOS keeps textures in VRAM rows the build does not have.
+4. With the CD demo's card (licensed, but with no game on it) the screen goes black after
+   the Sony logo, as the BIOS finds no executable.
+
 ## Revision history
 
 | Version | Date | Description |
@@ -203,3 +229,4 @@ What a failure of the cube demo points to:
 | 1.7 | 2026-12-11 | The CD-ROM drive, its disc an SD card in a PmodSD in JA; SW1 shows the card on the LEDs. New CD demo and its disc (`make disc`, `cd_sim`, `cd_program`). Built and timed (figures above); `make sim` and `make cd_sim` pass; not yet run on the board |
 | 1.8 | 2026-12-16 | Rebuilt and timed with every `mips32_1` change since 1.7 (`FEAT-051`: the R3000A mode's COP0 debug registers and DCIC trace break, 2026-12-12 and 12-13, and the 4KEc steps 4-5, which the mode leaves out): timing met (figures above; the PS1 clock's slack fell from 1.291 ns to 0.337 ns, on a GPU path, not the CPU's). `make sim` passes; not yet run on the board |
 | 1.9 | 2026-12-16 | The 1.8 build's sources (main at CHANGELOG 4.58) run on the board: the CD demo from a real SD card (Gate 8) and the cube demo with a USB controller. Timing as built that day: setup 1.071 ns, hold 0.012 ns. The CD demo's board test corrected: LD6 looks steadily on while the tune plays |
+| 1.10 | 2026-12-16 | No change to the hardware. A real BIOS and game: `make bios_program` and `make game_disc`; the SCPH-5501 BIOS boots, and `Silent Hill` runs to its warning screen (board test above). Next: the MDEC (`FEAT-085`) |

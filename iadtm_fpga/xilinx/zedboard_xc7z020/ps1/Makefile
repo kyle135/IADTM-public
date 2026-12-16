@@ -67,7 +67,7 @@ CD_DEMO := $(BUILD_DIR)/ps1_zed_cd.bios
 DISC    := $(BUILD_DIR)/ps1_zed_cd
 SIM_DIR := $(BUILD_DIR)/sim
 
-.PHONY: demo cd disc sim sim_build cd_sim bit program cd_program clean
+.PHONY: demo cd disc sim sim_build cd_sim bit program cd_program bios_program game_disc clean
 
 # The host's C preprocessor, then the cross assembler and linker (no MIPS gcc needed)
 # $(1): the program's path without its ending, $(2): its source
@@ -135,6 +135,19 @@ program: demo
 
 cd_program: cd
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(CD_DEMO).bin@$(BIOS_ADDR)
+
+# A real BIOS in the BIOS's place: BIOS=<the user's 512 KB image> (never committed)
+bios_program:
+	@test -n "$(BIOS)" && test -f "$(BIOS)" || { echo "BIOS=<a 512 KB BIOS image> needed"; exit 1; }
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) "$(BIOS)"@$(BIOS_ADDR)
+
+# A game's disc image for the SD card: CHD=<game.chd> (or CUE=<game.cue>) to build/game.img
+game_disc:
+	mkdir -p $(BUILD_DIR)/game
+	@test -n "$(CHD)$(CUE)" || { echo "CHD=<game.chd> or CUE=<game.cue> needed"; exit 1; }
+	$(if $(CHD),chdman extractcd -f -i "$(CHD)" -o $(BUILD_DIR)/game/game.cue -ob $(BUILD_DIR)/game/game.bin)
+	python3 $(PS1_DIR)/sw/tools/ps1_cd_image.py "$(if $(CHD),$(BUILD_DIR)/game/game.cue,$(CUE))" $(BUILD_DIR)/game.img
+	rm -rf $(BUILD_DIR)/game
 
 clean:
 	rm -rf $(BUILD_DIR)

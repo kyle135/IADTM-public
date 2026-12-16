@@ -1,0 +1,179 @@
+# PS1 MDEC: full-motion video
+
+`FEAT-085`, part of Gate 10 of [`PS1_GATES.md`](PS1_GATES.md#gate-10). This plan adds the MDEC, the
+PS1's motion decoder, so that games can play their films.
+
+## Why now
+
+On 2026-12-16 the user's SCPH-5501 BIOS booted on the ZedBoard, and so did `Silent Hill`
+from an SD card:
+
+1. The Sony logo appeared and the startup chime played.
+2. The BIOS's licence check passed, and the PlayStation logo appeared.
+3. The game's own code ran and drew its warning screen.
+
+The game then fades to a grey screen and stays there. Its next screen is the Konami logo,
+and that logo is a film, as is the opening that follows it. The core has no MDEC, so the
+game waits for decoded pictures that never arrive. Most commercial games play a film
+before their title screen, so the MDEC is the next block between the core and Gate 10.
+
+The CD-ROM drive is not the problem. In simulation the real BIOS's commands (Test 20h,
+GetStat, GetID) got the answers a PS1 gives, and on the board the game loaded from the
+card.
+
+## What the MDEC does
+
+A PS1 film (an STR file) is a stream of CD sectors: video sectors carry compressed
+frames, and XA audio sectors interleaved with them carry the sound. Decoding a frame is
+split three ways:
+
+| Stage | Done by | Work |
+|---|---|---|
+| Huffman (variable-length) decode | The CPU, in the game's library code | Bitstream to run-length codes, one halfword each |
+| Run-length decode, dequantise, inverse DCT, colour conversion | **The MDEC** | Run-length codes to RGB pixels, one 16 x 16 macroblock at a time |
+| Upload to VRAM | DMA channel 2 to the GPU | Macroblocks as 16-pixel-wide columns of the frame |
+
+The CPU writes the run-length codes to main RAM. DMA channel 0 (MDECin) feeds them to the
+MDEC, and DMA channel 1 (MDECout) takes the pixels back to main RAM.
+
+### Registers (psx-spx, "MDEC I/O Ports")
+
+| Address | Write | Read |
+|---|---|---|
+| `1F801820h` (MDEC0) | Command or parameter word | Decoded data (and the response) |
+| `1F801824h` (MDEC1) | Control: bit 31 resets the MDEC; bit 30 enables the data-in request (DMA0); bit 29 enables the data-out request (DMA1) | Status (below) |
+
+Status: bit 31 data-out FIFO empty; 30 data-in FIFO full; 29 command busy; 28 data-in
+request; 27 data-out request; 26-25 output depth; 24 signed; 23 bit 15 set; 18-16 the
+current block; 15-0 the parameter words still to come, minus 1.
+
+### Commands (bits 31-29 of the command word)
+
+| Command | Meaning | Parameters |
+|---|---|---|
+| 1 | Decode macroblocks. Bits 28-27 the output depth (0 4-bit, 1 8-bit, 2 24-bit, 3 15-bit), bit 26 signed output, bit 25 set bit 15 of each 15-bit pixel | Bits 15-0: how many words of run-length codes follow |
+| 2 | Set the quantisation tables. Bit 0: luminance and colour (else luminance only) | 16 or 32 words: 64 bytes each |
+| 3 | Set the IDCT scale table | 32 words: 64 signed halfwords |
+| 0, 4-7 | No function | None |
+
+### The decode, per macroblock
+
+1. **Run-length decode.** A colour macroblock is six 8 x 8 blocks in the order Cr, Cb,
+   Y1, Y2, Y3, Y4. A monochrome stream (4-bit and 8-bit output) has Y blocks only. Each
+   block starts with a halfword holding the quantisation scale (bits 15-10) and the DC
+   value (bits 9-0, signed). Each following halfword holds a run of zeros (bits 15-10)
+   and an AC value (bits 9-0, signed). `FE00h` ends the block.
+2. **Dequantise** each value with the table entry for its position and the block's
+   scale, then place it in zigzag order.
+3. **Inverse DCT:** two passes of 8 x 8 multiply-accumulate against the scale table set
+   by command 3. That's 1,024 multiplications per block.
+4. **Colour:** Cr and Cb are 8 x 8 for the whole 16 x 16 macroblock. Each pixel gets
+   R = Y + 1.402 Cr, G = Y - 0.344 Cb - 0.714 Cr, B = Y + 1.772 Cb, clamped, then made
+   unsigned unless bit 26 asked for signed output.
+5. **Output** in the requested depth: 24-bit (three bytes a pixel, packed into words),
+   15-bit (with bit 15 from command bit 25), or 4-bit and 8-bit for monochrome.
+
+The exact rounding at each stage (2 and 3 especially) decides whether the output is
+bit-exact. See V1 below.
+
+## Fit on the ZedBoard
+
+| Resource | The PS1 now (rev 1.9) | What the MDEC needs |
+|---|---|---|
+| LUTs | 33,900 of 53,200 (64%) | A few thousand |
+| DSPs | 141 of 220 | 4 to 8 for the IDCT (see throughput) |
+| Block RAM | 137.5 of 140 tiles | None: the tables (256 bytes), one macroblock's coefficients (384 halfwords) and the output FIFO fit in distributed RAM |
+| Clock | 33.854 MHz, setup slack 1.071 ns | Pipelined multiplies; the IDCT must not become the worst path |
+
+**Throughput.** A 320 x 240 film frame is 300 macroblocks. At 30 frames a second that is
+9,000 macroblocks a second, or about 3,700 PS1 clocks per macroblock (about 620 per
+block). With 8 multipliers, an IDCT takes 128 clocks a block. Even with 4 it takes 256,
+well inside the budget. Which of the two to build is decided in step 2.
+
+**The CPU may be the bottleneck.** The Huffman decode runs on the CPU. In the ZedBoard
+build every CPU data access goes to the DDR one at a time, and only instructions are
+cached. Films may run slowly even with a fast MDEC. Step 4 measures it. A fix (a data
+cache for main RAM, or prefetch) would be its own issue.
+
+## The steps
+
+Each step ends with its own bench passing, every earlier check still passing (`make sim`
+in the unit), and the docs updated.
+
+### Step 1: a reference model and test streams
+
+- `sw/tools/ps1_mdec_ref.py`: the decode as psx-spx describes it. It takes the
+  quantisation and scale tables and a run-length stream, and gives the output words for
+  any depth, signed or not, with or without bit 15.
+- `sw/tools/ps1_mdec_enc.py`: makes run-length streams from pictures and from random
+  coefficients, including edge cases: a block that is only `FE00h`, runs reaching
+  position 63, scale 0, the most negative values, and an odd number of halfwords
+  (padding).
+- The repository holds no game data. The tests use pictures we generate, and the
+  standard tables a game's library sends. Before relying on those tables, check that
+  copying them raises no copyright issue; if in doubt, generate our own.
+
+Check: the model's output for a smooth picture looks like the picture (a visual check
+saved as PNG), and the model passes its own round-trip tests.
+
+### Step 2: `ps1_mdec.sv` and its bench
+
+- The registers and status above, the command decoder, the parameter count, and reset
+  (MDEC1 bit 31) at any point in a command.
+- The input FIFO and the data-in request (status bit 28, DMA0's DREQ). The output FIFO
+  and the data-out request (bit 27, DMA1's DREQ).
+- Run-length decode with dequantisation and zigzag, the two-pass IDCT on DSPs, the
+  colour conversion, and the four output depths.
+- `hvl/ps1_mdec_tb.sv` (`make mdec_smoke`): random tables and streams from step 1. Every
+  depth, signed and unsigned, and bit 15, compared word for word with the model.
+  Back-pressure on both FIFOs at random. Reset mid-command. Status read at every step.
+
+### Step 3: the MDEC in the console
+
+- `ps1.sv` decodes `1F801820h`-`1F801827h` to `ps1_mdec` (today the open-bus responder
+  answers them).
+- `ps1_dma` channels 0 and 1 get the MDEC's requests. Today they have no device: no
+  DREQ, writes dropped, reads 0. Channel 0 is RAM to device, channel 1 device to RAM,
+  both SyncMode 1 (blocks), as games use them.
+- `sw/cpu/mdec_dma.S` plus `make mdec_system`: a MIPS program sets the tables, decodes
+  four macroblocks through DMA0 and DMA1, uploads them to VRAM through DMA2, and checks
+  RAM against the model.
+- The trace suites (`cpu_trace`, `system_trace`, `ddr_trace`) still match. If the
+  reference interpreter needs to know about the MDEC registers, it learns them here.
+
+### Step 4: on the board
+
+- Rebuild the ZedBoard PS1, check timing and resources, and update the board README.
+- Run `Silent Hill` from the card. The Konami logo and the opening should show, without
+  sound (that comes with XA-ADPCM, below).
+- Measure the film's frame rate with the webcam against a PS1's 15 or 30 frames a
+  second. If the CPU is the bottleneck, open an issue for it, not part of this plan.
+- Expect the picture to still be damaged by the 256-row VRAM (next section).
+
+### Step 5: done
+
+- Update Gate 10 and the PS1 docs, close `FEAT-085`, and record the CHANGELOG row.
+
+## After the MDEC
+
+Two more blocks stand between `Silent Hill` and its title screen working properly. Each
+gets its own plan when this one is done:
+
+- **XA-ADPCM** (Gate 8): the films' sound, and much of many games' music. `ps1_cdrom`
+  drops real-time audio sectors today. It needs Setfilter and Setmode's XA bits, the
+  ADPCM decode (4-bit samples, mono or stereo, 37.8 or 18.9 kHz), and a resampler to the
+  SPU's 44.1 kHz CD input.
+- **VRAM at 1024 x 512:** the ZedBoard build keeps 256 rows (128 block RAMs), and rows
+  wrap. That causes the doubled logos and the speckled textures seen on 2026-12-16.
+  Moving VRAM to the DDR, with the GPU drawing and the scan-out reading through caches,
+  frees 128 block RAMs.
+
+## Decisions marked VERIFY
+
+| ID | Decision | How to settle it |
+|---|---|---|
+| V1 | The exact rounding and clamping of dequantisation and of each IDCT pass | psx-spx gives the algorithm. Compare with an emulator's MDEC output for the same blocks, read only to check, never copied |
+| V2 | How fast the MDEC has to be | Games time films by the CD's sector rate, not the MDEC. Build to the budget above, then check that a game doesn't depend on a slower MDEC |
+| V3 | The byte order of 24-bit output across words, and the pixel order inside a macroblock | psx-spx; checked in step 3 by uploading to VRAM and looking at the picture |
+| V4 | The status register's current-block field during monochrome decode, and its value after reset (psx-spx gives `80040000h`) | psx-spx; the bench checks it |
+| V5 | Whether games read MDEC0 by CPU (not DMA), and what they expect then | Look at what `Silent Hill` does on the board (step 4) |

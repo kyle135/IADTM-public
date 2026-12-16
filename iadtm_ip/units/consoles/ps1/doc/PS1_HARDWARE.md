@@ -816,8 +816,8 @@ the picture and plays the tune.
 - **XA-ADPCM**, the compressed audio in many games' music and films, is not decoded
   ([The CD-ROM drive](#the-cd-rom-drive)).
 - **Memory cards** and **SIO1**: nothing answers the card's address, and SIO1 is a stub (Gate 7).
-- **COP0** lacks the R3000A debug registers (r3, r5-r7, r9, r11).
-- **A BIOS image** cannot be stored in the repository, so the core has not booted one
-  (Gate 2); booting one also needs the status registers a BIOS polls.
+- **The MDEC** (`1F801820h`, DMA channels 0 and 1), which decodes films: see
+  [PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md). A real BIOS boots on the ZedBoard (2026-12-16);
+  `Silent Hill` stops where its first film starts.
 - **A GTE conformance ROM** has not been run (Gate 4).
 - **The instruction cache** differs from the PS1's in size and line length (section 4).

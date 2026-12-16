@@ -22,15 +22,15 @@ each gate are from when the gate closed, on aoR3000.
 | --- | --- |--- |
 | [0](#gate-0) | Structural sketch | Done |
 | [1](#gate-1) | CPU instruction correctness | Done |
-| [2](#gate-2) | System bus + memory-mapped boot | Open: needs a BIOS image |
+| [2](#gate-2) | System bus + memory-mapped boot | Done (2026-12-16: the SCPH-5501 BIOS boots on the ZedBoard) |
 | [3](#gate-3) | COP0 exceptions & interrupts | Done |
 | [4](#gate-4) | GTE (COP2) bit-exact | Open: needs a GTE conformance ROM |
-| [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing, the BIOS logo |
-| [6](#gate-6) | First sound out | Open: the BIOS startup chime |
+| [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
+| [6](#gate-6) | First sound out | Open: the SPU items in `FEAT-040`; the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
-| [8](#gate-8) | CD-ROM via SD card | Built and simulated; open: XA-ADPCM, the board run, a BIOS's disc check |
+| [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; open: XA-ADPCM |
 | [9](#gate-9) | DMA controller | Done |
-| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | Not started |
+| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` to its warning screen; needs the MDEC ([plan](PS1_MDEC_PLAN.md)) and 512 VRAM rows |
 | [11](#gate-11) | Conformance test suites, bit-exact | Not started |
 | [12](#gate-12) | Commercial compatibility & cycle accuracy ("perfection") | Not started |
 
@@ -146,7 +146,8 @@ over the shared system bus.
 - [x] The wrapper explicitly adopts the MIPS reset-vector contract: the CPU
       fetches from virtual `0xBFC00000`, mapped to physical `0x1FC00000`, and
       BIOS decode is anchored at that physical reset window.
-- [ ] `ps1_bios` holds a real BIOS image at the physical reset window.
+- [x] A real BIOS image runs from the physical reset window: the user's SCPH-5501 on the
+      ZedBoard (2026-12-16), in the PS DDR through `ps1_ddr` (the image is never committed).
 - [x] Load/store byte-enables (`LB`/`LH`/`LW`/`SB`/`SH`/`SW`) round-trip
       correctly through `ps1_ram`: `make system_trace` runs every load and store
       form through `ps1.sv` and `ps1_ram`, and a lane bug in `ps1_ram` fails it.
@@ -541,7 +542,9 @@ signal.
       matching the reference model's picture (see
       [VGA scan-out](PS1_HARDWARE.md#vga-scan-out)).
 - [ ] The BIOS boot logo renders correctly — the traditional first visual
-      milestone for any PS1 reimplementation.
+      milestone for any PS1 reimplementation. On the ZedBoard (2026-12-16) the Sony
+      and PlayStation logos draw, but they are 480-line pictures and the build's 256
+      VRAM rows wrap them.
 
 Modules: `ps1_gpu`.
 
@@ -682,7 +685,8 @@ does.
       read by DMA channel 4).
 - [x] Reverb and the sound RAM interrupt (SPU DMA is done): see
       [Reverb and the interrupt](PS1_HARDWARE.md#reverb-and-the-interrupt).
-- [ ] The BIOS startup chime plays correctly on `o_aud_l`/`o_aud_r`.
+- [x] The BIOS startup chime plays correctly on `o_aud_l`/`o_aud_r`: heard on the ZedBoard
+      with the SCPH-5501 BIOS (2026-12-16), by ear, not compared sample by sample.
 
 Modules: `ps1_spu`, `ps1_spu_ram`.
 
@@ -764,8 +768,10 @@ real disc to BIOS/game code.
       `o_cdda_l`/`o_cdda_r`.
 - [ ] XA-ADPCM sectors are decoded and played (they are dropped silently).
 - [x] The ZedBoard reads a disc image from a real SD card (the CD demo, 2026-12-16).
-- [ ] BIOS disc-detection screens ("no disc" / license check) behave
-      correctly.
+- [x] BIOS disc-detection screens ("no disc" / license check) behave
+      correctly: on the ZedBoard (2026-12-16) the SCPH-5501 BIOS goes to its shell with no
+      card, and with `Silent Hill` on the card shows the PlayStation logo and starts the
+      game. In simulation its Test (19h 20h), GetStat and GetID got a PS1's answers.
 
 Modules: `ps1_cdrom`, `ps1_spu`; `sw/tools/ps1_cd_image.py` makes the images.
 
@@ -869,10 +875,11 @@ waits, `dma.S` caught it.
 
 Goal: everything above composes into a machine that boots like a real PS1.
 
-- [ ] From cold reset, the BIOS reaches the memory-card/shell screen with
-      no disc inserted.
+- [x] From cold reset, the BIOS reaches the memory-card/shell screen with
+      no disc inserted (ZedBoard, 2026-12-16; the picture is wrapped by 256 VRAM rows).
 - [ ] With a disc image on the SD card, boot reaches the publisher logo →
-      title screen sequence.
+      title screen sequence. `Silent Hill` (2026-12-16) reaches its warning screen, then
+      waits for its Konami logo film: the MDEC is missing ([PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md)).
 - [ ] No manual intervention (register pokes, testbench forcing) is
       required after reset.
 
