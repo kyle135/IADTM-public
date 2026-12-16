@@ -669,8 +669,8 @@ has the 4KEc TLB (`FEAT-051` step 3): each of the 16 entries maps an even/odd pa
 pair, and the 16 pairs map a 128 KB window at kseg2 `0xC000_0000`, moved every 32
 pages. Two adjacent pages must share one entry: two entries matching the same address
 make the TLB write take a Machine Check. Before, with the R3000-layout TLB, the 16
-single-page entries mapped a 64 KB window. The pair version has not yet been compiled
-or run on the board (the current host has no MIPS C compiler). Each pass
+single-page entries mapped a 64 KB window. The pair version compiles (2026-12-16, `mips-elf-gcc` 15.3.0 from
+`/NAS/tools/mips-elf`, no warnings) but has not yet run on the board. Each pass
 writes every word, then reads every word back, so each word waits about 40 s on
 refresh alone; the pattern depends on the address and the pass, and odd passes
 write the complement. Mailbox 2 words 7-11 hold passes, errors, progress (the byte

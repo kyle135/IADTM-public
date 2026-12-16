@@ -6,7 +6,7 @@ SW_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 
 PREFIX=${CROSS_PREFIX:-}
 if [[ -z "$PREFIX" ]]; then
-  for candidate in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu-; do
+  for candidate in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu- mips-elf- "${MIPS_ELF_HOME:-/NAS/tools/mips-elf}/bin/mips-elf-"; do
     if command -v "${candidate}gcc" >/dev/null 2>&1; then
       PREFIX="$candidate"
       break
@@ -15,7 +15,7 @@ if [[ -z "$PREFIX" ]]; then
 fi
 
 if [[ -z "$PREFIX" ]]; then
-  echo "[sw] ERROR: no MIPS cross-compiler found (expected mips*-linux-gnu-gcc toolchain)." >&2
+  echo "[sw] ERROR: no MIPS cross-compiler found (expected a mips*-linux-gnu-gcc or mips-elf-gcc toolchain)." >&2
   echo "[sw] Run: $SW_DIR/tools/install_toolchain.sh" >&2
   exit 1
 fi

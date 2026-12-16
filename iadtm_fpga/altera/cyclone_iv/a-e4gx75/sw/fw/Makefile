@@ -10,9 +10,12 @@ SHELL := /bin/bash
 
 APP ?= hello
 
+# The bare-metal mips-elf toolchain built under /NAS/tools (2026-12-16) is found on PATH
+# or here when no mips*-linux-gnu gcc is installed.
+MIPS_ELF_HOME ?= /NAS/tools/mips-elf
 CROSS_PREFIX ?=
 ifeq ($(strip $(CROSS_PREFIX)),)
-CROSS_PREFIX := $(shell for p in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu-; do command -v $${p}gcc >/dev/null 2>&1 && { echo $$p; break; }; done)
+CROSS_PREFIX := $(shell for p in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu- mips-elf- $(MIPS_ELF_HOME)/bin/mips-elf-; do command -v $${p}gcc >/dev/null 2>&1 && { echo $$p; break; }; done)
 endif
 
 CC       := $(CROSS_PREFIX)gcc

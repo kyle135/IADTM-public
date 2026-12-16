@@ -17,6 +17,11 @@ RHEL/CentOS/Fedora:
   sudo dnf install -y make python3 gcc-mips64-linux-gnu binutils-mips64-linux-gnu
   # If your distro provides different package names, install any mips*-linux-gnu gcc/binutils toolchain pair.
 
+Distributions without a MIPS gcc package (Ubuntu 26.04), or no root:
+  build the bare-metal mips-elf toolchain (binutils 2.44, GCC 15.3.0, newlib 4.0.0)
+  with /NAS/tools/src/mips-elf/build.sh into /NAS/tools/mips-elf. The Makefiles find
+  mips-elf-gcc on PATH or in $MIPS_ELF_HOME/bin (default /NAS/tools/mips-elf).
+
 Verify:
   mips-linux-gnu-gcc --version || mips64-linux-gnu-gcc --version
   mips-linux-gnu-objcopy --version || mips64-linux-gnu-objcopy --version
