@@ -90,11 +90,11 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model mdec_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke mdec_system cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model mdec_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+sim: top_lint mdec_model mdec_smoke mdec_system cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
@@ -161,6 +161,26 @@ cdrom_system:
 		os.replace(assemble("$(PS1_DIRECTORY)/sw/cpu/cdrom_dma.S", "$(CDROM_SYS_DIR)/cdrom_dma", \
 		"$(MIPS_CROSS)")[0], "$(CDROM_SYS_DIR)/ps1_trace_bios.hex")'
 	cd $(CDROM_SYS_DIR) && ./V$(CDROM_SYS_NAME)
+
+# FEAT-085 step 3: the MDEC in the console through DMA0, DMA1 and DMA2 (sw/cpu/mdec_dma.S)
+MDEC_SYS_NAME := ps1_mdec_system_tb
+MDEC_SYS_DIR  := obj_dir_$(MDEC_SYS_NAME)
+mdec_system:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module $(MDEC_SYS_NAME) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir $(MDEC_SYS_DIR) -o V$(MDEC_SYS_NAME) \
+		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(PS1_DIRECTORY)/hvl/$(MDEC_SYS_NAME).sv
+	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/ps1_mdec_ref.py system $(MDEC_SYS_DIR)/mdec_data.S
+	( grep '^#define' $(MDEC_SYS_DIR)/mdec_data.S; \
+	  echo '#include "$(abspath $(PS1_DIRECTORY))/sw/cpu/mdec_dma.S"'; \
+	  grep -v '^#define' $(MDEC_SYS_DIR)/mdec_data.S ) \
+		> $(MDEC_SYS_DIR)/mdec_system.S
+	$(PYTHON) -c 'import os, sys; sys.path.insert(0, "$(PS1_DIRECTORY)/sw/tools"); \
+		from run_cpu_trace import assemble; \
+		os.replace(assemble("$(MDEC_SYS_DIR)/mdec_system.S", "$(MDEC_SYS_DIR)/mdec_system", \
+		"$(MIPS_CROSS)")[0], "$(MDEC_SYS_DIR)/ps1_trace_bios.hex")'
+	cd $(MDEC_SYS_DIR) && ./V$(MDEC_SYS_NAME)
 
 cpu_trace_build:
 	$(VERILATOR) --binary --sv --timing --top-module $(TRACE_TB_NAME) \
@@ -254,6 +274,7 @@ clean:
 	-rm -rf obj_dir_$(IO_TB_NAME)
 	-rm -rf obj_dir_$(CDROM_TB_NAME)
 	-rm -rf $(CDROM_SYS_DIR)
+	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
 	-rm -rf $(DDR_DIR)

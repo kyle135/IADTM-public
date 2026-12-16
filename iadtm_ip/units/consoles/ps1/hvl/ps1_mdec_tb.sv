@@ -46,14 +46,20 @@ module ps1_mdec_tb;
         errors++;
     endtask
 
+    // As ps1_cpu does: the access is held until o_ack, then a cycle with none
     task automatic bus_write(input logic a, input logic [31:0] d);
-        @(negedge clk); sel = 1; we = 1; adr = a; wdat = d;
-        @(negedge clk); sel = 0; we = 0;
+        sel = 1; we = 1; adr = a; wdat = d;
+        do @(negedge clk); while (!ack);
+        sel = 0; we = 0;
+        @(negedge clk);
     endtask
 
     task automatic bus_read(input logic a, output logic [31:0] d);
-        @(negedge clk); sel = 1; re = 1; adr = a;
-        @(negedge clk); sel = 0; re = 0; d = rdat;
+        sel = 1; re = 1; adr = a;
+        do @(negedge clk); while (!ack);
+        d = rdat;
+        sel = 0; re = 0;
+        @(negedge clk);
     endtask
 
     task automatic expect_status(input logic [31:0] want, input logic [31:0] mask, input string what);
@@ -78,8 +84,7 @@ module ps1_mdec_tb;
     initial begin
         string in_path, out_path;
         logic [31:0] st, d;
-        int ii, oi, idle, cycles, last_out;
-        logic cpu_rd_pend;
+        int ii, oi, cycles, last_out;
         bit   fast;
         fast = $test$plusargs("FAST");
         if (!$value$plusargs("IN=%s", in_path) || !$value$plusargs("OUT=%s", out_path))
@@ -110,20 +115,11 @@ module ps1_mdec_tb;
         bus_write(1, 32'h6000_0000);
 
         // The vectors
-        ii = 0; oi = 0; cycles = 0; last_out = 0; cpu_rd_pend = 0;
+        ii = 0; oi = 0; cycles = 0; last_out = 0;
         while (oi < vout.size() || ii < vin.size()) begin
             @(negedge clk);
             cycles++;
-            in_wr = 0; out_rd = 0; sel = 0; we = 0; re = 0;
-            if (cpu_rd_pend) begin                         // the MDEC0 read of last clock
-                cpu_rd_pend = 0;
-                if (oi >= vout.size()) fail("output beyond the expected words");
-                else if (rdat !== vout[oi])
-                    fail($sformatf("word %0d (MDEC0): %h, expected %h", oi, rdat, vout[oi]));
-                oi++;
-                last_out = cycles;
-                continue;
-            end
+            in_wr = 0; out_rd = 0;
             if (fast) begin
                 if (ii < vin.size() && in_wrdy) begin in_wr = 1; in_wdat = vin[ii]; ii++; end
                 if (out_rrdy) begin
@@ -140,7 +136,7 @@ module ps1_mdec_tb;
                     in_wr = 1; in_wdat = vin[ii]; ii++;
                 end
                 4: if (ii < vin.size() && in_wrdy) begin             // MDEC0 write
-                    sel = 1; we = 1; adr = 0; wdat = vin[ii]; ii++;
+                    bus_write(0, vin[ii]); ii++; cycles += 3;
                 end
                 5, 6, 7: if (out_rrdy) begin                         // DMA1
                     out_rd = 1;
@@ -151,16 +147,21 @@ module ps1_mdec_tb;
                     last_out = cycles;
                 end
                 8: if (out_rrdy) begin                               // MDEC0 read
-                    sel = 1; re = 1; adr = 0; cpu_rd_pend = 1;
+                    bus_read(0, d); cycles += 3;
+                    if (oi >= vout.size()) fail("output beyond the expected words");
+                    else if (d !== vout[oi])
+                        fail($sformatf("word %0d (MDEC0): %h, expected %h", oi, d, vout[oi]));
+                    oi++;
+                    last_out = cycles;
                 end
                 default: begin                                       // status
-                    logic empty_now, full_now;
+                    logic empty_now, full_now, room_now;
                     empty_now = !out_rrdy; full_now = !in_wrdy;
-                    sel = 1; re = 1; adr = 1;
-                    @(negedge clk);
-                    sel = 0; re = 0;
-                    if (rdat[31] != empty_now || rdat[30] != full_now || rdat[18:16] > 3'd5)
-                        fail($sformatf("status %h with output %s and input %s", rdat,
+                    room_now = (dut.r_in_cnt <= 7'd32);        // a DMA0 block fits
+                    bus_read(1, st); cycles += 3;
+                    if (st[31] != empty_now || st[30] != full_now || st[28] != room_now
+                        || st[18:16] > 3'd5)
+                        fail($sformatf("status %h with output %s and input %s", st,
                                        empty_now ? "empty" : "not empty", full_now ? "full" : "not full"));
                 end
             endcase
@@ -171,7 +172,7 @@ module ps1_mdec_tb;
             end
         end
         @(negedge clk);
-        in_wr = 0; out_rd = 0; sel = 0; we = 0; re = 0;
+        in_wr = 0; out_rd = 0;
         repeat (2000) @(negedge clk);
         if (out_rrdy) fail("output beyond the expected words");
         expect_status(32'h8000_FFFF, 32'hE000_FFFF, "idle at the end");

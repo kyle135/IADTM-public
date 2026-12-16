@@ -22,7 +22,8 @@ prove each rule see [PS1_GATES.md](PS1_GATES.md).
 10. [The SPU: `ps1_spu`](#10-the-spu-ps1_spu)
 11. [DMA: `ps1_dma`](#11-dma-ps1_dma)
 12. [Memories in External DDR: `ps1_ddr`](#12-memories-in-external-ddr-ps1_ddr)
-13. [Not Built Yet](#13-not-built-yet)
+13. [The MDEC: `ps1_mdec`](#13-the-mdec-ps1_mdec)
+14. [Not Built Yet](#14-not-built-yet)
 
 ---
 
@@ -88,6 +89,7 @@ slave can hold the acknowledge low to add wait states.
 | `0x1F80_1100-0x1F80_112F` | `ps1_timers` |
 | `0x1F80_1800-0x1F80_1803` | `ps1_cdrom` |
 | `0x1F80_1810`, `0x1F80_1814` | `ps1_gpu`: GP0 / GPUREAD, GP1 / GPUSTAT |
+| `0x1F80_1820`, `0x1F80_1824` | `ps1_mdec`: MDEC0 (command and data), MDEC1 (control and status) |
 | `0x1F80_1C00-0x1F80_1FFF` | `ps1_spu` |
 | `0x1FC0_0000-0x1FC7_FFFF` | `ps1_bios`: 512 KB |
 | `0xFFFE_0130` | Cache-control register (kseg2, inside the CPU) |
@@ -772,8 +774,10 @@ psx-spx's constants.
   - SPU: DREQ is the transfer mode in SPUCNT. Each word is two halfwords, low first,
     through the transfer address.
   - CD-ROM: DREQ is sector data left to read; each word is the next four bytes.
-  - Channels 0, 1 and 5 have no device: they never raise DREQ, drop writes and read
-    0.
+  - MDEC (`ps1_mdec`): channel 0 writes its input FIFO while it has room, channel 1
+    reads its output FIFO while it holds a word. Their DREQs are MDEC status bits 28 and
+    27, which ask for a block only when all 32 words fit or are there (section 13).
+  - Channel 5 has no device: it never raises DREQ, drops writes and reads 0.
 - **Timing.** Each RAM access takes a request cycle and then waits for the
   acknowledgement, like the CPU's; with `ps1_ram` a word costs four or five cycles
   rather than the PS1's one. Behind `ps1_ddr` every word is a DDR transaction.
@@ -811,13 +815,45 @@ rows, a demo program as the BIOS that draws and plays a tune through the ADAU176
 44.08 kHz. It meets timing, passes its simulation, and on the board shows
 the picture and plays the tune.
 
-## 13. Not Built Yet
+## 13. The MDEC: `ps1_mdec`
+
+The MDEC decodes the pictures of films. The CPU undoes the film's Huffman coding into
+run-length halfwords; the MDEC turns those into pixels: run-length decode, dequantisation,
+the inverse DCT and colour conversion, 16 x 16 pixels (a macroblock) at a time. Games feed
+it by DMA channel 0 and take the pixels by channel 1, then send them to VRAM by channel 2.
+`hdl/ps1_mdec.sv` matches `sw/tools/ps1_mdec_ref.py` word for word; the model follows
+psx-spx and marks each rounding psx-spx leaves open (VERIFY V1 of
+[PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md)).
+
+- **MDEC0** (`1F801820h`): a write is a command or a parameter word; a read takes the
+  next output word. **MDEC1** (`1F801824h`): bit 31 written resets it (status
+  `80040000h`; the tables stay), bits 30 and 29 turn on the two DMA requests; a read is
+  the status (output empty, input full, busy, both requests, the command's bits 28-25,
+  the block being decoded, the parameter words still owed minus 1).
+- **Commands.** 1 decodes (bits 28-27 depth: 4-, 8-, 24- or 15-bit; 26 signed; 25 bit 15
+  of 15-bit pixels; 15-0 the parameter words). 2 sets the quantisation tables (16 or 32
+  words). 3 sets the scale table (32 words). The others take no parameters.
+- **Inside.** A 64-word input FIFO (each word marked as a command or a parameter when it
+  is written), one halfword decoded a clock through a three-clock dequantisation pipe,
+  an IDCT with 8 multipliers (a block in about 130 clocks), colour into a 16 x 16 buffer,
+  and a 64-word output FIFO. A colour macroblock takes about 1,350 clocks; a film needs
+  under 3,700.
+- **DMA.** Channel 0 and 1 hold the bus for a whole block of 32 words, so the MDEC asks
+  for one only when it can finish it at once: DREQ0 when 32 words fit in the input FIFO,
+  DREQ1 when 32 words are in the output FIFO (or, once idle, the rest). Otherwise DMA0
+  could wait on a full input FIFO while the decoder waits on a full output FIFO, and
+  DMA1 would never get the bus to empty it.
+- **Checks.** `make mdec_smoke` runs the block alone on the model's vectors with random
+  DMA and CPU access; `make mdec_system` runs `sw/cpu/mdec_dma.S` in the whole console:
+  two decodes by DMA0 and DMA1 checked in RAM, then the picture through DMA2 to VRAM and
+  back.
+- **Not checked yet.** Real hardware's rounding (V1), what games expect of the status
+  and the requests (V4, V5), and films on the board (step 4 of the plan).
+
+## 14. Not Built Yet
 
 - **XA-ADPCM**, the compressed audio in many games' music and films, is not decoded
   ([The CD-ROM drive](#the-cd-rom-drive)).
 - **Memory cards** and **SIO1**: nothing answers the card's address, and SIO1 is a stub (Gate 7).
-- **The MDEC** (`1F801820h`, DMA channels 0 and 1), which decodes films: see
-  [PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md). A real BIOS boots on the ZedBoard (2026-12-16);
-  `Silent Hill` stops where its first film starts.
 - **A GTE conformance ROM** has not been run (Gate 4).
 - **The instruction cache** differs from the PS1's in size and line length (section 4).

@@ -6,7 +6,7 @@ when met), the modules it exercises and the checks that prove it. Don't skip ahe
 that seems to pass by luck will come back as a regression later. See the
 [hardware description](PS1_HARDWARE.md) for what each block does.
 
-`make sim` runs every check that needs no outside image: `top_lint`, `mdec_model`, `mdec_smoke`, `cpu_smoke`,
+`make sim` runs every check that needs no outside image: `top_lint`, `mdec_model`, `mdec_smoke`, `mdec_system`, `cpu_smoke`,
 `memory_smoke`, `cpu_trace`, `cpu_trace_fpa`, `cpu_trace_tlb`, `system_trace` and `ddr_trace`. The trace suites run each
 program on the RTL and on an R3000A reference interpreter
 (`sw/tools/ps1_mips_ref.py`) and require their instruction, register-write and store traces

@@ -4,11 +4,11 @@
 // Engineer:  Kyle Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
-// Description: The MDEC, the PS1's motion decoder (FEAT-085, step 2 of
-//      doc/PS1_MDEC_PLAN.md). It matches sw/tools/ps1_mdec_ref.py word for word: read the
+// Description: The MDEC, the PS1's motion decoder (FEAT-085, doc/PS1_MDEC_PLAN.md). It matches sw/tools/ps1_mdec_ref.py word for word: read the
 //      model for the decode itself and for each rounding psx-spx leaves open (VERIFY V1).
 //
-//      Registers (i_adr[2]):
+//      Registers (i_adr[2]); an access acts once, on its first cycle, and o_ack answers
+//      the next cycle:
 //        0  1F801820h  W: a command or parameter word, into the input FIFO
 //                      R: the next output word (popped; with the FIFO empty, the last one)
 //        1  1F801824h  W: bit 31 resets the MDEC (status 80040000h, FIFOs emptied, the
@@ -21,7 +21,10 @@
 //                         to come minus 1 (FFFFh: none; commands 0 and 4-7 show bits 15-0)
 //      DMA0 writes words through i_in_wr while o_in_wrdy; DMA1 takes them through i_out_rd
 //      while o_out_rrdy, as ps1_dma moves the GPU's words.
-//        * data-in request: enabled and the input FIFO not full
+//        * data-in request: enabled and room for a block of 32 words (the input FIFO
+//          holds 64). ps1_dma holds the bus for a whole block, so a block must never wait
+//          on the MDEC: DMA0 waiting on a full input FIFO while the decoder waits on a full
+//          output FIFO would leave DMA1 no bus to empty it.
 //        * data-out request: enabled and 32 words in the output FIFO, or any word once the
 //          MDEC is no longer busy (VERIFY: psx-spx says only "a block is available")
 //
@@ -38,7 +41,7 @@
 //          a monochrome block into its 64 bytes. The finished macroblock is packed into the
 //          output FIFO (24-bit: 192 words, 15-bit: 128, 8-bit: 16, 4-bit: 8) before the
 //          next one starts.
-//      A colour macroblock takes about 1,700 clocks, well inside the 3,700 a film at 30
+//      A colour macroblock takes about 1,350 clocks, well inside the 3,700 a film at 30
 //      frames a second allows (the plan's throughput budget).
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -94,26 +97,30 @@ module ps1_mdec
     localparam int CR_G = -2926;
     localparam int CB_B = 7258;
 
-    localparam int IN_DEPTH  = 32;      // input FIFO words
+    localparam int IN_DEPTH  = 64;      // input FIFO words: room for a DMA0 block and more
     localparam int OUT_DEPTH = 64;      // output FIFO words
 
     //-----------------------------------------------------------------------------------
     // Bus decode
     //-----------------------------------------------------------------------------------
-    wire w_wr0 = i_sel && i_we && !i_adr[2];
-    wire w_wr1 = i_sel && i_we &&  i_adr[2];
-    wire w_rd0 = i_sel && i_re && !i_adr[2];
-    wire w_rd1 = i_sel && i_re &&  i_adr[2];
+    // The CPU holds an access until o_ack (two cycles) and leaves a cycle between
+    // accesses: an access takes effect once, on its first cycle, so an MDEC0 write is
+    // pushed once and an MDEC0 read pops once.
+    wire w_commit = i_sel && (i_we || i_re) && !o_ack;
+    wire w_wr0 = w_commit && i_we && !i_adr[2];
+    wire w_wr1 = w_commit && i_we &&  i_adr[2];
+    wire w_rd0 = w_commit && i_re && !i_we && !i_adr[2];
+    wire w_rd1 = w_commit && i_re && !i_we &&  i_adr[2];
     wire w_soft_rst = w_wr1 && i_wdat[31];
 
     //-----------------------------------------------------------------------------------
     // Input FIFO: {command?, word}
     //-----------------------------------------------------------------------------------
     logic [32:0] r_in_mem [0:IN_DEPTH-1];
-    logic [ 4:0] r_in_wp, r_in_rp;
-    logic [ 5:0] r_in_cnt;
-    wire         w_in_full  = (r_in_cnt == 6'(IN_DEPTH));
-    wire         w_in_empty = (r_in_cnt == 6'd0);
+    logic [ 5:0] r_in_wp, r_in_rp;
+    logic [ 6:0] r_in_cnt;
+    wire         w_in_full  = (r_in_cnt == 7'(IN_DEPTH));
+    wire         w_in_empty = (r_in_cnt == 7'd0);
     wire [32:0]  w_in_head  = r_in_mem[r_in_rp];
     wire         w_push     = (i_in_wr || w_wr0) && !w_in_full;
     wire [31:0]  w_push_dat = i_in_wr ? i_in_wdat : i_wdat;
@@ -146,7 +153,7 @@ module ps1_mdec
             r_stat_cmd <= '0;
         end else begin
             if (w_push) begin
-                r_in_wp           <= r_in_wp + 5'd1;
+                r_in_wp           <= r_in_wp + 6'd1;
                 if (w_push_cmd) begin
                     r_rx_left  <= w_push_owe;
                     r_stat_cmd <= w_push_dat[28:25];
@@ -157,8 +164,8 @@ module ps1_mdec
                     r_stat_cnt <= r_stat_cnt - 16'd1;
                 end
             end
-            if (w_pop) r_in_rp <= r_in_rp + 5'd1;
-            r_in_cnt <= r_in_cnt + 6'(w_push) - 6'(w_pop);
+            if (w_pop) r_in_rp <= r_in_rp + 6'd1;
+            r_in_cnt <= r_in_cnt + 7'(w_push) - 7'(w_pop);
         end
     end
 
@@ -531,7 +538,10 @@ module ps1_mdec
     // Status and the bus
     //-----------------------------------------------------------------------------------
     wire w_busy = (r_rx_left != 16'd0) || !w_in_empty || (r_st != S_IDLE);
-    assign o_in_dreq  = r_en_in && !w_in_full;
+    // DMA0 and DMA1 each hold the bus for a whole block of 32 words: DREQ0 asks for one only
+    // when it fits, DREQ1 only when one is there (or the rest at the end), so a block never
+    // waits on the MDEC while the other channel waits for the bus.
+    assign o_in_dreq  = r_en_in && (r_in_cnt <= 7'(IN_DEPTH - 32));
     assign o_in_wrdy  = !w_in_full;
     assign o_out_dreq = r_en_out && ((r_out_cnt >= 7'd32) || (!w_out_empty && !w_busy));
     wire [31:0] w_status = {w_out_empty, w_in_full, w_busy, o_in_dreq, o_out_dreq, r_stat_cmd,
@@ -542,7 +552,7 @@ module ps1_mdec
             o_ack  <= 1'b0;
             o_rdat <= '0;
         end else begin
-            o_ack <= i_sel && (i_we || i_re);
+            o_ack <= w_commit;
             if (w_rd1) o_rdat <= w_status;
             else if (w_rd0) o_rdat <= o_out_rdat;
         end

@@ -168,7 +168,7 @@ the bench on each. All three match the model word for word, with nothing extra.
 
 How the MDEC is built:
 
-- **Input FIFO**, 32 words. Each word is marked as a command or a parameter when it is
+- **Input FIFO**, 32 words (64 since step 3, see there). Each word is marked as a command or a parameter when it is
   written, from the count of parameters still owed. So the decoder knows where a command
   ends without counting again, and the status count (bits 15-0) is the count at the
   write side.
@@ -225,6 +225,45 @@ Choices made here (for VERIFY V4):
   RAM against the model.
 - The trace suites (`cpu_trace`, `system_trace`, `ddr_trace`) still match. If the
   reference interpreter needs to know about the MDEC registers, it learns them here.
+
+**Done 2026-12-16.** `ps1.sv` decodes `1F801820h`-`1F801827h` to `ps1_mdec`, and
+`ps1_dma` channels 0 and 1 drive its two FIFO ports as channel 2 drives the GPU's.
+`make mdec_system` (part of `make sim`) passes:
+
+- `sw/tools/ps1_mdec_ref.py system` writes the program's data: the tables, a 32 x 32
+  picture (four macroblocks), the model's output for it at 24-bit and at 15-bit, and the
+  15-bit picture as VRAM should hold it.
+- `sw/cpu/mdec_dma.S` copies the streams to RAM, resets the MDEC and writes the tables by
+  CPU. It decodes at 24-bit with the command written by the CPU, and at 15-bit with the
+  command at the head of the DMA0 buffer (games do both). Each time DMA1 is started
+  first, then DMA0, both SyncMode 1 in blocks of 20h words. Both outputs match the model
+  in RAM word for word. Then DMA2 uploads the four 15-bit macroblocks to VRAM, and
+  GP0 C0h reads the 32 x 32 picture back, again matching. The status register is checked
+  after reset, after the tables, after each command word and after each decode.
+- The program was checked to fail on one wrong expected word.
+- In the console, the two decodes keep the MDEC busy for 17,468 clocks. That is about
+  2,200 clocks a macroblock, set by DMA0's RAM reads, not by the decoder.
+
+`cpu_trace`, `system_trace` and `ddr_trace` still match. No trace program touches
+the MDEC or channels 0 and 1 (the channel with no device is tested on channel 5), so the
+reference interpreter did not need the MDEC.
+
+The ZedBoard build with the MDEC meets timing: setup slack +2.296 ns (+1.071 before),
+hold +0.021 ns, 40,326 LUTs (75.8%, from 63.8%), 156 DSPs (from 141), block RAM
+unchanged at 137.5 tiles. It has not run on the board yet (step 4).
+
+Two changes to `ps1_mdec` came out of this step:
+
+- **An access acts once.** `ps1_cpu` holds an access until its acknowledgement (two
+  cycles), like the other slaves expect. The step 2 MDEC acted on every cycle, so one
+  CPU write would have been pushed twice and one MDEC0 read would have popped two words.
+  It now acts on the first cycle only (`w_commit`), and the bench's CPU accesses last
+  until the acknowledgement as the CPU's do.
+- **No deadlock between DMA0 and DMA1.** `ps1_dma` holds the bus for a whole block of
+  32 words. If DMA0 started a block with less room than that, it could wait on a full
+  input FIFO while the decoder waits on a full output FIFO, and DMA1 would never get the
+  bus to empty it. The input FIFO is now 64 words, and DREQ0 asks for a block only when
+  32 words fit. The bench checks DREQ0 against the FIFO's fill on every status read.
 
 ### Step 4: on the board
 

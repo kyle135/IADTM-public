@@ -43,11 +43,13 @@
 //      is set; o_irq is DICR bit 31 (IRQ3 latches its rise). The bus error flag is stored
 //      only.
 //
-//      Devices: the GPU (DREQ = GPUSTAT 25; a word is written when its FIFO has room and
+//      Devices: the MDEC (DMA0 writes its input FIFO while it has room, DMA1 reads its
+//      output FIFO while it holds a word; their DREQs are MDEC status bits 28 and 27), the
+//      GPU (DREQ = GPUSTAT 25; a word is written when its FIFO has room and
 //      read from GPUREAD when no VRAM word is being fetched), the SPU (DREQ by SPUCNT's
 //      transfer mode; each word is two halfwords, low first, through the transfer
-//      address) and the CD-ROM (its DMA port; no data yet). Channels 0, 1 and 5 have no
-//      device: no DREQ, writes dropped, reads 0.
+//      address) and the CD-ROM (its DMA port). Channel 5 has no device: no DREQ, writes
+//      dropped, reads 0.
 //
 //      Bus: each RAM access is a request cycle (an acknowledgement then is ignored: the
 //      slave may still be answering the cycle before) and then waits for o_ack, like the
@@ -84,6 +86,17 @@ module ps1_dma
     output logic        o_mst_re,       // Read enable
     input  wire  [31:0] i_mst_rdat,     // Read data, with i_mst_ack
     input  wire         i_mst_ack,      // Access complete
+    //----------------------------------//-----------------------------------------------
+    // DMA0, DMA1: MDEC                 // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire         i_mdec_in_dreq, // MDEC status 28: room for a block
+    input  wire         i_mdec_in_wrdy, // The input FIFO has room
+    output logic        o_mdec_in_wr,   // Write a word into the input FIFO
+    output logic [31:0] o_mdec_in_wdat, // The word
+    input  wire         i_mdec_out_dreq,// MDEC status 27: a block is ready
+    input  wire         i_mdec_out_rrdy,// The output FIFO holds a word
+    output logic        o_mdec_out_rd,  // Take a word
+    input  wire  [31:0] i_mdec_out_rdat,// The word
     //----------------------------------//-----------------------------------------------
     // DMA2: GPU                        // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -190,6 +203,8 @@ module ps1_dma
     logic [ 6:0] w_dreqs;
     always_comb begin
         w_dreqs    = 7'd0;
+        w_dreqs[0] = i_mdec_in_dreq;
+        w_dreqs[1] = i_mdec_out_dreq;
         w_dreqs[2] = i_gpu_dreq;
         w_dreqs[3] = i_cd_dreq;
         w_dreqs[4] = r_chcr[4][0] ? i_spu_wreq : i_spu_rreq;
@@ -231,10 +246,13 @@ module ps1_dma
     // The transfer a device takes or gives this cycle (for the trace benches)
     wire         w_ev_gw = (r_st == S_DWR) && (r_ch == 3'd2) && i_gpu_wrdy;
     wire         w_ev_gr = (r_st == S_DRD) && (r_ch == 3'd2) && i_gpu_rrdy;
+    wire         w_ev_mw = (r_st == S_DWR) && (r_ch == 3'd0) && i_mdec_in_wrdy;
+    wire         w_ev_mr = (r_st == S_DRD) && (r_ch == 3'd1) && i_mdec_out_rrdy;
     wire         w_ev_s  = ((r_st == S_DWR) || (r_st == S_DRD)) && (r_ch == 3'd4) && i_spu_ack;
     wire         w_ev_c  = (r_st == S_DRD) && (r_ch == 3'd3);
-    wire         w_ev    = w_ev_gw || w_ev_gr || w_ev_s || w_ev_c;
-    wire  [31:0] w_ev_data = w_ev_gw ? r_word :
+    wire         w_ev    = w_ev_gw || w_ev_gr || w_ev_s || w_ev_c || w_ev_mw || w_ev_mr;
+    wire  [31:0] w_ev_data = (w_ev_gw || w_ev_mw) ? r_word :
+                             w_ev_mr ? i_mdec_out_rdat :
                              w_ev_gr ? i_gpu_rdat :
                              w_ev_c  ? i_cd_rdat :
                              (r_st == S_DRD) ? {16'd0, i_spu_rdat} : {16'd0, o_spu_wdat};
@@ -248,6 +266,9 @@ module ps1_dma
     assign o_mst_we   = (r_st == S_WREQ) || (r_st == S_WWAIT);
 
     // Devices
+    assign o_mdec_in_wr   = (r_st == S_DWR) && (r_ch == 3'd0) && i_mdec_in_wrdy;
+    assign o_mdec_in_wdat = r_word;
+    assign o_mdec_out_rd  = (r_st == S_DRD) && (r_ch == 3'd1) && i_mdec_out_rrdy;
     assign o_gpu_wr   = (r_st == S_DWR) && (r_ch == 3'd2) && i_gpu_wrdy;
     assign o_gpu_wdat = r_word;
     assign o_gpu_rd   = (r_st == S_DRD) && (r_ch == 3'd2) && i_gpu_rrdy;
@@ -375,6 +396,7 @@ module ps1_dma
                     r_st   <= S_DWR;
                 end
                 S_DWR: case (r_ch)
+                    3'd0: if (i_mdec_in_wrdy) r_st <= S_ADV;
                     3'd2: if (i_gpu_wrdy) r_st <= S_ADV;
                     3'd4: if (i_spu_ack) begin
                         r_half <= !r_half;
@@ -384,6 +406,10 @@ module ps1_dma
                 endcase
                 // Device to RAM
                 S_DRD: case (r_ch)
+                    3'd1: if (i_mdec_out_rrdy) begin
+                        r_word <= i_mdec_out_rdat;
+                        r_st   <= S_WREQ;
+                    end
                     3'd2: if (i_gpu_rrdy) begin
                         r_word <= i_gpu_rdat;
                         r_st   <= S_WREQ;

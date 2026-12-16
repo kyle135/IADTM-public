@@ -37,6 +37,7 @@
 //   0x1F80_1100 - 0x1F80_112F : ps1_timers (root counters 0-2)
 //   0x1F80_1800 - 0x1F80_1803 : ps1_cdrom (index/command/parameter/response/data)
 //   0x1F80_1810, 0x1F80_1814  : ps1_gpu   (GP0, GP1)
+//   0x1F80_1820 - 0x1F80_1827 : ps1_mdec  (MDEC0, MDEC1; DMA0 and DMA1)
 //   0x1F80_1C00 - 0x1F80_1FFF : ps1_spu   (voice/ADSR/reverb registers)
 //   0x1FC0_0000 - 0x1FC7_FFFF : ps1_bios  (512 KB BIOS ROM)
 //
@@ -181,6 +182,12 @@ module ps1
     wire        w_dma_we, w_dma_re;
     wire        w_gpu_dreq, w_gpu_wrdy, w_gpu_rrdy, w_gpu_dma_wr, w_gpu_dma_rd;
     wire [31:0] w_gpu_dma_wdat, w_gpu_dma_rdat;
+    wire        w_mdec_sel;              // ps1_mdec selected
+    wire [31:0] w_mdec_rdat;             // ps1_mdec read data
+    wire        w_mdec_ack;              // ps1_mdec access-complete strobe
+    wire        w_mdec_in_dreq, w_mdec_in_wrdy, w_mdec_in_wr;
+    wire        w_mdec_out_dreq, w_mdec_out_rrdy, w_mdec_out_rd;
+    wire [31:0] w_mdec_in_wdat, w_mdec_out_rdat;
     wire        w_cd_dreq, w_cd_dma_rd;
     wire [31:0] w_cd_dma_rdat;
     wire        w_spu_wreq, w_spu_rreq, w_spu_dma_wr, w_spu_dma_rd, w_spu_dma_ack;
@@ -265,6 +272,8 @@ module ps1
     localparam ADR_CDROM_TOP = 32'h1F80_1803;
     localparam ADR_GPU_GP0   = 32'h1F80_1810;
     localparam ADR_GPU_GP1   = 32'h1F80_1814;
+    localparam ADR_MDEC_BASE = 32'h1F80_1820;
+    localparam ADR_MDEC_TOP  = 32'h1F80_1827;
     localparam ADR_SPU_BASE  = 32'h1F80_1C00;
     localparam ADR_SPU_TOP   = 32'h1F80_1FFF;
     localparam ADR_BIOS_BASE = MIPS_RESET_VECTOR_PHYSICAL;
@@ -287,13 +296,14 @@ module ps1
     assign w_cdrom_sel = (w_bus_adr >= ADR_CDROM_BASE) && (w_bus_adr <= ADR_CDROM_TOP);
     assign w_gpu_gp1   = (w_bus_adr == ADR_GPU_GP1);
     assign w_gpu_sel   = (w_bus_adr == ADR_GPU_GP0) || w_gpu_gp1;
+    assign w_mdec_sel  = (w_bus_adr >= ADR_MDEC_BASE) && (w_bus_adr <= ADR_MDEC_TOP);
     assign w_spu_sel   = (w_bus_adr >= ADR_SPU_BASE) && (w_bus_adr <= ADR_SPU_TOP);
     assign w_bios_sel  = (w_bus_adr >= ADR_BIOS_BASE) && (w_bus_adr <= ADR_BIOS_TOP);
     assign w_irq_sel   = (w_bus_adr >= ADR_IRQ_BASE) && (w_bus_adr <= ADR_IRQ_TOP);
     assign w_dma_sel   = (w_bus_adr >= ADR_DMA_BASE) && (w_bus_adr <= ADR_DMA_TOP);
     assign w_timer_sel = (w_bus_adr >= ADR_TIMER_BASE) && (w_bus_adr <= ADR_TIMER_TOP);
     assign w_open_sel  = !(w_ram_sel || w_bios_sel || w_gpu_sel || w_spu_sel || w_cdrom_sel || w_io_sel
-                           || w_irq_sel || w_dma_sel || w_timer_sel)
+                           || w_irq_sel || w_dma_sel || w_timer_sel || w_mdec_sel)
                       || (w_bios_sel && w_bus_we);
 
     assign w_bus_rdat  = w_ram_sel   ? w_ram_rdat  :
@@ -304,7 +314,8 @@ module ps1
                          w_io_sel    ? w_io_rdat   :
                          w_irq_sel   ? w_irq_rdat  :
                          w_dma_sel   ? w_dma_rdat  :
-                         w_timer_sel ? w_timer_rdat : 32'hFFFF_FFFF;
+                         w_timer_sel ? w_timer_rdat :
+                         w_mdec_sel  ? w_mdec_rdat  : 32'hFFFF_FFFF;
 
     assign w_bus_ack   = w_open_sel  ? r_open_ack :
                          w_ram_sel   ? w_ram_ack  :
@@ -315,7 +326,8 @@ module ps1
                          w_io_sel    ? w_io_ack   :
                          w_irq_sel   ? w_irq_ack  :
                          w_dma_sel   ? w_dma_ack  :
-                         w_timer_sel ? w_timer_ack : 1'b0;
+                         w_timer_sel ? w_timer_ack :
+                         w_mdec_sel  ? w_mdec_ack  : 1'b0;
 
     // I_STAT bits: 0 VBLANK, 1 GPU, 2 CD-ROM, 3 DMA, 4-6 timers, 7 controller,
     // 8 SIO, 9 SPU, 10 lightpen/PIO
@@ -554,6 +566,14 @@ module ps1
         //-----------------------------------------//------------------------------------
         // Devices                                 // Size & Descriptions
         //-----------------------------------------//------------------------------------
+        .i_mdec_in_dreq     ( w_mdec_in_dreq    ), // [ 1] MDEC status 28
+        .i_mdec_in_wrdy     ( w_mdec_in_wrdy    ), // [ 1] Input FIFO has room
+        .o_mdec_in_wr       ( w_mdec_in_wr      ), // [ 1] Push a word
+        .o_mdec_in_wdat     ( w_mdec_in_wdat    ), // [32] The word
+        .i_mdec_out_dreq    ( w_mdec_out_dreq   ), // [ 1] MDEC status 27
+        .i_mdec_out_rrdy    ( w_mdec_out_rrdy   ), // [ 1] Output FIFO holds a word
+        .o_mdec_out_rd      ( w_mdec_out_rd     ), // [ 1] Take a word
+        .i_mdec_out_rdat    ( w_mdec_out_rdat   ), // [32] The word
         .i_gpu_dreq         ( w_gpu_dreq        ), // [ 1] GPUSTAT 25
         .i_gpu_wrdy         ( w_gpu_wrdy        ), // [ 1] GP0 FIFO has room
         .i_gpu_rrdy         ( w_gpu_rrdy        ), // [ 1] GPUREAD holds a word
@@ -575,6 +595,36 @@ module ps1
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .o_irq              ( w_dma_irq         ));// [ 1] IRQ3 (DICR bit 31)
+
+    // MDEC: the motion decoder (FEAT-085), fed by DMA0 and emptied by DMA1.
+    ps1_mdec u_ps1_mdec
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_mdec_sel        ), // [ 1] Chip select
+        .i_adr              ( w_bus_adr[2:2]    ), // [ 1] 0 MDEC0, 1 MDEC1
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
+        .o_rdat             ( w_mdec_rdat       ), // [32] Read data
+        .o_ack              ( w_mdec_ack        ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // DMA0 (in) and DMA1 (out)                // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_in_dreq          ( w_mdec_in_dreq    ), // [ 1] Room for a block
+        .o_in_wrdy          ( w_mdec_in_wrdy    ), // [ 1] Room for a word
+        .i_in_wr            ( w_mdec_in_wr      ), // [ 1] Push a word
+        .i_in_wdat          ( w_mdec_in_wdat    ), // [32] The word
+        .o_out_dreq         ( w_mdec_out_dreq   ), // [ 1] A block is ready
+        .o_out_rrdy         ( w_mdec_out_rrdy   ), // [ 1] A word is ready
+        .i_out_rd           ( w_mdec_out_rd     ), // [ 1] Take a word
+        .o_out_rdat         ( w_mdec_out_rdat   ));// [32] The word
 
     // GPU: 2D/3D rasterizer, 1 MB VRAM, GP0/GP1 register interface.
     ps1_gpu #(
