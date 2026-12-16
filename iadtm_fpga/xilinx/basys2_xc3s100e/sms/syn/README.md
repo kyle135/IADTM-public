@@ -6,5 +6,5 @@
 them, and the Basys 2 installed is an XC3S100E, which the SMS overfills (`VER-003`).
 They moved here from `qmtech_ep4cgx150/sms` on 2026-12-08.
 
-The SMS has no board build yet (`HW-035`). Its simulation targets are in
+The SMS's board build is the ZedBoard's (`iadtm_fpga/xilinx/zedboard_xc7z020/sms`). Its QMTECH simulation targets are in
 `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms/Makefile` (`make help`).

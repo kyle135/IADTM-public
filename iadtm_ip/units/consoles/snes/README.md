@@ -17,7 +17,7 @@ block. **Gates:** [doc/SNES_GATES.md](doc/SNES_GATES.md) defines each gate in fu
 | **Maturity** | Hardware Verified on the ZedBoard |
 | **Works** | Gates 10-14: clocking, math, timers, joypad auto-read, DMA and HDMA, the memory map, PPU modes 0-7 with sprites, windows and colour math, the APU and S-DSP; third-party CPU and SPC700 test ROMs pass; 21 PPU test ROMs match their reference images exactly |
 | **Boards** | ZedBoard (runs, with sound, cartridges from an SD card); QMTECH EP4CGX150 (builds, not yet loaded) |
-| **Open issues** | `HW-028` (QMTECH EP4CGX150) |
+| **Open issues** | None |
 
 ## Quick Start
 

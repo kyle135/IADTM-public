@@ -21,7 +21,7 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 | **Works** | Whole-system golden parity (Gate W); 87 of 91 public test ROMs pass (Gate X, the ZedBoard's configuration); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
 | **Run-time cartridges** | With `NES_RUNTIME_CART` ([`hdl/nes_runtime_cart.svh`](hdl/nes_runtime_cart.svh), and `NES_EXTERNAL_PRG`) every mapper is built and the board picks one while it runs, with the PRG and CHR sizes, mirroring and CHR RAM, and writes the CHR planes itself: the ZedBoard image loads games from an SD card this way (simulated only). Without it the build is as before |
 | **Boards** | ZedBoard (runs); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
-| **Open issues** | `HW-037` (QMTECH board wrapper), `VER-032` (Gates X-Z), `FEAT-083` (the ZedBoard's run-time cartridges on the board) |
+| **Open issues** | `VER-032` (Gates X-Z), `FEAT-083` (the ZedBoard's run-time cartridges on the board) |
 
 ## Quick Start
 

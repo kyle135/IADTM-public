@@ -24,8 +24,8 @@ cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_map
 ```
 
-3. There is no board build yet: the QMTECH EP4CGX150 and the ZedBoard are to get
-   one (`HW-035`).
+3. The board build is the ZedBoard's (`iadtm_fpga/xilinx/zedboard_xc7z020/sms`), which
+   loads the cartridge from the SD card.
 
 ## Required Tools
 

@@ -17,8 +17,8 @@ its checks.
 | **Maturity** | Simulation Verified; the ZedBoard image (the sign-off board) is written and simulated, not yet built or run |
 | **Works** | Phases P0-P4 pass in simulation: memory and I/O decode, Sega mapper (512 KB), VDP registers, background, sprites, scrolling, line and frame interrupts, PSG |
 | **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, cartridge RAM, pad 2 |
-| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Hardware Verified (2026-12-16, `Alex Kidd in Miracle World`); QMTECH EP4CGX150 planned (`HW-035`) |
-| **Open issues** | `HW-035` (board builds), `FEAT-041` |
+| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Hardware Verified (2026-12-16, `Alex Kidd in Miracle World`) |
+| **Open issues** | `FEAT-041` (controller module) |
 
 ## Quick Start
 
@@ -88,7 +88,7 @@ by `CPU_DIV` (7 for a 25 MHz pixel clock: 3.571 MHz). The 256 x 192 picture is d
 
 | Board | Directory | State |
 | --- | --- | --- |
-| QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` | Simulation flow only; board build planned (`HW-035`) |
+| QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` | Simulation flow only; no board build (not required) |
 | ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/sms` | Hardware Verified 2026-12-16: `Alex Kidd in Miracle World` from the SD card, with picture, sprites, sound, the USB controller and the volume |
 
 ## Gates

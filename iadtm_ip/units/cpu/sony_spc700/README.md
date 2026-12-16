@@ -1,7 +1,7 @@
 # sony_spc700 — Sony SPC700 (SNES S-SMP CPU)
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../ISSUES.md) (`HW-028`).
+> [central issue index](../../../../ISSUES.md).
 
 The 8-bit processor of the SNES audio unit: all 256 opcodes, with the direct page, bit,
 word, multiply, divide and decimal instructions. The APU around it (RAM, timers, ports, boot

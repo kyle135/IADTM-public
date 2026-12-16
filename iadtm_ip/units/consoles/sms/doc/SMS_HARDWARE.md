@@ -452,4 +452,4 @@ A board build would normally use all three.
 - **No cartridge RAM** behind `$FFFC`.
 - **Full I/O port decode**: no port mirrors.
 - **No BIOS, no FM unit (YM2413), no second pad.**
-- **No controller module** (`FEAT-041` notes the inline key mapping).
+- **No controller module** (the keys are mapped inline, `FEAT-041`).

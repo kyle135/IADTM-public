@@ -437,6 +437,6 @@ PLL in the TurboDuo build, so CD audio needs no resampling).
 
 - **No multitap, SuperGrafx or Arcade Card** (`FEAT-050`).
 - **CD audio channel select and mix levels** are not checked against hardware.
-- **One HuCard per bitstream** in the HuCard build (`FEAT-041`); the TurboDuo build loads
-  the System Card into DDR with xsdb.
+- **The HuCard build** loads its HuCard from the SD card in JA (or builds one in); the
+  TurboDuo build loads the System Card into DDR with xsdb.
 - **The TurboDuo build** has not been run on the board yet (`FEAT-049`).

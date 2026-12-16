@@ -16,7 +16,7 @@ Board-level checks run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`;
 | [P2](#p2-tile-renderer) | Tile renderer, VRAM and CRAM | Done |
 | [P3](#p3-sound-and-mapper) | PSG and the Sega mapper | Done |
 | [P4](#p4-sprites-scrolling-and-line-interrupt) | Sprites, scrolling, line interrupt | Done |
-| [Board](#board-qualification) | Running on hardware | ZedBoard done (2026-12-16); QMTECH not started (`HW-035`) |
+| [Board](#board-qualification) | Running on hardware | ZedBoard done (2026-12-16) |
 
 ---
 
@@ -106,8 +106,7 @@ line, vertical scroll latched per frame, the scroll inhibits, and the line inter
 
 **Status.** The ZedBoard image (the sign-off board) is Hardware Verified (2026-12-16):
 `Alex Kidd in Miracle World` loaded from the SD card runs with a correct picture and sprites,
-its music, a USB controller and the SW5 volume. The QMTECH EP4CGX150 with its I/O board is
-still to get one (`HW-035`).
+its music, a USB controller and the SW5 volume. A QMTECH EP4CGX150 image is not required.
 
 **Still to do** for a production-accurate SMS: the items in the hardware description's
 [known limits](SMS_HARDWARE.md#12-known-limits), above all background-over-sprite

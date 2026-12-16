@@ -15,7 +15,7 @@ All checks run from this unit; `make check` runs the Verilator lint and every be
 | [12](#gate-12-system-bring-up) | System bring-up: memory map, test ROMs | Done |
 | [13](#gate-13-s-dsp) | S-DSP sound | Done |
 | [14](#gate-14-ppu-renderer) | PPU renderer | Done |
-| [Board](#board-bring-up) | Running on hardware | ZedBoard: Hardware Verified. QMTECH EP4CGX150: not yet loaded (`HW-028`) |
+| [Board](#board-bring-up) | Running on hardware | ZedBoard: Hardware Verified |
 
 ---
 
@@ -115,4 +115,4 @@ result screen reads correctly from rendered pixels.
 | Board | Status |
 | --- | --- |
 | ZedBoard ([`zedboard_xc7z020/snes`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/snes/README.md)) | Hardware Verified: the demo and third-party ROMs from block RAM; Super Mario World from an SD card through the PS DDR; pad 1; sound through the ADAU1761 |
-| QMTECH EP4CGX150 ([`qmtech_ep4cgx150/snes`](../../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes/README.md)) | Builds and meets timing; not yet loaded (`HW-028`) |
+| QMTECH EP4CGX150 ([`qmtech_ep4cgx150/snes`](../../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes/README.md)) | Builds and meets timing; never loaded (not required) |

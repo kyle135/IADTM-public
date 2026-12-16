@@ -237,5 +237,5 @@ the hardware's video, audio and controller behaviour.
 
 **Closes when** Gates W-Y are closed, supported ROMs run reproducibly in simulation and
 on hardware, timing closes on each supported board, and every remaining deviation is
-written down as a compatibility limit. The NES runs on the ZedBoard (2026-12-09); the
-QMTECH EP4CGX150 with its I/O board has no wrapper yet (`HW-037`).
+written down as a compatibility limit. The NES runs on the ZedBoard (2026-12-09), the
+consoles' sign-off board; a QMTECH EP4CGX150 wrapper is not required.

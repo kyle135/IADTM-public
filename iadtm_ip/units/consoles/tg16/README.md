@@ -18,7 +18,7 @@ block. **Gates:** [doc/TG16_GATES.md](doc/TG16_GATES.md) defines each gate in fu
 | **Maturity** | Hardware Verified on the ZedBoard (HuCard) |
 | **Works** | Gates A-P: every bench passes; `Bonk's Adventure` plays on the board with sound. TurboDuo phases 0-6: `Exile` boots from an SD card on the ZedBoard with its pictures and CD music |
 | **Boards** | ZedBoard: HuCard build and TurboDuo build (`DUO=1`) both run |
-| **Open issues** | `FEAT-049` (TurboDuo compatibility, phase 7), `FEAT-041` (run-time HuCard loading), `FEAT-050` (Arcade Card, SuperGrafx) |
+| **Open issues** | `FEAT-049` (TurboDuo compatibility, phase 7), `FEAT-050` (Arcade Card, SuperGrafx) |
 
 ## Quick Start
 

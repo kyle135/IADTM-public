@@ -8,9 +8,9 @@ This directory holds the board-level simulation flow for the shared SMS core in
 see that README for the console implementation, design docs, ROM tooling, and
 verification status.
 
-It sits under the QMTECH EP4CGX150 tree, but there is no EP4CGX150 SMS wrapper
-yet: the SMS's console boards are to be the QMTECH EP4CGX150 and the ZedBoard
-(`HW-035`).
+It sits under the QMTECH EP4CGX150 tree, but there is no EP4CGX150 SMS wrapper: the
+SMS runs on the ZedBoard (`iadtm_fpga/xilinx/zedboard_xc7z020/sms`, Hardware Verified
+2026-12-16), the ZedBoard is the consoles' sign-off board, and a QMTECH build is not required.
 
 ## What lives here
 
