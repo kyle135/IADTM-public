@@ -269,7 +269,9 @@ module md
     // The RESET instruction's output, E, /VMA and o_clk are unused (no M6800
     // peripheral; the RESET instruction does not reset the Z80 or the VDP here).
     /* verilator lint_off PINCONNECTEMPTY */
-    mot_68000 u_mot_68000                          //------------------------------------
+    mot_68000 #(
+        .HALT_INPUT         ( 0                 )  // Nothing else drives /HALT; tri1 is not built
+    ) u_mot_68000
     (   //-----------------------------------------//------------------------------------
         // 68000 pins                              // Direction, width, description
         //-----------------------------------------//------------------------------------

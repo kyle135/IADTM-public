@@ -16,11 +16,11 @@ block. **Gates:** [doc/MD_GATES.md](doc/MD_GATES.md) defines each gate in full.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified through Gate 9; the ZedBoard image (Gate 10, the sign-off board) is written and simulated, not yet built or run |
+| **Maturity** | Hardware Verified (2026-12-16): Gates 0-10 done; on the ZedBoard (the sign-off board) Streets of Rage 3 runs from the SD card with picture, YM2612 and PSG sound and a USB controller |
 | **Works** | Self-written cartridges boot; 3- and 6-button pads; the Z80 with its RAM, bank window and BUSREQ/RESET; the YM2612 (FM, DAC, timers) matching ymfm sample for sample; the PSG; stereo output; the VDP's ports, FIFO, memories, H32/H40 timing, interrupts, planes, window, scrolling, sprites, shadow/highlight and DMA (68000 bus, fill, copy), matching a reference pixel for pixel; cartridges with battery RAM; commercial and homebrew titles (see [Compatibility](#compatibility)) |
-| **Missing** | A Vivado build and a run on the ZedBoard (Gate 10) |
-| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/md`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/md/README.md), Simulation Verified |
-| **Open issues** | `FEAT-047` |
+| **Missing** | More commercial titles tried on the board |
+| **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/md`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/md/README.md), Hardware Verified |
+| **Open issues** | None |
 
 ## Quick Start
 
@@ -142,7 +142,7 @@ menus and music were not exercised.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/md` (Gate 10) | Written; `make sim_check` passes; not yet built or run |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/md` (Gate 10) | Hardware Verified (2026-12-16): timing met at 53.69 MHz (WNS +1.020 ns); Streets of Rage 3 from the SD card |
 
 ## Gates
 
@@ -160,7 +160,7 @@ Full definitions and checks: [doc/MD_GATES.md](doc/MD_GATES.md).
 | 7 | DMA and access slots | Done |
 | 8 | Sound | Done |
 | 9 | Cartridge SRAM, compatibility | Done |
-| 10 | ZedBoard | In progress: image written and simulated |
+| 10 | ZedBoard | Done |
 
 ## References
 

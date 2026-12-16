@@ -14,6 +14,10 @@
 //   +ppm=<file>      the last frame's picture (320 x 448, one pixel per 4 clocks)
 //   +right=N         hold BTNR from VGA frame N on
 //   +nodesc          expect no descriptor: LD5 on and md held in reset
+//   +swat=N +sw=H +btn=H  from VGA frame N on, set the switches to H and the buttons
+//                    to H (hex; SW1/2/0/7 are B/C/A/Start, BTNU/BTND Up/Down)
+//   +psglog          print every PSG write with pad 1's buttons (the demo's tone follows
+//                    A/B/C/Start)
 //
 // Checks: md starts and its 68000 does not halt; VGA horizontal sync every 1,710 clocks
 // and vertical every 896,040; the picture has at least four colours; row 200 moves one
@@ -180,6 +184,10 @@ module md_zed_core_tb;
         row_prev = row_cur;
     end
     always @(posedge clk) if (right_at >= 0 && vframe >= right_at) btn[0] <= 1'b1;
+    int sw_at = -1, sw_val = 0, btn_val = 0;
+    always @(posedge clk) if (sw_at >= 0 && vframe >= sw_at) begin sw <= sw_val[7:0]; btn <= btn_val[3:0]; end
+    always @(posedge clk) if ($test$plusargs("psglog") && u_core.u_md.o_psg_wr)
+        $display("frame %0d pad1 %03h psg %02h", vframe, u_core.u_md.i_pad1, u_core.u_md.o_psg_dat);
 
     // Sound range
     int snd_min = 0, snd_max = 0;
@@ -199,6 +207,9 @@ module md_zed_core_tb;
         frames = 6;
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("right=%d", right_at));
+        void'($value$plusargs("swat=%d", sw_at));
+        void'($value$plusargs("sw=%h", sw_val));
+        void'($value$plusargs("btn=%h", btn_val));
         nodesc = $test$plusargs("nodesc");
         use_sd = $test$plusargs("SD=");
         if (!use_sd) begin

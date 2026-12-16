@@ -19,7 +19,7 @@ All benches run from this unit with `make verilator_all` (twenty today).
 | [7](#gate-7-dma) | VDP DMA and access-slot timing | L | Done |
 | [8](#gate-8-sound) | YM2612 and PSG | M | Done |
 | [9](#gate-9-cartridge-and-compatibility) | Cartridge SRAM and compatibility | M | Done |
-| [10](#gate-10-zedboard) | ZedBoard image | L | Next |
+| [10](#gate-10-zedboard) | ZedBoard image | L | Done |
 
 Sizes are rough judgements relative to each other, not time estimates. Each closed gate's
 benches were also checked by breaking the RTL on purpose and confirming a check fails.
@@ -250,3 +250,9 @@ ZedBoard is the project's sign-off board for functionality. Block RAM need is ab
 52 of the 140 RAMB36: 36 for `md` and 16 for the battery RAM.
 
 **Closes when** timing closes at 53.69 MHz and a ROM runs on the board.
+
+**Closed** 2026-12-16. Timing: WNS +1.020 ns, with the 68000's registers on a 3/2 multicycle and
+the Z80's on 2/1. On the board the demo cartridge's bars, tone, pad (USB controller and the
+board's buttons and switches) and SW5 volume work, and Streets of Rage 3 loads from the SD
+card and plays with its music. The first build never ran the 68000: Vivado synthesised the
+pulled-up `/HALT` net as a constant 0 (`mot_68000` README, `/HALT Input`).

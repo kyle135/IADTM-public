@@ -339,7 +339,9 @@ module ng
     // The RESET instruction's output, /BG, E, /VMA, o_clk and o_bus_oe_n are unused until
     // later gates (there is no other bus master, and no M6800 peripheral).
     /* verilator lint_off PINCONNECTEMPTY */
-    mot_68000 u_mot_68000                          //------------------------------------
+    mot_68000 #(
+        .HALT_INPUT         ( 0                 )  // Nothing else drives /HALT; tri1 is not built
+    ) u_mot_68000
     (   //-----------------------------------------//------------------------------------
         // 68000 pins                              // Direction, width, description
         //-----------------------------------------//------------------------------------

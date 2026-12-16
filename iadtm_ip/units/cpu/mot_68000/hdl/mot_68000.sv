@@ -47,8 +47,12 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     parameter integer A = 24,                   // Address space width in bits (16 MB)
     parameter integer D = 16,                   // External data bus width in bits
-    parameter integer READ_AHEAD = 1            // 0: no instruction read-ahead (a bench that writes each
+    parameter integer READ_AHEAD = 1,           // 0: no instruction read-ahead (a bench that writes each
                                                 // instruction into memory just ahead of the fetch)
+    parameter integer HALT_INPUT = 1            // 1: /HALT is read from t_halt_n (another device may halt
+                                                // the CPU). 0: only the CPU's own double fault halts it, for
+                                                // an FPGA system where nothing else drives /HALT: Vivado
+                                                // builds an internal pulled-up (tri1) net as a constant 0
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -2373,7 +2377,7 @@ module mot_68000
         .i_dtack_n          ( i_dtack_n              ),
         .i_berr_n           ( i_berr_n               ),
         .i_vpa_n            ( i_vpa_n                ),
-        .i_halt_n           ( t_halt_n               ),
+        .i_halt_n           ( (HALT_INPUT != 0) ? t_halt_n : !r_double_fault ),
         .i_hold             ( w_bus_hold             ),
         .t_dat              ( t_dat                  ),
         .o_as_n             ( w_bus_as_n             ),

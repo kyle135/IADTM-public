@@ -70,7 +70,8 @@ start:  move.w  #$2700,sr
 .pal:   move.w  (a0)+,(VDP_DATA).l
         dbra    d0,.pal
 
-        ; Tiles 1-8: every pixel colour n (eight longwords of n x $11111111)
+        ; Tiles 1-8: rows 0-6 colour n (n x $11111111), row 7 colour 0, so the bars carry
+        ; a dark line every 8 lines and a vertical scroll shows
         VRAM_WR VRAM_TILE1
         moveq   #1,d1
 .tile:  move.l  d1,d2
@@ -78,9 +79,10 @@ start:  move.w  #$2700,sr
         move.l  d2,d3
         swap    d3
         or.l    d3,d2                   ; n x $11111111
-        moveq   #8-1,d0
+        moveq   #7-1,d0
 .trow:  move.l  d2,(VDP_DATA).l
         dbra    d0,.trow
+        move.l  #0,(VDP_DATA).l
         addq.w  #1,d1
         cmp.w   #9,d1
         bne.s   .tile

@@ -1697,6 +1697,18 @@ apart), the same routing has 28.96 ns of setup slack and 0.13 ns of hold slack. 
 build must scope that constraint to the core's registers and time `i_ce` itself (a net to
 every register) and the bus inputs as single-cycle paths.
 
+## /HALT Input
+
+`t_halt_n` is the 68000's open-drain `/HALT`: the core pulls it low on a double bus fault
+and, with `HALT_INPUT = 1` (the default), also reads it, so a system that wires it to a
+pulled-up net (`tri1`) shared with other devices can halt the CPU. Vivado builds a `tri1`
+net that only open-drain drivers reach (`1'b0` or `z`) as a constant 0, not as a pull-up
+(Verilator models the pull-up, so simulation passes): on the board the bus unit never
+saw `/HALT` high and the CPU never ran a bus cycle. A system where nothing else drives
+`/HALT` sets `HALT_INPUT = 0`; the bus unit then halts only on the core's own double
+fault. `md` and `ng` set it to 0 (2026-12-16, found on the Mega Drive's ZedBoard image
+with an ILA: `/AS` never fell after reset).
+
 ## Synthesis Results
 
 Gate 11. Target: a 16.67 MHz CPU clock (the fastest MC68000 speed grade), so a
@@ -2009,6 +2021,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.36 | 2026-12-16 | _pending_ | **`HALT_INPUT` parameter: Vivado builds a `tri1` `/HALT` as a constant 0.** With `HALT_INPUT = 0` the bus unit's halt input is the core's own double fault, not `t_halt_n`; the default (1) is unchanged. `md` and `ng` set it to 0: on the Mega Drive's ZedBoard image the 68000 never started a bus cycle, because Vivado synthesised `md`'s pulled-up `/HALT` net, driven only by `1'b0` or `z`, as a constant 0. See [/HALT Input](#halt-input). The Mega Drive and Neo Geo ZedBoard `make sim_check` pass. | `FEAT-047` |
 | 1.35 | 2026-12-14 | _pending_ | **Gate 17: address-error frames; `$FF` branch displacement.** The stacked PC of every operand address error follows the 68000's microcode (source reads, MOVE's destination, MOVEM, UNLK, `ADDX`/`SUBX`/`CMPM`, `CHK`, `JMP`/`JSR`, `BSR`, `DBcc`), with the access address of a long `-(An)`, the flags a faulting MOVE has set, and which registers have stepped, as in the vectors; `DBcc` to an odd target leaves Dn. `Bcc`/`BRA`/`BSR` with a `$FF` byte branch by -1 (it was taken as the 68020's long form and ignored). `mot_68000_step_tb` has `+AEDUMP`; `mot_68000_branch_tb`, `mot_68000_fetch_controller_tb` and `mot_68000_gate7_tb` now expect a `$FF` byte to branch by -1 (Gate 7's BSR and BRA take address errors, the BSR stacking its odd target). Vectors: 317,380 of 317,500 (99.96%, from 89.8%), 126 of 127 files complete; the 120 left are a word MOVE to `-(An)` whose frame IR should hold the next opcode, which this core has not fetched yet. `make regression` passes (Verilator 5.052). | |
 | 1.34 | 2026-12-11 | _pending_ | **Gate 17: An is stepped before an operand address error.** An `(An)+`/`-(An)` operand at an odd address updates An before the address error, as the 68000 does: the source of the ALU, MOVE, CHK and `ADDX`/`SUBX`/`CMPM` families and MOVE's destination; a long `(An)+` leaves An unchanged, and `CMPM`'s `(An)+` steps by 2. Vectors: 285,225 of 317,500 (89.8%, from 87.7%); all 32,275 failures end in an address error. `make regression` passes (Verilator 5.052). | |
 | 1.33 | 2026-12-11 | _pending_ | **Gate 17: `LINK A7` and `CHK` flags; every remaining vector failure is an address error.** `LINK A7` pushes A7 as it was before the decrement, as the 68000 does (was the decremented value; `sw/tests/stack_mem.s` updated). A `CHK` that doesn't trap clears N, Z, V and C (the 194 failures put down to a stacked-PC difference were these flags). Vectors: 278,550 of 317,500 (87.7%), 68 files complete; all 38,950 failures end in an address error. `make regression` passes (Verilator 5.052). | |

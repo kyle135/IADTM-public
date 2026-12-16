@@ -12,7 +12,7 @@ the ADAU1761 codec, and the buttons, switches and USB controllers act as the pad
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, the cartridge copied from a modelled SD card into the DDR byte for byte, and md held in reset without a cartridge descriptor. Not yet built with Vivado or run on the board (`FEAT-047`) |
+| Status | **Hardware Verified** (2026-12-16): Streets of Rage 3 loads from the SD card and plays with its picture, YM2612 and PSG music and a USB controller; the demo cartridge's bars, tone, pad (USB controller, buttons and switches) and SW5 volume work. Timing met (WNS +1.020 ns). `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, the cartridge copied from a modelled SD card into the DDR byte for byte, and md held in reset without a cartridge descriptor |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program` |
 | Top level | [`hdl/md_zedboard_top.sv`](hdl/md_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/md_zed_core.sv`](hdl/md_zed_core.sv), with [`hdl/md_ddr_cart.sv`](hdl/md_ddr_cart.sv), [`hdl/md_vga_doubler.sv`](hdl/md_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
@@ -119,8 +119,8 @@ With the demo cartridge:
 2. `make program`.
 3. LD7, LD1 and LD2 on, LD0 blinking about once a second, LD3, LD4 and LD5 off.
 4. Five of eight colour bars (white, yellow, cyan, green, magenta, then red, blue, grey) fill the screen and move left
-   one pixel a frame; a 440 Hz tone plays. With SW5 up, BTNU raises it and BTND lowers it.
-5. BTNR: the bars move right; BTNL: left again. BTNU / BTND (SW5 down): they move up / down while held.
+   one pixel a frame, with a dark line every 8 lines; a 440 Hz tone plays. With SW5 up, BTNU raises it and BTND lowers it.
+5. BTNR: the bars move right; BTNL: left again. BTNU / BTND (SW5 down): they move up / down while held (the dark lines show it).
 6. SW1 up (B): the tone rises to 554 Hz; SW2 up (C): 659 Hz; SW7 up (Start): silence.
 7. A USB controller in JC: LD6 on; its D-pad and buttons do the same.
 8. BTNC: the bars start again from their first position.
