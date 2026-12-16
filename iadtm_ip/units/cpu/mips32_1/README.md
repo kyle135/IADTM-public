@@ -70,6 +70,7 @@ the core in line with a MIPS 4KEc and to add an R3000A mode for the PlayStation 
     - [6.6 Cache Maintenance, Line Port and LL/SC](#66-cache-maintenance-line-port-and-llsc)
     - [6.7 R3000A Mode](#67-r3000a-mode)
     - [6.8 Big-Endian Option](#68-big-endian-option)
+    - [6.9 EJTAG Debug Mode](#69-ejtag-debug-mode)
   - [7. Instruction Set Coverage](#7-instruction-set-coverage)
     - [7.1 Instruction Families](#71-instruction-families)
     - [7.2 Per-Mnemonic Detail](#72-per-mnemonic-detail)
@@ -126,7 +127,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 |-------|-----------------|--------|
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
 | Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
-| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-16, Verilator 5.052 (rev 7.56) | 408 checks pass |
+| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-16, Verilator 5.052 (rev 7.57) | 444 checks pass |
 | `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-11, Verilator 5.052 (rev 7.38) | 18 and 36 checks pass |
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
@@ -144,8 +145,9 @@ traps, Reserved Instruction, Coprocessor Unusable, FPE) with EPC and Cause.BD fo
 slots, taken or not, and ERET; the CP0 of [§3.4](#34-coprocessor-interface); the MMU of
 [§3.5](#35-memory-management-unit); CP1 (S and W formats); and the CP2 port of
 [§6.5](#65-coprocessor-2-port); and the Release 2 instructions of [§7.4](#74-notes)
-(step 2 of the 4KEc map). RDHWR, RDPGPR/WRPGPR, EJTAG and the D format are not implemented:
-they raise Reserved Instruction. The UVM
+(step 2 of the 4KEc map), with RDPGPR/WRPGPR (step 4) and RDHWR (step 5). SDBBP and DERET
+need `EJTAG = 1` ([§6.9](#69-ejtag-debug-mode), step 9); without it they, and the D format,
+raise Reserved Instruction. The UVM
 predictor names the exception each instruction should take and checks every exception
 entry against it (`VER-038`, §8.2).
 
@@ -390,12 +392,15 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {15, 0}   | PRId     | Read-only `PRID` parameter, default `0x00490101` (FEAT-044) |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
 | {16, 0}   | Config   | `0x80000483` at reset (`0x80008483` with `BIG_ENDIAN = 1`): M=1, BE=`BIG_ENDIAN`, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
-| {16, 1}   | Config1  | Read-only: M=1 (Config2 follows, since FEAT-051 step 4), MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=1 (one Watch pair, since FEAT-051 step 5), CA=0, EP=0, FP=`FPU_ENABLE` (FEAT-044) |
+| {16, 1}   | Config1  | Read-only: M=1 (Config2 follows, since FEAT-051 step 4), MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=1 (one Watch pair, since FEAT-051 step 5), CA=0, EP=`EJTAG` (FEAT-051 step 9), FP=`FPU_ENABLE` (FEAT-044) |
 | {16, 2}   | Config2  | Read-only `0x80000000`: M=1 (Config3 follows), no L2 or L3 cache |
 | {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC = `EIC_ENABLE` (`0x00000060` with it), M=0. The fields the 4KEc leaves out read 0: SP (no 1 KB pages), MT, SM, TL, LPA, DSPP, ULRI |
 | {17, 0}   | LLAddr   | Read-only: bits [27:0] = physical address [31:4] of the most recent LL ([§6.6](#66-cache-maintenance-line-port-and-llsc)) |
 | {18, 0}   | WatchLo  | VAddr [31:3], I [2] (fetch), R [1] (load), W [0] (store); resets to 0 (see Watch below) |
 | {19, 0}   | WatchHi  | M [31] = 0 (one pair), G [30], ASID [23:16], Mask [11:3]; I/R/W status [2:0] set by a match, cleared by writing 1 |
+| {23, 0}   | Debug    | `EJTAG` only (else reads 0; [§6.9](#69-ejtag-debug-mode)): DBD [31], DM [30], NoDCR [29] = 1, CountDM [25] (R/W, reset 1), Ver [17:15] = 2, DExcCode [14:10], NoSSt [9] = 0, SSt [8] (R/W), DINT [5], DBp [1], DSS [0]; reset `0x22010000` |
+| {24, 0}   | DEPC     | `EJTAG` only: the PC of the last debug exception (the branch when Debug.DBD = 1); DERET returns to it; R/W |
+| {31, 0}   | DESAVE   | `EJTAG` only: a scratch register for the debug handler |
 | {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
 | {25, 1}   | PerfCnt0 | Counts its event in the enabled modes (FEAT-026) |
 | {25, 2}   | PerfCtl1 | As PerfCtl0; M reads 0 (the last pair) |
@@ -786,6 +791,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
 | `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
 | `BIG_ENDIAN` | `0` | 1: big-endian loads and stores (BE-32) and Config.BE = 1 ([§6.8](#68-big-endian-option)); 0: little-endian |
+| `EJTAG` | `0` | 1: EJTAG debug mode, the processor side ([§6.9](#69-ejtag-debug-mode)): SDBBP, DERET, single step, `dint`, Debug/DEPC/DESAVE, Config1.EP = 1. Ignored in the R3000A mode; 0: SDBBP and DERET are Reserved Instruction |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
 which passes `R2 = !R3000A` to `alu` (and from there `ROTATE` to `alu_shift` and
@@ -872,6 +878,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | `perf_ext`     | in  | 4         | Performance-counter events 4-7, one pulse per occurrence (tie to 0 if none; FEAT-026). |
 | `nmi`          | in  | 1         | Non-maskable interrupt: a rising edge requests one (the 4KEc's `SI_NMI`). Tie to 0 if unused; ignored in the R3000A mode. |
 | `soft_reset`   | in  | 1         | Soft reset: a rising edge requests one. Tie to 0 if unused; ignored in the R3000A mode. |
+| `dint`         | in  | 1         | Debug interrupt: a rising edge outside debug mode requests one (the 4KEc's `EJ_DINT`; [§6.9](#69-ejtag-debug-mode)). Tie to 0 if unused; ignored without `EJTAG`. |
 | `eic_ss`       | in  | 4         | EIC: the shadow set for the interrupt `hw_irq` presents (the 4KEc's `SI_EISS`). Tie to 0 without `EIC_ENABLE`. |
 | `eic_local`    | out | 4         | EIC: {Cause.PCI, Cause.TI, IP1, IP0}, the core's own requests, for the controller to prioritize (`SI_PCInt`, `SI_TimerInt`, `SI_SWInt`); 0 without `EIC_ENABLE`. |
 | `eic_ack`      | out | 1         | EIC: one clock when the core takes the interrupt `hw_irq` presents; 0 without `EIC_ENABLE`. |
@@ -1234,6 +1241,58 @@ big-endian values worked out by hand. Every test of that bench also checks each 
 transfer for alignment to its `d_HSIZE`. That check catches a halfword sent to an odd lane
 address: the data would still be right, but the bus transfer would not be legal AHB.
 
+### 6.9 EJTAG Debug Mode
+
+`EJTAG = 1` builds the processor side of EJTAG debug mode (step 9 of the
+[map](doc/MIPS32_1_4KEC_R3000A_MAP.md); EJTAG specification 2.6), the part a debug monitor
+running on the core needs. The probe side is not built: there is no TAP, no dmseg/drseg, no
+Debug Control Register (Debug.NoDCR = 1) and no hardware breakpoints, so ProbEn is 0 and
+every debug exception goes to `0xBFC0_0480`. `mips32_1x4_debug` gives JTAG memory access
+separately. The R3000A mode ignores the parameter.
+
+**Entering debug mode.** Three debug exceptions, in this priority (below only the soft
+reset; above NMI and the interrupts):
+
+| Exception | Raised by | DEPC | Debug bit |
+| --------- | --------- | ---- | --------- |
+| Single step (DSS) | Debug.SSt = 1: once an instruction leaves EX outside debug mode, the next instruction that is not a delay slot | that instruction | DSS [0] |
+| Debug interrupt (DINT) | a rising edge of `dint` outside debug mode; taken where an interrupt would be, whatever Status says; it also ends WAIT | the instruction it is taken at | DINT [5] |
+| Debug breakpoint (DBp) | SDBBP, at its own place in the priority, as BREAK | the SDBBP | DBp [1] |
+
+A debug exception sets Debug.DM, loads DEPC (the branch, with Debug.DBD = 1, for an
+instruction in a delay slot) and sets the bit of its kind, clearing the other two. Nothing
+else changes: not EPC, Cause, Status, BadVAddr or the shadow set. In debug mode the core
+is in kernel mode, takes no interrupt or Watch, ignores a `dint` edge, holds an NMI
+pending until DERET, and runs Count only while Debug.CountDM = 1. DERET clears DM and jumps to DEPC; it has no delay slot, and
+outside debug mode it is a Reserved Instruction.
+
+**Single step.** A step is one instruction, and a branch steps together with its delay
+slot. DSS is decided as the next instruction enters EX, before it does anything, so a
+load or store it stops makes no bus access (data_memory's request is gated, as for a
+Watch). When a stepped instruction raises an exception, or is an ERET, the step ends at
+the first instruction of where it went:
+
+```text
+ DERET → step 1: addiu       → DSS at beq          (DEPC = beq)
+ DERET → step 2: beq + slot  → DSS at lw           (the delay slot ran too)
+ DERET → step 3: lw          → DSS at syscall      (the lw's read went out once, after DERET)
+ DERET → step 4: syscall     → DSS at 0xBFC0_0380  (the general vector's first instruction)
+```
+
+**Exceptions in debug mode.** Any exception taken in debug mode (a TLB miss, an address
+error, another SDBBP) is a debug mode exception: Debug.DExcCode takes its ExcCode and the
+handler restarts at `0xBFC0_0480`. DEPC, DM and every other register keep their values, so
+a monitor that wants to survive one sets a flag before the risky access, as EJTAG
+monitors do. A soft reset leaves debug mode and returns Debug to its reset value.
+
+**Registers.** Debug {23, 0}, DEPC {24, 0} and DESAVE {31, 0} ([§3.4](#34-coprocessor-interface));
+software writes only Debug.CountDM and Debug.SSt. Config1.EP = 1. Without `EJTAG` the
+three read 0 and SDBBP and DERET are Reserved Instructions, as before.
+
+`make verilator_exception_check` T45 (EJTAG), T46 (SSTEP), T47 (DINT) and T48 (NO_EJTAG)
+check this, including that DSS stops a load before its bus read and that a `dint` edge in
+debug mode is ignored.
+
 ---
 
 ## 7. Instruction Set Coverage
@@ -1504,6 +1563,8 @@ Register transfers between the core and CP0/CP1/CP2, and the FP conditional move
 | `MTC0` | `CP0[{rd,sel}] ← rt` | Writes a GPR into a CP0 register. | Yes | Yes | `mips32_1.sv` rd_is_mtc0 + `coprocessor_0`; `mips32_1_sequence_coprocessor` (MTC0 $1,Count) |
 | `DI` / `EI` | `rt ← Status; Status.IE ← 0 / 1` | Disables or enables interrupts, returning the old Status (Release 2). Uses the MFC0 read and the MTC0 write of Status in one instruction. | Yes | Yes | `mips32_1.sv` rd_is_mfmc0; `mips32_1_sequence_r2`; `mips32_1_r2_tb` T2 |
 | `WAIT` | wait for an interrupt | Holds EX with `o_sleep` high until an enabled interrupt is pending ([§6.4](#64-interrupts-and-performance-events)). | Yes | Yes | `mips32_1.sv` `wait_hold`; `mips32_1_r2_tb` T3 |
+| `SDBBP` | software debug breakpoint | With `EJTAG`: a debug exception (Debug.DBp, DEPC = the SDBBP); in debug mode a debug mode exception (DExcCode Bp). Without it, Reserved Instruction ([§6.9](#69-ejtag-debug-mode)). | Yes | Yes | `mips32_1_exception_tb` T45, T46, T48 |
+| `DERET` | return from debug mode | With `EJTAG`, in debug mode: clears Debug.DM and jumps to DEPC (no delay slot). Outside debug mode, or without `EJTAG`, Reserved Instruction. | Yes | Yes | `mips32_1_exception_tb` T45-T48 |
 | `EHB` | `SLL r0, r0, 3` | Execution hazard barrier. The CP0 hazard is one instruction, which EHB fills, so it needs no hold. | Yes | Yes | `mips32_1_r2_tb` T4 (MTC0 Status.CU1, EHB, MFC1); `mips32_1_sequence_r2` |
 | `JR.HB` / `JALR.HB` | jump, hint bit 10 set | Instruction hazard barrier: the jump drops the fetch line buffer (keyed by virtual address) as it redirects, so the target is fetched under the current mapping. | Yes | Yes | `mips32_1.sv` `redirect_hb_c`; `mips32_1_r2_tb` T5/T6; `mips32_1_sequence_r2` |
 | `MFC1` | `rt ← FPR[fs]` | Reads a floating-point register into a GPR. | Yes | Yes | `mips32_1.sv` rd_is_mfc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (MFC1 $5,$f0) |
@@ -1543,7 +1604,7 @@ Every implemented class is driven by a sequence or a directed bench (TLBR and TL
   DI/EI, WAIT, EHB and JR.HB/JALR.HB; Config.AR = 1. None exists in the R3000A mode.
 - Release 2 since then: RDPGPR/WRPGPR (step 4, with shadow sets) and RDHWR with HWREna
   (step 5).
-- Not implemented, so Reserved Instruction: SDBBP/DERET (no EJTAG), MOVCI, LDC1/SDC1, MFHC2/MTHC2, LDC2/SDC2, and the D
+- Not implemented, so Reserved Instruction: SDBBP/DERET without `EJTAG` ([§6.9](#69-ejtag-debug-mode)), MOVCI, LDC1/SDC1, MFHC2/MTHC2, LDC2/SDC2, and the D
   format (FPE, Unimplemented Operation).
 - The 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md))
   lists what would be added.
@@ -1574,7 +1635,7 @@ against a predictor.
 | `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (commit order + GPR writeback compare) |
 | `hvl/test/` | **Complete** | UVM tests (`mips32_1_test`, `mips32_1_test_opcode_sweep`) |
 | `hvl/mips32_1_assert_tb.sv` | **Complete** | Directed exception classes with assertions (`questa_assert_smoke`, `vcs_assert_smoke`, `verilator_assert_smoke`) |
-| `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide, FPU and big-endian tests, 408 checks (`verilator_exception_check`) |
+| `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide, FPU, big-endian and EJTAG tests, 444 checks (`verilator_exception_check`) |
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
@@ -1693,7 +1754,7 @@ The other directed benches:
 
 ```bash
 make verilator_branch_check      # branches and jumps into the line buffer
-make verilator_exception_check   # exceptions, interrupts, divide, FPU, big-endian (408 checks)
+make verilator_exception_check   # exceptions, interrupts, divide, FPU, big-endian, EJTAG (444 checks)
 make verilator_cop2_check        # CP2 port (16 checks)
 make verilator_assert_smoke      # exception classes with assertions
 make verilator_core_lint         # lint the CPU RTL only
@@ -1838,7 +1899,7 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 | ID | Item |
 | -- | ---- |
-| `FEAT-051` | Hardware runs left in the 4KEc map: the ZedBoard PS1 rev 1.8 build and the ML505 TLB-pair firmware (steps 1 to 8 are built) |
+| `FEAT-051` | Hardware runs left in the 4KEc map: the ZedBoard PS1 rev 1.8 build and the ML505 TLB-pair firmware (steps 1 to 9 are built) |
 | OI-D4 | No vendor place-and-route characterization (below) |
 
 The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
@@ -1894,7 +1955,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44 (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48 (`FEAT-051`).
 
 ---
 
@@ -1905,6 +1966,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.57 | 2026-12-16 | _pending_ | **EJTAG debug mode, the processor side (step 9 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `EJTAG` (default 0, so every existing build is unchanged; ignored in the R3000A mode) and input `dint` (tied to 0 by every instantiation). With it: SDBBP (SPECIAL2 funct 111111) takes a debug exception, DERET (COP0 funct 011111) returns from debug mode (Reserved Instruction outside it), Debug.SSt single-steps (a branch steps with its delay slot; a stepped exception or ERET stops at the first instruction where it went; the step is decided as the instruction enters EX, so a stopped load or store makes no bus access), and a `dint` edge outside debug mode takes a debug interrupt where an interrupt would be taken (it also ends WAIT). `coprocessor_0`: Debug {23,0} (NoDCR = 1, Ver = 2, CountDM and SSt writable), DEPC {24,0}, DESAVE {31,0}, Config1.EP = `EJTAG`; a debug exception loads DEPC/DBD/the cause bit and sets DM and nothing else; any exception in debug mode only loads Debug.DExcCode; both vector to 0xBFC0_0480; in debug mode no interrupt, Watch or `dint` edge is taken, an NMI waits, the core is in kernel mode and Count runs only with CountDM. New [§6.9](#69-ejtag-debug-mode); CP0 table, parameters, ports and §7 rows. `mips32_1_exception_tb`: new T45 (EJTAG), T46 (SSTEP), T47 (DINT), T48 (NO_EJTAG); 444 checks pass (was 408). Mutants each fail the bench: a DSS in a delay slot (8 checks), no bus gate for DSS (1), a `dint` edge taken in debug mode (2), debug mode exceptions on the general path (3), Count running without CountDM (1), a debug entry writing EPC (4), DERET outside debug mode not RI (2), no step stop after an exception (6). `verilator_core_lint` shows its 6 baseline warnings with `EJTAG` 0 and 1 and in the R3000A mode; the regression of 34 jobs passes (core, CP0, `mips32_1x1`/`x2`/`x4` and the PS1 traces). |
 | 7.56 | 2026-12-16 | `ab5c72ea` | **Big-endian option (step 8 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `BIG_ENDIAN` (default 0, so every existing build is unchanged), passed to `data_memory` and `coprocessor_0`. `data_memory`: new block `p_swizzle` makes the lane address `maddr_c` (address bits 1:0 XOR 3 for LB/LBU/SB and LWL/LWR/SWL/SWR, XOR 2 for LH/LHU/SH, unchanged for words), which the beat plan, strobes and load steering now use, so the byte at address A is in lane 3 − A[1:0] (BE-32, word-invariant) and a big-endian LWL/LWR/SWL/SWR at offset k reuses the little-endian merge for offset 3 − k; `d_HADDR[1:0]` carries the lane address, so the repo's slaves work unchanged; alignment checks and the LL/SC link still use the program's address. `coprocessor_0`: Config.BE (bit 15) = `BIG_ENDIAN` (`0x80008483` at reset with it). New [§6.8](#68-big-endian-option). `mips32_1_exception_tb`: new T43 (BE) and T44 (BE_STROBES, `WRITE_STROBES = 1`), every load and store width and LWL/LWR/SWL/SWR at all four offsets against hand-worked values, plus a check on every test that each data transfer is aligned to its `d_HSIZE` (a halfword XOR of 3 instead of 2 passed the data checks and failed only this one); 408 checks pass (was 317). Mutants: no swizzle fails 42 checks, the halfword XOR of 3 fails 2, Config.BE forced to 0 fails 2. `verilator_core_lint` shows its 6 baseline warnings for both values of `BIG_ENDIAN`; `data_memory` UVM (xsim) passes, `UVM_ERROR` 0; the regression of 34 jobs passes (core, CP0, `mips32_1x1`/`x2`/`x4` and the PS1 `cpu_trace`, `cpu_trace_fpa`, `cpu_trace_tlb`, `system_trace` and `ddr_trace`). |
 | 7.55 | 2026-12-16 | `c67ab95e` | **ZedBoard PS1 timing with the R3000A debug registers (step 6 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); documentation only.** §6.7's known gap is closed: the PS1 board build with the COP0 data compare on the `memory_read` address path meets timing at 33.854 MHz (0.337 ns of setup slack on a GPU path; every CPU path has at least 0.450 ns). |
 | 7.54 | 2026-12-16 | `0718a6ec` | **LLAddr, Watch and Config3 (step 5 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); step 5 is complete.** LLAddr {17, 0}: `r_ll_paddr` takes `memory_phys_address` as an LL completes, and CP0 reads `{4'b0, ll_paddr[31:4]}` from the next-edge value `ll_paddr_n`; `data_memory`'s `ll_invalidate` now also takes `eret_req` ([§6.6](#66-cache-maintenance-line-port-and-llsc)). Watch ([§3.4](#34-coprocessor-interface)): `watch_addr_hit` compares `ex_pc` (WatchLo.I) and `memory_address` (R, W) with WatchLo under WatchHi.Mask and G/ASID (`tlb_asid`); `exc_watch` joins `exception_req` with ExcCode 23 above `exc_debug`, gates `memory_read`/`memory_write`, and leaves BadVAddr and Cause.CE alone; with `cp0_exl_or_erl` a match drives `watch_defer` (Cause.WP) instead, and `exc_wdef` takes the deferred Watch on `ex_async_ok` below the interrupt, NMI and soft reset. Config1.WR = 1; Config3's remaining fields read 0. Tests: exception T41 LLADDR, T42 WATCH (297 → 317); `coprocessor_0_interrupt_tb` 125. Results: exception 317, `verilator_interrupt_all` 125, TLB 83, refill 18, branch 36, R2 15, CP2 16, OS and assert smoke, `verilator_core_lint` with no new warnings, CP0 and core UVM `verilator_all` (`UVM_ERROR` 0); `mips32_1x4` lint, irq 45, irq_ctrl, fpu 23, run 17, debug, boot ROM, coh, icache_core 9, dcache_core, icache_smc, fetch_cpi; `mips32_1x2` decoder 10, irq 18, LL/SC 5; `mips32_1x1` `verilator_all`; PS1 `top_lint`, `cpu_trace` 69/69, `cpu_trace_fpa` 41/41, `cpu_trace_tlb` 1/1, `system_trace` 55/55, `ddr_trace` 45/45. |

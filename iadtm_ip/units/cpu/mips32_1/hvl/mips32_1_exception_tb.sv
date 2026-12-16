@@ -141,6 +141,16 @@
 //                fetch matches each take Watch (ExcCode 23) and make no access; with EXL set
 //                a store and a load complete and set Cause.WP and WatchHi's status, writing
 //                1 clears one status bit, and the deferred Watch follows when EXL clears.
+//   EJTAG      : EJTAG debug mode (FEAT-051 step 9, EJTAG = 1). Debug at reset, Config1.EP,
+//                DESAVE; SDBBP enters debug mode (DEPC, Debug.DBp, vector BFC0_0480); in
+//                debug mode a misaligned load and a second SDBBP are debug mode exceptions
+//                (Debug.DExcCode only); Count stops with CountDM = 0; DERET returns; DERET
+//                outside debug mode is RI. Status, EPC and BadVAddr are not touched.
+//   SSTEP      : single step: an ALU op, a branch with its delay slot, a load (stopped
+//                before its bus read), a SYSCALL (stops at the handler), the handler, ERET.
+//   DINT       : the debug interrupt in a loop, a second edge in debug mode (ignored), and
+//                one that ends WAIT.
+//   NO_EJTAG   : the default build: SDBBP and DERET are RI, Debug reads 0, Config1.EP = 0.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -229,6 +239,17 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         if ((TEST == 33) && (u_dut.u_registers.gpr[21] == 32'd1) && (u_dut.u_registers.gpr[16] >= 32'd20))
             soft_reset <= 1'b1;
     end
+    // DINT (T47): one-cycle pulses: when the loop count s0 reaches 5, once 4 cycles into
+    // debug mode (ignored there), and after 10 cycles asleep in WAIT.
+    logic dint = 1'b0, dint_a = 1'b0, dint_b = 1'b0, dint_c = 1'b0;
+    int   dm_cycles = 0;
+    always @(posedge clk) if (rst_n && (TEST == 47)) begin
+        dint <= 1'b0;
+        dm_cycles <= u_dut.cp0_debug_dm ? dm_cycles + 1 : 0;
+        if (!dint_a && (u_dut.u_registers.gpr[16] == 32'd5)) begin dint <= 1'b1; dint_a <= 1'b1; end
+        if (!dint_b && (dm_cycles == 4))                      begin dint <= 1'b1; dint_b <= 1'b1; end
+        if (!dint_c && (sleep_cycles >= 10))                  begin dint <= 1'b1; dint_c <= 1'b1; end
+    end
 
     // SRS (T35): an I-cache that always hits answers the line port from the ROM, so kseg0
     // code runs at one instruction a cycle (the AHB fetch here gives one every two) and a
@@ -302,14 +323,15 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                .EIC_ENABLE(TEST == 37),
                .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
                .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000),
-               .BIG_ENDIAN(TEST inside {[43:44]}), .WRITE_STROBES(TEST == 44)) u_dut (
+               .BIG_ENDIAN(TEST inside {[43:44]}), .WRITE_STROBES(TEST == 44),
+               .EJTAG(TEST inside {[45:47]})) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA), .d_HWSTRB(d_HWSTRB),
-        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .nmi(nmi), .soft_reset(soft_reset),
+        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .nmi(nmi), .soft_reset(soft_reset), .dint(dint),
         .eic_ss(eic_set), .eic_local(), .eic_ack(eic_ack),
         .perf_ext(4'h0), .hw_irq((TEST == 37) ? eic_ripl : {5'b0, irq}),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
@@ -1011,6 +1033,165 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[67] = 32'h1000_ffff; // b 0x10c
                 load_handler(224);
             end
+            45: begin
+                // EJTAG (FEAT-051 step 9): SDBBP, debug mode exceptions, CountDM, DERET.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[4] = 32'h3484_0100; // ori a0,a0,0x100
+                    rom[5] = 32'h2485_0080; // addiu a1,a0,128
+                    rom[6] = 32'h0000_b825; // move s7,zero
+                    rom[7] = 32'h4010_b800; // mfc0 s0,c0_debug
+                    rom[8] = 32'h4011_8001; // mfc0 s1,c0_config1
+                    rom[9] = 32'h2408_1234; // li t0,4660
+                    rom[10] = 32'h4088_f800; // mtc0 t0,c0_desave
+                    rom[11] = 32'h0000_00c0; // ehb
+                    rom[12] = 32'h4012_f800; // mfc0 s2,c0_desave
+                    rom[13] = 32'h7000_017f; // sdbbp 0x5
+                    rom[14] = 32'h2413_0001; // li s3,1
+                    rom[15] = 32'h4200_001f; // deret
+                    rom[16] = 32'h2414_0001; // li s4,1
+                    rom[17] = 32'h4003_4000; // mfc0 v1,c0_badvaddr
+                    rom[18] = 32'h2402_0001; // li v0,1
+                    rom[19] = 32'h1000_ffff; // b 4c <main+0x4c>
+                    rom[224] = 32'h400b_6800; // mfc0 t3,c0_cause
+                    rom[225] = 32'h4009_7000; // mfc0 t1,c0_epc
+                    rom[226] = 32'h2529_0004; // addiu t1,t1,4
+                    rom[227] = 32'h4089_7000; // mtc0 t1,c0_epc
+                    rom[228] = 32'h0000_00c0; // ehb
+                    rom[229] = 32'h4200_0018; // eret
+                    rom[288] = 32'h16e0_000b; // bnez s7,4b0 <dme>
+                    rom[290] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[291] = 32'hacba_0000; // sw k0,0(a1)
+                    rom[292] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[293] = 32'hacba_0004; // sw k0,4(a1)
+                    rom[294] = 32'h24a5_0008; // addiu a1,a1,8
+                    rom[295] = 32'h4015_6000; // mfc0 s5,c0_status
+                    rom[296] = 32'h4016_7000; // mfc0 s6,c0_epc
+                    rom[297] = 32'h2417_0001; // li s7,1
+                    rom[298] = 32'h8c8c_0001; // lw t4,1(a0)
+                    rom[300] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[301] = 32'hacba_0000; // sw k0,0(a1)
+                    rom[302] = 32'h24a5_0004; // addiu a1,a1,4
+                    rom[303] = 32'h26f7_0001; // addiu s7,s7,1
+                    rom[304] = 32'h240d_0002; // li t5,2
+                    rom[305] = 32'h16ed_0002; // bne s7,t5,4d0 <out>
+                    rom[307] = 32'h7000_007f; // sdbbp 0x1
+                    rom[308] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[309] = 32'h3c0e_fdff; // lui t6,0xfdff
+                    rom[310] = 32'h35ce_ffff; // ori t6,t6,0xffff
+                    rom[311] = 32'h034e_d024; // and k0,k0,t6
+                    rom[312] = 32'h409a_b800; // mtc0 k0,c0_debug
+                    rom[313] = 32'h0000_00c0; // ehb
+                    rom[314] = 32'h400f_4800; // mfc0 t7,c0_count
+                    rom[318] = 32'h4018_4800; // mfc0 t8,c0_count
+                    rom[319] = 32'h3c0e_0200; // lui t6,0x200
+                    rom[320] = 32'h034e_d025; // or k0,k0,t6
+                    rom[321] = 32'h409a_b800; // mtc0 k0,c0_debug
+                    rom[322] = 32'h0000_00c0; // ehb
+                    rom[323] = 32'h4019_4800; // mfc0 t9,c0_count
+                    rom[327] = 32'h401c_4800; // mfc0 gp,c0_count
+                    rom[328] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[329] = 32'h275a_0004; // addiu k0,k0,4
+                    rom[330] = 32'h409a_c000; // mtc0 k0,c0_depc
+                    rom[331] = 32'h0000_00c0; // ehb
+                    rom[332] = 32'h4200_001f; // deret
+            end
+            46: begin
+                // SSTEP (FEAT-051 step 9): the debug handler records Debug and DEPC, turns
+                // on single step at the SDBBP and turns it off at the tenth entry.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[4] = 32'h3484_0100; // ori a0,a0,0x100
+                    rom[5] = 32'h2485_0080; // addiu a1,a0,128
+                    rom[6] = 32'h7000_003f; // sdbbp
+                    rom[7] = 32'h2610_0001; // addiu s0,s0,1
+                    rom[8] = 32'h1000_0002; // b 2c <tgt>
+                    rom[9] = 32'h2631_0001; // addiu s1,s1,1
+                    rom[10] = 32'h2652_0001; // addiu s2,s2,1
+                    rom[11] = 32'h8c93_0004; // lw s3,4(a0)
+                    rom[12] = 32'h0000_000c; // syscall
+                    rom[13] = 32'h2694_0001; // addiu s4,s4,1
+                    rom[14] = 32'h2402_0001; // li v0,1
+                    rom[15] = 32'h1000_ffff; // b 3c <tgt+0x10>
+                    rom[224] = 32'h4009_7000; // mfc0 t1,c0_epc
+                    rom[225] = 32'h2529_0004; // addiu t1,t1,4
+                    rom[226] = 32'h4089_7000; // mtc0 t1,c0_epc
+                    rom[227] = 32'h0000_00c0; // ehb
+                    rom[228] = 32'h4200_0018; // eret
+                    rom[288] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[289] = 32'hacba_0000; // sw k0,0(a1)
+                    rom[290] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[291] = 32'hacba_0004; // sw k0,4(a1)
+                    rom[292] = 32'h24a5_0008; // addiu a1,a1,8
+                    rom[293] = 32'h277b_0001; // addiu k1,k1,1
+                    rom[294] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[295] = 32'h3359_0002; // andi t9,k0,0x2
+                    rom[296] = 32'h1320_0006; // beqz t9,4bc <dbg+0x3c>
+                    rom[298] = 32'h4019_c000; // mfc0 t9,c0_depc
+                    rom[299] = 32'h2739_0004; // addiu t9,t9,4
+                    rom[300] = 32'h4099_c000; // mtc0 t9,c0_depc
+                    rom[301] = 32'h375a_0100; // ori k0,k0,0x100
+                    rom[302] = 32'h409a_b800; // mtc0 k0,c0_debug
+                    rom[303] = 32'h2419_000a; // li t9,10
+                    rom[304] = 32'h1779_0005; // bne k1,t9,4d8 <dbg+0x58>
+                    rom[306] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[307] = 32'h2419_feff; // li t9,-257
+                    rom[308] = 32'h0359_d024; // and k0,k0,t9
+                    rom[309] = 32'h409a_b800; // mtc0 k0,c0_debug
+                    rom[310] = 32'h0000_00c0; // ehb
+                    rom[311] = 32'h4200_001f; // deret
+            end
+            47: begin
+                // DINT (FEAT-051 step 9): the handler records Debug and DEPC, then stays in
+                // debug mode for a short loop before DERET.
+                    rom[0] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[1] = 32'h3484_0100; // ori a0,a0,0x100
+                    rom[2] = 32'h2485_0080; // addiu a1,a0,128
+                    rom[3] = 32'h2610_0001; // addiu s0,s0,1
+                    rom[4] = 32'h2a08_0028; // slti t0,s0,40
+                    rom[5] = 32'h1500_fffd; // bnez t0,c <loop>
+                    rom[7] = 32'h2411_0001; // li s1,1
+                    rom[8] = 32'h4200_0020; // wait
+                    rom[9] = 32'h2412_0001; // li s2,1
+                    rom[10] = 32'h2402_0001; // li v0,1
+                    rom[11] = 32'h1000_ffff; // b 2c <loop+0x20>
+                    rom[288] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[289] = 32'hacba_0000; // sw k0,0(a1)
+                    rom[290] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[291] = 32'hacba_0004; // sw k0,4(a1)
+                    rom[292] = 32'h24a5_0008; // addiu a1,a1,8
+                    rom[293] = 32'h2419_0014; // li t9,20
+                    rom[294] = 32'h2739_ffff; // addiu t9,t9,-1
+                    rom[295] = 32'h1720_fffe; // bnez t9,498 <dbg+0x18>
+                    rom[297] = 32'h4200_001f; // deret
+            end
+            48: begin
+                // NO_EJTAG (FEAT-051 step 9): EJTAG = 0. The general handler records Cause.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[4] = 32'h3484_0100; // ori a0,a0,0x100
+                    rom[5] = 32'h2485_0080; // addiu a1,a0,128
+                    rom[6] = 32'h7000_003f; // sdbbp
+                    rom[7] = 32'h4200_001f; // deret
+                    rom[8] = 32'h4010_b800; // mfc0 s0,c0_debug
+                    rom[9] = 32'h4011_8001; // mfc0 s1,c0_config1
+                    rom[10] = 32'h2402_0001; // li v0,1
+                    rom[11] = 32'h1000_ffff; // b 2c <main+0x2c>
+                    rom[224] = 32'h400b_6800; // mfc0 t3,c0_cause
+                    rom[225] = 32'hacab_0000; // sw t3,0(a1)
+                    rom[226] = 32'h24a5_0004; // addiu a1,a1,4
+                    rom[227] = 32'h4009_7000; // mfc0 t1,c0_epc
+                    rom[228] = 32'h2529_0004; // addiu t1,t1,4
+                    rom[229] = 32'h4089_7000; // mtc0 t1,c0_epc
+                    rom[230] = 32'h0000_00c0; // ehb
+                    rom[231] = 32'h4200_0018; // eret
+            end
             43, 44: begin
                 // BIG_ENDIAN (FEAT-051 step 8): a BIG_ENDIAN core (BE_STROBES: with
                 // WRITE_STROBES, the bench taking write lanes from HWSTRB). Every load and
@@ -1242,7 +1423,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
-        repeat ((TEST >= 8) ? 1200 : 600) @(posedge clk);
+        repeat ((TEST >= 45) ? 3000 : (TEST >= 8) ? 1200 : 600) @(posedge clk);
         check(bus_misalign == 0, $sformatf("bus: every data transfer is aligned to its HSIZE (%0d not)", bus_misalign));
         case (TEST)
             0: begin
@@ -1604,6 +1785,56 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(5) == 32'd5 && gpr(4) != 32'h0 && gpr(6) == 32'h77,
                                                 $sformatf("hwr cu0: user RDHWR with CU0 reads CPUNum 5 and CC (%08h %08h %08h)", gpr(5), gpr(4), gpr(6)));
             end
+            45: begin
+                check(gpr(16) == 32'h2201_0000, $sformatf("ejtag: Debug at reset: NoDCR, CountDM, Ver 2 (%08h)", gpr(16)));
+                check(gpr(17)[1],               $sformatf("ejtag: Config1.EP = 1 (%08h)", gpr(17)));
+                check(gpr(18) == 32'h1234,      $sformatf("ejtag: DESAVE holds a write (%08h)", gpr(18)));
+                check(dmem[32] == 32'h6201_0002 && dmem[33] == 32'hBFC0_0034,
+                                                $sformatf("ejtag: SDBBP: DM, DBp, DEPC = the SDBBP (%08h %08h)", dmem[32], dmem[33]));
+                check(gpr(21) == 32'h0040_0000 && gpr(22) == 32'h0,
+                                                $sformatf("ejtag: in debug mode Status and EPC are untouched (%08h %08h)", gpr(21), gpr(22)));
+                check(dmem[34] == 32'h6201_1002, $sformatf("ejtag: misaligned load in debug mode: DExcCode AdEL (%08h)", dmem[34]));
+                check(dmem[35] == 32'h6201_2402, $sformatf("ejtag: SDBBP in debug mode: DExcCode Bp (%08h)", dmem[35]));
+                check(gpr(3) == 32'h0,          $sformatf("ejtag: BadVAddr untouched by the debug mode AdEL (%08h)", gpr(3)));
+                check(gpr(15) == gpr(24) && gpr(25) != gpr(28),
+                                                $sformatf("ejtag: Count stops with CountDM = 0, runs with 1 (%0d %0d, %0d %0d)", gpr(15), gpr(24), gpr(25), gpr(28)));
+                check(gpr(19) == 32'd1 && !u_dut.cp0_debug_dm,
+                                                $sformatf("ejtag: DERET returns past the SDBBP and leaves debug mode (%0d)", gpr(19)));
+                check(gpr(11)[6:2] == 5'd10 && gpr(9) == 32'hBFC0_0040 && gpr(20) == 32'd1,
+                                                $sformatf("ejtag: DERET outside debug mode is RI (Cause %08h, EPC+4 %08h)", gpr(11), gpr(9)));
+                check(exc_count == 4 && gpr(2) == 32'd1, $sformatf("ejtag: four exceptions, finished (%0d, %0d)", exc_count, gpr(2)));
+            end
+            46: begin : sstep_checks
+                logic [31:0] depc [10];
+                depc = '{32'hBFC0_0018, 32'hBFC0_0020, 32'hBFC0_002C, 32'hBFC0_0030, 32'hBFC0_0380,
+                         32'hBFC0_0384, 32'hBFC0_0388, 32'hBFC0_038C, 32'hBFC0_0390, 32'hBFC0_0034};
+                check(exc_count == 11 && gpr(2) == 32'd1, $sformatf("sstep: SDBBP, nine steps and a SYSCALL, finished (%0d, %0d)", exc_count, gpr(2)));
+                for (int i = 0; i < 10; i++)
+                    check(dmem[32 + 2*i] == ((i == 0) ? 32'h6201_0002 : 32'h6201_0101) && dmem[33 + 2*i] == depc[i],
+                          $sformatf("sstep: entry %0d: Debug %08h, DEPC %08h (%08h %08h)", i,
+                                    (i == 0) ? 32'h6201_0002 : 32'h6201_0101, depc[i], dmem[32 + 2*i], dmem[33 + 2*i]));
+                check(gpr(16) == 32'd1 && gpr(17) == 32'd1 && gpr(18) == 32'd0,
+                                                $sformatf("sstep: the branch ran its delay slot, skipped the next (%0d %0d %0d)", gpr(16), gpr(17), gpr(18)));
+                check(gpr(19) == 32'h1122_3344 && (dbus_count - dwr_count) == 1,
+                                                $sformatf("sstep: the load ran once, no read before its step (%08h, %0d reads)", gpr(19), dbus_count - dwr_count));
+                check(gpr(20) == 32'd1,         $sformatf("sstep: ERET returned past the SYSCALL (%0d)", gpr(20)));
+            end
+            47: begin
+                check(exc_count == 2 && dint_a && dint_b && dint_c,
+                                                $sformatf("dint: two debug interrupts; the edge in debug mode is ignored (%0d)", exc_count));
+                check(dmem[32] == 32'h6201_0020 && dmem[33] >= 32'hBFC0_000C && dmem[33] <= 32'hBFC0_0018,
+                                                $sformatf("dint: in the loop: DM, DINT, DEPC in the loop (%08h %08h)", dmem[32], dmem[33]));
+                check(dmem[34] == 32'h6201_0020 && dmem[35] == 32'hBFC0_0024 && dmem[36] == 32'h1122_3344,
+                                                $sformatf("dint: WAIT ends, DEPC = the instruction after it (%08h %08h)", dmem[34], dmem[35]));
+                check(gpr(16) == 32'd40 && gpr(17) == 32'd1 && gpr(18) == 32'd1 && gpr(2) == 32'd1,
+                                                $sformatf("dint: the program ran on to the end (%0d %0d %0d %0d)", gpr(16), gpr(17), gpr(18), gpr(2)));
+            end
+            48: begin
+                check(exc_count == 2 && dmem[32][6:2] == 5'd10 && dmem[33][6:2] == 5'd10,
+                                                $sformatf("no ejtag: SDBBP and DERET are RI (%0d, %08h %08h)", exc_count, dmem[32], dmem[33]));
+                check(gpr(16) == 32'h0 && !gpr(17)[1] && gpr(2) == 32'd1,
+                                                $sformatf("no ejtag: Debug reads 0, Config1.EP = 0 (%08h %08h)", gpr(16), gpr(17)));
+            end
             43, 44: begin : be_checks
                 automatic string nm = (TEST == 43) ? "be" : "be strobes";
                 logic [31:0] lwl [4], lwr [4], swl [4], swr [4];
@@ -1708,7 +1939,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 45;
+    localparam int N = 49;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1758,6 +1989,10 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(42)) u_env_watch        (done[42], pass[42], fail[42]);
     mips32_1_exception_env #(.TEST(43)) u_env_be           (done[43], pass[43], fail[43]);
     mips32_1_exception_env #(.TEST(44)) u_env_be_strobes   (done[44], pass[44], fail[44]);
+    mips32_1_exception_env #(.TEST(45)) u_env_ejtag        (done[45], pass[45], fail[45]);
+    mips32_1_exception_env #(.TEST(46)) u_env_sstep        (done[46], pass[46], fail[46]);
+    mips32_1_exception_env #(.TEST(47)) u_env_dint         (done[47], pass[47], fail[47]);
+    mips32_1_exception_env #(.TEST(48)) u_env_no_ejtag     (done[48], pass[48], fail[48]);
 
     initial begin
         wait (&done);

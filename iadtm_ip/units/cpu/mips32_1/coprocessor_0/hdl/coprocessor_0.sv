@@ -95,6 +95,11 @@
 //                                           watch_defer sets Cause.WP; o_watch_deferred asks for
 //                                           the deferred exception. Config1.WR = 1.
 //                    v2.14 2026-12-16  KDG  FEAT-051 step 8: parameter BIG_ENDIAN sets Config.BE.
+//                    v2.15 2026-12-16  KDG  FEAT-051 step 9: EJTAG debug mode (parameter EJTAG):
+//                                           Debug {23,0}, DEPC {24,0}, DESAVE {31,0}; debug
+//                                           exception entry (exc_ejtag) and debug mode
+//                                           exceptions to 0xBFC0_0480; DERET (deret_req);
+//                                           Config1.EP = EJTAG.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -114,7 +119,8 @@ module coprocessor_0
     parameter bit          COP2    = 1'b0,       // Config1.C2: the CP2 port is present
     parameter int          SHADOW_SETS = 1,      // GPR sets: 1 (none), 2 or 4 (SRSCtl.HSS = SHADOW_SETS - 1)
     parameter bit          EIC_ENABLE  = 1'b0,   // Config3.VEIC: an external interrupt controller drives hw_irq
-    parameter bit          BIG_ENDIAN  = 1'b0    // Config.BE: the core's data lanes are big-endian (FEAT-051 step 8)
+    parameter bit          BIG_ENDIAN  = 1'b0,   // Config.BE: the core's data lanes are big-endian (FEAT-051 step 8)
+    parameter bit          EJTAG       = 1'b0    // EJTAG debug mode: Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -158,6 +164,12 @@ module coprocessor_0
     input  wire          exc_nmi,                // [I][1] The exception is an NMI (FEAT-051 step 4)
     input  wire          exc_soft_reset,         // [I][1] The exception is a soft reset (FEAT-051 step 4)
     input  wire          eret_req,               // [I][1] ERET instruction commits this cycle
+    // EJTAG debug mode (FEAT-051 step 9); tie 0 without EJTAG
+    input  wire          exc_ejtag,              // [I][1] With exception_req: a debug exception (DSS, DBp or DINT)
+    input  wire  [  2:0] exc_ejtag_cause,        // [I][3] {DINT, DBp, DSS}: which one
+    input  wire          deret_req,              // [I][1] DERET commits this cycle (Debug.DM is set)
+    output logic         o_debug_dm,             // [O][1] Debug.DM: the core is in debug mode
+    output logic         o_debug_sst,            // [O][1] Debug.SSt: single-step is on
     output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
     output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
     input  wire [31:0]   tlb_read_entry_hi,      // [I][32] MMU readback for TLBR → EntryHi
@@ -410,11 +422,79 @@ module coprocessor_0
     assign o_watchlo        = r_watchlo;
     assign o_watchhi        = r_watchhi;
     assign o_exl_or_erl     = r_cp0.r_status[CP0_STATUS_EXL_BIT] || r_cp0.r_status[CP0_STATUS_ERL_BIT];
-    assign o_watch_deferred = r_cp0.r_cause[CP0_CAUSE_WP_BIT] && !o_exl_or_erl;
+    assign o_watch_deferred = r_cp0.r_cause[CP0_CAUSE_WP_BIT] && !o_exl_or_erl && !w_dm;
     wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
                          && ((exc_code == CP0_EXC_MOD) || (exc_code == CP0_EXC_TLBL)
                              || (exc_code == CP0_EXC_TLBS));
     wire [D-1:0] w_index_probe = {!tlb_probe_hit, {(D-6){1'b0}}, tlb_probe_index} & (INDEX_WMASK | 32'h8000_0000);
+
+    //-----------------------------------------------------------------------------------
+    // EJTAG debug mode (FEAT-051 step 9; EJTAG specification 2.6, the processor side).
+    // There is no probe: no dseg, no DCR (Debug.NoDCR = 1) and no hardware breakpoints, so
+    // ProbEn is 0 and every debug exception vectors to 0xBFC0_0480.
+    //   Debug {23,0}: DBD[31], DM[30], NoDCR[29] = 1, CountDM[25] (R/W, reset 1), Ver[17:15]
+    //                 = 2 (EJTAG 2.6), DExcCode[14:10], NoSSt[9] = 0, SSt[8] (R/W), DINT[5],
+    //                 DBp[1], DSS[0]. Software writes only CountDM and SSt.
+    //   DEPC {24,0}: the PC a debug exception was taken at (the branch when DBD = 1); DERET
+    //                 returns to it. DESAVE {31,0}: a scratch register for the handler.
+    // A debug exception (exc_ejtag: single step, SDBBP, DINT) taken outside debug mode
+    // loads DEPC, Debug.DBD and the DSS/DBp/DINT bits and sets DM; nothing else changes
+    // (not EPC, Cause, Status or BadVAddr). Any exception taken in debug mode is a debug
+    // mode exception: Debug.DExcCode takes its ExcCode, the handler restarts at the vector,
+    // and nothing else changes. In debug mode the core is in kernel mode, takes no
+    // interrupt or deferred Watch, and Count runs only while CountDM = 1. A soft reset
+    // leaves debug mode and returns Debug to its reset value.
+    //-----------------------------------------------------------------------------------
+    localparam logic [31:0] DEBUG_VECTOR = 32'hBFC0_0480;
+    localparam logic [31:0] DEBUG_WMASK  = 32'h0200_0100;   // CountDM, SSt
+    logic        r_dbg_dbd, r_dbg_dm, r_dbg_countdm, r_dbg_sst, r_dbg_dint, r_dbg_dbp, r_dbg_dss;
+    logic [4:0]  r_dbg_dexccode;
+    logic [31:0] r_depc, r_desave;
+    wire w_dm           = EJTAG && r_dbg_dm;
+    wire w_exc_dbg_entry = EJTAG && exception_req && exc_ejtag && !w_exc_reset_kind && !w_dm;
+    wire w_exc_dbg_mode  = EJTAG && exception_req && !w_exc_reset_kind && w_dm;
+    wire w_exc_ejtag_any = w_exc_dbg_entry || w_exc_dbg_mode;
+    // An exception that takes the general path (EPC, Cause, EXL)
+    wire w_exc_general   = exception_req && !w_exc_reset_kind && !w_exc_ejtag_any;
+    wire w_deret        = EJTAG && deret_req && !exception_req && w_dm;
+    function automatic logic [31:0] debug_compose(input logic countdm, input logic sst);
+        return {r_dbg_dbd, w_dm, 1'b1 /* NoDCR */, 1'b0, 1'b0, 1'b0, countdm, 7'd0,
+                3'd2 /* Ver */, r_dbg_dexccode, 1'b0 /* NoSSt */, sst, 2'b00,
+                r_dbg_dint, 3'b000, r_dbg_dbp, r_dbg_dss};
+    endfunction
+    wire w_mtc0_debug = EJTAG && w_mtc0_commit && (cp0_addr == `CP0(23, 0));
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            {r_dbg_dbd, r_dbg_dm, r_dbg_sst, r_dbg_dint, r_dbg_dbp, r_dbg_dss} <= '0;
+            r_dbg_countdm  <= 1'b1;
+            r_dbg_dexccode <= 5'd0;
+            r_depc         <= 32'd0;
+            r_desave       <= 32'd0;
+        end else if (EJTAG) begin
+            if (exception_req && exc_soft_reset) begin
+                {r_dbg_dbd, r_dbg_dm, r_dbg_sst, r_dbg_dint, r_dbg_dbp, r_dbg_dss} <= '0;
+                r_dbg_countdm <= 1'b1;
+            end else if (w_exc_dbg_entry) begin
+                r_depc    <= exc_epc;
+                r_dbg_dbd <= exc_bd;
+                r_dbg_dm  <= 1'b1;
+                {r_dbg_dint, r_dbg_dbp, r_dbg_dss} <= exc_ejtag_cause;
+            end else if (w_exc_dbg_mode) begin
+                r_dbg_dexccode <= exc_code;
+            end else if (w_deret) begin
+                r_dbg_dm <= 1'b0;
+            end else begin
+                if (w_mtc0_debug) begin
+                    r_dbg_countdm <= cp0_wdata[25];
+                    r_dbg_sst     <= cp0_wdata[8];
+                end
+                if (w_mtc0_commit && (cp0_addr == `CP0(24, 0))) r_depc   <= cp0_wdata;
+                if (w_mtc0_commit && (cp0_addr == `CP0(31, 0))) r_desave <= cp0_wdata;
+            end
+        end
+    end
+    assign o_debug_dm  = w_dm;
+    assign o_debug_sst = EJTAG && r_dbg_sst;
 
     //-----------------------------------------------------------------------------------
     // Config and Config1 (FEAT-044, MIPS32 PRA §9.30-9.31). Only Config.K0 is writable.
@@ -422,13 +502,13 @@ module coprocessor_0
     //            (Release 2, FEAT-051 step 2), MT=1 (TLB), VI=0.
     //   Config1: M=1 (Config2 follows, FEAT-051 step 4), MMUSize-1 = N-1, the I- and D-cache geometry from ICACHE_CFG and
     //            DCACHE_CFG (the core has no caches itself; the SoC that adds them says
-    //            so), C2=COP2, MD=0, PC=1 (FEAT-026 counters), WR=0, CA=0, EP=0, FP=FPU.
+    //            so), C2=COP2, MD=0, PC=1 (FEAT-026 counters), WR=1, CA=0, EP=EJTAG, FP=FPU.
     //-----------------------------------------------------------------------------------
     function automatic logic [D-1:0] config_compose(input logic [2:0] k0);
         return {1'b1, 15'd0, BIG_ENDIAN, 2'd0, 3'd1, 3'd1, 3'd0, 1'b0, k0};
     endfunction
     localparam logic [D-1:0] CONFIG1_VALUE = {1'b1, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
-                                              COP2, 1'b0, 1'b1, 1'b1 /* WR */, 1'b0, 1'b0, FPU};
+                                              COP2, 1'b0, 1'b1, 1'b1 /* WR */, 1'b0, EJTAG /* EP */, FPU};
 
     //-----------------------------------------------------------------------------------
     // Performance counters (FEAT-026, MIPS32 PRA PerfCtl/PerfCnt). PerfCtl:
@@ -521,6 +601,9 @@ module coprocessor_0
                     r_cp0.r_srsmap  <= 16'd0;
                 end
             end
+            // A debug exception or a debug mode exception changes only the EJTAG registers
+            else if (w_exc_ejtag_any) begin
+            end
             else if (exception_req) begin
                 if (!r_cp0.r_status[CP0_STATUS_EXL_BIT]) begin
                     r_cp0.r_epc                  <= exc_epc;
@@ -552,6 +635,8 @@ module coprocessor_0
             // register; the controller redirects the PC to ErrorEPC (ERL set) or EPC
             // via exception_vector / exception_taken combinationally below.
             //---------------------------------------------------------------------------
+            else if (w_deret) begin
+            end
             else if (eret_req) begin
                 if (r_cp0.r_status[CP0_STATUS_ERL_BIT])
                     r_cp0.r_status[CP0_STATUS_ERL_BIT] <= 1'b0;
@@ -628,7 +713,7 @@ module coprocessor_0
             // Free-running Count register. A same-cycle MTC0 Count write wins so
             // software can explicitly seed/set Count deterministically.
             //---------------------------------------------------------------------------
-            if (!w_mtc0_write_count)
+            if (!w_mtc0_write_count && !(w_dm && !r_dbg_countdm))
                 r_cp0.r_count <= r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
 
             // Performance counters: an MTC0 write wins over that cycle's event
@@ -690,6 +775,9 @@ module coprocessor_0
             `CP0(16, 2): cp0_rdata_comb = CP0_CONFIG2_VALUE;
             `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE | (EIC_ENABLE ? CP0_CONFIG3_VEIC : 32'd0);
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
+            `CP0(23, 0): cp0_rdata_comb = EJTAG ? debug_compose(r_dbg_countdm, r_dbg_sst) : 32'd0;
+            `CP0(24, 0): cp0_rdata_comb = EJTAG ? r_depc   : 32'd0;
+            `CP0(31, 0): cp0_rdata_comb = EJTAG ? r_desave : 32'd0;
             `CP0(25, 0): cp0_rdata_comb = {1'b1, 20'd0, r_cp0.r_perfctl0};
             `CP0(25, 1): cp0_rdata_comb = r_cp0.r_perfcnt0;
             `CP0(25, 2): cp0_rdata_comb = {1'b0, 20'd0, r_cp0.r_perfctl1};
@@ -731,6 +819,8 @@ module coprocessor_0
                 `CP0(15, 1):
                     cp0_rdata_next = {2'b10, cp0_wdata[29:12], 2'b00, CORE_ID[9:0]};
                 `CP0(16, 0): cp0_rdata_next = config_compose(cp0_wdata[2:0]);
+                `CP0(23, 0): if (EJTAG) cp0_rdata_next = debug_compose(cp0_wdata[25], cp0_wdata[8]);
+                `CP0(24, 0), `CP0(31, 0): if (EJTAG) cp0_rdata_next = cp0_wdata;
                 default: ;
             endcase
         end else if (cp0_en && !cp0_we) begin
@@ -747,7 +837,7 @@ module coprocessor_0
         end
 
         if ((cp0_read_addr == `CP0(9, 0)) && !w_mtc0_write_count)
-            cp0_rdata_next = r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
+            cp0_rdata_next = r_cp0.r_count + {{(D-1){1'b0}}, !(w_dm && !r_dbg_countdm)};
         if (cp0_read_addr == `CP0(1, 0))
             cp0_rdata_next = {{(D-TLB_IW){1'b0}}, random_next};
         if (cp0_read_addr == `CP0(25, 1)) cp0_rdata_next = w_perfcnt0_next;
@@ -803,7 +893,7 @@ module coprocessor_0
     always_comb begin
         w_pending_ip = {w_ip_hw, r_cp0.r_cause[9:8]};
         // EIC mode: Status[15:10] is IPL, and the controller's request is taken when RIPL > IPL
-        interrupt_pending = r_cp0.r_status[CP0_STATUS_IE_BIT]
+        interrupt_pending = r_cp0.r_status[CP0_STATUS_IE_BIT] && !w_dm
                             && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                             && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
                             && (w_eic_mode ? (hw_irq > r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB+2])
@@ -852,15 +942,19 @@ module coprocessor_0
 
         if (exception_req && w_exc_reset_kind)
             exception_vector = CP0_RESET_VECTOR;
+        else if (w_exc_ejtag_any)
+            exception_vector = DEBUG_VECTOR;
         else if (exception_req)
             exception_vector = w_exc_base + {{(D-16){1'b0}}, w_exc_offset};
+        else if (w_deret)
+            exception_vector = r_depc;
         else if (eret_req)
             exception_vector = r_cp0.r_status[CP0_STATUS_ERL_BIT] ? r_cp0.r_errorepc
                                                                   : r_cp0.r_epc;
         else
             exception_vector = '0;
 
-        exception_taken = exception_req | eret_req;
+        exception_taken = exception_req | eret_req | w_deret;
     end
 
     //-----------------------------------------------------------------------------------
@@ -880,7 +974,7 @@ module coprocessor_0
         o_kseg0_cacheable = (r_cp0.r_config_k0 != CP0_CONFIG_K0_UNCACHED);
         // User mode (MIPS32 PRA 3.3): KSU = 10 with EXL and ERL clear. Supervisor mode is
         // not implemented, so KSU = 01 is kernel.
-        o_user_mode = (r_cp0.r_status[CP0_STATUS_KSU_MSB:CP0_STATUS_KSU_LSB] == 2'b10)
+        o_user_mode = !w_dm && (r_cp0.r_status[CP0_STATUS_KSU_MSB:CP0_STATUS_KSU_LSB] == 2'b10)
                       && !r_cp0.r_status[CP0_STATUS_EXL_BIT] && !r_cp0.r_status[CP0_STATUS_ERL_BIT];
         o_status_cu = r_cp0.r_status[30:28];
         o_status_fr = r_cp0.r_status[CP0_STATUS_FR_BIT];
@@ -888,7 +982,7 @@ module coprocessor_0
         o_srs_pss   = r_cp0.r_srs_pss;
         // EIC: the core's own interrupt sources go to the controller, and the take is acknowledged
         o_eic_local = EIC_ENABLE ? {w_pci, r_cp0.r_cause[CP0_CAUSE_TI_BIT], r_cp0.r_cause[9:8]} : 4'd0;
-        o_eic_ack   = EIC_ENABLE && exception_req && !w_exc_reset_kind && w_use_iv && w_eic_mode;
+        o_eic_ack   = EIC_ENABLE && w_exc_general && w_use_iv && w_eic_mode;
 
         // TLBWR writes the entry at Random; TLBWI, TLBR (and the write check) use Index
         if (cp0_tlbop == TLBOP_WR)
@@ -905,14 +999,14 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     property p_exception_sets_exl;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (exception_req && !w_exc_reset_kind) |=> r_cp0.r_status[CP0_STATUS_EXL_BIT];
+        (w_exc_general) |=> r_cp0.r_status[CP0_STATUS_EXL_BIT];
     endproperty
     a_exception_sets_exl: assert property (p_exception_sets_exl)
         else $error("coprocessor_0: exception_req did not set Status.EXL");
 
     property p_exception_latches_exc_code;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (exception_req && !w_exc_reset_kind)
+        (w_exc_general)
             |=> (r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] == $past(exc_code));
     endproperty
     a_exception_latches_exc_code: assert property (p_exception_latches_exc_code)
@@ -920,7 +1014,7 @@ module coprocessor_0
 
     property p_exception_latches_epc_when_exl_clear;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (exception_req && !w_exc_reset_kind && !$past(r_cp0.r_status[CP0_STATUS_EXL_BIT]))
+        (w_exc_general && !$past(r_cp0.r_status[CP0_STATUS_EXL_BIT]))
             |=> (r_cp0.r_epc == $past(exc_epc));
     endproperty
     a_exception_latches_epc_when_exl_clear: assert property (p_exception_latches_epc_when_exl_clear)
@@ -943,7 +1037,7 @@ module coprocessor_0
     // ERET with ERL and BEV clear switches back, and no set number exceeds HSS
     property p_srs_entry;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (exception_req && !w_exc_reset_kind && w_srs_switch)
+        (w_exc_general && w_srs_switch)
             |=> (r_cp0.r_srs_css == $past(w_srs_new)) && (r_cp0.r_srs_pss == $past(r_cp0.r_srs_css));
     endproperty
     a_srs_entry: assert property (p_srs_entry)
@@ -984,7 +1078,7 @@ module coprocessor_0
 
     property p_exception_latches_badvaddr_when_enabled;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (exception_req && exc_bad_vaddr_we) |=> (r_cp0.r_badvaddr == $past(exc_bad_vaddr));
+        (w_exc_general && exc_bad_vaddr_we) |=> (r_cp0.r_badvaddr == $past(exc_bad_vaddr));
     endproperty
     a_exception_latches_badvaddr_when_enabled: assert property (p_exception_latches_badvaddr_when_enabled)
         else $error("coprocessor_0: BadVAddr mismatch after exception capture");

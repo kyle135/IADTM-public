@@ -220,6 +220,7 @@ module mips32_1x2
                 .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
                 .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
                 .nmi      ( 1'b0                     ), // [  1]  NMI: none (FEAT-051 step 4)
+                .dint     ( 1'b0                     ), // [  1]  EJTAG debug interrupt: none (FEAT-051 step 9)
                 .soft_reset( 1'b0                    ), // [  1]  Soft reset: none (FEAT-051 step 4)
                 .eic_ss    ( 4'd0                    ), // [  4]  No interrupt controller (FEAT-051 step 4)
                 .eic_local (                         ), // [  4]

@@ -141,6 +141,7 @@ module ps1_cpu
         .d_HREADY            ( w_d_hready             ),
         .hw_irq              ( {5'b00000, i_irq}      ),
         .nmi                 ( 1'b0                   ), // R3000A mode: no NMI
+        .dint                ( 1'b0                   ), // R3000A mode: no EJTAG
         .soft_reset          ( 1'b0                   ), // R3000A mode: no soft reset
         .eic_ss              ( 4'd0                   ), // R3000A mode: no interrupt controller
         .eic_local           (                        ),

@@ -85,6 +85,7 @@ module mips32_1x1 #(
         .d_HRDATA   ( d_HRDATA    ),
         .d_HREADY   ( d_HREADY    ),
         .nmi        ( 1'b0        ), // NMI: none (FEAT-051 step 4)
+        .dint       ( 1'b0        ), // EJTAG debug interrupt: none (FEAT-051 step 9)
         .soft_reset ( 1'b0        ), // Soft reset: none (FEAT-051 step 4)
         .eic_ss     ( 4'd0        ), // No interrupt controller (FEAT-051 step 4)
         .eic_local  (             ),
