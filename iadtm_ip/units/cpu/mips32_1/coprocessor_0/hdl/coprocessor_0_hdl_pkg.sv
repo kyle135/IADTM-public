@@ -38,6 +38,7 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [CP0_ADDR_W-1:0] CP0_INTCTL     = {5'd12, 3'd1};  // 8'h61
 	localparam logic [CP0_ADDR_W-1:0] CP0_SRSCTL     = {5'd12, 3'd2};  // 8'h62  (FEAT-051 step 4)
 	localparam logic [CP0_ADDR_W-1:0] CP0_SRSMAP     = {5'd12, 3'd3};  // 8'h63  (FEAT-051 step 4)
+	localparam logic [CP0_ADDR_W-1:0] CP0_HWRENA     = {5'd7,  3'd0};  // 8'h38  (FEAT-051 step 5): RDHWR enables [3:0]
 	localparam logic [CP0_ADDR_W-1:0] CP0_CAUSE      = {5'd13, 3'd0};  // 8'h68
 	localparam logic [CP0_ADDR_W-1:0] CP0_EPC        = {5'd14, 3'd0};  // 8'h70
 	localparam logic [CP0_ADDR_W-1:0] CP0_PRID       = {5'd15, 3'd0};  // 8'h78

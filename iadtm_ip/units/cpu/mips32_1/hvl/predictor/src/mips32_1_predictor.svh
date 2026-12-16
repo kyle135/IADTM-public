@@ -31,6 +31,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             5'd4:       m = 32'hFF80_0000;
             5'd5:       return wd & 32'h1FFF_E000;
             5'd6:       return wd & 32'h0000_000F;
+            5'd7:       return wd & 32'h0000_000F;     // HWREna [3:0] (FEAT-051 step 5)
             5'd10:      return wd & 32'hFFFF_E0FF;
             // Status: SR [20] and NMI [19] can be cleared, not set (FEAT-051 step 4)
             5'd12:      return {wd[31:21], old[20:19] & wd[20:19], wd[18:0]};
@@ -346,8 +347,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 if (!(funct inside {6'h00, 6'h01, 6'h02, 6'h04, 6'h05, 6'h20, 6'h21}))
                     code = 5'd10;
             end
-            6'h1F: begin    // SPECIAL3: EXT INS, and WSBH SEB SEH (BSHFL, rs = 0)
+            6'h1F: begin    // SPECIAL3: EXT INS, WSBH SEB SEH (BSHFL, rs = 0), RDHWR 0-3 (kernel mode)
                 if (!((funct inside {6'h00, 6'h04}) ||
+                      ((funct == 6'h3B) && (rs == 5'd0) && (instr[10:6] == 5'd0) && (instr[15:11] < 5'd4)) ||
                       ((funct == 6'h20) && (rs == 5'd0) && (instr[10:6] inside {5'h02, 5'h10, 5'h18}))))
                     code = 5'd10;
             end
@@ -850,6 +852,15 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                             5'h10: write_gpr(rd, {{24{gpr[rt][7]}}, gpr[rt][7:0]});
                             5'h18: write_gpr(rd, {{16{gpr[rt][15]}}, gpr[rt][15:0]});
                             default: ;
+                        endcase
+                    end
+                    // RDHWR (FEAT-051 step 5): the bench's core has CORE_ID 0 and no caches, so
+                    // CPUNum and SYNCI_Step read 0; CC is a Count read; CCRes is 1
+                    6'h3B: begin
+                        case (rd)
+                            5'd2: begin write_gpr(rt, cp0_reg[9]); count_read = 1'b1; end
+                            5'd3: write_gpr(rt, 32'd1);
+                            default: write_gpr(rt, 32'd0);
                         endcase
                     end
                     default: ;

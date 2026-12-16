@@ -455,6 +455,7 @@ module mips32_1
     localparam int SRS_N = R3000A ? 1 : SHADOW_SETS;
     wire [1:0]   srs_css;               // CP0 SRSCtl.CSS: the set every operand read and write uses
     wire [1:0]   srs_pss;               // CP0 SRSCtl.PSS: the set RDPGPR reads and WRPGPR writes
+    wire [3:0]   cp0_hwrena;            // CP0 HWREna[3:0]: RDHWR registers user mode may read (FEAT-051 step 5)
     wire [D-1:0] srs_rdata;             // u_registers: GPR[rt] in set PSS, for RDPGPR in EX
     wire [1:0]   rf_c_set;              // Set the GPR write goes to: PSS for WRPGPR, else CSS
     wire         i_addr_error;          // IMMU: user-mode fetch from a kernel address
@@ -590,6 +591,8 @@ module mips32_1
     reg          ex_wait;               // EX: WAIT (Release 2)
     reg          ex_mfmc0;              // EX: DI or EI (Release 2)
     reg          ex_rdpgpr;             // EX: RDPGPR rd, rt (Release 2, FEAT-051 step 4)
+    reg          ex_rdhwr;              // EX: RDHWR rt, rd (FEAT-051 step 5)
+    reg  [1:0]   ex_hwr_sel;            // EX: RDHWR's register, 0-3
     reg          ex_wrpgpr;             // EX: WRPGPR rd, rt
     reg  [O-1:0] ex_pgpr_rd;            // EX: rd of RDPGPR / WRPGPR, the register written
     reg          ex_mfmc0_sc;           // EX: 1 = EI, 0 = DI
@@ -741,7 +744,8 @@ module mips32_1
     // MFHC1 / MTHC1 (rs == 5'b00011 / 5'b00111) are decoded above and carried
     // through EX as cp1_hi_read / cp1_hi_we controls.
     assign rd_cp_gpr_adr = rd_instruction[20:16];                        // rt — GPR target/source
-    assign rd_cp0_adr    = {rd_instruction[15:11], rd_instruction[2:0]}; // {rd, sel} — 8 bits
+    assign rd_cp0_adr    = rd_is_rdhwr ? {5'd9, 3'd0}                    // RDHWR: Count, for CC
+                                       : {rd_instruction[15:11], rd_instruction[2:0]}; // {rd, sel} — 8 bits
     assign rd_cp1_adr    = rd_instruction[15:11];                        // fs — 5 bits
 
     wire rd_is_cfc1 = rd_is_cfc1_c;                           // CFC1: read CP1 ctrl reg → GPR
@@ -920,7 +924,16 @@ module mips32_1
     //   WAIT    : COP0 with CO (rs[4]) set and funct 100000; bits 24:6 are free.
     //   JR.HB / JALR.HB : JR/JALR with hint bit 10 set. EHB (SLL r0, r0, 3) needs nothing:
     //             the CP0 hazard here is one instruction (BUG-055), which EHB itself fills.
-    wire rd_is_special3_ok = !R3000A && rd_instruction_valid && (rd_op == SPECIAL3_OP)
+    //   RDHWR rt, rd (FEAT-051 step 5): SPECIAL3 funct 111011, rs = 0, bits 10:6 zero. rd 0
+    //             CPUNum, 1 SYNCI_Step, 2 CC (Count), 3 CCRes; any other rd, or a register
+    //             whose HWREna bit is clear in user mode without CU0, is Reserved Instruction.
+    //             It writes rt through the MFC0 path; CC reads Count there ({9, 0}).
+    wire rd_is_rdhwr   = !R3000A && rd_instruction_valid && (rd_op == SPECIAL3_OP)
+                          && (rd_instruction[5:0] == 6'b111011) && (rd_cop_rs == 5'b00000)
+                          && (rd_instruction[10:6] == 5'd0);
+    wire rd_rdhwr_ok   = rd_is_rdhwr && (rd_instruction[15:13] == 3'd0)
+                          && (!cp0_user_mode || cp0_status_cu[0] || cp0_hwrena[rd_instruction[12:11]]);
+    wire rd_is_special3_ok = rd_rdhwr_ok || !R3000A && rd_instruction_valid && (rd_op == SPECIAL3_OP)
                           && ((rd_instruction[5:0] == 6'b000000) || (rd_instruction[5:0] == 6'b000100)
                               || ((rd_instruction[5:0] == BSHFL_FUNC) && (rd_cop_rs == 5'b00000)
                                   && ((rd_instruction[10:6] == 5'b00010) || (rd_instruction[10:6] == 5'b10000)
@@ -1287,6 +1300,8 @@ module mips32_1
             ex_mfmc0          <= 1'b0;
             ex_mfmc0_sc       <= 1'b0;
             ex_rdpgpr         <= 1'b0;
+            ex_rdhwr          <= 1'b0;
+            ex_hwr_sel        <= 2'd0;
             ex_wrpgpr         <= 1'b0;
             ex_pgpr_rd        <= {O{1'b0}};
             ex_instruction    <= {D{1'b0}};
@@ -1377,6 +1392,8 @@ module mips32_1
             ex_mfmc0          <= rd_is_mfmc0 && !rd_cpu_unusable;
             ex_mfmc0_sc       <= rd_instruction[5];
             ex_rdpgpr         <= rd_is_rdpgpr && !rd_cpu_unusable;
+            ex_rdhwr          <= rd_rdhwr_ok;
+            ex_hwr_sel        <= rd_instruction[12:11];
             ex_wrpgpr         <= rd_is_wrpgpr && !rd_cpu_unusable;
             ex_pgpr_rd        <= rd_instruction[15:11];
             ex_instruction    <= rd_instruction_raw;
@@ -1510,7 +1527,7 @@ module mips32_1
     assign tlb_re    = ex_cp0_en && (ex_cp0_tlbop == TLBOP_R);
     assign tlb_probe = ex_cp0_en && (ex_cp0_tlbop == TLBOP_P);
 
-    assign wb_from_cp0 = ex_cp0_mfc;
+    assign wb_from_cp0 = ex_cp0_mfc || ex_rdhwr;
     assign wb_from_cp1 = ex_cp1_mfc | ex_cp1_ctrl_mfc;
     wire wb_from_lui = ex_lui;
     // MFC2/CFC2 write once CP2 is not busy (the read data is valid then)
@@ -1610,8 +1627,17 @@ module mips32_1
                       (wb_from_lui ? ex_lui_adr :
                       ((ex_mem_read || ex_mem_sc) ? ex_mem_c_adr : ex_c_adr));
     wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
+    // RDHWR (FEAT-051 step 5): CPUNum = CORE_ID, SYNCI_Step = the smaller line of the caches
+    // built (0 with none), CC = Count (read through CP0), CCRes = 1 (Count counts every clock)
+    localparam int ILINE_B = (ICACHE_CFG[5:3] != 3'd0) ? (2 << ICACHE_CFG[5:3]) : 0;
+    localparam int DLINE_B = (DCACHE_CFG[5:3] != 3'd0) ? (2 << DCACHE_CFG[5:3]) : 0;
+    localparam logic [D-1:0] HWR_SYNCI_STEP = D'((ILINE_B == 0) ? DLINE_B : (DLINE_B == 0) ? ILINE_B
+                                                 : ((ILINE_B < DLINE_B) ? ILINE_B : DLINE_B));
+    wire [D-1:0] wb_hwr_dat = (ex_hwr_sel == 2'd0) ? D'(CORE_ID[9:0]) :
+                              (ex_hwr_sel == 2'd1) ? HWR_SYNCI_STEP :
+                              (ex_hwr_sel == 2'd2) ? cp0_rdata : D'(1);
     assign wb_c_dat = wb_from_pgpr ? wb_pgpr_dat :
-                      wb_from_cp0 ? cp0_rdata :
+                      wb_from_cp0 ? (ex_rdhwr ? wb_hwr_dat : cp0_rdata) :
                       (wb_from_cp1 ? cp1_wb_dat :
                       (wb_from_cop2 ? i_cop2_rdat :
                       (wb_from_lui ? ex_lui_dat :
@@ -2509,6 +2535,7 @@ module mips32_1
             assign srs_pss             = 2'd0;
             assign eic_local           = 4'd0;         // no EIC in the R3000A mode
             assign eic_ack             = 1'b0;
+            assign cp0_hwrena          = 4'd0;         // no RDHWR in the R3000A mode
         end else begin : g_cp0
         assign r3k_ip5_enabled = 1'b0;
         assign r3k_entry_hi    = 32'd0;
@@ -2598,7 +2625,8 @@ module mips32_1
             .o_srs_pss           ( srs_pss             ), // [O][2] SRSCtl.PSS → u_registers, RDPGPR/WRPGPR
             .eic_ss              ( eic_ss              ), // [I][4] EIC shadow set → SRSCtl.EICSS
             .o_eic_local         ( eic_local           ), // [O][4] {PCI, TI, IP1, IP0} → the controller
-            .o_eic_ack           ( eic_ack             )); // [O][1] EIC interrupt taken
+            .o_eic_ack           ( eic_ack             ), // [O][1] EIC interrupt taken
+            .o_hwrena            ( cp0_hwrena          )); // [O][4] HWREna → RDHWR decode
 
             assign cp0_status_isc = 1'b0;
         end

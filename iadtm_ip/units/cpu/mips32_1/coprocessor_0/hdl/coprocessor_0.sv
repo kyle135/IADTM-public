@@ -85,6 +85,8 @@
 //                                           RIPL > Status.IPL, it vectors to 0x200 + RIPL*VS*32 and
 //                                           runs in shadow set eic_ss (SRSCtl.EICSS). IP1, IP0, TI
 //                                           and PCI go out on o_eic_local; o_eic_ack marks the take.
+//                    v2.11 2026-12-16  KDG  FEAT-051 step 5: HWREna {7,0}, bits [3:0] writable (RDHWR
+//                                           CPUNum, SYNCI_Step, CC, CCRes in user mode); o_hwrena.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -175,7 +177,8 @@ module coprocessor_0
     // External interrupt controller (EIC_ENABLE; the 4KEc's SI_EISS, SI_SWInt, SI_TimerInt, SI_PCInt)
     input  wire  [  3:0] eic_ss,                 // Shadow set for the interrupt RIPL names (SRSCtl.EICSS)
     output logic [  3:0] o_eic_local,            // {PCI, TI, IP1, IP0}: requests the controller prioritizes; 0 without EIC
-    output logic         o_eic_ack               // One clock: the core takes the interrupt RIPL presents
+    output logic         o_eic_ack,              // One clock: the core takes the interrupt RIPL presents
+    output logic [  3:0] o_hwrena                // HWREna[3:0]: RDHWR 0-3 allowed in user mode (FEAT-051 step 5)
 );
 
     //-----------------------------------------------------------------------------------
@@ -358,6 +361,15 @@ module coprocessor_0
     logic [1:0]   w_srs_new;           // The set the handler runs in
     wire w_mtc0_commit = cp0_en && cp0_we && !exception_req && !eret_req;
     wire w_mtc0_wired  = w_mtc0_commit && (cp0_addr == `CP0(6, 0));
+    // HWREna (FEAT-051 step 5): which RDHWR registers user mode may read; reset 0
+    logic [3:0] r_hwrena;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n)
+            r_hwrena <= 4'd0;
+        else if (w_mtc0_commit && (cp0_addr == `CP0(7, 0)))
+            r_hwrena <= cp0_wdata[3:0];
+    end
+    assign o_hwrena = r_hwrena;
     wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
                          && ((exc_code == CP0_EXC_MOD) || (exc_code == CP0_EXC_TLBL)
                              || (exc_code == CP0_EXC_TLBS));
@@ -610,6 +622,7 @@ module coprocessor_0
             `CP0(4,  0): cp0_rdata_comb = r_cp0.r_context;
             `CP0(5,  0): cp0_rdata_comb = r_cp0.r_pagemask;
             `CP0(6,  0): cp0_rdata_comb = r_cp0.r_wired;
+            `CP0(7,  0): cp0_rdata_comb = {28'd0, r_hwrena};
             `CP0(8,  0): cp0_rdata_comb = r_cp0.r_badvaddr;
             `CP0(9,  0): cp0_rdata_comb = r_cp0.r_count;
             `CP0(10, 0): cp0_rdata_comb = r_cp0.r_entryhi;
@@ -657,6 +670,7 @@ module coprocessor_0
                 `CP0(4,  0): cp0_rdata_next = wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
                 `CP0(5,  0): cp0_rdata_next = cp0_wdata & PAGEMASK_WMASK;
                 `CP0(6,  0): cp0_rdata_next = cp0_wdata & INDEX_WMASK;
+                `CP0(7,  0): cp0_rdata_next = {28'd0, cp0_wdata[3:0]};
                 `CP0(10, 0): cp0_rdata_next = cp0_wdata & ENTRYHI_WMASK;
                 `CP0(13, 0):
                     cp0_rdata_next = {cp0_wdata[31], r_cp0.r_cause[CP0_CAUSE_TI_BIT], cp0_wdata[29:27], w_pci,

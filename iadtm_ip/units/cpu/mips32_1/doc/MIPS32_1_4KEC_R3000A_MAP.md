@@ -41,7 +41,7 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 | `SEB`, `SEH`, `WSBH` (SPECIAL3 BSHFL) | Reserved Instruction | Present | **Add**. Done (step 2) |
 | `ROTR`, `ROTRV` (SRL/SRLV with bit 21 / bit 6 set) | Decoded as SRL/SRLV | Present | **Change** (rotate when the R bit is set). Done (step 2) |
 | `DI`, `EI` (MFMC0) | Reserved Instruction | Present | **Add**. Done (step 2) |
-| `RDHWR` with `HWREna` (CPUNum, SYNCI_Step, CC, CCRes) | Reserved Instruction | Present | **Add** |
+| `RDHWR` with `HWREna` (CPUNum, SYNCI_Step, CC, CCRes) | Reserved Instruction | Present | **Add**. Done (step 5): rd 0-3 through the MFC0 path (CC reads Count); rd > 3, or a clear HWREna bit in user mode without CU0, is Reserved Instruction |
 | `RDPGPR`, `WRPGPR` | Reserved Instruction | Present (shadow sets) | **Add** with shadow sets (§2.4). Done (step 4): both read or write their PSS operand in EX; with one set they move rt to rd |
 | `JR.HB`, `JALR.HB`, `EHB` | JR/JALR ignore the hint; EHB is a NOP | Hazard barriers | **Change**: decode the hint and hold the next instruction until a preceding MTC0 has taken effect (today's one-instruction CP0 hazard, BUG-055). Done (step 2): the CP0 hazard is one instruction, which EHB fills, so EHB needs no hold; JR.HB/JALR.HB drop the fetch line buffer (keyed by virtual address) as they redirect |
 | `SYNCI` | Present | Present | — |
@@ -61,7 +61,7 @@ It began as a review document; steps 1, 2, 6 and 7 have since been built (§4). 
 | 5,0 | PageMask | — | Mask[28:13] (4 KB to 256 MB) | **Add**. Done (step 3) |
 | 5,1 | PageGrain | — | Optional 1 KB pages | **Defer** |
 | 6,0 | Wired | Present | Present | — |
-| 7,0 | HWREna | — | RDHWR enables | **Add** |
+| 7,0 | HWREna | — | RDHWR enables | **Add**. Done (step 5): [3:0] writable, reset 0 |
 | 8,0 | BadVAddr | Present | Present | — |
 | 9,0 / 11,0 | Count / Compare | Present (timer in IP7) | Present | — |
 | 10,0 | EntryHi | R3000 format: VPN[31:12], ASID[11:6] (6 bits) | VPN2[31:13], ASID[7:0] (8 bits) | **Change**. Done (step 3) |
@@ -224,7 +224,7 @@ Steps 2 to 7 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051
 | 2 | R2 instructions, WAIT, Config.AR = 1 (§2.1). **Done 2026-12-08: ROTR/ROTRV, EXT/INS, WSBH/SEB/SEH, DI/EI, WAIT (`o_sleep`), EHB, JR.HB/JALR.HB; Config.AR = 1. RDHWR and RDPGPR/WRPGPR follow in steps 5 and 4. `alu` UVM 616 compared, core UVM 1,590 commits and 514 writebacks (Questa), `verilator_r2_check` 15 of 15** | UVM sequences and C model extended (`alu_sequence_bit_field`, ROTR/ROTRV in `alu_sequence_shift`, `aluc_model.c`; `mips32_1_sequence_r2` and the core predictor); new directed `mips32_1_r2_tb` for WAIT, DI/EI, EHB and JR.HB |
 | 3 | 4KEc TLB: dual entries, PageMask, C field, 8-bit ASID, Context, Machine Check (§2.3). **Done 2026-12-11: new directed `verilator_tlb_check` 63 of 63; `memory_management_unit` UVM passes (xsim, 99% coverage); CP0 UVM 601 checks; `verilator_interrupt_all` 31 of 31; exception 194, refill 18; `mips32_1x4` `icache_smc_check` passes; ML505 firmware updated (not compiled: no MIPS gcc on this host)** | `memory_management_unit/hvl`, `mips32_1_refill_tb`; ML505 firmware updated |
 | 4 | Interrupts: VS spacing, EIC option, NMI, shadow sets (§2.4). **Vectored interrupts done 2026-12-14: IntCtl VS/IPTI/IPPCI, Config1.M, Config2, Config3.VInt; `verilator_interrupt_all` 50 of 50, exception 223 (new VEC_INT), CP0 UVM passes. NMI and soft reset done 2026-12-14: inputs `nmi`/`soft_reset`, Status.NMI/SR; `verilator_interrupt_all` 65, exception 243 (new NMI_SRST, NMI_WAIT). Shadow sets done 2026-12-14: `SHADOW_SETS`, SRSCtl/SRSMap, RDPGPR/WRPGPR; `verilator_interrupt_all` 91, exception 274 (new SRS, SRS_ONE). EIC option done 2026-12-16: `EIC_ENABLE`, Config3.VEIC, ports `eic_ss`/`eic_local`/`eic_ack`; `verilator_interrupt_all` 115, exception 286 (new EIC). Step 4 is complete** | `mips32_1_exception_tb`, `coprocessor_0_interrupt_tb` |
-| 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2) | Directed tests |
+| 5 | LLAddr, HWREna/RDHWR, Watch, Config3 (§2.2). **HWREna/RDHWR done 2026-12-16: exception 297 (new HWR_USER, HWR_KERNEL, HWR_CU0). LLAddr, Watch and Config3 follow** | Directed tests |
 | 6 | R3000A mode: ISA gating, R3000 CP0 and TLB, load delay slot, cache isolation, R3010 CP1 subset (§3). **Done 2026-12-08 without the R3000 TLB and the R3010 subset (the PS1 needs neither; the mode requires `FPU_ENABLE = 0`): PS1 `cpu_trace` 66 of 66. The R3010 subset followed 2026-12-12, single then double precision (§3.6): PS1 `make cpu_trace_fpa` runs every CPU program and `fpa` on an `FPU_ENABLE = 1` bench against `r3010_ref.py`. The R3000 TLB followed 2026-12-12 behind `TLB_ENABLE` (§3.3): PS1 `make cpu_trace_tlb` runs `tlb` against `r3000_tlb_ref.py`** | PS1 `make cpu_trace` against `ps1_mips_ref.py` |
 | 7 | PS1 on `mips32_1`; delete `cpu/aor3000`. **Done 2026-12-08: `cpu_trace` 66 of 66, `system_trace` 52 of 52, `ddr_trace` 42 of 42, ZedBoard bitstream timed (not yet run on the board); `cpu/aor3000` deleted (in git history up to `04bad81a`)** | PS1 `cpu_trace`, `trace`, then the ZedBoard build |
 

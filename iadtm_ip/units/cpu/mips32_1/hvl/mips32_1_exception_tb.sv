@@ -123,6 +123,12 @@
 //                with PSS 1, and writes A's set through WRPGPR; C (5 <= 9) waits. A restores
 //                EPC and SRSCtl and returns; C is then taken in main, reads what A left in
 //                set 0 and releases main through WRPGPR.
+//   HWR_USER   : RDHWR (FEAT-051 step 5) on a core built with CORE_ID = 5, 16-byte I-cache
+//                lines and 32-byte D-cache lines. HWREna = CC only; in user mode (T19's TLB
+//                setup) RDHWR CC reads Count and RDHWR CPUNum takes Reserved Instruction.
+//   HWR_KERNEL : the same core in kernel mode: CPUNum 5, SYNCI_Step 16, CC (twice, rising),
+//                CCRes 1; HWREna keeps only bits 3:0; RDHWR 4 takes Reserved Instruction.
+//   HWR_CU0    : user mode with Status.CU0 set and HWREna = 0: RDHWR CPUNum reads 5.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -272,7 +278,9 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
                .SHADOW_SETS(((TEST == 35) || (TEST == 37)) ? 4 : 1), .LINE_PORT(TEST == 35),
-               .EIC_ENABLE(TEST == 37)) u_dut (
+               .EIC_ENABLE(TEST == 37),
+               .CORE_ID((TEST >= 38) ? 5 : 0), .ICACHE_CFG((TEST >= 38) ? 9'o030 : 9'o000),
+               .DCACHE_CFG((TEST >= 38) ? 9'o040 : 9'o000)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -917,6 +925,70 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[131] = 32'h4088_6800; // mtc0 $8,$13
                     rom[133] = 32'h4200_0018; // eret
             end
+            38: begin
+                // HWR_USER (FEAT-051 step 5): HWREna = 4 (CC), then T19's TLB entry and ERET to
+                // user mode at 0x100 (rom[64]); the handler at 0xBFC0_0380 (BEV) copies EPC/Cause.
+                    rom[0] = 32'h2408_0004; // li t0,4
+                    rom[1] = 32'h4088_3800; // mtc0 t0,c0_hwrena
+                    rom[2] = 32'h3c08_007f; // lui t0,0x7f
+                    rom[3] = 32'h3508_001b; // ori t0,t0,0x1b
+                    rom[4] = 32'h4088_1000; // mtc0 t0,c0_entrylo0
+                    rom[5] = 32'h4080_5000; // mtc0 zero,c0_entryhi
+                    rom[6] = 32'h4080_0000; // mtc0 zero,c0_index
+                    rom[7] = 32'h2409_0001; // li t1,1
+                    rom[8] = 32'h4089_1800; // mtc0 t1,c0_entrylo1
+                    rom[10] = 32'h4200_0002; // tlbwi
+                    rom[12] = 32'h2408_0100; // li t0,256
+                    rom[13] = 32'h4088_7000; // mtc0 t0,c0_epc
+                    rom[14] = 32'h3c08_0040; // lui t0,0x40
+                    rom[15] = 32'h3508_0012; // ori t0,t0,0x12
+                    rom[16] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[18] = 32'h4200_0018; // eret
+                    rom[64] = 32'h7c04_103b; // rdhwr a0,hwr_cc
+                    rom[65] = 32'h7c05_003b; // rdhwr a1,hwr_cpunum
+                    rom[66] = 32'h2406_0077; // li a2,119
+                    rom[67] = 32'h1000_ffff; // b 0x10c
+                load_handler(224);
+            end
+            39: begin
+                // HWR_KERNEL (FEAT-051 step 5): kernel mode from reset (ERL, BEV).
+                    rom[0] = 32'h7c10_003b; // rdhwr s0,hwr_cpunum
+                    rom[1] = 32'h7c11_083b; // rdhwr s1,hwr_synci_step
+                    rom[2] = 32'h7c12_103b; // rdhwr s2,hwr_cc
+                    rom[3] = 32'h7c14_103b; // rdhwr s4,hwr_cc
+                    rom[4] = 32'h7c13_183b; // rdhwr s3,hwr_ccres
+                    rom[5] = 32'h2408_ffff; // li t0,-1
+                    rom[6] = 32'h4088_3800; // mtc0 t0,c0_hwrena
+                    rom[7] = 32'h0000_00c0; // ehb
+                    rom[8] = 32'h4015_3800; // mfc0 s5,c0_hwrena
+                    rom[9] = 32'h7c0c_203b; // rdhwr t4,$4
+                    rom[10] = 32'h1000_ffff; // b 0x28
+                load_handler(224);
+            end
+            40: begin
+                // HWR_CU0 (FEAT-051 step 5): HWREna = 0, user mode with Status.CU0 set.
+                    rom[0] = 32'h2408_0000; // li t0,0
+                    rom[1] = 32'h4088_3800; // mtc0 t0,c0_hwrena
+                    rom[2] = 32'h3c08_007f; // lui t0,0x7f
+                    rom[3] = 32'h3508_001b; // ori t0,t0,0x1b
+                    rom[4] = 32'h4088_1000; // mtc0 t0,c0_entrylo0
+                    rom[5] = 32'h4080_5000; // mtc0 zero,c0_entryhi
+                    rom[6] = 32'h4080_0000; // mtc0 zero,c0_index
+                    rom[7] = 32'h2409_0001; // li t1,1
+                    rom[8] = 32'h4089_1800; // mtc0 t1,c0_entrylo1
+                    rom[10] = 32'h4200_0002; // tlbwi
+                    rom[12] = 32'h2408_0100; // li t0,256
+                    rom[13] = 32'h4088_7000; // mtc0 t0,c0_epc
+                    rom[14] = 32'h3c08_1040; // lui t0,0x1040
+                    rom[15] = 32'h3508_0012; // ori t0,t0,0x12
+                    rom[16] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[18] = 32'h4200_0018; // eret
+                    rom[64] = 32'h7c04_103b; // rdhwr a0,hwr_cc
+                    rom[65] = 32'h7c05_003b; // rdhwr a1,hwr_cpunum
+                    rom[66] = 32'h2406_0077; // li a2,119
+                    rom[67] = 32'h1000_ffff; // b 0x10c
+                load_handler(224);
+            end
             37: begin
                 // EIC (FEAT-051 step 4): boot in set 0, EIC mode with VS = 32 bytes; RIPL 5
                 // at EBase + 0x2A0 (set 3), RIPL 9 at 0x320 (set 1, body at 0x640), RIPL 20
@@ -1307,6 +1379,27 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                                                 $sformatf("srs one set: WRPGPR / forward at the end (%08h, %08h)", gpr(23), gpr(24)));
                 check(gpr(22) == 32'd1,         $sformatf("srs one set: program finished (%0d)", gpr(22)));
             end
+            38: begin
+                check(gpr(4) != 32'h0,          $sformatf("hwr user: RDHWR CC with HWREna.CC reads Count (%08h)", gpr(4)));
+                check(exc_count == 1 && gpr(11)[6:2] == 5'd10 && gpr(9) == 32'h0000_0104,
+                                                $sformatf("hwr user: RDHWR CPUNum without HWREna.CPUNum is RI at 0x104 (%0d, Cause %08h, EPC %08h)", exc_count, gpr(11), gpr(9)));
+                check(gpr(5) == 32'h0 && gpr(6) == 32'h0, $sformatf("hwr user: no write, no fall-through (%08h %08h)", gpr(5), gpr(6)));
+            end
+            39: begin
+                check(gpr(16) == 32'd5,         $sformatf("hwr kernel: CPUNum = CORE_ID 5 (%08h)", gpr(16)));
+                check(gpr(17) == 32'd16,        $sformatf("hwr kernel: SYNCI_Step = the smaller line, 16 (%08h)", gpr(17)));
+                check(gpr(18) != 32'h0 && (gpr(20) - gpr(18)) inside {[32'd1:32'd4]},
+                                                $sformatf("hwr kernel: CC reads Count, rising (%08h then %08h)", gpr(18), gpr(20)));
+                check(gpr(19) == 32'd1,         $sformatf("hwr kernel: CCRes = 1 (%08h)", gpr(19)));
+                check(gpr(21) == 32'hF,         $sformatf("hwr kernel: HWREna keeps bits 3:0 (%08h)", gpr(21)));
+                check(exc_count == 1 && gpr(11)[6:2] == 5'd10 && gpr(9) == 32'hBFC0_0024 && gpr(12) == 32'h0,
+                                                $sformatf("hwr kernel: RDHWR 4 is RI (%0d, Cause %08h, EPC %08h)", exc_count, gpr(11), gpr(9)));
+            end
+            40: begin
+                check(exc_count == 0,           $sformatf("hwr cu0: no exception (%0d, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(5) == 32'd5 && gpr(4) != 32'h0 && gpr(6) == 32'h77,
+                                                $sformatf("hwr cu0: user RDHWR with CU0 reads CPUNum 5 and CC (%08h %08h %08h)", gpr(5), gpr(4), gpr(6)));
+            end
             37: begin
                 check(exc_count == 3 && eic_acks == 3, $sformatf("eic: three interrupts taken and acknowledged (%0d, %0d)", exc_count, eic_acks));
                 check(gpr(14) == 32'h0,         $sformatf("eic: the general vector did not run (%08h)", gpr(14)));
@@ -1355,7 +1448,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 38;
+    localparam int N = 41;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1398,6 +1491,9 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(35)) u_env_srs          (done[35], pass[35], fail[35]);
     mips32_1_exception_env #(.TEST(36)) u_env_srs_one      (done[36], pass[36], fail[36]);
     mips32_1_exception_env #(.TEST(37)) u_env_eic          (done[37], pass[37], fail[37]);
+    mips32_1_exception_env #(.TEST(38)) u_env_hwr_user     (done[38], pass[38], fail[38]);
+    mips32_1_exception_env #(.TEST(39)) u_env_hwr_kernel   (done[39], pass[39], fail[39]);
+    mips32_1_exception_env #(.TEST(40)) u_env_hwr_cu0      (done[40], pass[40], fail[40]);
 
     initial begin
         wait (&done);
