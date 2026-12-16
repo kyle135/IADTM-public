@@ -162,6 +162,117 @@ on the top (V-blank comes in step 3), INTBACK's peripheral data and the pad port
 - **Checking:** a directed program reads and writes every register the BIOS is known
   to touch early.
 
+**Done (2026-12-16).** `make verilator_all` (`ss_cdblock_tb`) and `make ss_devregs`:
+- **`ss_regfile`** (new): a device's register area as memory with byte enables. It
+  keeps what is written and answers on the clock after the request. It has no reset,
+  so it can be block RAM. Each device overlays the registers that have behaviour.
+- **`ss_cdblock`** answers as a drive with no disc, in RTL, until mips32_1 and the
+  firmware replace it at Gate 10 (decision L):
+  - **Registers:** HIRQ (a write ANDs), HMASK, CR1-CR4, and DTR (reads H'FFFF).
+  - **After reset:** "CDBLOCK" in CR1-CR4; HIRQ and HMASK H'FFFF.
+  - **Commands:** a CR1 write marks a command pending; a CR4 write starts it and
+    clears CMOK. The response comes `CMD_CLOCKS` later with CMOK and the command's
+    flags; a CR4 read ends the pending state. Answered: 00, 01, 02, 03, 04, 06, 48, 75,
+    E0 and E1. Any other command gets REJECT.
+  - **Status report:** while nothing is pending, every `PERIOD` (16.7 ms) CR1 =
+    H'27FF (NODISC with PERI), CR2-CR4 = H'FFFF, and SCDQ is set.
+  - SMPC CDOFF holds the block in reset. Its timing runs on the SMPC's clock enable.
+- **`ss_vdp2`:**
+  - **Register file:** H'000-H'11F, mirrored every 512 bytes.
+  - **TVMD, EXTEN, VRSIZE:** also kept in flops.
+  - **TVSTAT:** VBLANK (also 1 while DISP is 0), HBLANK, ODD 1, PAL 0.
+  - **HCNT and VCNT:** latched by an EXTEN read unless EXLTEN is set. HCNT holds 2 x
+    the dot, the manual's form for the normal modes.
+  - **Timing:** counted on `i_ce_dot`: 427 dots a line in the 320 modes and 455 in the
+    352 modes (decision I), 263 lines, 224 or 240 of them shown (VRESO).
+  - **Outputs:** `o_vblank_in`, `o_vblank_out` and `o_hblank_in` (one-clock pulses to
+    the SCU and the SMPC), plus `o_vblank` and `o_hres352`.
+  - VRAM, colour RAM and the picture are still Gate 5.
+- **`ss_vdp1`:**
+  - **Register file:** H'00-H'17, so the write-only registers read back as written.
+  - **EDSR:** CEF and BEF.
+  - **MODR:** version 1, with FBCR's and TVMR's bits.
+  - **Drawing:** a PTMR draw (PTM 01 at once, 10 at each frame change) takes no time
+    until Gate 6. It sets CEF and pulses `o_draw_end`.
+  - **Frame change:** at each V-blank start BEF takes CEF and CEF clears (decision J).
+- **`ss_scu`:**
+  - **Register file:** H'00-H'FF.
+  - **IMS:** H'BFFF after reset.
+  - **IST:** reads 0 until Gate 4.
+  - **VER:** reads 4 (decision K).
+  - The DMA and timer registers keep no reset value of their own until Gate 4.
+- **`ss_scsp`:**
+  - **Register file:** H'000-H'FFF, the whole register area, mirrored every 4 KB.
+  - **The sound 68000:** set to `HALT_INPUT(0)`, and its /HALT is a plain wire, not a
+    `tri1`: Vivado builds a `tri1` net as a constant 0 (`mot_68000` 1.36, CHANGELOG
+    4.42).
+- **`ss.sv`:**
+  - New parameters `CD_PERIOD` and `CD_CMD_CLOCKS`.
+  - The CD block runs on `i_ce_smpc`.
+  - The SMPC's reset button now sees real V-blank starts.
+- **`hvl/ss_cdblock_tb.sv`** checks the CD block alone (`verilator_all`):
+  - the reset values;
+  - HIRQ's AND, HMASK on either half, and `o_irq`;
+  - each command's exact time, CMOK clearing at the CR4 write, and each response
+    (written out from the libyaul and Yabause reading, not taken from the DUT);
+  - Init's AND (H'FFE5);
+  - no report while a command is pending;
+  - the report's contents and period;
+  - CDOFF.
+- **`sw/cpu/devregs.S` on the top** (`hvl/ss_devregs_tb.sv`, `make ss_devregs`): the
+  master runs these checks.
+  - **CD block:** the reset values.
+  - **SCU:** IMS's reset value and readback, IST, VER, and a DMA and a timer register,
+    also through the mirror.
+  - **SCSP:** the BIOS's H'0200 to H'400, a slot word beside an untouched one, a DSP
+    longword, and the mirror.
+  - **VDP1:** the write-only registers read back, MODR, and a PTMR draw setting CEF.
+  - **VDP2:** TVMD, VRSIZE, TVSTAT's fixed bits, BGON, and the mirror.
+  - **A frame change:** VDP1's BEF.
+  - **HCNT/VCNT:** latched just after H-blank starts (HCNT 640-852), latched again
+    later with new values, and not latched with EXLTEN set.
+  - **CD block, command 01:** CMOK clears, then sets with its response. After that,
+    the next status report.
+
+  The bench runs on to the second V-blank end. It checks one-clock pulses, 427-dot
+  lines, a 263-line frame, and one draw end. Two runs (`i_ce_sys` every other clock;
+  random gaps and memory latency) pass.
+- **Planted bugs:** 16 bugs, each caught.
+  - **The CD block alone** (8):
+    - a HIRQ write that ORs;
+    - no pending state from CR1;
+    - CMOK left set at CR4;
+    - a command one clock short;
+    - Init without its AND;
+    - a wrong session-info response;
+    - CDOFF ignored;
+    - a period one clock long.
+  - **The top** (8):
+    - the latch ignoring EXLTEN;
+    - HCNT not doubled;
+    - a 428-dot line;
+    - no BEF at the frame change;
+    - IMS's reset value;
+    - the register file ignoring byte enables;
+    - MODR's fields swapped;
+    - a wrong hardware-info response.
+
+  The first versions of the benches missed two of these: CMOK left set (the bench
+  had cleared CMOK itself) and HCNT not doubled (the old check was too loose). Both
+  checks were tightened.
+- **Regressions:** `top_lint` (no new warnings), `verilator_all`, `ss_smpc`,
+  `ss_dual` and `sh2_board_sim` pass.
+- **Fit:** the SCSP's 4 KB register file is one block RAM tile. The others are small
+  enough to be LUT RAM, which still has to be confirmed against the VDP2's tile budget
+  (checkpoint after Gate 6).
+
+Not covered yet:
+- a disc (Gate 10);
+- the SCU's interrupts, DMA and timers (Gate 4);
+- the interlaced and PAL timings, and the 352 modes' count of 455 dots, which is
+  derived and not measured (decision I);
+- the BIOS itself (step 5).
+
 ### Step 4: the C-bus memories in the DDR
 
 - **The board's memory path:** BIOS, WRAM-L, WRAM-H and backup RAM go to the PS DDR
@@ -224,3 +335,21 @@ Choices that only a real Saturn, or a document not yet in hand, can settle:
 - **H. The reset button's 3 VINT.** The manual says the NMI comes after the button is
   held for 3 V-blanks; here, after 3 V-blank starts with the button down. MAME has no
   count (it says it should).
+- **I. The VDP2's line length.** A line here is 427 dots in the 320 modes and 455 in
+  the 352 modes, and a frame is 263 lines (NTSC, not interlaced). The VDP2 manual's
+  timing charts were not in hand; these counts are derived from the dot clocks and
+  the 15.7 kHz line rate. HCNT holds 2 x the dot (HCT0 unused), the manual's form for
+  the normal modes.
+- **J. VDP1 before Gate 6.** A draw takes no time: CEF sets as it starts. The frame
+  changes at every V-blank start, with BEF taking CEF. The real VDP1 changes frames
+  as FBCR's FCM and FCT say, and that waits for Gate 6.
+- **K. SCU registers before Gate 4.** VER reads 4; the value was not found in the
+  documents at hand. IMS is H'BFFF after reset. The DMA registers' reset values
+  (D0AD H'101, D0MD 7 and so on) and the write-only registers' reads are left to
+  Gate 4: until then they read what was written, or 0.
+- **L. The no-disc CD block.** The responses and HIRQ flags come from libyaul's
+  register map and Yabause's `cs2.c` (both read to check, 2026-12-16), not from a Sega
+  document. The command time is `CD_CMD_CLOCKS` (50 us at the SMPC's 4 MHz), chosen
+  here, and DTR reads H'FFFF with no data. A TOC request answers H'CC words, but no
+  TOC data follows.
+

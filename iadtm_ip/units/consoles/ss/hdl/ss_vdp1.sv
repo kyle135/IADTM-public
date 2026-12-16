@@ -14,9 +14,23 @@
 //      (the board puts them in DDR): o_mem_adr[19] = 0 VRAM (512 KB), 1 framebuffers
 //      (bit 18 picks the buffer). VDP2's sprite-layer reads come in on their own port.
 //
-//      Gate 0: the port list. B-bus cycles finish at once and read 0; nothing is drawn.
-//      The VDP1 is Gate 6.
-//  Date:        2026-12-11
+//      Gate 3 step 3 (doc/SS_GATE3.md): the registers. H'00-H'17 (mirrored every 32
+//      bytes) are an ss_regfile that keeps what is written, so the write-only
+//      registers (TVMR, FBCR, PTMR, EWDR, EWLR, EWRR, ENDR) read back as written; these
+//      have behaviour (VDP1 manual 4.x):
+//        PTMR   H'04  PTM = 01 starts a draw when written; PTM = 10 starts one at each
+//                     frame change
+//        EDSR   H'10  read only: CEF (bit 1) the current draw ended, BEF (bit 0) the
+//                     last frame's draw ended
+//        LOPR   H'12  read only: 0 (the last command's table address)
+//        COPR   H'14  read only: 0 (the current command's table address)
+//        MODR   H'16  read only: VER = 1 (15-12), PTM1 (8), EOS, DIE, DIL, FCM from FBCR
+//                     (7-4), VBE and TVM from TVMR (3-0)
+//      A draw takes no time until Gate 6 (decision J): it ends as it starts, setting
+//      CEF and pulsing o_draw_end. The frame changes at each V-blank start (decision
+//      J): BEF takes CEF and CEF clears. VRAM and the framebuffers are still Gate 6:
+//      their cycles finish at once and read 0.
+//  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vdp1
@@ -60,8 +74,74 @@ module ss_vdp1
     //------------------------------------------//---------------------------------------
     output logic          o_draw_end            // Draw end (to the SCU)
 );
-    assign o_b_ready   = i_b_req;
-    assign o_b_rdat    = '0;
+    //-----------------------------------------------------------------------------------
+    // Registers
+    //-----------------------------------------------------------------------------------
+    wire        w_reg   = (i_b_sel == 2'd2);
+    wire  [2:0] w_idx   = i_b_ofs[4:2];
+    logic       w_rf_ready;
+    logic [31:0] w_rf_rdat;
+
+    ss_regfile #(.WORDS(8)) u_regs
+    (   .i_clk   ( i_clk              ),
+        .i_req   ( i_b_req && w_reg   ),
+        .i_idx   ( w_idx              ),
+        .i_we    ( i_b_we             ),
+        .i_be    ( i_b_be             ),
+        .i_wdat  ( i_b_wdat           ),
+        .o_ready ( w_rf_ready         ),
+        .o_rdat  ( w_rf_rdat          ));
+
+    logic [3:0]  r_tvmr;                        // VBE, TVM
+    logic [4:1]  r_fbcr;                        // EOS, DIE, DIL, FCM
+    logic [1:0]  r_ptm;
+    logic        r_cef, r_bef;
+    logic        r_vb_d;
+    logic [2:0]  r_rd_idx;
+
+    wire        w_first = i_b_req && w_reg && !w_rf_ready;
+    wire        w_ptm_wr = w_first && i_b_we && w_idx == 3'd1 && i_b_be[2];
+    wire        w_frame  = i_vblank && !r_vb_d;
+    wire        w_draw   = (w_ptm_wr && i_b_wdat[17:16] == 2'b01)
+                        || (w_frame && r_ptm == 2'b10);
+    wire [15:0] w_modr   = {4'h1, 3'd0, r_ptm[1], r_fbcr[4:1], r_tvmr};
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_tvmr <= '0; r_fbcr <= '0; r_ptm <= '0;
+            r_cef <= 1'b0; r_bef <= 1'b0; r_vb_d <= 1'b0;
+            r_rd_idx <= '0; o_draw_end <= 1'b0;
+        end else begin
+            r_vb_d <= i_vblank;
+            if (w_first) begin
+                r_rd_idx <= w_idx;
+                if (i_b_we && w_idx == 3'd0) begin
+                    if (i_b_be[2]) r_tvmr <= i_b_wdat[19:16];
+                    if (i_b_be[0]) r_fbcr <= i_b_wdat[4:1];
+                end
+                if (w_ptm_wr) r_ptm <= i_b_wdat[17:16];
+            end
+            if (w_frame) begin
+                r_bef <= r_cef;
+                r_cef <= 1'b0;
+            end
+            if (w_draw) r_cef <= 1'b1;
+            o_draw_end <= w_draw;
+        end
+    end
+
+    always_comb begin
+        o_b_ready = w_reg ? w_rf_ready : i_b_req;
+        o_b_rdat  = '0;
+        if (w_reg) begin
+            case (r_rd_idx)
+                3'd4:    o_b_rdat = {14'd0, r_cef, r_bef, 16'd0};
+                3'd5:    o_b_rdat = {16'd0, w_modr};
+                default: o_b_rdat = w_rf_rdat;
+            endcase
+        end
+    end
+
     assign o_mem_req   = 1'b0;
     assign o_mem_adr   = '0;
     assign o_mem_we    = 1'b0;
@@ -69,9 +149,8 @@ module ss_vdp1
     assign o_mem_wdat  = '0;
     assign o_spr_ready = i_spr_req;
     assign o_spr_dat   = '0;
-    assign o_draw_end  = 1'b0;
 
-    wire unused = &{1'b0, i_clk, i_ce, i_rst_n, i_b_sel, i_b_ofs, i_b_we, i_b_be,
-                    i_b_wdat, i_mem_ready, i_mem_rdat, i_vblank, i_spr_adr};
+    wire unused = &{1'b0, i_ce, i_b_ofs[18:5], i_b_ofs[1:0], i_mem_ready, i_mem_rdat,
+                    i_spr_adr};
 endmodule
 `default_nettype wire

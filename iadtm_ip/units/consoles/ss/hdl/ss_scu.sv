@@ -11,15 +11,25 @@
 //      interrupt controller in front of the master SH-2, DMA levels 0-2 (a C-bus master
 //      and an A/B-bus master), timers 0 and 1, and the SCU DSP (ss_scu_dsp).
 //
-//      Gate 0: the port list. CPU cycles to the A- and B-bus pass straight through
-//      (region and offset from ss_map), SCU register cycles answer 0, no DMA and no
-//      interrupts. The register file, DMA, interrupts and timers are Gate 4.
+//      CPU cycles to the A- and B-bus pass straight through (region and offset from
+//      ss_map); no DMA and no interrupts yet (Gate 4).
+//
+//      Gate 3 step 3 (doc/SS_GATE3.md): the registers. H'00-H'FF (mirrored through the
+//      region) are an ss_regfile that keeps what is written; these have behaviour
+//      (SCU manual 3.x):
+//        IMS  H'A0  interrupt mask, kept in flops too: H'BFFF after reset (all masked)
+//        IST  H'A4  interrupt status, read only: 0 until the interrupts (Gate 4)
+//        VER  H'C8  read only: SCU_VER (4; VERIFY on the board)
+//      Until Gate 4 the other registers keep no reset value of their own (decision K):
+//      the DMA and timer registers read back what was written, or 0.
 //
 //      Every port uses the core's req/ready handshake (see ss_cbus).
-//  Date:        2026-12-11
+//  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_scu
+#(  parameter logic [3:0] SCU_VER = 4'h4      // VER H'C8 (VERIFY)
+)
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -95,7 +105,50 @@ module ss_scu
     wire to_a   = (i_cpu_rgn == SS_RGN_CS0) || (i_cpu_rgn == SS_RGN_CS1) ||
                   (i_cpu_rgn == SS_RGN_DUMMY) || (i_cpu_rgn == SS_RGN_CS2);
 
-    // Gate 0: pass-through to the A- and B-bus; SCU registers read 0.
+    //-----------------------------------------------------------------------------------
+    // Registers
+    //-----------------------------------------------------------------------------------
+    wire        w_rq     = i_cpu_req && to_scu;
+    wire  [5:0] w_idx    = i_cpu_ofs[7:2];
+    logic       w_rf_ready;
+    logic [31:0] w_rf_rdat;
+    logic [15:0] r_ims;
+    logic [5:0]  r_rd_idx;
+
+    ss_regfile #(.WORDS(64)) u_regs
+    (   .i_clk   ( i_clk      ),
+        .i_req   ( w_rq       ),
+        .i_idx   ( w_idx      ),
+        .i_we    ( i_cpu_we   ),
+        .i_be    ( i_cpu_be   ),
+        .i_wdat  ( i_cpu_wdat ),
+        .o_ready ( w_rf_ready ),
+        .o_rdat  ( w_rf_rdat  ));
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_ims    <= 16'hBFFF;
+            r_rd_idx <= '0;
+        end else if (w_rq && !w_rf_ready) begin
+            r_rd_idx <= w_idx;
+            if (i_cpu_we && w_idx == 6'h28) begin          // IMS, H'A0
+                if (i_cpu_be[1]) r_ims[15:8] <= i_cpu_wdat[15:8];
+                if (i_cpu_be[0]) r_ims[7:0]  <= i_cpu_wdat[7:0];
+            end
+        end
+    end
+
+    logic [31:0] w_scu_rdat;
+    always_comb begin
+        case (r_rd_idx)
+            6'h28:   w_scu_rdat = {16'd0, r_ims};          // IMS
+            6'h29:   w_scu_rdat = 32'd0;                   // IST
+            6'h32:   w_scu_rdat = {28'd0, SCU_VER};        // VER
+            default: w_scu_rdat = w_rf_rdat;
+        endcase
+    end
+
+    // pass-through to the A- and B-bus
     assign o_a_req  = i_cpu_req && to_a;
     assign o_b_req  = i_cpu_req && !to_a && !to_scu;
     assign o_a_rgn  = i_cpu_rgn;  assign o_b_rgn  = i_cpu_rgn;
@@ -104,8 +157,8 @@ module ss_scu
     assign o_a_be   = i_cpu_be;   assign o_b_be   = i_cpu_be;
     assign o_a_wdat = i_cpu_wdat; assign o_b_wdat = i_cpu_wdat;
 
-    assign o_cpu_ready = to_scu ? i_cpu_req : to_a ? i_a_ready : i_b_ready;
-    assign o_cpu_rdat  = to_scu ? 32'h0     : to_a ? i_a_rdat  : i_b_rdat;
+    assign o_cpu_ready = to_scu ? w_rf_ready : to_a ? i_a_ready : i_b_ready;
+    assign o_cpu_rdat  = to_scu ? w_scu_rdat : to_a ? i_a_rdat  : i_b_rdat;
 
     assign o_dma_req  = 1'b0;
     assign o_dma_adr  = '0;

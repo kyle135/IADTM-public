@@ -22,7 +22,8 @@
 //      Every port uses the req/ready handshake described in ss_cbus. Clock enables come
 //      from the board: the system clock (26.8465 or 28.6364 MHz, o_clk352 tells which),
 //      the VDP2 dot clock, the SCSP clock (22.5792 MHz), the 68000's bus states and the
-//      SMPC's clock.
+//      SMPC's clock. The CD block keeps its time on the SMPC's clock too (CD_PERIOD
+//      between status reports, CD_CMD_CLOCKS for a command).
 //
 //      Resets: i_rst_n resets everything; the slave SH-2 and the 68000 also wait for the
 //      SMPC (SSHON, SNDON). The SMPC's SYSRES resets the master and every device but the
@@ -34,7 +35,9 @@
 module ss
 #(  parameter int          SMPC_HZ          = 4_000_000, // SMPC clocks per RTC second
     parameter int          SMPC_LONG_CLOCKS = 400_000,   // SYSRES and CKCHG (100 ms)
-    parameter logic [3:0]  SMPC_AREA        = 4'h4       // INTBACK's area code
+    parameter logic [3:0]  SMPC_AREA        = 4'h4,      // INTBACK's area code
+    parameter int          CD_PERIOD        = 66_667,    // CD status report (16.7 ms)
+    parameter int          CD_CMD_CLOCKS    = 200        // CD command time (50 us)
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -411,8 +414,9 @@ module ss
     assign w_a_ready   = a_cd ? w_cd_ready : i_cart_ready;
     assign w_a_rdat    = a_cd ? w_cd_rdat  : i_cart_rdat;
 
-    ss_cdblock u_cdblock
+    ss_cdblock #(.PERIOD(CD_PERIOD), .CMD_CLOCKS(CD_CMD_CLOCKS)) u_cdblock
     (   .i_clk          ( i_clk          ),
+        .i_ce           ( i_ce_smpc      ),
         .i_rst_n        ( i_rst_n        ),
         .i_cd_on        ( w_cd_on        ),
         .i_req          ( w_a_req && a_cd ),

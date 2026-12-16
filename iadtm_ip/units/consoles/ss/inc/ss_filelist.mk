@@ -14,6 +14,7 @@ SS_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 SS_TOPS := \
 	ss \
 	ss_cbus \
+	ss_cdblock \
 	ss_map \
 	ss_smpc
 #------------------------------------------------------------------------------
@@ -77,6 +78,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(HIT_SH2_SOURCES) \
 	$(SS_HDL_DIRECTORY)/ss_map.sv \
 	$(SS_HDL_DIRECTORY)/ss_cbus.sv \
+	$(SS_HDL_DIRECTORY)/ss_regfile.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu_dsp.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu.sv \
 	$(SS_HDL_DIRECTORY)/ss_smpc.sv \
@@ -90,5 +92,6 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_map_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_cbus_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_cdblock_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_smpc_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_tb.sv

@@ -367,7 +367,9 @@ and the BIOS runs. The plan, in five steps, is [`SS_GATE3.md`](SS_GATE3.md).
 - [x] MINIT/SINIT raise the other CPU's FRT input capture (step 1: `make ss_dual`).
 - [x] SMPC commands except INTBACK's peripheral data (step 2: `ss_smpc_tb`, `make ss_smpc`);
       CKCHG drives `o_clk352`, which the board's clock enables follow (step 4).
-- [ ] CD block answers status as "no disc" (enough for the BIOS).
+- [x] CD block answers status as "no disc" (enough for the BIOS); register files for the
+  SCU, VDP1, VDP2 (with its display timing) and the SCSP (step 3: `ss_cdblock_tb`,
+  `make ss_devregs`).
 - [ ] With the user's BIOS: the master reaches its first VDP2 register writes, and the
       slave is started.
 

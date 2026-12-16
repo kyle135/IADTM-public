@@ -198,6 +198,23 @@ ss_smpc:
 	cd $(SS_SMPC_DIR) && sim/Vss_smpc_sys_tb +ROM=smpc.hex && \
 	    sim/Vss_smpc_sys_tb +ROM=smpc.hex +CE_GAP=3 +LAT=7 +verilator+seed+11
 
+# Gate 3 step 3 (doc/SS_GATE3.md): the device registers. ss_cdblock_tb (in
+# verilator_all) checks the CD block alone; ss_devregs runs sw/cpu/devregs.S on the
+# whole top (hvl/ss_devregs_tb.sv, the CD block's report and command times shortened),
+# with i_ce_sys every other clock and memory answering at once, then with random gaps
+# and latency.
+SS_DEVREGS_DIR := obj_ss_devregs
+ss_devregs:
+	mkdir -p $(SS_DEVREGS_DIR)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py devregs --out $(SS_DEVREGS_DIR)/devregs.hex \
+	    --build $(SS_DEVREGS_DIR)/programs --cross $(SH_CROSS)
+	$(VERILATOR) --binary --sv --timing --top-module ss_devregs_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_DEVREGS_DIR)/sim -o Vss_devregs_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_devregs_tb.sv
+	cd $(SS_DEVREGS_DIR) && sim/Vss_devregs_tb +ROM=devregs.hex && \
+	    sim/Vss_devregs_tb +ROM=devregs.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
+
 # Gate 2 board smoke test: one hit_sh2 on the ZedBoard (syn/ss_sh2_zedboard.sv), 57.23
 # MHz with i_ce every other clock, running eight directed programs from block RAM; the
 # LEDs show the results. sh2_board_rom assembles the programs into the ROM image;
@@ -239,7 +256,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual ss_smpc sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
@@ -252,6 +269,7 @@ help:
 	@echo "  sh2_pair_fit         - Gate 2: master and slave hit_sh2, out of context, XC7Z020"
 	@echo "  ss_dual              - Gate 3: master and slave SH-2 on the C-bus (four runs)"
 	@echo "  ss_smpc              - Gate 3: the SMPC's commands from the master, on the whole top"
+	@echo "  ss_devregs           - Gate 3: the device registers from the master, on the whole top"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"
 	@echo "  sh2_board_bit        - Gate 2: the ZedBoard smoke test's bitstream (syn/ss_sh2_zedboard.sv)"
 	@echo "  sh2_board_program    - Gate 2: load that bitstream over JTAG"
@@ -271,7 +289,7 @@ questa_all: .questa.simulate.timestamp
 clean:
 	-rm -f .*.timestamp
 	-rm -f *_verilator_lint.log *_verilator_compile.log *_verilator_sim.log ss_top_lint.log
-	-rm -rf obj_dir obj_dir_* $(SS_DUAL_DIR) $(SS_SMPC_DIR) $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR) $(SH2_BOARD_DIR)
+	-rm -rf obj_dir obj_dir_* $(SS_DUAL_DIR) $(SS_SMPC_DIR) $(SS_DEVREGS_DIR) $(SH2_FIT_DIR) $(SH2_PAIR_FIT_DIR) $(SH2_BOARD_DIR)
 	-rm -f *.vcd
 	-rm -rf consoles_ss_work
 	-rm -f modelsim.ini transcript consoles_*_vsim.log
