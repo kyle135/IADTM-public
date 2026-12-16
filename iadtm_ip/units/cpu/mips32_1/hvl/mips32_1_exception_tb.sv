@@ -129,6 +129,14 @@
 //   HWR_KERNEL : the same core in kernel mode: CPUNum 5, SYNCI_Step 16, CC (twice, rising),
 //                CCRes 1; HWREna keeps only bits 3:0; RDHWR 4 takes Reserved Instruction.
 //   HWR_CU0    : user mode with Status.CU0 set and HWREna = 0: RDHWR CPUNum reads 5.
+//   LLADDR     : LLAddr (FEAT-051 step 5) reads the physical address of the last LL
+//                (bits 31:4), through kseg1 and kseg0; an LL/SC pair succeeds; an ERET
+//                between LL and SC clears the link, so that SC fails and writes nothing;
+//                MTC0 to LLAddr changes nothing.
+//   WATCH      : WatchLo/WatchHi (FEAT-051 step 5): load, store, masked store, ASID and
+//                fetch matches each take Watch (ExcCode 23) and make no access; with EXL set
+//                a store and a load complete and set Cause.WP and WatchHi's status, writing
+//                1 clears one status bit, and the deferred Watch follows when EXL clears.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -279,8 +287,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
                .SHADOW_SETS(((TEST == 35) || (TEST == 37)) ? 4 : 1), .LINE_PORT(TEST == 35),
                .EIC_ENABLE(TEST == 37),
-               .CORE_ID((TEST >= 38) ? 5 : 0), .ICACHE_CFG((TEST >= 38) ? 9'o030 : 9'o000),
-               .DCACHE_CFG((TEST >= 38) ? 9'o040 : 9'o000)) u_dut (
+               .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
+               .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -989,6 +997,123 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[67] = 32'h1000_ffff; // b 0x10c
                 load_handler(224);
             end
+            42: begin
+                // WATCH (FEAT-051 step 5): kernel mode, BEV. Load, store, masked, ASID and
+                // fetch matches, then a load and store with EXL set (deferred: Cause.WP).
+                // The general vector (rom[224]) logs Cause, WatchHi and EPC to dmem[32...],
+                // disarms WatchLo, clears WatchHi and Cause.WP, and steps EPC past the
+                // watched instruction.
+                    rom[0] = 32'h3c08_0040; // lui	t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0	t0,c0_status
+                    rom[2] = 32'h3c04_a000; // lui	a0,0xa000
+                    rom[3] = 32'h3c19_a000; // lui	t9,0xa000
+                    rom[4] = 32'h3739_0180; // ori	t9,t9,0x180
+                    rom[5] = 32'h240a_0077; // li	t2,119
+                    rom[6] = 32'h3c0b_4000; // lui	t3,0x4000
+                    rom[7] = 32'h408b_9800; // mtc0	t3,c0_watchhi
+                    rom[8] = 32'h3489_010a; // ori	t1,a0,0x10a
+                    rom[9] = 32'h4089_9000; // mtc0	t1,c0_watchlo
+                    rom[10] = 32'h0000_00c0; // ehb
+                    rom[11] = 32'h8c90_010c; // lw	s0,268(a0)
+                    rom[12] = 32'h408b_9800; // mtc0	t3,c0_watchhi
+                    rom[13] = 32'h3489_0111; // ori	t1,a0,0x111
+                    rom[14] = 32'h4089_9000; // mtc0	t1,c0_watchlo
+                    rom[15] = 32'h0000_00c0; // ehb
+                    rom[16] = 32'h8c91_0110; // lw	s1,272(a0)
+                    rom[17] = 32'hac8a_0114; // sw	t2,276(a0)
+                    rom[18] = 32'h3569_0018; // ori	t1,t3,0x18
+                    rom[19] = 32'h4089_9800; // mtc0	t1,c0_watchhi
+                    rom[20] = 32'h3489_0103; // ori	t1,a0,0x103
+                    rom[21] = 32'h4089_9000; // mtc0	t1,c0_watchlo
+                    rom[22] = 32'h0000_00c0; // ehb
+                    rom[23] = 32'hac8a_0120; // sw	t2,288(a0)
+                    rom[24] = 32'hac8a_0118; // sw	t2,280(a0)
+                    rom[25] = 32'h3c09_0005; // lui	t1,0x5
+                    rom[26] = 32'h4089_9800; // mtc0	t1,c0_watchhi
+                    rom[27] = 32'h3489_0102; // ori	t1,a0,0x102
+                    rom[28] = 32'h4089_9000; // mtc0	t1,c0_watchlo
+                    rom[29] = 32'h0000_00c0; // ehb
+                    rom[30] = 32'h8c92_0100; // lw	s2,256(a0)
+                    rom[31] = 32'h2409_0005; // li	t1,5
+                    rom[32] = 32'h4089_5000; // mtc0	t1,c0_entryhi
+                    rom[33] = 32'h0000_00c0; // ehb
+                    rom[34] = 32'h8c93_0100; // lw	s3,256(a0)
+                    rom[35] = 32'h4080_5000; // mtc0	zero,c0_entryhi
+                    rom[36] = 32'h408b_9800; // mtc0	t3,c0_watchhi
+                    rom[37] = 32'h3c09_bfc0; // lui	t1,0xbfc0
+                    rom[38] = 32'h3529_00ac; // ori	t1,t1,0xac
+                    rom[39] = 32'h4089_9000; // mtc0	t1,c0_watchlo
+                    rom[40] = 32'h0000_00c0; // ehb
+                    rom[41] = 32'h0000_0000; // nop
+                    rom[42] = 32'h2414_0044; // li	s4,68
+                    rom[43] = 32'h408b_9800; // mtc0	t3,c0_watchhi
+                    rom[44] = 32'h3489_0127; // ori	t1,a0,0x127
+                    rom[45] = 32'h4089_9000; // mtc0	t1,c0_watchlo
+                    rom[46] = 32'h3508_0002; // ori	t0,t0,0x2
+                    rom[47] = 32'h4088_6000; // mtc0	t0,c0_status
+                    rom[48] = 32'h0000_00c0; // ehb
+                    rom[49] = 32'hac8a_0124; // sw	t2,292(a0)
+                    rom[50] = 32'h8c8c_0124; // lw	t4,292(a0)
+                    rom[51] = 32'h4015_6800; // mfc0	s5,c0_cause
+                    rom[52] = 32'h3569_0001; // ori	t1,t3,0x1
+                    rom[53] = 32'h4089_9800; // mtc0	t1,c0_watchhi
+                    rom[54] = 32'h0000_00c0; // ehb
+                    rom[55] = 32'h4016_9800; // mfc0	s6,c0_watchhi
+                    rom[56] = 32'h4017_8001; // mfc0	s7,c0_config1
+                    rom[57] = 32'h3908_0002; // xori	t0,t0,0x2
+                    rom[58] = 32'h4088_6000; // mtc0	t0,c0_status
+                    rom[59] = 32'h240d_0055; // li	t5,85
+                    rom[60] = 32'h4003_6800; // mfc0	v1,c0_cause
+                    rom[61] = 32'h2402_0001; // li	v0,1
+                    rom[62] = 32'h1000_ffff; // b	f8 <dx+0xc>
+                    rom[63] = 32'h0000_0000; // nop
+                    rom[224] = 32'h401a_6800; // mfc0	k0,c0_cause
+                    rom[225] = 32'haf3a_0000; // sw	k0,0(t9)
+                    rom[226] = 32'h401a_9800; // mfc0	k0,c0_watchhi
+                    rom[227] = 32'haf3a_0004; // sw	k0,4(t9)
+                    rom[228] = 32'h401a_7000; // mfc0	k0,c0_epc
+                    rom[229] = 32'haf3a_0008; // sw	k0,8(t9)
+                    rom[230] = 32'h2739_000c; // addiu	t9,t9,12
+                    rom[231] = 32'h4080_9000; // mtc0	zero,c0_watchlo
+                    rom[232] = 32'h241b_0007; // li	k1,7
+                    rom[233] = 32'h409b_9800; // mtc0	k1,c0_watchhi
+                    rom[234] = 32'h4080_6800; // mtc0	zero,c0_cause
+                    rom[235] = 32'h275a_0004; // addiu	k0,k0,4
+                    rom[236] = 32'h409a_7000; // mtc0	k0,c0_epc
+                    rom[237] = 32'h0000_00c0; // ehb
+                    rom[238] = 32'h4200_0018; // eret
+                    rom[239] = 32'h0000_0000; // nop
+            end
+            41: begin
+                // LLADDR (FEAT-051 step 5): kernel mode, BEV; the general vector (rom[224])
+                // steps EPC past the SYSCALL and ERETs.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[3] = 32'h3c05_8000; // lui a1,0x8000
+                    rom[4] = 32'hc090_0104; // ll s0,260(a0)
+                    rom[5] = 32'h4011_8800; // mfc0 s1,c0_lladdr
+                    rom[6] = 32'hc0b2_0120; // ll s2,288(a1)
+                    rom[7] = 32'h4013_8800; // mfc0 s3,c0_lladdr
+                    rom[8] = 32'h2409_0055; // li t1,85
+                    rom[9] = 32'he0a9_0120; // sc t1,288(a1)
+                    rom[10] = 32'hc094_0108; // ll s4,264(a0)
+                    rom[11] = 32'h0000_000c; // syscall
+                    rom[12] = 32'h240a_0066; // li t2,102
+                    rom[13] = 32'he08a_0108; // sc t2,264(a0)
+                    rom[14] = 32'h8c95_0108; // lw s5,264(a0)
+                    rom[15] = 32'h240b_ffff; // li t3,-1
+                    rom[16] = 32'h408b_8800; // mtc0 t3,c0_lladdr
+                    rom[17] = 32'h0000_00c0; // ehb
+                    rom[18] = 32'h4016_8800; // mfc0 s6,c0_lladdr
+                    rom[19] = 32'h2417_0001; // li s7,1
+                    rom[20] = 32'h1000_ffff; // b 0x50
+                    rom[224] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[225] = 32'h275a_0004; // addiu k0,k0,4
+                    rom[226] = 32'h409a_7000; // mtc0 k0,c0_epc
+                    rom[227] = 32'h0000_00c0; // ehb
+                    rom[228] = 32'h4200_0018; // eret
+            end
             37: begin
                 // EIC (FEAT-051 step 4): boot in set 0, EIC mode with VS = 32 bytes; RIPL 5
                 // at EBase + 0x2A0 (set 3), RIPL 9 at 0x320 (set 1, body at 0x640), RIPL 20
@@ -1400,6 +1525,37 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(5) == 32'd5 && gpr(4) != 32'h0 && gpr(6) == 32'h77,
                                                 $sformatf("hwr cu0: user RDHWR with CU0 reads CPUNum 5 and CC (%08h %08h %08h)", gpr(5), gpr(4), gpr(6)));
             end
+            42: begin : watch_checks
+                logic [31:0] whi [6];
+                logic [31:0] epc [6];
+                whi = '{32'h4000_0002, 32'h4000_0001, 32'h4000_0019, 32'h0005_0002, 32'h4000_0004, 32'h4000_0002};
+                epc = '{32'hBFC0_002C, 32'hBFC0_0044, 32'hBFC0_0060, 32'hBFC0_0088, 32'hBFC0_00A8, 32'hBFC0_00EC};
+                check(exc_count == 6 && gpr(2) == 32'd1, $sformatf("watch: six Watch exceptions, finished (%0d, %0d)", exc_count, gpr(2)));
+                for (int i = 0; i < 6; i++)
+                    check(dmem[32 + 3*i][6:2] == 5'd23 && (dmem[32 + 3*i][22] == (i == 5)) && !dmem[32 + 3*i][31]
+                          && dmem[33 + 3*i] == whi[i] && dmem[34 + 3*i] == epc[i],
+                          $sformatf("watch %0d: ExcCode 23, WP only when deferred, WatchHi %08h, EPC %08h (Cause %08h, WatchHi %08h, EPC %08h)",
+                                    i + 1, whi[i], epc[i], dmem[32 + 3*i], dmem[33 + 3*i], dmem[34 + 3*i]));
+                check(gpr(16) == 32'h0 && gpr(19) == 32'h0, $sformatf("watch: watched loads write nothing (%08h %08h)", gpr(16), gpr(19)));
+                check(dmem[5] == 32'h1122_3344 && dmem[6] == 32'h1122_3344, $sformatf("watch: watched stores write nothing (%08h %08h)", dmem[5], dmem[6]));
+                check(gpr(17) == 32'h1122_3344 && dmem[8] == 32'h77 && gpr(18) == 32'h1122_3344,
+                                                $sformatf("watch: no match for a load with W only, outside the mask, or another ASID (%08h %08h %08h)", gpr(17), dmem[8], gpr(18)));
+                check(gpr(20) == 32'h0,         $sformatf("watch: the watched fetch did not execute (%08h)", gpr(20)));
+                check(dmem[9] == 32'h77 && gpr(12) == 32'h77 && gpr(21)[22],
+                                                $sformatf("watch: with EXL the store and load happen and set Cause.WP (%08h %08h Cause %08h)", dmem[9], gpr(12), gpr(21)));
+                check(gpr(22) == 32'h4000_0002, $sformatf("watch: writing 1 to W clears W only (%08h)", gpr(22)));
+                check(gpr(23)[3],               $sformatf("watch: Config1.WR (%08h)", gpr(23)));
+                check(gpr(13) == 32'h0 && !gpr(3)[22], $sformatf("watch: the deferred Watch was taken at the next instruction, WP clear (%08h, Cause %08h)", gpr(13), gpr(3)));
+            end
+            41: begin
+                check(gpr(17) == 32'h10 && gpr(19) == 32'h12,
+                                                $sformatf("lladdr: physical 0x104 and 0x120 (kseg1, kseg0) read 0x10, 0x12 (%08h %08h)", gpr(17), gpr(19)));
+                check(gpr(9) == 32'd1 && dmem[8] == 32'h55, $sformatf("lladdr: LL then SC succeeds (%0d, mem %08h)", gpr(9), dmem[8]));
+                check(gpr(10) == 32'd0 && gpr(21) == 32'h1122_3344 && dmem[2] == 32'h1122_3344,
+                                                $sformatf("lladdr: ERET between LL and SC: the SC fails, no write (%0d, %08h, %08h)", gpr(10), gpr(21), dmem[2]));
+                check(gpr(22) == 32'h10,        $sformatf("lladdr: MTC0 LLAddr ignored, last LL at 0x108 (%08h)", gpr(22)));
+                check(exc_count == 1 && gpr(23) == 32'd1, $sformatf("lladdr: one SYSCALL, finished (%0d, %0d)", exc_count, gpr(23)));
+            end
             37: begin
                 check(exc_count == 3 && eic_acks == 3, $sformatf("eic: three interrupts taken and acknowledged (%0d, %0d)", exc_count, eic_acks));
                 check(gpr(14) == 32'h0,         $sformatf("eic: the general vector did not run (%08h)", gpr(14)));
@@ -1448,7 +1604,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 41;
+    localparam int N = 43;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -1494,6 +1650,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(38)) u_env_hwr_user     (done[38], pass[38], fail[38]);
     mips32_1_exception_env #(.TEST(39)) u_env_hwr_kernel   (done[39], pass[39], fail[39]);
     mips32_1_exception_env #(.TEST(40)) u_env_hwr_cu0      (done[40], pass[40], fail[40]);
+    mips32_1_exception_env #(.TEST(41)) u_env_lladdr       (done[41], pass[41], fail[41]);
+    mips32_1_exception_env #(.TEST(42)) u_env_watch        (done[42], pass[42], fail[42]);
 
     initial begin
         wait (&done);

@@ -100,7 +100,10 @@ module coprocessor_0_tb
         .o_status_erl   (                      ),   // [O][1] Unused (MMU input)
         .o_kseg0_cacheable (                   ),   // [O][1] Unused (MMU input)
         .o_user_mode    (                      ),   // [O][1] Unused (core decode)
-        .o_status_cu    (                      ));  // [O][2] Unused (core decode)
+        .o_status_cu    (                      ),   // [O][2] Unused (core decode)
+        .ll_paddr       ( 32'h0000_0000        ),   // [I][32] LLAddr source (FEAT-051 step 5)
+        .watch_hit      ( 3'b000               ),   // [I][3] No watch matches here
+        .watch_defer    ( 1'b0                 ));  // [I][1]
 
     //-------------------------------------------------------------------------
     // Clock & Reset

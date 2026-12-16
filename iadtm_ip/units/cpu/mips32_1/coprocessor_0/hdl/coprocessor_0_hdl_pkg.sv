@@ -91,6 +91,7 @@ package coprocessor_0_hdl_pkg;
 	localparam int CP0_CAUSE_IP_MSB       = 15;
 	localparam int CP0_CAUSE_TI_BIT       = 30;   // Timer interrupt (Count == Compare)
 	localparam int CP0_CAUSE_IV_BIT       = 23;   // Interrupt vector select
+	localparam int CP0_CAUSE_WP_BIT       = 22;   // Watch deferred while EXL or ERL was set (FEAT-051 step 5)
 	localparam int CP0_CAUSE_BD_BIT       = 31;   // Exception in branch-delay slot
 
 	//-------------------------------------------------------------------------
@@ -111,6 +112,7 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [4:0] CP0_EXC_OV     = 5'd12;  // Arithmetic overflow
 	localparam logic [4:0] CP0_EXC_TRAP   = 5'd13;  // Trap
 	localparam logic [4:0] CP0_EXC_FPE    = 5'd15;  // Floating-point exception
+	localparam logic [4:0] CP0_EXC_WATCH  = 5'd23;  // Watch: WatchLo/WatchHi matched a fetch, load or store (FEAT-051 step 5)
 	localparam logic [4:0] CP0_EXC_MCHECK = 5'd24;  // Machine Check: a TLB write would make two entries match
 
 	//-------------------------------------------------------------------------

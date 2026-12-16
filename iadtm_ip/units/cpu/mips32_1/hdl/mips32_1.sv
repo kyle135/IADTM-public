@@ -456,6 +456,13 @@ module mips32_1
     wire [1:0]   srs_css;               // CP0 SRSCtl.CSS: the set every operand read and write uses
     wire [1:0]   srs_pss;               // CP0 SRSCtl.PSS: the set RDPGPR reads and WRPGPR writes
     wire [3:0]   cp0_hwrena;            // CP0 HWREna[3:0]: RDHWR registers user mode may read (FEAT-051 step 5)
+    reg  [A-1:0] r_ll_paddr;            // Physical address of the last LL → CP0 LLAddr (FEAT-051 step 5)
+    wire [31:0]  cp0_watchlo;           // CP0 WatchLo: VAddr[31:3], I, R, W (FEAT-051 step 5)
+    wire [31:0]  cp0_watchhi;           // CP0 WatchHi: G, ASID, Mask[11:3], status
+    wire         cp0_exl_or_erl;        // Status.EXL or ERL: a watch match is deferred
+    wire         cp0_watch_deferred;    // Cause.WP with EXL and ERL clear
+    logic        exc_watch;             // Watch taken: a fetch, load or store match, or the deferred one (FEAT-051 step 5)
+    logic        exc_wdef;              // The deferred Watch (Cause.WP), taken as an interrupt would be
     wire [D-1:0] srs_rdata;             // u_registers: GPR[rt] in set PSS, for RDPGPR in EX
     wire [1:0]   rf_c_set;              // Set the GPR write goes to: PSS for WRPGPR, else CSS
     wire         i_addr_error;          // IMMU: user-mode fetch from a kernel address
@@ -1610,10 +1617,24 @@ module mips32_1
     // R3000A mode: with SR.IsC set a store (other than to kseg2) goes to the cache only. It
     // reaches no bus here; o_isc_store tells the cache outside the core when it commits.
     wire ex_isc_store        = R3000A && cp0_status_isc && ex_mem_write && (memory_address[31:30] != 2'b11);
-    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap;
+    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap
+                               && !exc_watch;
     assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store
-                               && !ex_dbg_trap;
+                               && !ex_dbg_trap && !exc_watch;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
+    // LLAddr (FEAT-051 step 5): the physical address of the most recent LL, taken as it
+    // completes (whether or not it set the link). ERET clears the link (MIPS32 Vol. II
+    // ERET: LLbit <- 0), through data_memory's ll_invalidate, so an SC after a return
+    // from an exception fails; the R3000A mode has neither LL nor this ERET.
+    // CP0 gets the value as of the next edge, so an MFC0 LLAddr right behind the LL (whose
+    // pipelined CP0 read samples on the edge the LL completes) reads the new address.
+    wire         ll_done    = memory_read && (ex_mem_op_code == LL_OP) && !memory_stall && !exception_req;
+    wire [A-1:0] ll_paddr_n = ll_done ? memory_phys_address : r_ll_paddr;
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n)
+            r_ll_paddr <= {A{1'b0}};
+        else
+            r_ll_paddr <= ll_paddr_n;
 
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
     // Loads: write memory_read_data to the destination register (rt).
@@ -1956,6 +1977,36 @@ module mips32_1
             r_srst_pend <= (r_srst_pend && !exc_srst) || (soft_reset && !r_srst_q);
             r_nmi_pend  <= (r_nmi_pend && !exc_nmi && !exc_srst) || (nmi && !r_nmi_q);
         end
+    // Watch (FEAT-051 step 5, MIPS32 PRA WatchLo/WatchHi; one pair). An address matches
+    // when bits 31:3 equal WatchLo.VAddr outside the bits WatchHi.Mask ignores (11:3), and
+    // WatchHi.G is set or its ASID is EntryHi's. WatchLo.I compares the fetch (ex_pc), R a
+    // load's and W a store's virtual address. Priority (PRA table 6.1): the fetch match is
+    // below only the asynchronous ones (interrupt, NMI, soft reset, the deferred Watch) and
+    // above a faulting fetch; the data match is below the instruction-validity exceptions
+    // (CpU, Machine Check) and above the data address errors and TLB exceptions. A taken
+    // Watch makes no access. With EXL or ERL set the match takes nothing: it sets Cause.WP,
+    // and the Watch is taken as an interrupt would be once EXL and ERL are both clear,
+    // until software clears WP. A match sets WatchHi's status bit whenever it is taken or
+    // deferred; software clears them by writing 1.
+    function automatic logic watch_addr_hit(input logic [31:0] lo, input logic [31:0] hi,
+                                            input logic [31:0] va);
+        return (((va[31:3] ^ lo[31:3]) & ~{20'd0, hi[11:3]}) == 29'd0)
+               && (hi[30] || (hi[23:16] == tlb_asid));
+    endfunction
+    wire ex_watch_i_m  = !R3000A && ex_valid && cp0_watchlo[2]
+                       && watch_addr_hit(cp0_watchlo, cp0_watchhi, ex_pc);
+    wire ex_watch_d_m  = !R3000A && ex_valid
+                       && ((ex_mem_read && cp0_watchlo[1]) || (ex_mem_write && cp0_watchlo[0]))
+                       && watch_addr_hit(cp0_watchlo, cp0_watchhi, memory_address);
+    wire exc_async     = exc_int || exc_nmi || exc_srst;
+    assign exc_wdef    = !R3000A && cp0_watch_deferred && ex_async_ok && !exc_async;
+    wire ex_watch_i    = ex_watch_i_m && !exc_async && !exc_wdef;
+    wire ex_watch_d    = ex_watch_d_m && !ex_watch_i && !exc_async && !exc_wdef
+                       && !exc_cpu && !exc_mcheck;
+    assign exc_watch   = ((ex_watch_i || ex_watch_d) && !cp0_exl_or_erl) || exc_wdef;
+    wire   watch_defer = (ex_watch_i || ex_watch_d) && cp0_exl_or_erl;
+    wire [2:0] watch_hit = {ex_watch_i, ex_watch_d && ex_mem_read, ex_watch_d && ex_mem_write};
+
     // DCIC status: an interrupt is taken before the instruction, which sets nothing then
     // (it runs again after RFE); the data compare needs a load or store, which takes no
     // interrupt.
@@ -2001,7 +2052,7 @@ module mips32_1
 
     assign exception_req    = exc_int | exc_nmi | exc_srst | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
                             | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu
-                            | exc_mcheck | ex_dbg_trap;
+                            | exc_mcheck | ex_dbg_trap | exc_watch;
     // A COP0 breakpoint: an execution match is below only the interrupt (and a faulting
     // fetch, which ex_dbg_exec_trap excludes); a data match below the address errors
     // (ex_dbg_data_trap excludes them) and CpU (whose instruction makes no access).
@@ -2010,6 +2061,7 @@ module mips32_1
     // Coprocessor Unusable is an instruction-validity exception, below only the interrupt:
     // its instruction makes no access, so no data-side exception can come with it.
     assign exc_code         = exc_int  ? CP0_EXC_INT
+                            : exc_watch ? CP0_EXC_WATCH
                             : exc_debug ? CP0_EXC_BP
                             : exc_cpu  ? CP0_EXC_CPU
                             : exc_mcheck ? CP0_EXC_MCHECK
@@ -2025,11 +2077,11 @@ module mips32_1
                             : exc_fpe  ? (R3000A ? CP0_EXC_INT : CP0_EXC_FPE)
                             : exc_ri   ? CP0_EXC_RI
                             :            5'd0;
-    assign exc_ce           = (exc_cpu && !exc_int) ? ex_cpu_ce : 2'd0;
+    assign exc_ce           = (exc_cpu && !exc_int && !exc_watch) ? ex_cpu_ce : 2'd0;
     assign exc_bd           = ex_in_delay_slot;
     assign exc_epc          = ex_in_delay_slot ? (ex_pc - 32'd4) : ex_pc;
     assign exc_bad_vaddr    = ex_ifault ? ex_pc : ex_mem_address;
-    assign exc_bad_vaddr_we = exc_adel | exc_ades | exc_tlbl | exc_tlbs | exc_mod;
+    assign exc_bad_vaddr_we = (exc_adel | exc_ades | exc_tlbl | exc_tlbs | exc_mod) && !exc_watch;
     // The refill offset only when the exception taken is the TLB miss itself: an
     // interrupt on a fetch that missed (its NOP takes interrupts) and an address error
     // that outranks a data miss use their own vectors.
@@ -2422,7 +2474,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .i_clk                 ( i_clk                 ), // [I][1] Core Clock
         .i_rst_n                ( i_rst_n                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        .ll_invalidate         ( ll_invalidate         ), // [I][1] External LL reservation invalidation
+        .ll_invalidate         ( ll_invalidate || eret_req ), // [I][1] External LL reservation invalidation, or ERET
         //--------------------------------------------//---------------------------------
         // CPU Pipeline Interface                     // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -2536,6 +2588,10 @@ module mips32_1
             assign eic_local           = 4'd0;         // no EIC in the R3000A mode
             assign eic_ack             = 1'b0;
             assign cp0_hwrena          = 4'd0;         // no RDHWR in the R3000A mode
+            assign cp0_watchlo         = 32'd0;        // no Watch registers in the R3000A mode
+            assign cp0_watchhi         = 32'd0;
+            assign cp0_exl_or_erl      = 1'b0;
+            assign cp0_watch_deferred  = 1'b0;
         end else begin : g_cp0
         assign r3k_ip5_enabled = 1'b0;
         assign r3k_entry_hi    = 32'd0;
@@ -2626,7 +2682,14 @@ module mips32_1
             .eic_ss              ( eic_ss              ), // [I][4] EIC shadow set → SRSCtl.EICSS
             .o_eic_local         ( eic_local           ), // [O][4] {PCI, TI, IP1, IP0} → the controller
             .o_eic_ack           ( eic_ack             ), // [O][1] EIC interrupt taken
-            .o_hwrena            ( cp0_hwrena          )); // [O][4] HWREna → RDHWR decode
+            .o_hwrena            ( cp0_hwrena          ), // [O][4] HWREna → RDHWR decode
+            .ll_paddr            ( 32'(ll_paddr_n)     ), // [I][32] Last LL's physical address, as of the next edge → LLAddr
+            .o_watchlo           ( cp0_watchlo         ), // [O][32] WatchLo → watch compare
+            .o_watchhi           ( cp0_watchhi         ), // [O][32] WatchHi → watch compare
+            .o_exl_or_erl        ( cp0_exl_or_erl      ), // [O][1]  Status.EXL or ERL: defer a match
+            .o_watch_deferred    ( cp0_watch_deferred  ), // [O][1]  Cause.WP, EXL = ERL = 0
+            .watch_hit           ( watch_hit           ), // [I][3]  {I, R, W} matched → WatchHi status
+            .watch_defer         ( watch_defer         )); // [I][1]  Match deferred → Cause.WP
 
             assign cp0_status_isc = 1'b0;
         end

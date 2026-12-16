@@ -32,6 +32,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             5'd5:       return wd & 32'h1FFF_E000;
             5'd6:       return wd & 32'h0000_000F;
             5'd7:       return wd & 32'h0000_000F;     // HWREna [3:0] (FEAT-051 step 5)
+            5'd17:      return old;                    // LLAddr: read-only (FEAT-051 step 5)
+            // WatchHi: G, ASID, Mask; the status bits [2:0] clear by writing 1 (FEAT-051 step 5)
+            5'd19:      return (wd & 32'h40FF_0FF8) | (old & ~wd & 32'h0000_0007);
             5'd10:      return wd & 32'hFFFF_E0FF;
             // Status: SR [20] and NMI [19] can be cleared, not set (FEAT-051 step 4)
             5'd12:      return {wd[31:21], old[20:19] & wd[20:19], wd[18:0]};
@@ -1025,7 +1028,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                             default: begin
                                 write_gpr(rt, cp0_reg[rd]);
                                 count_read = (rd == 5'd9) && (instruction[2:0] == 3'd0);
-                                dontcare   = (instruction[2:0] != 3'd0) || (rd inside {5'd1, 5'd16});
+                                // LLAddr (17) holds a physical address the model does not track
+                                dontcare   = (instruction[2:0] != 3'd0) || (rd inside {5'd1, 5'd16, 5'd17});
                             end
                         endcase
                     end

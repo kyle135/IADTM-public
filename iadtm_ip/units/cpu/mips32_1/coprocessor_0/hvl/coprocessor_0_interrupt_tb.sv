@@ -96,9 +96,16 @@ module coprocessor_0_interrupt_tb;
             .o_status_erl(),
             .o_kseg0_cacheable(),
             .o_user_mode(),
-            .o_status_cu()
+            .o_status_cu(),
+            .ll_paddr(32'h0000_0000),
+            .watch_hit(3'b000),
+            .watch_defer(1'b0)
         );
     end
+
+    bit       pipe_exl_or_erl, pipe_watch_deferred;   // Watch (FEAT-051 step 5)
+    bit [2:0] pipe_watch_hit   = '0;
+    bit       pipe_watch_defer = 1'b0;
 
     coprocessor_0 #(
         .PIPELINED_READ(1'b1),
@@ -147,7 +154,12 @@ module coprocessor_0_interrupt_tb;
         .o_status_erl(),
         .o_kseg0_cacheable(pipe_kseg0_cacheable),
         .o_user_mode(pipe_user_mode),
-        .o_status_cu(pipe_status_cu)
+        .o_status_cu(pipe_status_cu),
+        .ll_paddr(32'h0000_0000),
+        .o_exl_or_erl(pipe_exl_or_erl),
+        .o_watch_deferred(pipe_watch_deferred),
+        .watch_hit(pipe_watch_hit),
+        .watch_defer(pipe_watch_defer)
     );
 
 
@@ -235,7 +247,10 @@ module coprocessor_0_interrupt_tb;
             .o_srs_pss(),
             .eic_ss((k == 2) ? s4_eicss : 4'd0),
             .o_eic_local(),
-            .o_eic_ack()
+            .o_eic_ack(),
+            .ll_paddr(32'h0000_0000),
+            .watch_hit(3'b000),
+            .watch_defer(1'b0)
         );
     end
     assign s4_rdata  = s_eic ? gen_srs[2].u_srs.cp0_rdata        : gen_srs[0].u_srs.cp0_rdata;
@@ -410,8 +425,8 @@ module coprocessor_0_interrupt_tb;
           check("Config resets to M=1, BE=0, AT=0, AR=1, MT=1, K0=3",
               pipe_cp0_rdata == 32'h8000_0483 && pipe_kseg0_cacheable);
           pipe_read({5'd16, 3'd1});
-          check("Config1: M=1, MMUSize-1=15, no caches, PC=1, FP=1",
-              pipe_cp0_rdata == {1'b1, 6'd15, 18'd0, 7'b0010001});
+          check("Config1: M=1, MMUSize-1=15, no caches, PC=1, WR=1, FP=1",
+              pipe_cp0_rdata == {1'b1, 6'd15, 18'd0, 7'b0011001});
           // FEAT-051 step 4: Config2 says only that Config3 follows; Config3.VInt = 1
           pipe_read({5'd16, 3'd2});
           check("Config2: M=1, no L2 or L3", pipe_cp0_rdata == 32'h8000_0000);
@@ -429,7 +444,7 @@ module coprocessor_0_interrupt_tb;
           pipe_read({5'd15, 3'd0});
           check("MTC0 PRId is ignored", pipe_cp0_rdata == CP0_PRID_VALUE);
           pipe_read({5'd16, 3'd1});
-          check("MTC0 Config1 is ignored", pipe_cp0_rdata == {1'b1, 6'd15, 18'd0, 7'b0010001});
+          check("MTC0 Config1 is ignored", pipe_cp0_rdata == {1'b1, 6'd15, 18'd0, 7'b0011001});
           pipe_write({5'd16, 3'd2}, 32'h0000_0000);
           pipe_write({5'd16, 3'd3}, 32'hFFFF_FFFF);
           pipe_read({5'd16, 3'd2});
@@ -465,6 +480,44 @@ module coprocessor_0_interrupt_tb;
           pipe_write({5'd12, 3'd0}, 32'h0040_0008);   // BEV, KSU = supervisor
           #1ns;
           check("KSU = 01 (no supervisor mode): kernel", !pipe_user_mode);
+          pipe_write({5'd12, 3'd0}, 32'h0040_0004);   // back to BEV | ERL
+
+          // FEAT-051 step 5: WatchLo is all writable; WatchHi keeps G, ASID and Mask, and its
+          // status bits are set by watch_hit and cleared by writing 1. watch_defer sets
+          // Cause.WP; o_watch_deferred asks for the exception once EXL and ERL are clear.
+          pipe_write({5'd18, 3'd0}, 32'hFFFF_FFFF);
+          pipe_read({5'd18, 3'd0});
+          check("WatchLo: VAddr, I, R, W all read back", pipe_cp0_rdata == 32'hFFFF_FFFF);
+          pipe_write({5'd19, 3'd0}, 32'hFFFF_FFF8);
+          pipe_read({5'd19, 3'd0});
+          check("WatchHi: M = 0; G, ASID, Mask read back; status clear", pipe_cp0_rdata == 32'h40FF_0FF8);
+          @(negedge clk); pipe_watch_hit = 3'b101;
+          @(negedge clk); pipe_watch_hit = 3'b000;
+          pipe_read({5'd19, 3'd0});
+          check("WatchHi: watch_hit sets I and W", pipe_cp0_rdata == 32'h40FF_0FFD);
+          pipe_write({5'd19, 3'd0}, 32'h4000_0004);
+          #1ns;
+          check("WatchHi: writing 1 to I clears I only (same-edge read)", pipe_cp0_rdata == 32'h4000_0001);
+          pipe_read({5'd19, 3'd0});
+          check("WatchHi: W stays until written with 1", pipe_cp0_rdata == 32'h4000_0001);
+          pipe_write({5'd19, 3'd0}, 32'h0000_0007);
+          pipe_read({5'd19, 3'd0});
+          check("WatchHi: writing 1s clears every status bit", pipe_cp0_rdata == 32'h0000_0000);
+          @(negedge clk); pipe_watch_defer = 1'b1;
+          @(negedge clk); pipe_watch_defer = 1'b0;
+          pipe_read({5'd13, 3'd0});
+          check("watch_defer sets Cause.WP; ERL holds the exception back",
+              pipe_cp0_rdata[CP0_CAUSE_WP_BIT] && pipe_exl_or_erl && !pipe_watch_deferred);
+          pipe_write({5'd12, 3'd0}, 32'h0040_0002);   // BEV | EXL
+          #1ns;
+          check("EXL alone holds the deferred Watch back", pipe_exl_or_erl && !pipe_watch_deferred);
+          pipe_write({5'd12, 3'd0}, 32'h0040_0000);   // BEV
+          #1ns;
+          check("EXL and ERL clear with WP: the deferred Watch is requested", !pipe_exl_or_erl && pipe_watch_deferred);
+          pipe_write({5'd13, 3'd0}, 32'h0000_0000);
+          pipe_read({5'd13, 3'd0});
+          check("MTC0 Cause clears WP and the request", !pipe_cp0_rdata[CP0_CAUSE_WP_BIT] && !pipe_watch_deferred);
+          pipe_write({5'd18, 3'd0}, 32'h0000_0000);
           pipe_write({5'd12, 3'd0}, 32'h0040_0004);   // back to BEV | ERL
           @(negedge clk);
           pipe_cp0_en = 1'b0;

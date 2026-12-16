@@ -180,14 +180,14 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         // (another pair follows) and 0 on PerfCtl1
         // FEAT-044: PRId is the package constant; Config is M=1, MT=1 (TLB), little-endian,
         // Release 2 (AR=1, FEAT-051) and the shadow K0; Config1 is MMUSize-1 = N-1, no caches (the bench's
-        // CP0 has the defaults), PC=1 and FP=1.
+        // CP0 has the defaults), PC=1, WR=1 and FP=1.
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PRID)
             expected.cp0_rdata = coprocessor_0_hdl_pkg::CP0_PRID_VALUE;
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG)
             expected.cp0_rdata = {1'b1, 15'd0, 1'b0, 2'd0, 3'd1, 3'd1, 3'd0, 1'b0,
                                   shadow_regs[t.cp0_addr][2:0]};
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG1)
-            expected.cp0_rdata = {1'b1, 6'(tlb_n - 1), 18'd0, 7'b0010001};
+            expected.cp0_rdata = {1'b1, 6'(tlb_n - 1), 18'd0, 7'b0011001};   // WR = 1: one Watch pair (FEAT-051 step 5)
         // FEAT-051 step 4: Config2 (M=1) and Config3 (VInt=1) are constants; IntCtl reads
         // IPTI = IPPCI = 7 over the writable VS field
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG2)

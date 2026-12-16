@@ -87,6 +87,13 @@
 //                                           and PCI go out on o_eic_local; o_eic_ack marks the take.
 //                    v2.11 2026-12-16  KDG  FEAT-051 step 5: HWREna {7,0}, bits [3:0] writable (RDHWR
 //                                           CPUNum, SYNCI_Step, CC, CCRes in user mode); o_hwrena.
+//                    v2.12 2026-12-16  KDG  FEAT-051 step 5: LLAddr {17,0} reads {4'b0, ll_paddr[31:4]}
+//                                           (the 4KEc's format), read-only.
+//                    v2.13 2026-12-16  KDG  FEAT-051 step 5: one Watch pair. WatchLo {18,0} (VAddr[31:3],
+//                                           I, R, W); WatchHi {19,0} (G, ASID, Mask[11:3]; I/R/W
+//                                           status set by watch_hit, cleared by writing 1).
+//                                           watch_defer sets Cause.WP; o_watch_deferred asks for
+//                                           the deferred exception. Config1.WR = 1.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -178,7 +185,15 @@ module coprocessor_0
     input  wire  [  3:0] eic_ss,                 // Shadow set for the interrupt RIPL names (SRSCtl.EICSS)
     output logic [  3:0] o_eic_local,            // {PCI, TI, IP1, IP0}: requests the controller prioritizes; 0 without EIC
     output logic         o_eic_ack,              // One clock: the core takes the interrupt RIPL presents
-    output logic [  3:0] o_hwrena                // HWREna[3:0]: RDHWR 0-3 allowed in user mode (FEAT-051 step 5)
+    output logic [  3:0] o_hwrena,               // HWREna[3:0]: RDHWR 0-3 allowed in user mode (FEAT-051 step 5)
+    input  wire  [ 31:0] ll_paddr,               // Physical address of the last LL (FEAT-051 step 5) → LLAddr
+    // Watch (FEAT-051 step 5): the core compares; CP0 holds the registers and the status
+    output logic [ 31:0] o_watchlo,              // WatchLo: VAddr[31:3], I, R, W
+    output logic [ 31:0] o_watchhi,              // WatchHi: G [30], ASID [23:16], Mask [11:3], status [2:0]
+    output logic         o_exl_or_erl,           // Status.EXL or ERL: a watch match is deferred
+    output logic         o_watch_deferred,       // Cause.WP with EXL and ERL clear: take the deferred Watch
+    input  wire  [  2:0] watch_hit,              // {I, R, W}: a match this cycle (taken or deferred) → WatchHi status
+    input  wire          watch_defer             // A match deferred this cycle → Cause.WP
 );
 
     //-----------------------------------------------------------------------------------
@@ -370,6 +385,30 @@ module coprocessor_0
             r_hwrena <= cp0_wdata[3:0];
     end
     assign o_hwrena = r_hwrena;
+
+    // Watch (FEAT-051 step 5, MIPS32 PRA WatchLo/WatchHi; one pair). WatchHi's status bits
+    // [2:0] are set by a match and cleared by writing 1 to them; M [31] is 0 (no more pairs).
+    localparam logic [31:0] WATCHHI_WMASK = 32'h40FF_0FF8;   // G, ASID, Mask
+    logic [31:0] r_watchlo, r_watchhi;
+    wire  w_mtc0_watchhi = w_mtc0_commit && (cp0_addr == `CP0(19, 0));
+    function automatic logic [31:0] watchhi_wmerge(input logic [31:0] old, input logic [31:0] wd);
+        return (wd & WATCHHI_WMASK) | {29'd0, old[2:0] & ~wd[2:0]};
+    endfunction
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            r_watchlo <= 32'd0;
+            r_watchhi <= 32'd0;
+        end else begin
+            if (w_mtc0_commit && (cp0_addr == `CP0(18, 0)))
+                r_watchlo <= cp0_wdata;
+            r_watchhi <= (w_mtc0_watchhi ? watchhi_wmerge(r_watchhi, cp0_wdata) : r_watchhi)
+                       | {29'd0, watch_hit};
+        end
+    end
+    assign o_watchlo        = r_watchlo;
+    assign o_watchhi        = r_watchhi;
+    assign o_exl_or_erl     = r_cp0.r_status[CP0_STATUS_EXL_BIT] || r_cp0.r_status[CP0_STATUS_ERL_BIT];
+    assign o_watch_deferred = r_cp0.r_cause[CP0_CAUSE_WP_BIT] && !o_exl_or_erl;
     wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
                          && ((exc_code == CP0_EXC_MOD) || (exc_code == CP0_EXC_TLBL)
                              || (exc_code == CP0_EXC_TLBS));
@@ -387,7 +426,7 @@ module coprocessor_0
         return {1'b1, 15'd0, 1'b0, 2'd0, 3'd1, 3'd1, 3'd0, 1'b0, k0};
     endfunction
     localparam logic [D-1:0] CONFIG1_VALUE = {1'b1, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
-                                              COP2, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, FPU};
+                                              COP2, 1'b0, 1'b1, 1'b1 /* WR */, 1'b0, 1'b0, FPU};
 
     //-----------------------------------------------------------------------------------
     // Performance counters (FEAT-026, MIPS32 PRA PerfCtl/PerfCnt). PerfCtl:
@@ -603,6 +642,11 @@ module coprocessor_0
             else if (r_cp0.r_count == r_cp0.r_compare)
                 r_cp0.r_cause[CP0_CAUSE_TI_BIT] <= 1'b1;
 
+            // Watch (FEAT-051 step 5): a match deferred by EXL or ERL sets Cause.WP; software
+            // clears it (in the Watch handler, or the deferred exception repeats)
+            if (watch_defer)
+                r_cp0.r_cause[CP0_CAUSE_WP_BIT] <= 1'b1;
+
             //---------------------------------------------------------------------------
             // Random auto-decrement, wrapping at the Wired boundary; N-1 after a Wired write
             //---------------------------------------------------------------------------
@@ -623,6 +667,9 @@ module coprocessor_0
             `CP0(5,  0): cp0_rdata_comb = r_cp0.r_pagemask;
             `CP0(6,  0): cp0_rdata_comb = r_cp0.r_wired;
             `CP0(7,  0): cp0_rdata_comb = {28'd0, r_hwrena};
+            `CP0(17, 0): cp0_rdata_comb = {4'd0, ll_paddr[31:4]};  // LLAddr: read-only
+            `CP0(18, 0): cp0_rdata_comb = r_watchlo;
+            `CP0(19, 0): cp0_rdata_comb = r_watchhi;
             `CP0(8,  0): cp0_rdata_comb = r_cp0.r_badvaddr;
             `CP0(9,  0): cp0_rdata_comb = r_cp0.r_count;
             `CP0(10, 0): cp0_rdata_comb = r_cp0.r_entryhi;
@@ -671,6 +718,8 @@ module coprocessor_0
                 `CP0(5,  0): cp0_rdata_next = cp0_wdata & PAGEMASK_WMASK;
                 `CP0(6,  0): cp0_rdata_next = cp0_wdata & INDEX_WMASK;
                 `CP0(7,  0): cp0_rdata_next = {28'd0, cp0_wdata[3:0]};
+                `CP0(18, 0): cp0_rdata_next = cp0_wdata;
+                `CP0(19, 0): cp0_rdata_next = watchhi_wmerge(r_watchhi, cp0_wdata);
                 `CP0(10, 0): cp0_rdata_next = cp0_wdata & ENTRYHI_WMASK;
                 `CP0(13, 0):
                     cp0_rdata_next = {cp0_wdata[31], r_cp0.r_cause[CP0_CAUSE_TI_BIT], cp0_wdata[29:27], w_pci,
