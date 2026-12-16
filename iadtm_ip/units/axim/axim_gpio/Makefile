@@ -16,6 +16,11 @@ IP_NAME    := axim
 UNIT_NAME  := axim_gpio
 TOP_NAME   := axim_gpio
 #----------------------------------------------------------------------------------------
+# LibreLane: the post-CTS resizer sees no setup violations, then its hold buffers (fast
+# corner) and routed parasitics leave the ss corner ~0.2 ns short. Repairing setup again
+# after global routing, with all STA corners, closes it.
+LIBRELANE_CONFIG_OVERRIDES := RUN_POST_GRT_RESIZER_TIMING=true
+#----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/axim_gpio_filelist.mk)

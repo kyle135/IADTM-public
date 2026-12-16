@@ -8,10 +8,11 @@
 ## Overview
 
 Top-level AHB-Lite (Advanced High-performance Bus Lite) library. Provides shared HDL and
-HVL packages, an AHB SystemVerilog interface, and four sub-units: `ahb_arbiter` (the full
-AHB multi-master arbiter), `ahb_direct_mapped_cache` (a direct-mapped cache controller),
-`ahb_to_axim` (an AHB-Lite → AXI4-Lite bridge), and `periph_top` (the peripheral subsystem
-decoder). Each sub-unit has its own README.
+HVL packages, an AHB SystemVerilog interface, and six sub-units: `ahb_arbiter` (the full
+AHB multi-master arbiter), `ahb_decoder` (an N-slave decoder with a default slave),
+`ahb_direct_mapped_cache` (a direct-mapped cache controller), `ahb_to_apb` (an AHB-Lite →
+APB4 bridge), `ahb_to_axim` (an AHB-Lite → AXI4-Lite bridge), and `periph_top` (the
+peripheral subsystem decoder). Each sub-unit has its own README.
 
 ---
 
@@ -29,7 +30,9 @@ ahb/
 │   └── interface/src/
 │       └── ahb_interface.sv     — AHB-Lite SystemVerilog clocking-block interface
 ├── ahb_arbiter/                 — AHB multi-master arbiter (has README)
+├── ahb_decoder/                 — Parameterized N-slave AHB-Lite decoder with a default slave (has README + TB)
 ├── ahb_direct_mapped_cache/     — AHB-Lite wrapper around a direct-mapped write-back cache (RTL + smoke TB; hit/miss/dirty-line coverage)
+├── ahb_to_apb/                  — AHB-Lite slave to APB4 master bridge (has README + TB)
 ├── ahb_to_axim/                 — AHB-Lite slave to AXI4-Lite master bridge (has README + TB)
 └── periph_top/                  — Peripheral subsystem AHB slave decoder (has README)
 ```
@@ -73,6 +76,8 @@ interface as a `uvm_config_db` type parameter, so only the full interface goes t
 | Sub-unit | README | Description |
 |----------|--------|-------------|
 | `ahb_arbiter/` | Present | Full AHB multi-master arbiter |
+| `ahb_decoder/` | Present | Parameterized one-master, N-slave AHB-Lite decoder: base/mask windows, data-phase response mux, default slave with the two-cycle ERROR (self-checking TB, six configurations) |
+| `ahb_to_apb/` | Present | AHB-Lite slave to APB4 master bridge: waits for `HREADY`, returns `PSLVERR` as ERROR, drives `PSTRB`/`PPROT` (self-checking TB) |
 | `ahb_direct_mapped_cache/` | Present | AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit/miss/dirty-line, delayed-memory timing, protocol checks, reset recovery, and follow-on transaction behavior |
 | `ahb_to_axim/` | Present | AHB-Lite slave to AXI4-Lite master 1-to-1 protocol bridge (directed TB) |
 | `periph_top/` | Present | Address decoder for GPIO, UART, Timer peripherals |

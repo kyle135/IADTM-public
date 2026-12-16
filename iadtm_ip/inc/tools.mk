@@ -411,6 +411,9 @@ LIBRELANE_TOP ?= $(UNIT_NAME)
 LIBRELANE_CLOCK_PORT ?= clk
 LIBRELANE_CLOCK_PERIOD ?= 10
 LIBRELANE_SDC_FILE ?=
+# Extra LibreLane variables for one unit, as KEY=VALUE words (VALUE parsed as JSON),
+# e.g. RUN_POST_GRT_RESIZER_TIMING=true
+LIBRELANE_CONFIG_OVERRIDES ?=
 # Optional unit-specific timing/report command after synthesis or the full flow.
 LIBRELANE_POST_RUN_COMMAND ?=
 # Optional visualization command after the full physical flow.
@@ -448,6 +451,7 @@ define run_librelane
 		$(addprefix --extra-lib ,$(LIBRELANE_EXTRA_LIBS)) \
 		$(addprefix --extra-verilog-model ,$(LIBRELANE_EXTRA_VERILOG_MODELS)) \
 		$(addprefix --require-cell ,$(LIBRELANE_REQUIRED_CELLS)) \
+		$(addprefix --config-override ,$(LIBRELANE_CONFIG_OVERRIDES)) \
 		--slang-options="$(LIBRELANE_SLANG_OPTS)" $(2)
 endef
 

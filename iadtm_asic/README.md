@@ -190,7 +190,7 @@ OTP/eFuse, PUF, persistent rollback state, and entropy hardware each need an act
 | ASIC-05 | P1 | Manufacturing test and memory BIST | Select scan/test-access and memory-test strategy, coverage targets, and repair policy if needed; generated test collateral and fault/memory tests meet those targets. |
 | ASIC-06 | P1 | Gate-level and hardware validation | Selected post-synthesis/post-route tests, SDF scenarios, boot tests, and hardware measurements pass; record FPGA and ASIC evidence separately. |
 
-ASIC-02 runs alongside RTL development. Required macro views and boundary timing must be part of integration; top-level synthesis success alone does not establish usable memory or PHY IP. See the [OpenLane macro integration guidance](https://openlane2.readthedocs.io/en/latest/usage/using_macros.html) and [physical signoff overview](https://openlane2.readthedocs.io/en/dev/getting_started/newcomers/index.html). The exact production flow remains a project decision.
+ASIC-02 runs alongside RTL development. Required macro views and boundary timing must be part of integration; top-level synthesis success alone does not establish usable memory or PHY IP. See the [LibreLane macro integration guidance](https://librelane.readthedocs.io/en/latest/usage/using_macros.html) and [physical signoff overview](https://librelane.readthedocs.io/en/latest/getting_started/newcomers/index.html). The exact production flow remains a project decision.
 
 ## 4. Expansion backlog — P2
 
@@ -236,7 +236,7 @@ All decisions below are open unless resolved by repository evidence. Record the 
 | DEC-05 | Accelerator interface | Bus protocol, register map, descriptors, job ownership, queues, streaming, scratchpad budgets, cancellation, and fault ABI | G1 interface freeze; G3 accelerator integration |
 | DEC-06 | External interfaces | Instance counts, I/O rates, PHY/transceiver sources, pads, package pins, clocks, and voltage domains | G1 pin and floorplan budget; G4a peripheral allocation |
 | DEC-07 | Security architecture | Root keys, provisioning, persistent state, entropy source, boot signature, update/recovery, isolation, and lifecycle | G1 architecture freeze; G4c security integration |
-| DEC-08 | Technology and flow | Exact PDK/tool versions, OpenLane versus LibreLane choice, tapeout vehicle (shuttle or private run) and its die-area and pin limits, macro deliverables, signoff corners, and manufacturing access | G1 (pin versions at G0); reliable area/timing estimates |
+| DEC-08 | Technology and flow | Exact PDK/tool versions (flow is LibreLane, the maintained continuation of OpenLane 2, which is frozen at 2.3.10), tapeout vehicle (shuttle or private run) and its die-area and pin limits, macro deliverables, signoff corners, and manufacturing access | G1 (pin versions at G0); reliable area/timing estimates |
 | DEC-09 | Performance and resource budgets | CPU clocks, area, power, SRAM, pins, sustained throughput, worst-case latency, and representative workloads | G1 feature commitment and scope freeze |
 | DEC-10 | Feature subset for each tapeout spin | Explicit included/excluded IDs, owners, dependencies, acceptance targets, and schedule | G1 scope freeze; reconfirmed at G5 |
 
@@ -376,7 +376,7 @@ Links identify relevant standards, specifications, algorithms, or implementation
 | EXT-GFX-05 | [H.264](https://www.itu.int/rec/T-REC-H.264), [H.265](https://www.itu.int/rec/T-REC-H.265), [H.266](https://www.itu.int/rec/T-REC-H.266), [AV1](https://aomedia.org/specifications/av1/) | Video codec specifications |
 | EXT-GFX-06 | [CCSDS 121.0-B-3](https://ccsds.org/Pubs/121x0b3.pdf), [122.0-B-2](https://public.ccsds.org/Pubs/122x0b2.pdf), [123.0-B-2](https://public.ccsds.org/Pubs/123x0b2.pdf), [active catalogue](https://ccsds.org/publications/allpubs/) | Space compression profiles; check applicable issues and corrigenda |
 | EXT-CERT-01 | [FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final), [ISO security catalogue](https://www.iso.org/ics/35.030/x/), [PSA Certified](https://www.psacertified.org/getting-certified/) | Candidate security evaluation schemes; add exact SESIP/safety references if selected |
-| ASIC-02 through ASIC-04 | [SKY130 documentation](https://skywater-pdk.readthedocs.io/en/main/), [macro integration](https://openlane2.readthedocs.io/en/latest/usage/using_macros.html), [physical flow/signoff](https://openlane2.readthedocs.io/en/dev/getting_started/newcomers/index.html) | Implementation guidance; pin actual process/flow releases and project signoff rules |
+| ASIC-02 through ASIC-04 | [SKY130 documentation](https://skywater-pdk.readthedocs.io/en/main/), [macro integration](https://librelane.readthedocs.io/en/latest/usage/using_macros.html), [physical flow/signoff](https://librelane.readthedocs.io/en/latest/getting_started/newcomers/index.html) | Implementation guidance; pin actual process/flow releases and project signoff rules |
 
 Project-defined interfaces still need specifications: register ABI, DMA descriptors, streaming formats, fixed-point conventions, error records, and recovery. Add exact bus, CAN, USB, storage, timing, and safety references when those profiles are selected.
 

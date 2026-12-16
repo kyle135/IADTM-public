@@ -13,6 +13,7 @@ packages, the `ahb_to_apb_bridge` (`hdl/`), and these sub-units:
 | Sub-unit | What it is |
 |---|---|
 | `apb_decoder` | Parameterized one-master, N-slave decoder (base/mask windows, SLVERR when unmapped) |
+| `apb_register_bank` | Generic APB4 register bank: ID, capabilities, interrupt block and N general registers with per-bit software/hardware ownership |
 | `apb_io_decoder` | Fixed three-slave decoder for the Basys 2 seven-segment, PS/2 and VGA slaves |
 | `apb_bist_sequencer` | Free-running APB master running a UART/I2C self-test (unused) |
 | `apb_i2c`, `apb_spi`, `apb_uart`, `apb_sdram` | Register front ends on the shared cores in `units/peripheral/` |
@@ -50,7 +51,7 @@ apb/
 ├── doc/                        — AMBA APB specification (IHI0024E)
 ├── inc/apb_filelist.mk
 ├── apb_bist_sequencer/  apb_decoder/  apb_i2c/  apb_io_decoder/  apb_memory/
-├── apb_memory_interface/  apb_ps2_controller/  apb_sdcard/  apb_sdram/
+├── apb_memory_interface/  apb_ps2_controller/  apb_register_bank/  apb_sdcard/  apb_sdram/
 ├── apb_seven_segment/  apb_spi/  apb_uart/  apb_vga/
 └── README.md
 ```
@@ -72,6 +73,7 @@ apb/
 | Unit | Bench |
 |-------|--------|
 | `apb_decoder` | Self-checking, seven configurations |
+| `apb_register_bank` | Self-checking against a reference model, three configurations |
 | `apb_i2c` | Register checks plus WRITE/READ against an `i2c_slave` model, including NACKs |
 | `apb_memory` | Directed (`apb_memory_tb`); the UVM files are not built |
 | `apb_memory_interface` | UVM |
