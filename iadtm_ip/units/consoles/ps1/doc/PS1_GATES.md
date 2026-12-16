@@ -763,7 +763,7 @@ real disc to BIOS/game code.
 - [x] CD-DA sectors decode to PCM and reach `ps1_spu` via
       `o_cdda_l`/`o_cdda_r`.
 - [ ] XA-ADPCM sectors are decoded and played (they are dropped silently).
-- [ ] The ZedBoard reads a disc image from a real SD card.
+- [x] The ZedBoard reads a disc image from a real SD card (the CD demo, 2026-12-16).
 - [ ] BIOS disc-detection screens ("no disc" / license check) behave
       correctly.
 
@@ -788,6 +788,7 @@ mode bit for real-time audio, and a command run while an interrupt is unacknowle
 
 On the ZedBoard, `make cd_sim` runs a demo that reads its picture from a modelled SD card and
 plays an audio track: every pixel on the VGA pins and every sample to the codec is the disc's.
+On the board (2026-12-16) the demo showed the picture and played the track from a real SD card.
 
 No BIOS has run against the drive, so the order and timing real firmware relies on are
 untested beyond psx-spx's figures.

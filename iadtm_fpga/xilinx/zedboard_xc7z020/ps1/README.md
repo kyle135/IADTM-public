@@ -12,14 +12,14 @@ disc image on an SD card, through the PS1's CD-ROM drive.
 
 | Field | Value |
 | --- | --- |
-| Status | **Rebuilt and timed 2026-12-16 with the CPU's debug registers (rev 1.8); `make sim` passes, not yet run on the board. The CD-ROM drive and its SD card (rev 1.7): `make cd_sim` passes, the CD demo has not run on the board.** Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
+| Status | **Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
 | Resources | 33,900 LUTs (64%), 22,967 flip-flops, 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 141 DSPs |
-| Timing | PS1 clock: setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
+| Timing | 2026-12-16 board build: worst setup slack 1.071 ns, hold 0.012 ns, every clock. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
 
 ## Build and run
 
@@ -164,7 +164,7 @@ Writing the image overwrites the start of the card: whatever disc it held is los
 3. `make cd_program`.
 4. The monitor shows a compact disc on a dark blue background, as in `build/sim/cd_frame.png`. The headphones play a
    quiet tune, which starts again when it ends. LD7, LD1, LD2 and LD6 are on.
-5. Put SW1 up. The LEDs show the card: LD7 set up, LD6 reading (flickers while the tune plays), LD1 version 2, LD0 high
+5. Put SW1 up. The LEDs show the card: LD7 set up, LD6 reading (on while the tune plays: a sector every 13.3 ms, each about 4 ms, too fast to see), LD1 version 2, LD0 high
    capacity. LD5 is off. Put SW1 down again.
 
 A red screen means the drive has no disc. With SW1 up, LD5 on means a card error and LD4-LD2 give its place: 1 CMD0,
@@ -202,3 +202,4 @@ What a failure of the cube demo points to:
 | 1.6 | 2026-12-09 | USB controllers (`zedboard_usb_pad`) are digital pads in the two controller ports: `ps1_io` gains its SIO0 registers, and `ps1_digital_pad` is the pad's end. The demo reads them, shows every button and lets the D-pad turn the cube; the bench can plug pads in (`+PAD1=`, `+PAD2=`). Built and timed (figures above), `make sim` passes; one controller verified on the board |
 | 1.7 | 2026-12-11 | The CD-ROM drive, its disc an SD card in a PmodSD in JA; SW1 shows the card on the LEDs. New CD demo and its disc (`make disc`, `cd_sim`, `cd_program`). Built and timed (figures above); `make sim` and `make cd_sim` pass; not yet run on the board |
 | 1.8 | 2026-12-16 | Rebuilt and timed with every `mips32_1` change since 1.7 (`FEAT-051`: the R3000A mode's COP0 debug registers and DCIC trace break, 2026-12-12 and 12-13, and the 4KEc steps 4-5, which the mode leaves out): timing met (figures above; the PS1 clock's slack fell from 1.291 ns to 0.337 ns, on a GPU path, not the CPU's). `make sim` passes; not yet run on the board |
+| 1.9 | 2026-12-16 | The 1.8 build's sources (main at CHANGELOG 4.58) run on the board: the CD demo from a real SD card (Gate 8) and the cube demo with a USB controller. Timing as built that day: setup 1.071 ns, hold 0.012 ns. The CD demo's board test corrected: LD6 looks steadily on while the tune plays |
