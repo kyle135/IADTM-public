@@ -8,7 +8,7 @@ processing system is used for nothing but its DDR. Both SH-2s, the SCU, SMPC, VD
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified; timing met** (2026-12-16); not yet loaded onto the board (the board is shared, and the Saturn waits its turn). `make sim_check` runs `ss_zed_core` in Verilator with the modelled DDR: the dual test (`sw/cpu/dual.S`: both SH-2s, SSHON, MINIT and SINIT, the caches on) passes from the DDR in both clock modes and with DDR jitter, and each clock enable keeps its rate. `make bit` writes the bitstream |
+| Status | **Hardware Verified** (2026-12-16): the dual test passes on the ZedBoard with the caches on and off (`make read`: SDONE 2, both status words right, no DDR error, `i_ce_sys` at 26.85 MHz). Timing met. `make sim_check` runs `ss_zed_core` in Verilator with the modelled DDR: the dual test (`sw/cpu/dual.S`: both SH-2s, SSHON, MINIT and SINIT, the caches on) passes from the DDR in both clock modes and with DDR jitter, and each clock enable keeps its rate. `make bit` writes the bitstream |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; sh-elf GCC for the test program |
 | Top level | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) (MMCM, PS7, LEDs, EMIO) around [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) (`ss`, `ss_ddr`, the clock enables) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
@@ -74,7 +74,19 @@ make probe_sim                 # Its bench on the DDR model (also in sim_check)
 ```
 
 Its results go into `SS_DDR_RLAT` (`rd1`), `SS_DDR_RGAP` (`gap`) and `SS_DDR_WLAT` (`wr`), here and in the core's
-Makefile. Until it has run, they are placeholders (16, 1 and 8 clocks).
+Makefile. Measured on the board on 2026-12-16 (20 runs of 256 transactions each, no errors), in fabric clocks:
+
+| Latency | Min | Max | Mean | Set to |
+| --- | --- | --- | --- | --- |
+| `rd1`: a read's address handshake to its beat | 13 | 27 | 14.15 (247 ns) | `SS_DDR_RLAT` 14 |
+| `rd2`: a burst's address handshake to its first beat | 13 | 27 | 14.03 | |
+| `gap`: a burst's first beat to its second | 0 | 0 | 0 | `SS_DDR_RGAP` 1 |
+| `wr`: a write's later handshake to its response | 8 | 8 | 8 (140 ns) | `SS_DDR_WLAT` 8 |
+| `arw`, `aww`: VALID to the address handshake | 0 | 0 | 0 | |
+
+The DDR sends a burst's beats on consecutive clocks; the model's fastest is one clock apart (RGAP 1), one
+clock slower per line fill. The rare 27-clock reads (refresh, presumably) are covered by a run at
+`SS_DDR_RLAT=27 SS_DDR_JITTER=4`, which passes (26,040 clocks against 22,044 at 14).
 
 ## Files
 

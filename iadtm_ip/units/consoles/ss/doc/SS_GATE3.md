@@ -311,8 +311,8 @@ Not covered yet:
     backup mask and the timeout. The first version missed the backup mask, so the
     bench now drives the high offset bits.
 - **`ss_dual` on the DDR** (`+DDR=1`, two more runs in `make ss_dual`): the caches
-  off and on, at `SS_DDR_RLAT`/`RGAP`/`WLAT` (placeholders 16/1/8 until the board's
-  numbers) with 0-4 clocks of jitter. Both pass with no AXI error.
+  off and on, at `SS_DDR_RLAT`/`RGAP`/`WLAT` (placeholders 16/1/8 then; the board's
+  14/1/8 since, below) with 0-4 clocks of jitter. Both pass with no AXI error.
   - With the caches off, the run takes 107,534 clocks against 23,454 with memory
     answering at once: 4.6 times as long.
   - With the caches on, 27,555 against 15,756.
@@ -374,11 +374,18 @@ Not covered yet:
 - **Regressions:** `top_lint` (no new warnings), `verilator_all`, `ss_dual` (six
   runs), `ss_devregs`, `ss_smpc` and `sh2_board_sim` pass.
 
-Still to do (the ZedBoard is the Neo Geo's first):
-- run the probe on the board;
-- put its numbers into `SS_DDR_RLAT`/`RGAP`/`WLAT` and into the risk table;
-- run `ss_dual` and the board's `sim_check` again at them;
-- run the dual test on the board (`make bit program read` in the board directory).
+On the board (2026-12-16):
+- **The probe** (20 runs of 256 transactions, no errors): a read takes 13-27 fabric
+  clocks to its first beat, 14.15 on average (247 ns); a burst's beats come on
+  consecutive clocks; a write's response always 8 clocks (140 ns). `SS_DDR_RLAT`/
+  `RGAP`/`WLAT` are now 14/1/8 in both Makefiles (RGAP 1 is the model's fastest).
+- **`ss_dual` at them:** all six runs pass; on the DDR, 110,600 clocks with the
+  caches off and 28,958 with them on. The board's `sim_check` passes (22,044 clocks),
+  and so does a run at the worst read seen, `SS_DDR_RLAT=27` with jitter (26,040).
+- **The dual test on the ZedBoard** passes with the caches on and off: SDONE 2, both
+  status words right, no DDR error, `i_ce_sys` at 26.85 MHz.
+
+Step 4 is done.
 
 ### Step 5: the user's BIOS
 

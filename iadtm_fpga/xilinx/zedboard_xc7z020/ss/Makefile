@@ -101,10 +101,9 @@ read:
 
 #----------------------------------------------------------------------------------------
 # Simulation: ss_zed_core and the modelled DDR. The latencies are the HP0 probe's (in
-# fabric clocks); until it has run on the board they are placeholders, as in the core's
-# Makefile.
+# fabric clocks), measured on the board 2026-12-16 (README), as in the core's Makefile.
 #----------------------------------------------------------------------------------------
-SS_DDR_RLAT   ?= 16
+SS_DDR_RLAT   ?= 14
 SS_DDR_RGAP   ?= 1
 SS_DDR_WLAT   ?= 8
 SS_DDR_JITTER ?= 0

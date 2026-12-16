@@ -156,7 +156,7 @@ larger FPGA board.
 | Risk | Effect | Response |
 | --- | --- | --- |
 | Logic or block RAM doesn't fit the XC7Z020 | No ZedBoard image | Fit checkpoints; the fallbacks above |
-| DDR latency on SH-2 cache misses and VDP1 accesses | Games run slow or out of sync | Measure the HP-port latency early (Gate 3); run the fabric at 2-4× the Saturn clock; caches and write combining |
+| DDR latency on SH-2 cache misses and VDP1 accesses | Games run slow or out of sync | Measure the HP-port latency early (Gate 3); run the fabric at 2-4× the Saturn clock; caches and write combining. Measured 2026-12-16 (Gate 3 step 4): a read 13-27 fabric clocks to its first beat (mean 14.15, 247 ns, about 6.6 SH-2 clocks), burst beats back to back, a write 8 clocks |
 | Two CPUs and timing-sensitive software | Games that race the slave CPU, SCU DMA or VDP1 hang | Accept "boots and plays" before cycle accuracy; a dedicated gate for timing (13) |
 | VDP2 is large and only partly documented | Missing effects | Mednafen's `ss` sources and Yabause as behavioural references; test screens built with Yaul |
 | No SH-2 conformance suite known | CPU bugs found late in games | Trace comparison against our own `sh2_ref.py`, as for the PS1; search for public SH-2 test ROMs at Gate 1 |

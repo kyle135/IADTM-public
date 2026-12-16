@@ -168,9 +168,10 @@ sh2_pair_fit:
 # random i_ce_sys gaps (CE_GAP 3) and memory latency (LAT 7). Then (Gate 3 step 4) the
 # same two cache settings with the memories in the DDR model behind ss_ddr (+DDR=1), at
 # the HP0 latency in fabric clocks (SS_DDR_RLAT to the first beat, SS_DDR_RGAP between
-# beats, SS_DDR_WLAT for a write's response), plus 0 to SS_DDR_JITTER more at random.
+# beats, SS_DDR_WLAT for a write's response; the board's numbers, measured by the HP0
+# probe on 2026-12-16), plus 0 to SS_DDR_JITTER more at random.
 SS_DUAL_DIR    := obj_ss_dual
-SS_DDR_RLAT    ?= 16
+SS_DDR_RLAT    ?= 14
 SS_DDR_RGAP    ?= 1
 SS_DDR_WLAT    ?= 8
 SS_DDR_JITTER  ?= 4
