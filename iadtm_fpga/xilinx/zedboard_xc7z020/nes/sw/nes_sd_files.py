@@ -11,6 +11,10 @@ Writes OUTDIR/prg.bin, OUTDIR/chr.bin (none for a CHR RAM game) and OUTDIR/heade
 The board takes mappers 0, 1, 2, 3, 4, 5 (MMC5) and 7, a PRG ROM of up to 256 KB and a
 CHR ROM of up to 128 KB, each a power of two (the board mirrors a smaller one). A 512-byte
 trainer is dropped. Four-screen games are refused (the board has two nametables).
+
+An NES 2.0 header is read when it says nothing iNES 1.0 cannot: no mapper above 255, no
+submapper and no size above iNES 1.0's byte counts. header.bin is then written as iNES
+1.0 (byte 7's format bits and bytes 8-15 cleared), which is all the board reads.
 """
 import sys
 from pathlib import Path
@@ -28,8 +32,12 @@ def main(argv):
     header = bytearray(data[:16])
     prg_banks, chr_banks, f6, f7 = header[4], header[5], header[6], header[7]
     mapper = (f7 & 0xF0) | (f6 >> 4)
-    if (f7 & 0x0C) == 0x08:
-        sys.exit("NES 2.0 headers are not read; convert to iNES 1.0")
+    if (f7 & 0x0C) == 0x08:                          # NES 2.0
+        if header[8] or header[9]:
+            sys.exit("NES 2.0 header with a mapper above 255, a submapper or a size MSB: "
+                     "not read")
+        header[7] &= 0xF0
+        header[8:16] = bytes(8)
     if mapper not in MAPPERS:
         sys.exit(f"mapper {mapper}: the board takes {sorted(MAPPERS)}")
     if f6 & 0x08:

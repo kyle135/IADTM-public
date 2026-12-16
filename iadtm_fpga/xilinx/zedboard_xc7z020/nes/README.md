@@ -75,7 +75,8 @@ sudo dd if=build/sd/nes_sd.img of=/dev/sdX bs=1M conv=fsync      # check sdX fir
 - other mappers;
 - PRG over 256 KB or CHR over 128 KB, or sizes that are not powers of two;
 - four-screen nametables;
-- NES 2.0 headers.
+- NES 2.0 headers that use what iNES 1.0 cannot say (a mapper above 255, a submapper, a size
+  MSB). Other NES 2.0 headers, as most current dumps have, are read and written to the card as iNES 1.0.
 
 A trainer is dropped. Unlike the build-time converter, which keeps one 16 KB bank of a 32 KB mapper 0 game, a mapper 0
 game from the card has its whole 32 KB.

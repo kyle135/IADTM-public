@@ -76,14 +76,14 @@ BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 .PHONY: rom sd_image bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check hucard_sd_check
 
 rom:
-	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(TG16_ROM))
+	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(if $(TG16_ROM),"$(TG16_ROM)"))
 
 # The HuCard build's SD card image (tag TG16): TG16_ROM (or the test card) laid out as
 # 384 KB, for the PmodSD in JA
 SD_IMG := $(BUILD_DIR)/sd/tg16_sd.img
 sd_image:
 	mkdir -p $(BUILD_DIR)/sd
-	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR)/sd $(TG16_ROM)
+	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR)/sd $(if $(TG16_ROM),"$(TG16_ROM)")
 	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) TG16 $(BUILD_DIR)/sd/tg16_rom.bin@0
 
 # The HuCard top in Verilator with a card holding a random 384 KB HuCard (every byte must
@@ -112,7 +112,7 @@ ifeq ($(DUO),1)
 # ps7_init first (the cartridge bus is in the PS DDR), the ROM, the bitstream, ps7_post_config
 program:
 	@test -n "$(TG16_ROM)" || { echo "usage: make program DUO=1 TG16_ROM=<Super System Card .pce>"; exit 2; }
-	python3 $(TG16_ROOT)/sw/tg16_cart_image.py $(TG16_ROM) $(BUILD_DIR)/tg16_cart.bin
+	python3 $(TG16_ROOT)/sw/tg16_cart_image.py "$(TG16_ROM)" $(BUILD_DIR)/tg16_cart.bin
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(BUILD_DIR)/tg16_cart.bin@$(CART_BASE)
 else
 program:
