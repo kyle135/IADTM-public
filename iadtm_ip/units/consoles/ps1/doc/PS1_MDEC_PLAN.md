@@ -88,7 +88,7 @@ bit-exact. See V1 below.
 **Throughput.** A 320 x 240 film frame is 300 macroblocks. At 30 frames a second that is
 9,000 macroblocks a second, or about 3,700 PS1 clocks per macroblock (about 620 per
 block). With 8 multipliers, an IDCT takes 128 clocks a block. Even with 4 it takes 256,
-well inside the budget. Which of the two to build is decided in step 2.
+well inside the budget. Step 2 built the one with 8 (see its results).
 
 **The CPU may be the bottleneck.** The Huffman decode runs on the CPU. In the ZedBoard
 build every CPU data access goes to the DDR one at a time, and only instructions are
@@ -161,6 +161,57 @@ block for the same reason.
 - `hvl/ps1_mdec_tb.sv` (`make mdec_smoke`): random tables and streams from step 1. Every
   depth, signed and unsigned, and bit 15, compared word for word with the model.
   Back-pressure on both FIFOs at random. Reset mid-command. Status read at every step.
+
+**Done 2026-12-16.** `hdl/ps1_mdec.sv` and `hvl/ps1_mdec_tb.sv`. `make mdec_smoke` (part
+of `make sim`) makes vectors for seeds 1, 2 and 3 with `ps1_mdec_ref.py vectors` and runs
+the bench on each. All three match the model word for word, with nothing extra.
+
+How the MDEC is built:
+
+- **Input FIFO**, 32 words. Each word is marked as a command or a parameter when it is
+  written, from the count of parameters still owed. So the decoder knows where a command
+  ends without counting again, and the status count (bits 15-0) is the count at the
+  write side.
+- **Output FIFO**, 64 words. It is read by DMA1 or by a CPU read of MDEC0.
+- **Run-length decode and dequantisation**, one halfword a clock, through a three-clock
+  pipe (capture; multiply; round, clamp and write the coefficient). The IDCT waits for
+  the pipe to empty. The first build did it all in one clock and left 1.5 ns of slack.
+- **IDCT**, 8 multipliers: each clock gives one output of a pass (eight products and
+  their sum), so a pass takes 64 clocks and two passes about 130.
+- **Colour**, one pixel a clock, into a 16 x 16 macroblock buffer. Then the output is
+  packed: 192 words a macroblock at 24-bit, 128 at 15-bit, 16 at 8-bit, 8 at 4-bit.
+
+Results:
+
+| Measure | Value |
+|---|---|
+| Speed (bench at full rate, seed 1) | About 225 clocks a block, about 1,350 a colour macroblock. The budget is 3,700 |
+| Size (Vivado out of context, xc7z020-1) | 5,882 LUTs (612 as distributed RAM), 5,224 registers, 15 DSPs, no block RAM |
+| Timing at 33.854 MHz | Setup slack +8.9 ns, hold +0.064 ns. The worst path is the IDCT's sum, chained through seven DSPs |
+
+With the PS1 at 33,900 LUTs and 141 DSPs, the MDEC brings it to about 39,800 LUTs (75%)
+and 156 DSPs. Most of the MDEC's LUTs are the coefficient and colour buffers held in
+registers. If step 3 needs room, they can move to distributed RAM.
+
+The bench:
+
+- Directed checks first: status `80040000h` after reset, `90040000h` with both requests
+  on and nothing to do; a decode of three words owes 2 (status low = 0002h) and is busy;
+  three words of `FE00h` padding finish it with no output and the count at FFFFh; a
+  reset in the middle of a decode returns the status to `80040000h`.
+- Then the vectors: each input word goes at random through DMA0 or an MDEC0 write, each
+  output word at random through DMA1 or an MDEC0 read, with random pauses on both sides.
+  The status is read about one clock in ten and checked against the FIFOs' ports and the
+  block field (0-5).
+- `+FAST` runs the vectors at full rate to measure speed. The bench was checked to fail
+  on one wrong expected word and on output beyond the expected words.
+
+Choices made here (for VERIFY V4):
+
+- **DREQ1** (bit 27) is set when 32 words wait, or when the output is not empty and the
+  MDEC is idle. So the last part of a command is not left waiting.
+- **The current-block field** reads 4 while Cr and monochrome blocks decode, and after
+  reset.
 
 ### Step 3: the MDEC in the console
 

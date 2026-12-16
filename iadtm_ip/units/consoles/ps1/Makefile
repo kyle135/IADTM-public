@@ -90,16 +90,30 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+sim: top_lint mdec_model mdec_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
 mdec_model:
 	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/ps1_mdec_ref.py selftest
+
+# FEAT-085 step 2: ps1_mdec against the model's vectors, three seeds
+MDEC_DIR   := obj_dir_ps1_mdec_tb
+MDEC_SEEDS ?= 1 2 3
+mdec_smoke:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_mdec_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir $(MDEC_DIR) -o Vps1_mdec_tb \
+		$(PS1_DIRECTORY)/hdl/ps1_mdec.sv $(PS1_DIRECTORY)/hvl/ps1_mdec_tb.sv
+	set -e; for s in $(MDEC_SEEDS); do \
+		$(PYTHON) $(PS1_DIRECTORY)/sw/tools/ps1_mdec_ref.py vectors $(MDEC_DIR)/v$$s --seed $$s > /dev/null; \
+		./$(MDEC_DIR)/Vps1_mdec_tb +IN=$(MDEC_DIR)/v$$s/mdec_in.hex +OUT=$(MDEC_DIR)/v$$s/mdec_out.hex +SEED=$$s; \
+	done
+	./$(MDEC_DIR)/Vps1_mdec_tb +IN=$(MDEC_DIR)/v1/mdec_in.hex +OUT=$(MDEC_DIR)/v1/mdec_out.hex +FAST
 
 cpu_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(CPU_TB_NAME) \
