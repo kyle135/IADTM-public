@@ -480,6 +480,9 @@ module mips32_1
     localparam bit M16 = MIPS16 && !R3000A; // MIPS16e is built (FEAT-051 step 10)
     reg          r_isa16;               // ISA mode of the fetch PC: 1 = MIPS16e
     reg          ex_is16;               // EX-stage instruction came from MIPS16e mode
+    reg          ex_m16_cont;           // EX holds a SAVE/RESTORE micro-op after the first
+    wire         m16_sq_hold;           // the SAVE/RESTORE sequencer holds instruction_memory
+    wire         im_stall = if_stall || m16_sq_hold;   // instruction_memory and fetch-tag stall
     reg  [A-1:0] ex_prev_pc;            // Address of the last valid instruction to leave EX (the branch, for a delay slot)
     logic        exc_watch;             // Watch taken: a fetch, load or store match, or the deferred one (FEAT-051 step 5)
     logic        exc_wdef;              // The deferred Watch (Cause.WP), taken as an interrupt would be
@@ -1320,6 +1323,7 @@ module mips32_1
 
             ex_pc             <= {A{1'b0}};
             ex_is16           <= 1'b0;
+            ex_m16_cont       <= 1'b0;
             ex_in_delay_slot  <= 1'b0;
             ex_bt             <= 1'b0;
             ex_syscall        <= 1'b0;
@@ -1416,6 +1420,7 @@ module mips32_1
             ex_pc             <= rd_s_is16 ? rd_s_ipc                // MIPS16e: the instruction's own address
                                            : rd_program_counter - 32'd4; // the fetch PC runs one word ahead of the instruction it accompanies
             ex_is16           <= rd_s_is16;
+            ex_m16_cont       <= rd_s_cont;
             ex_in_delay_slot  <= delay_slot_active || nt_slot;
             ex_bt             <= delay_slot_active;
             ex_syscall        <= rd_is_syscall;
@@ -1494,7 +1499,7 @@ module mips32_1
             if_fault_refill_q <= 1'b0;
             if_fault_adel_q   <= 1'b0;
             if_multi_q        <= 1'b0;
-        end else if (!if_stall) begin
+        end else if (!im_stall) begin
             if_fault_q        <= i_tlb_miss || i_tlb_invalid || if_addr_fault;
             if_fault_refill_q <= i_tlb_miss && !if_addr_fault;
             if_fault_adel_q   <= if_addr_fault;
@@ -1555,10 +1560,18 @@ module mips32_1
     //   m16x.ri    Reserved Instruction (an undefined encoding, or one not built yet)
     //   m16x.opa   operand A in place of GPR[rs] (ADDIUPC, LWPC: the PC, low 2 bits clear)
     //   m16x.dslot the instruction has a delay slot (JAL, JALX, JR, JALR)
+    //   m16x.svrs  SAVE/RESTORE, with its fields in m16x.svp: a sequence of micro-ops below
     // A 32-bit MIPS16e instruction (JAL/JALX, or EXTEND and the instruction it extends) is
     // two fetches: the first half is held (m16_pend) and a bubble goes to ID; the second
     // completes it. The pair is joined only when the second halfword's address follows the
     // first's, so a first half left over from a wrong path is dropped.
+    typedef struct packed {
+        logic        s;                 // 1: SAVE, 0: RESTORE
+        logic        ra, s0, s1;
+        logic [2:0]  xs;                // xsregs: $18.., and $30 at 7
+        logic [3:0]  aregs;             // arguments and static registers
+        logic [10:0] fs;                // frame size in bytes
+    } m16svp_t;
     typedef struct packed {
         logic [31:0] w;
         logic        ri;
@@ -1570,6 +1583,8 @@ module mips32_1
         logic        opa_v;
         logic [31:0] opa;
         logic        dslot;
+        logic        svrs;
+        m16svp_t     svp;
     } m16x_t;
     // MIPS16e register field → GPR: 0, 1 are $16, $17; 2-7 are $2-$7
     function automatic logic [4:0] m16r(input logic [2:0] r);
@@ -1629,7 +1644,13 @@ module mips32_1
                 end
                 3'b010:  x.w = m16_it(6'h2B, 5'd29, 5'd31, imm);               // SW ra, imm(sp)
                 3'b011:  x.w = m16_it(6'h09, 5'd29, 5'd29, imm);               // ADJSP imm
-                default: x.ri = 1'b1;                                          // SAVE/RESTORE: step 10c
+                3'b100: begin                                                  // SAVE/RESTORE, extended
+                    x.svrs = 1'b1;
+                    x.svp  = '{s: i[7], ra: i[6], s0: i[5], s1: i[4], xs: e[10:8], aregs: e[3:0],
+                               fs: {e[7:4], i[3:0], 3'b000}};
+                    x.ri   = (e[3:0] == 4'hF);                                 // aregs 1111: reserved
+                end
+                default: x.ri = 1'b1;
             endcase
             5'b01101: x.w = m16_it(6'h0D, 5'd0, rx, imm);                      // LI   (zero-extended)
             5'b01110: x.w = m16_it(6'h0E, rx, 5'd24, imm);                     // CMPI (zero-extended)
@@ -1650,6 +1671,62 @@ module mips32_1
             default:  x.ri = 1'b1;          // RRR, RR, JAL, EXTEND and the MIPS64 opcodes take no EXTEND
         endcase
         return x;
+    endfunction
+    // Micro-op k of SAVE/RESTORE as a MIPS32 word, and whether it is the last. SAVE stores the
+    // argument registers at sp+0, sp+4, ..., then, downward from sp, $31, $30 and $23..$18
+    // (xsregs), $17, $16 and the static registers $7..$4, and moves sp down by the frame;
+    // RESTORE loads the same registers (not the arguments) downward from sp + frame and moves
+    // sp up. sp changes only in the last micro-op, so an exception part way through restarts
+    // the instruction from the start with the same addresses.
+    function automatic logic [32:0] m16_svrs_op(input m16svp_t p, input logic [4:0] k);
+        logic [31:0] ops [19];
+        logic [5:0]  op;
+        int          n, off, args, ast;
+        n  = 0;
+        op = p.s ? 6'h2B : 6'h23;                                              // SW / LW
+        case (p.aregs)
+            4'd0:  begin args = 0; ast = 0; end
+            4'd1:  begin args = 0; ast = 1; end
+            4'd2:  begin args = 0; ast = 2; end
+            4'd3:  begin args = 0; ast = 3; end
+            4'd4:  begin args = 1; ast = 0; end
+            4'd5:  begin args = 1; ast = 1; end
+            4'd6:  begin args = 1; ast = 2; end
+            4'd7:  begin args = 1; ast = 3; end
+            4'd8:  begin args = 2; ast = 0; end
+            4'd9:  begin args = 2; ast = 1; end
+            4'd10: begin args = 2; ast = 2; end
+            4'd11: begin args = 0; ast = 4; end
+            4'd12: begin args = 3; ast = 0; end
+            4'd13: begin args = 3; ast = 1; end
+            4'd14: begin args = 4; ast = 0; end
+            default: begin args = 0; ast = 0; end
+        endcase
+        for (int j = 0; j < 19; j++) ops[j] = 32'd0;
+        if (p.s)
+            for (int j = 0; j < 4; j++)
+                if (j < args) begin
+                    ops[n] = m16_it(6'h2B, 5'd29, 5'(4 + j), 16'(4 * j));
+                    n++;
+                end
+        off = p.s ? 0 : int'(p.fs);
+        if (p.ra) begin off -= 4; ops[n] = m16_it(op, 5'd29, 5'd31, 16'(off)); n++; end
+        for (int t = 7; t >= 1; t--)
+            if (int'(p.xs) >= t) begin
+                off -= 4;
+                ops[n] = m16_it(op, 5'd29, (t == 7) ? 5'd30 : 5'(17 + t), 16'(off));
+                n++;
+            end
+        if (p.s1) begin off -= 4; ops[n] = m16_it(op, 5'd29, 5'd17, 16'(off)); n++; end
+        if (p.s0) begin off -= 4; ops[n] = m16_it(op, 5'd29, 5'd16, 16'(off)); n++; end
+        for (int t = 1; t <= 4; t++)
+            if (ast >= t) begin
+                off -= 4;
+                ops[n] = m16_it(op, 5'd29, 5'(8 - t), 16'(off));
+                n++;
+            end
+        ops[n] = m16_it(6'h09, 5'd29, 5'd29, p.s ? -16'(p.fs) : 16'(p.fs)); // ADDIU sp, sp, ∓frame
+        return {ops[k], int'(k) == n};
     endfunction
     // pcrel: the base of a 16-bit ADDIUPC/LWPC (its own address, or the jump's in a delay slot)
     function automatic m16x_t m16_expand(input logic [15:0] h, input logic [15:0] h2, input logic is32,
@@ -1718,7 +1795,12 @@ module mips32_1
                 3'b011:  x.w = m16_it(6'h09, 5'd29, 5'd29, {{5{h[7]}}, h[7:0], 3'b000}); // ADJSP
                 3'b101:  x.w = m16_rt(m16r(h[2:0]), 5'd0, {h[4:3], h[7:5]}, 5'd0, 6'h21);  // MOV32R
                 3'b111:  x.w = m16_rt(h[4:0], 5'd0, ry, 5'd0, 6'h21);                    // MOVR32
-                default: x.ri = 1'b1;                                          // SAVE/RESTORE: step 10c
+                3'b100: begin                                                  // SAVE/RESTORE
+                    x.svrs = 1'b1;
+                    x.svp  = '{s: h[7], ra: h[6], s0: h[5], s1: h[4], xs: 3'd0, aregs: 4'd0,
+                               fs: (h[3:0] == 4'd0) ? 11'd128 : {4'd0, h[3:0], 3'b000}};
+                end
+                default: x.ri = 1'b1;                                          // MIPS64 (I8 110)
             endcase
             5'b01101: x.w = m16_it(6'h0D, 5'd0, rx, {8'd0, h[7:0]});           // LI  rx, imm8
             5'b01110: x.w = m16_it(6'h0E, rx, 5'd24, {8'd0, h[7:0]});          // CMPI (T = rx ^ imm8)
@@ -1794,7 +1876,7 @@ module mips32_1
         if (!i_rst_n) begin
             if_fpc_q <= {A{1'b0}};
             if_isa_q <= 1'b0;
-        end else if (!if_stall) begin
+        end else if (!im_stall) begin
             if_fpc_q <= if_program_counter;
             if_isa_q <= r_isa16;
         end
@@ -1811,6 +1893,7 @@ module mips32_1
     // instruction just before; after an exception the handler's MIPS32 code clears it.
     reg          m16_dsj;               // the last instruction delivered has a delay slot
     reg  [A-1:0] m16_jpc;               // ... and this address
+    reg          m16_sq_busy;           // SAVE/RESTORE: micro-ops after the first are being sent
     m16x_t       m16x_c;
     assign       m16x_c    = m16_expand(m16_pair ? m16_ph : m16_h, m16_h, m16_pair,
                                         m16_pair ? m16_ppc : if_fpc_q, m16_dsj ? m16_jpc : if_fpc_q);
@@ -1832,48 +1915,86 @@ module mips32_1
             m16_dsj <= 1'b0;
             m16_jpc <= {A{1'b0}};
         end else if (!rd_stall && if_dec_valid) begin     // every instruction delivered rewrites it
-            m16_dsj <= m16_in && !if_fetch_fault && m16x_c.dslot;
+            m16_dsj <= m16_in && !if_fetch_fault && m16x_c.dslot && !m16_sq_busy;
             m16_jpc <= m16_ipc;
+        end
+    // SAVE/RESTORE sequencer. The expander sends micro-op 0 as the instruction arrives and
+    // holds instruction_memory (m16_sq_hold, as a stall would) while it sends the rest, one
+    // each time ID takes one. Every micro-op carries the SAVE/RESTORE's address, so an
+    // exception on any of them gives EPC = the instruction, which then runs again from
+    // micro-op 0; the ones after micro-op 0 are marked (rd_s_cont) so a single step does
+    // not stop inside. A redirect means the instruction is on a wrong path: the sequence
+    // stops and the micro-op ID takes in that cycle is squashed like any wrong-path word.
+    // In a delay slot SAVE/RESTORE is a Reserved Instruction.
+    reg  [4:0]   m16_sq_k;
+    m16svp_t     m16_sq_p;
+    reg  [A-1:0] m16_sq_ipc;
+    wire         m16_sq_new  = m16_in && !if_fetch_fault && !m16_first && !m16_sq_busy
+                               && m16x_c.svrs && !m16x_c.ri && !m16_dsj;
+    wire         m16_sq_on   = M16 && (m16_sq_busy || m16_sq_new);
+    wire [4:0]   m16_sq_kc   = m16_sq_busy ? m16_sq_k : 5'd0;
+    wire [32:0]  m16_sq_op   = m16_svrs_op(m16_sq_busy ? m16_sq_p : m16x_c.svp, m16_sq_kc);
+    wire         m16_sq_last = m16_sq_op[0];
+    assign       m16_sq_hold = m16_sq_on && !m16_sq_last && !pc_redirect_fire && !fe_flush;
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            m16_sq_busy <= 1'b0;
+            m16_sq_k    <= 5'd0;
+            m16_sq_p    <= '0;
+            m16_sq_ipc  <= {A{1'b0}};
+        end else if (fe_flush || pc_redirect_fire) begin
+            m16_sq_busy <= 1'b0;
+        end else if (!rd_stall && m16_sq_on && if_instruction_valid) begin   // ID took micro-op k
+            m16_sq_busy <= !m16_sq_last;
+            m16_sq_k    <= m16_sq_kc + 5'd1;
+            if (!m16_sq_busy) begin
+                m16_sq_p   <= m16x_c.svp;
+                m16_sq_ipc <= m16_ipc;
+            end
         end
     // MIPS32 JALX (with MIPS16e): JAL to the target, entering MIPS16e mode
     wire         m32_jalx  = M16 && !if_isa_q && (if_instruction_raw[31:26] == 6'h1D);
     // What the decoder sees, and what travels beside it
-    wire [D-1:0] if_dec_word  = m16_in ? ((m16_first || if_fetch_fault || m16x_c.ri) ? {D{1'b0}} : m16x_c.w)
+    wire         m16_ri_c     = m16x_c.ri || (m16x_c.svrs && m16_dsj);   // SAVE/RESTORE in a delay slot
+    wire         m16_x_ok     = m16_in && !if_fetch_fault && !m16_sq_on; // the expander's sidebands apply
+    wire [D-1:0] if_dec_word  = m16_sq_on ? m16_sq_op[32:1]
+                              : m16_in ? ((m16_first || if_fetch_fault || m16_ri_c) ? {D{1'b0}} : m16x_c.w)
                               : m32_jalx ? {6'h03, if_instruction_raw[25:0]}
                               : if_instruction_nullified;
     wire         if_dec_valid = if_instruction_valid && !(m16_in && m16_first);
     wire         if_s_is16    = m16_in;
-    wire         if_s_ri      = m16_in && !if_fetch_fault && m16x_c.ri;
-    wire         if_s_compact = m16_in && !if_fetch_fault && m16x_c.compact;
-    wire         if_s_tgt_v   = m16_in ? (!if_fetch_fault && m16x_c.tgt_v) : m32_jalx;
+    wire         if_s_ri      = m16_x_ok && m16_ri_c;
+    wire         if_s_compact = m16_x_ok && m16x_c.compact;
+    wire         if_s_tgt_v   = m16_in ? (m16_x_ok && m16x_c.tgt_v) : m32_jalx;
     wire [A-1:0] if_s_tgt     = m16_in ? m16x_c.tgt
                               : {if_fpc_q[A-1:28] + 4'(if_fpc_q[27:2] == 26'h3FFFFFF), if_instruction_raw[25:0], 2'b01};
-    wire         if_s_link_v  = m16_in && !if_fetch_fault && m16x_c.link_v;
+    wire         if_s_link_v  = m16_x_ok && m16x_c.link_v;
     wire [A-1:0] if_s_link    = m16x_c.link;
-    wire [A-1:0] if_s_ipc     = m16_ipc;
-    wire         if_s_opa_v   = m16_in && !if_fetch_fault && m16x_c.opa_v;
+    wire [A-1:0] if_s_ipc     = m16_sq_busy ? m16_sq_ipc : m16_ipc;
+    wire         if_s_opa_v   = m16_x_ok && m16x_c.opa_v;
+    wire         if_s_cont    = m16_sq_busy;                     // a SAVE/RESTORE micro-op after the first
     wire [A-1:0] if_s_opa     = m16x_c.opa;
     // ID and RD copies, with the decoder's and the register file's stall and flush
-    reg          id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v;
+    reg          id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont;
     reg  [A-1:0] id_s_tgt, id_s_link, id_s_ipc, id_s_opa;
-    reg          rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v;
+    reg          rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_cont;
     reg  [A-1:0] rd_s_tgt, rd_s_link, rd_s_ipc;
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n)
-            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_tgt, id_s_link, id_s_ipc, id_s_opa} <= '0;
+            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont, id_s_tgt, id_s_link, id_s_ipc, id_s_opa} <= '0;
         else if (fe_flush)
-            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v} <= '0;
+            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont} <= '0;
         else if (!rd_stall)
-            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_tgt, id_s_link, id_s_ipc, id_s_opa}
+            {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont, id_s_tgt, id_s_link, id_s_ipc, id_s_opa}
                 <= {if_s_is16 && if_dec_valid, if_s_ri && if_dec_valid, if_s_compact && if_dec_valid,
                     if_s_tgt_v && if_dec_valid, if_s_link_v && if_dec_valid, if_s_opa_v && if_dec_valid,
-                    if_s_tgt, if_s_link, if_s_ipc, if_s_opa};
+                    if_s_cont && if_dec_valid, if_s_tgt, if_s_link, if_s_ipc, if_s_opa};
     always @(posedge i_clk)
         if (!i_rst_n || ex_flush || rd_kill)
-            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v} <= '0;
+            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v, rd_s_cont} <= '0;
         else if (!ex_stall)
-            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v, rd_s_tgt, rd_s_link, rd_s_ipc, rd_s_opa}
-                <= {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_tgt, id_s_link, id_s_ipc, id_s_opa};
+            {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v, rd_s_cont, rd_s_tgt, rd_s_link, rd_s_ipc, rd_s_opa}
+                <= {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont, id_s_tgt, id_s_link, id_s_ipc, id_s_opa};
     // ISA mode of the fetch PC
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n)                r_isa16 <= 1'b0;
@@ -2371,7 +2492,7 @@ module mips32_1
     reg    r_dss_pend, r_dint_q, r_dint_pend;
     logic  exc_dss, exc_dint, exc_dbp, exc_ejtag;
     assign exc_dss   = EJ && cp0_debug_sst && !cp0_debug_dm && r_dss_pend && ex_valid
-                       && !ex_in_delay_slot && !exc_srst;
+                       && !ex_in_delay_slot && !ex_m16_cont && !exc_srst;
     assign exc_dint  = EJ && r_dint_pend && !cp0_debug_dm && ex_async_ok && !exc_srst && !exc_dss;
     wire   dbg_pre   = exc_dss || exc_dint;     // taken before the instruction in EX does anything
     always @(posedge i_clk or negedge i_rst_n)
@@ -2631,7 +2752,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // Pipeline Control                           // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .Stall               ( if_stall            ), // [I][1] Stall the IF/ID Pipeline Register
+        .Stall               ( im_stall            ), // [I][1] Stall the IF/ID Pipeline Register (or MIPS16e SAVE/RESTORE)
         .Flush               ( if_flush            ), // [I][1] Flush the IF/ID Pipeline Register
         .Invalidate          ( im_invalidate       ), // [I][1] CACHE/SYNCI (R3000A: a store to the line): drop the line buffer
         .Redirect            ( fetch_redirect_c    ), // [I][1] Taken branch/jump: no wrong-path fetch

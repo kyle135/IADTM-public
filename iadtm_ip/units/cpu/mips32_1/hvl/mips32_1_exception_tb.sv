@@ -194,7 +194,11 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     // A read in the ROM (physical 0x1FC0_0000...) returns the ROM word: MIPS16e LWPC (T54)
     // loads constants from code.
     wire         ddrom = (ddadr[31:12] == ROM_BASE[31:12]);
-    wire  [31:0] d_HRDATA = !ddph ? 32'h0 : ddrom ? rom[ddadr[11:2]] : dmem[ddidx];
+    // A stack RAM of 512 words at physical 0x1000-0x17FF (kseg1 0xA000_1000), for the C
+    // program of T58.
+    logic [31:0] sram [0:511];
+    wire         ddsram = (ddadr[31:11] == 21'h2);
+    wire  [31:0] d_HRDATA = !ddph ? 32'h0 : ddrom ? rom[ddadr[11:2]] : ddsram ? sram[ddadr[10:2]] : dmem[ddidx];
     always @(posedge clk) begin
         ddph  <= d_HSEL && d_HTRANS[1];
         ddwr  <= d_HWRITE;
@@ -205,7 +209,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 if ((TEST == 44) ? d_HWSTRB[l] :      // BE_STROBES: the lanes HWSTRB names
                     ((ddsz == 3'd2) || (ddsz == 3'd1 && (l >> 1) == ddadr[1]) ||
                      (ddsz == 3'd0 && l == ddadr[1:0])))
-                    dmem[ddidx][8*l +: 8] <= d_HWDATA[8*l +: 8];
+                    if (ddsram) sram[ddadr[10:2]][8*l +: 8] <= d_HWDATA[8*l +: 8];
+                    else        dmem[ddidx][8*l +: 8] <= d_HWDATA[8*l +: 8];
     end
 
     logic        dph = 1'b0;
@@ -327,7 +332,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
                .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000),
                .BIG_ENDIAN(TEST inside {[43:44], 53}), .WRITE_STROBES(TEST == 44),
-               .EJTAG(TEST inside {[45:47]}), .MIPS16(TEST inside {[49:51], [53:54]})) u_dut (
+               .EJTAG(TEST inside {[45:47], 57}), .MIPS16(TEST inside {[49:51], [53:58]})) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -1810,10 +1815,321 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[902] = 32'h9abc_def0; // lwr gp,-8464(s5)
                     rom[903] = 32'h6500_6500; // .word 0x65006500
             end
+            55: begin
+                // MIPS16e SAVE/RESTORE, restarted: an extended SAVE of two arguments, $31,
+                // $16-$18 and one static register ($7) with a 32-byte frame. A Watch on the
+                // doubleword of its fifth store raises an exception part way through; the
+                // handler turns the Watch off and ERET runs the SAVE again from the start.
+                // RESTORE then reloads the registers the program cleared.
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h261d_00c0; // addiu sp,s0,192
+                    rom[6] = 32'h260d_0080; // addiu t5,s0,128
+                    rom[7] = 32'h0000_5025; // move t2,zero
+                    rom[8] = 32'h2404_00a0; // li a0,160
+                    rom[9] = 32'h2405_00a1; // li a1,161
+                    rom[10] = 32'h2406_00a2; // li a2,162
+                    rom[11] = 32'h2407_00a3; // li a3,163
+                    rom[12] = 32'h2411_0051; // li s1,81
+                    rom[13] = 32'h2412_0052; // li s2,82
+                    rom[14] = 32'h3c08_a000; // lui t0,0xa000
+                    rom[15] = 32'h3508_01b1; // ori t0,t0,0x1b1
+                    rom[16] = 32'h4088_9000; // mtc0 t0,c0_watchlo
+                    rom[17] = 32'h3c08_4000; // lui t0,0x4000
+                    rom[18] = 32'h4088_9800; // mtc0 t0,c0_watchhi
+                    rom[19] = 32'h0000_00c0; // ehb
+                    rom[20] = 32'h3c09_bfc0; // lui t1,0xbfc0
+                    rom[21] = 32'h2529_0068; // addiu t1,t1,104
+                    rom[22] = 32'h3c0c_bfc0; // lui t4,0xbfc0
+                    rom[23] = 32'h258c_0601; // addiu t4,t4,1537
+                    rom[24] = 32'h0180_f809; // jalr t4
+                    rom[26] = 32'h2402_0001; // li v0,1
+                    rom[27] = 32'h1000_ffff; // b bfc0006c <back32+0x4>
+                    rom[224] = 32'h401a_6800; // mfc0 k0,c0_cause
+                    rom[225] = 32'hadba_0000; // sw k0,0(t5)
+                    rom[226] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[227] = 32'hadba_0004; // sw k0,4(t5)
+                    rom[228] = 32'h25ad_0008; // addiu t5,t5,8
+                    rom[229] = 32'h4080_9000; // mtc0 zero,c0_watchlo
+                    rom[230] = 32'h0000_00c0; // ehb
+                    rom[231] = 32'h4200_0018; // eret
+                    rom[384] = 32'h64f4_f109; // save a0-a1,32,ra,s0-s2,a3
+                    rom[385] = 32'hd840_675d; // move v0,sp ; sw v0,0(s0)
+                    rom[386] = 32'h6900_6a00; // li v0,0 ; li s1,0
+                    rom[387] = 32'h65fa_6552; // move s2,v0 ; move ra,v0
+                    rom[388] = 32'hf101_6f00; // li a3,0 ; restore 32,ra,s0-s2,a3
+                    rom[389] = 32'hd821_6474; // sw s1,4(s0)
+                    rom[390] = 32'hd842_6752; // move v0,s2 ; sw v0,8(s0)
+                    rom[391] = 32'hd843_675f; // move v0,ra ; sw v0,12(s0)
+                    rom[392] = 32'h675d_d8e4; // sw a3,16(s0) ; move v0,sp
+                    rom[393] = 32'h6749_d845; // sw v0,20(s0) ; move v0,t1
+                    rom[394] = 32'h6500_ea00; // jr v0 ; nop
+                    rom[395] = 32'h6500_6500; // nop ; nop
+            end
+            56: begin
+                // MIPS16e SAVE/RESTORE: four arguments with $31, $16-$23 and $30 (xsregs 7) in a
+                // 64-byte frame; the 16-bit form with a 128-byte frame (field 0); four static registers; SAVEs on a wrong path
+                // behind B, BEQZ and BTEQZ (no store, sp unchanged); SAVE in a JR delay slot
+                // (Reserved Instruction).
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h261d_00c0; // addiu sp,s0,192
+                    rom[6] = 32'h260d_0070; // addiu t5,s0,112
+                    rom[7] = 32'h0000_5025; // move t2,zero
+                    rom[8] = 32'h2404_00a0; // li a0,160
+                    rom[9] = 32'h2405_00a1; // li a1,161
+                    rom[10] = 32'h2406_00a2; // li a2,162
+                    rom[11] = 32'h2407_00a3; // li a3,163
+                    rom[12] = 32'h2411_0051; // li s1,81
+                    rom[13] = 32'h2412_0052; // li s2,82
+                    rom[14] = 32'h2413_0053; // li s3,83
+                    rom[15] = 32'h2414_0054; // li s4,84
+                    rom[16] = 32'h2415_0055; // li s5,85
+                    rom[17] = 32'h2416_0056; // li s6,86
+                    rom[18] = 32'h2417_0057; // li s7,87
+                    rom[19] = 32'h241e_005e; // li s8,94
+                    rom[20] = 32'h3c09_bfc0; // lui t1,0xbfc0
+                    rom[21] = 32'h2529_0068; // addiu t1,t1,104
+                    rom[22] = 32'h3c0c_bfc0; // lui t4,0xbfc0
+                    rom[23] = 32'h258c_0601; // addiu t4,t4,1537
+                    rom[24] = 32'h0180_f809; // jalr t4
+                    rom[26] = 32'h2402_0001; // li v0,1
+                    rom[27] = 32'h1000_ffff; // b bfc0006c <back32+0x4>
+                    rom[224] = 32'h401a_6800; // mfc0 k0,c0_cause
+                    rom[225] = 32'hadba_0000; // sw k0,0(t5)
+                    rom[226] = 32'h401a_7000; // mfc0 k0,c0_epc
+                    rom[227] = 32'hadba_0004; // sw k0,4(t5)
+                    rom[228] = 32'h25ad_0008; // addiu t5,t5,8
+                    rom[229] = 32'h0140_d025; // move k0,t2
+                    rom[230] = 32'h409a_7000; // mtc0 k0,c0_epc
+                    rom[231] = 32'h0000_00c0; // ehb
+                    rom[232] = 32'h4200_0018; // eret
+                    rom[384] = 32'h64f8_f70e; // save a0-a3,64,ra,s0-s8
+                    rom[385] = 32'h6900_6a00; // li v0,0 ; li s1,0
+                    rom[386] = 32'h6572_6552; // move s2,v0 ; move s3,v0
+                    rom[387] = 32'h65b2_6592; // move s4,v0 ; move s5,v0
+                    rom[388] = 32'h65f2_65d2; // move s6,v0 ; move s7,v0
+                    rom[389] = 32'h65fa_65da; // move s8,v0 ; move ra,v0
+                    rom[390] = 32'h6478_f700; // restore 64,ra,s0-s8
+                    rom[391] = 32'h6752_d820; // sw s1,0(s0) ; move v0,s2
+                    rom[392] = 32'h6753_d841; // sw v0,4(s0) ; move v0,s3
+                    rom[393] = 32'h6754_d842; // sw v0,8(s0) ; move v0,s4
+                    rom[394] = 32'h6755_d843; // sw v0,12(s0) ; move v0,s5
+                    rom[395] = 32'h6756_d844; // sw v0,16(s0) ; move v0,s6
+                    rom[396] = 32'h6757_d845; // sw v0,20(s0) ; move v0,s7
+                    rom[397] = 32'h675e_d846; // sw v0,24(s0) ; move v0,s8
+                    rom[398] = 32'h675f_d847; // sw v0,28(s0) ; move v0,ra
+                    rom[399] = 32'h675d_d848; // sw v0,32(s0) ; move v0,sp
+                    rom[400] = 32'h64d0_d849; // sw v0,36(s0) ; save 128,ra,s1
+                    rom[401] = 32'hd852_675d; // move v0,sp ; sw v0,72(s0)
+                    rom[402] = 32'h6a00_6900; // li s1,0 ; li v0,0
+                    rom[403] = 32'h6450_65fa; // move ra,v0 ; restore 128,ra,s1
+                    rom[404] = 32'h675f_d82a; // sw s1,40(s0) ; move v0,ra
+                    rom[405] = 32'hf00b_d84b; // sw v0,44(s0) ; save 16,a0-a3
+                    rom[406] = 32'h6c00_6482; // li a0,0
+                    rom[407] = 32'h6e00_6d00; // li a1,0 ; li a2,0
+                    rom[408] = 32'hf00b_6f00; // li a3,0 ; restore 16,a0-a3
+                    rom[409] = 32'hd88c_6402; // sw a0,48(s0)
+                    rom[410] = 32'hd8ce_d8ad; // sw a1,52(s0) ; sw a2,56(s0)
+                    rom[411] = 32'h63fc_d8ef; // sw a3,60(s0) ; addiu sp,-32
+                    rom[412] = 32'h64f0_1001; // b bfc00674 <w1> ; save 128,ra,s0-s1
+                    rom[413] = 32'h2402_6c00; // li a0,0 ; beqz a0,bfc0067c <w2>
+                    rom[414] = 32'h64f0_6c01; // li a0,1 ; save 128,ra,s0-s1
+                    rom[415] = 32'h6002_7400; // cmpi a0,0 ; bteqz bfc00684 <w4>
+                    rom[416] = 32'h64f0_f71e; // save a0-a3,128,ra,s0-s8
+                    rom[417] = 32'hd850_675d; // move v0,sp ; sw v0,64(s0)
+                    rom[418] = 32'hf000_6304; // addiu sp,32 ; la v0,bfc0069d <d2+0x1>
+                    rom[419] = 32'h654a_0a15; // move t2,v0
+                    rom[420] = 32'h0e09_f000; // la a2,bfc00699 <d1+0x1>
+                    rom[421] = 32'h64c4_ee00; // jr a2 ; save 32,ra
+                    rom[422] = 32'hd851_6aee; // li v0,238 ; sw v0,68(s0)
+                    rom[423] = 32'hea00_6749; // move v0,t1 ; jr v0
+                    rom[424] = 32'h6500_6500; // nop ; nop
+                    rom[425] = 32'h6500_6500; // nop ; nop
+                    rom[426] = 32'h6500_6500; // nop ; nop
+                    rom[427] = 32'h6500_6500; // nop ; nop
+            end
+            57: begin
+                // MIPS16e with EJTAG: single step through SAVE and RESTORE. Each is one step
+                // (DSS never stops between its micro-ops, which would restart it for ever),
+                // and DEPC carries bit 0 in MIPS16e. The debug handler logs DEPC to dmem[32...].
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c10_a000; // lui s0,0xa000
+                    rom[4] = 32'h3610_0100; // ori s0,s0,0x100
+                    rom[5] = 32'h261d_00c0; // addiu sp,s0,192
+                    rom[6] = 32'h260f_0080; // addiu t7,s0,128
+                    rom[7] = 32'h2411_0051; // li s1,81
+                    rom[8] = 32'h7000_003f; // sdbbp
+                    rom[9] = 32'h77f0_0180; // jalx bfc00600 <m16>
+                    rom[11] = 32'h2402_0001; // li v0,1
+                    rom[12] = 32'h1000_ffff; // b bfc00030 <back32+0x4>
+                    rom[288] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[289] = 32'hadfa_0000; // sw k0,0(t7)
+                    rom[290] = 32'h25ef_0004; // addiu t7,t7,4
+                    rom[291] = 32'h277b_0001; // addiu k1,k1,1
+                    rom[292] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[293] = 32'h3359_0002; // andi t9,k0,0x2
+                    rom[294] = 32'h1320_0006; // beqz t9,bfc004b4 <dbg+0x34>
+                    rom[296] = 32'h4019_c000; // mfc0 t9,c0_depc
+                    rom[297] = 32'h2739_0004; // addiu t9,t9,4
+                    rom[298] = 32'h4099_c000; // mtc0 t9,c0_depc
+                    rom[299] = 32'h375a_0100; // ori k0,k0,0x100
+                    rom[300] = 32'h409a_b800; // mtc0 k0,c0_debug
+                    rom[301] = 32'h2419_0008; // li t9,8
+                    rom[302] = 32'h1779_0005; // bne k1,t9,bfc004d0 <dbg+0x50>
+                    rom[304] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[305] = 32'h2419_feff; // li t9,-257
+                    rom[306] = 32'h0359_d024; // and k0,k0,t9
+                    rom[307] = 32'h409a_b800; // mtc0 k0,c0_debug
+                    rom[308] = 32'h0000_00c0; // ehb
+                    rom[309] = 32'h4200_001f; // deret
+                    rom[384] = 32'h64f4_6a01; // li v0,1 ; save 32,ra,s0-s1
+                    rom[385] = 32'h6474_6900; // li s1,0 ; restore 32,ra,s0-s1
+                    rom[386] = 32'he820_d820; // sw s1,0(s0) ; jr ra
+                    rom[387] = 32'h6500_6500; // nop ; nop
+            end
+            58: begin
+                // MIPS16e end to end: hvl/mips16_gcc/prog.c compiled by GCC 15.3.0 with
+                // -mips16 -march=mips32r2 -O2 (recursion, a switch, a constant table, MIPS32
+                // code called by JALX and back, SAVE/RESTORE, EXTEND, JRC), started from
+                // start.S in MIPS32 with its stack in the stack RAM. The expected values are the
+                // same C built for the host. Build: see hvl/mips16_gcc/README.md.
+                    rom[0] = 32'h3c08_0040;
+                    rom[1] = 32'h4088_6000;
+                    rom[2] = 32'h0000_00c0;
+                    rom[3] = 32'h3c1d_a000;
+                    rom[4] = 32'h37bd_1800;
+                    rom[5] = 32'h77f0_0040;
+                    rom[7] = 32'h0040_b825;
+                    rom[8] = 32'h2402_0001;
+                    rom[9] = 32'h1000_ffff;
+                    rom[11] = 32'h6011_7401;
+                    rom[12] = 32'h64f4_f004;
+                    rom[13] = 32'h6704_6900;
+                    rom[14] = 32'h1a1f_408f;
+                    rom[15] = 32'h48fe_000b;
+                    rom[16] = 32'he145_5802;
+                    rom[17] = 32'h9308_60f9;
+                    rom[18] = 32'hea6c_6a01;
+                    rom[19] = 32'h6474_e229;
+                    rom[20] = 32'he820_e8a0;
+                    rom[21] = 32'h6500_6a01;
+                    rom[22] = 32'hb508_b407;
+                    rom[23] = 32'h3348_6a00;
+                    rom[24] = 32'he34d_4c02;
+                    rom[25] = 32'hac5e_f7ff;
+                    rom[26] = 32'h3364_ecaa;
+                    rom[27] = 32'h61f7_e269;
+                    rom[28] = 32'h6500_e8a0;
+                    rom[29] = 32'hbfc0_01e4;
+                    rom[30] = 32'hbfc0_01f4;
+                    rom[31] = 32'hea8c_6a07;
+                    rom[32] = 32'h6103_5a06;
+                    rom[33] = 32'he820_745a;
+                    rom[34] = 32'h3344_6758;
+                    rom[35] = 32'he26d_0a03;
+                    rom[36] = 32'he269_8b60;
+                    rom[37] = 32'h6500_ea80;
+                    rom[38] = 32'h0011_000d;
+                    rom[39] = 32'h001b_0017;
+                    rom[40] = 32'h0041_0029;
+                    rom[41] = 32'h6a64_e820;
+                    rom[42] = 32'he820_3284;
+                    rom[43] = 32'he820_e289;
+                    rom[44] = 32'hb20b_ea8b;
+                    rom[45] = 32'hf7c0_ec58;
+                    rom[46] = 32'hea10_3483;
+                    rom[47] = 32'he28b_e820;
+                    rom[48] = 32'hf7c0_b208;
+                    rom[49] = 32'hec58_3383;
+                    rom[50] = 32'he289_ea10;
+                    rom[51] = 32'he26b_324b;
+                    rom[52] = 32'he34b_334c;
+                    rom[53] = 32'he44b_e820;
+                    rom[54] = 32'h328b_e820;
+                    rom[55] = 32'h5555_5556;
+                    rom[56] = 32'h9249_2493;
+                    rom[57] = 32'h6a5b_e820;
+                    rom[58] = 32'h7085_1802;
+                    rom[59] = 32'h0004_21c0;
+                    rom[60] = 32'h0005_10c2;
+                    rom[61] = 32'h0083_2026;
+                    rom[62] = 32'h03e0_0008;
+                    rom[63] = 32'h0082_1026;
+                    rom[64] = 32'hf1b1_64f7;
+                    rom[65] = 32'h1a1f_6d0b;
+                    rom[66] = 32'h6c0a_000b;
+                    rom[67] = 32'h6c14_f222;
+                    rom[68] = 32'h6f14_b324;
+                    rom[69] = 32'hefeb_0004;
+                    rom[70] = 32'h003a_1e1f;
+                    rom[71] = 32'hb322_db40;
+                    rom[72] = 32'h0016_1a1f;
+                    rom[73] = 32'h6d00_db40;
+                    rom[74] = 32'hb121_b320;
+                    rom[75] = 32'h1a1f_db40;
+                    rom[76] = 32'h6787_001f;
+                    rom[77] = 32'h4f0d_ed39;
+                    rom[78] = 32'h36ca_ee10;
+                    rom[79] = 32'he3cd_33c4;
+                    rom[80] = 32'he56f_3364;
+                    rom[81] = 32'h3368_4d01;
+                    rom[82] = 32'he06d_7508;
+                    rom[83] = 32'h61ef_db40;
+                    rom[84] = 32'h9304_b218;
+                    rom[85] = 32'hb218_da60;
+                    rom[86] = 32'hda60_9305;
+                    rom[87] = 32'h9306_b217;
+                    rom[88] = 32'hb217_da60;
+                    rom[89] = 32'hda60_9307;
+                    rom[90] = 32'h9308_b216;
+                    rom[91] = 32'hb216_da60;
+                    rom[92] = 32'hda60_9309;
+                    rom[93] = 32'hb215_6b5b;
+                    rom[94] = 32'hb215_da60;
+                    rom[95] = 32'hda60_b315;
+                    rom[96] = 32'hb316_b215;
+                    rom[97] = 32'hf24a_da60;
+                    rom[98] = 32'hb215_6b13;
+                    rom[99] = 32'hda60_eb6b;
+                    rom[100] = 32'h6b0d_f00c;
+                    rom[101] = 32'hda60_b213;
+                    rom[102] = 32'he820_6477;
+                    rom[103] = 32'h6500_6a00;
+                    rom[104] = 32'ha000_0100;
+                    rom[105] = 32'ha000_0104;
+                    rom[106] = 32'ha000_0108;
+                    rom[107] = 32'haaaa_aaab;
+                    rom[108] = 32'ha000_010c;
+                    rom[109] = 32'ha000_0110;
+                    rom[110] = 32'ha000_0114;
+                    rom[111] = 32'ha000_0118;
+                    rom[112] = 32'ha000_011c;
+                    rom[113] = 32'ha000_0120;
+                    rom[114] = 32'ha000_0124;
+                    rom[115] = 32'ha000_0128;
+                    rom[116] = 32'hbeef_dead;
+                    rom[117] = 32'ha000_012c;
+                    rom[118] = 32'h04c2_9b94;
+                    rom[119] = 32'ha000_0130;
+                    rom[120] = 32'ha000_0134;
+                    rom[121] = 32'h0001_0003;
+                    rom[122] = 32'h0001_0004;
+                    rom[123] = 32'h0009_0005;
+                    rom[124] = 32'h0006_0002;
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
-        repeat ((TEST >= 45) ? 3000 : (TEST >= 8) ? 1200 : 600) @(posedge clk);
+        repeat ((TEST == 58) ? 40000 : (TEST >= 45) ? 3000 : (TEST >= 8) ? 1200 : 600) @(posedge clk);
         check(bus_misalign == 0, $sformatf("bus: every data transfer is aligned to its HSIZE (%0d not)", bus_misalign));
         case (TEST)
             0: begin
@@ -2295,6 +2611,55 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(2) == 32'd1 && gpr(29) == 32'hA000_01C0,
                       $sformatf("mips16 extend: the program ran to the end (%0d %08h)", gpr(2), gpr(29)));
             end
+            55: begin : m16_save
+                check(exc_count == 1 && dmem[32][6:2] == 5'd23 && dmem[33] == 32'hBFC0_0601,
+                      $sformatf("mips16 save: Watch inside SAVE, EPC = the SAVE (%0d, %08h %08h)", exc_count, dmem[32], dmem[33]));
+                check(dmem[48] == 32'hA0 && dmem[49] == 32'hA1 && dmem[47] == 32'hBFC0_0068 && dmem[46] == 32'h52
+                      && dmem[45] == 32'h51 && dmem[44] == 32'hA000_0100 && dmem[43] == 32'hA3,
+                      $sformatf("mips16 save: the frame (%08h %08h | %08h %08h %08h %08h %08h)",
+                                dmem[48], dmem[49], dmem[47], dmem[46], dmem[45], dmem[44], dmem[43]));
+                check(dmem[0] == 32'hA000_01A0, $sformatf("mips16 save: sp moved down once by 32 (%08h)", dmem[0]));
+                check(dmem[1] == 32'h51 && dmem[2] == 32'h52 && dmem[3] == 32'hBFC0_0068 && dmem[4] == 32'hA3 && dmem[5] == 32'hA000_01C0,
+                      $sformatf("mips16 restore: $17 $18 $31 $7 sp (%08h %08h %08h %08h %08h)", dmem[1], dmem[2], dmem[3], dmem[4], dmem[5]));
+                check(gpr(2) == 32'd1, $sformatf("mips16 save: the program ran to the end (%0d)", gpr(2)));
+            end
+            56: begin : m16_svrs
+                logic [31:0] want [19];
+                want = '{32'h51, 32'h52, 32'h53, 32'h54, 32'h55, 32'h56, 32'h57, 32'h5E, 32'hBFC0_0068, 32'hA000_01C0,
+                         32'h51, 32'hBFC0_0068, 32'hA0, 32'hA1, 32'hA2, 32'hA3, 32'hA000_01A0, 32'h1122_3344, 32'hA000_0140};
+                foreach (want[i])
+                    check(dmem[i] == want[i], $sformatf("mips16 save/restore: result %0d = %08h (%08h)", i, want[i], dmem[i]));
+                check(dmem[48] == 32'hA0 && dmem[49] == 32'hA1 && dmem[50] == 32'hA2 && dmem[51] == 32'hA3,
+                      $sformatf("mips16 save: four arguments at sp (%08h %08h %08h %08h)", dmem[48], dmem[49], dmem[50], dmem[51]));
+                check(dmem[38] == 32'hA000_0100 && dmem[39] == 32'h51 && dmem[40] == 32'h52 && dmem[41] == 32'h53
+                      && dmem[42] == 32'h54 && dmem[43] == 32'h55,
+                      $sformatf("mips16 save: $16 $17 $18 $19 $20 $21 in order (%08h %08h %08h %08h %08h %08h)",
+                                dmem[38], dmem[39], dmem[40], dmem[41], dmem[42], dmem[43]));
+                check(dmem[44] == 32'hA0 && dmem[45] == 32'hA1 && dmem[46] == 32'hA2 && dmem[47] == 32'hA3,
+                      $sformatf("mips16 save: static $7..$4 downward (%08h %08h %08h %08h)", dmem[47], dmem[46], dmem[45], dmem[44]));
+                check(dmem[37] == 32'h1122_3344, $sformatf("mips16 save: wrong-path SAVEs store nothing (%08h)", dmem[37]));
+                check(exc_count == 1 && dmem[28][6:2] == 5'd10 && dmem[28][31] && dmem[29] == 32'hBFC0_0695,
+                      $sformatf("mips16 save: in a JR delay slot, RI with BD (%0d, %08h %08h)", exc_count, dmem[28], dmem[29]));
+                check(gpr(2) == 32'd1, $sformatf("mips16 save: the program ran to the end (%0d)", gpr(2)));
+            end
+            57: begin : m16_sstep
+                logic [31:0] depc [8];
+                depc = '{32'hBFC0_0020, 32'hBFC0_0601, 32'hBFC0_0603, 32'hBFC0_0605,
+                         32'hBFC0_0607, 32'hBFC0_0609, 32'hBFC0_060B, 32'hBFC0_002C};
+                foreach (depc[i])
+                    check(dmem[32 + i] == depc[i], $sformatf("mips16 sstep: entry %0d DEPC = %08h (%08h)", i, depc[i], dmem[32 + i]));
+                check(dmem[40] == 32'h1122_3344, $sformatf("mips16 sstep: no ninth entry (%08h)", dmem[40]));
+                check(dmem[0] == 32'h51 && gpr(2) == 32'd1 && gpr(29) == 32'hA000_01C0,
+                      $sformatf("mips16 sstep: RESTORE reloaded $17, the program ran on (%08h %0d %08h)", dmem[0], gpr(2), gpr(29)));
+            end
+            58: begin : m16_gcc
+                logic [31:0] want [14];
+                want = '{32'h0000_0037, 32'h09c0_f789, 32'h01df_5e76, 32'hffff_ffc6, 32'h0000_001d, 32'h0000_005c, 32'h0000_0006, 32'h0000_0064, 32'h0000_000b, 32'h0000_005b, 32'hbeef_dead, 32'h04c2_9b94, 32'hffff_adad, 32'h0000_600d};
+                foreach (want[i])
+                    check(dmem[i] == want[i], $sformatf("mips16 gcc: OUT[%0d] = %08h (%08h)", i, want[i], dmem[i]));
+                check(exc_count == 0 && gpr(2) == 32'd1 && gpr(23) == 32'd0,
+                      $sformatf("mips16 gcc: test_main returned 0 to MIPS32 (%0d %0d %08h)", exc_count, gpr(2), gpr(23)));
+            end
             48: begin
                 check(exc_count == 2 && dmem[32][6:2] == 5'd10 && dmem[33][6:2] == 5'd10,
                                                 $sformatf("no ejtag: SDBBP and DERET are RI (%0d, %08h %08h)", exc_count, dmem[32], dmem[33]));
@@ -2405,7 +2770,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 55;
+    localparam int N = 59;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -2465,6 +2830,10 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(52)) u_env_no_m16       (done[52], pass[52], fail[52]);
     mips32_1_exception_env #(.TEST(53)) u_env_m16_be       (done[53], pass[53], fail[53]);
     mips32_1_exception_env #(.TEST(54)) u_env_m16_ext      (done[54], pass[54], fail[54]);
+    mips32_1_exception_env #(.TEST(55)) u_env_m16_save     (done[55], pass[55], fail[55]);
+    mips32_1_exception_env #(.TEST(56)) u_env_m16_svrs     (done[56], pass[56], fail[56]);
+    mips32_1_exception_env #(.TEST(57)) u_env_m16_sstep    (done[57], pass[57], fail[57]);
+    mips32_1_exception_env #(.TEST(58)) u_env_m16_gcc      (done[58], pass[58], fail[58]);
 
     initial begin
         wait (&done);

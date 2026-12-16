@@ -128,7 +128,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 |-------|-----------------|--------|
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
 | Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
-| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-16, Verilator 5.052 (rev 7.59) | 552 checks pass |
+| `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-16, Verilator 5.052 (rev 7.60) | 611 checks pass |
 | `mips32_1_refill_tb`, `mips32_1_branch_tb` | 2026-12-11, Verilator 5.052 (rev 7.38) | 18 and 36 checks pass |
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
@@ -149,7 +149,7 @@ slots, taken or not, and ERET; the CP0 of [§3.4](#34-coprocessor-interface); th
 (step 2 of the 4KEc map), with RDPGPR/WRPGPR (step 4) and RDHWR (step 5). SDBBP and DERET
 need `EJTAG = 1` ([§6.9](#69-ejtag-debug-mode), step 9); without it they, and the D format,
 raise Reserved Instruction. `MIPS16 = 1` adds the MIPS16e ASE's 16-bit instructions and JALX
-([§6.10](#610-mips16e), step 10, in progress). The UVM
+([§6.10](#610-mips16e), step 10). The UVM
 predictor names the exception each instruction should take and checks every exception
 entry against it (`VER-038`, §8.2).
 
@@ -1304,9 +1304,9 @@ debug mode is ignored.
 `MIPS16 = 1` builds the MIPS16e application-specific extension (step 10 of the
 [map](doc/MIPS32_1_4KEC_R3000A_MAP.md); MIPS32 Architecture Volume IV-a): 16-bit encodings of
 the common integer instructions, for smaller code. Config1.CA = 1. The R3000A
-mode ignores the parameter. Sub-steps 10a and 10b run every 16-bit instruction, JAL/JALX,
-EXTEND and the PC-relative ADDIUPC and LWPC; SAVE/RESTORE (10c) still raises Reserved
-Instruction.
+mode ignores the parameter. Every MIPS16e instruction runs: the 16-bit set, JAL/JALX,
+EXTEND, the PC-relative ADDIUPC and LWPC, and SAVE/RESTORE. GCC's `-mips16` code runs
+unchanged ([`hvl/mips16_gcc`](hvl/mips16_gcc/README.md)).
 
 **The ISA mode.** Bit 0 of an address the core jumps to is the ISA mode: 1 runs MIPS16e at
 that address with bit 0 cleared, 0 runs MIPS32. JR, JALR and ERET (through EPC, ErrorEPC or
@@ -1365,19 +1365,46 @@ the PC beside them; in RD it replaces operand A, so the ALU and the address adde
 16-bit one in the delay slot of JR, JALR, JAL or JALX, the jump's. LWPC is an ordinary data
 load, so the constant it reads must be visible on the data master.
 
+**SAVE and RESTORE.** These build and tear down a stack frame, and are the only MIPS16e
+instructions that do more than one MIPS32 instruction's work. The expander turns one into
+a sequence of micro-ops, holding `instruction_memory` (as a stall would) while it sends
+them, one each time ID takes one:
+
+```text
+  save $4-$5, $31, $16-$18, 32, $7        (EXTEND 0xF109, 0x64F4)
+    sw $4, 0(sp)    sw $5, 4(sp)            arguments, upward from sp
+    sw $31, -4(sp)  sw $18, -8(sp)          then downward: $31, $30/$23..$18 (xsregs),
+    sw $17, -12(sp) sw $16, -16(sp)         $17, $16,
+    sw $7, -20(sp)                          and the static registers $7..$4
+    addiu sp, sp, -32                       sp changes last
+  restore $31, $16-$18, 32, $7             the same loads from sp + 32 down; addiu sp, sp, 32
+```
+
+Every micro-op carries the instruction's address, so an exception on any of them (a TLB
+miss, a Watch, an interrupt) gives EPC = the SAVE/RESTORE, which runs again from the
+start: sp has not moved, so the addresses are the same. Single step treats the sequence as
+one instruction. A redirect behind a compact branch stops a SAVE/RESTORE on the wrong path,
+and in a jump delay slot SAVE/RESTORE is a Reserved Instruction.
+
 **Exceptions.** EPC is the instruction's own address with bit 0 set; for an instruction in
 the delay slot of JAL/JALX (4 bytes) or JR/JALR (2 bytes) it is the jump's address, with
 Cause.BD, as in MIPS32. The handler runs MIPS32 from the vector, and ERET returns to
 MIPS16e. BREAK and SDBBP carry a 6-bit code.
 
 `make verilator_exception_check` T49 (M16_ALU), T50 (M16_BRANCH), T51 (M16_EXC), T52
-(NO_M16), T53 (M16_BE) and T54 (M16_EXT) check this. T49 runs every 16-bit ALU, shift, compare, extend,
+(NO_M16), T53 (M16_BE), T54 (M16_EXT), T55 (M16_SAVE), T56 (M16_SVRS), T57 (M16_SSTEP)
+and T58 (M16_GCC) check this. T49 runs every 16-bit ALU, shift, compare, extend,
 multiply/divide, load/store and move instruction; T50 the branches and jumps, both ways
 between the modes; T51 BREAK, RI, AdEL and delay-slot EPCs in MIPS16e and ERET back;
 T53 repeats T50 big-endian; T54 every extendable instruction with an immediate only EXTEND
 holds, extended branches over 2 KB, ADDIUPC/LWPC (16-bit and extended, and ADDIUPC in a
 JR and a JAL delay slot), and RI and AdEL on extended instructions. In T54 the bench's
-data master reads the ROM, for LWPC. Without `MIPS16` JALX is a Reserved Instruction and Config1.CA
+data master reads the ROM, for LWPC. T55 interrupts a SAVE with a Watch part way through
+and checks it runs again and moves sp once; T56 the largest register lists, the 16-bit
+form, static registers, SAVEs on a wrong path (no store) and SAVE in a delay slot (RI); T57
+single-steps through SAVE and RESTORE with `EJTAG`; T58 runs a C program GCC 15.3.0
+compiled with `-mips16 -O2` (recursion, a switch, a constant table in the ROM, calls to
+MIPS32 code and back), compared with the same C built for the host. Without `MIPS16` JALX is a Reserved Instruction and Config1.CA
 reads 0 (T52). The programs are assembled with `mips-linux-gnu-as -mips32r2` (the
 `.set mips16` directive) and linked at `0xBFC0_0000`.
 
@@ -1698,7 +1725,7 @@ Every implemented class is driven by a sequence or a directed bench (TLBR and TL
 - Release 2 since then: RDPGPR/WRPGPR (step 4, with shadow sets) and RDHWR with HWREna
   (step 5).
 - MIPS16e (step 10, `MIPS16`; [§6.10](#610-mips16e)): every 16-bit instruction, JAL/JALX and
-  MIPS32 JALX, EXTEND, ADDIUPC and LWPC so far; SAVE/RESTORE is still Reserved Instruction.
+  MIPS32 JALX, EXTEND, ADDIUPC, LWPC and SAVE/RESTORE: every MIPS16e instruction.
 - Not implemented, so Reserved Instruction: SDBBP/DERET without `EJTAG` ([§6.9](#69-ejtag-debug-mode)), JALX without `MIPS16`, MOVCI, LDC1/SDC1, MFHC2/MTHC2, LDC2/SDC2, and the D
   format (FPE, Unimplemented Operation).
 - The 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md))
@@ -1730,7 +1757,7 @@ against a predictor.
 | `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (commit order + GPR writeback compare) |
 | `hvl/test/` | **Complete** | UVM tests (`mips32_1_test`, `mips32_1_test_opcode_sweep`) |
 | `hvl/mips32_1_assert_tb.sv` | **Complete** | Directed exception classes with assertions (`questa_assert_smoke`, `vcs_assert_smoke`, `verilator_assert_smoke`) |
-| `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide, FPU, big-endian, EJTAG and MIPS16e tests, 552 checks (`verilator_exception_check`) |
+| `hvl/mips32_1_exception_tb.sv` | **Complete** | Directed exception, interrupt, divide, FPU, big-endian, EJTAG and MIPS16e tests (and a GCC `-mips16` program), 611 checks (`verilator_exception_check`) |
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
@@ -2061,6 +2088,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.60 | 2026-12-16 | _pending_ | **MIPS16e complete: SAVE/RESTORE and a GCC `-mips16` program (sub-steps 10c and 10d, step 10 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** With `MIPS16`, SAVE and RESTORE (16-bit and extended: arguments, $31, xsregs $18-$23/$30, $17, $16, static registers, frames to 2040 bytes) become a sequence of SW/LW micro-ops on sp and a last ADDIU sp: the expander sends micro-op 0 as the instruction arrives and holds `instruction_memory` (a new `im_stall`, which also holds the fetch tags) while it sends the rest, one each time ID takes one. Every micro-op carries the instruction's address, so an exception part way through gives EPC = the SAVE/RESTORE, which runs again from the start (sp moves last); micro-ops after the first are marked so single step (with `EJTAG`) does not stop inside; a redirect stops a wrong-path sequence; in a jump delay slot SAVE/RESTORE is Reserved Instruction; `aregs` 1111 is RI. Every MIPS16e instruction now runs. New `hvl/mips16_gcc` (`prog.c`, `start.S`, `mk_t58.py`, README): a C program compiled by GCC 15.3.0 with `-mips16 -O2`. §6.10 gains SAVE/RESTORE. `mips32_1_exception_tb`: new T55 (M16_SAVE: a Watch inside SAVE, which runs again and moves sp once), T56 (M16_SVRS: the largest register lists, the 16-bit form with a 128-byte frame, static registers, wrong-path SAVEs, SAVE in a delay slot), T57 (M16_SSTEP, with `EJTAG`) and T58 (M16_GCC: the C program, checked against the same C built for the host); the bench gains a 512-word stack RAM at physical 0x1000; 611 checks pass (was 552). Thirteen mutants each fail it: no redirect stop (18 checks), no fetch release on a redirect (5), single step inside the sequence (5), SAVE in a delay slot not RI (2), RESTORE's offsets (30), the xsregs order (4), the static order (3), the argument offsets (2), the `aregs` table (2), frame field 0 not 128 (1), the micro-ops' EPC (4), fetch tags not held (18), $16/$17 order (2). `verilator_core_lint`: 6 baseline warnings with `MIPS16` 0 and 1, with `BIG_ENDIAN` and `EJTAG`, and in the R3000A mode; the regression of 34 jobs passes. | `FEAT-051` (step 10 done) |
 | 7.59 | 2026-12-16 | `0c610a22` | **MIPS16e, sub-step 10b: EXTEND and the PC-relative instructions (step 10 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** With `MIPS16`, EXTEND and the instruction after it travel the two-halfword path of JAL/JALX; the expander builds the 16-bit immediate (15 bits for RRI-A ADDIU, a 5-bit shift amount for the shifts), unscaled, and an extended branch counts from the instruction after the pair; extended LI and CMPI zero-extend. ADDIUPC and LWPC (16-bit and extended) expand to ADDIU/LW on `$0` with the PC (low bits clear) carried beside them, which replaces operand A in RD; a 16-bit one in a JR/JALR/JAL/JALX delay slot uses the jump's address (the expander remembers whether the last instruction had a delay slot). EXTEND before RRR, RR, JAL, MOV32R/MOVR32 or EXTEND is Reserved Instruction; EPC of an extended instruction is the EXTEND. SAVE/RESTORE (10c) is still RI. §6.10 gains EXTEND and PC-relative parts; §7.4. `mips32_1_exception_tb`: new T54 (M16_EXT), and the bench's data master reads the ROM (for LWPC); 552 checks pass (was 521). Eight mutants each fail it: no operand-A override (30 checks), the delay-slot base (2), JAL not marking a delay slot (1), the immediate's field order (22), the RRI-A sign (1), the extended shift amount (1), the extended branch's base (11), extended LI as RI (30). `verilator_core_lint`: 6 baseline warnings with `MIPS16` 0 and 1, with `BIG_ENDIAN` and `EJTAG`, and in the R3000A mode; the regression of 34 jobs passes. | `FEAT-051` (step 10, in progress) |
 | 7.58 | 2026-12-16 | `c8b170d1` | **MIPS16e, sub-step 10a (step 10 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `MIPS16` (default 0, so every existing build is unchanged; ignored in the R3000A mode). With it: an ISA mode bit, loaded from bit 0 of every jump target and of the exception vector or EPC; `program_counter` input `half_step` (PC + 2 in MIPS16e mode); fetch tags that carry each word's address and mode; and an expander ahead of the decoder that picks the halfword (the other half with `BIG_ENDIAN`) and turns every 16-bit MIPS16e instruction, and the 32-bit JAL/JALX, into the MIPS32 instruction that does the same. Beside it travel the branch or jump target (bit 0 = the mode after), the link (PC+4, or PC+2 for JALRC, with bit 0 set), "compact" (B, BEQZ, BNEZ, BTEQZ, BTNEZ, JRC, JALRC: the redirect annuls the next instruction and a not-taken one marks no delay slot) and Reserved Instruction. A 32-bit instruction's first half is held and joined only to the halfword after it. MIPS32 JALX runs as JAL into MIPS16e. EPC is the instruction's address with bit 0 set, or the JAL/JR's for a delay slot. `coprocessor_0` parameter `MIPS16`: Config1.CA. Not yet: EXTEND, ADDIUPC, LWPC, SAVE/RESTORE (Reserved Instruction until 10b and 10c). New [§6.10](#610-mips16e); Config1, parameters, `program_counter`, JALX and §7.4 rows. `mips32_1_exception_tb`: new T49 (M16_ALU: every 16-bit ALU, shift, compare, extend, multiply/divide, load/store and move instruction), T50 (M16_BRANCH: the branches and jumps both ways between the modes, and JALs on the wrong path behind compact branches), T51 (M16_EXC: BREAK, RI, AdEL, delay-slot EPCs and ERET to MIPS16e; a MIPS32 fetch with PC[1] set), T52 (NO_M16) and T53 (M16_BE: T50 big-endian); 521 checks pass (was 444). Fifteen mutants each fail it: no compact annul (22 checks), no compact annul from the wait state (2), EPC bit 0 (11), the 16-bit delay-slot EPC (1), a not-taken compact branch marking a delay slot (6), the big-endian halfword (10), the expander's link (12), the ISA mode from ERET (10), the expander's target (55), its RI (8), MIPS32 JALX (35), the EX PC (11), Config1.CA (1), and the held half's address check and flush together (16; each alone is covered by the other). `verilator_core_lint` shows its 6 baseline warnings with `MIPS16` 0 and 1, with `BIG_ENDIAN` and `EJTAG`, and in the R3000A mode; the regression of 34 jobs passes (core, CP0, `mips32_1x1`/`x2`/`x4` and the PS1 traces). | `FEAT-051` (step 10, in progress) |
 | 7.57 | 2026-12-16 | `5e5e3af9` | **EJTAG debug mode, the processor side (step 9 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `EJTAG` (default 0, so every existing build is unchanged; ignored in the R3000A mode) and input `dint` (tied to 0 by every instantiation). With it: SDBBP (SPECIAL2 funct 111111) takes a debug exception, DERET (COP0 funct 011111) returns from debug mode (Reserved Instruction outside it), Debug.SSt single-steps (a branch steps with its delay slot; a stepped exception or ERET stops at the first instruction where it went; the step is decided as the instruction enters EX, so a stopped load or store makes no bus access), and a `dint` edge outside debug mode takes a debug interrupt where an interrupt would be taken (it also ends WAIT). `coprocessor_0`: Debug {23,0} (NoDCR = 1, Ver = 2, CountDM and SSt writable), DEPC {24,0}, DESAVE {31,0}, Config1.EP = `EJTAG`; a debug exception loads DEPC/DBD/the cause bit and sets DM and nothing else; any exception in debug mode only loads Debug.DExcCode; both vector to 0xBFC0_0480; in debug mode no interrupt, Watch or `dint` edge is taken, an NMI waits, the core is in kernel mode and Count runs only with CountDM. New [§6.9](#69-ejtag-debug-mode); CP0 table, parameters, ports and §7 rows. `mips32_1_exception_tb`: new T45 (EJTAG), T46 (SSTEP), T47 (DINT), T48 (NO_EJTAG); 444 checks pass (was 408). Mutants each fail the bench: a DSS in a delay slot (8 checks), no bus gate for DSS (1), a `dint` edge taken in debug mode (2), debug mode exceptions on the general path (3), Count running without CountDM (1), a debug entry writing EPC (4), DERET outside debug mode not RI (2), no step stop after an exception (6). `verilator_core_lint` shows its 6 baseline warnings with `EJTAG` 0 and 1 and in the R3000A mode; the regression of 34 jobs passes (core, CP0, `mips32_1x1`/`x2`/`x4` and the PS1 traces). |
