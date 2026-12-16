@@ -18,8 +18,8 @@ disc image on an SD card, through the PS1's CD-ROM drive.
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 33,959 LUTs (64%), 22,801 flip-flops, 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 141 DSPs |
-| Timing | PS1 clock: setup slack 1.291 ns, hold 0.018 ns at 33.854 MHz (Fmax 35.4 MHz). VGA, codec and USB (48 MHz) clocks: 23.5 ns, 35.8 ns and 10.9 ns of setup slack |
+| Resources | 33,900 LUTs (64%), 22,967 flip-flops, 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 141 DSPs |
+| Timing | PS1 clock: setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
 
 ## Build and run
 
@@ -200,4 +200,5 @@ What a failure of the cube demo points to:
 | 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; verified on the board |
 | 1.5 | 2026-12-08 | The CPU is `mips32_1` in its R3000A mode (`FEAT-051`) in place of the vendored aoR3000; `ps1_cpu`'s instruction cache now has the PS1's 4 KB shape. Rebuilt and timed (figures above, 5 fewer block RAM tiles); `make sim` passes with the cube's picture and the tune; not yet run on the board |
 | 1.6 | 2026-12-09 | USB controllers (`zedboard_usb_pad`) are digital pads in the two controller ports: `ps1_io` gains its SIO0 registers, and `ps1_digital_pad` is the pad's end. The demo reads them, shows every button and lets the D-pad turn the cube; the bench can plug pads in (`+PAD1=`, `+PAD2=`). Built and timed (figures above), `make sim` passes; one controller verified on the board |
+| 1.8 | 2026-12-16 | Rebuilt and timed with every `mips32_1` change since 1.7 (`FEAT-051`: the R3000A mode's COP0 debug registers and DCIC trace break, 2026-12-12 and 12-13, and the 4KEc steps 4-5, which the mode leaves out): timing met (figures above; the PS1 clock's slack fell from 1.291 ns to 0.337 ns, on a GPU path, not the CPU's). `make sim` passes; not yet run on the board |
 | 1.7 | 2026-12-11 | The CD-ROM drive, its disc an SD card in a PmodSD in JA; SW1 shows the card on the LEDs. New CD demo and its disc (`make disc`, `cd_sim`, `cd_program`). Built and timed (figures above); `make sim` and `make cd_sim` pass; not yet run on the board |
