@@ -29,15 +29,15 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified (ZedBoard, with sound, SD-card cartridges) | ZedBoard: runs | None | [hardware](snes/doc/SNES_HARDWARE.md), [gates](snes/doc/SNES_GATES.md) |
 | [PS1](ps1/README.md) | `mips32_1` (R3000A mode) | Hardware Verified (ZedBoard, a demo as the BIOS: picture, sound, a controller); the CD-ROM drive Simulation Verified, not yet run on the board | ZedBoard: whole PS1 with memories in the PS DDR; GPU-only demo | `FEAT-040`, `FEAT-051`, `HW-020` | [hardware](ps1/doc/PS1_HARDWARE.md), [gates](ps1/doc/PS1_GATES.md) |
 | [Saturn](ss/README.md) | `hit_sh2` ×2, `mot_68000` | Gate 1: the SH-2 core runs the whole instruction set with the manual's cycle counts; Gate 0: structure, address decode and C-bus arbiter checked; the other blocks are port lists | ZedBoard planned (fit to be checked) | `FEAT-082` | [hardware](ss/doc/SS_HARDWARE.md), [gates](ss/doc/SS_GATES.md) |
-| [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | Simulation Verified through Gate 8; 16 of 18 ngdevkit examples match MAME | QMTECH planned (Gate 10) | `FEAT-038` | [hardware](ng/doc/NG_HARDWARE.md), [gates](ng/doc/NG_GATES.md) |
+| [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | Hardware Verified (ZedBoard: `Samurai Shodown IV` from the SD card); 16 of 18 ngdevkit examples match MAME | ZedBoard: runs | `FEAT-038` (Gate 9) | [hardware](ng/doc/NG_HARDWARE.md), [gates](ng/doc/NG_GATES.md) |
 | [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Hardware Verified | ZedBoard | None | [hardware](md/doc/MD_HARDWARE.md), [gates](md/doc/MD_GATES.md) |
 
 ## Board Targets
 
 | Board | Device | Consoles |
 | --- | --- | --- |
-| ZedBoard | XC7Z020 | SNES, TG16, NES, PS1, SMS and Mega Drive run |
-| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES built and timed; NES (with the I/O board), SMS and Neo Geo planned |
+| ZedBoard | XC7Z020 | SNES, TG16, NES, PS1, SMS, Mega Drive and Neo Geo run |
+| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES built and timed; console images not required (the ZedBoard is the sign-off board) |
 | RZRD EP4CE6 | EP4CE6E22C8 | None: too small for the consoles |
 | Basys 2 | XC3S100E | None: no console image fits |
 | ML505 | XC5VLX50T | None: a testbed for CPUs and system-level features |

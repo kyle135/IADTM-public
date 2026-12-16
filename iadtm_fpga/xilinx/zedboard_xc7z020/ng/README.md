@@ -13,14 +13,14 @@ controllers.
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-14): `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. Not yet built with Vivado or run on the board (`FEAT-038`) |
+| Status | **Hardware Verified** (2026-12-16): `Samurai Shodown IV` (P 5 MB, C 32 MB, V 10 MB) with the US AES system ROM (`neo-epo.bin`) loads from the SD card (about a minute for 56 MB) and plays with its picture, sound, a USB controller and the SW5 volume. Simulation: `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; vasm and SDCC (sdasz80) for the demo |
 | Top level | [`hdl/ng_zedboard_top.sv`](hdl/ng_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/ng_zed_core.sv`](hdl/ng_zed_core.sv), with [`hdl/ng_zed_mem.sv`](hdl/ng_zed_mem.sv), [`hdl/ng_zed_cache.sv`](hdl/ng_zed_cache.sv), [`hdl/ng_vga_doubler.sv`](hdl/ng_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ng_zedboard.xdc`](syn/ng_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 10.875 = 1,087.5 MHz: / 45 = 24.1667 MHz, the master clock and the codec's MCLK (AES 24.167829 MHz, 48 ppm slow); / 11.25 = 96.667 MHz, exactly four times it, for the caches, the AXI port and the VGA output |
-| Resources | Not yet measured. Block RAM estimate: the system ROM 32 tiles, the caches about 26 (C 16, P 4, S 2, M, ADPCM-A and -B 1 each, tags), the console's own memories and the line buffer the rest |
-| Timing | Not yet known |
+| Resources | 21,963 LUTs (41%), 11,839 registers (11%), 116 of 140 block RAM tiles (83%) (2026-12-16) |
+| Timing | Setup slack 0.293 ns, hold 0.020 ns (2026-12-16) |
 
 ## Build and run
 
@@ -28,6 +28,7 @@ controllers.
 make bit                       # Synthesis, place and route, bitstream (only if timing is met)
 make program                   # ps7_init, the demo into the DDR, the bitstream: xsdb over J17 ("PROG")
 make program NG_CART="--bios <bios> --p <p1> [<p2>] --s <s1> --m <m1> --c <c1> <c2> [...] --v <v1> [...]"
+make program NG_CART="--bios <bios> --neo <game>.neo"    # or a NeoSD .neo file (bare or zipped)
 make sim [SIM_FRAMES=7]        # Verilator: ng_zed_core with a modelled DDR; build/sim/frame.ppm is the last frame
 make sim_check                 # sim, from an SD card image, BTNC reloading it, BTNR held, a slower DDR, no descriptor
 make sd_image [NG_CART="..."]  # build/sd/ng_sd.img, the card for the PmodSD in JA

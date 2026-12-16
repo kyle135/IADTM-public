@@ -6,6 +6,7 @@
 ## Clock: 100 MHz GCLK. The MMCM's 96.67 MHz DDR-side clock and 24.17 MHz master clock are
 ## derived by Vivado; they come from one MMCM (exactly 4:1, in phase), so every crossing
 ## between them (ng_zed_mem's ports, the line doubler) is timed as related clocks.
+set_property -dict { PACKAGE_PIN Y9   IOSTANDARD LVCMOS33 } [get_ports { i_clk_100 }]
 create_clock -period 10.000 -name gclk [get_ports { i_clk_100 }]
 
 ## The PS's FCLK_RESET0_N clears the DDR side's reset shift register (a synchronous clear)

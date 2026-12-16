@@ -2,11 +2,16 @@
 """Neo Geo files for the ZedBoard's PS DDR (ng_zed_mem), and the demo's graphics.
 
     ng_cart_image.py image OUTDIR --bios F --p F [F] --s F --m F --c F F [F F ...] [--v F ...] [--be]
+    ng_cart_image.py image OUTDIR --bios F --neo GAME.neo|GAME.zip
     ng_cart_image.py demo-gfx OUTDIR
 
 image: the ROM files of a cartridge as dumped (MAME's names: p1, p2, s1, m1, c1/c2 pairs,
 v1, v2...) and a system ROM (an AES BIOS, or the demo). P ROMs and the BIOS are
-byte-swapped dumps unless --be (the demo's, assembled big-endian). Writes into OUTDIR:
+byte-swapped dumps unless --be (the demo's, assembled big-endian). --neo takes the
+cartridge from one NeoSD .neo file instead (bare, or the only file in a .zip): a 4 KB
+header ("NEO" 1, then the little-endian sizes of P, S, M, V1, V2 and C), then those ROMs
+in that order, P byte-swapped as MAME's dumps and C with its pairs already interleaved.
+A .neo holds no BIOS. Writes into OUTDIR:
 
     c.bin     C ROM, one 8-byte row per sprite tile row as ng_sprite takes it  @ +0x0000_0000
     p.bin     P ROM, big-endian words, P1 then P2                             @ +0x0400_0000
@@ -69,6 +74,30 @@ def interleave(c_files):
     return bytes(img)
 
 
+def read_neo(path):
+    """A .neo file's ROMs: (P, S, M, V, interleaved C), P still byte-swapped."""
+    if path.lower().endswith(".zip"):
+        import zipfile
+        z = zipfile.ZipFile(path)
+        names = [n for n in z.namelist() if n.lower().endswith(".neo")]
+        if len(names) != 1:
+            sys.exit(f"{path}: expected one .neo file, found {len(names)}")
+        data = z.read(names[0])
+    else:
+        data = read(path)
+    if data[:4] != b"NEO\x01":
+        sys.exit(f"{path}: not a .neo file (no NEO 1 header)")
+    sizes = struct.unpack("<6I", data[4:28])
+    if 4096 + sum(sizes) > len(data):
+        sys.exit(f"{path}: shorter than its header's sizes")
+    parts, o = [], 4096
+    for n in sizes:
+        parts.append(data[o:o + n])
+        o += n
+    p, s, m, v1, v2, c = parts
+    return p, s, m, v1 + v2, c
+
+
 def c_rows(img):
     """ng_sprite's row: bytes 0-3 are image bytes base + $40.., bytes 4-7 base + 0.."""
     img = pad(img, 128)
@@ -97,21 +126,31 @@ def image(argv):
     ap = argparse.ArgumentParser(prog="ng_cart_image.py image")
     ap.add_argument("outdir")
     ap.add_argument("--bios", required=True)
-    ap.add_argument("--p", nargs="+", required=True)
-    ap.add_argument("--s", required=True)
-    ap.add_argument("--m", required=True)
-    ap.add_argument("--c", nargs="+", required=True)
+    ap.add_argument("--neo", help="the cartridge as one NeoSD .neo file (or a .zip holding one)")
+    ap.add_argument("--p", nargs="+")
+    ap.add_argument("--s")
+    ap.add_argument("--m")
+    ap.add_argument("--c", nargs="+")
     ap.add_argument("--v", nargs="*", default=[])
     ap.add_argument("--be", action="store_true", help="P ROMs and BIOS are already big-endian")
     a = ap.parse_args(argv)
     fix = (lambda d: d) if a.be else swab
-    rom = {
-        "p": pad(b"".join(fix(read(f)) for f in a.p)),
-        "c": c_rows(interleave(a.c)),
-        "v": pad(b"".join(read(f) for f in a.v) or bytes(256)),
-        "s": s_rows(read(a.s)),
-        "m": pad(read(a.m)),
-    }
+    if a.neo:
+        if a.p or a.s or a.m or a.c or a.v:
+            ap.error("--neo replaces --p, --s, --m, --c and --v")
+        p, s, m, v, c = read_neo(a.neo)
+        rom = {"p": pad(fix(p)), "c": c_rows(c), "v": pad(v or bytes(256)),
+               "s": s_rows(s), "m": pad(m)}
+    else:
+        if not (a.p and a.s and a.m and a.c):
+            ap.error("give --neo, or --p, --s, --m and --c")
+        rom = {
+            "p": pad(b"".join(fix(read(f)) for f in a.p)),
+            "c": c_rows(interleave(a.c)),
+            "v": pad(b"".join(read(f) for f in a.v) or bytes(256)),
+            "s": s_rows(read(a.s)),
+            "m": pad(read(a.m)),
+        }
     for k, v in rom.items():
         if len(v) > LIMITS[k]:
             sys.exit(f"{k.upper()} ROM: {len(v)} bytes; the most is {LIMITS[k]}")

@@ -15,6 +15,7 @@
 # NG_CART is the cartridge, as ROM files with MAME's names in one directory and a BIOS:
 #   make program NG_CART="--bios <aes bios> --p <p1> [<p2>] --s <s1> --m <m1> \
 #                         --c <c1> <c2> [<c3> <c4> ...] --v <v1> [<v2> ...]"
+#   make program NG_CART="--bios <aes bios> --neo <game.neo or a .zip holding one>"
 # (sw/ng_cart_image.py image). Without it the cartridge is the demo: sw/ng_zed_demo.s run
 # as the system ROM (vasm), sw/ng_zed_demo_z80.s as the M ROM (sdasz80), and tiles from
 # sw/ng_cart_image.py demo-gfx. ROMs are not stored here, and nothing in build/ is committed.

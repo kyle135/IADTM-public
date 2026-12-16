@@ -23,7 +23,7 @@ Verilator, `bios_boot_check` and `examples_check` pass and `mame_check` passes o
 | [7](#gate-7-cartridge-and-bios-boot) | Cartridge ports and BIOS boot | M | Done |
 | [8](#gate-8-sound) | YM2610 sound | L | Done |
 | [9](#gate-9-compatibility) | Compatibility against MAME | M | In progress: 16 of 18 examples match |
-| [10](#gate-10-board) | Fit and board bring-up | L | Not started |
+| [10](#gate-10-board) | Fit and board bring-up | L | Done |
 
 ---
 
@@ -186,8 +186,12 @@ every commercial title tested is recorded with its known failures.
 **Scope.** `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (the ZedBoard is the project's sign-off
 board for functionality): the ROMs in the PS DDR, written there by xsdb with `make program`,
 served to the ROM ports within their latency budgets through caches and an arbiter, a VGA
-scan doubler for the 15.6 kHz video, and audio output. A QMTECH EP4CGX150 build with SDRAM
-may follow.
+scan doubler for the 15.6 kHz video, and audio output.
 
 **Closes when** the design fits and meets timing at the required clocks, and a ROM runs on
 the board.
+
+**Closed** 2026-12-16. 21,963 LUTs and 116 of 140 block RAM tiles; setup slack 0.293 ns.
+`Samurai Shodown IV` with the US AES system ROM loads from the SD card and plays with its
+picture, sound, a USB controller and the SW5 volume. The first build failed DRC: the XDC
+never gave `i_clk_100` its pin (Y9).
