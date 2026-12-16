@@ -59,6 +59,7 @@ module ss
     output logic          o_cmem_we,            // Write
     output logic [3:0]    o_cmem_be,            // Byte enables
     output logic [31:0]   o_cmem_wdat,          // Write data
+    output logic          o_cmem_burst,         // Part of a line fill (see ss_ddr)
     input  wire           i_cmem_ready,         // Cycle done
     input  wire  [31:0]   i_cmem_rdat,          // Read data
     //------------------------------------------//---------------------------------------
@@ -292,6 +293,8 @@ module ss
     assign o_cmem_we   = w_c_we;
     assign o_cmem_be   = w_c_be;
     assign o_cmem_wdat = w_c_wdat;
+    wire [2:0] w_burst3 = {w_m_burst, 1'b0};    // by master: the DMA has no line fills
+    assign o_cmem_burst = w_c_req && sel_cmem && w_burst3[o_bus_owner];
 
     // MINIT/SINIT: a write pulls the other side's FTI low until the next i_ce_sys
     // clock has sampled it (the write's ready comes at once, so it lasts one clock).

@@ -15,6 +15,11 @@
 //      clocks (+CE_GAP), and +CACHE=1 makes the program turn both caches on. +TRACE=1
 //      prints every memory cycle.
 //
+//      +DDR=1 (Gate 3 step 4): the C-bus memories are instead ss_ddr and
+//      ss_axi_ddr_model, the PS DDR as the ZedBoard reaches it through HP0, with the
+//      model's latency (+DDR_RLAT, +DDR_RGAP, +DDR_WLAT, +DDR_JITTER). The ROM is loaded
+//      into the model and the shared words read from it.
+//
 //      Named checks:
 //        dual_result     the master's status is 1 (both rounds passed), the slave's 0,
 //                        and the slave finished two rounds
@@ -22,8 +27,10 @@
 //                        and the SMPC let it out exactly twice
 //        dual_init       36 MINIT and 36 SINIT writes (32 + 4 exchanges)
 //        dual_hold       a memory cycle doesn't change while it waits for ready
+//        dual_ddr        (+DDR=1) the bridge saw no AXI error, the model no protocol
+//                        error or address out of range
 //      Failures accumulate; a nonzero count ends with $fatal.
-//  Date:        2026-12-14
+//  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -38,7 +45,8 @@ module ss_dual_tb;
     logic clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
 
-    int unsigned ce_gap = 0, lat = 0, cache = 0, timeout = 4000000, trace = 0;
+    int unsigned ce_gap = 0, lat = 0, cache = 0, timeout = 4000000, trace = 0, ddr = 0;
+    initial void'($value$plusargs("DDR=%d", ddr));
     string rom_file = "dual.hex";
 
     // i_ce_sys: one clock in 2 to 2 + ce_gap. The other enables as in ss_tb.
@@ -71,13 +79,18 @@ module ss_dual_tb;
     logic [7:0]  r, g, b;
     logic        cmem_ready = 1'b0;
     logic [31:0] cmem_rdat = '0;
+    logic        cmem_burst, d_ready, d_err;
+    logic [31:0] d_rdat;
+    wire         cmem_ready_in = ddr ? d_ready : cmem_ready;
+    wire  [31:0] cmem_rdat_in  = ddr ? d_rdat  : cmem_rdat;
 
     ss dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
         .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
         .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
         .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat),
-        .i_cmem_ready(cmem_ready), .i_cmem_rdat(cmem_rdat),
+        .o_cmem_burst(cmem_burst),
+        .i_cmem_ready(cmem_ready_in), .i_cmem_rdat(cmem_rdat_in),
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
@@ -119,7 +132,7 @@ module ss_dual_tb;
         forever begin
             @(negedge clk);
             cmem_ready = 1'b0;
-            if (cmem_req) begin
+            if (cmem_req && !ddr) begin
                 rg = cmem_rgn; of = cmem_ofs; w = cmem_we; be = cmem_be; d = cmem_wdat;
                 repeat ($urandom_range(0, lat)) begin
                     @(negedge clk);
@@ -143,6 +156,71 @@ module ss_dual_tb;
             end
         end
     end
+
+    // +DDR=1: the bridge and the DDR model (WRAM-H at H'0220_0000).
+    localparam logic [31:0] DDR_BASE = 32'h0200_0000, WH = 32'h20_0000;
+    logic [31:0] araddr, awaddr;
+    logic [5:0]  arid, rid, awid, wid, bid;
+    logic [3:0]  arlen, awlen;
+    logic [1:0]  arsize, arburst, rresp, awsize, awburst, bresp;
+    logic        arvalid, arready, rlast, rvalid, rready, awvalid, awready;
+    logic [63:0] rdata, wdata;
+    logic [7:0]  wstrb;
+    logic        wlast, wvalid, wready, bvalid, bready;
+
+    ss_ddr #(.BIOS_BASE(DDR_BASE), .WRAML_BASE(DDR_BASE + 32'h10_0000),
+             .WRAMH_BASE(DDR_BASE + WH), .BACKUP_BASE(DDR_BASE + 32'h30_0000)) u_ddr (
+        .i_clk(clk), .i_rst_n(rst_n), .o_err(d_err),
+        .i_req(cmem_req && ddr != 0), .i_rgn(cmem_rgn), .i_ofs(cmem_ofs), .i_we(cmem_we),
+        .i_be(cmem_be), .i_wdat(cmem_wdat), .i_burst(cmem_burst), .o_ready(d_ready),
+        .o_rdat(d_rdat),
+        .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
+        .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready), .i_rdata(rdata),
+        .i_rid(rid), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid),
+        .o_rready(rready), .o_awaddr(awaddr), .o_awid(awid), .o_awlen(awlen),
+        .o_awsize(awsize), .o_awburst(awburst), .o_awvalid(awvalid),
+        .i_awready(awready), .o_wdata(wdata), .o_wid(wid), .o_wstrb(wstrb),
+        .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
+        .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
+
+    ss_axi_ddr_model #(.BASE(DDR_BASE), .BYTES(4 << 20)) u_mem (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
+        .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),
+        .o_rdata(rdata), .o_rid(rid), .o_rresp(rresp), .o_rlast(rlast),
+        .o_rvalid(rvalid), .i_rready(rready),
+        .i_awaddr(awaddr), .i_awid(awid), .i_awlen(awlen), .i_awsize(awsize),
+        .i_awburst(awburst), .i_awvalid(awvalid), .o_awready(awready),
+        .i_wdata(wdata), .i_wid(wid), .i_wstrb(wstrb), .i_wlast(wlast),
+        .i_wvalid(wvalid), .o_wready(wready),
+        .o_bid(bid), .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready));
+
+    // The cycle on ss's side holds until ready (dual_hold), and the cycles count.
+    logic [4:0]  h_rg; logic [19:0] h_of; logic h_w; logic [3:0] h_be; logic [31:0] h_d;
+    logic        h_on = 1'b0;
+    always @(posedge clk) if (ddr != 0 && rst_n) begin
+        if (h_on && (!cmem_req || cmem_rgn != h_rg || cmem_ofs != h_of || cmem_we != h_w ||
+                     cmem_be != h_be || (h_w && cmem_wdat != h_d))) fail("dual_hold");
+        h_on <= cmem_req && !d_ready;
+        h_rg <= cmem_rgn; h_of <= cmem_ofs; h_w <= cmem_we; h_be <= cmem_be; h_d <= cmem_wdat;
+        if (d_ready) cycles++;
+        if (trace && d_ready)
+            $display("mem %0t owner %0d rgn %0d ofs %05x %s be %x %08x", $time, owner,
+                     cmem_rgn, cmem_ofs, cmem_we ? "W" : "R", cmem_be,
+                     cmem_we ? cmem_wdat : d_rdat);
+    end
+
+    // A shared word: the bench's WRAM-H, or the DDR model's bytes (big-endian).
+    function automatic logic [31:0] wh_rd(input int i);
+        if (ddr == 0) return wramh[i];
+        return {u_mem.mem[WH + 32'(4 * i)], u_mem.mem[WH + 32'(4 * i + 1)],
+                u_mem.mem[WH + 32'(4 * i + 2)], u_mem.mem[WH + 32'(4 * i + 3)]};
+    endfunction
+
+    task automatic wh_wr(input int i, input logic [31:0] v);
+        wramh[i] = v;
+        for (int k = 0; k < 4; k++) u_mem.mem[WH + 32'(4 * i + k)] = v[31 - 8*k -: 8];
+    endtask
 
     // The slave and the SMPC; MINIT and SINIT writes.
     int slave_on_edges = 0, minit = 0, sinit = 0;
@@ -168,20 +246,30 @@ module ss_dual_tb;
         for (int k = 0; k < 131072; k++) bios[k] = '0;
         for (int k = 0; k < 262144; k++) begin wraml[k] = '0; wramh[k] = '0; end
         $readmemh(rom_file, bios);
-        wramh[I_CFG] = cache;
-        $display("ss_dual_tb: ROM %s, CE_GAP %0d, LAT %0d, CACHE %0d",
-                 rom_file, ce_gap, lat, cache);
+        for (int k = 0; k < 131072; k++)
+            for (int b = 0; b < 4; b++) u_mem.mem[4 * k + b] = bios[k][31 - 8*b -: 8];
+        wh_wr(I_CFG, cache);
+        $display("ss_dual_tb: ROM %s, CE_GAP %0d, LAT %0d, CACHE %0d, DDR %0d",
+                 rom_file, ce_gap, lat, cache, ddr);
+        if (ddr != 0)
+            $display("ss_dual_tb: DDR latency: first beat %0d, between beats %0d, write %0d, jitter %0d",
+                     u_mem.rlat, u_mem.rgap, u_mem.wlat, u_mem.jitter);
         repeat (8) @(posedge clk);
         rst_n = 1'b1;
-        while (wramh[I_STAT_M] == 0 && wramh[I_STAT_S] == 0 && clocks < timeout) begin
+        while (wh_rd(I_STAT_M) == 0 && wh_rd(I_STAT_S) == 0 && clocks < timeout) begin
             @(posedge clk);
             clocks++;
         end
         repeat (200) @(posedge clk);
         $display("check dual_result: STAT_M %08x STAT_S %08x SDONE %0d after %0d clocks, %0d memory cycles",
-                 wramh[I_STAT_M], wramh[I_STAT_S], wramh[I_SDONE], clocks, cycles);
-        if (wramh[I_STAT_M] != 1 || wramh[I_STAT_S] != 0 || wramh[I_SDONE] != 2)
+                 wh_rd(I_STAT_M), wh_rd(I_STAT_S), wh_rd(I_SDONE), clocks, cycles);
+        if (wh_rd(I_STAT_M) != 1 || wh_rd(I_STAT_S) != 0 || wh_rd(I_SDONE) != 2)
             fail("dual_result");
+        if (ddr != 0) begin
+            $display("check dual_ddr: %0d AXI reads, %0d writes, %0d protocol, %0d out of range, err %0d",
+                     u_mem.n_reads, u_mem.n_writes, u_mem.n_proto, u_mem.n_bad, d_err);
+            if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || d_err) fail("dual_ddr");
+        end
         $display("check dual_slave_off: the slave let out %0d times", slave_on_edges);
         if (slave_on_edges != 2 || dut.w_slave_on) fail("dual_slave_off");
         $display("check dual_init: %0d MINIT, %0d SINIT", minit, sinit);

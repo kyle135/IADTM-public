@@ -285,6 +285,78 @@ Not covered yet:
   into the bench's DDR model, and into the risk table.
 - **Checking:** `ss_dual_tb` runs again on the DDR model with the measured latency.
 
+**In progress (2026-12-16).** Done in simulation; the measurement waits for the board.
+- **`hdl/ss_ddr.sv`** connects ss's C-bus memory port to an AXI3 master of 64 bits
+  (the ZedBoard's HP0).
+  - **The layout:** BIOS at H'0200_0000 (512 KB), WRAM-L at H'0210_0000, WRAM-H at
+    H'0220_0000 (1 MB each), backup RAM at H'0230_0000 (64 KB, odd bytes).
+  - **Byte order:** each byte keeps its Saturn address, so a dump loads into the DDR
+    as it is.
+  - BIOS writes are dropped; any other region reads 0.
+  - **One transaction at a time:**
+    - a write is one beat with strobes;
+    - a read is one beat;
+    - a cache line fill (new output `o_cmem_burst` on ss) is one 16-byte burst. Its
+      other three reads answer from a line buffer on the next clock.
+  - **Errors:** a bad response or a timeout sets `o_err` and ends the cycle with 0.
+- **`hvl/ss_axi_ddr_model.sv`:** an AXI DDR model with set latencies (RLAT, RGAP,
+  WLAT, JITTER). It checks the protocol the PS port needs. Its latencies count clocks
+  the way the probe does, so a board number goes into the model as it is.
+- **`hvl/ss_ddr_tb.sv`** (`verilator_all`): 20,000 random cycles, line fills
+  included, at fixed and at random latency, against a byte-level reference.
+  - It checks the DDR's layout byte for byte at the end, BIOS writes, the burst for
+    each fill, the AXI protocol and the timeout.
+  - **Planted bugs:** 8, each caught: the write's lane swap, the strobe order, the
+    read's half, BIOS writes, the line buffer kept over a write, the fill's word, the
+    backup mask and the timeout. The first version missed the backup mask, so the
+    bench now drives the high offset bits.
+- **`ss_dual` on the DDR** (`+DDR=1`, two more runs in `make ss_dual`): the caches
+  off and on, at `SS_DDR_RLAT`/`RGAP`/`WLAT` (placeholders 16/1/8 until the board's
+  numbers) with 0-4 clocks of jitter. Both pass with no AXI error.
+  - With the caches off, the run takes 107,534 clocks against 23,454 with memory
+    answering at once: 4.6 times as long.
+  - With the caches on, 27,555 against 15,756.
+- **The board directory** `iadtm_fpga/xilinx/zedboard_xc7z020/ss/` (its README) holds
+  the ZedBoard build:
+  - `hdl/ss_zed_core.sv`: ss, ss_ddr and the clock enables from phase accumulators
+    on the one 57.23 MHz clock (D7). `i_ce_sys` comes every other clock in the 352
+    mode and at 26.8465 MHz otherwise, never on two clocks in a row; the dot clock is
+    every fourth; the SCSP, 68000 and SMPC enables run at 22.5792, 11.2896 and 4 MHz.
+  - `hdl/ss_zedboard_top.sv`: the MMCM, the PS7 and the core. Its LEDs show a DDR
+    error, the reset released, the master past the reset vector, the slave running
+    and the 352 mode. `make read` (xsdb) prints the PCs, `i_ce_sys`'s rate and the
+    dual test's result words in the DDR.
+  - `syn/ss_zedboard.xdc`: two-clock paths only inside each SH-2, as D7 allows.
+  - `make program` writes the dual test (`sw/cpu/dual.S`) into the DDR as the BIOS,
+    or the user's BIOS with `SS_BIOS=<path>` (never stored in the repository).
+  - `hvl/ss_zed_core_tb.sv` (`make sim_check`): the dual test from the modelled DDR
+    on the board's own clock enables, in both clock modes and with DDR jitter. It
+    checks each enable's count against its exact rate (within 2) and that `i_ce_sys`
+    never comes twice in a row. Planted bugs caught: the dot clock every other
+    `i_ce_sys`, the SCSP rate off by 0.1 %, and `i_ce_sys` without the guard.
+- **The latency probe** measures HP0 on the board at the fabric clock (57.23 MHz).
+  It is in the board directory too:
+  - `hdl/ss_hp0_probe.sv` writes 256 places spread over 4 MB, reads them back one
+    beat at a time, then as 16-byte bursts, checking the data. It records the minimum,
+    maximum and mean of each latency: read, burst first beat, beat gap, write
+    response, and the address handshakes.
+  - `hdl/ss_hp0_zedboard.sv` is its board top (the PS7 and the LEDs); results come
+    out through the PS GPIO's EMIO pins.
+  - `hvl/ss_hp0_probe_tb.sv` (`make probe_sim`, also in `sim_check`) checks that it
+    measures the model's latencies exactly, stays in range with jitter, and catches
+    a corrupted byte.
+  - `make probe_bit` builds it: WNS +3.742 ns, hold +0.191 ns.
+  - `make probe_program` loads it (ps7_init first); `make probe_read` prints the
+    latencies (`sw/ss_hp0_probe.tcl`).
+- **Regressions:** `top_lint` (no new warnings), `verilator_all`, `ss_dual` (six
+  runs), `ss_devregs`, `ss_smpc` and `sh2_board_sim` pass.
+
+Still to do (the ZedBoard is the Neo Geo's first):
+- run the probe on the board;
+- put its numbers into `SS_DDR_RLAT`/`RGAP`/`WLAT` and into the risk table;
+- run `ss_dual` and the board's `sim_check` again at them;
+- run the dual test on the board (`make bit program read` in the board directory).
+
 ### Step 5: the user's BIOS
 
 - **The run:** `make bios_check BIOS=<path>` runs the top in Verilator with the BIOS

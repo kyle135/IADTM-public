@@ -165,8 +165,17 @@ sh2_pair_fit:
 # Gate 3 step 1 (doc/SS_GATE3.md): the master and slave on the C-bus, on the whole top
 # (hvl/ss_dual_tb.sv running sw/cpu/dual.S from the BIOS slot). Four runs: the cache off
 # and on, each with i_ce_sys every other clock and memory answering at once, and with
-# random i_ce_sys gaps (CE_GAP 3) and memory latency (LAT 7).
-SS_DUAL_DIR := obj_ss_dual
+# random i_ce_sys gaps (CE_GAP 3) and memory latency (LAT 7). Then (Gate 3 step 4) the
+# same two cache settings with the memories in the DDR model behind ss_ddr (+DDR=1), at
+# the HP0 latency in fabric clocks (SS_DDR_RLAT to the first beat, SS_DDR_RGAP between
+# beats, SS_DDR_WLAT for a write's response), plus 0 to SS_DDR_JITTER more at random.
+SS_DUAL_DIR    := obj_ss_dual
+SS_DDR_RLAT    ?= 16
+SS_DDR_RGAP    ?= 1
+SS_DDR_WLAT    ?= 8
+SS_DDR_JITTER  ?= 4
+SS_DDR_ARGS     = +DDR=1 +DDR_RLAT=$(SS_DDR_RLAT) +DDR_RGAP=$(SS_DDR_RGAP) \
+                  +DDR_WLAT=$(SS_DDR_WLAT) +DDR_JITTER=$(SS_DDR_JITTER)
 
 ss_dual:
 	mkdir -p $(SS_DUAL_DIR)
@@ -175,10 +184,14 @@ ss_dual:
 	$(VERILATOR) --binary --sv --timing --top-module ss_dual_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_DUAL_DIR)/sim -o Vss_dual_tb \
-	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_dual_tb.sv
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_dual_tb.sv
 	cd $(SS_DUAL_DIR) && for c in 0 1; do \
 	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c || exit 1; \
 	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c +CE_GAP=3 +LAT=7 +verilator+seed+$$((7 + c)) || exit 1; \
+	done
+	cd $(SS_DUAL_DIR) && for c in 0 1; do \
+	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c +CE_GAP=3 $(SS_DDR_ARGS) +verilator+seed+$$((17 + c)) || exit 1; \
 	done
 
 # Gate 3 step 2 (doc/SS_GATE3.md): the SMPC's commands. ss_smpc_tb (in verilator_all)

@@ -1,0 +1,52 @@
+# Read the Saturn on the ZedBoard (hdl/ss_zedboard_top.sv, Saturn Gate 3 step 4) over the
+# ZedBoard's USB-JTAG: the PS GPIO's EMIO pins (EMIO 1:0 from the PS pick what EMIO 63:0
+# show) and, through the A9, the DDR. Run after make program.
+#   xsdb ss_read.tcl [<hw_server url>]
+# Prints the master's and the slave's PCs (twice, 100 ms apart: they change while the
+# CPUs run), the status LEDs, i_ce_sys's rate, and the dual test's result words in
+# WRAM-H (H'0220_0114: SDONE, STAT_M, STAT_S; pass = 2, 1, 0).
+set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
+if {[catch {connect -url tcp:$url}]} { connect }
+targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
+
+set GPIO 0xE000A000
+proc rd {a} { return [expr {"0x[lindex [mrd -force [format 0x%X $a]] 1]"}] }
+proc wr {a v} { mwr -force [format 0x%X $a] [format 0x%X $v] }
+# EMIO 1:0 are outputs (bank 2: DIRM 0x284, OEN 0x288, DATA 0x48)
+wr [expr {$GPIO + 0x284}] 0x3
+wr [expr {$GPIO + 0x288}] 0x3
+proc result {sel} {
+    global GPIO
+    wr [expr {$GPIO + 0x48}] $sel
+    after 1
+    return [list [rd [expr {$GPIO + 0x6C}]] [rd [expr {$GPIO + 0x68}]]]
+}
+
+foreach pass {1 2} {
+    lassign [result 0] s m
+    puts [format "PC: master %08X slave %08X" $m $s]
+    after 100
+}
+lassign [result 2] clk0 st
+lassign [result 1] ce0 st
+after 1000
+lassign [result 2] clk1 st
+lassign [result 1] ce1 st
+set fab [expr {100.0e6 * 11.375 / 19.875}]
+set dclk [expr {($clk1 - $clk0) & 0xFFFFFFFF}]
+set dce  [expr {($ce1 - $ce0) & 0xFFFFFFFF}]
+puts [format "status %02X: DDR error %d, running %d, master left the vector %d, slave ran %d, 352 mode %d" \
+    $st [expr {$st & 1}] [expr {($st >> 1) & 1}] [expr {($st >> 2) & 1}] \
+    [expr {($st >> 3) & 1}] [expr {($st >> 4) & 1}]]
+if {$dclk > 0} {
+    puts [format "i_ce_sys: %.4f MHz (fabric %.4f MHz measured over the JTAG's second)" \
+        [expr {$fab * $dce / $dclk / 1.0e6}] [expr {$dclk / 1.0e6}]]
+}
+set w {}
+foreach off {0x114 0x118 0x11C} { lappend w [rd [expr {0x02200000 + $off}]] }
+lassign $w sdone stat_m stat_s
+# The DDR holds the C-bus's longwords big-endian; the A9 reads them little-endian.
+proc swap {v} { return [expr {(($v & 0xFF) << 24) | (($v & 0xFF00) << 8) | (($v >> 8) & 0xFF00) | (($v >> 24) & 0xFF)}] }
+puts [format "dual test: SDONE %d STAT_M %08X STAT_S %08X (pass: 2, 00000001, 00000000)" \
+    [swap $sdone] [swap $stat_m] [swap $stat_s]]
+disconnect

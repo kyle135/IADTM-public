@@ -1,0 +1,187 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ss_zed_core.sv
+//  Module:      ss_zed_core
+//  Description:
+//      The Saturn on the ZedBoard, inside the clock and the PS (Saturn Gate 3 step 4,
+//      iadtm_ip/units/consoles/ss/doc/SS_GATE3.md): the ss top, its C-bus memories in the
+//      PS DDR through ss_ddr (an AXI3 master for S_AXI_HP0), and the clock enables, all
+//      on one fabric clock of FAB_HZ (57.23 MHz on the board; decision D7).
+//
+//      Clock enables, from phase accumulators (32 bits; a carry is one enable):
+//        i_ce_sys   the SH-2s, SCU and VDP1. With o_clk352 every other fabric clock
+//                   (28.62 MHz for the console's 28.6364, -0.07 %); without it at
+//                   26.8465 MHz. Never on two clocks in a row, also across a CKCHG, as
+//                   D7's two-clock paths need.
+//        i_ce_dot   every fourth i_ce_sys: the VDP2's dot clock (6.71 or 7.16 MHz)
+//        i_ce_scsp  22.5792 MHz; i_ce_68k every other i_ce_scsp (11.2896 MHz)
+//        i_ce_smpc  4 MHz
+//
+//      The DDR (BASE, then as ss_ddr lays it out): BIOS at BASE, WRAM-L +1 MB, WRAM-H
+//      +2 MB, backup RAM +3 MB. Nothing else is in the DDR yet: the cartridge port reads
+//      H'FFFF_FFFF (no cartridge), VDP1's memories, sound RAM and the CD block's buffer
+//      answer at once with 0, and there is no disc. No picture or sound yet (Gates 5-7).
+//  Date:        2026-12-16
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ss_zed_core
+#(  parameter logic [31:0] BASE        = 32'h0200_0000,
+    parameter logic [31:0] INC_SYS320  = 32'd2014666976,   // 26.8465 MHz / FAB_HZ x 2^32
+    parameter logic [31:0] INC_SCSP    = 32'd1694431996,   // 22.5792 MHz / FAB_HZ x 2^32
+    parameter logic [31:0] INC_SMPC    = 32'd300175736,    // 4 MHz / FAB_HZ x 2^32
+    parameter int          SMPC_LONG_CLOCKS = 400_000,
+    parameter int          CD_PERIOD        = 66_667,
+    parameter int          CD_CMD_CLOCKS    = 200
+)
+(   //------------------------------------------//---------------------------------------
+    // Clock and reset                          // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_clk,                // Fabric clock (FAB_HZ = 57.2327 MHz)
+    input  wire           i_rst_n,              // Active-low synchronous reset
+    //------------------------------------------//---------------------------------------
+    // Controls and status                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [15:0]   i_pad1,               // Port 1 pad (ss's order, active-high)
+    input  wire           i_reset_btn,          // The console's reset button
+    output logic          o_ddr_err,            // ss_ddr: AXI error or timeout (sticky)
+    output logic          o_clk352,             // The system clock's mode
+    output logic [31:0]   o_m_pc,               // Master SH-2's last retired PC
+    output logic [31:0]   o_s_pc,               // Slave SH-2's last retired PC
+    output logic [1:0]    o_bus_owner,          // C-bus owner (0 DMA, 1 master, 2 slave)
+    output logic [31:0]   o_ce_count,           // i_ce_sys since reset (for a rate check)
+    //------------------------------------------//---------------------------------------
+    // AXI3 master, 64 bits (to S_AXI_HP0)      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]   o_araddr,
+    output logic [5:0]    o_arid,
+    output logic [3:0]    o_arlen,
+    output logic [1:0]    o_arsize,
+    output logic [1:0]    o_arburst,
+    output logic          o_arvalid,
+    input  wire           i_arready,
+    input  wire  [63:0]   i_rdata,
+    input  wire  [5:0]    i_rid,
+    input  wire  [1:0]    i_rresp,
+    input  wire           i_rlast,
+    input  wire           i_rvalid,
+    output logic          o_rready,
+    output logic [31:0]   o_awaddr,
+    output logic [5:0]    o_awid,
+    output logic [3:0]    o_awlen,
+    output logic [1:0]    o_awsize,
+    output logic [1:0]    o_awburst,
+    output logic          o_awvalid,
+    input  wire           i_awready,
+    output logic [63:0]   o_wdata,
+    output logic [5:0]    o_wid,
+    output logic [7:0]    o_wstrb,
+    output logic          o_wlast,
+    output logic          o_wvalid,
+    input  wire           i_wready,
+    input  wire  [5:0]    i_bid,
+    input  wire  [1:0]    i_bresp,
+    input  wire           i_bvalid,
+    output logic          o_bready
+);
+    //-----------------------------------------------------------------------------------
+    // Clock enables
+    //-----------------------------------------------------------------------------------
+    logic [31:0] r_acc_sys, r_acc_scsp, r_acc_smpc;
+    logic        r_ce_sys, r_ce_dot, r_ce_scsp, r_ce_68k, r_ce_smpc, r_68k_ph;
+    logic [1:0]  r_dot_ph;
+
+    wire  [32:0] w_sys  = {1'b0, r_acc_sys}  + {1'b0, INC_SYS320};
+    wire  [32:0] w_scsp = {1'b0, r_acc_scsp} + {1'b0, INC_SCSP};
+    wire  [32:0] w_smpc = {1'b0, r_acc_smpc} + {1'b0, INC_SMPC};
+    wire         w_sys_ce = !r_ce_sys && (o_clk352 || w_sys[32]);   // 352: every other clock
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_acc_sys <= '0; r_acc_scsp <= '0; r_acc_smpc <= '0;
+            r_ce_sys <= 1'b0; r_ce_dot <= 1'b0; r_ce_scsp <= 1'b0; r_ce_68k <= 1'b0;
+            r_ce_smpc <= 1'b0; r_68k_ph <= 1'b0; r_dot_ph <= '0; o_ce_count <= '0;
+        end else begin
+            r_acc_sys  <= w_sys[31:0];
+            r_acc_scsp <= w_scsp[31:0];
+            r_acc_smpc <= w_smpc[31:0];
+            r_ce_sys   <= w_sys_ce;
+            r_ce_dot   <= w_sys_ce && r_dot_ph == 2'd3;
+            if (w_sys_ce) r_dot_ph <= r_dot_ph + 2'd1;
+            if (r_ce_sys) o_ce_count <= o_ce_count + 32'd1;
+            r_ce_scsp  <= w_scsp[32];
+            r_ce_68k   <= w_scsp[32] && r_68k_ph;
+            if (w_scsp[32]) r_68k_ph <= !r_68k_ph;
+            r_ce_smpc  <= w_smpc[32];
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // The Saturn
+    //-----------------------------------------------------------------------------------
+    logic        cmem_req, cmem_we, cmem_burst, cmem_ready;
+    logic [4:0]  cmem_rgn;
+    logic [19:0] cmem_ofs;
+    logic [3:0]  cmem_be;
+    logic [31:0] cmem_wdat, cmem_rdat;
+    logic        cart_req, cart_we, v1_req, v1_we, s_req, s_we, cd_req, cd_we, sec_req;
+    logic        pix_ce, hs, vs, de, smp_ce;
+    logic [4:0]  cart_rgn;
+    logic [24:0] cart_ofs;
+    logic [3:0]  cart_be;
+    logic [31:0] cart_wdat, sec_lba;
+    logic [19:0] v1_adr;
+    logic [18:0] s_adr, cd_adr;
+    logic [1:0]  v1_be, s_be, cd_be;
+    logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
+    logic [7:0]  r, g, b;
+
+    ss #(.SMPC_LONG_CLOCKS(SMPC_LONG_CLOCKS), .CD_PERIOD(CD_PERIOD),
+         .CD_CMD_CLOCKS(CD_CMD_CLOCKS)) u_ss (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_ce_sys(r_ce_sys), .i_ce_dot(r_ce_dot),
+        .i_ce_scsp(r_ce_scsp), .i_ce_68k(r_ce_68k), .i_ce_smpc(r_ce_smpc),
+        .o_clk352(o_clk352),
+        .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
+        .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat),
+        .o_cmem_burst(cmem_burst), .i_cmem_ready(cmem_ready), .i_cmem_rdat(cmem_rdat),
+        .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
+        .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
+        .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
+        .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
+        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_req),
+        .i_v1mem_rdat(16'h0),
+        .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
+        .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(16'h0),
+        .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
+        .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
+        .i_cdmem_rdat(16'h0),
+        .o_sec_req(sec_req), .o_sec_lba(sec_lba), .i_sec_ack(1'b0), .i_sec_valid(1'b0),
+        .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
+        .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
+        .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
+        .i_pad1(i_pad1), .i_pad2(16'h0), .i_reset_btn(i_reset_btn),
+        .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
+
+    ss_ddr #(.BIOS_BASE(BASE), .WRAML_BASE(BASE + 32'h10_0000),
+             .WRAMH_BASE(BASE + 32'h20_0000), .BACKUP_BASE(BASE + 32'h30_0000)) u_ddr (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(o_ddr_err),
+        .i_req(cmem_req), .i_rgn(cmem_rgn), .i_ofs(cmem_ofs), .i_we(cmem_we),
+        .i_be(cmem_be), .i_wdat(cmem_wdat), .i_burst(cmem_burst), .o_ready(cmem_ready),
+        .o_rdat(cmem_rdat),
+        .o_araddr(o_araddr), .o_arid(o_arid), .o_arlen(o_arlen), .o_arsize(o_arsize),
+        .o_arburst(o_arburst), .o_arvalid(o_arvalid), .i_arready(i_arready),
+        .i_rdata(i_rdata), .i_rid(i_rid), .i_rresp(i_rresp), .i_rlast(i_rlast),
+        .i_rvalid(i_rvalid), .o_rready(o_rready), .o_awaddr(o_awaddr), .o_awid(o_awid),
+        .o_awlen(o_awlen), .o_awsize(o_awsize), .o_awburst(o_awburst),
+        .o_awvalid(o_awvalid), .i_awready(i_awready), .o_wdata(o_wdata), .o_wid(o_wid),
+        .o_wstrb(o_wstrb), .o_wlast(o_wlast), .o_wvalid(o_wvalid), .i_wready(i_wready),
+        .i_bid(i_bid), .i_bresp(i_bresp), .i_bvalid(i_bvalid), .o_bready(o_bready));
+
+    wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, v1_adr, v1_we,
+                    v1_be, v1_wdat, s_adr, s_we, s_be, s_wdat, cd_adr, cd_we, cd_be,
+                    cd_wdat, sec_req, sec_lba, pix_ce, r, g, b, hs, vs, de, smp_ce,
+                    snd_l, snd_r};
+endmodule
+`default_nettype wire

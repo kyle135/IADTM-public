@@ -1,0 +1,171 @@
+#----------------------------------------------------------------------------------------
+# Saturn on the ZedBoard (Zynq-7000 XC7Z020; the PS only for its DDR), Vivado non-project
+# flow. Saturn Gate 3 step 4 (iadtm_ip/units/consoles/ss/doc/SS_GATE3.md).
+#
+#   make bit                     synthesis, place and route, bitstream (timing must be met)
+#   make program [SS_BIOS=<path>] ps7_init (the DDR), the BIOS (and WRAM-H) into the DDR,
+#                                the bitstream, ps7_post_config: xsdb over J17 ("PROG")
+#   make read                    the SH-2s' PCs, the status and the dual test's words
+#   make sim                     Verilator: ss_zed_core with a modelled DDR running the
+#                                dual test (iadtm_ip/units/consoles/ss/sw/cpu/dual.S)
+#   make sim_check               sim, then in the 352 mode, with DDR jitter, and the probe
+#   make probe_bit | probe_program | probe_read [PROBE_RUNS=n]
+#                                the HP0 latency probe (hdl/ss_hp0_zedboard.sv), whose
+#                                numbers go into SS_DDR_RLAT, SS_DDR_RGAP and SS_DDR_WLAT
+#
+# The core is iadtm_ip/units/consoles/ss. Without SS_BIOS the "BIOS" is the dual test
+# (both SH-2s; its result words in WRAM-H, which `make read` shows), with SS_CACHE=1 its
+# cache on. SS_BIOS is a raw BIOS image (512 KB, as dumped: big-endian): BIOS images are
+# not stored here, and nothing in build/ is committed. There is no picture, sound or pad
+# yet (Gates 5-7).
+#----------------------------------------------------------------------------------------
+SHELL      := /bin/bash
+SS_ROOT    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+IADTM_ROOT := $(abspath $(SS_ROOT)/../../../..)
+IP_ROOT    := $(IADTM_ROOT)/iadtm_ip
+ZED_ROOT   := $(abspath $(SS_ROOT)/..)
+BUILD_DIR  := $(SS_ROOT)/build
+
+include $(IP_ROOT)/inc/tools.mk
+.DEFAULT_GOAL := bit
+
+VIVADO     := $(XILINX_VIVADO_HOME)/bin/vivado -mode batch -nojournal -notrace
+XSDB       ?= $(XILINX_VIVADO_HOME)/bin/xsdb
+PS7_INIT   ?= $(XILINX_VIVADO_HOME)/data/embeddedsw/sample_sdt/zed/sdt/ps7_init.tcl
+PART       := xc7z020clg484-1
+HW_SERVER  ?= localhost:3121
+DEFINES    := XILINX_VIVADO
+PYTHON     ?= python3
+SH_CROSS   ?= /NAS/tools/sh-elf/bin/sh-elf-
+
+# The DDR as ss_zed_core lays it out
+DDR_BASE   := 0x02000000
+WRAMH_BASE := 0x02200000
+
+# The core's file list (ALL_VERILOG_HDL_FILES), then the board's
+include $(IP_ROOT)/units/consoles/ss/inc/ss_filelist.mk
+SS_CORE    := $(IP_ROOT)/units/consoles/ss
+CORE_SOURCES := $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(SS_ROOT)/hdl/ss_zed_core.sv
+INCLUDES     := $(call uniq,$(ALL_VERILOG_INCLUDE))
+
+#----------------------------------------------------------------------------------------
+# The test "BIOS": sw/cpu/dual.S, and the WRAM-H words it starts from (CFG = SS_CACHE)
+#----------------------------------------------------------------------------------------
+SS_CACHE   ?= 1
+TEST_DIR   := $(BUILD_DIR)/test
+DUAL_BIN   := $(TEST_DIR)/dual.bin
+WRAMH_BIN  := $(TEST_DIR)/wramh_cache$(SS_CACHE).bin
+SS_BIOS    ?=
+
+$(DUAL_BIN): $(SS_CORE)/sw/cpu/dual.S $(SS_CORE)/sw/cpu/sh2_test.inc
+	mkdir -p $(TEST_DIR)
+	$(PYTHON) $(SS_CORE)/sw/tools/mk_ss_rom.py dual --out $(TEST_DIR)/dual.hex \
+	    --bin $@ --build $(TEST_DIR)/programs --cross $(SH_CROSS)
+
+# 4 KB of zeros with CFG (WRAM-H H'120, big-endian) = SS_CACHE
+$(WRAMH_BIN):
+	mkdir -p $(TEST_DIR)
+	$(PYTHON) -c 'import sys; b = bytearray(4096); b[0x120:0x124] = int(sys.argv[2]).to_bytes(4, "big"); open(sys.argv[1], "wb").write(b)' $@ $(SS_CACHE)
+
+ifeq ($(strip $(SS_BIOS)),)
+IMAGE_DEPS := $(DUAL_BIN) $(WRAMH_BIN)
+IMAGES     := $(DUAL_BIN)@$(DDR_BASE) $(WRAMH_BIN)@$(WRAMH_BASE)
+else
+IMAGE_DEPS :=
+IMAGES     := "$(SS_BIOS)@$(DDR_BASE)"
+endif
+
+#----------------------------------------------------------------------------------------
+# The board
+#----------------------------------------------------------------------------------------
+TOP        := ss_zedboard_top
+RUN_DIR    := $(BUILD_DIR)/$(TOP)
+BIT        := $(RUN_DIR)/$(TOP).bit
+SOURCES    := $(CORE_SOURCES) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(SS_ROOT)/hdl/$(TOP).sv
+
+bit:
+	mkdir -p $(RUN_DIR)
+	printf '%s\n' $(SOURCES) > $(RUN_DIR)/sources.f
+	printf '%s\n' $(INCLUDES) > $(RUN_DIR)/includes.f
+	cd $(RUN_DIR) && XILINX_IMPL_BIT=1 $(VIVADO) \
+		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
+		-tclargs $(TOP) $(PART) $(RUN_DIR)/sources.f $(RUN_DIR)/includes.f \
+		$(SS_ROOT)/syn/ss_zedboard.xdc $(DEFINES)
+
+program: $(IMAGE_DEPS)
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(IMAGES)
+
+read:
+	$(XSDB) $(SS_ROOT)/sw/ss_read.tcl $(HW_SERVER)
+
+#----------------------------------------------------------------------------------------
+# Simulation: ss_zed_core and the modelled DDR. The latencies are the HP0 probe's (in
+# fabric clocks); until it has run on the board they are placeholders, as in the core's
+# Makefile.
+#----------------------------------------------------------------------------------------
+SS_DDR_RLAT   ?= 16
+SS_DDR_RGAP   ?= 1
+SS_DDR_WLAT   ?= 8
+SS_DDR_JITTER ?= 0
+DDR_ARGS       = +DDR_RLAT=$(SS_DDR_RLAT) +DDR_RGAP=$(SS_DDR_RGAP) +DDR_WLAT=$(SS_DDR_WLAT)
+SIM_DIR    := $(BUILD_DIR)/sim
+SIM_BIN    := $(SIM_DIR)/obj_dir/Vss_zed_core_tb
+DDR_MODEL  := $(SS_CORE)/hvl/ss_axi_ddr_model.sv
+
+$(SIM_BIN): $(CORE_SOURCES) $(DDR_MODEL) $(SS_ROOT)/hvl/ss_zed_core_tb.sv
+	mkdir -p $(SIM_DIR)
+	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
+		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
+		--top-module ss_zed_core_tb $(addprefix -I,$(INCLUDES)) \
+		--Mdir $(SIM_DIR)/obj_dir $(DDR_MODEL) $(SS_ROOT)/hvl/ss_zed_core_tb.sv \
+		$(CORE_SOURCES) > $(SIM_DIR)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(SIM_DIR)/build.log; exit 1; }
+
+SIM_RUN = cd $(SIM_DIR) && ./obj_dir/Vss_zed_core_tb +BIOS=$(DUAL_BIN) +WRAMH=$(WRAMH_BIN)
+
+sim: $(SIM_BIN) $(DUAL_BIN) $(WRAMH_BIN)
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER)
+
+sim_check: sim probe_sim
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
+
+#----------------------------------------------------------------------------------------
+# The HP0 latency probe: its own bitstream (hdl/ss_hp0_zedboard.sv), its bench
+#----------------------------------------------------------------------------------------
+PROBE_TOP  := ss_hp0_zedboard
+PROBE_DIR  := $(BUILD_DIR)/$(PROBE_TOP)
+PROBE_BIT  := $(PROBE_DIR)/$(PROBE_TOP).bit
+PROBE_RUNS ?= 10
+PROBE_SOURCES := $(SS_ROOT)/hdl/ss_hp0_probe.sv $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
+	$(SS_ROOT)/hdl/$(PROBE_TOP).sv
+
+probe_bit:
+	mkdir -p $(PROBE_DIR)
+	printf '%s\n' $(PROBE_SOURCES) > $(PROBE_DIR)/sources.f
+	: > $(PROBE_DIR)/includes.f
+	cd $(PROBE_DIR) && XILINX_IMPL_BIT=1 $(VIVADO) \
+		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
+		-tclargs $(PROBE_TOP) $(PART) $(PROBE_DIR)/sources.f $(PROBE_DIR)/includes.f \
+		$(SS_ROOT)/syn/$(PROBE_TOP).xdc $(DEFINES)
+
+probe_program:
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(PROBE_BIT) $(PS7_INIT) $(HW_SERVER)
+
+probe_read:
+	$(XSDB) $(SS_ROOT)/sw/ss_hp0_probe.tcl $(HW_SERVER) $(PROBE_RUNS)
+
+PROBE_SIM := $(BUILD_DIR)/probe_sim
+probe_sim:
+	mkdir -p $(PROBE_SIM)
+	$(VERILATOR) -sv --timing --binary -j $(VERILATOR_BUILD_JOBS) \
+		-Wno-fatal -Wno-TIMESCALEMOD --top-module ss_hp0_probe_tb \
+		--Mdir $(PROBE_SIM)/obj_dir $(DDR_MODEL) $(SS_ROOT)/hdl/ss_hp0_probe.sv \
+		$(SS_ROOT)/hvl/ss_hp0_probe_tb.sv > $(PROBE_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(PROBE_SIM)/build.log; exit 1; }
+	cd $(PROBE_SIM) && ./obj_dir/Vss_hp0_probe_tb
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+.PHONY: bit program read sim sim_check probe_bit probe_program probe_read probe_sim clean
