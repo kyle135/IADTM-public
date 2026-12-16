@@ -116,6 +116,40 @@ in the unit), and the docs updated.
 Check: the model's output for a smooth picture looks like the picture (a visual check
 saved as PNG), and the model passes its own round-trip tests.
 
+**Done 2026-12-16.** `make mdec_model` (part of `make sim`) runs
+`ps1_mdec_ref.py selftest`. It checks:
+
+- the zigzag order, against psx-spx's first row;
+- the standard scale table, computed as c(u)/2 cos((2x+1)u pi/16) x 10000h rounded down,
+  against psx-spx's 5A82h row and the 7D8Ah-8275h row;
+- that a DC-only block decodes flat, and that the encoder's DCT and the model's IDCT
+  invert each other to within 2;
+- round trips of a drawn picture: colour (24-bit) at 31.1 dB, monochrome (8-bit) at 53.4 dB.
+  Colour is lower because Cr and Cb are shared by 2 x 2 pixels;
+- seven edge-case blocks at both depths: DC then FE00h, one AC, a run to position 63,
+  every position, q = 0, the most negative values, and padding before a block;
+- that `vectors` gives the same words for the same seed.
+
+`ps1_mdec_ref.py vectors OUTDIR --seed N` writes `mdec_in.hex` (command and parameter
+words for MDEC0) and `mdec_out.hex` (the words MDEC0 gives). That covers both quantisation
+commands, the standard and a random scale table, no-function commands, and every depth with
+signed, unsigned and bit 15. Seed 1 is 2,367 words in and 5,200 out.
+
+Choices the model makes where psx-spx has no exact answer (all part of V1):
+
+- AC dequantisation `(value * qt[k] * q + 4) >> 3` and each IDCT pass `(sum + 0FFFh) >> 13`,
+  with arithmetic shifts where psx-spx writes divisions.
+- The IDCT uses the scale table's upper 13 bits (`>> 3`), as psx-spx says the hardware does.
+- Colour conversion with 12 fractional bits: 1.402, -0.3437, -0.7143 and 1.772 rounded to
+  5743, -1408, -2926 and 7258, each product rounded, then clamped to -128..127.
+- Monochrome Y wraps to signed 9 bits before the clamp (psx-spx's `y_to_mono`). Colour Y
+  does not wrap: psx-spx only guesses that it might.
+
+The encoder gives each block the finest scale, from the one asked for, at which every AC
+value fits in 10 bits. Our first round trip used one scale for every block, and the circle's
+edges came back wrong because their values were clipped. Film encoders choose the scale per
+block for the same reason.
+
 ### Step 2: `ps1_mdec.sv` and its bench
 
 - The registers and status above, the command decoder, the parameter count, and reset
