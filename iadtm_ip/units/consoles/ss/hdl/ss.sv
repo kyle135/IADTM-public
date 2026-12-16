@@ -199,13 +199,40 @@ module ss
     logic [15:0] w_cdda_l, w_cdda_r;
 
     //-----------------------------------------------------------------------------------
+    // The SH-2s' inputs other than the bus (which ss_cbus stages), registered on
+    // i_ce_sys clocks (D7): they change only on the clocks the SH-2s act on, so their
+    // paths into an SH-2 have two fabric clocks, like the SH-2's own. Each arrives one
+    // system clock later; FTI and NMI last at least until an i_ce_sys clock, so none is
+    // lost. The SCU's vector answer (Gate 4) must hold i_ivec_ready until o_iack drops.
+    //-----------------------------------------------------------------------------------
+    logic       r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_ivec_ready;
+    logic [3:0] r_irl;
+    logic [7:0] r_ivec;
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_m_rst_n <= 1'b0; r_s_rst_n <= 1'b0; r_nmi_n <= 1'b1;
+            r_fti_m <= 1'b1; r_fti_s <= 1'b1; r_ivec_ready <= 1'b0;
+            r_irl <= '0; r_ivec <= '0;
+        end else if (i_ce_sys) begin
+            r_m_rst_n    <= !w_sys_reset;
+            r_s_rst_n    <= !w_sys_reset && w_slave_on;
+            r_nmi_n      <= !w_nmi;     // the pin idles high: low at reset is a manual reset (HM 4.2)
+            r_fti_m      <= w_fti_m;
+            r_fti_s      <= w_fti_s;
+            r_irl        <= w_irl;
+            r_ivec_ready <= w_ivec_ready;
+            r_ivec       <= w_ivec;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
     // CPUs
     //-----------------------------------------------------------------------------------
     /* verilator lint_off PINCONNECTEMPTY */
     hit_sh2 #(.MASTER(1'b1)) u_sh2_master
     (   .i_clk        ( i_clk         ),
         .i_ce         ( i_ce_sys      ),
-        .i_rst_n      ( i_rst_n && !w_sys_reset ),
+        .i_rst_n      ( r_m_rst_n     ),
         .o_bus_req    ( w_m_req[1]    ),
         .o_bus_adr    ( w_m_adr[1]    ),
         .o_bus_we     ( w_m_we[1]     ),
@@ -214,13 +241,13 @@ module ss
         .o_bus_burst  ( w_m_burst[1]  ),
         .i_bus_ready  ( w_m_ready[1]  ),
         .i_bus_rdat   ( w_m_rdat      ),
-        .i_irl        ( w_irl         ),
+        .i_irl        ( r_irl         ),
         .o_iack       ( w_iack        ),
         .o_iack_lvl   ( w_iack_lvl    ),
-        .i_ivec_ready ( w_ivec_ready  ),
-        .i_ivec       ( w_ivec        ),
-        .i_nmi        ( !w_nmi        ),    // the pin idles high: low at reset is a manual reset (HM 4.2)
-        .i_fti        ( w_fti_m       ),
+        .i_ivec_ready ( r_ivec_ready  ),
+        .i_ivec       ( r_ivec        ),
+        .i_nmi        ( r_nmi_n       ),
+        .i_fti        ( r_fti_m       ),
         .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
         .o_pc         ( o_m_pc        ),
         .o_retire     (               ));
@@ -229,7 +256,7 @@ module ss
     hit_sh2 #(.MASTER(1'b0)) u_sh2_slave
     (   .i_clk        ( i_clk         ),
         .i_ce         ( i_ce_sys      ),
-        .i_rst_n      ( i_rst_n && !w_sys_reset && w_slave_on ),
+        .i_rst_n      ( r_s_rst_n     ),
         .o_bus_req    ( w_m_req[2]    ),
         .o_bus_adr    ( w_m_adr[2]    ),
         .o_bus_we     ( w_m_we[2]     ),
@@ -244,7 +271,7 @@ module ss
         .i_ivec_ready ( 1'b0          ),
         .i_ivec       ( 8'd0          ),
         .i_nmi        ( 1'b1          ),    // idle high: a power-on reset, vectors 0 and 1
-        .i_fti        ( w_fti_s       ),
+        .i_fti        ( r_fti_s       ),
         .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
         .o_pc         ( o_s_pc        ),
         .o_retire     (               ));
@@ -263,7 +290,7 @@ module ss
         .i_m_be    ( w_m_be    ),
         .i_m_wdat  ( w_m_wdat  ),
         .i_m_burst ( {w_m_burst, 1'b0} ),
-        .i_m_off   ( {!w_slave_on || w_sys_reset, w_sys_reset, 1'b0} ),
+        .i_m_off   ( {!r_s_rst_n, !r_m_rst_n, 1'b0} ),
         .o_m_ready ( w_m_ready ),
         .o_m_rdat  ( w_m_rdat  ),
         .o_req     ( w_c_req   ),

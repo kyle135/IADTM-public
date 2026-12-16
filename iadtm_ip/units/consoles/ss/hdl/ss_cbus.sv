@@ -13,8 +13,12 @@
 //
 //      The masters run on the system clock (i_ce, D7) and sample ready only on an
 //      i_ce clock, while the devices (the DDR port above all) may answer on any fabric
-//      clock. So the device's ready and read data are registered here and held to the
-//      master until an i_ce clock takes them; the next grant follows that clock.
+//      clock. So the device's ready and read data are registered here (r_done, r_rdat)
+//      and passed to the masters on the next i_ce clock (r_m_ready, r_m_rdat), which
+//      the master takes on the i_ce clock after that; the next grant follows it.
+//      What the masters see thus changes only on i_ce clocks, so the paths from it
+//      into an SH-2 have two fabric clocks, like the SH-2's own (D7; the ZedBoard's
+//      ss_zedboard.xdc). This costs one system clock per cycle.
 //
 //      Arbitration (SS_GATE3.md, decision A): when the bus is free, the SCU's DMA
 //      first, then the two SH-2s in turn (the one not granted last wins a tie). A
@@ -22,9 +26,15 @@
 //      reads only the same master is granted until the fourth is done.
 //
 //      A master reset in the middle of a cycle (SSHOFF, which the SMPC manual forbids
-//      while the slave uses the bus) drops its req; the grant is then given up. A
-//      master in reset (i_m_off) loses a line fill's lock.
-//  Date:        2026-12-14
+//      while the slave uses the bus) drops its req; the grant is then given up on the
+//      next clock (the device may see o_req one clock longer). A master in reset
+//      (i_m_off) loses a line fill's lock.
+//
+//      o_req comes from this module's registers only, never from i_m_req directly.
+//      With the grant registered, a device then sees a master's address, data and
+//      enables two fabric clocks after the i_ce_sys clock that set them, so those
+//      paths may have two clocks (D7; the ZedBoard's ss_zedboard.xdc).
+//  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_cbus
@@ -60,6 +70,8 @@ module ss_cbus
 );
     logic        r_busy;                        // a cycle is granted
     logic        r_done;                        // the device answered; waiting for i_ce
+    logic [2:0]  r_m_ready;                     // shown to the masters (i_ce clocks only)
+    logic [31:0] r_m_rdat;
     logic [1:0]  r_owner;
     logic [31:0] r_rdat;
     logic        r_lock;                        // the owner's line fill is not finished
@@ -88,6 +100,7 @@ module ss_cbus
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_busy <= 1'b0; r_done <= 1'b0; r_owner <= 2'd1; r_rdat <= '0;
+            r_m_ready <= '0; r_m_rdat <= '0;
             r_lock <= 1'b0; r_beats <= '0; r_last_slave <= 1'b1;
         end else if (!r_busy) begin
             if (r_lock && i_m_off[r_owner]) begin
@@ -115,21 +128,24 @@ module ss_cbus
                 end
             end
         end else if (i_ce) begin
-            r_busy <= 1'b0;
-            r_done <= 1'b0;
+            if (r_m_ready != 3'd0) begin            // the master has taken it
+                r_busy    <= 1'b0;
+                r_done    <= 1'b0;
+                r_m_ready <= '0;
+            end else begin                          // show it to the master
+                r_m_ready[r_owner] <= 1'b1;
+                r_m_rdat           <= r_rdat;
+            end
         end
     end
 
-    assign o_req    = r_busy && !r_done && i_m_req[r_owner];
+    assign o_req    = r_busy && !r_done;
     assign o_adr    = i_m_adr [r_owner];
     assign o_we     = i_m_we  [r_owner];
     assign o_be     = i_m_be  [r_owner];
     assign o_wdat   = i_m_wdat[r_owner];
     assign o_owner  = r_owner;
-    assign o_m_rdat = r_rdat;
-    always_comb begin
-        o_m_ready          = '0;
-        o_m_ready[r_owner] = r_done;
-    end
+    assign o_m_rdat  = r_m_rdat;
+    assign o_m_ready = r_m_ready;
 endmodule
 `default_nettype wire

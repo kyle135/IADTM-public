@@ -226,7 +226,7 @@ module ss_dual_tb;
     int slave_on_edges = 0, minit = 0, sinit = 0;
     logic slave_on_q = 1'b0;
     always @(posedge clk) if (rst_n) begin
-        if (!dut.w_slave_on && dut.w_m_req[2]) fail("dual_slave_off: a request while off");
+        if (!dut.r_s_rst_n && dut.w_m_req[2]) fail("dual_slave_off: a request while off");
         if (dut.w_slave_on && !slave_on_q) slave_on_edges++;
         slave_on_q <= dut.w_slave_on;
         if (dut.w_c_req && dut.w_c_we && dut.w_c_ready) begin

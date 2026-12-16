@@ -229,6 +229,10 @@ module hit_sh2_core
     // Multiplier and operands
     logic [2:0]   r_mmbusy;                 // mm states left, this one included
     logic [31:0]  r_maca;                   // MAC first operand
+    logic [31:0]  r_macb;                   // MAC second operand, for the accumulate
+    logic         r_macp;                   // a MAC's accumulate is due on the next i_ce
+    logic [1:0]   r_macsz;                  // its size (1 MAC.W, 2 MAC.L)
+    logic         r_macs;                   // its SR.S
     logic signed [32:0] r_mula, r_mulb;     // multiply operands
     logic [7:0]   r_tmp;                    // the byte TAS.B and x.B read
     // Branches, exceptions, interrupts
@@ -317,54 +321,68 @@ module hit_sh2_core
     end
 
     //-----------------------------------------------------------------------------------
-    // Multiplier: one signed 33 x 33 in the MA that starts it
+    // Multiplier: one signed 33 x 33, from registers only. A MUL uses it in the MA that
+    // starts it; a MAC in the SH-2 clock after its second operand's MA (r_macp), when
+    // r_mmbusy (at least 2) keeps every other user of the multiplier and MACH/MACL
+    // waiting, so the accumulate a clock later is not visible to software. The second
+    // operand then comes from r_macb, not from the bus: the read data's path through
+    // the cache and the peripheral bus does not reach the multiplier (D7: it made the
+    // longest two-clock path on the ZedBoard).
     //-----------------------------------------------------------------------------------
-    wire  signed [32:0] w_mul_a = (r_mk == K_MAC2) ? {r_maca[31], r_maca} : r_mula;
-    wire  signed [32:0] w_mul_b = (r_mk == K_MAC2) ? {w_rd_s[31], w_rd_s} : r_mulb;
+    wire  signed [32:0] w_mul_a = r_macp ? {r_maca[31], r_maca} : r_mula;
+    wire  signed [32:0] w_mul_b = r_macp ? {r_macb[31], r_macb} : r_mulb;
     wire  signed [65:0] w_mul_p = w_mul_a * w_mul_b;
     wire         [63:0] w_prod  = w_mul_p[63:0];
 
     // MAC accumulate (PM 6.28-6.31). MAC.W, S = 1: MACL saturates to 32 bits and MACH
     // is not written (the SH-1 sets MACH bit 0 on overflow, after MACL). MAC.L, S = 1:
     // the low 48 bits of MAC as a signed value plus the product, saturated to 48 bits.
-    // The SH-1's MACH keeps 10 bits (sh1_mach).
-    logic [31:0]  w_mac_h, w_mac_l;
-    logic         w_mac_hwe;
-    logic         w_mac_ovf;
-    always_comb begin
+    // The SH-1's MACH keeps 10 bits (sh1_mach). Returns {MACH written, overflow, MACH,
+    // MACL}.
+    function automatic logic [65:0] f_mac(input logic [63:0] prod, input logic [31:0] mach,
+                                          input logic [31:0] macl, input logic [1:0] msz,
+                                          input logic s);
         logic signed [65:0] acc, sum;
         logic signed [32:0] s32;
-        s32       = '0;
-        acc       = (r_msz == 2'd2 && r_sr[1]) ? {{18{r_mach[15]}}, r_mach[15:0], r_macl}
-                                               : {{2{r_mach[31]}}, r_mach, r_macl};
-        sum       = acc + {{2{w_prod[63]}}, w_prod};
-        w_mac_hwe = 1'b1;
-        w_mac_ovf = 1'b0;
-        w_mac_h   = sum[63:32];
-        w_mac_l   = sum[31:0];
-        if (r_msz == 2'd1) begin                                // MAC.W
-            if (r_sr[1]) begin                                  // S: 32-bit saturation
-                s32       = {r_macl[31], r_macl} + w_prod[32:0];
-                w_mac_hwe = 1'b0;
-                w_mac_h   = r_mach;
-                w_mac_ovf = (s32[32] != s32[31]);
-                if (w_mac_ovf)
-                    w_mac_l = s32[32] ? 32'h8000_0000 : 32'h7FFF_FFFF;
-                else
-                    w_mac_l = s32[31:0];
+        logic        hwe, ovf;
+        logic [31:0] h, l;
+        acc = (msz == 2'd2 && s) ? {{18{mach[15]}}, mach[15:0], macl}
+                                 : {{2{mach[31]}}, mach, macl};
+        sum = acc + {{2{prod[63]}}, prod};
+        hwe = 1'b1;
+        ovf = 1'b0;
+        h   = sum[63:32];
+        l   = sum[31:0];
+        if (msz == 2'd1) begin                                  // MAC.W
+            if (s) begin                                        // S: 32-bit saturation
+                s32 = {macl[31], macl} + prod[32:0];
+                hwe = 1'b0;
+                h   = mach;
+                ovf = (s32[32] != s32[31]);
+                if (ovf) l = s32[32] ? 32'h8000_0000 : 32'h7FFF_FFFF;
+                else     l = s32[31:0];
             end else begin
-                w_mac_h   = sh1_mach(sum[63:32]);
+                h   = sh1_mach(sum[63:32]);
             end
-        end else if (r_sr[1]) begin                             // MAC.L, S: 48 bits
+        end else if (s) begin                                   // MAC.L, S: 48 bits
             if (sum < -(66'sd1 <<< 47)) begin
-                w_mac_h = 32'hFFFF_8000;
-                w_mac_l = 32'h0000_0000;
+                h = 32'hFFFF_8000;
+                l = 32'h0000_0000;
             end else if (sum > ((66'sd1 <<< 47) - 66'sd1)) begin
-                w_mac_h = 32'h0000_7FFF;
-                w_mac_l = 32'hFFFF_FFFF;
+                h = 32'h0000_7FFF;
+                l = 32'hFFFF_FFFF;
             end
         end
-    end
+        return {hwe, ovf, h, l};
+    endfunction
+
+    // The accumulate, written on the i_ce after the MAC's MA; the SH-1 sets MACH bit 0 on
+    // overflow (MAC.W with S, where MACH is otherwise kept).
+    wire  [65:0]  w_macq    = f_mac(w_prod, r_mach, r_macl, r_macsz, r_macs);
+    wire          w_mac_hwe = w_macq[65];
+    wire          w_mac_ovf = w_macq[64];
+    wire  [31:0]  w_mac_h   = (SH1 && w_mac_ovf) ? (r_mach | 32'h1) : w_macq[63:32];
+    wire  [31:0]  w_mac_l   = w_macq[31:0];
 
     //-----------------------------------------------------------------------------------
     // MA stage
@@ -423,13 +441,8 @@ module hit_sh2_core
                 K_MAC1: begin
                     m_g1_we = 1'b1; m_g1_wi = r_mpidx; m_g1_wd = r_mpval;
                 end
-                K_MAC2: begin
+                K_MAC2: begin                                   // MACH/MACL: r_macp
                     m_g1_we = 1'b1; m_g1_wi = r_mpidx; m_g1_wd = r_mpval;
-                    m_ctl_we[1] = 1'b1; m_ctl_wd[1] = w_mac_l;
-                    m_ctl_we[2] = w_mac_hwe; m_ctl_wd[2] = w_mac_h;
-                    if (SH1 && w_mac_ovf) begin                     // MACH bit 0, after MACL
-                        m_ctl_we[2] = 1'b1; m_ctl_wd[2] = r_mach | 32'h1; m_lh = 1'b1;
-                    end
                     ma_setmm = 1'b1;
                 end
                 K_MUL: begin
@@ -1158,12 +1171,49 @@ module hit_sh2_core
     wire          w_trm_g1_we = w_run && i_ce && m_g1_we;
     wire  [3:0]   w_trm_g1_wi = m_g1_wi;
     wire  [31:0]  w_trm_g1_wd = m_g1_wd;
-    wire  [5:0]   w_trm_ctl_we = {6{w_run && i_ce}} & m_ctl_we;
+    // A MAC's MACH/MACL writes are traced at its MA, as the reference model has them,
+    // though the registers take them on the next i_ce (r_macp). Only the bench reads
+    // this, so synthesis drops its multiplier.
+    logic [5:0]   t_ctl_we;
+    logic [31:0]  t_ctl_wd [6];
+    logic         t_lh;
+    always_comb begin
+        logic [65:0] q;
+        logic [63:0] p;
+        t_ctl_we = m_ctl_we;
+        t_ctl_wd = m_ctl_wd;
+        t_lh     = m_lh;
+        p = 64'($signed(r_maca) * $signed(w_rd_s));
+        q = f_mac(p, r_mach, r_macl, r_msz, r_sr[1]);
+        if (w_ma_done && r_mk == K_MAC2) begin
+            t_ctl_we[1] = 1'b1; t_ctl_wd[1] = q[31:0];
+            t_ctl_we[2] = q[65]; t_ctl_wd[2] = q[63:32];
+            if (SH1 && q[64]) begin                             // MACH bit 0, after MACL
+                t_ctl_we[2] = 1'b1; t_ctl_wd[2] = r_mach | 32'h1; t_lh = 1'b1;
+            end
+        end
+    end
+    wire  [5:0]   w_trm_ctl_we = {6{w_run && i_ce}} & t_ctl_we;
+`ifndef SYNTHESIS
+    // Self-check: the accumulate written on r_macp is what the trace gave at the MA.
+    logic [31:0] t_mach_q, t_macl_q;
+    logic        t_mach_we_q;
+    always @(posedge i_clk) if (i_rst_n && i_ce) begin
+        if (w_ma_done && r_mk == K_MAC2) begin
+            t_macl_q <= t_ctl_wd[1]; t_mach_q <= t_ctl_wd[2]; t_mach_we_q <= t_ctl_we[2];
+        end
+        if (r_macp && (w_mac_l != t_macl_q ||
+                       (w_mac_hwe || (SH1 && w_mac_ovf)) != t_mach_we_q ||
+                       (t_mach_we_q && w_mac_h != t_mach_q)))
+            $error("hit_sh2_core: MAC accumulate %08x_%08x differs from the trace's %08x_%08x",
+                   w_mac_h, w_mac_l, t_mach_q, t_macl_q);
+    end
+`endif
     /* verilator lint_off UNUSEDSIGNAL */  // the control-write arrays are read by the bench
     wire  [31:0]  w_trm_ctl_wd [6];
     wire  [31:0]  w_tre_ctl_wd [6];
     /* verilator lint_on UNUSEDSIGNAL */
-    wire          w_trm_lh    = m_lh;
+    wire          w_trm_lh    = t_lh;
     wire          w_trm_g2_we = w_run && i_ce && m_g2_we;
     wire  [3:0]   w_trm_g2_wi = m_g2_wi;
     wire  [31:0]  w_trm_g2_wd = m_g2_wd;
@@ -1183,7 +1233,7 @@ module hit_sh2_core
     wire  [31:0]  w_trv_adr   = r_madr;
     wire  [1:0]   w_trv_sz    = r_msz;
     wire  [31:0]  w_trv_val   = w_rd_u;
-    assign w_trm_ctl_wd = m_ctl_wd;
+    assign w_trm_ctl_wd = t_ctl_wd;
     assign w_tre_ctl_wd = e_ctl_wd;
 
     //-----------------------------------------------------------------------------------
@@ -1306,6 +1356,7 @@ module hit_sh2_core
             r_mmm <= '0; r_mmop <= '0; r_mld <= 1'b0; r_mldr <= '0; r_mpc <= '0;
             r_miack <= 1'b0;
             r_mmbusy <= '0; r_maca <= '0; r_mula <= '0; r_mulb <= '0; r_tmp <= '0;
+            r_macb <= '0; r_macp <= 1'b0; r_macsz <= '0; r_macs <= 1'b0;
             r_stgt <= '0; r_aerr <= 1'b0;
             r_xvec <= '0; r_xpc <= '0; r_xint <= 1'b0; r_xnmi <= 1'b0; r_xlvl <= '0;
             r_xmod <= 1'b0; r_xsrc <= '0; r_xdma <= 1'b0; r_dmae <= 1'b0;
@@ -1319,6 +1370,13 @@ module hit_sh2_core
                 if (r_rst == 2'd1 && i_bus_ready) begin r_gpr[15] <= i_bus_rdat; r_rst <= 2'd2; end
 
                 if (r_mmbusy != 3'd0) r_mmbusy <= r_mmbusy - 3'd1;
+
+                // A MAC's accumulate, one SH-2 clock after its MA (see the multiplier)
+                r_macp <= 1'b0;
+                if (r_macp) begin
+                    r_macl <= w_mac_l;
+                    if (w_mac_hwe || (SH1 && w_mac_ovf)) r_mach <= w_mac_h;
+                end
 
                 //------------------------------------------------------------- MA side
                 if (w_ma_act && w_mult_ok && r_mk == K_VEC && r_miack && i_ivec_ready) begin
@@ -1337,6 +1395,9 @@ module hit_sh2_core
                     if (ma_setmm) r_mmbusy <= r_mmm;
                     if (r_mk == K_RDT) r_tmp <= w_rd_u[7:0];
                     if (r_mk == K_MAC1) r_maca <= w_rd_s;
+                    if (r_mk == K_MAC2) begin
+                        r_macb <= w_rd_s; r_macp <= 1'b1; r_macsz <= r_msz; r_macs <= r_sr[1];
+                    end
                     if (ma_redirect) begin
                         r_fpc <= ma_tgt; r_ftgt <= 1'b1;
                         if (r_mk == K_RTE1) r_stgt <= ma_tgt;

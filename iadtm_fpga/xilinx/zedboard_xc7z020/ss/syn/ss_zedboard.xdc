@@ -26,12 +26,41 @@ set_false_path -to   [get_ports { o_led[*] }]
 
 ## D7 (SS_GATES.md): every register and memory inside a hit_sh2 moves only on i_ce_sys,
 ## which never comes on two clocks in a row (hdl/ss_zed_core.sv), so a path that starts
-## and ends inside the same SH-2 has two clocks. Paths into an SH-2 from ss_cbus, the
-## devices and the clock enables keep one clock: those registers may change on any clock.
-## (XDC has no foreach, so one block per CPU.)
+## and ends inside the same SH-2 has two clocks. So does a path into an SH-2 from the
+## registers that stage its inputs on i_ce_sys clocks: ss_cbus's r_m_ready and r_m_rdat
+## (the bus's answer) and ss's r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_irl,
+## r_ivec_ready and r_ivec. Every other path (the clock enables, ss_cbus's own state, the
+## devices, the SH-2s' outputs) keeps one clock. XDC has no foreach: one block per CPU.
+## (get_cells -regexp found none of these: globs in a -hier filter, as for the SH-2s.)
+set in_cells [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_core/u_ss/r_m_rst_n_reg* || NAME =~ u_core/u_ss/r_s_rst_n_reg* || NAME =~ u_core/u_ss/r_nmi_n_reg* || NAME =~ u_core/u_ss/r_fti_m_reg* || NAME =~ u_core/u_ss/r_fti_s_reg* || NAME =~ u_core/u_ss/r_irl_reg* || NAME =~ u_core/u_ss/r_ivec_ready_reg* || NAME =~ u_core/u_ss/r_ivec_reg* || NAME =~ u_core/u_ss/u_cbus/r_m_ready_reg* || NAME =~ u_core/u_ss/u_cbus/r_m_rdat_reg*) }]
 set m_cells [get_cells -hier -filter { NAME =~ u_core/u_ss/u_sh2_master/* && IS_SEQUENTIAL }]
-set_multicycle_path 2 -setup -from $m_cells -to $m_cells
-set_multicycle_path 1 -hold  -from $m_cells -to $m_cells
+set_multicycle_path 2 -setup -from $m_cells  -to $m_cells
+set_multicycle_path 2 -setup -from $in_cells -to $m_cells
+set_multicycle_path 1 -hold  -from $m_cells  -to $m_cells
+set_multicycle_path 1 -hold  -from $in_cells -to $m_cells
 set s_cells [get_cells -hier -filter { NAME =~ u_core/u_ss/u_sh2_slave/* && IS_SEQUENTIAL }]
-set_multicycle_path 2 -setup -from $s_cells -to $s_cells
-set_multicycle_path 1 -hold  -from $s_cells -to $s_cells
+set_multicycle_path 2 -setup -from $s_cells  -to $s_cells
+set_multicycle_path 2 -setup -from $in_cells -to $s_cells
+set_multicycle_path 1 -hold  -from $s_cells  -to $s_cells
+set_multicycle_path 1 -hold  -from $in_cells -to $s_cells
+
+## Out of an SH-2: its bus outputs change only on i_ce_sys clocks and hold until the
+## answer, and ss_cbus registers the grant (o_req comes from its registers only), so a
+## device acts on an SH-2's address, data and enables two fabric clocks after they
+## change at the earliest. So paths from an SH-2 to the devices (u_ss but the SH-2s and
+## ss_cbus) and to ss_ddr have two clocks. ss_cbus's own registers (the arbiter, which
+## reads the requests directly) and the board top (the PCs) keep one clock. Gate 4
+## must keep the SCU from acting on o_iack in its first clock, or leave the SCU out.
+set dev_cells [get_cells -hier -filter { IS_SEQUENTIAL && ((NAME =~ u_core/u_ss/* && NAME !~ u_core/u_ss/u_sh2_* && NAME !~ u_core/u_ss/u_cbus/*) || NAME =~ u_core/u_ddr/*) }]
+set_multicycle_path 2 -setup -from $m_cells -to $dev_cells
+set_multicycle_path 1 -hold  -from $m_cells -to $dev_cells
+set_multicycle_path 2 -setup -from $s_cells -to $dev_cells
+set_multicycle_path 1 -hold  -from $s_cells -to $dev_cells
+## ss_cbus's r_rdat loads a device's read data only with the device's ready, which comes
+## after the registered grant, so it is two clocks from an SH-2's address too (its state
+## registers, which read the requests directly, are not).
+set rdat_cells [get_cells -hier -filter { IS_SEQUENTIAL && NAME =~ u_core/u_ss/u_cbus/r_rdat_reg* }]
+set_multicycle_path 2 -setup -from $m_cells -to $rdat_cells
+set_multicycle_path 1 -hold  -from $m_cells -to $rdat_cells
+set_multicycle_path 2 -setup -from $s_cells -to $rdat_cells
+set_multicycle_path 1 -hold  -from $s_cells -to $rdat_cells

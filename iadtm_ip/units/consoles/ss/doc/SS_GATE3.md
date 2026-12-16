@@ -334,6 +334,29 @@ Not covered yet:
     checks each enable's count against its exact rate (within 2) and that `i_ce_sys`
     never comes twice in a row. Planted bugs caught: the dot clock every other
     `i_ce_sys`, the SCSP rate off by 0.1 %, and `i_ce_sys` without the guard.
+- **The SH-2s' inputs change only on `i_ce_sys` clocks (D7 amended).** The first
+  board builds missed timing: -15.264 ns with the two-clock constraint dropped
+  (XDC has no `foreach`), then -8.624 ns with it, on a path from the SMPC's
+  command register through SYSRES into the slave's MAC. A value held until an
+  `i_ce` clock is captured correctly, but its path has one clock when it changes
+  on the clock before. So `ss_cbus` passes its answer to the masters on an `i_ce`
+  clock (`r_m_ready`, `r_m_rdat`; new check `cbus_ce_only`), and `ss` registers the
+  SH-2s' resets, NMI, FTI, IRL and vector answer on `i_ce_sys`. The board's XDC
+  gives those registers' paths into the SH-2s two clocks. Each C-bus cycle takes
+  one system clock more: the board's dual test went from 21,400 to 22,492 clocks.
+- **Out of the SH-2s, and the MAC.** `ss_cbus`'s `o_req` now comes from its own
+  registers only (it had ANDed in the master's request, so a master reset mid-cycle
+  dropped it at once; now a clock later). With the grant registered, a device acts
+  on an SH-2's address, data and enables two clocks after they change, so those
+  paths, and `ss_cbus`'s `r_rdat`, are two-clock too. `hit_sh2` now accumulates a
+  MAC one SH-2 clock after its second operand's MA, from registers; the multiplier's
+  busy count already holds back every reader, so programs and cycle counts are
+  unchanged (`sh2_trace`, `sh2_trace_ce`, `sh2_timing`, `sh2_yaul` pass; a
+  simulation-only check compares the write with the trace). The flow gained
+  `XILINX_IMPL_EXPLORE=1` (harder directives and a post-route `phys_opt_design`).
+- **Timing met** (2026-12-16): setup +0.052 ns, hold +0.032 ns at 57.23 MHz; 22,503
+  LUTs, 7,883 registers, 2 block RAM tiles. The margin is thin; the worst path is
+  the slave's fetch address into `ss_cbus`'s line-fill count (one clock).
 - **The latency probe** measures HP0 on the board at the fabric clock (57.23 MHz).
   It is in the board directory too:
   - `hdl/ss_hp0_probe.sv` writes 256 places spread over 4 MB, reads them back one

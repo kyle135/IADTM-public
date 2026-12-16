@@ -8,6 +8,8 @@
 //                    with the device having seen its address, write, enables and data
 //    cbus_hold       the device side does not change while a cycle waits for ready
 //    cbus_ready_ce   a ready not taken (no i_ce) is still there on the next clock
+//    cbus_ce_only    what the masters see (ready, read data) changes only on an i_ce
+//                    clock, so its paths into an SH-2 have two clocks (D7)
 //    cbus_priority   at a grant: the DMA if it waits, else the SH-2 not granted last
 //                    when both wait; during a line fill only its master
 //    cbus_burst      no other master's cycle between a line fill's four reads
@@ -22,6 +24,9 @@ module ss_cbus_tb;
     localparam int N = 3000;                    // cycles per master
 
     logic        clk = 1'b0, rst_n = 1'b0, ce = 1'b0;
+    logic        rst_q = 1'b0, ce_q = 1'b0;
+    logic [2:0]  m_ready_q = '0;
+    logic [31:0] m_rdat_q = '0;
     always #5 clk = ~clk;
     always @(negedge clk) ce = ($urandom_range(0, 2) == 0);
 
@@ -98,6 +103,12 @@ module ss_cbus_tb;
             ce_checks++;
             if ((m_ready & held_q) != held_q) fail("cbus_ready_ce");
         end
+        if (rst_n && rst_q && !ce_q && (m_ready != m_ready_q || m_rdat != m_rdat_q))
+            fail("cbus_ce_only");
+        rst_q     <= rst_n;
+        ce_q      <= ce;
+        m_ready_q <= m_ready;
+        m_rdat_q  <= m_rdat;
         req_q     <= req;
         waiting_q <= m_req;
         held_q    <= m_ready & {3{!ce}};
@@ -159,6 +170,7 @@ module ss_cbus_tb;
         $display("check cbus_handshake: %0d cycles", done[0] + done[1] + done[2]);
         $display("check cbus_hold: %0d waiting clocks", hold_checks);
         $display("check cbus_ready_ce: %0d clocks", ce_checks);
+        $display("check cbus_ce_only: %0d clocks", ce_checks);
         $display("check cbus_priority: %0d grants", prio_checks);
         $display("check cbus_burst: %0d line fills", fills);
         if (errors != 0) $fatal(1, "ss_cbus_tb: %0d failures", errors);

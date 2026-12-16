@@ -82,10 +82,21 @@ if {[info exists ::env(XILINX_IMPL_DEBUG_TCL)] && $::env(XILINX_IMPL_DEBUG_TCL) 
     source $::env(XILINX_IMPL_DEBUG_TCL)
 }
 
-opt_design
-place_design
-phys_opt_design
-route_design
+# XILINX_IMPL_EXPLORE=1: harder placement, physical optimisation and routing, then a
+# post-route phys_opt_design, for a design a little short of timing. It takes longer.
+# Off by default (the default directives).
+if {[info exists ::env(XILINX_IMPL_EXPLORE)] && $::env(XILINX_IMPL_EXPLORE) ni {"" 0}} {
+    opt_design -directive Explore
+    place_design -directive ExtraTimingOpt
+    phys_opt_design -directive AggressiveExplore
+    route_design -directive AggressiveExplore
+    phys_opt_design -directive AggressiveExplore
+} else {
+    opt_design
+    place_design
+    phys_opt_design
+    route_design
+}
 
 report_timing_summary -max_paths 10 -report_unconstrained -file ${top}_timing_summary.rpt
 report_clock_interaction -file ${top}_clock_interaction.rpt

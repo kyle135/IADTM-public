@@ -2,7 +2,8 @@
 # Saturn on the ZedBoard (Zynq-7000 XC7Z020; the PS only for its DDR), Vivado non-project
 # flow. Saturn Gate 3 step 4 (iadtm_ip/units/consoles/ss/doc/SS_GATE3.md).
 #
-#   make bit                     synthesis, place and route, bitstream (timing must be met)
+#   make bit                     synthesis, place and route (the flow's harder directives,
+#                                XILINX_IMPL_EXPLORE), bitstream (timing must be met)
 #   make program [SS_BIOS=<path>] ps7_init (the DDR), the BIOS (and WRAM-H) into the DDR,
 #                                the bitstream, ps7_post_config: xsdb over J17 ("PROG")
 #   make read                    the SH-2s' PCs, the status and the dual test's words
@@ -87,7 +88,7 @@ bit:
 	mkdir -p $(RUN_DIR)
 	printf '%s\n' $(SOURCES) > $(RUN_DIR)/sources.f
 	printf '%s\n' $(INCLUDES) > $(RUN_DIR)/includes.f
-	cd $(RUN_DIR) && XILINX_IMPL_BIT=1 $(VIVADO) \
+	cd $(RUN_DIR) && XILINX_IMPL_BIT=1 XILINX_IMPL_EXPLORE=1 $(VIVADO) \
 		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
 		-tclargs $(TOP) $(PART) $(RUN_DIR)/sources.f $(RUN_DIR)/includes.f \
 		$(SS_ROOT)/syn/ss_zedboard.xdc $(DEFINES)

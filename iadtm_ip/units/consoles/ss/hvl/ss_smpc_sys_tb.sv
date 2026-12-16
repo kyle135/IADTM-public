@@ -78,7 +78,7 @@ module ss_smpc_sys_tb;
         .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
         .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
         .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
-        .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat),
+        .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat), .o_cmem_burst(),
         .i_cmem_ready(cmem_ready), .i_cmem_rdat(cmem_rdat),
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
@@ -151,7 +151,7 @@ module ss_smpc_sys_tb;
     int nmis = 0, vec_fetches = 0;
     logic slave_on_q = 1'b0, clk352_q = 1'b0, sys_q = 1'b0, dev_q = 1'b0, nmi_q = 1'b0;
     always @(posedge clk) if (rst_n) begin
-        if (!dut.w_slave_on && dut.w_m_req[2]) fail("smpc_sys_slave: a request while off");
+        if (!dut.r_s_rst_n && dut.w_m_req[2]) fail("smpc_sys_slave: a request while off");
         if (dut.w_slave_on && !slave_on_q) slave_on_edges++;
         if (clk352 && !clk352_q) clk_rise++;
         if (!clk352 && clk352_q) clk_fall++;

@@ -8,14 +8,14 @@ processing system is used for nothing but its DDR. Both SH-2s, the SCU, SMPC, VD
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** (2026-12-16); not yet loaded onto the board (the Neo Geo has it first). `make sim_check` runs `ss_zed_core` in Verilator with the modelled DDR: the dual test (`sw/cpu/dual.S`: both SH-2s, SSHON, MINIT and SINIT, the caches on) passes from the DDR in both clock modes and with DDR jitter, and each clock enable keeps its rate |
+| Status | **Simulation Verified; timing met** (2026-12-16); not yet loaded onto the board (the board is shared, and the Saturn waits its turn). `make sim_check` runs `ss_zed_core` in Verilator with the modelled DDR: the dual test (`sw/cpu/dual.S`: both SH-2s, SSHON, MINIT and SINIT, the caches on) passes from the DDR in both clock modes and with DDR jitter, and each clock enable keeps its rate. `make bit` writes the bitstream |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; sh-elf GCC for the test program |
 | Top level | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) (MMCM, PS7, LEDs, EMIO) around [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) (`ss`, `ss_ddr`, the clock enables) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ss_zedboard.xdc`](syn/ss_zedboard.xdc): two-clock paths inside each SH-2 (D7) |
 | Clocks | One MMCM, VCO 100 MHz x 11.375 = 1,137.5 MHz, / 19.875 = 57.2327 MHz, the only fabric clock. Clock enables from phase accumulators: the system clock every other clock in the 352 mode (28.616 MHz for 28.6364) and at 26.8465 MHz in the 320 mode, never on two clocks in a row; the dot clock every fourth of those; the SCSP at 22.5792 MHz, the 68000 at half that, the SMPC at 4 MHz |
-| Resources | 22,483 LUTs (42 %), 7,762 registers (7 %), 2 block RAM tiles (first build) |
-| Timing | Not yet met. The first build (2026-12-16) missed by 15.264 ns: Vivado rejects `foreach` in an XDC, so the two-clock paths inside the SH-2s were dropped, and the worst path is inside the master SH-2 (its MAC, 32.75 ns, 41 levels), which D7's two clocks (34.9 ns) cover. The constraint is now written out per CPU; the rebuild's result is to come |
+| Resources | 22,503 LUTs (42 %), 7,883 registers (7 %), 2 block RAM tiles |
+| Timing | Met at 57.23 MHz (2026-12-16): setup slack +0.052 ns, hold +0.032 ns, with the flow's harder directives (`XILINX_IMPL_EXPLORE=1`; the router alone ends just short, the post-route optimisation closes it). The margin is thin. Worst path: the slave's fetch address into `ss_cbus`'s line-fill count (one clock). Two-clock paths (D7, amended): inside each SH-2; into the SH-2s from the registers that stage their inputs on `i_ce_sys` (`ss_cbus`'s answer, the resets, NMI, FTI, IRL, the vector); and from the SH-2s to the devices, `ss_ddr` and `ss_cbus`'s read data (the grant is registered, so a device acts two clocks after an SH-2's outputs change). Getting there: -15.264 ns (the XDC's `foreach` was not accepted, so no two-clock paths), -8.624 (the SMPC's SYSRES straight into the SH-2s), -6.918 (a cell search that matched nothing), -1.910 (`o_req` taking the SH-2's request directly), -1.172 (`hit_sh2`'s MAC, now accumulating a clock later), then met |
 
 ## Build and run
 
