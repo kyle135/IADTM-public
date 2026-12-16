@@ -11,7 +11,7 @@ switches act as the pad.
 
 | Field | Value |
 | --- | --- |
-| Status | The 2026-12-09 build (USB controllers, volume, six-button pad) runs `Bonk's Adventure` on the board with a USB controller; the six-button pad is not yet tried on it. **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
+| Status | **Hardware Verified** 2026-12-16 from the SD card: with only the 8 KB test card built in, `Bonk's Adventure` loads from the PmodSD in JA (LD5 on) and plays with its music, a USB controller and the SW5 volume (setup slack 6.03 ns, hold 0.092 ns). The 2026-12-09 build (USB controllers, volume, six-button pad) runs `Bonk's Adventure` on the board with a USB controller; the six-button pad is not yet tried on it. **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/tg16_zedboard_top.sv`](hdl/tg16_zedboard_top.sv) |
