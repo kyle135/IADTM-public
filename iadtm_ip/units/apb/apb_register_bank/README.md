@@ -104,4 +104,4 @@ phase `PREADY`, `PSLVERR` and, for a read, `PRDATA`.
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
-| 2026-12-16 | _pending_ | Kyle D. Gilsdorf | New unit (written 2026-12-13): APB4 register bank with ID, CAP, an interrupt block and `NREG` general registers with per-bit software/hardware ownership; self-checking bench over three configurations. |
+| 2026-12-16 | `06b55526` | Kyle D. Gilsdorf | New unit (written 2026-12-13): APB4 register bank with ID, CAP, an interrupt block and `NREG` general registers with per-bit software/hardware ownership; self-checking bench over three configurations. |

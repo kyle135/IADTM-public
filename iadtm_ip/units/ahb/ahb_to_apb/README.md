@@ -118,4 +118,4 @@ swapped (9,602), and a one-cycle ERROR (1,653).
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
-| 2026-12-13 | _pending_ | Kyle D. Gilsdorf | New unit: AHB-Lite to APB4 bridge with an `HREADY` input, the two-cycle ERROR for `PSLVERR`, `PSTRB` and `PPROT`; self-checking bench behind `ahb_decoder` with a stalling neighbour, at D = 8, 32 and 64. |
+| 2026-12-16 | `06b55526` | Kyle D. Gilsdorf | New unit: AHB-Lite to APB4 bridge with an `HREADY` input, the two-cycle ERROR for `PSLVERR`, `PSTRB` and `PPROT`; self-checking bench behind `ahb_decoder` with a stalling neighbour, at D = 8, 32 and 64. |

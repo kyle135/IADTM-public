@@ -154,4 +154,4 @@ runs this decoder, with a stalling slave next to the bridge.
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
-| 2026-12-13 | _pending_ | Kyle D. Gilsdorf | New unit: parameterized N-slave AHB-Lite decoder with base/mask windows, lowest-index priority, a data-phase response mux and a default slave with the two-cycle ERROR; self-checking bench over six configurations. |
+| 2026-12-16 | `06b55526` | Kyle D. Gilsdorf | New unit: parameterized N-slave AHB-Lite decoder with base/mask windows, lowest-index priority, a data-phase response mux and a default slave with the two-cycle ERROR; self-checking bench over six configurations. |
