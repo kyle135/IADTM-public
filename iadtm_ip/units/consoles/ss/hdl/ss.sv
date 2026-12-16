@@ -25,11 +25,17 @@
 //      SMPC's clock.
 //
 //      Resets: i_rst_n resets everything; the slave SH-2 and the 68000 also wait for the
-//      SMPC (SSHON, SNDON).
-//  Date:        2026-12-14
+//      SMPC (SSHON, SNDON). The SMPC's SYSRES resets the master and every device but the
+//      CD block (o_sys_reset); SYSRES and CKCHG reset the SCU, VDP1, VDP2 and the SCSP
+//      (w_dev_reset). The C-bus memories, the SMPC's RTC and SMEM keep their contents.
+//  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss
+#(  parameter int          SMPC_HZ          = 4_000_000, // SMPC clocks per RTC second
+    parameter int          SMPC_LONG_CLOCKS = 400_000,   // SYSRES and CKCHG (100 ms)
+    parameter logic [3:0]  SMPC_AREA        = 4'h4       // INTBACK's area code
+)
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -156,7 +162,8 @@ module ss
     logic [3:0]  w_iack_lvl;
     logic [7:0]  w_ivec;
     logic        w_fti_m, w_fti_s;
-    logic        w_slave_on, w_snd_on, w_cd_on, w_sys_reset, w_nmi;
+    logic        w_slave_on, w_snd_on, w_cd_on, w_sys_reset, w_dev_reset, w_nmi;
+    wire         w_dev_rst_n = i_rst_n && !w_dev_reset;   // SCU, VDP1, VDP2, SCSP
     logic        w_smpc_irq, w_pad_irq, w_scsp_irq, w_cd_irq, w_draw_end;
     logic        w_vblank_in, w_vblank_out, w_hblank_in, w_vblank, w_hres352;
 
@@ -314,7 +321,7 @@ module ss
     //-----------------------------------------------------------------------------------
     // SMPC
     //-----------------------------------------------------------------------------------
-    ss_smpc u_smpc
+    ss_smpc #(.SMPC_HZ(SMPC_HZ), .LONG_CLOCKS(SMPC_LONG_CLOCKS), .AREA(SMPC_AREA)) u_smpc
     (   .i_clk       ( i_clk       ),
         .i_ce        ( i_ce_smpc   ),
         .i_rst_n     ( i_rst_n     ),
@@ -329,9 +336,11 @@ module ss
         .o_cd_on     ( w_cd_on     ),
         .o_clk352    ( o_clk352    ),
         .o_sys_reset ( w_sys_reset ),
+        .o_dev_reset ( w_dev_reset ),
         .o_nmi       ( w_nmi       ),
         .o_irq       ( w_smpc_irq  ),
         .o_pad_irq   ( w_pad_irq   ),
+        .i_vblank_in ( w_vblank_in ),
         .i_pad1      ( i_pad1      ),
         .i_pad2      ( i_pad2      ),
         .i_reset_btn ( i_reset_btn ));
@@ -342,7 +351,7 @@ module ss
     ss_scu u_scu
     (   .i_clk        ( i_clk        ),
         .i_ce         ( i_ce_sys     ),
-        .i_rst_n      ( i_rst_n      ),
+        .i_rst_n      ( w_dev_rst_n  ),
         .i_cpu_req    ( w_c_req && sel_scu ),
         .i_cpu_rgn    ( w_rgn        ),
         .i_cpu_ofs    ( w_ofs        ),
@@ -452,7 +461,7 @@ module ss
     (   .i_clk       ( i_clk       ),
         .i_ce_scsp   ( i_ce_scsp   ),
         .i_ce_68k    ( i_ce_68k    ),
-        .i_rst_n     ( i_rst_n     ),
+        .i_rst_n     ( w_dev_rst_n ),
         .i_snd_on    ( w_snd_on    ),
         .i_b_req     ( w_b_req && b_sc ),
         .i_b_sel     ( w_b_rgn == SS_RGN_SCSP ),
@@ -480,7 +489,7 @@ module ss
     ss_vdp1 u_vdp1
     (   .i_clk       ( i_clk        ),
         .i_ce        ( i_ce_sys     ),
-        .i_rst_n     ( i_rst_n      ),
+        .i_rst_n     ( w_dev_rst_n  ),
         .i_b_req     ( w_b_req && b_v1 ),
         .i_b_sel     ( (w_b_rgn == SS_RGN_VDP1_VRAM) ? 2'd0 :
                        (w_b_rgn == SS_RGN_VDP1_FB)   ? 2'd1 : 2'd2 ),
@@ -507,7 +516,7 @@ module ss
     ss_vdp2 u_vdp2
     (   .i_clk        ( i_clk        ),
         .i_ce_dot     ( i_ce_dot     ),
-        .i_rst_n      ( i_rst_n      ),
+        .i_rst_n      ( w_dev_rst_n  ),
         .i_b_req      ( w_b_req && b_v2 ),
         .i_b_sel      ( (w_b_rgn == SS_RGN_VDP2_VRAM) ? 2'd0 :
                         (w_b_rgn == SS_RGN_VDP2_CRAM) ? 2'd1 : 2'd2 ),
