@@ -95,8 +95,9 @@ module ss_tb;
     initial begin
         repeat (8) @(posedge clk);
         // Nonblocking: a blocking release at the edge raced the DUT's flops, so Verilator
-        // saw reset end a clock earlier than Questa (VER-061). The C-bus does not wait for
-        // the SH-2's clock enable, so that clock decided whether the master ever booted.
+        // saw reset end a clock earlier than Questa (VER-061). Before Gate 3 step 1 the
+        // C-bus did not wait for the SH-2's clock enable, so that clock decided whether the
+        // master ever booted (BUG-088).
         rst_n <= 1'b1;
         repeat (20000) begin
             @(posedge clk);
