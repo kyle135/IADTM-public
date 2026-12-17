@@ -502,7 +502,7 @@ Choices that only a real Saturn, or a document not yet in hand, can settle:
   chips, the SCU and the SCSP at their power-on values) but not how the master
   returns. Here it is an NMI after the change. MAME (read to check, 2026-12-16) also
   ends CKCHG with an NMI to the master and turns the slave and the 68000 off.
-- **D. The 320-mode clock.** The SMPC manual gives 26.8741 MHz; `SS_GATES.md` and D7
+- **D. The 320-mode clock.** The SMPC manual gives 26.8741 MHz; `SS_SCOPE.md` and D7
   use 26.8465 MHz (53.693175 MHz / 2). This affects only the `i_ce_sys` generator's
   ratio.
 - **E. RESENAB or RESDISA after power-on.** The RESENAB page says the reset button's

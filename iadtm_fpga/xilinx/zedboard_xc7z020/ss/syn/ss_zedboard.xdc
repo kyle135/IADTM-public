@@ -25,7 +25,7 @@ set_property -dict { PACKAGE_PIN U14  IOSTANDARD LVCMOS33 } [get_ports { o_led[7
 set_false_path -from [get_ports { i_btnc }]
 set_false_path -to   [get_ports { o_led[*] }]
 
-## D7 (SS_GATES.md): every register and memory inside a hit_sh2 moves only on i_ce_sys,
+## D7 (SS_SCOPE.md): every register and memory inside a hit_sh2 moves only on i_ce_sys,
 ## which never comes on two clocks in a row (hdl/ss_zed_core.sv), so a path that starts
 ## and ends inside the same SH-2 has two clocks. So does a path into an SH-2 from the
 ## registers that stage its inputs on i_ce_sys clocks: ss_cbus's r_m_ready and r_m_rdat

@@ -32,7 +32,7 @@ set_property -dict { PACKAGE_PIN U14  IOSTANDARD LVCMOS33 } [get_ports { o_led[7
 set_false_path -from [get_ports { i_btn_c i_sw[*] }]
 set_false_path -to   [get_ports { o_led[*] }]
 
-## D7 (SS_GATES.md): inside u_sys (the SH-2, its memories and the test sequencer) every
+## D7 (SS_SCOPE.md): inside u_sys (the SH-2, its memories and the test sequencer) every
 ## register and memory moves only on i_ce, which comes every other clock, so a path that
 ## starts and ends there has two clocks. The paths from the top's registers into u_sys
 ## (r_ce on the clock enables above all, which toggles every clock) keep one clock.

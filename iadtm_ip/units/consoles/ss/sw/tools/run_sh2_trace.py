@@ -188,7 +188,7 @@ def main():
     p.add_argument("--directed", nargs="*", default=[])
     p.add_argument("--image", nargs="*", default=[],
                    help="prebuilt flat images (NAME.bin, loaded at 0), run as directed "
-                        "programs (a status is required), e.g. a Yaul-built C program")
+                        "programs (a status is required)")
     p.add_argument("--seeds", default="", help="random seeds, e.g. 1-20")
     p.add_argument("--sh1-seeds", default="", help="random seeds on the SH-1 build")
     p.add_argument("--cache-seeds", default="",

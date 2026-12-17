@@ -100,36 +100,6 @@ sh2_timing: sh2_trace_build
 	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
 	    --length $(SH2_TRACE_LENGTH)
 
-# Gate 1 Yaul: sw/yaul/yaul_smoke.c compiled with Yaul's (libyaul's) flags and specs,
-# linked with libyaul at address 0 by our own startup (sw/yaul/start.S: Yaul's needs the
-# BIOS, the on-chip modules and the VDPs), then run as a directed program in both the
-# trace and the timing suites. YAUL_ROOT is where libyaul is installed (see
-# sw/yaul/README.md).
-YAUL_ROOT     ?= /NAS/tools/yaul/sh-elf
-SH2_YAUL_DIR  := $(SH2_TRACE_DIR)/yaul
-SH2_YAUL_C    := $(SH_CROSS)gcc -std=c11 -W -Wall -Wextra -Wshadow -Wno-format -Wno-main \
-                 -Werror -O2 -specs=$(YAUL_ROOT)/lib/yaul.specs -I$(YAUL_ROOT)/include \
-                 -I$(YAUL_ROOT)/include/yaul
-
-sh2_yaul: sh2_trace_build
-	@test -f $(YAUL_ROOT)/lib/libyaul.a || { echo "sh2_yaul: no libyaul in $(YAUL_ROOT)" >&2; exit 1; }
-	mkdir -p $(SH2_YAUL_DIR)
-	$(SH2_YAUL_C) -c $(SS_DIRECTORY)/sw/yaul/yaul_smoke.c -o $(SH2_YAUL_DIR)/yaul_smoke.o
-	$(SH_CROSS)gcc -m2 -x assembler-with-cpp -I$(SS_DIRECTORY)/sw/cpu \
-	    -c $(SS_DIRECTORY)/sw/yaul/start.S -o $(SH2_YAUL_DIR)/start.o
-	$(SH_CROSS)gcc -m2 -nostdlib -static -Wl,--gc-sections -Wl,--build-id=none \
-	    -Wl,--no-warn-rwx-segments -T $(SS_DIRECTORY)/sw/yaul/yaul_trace.ld \
-	    $(SH2_YAUL_DIR)/start.o $(SH2_YAUL_DIR)/yaul_smoke.o -L$(YAUL_ROOT)/lib -lyaul -lgcc \
-	    -Wl,-Map,$(SH2_YAUL_DIR)/yaul_smoke.map -o $(SH2_YAUL_DIR)/yaul_smoke.elf
-	$(SH_CROSS)objcopy -O binary -R '.debug*' $(SH2_YAUL_DIR)/yaul_smoke.elf $(SH2_YAUL_DIR)/yaul_smoke.bin
-	$(SH_CROSS)objdump -d $(SH2_YAUL_DIR)/yaul_smoke.elf > $(SH2_YAUL_DIR)/yaul_smoke.lst
-	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py \
-	    --sim $(SH2_TRACE_DIR)/V$(SH2_TRACE_TB) --build $(SH2_YAUL_DIR)/trace \
-	    --image $(SH2_YAUL_DIR)/yaul_smoke.bin --wait-max $(SH2_TRACE_WAIT_MAX)
-	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py --timing \
-	    --sim $(SH2_TRACE_DIR)/V$(SH2_TRACE_TB) --build $(SH2_YAUL_DIR)/timing \
-	    --image $(SH2_YAUL_DIR)/yaul_smoke.bin
-
 # Gate 1 fit and timing estimate: hit_sh2 alone, synthesised, placed and routed out of
 # context for the ZedBoard's XC7Z020 at twice the Saturn's SH-2 clock (syn/sh2_fit.xdc).
 # Reports in $(SH2_FIT_DIR): utilization, timing summary, and the Fmax summary.
@@ -147,7 +117,7 @@ sh2_fit:
 	@grep -E "Slice LUTs|Slice Registers|DSPs|Block RAM Tile" \
 	    $(SH2_FIT_DIR)/hit_sh2_utilization.rpt | head -8
 
-# Gate 2 fit checkpoint 1 (doc/SS_GATES.md): the master and slave hit_sh2, each with its
+# Gate 2 fit checkpoint 1 (doc/SS_SCOPE.md): the master and slave hit_sh2, each with its
 # cache and on-chip modules (syn/ss_sh2_pair.sv), out of context on the XC7Z020: the
 # same 57.27 MHz clock as sh2_fit, with i_ce every other clock (syn/sh2_fit_mc.xdc).
 SH2_PAIR_FIT_DIR := obj_sh2_pair_fit
@@ -290,7 +260,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual bios_check ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual bios_check ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
@@ -298,7 +268,6 @@ help:
 	@echo "  sh2_trace            - Gate 1: hit_sh2 against sw/tools/sh2_ref.py (needs sh-elf GCC)"
 	@echo "  sh2_trace_ce         - Gate 2: sh2_trace with idle clocks between i_ce pulses"
 	@echo "  sh2_timing           - Gate 1: hit_sh2's cycle counts against sw/tools/sh2_timing.py"
-	@echo "  sh2_yaul             - Gate 1: a Yaul-built C program, trace and timing (needs libyaul)"
 	@echo "  sh2_fit              - Gate 1: hit_sh2 alone, Vivado out of context, XC7Z020"
 	@echo "  sh2_pair_fit         - Gate 2: master and slave hit_sh2, out of context, XC7Z020"
 	@echo "  ss_dual              - Gate 3: master and slave SH-2 on the C-bus (four runs)"

@@ -455,7 +455,7 @@ The plan:
 
 ### Step 5: fit checkpoint 1 and the clocking decision
 
-**Done (2026-12-13).** The clocking decision is `SS_GATES.md` D7, confirmed.
+**Done (2026-12-13).** The clocking decision is `SS_SCOPE.md` D7, confirmed.
 
 - **The fit:** `make sh2_pair_fit` places and routes the master and the slave, each a
   whole `hit_sh2` (`syn/ss_sh2_pair.sv`, separate ports so neither can be merged into
@@ -543,7 +543,7 @@ says, runs eight of the directed programs:
 The plan:
 
 - **The fit:** two `hit_sh2`, with caches and modules, out of context on the XC7Z020.
-  It is recorded in `SS_GATES.md`'s fit budget as checkpoint 1.
+  It is recorded in `SS_SCOPE.md`'s fit budget as checkpoint 1.
 - **The clock:** decide how the cores are clocked in the system. The Gate 1 core alone
   makes 53.0 MHz, limited by MAC.
 

@@ -10,8 +10,9 @@
 //      (ss_defs.svh) and the offset inside the region's window, with mirrors folded:
 //      the offset keeps only the address bits the device decodes. Combinational.
 //
-//      The map is the one in doc/SS_GATES.md section 1 (after Sega's SCU manual and
-//      Yabause's memory map); addresses no device decodes give SS_RGN_NONE.
+//      The map is the one in doc/SS_SCOPE.md section 1. It was first written after an
+//      emulator's memory map and is still to be checked against Sega's SCU manual
+//      (Gate 0, doc/SS_GATES.md). Addresses no device decodes give SS_RGN_NONE.
 //  Date:        2026-12-11
 //---------------------------------------------------------------------------------------
 `default_nettype none

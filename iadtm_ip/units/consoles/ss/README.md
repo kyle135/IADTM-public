@@ -1,83 +1,147 @@
-# Sega Saturn (SS)
+# Sega Saturn
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-Sega Saturn core, top module `ss`, NTSC: two SH-2s (new `hit_sh2`), the SCU and its DSP,
-VDP1, VDP2, the SCSP with [`mot_68000`](../../cpu/mot_68000/README.md) as its 68EC000, a
-high-level SMPC, and a CD block reading the disc from an SD card. Target: the ZedBoard,
-with the memories in the PS DDR, as the PS1 and TurboDuo do.
+Board-independent Sega Saturn core (NTSC), top module `ss`: two SH-2s (the new
+[`hit_sh2`](../../cpu/hit_sh2/README.md)), the SCU and its DSP, VDP1, VDP2, the SCSP with
+[`mot_68000`](../../cpu/mot_68000/README.md) as its 68EC000, a high-level SMPC, and a CD
+block reading discs from an SD card. Its memories leave `ss` on ports, so the board
+chooses where they live; on the ZedBoard they are in the PS DDR.
 
 **How it works:** [doc/SS_HARDWARE.md](doc/SS_HARDWARE.md) describes the RTL block by
-block. **Scope and gates:** [doc/SS_GATES.md](doc/SS_GATES.md) holds the block inventory,
-what is reused, the memory plan, the fit budget, the risks, the decisions and each gate.
-
-## Quick Start
-
-Needs Verilator 5.052. From this directory:
-
-```bash
-make sim            # top_lint, sh2_trace, then the three benches
-make top_lint       # Verilator -Wall over the whole design
-make ss_dual        # Gate 3: master and slave SH-2 on the C-bus, the slave started by the SMPC
-make ss_smpc        # Gate 3: the SMPC's commands from the master, on the whole top
-make ss_devregs     # Gate 3: the device registers and the CD block from the master, on the whole top
-make bios_check BIOS=<path>  # Gate 3: the user's BIOS on the whole top (read in place, never copied)
-make sh2_trace      # Gates 1-2: hit_sh2 against sw/tools/sh2_ref.py (318 programs)
-make sh2_trace_ce   # Gate 2: the same with idle clocks between the SH-2's i_ce pulses
-make sh2_timing     # Gate 1: the same programs' cycle counts against the pipeline model
-make sh2_yaul       # Gate 1: a Yaul-built C program (needs libyaul: sw/yaul/README.md)
-make sh2_fit        # Gate 1: hit_sh2 alone in Vivado, out of context, on the XC7Z020
-make sh2_pair_fit   # Gate 2: master and slave hit_sh2, fit checkpoint 1
-make sh2_board_sim  # Gate 2: the ZedBoard smoke test's system, one round in Verilator
-make sh2_board_bit  # Gate 2: its bitstream (Vivado; written only if timing is met)
-make sh2_board_program  # Gate 2: load it over JTAG (LED meanings: syn/ss_sh2_zedboard.sv)
-make verilator_all  # ss_map_tb, ss_cbus_tb, ss_tb
-```
-
-SH-2 programs build with `/NAS/tools/sh-elf/bin/sh-elf-gcc -m2` (`sh2_trace` needs it
-for its directed programs; `SH_CROSS=` points elsewhere).
+block. **Gates:** [doc/SS_GATES.md](doc/SS_GATES.md) defines each gate in full.
+**Scope:** [doc/SS_SCOPE.md](doc/SS_SCOPE.md) holds the block inventory, decisions,
+memory plan, fit budget and risks.
 
 ## Status
 
 | | |
 | --- | --- |
-| **Maturity** | Gate 1 done (2026-12-13): the SH-2 core executes the whole instruction set with the manual's cycle counts, and runs a Yaul-built program. Gate 2 done (2026-12-14): the interrupt controller, division unit, FRT, WDT, BSC registers, stubs, cache and DMAC; fit checkpoint 1 (two SH-2s: 21,591 LUTs); a ZedBoard smoke test (one SH-2 at 57.23 MHz passes eight directed programs, 2026-12-14). Gate 3 in progress ([plan](doc/SS_GATE3.md)): step 1 done, the master and slave share the C-bus and the SMPC starts and stops the slave (`make ss_dual`); step 2 done, the SMPC's commands, RTC and SMEM (`ss_smpc_tb`, `make ss_smpc`); step 3 done, register files for the SCU, VDP1, VDP2 and the SCSP, the VDP2's display timing, and a no-disc CD block (`ss_cdblock_tb`, `make ss_devregs`); step 4 done, the C-bus memories in the PS DDR (`ss_ddr`, `ss_ddr_tb`, `make ss_dual` on a DDR model at the board's measured latency) and the ZedBoard build ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)), whose dual test passes on the board; step 5 done in simulation, the US BIOS reaches its menu loop (`make bios_check`): the CD block's signature held until read, B-bus paths to sound RAM and VDP1 memory (`ss_b16`), which live in the same DDR as the C-bus memories (`ss_ddr_arb`, `ss_ddr_arb_tb`), and the SCU's interrupts for the sources that exist, pulled forward from Gate 4 (`ss_scu_tb`). Structure, address decode and C-bus arbiter from Gate 0; the pictures, sound, DMA, timers and the rest of the interrupts still to come |
-| **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter, SH-2 and SH-1 builds), the master booting from a test BIOS on the top, `ss_map` (235,513 addresses checked), `ss_cbus` (9,000 random cycles), MINIT/SINIT |
-| **Missing** | The address map against the SCU manual (Gate 0); everything from Gate 3 on (in progress: [plan](doc/SS_GATE3.md)) |
-| **Boards** | ZedBoard (D1, confirmed after fit checkpoint 1; one SH-2 runs on it: the Gate 2 smoke test). The whole console's board build is [`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md) |
+| **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17) |
+| **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupts for the sources that exist; a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
+| **Missing** | Pictures, sound, DMA, timers, the SCU DSP, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
+| **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
+| **Biggest risk** | The fit: the estimate is 57,600-79,600 LUTs against the XC7Z020's 53,200, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
 
-## Biggest risk
+## Quick Start
 
-Whether it fits. The estimate is 48,000-76,000 LUTs against the XC7Z020's 53,200, and
-VDP2's VRAM alone takes 128 of the 140 block RAM tiles. The core is synthesised for the
-ZedBoard after Gates 2, 6 and 8, and the board decision is revisited each time (see
-[fit checkpoints](doc/SS_GATES.md#fit-checkpoints)).
+Needs Verilator 5.052 and, for the SH-2 programs, the `sh-elf` toolchain
+(`/NAS/tools/sh-elf`; `SH_CROSS=` points elsewhere). From this directory:
+
+```bash
+make sim                          # top_lint, sh2_trace, then the unit benches
+make sh2_trace                    # hit_sh2 against sw/tools/sh2_ref.py (318 programs)
+make ss_dual                      # master and slave on the C-bus, the slave started by the SMPC
+make bios_check BIOS=<path>       # the user's BIOS on the whole top (read in place, never copied)
+```
+
+The board image builds and runs from
+[`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md).
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `hdl/` | RTL (see Modules) and `ss_defs.svh` |
+| `hvl/` | Unit benches, the SH-2 trace bench and monitor, the whole-top benches (`ss_tb`, `ss_dual_tb`, `ss_devregs_tb`, `ss_smpc_sys_tb`, `ss_bios_tb`) and an AXI DDR model |
+| `sw/cpu/` | SH-2 test programs of our own (`*.S`, with `sh2_test.inc`), each checking its own answers |
+| `sw/tools/` | `sh2_ref.py` (reference interpreter), `sh2_timing.py` (pipeline timing model), `sh2_random.py` (random programs), `run_sh2_trace.py`, ROM image tools |
+| `syn/` | Out-of-context fit runs and the Gate 2 one-SH-2 ZedBoard smoke test |
+| `doc/` | Hardware description, gates, scope, and the Gate 3 plan ([SS_GATE3.md](doc/SS_GATE3.md)) |
+
+## Modules
+
+| Module | Role |
+| --- | --- |
+| `ss` | Top level: the two SH-2s, the buses, every device, the memory ports |
+| `hit_sh2` (`cpu/hit_sh2`) | SH-2 (SH7604) with its cache, INTC, DIVU, FRT, WDT, BSC and DMAC |
+| `ss_cbus` | C-bus arbiter: the SCU's DMA, the master and the slave onto one device port |
+| `ss_map` | SH-2 address decode, mirrors folded |
+| `ss_scu`, `ss_scu_dsp` | SCU: the A- and B-bus bridge, interrupt controller, DMA and timers; its DSP |
+| `ss_vdp1`, `ss_vdp2` | Sprite and polygon processor; background processor and video timing |
+| `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
+| `ss_smpc` | System manager at the level of its command interface (decision D3) |
+| `ss_cdblock` | CD block host interface (decision D2: our own firmware to come) |
+| `ss_regfile` | A device's register area as memory, for the devices not yet built |
+| `ss_b16` | A 32-bit B-bus cycle onto a 16-bit memory (sound RAM, VDP1) |
+| `ss_ddr`, `ss_ddr_arb` | The C-bus memories, sound RAM and VDP1 memory in an external DDR over one AXI3 port |
+
+## Memory Map and Clocking
+
+| SH-2 address | Function |
+| --- | --- |
+| `0x0000_0000` | BIOS ROM (512 KB) |
+| `0x0010_0000` | SMPC registers |
+| `0x0018_0000` | Backup RAM (32 KB, odd bytes) |
+| `0x0020_0000` | WRAM-L (1 MB) |
+| `0x0100_0000` / `0x0180_0000` | MINIT / SINIT |
+| `0x0200_0000`-`0x04FF_FFFF` | A-bus CS0/CS1: cartridge |
+| `0x0580_0000` | A-bus CS2: CD block |
+| `0x05A0_0000` / `0x05B0_0000` | Sound RAM / SCSP registers |
+| `0x05C0_0000` / `0x05C8_0000` / `0x05D0_0000` | VDP1 VRAM / framebuffer / registers |
+| `0x05E0_0000` / `0x05F0_0000` / `0x05F8_0000` | VDP2 VRAM / colour RAM / registers |
+| `0x05FE_0000` | SCU registers |
+| `0x0600_0000` | WRAM-H (1 MB) |
+
+The full map, with the cache-through, purge and array areas, is in
+[SS_SCOPE.md](doc/SS_SCOPE.md#sh-2-address-map-master-and-slave-cached-area); it is still
+to be checked against the SCU manual (Gate 0). The system clock is 26.8465 MHz in the
+320-wide modes and 28.6364 MHz in the 352-wide modes (the SMPC's CKCHG320/352 switch
+them); the SCSP runs at 22.5792 MHz and the 68EC000 at half that. In the core, one fabric
+clock of at least twice the SH-2 clock drives everything, with clock enables marking each
+part's clocks (decision D7).
+
+## Verification
+
+| Command | What it checks |
+| --- | --- |
+| `make top_lint` | Verilator `-Wall` over the whole design |
+| `make sh2_trace`, `make sh2_trace_ce` | `hit_sh2` against `sh2_ref.py`, trace for trace (318 programs; the second with idle clocks between `i_ce` pulses) |
+| `make sh2_timing` | The same programs' cycle counts against `sh2_timing.py` |
+| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_b16_tb`, `ss_scu_tb` |
+| `make ss_dual`, `make ss_smpc`, `make ss_devregs` | Gate 3 programs on the whole top |
+| `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its first VDP2 register write |
+| `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |
+| `make sh2_board_sim`, `make sh2_board_bit`, `make sh2_board_program` | The Gate 2 smoke test: one `hit_sh2` on the ZedBoard |
+
+Every check is judged by Sega's and Hitachi's manuals and our own reference models and
+programs; see [what counts as evidence](doc/SS_GATES.md#evidence).
+
+## Board Builds
+
+| Board | Directory | State |
+| --- | --- | --- |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md) | Hardware Verified for Gate 3's dual test (2026-12-16); the US BIOS starts on it (2026-12-17). No picture, sound, pad or disc yet |
 
 ## Gates
 
-| Gate | Goal | Status |
+Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
+
+| Gate | Scope | Status |
 | --- | --- | --- |
-| 0 | Structural sketch and toolchain | Done but one item: the map against the SCU manual |
-| 1 | SH-2 instruction correctness | Done: instructions, branches, exceptions and interrupts match the reference; the manual's cycle counts; a Yaul-built program |
-| 2 | SH-2 on-chip modules and cache | Done (2026-12-14): INTC, DIVU, FRT, WDT, BSC, stubs, cache, DMAC; fit checkpoint 1; the ZedBoard smoke test |
-| 3 | Two CPUs on the bus; the BIOS starts | Steps 1-5 done ([plan](doc/SS_GATE3.md)): the C-bus, the SMPC's commands, the device registers, the DDR (dual test on the ZedBoard), and the US BIOS to its menu loop in simulation. The slave's start waits for a disc boot |
-| 4 | SCU: interrupts, DMA, timers, DSP | Not started; the interrupts of the sources that exist came with Gate 3 step 5 |
-| 5 | VDP2 first pixel | Not started |
-| 6 | VDP1 and the sprite layer: the BIOS logo | Not started |
-| 7 | SCSP and the sound CPU: the BIOS chime | Not started |
+| 0 | Structure and toolchain | One item open: the address map against the SCU manual |
+| 1 | SH-2 instruction set | Done (2026-12-13) |
+| 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
+| 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
+| 4 | SCU: interrupts, DMA, timers, DSP | Not started |
+| 5 | VDP2 scroll planes | Not started |
+| 6 | VDP1 and the sprite layer | Not started |
+| 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |
-| 9 | SMPC peripherals, RTC, backup RAM | Not started; the RTC and SMEM came with Gate 3 step 2 |
-| 10 | CD block, disc on an SD card | Not started |
-| 11 | Board image: the BIOS and a homebrew disc | Not started |
-| 12 | Commercial discs and the cartridge port | Not started |
+| 9 | SMPC peripherals and backup RAM | Not started |
+| 10 | CD block and discs from the SD card | Not started |
+| 11 | Board image | Not started |
+| 12 | Compatibility | Not started |
 | 13 | Timing accuracy | Not started |
 
 ## References
 
 - [`doc/SS_HARDWARE.md`](doc/SS_HARDWARE.md): how the RTL works
-- [`doc/SS_GATES.md`](doc/SS_GATES.md): scope, decisions and gates
-- Sega Saturn hardware manuals: SCU, VDP1, VDP2, SCSP, SMPC, CD block
-- Hitachi SH7604 hardware manual; SH-1/SH-2 programming manual
-- Mednafen (`ss`) and Yabause, for behaviour only; Yaul (libyaul) for homebrew test programs
+- [`doc/SS_GATES.md`](doc/SS_GATES.md): gate definitions
+- [`doc/SS_SCOPE.md`](doc/SS_SCOPE.md): scope, decisions, memory plan, fit budget, risks
+- [`doc/SS_GATE3.md`](doc/SS_GATE3.md): the Gate 3 plan and record
+- Sega's Saturn manuals: SCU, VDP1, VDP2, SCSP, SMPC, the CD block's host interface
+- Hitachi's SH7604 hardware manual and SH-1/SH-2 programming manual
+- [Console status](../CATEGORY.md#console-status)

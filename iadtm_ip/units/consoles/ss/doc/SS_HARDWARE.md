@@ -1,7 +1,7 @@
 # Sega Saturn — How the RTL Works
 
 This describes the RTL as it stands, block by block. It grows with each gate; what the
-machine contains and the plan are in [SS_GATES.md](SS_GATES.md).
+machine contains and the plan are in [SS_SCOPE.md](SS_SCOPE.md); the gates in [SS_GATES.md](SS_GATES.md).
 
 **State (Gate 1 in progress):** the structure is in place. `ss_map`, `ss_cbus`, the
 MINIT/SINIT pulses and the two SH-2 cores are real logic; every other block has its full
@@ -23,7 +23,7 @@ until the SMPC's SSHON, which arrives with the SMPC at Gate 3.
 ```
 
 Every memory except VDP2's leaves the core on a port, so a board decides where it lives
-(the ZedBoard puts them in PS DDR; see the memory plan in SS_GATES.md section 4).
+(the ZedBoard puts them in PS DDR; see the memory plan in SS_SCOPE.md section 4).
 
 ### The port handshake
 
