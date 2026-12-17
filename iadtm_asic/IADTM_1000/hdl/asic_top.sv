@@ -514,7 +514,10 @@ module asic_top
         .p_HWDATA               ( w_cpu_p_HWDATA             ), // [O][32]   P-bus write data
         .p_HRDATA               ( w_cpu_p_HRDATA             ), // [I][32]   P-bus read data
         .p_HREADY               ( w_cpu_p_HREADY             ), // [I][1]    P-bus ready
-        .hw_irq                 ( w_cpu_irq                  )  // [I][6]    Peripheral interrupts
+        .hw_irq                 ( w_cpu_irq                  ), // [I][6]    Peripheral interrupts
+        .nmi                    ( '0                         ), // [I][N]    No NMI source (FEAT-051)
+        .soft_reset             ( '0                         ), // [I][N]    No soft-reset source
+        .dint                   ( '0                         )  // [I][N]    No EJTAG probe (EJTAG = 0)
     );
 
     //-----------------------------------------------------------------------------------

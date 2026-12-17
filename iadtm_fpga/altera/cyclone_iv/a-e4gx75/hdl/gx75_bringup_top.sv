@@ -492,7 +492,10 @@ module gx75_bringup_top
         .i_HRDATA ( i_HRDATA    ), .i_HREADY( i_HREADY), .i_HRESP  ( 2'b00    ),
         .d_HSEL   ( d_HSEL      ), .d_HADDR ( d_HADDR ), .d_HWRITE ( d_HWRITE ), .d_HSIZE ( d_HSIZE ),
         .d_HTRANS ( d_HTRANS    ), .d_HPROT ( d_HPROT ), .d_HWDATA ( d_HWDATA ),
-        .d_HRDATA ( d_HRDATA    ), .d_HREADY( d_HREADY), .d_HRESP  ( 2'b00    ));
+        .d_HRDATA ( d_HRDATA    ), .d_HREADY( d_HREADY), .d_HRESP  ( 2'b00    ),
+        // No interrupt, NMI, soft-reset, EJTAG or EIC sources in this top (FEAT-051)
+        .hw_irq   ( 6'b0 ), .nmi ( 1'b0 ), .soft_reset ( 1'b0 ), .dint ( 1'b0 ),
+        .eic_ss   ( 4'd0 ), .eic_local ( ), .eic_ack ( ));
 
     gx75_ahb_ram #(.AW(12), .WRITABLE(0), .INIT_FILE("../sw/fw/boot_rom.hex")) u_boot_rom
     (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),

@@ -152,7 +152,7 @@ module mips32_1x2_tb;
         .p_HWDATA  ( p_HWDATA ),
         .p_HRDATA  ( p_HRDATA ),
         .p_HREADY  ( p_HREADY ),
-        .hw_irq    ( hw_irq   ));
+        .hw_irq    ( hw_irq   ), .nmi('0), .soft_reset('0), .dint('0));
 
     //-----------------------------------------------------------------------------------
     // Simple AHB slave – return NOP on every read, ACK in 1 cycle

@@ -2160,7 +2160,7 @@ module mips32_1
     localparam int DLINE_B = (DCACHE_CFG[5:3] != 3'd0) ? (2 << DCACHE_CFG[5:3]) : 0;
     localparam logic [D-1:0] HWR_SYNCI_STEP = D'((ILINE_B == 0) ? DLINE_B : (DLINE_B == 0) ? ILINE_B
                                                  : ((ILINE_B < DLINE_B) ? ILINE_B : DLINE_B));
-    wire [D-1:0] wb_hwr_dat = (ex_hwr_sel == 2'd0) ? D'(CORE_ID[9:0]) :
+    wire [D-1:0] wb_hwr_dat = (ex_hwr_sel == 2'd0) ? D'(10'(CORE_ID)) :
                               (ex_hwr_sel == 2'd1) ? HWR_SYNCI_STEP :
                               (ex_hwr_sel == 2'd2) ? cp0_rdata : D'(1);
     assign wb_c_dat = wb_from_pgpr ? wb_pgpr_dat :

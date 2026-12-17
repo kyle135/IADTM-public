@@ -55,7 +55,13 @@ module mips32_1x4 #(
     parameter logic [3:0] FPU_ENABLE = 4'b1111,
     // JTAG debug block (HW-017): 1 builds mips32_1x4_debug as a data-bus master behind the
     // dbg_* virtual JTAG node ports; 0 leaves it out (and the data arbiter at NUM_CORES)
-    parameter bit DEBUG_ENABLE = 1'b0
+    parameter bit DEBUG_ENABLE = 1'b0,
+    // mips32_1 options for every core (FEAT-051; the core README describes each). EIC is
+    // not offered: mips32_1x4_irq_ctrl routes hw_irq to the cores.
+    parameter int SHADOW_SETS = 1,       // GPR shadow sets: 1, 2 or 4
+    parameter bit BIG_ENDIAN  = 1'b0,    // big-endian data (BE-32)
+    parameter bit EJTAG       = 1'b0,    // EJTAG debug mode, the processor side
+    parameter bit MIPS16      = 1'b0     // the MIPS16e ASE
 ) (
     // Global signals
     input  wire                   clk,
@@ -85,6 +91,12 @@ module mips32_1x4 #(
 
     // External interrupt lines, routed to each core by mips32_1x4_irq_ctrl
     input  wire [5:0]             hw_irq,
+
+    // Per-core NMI, soft reset and EJTAG debug interrupt (FEAT-051): a rising edge
+    // requests one. Tie to 0 if unused; dint needs EJTAG.
+    input  wire [NUM_CORES-1:0]   nmi,
+    input  wire [NUM_CORES-1:0]   soft_reset,
+    input  wire [NUM_CORES-1:0]   dint,
 
     // JTAG debug: a virtual JTAG node's signals (sld_virtual_jtag tck, tdi, tdo and
     // virtual_state_cdr/sdr/udr); used only when DEBUG_ENABLE = 1, else tie to 0
@@ -210,7 +222,11 @@ module mips32_1x4 #(
                 .FPU_ENABLE(FPU_ENABLE[core_id]),
                 .LINE_PORT(1'b1),
                 .ICACHE_CFG(L1_CONFIG1),
-                .DCACHE_CFG(DCACHE_ENABLE ? L1_CONFIG1 : 9'd0)
+                .DCACHE_CFG(DCACHE_ENABLE ? L1_CONFIG1 : 9'd0),
+                .SHADOW_SETS(SHADOW_SETS),
+                .BIG_ENDIAN(BIG_ENDIAN),
+                .EJTAG(EJTAG),
+                .MIPS16(MIPS16)
             ) u_cpu (
                 .i_clk          (clk),
                 .i_rst_n         (w_core_rst_n[core_id]),
@@ -244,10 +260,10 @@ module mips32_1x4 #(
 
                 // Performance-counter events 4-7 (FEAT-026): I-cache fills, D-cache load
                 // misses, D-cache load hits, other cores' stores on the shared data bus
-                .nmi            ( 1'b0 ),                // NMI: none yet (FEAT-051 step 4)
-                .dint           ( 1'b0 ),                // EJTAG debug interrupt: none (FEAT-051 step 9)
-                .soft_reset     ( 1'b0 ),                // Soft reset: none yet (FEAT-051 step 4)
-                .eic_ss         ( 4'd0 ),                // No interrupt controller (FEAT-051 step 4)
+                .nmi            ( nmi[core_id] ),        // NMI (FEAT-051 step 4)
+                .dint           ( dint[core_id] ),       // EJTAG debug interrupt (FEAT-051 step 9)
+                .soft_reset     ( soft_reset[core_id] ), // Soft reset (FEAT-051 step 4)
+                .eic_ss         ( 4'd0 ),                // No EIC in this top
                 .eic_local      (      ),
                 .eic_ack        (      ),
                 .perf_ext       ({w_snoop && (w_d_master != D_GW'(core_id)), w_dc_load_hit[core_id],

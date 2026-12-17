@@ -41,7 +41,14 @@ module mips32_1x2
     parameter BOOT_ROM_HEX_FILE = "hdl/boot_rom.hex",
     // Per-core FPU (cpu/fpu_integration): bit n = 1 gives core n its own CP1; 0 builds it
     // without one (CP1 encodings raise Coprocessor Unusable). CP1 is never shared.
-    parameter logic [NUM_CORES-1:0] FPU_ENABLE = '1
+    parameter logic [NUM_CORES-1:0] FPU_ENABLE = '1,
+    // mips32_1 options for every core (FEAT-051; the core README describes each). EIC is
+    // not offered: hw_irq goes to every core, so an external controller's level could not
+    // name one core.
+    parameter int SHADOW_SETS = 1,   // GPR shadow sets: 1, 2 or 4
+    parameter bit BIG_ENDIAN  = 1'b0,// big-endian data (BE-32)
+    parameter bit EJTAG       = 1'b0,// EJTAG debug mode, the processor side
+    parameter bit MIPS16      = 1'b0 // the MIPS16e ASE
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
@@ -85,7 +92,10 @@ module mips32_1x2
     //-------------------------------//------------------------------------------------
     // Hardware Interrupt Lines      // Descriptions
     //-------------------------------//------------------------------------------------
-    input  wire [  5:0] hw_irq       // HW interrupt lines — broadcast to all NUM_CORES cores
+    input  wire [  5:0] hw_irq,      // HW interrupt lines — broadcast to all NUM_CORES cores
+    input  wire [NUM_CORES-1:0] nmi,        // Per-core NMI: a rising edge requests one (FEAT-051)
+    input  wire [NUM_CORES-1:0] soft_reset, // Per-core soft reset: a rising edge requests one
+    input  wire [NUM_CORES-1:0] dint        // Per-core EJTAG debug interrupt (with EJTAG)
 );
 
     //-----------------------------------------------------------------------------------
@@ -190,7 +200,11 @@ module mips32_1x2
                 .D        ( D 						 ), // AHB data width
                 .O  	  ( O 						 ), // GPR address width
                 .CORE_ID  ( ci						 ), // Per-core CPUNum for EBase[9:0]
-                .FPU_ENABLE ( FPU_ENABLE[ci]		 ))// Per-core CP1 (FPU)
+                .FPU_ENABLE ( FPU_ENABLE[ci]		 ), // Per-core CP1 (FPU)
+                .SHADOW_SETS( SHADOW_SETS            ), // FEAT-051 options
+                .BIG_ENDIAN ( BIG_ENDIAN             ),
+                .EJTAG      ( EJTAG                  ),
+                .MIPS16     ( MIPS16                 ))
             u_core
 			(	//--------------------------------------//-------------------------------
 				// Global Signals
@@ -219,10 +233,10 @@ module mips32_1x2
                 .d_HWDATA ( w_cd_HWDATA[ci*D +: D]   ),  // [  D]
                 .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
                 .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
-                .nmi      ( 1'b0                     ), // [  1]  NMI: none (FEAT-051 step 4)
-                .dint     ( 1'b0                     ), // [  1]  EJTAG debug interrupt: none (FEAT-051 step 9)
-                .soft_reset( 1'b0                    ), // [  1]  Soft reset: none (FEAT-051 step 4)
-                .eic_ss    ( 4'd0                    ), // [  4]  No interrupt controller (FEAT-051 step 4)
+                .nmi      ( nmi[ci]                  ), // [  1]  NMI (FEAT-051 step 4)
+                .dint     ( dint[ci]                 ), // [  1]  EJTAG debug interrupt (FEAT-051 step 9)
+                .soft_reset( soft_reset[ci]          ), // [  1]  Soft reset (FEAT-051 step 4)
+                .eic_ss    ( 4'd0                    ), // [  4]  No EIC in this top
                 .eic_local (                         ), // [  4]
                 .eic_ack   (                         ), // [  1]
                 .perf_ext ( 4'h0                     ), // [  4]  Performance-counter events 4-7: none (FEAT-026)

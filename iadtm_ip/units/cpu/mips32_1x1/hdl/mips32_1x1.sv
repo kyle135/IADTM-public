@@ -22,7 +22,14 @@
 
 module mips32_1x1 #(
     parameter ADDR_BITS = 32,
-    parameter DATA_BITS = 32
+    parameter DATA_BITS = 32,
+    // mips32_1 options (FEAT-051; the core README describes each). The defaults are the
+    // core's: no shadow sets, no EIC, little-endian, no EJTAG, no MIPS16e.
+    parameter int SHADOW_SETS = 1,       // GPR shadow sets: 1, 2 or 4
+    parameter bit EIC_ENABLE  = 1'b0,    // hw_irq is an external controller's RIPL (EIC mode)
+    parameter bit BIG_ENDIAN  = 1'b0,    // big-endian data (BE-32)
+    parameter bit EJTAG       = 1'b0,    // EJTAG debug mode, the processor side
+    parameter bit MIPS16      = 1'b0     // the MIPS16e ASE
 ) (
     // Global signals
     input  wire                   clk,
@@ -50,14 +57,28 @@ module mips32_1x1 #(
     output wire [DATA_BITS-1:0]   d_HWDATA,
     input  wire [DATA_BITS-1:0]   d_HRDATA,
     input  wire                   d_HREADY,
-    input  wire [1:0]             d_HRESP
+    input  wire [1:0]             d_HRESP,
+
+    // Interrupts and resets (FEAT-051). Tie to 0 if unused.
+    input  wire [5:0]             hw_irq,      // Interrupt lines (the RIPL with EIC_ENABLE)
+    input  wire                   nmi,         // NMI: a rising edge requests one
+    input  wire                   soft_reset,  // Soft reset: a rising edge requests one
+    input  wire                   dint,        // EJTAG debug interrupt (with EJTAG)
+    input  wire [3:0]             eic_ss,      // EIC: the shadow set for the RIPL
+    output wire [3:0]             eic_local,   // EIC: the core's own requests {PCI, TI, IP1, IP0}
+    output wire                   eic_ack      // EIC: the core took the interrupt presented
 );
 
     // Instantiate single MIPS32 core
     mips32_1 #(
         .A          ( ADDR_BITS   ),
         .D          ( DATA_BITS   ),
-        .CORE_ID    ( 0           )
+        .CORE_ID    ( 0           ),
+        .SHADOW_SETS( SHADOW_SETS ),
+        .EIC_ENABLE ( EIC_ENABLE  ),
+        .BIG_ENDIAN ( BIG_ENDIAN  ),
+        .EJTAG      ( EJTAG       ),
+        .MIPS16     ( MIPS16      )
     ) u_cpu (
         .i_clk      ( clk         ),
         .i_rst_n     ( rst_n        ),
@@ -84,14 +105,14 @@ module mips32_1x1 #(
         .d_HWDATA   ( d_HWDATA    ),
         .d_HRDATA   ( d_HRDATA    ),
         .d_HREADY   ( d_HREADY    ),
-        .nmi        ( 1'b0        ), // NMI: none (FEAT-051 step 4)
-        .dint       ( 1'b0        ), // EJTAG debug interrupt: none (FEAT-051 step 9)
-        .soft_reset ( 1'b0        ), // Soft reset: none (FEAT-051 step 4)
-        .eic_ss     ( 4'd0        ), // No interrupt controller (FEAT-051 step 4)
-        .eic_local  (             ),
-        .eic_ack    (             ),
+        .nmi        ( nmi         ),
+        .dint       ( dint        ),
+        .soft_reset ( soft_reset  ),
+        .eic_ss     ( eic_ss      ),
+        .eic_local  ( eic_local   ),
+        .eic_ack    ( eic_ack     ),
         .perf_ext   ( 4'h0        ), // Performance-counter events 4-7: none (FEAT-026)
-        .hw_irq     ( 6'b0        ),
+        .hw_irq     ( hw_irq      ),
         .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
         .o_icache_invalidate (    ),  // No I-cache in this top
         .o_dcache_invalidate (    ),  // No D-cache in this top

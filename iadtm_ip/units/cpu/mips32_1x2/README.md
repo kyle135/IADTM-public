@@ -714,6 +714,14 @@ override, not a `mips32_1x2` top-level parameter.
 | `A` | `32` | AHB address width. |
 | `D` | `32` | AHB data width. |
 | `O` | `5` | GPR and coprocessor register-address width. |
+| `FPU_ENABLE` | `'1` | Bit n = 1 gives core n its own CP1. |
+| `SHADOW_SETS` | `1` | Every core's GPR shadow sets: 1, 2 or 4 (FEAT-051; see the [`mips32_1` README](../mips32_1/README.md)). |
+| `BIG_ENDIAN` | `0` | Every core big-endian (BE-32). |
+| `EJTAG` | `0` | Every core with EJTAG debug mode (the processor side). |
+| `MIPS16` | `0` | Every core with the MIPS16e ASE. |
+
+`EIC_ENABLE` is not offered: `hw_irq` reaches every core, so an external controller's level
+could not name one core.
 
 ---
 
@@ -732,6 +740,9 @@ and `NUM_CORES` refer to the parameters in [§5](#5-parameters).
 | `cpu_rst_n` | in | 1 | Active-low asynchronous global reset. |
 | `core_enable` | in | `NUM_CORES` | Per-core run mask; a low bit holds that core in reset. |
 | `hw_irq` | in | 6 | Hardware interrupt lines broadcast to every core. |
+| `nmi` | in | `NUM_CORES` | Per-core NMI: a rising edge requests one (FEAT-051). Tie 0 if unused. |
+| `soft_reset` | in | `NUM_CORES` | Per-core soft reset: a rising edge requests one. Tie 0 if unused. |
+| `dint` | in | `NUM_CORES` | Per-core EJTAG debug interrupt; ignored without `EJTAG`. Tie 0 if unused. |
 
 Every `mips32_1x2` port is synchronous to `cpu_clk`; no internal multi-clock path exists.
 An integration must either clock the attached AHB slave with `cpu_clk` or place a complete
@@ -1464,6 +1475,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 1.0 | 2026-12-16 | _pending_ | **FEAT-051 options and per-core inputs brought out.** Parameters `SHADOW_SETS`, `BIG_ENDIAN`, `EJTAG` and `MIPS16` pass to every core; ports `nmi`, `soft_reset` and `dint` (one bit per core) replace the tie-offs. The IADTM_1000 ASIC top and both benches tie them to 0. `make verilator_all` passes (wrapper 12/12, decoder 10/10, LL/SC 5/5, irq 18/18). | FEAT-051 |
 | 0.9 | 2026-12-09 | _pending_ | **Closed `VER-046`: a bench drives `hw_irq` through the complex.** New `hvl/mips32_1x2_irq_tb.sv` (`make verilator_irq`, added to `verilator_all`) and its boot program `hvl/mips32_1x2_irq_boot.S` (assembled with `llvm-mc -triple=mipsel`; `hvl/mips32_1x2_irq_boot.hex`). Both cores enable IM7..IM2, and the handler logs Cause to a per-core area on the peripheral port (`0x1000_0000 + 0x100 * CPUNum`, from EBase) and masks the lines it saw. Each of `hw_irq[0]`..`[5]` alone reaches both cores with only `Cause.IP2`..`IP7` set and ExcCode 0; nothing more is taken once every line is masked; with core 1 held in reset, core 0 takes `hw_irq[2]` and core 1 nothing. 18 of 18 (Verilator 5.052); copies with core 1's lines tied low or the six lines reversed fail. `make verilator_all` (all five benches) passes. No RTL change. | `VER-046` |
 | 0.8 | 2026-12-08 | _pending_ | **`mips32_1x2_tb` T5 follows `ahb_arbiter`'s input stages (`VER-063`).** The reworked arbiter accepts an idle master's transfer at once and holds it in a pending register, so a core waiting for the instruction bus no longer keeps its request on its own port, and T5 stopped as soon as both cores were serviced, before seeing both request in one cycle ("no simultaneous requests observed"; it passed against the arbiter before `d0350930`). T5 now also counts a cycle with both cores' transfers outstanding in `u_i_arb` (`r_acc`) and watches until it has seen contention and service for both. `make verilator_all` (all four benches) and `make questa_all` pass. | — |
 | 0.7 | 2026-12-07 | `454ebf3a` | **Closed `VER-050`: the boot ROM's port B is simulated.** `make verilator_all` (Verilator 5.052, `6b565d2e`): the wrapper bench boots its jump-to-kseg0 image through port B, 12 PASS; AHB decoder 10 PASS; data-arbiter repro passes; LL/SC 5 of 5. `IADTM_1000` `make check` elaborates with the new port. | `VER-050` |

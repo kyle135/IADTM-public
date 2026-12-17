@@ -843,6 +843,9 @@ module fpga_top
         // Interrupts                          // Size & Descriptions
         // ------------------------------------//----------------------------------------
         .hw_irq          ( w_cpu_irq[5:0]   ), // [ 6] Routed per core by IRQ_MASK
+        .nmi             ( 4'b0             ), // [ 4] No NMI source (FEAT-051)
+        .soft_reset      ( 4'b0             ), // [ 4] No soft-reset source
+        .dint            ( 4'b0             ), // [ 4] No EJTAG probe (EJTAG = 0)
         //-------------------------------------//----------------------------------------
         // JTAG debug (virtual JTAG node 0)    // Size & Descriptions
         //-------------------------------------//----------------------------------------

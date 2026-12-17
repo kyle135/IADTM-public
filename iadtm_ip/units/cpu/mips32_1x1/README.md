@@ -21,8 +21,12 @@ bring-up image (`iadtm_fpga/altera/cyclone_iv/a-e4gx75`).
 - 1× `mips32_1` core (`CORE_ID = 0`, default parameters: FPU on, no CP2, no line port).
 - No cache: the instruction and data masters connect straight to the ports.
 - The `i_HRESP`/`d_HRESP` inputs are unused (the core takes no bus errors).
-- `hw_irq`, `ll_invalidate` and the CP2 inputs are tied to 0, so the core takes no
-  hardware interrupts.
+- `hw_irq`, `nmi`, `soft_reset`, `dint` and `eic_ss` are ports, passed straight to the core,
+  and `eic_local`/`eic_ack` come back out (FEAT-051). `ll_invalidate` and the CP2 inputs are
+  tied to 0. The A-E4GX image ties every interrupt input to 0.
+- Parameters `SHADOW_SETS` (1), `EIC_ENABLE` (0), `BIG_ENDIAN` (0), `EJTAG` (0) and `MIPS16`
+  (0) pass to the core; the defaults are the core's own. The
+  [`mips32_1` README](../mips32_1/README.md) describes each option and port.
 - Boots from `0xBFC0_0000` (physical `0x1FC0_0000`).
 
 ### Memory Map
@@ -46,7 +50,7 @@ and is marked **Complete**.
 - Gate 1 — single-core aggregation (one `mips32_1` core, buses passed straight through). **Complete.**
 - Gate 2 — per-core subsystems inherited from `mips32_1` (CP0 / CP1 / MMU; core-level UVM). **Complete.**
 - Gate 3 — boot from `0xBFC0_0000` (physical `0x1FC0_0000`). **Complete** (structural).
-- Gate 4 — verification baseline (reset, fetch, and four-cycle AHB wait-state smoke). **Complete** (`make verilator_all`, 2026-08-05).
+- Gate 4 — verification baseline (reset, fetch, and four-cycle AHB wait-state smoke). **Complete** (`make verilator_all`, 2026-08-05). Since 2026-12-16 the bench builds every FEAT-051 option and checks that a rising `nmi` and a rising `soft_reset` each send fetch back to the reset vector.
 - Gate 5 — synthesis + place-and-route closure. **Complete** on the EP4CGX75 (A-E4GX image, 25 MHz CPU clock).
 - Gate 6 — FPGA bring-up. **Complete** on the A-E4GX (2026-11-27, CHANGELOG 2.08): the boot ROM's DDR2 test passes and host-loaded programs run.
 
@@ -62,11 +66,12 @@ and is marked **Complete**.
 
 ### Roadmap Ladder
 
-- None for the wrapper. Hardware interrupts would need `hw_irq` brought out to a port.
+- None for the wrapper.
 
 ## Revision History
 
 | Date | Change | Engineer |
 |------|--------|----------|
+| 2026-12-16 | FEAT-051 options and ports brought out: parameters `SHADOW_SETS`, `EIC_ENABLE`, `BIG_ENDIAN`, `EJTAG`, `MIPS16`; ports `hw_irq`, `nmi`, `soft_reset`, `dint`, `eic_ss`, `eic_local`, `eic_ack` (were tied off inside). The A-E4GX top ties the new inputs to 0. Bench: all options on, NMI and soft reset restart fetch. | Kyle D. Gilsdorf |
 | 2026-12-07 | Accuracy pass: no cache in the wrapper, interrupts tied off, the memory map belongs to the system, Gates 5 and 6 complete on the A-E4GX. | Kyle D. Gilsdorf |
 | 2026-07-21 | Added unit README with the staged gate ladder. | Kyle D. Gilsdorf |

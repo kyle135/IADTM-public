@@ -104,7 +104,7 @@ module mips32_1x4_debug_tb;
         .d_HSEL(d_HSEL), .d_HADDR(d_HADDR), .d_HWRITE(d_HWRITE), .d_HSIZE(d_HSIZE),
         .d_HTRANS(d_HTRANS), .d_HPROT(d_HPROT), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(d_ready),
-        .hw_irq(6'b0),
+        .hw_irq(6'b0), .nmi('0), .soft_reset('0), .dint('0),
         .dbg_tck(tck), .dbg_tdi(tdi), .dbg_tdo(tdo), .dbg_cdr(cdr), .dbg_sdr(sdr), .dbg_udr(udr));
 
     //-----------------------------------------------------------------------------------

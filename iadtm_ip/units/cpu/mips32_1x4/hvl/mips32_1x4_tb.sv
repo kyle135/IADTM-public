@@ -45,7 +45,7 @@ module mips32_1x4_tb;
         .d_HWDATA(d_HWDATA),
         .d_HRDATA(32'b0),
         .d_HREADY(d_HREADY),
-        .hw_irq(hw_irq)
+        .hw_irq(hw_irq), .nmi('0), .soft_reset('0), .dint('0)
     );
 
     initial begin

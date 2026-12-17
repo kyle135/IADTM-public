@@ -54,7 +54,7 @@ module mips32_1x2_irq_tb;
         .d_HADDR ( d_HADDR ), .d_HWDATA ( d_HWDATA ), .d_HRDATA ( 32'h0 ), .d_HREADY ( 1'b1 ),
         .p_HSEL ( p_HSEL ), .p_HWRITE ( p_HWRITE ), .p_HTRANS ( p_HTRANS ), .p_HSIZE ( p_HSIZE ),
         .p_HADDR ( p_HADDR ), .p_HWDATA ( p_HWDATA ), .p_HRDATA ( 32'h0 ), .p_HREADY ( 1'b1 ),
-        .hw_irq ( hw_irq )
+        .hw_irq ( hw_irq ), .nmi('0), .soft_reset('0), .dint('0)
     );
 
     // Peripheral port: a write's data comes in the AHB data phase, the cycle after its

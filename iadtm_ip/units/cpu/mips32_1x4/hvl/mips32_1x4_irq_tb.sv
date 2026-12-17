@@ -71,7 +71,7 @@ module mips32_1x4_irq_tb;
         .d_HSEL(d_HSEL), .d_HADDR(d_HADDR), .d_HWRITE(d_HWRITE), .d_HSIZE(d_HSIZE),
         .d_HTRANS(d_HTRANS), .d_HPROT(d_HPROT), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(d_ready),
-        .hw_irq(hw_irq));
+        .hw_irq(hw_irq), .nmi('0), .soft_reset('0), .dint('0));
 
     //-----------------------------------------------------------------------------------
     // Scoreboard

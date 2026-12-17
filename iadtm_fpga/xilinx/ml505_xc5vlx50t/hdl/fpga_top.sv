@@ -801,7 +801,14 @@ module fpga_top
         .d_HWDATA            ( w_core_d_HWDATA  ), // [32] Data HWDATA
         .d_HRDATA            ( w_core_d_HRDATA  ), // [32] Data HRDATA
         .d_HREADY            ( w_core_d_HREADY  ), // [ 1] Data HREADY
-        .d_HRESP             ( 2'b00            ));// [ 2] Data HRESP (no slave reports errors)
+        .d_HRESP             ( 2'b00            ), // [ 2] Data HRESP (no slave reports errors)
+        .hw_irq              ( 6'b0             ), // [ 6] No interrupt lines in this top
+        .nmi                 ( 1'b0             ), // [ 1] No NMI source (FEAT-051)
+        .soft_reset          ( 1'b0             ), // [ 1] No soft-reset source
+        .dint                ( 1'b0             ), // [ 1] No EJTAG probe (EJTAG = 0)
+        .eic_ss              ( 4'd0             ), // [ 4] No EIC (EIC_ENABLE = 0)
+        .eic_local           (                  ), // [ 4]
+        .eic_ack             (                  ));// [ 1]
 
     // The data bus: the CPU's data port and the PCIe endpoint (one transfer at a
     // time) share it; see ml505_ahb_arb2.

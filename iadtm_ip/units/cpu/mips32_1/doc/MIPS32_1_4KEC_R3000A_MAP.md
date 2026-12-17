@@ -233,6 +233,16 @@ Steps 2 to 10 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-05
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 
+**SoC wrappers (2026-12-16).** The options and inputs are now passed through the wrappers
+rather than tied off inside them. `mips32_1x1` takes `SHADOW_SETS`, `EIC_ENABLE`,
+`BIG_ENDIAN`, `EJTAG` and `MIPS16` and has ports `hw_irq`, `nmi`, `soft_reset`, `dint`,
+`eic_ss`, `eic_local` and `eic_ack`. `mips32_1x2` and `mips32_1x4` take the same options
+except `EIC_ENABLE`, since their `hw_irq` is broadcast or routed per core, not presented by
+one controller to one core. They have `nmi`, `soft_reset` and `dint` with one bit per core.
+The board tops (GX150, ML505, A-E4GX75) and the IADTM_1000 ASIC top tie the new inputs to 0,
+so their builds are unchanged. `mips32_1x4`'s `make opts_check` proves the options reach every
+core and each input reaches only its own core.
+
 ## 5. Decisions
 
 Settled 2026-12-07 (the proposed defaults):

@@ -310,6 +310,22 @@ fpu_check:
 	done
 	@test "$$(grep -c '^PASS: mips32_1x4_fpu_tb' fpu_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
 
+# mips32_1 options and per-core inputs (FEAT-051): OPTS = 1 builds SHADOW_SETS = 4, BIG_ENDIAN,
+# EJTAG and MIPS16 on every core, OPTS = 0 the defaults; nmi, soft_reset and dint each reach
+# one core only
+opts_check:
+	@rm -rf obj_dir_opts_tb_0 obj_dir_opts_tb_1 opts_check.log
+	@for o in 0 1; do \
+		CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+		    --top-module mips32_1x4_opts_tb -GOPTS=$$o $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_opts_tb_$$o -o sim \
+		    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_opts_tb.sv \
+		    > obj_dir_opts_tb_$$o.log 2>&1 || { cat obj_dir_opts_tb_$$o.log; exit 1; }; \
+		for w in $(IRQ_CHECK_WAITS); do \
+			./obj_dir_opts_tb_$$o/sim +WAITS=$$w | tee -a opts_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
+		done; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_opts_tb' opts_check.log)" -eq $$((2 * $(words $(IRQ_CHECK_WAITS))))
+
 # JTAG debug (HW-017): mips32_1x4 with DEBUG_ENABLE = 1 driven through scans, as the host
 # tool drives it. Runs at each DEBUG_CHECK_RUNS entry (plusargs, comma separated); then two
 # source mutants, whose debug stores the D-caches or the I-caches do not snoop, must fail.
