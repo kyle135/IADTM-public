@@ -484,6 +484,53 @@ board's `sim_check` runs in the same 22,044 / 22,032 / 22,918 clocks).
   answer comes a system clock later. The XDC's device cells now include `u_arb`,
   which acts on the C-bus port as `ss_ddr` does.
 
+### Step 6: the CD block measured on the user's Saturn
+
+The no-disc CD block (step 3, decisions L and M) was written from an SDK's register map
+and an emulator's source. Sega's CD communication interface specification (ST-38-R1)
+describes the C library, not the registers. So the registers are measured on the
+user's Saturn by our own program, and those readings become `ss_cdblock`'s answers and
+`ss_cdblock_tb`'s expectations. Outside material (the SDK, emulators, the Yabause wiki)
+only says which addresses to look at; no value is taken from it.
+
+- **The program:** `sw/cdb_probe` (`cdb_probe.c`, `cdb_screen.c`, `crt0.S`, our own 5x7
+  font from `mk_font.py`). `make cdb_probe` builds `obj_cdb_probe/cdb_probe.bin` with
+  the `sh-elf` toolchain, linked at H'0600_4000; `make cdb_probe_screen` checks the
+  screen code on the host and writes sample pages as PGM images.
+- **Loading it:** any loader that copies a binary to H'0600_4000 in WRAM-H and jumps
+  there, from the BIOS's state, keeping the Saturn's own CD drive (a USB data-link
+  cartridge, for example). A drive emulator changes the drive side and is not used.
+- **What it does,** master SH-2 only, interrupts masked, each result logged and shown:
+
+  | Step | Tags | Measures |
+  | --- | --- | --- |
+  | 0 | `000` | The clock: TVSTAT (V0); FRT ticks per frame over 16 frames (V1 low, V2 high, and TICKS) |
+  | A | `A00`, `A01` | The block as the loader left it: HIRQ, HMASK, CR1-CR3 without a CR4 read, then all six |
+  | B | `B00`-`B0F` | SMPC CDOFF, 100 ms, CDON; then HIRQ, HMASK, CR1-CR3 (no CR4 read) every 100 us for 2 s, one record per change, TICKS from CDON. Shows when "CDBLOCK" appears and whether a status report replaces it before CR4 is read (decision M) |
+  | C | `C00`-`C0F` | One CR4 read, then all six for 1 s, one record per change: the report after it and the report period |
+  | D | `Dn0`-`Dn2` | Commands: n = 0 get status without clearing CMOK first, 1 get status, 2 hardware info, 3 TOC, 4 end transfer, 5 session info (session 0), 6 authentication status, 7 code H'0F (not in our list). `Dn0`: HIRQ before, after writing 0 to CMOK, just after the CR4 write, at the end; the CR1 sent; H'FFFF if no CMOK came within 200 ms; TICKS from CR1 to CMOK. `Dn1`: the response (HIRQ, HMASK, CR1-CR4). `Dn2`: the same 50 ms later |
+  | E | `E00`, `E01` | HIRQ before, after writing H'FFFF, after writing H'0000; HMASK before, after writing H'0000, after H'FFFF (then restored). `E01`: all six 50 ms later |
+  | F | `F00`, `F01` | The page's other words: H'00, H'04, H'10, H'14, H'28, H'2C; then H'30-H'3C, HIRQ's address + H'1000, and H'0008 in CS2's H'80000 page. The screen is redrawn before each read, so a read that hangs shows where |
+
+- **The screen:** VDP2 NBG0 as a 320 x 224, 8-bit bitmap. A title line (version, step,
+  record count in hex, page), then 23 records a page: tag, V0-V5 (`----` if not read)
+  and TICKS, all in hex. One FRT tick is 8 SH-2 clocks (0.298 us at 26.8465 MHz; step 0
+  gives the real rate). When every step is done the pages change every five seconds.
+  The log is also in WRAM-H at H'060C_0000 (`cdb_log.h`), for a RAM dump.
+- **The runs:** (1) lid closed, no disc; (2) lid open; (3) the run (1) again, to see
+  what varies. For each: a photo of every page, or the RAM dump. If the screen stays
+  dark, the dump alone will do.
+- **Then:** the readings go into `SS_HARDWARE.md` with how they were measured (the
+  evidence rule in `SS_GATES.md`), `ss_cdblock`'s answers and
+  timing (`PERIOD`, `CMD_CLOCKS`, the HIRQ bits and the status values) follow them,
+  `ss_cdblock_tb` checks them, and decisions L and M are rewritten from the
+  measurements.
+- **Not measured here:** CD block register behaviour that Sega documents only for its
+  library (data transfer, filters, partitions) waits for Gate 10, with a disc.
+
+**Status.** Program written (2026-12-17); `make cdb_probe_screen` passes. Not yet built
+with `sh-elf` or run on the Saturn.
+
 ## Decisions marked VERIFY
 
 Choices that only a real Saturn, or a document not yet in hand, can settle:
@@ -536,7 +583,7 @@ Choices that only a real Saturn, or a document not yet in hand, can settle:
   Gate 4: until then they read what was written, or 0.
 - **L. The no-disc CD block.** The responses and HIRQ flags come from libyaul's
   register map and Yabause's `cs2.c` (both read to check, 2026-12-16), not from a Sega
-  document. The command time is `CD_CMD_CLOCKS` (50 us at the SMPC's 4 MHz), chosen
+  document. Step 6 replaces them with measurements from the user's Saturn. The command time is `CD_CMD_CLOCKS` (50 us at the SMPC's 4 MHz), chosen
   here, and DTR reads H'FFFF with no data. A TOC request answers H'CC words, but no
   TOC data follows.
 - **M. The CD block's signature stays until it is read.** After reset CR1-CR4 hold

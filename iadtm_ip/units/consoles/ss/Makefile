@@ -231,7 +231,7 @@ SH2_BOARD_SOURCES  := $(HIT_SH2_SOURCES) $(SS_DIRECTORY)/syn/ss_sh2_board_sys.sv
 SH2_BOARD_HW_URL   ?= localhost:3121
 
 sh2_board_rom:
-	mkdir -p $(SH2_BOARD_DIR)
+	mkdir -p $(SH2_BOARD_DIR) $(CDB_PROBE_DIR)
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_sh2_board_rom.py --out $(SH2_BOARD_ROM) \
 	    --build $(SH2_BOARD_DIR)/programs --cross $(SH_CROSS)
 
@@ -260,7 +260,31 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual bios_check ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+
+# Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
+# builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
+# screen code on the host and writes the pages as PGM images.
+CDB_PROBE_DIR  := obj_cdb_probe
+CDB_PROBE_SRC  := $(SS_DIRECTORY)/sw/cdb_probe
+CDB_PROBE_CFLAGS := -m2 -mb -O2 -std=c11 -Wall -Wextra -ffreestanding -fno-builtin \
+                    -fno-tree-loop-distribute-patterns -nostdlib
+
+cdb_probe:
+	mkdir -p $(CDB_PROBE_DIR)
+	$(PYTHON) $(CDB_PROBE_SRC)/mk_font.py | cmp -s - $(CDB_PROBE_SRC)/cdb_font.h || \
+	    { echo "cdb_probe: cdb_font.h is stale; run mk_font.py" >&2; exit 1; }
+	$(SH_CROSS)gcc $(CDB_PROBE_CFLAGS) -T $(CDB_PROBE_SRC)/cdb_probe.ld \
+	    -o $(CDB_PROBE_DIR)/cdb_probe.elf $(CDB_PROBE_SRC)/crt0.S \
+	    $(CDB_PROBE_SRC)/cdb_probe.c $(CDB_PROBE_SRC)/cdb_screen.c -lgcc
+	$(SH_CROSS)objcopy -O binary $(CDB_PROBE_DIR)/cdb_probe.elf $(CDB_PROBE_DIR)/cdb_probe.bin
+	$(SH_CROSS)nm -n $(CDB_PROBE_DIR)/cdb_probe.elf | grep -E " (_start|_main|__bss_end)$$"
+
+cdb_probe_screen:
+	mkdir -p $(CDB_PROBE_DIR)
+	cc -std=c11 -Wall -Wextra -O2 -o $(CDB_PROBE_DIR)/screen_check \
+	    $(CDB_PROBE_SRC)/screen_check.c $(CDB_PROBE_SRC)/cdb_screen.c
+	$(CDB_PROBE_DIR)/screen_check $(CDB_PROBE_DIR)
 
 help:
 	@echo "Targets:"
@@ -274,6 +298,8 @@ help:
 	@echo "  ss_smpc              - Gate 3: the SMPC's commands from the master, on the whole top"
 	@echo "  ss_devregs           - Gate 3: the device registers from the master, on the whole top"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
+	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
+	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"
 	@echo "  sh2_board_bit        - Gate 2: the ZedBoard smoke test's bitstream (syn/ss_sh2_zedboard.sv)"
 	@echo "  sh2_board_program    - Gate 2: load that bitstream over JTAG"

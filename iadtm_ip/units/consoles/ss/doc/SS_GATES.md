@@ -145,16 +145,18 @@ user's BIOS starts. The plan and its record, in five steps, are
 | `make ss_smpc` | Every SMPC command's OREG31 and SF from the master, on the whole top |
 | `make ss_devregs` | The SCU, VDP1, VDP2 (with its display timing) and SCSP registers, and the no-disc CD block, from the master |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top: it must reach its first VDP2 register write (`bios_vdp2`) |
+| `make cdb_probe`, run on the user's Saturn | The CD block's registers, reset signature, status reports and command answers with no disc ([step 6](SS_GATE3.md#step-6-the-cd-block-measured-on-the-users-saturn)) |
 | Board: `make program`, `make read` | The dual test passes on the ZedBoard with the caches on and off |
 
 **Closes when** every check above passes, with the no-disc CD block's answers and its
-bench's expectations taken from Sega's CD block documentation alone.
+bench's expectations taken from Sega's documents or from the probe's readings on the
+user's Saturn.
 
 **Status.** Every check passes, in simulation and on the board (2026-12-16; on
 2026-12-17 the US BIOS ran on the board too). Open: the no-disc CD block's answers
 (decision L in `SS_GATE3.md`) were worked out from an SDK's register map and an
-emulator's source; they are to be redone from Sega's documents, with `ss_cdblock_tb`'s
-expectations. Two items once listed here belong to later gates: C-bus arbitration with
+emulator's source; they are to be redone from the probe's readings on the user's Saturn
+(`sw/cdb_probe`, written 2026-12-17, not yet run), with `ss_cdblock_tb`'s expectations. Two items once listed here belong to later gates: C-bus arbitration with
 the SCU's DMA (Gate 4, which builds that DMA) and the slave started by the BIOS (Gate 10:
 the BIOS starts it when it boots a disc).
 
