@@ -58,6 +58,8 @@ module data_memory
     output logic        memory_stall,       // Pipeline stall (transaction in progress)
     output logic        memory_align_fault,  // Alignment exception
     output logic        memory_sc_fail,      // Store-Conditional failure indicator
+    output logic        memory_load_done,    // The load's read returned: its holdoff cycle (EJTAG)
+    output logic [D-1:0] memory_load_bus,    // The bus word that load read (EJTAG data breakpoints)
     //-------------------------------------//--------------------------------------------
     // AHB-Lite Memory Interface           // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -553,11 +555,16 @@ module data_memory
     // write. Forwarding from the bus in the data phase would gain nothing, because the
     // pipeline is stalled, and would put HRDATA in series with the ALU.
     always_ff @(posedge i_clk) begin : p_load_hold
-        if (!i_rst_n)
-            load_data_r <= {D{1'b0}};
-        else if (state_r == S_DATA && HREADY && ~is_write_r)
-            load_data_r <= load_data_c;
+        if (!i_rst_n) begin
+            load_data_r     <= {D{1'b0}};
+            memory_load_bus <= {D{1'b0}};
+        end else if (state_r == S_DATA && HREADY && ~is_write_r) begin
+            load_data_r     <= load_data_c;
+            memory_load_bus <= HRDATA;
+        end
     end : p_load_hold
+    // The holdoff cycle of a read: the cycle the load leaves EX, with memory_load_bus valid
+    assign memory_load_done = holdoff_accept_r && ~is_write_r;
 
     assign memory_read_data = holdoff_accept_r ? load_data_r : {D{1'b0}};
 

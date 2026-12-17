@@ -220,8 +220,10 @@ module mips32_1
                                           //    bit, JALX, and 16-bit instructions expanded to
                                           //    MIPS32 ahead of decode; Config1.CA = 1. Ignored
                                           //    in the R3000A mode
-    parameter int       EJTAG_IBRK = 4     // With EJTAG: hardware instruction breakpoints, 0, 2
+    parameter int       EJTAG_IBRK = 4,    // With EJTAG: hardware instruction breakpoints, 0, 2
                                           //    or 4 (FEAT-086; drseg IBS/IBAn/IBMn/IBASIDn/IBCn)
+    parameter int       EJTAG_DBRK = 2     // With EJTAG: hardware data breakpoints, 0, 1 or 2
+                                          //    (FEAT-086; drseg DBS/DBAn/DBMn/DBASIDn/DBCn/DBVn)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -484,6 +486,10 @@ module mips32_1
     wire         ej_ib_brk;             // an instruction breakpoint with BE matches the instruction in EX
     wire [31:0]  ej_dr_rdata;           // drseg read data
     logic        exc_dib;               // debug instruction break taken (FEAT-086)
+    wire         ej_db_brk;             // a data breakpoint with BE matches the load or store in EX
+    logic        exc_ddb;               // debug data break taken: DDBL (load) or DDBS (store)
+    wire         memory_load_done;      // data_memory: a load's read returned (holdoff cycle)
+    wire [31:0]  memory_load_bus;       // data_memory: the bus word it read
     localparam bit EJ = EJTAG && !R3000A; // EJTAG debug mode is built
     localparam bit M16 = MIPS16 && !R3000A; // MIPS16e is built (FEAT-051 step 10)
     reg          r_isa16;               // ISA mode of the fetch PC: 1 = MIPS16e
@@ -2137,9 +2143,10 @@ module mips32_1
     wire ex_drseg            = EJ && cp0_debug_dm && !cp0_debug_lsnm && (ex_mem_read || ex_mem_write)
                                && (memory_address[31:20] == 12'hFF3);
     assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap
-                               && !exc_watch && !dbg_pre && !exc_dib && !ex_drseg;
+                               && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb && !ex_drseg;
     assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store
-                               && !ex_dbg_trap && !exc_watch && !dbg_pre && !exc_dib && !ex_drseg;
+                               && !ex_dbg_trap && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb
+                               && !ex_drseg;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
     // LLAddr (FEAT-051 step 5): the physical address of the most recent LL, taken as it
     // completes (whether or not it set the link). ERET clears the link (MIPS32 Vol. II
@@ -2187,8 +2194,11 @@ module mips32_1
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
+    // A load writes only as it leaves EX: while it waits on the bus memory_read_data is
+    // not its value, and an EJTAG load value break (FEAT-086) taken as the read returns
+    // must leave the register as it was.
     assign wb_c_val = (wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
-                       | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2) | ex_mem_sc | ex_c_val)
+                       | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2 && !ex_hold) | ex_mem_sc | ex_c_val)
                     && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
@@ -2223,7 +2233,7 @@ module mips32_1
     // A write by the delay slot to the same register comes later and wins, which cancels
     // the load as the R3000A does. An exception lets a waiting result land (an exception
     // in the delay slot does not undo the load). While a load waits on the bus its
-    // destination is not written (the default build writes 0 there on every wait cycle).
+    // destination is not written (wb_c_val waits for it to leave EX).
     generate
         if (R3000A) begin : g_r3k_ld
             wire ld_class  = wb_from_cp0 || wb_from_cp1 || wb_from_cop2
@@ -2562,7 +2572,15 @@ module mips32_1
     // Its instruction does nothing.
     assign exc_dib     = EJ && ej_ib_brk && !exc_async && !exc_wdef && !dbg_pre;
     wire ex_watch_i    = ex_watch_i_m && !exc_async && !exc_wdef && !exc_dib;
-    wire ex_watch_d    = ex_watch_d_m && !ex_watch_i && !exc_async && !exc_wdef && !exc_dib
+    // Debug data break (FEAT-086), precise: below the execution exceptions (for a load or
+    // store, CpU) and the fetch-side ones, above the data Watch, the address errors and
+    // the TLB exceptions (the 4K manual's table 4-1). A store, or a load whose breakpoint
+    // compares no value, is stopped before its bus access. A load that compares a value
+    // reads first and takes DDBL in data_memory's holdoff cycle, the last before it would
+    // write its register, where no other exception can arise.
+    assign exc_ddb     = EJ && ej_db_brk && !exc_async && !exc_wdef && !dbg_pre && !exc_dib
+                         && !(ex_watch_i && !cp0_exl_or_erl) && !ex_ifault && !exc_cpu;
+    wire ex_watch_d    = ex_watch_d_m && !ex_watch_i && !exc_async && !exc_wdef && !exc_dib && !exc_ddb
                        && !exc_cpu && !exc_mcheck;
     assign exc_watch   = ((ex_watch_i || ex_watch_d) && !cp0_exl_or_erl) || exc_wdef;
     wire   watch_defer = (ex_watch_i || ex_watch_d) && cp0_exl_or_erl;
@@ -2602,7 +2620,7 @@ module mips32_1
     assign exc_bp   = ex_break || (ex_sdbbp && cp0_debug_dm);
     assign exc_dbp  = ex_sdbbp && ex_valid && !cp0_debug_dm && !exc_async && !exc_watch && !dbg_pre
                       && !exc_dib;
-    assign exc_ejtag = exc_dss || exc_dint || exc_dbp || exc_dib;
+    assign exc_ejtag = exc_dss || exc_dint || exc_dbp || exc_dib || exc_ddb;
 
     // EJTAG probe side (FEAT-086): drseg (the DCR and the hardware breakpoints). An
     // instruction is compared in EX outside debug mode (not a MIPS16e SAVE/RESTORE
@@ -2611,11 +2629,16 @@ module mips32_1
     // anything by an interrupt, NMI, soft reset, DSS, DINT or the deferred Watch sets none.
     wire ej_ib_eval   = ex_valid && !cp0_debug_dm && !ex_m16_cont;
     wire ej_ib_commit = !exc_async && !exc_wdef && !dbg_pre && (exception_req || !ex_hold);
+    // A load or store is compared outside debug mode (each MIPS16e SAVE/RESTORE micro-op is
+    // one). An instruction taken by DIB, CpU or a fetch exception makes no access.
+    wire ej_db_eval   = ex_valid && !cp0_debug_dm && !ex_ifault;
+    wire ej_db_commit = ej_ib_commit && !exc_dib && !exc_cpu;
     generate
         if (EJ) begin : g_ejtag
             mips32_1_ejtag
             #(  //----------------------------------------//---------------------------------
                 .IBRK                ( EJTAG_IBRK          ), // Instruction breakpoints
+                .DBRK                ( EJTAG_DBRK          ), // Data breakpoints
                 .BIG_ENDIAN          ( BIG_ENDIAN          )) // DCR.ENM
             u_ejtag                                       //---------------------------------
             (   //----------------------------------------//---------------------------------
@@ -2636,13 +2659,23 @@ module mips32_1
                 .i_asid              ( tlb_asid            ), // [I][8] EntryHi.ASID
                 .i_ib_eval           ( ej_ib_eval          ), // [I][1] Compare the instruction in EX
                 .i_ib_commit         ( ej_ib_commit        ), // [I][1] It is taken or leaves EX
-                .o_ib_brk            ( ej_ib_brk           )  // [O][1] Take DIB
+                .o_ib_brk            ( ej_ib_brk           ), // [O][1] Take DIB
+                .i_db_load           ( ej_db_eval && ex_mem_read  ), // [I][1] A load to compare
+                .i_db_store          ( ej_db_eval && ex_mem_write ), // [I][1] A store to compare
+                .i_db_op             ( memory_op_code      ), // [I][6] Its opcode (byte lanes)
+                .i_db_va             ( memory_address      ), // [I][32] Its virtual address
+                .i_db_wdata          ( memory_write_data   ), // [I][32] Store data (rt)
+                .i_db_ld_done        ( memory_load_done    ), // [I][1] The load's read returned
+                .i_db_rdata          ( memory_load_bus     ), // [I][32] The bus word it read
+                .i_db_commit         ( ej_db_commit        ), // [I][1] It is taken or leaves EX
+                .o_db_brk            ( ej_db_brk           )  // [O][1] Take DDBL/DDBS
             );
         end else begin : g_no_ejtag
             assign ej_dr_rdata = 32'd0;
             assign ej_dcr_inte = 1'b1;
             assign ej_dcr_nmie = 1'b1;
             assign ej_ib_brk   = 1'b0;
+            assign ej_db_brk   = 1'b0;
         end
     endgenerate
     assign exc_ov   = ex_o_val;
@@ -3107,6 +3140,8 @@ module mips32_1
         .memory_stall        ( memory_stall        ), // [O][1] Pipeline Stall
         .memory_align_fault  ( memory_align_fault  ), // [O][1] Alignment Exception
         .memory_sc_fail      ( memory_sc_fail      ), // [O][1] Store-Conditional Failure
+        .memory_load_done    ( memory_load_done    ), // [O][1] A load's read returned (EJTAG)
+        .memory_load_bus     ( memory_load_bus     ), // [O][D] The bus word it read (EJTAG)
         //--------------------------------------------//---------------------------------
         // AHB-Lite Memory Interface                  // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -3286,7 +3321,8 @@ module mips32_1
             .exc_soft_reset      ( exc_srst            ), // [I][1]  Soft reset: reset vector, ErrorEPC, Status.SR
             .eret_req            ( eret_req            ), // [I][1]  ERET commit pulse
             .exc_ejtag           ( exc_ejtag           ), // [I][1]  Debug exception (FEAT-051 step 9)
-            .exc_ejtag_cause     ( {exc_dint, exc_dib, 2'b00, exc_dbp, exc_dss} ), // [I][6] Debug[5:0]
+            .exc_ejtag_cause     ( {exc_dint, exc_dib, exc_ddb && ex_mem_write, exc_ddb && ex_mem_read,
+                                    exc_dbp, exc_dss} ), // [I][6] Debug[5:0]
             .deret_req           ( deret_req           ), // [I][1]  DERET commit pulse
             .o_debug_dm          ( cp0_debug_dm        ), // [O][1]  Debug.DM
             .o_debug_sst         ( cp0_debug_sst       ), // [O][1]  Debug.SSt

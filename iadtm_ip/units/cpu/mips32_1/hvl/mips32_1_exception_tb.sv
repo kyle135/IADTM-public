@@ -326,15 +326,20 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1] && d_HWRITE) dwr_count <= dwr_count + 1;
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
+    // Data reads of 0x140-0x14F (T62's data words): an EJTAG load break that compares no
+    // value makes none
+    int drd14_count = 0;
+    always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1] && !d_HWRITE && (d_HADDR[31:4] == 28'h000_0014))
+        drd14_count <= drd14_count + 1;
 
     mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
                .SHADOW_SETS(((TEST == 35) || (TEST == 37)) ? 4 : 1), .LINE_PORT(TEST == 35),
                .EIC_ENABLE(TEST == 37),
                .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
                .DCACHE_CFG((TEST inside {[38:40]}) ? 9'o040 : 9'o000),
-               .BIG_ENDIAN(TEST inside {[43:44], 53}), .WRITE_STROBES(TEST == 44),
-               .EJTAG(TEST inside {[45:47], 57, [59:61]}), .MIPS16(TEST inside {[49:51], [53:58], 61}),
-               .EJTAG_IBRK((TEST == 60) ? 2 : 4)) u_dut (
+               .BIG_ENDIAN(TEST inside {[43:44], 53, 63}), .WRITE_STROBES(TEST == 44),
+               .EJTAG(TEST inside {[45:47], 57, [59:63]}), .MIPS16(TEST inside {[49:51], [53:58], 61}),
+               .EJTAG_IBRK((TEST == 60) ? 2 : 4), .EJTAG_DBRK((TEST == 63) ? 1 : 2)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -2441,6 +2446,200 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                     rom[386] = 32'h6500_6500; // nop ; nop
                     rom[387] = 32'h6500_6500; // nop ; nop
             end
+            62: begin
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[4] = 32'h3484_0100; // ori a0,a0,0x100
+                    rom[5] = 32'h248f_0080; // addiu t7,a0,128
+                    rom[6] = 32'h3c16_ff30; // lui s6,0xff30
+                    rom[7] = 32'h0000_b825; // move s7,zero
+                    rom[8] = 32'h3c0a_2222; // lui t2,0x2222
+                    rom[9] = 32'h354a_2222; // ori t2,t2,0x2222
+                    rom[10] = 32'h240b_5555; // li t3,21845
+                    rom[11] = 32'h240d_7777; // li t5,30583
+                    rom[12] = 32'h240e_6666; // li t6,26214
+                    rom[13] = 32'h7000_003f; // sdbbp
+                    rom[14] = 32'hac8a_0040; // sw t2,64(a0)
+                    rom[15] = 32'h8c8b_0040; // lw t3,64(a0)
+                    rom[16] = 32'hac8a_0044; // sw t2,68(a0)
+                    rom[17] = 32'h3c0c_3333; // lui t4,0x3333
+                    rom[18] = 32'h358c_3333; // ori t4,t4,0x3333
+                    rom[19] = 32'hac8c_0044; // sw t4,68(a0)
+                    rom[20] = 32'h8c8b_0044; // lw t3,68(a0)
+                    rom[21] = 32'h7000_003f; // sdbbp
+                    rom[22] = 32'ha08a_0041; // sb t2,65(a0)
+                    rom[23] = 32'ha08a_0043; // sb t2,67(a0)
+                    rom[24] = 32'h8c8d_0048; // lw t5,72(a0)
+                    rom[25] = 32'h908e_004a; // lbu t6,74(a0)
+                    rom[26] = 32'h908c_0048; // lbu t4,72(a0)
+                    rom[27] = 32'h2409_00ab; // li t1,171
+                    rom[28] = 32'ha089_004a; // sb t1,74(a0)
+                    rom[29] = 32'h1000_0002; // b bfc00080 <ds_out>
+                    rom[30] = 32'ha08a_0043; // sb t2,67(a0)
+                    rom[32] = 32'h7000_003f; // sdbbp
+                    rom[33] = 32'hac8a_0040; // sw t2,64(a0)
+                    rom[34] = 32'hac8a_004c; // sw t2,76(a0)
+                    rom[35] = 32'h8c89_004c; // lw t1,76(a0)
+                    rom[36] = 32'h7000_003f; // sdbbp
+                    rom[37] = 32'hac8a_0040; // sw t2,64(a0)
+                    rom[38] = 32'h8c89_0040; // lw t1,64(a0)
+                    rom[39] = 32'h7000_003f; // sdbbp
+                    rom[40] = 32'h2402_0001; // li v0,1
+                    rom[41] = 32'h1000_ffff; // b bfc000a4 <ds_out+0x24>
+                    rom[288] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[289] = 32'hadfa_0000; // sw k0,0(t7)
+                    rom[290] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[291] = 32'h001a_d400; // sll k0,k0,0x10
+                    rom[292] = 32'h8edb_2000; // lw k1,8192(s6)
+                    rom[293] = 32'h3368_00ff; // andi t0,k1,0xff
+                    rom[294] = 32'h001b_dc02; // srl k1,k1,0x10
+                    rom[295] = 32'h337b_ff00; // andi k1,k1,0xff00
+                    rom[296] = 32'h035b_d025; // or k0,k0,k1
+                    rom[297] = 32'h0348_d025; // or k0,k0,t0
+                    rom[298] = 32'hadfa_0004; // sw k0,4(t7)
+                    rom[299] = 32'haec0_2000; // sw zero,8192(s6)
+                    rom[300] = 32'h25ef_0008; // addiu t7,t7,8
+                    rom[301] = 32'h26f7_0001; // addiu s7,s7,1
+                    rom[302] = 32'h241b_0001; // li k1,1
+                    rom[303] = 32'h12fb_000e; // beq s7,k1,bfc004f8 <cfg_a>
+                    rom[304] = 32'h241b_0005; // li k1,5
+                    rom[305] = 32'h12fb_001e; // beq s7,k1,bfc00540 <cfg_b>
+                    rom[306] = 32'h241b_000b; // li k1,11
+                    rom[307] = 32'h12fb_002e; // beq s7,k1,bfc00588 <ret_ds>
+                    rom[308] = 32'h241b_000c; // li k1,12
+                    rom[309] = 32'h12fb_0031; // beq s7,k1,bfc0059c <cfg_c>
+                    rom[310] = 32'h241b_000e; // li k1,14
+                    rom[311] = 32'h12fb_0041; // beq s7,k1,bfc005e4 <cfg_d>
+                    rom[313] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[314] = 32'h275a_0004; // addiu k0,k0,4
+                    rom[315] = 32'h409a_c000; // mtc0 k0,c0_depc
+                    rom[316] = 32'h0000_00c0; // ehb
+                    rom[317] = 32'h4200_001f; // deret
+                    rom[318] = 32'h3c08_1111; // lui t0,0x1111
+                    rom[319] = 32'h3508_1111; // ori t0,t0,0x1111
+                    rom[320] = 32'hac88_0040; // sw t0,64(a0)
+                    rom[321] = 32'h2488_0040; // addiu t0,a0,64
+                    rom[322] = 32'haec8_2100; // sw t0,8448(s6)
+                    rom[323] = 32'haec0_2108; // sw zero,8456(s6)
+                    rom[324] = 32'h2408_00f1; // li t0,241
+                    rom[325] = 32'haec8_2118; // sw t0,8472(s6)
+                    rom[326] = 32'h2488_0044; // addiu t0,a0,68
+                    rom[327] = 32'haec8_2200; // sw t0,8704(s6)
+                    rom[328] = 32'haec0_2208; // sw zero,8712(s6)
+                    rom[329] = 32'h3c08_3333; // lui t0,0x3333
+                    rom[330] = 32'h3508_3333; // ori t0,t0,0x3333
+                    rom[331] = 32'haec8_2220; // sw t0,8736(s6)
+                    rom[332] = 32'h2408_1001; // li t0,4097
+                    rom[333] = 32'haec8_2218; // sw t0,8728(s6)
+                    rom[334] = 32'h1000_ffea; // b bfc004e4 <skip>
+                    rom[336] = 32'h3c08_12ab; // lui t0,0x12ab
+                    rom[337] = 32'h3508_3456; // ori t0,t0,0x3456
+                    rom[338] = 32'hac88_0048; // sw t0,72(a0)
+                    rom[339] = 32'h2408_0003; // li t0,3
+                    rom[340] = 32'haec8_2108; // sw t0,8456(s6)
+                    rom[341] = 32'h3c08_0001; // lui t0,0x1
+                    rom[342] = 32'h3508_c0f1; // ori t0,t0,0xc0f1
+                    rom[343] = 32'haec8_2118; // sw t0,8472(s6)
+                    rom[344] = 32'h2488_0048; // addiu t0,a0,72
+                    rom[345] = 32'haec8_2200; // sw t0,8704(s6)
+                    rom[346] = 32'h2408_0003; // li t0,3
+                    rom[347] = 32'haec8_2208; // sw t0,8712(s6)
+                    rom[348] = 32'h3c08_00ab; // lui t0,0xab
+                    rom[349] = 32'haec8_2220; // sw t0,8736(s6)
+                    rom[350] = 32'h2408_00b1; // li t0,177
+                    rom[351] = 32'haec8_2218; // sw t0,8728(s6)
+                    rom[352] = 32'h1000_ffd8; // b bfc004e4 <skip>
+                    rom[354] = 32'h3c1a_bfc0; // lui k0,0xbfc0
+                    rom[355] = 32'h275a_0080; // addiu k0,k0,128
+                    rom[356] = 32'h409a_c000; // mtc0 k0,c0_depc
+                    rom[357] = 32'h0000_00c0; // ehb
+                    rom[358] = 32'h4200_001f; // deret
+                    rom[359] = 32'h8c88_0040; // lw t0,64(a0)
+                    rom[360] = 32'hac88_0060; // sw t0,96(a0)
+                    rom[361] = 32'h3c08_4444; // lui t0,0x4444
+                    rom[362] = 32'h3508_4444; // ori t0,t0,0x4444
+                    rom[363] = 32'hac88_004c; // sw t0,76(a0)
+                    rom[364] = 32'h2408_0007; // li t0,7
+                    rom[365] = 32'haec8_2110; // sw t0,8464(s6)
+                    rom[366] = 32'h3c08_0080; // lui t0,0x80
+                    rom[367] = 32'h3508_00f1; // ori t0,t0,0xf1
+                    rom[368] = 32'haec8_2118; // sw t0,8472(s6)
+                    rom[369] = 32'h2488_0008; // addiu t0,a0,8
+                    rom[370] = 32'haec8_2200; // sw t0,8704(s6)
+                    rom[371] = 32'h2408_0044; // li t0,68
+                    rom[372] = 32'haec8_2208; // sw t0,8712(s6)
+                    rom[373] = 32'h2408_10f1; // li t0,4337
+                    rom[374] = 32'haec8_2218; // sw t0,8728(s6)
+                    rom[375] = 32'h1000_ffc1; // b bfc004e4 <skip>
+                    rom[377] = 32'h2488_0040; // addiu t0,a0,64
+                    rom[378] = 32'haec8_2100; // sw t0,8448(s6)
+                    rom[379] = 32'haec0_2108; // sw zero,8456(s6)
+                    rom[380] = 32'h2408_20f1; // li t0,8433
+                    rom[381] = 32'haec8_2118; // sw t0,8472(s6)
+                    rom[382] = 32'haec0_2218; // sw zero,8728(s6)
+                    rom[383] = 32'h1000_ffb9; // b bfc004e4 <skip>
+            end
+            63: begin
+                    rom[0] = 32'h3c08_0040; // lui t0,0x40
+                    rom[1] = 32'h4088_6000; // mtc0 t0,c0_status
+                    rom[2] = 32'h0000_00c0; // ehb
+                    rom[3] = 32'h3c04_a000; // lui a0,0xa000
+                    rom[4] = 32'h3484_0100; // ori a0,a0,0x100
+                    rom[5] = 32'h248f_0080; // addiu t7,a0,128
+                    rom[6] = 32'h3c16_ff30; // lui s6,0xff30
+                    rom[7] = 32'h0000_b825; // move s7,zero
+                    rom[8] = 32'h240d_7777; // li t5,30583
+                    rom[9] = 32'h240e_6666; // li t6,26214
+                    rom[10] = 32'h7000_003f; // sdbbp
+                    rom[11] = 32'h908b_0040; // lbu t3,64(a0)
+                    rom[12] = 32'h908d_0043; // lbu t5,67(a0)
+                    rom[13] = 32'h8c8e_0040; // lw t6,64(a0)
+                    rom[14] = 32'h240a_0022; // li t2,34
+                    rom[15] = 32'ha08a_0043; // sb t2,67(a0)
+                    rom[16] = 32'h8c8c_0040; // lw t4,64(a0)
+                    rom[17] = 32'h240a_0012; // li t2,18
+                    rom[18] = 32'ha08a_0043; // sb t2,67(a0)
+                    rom[19] = 32'h7000_003f; // sdbbp
+                    rom[20] = 32'h2402_0001; // li v0,1
+                    rom[21] = 32'h1000_ffff; // b bfc00054 <_ftext+0x54>
+                    rom[288] = 32'h401a_b800; // mfc0 k0,c0_debug
+                    rom[289] = 32'hadfa_0000; // sw k0,0(t7)
+                    rom[290] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[291] = 32'hadfa_0004; // sw k0,4(t7)
+                    rom[292] = 32'h8eda_2000; // lw k0,8192(s6)
+                    rom[293] = 32'hadfa_0008; // sw k0,8(t7)
+                    rom[294] = 32'haec0_2000; // sw zero,8192(s6)
+                    rom[295] = 32'h25ef_000c; // addiu t7,t7,12
+                    rom[296] = 32'h26f7_0001; // addiu s7,s7,1
+                    rom[297] = 32'h241b_0001; // li k1,1
+                    rom[298] = 32'h16fb_0014; // bne s7,k1,bfc004fc <skip>
+                    rom[300] = 32'h8ec8_0000; // lw t0,0(s6)
+                    rom[301] = 32'hade8_0000; // sw t0,0(t7)
+                    rom[302] = 32'h2408_1234; // li t0,4660
+                    rom[303] = 32'haec8_2200; // sw t0,8704(s6)
+                    rom[304] = 32'h8ec8_2200; // lw t0,8704(s6)
+                    rom[305] = 32'hade8_0004; // sw t0,4(t7)
+                    rom[306] = 32'h25ef_0008; // addiu t7,t7,8
+                    rom[307] = 32'h3c08_abcd; // lui t0,0xabcd
+                    rom[308] = 32'h3508_ef12; // ori t0,t0,0xef12
+                    rom[309] = 32'hac88_0040; // sw t0,64(a0)
+                    rom[310] = 32'h2488_0040; // addiu t0,a0,64
+                    rom[311] = 32'haec8_2100; // sw t0,8448(s6)
+                    rom[312] = 32'h2408_0003; // li t0,3
+                    rom[313] = 32'haec8_2108; // sw t0,8456(s6)
+                    rom[314] = 32'h2408_0012; // li t0,18
+                    rom[315] = 32'haec8_2120; // sw t0,8480(s6)
+                    rom[316] = 32'h3c08_0003; // lui t0,0x3
+                    rom[317] = 32'h3508_8001; // ori t0,t0,0x8001
+                    rom[318] = 32'haec8_2118; // sw t0,8472(s6)
+                    rom[319] = 32'h401a_c000; // mfc0 k0,c0_depc
+                    rom[320] = 32'h275a_0004; // addiu k0,k0,4
+                    rom[321] = 32'h409a_c000; // mtc0 k0,c0_depc
+                    rom[322] = 32'h0000_00c0; // ehb
+                    rom[323] = 32'h4200_001f; // deret
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -2978,7 +3177,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
             59: begin : ej_ibrk
                 check(dmem[32] == 32'h4201_0002 && dmem[33] == 32'hBFC0_002C,
                                                 $sformatf("ibrk: SDBBP: Debug NoDCR = 0, DBp (%08h %08h)", dmem[32], dmem[33]));
-                check(dmem[34] == 32'h0001_001A, $sformatf("ibrk: DCR: IB, INTE, NMIE, SRE (%08h)", dmem[34]));
+                check(dmem[34] == 32'h0003_001A, $sformatf("ibrk: DCR: DB, IB, INTE, NMIE, SRE (%08h)", dmem[34]));
                 check(dmem[35] == 32'h4400_0000, $sformatf("ibrk: IBS: ASIDsup, BCN = 4 (%08h)", dmem[35]));
                 check(dmem[36] == 32'hBFC0_0038 && dmem[37] == 32'h4,
                                                 $sformatf("ibrk: IBA0 and IBC1 read back (%08h %08h)", dmem[36], dmem[37]));
@@ -2991,7 +3190,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                                                 $sformatf("ibrk: DIB in a delay slot: DBD, DEPC = the branch (%08h %08h)", dmem[43], dmem[44]));
                 check(dmem[45] == 32'h4201_0010 && dmem[46] == 32'hBFC0_0060 && dmem[47] == 32'h4400_0009,
                                                 $sformatf("ibrk: masked address, ASID match at the SYSCALL; the wrong ASID took nothing: BS = 0 (the delay slot) and 3 (%08h %08h %08h)", dmem[45], dmem[46], dmem[47]));
-                check(dmem[48] == 32'h0001_000A, $sformatf("ibrk: DCR.INTE written to 0 (%08h)", dmem[48]));
+                check(dmem[48] == 32'h0003_000A, $sformatf("ibrk: DCR.INTE written to 0 (%08h)", dmem[48]));
                 check(dmem[16][6:2] == 5'd8 && dmem[17] == 32'hBFC0_0060,
                                                 $sformatf("ibrk: the SYSCALL ran after DERET (%08h %08h)", dmem[16], dmem[17]));
                 check(dmem[18][6:2] == 5'd2 && dmem[19] == 32'hBFC0_0064 && dmem[20] == 32'hFF30_0000,
@@ -3009,13 +3208,13 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(exc_count == 9,           $sformatf("ibrk: six debug entries and three exceptions (%0d)", exc_count));
             end
             60: begin : ej_nmie
-                check(dmem[32] == 32'h4201_0002 && dmem[34] == 32'h0001_001A,
+                check(dmem[32] == 32'h4201_0002 && dmem[34] == 32'h0003_001A,
                                                 $sformatf("nmie: SDBBP; DCR at reset (%08h %08h)", dmem[32], dmem[34]));
                 check(dmem[35] == 32'h4200_0000, $sformatf("nmie: IBS.BCN = 2 with EJTAG_IBRK = 2 (%08h)", dmem[35]));
                 check(dmem[36] == 32'h1234 && dmem[37] == 32'h0,
                                                 $sformatf("nmie: IBA1 is built, IBA2 is not (%08h %08h)", dmem[36], dmem[37]));
                 check(gpr(16) == 32'd30,        $sformatf("nmie: NMIE = 0 held the NMI through the loop (s0 = %0d)", gpr(16)));
-                check(dmem[40] == 32'h0001_0016, $sformatf("nmie: DCR.NMIP = 1 while NMIE = 0 (%08h)", dmem[40]));
+                check(dmem[40] == 32'h0003_0016, $sformatf("nmie: DCR.NMIP = 1 while NMIE = 0 (%08h)", dmem[40]));
                 check(dmem[0] == 32'hBFC0_0050 && gpr(21) == 32'd1 && gpr(2) == 32'd1,
                                                 $sformatf("nmie: the NMI was taken right after DERET (ErrorEPC %08h, %0d %0d)", dmem[0], gpr(21), gpr(2)));
                 check(exc_count == 3,           $sformatf("nmie: two debug entries and one NMI (%0d)", exc_count));
@@ -3037,6 +3236,65 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(dmem[45] == 32'h4400_0001, $sformatf("ib m16: IBS.BS0 for the faulting fetch (%08h)", dmem[45]));
                 check(gpr(2) == 32'd1 && exc_count == 4,
                                                 $sformatf("ib m16: four debug entries, then done (%0d %0d)", gpr(2), exc_count));
+            end
+            62: begin : ej_dbrk
+                check(dmem[32] == 32'h42010002 && dmem[33] == 32'h00344200,
+                      $sformatf("db: E1 SDBBP, config A: Debug, {DEPC, DBS} (%08h %08h)", dmem[32], dmem[33]));
+                check(dmem[34] == 32'h42010008 && dmem[35] == 32'h00384201,
+                      $sformatf("db: E2 DDBS, store address only: Debug, {DEPC, DBS} (%08h %08h)", dmem[34], dmem[35]));
+                check(dmem[36] == 32'h42010004 && dmem[37] == 32'h003C4201,
+                      $sformatf("db: E3 DDBL, load address only: Debug, {DEPC, DBS} (%08h %08h)", dmem[36], dmem[37]));
+                check(dmem[38] == 32'h42010008 && dmem[39] == 32'h004C4202,
+                      $sformatf("db: E4 DDBS, store value: Debug, {DEPC, DBS} (%08h %08h)", dmem[38], dmem[39]));
+                check(dmem[40] == 32'h42010002 && dmem[41] == 32'h00544200,
+                      $sformatf("db: E5 SDBBP, config B (no BS from a mismatched value or NoLB): Debug, {DEPC, DBS} (%08h %08h)", dmem[40], dmem[41]));
+                check(dmem[42] == 32'h42010008 && dmem[43] == 32'h005C4201,
+                      $sformatf("db: E6 DDBS, byte lane 3 (BAI ignores 0-2): Debug, {DEPC, DBS} (%08h %08h)", dmem[42], dmem[43]));
+                check(dmem[44] == 32'h42010004 && dmem[45] == 32'h00604202,
+                      $sformatf("db: E7 DDBL, load value in lane 2: Debug, {DEPC, DBS} (%08h %08h)", dmem[44], dmem[45]));
+                check(dmem[46] == 32'h42010004 && dmem[47] == 32'h00644202,
+                      $sformatf("db: E8 DDBL, byte load value: Debug, {DEPC, DBS} (%08h %08h)", dmem[46], dmem[47]));
+                check(dmem[48] == 32'h42010004 && dmem[49] == 32'h00684202,
+                      $sformatf("db: E9 DDBL, no lane compared: address only: Debug, {DEPC, DBS} (%08h %08h)", dmem[48], dmem[49]));
+                check(dmem[50] == 32'h42010008 && dmem[51] == 32'h00704202,
+                      $sformatf("db: E10 DDBS, byte store value in lane 2: Debug, {DEPC, DBS} (%08h %08h)", dmem[50], dmem[51]));
+                check(dmem[52] == 32'hC2010008 && dmem[53] == 32'h00744201,
+                      $sformatf("db: E11 DDBS in a delay slot (DBD, DEPC = the branch): Debug, {DEPC, DBS} (%08h %08h)", dmem[52], dmem[53]));
+                check(dmem[54] == 32'h42010002 && dmem[55] == 32'h00804200,
+                      $sformatf("db: E12 SDBBP, config C: Debug, {DEPC, DBS} (%08h %08h)", dmem[54], dmem[55]));
+                check(dmem[56] == 32'h42010008 && dmem[57] == 32'h00884202,
+                      $sformatf("db: E13 DDBS, address under DBM: Debug, {DEPC, DBS} (%08h %08h)", dmem[56], dmem[57]));
+                check(dmem[58] == 32'h42010002 && dmem[59] == 32'h00904200,
+                      $sformatf("db: E14 SDBBP, config D (no BS from an ASID mismatch or NoLB): Debug, {DEPC, DBS} (%08h %08h)", dmem[58], dmem[59]));
+                check(dmem[60] == 32'h42010004 && dmem[61] == 32'h00984201,
+                      $sformatf("db: E15 DDBL, address only, after a NoSB store: Debug, {DEPC, DBS} (%08h %08h)", dmem[60], dmem[61]));
+                check(dmem[62] == 32'h42010002 && dmem[63] == 32'h009C4200,
+                      $sformatf("db: E16 SDBBP, done: Debug, {DEPC, DBS} (%08h %08h)", dmem[62], dmem[63]));
+                check(dmem[24] == 32'h1111_2211, $sformatf("db: the broken stores were not written, the ignored byte was (%08h)", dmem[24]));
+                check(dmem[16] == 32'h2222_2222 && dmem[17] == 32'h2222_2222 && dmem[18] == 32'h12AB_3456 && dmem[19] == 32'h4444_4444,
+                      $sformatf("db: memory (%08h %08h %08h %08h)", dmem[16], dmem[17], dmem[18], dmem[19]));
+                check(gpr(9) == 32'h4444_4444 && gpr(11) == 32'h2222_2222 && gpr(12) == 32'h3333_3333 && gpr(13) == 32'h7777 && gpr(14) == 32'h6666,
+                      $sformatf("db: the broken loads wrote no register (%08h %08h %08h %08h %08h)", gpr(9), gpr(11), gpr(12), gpr(13), gpr(14)));
+                check(drd14_count == 5, $sformatf("db: a load break that compares no value makes no bus read (%0d reads)", drd14_count));
+                check(gpr(2) == 32'd1 && exc_count == 16, $sformatf("db: sixteen debug entries, then done (%0d %0d)", gpr(2), exc_count));
+            end
+            63: begin : ej_dbrk_be
+                check(dmem[32] == 32'h4201_0002 && dmem[33] == 32'hBFC0_0028 && dmem[34] == 32'h4100_0000,
+                      $sformatf("db be: SDBBP; DBS: BCN = 1 (%08h %08h %08h)", dmem[32], dmem[33], dmem[34]));
+                check(dmem[35] == 32'h2003_001A, $sformatf("db be: DCR: ENM, DB, IB (%08h)", dmem[35]));
+                check(dmem[36] == 32'h0000_0000, $sformatf("db be: DBA1 is not built (%08h)", dmem[36]));
+                check(dmem[37] == 32'h4201_0004 && dmem[38] == 32'hBFC0_0030 && dmem[39] == 32'h4100_0001,
+                      $sformatf("db be: DDBL, the byte at 0x143 is lane 0 (%08h %08h %08h)", dmem[37], dmem[38], dmem[39]));
+                check(dmem[40] == 32'h4201_0004 && dmem[41] == 32'hBFC0_0034 && dmem[42] == 32'h4100_0001,
+                      $sformatf("db be: DDBL, a word load's lane 0 (%08h %08h %08h)", dmem[40], dmem[41], dmem[42]));
+                check(dmem[43] == 32'h4201_0008 && dmem[44] == 32'hBFC0_0048 && dmem[45] == 32'h4100_0001,
+                      $sformatf("db be: DDBS, a byte store's lane 0 (%08h %08h %08h)", dmem[43], dmem[44], dmem[45]));
+                check(dmem[46] == 32'h4201_0002 && dmem[47] == 32'hBFC0_004C && dmem[48] == 32'h4100_0000,
+                      $sformatf("db be: SDBBP, no other match (%08h %08h %08h)", dmem[46], dmem[47], dmem[48]));
+                check(gpr(11) == 32'hAB && gpr(12) == 32'hABCD_EF22 && gpr(13) == 32'h7777 && gpr(14) == 32'h6666,
+                      $sformatf("db be: registers (%08h %08h %08h %08h)", gpr(11), gpr(12), gpr(13), gpr(14)));
+                check(dmem[16] == 32'hABCD_EF22 && gpr(2) == 32'd1 && exc_count == 5,
+                      $sformatf("db be: D0, five debug entries (%08h %0d %0d)", dmem[16], gpr(2), exc_count));
             end
             48: begin
                 check(exc_count == 2 && dmem[32][6:2] == 5'd10 && dmem[33][6:2] == 5'd10,
@@ -3148,7 +3406,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 62;
+    localparam int N = 64;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -3215,6 +3473,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(59)) u_env_ej_ibrk      (done[59], pass[59], fail[59]);
     mips32_1_exception_env #(.TEST(60)) u_env_ej_nmie      (done[60], pass[60], fail[60]);
     mips32_1_exception_env #(.TEST(61)) u_env_ej_m16       (done[61], pass[61], fail[61]);
+    mips32_1_exception_env #(.TEST(62)) u_env_ej_dbrk      (done[62], pass[62], fail[62]);
+    mips32_1_exception_env #(.TEST(63)) u_env_ej_dbrk_be   (done[63], pass[63], fail[63]);
 
     initial begin
         wait (&done);

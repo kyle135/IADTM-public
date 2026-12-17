@@ -400,7 +400,7 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {17, 0}   | LLAddr   | Read-only: bits [27:0] = physical address [31:4] of the most recent LL ([§6.6](#66-cache-maintenance-line-port-and-llsc)) |
 | {18, 0}   | WatchLo  | VAddr [31:3], I [2] (fetch), R [1] (load), W [0] (store); resets to 0 (see Watch below) |
 | {19, 0}   | WatchHi  | M [31] = 0 (one pair), G [30], ASID [23:16], Mask [11:3]; I/R/W status [2:0] set by a match, cleared by writing 1 |
-| {23, 0}   | Debug    | `EJTAG` only (else reads 0; [§6.9](#69-ejtag-debug-mode)): DBD [31], DM [30], NoDCR [29] = 0, LSNM [28] (R/W), CountDM [25] (R/W, reset 1), Ver [17:15] = 2, DExcCode [14:10], NoSSt [9] = 0, SSt [8] (R/W), DINT [5], DIB [4], DBp [1], DSS [0]; reset `0x02010000` |
+| {23, 0}   | Debug    | `EJTAG` only (else reads 0; [§6.9](#69-ejtag-debug-mode)): DBD [31], DM [30], NoDCR [29] = 0, LSNM [28] (R/W), CountDM [25] (R/W, reset 1), Ver [17:15] = 2, DExcCode [14:10], NoSSt [9] = 0, SSt [8] (R/W), DINT [5], DIB [4], DDBS [3], DDBL [2], DBp [1], DSS [0]; reset `0x02010000` |
 | {24, 0}   | DEPC     | `EJTAG` only: the PC of the last debug exception (the branch when Debug.DBD = 1); DERET returns to it; R/W |
 | {31, 0}   | DESAVE   | `EJTAG` only: a scratch register for the debug handler |
 | {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
@@ -536,7 +536,7 @@ graph TD
     CP1["u_coprocessor_1\ncoprocessor_1\nCP1 FPU · FCSR · FIR"]
     IMMU["u_immu\nmemory_management_unit\nInstruction MMU"]
     DMMU["u_dmmu\nmemory_management_unit\nData MMU"]
-    EJ["g_ejtag.u_ejtag\nmips32_1_ejtag\nEJTAG drseg · DCR · breakpoints"]
+    EJ["g_ejtag.u_ejtag\nmips32_1_ejtag\nEJTAG drseg · DCR · I/D breakpoints"]
 
     TOP --> IM
     TOP --> PC
@@ -666,7 +666,7 @@ mips32_1/
 | `coprocessor_0/hdl/coprocessor_0.sv` | `coprocessor_0` | CP0 System Control + TLB management | **Complete** |
 | `coprocessor_1/hdl/coprocessor_1.sv` | `coprocessor_1` | CP1 FPU — FPRs, FCSR, FIR, S/W arithmetic (`fp_sqrt`, `fp_convert`); removed by synthesis with `FPU_ENABLE = 0` | **Complete** (no D format) |
 | `memory_management_unit/hdl/memory_management_unit.sv` | `memory_management_unit` | `N`-entry (16) TLB MMU (instruction + data instances) | **Complete** |
-| `hdl/mips32_1_ejtag.sv` | `mips32_1_ejtag` | EJTAG probe side with `EJTAG`: drseg, the Debug Control Register, instruction breakpoints ([§6.9](#hardware-breakpoints-and-drseg)) | **Partial** (step 11a of 4) |
+| `hdl/mips32_1_ejtag.sv` | `mips32_1_ejtag` | EJTAG probe side with `EJTAG`: drseg, the Debug Control Register, instruction and data breakpoints ([§6.9](#hardware-breakpoints-and-drseg)) | **Partial** (steps 11a and 11b of 4) |
 
 Richer per-module prose follows below.
 
@@ -801,6 +801,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `BIG_ENDIAN` | `0` | 1: big-endian loads and stores (BE-32) and Config.BE = 1 ([§6.8](#68-big-endian-option)); 0: little-endian |
 | `EJTAG` | `0` | 1: EJTAG debug mode, the processor side ([§6.9](#69-ejtag-debug-mode)): SDBBP, DERET, single step, `dint`, Debug/DEPC/DESAVE, Config1.EP = 1. Ignored in the R3000A mode; 0: SDBBP and DERET are Reserved Instruction |
 | `EJTAG_IBRK` | `4` | Instruction breakpoints with `EJTAG`: 0, 2 or 4 ([§6.9](#hardware-breakpoints-and-drseg)) |
+| `EJTAG_DBRK` | `2` | Data breakpoints with `EJTAG`: 0, 1 or 2 ([§6.9](#hardware-breakpoints-and-drseg)) |
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
@@ -1260,7 +1261,7 @@ running on the core needs. Step 11 (FEAT-086) is building the probe side in four
 | Part | Adds | State |
 | ---- | ---- | ----- |
 | 11a | drseg, the Debug Control Register, instruction breakpoints | Done ([Hardware breakpoints](#hardware-breakpoints-and-drseg)) |
-| 11b | Data breakpoints | To do |
+| 11b | Data breakpoints | Done (same section) |
 | 11c | The TAP, dmseg and the PrAcc handshake, EjtagBrk, ProbTrap, EJTAGBOOT, FASTDATA | To do |
 | 11d | The TAP ports through the wrappers and the boards; OpenOCD | To do |
 
@@ -1268,9 +1269,9 @@ Until 11c there is no TAP, so ProbEn is 0 and every debug exception goes to
 `0xBFC0_0480`. `mips32_1x4_debug` gives JTAG memory access separately. The R3000A mode
 ignores the parameter.
 
-**Entering debug mode.** Four debug exceptions. Single step, the debug interrupt and the
-debug breakpoint rank below only the soft reset and above NMI and the interrupts; a debug
-instruction break ranks as a fetch exception does:
+**Entering debug mode.** Five debug exceptions. Single step and the debug interrupt rank
+below only the soft reset and above NMI and the interrupts; the others rank with the
+exceptions of their instruction:
 
 | Exception | Raised by | DEPC | Debug bit |
 | --------- | --------- | ---- | --------- |
@@ -1278,6 +1279,7 @@ instruction break ranks as a fetch exception does:
 | Debug interrupt (DINT) | a rising edge of `dint` outside debug mode; taken where an interrupt would be, whatever Status says; it also ends WAIT | the instruction it is taken at | DINT [5] |
 | Debug breakpoint (DBp) | SDBBP, at its own place in the priority, as BREAK | the SDBBP | DBp [1] |
 | Debug instruction break (DIB) | an instruction breakpoint with IBCn.BE; below the asynchronous exceptions and a deferred Watch, above the fetch Watch and a faulting fetch | the instruction, which does nothing | DIB [4] |
+| Debug data break (DDBL, DDBS) | a data breakpoint with DBCn.BE; below CpU and the fetch exceptions, above the data Watch, the address errors and the TLB exceptions. A load that compares a value is decided last, once its read returns | the load or store, which writes no register and no memory | DDBL [2] (load), DDBS [3] (store) |
 
 A debug exception sets Debug.DM, loads DEPC (the branch, with Debug.DBD = 1, for an
 instruction in a delay slot) and sets the bit of its kind, clearing the others. Nothing
@@ -1319,12 +1321,18 @@ With LSNM = 1 the same addresses go to the bus as before.
 
 | Offset | Register | Fields |
 | ------ | -------- | ------ |
-| `0x0000` | DCR | ENM [29] = `BIG_ENDIAN`, DB [17] = 0 (until 11b), IB [16] = (`EJTAG_IBRK` > 0), INTE [4], NMIE [3], NMIP [2], SRE [1], PE [0] = ProbEn. INTE, NMIE and SRE are R/W, reset 1 (also by a soft reset) |
+| `0x0000` | DCR | ENM [29] = `BIG_ENDIAN`, DB [17] = (`EJTAG_DBRK` > 0), IB [16] = (`EJTAG_IBRK` > 0), INTE [4], NMIE [3], NMIP [2], SRE [1], PE [0] = ProbEn. INTE, NMIE and SRE are R/W, reset 1 (also by a soft reset) |
 | `0x1000` | IBS | ASIDsup [30] = 1, BCN [27:24] = `EJTAG_IBRK`, BS [3:0]: write 0 to clear a bit |
 | `0x1100` + `0x100`n | IBAn | Address. Bit 0 is the ISA mode: 1 for MIPS16e code |
 | `0x1108` + `0x100`n | IBMn | Mask: 1 = the address bit is not compared |
 | `0x1110` + `0x100`n | IBASIDn | ASID [7:0] |
 | `0x1118` + `0x100`n | IBCn | ASIDuse [23], TE [2], BE [0]; reset 0 |
+| `0x2000` | DBS | ASIDsup [30] = 1, BCN [27:24] = `EJTAG_DBRK`, BS [1:0]: write 0 to clear a bit |
+| `0x2100` + `0x100`n | DBAn | Address |
+| `0x2108` + `0x100`n | DBMn | Mask: 1 = the address bit is not compared |
+| `0x2110` + `0x100`n | DBASIDn | ASID [7:0] |
+| `0x2118` + `0x100`n | DBCn | ASIDuse [23], BAI [17:14], NoSB [13], NoLB [12], BLM [7:4], TE [2], BE [0]; reset 0 |
+| `0x2120` + `0x100`n | DBVn | Value |
 
 DCR.INTE = 0 holds the interrupts, and NMIE = 0 holds an NMI, outside debug mode as
 well; NMIP shows an NMI that is held. SRE is stored but has no port yet (11d).
@@ -1343,12 +1351,33 @@ DEPC is its address (bit 0 set for MIPS16e) and DERET runs it. With TE the match
 sets IBS.BS[n], a trigger point. BS[n] is set for a match with BE or TE when the
 instruction is taken by DIB or leaves EX.
 
+`EJTAG_DBRK` (0, 1 or 2; default 2) sets the number of data breakpoints. Breakpoint n
+compares each load and store in EX outside debug mode (each MIPS16e SAVE/RESTORE micro-op
+is one), on the bus lanes the access covers (BYTELANE) and the data on them, as
+`data_memory` puts them on the bus, so big-endian lanes are swizzled:
+
+```text
+type  = load ? !NoLB : !NoSB
+addr  = (!ASIDuse || DBASIDn == EntryHi.ASID) && ((VA ^ DBAn) & ~DBMn) == 0
+        && (~BAI & BYTELANE) != 0
+cmp   = BYTELANE & ~BLM & ~BAI               (lanes whose value is compared)
+match = type && addr && (cmp == 0 || every lane in cmp equals DBVn's)
+```
+
+A store, and a load with no lane compared, is decided in EX and, with BE, stopped
+before its bus access (DDBS or DDBL). A load that compares a value reads first: the
+match is decided as the read returns, and DDBL then leaves its register unwritten. With
+TE a match only sets DBS.BS[n]. A load now writes its register only as it leaves EX
+(before, it wrote the unready data on every wait cycle, and the last write covered it).
+
 `make verilator_exception_check` T45 (EJTAG), T46 (SSTEP), T47 (DINT) and T48 (NO_EJTAG)
 check the processor side, including that DSS stops a load before its bus read and that a
 `dint` edge in debug mode is ignored. T59 (EJ_IBRK) checks drseg, the DCR, the masked,
 ASID and delay-slot breakpoints, BE and TE, and DCR.INTE; T60 (EJ_NMIE) checks
 `EJTAG_IBRK = 2`, NMIE and NMIP; T61 (EJ_M16) checks the ISA bit and that DIB, not AdEL,
-is taken at a misaligned fetch.
+is taken at a misaligned fetch. T62 (EJ_DBRK) checks address and value breaks on loads
+and stores, NoLB, BAI, BLM, a byte load's value, a break in a delay slot, ASID and the
+address mask; T63 (EJ_DBRK_BE) checks big-endian lanes with `EJTAG_DBRK = 1`.
 
 ### 6.10 MIPS16e
 
@@ -2139,6 +2168,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.63 | 2026-12-16 | _pending_ | **EJTAG probe side, part 11b: data breakpoints (step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-086`).** New parameter `EJTAG_DBRK` (0, 1 or 2; default 2): DBS and DBA/DBM/DBASID/DBC/DBV per breakpoint in drseg, DCR.DB. A match compares the access type (NoLB, NoSB), the address under DBM, the ASID, the bus lanes (BAI) and, on the lanes BLM leaves, the value. With BE a store, or a load that compares no value, takes the precise debug data break (Debug.DDBS or DDBL) before its bus access, below CpU and the fetch exceptions and above the data Watch, address errors and TLB exceptions; a load that compares a value reads first and takes DDBL as the read returns, with its register unwritten. `data_memory` gains `memory_load_done` and `memory_load_bus` (the bus word read). A load now writes its register only as it leaves EX: every build used to write the unready data on each wait cycle. Exception bench 680 (new EJ_DBRK, EJ_DBRK_BE, and a count of data reads; T59 and T60 expect DCR.DB = 1); 19 mutants all caught; 36-job regression passes. ([§6.9](#hardware-breakpoints-and-drseg)) |
 | 7.62 | 2026-12-16 | `c645c9f0` | **EJTAG probe side, part 11a: drseg, the Debug Control Register and instruction breakpoints (step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-086`).** New `hdl/mips32_1_ejtag.sv`, built with `EJTAG`. In debug mode with the new Debug.LSNM = 0, loads and stores to `0xFF30_0000`-`0xFF3F_FFFF` reach its registers instead of the bus, with no TLB exception. The DCR (Debug.NoDCR is now 0, so Debug resets to `0x02010000`): INTE and NMIE hold the interrupts and NMI outside debug mode, NMIP shows a held NMI, SRE is stored. New parameter `EJTAG_IBRK` (0, 2 or 4; default 4): IBS and IBA/IBM/IBASID/IBC per breakpoint, compared in EX outside debug mode with the ISA mode in PC bit 0. BE takes the new debug instruction break (Debug.DIB), precise, below the asynchronous exceptions and above a faulting fetch; TE only sets IBS.BS. CP0 takes Debug[5:0] as one cause vector, and its interrupt-pending assertion now allows for debug mode. `mips32_1_ejtag.sv` is added to every file list (filelist, ML505, QMTECH, A-E4GX75, IADTM_1000). Exception bench 648 (new EJ_IBRK, EJ_NMIE, EJ_M16; T45-T47 expect NoDCR = 0); 15 mutants of the new logic all caught; the default build is unchanged. ([§6.9](#69-ejtag-debug-mode)) |
 | 7.61 | 2026-12-16 | `fdc64271` | **The SoC wrappers pass the FEAT-051 options and inputs through (map §4); RDHWR's CPUNum cast for sv2v.** `mips32_1x1`, `mips32_1x2` and `mips32_1x4` now take `SHADOW_SETS`, `BIG_ENDIAN`, `EJTAG` and `MIPS16` (and, in `mips32_1x1`, `EIC_ENABLE`) and bring out `nmi`, `soft_reset` and `dint` (and, in `mips32_1x1`, `hw_irq`, `eic_ss`, `eic_local` and `eic_ack`); the board tops tie them to 0. In this core only RDHWR 0's `D'(CORE_ID[9:0])` changes, to `D'(10'(CORE_ID))`: the same value, but sv2v (the ML505 flow) cannot index an `int`. `mips32_1x4`'s new `make opts_check` passes at `OPTS` 0 and 1; regression 36 of 36 (CHANGELOG 4.69). |
 | 7.60 | 2026-12-16 | `988feccf` | **MIPS16e complete: SAVE/RESTORE and a GCC `-mips16` program (sub-steps 10c and 10d, step 10 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** With `MIPS16`, SAVE and RESTORE (16-bit and extended: arguments, $31, xsregs $18-$23/$30, $17, $16, static registers, frames to 2040 bytes) become a sequence of SW/LW micro-ops on sp and a last ADDIU sp: the expander sends micro-op 0 as the instruction arrives and holds `instruction_memory` (a new `im_stall`, which also holds the fetch tags) while it sends the rest, one each time ID takes one. Every micro-op carries the instruction's address, so an exception part way through gives EPC = the SAVE/RESTORE, which runs again from the start (sp moves last); micro-ops after the first are marked so single step (with `EJTAG`) does not stop inside; a redirect stops a wrong-path sequence; in a jump delay slot SAVE/RESTORE is Reserved Instruction; `aregs` 1111 is RI. Every MIPS16e instruction now runs. New `hvl/mips16_gcc` (`prog.c`, `start.S`, `mk_t58.py`, README): a C program compiled by GCC 15.3.0 with `-mips16 -O2`. §6.10 gains SAVE/RESTORE. `mips32_1_exception_tb`: new T55 (M16_SAVE: a Watch inside SAVE, which runs again and moves sp once), T56 (M16_SVRS: the largest register lists, the 16-bit form with a 128-byte frame, static registers, wrong-path SAVEs, SAVE in a delay slot), T57 (M16_SSTEP, with `EJTAG`) and T58 (M16_GCC: the C program, checked against the same C built for the host); the bench gains a 512-word stack RAM at physical 0x1000; 611 checks pass (was 552). Thirteen mutants each fail it: no redirect stop (18 checks), no fetch release on a redirect (5), single step inside the sequence (5), SAVE in a delay slot not RI (2), RESTORE's offsets (30), the xsregs order (4), the static order (3), the argument offsets (2), the `aregs` table (2), frame field 0 not 128 (1), the micro-ops' EPC (4), fetch tags not held (18), $16/$17 order (2). `verilator_core_lint`: 6 baseline warnings with `MIPS16` 0 and 1, with `BIG_ENDIAN` and `EJTAG`, and in the R3000A mode; the regression of 34 jobs passes. | `FEAT-051` (step 10 done) |
