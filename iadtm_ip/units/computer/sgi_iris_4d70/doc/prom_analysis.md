@@ -35,18 +35,18 @@ that carries an 8-bit register. All of them are in MAME's map.
 | `0x1F80_0001` | R/W, lane 1 | SYSTEM ID PROM / FPU present | Bit 1 gates the reset above (MAME: 2 = no FPU). The ID test writes it and reads bit 0, a serial PROM; the model returns 0. |
 | `0x1F84_0003`, `0x1F84_000B` | R/W, lane 3 | VME interrupt status and mask | |
 | `0x1F88_0002` | R/W, 16-bit | CPU config | Bits 0-5 LEDs, 6-7 serial enables, 8 mailbox interrupt enable, 9 SIN (VME SYSRESET), 10 parity check, 11 VME slave enable, 12 VME arbiter, 13 write bad parity, 14 watchdog. The PROM writes `0x1CFF` or `0x0CFF` after reset. |
-| `0x1F90_0002`, `0x1F92_0000-3F` | R/W, 16-bit | SCSI DMA address registers | |
+| `0x1F90_0002`, `0x1F92_0000-3F` | R/W, 16-bit | SCSI DMA address registers | MAME: each byte the WD33C93 asks for goes to `dma_hi[page] << 12 \| dma_lo[11:0]`; `dma_lo` bit 15 set is SCSI to memory. `dma_lo` counts up within its 4 KB page and the page index steps on a wrap; writing `dma_lo` restarts at page 0. |
 | `0x1F94_0000` | W | SCSI DMA flush | |
 | `0x1F98_0003` | R, lane 3 | Local I/O interrupt status, active low | 0 DUART 0, 1 DUART 1, 2 DUART 2, 4 SCSI, 6 VME mailbox, 7 ACFAIL. Any low bit raises CPU interrupt 1. |
 | `0x1F9A_0002` | R, 16-bit | Switches | MAME: `0x84` skips the diagnostics. |
 | `0x1FA0_0000` | R | Acknowledge timer 1 (CPU interrupt 4) | |
 | `0x1FA2_0000` | R | Acknowledge timer 0 (CPU interrupt 2) | |
 | `0x1FA4_0000` | R, 32-bit | Error address; acknowledge CPU interrupt 5 | The parity test checks it. |
-| `0x1FA8_0000`, `0x1FA8_0004` | R | SCSI reset assert, release | |
+| `0x1FA8_0000`, `0x1FA8_0004` | R | SCSI reset release, assert | A read of `0x1FA8_0004` resets the WD33C93 (master reset), which then raises a reset interrupt. |
 | `0x1FAA_0000-3` | R/W | Clear parity error (per byte) | |
 | `0x1FAA_0005` | R, lane 1 | Parity error register, active low in bits 7-4 | Bits 0-3: LAN, DMA, CPU, VME. |
 | `0x1FAE_0000-1F` | R | ID PROM | Not dumped (MAME `NO_DUMP`); the model returns zeros. |
-| `0x1FB0_0001`, `0x1FB0_0101` | R/W, lane 1 | WD33C93 address and data | Not modelled: "controller not present". |
+| `0x1FB0_0001`, `0x1FB0_0101` | R/W, lane 1 | WD33C93 address (write) or auxiliary status (read), and register data | The PROM keeps both addresses in a table at `0xBFC2_7160`, with the DMA registers `0xBF92_0002` and `0xBF90_0002`. Its interrupt is local I/O bit 4. See [SCSI](#scsi). |
 | `0x1FB4_0000-C` | R/W, lane 0 | 8254 timer | Counter 2 divides 3.6864 MHz and clocks counters 0 and 1; counter 0 drives CPU interrupt 2, counter 1 interrupt 4. |
 | `0x1FB8_0000-FF` | R/W, lane 0 | DUARTs 0-2, interleaved | Register r of DUART d at `0x1FB8_0000 + ((r << 2) \| d) << 2`. DUART 0 is keyboard and mouse, 1 is serial ports 0-1 (port 0 is the console), 2 is ports 2-3. |
 | `0x1FBC_0000-1FFF` | R/W, lane 0 | NVRAM, 2 KB, one byte per word | Byte `0x7FF` is shared with the DS1215 clock. |
@@ -73,6 +73,13 @@ answering takes a bus error; an unmapped local address does not.
 - **Parity** (MAME's model): with config bit 13 set, RAM writes store bad parity; with
   bit 10 set, reading such a byte sets the parity error register, latches the word address
   and takes a bus error. MAME notes that its own parity test fails; this one passes.
+- **Cache isolation covers kseg1.** With `SR.IsC` set, every load and store goes to the
+  data cache, uncached addresses included (MAME's R2000/R3000 core does the same). The
+  PROM flushes a disk buffer that it reached through kseg1 by isolating the cache and
+  storing a byte to each word; when those stores reached memory they cleared the top
+  byte of a pointer beside the buffer, and the first disk boot took a UTLB miss at
+  `0xBFC1_C84C`. The fix is in the shared core (`ip7sim.py`), so it changes the 4D/340
+  model too.
 - **Exception PC on FPU interrupts.** The R2010 reports exceptions on CPU interrupt 3
   (Cause bit 13), and the interrupt stops the FP instruction that raised it: EPC points
   at that instruction, and the PROM's handler steps over it (EPC + 4).
@@ -115,6 +122,63 @@ first version of this model failed this one at entry 172. What the table establi
 The last-result latch is inferred from these entries, not from a data sheet; an R2010
 manual or a real IP4 would confirm it.
 
+## SCSI
+
+`tools/scsi.py` models the WD33C93 a whole SCSI exchange at a time: a Select-and-Transfer
+command (`0x08`/`0x09`) runs the target's command at once, moves the data through the
+board's DMA a byte at a time as MAME's `scsi_drq` does, and leaves the status, phase
+(`0x60`, command complete), transfer count and interrupt the way the chip does. Register
+access follows MAME's `wd33c9x.cpp`: indirect addressing with auto-increment (not on the
+Command, Data and Auxiliary Status registers), `OWN_ID` reading back the value written
+(the CDB size), and one queued status per interrupt, cleared by reading `SCSI_STATUS`.
+Targets are disk images in 512-byte blocks: INQUIRY, TEST UNIT READY, REQUEST SENSE,
+READ CAPACITY, MODE SENSE, READ and WRITE (6 and 10), SEND DIAGNOSTIC and the other
+no-data commands. A target that is absent times out (`0x42`).
+
+What the PROM does with it, in order:
+
+1. **Probe** (`0xBFC1_3CB0`): writes 0-6 to `OWN_ID` and reads each back. A mismatch is
+   `sc0: controller not present`.
+2. **Reset**: master reset through `0x1FA8_0004`, then a Reset command, and it waits for
+   the reset interrupt. It then asserts that no interrupt is left (`scsi.c` line 522). The
+   master reset has raised one interrupt already; as in MAME, the Reset command drops it,
+   so only the command's own is seen.
+3. **Settle**: `sleep(10)` (`0xBFC0_66E4`) so that drives can spin up: 71 million passes of
+   the PROM's delay loop (`BGTZ v0,self` with `ADDIU v0,v0,-1` in the slot). The model
+   finds that loop in the PROM and runs the passes at once, moving `v0` and the
+   instruction count exactly as stepping would (and stopping at the next timer interrupt
+   when interrupts are enabled).
+4. **Scan**: IDs 7 down to 1, INQUIRY (5 bytes, then 36), five tries each, then a
+   Disconnect. A disk gets SEND DIAGNOSTIC (self-test) and REQUEST SENSE.
+
+```text
+Starting SCSI tests:
+Controller: 0  Disk ID: 1 (IADTM IP4 0001)Controller: 0  No SCSI devices found
+```
+
+The second half is the PROM's own: after a disk whose self-test passes it does not clear
+its "nothing found" flag (it does for a failed self-test, a tape or an unknown device),
+and the disk line has no newline. 4D1-3.1 dropped this test.
+
+**Booting.** `boot -f dksc(0,ID,8)NAME` reads partition 8, the volume header, and looks
+`NAME` up in its directory. The header is block 0: magic `0x0BE5_A941`, directory at
+`0x48` (15 entries of name, first block, bytes), partition table at `0x138` (16 of
+blocks, first block, type), and a checksum word at `0x1F8` that makes the first 127 words
+sum to zero (`0xBFC1_FFC8`). The loader (`0xBFC0_3B80`) takes MIPS COFF: `f_magic` `0x160`,
+a.out magic `0407`, `0410`, `0413` or `0443`, text at file offset 80 when there are no
+section headers, and every segment in kseg0 or kseg1 at or above physical `0x1_8000`. It
+reads the disk one block at a time into a 512-byte buffer and copies from there.
+`tools/mkvh.py` builds such an image, and `tools/dkboot.S` is a test program for it:
+
+```text
+>> boot -f dksc(0,1,8)dkboot
+12624+0+0 entry: 0x80100000
+
+dkboot: loaded from SCSI disk by the WD33C93 and IP4 DMA
+dkboot: 12 KB pattern read back from 25 blocks: good
+exit(0) called
+```
+
 ## Monitor
 
 With zeroed NVRAM the PROM prints `nv ram checksum incorrect` and `nv ram not valid`,
@@ -131,5 +195,8 @@ There is no `hinv` in 4D1-3.0.
 
 - The NVRAM layout and its checksum.
 - The SYSTEM ID PROM's serial protocol at `0x1F80_0001`.
-- The WD33C93, then a disk image.
+- SCSI: a real `sash` and `fx` from an IRIX 3.x disk or CD-ROM (`--cdrom`, ID 4). The
+  WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs
+  (Transfer Info answers Invalid Command), and DMA across a 4 KB page is modelled but
+  nothing has used it yet: an IRIX driver may need both.
 - Run the rev -010 image.

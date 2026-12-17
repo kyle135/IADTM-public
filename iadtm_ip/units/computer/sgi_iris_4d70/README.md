@@ -1,8 +1,8 @@
 # SGI Professional IRIS 4D/70 (IP4)
 
 **Status:** Planning. Gates 0-2 are under way: a Python reference model runs the CPU PROM
-through its power-on tests, all of which pass, to the command monitor's `>>` prompt. No RTL or bench exists
-yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
+boots a program from a SCSI disk image. No RTL or bench exists yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -29,9 +29,10 @@ checked. The R3000 work (big-endian core, CP0, TLB, caches, FPU) is shared betwe
 [`tools/ip4sim.py`](tools/ip4sim.py) is the IP4 board on top of the 4D/340 model's R3000
 core ([`../sgi_iris_4d340/tools/ip7sim.py`](../sgi_iris_4d340/tools/ip7sim.py)). It adds
 the IP4 address map, the soft reset, the DS1215 clock, VME slave access to the board's
-own RAM, parity checking and an R2010 FPU with exact rounding and the R2010's own
-rules for what it leaves to software. Serial port 0 (DUART 1
-channel A) is the console, on stdout.
+own RAM, parity checking, an R2010 FPU with exact rounding and the R2010's own
+rules for what it leaves to software, and a WD33C93 SCSI controller with disk and CD-ROM
+images ([`tools/scsi.py`](tools/scsi.py)) behind the board's SCSI DMA. Serial port 0
+(DUART 1 channel A) is the console, on stdout.
 
 ```sh
 python3 tools/ip4sim.py ip4prom.070-009x-009.bin --max 200000000 --stop-on '>> '
@@ -40,8 +41,34 @@ python3 tools/ip4sim.py ip4prom.070-009x-009.bin --max 200000000 --save mon.pkl 
 python3 tools/ip4sim.py ip4prom.070-009x-009.bin --load mon.pkl --max 400000000 --input 'printenv\r'
 ```
 
-The model runs about 85,000 instructions a second; the prompt comes after 161.7 million (about 32 minutes).
-What the PROM prints, from power-on (rev -009, 8 MB, no NVRAM image, no SCSI or graphics):
+`--disk [ID=]IMAGE` attaches a disk image (ID 1 unless given, as in MAME; repeatable),
+`--cdrom [ID=]IMAGE` a read-only CD-ROM (ID 4), and `--scsi-log` reports each WD33C93
+command and DMA transfer. [`tools/mkvh.py`](tools/mkvh.py) builds a disk with an SGI
+volume header, and [`tools/dkboot.S`](tools/dkboot.S) is a small program to boot from it:
+
+```sh
+mips-elf-gcc -march=r3000 -mno-abicalls -G0 -EB -c tools/dkboot.S -o dkboot.o
+mips-elf-ld -EB -Ttext=0x80100000 -e _start -N dkboot.o -o dkboot.elf
+mips-elf-objcopy -O binary -j .text -j .data dkboot.elf dkboot.bin
+python3 tools/mkvh.py disk.img --size 64 --coff dkboot=dkboot.bin@0x80100000
+python3 tools/ip4sim.py ip4prom.070-009x-009.bin --disk disk.img --max 400000000 --save mon.pkl --save-on '>> '
+python3 tools/ip4sim.py ip4prom.070-009x-009.bin --load mon.pkl --max 345000000 \
+    --input 'boot -f dksc(0,1,8)dkboot\r'
+```
+
+```text
+>> boot -f dksc(0,1,8)dkboot
+12624+0+0 entry: 0x80100000
+
+dkboot: loaded from SCSI disk by the WD33C93 and IP4 DMA
+dkboot: 12 KB pattern read back from 25 blocks: good
+exit(0) called
+```
+
+The prompt comes after 304.6 million instructions, about 15 minutes: the model runs about 85,000
+instructions a second, but runs the passes of the PROM's delay loop at once (the SCSI test alone
+sleeps 10 seconds, 143 million instructions).
+What the PROM prints, from power-on (rev -009, 8 MB, no NVRAM image, no graphics, a disk at ID 1):
 
 ```text
 Starting power-on tests:
@@ -58,14 +85,13 @@ DUARTs 0, 1, and 2              PASSED.
 Local I/O Interrupt             PASSED.
 Floating Point Unit             PASSED.
 Starting SCSI tests:
-sc0: controller not present at addr bfb00001
+Controller: 0  Disk ID: 1 (IADTM IP4 0001)Controller: 0  No SCSI devices found
 Starting ID and SYSID PROM tests:
 ...
 Starting Sound Chip test:
     Test freq gen # 0 1 2 3 4 5
 nv ram checksum incorrect
 nv ram not valid
-sc0: controller not present at addr bfb00001
 gfx: no keyboard
 can't open gfx(0)
 
@@ -91,7 +117,9 @@ keybd=df
 gfx=dead (No keyboard)
 ```
 
-Every power-on test passes. What the model had to get right, including the R2010 rules the
+Every power-on test passes. The SCSI line runs on and ends in `No SCSI devices found`
+although it found the disk; that is the PROM's own doing ([SCSI](doc/prom_analysis.md#scsi)).
+What the model had to get right, including the R2010 rules the
 FPU test pins down, is in [`doc/prom_analysis.md`](doc/prom_analysis.md).
 
 ## Plan
@@ -144,7 +172,9 @@ hardware that is only roughly right fails again at a later gate.
 - [x] Every power-on test passes, the FPU's included ([what it took](doc/prom_analysis.md#fpu-test)).
 - [x] The monitor answers at the prompt: `help` lists its commands and `printenv` shows
       the defaults it uses with invalid NVRAM. The 3.0 monitor has no `hinv`.
-- [ ] The WD33C93 with a disk image, for Gate 10's reference.
+- [x] The WD33C93 with a disk image, for Gate 10's reference: the SCSI tests find the
+      disk, and the monitor boots a program from its volume header
+      ([SCSI](doc/prom_analysis.md#scsi)).
 
 Gates 3-14 start once Gate 2 is done.
 
@@ -154,3 +184,4 @@ Gates 3-14 start once Gate 2 is done.
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-16 | `fbe3ea99` | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |
 | 0.2 | 2026-12-16 | `a782c4bf` | The FPU test passes, so every power-on test does: the R2010 model gains IEEE infinities in hardware, Invalid for an out-of-range `cvt.w` with the V trap on, and the last-result latch that sends some conversions to software ([FPU test](doc/prom_analysis.md#fpu-test)). |
+| 0.3 | 2026-12-16 | `TBD` | The WD33C93 SCSI controller and disk and CD-ROM targets (`tools/scsi.py`) behind the IP4 DMA: the SCSI tests find a disk, and `boot -f dksc(0,1,8)` loads a program from an SGI volume header (`tools/mkvh.py`, `tools/dkboot.S`). The shared R3000 core now applies cache isolation to kseg1 too. |

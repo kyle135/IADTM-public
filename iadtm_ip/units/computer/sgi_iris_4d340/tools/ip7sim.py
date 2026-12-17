@@ -301,7 +301,7 @@ class Machine:
         pa, cached = self.translate(va, False)
         sh = (4 - size - (pa & 3)) * 8
         mask = (1 << (8 * size)) - 1
-        if self.status & 0x10000 and cached:             # IsC: cacheable loads come from the cache only
+        if self.status & 0x10000:                        # IsC: every load comes from the D-cache, kseg1 too (MAME)
             data, tag = self.cache_for_data()
             i = (pa >> 2) & (len(data) - 1)
             if tag[i] != pa >> 2:
@@ -346,7 +346,7 @@ class Machine:
             raise Exc(5)
         pa, cached = self.translate(va, True)
         v &= (1 << (8 * size)) - 1
-        if self.status & 0x10000 and cached:             # isolated: cacheable stores reach the cache only
+        if self.status & 0x10000:                        # isolated: every store reaches the cache only, kseg1 too
             data, tag = self.cache_for_data()
             i = (pa >> 2) & (len(data) - 1)
             if size == 4:

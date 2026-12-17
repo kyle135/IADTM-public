@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 '..', '..', 'sgi_iris_4d340', 'tools'))
 import ip7sim                                                   # noqa: E402
 from ip7sim import BusError, Exc, Duart2681, M32                # noqa: E402
+import scsi                                                      # noqa: E402
 
 PROM_LO, PROM_HI = 0x1FC00000, 0x1FC40000
 
@@ -163,6 +164,7 @@ class IP4(ip7sim.Machine):
         self.erradr = 0
         self.dma_lo = 0
         self.dma_hi = [0] * 32
+        self.dma_page = 0
         self.nvram = bytearray(nvram) if nvram else bytearray(0x800)
         self.idprom = bytes(0x20)
         self.sysid = 0                                          # MAME: 0 (2 = no FPU)
@@ -172,6 +174,10 @@ class IP4(ip7sim.Machine):
         self.reset_pending = False
         self.rtc = Ds1215()
         self.bad_parity = set()                                 # RAM byte addresses written with bad parity
+        self.scsi = scsi.Wd33c93()
+        self.scsi.dma = self.scsi_dma
+        self.scsi.irq = self.scsi_irq
+        self.scsi_irq(True)                                     # the power-on reset interrupt
 
     # ---- parity (MAME's model): with CPUCFG_BAD set, RAM writes store bad parity; with
     # CPUCFG_RPAR set, reading such a byte sets the parity error register, latches the
@@ -307,7 +313,10 @@ class IP4(ip7sim.Machine):
         if w == 0x1FA40000:                                     # error address, acknowledge IRQ5
             self.hw_ip &= ~0x8000
             return self.erradr if size == 4 else 0
-        if pa in (0x1FA80000, 0x1FA80004):                      # SCSI reset assert / release
+        if w == 0x1FA80000:                                     # SCSI reset: release
+            return 0
+        if w == 0x1FA80004:                                     # SCSI reset: assert (master reset)
+            self.scsi.hw_reset()
             return 0
         if w == 0x1FAA0000:
             self.parerr &= ~(0xF0 | (1 << b))
@@ -317,7 +326,11 @@ class IP4(ip7sim.Machine):
         if 0x1FAE0000 <= pa < 0x1FAE0020:
             o = pa - 0x1FAE0000
             return int.from_bytes(self.idprom[o:o + size], 'big')
-        if 0x1FB00000 <= pa < 0x1FB00200:                       # WD33C93: no SCSI yet
+        if w == 0x1FB00000:                                     # WD33C93 auxiliary status, byte lane 1
+            return self._lane8(pa, size, 1, self.scsi.addr_read() if self._hits(pa, size, 1) else 0)
+        if w == 0x1FB00100:                                     # WD33C93 register data, byte lane 1
+            return self._lane8(pa, size, 1, self.scsi.reg_read() if self._hits(pa, size, 1) else 0)
+        if 0x1FB00000 <= pa < 0x1FB00200:
             return 0
         if 0x1F600000 <= pa < 0x1F600020:                       # SAA1099 is write-only
             return 0
@@ -426,6 +439,7 @@ class IP4(ip7sim.Machine):
             return True
         if w == 0x1F900000:
             self.dma_lo = self._put_half(pa, size, self.dma_lo, v)
+            self.dma_page = 0                                   # MAME: writing dma_lo restarts at page 0
             return True
         if 0x1F920000 <= pa < 0x1F920040:
             i = (pa - 0x1F920000) >> 2
@@ -436,11 +450,52 @@ class IP4(ip7sim.Machine):
         if w == 0x1FAA0000:
             self.parerr &= ~(0xF0 | (1 << (pa & 3)))
             return True
+        if w == 0x1FB00000:
+            x = self._byte(pa, size, v, 1)
+            if x is not None: self.scsi.addr_write(x)
+            return True
+        if w == 0x1FB00100:
+            x = self._byte(pa, size, v, 1)
+            if x is not None: self.scsi.reg_write(x)
+            return True
         if 0x1FB00000 <= pa < 0x1FB00200:
             return True
         if 0x1F600000 <= pa < 0x1F600020:                       # SAA1099 sound
             return True
         return False
+
+    @staticmethod
+    def _hits(pa, size, lane):
+        """True if an access of this size at pa includes byte lane `lane` (reads have side effects)."""
+        o = pa & 3
+        return o <= lane < o + size
+
+    # ---- SCSI: interrupt on LIO bit 4 (active low); DMA a byte at a time through dma_lo/dma_hi
+    def scsi_irq(self, level):
+        self.lio_set(4, not level)
+
+    def scsi_dma(self, to_memory, data=None, count=0):
+        """MAME's scsi_drq, one call per transfer: address = dma_hi[page] << 12 | dma_lo[11:0]."""
+        out = bytearray()
+        n = len(data) if to_memory else count
+        if self.scsi.log:
+            self.scsi.log('DMA %s %d bytes, dma_lo %04X page %d dma_hi %s' % (
+                'to memory' if to_memory else 'from memory', n, self.dma_lo, self.dma_page,
+                ' '.join('%X' % h for h in self.dma_hi[:4])))
+        if bool(self.dma_lo & 0x8000) != to_memory and self.io_log:
+            self.io_log.write('[scsi] DMA direction bit disagrees with the transfer\n')
+        for i in range(n):
+            pa = (self.dma_hi[self.dma_page] << 12) | (self.dma_lo & 0xFFF)
+            if to_memory:
+                if pa < len(self.ram):
+                    self.ram[pa] = data[i]
+                    self.bad_parity.discard(pa)
+            else:
+                out.append(self.ram[pa] if pa < len(self.ram) else 0)
+            self.dma_lo = (self.dma_lo & 0x8000) | ((self.dma_lo + 1) & 0x0FFF)
+            if (self.dma_lo & 0xFFF) == 0:
+                self.dma_page = (self.dma_page + 1) & 0xF
+        return out
 
     # ---- local I/O interrupts: lio_isr is active low; any low bit raises CPU interrupt 1
     def lio_set(self, bit, inactive):
@@ -484,7 +539,36 @@ class IP4(ip7sim.Machine):
     def step(self):
         if self.reset_pending:
             self.soft_reset()
+        if self.pc in self.spin_loops and not self.in_delay:
+            self.skip_spin()
         super().step()
+
+    # The PROM's microsecond delay counts down in one two-instruction loop, BGTZ v0,self
+    # with ADDIU v0,v0,-1 in its delay slot; the SCSI test sleeps 10 s in it (71M passes).
+    # Run those passes at once: v0 and icount move exactly as stepping would, stopping at
+    # the next timer event when interrupts are on so the interrupt is still taken there.
+    SPIN = bytes.fromhex('1c40ffff2442ffff')
+
+    @property
+    def spin_loops(self):
+        if '_spin' not in self.__dict__:
+            self._spin, i = set(), self.prom.find(self.SPIN)
+            while i >= 0:
+                if i % 4 == 0:
+                    self._spin.add(0xBFC00000 + i)
+                i = self.prom.find(self.SPIN, i + 4)
+        return self._spin
+
+    def skip_spin(self):
+        v0 = self.r[2]
+        k = v0 - 1 if 0 < v0 < 0x80000000 else 0
+        if k and (self.status & 1):
+            for n in self.timer_next:
+                if n is not None:
+                    k = min(k, max(0, (n - self.icount) // 2))
+        if k > 0:
+            self.r[2] = v0 - k
+            self.icount += 2 * k
 
     # ---- R2010 FPU. Arithmetic is exact (Fraction) and rounded in the FCSR's mode;
     # infinities follow IEEE 754 in hardware. What the R2010 leaves to software (MAME's
@@ -814,6 +898,10 @@ def main():
     ap.add_argument('--save', help='write the machine state here (with --save-on, or at the end)')
     ap.add_argument('--save-on', help='save and stop once the console output ends with this text')
     ap.add_argument('--load', help='start from a state written by --save instead of reset')
+    ap.add_argument('--disk', action='append', default=[], metavar='[ID=]IMAGE',
+                    help='SCSI disk image (512-byte blocks), ID 1 unless given; repeatable')
+    ap.add_argument('--cdrom', metavar='[ID=]IMAGE', help='SCSI CD-ROM image (read-only), ID 4 unless given')
+    ap.add_argument('--scsi-log', action='store_true', help='report each WD33C93 command and DMA transfer')
     a = ap.parse_args()
     log = open(a.io_log, 'w') if a.io_log else None
     nv = open(a.nvram, 'rb').read() if a.nvram else None
@@ -828,6 +916,20 @@ def main():
         m = IP4(open(a.prom, 'rb').read(), a.ram, log, b'' if a.input_at else text, nv)
         m.in_delay = False
     m.unmapped = a.unmapped
+    if not hasattr(m, 'scsi'):                                  # a state saved before the SCSI model
+        m.scsi = scsi.Wd33c93()
+        m.scsi.dma, m.scsi.irq, m.dma_page = m.scsi_dma, m.scsi_irq, 0
+        m.scsi_irq(True)
+    def target(spec, default_id):
+        i, _, path = spec.rpartition('=')
+        return (int(i) if i else default_id), path
+    for spec in a.disk:
+        i, path = target(spec, 1)
+        m.scsi.targets[i] = scsi.ScsiDisk(path)
+    if a.cdrom:
+        i, path = target(a.cdrom, 4)
+        m.scsi.targets[i] = scsi.ScsiDisk(path, product='IP4 CDROM IMAGE', writable=False, cdrom=True)
+    m.scsi.log = (lambda t: sys.stderr.write('[%d] scsi %s\n' % (m.icount, t))) if a.scsi_log else None
     m.switches = a.switches
     if a.exc:
         orig = m.take
@@ -859,6 +961,7 @@ def main():
         pass
     if a.save:
         m.io_log = None
+        m.scsi.log = None
         m.__dict__.pop('take', None)
         with open(a.save, 'wb') as f:
             pickle.dump(m, f)
