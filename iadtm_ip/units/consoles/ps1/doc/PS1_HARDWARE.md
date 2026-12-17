@@ -629,8 +629,13 @@ second port of `ps1_vram`, on that clock.
   at two VGA pixels a VRAM pixel, the others at one. The picture is centred and cut to
   640. 240-line modes repeat each line; 480-line interlace shows 480 rows one to one.
 - Pixel (display x + column, display y + row) from GP1(05h), wrapping at 1024 x 512. Each
-  5-bit channel goes out as 8 bits (c << 3 | c >> 2). 24-bit colour mode is shown as
-  15-bit pixels.
+  5-bit channel goes out as 8 bits (c << 3 | c >> 2).
+- 24-bit colour mode (GP1(08h) bit 4), which films use: pixel n of a line is the bytes
+  R, G, B at byte 3n from the display start, so it spans two halfwords. In the modes up
+  to 368 wide a VRAM pixel lasts two VGA clocks, one VRAM read for each halfword, and
+  the picture comes out one VGA pixel later than a 15-bit one. The 512 and 640 wide modes
+  have one clock a pixel, too few for the 1.5 reads a 24-bit pixel needs: they still show
+  15-bit pixels. `make scanout_smoke` checks both depths against a VRAM model.
 - Black outside the picture, in blanking, and while GP1(03h) has the display off.
 - The display registers cross from the GPU clock through two flip-flops. The scan-out
   takes a new set once a frame, after the last visible line.
@@ -847,8 +852,10 @@ psx-spx and marks each rounding psx-spx leaves open (VERIFY V1 of
   DMA and CPU access; `make mdec_system` runs `sw/cpu/mdec_dma.S` in the whole console:
   two decodes by DMA0 and DMA1 checked in RAM, then the picture through DMA2 to VRAM and
   back.
-- **Not checked yet.** Real hardware's rounding (V1), what games expect of the status
-  and the requests (V4, V5), and films on the board (step 4 of the plan).
+- **On the board** (2026-12-16): `Silent Hill`'s opening film plays in colour, shown
+  through the scan-out's 24-bit mode, at about 4 frames a second (`FEAT-087`).
+- **Not checked yet.** Real hardware's rounding (V1), and what games expect of the
+  status and the requests (V4, V5).
 
 ## 14. Not Built Yet
 

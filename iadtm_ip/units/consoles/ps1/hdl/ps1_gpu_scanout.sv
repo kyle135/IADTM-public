@@ -14,7 +14,14 @@
 //          and 5) shows 480 rows one to one.
 //        * VRAM pixel (display x + column, display y + row), wrapping at 1024 x 512, read
 //          through ps1_vram's port B; its 5-bit channels go out as 8 bits (c << 3 |
-//          c >> 2). 24-bit colour mode (bit 4) is shown as 15-bit pixels.
+//          c >> 2).
+//        * 24-bit colour mode (bit 4), as films use it: VRAM pixel n of a line is the
+//          bytes R, G, B at byte 3n from the display start (two halfwords: n even takes
+//          the low byte of halfword 3n/2 and the whole next, n odd the high byte of
+//          halfword (3n-1)/2 and the whole next). In the modes up to 368 wide a VRAM
+//          pixel lasts two VGA clocks, one read for each halfword; the picture then
+//          comes out one VGA pixel later than a 15-bit one. The 512 and 640 wide modes
+//          have one clock a pixel, too few for 1.5 reads: they show 15-bit pixels.
 //        * Black outside the picture, in blanking, and while the display is off
 //          (GP1(03h)).
 //      The display registers come from the GPU's clock domain: each is sampled through
@@ -87,13 +94,19 @@ module ps1_gpu_scanout
     wire        w_pic  = w_hvis && w_vvis && (r_h >= w_left) && (r_h < w_left + w_shown) && !r_off;
     wire  [9:0] w_col  = w_double ? 10'((r_h - w_left) >> 1) : 10'(r_h - w_left);
     wire  [9:0] w_row  = w_480 ? r_v : {1'b0, r_v[9:1]};
-    wire  [9:0] w_px   = r_dx + w_col;              // wraps at 1024
+    // 24-bit: a pixel's two halfwords, one each VGA clock of the pair
+    wire        w_24   = r_md[4] && w_double;
+    wire        w_ph   = 1'(r_h - w_left);          // which clock of the pair
+    wire  [9:0] w_k24  = w_col + (w_col >> 1) + 10'(w_ph);   // 3n/2 rounded down, +1
+    wire  [9:0] w_px   = r_dx + (w_24 ? w_k24 : w_col);       // wraps at 1024
     wire  [8:0] w_py   = 9'(r_dy + w_row);          // wraps at 512
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
     logic       r_pic1, r_de1, r_hs1, r_vs1;
+    logic       r_ph1, r_odd1, r_pic2;      // 24-bit: the read's clock of the pair, n odd
+    logic [15:0] r_lo;                      // 24-bit: the pixel's first halfword
     always_ff @(posedge i_vclk) begin
         r_sync0 <= {i_display_off, i_mode, i_disp_y, i_disp_x};
         r_sync1 <= r_sync0;
@@ -105,6 +118,7 @@ module ps1_gpu_scanout
             r_md  <= 8'd0;
             r_off <= 1'b1;
             r_pic1 <= 1'b0;  r_de1 <= 1'b0;  r_hs1 <= 1'b1;  r_vs1 <= 1'b1;
+            r_ph1 <= 1'b0;  r_odd1 <= 1'b0;  r_pic2 <= 1'b0;  r_lo <= 16'd0;
             o_hsync_n <= 1'b1;
             o_vsync_n <= 1'b1;
             o_de <= 1'b0;
@@ -122,6 +136,9 @@ module ps1_gpu_scanout
             end
             // stage 1: the address went out with the counters; carry the flags
             r_pic1 <= w_pic;
+            r_ph1  <= w_ph;
+            r_odd1 <= w_col[0];
+            r_pic2 <= r_pic1;
             r_de1  <= w_hvis && w_vvis;
             r_hs1  <= !((r_h >= H_SYNC0) && (r_h < H_SYNC1));
             r_vs1  <= !((r_v >= V_SYNC0) && (r_v < V_SYNC1));
@@ -129,15 +146,31 @@ module ps1_gpu_scanout
             o_hsync_n <= r_hs1;
             o_vsync_n <= r_vs1;
             o_de      <= r_de1;
-            o_r <= r_pic1 ? {i_vdat[ 4: 0], i_vdat[ 4: 2]} : 8'd0;
-            o_g <= r_pic1 ? {i_vdat[ 9: 5], i_vdat[ 9: 7]} : 8'd0;
-            o_b <= r_pic1 ? {i_vdat[14:10], i_vdat[14:12]} : 8'd0;
+            if (!w_24) begin
+                o_r <= r_pic1 ? {i_vdat[ 4: 0], i_vdat[ 4: 2]} : 8'd0;
+                o_g <= r_pic1 ? {i_vdat[ 9: 5], i_vdat[ 9: 7]} : 8'd0;
+                o_b <= r_pic1 ? {i_vdat[14:10], i_vdat[14:12]} : 8'd0;
+            end else if (!r_ph1) begin
+                // the first halfword: keep it, and show the last pixel a second clock
+                r_lo <= i_vdat;
+                if (!r_pic2) {o_r, o_g, o_b} <= 24'd0;
+            end else if (!r_pic1) begin
+                {o_r, o_g, o_b} <= 24'd0;
+            end else if (!r_odd1) begin                 // bytes 0, 1, 2
+                o_r <= r_lo[ 7:0];
+                o_g <= r_lo[15:8];
+                o_b <= i_vdat[7:0];
+            end else begin                              // bytes 1, 2, 3
+                o_r <= r_lo[15:8];
+                o_g <= i_vdat[ 7:0];
+                o_b <= i_vdat[15:8];
+            end
         end
     end
 
     assign o_vaddr = {w_py, w_px};
 
-    wire w_unused = &{1'b0, i_vdat[15], r_md[7], r_md[4:3]};
+    wire w_unused = &{1'b0, r_md[7], r_md[3]};
 
 endmodule : ps1_gpu_scanout
 `default_nettype wire

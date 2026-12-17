@@ -274,9 +274,42 @@ Two changes to `ps1_mdec` came out of this step:
   second. If the CPU is the bottleneck, open an issue for it, not part of this plan.
 - Expect the picture to still be damaged by the 256-row VRAM (next section).
 
+**Done 2026-12-16.** On the board, with the SCPH-5501 BIOS and `Silent Hill` from the SD
+card, watched through the webcam:
+
+- **First run: the film decodes, but shows as speckle.** After the warning screen the
+  shapes of the opening film appeared, moving, with dark areas clean but every bright
+  area covered in pink and green speckle. Films display VRAM in 24-bit colour mode
+  (GP1(08h) bit 4), and the scan-out showed that mode as 15-bit pixels. Three bytes a
+  pixel read as two-byte pixels keep the picture's shape but scramble its colours. So the
+  MDEC was decoding, and the display was wrong.
+- **The fix: 24-bit display in `ps1_gpu_scanout`.** Pixel n of a line is the bytes at
+  3n, 3n+1 and 3n+2 from the display start, two halfwords. In the modes up to 368 wide a
+  VRAM pixel lasts two VGA clocks, one read for each halfword. (The 512 and 640 wide
+  modes have one clock a pixel, too few for 1.5 reads a pixel; they still show 15-bit
+  pixels.) `make scanout_smoke` (new, in `make sim`) checks 24-bit and 15-bit lines
+  against a VRAM model, including a display start that wraps.
+- **A build problem on the way.** The first build with the new scan-out failed Vivado's
+  DRC REQP-1962: on three cascaded RAMB36 pairs of VRAM, address bit 15 was driven by
+  different signals. `ps1_vram` now sets `cascade_height = 1`. The tile count is the
+  same; Vivado picks the halves with a LUT multiplexer instead. Timing: setup slack
+  +1.733 ns, hold +0.019 ns; 40,971 LUTs (77%), 156 DSPs, 137.5 block RAM tiles.
+- **Second run: the film plays.** From about 70 s after programming: the opening quote,
+  then the opening film in natural colour (faces, a motorcycle, a house under a purple
+  sky), silent. After it the game goes on to its 3D scenes, damaged by the 256 VRAM rows
+  as expected.
+- **Frame rate: about 4 a second.** A webcam recording at 21.1 frames a second saw the
+  picture change every 4.9 frames, about 4.3 times a second, where a PS1 shows 15. The
+  film keeps its length, so the game drops frames to keep up with the disc. The MDEC
+  needs about 20 ms a frame. The likely limit is the CPU's Huffman decode, with every
+  data access its own DDR transaction: `FEAT-087` (GitHub #256).
+
 ### Step 5: done
 
 - Update Gate 10 and the PS1 docs, close `FEAT-085`, and record the CHANGELOG row.
+
+**Done 2026-12-16** (CHANGELOG 4.69). `FEAT-085` is closed. What is left goes to
+`FEAT-087` (speed), XA-ADPCM and 512 VRAM rows (below), and the open VERIFY items.
 
 ## After the MDEC
 
@@ -298,6 +331,6 @@ gets its own plan when this one is done:
 |---|---|---|
 | V1 | The exact rounding and clamping of dequantisation and of each IDCT pass | psx-spx gives the algorithm. Compare with an emulator's MDEC output for the same blocks, read only to check, never copied |
 | V2 | How fast the MDEC has to be | Games time films by the CD's sector rate, not the MDEC. Build to the budget above, then check that a game doesn't depend on a slower MDEC |
-| V3 | The byte order of 24-bit output across words, and the pixel order inside a macroblock | psx-spx; checked in step 3 by uploading to VRAM and looking at the picture |
+| V3 | The byte order of 24-bit output across words, and the pixel order inside a macroblock | Settled on the board (step 4): `Silent Hill`'s film shows in natural colour, with no misplaced blocks |
 | V4 | The status register's current-block field during monochrome decode, and its value after reset (psx-spx gives `80040000h`) | psx-spx; the bench checks it |
 | V5 | Whether games read MDEC0 by CPU (not DMA), and what they expect then | Look at what `Silent Hill` does on the board (step 4) |

@@ -30,7 +30,7 @@ each gate are from when the gate closed, on aoR3000.
 | [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; open: XA-ADPCM |
 | [9](#gate-9) | DMA controller | Done |
-| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` to its warning screen; needs the MDEC ([plan](PS1_MDEC_PLAN.md)) and 512 VRAM rows |
+| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC done) to its 3D scenes; needs 512 VRAM rows, XA-ADPCM, faster films (`FEAT-087`) |
 | [11](#gate-11) | Conformance test suites, bit-exact | Not started |
 | [12](#gate-12) | Commercial compatibility & cycle accuracy ("perfection") | Not started |
 
@@ -878,8 +878,10 @@ Goal: everything above composes into a machine that boots like a real PS1.
 - [x] From cold reset, the BIOS reaches the memory-card/shell screen with
       no disc inserted (ZedBoard, 2026-12-16; the picture is wrapped by 256 VRAM rows).
 - [ ] With a disc image on the SD card, boot reaches the publisher logo →
-      title screen sequence. `Silent Hill` (2026-12-16) reaches its warning screen, then
-      waits for its Konami logo film: the MDEC is missing ([PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md)).
+      title screen sequence. `Silent Hill` (2026-12-16, with the MDEC) plays its opening
+      film in colour, silent and at about 4 frames a second (`FEAT-087`), then goes on to
+      its 3D scenes, damaged by the 256 VRAM rows. The title screen has not been seen
+      clean yet ([PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md) step 4).
 - [ ] No manual intervention (register pokes, testbench forcing) is
       required after reset.
 

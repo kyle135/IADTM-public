@@ -35,7 +35,10 @@ module ps1_vram
     localparam int YBITS = $clog2(ROWS);
     localparam int DEPTH = 1024 * ROWS;
 
-    logic [15:0] r_mem [0:DEPTH-1];
+    // No block RAM cascades: Vivado 2024.2 once drove address bit 15 of a cascaded RAMB36
+    // pair from different signals, which its own DRC (REQP-1962) then refused. The
+    // tiles are the same; the halves are picked by a LUT multiplexer instead.
+    (* cascade_height = 1 *) logic [15:0] r_mem [0:DEPTH-1];
 
     initial begin
         for (int i = 0; i < DEPTH; i++) r_mem[i] = 16'd0;
