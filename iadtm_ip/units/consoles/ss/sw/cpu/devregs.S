@@ -11,8 +11,9 @@
 
     1. CD block: CR1-CR4 read "CDBLOCK" (before the first status report), HIRQ and
        HMASK H'FFFF.
-    2. SCU: IMS reads H'BFFF after reset, then what is written; IST reads 0 after a
-       write; VER reads 4; a DMA register (D0R, H'00) and a timer register (T0C, H'90)
+    2. SCU: IMS reads H'BFFF after reset, then what is written; after a write of 0,
+       IST has no bit set but the live sources' (V-blank, H-blank, sound, SMPC, pad,
+       draw end: decision N); VER reads 4; a DMA register (D0R, H'00) and a timer register (T0C, H'90)
        read back what was written, also through the mirror at +H'100.
     3. SCSP: H'0200 to H'400 (as the BIOS writes it), a slot word and a DSP longword read
        back, also through the mirror at +H'1000.
@@ -152,8 +153,8 @@ _start:
         CHECKL  SCU + 0xA0, 0x0000BFFF, 0x111
         WL      SCU + 0xA0, 0x00001234
         CHECKL  SCU + 0xA0, 0x00001234, 0x112
-        WL      SCU + 0xA4, 0x0000FFFF
-        CHECKL  SCU + 0xA4, 0x00000000, 0x113
+        WL      SCU + 0xA4, 0x00000000
+        CHECKW  SCU + 0xA6, 0xDE38, 0x0000, 0x113    /* only live sources' bits */
         CHECKL  SCU + 0xC8, 0x00000004, 0x114
         WL      SCU + 0x00, 0x06012344
         CHECKL  SCU + 0x00, 0x06012344, 0x115

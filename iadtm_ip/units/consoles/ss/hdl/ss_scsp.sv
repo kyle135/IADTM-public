@@ -20,7 +20,8 @@
 //      common registers H'400-H'42F, the DSP H'700-H'EE3; mirrored every 4 KB) are an
 //      ss_regfile that keeps what is written, so a program reads back what it wrote
 //      (the BIOS's H'0200 to H'400 among it). No register has behaviour until Gate 7.
-//      Sound RAM is still Gate 7: its cycles finish at once and read 0.
+//      Gate 3 step 5: the B-bus reaches sound RAM through ss_b16 (the BIOS writes it
+//      and reads it back); the 68000, the slots and the DSP do not yet (Gate 7).
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -120,23 +121,41 @@ module ss_scsp
         .o_ready ( w_rf_ready         ),
         .o_rdat  ( w_rf_rdat          ));
 
-    assign o_b_ready  = i_b_sel ? w_rf_ready : i_b_req;
-    assign o_b_rdat   = i_b_sel ? w_rf_rdat  : '0;
+    //-----------------------------------------------------------------------------------
+    // Sound RAM from the B-bus
+    //-----------------------------------------------------------------------------------
+    logic        w_ram_ready;
+    logic [31:0] w_ram_rdat;
+
+    ss_b16 #(.AW(19)) u_b16
+    (   .i_clk       ( i_clk               ),
+        .i_rst_n     ( i_rst_n             ),
+        .i_req       ( i_b_req && !i_b_sel ),
+        .i_adr       ( i_b_ofs             ),
+        .i_we        ( i_b_we              ),
+        .i_be        ( i_b_be              ),
+        .i_wdat      ( i_b_wdat            ),
+        .o_ready     ( w_ram_ready         ),
+        .o_rdat      ( w_ram_rdat          ),
+        .o_mem_req   ( o_mem_req           ),
+        .o_mem_adr   ( o_mem_adr           ),
+        .o_mem_we    ( o_mem_we            ),
+        .o_mem_be    ( o_mem_be            ),
+        .o_mem_wdat  ( o_mem_wdat          ),
+        .i_mem_ready ( i_mem_ready         ),
+        .i_mem_rdat  ( i_mem_rdat          ));
+
+    assign o_b_ready  = i_b_sel ? w_rf_ready : w_ram_ready;
+    assign o_b_rdat   = i_b_sel ? w_rf_rdat  : w_ram_rdat;
 
     // Gate 7: the rest is idle
     //-----------------------------------------------------------------------------------
-    assign o_mem_req  = 1'b0;
-    assign o_mem_adr  = '0;
-    assign o_mem_we   = 1'b0;
-    assign o_mem_be   = '0;
-    assign o_mem_wdat = '0;
     assign o_smp_ce   = 1'b0;
     assign o_l        = '0;
     assign o_r        = '0;
     assign o_irq      = 1'b0;
 
-    wire unused = &{1'b0, i_ce_scsp, i_b_ofs[18:12], i_b_ofs[1:0],
-                    i_mem_ready, i_mem_rdat, i_cdda_ce, i_cdda_l, i_cdda_r, w_as_n,
+    wire unused = &{1'b0, i_ce_scsp, i_cdda_ce, i_cdda_l, i_cdda_r, w_as_n,
                     w_rd_wr_n, w_uds_n, w_lds_n, w_adr, w_fc, w_dat, w_halt_n};
 endmodule
 `default_nettype wire

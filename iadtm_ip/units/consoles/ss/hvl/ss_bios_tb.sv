@@ -1,0 +1,381 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ss_bios_tb.sv
+//  Module:      ss_bios_tb
+//  Description:
+//      Saturn Gate 3 step 5 (doc/SS_GATE3.md): the whole ss top running a real BIOS.
+//      +BIOS=<file> is the user's dump (512 KB, raw, big-endian as dumped); it is read
+//      from where it is and never kept. The C-bus memories are ss_ddr and
+//      ss_axi_ddr_model (the PS DDR through HP0, +DDR_RLAT etc. as in ss_dual_tb), and the
+//      clock enables run at the ZedBoard's rates (ss_zed_core): one fabric clock of
+//      57.23 MHz, i_ce_sys at 26.8465 MHz (28.6364 MHz once the BIOS selects the 352
+//      mode), the dot clock a quarter of it, the SCSP at 22.5792 MHz, the SMPC at 4 MHz.
+//      Sound RAM and VDP1's VRAM and framebuffers are modelled here (16 bits, answered
+//      at once). No disc, no pad, no cartridge.
+//
+//      The log: each SMPC command (with IREG0), each CD block command (CR1-CR4 when CR4
+//      is written), and the first access to each device window (which CPU, its PC).
+//      Every +PROGRESS clocks (default 2,000,000) the two PCs. If the run times out
+//      (+TIMEOUT clocks, default 60,000,000) the last 32 C-bus cycles are printed: where
+//      it stopped. +DUMP=<file> writes WRAM-H (1 MB, raw) to a file at the end.
+//
+//      Named checks:
+//        bios_vdp2   the master writes a VDP2 register
+//        bios_menu   after that, the master takes +FRAMES (default 30) V-blank-in
+//                    interrupts (vector H'40) and sends as many INTBACKs: the BIOS's
+//                    menu loop, running (with no disc the BIOS starts no slave)
+//        bios_slave  the SMPC starts the slave (SSHON) and the slave then fetches;
+//                    required only with +SLAVE=1 (a disc boot)
+//        bios_ddr    the bridge saw no AXI error, the model no protocol error or
+//                    address out of range
+//      The run passes when bios_vdp2 and bios_menu (and bios_slave with +SLAVE=1) have
+//      happened, and bios_ddr holds.
+//  Date:        2026-12-16
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+
+module ss_bios_tb;
+`include "ss_defs.svh"
+
+    logic clk = 1'b0, rst_n = 1'b0;
+    always #8.737 clk = ~clk;                   // 57.23 MHz
+
+    int unsigned timeout = 60_000_000, progress = 2_000_000, trace = 0;
+    int unsigned frames = 30, need_slave = 0;
+    string bios_file = "", dump_file = "";
+
+    //-----------------------------------------------------------------------------------
+    // Clock enables, as ss_zed_core makes them
+    //-----------------------------------------------------------------------------------
+    localparam logic [31:0] INC_SYS320 = 32'd2014666976;    // 26.8465 MHz / FAB x 2^32
+    localparam logic [31:0] INC_SCSP   = 32'd1694431996;    // 22.5792 MHz
+    localparam logic [31:0] INC_SMPC   = 32'd300175736;     // 4 MHz
+    logic        clk352;
+    logic [31:0] acc_sys = '0, acc_scsp = '0, acc_smpc = '0;
+    logic        ce_sys = 1'b0, ce_dot = 1'b0, ce_scsp = 1'b0, ce_68k = 1'b0;
+    logic        ce_smpc = 1'b0, ph_68k = 1'b0;
+    logic [1:0]  ph_dot = '0;
+    wire  [32:0] w_sys  = {1'b0, acc_sys}  + {1'b0, INC_SYS320};
+    wire  [32:0] w_scsp = {1'b0, acc_scsp} + {1'b0, INC_SCSP};
+    wire  [32:0] w_smpc = {1'b0, acc_smpc} + {1'b0, INC_SMPC};
+    wire         w_sys_ce = !ce_sys && (clk352 || w_sys[32]);
+    always @(posedge clk) begin
+        acc_sys  <= w_sys[31:0];
+        acc_scsp <= w_scsp[31:0];
+        acc_smpc <= w_smpc[31:0];
+        ce_sys   <= w_sys_ce;
+        ce_dot   <= w_sys_ce && ph_dot == 2'd3;
+        if (w_sys_ce) ph_dot <= ph_dot + 2'd1;
+        ce_scsp  <= w_scsp[32];
+        ce_68k   <= w_scsp[32] && ph_68k;
+        if (w_scsp[32]) ph_68k <= !ph_68k;
+        ce_smpc  <= w_smpc[32];
+    end
+
+    //-----------------------------------------------------------------------------------
+    // The Saturn, the bridge and the DDR model
+    //-----------------------------------------------------------------------------------
+    logic        cmem_req, cmem_we, cart_req, cart_we, v1_req, v1_we;
+    logic        s_req, s_we, cd_req, cd_we, sec_req, pix_ce, hs, vs, de, smp_ce;
+    logic [4:0]  cmem_rgn, cart_rgn;
+    logic [19:0] cmem_ofs, v1_adr;
+    logic [24:0] cart_ofs;
+    logic [3:0]  cmem_be, cart_be;
+    logic [31:0] cmem_wdat, cart_wdat, sec_lba, m_pc, s_pc;
+    logic [18:0] s_adr, cd_adr;
+    logic [1:0]  v1_be, s_be, cd_be, owner;
+    logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
+    logic [7:0]  r, g, b;
+    logic        cmem_burst, d_ready, d_err;
+    logic [31:0] d_rdat;
+
+    // Sound RAM (512 KB) and VDP1's VRAM and framebuffers (1 MB), 16 bits wide, each
+    // cycle answered on the clock it appears; be[1] is the even byte (bits 15-8)
+    logic [15:0] sram [262144];
+    logic [15:0] v1ram [524288];
+    wire  [15:0] s_rdat  = sram[s_adr[18:1]];
+    wire  [15:0] v1_rdat = v1ram[v1_adr[19:1]];
+    always @(posedge clk) begin
+        if (s_req && s_we) begin
+            if (s_be[1]) sram[s_adr[18:1]][15:8] <= s_wdat[15:8];
+            if (s_be[0]) sram[s_adr[18:1]][7:0]  <= s_wdat[7:0];
+        end
+        if (v1_req && v1_we) begin
+            if (v1_be[1]) v1ram[v1_adr[19:1]][15:8] <= v1_wdat[15:8];
+            if (v1_be[0]) v1ram[v1_adr[19:1]][7:0]  <= v1_wdat[7:0];
+        end
+    end
+
+    ss dut (
+        .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
+        .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
+        .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
+        .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat),
+        .o_cmem_burst(cmem_burst), .i_cmem_ready(d_ready), .i_cmem_rdat(d_rdat),
+        .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
+        .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
+        .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
+        .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
+        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_req),
+        .i_v1mem_rdat(v1_rdat),
+        .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
+        .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(s_rdat),
+        .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
+        .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
+        .i_cdmem_rdat(16'h0),
+        .o_sec_req(sec_req), .o_sec_lba(sec_lba), .i_sec_ack(1'b0), .i_sec_valid(1'b0),
+        .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
+        .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
+        .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
+        .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
+        .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
+
+    localparam logic [31:0] DDR_BASE = 32'h0200_0000;
+    logic [31:0] araddr, awaddr;
+    logic [5:0]  arid, rid, awid, wid, bid;
+    logic [3:0]  arlen, awlen;
+    logic [1:0]  arsize, arburst, rresp, awsize, awburst, bresp;
+    logic        arvalid, arready, rlast, rvalid, rready, awvalid, awready;
+    logic [63:0] rdata, wdata;
+    logic [7:0]  wstrb;
+    logic        wlast, wvalid, wready, bvalid, bready;
+
+    ss_ddr #(.BIOS_BASE(DDR_BASE), .WRAML_BASE(DDR_BASE + 32'h10_0000),
+             .WRAMH_BASE(DDR_BASE + 32'h20_0000), .BACKUP_BASE(DDR_BASE + 32'h30_0000)) u_ddr (
+        .i_clk(clk), .i_rst_n(rst_n), .o_err(d_err),
+        .i_req(cmem_req), .i_rgn(cmem_rgn), .i_ofs(cmem_ofs), .i_we(cmem_we),
+        .i_be(cmem_be), .i_wdat(cmem_wdat), .i_burst(cmem_burst), .o_ready(d_ready),
+        .o_rdat(d_rdat),
+        .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
+        .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready), .i_rdata(rdata),
+        .i_rid(rid), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid),
+        .o_rready(rready), .o_awaddr(awaddr), .o_awid(awid), .o_awlen(awlen),
+        .o_awsize(awsize), .o_awburst(awburst), .o_awvalid(awvalid),
+        .i_awready(awready), .o_wdata(wdata), .o_wid(wid), .o_wstrb(wstrb),
+        .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
+        .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
+
+    ss_axi_ddr_model #(.BASE(DDR_BASE), .BYTES(4 << 20)) u_mem (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
+        .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),
+        .o_rdata(rdata), .o_rid(rid), .o_rresp(rresp), .o_rlast(rlast),
+        .o_rvalid(rvalid), .i_rready(rready),
+        .i_awaddr(awaddr), .i_awid(awid), .i_awlen(awlen), .i_awsize(awsize),
+        .i_awburst(awburst), .i_awvalid(awvalid), .o_awready(awready),
+        .i_wdata(wdata), .i_wid(wid), .i_wstrb(wstrb), .i_wlast(wlast),
+        .i_wvalid(wvalid), .o_wready(wready),
+        .o_bid(bid), .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready));
+
+    //-----------------------------------------------------------------------------------
+    // The log
+    //-----------------------------------------------------------------------------------
+    function automatic string rgn_name(input logic [4:0] rg);
+        case (rg)
+            SS_RGN_NONE:      return "unmapped";
+            SS_RGN_BIOS:      return "BIOS";
+            SS_RGN_SMPC:      return "SMPC";
+            SS_RGN_BACKUP:    return "backup RAM";
+            SS_RGN_WRAML:     return "WRAM-L";
+            SS_RGN_MINIT:     return "MINIT";
+            SS_RGN_SINIT:     return "SINIT";
+            SS_RGN_CS0:       return "A-bus CS0";
+            SS_RGN_CS1:       return "A-bus CS1";
+            SS_RGN_DUMMY:     return "A-bus dummy";
+            SS_RGN_CS2:       return "A-bus CS2 (CD block)";
+            SS_RGN_SNDRAM:    return "sound RAM";
+            SS_RGN_SCSP:      return "SCSP";
+            SS_RGN_VDP1_VRAM: return "VDP1 VRAM";
+            SS_RGN_VDP1_FB:   return "VDP1 framebuffer";
+            SS_RGN_VDP1_REG:  return "VDP1 registers";
+            SS_RGN_VDP2_VRAM: return "VDP2 VRAM";
+            SS_RGN_VDP2_CRAM: return "VDP2 colour RAM";
+            SS_RGN_VDP2_REG:  return "VDP2 registers";
+            SS_RGN_SCU:       return "SCU";
+            SS_RGN_WRAMH:     return "WRAM-H";
+            default:          return "?";
+        endcase
+    endfunction
+
+    function automatic string smpc_name(input logic [7:0] c);
+        case (c)
+            8'h00: return "MSHON";   8'h02: return "SSHON";   8'h03: return "SSHOFF";
+            8'h06: return "SNDON";   8'h07: return "SNDOFF";  8'h08: return "CDON";
+            8'h09: return "CDOFF";   8'h0D: return "SYSRES";  8'h0E: return "CKCHG352";
+            8'h0F: return "CKCHG320"; 8'h10: return "INTBACK"; 8'h16: return "SETTIME";
+            8'h17: return "SETSMEM"; 8'h18: return "NMIREQ";  8'h19: return "RESENAB";
+            8'h1A: return "RESDISA";
+            default: return "?";
+        endcase
+    endfunction
+
+    function automatic string who(input logic [1:0] o);
+        case (o)
+            2'd1: return "master";
+            2'd2: return "slave";
+            default: return "SCU DMA";
+        endcase
+    endfunction
+
+    int unsigned clocks = 0;
+    always @(posedge clk) clocks <= clocks + 1;
+
+    // The C-bus cycle as it completes
+    wire        c_done = dut.w_c_req && dut.w_c_ready;
+    wire [26:0] c_adr  = dut.w_c_adr;
+    wire [15:0] c_hw   = c_adr[1] ? dut.w_c_wdat[15:0] : dut.w_c_wdat[31:16];
+    wire [31:0] c_pc   = (owner == 2'd2) ? s_pc : m_pc;
+
+    bit          seen [32];
+    logic [15:0] cr [4];
+    int          n_smpc = 0, n_cd = 0, n_intback = 0, n_vbi = 0;
+    logic        ivr_q = 1'b0;
+    logic [26:0] ring_adr [32];
+    logic [31:0] ring_dat [32], ring_pc [32];
+    logic [1:0]  ring_own [32];
+    logic        ring_we  [32];
+    logic [4:0]  ring_i = '0;
+
+    logic vdp2_done = 1'b0, slave_on = 1'b0, slave_ran = 1'b0, slave_on_q = 1'b0;
+
+    always @(posedge clk) if (rst_n) begin
+        if (c_done) begin
+            ring_adr[ring_i] <= c_adr;  ring_we[ring_i] <= dut.w_c_we;
+            ring_dat[ring_i] <= dut.w_c_we ? dut.w_c_wdat : dut.w_c_rdat;
+            ring_pc[ring_i]  <= c_pc;   ring_own[ring_i] <= owner;
+            ring_i <= ring_i + 5'd1;
+            if (!seen[dut.w_rgn]) begin
+                seen[dut.w_rgn] = 1'b1;
+                $display("[%0d] first access to %s: %s %07x by the %s, PC %08x",
+                         clocks, rgn_name(dut.w_rgn), dut.w_c_we ? "write" : "read",
+                         c_adr, who(owner), c_pc);
+            end
+            if (trace)
+                $display("[%0d] %s %-8s %07x %s %08x PC %08x", clocks, who(owner),
+                         rgn_name(dut.w_rgn), c_adr, dut.w_c_we ? "W" : "R",
+                         dut.w_c_we ? dut.w_c_wdat : dut.w_c_rdat, c_pc);
+            // The CD block's CR1-CR4 (A-bus H'589_0018-H'589_0024)
+            if (dut.w_rgn == SS_RGN_CS2 && dut.w_c_we && c_adr[19:0] >= 20'h9_0018 &&
+                c_adr[19:0] <= 20'h9_0027) begin
+                cr[(c_adr[19:0] - 20'h9_0018) >> 2] = c_hw;
+                if (c_adr[19:2] == 18'(20'h9_0024 >> 2)) begin
+                    n_cd++;
+                    $display("[%0d] CD block command %02x: CR1-4 %04x %04x %04x %04x (%s, PC %08x)",
+                             clocks, cr[0][15:8], cr[0], cr[1], cr[2], cr[3], who(owner),
+                             c_pc);
+                end
+            end
+            if (dut.w_rgn == SS_RGN_VDP2_REG && dut.w_c_we && owner == 2'd1 && !vdp2_done) begin
+                vdp2_done <= 1'b1;
+                $display("[%0d] check bios_vdp2: the master writes VDP2 %07x = %04x, PC %08x",
+                         clocks, c_adr, c_hw, m_pc);
+            end
+        end
+        ivr_q <= dut.w_ivec_ready;
+        if (dut.w_ivec_ready && !ivr_q && dut.w_ivec == 8'h40 && vdp2_done) n_vbi++;
+        if (dut.u_smpc.w_go) begin
+            n_smpc++;
+            if (dut.u_smpc.i_wdat == 8'h10 && vdp2_done) n_intback++;
+            $display("[%0d] SMPC command %02x %s (IREG0 %02x, by the %s, PC %08x)", clocks,
+                     dut.u_smpc.i_wdat, smpc_name(dut.u_smpc.i_wdat), dut.u_smpc.r_ireg[0],
+                     who(owner), c_pc);
+        end
+        slave_on_q <= dut.w_slave_on;
+        if (dut.w_slave_on && !slave_on_q) begin
+            slave_on <= 1'b1;
+            $display("[%0d] the SMPC lets the slave out of reset", clocks);
+        end
+        if (slave_on && dut.r_s_rst_n && dut.w_m_req[2] && !slave_ran) begin
+            slave_ran <= 1'b1;
+            $display("[%0d] check bios_slave: the slave's first fetch, %07x", clocks,
+                     dut.u_cbus.i_m_adr[2]);
+        end
+        if (progress != 0 && clocks % progress == 0)
+            $display("[%0d] PC master %08x slave %08x, %s mode, %0d SMPC and %0d CD commands",
+                     clocks, m_pc, s_pc, clk352 ? "352" : "320", n_smpc, n_cd);
+    end
+
+    //-----------------------------------------------------------------------------------
+    // The run
+    //-----------------------------------------------------------------------------------
+    task automatic load(input string file);
+        int fd, c, n = 0;
+        fd = $fopen(file, "rb");
+        if (fd == 0) $fatal(1, "ss_bios_tb: cannot open %s", file);
+        c = $fgetc(fd);
+        while (c >= 0 && n < 32'h8_0000) begin
+            u_mem.mem[n] = 8'(c);
+            n++;
+            c = $fgetc(fd);
+        end
+        $fclose(fd);
+        if (n != 32'h8_0000) $fatal(1, "ss_bios_tb: %s has %0d bytes, not 524288", file, n);
+        $display("ss_bios_tb: BIOS %s, reset PC %02x%02x%02x%02x, SP %02x%02x%02x%02x", file,
+                 u_mem.mem[0], u_mem.mem[1], u_mem.mem[2], u_mem.mem[3],
+                 u_mem.mem[4], u_mem.mem[5], u_mem.mem[6], u_mem.mem[7]);
+    endtask
+
+    int errors = 0;
+    initial begin
+        void'($value$plusargs("BIOS=%s", bios_file));
+        void'($value$plusargs("TIMEOUT=%d", timeout));
+        void'($value$plusargs("PROGRESS=%d", progress));
+        void'($value$plusargs("TRACE=%d", trace));
+        void'($value$plusargs("DUMP=%s", dump_file));
+        void'($value$plusargs("FRAMES=%d", frames));
+        void'($value$plusargs("SLAVE=%d", need_slave));
+        if (bios_file == "") $fatal(1, "ss_bios_tb: +BIOS=<file> is needed");
+        for (int k = 0; k < 32; k++) seen[k] = 1'b0;
+        for (int k = 0; k < 4; k++) cr[k] = '0;
+        for (int k = 0; k < 262144; k++) sram[k] = '0;
+        for (int k = 0; k < 524288; k++) v1ram[k] = '0;
+        load(bios_file);
+        $display("ss_bios_tb: DDR latency: first beat %0d, between beats %0d, write %0d, jitter %0d",
+                 u_mem.rlat, u_mem.rgap, u_mem.wlat, u_mem.jitter);
+        repeat (8) @(posedge clk);
+        rst_n = 1'b1;
+        while (!(vdp2_done && n_vbi >= frames && n_intback >= frames &&
+                 (slave_ran || need_slave == 0)) && clocks < timeout) @(posedge clk);
+        $display("check bios_menu: %0d V-blank-in interrupts and %0d INTBACKs after the VDP2 write (%0d wanted)",
+                 n_vbi, n_intback, frames);
+        $display("check bios_slave: %s", slave_ran ? "started and fetched" :
+                 slave_on ? "started but never fetched" : "never started");
+        $display("ss_bios_tb: %0d clocks (%0.1f ms), PC master %08x slave %08x, %0d SMPC and %0d CD commands",
+                 clocks, real'(clocks) / 57233.0, m_pc, s_pc, n_smpc, n_cd);
+        $display("check bios_ddr: %0d AXI reads, %0d writes, %0d protocol, %0d out of range, err %0d",
+                 u_mem.n_reads, u_mem.n_writes, u_mem.n_proto, u_mem.n_bad, d_err);
+        if (dump_file != "") begin            // WRAM-H, raw, for disassembly
+            automatic int fd = $fopen(dump_file, "wb");
+            for (int k = 0; k < 32'h10_0000; k++) $fwrite(fd, "%c", u_mem.mem[32'h20_0000 + k]);
+            $fclose(fd);
+            $display("ss_bios_tb: WRAM-H written to %s", dump_file);
+        end
+        if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || d_err) begin
+            errors++; $display("FAIL bios_ddr");
+        end
+        if (!vdp2_done) begin errors++; $display("FAIL bios_vdp2: no VDP2 register write by the master"); end
+        if (n_vbi < frames || n_intback < frames) begin
+            errors++; $display("FAIL bios_menu");
+        end
+        if (!slave_ran && need_slave != 0) begin
+            errors++;
+            $display("FAIL bios_slave: %s", slave_on ? "started but never fetched" : "never started");
+        end
+        if (errors != 0) begin
+            $display("ss_bios_tb: where it stopped, the last 32 C-bus cycles:");
+            for (int k = 0; k < 32; k++) begin
+                automatic logic [4:0] j = ring_i + 5'(k);
+                $display("  %-7s %07x %s %08x PC %08x", who(ring_own[j]), ring_adr[j],
+                         ring_we[j] ? "W" : "R", ring_dat[j], ring_pc[j]);
+            end
+            $fatal(1, "ss_bios_tb: %0d failures", errors);
+        end
+        $display("ss_bios_tb: PASS");
+        $finish;
+    end
+endmodule
+`default_nettype wire

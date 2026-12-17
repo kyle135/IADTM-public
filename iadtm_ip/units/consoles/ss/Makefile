@@ -195,6 +195,25 @@ ss_dual:
 	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c +CE_GAP=3 $(SS_DDR_ARGS) +verilator+seed+$$((17 + c)) || exit 1; \
 	done
 
+# Gate 3 step 5 (doc/SS_GATE3.md): the user's BIOS on the whole top (hvl/ss_bios_tb.sv),
+# its memories in the DDR model at the board's latency, the clock enables at the
+# ZedBoard's rates. BIOS=<path> is a raw 512 KB dump, read where it is and never copied
+# into the tree. Passes when the master writes a VDP2 register and the slave, started by
+# SSHON, fetches; BIOS_ARGS adds plusargs (+TIMEOUT=, +PROGRESS=, +TRACE=1).
+SS_BIOS_DIR := obj_ss_bios
+BIOS        ?=
+BIOS_ARGS   ?=
+
+bios_check:
+	@test -n "$(BIOS)" || { echo "make bios_check BIOS=<path to a 512 KB Saturn BIOS>"; exit 1; }
+	mkdir -p $(SS_BIOS_DIR)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_bios_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_BIOS_DIR)/sim -o Vss_bios_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_bios_tb.sv
+	cd $(SS_BIOS_DIR) && sim/Vss_bios_tb +BIOS="$(abspath $(BIOS))" $(SS_DDR_ARGS) $(BIOS_ARGS)
+
 # Gate 3 step 2 (doc/SS_GATE3.md): the SMPC's commands. ss_smpc_tb (in verilator_all)
 # checks the SMPC alone; ss_smpc runs sw/cpu/smpc.S on the whole top
 # (hvl/ss_smpc_sys_tb.sv, SYSRES and CKCHG shortened to 2000 SMPC clocks), with i_ce_sys
@@ -270,7 +289,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual bios_check ss_smpc ss_devregs sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_yaul sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 help:
 	@echo "Targets:"
@@ -284,6 +303,7 @@ help:
 	@echo "  ss_dual              - Gate 3: master and slave SH-2 on the C-bus (four runs)"
 	@echo "  ss_smpc              - Gate 3: the SMPC's commands from the master, on the whole top"
 	@echo "  ss_devregs           - Gate 3: the device registers from the master, on the whole top"
+	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"
 	@echo "  sh2_board_bit        - Gate 2: the ZedBoard smoke test's bitstream (syn/ss_sh2_zedboard.sv)"
 	@echo "  sh2_board_program    - Gate 2: load that bitstream over JTAG"

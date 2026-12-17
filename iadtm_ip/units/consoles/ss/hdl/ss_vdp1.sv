@@ -28,8 +28,9 @@
 //                     (7-4), VBE and TVM from TVMR (3-0)
 //      A draw takes no time until Gate 6 (decision J): it ends as it starts, setting
 //      CEF and pulsing o_draw_end. The frame changes at each V-blank start (decision
-//      J): BEF takes CEF and CEF clears. VRAM and the framebuffers are still Gate 6:
-//      their cycles finish at once and read 0.
+//      J): BEF takes CEF and CEF clears. The B-bus reaches VRAM and the
+//      framebuffer window through ss_b16 (Gate 3 step 5: the BIOS writes them); the
+//      window is buffer 0 until Gate 6 draws.
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -130,9 +131,32 @@ module ss_vdp1
         end
     end
 
+    // VRAM and the framebuffer window from the B-bus (Gate 3 step 5): the framebuffer
+    // window reaches buffer 0 until Gate 6 picks the one being drawn (VERIFY)
+    logic        w_mem_ready;
+    logic [31:0] w_mem_rdat;
+
+    ss_b16 #(.AW(20)) u_b16
+    (   .i_clk       ( i_clk                       ),
+        .i_rst_n     ( i_rst_n                     ),
+        .i_req       ( i_b_req && !w_reg           ),
+        .i_adr       ( (i_b_sel == 2'd1) ? {2'b10, i_b_ofs[17:0]} : {1'b0, i_b_ofs} ),
+        .i_we        ( i_b_we                      ),
+        .i_be        ( i_b_be                      ),
+        .i_wdat      ( i_b_wdat                    ),
+        .o_ready     ( w_mem_ready                 ),
+        .o_rdat      ( w_mem_rdat                  ),
+        .o_mem_req   ( o_mem_req                   ),
+        .o_mem_adr   ( o_mem_adr                   ),
+        .o_mem_we    ( o_mem_we                    ),
+        .o_mem_be    ( o_mem_be                    ),
+        .o_mem_wdat  ( o_mem_wdat                  ),
+        .i_mem_ready ( i_mem_ready                 ),
+        .i_mem_rdat  ( i_mem_rdat                  ));
+
     always_comb begin
-        o_b_ready = w_reg ? w_rf_ready : i_b_req;
-        o_b_rdat  = '0;
+        o_b_ready = w_reg ? w_rf_ready : w_mem_ready;
+        o_b_rdat  = w_reg ? 32'd0 : w_mem_rdat;
         if (w_reg) begin
             case (r_rd_idx)
                 3'd4:    o_b_rdat = {14'd0, r_cef, r_bef, 16'd0};
@@ -142,15 +166,9 @@ module ss_vdp1
         end
     end
 
-    assign o_mem_req   = 1'b0;
-    assign o_mem_adr   = '0;
-    assign o_mem_we    = 1'b0;
-    assign o_mem_be    = '0;
-    assign o_mem_wdat  = '0;
     assign o_spr_ready = i_spr_req;
     assign o_spr_dat   = '0;
 
-    wire unused = &{1'b0, i_ce, i_b_ofs[18:5], i_b_ofs[1:0], i_mem_ready, i_mem_rdat,
-                    i_spr_adr};
+    wire unused = &{1'b0, i_ce, i_spr_adr};
 endmodule
 `default_nettype wire

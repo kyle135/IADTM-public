@@ -392,12 +392,62 @@ Step 4 is done.
 - **The run:** `make bios_check BIOS=<path>` runs the top in Verilator with the BIOS
   in the DDR model.
 - **The pass condition:** the master reaches its first VDP2 register write, and the
-  slave is started (SSHON) and fetches its first instruction.
+  slave is started (SSHON) and fetches its first instruction. (Changed in the run,
+  below: with no disc the BIOS starts no slave.)
 - **The log:** SMPC commands, CD block commands, and the first access to each device
   window.
 - **Where it stops,** if it stops first: recorded, and fixed in the step it belongs to.
 
 The dump is read from the user's path and never copied into the tree.
+
+**Done (2026-12-16), with the US BIOS 1.01a.** `make bios_check BIOS=<path>`
+(`hvl/ss_bios_tb.sv`) runs the top with the C-bus memories in the DDR model at the
+board's latency (14/1/8) and the clock enables at the ZedBoard's rates. Sound RAM and
+VDP1's VRAM and framebuffers are modelled in the bench. It logs each SMPC and CD block
+command and the first access to each window; on a timeout it prints the last 32 C-bus
+cycles, and `+DUMP=<file>` writes WRAM-H out for disassembly (kept outside the tree).
+
+What the BIOS does, in fabric clocks (57.23 MHz):
+- RESDISA, then clears WRAM (uncached from the DDR: about 15 M clocks), then waits
+  half a second in a delay loop (30 M clocks, the same time as on the console).
+- Two INTBACKs, reads VDP2, then polls the CD block for "CDBLOCK" (decision M).
+- **Found:** the CD block's status report had replaced the signature 16.7 ms after
+  reset, so the BIOS never saw it. Fixed: the signature stays until the host's first
+  CR4 read (`ss_cdblock`, check `cdb_sig` in `ss_cdblock_tb`; the old reset fails it).
+- CD command 01, VDP1 VRAM and registers, **the first VDP2 register write (bios_vdp2
+  passes, 45.6 M clocks)**, RESENAB, a read of A-bus CS1, SNDOFF, the SCSP registers.
+- **Found:** the BIOS writes H'A000 to sound RAM and reads it back until it matches;
+  sound RAM read 0. Fixed: `ss_b16` (new) passes B-bus cycles onto the 16-bit memory
+  port behind `ss_scsp` (sound RAM) and `ss_vdp1` (VRAM and the framebuffer window,
+  buffer 0 until Gate 6), one memory cycle per half; `hvl/ss_b16_tb.sv`
+  (`verilator_all`) checks 3,000 random cycles against a byte reference at random
+  latency, and catches each of three planted bugs (the halves' order, their enables,
+  an early ready). On the board those ports still answer 0 until sound RAM and VDP1
+  memory are placed (DDR HP2 and HP1 in the plan).
+- SNDON, then the BIOS's main code in WRAM-H (H'0602_xxxx), VDP2 VRAM writes, IMS =
+  H'FFFF_FE7C (V-blank in and out, SMPC and pad unmasked).
+- **Found:** at about 90 M clocks the BIOS waits, in a loop at H'0602_831C, for a
+  counter that its V-blank interrupt handler advances; the SCU raised no interrupts
+  (Gate 4). Pulled forward (decision N): `ss_scu` sets IST and raises IRL for the
+  sources that exist and answers the master's vector fetch. `hvl/ss_scu_tb.sv`
+  (`verilator_all`) checks the reset values, IST while masked, a masked request
+  firing once unmasked, the priority order with each vector, the answer held until
+  the fetch ends, IST's AND write, and that the A-bus line raises nothing; it catches
+  each of three planted bugs (two levels swapped, the answer not held, a request not
+  ended by its fetch). `devregs.S`'s IST check now allows the live sources' bits.
+- With the interrupts the BIOS goes on: CD commands 00, 75, 06, 01 and 67 (our CD
+  block rejects 67), VDP2 VRAM and colour RAM, backup RAM, then its menu loop: once a
+  frame a CD status (00) and an INTBACK.
+- **The slave:** with no disc the BIOS never starts it. Over 5.2 s of its time it
+  sends only RESDISA, INTBACK, RESENAB, SNDOFF and SNDON, and its SMPC calls in WRAM-H
+  load no SSHON; the console starts the slave when a game boots. **The pass condition
+  is changed (2026-12-16):** the master's first VDP2 register write (`bios_vdp2`),
+  then 30 V-blank-in interrupts taken and 30 INTBACKs (`bios_menu`: the menu loop
+  running), with no DDR error. `bios_slave` is still reported and is required with
+  `+SLAVE=1`, for when a disc can boot (Gate 8).
+- **Passes:** `make bios_check BIOS=<US 1.01a>` in 112,046,775 clocks (1.96 s of the
+  console's time, about 9 minutes of simulation): VDP2 at 45.6 M clocks, then 30
+  frames; 27,972 AXI reads and 1,560,569 writes, no error.
 
 ## Decisions marked VERIFY
 
@@ -454,4 +504,22 @@ Choices that only a real Saturn, or a document not yet in hand, can settle:
   document. The command time is `CD_CMD_CLOCKS` (50 us at the SMPC's 4 MHz), chosen
   here, and DTR reads H'FFFF with no data. A TOC request answers H'CC words, but no
   TOC data follows.
+- **M. The CD block's signature stays until it is read.** After reset CR1-CR4 hold
+  "CDBLOCK", and no status report replaces it until the host's first CR4 read. The
+  US BIOS (1.01a) waits half a second after reset (3,600,000 turns of a delay loop),
+  then polls CR1-CR4 up to 200,000 times for the signature, and only then sends its
+  first command: with a report every 16.7 ms from reset it never sees it (Gate 3
+  step 5's first run). Yabause's `cs2.c` reports from reset (its only guard is a
+  pending command), so this reading comes from the BIOS, not from an emulator or a
+  Sega document.
+- **N. The SCU's interrupts, pulled forward from Gate 4.** The BIOS waits for a
+  V-blank interrupt before it starts the slave, so the SCU's interrupt controller
+  comes in step 5 for the sources that exist: V-blank in and out, H-blank in, the
+  sound request, the SMPC, the pad and VDP1's draw end. The levels (F, E, D, 9, 8,
+  8, 2) and vectors (H'40 + the IST bit) are the SCU manual's table. How a request
+  ends is chosen here: a source's edge sets its IST bit and leaves a request; the
+  master's vector fetch ends the request it answers, and IST keeps the bit until the
+  CPU writes 0 to it. A request made while masked fires once IMS lets it through.
+  The timers, the DSP, DMA and the A-bus's external interrupts stay off until Gate 4
+  (the CD block's line is high from reset, with HIRQ and HMASK both H'FFFF).
 

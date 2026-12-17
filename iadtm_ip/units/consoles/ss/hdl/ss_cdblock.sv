@@ -22,7 +22,9 @@
 //        HMASK H'0C  interrupt mask, read and write
 //        CR1-4 H'18, H'1C, H'20, H'24: command and response
 //      After reset CR1-CR4 hold "CDBLOCK" (H'0043 H'4442 H'4C4F H'434B), HIRQ and
-//      HMASK H'FFFF. A command: the host writes CR1-CR4 (a CR1 write marks a command
+//      HMASK H'FFFF; the signature stays until the host has read CR4 (no status report
+//      before it: the BIOS checks for it after half a second; decision M, VERIFY). A
+//      command: the host writes CR1-CR4 (a CR1 write marks a command
 //      pending, a CR4 write starts it: CMOK clears); CMD_CLOCKS later the response is
 //      in CR1-CR4 and CMOK (and the command's own flags) set; a CR4 read ends the
 //      pending state. While no command is pending, every PERIOD clocks the drive
@@ -140,7 +142,9 @@ module ss_cdblock
         if (!w_on) begin
             r_hirq <= 16'hFFFF; r_mask <= 16'hFFFF;
             r_cr1 <= 16'h0043; r_cr2 <= 16'h4442; r_cr3 <= 16'h4C4F; r_cr4 <= 16'h434B;
-            r_ack <= 1'b0; r_pend <= 1'b0; r_busy <= 1'b0; r_rd <= '0;
+            // The signature counts as a result not yet read (decision M): no status
+            // report overwrites it before the host's first CR4 read.
+            r_ack <= 1'b0; r_pend <= 1'b1; r_busy <= 1'b0; r_rd <= '0;
             r_per <= '0; r_cmd <= '0; r_c1 <= '0;
         end else begin
             r_ack <= i_req && !r_ack;

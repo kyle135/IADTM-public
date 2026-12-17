@@ -16,6 +16,8 @@
 //      Named checks:
 //        cdb_reset   after reset CR1-CR4 read "CDBLOCK", HIRQ and HMASK H'FFFF, o_irq 1;
 //                    DTR reads H'FFFF
+//        cdb_sig     the signature stays through three report periods while CR4 is
+//                    unread (decision M); once CR4 is read, a report follows
 //        cdb_hirq    a HIRQ write ANDs; HMASK reads back (also written on the low half);
 //                    o_irq = |(HIRQ & HMASK)
 //        cdb_cmd     each command: CMOK clears at the CR4 write and sets CMD_CLOCKS i_ce
@@ -157,8 +159,9 @@ module ss_cdblock_tb;
         rst_n <= 1'b1;
         @(posedge clk);
 
-        // cdb_reset (before the first report: PERIOD i_ce is 400 clocks)
+        // cdb_reset, cdb_sig: three periods pass before the host reads the signature
         if (!irq) fail("cdb_reset: o_irq");
+        ce_wait(3 * PERIOD);
         check_rd("cdb_reset", CR1, 16'h0043);
         check_rd("cdb_reset", CR2, 16'h4442);
         check_rd("cdb_reset", CR3, 16'h4C4F);
@@ -166,6 +169,10 @@ module ss_cdblock_tb;
         check_rd("cdb_reset", HIRQ, 16'hFFFF);
         check_rd("cdb_reset", HMASK, 16'hFFFF);
         check_rd("cdb_reset", DTR, 16'hFFFF);
+        // the CR4 read above releases the reports
+        ce_wait(PERIOD + 1);
+        check_rd("cdb_sig: a report after the CR4 read", CR1, 16'h27FF);
+        rd(CR4, q);
 
         // cdb_cmd
         command("00 status",  16'h0000, 16'h07FF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 0);

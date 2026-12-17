@@ -12,13 +12,25 @@
 //      and an A/B-bus master), timers 0 and 1, and the SCU DSP (ss_scu_dsp).
 //
 //      CPU cycles to the A- and B-bus pass straight through (region and offset from
-//      ss_map); no DMA and no interrupts yet (Gate 4).
+//      ss_map); no DMA yet (Gate 4).
+//
+//      Interrupts (pulled forward into Gate 3 step 5, doc/SS_GATE3.md decision N: the
+//      BIOS waits for a V-blank interrupt before it starts the slave). Each internal
+//      source that exists sets its IST bit on its rising edge and leaves a request
+//      pending: bit 0 V-blank in, 1 V-blank out, 2 H-blank in, 6 sound request,
+//      7 SMPC, 8 pad, 13 sprite draw end. o_irl is the highest level among the pending
+//      requests that IMS lets through (levels and vectors H'40 + bit from the SCU
+//      manual's table, VERIFY). When the master fetches the vector (i_iack, at the
+//      level it took) the SCU answers the pending unmasked source of that level with
+//      the lowest bit, holds o_ivec_ready until i_iack drops, and that request ends;
+//      IST keeps the bit until the CPU writes 0 to it (a write ANDs). The timers,
+//      the DSP, DMA and the A-bus's external interrupts raise nothing yet (Gate 4).
 //
 //      Gate 3 step 3 (doc/SS_GATE3.md): the registers. H'00-H'FF (mirrored through the
 //      region) are an ss_regfile that keeps what is written; these have behaviour
 //      (SCU manual 3.x):
 //        IMS  H'A0  interrupt mask, kept in flops too: H'BFFF after reset (all masked)
-//        IST  H'A4  interrupt status, read only: 0 until the interrupts (Gate 4)
+//        IST  H'A4  interrupt status: set by the sources, a write ANDs (0 clears)
 //        VER  H'C8  read only: SCU_VER (4; VERIFY on the board)
 //      Until Gate 4 the other registers keep no reset value of their own (decision K):
 //      the DMA and timer registers read back what was written, or 0.
@@ -114,6 +126,35 @@ module ss_scu
     logic [31:0] w_rf_rdat;
     logic [15:0] r_ims;
     logic [5:0]  r_rd_idx;
+    logic [15:0] r_ist, r_pend, r_src_q;
+    logic        r_iack_q, r_vok;
+    logic [3:0]  r_vbit;
+
+    // The internal sources (bits 3-5 and 9-12, the timers, the DSP and DMA: Gate 4)
+    wire  [15:0] w_src = {2'b00, i_vdp1_end, 4'b0000, i_pad_irq, i_smpc_irq, i_scsp_irq,
+                          3'b000, i_hblank_in, i_vblank_out, i_vblank_in};
+    // Each bit's level (SCU manual's interrupt table, VERIFY)
+    function automatic logic [3:0] f_lvl(input int b);
+        case (b)
+            0: return 4'hF;  1: return 4'hE;  2: return 4'hD;  3: return 4'hC;
+            4: return 4'hB;  5: return 4'hA;  6: return 4'h9;  7: return 4'h8;
+            8: return 4'h8;  9: return 4'h6; 10: return 4'h6; 11: return 4'h5;
+           12: return 4'h3; 13: return 4'h2;
+            default: return 4'h0;
+        endcase
+    endfunction
+    wire  [15:0] w_live = r_pend & ~r_ims;
+    logic [3:0]  w_lvl;                         // the level o_irl shows
+    logic [3:0]  w_pick;                        // the bit answered at i_iack_lvl
+    logic        w_pick_ok;
+    logic [3:0]  w_top;                         // the live bit with the highest level
+    always_comb begin
+        w_lvl = 4'h0; w_pick = 4'd0; w_pick_ok = 1'b0; w_top = 4'd0;
+        for (int b = 13; b >= 0; b--) begin
+            if (w_live[b] && f_lvl(b) >= w_lvl) begin w_lvl = f_lvl(b); w_top = 4'(b); end
+            if (w_live[b] && f_lvl(b) == i_iack_lvl) begin w_pick = 4'(b); w_pick_ok = 1'b1; end
+        end
+    end
 
     ss_regfile #(.WORDS(64)) u_regs
     (   .i_clk   ( i_clk      ),
@@ -129,12 +170,34 @@ module ss_scu
         if (!i_rst_n) begin
             r_ims    <= 16'hBFFF;
             r_rd_idx <= '0;
-        end else if (w_rq && !w_rf_ready) begin
-            r_rd_idx <= w_idx;
-            if (i_cpu_we && w_idx == 6'h28) begin          // IMS, H'A0
-                if (i_cpu_be[1]) r_ims[15:8] <= i_cpu_wdat[15:8];
-                if (i_cpu_be[0]) r_ims[7:0]  <= i_cpu_wdat[7:0];
+            r_ist <= '0; r_pend <= '0; r_src_q <= '0;
+            r_iack_q <= 1'b0; r_vok <= 1'b0; r_vbit <= '0;
+        end else begin
+            logic [15:0] ist, pend;
+            ist  = r_ist  | (w_src & ~r_src_q);
+            pend = r_pend | (w_src & ~r_src_q);
+            r_src_q <= w_src;
+            // the vector fetch: pick at its start, hold until it ends
+            r_iack_q <= i_iack;
+            if (i_iack && !r_iack_q) begin                // none at that level (it
+                r_vok  <= 1'b1;                           // changed): the top one
+                r_vbit <= w_pick_ok ? w_pick : w_top;
+                pend[w_pick_ok ? w_pick : w_top] = 1'b0;
             end
+            if (!i_iack) r_vok <= 1'b0;
+            if (w_rq && !w_rf_ready) begin
+                r_rd_idx <= w_idx;
+                if (i_cpu_we && w_idx == 6'h28) begin      // IMS, H'A0
+                    if (i_cpu_be[1]) r_ims[15:8] <= i_cpu_wdat[15:8];
+                    if (i_cpu_be[0]) r_ims[7:0]  <= i_cpu_wdat[7:0];
+                end
+                if (i_cpu_we && w_idx == 6'h29) begin      // IST, H'A4: a write ANDs
+                    if (i_cpu_be[1]) begin ist[15:8] &= i_cpu_wdat[15:8]; pend[15:8] &= i_cpu_wdat[15:8]; end
+                    if (i_cpu_be[0]) begin ist[7:0]  &= i_cpu_wdat[7:0];  pend[7:0]  &= i_cpu_wdat[7:0];  end
+                end
+            end
+            r_ist  <= ist;
+            r_pend <= pend;
         end
     end
 
@@ -142,7 +205,7 @@ module ss_scu
     always_comb begin
         case (r_rd_idx)
             6'h28:   w_scu_rdat = {16'd0, r_ims};          // IMS
-            6'h29:   w_scu_rdat = 32'd0;                   // IST
+            6'h29:   w_scu_rdat = {16'd0, r_ist};          // IST
             6'h32:   w_scu_rdat = {28'd0, SCU_VER};        // VER
             default: w_scu_rdat = w_rf_rdat;
         endcase
@@ -166,9 +229,9 @@ module ss_scu
     assign o_dma_be   = '0;
     assign o_dma_wdat = '0;
 
-    assign o_irl        = '0;
-    assign o_ivec_ready = 1'b0;
-    assign o_ivec       = '0;
+    assign o_irl        = w_lvl;
+    assign o_ivec_ready = i_iack && r_iack_q && r_vok;
+    assign o_ivec       = 8'h40 + {4'd0, r_vbit};
 
     // The DSP's register port and DMA are wired at Gate 4.
     /* verilator lint_off PINCONNECTEMPTY */
@@ -191,8 +254,6 @@ module ss_scu
         .o_end_irq  (         ));
     /* verilator lint_on PINCONNECTEMPTY */
 
-    wire unused = &{1'b0, i_dma_ready, i_dma_rdat, i_vblank_in, i_vblank_out,
-                    i_hblank_in, i_vdp1_end, i_scsp_irq, i_smpc_irq, i_pad_irq,
-                    i_abus_irq, i_iack, i_iack_lvl};
+    wire unused = &{1'b0, i_dma_ready, i_dma_rdat, i_abus_irq};
 endmodule
 `default_nettype wire
