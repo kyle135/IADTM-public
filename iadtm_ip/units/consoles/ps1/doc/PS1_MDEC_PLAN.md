@@ -308,7 +308,7 @@ card, watched through the webcam:
 
 - Update Gate 10 and the PS1 docs, close `FEAT-085`, and record the CHANGELOG row.
 
-**Done 2026-12-16** (CHANGELOG 4.69). `FEAT-085` is closed. What is left goes to
+**Done 2026-12-16** (CHANGELOG 4.70). `FEAT-085` is closed. What is left goes to
 `FEAT-087` (speed), XA-ADPCM and 512 VRAM rows (below), and the open VERIFY items.
 
 ## After the MDEC
