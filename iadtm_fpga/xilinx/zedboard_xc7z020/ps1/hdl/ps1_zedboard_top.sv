@@ -257,12 +257,14 @@ module ps1_zedboard_top
     wire  [63:0]          w_rdata, w_wdata;
     wire  [7:0]           w_wstrb;
     wire                  w_spu_axi;            // ps1_ddr is moving sound RAM
+    wire                  w_mc_hit, w_mc_fill;  // its read cache: a hit, a line fill
     wire  [63:0]          w_gpio_ps, w_gpio_pl; // EMIO GPIO: the PS's outputs, the counters'
 
     ps1_ddr u_ddr (
         .i_clk         ( w_clk         ), .i_rst_n       ( w_sys_rst_n   ),
         .o_busy        ( w_ddr_busy    ), .o_err         ( w_ddr_err     ),
         .o_dbg         ( w_ddr_dbg     ), .o_spu_axi     ( w_spu_axi     ),
+        .o_mc_hit      ( w_mc_hit      ), .o_mc_fill     ( w_mc_fill     ),
         .i_mem_sel     ( w_mem_sel     ), .i_mem_bios    ( w_mem_bios    ),
         .i_mem_adr     ( w_mem_adr     ), .i_mem_wdat    ( w_mem_wdat    ),
         .i_mem_byte_en ( w_mem_byte_en ), .i_mem_we      ( w_mem_we      ),
@@ -310,7 +312,8 @@ module ps1_zedboard_top
         .i_cpu_fetch  ( w_perf[0]                       ), .i_cpu_access ( w_perf[5]   ),
         .i_mdec_busy  ( w_perf[6]                       ), .i_spu_axi    ( w_spu_axi   ),
         .i_axi_ar     ( w_arvalid && w_arready          ),
-        .i_axi_aw     ( w_awvalid && w_awready          ));
+        .i_axi_aw     ( w_awvalid && w_awready          ),
+        .i_mc_hit     ( w_mc_hit                        ), .i_mc_fill    ( w_mc_fill   ));
 
     //-----------------------------------------------------------------------------------
     // Audio: SPU samples to the codec clock

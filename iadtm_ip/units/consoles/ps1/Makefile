@@ -162,8 +162,8 @@ cdrom_system:
 		"$(MIPS_CROSS)")[0], "$(CDROM_SYS_DIR)/ps1_trace_bios.hex")'
 	cd $(CDROM_SYS_DIR) && ./V$(CDROM_SYS_NAME)
 
-# ps1_ddr (its write buffer, FEAT-087 step 2) against a reference memory: three seeds
-# with random AXI delays, then a build with none
+# ps1_ddr (its write buffer and read cache, FEAT-087 steps 2-3) against a reference
+# memory: three seeds with random AXI delays, a build with none, and a cache of 4 lines
 DDR_SMOKE_SRC = $(PS1_DIRECTORY)/hdl/ps1_ddr.sv $(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv \
 	$(PS1_DIRECTORY)/hvl/ps1_ddr_tb.sv
 ddr_smoke:
@@ -173,8 +173,12 @@ ddr_smoke:
 	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_ddr_tb -DMAX_WAIT=0 \
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
 		--Mdir obj_dir_ps1_ddr_tb_fast -o Vps1_ddr_tb $(DDR_SMOKE_SRC)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_ddr_tb -DMC_LINES=2 \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir obj_dir_ps1_ddr_tb_small -o Vps1_ddr_tb $(DDR_SMOKE_SRC)
 	for seed in 1 2 3; do ./obj_dir_ps1_ddr_tb/Vps1_ddr_tb +SEED=$$seed || exit 1; done
 	./obj_dir_ps1_ddr_tb_fast/Vps1_ddr_tb +SEED=4
+	./obj_dir_ps1_ddr_tb_small/Vps1_ddr_tb +SEED=5
 
 # The performance counters a board reads over its PS GPIO (FEAT-087 step 1)
 perf_smoke:
@@ -304,7 +308,7 @@ clean:
 	-rm -rf obj_dir_$(IO_TB_NAME)
 	-rm -rf obj_dir_$(CDROM_TB_NAME)
 	-rm -rf $(CDROM_SYS_DIR)
-	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb obj_dir_ps1_gpu_scanout_tb obj_dir_ps1_perf_tb obj_dir_ps1_ddr_tb obj_dir_ps1_ddr_tb_fast
+	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb obj_dir_ps1_gpu_scanout_tb obj_dir_ps1_perf_tb obj_dir_ps1_ddr_tb obj_dir_ps1_ddr_tb_fast obj_dir_ps1_ddr_tb_small
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
 	-rm -rf $(DDR_DIR)

@@ -11,7 +11,8 @@
 # BIOS reads) it prints the count, the clocks they took, the mean clocks an access, and
 # the share of the window's clocks; then the DMA by channel, the CPU's waits for the
 # DMA, the sound RAM's transactions and the main port's waits behind them, the MDEC's
-# busy share and the AXI transactions. 33.854 MHz PS1 clock.
+# busy share and the AXI transactions, and (step 3 on) the read cache's hit rate.
+# 33.854 MHz PS1 clock.
 set args $argv
 set url "localhost:3121"
 if {[string match "*:*" [lindex $args 0]]} { set url [lindex $args 0]; set args [lrange $args 1 end] }
@@ -70,4 +71,9 @@ for {set w 1} {$w <= $wins} {incr w} {
     puts [format "  sound RAM in flight %.1f%%; the main port waited behind it %.1f%%" [pct $c(14) $clk] [pct $c(13) $clk]]
     puts [format "  MDEC busy %.1f%%" [pct $c(25) $clk]]
     puts [format "  AXI: %d reads, %d writes" $c(26) $c(27)]
+    if {$n > 29} {
+        set rds [expr {$c(1) + $c(3) + $c(7)}]
+        puts [format "  read cache: %d hits, %d fills: %.1f%% of %d reads hit" \
+            $c(28) $c(29) [pct $c(28) [expr {$c(28) + $c(29)}]] $rds]
+    }
 }

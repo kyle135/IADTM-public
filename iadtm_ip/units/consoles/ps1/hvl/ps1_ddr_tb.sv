@@ -4,7 +4,7 @@
 // Engineer:  Kyle Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
-// Description: ps1_ddr against a reference memory (make ddr_smoke, FEAT-087 step 2)
+// Description: ps1_ddr against a reference memory (make ddr_smoke, FEAT-087 steps 2-3)
 //      ps1_ddr on ps1_axi_mem_model (random handshake delays, +SEED=n). The main RAM
 //      port is driven as the PS1's bus drives it (an access held until its
 //      acknowledgement and through it, then at least one idle cycle), in turns of two
@@ -12,21 +12,29 @@
 //        * DMA-like streams: 8-64 consecutive words, up or down, all writes or all reads;
 //        * CPU-like accesses: words, halfwords and bytes (any byte strobes), reads and
 //          writes, mostly in a few hot lines (merges, a read of a buffered line, a
-//          write to the line being sent), some anywhere in main RAM, some BIOS reads.
+//          write to the line being sent), some anywhere in main RAM, some BIOS reads;
+//        * read cache (step 3): the hot lines' rivals for the same cache line (8 KB and
+//          more away, and the BIOS at the same offset), a hot BIOS region, and streams
+//          that read back a stream just written or read.
 //      Meanwhile an SPU agent reads and writes sound RAM halfwords at random, so the
 //      SPU's priority and its cache meet the write buffer. Every read, main RAM, BIOS or
 //      sound RAM, must give what the reference holds when it is acknowledged; a main
 //      RAM write updates the reference when it is acknowledged. At the end, after the
 //      buffer's idle time, the whole of main RAM in the model must equal the reference
 //      byte for byte (only the strobed bytes written), and o_err must be clear.
-//      It reports the mean clocks of each access kind and the AXI writes (bursts) the
-//      main RAM writes took.
+//      Every read cache fill must be one four-beat burst at a line's start, and only
+//      fills may read main RAM or the BIOS. It reports the mean clocks of each access
+//      kind, the cache's hit rate, and the AXI writes (bursts) the main RAM writes took.
+//      +define+MC_LINES=n builds a cache of 2^n lines (8 KB, n = 8, by default).
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 module ps1_ddr_tb;
 `ifndef MAX_WAIT
 `define MAX_WAIT 12
+`endif
+`ifndef MC_LINES
+`define MC_LINES 8
 `endif
     localparam logic [31:0] RAM_BASE  = 32'h0100_0000;
     localparam logic [31:0] BIOS_BASE = 32'h0120_0000;
@@ -41,7 +49,7 @@ module ps1_ddr_tb;
     logic [31:0] mem_wdat = '0;
     logic [ 3:0] mem_be = '0;
     wire  [31:0] mem_rdat;
-    wire         mem_ack, busy, err, spu_axi;
+    wire         mem_ack, busy, err, spu_axi, mc_hit, mc_fill;
     wire  [ 7:0] dbg;
     logic        sram_we = 1'b0, sram_re = 1'b0;
     logic [17:0] sram_addr = '0;
@@ -58,9 +66,9 @@ module ps1_ddr_tb;
     wire  [63:0] rdata, wdata;
     wire  [ 7:0] wstrb;
 
-    ps1_ddr dut (
+    ps1_ddr #(.MC_LINES(`MC_LINES)) dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .o_busy ( busy ), .o_err ( err ),
-        .o_spu_axi ( spu_axi ), .o_dbg ( dbg ),
+        .o_spu_axi ( spu_axi ), .o_mc_hit ( mc_hit ), .o_mc_fill ( mc_fill ), .o_dbg ( dbg ),
         .i_mem_sel ( mem_sel ), .i_mem_bios ( mem_bios ), .i_mem_adr ( mem_adr ),
         .i_mem_wdat ( mem_wdat ), .i_mem_byte_en ( mem_be ), .i_mem_we ( mem_we ),
         .i_mem_re ( mem_re ), .o_mem_rdat ( mem_rdat ), .o_mem_ack ( mem_ack ),
@@ -109,8 +117,19 @@ module ps1_ddr_tb;
     // The main RAM port, as the PS1's bus drives it
     //-----------------------------------------------------------------------------------
     longint n_rd = 0, c_rd = 0, n_wr = 0, c_wr = 0, n_aw = 0, n_beats = 0;
+    longint n_hit = 0, n_fill = 0, n_ar = 0;
     always @(negedge clk) begin                 // mid-cycle: a handshake at the coming edge
         if (awvalid && awready && awaddr < BIOS_BASE) begin n_aw++; n_beats += longint'(awlen) + 1; end
+        if (rst_n && mc_hit)  n_hit++;
+        if (rst_n && mc_fill) n_fill++;
+        if (arvalid && arready && araddr < SRAM_BASE) begin
+            n_ar++;
+            if (arlen != 4'd3 || araddr[4:0] != 5'd0) begin
+                errors++;
+                if (errors < 20) $display("FAIL: main RAM or BIOS read %h of %0d beats: not a line fill",
+                                          araddr, arlen + 1);
+            end
+        end
     end
 
     task automatic access(input logic we, input logic bios, input logic [20:0] adr,
@@ -159,24 +178,48 @@ module ps1_ddr_tb;
     // The hot lines: a few lines anywhere in main RAM, changed now and then
     logic [20:0] hot = '0;
 
+    // The last stream, for a read back (as the DMA writes what the CPU then reads)
+    logic [20:0] last_a = '0;
+    int          last_n = 0;
+
     task automatic stream();
-        logic        we   = $urandom_range(1);
-        logic        down = $urandom_range(3) == 0;
-        int          n    = $urandom_range(64, 8);
-        logic [20:0] a    = 21'($urandom_range((1 << 19) - 1)) << 2;
+        logic        we, down;
+        int          n;
+        logic [20:0] a;
+        we   = $urandom_range(1);               // set on every call (a static block)
+        down = $urandom_range(3) == 0;
+        n    = $urandom_range(64, 8);
+        a    = 21'($urandom_range((1 << 19) - 1)) << 2;
+        if (last_n != 0 && $urandom_range(2) == 0) begin   // read back the last stream
+            we = 1'b0; down = 1'b0; a = last_a; n = last_n;
+        end
+        last_a = down ? a - 21'(4 * (n - 1)) : a;
+        last_n = n;
         for (int i = 0; i < n; i++) begin
             access(we, 1'b0, a, 4'hF, $urandom());
             a = down ? a - 21'd4 : a + 21'd4;
         end
     endtask
 
+    // A hot line's rivals: the same cache line 2^(MC_LINES+5) bytes and more away
+    function automatic logic [20:0] rival(input logic [20:0] a);
+        return a ^ (21'($urandom_range(3, 1)) << (`MC_LINES + 5));
+    endfunction
+
     task automatic cpu_op();
-        int          k = $urandom_range(19);
+        int          k;
         logic [20:0] a;
+        k = $urandom_range(23);
         if (k < 14)      a = hot + 21'($urandom_range(127));
-        else if (k < 18) a = 21'($urandom());
-        else begin
-            access(1'b0, 1'b1, 21'($urandom_range((1 << 19) - 1)), 4'hF, 32'd0);
+        else if (k < 16) a = rival(hot + 21'($urandom_range(127)));
+        else if (k < 19) a = 21'($urandom());
+        else begin                              // the BIOS: anywhere, hot, or the hot
+            case (k)                            // lines' offset (the same cache line)
+                19:      a = 21'($urandom_range((1 << 19) - 1));
+                20, 21:  a = {2'b00, hot[18:0] ^ 19'h1_0000} + 21'($urandom_range(255));
+                default: a = {2'b00, hot[18:0]} + 21'($urandom_range(127));
+            endcase
+            access(1'b0, 1'b1, a, 4'hF, 32'd0);
             return;
         end
         access($urandom_range(1), 1'b0, a, rand_be(), $urandom());
@@ -242,6 +285,12 @@ module ps1_ddr_tb;
         repeat (200) @(posedge clk);            // the buffer's idle time, the last SPU op
         if (err) begin errors++; $display("FAIL: o_err set (dbg %h)", dbg); end
         if (dut.r_wb_v != 2'b00) begin errors++; $display("FAIL: the buffer still holds lines"); end
+        if (n_fill != n_ar) begin
+            errors++; $display("FAIL: %0d line fills started but %0d main RAM or BIOS reads", n_fill, n_ar);
+        end
+        if (n_hit == 0 || n_hit + n_fill != n_rd) begin
+            errors++; $display("FAIL: %0d hits and %0d fills for %0d reads", n_hit, n_fill, n_rd);
+        end
         for (int w = 0; w < (1 << 18); w++)
             for (int b = 0; b < 8; b++)
                 if (u_mem.mem[w][8*b +: 8] !== ref_ram[8 * w + b]) begin
@@ -249,8 +298,9 @@ module ps1_ddr_tb;
                     if (errors < 20) $display("FAIL: DDR main RAM byte %h is %h, expected %h",
                                               8 * w + b, u_mem.mem[w][8*b +: 8], ref_ram[8 * w + b]);
                 end
-        $display("ps1_ddr_tb: %0d reads, %.2f clocks each; %0d writes, %.2f clocks each, in %0d AXI writes (%0d beats); %0d SPU accesses",
-                 n_rd, real'(c_rd) / n_rd, n_wr, real'(c_wr) / n_wr, n_aw, n_beats, n_spu);
+        $display("ps1_ddr_tb: %0d reads, %.2f clocks each, %.1f%% cache hits (%0d lines); %0d writes, %.2f clocks each, in %0d AXI writes (%0d beats); %0d SPU accesses",
+                 n_rd, real'(c_rd) / n_rd, 100.0 * n_hit / n_rd, 1 << `MC_LINES,
+                 n_wr, real'(c_wr) / n_wr, n_aw, n_beats, n_spu);
         if (errors != 0) $fatal(1, "FAIL: ps1_ddr_tb: %0d errors", errors);
         $display("PASS: ps1_ddr_tb: every read and the whole of main RAM match the reference");
         $finish;

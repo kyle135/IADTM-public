@@ -19,10 +19,16 @@
 //          it is full, when it has had no write for WB_IDLE cycles, or when a read
 //          needs it. A write waits only when its line is being sent, or when both
 //          lines are in use by other addresses; an address is never in both lines.
-//        * Main RAM and BIOS reads: each is one 8-byte beat at BASE + the byte address
-//          with bits 2:0 clear, giving the word that address bit 2 picks, after the
-//          buffer has sent the read's line if it holds it; o_mem_ack pulses with the R
-//          response. A new access is taken only after the last one's acknowledgement.
+//        * Main RAM and BIOS reads (FEAT-087 step 3) go through a direct-mapped read
+//          cache of 2^MC_LINES lines of 32 bytes in distributed RAM. A hit is taken at
+//          once, whatever the AXI side is doing, and acknowledged the next cycle with
+//          its data. A miss waits for the AXI side, has the buffer send the line first
+//          if it holds it, and fills the line with one INCR burst of four beats; the
+//          missed word is acknowledged as soon as its beat arrives, and the fill goes
+//          on behind it (other lines' hits are taken meanwhile, writes wait for it).
+//          A write updates the line if the cache holds it, as well as going to the
+//          buffer, so the cache never holds stale data. A new access is taken only
+//          after the last one's acknowledgement.
 //        * Sound RAM (ps1's o_sram_* port): a direct-mapped cache of 2^SRAM_LINES lines
 //          of 16 bytes (one ADPCM block each). A read hit is taken at once and its data
 //          comes the next cycle; a miss fetches the line (one INCR burst of two beats)
@@ -33,9 +39,9 @@
 //      Errors (o_err, sticky until reset): a response other than OKAY, or no handshake
 //      for TIMEOUT cycles (the DDR is not up: ps7_init has not run). After a timeout
 //      the transaction is dropped and the access completes with read data 0.
-//      The cache's contents are not cleared by reset; its tags are, over 2^SRAM_LINES
-//      cycles after reset (o_busy), during which nothing is taken: hold the PS1 in
-//      reset until o_busy falls.
+//      The caches' contents are not cleared by reset; their tags are, over
+//      2^max(SRAM_LINES, MC_LINES) cycles after reset (o_busy), during which nothing is
+//      taken: hold the PS1 in reset until o_busy falls.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_ddr
@@ -45,6 +51,7 @@ module ps1_ddr
     parameter logic [31:0] SRAM_BASE  = 32'h0140_0000,  // sound RAM (512 KB)
     parameter int          SRAM_LINES = 8,              // cache lines, log 2 (16 bytes each)
     parameter int          WB_IDLE    = 32,             // cycles before an idle line is sent
+    parameter int          MC_LINES   = 8,              // read cache lines, log 2 (32 bytes each)
     parameter int          TIMEOUT    = 1 << 16         // cycles without a handshake
 )
 (   //----------------------------------//-----------------------------------------------
@@ -55,9 +62,12 @@ module ps1_ddr
     output logic        o_busy,         // Clearing the cache tags after reset
     output logic        o_err,          // AXI error or timeout (sticky)
     output wire         o_spu_axi,      // A sound RAM AXI transaction is in flight (counters)
+    output wire         o_mc_hit,       // A main RAM or BIOS read hits the cache (counters)
+    output wire         o_mc_fill,      // A read cache line fill starts (counters)
     output logic [ 7:0] o_dbg,          // For a board's LEDs: {first error's cause (1 timeout,
                                         // 2 RRESP, 3 BRESP), its state, its access kind
-                                        // (0 CPU, 1 fill, 2 SPU write)}, bit 0 a
+                                        // (0 read cache fill, 1 sound RAM fill, 2 SPU
+                                        // write, 3 write buffer)}, bit 0 a
                                         // transaction has completed with OKAY
     //----------------------------------//-----------------------------------------------
     // ps1 main RAM and BIOS            // Descriptions
@@ -116,16 +126,19 @@ module ps1_ddr
 );
     localparam int LINES = 1 << SRAM_LINES;
     localparam int TAGW  = 15 - SRAM_LINES;     // halfword address bits above the line
+    localparam int MLINES = 1 << MC_LINES;
+    localparam int MTAGW  = 17 - MC_LINES;      // cache key bits above the line
+    localparam int CLRW   = (SRAM_LINES > MC_LINES) ? SRAM_LINES : MC_LINES;
 
     typedef enum logic [2:0] { S_CLEAR, S_IDLE, S_AR, S_R, S_AW, S_B } state_t;
-    typedef enum logic [1:0] { K_MEM, K_FILL, K_SWR, K_WB } kind_t;
+    typedef enum logic [1:0] { K_MFILL, K_FILL, K_SWR, K_WB } kind_t;
 
     state_t      r_st;
     kind_t       r_kind;
     logic [31:0] r_tmo;
     logic        r_beat;                    // fill: which beat
     logic        r_aw_done, r_w_done;       // write: address and data handshakes
-    logic        r_mem_hi;                  // the CPU word is the beat's upper half
+    logic        r_mem_hi;                  // the missed word is its beat's upper half
     logic        r_mem_last_ack;            // o_mem_ack was high last cycle
 
     assign o_spu_axi = (r_st == S_AR || r_st == S_R || r_st == S_AW || r_st == S_B)
@@ -147,7 +160,8 @@ module ps1_ddr
     // An access may be taken: not the cycle of the last one's acknowledgement or the one
     // after (the master still shows it)
     wire        w_req_ok = i_mem_sel && !r_mem_last_ack && !o_mem_ack && r_st != S_CLEAR;
-    wire        w_wr_req = w_req_ok && i_mem_we;
+    wire        w_mfill  = (r_st == S_AR || r_st == S_R) && r_kind == K_MFILL;
+    wire        w_wr_req = w_req_ok && i_mem_we && !w_mfill;    // a write waits for a fill
     wire        w_rd_req = w_req_ok && i_mem_re && !i_mem_we;
     wire [15:0] w_mline  = i_mem_adr[20:5];
     wire        w_wb_busy = (r_st == S_AW || r_st == S_B) && r_kind == K_WB;
@@ -192,10 +206,47 @@ module ps1_ddr
     endfunction
 
     //-----------------------------------------------------------------------------------
+    // Main RAM and BIOS read cache: 2^MC_LINES lines of 32 bytes. Its key is
+    // {BIOS, byte address} (the BIOS's 512 KB at 0); the line is key bits MC_LINES+4:5,
+    // the tag the bits above.
+    //-----------------------------------------------------------------------------------
+    logic [MTAGW:0]    r_mtag [0:MLINES-1];   // {valid, tag} (distributed)
+    logic [MC_LINES-1:0] r_fidx;              // the line being filled
+    logic [MTAGW:0]    r_ftag;                // its {valid, tag} once in
+    logic [1:0]        r_mbeat, r_mword;      // the fill's beat on R, the missed word's beat
+    logic              r_macked;              // the missed word is acknowledged
+
+    wire  [21:0]         w_mkey  = i_mem_bios ? {3'b100, i_mem_adr[18:0]} : {1'b0, i_mem_adr};
+    wire  [MC_LINES-1:0] w_midx  = w_mkey[MC_LINES+4:5];
+    wire  [MTAGW-1:0]    w_mtagv = w_mkey[21:MC_LINES+5];
+    wire                 w_mhit  = r_mtag[w_midx] == {1'b1, w_mtagv};
+    wire                 w_rd_hit = w_rd_req && w_mhit;     // taken whatever the state
+
+    // The data: eight byte lanes, each 64-bit beat of a line across them, so each lane
+    // has one write port: a fill beat writes all eight, a write hit those it enables.
+    // They never meet: a write waits while a fill is under way.
+    wire                    w_mfill_wr = (r_st == S_R) && (r_kind == K_MFILL) && i_rvalid;
+    wire  [MC_LINES+1:0]    w_mridx    = {w_midx, i_mem_adr[4:3]};
+    wire  [MC_LINES+1:0]    w_mwidx    = w_mfill_wr ? {r_fidx, r_mbeat} : w_mridx;
+    wire  [7:0]             w_mlane_rd [0:7];
+    for (genvar b = 0; b < 8; b++) begin : g_mlane
+        (* ram_style = "distributed" *) logic [7:0] r_mmem [0:MLINES*4-1];
+        wire w_we = w_mfill_wr || (w_wr_take && w_mhit && i_mem_adr[2] == 1'(b / 4) &&
+                                   i_mem_byte_en[b % 4]);
+        always_ff @(posedge i_clk)
+            if (w_we) r_mmem[w_mwidx] <= w_mfill_wr ? i_rdata[8*b +: 8] : i_mem_wdat[8*(b % 4) +: 8];
+        assign w_mlane_rd[b] = r_mmem[w_mridx];
+    end
+    wire  [31:0] w_mword = i_mem_adr[2] ? {w_mlane_rd[7], w_mlane_rd[6], w_mlane_rd[5], w_mlane_rd[4]}
+                                        : {w_mlane_rd[3], w_mlane_rd[2], w_mlane_rd[1], w_mlane_rd[0]};
+
+    assign o_mc_hit  = w_rd_hit;
+
+    //-----------------------------------------------------------------------------------
     // Sound RAM cache
     //-----------------------------------------------------------------------------------
     logic [TAGW:0]   r_tag  [0:LINES-1];    // {valid, tag} (distributed)
-    logic [SRAM_LINES-1:0] r_clr;
+    logic [CLRW-1:0]       r_clr;
 
     wire  [SRAM_LINES-1:0] w_line = i_sram_addr[SRAM_LINES+2:3];
     wire  [TAGW-1:0]       w_tag  = i_sram_addr[17:SRAM_LINES+3];
@@ -209,7 +260,9 @@ module ps1_ddr
     wire  w_srd_hit = i_sram_re && w_hit && !(r_st == S_R && r_kind == K_FILL);
     wire  w_swr_go  = i_sram_we && r_st == S_IDLE;
     wire  w_fill_go = i_sram_re && !w_hit && r_st == S_IDLE;
-    wire  w_rd_go   = w_rd_req && r_st == S_IDLE && !i_sram_we && !(i_sram_re && !w_hit);
+    wire  w_rd_go   = w_rd_req && !w_mhit && r_st == S_IDLE && !i_sram_we &&
+                      !(i_sram_re && !w_hit);
+    assign o_mc_fill = w_rd_go && !(|w_hitv);
 
     assign o_sram_rdy = w_srd_hit || w_swr_go;
     assign o_busy     = (r_st == S_CLEAR);
@@ -268,21 +321,26 @@ module ps1_ddr
         r_st         <= S_AW;
     endtask
 
-    function automatic logic [31:0] mem_addr(input logic bios, input logic [20:0] adr);
-        return (bios ? BIOS_BASE + {13'd0, adr[18:3], 3'b000}
-                     : RAM_BASE  + {11'd0, adr[20:3], 3'b000});
+    function automatic logic [31:0] line_addr(input logic bios, input logic [20:0] adr);
+        return (bios ? BIOS_BASE + {13'd0, adr[18:5], 5'b00000}
+                     : RAM_BASE  + {11'd0, adr[20:5], 5'b00000});
     endfunction
 
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_st           <= S_CLEAR;
             r_clr          <= '0;
-            r_kind         <= K_MEM;
+            r_kind         <= K_MFILL;
             r_tmo          <= 32'd0;
             r_beat         <= 1'b0;
             r_aw_done      <= 1'b0;
             r_w_done       <= 1'b0;
             r_mem_hi       <= 1'b0;
+            r_fidx         <= '0;
+            r_ftag         <= '0;
+            r_mbeat        <= 2'd0;
+            r_mword        <= 2'd0;
+            r_macked       <= 1'b0;
             r_mem_last_ack <= 1'b0;
             o_mem_ack      <= 1'b0;
             o_mem_rdat     <= 32'd0;
@@ -329,9 +387,16 @@ module ps1_ddr
                 r_wb_idle <= r_wb_idle + 8'd1;
             end
 
+            // A read hit, acknowledged the next cycle with its word
+            if (w_rd_hit) begin
+                o_mem_rdat <= w_mword;
+                o_mem_ack  <= 1'b1;
+            end
+
             case (r_st)
                 S_CLEAR: begin
-                    r_tag[r_clr] <= '0;
+                    r_tag[r_clr[SRAM_LINES-1:0]] <= '0;
+                    r_mtag[r_clr[MC_LINES-1:0]]  <= '0;
                     r_clr        <= r_clr + 1'b1;
                     if (&r_clr) r_st <= S_IDLE;
                 end
@@ -362,11 +427,17 @@ module ps1_ddr
                         r_st      <= S_AR;
                     end else if (w_rd_go && |w_hitv) begin
                         start_drain(w_hitv[1]);         // the read's line goes first
-                    end else if (w_rd_go) begin
-                        r_kind    <= K_MEM;
+                    end else if (w_rd_go) begin            // a miss: fill its line
+                        r_kind    <= K_MFILL;
                         r_mem_hi  <= i_mem_adr[2];
-                        o_araddr  <= mem_addr(i_mem_bios, i_mem_adr);
-                        o_arlen   <= 4'd0;
+                        r_mword   <= i_mem_adr[4:3];
+                        r_mbeat   <= 2'd0;
+                        r_macked  <= 1'b0;
+                        r_fidx    <= w_midx;
+                        r_ftag    <= {1'b1, w_mtagv};
+                        r_mtag[w_midx] <= '0;           // invalid until the line is in
+                        o_araddr  <= line_addr(i_mem_bios, i_mem_adr);
+                        o_arlen   <= 4'd3;
                         o_arvalid <= 1'b1;
                         r_st      <= S_AR;
                     end else if (!w_wr_take && (w_drn_closed || w_drn_open)) begin
@@ -391,10 +462,17 @@ module ps1_ddr
                                     {1'b1, r_saddr[17:SRAM_LINES+3]};
                                 r_st <= S_IDLE;
                             end
-                        end else begin
-                            o_mem_rdat <= r_mem_hi ? i_rdata[63:32] : i_rdata[31:0];
-                            o_mem_ack  <= 1'b1;
-                            r_st       <= S_IDLE;
+                        end else begin                  // K_MFILL
+                            r_mbeat <= r_mbeat + 2'd1;
+                            if (!r_macked && r_mbeat == r_mword) begin
+                                o_mem_rdat <= r_mem_hi ? i_rdata[63:32] : i_rdata[31:0];
+                                o_mem_ack  <= 1'b1;
+                                r_macked   <= 1'b1;
+                            end
+                            if (i_rlast) begin
+                                r_mtag[r_fidx] <= r_ftag;
+                                r_st           <= S_IDLE;
+                            end
                         end
                     end
                 end
@@ -436,7 +514,7 @@ module ps1_ddr
                 o_arvalid <= 1'b0;
                 o_awvalid <= 1'b0;
                 o_wvalid  <= 1'b0;
-                if (r_kind == K_MEM) begin
+                if (r_kind == K_MFILL && !r_macked) begin  // the line stays invalid
                     o_mem_rdat <= 32'd0;
                     o_mem_ack  <= 1'b1;
                 end
@@ -464,7 +542,7 @@ module ps1_ddr
         end
     end
 
-    wire w_unused = &{1'b0, i_rid, i_bid, r_swdat};
+    wire w_unused = &{1'b0, i_rid, i_bid, r_swdat, w_mkey[4:0]};
 
 endmodule : ps1_ddr
 `default_nettype wire

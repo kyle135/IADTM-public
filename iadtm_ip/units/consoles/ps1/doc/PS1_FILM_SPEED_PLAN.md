@@ -241,6 +241,36 @@ step 1:
   word by the other.
 - Board: measure the film again.
 
+**Built and simulated (2026-12-17); the board measurement waits for the board.** In
+`ps1_ddr` (parameter `MC_LINES`, 8 = 256 lines, 8 KB):
+- The key is {BIOS, byte address}, so main RAM and the BIOS share the cache. Tags (valid
+  and the key above the line) and data (eight byte lanes, each 1,024 bytes) are in
+  distributed RAM; reset clears the tags along with the sound RAM cache's.
+- A hit is taken in the cycle it is seen and acknowledged the next with its word: 2 clocks
+  an access, as a posted write. Hits are taken whatever the AXI side is doing, even
+  during another line's fill.
+- A miss waits for the AXI side, has the write buffer send its line first if it holds
+  it, and reads the line as one INCR burst of four beats from its start. The missed word
+  is acknowledged when its beat arrives; the rest of the line comes in behind it. Writes
+  wait while a fill is under way, so the fill never meets a write to its line and the
+  two never share a lane's write port.
+- A write updates the line if the cache holds it, as well as going to the buffer.
+- Counters 28 and 29 of `ps1_perf` count hits and fills (V5); `make perf_read` prints the
+  hit rate.
+
+`ps1_ddr_tb` (`make ddr_smoke`) adds the hot lines' rivals for the same cache line, the
+BIOS at the same offset (only the key's BIOS bit tells them apart), a hot BIOS region,
+and streams read back after a stream wrote or read them. It checks that every main RAM
+or BIOS AXI read is a line fill and that hits and fills add up to the reads. It runs as
+before, plus a build with a 4-line cache. Five mutations fail, as they should: a write
+that does not update the cache, a miss that does not send its line first, writes
+allowed during a fill, a fill that does not invalidate its line first, and a key without
+the BIOS bit. The PS1 suites (`ddr_trace` 45/45, `system_trace` 55/55, `cpu_trace`
+69/69 and the rest) and the board bench pass. In the board bench the cube demo's reads
+hit 99.9% of the time, and a fetch takes 2.04 clocks, against 16-17. Rev 1.14 build:
+setup slack 0.654 ns, hold 0.076 ns; 44,581 LUTs (1,934 more; 4,148 as memory), block
+RAM unchanged.
+
 ### Step 4: the DMA's per-word overhead (only if needed)
 
 - If step 3's measurement still shows DMA1 or DMA2 above about a quarter of the frame,

@@ -27,6 +27,9 @@
 //        24  clocks the CPU had an access on the bus (any slave, the DMA not owning it)
 //        25  clocks the MDEC was busy
 //        26  AXI read transactions (address handshakes), 27 AXI write transactions
+//        28  main RAM or BIOS reads that hit ps1_ddr's read cache, 29 its line fills
+//            (step 3; counted when the read is taken, so hits and fills add up to the
+//            reads but for one at either end of the window)
 //      An access is counted when it is acknowledged; its clocks run from the first cycle
 //      its request is seen to its acknowledgement, both included (so each access is at
 //      least 2). The class is taken from the cycle of the acknowledgement and the
@@ -58,9 +61,11 @@ module ps1_perf
     input  wire         i_mdec_busy,    // MDEC status bit 29
     input  wire         i_spu_axi,      // A sound RAM AXI transaction is in flight
     input  wire         i_axi_ar,       // An AXI read address handshake
-    input  wire         i_axi_aw        // An AXI write address handshake
+    input  wire         i_axi_aw,       // An AXI write address handshake
+    input  wire         i_mc_hit,       // A read hits ps1_ddr's read cache
+    input  wire         i_mc_fill       // A read cache line fill starts
 );
-    localparam int N = 28;
+    localparam int N = 30;
 
     (* ASYNC_REG = "TRUE" *) logic [8:0] r_ctl0, r_ctl1;
     logic        r_run, r_run_q;
@@ -99,6 +104,8 @@ module ps1_perf
         w_inc[25] = i_mdec_busy;
         w_inc[26] = i_axi_ar;
         w_inc[27] = i_axi_aw;
+        w_inc[28] = i_mc_hit;
+        w_inc[29] = i_mc_fill;
     end
 
     always_ff @(posedge i_clk) begin

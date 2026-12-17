@@ -11,17 +11,17 @@
 //      stopped through i_ctl bit 8 as xsdb does, changed off the clock edge; after each,
 //      every counter is read by picking it and waiting for the echo, and must equal the
 //      bench's tally of the clocks the window covered. A pick past the last counter reads
-//      0; the count field must say 28 and the running bit must be clear.
+//      0; the count field must say 30 and the running bit must be clear.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 module ps1_perf_tb;
-    localparam int N = 28;
+    localparam int N = 30;
     logic        clk = 1'b0, rst_n = 1'b0;
     logic [63:0] ctl = '0;
     wire  [63:0] dat;
     logic        mem_req, mem_we, mem_bios, mem_ack, dma_own, cpu_fetch, cpu_access;
-    logic        mdec_busy, spu_axi, axi_ar, axi_aw;
+    logic        mdec_busy, spu_axi, axi_ar, axi_aw, mc_hit, mc_fill;
     logic [ 2:0] dma_ch;
 
     always #15 clk = ~clk;
@@ -31,14 +31,14 @@ module ps1_perf_tb;
         .i_mem_req ( mem_req ), .i_mem_we ( mem_we ), .i_mem_bios ( mem_bios ), .i_mem_ack ( mem_ack ),
         .i_dma_own ( dma_own ), .i_dma_ch ( dma_ch ), .i_cpu_fetch ( cpu_fetch ),
         .i_cpu_access ( cpu_access ), .i_mdec_busy ( mdec_busy ), .i_spu_axi ( spu_axi ),
-        .i_axi_ar ( axi_ar ), .i_axi_aw ( axi_aw ));
+        .i_axi_ar ( axi_ar ), .i_axi_aw ( axi_aw ), .i_mc_hit ( mc_hit ), .i_mc_fill ( mc_fill ));
 
     // The stimulus: one access at a time, its class fixed while it lasts
     int left = 0;
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             {mem_req, mem_we, mem_bios, dma_own, cpu_fetch, cpu_access} <= '0;
-            {mdec_busy, spu_axi, axi_ar, axi_aw} <= '0;
+            {mdec_busy, spu_axi, axi_ar, axi_aw, mc_hit, mc_fill} <= '0;
             dma_ch <= '0;
             left   <= 0;
         end else if (left == 0) begin
@@ -64,6 +64,8 @@ module ps1_perf_tb;
         spu_axi    <= $urandom_range(2) == 0;
         axi_ar     <= $urandom_range(4) == 0;
         axi_aw     <= $urandom_range(5) == 0;
+        mc_hit     <= $urandom_range(2) == 0;
+        mc_fill    <= $urandom_range(6) == 0;
         end
     end
     assign mem_ack = mem_req && (left == 1);
@@ -91,6 +93,8 @@ module ps1_perf_tb;
             if (mdec_busy) w[25]++;
             if (axi_ar) w[26]++;
             if (axi_aw) w[27]++;
+            if (mc_hit) w[28]++;
+            if (mc_fill) w[29]++;
             for (int c = 0; c < N; c++) want[c] <= w[c];
         end
     end

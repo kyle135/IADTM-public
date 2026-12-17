@@ -33,7 +33,9 @@
 //          EMIO GPIO as sw/ps1_perf.tcl does. The clocks, the AXI address handshakes
 //          and the main port's acknowledgements must equal the bench's own tally of
 //          that window; the access classes must add up to those acknowledgements, the
-//          DMA channels to the DMA's clocks, and no access may take under 2 clocks.
+//          DMA channels to the DMA's clocks, and no access may take under 2 clocks;
+//          the read cache's hits and fills must add up to the reads (within 2, for the
+//          window's ends), with some of each.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -170,7 +172,7 @@ module ps1_zedboard_tb;
     // Performance counters, through the GPIO model as xsdb reaches them on the board
     //-----------------------------------------------------------------------------------
     longint      pf_clk = 0, pf_ar = 0, pf_aw = 0, pf_ack = 0;
-    logic [31:0] pf [0:27];
+    logic [31:0] pf [0:29];
     logic        pf_done = 1'b0;
     always @(posedge clk) begin                 // the bench's tally of the window
         if (u_top.u_perf.r_run && !u_top.u_perf.r_run_q) begin
@@ -189,18 +191,27 @@ module ps1_zedboard_tb;
         repeat (600000) @(posedge clk);
         #3 u_top.u_ps7.r_gpio[8] = 1'b0;        // freeze
         repeat (6) @(posedge clk);              // through the synchroniser
-        for (int c = 0; c < 28; c++) begin
+        for (int c = 0; c < 30; c++) begin
             #3 u_top.u_ps7.r_gpio[7:0] = 8'(c);
             do @(posedge clk); while (u_top.w_gpio_pl[63:56] != 8'(c));
             @(posedge clk);
             pf[c] = u_top.w_gpio_pl[31:0];
-            if (u_top.w_gpio_pl[47:40] != 8'd28 || u_top.w_gpio_pl[32]) begin
+            if (u_top.w_gpio_pl[47:40] != 8'd30 || u_top.w_gpio_pl[32]) begin
                 errors++; $display("ERROR: counters: pick %0d status %h", c, u_top.w_gpio_pl[63:32]);
             end
         end
-        $display("counters: %0d clocks; fetch %0d/%0d, CPU read %0d/%0d, CPU write %0d/%0d, DMA read %0d/%0d, DMA write %0d/%0d, BIOS %0d/%0d, AR %0d, AW %0d",
+        $display("counters: %0d clocks; fetch %0d/%0d, CPU read %0d/%0d, CPU write %0d/%0d, DMA read %0d/%0d, DMA write %0d/%0d, BIOS %0d/%0d, AR %0d, AW %0d, cache hits %0d fills %0d",
                  pf[0], pf[1], pf[2], pf[3], pf[4], pf[5], pf[6], pf[7], pf[8], pf[9], pf[10],
-                 pf[11], pf[12], pf[26], pf[27]);
+                 pf[11], pf[12], pf[26], pf[27], pf[28], pf[29]);
+        begin
+            longint rd, mc;
+            rd = longint'(pf[1]) + longint'(pf[3]) + longint'(pf[7]);
+            mc = longint'(pf[28]) + longint'(pf[29]);
+            if (mc > rd + 2 || mc + 2 < rd || pf[28] == 0 || pf[29] == 0) begin
+                errors++; $display("ERROR: counters: %0d cache hits and %0d fills for %0d reads",
+                                   pf[28], pf[29], rd);
+            end
+        end
         if (pf[0] != 32'(pf_clk) || pf[26] != 32'(pf_ar) || pf[27] != 32'(pf_aw)) begin
             errors++; $display("ERROR: counters: clocks %0d AR %0d AW %0d, the bench counted %0d %0d %0d",
                                pf[0], pf[26], pf[27], pf_clk, pf_ar, pf_aw);
