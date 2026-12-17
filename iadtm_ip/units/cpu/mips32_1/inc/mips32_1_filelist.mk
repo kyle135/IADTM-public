@@ -68,6 +68,7 @@ include $(IADTM_IP_DIRECTORY)/units/math/floating_point/inc/floating_point_arith
 ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1_hdl_pkg.sv \
+	$(MIPS32_1_HDL_DIRECTORY)/mips32_1_ejtag.sv \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files

@@ -12,7 +12,7 @@ Each row below lists what `mips32_1` does today, what the target does, and the p
 - **Keep:** an extension the target lacks, kept behind a parameter.
 - **Defer:** a 4KEc option left out for now (logged in `ISSUES.md` when the work starts).
 
-It began as a review document; steps 1 to 10 have since been built (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
+It began as a review document; steps 1 to 10 have since been built, and step 11 is under way (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
 
 ---
 
@@ -77,7 +77,7 @@ It began as a review document; steps 1 to 10 have since been built (§4). The 4K
 | 16,2 / 16,3 | Config2 / Config3 | — | Config3: VInt, VEIC, SP | **Add** (Config3 with VInt = 1, VEIC from the EIC option). Done in part (step 4): Config2 = 0x8000_0000 (M = 1, no L2/L3), Config3 = 0x0000_0020 (VInt), VEIC = `EIC_ENABLE`. Done (step 5): the fields the 4KEc leaves out (SP, MT, SM, TL, LPA, DSPP, ULRI) read 0 |
 | 17,0 | LLAddr | — | Physical address of the LL | **Add**. Done (step 5): bits [27:0] = PAddr[31:4] of the most recent LL, read-only; ERET now clears the LL link (it did not before) |
 | 18,x / 19,x | WatchLo / WatchHi | — | 0 to 8 pairs | **Add** (1 pair; Watch exception, code 23). Done (step 5): one pair, Config1.WR = 1; fetch, load and store compares with Mask [11:3] and G/ASID; deferred with EXL or ERL through Cause.WP |
-| 23,24,31 | Debug, DEPC, DESAVE | — | EJTAG | **Add** behind `EJTAG`. Done (step 9): Debug (NoDCR = 1, Ver = 2, CountDM and SSt writable), DEPC, DESAVE; Config1.EP = `EJTAG` |
+| 23,24,31 | Debug, DEPC, DESAVE | — | EJTAG | **Add** behind `EJTAG`. Done (step 9): Debug (Ver = 2, CountDM and SSt writable), DEPC, DESAVE; Config1.EP = `EJTAG`. Step 11a: NoDCR = 0, LSNM writable, DIB |
 | 25,x | PerfCtl/PerfCnt | 2 counters | None (reserved) | **Keep** (FEAT-026; Config1.PC says so) |
 | 26,0 | ErrCtl | — | Cache test control | **Defer** (no in-core caches) |
 | 28,x | TagLo / DataLo | — | Cache tag access | **Defer** (no in-core caches) |
@@ -126,7 +126,7 @@ It began as a review document; steps 1 to 10 have since been built (§4). The 4K
 
 ### 2.6 Deferred 4KEc options
 
-EJTAG's probe side (the TAP, dmseg/drseg, the Debug Control Register and the hardware breakpoints; step 9 built the processor side, and `mips32_1x4_debug` already gives JTAG memory access), PageGrain 1 KB pages, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
+EJTAG's probe side is now step 11 (`FEAT-086`): 11a built drseg, the Debug Control Register and the instruction breakpoints; data breakpoints, the TAP with dmseg, and the board ports remain. Still deferred: PageGrain 1 KB pages, in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
 
 ### 2.7 Coprocessor 2 interface
 
@@ -216,7 +216,7 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 ## 4. Order of Work
 
-Steps 2 to 10 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`.
+Steps 2 to 10 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`, step 11 as `FEAT-086`.
 
 | Step | Work | Proves it |
 |---|---|---|
@@ -230,6 +230,7 @@ Steps 2 to 10 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-05
 | 8 | Big-endian option (§2.1). **Done 2026-12-16: parameter `BIG_ENDIAN` (default 0). `data_memory` XORs the low address bits (3 for bytes and LWL/LWR/SWL/SWR, 2 for halfwords) before its little-endian lane logic, so `d_HADDR` carries the lane address and the existing slaves work unchanged; Config.BE = `BIG_ENDIAN`. Exception bench 408 (new BE and BE_STROBES, and a check on every test that each data transfer is aligned to its `d_HSIZE`); the default build is unchanged** | `mips32_1_exception_tb` T43/T44 against hand-worked big-endian values |
 | 9 | EJTAG debug mode, the processor side (§2.1, §2.2, §2.6). **Done 2026-12-16: parameter `EJTAG` (default 0) and input `dint`. SDBBP, DERET, single step (Debug.SSt; a branch steps with its delay slot, a stepped exception stops at its handler, and a step stops a load or store before its bus access), the debug interrupt, debug mode exceptions (Debug.DExcCode), Debug/DEPC/DESAVE, CountDM, vector 0xBFC0_0480 (no probe, so ProbEn = 0 and NoDCR = 1). Exception bench 444 (new EJTAG, SSTEP, DINT, NO_EJTAG); the default build is unchanged** | `mips32_1_exception_tb` T45-T48 |
 | 10 | MIPS16e (§2.1, §2.6). **Done 2026-12-16 in four sub-steps. 10a 2026-12-16: parameter `MIPS16` (default 0). The ISA mode (bit 0 of every jump target and EPC), MIPS32 JALX, a PC that steps by 2, and an expander ahead of the decoder that turns each 16-bit instruction, and JAL/JALX, into the MIPS32 instruction that does the same, with its target, link and "no delay slot" carried beside it; EPC bit 0 and delay-slot EPCs for MIPS16e; Config1.CA. Exception bench 521 (new M16_ALU, M16_BRANCH, M16_EXC, NO_M16, M16_BE); the default build is unchanged. 10b done 2026-12-16: EXTEND (16-bit immediates, extended branches) and ADDIUPC/LWPC (the PC replaces operand A; the jump's address in a delay slot); exception bench 552 (new M16_EXT). 10c done 2026-12-16: SAVE/RESTORE as a sequence of SW/LW micro-ops and a last ADDIU sp, holding the fetch; an exception part way through restarts it; one single step; RI in a delay slot; exception bench 594 (new M16_SAVE, M16_SVRS, M16_SSTEP). 10d: a C program from GCC 15.3.0 `-mips16 -O2` runs and matches the host build; exception bench 611 (new M16_GCC)** | `mips32_1_exception_tb` T49-T58 |
+| 11 | EJTAG probe side (§2.2, §2.6), in four sub-steps. **11a done 2026-12-16: drseg (debug mode, Debug.LSNM = 0; no bus access, no TLB exception), the Debug Control Register (INTE and NMIE hold interrupts and NMI outside debug mode; NMIP; Debug.NoDCR = 0) and `EJTAG_IBRK` (0, 2 or 4) instruction breakpoints with mask, ASID, BE and TE; the debug instruction break (DIB), precise, compares the ISA mode in PC bit 0. Exception bench T59-T61 (EJ_IBRK, EJ_NMIE, EJ_M16).** 11b: data breakpoints. 11c: the TAP, dmseg and PrAcc, EjtagBrk, ProbTrap, EJTAGBOOT, FASTDATA. 11d: the ports through the wrappers and boards, and OpenOCD | `mips32_1_exception_tb` T59-T61 |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 

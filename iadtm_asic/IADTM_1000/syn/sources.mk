@@ -14,6 +14,7 @@ PACKAGE_HDL := \
     $(IADTM_IP)/units/cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv
 
 CPU_HDL := \
+    $(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1_ejtag.sv \
     $(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1.sv \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu.sv \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv \

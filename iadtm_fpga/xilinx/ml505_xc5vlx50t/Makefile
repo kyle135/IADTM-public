@@ -77,6 +77,7 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/math/fixed_point/add/hdl/half_add.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1_ejtag.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit_r3000.sv \

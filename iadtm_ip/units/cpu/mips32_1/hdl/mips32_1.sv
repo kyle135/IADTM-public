@@ -216,10 +216,12 @@ module mips32_1
                                           //    step 9): SDBBP, DERET, single step, the dint
                                           //    input, Debug/DEPC/DESAVE, vector 0xBFC0_0480.
                                           //    Ignored in the R3000A mode
-    parameter bit       MIPS16 = 1'b0      // 1: the MIPS16e ASE (FEAT-051 step 10): the ISA mode
+    parameter bit       MIPS16 = 1'b0,     // 1: the MIPS16e ASE (FEAT-051 step 10): the ISA mode
                                           //    bit, JALX, and 16-bit instructions expanded to
                                           //    MIPS32 ahead of decode; Config1.CA = 1. Ignored
                                           //    in the R3000A mode
+    parameter int       EJTAG_IBRK = 4     // With EJTAG: hardware instruction breakpoints, 0, 2
+                                          //    or 4 (FEAT-086; drseg IBS/IBAn/IBMn/IBASIDn/IBCn)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -476,6 +478,12 @@ module mips32_1
     wire         cp0_watch_deferred;    // Cause.WP with EXL and ERL clear
     wire         cp0_debug_dm;          // CP0 Debug.DM: debug mode (FEAT-051 step 9)
     wire         cp0_debug_sst;         // CP0 Debug.SSt: single step
+    wire         cp0_debug_lsnm;        // CP0 Debug.LSNM: dseg loads/stores go to memory (FEAT-086)
+    wire         ej_dcr_inte;           // DCR.INTE: interrupts allowed outside debug mode (1 without EJTAG)
+    wire         ej_dcr_nmie;           // DCR.NMIE: NMI allowed outside debug mode
+    wire         ej_ib_brk;             // an instruction breakpoint with BE matches the instruction in EX
+    wire [31:0]  ej_dr_rdata;           // drseg read data
+    logic        exc_dib;               // debug instruction break taken (FEAT-086)
     localparam bit EJ = EJTAG && !R3000A; // EJTAG debug mode is built
     localparam bit M16 = MIPS16 && !R3000A; // MIPS16e is built (FEAT-051 step 10)
     reg          r_isa16;               // ISA mode of the fetch PC: 1 = MIPS16e
@@ -2123,10 +2131,15 @@ module mips32_1
     // R3000A mode: with SR.IsC set a store (other than to kseg2) goes to the cache only. It
     // reaches no bus here; o_isc_store tells the cache outside the core when it commits.
     wire ex_isc_store        = R3000A && cp0_status_isc && ex_mem_write && (memory_address[31:30] != 2'b11);
+    // drseg (FEAT-086): in debug mode with Debug.LSNM = 0 a load or store to
+    // 0xFF30_0000-0xFF3F_FFFF reaches the DCR and breakpoint registers in mips32_1_ejtag,
+    // not the TLB or the bus. Word accesses only (others are undefined in EJTAG 2.6).
+    wire ex_drseg            = EJ && cp0_debug_dm && !cp0_debug_lsnm && (ex_mem_read || ex_mem_write)
+                               && (memory_address[31:20] == 12'hFF3);
     assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap
-                               && !exc_watch && !dbg_pre;
+                               && !exc_watch && !dbg_pre && !exc_dib && !ex_drseg;
     assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store
-                               && !ex_dbg_trap && !exc_watch && !dbg_pre;
+                               && !ex_dbg_trap && !exc_watch && !dbg_pre && !exc_dib && !ex_drseg;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
     // LLAddr (FEAT-051 step 5): the physical address of the most recent LL, taken as it
     // completes (whether or not it set the link). ERET clears the link (MIPS32 Vol. II
@@ -2168,7 +2181,7 @@ module mips32_1
                       (wb_from_cp1 ? cp1_wb_dat :
                       (wb_from_cop2 ? i_cop2_rdat :
                       (wb_from_lui ? ex_lui_dat :
-                      (ex_mem_read ? memory_read_data :
+                      (ex_mem_read ? (ex_drseg ? ej_dr_rdata : memory_read_data) :
                       (ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat)))));
     // The exception/ERET path squashes the EX-stage instruction.  ex_flush will clear
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
@@ -2469,7 +2482,7 @@ module mips32_1
     // taken at the next instruction (EPC = the instruction after WAIT, MIPS32 Vol. II).
     wire   ex_async_ok = ex_valid && !ex_mem_read && !ex_mem_write
                          && !ex_div && !ex_fp_en && cp1_ready && !ex_wait;
-    assign exc_int  = cp0_interrupt_pending && ex_async_ok && !dbg_pre;
+    assign exc_int  = cp0_interrupt_pending && ex_async_ok && !dbg_pre && ej_dcr_inte;
     // NMI and soft reset (FEAT-051 step 4, MIPS32 PRA Vol III 6.2.2-6.2.3). A rising edge
     // of `nmi` or `soft_reset` leaves a request pending; it is taken where an interrupt
     // would be, whatever Status.IE, EXL, ERL and IM say, and ends WAIT. A soft reset
@@ -2507,7 +2520,8 @@ module mips32_1
             r_dint_pend <= EJ && !cp0_debug_dm && !exc_dint
                            && (r_dint_pend || (dint && !r_dint_q));
         end
-    assign exc_nmi  = !R3000A && r_nmi_pend && !r_srst_pend && ex_async_ok && !dbg_pre && !cp0_debug_dm;
+    assign exc_nmi  = !R3000A && r_nmi_pend && !r_srst_pend && ex_async_ok && !dbg_pre && !cp0_debug_dm
+                      && ej_dcr_nmie;
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n) begin
             r_nmi_q     <= 1'b1;
@@ -2543,8 +2557,12 @@ module mips32_1
                        && watch_addr_hit(cp0_watchlo, cp0_watchhi, memory_address);
     wire exc_async     = exc_int || exc_nmi || exc_srst;
     assign exc_wdef    = !R3000A && cp0_watch_deferred && ex_async_ok && !exc_async && !dbg_pre;
-    wire ex_watch_i    = ex_watch_i_m && !exc_async && !exc_wdef;
-    wire ex_watch_d    = ex_watch_d_m && !ex_watch_i && !exc_async && !exc_wdef
+    // Debug instruction break (FEAT-086): below the asynchronous exceptions and the
+    // deferred Watch, above the fetch Watch and a faulting fetch (MIPS32 PRA table 6.1).
+    // Its instruction does nothing.
+    assign exc_dib     = EJ && ej_ib_brk && !exc_async && !exc_wdef && !dbg_pre;
+    wire ex_watch_i    = ex_watch_i_m && !exc_async && !exc_wdef && !exc_dib;
+    wire ex_watch_d    = ex_watch_d_m && !ex_watch_i && !exc_async && !exc_wdef && !exc_dib
                        && !exc_cpu && !exc_mcheck;
     assign exc_watch   = ((ex_watch_i || ex_watch_d) && !cp0_exl_or_erl) || exc_wdef;
     wire   watch_defer = (ex_watch_i || ex_watch_d) && cp0_exl_or_erl;
@@ -2563,7 +2581,7 @@ module mips32_1
     // A data address error outranks Mod, TLBL and TLBS (MIPS32 PRA table 6.1; the IDT
     // 79R3081 manual's table 6.7), so a misaligned access to an unmapped, invalid or
     // clean page is AdEL/AdES.
-    wire   ex_d_tlb_ok = !ex_misalign;
+    wire   ex_d_tlb_ok = !ex_misalign && !ex_drseg;
     assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && ex_d_tlb_ok && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && ex_d_tlb_ok && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && ex_d_tlb_ok && d_tlb_modified;
@@ -2582,8 +2600,51 @@ module mips32_1
     assign exc_sys  = ex_syscall;
     // SDBBP in debug mode is a debug mode exception with ExcCode Bp (Debug.DExcCode)
     assign exc_bp   = ex_break || (ex_sdbbp && cp0_debug_dm);
-    assign exc_dbp  = ex_sdbbp && ex_valid && !cp0_debug_dm && !exc_async && !exc_watch && !dbg_pre;
-    assign exc_ejtag = exc_dss || exc_dint || exc_dbp;
+    assign exc_dbp  = ex_sdbbp && ex_valid && !cp0_debug_dm && !exc_async && !exc_watch && !dbg_pre
+                      && !exc_dib;
+    assign exc_ejtag = exc_dss || exc_dint || exc_dbp || exc_dib;
+
+    // EJTAG probe side (FEAT-086): drseg (the DCR and the hardware breakpoints). An
+    // instruction is compared in EX outside debug mode (not a MIPS16e SAVE/RESTORE
+    // micro-op after the first); its breakpoint status bits are set when it is taken by
+    // DIB or by a later-priority exception, or leaves EX. One taken before it does
+    // anything by an interrupt, NMI, soft reset, DSS, DINT or the deferred Watch sets none.
+    wire ej_ib_eval   = ex_valid && !cp0_debug_dm && !ex_m16_cont;
+    wire ej_ib_commit = !exc_async && !exc_wdef && !dbg_pre && (exception_req || !ex_hold);
+    generate
+        if (EJ) begin : g_ejtag
+            mips32_1_ejtag
+            #(  //----------------------------------------//---------------------------------
+                .IBRK                ( EJTAG_IBRK          ), // Instruction breakpoints
+                .BIG_ENDIAN          ( BIG_ENDIAN          )) // DCR.ENM
+            u_ejtag                                       //---------------------------------
+            (   //----------------------------------------//---------------------------------
+                .i_clk               ( i_clk               ), // [I][1] Core clock
+                .i_rst_n             ( i_rst_n             ), // [I][1] Active-low reset
+                .i_srst              ( exc_srst            ), // [I][1] Soft reset taken
+                .i_dr_rd             ( ex_drseg && ex_mem_read ), // [I][1] drseg load in EX
+                .i_dr_wr             ( ex_drseg && ex_mem_write && ex_valid && !exception_req ), // [I][1] drseg store commits
+                .i_dr_addr           ( memory_address[19:0] ), // [I][20] Offset in drseg
+                .i_dr_wdata          ( memory_write_data   ), // [I][32] Store data
+                .o_dr_rdata          ( ej_dr_rdata         ), // [O][32] Load data
+                .i_nmi_pend          ( r_nmi_pend          ), // [I][1] DCR.NMIP
+                .i_probe_en          ( 1'b0                ), // [I][1] DCR.PE: no TAP yet
+                .o_dcr_inte          ( ej_dcr_inte         ), // [O][1] DCR.INTE
+                .o_dcr_nmie          ( ej_dcr_nmie         ), // [O][1] DCR.NMIE
+                .o_dcr_sre           (                     ), // [O][1] DCR.SRE (not brought out yet)
+                .i_ib_pc             ( {ex_pc[31:1], ex_is16} ), // [I][32] PC with the ISA mode in bit 0
+                .i_asid              ( tlb_asid            ), // [I][8] EntryHi.ASID
+                .i_ib_eval           ( ej_ib_eval          ), // [I][1] Compare the instruction in EX
+                .i_ib_commit         ( ej_ib_commit        ), // [I][1] It is taken or leaves EX
+                .o_ib_brk            ( ej_ib_brk           )  // [O][1] Take DIB
+            );
+        end else begin : g_no_ejtag
+            assign ej_dr_rdata = 32'd0;
+            assign ej_dcr_inte = 1'b1;
+            assign ej_dcr_nmie = 1'b1;
+            assign ej_ib_brk   = 1'b0;
+        end
+    endgenerate
     assign exc_ov   = ex_o_val;
     assign exc_trap = ex_trap;
     // R3000A mode: the R3010 signals a trap on its interrupt (Cause.IP5, interrupt input
@@ -3151,6 +3212,7 @@ module mips32_1
             assign cp0_watch_deferred  = 1'b0;
             assign cp0_debug_dm        = 1'b0;         // no EJTAG in the R3000A mode
             assign cp0_debug_sst       = 1'b0;
+            assign cp0_debug_lsnm      = 1'b0;
         end else begin : g_cp0
         assign r3k_ip5_enabled = 1'b0;
         assign r3k_entry_hi    = 32'd0;
@@ -3179,6 +3241,7 @@ module mips32_1
             .EIC_ENABLE          ( EIC_ENABLE          ), // Config3.VEIC (FEAT-051 step 4)
             .BIG_ENDIAN          ( BIG_ENDIAN          ), // Config.BE (FEAT-051 step 8)
             .EJTAG               ( EJ                  ), // Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
+            .DCR                 ( EJ                  ), // dseg and the DCR (Debug.NoDCR = 0, LSNM; FEAT-086)
             .MIPS16              ( M16                 )) // Config1.CA (FEAT-051 step 10)
         u_coprocessor_0                                   //---------------------------------
         (   //--------------------------------------------//---------------------------------
@@ -3223,10 +3286,11 @@ module mips32_1
             .exc_soft_reset      ( exc_srst            ), // [I][1]  Soft reset: reset vector, ErrorEPC, Status.SR
             .eret_req            ( eret_req            ), // [I][1]  ERET commit pulse
             .exc_ejtag           ( exc_ejtag           ), // [I][1]  Debug exception (FEAT-051 step 9)
-            .exc_ejtag_cause     ( {exc_dint, exc_dbp, exc_dss} ), // [I][3] {DINT, DBp, DSS}
+            .exc_ejtag_cause     ( {exc_dint, exc_dib, 2'b00, exc_dbp, exc_dss} ), // [I][6] Debug[5:0]
             .deret_req           ( deret_req           ), // [I][1]  DERET commit pulse
             .o_debug_dm          ( cp0_debug_dm        ), // [O][1]  Debug.DM
             .o_debug_sst         ( cp0_debug_sst       ), // [O][1]  Debug.SSt
+            .o_debug_lsnm        ( cp0_debug_lsnm      ), // [O][1]  Debug.LSNM (FEAT-086)
             .exception_vector    ( exception_vector    ), // [O][D]  Target PC for exception/ERET
             .exception_taken     ( exception_taken     ), // [O][1]  PC redirect pulse
             //--------------------------------------------//---------------------------------

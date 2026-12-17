@@ -121,6 +121,7 @@ module coprocessor_0
     parameter bit          EIC_ENABLE  = 1'b0,   // Config3.VEIC: an external interrupt controller drives hw_irq
     parameter bit          BIG_ENDIAN  = 1'b0,   // Config.BE: the core's data lanes are big-endian (FEAT-051 step 8)
     parameter bit          EJTAG       = 1'b0,   // EJTAG debug mode: Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
+    parameter bit          DCR         = 1'b0,   // With EJTAG: dseg and the DCR are built (Debug.NoDCR = 0, LSNM R/W; FEAT-086)
     parameter bit          MIPS16      = 1'b0    // Config1.CA: the MIPS16e ASE (FEAT-051 step 10)
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
@@ -166,11 +167,12 @@ module coprocessor_0
     input  wire          exc_soft_reset,         // [I][1] The exception is a soft reset (FEAT-051 step 4)
     input  wire          eret_req,               // [I][1] ERET instruction commits this cycle
     // EJTAG debug mode (FEAT-051 step 9); tie 0 without EJTAG
-    input  wire          exc_ejtag,              // [I][1] With exception_req: a debug exception (DSS, DBp or DINT)
-    input  wire  [  2:0] exc_ejtag_cause,        // [I][3] {DINT, DBp, DSS}: which one
+    input  wire          exc_ejtag,              // [I][1] With exception_req: a debug exception (DSS, DBp, DINT, DIB, DDBL, DDBS)
+    input  wire  [  5:0] exc_ejtag_cause,        // [I][6] {DINT, DIB, DDBS, DDBL, DBp, DSS} (Debug[5:0]): which one
     input  wire          deret_req,              // [I][1] DERET commits this cycle (Debug.DM is set)
     output logic         o_debug_dm,             // [O][1] Debug.DM: the core is in debug mode
     output logic         o_debug_sst,            // [O][1] Debug.SSt: single-step is on
+    output logic         o_debug_lsnm,           // [O][1] Debug.LSNM: dseg loads/stores go to main memory (with DCR)
     output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
     output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
     input  wire [31:0]   tlb_read_entry_hi,      // [I][32] MMU readback for TLBR → EntryHi
@@ -433,9 +435,12 @@ module coprocessor_0
     // EJTAG debug mode (FEAT-051 step 9; EJTAG specification 2.6, the processor side).
     // There is no probe: no dseg, no DCR (Debug.NoDCR = 1) and no hardware breakpoints, so
     // ProbEn is 0 and every debug exception vectors to 0xBFC0_0480.
-    //   Debug {23,0}: DBD[31], DM[30], NoDCR[29] = 1, CountDM[25] (R/W, reset 1), Ver[17:15]
-    //                 = 2 (EJTAG 2.6), DExcCode[14:10], NoSSt[9] = 0, SSt[8] (R/W), DINT[5],
-    //                 DBp[1], DSS[0]. Software writes only CountDM and SSt.
+    //   Debug {23,0}: DBD[31], DM[30], NoDCR[29] = !DCR, LSNM[28] (R/W with DCR), CountDM[25]
+    //                 (R/W, reset 1), Ver[17:15] = 2 (EJTAG 2.6), DExcCode[14:10], NoSSt[9] = 0,
+    //                 SSt[8] (R/W), DINT[5], DIB[4], DDBS[3], DDBL[2], DBp[1], DSS[0].
+    //                 Software writes only LSNM, CountDM and SSt.
+    //   With DCR (FEAT-086) the core also builds dseg, the DCR and the hardware breakpoints
+    //   (mips32_1_ejtag); their debug exceptions set DIB, DDBL or DDBS.
     //   DEPC {24,0}: the PC a debug exception was taken at (the branch when DBD = 1); DERET
     //                 returns to it. DESAVE {31,0}: a scratch register for the handler.
     // A debug exception (exc_ejtag: single step, SDBBP, DINT) taken outside debug mode
@@ -447,8 +452,8 @@ module coprocessor_0
     // leaves debug mode and returns Debug to its reset value.
     //-----------------------------------------------------------------------------------
     localparam logic [31:0] DEBUG_VECTOR = 32'hBFC0_0480;
-    localparam logic [31:0] DEBUG_WMASK  = 32'h0200_0100;   // CountDM, SSt
-    logic        r_dbg_dbd, r_dbg_dm, r_dbg_countdm, r_dbg_sst, r_dbg_dint, r_dbg_dbp, r_dbg_dss;
+    logic        r_dbg_dbd, r_dbg_dm, r_dbg_countdm, r_dbg_sst, r_dbg_lsnm;
+    logic [5:0]  r_dbg_cause;          // Debug[5:0]: {DINT, DIB, DDBS, DDBL, DBp, DSS}
     logic [4:0]  r_dbg_dexccode;
     logic [31:0] r_depc, r_desave;
     wire w_dm           = EJTAG && r_dbg_dm;
@@ -458,34 +463,35 @@ module coprocessor_0
     // An exception that takes the general path (EPC, Cause, EXL)
     wire w_exc_general   = exception_req && !w_exc_reset_kind && !w_exc_ejtag_any;
     wire w_deret        = EJTAG && deret_req && !exception_req && w_dm;
-    function automatic logic [31:0] debug_compose(input logic countdm, input logic sst);
-        return {r_dbg_dbd, w_dm, 1'b1 /* NoDCR */, 1'b0, 1'b0, 1'b0, countdm, 7'd0,
+    function automatic logic [31:0] debug_compose(input logic lsnm, input logic countdm, input logic sst);
+        return {r_dbg_dbd, w_dm, !DCR /* NoDCR */, DCR && lsnm, 1'b0, 1'b0, countdm, 7'd0,
                 3'd2 /* Ver */, r_dbg_dexccode, 1'b0 /* NoSSt */, sst, 2'b00,
-                r_dbg_dint, 3'b000, r_dbg_dbp, r_dbg_dss};
+                r_dbg_cause};
     endfunction
     wire w_mtc0_debug = EJTAG && w_mtc0_commit && (cp0_addr == `CP0(23, 0));
     always_ff @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
-            {r_dbg_dbd, r_dbg_dm, r_dbg_sst, r_dbg_dint, r_dbg_dbp, r_dbg_dss} <= '0;
+            {r_dbg_dbd, r_dbg_dm, r_dbg_sst, r_dbg_lsnm, r_dbg_cause} <= '0;
             r_dbg_countdm  <= 1'b1;
             r_dbg_dexccode <= 5'd0;
             r_depc         <= 32'd0;
             r_desave       <= 32'd0;
         end else if (EJTAG) begin
             if (exception_req && exc_soft_reset) begin
-                {r_dbg_dbd, r_dbg_dm, r_dbg_sst, r_dbg_dint, r_dbg_dbp, r_dbg_dss} <= '0;
+                {r_dbg_dbd, r_dbg_dm, r_dbg_sst, r_dbg_lsnm, r_dbg_cause} <= '0;
                 r_dbg_countdm <= 1'b1;
             end else if (w_exc_dbg_entry) begin
                 r_depc    <= exc_epc;
                 r_dbg_dbd <= exc_bd;
                 r_dbg_dm  <= 1'b1;
-                {r_dbg_dint, r_dbg_dbp, r_dbg_dss} <= exc_ejtag_cause;
+                r_dbg_cause <= exc_ejtag_cause;
             end else if (w_exc_dbg_mode) begin
                 r_dbg_dexccode <= exc_code;
             end else if (w_deret) begin
                 r_dbg_dm <= 1'b0;
             end else begin
                 if (w_mtc0_debug) begin
+                    r_dbg_lsnm    <= DCR && cp0_wdata[28];
                     r_dbg_countdm <= cp0_wdata[25];
                     r_dbg_sst     <= cp0_wdata[8];
                 end
@@ -496,6 +502,7 @@ module coprocessor_0
     end
     assign o_debug_dm  = w_dm;
     assign o_debug_sst = EJTAG && r_dbg_sst;
+    assign o_debug_lsnm = EJTAG && DCR && r_dbg_lsnm;
 
     //-----------------------------------------------------------------------------------
     // Config and Config1 (FEAT-044, MIPS32 PRA §9.30-9.31). Only Config.K0 is writable.
@@ -776,7 +783,7 @@ module coprocessor_0
             `CP0(16, 2): cp0_rdata_comb = CP0_CONFIG2_VALUE;
             `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE | (EIC_ENABLE ? CP0_CONFIG3_VEIC : 32'd0);
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
-            `CP0(23, 0): cp0_rdata_comb = EJTAG ? debug_compose(r_dbg_countdm, r_dbg_sst) : 32'd0;
+            `CP0(23, 0): cp0_rdata_comb = EJTAG ? debug_compose(r_dbg_lsnm, r_dbg_countdm, r_dbg_sst) : 32'd0;
             `CP0(24, 0): cp0_rdata_comb = EJTAG ? r_depc   : 32'd0;
             `CP0(31, 0): cp0_rdata_comb = EJTAG ? r_desave : 32'd0;
             `CP0(25, 0): cp0_rdata_comb = {1'b1, 20'd0, r_cp0.r_perfctl0};
@@ -820,7 +827,7 @@ module coprocessor_0
                 `CP0(15, 1):
                     cp0_rdata_next = {2'b10, cp0_wdata[29:12], 2'b00, CORE_ID[9:0]};
                 `CP0(16, 0): cp0_rdata_next = config_compose(cp0_wdata[2:0]);
-                `CP0(23, 0): if (EJTAG) cp0_rdata_next = debug_compose(cp0_wdata[25], cp0_wdata[8]);
+                `CP0(23, 0): if (EJTAG) cp0_rdata_next = debug_compose(cp0_wdata[28], cp0_wdata[25], cp0_wdata[8]);
                 `CP0(24, 0), `CP0(31, 0): if (EJTAG) cp0_rdata_next = cp0_wdata;
                 default: ;
             endcase
@@ -1133,6 +1140,7 @@ module coprocessor_0
         @(posedge i_clk) disable iff (!i_rst_n)
         (interrupt_pending
             == (r_cp0.r_status[CP0_STATUS_IE_BIT]
+                && !w_dm                                   // none in debug mode (FEAT-051 step 9)
                 && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                 && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
                 && (w_eic_mode
