@@ -152,4 +152,4 @@ Gates 3-14 start once Gate 2 is done.
 
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
-| 0.1 | 2026-12-16 | pending | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |
+| 0.1 | 2026-12-16 | `fbe3ea99` | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |
