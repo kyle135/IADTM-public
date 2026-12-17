@@ -56,7 +56,7 @@ module instruction_memory_tb;
         .Invalidate       ( 1'b0                  ),
         .Redirect         ( 1'b0                  ),
         .Defer            ( 1'b0                  ),
-        .program_counter_cacheable ( 1'b0         ),
+        .program_counter_cacheable ( 1'b0         ), .program_counter_once(1'b0),
         .program_counter   ( intf.program_counter   ),
         // AHB-Lite instruction Interface
         .HSEL             ( intf.HSEL             ),

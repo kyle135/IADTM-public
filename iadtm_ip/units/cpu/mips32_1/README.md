@@ -133,6 +133,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
+| `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.64) | 72 checks pass (little- and big-endian) |
 | `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-13, Verilator 5.052 (rev 7.46) | 83 checks pass |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
@@ -666,7 +667,7 @@ mips32_1/
 | `coprocessor_0/hdl/coprocessor_0.sv` | `coprocessor_0` | CP0 System Control + TLB management | **Complete** |
 | `coprocessor_1/hdl/coprocessor_1.sv` | `coprocessor_1` | CP1 FPU — FPRs, FCSR, FIR, S/W arithmetic (`fp_sqrt`, `fp_convert`); removed by synthesis with `FPU_ENABLE = 0` | **Complete** (no D format) |
 | `memory_management_unit/hdl/memory_management_unit.sv` | `memory_management_unit` | `N`-entry (16) TLB MMU (instruction + data instances) | **Complete** |
-| `hdl/mips32_1_ejtag.sv` | `mips32_1_ejtag` | EJTAG probe side with `EJTAG`: drseg, the Debug Control Register, instruction and data breakpoints ([§6.9](#hardware-breakpoints-and-drseg)) | **Partial** (steps 11a and 11b of 4) |
+| `hdl/mips32_1_ejtag.sv` | `mips32_1_ejtag` | EJTAG probe side with `EJTAG`: drseg, the Debug Control Register, instruction and data breakpoints ([§6.9](#hardware-breakpoints-and-drseg)); `mips32_1_ejtag_tap`, the TAP on `ej_tck`, and dmseg ([§6.9](#the-tap-and-dmseg)) | **Partial** (steps 11a-11c of 4) |
 
 Richer per-module prose follows below.
 
@@ -802,6 +803,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `EJTAG` | `0` | 1: EJTAG debug mode, the processor side ([§6.9](#69-ejtag-debug-mode)): SDBBP, DERET, single step, `dint`, Debug/DEPC/DESAVE, Config1.EP = 1. Ignored in the R3000A mode; 0: SDBBP and DERET are Reserved Instruction |
 | `EJTAG_IBRK` | `4` | Instruction breakpoints with `EJTAG`: 0, 2 or 4 ([§6.9](#hardware-breakpoints-and-drseg)) |
 | `EJTAG_DBRK` | `2` | Data breakpoints with `EJTAG`: 0, 1 or 2 ([§6.9](#hardware-breakpoints-and-drseg)) |
+| `EJTAG_IDCODE` | `32'h0000_1001` | The TAP's IDCODE with `EJTAG`; bit 0 reads 1 ([§6.9](#the-tap-and-dmseg)) |
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
@@ -894,6 +896,11 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | `eic_local`    | out | 4         | EIC: {Cause.PCI, Cause.TI, IP1, IP0}, the core's own requests, for the controller to prioritize (`SI_PCInt`, `SI_TimerInt`, `SI_SWInt`); 0 without `EIC_ENABLE`. |
 | `eic_ack`      | out | 1         | EIC: one clock when the core takes the interrupt `hw_irq` presents; 0 without `EIC_ENABLE`. |
 | `o_sleep`      | out | 1         | High while `WAIT` holds the core (Release 2, the 4KEc's `SI_SLEEP`); low otherwise and always in the R3000A mode. |
+| `ej_tck`       | in  | 1         | EJTAG TCK, independent of `i_clk` ([§6.9](#the-tap-and-dmseg)); unused without `EJTAG` |
+| `ej_tms`, `ej_tdi` | in | 1     | EJTAG TMS and TDI, sampled on the rising edge of `ej_tck` |
+| `ej_trst_n`    | in  | 1         | EJTAG TRST*, an asynchronous TAP reset. Tie low with no probe |
+| `ej_tdo`, `ej_tdo_oe` | out | 1  | EJTAG TDO and its output enable, changing on the falling edge of `ej_tck` |
+| `ej_prrst`, `ej_perrst` | out | 1 | ECR.PrRst and ECR.PerRst, in the `ej_tck` domain: the probe asks for a reset of the core or of the peripherals |
 
 `WAIT` holds EX until an enabled interrupt is pending (Status.IE set, EXL and ERL clear, the
 line unmasked by IM). It takes no interrupt itself: it leaves EX, and the interrupt is
@@ -1262,12 +1269,12 @@ running on the core needs. Step 11 (FEAT-086) is building the probe side in four
 | ---- | ---- | ----- |
 | 11a | drseg, the Debug Control Register, instruction breakpoints | Done ([Hardware breakpoints](#hardware-breakpoints-and-drseg)) |
 | 11b | Data breakpoints | Done (same section) |
-| 11c | The TAP, dmseg and the PrAcc handshake, EjtagBrk, ProbTrap, EJTAGBOOT, FASTDATA | To do |
+| 11c | The TAP, dmseg and the PrAcc handshake, EjtagBrk, ProbTrap, EJTAGBOOT, FASTDATA | Done ([The TAP and dmseg](#the-tap-and-dmseg)) |
 | 11d | The TAP ports through the wrappers and the boards; OpenOCD | To do |
 
-Until 11c there is no TAP, so ProbEn is 0 and every debug exception goes to
-`0xBFC0_0480`. `mips32_1x4_debug` gives JTAG memory access separately. The R3000A mode
-ignores the parameter.
+Until 11d the wrappers leave the `ej_*` ports open, so the TAP stays in reset, ProbEn is
+0 and every debug exception goes to `0xBFC0_0480`. `mips32_1x4_debug` gives JTAG memory
+access separately. The R3000A mode ignores the parameter.
 
 **Entering debug mode.** Five debug exceptions. Single step and the debug interrupt rank
 below only the soft reset and above NMI and the interrupts; the others rank with the
@@ -1335,7 +1342,8 @@ With LSNM = 1 the same addresses go to the bus as before.
 | `0x2120` + `0x100`n | DBVn | Value |
 
 DCR.INTE = 0 holds the interrupts, and NMIE = 0 holds an NMI, outside debug mode as
-well; NMIP shows an NMI that is held. SRE is stored but has no port yet (11d).
+well; NMIP shows an NMI that is held. SRE is stored but has no port yet (11d). PE is
+ProbEn from the TAP (below).
 
 `EJTAG_IBRK` (0, 2 or 4; default 4) sets the number of instruction breakpoints.
 Breakpoint n compares the instruction in EX, outside debug mode only:
@@ -1378,6 +1386,81 @@ ASID and delay-slot breakpoints, BE and TE, and DCR.INTE; T60 (EJ_NMIE) checks
 is taken at a misaligned fetch. T62 (EJ_DBRK) checks address and value breaks on loads
 and stores, NoLB, BAI, BLM, a byte load's value, a break in a delay slot, ASID and the
 address mask; T63 (EJ_DBRK_BE) checks big-endian lanes with `EJTAG_DBRK = 1`.
+
+#### The TAP and dmseg
+
+With `EJTAG` the core has an EJTAG 2.6 TAP on its own clock, `ej_tck`. It has nothing in
+common with `i_clk`: every signal between the two passes a two-flop synchronizer, and each
+request is a four-phase handshake. The other ports are `ej_tms` and `ej_tdi` (sampled on
+the rising edge), `ej_trst_n` (an asynchronous reset), `ej_tdo` with its enable
+`ej_tdo_oe` (both change on the falling edge), and the ECR's `ej_prrst` and `ej_perrst`
+(in the TCK domain). Tie `ej_trst_n` low when no probe is fitted.
+
+| IR | Register | Length | Contents |
+| -- | -------- | ------ | -------- |
+| `0x01` | IDCODE | 32 | `EJTAG_IDCODE`, bit 0 = 1. Selected by Test-Logic-Reset |
+| `0x03` | IMPCODE | 32 | `0x4140_4000`: EJTAGver 2 (2.6), DINTsup, ASIDsize 2 (8 bits), NoDMA; bit 16 = `MIPS16` |
+| `0x08` | ADDRESS | 32 | The address of the waiting processor access |
+| `0x09` | DATA | 32 | Capture: a store's data. Update: the data for a fetch or load |
+| `0x0A` | CONTROL | 32 | The ECR (below) |
+| `0x0B` | ALL | 96 | ADDRESS, DATA, CONTROL in one scan (CONTROL nearest TDO) |
+| `0x0C` | EJTAGBOOT | 1 | Next reset: debug mode at the reset vector |
+| `0x0D` | NORMALBOOT | 1 | Next reset: a normal boot |
+| `0x0E` | FASTDATA | 33 | SPrAcc (nearest TDO), then DATA |
+| others | BYPASS | 1 | |
+
+Capture-IR loads `00001`. The ECR fields:
+
+| Bit | Field | |
+| --- | ----- | - |
+| 31 | Rocc | Set by every reset of the core. While it is 1, a write that does not write it 0 is ignored |
+| 30:29 | Psz | The waiting access: 0 byte, 1 halfword, 2 word, 3 triple (SWL/SWR with `WRITE_STROBES`) |
+| 22 | Doze | WAIT holds the core |
+| 20 | PerRst | To `ej_perrst` |
+| 19 | PRnW | The waiting access is a store |
+| 18 | PrAcc | An access is waiting. Writing 0 completes it |
+| 16 | PrRst | To `ej_prrst` |
+| 15 | ProbEn | The probe serves dmseg (DCR.PE) |
+| 14 | ProbTrap | Debug exceptions vector to `0xFF20_0200` in dmseg, not `0xBFC0_0480` |
+| 12 | EjtagBrk | Writing 1 requests a debug interrupt; it reads 1 until the core takes it |
+| 3 | DM | Debug.DM |
+
+**dmseg.** In debug mode with ProbEn set, a fetch from `0xFF20_0000`-`0xFF2F_FFFF`, or a
+load or store there with Debug.LSNM = 0, is a processor access: `mips32_1_ejtag` keeps it
+off the external bus, holds the master's HREADY low and shows it to the probe. The probe
+reads ADDRESS and CONTROL, supplies DATA for a read or reads DATA for a write, and writes
+PrAcc = 0. One access waits at a time, a data access before a fetch. All of dseg
+(`0xFF20_0000`-`0xFF3F_FFFF`) is unmapped and uncached in debug mode, with no TLB
+exception. A fetch from dmseg is a single word used once: it is not kept in the fetch line
+buffer, so fetching the same address again asks the probe again. `PA[1:0]` and the data
+lanes are those of the address the program used, in the core's byte order (the bus's
+lane address of [§6.8](#68-big-endian-option) is undone for the probe).
+
+**FASTDATA.** For an access to `0xFF20_0000`-`0xFF20_000F`, a FASTDATA scan does the work
+of DATA and CONTROL: SPrAcc shifts out 1 when the access was waiting at Capture-DR, the
+data shifts in or out, and a 0 shifted into SPrAcc completes it.
+
+**EjtagBrk, ProbTrap.** EjtagBrk is a debug interrupt (Debug.DINT), taken as `dint` is.
+With ProbTrap set the handler is fetched from the probe at `0xFF20_0200`.
+
+**EJTAGBOOT.** With EJTAGBOOT in the IR a reset of the core sets ProbEn, ProbTrap and
+EjtagBrk. Until the debug interrupt is taken, `mips32_1_ejtag` answers every fetch with a
+NOP and no bus access, so the core enters debug mode at the reset vector (DEPC =
+`0xBFC0_0000`) without fetching from boot memory. NORMALBOOT, Test-Logic-Reset or
+`ej_trst_n` clear it. `ej_trst_n` also resets the ECR (the specification leaves the ECR to
+the core's reset).
+
+Not built: Halt (reads 0), DMA (NoDMA = 1), PC sampling, and the ECR's ProbEn written 0
+while an access waits (the access then hangs until it is served, as with any probe).
+
+`make verilator_ejtag_check` runs the probe bench `hvl/mips32_1_ejtag_tb.sv` little- and
+big-endian: the bench drives the TAP bit by bit and serves the debug program word by word.
+It checks Capture-IR, IDCODE, IMPCODE, BYPASS, Rocc, PrRst and PerRst, entry by EjtagBrk at
+`0xFF20_0200`, ECR.DM, word, byte and halfword dmseg accesses (address, Psz, lanes), a
+FASTDATA write and read, DEPC and DCR.PE through drseg, a loop in dmseg whose second pass
+asks the probe again (it answers differently), DERET back to the loop, no dmseg transfer
+on either bus, and EJTAGBOOT (Rocc, ProbEn and ProbTrap after the reset, no fetch before
+debug mode, DEPC = the reset vector): 72 checks.
 
 ### 6.10 MIPS16e
 
@@ -1841,6 +1924,7 @@ against a predictor.
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
+| `hvl/mips32_1_ejtag_tb.sv` | **Complete** | The EJTAG probe side seen from a probe: the TAP, the ECR, EjtagBrk, dmseg accesses, FASTDATA, EJTAGBOOT; 72 checks (`verilator_ejtag_check`) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13) and an interrupt on a fetch that missed (T14); 83 checks (`verilator_tlb_check`) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
@@ -2168,6 +2252,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.64 | 2026-12-16 | _pending_ | **EJTAG probe side, part 11c: the TAP, dmseg and the PrAcc handshake (`FEAT-086`, step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md)).** New `mips32_1_ejtag_tap`, an EJTAG 2.6 TAP on its own clock `ej_tck`: IDCODE (new parameter `EJTAG_IDCODE`), IMPCODE, ADDRESS, DATA, CONTROL (the ECR), ALL, EJTAGBOOT, NORMALBOOT, FASTDATA and BYPASS; every signal between `ej_tck` and the core clock passes a two-flop synchronizer in a four-phase handshake. New core ports at the end of the list: `ej_tck`, `ej_tms`, `ej_tdi`, `ej_trst_n` in; `ej_tdo`, `ej_tdo_oe`, `ej_prrst`, `ej_perrst` out (open in every wrapper until 11d, which holds the TAP in reset). In debug mode with ProbEn, fetches from dmseg (`0xFF20_0000`-`0xFF2F_FFFF`), and loads and stores there with Debug.LSNM = 0, stay off both AHB masters and are served by the probe one at a time, with Psz and the program's byte lanes in either byte order; dseg is unmapped and uncached in debug mode. EjtagBrk is a debug interrupt; ProbTrap moves the debug vector to `0xFF20_0200` (new `coprocessor_0` input `i_probtrap`); DCR.PE is ProbEn. With EJTAGBOOT a reset enters debug mode at the reset vector, every fetch until then answered NOP with no bus access. `instruction_memory` gains `program_counter_once`: a word fetched once, not kept in the line buffer. New probe bench `mips32_1_ejtag_tb` (`make verilator_ejtag_check`): the bench drives the TAP bit by bit, little- and big-endian, 74 checks. 28 mutants of the new logic: 23 caught; the 5 left are equivalent or back-up guards (BYPASS length, the HSEL gates beside the HTRANS gates, two once-fetch guards). 38-job regression passes (exception bench 680, CP0, `mips32_1x1`/`x2`/`x4`, `instruction_memory` phase, PS1 traces, `perf_smoke`). ([§6.9](#the-tap-and-dmseg)) |
 | 7.63 | 2026-12-16 | `ab38fb6b` | **EJTAG probe side, part 11b: data breakpoints (step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-086`).** New parameter `EJTAG_DBRK` (0, 1 or 2; default 2): DBS and DBA/DBM/DBASID/DBC/DBV per breakpoint in drseg, DCR.DB. A match compares the access type (NoLB, NoSB), the address under DBM, the ASID, the bus lanes (BAI) and, on the lanes BLM leaves, the value. With BE a store, or a load that compares no value, takes the precise debug data break (Debug.DDBS or DDBL) before its bus access, below CpU and the fetch exceptions and above the data Watch, address errors and TLB exceptions; a load that compares a value reads first and takes DDBL as the read returns, with its register unwritten. `data_memory` gains `memory_load_done` and `memory_load_bus` (the bus word read). A load now writes its register only as it leaves EX: every build used to write the unready data on each wait cycle. Exception bench 680 (new EJ_DBRK, EJ_DBRK_BE, and a count of data reads; T59 and T60 expect DCR.DB = 1); 19 mutants all caught; 36-job regression passes. ([§6.9](#hardware-breakpoints-and-drseg)) |
 | 7.62 | 2026-12-16 | `c645c9f0` | **EJTAG probe side, part 11a: drseg, the Debug Control Register and instruction breakpoints (step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-086`).** New `hdl/mips32_1_ejtag.sv`, built with `EJTAG`. In debug mode with the new Debug.LSNM = 0, loads and stores to `0xFF30_0000`-`0xFF3F_FFFF` reach its registers instead of the bus, with no TLB exception. The DCR (Debug.NoDCR is now 0, so Debug resets to `0x02010000`): INTE and NMIE hold the interrupts and NMI outside debug mode, NMIP shows a held NMI, SRE is stored. New parameter `EJTAG_IBRK` (0, 2 or 4; default 4): IBS and IBA/IBM/IBASID/IBC per breakpoint, compared in EX outside debug mode with the ISA mode in PC bit 0. BE takes the new debug instruction break (Debug.DIB), precise, below the asynchronous exceptions and above a faulting fetch; TE only sets IBS.BS. CP0 takes Debug[5:0] as one cause vector, and its interrupt-pending assertion now allows for debug mode. `mips32_1_ejtag.sv` is added to every file list (filelist, ML505, QMTECH, A-E4GX75, IADTM_1000). Exception bench 648 (new EJ_IBRK, EJ_NMIE, EJ_M16; T45-T47 expect NoDCR = 0); 15 mutants of the new logic all caught; the default build is unchanged. ([§6.9](#69-ejtag-debug-mode)) |
 | 7.61 | 2026-12-16 | `fdc64271` | **The SoC wrappers pass the FEAT-051 options and inputs through (map §4); RDHWR's CPUNum cast for sv2v.** `mips32_1x1`, `mips32_1x2` and `mips32_1x4` now take `SHADOW_SETS`, `BIG_ENDIAN`, `EJTAG` and `MIPS16` (and, in `mips32_1x1`, `EIC_ENABLE`) and bring out `nmi`, `soft_reset` and `dint` (and, in `mips32_1x1`, `hw_irq`, `eic_ss`, `eic_local` and `eic_ack`); the board tops tie them to 0. In this core only RDHWR 0's `D'(CORE_ID[9:0])` changes, to `D'(10'(CORE_ID))`: the same value, but sv2v (the ML505 flow) cannot index an `int`. `mips32_1x4`'s new `make opts_check` passes at `OPTS` 0 and 1; regression 36 of 36 (CHANGELOG 4.69). |

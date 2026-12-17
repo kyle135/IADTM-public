@@ -50,6 +50,7 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 | `Defer` | Input | 1 | ID holds a branch or jump: hold a refill one cycle |
 | `program_counter` | Input | A | Physical fetch address (after the IMMU) |
 | `program_counter_cacheable` | Input | 1 | That address is cacheable (IMMU) |
+| `program_counter_once` | Input | 1 | Fetch that word alone from the bus and use it once (EJTAG dmseg and EJTAGBOOT, FEAT-086): one beat, not kept in the line buffer, dropped by `Flush` |
 
 ### AHB-Lite Interface
 

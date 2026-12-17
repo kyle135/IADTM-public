@@ -222,8 +222,10 @@ module mips32_1
                                           //    in the R3000A mode
     parameter int       EJTAG_IBRK = 4,    // With EJTAG: hardware instruction breakpoints, 0, 2
                                           //    or 4 (FEAT-086; drseg IBS/IBAn/IBMn/IBASIDn/IBCn)
-    parameter int       EJTAG_DBRK = 2     // With EJTAG: hardware data breakpoints, 0, 1 or 2
+    parameter int       EJTAG_DBRK = 2,    // With EJTAG: hardware data breakpoints, 0, 1 or 2
                                           //    (FEAT-086; drseg DBS/DBAn/DBMn/DBASIDn/DBCn/DBVn)
+    parameter logic [31:0] EJTAG_IDCODE = 32'h0000_1001 // With EJTAG: the TAP's IDCODE (Version,
+                                          //    PartNumber, ManufID; bit 0 reads 1)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -300,7 +302,19 @@ module mips32_1
     //---------------------------------//------------------------------------------------
     // Power                           // Descriptions
     //---------------------------------//------------------------------------------------
-    output logic         o_sleep         // WAIT holds the core until an enabled interrupt (FEAT-051)
+    output logic         o_sleep,        // WAIT holds the core until an enabled interrupt (FEAT-051)
+    //---------------------------------//------------------------------------------------
+    // EJTAG TAP (FEAT-086)            // Descriptions (with EJTAG; tie ej_trst_n low and the
+    //                                 //  other inputs low when unused)
+    //---------------------------------//------------------------------------------------
+    input  wire          ej_tck,         // EJ_TCK: test clock, independent of i_clk
+    input  wire          ej_tms,         // EJ_TMS: sampled on the rising edge of ej_tck
+    input  wire          ej_tdi,         // EJ_TDI: sampled on the rising edge of ej_tck
+    input  wire          ej_trst_n,      // EJ_TRST_N: asynchronous TAP reset; low when no probe
+    output wire          ej_tdo,         // EJ_TDO: changes on the falling edge of ej_tck
+    output wire          ej_tdo_oe,      // EJ_TDO is driven (Shift-IR, Shift-DR); else tristate
+    output wire          ej_prrst,       // ECR.PrRst (ej_tck domain): the probe asks for a reset
+    output wire          ej_perrst       // ECR.PerRst (ej_tck domain): peripheral reset
 );
 
     //-----------------------------------------------------------------------------------
@@ -489,6 +503,13 @@ module mips32_1
     wire         ej_db_brk;             // a data breakpoint with BE matches the load or store in EX
     logic        exc_ddb;               // debug data break taken: DDBL (load) or DDBS (store)
     wire         memory_load_done;      // data_memory: a load's read returned (holdoff cycle)
+    // EJTAG probe side (FEAT-086 11c): dmseg answered inside the core
+    wire         ej_probtrap, ej_brk, ej_fetch_once, ej_boot_once;
+    wire         ej_im_block, ej_im_own, ej_im_hready, ej_dm_block, ej_dm_own, ej_dm_hready;
+    wire [31:0]  ej_pa_rdata;
+    wire         m_i_HSEL, m_i_HREADY, m_d_HSEL, m_d_HREADY;
+    wire [1:0]   m_i_HTRANS, m_d_HTRANS;
+    wire [D-1:0] m_i_HRDATA, m_d_HRDATA;
     wire [31:0]  memory_load_bus;       // data_memory: the bus word it read
     localparam bit EJ = EJTAG && !R3000A; // EJTAG debug mode is built
     localparam bit M16 = MIPS16 && !R3000A; // MIPS16e is built (FEAT-051 step 10)
@@ -2516,7 +2537,8 @@ module mips32_1
     logic  exc_dss, exc_dint, exc_dbp, exc_ejtag;
     assign exc_dss   = EJ && cp0_debug_sst && !cp0_debug_dm && r_dss_pend && ex_valid
                        && !ex_in_delay_slot && !ex_m16_cont && !exc_srst;
-    assign exc_dint  = EJ && r_dint_pend && !cp0_debug_dm && ex_async_ok && !exc_srst && !exc_dss;
+    // EjtagBrk (FEAT-086 11c) is a debug interrupt too
+    assign exc_dint  = EJ && (r_dint_pend || ej_brk) && !cp0_debug_dm && ex_async_ok && !exc_srst && !exc_dss;
     wire   dbg_pre   = exc_dss || exc_dint;     // taken before the instruction in EX does anything
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n) begin
@@ -2639,7 +2661,10 @@ module mips32_1
             #(  //----------------------------------------//---------------------------------
                 .IBRK                ( EJTAG_IBRK          ), // Instruction breakpoints
                 .DBRK                ( EJTAG_DBRK          ), // Data breakpoints
-                .BIG_ENDIAN          ( BIG_ENDIAN          )) // DCR.ENM
+                .BIG_ENDIAN          ( BIG_ENDIAN          ), // DCR.ENM
+                .IDCODE              ( EJTAG_IDCODE        ), // TAP IDCODE
+                // IMPCODE: EJTAGver 2 (2.6), DINTsup, ASIDsize 2 (8 bits), MIPS16, NoDMA
+                .IMPCODE             ( 32'h4140_4000 | (32'(MIPS16) << 16) ))
             u_ejtag                                       //---------------------------------
             (   //----------------------------------------//---------------------------------
                 .i_clk               ( i_clk               ), // [I][1] Core clock
@@ -2651,7 +2676,6 @@ module mips32_1
                 .i_dr_wdata          ( memory_write_data   ), // [I][32] Store data
                 .o_dr_rdata          ( ej_dr_rdata         ), // [O][32] Load data
                 .i_nmi_pend          ( r_nmi_pend          ), // [I][1] DCR.NMIP
-                .i_probe_en          ( 1'b0                ), // [I][1] DCR.PE: no TAP yet
                 .o_dcr_inte          ( ej_dcr_inte         ), // [O][1] DCR.INTE
                 .o_dcr_nmie          ( ej_dcr_nmie         ), // [O][1] DCR.NMIE
                 .o_dcr_sre           (                     ), // [O][1] DCR.SRE (not brought out yet)
@@ -2668,14 +2692,66 @@ module mips32_1
                 .i_db_ld_done        ( memory_load_done    ), // [I][1] The load's read returned
                 .i_db_rdata          ( memory_load_bus     ), // [I][32] The bus word it read
                 .i_db_commit         ( ej_db_commit        ), // [I][1] It is taken or leaves EX
-                .o_db_brk            ( ej_db_brk           )  // [O][1] Take DDBL/DDBS
+                .o_db_brk            ( ej_db_brk           ), // [O][1] Take DDBL/DDBS
+                .i_tck               ( ej_tck              ), // [I][1] TAP
+                .i_tms               ( ej_tms              ), // [I][1]
+                .i_tdi               ( ej_tdi              ), // [I][1]
+                .i_trst_n            ( ej_trst_n           ), // [I][1]
+                .o_tdo               ( ej_tdo              ), // [O][1]
+                .o_tdo_oe            ( ej_tdo_oe           ), // [O][1]
+                .o_prrst             ( ej_prrst            ), // [O][1] ECR.PrRst
+                .o_perrst            ( ej_perrst           ), // [O][1] ECR.PerRst
+                .i_dm                ( cp0_debug_dm        ), // [I][1] Debug.DM
+                .i_lsnm              ( cp0_debug_lsnm      ), // [I][1] Debug.LSNM
+                .i_doze              ( wait_hold           ), // [I][1] ECR.Doze
+                .o_proben            (                     ), // [O][1] ProbEn (DCR.PE, inside)
+                .o_probtrap          ( ej_probtrap         ), // [O][1] Debug vector 0xFF20_0200
+                .o_brk               ( ej_brk              ), // [O][1] EjtagBrk
+                .i_brk_taken         ( exc_dint            ), // [I][1] The debug interrupt is taken
+                .o_fetch_once        ( ej_boot_once        ), // [O][1] EJTAGBOOT: fetches answered NOP
+                .i_im_hsel           ( m_i_HSEL            ), // [I][1] Fetch master address phase
+                .i_im_htrans         ( m_i_HTRANS          ), // [I][2]
+                .i_im_haddr          ( i_HADDR             ), // [I][32]
+                .i_im_hready         ( i_HREADY            ), // [I][1] External HREADY
+                .o_im_block          ( ej_im_block         ), // [O][1]
+                .o_im_own            ( ej_im_own           ), // [O][1]
+                .o_im_hready         ( ej_im_hready        ), // [O][1]
+                .i_dm_hsel           ( m_d_HSEL            ), // [I][1] Data master address phase
+                .i_dm_htrans         ( m_d_HTRANS          ), // [I][2]
+                .i_dm_haddr          ( d_HADDR             ), // [I][32]
+                .i_dm_hwrite         ( d_HWRITE            ), // [I][1]
+                .i_dm_hsize          ( d_HSIZE             ), // [I][3]
+                .i_dm_hwdata         ( d_HWDATA            ), // [I][32]
+                .i_dm_hwstrb         ( d_HWSTRB            ), // [I][4]
+                .i_dm_hready         ( d_HREADY            ), // [I][1] External HREADY
+                .o_dm_block          ( ej_dm_block         ), // [O][1]
+                .o_dm_own            ( ej_dm_own           ), // [O][1]
+                .o_dm_hready         ( ej_dm_hready        ), // [O][1]
+                .o_pa_rdata          ( ej_pa_rdata         )  // [O][32] HRDATA answered here
             );
+            assign ej_fetch_once = ej_boot_once
+                                   || (cp0_debug_dm && (if_program_counter[31:20] == 12'hFF2));
         end else begin : g_no_ejtag
             assign ej_dr_rdata = 32'd0;
             assign ej_dcr_inte = 1'b1;
             assign ej_dcr_nmie = 1'b1;
             assign ej_ib_brk   = 1'b0;
             assign ej_db_brk   = 1'b0;
+            assign ej_tdo      = 1'b0;
+            assign ej_tdo_oe   = 1'b0;
+            assign ej_prrst    = 1'b0;
+            assign ej_perrst   = 1'b0;
+            assign ej_probtrap = 1'b0;
+            assign ej_brk      = 1'b0;
+            assign ej_fetch_once = 1'b0;
+            assign ej_boot_once = 1'b0;
+            assign ej_im_block = 1'b0;
+            assign ej_im_own   = 1'b0;
+            assign ej_im_hready = 1'b0;
+            assign ej_dm_block = 1'b0;
+            assign ej_dm_own   = 1'b0;
+            assign ej_dm_hready = 1'b0;
+            assign ej_pa_rdata = 32'd0;
         end
     endgenerate
     assign exc_ov   = ex_o_val;
@@ -2768,7 +2844,8 @@ module mips32_1
     // and ERL clear, and the line unmasked by IM). A masked interrupt does not end it.
     assign wait_hold     = ex_wait && !cp0_interrupt_pending
                            && !(!R3000A && (r_nmi_pend || r_srst_pend))    // NMI and soft reset end WAIT too
-                           && !r_dint_pend;                                 // and DINT (EJTAG)
+                           && !r_dint_pend                                  // and DINT (EJTAG)
+                           && !(EJ && ej_brk && !cp0_debug_dm);             // and EjtagBrk
     assign o_sleep       = wait_hold;
     assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold | wait_hold;
 
@@ -2853,18 +2930,19 @@ module mips32_1
         .Defer               ( fetch_defer_c       ), // [I][1] Hold a refill while ID's branch resolves
         .program_counter     ( if_phys_pc          ), // [I][A] Physical instruction Address (after IMMU)
         .program_counter_cacheable ( if_phys_cacheable ), // [I][1] Fetch address is cacheable (HPROT[3])
+        .program_counter_once ( ej_fetch_once      ), // [I][1] EJTAG dmseg/EJTAGBOOT: fetch every time
         //--------------------------------------------//---------------------------------
         // AHB-Lite instruction Interface             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .HSEL                ( i_HSEL              ), // [O][1] AHB Select
+        .HSEL                ( m_i_HSEL            ), // [O][1] AHB Select (EJTAG may keep it off the bus)
         .HWRITE              ( i_HWRITE            ), // [O][1] AHB Write Enable
-        .HTRANS              ( i_HTRANS            ), // [O][2] AHB Transfer Type
+        .HTRANS              ( m_i_HTRANS          ), // [O][2] AHB Transfer Type
         .HSIZE               ( i_HSIZE             ), // [O][3] AHB Burst Size
         .HPROT               ( i_HPROT             ), // [O][4] AHB Protection
         .HADDR               ( i_HADDR             ), // [O][A] AHB Address
         .HWDATA              ( i_HWDATA            ), // [O][D] AHB Write Data
-        .HRDATA              ( i_HRDATA            ), // [I][D] AHB Read Data
-        .HREADY              ( i_HREADY            ), // [I][1] AHB Ready
+        .HRDATA              ( m_i_HRDATA          ), // [I][D] AHB Read Data (or the EJTAG probe's)
+        .HREADY              ( m_i_HREADY          ), // [I][1] AHB Ready (or the EJTAG probe's)
         //--------------------------------------------//---------------------------------
         // Outputs                                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -3145,16 +3223,28 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // AHB-Lite Memory Interface                  // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .HSEL                ( d_HSEL              ), // [O][1] Select
+        .HSEL                ( m_d_HSEL            ), // [O][1] Select (EJTAG may keep it off the bus)
         .HWRITE              ( d_HWRITE            ), // [O][1] Write Enable
-        .HTRANS              ( d_HTRANS            ), // [O][2] Transfer Type
+        .HTRANS              ( m_d_HTRANS          ), // [O][2] Transfer Type
         .HSIZE               ( d_HSIZE             ), // [O][3] Burst Size
         .HPROT               ( d_HPROT             ), // [O][4] Protection
         .HADDR               ( d_HADDR             ), // [O][A] Address
         .HWDATA              ( d_HWDATA            ), // [O][D] Write Data
         .HWSTRB              ( d_HWSTRB            ), // [O][D/8] Write Strobes
-        .HRDATA              ( d_HRDATA            ), // [I][D] Read Data
-        .HREADY              ( d_HREADY            ));// [I][1] Ready
+        .HRDATA              ( m_d_HRDATA          ), // [I][D] Read Data (or the EJTAG probe's)
+        .HREADY              ( m_d_HREADY          ));// [I][1] Ready (or the EJTAG probe's)
+
+    // EJTAG dmseg (FEAT-086 11c): a transfer mips32_1_ejtag answers stays off the external
+    // bus, and its data phase takes HREADY and HRDATA from there. Without EJTAG the
+    // ej_* terms are 0 and both masters connect straight through.
+    assign i_HSEL     = m_i_HSEL && !ej_im_block;
+    assign i_HTRANS   = ej_im_block ? 2'b00 : m_i_HTRANS;
+    assign m_i_HREADY = ej_im_own ? ej_im_hready : i_HREADY;
+    assign m_i_HRDATA = ej_im_own ? ej_pa_rdata : i_HRDATA;
+    assign d_HSEL     = m_d_HSEL && !ej_dm_block;
+    assign d_HTRANS   = ej_dm_block ? 2'b00 : m_d_HTRANS;
+    assign m_d_HREADY = ej_dm_own ? ej_dm_hready : d_HREADY;
+    assign m_d_HRDATA = ej_dm_own ? ej_pa_rdata : d_HRDATA;
 
     // R3000A mode: the R3000 coprocessor 0 in place of the MIPS32 one. With TLB_ENABLE a
     // Mod, TLBL or TLBS taken loads Context and EntryHi (r3k_exc_tlb), and a UTLB miss (no
@@ -3327,6 +3417,7 @@ module mips32_1
             .o_debug_dm          ( cp0_debug_dm        ), // [O][1]  Debug.DM
             .o_debug_sst         ( cp0_debug_sst       ), // [O][1]  Debug.SSt
             .o_debug_lsnm        ( cp0_debug_lsnm      ), // [O][1]  Debug.LSNM (FEAT-086)
+            .i_probtrap          ( ej_probtrap         ), // [I][1]  ProbTrap: debug vector 0xFF20_0200
             .exception_vector    ( exception_vector    ), // [O][D]  Target PC for exception/ERET
             .exception_taken     ( exception_taken     ), // [O][1]  PC redirect pulse
             //--------------------------------------------//---------------------------------
@@ -3510,6 +3601,26 @@ module mips32_1
             assign tlb_probe_hit         = 1'b0;
             assign tlb_probe_index       = 5'd0;
         end else begin : g_mmu
+        // EJTAG dseg (0xFF20_0000-0xFF3F_FFFF, FEAT-086): unmapped and uncached in debug
+        // mode, for fetches and (with Debug.LSNM = 0) loads and stores; kseg3 otherwise
+        wire [A-1:0] x_i_paddr, x_d_paddr;
+        wire         x_i_valid, x_i_aerr, x_i_cach, x_i_miss, x_i_inv;
+        wire         x_d_valid, x_d_aerr, x_d_cach, x_d_miss, x_d_inv, x_d_mod;
+        wire ej_i_dseg = EJ && cp0_debug_dm && (if_program_counter[31:21] == 11'h7F9);
+        wire ej_d_dseg = EJ && cp0_debug_dm && !cp0_debug_lsnm && (memory_address[31:21] == 11'h7F9);
+        assign if_phys_pc            = ej_i_dseg ? if_program_counter : x_i_paddr;
+        assign i_paddr_valid         = ej_i_dseg || x_i_valid;
+        assign i_addr_error          = !ej_i_dseg && x_i_aerr;
+        assign if_phys_cacheable     = !ej_i_dseg && x_i_cach;
+        assign i_tlb_miss            = !ej_i_dseg && x_i_miss;
+        assign i_tlb_invalid         = !ej_i_dseg && x_i_inv;
+        assign memory_phys_address   = ej_d_dseg ? memory_address : x_d_paddr;
+        assign d_paddr_valid         = ej_d_dseg || x_d_valid;
+        assign d_addr_error          = !ej_d_dseg && x_d_aerr;
+        assign memory_phys_cacheable = !ej_d_dseg && x_d_cach;
+        assign d_tlb_miss            = !ej_d_dseg && x_d_miss;
+        assign d_tlb_invalid         = !ej_d_dseg && x_d_inv;
+        assign d_tlb_modified        = !ej_d_dseg && x_d_mod;
         assign i_tlb_multi     = 1'b0;
         assign d_tlb_multi     = 1'b0;
         assign r3k_probe_index = 6'd0;
@@ -3546,12 +3657,12 @@ module mips32_1
             //--------------------------------------------//---------------------------------
             // Translation Result                         // Direction, Size & Description(s)
             //--------------------------------------------//---------------------------------
-            .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
-            .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
-            .addr_error          ( i_addr_error        ), // [O][1] User-mode fetch from a kernel address
-            .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0 (K0 != 2), or mapped with C != 2
-            .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
-            .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
+            .paddr               ( x_i_paddr           ), // [O][A] Physical PC → u_instruction_memory
+            .paddr_valid         ( x_i_valid           ), // [O][1] Translation succeeded
+            .addr_error          ( x_i_aerr            ), // [O][1] User-mode fetch from a kernel address
+            .paddr_cacheable     ( x_i_cach            ), // [O][1] kseg0 (K0 != 2), or mapped with C != 2
+            .tlb_miss            ( x_i_miss            ), // [O][1] No TLB entry found
+            .tlb_invalid         ( x_i_inv             ), // [O][1] TLB entry V=0
             .tlb_modified        (                     ), // [O][1] Unused — IMMU never stores
             .tlb_re              ( tlb_re              ), // [I][1] TLBR read request
             .tlb_probe           ( tlb_probe           ), // [I][1] TLBP probe request
@@ -3601,13 +3712,13 @@ module mips32_1
             //------------------------------------------//-----------------------------------
             // Translation Result                       // Direction, Size & Description(s)
             //------------------------------------------//-----------------------------------
-            .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
-            .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded: gates the access
-            .addr_error         ( d_addr_error       ), // [O][1] User-mode access to a kernel address
-            .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0 (K0 != 2), or mapped with C != 2
-            .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
-            .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
-            .tlb_modified       ( d_tlb_modified     ), // [O][1] Store to D=0 page (future: exception)
+            .paddr              ( x_d_paddr          ), // [O][A] Physical address → u_data_memory
+            .paddr_valid        ( x_d_valid          ), // [O][1] Translation succeeded: gates the access
+            .addr_error         ( x_d_aerr           ), // [O][1] User-mode access to a kernel address
+            .paddr_cacheable    ( x_d_cach           ), // [O][1] kseg0 (K0 != 2), or mapped with C != 2
+            .tlb_miss           ( x_d_miss           ), // [O][1] No TLB entry
+            .tlb_invalid        ( x_d_inv            ), // [O][1] TLB entry V=0
+            .tlb_modified       ( x_d_mod            ), // [O][1] Store to D=0 page
             .tlb_re             ( tlb_re             ), // [I][1] TLBR read request
             .tlb_probe          ( tlb_probe          ), // [I][1] TLBP probe request
             .tlb_read_entry_hi  (                   ), // [O][32] Unused (same TLB contents as IMMU)

@@ -173,6 +173,7 @@ module coprocessor_0
     output logic         o_debug_dm,             // [O][1] Debug.DM: the core is in debug mode
     output logic         o_debug_sst,            // [O][1] Debug.SSt: single-step is on
     output logic         o_debug_lsnm,           // [O][1] Debug.LSNM: dseg loads/stores go to main memory (with DCR)
+    input  wire          i_probtrap,             // [I][1] ECR.ProbTrap: debug exceptions vector to 0xFF20_0200 (FEAT-086)
     output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
     output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
     input  wire [31:0]   tlb_read_entry_hi,      // [I][32] MMU readback for TLBR → EntryHi
@@ -433,8 +434,8 @@ module coprocessor_0
 
     //-----------------------------------------------------------------------------------
     // EJTAG debug mode (FEAT-051 step 9; EJTAG specification 2.6, the processor side).
-    // There is no probe: no dseg, no DCR (Debug.NoDCR = 1) and no hardware breakpoints, so
-    // ProbEn is 0 and every debug exception vectors to 0xBFC0_0480.
+    // Debug exceptions vector to 0xBFC0_0480, or with the probe's ProbTrap (i_probtrap,
+    // FEAT-086) to 0xFF20_0200 in dmseg.
     //   Debug {23,0}: DBD[31], DM[30], NoDCR[29] = !DCR, LSNM[28] (R/W with DCR), CountDM[25]
     //                 (R/W, reset 1), Ver[17:15] = 2 (EJTAG 2.6), DExcCode[14:10], NoSSt[9] = 0,
     //                 SSt[8] (R/W), DINT[5], DIB[4], DDBS[3], DDBL[2], DBp[1], DSS[0].
@@ -951,7 +952,7 @@ module coprocessor_0
         if (exception_req && w_exc_reset_kind)
             exception_vector = CP0_RESET_VECTOR;
         else if (w_exc_ejtag_any)
-            exception_vector = DEBUG_VECTOR;
+            exception_vector = i_probtrap ? 32'hFF20_0200 : DEBUG_VECTOR;
         else if (exception_req)
             exception_vector = w_exc_base + {{(D-16){1'b0}}, w_exc_offset};
         else if (w_deret)

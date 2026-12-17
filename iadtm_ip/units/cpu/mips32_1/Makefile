@@ -50,6 +50,8 @@ COP2_TB_NAME := mips32_1_cop2_tb
 COP2_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(COP2_TB_NAME).sv
 R2_TB_NAME := mips32_1_r2_tb
 R2_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(R2_TB_NAME).sv
+EJTAG_TB_NAME := mips32_1_ejtag_tb
+EJTAG_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(EJTAG_TB_NAME).sv
 TLB_TB_NAME := mips32_1_tlb_tb
 TLB_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(TLB_TB_NAME).sv
 
@@ -109,6 +111,12 @@ verilator_exception_check:
 verilator_cop2_check:
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(COP2_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(COP2_TB_NAME) -o V$(COP2_TB_NAME) $(VERILOG_HDL_FILES) $(COP2_TB_FILE)
 	./obj_dir_$(COP2_TB_NAME)/V$(COP2_TB_NAME)
+
+# Directed EJTAG probe checks (FEAT-086 11c): the bench drives the TAP as a probe:
+# IDCODE, IMPCODE, BYPASS, the ECR, EjtagBrk, dmseg accesses (PrAcc), FASTDATA and EJTAGBOOT.
+verilator_ejtag_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(EJTAG_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(EJTAG_TB_NAME) -o V$(EJTAG_TB_NAME) $(VERILOG_HDL_FILES) $(EJTAG_TB_FILE)
+	./obj_dir_$(EJTAG_TB_NAME)/V$(EJTAG_TB_NAME)
 
 # Directed Release 2 checks (FEAT-051 step 2): Config.AR, DI/EI, WAIT and its wake-up,
 # EHB, and JR.HB dropping the fetch line buffer.
@@ -204,4 +212,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_assert_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_assert_smoke verilator_core_lint synthesize_design

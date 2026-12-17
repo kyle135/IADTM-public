@@ -45,6 +45,8 @@ module instruction_memory
     input  wire         Defer,              // ID holds a branch/jump: hold a line refill one cycle
     input  wire [A-1:0] program_counter,     // instruction Address (from Program counter)
     input  wire         program_counter_cacheable, // Fetch address is cacheable (from IMMU)
+    input  wire         program_counter_once,  // Fetch this word from the bus every time (EJTAG dmseg):
+                                               // one beat, used once, dropped on a flush
     //--------------------------------------//----------------------------------------
     // AHB-Lite instruction Interface       // Direction, Size & Description(s)
     //--------------------------------------//----------------------------------------
@@ -117,6 +119,10 @@ module instruction_memory
     // UNCACHED_WORD: the buffer holds the one word an uncacheable miss read (word_arrived_r
     // names it); the other words of its line miss.
     logic         line_single_r;
+    // ONCE (FEAT-086): the word came from the EJTAG probe (dmseg) or stands in for one
+    // (EJTAGBOOT): it is delivered once and then dropped, and a flush drops it too, so a
+    // later fetch of that address reaches the probe again.
+    logic         line_once_r;
 
     // Refill tracking for sequential beat issue/capture.
     logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
@@ -135,8 +141,12 @@ module instruction_memory
     wire [1:0]   pc_widx_c = program_counter[3:2];
 
     wire line_hit_c = line_valid_r && (pc_line_c == line_base_r)
-                      && (!line_single_r || word_arrived_r[pc_widx_c]);
-    wire single_c   = UNCACHED_WORD && !program_counter_cacheable;
+                      && (!line_single_r || word_arrived_r[pc_widx_c])
+                      && (!line_once_r || program_counter_once);
+    wire single_c   = (UNCACHED_WORD && !program_counter_cacheable) || program_counter_once;
+    // A flush drops a once word as CACHE/SYNCI drops the line buffer (an in-flight refill
+    // of one completes invalid)
+    wire inval_c    = Invalidate || (line_once_r && Flush);
 
     // Defer: ID holds a branch or jump and its delay slot is already in the output register,
     // so the PC is on the word after the delay slot, needed only if the branch is not
@@ -223,6 +233,7 @@ module instruction_memory
             word_arrived_r  <= 4'b0000;
             line_cacheable_r <= 1'b0;
             line_single_r   <= 1'b0;
+            line_once_r     <= 1'b0;
             line_base_r     <= {A{1'b0}};
             beat_idx_r      <= 2'b00;
             line_data_r[0]  <= {D{1'b0}};
@@ -236,6 +247,7 @@ module instruction_memory
                 line_base_r    <= pc_line_c;
                 line_cacheable_r <= program_counter_cacheable;
                 line_single_r  <= single_c;
+                line_once_r    <= program_counter_once;
                 beat_idx_r     <= single_c ? pc_widx_c : 2'b00;
                 line_valid_r   <= 1'b0;
                 line_poison_r  <= 1'b0;
@@ -248,7 +260,7 @@ module instruction_memory
                 line_data_r[1] <= i_line_data[1*D +: D];
                 line_data_r[2] <= i_line_data[2*D +: D];
                 line_data_r[3] <= i_line_data[3*D +: D];
-                line_valid_r   <= !line_poison_r && !Invalidate;
+                line_valid_r   <= !line_poison_r && !inval_c;
             end
 
             // Refill data capture per completed beat.
@@ -258,7 +270,7 @@ module instruction_memory
                 if (beat_idx_r == 2'd3 || line_single_r) begin
                     // Refill complete; the next cycle's line hit delivers the word.
                     // A poisoned refill stays invalid, so the next fetch refills again.
-                    line_valid_r <= !line_poison_r && !Invalidate;
+                    line_valid_r <= !line_poison_r && !inval_c;
                 end
                 else begin
                     beat_idx_r <= beat_idx_r + 2'd1;
@@ -266,10 +278,13 @@ module instruction_memory
             end
 
             // CACHE/SYNCI: the buffered line may hold the words just rewritten.
-            if (Invalidate) begin
+            if (inval_c) begin
                 line_valid_r  <= 1'b0;
                 if (state_r != S_IDLE) line_poison_r <= 1'b1;
             end
+            // A once word is used once
+            if (line_once_r && fetch_request_c && line_hit_c && (state_r == S_IDLE))
+                line_valid_r <= 1'b0;
         end
     end : p_capture
 

@@ -82,7 +82,7 @@ module coprocessor_0_tb
         .exc_nmi        ( 1'b0                 ),   // [I][1]
         .exc_soft_reset ( 1'b0                 ),   // [I][1]
         .eret_req       ( 1'b0                 ),   // [I][1]
-        .exc_ejtag(1'b0), .exc_ejtag_cause(6'd0), .deret_req(1'b0), .o_debug_dm(), .o_debug_sst(), .o_debug_lsnm(),
+        .exc_ejtag(1'b0), .exc_ejtag_cause(6'd0), .deret_req(1'b0), .o_debug_dm(), .o_debug_sst(), .o_debug_lsnm(), .i_probtrap(1'b0),
         .exception_vector(                     ),   // [O][D]
         .exception_taken(                      ),   // [O][1]
         .tlb_read_entry_hi(32'd0               ),   // [I][32]

@@ -30,7 +30,7 @@ module instruction_memory_phase_tb;
         .Invalidate(1'b0),
         .Redirect(1'b0),
         .Defer(1'b0),
-        .program_counter_cacheable(1'b0),
+        .program_counter_cacheable(1'b0), .program_counter_once(1'b0),
         .program_counter(pc),
         .HSEL(hsel),
         .HWRITE(hwrite),
