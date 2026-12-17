@@ -81,7 +81,8 @@ Autoboot: Waiting to load dksc(0,1,8)dkboot (CTRL-C to abort, RETURN to expedite
 ```
 
 `bootmode=d` runs every power-on test (the listing below) and `m` goes to `>>` after the
-first three.
+first three. `--idprom FILE` and `--sysid FILE` (32 bytes each) give the two ID PROMs
+contents ([ID PROMs](doc/prom_analysis.md#id-proms)); without them they read as zeros.
 
 The prompt comes after 304.6 million instructions, about 15 minutes: the model runs about 85,000
 instructions a second, but runs the passes of the PROM's delay loop at once (the SCSI test alone
@@ -185,7 +186,8 @@ hardware that is only roughly right fails again at a later gate.
 - [x] The NVRAM layout, checksum and `bootmode` values ([NVRAM](doc/prom_analysis.md#nvram)).
 - [x] The console selection rule: `console` `g`, `d`, `a` or `r` and the graphics
       fallback ([NVRAM](doc/prom_analysis.md#nvram)).
-- [ ] The SYSTEM ID PROM's serial protocol (the model returns zeros).
+- [x] The ID PROM and the serial SYSTEM ID PROM: how the PROM reads them
+      ([ID PROMs](doc/prom_analysis.md#id-proms)); their contents are not dumped.
 
 ### Gate 2 - Reference model
 
@@ -208,3 +210,4 @@ Gates 3-14 start once Gate 2 is done.
 | 0.3 | 2026-12-16 | `e0e0275b` | The WD33C93 SCSI controller and disk and CD-ROM targets (`tools/scsi.py`) behind the IP4 DMA: the SCSI tests find a disk, and `boot -f dksc(0,1,8)` loads a program from an SGI volume header (`tools/mkvh.py`, `tools/dkboot.S`). The shared R3000 core now applies cache isolation to kseg1 too. |
 | 0.4 | 2026-12-16 | `bb554ef5` | NVRAM decoded: field layout, valid flag, checksum and `bootmode` values ([NVRAM](doc/prom_analysis.md#nvram)); new `tools/mknvram.py` builds and decodes images, and with `bootmode=c` the PROM boots the disk by itself. |
 | 0.5 | 2026-12-17 | `67e1bef5` | The console selection rule traced: what each `console` letter enables and the fallback to serial port 0 when the graphics do not come up ([NVRAM](doc/prom_analysis.md#nvram)); `ip4sim.py` reports the text sent on the other serial channels. |
+| 0.6 | 2026-12-17 | `pending` | The ID PROM and SYSTEM ID PROM traced: the SYSTEM ID PROM is 256 bits read one per access at `0x1F80_0001` after a write restarts it; the PROM ORs them into an uncleared buffer. `ip4sim.py` models it and takes `--idprom` and `--sysid` images ([ID PROMs](doc/prom_analysis.md#id-proms)). |

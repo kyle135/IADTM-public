@@ -32,7 +32,7 @@ that carries an 8-bit register. All of them are in MAME's map.
 | --- | --- | --- | --- |
 | `0x0000_0000` | RAM | Main memory, 8 MB | Sizing reads past the end read 0 without a bus error. |
 | `0x1F60_0000`, `0x1F60_0010` | W, lane 0 | SAA1099 data and control | The sound test writes tones; nothing reads back. |
-| `0x1F80_0001` | R/W, lane 1 | SYSTEM ID PROM / FPU present | Bit 1 gates the reset above (MAME: 2 = no FPU). The ID test writes it and reads bit 0, a serial PROM; the model returns 0. |
+| `0x1F80_0001` | R/W, lane 1 | SYSTEM ID PROM / FPU present | Bit 1 gates the reset above (MAME: 2 = no FPU). Bit 0 is the SYSTEM ID PROM, one bit per read; a write restarts it ([ID PROMs](#id-proms)). |
 | `0x1F84_0003`, `0x1F84_000B` | R/W, lane 3 | VME interrupt status and mask | |
 | `0x1F88_0002` | R/W, 16-bit | CPU config | Bits 0-5 LEDs, 6-7 serial enables, 8 mailbox interrupt enable, 9 SIN (VME SYSRESET), 10 parity check, 11 VME slave enable, 12 VME arbiter, 13 write bad parity, 14 watchdog. The PROM writes `0x1CFF` or `0x0CFF` after reset. |
 | `0x1F90_0002`, `0x1F92_0000-3F` | R/W, 16-bit | SCSI DMA address registers | MAME: each byte the WD33C93 asks for goes to `dma_hi[page] << 12 \| dma_lo[11:0]`; `dma_lo` bit 15 set is SCSI to memory. `dma_lo` counts up within its 4 KB page and the page index steps on a wrap; writing `dma_lo` restarts at page 0. |
@@ -45,7 +45,7 @@ that carries an 8-bit register. All of them are in MAME's map.
 | `0x1FA8_0000`, `0x1FA8_0004` | R | SCSI reset release, assert | A read of `0x1FA8_0004` resets the WD33C93 (master reset), which then raises a reset interrupt. |
 | `0x1FAA_0000-3` | R/W | Clear parity error (per byte) | |
 | `0x1FAA_0005` | R, lane 1 | Parity error register, active low in bits 7-4 | Bits 0-3: LAN, DMA, CPU, VME. |
-| `0x1FAE_0000-1F` | R | ID PROM | Not dumped (MAME `NO_DUMP`); the model returns zeros. |
+| `0x1FAE_0000-1F` | R | ID PROM | 32 bytes, one per byte address ([ID PROMs](#id-proms)). Not dumped (MAME `NO_DUMP`); the model returns zeros unless given `--idprom`. |
 | `0x1FB0_0001`, `0x1FB0_0101` | R/W, lane 1 | WD33C93 address (write) or auxiliary status (read), and register data | The PROM keeps both addresses in a table at `0xBFC2_7160`, with the DMA registers `0xBF92_0002` and `0xBF90_0002`. Its interrupt is local I/O bit 4. See [SCSI](#scsi). |
 | `0x1FB4_0000-C` | R/W, lane 0 | 8254 timer | Counter 2 divides 3.6864 MHz and clocks counters 0 and 1; counter 0 drives CPU interrupt 2, counter 1 interrupt 4. |
 | `0x1FB8_0000-FF` | R/W, lane 0 | DUARTs 0-2, interleaved | Register r of DUART d at `0x1FB8_0000 + ((r << 2) \| d) << 2`. DUART 0 is keyboard and mouse, 1 is serial ports 0-1 (port 0 is the console), 2 is ports 2-3. |
@@ -271,6 +271,41 @@ add `tty(0) is already enabled`; `a` and `r` also print the banner and `>>` on s
 `d` opens no graphics, prints neither message, and reaches `>>` in 10.3 million
 instructions instead of 13.2.
 
+## ID PROMs
+
+The `Starting ID and SYSID PROM tests:` step (`0xBFC0_6730`, LED code `0x30`) reads two small
+PROMs, prints each as text and in hex, and always passes: it checks nothing. Neither PROM
+is dumped, so their contents are unknown. MAME maps the first as `NO_DUMP` and returns 0
+for the second.
+
+**ID PROM**, `0x1FAE_0000`-`1F`: 32 bytes, read with `lbu` from 32 consecutive byte
+addresses into a buffer, then printed.
+
+**SYSTEM ID PROM**, bit 0 of `0x1F80_0001`: a serial PROM of 256 bits.
+
+```
+sb   zero, 0x1F80_0001        any write: back to bit 0
+256 x lbu  0x1F80_0001        bit 0 of each read = the next bit
+        bit n  ->  byte n/8, bit n%8  (least significant bit of byte 0 first)
+```
+
+The PROM never clears the buffer it builds this in (32 bytes of stack at `sp+36`): it ORs
+each 1 bit into whatever is there. So the printout is the PROM's contents ORed with bytes
+left on the stack by earlier tests. In the model, with the SYSTEM ID PROM all zeros, those
+bytes show through: `20 20 30 30 30 31 00 28`, printed as text `  0001`, which is part of
+the SCSI disk's inquiry string from the test before. Reads before the write also take bits:
+the reset path and the FPU check read the same byte for bit 1, which is why the test
+restarts the PROM first.
+
+The model (`--sysid FILE`, `--idprom FILE`, 32 bytes each) does what the test expects: a
+write restarts the bit counter and each read of byte lane 1 returns the next bit in bit 0,
+with the no-FPU flag in bit 1. Checked from a snapshot taken before the SCSI tests, once
+with no images and once with test images: the ID PROM prints exactly as given, and every
+SYSTEM ID byte printed is the image's byte ORed with the stale byte from the first run
+(`S`, `0x53`, over `0x20` prints `s`). That confirms the bit order and the uncleared buffer.
+Whether a read or a write at the hardware level clocks the PROM, and what happens after
+bit 255, the test cannot show; the model wraps to bit 0.
+
 ## Monitor
 
 With zeroed NVRAM the PROM prints `nv ram checksum incorrect` and `nv ram not valid`,
@@ -286,7 +321,7 @@ There is no `hinv` in 4D1-3.0.
 
 ## Still to Do
 
-- The SYSTEM ID PROM's serial protocol at `0x1F80_0001`.
+- What the two ID PROMs hold, and what IRIX reads from them: no dump is known.
 - SCSI: a real `sash` and `fx` from an IRIX 3.x disk or CD-ROM (`--cdrom`, ID 4). The
   WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs
   (Transfer Info answers Invalid Command), and DMA across a 4 KB page is modelled but

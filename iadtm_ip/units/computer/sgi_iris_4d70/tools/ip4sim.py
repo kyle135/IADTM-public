@@ -166,8 +166,10 @@ class IP4(ip7sim.Machine):
         self.dma_hi = [0] * 32
         self.dma_page = 0
         self.nvram = bytearray(nvram) if nvram else bytearray(0x800)
-        self.idprom = bytes(0x20)
-        self.sysid = 0                                          # MAME: 0 (2 = no FPU)
+        self.idprom = bytes(0x20)                               # ID PROM, 32 bytes at 0x1FAE_0000
+        self.sysid = 0                                          # bit 1 set = no FPU (MAME)
+        self.sysid_prom = bytes(0x20)                           # SYSTEM ID PROM, 256 bits read serially
+        self.sysid_pos = 0
         self.switches = 0
         self.timer_next = [None, None]
         self.other_tx = []
@@ -291,7 +293,7 @@ class IP4(ip7sim.Machine):
         if w == 0x1F880000:                                     # cpucfg, low half
             return self._half(pa, size, self.cpucfg)
         if w == 0x1F800000:                                     # system id / FPU present, byte 1
-            return self._lane8(pa, size, 1, self.sysid)
+            return self._lane8(pa, size, 1, self.sysid_read() if self._hits(pa, size, 1) else self.sysid)
         if w == 0x1F840000:
             return self._lane8(pa, size, 3, self.vme_isr)
         if w == 0x1F840008:
@@ -429,6 +431,10 @@ class IP4(ip7sim.Machine):
                 self.reset_pending = True
             self.leds = new & 0x3F
             return True
+        if w == 0x1F800000:                                     # any write restarts the SYSTEM ID PROM
+            if self._byte(pa, size, v, 1) is not None:
+                self.sysid_pos = 0
+            return True
         if w == 0x1F840000:
             x = self._byte(pa, size, v, 3)
             if x is not None: self.vme_isr = x
@@ -463,6 +469,14 @@ class IP4(ip7sim.Machine):
         if 0x1F600000 <= pa < 0x1F600020:                       # SAA1099 sound
             return True
         return False
+
+    # ---- SYSTEM ID PROM: 256 bits, one per read of 0x1F80_0001 in bit 0, least significant
+    # bit of byte 0 first; a write there starts again at bit 0 (the PROM's ID test,
+    # 0xBFC0_6834). Bit 1 of the same byte is the no-FPU flag.
+    def sysid_read(self):
+        i = self.sysid_pos
+        self.sysid_pos = (i + 1) & 0xFF
+        return (self.sysid & ~1) | ((self.sysid_prom[i >> 3] >> (i & 7)) & 1)
 
     @staticmethod
     def _hits(pa, size, lane):
@@ -889,6 +903,8 @@ def main():
     ap.add_argument('--input-at', type=int, default=0,
                     help='hold the input until this many instructions have run')
     ap.add_argument('--nvram', help='2 KB NVRAM image to load')
+    ap.add_argument('--idprom', help='32-byte ID PROM image (0x1FAE_0000)')
+    ap.add_argument('--sysid', help='32-byte SYSTEM ID PROM image (read a bit at a time at 0x1F80_0001)')
     ap.add_argument('--switches', type=lambda x: int(x, 0), default=0)
     ap.add_argument('--stop-pc', type=lambda x: int(x, 0), action='append', default=[])
     ap.add_argument('--stop-on', help='stop when the console prints this text')
@@ -916,6 +932,17 @@ def main():
         m = IP4(open(a.prom, 'rb').read(), a.ram, log, b'' if a.input_at else text, nv)
         m.in_delay = False
     m.unmapped = a.unmapped
+    if not hasattr(m, 'sysid_prom'):                            # a state saved before the SYSTEM ID PROM model
+        m.sysid_prom, m.sysid_pos = bytes(0x20), 0
+    def image32(path):
+        b = open(path, 'rb').read()
+        if len(b) != 0x20:
+            sys.exit('%s: %d bytes, not 32' % (path, len(b)))
+        return b
+    if a.idprom:
+        m.idprom = image32(a.idprom)
+    if a.sysid:
+        m.sysid_prom = image32(a.sysid)
     if not hasattr(m, 'scsi'):                                  # a state saved before the SCSI model
         m.scsi = scsi.Wd33c93()
         m.scsi.dma, m.scsi.irq, m.dma_page = m.scsi_dma, m.scsi_irq, 0
