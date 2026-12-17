@@ -13,7 +13,7 @@ mips-elf-objdump -D -b binary -m mips:3000 -EB --adjust-vma=0xBFC00000 ip4prom.0
 `0xBFC0_0000` jumps to `0xBFC0_0208`. The PROM sets Status to BEV only, clears Cause, reads
 the error address (`0x1FA4_0000`, which clears it) and the switches (`0x1F9A_0002`). If the
 SYSTEM ID byte (`0x1F80_0001`) has bit 1 clear and switch bit 0 is clear, it looks at bit 7
-of NVRAM byte `0xB8`:
+of `0x1FBC_00B8`, NVRAM byte 46 (`bootmode`, see [NVRAM](#nvram)):
 
 - clear: it sets the bit, writes CPU config `| 0x235` (bit 9, SIN, asserts VME SYSRESET)
   and spins at `0xBFC0_02B4` until the reset arrives;
@@ -49,7 +49,7 @@ that carries an 8-bit register. All of them are in MAME's map.
 | `0x1FB0_0001`, `0x1FB0_0101` | R/W, lane 1 | WD33C93 address (write) or auxiliary status (read), and register data | The PROM keeps both addresses in a table at `0xBFC2_7160`, with the DMA registers `0xBF92_0002` and `0xBF90_0002`. Its interrupt is local I/O bit 4. See [SCSI](#scsi). |
 | `0x1FB4_0000-C` | R/W, lane 0 | 8254 timer | Counter 2 divides 3.6864 MHz and clocks counters 0 and 1; counter 0 drives CPU interrupt 2, counter 1 interrupt 4. |
 | `0x1FB8_0000-FF` | R/W, lane 0 | DUARTs 0-2, interleaved | Register r of DUART d at `0x1FB8_0000 + ((r << 2) \| d) << 2`. DUART 0 is keyboard and mouse, 1 is serial ports 0-1 (port 0 is the console), 2 is ports 2-3. |
-| `0x1FBC_0000-1FFF` | R/W, lane 0 | NVRAM, 2 KB, one byte per word | Byte `0x7FF` is shared with the DS1215 clock. |
+| `0x1FBC_0000-1FFF` | R/W, lane 0 | NVRAM, 2 KB, one byte per word | Byte `0x7FF` is shared with the DS1215 clock. Layout in [NVRAM](#nvram). |
 | `0x1FC0_0000-3_FFFF` | R | CPU PROM | |
 
 VME windows (MAME): `0x1000_0000-1BFF_FFFF` and `0x2000_0000-2FFF_FFFF` A32 (AM 09),
@@ -179,6 +179,67 @@ dkboot: 12 KB pattern read back from 25 blocks: good
 exit(0) called
 ```
 
+## NVRAM
+
+The NVRAM is 2 KB, one byte in lane 0 of each word at `0x1FBC_0000`, so byte n is at
+`0x1FBC_0000 + 4n`. The PROM's own offsets (in its variable table and its calls) are these
+address offsets; the table below gives byte numbers.
+
+| Byte | Size | What | Default |
+| --- | --- | --- | --- |
+| 0 | 16 | `netaddr` | `192.0.2.1` |
+| 16 | 5 | `dbaud` | `9600` |
+| 21 | 5 | `rbaud` | `1200` |
+| 26 | 20 | `bootfile` | `dkip(0,0,8)sash` |
+| 46 | 1 | `bootmode`; bit 7 is the reset flag (see [Reset](#reset)) | `m` |
+| 47 | 1 | `console` | `g` |
+| 48 | 1 | Flags: bit 1 set means the contents are valid | |
+| 49 | 1 | Unused | |
+| 50 | 20 | `root` | `ips0d0s0` |
+| 70 | 10 | `keybd` | `df` |
+| 80-`0x7FD` | | Unused by the PROM | |
+| `0x7FE` | 1 | Checksum of bytes 0-`0x7FD` | |
+| `0x7FF` | | The DS1215 clock's port, not NVRAM | |
+
+**The table.** At `0xBFC2_4788`, sixteen bytes a variable: name, default string, address
+offset and size, ended by a zero name. Variables with no NVRAM field (`gfx`, `DEBUG`,
+`VERBOSE`, `UDPCKSUM`) are not in it.
+
+**Reading and writing** (`0xBFC1_0BA0`, `0xBFC1_0BF0`). A read copies the field's bytes and
+adds a NUL, so a value that fills its field has none in NVRAM. A write stores up to the
+field's size, fills the rest with zeros and writes the new checksum. In the model, `setenv`
+of an NVRAM variable writes its field (checksum good); `unsetenv` drops the variable from the
+environment but leaves the field, so it is back after the next reset. Other variables live in
+RAM only.
+
+**Checksum** (`0xBFC1_0C9C`): start with `0xA5`; for each byte 0 to `0x7FD`, XOR it in and
+rotate the result left one bit (in 8 bits). The NVRAM the model's PROM writes at a boot from
+zeroed NVRAM decodes to the defaults above with a good checksum, and
+[`tools/mknvram.py`](../tools/mknvram.py) builds the same 2 KB byte for byte.
+
+**At start-up** (`0xBFC0_16E0`): if the flags byte lacks bit 1 the PROM prints
+`nv ram not valid` (and `nv ram checksum incorrect` if the checksum is wrong too) and writes
+every default to NVRAM; otherwise each variable comes from its field, or from its default
+if the field is empty. It then sets the valid bit. If the clock's oscillator is stopped (day
+register bit 5) it clears the flags byte, prints `initializing tod clock` and sets the clock.
+
+**`bootmode`**, as the reset path (`0xBFC0_03F0`-`0xBFC0_04C4`) uses it:
+
+| Value | At power-on |
+| --- | --- |
+| `d` | Runs every power-on test, as with invalid NVRAM, then the monitor. |
+| `m` | Runs the console and memory tests only, then the monitor. |
+| `c`, `w` | As `m`, then the `auto` command: `Autoboot: Waiting to load` `bootfile`, which can be stopped with CTRL-C. The reset path does not tell `c` from `w`. |
+| `e` | Written by the PROM when a power-on test fails (with a checksum check); then as `m`. |
+
+The reboot vector (`0xBFC0_0020`) skips the diagnostics too when NVRAM is valid and
+`bootmode` is not `d`. Checked in the model from power-on, with `tools/mknvram.py` images and
+a disk at ID 1: `m` reaches `>>` after three tests; `d` runs all twelve, which pass, the
+NVRAM test included (it saves bytes 0-`0x7FD` and puts them back); `c` with
+`bootfile=dksc(0,1,8)dkboot` boots the disk's program by itself, 17.4 million instructions
+after power-on. How `console` picks the console device is not yet traced; MAME's notes use
+`d` for a terminal.
+
 ## Monitor
 
 With zeroed NVRAM the PROM prints `nv ram checksum incorrect` and `nv ram not valid`,
@@ -193,7 +254,7 @@ There is no `hinv` in 4D1-3.0.
 
 ## Still to Do
 
-- The NVRAM layout and its checksum.
+- How `console` chooses the console device.
 - The SYSTEM ID PROM's serial protocol at `0x1F80_0001`.
 - SCSI: a real `sash` and `fx` from an IRIX 3.x disk or CD-ROM (`--cdrom`, ID 4). The
   WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs

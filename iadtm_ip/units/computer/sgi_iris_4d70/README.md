@@ -19,7 +19,7 @@ checked. The R3000 work (big-endian core, CP0, TLB, caches, FPU) is shared betwe
 | What | Where | Notes |
 | --- | --- | --- |
 | CPU PROM | Kept outside the repository; see [`doc/sources.md`](doc/sources.md) | Four 64 KB byte-lane EPROMs, `070-0093` to `070-0096`. Rev -009 is Version 4D1-3.0 (January 1988), rev -010 is 4D1-3.1 (December 1988). The model runs -009. |
-| Emulator | MAME [`src/mame/sgi/ip4.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/sgi/ip4.cpp) | The address map the model uses. Its NVRAM image is not in hand. |
+| Emulator | MAME [`src/mame/sgi/ip4.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/sgi/ip4.cpp) | The address map the model uses. Its NVRAM image is not in hand; `tools/mknvram.py` builds one. |
 | Ethernet board PROMs | [`doc/sources.md`](doc/sources.md#cmc-ethernet-board) | `070-0131/0132-002`: a 68000 board by Communication Machinery Corporation, 1984. Probably the VME Ethernet the PROM boots from; not confirmed. |
 | Manuals | [bitsavers.org/pdf/sgi/iris4d](https://bitsavers.org/pdf/sgi/iris4d/) | |
 | Operating system | Not in this repository | IRIX 3.x for IP4. |
@@ -64,6 +64,23 @@ dkboot: loaded from SCSI disk by the WD33C93 and IP4 DMA
 dkboot: 12 KB pattern read back from 25 blocks: good
 exit(0) called
 ```
+
+[`tools/mknvram.py`](tools/mknvram.py) builds a valid NVRAM image (`--nvram`) from the
+defaults and `--set NAME=VALUE`, and decodes one with `--show`
+([layout](doc/prom_analysis.md#nvram)). With `bootmode=c` the PROM runs only the console and
+memory tests and boots `bootfile` by itself, 17.4 million instructions from power-on:
+
+```sh
+python3 tools/mknvram.py nvram.bin --set bootmode=c --set 'bootfile=dksc(0,1,8)dkboot'
+python3 tools/ip4sim.py ip4prom.070-009x-009.bin --nvram nvram.bin --disk disk.img --max 30000000
+```
+
+```text
+Autoboot: Waiting to load dksc(0,1,8)dkboot (CTRL-C to abort, RETURN to expedite) ... loading
+```
+
+`bootmode=d` runs every power-on test (the listing below) and `m` goes to `>>` after the
+first three.
 
 The prompt comes after 304.6 million instructions, about 15 minutes: the model runs about 85,000
 instructions a second, but runs the passes of the PROM's delay loop at once (the SCSI test alone
@@ -153,7 +170,8 @@ hardware that is only roughly right fails again at a later gate.
       chips, `070-0093` in bits 31-24.
 - [ ] The rev -010 chips for lanes 0-2 as separate dumps (only the flat image and
       `070-0096-010` are in hand).
-- [ ] An NVRAM image, or the PROM's defaults recorded (MAME's own image is not in hand).
+- [x] An NVRAM image, or the PROM's defaults recorded: `tools/mknvram.py` builds one from the
+      defaults the PROM writes (MAME's own image is not in hand).
 - [ ] IRIX 3.x for IP4.
 
 ### Gate 1 - PROM analysis
@@ -163,7 +181,8 @@ hardware that is only roughly right fails again at a later gate.
       ([`doc/prom_analysis.md`](doc/prom_analysis.md#reset)).
 - [x] Every address the power-on tests touch is mapped
       ([hardware map](doc/prom_analysis.md#hardware-map)).
-- [ ] The NVRAM layout and console selection rule.
+- [x] The NVRAM layout, checksum and `bootmode` values ([NVRAM](doc/prom_analysis.md#nvram)).
+- [ ] The console selection rule (how `console` picks the device).
 - [ ] The SYSTEM ID PROM's serial protocol (the model returns zeros).
 
 ### Gate 2 - Reference model
@@ -185,3 +204,4 @@ Gates 3-14 start once Gate 2 is done.
 | 0.1 | 2026-12-16 | `fbe3ea99` | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |
 | 0.2 | 2026-12-16 | `a782c4bf` | The FPU test passes, so every power-on test does: the R2010 model gains IEEE infinities in hardware, Invalid for an out-of-range `cvt.w` with the V trap on, and the last-result latch that sends some conversions to software ([FPU test](doc/prom_analysis.md#fpu-test)). |
 | 0.3 | 2026-12-16 | `e0e0275b` | The WD33C93 SCSI controller and disk and CD-ROM targets (`tools/scsi.py`) behind the IP4 DMA: the SCSI tests find a disk, and `boot -f dksc(0,1,8)` loads a program from an SGI volume header (`tools/mkvh.py`, `tools/dkboot.S`). The shared R3000 core now applies cache isolation to kseg1 too. |
+| 0.4 | 2026-12-16 | `TBD` | NVRAM decoded: field layout, valid flag, checksum and `bootmode` values ([NVRAM](doc/prom_analysis.md#nvram)); new `tools/mknvram.py` builds and decodes images, and with `bootmode=c` the PROM boots the disk by itself. |
