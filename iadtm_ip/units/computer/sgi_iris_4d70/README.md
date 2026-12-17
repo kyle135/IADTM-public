@@ -1,0 +1,155 @@
+# SGI Professional IRIS 4D/70 (IP4)
+
+**Status:** Planning. Gates 0-2 are under way: a Python reference model runs the CPU PROM
+through its power-on tests to the command monitor's `>>` prompt. No RTL or bench exists
+yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+
+The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
+IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
+WD33C93 SCSI controller, NVRAM with a DS1215 clock, an SAA1099 sound chip and the VME
+interface. The 4D/70 runs at 12.5 MHz, the 4D/50 at 8 MHz.
+
+This unit exists because the [4D/340](../sgi_iris_4d340/README.md) (`FEAT-045`) is
+blocked: its command monitor is in an IO board PROM that has not been found. The IP4 keeps
+its whole monitor in the CPU PROM, which we have, and MAME emulates it, so it can be
+checked. The R3000 work (big-endian core, CP0, TLB, caches, FPU) is shared between them.
+
+## Reference Material
+
+| What | Where | Notes |
+| --- | --- | --- |
+| CPU PROM | Kept outside the repository; see [`doc/sources.md`](doc/sources.md) | Four 64 KB byte-lane EPROMs, `070-0093` to `070-0096`. Rev -009 is Version 4D1-3.0 (January 1988), rev -010 is 4D1-3.1 (December 1988). The model runs -009. |
+| Emulator | MAME [`src/mame/sgi/ip4.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/sgi/ip4.cpp) | The address map the model uses. Its NVRAM image is not in hand. |
+| Ethernet board PROMs | [`doc/sources.md`](doc/sources.md#cmc-ethernet-board) | `070-0131/0132-002`: a 68000 board by Communication Machinery Corporation, 1984. Probably the VME Ethernet the PROM boots from; not confirmed. |
+| Manuals | [bitsavers.org/pdf/sgi/iris4d](https://bitsavers.org/pdf/sgi/iris4d/) | |
+| Operating system | Not in this repository | IRIX 3.x for IP4. |
+
+## Reference Model
+
+[`tools/ip4sim.py`](tools/ip4sim.py) is the IP4 board on top of the 4D/340 model's R3000
+core ([`../sgi_iris_4d340/tools/ip7sim.py`](../sgi_iris_4d340/tools/ip7sim.py)). It adds
+the IP4 address map, the soft reset, the DS1215 clock, VME slave access to the board's
+own RAM, parity checking and an R2010 FPU with exact rounding. Serial port 0 (DUART 1
+channel A) is the console, on stdout.
+
+```sh
+python3 tools/ip4sim.py ip4prom.070-009x-009.bin --max 200000000 --stop-on '>> '
+# save the state at the prompt, then try commands without the 30-minute boot:
+python3 tools/ip4sim.py ip4prom.070-009x-009.bin --max 200000000 --save mon.pkl --save-on '>> '
+python3 tools/ip4sim.py ip4prom.070-009x-009.bin --load mon.pkl --max 400000000 --input 'printenv\r'
+```
+
+The model runs about 85,000 instructions a second; the prompt comes after 161.7 million (about 32 minutes).
+What the PROM prints, from power-on (rev -009, 8 MB, no NVRAM image, no SCSI or graphics):
+
+```text
+Starting power-on tests:
+Console DUART                   PASSED.
+Memory walking bit              PASSED.
+Memory address uniqueness       PASSED.
+Parity mechanism                PASSED.
+Data and Instruction Caches     PASSED.
+CPU Address Translation (TLB)   PASSED.
+VME interface                   PASSED.
+Non-Volatile memory             PASSED.
+Timer/Clock                     PASSED.
+DUARTs 0, 1, and 2              PASSED.
+Local I/O Interrupt             PASSED.
+Floating Point Unit             FAILED.
+Starting SCSI tests:
+sc0: controller not present at addr bfb00001
+Starting ID and SYSID PROM tests:
+...
+Starting Sound Chip test:
+    Test freq gen # 0 1 2 3 4 5
+nv ram checksum incorrect
+nv ram not valid
+sc0: controller not present at addr bfb00001
+gfx: no keyboard
+can't open gfx(0)
+
+Monitor Version 4D1-3.0 PROM IP4 OPT Mon Jan  4 12:19:34 PST 1988 SGI
+Memory size: 8388608 (0x800000) bytes
+Icache size: 65536 (0x10000) bytes
+Dcache size: 32768 (0x8000) bytes
+>>
+```
+
+At the prompt, with the state saved there:
+
+```text
+>> printenv
+netaddr=192.0.2.1
+dbaud=9600
+rbaud=1200
+bootfile=dkip(0,0,8)sash
+bootmode=m
+console=g
+root=ips0d0s0
+keybd=df
+gfx=dead (No keyboard)
+```
+
+The FPU test fails at its 172nd check; the boot goes on regardless. What the model had to
+get right, and where the FPU test stands, is in [`doc/prom_analysis.md`](doc/prom_analysis.md).
+
+## Plan
+
+The gates follow the [4D/340 plan](../sgi_iris_4d340/README.md#plan), without its
+multiprocessor and IO board gates. Don't skip ahead: a PROM that seems to boot on
+hardware that is only roughly right fails again at a later gate.
+
+| Gate | Name | Milestone | Depends on |
+| --- | --- | --- | --- |
+| 0 | Source material | PROMs and IRIX media in hand, identified | - |
+| 1 | PROM analysis | Hardware map of everything the PROM touches | 0 |
+| 2 | Reference model | The model reaches `>>` and every power-on test passes | 1 |
+| 3 | Core and board decision | CPU core and target board chosen, logic budget | 1 |
+| 4 | Big-endian R3000 core | Exceptions, `RFE`, TLB and caches match the model | 2, 3 |
+| 5 | R2010 FPU | Every check of the PROM's FPU test passes | 4 |
+| 6 | System top level | `sgi_iris_4d70` lints with every block | 4 |
+| 7 | PROM console | Power-on tests and banner on the serial port, in simulation | 6 |
+| 8 | Monitor | `>>` prompt, `help`, `printenv`, in simulation | 7 |
+| 9 | Board | `>>` prompt on the board's UART | 5, 8 |
+| 10 | SCSI | The PROM lists and reads a disk and CD-ROM image on an SD card | 9 |
+| 11 | Standalone boot | `sash` and `fx` run from the disk image | 10 |
+| 12 | IRIX | IRIX 3.x installed and multiuser on the serial console | 11 |
+| 13 | Ethernet | IRIX on the network | 12 |
+| 14 | Sign-off | Regression entries and long-run stability | 12 |
+
+### Gate 0 - Source material
+
+- [x] The rev -009 and -010 CPU PROMs identified: images, byte lanes, versions and hashes
+      in [`doc/sources.md`](doc/sources.md). The flat 256 KB images interleave the four
+      chips, `070-0093` in bits 31-24.
+- [ ] The rev -010 chips for lanes 0-2 as separate dumps (only the flat image and
+      `070-0096-010` are in hand).
+- [ ] An NVRAM image, or the PROM's defaults recorded (MAME's own image is not in hand).
+- [ ] IRIX 3.x for IP4.
+
+### Gate 1 - PROM analysis
+
+- [x] Disassembly: `mips-elf-objdump -D -b binary -m mips:3000 -EB --adjust-vma=0xBFC00000`.
+- [x] The reset path, including the one-time VME SYSRESET
+      ([`doc/prom_analysis.md`](doc/prom_analysis.md#reset)).
+- [x] Every address the power-on tests touch is mapped
+      ([hardware map](doc/prom_analysis.md#hardware-map)).
+- [ ] The NVRAM layout and console selection rule.
+- [ ] The SYSTEM ID PROM's serial protocol (the model returns zeros).
+
+### Gate 2 - Reference model
+
+- [x] `tools/ip4sim.py` reaches `>>` from power-on.
+- [x] Every power-on test but the FPU's passes.
+- [ ] The FPU test passes ([status](doc/prom_analysis.md#fpu-test)).
+- [x] The monitor answers at the prompt: `help` lists its commands and `printenv` shows
+      the defaults it uses with invalid NVRAM. The 3.0 monitor has no `hinv`.
+- [ ] The WD33C93 with a disk image, for Gate 10's reference.
+
+Gates 3-14 start once Gate 2 is done.
+
+## Revision History
+
+| Rev | Date | Commit | Summary |
+| --- | --- | --- | --- |
+| 0.1 | 2026-12-16 | pending | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |

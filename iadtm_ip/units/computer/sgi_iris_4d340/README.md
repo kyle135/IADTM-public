@@ -16,7 +16,7 @@ boards and an IO3 I/O board on the SGI sync bus and VME.
 | CPU PROM | `IP15_4D420/` at [vdheijden-messerli.net/sgistuff/nekochan/prom](https://www.vdheijden-messerli.net/sgistuff/nekochan/prom/) | Owners report that IP5, IP7, IP9 and IP15 boards use the same CPU PROM. v4.x boots from CD-ROM; v3.x does not. Rev -008 or later is reported to be needed for 8 CPUs. Not stored in this repository. |
 | IO PROM | Not located | Must match the CPU PROM's version. An IO3B dump (`Version 4.0.1 PROM IP5 OPT Aug 28, 1992`) is mentioned in [irixnet thread 318](https://forums.irixnet.org/thread-318.html). |
 | Manuals | [bitsavers.org/pdf/sgi/iris4d](https://bitsavers.org/pdf/sgi/iris4d/) | Bitsavers' `bits/SGI/iris/` holds only 68k IRIS 1000-3000 software, not 4D PROMs. |
-| Nearest emulator | MAME [`src/mame/sgi/ip4.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/sgi/ip4.cpp) | Professional IRIS 4D/50 and 4D/70 (IP4), an R3000 VME machine that boots IRIX 3.x. No emulator runs an IP7. |
+| Nearest emulator | MAME [`src/mame/sgi/ip4.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/sgi/ip4.cpp) | Professional IRIS 4D/50 and 4D/70 (IP4), an R3000 VME machine that boots IRIX 3.x. No emulator runs an IP7. This repository models the IP4 too: [`sgi_iris_4d70`](../sgi_iris_4d70/README.md) (`FEAT-088`) reaches its `>>` prompt, and its `ip4sim.py` uses this unit's `tools/ip7sim.py` as the CPU, so changes to `ip7sim.py` affect both. |
 | Operating system | Not in this repository | IRIX 3.3-4.0.5 for IP7; media must be sourced separately. |
 
 ## Gaps
@@ -410,3 +410,4 @@ paths as parameters, as the PS1's `BIOS_FILE` does.
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-11-24 | `4bc0baca` | Created (`FEAT-045`): plan of 22 gates; the rev -008 CPU PROM identified, disassembled (`tools/disprom.py`) and run in a reference model (`tools/ip7sim.py`) through every power-on diagnostic to `Loading Monitor`; hardware map, start-up handshake and the model's findings in [`doc/prom_analysis.md`](doc/prom_analysis.md); the IO board PROM, which holds the command monitor, is the blocker ([`doc/sources.md`](doc/sources.md)). |
+| 0.2 | 2026-12-16 | pending | Reference table: the IP4 model in `sgi_iris_4d70` (`FEAT-088`) shares `tools/ip7sim.py`. |
