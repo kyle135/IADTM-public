@@ -95,7 +95,19 @@ module mips32_1x2
     input  wire [  5:0] hw_irq,      // HW interrupt lines — broadcast to all NUM_CORES cores
     input  wire [NUM_CORES-1:0] nmi,        // Per-core NMI: a rising edge requests one (FEAT-051)
     input  wire [NUM_CORES-1:0] soft_reset, // Per-core soft reset: a rising edge requests one
-    input  wire [NUM_CORES-1:0] dint        // Per-core EJTAG debug interrupt (with EJTAG)
+    input  wire [NUM_CORES-1:0] dint,       // Per-core EJTAG debug interrupt (with EJTAG)
+    //---------------------------------------------------------------------------------
+    // EJTAG TAP (FEAT-086), with EJTAG; tie ej_trst_n low when no probe is fitted
+    // The cores' TAPs form one chain: TDI → core 0 → core 1 → ... → TDO (one 5-bit IR each)
+    //---------------------------------------------------------------------------------
+    input  wire                   ej_tck,      // TCK, independent of the core clock
+    input  wire                   ej_tms,      // TMS
+    input  wire                   ej_tdi,      // TDI
+    input  wire                   ej_trst_n,   // TRST*: asynchronous TAP reset
+    output wire                   ej_tdo,      // TDO (changes on the falling edge of TCK)
+    output wire                   ej_tdo_oe,   // TDO is driven (Shift-IR, Shift-DR)
+    output wire                   ej_prrst,    // ECR.PrRst (TCK domain): reset the core
+    output wire                   ej_perrst    // ECR.PerRst (TCK domain): reset the peripherals
 );
 
     //-----------------------------------------------------------------------------------
@@ -189,6 +201,16 @@ module mips32_1x2
     //-----------------------------------------------------------------------------------
     // NUM_CORES × mips32_1 cores
     //-----------------------------------------------------------------------------------
+
+    // EJTAG (FEAT-086): one TAP chain through the cores, core 0 nearest TDI
+    wire [NUM_CORES:0]   w_ej_chain;
+    wire [NUM_CORES-1:0] w_ej_oe, w_ej_prrst, w_ej_perrst;
+    assign w_ej_chain[0] = ej_tdi;
+    assign ej_tdo        = w_ej_chain[NUM_CORES];
+    assign ej_tdo_oe     = |w_ej_oe;
+    assign ej_prrst      = |w_ej_prrst;
+    assign ej_perrst     = |w_ej_perrst;
+
     genvar ci;
     generate
         for (ci = 0; ci < NUM_CORES; ci++) begin : gen_core
@@ -248,7 +270,10 @@ module mips32_1x2
                 .o_iline_addr        (               ),
                 .o_iline_cacheable   (               ),
                 .i_iline_hit         ( 1'b0          ),
-                .i_iline_data        ( '0            )
+                .i_iline_data        ( '0            ),
+                .ej_tck ( ej_tck ), .ej_tms ( ej_tms ), .ej_tdi ( w_ej_chain[ci] ), .ej_trst_n ( ej_trst_n ),
+                .ej_tdo ( w_ej_chain[ci+1] ), .ej_tdo_oe ( w_ej_oe[ci] ),
+                .ej_prrst ( w_ej_prrst[ci] ), .ej_perrst ( w_ej_perrst[ci] )
             );
         end
     endgenerate

@@ -66,7 +66,18 @@ module mips32_1x1 #(
     input  wire                   dint,        // EJTAG debug interrupt (with EJTAG)
     input  wire [3:0]             eic_ss,      // EIC: the shadow set for the RIPL
     output wire [3:0]             eic_local,   // EIC: the core's own requests {PCI, TI, IP1, IP0}
-    output wire                   eic_ack      // EIC: the core took the interrupt presented
+    output wire                   eic_ack,     // EIC: the core took the interrupt presented
+    //---------------------------------------------------------------------------------
+    // EJTAG TAP (FEAT-086), with EJTAG; tie ej_trst_n low when no probe is fitted
+    //---------------------------------------------------------------------------------
+    input  wire                   ej_tck,      // TCK, independent of the core clock
+    input  wire                   ej_tms,      // TMS
+    input  wire                   ej_tdi,      // TDI
+    input  wire                   ej_trst_n,   // TRST*: asynchronous TAP reset
+    output wire                   ej_tdo,      // TDO (changes on the falling edge of TCK)
+    output wire                   ej_tdo_oe,   // TDO is driven (Shift-IR, Shift-DR)
+    output wire                   ej_prrst,    // ECR.PrRst (TCK domain): reset the core
+    output wire                   ej_perrst    // ECR.PerRst (TCK domain): reset the peripherals
 );
 
     // Instantiate single MIPS32 core
@@ -120,7 +131,9 @@ module mips32_1x1 #(
         .o_iline_addr        (    ),
         .o_iline_cacheable   (    ),
         .i_iline_hit         ( 1'b0 ),
-        .i_iline_data        ( '0   )
+        .i_iline_data        ( '0   ),
+        .ej_tck ( ej_tck ), .ej_tms ( ej_tms ), .ej_tdi ( ej_tdi ), .ej_trst_n ( ej_trst_n ),
+        .ej_tdo ( ej_tdo ), .ej_tdo_oe ( ej_tdo_oe ), .ej_prrst ( ej_prrst ), .ej_perrst ( ej_perrst )
     );
 
 endmodule : mips32_1x1

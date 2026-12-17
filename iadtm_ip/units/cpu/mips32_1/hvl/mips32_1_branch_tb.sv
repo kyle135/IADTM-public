@@ -60,7 +60,9 @@ module mips32_1_branch_env #(parameter int W = 0) (
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
         .d_HRDATA(32'h0), .d_HREADY(1'b1), .nmi(1'b0), .dint(1'b0), .soft_reset(1'b0), .eic_ss(4'd0), .eic_local(), .eic_ack(), .perf_ext(4'h0), .hw_irq(6'b0),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
-        .i_iline_hit(1'b0), .i_iline_data('0));
+        .i_iline_hit(1'b0), .i_iline_data('0),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     task automatic check(input bit cond, input string name);
         if (cond) begin

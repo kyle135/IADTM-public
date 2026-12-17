@@ -113,7 +113,9 @@ module mips32_1_cop2_tb;
         .o_cop2_reg_adr(cop2_adr), .o_cop2_cn(cop2_cn), .o_cop2_wr(cop2_wr),
         .o_cop2_rd(cop2_rd), .o_cop2_wdat(cop2_wdat), .i_cop2_rdat(cop2_rdat),
         .o_cop2_cmd(cop2_cmd), .o_cop2_cmd_valid(cop2_cmd_valid),
-        .i_cop2_busy(cop2_busy), .i_cop2_cond(cop2_cond));
+        .i_cop2_busy(cop2_busy), .i_cop2_cond(cop2_cond),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     task automatic check(input bit cond, input string name);
         if (cond) begin

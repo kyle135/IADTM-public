@@ -64,7 +64,9 @@ module icache_core_env #(
         .d_HRDATA(32'h0), .d_HREADY(1'b1), .nmi(1'b0), .dint(1'b0), .soft_reset(1'b0), .eic_ss(4'd0), .eic_local(), .eic_ack(), .perf_ext(4'h0), .hw_irq(6'b0), .o_icache_invalidate(), .o_dcache_invalidate(),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .o_iline_req(iline_req), .o_iline_addr(iline_addr), .o_iline_cacheable(iline_cacheable),
-        .i_iline_hit(iline_hit), .i_iline_data(iline_data));
+        .i_iline_hit(iline_hit), .i_iline_data(iline_data),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     generate
         if (USE_CACHE) begin : g_cache

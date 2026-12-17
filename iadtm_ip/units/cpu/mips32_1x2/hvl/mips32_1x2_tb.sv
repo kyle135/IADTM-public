@@ -152,7 +152,9 @@ module mips32_1x2_tb;
         .p_HWDATA  ( p_HWDATA ),
         .p_HRDATA  ( p_HRDATA ),
         .p_HREADY  ( p_HREADY ),
-        .hw_irq    ( hw_irq   ), .nmi('0), .soft_reset('0), .dint('0));
+        .hw_irq    ( hw_irq   ), .nmi('0), .soft_reset('0), .dint('0),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     //-----------------------------------------------------------------------------------
     // Simple AHB slave – return NOP on every read, ACK in 1 cycle

@@ -122,6 +122,11 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as
   the GX150 build does.
+- **EJTAG TAP chain** (FEAT-086, with `EJTAG`): ports `ej_tck`, `ej_tms`, `ej_tdi`,
+  `ej_trst_n` in and `ej_tdo`, `ej_tdo_oe`, `ej_prrst`, `ej_perrst` out. The cores' TAPs form
+  one chain, TDI → core 0 → ... → core `NUM_CORES`-1 → TDO, with TCK, TMS and TRST* shared and
+  one 5-bit IR per core; `ej_tdo_oe`, `ej_prrst` and `ej_perrst` are the OR of the cores'.
+  This is separate from the `dbg_*` debug node. The GX150 build ties `ej_trst_n` low.
 - **Release:** core 0 writes `START_PC[n]`, then sets bit n of `CORE_RUN`. Core n leaves reset at
   the boot ROM, where the GX150 `crt0.S` reads `START_PC[CPUNum]` and jumps there, or spins at
   `park` if it is 0. Clearing the bit again puts the core back in reset.
@@ -658,6 +663,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-16 | FEAT-086: EJTAG TAP chain ports `ej_*` through the cores; the GX150 top and the benches tie `ej_trst_n` low. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-051: parameters `SHADOW_SETS`, `BIG_ENDIAN`, `EJTAG` and `MIPS16` pass to every core, and ports `nmi`, `soft_reset` and `dint` (one bit per core) replace the tie-offs; the GX150 top and the benches tie them to 0. New `mips32_1x4_opts_tb` (`make opts_check`, 24-25 checks at `OPTS` 0 and 1, `WAITS` 0 and 3); seven wrapper mutants fail it. | Kyle D. Gilsdorf |
 | 2026-12-08 | `mips32_1x4_tb`'s wait-state check now drops `i_HREADY` on a falling edge and checks the address and grant on falling edges. It had set `i_HREADY` low just after a rising edge, so whether the arbiter saw it high or low at that edge depended on process order: Questa 2021.1 let the grant move and the bench stopped with "instruction grant changed while stalled" (`VER-061`). `make questa_all` and `make verilator_all` pass; `ahb_4_to_1_arbiter` changed to ignore `s_HREADY` still fails the check. | Kyle D. Gilsdorf |
 | 2026-12-07 | Documentation accuracy pass: the overview, hierarchy and feature table list the per-core D-caches and CP1; the pipeline is IF/ID/RD/EX/WB; the memory map separates the complex's own window from the GX150 system map (16 KB boot ROM at `0x1FC0_0000`, APB slots `0x1000_0000`–`0x1000_01FF`); the reset vector is `0xBFC0_0000`; `boot_rom_ahb` is instantiated by the board, not here; the FPGA integration notes describe `fpga_top.sv` as built; the resource notes and FEAT-015 status follow `DCACHE_ENABLE = 1`; Gate 6 is in progress and Gates 2, 7 and 8 are listed as complete. | Kyle D. Gilsdorf |

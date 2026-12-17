@@ -350,34 +350,44 @@ module mips32_1_ejtag #(
     //-----------------------------------------------------------------------------------
     // The probe: TAP, ECR state and processor accesses
     //-----------------------------------------------------------------------------------
-    logic        r_pa_req, r_pa_rnw;
+    logic        r_pa_valid, r_pa_rnw, r_pa_wd;
+    logic [1:0]  r_pa_tag;
     logic [31:0] r_pa_addr, r_pa_wdata;
     logic [1:0]  r_pa_psz;
     logic        r_rst_pend;            // a reset the TAP has not acknowledged yet
     logic        r_brk_clr;             // EjtagBrk taken: the TAP is to clear it
-    wire         t_ack, t_rst_ack, t_proben, t_probtrap, t_brk, t_boot;
+    wire  [1:0]  t_ack_tag;
+    wire         t_rst_ack, t_proben, t_probtrap, t_brk, t_boot;
     wire  [31:0] t_pad;
     mips32_1_ejtag_tap #(.IDCODE(IDCODE), .IMPCODE(IMPCODE)) u_tap (
         .i_tck(i_tck), .i_tms(i_tms), .i_tdi(i_tdi), .i_trst_n(i_trst_n),
         .o_tdo(o_tdo), .o_tdo_oe(o_tdo_oe),
-        .i_pa_req(r_pa_req), .i_pa_addr(r_pa_addr), .i_pa_wdata(r_pa_wdata),
-        .i_pa_rnw(r_pa_rnw), .i_pa_psz(r_pa_psz), .o_pa_ack(t_ack), .o_pad(t_pad),
+        .i_pa_valid(r_pa_valid), .i_pa_tag(r_pa_tag), .i_pa_addr(r_pa_addr), .i_pa_wdata(r_pa_wdata),
+        .i_pa_rnw(r_pa_rnw), .i_pa_psz(r_pa_psz), .o_pa_ack_tag(t_ack_tag), .o_pad(t_pad),
         .i_cpu_rst(r_rst_pend), .o_rst_ack(t_rst_ack), .i_dm(i_dm), .i_doze(i_doze),
         .i_brk_clr(r_brk_clr), .o_proben(t_proben), .o_probtrap(t_probtrap),
         .o_brk(t_brk), .o_boot(t_boot), .o_prrst(o_prrst), .o_perrst(o_perrst));
 
     // Synchronizers from TCK. They have no reset, so they run through a CPU reset and
     // hold the TAP's values as it ends (EJTAGBOOT must be known at the first fetch).
-    logic [1:0] y_ack, y_rack, y_pe, y_pt, y_brk, y_boot;
+    logic [1:0] y_ack0, y_ack1, y_rack, y_pe, y_pt, y_brk, y_boot;
     always_ff @(posedge i_clk) begin
-        y_ack  <= {y_ack[0],  t_ack};
+        y_ack0 <= {y_ack0[0], t_ack_tag[0]};   // a Gray code: one bit changes at a time
+        y_ack1 <= {y_ack1[0], t_ack_tag[1]};
         y_rack <= {y_rack[0], t_rst_ack};
         y_pe   <= {y_pe[0],   t_proben};
         y_pt   <= {y_pt[0],   t_probtrap};
         y_brk  <= {y_brk[0],  t_brk};
         y_boot <= {y_boot[0], t_boot};
     end
-    wire w_ack = y_ack[1], w_boot = y_boot[1];
+    wire [1:0] w_ack_tag = {y_ack1[1], y_ack0[1]};
+    wire       w_boot    = y_boot[1];
+    function automatic logic [1:0] gray_inc(input logic [1:0] g);
+        case (g) 2'b00: return 2'b01; 2'b01: return 2'b11; 2'b11: return 2'b10; default: return 2'b00; endcase
+    endfunction
+    function automatic logic [1:0] gray_dec(input logic [1:0] g);
+        case (g) 2'b01: return 2'b00; 2'b11: return 2'b01; 2'b10: return 2'b11; default: return 2'b10; endcase
+    endfunction
 
     // Reset handshake: until the TAP has applied a reset, ProbEn, ProbTrap and EjtagBrk
     // are their reset values here
@@ -421,7 +431,13 @@ module mips32_1_ejtag #(
     logic [31:0] r_im_addr, r_dm_addr, r_pa_rd;
     logic        r_dm_write;
     logic [2:0]  r_dm_size;
-    wire         w_im_done = r_im_own && (r_im_nop || ((r_pa == PA_DONE) && !r_who_d));
+    // A fetch still owned when debug mode ends is one past DERET, already flushed: it
+    // completes here, unserved, and its request is withdrawn (a probe gives DERET as the
+    // last instruction and serves nothing after it)
+    wire         w_im_drop = r_im_own && !r_im_nop && !i_dm;
+    // In step with the TAP: its ack tag is ours, or the one before ours after a withdrawal
+    wire         w_pa_sync = (w_ack_tag == r_pa_tag) || (r_pa_wd && (w_ack_tag == gray_dec(r_pa_tag)));
+    wire         w_im_done = r_im_own && (r_im_nop || w_im_drop || ((r_pa == PA_DONE) && !r_who_d));
     wire         w_dm_done = r_dm_own && (r_pa == PA_DONE) && r_who_d;
     wire         w_im_rdy  = r_im_own ? w_im_done : i_im_hready;
     wire         w_dm_rdy  = r_dm_own ? w_dm_done : i_dm_hready;
@@ -463,7 +479,7 @@ module mips32_1_ejtag #(
         if (!i_rst_n) begin
             r_im_own <= 1'b0;  r_dm_own <= 1'b0;  r_im_nop <= 1'b0;  r_who_d <= 1'b0;
             r_im_addr <= 32'd0; r_dm_addr <= 32'd0; r_dm_write <= 1'b0; r_dm_size <= 3'd0;
-            r_pa <= PA_IDLE;   r_pa_req <= 1'b0;  r_pa_rnw <= 1'b0;  r_pa_psz <= 2'd0;
+            r_pa <= PA_IDLE;   r_pa_valid <= 1'b0; r_pa_tag <= 2'd0; r_pa_wd <= 1'b0; r_pa_rnw <= 1'b0;  r_pa_psz <= 2'd0;
             r_pa_addr <= 32'd0; r_pa_wdata <= 32'd0; r_pa_rd <= 32'd0;
         end else begin
             // Address phases accepted (the master sees HREADY high)
@@ -481,31 +497,50 @@ module mips32_1_ejtag #(
             end else if (w_dm_done) r_dm_own <= 1'b0;
             // One access to the probe at a time; the next waits for the TAP to drop
             // its acknowledge (four-phase)
+            // Two-phase handshake with the TAP: each access takes the next tag (Gray) with
+            // r_pa_valid; the probe's completion copies it to the TAP's ack tag. An access
+            // withdrawn (r_pa_wd) may still be acknowledged late, so the next tag is chosen to
+            // differ from both acks then possible. While idle and out of step (after a reset
+            // of the core, or TRST* zeroing the TAP's) the tag follows the TAP's, which cannot
+            // change with r_pa_valid low.
             case (r_pa)
                 PA_IDLE:
-                    if (!w_ack && r_dm_own && !w_dm_done) begin
+                    if (!w_pa_sync) begin
+                        if (!r_pa_wd || (w_ack_tag != gray_dec(r_pa_tag))) begin
+                            r_pa_tag <= w_ack_tag;
+                            r_pa_wd  <= 1'b0;
+                        end
+                    end else if (r_dm_own && !w_dm_done) begin
                         logic [3:0] pl;
                         pl = pa_psz_lo(r_dm_size, r_dm_addr[1:0], i_dm_hwstrb, r_dm_write);
                         r_pa_addr  <= {r_dm_addr[31:2], pl[1:0]};
                         r_pa_psz   <= pl[3:2];
                         r_pa_rnw   <= r_dm_write;
                         r_pa_wdata <= i_dm_hwdata;
-                        r_pa_req   <= 1'b1;
+                        r_pa_valid <= 1'b1;
+                        r_pa_tag   <= gray_inc(r_pa_tag);
+                        r_pa_wd    <= 1'b0;
                         r_who_d    <= 1'b1;
                         r_pa       <= PA_REQ;
-                    end else if (!w_ack && r_im_own && !r_im_nop) begin
-                        r_pa_addr <= {r_im_addr[31:2], 2'b00};
-                        r_pa_psz  <= 2'b10;
-                        r_pa_rnw  <= 1'b0;
-                        r_pa_req  <= 1'b1;
-                        r_who_d   <= 1'b0;
-                        r_pa      <= PA_REQ;
+                    end else if (r_im_own && !r_im_nop && i_dm) begin
+                        r_pa_addr  <= {r_im_addr[31:2], 2'b00};
+                        r_pa_psz   <= 2'b10;
+                        r_pa_rnw   <= 1'b0;
+                        r_pa_valid <= 1'b1;
+                        r_pa_tag   <= gray_inc(r_pa_tag);
+                        r_pa_wd    <= 1'b0;
+                        r_who_d    <= 1'b0;
+                        r_pa       <= PA_REQ;
                     end
                 PA_REQ:
-                    if (w_ack) begin
-                        r_pa_rd  <= r_pa_rnw ? 32'd0 : t_pad;
-                        r_pa_req <= 1'b0;
-                        r_pa     <= PA_DONE;
+                    if (w_ack_tag == r_pa_tag) begin
+                        r_pa_rd    <= r_pa_rnw ? 32'd0 : t_pad;
+                        r_pa_valid <= 1'b0;
+                        r_pa       <= PA_DONE;
+                    end else if (!r_who_d && !i_dm) begin
+                        r_pa_valid <= 1'b0;               // withdrawn (the fetch past DERET)
+                        r_pa_wd    <= 1'b1;
+                        r_pa       <= PA_IDLE;
                     end
                 PA_DONE: r_pa <= PA_IDLE;
                 default: r_pa <= PA_IDLE;
@@ -567,10 +602,16 @@ endmodule : mips32_1_ejtag
 //      nothing), EjtagBrk is written 1 to request a debug exception.
 //
 //      Everything from the CPU clock domain passes 2-flop synchronizers here. The CPU
-//      side holds i_pa_addr, i_pa_wdata, i_pa_rnw and i_pa_psz stable while i_pa_req is
-//      1, and reads o_pad only after it sees o_pa_ack, so those cross unsynchronized.
-//      Handshakes (four-phase, level):
-//          processor access   i_pa_req  -> o_pa_ack  (the probe cleared PrAcc)
+//      side holds i_pa_addr, i_pa_wdata, i_pa_rnw and i_pa_psz stable while an access
+//      waits, and reads o_pad only after it sees the access's tag on o_pa_ack_tag, so those
+//      cross unsynchronized.
+//      A processor access is a two-phase handshake: i_pa_tag steps through a 2-bit Gray
+//      code, one step per access, with i_pa_valid; PrAcc is i_pa_valid with i_pa_tag not
+//      yet acknowledged, and the probe's completion copies i_pa_tag to o_pa_ack_tag. With
+//      no return to zero, the next access is visible two TCK edges after the CPU makes it:
+//      a probe streaming FASTDATA scans back to back (as OpenOCD does) finds it waiting.
+//      A reset of the core leaves the ack tag; the CPU side takes it up while idle.
+//      Four-phase, level:
 //          CPU reset          i_cpu_rst -> o_rst_ack (Rocc, and the reset values applied)
 //          EjtagBrk taken     i_brk_clr -> o_brk     falls
 //      TRST_N resets the TAP and the EJTAGBOOT indication, and here also the ECR (to the
@@ -587,12 +628,13 @@ module mips32_1_ejtag_tap #(
     output logic        o_tdo,
     output logic        o_tdo_oe,
     // Processor access (CPU domain)
-    input  wire         i_pa_req,
+    input  wire         i_pa_valid,     // an access waits (with i_pa_tag) ...
+    input  wire [1:0]   i_pa_tag,       // ... its tag, the next Gray code for each access
     input  wire [31:0]  i_pa_addr,
     input  wire [31:0]  i_pa_wdata,
     input  wire         i_pa_rnw,       // 1: the CPU writes (PRnW)
     input  wire [1:0]   i_pa_psz,
-    output logic        o_pa_ack,
+    output logic [1:0]  o_pa_ack_tag,   // the tag of the access the probe last completed
     output logic [31:0] o_pad,          // the probe's data for a CPU read
     // CPU status and control (CPU domain)
     input  wire         i_cpu_rst,      // a CPU reset is waiting to be seen here
@@ -640,17 +682,20 @@ module mips32_1_ejtag_tap #(
         else           st <= st_n;
 
     // Synchronizers from the CPU clock domain
-    logic [1:0] s_req, s_rst, s_dm, s_doze, s_clr;
+    logic [1:0] s_val, s_tg0, s_tg1, s_rst, s_dm, s_doze, s_clr;
     always_ff @(posedge i_tck or negedge i_trst_n)
-        if (!i_trst_n) {s_req, s_rst, s_dm, s_doze, s_clr} <= '0;
+        if (!i_trst_n) {s_val, s_tg0, s_tg1, s_rst, s_dm, s_doze, s_clr} <= '0;
         else begin
-            s_req  <= {s_req[0],  i_pa_req};
+            s_val  <= {s_val[0],  i_pa_valid};
+            s_tg0  <= {s_tg0[0],  i_pa_tag[0]};
+            s_tg1  <= {s_tg1[0],  i_pa_tag[1]};
             s_rst  <= {s_rst[0],  i_cpu_rst};
             s_dm   <= {s_dm[0],   i_dm};
             s_doze <= {s_doze[0], i_doze};
             s_clr  <= {s_clr[0],  i_brk_clr};
         end
-    wire w_req = s_req[1], w_rst = s_rst[1];
+    wire       w_rst = s_rst[1];
+    wire [1:0] w_tag = {s_tg1[1], s_tg0[1]};
 
     // Instruction register
     logic [4:0] ir, ir_sr;
@@ -667,15 +712,16 @@ module mips32_1_ejtag_tap #(
         endcase
 
     // ECR and the processor access data
-    logic        rocc, proben, probtrap, brk, prrst, perrst, ack, boot;
+    logic        rocc, proben, probtrap, brk, prrst, perrst, boot;
+    logic [1:0]  ack_tag;
     logic [31:0] pad;
-    wire         w_pracc = w_req && !ack;
+    wire         w_pracc = s_val[1] && (w_tag != ack_tag);
     wire [31:0]  w_ecr   = {rocc, i_pa_psz, 6'd0, s_doze[1], 1'b0 /* Halt */, perrst,
                             i_pa_rnw, w_pracc, 1'b0, prrst, proben, probtrap, 1'b0, brk,
                             8'd0, s_dm[1], 3'd0};
     // The fastdata area: 0xFF20_0000-0xFF20_000F
     wire         w_fast_ok = w_pracc && (i_pa_addr[31:4] == 28'hFF2_0000);
-    wire [31:0]  w_data_cap = (w_req && i_pa_rnw) ? i_pa_wdata : pad;
+    wire [31:0]  w_data_cap = (w_pracc && i_pa_rnw) ? i_pa_wdata : pad;
 
     // Data register path: up to 96 bits (ALL), shifted toward bit 0
     logic [95:0] dr;
@@ -728,7 +774,7 @@ module mips32_1_ejtag_tap #(
     always_ff @(posedge i_tck or negedge i_trst_n)
         if (!i_trst_n) begin
             rocc <= 1'b1;  proben <= 1'b0;  probtrap <= 1'b0;  brk <= 1'b0;
-            prrst <= 1'b0; perrst <= 1'b0;  ack <= 1'b0;       pad <= 32'd0;
+            prrst <= 1'b0; perrst <= 1'b0;  ack_tag <= 2'd0;   pad <= 32'd0;
             boot <= 1'b0;
         end else begin
             // EJTAGBOOT / NORMALBOOT take effect as Update-IR is left; Test-Logic-Reset
@@ -736,13 +782,12 @@ module mips32_1_ejtag_tap #(
             if (st == TLR)                                boot <= 1'b0;
             else if ((st == UPD_IR) && (ir_sr == IR_EJTAGBOOT))  boot <= 1'b1;
             else if ((st == UPD_IR) && (ir_sr == IR_NORMALBOOT)) boot <= 1'b0;
-            if (!w_req) ack <= 1'b0;
             if (s_clr[1]) brk <= 1'b0;
             if ((st == UPD_DR) && ((ir == IR_DATA) || (ir == IR_ALL)))
                 pad <= (ir == IR_ALL) ? dr[63:32] : dr[31:0];
             if (w_fast_upd) begin
                 if (!i_pa_rnw) pad <= dr[32:1];
-                ack <= 1'b1;
+                ack_tag <= w_tag;
             end
             if (w_ecr_ok) begin
                 rocc     <= rocc && w_ecr_w[31];
@@ -752,12 +797,12 @@ module mips32_1_ejtag_tap #(
                 probtrap <= w_ecr_w[14];
                 if (w_ecr_w[12]) brk <= 1'b1;
                 // A pending access finishes when PrAcc is written 0, not while Rocc is set
-                if (!w_ecr_w[18] && w_pracc && !rocc) ack <= 1'b1;
+                if (!w_ecr_w[18] && w_pracc && !rocc) ack_tag <= w_tag;
             end
             // A CPU reset: Rocc, the reset values (EJTAGBOOT's for ProbEn, ProbTrap and
             // EjtagBrk), and any pending access dropped
             if (w_rst) begin
-                rocc <= 1'b1;  perrst <= 1'b0;  prrst <= 1'b0;  ack <= 1'b0;
+                rocc <= 1'b1;  perrst <= 1'b0;  prrst <= 1'b0;
                 proben <= boot; probtrap <= boot; brk <= boot;
             end
         end
@@ -765,7 +810,7 @@ module mips32_1_ejtag_tap #(
         if (!i_trst_n) o_rst_ack <= 1'b0;
         else           o_rst_ack <= w_rst;
 
-    assign o_pa_ack   = ack;
+    assign o_pa_ack_tag = ack_tag;
     assign o_pad      = pad;
     assign o_proben   = proben;
     assign o_probtrap = probtrap;

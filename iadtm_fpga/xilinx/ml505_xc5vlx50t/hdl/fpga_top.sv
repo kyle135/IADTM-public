@@ -808,7 +808,9 @@ module fpga_top
         .dint                ( 1'b0             ), // [ 1] No EJTAG probe (EJTAG = 0)
         .eic_ss              ( 4'd0             ), // [ 4] No EIC (EIC_ENABLE = 0)
         .eic_local           (                  ), // [ 4]
-        .eic_ack             (                  ));// [ 1]
+        .eic_ack             (                  ),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());// [ 1]
 
     // The data bus: the CPU's data port and the PCIe endpoint (one transfer at a
     // time) share it; see ml505_ahb_arb2.

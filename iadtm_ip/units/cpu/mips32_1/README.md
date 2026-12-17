@@ -133,7 +133,8 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_assert_tb` (`make questa_assert_smoke`) | 2026-07-02, Questa | 12 of 12 exception classes (INT, TLBL, TLBS, MOD, AdEL, AdES, Sys, Bp, RI, Ov, Tr, FPE) and MFHC1/MTHC1 |
 | `mips32_1_cop2_tb` (`make verilator_cop2_check`) | 2026-12-07, Verilator 5.052 (rev 7.32) | 16 checks pass |
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
-| `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.64) | 72 checks pass (little- and big-endian) |
+| `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.65) | 74 checks pass (little- and big-endian) |
+| `mips32_1_ocd_tb` (`make verilator_ocd_check`) | 2026-12-16, Verilator 5.052, OpenOCD 0.12.0 (rev 7.65) | 18 checks pass little-endian and 18 big-endian |
 | `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-13, Verilator 5.052 (rev 7.46) | 83 checks pass |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
@@ -1270,11 +1271,14 @@ running on the core needs. Step 11 (FEAT-086) is building the probe side in four
 | 11a | drseg, the Debug Control Register, instruction breakpoints | Done ([Hardware breakpoints](#hardware-breakpoints-and-drseg)) |
 | 11b | Data breakpoints | Done (same section) |
 | 11c | The TAP, dmseg and the PrAcc handshake, EjtagBrk, ProbTrap, EJTAGBOOT, FASTDATA | Done ([The TAP and dmseg](#the-tap-and-dmseg)) |
-| 11d | The TAP ports through the wrappers and the boards; OpenOCD | To do |
+| 11d | The TAP ports through the wrappers; OpenOCD | Done ([OpenOCD](#openocd)) |
 
-Until 11d the wrappers leave the `ej_*` ports open, so the TAP stays in reset, ProbEn is
-0 and every debug exception goes to `0xBFC0_0480`. `mips32_1x4_debug` gives JTAG memory
-access separately. The R3000A mode ignores the parameter.
+`mips32_1x1` brings the `ej_*` ports out; `mips32_1x2` and `mips32_1x4` chain their cores'
+TAPs (TDI → core 0 → core 1 → ... → TDO, one 5-bit IR each, TCK, TMS and TRST* shared).
+Every board top, the IADTM_1000 ASIC top and the PS1 tie `ej_trst_n` low, so their TAPs
+stay in reset, ProbEn is 0 and debug exceptions go to `0xBFC0_0480`; no board brings the
+pins out yet. `mips32_1x4_debug` gives JTAG memory access separately. The R3000A mode
+ignores the parameter.
 
 **Entering debug mode.** Five debug exceptions. Single step and the debug interrupt rank
 below only the soft reset and above NMI and the interrupts; the others rank with the
@@ -1429,7 +1433,14 @@ Capture-IR loads `00001`. The ECR fields:
 load or store there with Debug.LSNM = 0, is a processor access: `mips32_1_ejtag` keeps it
 off the external bus, holds the master's HREADY low and shows it to the probe. The probe
 reads ADDRESS and CONTROL, supplies DATA for a read or reads DATA for a write, and writes
-PrAcc = 0. One access waits at a time, a data access before a fetch. All of dseg
+PrAcc = 0. One access waits at a time, a data access before a fetch. Each access is a
+two-phase handshake across the clock domains: it takes the next value of a 2-bit Gray-coded
+tag, and the probe's completion copies the tag back. With no return to zero the next access
+is visible two TCK edges after the core makes it, so a probe that streams FASTDATA scans
+without checking SPrAcc (OpenOCD does) finds each one waiting, as long as the core reaches
+its next access within about one TCK period. A fetch from dmseg still waiting when DERET
+leaves debug mode is past DERET and already flushed: it is dropped and its request
+withdrawn, since a probe serves nothing after DERET. All of dseg
 (`0xFF20_0000`-`0xFF3F_FFFF`) is unmapped and uncached in debug mode, with no TLB
 exception. A fetch from dmseg is a single word used once: it is not kept in the fetch line
 buffer, so fetching the same address again asks the probe again. `PA[1:0]` and the data
@@ -1458,9 +1469,38 @@ big-endian: the bench drives the TAP bit by bit and serves the debug program wor
 It checks Capture-IR, IDCODE, IMPCODE, BYPASS, Rocc, PrRst and PerRst, entry by EjtagBrk at
 `0xFF20_0200`, ECR.DM, word, byte and halfword dmseg accesses (address, Psz, lanes), a
 FASTDATA write and read, DEPC and DCR.PE through drseg, a loop in dmseg whose second pass
-asks the probe again (it answers differently), DERET back to the loop, no dmseg transfer
+asks the probe again (it answers differently) and a branch to its own delay slot (the same
+word fetched twice in a row), DERET back to the loop, no dmseg transfer
 on either bus, and EJTAGBOOT (Rocc, ProbEn and ProbTrap after the reset, no fetch before
-debug mode, DEPC = the reset vector): 72 checks.
+debug mode, DEPC = the reset vector): 74 checks.
+
+#### OpenOCD
+
+`make verilator_ocd_check` runs the core under OpenOCD 0.12.0 (`OPENOCD=` its path; the
+host build is at `/NAS/tools/openocd/0.12.0`). The bench `hvl/ocd/mips32_1_ocd_tb.sv`
+serves OpenOCD's `remote_bitbang` adapter on a free TCP port (`hvl/ocd/remote_bitbang.cpp`,
+DPI-C) and runs a small loop from ROM with 1 KB of RAM; `+div=N` sets the core clocks per
+pin change (12, a TCK period of about 24 core clocks). `hvl/ocd/mips32_1.cfg` is the
+OpenOCD target file:
+
+```tcl
+jtag newtap mips32_1 cpu -irlen 5 -ircapture 0x01 -irmask 0x1F -expected-id 0x00001001
+target create mips32_1.cpu mips_m4k -endian little -chain-position mips32_1.cpu
+```
+
+OpenOCD's own `mips_m4k` target, unchanged, then does what a debugger does
+(`hvl/ocd/ocd_check.tcl`), little- and big-endian, 18 checks each: halt (EjtagBrk), the
+GPRs, word, halfword and byte reads and writes, a 64-word write through its FASTDATA
+handler, a register written while halted kept across resume, the ECR while running (no
+access waiting after DERET), single steps, a hardware
+instruction breakpoint, code loaded into RAM and run there, and `reset halt` (SRST with
+EJTAGBOOT: stopped at `0xBFC0_0000`, then stepped and run). It also finds the 4 instruction
+and 2 data breakpoints through drseg.
+
+With TCK faster than about 1/8 of the core clock OpenOCD logs `Failed to enter Debug
+Mode!` on each halt: it reads DM in the scan after it sets EjtagBrk, sooner than the
+synchronizers let DM back, then finds the core halted at its next poll. Running a
+FASTDATA transfer needs the same margin.
 
 ### 6.10 MIPS16e
 
@@ -1924,7 +1964,8 @@ against a predictor.
 | `hvl/mips32_1_branch_tb.sv` | **Complete** | Taken branches and jumps into the line buffer (`verilator_branch_check`) |
 | `hvl/mips32_1_refill_tb.sv` | **Complete** | Line refills with 0, 1 and 3 wait states (`verilator_refill_check`) |
 | `hvl/mips32_1_cop2_tb.sv` | **Complete** | CP2 port, 16 checks (`verilator_cop2_check`) |
-| `hvl/mips32_1_ejtag_tb.sv` | **Complete** | The EJTAG probe side seen from a probe: the TAP, the ECR, EjtagBrk, dmseg accesses, FASTDATA, EJTAGBOOT; 72 checks (`verilator_ejtag_check`) |
+| `hvl/mips32_1_ejtag_tb.sv` | **Complete** | The EJTAG probe side seen from a probe: the TAP, the ECR, EjtagBrk, dmseg accesses, FASTDATA, EJTAGBOOT; 74 checks (`verilator_ejtag_check`) |
+| `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13) and an interrupt on a fetch that missed (T14); 83 checks (`verilator_tlb_check`) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
@@ -2252,6 +2293,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.65 | 2026-12-16 | _pending_ | **EJTAG probe side, part 11d: the TAP through the wrappers, and OpenOCD (`FEAT-086`, step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md)).** `mips32_1x1` brings the `ej_*` ports out; `mips32_1x2` and `mips32_1x4` chain their cores' TAPs (TDI → core 0 → ... → TDO, TCK, TMS and TRST* shared). Every other instance ties `ej_trst_n` low: the GX150, A-E4GX75 and ML505 tops, the IADTM_1000 ASIC top, `ps1_cpu` and the benches. OpenOCD 0.12.0's own `mips_m4k` target now drives the core in simulation: new `make verilator_ocd_check` runs `hvl/ocd/mips32_1_ocd_tb` behind OpenOCD's `remote_bitbang` adapter (`remote_bitbang.cpp`, DPI-C, on a free TCP port), with target file `hvl/ocd/mips32_1.cfg` and checks `hvl/ocd/ocd_check.tcl`, little- and big-endian, 18 each. The checks cover halt, registers, memory of every width, a 64-word FASTDATA write, the ECR while running, resume, step, a hardware breakpoint, code run from RAM, and `reset halt` with EJTAGBOOT. OpenOCD found two faults, both fixed. A fetch from dmseg past DERET waited for the probe forever, so the core could not halt again; it is now dropped and its request withdrawn. OpenOCD streams FASTDATA scans without checking SPrAcc, so the four-phase processor-access handshake lost words; it is now two-phase, with a 2-bit Gray-coded tag copied back by the probe, and the CPU side takes up the TAP's tag after a reset. Probe bench 74; the 6 mutants of the new handshake and drop logic are all caught. 43-job regression passes, adding OpenOCD, the ASIC elaboration, the ML505 sv2v conversion and the GX150 stage-0 boot simulation. Still open: the TAP pins on a board for a hardware probe. ([§6.9](#openocd)) |
 | 7.64 | 2026-12-16 | `22b25d2b` | **EJTAG probe side, part 11c: the TAP, dmseg and the PrAcc handshake (`FEAT-086`, step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md)).** New `mips32_1_ejtag_tap`, an EJTAG 2.6 TAP on its own clock `ej_tck`: IDCODE (new parameter `EJTAG_IDCODE`), IMPCODE, ADDRESS, DATA, CONTROL (the ECR), ALL, EJTAGBOOT, NORMALBOOT, FASTDATA and BYPASS; every signal between `ej_tck` and the core clock passes a two-flop synchronizer in a four-phase handshake. New core ports at the end of the list: `ej_tck`, `ej_tms`, `ej_tdi`, `ej_trst_n` in; `ej_tdo`, `ej_tdo_oe`, `ej_prrst`, `ej_perrst` out (open in every wrapper until 11d, which holds the TAP in reset). In debug mode with ProbEn, fetches from dmseg (`0xFF20_0000`-`0xFF2F_FFFF`), and loads and stores there with Debug.LSNM = 0, stay off both AHB masters and are served by the probe one at a time, with Psz and the program's byte lanes in either byte order; dseg is unmapped and uncached in debug mode. EjtagBrk is a debug interrupt; ProbTrap moves the debug vector to `0xFF20_0200` (new `coprocessor_0` input `i_probtrap`); DCR.PE is ProbEn. With EJTAGBOOT a reset enters debug mode at the reset vector, every fetch until then answered NOP with no bus access. `instruction_memory` gains `program_counter_once`: a word fetched once, not kept in the line buffer. New probe bench `mips32_1_ejtag_tb` (`make verilator_ejtag_check`): the bench drives the TAP bit by bit, little- and big-endian, 74 checks. 28 mutants of the new logic: 23 caught; the 5 left are equivalent or back-up guards (BYPASS length, the HSEL gates beside the HTRANS gates, two once-fetch guards). 38-job regression passes (exception bench 680, CP0, `mips32_1x1`/`x2`/`x4`, `instruction_memory` phase, PS1 traces, `perf_smoke`). ([§6.9](#the-tap-and-dmseg)) |
 | 7.63 | 2026-12-16 | `ab38fb6b` | **EJTAG probe side, part 11b: data breakpoints (step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-086`).** New parameter `EJTAG_DBRK` (0, 1 or 2; default 2): DBS and DBA/DBM/DBASID/DBC/DBV per breakpoint in drseg, DCR.DB. A match compares the access type (NoLB, NoSB), the address under DBM, the ASID, the bus lanes (BAI) and, on the lanes BLM leaves, the value. With BE a store, or a load that compares no value, takes the precise debug data break (Debug.DDBS or DDBL) before its bus access, below CpU and the fetch exceptions and above the data Watch, address errors and TLB exceptions; a load that compares a value reads first and takes DDBL as the read returns, with its register unwritten. `data_memory` gains `memory_load_done` and `memory_load_bus` (the bus word read). A load now writes its register only as it leaves EX: every build used to write the unready data on each wait cycle. Exception bench 680 (new EJ_DBRK, EJ_DBRK_BE, and a count of data reads; T59 and T60 expect DCR.DB = 1); 19 mutants all caught; 36-job regression passes. ([§6.9](#hardware-breakpoints-and-drseg)) |
 | 7.62 | 2026-12-16 | `c645c9f0` | **EJTAG probe side, part 11a: drseg, the Debug Control Register and instruction breakpoints (step 11 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-086`).** New `hdl/mips32_1_ejtag.sv`, built with `EJTAG`. In debug mode with the new Debug.LSNM = 0, loads and stores to `0xFF30_0000`-`0xFF3F_FFFF` reach its registers instead of the bus, with no TLB exception. The DCR (Debug.NoDCR is now 0, so Debug resets to `0x02010000`): INTE and NMIE hold the interrupts and NMI outside debug mode, NMIP shows a held NMI, SRE is stored. New parameter `EJTAG_IBRK` (0, 2 or 4; default 4): IBS and IBA/IBM/IBASID/IBC per breakpoint, compared in EX outside debug mode with the ISA mode in PC bit 0. BE takes the new debug instruction break (Debug.DIB), precise, below the asynchronous exceptions and above a faulting fetch; TE only sets IBS.BS. CP0 takes Debug[5:0] as one cause vector, and its interrupt-pending assertion now allows for debug mode. `mips32_1_ejtag.sv` is added to every file list (filelist, ML505, QMTECH, A-E4GX75, IADTM_1000). Exception bench 648 (new EJ_IBRK, EJ_NMIE, EJ_M16; T45-T47 expect NoDCR = 0); 15 mutants of the new logic all caught; the default build is unchanged. ([§6.9](#69-ejtag-debug-mode)) |

@@ -854,9 +854,20 @@ module fpga_top
         .dbg_tdo         ( w_dbg_tdo        ), // [ 1] TDO
         .dbg_cdr         ( w_dbg_cdr        ), // [ 1] Capture-DR
         .dbg_sdr         ( w_dbg_sdr        ), // [ 1] Shift-DR
-        .dbg_udr         ( w_dbg_udr        ));// [ 1] Update-DR
+        .dbg_udr         ( w_dbg_udr        ), // [ 1] Update-DR
+        //-------------------------------------//----------------------------------------
+        // EJTAG TAP chain (FEAT-086)          // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .ej_tck          ( 1'b0             ), // [ 1] No EJTAG probe (EJTAG = 0)
+        .ej_tms          ( 1'b0             ), // [ 1]
+        .ej_tdi          ( 1'b0             ), // [ 1]
+        .ej_trst_n       ( 1'b0             ), // [ 1] Holds the TAPs in reset
+        .ej_tdo          (                  ), // [ 1]
+        .ej_tdo_oe       (                  ), // [ 1]
+        .ej_prrst        (                  ), // [ 1]
+        .ej_perrst       (                  ));// [ 1]
 
-    mips32_1x4_boot_rom_ahb                    //----------------------------------------
+    mips32_1x4_boot_rom_ahb                   //----------------------------------------
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------

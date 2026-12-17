@@ -57,7 +57,9 @@ module mips32_1x1_tb;
         .dint(1'b0),
         .eic_ss(4'd0),
         .eic_local(eic_local),
-        .eic_ack(eic_ack)
+        .eic_ack(eic_ack),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst()
     );
 
     // A rising edge on `request` must send fetch back to the reset vector: the program is

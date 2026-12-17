@@ -52,6 +52,9 @@ R2_TB_NAME := mips32_1_r2_tb
 R2_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(R2_TB_NAME).sv
 EJTAG_TB_NAME := mips32_1_ejtag_tb
 EJTAG_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(EJTAG_TB_NAME).sv
+OCD_TB_NAME := mips32_1_ocd_tb
+OCD_TB_FILES := $(MIPS32_1_HVL_DIRECTORY)/ocd/$(OCD_TB_NAME).sv $(MIPS32_1_HVL_DIRECTORY)/ocd/remote_bitbang.cpp
+OPENOCD ?= /NAS/tools/openocd/0.12.0/bin/openocd
 TLB_TB_NAME := mips32_1_tlb_tb
 TLB_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(TLB_TB_NAME).sv
 
@@ -117,6 +120,15 @@ verilator_cop2_check:
 verilator_ejtag_check:
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(EJTAG_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(EJTAG_TB_NAME) -o V$(EJTAG_TB_NAME) $(VERILOG_HDL_FILES) $(EJTAG_TB_FILE)
 	./obj_dir_$(EJTAG_TB_NAME)/V$(EJTAG_TB_NAME)
+
+# OpenOCD drives the core (FEAT-086 11d): the bench serves OpenOCD's remote_bitbang adapter
+# on a TCP port, and OpenOCD's mips_m4k target halts, reads and writes memory and registers,
+# steps, breaks and resets the core (hvl/ocd/ocd_check.tcl). Needs OpenOCD (OPENOCD=...).
+verilator_ocd_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(OCD_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(OCD_TB_NAME) -o V$(OCD_TB_NAME) $(VERILOG_HDL_FILES) $(OCD_TB_FILES)
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(OCD_TB_NAME) -GBE=1 -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(OCD_TB_NAME)_be -o V$(OCD_TB_NAME) $(VERILOG_HDL_FILES) $(OCD_TB_FILES)
+	$(MIPS32_1_HVL_DIRECTORY)/ocd/run_ocd_check.sh ./obj_dir_$(OCD_TB_NAME)/V$(OCD_TB_NAME) $(OPENOCD) little
+	$(MIPS32_1_HVL_DIRECTORY)/ocd/run_ocd_check.sh ./obj_dir_$(OCD_TB_NAME)_be/V$(OCD_TB_NAME) $(OPENOCD) big
 
 # Directed Release 2 checks (FEAT-051 step 2): Config.AR, DI/EI, WAIT and its wake-up,
 # EHB, and JR.HB dropping the fetch line buffer.
@@ -212,4 +224,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_assert_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_core_lint synthesize_design

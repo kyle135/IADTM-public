@@ -169,7 +169,9 @@ module ps1_cpu
         .i_cop2_busy         ( i_cop2_busy            ),
         .i_cop2_cond         ( 8'd0                   ),
         .o_isc_store         ( w_isc_store            ),
-        .o_isc_addr          ( w_isc_addr             )
+        .o_isc_addr          ( w_isc_addr             ),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst()
     );
 
     //-----------------------------------------------------------------------------------

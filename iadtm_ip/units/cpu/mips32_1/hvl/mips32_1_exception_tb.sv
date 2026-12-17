@@ -350,7 +350,9 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .eic_ss(eic_set), .eic_local(), .eic_ack(eic_ack),
         .perf_ext(4'h0), .hw_irq((TEST == 37) ? eic_ripl : {5'b0, irq}),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
-        .i_iline_hit(iline_hit), .i_iline_data(iline_data));
+        .i_iline_hit(iline_hit), .i_iline_data(iline_data),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     task automatic check(input bit cond, input string name);
         if (cond) begin

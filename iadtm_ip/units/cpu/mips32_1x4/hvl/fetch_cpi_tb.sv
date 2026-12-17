@@ -73,7 +73,9 @@ module fetch_cpi_tb #(
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .o_icache_invalidate(), .o_dcache_invalidate(),
         .o_iline_req(iline_req), .o_iline_addr(iline_addr), .o_iline_cacheable(iline_cacheable),
-        .i_iline_hit(iline_hit), .i_iline_data(iline_data));
+        .i_iline_hit(iline_hit), .i_iline_data(iline_data),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     icache_4kb u_icache (
         .clk(clk), .rst_n(cache_rst_n), .i_invalidate(1'b0), .i_snoop(1'b0), .i_snoop_addr(32'h0),

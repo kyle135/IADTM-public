@@ -61,7 +61,9 @@ module dcache_core_env #(
         .d_HRDATA(d_HRDATA), .d_HREADY(d_HREADY), .nmi(1'b0), .dint(1'b0), .soft_reset(1'b0), .eic_ss(4'd0), .eic_local(), .eic_ack(), .perf_ext(4'h0), .hw_irq(6'b0),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .o_icache_invalidate(), .o_dcache_invalidate(dinv),
-        .i_iline_hit(1'b0), .i_iline_data('0));
+        .i_iline_hit(1'b0), .i_iline_data('0),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     dcache_4kb #(.ENABLE(DCACHE_EN)) u_dcache (
         .clk(clk), .rst_n(cache_rst_n), .i_invalidate(dinv), .i_snoop(1'b0), .i_snoop_addr(32'h0),

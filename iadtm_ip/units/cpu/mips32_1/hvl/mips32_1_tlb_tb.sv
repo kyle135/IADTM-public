@@ -122,7 +122,9 @@ module mips32_1_tlb_tb;
         .o_cop2_rd(), .o_cop2_wdat(), .i_cop2_rdat(32'h0),
         .o_cop2_cmd(), .o_cop2_cmd_valid(),
         .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),
-        .o_isc_store(), .o_isc_addr(), .o_sleep());
+        .o_isc_store(), .o_isc_addr(), .o_sleep(),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     //-------------------------------------------------------------------------
     // Encoders and a small assembler

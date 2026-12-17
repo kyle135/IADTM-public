@@ -24,6 +24,10 @@ bring-up image (`iadtm_fpga/altera/cyclone_iv/a-e4gx75`).
 - `hw_irq`, `nmi`, `soft_reset`, `dint` and `eic_ss` are ports, passed straight to the core,
   and `eic_local`/`eic_ack` come back out (FEAT-051). `ll_invalidate` and the CP2 inputs are
   tied to 0. The A-E4GX image ties every interrupt input to 0.
+- The EJTAG TAP ports `ej_tck`, `ej_tms`, `ej_tdi`, `ej_trst_n`, `ej_tdo`, `ej_tdo_oe`,
+  `ej_prrst` and `ej_perrst` pass straight to the core (FEAT-086; with `EJTAG`, see the
+  [`mips32_1` README](../mips32_1/README.md) §6.9). Tie `ej_trst_n` low with no probe, as the
+  A-E4GX and ML505 tops do.
 - Parameters `SHADOW_SETS` (1), `EIC_ENABLE` (0), `BIG_ENDIAN` (0), `EJTAG` (0) and `MIPS16`
   (0) pass to the core; the defaults are the core's own. The
   [`mips32_1` README](../mips32_1/README.md) describes each option and port.
@@ -72,6 +76,7 @@ and is marked **Complete**.
 
 | Date | Change | Engineer |
 |------|--------|----------|
+| 2026-12-16 | FEAT-086: the EJTAG TAP ports `ej_*` brought out; the A-E4GX and ML505 tops and the bench tie `ej_trst_n` low. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-051 options and ports brought out: parameters `SHADOW_SETS`, `EIC_ENABLE`, `BIG_ENDIAN`, `EJTAG`, `MIPS16`; ports `hw_irq`, `nmi`, `soft_reset`, `dint`, `eic_ss`, `eic_local`, `eic_ack` (were tied off inside). The A-E4GX top ties the new inputs to 0. Bench: all options on, NMI and soft reset restart fetch. | Kyle D. Gilsdorf |
 | 2026-12-07 | Accuracy pass: no cache in the wrapper, interrupts tied off, the memory map belongs to the system, Gates 5 and 6 complete on the A-E4GX. | Kyle D. Gilsdorf |
 | 2026-07-21 | Added unit README with the staged gate ladder. | Kyle D. Gilsdorf |

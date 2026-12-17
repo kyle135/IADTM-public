@@ -517,7 +517,9 @@ module asic_top
         .hw_irq                 ( w_cpu_irq                  ), // [I][6]    Peripheral interrupts
         .nmi                    ( '0                         ), // [I][N]    No NMI source (FEAT-051)
         .soft_reset             ( '0                         ), // [I][N]    No soft-reset source
-        .dint                   ( '0                         )  // [I][N]    No EJTAG probe (EJTAG = 0)
+        .dint                   ( '0                         ),  // [I][N]    No EJTAG probe (EJTAG = 0)
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst()
     );
 
     //-----------------------------------------------------------------------------------

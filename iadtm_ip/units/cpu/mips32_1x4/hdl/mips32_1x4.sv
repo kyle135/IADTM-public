@@ -105,7 +105,19 @@ module mips32_1x4 #(
     output wire                   dbg_tdo,
     input  wire                   dbg_cdr,
     input  wire                   dbg_sdr,
-    input  wire                   dbg_udr
+    input  wire                   dbg_udr,
+    //---------------------------------------------------------------------------------
+    // EJTAG TAP (FEAT-086), with EJTAG; tie ej_trst_n low when no probe is fitted
+    // The cores' TAPs form one chain: TDI → core 0 → core 1 → ... → TDO (one 5-bit IR each)
+    //---------------------------------------------------------------------------------
+    input  wire                   ej_tck,      // TCK, independent of the core clock
+    input  wire                   ej_tms,      // TMS
+    input  wire                   ej_tdi,      // TDI
+    input  wire                   ej_trst_n,   // TRST*: asynchronous TAP reset
+    output wire                   ej_tdo,      // TDO (changes on the falling edge of TCK)
+    output wire                   ej_tdo_oe,   // TDO is driven (Shift-IR, Shift-DR)
+    output wire                   ej_prrst,    // ECR.PrRst (TCK domain): reset the core
+    output wire                   ej_perrst    // ECR.PerRst (TCK domain): reset the peripherals
 );
 
     //-----------------------------------------------------------------------------------
@@ -209,6 +221,16 @@ module mips32_1x4 #(
     // IL/DL = 3 (2 << 3 = 16 bytes), IA/DA = 0 (one way). No D-cache when DCACHE_ENABLE = 0.
     localparam logic [8:0] L1_CONFIG1 = {3'd2, 3'd3, 3'd0};
 
+
+    // EJTAG (FEAT-086): one TAP chain through the cores, core 0 nearest TDI
+    wire [NUM_CORES:0]   w_ej_chain;
+    wire [NUM_CORES-1:0] w_ej_oe, w_ej_prrst, w_ej_perrst;
+    assign w_ej_chain[0] = ej_tdi;
+    assign ej_tdo        = w_ej_chain[NUM_CORES];
+    assign ej_tdo_oe     = |w_ej_oe;
+    assign ej_prrst      = |w_ej_prrst;
+    assign ej_perrst     = |w_ej_perrst;
+
     genvar core_id;
     
     generate
@@ -278,7 +300,12 @@ module mips32_1x4 #(
                 .o_iline_addr        (w_iline_addr[core_id]),
                 .o_iline_cacheable   (w_iline_cacheable[core_id]),
                 .i_iline_hit         (w_iline_hit[core_id]),
-                .i_iline_data        (w_iline_data[core_id])
+                .i_iline_data        (w_iline_data[core_id]),
+
+                // EJTAG TAP chain (FEAT-086)
+                .ej_tck ( ej_tck ), .ej_tms ( ej_tms ), .ej_tdi ( w_ej_chain[core_id] ), .ej_trst_n ( ej_trst_n ),
+                .ej_tdo ( w_ej_chain[core_id+1] ), .ej_tdo_oe ( w_ej_oe[core_id] ),
+                .ej_prrst ( w_ej_prrst[core_id] ), .ej_perrst ( w_ej_perrst[core_id] )
             );
 
             // Private 4KB D-cache per core (wires if DCACHE_ENABLE = 0)

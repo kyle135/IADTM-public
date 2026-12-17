@@ -45,7 +45,9 @@ module mips32_1x4_tb;
         .d_HWDATA(d_HWDATA),
         .d_HRDATA(32'b0),
         .d_HREADY(d_HREADY),
-        .hw_irq(hw_irq), .nmi('0), .soft_reset('0), .dint('0)
+        .hw_irq(hw_irq), .nmi('0), .soft_reset('0), .dint('0),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst()
     );
 
     initial begin

@@ -68,7 +68,9 @@ module mips32_1x4_opts_tb #(
         .d_HSEL(d_HSEL), .d_HADDR(d_HADDR), .d_HWRITE(d_HWRITE), .d_HSIZE(d_HSIZE),
         .d_HTRANS(d_HTRANS), .d_HPROT(d_HPROT), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(d_ready),
-        .hw_irq(6'b0), .nmi(nmi), .soft_reset(soft_reset), .dint(dint));
+        .hw_irq(6'b0), .nmi(nmi), .soft_reset(soft_reset), .dint(dint),
+        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
+        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
     //-----------------------------------------------------------------------------------
     // Scoreboard
