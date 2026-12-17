@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 7: the open BIOS boots a real cartridge and the cartridge
 //  displays. Every ROM is an outside image (make cart_check gives them: ngdevkit's

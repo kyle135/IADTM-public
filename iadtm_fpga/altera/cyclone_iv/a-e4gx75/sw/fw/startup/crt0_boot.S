@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * A-E4GX boot ROM reset entry (copied from the ML505), linked at the reset vector 0xBFC0_0000 (kseg1).
  *

@@ -1,6 +1,6 @@
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        reset_synchronizer_tb.sv
 // Description: Directed, self-checking testbench for `reset_synchronizer`.
 //              Checks asynchronous assertion (with the clock running and with it

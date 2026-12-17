@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #------------------------------------------------------------------------------
 # A-E4GX V3.0 (EP4CGX75) image: Quartus project bringup/gx75_bringup
 # (PCIe Gen1 x4, 1 GiB DDR2, mips32_1x1; see README.md).

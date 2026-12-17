@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; branch: every Bcc condition taken and not taken, BRA .S/.W, DBcc, JMP and JSR in
 ; several addressing modes, BSR/JSR/RTS nesting with the stack pointer checked.

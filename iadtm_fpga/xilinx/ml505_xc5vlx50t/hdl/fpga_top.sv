@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // Top-level FPGA module for the ML505 board with XC5VLX50T FPGA.
 //

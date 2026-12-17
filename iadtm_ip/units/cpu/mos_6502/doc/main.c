@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // 6502 CPU Emulator
 // https://6502.org/users/obelisk/6502/reference.html#LDA
 

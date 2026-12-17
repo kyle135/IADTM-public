@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ============================================================================
 // File:    ethernet_mac_tb.sv
 // Module:  ethernet_mac_tb

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 FUSED_MULTIPLY_ADD_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 FUSED_MULTIPLY_ADD_HDL_DIRECTORY := $(abspath $(FUSED_MULTIPLY_ADD_DIRECTORY)/hdl)

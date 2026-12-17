@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // rtl_common.vh — Shared type definitions for avalon_memory_mapped_traffic_generator
 //
 // Included inside the module body of avalon_memory_mapped_traffic_generator.sv.

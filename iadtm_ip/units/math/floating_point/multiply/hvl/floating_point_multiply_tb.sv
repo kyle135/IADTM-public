@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        floating_point_multiply_tb.sv
 // Module:      floating_point_multiply_tb
 // Description: Directed testbench for `floating_point_multiply` (combinational).

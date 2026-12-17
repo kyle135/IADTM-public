@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        axim_spi_tb.sv
 // Module:      axim_spi_tb
 // Description: Directed testbench for the `axim_spi` AXI4-Lite peripheral.

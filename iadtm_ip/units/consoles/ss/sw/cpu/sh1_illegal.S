@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   sh1_illegal.S
   Saturn Gate 1, SH1 = 1 build: the nine SH-2-only instructions (DMULS.L, DMULU.L,
   MUL.L, MAC.L, DT, BF/S, BT/S, BRAF, BSRF) raise the general illegal instruction

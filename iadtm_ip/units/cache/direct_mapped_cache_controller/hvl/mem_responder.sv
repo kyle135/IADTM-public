@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // mem_responder — reactive component that acts as the fake DRAM seen by the DUT.
 //
 // It watches the memory-side outputs of the cache (mem_req, mem_addr, mem_we,

@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /* MIPS16e end-to-end check: GCC -mips16 code calling MIPS32 code and back. */
 typedef unsigned int u32;
 #ifdef HOST

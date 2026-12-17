@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Host side of the ML505 PCIe endpoint (10ee:0007, subsystem 10ee:0505).
 
   ml505_host.py find                 lspci view of the board

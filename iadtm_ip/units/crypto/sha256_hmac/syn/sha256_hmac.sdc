@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # sha256_hmac: Quartus constraints for `make altera_impl` (the data buses and the digest
 # are virtual pins: the top has 337 ports, more than the device has pins)

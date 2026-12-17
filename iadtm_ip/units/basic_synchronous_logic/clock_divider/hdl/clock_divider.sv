@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module clock_divider #(parameter integer DIVISOR = 4) (
     input  wire        clk,
     input  wire        rst_n,

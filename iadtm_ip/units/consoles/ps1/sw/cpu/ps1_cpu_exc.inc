@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // ps1_cpu_exc.inc - exception handler and helpers for the Gate 3 programs
 //

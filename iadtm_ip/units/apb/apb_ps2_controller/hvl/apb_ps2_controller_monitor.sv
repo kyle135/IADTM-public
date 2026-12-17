@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_ps2_controller_monitor extends uvm_component;
     `uvm_component_utils(apb_ps2_controller_monitor)
 

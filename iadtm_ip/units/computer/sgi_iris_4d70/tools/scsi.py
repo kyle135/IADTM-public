@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """WD33C93 SCSI controller and SCSI targets for the IP4 reference model.
 
 The controller is modelled at the level of whole SCSI exchanges, not bus signals: a

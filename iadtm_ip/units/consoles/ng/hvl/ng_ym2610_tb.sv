@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_ym2610 (Gate 3: registers and timers). The bench
 //  drives i_ce every third master clock, as ng_clkgen does, and counts i_ce pulses.

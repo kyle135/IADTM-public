@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; --------------------------------------------------------------------------------------
 ; Mega Drive Gate 7 Z80 program (self-written; assembled with sw/z80asm.py). It sums the
 ; 256 cartridge bytes at $000400 through the bank window, over and over, while the 68000

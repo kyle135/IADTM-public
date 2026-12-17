@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Sprite reference for the Neo Geo benches (Gate 6), included inside a bench module.
 //  Written from MAME's parse_sprites and draw_sprites (src/mame/snk/neogeo_spr.cpp),

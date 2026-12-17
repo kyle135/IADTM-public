@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 5 cartridge test (self-written; see ../README.md): five screens drawn
 ; by the VDP's planes and window, each held for the bench to compare with the frame

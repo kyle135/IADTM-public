@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Jump target: J and JAL take {branch_pc[31:28], instr_index, 2'b00}; any
         // other jump (JR, JALR) takes jump_target

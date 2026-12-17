@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_snd_mix. The bench sums the PSG level itself over each
 //  1,008 clocks and works out every output sample. Named checks:

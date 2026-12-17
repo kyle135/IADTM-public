@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * Minimal NES hello-world for cc65.
  * Writes a short message to the first nametable and uses a simple palette.

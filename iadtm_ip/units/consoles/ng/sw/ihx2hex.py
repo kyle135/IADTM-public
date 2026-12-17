@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert an Intel HEX file (sdldz80 output) to a $readmemh image of bytes.
 
 Each data record becomes an @address line followed by its bytes, so the image sets only

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_sprite (Gate 6). The bench is the raster, both VRAMs
 //  (the slow one's read port shared with a fix layer that takes it at random) and the

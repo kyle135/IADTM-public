@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Host utility for EP4CE6 SDRAM monitor UART protocol.
 
 Protocol commands:

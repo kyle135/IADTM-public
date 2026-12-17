@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * ML505 bring-up firmware.
  *

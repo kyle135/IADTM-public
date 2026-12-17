@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 RING_COUNTER_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 RING_COUNTER_HDL_DIRECTORY := $(abspath $(RING_COUNTER_DIRECTORY)/hdl)

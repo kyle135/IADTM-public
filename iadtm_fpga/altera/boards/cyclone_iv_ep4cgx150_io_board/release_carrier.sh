@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 set -euo pipefail
 
 cd "$(dirname "$0")"

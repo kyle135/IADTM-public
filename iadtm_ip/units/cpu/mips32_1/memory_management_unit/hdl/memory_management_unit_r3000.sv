@@ -2,7 +2,7 @@
 // Licensing:       Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //                  SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:         It's All Digital To Me
-// Engineer:        Kyle D. Gilsdorf
+// Author:          Kyle D. Gilsdorf
 // Module Name:     memory_management_unit_r3000
 // Description:     The R3000's MMU, for mips32_1's R3000A mode with TLB_ENABLE = 1
 //                  (FEAT-051): a fully associative TLB of 64 entries, each mapping one 4 KB

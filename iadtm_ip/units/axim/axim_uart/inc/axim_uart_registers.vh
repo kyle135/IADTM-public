@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
     localparam reg [7:0] RBR = 8'h00;           // Receiver Buffer Register
     localparam reg [7:0] THR = 8'h00;           // Transmitter Holding Register
     localparam reg [7:0] IER = 8'h04;           // Interrupt Enable Register

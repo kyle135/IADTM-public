@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // File Name: ps1_mdec_tb.sv
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: ps1_mdec against sw/tools/ps1_mdec_ref.py (FEAT-085, step 2)

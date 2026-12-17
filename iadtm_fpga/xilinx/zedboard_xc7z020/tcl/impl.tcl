@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Place, route and bitstream. Run from build/ by "make bit".
 #   vivado -mode batch -source impl.tcl -tclargs <post_synth.dcp> <out.bit>
 # Stops before write_bitstream if setup or hold slack is negative, so a .bit in

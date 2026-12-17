@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_psg, with i_ce every 15 master clocks as on the board.
 //  The bench measures the output in generator steps (240 master clocks), and runs its own

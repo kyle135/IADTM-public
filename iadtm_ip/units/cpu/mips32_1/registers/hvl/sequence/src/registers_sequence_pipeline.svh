@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Pipeline Register Passthrough Tests
         // Verifies that decoded instruction fields from the ID stage

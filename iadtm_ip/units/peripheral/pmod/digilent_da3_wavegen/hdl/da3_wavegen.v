@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // da3_wavegen.v - Basys 2 (Spartan-3E) + Digilent PmodDA3 (AD5541A, 16-bit DAC)
 //
 // A simple function generator. The PmodDA3 output (SMA jack) swings 0 V..2.5 V.

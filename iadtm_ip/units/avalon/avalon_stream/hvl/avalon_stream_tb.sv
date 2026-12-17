@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ============================================================================
 // File:    avalon_stream_tb.sv
 // Module:  avalon_stream_tb

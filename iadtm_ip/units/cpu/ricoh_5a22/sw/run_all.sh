@@ -1,4 +1,5 @@
 #!/bin/bash
+# Author: Kyle D. Gilsdorf
 # Run every ricoh_5a22 self-checking bench, then the instruction regression.
 set -euo pipefail
 SW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

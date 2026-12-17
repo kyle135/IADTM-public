@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Register zero ($zero / R0) Protection Tests
         // MIPS architectural rule: R0 must always read as zero.

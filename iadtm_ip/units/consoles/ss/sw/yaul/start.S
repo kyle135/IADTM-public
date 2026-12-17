@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   start.S
   Saturn Gate 1: the startup for C programs built against Yaul (libyaul) that run on
   hit_sh2 alone in the trace bench. The vector table, handlers and STATUS come from

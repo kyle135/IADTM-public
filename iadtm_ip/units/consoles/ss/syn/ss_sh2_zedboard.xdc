@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CERN-OHL-P-2.0
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for syn/ss_sh2_zedboard.sv, the
 # hit_sh2 smoke test (FEAT-082, Gate 2). Pin sites as the repository's other ZedBoard
 # constraints (Zedboard-Master.xdc): the LEDs are in bank 33 (3.3 V); the switches and

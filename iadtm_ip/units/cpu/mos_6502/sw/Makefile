@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 PYTHON   ?= python3
 OUT_DIR  ?= out
 HEX_OUT  ?= $(OUT_DIR)/test_rom.hex

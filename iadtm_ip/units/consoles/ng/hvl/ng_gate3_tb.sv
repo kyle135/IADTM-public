@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 3: the Z80 sound subsystem without sound. The 68000 boots
 //  sw/ng_gate3.s from the system ROM model (+SROM=<hex> overrides it) and the Z80 runs

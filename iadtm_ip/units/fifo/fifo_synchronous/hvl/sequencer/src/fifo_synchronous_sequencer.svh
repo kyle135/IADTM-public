@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __FIFO_SYNCHRONOUS_SEQUENCER__SVH
     `define __FIFO_SYNCHRONOUS_SEQUENCER__SVH
 //-----------------------------------------------------------------------------

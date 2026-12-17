@@ -8,7 +8,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 interface shift_rotate_interface #(parameter int D = 32, parameter int S = $clog2(D));
     logic [D-1:0] a;

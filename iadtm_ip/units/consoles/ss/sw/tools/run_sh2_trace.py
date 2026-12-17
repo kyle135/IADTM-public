@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the Saturn Gate 1 SH-2 trace suite.
 
 For every program: assemble it (directed .S, with sh-elf GCC) or generate it (random

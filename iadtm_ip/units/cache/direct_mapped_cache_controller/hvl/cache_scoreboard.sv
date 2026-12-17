@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_scoreboard — self-checking reference model for the direct-mapped cache.
 //
 // The scoreboard maintains two software-model data structures:

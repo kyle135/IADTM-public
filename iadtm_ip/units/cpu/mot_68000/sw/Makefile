@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #------------------------------------------------------------------------------
 # mot_68000 software flow (Gate 10): assemble self-checking 68000 test programs
 # with vasm and run them on hvl/mot_68000_program_tb.sv. See README.md.

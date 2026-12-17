@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PHASE_GENERATOR_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 PHASE_GENERATOR_HDL_DIRECTORY := $(abspath $(PHASE_GENERATOR_DIRECTORY)/hdl)

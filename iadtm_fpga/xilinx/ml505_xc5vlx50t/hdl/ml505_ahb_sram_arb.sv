@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // AHB-Lite instruction/data port arbiter driving one zbt_sram_controller command
 // port (i_req/i_wr_en/i_addr/i_byte_en/i_wdata + o_rdata/o_rdata_valid - the

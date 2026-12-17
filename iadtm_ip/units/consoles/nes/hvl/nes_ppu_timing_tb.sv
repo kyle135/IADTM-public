@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //--------------------------------------------------------------------------------------
 //  File:        nes_ppu_timing_tb.sv
 //  Module:      nes_ppu_timing_tb

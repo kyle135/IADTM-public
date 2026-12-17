@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __FIFO_TO_AXISSEQUENCER__SVH
     `define __FIFO_TO_AXISSEQUENCER__SVH
 //-----------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 //-----------------------------------------------------------------------------
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
+//              Author: Kyle D. Gilsdorf
 // Unit Name:   square_root
 // Modeling:    Combinational
 // Description: Integer square root: root = floor(sqrt(value)) for an unsigned

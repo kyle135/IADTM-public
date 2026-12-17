@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module decoder_tb;
     reg [2:0] address = 3'd0;
     wire [7:0] out;

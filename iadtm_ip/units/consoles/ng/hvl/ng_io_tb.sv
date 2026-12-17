@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_io. The bench drives the device bus as ng_cpu_map
 //  does (select, offset, byte enables, data, and a one-clock write pulse) and compares

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // hilo_overlap.S - Gate 1: HI/LO writes while a multiply or divide is running
 //

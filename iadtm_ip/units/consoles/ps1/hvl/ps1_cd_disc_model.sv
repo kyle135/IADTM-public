@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // File Name: ps1_cd_disc_model.sv
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: A disc for ps1_cdrom's image port, made up by rule

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_mem_model — software model of main memory shared between the memory
 // responder (which uses it to answer FILL requests) and the scoreboard (which
 // uses it as the ground truth when predicting CPU read responses after misses).

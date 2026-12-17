@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICAL_MONITOR_SVH__
     `define __LOGICAL_MONITOR_SVH__
 class logical_monitor extends uvm_monitor;

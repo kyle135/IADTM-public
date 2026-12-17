@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // sd_reader.v - Basys 2 (Spartan-3E) + iCESugar PMOD-SDCARD (SPI mode)
 //
 // Press BTN0: the FPGA initializes the SD card in SPI mode and reads

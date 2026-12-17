@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        ahb_to_apb_tb.sv
 // Module:      ahb_to_apb_tb
 // Description: Self-checking testbench for ahb_to_apb.

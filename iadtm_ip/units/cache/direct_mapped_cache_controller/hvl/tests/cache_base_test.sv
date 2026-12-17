@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_base_test — base class for all cache tests.
 //
 // Handles the boilerplate every test needs:

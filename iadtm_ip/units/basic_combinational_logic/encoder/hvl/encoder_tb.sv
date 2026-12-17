@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module encoder_tb;
     reg [7:0] in = 8'h00;
     wire [2:0] code;

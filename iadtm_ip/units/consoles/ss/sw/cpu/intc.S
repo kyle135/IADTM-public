@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   intc.S
   Saturn Gate 2: the SH7604 interrupt controller's registers and arbitration (HM
   section 5).

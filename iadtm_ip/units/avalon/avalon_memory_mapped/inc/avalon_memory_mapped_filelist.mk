@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #-------------------------------------------------------------------------------
 AVALON_MM_INC_MAKEFILE    := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 AVALON_MM_INC_DIR         := $(dir $(AVALON_MM_INC_MAKEFILE))

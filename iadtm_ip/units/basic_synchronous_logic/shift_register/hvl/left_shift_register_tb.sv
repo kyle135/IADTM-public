@@ -2,7 +2,7 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        left_shift_register_tb.sv
 // Module:      left_shift_register_tb
 // Description: iverilog-compatible directed TB for left_shift_register.

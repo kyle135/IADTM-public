@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """
 Create the mechanical foundation for the I/O daughterboard PCB:
   - board outline (Edge.Cuts) matching the QMTECH core board, 84.1 x 67.1 mm

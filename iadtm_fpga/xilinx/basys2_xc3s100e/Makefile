@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 TARGET ?= blink
 # sms/nes/tg16/io_demo are sized for an XC3S250E; this board's actual FPGA is
 # an XC3S100E (confirmed via djtgcfg JTAG IDCODE 0x01c10093), which is too

@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; mot_68000 Gate 12 system programs, shared header (see hdl/mot_68000_system.sv).
 ;

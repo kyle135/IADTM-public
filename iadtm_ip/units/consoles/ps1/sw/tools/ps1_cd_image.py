@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build a PS1 disc image (FEAT-040, Gate 8) from a CUE sheet and its BIN file(s).
 
 Usage: ps1_cd_image.py GAME.cue OUT.img [--region A|E|I|none] [--toc]

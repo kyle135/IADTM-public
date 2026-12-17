@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

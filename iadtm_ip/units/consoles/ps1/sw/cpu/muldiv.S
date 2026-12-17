@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // muldiv.S - Gate 1: MULT, MULTU, DIV, DIVU, MFHI, MFLO, MTHI, MTLO
 //

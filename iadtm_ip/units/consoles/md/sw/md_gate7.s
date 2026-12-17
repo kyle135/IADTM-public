@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 7 cartridge test (self-written; see ../README.md): the VDP's DMA from
 ; the 68000. Tests 1-8 check transfers by reading the memories back through the ports;

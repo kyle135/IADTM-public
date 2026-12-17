@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // FEAT-015 board test: the mips32_1x4 D-caches (dcache_4kb) on the GX150.
 //
 // Runs from the boot ROM on core 0, then on all four cores (core 0 releases 1-3 through

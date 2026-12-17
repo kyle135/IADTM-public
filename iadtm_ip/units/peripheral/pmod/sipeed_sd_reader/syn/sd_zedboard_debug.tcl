@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # ILA on sd_zedboard's r_dbg_* taps (sourced by run_xilinx_impl.tcl after synthesis when
 # XILINX_IMPL_DEBUG_TCL points here). 16384 samples at 50 MHz, stored only on r_dbg_chg

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """PCIe transmitter analog settings of the bring-up image (BAR0 0x2040, HW-030).
 
     gx75_gxb.py show                      requested and applied VOD / pre-emphasis

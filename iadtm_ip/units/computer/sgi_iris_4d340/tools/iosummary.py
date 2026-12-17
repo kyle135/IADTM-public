@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Summarize an ip7sim --io-log: per 64 KB region, in order of first access."""
 import sys, collections
 regions = collections.OrderedDict()

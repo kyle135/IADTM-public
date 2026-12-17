@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  md_map_ref.svh -- reference decode of the Mega Drive 68000 memory map, for the md
 //  benches. Written from the README's memory map table with plain address comparisons,

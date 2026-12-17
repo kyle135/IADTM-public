@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Gate 11 timing constraints for OpenSTA (OSU018); syn/mot_68000_ml505.ucf is the
 # ISE equivalent.
 #

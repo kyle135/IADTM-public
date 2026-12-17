@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; alu_mem: the ALU family with An, #<data> and memory operands -- <ea>,Dn and
 ; <ea>,An (ADDA/SUBA/CMPA) sources, Dn,<ea> read-modify-write, the immediates

@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * ML505 peripheral map for mips32_1x1 firmware.
  *

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #ifndef DIVIDE_H
 #define DIVIDE_H
 

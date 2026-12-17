@@ -1,4 +1,5 @@
 #!/bin/bash
+# Author: Kyle D. Gilsdorf
 # Build one ricoh_5a22 testbench with Verilator: build_tb.sh <tb_module> [out_dir]
 # Compiles every hdl/*.sv plus hvl/<tb_module>.sv; the simulator lands in <out_dir>/sim.
 set -euo pipefail

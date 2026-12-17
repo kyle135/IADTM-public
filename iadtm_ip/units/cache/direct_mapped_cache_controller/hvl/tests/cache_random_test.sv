@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_random_test — fires 500 randomized read/write transactions at the DUT.
 //
 // The scoreboard checks every response so any functional bug will be caught

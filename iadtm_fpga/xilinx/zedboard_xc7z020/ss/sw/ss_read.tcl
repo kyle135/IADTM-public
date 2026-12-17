@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Read the Saturn on the ZedBoard (hdl/ss_zedboard_top.sv, Saturn Gate 3 step 4) over the
 # ZedBoard's USB-JTAG: the PS GPIO's EMIO pins (EMIO 1:0 from the PS pick what EMIO 63:0
 # show) and, through the A9, the DDR. Run after make program.

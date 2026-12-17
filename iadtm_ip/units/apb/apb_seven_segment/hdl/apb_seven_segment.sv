@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (kyle.gilsdorf@e-space.com)
+//  Author:      Kyle D. Gilsdorf
 //  File:        apb_seven_segment.sv
 //  Module:      apb_seven_segment
 //  Description:

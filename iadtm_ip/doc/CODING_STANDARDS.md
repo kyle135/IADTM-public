@@ -42,7 +42,7 @@ Every `.sv` RTL file begins with this exact header block (fill in `<…>` fields
 //---------------------------------------------------------------------------------------
 //  Copyright (c) <YEAR> It's All Digital to Me
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        <filename>.sv
 //  Module:      <module_name>
 //  Description:

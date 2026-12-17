@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // Company:         It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:        Kyle D. Gilsdorf
+// Author:          Kyle D. Gilsdorf
 // Module Name:     apb_agent
 // Description:     UVM Agent
 //-------------------------------------------------------------------------------------------------

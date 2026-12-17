@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_adpcmb. sw/ng_adpcmb_gen.py writes a 256 KiB ROM, a
 //  script of port A register writes and, from its own model, the left and right outputs

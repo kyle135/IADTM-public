@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  sdram_512m16_controller_tb.sv
 //  Self-contained checker for the board's SDR controllers (ENGINE 1 = sdram_512m16_controller,

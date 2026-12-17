@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  APB SD-card SPI smoke controller
 //  Purpose: Minimal SPI-mode probe path for microSD bring-up (slot 7 / 0x1000_01C0).

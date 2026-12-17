@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Measure instruction times on the program bench and compare them with the MC68000
 datasheet (Gate 13). See cycle_table.py for the cases and how each is measured.
 

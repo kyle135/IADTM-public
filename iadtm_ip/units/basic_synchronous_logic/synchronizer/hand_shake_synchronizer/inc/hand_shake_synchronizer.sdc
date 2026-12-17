@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 set period $::env(CLOCK_PERIOD)
 set io_delay [expr $period * $::env(IO_DELAY_CONSTRAINT) / 100]
 

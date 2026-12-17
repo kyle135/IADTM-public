@@ -5,7 +5,7 @@
 
 > **Unit:** `Math / fixed_point / add`
 > **License:** [CERN-OHL-P-2.0](../../../../../LICENSE)
-> **Author:** Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+> **Author:** Kyle D. Gilsdorf
 
 ## Overview
 

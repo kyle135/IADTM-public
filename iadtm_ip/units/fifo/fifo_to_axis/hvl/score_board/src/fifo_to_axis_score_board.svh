@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM scoreboard for the fifo_to_axis. Maintains an internal
 //              reference queue: FIFO writes push data, AXI-Stream handshakes
 //              pop and compare. Includes functional coverage for data

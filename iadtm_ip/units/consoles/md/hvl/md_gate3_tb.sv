@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 3: the 68000 runs sw/md_gate3.s (+ROM=<hex> for another
 //  image), which loads and drives the Z80 program sw/md_gate3_z80.asm. Besides the

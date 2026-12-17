@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 module avalon_memory_mapped_traffic_generator
 #(

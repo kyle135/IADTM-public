@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // apb_spi_tb: register checks on a two-chip-select apb_spi, then a second apb_spi with
 // the Cyclone IV GX150 board's flash parameters (PCLK:SCLK = 4, SA = 32) reading

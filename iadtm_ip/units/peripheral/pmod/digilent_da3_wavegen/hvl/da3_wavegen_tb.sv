@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        da3_wavegen_tb.sv
 // Module:      da3_wavegen_tb
 // Description: Self-checking bench for da3_wavegen (VER-042). A PmodDA3 (AD5541A) model

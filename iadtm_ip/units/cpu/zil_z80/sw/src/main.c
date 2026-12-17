@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 /*
  * Bare-metal Z80 software harness for instruction-exercise regression.
  *

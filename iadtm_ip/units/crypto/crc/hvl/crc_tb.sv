@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        crc_tb.sv
 // Module:      crc_tb
 // Description: Directed testbench for the parameterised `crc` module.

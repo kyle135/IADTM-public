@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the ricoh_5a22 emulation-mode instruction regression.
 
 Usage

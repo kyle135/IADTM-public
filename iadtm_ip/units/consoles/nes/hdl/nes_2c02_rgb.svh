@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //--------------------------------------------------------------------------------------
 // File:        nes_2c02_rgb.svh
 // Description: 2C02 colour functions, included inside nes_2c02_background and

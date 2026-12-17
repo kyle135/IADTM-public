@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype wire
 module karatsuba_multiplier
 #(

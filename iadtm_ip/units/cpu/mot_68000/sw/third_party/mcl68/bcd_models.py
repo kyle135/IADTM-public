@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Where the MCL68 ABCD/SBCD/NBCD errata come from (see errata.txt).
 
 MCL68's BCD tests loop over every pair of bytes from $99 down to $00, most of them

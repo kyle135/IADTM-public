@@ -1,6 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
+//               Author: Kyle D. Gilsdorf
 // Unit Name:    fp_host_check_top
 // Description:  The floating_point sub-units at D = 32 and D = 64, side by side, for
 //               fp_host_check.cpp (make host_check), which drives them from C++ and checks

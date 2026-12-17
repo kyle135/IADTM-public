@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        ricoh_5a22_defs.svh
 //  Description:
 //      Shared 65C816 encodings (mnemonic IDs, addressing modes, operand width

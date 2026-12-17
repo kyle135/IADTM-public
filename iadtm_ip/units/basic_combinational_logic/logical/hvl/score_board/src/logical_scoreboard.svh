@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICAL_SCOREBOARD_SVH__
    `define __LOGICAL_SCOREBOARD_SVH__
 //---------------------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #ifndef SHIFT_ROTATE_H
 #define SHIFT_ROTATE_H
 

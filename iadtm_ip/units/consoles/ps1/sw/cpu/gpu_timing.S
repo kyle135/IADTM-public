@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // gpu_timing.S - Gate 5: the GPU's video timing, and the timers and VBLANK on it
 //

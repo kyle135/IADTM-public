@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICAL_DRIVER_SVH__
     `define __LOGICAL_DRIVER_SVH__
 //---------------------------------------------------------------------------------

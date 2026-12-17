@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 create_clock [get_ports i_clk] -name core_clk -period 139.665
 
 # External control inputs are not phase-related to i_clk.

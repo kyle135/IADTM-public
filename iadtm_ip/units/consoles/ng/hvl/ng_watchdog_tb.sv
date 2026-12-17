@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_watchdog, with a short period (PERIOD = 1000,
 //  RST_CLOCKS = 32) and once at the default period. Every clock, o_rst_n and o_fired

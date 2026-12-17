@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // Gate 13 cycle-accurate-timing probe (first slice): runs sw/system/timing.s -- a fixed,

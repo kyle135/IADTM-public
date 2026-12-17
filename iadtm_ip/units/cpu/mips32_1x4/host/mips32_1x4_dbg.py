@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """JTAG debug for the mips32_1x4 quad-core complex (HW-017).
 
 Talks to mips32_1x4_debug through its virtual JTAG node (Altera sld_virtual_jtag) with

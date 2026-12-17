@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run a Klaus Dormann-style 6502/65C02 functional test ROM on the ricoh_5a22 core.
 
 The ROM image is third-party and not stored in this repository. Fetch it from

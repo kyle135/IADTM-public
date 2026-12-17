@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # RZRD on-board VGA bring-up: 640x480 at 60 Hz colour bars on the board's DE-15.
 # Build: make vga_test (from rzrd_ep4ce6/), or quartus_sh --flow compile rzrd_vga_colour_bars
 set_global_assignment -name FAMILY "Cyclone IV E"

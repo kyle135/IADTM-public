@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // File Name: ps1_cdrom.sv
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: PS1 CD-ROM drive and controller (Gate 8), from psx-spx "CDROM Drive"

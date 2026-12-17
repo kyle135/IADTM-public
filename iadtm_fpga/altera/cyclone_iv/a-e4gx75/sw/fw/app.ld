@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * A-E4GX program-RAM image: linked at 0x8000_0000 (kseg0, physical 0), copied
  * there from DDR2 by the boot-ROM loader and entered at _start. Everything

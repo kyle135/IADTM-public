@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // spu_random.S - Gate 6: pseudo-random SPU voices, every audio sample compared
 //

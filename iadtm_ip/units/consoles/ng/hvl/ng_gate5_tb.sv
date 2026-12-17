@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 5: the fix layer and video output. The 68000 boots
 //  sw/ng_gate5.s (+SROM=<hex> overrides it), which loads a palette and a text screen

@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   divu.S
   Saturn Gate 2: the SH7604 division unit (HM section 10).
     * 32/32 (a DVDNT write) and 64/32 (DVDNTH, then a DVDNTL write) with every sign

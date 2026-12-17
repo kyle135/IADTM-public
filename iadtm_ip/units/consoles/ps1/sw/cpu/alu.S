@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // alu.S - Gate 1: register and immediate arithmetic, logic, compares, LUI and $zero
 //

@@ -3,7 +3,7 @@
 //                  SPDX-License-Identifier: CERN-OHL-P-2.0
 //
 // Company:         It's All Digital To Me
-// Engineer:        Kyle D. Gilsdorf
+// Author:          Kyle D. Gilsdorf
 // Module Name:     apb_hvl_pkg
 // Description:
 //---------------------------------------------------------------------------------------

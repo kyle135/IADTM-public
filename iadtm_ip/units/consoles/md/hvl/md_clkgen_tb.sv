@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_clkgen. Named checks:
 //    clk_reset      every enable is low while reset is held, and both phases are 0

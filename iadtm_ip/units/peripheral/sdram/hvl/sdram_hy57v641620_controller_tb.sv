@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital to Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital to Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        sdram_hy57v641620_controller_tb.sv
 // Module:      sdram_hy57v641620_controller_tb
 // Description: Directed and random self-checking testbench for the SDR SDRAM controller.

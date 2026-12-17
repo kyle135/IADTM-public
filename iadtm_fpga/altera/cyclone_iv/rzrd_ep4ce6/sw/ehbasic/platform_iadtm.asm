@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; ---------------------------------------------------------------------------
 ;  EhBASIC platform glue for IADTM EP4CE6 board
 ;  Memory map:

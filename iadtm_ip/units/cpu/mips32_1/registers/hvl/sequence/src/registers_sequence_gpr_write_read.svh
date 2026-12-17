@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // GPR Write/Read Tests
         // Write unique data to GPR registers 1-8, then read each one back.

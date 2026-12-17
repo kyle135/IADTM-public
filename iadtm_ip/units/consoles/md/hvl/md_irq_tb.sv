@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_irq. Named checks:
 //    irq_reset     no flag pending and /IPL = 111 out of reset

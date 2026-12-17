@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 CLOCK_DIVIDER_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 CLOCK_DIVIDER_HDL_DIRECTORY := $(abspath $(CLOCK_DIVIDER_DIRECTORY)/hdl)

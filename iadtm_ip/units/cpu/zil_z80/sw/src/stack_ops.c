@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * stack_ops.c
  *

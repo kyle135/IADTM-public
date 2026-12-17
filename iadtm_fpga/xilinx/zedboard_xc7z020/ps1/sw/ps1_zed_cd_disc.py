@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """The CD demo's disc (sw/ps1_zed_cd.S): write it as BIN and CUE, or check a simulation.
 
   ps1_zed_cd_disc.py make PREFIX            PREFIX.bin, PREFIX.cue

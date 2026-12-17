@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 # Program build/ml505.bit into both XCF32P Platform Flash PROMs (UG347 §23) so the FPGA
 # configures itself at power-up, in time for a PCIe host's enumeration.
 #

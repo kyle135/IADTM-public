@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 5: the 68000 runs sw/md_gate5.s (+ROM=<hex> for another
 //  image), which sets up five screens from sw/md_gate5_gen.py's data and asks for each

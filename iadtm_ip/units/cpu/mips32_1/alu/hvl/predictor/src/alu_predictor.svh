@@ -2,7 +2,7 @@
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // Module Name:     alu_predictor
 // Description:     UVM Predictor for alu
 // This is a verification component that represents a "golden" model of all or part of the DUT

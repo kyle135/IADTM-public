@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Module:  mips32_1x1
 //  Description: Single-Core MIPS32 CPU (resource-optimized for EP4CGX150)

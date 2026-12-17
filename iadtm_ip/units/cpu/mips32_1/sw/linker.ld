@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 ENTRY(_start)
 
 MEMORY {

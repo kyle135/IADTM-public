@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // fp_host_check.cpp - check math/floating_point's units at D = 32 and D = 64 against the
 // host's IEEE 754 binary32/binary64 arithmetic (make host_check [HOST_CHECK_N=cases]).
 //

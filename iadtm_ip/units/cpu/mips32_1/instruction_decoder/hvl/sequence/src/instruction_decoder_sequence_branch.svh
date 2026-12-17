@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // Restored from e7a9a0092 (it held only a placeholder since), names as in the sequence item.
         //-------------------------------------------------------------------------
         // Branch Instruction Decode Tests

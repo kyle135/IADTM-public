@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Per-pixel model of the SNES PPU, and random scenes for hvl/snes_ppu_render_tb.sv.
 
 Usage: ppu_model.py SEED FRAMES STIM_OUT GOLD_OUT [--mode N | --stress]

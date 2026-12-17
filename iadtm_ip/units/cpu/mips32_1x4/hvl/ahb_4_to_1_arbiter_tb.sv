@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 
 module ahb_4_to_1_arbiter_tb;

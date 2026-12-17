@@ -1,8 +1,9 @@
 //-------------------------------------------------------------------------------------------------
 // Copyright (c) 2025 It's All Digital to Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
+// Author: Kyle D. Gilsdorf
 // Company Name:    It's All Digital To Me
-// Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
+// Author:          Kyle D. Gilsdorf
 //
 // Module:          ecc_memory_tb
 // Description:     Complete testbench for ecc_memory — dual-clock memory with SECDED ecc.

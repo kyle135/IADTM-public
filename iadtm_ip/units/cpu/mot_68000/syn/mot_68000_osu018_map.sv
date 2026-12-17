@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // Gate 11 (OSU018): map Yosys's tri-state buffer onto the library. TBUFX1 inverts
 // (Y = !A while EN is high), so the data is inverted ahead of it. Used for the two
 // tri-state ports, t_dat and t_halt_n.

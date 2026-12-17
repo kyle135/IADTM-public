@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; mot_68000 Gate 12 system program: a real computation on the system map. A sieve of
 ; Eratosthenes in RAM finds the primes below 100 (MULU, indexed addressing, byte

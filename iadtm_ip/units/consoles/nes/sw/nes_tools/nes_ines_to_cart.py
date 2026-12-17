@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert a supported iNES ROM into nes_cart_data.svh + a $readmemh PRG image.
 
 CHR data still emits the pre-existing nes_chr_rom_data.svh / nes_chr_rom_init.svh

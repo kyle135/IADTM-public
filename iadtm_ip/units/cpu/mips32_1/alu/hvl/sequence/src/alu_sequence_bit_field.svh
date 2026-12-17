@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //--------------------------------------------------------------------------------
         // MIPS32 Release 2 bit-field and byte instructions (SPECIAL3, FEAT-051 step 2)
         //    31    26 25   21 20   16 15   11 10    6 5      0

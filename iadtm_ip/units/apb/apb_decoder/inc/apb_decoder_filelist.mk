@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 APB_DECODER_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 APB_DECODER_HDL_DIRECTORY := $(abspath $(APB_DECODER_DIRECTORY)/hdl)

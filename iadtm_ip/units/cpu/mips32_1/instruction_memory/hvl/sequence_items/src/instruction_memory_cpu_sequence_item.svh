@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM sequence item representing a CPU-side instruction fetch
 //              request to the instruction_memory module. Includes program
 //              counter, stall, and flush controls.

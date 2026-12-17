@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """DDR2 bring-up through PCIe BAR0 (gx75_bar0_regs -> gx75_ddr2_controller).
 
     gx75_ddr2.py state                      init / PLL / phase / counters

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Send a SNES cartridge image to the board over the CP2102 UART (snes_uart_loader).
 
 Usage: snes_load.py ROM.sfc --port /dev/ttyUSB0 [--baud 921600] [--lorom | --hirom]

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 4: the LSPC registers and VRAM, the raster counter, the
 //  V-blank and timer interrupts, auto-animation, and the palette. The 68000 boots

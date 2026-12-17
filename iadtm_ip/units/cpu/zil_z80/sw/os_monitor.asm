@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;--------------------------------------------------------
 ; File Created by SDCC : free open source ANSI-C Compiler
 ; Version 4.2.0 #13081 (Linux)

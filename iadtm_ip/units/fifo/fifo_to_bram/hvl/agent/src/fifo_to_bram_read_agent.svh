@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: Passive UVM agent for the BRAM (read) side of fifo_to_bram.
 //              Contains only a monitor — no driver or sequencer because the
 //              BRAM outputs are driven entirely by the DUT.

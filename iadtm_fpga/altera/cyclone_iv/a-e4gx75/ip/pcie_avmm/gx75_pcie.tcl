@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # ---------------------------------------------------------------------------
 # Platform Designer system for the A-E4GX PCIe endpoint (Quartus 18.0).
 # Build: qsys-script --script=gx75_pcie.tcl ; qsys-generate gx75_pcie.qsys --synthesis=VERILOG

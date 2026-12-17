@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Mega Drive on the ZedBoard (Zynq-7000 XC7Z020; the PS only for its DDR), Vivado
 # non-project flow.

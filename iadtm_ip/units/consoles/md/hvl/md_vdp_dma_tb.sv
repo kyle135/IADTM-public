@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  Self-checking testbench for md_vdp's DMA (Gate 7). The bench stands in for the 68000
 //  (md_cpu_map's handshake, /BG after /BR) and for the memory the VDP reads, and keeps
 //  its own model of VRAM, CRAM, VSRAM and the SAT cache. Named checks:

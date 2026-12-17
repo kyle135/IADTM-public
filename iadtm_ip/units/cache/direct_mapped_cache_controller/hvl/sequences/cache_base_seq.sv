@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_base_seq — convenience base class for all cache sequences.
 //
 // Provides a helper task, do_access(), that creates one cache_seq_item,

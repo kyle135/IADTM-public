@@ -2,7 +2,7 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdor@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        gray_code_encode.sv
 //  Module:      gray_code_encode
 //  Description: Converts a binary pointer to Gray code. Parameterizable pointer width.

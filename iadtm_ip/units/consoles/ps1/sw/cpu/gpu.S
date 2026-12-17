@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // gpu.S - Gate 5: the GPU's registers (GP0 rendering attributes, GP1 display control,
 //         GPUSTAT, GPU info through GPUREAD), without drawing

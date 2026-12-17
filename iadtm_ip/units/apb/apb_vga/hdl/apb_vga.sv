@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 module apb_vga
 #(  //----------------------------------//-----------------------------------------------

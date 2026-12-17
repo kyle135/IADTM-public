@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SQUARE_ROOT_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 SQUARE_ROOT_HDL_DIRECTORY := $(abspath $(SQUARE_ROOT_DIRECTORY)/hdl)

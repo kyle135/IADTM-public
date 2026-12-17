@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module ring_counter_tb;
     reg clk = 0;
     reg rst_n = 0;

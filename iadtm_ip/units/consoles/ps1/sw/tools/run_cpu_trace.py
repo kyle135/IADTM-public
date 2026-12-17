@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the PS1 Gate 1 CPU trace suite.
 
 For every program: assemble it (directed .S) or generate it (random seed), run it on the

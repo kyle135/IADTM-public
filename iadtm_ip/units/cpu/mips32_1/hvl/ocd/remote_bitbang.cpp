@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ═══════════════════════════════════════════════════════════════════════════════════════
 // remote_bitbang.cpp: an OpenOCD remote_bitbang server for a Verilator bench (FEAT-086 11d)
 //

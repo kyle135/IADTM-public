@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # hit_sh2 out of context for `make sh2_pair_fit` (Saturn fit checkpoint 1, Gate 2 step
 # 5): the fabric clock at 57.27 MHz, twice the Saturn's SH-2 clock (28.6364 MHz), with

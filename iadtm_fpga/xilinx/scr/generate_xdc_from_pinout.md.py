@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 import os
 import sys
 import argparse

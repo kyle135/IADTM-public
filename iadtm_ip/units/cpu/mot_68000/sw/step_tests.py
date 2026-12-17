@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert SingleStepTests/m68000 .json.bin files to vectors for mot_68000_step_tb.
 
 The tests (https://github.com/SingleStepTests/m68000, generated with MAME's microcoded

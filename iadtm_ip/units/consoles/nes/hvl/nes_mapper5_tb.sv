@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  File:        nes_mapper5_tb.sv
 //  Module:      nes_mapper5_tb

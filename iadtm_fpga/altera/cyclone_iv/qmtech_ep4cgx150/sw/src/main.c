@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #include <stdint.h>
 
 // APB peripheral window: physical 0x1000_0000, 64-byte slots (HADDR[8:6]), used

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 // cos_wave: 16-entry cos lookup. phase[7:4] selects one of 16 points around the
 // circle (phase is a fraction of a full turn); sample is round(127 * cos(angle)) as a

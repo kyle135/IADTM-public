@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # mips32_1x4 JTAG debug (HW-017): scan server for mips32_1x4_dbg.py.
 #
 # usage: quartus_stp -t mips32_1x4_dbg.tcl <width> [hardware match] [device match] [instance]

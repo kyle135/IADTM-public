@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_io. The bench writes and reads the registers as
 //  md_cpu_map would (one-clock write pulses, combinational reads) and checks them

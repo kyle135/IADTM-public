@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; sr_scc_mem: MOVE to CCR/SR from memory and #<data>, MOVE from SR to memory, Scc
 ; and TAS on memory, the privilege rules for them in user mode, illegal EAs, and

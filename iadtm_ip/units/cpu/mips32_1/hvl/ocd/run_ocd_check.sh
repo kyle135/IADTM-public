@@ -1,4 +1,5 @@
 #!/bin/bash
+# Author: Kyle D. Gilsdorf
 # run_ocd_check.sh SIM [OPENOCD [ENDIAN]]: run the Verilator bench SIM (mips32_1_ocd_tb) with
 # a free TCP port and drive it with OpenOCD through ocd_check.tcl (FEAT-086 11d). ENDIAN is
 # little (default) or big, as the bench was built. Exit 0 only when every check passes.

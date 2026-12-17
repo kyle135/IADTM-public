@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // lines_random.S - Gate 5: 48 pseudo-random lines and polylines, every pixel compared
 //

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 
 
 localparam integer AXI =  1; // Read address ID

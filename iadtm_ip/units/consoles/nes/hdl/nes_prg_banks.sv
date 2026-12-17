@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  File:        nes_prg_banks.sv
 //  Module:      nes_prg_banks

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Write the reference vectors for the floating_point unit benches (BUG-066).
 
 Each vector is 112 bits: {op[3:0], rm[3:0], a[31:0], b[31:0], result[31:0],

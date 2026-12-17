@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # The PS1 on the ZedBoard (Zynq-7000 XC7Z020): CPU, GPU and SPU in the PL, with main RAM,
 # BIOS and sound RAM in the PS DDR (S_AXI_HP0). Vivado non-project flow.

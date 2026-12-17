@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Gate 11: OpenSTA on the OSU018-mapped netlist (see the Makefile's gate11_sta).
 read_liberty $::env(GATE11_LIBERTY)
 read_verilog $::env(GATE11_NETLIST)

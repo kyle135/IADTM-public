@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 1 cartridge test (self-written; see ../README.md).
 ;

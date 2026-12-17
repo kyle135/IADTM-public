@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital to Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital to Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        i2c_master_tb.sv
 // Module:      i2c_master_tb
 // Description: Directed, self-checking testbench for the i2c_master core.

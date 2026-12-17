@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 # Quartus 18.0 map+fit+sta of each SNES block alone on the Cyclone IV GX 150 (virtual pins,
 # 20 ns clock). Usage: quartus_fit.sh [module...]; defaults to all blocks.
 set -euo pipefail

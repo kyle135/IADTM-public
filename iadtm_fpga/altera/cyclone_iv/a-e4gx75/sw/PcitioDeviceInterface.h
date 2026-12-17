@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // interface.h - device interface classes for Pcitio
 
 // This GUID identifies the device interface class used by the PcitioDevice device

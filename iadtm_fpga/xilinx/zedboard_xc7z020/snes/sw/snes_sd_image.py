@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Make an SD card image for the ZedBoard SNES's loader (hdl/snes_sd_loader.sv).
 
 Usage: snes_sd_image.py ROM.sfc OUT.img [--hirom | --lorom]

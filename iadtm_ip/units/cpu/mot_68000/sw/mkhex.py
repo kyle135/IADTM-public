@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert a 68000 program into a $readmemh image of 16-bit words for
 hvl/mot_68000_program_tb.sv: a flat big-endian binary starting at address 0 (vasm
 -Fbin), or, with --srec, a Motorola S-record (S1/S2/S3 data records), written as

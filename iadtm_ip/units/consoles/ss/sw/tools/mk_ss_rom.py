@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Assemble one SH-2 program from sw/cpu for the BIOS slot of a bench of the ss top.
 
 Writes it as a $readmemh file of big-endian longwords (the program linked at 0, as

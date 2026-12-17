@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class ip6_tcp_packet extends udp_packet;
 	typedef ip6_tcp_packet this_type_t;
 	//------------------------------------------------------//---------------------------------------------------------

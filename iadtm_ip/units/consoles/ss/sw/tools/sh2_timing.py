@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """SH-2 (and SH-1) pipeline timing model for hit_sh2's cycle-count check (Saturn Gate 1).
 
 sh2_ref.py says what each instruction does; this model says when. It reads the

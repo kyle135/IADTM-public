@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """
 Build the EP4CE6 core board's passive module carrier KiCad 9 project: root
 sheet (J4 2x12 plus J5/J6 2x23 breakout connectors, exactly as silkscreened)

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // Minimal Basys2 bring-up design: a free-running counter fanned out to the LEDs.
 // Only exists to prove the board can be programmed (JTAG chain, PART, pinout).

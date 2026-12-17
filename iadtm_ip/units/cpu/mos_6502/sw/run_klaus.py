@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run a Klaus Dormann style 6502 functional ROM against this core.
 
 This runner converts a raw ROM binary into a sparse hex image and injects a

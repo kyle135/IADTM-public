@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // cdrom_dma.S - the CD-ROM drive through the whole console (hvl/ps1_cdrom_system_tb.sv)
 //

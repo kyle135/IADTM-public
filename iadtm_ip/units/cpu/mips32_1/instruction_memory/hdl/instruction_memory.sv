@@ -3,7 +3,7 @@
 //                  SPDX-License-Identifier: CERN-OHL-P-2.0
 //
 // Company:         It's All Digital To Me
-// Engineer:        Kyle D. Gilsdorf
+// Author:          Kyle D. Gilsdorf
 // Module Name:     instruction_memory
 // Description:     AHB-Lite instruction fetch unit for the mips32_1 CPU.
 //

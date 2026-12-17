@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Regression tests for deterministic HuCard image conversion."""
 
 from __future__ import annotations

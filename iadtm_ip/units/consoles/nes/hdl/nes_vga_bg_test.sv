@@ -2,7 +2,7 @@
 // File Name: nes_vga_bg_test.sv
 // Module:      nes_vga_bg_test
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 // Description: Resource-light VGA bridge for NES background rendering test.

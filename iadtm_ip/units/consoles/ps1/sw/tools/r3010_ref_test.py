@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Unit tests for r3010_ref.py: python3 r3010_ref_test.py"""
 import random
 import struct

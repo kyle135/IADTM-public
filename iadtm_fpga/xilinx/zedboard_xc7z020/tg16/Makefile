@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # TurboGrafx-16 on the ZedBoard (Zynq-7000 XC7Z020, PL only), Vivado non-project flow.
 #

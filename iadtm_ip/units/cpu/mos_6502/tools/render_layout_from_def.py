@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Render a colorized placement map from LibreLane DEF + LEF.
 
 This is a post-processing visualization step only. It does not modify

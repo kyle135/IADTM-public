@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/tg16_zedboard_top.sv: the
 # TurboGrafx-16 with the picture on the VGA port and the buttons and switches as the pad. Pins as in
 # ../zedboard.xdc (the board shell, checked on the board) and the ZedBoard master XDC.

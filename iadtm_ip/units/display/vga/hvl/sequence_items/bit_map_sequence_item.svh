@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 
 
 `ifndef BITMAP_SEQUENCE_ITEM_SVH

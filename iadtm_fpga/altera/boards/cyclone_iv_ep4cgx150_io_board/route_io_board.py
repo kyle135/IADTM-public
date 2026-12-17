@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Place + autoroute the IADTM I/O daughterboard (companion to gen_pcb.py).
 
   python3 route_io_board.py place      # placement + GND/+3V3 planes + DSN export

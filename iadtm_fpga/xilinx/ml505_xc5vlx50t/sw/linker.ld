@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * Boot ROM image for the ML505 (single mips32_1x1 core).
  *

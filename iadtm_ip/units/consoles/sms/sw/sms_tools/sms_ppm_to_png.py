@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert SMS simulation P3 PPM frame files to PNG with optional upscale.
 
 Usage:

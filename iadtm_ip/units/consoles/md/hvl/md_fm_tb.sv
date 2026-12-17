@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_ym2612's sound (md_fm inside it). sw/md_fm_gen.py
 //  writes a script of port writes and, from its own model, every sample's left and right

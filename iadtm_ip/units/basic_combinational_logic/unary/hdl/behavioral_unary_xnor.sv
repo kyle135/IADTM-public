@@ -1,7 +1,7 @@
 //-----------------------------------------------------------------------------
 // Company: It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:   Kyle D. Gilsdorf
 // Design Name: behavioral_unary_xnor
 // Module Name: behavioral_unary_xnor
 // Project Name: basic_combinational_logic

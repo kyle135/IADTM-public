@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Read the HP0 latency probe (hdl/ss_hp0_zedboard.sv, Saturn Gate 3 step 4) over the
 # ZedBoard's USB-JTAG, through the PS GPIO's EMIO pins. Run after make probe_program
 # (which sets up the PS).

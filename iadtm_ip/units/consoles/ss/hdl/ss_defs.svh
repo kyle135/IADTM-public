@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        ss_defs.svh
 //  Description:
 //      Region codes of the SH-2 external address space (27 bits, 0x000_0000-0x7FF_FFFF),

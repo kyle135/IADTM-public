@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Host-side tests of the bring-up image's PCIe BAR0 (gx75_bar0_regs).
 
     gx75_pcie.py info          link state, ID and status registers

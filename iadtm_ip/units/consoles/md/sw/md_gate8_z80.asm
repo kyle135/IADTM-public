@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; --------------------------------------------------------------------------------------
 ; Mega Drive Gate 8 Z80 program (self-written; assembled with sw/z80asm.py): a small sound
 ; driver for sw/md_gate8.s. It waits for the YM2612's busy bit before every register

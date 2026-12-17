@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 6: sprites in the whole system. The 68000 boots
 //  sw/ng_gate6.s (+SROM=<hex> overrides it), which loads 128 sprites of random control

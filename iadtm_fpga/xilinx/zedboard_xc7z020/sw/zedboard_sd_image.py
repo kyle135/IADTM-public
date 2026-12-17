@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """A raw SD card image for a ZedBoard console (hdl/zedboard_sd_loader.sv).
 
     zedboard_sd_image.py OUT.img TAG FILE@ADDRESS [FILE@ADDRESS ...]

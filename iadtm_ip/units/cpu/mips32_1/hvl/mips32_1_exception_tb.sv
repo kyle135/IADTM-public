@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ============================================================================
 // File:    mips32_1_exception_tb.sv
 // Module:  mips32_1_exception_tb

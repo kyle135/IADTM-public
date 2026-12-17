@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #------------------------------------------------------------------------------
 # A-E4GX firmware for mips32_1x1 (copied from the ML505 sw/ flow)
 #

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // 50 MHz to the SNES master clock: 50 x 189 / (10 x 44) = 21.47727 MHz, VCO 945 MHz.
 // c1 is twice that (945 / 22 = 42.95455 MHz), in phase, for snes_cart_sdram.
 `timescale 1 ps / 1 ps

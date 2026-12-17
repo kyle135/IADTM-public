@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // Top-level FPGA module for the Basys2 board with XC3S250E FPGA
 // 

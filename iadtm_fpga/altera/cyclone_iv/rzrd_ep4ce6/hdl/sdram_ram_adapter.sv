@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        sdram_ram_adapter.sv
 //  Module:      sdram_ram_adapter
 //  Target:      rzrd Altera Cyclone IV E starter board V3.0 (EP4CE6E22C8)

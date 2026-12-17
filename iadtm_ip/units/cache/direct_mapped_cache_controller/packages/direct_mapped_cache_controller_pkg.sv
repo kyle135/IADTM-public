@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // Direct-mapped write-back cache controller — shared parameter package.
 // Import this package in both the HDL (DUT) and HVL (testbench) to guarantee
 // they always use the same address geometry.

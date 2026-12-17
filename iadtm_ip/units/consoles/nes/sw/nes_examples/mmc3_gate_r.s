@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; Deterministic MMC3 integration fixture for Gate R.
 ;
 ; The ROM runs entirely from MMC3's fixed $E000 bank. It verifies all four PRG

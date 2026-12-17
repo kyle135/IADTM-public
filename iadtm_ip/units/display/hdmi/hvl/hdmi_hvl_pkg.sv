@@ -2,7 +2,7 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        hdmi_hvl_pkg.sv
 // Description: HVL package for HDMI transmitter verification.
 //              Provides a pixel transaction type and basic UVM boilerplate.

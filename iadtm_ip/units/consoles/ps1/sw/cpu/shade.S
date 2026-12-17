@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // shade.S - Gate 5: Gouraud-shaded triangles and quads (GP0 30h-33h, 38h-3Bh)
 //

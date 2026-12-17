@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // AHB-Lite wrapper for direct_mapped_cache_controller.
 //
 // Bridges the AHB-Lite protocol (pipelined address/data phases) to the

@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: Active UVM agent for the FIFO (write) side of fifo_to_bram.
 //              Contains a sequencer, driver, and monitor. The driver emulates
 //              an upstream FIFO presenting data and the monitor captures

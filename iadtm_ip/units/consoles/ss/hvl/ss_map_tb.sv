@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ss_map. Every address is compared with a reference
 //  decode written as plain ranges from the map table (ss_map_ref.svh).

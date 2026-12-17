@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; sr: MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, dropping to user
 ; mode, and the privilege violation (vector 8) every privileged form raises there.

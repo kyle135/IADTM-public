@@ -2,7 +2,7 @@
 # Licensing:     Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 #                SPDX-License-Identifier: CERN-OHL-P-2.0
 # Company:       It's All Digital To Me
-# Engineer:      Kyle D. Gilsdorf
+# Author:        Kyle D. Gilsdorf
 # Module Name:   Bitwise Makefile
 # Description:   Makefile for simulation, synthesis, and verification of bitwise operators
 #------------------------------------------------------------------------------

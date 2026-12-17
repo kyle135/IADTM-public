@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module parallel_in_serial_out #(parameter integer WIDTH = 8) (
     input  wire        clk,
     input  wire        rst_n,

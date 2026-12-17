@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; smoke: the harness itself -- constants, the check macros, an expected trap
 ; returning with RTE, and one continuing at a label.

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Read the PS1's performance counters (ps1_perf, FEAT-087 step 1) over the ZedBoard's
 # USB-JTAG, through the PS GPIO's EMIO pins, while the PS1 runs. Run after make program
 # or make bios_program (which set up the PS); the PS1 keeps running.

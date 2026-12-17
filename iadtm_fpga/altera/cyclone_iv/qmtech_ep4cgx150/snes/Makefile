@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # SNES on the QMTECH EP4CGX150 core board. The built-in 32 KB ROM is the original demo in
 # sw/snes_demo_rom.py, or SNES_ROM=<path> (a LoROM image of up to 32 KB); bigger cartridges are
 # loaded into the SDRAM at run time with sw/snes_load.py. Generated memory files go in syn/.

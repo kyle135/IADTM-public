@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // vram.S - Gate 5: VRAM through the GP0 FIFO: CPU-to-VRAM (A0h), VRAM-to-CPU (C0h),
 //          fill (02h) and VRAM-to-VRAM copy (80h)

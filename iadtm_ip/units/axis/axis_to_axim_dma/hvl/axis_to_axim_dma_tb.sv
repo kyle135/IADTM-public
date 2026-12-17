@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        axis_to_axim_dma_tb.sv
 // Module:      axis_to_axim_dma_tb
 // Description: Self-checking testbench for axis_to_axim_dma. `dma_env` pairs one DUT

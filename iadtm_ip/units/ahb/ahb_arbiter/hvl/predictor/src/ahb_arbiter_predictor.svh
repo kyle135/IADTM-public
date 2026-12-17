@@ -2,7 +2,7 @@
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // Class Name:   ahb_arbiter_predictor
 // Description:  Reference model for round-robin arbiter behavior.
 //               Consumes stimulus items and predicts expected selected master

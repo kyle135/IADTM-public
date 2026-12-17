@@ -2,7 +2,7 @@
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // Module Name:  mips32_1_sequence_r2
 // Description:  MIPS32 Release 2 instructions (FEAT-051 step 2): ROTR, ROTRV,
 //               EXT, INS, WSBH, SEB, SEH, DI, EI, EHB, JR.HB and JALR.HB, with

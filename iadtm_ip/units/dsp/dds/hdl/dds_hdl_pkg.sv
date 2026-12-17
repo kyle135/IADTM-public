@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 package NonCommensurateSampleMapperHDL_pkg;
     
     //---------------------------------------------------------------------------------------------

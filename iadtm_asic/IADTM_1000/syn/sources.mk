@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Explicit IADTM_1000 synthesis manifest.
 #
 # Keep this list limited to the instantiated hierarchy. Recursive source

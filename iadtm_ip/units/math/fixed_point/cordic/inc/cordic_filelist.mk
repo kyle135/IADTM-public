@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 CORDIC_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 CORDIC_HDL_DIRECTORY := $(abspath $(CORDIC_DIRECTORY)/hdl)

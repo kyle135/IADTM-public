@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Generate the Neo Geo Gate 5 test data and its reference frames (self-written).
 
 Writes, into the output directory:

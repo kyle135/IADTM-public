@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (kyle.gilsdorf@e-space.com)
+//  Author:      Kyle D. Gilsdorf
 //  File:        ahb_to_axim_tb.sv
 //  Module:      ahb_to_axim_tb
 //  Description: Directed testbench for the ahb_to_axim AHB-Lite -> AXI4-Lite bridge.

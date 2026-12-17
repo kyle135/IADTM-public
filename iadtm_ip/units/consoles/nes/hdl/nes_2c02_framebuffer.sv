@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //--------------------------------------------------------------------------------------
 // File:        nes_2c02_framebuffer.sv
 // Module:      nes_2c02_framebuffer

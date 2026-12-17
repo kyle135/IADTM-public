@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // cdrom_spu.S - byte and halfword registers reached by lane (BUG-048), and the CD-ROM
 //               and SPU registers that need no commands or sound

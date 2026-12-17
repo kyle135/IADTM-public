@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // rect.S - Gate 5: flat rectangles (GP0 60h-7Bh, untextured): sizes, the draw offset,
 //          the drawing area, mask bits and semi-transparency; and the parameter words

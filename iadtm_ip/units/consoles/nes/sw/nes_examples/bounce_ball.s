@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; bounce_ball.s  –  NES mapper-0 bounce demo for staged VGA renderer.
 ;
 ; Uses nametable 0 tile writes as a lightweight moving "ball" block. The

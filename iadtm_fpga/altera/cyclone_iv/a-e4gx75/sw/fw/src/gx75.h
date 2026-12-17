@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * A-E4GX (EP4CGX75) bring-up image: CPU address map and mailbox layout.
  * See hdl/gx75_bringup_top.sv. kseg1 (0xA000_0000 + physical) is unmapped and

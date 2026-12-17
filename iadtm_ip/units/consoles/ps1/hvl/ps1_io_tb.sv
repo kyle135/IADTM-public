@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // File Name: ps1_io_tb.sv
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: Bench for the controller port: ps1_io with a ps1_digital_pad on each port

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Mega Drive cartridge files for the ZedBoard's PS DDR (md_zed_core).
 
     md_cart_image.py <game.bin> <rom.bin> <desc.bin>

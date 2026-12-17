@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Random S-DSP stimulus for hvl/snes_dsp_ref_tb.sv and sw/dsp_ref.cpp.
 
 Usage: dsp_stim_gen.py SEED SAMPLES > stim.txt

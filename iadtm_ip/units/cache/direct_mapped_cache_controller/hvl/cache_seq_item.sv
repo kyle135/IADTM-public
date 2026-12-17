@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_seq_item — the transaction object that flows from sequences to the
 // CPU driver.  It represents a single CPU read or write request.
 //

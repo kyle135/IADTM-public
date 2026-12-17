@@ -2,7 +2,7 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        wishbone_arbiter_tb.sv
 // Module:      wishbone_arbiter_tb
 // Description: Directed testbench for `wishbone_address_decoder` and its legacy `wishbone_arbiter`

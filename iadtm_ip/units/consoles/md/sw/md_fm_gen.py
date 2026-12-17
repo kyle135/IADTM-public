@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Reference model and test script for md_ym2612, the whole YM2612 (self-written).
 
 Writes, into the output directory:

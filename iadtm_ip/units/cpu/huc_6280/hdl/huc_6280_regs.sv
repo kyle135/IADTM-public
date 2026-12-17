@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 /*
 2.1 Register Set
 The HuC6280 has a total of ten 8-bit registers:

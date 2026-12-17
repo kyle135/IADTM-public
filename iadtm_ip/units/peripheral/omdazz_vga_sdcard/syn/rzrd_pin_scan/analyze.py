@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Report pin groups from a scan.tcl log.
 
 Usage: python3 analyze.py [scan.out]

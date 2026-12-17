@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 set -euo pipefail
 
 # Run UVM-capable unit testbenches across iadtm_ip/units.

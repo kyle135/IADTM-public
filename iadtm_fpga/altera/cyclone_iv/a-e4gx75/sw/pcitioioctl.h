@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // pcitioioctl.h
 //
 // Define control codes for Pcitio driver

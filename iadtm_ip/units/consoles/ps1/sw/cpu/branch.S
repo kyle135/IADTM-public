@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // branch.S - Gate 1: every branch and jump form, taken and not taken, with delay slots
 //

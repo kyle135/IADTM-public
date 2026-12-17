@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   onchip_access.S
   Saturn Gate 1: on-chip accesses that HM table 4.6 makes address errors (vector 9):
   a longword in H'FFFFFE00-FFFFFEFF, a byte in H'FFFFFF00-FFFFFFFF, and TAS.B on chip.

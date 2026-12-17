@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo ZedBoard demo (self-written), run as the system ROM (no BIOS needed): ten
 ; colour bars made of twenty chained sprites (tiles 1-8 of the demo's C ROM, solid

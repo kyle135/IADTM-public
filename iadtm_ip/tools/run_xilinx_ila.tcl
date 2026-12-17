@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Arm an ILA in a programmed FPGA over JTAG, wait for its trigger and save the capture.
 #

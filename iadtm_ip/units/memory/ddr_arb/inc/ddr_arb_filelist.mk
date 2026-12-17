@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Reusable file list for the MIG-style DDR arbiter.
 CURRENT_MAKEFILE        := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY      := $(dir $(CURRENT_MAKEFILE))

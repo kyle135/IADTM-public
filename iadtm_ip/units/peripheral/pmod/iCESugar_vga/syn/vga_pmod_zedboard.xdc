@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CERN-OHL-P-2.0
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/vga_pmod_zedboard.sv:
 # MuseLab/iCESugar PMOD-VGA v1.1 with its J2 in JA and its J3 in JB; the same picture on
 # the ZedBoard's VGA port. Pin sites from iadtm_fpga/xilinx/zedboard_xc7z020/zedboard.xdc

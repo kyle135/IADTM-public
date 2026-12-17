@@ -2,7 +2,7 @@
 //  Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital To Me
-//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        z80_tstate_tb.sv
 //  Module:      z80_tstate_tb
 //  Description: T-state counts against the Z80 CPU User Manual (UM0080). Each case

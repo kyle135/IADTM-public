@@ -1,4 +1,5 @@
 #!/bin/bash
+# Author: Kyle D. Gilsdorf
 # Load the scan image over JTAG, run the scan and print the pin groups.
 # Usage: ./run.sh ["USB-Blaster [3-2.2]"]   (default: first cable Quartus finds)
 # The image is volatile; power-cycling the board restores its flash image.

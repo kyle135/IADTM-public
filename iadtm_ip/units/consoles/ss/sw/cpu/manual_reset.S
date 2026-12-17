@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   manual_reset.S
   Saturn Gate 1: a manual reset (HM 4.2, tables 4.2 and 4.5). The bench holds the NMI
   pin low from reset (+NMI_LOW), so the CPU takes PC and SP from vectors 2 and 3

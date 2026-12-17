@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        blink_top_tb.sv
 // Module:      blink_top_tb
 // Description: Smoke bench for the Basys 2 blink target (blink_top). LD7..LD0 are the top

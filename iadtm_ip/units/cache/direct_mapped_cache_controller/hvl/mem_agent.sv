@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // mem_agent — bundles the memory responder and memory monitor.
 //
 // This agent models main memory from the DUT's perspective:

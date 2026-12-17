@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Drive and watch the TurboDuo (tg16_duo_zedboard_top) over the ZedBoard's USB-JTAG, with no
 # hands on the board: the PS GPIO's EMIO pins press the pad, hold the reset and read the disc
 # status. Run after make program DUO=1 (which sets up the PS).

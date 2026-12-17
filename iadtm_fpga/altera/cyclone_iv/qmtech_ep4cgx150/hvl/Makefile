@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 SHELL := /bin/bash
 
 # Local HVL smoke simulation for EP4CGX150 gate-level netlist.

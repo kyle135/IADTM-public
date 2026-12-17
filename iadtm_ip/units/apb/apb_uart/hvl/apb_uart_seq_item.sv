@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_uart_seq_item extends uvm_sequence_item;
 
     rand logic [7:0]  addr;

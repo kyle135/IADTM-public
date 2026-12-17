@@ -2,7 +2,7 @@
 // Licensing:    Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // File:         axim_master_bfm_tb.sv
 // Description:  Self-test for the AXI master BFM (`axi4_lite_memory_mapped_if`).
 //               An AXI4 slave model (word memory, INCR bursts, random READY / VALID

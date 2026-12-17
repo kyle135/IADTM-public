@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Load a bitstream into an FPGA over JTAG with the Vivado hardware manager.
 #

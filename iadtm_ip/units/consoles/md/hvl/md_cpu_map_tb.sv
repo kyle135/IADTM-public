@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_cpu_map. It drives 68000 bus cycles state by state,
 //  one bus state per i_ce pulse, with i_ce in md_clkgen's pattern (two per 7 MCLK, 3

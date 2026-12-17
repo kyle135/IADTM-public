@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // Reference outputs for hvl/snes_dsp_ref_tb.sv: runs a stimulus file from dsp_stim_gen.py on
 // SPC_DSP from snes_spc 0.9.0 (Shay Green, LGPL 2.1), which is not stored in this repository.
 //

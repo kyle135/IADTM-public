@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # =============================================================================
 # fpga_top.qsf — rzrd Altera Cyclone IV E starter board (EP4CE6E22C8, TQFP-144)
 # Source: Quartus Pin Planner CSV (board owner export, 2021-03-03)

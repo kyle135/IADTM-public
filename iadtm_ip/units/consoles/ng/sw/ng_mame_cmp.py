@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Compare ng's frames with MAME's (Gate 9).
 
 ng's frames are the PPM files ng_cart_tb writes (<dir>/frame_<n>.ppm). ng_vout makes each

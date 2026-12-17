@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # usage: quartus_stp -t gx75_vjtag.tcl <width> <count> <interval_ms> [write_hex]
 set W [lindex $argv 0]; set N [lindex $argv 1]; set T [lindex $argv 2]; set WR [lindex $argv 3]
 set hw [lindex [get_hardware_names] 0]

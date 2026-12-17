@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Talk to the bring-up image's mips32_1x1 through the mailbox (BAR0 0x3000).
 
     gx75_cpu.py status                 decode the CPU-written mailbox words

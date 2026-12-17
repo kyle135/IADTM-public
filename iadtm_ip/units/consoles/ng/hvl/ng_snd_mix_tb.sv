@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_snd_mix. sw/ng_snd_mix_gen.py writes a list of source
 //  events, one per master clock that has one, and from its own model the left and right

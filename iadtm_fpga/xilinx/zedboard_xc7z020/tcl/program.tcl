@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Load a bitstream into the PL over the ZedBoard's on-board Digilent USB-JTAG
 # (micro-USB J17, "PROG"). Run from build/ by "make program".
 #   vivado -mode batch -source program.tcl -tclargs <bitstream> [<hw_server url>]

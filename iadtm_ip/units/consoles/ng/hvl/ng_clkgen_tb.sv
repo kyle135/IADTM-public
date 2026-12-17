@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_clkgen. Named checks:
 //    clk_reset      every enable is low while reset is held, and phase is 0

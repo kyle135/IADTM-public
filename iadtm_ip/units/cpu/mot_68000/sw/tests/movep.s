@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; movep: MOVEP.W/.L between Dx and every other byte from (d16,Ay) -- even and odd
 ; addresses (either byte lane), negative and positive displacements, the bytes in

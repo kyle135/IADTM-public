@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert a Sega Master System .sms ROM binary into a $readmemh-friendly hex file."""
 
 from __future__ import annotations

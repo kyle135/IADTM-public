@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Self-test for sh2_ref.py (Saturn Gate 1 reference interpreter).
 
   * The legal opcode set of SH-2 and SH-1 mode, and each opcode's mnemonic, match GNU

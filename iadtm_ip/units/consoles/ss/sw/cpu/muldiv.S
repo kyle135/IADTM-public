@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   muldiv.S
   Saturn Gate 1: multiply, multiply-accumulate and division steps against known
   answers. MUL.L, MULS.W, MULU.W, DMULS.L, DMULU.L; MAC.W and MAC.L with S = 0 and with

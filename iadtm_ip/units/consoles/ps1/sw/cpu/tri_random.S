@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // tri_random.S - Gate 5: 48 pseudo-random flat triangles, every pixel compared
 //

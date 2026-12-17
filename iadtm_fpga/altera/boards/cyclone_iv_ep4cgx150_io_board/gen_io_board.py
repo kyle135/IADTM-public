@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """
 Generator for the IADTM I/O daughterboard KiCad 9 project.
 

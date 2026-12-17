@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // dvi_demo.v - Basys 2 (Spartan-3E) + Sipeed PMOD DVI: 640x480 test patterns to an
 // HDMI/DVI monitor.
 //

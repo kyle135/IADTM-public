@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # mips32_1x2_irq_tb boot image: every core runs this from the boot ROM (kseg1 0xBFC00000).
 # Each core logs every interrupt it takes, then masks the lines it saw, so a level that
 # stays high is logged once. Log of core n: physical 0x1000_0000 + 0x100 * n, one word

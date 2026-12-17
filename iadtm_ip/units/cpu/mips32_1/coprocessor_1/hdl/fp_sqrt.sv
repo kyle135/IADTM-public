@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // Module:   fp_sqrt
 // Purpose:  IEEE 754 single-precision square root for the MIPS32 CP1 SQRT.S

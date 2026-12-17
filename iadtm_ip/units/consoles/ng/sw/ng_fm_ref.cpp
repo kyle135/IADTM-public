@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ng_fm_ref: plays sw/ng_fm_gen.py's event script on ymfm's OPNA FM engine with the
 // YM2610's channel mask, and prints each sample as ng_fm_expect.hex does (left and right,
 // 5 hex digits each), so the two files can be compared line by line.

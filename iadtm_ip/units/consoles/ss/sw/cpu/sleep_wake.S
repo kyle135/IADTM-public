@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   sleep_wake.S
   Saturn Gate 1: SLEEP waits for an interrupt (PM 6.59, HM 14.3.2). The program
   unmasks interrupts and sleeps long before the bench's IRL 9 is due (instruction

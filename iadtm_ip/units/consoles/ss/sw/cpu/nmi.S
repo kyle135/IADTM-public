@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   nmi.S
   Saturn Gate 1: the NMI is taken with SR.I = 15 (vector 11); the handler runs with
   SR.I = 15. The bench gives the falling edge after 30 instructions.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Synthesize, place and route one iadtm_ip top for a Lattice iCE40 with sv2v, Yosys,
 # nextpnr-ice40 and icetime, and report its timing.

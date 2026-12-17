@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  File:        nes_zedboard_tb.sv
 //  Module:      nes_zedboard_tb

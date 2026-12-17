@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // ps1_cpu_test.inc - shared definitions for the Gate 1 directed CPU programs
 //

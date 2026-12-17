@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; --------------------------------------------------------------------------------------
 ; Mega Drive Gate 3 Z80 program (self-written; assembled with sw/z80asm.py). The 68000
 ; program sw/md_gate3.s copies it to Z80 RAM at $0000, releases the Z80's reset, and

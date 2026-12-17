@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 7 system ROM test (self-written; see ../README.md): the P ROM bank latch
 ; of a standard cartridge, through ng_cart's request and acknowledge port. Built with

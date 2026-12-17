@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // Gate 9 state-by-state trace regression for mot_68000_bus_cycle_unit. Each i_clk is

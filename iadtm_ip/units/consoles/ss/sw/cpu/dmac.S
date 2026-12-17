@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   dmac.S
   Saturn Gate 2: the SH7604 direct memory access controller (HM section 9).
     * Registers: SAR, DAR, TCR (24 bits), CHCR (16 bits), DMAOR (PR, AE, NMIF, DME),

@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 //  Company:     It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        axim_fifo.sv
 //  Module:      axim_fifo
 //  Description: AXI4 read master that moves one INCR burst into a FIFO write port.

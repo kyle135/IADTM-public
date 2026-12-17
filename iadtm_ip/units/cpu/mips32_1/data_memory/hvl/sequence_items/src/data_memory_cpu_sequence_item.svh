@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM sequence item representing a CPU-side memory request
 //              to the data_memory module. Includes opcode, address, write data,
 //              register data (for LWL/LWR merge), and read/write controls.

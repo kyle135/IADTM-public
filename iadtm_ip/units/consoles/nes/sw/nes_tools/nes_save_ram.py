@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert NES 8 KiB battery-backed PRG RAM between raw and readmemh files."""
 
 from __future__ import annotations

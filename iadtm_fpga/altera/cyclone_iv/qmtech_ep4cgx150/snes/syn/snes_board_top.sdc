@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # 50 MHz in; the PLL makes the 21.477 MHz master clock and twice that for the SDRAM engine,
 # in phase, so paths between them are ordinary synchronous ones.
 set_time_format -unit ns -decimal_places 3

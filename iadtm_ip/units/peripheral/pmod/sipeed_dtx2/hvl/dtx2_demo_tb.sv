@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        dtx2_demo_tb.sv
 // Module:      dtx2_demo_tb
 // Description: Self-checking bench for dtx2_demo (Basys 2 + Sipeed PMOD_DTX2 two-digit

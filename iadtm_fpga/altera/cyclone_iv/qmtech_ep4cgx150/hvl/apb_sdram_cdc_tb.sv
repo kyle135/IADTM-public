@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  apb_sdram_cdc_tb.sv
 //  Self-contained checker for apb_sdram with the board's engines (SD_512M16 by default,

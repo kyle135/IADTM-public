@@ -2,7 +2,7 @@
 // File Name: nes_dmc_dma.sv
 // Module:      nes_dmc_dma
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 //  Description:

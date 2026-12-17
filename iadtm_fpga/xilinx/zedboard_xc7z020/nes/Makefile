@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # NES on the ZedBoard (Zynq-7000 XC7Z020, PL only), Vivado non-project flow.
 #

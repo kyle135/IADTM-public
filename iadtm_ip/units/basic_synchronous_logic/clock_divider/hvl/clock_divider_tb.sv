@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module clock_divider_tb;
     reg clk = 0;
     reg rst_n = 0;

@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        sdram_512m16_controller.sv
 //  Module:      sdram_512m16_controller
 //  Target:      Sipeed TANG SDRAM V1.1 module on the I/O daughterboard (J4 / CONN A).

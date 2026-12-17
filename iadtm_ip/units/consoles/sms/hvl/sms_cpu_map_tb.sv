@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for sms_cpu_map.
 //  Drives synthetic Z80 bus cycles and verifies:

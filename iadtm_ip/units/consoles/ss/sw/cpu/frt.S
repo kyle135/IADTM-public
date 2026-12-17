@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   frt.S
   Saturn Gate 2: the SH7604 free-running timer (HM section 11).
     * Reset values: TIER H'01, OCRA H'FFFF, TCR 0, TOCR H'E0, ICR 0; writable bits of

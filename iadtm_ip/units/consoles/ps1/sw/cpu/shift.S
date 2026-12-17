@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // shift.S - Gate 1: fixed and variable shifts
 //

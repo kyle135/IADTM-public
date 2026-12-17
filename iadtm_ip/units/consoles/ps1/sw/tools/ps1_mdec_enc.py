@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run-length streams for the PS1 MDEC's tests (FEAT-085, step 1 of doc/PS1_MDEC_PLAN.md).
 
 The MDEC decodes what this encodes: ps1_mdec_ref.py's self-test decodes generated pictures

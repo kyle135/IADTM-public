@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 SHELL       := /bin/bash
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))

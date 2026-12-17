@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * A-E4GX boot ROM image (mips32_1x1). Code and read-only data run from the
  * 16 KiB boot ROM at the reset vector 0xBFC0_0000 (physical 0x1FC0_0000). .data

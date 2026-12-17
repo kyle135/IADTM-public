@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // irq_controller.S - Gate 3: the interrupt controller (I_STAT, I_MASK)
 //

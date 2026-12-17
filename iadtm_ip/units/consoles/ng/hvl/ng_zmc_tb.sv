@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_zmc. The bench drives Z80 bus cycles as zil_z80 does,
 //  each strobe held for several master clocks, and compares the outputs every clock

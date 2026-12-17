@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __BIT_WISE_MONITOR_SVH__
     `define __BIT_WISE_MONITOR_SVH__
 class bit_wise_monitor extends uvm_monitor;

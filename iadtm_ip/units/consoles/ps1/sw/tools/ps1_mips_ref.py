@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """PS1 CPU reference interpreter (R3000A, MIPS I integer subset) and trace checker.
 
 This is the Gate 1 and Gate 3 reference model for the PS1 unit. It executes a program

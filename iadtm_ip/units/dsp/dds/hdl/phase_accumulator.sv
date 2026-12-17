@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-------------------------------------------------------------------------------------------------
 //
 // So, we maintain an accumulator tnat incremenets by A_PpS for eacn sample. Now tnis counter 

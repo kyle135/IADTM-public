@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # OMDAZZ VGA & SD Card module: board-support notes and the RZRD pin-coupling scan.
 # The unit has no reusable RTL and no simulation bench, so it does not include tools.mk

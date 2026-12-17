@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module serial_in_parallel_out_tb;
     reg clk = 0;
     reg rst_n = 0;

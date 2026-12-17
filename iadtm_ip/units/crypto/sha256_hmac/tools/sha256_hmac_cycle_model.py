@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Cycle-accurate model of sha256_hmac and its sha256_compress core (HW-022).
 
 The core runs one round per clock with h + K[t] + W[t] registered a round ahead; the

@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; mot_68000 Gate 12 system smoke program: boot from ROM through the reset vectors, then
 ; exercise each part of the system map and finish with the result register.

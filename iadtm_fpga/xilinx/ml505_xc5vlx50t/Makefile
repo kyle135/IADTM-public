@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 BOARD_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 IADTM_ROOT := $(abspath $(BOARD_ROOT)/../../..)
 BUILD_DIR := $(BOARD_ROOT)/build

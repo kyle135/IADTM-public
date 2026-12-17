@@ -2,7 +2,7 @@
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // Package Name: unary_hvl_pkg
 // Description:  UVM package collecting every verification class for the
 //               n-bit unary reduction operators.

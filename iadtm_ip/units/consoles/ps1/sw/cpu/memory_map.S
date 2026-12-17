@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // memory_map.S - Gate 1/2: the PS1 CPU's address map, with no TLB and no data cache
 //

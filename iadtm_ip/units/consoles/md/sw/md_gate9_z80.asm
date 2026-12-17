@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; --------------------------------------------------------------------------------------
 ; Mega Drive Gate 9 Z80 program (self-written; assembled with sw/z80asm.py): battery RAM
 ; through the bank window. With the bank at $200000 it copies the RAM's odd bytes

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_vdp (Gate 4), driven through md_cpu_map's device
 //  handshake (select level, one-MCLK read or write pulse, ready level). Named checks:

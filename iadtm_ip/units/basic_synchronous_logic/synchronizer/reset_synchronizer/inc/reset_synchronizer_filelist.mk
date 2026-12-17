@@ -1,6 +1,7 @@
 #---------------------------------------------------------------------------------------
 # Licensing:       Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 #                  SPDX-License-Identifier: CERN-OHL-P-2.0
+#                  Author: Kyle D. Gilsdorf
 # Design Name:     basic_synchronous_logic
 # Unit Name:       reset_synchronizer
 #---------------------------------------------------------------------------------------

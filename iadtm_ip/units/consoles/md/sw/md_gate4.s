@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 4 cartridge test (self-written; see ../README.md): the VDP's ports,
 ; registers, memories, FIFO and interrupts, from the 68000 and from the Z80. The Z80

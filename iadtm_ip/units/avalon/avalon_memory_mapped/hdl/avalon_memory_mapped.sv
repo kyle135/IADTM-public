@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        avalon_memory_mapped.sv
 // Module:      avalon_memory_mapped
 // Description: Avalon Memory-Mapped (Avalon-MM) slave with a small internal register

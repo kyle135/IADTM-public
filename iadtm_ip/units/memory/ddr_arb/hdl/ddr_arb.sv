@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns / 1ps
 //============================================================================
 // Module: ddr_arb  (MIG-style 256-bit memory interface)

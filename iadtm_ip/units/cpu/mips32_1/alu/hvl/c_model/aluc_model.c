@@ -2,7 +2,7 @@
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // Module Name:  aluc_model
 // Description:  Reference model of the mips32_1 alu, called from alu_predictor
 //               through DPI-C.

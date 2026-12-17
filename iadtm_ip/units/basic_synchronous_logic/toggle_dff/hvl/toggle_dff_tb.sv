@@ -2,7 +2,7 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        toggle_dff_tb.sv
 // Module:      toggle_dff_tb
 // Description: iverilog-compatible directed TB for toggle_flip_flop.

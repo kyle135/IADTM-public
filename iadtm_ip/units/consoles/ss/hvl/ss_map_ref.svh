@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Reference decode of the SH-2 external space, written from the map table in
 //  doc/SS_GATES.md as plain ranges (base, end, mirror size), independent of ss_map's

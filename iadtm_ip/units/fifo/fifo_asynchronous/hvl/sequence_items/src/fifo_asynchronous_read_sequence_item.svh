@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: Read-side sequence item for the AsynchronousFIFO testbench.
 //              The sequence item is a simple read request; the actual read
 //              data (rdat) is captured by the monitor and published to the

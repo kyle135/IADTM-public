@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Bit-exact model of floating_point add/sub, multiply and divide (BUG-066),
 checked against an exact rational reference (all four rounding modes) and numpy float32.
 

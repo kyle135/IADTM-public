@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM monitor for the AHB-Lite bus side of the data_memory.
 //              Observes HSEL, HTRANS during address phase, captures HWDATA/
 //              HRDATA during data phase, and publishes completed AHB

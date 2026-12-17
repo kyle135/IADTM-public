@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_ps2_controller_smoke_seq extends uvm_sequence #(apb_ps2_controller_seq_item);
     `uvm_object_utils(apb_ps2_controller_smoke_seq)
 

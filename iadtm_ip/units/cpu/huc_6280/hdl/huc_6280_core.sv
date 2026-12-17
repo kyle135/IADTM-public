@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 module huc_6280_core (
     input  wire        i_clk,

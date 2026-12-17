@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 // vector_rotation_tb: rotates (4000, 3000) by eleven angles around the turn
 // (including +/-90 and 180 deg, which use the 180 deg pre-rotation) and checks

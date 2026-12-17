@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // spu_reverb.S - Gate 6: SPU reverb and the sound RAM interrupt
 //

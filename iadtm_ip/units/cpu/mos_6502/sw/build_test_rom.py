@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build a simple 6502 smoke-test ROM image.
 
 The MOS 6502 core uses a vector-read reset sequence: after reset it reads the

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 // square_root_tb: every input of an 8-bit and a 16-bit instance is checked against
 // floor(sqrt(value)), computed here by search. Prints PASS square_root or FAIL.

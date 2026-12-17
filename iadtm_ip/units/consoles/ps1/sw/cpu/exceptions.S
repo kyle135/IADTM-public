@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // exceptions.S - Gate 3: synchronous exceptions, EPC, Cause, BadVAddr and the SR stack
 //

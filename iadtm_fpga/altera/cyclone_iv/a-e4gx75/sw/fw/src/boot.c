@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * A-E4GX boot ROM firmware: DDR2 read calibration, DDR2 self-test, then a
  * loader driven by the host through the mailbox (the board has no UART). See

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Generate the Mega Drive Gate 6 test screens and their reference frames (self-written).
 
 Writes, into the output directory:

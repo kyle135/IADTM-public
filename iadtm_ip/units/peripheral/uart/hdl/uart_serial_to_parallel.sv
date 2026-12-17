@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 
 `default_nettype none
 module uart_serial_to_parallel

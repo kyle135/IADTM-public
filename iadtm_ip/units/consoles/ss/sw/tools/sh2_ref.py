@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Saturn SH-2 reference interpreter (with an SH-1 switch) and trace checker.
 
 This is the Gate 1 reference model for hit_sh2 (doc/SS_GATES.md), built the way the

@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo ZedBoard demo, Z80 side (self-written): the M ROM. At reset it starts a steady
 ; SSG tone on channel A (440 Hz, level 15) and enables NMI. Each 68000 command (REG_SOUND)

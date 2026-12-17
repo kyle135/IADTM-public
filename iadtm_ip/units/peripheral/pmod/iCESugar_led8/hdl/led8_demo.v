@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // led8_demo.v - Basys 2 (Spartan-3E) + an 8-LED Pmod (iCESugar PMOD-LED, Sipeed PMOD_LEDx8)
 //
 // Lights the module's eight LEDs in four patterns, and mirrors them on the

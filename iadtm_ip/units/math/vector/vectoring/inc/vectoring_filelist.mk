@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 VECTORING_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 VECTORING_HDL_DIRECTORY := $(abspath $(VECTORING_DIRECTORY)/hdl)

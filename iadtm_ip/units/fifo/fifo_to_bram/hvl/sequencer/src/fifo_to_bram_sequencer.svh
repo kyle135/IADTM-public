@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __FIFOTOBRAMSEQUENCER__SVH
     `define __FIFOTOBRAMSEQUENCER__SVH
 //-----------------------------------------------------------------------------

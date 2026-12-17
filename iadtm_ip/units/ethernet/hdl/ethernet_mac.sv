@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        ethernet_mac.sv
 // Module:      ethernet_mac
 // Description: Ethernet MAC (IEEE 802.3) datapath, GMII to AXI-Stream.

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # sha256_hmac: Vivado constraints for `make xilinx_impl` (run out of context: the top has
 # 337 ports, more than the package has pins)

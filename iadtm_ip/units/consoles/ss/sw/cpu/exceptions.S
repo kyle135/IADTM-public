@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   exceptions.S
   Saturn Gate 1: general illegal, slot illegal (a branch, TRAPA and an undefined
   opcode in a delay slot; the branch's target is pushed, HM 4.5.3), TRAPA, RTE

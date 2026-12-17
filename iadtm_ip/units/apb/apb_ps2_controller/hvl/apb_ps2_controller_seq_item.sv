@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_ps2_controller_seq_item extends uvm_sequence_item;
 
     rand logic [7:0]  addr;

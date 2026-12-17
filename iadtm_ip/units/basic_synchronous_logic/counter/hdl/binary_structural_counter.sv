@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company: It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer: Kyle D. Gilsdorf
+// Author:   Kyle D. Gilsdorf
 // Create Date: 11/25/2020, 3:23:29 PM
 //---------------------------------------------------------------------------------------
 `default_nettype none

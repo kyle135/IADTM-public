@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 2 cartridge test (self-written; see ../README.md): the version
 ; register, a 3-button pad on port 1, a 6-button pad on port 2, ports with no pad, and

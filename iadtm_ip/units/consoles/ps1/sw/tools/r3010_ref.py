@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """R3010 FPA reference model: mips32_1's R3000A mode with FPU_ENABLE = 1.
 
 Source: IDT 79R3081 RISController Hardware User's Manual, Rev 1.2 (1992), whose on-chip

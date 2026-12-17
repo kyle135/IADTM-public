@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  AHB 4-to-1 Arbiter
 //  Purpose: Arbitrate between 4 AHB masters for shared slave access

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build or read a 2 KB NVRAM image for the IP4 PROM (Version 4D1-3.0), for ip4sim.py --nvram.
 
 The layout, from the PROM (doc/prom_analysis.md, "NVRAM"). The NVRAM holds one byte per

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Read the ML505 JTAG USER1 debug register (1760 bits): mailbox, mailbox 2, PCIe status, endpoint diagnostics."""
 import re, subprocess, sys
 BOARD = "/NAS/users/kgilsdorf/IADTM/iadtm_fpga/xilinx/ml505_xc5vlx50t"

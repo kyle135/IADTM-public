@@ -2,7 +2,7 @@
 //  Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital To Me
-//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        mot_68000_step_tb.sv
 //  Module:      mot_68000_step_tb
 //  Description: Gate 17, golden single-instruction vectors (FEAT-054). Runs the

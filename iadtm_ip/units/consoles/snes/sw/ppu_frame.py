@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Pictures from hvl/snes_rom_tb.sv's frame dump, and a comparison with a reference PNG.
 
 Usage: ppu_frame.py DUMP OUT.png [REFERENCE.png]   (DUMP may be two fields woven, from +WEAVE)

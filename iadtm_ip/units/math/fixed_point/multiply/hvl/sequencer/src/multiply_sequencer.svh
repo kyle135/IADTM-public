@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __MULTIPLYSEQUENCER__SVH
     `define __MULTIPLYSEQUENCER__SVH
 //-----------------------------------------------------------------------------

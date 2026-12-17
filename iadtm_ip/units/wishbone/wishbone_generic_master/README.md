@@ -313,7 +313,7 @@ None open; see the [central issue index](../../../../ISSUES.md).
 
 ## Author
 
-Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+Kyle D. Gilsdorf
 
 ---
 

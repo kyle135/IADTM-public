@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 9 cartridge test (self-written; see ../README.md): battery RAM at
 ; $200001-$203FFF, odd bytes, in a 4 MiB cartridge, so the RAM hides ROM and $A130F1

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //---------------------------------------------------------------------
         // Byte-Strobe Partial Write Tests
         //

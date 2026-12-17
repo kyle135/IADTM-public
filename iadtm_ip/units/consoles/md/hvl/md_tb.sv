@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md (Gate 1). The 68000, at MCLK/7 on md_clkgen's enable, boots
 //  sw/md_gate1.s from the cartridge model (+ROM=<hex> loads another image) against

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build tg16_syscard_test.hex: an 8 KB HuCard for tg16_syscard_tb (FEAT-049 phase 1).
 
 Usage: tg16_syscard_test.py [OUT.hex]   (default: tg16_syscard_test.hex beside this script)

@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   stubs.S
   Saturn Gate 2: the SH7604 registers kept without their function (hit_sh2_stubs).
     * SCI (HM 13.2): reset values SMR 0, BRR H'FF, SCR 0, TDR H'FF, SSR H'84, RDR 0;

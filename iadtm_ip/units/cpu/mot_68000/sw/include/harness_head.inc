@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; mot_68000 test harness, part 1 of 2 (see sw/README.md). A test program is:
 ;

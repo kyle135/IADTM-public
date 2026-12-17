@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital to Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital to Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        uart_transmitter_tb.sv
 // Module:      uart_transmitter_tb
 // Description: Directed, self-checking testbench for the uart_transmitter core

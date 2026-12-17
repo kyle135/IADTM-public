@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * A-E4GX program-RAM entry: zero .bss, then tail-call main on the loader's
  * stack, so main's return goes straight back to the boot-ROM loader.

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_ssg. sw/ng_ssg_gen.py writes a script of register
 //  writes and, from its own model of the SSG, the output and envelope level at every SSG

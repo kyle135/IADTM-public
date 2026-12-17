@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // shade_random.S - Gate 5: 48 pseudo-random Gouraud triangles, every pixel compared
 //

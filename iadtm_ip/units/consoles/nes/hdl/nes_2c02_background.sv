@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //--------------------------------------------------------------------------------------
 // File:        nes_2c02_background.sv
 // Module:      nes_2c02_background

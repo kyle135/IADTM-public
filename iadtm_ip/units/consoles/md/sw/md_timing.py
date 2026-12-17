@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Print sw/md_timing.s's counts from battery RAM images: md's (64 KiB, md_cart's layout)
 and MAME's nvram file. usage: md_timing.py <md save> <mame nvram>"""
 import sys

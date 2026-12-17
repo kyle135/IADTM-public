@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/snes_zedboard_top.sv: the
 # SNES with the picture on the VGA port and the buttons and switches as pad 1. Pins as in
 # ../zedboard.xdc (the board shell, checked on the board) and the ZedBoard master XDC.

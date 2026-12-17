@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Globalism
 CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))

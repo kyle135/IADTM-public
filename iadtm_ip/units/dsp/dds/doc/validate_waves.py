@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 
 # JESD Line Rate
 from math import ceil, cos, pi, sin

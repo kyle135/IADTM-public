@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // debugregs.S - R3000A COP0 debug registers and breakpoints (FEAT-051, R3000A mode)
 //

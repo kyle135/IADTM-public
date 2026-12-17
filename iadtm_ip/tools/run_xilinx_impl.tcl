@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Synthesize, place and route one iadtm_ip top with Vivado (non-project) and report its
 # timing.

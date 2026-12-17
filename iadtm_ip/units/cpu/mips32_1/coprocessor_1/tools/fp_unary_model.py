@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Bit-exact models of coprocessor_1's fp_sqrt and fp_convert (BUG-066), checked against
 exact references in all four rounding modes, and against numpy float32 in round to nearest.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build tg16_test_card.hex: an 8 KB HuCard for tg16_fpga_top_tb and a first board test.
 
 Usage: tg16_test_card.py [OUT.hex]       (default: tg16_test_card.hex beside this script)

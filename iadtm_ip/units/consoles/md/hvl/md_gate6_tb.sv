@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 6: the 68000 runs sw/md_gate6.s (+ROM=<hex> for another
 //  image), which sets up five screens of sprites over planes from sw/md_gate6_gen.py's

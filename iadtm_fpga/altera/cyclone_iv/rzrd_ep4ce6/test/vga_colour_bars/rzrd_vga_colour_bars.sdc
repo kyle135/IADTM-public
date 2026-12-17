@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 create_clock -name clk_50 -period 20.000 [get_ports i_clk]
 # 25 MHz pixel clock: r_pix_clk toggles on every clk_50 edge.
 create_generated_clock -name pix_clk -source [get_ports i_clk] -divide_by 2 [get_keepers {r_pix_clk}]

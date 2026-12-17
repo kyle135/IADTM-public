@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // ps1_gte_test.inc - GTE command fields and register access for the Gate 4 programs
 // (after ps1_cpu_test.inc). Each GETD/GETC reads one register and checks it; the read

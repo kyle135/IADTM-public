@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SAT_RES_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 SAT_RES_HDL_DIRECTORY := $(abspath $(SAT_RES_DIRECTORY)/hdl)

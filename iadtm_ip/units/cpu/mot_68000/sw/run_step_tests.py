@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Gate 17: run the SingleStepTests/m68000 vectors through mot_68000_step_tb.
 
 Usage: run_step_tests.py <tests_dir> <sim> <baseline> [--only REGEX] [--record]

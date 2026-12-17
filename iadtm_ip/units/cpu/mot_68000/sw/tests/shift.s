@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; shift: register-form ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR with immediate and Dn counts,
 ; including zero and modulo-64 counts. Test ids $04xx. CCR values are X N Z V C.

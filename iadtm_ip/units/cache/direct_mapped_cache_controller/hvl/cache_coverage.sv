@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_coverage — functional coverage collector.
 //
 // Functional coverage answers: "what interesting conditions has the test

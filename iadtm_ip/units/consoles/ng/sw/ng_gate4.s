@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 4 system ROM test (self-written; see ../README.md): the LSPC registers,
 ; VRAM, raster counter, timer and V-blank interrupts, auto-animation, and the palette

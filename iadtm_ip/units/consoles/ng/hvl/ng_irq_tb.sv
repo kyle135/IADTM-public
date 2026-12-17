@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_irq. Every clock, the pending flags and /IPL are
 //  compared with a reference model: a flag is set by its source pulse (or by reset for

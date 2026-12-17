@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Reference model of the SGI IP4 board (Professional IRIS 4D/50 and 4D/70): runs the CPU PROM.
 
 usage: ip4sim.py <prom.bin> [--max N] [--input TEXT] [--io-log FILE] [--exc] ...

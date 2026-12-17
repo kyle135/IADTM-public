@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module odd_counter #(parameter integer WIDTH = 8) (
     input  wire        clk,
     input  wire        rst_n,

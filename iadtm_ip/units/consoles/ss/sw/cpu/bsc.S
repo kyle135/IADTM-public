@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   bsc.S
   Saturn Gate 2: the SH7604 bus state controller's registers (HM section 7.2).
     * Reset values by longword read (upper half 0): BCR1 H'03F0 (MASTER 0: master),

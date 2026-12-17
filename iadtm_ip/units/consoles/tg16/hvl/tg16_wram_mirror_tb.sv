@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 module tg16_wram_mirror_tb;

@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        sd_zedboard_tb.sv
 // Module:      sd_zedboard_tb (with sd_zedboard_cfg_tb)
 // Description: Self-checking bench for sd_zedboard (ZedBoard JC + an SD card Pmod; also built

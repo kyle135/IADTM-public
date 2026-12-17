@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
             16'hF000: w_cpu_6502_bootrom_data = 8'hEA;
             16'hF001: w_cpu_6502_bootrom_data = 8'hEA;
             16'hF002: w_cpu_6502_bootrom_data = 8'hEA;

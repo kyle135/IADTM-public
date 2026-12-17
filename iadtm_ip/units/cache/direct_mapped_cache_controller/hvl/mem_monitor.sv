@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // mem_monitor — observes the memory-side interface and publishes one
 // cache_seq_item for every mem_ack pulse.
 //

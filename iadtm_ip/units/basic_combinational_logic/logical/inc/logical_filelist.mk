@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #########################################################################################
 # XXX_VERILOG_RTL_FILES: These are files that are required for synthesis and simulation
 # XXX_VERILOG_SIM_FILES: These are files that are required for simulation only

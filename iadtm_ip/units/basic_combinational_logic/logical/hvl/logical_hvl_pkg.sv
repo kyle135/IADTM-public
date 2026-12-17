@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 package logical_hvl_pkg;
 	import uvm_pkg::*;
 	`include "uvm_macros.svh"

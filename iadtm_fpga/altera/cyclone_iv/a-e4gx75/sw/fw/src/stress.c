@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * HW-030 load generator for the program RAM (sw/host/gx75_cpu.py load
  * out/stress.bin). The host picks what the CPU does through mailbox words

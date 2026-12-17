@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 module huc_6280_decoder (
     input  wire  [7:0] i_opcode,

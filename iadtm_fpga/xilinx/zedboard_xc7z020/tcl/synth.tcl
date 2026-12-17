@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Non-project synthesis. Run from build/ by "make synth".
 #   vivado -mode batch -source synth.tcl -tclargs <sources.tcl> <xdc> <part> <top>
 set sources_file [lindex $argv 0]

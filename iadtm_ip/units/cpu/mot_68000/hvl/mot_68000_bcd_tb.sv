@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // Exhaustive regression for mot_68000_bcd: every destination/source byte pair and X

@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: Top-level UVM test for fifo_to_bram. Runs:
 //              1. Directed write sequence (boundary/walking ones)
 //              2. Random write sequence

@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * Stage-0 reset entry, linked at the reset vector 0xBFC0_0000 (kseg1).
  *

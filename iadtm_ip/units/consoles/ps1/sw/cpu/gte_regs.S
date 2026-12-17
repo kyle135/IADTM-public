@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // gte_regs.S - Gate 4: COP2 register transfers and the GTE register file
 //

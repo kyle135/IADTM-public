@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert a binary PPM (P6) file to PNG using stdlib only (no Pillow).
 
 Usage:

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICAL_SEQUENCE_SVH__
     `define __LOGICAL_SEQUENCE_SVH__
 //-----------------------------------------------------------------------------

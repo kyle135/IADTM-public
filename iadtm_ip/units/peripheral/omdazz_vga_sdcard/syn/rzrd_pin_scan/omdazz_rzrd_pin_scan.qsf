@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Quartus project for the OMDAZZ module pin-coupling scan on the RZ-EasyFPGA (RZRD) EP4CE6.
 # Pin list and drive permissions: pin_list.txt. Build: quartus_sh --flow compile omdazz_rzrd_pin_scan
 set_global_assignment -name FAMILY "Cyclone IV E"

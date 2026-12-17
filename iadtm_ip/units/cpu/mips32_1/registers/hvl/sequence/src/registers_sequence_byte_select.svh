@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Byte-Select Write Tests
         // Tests partial register writes using wb_c_sel byte enables.

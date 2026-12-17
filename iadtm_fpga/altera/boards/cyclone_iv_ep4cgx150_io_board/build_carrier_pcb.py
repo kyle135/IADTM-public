@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Generate the mechanically constrained EP4CGX150 passive carrier PCB."""
 import os
 import re

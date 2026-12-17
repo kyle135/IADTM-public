@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 PYTHON ?= python3
 CA65   ?= ca65
 LD65   ?= ld65

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert a raw binary into 32-bit word hex lines (big- or little-endian words)."""
 # A-E4GX copy of the ML505 sw/tools/bin_to_word_hex.py.
 

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module apb_lcd_1602
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions

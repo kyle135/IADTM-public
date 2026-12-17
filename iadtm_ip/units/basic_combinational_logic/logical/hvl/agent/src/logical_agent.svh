@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICALAGENT__SVH
    `define __LOGICALAGENT__SVH
 //---------------------------------------------------------------------------------

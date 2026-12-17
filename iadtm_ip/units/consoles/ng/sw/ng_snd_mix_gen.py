@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Reference model and test scenarios for ng_snd_mix, the sound mix (self-written).
 
 Writes, into the output directory:

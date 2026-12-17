@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __ADDSEQUENCER__SVH
     `define __ADDSEQUENCER__SVH
 //-----------------------------------------------------------------------------

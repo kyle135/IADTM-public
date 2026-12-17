@@ -2,7 +2,7 @@
 // File Name: nes_ppu_regs.sv
 // Module:      nes_ppu_regs
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   NES FPGA
 // Description:

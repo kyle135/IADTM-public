@@ -1,4 +1,5 @@
 #!/bin/bash
+# Author: Kyle D. Gilsdorf
 # =============================================================================
 # mips32_1x4 synthesis flow: sv2v → yosys
 # Run from this script's directory inside WSL

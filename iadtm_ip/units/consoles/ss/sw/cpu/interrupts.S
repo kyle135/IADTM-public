@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   interrupts.S
   Saturn Gate 1: an IRL interrupt by level with the external vector fetch (ICR.VECMD
   = 1, as the Saturn runs). The bench raises IRL 9 after 40 instructions and answers

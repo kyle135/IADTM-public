@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; alu: register-direct ADD/SUB/CMP/AND/OR/EOR/NOT/NEG/CLR/TST, ADDQ/SUBQ on Dn and An,
 ; ADDA/SUBA/CMPA, ADDX/SUBX/NEGX. Test ids $03xx. CCR values are X N Z V C.

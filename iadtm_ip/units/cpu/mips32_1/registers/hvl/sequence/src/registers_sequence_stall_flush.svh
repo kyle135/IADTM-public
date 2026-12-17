@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Stall and Flush Behavior Tests
         // Stall: rd_stall=1 should freeze all pipeline register and

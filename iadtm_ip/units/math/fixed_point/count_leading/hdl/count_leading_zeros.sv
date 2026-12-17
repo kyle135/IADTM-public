@@ -30,7 +30,7 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  Date:        2025-08-08
 //---------------------------------------------------------------------------------------
 `default_nettype wire

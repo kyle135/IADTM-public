@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Compare a recording of md (sw/md_play.cpp) with MAME's (sw/md_mame_dump.lua). Gate 9.
 
 Frames. Every recorded md frame is looked up among MAME's frames by its pixels. MAME draws

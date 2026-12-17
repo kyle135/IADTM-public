@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; gate_w_system.s  -  Gate W system fixture: CPU, PPU, OAM DMA, joypad, APU
 ; and MMC3 running together from one deterministic ROM.
 ;

@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: Sequence item that carries both stimulus (a) and results
 //              from count_leading_zeros (c_clz) and count_leading_ones (c_clo).
 //              Stimulus fields are randomisable; result fields are filled

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Render a combined ASIC layout visualization from LibreLane DEF + LEF for z80."""
 
 from __future__ import annotations

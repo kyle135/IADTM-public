@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Hi/Lo Register Write/Read Tests
         // Write to Hi register via wb_h_dat/wb_h_val, read via rd_h_dat.

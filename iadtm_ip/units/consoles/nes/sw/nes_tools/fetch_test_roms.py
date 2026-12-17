@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Fetch the Gate X public test ROMs listed in gate_x_roms.tsv.
 
 Each path is downloaded from the pinned commit of the nes-test-roms mirror

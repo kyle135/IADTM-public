@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng (Gate 1). The 68000 boots sw/ng_gate1.s from the system ROM
 //  model (plusarg +SROM=<hex> overrides sw/out/ng_gate1.hex), against a pattern P ROM

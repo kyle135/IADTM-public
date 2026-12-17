@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 8 cartridge test (self-written; see ../README.md): sound. The 68000
 ; plays the PSG, and a Z80 driver (sw/md_gate8_z80.asm) the YM2612. The checks of the

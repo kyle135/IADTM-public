@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  apb_sdram_tb.sv - APB register smoke test for apb_sdram.
 //  Exercises reset defaults, APB register read/write plumbing, and APB error behavior,

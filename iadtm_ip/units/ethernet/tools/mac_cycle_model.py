@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 """Cycle model of ethernet_mac's TX and MDIO logic (BUG-068), transliterated from the RTL
 with nonblocking semantics, checked against independent expectations:
   TX:   wire bytes = preamble, SFD, payload, zero padding to 60 (CRC_EN and TX_PAD),

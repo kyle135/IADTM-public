@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        seg7_top_tb.sv
 // Module:      seg7_top_tb
 // Description: Smoke bench for the Basys 2 seg7 target (seg7_top with seven_segment),

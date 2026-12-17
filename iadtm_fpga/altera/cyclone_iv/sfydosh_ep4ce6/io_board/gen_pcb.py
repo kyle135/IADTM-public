@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """
 PCB mechanical foundation for the EP4CE6 I/O daughterboard: board outline +
 all footprints placed with nets assigned (from a netlist export), no routing.

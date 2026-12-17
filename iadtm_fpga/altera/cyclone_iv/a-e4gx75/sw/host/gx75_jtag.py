@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Read and drive the bring-up image's virtual JTAG debug register.
 
     gx75_jtag.py status        two reads 2 s apart, decoded

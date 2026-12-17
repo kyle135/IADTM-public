@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; color_tiles.s  –  NES mapper-0 demo ROM for simulation video capture.
 ;
 ; What it does:

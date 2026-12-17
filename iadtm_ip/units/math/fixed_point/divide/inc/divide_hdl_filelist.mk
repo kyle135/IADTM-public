@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 DIVIDE_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 DIVIDE_HDL_DIRECTORY := $(abspath $(DIVIDE_DIRECTORY)/hdl)

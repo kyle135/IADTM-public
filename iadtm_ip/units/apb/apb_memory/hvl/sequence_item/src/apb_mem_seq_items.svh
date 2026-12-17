@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_mem_seq_item extends uvm_sequence_item;
   rand bit [31:0] addr;
   rand bit [31:0] data;

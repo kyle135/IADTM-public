@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Copy Xilinx's Endpoint Block Plus v1.13 sources into the build directory and fix
 the x1 top's transmitter drive.
 

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/nes_zedboard_top.sv: the NES
 # with the picture on the VGA port, the APU through the ADAU1761, and the buttons and
 # switches as the pad. Pins as in ../tg16/syn/tg16_zedboard.xdc (checked on the board).

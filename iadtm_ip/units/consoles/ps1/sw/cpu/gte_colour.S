@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // gte_colour.S - Gate 4: GTE colour and lighting commands (NCS, NCT, NCCS, NCCT, NCDS,
 // NCDT, CC, CDP, DCPL, DPCS, DPCT, INTPL, GPF, GPL)

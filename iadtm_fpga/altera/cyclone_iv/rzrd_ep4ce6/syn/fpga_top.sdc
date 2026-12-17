@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # --- Primary clocks ---------------------------------------------------------
 # Board oscillator entering the FPGA. -period is in ns; 20.000 ns = 50 MHz.
 # Target the top-level input port with get_ports.

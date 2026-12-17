@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Gate V regression for iNES metadata, trainer extraction, and save images."""
 
 from __future__ import annotations

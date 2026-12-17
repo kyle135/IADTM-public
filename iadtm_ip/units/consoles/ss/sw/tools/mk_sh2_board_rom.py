@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build the program ROM of the ZedBoard SH-2 smoke test (syn/ss_sh2_zedboard.sv).
 
 Assembles eight directed programs from sw/cpu (those that need no bench pins: no IRL,

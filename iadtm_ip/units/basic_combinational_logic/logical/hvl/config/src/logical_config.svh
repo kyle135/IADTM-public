@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICALCONFIG__SVH
     `define __LOGICALCONFIG__SVH
 //-----------------------------------------------------------------------------

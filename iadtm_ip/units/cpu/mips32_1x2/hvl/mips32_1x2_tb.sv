@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        mips32_1x2_tb.sv
 // Module:      mips32_1x2_tb
 // Description: Directed testbench for the `mips32_1x2` dual-core MIPS32 complex.

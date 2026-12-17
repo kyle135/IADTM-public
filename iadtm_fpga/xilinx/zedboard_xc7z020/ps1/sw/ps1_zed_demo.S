@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // ps1_zed_demo.S - the PS1 ZedBoard demo: a spinning textured cube, a tune with reverb
 //

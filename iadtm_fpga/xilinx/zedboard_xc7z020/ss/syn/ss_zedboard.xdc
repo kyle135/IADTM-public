@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CERN-OHL-P-2.0
+# Author: Kyle D. Gilsdorf
 # ZedBoard (xc7z020clg484-1) constraints for hdl/ss_zedboard_top.sv, the Saturn (Saturn
 # Gate 3 step 4). Pin sites as the repository's other ZedBoard constraints. The PS7's DDR
 # and MIO pins are the PS's own; ps7_init sets them up.

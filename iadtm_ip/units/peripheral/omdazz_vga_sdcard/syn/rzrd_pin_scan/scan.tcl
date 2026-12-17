@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Drives each drivable pin high, low, high, low through the ISSP instance and prints the
 # probe word after each step. Run: quartus_stp -t scan.tcl ["USB-Blaster [3-2.2]"]
 # Output lines: "BASE <bits>" with nothing driven, then "DRV <bit> <bits> x4".

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // hazards.S - Gate 1: pipeline forwarding and interlocks with defined MIPS I results
 //

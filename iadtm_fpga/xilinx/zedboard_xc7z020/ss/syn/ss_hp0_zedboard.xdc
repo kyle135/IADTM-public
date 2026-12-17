@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # ZedBoard pins for hdl/ss_hp0_zedboard.sv (Saturn Gate 3 step 4: the HP0 latency probe).
 # The PS7's DDR and MIO pins are the PS's own; ps7_init sets them up.
 set_property -dict { PACKAGE_PIN Y9   IOSTANDARD LVCMOS33 } [get_ports { i_clk_100 }]

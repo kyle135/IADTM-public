@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Write JLCPCB assembly files from the release BOM and placement exports.
 
 JLCPCB assembles every part except the test points, on both sides: the SMD power parts

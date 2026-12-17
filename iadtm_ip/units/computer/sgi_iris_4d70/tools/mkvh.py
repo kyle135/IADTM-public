@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build a SCSI disk image with an SGI volume header, for ip4sim.py --disk.
 
 The IP4 PROM (3.0) boots files by name from the volume header's directory:

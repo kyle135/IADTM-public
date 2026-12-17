@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; muldiv: MULU/MULS/DIVU/DIVS <ea>,Dn with Dn, #<data> and memory sources -- products,
 ; {remainder, quotient} packing, signed truncation and remainder sign, overflow

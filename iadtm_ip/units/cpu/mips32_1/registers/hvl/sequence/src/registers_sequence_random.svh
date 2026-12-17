@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // Random Stimulus Tests
         // Fully randomized stimulus using default constraints.

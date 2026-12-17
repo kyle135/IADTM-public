@@ -53,7 +53,7 @@ The `hvl/` tree implements a self-checking UVM environment:
 - Integrate with your build system using the provided filelists in `inc/`.
 
 ## Author
-Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+Kyle D. Gilsdorf
 
 ---
 For more information, see the top-level project documentation or contact the maintainer.

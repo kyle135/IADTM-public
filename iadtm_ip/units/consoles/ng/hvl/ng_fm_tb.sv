@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_fm. sw/ng_fm_gen.py writes a script of register
 //  writes, mode changes and timer A overflows and, from its own model, the left and

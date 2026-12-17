@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cpu_monitor — observes the CPU-side interface and publishes a completed
 // cache_seq_item on every cpu_ack pulse.
 //

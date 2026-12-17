@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps   // Same as axim_master_bfm_tb.sv (Questa vsim-3009 when an interface has none)
 interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
 

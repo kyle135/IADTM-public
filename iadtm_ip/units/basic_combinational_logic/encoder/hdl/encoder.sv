@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module encoder #(parameter integer WIDTH = 8) (
     input  wire [WIDTH-1:0] in,
     output reg  [$clog2(WIDTH)-1:0] code,

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #-------------------------------------------------------------------------------
 SHIFT_REGISTER_INC_MAKEFILE  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 SHIFT_REGISTER_INC_DIR       := $(dir $(SHIFT_REGISTER_INC_MAKEFILE))

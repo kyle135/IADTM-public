@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // tri.S - Gate 5: flat triangles and quads (GP0 20h-23h, 28h-2Bh)
 //

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_adpcma. sw/ng_adpcma_gen.py writes a 256 KiB V ROM, a
 //  script of register writes and, from its own model, the left and right sums and the

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 module axim_vga
 #(  //------------------------------------------//---------------------------------------

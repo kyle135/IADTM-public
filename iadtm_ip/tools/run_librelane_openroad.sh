@@ -1,4 +1,5 @@
 #!/bin/sh
+# Author: Kyle D. Gilsdorf
 
 if [ -n "${LIBRELANE_OPENROAD_RUNTIME_LIB_DIR:-}" ]; then
     export LD_LIBRARY_PATH="${LIBRELANE_OPENROAD_RUNTIME_LIB_DIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"

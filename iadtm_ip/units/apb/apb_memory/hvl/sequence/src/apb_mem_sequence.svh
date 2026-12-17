@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_mem_sequence extends uvm_sequence #(apb_mem_seq_item);
   `uvm_object_utils(apb_mem_sequence)
 

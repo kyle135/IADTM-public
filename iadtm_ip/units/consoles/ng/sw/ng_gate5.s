@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 5 system ROM test (self-written; see ../README.md): a text screen on the
 ; fix layer. Built with mot_68000's vasm into a 128 KiB system ROM image and run by

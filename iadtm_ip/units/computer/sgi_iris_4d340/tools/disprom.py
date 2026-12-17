@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Disassemble a big-endian MIPS-I SGI PROM image and map its absolute accesses.
 
 usage: disprom.py <prom.bin> <out_dir> [base=0xBFC00000]

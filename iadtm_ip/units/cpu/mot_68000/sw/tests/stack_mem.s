@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; stack_mem: PEA, LINK/UNLK, and MOVEM -- to and from memory, word and long,
 ; control modes, -(An) (reversed mask, An stored with its original value), (An)+

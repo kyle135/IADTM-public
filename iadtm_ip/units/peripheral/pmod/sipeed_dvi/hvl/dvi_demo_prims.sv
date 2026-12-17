@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        dvi_demo_prims.sv
 // Modules:     BUFG, DCM_SP, ODDR2 (behavioural, simulation only)
 // Description: Just enough of the Spartan-3E primitives dvi_demo uses for dvi_demo_tb.

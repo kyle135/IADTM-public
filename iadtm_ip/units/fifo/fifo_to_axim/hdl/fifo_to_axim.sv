@@ -2,7 +2,7 @@
 //  Copyright (c) 2025 It's All Digital To Me (IADTM)
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital To Me
-//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        fifo_to_axim.sv
 //  Module:      fifo_to_axim
 //  Description: DMA bridge module for transferring data from a FIFO to AXI4 Memory-Mapped

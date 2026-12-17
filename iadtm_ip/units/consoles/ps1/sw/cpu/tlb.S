@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // tlb.S - the R3000's TLB (TLB_ENABLE = 1; make cpu_trace_tlb)
 //

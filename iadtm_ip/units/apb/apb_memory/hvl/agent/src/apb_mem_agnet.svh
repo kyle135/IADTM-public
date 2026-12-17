@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_mem_agent extends uvm_agent;
   `uvm_component_utils(apb_mem_agent)
   apb_mem_sequencer sequencer;

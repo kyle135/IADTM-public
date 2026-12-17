@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; xy_bcd: ABCD/SBCD/NBCD (register and memory), ADDX/SUBX -(Ay),-(Ax) and CMPM
 ; (Ay)+,(Ax)+ -- multi-precision BCD and binary arithmetic through memory with X and

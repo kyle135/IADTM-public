@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 
 
 # XXX_VERILOG_HDL_FILES: These are files that are required for synthesis and simulation

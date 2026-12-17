@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // The bench reads the NES_CHR_ROM_HAS_DATA macro itself. Questa compiles each file as its own unit,

@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 
 .data  
 # Data segment for variables and constants  

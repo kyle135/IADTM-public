@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Block diagrams of the ZedBoard console images, as PNGs for their READMEs.
 
     python3 doc/block_diagrams.py            # all of them

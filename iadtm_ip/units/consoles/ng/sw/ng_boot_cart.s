@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 7 boot cartridge (self-written; see ../README.md): the P ROM of a test
 ; cartridge for a BIOS. hvl/ng_boot_tb.sv runs it with ngdevkit's nullbios as the

@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 3 M ROM test (self-written; see ../README.md): the Z80 side of the sound
 ; subsystem without sound. Assembled with SDCC's sdasz80 into the start of the 512 KiB

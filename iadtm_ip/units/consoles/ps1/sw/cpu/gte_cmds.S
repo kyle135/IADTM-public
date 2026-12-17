@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // gte_cmds.S - Gate 4: GTE geometry commands (RTPS, RTPT, NCLIP, AVSZ3, AVSZ4, SQR, OP,
 // MVMVA, including its bugged cv=2 FC translation)

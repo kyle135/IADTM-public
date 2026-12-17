@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build T58 of mips32_1_exception_tb: prog.c for MIPS16e with mips-elf-gcc and for the host
 with gcc, then print the bench's rom[] lines and its expected OUT[] values.
 

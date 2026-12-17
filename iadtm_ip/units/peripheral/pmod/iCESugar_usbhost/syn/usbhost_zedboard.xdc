@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CERN-OHL-P-2.0
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/usbhost_zedboard.sv:
 # MuseLab/iCESugar PMOD-USBHOST v1.0 in JC. Pin sites from the ZedBoard master XDC
 # (https://github.com/Digilent/digilent-xdc/blob/master/Zedboard-Master.xdc) and this

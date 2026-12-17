@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Synthesize and fit one iadtm_ip top with Quartus Prime (quartus_sh); timing is then
 # analysed by run_altera_sta.tcl.

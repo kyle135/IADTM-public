@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Make the 1 MB HuCard image the ZedBoard TurboDuo build reads from the PS DDR.
 
 Usage: tg16_cart_image.py ROM.pce OUT.bin

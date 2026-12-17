@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # ocd_check.tcl: OpenOCD drives mips32_1 (EJTAG) in the Verilator bench (FEAT-086 11d)
 # Run by run_ocd_check.sh after mips32_1.cfg. Prints [PASS]/[FAIL] lines and a summary.
 set ::pass 0

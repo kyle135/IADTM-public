@@ -1,5 +1,6 @@
 //-----------------------------------------------------------------------------
 // Company: It's All Digital To Me
+// Author:  Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Engineer: (Reconstructed by Copilot)
 // Design Name: behavioral_logical_and (by n-bits)

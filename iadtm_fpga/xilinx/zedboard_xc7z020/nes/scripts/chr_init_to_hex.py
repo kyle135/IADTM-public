@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Write the NES core's CHR ROM image as a $readmemh file for ISE builds.
 
 The core's ROM tool emits nes_chr_rom_init.svh, a block of assignments

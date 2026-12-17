@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for md_ym2612's register port, busy bit and timers, with i_ce
 //  every 7 master clocks as on the board (md_fm_tb checks its sound). Named checks:

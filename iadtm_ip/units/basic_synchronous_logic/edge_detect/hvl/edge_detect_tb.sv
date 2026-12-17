@@ -1,6 +1,6 @@
 // Company:     It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        edge_detect_tb.sv
 // Description: Directed testbench for:
 //                - behavioural_positive_edge_detect  (positive/rising edge → 1-cycle pulse)

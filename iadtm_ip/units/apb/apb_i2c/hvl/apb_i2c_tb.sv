@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  apb_i2c_tb.sv - APB register smoke test for apb_i2c.
 //  Exercises reset defaults, basic register read/write, FIFO push/pop plumbing,

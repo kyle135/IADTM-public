@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // dtx2_demo.v - Basys 2 (Spartan-3E) + Sipeed PMOD-DTx2 (two-digit 7-segment display)
 //
 // The PMOD-DTx2 has two common-anode digits that share segment lines A..G, plus

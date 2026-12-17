@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ═══════════════════════════════════════════════════════════════════════════════════════
 // mips32_1_ocd_tb: mips32_1 with EJTAG under OpenOCD (FEAT-086 11d)
 //

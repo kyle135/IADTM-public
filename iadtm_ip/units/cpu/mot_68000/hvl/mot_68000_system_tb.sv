@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // Gate 12 system bench: runs a program image (built by sw/, `make -C sw system`) on

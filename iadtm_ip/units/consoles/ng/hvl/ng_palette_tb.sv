@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_palette (Gate 4), against a model of two banks of
 //  4096 words. Named checks:

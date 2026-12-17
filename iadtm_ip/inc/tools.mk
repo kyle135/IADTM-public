@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Included by unit Makefiles and again by iadtm_fpga/inc/tools.mk; the guard keeps
 # a second include from redefining every rule (make's "overriding recipe" warnings).
 ifndef IADTM_IP_TOOLS_MK

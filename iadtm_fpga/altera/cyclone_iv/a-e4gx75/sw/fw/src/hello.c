@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * Demo program for the program RAM, loaded by the host (sw/host/gx75_cpu.py
  * load). Writes a signature, then the first Fibonacci numbers and a running

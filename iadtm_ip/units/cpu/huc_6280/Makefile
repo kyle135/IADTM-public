@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 SHELL := /bin/bash
 
 CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  ng_map_ref.svh -- reference decode of the Neo Geo 68000 memory map, for the ng
 //  benches. Written from the README's memory map table with plain address comparisons,

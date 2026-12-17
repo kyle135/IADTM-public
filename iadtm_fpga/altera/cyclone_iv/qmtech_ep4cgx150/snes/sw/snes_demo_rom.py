@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Original demo cartridge for the board: the built-in ROM, or an image to load over the UART.
 
 Usage: snes_demo_rom.py OUT_MIF OUT_HEX [ROM.sfc]

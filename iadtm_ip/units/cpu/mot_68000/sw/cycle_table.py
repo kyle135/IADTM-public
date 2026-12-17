@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """MC68000 instruction execution times (the datasheet, Gate 13) and the measurement
 programs that check the core against them.
 

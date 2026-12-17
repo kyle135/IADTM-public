@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital to Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital to Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        spi_nor_model.sv
 // Module:      spi_nor_model
 // Description: Pin-level SPI NOR flash model for spi_master's extended-SPI reads

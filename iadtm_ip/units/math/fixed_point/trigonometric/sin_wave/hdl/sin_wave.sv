@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 // sin_wave: 16-entry sin lookup. phase[7:4] selects one of 16 points around the
 // circle (phase is a fraction of a full turn); sample is round(127 * sin(angle)) as a

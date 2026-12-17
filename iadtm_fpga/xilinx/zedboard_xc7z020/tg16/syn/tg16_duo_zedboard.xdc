@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/tg16_duo_zedboard_top.sv: the
 # TurboDuo (the HuCard build's pins, syn/tg16_zedboard.xdc, and a Digilent PmodSD in JA as the
 # SNES build has it). The PS DDR and MIO pins are the PS's own (ps7_init). Pins as in

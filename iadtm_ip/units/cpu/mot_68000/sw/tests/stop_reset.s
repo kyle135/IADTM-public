@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; stop_reset: STOP and RESET. STOP loads SR from its immediate word and waits for an
 ; interrupt above the new mask (the bench's timed requests, autovectored), which

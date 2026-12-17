@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 8 (sound): the 68000 runs sw/md_gate8.s (+ROM=<hex> for
 //  another image) and the Z80 the driver sw/md_gate8_z80.asm. The bench listens at md's

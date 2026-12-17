@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_lspc (Gate 4). Two instances run side by side, one
 //  per mode pin: dut_n in the 264-line mode, dut_p in the 312-line mode. The bench

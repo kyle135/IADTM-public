@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Constrained-random SH-2 programs for the Saturn Gate 1 trace suite.
 
 Writes machine code directly (no assembler), so it runs without the sh-elf toolchain.

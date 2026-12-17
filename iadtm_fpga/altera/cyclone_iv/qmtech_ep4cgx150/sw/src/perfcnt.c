@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // FEAT-026 and FEAT-044 board test: the mips32_1 CP0 performance counters, and the
 // PRId, Config and Config1 registers that identify the core, on the GX150.
 //

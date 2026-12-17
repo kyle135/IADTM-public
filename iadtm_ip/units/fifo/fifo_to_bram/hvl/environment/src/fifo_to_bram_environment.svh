@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM environment for fifo_to_bram. Instantiates:
 //              - Write agent (active, FIFO side)
 //              - Read agent  (passive, BRAM side — monitor only)

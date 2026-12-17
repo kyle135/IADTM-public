@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive timing cartridge (self-written; see ../README.md): how much the 68000 gets
 ; done in four frames while other things use the buses. For each load it runs a loop from

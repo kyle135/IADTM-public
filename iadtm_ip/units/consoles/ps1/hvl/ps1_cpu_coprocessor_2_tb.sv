@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module ps1_cpu_coprocessor_2_tb;
     reg           i_clk;
     reg           i_rst_n;

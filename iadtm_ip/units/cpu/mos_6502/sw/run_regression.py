@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the MOS 6502 instruction-level regression suite.
 
 Usage

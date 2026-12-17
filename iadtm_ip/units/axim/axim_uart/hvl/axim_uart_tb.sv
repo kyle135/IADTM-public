@@ -1,6 +1,7 @@
 // =============================================================================
 // Copyright (c) 2025 It's All Digital to Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
+// Author: Kyle D. Gilsdorf
 // File:    axim_uart_tb.sv
 // Module:  axim_uart_tb
 // Purpose: Self-checking directed testbench for the axim_uart TOP-LEVEL unit

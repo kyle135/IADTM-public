@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module phase_generator #(parameter integer PHASE_WIDTH = 16, parameter integer STEP = 1) (
     input  wire              clk,
     input  wire              rst_n,

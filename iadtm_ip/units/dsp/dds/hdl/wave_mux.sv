@@ -1,5 +1,5 @@
 //-------------------------------------------------------------------------------------------------
-// Author: Kyle D. Gilsdorf (kyle@xonaspace.com)
+// Author: Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 //
 // I. Why This Won't Work the Way We Expect

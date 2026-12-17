@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // `define DUMP_VCD
 `define GPS_TEST
 `timescale 1ps / 1ps

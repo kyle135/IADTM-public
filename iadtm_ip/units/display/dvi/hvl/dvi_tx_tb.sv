@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        dvi_tx_tb.sv
 // Module:      dvi_tx_tb
 // Description: Direct (non-UVM) self-checking testbench for dvi_tx, end to end.

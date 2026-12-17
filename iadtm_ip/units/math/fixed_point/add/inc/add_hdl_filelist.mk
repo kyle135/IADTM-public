@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 ADD_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 ADD_HDL_DIRECTORY := $(abspath $(ADD_DIRECTORY)/hdl)

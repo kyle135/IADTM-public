@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns / 1ps
 //============================================================================
 // Module:  mips32_1x4_boot_rom_ahb (renamed from boot_rom_ahb: mips32_1x2 has its own,

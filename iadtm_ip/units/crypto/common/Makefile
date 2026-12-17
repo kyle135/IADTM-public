@@ -1,6 +1,6 @@
 #----------------------------------------------------------------------------------------
 # Company:      XONA Space Systems
-# Engineer:     Kyle D. Gilsdorf
+# Author:       Kyle D. Gilsdorf
 # SPDX-License-Identifier: CERN-OHL-P-2.0
 # Unit Name:    GPSTransmitter
 # Description:

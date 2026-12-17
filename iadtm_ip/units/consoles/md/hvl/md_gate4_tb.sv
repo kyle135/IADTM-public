@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 4: the 68000 runs sw/md_gate4.s (+ROM=<hex> for another
 //  image), which drives the VDP and loads the Z80 program sw/md_gate4_z80.asm. Besides

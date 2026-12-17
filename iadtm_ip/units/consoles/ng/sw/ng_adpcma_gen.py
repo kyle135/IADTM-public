@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Reference model and test scenarios for ng_adpcma, the YM2610's ADPCM-A (self-written).
 
 Writes, into the output directory:

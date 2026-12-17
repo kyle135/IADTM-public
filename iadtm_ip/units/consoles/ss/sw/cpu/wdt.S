@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   wdt.S
   Saturn Gate 2: the SH7604 watchdog timer (HM section 12).
     * Reset values: WTCSR H'18, WTCNT 0, RSTCSR H'1F (byte reads at H'FE80, FE81,

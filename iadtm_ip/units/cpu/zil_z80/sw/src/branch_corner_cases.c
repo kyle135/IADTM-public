@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * branch_corner_cases.c
  *

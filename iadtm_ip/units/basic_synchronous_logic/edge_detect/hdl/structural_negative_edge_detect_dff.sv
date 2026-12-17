@@ -2,7 +2,7 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company       : It's All Digital To Me
-// Engineer      : Kyle D. Gilsdorf
+// Author:         Kyle D. Gilsdorf
 // File:           structural_negative_edge_detect_dff.sv
 // Module:         structural_negative_edge_detect
 // Description   : Structural negative (falling) edge detector.

@@ -1,7 +1,7 @@
 //-----------------------------------------------------------------------------
 // Company       : It's All Digital To Me
 // SPDX-License-Identifier: CERN-OHL-P-2.0
-// Engineer      : Kyle D. Gilsdorf
+// Author:         Kyle D. Gilsdorf
 // Create Date   : 09/21/2013
 // Design Name   : Negative Edge Detect (Behavioural)
 // Module Name   : behavioural_negative_edge_detect

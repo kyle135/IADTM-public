@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class apb_uart_smoke_seq extends uvm_sequence #(apb_uart_seq_item);
     `uvm_object_utils(apb_uart_smoke_seq)
 

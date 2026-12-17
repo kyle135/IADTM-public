@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * alu_16bit.c
  *

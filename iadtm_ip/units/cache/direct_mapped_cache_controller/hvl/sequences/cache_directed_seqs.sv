@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // Directed test sequences for the direct-mapped cache controller.
 //
 // Each class targets a specific scenario that must be explicitly constructed

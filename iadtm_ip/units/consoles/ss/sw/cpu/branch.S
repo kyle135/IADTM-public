@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   branch.S
   Saturn Gate 1: every branch and its delay slot. BT/BF (no slot), BT/S and BF/S taken
   and not taken (no slot when not taken), BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, a DT

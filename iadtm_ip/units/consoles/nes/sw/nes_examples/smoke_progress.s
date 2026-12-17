@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; smoke_progress.s  –  deterministic NES CPU progress smoke test ROM.
 ;
 ; Test intent:

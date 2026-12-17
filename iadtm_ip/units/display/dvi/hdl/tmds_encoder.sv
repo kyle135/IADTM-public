@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        tmds_encoder.sv
 // Module:      tmds_encoder
 // Description: Single-channel TMDS encoder per DVI 1.0 section 3.3, including

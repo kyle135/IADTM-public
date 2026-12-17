@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // Module:   fp_convert
 // Purpose:  Single-precision <-> word conversions for the MIPS32 CP1 CVT.W.S and

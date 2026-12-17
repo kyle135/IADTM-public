@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 set run_dir "runs/z80_native"
 set synthesis_dir "$run_dir/06-yosys-synthesis"
 

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ═══════════════════════════════════════════════════════════════════════════════════════
 // mips32_1_ejtag_tb: directed checks of the EJTAG probe side (FEAT-086 step 11c)
 //

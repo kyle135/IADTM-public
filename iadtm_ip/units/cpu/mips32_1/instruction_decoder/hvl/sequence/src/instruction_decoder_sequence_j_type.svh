@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // J-Type instruction Decode Tests
         // Format: {OpCode[31:26], Target[25:0]}

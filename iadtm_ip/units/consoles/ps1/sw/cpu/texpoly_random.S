@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // texpoly_random.S - Gate 5: 48 pseudo-random textured triangles and quads, every pixel
 // compared

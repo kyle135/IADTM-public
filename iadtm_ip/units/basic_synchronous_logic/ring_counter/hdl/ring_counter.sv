@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 module ring_counter #(parameter integer WIDTH = 4) (
     input  wire        clk,
     input  wire        rst_n,

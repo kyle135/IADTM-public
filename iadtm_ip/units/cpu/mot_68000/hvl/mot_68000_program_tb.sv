@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // Gate 10 program bench: runs a 68000 program image (built by sw/, see sw/README.md)

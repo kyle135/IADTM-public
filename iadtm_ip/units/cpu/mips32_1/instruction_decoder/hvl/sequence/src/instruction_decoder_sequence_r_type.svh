@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // R-Type instruction Decode Tests
         // Format: {OpCode[31:26], rs[25:21], rt[20:16], rd[15:11], shamt[10:6], FuncCode[5:0]}

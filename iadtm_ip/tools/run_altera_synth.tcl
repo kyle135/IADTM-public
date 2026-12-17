@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Synthesize one iadtm_ip top with Quartus Analysis & Synthesis (quartus_map).
 #

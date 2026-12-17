@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
         //-------------------------------------------------------------------------
         // I-Type instruction Decode Tests
         // Format: {OpCode[31:26], rs[25:21], rt[20:16], Immediate[15:0]}

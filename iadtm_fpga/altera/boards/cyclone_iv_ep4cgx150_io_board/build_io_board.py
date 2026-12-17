@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """
 Build the IADTM I/O daughterboard KiCad 9 project: root sheet (J4/J5 headers) +
 eight peripheral sub-sheets, every block from doc/io_board_plan.md captured.

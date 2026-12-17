@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/ng_zedboard_top.sv: the
 # Neo Geo AES with its ROMs in the PS DDR, the picture on the VGA port, the sound through
 # the ADAU1761, and the buttons, switches and USB controllers as the pads. Pins as in

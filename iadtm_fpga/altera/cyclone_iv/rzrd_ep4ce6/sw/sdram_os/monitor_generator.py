@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Generate EP4CE6 SDRAM monitor firmware and boot ROM module.
 
 Stage-1 (boot ROM at 0x1FC0_0000):

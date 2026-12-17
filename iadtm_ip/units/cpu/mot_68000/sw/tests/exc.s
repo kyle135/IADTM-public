@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; exc: TRAP #2-#15, TRAPV, CHK (every source form, both bounds, N flag), ILLEGAL and
 ; Line A/F, address error (odd JMP target, odd CHK operand, odd branch target, odd

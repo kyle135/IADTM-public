@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the mot_68000 software regression (Gate 10).
 
 Every file in tests/ is a self-checking test body. Each one runs on its own as a

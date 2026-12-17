@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 create_clock [get_ports i_clk] -name core_clk -period 10.000
 set_input_delay 0.0 -clock core_clk [all_inputs -no_clocks]
 set_output_delay 0.0 -clock core_clk [all_outputs]

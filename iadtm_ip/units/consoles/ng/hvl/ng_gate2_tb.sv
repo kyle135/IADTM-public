@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 2: I/O, interrupts and the watchdog. The 68000 boots
 //  sw/ng_gate2.s (plusarg +SROM=<hex> overrides sw/out/ng_gate2.hex) on an ng built with

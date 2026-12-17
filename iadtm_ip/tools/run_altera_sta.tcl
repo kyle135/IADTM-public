@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # Static timing analysis of a project fitted by run_altera_impl.tcl (quartus_sta), at
 # every operating condition of the device.

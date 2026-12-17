@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/md_zedboard_top.sv: the
 # Mega Drive with its cartridge in the PS DDR, the picture on the VGA port, the sound
 # through the ADAU1761, and the buttons, switches and USB controllers as the pads. Pins as

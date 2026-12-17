@@ -41,7 +41,7 @@ combinational operand updates, and selection changes without a clock (4 checks).
 Please refer to simulation and testbench logs for any failing modules. Contributions and bug reports are welcome.
 
 ## Author
-Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+Kyle D. Gilsdorf
 
 ---
 For more information, see the top-level project documentation or contact the maintainer.

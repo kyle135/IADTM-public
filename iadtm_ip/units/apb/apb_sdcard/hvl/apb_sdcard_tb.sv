@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  apb_sdcard_tb.sv - APB register smoke test + protocol-level regression for apb_sdcard.
 //  Section 1 exercises the APB register interface (reset, write/read-back, buffer window,

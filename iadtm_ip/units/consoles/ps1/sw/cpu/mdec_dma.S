@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // mdec_dma.S - the MDEC through the whole console (hvl/ps1_mdec_system_tb.sv, FEAT-085)
 //

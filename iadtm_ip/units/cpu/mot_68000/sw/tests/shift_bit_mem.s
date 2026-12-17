@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; shift_bit_mem: memory shifts/rotates (word, by one bit) and bit operations on
 ; memory and #<data> (byte, bit number modulo 8), static and dynamic, including the

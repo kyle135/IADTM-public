@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Reference model of the PS1 MDEC (FEAT-085, step 1 of doc/PS1_MDEC_PLAN.md).
 
 The model is what ps1_mdec.sv is checked against, word for word. It follows psx-spx's

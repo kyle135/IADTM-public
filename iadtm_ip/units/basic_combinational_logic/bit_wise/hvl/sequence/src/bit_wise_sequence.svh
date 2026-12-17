@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __BIT_WISE_SEQUENCE_SVH__
     `define __BIT_WISE_SEQUENCE_SVH__
 //-----------------------------------------------------------------------------

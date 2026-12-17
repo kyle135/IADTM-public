@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Instruction-level regression definitions for the ricoh_5a22 core in emulation mode.
 
 The mos_6502 directed suite is reused as-is (the 65C816 in emulation mode runs

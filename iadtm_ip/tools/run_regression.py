@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the repository's simulation regression and compare it with the baseline.
 
 Every Makefile under iadtm_ip/units and iadtm_fpga whose `verilator_all` target has a

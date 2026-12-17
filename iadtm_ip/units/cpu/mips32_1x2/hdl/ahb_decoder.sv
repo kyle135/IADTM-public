@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns / 1ps
 //============================================================================
 // Module:  ahb_decoder

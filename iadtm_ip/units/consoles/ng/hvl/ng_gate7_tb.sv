@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 7, first step: ng_cart's P ROM bank latch and its request
 //  and acknowledge port. The 68000 boots sw/ng_gate7.s (+SROM=<hex> overrides it) with

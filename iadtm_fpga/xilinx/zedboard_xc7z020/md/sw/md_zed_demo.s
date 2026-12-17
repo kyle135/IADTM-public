@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive ZedBoard demo cartridge (self-written): eight colour bars on plane A in H40,
 ; scrolled one pixel a frame, and a PSG tone, to check the board's picture, sound and pad.

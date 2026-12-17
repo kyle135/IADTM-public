@@ -3,7 +3,7 @@
 // Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //               SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:       Kyle D. Gilsdorf
 // Module Name:  ahb_arbiter
 // Description:  Parameterized N-master AHB-Lite round-robin arbiter, one slave
 //               port. Each master port behaves like an AHB-Lite input stage:

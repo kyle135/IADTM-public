@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cos_wave_tb: checks all 16 table points (phase = k * 16) and prints PASS cos_wave.
 module cos_wave_tb;
     reg  [7:0] phase;

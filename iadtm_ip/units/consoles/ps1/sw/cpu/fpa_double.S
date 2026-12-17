@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // fpa_double.S - the R3010 FPA's double precision (FPU_ENABLE = 1; make cpu_trace_fpa)
 //

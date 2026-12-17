@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; move_mem: MOVE/MOVEA with immediate and memory operands -- every source and
 ; destination mode, byte/word/long, byte lanes and long word order, (An)+/-(An)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Validate repository-local Markdown paths and GitHub-style heading anchors."""
 
 from __future__ import annotations

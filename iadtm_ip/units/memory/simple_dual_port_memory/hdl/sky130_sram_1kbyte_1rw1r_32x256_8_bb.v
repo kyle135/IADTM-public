@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 (* blackbox *) module sky130_sram_1kbyte_1rw1r_32x256_8 (
     input  wire        clk0,

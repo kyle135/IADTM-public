@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Set up the Zynq PS (clocks, DDR, MIO) with ps7_init, then load a bitstream into the PL,
 # then ps7_post_config (PL level shifters on, FPGA resets released), over the ZedBoard's
 # USB-JTAG (J17). For any ZedBoard top that uses the PS DDR (hdl/zedboard_ps7_hp0.sv).

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 
 
 interface avalon_stream_interface ( clk, rst );

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Make the HuCard ROM image for the ZedBoard TG16 build (hdl/tg16_zedboard_top.sv).
 
 Usage: tg16_rom_image.py OUT_DIR [ROM.pce]

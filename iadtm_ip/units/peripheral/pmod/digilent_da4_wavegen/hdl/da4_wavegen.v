@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // da4_wavegen.v - Basys 2 (Spartan-3E) + Digilent Pmod DA4 (AD5628, 8-channel 12-bit DAC)
 //
 // Drives all eight DAC outputs (A..H, 0 V..2.5 V) at about 39,000 samples/s each.

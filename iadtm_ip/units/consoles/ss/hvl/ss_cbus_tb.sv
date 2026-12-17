@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ss_cbus. Three masters issue random cycles (random
 //  address, write or read, byte enables, data, gaps), the SH-2s (1, 2) sometimes a

@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo idle M ROM (self-written): the Z80 program of the Gate 1 and Gate 2 benches,
 ; which do not test the sound subsystem. It disables interrupts and halts. ng_zmc keeps

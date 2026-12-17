@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # RTL elaboration only (no XDC, no netlist): catches syntax, width and hierarchy
 # errors in the Vivado front end. Run from build/ by "make verilog".
 #   vivado -mode batch -source lint.tcl -tclargs <sources.tcl> <top> <part>

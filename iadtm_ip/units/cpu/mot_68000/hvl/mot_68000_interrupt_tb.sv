@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 `default_nettype none
 // Real bus-backed integration regression for Gate 8's interrupt system and trace,

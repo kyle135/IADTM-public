@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """
 Generator core for the EP4CE6 core board's passive module carrier KiCad 9 project.
 

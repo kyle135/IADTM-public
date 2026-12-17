@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Check an SGI PROM monitor `dump -w -x` capture against a PROM image.
 
 usage: cmpdump.py <capture.txt> <prom.bin>

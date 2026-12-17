@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 ## ---------------------------------------------------------------------------
 ## SDC Timing Constraints — EP4CGX150DF27I7  (Cyclone IV GX)
 ## Project : IADTM  fpga_top

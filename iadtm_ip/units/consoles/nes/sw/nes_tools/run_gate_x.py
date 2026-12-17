@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Run the Gate X public test ROMs (gate_x_roms.tsv) through the NES bench.
 
 Each ROM runs as `make nes_public_rom_check` (Verilator) in its own directory

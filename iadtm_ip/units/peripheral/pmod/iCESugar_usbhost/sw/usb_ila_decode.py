@@ -2,7 +2,7 @@
 #----------------------------------------------------------------------------------------
 #  Copyright (c) 2026 It's All Digital to Me
 #  SPDX-License-Identifier: CERN-OHL-P-2.0
-#  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+#  Author:      Kyle D. Gilsdorf
 #  File:        usb_ila_decode.py
 #  Description: Turn an ILA capture of usbhost_zedboard (make xilinx_bit ILA=1, saved by
 #               iadtm_ip/tools/run_xilinx_ila.tcl with r_dbg_chg as the qualifier) into

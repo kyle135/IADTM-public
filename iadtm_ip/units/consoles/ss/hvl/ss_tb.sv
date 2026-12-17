@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Smoke testbench for the ss top level: it elaborates the whole board (two hit_sh2,
 //  the C-bus, the SCU and its DSP, the SMPC, the CD block, the SCSP with mot_68000,

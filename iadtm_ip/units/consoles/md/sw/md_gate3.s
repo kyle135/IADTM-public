@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 3 cartridge test (self-written; see ../README.md): the Z80 subsystem.
 ; The 68000 takes the Z80 bus, loads sw/md_gate3_z80.asm (assembled by sw/z80asm.py and

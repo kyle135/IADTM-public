@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; ---------------------------------------------------------------------------
 ;  IADTM EP4CE6 platform monitor for EhBASIC V2.22
 ;  Replaces min_mon.asm with IADTM-specific I/O.

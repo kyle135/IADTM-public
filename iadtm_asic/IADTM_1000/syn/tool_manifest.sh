@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Kyle D. Gilsdorf
 # Usage: tool_manifest.sh <manifest|check> <tools.lock> <out-file>
 # Environment: VERILATOR, LIBRELANE_PYTHON, LIBRELANE_PREPROCESS_YOSYS, LIBRELANE_OPENROAD,
 #              LIBRELANE_RUNTIME_LIB_DIR, LIBRELANE_PDK_ROOT, SOURCE_DATE_EPOCH, HDL_FILES

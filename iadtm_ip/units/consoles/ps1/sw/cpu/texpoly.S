@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // texpoly.S - Gate 5: textured triangles and quads (GP0 24h-27h, 2Ch-2Fh, 34h-37h,
 // 3Ch-3Fh)

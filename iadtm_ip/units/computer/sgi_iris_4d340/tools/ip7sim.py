@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Minimal SGI IP7 (4D/340) reference model: a big-endian R3000 that runs the CPU PROM.
 
 usage: ip7sim.py <prom.bin> [--max N] [--ram MB] [--trace] [--io-log FILE] [--input TEXT]

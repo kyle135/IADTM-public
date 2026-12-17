@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Self-checking testbench for ng_cpu_map. It drives 68000 bus cycles state by state
 //  (one clock per bus state: FC and address in S0-S1, /AS from S2, write data from S3,

@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * cb_rotates_shifts.c
  *

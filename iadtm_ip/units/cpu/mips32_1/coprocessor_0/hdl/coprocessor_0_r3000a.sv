@@ -2,7 +2,7 @@
 // Licensing:       Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //                  SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:         It's All Digital To Me
-// Engineer:        Kyle D. Gilsdorf
+// Author:          Kyle D. Gilsdorf
 // Module Name:     coprocessor_0_r3000a
 // Description:     mips32_1's coprocessor 0 in the R3000A mode (R3000A = 1, FEAT-051 step 6),
 //                  with or without the R3000's TLB (TLB_ENABLE; the PS1's CW33300 has

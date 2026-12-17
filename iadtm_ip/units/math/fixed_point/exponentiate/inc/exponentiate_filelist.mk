@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 EXPONENTIATE_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 EXPONENTIATE_HDL_DIRECTORY := $(abspath $(EXPONENTIATE_DIRECTORY)/hdl)

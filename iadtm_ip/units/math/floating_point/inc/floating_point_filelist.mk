@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 #########################################################################################
 # floating_point_filelist.mk — Top-level file list for the floating_point IP.
 # Includes all four sub-unit filelists and the top-level integration wrappers.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Compare ng's sound with MAME's (Gate 9).
 
 ng's sound is <ng dir>/frame_snd.txt, which ng_cart_tb writes from reset: o_snd_l and

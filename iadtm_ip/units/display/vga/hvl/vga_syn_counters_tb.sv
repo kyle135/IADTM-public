@@ -2,7 +2,7 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        vga_syn_counters_tb.sv
 // Module:      vga_syn_counters_tb
 // Description: Directed testbench for vga_syn_counters (640×480 @ 60 Hz default params).

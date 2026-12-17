@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 // vectoring_tb: magnitude and phase of eight vectors, one per octant, plus
 // the -x axis (180 deg). x/y scaled by 2^14; magnitude within 16 LSB, phase

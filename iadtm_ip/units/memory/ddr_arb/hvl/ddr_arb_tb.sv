@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns/1ps
 //==============================================================================
 // Testbench : ddr_arb_tb  (MIG-style 256-bit burst word)

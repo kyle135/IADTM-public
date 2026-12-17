@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * ld_nn_hl_roundtrip.c
  *

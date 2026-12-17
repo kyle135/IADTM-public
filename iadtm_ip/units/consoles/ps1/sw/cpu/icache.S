@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // icache.S - Gate 2: the instruction cache and the BIOS's way of flushing it (BUG-046)
 //

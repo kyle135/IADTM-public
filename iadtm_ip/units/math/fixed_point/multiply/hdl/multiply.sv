@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //-----------------------------------------------------------------------------
 // multiply.sv
 // Top-level wrapper for multiplier micro-architectures.

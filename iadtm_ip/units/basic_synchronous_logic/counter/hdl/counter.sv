@@ -2,7 +2,7 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdor@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        counter.sv
 //  Module:      counter
 //  Description: Parameterizable synchronous counter. Counts up on each clock cycle

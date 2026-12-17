@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // spu.S - Gate 6: SPU voices, checked through the audio samples and the read-back
 //

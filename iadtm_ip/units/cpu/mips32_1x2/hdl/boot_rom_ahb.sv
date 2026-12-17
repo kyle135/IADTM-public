@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `timescale 1ns / 1ps
 //============================================================================
 // Module:  boot_rom_ahb

@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   irl_auto.S
   Saturn Gate 1: interrupts.S with ICR.VECMD = 0 (the reset value). IRL 9 takes the
   auto vector 64 + 9 / 2 = 68 (HM table 5.3) with no external vector fetch: the

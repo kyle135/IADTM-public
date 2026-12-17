@@ -2,7 +2,7 @@
 // Copyright:
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me Corp
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 //
 // Module:      ecc_memory
 // Description: Dual-clock, dual-port memory with error-correcting code protection. Two codes are

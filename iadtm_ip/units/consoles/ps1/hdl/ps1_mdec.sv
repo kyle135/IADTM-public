@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // File Name: ps1_mdec.sv
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
 // Description: The MDEC, the PS1's motion decoder (FEAT-085, doc/PS1_MDEC_PLAN.md). It matches sw/tools/ps1_mdec_ref.py word for word: read the

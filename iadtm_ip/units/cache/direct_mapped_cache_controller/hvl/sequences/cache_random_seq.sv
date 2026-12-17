@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // cache_random_seq — fully randomized burst of N cache transactions.
 //
 // This sequence does not prescribe which addresses or what data to use.

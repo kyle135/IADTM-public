@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """The NES ZedBoard image's SD card files from an iNES ROM (hdl/nes_zedboard_top.sv).
 
     nes_sd_files.py GAME.nes OUTDIR

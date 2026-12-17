@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------
   Copyright (c) 2026 It's All Digital to Me
   SPDX-License-Identifier: CERN-OHL-P-2.0
-  Author: Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+  Author: Kyle D. Gilsdorf
   File:   yaul_trace.ld
   The trace bench's map for a Yaul-built program: everything from address 0 (start.o's
   vector table first) in the 1 MB the bench and sh2_ref.py share, below sh2_test.inc's

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  Module:  mips32_1x4
 //  Description: Quad-Core (4×) MIPS32 CPU Complex

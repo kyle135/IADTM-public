@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Reference model and test scenarios for ng_ssg, the YM2610's SSG (self-written).
 
 Writes, into the output directory:

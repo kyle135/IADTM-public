@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 AHB_FILELIST_MAKEFILE  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 AHB_FILELIST_DIRECTORY := $(dir $(AHB_FILELIST_MAKEFILE))
 AHB_DIRECTORY          := $(abspath $(AHB_FILELIST_DIRECTORY)/..)

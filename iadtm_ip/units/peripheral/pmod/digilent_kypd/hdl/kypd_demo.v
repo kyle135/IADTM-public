@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // kypd_demo.v - Basys 2 (Spartan-3E) + Digilent PmodKYPD (16-key hex keypad)
 //
 // Scans the 4 x 4 key matrix, debounces it, and types each key you press into

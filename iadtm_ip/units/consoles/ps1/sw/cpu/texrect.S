@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // texrect.S - Gate 5: textured rectangles (GP0 64h-7Fh)
 //

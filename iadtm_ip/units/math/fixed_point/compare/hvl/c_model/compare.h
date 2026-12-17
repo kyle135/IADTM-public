@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #ifndef COMPARE_U32_H
 #define COMPARE_U32_H
 

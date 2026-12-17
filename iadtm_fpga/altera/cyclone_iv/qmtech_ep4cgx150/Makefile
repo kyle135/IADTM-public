@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 PROJECT     := fpga_top
 PROJECT_DIR := syn
 # Quartus revision: fpga_top (D-caches on, the default) or fpga_top_nodc (fpga_top.qsf plus DCACHE_ENABLE = 0)

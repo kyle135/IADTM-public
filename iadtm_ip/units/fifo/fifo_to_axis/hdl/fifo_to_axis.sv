@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  File:        fifo_to_axis.sv
 //  Module:      fifo_to_axis

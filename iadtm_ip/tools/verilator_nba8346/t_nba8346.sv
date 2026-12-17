@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // Self-checking reproducer for verilator#8346: in a process with timing controls, the
 // last of two NBAs to one variable in a time step must win (IEEE 1800-2017 4.9.3).
 `timescale 1ns/1ps

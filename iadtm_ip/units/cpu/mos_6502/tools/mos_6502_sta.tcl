@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 set run_dir "runs/mos_6502_native"
 set synthesis_dir "$run_dir/06-yosys-synthesis"
 

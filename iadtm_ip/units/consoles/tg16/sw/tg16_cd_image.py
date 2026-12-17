@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Build a TurboDuo disc image (FEAT-049) from a CUE sheet and its BIN file(s).
 
 Usage: tg16_cd_image.py GAME.cue OUT.img [--toc]

@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2026 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        vga_pmod_zedboard_tb.sv
 // Module:      vga_pmod_zedboard_tb
 // Description: Self-checking bench for vga_pmod_zedboard (ZedBoard VGA + iCESugar/Digilent

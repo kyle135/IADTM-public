@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 6 system ROM test (self-written; see ../README.md): sprites over the
 ; backdrop and under the fix layer. Built with mot_68000's vasm into a 128 KiB system ROM

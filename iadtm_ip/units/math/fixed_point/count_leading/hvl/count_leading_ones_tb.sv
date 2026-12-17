@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: Testbench for count_leading_ones module.
 //              Generates randomised test inputs, calls the DPI-C reference
 //              function count_leading_ones_32(), and compares the DUT output.

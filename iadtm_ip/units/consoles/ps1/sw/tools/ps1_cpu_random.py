@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Constrained-random MIPS I program generator for the PS1 Gate 1 trace comparison.
 
 The generator encodes instructions itself and runs ps1_mips_ref's interpreter in lockstep

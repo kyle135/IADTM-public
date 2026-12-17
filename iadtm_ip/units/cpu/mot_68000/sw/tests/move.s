@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; move: MOVEQ, register-direct MOVE/MOVEA (B/W/L), SWAP, EXG, EXT, and LEA in every
 ; control addressing mode. Test ids $02xx. CCR values are X N Z V C.

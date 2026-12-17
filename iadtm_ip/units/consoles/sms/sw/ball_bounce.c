@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #include <stdint.h>
 
 #define SAT_BASE 0x0100u

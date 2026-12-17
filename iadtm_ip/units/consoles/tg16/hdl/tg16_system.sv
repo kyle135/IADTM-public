@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 // File Name: tg16_system.sv
 // Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
+// Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   TurboGrafx-16 FPGA
 // Description: TurboGrafx-16 System Module

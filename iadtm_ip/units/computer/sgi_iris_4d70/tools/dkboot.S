@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * dkboot: a standalone program for the IP4 PROM to load from a SCSI disk
  * (boot -f dksc(0,1,8)dkboot). It prints on the console DUART, checks a 12 KB

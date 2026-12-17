@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // ps1_zed_cd.S - the PS1 ZedBoard CD demo: a picture and a tune from a disc
 //

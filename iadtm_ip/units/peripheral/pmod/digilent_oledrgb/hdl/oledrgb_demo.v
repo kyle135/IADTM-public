@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // oledrgb_demo.v - Basys 2 (Spartan-3E) + Digilent Pmod OLEDrgb (96x64 RGB OLED, SSD1331)
 //
 // Powers the module up in the order Digilent's PmodOLEDrgb driver uses, then

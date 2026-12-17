@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ; --------------------------------------------------------------------------------------
 ; Mega Drive Gate 4 Z80 program (self-written; assembled with sw/z80asm.py). The 68000
 ; program sw/md_gate4.s copies it to Z80 RAM at $0000 and releases the Z80's reset.

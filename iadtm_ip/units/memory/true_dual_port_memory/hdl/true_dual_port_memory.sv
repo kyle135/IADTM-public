@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `default_nettype none
 //---------------------------------------------------------------------------------------
 // Module:   true_dual_port_memory

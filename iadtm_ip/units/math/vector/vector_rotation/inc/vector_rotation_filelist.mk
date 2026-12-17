@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 VECTOR_ROTATION_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 VECTOR_ROTATION_HDL_DIRECTORY := $(abspath $(VECTOR_ROTATION_DIRECTORY)/hdl)

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //--------------------------------------------------------------------------------------
 // File:        nes_2c02_timing_tb.sv
 // Description: Directed checks for the NTSC 2C02 raster schedule.

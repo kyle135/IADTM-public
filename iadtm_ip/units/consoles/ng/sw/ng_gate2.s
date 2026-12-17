@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 2 system ROM test (self-written; see ../README.md): I/O, interrupts and
 ; the watchdog.

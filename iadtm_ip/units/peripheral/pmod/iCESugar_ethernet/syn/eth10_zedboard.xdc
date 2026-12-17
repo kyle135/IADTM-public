@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/eth10_zedboard.sv: the
 # iCESugar PMOD-Ethernet v1.0 (RJ45 jack with magnetics, no PHY) plugged straight into
 # JB. Pin sites from iadtm_fpga/xilinx/zedboard_xc7z020/zedboard.xdc. JB is in bank 13,

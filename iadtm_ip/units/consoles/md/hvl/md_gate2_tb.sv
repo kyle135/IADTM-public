@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 2: the 68000 runs sw/md_gate2.s (+ROM=<hex> for another
 //  image) with a 3-button pad on port 1 and a 6-button pad on port 2. The V- and

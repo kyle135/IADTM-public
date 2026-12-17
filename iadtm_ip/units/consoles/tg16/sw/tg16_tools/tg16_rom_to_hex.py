@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Convert a raw TG16 HuCard binary into a $readmemh-friendly hex image."""
 
 from __future__ import annotations

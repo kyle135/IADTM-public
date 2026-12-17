@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // memory.S - Gate 1: every load and store form at every alignment
 //

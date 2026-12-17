@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // ============================================================================
 // SPI mode 0 byte engine (CPOL = 0, CPHA = 0), MSB first.
 // Pulse 'start' to send 'din'; 'done' pulses when 'dout' holds the reply.

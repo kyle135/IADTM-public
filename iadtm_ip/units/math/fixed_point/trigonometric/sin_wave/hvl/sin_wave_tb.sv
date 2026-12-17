@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // sin_wave_tb: checks all 16 table points (phase = k * 16) and prints PASS sin_wave.
 module sin_wave_tb;
     reg  [7:0] phase;

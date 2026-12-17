@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 package fixed_point_hvl_pkg;
 
 

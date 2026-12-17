@@ -2,7 +2,7 @@
 // Copyright (c) 2026 It's All Digital To Me (IADTM)
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // File:        dvi_tx.sv
 // Module:      dvi_tx
 // Description: Single-link DVI-D transmitter: video timing generator (reuses

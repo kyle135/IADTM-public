@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 AVST_INC_MAKEFILE    := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 AVST_INC_DIR         := $(dir $(AVST_INC_MAKEFILE))
 AVST_HDL_DIRECTORY   := $(abspath $(AVST_INC_DIR)/../hdl)

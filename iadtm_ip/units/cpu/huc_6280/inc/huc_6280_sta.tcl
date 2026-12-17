@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 read_liberty $::env(GATE10_LIBERTY)
 read_verilog huc6280_sta_netlist.v
 link_design huc6280

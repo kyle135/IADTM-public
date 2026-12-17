@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SIN_WAVE_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 SIN_WAVE_HDL_DIRECTORY := $(abspath $(SIN_WAVE_DIRECTORY)/hdl)

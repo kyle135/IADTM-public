@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; bit: BTST/BSET/BCLR/BCHG on Dn with dynamic (Dn) and static (#n) bit numbers
 ; (modulo 32), Scc Dn, TAS Dn. Test ids $05xx. CCR values are X N Z V C.

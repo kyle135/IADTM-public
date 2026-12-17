@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 // md_fm_ref: plays sw/md_fm_gen.py's port writes on ymfm's ym2612 and prints each sample as
 // md_fm_expect.hex does (left and right, 5 hex digits each, and the timer flags), so the two
 // files can be compared line by line.

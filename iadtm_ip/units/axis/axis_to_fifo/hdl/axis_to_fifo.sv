@@ -2,7 +2,7 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  File:        axis_to_fifo.sv
 //  Module:      axis_to_fifo
 //  Description: AXI-Stream to FIFO interface. Accepts AXI-Stream beats and writes them to

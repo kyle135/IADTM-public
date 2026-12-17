@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Small two-pass Z80 assembler for the md test programs.
 
 The host has no SDCC (see ../README.md), so md assembles its Z80 programs with this.

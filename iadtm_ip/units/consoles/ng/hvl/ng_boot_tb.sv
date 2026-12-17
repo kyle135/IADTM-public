@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 7: a BIOS boots and hands off to a cartridge. The system
 //  ROM is an outside image, +SROM=<hex> (make bios_boot_check NGDEVKIT=<dir> gives it

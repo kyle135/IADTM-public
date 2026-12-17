@@ -1,6 +1,7 @@
 //---------------------------------------------------------------------------------------
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Author: Kyle D. Gilsdorf
 //  File:        sms_zedboard_tb.sv
 //  Module:      sms_zedboard_tb
 //  Description:

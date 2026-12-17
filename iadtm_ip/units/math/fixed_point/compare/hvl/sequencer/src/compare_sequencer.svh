@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __COMPARESEQUENCER__SVH
     `define __COMPARESEQUENCER__SVH
 //-----------------------------------------------------------------------------

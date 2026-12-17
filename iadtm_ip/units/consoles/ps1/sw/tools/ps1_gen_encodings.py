@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
 """Generate sw/cpu/encodings.S: python3 sw/tools/ps1_gen_encodings.py > sw/cpu/encodings.S"""
 # Generates iadtm_ip/units/consoles/ps1/sw/cpu/encodings.S
 import sys

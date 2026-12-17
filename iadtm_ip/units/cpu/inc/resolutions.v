@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 /////////////////////////////////////////////////
 // Translation of the VHDL library to Verilog
 //

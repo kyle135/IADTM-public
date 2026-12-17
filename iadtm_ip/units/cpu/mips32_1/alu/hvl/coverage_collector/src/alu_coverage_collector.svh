@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __ALU_COVERAGE_COLLECTOR__SVH
    `define __ALU_COVERAGE_COLLECTOR__SVH
 

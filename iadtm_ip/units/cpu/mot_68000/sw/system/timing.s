@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Gate 13 cycle-accurate-timing probe. Unlike sw/tests/*.s this program is not run
 ; through the directed-test harness: it is a standalone image whose only job is to

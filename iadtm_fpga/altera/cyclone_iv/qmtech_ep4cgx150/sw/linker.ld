@@ -1,3 +1,4 @@
+/* Author: Kyle D. Gilsdorf */
 /*
  * Stage-0 image for the GX150 boot ROM.
  *

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 class ip6_eth_packet extends ip6_tcp_packet;
     //-----------------------------------------------------------------------------------
     // Type Definition(s)

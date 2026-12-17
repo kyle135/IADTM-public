@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# Author: Kyle D. Gilsdorf
 
 import numpy as np
 import matplotlib.pyplot as plt

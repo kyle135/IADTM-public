@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Bring-up image timing. The board oscillators are unrelated to each other and
 # to the PCIe reference. J10 is marked 27 MHz but runs at 100 MHz.
 create_clock -name clk_25m_m21  -period 40.000 [get_ports I_CLK_25M_M21]

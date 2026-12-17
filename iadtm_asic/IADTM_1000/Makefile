@@ -1,6 +1,7 @@
 #=======================================================================================
 #  Copyright (c) 2026 It's All Digital to Me
 #  SPDX-License-Identifier: CERN-OHL-P-2.0
+#  Author: Kyle D. Gilsdorf
 #  File:    iadtm_asic/IADTM_1000/Makefile
 #  Purpose: ASIC build entry point — LibreLane/slang synthesis for asic_top (sky130 target)
 #

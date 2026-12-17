@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #ifndef COUNT_LEADING_H
 #define COUNT_LEADING_H
 

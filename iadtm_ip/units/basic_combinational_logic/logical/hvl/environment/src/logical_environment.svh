@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 `ifndef __LOGICAL_ENVIRONMENT_SVH__
     `define __LOGICAL_ENVIRONMENT_SVH__
 //-----------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 #define _GNU_SOURCE
 
 #include <dlfcn.h>

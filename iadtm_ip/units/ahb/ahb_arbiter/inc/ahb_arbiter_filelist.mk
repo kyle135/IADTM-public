@@ -2,7 +2,7 @@
 # Licensing:    Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 #               SPDX-License-Identifier: CERN-OHL-P-2.0
 # Company:      It's All Digital To Me
-# Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+# Author:       Kyle D. Gilsdorf
 # Description:  Filelist for the ahb_arbiter unit and its UVM testbench.
 #               Included by the unit Makefile and by any parent unit that
 #               instantiates ahb_arbiter (e.g. mips32_1x2).

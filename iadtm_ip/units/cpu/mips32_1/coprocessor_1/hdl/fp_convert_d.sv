@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // Module:   fp_convert_d
 // Purpose:  The double-precision conversions of CP1 (FEAT-051, the R3010 FPA of the

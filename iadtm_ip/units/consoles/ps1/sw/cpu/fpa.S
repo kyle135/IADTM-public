@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // fpa.S - the R3010 FPA of mips32_1's R3000A mode (FPU_ENABLE = 1; make cpu_trace_fpa)
 //

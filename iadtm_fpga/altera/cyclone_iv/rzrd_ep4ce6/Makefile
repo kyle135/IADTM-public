@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 SHELL       := /bin/bash
 PROJECT     := fpga_top
 PROJECT_DIR := syn

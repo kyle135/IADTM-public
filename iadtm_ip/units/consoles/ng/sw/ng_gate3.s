@@ -1,3 +1,4 @@
+; Author: Kyle D. Gilsdorf
 ;---------------------------------------------------------------------------------------
 ; Neo Geo Gate 3 system ROM test (self-written; see ../README.md): the 68000 side of the
 ; sound subsystem without sound. The Z80 runs sw/ng_gate3_z80.s from the M ROM; this

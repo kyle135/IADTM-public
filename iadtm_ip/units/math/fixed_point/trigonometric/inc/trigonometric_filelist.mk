@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 MAKEFILE_DIRECTORY := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 TRIGONOMETRIC_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 TRIGONOMETRIC_HDL_DIRECTORY := $(abspath $(TRIGONOMETRIC_DIRECTORY)/hdl)

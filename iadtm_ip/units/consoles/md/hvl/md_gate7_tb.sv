@@ -2,7 +2,7 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  SPDX-License-Identifier: CERN-OHL-P-2.0
 //  Company:     It's All Digital to Me
-//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  Author:      Kyle D. Gilsdorf
 //  System bench for md, Gate 7: the 68000 runs sw/md_gate7.s (+ROM=<hex> for another
 //  image), which moves data by DMA and reads it back, then uploads Gate 6's five screens
 //  by DMA for the bench to compare with the same reference frames. In tests 1 to 3 the

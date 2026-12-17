@@ -4,7 +4,7 @@
 // Licensing:   Copyright (c) 2025 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM driver that emulates an upstream FIFO feeding data to
 //              the fifo_to_bram DUT. Presents fifo_rdata and deasserts
 //              fifo_empty when data is available. Waits for fifo_rena

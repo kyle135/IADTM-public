@@ -1,3 +1,4 @@
+# Author: Kyle D. Gilsdorf
 # Avnet/Digilent ZedBoard (xc7z020clg484-1) constraints for hdl/sms_zedboard_top.sv: the
 # Sega Master System with the picture on the VGA port, the PSG through the ADAU1761, and
 # the buttons, switches and USB controllers as the pads. Pins as in

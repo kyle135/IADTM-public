@@ -1,3 +1,4 @@
+// Author: Kyle D. Gilsdorf
 //---------------------------------------------------------------------------------------
 // peripherals.S - Gate 2: every peripheral register access completes (BUG-047)
 //

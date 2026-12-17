@@ -2,7 +2,7 @@
 // Licensing:   Copyright (c) 2018 Kyle D. Gilsdorf (It's All Digital To Me).
 //              SPDX-License-Identifier: CERN-OHL-P-2.0
 // Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Author:      Kyle D. Gilsdorf
 // Description: UVM testbench top for the fixed_point_shift_rotate integration
 //              wrapper. Reuses the shift_rotate sub-module UVM infrastructure
 //              (shift_rotate_hdl_pkg) to verify that the wrapper correctly
