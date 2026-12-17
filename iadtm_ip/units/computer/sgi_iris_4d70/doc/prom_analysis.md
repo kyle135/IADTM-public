@@ -79,29 +79,41 @@ answering takes a bus error; an unmapped local address does not.
 
 ## FPU Test
 
-The test (`0xBFC0_7DF0` onwards) runs FP operations with every rounding mode and enable
-combination, and checks FCSR and result registers against a table at `0xBFC2_5A40`. Its
-interrupt handler checks FCSR against the next table entry too. The model matches the
-first 171 entries. What they establish about the R2010:
+The test (`0xBFC0_7DF0` onwards) runs FP operations in every rounding mode and with
+different trap enables, and checks FCSR and result registers against a table at
+`0xBFC2_5A40`. Its interrupt handler checks FCSR against the next table entry too. The
+model passes it. MAME's notes record the 3.1 PROM's FPU test failing there, and the
+first version of this model failed this one at entry 172. What the table establishes about the R2010, with the entries that show it:
 
-- Each operation clears the FCSR cause bits and sets its own.
-- Results are rounded in the FCSR mode; inexact sets I.
-- Overflow is done in hardware for arithmetic and for `cvt.s.d` in round-to-nearest and
-  round-to-zero: infinity, or the largest finite number, with O and I.
-- `cvt.w` out of range: Unimplemented (E) when the V enable is clear, V when it is set.
-  MAME's driver comment records the first case.
-- A tiny result, or a denormal or NaN operand, is Unimplemented.
-- A cause whose enable is set (or E, which has no enable) interrupts and does not write
-  the destination; a disabled cause sets its flag and the result is written.
-- The sign of an exact zero follows IEEE 754 (`0 * -x` is `-0`).
+- **Exceptions are interrupts.** Unimplemented (E), and any cause whose enable is set,
+  drive CPU interrupt 3 (Cause bit 13). The interrupt stops the FP instruction that
+  raised it: EPC points at it, and the handler steps over it (EPC + 4). A trapped
+  operation writes no result. A disabled cause sets its flag and the result is written.
+- **Causes.** Each operation clears the cause bits and sets its own.
+- **Rounding.** Results are rounded in the FCSR mode; inexact sets I.
+- **Overflow is hardware.** Infinity, or the largest finite number when the mode rounds
+  away from infinity, with O and I (entries 1, 7, 170, 175).
+- **Infinite operands are hardware** (IEEE 754): `-inf * x` gives an infinity and no
+  cause bits (entry 173).
+- **`cvt.w` out of range:** Unimplemented when the V enable is clear (entry 0, also in
+  MAME's notes), Invalid when it is set (entry 85).
+- **Unimplemented:** a tiny result, or a NaN or denormal operand (`c.lt.d` of a denormal,
+  entry 169).
+- **The sign of an exact zero** follows IEEE 754 (`0 * -x` is `-0`, entry 130).
+- **The last-result latch.** The R2010 remembers the register pair and format of its most
+  recent result. A `cvt.s` or `cvt.d` that reads that pair in the other format (single
+  read as double, or double as single) is Unimplemented. This is presumably a
+  forwarding path that cannot convert formats.
+  - What sets it: arithmetic and conversions, even when they trap and write nothing.
+  - What leaves it: moves (`mov`, `abs`, `neg`) and a compare that traps.
+  - What clears it: a compare that completes.
+  - Trap (172): `cvt.s.d` of a pair that `mul.s` wrote, with only a move and a trapped
+    compare in between. Trap (174): `cvt.d.s` run twice in a row on one register.
+  - No trap: a trapped `cvt.w.d` in between, which leaves a word latch (27); a completed
+    `c.ole.d` in between (106); another conversion in between (207).
 
-Entry 172 (`0xBFC0_99E0`) fails. It is the second pass of a loop that runs `c.lt.d`,
-`mov.s`, `cvt.s.d`, `mul.s` with round-toward-minus-infinity. The first pass expects
-`c.lt.d` to interrupt (denormal operand) and then FCSR `0x0080_5017` (overflow in
-hardware), and passes. The second pass expects FCSR `0x0082_0003`, with no further handler
-entry. The table's next entries (`0x0082_0003`, `0x0080_0003`) fit a second pass where
-`c.lt.d` does not interrupt and both `cvt.s.d` and `mul.s` do. That points to a register
-written differently earlier in the test; finding it is open.
+The last-result latch is inferred from these entries, not from a data sheet; an R2010
+manual or a real IP4 would confirm it.
 
 ## Monitor
 

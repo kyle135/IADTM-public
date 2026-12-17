@@ -1,7 +1,7 @@
 # SGI Professional IRIS 4D/70 (IP4)
 
 **Status:** Planning. Gates 0-2 are under way: a Python reference model runs the CPU PROM
-through its power-on tests to the command monitor's `>>` prompt. No RTL or bench exists
+through its power-on tests, all of which pass, to the command monitor's `>>` prompt. No RTL or bench exists
 yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
@@ -29,7 +29,8 @@ checked. The R3000 work (big-endian core, CP0, TLB, caches, FPU) is shared betwe
 [`tools/ip4sim.py`](tools/ip4sim.py) is the IP4 board on top of the 4D/340 model's R3000
 core ([`../sgi_iris_4d340/tools/ip7sim.py`](../sgi_iris_4d340/tools/ip7sim.py)). It adds
 the IP4 address map, the soft reset, the DS1215 clock, VME slave access to the board's
-own RAM, parity checking and an R2010 FPU with exact rounding. Serial port 0 (DUART 1
+own RAM, parity checking and an R2010 FPU with exact rounding and the R2010's own
+rules for what it leaves to software. Serial port 0 (DUART 1
 channel A) is the console, on stdout.
 
 ```sh
@@ -55,7 +56,7 @@ Non-Volatile memory             PASSED.
 Timer/Clock                     PASSED.
 DUARTs 0, 1, and 2              PASSED.
 Local I/O Interrupt             PASSED.
-Floating Point Unit             FAILED.
+Floating Point Unit             PASSED.
 Starting SCSI tests:
 sc0: controller not present at addr bfb00001
 Starting ID and SYSID PROM tests:
@@ -90,8 +91,8 @@ keybd=df
 gfx=dead (No keyboard)
 ```
 
-The FPU test fails at its 172nd check; the boot goes on regardless. What the model had to
-get right, and where the FPU test stands, is in [`doc/prom_analysis.md`](doc/prom_analysis.md).
+Every power-on test passes. What the model had to get right, including the R2010 rules the
+FPU test pins down, is in [`doc/prom_analysis.md`](doc/prom_analysis.md).
 
 ## Plan
 
@@ -140,8 +141,7 @@ hardware that is only roughly right fails again at a later gate.
 ### Gate 2 - Reference model
 
 - [x] `tools/ip4sim.py` reaches `>>` from power-on.
-- [x] Every power-on test but the FPU's passes.
-- [ ] The FPU test passes ([status](doc/prom_analysis.md#fpu-test)).
+- [x] Every power-on test passes, the FPU's included ([what it took](doc/prom_analysis.md#fpu-test)).
 - [x] The monitor answers at the prompt: `help` lists its commands and `printenv` shows
       the defaults it uses with invalid NVRAM. The 3.0 monitor has no `hinv`.
 - [ ] The WD33C93 with a disk image, for Gate 10's reference.
@@ -153,3 +153,4 @@ Gates 3-14 start once Gate 2 is done.
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-16 | `fbe3ea99` | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |
+| 0.2 | 2026-12-16 | pending | The FPU test passes, so every power-on test does: the R2010 model gains IEEE infinities in hardware, Invalid for an out-of-range `cvt.w` with the V trap on, and the last-result latch that sends some conversions to software ([FPU test](doc/prom_analysis.md#fpu-test)). |

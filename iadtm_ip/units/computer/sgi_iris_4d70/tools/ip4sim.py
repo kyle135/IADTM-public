@@ -486,11 +486,13 @@ class IP4(ip7sim.Machine):
             self.soft_reset()
         super().step()
 
-    # ---- R2010 FPU. Arithmetic is exact (Fraction) and rounded in the FCSR's mode. What
-    # the R2010 leaves to software (MAME's notes and the PROM's own FPU test): overflow,
-    # a tiny result, NaN or denormal operands and cvt.w out of range raise Unimplemented
-    # (cause E only, destination unchanged). A cause whose enable is set, or E, drives
-    # CPU interrupt 3 (Cause bit 13) until the FCSR is rewritten.
+    # ---- R2010 FPU. Arithmetic is exact (Fraction) and rounded in the FCSR's mode;
+    # infinities follow IEEE 754 in hardware. What the R2010 leaves to software (MAME's
+    # notes and the PROM's own FPU test, which passes): a tiny result, NaN or denormal
+    # operands, cvt.w out of range with the V trap off, and conversions that disagree with
+    # the last-result latch below raise Unimplemented (cause E only, destination
+    # unchanged). A cause whose enable is set, or E, drives CPU interrupt 3 (Cause bit 13)
+    # until the FCSR is rewritten; the interrupt stops the instruction that raised it.
     FMTS = {16: (8, 24), 17: (11, 53)}                          # exponent bits, precision
 
     def f_bits(self, fmt, n):
@@ -498,11 +500,35 @@ class IP4(ip7sim.Machine):
             return (self.fgr[n | 1] << 32) | self.fgr[n & ~1]
         return self.fgr[n]
 
+    # Last-result latch (inferred from the PROM's FPU test). The R2010 remembers the
+    # register pair and format (single, double or word) of its most recent result. A
+    # CVT.S or CVT.D that reads that pair in the other floating-point format goes to
+    # software (Unimplemented). Arithmetic and conversions set the latch, even when they
+    # trap and write nothing; moves (MOV, ABS, NEG) leave it; a compare that completes
+    # clears it, one that traps does not. Table entries that pin this down: 172 (cvt.s.d
+    # right after mul.s wrote the pair, with only a move and a trapped compare between),
+    # 174 (cvt.d.s twice in a row on one register), 27 (a trapped cvt.w.d in between: no
+    # trap), 106 (a completed c.ole.d in between: no trap) and 207 (another conversion in
+    # between: no trap). The latch also lapses once the pair's value changes another way
+    # (a load); the PROM's interrupt handler restores the same values, which keeps it.
     def f_put(self, fmt, n, v):
         if fmt == 17:
             self.fgr[n & ~1], self.fgr[n | 1] = v & M32, v >> 32
         else:
             self.fgr[n] = v & M32
+        self.f_latch(fmt, n)
+
+    def f_latch(self, fmt, n):
+        e = n & ~1
+        self.flatch = (e, fmt, self.fgr[e], self.fgr[e | 1])
+
+    def f_mismatch(self, fmt, n):
+        """True if a conversion reading pair n as fmt disagrees with the latch."""
+        t = self.__dict__.get('flatch')
+        e = n & ~1
+        if t is None or t[0] != e or t[2] != self.fgr[e] or t[3] != self.fgr[e | 1]:
+            return False
+        return t[1] in (16, 17) and fmt in (16, 17) and t[1] != fmt
 
     def f_decode(self, fmt, bits):
         """('num', Fraction) | ('inf', sign) | ('bad', None) for NaN and denormals."""
@@ -536,7 +562,7 @@ class IP4(ip7sim.Machine):
                 q += 1                                          # toward +inf
         return q, r != 0
 
-    def f_encode(self, fmt, v, sign_of_zero=0, narrowing=False):
+    def f_encode(self, fmt, v, sign_of_zero=0):
         """Round exact v into fmt. Returns (bits, inexact) or raises 'unimpl'."""
         rm = self.fcr31 & 3
         if fmt == 20:
@@ -573,6 +599,55 @@ class IP4(ip7sim.Machine):
             raise _Unimpl()                                     # tiny result: software
         return (sign << (tot - 1)) | ((e + bias) << (p - 1)) | (q & ((1 << (p - 1)) - 1)), inex
 
+    def f_inf_bits(self, fmt, sign):
+        eb, p = self.FMTS[fmt]
+        return (sign << (eb + p - 1)) | (((1 << eb) - 1) << (p - 1))
+
+    DEFAULT_NAN = {16: 0x7FBFFFFF, 17: 0x7FF7FFFFFFFFFFFF}
+
+    def f_infinity(self, f, fmt, out, fd, ka, a, kb, b):
+        """Arithmetic with an infinite operand, done in hardware (IEEE 754). Signs: an
+        infinity's is in a / b, a finite operand's comes from its value."""
+        def sign(k, v):
+            return v if k == 'inf' else int(v < 0)
+        sa = sign(ka, a)
+        invalid = False
+        if f in (0, 1):
+            sb = sign(kb, b) ^ (f == 1)
+            if ka == 'inf' and kb == 'inf' and sa != sb:
+                invalid = True
+            res = ('inf', sa if ka == 'inf' else sb)
+        elif f == 2:
+            sb = sign(kb, b)
+            if (ka != 'inf' and a == 0) or (kb != 'inf' and b == 0):
+                invalid = True
+            res = ('inf', sa ^ sb)
+        elif f == 3:
+            sb = sign(kb, b)
+            if ka == 'inf' and kb == 'inf':
+                invalid = True
+            res = ('inf', sa ^ sb) if ka == 'inf' else ('zero', sa ^ sb)
+        elif f in (32, 33):
+            res = ('inf', sa)
+        elif f == 36:                                           # cvt.w of infinity
+            raise _Invalid() if self.fcr31 & 0x800 else _Unimpl()
+        else:
+            raise _Unimpl()
+        if invalid:
+            if self.f_raise(0x10, True):
+                self.f_put(out, fd, self.DEFAULT_NAN[out])
+            return
+        eb, p = self.FMTS[out]
+        if res[0] == 'inf':
+            self.f_put(out, fd, self.f_inf_bits(out, res[1]))
+        else:
+            self.f_put(out, fd, res[1] << (eb + p - 1))
+
+    def f_trap_latch(self):
+        f, out, fd = self.__dict__.get('f_cur', (48, 16, 0))
+        if f < 48:
+            self.f_latch(out, fd)
+
     def fpu_irq(self, precise=False):
         c = (self.fcr31 >> 12) & 0x3F
         en = ((self.fcr31 >> 7) & 0x1F) | 0x20
@@ -591,6 +666,7 @@ class IP4(ip7sim.Machine):
         self.fcr31 |= causes << 12
         en = (self.fcr31 >> 7) & 0x1F
         if causes & en:
+            self.f_trap_latch()                                 # trapped: no value, but the latch
             self.fpu_irq()
             return False
         self.fcr31 |= (causes & 0x1F) << 2
@@ -621,12 +697,18 @@ class IP4(ip7sim.Machine):
             self.fpu_irq()
             return
         self.fcr31 &= ~0x3F000                                  # each operation sets its own causes
+        out = {32: 16, 33: 17, 36: 20}.get(f, fmt)
+        self.f_cur = (f, out, fd)
         try:
             ka, a = self.f_decode(fmt, self.f_bits(fmt, fs))
             two = f < 4 or f >= 48
             kb, b = self.f_decode(fmt, self.f_bits(fmt, ft)) if two else ('num', None)
             if ka == 'bad' or kb == 'bad':
                 raise _Unimpl()
+            if f in (32, 33) and self.f_mismatch(fmt, fs):
+                raise _Unimpl()
+            if f >= 48:                                         # a compare that completes clears the latch
+                self.flatch = None
             if f >= 48:                                         # C.cond
                 if ka == 'inf' or kb == 'inf':
                     av = Fraction(10) ** 400 * (-1 if a else 1) if ka == 'inf' else a
@@ -642,11 +724,16 @@ class IP4(ip7sim.Machine):
                 top = 1 << (self.FMTS[fmt][0] + self.FMTS[fmt][1] - 1)
                 if f == 5: bits &= ~top
                 if f == 7: bits ^= top
-                self.f_put(fmt, fd, bits)
+                if fmt == 17:                                   # moves leave the latch alone
+                    self.fgr[fd & ~1], self.fgr[fd | 1] = bits & M32, bits >> 32
+                else:
+                    self.fgr[fd] = bits & M32
                 return
-            if ka == 'inf' or kb == 'inf':
-                raise _Unimpl()                                 # leave infinities to software
             out = {32: 16, 33: 17, 36: 20}.get(f, fmt)
+            if ka == 'inf' or kb == 'inf':
+                self.f_infinity(f, fmt, out, fd, ka, a, kb, b)
+                self.fpu_irq(True)
+                return
 
             def sgn(n):                                         # sign bit of a register operand
                 if fmt == 20:
@@ -682,12 +769,13 @@ class IP4(ip7sim.Machine):
             elif f in (32, 33, 36): v = a
             else:
                 raise _Unimpl()
-            bits, inex = self.f_encode(out, v, zsign, narrowing=(f == 32 and fmt == 17))
+            bits, inex = self.f_encode(out, v, zsign)
             if self.f_raise(0x01, True) if inex else True:
                 self.f_put(out, fd, bits)
             self.fpu_irq(True)
         except _Invalid:
             self.f_raise(0x10, False)
+            self.f_trap_latch()
             self.fpu_irq(True)
         except _Overflow as o:
             if self.f_raise(0x05, True):                        # O and I
@@ -695,6 +783,7 @@ class IP4(ip7sim.Machine):
             self.fpu_irq(True)
         except _Unimpl:
             self.fcr31 = (self.fcr31 & ~0x3F000) | 0x20000
+            self.f_trap_latch()
             self.fpu_irq(True)
 
     # ---- BC0T/BC0F: CpCond 0 is "write buffer empty", always true on IP4 (MAME)
