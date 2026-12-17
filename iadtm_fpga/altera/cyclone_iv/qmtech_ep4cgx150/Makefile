@@ -182,7 +182,7 @@ hvl_check:
 
 # ----------------------------------------------------------------------
 # Stage-0 boot check (Verilator): hvl/stage0_boot_tb.sv runs fpga_top, built from the
-# Quartus project's source list, with hvl/sys_pll_model.sv for the ALTPLL,
+# Quartus project's source list, with hvl/sys_pll_model.sv for hdl/sys_pll.v (an altpll),
 # hvl/sld_virtual_jtag_model.sv (idle) for the debug node, and
 # hvl/sdram_model.sv on SDRAM #1 (see the bench header). stage0_boot_check drives the
 # CPU-side buses with bus-functional models and checks the boot ROM decode on both
@@ -196,7 +196,7 @@ STAGE0_CPU_RUNS := main:stage0:1 main:stage0:2 bootrom_dport_test:dport_test:1
 STAGE0_UART_RUNS := main:uart:1
 STAGE0_VFLAGS   :=
 STAGE0_RTL_SRCS := $(addprefix $(PROJECT_DIR)/,$(shell tr -d '\r' < $(PROJECT_DIR)/$(PROJECT).qsf | \
-                   awk '$$3 ~ /^(SYSTEM)?VERILOG_FILE$$/ {print $$4}'))
+                   awk '$$3 ~ /^(SYSTEM)?VERILOG_FILE$$/ && $$4 !~ /sys_pll\.v$$/ {print $$4}'))
 
 stage0_boot_check:
 	@rm -f stage0_boot_check.log

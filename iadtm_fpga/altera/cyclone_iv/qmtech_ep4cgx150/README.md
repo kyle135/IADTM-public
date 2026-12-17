@@ -100,7 +100,7 @@ projects in their `syn/` directories still target the RZRD EP4CE6.
 
 **Input:** 50 MHz single-ended oscillator (I_CLK, dedicated clock pin)
 
-**PLL (sys_pll ALTPLL megafunction):**
+**PLL ([`hdl/sys_pll.v`](hdl/sys_pll.v), one `altpll`):**
 | Output | Frequency | Formula | Usage |
 |--------|-----------|---------|-------|
 | clk[0] | 100 MHz | 50 × 2 ÷ 1 | Reset sync (unused) |
@@ -747,7 +747,7 @@ CH340 USB UART, labelled `V21_TX` and `W22_RX` beside U7, and the DC5V barrel ja
 | `hvl/sdram_refresh_tb.sv` | SDRAM refresh-interval bench (`make sdram_refresh_check`) |
 | `hvl/stage0_boot_tb.sv`, `hvl/sys_pll_model.sv` | `fpga_top` boot bench and its ALTPLL stand-in (`make stage0_boot_check`) |
 | `sw/` | Stage-0 boot ROM image (`sw/src/main.c`, `sw/startup/crt0.S`, `sw/linker.ld`) and the bench's `sw/src/bootrom_dport_test.c` |
-| `ip/sys_pll.v` | ALTPLL megafunction (25 MHz generator: ÷2) |
+| `hdl/sys_pll.v` | System PLL: one `altpll`, 100, 50 and 25 MHz from the 50 MHz oscillator |
 | `syn/fpga_top.sdc` | Timing constraints (clocks, multi-cycle paths, false paths) |
 | `syn/fpga_top.qsf` | Quartus project settings |
 | `syn/fpga_top.qpf` | Quartus project file |
@@ -842,7 +842,7 @@ daughterboard project.
 | Element | Where | Notes |
 |---|---|---|
 | FPGA | core board | EP4CGX150DF27I7 (Cyclone IV GX, 672-FBGA, ind, −7) |
-| Clock | core board | 50 MHz osc (Y1, B14); CPU/APB run at 25 MHz and SDRAM #1 runs at 25 MHz (sys_pll ALTPLL, ÷2) |
+| Clock | core board | 50 MHz osc (Y1, B14); CPU/APB run at 25 MHz and SDRAM #1 runs at 25 MHz (`sys_pll`, ÷2) |
 | Main RAM | core board | 256 Mbit SDR SDRAM = **32 MB** (bank 6) |
 | Config | core board | EPCS / Active-Serial; JTAG header |
 | Expansion | **J4 / J5** | two HDR_32×2 (128 pins) — the entire interface to this board |

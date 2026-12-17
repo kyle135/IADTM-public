@@ -252,7 +252,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/per
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/sdram/hdl/sdram_512m16_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/hdl/apb_hdl_pkg.sv
-set_global_assignment -name QIP_FILE ../ip/sys_pll.qip
+set_global_assignment -name VERILOG_FILE ../hdl/sys_pll.v
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_encode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
