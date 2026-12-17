@@ -153,4 +153,4 @@ Gates 3-14 start once Gate 2 is done.
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-16 | `fbe3ea99` | Created (`FEAT-088`): the IP4 reference model reaches the command monitor from power-on; every power-on test but the FPU's passes; sources, hardware map and FPU findings recorded. |
-| 0.2 | 2026-12-16 | pending | The FPU test passes, so every power-on test does: the R2010 model gains IEEE infinities in hardware, Invalid for an out-of-range `cvt.w` with the V trap on, and the last-result latch that sends some conversions to software ([FPU test](doc/prom_analysis.md#fpu-test)). |
+| 0.2 | 2026-12-16 | `a782c4bf` | The FPU test passes, so every power-on test does: the R2010 model gains IEEE infinities in hardware, Invalid for an out-of-range `cvt.w` with the V trap on, and the last-result latch that sends some conversions to software ([FPU test](doc/prom_analysis.md#fpu-test)). |
