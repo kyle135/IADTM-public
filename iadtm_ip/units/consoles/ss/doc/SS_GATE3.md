@@ -403,7 +403,8 @@ The dump is read from the user's path and never copied into the tree.
 **Done (2026-12-16), with the US BIOS 1.01a.** `make bios_check BIOS=<path>`
 (`hvl/ss_bios_tb.sv`) runs the top with the C-bus memories in the DDR model at the
 board's latency (14/1/8) and the clock enables at the ZedBoard's rates. Sound RAM and
-VDP1's VRAM and framebuffers are modelled in the bench. It logs each SMPC and CD block
+VDP1's VRAM and framebuffers are in the same DDR model through `ss_ddr_arb`, as on the
+board (they were modelled in the bench until 2026-12-16; see below). It logs each SMPC and CD block
 command and the first access to each window; on a timeout it prints the last 32 C-bus
 cycles, and `+DUMP=<file>` writes WRAM-H out for disassembly (kept outside the tree).
 
@@ -422,8 +423,8 @@ What the BIOS does, in fabric clocks (57.23 MHz):
   buffer 0 until Gate 6), one memory cycle per half; `hvl/ss_b16_tb.sv`
   (`verilator_all`) checks 3,000 random cycles against a byte reference at random
   latency, and catches each of three planted bugs (the halves' order, their enables,
-  an early ready). On the board those ports still answer 0 until sound RAM and VDP1
-  memory are placed (DDR HP2 and HP1 in the plan).
+  an early ready). On the board those ports answered 0 at first; since 2026-12-16
+  both memories are in the PS DDR with the C-bus's (below).
 - SNDON, then the BIOS's main code in WRAM-H (H'0602_xxxx), VDP2 VRAM writes, IMS =
   H'FFFF_FE7C (V-blank in and out, SMPC and pad unmasked).
 - **Found:** at about 90 M clocks the BIOS waits, in a loop at H'0602_831C, for a
@@ -448,6 +449,40 @@ What the BIOS does, in fabric clocks (57.23 MHz):
 - **Passes:** `make bios_check BIOS=<US 1.01a>` in 112,046,775 clocks (1.96 s of the
   console's time, about 9 minutes of simulation): VDP2 at 45.6 M clocks, then 30
   frames; 27,972 AXI reads and 1,560,569 writes, no error.
+
+**Sound RAM and VDP1 memory in the DDR (2026-12-16, after step 5).** On the board the
+sound RAM and VDP1 ports answered 0, so the BIOS would have stopped at its sound RAM
+test. Both memories are now in the PS DDR with the C-bus's: sound RAM at BASE + 4 MB
+(512 KB), VDP1's VRAM and framebuffers at BASE + 5 MB (1 MB, as `ss_vdp1`'s
+`o_mem_adr`). `ss_ddr` gains the two regions (`SND_BASE`, `VDP1_BASE`), and the new
+`hdl/ss_ddr_arb.sv` shares `ss_ddr` among the C-bus, sound RAM and VDP1 ports, one
+cycle at a time, round robin, a 16-bit cycle on its half of the longword. A lone C-bus
+cycle goes through on its first clock, so the CPUs' DDR timing is unchanged (the
+board's `sim_check` runs in the same 22,044 / 22,032 / 22,918 clocks).
+- This is the interim layout: all on HP0, through one transaction at a time.
+  `SS_GATES.md`'s plan (VDP1 on HP1 with a texture cache, sound RAM on HP2 with a small
+  cache) stands for when VDP1 draws (Gate 6) and the SCSP plays (Gate 7).
+- `hvl/ss_ddr_arb_tb.sv` (`verilator_all`): three requesters at once (C-bus reads,
+  writes and line fills to WRAM; sound and VDP1 16-bit cycles, some back to back as
+  `ss_b16` makes them) through `ss_ddr` into the DDR model with jitter. Checks: every
+  read against a byte reference, the model's bytes at each memory's base, a ready only
+  to the one port it serves, at most two other grants while a port waits, and a lone
+  C-bus request reaching `ss_ddr` on its first clock. It catches each of four planted
+  bugs (the halves' lanes swapped, a ready to the wrong port, a fixed priority that
+  starves VDP1, a grant a clock late). A fifth, the C-bus always first after itself,
+  passes and is harmless: the C-bus always leaves a clock between its cycles.
+- `ss_bios_tb` now uses the same path (`ss_ddr_arb`, the memories in the DDR model)
+  and checks `bios_snd`: sound RAM cycles reached the DDR and its bytes are not all 0.
+  **Passes** in 114,919,703 clocks (the sound RAM test takes 2.7 M clocks instead of
+  1.6 M at the DDR's latency): 176,253 sound RAM and 38 VDP1 cycles, 152,076 AXI reads
+  and 1,612,142 writes, no error. The default `+TIMEOUT` is now 200 M clocks.
+- **Found in the board build:** step 5's SCU acted on the master's vector fetch
+  (`o_iack`, `o_iack_lvl`) in its first clock, but the board's XDC gives an SH-2's
+  outputs two clocks to a device (D7), and its comment had said the SCU must not.
+  Simulation cannot show this. Fixed: `ss.sv` registers `o_iack` and `o_iack_lvl` on
+  `i_ce_sys`, like the SH-2s' other handshake signals, before the SCU sees them; the
+  answer comes a system clock later. The XDC's device cells now include `u_arb`,
+  which acts on the C-bus port as `ss_ddr` does.
 
 ## Decisions marked VERIFY
 

@@ -61,7 +61,7 @@ module ss_zed_core_tb;
         .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
         .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
 
-    ss_axi_ddr_model #(.BASE(BASE), .BYTES(4 << 20)) u_mem (
+    ss_axi_ddr_model #(.BASE(BASE), .BYTES(6 << 20)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
         .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
         .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),

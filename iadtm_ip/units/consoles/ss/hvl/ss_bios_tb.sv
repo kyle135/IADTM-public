@@ -13,13 +13,13 @@
 //      clock enables run at the ZedBoard's rates (ss_zed_core): one fabric clock of
 //      57.23 MHz, i_ce_sys at 26.8465 MHz (28.6364 MHz once the BIOS selects the 352
 //      mode), the dot clock a quarter of it, the SCSP at 22.5792 MHz, the SMPC at 4 MHz.
-//      Sound RAM and VDP1's VRAM and framebuffers are modelled here (16 bits, answered
-//      at once). No disc, no pad, no cartridge.
+//      Sound RAM and VDP1's VRAM and framebuffers are in the same DDR model, through
+//      ss_ddr_arb, as on the board (ss_zed_core). No disc, no pad, no cartridge.
 //
 //      The log: each SMPC command (with IREG0), each CD block command (CR1-CR4 when CR4
 //      is written), and the first access to each device window (which CPU, its PC).
 //      Every +PROGRESS clocks (default 2,000,000) the two PCs. If the run times out
-//      (+TIMEOUT clocks, default 60,000,000) the last 32 C-bus cycles are printed: where
+//      (+TIMEOUT clocks, default 200,000,000) the last 32 C-bus cycles are printed: where
 //      it stopped. +DUMP=<file> writes WRAM-H (1 MB, raw) to a file at the end.
 //
 //      Named checks:
@@ -31,6 +31,8 @@
 //                    required only with +SLAVE=1 (a disc boot)
 //        bios_ddr    the bridge saw no AXI error, the model no protocol error or
 //                    address out of range
+//        bios_snd    sound RAM cycles reached the DDR, and the model's sound RAM
+//                    holds what the BIOS's test wrote (not all zero)
 //      The run passes when bios_vdp2 and bios_menu (and bios_slave with +SLAVE=1) have
 //      happened, and bios_ddr holds.
 //  Date:        2026-12-16
@@ -44,7 +46,7 @@ module ss_bios_tb;
     logic clk = 1'b0, rst_n = 1'b0;
     always #8.737 clk = ~clk;                   // 57.23 MHz
 
-    int unsigned timeout = 60_000_000, progress = 2_000_000, trace = 0;
+    int unsigned timeout = 200_000_000, progress = 2_000_000, trace = 0;
     int unsigned frames = 30, need_slave = 0;
     string bios_file = "", dump_file = "";
 
@@ -90,40 +92,31 @@ module ss_bios_tb;
     logic [1:0]  v1_be, s_be, cd_be, owner;
     logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
     logic [7:0]  r, g, b;
-    logic        cmem_burst, d_ready, d_err;
-    logic [31:0] d_rdat;
-
-    // Sound RAM (512 KB) and VDP1's VRAM and framebuffers (1 MB), 16 bits wide, each
-    // cycle answered on the clock it appears; be[1] is the even byte (bits 15-8)
-    logic [15:0] sram [262144];
-    logic [15:0] v1ram [524288];
-    wire  [15:0] s_rdat  = sram[s_adr[18:1]];
-    wire  [15:0] v1_rdat = v1ram[v1_adr[19:1]];
-    always @(posedge clk) begin
-        if (s_req && s_we) begin
-            if (s_be[1]) sram[s_adr[18:1]][15:8] <= s_wdat[15:8];
-            if (s_be[0]) sram[s_adr[18:1]][7:0]  <= s_wdat[7:0];
-        end
-        if (v1_req && v1_we) begin
-            if (v1_be[1]) v1ram[v1_adr[19:1]][15:8] <= v1_wdat[15:8];
-            if (v1_be[0]) v1ram[v1_adr[19:1]][7:0]  <= v1_wdat[7:0];
-        end
-    end
+    logic        cmem_burst, cmem_ready, d_err;
+    logic [31:0] cmem_rdat;
+    logic        s_ready, v1_ready;
+    logic [15:0] s_rdat, v1_rdat;
+    // ss_ddr's port, from ss_ddr_arb
+    logic        d_req, d_we, d_burst, d_ready;
+    logic [4:0]  d_rgn;
+    logic [19:0] d_ofs;
+    logic [3:0]  d_be;
+    logic [31:0] d_wdat, d_rdat;
 
     ss dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
         .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
         .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
         .o_cmem_we(cmem_we), .o_cmem_be(cmem_be), .o_cmem_wdat(cmem_wdat),
-        .o_cmem_burst(cmem_burst), .i_cmem_ready(d_ready), .i_cmem_rdat(d_rdat),
+        .o_cmem_burst(cmem_burst), .i_cmem_ready(cmem_ready), .i_cmem_rdat(cmem_rdat),
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
         .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
-        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_req),
+        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_ready),
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
-        .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(s_rdat),
+        .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
         .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
         .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
         .i_cdmem_rdat(16'h0),
@@ -144,11 +137,24 @@ module ss_bios_tb;
     logic [7:0]  wstrb;
     logic        wlast, wvalid, wready, bvalid, bready;
 
+    ss_ddr_arb u_arb (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_c_req(cmem_req), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
+        .i_c_be(cmem_be), .i_c_wdat(cmem_wdat), .i_c_burst(cmem_burst),
+        .o_c_ready(cmem_ready), .o_c_rdat(cmem_rdat),
+        .i_s_req(s_req), .i_s_adr(s_adr), .i_s_we(s_we), .i_s_be(s_be),
+        .i_s_wdat(s_wdat), .o_s_ready(s_ready), .o_s_rdat(s_rdat),
+        .i_v_req(v1_req), .i_v_adr(v1_adr), .i_v_we(v1_we), .i_v_be(v1_be),
+        .i_v_wdat(v1_wdat), .o_v_ready(v1_ready), .o_v_rdat(v1_rdat),
+        .o_req(d_req), .o_rgn(d_rgn), .o_ofs(d_ofs), .o_we(d_we), .o_be(d_be),
+        .o_wdat(d_wdat), .o_burst(d_burst), .i_ready(d_ready), .i_rdat(d_rdat));
+
     ss_ddr #(.BIOS_BASE(DDR_BASE), .WRAML_BASE(DDR_BASE + 32'h10_0000),
-             .WRAMH_BASE(DDR_BASE + 32'h20_0000), .BACKUP_BASE(DDR_BASE + 32'h30_0000)) u_ddr (
+             .WRAMH_BASE(DDR_BASE + 32'h20_0000), .BACKUP_BASE(DDR_BASE + 32'h30_0000),
+             .SND_BASE(DDR_BASE + 32'h40_0000), .VDP1_BASE(DDR_BASE + 32'h50_0000)) u_ddr (
         .i_clk(clk), .i_rst_n(rst_n), .o_err(d_err),
-        .i_req(cmem_req), .i_rgn(cmem_rgn), .i_ofs(cmem_ofs), .i_we(cmem_we),
-        .i_be(cmem_be), .i_wdat(cmem_wdat), .i_burst(cmem_burst), .o_ready(d_ready),
+        .i_req(d_req), .i_rgn(d_rgn), .i_ofs(d_ofs), .i_we(d_we),
+        .i_be(d_be), .i_wdat(d_wdat), .i_burst(d_burst), .o_ready(d_ready),
         .o_rdat(d_rdat),
         .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
         .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready), .i_rdata(rdata),
@@ -159,7 +165,7 @@ module ss_bios_tb;
         .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
         .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
 
-    ss_axi_ddr_model #(.BASE(DDR_BASE), .BYTES(4 << 20)) u_mem (
+    ss_axi_ddr_model #(.BASE(DDR_BASE), .BYTES(6 << 20)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
         .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
         .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),
@@ -233,6 +239,11 @@ module ss_bios_tb;
     bit          seen [32];
     logic [15:0] cr [4];
     int          n_smpc = 0, n_cd = 0, n_intback = 0, n_vbi = 0;
+    int          n_snd = 0, n_v1 = 0, n_snd_nz = 0;    // 16-bit cycles through ss_ddr_arb
+    always @(posedge clk) begin
+        if (s_ready)  n_snd++;
+        if (v1_ready) n_v1++;
+    end
     logic        ivr_q = 1'b0;
     logic [26:0] ring_adr [32];
     logic [31:0] ring_dat [32], ring_pc [32];
@@ -331,8 +342,6 @@ module ss_bios_tb;
         if (bios_file == "") $fatal(1, "ss_bios_tb: +BIOS=<file> is needed");
         for (int k = 0; k < 32; k++) seen[k] = 1'b0;
         for (int k = 0; k < 4; k++) cr[k] = '0;
-        for (int k = 0; k < 262144; k++) sram[k] = '0;
-        for (int k = 0; k < 524288; k++) v1ram[k] = '0;
         load(bios_file);
         $display("ss_bios_tb: DDR latency: first beat %0d, between beats %0d, write %0d, jitter %0d",
                  u_mem.rlat, u_mem.rgap, u_mem.wlat, u_mem.jitter);
@@ -354,6 +363,10 @@ module ss_bios_tb;
             $fclose(fd);
             $display("ss_bios_tb: WRAM-H written to %s", dump_file);
         end
+        for (int k = 0; k < 512 * 1024; k++) if (u_mem.mem[32'h40_0000 + k] != 8'h00) n_snd_nz++;
+        $display("check bios_snd: %0d sound RAM and %0d VDP1 cycles through the DDR, %0d sound RAM bytes not 0",
+                 n_snd, n_v1, n_snd_nz);
+        if (n_snd == 0 || n_snd_nz == 0) begin errors++; $display("FAIL bios_snd"); end
         if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || d_err) begin
             errors++; $display("FAIL bios_ddr");
         end

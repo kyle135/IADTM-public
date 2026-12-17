@@ -203,16 +203,19 @@ module ss
     // i_ce_sys clocks (D7): they change only on the clocks the SH-2s act on, so their
     // paths into an SH-2 have two fabric clocks, like the SH-2's own. Each arrives one
     // system clock later; FTI and NMI last at least until an i_ce_sys clock, so none is
-    // lost. The SCU's vector answer (Gate 4) must hold i_ivec_ready until o_iack drops.
+    // lost. The SCU's vector answer holds i_ivec_ready until o_iack drops.
+    // The other way, the master's vector fetch (o_iack, o_iack_lvl) is registered the
+    // same way before the SCU sees it: an SH-2's outputs have two fabric clocks to a
+    // device (the board's XDC), and the SCU acts on the fetch's first clock.
     //-----------------------------------------------------------------------------------
-    logic       r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_ivec_ready;
-    logic [3:0] r_irl;
+    logic       r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_ivec_ready, r_iack;
+    logic [3:0] r_irl, r_iack_lvl;
     logic [7:0] r_ivec;
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_m_rst_n <= 1'b0; r_s_rst_n <= 1'b0; r_nmi_n <= 1'b1;
             r_fti_m <= 1'b1; r_fti_s <= 1'b1; r_ivec_ready <= 1'b0;
-            r_irl <= '0; r_ivec <= '0;
+            r_irl <= '0; r_ivec <= '0; r_iack <= 1'b0; r_iack_lvl <= '0;
         end else if (i_ce_sys) begin
             r_m_rst_n    <= !w_sys_reset;
             r_s_rst_n    <= !w_sys_reset && w_slave_on;
@@ -222,6 +225,8 @@ module ss
             r_irl        <= w_irl;
             r_ivec_ready <= w_ivec_ready;
             r_ivec       <= w_ivec;
+            r_iack       <= w_iack;
+            r_iack_lvl   <= w_iack_lvl;
         end
     end
 
@@ -425,8 +430,8 @@ module ss
         .i_pad_irq    ( w_pad_irq    ),
         .i_abus_irq   ( w_cd_irq     ),
         .o_irl        ( w_irl        ),
-        .i_iack       ( w_iack       ),
-        .i_iack_lvl   ( w_iack_lvl   ),
+        .i_iack       ( r_iack       ),
+        .i_iack_lvl   ( r_iack_lvl   ),
         .o_ivec_ready ( w_ivec_ready ),
         .o_ivec       ( w_ivec       ));
 

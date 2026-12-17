@@ -17,6 +17,7 @@ SS_TOPS := \
 	ss_cbus \
 	ss_cdblock \
 	ss_ddr \
+	ss_ddr_arb \
 	ss_map \
 	ss_scu \
 	ss_smpc
@@ -84,6 +85,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_regfile.sv \
 	$(SS_HDL_DIRECTORY)/ss_b16.sv \
 	$(SS_HDL_DIRECTORY)/ss_ddr.sv \
+	$(SS_HDL_DIRECTORY)/ss_ddr_arb.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu_dsp.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu.sv \
 	$(SS_HDL_DIRECTORY)/ss_smpc.sv \
@@ -101,6 +103,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_cdblock_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
 	$(SS_HVL_DIRECTORY)/ss_ddr_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_ddr_arb_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_scu_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_smpc_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_tb.sv

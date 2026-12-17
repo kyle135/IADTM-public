@@ -21,9 +21,11 @@
 //        i_ce_smpc  4 MHz
 //
 //      The DDR (BASE, then as ss_ddr lays it out): BIOS at BASE, WRAM-L +1 MB, WRAM-H
-//      +2 MB, backup RAM +3 MB. Nothing else is in the DDR yet: the cartridge port reads
-//      H'FFFF_FFFF (no cartridge), VDP1's memories, sound RAM and the CD block's buffer
-//      answer at once with 0, and there is no disc. No picture or sound yet (Gates 5-7).
+//      +2 MB, backup RAM +3 MB, sound RAM +4 MB (512 KB), VDP1's VRAM and framebuffers
+//      +5 MB (1 MB). ss_ddr_arb shares ss_ddr among the C-bus, sound RAM and VDP1
+//      ports. The cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's
+//      buffer answers at once with 0, and there is no disc. No picture or sound yet
+//      (Gates 5-7).
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -136,6 +138,14 @@ module ss_zed_core
     logic [18:0] s_adr, cd_adr;
     logic [1:0]  v1_be, s_be, cd_be;
     logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
+    logic        v1_ready, s_ready;
+    logic [15:0] v1_rdat, s_rdat;
+    // ss_ddr's port, from ss_ddr_arb
+    logic        d_req, d_we, d_burst, d_ready;
+    logic [4:0]  d_rgn;
+    logic [19:0] d_ofs;
+    logic [3:0]  d_be;
+    logic [31:0] d_wdat, d_rdat;
     logic [7:0]  r, g, b;
 
     ss #(.SMPC_LONG_CLOCKS(SMPC_LONG_CLOCKS), .CD_PERIOD(CD_PERIOD),
@@ -150,10 +160,10 @@ module ss_zed_core
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
         .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
-        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_req),
-        .i_v1mem_rdat(16'h0),
+        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_ready),
+        .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
-        .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(16'h0),
+        .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
         .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
         .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
         .i_cdmem_rdat(16'h0),
@@ -164,12 +174,25 @@ module ss_zed_core
         .i_pad1(i_pad1), .i_pad2(16'h0), .i_reset_btn(i_reset_btn),
         .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
 
+    ss_ddr_arb u_arb (
+        .i_clk(i_clk), .i_rst_n(i_rst_n),
+        .i_c_req(cmem_req), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
+        .i_c_be(cmem_be), .i_c_wdat(cmem_wdat), .i_c_burst(cmem_burst),
+        .o_c_ready(cmem_ready), .o_c_rdat(cmem_rdat),
+        .i_s_req(s_req), .i_s_adr(s_adr), .i_s_we(s_we), .i_s_be(s_be),
+        .i_s_wdat(s_wdat), .o_s_ready(s_ready), .o_s_rdat(s_rdat),
+        .i_v_req(v1_req), .i_v_adr(v1_adr), .i_v_we(v1_we), .i_v_be(v1_be),
+        .i_v_wdat(v1_wdat), .o_v_ready(v1_ready), .o_v_rdat(v1_rdat),
+        .o_req(d_req), .o_rgn(d_rgn), .o_ofs(d_ofs), .o_we(d_we), .o_be(d_be),
+        .o_wdat(d_wdat), .o_burst(d_burst), .i_ready(d_ready), .i_rdat(d_rdat));
+
     ss_ddr #(.BIOS_BASE(BASE), .WRAML_BASE(BASE + 32'h10_0000),
-             .WRAMH_BASE(BASE + 32'h20_0000), .BACKUP_BASE(BASE + 32'h30_0000)) u_ddr (
+             .WRAMH_BASE(BASE + 32'h20_0000), .BACKUP_BASE(BASE + 32'h30_0000),
+             .SND_BASE(BASE + 32'h40_0000), .VDP1_BASE(BASE + 32'h50_0000)) u_ddr (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(o_ddr_err),
-        .i_req(cmem_req), .i_rgn(cmem_rgn), .i_ofs(cmem_ofs), .i_we(cmem_we),
-        .i_be(cmem_be), .i_wdat(cmem_wdat), .i_burst(cmem_burst), .o_ready(cmem_ready),
-        .o_rdat(cmem_rdat),
+        .i_req(d_req), .i_rgn(d_rgn), .i_ofs(d_ofs), .i_we(d_we),
+        .i_be(d_be), .i_wdat(d_wdat), .i_burst(d_burst), .o_ready(d_ready),
+        .o_rdat(d_rdat),
         .o_araddr(o_araddr), .o_arid(o_arid), .o_arlen(o_arlen), .o_arsize(o_arsize),
         .o_arburst(o_arburst), .o_arvalid(o_arvalid), .i_arready(i_arready),
         .i_rdata(i_rdata), .i_rid(i_rid), .i_rresp(i_rresp), .i_rlast(i_rlast),
@@ -179,8 +202,7 @@ module ss_zed_core
         .o_wstrb(o_wstrb), .o_wlast(o_wlast), .o_wvalid(o_wvalid), .i_wready(i_wready),
         .i_bid(i_bid), .i_bresp(i_bresp), .i_bvalid(i_bvalid), .o_bready(o_bready));
 
-    wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, v1_adr, v1_we,
-                    v1_be, v1_wdat, s_adr, s_we, s_be, s_wdat, cd_adr, cd_we, cd_be,
+    wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, cd_adr, cd_we, cd_be,
                     cd_wdat, sec_req, sec_lba, pix_ce, r, g, b, hs, vs, de, smp_ce,
                     snd_l, snd_r};
 endmodule

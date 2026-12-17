@@ -8,14 +8,14 @@ processing system is used for nothing but its DDR. Both SH-2s, the SCU, SMPC, VD
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-16): the dual test passes on the ZedBoard with the caches on and off (`make read`: SDONE 2, both status words right, no DDR error, `i_ce_sys` at 26.85 MHz). Timing met. `make sim_check` runs `ss_zed_core` in Verilator with the modelled DDR: the dual test (`sw/cpu/dual.S`: both SH-2s, SSHON, MINIT and SINIT, the caches on) passes from the DDR in both clock modes and with DDR jitter, and each clock enable keeps its rate. `make bit` writes the bitstream |
+| Status | **Hardware Verified** (2026-12-16): the dual test passes on the ZedBoard with the caches on and off (`make read`: SDONE 2, both status words right, no DDR error, `i_ce_sys` at 26.85 MHz). On 2026-12-17, with sound RAM and VDP1 memory in the DDR, the dual test passed again, and the US BIOS 1.01a (`make program SS_BIOS=...`) ran past the point the simulation reaches: the master is in the BIOS's per-frame loop in WRAM-H (H'0604_0068, waiting on a V-blank count at H'0602_0240 that goes up by 60 a second), with no DDR error, and sound RAM holds the 68000 driver the BIOS loads. There is no picture yet. Timing met. `make sim_check` runs `ss_zed_core` in Verilator with the modelled DDR: the dual test (`sw/cpu/dual.S`: both SH-2s, SSHON, MINIT and SINIT, the caches on) passes from the DDR in both clock modes and with DDR jitter, and each clock enable keeps its rate. `make bit` writes the bitstream |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; sh-elf GCC for the test program |
-| Top level | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) (MMCM, PS7, LEDs, EMIO) around [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) (`ss`, `ss_ddr`, the clock enables) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
+| Top level | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) (MMCM, PS7, LEDs, EMIO) around [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) (`ss`, `ss_ddr_arb`, `ss_ddr`, the clock enables) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ss_zedboard.xdc`](syn/ss_zedboard.xdc): two-clock paths inside each SH-2 (D7) |
 | Clocks | One MMCM, VCO 100 MHz x 11.375 = 1,137.5 MHz, / 19.875 = 57.2327 MHz, the only fabric clock. Clock enables from phase accumulators: the system clock every other clock in the 352 mode (28.616 MHz for 28.6364) and at 26.8465 MHz in the 320 mode, never on two clocks in a row; the dot clock every fourth of those; the SCSP at 22.5792 MHz, the 68000 at half that, the SMPC at 4 MHz |
-| Resources | 22,503 LUTs (42 %), 7,883 registers (7 %), 2 block RAM tiles |
-| Timing | Met at 57.23 MHz (2026-12-16): setup slack +0.052 ns, hold +0.032 ns, with the flow's harder directives (`XILINX_IMPL_EXPLORE=1`; the router alone ends just short, the post-route optimisation closes it). The margin is thin. Worst path: the slave's fetch address into `ss_cbus`'s line-fill count (one clock). Two-clock paths (D7, amended): inside each SH-2; into the SH-2s from the registers that stage their inputs on `i_ce_sys` (`ss_cbus`'s answer, the resets, NMI, FTI, IRL, the vector); and from the SH-2s to the devices, `ss_ddr` and `ss_cbus`'s read data (the grant is registered, so a device acts two clocks after an SH-2's outputs change). Getting there: -15.264 ns (the XDC's `foreach` was not accepted, so no two-clock paths), -8.624 (the SMPC's SYSRES straight into the SH-2s), -6.918 (a cell search that matched nothing), -1.910 (`o_req` taking the SH-2's request directly), -1.172 (`hit_sh2`'s MAC, now accumulating a clock later), then met |
+| Resources | 22,749 LUTs (43 %), 7,998 registers (8 %), 2 block RAM tiles (2026-12-16, with sound RAM and VDP1 in the DDR) |
+| Timing | Met at 57.23 MHz (2026-12-16, with sound RAM and VDP1 in the DDR and the vector fetch registered): setup slack +0.162 ns, hold +0.036 ns (before them +0.052 / +0.032), with the flow's harder directives (`XILINX_IMPL_EXPLORE=1`; the router alone ends just short, the post-route optimisation closes it). The margin is thin. Worst path: the master's reset staging into `ss_cbus`'s line-fill count (one clock). Two-clock paths (D7, amended): inside each SH-2; into the SH-2s from the registers that stage their inputs on `i_ce_sys` (`ss_cbus`'s answer, the resets, NMI, FTI, IRL, the vector); and from the SH-2s to the devices, `ss_ddr_arb`, `ss_ddr` and `ss_cbus`'s read data (the grant is registered, so a device acts two clocks after an SH-2's outputs change). Getting there: -15.264 ns (the XDC's `foreach` was not accepted, so no two-clock paths), -8.624 (the SMPC's SYSRES straight into the SH-2s), -6.918 (a cell search that matched nothing), -1.910 (`o_req` taking the SH-2's request directly), -1.172 (`hit_sh2`'s MAC, now accumulating a clock later), then met |
 
 ## Build and run
 
@@ -44,8 +44,12 @@ Without `SS_BIOS` the "BIOS" is the dual test, and WRAM-H starts with its CFG wo
 | H'0210_0000 | 1 MB | WRAM-L |
 | H'0220_0000 | 1 MB | WRAM-H; the dual test's result words at H'0220_0114 (SDONE, STAT_M, STAT_S) |
 | H'0230_0000 | 64 KB | Backup RAM (odd bytes) |
+| H'0240_0000 | 512 KB | Sound RAM |
+| H'0250_0000 | 1 MB | VDP1: VRAM (512 KB), then framebuffers 0 and 1 (256 KB each) |
 
 Each byte keeps its Saturn address (big-endian), so a dump loads as it is; the A9 sees the longwords byte-swapped.
+`ss_ddr_arb` shares `ss_ddr` (one AXI transaction at a time) among the C-bus, sound RAM and VDP1, round robin; a
+lone C-bus cycle goes through on its first clock, so the CPUs' timing is as before when the other two are quiet.
 
 ### What the board shows
 
@@ -92,7 +96,7 @@ clock slower per line fill. The rare 27-clock reads (refresh, presumably) are co
 
 | Path | Purpose |
 | --- | --- |
-| [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) | `ss`, `ss_ddr` and the clock enables |
+| [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) | `ss`, `ss_ddr_arb`, `ss_ddr` and the clock enables |
 | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) | MMCM, PS7, LEDs, BTNC, EMIO read-back |
 | [`hdl/ss_hp0_probe.sv`](hdl/ss_hp0_probe.sv), [`hdl/ss_hp0_zedboard.sv`](hdl/ss_hp0_zedboard.sv) | The HP0 latency probe and its top |
 | [`hvl/ss_zed_core_tb.sv`](hvl/ss_zed_core_tb.sv) | The core with the modelled DDR: the dual test, the AXI protocol, the clock enables' rates |

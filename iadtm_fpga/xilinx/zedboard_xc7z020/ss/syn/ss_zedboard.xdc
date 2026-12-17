@@ -49,9 +49,12 @@ set_multicycle_path 1 -hold  -from $in_cells -to $s_cells
 ## device acts on an SH-2's address, data and enables two fabric clocks after they
 ## change at the earliest. So paths from an SH-2 to the devices (u_ss but the SH-2s and
 ## ss_cbus) and to ss_ddr have two clocks. ss_cbus's own registers (the arbiter, which
-## reads the requests directly) and the board top (the PCs) keep one clock. Gate 4
-## must keep the SCU from acting on o_iack in its first clock, or leave the SCU out.
-set dev_cells [get_cells -hier -filter { IS_SEQUENTIAL && ((NAME =~ u_core/u_ss/* && NAME !~ u_core/u_ss/u_sh2_* && NAME !~ u_core/u_ss/u_cbus/*) || NAME =~ u_core/u_ddr/*) }]
+## reads the requests directly) and the board top (the PCs) keep one clock. The
+## master's vector fetch (o_iack, o_iack_lvl) reaches the SCU through registers that
+## load on i_ce_sys only (ss.sv), so the SCU never acts on it in its first clock.
+## ss_ddr_arb (u_arb) is like ss_ddr: it acts on the C-bus port only while ss_cbus's
+## registered request is up, and the SH-2 holds its outputs through the cycle.
+set dev_cells [get_cells -hier -filter { IS_SEQUENTIAL && ((NAME =~ u_core/u_ss/* && NAME !~ u_core/u_ss/u_sh2_* && NAME !~ u_core/u_ss/u_cbus/*) || NAME =~ u_core/u_ddr/* || NAME =~ u_core/u_arb/*) }]
 set_multicycle_path 2 -setup -from $m_cells -to $dev_cells
 set_multicycle_path 1 -hold  -from $m_cells -to $dev_cells
 set_multicycle_path 2 -setup -from $s_cells -to $dev_cells

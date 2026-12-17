@@ -16,7 +16,12 @@
 //        WRAM-L   WRAML_BASE   1 MB
 //        WRAM-H   WRAMH_BASE   1 MB
 //        backup   BACKUP_BASE  64 KB    32 KB on odd bytes, as ss_map gives it
-//      Any other region answers at once and reads 0.
+//        sound    SND_BASE     512 KB   sound RAM (SS_RGN_SNDRAM, from ss_ddr_arb)
+//        VDP1     VDP1_BASE    1 MB     VRAM, then both framebuffers (SS_RGN_VDP1_VRAM,
+//                                       from ss_ddr_arb, as ss_vdp1's o_mem_adr)
+//      Any other region answers at once and reads 0. The last two never come from ss's
+//      C-bus port (ss_map sends them to the B-bus); ss_ddr_arb puts the 16-bit memory
+//      ports of ss_scsp and ss_vdp1 on them.
 //
 //      The C-bus is big-endian (byte enable 3 = D31-D24 = the lowest address); AXI's
 //      byte lanes are little-endian by address. A longword at offset o is the four
@@ -42,6 +47,8 @@ module ss_ddr
     parameter logic [31:0] WRAML_BASE  = 32'h0210_0000,
     parameter logic [31:0] WRAMH_BASE  = 32'h0220_0000,
     parameter logic [31:0] BACKUP_BASE = 32'h0230_0000,
+    parameter logic [31:0] SND_BASE    = 32'h0240_0000,
+    parameter logic [31:0] VDP1_BASE   = 32'h0250_0000,
     parameter int          TIMEOUT     = 1 << 16        // clocks without a handshake
 )
 (   //------------------------------------------//---------------------------------------
@@ -54,7 +61,8 @@ module ss_ddr
     // ss C-bus memory port                     // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_req,                // Cycle request
-    input  wire  [4:0]    i_rgn,                // SS_RGN_BIOS/WRAML/WRAMH/BACKUP
+    input  wire  [4:0]    i_rgn,                // SS_RGN_BIOS/WRAML/WRAMH/BACKUP/
+                                                //   SNDRAM/VDP1_VRAM
     input  wire  [19:0]   i_ofs,                // Byte offset in the memory
     input  wire           i_we,                 // Write
     input  wire  [3:0]    i_be,                 // Byte enables, bit 3 = D31-D24
@@ -123,6 +131,8 @@ module ss_ddr
             SS_RGN_WRAML:  w_addr = WRAML_BASE  + {12'd0, i_ofs[19:0]};
             SS_RGN_WRAMH:  w_addr = WRAMH_BASE  + {12'd0, i_ofs[19:0]};
             SS_RGN_BACKUP: w_addr = BACKUP_BASE + {16'd0, i_ofs[15:0]};
+            SS_RGN_SNDRAM: w_addr = SND_BASE    + {13'd0, i_ofs[18:0]};
+            SS_RGN_VDP1_VRAM: w_addr = VDP1_BASE + {12'd0, i_ofs[19:0]};
             default:       w_mem  = 1'b0;
         endcase
     end
