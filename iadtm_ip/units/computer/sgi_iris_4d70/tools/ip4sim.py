@@ -970,6 +970,9 @@ def main():
                      % (m.icount, m.pc, m.status, m.cause | m.hw_ip, m.epc, m.badvaddr))
     if m.other_tx:
         sys.stderr.write('[tx] %d bytes sent on other serial channels\n' % len(m.other_tx))
+        for name, ch in sorted({(n, c) for n, c, _ in m.other_tx}):
+            text = bytes(v for n, c, v in m.other_tx if (n, c) == (name, ch))
+            sys.stderr.write('[tx] %s %s: %r\n' % (name, 'AB'[ch], text[-400:]))
     sys.stderr.write('[io] distinct accesses outside RAM/PROM:\n')
     for (pa, kind), n in sorted(m.io.items()):
         if PROM_LO <= pa < PROM_HI:

@@ -32,7 +32,8 @@ the IP4 address map, the soft reset, the DS1215 clock, VME slave access to the b
 own RAM, parity checking, an R2010 FPU with exact rounding and the R2010's own
 rules for what it leaves to software, and a WD33C93 SCSI controller with disk and CD-ROM
 images ([`tools/scsi.py`](tools/scsi.py)) behind the board's SCSI DMA. Serial port 0
-(DUART 1 channel A) is the console, on stdout.
+(DUART 1 channel A) is the console, on stdout. At the end of a run it reports what the PROM sent on
+the other serial channels (serial port 1 with `console=a` or `r`).
 
 ```sh
 python3 tools/ip4sim.py ip4prom.070-009x-009.bin --max 200000000 --stop-on '>> '
@@ -182,7 +183,8 @@ hardware that is only roughly right fails again at a later gate.
 - [x] Every address the power-on tests touch is mapped
       ([hardware map](doc/prom_analysis.md#hardware-map)).
 - [x] The NVRAM layout, checksum and `bootmode` values ([NVRAM](doc/prom_analysis.md#nvram)).
-- [ ] The console selection rule (how `console` picks the device).
+- [x] The console selection rule: `console` `g`, `d`, `a` or `r` and the graphics
+      fallback ([NVRAM](doc/prom_analysis.md#nvram)).
 - [ ] The SYSTEM ID PROM's serial protocol (the model returns zeros).
 
 ### Gate 2 - Reference model
@@ -205,3 +207,4 @@ Gates 3-14 start once Gate 2 is done.
 | 0.2 | 2026-12-16 | `a782c4bf` | The FPU test passes, so every power-on test does: the R2010 model gains IEEE infinities in hardware, Invalid for an out-of-range `cvt.w` with the V trap on, and the last-result latch that sends some conversions to software ([FPU test](doc/prom_analysis.md#fpu-test)). |
 | 0.3 | 2026-12-16 | `e0e0275b` | The WD33C93 SCSI controller and disk and CD-ROM targets (`tools/scsi.py`) behind the IP4 DMA: the SCSI tests find a disk, and `boot -f dksc(0,1,8)` loads a program from an SGI volume header (`tools/mkvh.py`, `tools/dkboot.S`). The shared R3000 core now applies cache isolation to kseg1 too. |
 | 0.4 | 2026-12-16 | `bb554ef5` | NVRAM decoded: field layout, valid flag, checksum and `bootmode` values ([NVRAM](doc/prom_analysis.md#nvram)); new `tools/mknvram.py` builds and decodes images, and with `bootmode=c` the PROM boots the disk by itself. |
+| 0.5 | 2026-12-17 | `pending` | The console selection rule traced: what each `console` letter enables and the fallback to serial port 0 when the graphics do not come up ([NVRAM](doc/prom_analysis.md#nvram)); `ip4sim.py` reports the text sent on the other serial channels. |

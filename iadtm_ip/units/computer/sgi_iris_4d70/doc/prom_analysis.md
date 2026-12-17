@@ -237,14 +237,46 @@ The reboot vector (`0xBFC0_0020`) skips the diagnostics too when NVRAM is valid 
 a disk at ID 1: `m` reaches `>>` after three tests; `d` runs all twelve, which pass, the
 NVRAM test included (it saves bytes 0-`0x7FD` and puts them back); `c` with
 `bootfile=dksc(0,1,8)dkboot` boots the disk's program by itself, 17.4 million instructions
-after power-on. How `console` picks the console device is not yet traced; MAME's notes use
-`d` for a terminal.
+after power-on.
+
+**`console`** picks the console devices: the routine at `0xBFC1_5D20`, called from the
+I/O set-up at `0xBFC0_AF78`, opens each one with `enable` (`0xBFC1_5F10`). Only the first
+letter counts; an empty field reads as the default, `g`. `tty(0)` is serial port 0 at
+`dbaud` (default 9600), `tty(1)` is serial port 1 at `rbaud` (default 1200); the serial
+driver (`0xBFC1_22E0`) takes those from the environment. The graphics driver sets a
+"graphics alive" flag (`0xA000_A1A0`) and `gfx=alive` when it opens `gfx(0)`; with no
+working board it prints `gfx: no keyboard` or `gfx: no working graphics hardware` and
+leaves the flag clear.
+
+| `console` | Devices enabled, in order |
+| --- | --- |
+| `g`, `G` (default) | `gfx(0)`; `tty(0)` too if the graphics did not come up. |
+| `d` | `tty(0)` only. The graphics board is not opened at all. |
+| `a` | `gfx(0)`, `tty(0)` and `tty(1)`. |
+| `r` | `gfx(0)`, `tty(1)`, and `tty(0)` if the graphics did not come up. |
+| Anything else | `gfx(0)`, and `tty(0)` if the graphics did not come up. |
+
+The tests are a little untidy: for `r` and unknown letters with no graphics, `tty(0)` is
+opened twice and the second `enable` prints `tty(0) is already enabled`. At most four
+consoles can be enabled (a 40-byte entry each at `0xA000_3690`; a fifth gets
+`too many consoles enabled`). If any are already enabled when the routine runs, as after
+the monitor's `init`, it reopens those instead and ignores `console`; the monitor's
+`enable` and `disable` commands change the list by hand. Rev -010 makes the same tests
+(`0xBFC1_491C`).
+
+Checked in the model (no graphics board) from power-on with `bootmode=m`, using
+`ip4sim.py`'s report of output on the other serial channels: `g`, `G`, an empty field and
+`x` print `gfx: no keyboard` and `can't open gfx(0)` and keep serial port 0; `x` and `r`
+add `tty(0) is already enabled`; `a` and `r` also print the banner and `>>` on serial port 1;
+`d` opens no graphics, prints neither message, and reaches `>>` in 10.3 million
+instructions instead of 13.2.
 
 ## Monitor
 
 With zeroed NVRAM the PROM prints `nv ram checksum incorrect` and `nv ram not valid`,
-finds no graphics board (`gfx: no keyboard`, `can't open gfx(0)`) and keeps serial port 0
-as the console although the default is `console=g`. Its defaults, from `printenv`:
+finds no graphics board (`gfx: no keyboard`, `can't open gfx(0)`) and, as `console=g`
+does when the graphics do not come up, uses serial port 0 as the console
+([`console`](#nvram)). Its defaults, from `printenv`:
 `netaddr=192.0.2.1`, `dbaud=9600`, `rbaud=1200`, `bootfile=dkip(0,0,8)sash`, `bootmode=m`,
 `console=g`, `root=ips0d0s0`, `keybd=df`, `gfx=dead (No keyboard)`.
 
@@ -254,7 +286,6 @@ There is no `hinv` in 4D1-3.0.
 
 ## Still to Do
 
-- How `console` chooses the console device.
 - The SYSTEM ID PROM's serial protocol at `0x1F80_0001`.
 - SCSI: a real `sash` and `fx` from an IRIX 3.x disk or CD-ROM (`--cdrom`, ID 4). The
   WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs
