@@ -86,8 +86,8 @@ The board image builds and runs from
 | `0x0600_0000` | WRAM-H (1 MB) |
 
 The full map, with the cache-through, purge and array areas, is in
-[SS_SCOPE.md](doc/SS_SCOPE.md#sh-2-address-map-master-and-slave-cached-area); it is still
-to be checked against the SCU manual (Gate 0). The system clock is 26.8465 MHz in the
+[SS_SCOPE.md](doc/SS_SCOPE.md#sh-2-address-map-master-and-slave-cached-area); it follows
+Sega's SCU manual, with no mirrors (Gate 0). The system clock is 26.8465 MHz in the
 320-wide modes and 28.6364 MHz in the 352-wide modes (the SMPC's CKCHG320/352 switch
 them); the SCSP runs at 22.5792 MHz and the 68EC000 at half that. In the core, one fabric
 clock of at least twice the SH-2 clock drives everything, with clock enables marking each
@@ -121,7 +121,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 
 | Gate | Scope | Status |
 | --- | --- | --- |
-| 0 | Structure and toolchain | One item open: the address map against the SCU manual |
+| 0 | Structure and toolchain | Closed |
 | 1 | SH-2 instruction set | Done (2026-12-13) |
 | 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |

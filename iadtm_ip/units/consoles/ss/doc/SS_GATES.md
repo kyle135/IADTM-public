@@ -13,7 +13,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 
 | Gate | Scope | Status |
 | --- | --- | --- |
-| [0](#gate-0-structure-and-toolchain) | Structure and toolchain | One item open: the address map against the SCU manual |
+| [0](#gate-0-structure-and-toolchain) | Structure and toolchain | Closed |
 | [1](#gate-1-sh-2-instruction-set) | SH-2 instruction set | Done (2026-12-13) |
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
@@ -62,15 +62,17 @@ inventory, decisions, memory plan, fit budget and risks, and
 map, and SH-2 test programs can be built.
 
 **Check.** `make top_lint` (Verilator `-Wall` over the whole design: no errors);
-`make verilator_all` runs `ss_map_tb` (235,513 addresses against a reference written as
-plain ranges in `hvl/ss_map_ref.svh`). The `sh-elf` toolchain (binutils 2.44, GCC 15.3.0)
+`make verilator_all` runs `ss_map_tb` (236,193 checks against a reference written as plain
+ranges from the SCU manual in `hvl/ss_map_ref.svh`, including that the byte after each
+window is not the same device). The `sh-elf` toolchain (binutils 2.44, GCC 15.3.0)
 builds `-m2` code.
 
-**Closes when** every window and mirror of `ss_map` matches the SCU manual's address map.
+**Closes when** every window of `ss_map` matches the SCU manual's address map, with no mirrors.
 
-**Status.** Open on that one item: `ss_map` was first written after an emulator's map,
-and the reference in `ss_map_ref.svh` follows the same table. Both are to be redone from
-the SCU manual alone.
+**Status.** Closed 2026-12-17. `ss_map` and `ss_map_ref.svh` decode exactly the windows of
+the SCU manual's figures 1.3 and 1.5 (ST-97-R5); every shaded address gives no device. The
+splits inside the sound and VDP1 regions belong to Gates 7 and 6. Not yet run with the
+change: the BIOS boot (`bios_check`) and the ZedBoard timing, which had 0.162 ns of slack.
 
 <a id="gate-1"></a>
 

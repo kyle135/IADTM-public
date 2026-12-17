@@ -37,24 +37,35 @@ at half that.
 
 ### SH-2 address map (master and slave, cached area)
 
+From Sega's SCU User's Manual (ST-97-R5), figures 1.3 and 1.5. Every address not listed is
+shaded there as "can't be accessed"; `ss_map` gives it no device, and `ss` answers such an
+access at once with 0. There are no mirrors.
+
 | Address | Device |
 | --- | --- |
-| `0x0000_0000`-`0x0007_FFFF` | BIOS ROM |
-| `0x0010_0000` | SMPC registers |
-| `0x0018_0000` | Backup RAM (32 KB, odd bytes) |
-| `0x0020_0000`-`0x002F_FFFF` | WRAM-L |
-| `0x0100_0000` / `0x0180_0000` | MINIT / SINIT: a write raises the other CPU's FRT input capture |
-| `0x0200_0000`-`0x04FF_FFFF` | A-bus CS0/CS1: cartridge |
+| `0x0000_0000`-`0x0007_FFFF` | BIOS ROM (512 KB) |
+| `0x0010_0000`-`0x0010_007F` | SMPC registers |
+| `0x0018_0000`-`0x0018_FFFF` | Backup RAM (32 KB, odd bytes) |
+| `0x0020_0000`-`0x002F_FFFF` | WRAM-L (1 MB) |
+| `0x0100_0000`-`0x0100_0003` | MINIT: a write raises the slave's FRT input capture |
+| `0x0180_0000`-`0x0180_0003` | SINIT: a write raises the master's FRT input capture |
+| `0x0200_0000`-`0x03FF_FFFF` | A-bus CS0: cartridge (32 MB) |
+| `0x0400_0000`-`0x04FF_FFFF` | A-bus CS1: cartridge (16 MB) |
+| `0x0500_0000`-`0x057F_FFFF` | A-bus dummy area |
 | `0x0580_0000`-`0x058F_FFFF` | A-bus CS2: CD block |
-| `0x05A0_0000` / `0x05B0_0000` | Sound RAM / SCSP registers |
-| `0x05C0_0000` / `0x05C8_0000` / `0x05D0_0000` | VDP1 VRAM / framebuffer / registers |
-| `0x05E0_0000` / `0x05F0_0000` / `0x05F8_0000` | VDP2 VRAM / colour RAM / registers |
-| `0x05FE_0000` | SCU registers |
-| `0x0600_0000`-`0x060F_FFFF` | WRAM-H (mirrored to `0x07FF_FFFF`) |
+| `0x05A0_0000`-`0x05B0_0EE3` | Sound region: sound RAM (`0x05A0_0000`-`0x05A7_FFFF` in `ss_map`) and SCSP registers (`0x05B0_0000`-`0x05B0_0EE3`) |
+| `0x05C0_0000`-`0x05CB_FFFF` | VDP1 VRAM (`0x05C0_0000`-`0x05C7_FFFF` in `ss_map`) and framebuffer (`0x05C8_0000`-`0x05CB_FFFF`) |
+| `0x05D0_0000`-`0x05D0_0017` | VDP1 registers |
+| `0x05E0_0000`-`0x05E7_FFFF` | VDP2 VRAM (512 KB) |
+| `0x05F0_0000`-`0x05F0_0FFF` | VDP2 colour RAM (4 KB) |
+| `0x05F8_0000`-`0x05F8_011F` | VDP2 registers |
+| `0x05FE_0000`-`0x05FE_00CF` | SCU registers |
+| `0x0600_0000`-`0x060F_FFFF` | WRAM-H (1 MB) |
 
 Bit 29 selects cache-through (`0x2xxx_xxxx`); `0x4xxx_xxxx` is the cache purge area,
 `0x6xxx_xxxx` the address array, `0xCxxx_xxxx` the data array, `0xFFFF_FE00` up the on-chip
-modules. Every row is to be checked against the SCU manual (Gate 0).
+modules. The splits inside the sound and VDP1 regions are to be checked against the SCSP
+and VDP1 manuals (Gates 7 and 6).
 
 ## 2. What the repository already has
 
