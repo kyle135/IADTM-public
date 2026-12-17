@@ -90,11 +90,11 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke perf_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke perf_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
@@ -161,6 +161,20 @@ cdrom_system:
 		os.replace(assemble("$(PS1_DIRECTORY)/sw/cpu/cdrom_dma.S", "$(CDROM_SYS_DIR)/cdrom_dma", \
 		"$(MIPS_CROSS)")[0], "$(CDROM_SYS_DIR)/ps1_trace_bios.hex")'
 	cd $(CDROM_SYS_DIR) && ./V$(CDROM_SYS_NAME)
+
+# ps1_ddr (its write buffer, FEAT-087 step 2) against a reference memory: three seeds
+# with random AXI delays, then a build with none
+DDR_SMOKE_SRC = $(PS1_DIRECTORY)/hdl/ps1_ddr.sv $(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv \
+	$(PS1_DIRECTORY)/hvl/ps1_ddr_tb.sv
+ddr_smoke:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_ddr_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir obj_dir_ps1_ddr_tb -o Vps1_ddr_tb $(DDR_SMOKE_SRC)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_ddr_tb -DMAX_WAIT=0 \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir obj_dir_ps1_ddr_tb_fast -o Vps1_ddr_tb $(DDR_SMOKE_SRC)
+	for seed in 1 2 3; do ./obj_dir_ps1_ddr_tb/Vps1_ddr_tb +SEED=$$seed || exit 1; done
+	./obj_dir_ps1_ddr_tb_fast/Vps1_ddr_tb +SEED=4
 
 # The performance counters a board reads over its PS GPIO (FEAT-087 step 1)
 perf_smoke:
@@ -290,7 +304,7 @@ clean:
 	-rm -rf obj_dir_$(IO_TB_NAME)
 	-rm -rf obj_dir_$(CDROM_TB_NAME)
 	-rm -rf $(CDROM_SYS_DIR)
-	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb obj_dir_ps1_gpu_scanout_tb obj_dir_ps1_perf_tb
+	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb obj_dir_ps1_gpu_scanout_tb obj_dir_ps1_perf_tb obj_dir_ps1_ddr_tb obj_dir_ps1_ddr_tb_fast
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
 	-rm -rf $(DDR_DIR)

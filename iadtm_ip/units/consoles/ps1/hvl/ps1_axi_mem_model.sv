@@ -9,7 +9,9 @@
 //      an address outside them gets SLVERR. One read and one write at a time (the
 //      master in ps1_ddr never issues more). Every handshake and response waits a random
 //      0 to MAX_WAIT cycles (+SEED=n seeds it), so the master meets the latencies a real
-//      DDR port gives. Bursts: INCR, 8-byte beats. The array mem is public: a bench
+//      DDR port gives. Bursts, read and write: INCR, 8-byte beats, each write beat
+//      written as it is taken (its strobes), the response after the last; a write's
+//      data is taken only once its address has been. The array mem is public: a bench
 //      preloads it.
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -56,12 +58,13 @@ module ps1_axi_mem_model
     logic [63:0] mem [0:WORDS-1];
     initial for (int i = 0; i < WORDS; i++) mem[i] = 64'd0;
 
-    int unsigned seed = 1;
+    // Its own sequence ($random updates seed): $urandom(seed) would reseed the
+    // simulator's generator on every call, the same delay every time
+    int seed = 1;
     initial void'($value$plusargs("SEED=%d", seed));
     function automatic int wait_cycles();
-        return $urandom(seed) % (MAX_WAIT + 1);
+        return int'($unsigned($random(seed)) % (MAX_WAIT + 1));
     endfunction
-    initial seed = $urandom(seed);
 
     function automatic logic in_range(input logic [31:0] a);
         return a >= BASE && (a - BASE) < WORDS * 8;
@@ -78,9 +81,8 @@ module ps1_axi_mem_model
     int          w_wait;
     logic        w_have_a, w_have_d, w_resp;
     logic [31:0] w_addr;
+    logic [ 3:0] w_left;                    // beats after the next
     logic        w_bad;
-    logic [63:0] r_wdata_q;                 // the data beat
-    logic [ 7:0] r_wstrb_q;
 
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
@@ -92,7 +94,7 @@ module ps1_axi_mem_model
             o_bid     <= 6'd0;  o_bresp  <= 2'b00;
             w_have_a  <= 1'b0;  w_have_d <= 1'b0;  w_resp  <= 1'b0;
             w_wait    <= 0;     w_addr   <= 32'd0; w_bad   <= 1'b0;
-            r_wdata_q <= 64'd0; r_wstrb_q <= 8'd0;
+            w_left    <= 4'd0;
         end else begin
             //-------------------------------------------------------------------------
             // Reads
@@ -135,7 +137,8 @@ module ps1_axi_mem_model
             end
 
             //-------------------------------------------------------------------------
-            // Writes (single beats; the address and data handshakes in any order)
+            // Writes: the address, then the beats (each one written as it is taken),
+            // then the response
             //-------------------------------------------------------------------------
             o_awready <= 1'b0;
             o_wready  <= 1'b0;
@@ -147,26 +150,27 @@ module ps1_axi_mem_model
                         o_awready <= 1'b1;
                         w_have_a  <= 1'b1;
                         w_addr    <= i_awaddr;
+                        w_left    <= i_awlen;
+                        w_bad     <= 1'b0;
                         o_bid     <= i_awid;
-                        if (i_awlen != 4'd0 || i_awsize != 2'b11 || i_awaddr[2:0] != 3'd0)
-                            $error("ps1_axi_mem_model: unsupported write %h len %0d",
-                                   i_awaddr, i_awlen);
+                        if (i_awsize != 2'b11 || i_awburst != 2'b01 || i_awaddr[2:0] != 3'd0)
+                            $error("ps1_axi_mem_model: unsupported write %h size %0d burst %0d",
+                                   i_awaddr, i_awsize, i_awburst);
                     end
-                    if (i_wvalid && !w_have_d && !o_wready && (w_have_a || i_awvalid)) begin
-                        o_wready  <= 1'b1;
-                        w_have_d  <= 1'b1;
-                        r_wdata_q <= i_wdata;       // held by the master until WREADY
-                        r_wstrb_q <= i_wstrb;
-                        if (!i_wlast) $error("ps1_axi_mem_model: write without WLAST");
+                    if (i_wvalid && w_have_a && !w_have_d && !o_wready) begin
+                        o_wready <= 1'b1;           // the master holds the beat until WREADY
+                        if (!in_range(w_addr)) w_bad <= 1'b1;
+                        else for (int b = 0; b < 8; b++)
+                            if (i_wstrb[b]) mem[(w_addr - BASE) >> 3][8*b +: 8] <= i_wdata[8*b +: 8];
+                        if (i_wlast != (w_left == 4'd0))
+                            $error("ps1_axi_mem_model: WLAST %b with %0d beats left", i_wlast, w_left);
+                        w_addr <= w_addr + 32'd8;
+                        w_left <= w_left - 4'd1;
+                        if (w_left == 4'd0) w_have_d <= 1'b1;
                     end
                     w_wait <= wait_cycles();
                 end
                 if (w_have_a && w_have_d && !o_awready && !o_wready) begin
-                    w_bad = !in_range(w_addr);
-                    if (!w_bad) begin
-                        for (int b = 0; b < 8; b++)
-                            if (r_wstrb_q[b]) mem[(w_addr - BASE) >> 3][8*b +: 8] <= r_wdata_q[8*b +: 8];
-                    end
                     o_bresp  <= w_bad ? 2'b10 : 2'b00;
                     o_bvalid <= 1'b1;
                     w_resp   <= 1'b1;

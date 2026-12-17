@@ -9,12 +9,20 @@
 //      reached through an AXI3 slave such as the Zynq's S_AXI_HP0 (zedboard_ps7_hp0),
 //      at RAM_BASE, BIOS_BASE and SRAM_BASE. All on i_clk, ps1's own clock.
 //
-//      One AXI transaction is in flight at a time, so accesses complete in the order
-//      they are taken; when both wait, the SPU goes first.
-//        * Main RAM and BIOS (ps1's o_mem_* port): each access is one 8-byte beat at
-//          BASE + the byte address with bits 2:0 clear, taking or giving the word that
-//          address bit 2 picks; i_mem_ack-style o_mem_ack pulses with the R or B
-//          response. A new access starts only after the last one's acknowledgement.
+//      One AXI transaction is in flight at a time; when the SPU and the main RAM port
+//      both wait, the SPU goes first.
+//        * Main RAM writes (ps1's o_mem_* port) are posted (FEAT-087 step 2): a write
+//          buffer of two 32-byte lines with byte strobes takes a write and acknowledges
+//          it the next cycle, merging it into the line that holds its address or
+//          starting a line. A line goes to the DDR as one INCR burst over the beats it
+//          has written (strobes per byte) when it is not the line last written, when
+//          it is full, when it has had no write for WB_IDLE cycles, or when a read
+//          needs it. A write waits only when its line is being sent, or when both
+//          lines are in use by other addresses; an address is never in both lines.
+//        * Main RAM and BIOS reads: each is one 8-byte beat at BASE + the byte address
+//          with bits 2:0 clear, giving the word that address bit 2 picks, after the
+//          buffer has sent the read's line if it holds it; o_mem_ack pulses with the R
+//          response. A new access is taken only after the last one's acknowledgement.
 //        * Sound RAM (ps1's o_sram_* port): a direct-mapped cache of 2^SRAM_LINES lines
 //          of 16 bytes (one ADPCM block each). A read hit is taken at once and its data
 //          comes the next cycle; a miss fetches the line (one INCR burst of two beats)
@@ -36,6 +44,7 @@ module ps1_ddr
     parameter logic [31:0] BIOS_BASE  = 32'h0120_0000,  // BIOS (512 KB)
     parameter logic [31:0] SRAM_BASE  = 32'h0140_0000,  // sound RAM (512 KB)
     parameter int          SRAM_LINES = 8,              // cache lines, log 2 (16 bytes each)
+    parameter int          WB_IDLE    = 32,             // cycles before an idle line is sent
     parameter int          TIMEOUT    = 1 << 16         // cycles without a handshake
 )
 (   //----------------------------------//-----------------------------------------------
@@ -109,7 +118,7 @@ module ps1_ddr
     localparam int TAGW  = 15 - SRAM_LINES;     // halfword address bits above the line
 
     typedef enum logic [2:0] { S_CLEAR, S_IDLE, S_AR, S_R, S_AW, S_B } state_t;
-    typedef enum logic [1:0] { K_MEM, K_FILL, K_SWR } kind_t;
+    typedef enum logic [1:0] { K_MEM, K_FILL, K_SWR, K_WB } kind_t;
 
     state_t      r_st;
     kind_t       r_kind;
@@ -120,7 +129,67 @@ module ps1_ddr
     logic        r_mem_last_ack;            // o_mem_ack was high last cycle
 
     assign o_spu_axi = (r_st == S_AR || r_st == S_R || r_st == S_AW || r_st == S_B)
-                    && (r_kind != K_MEM);
+                    && (r_kind == K_FILL || r_kind == K_SWR);
+
+    //-----------------------------------------------------------------------------------
+    // Main RAM write buffer: two lines of 32 bytes (four beats)
+    //-----------------------------------------------------------------------------------
+    logic [255:0] r_wb_dat  [0:1];
+    logic [ 31:0] r_wb_be   [0:1];          // byte strobes
+    logic [ 15:0] r_wb_line [0:1];          // main RAM byte address bits 20:5
+    logic [  1:0] r_wb_v;                   // the line holds writes
+    logic         r_wb_open;                // the line last written
+    logic [  7:0] r_wb_idle;                // cycles since then
+    logic         r_drn;                    // the line being sent (K_WB)
+    logic [  1:0] r_wbeat, r_wbeat_last;    // its beat on W, its last beat
+    wire  [  1:0] w_wbeat_nx = r_wbeat + 2'd1;
+
+    // An access may be taken: not the cycle of the last one's acknowledgement or the one
+    // after (the master still shows it)
+    wire        w_req_ok = i_mem_sel && !r_mem_last_ack && !o_mem_ack && r_st != S_CLEAR;
+    wire        w_wr_req = w_req_ok && i_mem_we;
+    wire        w_rd_req = w_req_ok && i_mem_re && !i_mem_we;
+    wire [15:0] w_mline  = i_mem_adr[20:5];
+    wire        w_wb_busy = (r_st == S_AW || r_st == S_B) && r_kind == K_WB;
+    logic [1:0] w_hitv, w_lock;
+    for (genvar k = 0; k < 2; k++) begin : g_wb_hit
+        assign w_hitv[k] = r_wb_v[k] && r_wb_line[k] == w_mline && !i_mem_bios;
+        assign w_lock[k] = w_wb_busy && r_drn == 1'(k);
+    end
+
+    // A write is taken into the line that holds its address (unless that line is being
+    // sent), else into a free line
+    logic w_wr_take, w_wr_k;
+    always_comb begin
+        w_wr_take = 1'b0;
+        w_wr_k    = 1'b0;
+        if (w_wr_req) begin
+            if (|w_hitv) begin
+                w_wr_k    = w_hitv[1];
+                w_wr_take = !w_lock[w_wr_k];
+            end else if (!r_wb_v[0]) begin
+                w_wr_take = 1'b1;
+            end else if (!r_wb_v[1]) begin
+                w_wr_k    = 1'b1;
+                w_wr_take = 1'b1;
+            end
+        end
+    end
+
+    // Lines due to be sent: the one not last written, or the last one once full or idle
+    wire        w_drn_closed = r_wb_v[!r_wb_open];
+    wire        w_drn_open   = r_wb_v[r_wb_open] &&
+                               (r_wb_idle >= 8'(WB_IDLE) || &r_wb_be[r_wb_open]);
+
+    // A line's first and last beats with any strobe
+    function automatic logic [1:0] first_beat(input logic [31:0] be);
+        for (int b = 3; b >= 0; b--) if (|be[8*b +: 8]) first_beat = 2'(b);
+        if (be == 32'd0) first_beat = 2'd0;
+    endfunction
+    function automatic logic [1:0] last_beat(input logic [31:0] be);
+        last_beat = 2'd0;
+        for (int b = 0; b < 4; b++) if (|be[8*b +: 8]) last_beat = 2'(b);
+    endfunction
 
     //-----------------------------------------------------------------------------------
     // Sound RAM cache
@@ -140,8 +209,7 @@ module ps1_ddr
     wire  w_srd_hit = i_sram_re && w_hit && !(r_st == S_R && r_kind == K_FILL);
     wire  w_swr_go  = i_sram_we && r_st == S_IDLE;
     wire  w_fill_go = i_sram_re && !w_hit && r_st == S_IDLE;
-    wire  w_mem_go  = i_mem_sel && (i_mem_we || i_mem_re) && !r_mem_last_ack && !o_mem_ack
-                   && r_st == S_IDLE && !i_sram_we && !(i_sram_re && !w_hit);
+    wire  w_rd_go   = w_rd_req && r_st == S_IDLE && !i_sram_we && !(i_sram_re && !w_hit);
 
     assign o_sram_rdy = w_srd_hit || w_swr_go;
     assign o_busy     = (r_st == S_CLEAR);
@@ -173,13 +241,32 @@ module ps1_ddr
     assign o_arsize  = 2'b11;
     assign o_arburst = 2'b01;
     assign o_awid    = 6'd0;
-    assign o_awlen   = 4'd0;
     assign o_awsize  = 2'b11;
     assign o_awburst = 2'b01;
     assign o_wid     = 6'd0;
-    assign o_wlast   = 1'b1;
     assign o_rready  = (r_st == S_R);
     assign o_bready  = (r_st == S_B);
+
+    // Send line k: one INCR burst from its first written beat to its last
+    task automatic start_drain(input logic k);
+        logic [1:0] f, l;
+        f = first_beat(r_wb_be[k]);
+        l = last_beat(r_wb_be[k]);
+        r_kind       <= K_WB;
+        r_drn        <= k;
+        o_awaddr     <= RAM_BASE + {11'd0, r_wb_line[k], f, 3'b000};
+        o_awlen      <= 4'(l - f);
+        o_wdata      <= r_wb_dat[k][64 * f +: 64];
+        o_wstrb      <= r_wb_be[k][8 * f +: 8];
+        o_wlast      <= (f == l);
+        r_wbeat      <= f;
+        r_wbeat_last <= l;
+        o_awvalid    <= 1'b1;
+        o_wvalid     <= 1'b1;
+        r_aw_done    <= 1'b0;
+        r_w_done     <= 1'b0;
+        r_st         <= S_AW;
+    endtask
 
     function automatic logic [31:0] mem_addr(input logic bios, input logic [20:0] adr);
         return (bios ? BIOS_BASE + {13'd0, adr[18:3], 3'b000}
@@ -206,14 +293,41 @@ module ps1_ddr
             o_araddr       <= 32'd0;
             o_arlen        <= 4'd0;
             o_awaddr       <= 32'd0;
+            o_awlen        <= 4'd0;
             o_wdata        <= 64'd0;
             o_wstrb        <= 8'd0;
+            o_wlast        <= 1'b1;
+            r_wb_v         <= 2'b00;
+            r_wb_open      <= 1'b0;
+            r_wb_idle      <= 8'd0;
+            r_drn          <= 1'b0;
+            r_wbeat        <= 2'd0;
+            r_wbeat_last   <= 2'd0;
             r_saddr        <= 18'd0;
             r_swdat        <= 16'd0;
         end else begin
             o_mem_ack      <= 1'b0;
             r_mem_last_ack <= o_mem_ack;
             r_tmo          <= (r_st == S_IDLE || r_st == S_CLEAR) ? 32'd0 : r_tmo + 32'd1;
+
+            // A write into the buffer, acknowledged the next cycle
+            if (w_wr_take) begin
+                if (!(|w_hitv)) begin
+                    r_wb_v[w_wr_k]    <= 1'b1;
+                    r_wb_line[w_wr_k] <= w_mline;
+                    r_wb_be[w_wr_k]   <= 32'(i_mem_byte_en) << {i_mem_adr[4:2], 2'b00};
+                end else begin
+                    r_wb_be[w_wr_k]   <= r_wb_be[w_wr_k] | (32'(i_mem_byte_en) << {i_mem_adr[4:2], 2'b00});
+                end
+                for (int j = 0; j < 4; j++)
+                    if (i_mem_byte_en[j])
+                        r_wb_dat[w_wr_k][8 * {i_mem_adr[4:2], 2'(j)} +: 8] <= i_mem_wdat[8*j +: 8];
+                r_wb_open <= w_wr_k;
+                r_wb_idle <= 8'd0;
+                o_mem_ack <= 1'b1;
+            end else if (r_wb_idle != 8'hFF) begin
+                r_wb_idle <= r_wb_idle + 8'd1;
+            end
 
             case (r_st)
                 S_CLEAR: begin
@@ -228,6 +342,8 @@ module ps1_ddr
                         r_saddr   <= i_sram_addr;
                         r_swdat   <= i_sram_wdat;
                         o_awaddr  <= SRAM_BASE + {13'd0, i_sram_addr[17:2], 3'b000};
+                        o_awlen   <= 4'd0;
+                        o_wlast   <= 1'b1;
                         o_wdata   <= {4{i_sram_wdat}};
                         o_wstrb   <= 8'b11 << {i_sram_addr[1:0], 1'b0};
                         o_awvalid <= 1'b1;
@@ -244,25 +360,17 @@ module ps1_ddr
                         o_arvalid <= 1'b1;
                         r_tag[w_line] <= '0;            // invalid until the line is in
                         r_st      <= S_AR;
-                    end else if (w_mem_go) begin
+                    end else if (w_rd_go && |w_hitv) begin
+                        start_drain(w_hitv[1]);         // the read's line goes first
+                    end else if (w_rd_go) begin
                         r_kind    <= K_MEM;
                         r_mem_hi  <= i_mem_adr[2];
-                        if (i_mem_we) begin
-                            o_awaddr  <= mem_addr(1'b0, i_mem_adr);
-                            o_wdata   <= {2{i_mem_wdat}};
-                            o_wstrb   <= i_mem_adr[2] ? {i_mem_byte_en, 4'b0000}
-                                                      : {4'b0000, i_mem_byte_en};
-                            o_awvalid <= 1'b1;
-                            o_wvalid  <= 1'b1;
-                            r_aw_done <= 1'b0;
-                            r_w_done  <= 1'b0;
-                            r_st      <= S_AW;
-                        end else begin
-                            o_araddr  <= mem_addr(i_mem_bios, i_mem_adr);
-                            o_arlen   <= 4'd0;
-                            o_arvalid <= 1'b1;
-                            r_st      <= S_AR;
-                        end
+                        o_araddr  <= mem_addr(i_mem_bios, i_mem_adr);
+                        o_arlen   <= 4'd0;
+                        o_arvalid <= 1'b1;
+                        r_st      <= S_AR;
+                    end else if (!w_wr_take && (w_drn_closed || w_drn_open)) begin
+                        start_drain(w_drn_closed ? !r_wb_open : r_wb_open);
                     end
                 end
 
@@ -292,17 +400,29 @@ module ps1_ddr
                 end
 
                 S_AW: begin
-                    if (i_awready) o_awvalid <= 1'b0;
-                    if (i_wready)  o_wvalid  <= 1'b0;
-                    if ((r_aw_done || i_awready) && (r_w_done || i_wready)) r_st <= S_B;
-                    if (i_awready) r_aw_done <= 1'b1;
-                    if (i_wready)  r_w_done  <= 1'b1;
+                    if (o_awvalid && i_awready) begin
+                        o_awvalid <= 1'b0;
+                        r_aw_done <= 1'b1;
+                    end
+                    if (o_wvalid && i_wready) begin
+                        if (o_wlast) begin
+                            o_wvalid <= 1'b0;
+                            r_w_done <= 1'b1;
+                        end else begin                  // the buffer's next beat
+                            r_wbeat <= w_wbeat_nx;
+                            o_wdata <= r_wb_dat[r_drn][64 * w_wbeat_nx +: 64];
+                            o_wstrb <= r_wb_be[r_drn][8 * w_wbeat_nx +: 8];
+                            o_wlast <= w_wbeat_nx == r_wbeat_last;
+                        end
+                    end
+                    if ((r_aw_done || (o_awvalid && i_awready)) &&
+                        (r_w_done || (o_wvalid && i_wready && o_wlast))) r_st <= S_B;
                 end
 
                 S_B: begin
                     if (i_bvalid) begin
                         if (i_bresp != 2'b00) o_err <= 1'b1;
-                        if (r_kind == K_MEM) o_mem_ack <= 1'b1;
+                        if (r_kind == K_WB) r_wb_v[r_drn] <= 1'b0;
                         r_st <= S_IDLE;
                     end
                 end
@@ -320,6 +440,7 @@ module ps1_ddr
                     o_mem_rdat <= 32'd0;
                     o_mem_ack  <= 1'b1;
                 end
+                if (r_kind == K_WB) r_wb_v[r_drn] <= 1'b0;  // its writes are lost
                 r_st <= S_IDLE;
             end
         end

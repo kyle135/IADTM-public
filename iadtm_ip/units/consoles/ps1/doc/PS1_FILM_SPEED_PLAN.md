@@ -170,7 +170,7 @@ the GPU's DMA, the CPU's fetches) to step 3's cache. The sound RAM's 8.7% is a c
 for later (its transactions could be split, or the main port given a turn between
 them).
 
-### Step 2: posted, combined writes
+### Step 2: posted, combined writes (done 2026-12-16)
 
 - In `ps1_ddr`, a write buffer of two 32-byte lines with byte strobes. A main RAM write
   is acknowledged the cycle after it is taken, unless both lines are full.
@@ -184,6 +184,50 @@ them).
   latency and the board's numbers; plus the existing `ddr_trace`, `system_trace` and
   `mdec_system`.
 - Board: measure the film again.
+
+**What was built.** `ps1_ddr`'s write buffer as above, with two refinements:
+- a line is sent when it is not the line last written, when it is full, or after
+  `WB_IDLE` (32) cycles without a write; the burst covers only the beats it has written;
+- a write to the line being sent waits for its response, so an address is never in both
+  lines.
+
+Main RAM reads are unchanged, and the SPU still goes first.
+
+`ps1_axi_mem_model` now takes write bursts. It also had a bug: `$urandom(seed)` with a
+fixed seed reseeds Verilator's generator on every call, so every "random" delay was the
+same constant and every bench using the model ran with one fixed latency. It now keeps
+its own `$random(seed)` sequence. New `hvl/ps1_ddr_tb.sv` (`make ddr_smoke`, in `make
+sim`):
+- a CPU-like and a DMA-like master take turns on the main port (streams up and down;
+  sub-word accesses in a few hot lines; reads anywhere; BIOS reads), while an SPU agent
+  reads and writes sound RAM;
+- every read must match a reference memory, and at the end the whole of main RAM in the
+  model must equal it byte for byte;
+- three seeds with random delays and one with none. Mutations fail: a read that does not
+  send its line first, and a merge that drops the line's earlier strobes.
+
+`ddr_trace` (45/45, now with truly random delays), `system_trace` and the board bench
+pass. Rev 1.13 build: setup slack 0.227 ns (the GPU's triangle setup, as before), hold
+0.030 ns; 42,647 LUTs.
+
+**What the board showed.** `Silent Hill`'s film, windows 29-80 of the same recording as
+step 1:
+
+| Main RAM accesses | A second (step 1) | Clocks each (step 1) | Share (step 1) |
+|---|---|---|---|
+| CPU fetches | 441,000 (376,000) | 16.9 (16.2) | 22.0% (18.0%) |
+| CPU data reads | 373,000 (312,000) | 17.3 (16.5) | 19.1% (15.2%) |
+| CPU data writes | 206,000 (174,000) | **2.45** (13.0) | **1.5%** (6.7%) |
+| DMA reads | 463,000 (389,000) | 16.3 (16.3) | 22.2% (18.7%) |
+| DMA writes | 442,000 (373,000) | **2.02** (12.8) | **2.6%** (14.1%) |
+
+- Every kind of access goes 17-19% more often, so the film does about 18% more work a
+  second: from 4.3 frames a second, **about 5.1** (an estimate from the counters; the
+  webcam could not count the film's frames in the panning scenes).
+- Writes now take 4.1% of the clocks, against 20.8%. AXI write transactions fell from
+  899,000 to 539,000 a second (sound RAM's included).
+- Reads take 63% of the clocks, and a read costs slightly more than before (16.3-17.3
+  clocks), since a line may go out ahead of it. That is step 3's work.
 
 ### Step 3: the read cache
 
