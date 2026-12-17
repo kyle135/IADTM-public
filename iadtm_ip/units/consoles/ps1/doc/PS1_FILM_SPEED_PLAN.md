@@ -99,9 +99,10 @@ Each step ends with its own bench passing, everything in `make sim` still passin
 `ddr_trace` suite runs the trace programs through `ps1_ddr` and a modelled DDR, so it
 checks every change here), and, from step 2 on, a board measurement of the film.
 
-### Step 1: measure
+### Step 1: measure (done 2026-12-16)
 
-- Performance counters in `ps1_ddr`, read on the board through the PS's EMIO GPIO with
+- Performance counters (built as their own module, `ps1_perf`, on the board top; the
+  plan first put them in `ps1_ddr`), read on the board through the PS's EMIO GPIO with
   xsdb (`mrd`), as the Saturn's HP0 probe does; the PS1 top does not use the EMIO port
   yet. Over a window (one second, started and read by xsdb):
   - clocks;
@@ -117,6 +118,57 @@ checks every change here), and, from step 2 on, a board measurement of the film.
 Check: the counters add up (no clock counted twice), and the split shows how much of the
 film's frame time is DMA waiting, CPU waiting and the CPU running. If neither waiting
 share is large, the slow part is the CPU itself, and the plan stops here to be rethought.
+
+**What was built.** `hdl/ps1_perf.sv`: 28 counters of 32 bits, started (cleared) and
+stopped by EMIO GPIO 8 and picked by EMIO 7-0, each answer carrying the pick it is for.
+The PS1 hands it its view of the bus (`ps1.o_perf`: the CPU's access is a fetch, the DMA
+owns the bus and on which channel, the CPU has an access, the MDEC is busy), and
+`ps1_ddr` says when a sound RAM transaction is in flight. `sw/ps1_perf.tcl` (board directory)
+and `make perf_read SECS=<s> WINDOWS=<n>` in the board directory read them. `make
+perf_smoke` checks every counter against a tally the bench keeps from random traffic;
+the board bench (`make sim` in the board directory) runs a frame's window of the cube
+demo through the GPIO model and checks the clocks, the AXI transactions and the
+acknowledgements against its own count, and that the classes and channels add up.
+Rev 1.12 build: setup slack 1.647 ns, hold 0.035 ns; 41,405 LUTs.
+
+**What the board showed.** The user's BIOS and `Silent Hill`, 80 windows of 2 s from
+programming; the webcam showed the film from about 56 s to 165 s (windows 29-80, 104 s,
+the MDEC busy in every one). Averages over the film:
+
+| Main RAM accesses | A second | Clocks each | Share of all clocks |
+|---|---|---|---|
+| CPU fetches | 376,000 | 16.2 | 18.0% |
+| CPU data reads | 312,000 | 16.5 | 15.2% |
+| CPU data writes | 174,000 | 13.0 | 6.7% |
+| DMA reads | 389,000 | 16.3 | 18.7% |
+| DMA writes | 373,000 | 12.8 | 14.1% |
+| All | | | **72.7%** |
+
+- The DMA owns the bus 39.8% of the time: DMA1 (MDEC out) 15.9%, DMA2 (GPU) 19.5%,
+  DMA0 (MDEC in) 2.9%, DMA3 (CD) 1.6%. The CPU wants the bus for 39.6% of that 39.8%.
+- With the DMA off the bus, the CPU is on it 40.1% of the time, and its main RAM
+  accesses alone are 39.9%. So the CPU spends about 80% of the film waiting for main
+  RAM, its own accesses or the DMA's; it runs from its caches and the scratchpad for
+  only about a fifth.
+- A sound RAM transaction is in flight 11.2% of the time, and a main RAM access waits
+  behind one for 8.7%.
+- The MDEC is busy 53% of the time; its busy flag includes the time it waits for DMA1
+  to take its output, so this does not show how fast it could go.
+- The BIOS's shell and the game's loading screens spend 35-40% of their clocks on CPU
+  data reads of main RAM: the CPU polling a variable while it waits. Those shares are
+  not work; the film's are.
+- The cube demo (BIOS code, uncached): 73% of the clocks are fetches of 17.2 clocks
+  each, 17.6% sound RAM in flight.
+
+**What it means.** Memory, not the CPU, is what makes the film slow (V1). An access
+costs more than the plan estimated (V2): 16.3 clocks a read, not 12, and 12.8-13.0 a
+write, not 8. A DMA word costs 13-16 clocks against about 1 on a PS1, and the DMA
+moves about 760,000 words a second, about 177,000 a film frame at 4.3 frames a second
+(about 1.5 times the table's estimate). Every class is worth speeding up: writes (20.8%)
+go to step 2's posted, combined writes, and the reads (51.9%, most of them streams:
+the GPU's DMA, the CPU's fetches) to step 3's cache. The sound RAM's 8.7% is a candidate
+for later (its transactions could be split, or the main port given a turn between
+them).
 
 ### Step 2: posted, combined writes
 
@@ -163,8 +215,8 @@ share is large, the slow part is the CPU itself, and the plan stops here to be r
 
 | ID | Decision | How to settle it |
 |---|---|---|
-| V1 | That memory, not the CPU itself, is what makes films slow | Step 1's counters |
-| V2 | The per-access costs in the tables above (estimates from the Saturn's HP0 numbers and `ps1_ddr`'s states) | Step 1 measures them on the board |
+| V1 | That memory, not the CPU itself, is what makes films slow | **Settled by step 1 (2026-12-16):** main RAM accesses take 72.7% of the film's clocks, and the CPU waits for main RAM about 80% of the time |
+| V2 | The per-access costs in the tables above (estimates from the Saturn's HP0 numbers and `ps1_ddr`'s states) | **Settled by step 1 (2026-12-16):** worse than estimated, 16.2-16.5 clocks a read and 12.8-13.0 a write, for the CPU and the DMA alike |
 | V3 | That main RAM faster than a PS1's (a cache hit in 2-3 clocks, against about 5) breaks no game. Games time themselves by vertical blank and the root counters, but busy-wait loops would run faster | Watch the BIOS, the demos and `Silent Hill` after step 3; if something depends on it, add a minimum read time (a parameter) |
 | V4 | The game's real frame rate (15 is the common rate; some films run at 30) | Count frames in the film's sectors, or compare its length with the number of frames |
 | V5 | 8 KB is enough cache | Step 3's hit rate from the counters |

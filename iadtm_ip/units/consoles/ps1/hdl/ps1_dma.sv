@@ -126,7 +126,8 @@ module ps1_dma
     //----------------------------------//-----------------------------------------------
     // Interrupt                        // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire         o_irq           // DICR bit 31 (IRQ3)
+    output wire         o_irq,          // DICR bit 31 (IRQ3)
+    output wire  [ 2:0] o_ch            // The channel running (with o_own; for counters)
 );
 
     //-----------------------------------------------------------------------------------
@@ -258,6 +259,8 @@ module ps1_dma
                              (r_st == S_DRD) ? {16'd0, i_spu_rdat} : {16'd0, o_spu_wdat};
     wire         w_done  = (r_st == S_DONE);
     wire         w_cpu_write_chcr = w_write && (w_rch != 3'd7) && (i_adr[1:0] == 2'd2);
+
+    assign o_ch = r_ch;
 
     // Bus master
     assign o_mst_adr  = {11'd0, r_addr[20:2], 2'b00};

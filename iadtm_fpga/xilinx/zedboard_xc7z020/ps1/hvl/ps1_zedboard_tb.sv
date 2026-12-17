@@ -28,6 +28,12 @@
 //        * fails on an AXI error or timeout (LD4), an SPU frame overrun (LD5), a VGA
 //          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
 //          PS1 clocks).
+//        * the performance counters (FEAT-087) run for a window of 600,000 PS1 clocks
+//          (about a frame) from the demo's first DMA (its frame loop), started, stopped and read through the PS's
+//          EMIO GPIO as sw/ps1_perf.tcl does. The clocks, the AXI address handshakes
+//          and the main port's acknowledgements must equal the bench's own tally of
+//          that window; the access classes must add up to those acknowledgements, the
+//          DMA channels to the DMA's clocks, and no access may take under 2 clocks.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -160,6 +166,60 @@ module ps1_zedboard_tb;
         vs_q = vga_vs;
     end
 
+    //-----------------------------------------------------------------------------------
+    // Performance counters, through the GPIO model as xsdb reaches them on the board
+    //-----------------------------------------------------------------------------------
+    longint      pf_clk = 0, pf_ar = 0, pf_aw = 0, pf_ack = 0;
+    logic [31:0] pf [0:27];
+    logic        pf_done = 1'b0;
+    always @(posedge clk) begin                 // the bench's tally of the window
+        if (u_top.u_perf.r_run && !u_top.u_perf.r_run_q) begin
+            pf_clk = 0; pf_ar = 0; pf_aw = 0; pf_ack = 0;
+        end else if (u_top.u_perf.r_run) begin
+            pf_clk++;
+            if (u_top.w_arvalid && u_top.w_arready) pf_ar++;
+            if (u_top.w_awvalid && u_top.w_awready) pf_aw++;
+            if (u_top.w_mem_ack) pf_ack++;
+        end
+    end
+    initial begin
+        wait (u_top.w_perf[1] === 1'b1);        // the DMA owns the bus: the frame loop
+        @(posedge clk);
+        #3 u_top.u_ps7.r_gpio[8] = 1'b1;        // run
+        repeat (600000) @(posedge clk);
+        #3 u_top.u_ps7.r_gpio[8] = 1'b0;        // freeze
+        repeat (6) @(posedge clk);              // through the synchroniser
+        for (int c = 0; c < 28; c++) begin
+            #3 u_top.u_ps7.r_gpio[7:0] = 8'(c);
+            do @(posedge clk); while (u_top.w_gpio_pl[63:56] != 8'(c));
+            @(posedge clk);
+            pf[c] = u_top.w_gpio_pl[31:0];
+            if (u_top.w_gpio_pl[47:40] != 8'd28 || u_top.w_gpio_pl[32]) begin
+                errors++; $display("ERROR: counters: pick %0d status %h", c, u_top.w_gpio_pl[63:32]);
+            end
+        end
+        $display("counters: %0d clocks; fetch %0d/%0d, CPU read %0d/%0d, CPU write %0d/%0d, DMA read %0d/%0d, DMA write %0d/%0d, BIOS %0d/%0d, AR %0d, AW %0d",
+                 pf[0], pf[1], pf[2], pf[3], pf[4], pf[5], pf[6], pf[7], pf[8], pf[9], pf[10],
+                 pf[11], pf[12], pf[26], pf[27]);
+        if (pf[0] != 32'(pf_clk) || pf[26] != 32'(pf_ar) || pf[27] != 32'(pf_aw)) begin
+            errors++; $display("ERROR: counters: clocks %0d AR %0d AW %0d, the bench counted %0d %0d %0d",
+                               pf[0], pf[26], pf[27], pf_clk, pf_ar, pf_aw);
+        end
+        if (pf[1] + pf[3] + pf[5] + pf[7] + pf[9] != 32'(pf_ack) || pf[3] == 0 || pf[5] == 0 || pf[9] == 0) begin
+            errors++; $display("ERROR: counters: the classes add up to %0d accesses, the bench saw %0d",
+                               pf[1] + pf[3] + pf[5] + pf[7] + pf[9], pf_ack);
+        end
+        if (pf[16] + pf[17] + pf[18] + pf[19] + pf[20] + pf[21] + pf[22] != pf[15]) begin
+            errors++; $display("ERROR: counters: the DMA channels add up to %0d clocks, not %0d",
+                               pf[16] + pf[17] + pf[18] + pf[19] + pf[20] + pf[21] + pf[22], pf[15]);
+        end
+        for (int k = 1; k <= 11; k += 2)
+            if (pf[k + 1] < 2 * pf[k]) begin
+                errors++; $display("ERROR: counters: class %0d, %0d accesses in %0d clocks", k, pf[k], pf[k + 1]);
+            end
+        pf_done = 1'b1;
+    end
+
     // Errors the LEDs show, and the cycle limit (PS1 clocks)
     always @(posedge clk) begin
         cycles++;
@@ -195,6 +255,9 @@ module ps1_zedboard_tb;
             if (!$test$plusargs("NOPADS") && u_top.u_ps7.u_mem.mem[PADS_WORD] != {want_pad(has2, pad2), want_pad(has1, pad1)}) begin
                 errors++; $display("ERROR: the demo read pads %h, expected %h %h",
                                    u_top.u_ps7.u_mem.mem[PADS_WORD], want_pad(has2, pad2), want_pad(has1, pad1));
+            end
+            if (!pf_done) begin
+                errors++; $display("ERROR: the counters' window had not been read");
             end
             if (errors == 0)
                 $display("PASS: ps1_zedboard_tb: %0d samples (%0d not silent) in %s, %0d cycles",

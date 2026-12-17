@@ -45,6 +45,7 @@ module ps1_ddr
     input  wire         i_rst_n,        // Active-low synchronous reset
     output logic        o_busy,         // Clearing the cache tags after reset
     output logic        o_err,          // AXI error or timeout (sticky)
+    output wire         o_spu_axi,      // A sound RAM AXI transaction is in flight (counters)
     output logic [ 7:0] o_dbg,          // For a board's LEDs: {first error's cause (1 timeout,
                                         // 2 RRESP, 3 BRESP), its state, its access kind
                                         // (0 CPU, 1 fill, 2 SPU write)}, bit 0 a
@@ -117,6 +118,9 @@ module ps1_ddr
     logic        r_aw_done, r_w_done;       // write: address and data handshakes
     logic        r_mem_hi;                  // the CPU word is the beat's upper half
     logic        r_mem_last_ack;            // o_mem_ack was high last cycle
+
+    assign o_spu_axi = (r_st == S_AR || r_st == S_R || r_st == S_AW || r_st == S_B)
+                    && (r_kind != K_MEM);
 
     //-----------------------------------------------------------------------------------
     // Sound RAM cache

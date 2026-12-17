@@ -188,6 +188,8 @@ module ps1_zedboard_top
     wire                  w_sd_busy, w_sd_err, w_sd_v2, w_sd_hc;
     wire  [2:0]           w_sd_err_code;
 
+    wire  [7:0]           w_perf;               // the counters' view of the PS1 (FEAT-087)
+
     ps1 #(
         .EXT_MEM        ( 1'b1              ),
         .VRAM_ROWS      ( 256               )
@@ -216,7 +218,8 @@ module ps1_zedboard_top
         .o_sio1_tx      (                   ), .i_sio1_rx      ( 1'b1              ),
         .i_img_present  ( w_img_present     ), .o_img_req      ( w_img_req         ),
         .o_img_hdr      ( w_img_hdr         ), .o_img_lba      ( w_img_lba         ),
-        .i_img_valid    ( w_img_valid       ), .i_img_data     ( w_img_data        ));
+        .i_img_valid    ( w_img_valid       ), .i_img_data     ( w_img_data        ),
+        .o_perf         ( w_perf            ));
 
     //-----------------------------------------------------------------------------------
     // The disc: an SD card (tg16_sd_disc serves the drive's image port)
@@ -253,11 +256,13 @@ module ps1_zedboard_top
     wire                  w_awvalid, w_awready, w_wlast, w_wvalid, w_wready, w_bvalid, w_bready;
     wire  [63:0]          w_rdata, w_wdata;
     wire  [7:0]           w_wstrb;
+    wire                  w_spu_axi;            // ps1_ddr is moving sound RAM
+    wire  [63:0]          w_gpio_ps, w_gpio_pl; // EMIO GPIO: the PS's outputs, the counters'
 
     ps1_ddr u_ddr (
         .i_clk         ( w_clk         ), .i_rst_n       ( w_sys_rst_n   ),
         .o_busy        ( w_ddr_busy    ), .o_err         ( w_ddr_err     ),
-        .o_dbg         ( w_ddr_dbg     ),
+        .o_dbg         ( w_ddr_dbg     ), .o_spu_axi     ( w_spu_axi     ),
         .i_mem_sel     ( w_mem_sel     ), .i_mem_bios    ( w_mem_bios    ),
         .i_mem_adr     ( w_mem_adr     ), .i_mem_wdat    ( w_mem_wdat    ),
         .i_mem_byte_en ( w_mem_byte_en ), .i_mem_we      ( w_mem_we      ),
@@ -289,7 +294,23 @@ module ps1_zedboard_top
         .i_wstrb   ( w_wstrb   ), .i_wlast   ( w_wlast   ), .i_wvalid  ( w_wvalid  ),
         .o_wready  ( w_wready  ), .o_bid     ( w_bid     ), .o_bresp   ( w_bresp   ),
         .o_bvalid  ( w_bvalid  ), .i_bready  ( w_bready  ),
-        .o_fclk_resetn ( w_fclk_resetn ));
+        .o_fclk_resetn ( w_fclk_resetn ),
+        .i_gpio    ( w_gpio_pl ), .o_gpio    ( w_gpio_ps ));
+
+    //-----------------------------------------------------------------------------------
+    // Performance counters (FEAT-087), read by xsdb over EMIO GPIO: sw/ps1_perf.tcl
+    //-----------------------------------------------------------------------------------
+    ps1_perf u_perf (
+        .i_clk        ( w_clk                           ), .i_rst_n      ( w_sys_rst_n ),
+        .i_ctl        ( w_gpio_ps                       ), .o_dat        ( w_gpio_pl   ),
+        .i_mem_req    ( w_mem_sel && (w_mem_re || w_mem_we) ),
+        .i_mem_we     ( w_mem_we                        ), .i_mem_bios   ( w_mem_bios  ),
+        .i_mem_ack    ( w_mem_ack                       ),
+        .i_dma_own    ( w_perf[1]                       ), .i_dma_ch     ( w_perf[4:2] ),
+        .i_cpu_fetch  ( w_perf[0]                       ), .i_cpu_access ( w_perf[5]   ),
+        .i_mdec_busy  ( w_perf[6]                       ), .i_spu_axi    ( w_spu_axi   ),
+        .i_axi_ar     ( w_arvalid && w_arready          ),
+        .i_axi_aw     ( w_awvalid && w_awready          ));
 
     //-----------------------------------------------------------------------------------
     // Audio: SPU samples to the codec clock

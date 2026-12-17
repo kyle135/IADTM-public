@@ -70,7 +70,11 @@ module ps1_cpu
     input  wire  [31:0] i_cop2_rdat,    // Read data
     output logic [24:0] o_cop2_cmd,     // GTE command opcode field
     output logic        o_cop2_cmd_valid, // Command issue strobe
-    input  wire         i_cop2_busy     // GTE executing a command
+    input  wire         i_cop2_busy,    // GTE executing a command
+    //----------------------------------//-----------------------------------------------
+    // Performance counters (FEAT-087)  // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire         o_bus_fetch     // The bus access is an instruction fetch
 );
 
     localparam logic [31:0] SCRATCHPAD_BASE = 32'h1F80_0000;   // 1 KB data scratchpad
@@ -247,6 +251,7 @@ module ps1_cpu
     assign o_bus_byte_en = r_bus_byte_en;
     assign o_bus_we      = r_bus_we && !r_internal && w_bus_active;
     assign o_bus_re      = r_bus_re && !r_internal && w_bus_active;
+    assign o_bus_fetch   = !r_bus_is_d;
 
     always_ff @(posedge i_clk, negedge i_rst_n) begin
         if (!i_rst_n) begin

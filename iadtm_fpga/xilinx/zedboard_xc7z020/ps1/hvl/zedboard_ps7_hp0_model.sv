@@ -46,8 +46,13 @@ module zedboard_ps7_hp0
     output wire  [1:0]    o_bresp,
     output wire           o_bvalid,
     input  wire           i_bready,
-    output wire           o_fclk_resetn         // the model has no PS reset: always released
+    output wire           o_fclk_resetn,        // the model has no PS reset: always released
+    input  wire  [63:0]   i_gpio,               // EMIO GPIO in: the bench reads it
+    output wire  [63:0]   o_gpio                // EMIO GPIO out: the bench sets r_gpio
 );
+    logic [63:0] r_gpio = '0;                   // the bench writes it, as xsdb writes DATA_2
+    assign o_gpio = r_gpio;
+    wire  _unused_gpio = &{1'b0, i_gpio};
     logic [3:0] r_por = 4'd0;                   // the PS is up before the PL
     always_ff @(posedge i_aclk) if (!(&r_por)) r_por <= r_por + 4'd1;
 

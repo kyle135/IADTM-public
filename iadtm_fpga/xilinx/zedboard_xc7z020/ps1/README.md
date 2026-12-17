@@ -12,14 +12,14 @@ disc image on an SD card, through the PS1's CD-ROM drive.
 
 | Field | Value |
 | --- | --- |
-| Status | **Films (rev 1.11, 2026-12-16): with the MDEC and 24-bit display, `Silent Hill`'s opening film plays in full colour, silent (no XA-ADPCM yet) and at about 4 frames a second (`FEAT-087`), and the game goes on to its 3D scenes. The user's SCPH-5501 BIOS boots (its logos, chime, shell and disc check). The 256 VRAM rows wrap the BIOS's 480-line screens and damage the game's 3D scenes.** Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
+| Status | **Rev 1.12 (2026-12-16): performance counters (`make perf_read`, `FEAT-087` step 1); during the film main RAM accesses take 73% of the PS1's clocks.** Films (rev 1.11, 2026-12-16): with the MDEC and 24-bit display, `Silent Hill`'s opening film plays in full colour, silent (no XA-ADPCM yet) and at about 4 frames a second (`FEAT-087`), and the game goes on to its 3D scenes. The user's SCPH-5501 BIOS boots (its logos, chime, shell and disc check). The 256 VRAM rows wrap the BIOS's 480-line screens and damage the game's 3D scenes.** Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 40,971 LUTs (77%), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.11, with the MDEC; 33,900 LUTs and 141 DSPs before) |
-| Timing | Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
+| Resources | 41,405 LUTs (78%), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.12; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
+| Timing | Rev 1.12 build (2026-12-16, with the counters): setup slack 1.647 ns, hold 0.035 ns. Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
 
 ## Build and run
 
@@ -35,6 +35,8 @@ make cd_program # As make program, with the CD demo
 
 make bios_program BIOS=<scph5501.bin>   # As make program, with a real BIOS (never committed)
 make game_disc CHD=<game.chd>           # A game's disc for the SD card: build/game.img (or CUE=<game.cue>)
+
+make perf_read SECS=2 WINDOWS=80        # The performance counters while the PS1 runs (after a program target)
 ```
 
 `build/` is not committed.
@@ -51,6 +53,15 @@ the display comes on (`+FRAMES=n` on the simulator's command line saves n frames
 modelled codec acknowledges every I2C byte, and the codec setup must have finished by the end. It fails on an AXI
 error, an SPU frame overrun or a VGA line of the wrong length. `make sim SIM_ARGS="+PAD1=818 +PAD2=0A0"` plugs in two
 controllers with those buttons held; in every run the demo must have read exactly the buttons given, or empty ports.
+It also runs the performance counters for 600,000 clocks from the demo's first DMA, through the GPIO model as xsdb
+would, and checks them against its own count.
+
+`make perf_read` runs [`sw/ps1_perf.tcl`](sw/ps1_perf.tcl) over J17, with the PS1 running. It starts and stops
+`ps1_perf`'s counters through the PS's EMIO GPIO (no PS software) and prints, for each window, where the PS1's
+clocks went: main RAM accesses by class (CPU fetches, data reads and writes, DMA reads and writes) with their
+count and mean clocks, the DMA's time by channel, the CPU's waits for the DMA, sound RAM transactions and the MDEC's
+busy time. Each line has its start time, to match the windows to the screen. The results for `Silent Hill`'s film
+are in [`PS1_FILM_SPEED_PLAN.md`](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_FILM_SPEED_PLAN.md#step-1-measure-done-2026-12-16).
 
 ## How it works
 
@@ -215,6 +226,9 @@ not committed.
 
    The film runs at about 4 frames a second (a webcam counted 4.3 picture changes a
    second; a PS1 shows 15), dropping frames to keep up with the disc (`FEAT-087`).
+   `make perf_read SECS=2 WINDOWS=80` right after `make bios_program` covers the boot and
+   the film: from about 56 s the MDEC is busy in every window, and main RAM accesses take
+   about 73% of the clocks (rev 1.12).
    Before rev 1.11 the picture stopped at 44 s, grey, waiting for the MDEC; with the MDEC
    but without 24-bit display, the film showed its shapes covered in coloured speckle.
 
@@ -239,3 +253,4 @@ not committed.
 | 1.9 | 2026-12-16 | The 1.8 build's sources (main at CHANGELOG 4.58) run on the board: the CD demo from a real SD card (Gate 8) and the cube demo with a USB controller. Timing as built that day: setup 1.071 ns, hold 0.012 ns. The CD demo's board test corrected: LD6 looks steadily on while the tune plays |
 | 1.10 | 2026-12-16 | No change to the hardware. A real BIOS and game: `make bios_program` and `make game_disc`; the SCPH-5501 BIOS boots, and `Silent Hill` runs to its warning screen (board test above). Next: the MDEC (`FEAT-085`) |
 | 1.11 | 2026-12-16 | The MDEC (`ps1_mdec`, on DMA channels 0 and 1) and the GPU scan-out's 24-bit colour mode. `ps1_vram` no longer lets Vivado cascade its block RAMs: the first build with the new scan-out failed DRC REQP-1962 on three cascaded pairs. Setup slack 1.733 ns, hold 0.019 ns; 40,971 LUTs, 156 DSPs. On the board `Silent Hill`'s opening film plays in colour at about 4 frames a second, then the game's 3D scenes (board test above) |
+| 1.12 | 2026-12-16 | Performance counters (`ps1_perf`, `FEAT-087` step 1) on the PS's EMIO GPIO, read by `make perf_read`. Setup slack 1.647 ns, hold 0.035 ns; 41,405 LUTs. On the board, during `Silent Hill`'s film: main RAM accesses 72.7% of the clocks, at 16.2-16.5 clocks a read and 12.8-13.0 a write; the DMA owns the bus 39.8% of the time |

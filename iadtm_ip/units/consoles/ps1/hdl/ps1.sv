@@ -147,7 +147,10 @@ module ps1
     output wire        o_img_hdr,       // With o_img_req: the header (512 bytes)
     output wire [19:0] o_img_lba,       // With o_img_req: the sector (2352 bytes)
     input  wire        i_img_valid,     // One byte of it, in order
-    input  wire [ 7:0] i_img_data       // The byte
+    input  wire [ 7:0] i_img_data,      // The byte
+    // Performance counters (FEAT-087): for a board's ps1_perf. {0, MDEC busy, the CPU has
+    // a bus access, the DMA channel, the DMA owns the bus, the CPU's access is a fetch}
+    output wire [ 7:0] o_perf
 );
 
     //-----------------------------------------------------------------------------------
@@ -193,6 +196,9 @@ module ps1
     wire        w_spu_wreq, w_spu_rreq, w_spu_dma_wr, w_spu_dma_rd, w_spu_dma_ack;
     wire [15:0] w_spu_dma_wdat, w_spu_dma_rdat;
     wire        w_cpu_irq;               // CPU aggregate interrupt request
+    wire        w_cpu_fetch;             // the CPU's bus access is a fetch (counters)
+    wire [ 2:0] w_dma_ch;                // the DMA's channel (counters)
+    wire        w_mdec_busy;             // MDEC status bit 29 (counters)
     // COP2 (GTE) interface              //-----------------------------------------------
     wire [ 4:0] w_cop2_reg_adr;          // GTE register index
     wire        w_cop2_cn;               // GTE data/control register file select
@@ -397,7 +403,8 @@ module ps1
         .i_cop2_rdat        ( w_cop2_rdat       ), // [32] GTE register read data
         .o_cop2_cmd         ( w_cop2_cmd        ), // [25] GTE command opcode field
         .o_cop2_cmd_valid   ( w_cop2_cmd_valid  ), // [ 1] GTE command issue strobe
-        .i_cop2_busy        ( w_cop2_busy       ));// [ 1] GTE busy flag
+        .i_cop2_busy        ( w_cop2_busy       ), // [ 1] GTE busy flag
+        .o_bus_fetch        ( w_cpu_fetch       ));// [ 1] The access is a fetch
 
     // COP2: Geometry Transformation Engine (GTE), accelerates the 3D pipeline's
     // matrix/vector math (rotation, projection, lighting, clipping).
@@ -594,7 +601,8 @@ module ps1
         //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_irq              ( w_dma_irq         ));// [ 1] IRQ3 (DICR bit 31)
+        .o_irq              ( w_dma_irq         ), // [ 1] IRQ3 (DICR bit 31)
+        .o_ch               ( w_dma_ch          ));// [ 3] The channel running
 
     // MDEC: the motion decoder (FEAT-085), fed by DMA0 and emptied by DMA1.
     ps1_mdec u_ps1_mdec
@@ -624,7 +632,10 @@ module ps1
         .o_out_dreq         ( w_mdec_out_dreq   ), // [ 1] A block is ready
         .o_out_rrdy         ( w_mdec_out_rrdy   ), // [ 1] A word is ready
         .i_out_rd           ( w_mdec_out_rd     ), // [ 1] Take a word
-        .o_out_rdat         ( w_mdec_out_rdat   ));// [32] The word
+        .o_out_rdat         ( w_mdec_out_rdat   ), // [32] The word
+        .o_busy             ( w_mdec_busy       ));// [ 1] Status bit 29
+
+    assign o_perf = {1'b0, w_mdec_busy, w_cpu_we || w_cpu_re, w_dma_ch, w_dma_own, w_cpu_fetch};
 
     // GPU: 2D/3D rasterizer, 1 MB VRAM, GP0/GP1 register interface.
     ps1_gpu #(

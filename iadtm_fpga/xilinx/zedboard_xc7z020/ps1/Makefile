@@ -67,7 +67,7 @@ CD_DEMO := $(BUILD_DIR)/ps1_zed_cd.bios
 DISC    := $(BUILD_DIR)/ps1_zed_cd
 SIM_DIR := $(BUILD_DIR)/sim
 
-.PHONY: demo cd disc sim sim_build cd_sim bit program cd_program bios_program game_disc clean
+.PHONY: demo cd disc sim sim_build cd_sim bit program cd_program bios_program perf_read game_disc clean
 
 # The host's C preprocessor, then the cross assembler and linker (no MIPS gcc needed)
 # $(1): the program's path without its ending, $(2): its source
@@ -140,6 +140,12 @@ cd_program: cd
 bios_program:
 	@test -n "$(BIOS)" && test -f "$(BIOS)" || { echo "BIOS=<a 512 KB BIOS image> needed"; exit 1; }
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) "$(BIOS)"@$(BIOS_ADDR)
+
+# The performance counters (FEAT-087) while the PS1 runs: WINDOWS windows of SECS seconds
+SECS    ?= 1
+WINDOWS ?= 1
+perf_read:
+	$(XSDB) $(DEMO_ROOT)/sw/ps1_perf.tcl $(HW_SERVER) $(SECS) $(WINDOWS)
 
 # A game's disc image for the SD card: CHD=<game.chd> (or CUE=<game.cue>) to build/game.img
 game_disc:

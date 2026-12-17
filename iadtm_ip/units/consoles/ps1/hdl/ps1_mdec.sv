@@ -77,7 +77,8 @@ module ps1_mdec
     output wire         o_out_dreq,     // Status bit 27
     output wire         o_out_rrdy,     // The output FIFO holds a word
     input  wire         i_out_rd,       // Take a word
-    output wire  [31:0] o_out_rdat      // The word
+    output wire  [31:0] o_out_rdat,     // The word
+    output wire         o_busy          // Status bit 29 (for counters)
 );
 
     //-----------------------------------------------------------------------------------
@@ -557,6 +558,8 @@ module ps1_mdec
             else if (w_rd0) o_rdat <= o_out_rdat;
         end
     end
+
+    assign o_busy = w_busy;
 
     wire _unused = &{1'b0, i_byte_en};
 
