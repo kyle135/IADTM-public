@@ -1,0 +1,170 @@
+# PS1 on the ZedBoard: films at full speed
+
+`FEAT-087` ([GitHub #256](https://github.com/kyle135/IADTM-public/issues/256)), part of Gate 10 of
+[`PS1_GATES.md`](PS1_GATES.md#gate-10). This plan makes the ZedBoard's main RAM fast
+enough for films to play at the PS1's frame rate.
+
+## Why now
+
+With the MDEC done ([PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md)), `Silent Hill`'s opening film
+plays on the ZedBoard, in colour, but slowly. On 2026-12-16 a webcam recording at 21.1
+frames a second saw the picture change every 4.9 frames: **about 4.3 frames a second**.
+Most PS1 films run at 15. The film keeps its length, so the game is dropping frames to
+keep up with the disc, which goes on at its own speed.
+
+The MDEC is not the limit. In simulation it decodes a colour macroblock in about 1,350
+clocks, or about 2,200 with its DMA, so a 320 x 240 frame (300 macroblocks) takes about
+20 ms of a frame's 67 ms.
+
+## Where the time goes
+
+At 15 frames a second a frame has **2.26 million clocks** (33.854 MHz / 15). At 4.3 frames
+a second the board spends about 7.9 million. The frame's work:
+
+| Work | By | Main RAM traffic per 320 x 240 frame (24-bit) |
+|---|---|---|
+| Sectors from the disc into RAM | DMA3 | About 10 sectors, about 5,000 words written |
+| Huffman decode into run-length codes | The CPU (the game's library) | Reads the bitstream and look-up tables; writes the codes (tens of thousands of halfwords) |
+| Codes into the MDEC | DMA0 | Reads them back, about 10,000-20,000 words |
+| Pixels out of the MDEC | DMA1 | **57,600 words written** (300 x 192) |
+| Pixels up to VRAM | DMA2 | **57,600 words read** |
+
+Every one of those words is a separate DDR transaction. `ps1_ddr` has one AXI
+transaction in flight at a time, and each main RAM access is one 8-byte beat. The HP0
+port's latency, measured on this board by the Saturn's probe
+([ss/README.md](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md#the-hp0-latency-probe)),
+is about 247 ns for a read and 140 ns for a write. At the PS1's clock, with the handshakes
+on either side, that is roughly:
+
+| Access | Clocks now (estimate) | A real PS1 |
+|---|---|---|
+| CPU read of main RAM | About 12 | About 5 |
+| CPU write of main RAM | About 8 (it waits for the write's response) | About 1 (a four-entry write buffer) |
+| DMA word, device to RAM (DMA1) | About 11 | About 1 |
+| DMA word, RAM to device (DMA2) | About 14 | About 1 |
+| Instruction cache line fill (4 words) | About 48 (four single reads) | About 8 |
+
+So DMA1 and DMA2 alone would take about 57,600 x (11 + 14) = **1.44 million clocks a
+frame**: 64% of the 15-frames-a-second budget before the CPU has done any Huffman
+decoding. The CPU's part is unknown: it depends on how many of its loads and stores go to
+main RAM rather than the scratchpad, and how often its instruction cache misses. Both
+halves have to get faster; step 1 measures how much each needs.
+
+## How to make it faster
+
+The fix belongs in `ps1_ddr`, between the PS1 and the DDR. Everything that touches main
+RAM (CPU loads, stores and fetches, every DMA channel) goes through its main RAM port,
+and nothing else in the fabric writes that part of the DDR (the SD card feeds the CD-ROM
+drive directly; xsdb writes the BIOS before reset). A cache there is coherent with no
+snooping: it sees every write.
+
+1. **Posted, combined writes.** Acknowledge a write at once and keep it in a write
+   buffer; send it to the DDR in the background. Writes to the same 32-byte line merge
+   into one four-beat burst with byte strobes. DMA1's 57,600 words become 7,200 bursts,
+   and CPU stores stop waiting for the DDR, as they don't on a PS1 (whose write buffer
+   this resembles).
+2. **A read cache with line fills.** A direct-mapped cache of 32-byte lines, filled by
+   one four-beat burst. Sequential readers (DMA2, DMA0, the Huffman bitstream, the
+   instruction cache's fills) then pay for one DDR transaction every eight words, and
+   repeated reads (look-up tables, code in uncached BIOS calls) hit.
+3. **Then the DMA's own overhead,** if it is still large: `ps1_dma` spends about three
+   states per word besides the RAM access. With RAM answering in a clock or two, that
+   becomes the limit for DMA1 and DMA2.
+
+What it would gain, if the estimates hold:
+
+| Access | Now | With 1 and 2 (estimate) |
+|---|---|---|
+| CPU read, hit | About 12 | 2-3 |
+| CPU read, miss (line fill) | About 12 | About 14, then the rest of the line hits |
+| CPU write | About 8 | 2 (until the buffer is full) |
+| DMA2 word | About 14 | About 5 (one burst per 8 words) |
+| DMA1 word | About 11 | About 4 |
+| DMA1 + DMA2 per frame | 1.44 million | About 0.52 million (23% of the budget) |
+
+### Fit
+
+The block RAM is full (137.5 of 140 tiles; VRAM takes 128). The cache must live in
+distributed RAM (LUTs), which has room: 40,971 of 53,200 LUTs (77%) are used. An 8 KB
+cache is about 1,000 LUTs as RAM64M cells, plus its tags (256 lines). The write buffer
+is two lines of registers. Budget: about 3,000 LUTs, leaving room for XA-ADPCM.
+
+If VRAM later moves to the DDR (the "512 VRAM rows" plan), its 128 block RAMs free up and
+the cache can grow. That work also adds the scan-out's and the GPU's traffic to the DDR,
+which may need a second HP port; it is not part of this plan.
+
+## The steps
+
+Each step ends with its own bench passing, everything in `make sim` still passing (the
+`ddr_trace` suite runs the trace programs through `ps1_ddr` and a modelled DDR, so it
+checks every change here), and, from step 2 on, a board measurement of the film.
+
+### Step 1: measure
+
+- Performance counters in `ps1_ddr`, read on the board through the PS's EMIO GPIO with
+  xsdb (`mrd`), as the Saturn's HP0 probe does; the PS1 top does not use the EMIO port
+  yet. Over a window (one second, started and read by xsdb):
+  - clocks;
+  - main RAM reads and writes, split into CPU fetches, CPU data and DMA (the DMA owns
+    the bus, `w_dma_own`);
+  - clocks spent waiting for main RAM, for each of those;
+  - sound RAM transactions and the clocks the main RAM port waited behind them;
+  - MDEC busy clocks.
+- `make perf_read` prints them, and the share of the window each takes.
+- A bench checks the counters against a known program on the DDR model.
+- Measure during `Silent Hill`'s film, and once with the cube demo for comparison.
+
+Check: the counters add up (no clock counted twice), and the split shows how much of the
+film's frame time is DMA waiting, CPU waiting and the CPU running. If neither waiting
+share is large, the slow part is the CPU itself, and the plan stops here to be rethought.
+
+### Step 2: posted, combined writes
+
+- In `ps1_ddr`, a write buffer of two 32-byte lines with byte strobes. A main RAM write
+  is acknowledged the cycle after it is taken, unless both lines are full.
+- A line goes to the DDR (one INCR burst of four beats, strobes per byte) when the writer
+  moves to a third line, when a read needs it, or after an idle time.
+- A read of a line in the buffer first sends that line, then reads. (Forwarding from the
+  buffer is a later improvement if step 1's numbers call for it.)
+- Sound RAM keeps its priority: the SPU goes first whenever both wait.
+- Bench: random reads and writes from two masters (as the CPU and the DMA take turns),
+  all sizes and strobes, against a reference memory, on the DDR model with random
+  latency and the board's numbers; plus the existing `ddr_trace`, `system_trace` and
+  `mdec_system`.
+- Board: measure the film again.
+
+### Step 3: the read cache
+
+- In `ps1_ddr`, a direct-mapped cache of 32-byte lines in distributed RAM (8 KB to start,
+  a parameter), for main RAM and the BIOS. A miss fills the line with one burst; the
+  missed word is given as soon as its beat arrives.
+- Writes update a line the cache holds (and go to the write buffer as before), so the
+  cache never holds stale data. Reset clears the tags, as the sound RAM cache's are.
+- Bench: as step 2, with reads concentrated on a few lines and a few streams to exercise
+  hits, misses and replacement; and a write by one master followed by a read of the same
+  word by the other.
+- Board: measure the film again.
+
+### Step 4: the DMA's per-word overhead (only if needed)
+
+- If step 3's measurement still shows DMA1 or DMA2 above about a quarter of the frame,
+  cut `ps1_dma`'s states per word: issue the next RAM access while the device takes the
+  current word, in SyncMode 1 blocks.
+- The trace suites record each DMA word's timing; they must still match.
+
+### Step 5: done
+
+- The film on the board at 15 frames a second (or the game's own rate, if it is not
+  15), measured with the webcam as on 2026-12-16.
+- Update the board README, Gate 10, `PS1_HARDWARE.md` (sections 12 and 13), and the issue
+  index; close `FEAT-087`; record the CHANGELOG row.
+
+## Decisions marked VERIFY
+
+| ID | Decision | How to settle it |
+|---|---|---|
+| V1 | That memory, not the CPU itself, is what makes films slow | Step 1's counters |
+| V2 | The per-access costs in the tables above (estimates from the Saturn's HP0 numbers and `ps1_ddr`'s states) | Step 1 measures them on the board |
+| V3 | That main RAM faster than a PS1's (a cache hit in 2-3 clocks, against about 5) breaks no game. Games time themselves by vertical blank and the root counters, but busy-wait loops would run faster | Watch the BIOS, the demos and `Silent Hill` after step 3; if something depends on it, add a minimum read time (a parameter) |
+| V4 | The game's real frame rate (15 is the common rate; some films run at 30) | Count frames in the film's sectors, or compare its length with the number of frames |
+| V5 | 8 KB is enough cache | Step 3's hit rate from the counters |
