@@ -83,6 +83,9 @@ Autoboot: Waiting to load dksc(0,1,8)dkboot (CTRL-C to abort, RETURN to expedite
 `bootmode=d` runs every power-on test (the listing below) and `m` goes to `>>` after the
 first three. `--idprom FILE` and `--sysid FILE` (32 bytes each) give the two ID PROMs
 contents ([ID PROMs](doc/prom_analysis.md#id-proms)); without them they read as zeros.
+The DS1215 clock starts at host time; the PROMs accept only 1972-1999, so they reset it
+to 1 January and print `setting secs=0 ...`, and it keeps the time they write.
+`--rtc YYYY-MM-DD[THH:MM[:SS]]` starts it at a given time instead.
 
 The prompt comes after 304.6 million instructions, about 15 minutes: the model runs about 85,000
 instructions a second, but runs the passes of the PROM's delay loop at once (the SCSI test alone
@@ -213,3 +216,4 @@ Gates 3-14 start once Gate 2 is done.
 | 0.6 | 2026-12-17 | `9e808dc6` | The ID PROM and SYSTEM ID PROM traced: the SYSTEM ID PROM is 256 bits read one per access at `0x1F80_0001` after a write restarts it; the PROM ORs them into an uncleared buffer. `ip4sim.py` models it and takes `--idprom` and `--sysid` images ([ID PROMs](doc/prom_analysis.md#id-proms)). |
 | 0.7 | 2026-12-17 | `6a6cf2f7` | Rev -008 (4D1-2.1, November 1987) identified and run: every power-on test passes and the monitor answers; what 3.0 added and the routines shared with it ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.8 | 2026-12-17 | `fa0e7bdb` | Rev -010 (4D1-3.1, December 1988) run: all ten power-on tests pass after a fix to the parity register's value when clear, and the PROM shows its System Maintenance Menu, from which option 5 gives the monitor; 3.1's new NVRAM fields and commands ([revisions](doc/prom_analysis.md#other-revisions)). |
+| 0.9 | 2026-12-17 | `pending` | Rev -010's Run Diagnostics tried: it loads `sash` from `bootfile` and passes it the root partition's `/stand/ide`. The DS1215 model now keeps the time the PROM writes (it went back to host time, year 2026, which the PROMs reject); new `--rtc` ([revisions](doc/prom_analysis.md#other-revisions)). |

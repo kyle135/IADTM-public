@@ -65,6 +65,17 @@ answering takes a bus error; an unmapped local address does not.
   LSB first) open it, and 64 reads return hundredths, seconds, minutes, hours, day, date,
   month and year in BCD. With no clock the month is garbage, and the PROM walks off the
   end of its days-per-month table into a bus error at `0x1FC4_0000`.
+- **The clock keeps the time written to it.** The PROM accepts a time only if every
+  field is in range, the two-digit year included: 72-99, that is 1972-1999 (`0xBFC0_DD18`).
+  The model's clock starts at host time, so the PROM sees year 26, resets the clock to
+  1 January and prints `setting secs=0 min=0 hour=0 day=1 month=1 year=0`. A real DS1215
+  then keeps that time and counts on from it. The model at first went back to host time
+  at every read, so every read failed the check again. In 3.1's Run Diagnostics this
+  became endless recursion: the console output path reads the clock, and the reset prints.
+  The stack grew down over the I/O block table at `0xA000_AB48`, and `printf`'s file poll
+  then called through a null file-system pointer. The model now keeps an offset from host
+  time, set by every complete 64-bit write. `--rtc YYYY-MM-DD[THH:MM[:SS]]` starts the
+  clock at a given time; with a 20th-century date the PROM never resets it.
 - **VME slave access.** The VME test sets config bit 11 and reads and writes its own RAM
   through the A24 and A32 windows (`0x1E10_0000`, `0x2010_0000`), and writes the mailbox
   (`0x1D10_1000`). Without slave access these take bus errors and the test fails.
@@ -374,7 +385,24 @@ prints `Command Monitor.  Type "exit" to return to the menu.` and gives the `>>`
 - option 3 loads `dbootfile` (default `/stand/ide`), the diagnostics program;
 - option 4 boots with `initstate=3`.
 
-Options 1 to 4 have not been tried in the model.
+**Option 3, Run Diagnostics**, tried in the model:
+- With the defaults it prints `couldn't load dkip(0,0,8)sash` and `Unable to continue;
+  press <enter> to return to menu`. The `dkip` probe takes a bus error, because there is
+  no Interphase controller.
+- With `bootfile=dksc(0,1,8)sash`, and a disk whose volume header holds the test program
+  `dkboot` under the name `sash`, the PROM loads it. It prints `12624+0+0 entry:
+  0x80100000` and enters it with `argc` 2 and the environment as the third argument:
+
+  ```
+  argv[0] = dksc(0,1,8)sash
+  argv[1] = dksc(0,1,0)/stand/ide
+  ```
+
+  Option 3 runs `sash`, not `ide`. It passes `sash` the `bootfile` device with
+  partition 0, the root file system, and `dbootfile` added. When the program returns,
+  the menu comes back.
+
+Options 1, 2 and 4 have not been tried.
 
 What 3.1 adds over 3.0:
 - **Commands:** the monitor gains `hinv`, `cp` and the `dev` device test.
@@ -411,5 +439,5 @@ register into RAM (`0xA000_AB40`); the sub-tests check the lanes from that copy.
   WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs
   (Transfer Info answers Invalid Command), and DMA across a 4 KB page is modelled but
   nothing has used it yet: an IRIX driver may need both.
-- Rev -010's menu options 1-4: booting, installing, diagnostics and recovery need a
-  real `sash`, `ide` or tape image.
+- Rev -010's menu: options 1, 2 and 4 untried; option 3 needs a real `sash` and an EFS
+  root holding `/stand/ide`.

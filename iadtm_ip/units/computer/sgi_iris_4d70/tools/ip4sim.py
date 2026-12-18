@@ -102,14 +102,28 @@ class Ds1215:
         self.bit = 0
         self.regs = [0] * 8
         self.now = now
+        self.offset = 0                                         # seconds from host time to clock time
+        self.writes = 0                                         # bits written in this transfer
 
     @staticmethod
     def bcd(v):
         return ((v // 10) << 4) | (v % 10)
 
+    @staticmethod
+    def unbcd(v):
+        return (v >> 4) * 10 + (v & 0xF)
+
+    def host(self):
+        import time
+        return self.now if self.now is not None else time.time()
+
+    def set_time(self, when):
+        """Make the clock read `when` (seconds since 1970, UTC) now, and run on from there."""
+        self.offset = when - self.host()
+
     def snapshot(self):
         import time
-        t = time.gmtime(self.now) if self.now is not None else time.gmtime()
+        t = time.gmtime(self.host() + getattr(self, 'offset', 0))
         self.regs = [0, self.bcd(t.tm_sec), self.bcd(t.tm_min), self.bcd(t.tm_hour),
                      (t.tm_wday + 1) % 7 + 1, self.bcd(t.tm_mday), self.bcd(t.tm_mon),
                      self.bcd(t.tm_year % 100)]
@@ -126,15 +140,32 @@ class Ds1215:
         if self.active:
             r, i = self.bit >> 3, self.bit & 7
             self.regs[r] = (self.regs[r] & ~(1 << i)) | ((d & 1) << i)
+            self.writes = getattr(self, 'writes', 0) + 1
+            if self.bit == 63 and self.writes == 64:
+                self.commit()
             self.advance()
             return
         if (d & 1) == self.PATTERN[self.match]:
             self.match += 1
             if self.match == 64:
-                self.active, self.bit, self.match = True, 0, 0
+                self.active, self.bit, self.match, self.writes = True, 0, 0, 0
                 self.snapshot()
         else:
             self.match = 0
+
+    def commit(self):
+        """A whole transfer was written: the clock keeps that time and counts on from it.
+        Two-digit years 70-99 are 1970-1999, 00-69 are 2000-2069."""
+        import calendar
+        r = self.regs
+        y = self.unbcd(r[7])
+        try:
+            when = calendar.timegm((y + (1900 if y >= 70 else 2000), self.unbcd(r[6] & 0x1F),
+                                    self.unbcd(r[5] & 0x3F), self.unbcd(r[3] & 0x3F),
+                                    self.unbcd(r[2] & 0x7F), self.unbcd(r[1] & 0x7F), 0, 0, 0))
+        except (ValueError, OverflowError):
+            return
+        self.set_time(when)
 
     def advance(self):
         self.bit += 1
@@ -910,6 +941,8 @@ def main():
     ap.add_argument('--nvram', help='2 KB NVRAM image to load')
     ap.add_argument('--idprom', help='32-byte ID PROM image (0x1FAE_0000)')
     ap.add_argument('--sysid', help='32-byte SYSTEM ID PROM image (read a bit at a time at 0x1F80_0001)')
+    ap.add_argument('--rtc', help='start the DS1215 clock at this UTC time, YYYY-MM-DD[THH:MM[:SS]]; '
+                    'default host time (the PROMs accept only years 1972-1999)')
     ap.add_argument('--switches', type=lambda x: int(x, 0), default=0)
     ap.add_argument('--stop-pc', type=lambda x: int(x, 0), action='append', default=[])
     ap.add_argument('--stop-on', help='stop when the console prints this text')
@@ -963,6 +996,9 @@ def main():
         m.scsi.targets[i] = scsi.ScsiDisk(path, product='IP4 CDROM IMAGE', writable=False, cdrom=True)
     m.scsi.log = (lambda t: sys.stderr.write('[%d] scsi %s\n' % (m.icount, t))) if a.scsi_log else None
     m.switches = a.switches
+    if a.rtc:
+        import calendar, datetime
+        m.rtc.set_time(calendar.timegm(datetime.datetime.fromisoformat(a.rtc).timetuple()))
     if a.exc:
         orig = m.take
         def take(e, pc, in_delay):
