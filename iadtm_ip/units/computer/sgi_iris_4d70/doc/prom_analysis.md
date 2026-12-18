@@ -44,7 +44,7 @@ that carries an 8-bit register. All of them are in MAME's map.
 | `0x1FA4_0000` | R, 32-bit | Error address; acknowledge CPU interrupt 5 | The parity test checks it. |
 | `0x1FA8_0000`, `0x1FA8_0004` | R | SCSI reset release, assert | A read of `0x1FA8_0004` resets the WD33C93 (master reset), which then raises a reset interrupt. |
 | `0x1FAA_0000-3` | R/W | Clear parity error (per byte) | |
-| `0x1FAA_0005` | R, lane 1 | Parity error register, active low in bits 7-4 | Bits 0-3: LAN, DMA, CPU, VME. |
+| `0x1FAA_0005` | R, lane 1 | Parity error register, bits 7-4 active low while an error is latched; 0 when clear | Bits 0-3: LAN, DMA, CPU, VME. See [rev -010](#other-revisions). |
 | `0x1FAE_0000-1F` | R | ID PROM | 32 bytes, one per byte address ([ID PROMs](#id-proms)). Not dumped (MAME `NO_DUMP`); the model returns zeros unless given `--idprom`. |
 | `0x1FB0_0001`, `0x1FB0_0101` | R/W, lane 1 | WD33C93 address (write) or auxiliary status (read), and register data | The PROM keeps both addresses in a table at `0xBFC2_7160`, with the DMA registers `0xBF92_0002` and `0xBF90_0002`. Its interrupt is local I/O bit 4. See [SCSI](#scsi). |
 | `0x1FB4_0000-C` | R/W, lane 0 | 8254 timer | Counter 2 divides 3.6864 MHz and clocks counters 0 and 1; counter 0 drives CPU interrupt 2, counter 1 interrupt 4. |
@@ -345,7 +345,64 @@ includes them in the checksum, so an image from the tool is still valid there. C
 with `bootmode=m` and `console=d`, 2.1 takes the image as valid, runs three tests and
 opens no graphics.
 
-**Rev -010, 4D1-3.1:** not run yet.
+**Rev -010, 4D1-3.1** (8 December 1988). The model runs it from power-on with no NVRAM
+image and a disk at ID 1. Ten power-on tests run and all pass: the nine 3.0 tests plus a
+`SCSI controller` line in the same table. 3.1 still has the ID PROM and sound chip tests in
+its strings, but they do not run at power-on. With invalid NVRAM it then prints
+`Error-- keyboard not responding` and `Error-- cannot open console "gfx(0)"`.
+It does not go straight to `>>`. It shows a menu, 97.0 million instructions after
+power-on:
+
+```
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option?
+```
+
+The menu is a table of name and handler pairs at `0xBFC2_C590`. In the model, option 5
+prints `Command Monitor.  Type "exit" to return to the menu.` and gives the `>>` prompt.
+`exit` brings the menu back. From the strings:
+- option 1 boots `bootfile`;
+- option 2 asks for a tape drive on a machine on the network (`bootp()`) or a local tape
+  (`tpsc`, `tpqic`);
+- option 3 loads `dbootfile` (default `/stand/ide`), the diagnostics program;
+- option 4 boots with `initstate=3`.
+
+Options 1 to 4 have not been tried in the model.
+
+What 3.1 adds over 3.0:
+- **Commands:** the monitor gains `hinv`, `cp` and the `dev` device test.
+- **NVRAM:** two fields after `keybd`, in the table at `0xBFC2_9D40`. The earlier fields
+  keep their places.
+
+  | Byte | Size | What | Default |
+  | --- | --- | --- | --- |
+  | 80 | 4 | `monitor` | `60` |
+  | 84 | 1 | `sync_on_green` | `y` |
+
+- **Variables kept in memory only:** `path` (`dkip(0,0,8)`), `cpufreq` (`12`) and
+  `dbootfile`.
+
+`tools/mknvram.py` leaves bytes 80-84 as zeros. The checksum still covers them, so its
+images remain valid. Checked: with `bootmode=m` and `console=d`, 3.1 takes the image as
+valid, opens no graphics and reaches the menu at 93.8 million instructions. With
+`bootmode=m`, 3.1 shows the menu where 3.0 shows `>>`.
+
+**The parity register when clear.** 3.1 has one new check in each byte, halfword and
+word parity sub-test: before writing bad parity, it clears all four lanes and requires the
+whole byte at `0x1FAA_0005` to read 0. 3.0 masks the same read to bits 3-0.
+After a trap, all three revisions expect the byte bits active low. For example, 0x70 after
+a bad byte 0: -009 reads this from a table (`70 B0 D0 E0`), and -010 computes it as
+`~(80 40 20 10)`. So the model reads bits 7-4 inverted only while an error is latched,
+and reads 0 once the register is cleared. Before this change, 3.1 failed `Parity
+mechanism`. -009 and -008 still pass it. 3.1 also has its exception handler copy the
+register into RAM (`0xA000_AB40`); the sub-tests check the lanes from that copy.
 
 ## Still to Do
 
@@ -354,4 +411,5 @@ opens no graphics.
   WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs
   (Transfer Info answers Invalid Command), and DMA across a 4 KB page is modelled but
   nothing has used it yet: an IRIX driver may need both.
-- Run the rev -010 image.
+- Rev -010's menu options 1-4: booting, installing, diagnostics and recovery need a
+  real `sash`, `ide` or tape image.

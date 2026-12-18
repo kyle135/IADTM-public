@@ -325,7 +325,11 @@ class IP4(ip7sim.Machine):
             self.parerr &= ~(0xF0 | (1 << b))
             return 0
         if w == 0x1FAA0004:
-            return self._lane8(pa, size, 1, self.parerr ^ 0xF0)
+            # Byte bits 7-4 read active low while an error is latched (-008/-009/-010 all
+            # expect 0x70 after a bad byte 0), but a cleared register reads 0: -010 checks
+            # the whole byte is 0 before each parity sub-test.
+            v = self.parerr ^ 0xF0 if self.parerr & 0x0F else self.parerr
+            return self._lane8(pa, size, 1, v)
         if 0x1FAE0000 <= pa < 0x1FAE0020:
             o = pa - 0x1FAE0000
             return int.from_bytes(self.idprom[o:o + size], 'big')

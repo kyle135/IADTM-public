@@ -18,7 +18,7 @@ checked. The R3000 work (big-endian core, CP0, TLB, caches, FPU) is shared betwe
 
 | What | Where | Notes |
 | --- | --- | --- |
-| CPU PROM | Kept outside the repository; see [`doc/sources.md`](doc/sources.md) | Four 64 KB byte-lane EPROMs, `070-0093` to `070-0096`. Rev -008 is Version 4D1-2.1 (November 1987), rev -009 is 4D1-3.0 (January 1988), rev -010 is 4D1-3.1 (December 1988). The model runs -009, and -008 too ([revisions](doc/prom_analysis.md#other-revisions)). |
+| CPU PROM | Kept outside the repository; see [`doc/sources.md`](doc/sources.md) | Four 64 KB byte-lane EPROMs, `070-0093` to `070-0096`. Rev -008 is Version 4D1-2.1 (November 1987), rev -009 is 4D1-3.0 (January 1988), rev -010 is 4D1-3.1 (December 1988). The model runs -009, and -008 and -010 too ([revisions](doc/prom_analysis.md#other-revisions)). |
 | Emulator | MAME [`src/mame/sgi/ip4.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/sgi/ip4.cpp) | The address map the model uses. Its NVRAM image is not in hand; `tools/mknvram.py` builds one. |
 | Ethernet board PROMs | [`doc/sources.md`](doc/sources.md#cmc-ethernet-board) | `070-0131/0132-002`: a 68000 board by Communication Machinery Corporation, 1984. Probably the VME Ethernet the PROM boots from; not confirmed. |
 | Manuals | [bitsavers.org/pdf/sgi/iris4d](https://bitsavers.org/pdf/sgi/iris4d/) | |
@@ -212,3 +212,4 @@ Gates 3-14 start once Gate 2 is done.
 | 0.5 | 2026-12-17 | `67e1bef5` | The console selection rule traced: what each `console` letter enables and the fallback to serial port 0 when the graphics do not come up ([NVRAM](doc/prom_analysis.md#nvram)); `ip4sim.py` reports the text sent on the other serial channels. |
 | 0.6 | 2026-12-17 | `9e808dc6` | The ID PROM and SYSTEM ID PROM traced: the SYSTEM ID PROM is 256 bits read one per access at `0x1F80_0001` after a write restarts it; the PROM ORs them into an uncleared buffer. `ip4sim.py` models it and takes `--idprom` and `--sysid` images ([ID PROMs](doc/prom_analysis.md#id-proms)). |
 | 0.7 | 2026-12-17 | `6a6cf2f7` | Rev -008 (4D1-2.1, November 1987) identified and run: every power-on test passes and the monitor answers; what 3.0 added and the routines shared with it ([revisions](doc/prom_analysis.md#other-revisions)). |
+| 0.8 | 2026-12-17 | `pending` | Rev -010 (4D1-3.1, December 1988) run: all ten power-on tests pass after a fix to the parity register's value when clear, and the PROM shows its System Maintenance Menu, from which option 5 gives the monitor; 3.1's new NVRAM fields and commands ([revisions](doc/prom_analysis.md#other-revisions)). |
