@@ -18,7 +18,7 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 | | |
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard (2026-12-09: `Castlevania III` with picture, sound and a USB controller) |
-| **Works** | Whole-system golden parity (Gate W); 87 of 91 public test ROMs pass (Gate X, the ZedBoard's configuration); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
+| **Works** | Whole-system golden parity (Gate W); all 91 public test ROMs pass (Gate X, the ZedBoard's configuration; local run, 2026-12-18); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
 | **Run-time cartridges** | With `NES_RUNTIME_CART` ([`hdl/nes_runtime_cart.svh`](hdl/nes_runtime_cart.svh), and `NES_EXTERNAL_PRG`) every mapper is built and the board picks one while it runs, with the PRG and CHR sizes, mirroring and CHR RAM, and writes the CHR planes itself: the ZedBoard image loads games from an SD card this way (simulated only). Without it the build is as before |
 | **Boards** | ZedBoard (runs); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
 | **Open issues** | `VER-032` (Gates X-Z) |
@@ -116,7 +116,7 @@ Full definitions, checks and exit criteria: [doc/NES_GATES.md](doc/NES_GATES.md)
 | U | Sample-accurate APU | Done |
 | V | Cartridge and persistence | Done |
 | W | System golden parity | Done |
-| X | Public conformance ROMs | In progress: 87 of 91 pass |
+| X | Public conformance ROMs | In progress: 91 of 91 pass locally; CI run pending |
 | Y | Clean-checkout CI and coverage matrix | In progress |
 | Z | Qualification on a board | Blocked by X and Y |
 

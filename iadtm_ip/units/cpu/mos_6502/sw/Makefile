@@ -22,6 +22,7 @@ INT_BIN    ?= $(THIS_DIR)obj_dir_integration/Vmos_6502_integration_tb
 CYCLE_BIN  ?= $(THIS_DIR)obj_dir_bus_cycle/Vmos_6502_bus_cycle_tb
 SO_BIN     ?= $(THIS_DIR)obj_dir_so/Vmos_6502_so_tb
 RMW_READ_BIN ?= $(THIS_DIR)obj_dir_rmw_read/Vmos_6502_rmw_read_tb
+TIMING_BIN ?= $(THIS_DIR)obj_dir_timing/Vmos_6502_timing_tb
 
 MATH_HDL  := $(abspath $(THIS_DIR)../../../math/fixed_point)
 MATH_PKG  := $(abspath $(THIS_DIR)../../../math/hdl/math_common_pkg.sv)
@@ -44,7 +45,7 @@ vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_JOBS) \
 	twoa03_decimal_test_compile twoa03_decimal_test \
 	ir_test_compile ir_test addr_test_compile addr_test bus_test_compile bus_test \
 	control_test_compile control_test integration_test_compile integration_test \
-	bus_cycle_test_compile bus_cycle_test so_test_compile so_test rmw_read_test_compile rmw_read_test baseline_unit_tests clean
+	bus_cycle_test_compile bus_cycle_test so_test_compile so_test rmw_read_test_compile rmw_read_test timing_test_compile timing_test baseline_unit_tests clean
 
 all: rom
 
@@ -167,6 +168,17 @@ rmw_read_test_compile:
 
 rmw_read_test: rmw_read_test_compile
 	$(RMW_READ_BIN)
+
+# NES Gate Y: cycle counts, the pushed B flag, interrupt polling and hijack, against the
+# documented NMOS behaviour (the Gate X ROMs check these only from software).
+timing_test_compile:
+	$(call vl_build,mos_6502_timing_tb,$(TIMING_BIN),\
+	  $(MATH_HDL_FILES) \
+	  $(CPU_HDL)/*.sv \
+	  $(CPU_HVL)/mos_6502_timing_tb.sv)
+
+timing_test: timing_test_compile
+	$(TIMING_BIN)
 
 baseline_unit_tests: alu_test ir_test addr_test bus_test control_test
 

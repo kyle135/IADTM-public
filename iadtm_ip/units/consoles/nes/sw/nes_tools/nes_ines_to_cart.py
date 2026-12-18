@@ -243,6 +243,18 @@ def main() -> int:
         ]
 
     chr_lines.append("`define NES_CHR_ROM_PLANES_FILE \"nes_chr_rom_planes.svh\"")
+    if args.absolute_paths and chr_banks:
+        # The NES_SYNC_CHR build (the ZedBoard's, and Gate X's) loads its two pattern
+        # planes with $readmemh, by default from nes_chr_lo.hex and nes_chr_hi.hex in the
+        # simulator's working directory, which the board flow writes there
+        # (chr_init_to_hex.py). A run with absolute paths (Gate X) gets them here, named
+        # by path; without them every CHR ROM byte read as 0.
+        for name, bit in (("nes_chr_lo.hex", 0), ("nes_chr_hi.hex", 8)):
+            plane_output = args.output.with_name(name)
+            plane = bytes(chr_raw[(a >> 3 << 4) | bit | (a & 7)] for a in range(len(chr_raw) // 2))
+            plane_output.write_text("".join(f"{b:02X}\n" for b in plane), encoding="ascii")
+            define = "NES_CHR_LO_HEX_FILE" if bit == 0 else "NES_CHR_HI_HEX_FILE"
+            chr_lines.append(f'`define {define} "{image_name(plane_output)}"')
     chr_planes_lines = [
         "// Auto-generated CHR ROM init block for nes_2c02_background: byte address A",
         "// is in r_chr_lo (A[3] clear) or r_chr_hi (A[3] set) at A without bit 3.",

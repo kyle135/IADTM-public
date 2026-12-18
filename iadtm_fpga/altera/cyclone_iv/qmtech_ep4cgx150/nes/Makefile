@@ -278,6 +278,7 @@ nes_gate_t_check:
 	$(MAKE) -C $(NES_CPU_SW_DIR) integration_test
 	$(MAKE) -C $(NES_CPU_SW_DIR) twoa03_decimal_test
 	$(MAKE) -C $(NES_CPU_SW_DIR) bus_cycle_test
+	$(MAKE) -C $(NES_CPU_SW_DIR) timing_test
 	$(MAKE) -C $(NES_CPU_SW_DIR) regression
 	$(MAKE) nes_oam_dma_check
 	$(MAKE) nes_dmc_dma_check

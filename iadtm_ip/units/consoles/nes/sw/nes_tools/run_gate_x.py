@@ -96,7 +96,7 @@ def summarize(log: str) -> tuple[str, str, str]:
     match = re.search(r"^GATE_X: \$6004 text:\n(.*?)^GATE_X: zero page", log, re.M | re.S)
     text = match.group(1).strip() if match else ""
     if not text:
-        match = re.search(r"^GATE_X: screen:\n(.*?)^(?:PASS|\[|%|\*\* )", log, re.M | re.S)
+        match = re.search(r"^GATE_X: screen:\n(.*?)^(?:PASS|INFO:|\[|%|\*\* )", log, re.M | re.S)
         text = match.group(1).strip() if match else ""
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     detail = " / ".join(lines[-3:])

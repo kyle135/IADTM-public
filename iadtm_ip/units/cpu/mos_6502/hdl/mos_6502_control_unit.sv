@@ -339,12 +339,20 @@ module mos_6502_control_unit
         end
     end : NEXT_STATE_DECODE
 
+    // o_mem_write only drives the R/W pin. With RW_DURING_STALL the pin shows a write
+    // for the whole stalled cycle, so a wait-stating bus can tell a write from a read
+    // before it releases the core (the NES's DMC DMA decides its halt from it in the same
+    // cycle); nothing inside the core commits. It is gated outside OUTPUT_DECODE so the
+    // pin does not depend on i_ready_n when RW_DURING_STALL is set.
+    logic c_mem_write;
+    assign o_mem_write = c_mem_write && (RW_DURING_STALL || !w_ready_stall);
+
     always_comb begin : OUTPUT_DECODE
         o_pc_inc      = 1'b0;
         o_pc_load     = 1'b0;
         o_ir_load     = 1'b0;
         o_mem_read    = 1'b0;
-        o_mem_write   = 1'b0;
+        c_mem_write   = 1'b0;
         o_we_a        = 1'b0;
         o_we_x        = 1'b0;
         o_we_y        = 1'b0;
@@ -441,7 +449,7 @@ module mos_6502_control_unit
                     // JMP (abs) indirect loads PC in S_IND_LOAD after pointer reads.
                 end else if ((i_opcode == 8'h48) || (i_opcode == 8'h08)) begin
                     // PHA / PHP - push A or P to stack
-                    o_mem_write = i_m2;
+                    c_mem_write = i_m2;
                     o_we_sp     = i_m2;
                 end else if ((i_opcode == 8'h68) || (i_opcode == 8'h28)) begin
                     // PLA / PLP - pull from stack into A or P
@@ -456,7 +464,7 @@ module mos_6502_control_unit
                     if (i_abs_indexed || (i_addr_mode == AM_IZX))
                         o_mem_read = i_m2;
                     else
-                        o_mem_write = i_m2;
+                        c_mem_write = i_m2;
                 end else if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'h58) ||
                              (i_opcode == 8'h78) || (i_opcode == 8'hB8) || (i_opcode == 8'hD8) ||
                              (i_opcode == 8'hF8)) begin
@@ -510,7 +518,7 @@ module mos_6502_control_unit
 
             S_WRITEBACK: begin
                 if (i_is_store) begin
-                    o_mem_write = i_m2;
+                    c_mem_write = i_m2;
                 end else if (i_is_rmw) begin
                     o_mem_read = i_m2;
                 end else if (i_is_branch) begin
@@ -532,7 +540,7 @@ module mos_6502_control_unit
             S_BRK_PUSH_HI,
             S_BRK_PUSH_LO,
             S_BRK_PUSH_P: begin
-                o_mem_write = i_m2 && !r_reset_vector_active;
+                c_mem_write = i_m2 && !r_reset_vector_active;
                 o_mem_read  = i_m2 && r_reset_vector_active;
                 o_we_sp     = i_m2;
                 o_we_p      = (r_state == S_BRK_PUSH_P) ? i_m2 : 1'b0;
@@ -578,12 +586,12 @@ module mos_6502_control_unit
             end
 
             S_RMW_EXECUTE: begin
-                o_mem_write = i_m2;
+                c_mem_write = i_m2;
                 o_we_p     = 1'b1;
             end
 
             S_RMW_WRITE: begin
-                o_mem_write = i_m2;
+                c_mem_write = i_m2;
             end
 
             S_IND_READ_LO: begin
@@ -609,7 +617,7 @@ module mos_6502_control_unit
 
             S_IZ_DATA: begin
                 if (i_is_store && (i_addr_mode == AM_IZX))
-                    o_mem_write = i_m2;
+                    c_mem_write = i_m2;
                 else if (i_is_store)
                     o_mem_read = i_m2;
                 else begin
@@ -632,11 +640,6 @@ module mos_6502_control_unit
             o_pc_load     = 1'b0;
             o_ir_load     = 1'b0;
             o_mem_read    = 1'b0;
-            // o_mem_write only drives the R/W pin. With RW_DURING_STALL the pin shows a
-            // write for the whole stalled cycle, so a wait-stating bus can tell a write
-            // from a read before it releases the core; nothing inside the core commits.
-            if (!RW_DURING_STALL)
-                o_mem_write = 1'b0;
             o_we_a        = 1'b0;
             o_we_x        = 1'b0;
             o_we_y        = 1'b0;

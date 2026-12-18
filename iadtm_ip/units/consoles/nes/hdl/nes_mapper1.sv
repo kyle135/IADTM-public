@@ -41,6 +41,7 @@ module nes_mapper1
     logic [4:0] r_chr_bank0;
     logic [4:0] r_chr_bank1;
     logic [4:0] r_prg_bank;
+    logic       r_wr_prev;                  // The last CPU cycle wrote $8000-$FFFF
     logic [ADDR_WIDTH-1:0] w_prg_adr;
     logic [BANK_BITS-1:0] w_bank;
 
@@ -76,6 +77,10 @@ module nes_mapper1
             r_chr_bank0 <= 5'd0;
             r_chr_bank1 <= 5'd0;
             r_prg_bank  <= 5'd0;
+        end else if (i_cpu_wr && r_wr_prev) begin
+            // The MMC1 ignores a write on the cycle after another: of a read-modify-write's
+            // two writes (the unmodified byte, then the result) only the first is taken
+            // (games reset the shift register with INC $8000-$FFFF on $FF).
         end else if (i_cpu_wr) begin
             if (i_cpu_wdat[7]) begin
                 r_shift   <= 5'b10000;
@@ -95,6 +100,11 @@ module nes_mapper1
                 r_shift_count <= r_shift_count + 3'd1;
             end
         end
+    end
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) r_wr_prev <= 1'b0;
+        else          r_wr_prev <= i_cpu_wr;
     end
 
     nes_prg_banks #(

@@ -74,7 +74,44 @@ module nes_joypad_map_tb;
             game_read(16'h4016, pad1);
             game_read(16'h4017, pad2);
         end
-        $display("PASS: nes_joypad_map_tb: 256 button combinations on both ports");
+        // Open bus: $4016 and $4017 drive only bit 0 (bits 1-4 with other devices); bits
+        // 7-1 are the last byte on the CPU's bus. For LDA $4016 that is the operand's high
+        // byte, $40, so a pressed A reads $41 and a released one $40 (nesdev "Open bus").
+        // The instruction is fetched from work RAM here, so the bytes are known.
+        begin
+            logic       b;
+            logic [7:0] v;
+            pad1 = 8'h01; pad2 = 8'h00;
+            bus(16'h0300, 1'b0, 8'hAD, b);                   // LDA $4016 at $0300
+            bus(16'h0301, 1'b0, 8'h16, b);
+            bus(16'h0302, 1'b0, 8'h40, b);
+            bus(16'h0303, 1'b0, 8'hFF, b);                   // a pointer's high byte
+            bus(16'h4016, 1'b0, 8'h01, b);                   // strobe
+            bus(16'h4016, 1'b0, 8'h00, b);
+            for (int port = 0; port < 2; port++) begin
+                bus(16'h0300, 1'b1, 8'h00, b);               // opcode
+                bus(16'h0301, 1'b1, 8'h00, b);               // operand low
+                bus(16'h0302, 1'b1, 8'h00, b);               // operand high: $40
+                cpu_adr = (port == 0) ? 16'h4016 : 16'h4017; cpu_rd_wr_n = 1'b1;
+                #8;
+                v = cpu_rdat;
+                @(posedge clk); #1;
+                if (v !== ((port == 0) ? 8'h41 : 8'h40))
+                    $fatal(1, "FAIL: LDA $%0s read %02h, expected bits 7-1 from the operand's $40",
+                           (port == 0) ? "4016" : "4017", v);
+            end
+            // After a read that put $FF on the bus (a pointer's high byte, as in LDA ($nn),Y
+            // with the pointer at $3FFF... here the read of $0303), bits 7-1 are all set.
+            bus(16'h0303, 1'b1, 8'h00, b);
+            cpu_adr = 16'h4016; cpu_rd_wr_n = 1'b1;
+            #8;
+            v = cpu_rdat;
+            @(posedge clk); #1;
+            if (v[7:1] !== 7'h7F)
+                $fatal(1, "FAIL: $4016 after $FF on the bus read %02h, expected bits 7-1 set", v);
+        end
+
+        $display("PASS: nes_joypad_map_tb: 256 button combinations on both ports, open-bus bits 7-1");
         $finish;
     end
 

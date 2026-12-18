@@ -265,7 +265,7 @@ module nes_2c02_background #(
             default: w_palette_select = r_attribute[7:6];
         endcase
         w_chr_address = r1_mapper3_active ?
-                        {r1_mapper3_chr_bank, 1'b0, r_tile, 4'b0000} :
+                        {r1_mapper3_chr_bank, r1_pattern_table, r_tile, 4'b0000} :
                 r1_mapper1_active ?
                         (r1_chr_4k_mode ?
                          (r1_pattern_table ? {r1_chr_bank1, r_tile, 4'b0000} :
@@ -507,7 +507,8 @@ module nes_2c02_background #(
             w_fetch_row = (i_ppu_ctrl[5] ? 4'd15 : 4'd7) - w_fetch_row;
         if (i_ppu_ctrl[5])
             w_sprite_chr_address = (i_mapper1_active ?
-                {1'b0, (r_next_tile[w_fetch_slot][0] ? i_chr_bank1 : i_chr_bank0), 12'd0} : 18'd0) +
+                {1'b0, (r_next_tile[w_fetch_slot][0] ? i_chr_bank1 : i_chr_bank0), 12'd0} :
+                {5'd0, r_next_tile[w_fetch_slot][0], 12'd0}) +
                 {6'd0, r_next_tile[w_fetch_slot][7:1], 5'd0} + {13'd0, w_fetch_row[3], 4'd0} +
                 {15'd0, w_fetch_row[2:0]};
         else
@@ -516,9 +517,12 @@ module nes_2c02_background #(
                 (i_ppu_ctrl[3] ? 18'h01000 : 18'h00000)) +
                 {6'd0, r_next_tile[w_fetch_slot], 4'd0} + {15'd0, w_fetch_row[2:0]};
         if (i_mapper3_active)
-            w_sprite_chr_address = {i_mapper3_chr_bank, 13'd0} +
-                                   {6'd0, r_next_tile[w_fetch_slot], 4'd0} +
-                                   {15'd0, w_fetch_row[2:0]};
+            w_sprite_chr_address = i_ppu_ctrl[5] ?
+                ({i_mapper3_chr_bank, r_next_tile[w_fetch_slot][0], 12'd0} +
+                 {6'd0, r_next_tile[w_fetch_slot][7:1], 5'd0} + {13'd0, w_fetch_row[3], 4'd0} +
+                 {15'd0, w_fetch_row[2:0]}) :
+                ({i_mapper3_chr_bank, i_ppu_ctrl[3], 12'd0} +
+                 {6'd0, r_next_tile[w_fetch_slot], 4'd0} + {15'd0, w_fetch_row[2:0]});
     end
 
     //-----------------------------------------------------------------------------------
@@ -526,7 +530,7 @@ module nes_2c02_background #(
     // storage map to block RAM.
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
-        if (i_ppu_dat_wr && (i_ppu_adr >= 14'h2000) && (i_ppu_adr <= 14'h2FFF))
+        if (i_ppu_dat_wr && (i_ppu_adr >= 14'h2000) && (i_ppu_adr <= 14'h3EFF))  // $3000-$3EFF mirrors $2000
             r_nametable[{f_page(i_ppu_adr[11:10]), i_ppu_adr[9:0]}] <= i_ppu_dat_out;
         r_tile <= r_nametable[w_nametable_address];
         r_attribute <= r_nametable[w_attribute_address];

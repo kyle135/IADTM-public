@@ -17,7 +17,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 87 of 91 pass |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 91 of 91 pass locally (2026-12-18); CI run pending |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
 | [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
 
@@ -197,10 +197,30 @@ The run builds the ZedBoard's renderer configuration (`NES_PUBLIC_DEFINES`, by d
 reported on its dot and overflow comes from `nes_2c02_sprite_eval`, which since
 2026-12-15 passes every `sprite_hit_tests` and `sprite_overflow_tests` ROM.
 
-**Still failing (4):** `ppu_read_buffer`. Its sprite 0 hit, DMA and RAM-mirror cases
-pass; its code run through the PPU registers (`$2000`-`$3FFF`) then reaches `$4013` and
-executes BRK. Three `dmc_dma_during_read4` ROMs: a DMC DMA during a `$2007` write or a
-`$4016` read, and a `$2007` read just before a write. On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
+**All 91 pass** (Verilator 5.052, 2026-12-18; `gate_x_known_failures.tsv` is empty). The
+last four:
+
+- `dmc_dma_during_read4/dma_2007_write` and `read_write_2007` read their results back
+  from CHR RAM at `$0000`. In the run's `NES_SYNC_CHR` build the CPU got CHR port B only
+  outside the NES window, which with `NES_FRAME_BUFFER` covers every visible scanline
+  whatever `$2001` says, so a `$2007` read there returned the renderer's prefetch byte.
+  It looked like corrupted writes. Port B is now the CPU's whenever the background is off.
+- `ppu_read_buffer`: its CHR ROM read as zeros. The planes load with `$readmemh` from
+  `nes_chr_lo.hex`/`nes_chr_hi.hex`, which only the ZedBoard flow wrote; with
+  `--absolute-paths` `nes_ines_to_cart.py` now writes them and names them by path. That
+  fixed its CHR reads and its sprite 0 hit cases (no opaque pixel had been drawn), and the
+  BRK after its code run through the PPU registers. Then: CNROM switches all 8 KB (the
+  bank had been taken as 4 KB, without PPU A12), `$3000`-`$3EFF` mirrors the nametables,
+  and `$2000` and the second `$2005` write load t, which a lone second `$2006` write copies
+  to v.
+- `dmc_dma_during_read4/dma_4016_read` never left its DMC sync loop: our DMA always took 3
+  or 4 cycles by the free-running CPU parity, so the loop's period matched the DMC's
+  exactly. `nes_dmc_dma` now follows the 2A03: a load tries to halt on a get cycle
+  (3 cycles), a reload on a put (4), the halt takes only on a read, and the halted read
+  repeats in the no-op cycles (the controller sees one clock per run of `$4016` reads,
+  so a DMC fetch deletes a bit, as on hardware).
+
+On 2026-12-09 six PPU ROMs started passing (power-up palette, `sprite_ram`,
 `vram_access`, `ppu_open_bus`, `test_cpu_exec_space_ppuio`, `cpu_dummy_writes_ppumem`): the
 power-up palette values, OAM DMA visible to `$2004` reads, the palette read's nametable
 underlay, the PPU decay register, attribute bytes reading with bits 2-4 clear, `$2006`'s
@@ -227,6 +247,17 @@ is accounted for.
 **Closes when** a clean checkout runs every prior gate with no machine-specific steps,
 the `nes-gate-x` job passes, and every row of the coverage matrix is Covered, Blocked
 or Unsupported.
+
+**Status (2026-12-18).** Directed checks now cover the rows that only public ROMs (or
+nothing) covered: instruction cycle counts, the pushed B flag and interrupt polling
+(`mos_6502` `timing_test`), three PPU dots per CPU cycle (a monitor in every
+`nes_fpga_rom_tb` run), `$2002` suppression and t (`nes_ppu_regs_check`), DMC DMA's halt
+rules and repeated reads (`nes_dmc_dma_check`), 8x16 sprites (`nes_sprite_check`),
+`$4016`/`$4017` open bus (`nes_joypad_check`), MMC1's consecutive-write ignore
+(`nes_mapper1_check`, with the RTL) and the A12 schedule the MMC3 counts
+(`nes_2c02_timing_tb`). One row stays Partial: PPUDATA access during rendering (the
+2C02's rendering-time increments of v are not modelled). The rendering-time OAMDATA
+row is Blocked.
 
 ## Gate Z: Qualification
 

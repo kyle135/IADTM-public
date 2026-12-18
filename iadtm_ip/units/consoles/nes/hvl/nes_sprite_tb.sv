@@ -286,6 +286,47 @@ module nes_sprite_tb;
         wait_for_raster(10, 64);
         check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 vertical flip selects banked row 15");
 
+        // 8x16, all of it: the top half is the even tile and the bottom half the next one,
+        // the pattern table comes from tile bit 0 (PPUCTRL bit 3 is ignored), and a
+        // vertical flip swaps the halves as well as the rows (nesdev "PPU OAM").
+        // Tile $06/$07 in table $0000; table $1000 holds different bytes to catch a wrong
+        // table. A sprite's row r is drawn on raster lines 2*(Y+1+r); pixel x at 64 + 2x.
+        oam_write(8'h00, 8'hFF);
+        ppu_ctrl = 8'h28;                           // 8x16, and bit 3 set (must not matter)
+        for (int a = 16'h0060; a < 16'h0080; a++) dut.r_chr[a] = 8'h00;
+        for (int a = 16'h1060; a < 16'h1080; a++) dut.r_chr[a] = 8'hFF;
+        dut.r_chr[13'h0060] = 8'h80;                // top tile row 0, pixel 0 = 1
+        dut.r_chr[13'h0067] = 8'h01;                // top tile row 7, pixel 7 = 1
+        dut.r_chr[13'h0078] = 8'h80;                // bottom tile row 0, pixel 0 = 2
+        dut.r_chr[13'h007F] = 8'h01;                // bottom tile row 7, pixel 7 = 2
+        oam_write(8'h04, 8'h10); oam_write(8'h05, 8'h06); oam_write(8'h06, 8'h00); oam_write(8'h07, 8'h00);
+        oam_write(8'h08, 8'h30); oam_write(8'h09, 8'h06); oam_write(8'h0A, 8'h80); oam_write(8'h0B, 8'h00);
+        oam_write(8'h0C, 8'h50); oam_write(8'h0D, 8'h06); oam_write(8'h0E, 8'hC0); oam_write(8'h0F, 8'h00);
+        ppu_mask = 8'h14;                           // sprites only: nothing hides them
+        wait_for_raster(34, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "8x16 row 0 from the even tile, table from tile bit 0");
+        wait_for_raster(48, 78);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "8x16 row 7 from the even tile");
+        wait_for_raster(50, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 row 8 from the odd tile (tile + 1)");
+        wait_for_raster(64, 78);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 row 15 from the odd tile");
+        wait_for_raster(98, 78);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 vertical flip: top row is row 15 of the odd tile");
+        wait_for_raster(114, 78);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "8x16 vertical flip: row 8 is row 7 of the even tile");
+        wait_for_raster(128, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "8x16 vertical flip: bottom row is row 0 of the even tile");
+        wait_for_raster(162, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 horizontal and vertical flip: pixel 0 of the top row");
+        wait_for_raster(192, 78);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "8x16 horizontal and vertical flip: pixel 7 of the bottom row");
+        // An odd tile number selects table $1000 (both halves).
+        dut.r_chr[13'h1060] = 8'h00; dut.r_chr[13'h1068] = 8'h80;   // tile $06 row 0 in $1000: 2
+        oam_write(8'h10, 8'h70); oam_write(8'h11, 8'h07); oam_write(8'h12, 8'h00); oam_write(8'h13, 8'h00);
+        wait_for_raster(226, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 odd tile number: table $1000, top half its even tile");
+
         $display("PASS: nes_sprite Level K checks");
         $finish;
     end

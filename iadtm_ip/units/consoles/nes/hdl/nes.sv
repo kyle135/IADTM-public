@@ -463,7 +463,9 @@ module nes
         //-----------------------------------------//------------------------------------
         .A                  ( 16                ), // Address bus width (bits)
         .D                  ( 8                 ), // Data bus width (bits)
-        .DECIMAL_ENABLE     ( 1'b0              )) // NES Ricoh 2A03 keeps D flag but disables BCD arithmetic
+        .DECIMAL_ENABLE     ( 1'b0              ), // NES Ricoh 2A03 keeps D flag but disables BCD arithmetic
+        .RW_DURING_STALL    ( 1'b1              )) // R/W shows the cycle's direction while RDY holds it:
+                                                   // DMC DMA decides its halt from it in the same cycle
     u_cpu                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions

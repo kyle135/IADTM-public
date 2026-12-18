@@ -33,8 +33,11 @@
 # sprite_overflow row.
 # 2026-12-15, 87 of 91: dmc_dma_during_read4 and read_joy3/thorough_test join the suite;
 # thorough_test passes, the three DMC DMA rows below fail.
+# 2026-12-18, 91 of 91: the NES_SYNC_CHR build (the run's) now loads its CHR ROM planes
+# (they read as zeros: ppu_read_buffer's CHR reads and sprite 0 hits) and lets the CPU
+# read CHR whenever the background is off (dmc_dma_during_read4's readback of CHR RAM, which
+# had looked like corrupted writes); CNROM banks all 8 KB; $3000-$3EFF mirrors the
+# nametables; $2000 and the second $2005 write load t; DMC DMA halts on reads only,
+# 3 cycles for a load and 4 for a reload, repeating the halted read (dma_4016_read).
+# The list is empty: Gate X passes when every ROM passes.
 # path	issue	area
-ppu_read_buffer/test_ppu_read_buffer.nes	VER-032	Code run through the PPU registers ($2000-$3FFF) reaches $4013 and executes BRK; its sprite 0 hit, DMA and RAM-mirror cases pass
-dmc_dma_during_read4/dma_2007_write.nes	VER-032	DMC DMA during a $2007 write changes what is written (CRC EA702ADD)
-dmc_dma_during_read4/dma_4016_read.nes	VER-032	DMC DMA during a $4016 read: the ROM prints nothing in 300 frames
-dmc_dma_during_read4/read_write_2007.nes	VER-032	A $2007 read just before a write (STA $2007,X) does not behave normally (CRC 8567EE2D)

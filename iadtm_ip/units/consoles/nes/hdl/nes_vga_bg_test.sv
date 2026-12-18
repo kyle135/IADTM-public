@@ -735,8 +735,10 @@ module nes_vga_bg_test #(
     assign w_sel_hi        = r_d_use_nxt ? w_pat_hi_nxt : w_bg_pattern_high;
 `endif
     // Background pattern table base address selection based on PPU control register.
+    // CNROM (mapper 3) switches all 8 KB: the bank is CHR A17-A13 and PPUCTRL picks the
+    // half (A12), as without a mapper.
     assign w_bg_pattern_base = i_cart_mapper3_active ?
-                                {1'b0, i_cart_mapper3_chr_bank, 12'b0} :
+                                {i_cart_mapper3_chr_bank, i_ppu_ctrl[4], 12'b0} :
                                i_cart_mapper1_active ?
                                 (i_cart_chr_4k_mode ?
                                  (i_ppu_ctrl[4] ? {1'b0, i_cart_chr_bank1, 12'b0} :
@@ -1181,7 +1183,7 @@ module nes_vga_bg_test #(
                 fet_adr = i_cart_mapper4_active ?
                           f_mapper4_chr_adr({1'b0, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000}) :
                           i_cart_mapper3_active ?
-                          {i_cart_mapper3_chr_bank, fet_tile, 4'b0000} :
+                          {i_cart_mapper3_chr_bank, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000} :
                           i_cart_mapper1_active ?
                           {(fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
                            fet_tile[7:1], fet_row[3], 4'b0000} :
@@ -1190,7 +1192,7 @@ module nes_vga_bg_test #(
                 fet_adr = i_cart_mapper4_active ?
                           f_mapper4_chr_adr({1'b0, i_ppu_ctrl[3], fet_tile, 4'b0000}) :
                           i_cart_mapper3_active ?
-                          {i_cart_mapper3_chr_bank, fet_tile, 4'b0000} :
+                          {i_cart_mapper3_chr_bank, i_ppu_ctrl[3], fet_tile, 4'b0000} :
                           i_cart_mapper1_active ?
                           (i_ppu_ctrl[3] ? {i_cart_chr_bank1, fet_tile, 4'b0000} :
                            {i_cart_chr_bank0, fet_tile, 4'b0000}) :
@@ -1219,7 +1221,7 @@ module nes_vga_bg_test #(
                                 i_cart_mapper4_active ?
                                  f_mapper4_chr_adr(w_ppu_adr) :
                                 i_cart_mapper3_active ?
-                                 {1'b0, i_cart_mapper3_chr_bank, w_ppu_adr[11:0]} :
+                                 {i_cart_mapper3_chr_bank, w_ppu_adr[12:0]} :
                                 i_cart_mapper1_active ?
                                  (i_cart_chr_4k_mode ?
                                   (w_ppu_adr[12] ? {1'b0, i_cart_chr_bank1, w_ppu_adr[11:0]} :
@@ -1232,7 +1234,7 @@ module nes_vga_bg_test #(
     assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? (r_d_cpu_plane ? r_chr_b_hi : r_chr_b_lo) :
 `endif
                            ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? r_pal[f_pal_adr(w_ppu_adr[4:0])] : // Palette range
-                           ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? w_ppu_nt_rdat :                  // Nametable range
+                           ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h3EFF)) ? w_ppu_nt_rdat :                  // Nametable range ($3000-$3EFF mirrors $2000-$2EFF)
                            8'h00;
     // A palette read also loads the read buffer from the nametable byte "under" it
     // ($3F00-$3FFF mirrors $2F00-$2FFF; w_ppu_nt_adr already ignores bits 13:12).
@@ -1325,14 +1327,14 @@ module nes_vga_bg_test #(
                              i_ppu_ctrl[5] ?
                              (i_cart_mapper4_active ?
                               f_mapper4_chr_adr({1'b0, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
-                              i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile, 4'b0000} :
+                              i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000} :
                               i_cart_mapper1_active ?
                               {(w_fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
                                w_fet_tile[7:1], w_fet_row[3], 4'b0000} :
                               {5'b00000, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
                              (i_cart_mapper4_active ?
                               f_mapper4_chr_adr({1'b0, i_ppu_ctrl[3], w_fet_tile, 4'b0000}) :
-                              i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile, 4'b0000} :
+                              i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, i_ppu_ctrl[3], w_fet_tile, 4'b0000} :
                               i_cart_mapper1_active ?
                               (i_ppu_ctrl[3] ? {i_cart_chr_bank1, w_fet_tile, 4'b0000} :
                                {i_cart_chr_bank0, w_fet_tile, 4'b0000}) :
@@ -1350,7 +1352,13 @@ module nes_vga_bg_test #(
     // CHR RAM when the loaded game has no CHR ROM; the board's CHR bytes (in reset) take
     // port B; every address is masked to the game's CHR size, so its banks mirror.
     wire        w_chr_wr     = (i_ppu_dat_wr && i_rt_chr_ram && (w_ppu_adr <= 14'h1FFF)) || i_rt_chr_we;
-    wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr;
+    // Port B is the CPU's ($2007) outside the NES view, for a CHR write, and whenever
+    // background rendering is off: the raster is locked to the 2C02 in the frame-buffer
+    // build, so the view covers every visible scanline even with $2001 = 0, and a $2007
+    // read of CHR there returned the next-tile prefetch byte (dmc_dma_during_read4's
+    // readback, ppu_read_buffer #9). With the background off its next-tile bytes are
+    // never shown.
+    wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr || !i_ppu_mask[3];
     wire [17:0] w_chr_b_src  = i_rt_chr_we ? {1'b0, i_rt_chr_adr} : w_chr_cpu_adr;
     // The board's bytes go where it says (the mask is still the last game's while it loads)
     wire [16:0] w_plane_mask = i_rt_chr_we ? 17'h0FFFF : {1'b0, i_rt_chr_mask[16:4], i_rt_chr_mask[2:0]};
@@ -1360,7 +1368,13 @@ module nes_vga_bg_test #(
     wire [ 7:0] w_chr_b_wdat  = i_rt_chr_we ? i_rt_chr_dat : i_ppu_dat_out;
 `else
     wire        w_chr_wr     = i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr <= 14'h1FFF);
-    wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr;
+    // Port B is the CPU's ($2007) outside the NES view, for a CHR write, and whenever
+    // background rendering is off: the raster is locked to the 2C02 in the frame-buffer
+    // build, so the view covers every visible scanline even with $2001 = 0, and a $2007
+    // read of CHR there returned the next-tile prefetch byte (dmc_dma_during_read4's
+    // readback, ppu_read_buffer #9). With the background off its next-tile bytes are
+    // never shown.
+    wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr || !i_ppu_mask[3];
     wire [16:0] w_chr_b_full = w_chr_b_cpu ? {w_chr_cpu_adr[17:4], w_chr_cpu_adr[2:0]}
                                            : {w_pat_adr0_nxt[17:4], w_pat_adr0_nxt[2:0]};
     wire        w_chr_b_plane = w_chr_cpu_adr[3];
@@ -1507,14 +1521,14 @@ module nes_vga_bg_test #(
                 r_pal[f_pal_adr(w_ppu_adr[4:0])] <= i_ppu_dat_out;                          // Write the data to the palette RAM based on the PPU address, using the palette address function to handle mirroring.
             end     
 
-            if (i_ppu_dat_wr && (w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) begin   // Nametable range (0x2000 - 0x2FFF)
+            if (i_ppu_dat_wr && (w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h3EFF)) begin   // Nametable range (0x2000 - 0x3EFF; 0x3000 up mirrors 0x2000)
                 if (f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd0)                             // CIRAM (MMC5: not ExRAM or fill)
                     r_nametable[f_nt_idx(w_ppu_nt_adr)] <= i_ppu_dat_out;                   // Write the data to the nametable RAM based on the PPU address.
             end
 
             if (MMC5 && i_exram_wr)                                                         // MMC5 ExRAM, CPU $5C00-$5FFF
                 r_exram[i_exram_adr] <= i_exram_wdat;
-            else if (MMC5 && i_ppu_dat_wr && (w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF) &&
+            else if (MMC5 && i_ppu_dat_wr && (w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h3EFF) &&
                      (f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd2) && !w_mmc5_exram_mode[1])
                 r_exram[w_ppu_adr[9:0]] <= i_ppu_dat_out;                                   // PPUDATA into an ExRAM nametable
 

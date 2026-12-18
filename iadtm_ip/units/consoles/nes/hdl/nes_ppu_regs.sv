@@ -104,7 +104,7 @@ module nes_ppu_regs
     logic        r_sts_vblank;              // Vblank status flag
     logic        r_adr_latch;               // Write toggle shared by $2005 and $2006 (w)
     logic [13:0] r_ppu_adr;                 // PPU address register (v)
-    logic [ 5:0] r_ppu_t_hi;                // First $2006 write, held until the second (t)
+    logic [ 5:0] r_ppu_t_hi;                // t[13:8], copied to v by the second $2006 write
     logic        r_ppu_inc_pending;         // Pending increment flag
     logic [ 7:0] r_ppu_dat_rd_buf;          // PPU data read buffer
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
@@ -290,7 +290,10 @@ module nes_ppu_regs
 
             if (i_cpu_wr) begin
                 unique case (i_cpu_reg_adr)
-                    3'd0: o_ppu_ctrl <= i_cpu_wdat; // $2000 PPUCTRL
+                    3'd0: begin                    // $2000 PPUCTRL
+                        o_ppu_ctrl <= i_cpu_wdat;
+                        r_ppu_t_hi[3:2] <= i_cpu_wdat[1:0];   // t[11:10]: nametable select
+                    end
                     3'd1: o_ppu_mask <= i_cpu_wdat; // $2001 PPUMASK
                     3'd3: begin                    // $2003 OAMADDR
                         o_oam_adr         <= i_cpu_wdat;
@@ -307,10 +310,15 @@ module nes_ppu_regs
                         // First write targets X scroll, second write targets Y. $2005
                         // and $2006 share one write toggle (the 2C02's w), and a
                         // PPUSTATUS read resets it.
+                        // The second write also sets t's fine Y (t[14:12]) and coarse Y
+                        // (t[9:5]): a later lone second $2006 write copies them into v
+                        // (ppu_read_buffer TEST_VADDR).
                         if (!r_adr_latch) begin
                             o_ppu_scroll_x <= i_cpu_wdat;
                         end else begin
                             o_ppu_scroll_y <= i_cpu_wdat;
+                            r_ppu_t_hi[5:4] <= i_cpu_wdat[1:0];   // t[13:12]
+                            r_ppu_t_hi[1:0] <= i_cpu_wdat[7:6];   // t[9:8]
                         end
                         r_adr_latch <= ~r_adr_latch;
                     end

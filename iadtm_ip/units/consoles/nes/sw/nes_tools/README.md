@@ -26,6 +26,13 @@ the images in their own directory. Quartus does that by itself. Under
 Verilator, which opens files relative to its working directory, they prefix the
 directory of their own source file.
 
+With `--absolute-paths` (Gate X's per-ROM builds) the images are named by absolute path
+instead, and for a cartridge with CHR ROM the two pattern planes of the `NES_SYNC_CHR`
+build are written too (`nes_chr_lo.hex`, `nes_chr_hi.hex`: the bytes with address bit 3
+clear and set, each at the address without bit 3), named in `nes_chr_rom_data.svh` by
+`NES_CHR_LO_HEX_FILE` and `NES_CHR_HI_HEX_FILE`. The ZedBoard flow writes its own copies
+with `chr_init_to_hex.py`.
+
 For mapper 4 the header also defines `NES_CART_MMC3_REVISION`, the MMC3 IRQ
 counter revision `nes_mapper4` builds (its `REVISION` parameter): `"A"` (NEC
 MMC3A: a reload to 0 sets the IRQ only when `$C001` requested it) for a NES 2.0

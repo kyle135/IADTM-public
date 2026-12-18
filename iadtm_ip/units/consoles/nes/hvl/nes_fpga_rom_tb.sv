@@ -371,6 +371,33 @@ module nes_fpga_rom_tb;
         end
     end : GATE_W_EVENT_TRACE
 
+    // Gate Y: the 2A03 runs one cycle per three 2C02 dots. Every system run checks that
+    // exactly three dot ticks fall between consecutive CPU clock edges (BUG-063: there
+    // were 0.215).
+    int dots_per_cpu_cycle;
+    int cpu_cycles_checked;
+    initial begin
+        dots_per_cpu_cycle = -1;
+        cpu_cycles_checked = 0;
+    end
+    always @(posedge dut.w_sys_clk)
+        if (!dut.w_sys_rst_n || !dut.w_cpu_rst_n)
+            dots_per_cpu_cycle = -1;
+        else if (dut.w_ppu_tick && (dots_per_cpu_cycle >= 0))
+            dots_per_cpu_cycle = dots_per_cpu_cycle + 1;
+    always @(posedge dut.w_cpu_clk) begin
+        if (!dut.w_cpu_rst_n || !dut.w_sys_rst_n) begin
+            dots_per_cpu_cycle = -1;            // a reset (the bench presses it): count afresh
+        end else begin
+            if ((dots_per_cpu_cycle >= 0) && (dots_per_cpu_cycle != 3))
+                $fatal(1, "FAIL: %0d PPU dots in CPU cycle %0d, expected 3",
+                       dots_per_cpu_cycle, cpu_cycles_checked);
+            if (dots_per_cpu_cycle >= 0)
+                cpu_cycles_checked = cpu_cycles_checked + 1;
+            dots_per_cpu_cycle = 0;
+        end
+    end
+
     always @(posedge dut.w_cpu_clk) begin
         if (require_mapper4_integration && mapper4_irq_ack_pending) begin
             if (!dut.w_cpu_irq_n)
@@ -636,6 +663,9 @@ module nes_fpga_rom_tb;
                      nestest_cycle_note);
         public_done = 1'b1;
         if (passed) begin
+            if (cpu_cycles_checked == 0)
+                $fatal(1, "FAIL: no CPU cycle was checked for three PPU dots");
+            $display("INFO: %0d CPU cycles, each three PPU dots", cpu_cycles_checked);
             $display("PASS: public ROM (%s, %s)", public_protocol, reason);
             $finish;
         end else begin
@@ -1013,8 +1043,12 @@ module nes_fpga_rom_tb;
 
         if (require_mapper4_integration)
             $display("PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks");
-        else
+        else begin
+            if (cpu_cycles_checked == 0)
+                $fatal(1, "FAIL: no CPU cycle was checked for three PPU dots");
+            $display("INFO: %0d CPU cycles, each three PPU dots", cpu_cycles_checked);
             $display("PASS: entry point reached, enabled checks passed, VGA active, PPM written");
+        end
         $finish;
     end
 

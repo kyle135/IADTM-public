@@ -20,3 +20,4 @@ jobs:
         run: |
           make -C iadtm_ip/units/cpu/mos_6502 verilator_all
           make -C iadtm_ip/units/cpu/mos_6502/sw regression
+          make -C iadtm_ip/units/cpu/mos_6502/sw timing_test

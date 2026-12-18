@@ -12,6 +12,7 @@ module nes_ppu_regs_tb;
     reg  [7:0] cpu_wdata;
     reg  [7:0] cpu_open_bus;
     reg        ppu_vblank;
+    reg        vbl_first_dot;
     reg        ppu_sprite0_hit;
     reg        ppu_sprite_overflow;
     reg  [7:0] ppu_data_in;
@@ -40,7 +41,7 @@ module nes_ppu_regs_tb;
         .i_cpu_wdat         (cpu_wdata),
         .i_cpu_open_bus     (cpu_open_bus),
         .i_ppu_vblank       (ppu_vblank),
-        .i_ppu_vbl_first_dot(1'b0),
+        .i_ppu_vbl_first_dot(vbl_first_dot),
         .i_ppu_vblend_first_dot(1'b0),
         .i_ppu_sprite0_hit  (ppu_sprite0_hit),
         .i_ppu_sprite_overflow(ppu_sprite_overflow),
@@ -114,6 +115,7 @@ module nes_ppu_regs_tb;
         cpu_wdata        = 8'h00;
         cpu_open_bus     = 8'h15;
         ppu_vblank       = 1'b0;
+        vbl_first_dot    = 1'b0;
         ppu_sprite0_hit  = 1'b0;
         ppu_sprite_overflow = 1'b0;
         ppu_data_in      = 8'h00;
@@ -214,6 +216,93 @@ module nes_ppu_regs_tb;
         cpu_write_reg(3'd2, 8'hC0);                  // load the decay register (a $2002 write)
         cpu_read_reg(3'd7, read_val);
         check_eq8(read_val, 8'hF3, "palette read takes its high bits from the decay value");
+
+        // $2002 read against the vblank set (2C02 scanline 241 dot 1; nesdev "PPU frame
+        // timing"). A read one PPU clock before the set reads 0, and the flag and NMI never
+        // come that frame; a read on the set's clock or one after reads 1, clears the flag
+        // and suppresses the NMI; reads further off are ordinary. In this model the read
+        // takes the flag as it stood at the start of its CPU cycle, and i_ppu_vbl_first_dot
+        // says the set fell on the first of the cycle's three dots.
+        cpu_write_reg(3'd0, 8'h80);                  // NMI enabled
+        ppu_vblank = 1'b0;
+        @(posedge clk); #1;
+        cpu_read_reg(3'd2, read_val);                // flag clear
+
+        // (a) The set on the first dot of a $2002 read cycle: one clock after the read.
+        cpu_reg_addr = 3'd2; cpu_rd = 1'b1;
+        ppu_vblank = 1'b1; vbl_first_dot = 1'b1;
+        #1;
+        check_eq1(cpu_rdata[7], 1'b0, "$2002 read one clock before the vblank set reads 0");
+        check_eq1(nmi_n, 1'b1, "$2002 read one clock before the set: no NMI in its cycle");
+        @(posedge clk); #1;
+        cpu_rd = 1'b0;
+        repeat (4) begin
+            check_eq1(nmi_n, 1'b1, "$2002 read one clock before the set suppresses the NMI");
+            @(posedge clk); #1;
+        end
+        cpu_read_reg(3'd2, read_val);
+        check_eq1(read_val[7], 1'b0, "$2002 read one clock before the set: the flag never sets");
+        ppu_vblank = 1'b0; vbl_first_dot = 1'b0;
+        @(posedge clk); #1;
+
+        // (b) The set later in a $2002 read cycle: the read was two or more clocks early.
+        cpu_reg_addr = 3'd2; cpu_rd = 1'b1;
+        ppu_vblank = 1'b1; vbl_first_dot = 1'b0;
+        #1;
+        check_eq1(cpu_rdata[7], 1'b0, "$2002 read two clocks before the set reads 0");
+        @(posedge clk); #1;
+        cpu_rd = 1'b0;
+        #1;
+        check_eq1(nmi_n, 1'b0, "$2002 read two clocks before the set: the NMI comes");
+        cpu_read_reg(3'd2, read_val);
+        check_eq1(read_val[7], 1'b1, "$2002 read two clocks before the set: the flag sets");
+        ppu_vblank = 1'b0;
+        @(posedge clk); #1;
+        cpu_read_reg(3'd2, read_val);
+
+        // (c) The set late in one cycle, a $2002 read in the next: on the set's clock or
+        // one after. It reads 1 and clears the flag, and the NMI never asserts.
+        ppu_vblank = 1'b1; vbl_first_dot = 1'b0;
+        #1;
+        check_eq1(nmi_n, 1'b1, "vblank set late in a cycle: no NMI in that cycle yet");
+        @(posedge clk); #1;
+        cpu_reg_addr = 3'd2; cpu_rd = 1'b1;
+        #1;
+        check_eq1(cpu_rdata[7], 1'b1, "$2002 read just after the set reads 1");
+        check_eq1(nmi_n, 1'b1, "$2002 read just after the set suppresses the NMI");
+        @(posedge clk); #1;
+        cpu_rd = 1'b0;
+        repeat (3) begin
+            check_eq1(nmi_n, 1'b1, "$2002 read just after the set: the NMI stays off");
+            @(posedge clk); #1;
+        end
+        cpu_read_reg(3'd2, read_val);
+        check_eq1(read_val[7], 1'b0, "$2002 read just after the set cleared the flag");
+        ppu_vblank = 1'b0;
+        @(posedge clk); #1;
+
+        // (d) The set on a cycle's first dot with no read: NMI in that same cycle, and a
+        // $2002 read in the next cycle reads 1 (too late to suppress it).
+        ppu_vblank = 1'b1; vbl_first_dot = 1'b1;
+        #1;
+        check_eq1(nmi_n, 1'b0, "vblank set on a cycle's first dot: NMI in that cycle");
+        @(posedge clk); #1;
+        cpu_read_reg(3'd2, read_val);
+        check_eq1(read_val[7], 1'b1, "$2002 read after an early set reads 1");
+        ppu_vblank = 1'b0; vbl_first_dot = 1'b0;
+        @(posedge clk); #1;
+
+        // The second $2006 write copies all of t to v, and $2000 (t[11:10]) and the second
+        // $2005 write (fine Y in t[14:12], coarse Y in t[9:5]) write t as well: with no first
+        // $2006 write in between they reach the PPUDATA address (ppu_read_buffer TEST_VADDR).
+        cpu_read_reg(3'd2, read_val);                // w = 0
+        cpu_write_reg(3'd0, 8'h03);                  // t[11:10] = 3
+        cpu_write_reg(3'd5, 8'h20);                  // coarse X 4 (w = 1)
+        cpu_write_reg(3'd5, 8'h0A);                  // fine Y 2, coarse Y 1 (w = 0)
+        cpu_write_reg(3'd5, 8'h20);                  // w = 1
+        cpu_write_reg(3'd6, 8'h24);                  // second write: v = t = $2C24
+        check_eq8(ppu_addr_hi, 8'h2C, "second $2006 write copies t[13:8] set by $2000 and $2005");
+        check_eq8(ppu_addr_lo, 8'h24, "second $2006 write sets t[7:0]");
 
         $display("PASS: nes_ppu_regs directed semantics checks");
         $finish;

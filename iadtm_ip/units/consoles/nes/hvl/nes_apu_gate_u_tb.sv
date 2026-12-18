@@ -175,15 +175,20 @@ module nes_apu_gate_u_tb;
         write_reg(5'h12, 8'hFF);
         write_reg(5'h13, 8'h01);
         write_reg(5'h15, 8'h10);
-        if (!dmc_req || (dmc_addr != 16'hFFC0))
+        // A load DMA ($4015 with the buffer empty) may try to halt the CPU from the third
+        // cycle after the write (nesdev "DMA"): the request waits two cycles.
+        if (dmc_req || !dut.o_dmc_dma_load)
+            $fatal(1, "FAIL: load DMC request before the third cycle after $4015");
+        repeat (2) @(negedge clk);
+        if (!dmc_req || !dut.o_dmc_dma_load || (dmc_addr != 16'hFFC0))
             $fatal(1, "FAIL: initial DMC request");
         provide_dmc(8'hA5);
         if (!dut.r_dmc_buffer_full || dmc_req || (dut.r_dmc_cur_adr != 16'hFFC1))
             $fatal(1, "FAIL: DMC sample-buffer prefetch");
         while (dut.r_dmc_buffer_full)
             @(negedge clk);
-        if (!dmc_req || (dut.r_dmc_bits_remaining != 4'd8))
-            $fatal(1, "FAIL: DMC get/put overlap");
+        if (!dmc_req || dut.o_dmc_dma_load || (dut.r_dmc_bits_remaining != 4'd8))
+            $fatal(1, "FAIL: DMC get/put overlap (a reload request)");
 
         write_reg(5'h15, 8'h00);
         write_reg(5'h10, 8'hCF);

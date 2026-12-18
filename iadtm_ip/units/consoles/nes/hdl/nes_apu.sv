@@ -26,6 +26,7 @@ module nes_apu
     // DMC DMA Interface                        // Descriptions
     //------------------------------------------//---------------------------------------
     output logic        o_dmc_dma_req,          // DMC DMA request
+    output logic        o_dmc_dma_load,         // The request is a load ($4015), not a reload
     output logic [15:0] o_dmc_dma_adr,          // DMC DMA address
     input  wire         i_dmc_dma_val,          // DMC DMA valid
     input  wire  [ 7:0] i_dmc_dma_dat,          // DMC DMA data
@@ -107,6 +108,8 @@ module nes_apu
     logic [3:0]  r_dmc_bits_remaining;          // DMC bits remaining
     logic [7:0]  r_dmc_buffer;
     logic        r_dmc_buffer_full;
+    logic        r_dmc_load;                    // A load DMA ($4015 with the buffer empty) is due
+    logic [ 1:0] r_dmc_load_hold;               // Cycles until the load DMA may try to halt
     logic        r_dmc_silence;
     // Frame Counter                            //---------------------------------------
     logic [7:0]  r_sts_ena;                     // Status enable register
@@ -311,9 +314,15 @@ module nes_apu
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------    
     // DMA request and address assignments for DMC channel. //---------------------------
+    // A load DMA tries to halt on a get in the second APU cycle after the $4015 write
+    // (the 3rd or 4th CPU cycle after it, nesdev "DMA"): the request is held for the two
+    // cycles after the write. nes_dmc_dma picks the cycle (get for a load, put for a
+    // reload, then the next CPU read).
     assign o_dmc_dma_req = r_sts_ena[4] &&
                            (r_dmc_len != 12'd0) &&
-                           !r_dmc_buffer_full;
+                           !r_dmc_buffer_full &&
+                           (r_dmc_load_hold == 2'd0);
+    assign o_dmc_dma_load = r_dmc_load;
     assign o_dmc_dma_adr = r_dmc_cur_adr;                   // Current address for DMC DMA transfer
     assign o_irq_n = ~(r_frame_irq || r_dmc_irq);           // Active-low IRQ output, asserted when either frame or DMC IRQ is active
     assign w_quarter_frame = ((r_frame_reset_delay == 3'd1) && r_frame_pending_ctrl[7]) ||
@@ -451,6 +460,8 @@ module nes_apu
             r_dmc_bits_remaining <= 4'd8;
             r_dmc_buffer        <= 8'd0;
             r_dmc_buffer_full   <= 1'b0;
+            r_dmc_load          <= 1'b0;
+            r_dmc_load_hold     <= 2'd0;
             r_dmc_silence       <= 1'b1;
             r_sts_ena     <= 8'h00;
             // Reset acts as if $4017 were rewritten with the last value written
@@ -482,6 +493,9 @@ module nes_apu
                     r_frame_reset_delay <= r_frame_reset_delay - 3'd1;
                 end
             end
+
+            if (r_dmc_load_hold != 2'd0)
+                r_dmc_load_hold <= r_dmc_load_hold - 2'd1;
 
             if (i_cpu_wr) begin
                 unique case (i_cpu_reg_adr)                         // CPU register address decoding                    
@@ -657,12 +671,17 @@ module nes_apu
                         if (!i_cpu_wdat[2]) r_triangle_len <= 8'd0;
                         if (!i_cpu_wdat[3]) r_noise_len    <= 8'd0;
                         if (!i_cpu_wdat[4]) begin               // DMC channel disabled
-                            r_dmc_len <= 12'd0;
+                            r_dmc_len  <= 12'd0;
+                            r_dmc_load <= 1'b0;
                         end
                         if ( i_cpu_wdat[4] &&                   // DMC channel enabled
                             (r_dmc_len == 12'd0)) begin         //  and length is zero
                             r_dmc_len <= {r_dmc_sample_len, 4'b0000} + 12'd1;   // Set DMC length based on sample length
                             r_dmc_cur_adr <= {2'b11, r_dmc_sample_adr, 6'b000000}; // Set DMC current address based on sample address
+                            if (!r_dmc_buffer_full) begin       // A load DMA fills the empty buffer
+                                r_dmc_load      <= 1'b1;
+                                r_dmc_load_hold <= 2'd2;
+                            end
                         end
                     end
                     5'h17: begin                                    // CPU register 0x17 (frame counter)
@@ -678,6 +697,7 @@ module nes_apu
             if (i_dmc_dma_val) begin
                 r_dmc_buffer <= i_dmc_dma_dat;
                 r_dmc_buffer_full <= 1'b1;
+                r_dmc_load <= 1'b0;
                 if (r_dmc_len > 12'd1) begin
                     r_dmc_len <= r_dmc_len - 12'd1;
                     r_dmc_cur_adr <= (r_dmc_cur_adr == 16'hFFFF) ?

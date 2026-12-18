@@ -159,6 +159,14 @@ module nes_cpu_map
     logic [ 7:0] w_dma_oam_adr;                     // OAM DMA address (0-255)
     logic [ 7:0] w_dma_oam_dat;                     // OAM DMA data (from source page)
     logic        w_dmc_dma_req;                     // DMC DMA request strobe (1=request, 0=idle)
+    logic        w_dmc_dma_load;                    // DMC DMA request is a load ($4015)
+    logic        w_dmc_dma_get;                     // DMC DMA get cycle (its own bus read)
+    logic        w_alias_sel;                       // Get cycle while the CPU reads $4000-$401F
+    logic [15:0] w_reg_adr;                         // Address the 2A03's internal registers decode
+    logic        w_joy1_rd;                         // $4016 read in this cycle
+    logic        w_joy2_rd;                         // $4017 read in this cycle
+    logic        r_joy1_rd;                         // $4016 read in the last cycle
+    logic        r_joy2_rd;                         // $4017 read in the last cycle
     logic [15:0] w_dmc_dma_adr;                     // DMC DMA source address (from APU)
     logic        w_dmc_dma_act;                     // DMC DMA active flag (1=active, 0=idle)
     logic [15:0] w_dmc_dma_bus_adr;                 // DMC DMA bus address (from source page)
@@ -191,13 +199,24 @@ module nes_cpu_map
     //-----------------------------------------------------------------------------------
     // Read/write split from R/W# pin convention used by this 6502 core:
     //   1 -> read cycle, 0 -> write cycle.
+    // DMC DMA (nes_dmc_dma) halts the CPU only on a read. In its halt, dummy and
+    // alignment cycles the halted CPU's read stays on the bus and is a read like any
+    // other (a $2007 read increments v again, a $4016 read clocks the pad, ...); only
+    // the get cycle reads the sample address. The CPU never writes while it is halted.
     assign w_cpu_raw_wr = ~i_cpu_rd_wr_n;
-    assign w_cpu_rd = i_cpu_rd_wr_n & ~w_dma_act & ~w_dmc_dma_act;
+    assign w_cpu_rd = i_cpu_rd_wr_n & ~w_dma_act & ~w_dmc_dma_get;
     assign w_cpu_wr = w_cpu_raw_wr & ~w_dma_act & ~w_dmc_dma_act;
     assign w_bus_adr = w_dma_act ? w_dma_src_adr :
-                        w_dmc_dma_act ? w_dmc_dma_bus_adr : i_cpu_adr;
+                        w_dmc_dma_get ? w_dmc_dma_bus_adr : i_cpu_adr;
+    // The 2A03 decodes its own registers from address bits 15-5 of the CPU core and
+    // bits 4-0 of the DMA address, so a get cycle while the halted CPU reads
+    // $4000-$401F also reads register $4000 + (sample address & $1F) (nesdev "DMA").
+    assign w_alias_sel = w_dmc_dma_get && (i_cpu_adr[15:5] == 11'h200) && i_cpu_rd_wr_n;
+    assign w_reg_adr   = w_alias_sel ? {11'h200, w_dmc_dma_bus_adr[4:0]} : i_cpu_adr;
+    // A $4014 write cannot meet a DMC DMA: the DMC halts the CPU only on a read, and
+    // the CPU issues no write while it is halted.
     assign w_dma_start = w_cpu_raw_wr && (i_cpu_adr == 16'h4014) &&
-                         !r_dma_wr_held && !w_dma_act && !w_dmc_dma_act;
+                         !r_dma_wr_held && !w_dma_act;
     assign o_cpu_rdy_n = ~(w_dma_act || w_dmc_dma_act);
     assign o_cpu_irq_n = w_apu_irq_n & w_cart_mapper4_irq_n;
     assign o_ppu_oam_wr = w_dma_act ? w_dma_oam_wr : w_ppu_oam_wr;
@@ -213,14 +232,19 @@ module nes_cpu_map
     assign w_ppu_rd  = w_ppu_sel & (w_cpu_rd | w_dma_rd);
     assign w_ppu_wr  = w_ppu_sel & w_cpu_wr;
 
-    assign w_apu_reg = i_cpu_adr[4:0];
-    assign w_apu_rd  = w_cpu_rd & (i_cpu_adr == 16'h4015);
+    assign w_apu_reg = w_reg_adr[4:0];
+    assign w_apu_rd  = (w_cpu_rd | w_alias_sel) & (w_reg_adr == 16'h4015);
     assign w_apu_wr  = w_cpu_wr & (((i_cpu_adr >= 16'h4000) && (i_cpu_adr <= 16'h4013)) ||
                                    (i_cpu_adr == 16'h4015) || (i_cpu_adr == 16'h4017));
 
-    // Joypad ports are read-driven shift interfaces.
-    assign w_joy1_rd_pulse = w_cpu_rd & (i_cpu_adr == 16'h4016);
-    assign w_joy2_rd_pulse = w_cpu_rd & (i_cpu_adr == 16'h4017);
+    // Joypad ports are read-driven shift interfaces. The 2A03 holds a port's /OE low
+    // through consecutive reads of it, so a controller sees one clock per run of reads
+    // (DMC DMA repeats a halted $4016 read; the get cycle ends the run unless it aliases
+    // to the same port).
+    assign w_joy1_rd = (w_cpu_rd | w_alias_sel) & (w_reg_adr == 16'h4016);
+    assign w_joy2_rd = (w_cpu_rd | w_alias_sel) & (w_reg_adr == 16'h4017);
+    assign w_joy1_rd_pulse = w_joy1_rd & ~r_joy1_rd;
+    assign w_joy2_rd_pulse = w_joy2_rd & ~r_joy2_rd;
 
     always_comb begin
         w_bus_rdat = r_open_bus;
@@ -254,7 +278,11 @@ module nes_cpu_map
             r_dma_wr_held <= 1'b0;
             r_cpu_cycle_odd <= 1'b0;
             r_open_bus   <= 8'h00;
+            r_joy1_rd    <= 1'b0;
+            r_joy2_rd    <= 1'b0;
         end else begin
+            r_joy1_rd <= w_joy1_rd;
+            r_joy2_rd <= w_joy2_rd;
             r_dma_wr_held <= w_cpu_raw_wr && (i_cpu_adr == 16'h4014);
             r_cpu_cycle_odd <= ~r_cpu_cycle_odd;
 
@@ -403,13 +431,15 @@ module nes_cpu_map
         //-------------------------------------------//-----------------------------------
         // CPU Interface                             // Size & Descriptions
         //-------------------------------------------//-----------------------------------
-        .i_req             ( w_dmc_dma_req &&        // [ 1] DMC DMA request strobe (1=request, 0=idle)
-                            !w_dma_act &&            //      DMA is not currently active
-                            !w_dma_start          ), //      DMA is not starting
-        .i_cpu_cycle_odd   ( r_cpu_cycle_odd      ), // [ 1] CPU cycle parity
+        .i_req             ( w_dmc_dma_req        ), // [ 1] DMC DMA request (level)
+        .i_req_load        ( w_dmc_dma_load       ), // [ 1] Load ($4015) rather than reload
+        .i_get             ( !r_cpu_cycle_odd     ), // [ 1] Get cycle (OAM DMA reads on these)
+        .i_cpu_rd          ( i_cpu_rd_wr_n        ), // [ 1] The CPU reads in this cycle
+        .i_block           ( w_dma_act            ), // [ 1] OAM DMA active (its start is a write cycle)
         .i_src_adr         ( w_dmc_dma_adr        ), // [16] DMC DMA source address (from APU)
         .i_src_dat         ( w_bus_rdat           ), // [ 8] DMC DMA source data (from CPU read)
         .o_act             ( w_dmc_dma_act        ), // [ 1] DMC DMA active flag (1=active, 0=idle)
+        .o_get             ( w_dmc_dma_get        ), // [ 1] DMC DMA get cycle
         .o_bus_adr         ( w_dmc_dma_bus_adr    ), // [16] DMC DMA bus address (from source page)
         .o_dat_val         ( w_dmc_dma_valid      ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
         .o_dat             ( w_dmc_dma_dat        ));// [ 8] DMC DMA data (from source page)
@@ -458,6 +488,7 @@ module nes_cpu_map
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
         .o_cpu_rdat        ( w_apu_rdat           ), // [ 8] CPU read data bus
         .o_dmc_dma_req     ( w_dmc_dma_req        ), // [ 1] DMC DMA request strobe (1=request, 0=idle)
+        .o_dmc_dma_load    ( w_dmc_dma_load       ), // [ 1] DMC DMA request is a load
         .o_dmc_dma_adr     ( w_dmc_dma_adr        ), // [16] DMC DMA source address (from APU)
         .i_dmc_dma_val     ( w_dmc_dma_valid      ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
         .i_dmc_dma_dat     ( w_dmc_dma_dat        ), // [ 8] DMC DMA data (from source page)

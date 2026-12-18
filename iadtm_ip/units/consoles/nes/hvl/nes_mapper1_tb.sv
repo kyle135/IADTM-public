@@ -29,6 +29,8 @@ module nes_mapper1_tb;
             $fatal(1, "FAIL [%0s] got=%02h exp=%02h", message, got, expected);
     endtask
 
+    // One CPU write, then a cycle without one: a 6502 never writes $8000-$FFFF on two
+    // cycles in a row except in a read-modify-write, whose second write the MMC1 ignores.
     task automatic write_bit(input logic bit_value);
         begin
             cpu_wdat = {7'b0, bit_value};
@@ -36,6 +38,24 @@ module nes_mapper1_tb;
             @(posedge clk);
             #1;
             cpu_wr = 1'b0;
+            @(posedge clk);
+            #1;
+        end
+    endtask
+
+    // A read-modify-write's two writes on consecutive cycles: first, then second.
+    task automatic write_rmw(input logic [7:0] first, input logic [7:0] second);
+        begin
+            cpu_wdat = first;
+            cpu_wr = 1'b1;
+            @(posedge clk);
+            #1;
+            cpu_wdat = second;
+            @(posedge clk);
+            #1;
+            cpu_wr = 1'b0;
+            @(posedge clk);
+            #1;
         end
     endtask
 
@@ -86,6 +106,8 @@ module nes_mapper1_tb;
         @(posedge clk);
         #1;
         cpu_wr = 1'b0;
+        @(posedge clk);
+        #1;
         write_serial(15'h0000, 5'b01000);
         cpu_prg_adr = 15'h0000;
         #1;
@@ -100,6 +122,40 @@ module nes_mapper1_tb;
         check(chr_bank0, 5'b00101, "CHR bank 0 serial write is retained");
         write_serial(15'h4000, 5'b01010);
         check(chr_bank1, 5'b01010, "CHR bank 1 serial write is retained");
+
+        // Consecutive-cycle writes: the MMC1 takes the first and ignores the second.
+        // INC $8000 on $FF writes $FF (reset) and then $00: with two bits already
+        // shifted in, the reset must win and the $00 must not start a new value.
+        cpu_prg_adr = 15'h2000;
+        write_bit(1'b1);
+        write_bit(1'b1);
+        write_rmw(8'hFF, 8'h00);
+        write_serial(15'h2000, 5'b10011);
+        check(chr_bank0, 5'b10011, "RMW $FF/$00: reset taken, second write ignored");
+        // ROR $A000 on $01 writes $01 and then $80: only the first is a data bit,
+        // so four more writes complete the value with $01's bit 0 as bit 0.
+        cpu_prg_adr = 15'h4000;
+        write_rmw(8'h01, 8'h80);
+        write_bit(1'b0);
+        write_bit(1'b1);
+        write_bit(1'b1);
+        write_bit(1'b0);
+        check(chr_bank1, 5'b01101, "RMW $01/$80: first write shifted, reset in second ignored");
+        // A third consecutive write is ignored too (it follows a write).
+        cpu_prg_adr = 15'h2000;
+        cpu_wdat = 8'h01; cpu_wr = 1'b1;
+        @(posedge clk); #1;
+        cpu_wdat = 8'h00;
+        @(posedge clk); #1;
+        cpu_wdat = 8'h00;
+        @(posedge clk); #1;
+        cpu_wr = 1'b0;
+        @(posedge clk); #1;
+        write_bit(1'b0);
+        write_bit(1'b0);
+        write_bit(1'b0);
+        write_bit(1'b1);
+        check(chr_bank0, 5'b10001, "three consecutive writes shift one bit");
 
         $display("PASS: nes_mapper1 MMC1 serial and PRG checks");
         $finish;

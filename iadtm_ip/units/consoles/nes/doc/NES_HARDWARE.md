@@ -401,10 +401,16 @@ bytes apart in CHR. With `NES_SYNC_CHR` the renderer stores the two planes in se
 dual-port memories (`r_chr_lo` for address bit 3 = 0, `r_chr_hi` for bit 3 = 1), each
 read at the address with bit 3 removed. One read then returns both planes of a row.
 Port A fetches the current tile (and the sprite fetch in horizontal blanking); port B
-fetches the next tile, serves CPU `$2007` accesses outside the NES window, and takes
-CHR RAM writes. The reads are registered, so the per-pixel signals that combine with
-them are delayed one clock (`r_d_*`) to stay aligned. A cartridge with CHR ROM gets
-only as much storage as its ROM needs. Without `NES_SYNC_CHR`, CHR is a single
+fetches the next tile, serves CPU `$2007` accesses outside the NES window and whenever
+the background is off (`$2001` bit 3 clear: its next-tile bytes are not shown), and
+takes CHR RAM writes. With `NES_FRAME_BUFFER` the window covers every visible scanline,
+rendering on or off, so before 2026-12-18 a `$2007` read of CHR there returned the
+renderer's prefetch byte. The reads are registered, so the per-pixel signals that
+combine with them are delayed one clock (`r_d_*`) to stay aligned. A cartridge with CHR
+ROM gets only as much storage as its ROM needs; the planes load with `$readmemh` from
+`NES_CHR_LO_HEX_FILE` and `NES_CHR_HI_HEX_FILE` (`nes_chr_lo.hex`, `nes_chr_hi.hex`:
+the ZedBoard flow writes them, and `nes_ines_to_cart.py --absolute-paths`, Gate X's
+flow, writes them beside its headers). Without `NES_SYNC_CHR`, CHR is a single
 asynchronously read array.
 
 ### Background
@@ -567,10 +573,24 @@ PRG both answer in the same cycle.
 
 ### DMC DMA
 
-When the DMC's sample buffer empties, the APU asks for the next byte
-(`o_dmc_dma_req`, `o_dmc_dma_adr`). The engine runs a halt cycle, a dummy cycle, an
-alignment cycle if needed, then the get cycle that captures the byte, and hands it to
-the APU. If it lands during OAM DMA, the two are arbitrated as on the 2A03.
+The APU asks for a sample byte (`o_dmc_dma_req`, `o_dmc_dma_adr`) in two cases
+(nesdev "DMA"):
+
+- a load, when `$4015` enables the DMC while its buffer is empty (`o_dmc_dma_load`): the
+  request is held for two cycles, and the halt is tried on the first get cycle after;
+- a reload, when the output unit empties the buffer: the halt is tried on a put cycle.
+
+The 6502 honours RDY only on a read, so `nes_dmc_dma` decides the halt in the cycle it
+takes, from the CPU's R/W pin (the core runs with `RW_DURING_STALL`, so the pin does not
+depend on RDY). A try on a write cycle fails and the next cycle tries again, whatever its
+parity. Then come a dummy cycle, an alignment cycle only if the dummy was a get, and
+the get that reads the sample: 3 cycles for a load, 4 for a reload. In the halt, dummy
+and alignment cycles the halted CPU's address stays on the bus as a read with its side
+effects: a `$2007` read increments v again on each, a `$2002` read clears vblank, and a
+`$4016` read is a longer run of reads for the controller (see below). Only the get cycle
+drives the sample address; if the CPU is reading `$4000`-`$401F`, the 2A03's registers
+decode `$4000` plus the sample address's low five bits in it. A DMC request while OAM
+DMA runs waits until OAM DMA ends (on the 2A03 the DMC steals cycles from it).
 
 ## 13. Controllers: `nes_joypad`
 
@@ -582,6 +602,12 @@ chip:
 2. Each read of `$4016` (pad 1) or `$4017` (pad 2) returns the next button in bit 0, in
    this order: A, B, Select, Start, Up, Down, Left, Right.
 3. After eight reads the register returns 1s.
+
+The 2A03 holds a port's /OE low through consecutive reads of it, so a pad is clocked once
+per run of reads, not per read (`nes_cpu_map` pulses `i_rd_pulse` on the first read of a
+run). A DMC DMA that halts a `$4016` read makes such a run, then its get cycle ends it, and
+the CPU's own read is a second run: one button is lost (`dma_4016_read`). Bits 7-1 of a
+`$4016`/`$4017` read are open bus, the last byte on the CPU's bus (`$40` after `LDA $4016`).
 
 `nes` inverts the active-low button inputs, so the pads see 1 = pressed.
 
@@ -621,9 +647,9 @@ bitstream holds one game. Loading another means rebuilding, except in the ZedBoa
 | iNES | Name | PRG | CHR | Other |
 | --- | --- | --- | --- | --- |
 | 0 | NROM | 16 or 32 KB, fixed (16 KB mirrored) | 8 KB fixed | |
-| 1 | MMC1 | 32 KB or 16 + 16 KB, four modes | Two 4 KB or one 8 KB bank | 5-write serial port; a write with bit 7 set resets it; mirroring control |
+| 1 | MMC1 | 32 KB or 16 + 16 KB, four modes | Two 4 KB or one 8 KB bank | 5-write serial port; a write with bit 7 set resets it; a write on the cycle after another is ignored (a read-modify-write's second); mirroring control |
 | 2 | UxROM | 16 KB switchable at `$8000`, last bank fixed at `$C000` | 8 KB (usually RAM) | Bus conflicts |
-| 3 | CNROM | Fixed | 8 KB switchable | Bus conflicts |
+| 3 | CNROM | Fixed | 8 KB switchable (both pattern tables; PPU A12 picks the half) | Bus conflicts |
 | 4 | MMC3 | Four 8 KB windows, two modes | Two 2 KB + four 1 KB, two modes | Scanline IRQ from A12; revision A or B counter |
 | 5 | MMC5 | Modes 0-3 (32 KB to 4 x 8 KB), ROM or RAM per window | Separate sprite and background bank sets, `$5130` upper bits | Quadrant nametable map, fill mode, 1 KB ExRAM, extended attributes, scanline IRQ, 8 x 8 multiplier |
 | 7 | AxROM | 32 KB switchable | 8 KB RAM | One-screen mirroring select, bus conflicts |
