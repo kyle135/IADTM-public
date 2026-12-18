@@ -334,6 +334,11 @@ _start:
     W     CHCR(4), 0x01000201
     WAITCH 4, 61
     CHECK $t1, 0x00000201, 61
+1:  lhu   $t1, SPU_STAT($s0)           // the FIFO drains to sound RAM (bit 10, busy)
+    nop
+    andi  $t1, $t1, 0x0400
+    bnez  $t1, 1b
+    nop
     lhu   $t1, SPU_STAT($s0)           // the DMA write raised the SPU interrupt
     nop
     andi  $t1, $t1, 0x0040
@@ -342,16 +347,16 @@ _start:
     andi  $t1, $t1, 0x0200
     CHECK $t1, 0x0200, 69
     W     I_STAT, 0
-    li    $t0, 0x8030                  // acknowledge
+    li    $t0, 0x8000                  // acknowledge, and stop (mode 3 would start a fill)
     sh    $t0, SPU_CNT($s0)
+    li    $t0, 0x0200                  // the address first: mode 3 starts the FIFO filling
+    sh    $t0, SPU_TADDR($s0)
     li    $t0, 0x8070                  // interrupt again, transfer mode 3: DMA read
     sh    $t0, SPU_CNT($s0)
-    lhu   $t1, SPU_STAT($s0)           // bits 7, 9 (DMA read), 5-4
+    lhu   $t1, SPU_STAT($s0)           // bits 7, 10 (filling; 9, DMA read, once full), 5-4
     nop
     andi  $t1, $t1, 0x07FF
-    CHECK $t1, 0x02B0, 62
-    li    $t0, 0x0200
-    sh    $t0, SPU_TADDR($s0)
+    CHECK $t1, 0x04B0, 62
     W     MADR(4), 0x00005100
     W     BCR(4), 0x00010004
     W     CHCR(4), 0x01000200

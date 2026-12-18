@@ -229,6 +229,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         .o_aud_r          (                ),
         .o_aud_valid      (                ),
         .o_late           (                ),
+        .o_ff_move        (                ),
         .o_ram_we         (                ),
         .o_ram_re         (                ),
         .o_ram_addr       (                ),
@@ -318,6 +319,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         .i_dma_data        ( 32'd0                                            ),
         .i_dma_done        ( 1'b0                                             ),
         .i_dma_seg         ( 1'b0                                             ),
+        .i_spu_ff          ( u_spu.o_ff_move                                  ),
         .i_wait_cycles     ( wait_cycles                                      )
     );
 

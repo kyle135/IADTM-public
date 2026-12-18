@@ -26,7 +26,20 @@
 //
 //      Commands wait ACK_CLKS after their write and while an interrupt is unacknowledged,
 //      then give INT3 (or INT5: status, error). Implemented: 01-16h, 19h (04, 05, 20-25h),
-//      1Ah, 1Bh, 1Ch, 1Eh. 1Dh (GetQ), 1Fh and the rest answer 40h, invalid command.
+//      1Ah-1Eh. 1Fh and the rest answer 40h, invalid command.
+//      GetQ (1Dh, adr, point; FEAT-040), from psx-spx (the drive reports vC1, which has
+//      it): INT3 (status), then after a seek to the lead-in (SEEK_CLKS + 64 clocks a
+//      sector from the head, as Setloc's seeks) INT2 with the point's 10 bytes of
+//      subchannel Q and the low byte of the audio peak: ADR/control (41h a data track,
+//      01h audio; A0h is track 1's, A1h and A2h the last track's), 00 (TNO), the point,
+//      00 00 00 (the lead-in's running time: VERIFY, the image does not hold it), 00,
+//      then PMIN PSEC PFRAME: a track's start (as GetTD's, with frames), for A0h the
+//      first track and 20h (CD-XA, track 1 data) or 00h, for A1h the last track, for
+//      A2h the lead-out. It stops a read or play, as SetSession does; the head's place
+//      is kept. ADR other than 1 or a point not on the disc: INT3, then after
+//      GETQ_TIMEOUT_CLKS (psx-spx's 6 seconds) INT5 (status | 04h, 04h: VERIFY; psx-spx
+//      gives two INT5s and the drive then plays track 1, which is not modelled). With
+//      no disc or the motor off: INT5 (80h). DuckStation has no GetQ.
 //      One interrupt at a time, at least INT_GAP_CLKS after the last acknowledge: door,
 //      command, second response, sector, report, end of disc.
 //
@@ -60,7 +73,8 @@ module ps1_cdrom
     parameter int STOP_CLKS     = 13863114, // Stop (0D38ACAh),
     parameter int INIT_CLKS     = 4000000,  // Init
     parameter int SPIN_CLKS     = 33868800, // motor on; ReadTOC
-    parameter int SEEK_CLKS     = 2000000   // the shortest seek
+    parameter int SEEK_CLKS     = 2000000,  // the shortest seek
+    parameter int GETQ_TIMEOUT_CLKS = 203212800  // GetQ with no such point: about 6 s
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -110,10 +124,10 @@ module ps1_cdrom
 
     typedef enum logic [1:0] { D_IDLE, D_SEEK, D_READ, D_PLAY } t_drv;
     typedef enum logic [1:0] { A_SEEKL, A_SEEKP, A_READ, A_PLAY } t_after;
-    typedef enum logic [2:0] { S_STAT, S_MOTOR, S_STOP, S_ID, S_ERR, S_SESS } t_sec;
+    typedef enum logic [2:0] { S_STAT, S_MOTOR, S_STOP, S_ID, S_ERR, S_SESS, S_GETQ } t_sec;
     typedef enum logic [4:0] {
         X_IDLE, X_EXEC, X_LK, X_LK2, X_CV, X_CV2, X_CV3, X_POS, X_REP, X_REP2, X_REP3,
-        X_READ, X_PLAYT, X_GOPLAY, X_TD, X_TD2, X_LP, X_LP2
+        X_READ, X_PLAYT, X_GOPLAY, X_TD, X_TD2, X_LP, X_LP2, X_GQ
     } t_ex;
 
     //-----------------------------------------------------------------------------------
@@ -158,6 +172,8 @@ module ps1_cdrom
     logic [ 7:0] r_cv_mm, r_cv_ss, r_cv_ff; // BCD
     logic [ 7:0] r_rel_m, r_rel_s, r_rel_f;
     logic [ 7:0] r_rep [0:7];
+    logic [ 7:0] r_gq_ctl, r_gq_pt, r_gq_m, r_gq_s, r_gq_f;   // GetQ's answer
+    logic [31:0] r_gq_tmr;                                   // its seek to the lead-in
 
     // Interrupts to come
     logic        r_door_pend, r_sec_pend, r_dat_pend, r_rep_pend, r_end_pend;
@@ -252,6 +268,13 @@ module ps1_cdrom
     wire  [18:0] w_target  = r_loc_pend ? r_loc : r_cur;
     wire  [31:0] w_toc_lk  = r_toc[r_lk_i];
     wire  [31:0] w_toc_par = r_toc[7'(unbcd(r_par[0]))];
+    // GetQ: the point (a track on the disc, or A0h-A2h), its TOC entry, the last track's
+    wire  [31:0] w_toc_q    = r_toc[7'(unbcd(r_par[1]))];
+    wire  [31:0] w_toc_last = r_toc[r_last];
+    wire         w_gq_point = (r_par[1] == 8'hA0) || (r_par[1] == 8'hA1) || (r_par[1] == 8'hA2)
+                           || (is_bcd(r_par[1]) && (r_par[1] != 8'h00)
+                               && (unbcd(r_par[1]) <= {1'b0, r_last}));
+    wire         w_gq_unused = &{1'b0, w_toc_q[30:19], w_toc_last[30:0]};
     wire  [18:0] w_lk_from = w_toc_lk[18:0] - {7'd0, w_toc_lk[30:19]};   // first frame, pregap and all
     wire  [31:0] w_period  = r_mode[7] ? 32'(SECTOR_CLKS / 2) : 32'(SECTOR_CLKS);
 
@@ -413,12 +436,13 @@ module ps1_cdrom
             8'h03:                w_par_ok = (r_par_n <= 5'd1);
             8'h0D:                w_par_ok = (r_par_n == 5'd2);
             8'h0E, 8'h12, 8'h14:  w_par_ok = (r_par_n == 5'd1);
+            8'h1D:                w_par_ok = (r_par_n == 5'd2);
             8'h19:                w_par_ok = (r_par_n != 5'd0);
             8'h1C:                w_par_ok = 1'b1;
             default:              w_par_ok = (r_par_n == 5'd0);
         endcase
         w_need_disc = ((r_cmd >= 8'h02) && (r_cmd <= 8'h09)) || ((r_cmd >= 8'h0B) && (r_cmd <= 8'h0D))
-                   || ((r_cmd >= 8'h10) && (r_cmd <= 8'h16)) || (r_cmd == 8'h1B);
+                   || ((r_cmd >= 8'h10) && (r_cmd <= 8'h16)) || (r_cmd == 8'h1B) || (r_cmd == 8'h1D);
     end
 
     // A tick with a sample to play (Play's first waits for its track to be looked up)
@@ -438,6 +462,8 @@ module ps1_cdrom
                 r_atv[i]   <= i[0] ? 8'h00 : 8'h80;
             end
             for (int i = 0; i < 8; i++) r_rep[i] <= 8'd0;
+            r_gq_ctl <= 8'd0; r_gq_pt <= 8'd0; r_gq_m <= 8'd0; r_gq_s <= 8'd0; r_gq_f <= 8'd0;
+            r_gq_tmr <= 32'd0;
             r_bfrd <= 1'b0; r_fslot <= 2'd0; r_dslot <= 2'd0; r_pslot <= 2'd0;
             r_dfull <= 1'b0; r_dnew <= 1'b0; r_dvalid <= 1'b0; r_sm2 <= 4'd0;
             r_fptr <= 12'd0; r_fleft <= 12'd0; r_fpad_at <= 12'd0; r_fword <= 32'd0;
@@ -761,6 +787,13 @@ module ps1_cdrom
                                 end
                                 S_ERR:   raise(3'd5, 5'd2, w_stat | 8'h04, 8'h04);
                                 S_SESS:  raise(3'd5, 5'd2, w_stat | 8'h04, 8'h40);
+                                S_GETQ: begin                   // 10 bytes of Q, the peak's low byte
+                                    raise(3'd2, 5'd11, r_gq_ctl, 8'h00);
+                                    r_rsp[2] <= r_gq_pt;
+                                    for (int i = 3; i < 7; i++) r_rsp[i] <= 8'h00;
+                                    r_rsp[7] <= r_gq_m; r_rsp[8] <= r_gq_s; r_rsp[9] <= r_gq_f;
+                                    r_rsp[10] <= r_peak[7:0];
+                                end
                                 S_MOTOR: begin
                                     r_motor <= w_disc;
                                     raise(3'd2, 5'd1, (w_stat & ~8'h02) | {6'd0, w_disc, 1'b0}, 8'h00);
@@ -787,7 +820,7 @@ module ps1_cdrom
 
                 //-----------------------------------------------------------------------
                 X_EXEC: begin
-                    if ((r_cmd == 8'h00) || (r_cmd == 8'h17) || (r_cmd == 8'h18) || (r_cmd == 8'h1D)
+                    if ((r_cmd == 8'h00) || (r_cmd == 8'h17) || (r_cmd == 8'h18)
                         || (r_cmd > 8'h1E))                   refuse(8'h40);
                     else if (!w_par_ok)                       refuse(8'h20);
                     else if (w_need_disc && !w_disc)          refuse(8'h80);
@@ -918,6 +951,31 @@ module ps1_cdrom
                             8'h25:   name9("CXD1199BQ");
                             default: refuse(8'h10);
                         endcase
+                        8'h1D:                                  // GetQ
+                            if (!r_motor) refuse(8'h80);        // the disc is spun down
+                            else begin
+                                ok();
+                                drop_stream();
+                                r_drv    <= D_IDLE;
+                                r_gq_tmr <= 32'(SEEK_CLKS) + {6'd0, r_cur + 19'd150, 6'd0};
+                                r_gq_pt  <= r_par[1];
+                                if (r_par[0] != 8'h01 || !w_gq_point)
+                                    second(S_ERR, 32'(GETQ_TIMEOUT_CLKS));
+                                else if (r_par[1] == 8'hA0 || r_par[1] == 8'hA1) begin
+                                    r_gq_ctl <= {1'b0, (r_par[1] == 8'hA0) ? r_data1 : w_toc_last[31],
+                                                 6'h01};
+                                    r_gq_m   <= (r_par[1] == 8'hA0) ? 8'h01 : bcd({1'b0, r_last});
+                                    r_gq_s   <= (r_par[1] == 8'hA0 && r_data1) ? 8'h20 : 8'h00;
+                                    r_gq_f   <= 8'h00;
+                                    second(S_GETQ, 32'(SEEK_CLKS) + {6'd0, r_cur + 19'd150, 6'd0});
+                                end else begin                  // a track's start, or the lead-out
+                                    r_gq_ctl <= {1'b0, (r_par[1] == 8'hA2) ? w_toc_last[31]
+                                                                            : w_toc_q[31], 6'h01};
+                                    r_cv_f   <= ((r_par[1] == 8'hA2) ? r_leadout : w_toc_q[18:0]) + 19'd150;
+                                    r_cv_ret <= X_GQ;
+                                    r_ex     <= X_CV;
+                                end
+                            end
                         8'h1A:                                  // GetID
                             if (r_rx_hdr && r_rx) refuse(8'h80);
                             else begin ok(); second(S_ID, 32'(GETID_CLKS)); end
@@ -964,6 +1022,11 @@ module ps1_cdrom
                 X_TD2: begin
                     answer(3'd3, 5'd3, w_stat, r_cv_mm);
                     r_rsp[2] <= r_cv_ss;
+                end
+                X_GQ: begin                                     // GetQ: the track's start
+                    r_gq_m <= r_cv_mm; r_gq_s <= r_cv_ss; r_gq_f <= r_cv_ff;
+                    second(S_GETQ, r_gq_tmr);
+                    r_ex   <= X_IDLE;
                 end
                 X_LP: begin                                     // GetlocP: then on the disc
                     r_rel_m <= r_cv_mm; r_rel_s <= r_cv_ss; r_rel_f <= r_cv_ff;

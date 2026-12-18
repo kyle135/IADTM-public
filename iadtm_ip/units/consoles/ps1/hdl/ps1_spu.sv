@@ -42,14 +42,27 @@
 //          per voice. Key on: address from the start register, pitch counter 3000h,
 //          ADSR volume 0, history 0, attack.
 //        * Transfers: 1DA6h sets the transfer address (x 8); each write to 1DA8h stores
-//          a halfword there and steps it by 2, in any mode. DMA (ps1_dma) writes or
-//          reads a halfword there through i_dma_wr or i_dma_rd, held until o_dma_ack
-//          (with a read's data, the cycle after the RAM takes it), and steps it by 2,
-//          while no frame is being computed; o_dma_req and o_dma_rreq are SPUCNT's
-//          transfer modes 2 (DMA write) and 3 (DMA read).
+//          a halfword there and steps it by 2, in any mode, once the transfer FIFO holds
+//          no write data (the write waits until then). A CPU read of 1DA8h gives FFFFh
+//          and moves nothing: psx-spx knows no way to read sound RAM without DMA, and
+//          DuckStation answers FFFFh.
+//        * The transfer FIFO (DuckStation's, where psx-spx is silent): 32 halfwords
+//          between DMA4 and sound RAM, one moving every 16 clocks (the first 16 clocks
+//          after it was idle) while no frame is computed (FEAT-040). DMA writes
+//          (ps1_dma, i_dma_wr held until o_dma_ack) go in at once while it has room;
+//          its write data goes to the transfer address, stepping it by 2, in any
+//          transfer mode, so data left when the mode goes back to 0 still drains. In
+//          transfer mode 3 it fills from the transfer address while it holds no write
+//          data and has room; DMA reads (i_dma_rd) take its head, the data with
+//          o_dma_ack the next cycle, and wait while it is empty; leaving mode 3 empties
+//          it of read data. A CPU write of 1DA4h-1DAAh waits while a fill is between
+//          reading sound RAM and taking the halfword in. o_dma_req (SPUSTAT bit 8) is mode 2 with the FIFO empty,
+//          o_dma_rreq (bit 9) mode 3 with it full; SPUSTAT bit 10 (busy) is set while
+//          it has write data, or in mode 3 while it is not full. (DuckStation drops a
+//          DMA write that finds it full and pads an empty read; here they wait.)
 //        * Read back: the voices' ADSR volume (+0Ch) and repeat address (+0Eh), KON,
-//          KOFF, ENDX, SPUSTAT (SPUCNT bits 5-0; 7 SPUCNT bit 5; 8 and 9 transfer
-//          modes 2 and 3; 11 the capture half), the current main volumes
+//          KOFF, ENDX, SPUSTAT (SPUCNT bits 5-0; 7 SPUCNT bit 5; 8 and 9 the DMA
+//          requests and 10 the FIFO busy, above; 11 the capture half), 1DA8h (FFFFh), the current main volumes
 //          (1DB8h/1DBAh) and the voices' current volumes (1E00h-1E5Fh); every other
 //          halfword reads back what was last written (0 from power-up).
 //        * Writes act on the bytes written, the other byte taken as 0, while the stored
@@ -77,12 +90,13 @@
 //        * Interrupt (IRQ9): any sound RAM access in the 8-byte unit at 1DA4h while
 //          SPUCNT bits 15 and 6 are set: voices' header and data reads, capture writes
 //          (only while RAM_CTRL 1DACh bits 3-2 are not both 0), reverb accesses,
-//          1DA8h writes and DMA writes and reads. A hit in a frame raises the flag at the
-//          next frame's start (the reference model computes a frame in one step); a
-//          transfer raises it at once (a DMA read with its acknowledgement). The flag is
+//          1DA8h writes and the FIFO's moves to and from sound RAM. A hit in a frame
+//          raises the flag at the next frame's start (the reference model computes a
+//          frame in one step); a transfer raises it at once (a fill as its halfword
+//          enters the FIFO). The flag is
 //          SPUSTAT bit 6 and o_irq; clearing SPUCNT bit 6 clears it.
-//      Not modelled yet: CPU transfer reads, SPUSTAT's busy bit, external audio; an off
-//      voice does not run, so it reads nothing and raises no interrupt.
+//      Not modelled yet: external audio; an off voice does not run, so it reads nothing
+//      and raises no interrupt.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_spu
@@ -114,8 +128,8 @@ module ps1_spu
     input  wire         i_dma_rd,       // Read a halfword at the transfer address (held)
     output logic [15:0] o_dma_rdat,     // The halfword, with o_dma_ack
     output logic        o_dma_ack,      // The write or read is done
-    output logic        o_dma_req,      // SPUCNT transfer mode 2: DMA write
-    output logic        o_dma_rreq,     // SPUCNT transfer mode 3: DMA read
+    output logic        o_dma_req,      // DMA write request: mode 2, the FIFO empty
+    output logic        o_dma_rreq,     // DMA read request: mode 3, the FIFO full
     //----------------------------------//-----------------------------------------------
     // CD digital audio (from ps1_cdrom)// Descriptions
     //----------------------------------//-----------------------------------------------
@@ -130,6 +144,8 @@ module ps1_spu
     output logic        o_aud_valid,    // One cycle per frame, with the sample
     output logic        o_late,         // A frame was still running at its next start
                                         // (sticky; only a slow external RAM does it)
+    output wire         o_ff_move,      // The FIFO moves a halfword to or from sound RAM
+                                        // (for the trace benches' F records)
     //----------------------------------//-----------------------------------------------
     // External sound RAM (EXT_RAM = 1) // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -327,7 +343,6 @@ module ps1_spu
     // The sound RAM interrupt
     logic        r_irq_flag;                    // SPUSTAT bit 6, o_irq
     logic        r_irq_pend;                    // a hit in this frame
-    logic        r_dma_rhit;                    // the DMA read being acknowledged hit
 
     // Frame accumulators
     logic signed [31:0] r_sum_l, r_sum_r;
@@ -471,15 +486,43 @@ module ps1_spu
     // Bus decode
     //-----------------------------------------------------------------------------------
     wire         w_access = i_sel && (i_we || i_re);
-    // 1DA8h: a transfer write, requested before it commits
-    wire         w_xfer   = w_access && !o_ack && !r_busy && i_we && i_adr == 8'h6A
+    // The transfer FIFO: 32 halfwords, write data (to sound RAM) or read data (from it)
+    logic [15:0] r_ff [0:31];
+    logic [ 4:0] r_ff_rp, r_ff_wp;
+    logic [ 5:0] r_ff_n;
+    logic        r_ff_wr;                       // it holds write data
+    logic [ 3:0] r_ff_tmr;                      // clocks to the next move
+    logic        r_ff_fack;                     // a fill's data arrive this cycle
+    logic        r_ff_fhit;                     // ... and its address hit the interrupt
+    wire  [ 1:0] w_tmode  = r_spucnt[5:4];
+    wire         w_ff_wdata = r_ff_wr && (r_ff_n != 6'd0);
+    // SPUSTAT bit 10: write data to drain, or a mode 3 fill not yet full
+    wire         w_ff_busy  = w_ff_wdata || ((w_tmode == 2'd3) && (r_ff_n != 6'd32));
+    // a move: drain write data, or fill in mode 3 (the fill counted while its data come)
+    wire         w_ff_due   = (r_ff_tmr == 4'd0) && !r_busy;
+    wire         w_ff_drain = w_ff_due && w_ff_wdata;
+    wire         w_ff_fill  = w_ff_due && !w_ff_wdata && (w_tmode == 2'd3) && !r_ff_fack
+                           && ((r_ff_n + {5'd0, r_ff_fack}) < 6'd32);
+    // 1DA8h: a transfer write, requested before it commits; it waits for the FIFO's
+    // write data to drain and for a fill to finish with the RAM
+    wire         w_xreq   = w_access && !o_ack && !r_busy && i_we && i_adr == 8'h6A
                          && |i_byte_en[1:0];
-    wire         w_commit = w_access && !o_ack && !r_busy && (!w_xfer || w_ram_rdy);
+    wire         w_xfer   = w_xreq && !w_ff_wdata && !w_ff_fill;
+    // a write of the transfer registers (1DA4h-1DAAh) waits while a fill is between its
+    // RAM read and its push, so the fill's address and the FIFO stay in step
+    wire         w_ff_fbusy = w_ff_fill || r_ff_fack;
+    wire         w_xwait  = i_we && (i_adr == 8'h69 || i_adr == 8'h6A) && w_ff_fbusy;
+    wire         w_commit = w_access && !o_ack && !r_busy && !w_xwait
+                         && (!w_xreq || (w_xfer && w_ram_rdy));
     wire         w_write  = w_commit && i_we;
-    // DMA: a halfword written, or read (its data the next cycle, r_dma_rack)
+    // DMA: a halfword into the FIFO (while it has room for write data), or its head
+    // out (read data; given the next cycle, r_dma_rack)
     logic        r_dma_rack;
-    wire         w_dma_wc = i_dma_wr && !r_busy && !w_xfer && w_ram_rdy;
-    wire         w_dma_rc = i_dma_rd && !i_dma_wr && !r_dma_rack && !r_busy && !w_xfer && w_ram_rdy;
+    logic [15:0] r_dma_rdat;
+    wire         w_ff_drained = w_ff_drain && w_ram_rdy;     // the head goes to RAM now
+    wire         w_dma_wc = i_dma_wr && (r_ff_n != 6'd32 || w_ff_drained)
+                         && (r_ff_wr || r_ff_n == 6'd0);
+    wire         w_dma_rc = i_dma_rd && !i_dma_wr && !r_dma_rack && !r_ff_wr && (r_ff_n != 6'd0);
     wire  [ 7:0] w_word   = i_adr;                      // word index, 0-255
     wire  [ 4:0] w_cv     = w_word[6:2];                // voice of a voice register
     wire         w_vreg   = (i_adr < 8'h60);
@@ -608,17 +651,17 @@ module ps1_spu
                 end
                 default: ;
             endcase
+        end else if (w_ff_drain) begin
+            w_ram_we   = 1'b1;                  // the FIFO's head to sound RAM
+            w_ram_addr = r_taddr[18:1];
+            w_ram_wdat = r_ff[r_ff_rp];
+        end else if (w_ff_fill) begin
+            w_ram_re   = 1'b1;                  // sound RAM into the FIFO
+            w_ram_addr = r_taddr[18:1];
         end else if (w_xfer) begin
             w_ram_we   = 1'b1;                  // 1DA8h: a transfer write
             w_ram_addr = r_taddr[18:1];
             w_ram_wdat = w_val_lo;
-        end else if (i_dma_wr) begin
-            w_ram_we   = 1'b1;                  // a DMA write
-            w_ram_addr = r_taddr[18:1];
-            w_ram_wdat = i_dma_wdat;
-        end else if (i_dma_rd && !r_dma_rack) begin
-            w_ram_re   = 1'b1;                  // a DMA read
-            w_ram_addr = r_taddr[18:1];
         end
     end
 
@@ -633,6 +676,7 @@ module ps1_spu
                          && !(r_es == E_CAP && r_ramctl[3:2] == 2'd0);
     wire         w_thit   = w_irq_en && (r_taddr[18:3] == r_irqa);
     wire  [15:0] w_cnt_eff = (w_write && i_adr == 8'h6A && w_hi) ? w_cnt_new : r_spucnt;
+    wire         w_taddr_wr = w_write && i_adr == 8'h69 && w_hi;
 
     //-----------------------------------------------------------------------------------
     // Sequencer arithmetic for the voice being worked on
@@ -725,7 +769,10 @@ module ps1_spu
     always_ff @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             o_ack       <= 1'b0;
-            r_dma_rack  <= 1'b0;
+            r_dma_rack  <= 1'b0;   r_dma_rdat <= 16'd0;
+            r_ff_rp     <= 5'd0;   r_ff_wp    <= 5'd0;   r_ff_n   <= 6'd0;
+            r_ff_wr     <= 1'b0;   r_ff_tmr   <= 4'd15;  r_ff_fack <= 1'b0;
+            r_ff_fhit   <= 1'b0;
             r_ov_lo     <= 16'd0;  r_ov_hi    <= 16'd0;
             r_ov_lo_en  <= 1'b0;   r_ov_hi_en <= 1'b0;
             r_p         <= 10'd0;
@@ -751,7 +798,7 @@ module ps1_spu
             r_rdown     <= 16'sd0; r_rlin     <= 20'sd0; r_rw     <= 16'sd0;
             for (int k = 0; k < 10; k++) r_q[k] <= 16'sd0;
             r_rt        <= 20'sd0;
-            r_irq_flag  <= 1'b0;   r_irq_pend <= 1'b0;   r_dma_rhit <= 1'b0;
+            r_irq_flag  <= 1'b0;   r_irq_pend <= 1'b0;
             r_kon       <= 32'd0;  r_koff     <= 32'd0;  r_endx   <= 24'd0;
             r_taddr     <= 19'd0;  r_cap      <= 10'd0;
             r_noise     <= 16'd1;  r_ntimer   <= 20'sd0;
@@ -806,9 +853,9 @@ module ps1_spu
                                  r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
                     8'h67: begin r_ov_lo <= r_endx[15:0]; r_ov_hi <= {8'd0, r_endx[23:16]};
                                  r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
-                    8'h6B: begin r_ov_hi <= {4'd0, r_cap[9], 1'b0, r_spucnt[5:4] == 2'd3,
-                                             r_spucnt[5:4] == 2'd2, r_spucnt[5], r_irq_flag,
-                                             r_spucnt[5:0]};
+                    8'h6A: begin r_ov_lo <= 16'hFFFF; r_ov_lo_en <= 1'b1; end   // 1DA8h
+                    8'h6B: begin r_ov_hi <= {4'd0, r_cap[9], w_ff_busy, o_dma_rreq, o_dma_req,
+                                             r_spucnt[5], r_irq_flag, r_spucnt[5:0]};
                                  r_ov_hi_en <= 1'b1; end
                     8'h6E: begin r_ov_lo <= r_mlvl[0]; r_ov_hi <= r_mlvl[1];
                                  r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
@@ -931,13 +978,45 @@ module ps1_spu
                 end
             end
 
-            // DMA: the transfer address steps with each halfword (the CPU waits meanwhile)
-            if (w_dma_wc || w_dma_rc) r_taddr <= r_taddr + 19'd2;
+            //---------------------------------------------------------------------------
+            // The transfer FIFO: a move every 16 clocks; DMA in and out
+            //---------------------------------------------------------------------------
+            r_ff_fack <= w_ff_fill && w_ram_rdy;
+            if (w_ff_fill && w_ram_rdy) r_ff_fhit <= w_thit;
+            if (w_ff_drained || (w_ff_fill && w_ram_rdy)) r_ff_tmr <= 4'd15;
+            else if (r_ff_tmr != 4'd0) r_ff_tmr <= r_ff_tmr - 4'd1;
+            else if (!w_ff_wdata && !(w_tmode == 2'd3 && r_ff_n != 6'd32)) r_ff_tmr <= 4'd15;
+            // (a CPU write of the transfer address in the same clock wins)
+            if (w_ff_drained) begin                         // the head is in sound RAM
+                r_ff_rp <= r_ff_rp + 5'd1;
+                if (!w_taddr_wr) r_taddr <= r_taddr + 19'd2;
+            end
+            if (r_ff_fack) begin                            // a fill's halfword arrives
+                r_ff[r_ff_wp] <= w_ram_rdat;
+                r_ff_wp <= r_ff_wp + 5'd1;
+                if (!w_taddr_wr) r_taddr <= r_taddr + 19'd2;
+            end
+            if (w_dma_wc) begin
+                r_ff[r_ff_wp] <= i_dma_wdat;
+                r_ff_wp <= r_ff_wp + 5'd1;
+                r_ff_wr <= 1'b1;
+            end
+            if (w_dma_rc) begin
+                r_dma_rdat <= r_ff[r_ff_rp];
+                r_ff_rp    <= r_ff_rp + 5'd1;
+            end
+            r_ff_n <= r_ff_n + 6'(w_dma_wc) + 6'(r_ff_fack) - 6'(w_ff_drained) - 6'(w_dma_rc);
+            if (r_ff_fack) r_ff_wr <= 1'b0;
+            // leaving transfer mode 3 empties the FIFO of read data
+            if (w_write && i_adr == 8'h6A && w_hi && w_cnt_new[5:4] != 2'd3 && !r_ff_wr) begin
+                r_ff_n  <= 6'd0;
+                r_ff_rp <= 5'd0;
+                r_ff_wp <= 5'd0;
+            end
 
             // The interrupt: transfers at once, a frame's accesses at the next frame
-            if ((w_commit && w_xfer || w_dma_wc) && w_thit) r_irq_flag <= 1'b1;
-            if (w_dma_rc) r_dma_rhit <= w_thit;
-            if (r_dma_rack && r_dma_rhit) r_irq_flag <= 1'b1;
+            if (((w_commit && w_xfer) || w_ff_drained) && w_thit) r_irq_flag <= 1'b1;
+            if (r_ff_fack && r_ff_fhit) r_irq_flag <= 1'b1;
             if (w_hit) r_irq_pend <= 1'b1;
 
             //---------------------------------------------------------------------------
@@ -1317,10 +1396,11 @@ module ps1_spu
         end
     end
 
-    assign o_dma_req  = (r_spucnt[5:4] == 2'd2);
-    assign o_dma_rreq = (r_spucnt[5:4] == 2'd3);
+    assign o_dma_req  = (r_spucnt[5:4] == 2'd2) && (r_ff_n == 6'd0);
+    assign o_dma_rreq = (r_spucnt[5:4] == 2'd3) && !r_ff_wr && (r_ff_n == 6'd32);
     assign o_dma_ack  = w_dma_wc || r_dma_rack;
-    assign o_dma_rdat = w_ram_rdat;
+    assign o_dma_rdat = r_dma_rdat;
+    assign o_ff_move  = w_ff_drained || r_ff_fack;
     assign o_irq      = r_irq_flag;
 
     wire w_unused = &{1'b0, i_cdda_valid, x_volreg[31], x_volreg[15],

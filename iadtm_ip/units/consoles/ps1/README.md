@@ -90,7 +90,7 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make top_lint` | Lint of the whole top; any undriven signal is an error |
 | `make cpu_smoke`, `make memory_smoke` | Directed boot, arithmetic and memory checks |
 | `make io_smoke` | The controller ports with digital pads |
-| `make cdrom_smoke` | The CD-ROM drive alone against a rule-made disc: commands, errors, sector data, audio, reports, the door |
+| `make cdrom_smoke` | The CD-ROM drive alone against a rule-made disc: commands (GetQ included), errors, sector data, audio, reports, the door |
 | `make cdrom_system` | The whole console reads sectors through IRQ2 and DMA channel 3 and plays an audio track, at the drive's real timing |
 | `make gpu_wait_smoke` | Random GPU streams on VRAM that makes the GPU wait (a random model, and `ps1_vram_ddr` on the AXI model), against VRAM on chip: VRAM, GPUREAD and GPUSTAT must match |
 | `make vram_ddr_smoke` | `ps1_vram_ddr`'s cache and write buffer on the AXI model against a reference memory: every read, and the DDR at the end |
@@ -123,7 +123,7 @@ Full definitions and checks: [doc/PS1_GATES.md](doc/PS1_GATES.md).
 | 3 | COP0 exceptions and interrupts | Done |
 | 4 | GTE bit-exact | Open: needs a GTE conformance ROM |
 | 5 | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
-| 6 | First sound out | Open: the SPU items in `FEAT-040`; the BIOS startup chime heard on the ZedBoard (2026-12-16) |
+| 6 | First sound out | Open: external audio and voices running while off (`FEAT-040`); the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | 7 | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | 8 | CD-ROM via SD card | On the board, with the BIOS's disc check; open: XA-ADPCM |
 | 9 | DMA controller | Done |

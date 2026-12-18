@@ -84,6 +84,7 @@ module ps1_cpu_trace_monitor
     input wire  [31:0] i_dma_data,
     input wire         i_dma_done,
     input wire         i_dma_seg,       // a segment (block, node or chopping window) begins
+    input wire         i_spu_ff,        // the SPU's transfer FIFO moves a halfword (ps1_spu)
     // Extra figure for the end-of-run line
     input wire  [31:0] i_wait_cycles
 );
@@ -197,6 +198,9 @@ module ps1_cpu_trace_monitor
             end
             if (i_dma_done) begin
                 $fdisplay(trace_fd, "C %0d %0d", cycle + 1, i_dma_ch);
+            end
+            if (i_spu_ff) begin
+                $fdisplay(trace_fd, "F %0d", cycle + 1);
             end
 
             if (i_aud_valid) begin

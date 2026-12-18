@@ -26,7 +26,7 @@ each gate are from when the gate closed, on aoR3000.
 | [3](#gate-3) | COP0 exceptions & interrupts | Done |
 | [4](#gate-4) | GTE (COP2) bit-exact | Open: needs a GTE conformance ROM |
 | [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
-| [6](#gate-6) | First sound out | Open: the SPU items in `FEAT-040`; the BIOS startup chime heard on the ZedBoard (2026-12-16) |
+| [6](#gate-6) | First sound out | Open: external audio and voices running while off (`FEAT-040`); the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; open: XA-ADPCM |
 | [9](#gate-9) | DMA controller | Done |
@@ -728,7 +728,17 @@ moves the buffer; every audio sample is compared. Its interrupt checks cover:
 - the acknowledge;
 - SPUCNT bit 6 without bit 15.
 
-`sw/cpu/dma.S` checks a DMA write and a DMA read that hit the address.
+`sw/cpu/dma.S` checks a DMA write and a DMA read that hit the address (the write's hit
+comes as the FIFO drains, so it waits for SPUSTAT bit 10 to clear).
+
+`sw/cpu/spu_fifo.S` (system and DDR traces only: it needs the DMA) checks the transfer
+FIFO and SPUSTAT's busy bit: DMA writes in FIFO-sized blocks and reads back in blocks
+smaller than it, with SPUSTAT read throughout so the trace comparison checks every value
+against the reference model; write data still draining after Stop; a 1DA8h write that
+waits for the FIFO; the interrupt from a fill; and 1DA8h reading FFFFh. Five broken
+variants fail it or `dma.S` and `cdrom_spu.S`: bit 10 never set, 1DA8h reading what was
+written, read data kept after leaving mode 3, a 1DA8h write not waiting for the FIFO, and
+the read request not waiting for a full FIFO.
 
 <a id="gate-7"></a>
 

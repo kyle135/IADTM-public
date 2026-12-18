@@ -60,11 +60,12 @@ _start:
     EXPECT lbu, 0xC0B, 0x44, 9
     EXPECT lbu, 0xC0A, 0xBB, 10
 
-    // SPUSTAT follows SPUCNT's bits 5-0 (bit 7 its bit 5, bit 9 transfer mode 3: DMA
-    // read) and ignores writes
+    // SPUSTAT follows SPUCNT's bits 5-0 (bit 7 its bit 5; transfer mode 3, DMA read:
+    // bit 10, the FIFO busy filling, before bit 9, the DMA read request once it is full)
+    // and ignores writes
     PUT   sh,  0xDAA, 0xC03F
     EXPECT lhu, 0xDAA, 0xC03F, 11
-    EXPECT lhu, 0xDAE, 0x02BF, 12
+    EXPECT lhu, 0xDAE, 0x04BF, 12
     PUT   sh,  0xDAA, 0x8001
     EXPECT lhu, 0xDAE, 0x0001, 13
     PUT   sh,  0xDAE, 0xFFFF

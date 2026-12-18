@@ -296,7 +296,15 @@ tick runs all the time and Play does not restart it, which keeps its phase to th
 
 - XA-ADPCM is not decoded. Real-time audio sectors are dropped when mode bits 3 or 6 ask for
   that, as on the drive, but they are silent.
-- GetQ (1Dh), VideoCD (1Fh) and the sound map are not implemented.
+- GetQ (1Dh, `FEAT-040`) answers from the image's table of contents, after a seek to the
+  lead-in: INT3, then INT2 with the point's subchannel Q (ADR/control, 00, the point,
+  00 00 00, 00, the point's minutes, seconds and frames; A0h gives the first track and
+  the disc type, A1h the last track, A2h the lead-out) and the low byte of the audio peak.
+  The lead-in's own running time (bytes 3-5) is not in the image, so it reads 00 00 00.
+  A point not on the disc, or an ADR other than 1, gives INT5 after psx-spx's 6 seconds;
+  the drive then also starts playing track 1, which is not modelled. DuckStation has no
+  GetQ.
+- VideoCD (1Fh) and the sound map are not implemented.
 - Seek times are this core's own: 2,000,000 clocks, 64 more a sector of distance, and a
   second more from a stopped motor. psx-spx gives none.
 - Unlicensed discs can be read. GetID still answers INT5 for them.
@@ -714,11 +722,24 @@ is `hdl/ps1_spu_ram.sv`, its own module so a board can put it in external memory
   other halfword reads back what was last written. A write acts on the bytes written
   with the other byte as 0, while the stored halfword keeps the unwritten byte.
   1DA6h sets the transfer address (x 8) and each 1DA8h write stores a halfword there
-  and steps it by 2; DMA channel 4 writes or reads a halfword there at a time (while no
-  frame is being computed) and steps it the same way. SPUSTAT bit 7 is SPUCNT bit 5,
-  bits 8 and 9 are transfer modes 2 (DMA write) and 3 (DMA read), which are also the
-  DMA requests. Clearing SPUCNT bit 15 turns every voice off.
-- **Not done:** CPU transfer reads, SPUSTAT's busy bit and external audio. An off voice
+  and steps it by 2. A CPU read of 1DA8h gives FFFFh and moves nothing: psx-spx knows
+  no way to read sound RAM without DMA, and DuckStation answers FFFFh. SPUSTAT bit 7 is
+  SPUCNT bit 5. Clearing SPUCNT bit 15 turns every voice off.
+- **The transfer FIFO** (`FEAT-040`; DuckStation's, where psx-spx is silent). DMA channel 4
+  goes through a FIFO of 32 halfwords, which moves one halfword to or from sound RAM
+  every 16 clocks (the first 16 clocks after it was idle; not while a frame is being
+  computed), stepping the transfer address. In transfer mode 2 a DMA write goes in at
+  once while there is room; the write data drain in any mode, so data left when the mode
+  goes back to Stop still reach sound RAM. In mode 3 it fills from the transfer address;
+  a DMA read takes its head; leaving mode 3 empties it. SPUSTAT bit 8 (and DMA4's write
+  request) is mode 2 with the FIFO empty, bit 9 (the read request) mode 3 with it full,
+  and bit 10 (busy) is set while write data drain or a mode 3 fill is not yet full, as
+  psx-spx's note that bits 9 and 7 come late describes. A 1DA8h write waits for the
+  FIFO's write data, and a write of 1DA4h-1DAAh waits while a fill is between reading
+  sound RAM and taking the halfword in. (DuckStation drops a DMA write that finds the
+  FIFO full and pads a read that finds it empty; here they wait.) The trace benches
+  log each move as an `F` record, at which the reference model applies it.
+- **Not done:** external audio. An off voice
   never runs, so it reads no sound RAM and raises no interrupt (on the PS1 every voice
   reads all the time).
 

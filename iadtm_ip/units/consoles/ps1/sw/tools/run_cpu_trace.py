@@ -80,6 +80,7 @@ def run_reference(bios_hex, ram_hex, trace_path, irq_points=(), replay=False, ti
         cpu.interrupt_cycles = dict(timing[1])
         cpu.bus.dma.records = collections.deque(timing[3])
         cpu.randoms = collections.deque(timing[4])
+        cpu.bus.spu.ff_moves = collections.deque(timing[5])
     error = None
     try:
         cpu.run(2_000_000)

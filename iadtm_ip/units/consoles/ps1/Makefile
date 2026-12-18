@@ -57,7 +57,7 @@ CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_ove
                       interrupts irq_controller timers icache gte_regs gte_cmds gte_colour encodings \
                       debugregs trace
 # Programs for the ps1 top level only: the DMA controller is not in ps1_cpu_trace_tb
-SYSTEM_ONLY_TESTS  := dma
+SYSTEM_ONLY_TESTS  := dma spu_fifo
 CPU_TRACE_SEEDS    ?= 1-20
 CPU_TRACE_GTE_SEEDS ?= 1-10
 CPU_TRACE_LENGTH   ?= 2000

@@ -10,7 +10,8 @@
 //      each command's responses, errors and parameter counts; sector data in both sizes by
 //      byte, halfword and DMA, the padding, the request bit; the sector rate at both
 //      speeds; what a slow CPU loses; Pause, Stop, Init and seeks with their status bits;
-//      GetlocL, GetlocP (in a pregap too) and GetTD; audio samples, volumes, mute, report
+//      GetlocL, GetlocP (in a pregap too), GetTD and GetQ (every point, the lead-in's A0h-A2h,
+//      the peak byte, its errors and timeout); audio samples, volumes, mute, report
 //      and autopause; real-time audio sectors; an audio disc, no disc, an unlicensed one;
 //      and the door. Delays are cut except the sector and sample times.
 //---------------------------------------------------------------------------------------
@@ -36,7 +37,7 @@ module ps1_cdrom_tb;
 
     ps1_cdrom #(.ACK_CLKS ( 300 ), .INIT_ACK_CLKS ( 600 ), .INT_GAP_CLKS ( 100 ), .GETID_CLKS ( 500 ),
                 .PAUSED_CLKS ( 200 ), .PAUSE_CLKS ( 4000 ), .STOP_CLKS ( 8000 ), .INIT_CLKS ( 5000 ),
-                .SPIN_CLKS ( 9000 ), .SEEK_CLKS ( 3000 )) dut (
+                .SPIN_CLKS ( 9000 ), .SEEK_CLKS ( 3000 ), .GETQ_TIMEOUT_CLKS ( 30000 )) dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ),
         .i_sel ( sel ), .i_wdat ( wdat ), .i_byte_en ( be ), .i_we ( we ), .i_re ( re ),
         .o_rdat ( rdat ), .o_ack ( ack ),
@@ -268,6 +269,34 @@ module ps1_cdrom_tb;
         par = '{8'h04}; send(8'h14); expect_int("GetTD 4", 3, '{8'h02, 8'h00, 8'h07});       // 550
         par = '{8'h05}; send(8'h14); expect_int("GetTD 5", 5, '{8'h03, 8'h10});
         par = '{8'h0A}; send(8'h14); expect_int("GetTD 0Ah", 5, '{8'h03, 8'h10});
+        // GetQ: INT3, then after a seek to the lead-in INT2 with the point's subchannel Q
+        // {ADR/control, TNO, point, 00 00 00, 00, PMIN PSEC PFRAME} and the peak's low byte
+        par = '{8'h01, 8'h01}; send(8'h1D); expect_int("GetQ 1", 3, '{8'h02});
+        t0 = cyc;
+        expect_int("GetQ 1 second", 2, '{8'h41, 8'h00, 8'h01, 0, 0, 0, 0, 8'h00, 8'h02, 8'h00, 8'h00});
+        check("GetQ: a seek to the lead-in first", 32'(cyc - t0 >= 3000), 1);
+        par = '{8'h01, 8'h02}; send(8'h1D); expect_int("GetQ 2", 3, '{8'h02});
+        expect_int("GetQ 2 second", 2, '{8'h01, 8'h00, 8'h02, 0, 0, 0, 0, 8'h00, 8'h06, 8'h50, 8'h00});
+        par = '{8'h01, 8'h04}; send(8'h1D); expect_int("GetQ 4", 3, '{8'h02});
+        expect_int("GetQ 4 second", 2, '{8'h01, 8'h00, 8'h04, 0, 0, 0, 0, 8'h00, 8'h07, 8'h25, 8'h00});
+        par = '{8'h01, 8'hA0}; send(8'h1D); expect_int("GetQ A0h", 3, '{8'h02});
+        expect_int("GetQ A0h second", 2, '{8'h41, 8'h00, 8'hA0, 0, 0, 0, 0, 8'h01, 8'h20, 8'h00, 8'h00});
+        par = '{8'h01, 8'hA1}; send(8'h1D); expect_int("GetQ A1h", 3, '{8'h02});
+        expect_int("GetQ A1h second", 2, '{8'h01, 8'h00, 8'hA1, 0, 0, 0, 0, 8'h04, 8'h00, 8'h00, 8'h00});
+        par = '{8'h01, 8'hA2}; send(8'h1D); expect_int("GetQ A2h", 3, '{8'h02});
+        expect_int("GetQ A2h second", 2, '{8'h01, 8'h00, 8'hA2, 0, 0, 0, 0, 8'h00, 8'h07, 8'h45, 8'h00});
+        // no such point, or ADR 2: the timeout, then INT5
+        par = '{8'h01, 8'h05}; send(8'h1D); expect_int("GetQ 5", 3, '{8'h02});
+        t0 = cyc;
+        expect_int("GetQ 5 second", 5, '{8'h06, 8'h04});
+        check("GetQ 5: after the timeout", 32'(cyc - t0 >= 30000), 1);
+        par = '{8'h01, 8'h00}; send(8'h1D); expect_int("GetQ 0", 3, '{8'h02});
+        expect_int("GetQ 0 second", 5, '{8'h06, 8'h04});
+        par = '{8'h01, 8'h0A}; send(8'h1D); expect_int("GetQ 0Ah", 3, '{8'h02});
+        expect_int("GetQ 0Ah second", 5, '{8'h06, 8'h04});
+        par = '{8'h02, 8'h01}; send(8'h1D); expect_int("GetQ ADR 2", 3, '{8'h02});
+        expect_int("GetQ ADR 2 second", 5, '{8'h06, 8'h04});
+        par = '{8'h01}; send(8'h1D); expect_int("GetQ, one parameter", 5, '{8'h03, 8'h20});
         par = '{8'h20}; send(8'h19); expect_int("Test 20h", 3, '{8'h95, 8'h05, 8'h16, 8'hC1});
         par = '{8'h22}; send(8'h19); expect_int("Test 22h", 3, '{"f", "o", "r", " ", "U", "/", "C"});
         par = '{8'h25}; send(8'h19); expect_int("Test 25h", 3, '{"C", "X", "D", "1", "1", "9", "9", "B", "Q"});
@@ -401,6 +430,7 @@ module ps1_cdrom_tb;
         setmode(8'h80);
         // Stop
         send(8'h08); expect_int("Stop", 3, '{8'h02}); expect_int("Stop second", 2, '{8'h00});
+        par = '{8'h01, 8'h01}; send(8'h1D); expect_int("GetQ, spun down", 5, '{8'h01, 8'h80});
         send(8'h01); expect_int("Nop, stopped", 3, '{8'h00});
         send(8'h09); expect_int("Pause, stopped", 3, '{8'h00}); expect_int("its second", 2, '{8'h00});
         send(8'h07); expect_int("MotorOn", 3, '{8'h00}); expect_int("MotorOn second", 2, '{8'h02});
@@ -495,6 +525,11 @@ module ps1_cdrom_tb;
         send(8'h03); take(n); check("Play", n, 3); ackint();
         take(n); check("autopause", n, 4); check("autopause status", 32'(rsp[0]), 8'h02); ackint();
         send(8'h11); expect_int("where it paused", 3, '{8'h03, 8'h01, 8'h00, 8'h00, 8'h09, 8'h00, 8'h07, 8'h14});
+        // GetQ's eleventh byte is the low byte of the peak the report gives
+        check("a peak to show", 32'(dut.r_peak[7:0] != 8'h00), 1);
+        par = '{8'h01, 8'h03}; send(8'h1D); expect_int("GetQ after play", 3, '{8'h02});
+        expect_int("GetQ after play second", 2, '{8'h01, 8'h00, 8'h03, 0, 0, 0, 0, 8'h00, 8'h07, 8'h05,
+                                                    dut.r_peak[7:0]});
         // The end of the disc: the motor stops
         setmode(8'h00);
         setloc(418);
@@ -554,6 +589,10 @@ module ps1_cdrom_tb;
         disc(1, 32'd0, 0);
         send(8'h1A); take(n); ackint();
         expect_int("GetID, audio", 5, '{8'h0A, 8'h90, 0, 0, 0, 0, 0, 0});
+        par = '{8'h01, 8'hA0}; send(8'h1D); expect_int("GetQ A0h, audio", 3, '{8'h0A});
+        expect_int("GetQ A0h second, audio", 2, '{8'h01, 8'h00, 8'hA0, 0, 0, 0, 0, 8'h01, 8'h00, 8'h00, 8'h00});
+        par = '{8'h01, 8'h01}; send(8'h1D); expect_int("GetQ 1, audio", 3, '{8'h0A});
+        expect_int("GetQ 1 second, audio", 2, '{8'h01, 8'h00, 8'h01, 0, 0, 0, 0, 8'h00, 8'h02, 8'h00, 8'h00});
         disc(0, "AECS", 1);
         send(8'h13); expect_int("an image of another console", 5, '{8'h01, 8'h80});
 

@@ -768,6 +768,7 @@ module ps1
         .o_aud_r            ( o_aud_r           ), // [16] Right channel PCM sample
         .o_aud_valid        ( o_aud_valid       ), // [ 1] Sample-rate strobe
         .o_late             ( o_spu_late        ), // [ 1] A frame overran (sticky)
+        .o_ff_move          (                   ), // [ 1] The transfer FIFO moves (benches)
         //-----------------------------------------//------------------------------------
         // External sound RAM (EXT_MEM = 1)        // Size & Descriptions
         //-----------------------------------------//------------------------------------

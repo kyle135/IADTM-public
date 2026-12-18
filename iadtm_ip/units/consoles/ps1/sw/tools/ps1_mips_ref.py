@@ -1399,7 +1399,10 @@ class Bus:
                 got = want[0]
                 spu_access = ("dma", want[0])
             elif kind == "spu_r":
-                got = self.spu.ram[self.spu.taddr >> 1]
+                if not self.spu.ff or self.spu.ff_wr:
+                    raise CpuError(f"DMA reads the SPU's FIFO at edge {edge} while it has no "
+                                   "read data")
+                got = self.spu.ff[0]
                 spu_access = ("dma_r", None)
             else:                                        # the CD-ROM has no data yet
                 got = 0
@@ -1630,7 +1633,12 @@ class Spu:
     edge's register access; the RTL holds off register accesses while it computes
     one, so the frame is atomic as far as the CPU can see. A sound RAM access in a frame
     that hits the interrupt address raises the flag at the next frame's edge; a transfer
-    that hits it raises the flag at its own edge."""
+    that hits it raises the flag at its own edge.
+
+    The transfer FIFO (32 halfwords between DMA4 and sound RAM): DMA writes go in and
+    DMA reads take its head at their D records; its moves to and from sound RAM (one
+    every 16 clocks, and not while the RTL computes a frame) happen at the RTL's F
+    records, which ff_moves holds, before that edge's other accesses."""
 
     PERIOD = 768
     POS = (0, 60, 115, 98, 122)
@@ -1659,6 +1667,9 @@ class Spu:
         self.irq_flag = self.irq_pend = 0
         self.rises = None
         self.edge = 0
+        self.ff = collections.deque()            # the transfer FIFO
+        self.ff_wr = 0                           # it holds write data
+        self.ff_moves = collections.deque()      # the RTL's F records (edges)
 
     # Register access -----------------------------------------------------------------
     def half(self, h):
@@ -1675,12 +1686,17 @@ class Spu:
             return (self.koff >> (16 * (h & 1))) & 0xFFFF
         if h in (0xCE, 0xCF):
             return (self.endx >> (16 * (h & 1))) & 0xFFFF
+        if h == 0xD4:                            # 1DA8h: no CPU reads of sound RAM
+            return 0xFFFF
         if h == 0xD7:
             cnt = self.regs[0xD5]
             mode = (cnt >> 4) & 3
+            n = len(self.ff)
+            busy = (self.ff_wr and n) or (mode == 3 and n != 32)
             return ((cnt & 0x3F) | (self.irq_flag << 6) | (((cnt >> 5) & 1) << 7)
-                    | (int(mode == 2) << 8) | (int(mode == 3) << 9)
-                    | (int(self.cap >= 0x200) << 11))
+                    | (int(mode == 2 and n == 0) << 8)
+                    | (int(mode == 3 and not self.ff_wr and n == 32) << 9)
+                    | (int(bool(busy)) << 10) | (int(self.cap >= 0x200) << 11))
         if h in (0xDC, 0xDD):
             return self.main[h & 1].level & 0xFFFF
         if 0x100 <= h < 0x130:
@@ -1733,6 +1749,8 @@ class Spu:
             self.ram[self.taddr >> 1] = value
             self.taddr = (self.taddr + 2) & 0x7FFFF
         elif h == 0xD5:
+            if (merged >> 4) & 3 != 3 and not self.ff_wr:   # leaving mode 3: no read data
+                self.ff.clear()
             if old & 0x8000 and not merged & 0x8000:
                 for v in self.voices:
                     self.force_off(v)
@@ -1761,18 +1779,37 @@ class Spu:
         if self.irq_enabled() and self.taddr >> 3 == self.regs[0xD2]:
             self.raise_irq()
 
+    def ff_move(self):
+        """The FIFO moves a halfword: its write data's head to sound RAM, or a fill."""
+        if len(self.ff) > 32:
+            raise CpuError(f"the SPU's FIFO holds {len(self.ff)} halfwords at edge {self.edge}")
+        self.transfer_touch()
+        if self.ff_wr and self.ff:
+            self.ram[self.taddr >> 1] = self.ff.popleft()
+        else:
+            if len(self.ff) == 32:
+                raise CpuError(f"the SPU's FIFO fills at edge {self.edge} while full")
+            self.ff.append(self.ram[self.taddr >> 1])
+            self.ff_wr = 0
+        self.taddr = (self.taddr + 2) & 0x7FFFF
+
     def step(self, edge, access=None, rises=None):
-        """Apply edge: a register access, then a frame if one is due."""
+        """Apply edge: the FIFO's move, a register access, then a frame if one is due."""
         self.edge, self.rises = edge, rises
+        while self.ff_moves and self.ff_moves[0] < edge:
+            raise CpuError(f"SPU FIFO record at edge {self.ff_moves[0]} was passed over")
+        if self.ff_moves and self.ff_moves[0] == edge:
+            self.ff_moves.popleft()
+            self.ff_move()
         if access:
             phys, write = access
-            if phys == "dma":                            # a DMA halfword, like 1DA8h
-                self.transfer_touch()
-                self.ram[self.taddr >> 1] = write
-                self.taddr = (self.taddr + 2) & 0x7FFFF
-            elif phys == "dma_r":                        # a DMA read's acknowledgement
-                self.transfer_touch()
-                self.taddr = (self.taddr + 2) & 0x7FFFF
+            if phys == "dma":                            # a DMA halfword into the FIFO
+                if len(self.ff) == 32 or (self.ff and not self.ff_wr):
+                    raise CpuError(f"DMA writes the SPU's FIFO at edge {edge} without room")
+                self.ff.append(write)
+                self.ff_wr = 1
+            elif phys == "dma_r":                        # a DMA read takes its head
+                self.ff.popleft()
             elif write is not None:
                 self.write(phys, write[0], write[1])
         if edge % self.PERIOD == 0 and edge:
@@ -3205,8 +3242,9 @@ def interrupt_points(path, fpa=False):
 def timing_records(path, skip=()):
     """The RTL trace's T cycles, in order, its Q cycles by instruction count, the
     cycle of its end-of-test store (E; None if there is none), its DMA records
-    (cycle, "B", "D" or "C", channel, data) and its Random values (W), in order."""
-    stamps, cycles, count, end, dma, randoms = [], {}, 0, None, [], []
+    (cycle, "B", "D" or "C", channel, data), its Random values (W) and the edges of its
+    SPU FIFO moves (F), in order."""
+    stamps, cycles, count, end, dma, randoms, ff = [], {}, 0, None, [], [], []
     with open(path, encoding="ascii") as handle:
         for line in handle:
             if line.startswith("I "):
@@ -3225,7 +3263,9 @@ def timing_records(path, skip=()):
                 dma.append((int(fields[1]), fields[0], int(fields[2]), None))
             elif line.startswith("W "):
                 randoms.append(int(line.split()[1]))
-    return stamps, cycles, end, dma, randoms
+            elif line.startswith("F "):
+                ff.append(int(line.split()[1]))
+    return stamps, cycles, end, dma, randoms, ff
 
 
 def read_trace(path):
@@ -3252,7 +3292,7 @@ def read_trace(path):
                                      int(fields[3], 16), pc))
             elif kind == "A":
                 streams["A"].append((int(fields[1], 16), int(fields[2], 16)))
-            elif kind not in ("T", "Q", "E", "B", "D", "C", "W"):  # timing records: not compared
+            elif kind not in ("T", "Q", "E", "B", "D", "C", "W", "F"):  # timing records: not compared
                 raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
     return streams
 
