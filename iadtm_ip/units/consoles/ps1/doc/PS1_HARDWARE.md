@@ -646,6 +646,20 @@ that cannot hold 1 MB on chip; rows then wrap. The ZedBoard PS1 build
 uses 256 rows. (A GPU-only ZedBoard demo that played a command ROM with no CPU was
 removed on 2026-12-16; it is in git history up to CHANGELOG 4.48.)
 
+With `EXT_VRAM = 1` (`FEAT-091`, [plan](PS1_VRAM_512_PLAN.md)) VRAM is outside the GPU.
+Port A comes out as `o_vram_we`, `o_vram_waddr`, `o_vram_wdat`, `o_vram_re`,
+`o_vram_raddr` and `i_vram_rdat`, and the scan-out's port as `o_scan_vaddr` and
+`i_scan_vdat`, on `i_vclk`. `i_vram_wait` holds the drawing engine:
+- a request is taken in a cycle when the wait is low;
+- a taken read's data come in the first later cycle when the wait is low, and stay until
+  the next taken read's data replace them;
+- the memory may raise the wait only with a request, or after a taken read.
+
+While it is high the engine's registers, FIFO pops and CLUT cache hold; GP0 pushes, GP1,
+GPUSTAT and the video timing go on. `make gpu_wait_smoke` draws random streams on a GPU
+with on-chip VRAM and on one whose VRAM turns requests away and delays reads at random,
+and compares their VRAM, GPUREAD and GPUSTAT.
+
 ## 10. The SPU: `ps1_spu`
 
 ### SPU voices

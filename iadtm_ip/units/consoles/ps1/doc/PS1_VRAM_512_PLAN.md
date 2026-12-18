@@ -137,6 +137,37 @@ switches the board over.
 - All suites pass (`system_trace`'s GPU programs see no wait). Board build: timing, since
   the GPU's triangle setup is the slowest path and the wait adds an enable to it.
 
+**Done (CHANGELOG 5.04).** `ps1_gpu` has a new parameter, `EXT_VRAM`. With 1, port A
+and the scan-out's port leave the GPU (`o_vram_*`, `o_scan_vaddr`, `i_scan_vdat`) and
+`i_vram_wait` holds the drawing engine. With 0 (every build today) `ps1_vram` stays
+inside and the wait is not used, so the on-chip logic is unchanged and no board build
+was needed; the enable's timing is checked in step 4, the first build with
+`EXT_VRAM = 1`. The contract (D5) is in the GPU's header:
+- a request is taken in a cycle when the wait is low;
+- a taken read's data are on `i_vram_rdat` in the first later cycle when the wait is
+  low, and stay there until the next taken read's data replace them;
+- the memory may raise the wait only in a cycle with a request, or after a taken read.
+
+The second rule lets step 2's cache raise the wait in the cycle after a read, when its
+block RAM tag says the read missed. While the wait is high the drawing engine's
+registers, its FIFO pops and the CLUT cache hold; GP0 pushes, GP1, GPUSTAT and the
+video timing go on.
+
+`ps1_gpu_wait_tb` builds its own streams rather than taking the trace programs' words.
+Each starts by writing random texels and CLUTs to x 512-1023 of rows 0-63 and 256-319,
+then draws 2,000 random primitives of every kind: E1h-E6h, fills, A0h, C0h, 80h, flat,
+shaded and textured rectangles, triangles and quads, lines and polylines, 01h and 1Fh,
+GP1 00h-10h. Its `ps1_vram_wait_model` turns away a quarter of the requests and delays
+40% of the reads by 1-24 cycles. Results, seeds 1-3: VRAM, the GPUREAD words and the
+idle GPUSTAT words match, and every state that reads or writes VRAM waited.
+
+Mutants:
+- without the hold on the raster step, or on the FIFO pops, the bench fails: the GPU
+  loses its place in the stream and the bench times out;
+- without the hold on the CLUT cache's writes it still passes. A wrong entry is written
+  while the GPU waits, then rewritten with the right one when the wait ends, as the
+  entry's index also holds. The hold stays, so the cache never holds a wrong entry.
+
 ### Step 2: VRAM in DDR, in simulation
 
 - New `hdl/ps1_vram_ddr.sv`: the cache, the write buffer, line fills and the clearing
@@ -183,6 +214,7 @@ switches the board over.
 | D2 | A 512 KB direct-mapped cache, 16-pixel lines, index {y[7:0], x[9:4]} | It reuses the 128 tiles VRAM has today. Only rows y and y + 256 share a line; textures and CLUTs (usually at x 512 or more) and the frame being drawn (x below 640) mostly do not meet |
 | D3 | Write-through without write-allocate | DDR stays current for the scan-out and for fills; opaque drawing costs no reads |
 | D4 | The scan-out never waits | A late line shows black for one line and is counted, rather than shifting the picture |
+| D5 | The GPU honours the wait only with `EXT_VRAM = 1`; a read's data come in the first cycle without the wait | On-chip builds keep today's logic and timing. A cache can find a miss in the cycle after the read, from its block RAM tag, and hold the GPU there |
 
 ## Decisions marked VERIFY
 

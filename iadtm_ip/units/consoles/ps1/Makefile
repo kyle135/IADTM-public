@@ -91,11 +91,11 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
@@ -196,6 +196,20 @@ scanout_smoke:
 		--Mdir obj_dir_ps1_gpu_scanout_tb -o Vps1_gpu_scanout_tb \
 		$(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv $(PS1_DIRECTORY)/hvl/ps1_gpu_scanout_tb.sv
 	./obj_dir_ps1_gpu_scanout_tb/Vps1_gpu_scanout_tb
+
+# FEAT-091 step 1: a GPU whose VRAM makes it wait draws what one on chip draws
+GPU_WAIT_DIR   := obj_dir_ps1_gpu_wait_tb
+GPU_WAIT_SEEDS ?= 1 2 3
+gpu_wait_smoke:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_gpu_wait_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir $(GPU_WAIT_DIR) -o Vps1_gpu_wait_tb \
+		$(PS1_DIRECTORY)/hdl/ps1_vram.sv $(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_gpu.sv $(PS1_DIRECTORY)/hvl/ps1_gpu_wait_tb.sv
+	set -e; for s in $(GPU_WAIT_SEEDS); do \
+		./$(GPU_WAIT_DIR)/Vps1_gpu_wait_tb +SEED=$$s | tee $(GPU_WAIT_DIR)/seed$$s.log; \
+		grep -q "^PASS gpu_wait" $(GPU_WAIT_DIR)/seed$$s.log; \
+	done
 
 # FEAT-085 step 3: the MDEC in the console through DMA0, DMA1 and DMA2 (sw/cpu/mdec_dma.S)
 MDEC_SYS_NAME := ps1_mdec_system_tb
@@ -309,7 +323,7 @@ clean:
 	-rm -rf obj_dir_$(IO_TB_NAME)
 	-rm -rf obj_dir_$(CDROM_TB_NAME)
 	-rm -rf $(CDROM_SYS_DIR)
-	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb obj_dir_ps1_gpu_scanout_tb obj_dir_ps1_perf_tb obj_dir_ps1_ddr_tb obj_dir_ps1_ddr_tb_fast obj_dir_ps1_ddr_tb_small
+	-rm -rf $(MDEC_SYS_DIR) obj_dir_ps1_mdec_tb obj_dir_ps1_gpu_scanout_tb obj_dir_ps1_perf_tb obj_dir_ps1_ddr_tb obj_dir_ps1_ddr_tb_fast obj_dir_ps1_ddr_tb_small obj_dir_ps1_gpu_wait_tb
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
 	-rm -rf $(DDR_DIR)

@@ -682,6 +682,18 @@ module ps1
         .o_vblank           ( w_gpu_vblank      ), // [ 1] Vertical blank (IRQ0)
         .o_dot              ( w_gpu_dot         ), // [ 1] Dot clock pulses
         //-----------------------------------------//------------------------------------
+        // VRAM outside the GPU: not used (VRAM is on chip, EXT_VRAM = 0)
+        //-----------------------------------------//------------------------------------
+        .o_vram_we          (                   ), // [ 1] Port A write
+        .o_vram_waddr       (                   ), // [19] Write address
+        .o_vram_wdat        (                   ), // [16] Write data
+        .o_vram_re          (                   ), // [ 1] Port A read
+        .o_vram_raddr       (                   ), // [19] Read address
+        .i_vram_rdat        ( 16'd0             ), // [16] Read data
+        .i_vram_wait        ( 1'b0              ), // [ 1] Hold the drawing engine
+        .o_scan_vaddr       (                   ), // [19] Scan-out address
+        .i_scan_vdat        ( 16'd0             ), // [16] Scan-out data
+        //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .o_irq              ( w_gpu_irq         ));// [ 1] GPU interrupt request (IRQ1)

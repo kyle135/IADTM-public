@@ -88,6 +88,7 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make io_smoke` | The controller ports with digital pads |
 | `make cdrom_smoke` | The CD-ROM drive alone against a rule-made disc: commands, errors, sector data, audio, reports, the door |
 | `make cdrom_system` | The whole console reads sectors through IRQ2 and DMA channel 3 and plays an audio track, at the drive's real timing |
+| `make gpu_wait_smoke` | Random GPU streams on VRAM that makes the GPU wait, against VRAM on chip: VRAM, GPUREAD and GPUSTAT must match |
 | `make cpu_trace` | Directed, random and GTE programs on `ps1_cpu`, with random wait states, against the reference interpreter |
 | `make system_trace` | The directed and random programs on `ps1`, with the GPU, SPU, DMA and timers |
 | `make ddr_trace` | The same through `ps1_ddr` |

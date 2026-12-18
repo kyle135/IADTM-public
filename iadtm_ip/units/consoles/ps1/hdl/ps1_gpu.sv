@@ -96,11 +96,23 @@
 //      wide). GPUSTAT 31 is 0 in vblank, the field in 480i, and otherwise the
 //      parity of the VRAM row on display. From power-up the timing starts at line
 //      16, the first displayed line, outside vblank.
+//      VRAM outside the GPU (EXT_VRAM = 1, FEAT-091): port A and the scan-out's port
+//      come out as o_vram_* and o_scan_vaddr / i_scan_vdat, and i_vram_wait holds the
+//      drawing engine. A request on port A (o_vram_we or o_vram_re) is taken in a cycle
+//      when i_vram_wait is low; a write is then done, and a read's data is on i_vram_rdat
+//      in the first later cycle when i_vram_wait is low, and stays there until the next
+//      taken read's data replaces it. While i_vram_wait is high the drawing engine's
+//      registers, its FIFO pops and the CLUT cache hold, and the request stays on the
+//      port; GP0 pushes, GP1, GPUSTAT and the video timing go on, and GP1 00h or 01h
+//      may drop a request not yet taken. The memory may raise the wait only in a cycle
+//      with a request or after a taken read. With EXT_VRAM = 0, VRAM is ps1_vram inside
+//      the GPU and i_vram_wait is not used.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_gpu
 #(
-    parameter int VRAM_ROWS = 512       // VRAM rows held (ps1_vram); 512 is the PS1's
+    parameter int VRAM_ROWS = 512,      // VRAM rows held (ps1_vram); 512 is the PS1's
+    parameter bit EXT_VRAM  = 1'b0      // 1: VRAM outside the GPU, on the o_vram_* ports
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -142,6 +154,18 @@ module ps1_gpu
     output wire         o_hblank,       // Horizontal blank (timer 0 gate, timer 1 clock)
     output wire         o_vblank,       // Vertical blank (timer 1 gate, IRQ0 on its rise)
     output wire         o_dot,          // One-cycle pulse per dot (timer 0 clock)
+    //----------------------------------//-----------------------------------------------
+    // VRAM outside the GPU (EXT_VRAM = 1; otherwise outputs only, inputs unused)
+    //----------------------------------//-----------------------------------------------
+    output logic        o_vram_we,      // Port A write
+    output logic [18:0] o_vram_waddr,   // Write address {y, x}
+    output logic [15:0] o_vram_wdat,    // Write data
+    output logic        o_vram_re,      // Port A read
+    output logic [18:0] o_vram_raddr,   // Read address {y, x}
+    input  wire  [15:0] i_vram_rdat,    // Read data (see the header)
+    input  wire         i_vram_wait,    // Hold the drawing engine; the request is not taken
+    output wire  [18:0] o_scan_vaddr,   // Scan-out read address, on i_vclk
+    input  wire  [15:0] i_scan_vdat,    // Scan-out read data, the i_vclk cycle after
     //----------------------------------//-----------------------------------------------
     // Interrupt                        // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -312,6 +336,9 @@ module ps1_gpu
                              || (r_state >= S_PREP && r_state <= S_LPIX) || (r_state == S_LINE)
                              || (r_state == S_RECT_W);
     logic        w_pop;
+    // The drawing engine holds while external VRAM has not taken a request or has not
+    // returned a read
+    wire         w_vstall = EXT_VRAM && i_vram_wait;
 
     // Semi-transparency on 5-bit channels (E1h bits 5-6): B/2 + F/2, B + F, B - F,
     // B + F/4, each clamped to 0-31
@@ -500,7 +527,7 @@ module ps1_gpu
     // stopped by GP1(00h/01h) leaves it clear
     always_ff @(posedge i_clk)
         if (!i_rst_n) r_ehalf <= 1'b0;
-        else          r_ehalf <= !r_ehalf && (r_state == S_EDGE0 || r_state == S_EDGE1 ||
+        else if (!w_vstall) r_ehalf <= !r_ehalf && (r_state == S_EDGE0 || r_state == S_EDGE1 ||
                                               r_state == S_EDGE2);
 
     always_ff @(posedge i_clk)
@@ -713,8 +740,8 @@ module ps1_gpu
 
     // CLUT cache: written while loading, read with the fetched word's index in S_TEX_B
     always_ff @(posedge i_clk) begin
-        if (r_state == S_CLUT && r_cl_idx != 9'd0) r_clut_mem[8'(r_cl_idx - 9'd1)] <= w_vram_rdat;
-        if (r_state == S_TEX_B) r_clut_rdat <= r_clut_mem[w_tindex];
+        if (!w_vstall && r_state == S_CLUT && r_cl_idx != 9'd0) r_clut_mem[8'(r_cl_idx - 9'd1)] <= w_vram_rdat;
+        if (!w_vstall && r_state == S_TEX_B) r_clut_rdat <= r_clut_mem[w_tindex];
     end
 
     // VRAM ports
@@ -873,22 +900,37 @@ module ps1_gpu
             end
             default: ;
         endcase
+        if (w_vstall) w_pop = 1'b0;
     end
 
     logic [18:0] w_scan_addr;
     logic [15:0] w_scan_dat;
-    ps1_vram #( .ROWS ( VRAM_ROWS ) ) u_vram (
-        .i_clk   ( i_clk        ),
-        .i_we    ( w_vram_we    ),
-        .i_waddr ( w_vram_waddr ),
-        .i_wdat  ( w_vram_wdat  ),
-        .i_re    ( w_vram_re    ),
-        .i_raddr ( w_vram_raddr ),
-        .o_rdat  ( w_vram_rdat  ),
-        .i_vclk  ( i_vclk       ),
-        .i_vaddr ( w_scan_addr  ),
-        .o_vdat  ( w_scan_dat   )
-    );
+    assign o_vram_we    = w_vram_we;
+    assign o_vram_waddr = w_vram_waddr;
+    assign o_vram_wdat  = w_vram_wdat;
+    assign o_vram_re    = w_vram_re;
+    assign o_vram_raddr = w_vram_raddr;
+    assign o_scan_vaddr = w_scan_addr;
+    generate
+        if (EXT_VRAM) begin : g_ext_vram
+            assign w_vram_rdat = i_vram_rdat;
+            assign w_scan_dat  = i_scan_vdat;
+        end else begin : g_vram
+            ps1_vram #( .ROWS ( VRAM_ROWS ) ) u_vram (
+                .i_clk   ( i_clk        ),
+                .i_we    ( w_vram_we    ),
+                .i_waddr ( w_vram_waddr ),
+                .i_wdat  ( w_vram_wdat  ),
+                .i_re    ( w_vram_re    ),
+                .i_raddr ( w_vram_raddr ),
+                .o_rdat  ( w_vram_rdat  ),
+                .i_vclk  ( i_vclk       ),
+                .i_vaddr ( w_scan_addr  ),
+                .o_vdat  ( w_scan_dat   )
+            );
+            wire w_ext_unused = &{1'b0, i_vram_rdat, i_vram_wait, i_scan_vdat};
+        end
+    endgenerate
 
     // Scan-out: the display area on 640 x 480 VGA, in the i_vclk domain, with a reset
     // asserted with i_rst_n and released on i_vclk
@@ -1021,8 +1063,9 @@ module ps1_gpu
             if (w_pop) r_rptr <= r_rptr + 4'd1;
             r_count <= r_count + 5'(w_push) - 5'(w_pop);
 
-            // Executor: one FIFO word or one pixel per cycle (two per pixel to copy)
-            case (r_state)
+            // Executor: one FIFO word or one pixel per cycle (two per pixel to copy); it
+            // holds while external VRAM waits
+            if (!w_vstall) case (r_state)
                 S_IDLE: if (w_have) begin
                     r_cmd  <= w_head[31:24];
                     r_pidx <= 4'd0;
@@ -1428,8 +1471,8 @@ module ps1_gpu
                 default: r_state <= S_IDLE;
             endcase
             // Every pixel written or fetched moves on in raster order
-            if (w_vram_we || r_state == S_READ_A || r_state == S_READ_B || r_state == S_RECT_W
-                || r_state == S_TEX_W) begin
+            if (!w_vstall && (w_vram_we || r_state == S_READ_A || r_state == S_READ_B
+                              || r_state == S_RECT_W || r_state == S_TEX_W)) begin
                 if (r_cx + 11'd1 == r_w) begin
                     r_cx <= 11'd0;
                     r_cy <= r_cy + 10'd1;
