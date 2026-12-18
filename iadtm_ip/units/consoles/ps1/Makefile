@@ -147,7 +147,9 @@ cdrom_smoke:
 		--Mdir obj_dir_$(CDROM_TB_NAME) -o V$(CDROM_TB_NAME) \
 		$(PS1_DIRECTORY)/hdl/ps1_cdrom.sv $(PS1_DIRECTORY)/hvl/ps1_cd_disc_model.sv \
 		$(PS1_DIRECTORY)/hvl/$(CDROM_TB_NAME).sv
-	./obj_dir_$(CDROM_TB_NAME)/V$(CDROM_TB_NAME)
+	./obj_dir_$(CDROM_TB_NAME)/V$(CDROM_TB_NAME) +XA_LOG=obj_dir_$(CDROM_TB_NAME)/xa_log.txt
+	python3 -I $(PS1_DIRECTORY)/sw/tools/ps1_xa_ref.py --selftest \
+		--check obj_dir_$(CDROM_TB_NAME)/xa_log.txt
 
 # The whole console reading sectors by DMA and playing an audio track from that disc
 cdrom_system:

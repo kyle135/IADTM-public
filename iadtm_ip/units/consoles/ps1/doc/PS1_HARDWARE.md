@@ -292,10 +292,35 @@ channel 3: 2048 bytes a sector, or 2340 with mode bit 5.
 repeated or lost. It passes the four volume registers on its way to the SPU's CD input. The
 tick runs all the time and Play does not restart it, which keeps its phase to the SPU fixed.
 
+**XA-ADPCM.** With mode bit 6, a real-time audio sector (mode 2, submode bits 2 and 6) of a
+data track goes to the decoder instead of the CPU; with bit 3 too, only one of Setfilter's
+file and channel does. The sector stays in its slot as the next to play. Each 44.1 kHz tick
+plays one output, and the decoder then works out the next. At 37,800 Hz it takes in six
+samples every seventh output and runs them through psx-spx's seven zigzag tables. At 18,900 Hz
+it takes in a sample when a phase, stepping by 3, passes 7. Each sample is two reads of the
+sector buffer, a block header and a data word, and a 4- or 8-bit ADPCM step. Then 29 taps
+a channel, from rings of the last 32 samples, make the output. The decoder covers mono and
+stereo, both rates and both sample sizes. Between sectors, or with none, the output stops.
+HSTS bit 2 (ADPBUSY) is set while it plays. The volumes, ADPCTL's mute (bit 0) and Mute
+apply to it as to CD audio. `sw/tools/ps1_xa_ref.py` is the model: `cdrom_smoke` writes
+every output to a log, and the model must give the same ones
+([Gate 8](PS1_GATES.md#gate-8)).
+
 **Differences from the real drive.**
 
-- XA-ADPCM is not decoded. Real-time audio sectors are dropped when mode bits 3 or 6 ask for
-  that, as on the drive, but they are silent.
+- XA-ADPCM rounds as psx-spx writes it, `(old * f0 + older * f1 + 32) >> 6`, and sums the
+  29 products before its `>> 15` (VERIFY; psx-spx divides each product by 8000h, and
+  DuckStation shifts each filter product by 6 and adds no 32).
+- The 18,900 Hz resampler is not in psx-spx (VERIFY). Its 25 taps a phase are psx-spx's
+  37,800 Hz tables read backwards from an offset. Another emulator uses the same values
+  (taken from Mednafen), except one tap of phase 5, which is -2 there and -1 here.
+- The decoder is cleared (history, rings, phases) by seeks, Init and Reset, and not by Pause
+  or Stop (VERIFY; psx-spx is not sure either). The six-step counter starts at 0, not at
+  psx-spx's random power-up value. A newer sector replaces one still waiting to play.
+  Without the filter every real-time audio sector plays. DuckStation instead keeps to the
+  first file and channel it meets and skips channel FFh. Emphasis is ignored.
+- XA-ADPCM sectors waiting or playing take sector slots. If no slot is free, the drive waits
+  to fetch the next sector, where the real one would overwrite a slot.
 - GetQ (1Dh, `FEAT-040`) answers from the image's table of contents, after a seek to the
   lead-in: INT3, then INT2 with the point's subchannel Q (ADR/control, 00, the point,
   00 00 00, 00, the point's minutes, seconds and frames; A0h gives the first track and
@@ -976,8 +1001,8 @@ psx-spx and marks each rounding psx-spx leaves open (VERIFY V1 of
 
 ## 14. Not Built Yet
 
-- **XA-ADPCM**, the compressed audio in many games' music and films, is not decoded
-  ([The CD-ROM drive](#the-cd-rom-drive)).
+- **XA-ADPCM on the board.** The drive decodes it in simulation
+  ([The CD-ROM drive](#the-cd-rom-drive)). No build or board run has played it yet.
 - **Memory cards** and **SIO1**: nothing answers the card's address, and SIO1 is a stub (Gate 7).
 - **A GTE conformance ROM** has not been run (Gate 4).
 - **The instruction cache** differs from the PS1's in size and line length (section 4).

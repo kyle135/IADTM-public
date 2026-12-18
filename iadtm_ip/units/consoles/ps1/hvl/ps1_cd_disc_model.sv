@@ -9,8 +9,11 @@
 //      pregap, track 3 audio from 380 (no pregap), track 4 audio from 400 after 10
 //      frames, lead-out 420. With i_audio all four are audio; i_region "SCEx" or 0.
 //        * data sector n: sync, header (BCD address, mode 2), subheader 01, n[7:0],
-//          submode 08h (data) or 64h (real-time audio) where n % 8 = 7 and n >= 64, 00;
-//          then byte i = dbyte(n, i)
+//          submode 08h (data), 00; then byte i = dbyte(n, i)
+//        * where n % 8 = 7 and n >= 64, XA-ADPCM (real-time audio): subheader 01,
+//          channel n[3], submode 64h, coding xa_ci(n): the eight codings in turn every 16
+//          sectors, 4-bit mono at 18900 Hz (the longest) at 183; then byte i = dbyte(n, i)
+//          (any byte is a valid block header). ps1_xa_ref.py makes the same sectors.
 //        * audio sector n: sample i is left asample(n, i), right ~left
 //      A request is answered after a random pause, a byte every 2-5 clocks or so (GAP_MAX).
 //---------------------------------------------------------------------------------------
@@ -34,6 +37,14 @@ module ps1_cd_disc_model #(
 
     function automatic logic [7:0] dbyte(input int n, input int i);
         return 8'(n * 37 + i * 5 + (i >> 8) + (n >> 3));
+    endfunction
+    function automatic logic xa(input int n);
+        return (n >= 64) && (n % 8 == 7);
+    endfunction
+    function automatic logic [7:0] xa_ci(input int n);       // stereo, 18900 Hz, 8-bit
+        logic [2:0] k;
+        k = 3'((n >> 4) + 7);
+        return {3'd0, k[2], 1'b0, k[1], 1'b0, k[0]};
     endfunction
     function automatic logic [15:0] asample(input int n, input int i);
         return 16'(n * 4001 + i * 61 + 7);
@@ -79,9 +90,9 @@ module ps1_cd_disc_model #(
             14:      return bcd(f % 75);
             15:      return 8'h02;
             16, 20:  return 8'h01;
-            17, 21:  return 8'(n);
-            18, 22:  return (n >= 64 && n % 8 == 7) ? 8'h64 : 8'h08;
-            19, 23:  return 8'h00;
+            17, 21:  return xa(n) ? {7'd0, n[3]} : 8'(n);
+            18, 22:  return xa(n) ? 8'h64 : 8'h08;
+            19, 23:  return xa(n) ? xa_ci(n) : 8'h00;
             default: return dbyte(n, i);
         endcase
     endfunction

@@ -16,13 +16,14 @@
 //      from 1802h takes two data bytes, a word from 1800h the status four times). In a
 //      write every enabled lane is an access, all with the bank from before it.
 //        1800 R/W bank (1:0); R: parameter FIFO empty (3), not full (4), response (5),
-//                 data (6), command not yet executed (7). Bit 2 (XA-ADPCM) is 0.
+//                 data (6), command not yet executed (7), XA-ADPCM playing (2).
 //        1801 R   response FIFO: 16 bytes, 00h past the response, then around again
 //        1802 R   sector data; past the end, the byte 8 (2048) or 4 (2340) from the end
 //        1803 R   interrupt enable (banks 0, 2) or flag (1, 3); bits 7:5 read 1
 //        W bank 0: command, parameter, request (bit 7: take the sector)
 //        W bank 1: -, interrupt enable, flag acknowledge (bit 6 empties the parameters)
-//        W banks 2, 3: audio volumes L>L, L>R; R>R, R>L, apply (bit 5)
+//        W banks 2, 3: audio volumes L>L, L>R; R>R, R>L; ADPCTL: XA-ADPCM mute (bit 0),
+//                 apply the volumes (bit 5)
 //
 //      Commands wait ACK_CLKS after their write and while an interrupt is unacknowledged,
 //      then give INT3 (or INT5: status, error). Implemented: 01-16h, 19h (04, 05, 20-25h),
@@ -47,8 +48,25 @@
 //      SEEK_CLKS plus 64 clocks a sector of distance (plus SPIN_CLKS with the motor off;
 //      psx-spx has no seek figures). Four sector slots: the one the CPU is reading, the
 //      one of the last INT1, the newest complete one waiting for its INT1 (a newer one
-//      replaces it: the CPU was too slow) and the one arriving. Mode bits 6 and 3 drop
-//      real-time audio sectors as the drive does, but XA-ADPCM is not decoded: silence.
+//      replaces it: the CPU was too slow) and the one arriving. Mode bits 6 and 3 keep
+//      real-time audio sectors from the CPU, as the drive does; XA-ADPCM sectors playing
+//      and waiting take slots too, and with none free the next request waits (the disc
+//      does not: psx-spx's drive would overwrite one).
+//
+//      XA-ADPCM (sw/tools/ps1_xa_ref.py is the model; psx-spx "CDROM File Formats"): with
+//      mode bit 6, a real-time audio sector (mode 2, submode bits 2 and 6) of a data track
+//      goes to the decoder, with bit 3 only of Setfilter's file and channel. It waits as
+//      the next sector to play (a newer one replaces it: VERIFY). Each 44.1 kHz tick takes
+//      one output, and the engine then works out the next: at 37800 Hz (psx-spx's zigzag
+//      tables) six samples in give seven out, at 18900 Hz a phase steps by 3/7 (psx-spx has
+//      no algorithm; the taps are its tables re-indexed: VERIFY). A sample needs two reads of
+//      the sector buffer (its block header and data word, the host waiting) and is decoded
+//      with 4- or 8-bit samples, mono or stereo, filters 0-3, (old x f0 + older x f1 + 32)
+//      >> 6 (VERIFY: psx-spx divides by 64); 29 taps a channel then make the output, from
+//      rings of 32 samples. With no sector the output stops (silence) until one comes.
+//      Seeks, Init and Reset clear the history, rings and phases (VERIFY: psx-spx does not
+//      know); Pause and Stop drop the sectors and keep them. Outputs go through the volumes,
+//      ADPCTL's mute and Mute. Emphasis and the coding info's reserved values are ignored.
 //
 //      Audio: Play puts a sample out every SAMPLE_CLKS (768, the SPU's frame, so none is
 //      repeated or lost), through the volumes; data tracks play as silence. Report and
@@ -222,6 +240,35 @@ module ps1_cdrom
     logic signed [25:0] r_ml, r_mr;
     logic [14:0] r_peak_l, r_peak_r;
     logic [15:0] r_peak;
+    logic        r_mix_x;                   // a tick's mix with an XA-ADPCM output in it
+
+    // XA-ADPCM: the sector playing and the next (in sector slots), where in the one playing
+    typedef enum logic [3:0] {
+        XE_IDLE, XE_HDR, XE_HCAP, XE_DRD, XE_DCAP, XE_L, XE_R, XE_MAC, XE_OUT
+    } t_xe;
+    t_xe         r_xe;
+    logic        r_xval, r_xnval;
+    logic [ 1:0] r_xslot, r_xnslot;
+    logic [ 7:0] r_xci, r_xnci;             // their coding info
+    logic [ 4:0] r_xpt, r_xj;               // portion (0-17), word (0-27)
+    logic [ 2:0] r_xg;                      // block, or block pair in stereo
+    logic        r_xrate, r_xst;            // the last sector's: 18900 Hz; stereo
+    logic        r_xact;                    // playing (ADPBUSY)
+    logic        r_xdrop, r_xrst;           // to do once the engine is idle
+    logic [ 6:0] r_xclr;                    // clearing the rings: 64 down to 0
+    logic [ 2:0] r_xk;                      // 37800 Hz phase (0: six samples in)
+    logic [ 3:0] r_xs;                      // 18900 Hz phase (7-9: a sample in)
+    logic [ 2:0] r_xn;                      // samples still to take in
+    logic [ 4:0] r_xpos;                    // the rings' next place
+    logic [ 4:0] r_xm;                      // tap
+    logic        r_xch;                     // channel of the taps (1 right)
+    logic [31:0] r_xhdr, r_xw;              // header and data words read
+    logic signed [15:0] r_xold [0:1], r_xolder [0:1];
+    logic signed [39:0] r_xacc;
+    logic signed [15:0] r_xo_l, r_xo_r;     // the next output
+    logic        r_xo_v;
+    logic        r_adpmute;                 // ADPCTL bit 0
+    logic signed [15:0] r_ring [0:63];      // {channel, place}: distributed RAM
 
     // Sector buffer: four slots of 588 words (2048 + 512 words: 2.5 block RAM tiles)
     logic [31:0] r_buf  [0:2047];
@@ -257,6 +304,209 @@ module ps1_cdrom
     function automatic logic [14:0] mag(input logic signed [15:0] v);
         return (v == 16'sh8000) ? 15'h7FFF : v[15] ? 15'(-v) : v[14:0];
     endfunction
+    // psx-spx's zigzag Table1-7, index 1-29 (generated by sw/tools/ps1_xa_ref.py --sv)
+    function automatic logic signed [15:0] zigzag(input logic [2:0] t, input logic [4:0] m);
+        case ({t, m})
+            {3'd0, 5'd5}: return -16'sh0002;
+            {3'd0, 5'd6}: return 16'sh000A;
+            {3'd0, 5'd7}: return -16'sh0022;
+            {3'd0, 5'd8}: return 16'sh0041;
+            {3'd0, 5'd9}: return -16'sh0054;
+            {3'd0, 5'd10}: return 16'sh0034;
+            {3'd0, 5'd11}: return 16'sh0009;
+            {3'd0, 5'd12}: return -16'sh010A;
+            {3'd0, 5'd13}: return 16'sh0400;
+            {3'd0, 5'd14}: return -16'sh0A78;
+            {3'd0, 5'd15}: return 16'sh234C;
+            {3'd0, 5'd16}: return 16'sh6794;
+            {3'd0, 5'd17}: return -16'sh1780;
+            {3'd0, 5'd18}: return 16'sh0BCD;
+            {3'd0, 5'd19}: return -16'sh0623;
+            {3'd0, 5'd20}: return 16'sh0350;
+            {3'd0, 5'd21}: return -16'sh016D;
+            {3'd0, 5'd22}: return 16'sh006B;
+            {3'd0, 5'd23}: return 16'sh000A;
+            {3'd0, 5'd24}: return -16'sh0010;
+            {3'd0, 5'd25}: return 16'sh0011;
+            {3'd0, 5'd26}: return -16'sh0008;
+            {3'd0, 5'd27}: return 16'sh0003;
+            {3'd0, 5'd28}: return -16'sh0001;
+            {3'd1, 5'd3}: return -16'sh0002;
+            {3'd1, 5'd5}: return 16'sh0003;
+            {3'd1, 5'd6}: return -16'sh0013;
+            {3'd1, 5'd7}: return 16'sh003C;
+            {3'd1, 5'd8}: return -16'sh004B;
+            {3'd1, 5'd9}: return 16'sh00A2;
+            {3'd1, 5'd10}: return -16'sh00E3;
+            {3'd1, 5'd11}: return 16'sh0132;
+            {3'd1, 5'd12}: return -16'sh0043;
+            {3'd1, 5'd13}: return -16'sh0267;
+            {3'd1, 5'd14}: return 16'sh0C9D;
+            {3'd1, 5'd15}: return 16'sh74BB;
+            {3'd1, 5'd16}: return -16'sh11B4;
+            {3'd1, 5'd17}: return 16'sh09B8;
+            {3'd1, 5'd18}: return -16'sh05BF;
+            {3'd1, 5'd19}: return 16'sh0372;
+            {3'd1, 5'd20}: return -16'sh01A8;
+            {3'd1, 5'd21}: return 16'sh00A6;
+            {3'd1, 5'd22}: return -16'sh001B;
+            {3'd1, 5'd23}: return 16'sh0005;
+            {3'd1, 5'd24}: return 16'sh0006;
+            {3'd1, 5'd25}: return -16'sh0008;
+            {3'd1, 5'd26}: return 16'sh0003;
+            {3'd1, 5'd27}: return -16'sh0001;
+            {3'd2, 5'd2}: return -16'sh0001;
+            {3'd2, 5'd3}: return 16'sh0003;
+            {3'd2, 5'd4}: return -16'sh0002;
+            {3'd2, 5'd5}: return -16'sh0005;
+            {3'd2, 5'd6}: return 16'sh001F;
+            {3'd2, 5'd7}: return -16'sh004A;
+            {3'd2, 5'd8}: return 16'sh00B3;
+            {3'd2, 5'd9}: return -16'sh0192;
+            {3'd2, 5'd10}: return 16'sh02B1;
+            {3'd2, 5'd11}: return -16'sh039E;
+            {3'd2, 5'd12}: return 16'sh04F8;
+            {3'd2, 5'd13}: return -16'sh05A6;
+            {3'd2, 5'd14}: return 16'sh7939;
+            {3'd2, 5'd15}: return -16'sh05A6;
+            {3'd2, 5'd16}: return 16'sh04F8;
+            {3'd2, 5'd17}: return -16'sh039E;
+            {3'd2, 5'd18}: return 16'sh02B1;
+            {3'd2, 5'd19}: return -16'sh0192;
+            {3'd2, 5'd20}: return 16'sh00B3;
+            {3'd2, 5'd21}: return -16'sh004A;
+            {3'd2, 5'd22}: return 16'sh001F;
+            {3'd2, 5'd23}: return -16'sh0005;
+            {3'd2, 5'd24}: return -16'sh0002;
+            {3'd2, 5'd25}: return 16'sh0003;
+            {3'd2, 5'd26}: return -16'sh0001;
+            {3'd3, 5'd1}: return -16'sh0001;
+            {3'd3, 5'd2}: return 16'sh0003;
+            {3'd3, 5'd3}: return -16'sh0008;
+            {3'd3, 5'd4}: return 16'sh0006;
+            {3'd3, 5'd5}: return 16'sh0005;
+            {3'd3, 5'd6}: return -16'sh001B;
+            {3'd3, 5'd7}: return 16'sh00A6;
+            {3'd3, 5'd8}: return -16'sh01A8;
+            {3'd3, 5'd9}: return 16'sh0372;
+            {3'd3, 5'd10}: return -16'sh05BF;
+            {3'd3, 5'd11}: return 16'sh09B8;
+            {3'd3, 5'd12}: return -16'sh11B4;
+            {3'd3, 5'd13}: return 16'sh74BB;
+            {3'd3, 5'd14}: return 16'sh0C9D;
+            {3'd3, 5'd15}: return -16'sh0267;
+            {3'd3, 5'd16}: return -16'sh0043;
+            {3'd3, 5'd17}: return 16'sh0132;
+            {3'd3, 5'd18}: return -16'sh00E3;
+            {3'd3, 5'd19}: return 16'sh00A2;
+            {3'd3, 5'd20}: return -16'sh004B;
+            {3'd3, 5'd21}: return 16'sh003C;
+            {3'd3, 5'd22}: return -16'sh0013;
+            {3'd3, 5'd23}: return 16'sh0003;
+            {3'd3, 5'd25}: return -16'sh0002;
+            {3'd4, 5'd0}: return -16'sh0001;
+            {3'd4, 5'd1}: return 16'sh0003;
+            {3'd4, 5'd2}: return -16'sh0008;
+            {3'd4, 5'd3}: return 16'sh0011;
+            {3'd4, 5'd4}: return -16'sh0010;
+            {3'd4, 5'd5}: return 16'sh000A;
+            {3'd4, 5'd6}: return 16'sh006B;
+            {3'd4, 5'd7}: return -16'sh016D;
+            {3'd4, 5'd8}: return 16'sh0350;
+            {3'd4, 5'd9}: return -16'sh0623;
+            {3'd4, 5'd10}: return 16'sh0BCD;
+            {3'd4, 5'd11}: return -16'sh1780;
+            {3'd4, 5'd12}: return 16'sh6794;
+            {3'd4, 5'd13}: return 16'sh234C;
+            {3'd4, 5'd14}: return -16'sh0A78;
+            {3'd4, 5'd15}: return 16'sh0400;
+            {3'd4, 5'd16}: return -16'sh010A;
+            {3'd4, 5'd17}: return 16'sh0009;
+            {3'd4, 5'd18}: return 16'sh0034;
+            {3'd4, 5'd19}: return -16'sh0054;
+            {3'd4, 5'd20}: return 16'sh0041;
+            {3'd4, 5'd21}: return -16'sh0022;
+            {3'd4, 5'd22}: return 16'sh000A;
+            {3'd4, 5'd23}: return -16'sh0001;
+            {3'd4, 5'd25}: return 16'sh0001;
+            {3'd5, 5'd0}: return 16'sh0002;
+            {3'd5, 5'd1}: return -16'sh0008;
+            {3'd5, 5'd2}: return 16'sh0010;
+            {3'd5, 5'd3}: return -16'sh0023;
+            {3'd5, 5'd4}: return 16'sh002B;
+            {3'd5, 5'd5}: return 16'sh001A;
+            {3'd5, 5'd6}: return -16'sh00EB;
+            {3'd5, 5'd7}: return 16'sh027B;
+            {3'd5, 5'd8}: return -16'sh0548;
+            {3'd5, 5'd9}: return 16'sh0AFA;
+            {3'd5, 5'd10}: return -16'sh16FA;
+            {3'd5, 5'd11}: return 16'sh53E0;
+            {3'd5, 5'd12}: return 16'sh3C07;
+            {3'd5, 5'd13}: return -16'sh1249;
+            {3'd5, 5'd14}: return 16'sh080E;
+            {3'd5, 5'd15}: return -16'sh0347;
+            {3'd5, 5'd16}: return 16'sh015B;
+            {3'd5, 5'd17}: return -16'sh0044;
+            {3'd5, 5'd18}: return -16'sh0017;
+            {3'd5, 5'd19}: return 16'sh0046;
+            {3'd5, 5'd20}: return -16'sh0023;
+            {3'd5, 5'd21}: return 16'sh0011;
+            {3'd5, 5'd22}: return -16'sh0005;
+            {3'd6, 5'd0}: return -16'sh0005;
+            {3'd6, 5'd1}: return 16'sh0011;
+            {3'd6, 5'd2}: return -16'sh0023;
+            {3'd6, 5'd3}: return 16'sh0046;
+            {3'd6, 5'd4}: return -16'sh0017;
+            {3'd6, 5'd5}: return -16'sh0044;
+            {3'd6, 5'd6}: return 16'sh015B;
+            {3'd6, 5'd7}: return -16'sh0347;
+            {3'd6, 5'd8}: return 16'sh080E;
+            {3'd6, 5'd9}: return -16'sh1249;
+            {3'd6, 5'd10}: return 16'sh3C07;
+            {3'd6, 5'd11}: return 16'sh53E0;
+            {3'd6, 5'd12}: return -16'sh16FA;
+            {3'd6, 5'd13}: return 16'sh0AFA;
+            {3'd6, 5'd14}: return -16'sh0548;
+            {3'd6, 5'd15}: return 16'sh027B;
+            {3'd6, 5'd16}: return -16'sh00EB;
+            {3'd6, 5'd17}: return 16'sh001A;
+            {3'd6, 5'd18}: return 16'sh002B;
+            {3'd6, 5'd19}: return -16'sh0023;
+            {3'd6, 5'd20}: return 16'sh0010;
+            {3'd6, 5'd21}: return -16'sh0008;
+            {3'd6, 5'd22}: return 16'sh0002;
+            default: return 16'sd0;
+        endcase
+    endfunction
+    // An XA-ADPCM sample of block b from its header and data word, after old and older
+    function automatic logic signed [15:0] xa_dec(input logic [31:0] hdrw, input logic [31:0] w,
+                                                   input logic [2:0] b, input logic b8,
+                                                   input logic signed [15:0] old,
+                                                   input logic signed [15:0] older);
+        logic [ 3:0]        hn;             // the header's shift; bits 7:6 are not used
+        logic [ 1:0]        f;              // and filter
+        logic signed [15:0] x;
+        logic [ 3:0]        sh;
+        logic signed [24:0] p;
+        logic signed [18:0] s;
+        hn  = hdrw[8 * b[1:0] +: 4];
+        f   = hdrw[8 * b[1:0] + 4 +: 2];
+        x   = b8 ? signed'({w[8 * b[1:0] +: 8], 8'd0}) : signed'({w[4 * b +: 4], 12'd0});
+        sh  = (hn > 4'd12) ? 4'd9 : hn;
+        case (f)
+            2'd0:    p = 25'sd0;
+            2'd1:    p = 25'(old * 25'sd60);
+            2'd2:    p = 25'(old * 25'sd115) - 25'(older * 25'sd52);
+            default: p = 25'(old * 25'sd98)  - 25'(older * 25'sd55);
+        endcase
+        s = 19'(x >>> sh) + 19'((p + 25'sd32) >>> 6);
+        return (s > 19'sd32767) ? 16'sh7FFF : (s < -19'sd32768) ? 16'sh8000 : s[15:0];
+    endfunction
+    function automatic logic signed [15:0] clamp_acc(input logic signed [39:0] v);
+        logic signed [39:0] q;
+        q = v >>> 15;
+        return (q > 40'sd32767) ? 16'sh7FFF : (q < -40'sd32768) ? 16'sh8000 : q[15:0];
+    endfunction
 
     wire         w_disc    = r_toc_ok;
     wire  [ 7:0] w_stat    = {r_drv == D_PLAY, r_drv == D_SEEK, r_drv == D_READ, r_shell,
@@ -281,9 +531,12 @@ module ps1_cdrom
     // The arriving sector (r_rxh: bytes 12-19)
     wire         w_rx_m2   = (r_rxh[31:24] == 8'h02);
     wire         w_rx_rta  = w_rx_m2 && r_rxh[50] && r_rxh[54];          // real-time audio
-    // With mode bit 6 it goes to the XA-ADPCM decoder (none yet: silence), with bit 3 one of
-    // another file or channel goes nowhere; either way the CPU does not get it
+    // With mode bit 6 it goes to the XA-ADPCM decoder (with bit 3 only of Setfilter's file and
+    // channel), with bit 3 one of another file or channel goes nowhere; either way the CPU
+    // does not get it
     wire         w_rx_drop = r_trk_data && w_rx_rta && (r_mode[3] || r_mode[6]);
+    wire         w_rx_xa   = r_trk_data && w_rx_rta && r_mode[6]
+                          && (!r_mode[3] || ((r_rxh[39:32] == r_file) && (r_rxh[47:40] == r_chan)));
     wire         w_rx_take = (r_drv == D_READ) && r_rx_done && (r_sect_tmr == 32'd0);
 
     // A slot nobody is using
@@ -296,6 +549,8 @@ module ps1_cdrom
         if (r_dat_pend) w_used[r_pslot] = 1'b1;
         if (r_aval)     w_used[r_aslot] = 1'b1;
         if (r_nval)     w_used[r_nslot] = 1'b1;
+        if (r_xval)     w_used[r_xslot] = 1'b1;
+        if (r_xnval)    w_used[r_xnslot] = 1'b1;
         w_free = !w_used[0] ? 2'd0 : !w_used[1] ? 2'd1 : !w_used[2] ? 2'd2 : 2'd3;
     end
 
@@ -303,8 +558,15 @@ module ps1_cdrom
     //  Sector buffer: the stream writes, audio and the host read (audio first)
     //-----------------------------------------------------------------------------------
     wire         w_aud_rd  = r_mix_on && (r_mix == 3'd0);
-    wire         w_host_rd = !w_aud_rd && !r_fword_v && !r_frd && (r_fleft != 12'd0);
+    // XA-ADPCM: a header word (7 + 32 x portion + block / 4) or a data word (10 + 32 x
+    // portion + word) of the sector playing; the left block is the pair's even one
+    wire         w_xa_rd   = !w_aud_rd && ((r_xe == XE_HDR) || (r_xe == XE_DRD));
+    wire  [ 2:0] w_xblk    = r_xci[0] ? {r_xg[1:0], 1'b0} : r_xg;
+    wire  [ 9:0] w_xa_wa   = {r_xpt, 5'd0} + ((r_xe == XE_HDR) ? 10'd7 + {8'd0, w_xblk[2]}
+                                                                : 10'd10 + {5'd0, r_xj});
+    wire         w_host_rd = !w_aud_rd && !w_xa_rd && !r_fword_v && !r_frd && (r_fleft != 12'd0);
     wire  [11:0] w_buf_ra  = w_aud_rd ? slot_base(r_aslot) + {2'd0, r_aidx}
+                           : w_xa_rd  ? slot_base(r_xslot) + {2'd0, w_xa_wa}
                                       : slot_base(r_fslot) + {2'd0, r_fptr[11:2]};
     wire         w_buf_we  = r_rx && !r_rx_hdr && r_rx_live && i_img_valid && (r_rx_i[1:0] == 2'd3);
     wire  [11:0] w_buf_wa  = slot_base(r_rx_slot) + {2'd0, r_rx_i[11:2]};
@@ -320,6 +582,47 @@ module ps1_cdrom
         r_bufx_q <= r_bufx[w_buf_ra[8:0]];
         r_buf_x  <= w_buf_ra[11];
     end : BUFFER_X
+
+    //-----------------------------------------------------------------------------------
+    //  XA-ADPCM rings and taps (ps1_xa_ref.py has the model)
+    //-----------------------------------------------------------------------------------
+    // 37800 Hz: output r_xk takes ring[place - 1 - m] x Table(r_xk + 1)[m + 1], m = 0-28.
+    // 18900 Hz: phase r_xs (0-6) takes the sample of age a (1-25) x Table(j + 1)[25 + o - a
+    // + 1], (j, o) from the phase; the newest (age 0) is not used.
+    logic [ 2:0] w_xmj;
+    logic signed [6:0] w_xmo;
+    always_comb begin
+        case (r_xs[2:0])
+            3'd0:    begin w_xmj = 3'd6; w_xmo = -7'sd1; end
+            3'd1:    begin w_xmj = 3'd0; w_xmo =  7'sd4; end
+            3'd2:    begin w_xmj = 3'd1; w_xmo =  7'sd3; end
+            3'd3:    begin w_xmj = 3'd2; w_xmo =  7'sd2; end
+            3'd4:    begin w_xmj = 3'd3; w_xmo =  7'sd1; end
+            3'd5:    begin w_xmj = 3'd4; w_xmo =  7'sd0; end
+            default: begin w_xmj = 3'd5; w_xmo = -7'sd1; end
+        endcase
+    end
+    wire signed [ 6:0] w_xage  = r_xrate ? 7'sd25 + w_xmo - signed'({2'd0, r_xm}) : signed'({2'd0, r_xm});
+    wire               w_xtap  = !r_xrate || ((w_xage >= 7'sd1) && (w_xage <= 7'sd25));
+    wire signed [15:0] w_xcoef = w_xtap ? zigzag(r_xrate ? w_xmj : r_xk, r_xm) : 16'sd0;
+    wire        [ 4:0] w_xridx = r_xpos - 5'd1 - w_xage[4:0];
+    wire signed [15:0] w_xrd   = r_ring[{r_xch, w_xridx}];
+    // A sample in: left (or mono) from the block, right from the next
+    wire signed [15:0] w_xdl   = xa_dec(r_xhdr, r_xw, w_xblk, r_xci[4], r_xold[0], r_xolder[0]);
+    wire signed [15:0] w_xdr   = xa_dec(r_xhdr, r_xw, w_xblk + 3'd1, r_xci[4], r_xold[1], r_xolder[1]);
+    wire               w_ring_we = (r_xclr != 7'd0) || (r_xe == XE_L) || (r_xe == XE_R);
+    wire        [ 5:0] w_ring_wa = (r_xclr != 7'd0) ? 6'(r_xclr - 7'd1) : {r_xe == XE_R, r_xpos};
+    wire signed [15:0] w_ring_wd = (r_xclr != 7'd0) ? 16'sd0 : (r_xe == XE_R) ? w_xdr : w_xdl;
+    always_ff @(posedge i_clk) begin : RING
+        if (w_ring_we) r_ring[w_ring_wa] <= w_ring_wd;
+    end : RING
+    // The engine's steps, for ps1_cdrom_tb's log: a reset, a drop, a sector moved in
+    wire         w_xa_idle  = (r_xe == XE_IDLE) && (r_xclr == 7'd0);
+    wire         w_xa_rst   = w_xa_idle && r_xrst;
+    wire         w_xa_drop  = w_xa_idle && !r_xrst && r_xdrop;
+    wire         w_xneed    = r_xrate ? (r_xs >= 4'd7) : (r_xk == 3'd0);
+    wire         w_xa_go    = w_xa_idle && !r_xrst && !r_xdrop && !r_xo_v;
+    wire         w_xa_move  = w_xa_go && r_xnval && (w_xneed ? !r_xval : !r_xact);
 
     always_ff @(posedge i_clk) begin : TOC
         if (r_rx && r_rx_hdr && i_img_valid && (r_rx_i >= 12'd32) && (r_rx_i < 12'd428)
@@ -341,7 +644,7 @@ module ps1_cdrom
     wire         w_dat_take = w_rd_dat && w_dat_rdy;
     wire  [ 7:0] w_dat_byte = (r_fleft == 12'd0) ? r_fpad : r_fword[8 * r_fptr[1:0] +: 8];
     wire  [ 7:0] w_hsts    = {r_cmd_pend, r_fleft != 12'd0, r_rsp_rd < r_rsp_n,
-                              r_par_n != 5'd16, r_par_n == 5'd0, 1'b0, r_index};
+                              r_par_n != 5'd16, r_par_n == 5'd0, r_xact, r_index};
     wire  [ 7:0] w_hint    = {3'b111, r_index[0] ? {2'b00, r_if} : r_ie};
     wire  [ 7:0] w_rsp     = ({1'b0, r_rsp_rd[3:0]} < r_rsp_n) ? r_rsp[r_rsp_rd[3:0]] : 8'h00;
 
@@ -399,6 +702,7 @@ module ps1_cdrom
         r_nval     <= 1'b0;
         r_seek_hdr <= 1'b0;
         r_ff       <= 2'd0;
+        r_xdrop    <= 1'b1;                     // XA-ADPCM sectors too, once the engine is idle
     endtask
     task automatic seek(input logic [18:0] lba, input t_after after, input logic here);
         drop_stream();
@@ -412,6 +716,25 @@ module ps1_cdrom
         r_loc_pend  <= 1'b0;
         r_hdr_v     <= 1'b0;
         r_sec_pend  <= 1'b0;
+        r_xrst      <= 1'b1;                    // XA-ADPCM decoder reset (VERIFY)
+    endtask
+    // XA-ADPCM: a sample in from the sector playing; on to the next or to the taps
+    task automatic xa_next();
+        r_xpos <= r_xpos + 5'd1;
+        r_xn   <= r_xn - 3'd1;
+        if (r_xn == 3'd1) begin
+            r_xe <= XE_MAC; r_xm <= 5'd0; r_xch <= 1'b0; r_xacc <= 40'sd0;
+        end else r_xe <= XE_HDR;
+        if (r_xj != 5'd27) r_xj <= r_xj + 5'd1;
+        else begin
+            r_xj <= 5'd0;
+            if (r_xg != ((r_xci[4] ? 3'd3 : 3'd7) >> r_xci[0])) r_xg <= r_xg + 3'd1;
+            else begin
+                r_xg <= 3'd0;
+                if (r_xpt != 5'd17) r_xpt <= r_xpt + 5'd1;
+                else r_xval <= 1'b0;            // the sector has played: its slot is free
+            end
+        end
     endtask
     task automatic request(input logic [18:0] lba);
         r_rx      <= 1'b1;
@@ -489,7 +812,14 @@ module ps1_cdrom
             r_nlba <= 19'd0; r_aidx <= 10'd0; r_atick <= 16'd0; r_ff <= 2'd0;
             r_mix <= 3'd0; r_mix_on <= 1'b0; r_mix_s <= 1'b0; r_sl <= 16'sd0; r_sr <= 16'sd0;
             r_ml <= 26'sd0; r_mr <= 26'sd0; r_peak_l <= 15'd0; r_peak_r <= 15'd0; r_peak <= 16'd0;
-            o_cdda_l <= 16'd0; o_cdda_r <= 16'd0; o_cdda_valid <= 1'b0;
+            o_cdda_l <= 16'd0; o_cdda_r <= 16'd0; o_cdda_valid <= 1'b0; r_mix_x <= 1'b0;
+            r_xe <= XE_IDLE; r_xval <= 1'b0; r_xnval <= 1'b0; r_xslot <= 2'd0; r_xnslot <= 2'd0;
+            r_xci <= 8'd0; r_xnci <= 8'd0; r_xpt <= 5'd0; r_xj <= 5'd0; r_xg <= 3'd0;
+            r_xrate <= 1'b0; r_xst <= 1'b0; r_xact <= 1'b0; r_xdrop <= 1'b0; r_xrst <= 1'b1;
+            r_xclr <= 7'd0; r_xk <= 3'd0; r_xs <= 4'd9; r_xn <= 3'd0; r_xpos <= 5'd0;
+            r_xm <= 5'd0; r_xch <= 1'b0; r_xhdr <= 32'd0; r_xw <= 32'd0; r_xacc <= 40'sd0;
+            r_xo_l <= 16'sd0; r_xo_r <= 16'sd0; r_xo_v <= 1'b0; r_adpmute <= 1'b0;
+            for (int i = 0; i < 2; i++) begin r_xold[i] <= 16'sd0; r_xolder[i] <= 16'sd0; end
             o_img_req <= 1'b0; o_img_hdr <= 1'b0; o_img_lba <= 20'd0;
         end else begin
             o_img_req    <= 1'b0;
@@ -599,6 +929,73 @@ module ps1_cdrom
             if (!i_img_present && r_rx) r_rx <= 1'b0;           // (its bytes will not come)
 
             //---------------------------------------------------------------------------
+            // XA-ADPCM engine: the next output, taking in the samples it needs (six at
+            // 37800 Hz phase 0, one at 18900 Hz phase 7-9) from the sector playing, else
+            // moving the next one in, else waiting (before the drive: a sector arriving
+            // there as the next is moved out is kept)
+            //---------------------------------------------------------------------------
+            if (r_xclr != 7'd0) r_xclr <= r_xclr - 7'd1;
+            case (r_xe)
+                XE_IDLE:
+                    if (w_xa_rst) begin                 // history, rings and phases
+                        r_xrst <= 1'b0; r_xdrop <= 1'b0; r_xclr <= 7'd64;
+                        r_xval <= 1'b0; r_xnval <= 1'b0; r_xact <= 1'b0; r_xo_v <= 1'b0;
+                        for (int i = 0; i < 2; i++) begin r_xold[i] <= 16'sd0; r_xolder[i] <= 16'sd0; end
+                        r_xpos <= 5'd0; r_xk <= 3'd0; r_xs <= 4'd9; r_xrate <= 1'b0; r_xst <= 1'b0;
+                    end else if (w_xa_drop) begin
+                        r_xdrop <= 1'b0;
+                        r_xval <= 1'b0; r_xnval <= 1'b0; r_xact <= 1'b0; r_xo_v <= 1'b0;
+                    end else if (w_xa_move) begin
+                        r_xval  <= 1'b1;   r_xslot <= r_xnslot; r_xci <= r_xnci;
+                        r_xrate <= r_xnci[2]; r_xnval <= 1'b0; r_xact <= 1'b1;
+                        r_xpt   <= 5'd0;   r_xg    <= 3'd0;     r_xj  <= 5'd0;
+                    end else if (w_xa_go) begin
+                        if (w_xneed && r_xval) begin
+                            r_xn <= r_xrate ? 3'd1 : 3'd6;
+                            if (r_xrate) r_xs <= r_xs - 4'd7;
+                            r_xe <= XE_HDR;
+                        end else if (!w_xneed && r_xact) begin
+                            r_xe <= XE_MAC; r_xm <= 5'd0; r_xch <= 1'b0; r_xacc <= 40'sd0;
+                        end else if (w_xneed) r_xact <= 1'b0;   // nothing to play
+                    end
+                XE_HDR:  if (w_xa_rd) r_xe <= XE_HCAP;
+                XE_HCAP: begin r_xhdr <= w_buf_q; r_xe <= XE_DRD; end
+                XE_DRD:  if (w_xa_rd) r_xe <= XE_DCAP;
+                XE_DCAP: begin r_xw <= w_buf_q; r_xe <= XE_L; end
+                XE_L: begin
+                    r_xold[0] <= w_xdl; r_xolder[0] <= r_xold[0];
+                    r_xst     <= r_xci[0];
+                    if (r_xci[0]) r_xe <= XE_R;
+                    else xa_next();
+                end
+                XE_R: begin
+                    r_xold[1] <= w_xdr; r_xolder[1] <= r_xold[1];
+                    xa_next();
+                end
+                XE_MAC: begin
+                    if (r_xm != 5'd28) begin
+                        r_xacc <= r_xacc + 40'(w_xrd * w_xcoef);
+                        r_xm   <= r_xm + 5'd1;
+                    end else if (!r_xch) begin
+                        r_xo_l <= clamp_acc(r_xacc + 40'(w_xrd * w_xcoef));
+                        r_xo_r <= clamp_acc(r_xacc + 40'(w_xrd * w_xcoef));
+                        if (r_xst) begin r_xch <= 1'b1; r_xm <= 5'd0; r_xacc <= 40'sd0; end
+                        else r_xe <= XE_OUT;
+                    end else begin
+                        r_xo_r <= clamp_acc(r_xacc + 40'(w_xrd * w_xcoef));
+                        r_xe   <= XE_OUT;
+                    end
+                end
+                XE_OUT: begin
+                    r_xo_v <= 1'b1;
+                    if (r_xrate) r_xs <= r_xs + 4'd3;
+                    else r_xk <= (r_xk == 3'd6) ? 3'd0 : r_xk + 3'd1;
+                    r_xe   <= XE_IDLE;
+                end
+                default: r_xe <= XE_IDLE;
+            endcase
+
+            //---------------------------------------------------------------------------
             // The drive
             //---------------------------------------------------------------------------
             case (r_drv)
@@ -655,12 +1052,17 @@ module ps1_cdrom
                             r_pslot          <= r_rx_slot;
                             r_sm2[r_rx_slot] <= w_rx_m2;
                         end
+                        if (w_rx_xa) begin                      // the next to play (a newer
+                            r_xnval  <= 1'b1;                   // one replaces it: VERIFY)
+                            r_xnslot <= r_rx_slot;
+                            r_xnci   <= r_rxh[63:56];
+                        end
                     end else if (!r_rx && !r_rx_done) begin
                         if (w_nlba_end) begin                   // past the last sector
                             if (!r_dat_pend) begin
                                 r_drv <= D_IDLE; r_motor <= 1'b0; r_end_pend <= 1'b1;
                             end
-                        end else request(r_fetch);
+                        end else if (!(&w_used)) request(r_fetch);  // (with a slot free)
                     end
                 end
                 D_PLAY: begin
@@ -711,13 +1113,17 @@ module ps1_cdrom
                 r_mix_on <= 1'b1;
                 r_mix    <= 3'd0;
                 r_mix_s  <= w_tick_run;
+                r_mix_x  <= r_xo_v;
             end
             if (r_mix_on) begin
                 r_mix <= r_mix + 3'd1;
                 case (r_mix)
                     3'd1: begin
-                        r_sl <= (r_mix_s && !r_trk_data) ? signed'(w_buf_q[15: 0]) : 16'sd0;
-                        r_sr <= (r_mix_s && !r_trk_data) ? signed'(w_buf_q[31:16]) : 16'sd0;
+                        r_sl <= (r_mix_s && !r_trk_data) ? signed'(w_buf_q[15: 0])
+                              : (r_mix_x && !r_adpmute)  ? r_xo_l : 16'sd0;
+                        r_sr <= (r_mix_s && !r_trk_data) ? signed'(w_buf_q[31:16])
+                              : (r_mix_x && !r_adpmute)  ? r_xo_r : 16'sd0;
+                        if (r_mix_x) r_xo_v <= 1'b0;
                     end
                     3'd2: begin
                         r_ml <= 26'(r_sl * signed'({1'b0, r_atv[0]}));
@@ -885,6 +1291,7 @@ module ps1_cdrom
                                 r_mute      <= 1'b0;
                                 r_loc_pend  <= 1'b0;
                                 r_init_busy <= 1'b1;
+                                r_xrst      <= 1'b1;
                                 second(S_MOTOR, 32'(INIT_CLKS));
                             end
                         8'h0B: begin ok(); r_mute <= 1'b1; end
@@ -984,6 +1391,7 @@ module ps1_cdrom
                             drop_stream();
                             r_drv <= D_IDLE; r_mode <= 8'h20; r_full <= 1'b1; r_mute <= 1'b0;
                             r_loc_pend <= 1'b0; r_sec_pend <= 1'b0; r_init_busy <= 1'b0;
+                            r_xrst <= 1'b1;
                         end
                         default: begin                          // ReadTOC
                             ok();
@@ -1144,8 +1552,9 @@ module ps1_cdrom
                 if (i_byte_en[3]) case (r_index)
                     2'd1:    if (i_wdat[30]) r_par_n <= 5'd0;
                     2'd2:    r_atv_w[1] <= i_wdat[31:24];
-                    2'd3:    if (i_wdat[29]) begin
-                        for (int i = 0; i < 4; i++) r_atv[i] <= r_atv_w[i];
+                    2'd3: begin                         // ADPCTL: XA mute; apply
+                        r_adpmute <= i_wdat[24];
+                        if (i_wdat[29]) for (int i = 0; i < 4; i++) r_atv[i] <= r_atv_w[i];
                     end
                     default: ;                                  // the request, above
                 endcase
@@ -1153,7 +1562,7 @@ module ps1_cdrom
         end
     end : MAIN
 
-    wire w_unused = &{1'b0, i_wdat[7:2], i_wdat[28:27], w_par_lba[19], w_toc_par[31:19]};
+    wire w_unused = &{1'b0, i_wdat[7:2], i_wdat[28:27], w_xage[6:5], r_xci[7:5], r_xci[3:1], w_par_lba[19], w_toc_par[31:19]};
 
 endmodule : ps1_cdrom
 `default_nettype wire

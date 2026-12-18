@@ -317,8 +317,9 @@ card, watched through the webcam:
 Two more blocks stand between `Silent Hill` and its title screen working properly. Each
 gets its own plan when this one is done:
 
-- **XA-ADPCM** (Gate 8): the films' sound, and much of many games' music. `ps1_cdrom`
-  drops real-time audio sectors today. It needs Setfilter and Setmode's XA bits, the
+- **XA-ADPCM** (Gate 8): the films' sound, and much of many games' music. (Done in
+  simulation since CHANGELOG 5.20: see [PS1_HARDWARE.md](PS1_HARDWARE.md#the-cd-rom-drive).)
+  `ps1_cdrom` dropped real-time audio sectors then. It needed Setfilter and Setmode's XA bits, the
   ADPCM decode (4-bit samples, mono or stereo, 37.8 or 18.9 kHz), and a resampler to the
   SPU's 44.1 kHz CD input.
 - **VRAM at 1024 x 512:** the ZedBoard build keeps 256 rows (128 block RAMs), and rows

@@ -28,9 +28,9 @@ each gate are from when the gate closed, on aoR3000.
 | [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
 | [6](#gate-6) | First sound out | Open: external audio and voices running while off (`FEAT-040`); the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
-| [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; open: XA-ADPCM |
+| [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; XA-ADPCM in simulation, not yet on the board |
 | [9](#gate-9) | DMA controller | Done |
-| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC done, full speed) to its 3D scenes; needs 512 VRAM rows (`FEAT-091`), XA-ADPCM |
+| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC done, full speed) to its 3D scenes; needs 512 VRAM rows (`FEAT-091`) and XA-ADPCM on the board |
 | [11](#gate-11) | Conformance test suites, bit-exact | Not started |
 | [12](#gate-12) | Commercial compatibility & cycle accuracy ("perfection") | Not started |
 
@@ -776,7 +776,8 @@ real disc to BIOS/game code.
       image's table of contents.
 - [x] CD-DA sectors decode to PCM and reach `ps1_spu` via
       `o_cdda_l`/`o_cdda_r`.
-- [ ] XA-ADPCM sectors are decoded and played (they are dropped silently).
+- [ ] XA-ADPCM sectors are decoded and played. Done in simulation (every coding, checked
+      output by output against `sw/tools/ps1_xa_ref.py`); not yet built or heard on the board.
 - [x] The ZedBoard reads a disc image from a real SD card (the CD demo, 2026-12-16).
 - [x] BIOS disc-detection screens ("no disc" / license check) behave
       correctly: on the ZedBoard (2026-12-16) the SCPH-5501 BIOS goes to its shell with no
@@ -787,11 +788,28 @@ Modules: `ps1_cdrom`, `ps1_spu`; `sw/tools/ps1_cd_image.py` makes the images.
 
 ### Checks
 
-`make cdrom_smoke` (2575 checks) runs `hvl/ps1_cdrom_tb.sv`: the drive alone, its delays
+`make cdrom_smoke` (2782 checks) runs `hvl/ps1_cdrom_tb.sv`: the drive alone, its delays
 shortened, against `ps1_cd_disc_model`, a disc of one data and three audio tracks whose every
 byte follows from its position. It covers each command's answer and its errors, the interrupt
 order and gap, both sector sizes and speeds, a CPU too slow for the disc, seeks, audio
 samples and volumes, reports, autopause, the end of the disc and the door.
+
+XA-ADPCM: every eighth data sector from 64 on is a real-time audio sector, channel 0 and 1
+in turn, and channel 0's sectors cycle through the eight codings (mono or stereo, 37,800 or
+18,900 Hz, 4- or 8-bit). The bench reads sectors 64-190 at double speed with the filter on
+channel 0. It checks that INT1 comes for the data sectors only, that only channel 0 plays,
+that every coding plays, that ADPBUSY is set while playing and cleared by Pause, and that
+ADPCTL's mute silences the output. Each output played must be the next one the decoder
+computed. The bench writes every decoder step to a log (resets, drops, sectors moved in,
+outputs computed), and `sw/tools/ps1_xa_ref.py --check` then works out every output itself
+and compares them: 26,761 outputs from 9 sectors, all equal. Its `--selftest` first checks its
+own one-output-at-a-time engine against psx-spx's formulation (a whole sector decoded, then
+resampled), on random sectors of each coding.
+
+Six broken versions of the decoder each fail: a filter coefficient off by one, an 18,900 Hz
+phase's taps one sample off, mono's right channel taken from the right ring and the 18,900 Hz
+phase starting at 6 fail the model's check; the filter ignoring the channel and ADPCTL's mute
+ignored fail the bench.
 
 `make cdrom_system` runs `sw/cpu/cdrom_dma.S` on the whole console at the drive's real timing.
 It reads three sectors through IRQ2 and DMA channel 3 and compares them, then starts an audio

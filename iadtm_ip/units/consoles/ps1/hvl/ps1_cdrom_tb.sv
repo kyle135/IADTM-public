@@ -12,8 +12,9 @@
 //      speeds; what a slow CPU loses; Pause, Stop, Init and seeks with their status bits;
 //      GetlocL, GetlocP (in a pregap too), GetTD and GetQ (every point, the lead-in's A0h-A2h,
 //      the peak byte, its errors and timeout); audio samples, volumes, mute, report
-//      and autopause; real-time audio sectors; an audio disc, no disc, an unlicensed one;
-//      and the door. Delays are cut except the sector and sample times.
+//      and autopause; real-time audio sectors; XA-ADPCM (every coding, the filter, ADPBUSY,
+//      ADPCTL's mute; the outputs written to +XA_LOG for sw/tools/ps1_xa_ref.py --check);
+//      an audio disc, no disc, an unlicensed one; and the door. Delays are cut except the sector and sample times.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -202,6 +203,50 @@ module ps1_cdrom_tb;
         end
     end
 
+    // XA-ADPCM: the decoder's steps for ps1_xa_ref.py (+XA_LOG): R reset, D drop, X sector
+    // moved in (its LBA), O an output computed. In the XA section (xa_chk) each output played
+    // must be the next one computed (volumes 80h, 00h), or zero with ADPCTL's mute.
+    int          xa_fd, xa_outs, xa_played, xa_nz, xa_bad, xa_lost, xa_other;
+    int          xa_lba [4];
+    logic [ 7:0] xa_codings;
+    logic        xa_chk, xa_mix, xa_mute;
+    logic [15:0] xq_l [$], xq_r [$];
+    logic [15:0] xa_l, xa_r;
+    always @(posedge clk) if (rst_n) begin
+        if (dut.w_rx_take && dut.w_rx_xa) xa_lba[dut.r_rx_slot] <= int'(dut.r_fetch);
+        if (dut.w_xa_rst) begin $fdisplay(xa_fd, "R"); xq_l.delete(); xq_r.delete(); end
+        if (dut.w_xa_drop) begin
+            $fdisplay(xa_fd, "D");
+            if (dut.r_xo_v) xa_lost++;
+            xq_l.delete(); xq_r.delete();
+        end
+        if (dut.w_xa_move) begin
+            $fdisplay(xa_fd, "X %0d", xa_lba[dut.r_xnslot]);
+            if (xa_chk) begin
+                xa_codings[{dut.r_xnci[4], dut.r_xnci[2], dut.r_xnci[0]}] <= 1'b1;
+                if (xa_lba[dut.r_xnslot] % 16 != 7) xa_other++;     // channel 1's
+            end
+        end
+        if (int'(dut.r_xe) == 8) begin                      // XE_OUT
+            $fdisplay(xa_fd, "O %h %h", dut.r_xo_l, dut.r_xo_r);
+            xa_outs++;
+            xq_l.push_back(dut.r_xo_l); xq_r.push_back(dut.r_xo_r);
+        end
+        if (dut.r_mix_on && dut.r_mix == 3'd1 && dut.r_mix_x) begin
+            xa_mix <= 1'b1;
+            xa_l   <= xq_l.size() ? xq_l.pop_front() : 16'hDEAD;
+            xa_r   <= xq_r.size() ? xq_r.pop_front() : 16'hDEAD;
+        end
+        if (av) begin
+            xa_mix <= 1'b0;
+            if (xa_mix && xa_chk) begin
+                xa_played++;
+                if (xa_mute ? ({al, ar} != 32'd0) : ((al != xa_l) || (ar != xa_r))) xa_bad++;
+                if (!xa_mute && (al != 16'd0)) xa_nz++;
+            end
+        end
+    end
+
     task automatic disc(input logic a, input logic [31:0] r, input logic bad);
         present = 0; audio_disc = a; region = r; bad_magic = bad;
         rst_n = 0; repeat (12000) @(negedge clk);           // (the model ends its sector)
@@ -219,6 +264,13 @@ module ps1_cdrom_tb;
         clk = 0; rst_n = 0; sel = 0; we = 0; re = 0; be = 0; wdat = 0; dma_rd = 0; present = 0;
         audio_disc = 0; bad_magic = 0; region = "AECS"; checks = 0; errors = 0; rec = 0; cyc = 0;
         ntick = 0; tlast = 0; tick_bad = 0;
+        xa_outs = 0; xa_other = 0; xa_played = 0; xa_nz = 0; xa_bad = 0; xa_lost = 0; xa_codings = 0;
+        xa_chk = 0; xa_mix = 0; xa_mute = 0;
+        begin
+            string fn;
+            if (!$value$plusargs("XA_LOG=%s", fn)) fn = "xa_log.txt";
+            xa_fd = $fopen(fn, "w");
+        end
 
         //-------------------------------------------------------------------------------
         // No disc
@@ -562,6 +614,48 @@ module ps1_cdrom_tb;
         take(n); check("DataEnd", n, 4); ackint();
 
         //-------------------------------------------------------------------------------
+        // XA-ADPCM: file 1, channel 0 at double speed, sectors 71, 87 ... 183, the eight
+        // codings in turn (ps1_xa_ref.py checks every output from the log)
+        //-------------------------------------------------------------------------------
+        bank(2); bus_wr(2, 8'h80); bus_wr(3, 8'h00); bank(3); bus_wr(1, 8'h80); bus_wr(2, 8'h00);
+        bus_wr(3, 8'h20); bank(0);
+        setmode(8'hC8);
+        par = '{8'h01, 8'h00}; send(8'h0D); expect_int("Setfilter 1, 0", 3, '{8'h00});
+        status(v); check("ADPBUSY at rest", 32'(v[2]), 0);
+        setloc(64);
+        xa_chk = 1;
+        send(8'h1B); expect_int("ReadS for XA-ADPCM", 3, '{8'h00});
+        k = 0;
+        for (int i = 64; i <= 190; i++) if (!(i % 8 == 7)) begin
+            take(n);
+            if (n == 1 && int'(dut.r_hdr[39:32]) == 1 && int'(dut.r_hdr[47:40]) == (i & 8'hFF)) k++;
+            ackint();
+            if (i == 74) begin status(v); check("ADPBUSY playing", 32'(v[2]), 1); end
+            if (i == 140) begin                             // ADPCTL's mute, then not
+                xa_chk = 0;
+                bank(3); bus_wr(3, 8'h01); bank(0);
+                repeat (2) begin do @(negedge clk); while (!av); end
+                xa_mute = 1; xa_chk = 1; m = xa_played;
+                while (xa_played < m + 40) @(negedge clk);
+                xa_chk = 0;
+                bank(3); bus_wr(3, 8'h00); bank(0);
+                repeat (2) begin do @(negedge clk); while (!av); end
+                xa_mute = 0; xa_chk = 1;
+            end
+        end
+        check("INT1 for the data sectors only", k, 127 - 15);
+        status(v); check("ADPBUSY at 190", 32'(v[2]), 1);
+        send(8'h09); expect_int("Pause XA", 3, '{8'h22}); expect_int("Pause XA second", 2, '{8'h02});
+        xa_chk = 0;
+        status(v); check("ADPBUSY paused", 32'(v[2]), 0);
+        check("XA outputs played as computed", xa_bad, 0);
+        check("XA outputs played", 32'(xa_played > 20000), 1);
+        check("XA outputs not silent", 32'(xa_nz > xa_played / 2), 1);
+        check("every XA coding played", 32'(xa_codings), 32'hFF);
+        check("only the filter's channel played", xa_other, 0);
+        $display("XA: %0d outputs computed, %0d played, %0d dropped", xa_outs, xa_played, xa_lost);
+
+        //-------------------------------------------------------------------------------
         // The door, while reading
         //-------------------------------------------------------------------------------
         setmode(8'h80); setloc(10);
@@ -596,6 +690,7 @@ module ps1_cdrom_tb;
         disc(0, "AECS", 1);
         send(8'h13); expect_int("an image of another console", 5, '{8'h01, 8'h80});
 
+        $fclose(xa_fd);
         $display("%s: ps1_cdrom_tb: %0d checks, %0d errors", errors == 0 ? "PASS" : "FAIL", checks, errors);
         if (errors != 0) $fatal(1, "ps1_cdrom_tb failed");
         $finish;
