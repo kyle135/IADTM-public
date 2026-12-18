@@ -28,6 +28,8 @@ module tg16_system
     // (tg16_arcade); its 2 MB RAM in block RAM, or with EXTERNAL_CART_ENA on the external
     // bus with o_cart_ac high and the RAM's byte address on o_cart_adr
     parameter bit AC_ENA = 1'b0,
+    // The SuperGrafx: 32 KB of work RAM at banks $F8-$FB (not 8 KB mirrored)
+    parameter bit SGX_ENA = 1'b0,
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
@@ -58,6 +60,8 @@ module tg16_system
     output wire        o_video_wr,          // Video Write Signal
     output wire [2:0]  o_video_adr,         // Video Address Bus
     output wire [7:0]  o_video_wdat,        // Video Write Data Bus
+    output wire [1:0]  o_video_blk,         // A4:A3 (the SuperGrafx's video chip select)
+    output wire        o_video_st,          // The access is an ST0/ST1/ST2
     output wire [20:0] o_cart_adr,          // External Cartridge Address Bus
     output wire        o_cart_cs_n,         // External Cartridge Chip Select (Active Low)
     output wire        o_cart_rd_n,         // External Cartridge Read (Active Low)
@@ -111,6 +115,7 @@ module tg16_system
     wire  [7:0] w_bram_rdat;                // Backup RAM read data
     wire  [17:0] w_xram_adr;                // CD RAM at 0-64 KB, Super RAM at 64-256 KB
     logic [3:0] r_cpu_phase;                // CPU Phase Register
+    localparam int WRAM_A = SGX_ENA ? 15 : 13;  // Work RAM: 32 KB or 8 KB (mirrored)
     wire        w_ac_io;                    // Arcade Card registers, $FF:$1A00-$1AFF (AC_ENA)
     wire        w_ac_bank;                  // Arcade Card banks $40-$43 (AC_ENA)
     wire        w_ac_mem;                   // An Arcade Card data access: its RAM
@@ -167,6 +172,7 @@ module tg16_system
     assign o_video_wr = !o_wr_n;
     assign o_video_adr = o_phy_adr[2:0];
     assign o_video_wdat = w_dat_bus;
+    assign o_video_blk  = o_phy_adr[4:3];
     assign o_cd_acc  = w_cpu_ena && w_cd_sel && (!o_rd_n || !o_wr_n);
     assign o_cd_wr   = !o_wr_n;
     assign o_cd_adr  = o_phy_adr[9:0];
@@ -239,8 +245,8 @@ module tg16_system
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .D                    ( 8               ), // Data Width
-        .N                    ( 8192            ), // Memory Depth
-        .A                    ( 13              ), // Address Width
+        .N                    ( SGX_ENA ? 32768 : 8192 ), // Memory Depth
+        .A                    ( WRAM_A          ), // Address Width
         .REGISTERED           ( 1'b1            )) // Registered Output
     u_work_ram                                     //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -251,12 +257,12 @@ module tg16_system
         //-----------------------------------------//------------------------------------
         // Port A Signals                          // Descriptions
         //-----------------------------------------//------------------------------------
-        .i_wadr               ( o_phy_adr       ), // [13] Write Address
+        .i_wadr               ( o_phy_adr[WRAM_A-1:0] ), // Write Address
         .i_wena               (!o_wr_n &&          // [ 1] Write Enable (Active High)
                                 w_work_ram_sel  ), //
         .i_wstrb              ( 1'b1            ), // [ 1] Write Strobe (Active High)
         .i_wdat               ( w_dat_bus      ), // [ 8] Write Data
-        .i_radr               ( o_phy_adr       ), // [13] Read Address
+        .i_radr               ( o_phy_adr[WRAM_A-1:0] ), // Read Address
         .i_rena               ( 1'b1            ), // [ 1] Read Enable (Active High)
         .i_rstrb              ( 1'b1            ), // [ 1] Read byte enable (READ_STRB=0: unused)
         .i_einj_mask          ( 8'd0            ), // [ 8] Error injection mask (INJECT_PORT=0: unused)
@@ -424,6 +430,7 @@ module tg16_system
         .o_audio              ( o_audio         ), // [10] CPU Audio Bus
         .o_audio_left         ( o_audio_left    ), // [16] PSG left
         .o_audio_right        ( o_audio_right   ), // [16] PSG right
+        .o_st                 ( o_video_st      ), // [ 1] ST0/ST1/ST2 write
         .i_rdy                ( w_cpu_ena          // [ 1] CPU Ready Signal (Active High)
                     && i_ready
                     && (!w_external_cart_cycle || i_cart_ready) ));//

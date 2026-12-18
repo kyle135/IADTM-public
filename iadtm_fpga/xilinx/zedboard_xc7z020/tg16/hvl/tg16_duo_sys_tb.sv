@@ -24,7 +24,8 @@
 // ADPCM and CD audio activity. Fails on a DDR or SD error, an AXI fault, or a picture that
 // stays one color.
 module tg16_duo_sys_tb;
-    localparam bit CD_ENA = 1'b1;
+    parameter bit CD_ENA  = 1'b1;               // 0 with SGX_ENA: the SuperGrafx build
+    parameter bit SGX_ENA = 1'b0;
     localparam logic [31:0] BASE = 32'h1000_0000;
 
     logic clk = 1'b0, rst_n = 1'b0;
@@ -47,8 +48,8 @@ module tg16_duo_sys_tb;
     wire arvalid, arready, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
     int  ddr_errors, ddr_reads, ddr_writes, sd_reads, sd_bad_adr;
 
-    tg16_duo_board #(.BASE(BASE), .SD_HALF_SLOW(8)) u_board (
-        .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad[7:0]), .i_pad6(pad[11:8]), .i_pad6_ena(pad6),
+    tg16_duo_board #(.BASE(BASE), .SD_HALF_SLOW(8), .CD_ENA(CD_ENA), .SGX_ENA(SGX_ENA)) u_board (
+        .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad[7:0]), .i_sgx(1'b1), .i_pad6(pad[11:8]), .i_pad6_ena(pad6),
         .o_vga_hs(hs), .o_vga_vs(vs), .o_vga_de(de), .o_vga_r(r), .o_vga_g(g), .o_vga_b(b),
         .o_audio_left(audio_l), .o_audio_right(audio_r), .o_frame(frame), .o_gpio(gpio),
         .o_sd_cs(sd_cs), .o_sd_sclk(sd_sclk), .o_sd_mosi(sd_mosi), .i_sd_miso(sd_miso),
@@ -62,7 +63,7 @@ module tg16_duo_sys_tb;
         .o_wdata(wdata), .o_wstrb(wstrb), .o_wvalid(wvalid), .i_wready(wready),
         .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
 
-    tg16_axi3_ddr_model #(.MEM_BYTES(2 * 1024 * 1024), .BASE(BASE)) u_ddr (
+    tg16_axi3_ddr_model #(.MEM_BYTES(4 * 1024 * 1024), .BASE(BASE)) u_ddr (   // to the Arcade RAM's end
         .i_clk(clk), .i_dead(1'b0),
         .i_araddr(araddr), .i_arlen(arlen), .i_arvalid(arvalid), .o_arready(arready),
         .o_rdata(rdata), .o_rresp(rresp), .o_rlast(rlast), .o_rvalid(rvalid), .i_rready(rready),

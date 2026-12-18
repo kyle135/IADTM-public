@@ -10,7 +10,10 @@
 //      can run it against modelled DDR and SD card): tg16 with CD_ENA and
 //      EXTERNAL_CART_ENA, the external cartridge bus (the Super System Card's ROM, Super
 //      RAM and CD RAM, and with AC_ENA the Arcade Card's 2 MB) in the PS DDR through
-//      tg16_ddr_cart, and the disc from an SD card through tg16_sd_disc. Backup RAM, ADPCM RAM, VRAM and work RAM stay in block RAM.
+//      tg16_ddr_cart, and the disc from an SD card through tg16_sd_disc. Backup RAM,
+//      ADPCM RAM, VRAM and work RAM stay in block RAM. With CD_ENA = 0 and SGX_ENA
+//      (make bit SGX=1) it is a SuperGrafx: the HuCard, up to 1 MB, in the DDR, no CD
+//      unit (the SD card is not used).
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -23,7 +26,10 @@ module tg16_duo_board
     parameter int          SD_HALF_SLOW = 43,   // SD clock: 250 kHz while setting up ...
     parameter int          SD_HALF_FAST = 2,    // ... then 5.37 MHz
     parameter int          SD_HALF_ALT  = 4,    // ... or 2.68 MHz with i_sd_slow
-    parameter bit          AC_ENA    = 1'b1     // The Arcade Card (FEAT-050), its RAM at BASE + 2 MB
+    parameter bit          AC_ENA    = 1'b1,    // The Arcade Card (FEAT-050), its RAM at BASE + 2 MB
+    parameter bit          CD_ENA    = 1'b1,    // The CD-ROM unit and System Card (0: a HuCard
+                                                // from the DDR, no Super RAM; the SD card unused)
+    parameter bit          SGX_ENA   = 1'b0     // The SuperGrafx (FEAT-050; with CD_ENA = 0)
 )
 (   //------------------------------------------//---------------------------------------
     // Clock, reset, pad                        // Descriptions
@@ -31,6 +37,7 @@ module tg16_duo_board
     input  wire           i_clk,                // [CLK] 21.477 MHz master clock
     input  wire           i_rst_n,              // Active low, synchronous
     input  wire  [7:0]    i_pad,                // Pressed = 1: Run Sel II I Left Down Right Up
+    input  wire           i_sgx,                // SGX_ENA: SuperGrafx mode (0: PC Engine mode)
     input  wire  [3:0]    i_pad6,               // VI V IV III
     input  wire           i_pad6_ena,           // A six-button pad
     //------------------------------------------//---------------------------------------
@@ -106,9 +113,10 @@ module tg16_duo_board
 
     tg16 #(
         .CARTRIDGE_ENA      ( 1'b1              ),
-        .CD_ENA             ( 1'b1              ),
+        .CD_ENA             ( CD_ENA            ),
         .EXTERNAL_CART_ENA  ( 1'b1              ),
-        .AC_ENA             ( AC_ENA            ),
+        .AC_ENA             ( AC_ENA && CD_ENA  ),
+        .SGX_ENA            ( SGX_ENA           ),
         .CART_BYTES         ( 8192              )   // (no block RAM HuCard: unused)
     ) u_tg16 (
         .i_clk              ( i_clk             ),
@@ -116,6 +124,7 @@ module tg16_duo_board
         .i_pad              ( i_pad             ),
         .i_pad6             ( i_pad6            ),
         .i_pad6_ena         ( i_pad6_ena        ),
+        .i_sgx              ( i_sgx             ),
         .i_cart_we          ( 1'b0              ),
         .i_cart_wadr        ( '0                ),
         .i_cart_wdat        ( 8'h00             ),
@@ -155,7 +164,8 @@ module tg16_duo_board
     //-----------------------------------------------------------------------------------
     tg16_ddr_cart #(
         .CACHE_ADR  ( CACHE_ADR     ),
-        .BASE       ( BASE          )
+        .BASE       ( BASE          ),
+        .CD_RAM     ( CD_ENA        )
     ) u_cart (
         .i_clk      ( i_clk         ), .i_rst_n    ( i_rst_n       ),
         .i_cs       ( w_cart_cs     ), .i_wr       ( w_cart_wr     ), .i_adr  ( w_cart_adr  ), .i_ac ( w_cart_ac ),

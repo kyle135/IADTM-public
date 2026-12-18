@@ -148,8 +148,16 @@ module tg16_duo_zedboard_top
     // tg16 i_pad, pressed = 1: Run Select II I Left Down Right Up
     logic                 r_six;                      // BTNU held as the reset ended
     logic                 r_sd_slow;                  // SW4 up as the reset ended: SD at 2.68 MHz
+                                                      // (TG16_SGX: PC Engine mode, not SuperGrafx)
     always_ff @(posedge w_clk)
         if (!w_rst_n) begin r_six <= w_dir[3]; r_sd_slow <= w_sw[4] || w_rem[9]; end
+`ifdef TG16_SGX
+    localparam bit        CD_ENA  = 1'b0;             // make bit SGX=1: a SuperGrafx, its HuCard in the DDR
+    localparam bit        SGX_ENA = 1'b1;
+`else
+    localparam bit        CD_ENA  = 1'b1;             // The TurboDuo
+    localparam bit        SGX_ENA = 1'b0;
+`endif
     // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
     wire                  w_vol_mode = w_sw[5] && !r_six;
     // The USB pad: {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}, either socket
@@ -205,12 +213,13 @@ module tg16_duo_zedboard_top
     wire  [7:0]           w_wstrb;
     wire  [1:0]           w_rresp, w_bresp;
 
-    tg16_duo_board u_board (
+    tg16_duo_board #(.CD_ENA(CD_ENA), .SGX_ENA(SGX_ENA)) u_board (
         .i_clk          ( w_clk             ),
         .i_rst_n        ( w_rst_n           ),
         .i_pad          ( w_pad             ),
         .i_pad6         ( w_pad6            ),
         .i_pad6_ena     ( r_six             ),
+        .i_sgx          ( !r_sd_slow        ),
         .o_vga_hs       ( o_vga_hs          ),
         .o_vga_vs       ( o_vga_vs          ),
         .o_vga_de       ( w_de              ),

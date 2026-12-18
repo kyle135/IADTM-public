@@ -198,6 +198,7 @@ module tg16_zedboard_top
         .i_pad          ( w_pad             ),
         .i_pad6         ( w_pad6            ),
         .i_pad6_ena     ( r_six             ),
+        .i_sgx          ( 1'b0              ),
         .i_cd_img_present ( 1'b0            ),  // No drive on the board yet (phase 6)
         .o_cd_img_req   (                   ),
         .o_cd_img_hdr   (                   ),

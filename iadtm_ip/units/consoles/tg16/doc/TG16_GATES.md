@@ -1,12 +1,13 @@
 # TurboGrafx-16 — Gate Definitions
 
 The TG16 was brought up through Gates A-P, then extended to a TurboDuo in Phases 0-7
-(`FEAT-049`) and given the Arcade Card in Phases 0-3 (`FEAT-050`). A gate closes when its RTL and its checks are both complete. See the
+(`FEAT-049`), given the Arcade Card in Phases 0-3 and built as a SuperGrafx in Phases 0-4
+(`FEAT-050`). A gate closes when its RTL and its checks are both complete. See the
 [hardware description](TG16_HARDWARE.md) for the blocks.
 
 The VDC and VCE were rewritten on 2026-12-04 to the real HuC6270 and HuC6260 on one
 clock, which replaced the earlier renderer and its benches. The checks below are the
-benches that exist now. All run from this unit: `make verilator_all` runs the 18 benches,
+benches that exist now. All run from this unit: `make verilator_all` runs the 20 benches,
 `make verilator_all TOPS=<bench>` one of them.
 
 | Gate | Scope | Status |
@@ -26,6 +27,7 @@ benches that exist now. All run from this unit: `make verilator_all` runs the 18
 | [P](#gate-p-board) | Running on a board | ZedBoard: Hardware Verified |
 | [TurboDuo 0-7](#turboduo-phases-0-7) | CD-ROM² unit and Super System Card | 0-6 done; 6 Hardware Verified on the ZedBoard; 7 open |
 | [Arcade Card 0-3](#arcade-card-phases-0-3) | The Arcade Card's registers, ports and 2 MB | 0-1 done in simulation; 2 (board) and 3 (games) open |
+| [SuperGrafx 0-4](#supergrafx-phases-0-4) | The second VDC, the HuC6202, 32 KB of work RAM | 0-2 done in simulation; 3 (board) and 4 (games) open |
 
 ---
 
@@ -182,3 +184,40 @@ Choices to settle (VERIFY):
 - **G. Reads of the other registers.** `$1AxA-$1AxF`, `$1A40-$1ADF` and `$1AE6-$1AFD` read
   `$FF`.
 - **H. Reset** clears every register. The card's state after a console reset is not given.
+
+## SuperGrafx Phases 0-4
+
+`FEAT-050` builds a SuperGrafx (`SGX_ENA`; [hardware](TG16_HARDWARE.md#the-supergrafx-tg16_vpc-sgx_ena)).
+The HuC6202's behaviour comes from Charles MacDonald's "NEC SuperGrafx hardware notes"
+(text, no code), which call themselves preliminary. No emulator or other project's code is
+used. The user's SuperGrafx HuCards settle the choices below at phase 4.
+
+| Phase | Scope | Check | Status |
+| --- | --- | --- | --- |
+| 0 | The HuC6202 (`tg16_vpc`): registers, windows, the four regions, the mixing modes, the ST redirect | `tg16_vpc` (17 register checks, 400 random configurations over two lines each against a model in the bench: 545,617 checks; it fails with the mode 10 order or the $40 window limit changed) | Done |
+| 1 | On the console: the second VDC, the `$0000-$001F` page, 32 KB of work RAM, IRQ1 from either VDC, the PC Engine / SuperGrafx switch (`i_sgx`), the HuC6280's `o_st` | `tg16_sgx_sys` (`sw/tg16_sgx_test.py` on two consoles, one in each mode: 18 + 13 results from the CPU); the other 18 benches and the HuC6280's gates unchanged | Done |
+| 2 | A picture through both VDCs and the mixer | `tg16_sgx_sys`: VDC 1's palette-1 screen left of VDC 2's palette-2 screen on every line, window 1 between them; PC Engine mode shows one layer | Done |
+| 3 | The ZedBoard: `make bit SGX=1`, the TurboDuo build without its CD unit, the HuCard (up to 1 MB) in the PS DDR, SW4 the mode switch | `make duo_sys_check SGX=1 SYS_ROM=<card>`: the test card from the modelled DDR gives the split picture (red left, green right); the board build | Simulation done; not built or run on the board |
+| 4 | Compatibility | The user's SuperGrafx HuCards on the board | Open |
+
+Choices to settle (VERIFY):
+
+- **A. Where the windows start.** The notes count from the leftmost pixel of the physical
+  screen. Here the count starts at VDC 1's horizontal sync, in dots of the current dot
+  clock. With the default timing a width of `$100` covers about three quarters of the
+  512-pixel picture.
+- **B. Modes 01 and 10 past what the notes say.** Mode 01: VDC 1's sprites behind VDC 2's
+  background, here VDC 1 background, VDC 2 background, VDC 1 sprites, VDC 2 sprites. Mode
+  10: VDC 2's sprites in front of VDC 1's background, here VDC 1 sprites, VDC 2 sprites,
+  VDC 1 background, VDC 2 background. Modes 00 and 11 put VDC 1 in front.
+- **C. The overscan.** Where no layer is opaque the result is `$100` if a shown VDC is
+  outside its display window, and colour 0 otherwise. The notes say a region with both
+  VDCs off is colour 0, overscan included, and do not say whether the windows reach into
+  the overscan.
+- **D. Which VDC's syncs drive the picture.** Here VDC 1's. The two VDCs share clock and
+  reset and their timing does not depend on their registers, so they stay in step.
+- **E. ST0/ST1/ST2.** Our HuC6280 writes them through MPR0 like any store to `$0000-$0003`.
+  `$000E` sends them to VDC 2, and other accesses to the page are unaffected.
+- **F. The two VDCs' IRQ1** are one line (either VDC). The notes say a handler reads both
+  status registers.
+

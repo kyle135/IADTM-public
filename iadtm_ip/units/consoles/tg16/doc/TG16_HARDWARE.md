@@ -132,7 +132,7 @@ and `o_audio_right` (about +/-24,575 at full volume).
 | `$68-$7F` | Super RAM, 192 KB (`CD_ENA`; over the HuCard) |
 | `$80-$87` | CD RAM, 64 KB (`CD_ENA`) |
 | `$F7` | Backup RAM, 2 KB (`CD_ENA`) |
-| `$F8-$FB` | 8 KB work RAM, mirrored four times |
+| `$F8-$FB` | 8 KB work RAM, mirrored four times (`SGX_ENA`: 32 KB, one bank each) |
 | `$FF` | I/O page (below) |
 | anything else | Open bus: reads `$FF` |
 
@@ -140,7 +140,7 @@ and `o_audio_right` (about +/-24,575 at full volume).
 
 | Address | Device |
 | --- | --- |
-| `$0000-$03FF` | VDC |
+| `$0000-$03FF` | VDC (`SGX_ENA` in SuperGrafx mode: every 32 bytes, VDC 1 at `$00-$07`, the HuC6202 at `$08-$0F`, VDC 2 at `$10-$17`, `$FF` at `$18-$1F`) |
 | `$0400-$07FF` | VCE |
 | `$0800` | PSG |
 | `$0C00` | Timer |
@@ -437,6 +437,36 @@ No NEC or Hudson manual for the card is at hand. The register table comes from t
 description of the card, and neither states every rule. The choices they leave open are
 listed under the Arcade Card phases in [TG16_GATES.md](TG16_GATES.md#arcade-card-phases-0-3).
 
+### The SuperGrafx: `tg16_vpc` (`SGX_ENA`)
+
+`FEAT-050`. A second `tg16_vdc`, with its own 64 KB of VRAM, runs from the same clock and
+reset as the first, so its timing matches the first's exactly. The HuC6202 (`tg16_vpc`)
+mixes the two VDCs' pixels into the one the VCE gets. Work RAM is 32 KB. `i_sgx` is the
+console's switch: at PC Engine (0) the video page is VDC 1's alone, mirrored as on a PC
+Engine, and only VDC 1 is shown.
+
+In SuperGrafx mode, `$0008` and `$0009` hold a nibble for each of four screen regions:
+both windows, window 2 only, window 1 only, neither. Each nibble has a priority mode
+(bits 3:2) and one enable per VDC (bits 1:0). `$000A-$000D` are the two windows' 10-bit
+widths, counted from the start of the line (VDC 1's horizontal sync), and a width below
+`$40` is no window. `$000E` bit 0 sends the CPU's ST0/ST1/ST2 to VDC 2. For that the
+HuC6280 marks those writes on a new output, `o_st`. `$08-$0D` read back what was written
+(the width high bytes only bits 1:0), and `$0E` and `$0F` read 0. At reset both priority
+registers are `$11` and there are no windows, so VDC 1 is shown alone.
+
+Each VDC hands over a pixel it has already resolved: a sprite, a background pixel,
+colour 0, or `$100` outside its display window. The HuC6202 sees only that, as on the
+real console, so in a region it puts VDC 1 in front (modes 00 and 11). Mode 01 puts VDC
+1's sprites behind VDC 2's background, and mode 10 puts VDC 2's sprites in front of VDC
+1's background. Where nothing is opaque it shows `$100` if a shown VDC is outside its
+display window, and colour 0 otherwise. The mixer is combinational between the VDCs'
+registered pixels and the VCE, so the picture's timing does not change. IRQ1 is either
+VDC's.
+
+The source is Charles MacDonald's "NEC SuperGrafx hardware notes", text and no code, and
+preliminary by its own account. Its open points and the choices made here are listed
+under the SuperGrafx phases in [TG16_GATES.md](TG16_GATES.md#supergrafx-phases-0-4).
+
 ## 12. Sound Output
 
 | Configuration | `o_audio_left` / `o_audio_right` |
@@ -458,12 +488,13 @@ PLL in the TurboDuo build, so CD audio needs no resampling).
 | `CD_ENA` | Build a TurboDuo |
 | `EXTERNAL_CART_ENA` | Put the HuCard (and the CD RAMs) on the external bus |
 | `AC_ENA` | With `CD_ENA`, add the Arcade Card (its RAM on the external bus with `EXTERNAL_CART_ENA`) |
+| `SGX_ENA` | Build a SuperGrafx: a second VDC, the HuC6202, 32 KB of work RAM (`i_sgx` selects the mode) |
 | `V_REF`, `H_REF` (VDC) | Where the VGA picture starts relative to the syncs |
 
 ## 14. Known Limits
 
-- **No multitap or SuperGrafx** (`FEAT-050`). The Arcade Card's open choices are listed
-  in the gates.
+- **No multitap.** The Arcade Card's and the SuperGrafx's open choices are listed in the
+  gates (`FEAT-050`).
 - **CD audio channel select and mix levels** are not checked against hardware.
 - **The HuCard build** loads its HuCard from the SD card in JA (or builds one in); the
   TurboDuo build loads the System Card into DDR with xsdb.

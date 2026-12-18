@@ -20,6 +20,7 @@ switches act as the pad.
 | Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
 | Timing | Setup slack 7.25 ns, hold 0.009 ns (2026-12-09 build, with the volume and the USB controllers: 6,507 LUTs, 117.5 block RAM tiles, 16 DSPs) |
 | TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work. With the USB pad and the reset fixes (2026-12-09): setup slack 4.93 ns, hold 0.033 ns. **Hardware Verified** 2026-12-09: `Rondo of Blood` played from its name screen into the first stage with the USB pad (direction pad, A, B and Start); 30 loads out of 30 after resets, 8 of the 29 resets between them during a disc read. The game's opening and story scenes take no buttons; Start works at the title, about 2 minutes in |
+| SuperGrafx (`SGX=1`) | The TurboDuo top built with `TG16_SGX`: no CD unit, a second VDC and the HuC6202 (`FEAT-050`). Not yet built. Estimate from the TurboDuo build: about 64 of 140 block RAM tiles (VDC 2's VRAM and line buffers and 24 KB more work RAM in, the ADPCM and backup RAM out) and well under 20% of the LUTs. In simulation (`make duo_sys_check SGX=1`) the SuperGrafx test card from the modelled DDR gives its split picture |
 
 ## Build and run
 
@@ -199,6 +200,25 @@ booted. The OLED status and the volume buttons were added after that and work on
    (track 19) in both ears, steady (no clicks or drift: the codec's rate is the CD's).
 6. If LD4 lights: `ps7_init` or the DDR failed (check the xsdb output). If LD3 lights or LD1 stays off: the card did
    not answer (try another card, or rebuild with `SD_HALF_FAST` 3 or 4 in `tg16_duo_board` for a slower SPI clock).
+
+## SuperGrafx (`SGX=1`, `FEAT-050`)
+
+The SuperGrafx is the TurboDuo build without its CD unit: the core with `SGX_ENA` (a
+second VDC, the HuC6202, 32 KB of work RAM) and the HuCard in the PS DDR behind the same
+cache, so SuperGrafx cards of up to 1 MB fit (`tg16_ddr_cart` with `CD_RAM = 0` keeps banks
+`$68-$87` for the HuCard). The SD card is not used. SW4, read at reset, is the console's
+switch: down for SuperGrafx mode, up for PC Engine mode (for PC Engine cards that use the
+VDC's mirrors).
+
+```bash
+make bit SGX=1
+make program SGX=1 TG16_ROM=<a SuperGrafx .pce>      # ps7_init, the card into the DDR, the bitstream
+make duo_sys_check SGX=1 SYS_ROM=<card.pce> [SYS_FRAMES=n]   # the board in simulation
+```
+
+`iadtm_ip`'s `sw/tg16_sgx_test.py` builds an 8 KB test card. Run through `duo_sys_check`
+(as a `.pce`, the hex's bytes), it shows VDC 1's red screen in window 1 and VDC 2's green
+screen to its right.
 
 ## Board test
 

@@ -52,6 +52,7 @@ module tg16_ddr_cart
     parameter int          CACHE_ADR = 16,      // Cache bytes, log 2 (64 KB)
     parameter logic [31:0] BASE      = 32'h1000_0000, // The HuCard's byte 0 in the DDR
     parameter int          WQ_ADR    = 3,       // Write queue entries, log 2
+    parameter bit          CD_RAM    = 1'b1,    // Super RAM and CD RAM (0: banks $68-$87 are the HuCard's)
     parameter int          TIMEOUT   = 1 << 20  // Clocks without a handshake: an error
 )
 (   //------------------------------------------//---------------------------------------
@@ -113,8 +114,8 @@ module tg16_ddr_cart
     //-----------------------------------------------------------------------------------
     // The bus address in the DDR window (22 bits); bit 21 or 20 set: a RAM (cached writes)
     //-----------------------------------------------------------------------------------
-    wire        w_sram  = (i_adr[20:13] >= 8'h68) && (i_adr[20:13] <= 8'h7F);
-    wire        w_cdram = (i_adr[20:16] == 5'b10000);
+    wire        w_sram  = CD_RAM && (i_adr[20:13] >= 8'h68) && (i_adr[20:13] <= 8'h7F);
+    wire        w_cdram = CD_RAM && (i_adr[20:16] == 5'b10000);
     wire [OFF_W-1:0] w_off = i_ac    ? {1'b1, i_adr} :
                              w_cdram ? {2'b01, 4'd0, i_adr[15:0]} :
                              w_sram  ? {2'b01, 2'd0, i_adr[17:0]} :

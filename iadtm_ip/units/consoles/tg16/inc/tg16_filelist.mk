@@ -12,6 +12,8 @@ TG16_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
 # One TOPS entry per hvl/*_tb.sv testbench (base name, tools.mk appends _tb).
 TG16_TOPS := \
+	tg16_sgx_sys \
+	tg16_vpc \
 	tg16_arcade_sys \
 	tg16_arcade \
 	tg16_bus_control \
@@ -67,11 +69,14 @@ ALL_VERILOG_HDL_FILES += \
 	$(TG16_HDL_DIRECTORY)/tg16_vdc.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vce.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_arcade.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_vpc.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_system.sv \
 	$(TG16_HDL_DIRECTORY)/tg16.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
+	$(TG16_HVL_DIRECTORY)/tg16_sgx_sys_tb.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_vpc_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_arcade_sys_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_arcade_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_bus_control_tb.sv \

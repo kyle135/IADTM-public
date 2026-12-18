@@ -64,6 +64,7 @@ module huc6280
     output wire  [  9:0] o_audio,               // Unsigned PSG mix for board conversion
     output wire signed [15:0] o_audio_left,     // PSG left, signed, after balance
     output wire signed [15:0] o_audio_right,    // PSG right
+    output wire          o_st,                  // The cycle is an ST0/ST1/ST2 write
     input  wire          i_rdy                  // [RDY] Ready; low halts the CPU
 );
 
@@ -158,7 +159,8 @@ module huc6280
         .o_mpr_write        ( w_mpr_write            ),
         .o_mpr_mask         ( w_mpr_mask             ),
         .o_mpr_wdata        ( w_mpr_wdata            ),
-        .o_tiq_ack          ( w_timer_irq_ack        )
+        .o_tiq_ack          ( w_timer_irq_ack        ),
+        .o_st               ( o_st                   )
     );
 
     huc_6280_timer #(

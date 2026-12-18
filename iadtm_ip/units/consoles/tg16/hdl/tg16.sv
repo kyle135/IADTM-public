@@ -22,6 +22,11 @@
 //      Pad: i_pad is the buttons, pressed = 1; with i_pad6_ena it is a six-button pad and
 //      i_pad6 its III-VI. The input port reads bit 7 = 1 (no CD-ROM),
 //      bit 6 = 0 (a TurboGrafx, not a PC Engine), bits 5:4 = 1, bits 3:0 the pad.
+//      SuperGrafx (SGX_ENA): a second VDC with its own 64 KB of VRAM and the HuC6202
+//      (tg16_vpc) mixing the two; 32 KB of work RAM. With i_sgx high the video page
+//      repeats every 32 bytes: VDC 1 at $00-$07, the HuC6202 at $08-$0F, VDC 2 at
+//      $10-$17, $18-$1F reads $FF; IRQ1 is either VDC's. With i_sgx low (PC Engine mode)
+//      VDC 1 fills the page as on a PC Engine and is shown alone.
 //      HuCard: CARTRIDGE_HEX fills the ROM at configuration; i_cart_we writes it (a loader
 //      holds i_rst_n low meanwhile). With CARTRIDGE_ENA = 0, ROM_HEX is an 8 KB boot ROM
 //      at bank $00 instead. With EXTERNAL_CART_ENA the HuCard (and with CD_ENA the Super
@@ -45,6 +50,9 @@ module tg16
     parameter bit     AC_ENA        = 1'b0,     // With CD_ENA, the Arcade Card (tg16_arcade);
                                                 // its 2 MB RAM on o_cart_* with o_cart_ac
                                                 // when EXTERNAL_CART_ENA
+    parameter bit     SGX_ENA       = 1'b0,     // The SuperGrafx: a second VDC, the HuC6202
+                                                // (tg16_vpc), 32 KB of work RAM; i_sgx is
+                                                // its PC Engine / SuperGrafx switch
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
@@ -57,6 +65,7 @@ module tg16
     input  wire  [7:0]       i_pad,             // Pressed = 1: Run Sel II I Left Down Right Up
     input  wire  [3:0]       i_pad6,            // Six-button pad, pressed = 1: VI V IV III
     input  wire              i_pad6_ena,        // The pad is a six-button one (its 2/6 switch)
+    input  wire              i_sgx,             // SGX_ENA: 1 SuperGrafx mode, 0 PC Engine mode
     input  wire              i_cart_we,         // HuCard ROM write
     input  wire  [CART_A-1:0] i_cart_wadr,      // Its byte address
     input  wire  [7:0]       i_cart_wdat,       // Its data
@@ -118,6 +127,18 @@ module tg16
     wire        w_video_acc, w_video_vdc_sel, w_video_wr;
     wire [2:0]  w_video_adr;
     wire [7:0]  w_video_wdat, w_vdc_rdat, w_vce_rdat;
+    wire [1:0]  w_video_blk;
+    wire        w_video_st;
+    wire [7:0]  w_vdc1_rdat, w_vdc2_rdat, w_vpc_rdat;
+    wire        w_irq1a_n, w_irq1b_n, w_st_vdc2;
+    wire [8:0]  w_pixel1, w_pixel2;
+    // SuperGrafx mode: which chip of the video page the access is for
+    wire        w_sgx_on = SGX_ENA && i_sgx;
+    wire        w_sel1   = !w_sgx_on || (w_video_st ? !w_st_vdc2 : (w_video_blk == 2'd0));
+    wire        w_sel2   =  w_sgx_on && (w_video_st ?  w_st_vdc2 : (w_video_blk == 2'd2));
+    wire        w_selp   =  w_sgx_on && !w_video_st && (w_video_blk == 2'd1);
+    assign w_vdc_rdat = w_sel1 ? w_vdc1_rdat : w_sel2 ? w_vdc2_rdat : w_selp ? w_vpc_rdat : 8'hFF;
+    assign w_irq1_n   = w_irq1a_n && (!SGX_ENA || w_irq1b_n);
     wire [1:0]  w_dot_div;
     wire [8:0]  w_pixel;
     wire        w_pixel_active, w_hsync, w_vsync;
@@ -133,7 +154,8 @@ module tg16
         .CARTRIDGE_HEX      ( CARTRIDGE_HEX     ),
         .CART_BYTES         ( CART_BYTES        ),
         .CD_ENA             ( CD_ENA            ),
-        .AC_ENA             ( AC_ENA            ))
+        .AC_ENA             ( AC_ENA            ),
+        .SGX_ENA            ( SGX_ENA           ))
     u_system
     (   .i_clk              ( i_clk             ),
         .i_rst_n            ( i_rst_n           ),
@@ -152,6 +174,8 @@ module tg16
         .o_video_wr         ( w_video_wr        ),
         .o_video_adr        ( w_video_adr       ),
         .o_video_wdat       ( w_video_wdat      ),
+        .o_video_blk        ( w_video_blk       ),
+        .o_video_st         ( w_video_st        ),
         .o_cart_adr         ( o_cart_adr        ),
         .o_cart_cs_n        ( w_cart_cs_n       ),
         .o_cart_rd_n        (                   ),
@@ -247,18 +271,64 @@ module tg16
     tg16_vdc u_vdc
     (   .i_clk              ( i_clk             ),
         .i_rst_n            ( i_rst_n           ),
-        .i_cs               ( w_video_acc && w_video_vdc_sel ),
+        .i_cs               ( w_video_acc && w_video_vdc_sel && w_sel1 ),
         .i_write            ( w_video_wr        ),
         .i_adr              ( w_video_adr[1:0]  ),
         .i_wdata            ( w_video_wdat      ),
-        .o_rdat             ( w_vdc_rdat        ),
-        .o_irq1_n           ( w_irq1_n          ),
+        .o_rdat             ( w_vdc1_rdat       ),
+        .o_irq1_n           ( w_irq1a_n         ),
         .i_dot_div          ( w_dot_div         ),
-        .o_pixel            ( w_pixel           ),
+        .o_pixel            ( w_pixel1          ),
         .o_pixel_active     ( w_pixel_active    ),
         .o_hsync            ( w_hsync           ),
         .o_vsync            ( w_vsync           ),
         .o_frame            ( o_frame           ));
+
+    generate
+        if (SGX_ENA) begin : GEN_SGX
+            // The second VDC: the same timing from the same clock and reset, so its
+            // syncs equal the first's (not used)
+            tg16_vdc u_vdc2
+            (   .i_clk          ( i_clk             ),
+                .i_rst_n        ( i_rst_n           ),
+                .i_cs           ( w_video_acc && w_video_vdc_sel && w_sel2 ),
+                .i_write        ( w_video_wr        ),
+                .i_adr          ( w_video_adr[1:0]  ),
+                .i_wdata        ( w_video_wdat      ),
+                .o_rdat         ( w_vdc2_rdat       ),
+                .o_irq1_n       ( w_irq1b_n         ),
+                .i_dot_div      ( w_dot_div         ),
+                .o_pixel        ( w_pixel2          ),
+                .o_pixel_active (                   ),
+                .o_hsync        (                   ),
+                .o_vsync        (                   ),
+                .o_frame        (                   ));
+
+            tg16_vpc u_vpc
+            (   .i_clk          ( i_clk             ),
+                .i_rst_n        ( i_rst_n           ),
+                .i_sgx          ( i_sgx             ),
+                .i_cs           ( w_video_acc && w_video_vdc_sel && w_selp ),
+                .i_write        ( w_video_wr        ),
+                .i_adr          ( w_video_adr       ),
+                .i_wdata        ( w_video_wdat      ),
+                .o_rdat         ( w_vpc_rdat        ),
+                .o_st_vdc2      ( w_st_vdc2         ),
+                .i_dot_div      ( w_dot_div         ),
+                .i_hsync        ( w_hsync           ),
+                .i_pix1         ( w_pixel1          ),
+                .i_pix2         ( w_pixel2          ),
+                .o_pixel        ( w_pixel           ));
+        end else begin : GEN_NO_SGX
+            assign w_vdc2_rdat = 8'hFF;
+            assign w_vpc_rdat  = 8'hFF;
+            assign w_irq1b_n   = 1'b1;
+            assign w_st_vdc2   = 1'b0;
+            assign w_pixel2    = '0;
+            assign w_pixel     = w_pixel1;
+            wire unused_sgx = &{1'b0, i_sgx, w_video_blk, w_video_st, w_pixel2};
+        end
+    endgenerate
 
     tg16_vce u_vce
     (   .i_clk              ( i_clk             ),

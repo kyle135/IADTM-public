@@ -18,7 +18,8 @@ module huc_6280_core (
     output logic       o_mpr_write,
     output logic [7:0] o_mpr_mask,
     output logic [7:0]  o_mpr_wdata,
-    output logic        o_tiq_ack
+    output logic        o_tiq_ack,
+    output logic        o_st                // The write is an ST0/ST1/ST2 (to the VDC)
 );
     typedef enum logic [5:0] {
         S_RESET_LO,
@@ -321,6 +322,7 @@ module huc_6280_core (
         o_addr    = w_pc;
         o_data    = w_a;
         o_write   = 1'b0;
+        o_st      = 1'b0;
         o_sync    = 1'b0;
         o_hsm     = r_hsm;
         o_mpr_write = 1'b0;
@@ -725,6 +727,7 @@ module huc_6280_core (
                                : (w_opcode == 8'h13) ? 16'h0002 : 16'h0003;
                         o_data = r_operand_lo;
                         o_write = i_rdy;
+                        o_st    = 1'b1;
                     end
                     8'h18, 8'h38, 8'h58, 8'h78, 8'hB8, 8'hD8, 8'hF8: begin
                         case (w_opcode)

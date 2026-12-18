@@ -1,0 +1,18 @@
+05A // WRAM $F9:$0000
+0A5 // WRAM $FB:$1FFF
+011 // WRAM $F8:$1FFF kept
+078 // VDC 1 VRAM[0] low
+056 // VDC 1 VRAM[0] high
+078 // VDC 2 VRAM[0] low
+056 // VDC 2 VRAM[0] high
+100 // $0008 reads back
+100 // $000B keeps bits 1:0
+100 // $000F reads 0
+100 // $0018 reads $FF
+100 // $000E reads 0
+0CD // VDC 2 VRAM[$10] by ST low
+0AB // VDC 2 VRAM[$10] by ST high
+0CD // VDC 1 VRAM[$10] untouched low
+0AB // VDC 1 VRAM[$10] untouched high
+078 // VDC 2 VRAM[0] at $0030 low
+056 // VDC 2 VRAM[0] at $0030 high
