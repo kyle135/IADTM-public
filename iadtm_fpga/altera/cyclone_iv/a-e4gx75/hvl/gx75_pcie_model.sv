@@ -15,8 +15,12 @@
 //        Avalon-MM bridge per BAR). Same ports. The host's memory requests appear as
 //        they would leave the bridges: a 64-bit Avalon-MM master per BAR (bar0_m 16
 //        address bits, bar2_m 28; byte addresses, no bursts), driven by a
-//        gx75_avmm_host each (u_bar0, u_bar2), which the bench calls; reads may be
-//        pipelined up to the bridges' MAX_PENDING_RESPONSES (4 and 8). core_clk runs
+//        gx75_avmm_host each (u_bar0, u_bar2). The bench calls write_q(), read_q()
+//        and read_burst() here: requests go out in the order the host sent them, as
+//        the hard IP has one RX master, one a clock, each to its BAR's bridge as soon as
+//        that bridge can take it (a request on the bus and one waiting), so a request to
+//        one BAR can pass a request still held at the other. Reads may be pipelined up
+//        to the bridges' MAX_PENDING_RESPONSES (4 and 8). core_clk runs
 //        at 125 MHz once refclk toggles. core_reset_n releases LINK_CYCLES core
 //        clocks after PERST# is high and the transceiver reconfiguration block has
 //        finished its power-up offset cancellation (busy high, then low), as the hard
@@ -38,10 +42,9 @@
 //        (HW-030). A request while busy is reported (the block ignores it).
 //        reconfig_mode_sel must be 3'b000 (PMA analog controls).
 //
-//      gx75_avmm_host: one Avalon-MM master, driven from a command queue. write() is
-//        posted; read() waits for its data; read_burst() issues n reads back to back.
-//        THROTTLE (0-100) inserts idle cycles between commands. readdatavalid with no
-//        read outstanding is reported.
+//      gx75_avmm_host: one BAR bridge's Avalon-MM master, fed by gx75_pcie. THROTTLE
+//        (0-100) inserts idle cycles between commands. readdatavalid with no read
+//        outstanding is reported.
 //
 //      Failures print "[FAIL] ..." and count in each instance's `errors`.
 //
@@ -75,40 +78,22 @@ module gx75_avmm_host
     int          q_id [$];
     int          pend [$];                      // Ids of reads in flight, in order
     logic [63:0] rdata [int];                   // Returned read data, by id
-    int          next_id = 0;
 
     function automatic void fail(input string msg);
         errors++;
         $display("[FAIL] %s: %s (t=%0t)", NAME, msg, $time);
     endfunction
 
-    function automatic int push(input bit wr, input logic [AW-1:0] a, input logic [63:0] d,
-                                input logic [7:0] be);
-        int id = next_id++;
+    // gx75_pcie's RX master hands requests over one at a time; this queue holds at
+    // most one besides the one on the bus, like the Avalon-MM bridge's pipeline.
+    function automatic bit can_take();
+        return q_wr.size() == 0;
+    endfunction
+    function automatic void push(input bit wr, input logic [AW-1:0] a, input logic [63:0] d,
+                                 input logic [7:0] be, input int id);
         q_wr.push_back(wr); q_addr.push_back(a); q_data.push_back(d); q_be.push_back(be);
         q_id.push_back(id);
-        return id;
     endfunction
-
-    task automatic write_q(input logic [AW-1:0] a, input logic [63:0] d, input logic [7:0] be);
-        void'(push(1'b1, a, d, be));
-    endtask
-    task automatic read_q(input logic [AW-1:0] a, output logic [63:0] d);
-        int id = push(1'b0, a, '0, 8'hFF);
-        while (!rdata.exists(id)) @(posedge clk);
-        d = rdata[id];
-        rdata.delete(id);
-    endtask
-    task automatic read_burst(input logic [AW-1:0] a, input int n, output logic [63:0] d [$]);
-        int ids [$];
-        d = {};
-        for (int i = 0; i < n; i++) ids.push_back(push(1'b0, a + AW'(8 * i), '0, 8'hFF));
-        foreach (ids[i]) begin
-            while (!rdata.exists(ids[i])) @(posedge clk);
-            d.push_back(rdata[ids[i]]);
-            rdata.delete(ids[i]);
-        end
-    endtask
     function automatic bit idle();
         return q_wr.size() == 0 && pend.size() == 0 && !read && !write;
     endfunction
@@ -234,6 +219,68 @@ module gx75_pcie
         else if (r_cnt < LINK_CYCLES) r_cnt <= r_cnt + 1;
         else core_reset_reset_n <= 1'b1;
     end
+    //-----------------------------------------------------------------------------------
+    // The RX master: requests leave in the order the host sent them (one TLP stream),
+    // one a clock, each to its BAR's bridge once that bridge can take it.
+    //-----------------------------------------------------------------------------------
+    int          g_bar [$];                     // 0 or 2
+    bit          g_wr  [$];
+    logic [27:0] g_addr [$];
+    logic [63:0] g_data [$];
+    logic [7:0]  g_be [$];
+    int          g_id [$];
+    int          next_id = 0;
+
+    function automatic int send(input int bar, input bit wr, input logic [27:0] a,
+                                input logic [63:0] d, input logic [7:0] be);
+        int id = next_id++;
+        g_bar.push_back(bar); g_wr.push_back(wr); g_addr.push_back(a); g_data.push_back(d);
+        g_be.push_back(be); g_id.push_back(id);
+        return id;
+    endfunction
+    always @(posedge core_clk_clk)
+        if (core_reset_reset_n && g_bar.size() != 0) begin
+            if (g_bar[0] == 0 && u_bar0.can_take()) begin
+                void'(g_bar.pop_front());
+                u_bar0.push(g_wr.pop_front(), 16'(g_addr.pop_front()), g_data.pop_front(),
+                            g_be.pop_front(), g_id.pop_front());
+            end
+            else if (g_bar[0] == 2 && u_bar2.can_take()) begin
+                void'(g_bar.pop_front());
+                u_bar2.push(g_wr.pop_front(), g_addr.pop_front(), g_data.pop_front(),
+                            g_be.pop_front(), g_id.pop_front());
+            end
+        end
+
+    task automatic write_q(input int bar, input logic [27:0] a, input logic [63:0] d,
+                           input logic [7:0] be);
+        void'(send(bar, 1'b1, a, d, be));
+    endtask
+    task automatic wait_read(input int bar, input int id, output logic [63:0] d);
+        if (bar == 0) begin
+            while (!u_bar0.rdata.exists(id)) @(posedge core_clk_clk);
+            d = u_bar0.rdata[id]; u_bar0.rdata.delete(id);
+        end
+        else begin
+            while (!u_bar2.rdata.exists(id)) @(posedge core_clk_clk);
+            d = u_bar2.rdata[id]; u_bar2.rdata.delete(id);
+        end
+    endtask
+    task automatic read_q(input int bar, input logic [27:0] a, output logic [63:0] d);
+        wait_read(bar, send(bar, 1'b0, a, '0, 8'hFF), d);
+    endtask
+    task automatic read_burst(input int bar, input logic [27:0] a, input int n,
+                              output logic [63:0] d [$]);
+        int          ids [$];
+        logic [63:0] v;
+        d = {};
+        for (int i = 0; i < n; i++) ids.push_back(send(bar, 1'b0, a + 28'(8 * i), '0, 8'hFF));
+        foreach (ids[i]) begin wait_read(bar, ids[i], v); d.push_back(v); end
+    endtask
+    function automatic bit idle();
+        return g_bar.size() == 0 && u_bar0.idle() && u_bar2.idle();
+    endfunction
+
     task automatic link_reset(input int cycles);
         @(posedge core_clk_clk) r_down <= 1'b1;
         repeat (cycles) @(posedge core_clk_clk);

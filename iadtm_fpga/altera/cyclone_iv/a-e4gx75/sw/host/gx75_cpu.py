@@ -15,7 +15,8 @@ import os, struct, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gx75_pcie import open_bar0, rd, wr  # noqa: E402
 
-MBOX, CPU_CTL, PAGE = 0x3000, 0x2038, 0x2030
+MBOX, CPU_CTL = 0x3000, 0x2038
+PAGE_REG = (1 << 28) - 8       # BAR2's top word: the BAR2 page register
 MB_MAGIC, MB_VERSION, MB_HEARTBEAT, MB_STATE = 0, 1, 2, 3
 MB_TEST_ERRORS, MB_TEST_ADDR, MB_TEST_GOT, MB_TEST_WORDS, MB_ACK, MB_APP = 4, 5, 6, 7, 8, 16
 MB_CAL, MB_CAL_SLOTS, MB_CAL_START = 9, 10, 11
@@ -82,10 +83,12 @@ def load(path, off=0x0100_0000):
     from gx75_pcie import DEV
     fd = os.open(f'{DEV}/resource2', os.O_RDWR | os.O_SYNC)
     w = mmap.mmap(fd, os.fstat(fd).st_size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
-    wr(m, PAGE, off >> 28)
     base = off & 0x0FFFFFFF
+    if base + len(img) > PAGE_REG:
+        sys.exit('image must end before the page register (the top 8 bytes of each page)')
     words = struct.unpack(f'<{len(img) // 8}Q', img)
     mv = memoryview(w).cast('Q')
+    mv[PAGE_REG // 8] = off >> 28               # page change, ordered with the data
     mv[base // 8:base // 8 + len(words)] = memoryview(img).cast('Q')
     back = mv[base // 8:base // 8 + len(words)].tolist()
     if list(words) != back:

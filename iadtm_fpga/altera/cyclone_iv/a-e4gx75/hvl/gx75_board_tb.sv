@@ -31,6 +31,10 @@
 //        G4 BAR2: each of the four pages (both ranks) written with byte enables and
 //           read back pipelined, against a shadow copy and against the DRAM model
 //           (checks the page register and the 1 GiB rank/row/bank/column split).
+//        G4b page changes (BAR2's top word) inside a stream of BAR2 writes that
+//           stalls the port: each write lands in the page that was current when the
+//           host sent it; the page reads back through BAR2 (after earlier reads) and
+//           BAR0 0x2030, which ignores writes.
 //        G5 a CPU DDR2 test over the mailbox (CMD_TEST, 8 KiB) while the host writes
 //           and reads BAR2 at the same time (the HW-030 traffic pattern); its words
 //           checked in the DRAM model as well.
@@ -97,6 +101,11 @@ module gx75_board_tb;
         $display("[gx75_board_tb] %s (t=%0t)", what, $time);
     endtask
 
+    // Clocks BAR2 held a request (its request FIFO full)
+    int bar2_holds = 0;
+    always @(posedge dut.w_core_clk)
+        if ((dut.w_bar2_write || dut.w_bar2_read) && dut.w_bar2_waitrequest) bar2_holds++;
+
     initial begin
         #200ms;
         $display("[TIMEOUT] gx75_board_tb: still running at %0t", $time);
@@ -107,13 +116,13 @@ module gx75_board_tb;
     // Host access (the generated PCIe system's BAR bridges, in the model)
     //-----------------------------------------------------------------------------------
     task automatic b0_wr(input logic [15:0] a, input logic [63:0] d, input logic [7:0] be);
-        dut.u_pcie.u_bar0.write_q(a, d, be);
+        dut.u_pcie.write_q(0, 28'(a), d, be);
     endtask
     task automatic b0_rd(input logic [15:0] a, output logic [63:0] d);
-        dut.u_pcie.u_bar0.read_q(a, d);
+        dut.u_pcie.read_q(0, 28'(a), d);
     endtask
     task automatic b2_wr(input logic [27:0] a, input logic [63:0] d, input logic [7:0] be);
-        dut.u_pcie.u_bar2.write_q(a, d, be);
+        dut.u_pcie.write_q(2, a, d, be);
     endtask
     // Mailbox: word k at BAR0 0x3000 + 8k, bits [31:0]
     task automatic mb_rd(input int k, output logic [31:0] v);
@@ -128,7 +137,8 @@ module gx75_board_tb;
         repeat (us * 125) @(posedge dut.w_core_clk);
     endtask
     task automatic b2_drain();
-        while (!dut.u_pcie.u_bar2.idle()) @(posedge dut.w_core_clk);
+        while (!dut.u_pcie.idle()) @(posedge dut.w_core_clk);
+        while (dut.w_host_valid) @(posedge dut.w_core_clk);   // the port's request FIFO
         quiet(2);                               // posted writes reach the DRAM
     endtask
 
@@ -155,16 +165,17 @@ module gx75_board_tb;
         return u_ddr2.peek(int'(a[29]), int'(a[14:13]), int'(a[28:15]), int'(a[12:3]));
     endfunction
 
+    // The BAR2 page register: BAR2's top word (gx75_ddr2_port), ordered with BAR2's data
+    localparam logic [27:0] PAGE_REG = 28'hFFF_FFF8;
+    task automatic set_page(input int page);
+        b2_wr(PAGE_REG, 64'(page), 8'h01);
+    endtask
+
     task automatic page_ops(input int page, input logic [27:0] lo, input int n);
         int bad = 0, bad_bd = 0;
         logic [63:0] q [$];
         longint base = longint'(page) << 28;
-        logic [63:0] pg;
-        // The page register is on BAR0 and BAR2 has its own bridge, so nothing orders the
-        // write against the BAR2 accesses after it: read it back first, as a driver must.
-        b0_wr(16'h2030, 64'(page), 8'h01);
-        b0_rd(16'h2030, pg);
-        if (pg[1:0] != 2'(page)) begin errors++; $display("[FAIL] G4 page register reads %0d, want %0d", pg[1:0], page); end
+        set_page(page);
         // fill, then random byte-enable writes, then read everything back pipelined
         for (int i = 0; i < 64; i++) begin
             logic [63:0] d = {$urandom, $urandom};
@@ -178,7 +189,7 @@ module gx75_board_tb;
             b2_wr(lo + 28'(8 * i), d, be);
             for (int b = 0; b < 8; b++) if (be[b]) sh[base + lo + 8 * i + b] = d[8*b +: 8];
         end
-        dut.u_pcie.u_bar2.read_burst(lo, 64, q);
+        dut.u_pcie.read_burst(2, lo, 64, q);
         for (int i = 0; i < 64; i++) begin
             logic [63:0] e;
             for (int b = 0; b < 8; b++) e[8*b +: 8] = sh[base + lo + 8 * i + b];
@@ -243,7 +254,7 @@ module gx75_board_tb;
         begin
             automatic int bad = 0;
             for (int blk = 0; blk < 512; blk += 64) begin
-                dut.u_pcie.u_bar0.read_burst(16'(8 * blk), 64, q);
+                dut.u_pcie.read_burst(0, 28'(8 * blk), 64, q);
                 for (int i = 0; i < 64; i++) begin
                     for (int b = 0; b < 8; b++) e[8*b +: 8] = sh0[blk + i][b];
                     if (q[i] !== e) begin
@@ -297,6 +308,51 @@ module gx75_board_tb;
         for (int p = 0; p < 4; p++) page_ops(p, 28'h0123_4000 + 28'(p * 28'h40), ops);
         b2_drain();
         note("G4 BAR2 pages done");
+
+        // G4b page writes in a stream of BAR2 writes, with no read-back: BAR2 writes sent
+        // before a page write land in the old page, those after it in the new one, even
+        // while gx75_ddr2_port is stalling BAR2 (48 writes fill its request FIFO). With
+        // the page register in BAR0 (before VER-068) the last writes before each page
+        // change landed in the next page.
+        begin
+            automatic int bad = 0;
+            automatic int stalls0 = bar2_holds;
+            for (int r = 0; r < 4; r++) begin
+                set_page(r);
+                for (int i = 0; i < 48; i++)
+                    b2_wr(28'h0555_0000 + 28'(8 * i), {8'hB0 | 8'(r), 24'd0, 32'(i)}, 8'hFF);
+            end
+            b2_drain();
+            for (int r = 0; r < 4; r++)
+                for (int i = 0; i < 48; i++) begin
+                    automatic longint a = (longint'(r) << 28) + 64'h0555_0000 + 8 * i;
+                    if (backdoor(a) !== {8'hB0 | 8'(r), 24'd0, 32'(i)}) begin
+                        if (bad < 4) $display("[FAIL] G4b page %0d word %0d: DRAM holds %h", r, i, backdoor(a));
+                        bad++;
+                    end
+                end
+            check(bad == 0, $sformatf("G4b %0d BAR2 writes landed in the wrong page", bad));
+            check(bar2_holds > stalls0, "G4b BAR2 was stalled during the stream (the case is exercised)");
+            dut.u_pcie.read_q(2, PAGE_REG, d);
+            check(d == 64'd3, $sformatf("G4b the page register reads %0d through BAR2 (want 3)", d));
+            b0_rd(16'h2030, d);
+            check(d == 64'd3, $sformatf("G4b BAR0 0x2030 shows page %0d (want 3)", d));
+            b0_wr(16'h2030, 64'd1, 8'h01);      // read-only now
+            b0_rd(16'h2030, d);
+            check(d == 64'd3, "G4b BAR0 0x2030 ignores writes");
+            begin                               // a page read waits for earlier reads
+                automatic logic [63:0] q [$];
+                automatic logic [63:0] pg;
+                dut.u_pcie.read_burst(2, 28'h0555_0000, 6, q);
+                fork
+                    dut.u_pcie.read_burst(2, 28'h0555_0000, 6, q);
+                    begin repeat (2) @(posedge dut.w_core_clk); dut.u_pcie.read_q(2, PAGE_REG, pg); end
+                join
+                check(pg == 64'd3 && q.size() == 6 && q[5] == {8'hB3, 24'd0, 32'd5},
+                      $sformatf("G4b a page read among DDR2 reads: page %0d, last word %h", pg, q[5]));
+            end
+            note($sformatf("G4b page ordering done (BAR2 stalled %0d clocks)", bar2_holds - stalls0));
+        end
 
         // G5 a CPU test through the mailbox, with BAR2 traffic alongside
         mb_rd(MB_ACK, seq);

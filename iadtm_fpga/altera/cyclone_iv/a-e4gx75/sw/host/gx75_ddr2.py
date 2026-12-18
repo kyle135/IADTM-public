@@ -22,15 +22,19 @@ back for the host (BAR0 0x2028 [16]) until the FPGA reloads.
 Addresses are byte addresses: [4:3] beat, [12:3] column, [15:13] bank,
 [29:16] row, [30] rank. Settings persist in the FPGA until it is reloaded.
 BAR2 (window, pages) uses the module's 1 GiB map instead: [14:13] bank,
-[28:15] row, [29] rank, with [29:28] from the page register (BAR0 0x2030).
+[28:15] row, [29] rank, with [29:28] from the page register. The page register
+is BAR2's top 64-bit word (offset 0x0FFF_FFF8), so a page change is ordered with
+the BAR2 accesses around it; that word of each page is not DDR2. BAR0 0x2030
+shows the page, read-only.
 """
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gx75_pcie import open_bar0, rd, wr  # noqa: E402
 
 OP_CTL, OP_WDATA, CFG, PHASE, DOORBELL, STATE = 0x2000, 0x2008, 0x2010, 0x2018, 0x2020, 0x2028
-PAGE = 0x2030
+PAGE = 0x2030                 # read-only mirror of the page register
 WINDOW = 1 << 28
+PAGE_REG = WINDOW - 8         # the page register, in BAR2
 STATUS = 0x2100
 BASES = (0xA5, 0x5A, 0xF0, 0x0F)
 
@@ -234,6 +238,15 @@ def open_bar2():
     return _mmap.mmap(fd, os.fstat(fd).st_size, _mmap.MAP_SHARED, _mmap.PROT_READ | _mmap.PROT_WRITE)
 
 
+def set_page(w, page):
+    """Set the BAR2 page with one 64-bit store into BAR2 (ordered with BAR2's data)."""
+    memoryview(w).cast('Q')[PAGE_REG // 8] = page
+
+
+def get_page(w):
+    return memoryview(w).cast('Q')[PAGE_REG // 8] & 3
+
+
 def to_op_addr(a):
     """1 GiB map -> the operation path's map (BA2 = 0)."""
     return (a >> 29 & 1) << 30 | (a >> 15 & 0x3FFF) << 16 | (a & 0x7FFF)
@@ -252,8 +265,10 @@ def cmd_window(args):
     page = base >> 28
     if (base + size - 1) >> 28 != page:
         sys.exit('region must stay inside one 256 MiB page')
-    wr(m, PAGE, page)
     off = base & (WINDOW - 1)
+    if off + size > PAGE_REG:
+        sys.exit('region must end before the page register (the top 8 bytes of each page)')
+    set_page(w, page)
     data = pattern(base, size)
     # 64-bit accesses: a bytes slice of the mapping is copied with narrow loads
     # on this uncached BAR (about 8x slower for reads).
@@ -285,14 +300,15 @@ def cmd_pages():
     w = open_bar2()
     import struct as _st
     for p in range(4):
-        wr(m, PAGE, p)
+        set_page(w, p)
         _st.pack_into('<Q', w, 0x100, 0xFA6E_0000_0000_0000 | p)
     ok = True
     for p in range(4):
-        wr(m, PAGE, p)
+        set_page(w, p)
         v = _st.unpack_from('<Q', w, 0x100)[0]
-        print(f'  page {p}: {v:016x}')
-        ok &= v == 0xFA6E_0000_0000_0000 | p
+        g, b0 = get_page(w), rd(m, PAGE) & 3
+        print(f'  page {p}: {v:016x} (page register {g}, BAR0 0x2030 {b0})')
+        ok &= v == 0xFA6E_0000_0000_0000 | p and g == p and b0 == p
     print('PASS' if ok else 'FAIL')
 
 

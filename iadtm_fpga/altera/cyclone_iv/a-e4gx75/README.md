@@ -98,12 +98,12 @@ Host (PCIe):
 | BAR0 `0x0000`-`0x0FFF` | 4 KiB scratch RAM |
 | BAR0 `0x1000`-`0x1020` | ID `0x0002_0000_4758_3735`, core-clock counter, LTSSM, access counters, read/write register |
 | BAR0 `0x2000`-`0x2028` | DDR2 operation, configuration, capture phase, doorbell, state (`0x2028` [3]: the CPU owns calibration; write [16] takes it back) |
-| BAR0 `0x2030` | BAR2 page (DDR2 address bits [29:28]) |
+| BAR0 `0x2030` | BAR2 page (DDR2 address bits [29:28]), read-only; set through BAR2 `0x0FFF_FFF8` |
 | BAR0 `0x2038` | CPU run (0 holds the CPU in reset) |
 | BAR0 `0x2040` | Transceiver TX settings: VOD, pre-emphasis, apply / read back (`gx75_gxb.py`) |
 | BAR0 `0x2100`-`0x21F8` | DDR2 status window |
 | BAR0 `0x3000`-`0x31F8` | Mailbox, 64 words (bits [31:0] of each 64-bit slot) |
-| BAR2 | 256 MiB of DDR2, page selected by BAR0 `0x2030` |
+| BAR2 | 256 MiB of DDR2, one of four pages; the top 64-bit word (`0x0FFF_FFF8`) is the page register |
 
 CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 
@@ -207,24 +207,29 @@ reads, the general-purpose register, the unmapped value, the access counters); t
 boot firmware (magic, version, calibration done with every lane at one slot, its
 64 KiB DDR2 test clean, the loader idle); all four BAR2 pages (both ranks) with
 byte-enable writes and pipelined reads, against a shadow copy and against the DRAM
-model, which checks the page register and the rank/row/bank/column split; a CPU DDR2
+model, which checks the page register and the rank/row/bank/column split; page changes
+inside a stream of BAR2 writes that stalls the port, each write landing in the page
+current when it was sent, and the page read back through BAR2 behind earlier reads and
+through BAR0 `0x2030`, which ignores writes; a CPU DDR2
 test issued through the mailbox while the host reads and writes BAR2 (the `HW-030`
 traffic); the transceiver settings (VOD 4, pre-emphasis 0 written after the core
 leaves reset, a host write and read-back, and the generated values replaced again,
 by exactly one write, after a link down); BAR0 and BAR2 after the link down; and CPU run control through BAR0
 `0x2038`. `BOARD_TB_ARGS="+OPS=n +SEED=n"` sets the random writes per BAR2 page (default
-64) and the seed. The bench also failed, as it should, against four deliberately broken
+64) and the seed. The bench also failed, as it should, against six deliberately broken
 copies of the design: two bank-address bits swapped in the controller's bus map (only
 the DRAM-model check sees it), mailbox writes from the host dropped, the transceiver
-settings not rewritten after the core leaves reset, and BAR2 byte enables ignored.
+settings not rewritten after the core leaves reset, BAR2 byte enables ignored, a page
+register read not waiting for earlier BAR2 reads, and the page not applied to requests.
 
-Ordering: BAR0 and BAR2 have separate Avalon-MM bridges, and `gx75_ddr2_port` takes the
-page register (BAR0 `0x2030`) when it queues each BAR2 request, so nothing in the design
-orders a page write against the BAR2 accesses that follow it. In the bench, with the
-two bridges driven independently, BAR2 writes issued at once after a page write used
-the old page. The bench reads the page back before using BAR2, as a driver should;
-`gx75_ddr2.py pages` does not, and passed on the board, so the hard IP's own ordering
-appears to cover it there.
+Ordering: the root port model delivers BAR0 and BAR2 requests to the RX master in the
+order the host sent them, but BAR0 and BAR2 each have their own Avalon-MM bridge, which
+takes requests while `gx75_ddr2_port` is stalling, so that order is lost between the
+two BARs. The page register was in BAR0 (`0x2030`) until 5.17; against that design the
+bench (G4b) put 12 of 192 BAR2 writes in the next page: the last writes before each page
+write, still held in the BAR2 bridge when the page changed. The page register is now
+BAR2's top word, in the same request stream as the data, so the order holds by design.
+On the board it had passed, the hard IP's own timing evidently covering it.
 
 Not covered: the hard IP, the transceivers and link training (`HW-030`'s receive errors
 cannot be reproduced here), the clock meters' windows (0.17 s each), the virtual JTAG
@@ -329,9 +334,15 @@ the CPU first.
 
 ### DDR2 window (BAR2)
 
-BAR2 (256 MiB, 32-bit non-prefetchable) maps DDR2 directly; the BAR0 register
-at `0x2030` selects which quarter of the 1 GiB it shows (address bits
-[29:28]). [`hdl/gx75_ddr2_port.sv`](hdl/gx75_ddr2_port.sv) carries requests to
+BAR2 (256 MiB, 32-bit non-prefetchable) maps DDR2 directly; the page register
+selects which quarter of the 1 GiB it shows (address bits [29:28]). The page
+register is BAR2's own top 64-bit word, offset `0x0FFF_FFF8`: a write with byte 0
+enabled sets the page from bits [1:0] and a read returns it, and neither reaches
+DDR2, so the last 8 bytes of each page are out of the host's reach. Being in BAR2's
+request stream, a page change applies to exactly the BAR2 accesses sent after it;
+a page read waits for earlier BAR2 reads to return. BAR0 `0x2030` shows the page,
+read-only (writes are ignored). Until 5.16 the page register was BAR0 `0x2030`,
+which nothing ordered against BAR2. [`hdl/gx75_ddr2_port.sv`](hdl/gx75_ddr2_port.sv) carries requests to
 the controller's bus port through `dcfifo`s; the bus port uses the module's
 1 GiB map: [14:13] bank, [28:15] row, [29] rank (BA2 = 0), one 64-bit beat per
 access with byte enables, closed page. The host's bridge window for the slot is
