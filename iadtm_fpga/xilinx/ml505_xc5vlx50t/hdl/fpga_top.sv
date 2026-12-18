@@ -779,7 +779,10 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         .ADDR_BITS           ( 32               ), // Address width of AHB interfaces
         .DATA_BITS           ( 32               ), // Data width of AHB interfaces
-        .EJTAG               ( 1'b1             )) // EJTAG debug, its TAP on USER3 (FEAT-086)
+        .EJTAG               ( 1'b1             ), // EJTAG debug, its TAP on USER3 (FEAT-086)
+        // No FPU: with it the design needs about 30,100 LUTs of the 28,800 (BUG-090),
+        // and no firmware here uses CP1.
+        .FPU_ENABLE          ( 1'b0             ))
     u_cpu                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
@@ -1336,9 +1339,10 @@ module fpga_top
         .o_op_data(              ));
 
     // The CPU's EJTAG TAP on USER3 (IR 0x3E2), for OpenOCD through host/ejtag_bridge.py
-    // (FEAT-086). TCK is 25 MHz / 24, about 1 MHz, slow enough for the core's
-    // processor-access handshake to keep up with OpenOCD's queued scans.
-    ml505_ejtag_tunnel #(.N(116), .HALF(12), .CHAIN(3)) u_ejtag_tunnel
+    // (FEAT-086). TCK is 25 MHz / 48, about 520 kHz, slow enough for the core's
+    // processor-access handshake to keep up with OpenOCD's queued scans. The RTL keeps
+    // up at 25 MHz / 24; Yosys's netlist of the core, simulated, needs 48 (BUG-090).
+    ml505_ejtag_tunnel #(.N(116), .HALF(24), .CHAIN(3)) u_ejtag_tunnel
     (   .i_clk    ( w_clk          ),
         .i_rst_n  ( w_rst_n        ),
         .o_tck    ( w_ej_tck_raw   ),

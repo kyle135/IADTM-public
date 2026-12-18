@@ -130,6 +130,15 @@ PCIE_BLK_SOURCES := $(addprefix $(PCIE_BLK_DIR)/,$(addsuffix .v,$(PCIE_BLK_FILES
 TOP_MODULE := fpga_top
 
 BUILD_V := $(BUILD_DIR)/ml505.v
+# BUG-090: XST 14.7 can no longer synthesize the CPU (it runs out of memory in the
+# MIPS16e expander and rejects sv2v's CP0 and MMU code), so scripts/split_cpu.py
+# splits ml505.v: Yosys builds mips32_1x1 into an EDIF netlist, XST builds the rest
+# with mips32_1x1 as a black box, and ngdbuild joins them (-sd build).
+YOSYS ?= /NAS/tools/openroad/tools/install/yosys/bin/yosys
+BUILD_XST_V := $(BUILD_DIR)/ml505_xst.v
+CPU_V := $(BUILD_DIR)/mips32_1x1.v
+CPU_YS := $(BUILD_DIR)/mips32_1x1.ys
+CPU_EDF := $(BUILD_DIR)/mips32_1x1.edf
 BUILD_NGC := $(BUILD_DIR)/ml505.ngc
 BUILD_NGD := $(BUILD_DIR)/ml505.ngd
 MAP_NCD := $(BUILD_DIR)/ml505_map.ncd
@@ -188,13 +197,23 @@ $(PCIE_BLK_STAMP): $(BOARD_ROOT)/scripts/pcie_blk_fix.py
 	python3 $(BOARD_ROOT)/scripts/pcie_blk_fix.py $(PCIE_BLK_XILINX) $(PCIE_BLK_DIR)
 	touch $@
 
-$(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/ml505.xst $(FIRMWARE) $(PCIE_BLK_STAMP)
+$(BUILD_XST_V): $(BUILD_V) $(BOARD_ROOT)/scripts/split_cpu.py
+	python3 $(BOARD_ROOT)/scripts/split_cpu.py $(BUILD_V) $(BUILD_XST_V) $(CPU_V) $(CPU_YS)
+
+$(CPU_V) $(CPU_YS): $(BUILD_XST_V)
+
+# About 90 s and 600 MB.
+$(CPU_EDF): $(CPU_V) $(CPU_YS)
+	@test -x $(YOSYS) || { echo "Missing Yosys: $(YOSYS)" >&2; exit 1; }
+	cd $(BUILD_DIR) && $(YOSYS) -q -l mips32_1x1_yosys.log mips32_1x1.ys
+
+$(BUILD_NGC): $(BUILD_XST_V) $(CPU_EDF) $(BOARD_ROOT)/ml505.xst $(FIRMWARE) $(PCIE_BLK_STAMP)
 	printf 'verilog work "%s"\n' $(PCIE_BLK_SOURCES) > $(BUILD_DIR)/ml505.prj
-	printf 'verilog work "build/ml505.v"\n' >> $(BUILD_DIR)/ml505.prj
+	printf 'verilog work "build/ml505_xst.v"\n' >> $(BUILD_DIR)/ml505.prj
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/xst -ifn ml505.xst -ofn build/ml505.syr
 
-$(BUILD_NGD): $(BUILD_NGC) $(BOARD_ROOT)/ml505.ucf
-	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/ngdbuild -p $(PART) -uc ml505.ucf build/ml505.ngc build/ml505.ngd
+$(BUILD_NGD): $(BUILD_NGC) $(CPU_EDF) $(BOARD_ROOT)/ml505.ucf
+	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/ngdbuild -p $(PART) -dd build -sd build -uc ml505.ucf build/ml505.ngc build/ml505.ngd
 
 $(MAP_NCD): $(BUILD_NGD)
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/map -w -pr b -p $(PART) -o build/ml505_map.ncd build/ml505.ngd build/ml505.pcf
@@ -224,10 +243,10 @@ program-hs2: $(BIT)
 # The EJTAG tunnel in Verilator (FEAT-086): OpenOCD -> host/ejtag_bridge.py -> the USER3
 # register (ml505_ejtag_tunnel, through a BSCAN_VIRTEX5 model) -> mips32_1x1's TAP, with
 # the core's OpenOCD checks (mips32_1 hvl/ocd/ocd_check.tcl). Needs OpenOCD (OPENOCD_SIM=...).
-# EJTAG_HALF sets the tunnel's TCK half period in core clocks (12, as in fpga_top).
+# EJTAG_HALF sets the tunnel's TCK half period in core clocks (24, as in fpga_top).
 include $(IADTM_IP)/units/cpu/mips32_1x1/inc/mips32_1x1_filelist.mk
 EJTAG_TB       := ml505_ejtag_tunnel_tb
-EJTAG_HALF     ?= 12
+EJTAG_HALF     ?= 24
 EJTAG_RUN_DIR  ?= $(BUILD_DIR)
 EJTAG_TB_DIR   := $(EJTAG_RUN_DIR)/obj_dir_$(EJTAG_TB)_h$(EJTAG_HALF)
 EJTAG_TB_FILES := $(BOARD_ROOT)/hvl/bscan_virtex5_model.sv $(BOARD_ROOT)/hdl/ml505_ejtag_tunnel.sv \

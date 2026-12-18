@@ -14,6 +14,10 @@ NET "i_clk_100" TNM_NET = "i_clk_100";
 # (both CLKDV) constraints from this one.
 TIMESPEC TS_i_clk_100 = PERIOD "i_clk_100" 100000 kHz;
 
+# The CPU is built without its FPU (FPU_ENABLE = 0 in fpga_top, BUG-090: with it the
+# design needs about 30,100 LUTs of the 28,800). With the FPU back, uncomment this
+# multicycle constraint; ngdbuild stops on NET patterns that match nothing.
+#
 # CP1 floating-point arithmetic is multi-cycle by design: coprocessor_1 holds
 # the op in EX for FPU_LATENCY = 25 cycles (cp1_hold / cp1_ready), keeping the
 # FPU's operands stable while its combinational datapath (about 256 ns here)
@@ -21,30 +25,32 @@ TIMESPEC TS_i_clk_100 = PERIOD "i_clk_100" 100000 kHz;
 # gives the same paths 25 cycles (set_multicycle_path -setup 25). Here every
 # path through the FPU's arithmetic gets 25 system clocks: 1 us at 25 MHz.
 # Update this if the system clock (DCM CLKDV) or FPU_LATENCY changes.
-NET "u_cpu/u_cpu/u_coprocessor_1/u_floating_point/*" TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/u_fp_sqrt/*"        TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/u_fp_convert/*"     TPTHRU = "fpu_datapath";
+# The CPU comes from Yosys as one flattened EDIF cell (BUG-090), so its nets are
+# named u_cpu/<hierarchy with dots>, such as u_cpu/u_cpu.u_coprocessor_1.fp_result[3].
+# NET "u_cpu/u_cpu.u_coprocessor_1.u_floating_point.*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.u_fp_sqrt.*"        TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.u_fp_convert.*"     TPTHRU = "fpu_datapath";
 # The datapath's outputs too: after flattening, many nets inside the divider
 # are not named under u_floating_point/, but every path through the arithmetic
 # leaves by its result or exception flags, which coprocessor_1 marks KEEP.
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_result*"      TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_result*" TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_overflow*"    TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_underflow*"   TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_invalid*"     TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_div_by_zero*" TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_invalid*" TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_ws_result*"  TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_ws_invalid*" TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_sw_result*"  TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_inexact*"        TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_inexact*"   TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_ws_inexact*" TPTHRU = "fpu_datapath";
-NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_sw_inexact*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_result*"      TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_sqrt_result*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_overflow*"    TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_underflow*"   TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_invalid*"     TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_div_by_zero*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_sqrt_invalid*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_cvt_ws_result*"  TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_cvt_ws_invalid*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_cvt_sw_result*"  TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_inexact*"        TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_sqrt_inexact*"   TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_cvt_ws_inexact*" TPTHRU = "fpu_datapath";
+# NET "u_cpu/u_cpu.u_coprocessor_1.fp_cvt_sw_inexact*" TPTHRU = "fpu_datapath";
 # The FPU's operands start in the FPRs, which are LUT RAM under XILINX_ISE (2026-11-27),
 # so the multicycle paths start and end at RAMs as well as flip-flops.
-TIMEGRP "fpu_sources" = FFS RAMS;
-TIMESPEC TS_fpu_multicycle = FROM "fpu_sources" THRU "fpu_datapath" TO "fpu_sources" 1000 ns;
+# TIMEGRP "fpu_sources" = FFS RAMS;
+# TIMESPEC TS_fpu_multicycle = FROM "fpu_sources" THRU "fpu_datapath" TO "fpu_sources" 1000 ns;
 
 # Push-buttons (5 total on ML505, not 4)
 NET "i_btn[0]"   LOC = AJ6 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;

@@ -25,12 +25,13 @@ module mips32_1x1 #(
     parameter ADDR_BITS = 32,
     parameter DATA_BITS = 32,
     // mips32_1 options (FEAT-051; the core README describes each). The defaults are the
-    // core's: no shadow sets, no EIC, little-endian, no EJTAG, no MIPS16e.
+    // core's: no shadow sets, no EIC, little-endian, no EJTAG, no MIPS16e, an FPU.
     parameter int SHADOW_SETS = 1,       // GPR shadow sets: 1, 2 or 4
     parameter bit EIC_ENABLE  = 1'b0,    // hw_irq is an external controller's RIPL (EIC mode)
     parameter bit BIG_ENDIAN  = 1'b0,    // big-endian data (BE-32)
     parameter bit EJTAG       = 1'b0,    // EJTAG debug mode, the processor side
-    parameter bit MIPS16      = 1'b0     // the MIPS16e ASE
+    parameter bit MIPS16      = 1'b0,    // the MIPS16e ASE
+    parameter bit FPU_ENABLE  = 1'b1     // CP1, the FPU (0: CP1 encodings raise Coprocessor Unusable)
 ) (
     // Global signals
     input  wire                   clk,
@@ -90,7 +91,8 @@ module mips32_1x1 #(
         .EIC_ENABLE ( EIC_ENABLE  ),
         .BIG_ENDIAN ( BIG_ENDIAN  ),
         .EJTAG      ( EJTAG       ),
-        .MIPS16     ( MIPS16      )
+        .MIPS16     ( MIPS16      ),
+        .FPU_ENABLE ( FPU_ENABLE  )
     ) u_cpu (
         .i_clk      ( clk         ),
         .i_rst_n     ( rst_n        ),

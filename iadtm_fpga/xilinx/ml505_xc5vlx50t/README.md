@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation; the build stops in XST (`BUG-090`), so it has not yet been tried on the board. Open items: `HW-029`. |
+| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation. Since 2026-12-17 Yosys synthesizes the CPU, without its FPU (XST 14.7 can no longer build it, `BUG-090`); the bitstream meets timing but has not yet been tried on the board. Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -414,11 +414,43 @@ make tool-check
 make bit
 ```
 
-Flow mirrors the other ISE-based boards in this repo:
+Since 2026-12-17 the CPU is synthesized by Yosys, not XST (`BUG-090`):
 
 ```text
-SystemVerilog -> sv2v -> XST -> NGDBuild -> MAP -> PAR -> TRCE -> BitGen
+SystemVerilog -> sv2v -> build/ml505.v -> scripts/split_cpu.py
+                                            |                    |
+                       build/mips32_1x1.v (the CPU)    build/ml505_xst.v (the rest,
+                                            |           mips32_1x1 a black box)
+             Yosys synth_xilinx -family xc5v             |
+                                            |            XST
+                      build/mips32_1x1.edf  +---------+  |
+                                                      v  v
+                                    NGDBuild (-sd build) -> MAP -> PAR -> TRCE -> BitGen
 ```
+
+XST 14.7 can no longer build `mips32_1`: it runs out of memory (past 20 GB) analysing
+the MIPS16e expander inside the core, and with that removed it still rejects sv2v's code
+for CP0 and the MMU. Yosys (`YOSYS`, default the LibreLane install's
+`/NAS/tools/openroad/tools/install/yosys/bin/yosys`, 0.62) builds the core in under two
+minutes and 600 MB. `scripts/split_cpu.py` takes every module under `mips32_1x1` out of
+sv2v's output, leaves XST a port-only black box, and writes the Yosys script
+(`build/mips32_1x1.ys`) with the parameters that `fpga_top`'s instance sets. The netlist
+is flattened, so the CPU's nets reach the UCF as `u_cpu/u_cpu.<path with dots>`.
+Yosys's Virtex-5 support is marked experimental, and `-abc9` (LUT mapping for delay)
+uses 7-series timing for it.
+
+The netlist was checked in simulation: Yosys's `write_verilog` of the same synthesis,
+with Yosys's Xilinx cell models and ISE's `DSP48E` model, in place of the RTL core in
+`hvl/ml505_ejtag_tunnel_tb`. The first netlist never drove TDO: Yosys's FSM
+extraction had re-encoded the EJTAG TAP's state machine (reset by TRST) into one that
+never reached Shift-DR, while the RTL scans its IDCODE. The script now turns FSM
+extraction off for the whole core (`fsm_encoding "none"`). With that, the netlist
+passes OpenOCD's 18 checks at 48 core clocks per TCK; at 24 it loses FASTDATA words,
+where the RTL does not (open, `BUG-090`).
+
+The CPU is built without its FPU (`FPU_ENABLE = 0`): with it the design needs about
+30,100 LUTs of the 28,800, and no firmware here uses CP1. With the FPU back, the
+multicycle constraint at the top of `ml505.ucf` must be uncommented.
 
 ## Programming
 
@@ -504,7 +536,7 @@ steps, sets hardware breakpoints and resets it.
    |  board JTAG header
    v
  XC5VLX50T TAP -> BSCAN_VIRTEX5 (USER3) -> ml505_ejtag_tunnel
-   |  plays each batch on i_clk: TCK = 25 MHz / 24, about 1 MHz;
+   |  plays each batch on i_clk: TCK = 25 MHz / 48, about 520 kHz;
    |  records TDO before each rising edge
    v
  mips32_1x1 ej_tck/ej_tms/ej_tdi/ej_trst_n -> ej_tdo
@@ -525,8 +557,11 @@ without checking each word's SPrAcc bit. Between one scan's Update-DR and the ne
 one's Capture-DR the CPU has only two or three TCK periods to take the word, run
 its loop, and ask for the next. In simulation 12 core clocks per TCK loses words,
 16 works (OpenOCD then also prints a harmless "Failed to enter Debug Mode!", which
-it does when it checks DM one scan too soon), and 20 and 24 work cleanly. The
-tunnel uses 24 (`HALF = 12`).
+it does when it checks DM one scan too soon), and 20 and 24 work cleanly. Yosys's
+netlist of the core (see [Build](#build)), simulated in the same bench, loses
+FASTDATA words at 24 and passes all 18 checks at 48, so the tunnel uses 48 (`HALF =
+24`, TCK about 520 kHz). Why the netlist needs more margin than the RTL is still
+open (`BUG-090`).
 
 **In simulation.** `make ejtag_check` builds `hvl/ml505_ejtag_tunnel_tb` (the
 tunnel and `mips32_1x1` at 25 MHz, a `BSCAN_VIRTEX5` model driven as the FPGA's
@@ -536,8 +571,8 @@ TAP would drive it at 6 MHz, and a small ROM and RAM). It then runs
 OpenOCD runs the core's own checks (`mips32_1` `hvl/ocd/ocd_check.tcl`). 18 of
 18 pass. `EJTAG_HALF=N` builds the bench with another TCK half period.
 
-**On the board (not yet tried).** The build does not complete yet: XST runs out of
-memory analysing `mips32_1` (`BUG-090`). Once it does, the ML505 is driven from a host with a Xilinx
+**On the board (not yet tried).** `make bit` builds it (Yosys for the CPU, see
+[Build](#build)). The ML505 is driven from a host with a Xilinx
 cable and `hw_server` (Vivado 2024.2's xsdb and hw_server can scan the chain
 but cannot configure a Virtex-5). With `HW_SERVER_URL` set (default
 `TCP:localhost:3121`; the scripts attach to a running hw_server and never start
@@ -681,6 +716,14 @@ at the FPR RAMs as well as flip-flops, so `TS_fpu_multicycle` runs FROM and TO t
 group `fpu_sources` (`FFS RAMS`); with the old `FFS` group those paths were timed
 as single cycles (224 ns). Timing closes at 39.1 ns of 40 on the system clock,
 6.51 ns of 6.67 on the DDR2 clock, and 266.7 ns of 1 us on the FPU paths.
+
+Since 2026-12-17 (`BUG-090`, see [Build](#build)) the CPU comes from Yosys without
+its FPU, and `TS_fpu_multicycle` is commented out. With Yosys's default LUT mapping
+the system clock missed by 21 ns (61.0 ns: 55 levels of logic from the TLB lookup
+through forwarding into the ALU, two thirds of it routing at 92% of the LUTs);
+`-abc9` maps for delay and uses 15% fewer LUTs. The build then uses 22,730 LUTs
+(78%), and timing closes at 39.25 ns of 40 on the system clock, 6.51 ns of 6.67 on
+the DDR2 clock and 4.00 ns of 4.00 on the PCIe core's 250 MHz clock.
 
 The DDR2 controller has its own clocks from `u_ddr2_pll`, a PLL fed by the
 system DCM's 100 MHz CLK0 (VCO 600 MHz): 150 MHz, the same at 270 degrees, and
