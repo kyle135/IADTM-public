@@ -101,8 +101,8 @@ from a small BIOS.
 
 ## Blocks still idle
 
-`ss_scu` and `ss_scu_dsp` (Gate 4; for now the SCU passes A- and
-B-bus cycles straight through and its registers read 0), `ss_vdp2` (Gates 5 and 8),
+`ss_scu_dsp` (Gate 4 step 6; `ss_scu` itself has its interrupt controller, registers,
+timers and DMA, [`SS_GATE4.md`](SS_GATE4.md)), `ss_vdp2` (Gates 5 and 8),
 `ss_vdp1` (Gate 6), `ss_scsp` (Gate 7; `mot_68000` is instantiated and held in reset),
 `ss_smpc` (Gates 3 and 9) and `ss_cdblock` (Gate 10). Each answers its bus at once with 0.
 

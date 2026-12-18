@@ -429,6 +429,7 @@ module ss
         .i_smpc_irq   ( w_smpc_irq   ),
         .i_pad_irq    ( w_pad_irq    ),
         .i_abus_irq   ( w_cd_irq     ),
+        .i_abus_ivec  ( 16'h0001     ),   // the CD block: external interrupt 0 (decision C)
         .o_irl        ( w_irl        ),
         .i_iack       ( r_iack       ),
         .i_iack_lvl   ( r_iack_lvl   ),

@@ -21,6 +21,7 @@
 //      Every +PROGRESS clocks (default 2,000,000) the two PCs. If the run times out
 //      (+TIMEOUT clocks, default 200,000,000) the last 32 C-bus cycles are printed: where
 //      it stopped. +DUMP=<file> writes WRAM-H (1 MB, raw) to a file at the end.
+//      +SCULOG=1 prints every SCU register access (who, its PC, the offset, the data).
 //
 //      Named checks:
 //        bios_vdp2   the master writes a VDP2 register
@@ -253,6 +254,14 @@ module ss_bios_tb;
 
     logic vdp2_done = 1'b0, slave_on = 1'b0, slave_ran = 1'b0, slave_on_q = 1'b0;
 
+    // +SCULOG=1: every SCU register access, as it completes
+    int sculog = 0;
+    always @(posedge clk)
+        if (rst_n && sculog != 0 && c_done && dut.w_rgn == SS_RGN_SCU)
+            $display("[%0d] SCU %s %s H'%02x %08x be %b pc %08x", clocks, who(owner),
+                     dut.w_c_we ? "W" : "R", dut.w_ofs[7:0],
+                     dut.w_c_we ? dut.w_c_wdat : dut.w_c_rdat, dut.w_c_be, c_pc);
+
     always @(posedge clk) if (rst_n) begin
         if (c_done) begin
             ring_adr[ring_i] <= c_adr;  ring_we[ring_i] <= dut.w_c_we;
@@ -339,6 +348,7 @@ module ss_bios_tb;
         void'($value$plusargs("DUMP=%s", dump_file));
         void'($value$plusargs("FRAMES=%d", frames));
         void'($value$plusargs("SLAVE=%d", need_slave));
+        void'($value$plusargs("SCULOG=%d", sculog));
         if (bios_file == "") $fatal(1, "ss_bios_tb: +BIOS=<file> is needed");
         for (int k = 0; k < 32; k++) seen[k] = 1'b0;
         for (int k = 0; k < 4; k++) cr[k] = '0;

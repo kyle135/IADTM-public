@@ -1,0 +1,261 @@
+# Saturn Gate 4: the SCU (interrupts, DMA, timers, DSP)
+
+`FEAT-082`, Gate 4 of [`SS_GATES.md`](SS_GATES.md#gate-4). Gate 3 left the SCU as a
+bridge to the A- and B-bus with IMS, IST and VER, and interrupts for the sources that
+exist (V-blank in and out, H-blank in, sound, SMPC, pad, sprite draw end). Gate 4
+builds the rest of it: every interrupt source and register, the timers, the three DMA
+levels and the DSP.
+
+Sources:
+- **Sega's SCU User's Manual (ST-97-R5, 3rd edition, 1996-11-01)**, with its appendices, the
+  SCU DSP Assembler Instruction Manual (1994-07-08) and the DSP Simulator User's
+  Manual (1994-08-25). Read from the HTML copy at infochunk.com
+  (`segahtml_en/hard/scu_`). Its figures are images, and several hold only timing.
+  It is Sega's copyright: kept on disk for reading, never committed.
+- **The BIOS:** the user's dump, to see which SCU features it uses. It is never
+  committed.
+- **Not allowed, and used:** during steps 1-4 an emulator's SCU source (MAME's
+  `saturn_scu.cpp`) was read where the manual is unclear, against the evidence rule of
+  [`SS_GATES.md`](SS_GATES.md#what-counts-as-evidence). Nothing was copied, but four
+  choices came from it: DSTP/DSTA (decision D), the WRAM-H add value and part of the
+  illegal list (G), and indirect mode's table address after DxWUP (H). Each is marked
+  **from an emulator** below and is to be settled again from the manual's figures or
+  measured on the user's Saturn (step 7). No emulator source is read from here on.
+
+## The steps
+
+Each step ends with its own bench passing, the earlier ones still passing, and the
+docs updated.
+
+### Step 1: the interrupt controller and the registers
+
+- **Every source** in the manual's table 2.1, bits 0-13 and the A-bus's external
+  interrupts 0-15 (bits 16-31), with their levels and vectors. Timer 0/1, DSP end, the
+  DMA ends and DMA illegal get their sources in the steps that build them; this step
+  gives them inputs and checks them.
+- **IMS** (bit 15 masks all the A-bus interrupts), **IST** (a write of 0 clears a bit,
+  1 keeps it: section 1.3), **AIACK** (H'A8: an A-bus interrupt is taken through an
+  acknowledge cycle, which clears AIACK until the CPU sets it again).
+- **The register reset values and read-backs** of decision K in
+  [`SS_GATE3.md`](SS_GATE3.md#decisions-marked-verify): DxAD H'101, DxMD H'7, AREF
+  H'10, RSEL 0, PPAF and PDA 0; write-only registers (DxC, the timers, IMS's
+  unused bits) read as the manual allows.
+- **A log of the BIOS's SCU accesses** from `ss_bios_tb`: which registers, DMA
+  levels, timers and DSP ports it touches, so the later steps can be checked against a
+  real program as well as their benches.
+- **Bench `ss_scu_tb`** (extended): every source at every level, masks, a lower level
+  held while a higher one is served, two sources at one level (the lower bit first),
+  a source that leaves before the vector fetch, IST writes, AIACK.
+
+**Done (2026-12-17).** `ss_scu_tb` (in `verilator_all`):
+- **`ss_scu`'s registers** are now the manual's, field by field, in place of Gate 3's
+  `ss_regfile`: the DMA set registers of levels 0-2, the timers, IMS, IST, AIACK, the
+  A-bus setting and refresh registers, RSEL and VER, with the reset values above.
+  Unused addresses read 0 (Gate 3 read back whatever was written anywhere).
+- **IST is 32 bits.** The A-bus request takes its type data into bits 16-31 while
+  AIACK is 1 and then clears AIACK; levels 7, 4 and 1, vectors H'50-H'5F; IMS bit 15
+  masks all sixteen. In `ss.sv` the CD block's interrupt is external interrupt 0
+  (decision C).
+- **The bench** checks every register's reset value and 40 random writes with random
+  byte enables to each; the directed interrupt checks of Gate 3; the A-bus requests and
+  AIACK; and 4,000 random operations against a model of the controller in the bench.
+  Three planted bugs (IMS bit 15 ignored, the highest bit served first within a level,
+  AIACK not cleared) are each caught.
+- **A bench fault found on the way:** a variable declared with an initial value in a
+  loop inside an `initial` block is static, so its value is set once. The first run
+  wrote all three levels' registers at level 0's offsets, and the random run made the
+  same choice every time. They are now assigned, not initialised.
+- **What the US BIOS does with the SCU** (`make bios_check BIOS_ARGS=+SCULOG=1`, 168
+  million clocks): it writes RSEL = 1 first, then, at 45.6 million clocks, every DMA
+  set register (DxMD = 7, the rest 0), H'60 = 0, PPAF = 0, ASR0 = ASR1 = H'1FF01FF0,
+  AREF = H'1F, AIACK = 1, T0C = H'3FF, T1S = H'1FF, T1MD = 0. After that only IMS
+  (536 writes, the values H'FFFFFE7C, H'FFFFFFFC, H'FFFFFFFE, H'FFFFFFFF) and IST
+  (13 writes). It reads no SCU register, starts no DMA and no DSP program, and leaves
+  the timers off, as far as the run goes (its per-frame loop).
+
+### Step 2: timers 0 and 1
+
+- Timer 0 counts H-blank-in and clears at V-blank-out; an interrupt when it equals T0C
+  (T0C = 0 fires with V-blank-out; past the line count, never).
+- Timer 1 loads T1S at H-blank-in and counts down at a quarter of the system clock
+  (about 7 MHz, one dot in the 320 modes); 0 is 512. At 0 it interrupts on every line
+  (T1MD = 0) or only on timer 0's line (T1MD = 1). TENB turns both on.
+- They are DMA start factors too (step 3).
+- **Bench `ss_scu_timer_tb`** with the VDP2's real timing (`ss_vdp2`): each interrupt
+  on the right line and dot, in the 320 and 352 modes, against a count kept by the
+  bench.
+
+**Done (2026-12-17).** `ss_scu_timer_tb` (in `verilator_all`):
+- **The timers** in `ss_scu`: timer 0 counts the VDP2's H-blank-ins and clears at its
+  V-blank-out; timer 1 loads T1S at an H-blank-in that finds it stopped and counts down
+  every fourth system clock. Each event is a one-clock pulse, set into IST bits 3 and 4
+  and kept for step 3's start factors. TENB gates the events; the counters always run
+  (decision E).
+- **The bench** runs `ss_vdp2` and `ss_scu` together, the dot clock every fourth system
+  clock. A model in the bench, in its own terms (timer 1 ends 4 x T1S system clocks after
+  its load), must agree with the SCU's events on every clock, for T0C 0, 1, 2, 100, 224,
+  225, 263, 264 and 1023, T1S 1, 5, 200, H'1AA, H'1C6, 0 (512) and 300 with T1MD 0 and
+  1, and TENB 0, in the 320 and 352 modes; then the IST bits and the levels C and B.
+  Two frames each; also with the system clock enable on random clocks (`+GAP=1`).
+- **Planted bugs**, each caught: timer 1 counting every clock, reloading while it runs,
+  timer 0 compared before its increment, T1MD ignored.
+- With the VDP2 as it is (V-blank-out at the start of line 0), T0C = n fires at the
+  H-blank-in that ends line n-1. The manual places V-blank-out "a little earlier" than
+  the first line; that is the VDP2's timing, Gate 5.
+
+### Step 3: DMA in direct mode
+
+- **Levels 0-2:** DxR, DxW, DxC (20 bits for level 0, 12 for 1 and 2; 0 means the
+  largest), DxAD, DxEN/DxGO, DxMD; every start factor (V-blank in/out, H-blank in,
+  timer 0/1, sound request, sprite draw end, DxGO).
+- **The transfer:** longwords through the SCU's buffer, bytes at unaligned ends
+  (figure 2.1); the write-address add values (2 to 128 bytes on the B-bus, where a
+  longword goes as two 16-bit cycles); read and write address update (DxRUP, DxWUP).
+- **The buses:** the SCU masters the C-bus (WRAM-H only: no WRAM-L, `ss_cbus` port 0)
+  and the A- and B-bus. A CPU cycle to the A- or B-bus waits while DMA holds them.
+  Transfers the SCU cannot make raise DMA illegal and move nothing (decision G).
+- **End interrupts** per level.
+- **Bench `ss_scu_dma_tb`:** random transfers between WRAM-H, the A-bus and the B-bus
+  memories, each checked byte by byte against a reference copy kept by the bench,
+  with random memory latency.
+
+**Done (2026-12-17).** `ss_scu_dma_tb` (in `verilator_all`):
+- **The engine** in `ss_scu`: one transfer at a time (decision F), stepped on the
+  system clock enable like the SH-2s. A start (a factor while DxEN is set, or a DxEN
+  write with GO when DxFT is 7) waits per level; the highest waiting level goes next.
+  An 8-byte buffer: aligned longword reads, writes of 4 bytes (2 on the B-bus) with
+  the partial ones at the ends; the write address adds 4 on WRAM-H, else DxWA's value.
+  At the end, the level's interrupt and DxR/DxW updated if DxRUP/DxWUP. Writes to a
+  running level's registers are ignored. DSTA shows each level's running and waiting
+  bits; DSTP drops everything.
+- **The buses:** the engine is `ss_cbus` master 0; its A- and B-bus cycles go through
+  `ss_map` like a CPU's. Illegal starts (decision G: an A-bus or unmapped destination,
+  source and destination on one bus, a read from the VDP2) raise DMA illegal and move
+  nothing.
+- **The bench** puts a memory model on the DMA port (random latency, ready held until
+  the clock enable, a FIFO at H'581_8000 for a fixed read address) and checks, against
+  its own model of the transfer: 400 random transfers (WRAM-H to the B-bus, the A-bus
+  to WRAM-H and to the B-bus, the B-bus to WRAM-H, every alignment, DxRA/DxWA, the
+  counts' 0), every byte of memory around them and the final DxR/DxW; nine illegal
+  starts; priority among three waiting levels; DSTA while running; writes ignored while
+  running; DSTP; one 1 MB transfer on level 0.
+- **Planted bugs**, each caught: byte lanes reversed, the B-bus add value fixed at 2,
+  DxRUP ignored, the levels' order reversed, same-bus transfers allowed, a count of 0
+  meaning 0, DSTP ignored.
+- **The BIOS** writes only the DMA registers' reset values (DxMD 7, no start), so it
+  runs as before.
+
+### Step 4: DMA in indirect mode, and the levels together
+
+- **Indirect mode:** DxW points to a table of (count, write address, read address)
+  entries; bit 31 of the read address marks the last one.
+- **Several levels at once:** level 2 above 1 above 0; the manual's limits (two at
+  once keep their priority; level 2 not started while level 1 runs) are recorded, not
+  enforced.
+- **A program on the SH-2:** `sw/cpu/scu.S` in an `ss_dual_tb`-style run starts DMA
+  from the CPU, takes the end interrupts and checks memory, so the whole path
+  (registers, C-bus, B-bus through `ss_b16`, interrupts to the master) is tested.
+- **The BIOS run** again, now with DMA.
+
+**Done (2026-12-17).** `ss_scu_dma_tb` (`verilator_all`) and `make scu_dma`:
+- **Indirect mode** in `ss_scu` (decision H): the engine reads an entry's three
+  longwords, checks it as a direct start, makes the transfer, and goes on to the next
+  until the one marked last; one end interrupt; DxW past the table with DxWUP.
+- **`ss_scu_dma_tb`** adds 100 indirect starts of 1-5 entries each (every bus pair, the
+  FIFO, DxRA and DxWA), one in eight with an illegal entry (the entries before it moved,
+  the rest not, no end interrupt), and DxR and DxW checked after. The levels together:
+  `dma_prio` (three waiting levels, ending 2, 1, 0) and `dma_dsta`, from step 3.
+- **`sw/cpu/scu.S` on the whole top** (`hvl/ss_scu_sys_tb.sv`, with VDP1's VRAM, sound
+  RAM and a cartridge as memories): the master starts level 0 by D0GO (WRAM-H to VDP1
+  VRAM, D0R and D0W updated), level 1 with both ends unaligned (VDP1 VRAM to WRAM-H,
+  every byte and the bytes around checked), level 2 by V-blank-in (the cartridge to sound
+  RAM), an indirect table of three entries on level 0 (the third reading what the first
+  wrote), and an illegal start; it takes each end interrupt and DMA illegal by the SCU's
+  vectors (H'49-H'4C, ICR's VECMD set) and counts them. Passes with the clock enable
+  every other clock and memory at once, and with gaps and latency (`+CE_GAP=3 +LAT=7`).
+- **Planted bugs**, each caught: DxWUP giving the last entry's end, the last-entry bit
+  ignored, entries 16 bytes apart, illegal entries moved, DxWA ignored in entries.
+- Not done here: the manual's limits for levels running together are not modelled
+  (decision F), and the BIOS run uses no DMA (it writes only the reset values).
+
+### Step 5: the DSP reference model
+
+- **`sw/tools/scu_dsp_ref.py`:** the DSP from chapter 4 and the instruction pages
+  (4.5): the ALU (32-bit, AD2 48-bit), the multiplier (32 × 32, low 48 bits to PH:PL),
+  the X, Y and D1 buses, MVI with conditions, JMP, BTM/LPS, END/ENDI, the flags, the
+  data RAM counters CT0-3 with their increments, DMA D0 ↔ RAM (and DMAH), and the one
+  delayed instruction after a jump.
+- **`sw/tools/scu_dsp_asm.py`:** an assembler for the manual's syntax, so test programs
+  and the manual's samples can be written as text.
+- **Checks:** the manual's sample programs give their stated results; directed tests
+  per instruction.
+
+### Step 6: the DSP in RTL
+
+- `ss_scu_dsp`: PPAF (EX, LE, the program address, the flags; reading clears V and E),
+  PPD, PDA, PDD; the program and data RAMs; the instruction set; its DMA on the SCU's
+  buses; the end interrupt.
+- **Bench `ss_scu_dsp_tb`:** directed and random programs run in the RTL and in
+  `scu_dsp_ref.py`; the registers and data RAMs after each instruction must match bit
+  for bit (as `make sh2_trace` does for the SH-2).
+
+### Step 7: the board
+
+- The ZedBoard build with the whole SCU: timing met, the resources recorded.
+- On the board: `sw/cpu/scu.S` (DMA, timers, the DSP) passes, read back with
+  `make read`, and the US BIOS runs as far as before.
+- On the user's Saturn: a probe of our own (as `cdb_probe` is for the CD block) that
+  reads DSTA while transfers run and wait, makes the transfers decisions G and H leave
+  open (WRAM-H to WRAM-H, DxWA to WRAM-H, DxWUP in indirect mode) and records what
+  happened, so the choices marked **from an emulator** are replaced by measurements.
+
+## Decisions marked VERIFY
+
+Choices that only a real Saturn, or a document not yet in hand, can settle. Each step
+adds its own.
+
+- **A. IST writes.** Section 1.3 says a write of 0 clears a bit and 1 keeps it;
+  section 3.5 says writing IST is prohibited. Here a write ANDs, as in Gate 3 (the
+  BIOS clears bits this way).
+- **B. Write-only registers read back.** The manual marks DxC, DxAD, DxEN, DxMD, the
+  timers, IMS and the A-bus registers write-only, and says a DxC read is not
+  guaranteed. Here every writable field reads back what was written (DxGO reads 0),
+  as Gate 3's register file did; unused bits and addresses read 0.
+- **C. The A-bus interrupt.** The manual says an A-bus request starts an acknowledge
+  cycle that fetches 16 bits of type data and clears AIACK, but gives neither the
+  cycle's address nor its timing. Here the requester supplies the type data with the
+  request (`i_abus_ivec`), it is taken in one clock, and it is taken whatever IMS bit 15
+  says (IMS masks the CPU interrupt only, as for the other bits). The CD block's
+  interrupt is external interrupt 0: not confirmed. The BIOS sets AIACK and keeps IMS
+  bit 15 set, so the interrupt never reaches the CPU either way.
+- **D. H'60 and H'7C.** This edition of the manual lists H'60-H'7F as unused, but the
+  BIOS writes 0 to H'60. Here H'60 is DSTP (a write with bit 0 set stops the transfer
+  and drops every waiting start) and H'7C is DSTA, with DxMV (running) at bits 4, 8
+  and 12 and DxWT (waiting) at bits 5, 9 and 13; the DSP's (bits 0-1) and the
+  bus-access bits (20-22) read 0. **From an emulator:** this layout; to be measured.
+- **E. TENB.** The manual says TENB turns "timer operation" on and off. Here the counters
+  always run and TENB only lets their events through, so turning it on mid-frame gives
+  events at once on the right lines.
+- **F. One DMA engine.** The three levels share one engine; a transfer runs to its end,
+  and the highest level waiting starts next (2, then 1, then 0). The manual's limits
+  (two levels at once keep their priority, three do not; level 2 not started during
+  level 1) suggest the real SCU interleaves levels; that, and the cycle timing, are
+  Gate 13's. A start for a level that is already running waits and runs after it.
+- **G. Illegal transfers.** From the manual (section 2.1's precautions and figure 2.2):
+  no DMA writes to the A-bus, no DMA reads from the VDP2 (the manual says neither "can
+  be used"), and of the work RAMs only WRAM-H. Here only WRAM-H, the A-bus and the B-bus
+  can be either end (the BIOS, WRAM-L, backup RAM, the SCU's own registers and the rest
+  cannot). **From an emulator:** both ends on one bus (WRAM-H to WRAM-H included) is
+  illegal, and a write to WRAM-H always adds 4 whatever DxWA says; to be checked
+  against figure 2.2 and measured. Each illegal start raises DMA illegal (IST bit 12)
+  and moves nothing.
+- **H. Indirect mode.** The translated manual describes the table only in a figure that
+  is not in the text. Here DxW points to entries of three longwords (the count, the
+  write address, the read address with bit 31 marking the last entry), read in order
+  from DxW aligned down to a longword. Each entry uses the level's DxRA and DxWA and is
+  checked as a direct start is (decision G); an illegal entry raises DMA illegal, drops
+  the rest of the table and gives no end interrupt. The end interrupt comes once, after
+  the last entry. DxR is never changed. **From an emulator:** with DxWUP, DxW takes the
+  address after the last entry; to be checked against the figure and measured. The
+  manual forbids indirect mode for reads from the CD block's buffer; that is not
+  enforced.

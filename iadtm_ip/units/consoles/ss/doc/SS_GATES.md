@@ -17,7 +17,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [1](#gate-1-sh-2-instruction-set) | SH-2 instruction set | Done (2026-12-13) |
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
-| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Not started (the interrupts of the existing sources came with Gate 3) |
+| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-4 of 7 done ([SS_GATE4.md](SS_GATE4.md)): interrupts and registers, timers, DMA (direct and indirect) |
 | [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Not started |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Not started |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
@@ -141,7 +141,7 @@ user's BIOS starts. The plan and its record, in five steps, are
 | Command | What it checks |
 | --- | --- |
 | `make ss_dual` | Master and slave on the C-bus, MINIT/SINIT, the SMPC starting and stopping the slave; caches on and off; also on the DDR model at the board's measured latency |
-| `make verilator_all` (`ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_b16_tb`, `ss_scu_tb`) | Each block alone against expectations written in the bench |
+| `make verilator_all` (`ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb`) | Each block alone against expectations written in the bench |
 | `make ss_smpc` | Every SMPC command's OREG31 and SF from the master, on the whole top |
 | `make ss_devregs` | The SCU, VDP1, VDP2 (with its display timing) and SCSP registers, and the no-disc CD block, from the master |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top: it must reach its first VDP2 register write (`bios_vdp2`) |
@@ -174,14 +174,20 @@ the BIOS starts it when it boots a disc).
 - Timers 0 and 1 against VDP2's H and V counts
 - The DSP: every instruction, its DMA and its end interrupt
 
-**Check.** `ss_scu_tb` extended to every register and interrupt source; `make scu_dma`
-(to come): directed programs of our own for each DMA mode and restriction, checking
-memory after each transfer; `make scu_dsp_trace` (to come): DSP programs, directed and
+**Check.** `ss_scu_tb` extended to every register and interrupt source; `make scu_dma`:
+directed programs of our own for each DMA mode and restriction, checking memory after
+each transfer; `make scu_dsp_trace` (to come): DSP programs, directed and
 constrained-random, against `sw/tools/scu_dsp_ref.py`, written from the manual, register
 for register and cycle for cycle.
 
 **Closes when** every interrupt source, DMA mode and timer setting in the manual has a
 directed check that passes, and every DSP program matches the reference bit for bit.
+
+**Plan and status.** [`SS_GATE4.md`](SS_GATE4.md), in seven steps. Done (2026-12-17):
+step 1, the interrupt controller and the registers (`ss_scu_tb`); step 2, timers 0 and 1
+(`ss_scu_timer_tb`); step 3, DMA in direct mode (`ss_scu_dma_tb`); step 4, indirect mode
+and `make scu_dma` (`sw/cpu/scu.S` on the whole top). The three unit benches run in
+`make verilator_all`.
 
 <a id="gate-5"></a>
 

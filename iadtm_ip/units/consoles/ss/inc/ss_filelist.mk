@@ -20,6 +20,8 @@ SS_TOPS := \
 	ss_ddr_arb \
 	ss_map \
 	ss_scu \
+	ss_scu_dma \
+	ss_scu_timer \
 	ss_smpc
 #------------------------------------------------------------------------------
 # Localism
@@ -105,5 +107,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_ddr_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_ddr_arb_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_scu_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_scu_dma_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_scu_timer_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_smpc_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_tb.sv

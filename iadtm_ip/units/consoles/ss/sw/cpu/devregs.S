@@ -14,14 +14,14 @@
     2. SCU: IMS reads H'BFFF after reset, then what is written; after a write of 0,
        IST has no bit set but the live sources' (V-blank, H-blank, sound, SMPC, pad,
        draw end: decision N); VER reads 4; a DMA register (D0R, H'00) and a timer register (T0C, H'90)
-       read back what was written, also through the mirror at +H'100.
+       read back what was written; past the SCU's window (+H'100) reads 0 (no mirror).
     3. SCSP: H'0200 to H'400 (as the BIOS writes it), a slot word and a DSP longword read
-       back, also through the mirror at +H'1000.
+       back; +H'1400, past the SCSP's window, reads 0.
     4. VDP1: TVMR and FBCR read back as written; MODR = VER 1 with FBCR's EOS, DIE, DIL,
        FCM and TVMR's VBE, TVM; EDSR 0; PTMR = 1 starts a draw: EDSR CEF.
     5. VDP2: TVMD 0 after reset, then DISP with VRESO 240 lines read back; VRSIZE's
-       VRAMSZ reads back, VER 0; TVSTAT's ODD 1, PAL 0; a BGON write reads back, also
-       through the mirror at +H'200.
+       VRAMSZ reads back, VER 0; TVSTAT's ODD 1, PAL 0; a BGON write reads back;
+       +H'200 and +H'220, past the registers' window, read 0.
     6. VDP2 timing: TVSTAT VBLANK goes 0, then 1 (a frame change): VDP1's EDSR = BEF
        (the draw ended in the last frame), CEF 0.
     7. HCNT/VCNT: an EXTEN read just after H-blank starts latches them (HCT0 0, HCNT
@@ -160,8 +160,8 @@ _start:
         CHECKL  SCU + 0x00, 0x06012344, 0x115
         WL      SCU + 0x90, 0x000003FF
         CHECKL  SCU + 0x90, 0x000003FF, 0x116
-        CHECKL  SCU + 0x100, 0x06012344, 0x117    /* the mirror */
-        CHECKL  SCU + 0x1A0, 0x00001234, 0x118
+        CHECKL  SCU + 0x100, 0x00000000, 0x117    /* no mirror (ss_map, Gate 0) */
+        CHECKL  SCU + 0x1A0, 0x00000000, 0x118
 
 /*--------------------------------------------------------------------- 3. SCSP ---*/
         STEP    3
@@ -171,7 +171,7 @@ _start:
         CHECKW  SCSP + 0x002, 0xFFFF, 0xA5C3, 0x122
         WL      SCSP + 0xEE0, 0x12345678
         CHECKL  SCSP + 0xEE0, 0x12345678, 0x123
-        CHECKW  SCSP + 0x1400, 0xFFFF, 0x0200, 0x124 /* the mirror */
+        CHECKW  SCSP + 0x1400, 0xFFFF, 0x0000, 0x124 /* no mirror */
         CHECKW  SCSP + 0x000, 0xFFFF, 0x0000, 0x125 /* the word beside 0x002 */
 
 /*--------------------------------------------------------------------- 4. VDP1 ---*/
@@ -200,8 +200,8 @@ _start:
         CHECKW  VDP2 + 0x004, 0x0003, 0x0002, 0x145 /* ODD 1, PAL 0 */
         WL      VDP2 + 0x020, 0x0000013F            /* BGON, MZCTL */
         CHECKL  VDP2 + 0x020, 0x0000013F, 0x146
-        CHECKL  VDP2 + 0x220, 0x0000013F, 0x147     /* the mirror */
-        CHECKW  VDP2 + 0x200, 0xFFFF, 0x8010, 0x148 /* TVMD in the mirror */
+        CHECKL  VDP2 + 0x220, 0x00000000, 0x147     /* no mirror */
+        CHECKW  VDP2 + 0x200, 0xFFFF, 0x0000, 0x148
 
 /*-------------------------------------------------------------- 6. VDP2 timing ---*/
         STEP    6
