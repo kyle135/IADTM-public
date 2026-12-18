@@ -341,7 +341,7 @@ enabled sets the page from bits [1:0] and a read returns it, and neither reaches
 DDR2, so the last 8 bytes of each page are out of the host's reach. Being in BAR2's
 request stream, a page change applies to exactly the BAR2 accesses sent after it;
 a page read waits for earlier BAR2 reads to return. BAR0 `0x2030` shows the page,
-read-only (writes are ignored). Until 5.16 the page register was BAR0 `0x2030`,
+read-only (writes are ignored). Until 5.17 the page register was BAR0 `0x2030`,
 which nothing ordered against BAR2. [`hdl/gx75_ddr2_port.sv`](hdl/gx75_ddr2_port.sv) carries requests to
 the controller's bus port through `dcfifo`s; the bus port uses the module's
 1 GiB map: [14:13] bank, [28:15] row, [29] rank (BA2 = 0), one 64-bit beat per
