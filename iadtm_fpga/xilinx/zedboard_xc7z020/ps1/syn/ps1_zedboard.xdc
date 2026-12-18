@@ -9,9 +9,14 @@ set_property -dict { PACKAGE_PIN Y9   IOSTANDARD LVCMOS33 } [get_ports { i_clk_1
 create_clock -period 10.000 -name gclk [get_ports { i_clk_100 }]
 
 ## The MMCM's clocks: VGA (CLKOUT0, 25.155 MHz), PS1 (CLKOUT1, 33.854 MHz), codec (CLKOUT2,
-## 22.569 MHz). They meet only through synchronisers: the GPU's dual-clock VRAM and its
-## scan-out's registers (PS1 to VGA); the sample toggle and its held sample (PS1 to codec);
-## VSYNC and the codec status for the LEDs
+## 22.569 MHz). They meet only through synchronisers: the scan-out's display registers
+## (PS1 to VGA); with VRAM in DDR (FEAT-091), ps1_vram_ddr's dual-clock line buffer, its
+## span requests (VGA to PS1) and completions (PS1 to VGA) as fields held around a toggle
+## that crosses through two flip-flops (they change at most once a VGA line, and a
+## completion takes a whole burst), its reset, and the late-line flag and toggle (VGA to
+## PS1, for LD5 and ps1_perf); the sample toggle and its held sample (PS1 to codec);
+## VSYNC and the codec status for the LEDs. HP0 and HP1 run on the PS1 clock (the PS
+## crosses to its DDR clock inside)
 set_clock_groups -asynchronous \
     -group [get_clocks -of_objects [get_pins u_clk/u_mmcm/CLKOUT0]] \
     -group [get_clocks -of_objects [get_pins u_clk/u_mmcm/CLKOUT1]] \

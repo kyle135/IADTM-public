@@ -62,6 +62,9 @@
 // accesses to them leave on o_mem_* (answered on i_mem_rdat/i_mem_ack, any latency) and
 // ps1_spu's sound RAM port on o_sram_*/i_sram_*. ps1_ddr serves both from one AXI3
 // master (a Zynq's PS DDR on the ZedBoard). VRAM_ROWS passes to ps1_gpu.
+// EXT_VRAM = 1 takes VRAM out of the top level too (FEAT-091): ps1_gpu's port A leaves on
+// o_vram_* (held by i_vram_wait) and its scan-out reads on o_scan_* / i_scan_* (on
+// i_vga_clk); ps1_vram_ddr serves both from a second AXI3 master. VRAM_ROWS is then unused.
 //
 // NOTE: real hardware derives the CPU (33.8688 MHz), GPU dot clock, and
 // SPU sample clock (44.1 kHz) from a shared master clock through separate
@@ -74,7 +77,8 @@ module ps1
     parameter BIOS_FILE = "",
     parameter bit EXT_MEM   = 1'b0,     // 1: main RAM, BIOS and sound RAM outside (o_mem_*,
                                         //    o_sram_*), e.g. in a board's DDR
-    parameter int VRAM_ROWS = 512       // ps1_gpu's VRAM rows (a board may hold fewer)
+    parameter int VRAM_ROWS = 512,      // ps1_gpu's VRAM rows (a board may hold fewer)
+    parameter bit EXT_VRAM  = 1'b0      // 1: VRAM outside (o_vram_*, o_scan_*), e.g. in a DDR
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -118,6 +122,23 @@ module ps1
     output wire [15:0] o_sram_wdat,     // Write data
     input  wire [15:0] i_sram_rdat,     // Read data, the cycle after the read is taken
     input  wire        i_sram_rdy,      // The request in this cycle is taken
+    //----------------------------------//-----------------------------------------------
+    // External VRAM (EXT_VRAM = 1)     // Descriptions (ps1_gpu's header has the contract)
+    //----------------------------------//-----------------------------------------------
+    output wire        o_vram_we,       // Port A write
+    output wire [18:0] o_vram_waddr,    // Write address {y, x}
+    output wire [15:0] o_vram_wdat,     // Write data
+    output wire        o_vram_re,       // Port A read
+    output wire [18:0] o_vram_raddr,    // Read address {y, x}
+    input  wire [15:0] i_vram_rdat,     // Read data
+    input  wire        i_vram_wait,     // The request in this cycle is not taken
+    output wire [18:0] o_scan_vaddr,    // Scan-out read address (i_vga_clk)
+    input  wire [15:0] i_scan_vdat,     // Halfword (x, y), the cycle after
+    input  wire [15:0] i_scan_vdat2,    // Halfword (x + 1, y), the cycle after
+    output wire        o_scan_lreq_stb, // A VGA line starts: the line after next's span
+    output wire [ 8:0] o_scan_lreq_y,   // Its row
+    output wire [ 9:0] o_scan_lreq_x,   // Its first halfword
+    output wire [10:0] o_scan_lreq_n,   // Its halfwords (0: no picture)
     //----------------------------------//-----------------------------------------------
     // Controller / memory card port 1  // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -639,7 +660,8 @@ module ps1
 
     // GPU: 2D/3D rasterizer, 1 MB VRAM, GP0/GP1 register interface.
     ps1_gpu #(
-        .VRAM_ROWS          ( VRAM_ROWS         )
+        .VRAM_ROWS          ( VRAM_ROWS         ),
+        .EXT_VRAM           ( EXT_VRAM          )
     ) u_ps1_gpu
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
@@ -682,22 +704,22 @@ module ps1
         .o_vblank           ( w_gpu_vblank      ), // [ 1] Vertical blank (IRQ0)
         .o_dot              ( w_gpu_dot         ), // [ 1] Dot clock pulses
         //-----------------------------------------//------------------------------------
-        // VRAM outside the GPU: not used (VRAM is on chip, EXT_VRAM = 0)
+        // VRAM outside the GPU (EXT_VRAM = 1; with 0 the inputs are not used)
         //-----------------------------------------//------------------------------------
-        .o_vram_we          (                   ), // [ 1] Port A write
-        .o_vram_waddr       (                   ), // [19] Write address
-        .o_vram_wdat        (                   ), // [16] Write data
-        .o_vram_re          (                   ), // [ 1] Port A read
-        .o_vram_raddr       (                   ), // [19] Read address
-        .i_vram_rdat        ( 16'd0             ), // [16] Read data
-        .i_vram_wait        ( 1'b0              ), // [ 1] Hold the drawing engine
-        .o_scan_vaddr       (                   ), // [19] Scan-out address
-        .i_scan_vdat        ( 16'd0             ), // [16] Scan-out data
-        .i_scan_vdat2       ( 16'd0             ), // [16] Scan-out data, x + 1
-        .o_scan_lreq_stb    (                   ), // [ 1] Scan-out read-ahead
-        .o_scan_lreq_y      (                   ), // [ 9]
-        .o_scan_lreq_x      (                   ), // [10]
-        .o_scan_lreq_n      (                   ), // [11]
+        .o_vram_we          ( o_vram_we         ), // [ 1] Port A write
+        .o_vram_waddr       ( o_vram_waddr      ), // [19] Write address
+        .o_vram_wdat        ( o_vram_wdat       ), // [16] Write data
+        .o_vram_re          ( o_vram_re         ), // [ 1] Port A read
+        .o_vram_raddr       ( o_vram_raddr      ), // [19] Read address
+        .i_vram_rdat        ( i_vram_rdat       ), // [16] Read data
+        .i_vram_wait        ( i_vram_wait       ), // [ 1] Hold the drawing engine
+        .o_scan_vaddr       ( o_scan_vaddr      ), // [19] Scan-out address
+        .i_scan_vdat        ( i_scan_vdat       ), // [16] Scan-out data
+        .i_scan_vdat2       ( i_scan_vdat2      ), // [16] Scan-out data, x + 1
+        .o_scan_lreq_stb    ( o_scan_lreq_stb   ), // [ 1] Scan-out read-ahead
+        .o_scan_lreq_y      ( o_scan_lreq_y     ), // [ 9]
+        .o_scan_lreq_x      ( o_scan_lreq_x     ), // [10]
+        .o_scan_lreq_n      ( o_scan_lreq_n     ), // [11]
         //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------

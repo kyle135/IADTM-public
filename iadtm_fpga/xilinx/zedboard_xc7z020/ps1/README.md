@@ -5,20 +5,24 @@
 <sub>Drawn by [`../doc/block_diagrams.py`](../doc/block_diagrams.py).</sub>
 
 The whole [PS1](../../../../iadtm_ip/units/consoles/ps1/README.md) on the ZedBoard: the CPU, the GPU and the SPU in the
-programmable logic. Main RAM, BIOS and sound RAM are in the Zynq PS's DDR, reached over the PS's `S_AXI_HP0` port. A
+programmable logic. Main RAM, BIOS and sound RAM are in the Zynq PS's DDR, reached over the PS's `S_AXI_HP0` port, and
+since rev 1.17 all 512 rows of VRAM are there too, over `S_AXI_HP1`, behind an on-chip cache. A
 small demo program runs as the BIOS. It spins a textured, lit cube (the GTE, DMA and the GPU) and plays a four-chord
 arpeggio with reverb on two SPU voices through the ADAU1761 codec. A second demo reads its picture and music from a
 disc image on an SD card, through the PS1's CD-ROM drive.
 
 | Field | Value |
 | --- | --- |
-| Status | **Rev 1.16 (2026-12-17): `Silent Hill`'s opening film plays at its full 15 frames a second, by the counters and a 30 frames-a-second webcam (`FEAT-087` closed).** Rev 1.15: the DMA moves a word in 3 cycles instead of about 6 (`FEAT-087` step 4). Rev 1.14 (2026-12-17): an 8 KB read cache for main RAM and the BIOS in `ps1_ddr` (`FEAT-087` step 3): a hit takes 2 clocks instead of 16-17. On the board 84.5% of the film's reads hit, main RAM takes 37% of the clocks (was 67.5%), and the film decodes about 14 frames a second (was 7.5; a PS1 does 15).** Rev 1.13 (2026-12-16): posted, combined main RAM writes (`FEAT-087` step 2): a write takes 2 clocks instead of 13, and the film does about 18% more work a second (about 5 frames a second).** Rev 1.12: performance counters (`make perf_read`, `FEAT-087` step 1); during the film main RAM accesses take 73% of the PS1's clocks. Films (rev 1.11, 2026-12-16): with the MDEC and 24-bit display, `Silent Hill`'s opening film plays in full colour, silent (no XA-ADPCM yet) and at about 4 frames a second (`FEAT-087`), and the game goes on to its 3D scenes. The user's SCPH-5501 BIOS boots (its logos, chime, shell and disc check). The 256 VRAM rows wrap the BIOS's 480-line screens and damage the game's 3D scenes.** Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
+| Status | **Rev 1.17 (2026-12-18): VRAM in the PS DDR on HP1, all 512 rows (`FEAT-091` step 4,
+[plan](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_VRAM_512_PLAN.md)); `make sim` and `make cd_sim` pass, the cube
+demo's frame equal to rev 1.16's pixel for pixel. Not yet built (Vivado) or run on the board: see "512 VRAM rows: the
+board test" below.** Rev 1.16 (2026-12-17): `Silent Hill`'s opening film plays at its full 15 frames a second, by the counters and a 30 frames-a-second webcam (`FEAT-087` closed).** Rev 1.15: the DMA moves a word in 3 cycles instead of about 6 (`FEAT-087` step 4). Rev 1.14 (2026-12-17): an 8 KB read cache for main RAM and the BIOS in `ps1_ddr` (`FEAT-087` step 3): a hit takes 2 clocks instead of 16-17. On the board 84.5% of the film's reads hit, main RAM takes 37% of the clocks (was 67.5%), and the film decodes about 14 frames a second (was 7.5; a PS1 does 15).** Rev 1.13 (2026-12-16): posted, combined main RAM writes (`FEAT-087` step 2): a write takes 2 clocks instead of 13, and the film does about 18% more work a second (about 5 frames a second).** Rev 1.12: performance counters (`make perf_read`, `FEAT-087` step 1); during the film main RAM accesses take 73% of the PS1's clocks. Films (rev 1.11, 2026-12-16): with the MDEC and 24-bit display, `Silent Hill`'s opening film plays in full colour, silent (no XA-ADPCM yet) and at about 4 frames a second (`FEAT-087`), and the game goes on to its 3D scenes. The user's SCPH-5501 BIOS boots (its logos, chime, shell and disc check). The 256 VRAM rows wrap the BIOS's 480-line screens and damage the game's 3D scenes.** Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
-| Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 44,236 LUTs (83%; 4,148 as memory), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.15; rev 1.14 44,581 LUTs; rev 1.13 42,647 LUTs; rev 1.12 41,405 LUTs; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
+| Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1, HP0 and HP1 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
+| Resources | Rev 1.17 not yet built; the plan expects about 139.5 block RAM tiles (VRAM's 128 become the cache, plus 2 for the line buffer) and 47,000-48,000 LUTs. Rev 1.16: 44,236 LUTs (83%; 4,148 as memory), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.15; rev 1.14 44,581 LUTs; rev 1.13 42,647 LUTs; rev 1.12 41,405 LUTs; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
 | Timing | Rev 1.15 build (2026-12-17, the faster DMA): setup slack 1.279 ns, hold 0.025 ns. Rev 1.14 build (2026-12-17, with the read cache): setup slack 0.654 ns, hold 0.076 ns (Fmax 34.6 MHz). Rev 1.13 build (2026-12-16, with the write buffer): setup slack 0.227 ns (the GPU's triangle setup), hold 0.030 ns. Rev 1.12 build: setup slack 1.647 ns, hold 0.035 ns. Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
 
 ## Build and run
@@ -46,33 +50,44 @@ DDR) with Vivado's ZedBoard `ps7_init.tcl`. It then writes `build/ps1_zed_demo.b
 (0120_0000h), loads the bitstream, and turns on the PS-PL level shifters. It is volatile: a power cycle clears it all.
 
 `make sim` runs [`hvl/ps1_zedboard_tb.sv`](hvl/ps1_zedboard_tb.sv). It is built with
-[`hvl/zedboard_ps7_hp0_model.sv`](hvl/zedboard_ps7_hp0_model.sv) in place of the PS7: the PS1's AXI memory model, with
-random handshake delays, preloaded with the demo as `ps7_program.tcl` would. The bench saves the third VGA frame after
+[`hvl/ps1_zedboard_ps7_model.sv`](hvl/ps1_zedboard_ps7_model.sv) in place of the PS7: the PS1's AXI memory model on
+each of HP0 and HP1, with random handshake delays, HP0's preloaded with the demo as `ps7_program.tcl` would. The bench saves the third VGA frame after
 the display comes on (`+FRAMES=n` on the simulator's command line saves n frames from there, the later ones to
 `frame.ppm.1`, `.2`, ...). It collects 6,000 samples as the codec clock takes them, and at least a tenth must be non-silent. A
 modelled codec acknowledges every I2C byte, and the codec setup must have finished by the end. It fails on an AXI
-error, an SPU frame overrun or a VGA line of the wrong length. `make sim SIM_ARGS="+PAD1=818 +PAD2=0A0"` plugs in two
+error (either port), an SPU frame overrun, a scan-out line that came late or a VGA line of the wrong length. `make sim SIM_ARGS="+PAD1=818 +PAD2=0A0"` plugs in two
 controllers with those buttons held; in every run the demo must have read exactly the buttons given, or empty ports.
 It also runs the performance counters for 600,000 clocks from the demo's first DMA, through the GPIO model as xsdb
-would, and checks them against its own count.
+would, and checks them against its own count (`+ANY_CLASSES`, which `make cd_sim` passes, lets a window lack CPU data
+accesses, as the CD demo's does).
 
 `make perf_read` runs [`sw/ps1_perf.tcl`](sw/ps1_perf.tcl) over J17, with the PS1 running. It starts and stops
 `ps1_perf`'s counters through the PS's EMIO GPIO (no PS software) and prints, for each window, where the PS1's
 clocks went: main RAM accesses by class (CPU fetches, data reads and writes, DMA reads and writes) with their
 count and mean clocks, the DMA's time by channel, the CPU's waits for the DMA, sound RAM transactions and the MDEC's
-busy time. Each line has its start time, to match the windows to the screen. The results for `Silent Hill`'s film
+busy time, and VRAM's hits, fills, the GPU's waiting share, late scan-out lines and HP1's transactions. Each line has
+its start time, to match the windows to the screen. The results for `Silent Hill`'s film
 are in [`PS1_FILM_SPEED_PLAN.md`](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_FILM_SPEED_PLAN.md#step-1-measure-done-2026-12-16).
 
 ## How it works
 
 - **Memories in the DDR.** `ps1 #(EXT_MEM = 1)` hands main RAM, BIOS and sound RAM to `ps1_ddr`, an AXI3 master on HP0
-  (the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv)). DDR map: main RAM 0100_0000h, BIOS
+  (through [`hdl/ps1_zedboard_ps7.sv`](hdl/ps1_zedboard_ps7.sv), the PS7 with HP0 and HP1; the other consoles keep the
+  shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv)). DDR map: main RAM 0100_0000h, BIOS
   0120_0000h, sound RAM 0140_0000h. The PS1 stays in reset until `ps1_ddr` has cleared its cache tags.
   - `ps1_ddr` keeps a 4 KB direct-mapped cache of sound RAM for the SPU. It is in distributed RAM: VRAM, the CPU's
     instruction cache and scratchpad, the GPU and the CD-ROM's sector slots take 137.5 of the 140 block RAM tiles.
   - CPU accesses go straight to the DDR, one at a time. The BIOS (kseg1) is never cached on a PS1, so the demo runs
     slowly, but it counts time in vblanks.
-- **VRAM is 256 rows** (1024 x 256 x 16 bits, 128 RAMB36).
+- **VRAM is all 512 rows, in the DDR** (rev 1.17, `FEAT-091`). `ps1 #(EXT_VRAM = 1)` hands the GPU's VRAM port and its
+  scan-out to `ps1_vram_ddr`, an AXI3 master on HP1, at 0180_0000h (2048 bytes a row). It keeps a 512 KB direct-mapped
+  cache in the 128 RAMB36 VRAM used to fill: a read hit answers the next cycle, a miss makes the GPU wait for a
+  four-beat fill. Writes go through to the DDR in combined 32-byte bursts. The scan-out reads the DDR two VGA lines
+  ahead into a four-row line buffer, so 24-bit colour now works at every width; a line not in time is black and
+  counted. After reset it zeroes the 1 MB (about 4 ms) with the PS1 held in reset. The [hardware
+  description](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_HARDWARE.md#vram-in-ddr-ps1_vram_ddr) has the details.
+  `EXT_VRAM = 0` on `ps1_zedboard_top` builds the old way: VRAM is 256 rows of block RAM (1024 x 256 x 16 bits,
+  128 RAMB36).
 - **33.854 MHz, 0.04% below a PS1's 33.8688 MHz.** Two one-cycle dividers were the only paths too long for it. They
   now take more cycles:
   - the GPU's edge-slope divide: two cycles per edge, so three more cycles per triangle, matched in the reference model
@@ -142,8 +157,8 @@ needed.
 | LD1 | The PS1 is out of reset (the PS has released FCLK_RESET0_N and `ps1_ddr` has cleared its cache) |
 | LD2 | The codec is set up |
 | LD3 | The codec never answered over I2C |
-| LD4 | AXI error or timeout in `ps1_ddr` |
-| LD5 | An SPU frame overran (sound RAM too slow) |
+| LD4 | AXI error or timeout in `ps1_ddr` (HP0) or `ps1_vram_ddr` (HP1) |
+| LD5 | An SPU frame overran (sound RAM too slow), or a scan-out line came late from VRAM (sticky) |
 | LD6 | The audio is not silent (a sample above 1/64 of full scale in the last second) |
 | LD7 | MMCM locked |
 | SW0 | Up: the LEDs show `ps1_ddr`'s debug byte instead (see below) |
@@ -187,7 +202,8 @@ with the image's header.
 
 What a failure of the cube demo points to:
 
-- LD1 off: `ps1_ddr` is stuck clearing its tags, which should not happen. Check that LD7 is on.
+- LD1 off: `ps1_ddr` is stuck clearing its tags, or `ps1_vram_ddr` clearing VRAM (HP1 not answering), which should
+  not happen. Check that LD7 is on.
 - LD1 off with LD7 on: the PS has not released FCLK_RESET0_N. `ps7_post_config` did not run.
 - LD4 on: HP0 did not answer, or answered with an error. Put SW0 up and read the debug byte:
 
@@ -237,6 +253,25 @@ not committed.
 4. With the CD demo's card (licensed, but with no game on it) the screen goes black after
    the Sony logo, as the BIOS finds no executable.
 
+### 512 VRAM rows: the board test
+
+Rev 1.17 is the first build with VRAM in the DDR (`FEAT-091` step 4). It passes its benches; what remains is the
+board ([plan](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_VRAM_512_PLAN.md#step-4-the-zedboard)):
+
+1. `make bit`: timing must be met (the GPU's wait is a new enable on its slowest path, the triangle setup), and the
+   report's block RAM and LUT counts go in the table above.
+2. `make program`: the cube demo as before (picture, tune, controllers), LD4 and LD5 off. `make cd_program`: the CD demo.
+3. `make bios_program BIOS=<scph5501.bin>` with the `Silent Hill` card, then `make perf_read SECS=2 WINDOWS=80`:
+   - the Sony logo whole, not wrapped (the table above shows how rev 1.16 looked);
+   - the film still at 15 frames a second (49,920 DMA writes a frame, as in rev 1.16), with no late scan-out lines;
+   - the 3D scenes and the title screen without the doubled and blocked-out parts;
+   - from the counters: VRAM's hit rate and the GPU's waiting share in the 3D scenes (VERIFY V2 and V3), and main
+     RAM's clocks a read against rev 1.16's 4.19-5.25 (V4).
+4. With no card, the BIOS shell (MAIN MENU) unwrapped, with clean textures.
+
+If a scan-out line comes late (LD5, or the late-line counter), the port is short of bandwidth at the PS1 clock (V1):
+several reads in flight on HP1, or a faster AXI clock, are the plan's next steps.
+
 ## Revision history
 
 | Version | Date | Description |
@@ -257,4 +292,5 @@ not committed.
 | 1.13 | 2026-12-16 | Posted, combined main RAM writes in `ps1_ddr` (`FEAT-087` step 2): a write buffer of two 32-byte lines, each sent as one burst. Setup slack 0.227 ns, hold 0.030 ns; 42,647 LUTs. On the board, during `Silent Hill`'s film: CPU writes 2.45 clocks and DMA writes 2.02 (were 13.0 and 12.8), writes 4.1% of the clocks (were 20.8%), every kind of access 17-19% more often: about 5.1 frames a second, from 4.3 |
 | 1.14 | 2026-12-17 | A read cache in `ps1_ddr` (`FEAT-087` step 3): 256 lines of 32 bytes for main RAM and the BIOS, in distributed RAM, filled by four-beat bursts; writes update it. A hit takes 2 clocks. `ps1_perf` counts hits and fills (counters 28, 29; `make perf_read` prints the hit rate). Setup slack 0.654 ns, hold 0.076 ns; 44,581 LUTs. On the board, during `Silent Hill`'s film: 84.5% of reads hit; fetches 4.19 clocks, CPU reads 5.25 and DMA reads 3.86 (were 16.3-17.3); main RAM 37% of the clocks (was 67.5%); about 14.0 frames a second decoded (was 7.5 by the same measure) |
 | 1.15 | 2026-12-17 | `ps1_dma` starts a segment's next word as soon as the last is done (`FEAT-087` step 4): 3 cycles a word instead of about 6 (DMA3, the CD-ROM, keeps its pace). Setup slack 1.279 ns, hold 0.025 ns; 44,236 LUTs. On the board, during `Silent Hill`'s film: the DMA owns the bus 21.5% of the time (was 28.3%), the CPU waits for it 20.6% (was 27.6%), and the film decodes 14.9 frames a second on average and at least 14.1 in every 2-second window (was 14.0 and 11.2): its full 15 |
+| 1.17 | 2026-12-18 | VRAM in the PS DDR on HP1, all 512 rows (`FEAT-091` step 4): `ps1 #(EXT_VRAM = 1)` and `ps1_vram_ddr` (its cache, write buffer and scan-out line buffer, CHANGELOG 5.12); the PS7 wrapper `hdl/ps1_zedboard_ps7.sv` with HP0 and HP1, and its bench model; six VRAM counters in `ps1_perf` (30-35); LD4 and LD5 also cover `ps1_vram_ddr`. `make sim` passes, its frame equal to rev 1.16's; `make cd_sim` passes. Not yet built or run on the board |
 | 1.16 | 2026-12-17 | `FEAT-087` closed (step 5 of the film speed plan): `Silent Hill`'s opening film at its full 15 frames a second. A webcam at 29.5 frames a second sees a new picture every 2 camera frames (161 of 180 gaps), against every 4.9 at 21 frames a second on 2026-12-16; the counters show 14.9 frames a second decoded. No bitstream change |

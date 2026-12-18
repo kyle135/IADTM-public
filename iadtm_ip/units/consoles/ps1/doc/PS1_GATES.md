@@ -882,8 +882,8 @@ Goal: everything above composes into a machine that boots like a real PS1.
       film in colour and silent; since 2026-12-17 at its full 15 frames a second
       (`FEAT-087`, [PS1_FILM_SPEED_PLAN.md](PS1_FILM_SPEED_PLAN.md)). It then goes on to its
       3D scenes, damaged by the 256 VRAM rows (`FEAT-091`,
-      [PS1_VRAM_512_PLAN.md](PS1_VRAM_512_PLAN.md); VRAM in DDR is simulated, steps 1-3,
-      and the board build is step 4). The title screen has not been seen
+      [PS1_VRAM_512_PLAN.md](PS1_VRAM_512_PLAN.md); the ZedBoard build with VRAM in DDR,
+      rev 1.17, is simulated and waits for its Vivado build and board run). The title screen has not been seen
       clean yet ([PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md) step 4).
 - [ ] No manual intervention (register pokes, testbench forcing) is
       required after reset.

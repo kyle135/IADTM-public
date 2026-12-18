@@ -152,10 +152,10 @@ SPECS = {
         "title": "PlayStation on the ZedBoard",
         "nodes": [GCLK, BTNS, USB, VGA, CODEC, LEDS,
                   ("sd", "PmodSD (JA)\ndisc image", 1, 14, 15, 7, "ext"),
-                  ("ps", "Zynq PS DDR\nmain RAM, BIOS,\nsound RAM", 1, 1, 15, 10, "ps"),
+                  ("ps", "Zynq PS DDR\nmain RAM, BIOS,\nsound RAM, VRAM", 1, 1, 15, 10, "ps"),
                   *common_pl("MMCM 33.85 MHz,\n22.58 (codec), 25.16 (VGA)"),
                   ("cd", "CD-ROM drive\n(SD sectors)", 21, 14, 16, 6, "pl"),
-                  ("axi", "memory ports\nS_AXI_HP0", 21, 3, 16, 7, "pl"),
+                  ("axi", "ps1_ddr (HP0)\nps1_vram_ddr (HP1):\nVRAM cache", 21, 3, 16, 7, "pl"),
                   ("core", "ps1 core\nmips32_1 (R3000A), GTE,\nGPU, SPU, DMA,\ntimers, pads", 41, 24, 18, 20, "core"),
                   ("fb", "frame buffers\n-> VGA", 63, 46, 16, 7, "pl")],
         "edges": COMMON_EDGES + [

@@ -241,6 +241,30 @@ defence only.
   - the film still at 15 frames a second (counters), with no underruns;
   - the cube demo and the CD demo as before.
 
+**RTL and benches done (CHANGELOG 5.13); the build and the board run remain**, on Vivado
+and the ZedBoard, neither of which the session that wrote them had:
+- `ps1` gains `EXT_VRAM`, bringing the GPU's port A and its scan-out (read-ahead
+  included) out of the top. The new `iadtm_fpga/.../ps1/hdl/ps1_zedboard_ps7.sv` is the
+  PS7 with HP0 and HP1 (D1), with a bench model of two AXI memories
+  (`hvl/ps1_zedboard_ps7_model.sv`). `ps1_zedboard_top` has `EXT_VRAM = 1` by default:
+  512 rows, `ps1_vram_ddr` on HP1, the PS1 held in reset until both `ps1_ddr` and
+  `ps1_vram_ddr` have cleared, the scan-out side's reset released on the VGA clock. LD4
+  also shows `ps1_vram_ddr`'s AXI errors, LD5 a late scan-out line. `EXT_VRAM = 0` builds
+  the old way.
+- `ps1_perf` counters 30-35: VRAM reads taken (all hits) and line fills, the clocks the
+  GPU's request waited, late scan-out lines (a toggle from the VGA clock), HP1's AXI
+  reads and writes; `make perf_read` prints them. `make perf_smoke` checks all 36.
+- The XDC's three clocks were already asynchronous groups; its comment now lists the new
+  crossings, each a two-flip-flop toggle with fields held around it.
+- The board bench (`make sim`): passes; the cube demo's frame is the same as the on-chip
+  build's, pixel for pixel; HP1's address handshakes match the bench's tally and no
+  scan-out line is late. In its 600,000-clock window the GPU took 138,570 VRAM reads and
+  6,360 line fills (95.6% hits), and waited for VRAM 311,097 clocks (52%) on the AXI model
+  (up to 12 cycles a handshake; the board measured 16-17 a whole access): V3 asks whether
+  that matters to a game. `make cd_sim` passes, its frame also the same as before.
+- Found on the way: `make cd_sim` failed since the counters' check was added (rev 1.12),
+  as the CD demo's window has no CPU data accesses; the bench takes `+ANY_CLASSES` for it.
+
 ### Step 5: done
 
 - Update the board README, Gate 10, `PS1_HARDWARE.md` (the GPU and section 12) and the

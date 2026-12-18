@@ -1,7 +1,8 @@
 # Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
 # The PS1 on the ZedBoard (Zynq-7000 XC7Z020): CPU, GPU and SPU in the PL, with main RAM,
-# BIOS and sound RAM in the PS DDR (S_AXI_HP0). Vivado non-project flow.
+# BIOS and sound RAM in the PS DDR (S_AXI_HP0) and VRAM there too (S_AXI_HP1, FEAT-091).
+# Vivado non-project flow.
 #
 #   make demo       the demo program (sw/ps1_zed_demo.S) as build/ps1_zed_demo.bin
 #   make sim        Verilator: the whole top with a modelled DDR (random latency); one VGA
@@ -16,8 +17,9 @@
 #                   over the J17 USB-JTAG port (xsdb, ../tcl/ps7_program.tcl)
 #   make cd_program the same with the CD demo
 #
-# The console is iadtm_ip/units/consoles/ps1 (ps1 with EXT_MEM = 1, and ps1_ddr); the PS7
-# wrapper and the xsdb script are the ZedBoard's shared ones (../hdl, ../tcl).
+# The console is iadtm_ip/units/consoles/ps1 (ps1 with EXT_MEM = 1 and EXT_VRAM = 1,
+# ps1_ddr and ps1_vram_ddr); the PS7 wrapper with HP0 and HP1 is this build's own
+# (hdl/ps1_zedboard_ps7.sv), the xsdb script the ZedBoard's shared one (../tcl).
 #----------------------------------------------------------------------------------------
 SHELL      := /bin/bash
 DEMO_ROOT  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -53,11 +55,11 @@ SOURCES := \
 	$(ZED_ROOT)/hdl/zedboard_usb_pad.sv \
 	$(ZED_ROOT)/tg16/hdl/tg16_sd_disc.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_clk.sv \
-	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
+	$(DEMO_ROOT)/hdl/ps1_zedboard_ps7.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_top.sv
 # The bench: the PS7 replaced by the AXI memory model
-SIM_SOURCES := $(filter-out %/zedboard_ps7_hp0.sv,$(SOURCES)) \
-	$(PS1_DIR)/hvl/ps1_axi_mem_model.sv $(DEMO_ROOT)/hvl/zedboard_ps7_hp0_model.sv \
+SIM_SOURCES := $(filter-out %/ps1_zedboard_ps7.sv,$(SOURCES)) \
+	$(PS1_DIR)/hvl/ps1_axi_mem_model.sv $(DEMO_ROOT)/hvl/ps1_zedboard_ps7_model.sv \
 	$(ZED_ROOT)/tg16/hvl/tg16_sd_card_model.sv \
 	$(DEMO_ROOT)/hvl/$(TB_TOP).sv
 INCLUDES := $(ALL_VERILOG_INCLUDE)
@@ -115,7 +117,7 @@ sim: demo sim_build
 
 cd_sim: cd disc sim_build
 	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_HEX=$(CD_DEMO).hex \
-		+SD_IMAGE=$(DISC).img +NOPADS +SAMPLES=52000 +MAX_CYCLES=60000000 \
+		+SD_IMAGE=$(DISC).img +NOPADS +ANY_CLASSES +SAMPLES=52000 +MAX_CYCLES=60000000 \
 		+FRAME=cd_frame.ppm +AUDIO=cd_audio.txt | tee cd_sim.log
 	@grep -q '^PASS' $(SIM_DIR)/cd_sim.log
 	-python3 -c 'from PIL import Image; Image.open("$(SIM_DIR)/cd_frame.ppm").save("$(SIM_DIR)/cd_frame.png")'

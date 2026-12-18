@@ -12,7 +12,9 @@
 # BIOS reads) it prints the count, the clocks they took, the mean clocks an access, and
 # the share of the window's clocks; then the DMA by channel, the CPU's waits for the
 # DMA, the sound RAM's transactions and the main port's waits behind them, the MDEC's
-# busy share and the AXI transactions, and (step 3 on) the read cache's hit rate.
+# busy share and the AXI transactions, and (step 3 on) the read cache's hit rate; with VRAM
+# in DDR (FEAT-091), its hits and fills, the GPU's waiting share, late scan-out lines and
+# HP1's transactions.
 # 33.854 MHz PS1 clock.
 set args $argv
 set url "localhost:3121"
@@ -76,5 +78,9 @@ for {set w 1} {$w <= $wins} {incr w} {
         set rds [expr {$c(1) + $c(3) + $c(7)}]
         puts [format "  read cache: %d hits, %d fills: %.1f%% of %d reads hit" \
             $c(28) $c(29) [pct $c(28) [expr {$c(28) + $c(29)}]] $rds]
+    }
+    if {$n > 35} {
+        puts [format "  VRAM (HP1): %d GPU reads, %d line fills (%.1f%% hit), the GPU waited %.1f%%, %d scan-out lines late; AXI %d reads, %d writes" \
+            $c(30) $c(31) [pct $c(30) [expr {$c(30) + $c(31)}]] [pct $c(32) $clk] $c(33) $c(34) $c(35)]
     }
 }

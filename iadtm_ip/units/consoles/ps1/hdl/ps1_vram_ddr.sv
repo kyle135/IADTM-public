@@ -94,6 +94,7 @@ module ps1_vram_ddr
     output logic [15:0] o_vdat2,        // Halfword (x + 1 wrapping at 1024, y), the cycle after
     output logic        o_underrun,     // A line was late (sticky)
     output logic [15:0] o_underruns,    // Late lines (saturating)
+    output logic        o_late_tgl,     // Toggles at each late line (for ps1_perf's crossing)
     //----------------------------------//-----------------------------------------------
     // AXI3 master, 64 bits             // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -612,6 +613,7 @@ module ps1_vram_ddr
             r_lsel      <= 2'd0;
             o_underrun  <= 1'b0;
             o_underruns <= 16'd0;
+            o_late_tgl  <= 1'b0;
         end else begin
             // a span read in full: its slot is good if it still waits for that span
             r_ds  <= {r_ds[0], r_d_tgl};
@@ -623,6 +625,7 @@ module ps1_vram_ddr
                 r_line_ok <= w_cur_ok;
                 if (r_cur_pic && !w_cur_ok) begin
                     o_underrun <= 1'b1;
+                    o_late_tgl <= !o_late_tgl;
                     if (o_underruns != 16'hFFFF) o_underruns <= o_underruns + 16'd1;
                 end
                 r_cur_pic <= r_nxt_pic;

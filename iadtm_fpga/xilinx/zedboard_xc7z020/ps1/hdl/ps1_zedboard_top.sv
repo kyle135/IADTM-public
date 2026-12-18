@@ -13,7 +13,12 @@
 //          0120_0000h, sound RAM 0140_0000h. The BIOS image (the demo program,
 //          sw/ps1_zed_demo.S) is written there by tcl/ps7_program.tcl before the
 //          bitstream is loaded. The PS1 leaves reset once ps1_ddr has cleared its cache.
-//        * VRAM stays in block RAM, cut to 256 rows (the PS1's 512 do not fit).
+//        * VRAM (FEAT-091): with EXT_VRAM = 1 (the default) all 512 rows of it are in the
+//          PS DDR at 0180_0000h, through ps1_vram_ddr (a 512 KB cache in block RAM, a
+//          write buffer, the scan-out's line buffer read ahead) on S_AXI_HP1
+//          (ps1_zedboard_ps7: HP0 and HP1). After reset it zeroes the 1 MB (about 4 ms
+//          on the board), with the PS1 held in reset meanwhile. With EXT_VRAM = 0, VRAM
+//          is block RAM cut to 256 rows, as before.
 //        * Clocks (ps1_zedboard_clk): 33.854 MHz for the PS1 and HP0; 22.569 MHz,
 //          exactly 2/3 of it, for the codec's MCLK; 25.155 MHz for the VGA scan-out.
 //          The SPU's sample rate is 33.854 MHz / 768 = 44.08 kHz, equal to the codec's
@@ -28,7 +33,8 @@
 //      again). LEDs: LD0 blinks about once a second (vsync count), LD1 the PS1 is out of
 //      reset, LD2 the codec is set up, LD3 the codec never answered, LD4 an AXI error or
 //      timeout in ps1_ddr, LD5 an SPU frame overran, LD6 the audio is not silent,
-//      LD7 MMCM locked. With SW0 up the LEDs show ps1_ddr's debug byte instead: LD7-LD6
+//      LD7 MMCM locked; with EXT_VRAM, LD4 is also an AXI error or timeout in
+//      ps1_vram_ddr and LD5 also a scan-out line that came late. With SW0 up the LEDs show ps1_ddr's debug byte instead: LD7-LD6
 //      the first DDR error's cause (1 timeout, 2 read response, 3 write response),
 //      LD5-LD3 ps1_ddr's state then (2 address read, 3 read data, 4 write, 5 write
 //      response), LD2-LD1 the access (0 CPU, 1 SPU cache fill, 2 SPU write), LD0 a DDR
@@ -54,7 +60,8 @@ module ps1_zedboard_top
 #(
     parameter int        CODEC_WAIT = 270000,   // MCLKs before the codec setup (12 ms)
     parameter int        SD_HALF_SLOW = 68,     // SD clock: 33.854 MHz / 136 = 249 kHz in
-    parameter int        SD_HALF_FAST = 3       // setup, then / 6 = 5.64 MHz
+    parameter int        SD_HALF_FAST = 3,      // setup, then / 6 = 5.64 MHz
+    parameter bit        EXT_VRAM = 1'b1        // 1: VRAM in the PS DDR on HP1 (512 rows)
 )
 (   //------------------------------------------//---------------------------------------
     // Clock and board I/O                      // Descriptions
@@ -125,7 +132,8 @@ module ps1_zedboard_top
     wire                  w_ddr_busy, w_ddr_err;
     wire  [7:0]           w_ddr_dbg;
     logic                 r_ddr_ready;
-    always_ff @(posedge w_clk) r_ddr_ready <= w_sys_rst_n && (r_ddr_ready || !w_ddr_busy);
+    wire                  w_vram_busy, w_vram_err;
+    always_ff @(posedge w_clk) r_ddr_ready <= w_sys_rst_n && (r_ddr_ready || !(w_ddr_busy || w_vram_busy));
     wire                  w_ps1_rst_n = w_sys_rst_n && r_ddr_ready;
 
     //-----------------------------------------------------------------------------------
@@ -189,10 +197,18 @@ module ps1_zedboard_top
     wire  [2:0]           w_sd_err_code;
 
     wire  [7:0]           w_perf;               // the counters' view of the PS1 (FEAT-087)
+    // VRAM outside the PS1 (EXT_VRAM)
+    wire                  w_vram_we, w_vram_re, w_vram_wait, w_scan_stb;
+    wire  [18:0]          w_vram_waddr, w_vram_raddr, w_scan_vaddr;
+    wire  [15:0]          w_vram_wdat, w_vram_rdat, w_scan_vdat, w_scan_vdat2;
+    wire  [8:0]           w_scan_y;
+    wire  [9:0]           w_scan_x;
+    wire  [10:0]          w_scan_n;
 
     ps1 #(
         .EXT_MEM        ( 1'b1              ),
-        .VRAM_ROWS      ( 256               )
+        .VRAM_ROWS      ( EXT_VRAM ? 512 : 256 ),
+        .EXT_VRAM       ( EXT_VRAM          )
     ) u_ps1 (
         .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
         .i_vga_clk      ( w_clk_vga         ),
@@ -209,6 +225,14 @@ module ps1_zedboard_top
         .o_sram_we      ( w_sram_we         ), .o_sram_re      ( w_sram_re         ),
         .o_sram_addr    ( w_sram_addr       ), .o_sram_wdat    ( w_sram_wdat       ),
         .i_sram_rdat    ( w_sram_rdat       ), .i_sram_rdy     ( w_sram_rdy        ),
+        .o_vram_we      ( w_vram_we         ), .o_vram_waddr   ( w_vram_waddr      ),
+        .o_vram_wdat    ( w_vram_wdat       ), .o_vram_re      ( w_vram_re         ),
+        .o_vram_raddr   ( w_vram_raddr      ), .i_vram_rdat    ( w_vram_rdat       ),
+        .i_vram_wait    ( w_vram_wait       ),
+        .o_scan_vaddr   ( w_scan_vaddr      ), .i_scan_vdat    ( w_scan_vdat       ),
+        .i_scan_vdat2   ( w_scan_vdat2      ), .o_scan_lreq_stb ( w_scan_stb       ),
+        .o_scan_lreq_y  ( w_scan_y          ), .o_scan_lreq_x  ( w_scan_x          ),
+        .o_scan_lreq_n  ( w_scan_n          ),
         .o_ctl1_cmd     ( w_ctl_cmd[0]      ), .i_ctl1_dat     ( w_ctl_dat[0]      ),
         .o_ctl1_att_n   ( w_ctl_att_n[0]    ), .o_ctl1_clk     ( w_ctl_clk[0]      ),
         .i_ctl1_ack_n   ( w_ctl_ack_n[0]    ),
@@ -283,21 +307,88 @@ module ps1_zedboard_top
         .o_wvalid ( w_wvalid ), .i_wready ( w_wready ),
         .i_bid ( w_bid ), .i_bresp ( w_bresp ), .i_bvalid ( w_bvalid ), .o_bready ( w_bready ));
 
-    zedboard_ps7_hp0 u_ps7 (
-        .i_aclk    ( w_clk     ),
-        .i_araddr  ( w_araddr  ), .i_arid    ( w_arid    ), .i_arlen   ( w_arlen   ),
-        .i_arsize  ( w_arsize  ), .i_arburst ( w_arburst ), .i_arvalid ( w_arvalid ),
-        .o_arready ( w_arready ), .o_rdata   ( w_rdata   ), .o_rid     ( w_rid     ),
-        .o_rresp   ( w_rresp   ), .o_rlast   ( w_rlast   ), .o_rvalid  ( w_rvalid  ),
-        .i_rready  ( w_rready  ),
-        .i_awaddr  ( w_awaddr  ), .i_awid    ( w_awid    ), .i_awlen   ( w_awlen   ),
-        .i_awsize  ( w_awsize  ), .i_awburst ( w_awburst ), .i_awvalid ( w_awvalid ),
-        .o_awready ( w_awready ), .i_wdata   ( w_wdata   ), .i_wid     ( w_wid     ),
-        .i_wstrb   ( w_wstrb   ), .i_wlast   ( w_wlast   ), .i_wvalid  ( w_wvalid  ),
-        .o_wready  ( w_wready  ), .o_bid     ( w_bid     ), .o_bresp   ( w_bresp   ),
-        .o_bvalid  ( w_bvalid  ), .i_bready  ( w_bready  ),
+    //-----------------------------------------------------------------------------------
+    // VRAM in the PS DDR (FEAT-091): ps1_vram_ddr on HP1
+    //-----------------------------------------------------------------------------------
+    wire  [31:0]          v_araddr, v_awaddr;
+    wire  [5:0]           v_arid, v_rid, v_awid, v_wid, v_bid;
+    wire  [3:0]           v_arlen, v_awlen;
+    wire  [1:0]           v_arsize, v_arburst, v_rresp, v_awsize, v_awburst, v_bresp;
+    wire                  v_arvalid, v_arready, v_rlast, v_rvalid, v_rready;
+    wire                  v_awvalid, v_awready, v_wlast, v_wvalid, v_wready, v_bvalid, v_bready;
+    wire  [63:0]          v_rdata, v_wdata;
+    wire  [7:0]           v_wstrb;
+    wire                  w_vram_hit, w_vram_fill, w_vram_late, w_vram_late_tgl;
+
+    generate
+        if (EXT_VRAM) begin : g_vram
+            // the scan-out side's reset, released on the VGA clock
+            (* ASYNC_REG = "TRUE" *) logic [1:0] r_vrst = 2'b00;
+            always_ff @(posedge w_clk_vga) r_vrst <= {r_vrst[0], w_sys_rst_n};
+
+            ps1_vram_ddr u_vram (
+                .i_clk       ( w_clk        ), .i_rst_n     ( w_sys_rst_n  ),
+                .o_busy      ( w_vram_busy  ), .o_err       ( w_vram_err   ),
+                .o_hit       ( w_vram_hit   ), .o_fill      ( w_vram_fill  ),
+                .i_we        ( w_vram_we    ), .i_waddr     ( w_vram_waddr ),
+                .i_wdat      ( w_vram_wdat  ), .i_re        ( w_vram_re    ),
+                .i_raddr     ( w_vram_raddr ), .o_rdat      ( w_vram_rdat  ),
+                .o_wait      ( w_vram_wait  ),
+                .i_vclk      ( w_clk_vga    ), .i_vrst_n    ( r_vrst[1]    ),
+                .i_lreq_stb  ( w_scan_stb   ), .i_lreq_y    ( w_scan_y     ),
+                .i_lreq_x    ( w_scan_x     ), .i_lreq_n    ( w_scan_n     ),
+                .i_vaddr     ( w_scan_vaddr ), .o_vdat      ( w_scan_vdat  ),
+                .o_vdat2     ( w_scan_vdat2 ),
+                .o_underrun  ( w_vram_late  ), .o_underruns (              ),
+                .o_late_tgl  ( w_vram_late_tgl ),
+                .o_araddr ( v_araddr ), .o_arid ( v_arid ), .o_arlen ( v_arlen ), .o_arsize ( v_arsize ),
+                .o_arburst ( v_arburst ), .o_arvalid ( v_arvalid ), .i_arready ( v_arready ),
+                .i_rdata ( v_rdata ), .i_rid ( v_rid ), .i_rresp ( v_rresp ), .i_rlast ( v_rlast ),
+                .i_rvalid ( v_rvalid ), .o_rready ( v_rready ),
+                .o_awaddr ( v_awaddr ), .o_awid ( v_awid ), .o_awlen ( v_awlen ), .o_awsize ( v_awsize ),
+                .o_awburst ( v_awburst ), .o_awvalid ( v_awvalid ), .i_awready ( v_awready ),
+                .o_wdata ( v_wdata ), .o_wid ( v_wid ), .o_wstrb ( v_wstrb ), .o_wlast ( v_wlast ),
+                .o_wvalid ( v_wvalid ), .i_wready ( v_wready ),
+                .i_bid ( v_bid ), .i_bresp ( v_bresp ), .i_bvalid ( v_bvalid ), .o_bready ( v_bready ));
+        end else begin : g_no_vram
+            assign {w_vram_busy, w_vram_err, w_vram_hit, w_vram_fill, w_vram_late, w_vram_late_tgl} = '0;
+            assign {w_vram_rdat, w_vram_wait, w_scan_vdat, w_scan_vdat2} = '0;
+            assign {v_araddr, v_arid, v_arlen, v_arsize, v_arburst, v_arvalid, v_rready} = '0;
+            assign {v_awaddr, v_awid, v_awlen, v_awsize, v_awburst, v_awvalid} = '0;
+            assign {v_wdata, v_wid, v_wstrb, v_wlast, v_wvalid, v_bready} = '0;
+            wire w_vram_unused = &{1'b0, w_vram_we, w_vram_waddr, w_vram_wdat, w_vram_re,
+                                   w_vram_raddr, w_scan_vaddr, w_scan_stb, w_scan_y, w_scan_x,
+                                   w_scan_n, v_arready, v_rdata, v_rid, v_rresp, v_rlast,
+                                   v_rvalid, v_awready, v_wready, v_bid, v_bresp, v_bvalid};
+        end
+    endgenerate
+
+    ps1_zedboard_ps7 u_ps7 (
+        .i_aclk        ( w_clk     ),
+        .i_hp0_araddr  ( w_araddr  ), .i_hp0_arid    ( w_arid    ), .i_hp0_arlen   ( w_arlen   ),
+        .i_hp0_arsize  ( w_arsize  ), .i_hp0_arburst ( w_arburst ), .i_hp0_arvalid ( w_arvalid ),
+        .o_hp0_arready ( w_arready ), .o_hp0_rdata   ( w_rdata   ), .o_hp0_rid     ( w_rid     ),
+        .o_hp0_rresp   ( w_rresp   ), .o_hp0_rlast   ( w_rlast   ), .o_hp0_rvalid  ( w_rvalid  ),
+        .i_hp0_rready  ( w_rready  ),
+        .i_hp0_awaddr  ( w_awaddr  ), .i_hp0_awid    ( w_awid    ), .i_hp0_awlen   ( w_awlen   ),
+        .i_hp0_awsize  ( w_awsize  ), .i_hp0_awburst ( w_awburst ), .i_hp0_awvalid ( w_awvalid ),
+        .o_hp0_awready ( w_awready ), .i_hp0_wdata   ( w_wdata   ), .i_hp0_wid     ( w_wid     ),
+        .i_hp0_wstrb   ( w_wstrb   ), .i_hp0_wlast   ( w_wlast   ), .i_hp0_wvalid  ( w_wvalid  ),
+        .o_hp0_wready  ( w_wready  ), .o_hp0_bid     ( w_bid     ), .o_hp0_bresp   ( w_bresp   ),
+        .o_hp0_bvalid  ( w_bvalid  ), .i_hp0_bready  ( w_bready  ),
+        .i_hp1_araddr  ( v_araddr  ), .i_hp1_arid    ( v_arid    ), .i_hp1_arlen   ( v_arlen   ),
+        .i_hp1_arsize  ( v_arsize  ), .i_hp1_arburst ( v_arburst ), .i_hp1_arvalid ( v_arvalid ),
+        .o_hp1_arready ( v_arready ), .o_hp1_rdata   ( v_rdata   ), .o_hp1_rid     ( v_rid     ),
+        .o_hp1_rresp   ( v_rresp   ), .o_hp1_rlast   ( v_rlast   ), .o_hp1_rvalid  ( v_rvalid  ),
+        .i_hp1_rready  ( v_rready  ),
+        .i_hp1_awaddr  ( v_awaddr  ), .i_hp1_awid    ( v_awid    ), .i_hp1_awlen   ( v_awlen   ),
+        .i_hp1_awsize  ( v_awsize  ), .i_hp1_awburst ( v_awburst ), .i_hp1_awvalid ( v_awvalid ),
+        .o_hp1_awready ( v_awready ), .i_hp1_wdata   ( v_wdata   ), .i_hp1_wid     ( v_wid     ),
+        .i_hp1_wstrb   ( v_wstrb   ), .i_hp1_wlast   ( v_wlast   ), .i_hp1_wvalid  ( v_wvalid  ),
+        .o_hp1_wready  ( v_wready  ), .o_hp1_bid     ( v_bid     ), .o_hp1_bresp   ( v_bresp   ),
+        .o_hp1_bvalid  ( v_bvalid  ), .i_hp1_bready  ( v_bready  ),
         .o_fclk_resetn ( w_fclk_resetn ),
-        .i_gpio    ( w_gpio_pl ), .o_gpio    ( w_gpio_ps ));
+        .i_gpio        ( w_gpio_pl ), .o_gpio        ( w_gpio_ps ));
 
     //-----------------------------------------------------------------------------------
     // Performance counters (FEAT-087), read by xsdb over EMIO GPIO: sw/ps1_perf.tcl
@@ -313,7 +404,12 @@ module ps1_zedboard_top
         .i_mdec_busy  ( w_perf[6]                       ), .i_spu_axi    ( w_spu_axi   ),
         .i_axi_ar     ( w_arvalid && w_arready          ),
         .i_axi_aw     ( w_awvalid && w_awready          ),
-        .i_mc_hit     ( w_mc_hit                        ), .i_mc_fill    ( w_mc_fill   ));
+        .i_mc_hit     ( w_mc_hit                        ), .i_mc_fill    ( w_mc_fill   ),
+        .i_vram_hit   ( w_vram_hit                      ), .i_vram_fill  ( w_vram_fill ),
+        .i_vram_wait  ( (w_vram_we || w_vram_re) && w_vram_wait ),
+        .i_vram_late_tgl ( w_vram_late_tgl              ),
+        .i_vram_ar    ( v_arvalid && v_arready          ),
+        .i_vram_aw    ( v_awvalid && v_awready          ));
 
     //-----------------------------------------------------------------------------------
     // Audio: SPU samples to the codec clock
@@ -406,6 +502,7 @@ module ps1_zedboard_top
     logic [15:0]          r_loud_cnt;           // samples since the last loud one
     logic [1:0]           r_sw0, r_sw1, r_sw5;  // SW0, SW1, SW5, synchronised
     logic [7:0]           r_vol_bar;            // The volume bar (codec clock; it changes slowly)
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_late_sync;   // a late scan-out line (VGA clock, sticky)
     always_ff @(posedge w_clk) begin
         r_vs_sync <= {r_vs_sync[0], o_vga_vs};
         r_vs_q    <= r_vs_sync[1];
@@ -433,13 +530,15 @@ module ps1_zedboard_top
                     r_loud_cnt <= r_loud_cnt + 16'd1;
             end
         end
+        r_late_sync <= {r_late_sync[0], w_vram_late};
         r_sw0 <= {r_sw0[0], i_sw0};
         r_sw1 <= {r_sw1[0], i_sw1};
         r_sw5 <= {r_sw5[0], i_sw5};
         r_vol_bar <= w_vol_bar;
         o_led <= r_sw5[1] ? r_vol_bar : r_sw0[1] ? w_ddr_dbg
                           : r_sw1[1] ? {w_img_present, w_sd_busy, w_sd_err, w_sd_err_code, w_sd_v2, w_sd_hc}
-                          : {w_locked, r_loud, w_spu_late, w_ddr_err, w_ac_error, w_ac_ready,
+                          : {w_locked, r_loud, w_spu_late || r_late_sync[1], w_ddr_err || w_vram_err,
+                             w_ac_error, w_ac_ready,
                              w_ps1_rst_n, r_blink};
     end
 

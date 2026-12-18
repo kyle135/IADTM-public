@@ -865,8 +865,9 @@ reads hit the cache, and main RAM takes about 40% of the clocks.
 
 `hdl/ps1_vram_ddr.sv` (`FEAT-091`, [PS1_VRAM_512_PLAN.md](PS1_VRAM_512_PLAN.md) steps 2
 and 3) holds a GPU's whole 1 MB of VRAM (`ps1_gpu` with `EXT_VRAM = 1`) in a DDR behind a
-second AXI3 master, pixel (x, y) at `0180_0000h + 2048 y + 2 x`. It is simulated; no
-board uses it yet (step 4).
+second AXI3 master, pixel (x, y) at `0180_0000h + 2048 y + 2 x`. `ps1` brings the GPU's
+VRAM ports out with `EXT_VRAM = 1`; the ZedBoard build puts `ps1_vram_ddr` on the PS's
+HP1 (rev 1.17, step 4), simulated but not yet built or run on the board.
 
 - **The cache.** A direct-mapped cache of `CACHE_ROWS` x 1024 pixels (256 rows, 512 KB:
   the block RAM VRAM's 256 rows use today), lines of 16 pixels indexed by {y[7:0],

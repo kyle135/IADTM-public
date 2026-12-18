@@ -156,6 +156,10 @@ module ps1_trace_tb #(
         .o_sram_wdat  ( sram_wdat  ),
         .i_sram_rdat  ( sram_rdat  ),
         .i_sram_rdy   ( sram_rdy   ),
+        .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ),
+        .i_vram_rdat ( 16'd0 ), .i_vram_wait ( 1'b0 ), .o_scan_vaddr ( ), .i_scan_vdat ( 16'd0 ),
+        .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
+        .o_scan_lreq_n ( ),
 `else
         .o_mem_sel    (            ),
         .o_mem_bios   (            ),
@@ -172,6 +176,10 @@ module ps1_trace_tb #(
         .o_sram_wdat  (            ),
         .i_sram_rdat  ( 16'd0      ),
         .i_sram_rdy   ( 1'b1       ),
+        .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ),
+        .i_vram_rdat ( 16'd0 ), .i_vram_wait ( 1'b0 ), .o_scan_vaddr ( ), .i_scan_vdat ( 16'd0 ),
+        .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
+        .o_scan_lreq_n ( ),
 `endif
         .o_ctl1_cmd   ( ctl1_cmd   ),
         .i_ctl1_dat   ( 1'b1       ),

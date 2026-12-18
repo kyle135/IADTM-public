@@ -6,8 +6,9 @@
 //  File:        ps1_zedboard_tb.sv
 //  Module:      ps1_zedboard_tb
 //  Description:
-//      The bench (Verilator) for ps1_zedboard_top, built with hvl/zedboard_ps7_hp0_model.sv in
-//      place of the PS7 (an AXI memory with random latency) and the behavioural clocks.
+//      The bench (Verilator) for ps1_zedboard_top, built with hvl/ps1_zedboard_ps7_model.sv in
+//      place of the PS7 (an AXI memory with random latency on each of HP0 and HP1; VRAM is
+//      on HP1, FEAT-091) and the behavioural clocks.
 //      The demo's BIOS image (+BIOS_HEX=<file>, one 64-bit word a line) is preloaded at
 //      the BIOS's DDR address (0120_0000h), as ps7_program.tcl does on the board.
 //      Then:
@@ -25,17 +26,22 @@
 //          controller ports; without them it must have found the ports empty (+NOPADS
 //          leaves this out, for a program that does not read them);
 //        * +SD_IMAGE=<file> is the disc image on the SD card (tg16_sd_card_model);
-//        * fails on an AXI error or timeout (LD4), an SPU frame overrun (LD5), a VGA
+//        * fails on an AXI error or timeout in ps1_ddr or ps1_vram_ddr (LD4), an SPU
+//          frame overrun or a scan-out line that came late (LD5), a VGA
 //          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
 //          PS1 clocks).
 //        * the performance counters (FEAT-087) run for a window of 600,000 PS1 clocks
 //          (about a frame) from the demo's first DMA (its frame loop), started, stopped and read through the PS's
 //          EMIO GPIO as sw/ps1_perf.tcl does. The clocks, the AXI address handshakes
 //          and the main port's acknowledgements must equal the bench's own tally of
-//          that window; the access classes must add up to those acknowledgements, the
+//          that window; the access classes must add up to those acknowledgements (and
+//          CPU reads, CPU writes and DMA writes must be among them, unless +ANY_CLASSES:
+//          the CD demo's window has only fetches and DMA), the
 //          DMA channels to the DMA's clocks, and no access may take under 2 clocks;
 //          the read cache's hits and fills must add up to the reads (within 2, for the
-//          window's ends), with some of each.
+//          window's ends), with some of each. HP1's address handshakes must equal the
+//          bench's tally too, with no scan-out line late; VRAM's reads, fills and the
+//          GPU's waiting clocks are printed.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -171,17 +177,20 @@ module ps1_zedboard_tb;
     //-----------------------------------------------------------------------------------
     // Performance counters, through the GPIO model as xsdb reaches them on the board
     //-----------------------------------------------------------------------------------
-    longint      pf_clk = 0, pf_ar = 0, pf_aw = 0, pf_ack = 0;
-    logic [31:0] pf [0:29];
+    localparam int NPF = 36;
+    longint      pf_clk = 0, pf_ar = 0, pf_aw = 0, pf_ack = 0, pf_var = 0, pf_vaw = 0;
+    logic [31:0] pf [0:NPF-1];
     logic        pf_done = 1'b0;
     always @(posedge clk) begin                 // the bench's tally of the window
         if (u_top.u_perf.r_run && !u_top.u_perf.r_run_q) begin
-            pf_clk = 0; pf_ar = 0; pf_aw = 0; pf_ack = 0;
+            pf_clk = 0; pf_ar = 0; pf_aw = 0; pf_ack = 0; pf_var = 0; pf_vaw = 0;
         end else if (u_top.u_perf.r_run) begin
             pf_clk++;
             if (u_top.w_arvalid && u_top.w_arready) pf_ar++;
             if (u_top.w_awvalid && u_top.w_awready) pf_aw++;
             if (u_top.w_mem_ack) pf_ack++;
+            if (u_top.v_arvalid && u_top.v_arready) pf_var++;
+            if (u_top.v_awvalid && u_top.v_awready) pf_vaw++;
         end
     end
     initial begin
@@ -191,18 +200,24 @@ module ps1_zedboard_tb;
         repeat (600000) @(posedge clk);
         #3 u_top.u_ps7.r_gpio[8] = 1'b0;        // freeze
         repeat (6) @(posedge clk);              // through the synchroniser
-        for (int c = 0; c < 30; c++) begin
+        for (int c = 0; c < NPF; c++) begin
             #3 u_top.u_ps7.r_gpio[7:0] = 8'(c);
             do @(posedge clk); while (u_top.w_gpio_pl[63:56] != 8'(c));
             @(posedge clk);
             pf[c] = u_top.w_gpio_pl[31:0];
-            if (u_top.w_gpio_pl[47:40] != 8'd30 || u_top.w_gpio_pl[32]) begin
+            if (u_top.w_gpio_pl[47:40] != 8'(NPF) || u_top.w_gpio_pl[32]) begin
                 errors++; $display("ERROR: counters: pick %0d status %h", c, u_top.w_gpio_pl[63:32]);
             end
         end
         $display("counters: %0d clocks; fetch %0d/%0d, CPU read %0d/%0d, CPU write %0d/%0d, DMA read %0d/%0d, DMA write %0d/%0d, BIOS %0d/%0d, AR %0d, AW %0d, cache hits %0d fills %0d",
                  pf[0], pf[1], pf[2], pf[3], pf[4], pf[5], pf[6], pf[7], pf[8], pf[9], pf[10],
                  pf[11], pf[12], pf[26], pf[27], pf[28], pf[29]);
+        $display("counters: VRAM reads %0d, fills %0d, GPU waiting %0d clocks, late lines %0d, HP1 AR %0d, AW %0d",
+                 pf[30], pf[31], pf[32], pf[33], pf[34], pf[35]);
+        if (pf[34] != 32'(pf_var) || pf[35] != 32'(pf_vaw) || pf[33] != 0) begin
+            errors++; $display("ERROR: counters: HP1 AR %0d AW %0d late %0d, the bench counted %0d %0d 0",
+                               pf[34], pf[35], pf[33], pf_var, pf_vaw);
+        end
         begin
             longint rd, mc;
             rd = longint'(pf[1]) + longint'(pf[3]) + longint'(pf[7]);
@@ -216,7 +231,8 @@ module ps1_zedboard_tb;
             errors++; $display("ERROR: counters: clocks %0d AR %0d AW %0d, the bench counted %0d %0d %0d",
                                pf[0], pf[26], pf[27], pf_clk, pf_ar, pf_aw);
         end
-        if (pf[1] + pf[3] + pf[5] + pf[7] + pf[9] != 32'(pf_ack) || pf[3] == 0 || pf[5] == 0 || pf[9] == 0) begin
+        if (pf[1] + pf[3] + pf[5] + pf[7] + pf[9] != 32'(pf_ack) ||
+            (!$test$plusargs("ANY_CLASSES") && (pf[3] == 0 || pf[5] == 0 || pf[9] == 0))) begin
             errors++; $display("ERROR: counters: the classes add up to %0d accesses, the bench saw %0d",
                                pf[1] + pf[3] + pf[5] + pf[7] + pf[9], pf_ack);
         end
@@ -234,8 +250,8 @@ module ps1_zedboard_tb;
     // Errors the LEDs show, and the cycle limit (PS1 clocks)
     always @(posedge clk) begin
         cycles++;
-        if (led[4]) begin $display("FAIL: ps1_ddr reports an AXI error or timeout"); $finish; end
-        if (led[5]) begin $display("FAIL: an SPU frame overran"); $finish; end
+        if (led[4]) begin $display("FAIL: ps1_ddr or ps1_vram_ddr reports an AXI error or timeout"); $finish; end
+        if (led[5]) begin $display("FAIL: an SPU frame overran, or a scan-out line came late"); $finish; end
         if (cycles >= max_cycles) begin
             $display("FAIL: %0d cycles: frame %s, %0d samples", cycles,
                      captured ? "captured" : "not captured", samples);
