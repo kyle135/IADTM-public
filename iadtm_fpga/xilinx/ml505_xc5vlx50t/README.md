@@ -643,10 +643,20 @@ other non-posted requests, and messages and stray completions dropped. Its acces
 cross to the system clock with toggle handshakes and become the second master on
 `hdl/ml505_ahb_arb2.sv`, which shares the data bus with the CPU: when the PCIe side
 asks, it lets the CPU's current data phase finish, holds the CPU's next address
-phase aside, runs the PCIe transfer and replays the held one. A testbench with the
-core replaced by a TLP model (3,000 random TLPs per seed, five seeds, against a CPU
-model making back-to-back pipelined transfers into memory with random wait states)
-passes with no errors.
+phase aside, runs the PCIe transfer and replays the held one once the PCIe data phase
+has ended. A testbench with the core replaced by a TLP model (3,000 random TLPs per
+seed, five seeds, against a CPU model making back-to-back pipelined transfers into
+memory with random wait states) passes with no errors.
+
+Until 2026-12-18 the held transfer was replayed during the PCIe data phase, which
+AHB-Lite allows but the board's slaves do not expect: `ml505_ahb_sram_arb` has no
+HREADY input and takes an address phase only while idle, so after a PCIe read of the
+SRAM the replayed CPU transfer was taken by the bus but not by the SRAM arbiter, and
+the CPU's load returned the PCIe read's data (a store was lost). The real CPU never
+overlaps an address phase with a stalled data phase of its own, so only PCIe traffic
+can cause it, and it had not been run on the board. The [board bench](#board-bench)
+found it; the replay now costs one more cycle per PCIe access. The bitstream must be
+rebuilt to carry the fix.
 
 JTAG USER1 bits 1663:1536 hold the endpoint's status: [0] link up, [1] TRN out of
 reset, [3:2] 0, [6:4] link power state, [7] bus master
@@ -681,6 +691,49 @@ and the AR 25427 items (L0s replay, the Link Upconfigure TS2 bit). Next: try a
 CPU-attached slot (`00:01.x` or `00:02.0`), then simulate the core (ISim with the
 secureip PCIE_EP and GTP models) against a root-port model to see why InitFC2 does not
 complete.
+
+## Board bench
+
+`make board_check` (also `make verilator_all`) runs `hvl/ml505_board_tb.sv` in Verilator
+(VER-068): `fpga_top` built from the bitstream's own source list (`XILINX_ISE` defined;
+`SYNTHESIS` not, so the CPU's simulation checks run), in about 20 s. It needs Verilator 5.052,
+the repository's pinned version (`VERILATOR_HOME`): Ubuntu 24.04's 5.020 cannot build the
+CPU's assertions, so the bench is not in the `unit_bench_gate` workflow. What is not RTL in
+the repository is replaced by stand-ins of our own, and the board by models:
+
+| File | Stands for |
+| --- | --- |
+| `hvl/virtex5_prims_model.sv` | `DCM_ADV`, `PLL_BASE`, `BUFG`, `IBUFDS`, `OBUFDS`, `IOBUF`, `IOBUFDS`, `ODDR`, `IDDR`, `IDELAYCTRL`, `IODELAY` (UG190 behaviour; unmodelled parameter values stop the run) |
+| `hvl/bscan_virtex5_model.sv` | `BSCAN_VIRTEX5`; `bscan_sim_pkg::chain` picks USER1, 2 or 3 |
+| `hvl/pcie_blk_plus_model.sv` | Endpoint Block Plus v1.13 (`endpoint_blk_plus_v1_13x1`) and the root port: configuration space from the core's parameters, BAR decode, TRN receive and transmit with framing checks, completion checks |
+| `hvl/zbt_pipelined_sram_model.sv` | the 1 MB pipelined ZBT SRAM, at the pins, in the board's address-pin order |
+| `../../hvl/ddr2_sodimm_model.sv` | the MT4HTF3264HY SODIMM: JEDEC initialization, bank state and timing checks, write DQ/DQS timing, DM |
+| `iadtm_ip` `i2c_slave` | the CH7301C's I2C port |
+| `hvl/ml505_bench_rom.hex` | the boot ROM (copied to `sw/boot_rom.hex` in the run directory): a CPU loop on the SRAM, the mailbox and DDR2 |
+
+The DDR2 model's read round trip (FPGA CK edge to read data back at the FPGA, 4.6 ns)
+was fitted to the tap sweep of 2026-11-26, so the calibration run captures at
+`READ_SLOT` 4 with the reset tap 5, as on the board. The bench checks, in order: the
+clocks lock; the SRAM probe and BIST; the CH7301C's five register writes and the
+HSYNC period; the DDR2 initialization and calibration capture; enumeration (IDs,
+class, BAR sizes; BAR2/3 placed above 4 GB, so 4-DW headers); BAR0 mailboxes; BAR1
+(SRAM) and BAR2 (DDR2) with random lengths and byte enables, zero-length reads,
+throttled TRN handshakes and a check of every written word in the memory models
+(the BAR-to-physical map, the SRAM pin order and the DDR2 row/bank/column split);
+UR completions for reads over 32 DW, of 1024 DW and locked reads, and dropped
+messages and stray completions; a link down and re-enumeration; the JTAG USER1 PCIe
+status word (link, bus master, bus/device, counts); and that the CPU's counter in the
+SRAM and in mailbox word 1 only ever steps by one while the PCIe traffic runs.
+`BOARD_TB_ARGS="+OPS=n +SEED=n"` sets the random operations per memory (default 120)
+and the seed; `+TRACE` prints every PCIe access on the system bus and
+`+BUS_FROM=<ns> +BUS_TO=<ns>` the data bus cycle by cycle. The bench also failed, as it
+should, against four deliberately broken copies of the design: `ml505_ahb_arb2` as it
+was before the fix described under [PCI Express](#pci-express), BAR1's window with address bit 2 dropped, completions with
+a zero lower address, and DDR2 reads taking beat 0 from the wrong capture edge.
+
+Not covered: the Xilinx core itself, the GTP and link training (so `HW-031` cannot be
+reproduced here), Ethernet, SysACE (no device; its BIST times out as on a board without
+a card), the UARTs and PS/2.
 
 ## Clocks and timing
 

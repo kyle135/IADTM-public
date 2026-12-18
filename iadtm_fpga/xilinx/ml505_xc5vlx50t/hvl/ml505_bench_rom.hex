@@ -1,0 +1,28 @@
+// Author: Kyle D. Gilsdorf
+// ML505 board bench boot ROM (hvl/ml505_board_tb.sv, VER-068): $readmemh image of
+// ml505_boot_rom, one 32-bit instruction per line from 0xBFC0_0000. A counter loop
+// that keeps the CPU's data port busy on the SRAM, the APB mailbox and DDR2 while
+// the bench drives PCIe traffic onto the same bus (ml505_ahb_arb2). Hand-assembled
+// (MIPS32, branch delay slots filled with nop); the rest of the ROM reads 0 (nop).
+3c08b000  // 0000: lui   t0, 0xB000         # t0 = 0xB000_0000: APB peripherals (kseg1)
+3c09600d  // 0004: lui   t1, 0x600D
+3529b005  // 0008: ori   t1, t1, 0xB005     # t1 = 0x600D_B005, the bench program's signature
+ad0900c0  // 000c: sw    t1, 0xC0(t0)       # mailbox word 0 = signature
+3c0aa00f  // 0010: lui   t2, 0xA00F         # t2 = 0xA00F_0000: SRAM, the CPU's top 64 KB
+ad400000  // 0014: sw    zero, 0(t2)        # counter = 0
+3c0ca800  // 0018: lui   t4, 0xA800         # t4 = 0xA800_0000: DDR2 (kseg1)
+8d4b0000  // 001c: loop: lw t3, 0(t2)       # counter += 1 in SRAM
+256b0001  // 0020: addiu t3, t3, 1
+ad4b0000  // 0024: sw    t3, 0(t2)
+ad0b00c4  // 0028: sw    t3, 0xC4(t0)       # mailbox word 1 = counter
+ad8b0100  // 002c: sw    t3, 0x100(t4)      # DDR2 byte 0x100 = counter
+8d8d0100  // 0030: lw    t5, 0x100(t4)      # read it back
+15ab0003  // 0034: bne   t5, t3, fail
+00000000  // 0038: nop
+1000fff7  // 003c: b     loop
+00000000  // 0040: nop
+ad0d00c8  // 0044: fail: sw t5, 0xC8(t0)    # mailbox word 2 = the wrong value
+3c09dead  // 0048: lui   t1, 0xDEAD
+ad0900c0  // 004c: sw    t1, 0xC0(t0)       # mailbox word 0 = 0xDEAD_0000
+1000ffff  // 0050: halt: b halt
+00000000  // 0054: nop

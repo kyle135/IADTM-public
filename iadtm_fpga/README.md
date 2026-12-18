@@ -35,6 +35,8 @@ The terms used in this document have distinct meanings:
   XC7Z020 ZedBoard PL board shell
 - [`inc/`](inc/) — shared toolchain discovery, helper scripts, and Make
   fragments
+- [`hvl/`](hvl/) — simulation models shared by the board benches
+  (`ddr2_sodimm_model.sv`, used by the ML505 and A-E4GX benches)
 
 ## Platform Summary
 

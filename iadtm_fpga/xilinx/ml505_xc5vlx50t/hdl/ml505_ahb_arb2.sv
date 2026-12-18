@@ -15,15 +15,25 @@
 //      waiting, the arbiter therefore lets the CPU's current data phase complete and
 //      holds the CPU's next address phase aside: the CPU sees it accepted, but the
 //      slaves do not. The second master's transfer follows (address, then data phase,
-//      with the CPU held by HREADY low), and the held CPU transfer is replayed as the
-//      next address phase, overlapping the second master's data phase. Its data phase
-//      then belongs to the CPU again.
+//      with the CPU held by HREADY low), then the held CPU transfer is replayed as an
+//      address phase of its own once that data phase has ended. Its data phase then
+//      belongs to the CPU again.
 //
-//      S_PASS  bus = CPU; when the second master asks and the bus is ready, the CPU's
-//              address phase is held, not passed on.
-//      S_ADDR  bus address phase = second master; the CPU waits.
-//      S_DATA  second master's data phase; the bus address phase is the held CPU
-//              transfer, if any. The CPU waits.
+//      The replay does not overlap the second master's data phase, although AHB-Lite
+//      allows it: the board's slaves take an address phase whenever they are idle and
+//      see HSEL and HTRANS (ml505_ahb_sram_arb, for one, has no HREADY input), as the
+//      CPU never presents an address during a stalled data phase of its own. Replayed
+//      during an SRAM read, the CPU's transfer was taken by the bus but not by the
+//      SRAM arbiter, which then ended the CPU's data phase with the second master's
+//      read data (or dropped its write); the board bench found it (VER-068).
+//
+//      S_PASS   bus = CPU; when the second master asks and the bus is ready, the
+//               CPU's address phase is held, not passed on.
+//      S_ADDR   bus address phase = second master; the CPU waits.
+//      S_DATA   second master's data phase; the bus address phase is idle. The CPU
+//               waits.
+//      S_REPLAY bus address phase = the held CPU transfer, until the bus takes it.
+//               The CPU waits.
 //
 //  Date:        2026-11-27
 //---------------------------------------------------------------------------------------
@@ -80,9 +90,10 @@ module ml505_ahb_arb2
     // Type definitions
     //-----------------------------------------------------------------------------------
     typedef enum logic [1:0] {                  // Arbiter state
-        S_PASS = 2'd0,
-        S_ADDR = 2'd1,
-        S_DATA = 2'd2
+        S_PASS   = 2'd0,
+        S_ADDR   = 2'd1,
+        S_DATA   = 2'd2,
+        S_REPLAY = 2'd3
     } state_t;
 
     //-----------------------------------------------------------------------------------
@@ -138,12 +149,16 @@ module ml505_ahb_arb2
                 c_trans = HTRANS_NONSEQ;
                 c_prot  = HPROT_DATA;
             end
-            default: begin                      // S_DATA: replay the held CPU transfer
-                c_sel   = r_held;
+            S_DATA: begin                       // the second master's data phase only
+                c_sel   = 1'b0;
+                c_trans = HTRANS_IDLE;
+            end
+            default: begin                      // S_REPLAY: the held CPU transfer
+                c_sel   = 1'b1;
                 c_adr   = r_h_adr;
                 c_wr    = r_h_wr;
                 c_size  = r_h_size;
-                c_trans = r_held ? r_h_trans : HTRANS_IDLE;
+                c_trans = r_h_trans;
                 c_prot  = r_h_prot;
             end
         endcase
@@ -189,11 +204,14 @@ module ml505_ahb_arb2
                     r_state   <= S_ADDR;
                 end
                 S_ADDR: if (i_HREADY) r_state <= S_DATA;
-                default: if (i_HREADY) begin    // S_DATA: second master's data phase ends
+                S_DATA: if (i_HREADY) begin     // second master's data phase ends
                     o_p_done  <= 1'b1;
                     o_p_rdata <= i_HRDATA;
-                    r_held    <= 1'b0;
-                    r_state   <= S_PASS;        // the held transfer's data phase follows
+                    r_state   <= r_held ? S_REPLAY : S_PASS;
+                end
+                default: if (i_HREADY) begin    // S_REPLAY: the bus took the held transfer
+                    r_held  <= 1'b0;
+                    r_state <= S_PASS;          // its data phase follows
                 end
             endcase
         end
