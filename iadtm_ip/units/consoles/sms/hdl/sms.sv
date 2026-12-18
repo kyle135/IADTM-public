@@ -96,10 +96,10 @@ module sms #(
     //------------------------------------------//---------------------------------------
     // Controller from the board (SMS_EXTERNAL_PAD) // Descriptions
     //------------------------------------------//---------------------------------------
-    ,input  wire [7:0]  i_pad1_n,               // Port $DC byte (0 = pressed): [0] Up [1] Down
+    ,input  wire [5:0]  i_pad1,                 // Player 1 (pressed = 1): [0] Up [1] Down
                                                 // [2] Left [3] Right [4] Button 1 [5] Button 2
-                                                // [6] P2 Up [7] P2 Down
-    input  wire         i_pause_n               // Pause button (NMI, active low)
+    input  wire [5:0]   i_pad2,                 // Player 2, the same bits (sms_joypad packs both)
+    input  wire         i_pause_n              // Pause button (NMI, active low)
 `endif
 );
 
@@ -125,8 +125,10 @@ module sms #(
     wire        w_cpu_halt_n;                   // CPU halt status (active-low)
     wire        w_cpu_busak_n;                  // CPU bus acknowledge (active-low)
     // Joypad state                             //---------------------------------------
-    wire [ 7:0] w_joypad1_state;                // Joypad 1 byte for $DC (board keys; pressed = 1, see note)
-    wire [ 7:0] w_joypad2_state;                // Joypad 2 byte for $DD (idle = 0xFF)
+    wire [ 5:0] w_pad1;                         // Player 1 pad (pressed = 1)
+    wire [ 5:0] w_pad2;                         // Player 2 pad (pressed = 1)
+    wire [ 7:0] w_joypad1_state;                // Port $DC byte from sms_joypad (0 = pressed)
+    wire [ 7:0] w_joypad2_state;                // Port $DD byte from sms_joypad (0 = pressed)
     // VGA timing and video output              //---------------------------------------
     wire [10:0] w_h_count;                      // Horizontal pixel counter
     wire [10:0] w_v_count;                      // Vertical pixel counter
@@ -184,15 +186,21 @@ module sms #(
     // frame/vblank int (w_vdp_int_n) and the line int (w_line_int_n). w_map_int_n is
     // a redundant copy of w_vdp_int_n routed back out through sms_cpu_map.
     assign w_cpu_int_n = w_map_int_n & w_vdp_int_n & w_line_int_n;
-    // Board keys are active-low (0 = pressed) -- the same convention as real SMS
-    // $DC/$DD -- so pass them straight through. Low nibble = P1 up/down/left/right;
-    // upper nibble (P1 buttons, P2 up/down) tied to 1 = released.
+    // Pads: from the board (SMS_EXTERNAL_PAD), or else the two user keys (active-low)
+    // as player 1's Up and Down. sms_joypad packs them into the port bytes.
 `ifdef SMS_EXTERNAL_PAD
-    assign w_joypad1_state = i_pad1_n;
+    assign w_pad1 = i_pad1;
+    assign w_pad2 = i_pad2;
 `else
-    assign w_joypad1_state = {6'b111111, i_ckey[1], i_ckey[0]};
+    assign w_pad1 = {4'b0000, ~i_ckey[1], ~i_ckey[0]};
+    assign w_pad2 = 6'b000000;
 `endif
-    assign w_joypad2_state = 8'hFF;
+    sms_joypad u_sms_joypad (
+        .i_pad1             ( w_pad1            ), // [ 6] Player 1 (pressed = 1)
+        .i_pad2             ( w_pad2            ), // [ 6] Player 2 (pressed = 1)
+        .o_port_dc          ( w_joypad1_state   ), // [ 8] Port $DC
+        .o_port_dd          ( w_joypad2_state   )  // [ 8] Port $DD
+    );
     // Board LEDs are active-low.                       //-------------------------------
     assign o_leds[0] = ~r_heartbeat[24];                // LED0: heartbeat blink (~0.1 Hz)
     assign o_leds[1] = w_cpu_mreq_n;                    // LED1: lit during MREQ (memory access)

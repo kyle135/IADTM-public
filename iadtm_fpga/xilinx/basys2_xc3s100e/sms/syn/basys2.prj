@@ -1,5 +1,6 @@
 verilog work "hdl/basys2_top.sv"
 verilog work "../../../../iadtm_ip/units/consoles/sms/hdl/sms_cpu_map.sv"
+verilog work "../../../../iadtm_ip/units/consoles/sms/hdl/sms_joypad.sv"
 verilog work "../../../../iadtm_ip/units/consoles/sms/hdl/sms_psg.sv"
 verilog work "../../../../iadtm_ip/units/consoles/sms/hdl/sms_vdp_regs.sv"
 verilog work "../../../../iadtm_ip/units/consoles/sms/hdl/sms_ram_dp.sv"

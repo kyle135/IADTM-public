@@ -13,7 +13,8 @@ SMS_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 # One TOPS entry per hvl/*_tb.sv testbench (base name, tools.mk appends _tb).
 SMS_TOPS := \
 	sms_cpu_map \
-	sms_fpga_top
+	sms_fpga_top \
+	sms_joypad
 #------------------------------------------------------------------------------
 # Localism
 SMS_HDL_DIRECTORY := $(abspath $(SMS_DIRECTORY)/hdl)
@@ -51,9 +52,11 @@ ALL_VERILOG_HDL_FILES += \
 	$(SMS_HDL_DIRECTORY)/sms_vdp_render.sv \
 	$(SMS_HDL_DIRECTORY)/sms_psg.sv \
 	$(SMS_HDL_DIRECTORY)/sms_cpu_map.sv \
+	$(SMS_HDL_DIRECTORY)/sms_joypad.sv \
 	$(SMS_HDL_DIRECTORY)/sms.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(SMS_HVL_DIRECTORY)/sms_cpu_map_tb.sv \
-	$(SMS_HVL_DIRECTORY)/sms_fpga_top_tb.sv
+	$(SMS_HVL_DIRECTORY)/sms_fpga_top_tb.sv \
+	$(SMS_HVL_DIRECTORY)/sms_joypad_tb.sv

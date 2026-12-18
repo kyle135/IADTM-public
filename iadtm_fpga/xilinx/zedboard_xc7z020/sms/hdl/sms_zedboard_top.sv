@@ -34,8 +34,7 @@
 //      pressed). SW7: Pause (NMI). BTNC: reset.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC): B or Y is button 1,
 //      A or X button 2, Start Pause; one is player 1 beside the buttons, a second one is
-//      player 2, of whose pad only Up and Down reach the core (port $DC; the core has no
-//      port $DD pad yet).
+//      player 2 (ports $DC and $DD, through the core's sms_joypad).
 //      LEDs: LD0 blinks every 30 frames (about once a second; fast while the card is
 //      read), LD1 Pause held, LD2 the codec is set up, LD3 the codec never answered,
 //      LD4 an SD card error (a card that answered, then failed), LD5 the ROM came from the
@@ -156,15 +155,18 @@ module sms_zedboard_top
         .o_p2           ( w_p2              ),
         .o_two          (                   ));
 
-    // Port $DC (0 = pressed): [0] Up [1] Down [2] Left [3] Right [4] Button 1
-    // [5] Button 2 [6] P2 Up [7] P2 Down. SW5 up: BTNU / BTND are the volume.
-    wire  [7:0]           w_pad_n = ~{w_p2[1], w_p2[0],
-                                      w_sw[1] || w_p1[5] || w_p1[7],          // Button 2: A, X
-                                      w_sw[0] || w_p1[4] || w_p1[6],          // Button 1: B, Y
-                                      w_dir[0] || w_p1[3],                    // Right
-                                      w_dir[1] || w_p1[2],                    // Left
-                                      (w_dir[2] && !w_sw[5]) || w_p1[1],      // Down
-                                      (w_dir[3] && !w_sw[5]) || w_p1[0]};     // Up
+    // The SMS pads (pressed = 1): [0] Up [1] Down [2] Left [3] Right [4] Button 1
+    // [5] Button 2; the core's sms_joypad packs them into ports $DC and $DD.
+    // SW5 up: BTNU / BTND are the volume.
+    wire  [5:0]           w_pad1 = {w_sw[1] || w_p1[5] || w_p1[7],            // Button 2: A, X
+                                    w_sw[0] || w_p1[4] || w_p1[6],            // Button 1: B, Y
+                                    w_dir[0] || w_p1[3],                      // Right
+                                    w_dir[1] || w_p1[2],                      // Left
+                                    (w_dir[2] && !w_sw[5]) || w_p1[1],        // Down
+                                    (w_dir[3] && !w_sw[5]) || w_p1[0]};       // Up
+    wire  [5:0]           w_pad2 = {w_p2[5] || w_p2[7],                       // Button 2: A, X
+                                    w_p2[4] || w_p2[6],                       // Button 1: B, Y
+                                    w_p2[3:0]};                               // Right Left Down Up
     wire                  w_pause = w_sw[7] || w_p1[11] || w_p2[11];
 
     //-----------------------------------------------------------------------------------
@@ -200,7 +202,8 @@ module sms_zedboard_top
         .o_sd_clk       (                   ),
         .o_ext_rom_adr  ( w_rom_adr         ),
         .i_ext_rom_rdat ( r_rom_rdat        ),
-        .i_pad1_n       ( w_pad_n           ),
+        .i_pad1         ( w_pad1            ),
+        .i_pad2         ( w_pad2            ),
         .i_pause_n      ( !w_pause          ));
 
     //-----------------------------------------------------------------------------------

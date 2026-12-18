@@ -66,6 +66,7 @@ sms
 ├── z80                    (iadtm_ip/units/cpu/zil_z80)
 ├── sms_cpu_map
 │   └── sms_wram           (8 KB)
+├── sms_joypad             (pads to ports $DC and $DD)
 ├── sms_psg
 ├── sms_vdp_regs
 ├── sms_vdp_render         (sms_vdp_render_ise: a 1-bit stub for the Basys 2's ISE flow)
@@ -87,7 +88,7 @@ sms
 | `i_ckey` | in | Two board keys (pad 1 up and down without `SMS_EXTERNAL_PAD`) |
 | `o_sd_*`, `i_sd_miso` | out / in | MicroSD SPI, held idle (no loader uses it) |
 | `o_ext_rom_adr`, `i_ext_rom_rdat` | out / in | Cartridge ROM outside the core (`SMS_EXTERNAL_ROM`) |
-| `i_pad1_n`, `i_pause_n` | in | Port `$DC` byte and the Pause button (`SMS_EXTERNAL_PAD`) |
+| `i_pad1`, `i_pad2`, `i_pause_n` | in | The two pads, pressed = 1, and the Pause button (`SMS_EXTERNAL_PAD`) |
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -420,21 +421,31 @@ The counters run on the CPU clock with no prescaler. The real chip divides its c
 
 ## 10. Controllers
 
-There is no controller module. `sms` drives port `$DC` from the board:
+An SMS pad is six switches on a DE-9 with no logic in it. `sms_joypad` packs the two
+pads into the bytes the Z80 reads, 0 for a pressed switch as on the real ports. It has no
+clock and no state. Each pad comes in with pressed = 1: bits 0-5 up, down, left, right,
+button 1, button 2.
 
-- With `SMS_EXTERNAL_PAD`, `i_pad1_n` is the whole `$DC` byte, active low as on the real
-  port: bits 0-3 up, down, left, right; 4-5 buttons 1 and 2; 6-7 pad 2 up and down.
-  `i_pause_n` drives NMI.
-- Otherwise the two board keys are pad 1 up and down.
+| Port | Bits 0-3 | Bits 4-5 | Bits 6-7 |
+| --- | --- | --- | --- |
+| `$DC` | Pad 1 up, down, left, right | Pad 1 buttons 1, 2 | Pad 2 up, down |
+| `$DD` | Pad 2 left, right, buttons 1, 2 | Reset button, unused: read 1 | TH-A, TH-B: read 1 (no light gun) |
 
-Port `$DD` (pad 2) always reads `$FF`.
+`sms` feeds it:
+
+- With `SMS_EXTERNAL_PAD`, from `i_pad1` and `i_pad2`; `i_pause_n` drives NMI (Pause is on
+  the console, not a pad, so it does not pass through `sms_joypad`).
+- Otherwise the two board keys are pad 1 up and down, and pad 2 is idle.
+
+`hvl/sms_joypad_tb.sv` checks every bit of both ports for all 4,096 combinations of the
+twelve switches.
 
 ## 11. Build-Time Options
 
 | Macro | Effect |
 | --- | --- |
 | `SMS_EXTERNAL_ROM` | Cartridge ROM outside the core, through `o_ext_rom_adr` / `i_ext_rom_rdat` |
-| `SMS_EXTERNAL_PAD` | Pad 1 and Pause from `i_pad1_n` and `i_pause_n` |
+| `SMS_EXTERNAL_PAD` | Pads and Pause from `i_pad1`, `i_pad2` and `i_pause_n` |
 | `SMS_FULL_RENDER` | Under `XILINX_ISE`, use the Mode 4 renderer instead of the Basys 2's 1-bit stub |
 
 A board build would normally use all three.
@@ -451,5 +462,5 @@ A board build would normally use all three.
 - **PSG pitch** is 16 times too high (no prescaler).
 - **No cartridge RAM** behind `$FFFC`.
 - **Full I/O port decode**: no port mirrors.
-- **No BIOS, no FM unit (YM2413), no second pad.**
-- **No controller module** (the keys are mapped inline, `FEAT-041`).
+- **No BIOS, no FM unit (YM2413).**
+- **No reset button or light gun**: `$DD` bits 4-7 read 1.

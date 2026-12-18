@@ -16,9 +16,9 @@ its checks.
 | --- | --- |
 | **Maturity** | Simulation Verified; the ZedBoard image (the sign-off board) is written and simulated, not yet built or run |
 | **Works** | Phases P0-P4 pass in simulation: memory and I/O decode, Sega mapper (512 KB), VDP registers, background, sprites, scrolling, line and frame interrupts, PSG |
-| **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, cartridge RAM, pad 2 |
+| **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, cartridge RAM |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Hardware Verified (2026-12-16, `Alex Kidd in Miracle World`) |
-| **Open issues** | `FEAT-041` (controller module) |
+| **Open issues** | None |
 
 ## Quick Start
 
@@ -39,7 +39,7 @@ Unit benches run from this directory with `make verilator_all`.
 | Path | Contents |
 | --- | --- |
 | `hdl/` | RTL (see Modules) |
-| `hvl/` | `sms_cpu_map_tb.sv` (decode) and `sms_fpga_top_tb.sv` (whole top, ROM from `+rom_hex=`, frame capture) |
+| `hvl/` | `sms_cpu_map_tb.sv` (decode), `sms_joypad_tb.sv` (pad ports) and `sms_fpga_top_tb.sv` (whole top, ROM from `+rom_hex=`, frame capture) |
 | `sw/ball_bounce.c` | The test ROM source; build options select each check's case |
 | `sw/sms_tools/sms_rom_to_hex.py` | `.sms` to `$readmemh` hex (64 KB to 512 KB) |
 | `doc/` | Block diagram, hardware description, phases, Sega Mk3 manual text |
@@ -48,7 +48,8 @@ Unit benches run from this directory with `make verilator_all`.
 
 | Module | Role |
 | --- | --- |
-| `sms` | Top level: CPU clock divider, reset, interrupt combine, pad wiring |
+| `sms` | Top level: CPU clock divider, reset, interrupt combine |
+| `sms_joypad` | The two pads packed into ports `$DC` and `$DD` (0 = pressed) |
 | `sms_cpu_map` | Z80 memory and I/O decode, Sega mapper, read mux |
 | `sms_wram` | 8 KB work RAM |
 | `sms_vdp_regs` | VDP ports `$BE`/`$BF`: command protocol, registers, status, frame interrupt |

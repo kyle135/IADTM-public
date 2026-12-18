@@ -143,6 +143,7 @@ verilator_sim_top_rom:
 		$(IADTM_CONSOLE_DIR)/hdl/sms_vram.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_render.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms_psg.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_joypad.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX)
@@ -182,6 +183,7 @@ verilator_sim_top_frames:
 		$(IADTM_CONSOLE_DIR)/hdl/sms_vram.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_render.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms_psg.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_joypad.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv
 	mkdir -p $(FRAME_DIR)
@@ -521,6 +523,7 @@ verilator_sim_top_vcd:
 		$(IADTM_CONSOLE_DIR)/hdl/sms_vram.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_render.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms_psg.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_joypad.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/sms.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX) +vcd +vcdfile=sms_fpga_top_tb.vcd +sim_cycles=1500000

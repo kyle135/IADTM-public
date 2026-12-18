@@ -69,7 +69,7 @@ sudo dd if=build/sd/sms_sd.img of=/dev/sdX bs=1M conv=fsync      # check sdX fir
 | SW0 / SW1 (up = pressed) | Pad 1 button 1 / button 2 |
 | SW7 (up = pressed) | Pause (NMI) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
-| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): B or Y = button 1, A or X = button 2, Start = Pause, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the bottom one is player 2, of whose pad only Up and Down reach the core (port `$DC`; the core has no port `$DD` pad yet) |
+| USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): B or Y = button 1, A or X = button 2, Start = Pause, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the bottom one is player 2 (ports `$DC` and `$DD`, through the core's `sms_joypad`) |
 | SW2-SW4, SW6 | Not used |
 | PmodSD in JA | The game's SD card (above) |
 | BTNC | Reset; the SD card is read again |
