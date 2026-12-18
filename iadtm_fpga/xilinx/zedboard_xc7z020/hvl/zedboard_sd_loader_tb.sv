@@ -8,16 +8,18 @@
 //   +FILES=<list>        a text file of "path address" lines: what must arrive
 //   +EXPECT=loaded|none|wrong|nocard
 //   +sd_v1               a v1 card
+//   +NEXT_BLK=<n>        o_next_blk once loaded (default: the image's length in blocks)
 // Checks: the flags; every byte of every file in the DDR at its address; the bytes
-// written are those the files' blocks hold (padding included) and nothing else; no AXI
-// fault; CS high at the end.
+// written are those the files' blocks hold (padding included) and nothing else (one
+// 128-byte burst for each quarter block before o_next_blk, so nothing after the image, such
+// as a disc, is read in); no AXI fault; CS high at the end.
 //---------------------------------------------------------------------------------------
 module zedboard_sd_loader_tb;
     logic clk = 0, rst_n = 0;
     always #5 clk = !clk;                       // 100 MHz
 
     wire cs, sclk, mosi, miso, we, busy, loaded, none, wrong, err;
-    wire [31:0] wadr, len0;
+    wire [31:0] wadr, len0, next_blk;
     wire [7:0]  wdat;
     wire [2:0]  err_code;
     int  reads, bad_adr;
@@ -26,7 +28,7 @@ module zedboard_sd_loader_tb;
         .i_clk ( clk ), .i_rst_n ( rst_n ), .o_cs ( cs ), .o_sclk ( sclk ), .o_mosi ( mosi ),
         .i_miso ( miso ), .o_we ( we ), .o_wadr ( wadr ), .o_wdat ( wdat ), .o_busy ( busy ),
         .o_loaded ( loaded ), .o_none ( none ), .o_wrong ( wrong ), .o_err ( err ),
-        .o_err_code ( err_code ), .o_len0 ( len0 ));
+        .o_err_code ( err_code ), .o_len0 ( len0 ), .o_next_blk ( next_blk ));
 
     zedboard_sd_card_model card (
         .i_cs ( cs ), .i_sclk ( sclk ), .i_mosi ( mosi ), .o_miso ( miso ),
@@ -73,7 +75,7 @@ module zedboard_sd_loader_tb;
 
     initial begin
         string expect_s, flist, path;
-        int fd, n, fdf, bad;
+        int fd, n, fdf, bad, want_next;
         longint adr;
         logic [7:0] b;
         if (!$value$plusargs("EXPECT=%s", expect_s)) expect_s = "loaded";
@@ -109,6 +111,10 @@ module zedboard_sd_loader_tb;
             end
             $fclose(fdf);
             check("file 0's length", len0 != 0);
+            if (!$value$plusargs("NEXT_BLK=%d", want_next)) want_next = int'(card.img_len / 512);
+            $display("o_next_blk %0d (expected %0d)", next_blk, want_next);
+            check("o_next_blk", next_blk == 32'(want_next));
+            check("only the image's blocks written", bursts == 4 * (want_next - 1));
         end
         $display("%0d blocks read, %0d bursts written; loaded %0b none %0b wrong %0b err %0b code %0d", reads, bursts, loaded, none, wrong, err, err_code);
         if (fails) $fatal(1, "FAIL: %0d checks", fails);

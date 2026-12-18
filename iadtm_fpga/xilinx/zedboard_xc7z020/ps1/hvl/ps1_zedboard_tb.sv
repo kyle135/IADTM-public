@@ -10,7 +10,11 @@
 //      place of the PS7 (an AXI memory with random latency on each of HP0 and HP1; VRAM is
 //      on HP1, FEAT-091) and the behavioural clocks.
 //      The demo's BIOS image (+BIOS_HEX=<file>, one 64-bit word a line) is preloaded at
-//      the BIOS's DDR address (0120_0000h), as ps7_program.tcl does on the board.
+//      the BIOS's DDR address (0120_0000h), as ps7_program.tcl does on the board; or, with
+//      +SD_BIOS (FEAT-084), nothing is preloaded and the SD card holds a PS1 image (the
+//      BIOS, then the disc): zedboard_sd_loader must have loaded it by the time the PS1
+//      leaves reset, the disc must start at its o_next_blk, and +BIOS_CHECK=<file> (the
+//      same format) must then match the DDR word for word.
 //      Then:
 //        * once the display is on and two more frames have passed, one VGA frame's
 //          640 x 480 visible pixels (the 4-bit pins) go to +FRAME=<file> as a PPM;
@@ -25,7 +29,8 @@
 //          The demo must then have read exactly those buttons through the PS1's
 //          controller ports; without them it must have found the ports empty (+NOPADS
 //          leaves this out, for a program that does not read them);
-//        * +SD_IMAGE=<file> is the disc image on the SD card (tg16_sd_card_model);
+//        * +SD_IMAGE=<file> is the SD card's image (tg16_sd_card_model): a disc alone, or
+//          with +SD_BIOS a PS1 image;
 //        * fails on an AXI error or timeout in ps1_ddr or ps1_vram_ddr (LD4), an SPU
 //          frame overrun or a scan-out line that came late (LD5), a VGA
 //          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
@@ -98,17 +103,20 @@ module ps1_zedboard_tb;
     string       bios_hex, frame_path, audio_path;
     int          max_cycles = 8_000_000, want_samples = 6000, n_frames = 1;
     initial begin
-        if (!$value$plusargs("BIOS_HEX=%s", bios_hex)) $fatal(1, "+BIOS_HEX=<file> missing");
+        if (!$value$plusargs("BIOS_HEX=%s", bios_hex) && !$test$plusargs("SD_BIOS"))
+            $fatal(1, "+BIOS_HEX=<file> missing (or +SD_BIOS)");
         if (!$value$plusargs("FRAME=%s", frame_path)) frame_path = "frame.ppm";
         if (!$value$plusargs("AUDIO=%s", audio_path)) audio_path = "audio.txt";
         void'($value$plusargs("MAX_CYCLES=%d", max_cycles));
         void'($value$plusargs("SAMPLES=%d", want_samples));
         void'($value$plusargs("FRAMES=%d", n_frames));
         fd_audio = $fopen(audio_path, "w");
-        for (int i = 0; i < 65536; i++) bios[i] = 64'd0;
-        $readmemh(bios_hex, bios);
-        #1;
-        for (int i = 0; i < 65536; i++) u_top.u_ps7.u_mem.mem[BIOS_WORD + i] = bios[i];
+        if (bios_hex != "") begin
+            for (int i = 0; i < 65536; i++) bios[i] = 64'd0;
+            $readmemh(bios_hex, bios);
+            #1;
+            for (int i = 0; i < 65536; i++) u_top.u_ps7.u_mem.mem[BIOS_WORD + i] = bios[i];
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -245,6 +253,42 @@ module ps1_zedboard_tb;
                 errors++; $display("ERROR: counters: class %0d, %0d accesses in %0d clocks", k, pf[k], pf[k + 1]);
             end
         pf_done = 1'b1;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // The BIOS from the SD card (+SD_BIOS, FEAT-084): checked as the PS1 leaves reset
+    //-----------------------------------------------------------------------------------
+    logic [63:0] bios_want [0:65535];
+    initial begin
+        string check_hex, line;
+        int    n_want, bad, fd;
+        n_want = 0; bad = 0;
+        if ($test$plusargs("SD_BIOS")) begin
+            if ($value$plusargs("BIOS_CHECK=%s", check_hex)) begin
+                $readmemh(check_hex, bios_want);
+                fd = $fopen(check_hex, "r");                // its words: one a line
+                while ($fgets(line, fd) > 0) if (line.len() > 1) n_want++;
+                $fclose(fd);
+            end
+            wait (u_top.w_ps1_rst_n === 1'b1);
+            for (int i = 0; i < n_want; i++)
+                if (u_top.u_ps7.u_mem.mem[BIOS_WORD + i] !== bios_want[i]) begin
+                    if (bad < 3) $display("ERROR: BIOS word %0d is %h, the card's %h", i,
+                                          u_top.u_ps7.u_mem.mem[BIOS_WORD + i], bios_want[i]);
+                    bad++;
+                end
+            $display("ps1_zedboard_tb: the PS1 leaves reset at cycle %0d; the card: loaded %b, none %b, error %b (code %0d), DDR write error %b; disc from block %0d; BIOS %0d of %0d words as the card's",
+                     cycles, u_top.w_ld_loaded, u_top.w_ld_none, u_top.w_ld_err, u_top.w_ld_code,
+                     u_top.w_wr_err, u_top.r_disc_base, n_want - bad, n_want);
+            if (!u_top.w_ld_loaded || u_top.w_ld_err || u_top.w_wr_err) begin
+                errors++; $display("ERROR: the SD card's PS1 image was not loaded");
+            end
+            if (u_top.r_disc_base != u_top.w_ld_next || u_top.r_disc_base == 0) begin
+                errors++; $display("ERROR: the disc starts at block %0d, the loader's next is %0d",
+                                   u_top.r_disc_base, u_top.w_ld_next);
+            end
+            if (bad != 0 || n_want == 0) errors++;
+        end
     end
 
     // Errors the LEDs show, and the cycle limit (PS1 clocks)

@@ -5,11 +5,13 @@
 // An SD card in SPI mode, for the TG16 ZedBoard benches. Answers CMD0, CMD8 (an illegal
 // command with V1), CMD55 + ACMD41 (idle for ACMD41_BUSY tries), CMD58 (CCS set unless
 // V1: SDHC block addresses, else byte addresses, which must be multiples of 512), CMD16
-// and CMD17 (1 to ACCESS_MAX 0xFF bytes, at random, then 0xFE, 512 bytes, 2 CRC bytes).
+// and CMD17 (1 to ACCESS_MAX 0xFF bytes, at random, then 0xFE, 512 bytes, 2 CRC bytes);
+// CMD18 sends such blocks one after another until CMD12 (a stuff byte, R1, busy bytes), as
+// zedboard_sd_loader reads (the PS1 bench, FEAT-084).
 // Block b's bytes: from the file +SD_IMAGE=<file> (IMAGE parameter) at 512 b (zeros past
 // its end), else pattern(b, i). FAIL_BLOCK >= 0: CMD17 of that block answers R1 0x04
 // (an error); ABSENT: MISO stays high (no card). MOSI is sampled as SCLK rises; MISO
-// changes MISO_DLY ns after it falls. o_reads counts CMD17s, o_bad_adr misaligned byte
+// changes MISO_DLY ns after it falls. o_reads counts blocks sent, o_bad_adr misaligned byte
 // addresses, o_setups CMD0s, o_cuts the times CS rose inside a data block.
 // Before its first CMD0 the card answers nothing; i_replug (a pulse) takes it back there, as
 // a card swapped. KEEP_CUT: a block cut off by CS is not dropped, its rest is the answer to
@@ -63,8 +65,26 @@ module tg16_sd_card_model #(
     int         nbits = 0;
     logic [7:0] cmd [0:5];
     int         ncmd = 0;
-    bit         idle = 1, app = 0, spi = 0, block = 0;
+    bit         idle = 1, app = 0, spi = 0, block = 0, streaming = 0;
+    int         next_blk;
     int         acmd41_left = ACMD41_BUSY;
+
+    // One data block: the access time, the token, 512 bytes, the CRC
+    task automatic push_block(input int blk);
+        repeat ($urandom_range(ACCESS_MAX, 1)) q.push_back(8'hFF);   // Access time
+        q.push_back(8'hFE);
+        if (fd != 0) begin
+            void'($fseek(fd, blk * 512, 0));
+            for (int i = 0; i < 512; i++) begin
+                int ch = $fgetc(fd);
+                q.push_back(ch < 0 ? 8'h00 : 8'(ch));
+            end
+        end else
+            for (int i = 0; i < 512; i++) q.push_back(pattern(blk, i));
+        q.push_back(8'h12); q.push_back(8'h34);             // CRC, not checked
+        block = 1;
+        o_reads++;
+    endtask
 
     task automatic respond(input logic [7:0] c [0:5]);
         logic [5:0]  idx = c[0][5:0];
@@ -73,8 +93,15 @@ module tg16_sd_card_model #(
         app = 0;
         if (idx == 0) begin spi = 1; o_setups++; end
         if (!spi) return;
+        if (idx == 12) begin                        // Stop a CMD18 stream
+            streaming = 0; q.delete(); block = 0;
+            q.push_back(8'hFF);                     // Stuff byte
+            q.push_back(8'h00);                     // R1
+            repeat (4) q.push_back(8'h00);          // Busy
+            return;
+        end
         q.push_back(8'hFF);                         // Ncr: one byte before R1
-        if (idx == 0) begin idle = 1; q.push_back(8'h01); end
+        if (idx == 0) begin idle = 1; streaming = 0; q.push_back(8'h01); end
         else if (idx == 8) begin
             if (V1) q.push_back(8'h05);             // Illegal command, idle
             else begin q.push_back(8'h01); q.push_back(8'h00); q.push_back(8'h00);
@@ -90,26 +117,15 @@ module tg16_sd_card_model #(
             q.push_back(8'h80); q.push_back(8'h00);
         end
         else if (idx == 16) q.push_back(arg == 512 ? 8'h00 : 8'h40);
-        else if (idx == 17) begin
+        else if (idx == 17 || idx == 18) begin
             int blk;
             if (V1 && arg[8:0] != 0) o_bad_adr++;
             blk = V1 ? int'(arg >> 9) : int'(arg);
-            o_reads++;
-            if (blk == FAIL_BLOCK) q.push_back(8'h04);
+            if (blk == FAIL_BLOCK) begin o_reads++; q.push_back(8'h04); end
             else begin
                 q.push_back(8'h00);
-                repeat ($urandom_range(ACCESS_MAX, 1)) q.push_back(8'hFF);   // Access time
-                q.push_back(8'hFE);
-                if (fd != 0) begin
-                    void'($fseek(fd, blk * 512, 0));
-                    for (int i = 0; i < 512; i++) begin
-                        int ch = $fgetc(fd);
-                        q.push_back(ch < 0 ? 8'h00 : 8'(ch));
-                    end
-                end else
-                    for (int i = 0; i < 512; i++) q.push_back(pattern(blk, i));
-                q.push_back(8'h12); q.push_back(8'h34);             // CRC, not checked
-                block = 1;
+                push_block(blk);
+                if (idx == 18) begin streaming = 1; next_blk = blk + 1; end
             end
         end
         else q.push_back(8'h04);                    // Illegal command
@@ -129,6 +145,7 @@ module tg16_sd_card_model #(
     end
     always @(negedge sclk) if (!cs && !ABSENT) begin
         if (nbits == 0) begin
+            if (streaming && q.size() < 4) begin push_block(next_blk); next_blk++; end
             tx_sh = (q.size() > 0) ? q.pop_front() : 8'hFF;
             if (q.size() == 0) block = 0;
         end
@@ -138,11 +155,11 @@ module tg16_sd_card_model #(
     always @(posedge cs) begin
         nbits = 0; ncmd = 0;
         if (block) o_cuts++;
-        if (!(block && KEEP_CUT)) begin q.delete(); block = 0; end
+        if (!(block && KEEP_CUT)) begin q.delete(); block = 0; streaming = 0; end
         miso <= #(MISO_DLY) 1'b1;
     end
     always @(posedge i_replug) begin
-        spi = 0; idle = 1; app = 0; block = 0; q.delete(); ncmd = 0; nbits = 0;
+        spi = 0; idle = 1; app = 0; block = 0; streaming = 0; q.delete(); ncmd = 0; nbits = 0;
         acmd41_left = ACMD41_BUSY;
     end
     always @(negedge cs) begin tx_sh = 8'hFF; end

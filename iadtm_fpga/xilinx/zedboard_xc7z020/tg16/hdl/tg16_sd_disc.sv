@@ -34,6 +34,14 @@
 //
 //      o_err_code: 1 CMD0, 2 CMD8, 3 ACMD41, 4 CMD58/CMD16, 5 CMD17, 6 data token.
 //
+//      Sharing the card (FEAT-084, the PS1 on the ZedBoard): i_base is added to every block
+//      number, so the disc can start after another image on the same card. While i_hold is
+//      high the sequencer stops at the next place where it is between commands with CS high
+//      (before its setup, or idle with no request: never inside a block) and o_parked rises;
+//      the pins are then free for another reader. A console reset during the hold makes it
+//      ask the card again (CMD58) when the hold falls. Tie i_base and i_hold to 0 to use the
+//      card alone.
+//
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -55,6 +63,9 @@ module tg16_sd_disc
     output logic             o_mosi = 1'b1,            // SD CMD
     input  wire              i_miso,            // SD DAT0 (pull-up on the pin)
     input  wire              i_slow,            // After setup, HALF_ALT instead of HALF_FAST
+    input  wire  [31:0]      i_base,            // The disc's first card block (the header's)
+    input  wire              i_hold,            // Stop between commands and leave the card
+    output wire              o_parked,          // Stopped by i_hold: the pins may be shared
     //------------------------------------------//---------------------------------------
     // tg16_cd_drive image port                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -141,6 +152,10 @@ module tg16_sd_disc
     wire  [31:0] w_arg = r_hc ? r_blk : (r_blk << 9);
     assign o_present = r_ready && !r_recheck;
 
+    // The places i_hold stops at: CS high, no byte moving, no block open
+    wire         w_park_pt = (r_st == S_PWR && r_cnt == 4'd0) || r_st == S_IDLE || r_st == S_DEAD;
+    assign o_parked  = i_hold && w_park_pt && !r_active && !r_start;
+
     // Configuration values: i_rst_n, the console's reset, does not reset the sequencer
 
     task automatic fail(input logic [2:0] code);
@@ -176,7 +191,8 @@ module tg16_sd_disc
             // Setup
             //-------------------------------------------------------------------
             S_PWR:                                              // >= 74 clocks, CS high
-                if (r_cnt == 4'd10) begin
+                if (i_hold && r_cnt == 4'd0) ;                  // Held before it starts
+                else if (r_cnt == 4'd10) begin
                     r_cnt <= '0; r_wcnt <= '0; r_first <= 1'b0;
                     r_st <= r_first ? S_FLUSH : S_CMD0;
                 end
@@ -271,13 +287,14 @@ module tg16_sd_disc
             //-------------------------------------------------------------------
             S_IDLE: begin
                 o_busy <= 1'b0;
-                if (r_recheck) begin
+                if (i_hold) ;                                   // Held: the card is shared
+                else if (r_recheck) begin
                     o_err <= 1'b0; o_err_code <= '0; r_st <= S_CHECK;
                 end
                 else if (r_pend && !i_req) begin             // (a request this clock: next)
                     o_busy <= 1'b1;
                     r_pend <= 1'b0;
-                    r_blk  <= r_phdr ? 32'd0 : 32'd1 + 32'd5 * 32'(r_plba);
+                    r_blk  <= i_base + (r_phdr ? 32'd0 : 32'd1 + 32'd5 * 32'(r_plba));
                     r_nblk <= r_phdr ? 3'd1 : 3'd5;
                     r_left <= r_phdr ? 12'd512 : 12'd2352;
                     r_st   <= S_READ;
@@ -315,7 +332,7 @@ module tg16_sd_disc
             // Setup failed: no disc (o_present stays low); deselect and stay until a reset
             S_DEAD: begin
                 o_cs <= 1'b1; o_busy <= 1'b0;
-                if (r_recheck) begin o_err <= 1'b0; o_err_code <= '0; r_st <= S_CHECK; end
+                if (r_recheck && !i_hold) begin o_err <= 1'b0; o_err_code <= '0; r_st <= S_CHECK; end
             end
             default: r_st <= S_DEAD;
         endcase

@@ -192,6 +192,7 @@ module tg16_duo_board
         .i_clk      ( i_clk         ), .i_rst_n    ( i_rst_n       ),
         .o_cs       ( o_sd_cs       ), .o_sclk     ( o_sd_sclk     ),
         .o_mosi     ( o_sd_mosi     ), .i_miso     ( i_sd_miso     ), .i_slow ( i_sd_slow ),
+        .i_base     ( 32'd0         ), .i_hold     ( 1'b0          ), .o_parked   (               ),
         .o_present  ( o_disc        ),
         .i_req      ( w_img_req     ), .i_hdr      ( w_img_hdr     ), .i_lba ( w_img_lba ),
         .o_valid    ( w_img_valid   ), .o_data     ( w_img_data    ),

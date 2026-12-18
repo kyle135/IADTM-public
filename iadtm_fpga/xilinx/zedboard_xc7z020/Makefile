@@ -113,6 +113,11 @@ sd_check:
 	head -c 4096 /dev/zero > $(SD_SIM)/blank.img
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +sd_v1
+	head -c 300000 /dev/urandom > $(SD_SIM)/d.bin
+	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SD_SIM)/after.img TESTTAG \
+		$(SD_SIM)/a.bin@0x10000000 $(SD_SIM)/b.bin@0x10400000 $(SD_SIM)/c.bin@0x1600A000 \
+		--after $(SD_SIM)/d.bin
+	cd $(SD_SIM) && ./obj_dir/sim +SD=after.img +FILES=files.txt +EXPECT=loaded +NEXT_BLK=145
 	cd $(SD_SIM) && ./obj_dir/sim +SD=wrong.img +EXPECT=wrong
 	cd $(SD_SIM) && ./obj_dir/sim +SD=blank.img +EXPECT=none
 	cd $(SD_SIM) && ./obj_dir/sim +EXPECT=nocard

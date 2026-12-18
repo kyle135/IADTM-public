@@ -180,7 +180,7 @@ module ng_zed_core
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
         .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
         .o_loaded ( o_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
-        .o_err_code ( w_sd_code ), .o_len0 ( ));
+        .o_err_code ( w_sd_code ), .o_len0 ( ), .o_next_blk ( ));
 
     zedboard_ddr_writer u_ddr_wr (
         .i_clk ( i_fclk ), .i_rst_n ( r_mrst_n ),

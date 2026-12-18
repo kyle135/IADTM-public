@@ -10,9 +10,10 @@
 //      with its main RAM, BIOS and sound RAM in the Zynq PS's DDR:
 //        * ps1 #(EXT_MEM = 1) hands those memories to ps1_ddr, an AXI3 master on the
 //          PS's S_AXI_HP0 port (zedboard_ps7_hp0). DDR map: main RAM 0100_0000h, BIOS
-//          0120_0000h, sound RAM 0140_0000h. The BIOS image (the demo program,
-//          sw/ps1_zed_demo.S) is written there by tcl/ps7_program.tcl before the
-//          bitstream is loaded. The PS1 leaves reset once ps1_ddr has cleared its cache.
+//          0120_0000h, sound RAM 0140_0000h. The BIOS comes from the SD card when it
+//          holds a PS1 image (below), else it is what tcl/ps7_program.tcl wrote there
+//          before the bitstream was loaded (make program: the demo, sw/ps1_zed_demo.S).
+//          The PS1 leaves reset once ps1_ddr has cleared its cache and the card is read.
 //        * VRAM (FEAT-091): with EXT_VRAM = 1 (the default) all 512 rows of it are in the
 //          PS DDR at 0180_0000h, through ps1_vram_ddr (a 512 KB cache in block RAM, a
 //          write buffer, the scan-out's line buffer read ahead) on S_AXI_HP1
@@ -32,9 +33,9 @@
 //      BTNC resets the PS1 and the codec (the DDR keeps its contents, so the demo starts
 //      again). LEDs: LD0 blinks about once a second (vsync count), LD1 the PS1 is out of
 //      reset, LD2 the codec is set up, LD3 the codec never answered, LD4 an AXI error or
-//      timeout in ps1_ddr, LD5 an SPU frame overran, LD6 the audio is not silent,
+//      timeout in ps1_ddr (or in writing the SD card's files), LD5 an SPU frame overran, LD6 the audio is not silent,
 //      LD7 MMCM locked; with EXT_VRAM, LD4 is also an AXI error or timeout in
-//      ps1_vram_ddr and LD5 also a scan-out line that came late. With SW0 up the LEDs show ps1_ddr's debug byte instead: LD7-LD6
+//      ps1_vram_ddr and LD5 also a scan-out line that came late. With SW0 up (SW1 down) the LEDs show ps1_ddr's debug byte instead: LD7-LD6
 //      the first DDR error's cause (1 timeout, 2 read response, 3 write response),
 //      LD5-LD3 ps1_ddr's state then (2 address read, 3 read data, 4 write, 5 write
 //      response), LD2-LD1 the access (0 CPU, 1 SPU cache fill, 2 SPU write), LD0 a DDR
@@ -47,12 +48,24 @@
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC) are digital pads in the
 //      PS1's controller ports (ps1_digital_pad): one is player 1, a second one player 2.
 //      B is Cross, A Circle, Y Square, X Triangle (the same places), L and R are L1 and R1.
-//      The CD-ROM drive's disc is an SD card in a Digilent PmodSD in JA, written with the
-//      image sw/tools/ps1_cd_image.py makes; tg16_sd_disc (the TurboDuo's reader, its
-//      sector layout is the same) serves it. SPI at 5.64 MHz: a sector takes about 4 ms,
-//      within the 6.67 ms of double speed. With SW1 up the LEDs show the card: LD7 set up,
-//      LD6 reading, LD5 an error, LD4-LD2 its code (1 CMD0, 2 CMD8, 3 ACMD41, 4 CMD58 or
-//      CMD16, 5 CMD17, 6 data token), LD1 version 2, LD0 high capacity.
+//      The SD card, a Digilent PmodSD in JA (FEAT-084), holds either a disc alone (the
+//      image sw/tools/ps1_cd_image.py makes, raw from block 0) or a PS1 image (make
+//      sd_card: block 0 the shared table tagged "PS1", the BIOS for 0120_0000h, the disc
+//      after it, sw/zedboard_sd_image.py --after). After each reset, once the PS has
+//      released the PL, zedboard_sd_loader reads the card and zedboard_ddr_writer writes
+//      its files into the DDR over HP0's write channels, with the PS1 in reset; ps1_ddr
+//      has HP0 back when that is over. Meanwhile tg16_sd_disc is held where it is between
+//      commands (never inside a block) and the pins are the loader's. With a PS1 image the
+//      disc starts at the loader's o_next_blk; without one (a disc alone, another console's
+//      card, no card) nothing is written, the BIOS is xsdb's and the disc starts at block 0.
+//      tg16_sd_disc (the TurboDuo's reader, its sector layout is the same) serves the
+//      disc. SPI at 5.64 MHz: a sector takes about 4 ms, within the 6.67 ms of double
+//      speed, and a 512 KB BIOS about 0.8 s. With SW1 up the LEDs show the disc reader:
+//      LD7 set up, LD6 reading, LD5 an error, LD4-LD2 its code (1 CMD0, 2 CMD8, 3 ACMD41,
+//      4 CMD58 or CMD16, 5 CMD17, 6 data token), LD1 version 2, LD0 high capacity. With SW0
+//      and SW1 up, the loader: LD7 a PS1 image was loaded, LD6 no PS1 image, LD5 another
+//      console's image, LD4 the card failed, LD3-LD1 its code (1 CMD0 (no card), 2 CMD8,
+//      3 ACMD41, 4 CMD58/CMD16, 5 CMD17/CMD18, 6 data token), LD0 a DDR write error.
 //  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -69,7 +82,7 @@ module ps1_zedboard_top
     input  wire           i_clk_100,            // 100 MHz GCLK (Y9)
     input  wire           i_btn_c,              // BTNC: reset
     input  wire           i_sw0,                // SW0 up: the LEDs show ps1_ddr's debug byte
-    input  wire           i_sw1,                // SW1 up: the LEDs show the SD card's state
+    input  wire           i_sw1,                // SW1 up: the disc reader's state (with SW0: the loader's)
     input  wire           i_sw5,                // SW5 up: BTNU / BTND are the volume
     input  wire           i_btn_u,              // BTNU: louder (with SW5)
     input  wire           i_btn_d,              // BTND: quieter (with SW5)
@@ -134,7 +147,8 @@ module ps1_zedboard_top
     logic                 r_ddr_ready;
     wire                  w_vram_busy, w_vram_err;
     always_ff @(posedge w_clk) r_ddr_ready <= w_sys_rst_n && (r_ddr_ready || !(w_ddr_busy || w_vram_busy));
-    wire                  w_ps1_rst_n = w_sys_rst_n && r_ddr_ready;
+    logic                 r_boot = 1'b0;        // The SD card has been read (FEAT-084)
+    wire                  w_ps1_rst_n = w_sys_rst_n && r_ddr_ready && r_boot;
 
     //-----------------------------------------------------------------------------------
     // USB controllers as digital pads in the controller ports
@@ -248,15 +262,20 @@ module ps1_zedboard_top
     //-----------------------------------------------------------------------------------
     // The disc: an SD card (tg16_sd_disc serves the drive's image port)
     //-----------------------------------------------------------------------------------
+    wire                  w_disc_cs, w_disc_sclk, w_disc_mosi, w_disc_parked;
+    logic [31:0]          r_disc_base = '0;     // The disc's first block on the card
+
     tg16_sd_disc #(
         .HALF_SLOW      ( SD_HALF_SLOW      ),
         .HALF_FAST      ( SD_HALF_FAST      ),
         .HALF_ALT       ( 2 * SD_HALF_FAST  )
     ) u_sd (
         .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
-        .o_cs           ( o_sd_cs           ), .o_sclk         ( o_sd_sclk         ),
-        .o_mosi         ( o_sd_mosi         ), .i_miso         ( i_sd_miso         ),
+        .o_cs           ( w_disc_cs         ), .o_sclk         ( w_disc_sclk       ),
+        .o_mosi         ( w_disc_mosi       ), .i_miso         ( i_sd_miso         ),
         .i_slow         ( 1'b0              ),
+        .i_base         ( r_disc_base       ), .i_hold         ( !r_boot           ),
+        .o_parked       ( w_disc_parked     ),
         .o_present      ( w_img_present     ),
         .i_req          ( w_img_req         ), .i_hdr          ( w_img_hdr         ),
         .i_lba          ( w_img_lba         ),
@@ -283,6 +302,15 @@ module ps1_zedboard_top
     wire                  w_spu_axi;            // ps1_ddr is moving sound RAM
     wire                  w_mc_hit, w_mc_fill;  // its read cache: a hit, a line fill
     wire  [63:0]          w_gpio_ps, w_gpio_pl; // EMIO GPIO: the PS's outputs, the counters'
+    // ps1_ddr's write channels, before HP0's are shared with the SD card's files (FEAT-084)
+    wire  [31:0]          d_awaddr;
+    wire  [5:0]           d_awid, d_wid;
+    wire  [3:0]           d_awlen;
+    wire  [1:0]           d_awsize, d_awburst;
+    wire                  d_awvalid, d_awready, d_wlast, d_wvalid, d_wready, d_bvalid, d_bready;
+    wire  [63:0]          d_wdata;
+    wire  [7:0]           d_wstrb;
+    wire                  l_awready, l_wready, l_bvalid;
 
     ps1_ddr u_ddr (
         .i_clk         ( w_clk         ), .i_rst_n       ( w_sys_rst_n   ),
@@ -301,11 +329,83 @@ module ps1_zedboard_top
         .o_arburst ( w_arburst ), .o_arvalid ( w_arvalid ), .i_arready ( w_arready ),
         .i_rdata ( w_rdata ), .i_rid ( w_rid ), .i_rresp ( w_rresp ), .i_rlast ( w_rlast ),
         .i_rvalid ( w_rvalid ), .o_rready ( w_rready ),
-        .o_awaddr ( w_awaddr ), .o_awid ( w_awid ), .o_awlen ( w_awlen ), .o_awsize ( w_awsize ),
-        .o_awburst ( w_awburst ), .o_awvalid ( w_awvalid ), .i_awready ( w_awready ),
-        .o_wdata ( w_wdata ), .o_wid ( w_wid ), .o_wstrb ( w_wstrb ), .o_wlast ( w_wlast ),
-        .o_wvalid ( w_wvalid ), .i_wready ( w_wready ),
-        .i_bid ( w_bid ), .i_bresp ( w_bresp ), .i_bvalid ( w_bvalid ), .o_bready ( w_bready ));
+        .o_awaddr ( d_awaddr ), .o_awid ( d_awid ), .o_awlen ( d_awlen ), .o_awsize ( d_awsize ),
+        .o_awburst ( d_awburst ), .o_awvalid ( d_awvalid ), .i_awready ( d_awready ),
+        .o_wdata ( d_wdata ), .o_wid ( d_wid ), .o_wstrb ( d_wstrb ), .o_wlast ( d_wlast ),
+        .o_wvalid ( d_wvalid ), .i_wready ( d_wready ),
+        .i_bid ( w_bid ), .i_bresp ( w_bresp ), .i_bvalid ( d_bvalid ), .o_bready ( d_bready ));
+
+    //-----------------------------------------------------------------------------------
+    // The SD card's files into the DDR (FEAT-084): zedboard_sd_loader, then
+    // zedboard_ddr_writer on HP0's write channels while the PS1 is in reset
+    //-----------------------------------------------------------------------------------
+    // The loader starts once the disc reader has parked (no block of its open), so the
+    // pins and the card are the loader's until it has finished; then the PS1 may start,
+    // with the disc after the loaded image or, with no PS1 image, from block 0.
+    logic                 r_ld_rst_n = 1'b0;
+    wire                  w_ld_cs, w_ld_sclk, w_ld_mosi, w_ld_we, w_ld_busy;
+    wire                  w_ld_loaded, w_ld_none, w_ld_wrong, w_ld_err;
+    wire  [2:0]           w_ld_code;
+    wire  [31:0]          w_ld_wadr, w_ld_next;
+    wire  [7:0]           w_ld_wdat;
+    wire                  w_wr_busy, w_wr_err;
+    wire  [31:0]          l_awaddr;
+    wire  [3:0]           l_awlen;
+    wire  [63:0]          l_wdata;
+    wire                  l_awvalid, l_wlast, l_wvalid, l_bready;
+
+    always_ff @(posedge w_clk) begin
+        r_ld_rst_n <= w_sys_rst_n && (r_ld_rst_n || w_disc_parked);
+        r_boot     <= w_sys_rst_n && (r_boot || (r_ld_rst_n && !w_ld_busy && !w_wr_busy));
+        if (r_ld_rst_n && !w_ld_busy && !r_boot)
+            r_disc_base <= w_ld_loaded ? w_ld_next : 32'd0;
+    end
+
+    wire                  w_ld_own = r_ld_rst_n && w_ld_busy;   // the loader has the pins
+    assign o_sd_cs   = w_ld_own ? w_ld_cs   : w_disc_cs;
+    assign o_sd_sclk = w_ld_own ? w_ld_sclk : w_disc_sclk;
+    assign o_sd_mosi = w_ld_own ? w_ld_mosi : w_disc_mosi;
+
+    zedboard_sd_loader #(
+        .TAG            ( "PS1     "        ),
+        .HALF_SLOW      ( SD_HALF_SLOW      ),
+        .HALF_FAST      ( SD_HALF_FAST      )
+    ) u_sd_ld (
+        .i_clk ( w_clk ), .i_rst_n ( r_ld_rst_n ),
+        .o_cs ( w_ld_cs ), .o_sclk ( w_ld_sclk ), .o_mosi ( w_ld_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_ld_we ), .o_wadr ( w_ld_wadr ), .o_wdat ( w_ld_wdat ), .o_busy ( w_ld_busy ),
+        .o_loaded ( w_ld_loaded ), .o_none ( w_ld_none ), .o_wrong ( w_ld_wrong ),
+        .o_err ( w_ld_err ), .o_err_code ( w_ld_code ), .o_len0 ( ), .o_next_blk ( w_ld_next ));
+
+    zedboard_ddr_writer u_sd_wr (
+        .i_clk ( w_clk ), .i_rst_n ( r_ld_rst_n ),
+        .i_we ( w_ld_we ), .i_wadr ( w_ld_wadr ), .i_wdat ( w_ld_wdat ),
+        .o_busy ( w_wr_busy ), .o_err ( w_wr_err ),
+        .o_awaddr ( l_awaddr ), .o_awlen ( l_awlen ), .o_awvalid ( l_awvalid ), .i_awready ( l_awready ),
+        .o_wdata ( l_wdata ), .o_wlast ( l_wlast ), .o_wvalid ( l_wvalid ), .i_wready ( l_wready ),
+        .i_bresp ( w_bresp ), .i_bvalid ( l_bvalid ), .o_bready ( l_bready ));
+
+    // HP0's write channels: the writer's until the PS1 may start, then ps1_ddr's (its
+    // read channels are always its own)
+    wire                  w_wr_sel = !r_boot;
+    assign w_awaddr  = w_wr_sel ? l_awaddr  : d_awaddr;
+    assign w_awid    = w_wr_sel ? 6'd0      : d_awid;
+    assign w_awlen   = w_wr_sel ? l_awlen   : d_awlen;
+    assign w_awsize  = w_wr_sel ? 2'b11     : d_awsize;
+    assign w_awburst = w_wr_sel ? 2'b01     : d_awburst;
+    assign w_awvalid = w_wr_sel ? l_awvalid : d_awvalid;
+    assign w_wdata   = w_wr_sel ? l_wdata   : d_wdata;
+    assign w_wid     = w_wr_sel ? 6'd0      : d_wid;
+    assign w_wstrb   = w_wr_sel ? 8'hFF     : d_wstrb;
+    assign w_wlast   = w_wr_sel ? l_wlast   : d_wlast;
+    assign w_wvalid  = w_wr_sel ? l_wvalid  : d_wvalid;
+    assign w_bready  = w_wr_sel ? l_bready  : d_bready;
+    assign l_awready = w_wr_sel && w_awready;
+    assign l_wready  = w_wr_sel && w_wready;
+    assign l_bvalid  = w_wr_sel && w_bvalid;
+    assign d_awready = !w_wr_sel && w_awready;
+    assign d_wready  = !w_wr_sel && w_wready;
+    assign d_bvalid  = !w_wr_sel && w_bvalid;
 
     //-----------------------------------------------------------------------------------
     // VRAM in the PS DDR (FEAT-091): ps1_vram_ddr on HP1
@@ -403,7 +503,7 @@ module ps1_zedboard_top
         .i_cpu_fetch  ( w_perf[0]                       ), .i_cpu_access ( w_perf[5]   ),
         .i_mdec_busy  ( w_perf[6]                       ), .i_spu_axi    ( w_spu_axi   ),
         .i_axi_ar     ( w_arvalid && w_arready          ),
-        .i_axi_aw     ( w_awvalid && w_awready          ),
+        .i_axi_aw     ( d_awvalid && d_awready          ),
         .i_mc_hit     ( w_mc_hit                        ), .i_mc_fill    ( w_mc_fill   ),
         .i_vram_hit   ( w_vram_hit                      ), .i_vram_fill  ( w_vram_fill ),
         .i_vram_wait  ( (w_vram_we || w_vram_re) && w_vram_wait ),
@@ -535,9 +635,11 @@ module ps1_zedboard_top
         r_sw1 <= {r_sw1[0], i_sw1};
         r_sw5 <= {r_sw5[0], i_sw5};
         r_vol_bar <= w_vol_bar;
-        o_led <= r_sw5[1] ? r_vol_bar : r_sw0[1] ? w_ddr_dbg
+        o_led <= r_sw5[1] ? r_vol_bar
+                          : (r_sw0[1] && r_sw1[1]) ? {w_ld_loaded, w_ld_none, w_ld_wrong, w_ld_err, w_ld_code, w_wr_err}
+                          : r_sw0[1] ? w_ddr_dbg
                           : r_sw1[1] ? {w_img_present, w_sd_busy, w_sd_err, w_sd_err_code, w_sd_v2, w_sd_hc}
-                          : {w_locked, r_loud, w_spu_late || r_late_sync[1], w_ddr_err || w_vram_err,
+                          : {w_locked, r_loud, w_spu_late || r_late_sync[1], w_ddr_err || w_vram_err || w_wr_err,
                              w_ac_error, w_ac_ready,
                              w_ps1_rst_n, r_blink};
     end

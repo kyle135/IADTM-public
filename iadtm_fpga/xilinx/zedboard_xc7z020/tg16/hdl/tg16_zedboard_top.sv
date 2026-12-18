@@ -133,7 +133,7 @@ module tg16_zedboard_top
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
         .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
         .o_loaded ( w_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
-        .o_err_code ( w_sd_code ), .o_len0 ( ));
+        .o_err_code ( w_sd_code ), .o_len0 ( ), .o_next_blk ( ));
 
     wire                  w_tg16_rst_n = w_rst_n && !w_sd_busy;
 

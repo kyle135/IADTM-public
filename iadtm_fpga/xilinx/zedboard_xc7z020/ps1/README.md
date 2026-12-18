@@ -9,11 +9,16 @@ programmable logic. Main RAM, BIOS and sound RAM are in the Zynq PS's DDR, reach
 since rev 1.17 all 512 rows of VRAM are there too, over `S_AXI_HP1`, behind an on-chip cache. A
 small demo program runs as the BIOS. It spins a textured, lit cube (the GTE, DMA and the GPU) and plays a four-chord
 arpeggio with reverb on two SPU voices through the ADAU1761 codec. A second demo reads its picture and music from a
-disc image on an SD card, through the PS1's CD-ROM drive.
+disc image on an SD card, through the PS1's CD-ROM drive. Since rev 1.18 the same SD card can also hold the BIOS, which is
+loaded into the DDR at each reset, so no JTAG load is needed for it.
 
 | Field | Value |
 | --- | --- |
-| Status | **Rev 1.17 (2026-12-18): VRAM in the PS DDR on HP1, all 512 rows (`FEAT-091` step 4,
+| Status | **Rev 1.18 (2026-12-18): the BIOS from the SD card (`FEAT-084`). A card made by `make sd_card` holds the
+shared loader's table (tag `PS1`), the BIOS and the disc after it; `zedboard_sd_loader` copies the BIOS into the DDR at
+each reset and the disc reader starts after it. `make cd_sd_sim` passes (the CD demo as the BIOS from the card, the
+disc's picture and tune exact). Not yet built (Vivado) or run on the board: see "The BIOS from the SD card: the board
+test" below.** Rev 1.17 (2026-12-18): VRAM in the PS DDR on HP1, all 512 rows (`FEAT-091` step 4,
 [plan](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_VRAM_512_PLAN.md)); `make sim` and `make cd_sim` pass, the cube
 demo's frame equal to rev 1.16's pixel for pixel. Not yet built (Vivado) or run on the board: see "512 VRAM rows: the
 board test" below.** Rev 1.16 (2026-12-17): `Silent Hill`'s opening film plays at its full 15 frames a second, by the counters and a 30 frames-a-second webcam (`FEAT-087` closed).** Rev 1.15: the DMA moves a word in 3 cycles instead of about 6 (`FEAT-087` step 4). Rev 1.14 (2026-12-17): an 8 KB read cache for main RAM and the BIOS in `ps1_ddr` (`FEAT-087` step 3): a hit takes 2 clocks instead of 16-17. On the board 84.5% of the film's reads hit, main RAM takes 37% of the clocks (was 67.5%), and the film decodes about 14 frames a second (was 7.5; a PS1 does 15).** Rev 1.13 (2026-12-16): posted, combined main RAM writes (`FEAT-087` step 2): a write takes 2 clocks instead of 13, and the film does about 18% more work a second (about 5 frames a second).** Rev 1.12: performance counters (`make perf_read`, `FEAT-087` step 1); during the film main RAM accesses take 73% of the PS1's clocks. Films (rev 1.11, 2026-12-16): with the MDEC and 24-bit display, `Silent Hill`'s opening film plays in full colour, silent (no XA-ADPCM yet) and at about 4 frames a second (`FEAT-087`), and the game goes on to its 3D scenes. The user's SCPH-5501 BIOS boots (its logos, chime, shell and disc check). The 256 VRAM rows wrap the BIOS's 480-line screens and damage the game's 3D scenes.** Hardware Verified 2026-12-16 (rev 1.9): the CD demo from an SD card in JA (the disc's picture and its audio track, the card's LEDs, the SW5 volume) and the cube demo with a USB controller (every button, the D-pad, the tune), as reported by the user.** The BIOS still comes over JTAG (`FEAT-084`). Hardware Verified 2026-12-09 with one controller (rev 1.6): the demo shows every button. `make sim` passes (the whole top against a modelled DDR with random latency: the cube's first frame and the tune). Hardware verified (2026-12-06) with the cube demo on the earlier aoR3000 CPU (rev 1.4) |
@@ -36,6 +41,9 @@ make program    # ps7_init, the demo into the DDR, the bitstream (xsdb over J17)
 make disc       # The CD demo's disc: build/ps1_zed_cd.img, written raw to an SD card
 make cd_sim     # The CD demo on the bench, the disc on a modelled SD card
 make cd_program # As make program, with the CD demo
+make cd_sd_sim  # The CD demo on the bench as the BIOS from the modelled SD card, the disc after it
+
+make sd_card BIOS=<scph5501.bin> DISC=build/game.img   # build/ps1_sd.img: the BIOS, then the disc (both optional)
 
 make bios_program BIOS=<scph5501.bin>   # As make program, with a real BIOS (never committed)
 make game_disc CHD=<game.chd>           # A game's disc for the SD card: build/game.img (or CUE=<game.cue>)
@@ -70,6 +78,19 @@ its start time, to match the windows to the screen. The results for `Silent Hill
 are in [`PS1_FILM_SPEED_PLAN.md`](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_FILM_SPEED_PLAN.md#step-1-measure-done-2026-12-16).
 
 ## How it works
+
+- **The SD card (rev 1.18, `FEAT-084`).** The card in JA holds either a disc alone, raw from block 0 as before, or a
+  PS1 image: block 0 is the table of the ZedBoard's shared loader
+  ([`../hdl/zedboard_sd_loader.sv`](../hdl/zedboard_sd_loader.sv), tag `PS1`), the BIOS follows from block 1 with its
+  address 0120_0000h, and the disc image follows the BIOS (`../sw/zedboard_sd_image.py --after`, outside the table).
+  After each reset (power-up or BTNC), once the PS has released the PL, the loader reads the card and
+  [`zedboard_ddr_writer`](../hdl/zedboard_ddr_writer.sv) writes the BIOS into the DDR over HP0's write channels, which
+  `ps1_ddr` gets back when the load is over; the PS1 stays in reset until then. `tg16_sd_disc` and the loader share
+  the card's pins: the disc reader is held (`i_hold`) and stops between commands, never inside a block (`o_parked`),
+  before the loader starts, and the disc starts at the loader's `o_next_blk` (`i_base`). Without a PS1 image (a disc
+  alone, another console's card, no card) nothing is written: the BIOS is what `make program` wrote and the disc starts
+  at block 0. The loader runs at 5.64 MHz after setup: a 512 KB BIOS takes about 0.8 s, the CD demo's (one block)
+  about 30 ms.
 
 - **Memories in the DDR.** `ps1 #(EXT_MEM = 1)` hands main RAM, BIOS and sound RAM to `ps1_ddr`, an AXI3 master on HP0
   (through [`hdl/ps1_zedboard_ps7.sv`](hdl/ps1_zedboard_ps7.sv), the PS7 with HP0 and HP1; the other consoles keep the
@@ -152,18 +173,18 @@ needed.
 | HPH OUT (headphone) or LINE OUT | Sound from the ADAU1761 |
 | PROG USB (J17) | JTAG: `make program` |
 | Boot-mode jumpers | JTAG (or no bootable SD card), so nothing else runs on the PS |
-| BTNC | Reset the PS1 and the codec. The DDR keeps the demo, so it starts again |
+| BTNC | Reset the PS1 and the codec. The DDR keeps the demo, so it starts again (with a PS1 image on the card, the BIOS is read from it again first) |
 | LD0 | Blinks about once a second (30 vsyncs on, 30 off) |
 | LD1 | The PS1 is out of reset (the PS has released FCLK_RESET0_N and `ps1_ddr` has cleared its cache) |
 | LD2 | The codec is set up |
 | LD3 | The codec never answered over I2C |
-| LD4 | AXI error or timeout in `ps1_ddr` (HP0) or `ps1_vram_ddr` (HP1) |
+| LD4 | AXI error or timeout in `ps1_ddr` (HP0), `ps1_vram_ddr` (HP1) or writing the SD card's BIOS (HP0) |
 | LD5 | An SPU frame overran (sound RAM too slow), or a scan-out line came late from VRAM (sticky) |
 | LD6 | The audio is not silent (a sample above 1/64 of full scale in the last second) |
 | LD7 | MMCM locked |
 | SW0 | Up: the LEDs show `ps1_ddr`'s debug byte instead (see below) |
-| SW1 | Up (SW0 and SW5 down): the LEDs show the SD card instead (see the CD demo's board test) |
-| SD card (Digilent PmodSD in JA) | The disc. The cube demo does not need it |
+| SW1 | Up (SW0 and SW5 down): the LEDs show the disc reader instead (see the CD demo's board test). With SW0 also up: the loader (see "The BIOS from the SD card") |
+| SD card (Digilent PmodSD in JA) | The disc, and with a PS1 image the BIOS. The cube demo does not need it |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the level as a bar (over SW0's debug byte) |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): digital pads in the PS1's two controller ports ([`ps1_digital_pad`](../../../../iadtm_ip/units/consoles/ps1/hdl/ps1_digital_pad.sv)). By position: B = Cross, A = Circle, Y = Square, X = Triangle; L = L1, R = R1, Start, Select, the D-pad. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | SW2-SW4, SW6, SW7, other buttons | Not used |
@@ -253,6 +274,26 @@ not committed.
 4. With the CD demo's card (licensed, but with no game on it) the screen goes black after
    the Sony logo, as the BIOS finds no executable.
 
+### The BIOS from the SD card: the board test
+
+Rev 1.18 (`FEAT-084`) passes `make cd_sd_sim`; on the board it needs `make bit` and these steps. Writing the image
+overwrites the start of the card.
+
+1. `make sd_card` (the CD demo as the BIOS, with `DISC=build/ps1_zed_cd.img` after `make disc`). Write
+   `build/ps1_sd.img` to the whole card: `sudo dd if=build/ps1_sd.img of=/dev/sdX bs=1M conv=fsync`.
+2. Card in JA, all switches down. `make program` writes the cube demo as the BIOS; the card's BIOS must replace it:
+   the CD demo's picture and tune, as in the CD demo's board test, not the cube.
+3. Put SW0 and SW1 up. The LEDs show the loader: LD7 on (a PS1 image was loaded), LD6-LD4 and LD0 off. Put them down.
+4. Press BTNC: the BIOS is read again (the picture blanks for a moment) and the CD demo starts again from the card.
+5. With a card that holds the CD demo's disc alone (`make disc`): `make cd_program` works as before (the loader finds
+   no PS1 image: LD6 in the loader's view), and the disc is read from block 0.
+6. A real BIOS: `make sd_card BIOS=<scph5501.bin> DISC=build/game.img`, then power on and `make program`. The Sony
+   logo should come about a second later than with `make bios_program`, the time the loader takes for 512 KB.
+
+The loader's view (SW0 and SW1 up): LD7 a PS1 image was loaded, LD6 the card has no PS1 image, LD5 it has another
+console's image, LD4 the card failed, LD3-LD1 where (1 CMD0, no card; 2 CMD8; 3 ACMD41; 4 CMD58 or CMD16; 5 CMD17 or
+CMD18; 6 the data token), LD0 an error writing the DDR.
+
 ### 512 VRAM rows: the board test
 
 Rev 1.17 is the first build with VRAM in the DDR (`FEAT-091` step 4). It passes its benches; what remains is the
@@ -294,3 +335,4 @@ several reads in flight on HP1, or a faster AXI clock, are the plan's next steps
 | 1.15 | 2026-12-17 | `ps1_dma` starts a segment's next word as soon as the last is done (`FEAT-087` step 4): 3 cycles a word instead of about 6 (DMA3, the CD-ROM, keeps its pace). Setup slack 1.279 ns, hold 0.025 ns; 44,236 LUTs. On the board, during `Silent Hill`'s film: the DMA owns the bus 21.5% of the time (was 28.3%), the CPU waits for it 20.6% (was 27.6%), and the film decodes 14.9 frames a second on average and at least 14.1 in every 2-second window (was 14.0 and 11.2): its full 15 |
 | 1.17 | 2026-12-18 | VRAM in the PS DDR on HP1, all 512 rows (`FEAT-091` step 4): `ps1 #(EXT_VRAM = 1)` and `ps1_vram_ddr` (its cache, write buffer and scan-out line buffer, CHANGELOG 5.12); the PS7 wrapper `hdl/ps1_zedboard_ps7.sv` with HP0 and HP1, and its bench model; six VRAM counters in `ps1_perf` (30-35); LD4 and LD5 also cover `ps1_vram_ddr`. `make sim` passes, its frame equal to rev 1.16's; `make cd_sim` passes. Not yet built or run on the board |
 | 1.16 | 2026-12-17 | `FEAT-087` closed (step 5 of the film speed plan): `Silent Hill`'s opening film at its full 15 frames a second. A webcam at 29.5 frames a second sees a new picture every 2 camera frames (161 of 180 gaps), against every 4.9 at 21 frames a second on 2026-12-16; the counters show 14.9 frames a second decoded. No bitstream change |
+| 1.18 | 2026-12-18 | The BIOS from the SD card (`FEAT-084`): `zedboard_sd_loader` (tag `PS1`) and `zedboard_ddr_writer` load it into the DDR at each reset over HP0's write channels, with the PS1 in reset; `tg16_sd_disc` is held between commands meanwhile and reads the disc from the loader's `o_next_blk`. A card without a PS1 image works as before. SW0 + SW1 show the loader on the LEDs; LD4 also covers the DDR writes. `make sd_card`, `make cd_sd_sim`. `make sim`, `make cd_sim` and `make cd_sd_sim` pass. Not yet built or run on the board |

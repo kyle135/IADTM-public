@@ -14,6 +14,10 @@
 //           the failed block on), o_err with code 5, and the next request reads correctly
 //   card 3: no card: o_present stays low, o_err with code 1
 //   card 4: as card 0, but it keeps the rest of a block cut off by CS, and starts inside one
+//   card 5: shared (FEAT-084): i_base = BASE and i_hold high from configuration. It must park
+//           at once and leave the card alone (no clock, CS high) while held; when released,
+//           set it up and read the header and sectors from BASE on; held again during a read,
+//           finish that request before it parks; reset while held, come back with no setup
 // Then console resets at random points of a read: no block may be cut off, no card set up
 // again, and the header and a sector must read correctly after each. Last, card 0 is swapped
 // for a new one with a reset: it must be set up and read.
@@ -32,8 +36,11 @@ module tg16_sd_disc_tb;
     endfunction
 
     localparam int FAIL_LBA = 1234;                 // Card 2: its third block fails
-    localparam int N = 5;
+    localparam int N = 6;
+    localparam int BASE = 1029;                     // Card 5: the disc's first block
     logic [N-1:0] req = '0, hdr = '0;
+    logic [N-1:0] hold = N'(1) << 5;                // Card 5 held from configuration
+    wire  [N-1:0] parked;
     logic [19:0]  lba [N];
     wire  [N-1:0] cs, sclk, mosi, miso, present, valid, busy, err;
     wire  [7:0]   data [N];
@@ -44,7 +51,8 @@ module tg16_sd_disc_tb;
     for (genvar k = 0; k < N; k++) begin : CARD
         tg16_sd_disc #(.HALF_SLOW(8)) dut (
             .i_clk(clk), .i_rst_n(rst_n), .o_cs(cs[k]), .o_sclk(sclk[k]), .o_mosi(mosi[k]),
-            .i_miso(miso[k]), .i_slow(1'b0), .o_v2(), .o_hc(), .o_present(present[k]), .i_req(req[k]), .i_hdr(hdr[k]),
+            .i_miso(miso[k]), .i_slow(1'b0), .i_base(k == 5 ? 32'(BASE) : 32'd0), .i_hold(hold[k]),
+            .o_parked(parked[k]), .o_v2(), .o_hc(), .o_present(present[k]), .i_req(req[k]), .i_hdr(hdr[k]),
             .i_lba(lba[k]), .o_valid(valid[k]), .o_data(data[k]), .o_busy(busy[k]),
             .o_err(err[k]), .o_err_code(code[k]));
         tg16_sd_card_model #(.V1(k == 1), .ABSENT(k == 3),
@@ -76,11 +84,11 @@ module tg16_sd_disc_tb;
     bit back_to_back = 0;                           // The next request as soon as the bytes are in
 
     task automatic check_bytes(input int k, input string what, input bit is_hdr, input int l,
-                               input int zero_from = 99999);
+                               input int zero_from = 99999, input int base = 0);
         int bad = 0, want = is_hdr ? 512 : 2352;
         check({what, ": byte count"}, got[k].size() == want, $sformatf("%0d", got[k].size()));
         for (int i = 0; i < got[k].size() && i < want; i++) begin
-            int b = is_hdr ? 0 : 1 + 5 * l + i / 512;
+            int b = base + (is_hdr ? 0 : 1 + 5 * l + i / 512);
             logic [7:0] e = (i >= zero_from) ? 8'h00 : pattern(b, i % 512);
             if (got[k][i] !== e) begin
                 if (bad < 3) $display("  %s byte %0d = %02x, expected %02x", what, i, got[k][i], e);
@@ -89,6 +97,11 @@ module tg16_sd_disc_tb;
         end
         check({what, ": bytes"}, bad == 0, $sformatf("%0d wrong", bad));
     endtask
+
+    // Card 5: while parked, the pins must stay quiet (CS high, no clock)
+    int held_edges = 0, held_cs = 0;
+    always @(posedge sclk[5]) if (parked[5]) held_edges++;
+    always @(posedge clk) if (parked[5] && !cs[5]) held_cs++;
 
     initial begin
         int t, tmax = 0;
@@ -143,6 +156,51 @@ module tg16_sd_disc_tb;
         check("failing sector: error 5", err[2] && code[2] == 3'd5, $sformatf("%0d %0d", err[2], code[2]));
         ask(2, 0, 8, t);
         check_bytes(2, "card 2 sector 8 after the error", 0, 8);
+
+        // Card 5: shared with another reader
+        begin
+            int s5;
+            check("card 5: parked from configuration", parked[5] && !present[5] && setups[5] == 0,
+                  $sformatf("parked %0d present %0d setups %0d", parked[5], present[5], setups[5]));
+            repeat (20000) @(posedge clk);
+            check("card 5: quiet while held", held_edges == 0 && held_cs == 0 && reads[5] == 0,
+                  $sformatf("%0d edges, %0d clocks selected", held_edges, held_cs));
+            hold[5] <= 1'b0;
+            for (int w = 0; w < 400000 && !present[5]; w++) @(posedge clk);
+            check("card 5: set up when released", present[5] && !parked[5] && setups[5] == 1,
+                  $sformatf("%0d setups", setups[5]));
+            ask(5, 1, 0, t);
+            check_bytes(5, "card 5 header at BASE", 1, 0, 99999, BASE);
+            ask(5, 0, 0, t);
+            check_bytes(5, "card 5 sector 0", 0, 0, 99999, BASE);
+            ask(5, 0, 77777, t);
+            check_bytes(5, "card 5 sector 77777", 0, 77777, 99999, BASE);
+            // Held during a read: the request ends whole, then it parks
+            got[5].delete();
+            @(posedge clk); req[5] <= 1'b1; hdr[5] <= 1'b0; lba[5] <= 20'd4321;
+            @(posedge clk); req[5] <= 1'b0;
+            repeat (3000) @(posedge clk);
+            hold[5] <= 1'b1;
+            @(posedge clk);
+            check("card 5: not parked inside a request", !parked[5] && busy[5]);
+            for (int w = 0; w < 400000 && !parked[5]; w++) @(posedge clk);
+            check("card 5: parked after the request", parked[5]);
+            check_bytes(5, "card 5 sector held mid-read", 0, 4321, 99999, BASE);
+            check("card 5: no block cut off", cuts[5] == 0, $sformatf("%0d", cuts[5]));
+            // A console reset while held, then released: asked again, not set up again
+            s5 = setups[5]; held_edges = 0; held_cs = 0;
+            rst_n <= 1'b0; repeat (10) @(posedge clk); rst_n <= 1'b1;
+            repeat (20000) @(posedge clk);
+            check("card 5: reset while held: still parked, quiet", parked[5] && !present[5] &&
+                  held_edges == 0 && held_cs == 0, $sformatf("%0d edges", held_edges));
+            hold[5] <= 1'b0;
+            for (int w = 0; w < 400000 && !(present[0] && present[4] && present[5]); w++) @(posedge clk);
+            check("card 5: back after the reset, no new setup", present[5] && setups[5] == s5,
+                  $sformatf("%0d setups", setups[5] - s5));
+            ask(5, 0, 9, t);
+            check_bytes(5, "card 5 sector after the reset", 0, 9, 99999, BASE);
+            check("card 5: no error", !err[5]);
+        end
 
         // Console resets in the middle of reads
         begin

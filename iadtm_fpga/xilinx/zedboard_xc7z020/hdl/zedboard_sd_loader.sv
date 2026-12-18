@@ -33,6 +33,9 @@
 //      must last those two clocks plus the card's output delay (up to 14 ns): HALF_FAST
 //      at least 3, and 4 above about 70 MHz.
 //
+//      o_next_blk: once loaded, the first card block after the image (the last file's
+//      last block + 1), where a board may keep more on the same card (the PS1's disc).
+//
 //      o_err_code: 1 CMD0, 2 CMD8, 3 ACMD41, 4 CMD58/CMD16, 5 CMD17/CMD18, 6 data token.
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
@@ -63,7 +66,8 @@ module zedboard_sd_loader
     output logic          o_wrong,              // An image for another console
     output logic          o_err,                // The card did not answer as expected
     output logic [2:0]    o_err_code,           // Which step failed
-    output logic [31:0]   o_len0                // File 0's length in bytes (once loaded)
+    output logic [31:0]   o_len0,               // File 0's length in bytes (once loaded)
+    output wire  [31:0]   o_next_blk            // The first block after the image (once loaded)
 );
 
     localparam int HW = $clog2(HALF_SLOW + 1);
@@ -143,7 +147,8 @@ module zedboard_sd_loader
         arg = hc ? blk : (blk << 9);
     endfunction
 
-    assign o_len0 = r_flen[0];
+    assign o_len0     = r_flen[0];
+    assign o_next_blk = r_last + 32'd1;
 
     always_ff @(posedge i_clk) begin : SEQ
         r_start <= 1'b0;

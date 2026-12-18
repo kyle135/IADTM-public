@@ -12,6 +12,11 @@
 #   make cd         the CD demo (sw/ps1_zed_cd.S) as build/ps1_zed_cd.bios.bin
 #   make cd_sim     the whole top running it with the disc on a modelled SD card; the picture
 #                   on the VGA pins and the samples to the codec must be the disc's
+#   make cd_sd_sim  as cd_sim, but the CD demo comes from the card as the BIOS (FEAT-084):
+#                   build/ps1_zed_cd_sd.img, the BIOS then the disc, and nothing preloaded
+#   make sd_card    BIOS=<512 KB BIOS> [DISC=<disc .img>]: build/ps1_sd.img, the card image
+#                   with the BIOS loaded at each reset and the disc after it (dd it raw to
+#                   the card); without BIOS, the CD demo
 #   make bit        synthesis, place and route, bitstream (timing must be met)
 #   make program    ps7_init (the DDR), the demo into the DDR as the BIOS, the bitstream,
 #                   over the J17 USB-JTAG port (xsdb, ../tcl/ps7_program.tcl)
@@ -54,6 +59,8 @@ SOURCES := \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
 	$(ZED_ROOT)/hdl/zedboard_usb_pad.sv \
 	$(ZED_ROOT)/tg16/hdl/tg16_sd_disc.sv \
+	$(ZED_ROOT)/hdl/zedboard_sd_loader.sv \
+	$(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_clk.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_ps7.sv \
 	$(DEMO_ROOT)/hdl/ps1_zedboard_top.sv
@@ -70,7 +77,7 @@ CD_DEMO := $(BUILD_DIR)/ps1_zed_cd.bios
 DISC    := $(BUILD_DIR)/ps1_zed_cd
 SIM_DIR := $(BUILD_DIR)/sim
 
-.PHONY: demo cd disc sim sim_build cd_sim bit program cd_program bios_program perf_read game_disc clean
+.PHONY: demo cd disc sim sim_build cd_sim cd_sd_sim sd_card bit program cd_program bios_program perf_read game_disc clean
 
 # The host's C preprocessor, then the cross assembler and linker (no MIPS gcc needed)
 # $(1): the program's path without its ending, $(2): its source
@@ -122,6 +129,27 @@ cd_sim: cd disc sim_build
 	@grep -q '^PASS' $(SIM_DIR)/cd_sim.log
 	-python3 -c 'from PIL import Image; Image.open("$(SIM_DIR)/cd_frame.ppm").save("$(SIM_DIR)/cd_frame.png")'
 	python3 $(DEMO_ROOT)/sw/ps1_zed_cd_disc.py check $(SIM_DIR)/cd_frame.ppm $(SIM_DIR)/cd_audio.txt
+
+# The CD demo as the BIOS from the card, the disc after it; the DDR starts with no BIOS, and
+# the bench compares the BIOS the loader wrote with the demo before checking the disc's
+# picture and tune as cd_sim does
+cd_sd_sim: cd disc sim_build
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(BUILD_DIR)/ps1_zed_cd_sd.img PS1 \
+		$(CD_DEMO).bin@$(BIOS_ADDR) --after $(DISC).img
+	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_CHECK=$(CD_DEMO).hex +SD_BIOS \
+		+SD_IMAGE=$(BUILD_DIR)/ps1_zed_cd_sd.img +NOPADS +ANY_CLASSES +SAMPLES=52000 +MAX_CYCLES=60000000 \
+		+FRAME=cd_sd_frame.ppm +AUDIO=cd_sd_audio.txt | tee cd_sd_sim.log
+	@grep -q '^PASS' $(SIM_DIR)/cd_sd_sim.log
+	-python3 -c 'from PIL import Image; Image.open("$(SIM_DIR)/cd_sd_frame.ppm").save("$(SIM_DIR)/cd_sd_frame.png")'
+	python3 $(DEMO_ROOT)/sw/ps1_zed_cd_disc.py check $(SIM_DIR)/cd_sd_frame.ppm $(SIM_DIR)/cd_sd_audio.txt
+
+# The SD card for the board: the BIOS (the user's own, never committed; else the CD demo)
+# loaded at each reset, then the disc (DISC=<image from ps1_cd_image.py>; else none)
+sd_card: $(if $(BIOS),,cd)
+	@test -z "$(BIOS)" || test -f "$(BIOS)" || { echo "BIOS=$(BIOS): no such file"; exit 1; }
+	@test -z "$(DISC)" || test -f "$(DISC)" || { echo "DISC=$(DISC): no such file"; exit 1; }
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(BUILD_DIR)/ps1_sd.img PS1 \
+		"$(if $(BIOS),$(BIOS),$(CD_DEMO).bin)"@$(BIOS_ADDR) $(if $(DISC),--after "$(DISC)")
 
 bit:
 	mkdir -p $(BUILD_DIR)/$(TOP)
