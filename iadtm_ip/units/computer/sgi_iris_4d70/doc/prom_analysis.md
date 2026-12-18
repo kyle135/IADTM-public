@@ -319,6 +319,34 @@ does when the graphics do not come up, uses serial port 0 as the console
 `init`, `load`, `p`, `printenv`, `setenv`, `sload`, `spin`, `test`, `unsetenv` and `warm`.
 There is no `hinv` in 4D1-3.0.
 
+## Other Revisions
+
+**Rev -008, 4D1-2.1** (10 November 1987, two months before -009). The model runs it
+unchanged from power-on with no NVRAM image and a disk at ID 1. All twelve power-on tests
+pass, the SCSI and ID PROM tests print as in -009, and the prompt comes 304.58 million
+instructions after power-on (-009: 304.60 million). `help` lists the same commands.
+What 3.0 added, from the strings and the variable table:
+
+- `keybd` and its keyboard tables (`df`, `de`, `fr`, `uk`, `us`). 2.1 has no `keybd`
+  variable and leaves NVRAM bytes 70-79 unused. The other fields, their defaults and
+  their positions are the same.
+- A register dump on an unexpected exception (`Registers (in hex):`).
+- Errors for a missing or bad `bootfile` (`'bootfile' environment variable not defined`,
+  `file not found`, `unable to read file`).
+- `gfx: can't reset GM textport`; the BOOTP trace messages print addresses as strings.
+
+The code traced in this document is the same in 2.1 apart from its addresses:
+- the reset path's SYSRESET test;
+- the `console` rule (`0xBFC1_5B18`, with the graphics-alive flag at `0xA000_A1D8`);
+- the ID PROM test (`0xBFC0_6770`), the same 160 instructions apart from string addresses.
+
+`tools/mknvram.py` writes `keybd=df` into bytes 70-79. 2.1 ignores those bytes but
+includes them in the checksum, so an image from the tool is still valid there. Checked:
+with `bootmode=m` and `console=d`, 2.1 takes the image as valid, runs three tests and
+opens no graphics.
+
+**Rev -010, 4D1-3.1:** not run yet.
+
 ## Still to Do
 
 - What the two ID PROMs hold, and what IRIX reads from them: no dump is known.
