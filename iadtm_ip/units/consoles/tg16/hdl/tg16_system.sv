@@ -24,6 +24,10 @@ module tg16_system
     // i_bram_ena), the CD interface at $FF:$1800-$1BFF (o_cd_*). The HuCard ROM is the
     // System Card's. With EXTERNAL_CART_ENA the two RAMs are on the external bus too.
     parameter bit CD_ENA = 1'b0,
+    // The Arcade Card (with CD_ENA): its registers at $FF:$1A00-$1AFF and banks $40-$43
+    // (tg16_arcade); its 2 MB RAM in block RAM, or with EXTERNAL_CART_ENA on the external
+    // bus with o_cart_ac high and the RAM's byte address on o_cart_adr
+    parameter bit AC_ENA = 1'b0,
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
@@ -61,6 +65,7 @@ module tg16_system
     output wire [7:0]  o_cart_wdat,         // External Cartridge Write Data Bus
     input  wire [7:0]  i_cart_rdat,         // External Cartridge Read Data Bus
     input  wire        i_cart_ready,        // External Cartridge Ready Signal
+    output wire        o_cart_ac,           // The external cycle is the Arcade Card's RAM
     output wire        o_cart_ena,          // The CPU ends its cycle here if ready (an
                                             // external cycle: if i_cart_ready too)
     input  wire        i_cart_we,           // Internal cartridge ROM write (a loader)
@@ -106,6 +111,13 @@ module tg16_system
     wire  [7:0] w_bram_rdat;                // Backup RAM read data
     wire  [17:0] w_xram_adr;                // CD RAM at 0-64 KB, Super RAM at 64-256 KB
     logic [3:0] r_cpu_phase;                // CPU Phase Register
+    wire        w_ac_io;                    // Arcade Card registers, $FF:$1A00-$1AFF (AC_ENA)
+    wire        w_ac_bank;                  // Arcade Card banks $40-$43 (AC_ENA)
+    wire        w_ac_mem;                   // An Arcade Card data access: its RAM
+    wire [20:0] w_ac_adr;                   // The RAM byte
+    wire  [7:0] w_ac_rdat;                  // Register read data
+    wire  [7:0] w_ac_mem_rdat;              // RAM read data
+    wire        w_cyc_end;                  // The CPU ends a bus cycle at this clock
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -116,15 +128,20 @@ module tg16_system
     assign w_cdram_sel = CD_ENA && (o_phy_adr[20:16] == 5'b10000);          // $80-$87
     assign w_xram_sel  = w_sram_sel || w_cdram_sel;
     assign w_bram_sel  = CD_ENA && (o_phy_adr[20:13] == 8'hF7);
-    assign w_cd_sel    = CD_ENA && (o_phy_adr[20:10] == 11'h7FE);          // $FF:$1800
+    assign w_ac_io     = AC_ENA && (o_phy_adr[20:8] == 13'h1FFA);          // $FF:$1A00
+    assign w_ac_bank   = AC_ENA && (o_phy_adr[20:15] == 6'h10);            // $40-$43
+    assign w_cd_sel    = CD_ENA && (o_phy_adr[20:10] == 11'h7FE) && !w_ac_io; // $FF:$1800
     assign w_xram_adr  = w_cdram_sel ? {2'b00, o_phy_adr[15:0]} :
                                        o_phy_adr[17:0];   // Banks $68-$7F: 8-31
-    assign w_cart_sel = CARTRIDGE_ENA && !o_phy_adr[20] && !w_sram_sel; // Banks $00-$7F
+    assign w_cart_sel = CARTRIDGE_ENA && !o_phy_adr[20] && !w_sram_sel && !w_ac_bank; // $00-$7F
     assign w_work_ram_sel = (o_phy_adr[20:13] >= 8'hF8) &&
                                  (o_phy_adr[20:13] <= 8'hFB);
     assign w_vdc_sel = (o_phy_adr[20:10] == 11'h7F8);
     assign w_vce_sel = (o_phy_adr[20:10] == 11'h7F9);
-    assign w_external_cart_cycle = CARTRIDGE_ENA && EXTERNAL_CART_ENA && (w_cart_sel || w_xram_sel);
+    assign w_external_cart_cycle = CARTRIDGE_ENA && EXTERNAL_CART_ENA &&
+                                   (w_cart_sel || w_xram_sel || w_ac_mem);
+    assign w_cyc_end = w_cpu_ena && i_ready && (!w_external_cart_cycle || i_cart_ready) &&
+                       (!o_rd_n || !o_wr_n);
     assign w_memory_clk = ~i_clk;
     assign w_cpu_ena = (r_cpu_phase == 4'd0) ||
                           (o_high_speed && ((r_cpu_phase == 4'd3) ||
@@ -132,7 +149,9 @@ module tg16_system
                                             (r_cpu_phase == 4'd9)));
 
     assign w_dat_bus = !o_rd_n ?
-                        (w_boot_rom_sel ? w_boot_rom_rdat :
+                        (w_ac_mem ? (EXTERNAL_CART_ENA ? i_cart_rdat : w_ac_mem_rdat) :
+                         w_ac_io ? w_ac_rdat :
+                         w_boot_rom_sel ? w_boot_rom_rdat :
                          w_cart_sel ? w_cart_rdat :
                          w_work_ram_sel ? w_work_ram_rdat :
                          w_xram_sel ? (EXTERNAL_CART_ENA ? i_cart_rdat : w_xram_rdat) :
@@ -152,7 +171,8 @@ module tg16_system
     assign o_cd_wr   = !o_wr_n;
     assign o_cd_adr  = o_phy_adr[9:0];
     assign o_cd_wdat = w_dat_bus;
-    assign o_cart_adr = o_phy_adr;
+    assign o_cart_adr = w_ac_mem ? w_ac_adr : o_phy_adr;
+    assign o_cart_ac  = w_ac_mem;
     assign o_cart_cs_n = ~w_external_cart_cycle;
     assign o_cart_rd_n = ~(w_external_cart_cycle && o_wr_n);
     assign o_cart_wr_n = ~(w_external_cart_cycle && !o_wr_n);
@@ -289,6 +309,52 @@ module tg16_system
         end
         else begin : GEN_XRAM_UNUSED
             assign w_xram_rdat = 8'hFF;
+        end
+
+        if (AC_ENA) begin : GEN_AC
+            tg16_arcade u_arcade
+            (   .i_clk        ( i_clk           ),
+                .i_rst_n      ( i_rst_n         ),
+                .i_io         ( w_ac_io         ),
+                .i_bank       ( w_ac_bank       ),
+                .i_adr        ( o_phy_adr[7:0]  ),
+                .i_bank_port  ( o_phy_adr[14:13]),
+                .i_wr         ( !o_wr_n         ),
+                .i_wdat       ( w_dat_bus       ),
+                .i_end        ( w_cyc_end       ),
+                .o_rdat       ( w_ac_rdat       ),
+                .o_mem        ( w_ac_mem        ),
+                .o_mem_adr    ( w_ac_adr        ));
+
+            if (!EXTERNAL_CART_ENA) begin : GEN_AC_RAM
+                // 2 MB (simulation; a board puts it on the external bus)
+                simple_dual_port_memory
+                #(  .D            ( 8               ),
+                    .N            ( 2097152         ),
+                    .A            ( 21              ),
+                    .REGISTERED   ( 1'b1            ))
+                u_ac_ram
+                (   .i_clk        ( w_memory_clk    ),
+                    .i_rst_n      ( 1'b1            ),
+                    .i_wadr       ( w_ac_adr        ),
+                    .i_wena       ( !o_wr_n && w_ac_mem ),
+                    .i_wstrb      ( 1'b1            ),
+                    .i_wdat       ( w_dat_bus       ),
+                    .i_radr       ( w_ac_adr        ),
+                    .i_rena       ( 1'b1            ),
+                    .i_rstrb      ( 1'b1            ),
+                    .i_einj_mask  ( 8'd0            ),
+                    .o_rdat       ( w_ac_mem_rdat   ));
+            end
+            else begin : GEN_AC_RAM_EXT
+                assign w_ac_mem_rdat = 8'hFF;
+            end
+        end
+        else begin : GEN_AC_UNUSED
+            assign w_ac_rdat     = 8'hFF;
+            assign w_ac_mem      = 1'b0;
+            assign w_ac_adr      = '0;
+            assign w_ac_mem_rdat = 8'hFF;
         end
 
         if (CARTRIDGE_ENA && !EXTERNAL_CART_ENA) begin : GEN_CART_ROM

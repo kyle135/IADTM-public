@@ -128,6 +128,7 @@ and `o_audio_right` (about +/-24,575 at full volume).
 | --- | --- |
 | `$00-$7F` | HuCard ROM (`CARTRIDGE_ENA = 1`) |
 | `$00` | An 8 KB boot ROM instead (`CARTRIDGE_ENA = 0`) |
+| `$40-$43` | Arcade Card ports 0-3 (`AC_ENA`; over the HuCard): every address is the port's data |
 | `$68-$7F` | Super RAM, 192 KB (`CD_ENA`; over the HuCard) |
 | `$80-$87` | CD RAM, 64 KB (`CD_ENA`) |
 | `$F7` | Backup RAM, 2 KB (`CD_ENA`) |
@@ -144,7 +145,8 @@ and `o_audio_right` (about +/-24,575 at full volume).
 | `$0800` | PSG |
 | `$0C00` | Timer |
 | `$1000` | I/O port (pad) |
-| `$1800-$1BFF` | CD interface (`CD_ENA`) |
+| `$1800-$1BFF` | CD interface (`CD_ENA`), but for `$1A00-$1AFF` |
+| `$1A00-$1AFF` | Arcade Card registers (`AC_ENA`) |
 
 The VDC and VCE are reached through a small video bus: `tg16_system` gives them the low
 address bits, the data and one access strobe per CPU cycle (`o_video_acc`), so a write
@@ -411,6 +413,30 @@ pointers, a length counter (half at 32,768, end past 0), DMA from the drive (eac
 byte stored as it is read through `$1808`), and an MSM5205 decoder playing 4-bit ADPCM at
 32 kHz / (16 - rate), high nibble first. Its 12-bit output goes to the mix.
 
+### The Arcade Card: `tg16_arcade` (`AC_ENA`)
+
+`FEAT-050`. 2 MB of RAM that the CPU reaches only through four ports. Each port has a
+24-bit base, a 16-bit offset, a 16-bit increment and a control byte, at `$1Ax2-$1Ax9`
+(x = 0-3). A read or write of the port's data (`$1Ax0` or `$1Ax1`, or any address in
+bank `$40 + x`) reaches the RAM byte at base + offset (control bit 1; bit 3 makes the
+offset signed), taking the low 21 bits. When the CPU ends that cycle, with auto-increment
+on (bit 0), the increment (signed with bit 2) is added to the base (bit 4) or to the
+offset. Writing `$1AxA` adds the offset to the base; with control bits 6:5 at 01 or 10,
+so does a write of the offset's low or high byte. `$1AE0-$1AE3` is a 32-bit register that
+a write to `$1AE4` shifts and a write to `$1AE5` rotates, by a signed 4-bit count (left
+when positive). `$1AFE` reads `$10` and `$1AFF` `$51`, the value the System Card looks
+for. Every other address reads `$FF`, and reset clears every register.
+
+The registers change only when a cycle ends, so the RAM address holds through the cycle.
+The RAM is a block RAM in the unit benches (`tg16_system`, `AC_ENA` without
+`EXTERNAL_CART_ENA`). With `EXTERNAL_CART_ENA` it goes on the external bus with
+`o_cart_ac` high and its byte on `o_cart_adr`, and the ZedBoard keeps it in the PS DDR.
+
+No NEC or Hudson manual for the card is at hand. The register table comes from the
+"Otaku no PCE" crib sheet (as given on ChibiAkumas' HuC6280 page) and from Bonknuts'
+description of the card, and neither states every rule. The choices they leave open are
+listed under the Arcade Card phases in [TG16_GATES.md](TG16_GATES.md#arcade-card-phases-0-3).
+
 ## 12. Sound Output
 
 | Configuration | `o_audio_left` / `o_audio_right` |
@@ -431,11 +457,13 @@ PLL in the TurboDuo build, so CD audio needs no resampling).
 | `ROM_HEX` | The boot ROM's contents |
 | `CD_ENA` | Build a TurboDuo |
 | `EXTERNAL_CART_ENA` | Put the HuCard (and the CD RAMs) on the external bus |
+| `AC_ENA` | With `CD_ENA`, add the Arcade Card (its RAM on the external bus with `EXTERNAL_CART_ENA`) |
 | `V_REF`, `H_REF` (VDC) | Where the VGA picture starts relative to the syncs |
 
 ## 14. Known Limits
 
-- **No multitap, SuperGrafx or Arcade Card** (`FEAT-050`).
+- **No multitap or SuperGrafx** (`FEAT-050`). The Arcade Card's open choices are listed
+  in the gates.
 - **CD audio channel select and mix levels** are not checked against hardware.
 - **The HuCard build** loads its HuCard from the SD card in JA (or builds one in); the
   TurboDuo build loads the System Card into DDR with xsdb.

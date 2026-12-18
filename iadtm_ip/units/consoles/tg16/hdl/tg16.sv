@@ -16,7 +16,9 @@
 //      centered in it, overscan color around). Sync and color are aligned and registered.
 //      TurboDuo (CD_ENA): the HuCard ROM holds the Super System Card 3.0, with its Super
 //      RAM, CD RAM and backup RAM (tg16_system) and the CD interface (tg16_cd); the input
-//      port's bit 7 reads 0 (a CD unit attached).
+//      port's bit 7 reads 0 (a CD unit attached). With AC_ENA too, the Arcade Card:
+//      registers at $FF:$1A00-$1AFF, its four ports also at banks $40-$43, its 2 MB RAM
+//      in block RAM or (EXTERNAL_CART_ENA) on o_cart_* with o_cart_ac.
 //      Pad: i_pad is the buttons, pressed = 1; with i_pad6_ena it is a six-button pad and
 //      i_pad6 its III-VI. The input port reads bit 7 = 1 (no CD-ROM),
 //      bit 6 = 0 (a TurboGrafx, not a PC Engine), bits 5:4 = 1, bits 3:0 the pad.
@@ -40,6 +42,9 @@ module tg16
     parameter bit     CD_ENA        = 1'b0,     // A TurboDuo: the HuCard is the System Card
     parameter bit     EXTERNAL_CART_ENA = 1'b0, // HuCard (and with CD_ENA Super RAM and CD
                                                 // RAM) on the o_cart_* bus, not block RAM
+    parameter bit     AC_ENA        = 1'b0,     // With CD_ENA, the Arcade Card (tg16_arcade);
+                                                // its 2 MB RAM on o_cart_* with o_cart_ac
+                                                // when EXTERNAL_CART_ENA
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
@@ -65,6 +70,8 @@ module tg16
     input  wire  [7:0]       i_cart_rdat,       // Read data, when i_cart_ready
     input  wire              i_cart_ready,      // Low: the CPU waits
     output wire              o_cart_ena,        // The CPU ends its cycle here if ready
+    output wire              o_cart_ac,         // The cycle is the Arcade Card's RAM:
+                                                // o_cart_adr is its byte (AC_ENA)
     //------------------------------------------//---------------------------------------
     // Disc image, with CD_ENA (tg16_cd_drive)  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -125,7 +132,8 @@ module tg16
         .EXTERNAL_CART_ENA  ( EXTERNAL_CART_ENA ),
         .CARTRIDGE_HEX      ( CARTRIDGE_HEX     ),
         .CART_BYTES         ( CART_BYTES        ),
-        .CD_ENA             ( CD_ENA            ))
+        .CD_ENA             ( CD_ENA            ),
+        .AC_ENA             ( AC_ENA            ))
     u_system
     (   .i_clk              ( i_clk             ),
         .i_rst_n            ( i_rst_n           ),
@@ -152,6 +160,7 @@ module tg16
         .i_cart_rdat        ( i_cart_rdat       ),
         .i_cart_ready       ( i_cart_ready      ),
         .o_cart_ena         ( o_cart_ena        ),
+        .o_cart_ac          ( o_cart_ac         ),
         .i_cart_we          ( i_cart_we         ),
         .i_cart_wadr        ( i_cart_wadr       ),
         .i_cart_wdat        ( i_cart_wdat       ),

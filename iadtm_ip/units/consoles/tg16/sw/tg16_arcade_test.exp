@@ -1,0 +1,22 @@
+51 // $1AFF ID
+10 // $1AFE version
+FF // $1A4F unused
+08 // port 0 base after 8 writes
+10 // bank $41 read 0
+13 // bank $41 read 3
+17 // bank $41 read 7
+C3 // RAM $1FFFFF through port 3
+10 // base $E00000 is RAM 0
+14 // base 0 + offset 4
+14 // no auto-increment
+04 // base after $1A2A
+14 // base 6 + offset -2
+5A // RAM $100000 through bank $43
+A5 // RAM $100001 through bank $43
+80 // shift left 7, byte 0
+40 // shift left 7, byte 1
+80 // rotate right 8, byte 3
+40 // rotate right 8, byte 0
+78 // bank $3F is the HuCard
+78 // bank $44 is the HuCard
+AA // CD signature $18C1

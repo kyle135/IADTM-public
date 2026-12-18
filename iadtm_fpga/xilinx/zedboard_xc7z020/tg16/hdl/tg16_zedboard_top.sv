@@ -219,6 +219,7 @@ module tg16_zedboard_top
         .i_cart_rdat    ( 8'hFF             ),
         .i_cart_ready   ( 1'b1              ),
         .o_cart_ena     (                   ),
+        .o_cart_ac      (                   ),
         .o_vga_hsync    ( o_vga_hs          ),
         .o_vga_vsync    ( o_vga_vs          ),
         .o_vga_de       ( w_de              ),

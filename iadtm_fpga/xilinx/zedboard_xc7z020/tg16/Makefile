@@ -55,7 +55,7 @@ SOURCES := \
 		huc_6280_timer.sv huc_6280_psg.sv huc_6280_gpio.sv huc6280.sv) \
 	$(MEM)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
 	$(MEM)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
-	$(addprefix $(TGH)/, tg16_controller_port.sv tg16_cd_drive.sv tg16_cd_adpcm.sv tg16_cd.sv tg16_vdc_render.sv tg16_vdc.sv tg16_vce.sv \
+	$(addprefix $(TGH)/, tg16_controller_port.sv tg16_cd_drive.sv tg16_cd_adpcm.sv tg16_cd.sv tg16_vdc_render.sv tg16_vdc.sv tg16_vce.sv tg16_arcade.sv \
 		tg16_system.sv tg16.sv) \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \

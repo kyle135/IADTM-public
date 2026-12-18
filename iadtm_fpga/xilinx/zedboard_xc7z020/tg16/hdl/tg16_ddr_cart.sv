@@ -11,12 +11,13 @@
 //      write-through cache in block RAM. With CD_ENA the bus carries the Super System
 //      Card's ROM and its Super RAM and CD RAM: 576 KB that do not fit the block RAM.
 //
-//      DDR layout (BASE, 1.25 MB):
+//      DDR layout (BASE, 4 MB):
 //        BASE + 0 .. 1 MB - 1        the HuCard: banks $00-$7F, byte (bank x 8 KB + offset),
 //                                    already mirrored to 1 MB (make program writes it there
 //                                    with xsdb before the PL starts; nothing here loads it)
 //        BASE + 1 MB + 0 .. 64 KB    CD RAM, banks $80-$87
 //        BASE + 1 MB + 64 .. 256 KB  Super RAM, banks $68-$7F (over the HuCard's)
+//        BASE + 2 MB .. 4 MB - 1     the Arcade Card's RAM (i_ac: i_adr is its byte)
 //      The RAMs start as whatever the DDR holds. Writes to the HuCard are dropped.
 //
 //      Bus: the CPU holds i_cs, i_wr, i_adr and i_wdat through its cycle and ends it at a
@@ -63,7 +64,8 @@ module tg16_ddr_cart
     //------------------------------------------//---------------------------------------
     input  wire           i_cs,                 // A HuCard, Super RAM or CD RAM address
     input  wire           i_wr,                 // A write
-    input  wire  [20:0]   i_adr,                // Physical address
+    input  wire  [20:0]   i_adr,                // Physical address, or the Arcade RAM's byte
+    input  wire           i_ac,                 // The Arcade Card's RAM (tg16 o_cart_ac)
     input  wire  [7:0]    i_wdat,               // Write data
     output logic [7:0]    o_rdat,               // Read data
     output logic          o_ready,              // The cycle can end
@@ -102,26 +104,29 @@ module tg16_ddr_cart
     localparam int LINES    = 1 << (CACHE_ADR - LINE_ADR);
     localparam int WORDS    = 1 << (CACHE_ADR - 3);
     localparam int IDX_W    = CACHE_ADR - LINE_ADR;
-    localparam int TAG_W    = 21 - CACHE_ADR;
+    localparam int OFF_W    = 22;                       // The 4 MB DDR window
+    localparam int TAG_W    = OFF_W - CACHE_ADR;
     localparam int WD_W     = CACHE_ADR - 3;
     localparam int TO_W     = $clog2(TIMEOUT + 1);
     localparam int WQ_DEPTH = 1 << WQ_ADR;
 
     //-----------------------------------------------------------------------------------
-    // The bus address in the DDR window: {RAM, 20 bits}
+    // The bus address in the DDR window (22 bits); bit 21 or 20 set: a RAM (cached writes)
     //-----------------------------------------------------------------------------------
     wire        w_sram  = (i_adr[20:13] >= 8'h68) && (i_adr[20:13] <= 8'h7F);
     wire        w_cdram = (i_adr[20:16] == 5'b10000);
-    wire [20:0] w_off   = w_cdram ? {1'b1, 4'd0, i_adr[15:0]} :
-                          w_sram  ? {1'b1, 2'd0, i_adr[17:0]} :
-                                    {1'b0, i_adr[19:0]};
+    wire [OFF_W-1:0] w_off = i_ac    ? {1'b1, i_adr} :
+                             w_cdram ? {2'b01, 4'd0, i_adr[15:0]} :
+                             w_sram  ? {2'b01, 2'd0, i_adr[17:0]} :
+                                       {2'b00, i_adr[19:0]};
 
     //-----------------------------------------------------------------------------------
     // Cache memories: eight byte lanes of 64-bit words, and {valid, tag} per line
     //-----------------------------------------------------------------------------------
     logic [7:0][7:0]   r_word_q;
     logic [TAG_W:0]    r_tag_q;
-    logic [20:0]       r_off_q;
+    logic [OFF_W-1:0]  r_off_q;
+    wire               w_ram_q = r_off_q[21] || r_off_q[20];    // A RAM, not the HuCard
     logic              r_clean_q;                       // Last clock's reads saw no write
 
     logic [7:0]        w_lane_we;
@@ -145,7 +150,7 @@ module tg16_ddr_cart
         if (w_tag_we) r_tag[w_tag_wadr] <= w_tag_wdat;
     end : TAG_RAM
 
-    wire w_hit_q = (r_tag_q == {1'b1, r_off_q[20:CACHE_ADR]});
+    wire w_hit_q = (r_tag_q == {1'b1, r_off_q[OFF_W-1:CACHE_ADR]});
     wire w_same  = (r_off_q == w_off);
 
     assign o_rdat = r_word_q[r_off_q[2:0]];
@@ -175,7 +180,7 @@ module tg16_ddr_cart
     // strobe is low until the cycle ends, so the cache sees a read and fetches it first).
     wire w_look   = (r_rst == R_IDLE) && !r_rst_pend && r_clean_q && w_same;   // The tag check is valid
     wire w_commit = i_ena && i_cs && i_wr && o_ready;           // The CPU writes now
-    wire w_wr_hit = w_commit && r_off_q[20];                    // ... a RAM byte (cached)
+    wire w_wr_hit = w_commit && w_ram_q;                    // ... a RAM byte (cached)
     wire w_miss   = i_cs && w_look && !w_hit_q && w_wr_idle;
 
     assign o_ready = (r_rst == R_IDLE) && !r_rst_pend && r_clean_q && w_hit_q && !w_wq_full;
@@ -189,7 +194,7 @@ module tg16_ddr_cart
     assign w_tag_wadr  = (r_rst == R_CLEAR) ? r_clr : r_fill_idx;
     assign w_tag_wdat  = (r_rst == R_CLEAR) ? '0 : {1'b1, r_fill_tag};
 
-    assign o_araddr  = BASE + {11'd0, r_fill_tag, r_fill_idx, 5'd0};
+    assign o_araddr  = BASE + {10'd0, r_fill_tag, r_fill_idx, 5'd0};
     assign o_arvalid = (r_rst == R_ADDR);
     assign o_arlen   = 4'd3;
     assign o_rready  = (r_rst == R_DATA);
@@ -218,7 +223,7 @@ module tg16_ddr_cart
                 end
                 else if (w_miss) begin
                     r_fill_idx <= r_off_q[CACHE_ADR-1:LINE_ADR];
-                    r_fill_tag <= r_off_q[20:CACHE_ADR];
+                    r_fill_tag <= r_off_q[OFF_W-1:CACHE_ADR];
                     r_beat     <= '0;
                     r_rto      <= '0;
                     r_rst      <= R_ADDR;
@@ -253,7 +258,7 @@ module tg16_ddr_cart
     // Write side: a queue of {word address, lane, byte}; the head goes out as one beat
     // with one strobe (address and data together), then waits only for its response count
     //-----------------------------------------------------------------------------------
-    logic [19:3]       r_wq_adr  [0:WQ_DEPTH-1];        // RAM word (window bits 19:3)
+    logic [OFF_W-1:3]  r_wq_adr  [0:WQ_DEPTH-1];        // RAM word (window bits 21:3)
     logic [2:0]        r_wq_lane [0:WQ_DEPTH-1];
     logic [7:0]        r_wq_dat  [0:WQ_DEPTH-1];
     logic [WQ_ADR:0]   r_wq_wp = '0, r_wq_rp = '0;
@@ -270,7 +275,7 @@ module tg16_ddr_cart
     wire w_issue = !w_wq_empty && (r_b_out != 4'hF);
     assign o_awvalid = w_issue && !r_aw_done;
     assign o_wvalid  = w_issue && !r_w_done;
-    assign o_awaddr  = BASE + {11'd1, r_wq_adr[w_head], 3'd0};   // BASE + 1 MB + RAM byte
+    assign o_awaddr  = BASE + {10'd0, r_wq_adr[w_head], 3'd0};   // BASE + the RAM byte
     assign o_wdata   = {8{r_wq_dat[w_head]}};
     assign o_wstrb   = 8'h01 << r_wq_lane[w_head];
     assign o_bready  = 1'b1;
@@ -280,13 +285,13 @@ module tg16_ddr_cart
     wire w_pop    = w_issue && w_aw_now && w_w_now;
 
     always_ff @(posedge i_clk) begin : WRITE_SIDE
-        if (w_commit && r_off_q[20]) begin
-            r_wq_adr [r_wq_wp[WQ_ADR-1:0]] <= r_off_q[19:3];
+        if (w_commit && w_ram_q) begin
+            r_wq_adr [r_wq_wp[WQ_ADR-1:0]] <= r_off_q[OFF_W-1:3];
             r_wq_lane[r_wq_wp[WQ_ADR-1:0]] <= r_off_q[2:0];
             r_wq_dat [r_wq_wp[WQ_ADR-1:0]] <= i_wdat;
         end
         begin                                       // (no reset: what is queued is finished)
-            if (w_commit && r_off_q[20]) r_wq_wp <= r_wq_wp + 1'b1;
+            if (w_commit && w_ram_q) r_wq_wp <= r_wq_wp + 1'b1;
             // Issue the head
             if (w_pop) begin
                 r_wq_rp <= r_wq_rp + 1'b1; r_aw_done <= 1'b0; r_w_done <= 1'b0; r_wto <= '0;

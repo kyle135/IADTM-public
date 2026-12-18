@@ -1,12 +1,12 @@
 # TurboGrafx-16 — Gate Definitions
 
 The TG16 was brought up through Gates A-P, then extended to a TurboDuo in Phases 0-7
-(`FEAT-049`). A gate closes when its RTL and its checks are both complete. See the
+(`FEAT-049`) and given the Arcade Card in Phases 0-3 (`FEAT-050`). A gate closes when its RTL and its checks are both complete. See the
 [hardware description](TG16_HARDWARE.md) for the blocks.
 
 The VDC and VCE were rewritten on 2026-12-04 to the real HuC6270 and HuC6260 on one
 clock, which replaced the earlier renderer and its benches. The checks below are the
-benches that exist now. All run from this unit: `make verilator_all` runs the 16 benches,
+benches that exist now. All run from this unit: `make verilator_all` runs the 18 benches,
 `make verilator_all TOPS=<bench>` one of them.
 
 | Gate | Scope | Status |
@@ -25,6 +25,7 @@ benches that exist now. All run from this unit: `make verilator_all` runs the 16
 | [O](#gate-o-trace-parity) | CPU trace parity | Done |
 | [P](#gate-p-board) | Running on a board | ZedBoard: Hardware Verified |
 | [TurboDuo 0-7](#turboduo-phases-0-7) | CD-ROM² unit and Super System Card | 0-6 done; 6 Hardware Verified on the ZedBoard; 7 open |
+| [Arcade Card 0-3](#arcade-card-phases-0-3) | The Arcade Card's registers, ports and 2 MB | 0-1 done in simulation; 2 (board) and 3 (games) open |
 
 ---
 
@@ -146,3 +147,38 @@ Card BIOS and disc images stay outside the repository.
 | 5 | The disc image script | `sw/tg16_cd_image.py` | Done |
 | 6 | The ZedBoard build: memories in the PS DDR, the disc from a PmodSD, the codec at 44.1 kHz | `make duo_sys_check` (ZedBoard): `Exile` to its intro with music on modelled DDR and SD | **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music |
 | 7 | Compatibility | Games on the board | Open |
+
+## Arcade Card Phases 0-3
+
+`FEAT-050` adds the Arcade Card to the TurboDuo (`AC_ENA`; [hardware](TG16_HARDWARE.md#the-arcade-card-tg16_arcade-ac_ena)).
+The register table comes from community write-ups (text, not code): the "Otaku no PCE"
+crib sheet, as given on ChibiAkumas' HuC6280 page, and Bonknuts' description of the card.
+They leave the choices below open. No emulator or other project's code is used. The
+user's Arcade Card games settle the choices at phase 3.
+
+| Phase | Scope | Check | Status |
+| --- | --- | --- | --- |
+| 0 | The registers, the ports' addressing and stepping, the add trigger, shift and rotate, the ID (`tg16_arcade`) | `tg16_arcade` (81 directed checks, 40,000 random cycles against a model written in the bench from the register table) | Done |
+| 1 | On the console: `$FF:$1A00-$1AFF` and banks `$40-$43` decoded in `tg16_system`, the 2 MB in block RAM or on the external bus (`o_cart_ac`) | `tg16_arcade_sys` (`sw/tg16_arcade_test.py`: 22 results from the CPU); the other 16 benches unchanged | Done |
+| 2 | The ZedBoard TurboDuo build: the 2 MB in the PS DDR at `0x1020_0000` behind the cartridge cache (`AC_ENA` in `tg16_duo_board`) | `make cart_check` (Arcade reads and writes in the mix, resets in traffic); the board build and `make duo_sys_check` with the user's System Card | Simulation done; not built or run on the board |
+| 3 | Compatibility | The user's Arcade Card games on the board | Open |
+
+Choices to settle (VERIFY):
+
+- **A. The add trigger (control bits 6:5).** The crib sheet lists the four values only as
+  "None/Port0/Port1/Port0+1". Here 01 adds the offset to the base on a write of the
+  offset's low byte (`$1Ax5`), 10 on a write of its high byte (`$1Ax6`), and 11 adds
+  nothing more. A write to `$1AxA` always adds.
+- **B. Bit 2, the signed increment.** Here it sign-extends the 16-bit increment when it is
+  added to the 24-bit base. Added to the offset, the increment wraps at 16 bits whether
+  it is signed or not.
+- **C. Bit 7, the port size.** Listed as byte or word. Here it is stored and does nothing:
+  every port access is one byte.
+- **D. `$1Ax0` and `$1Ax1`.** Both are the port's data, and each access steps the port.
+- **E. Shift and rotate.** A count of 8-15 is -8 to -1, a right shift (zero-filled) or a
+  right rotate. `$1AE4` and `$1AE5` read back the last count written.
+- **F. The version, `$1AFE`.** It reads `$10`, which no source at hand confirms. `$1AFF`
+  reads `$51`.
+- **G. Reads of the other registers.** `$1AxA-$1AxF`, `$1A40-$1ADF` and `$1AE6-$1AFD` read
+  `$FF`.
+- **H. Reset** clears every register. The card's state after a console reset is not given.

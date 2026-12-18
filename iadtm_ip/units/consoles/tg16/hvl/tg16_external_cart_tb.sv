@@ -53,6 +53,7 @@ module tg16_external_cart_tb;
         .i_cart_rdat(cart_read_data),
         .i_cart_ready(cart_ready),
         .o_cart_ena(),
+        .o_cart_ac(),
         .o_sync(),
         .o_high_speed(),
         .o_audio(),

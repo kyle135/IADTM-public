@@ -9,8 +9,8 @@
 //      The TurboDuo on the ZedBoard, without its clocks, its PS7 and its codec (so a bench
 //      can run it against modelled DDR and SD card): tg16 with CD_ENA and
 //      EXTERNAL_CART_ENA, the external cartridge bus (the Super System Card's ROM, Super
-//      RAM and CD RAM) in the PS DDR through tg16_ddr_cart, and the disc from an SD card
-//      through tg16_sd_disc. Backup RAM, ADPCM RAM, VRAM and work RAM stay in block RAM.
+//      RAM and CD RAM, and with AC_ENA the Arcade Card's 2 MB) in the PS DDR through
+//      tg16_ddr_cart, and the disc from an SD card through tg16_sd_disc. Backup RAM, ADPCM RAM, VRAM and work RAM stay in block RAM.
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -22,7 +22,8 @@ module tg16_duo_board
     parameter logic [31:0] BASE      = 32'h1000_0000, // The HuCard image in the DDR
     parameter int          SD_HALF_SLOW = 43,   // SD clock: 250 kHz while setting up ...
     parameter int          SD_HALF_FAST = 2,    // ... then 5.37 MHz
-    parameter int          SD_HALF_ALT  = 4     // ... or 2.68 MHz with i_sd_slow
+    parameter int          SD_HALF_ALT  = 4,    // ... or 2.68 MHz with i_sd_slow
+    parameter bit          AC_ENA    = 1'b1     // The Arcade Card (FEAT-050), its RAM at BASE + 2 MB
 )
 (   //------------------------------------------//---------------------------------------
     // Clock, reset, pad                        // Descriptions
@@ -99,7 +100,7 @@ module tg16_duo_board
     wire                  w_img_req, w_img_hdr, w_img_valid;
     wire  [19:0]          w_img_lba;
     wire  [7:0]           w_img_data;
-    wire                  w_cart_cs, w_cart_wr, w_cart_ready, w_cart_ena;
+    wire                  w_cart_cs, w_cart_wr, w_cart_ready, w_cart_ena, w_cart_ac;
     wire  [20:0]          w_cart_adr;
     wire  [7:0]           w_cart_wdat, w_cart_rdat;
 
@@ -107,6 +108,7 @@ module tg16_duo_board
         .CARTRIDGE_ENA      ( 1'b1              ),
         .CD_ENA             ( 1'b1              ),
         .EXTERNAL_CART_ENA  ( 1'b1              ),
+        .AC_ENA             ( AC_ENA            ),
         .CART_BYTES         ( 8192              )   // (no block RAM HuCard: unused)
     ) u_tg16 (
         .i_clk              ( i_clk             ),
@@ -124,6 +126,7 @@ module tg16_duo_board
         .i_cart_rdat        ( w_cart_rdat       ),
         .i_cart_ready       ( w_cart_ready      ),
         .o_cart_ena         ( w_cart_ena        ),
+        .o_cart_ac          ( w_cart_ac         ),
         .i_cd_img_present   ( o_disc            ),
         .o_cd_img_req       ( w_img_req         ),
         .o_cd_img_hdr       ( w_img_hdr         ),
@@ -155,7 +158,7 @@ module tg16_duo_board
         .BASE       ( BASE          )
     ) u_cart (
         .i_clk      ( i_clk         ), .i_rst_n    ( i_rst_n       ),
-        .i_cs       ( w_cart_cs     ), .i_wr       ( w_cart_wr     ), .i_adr  ( w_cart_adr  ),
+        .i_cs       ( w_cart_cs     ), .i_wr       ( w_cart_wr     ), .i_adr  ( w_cart_adr  ), .i_ac ( w_cart_ac ),
         .i_wdat     ( w_cart_wdat   ), .o_rdat     ( w_cart_rdat   ), .o_ready ( w_cart_ready ),
         .i_ena      ( w_cart_ena    ),
         .o_busy     (               ), .o_err      ( o_ddr_err     ), .o_fill ( ),

@@ -26,7 +26,7 @@ module tg16_syscard_tb;
         .i_cd_img_valid(1'b0), .i_cd_img_data(8'h00), .o_cd_play_state(), .o_cd_play_lba(), .o_cd_adpcm(), .o_cd_left(), .o_cd_right(),
         .i_cart_we(1'b0), .i_cart_wadr(13'd0), .i_cart_wdat(8'h00),
         .o_cart_cs(), .o_cart_wr(), .o_cart_adr(), .o_cart_wdat(), .i_cart_rdat(8'hFF),
-        .i_cart_ready(1'b1), .o_cart_ena(),
+        .i_cart_ready(1'b1), .o_cart_ena(), .o_cart_ac(),
         .o_vga_hsync(hs), .o_vga_vsync(vs), .o_vga_de(de), .o_vga_r(r), .o_vga_g(g), .o_vga_b(b),
         .o_audio(audio), .o_audio_left(), .o_audio_right(), .o_frame(frame), .o_gpio(gpio));
 
