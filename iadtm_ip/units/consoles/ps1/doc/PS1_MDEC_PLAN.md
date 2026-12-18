@@ -302,7 +302,8 @@ card, watched through the webcam:
   picture change every 4.9 frames, about 4.3 times a second, where a PS1 shows 15. The
   film keeps its length, so the game drops frames to keep up with the disc. The MDEC
   needs about 20 ms a frame. The likely limit is the CPU's Huffman decode, with every
-  data access its own DDR transaction: `FEAT-087` (GitHub #256).
+  data access its own DDR transaction: `FEAT-087` (GitHub #256). Fixed 2026-12-17: the
+  film now plays at its full 15 ([PS1_FILM_SPEED_PLAN.md](PS1_FILM_SPEED_PLAN.md)).
 
 ### Step 5: done
 

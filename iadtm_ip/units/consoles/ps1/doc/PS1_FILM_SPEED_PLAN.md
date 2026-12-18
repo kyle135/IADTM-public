@@ -339,12 +339,22 @@ with the disc from start to end. The picture is right (webcam stills).
 
 ### Step 5: done
 
-**Status (2026-12-17):** by the counters the film runs at its full 15 frames a second
-(step 4). The webcam method of 2026-12-16 cannot confirm it: at 20 frames a second the
-camera's exposure blends one film frame into the next, so no two camera frames match
-and changes cannot be counted (it worked at 4 frames a second, when changes were far
-apart). What is left is to confirm it by eye, or with a faster camera, then the
-documentation and closing `FEAT-087`.
+**Done (2026-12-17).** The film runs at its full 15 frames a second:
+- **Counters** (step 4): 14.9 frames a second decoded on average, at least 14.1 in every
+  2-second window, and in 19 of 67 windows exactly 30 frames.
+- **Webcam.** At the camera's default 20 frames a second its exposure blends one film
+  frame into the next, so no two camera frames match. At 320 x 240 the camera runs at
+  29.5 frames a second, and the difference between one camera frame and the next then
+  alternates small, large, small, large. 161 of the 180 gaps between changes (run of 450
+  frames, 15.3 s, at about 100 s into the film) are exactly 2 camera frames, a new
+  picture every 68 ms: 14.7 a second, as fine as this camera can resolve a 15-frame
+  film. On 2026-12-16 the picture changed every 4.9 frames at 21 a second. A plain count
+  over the whole run gives 13.8 because the film has still moments (fades, the title
+  text) in which consecutive frames are the same.
+
+The board README, Gate 10, [PS1_HARDWARE.md](PS1_HARDWARE.md) sections 12 and 13 and the
+issue index are updated, and `FEAT-087` is closed. Still open from this plan: V3 for the
+demos and the game's 3D scenes (the BIOS and the film behave).
 
 - The film on the board at 15 frames a second (or the game's own rate, if it is not
   15), measured with the webcam as on 2026-12-16.

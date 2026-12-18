@@ -807,7 +807,24 @@ passes to `ps1_gpu`.
 `hdl/ps1_ddr.sv` serves both from one AXI3 master (64 bits), such as the Zynq's
 `S_AXI_HP0` (`iadtm_fpga/xilinx/zedboard_xc7z020/hdl/zedboard_ps7_hp0.sv`): main RAM at
 `0100_0000h`, the BIOS at `0120_0000h` and sound RAM at `0140_0000h`, one transaction at
-a time, the SPU first. Each CPU access is one 8-byte beat. Sound RAM goes through a
+a time, the SPU first. Main RAM and the BIOS have been made fast enough for films
+(`FEAT-087`, [PS1_FILM_SPEED_PLAN.md](PS1_FILM_SPEED_PLAN.md)), since an access to the PS DDR
+over HP0 takes 16-17 clocks:
+
+- **Writes** go into a buffer of two 32-byte lines with byte strobes and are acknowledged
+  the next cycle. A line goes to the DDR as one burst over the beats it has written when
+  the writer moves to another line, when it is full, after 32 idle cycles, or when a
+  read needs it.
+- **Reads** go through a direct-mapped cache of 256 lines of 32 bytes (8 KB,
+  `MC_LINES`) for main RAM and the BIOS. A hit is acknowledged the next cycle. A miss
+  sends its line from the buffer first, then fills the line with one four-beat burst
+  and answers when its word arrives. Writes update a line the cache holds, so it never
+  holds stale data.
+- **`ps1_perf`** (the board's `make perf_read`) counts accesses by kind with their clocks,
+  the DMA by channel, the CPU's waits, the MDEC's busy time, the AXI transactions and the
+  cache's hits and fills, read over the PS's EMIO GPIO.
+
+Sound RAM goes through a
 direct-mapped cache of 256 lines of 16 bytes (one ADPCM block each), filled with a
 two-beat burst; a hit is taken at once, writes go through to the DDR. The cached data is
 four halfword-lane memories with one write port each, so synthesis puts them in
@@ -818,7 +835,9 @@ The whole PS1 runs this way on the ZedBoard at 33.854 MHz
 (`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`): its memories in the PS DDR, VRAM cut to 256
 rows, a demo program as the BIOS that draws and plays a tune through the ADAU1761 at
 44.08 kHz. It meets timing, passes its simulation, and on the board shows
-the picture and plays the tune.
+the picture and plays the tune. With the user's BIOS and `Silent Hill` it boots and plays
+the opening film at its full 15 frames a second (2026-12-17): during the film 84.5% of
+reads hit the cache, and main RAM takes about 40% of the clocks.
 
 ## 13. The MDEC: `ps1_mdec`
 
@@ -852,8 +871,11 @@ psx-spx and marks each rounding psx-spx leaves open (VERIFY V1 of
   DMA and CPU access; `make mdec_system` runs `sw/cpu/mdec_dma.S` in the whole console:
   two decodes by DMA0 and DMA1 checked in RAM, then the picture through DMA2 to VRAM and
   back.
-- **On the board** (2026-12-16): `Silent Hill`'s opening film plays in colour, shown
-  through the scan-out's 24-bit mode, at about 4 frames a second (`FEAT-087`).
+- **On the board**: `Silent Hill`'s opening film plays in colour, shown through the
+  scan-out's 24-bit mode. On 2026-12-16 it ran at about 4 frames a second. Since
+  2026-12-17 it runs at its full 15 (`FEAT-087`): main RAM's write buffer and read cache
+  (section 12), and a DMA that moves a word every 3 cycles inside a block. The MDEC is
+  busy about 40% of the time.
 - **Not checked yet.** Real hardware's rounding (V1), and what games expect of the
   status and the requests (V4, V5).
 

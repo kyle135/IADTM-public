@@ -16,11 +16,11 @@ exit criteria and the checks that prove them.
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card plays its opening film through the MDEC (2026-12-16: in colour, silent, about 4 frames a second) and goes on to its 3D scenes |
+| **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card plays its opening film through the MDEC (2026-12-16: in colour, silent; at its full 15 frames a second since 2026-12-17) and goes on to its 3D scenes |
 | **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; DMA channels 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
-| **Missing** | Full-speed films on the ZedBoard (`FEAT-087`, [plan](doc/PS1_FILM_SPEED_PLAN.md)), 512 VRAM rows on the ZedBoard (it has 256), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
+| **Missing** | 512 VRAM rows on the ZedBoard (it has 256), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
 | **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR |
-| **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-087` (films at about 4 frames a second on the ZedBoard), `HW-020` |
+| **Open issues** | `FEAT-040`, `FEAT-051`, `HW-020` |
 
 ## Quick Start
 
@@ -114,7 +114,7 @@ Full definitions and checks: [doc/PS1_GATES.md](doc/PS1_GATES.md).
 | 7 | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | 8 | CD-ROM via SD card | Built and simulated; open: XA-ADPCM, the board run, a BIOS's disc check |
 | 9 | DMA controller | Done |
-| 10 | Boots to the BIOS shell or a disc's title screen | In progress: the BIOS shell; `Silent Hill` through its opening film |
+| 10 | Boots to the BIOS shell or a disc's title screen | In progress: the BIOS shell; `Silent Hill` through its opening film, at full speed |
 | 11 | Conformance test suites | Not started |
 | 12 | Commercial compatibility and cycle accuracy | Not started |
 
