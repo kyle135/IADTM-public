@@ -17,7 +17,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [1](#gate-1-sh-2-instruction-set) | SH-2 instruction set | Done (2026-12-13) |
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
-| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-4 of 7 done ([SS_GATE4.md](SS_GATE4.md)): interrupts and registers, timers, DMA (direct and indirect) |
+| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-5 of 7 done ([SS_GATE4.md](SS_GATE4.md)): interrupts and registers, timers, DMA, the DSP's reference model |
 | [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Not started |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Not started |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
@@ -41,7 +41,7 @@ inventory, decisions, memory plan, fit budget and risks, and
   user's console settles the question; the answer is written into `SS_HARDWARE.md` with
   how it was measured.
 - **Reference models.** Our own, in `sw/tools/`, each written from the manuals and
-  checked on its own (`sh2_ref.py`, `sh2_timing.py`; to come: `scu_dsp_ref.py`,
+  checked on its own (`sh2_ref.py`, `sh2_timing.py`, `scu_dsp_ref.py`; to come:
   `vdp2_ref.py`, `vdp1_ref.py`, `scsp_ref.py`). The RTL is compared against them trace
   for trace, pixel for pixel or sample for sample, never against itself.
 - **Programs.** Test programs of our own (`sw/cpu/*.S` and those to come), built with
@@ -186,8 +186,8 @@ directed check that passes, and every DSP program matches the reference bit for 
 **Plan and status.** [`SS_GATE4.md`](SS_GATE4.md), in seven steps. Done (2026-12-17):
 step 1, the interrupt controller and the registers (`ss_scu_tb`); step 2, timers 0 and 1
 (`ss_scu_timer_tb`); step 3, DMA in direct mode (`ss_scu_dma_tb`); step 4, indirect mode
-and `make scu_dma` (`sw/cpu/scu.S` on the whole top). The three unit benches run in
-`make verilator_all`.
+and `make scu_dma` (`sw/cpu/scu.S` on the whole top); step 5, the DSP's reference model
+and assembler (`make scu_dsp_ref`). The three unit benches run in `make verilator_all`.
 
 <a id="gate-5"></a>
 

@@ -234,6 +234,11 @@ scu_dma:
 	cd $(SS_SCU_DMA_DIR) && sim/Vss_scu_sys_tb +ROM=scu.hex && \
 	    sim/Vss_scu_sys_tb +ROM=scu.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
 
+# Gate 4 step 5 (doc/SS_GATE4.md): the SCU DSP's reference model and assembler, written
+# from the SCU manual, checked against the manual's sample programs and directed tests.
+scu_dsp_ref:
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scu_dsp_ref_test.py
+
 # Gate 2 board smoke test: one hit_sh2 on the ZedBoard (syn/ss_sh2_zedboard.sv), 57.23
 # MHz with i_ce every other clock, running eight directed programs from block RAM; the
 # LEDs show the results. sh2_board_rom assembles the programs into the ROM image;
@@ -275,7 +280,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen ss_smpc ss_devregs scu_dma sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen ss_smpc ss_devregs scu_dma scu_dsp_ref sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -313,6 +318,7 @@ help:
 	@echo "  ss_smpc              - Gate 3: the SMPC's commands from the master, on the whole top"
 	@echo "  ss_devregs           - Gate 3: the device registers from the master, on the whole top"
 	@echo "  scu_dma              - Gate 4: the SCU's DMA from the master, on the whole top"
+	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"

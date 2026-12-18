@@ -190,6 +190,33 @@ docs updated.
 - **Checks:** the manual's sample programs give their stated results; directed tests
   per instruction.
 
+**Done (2026-12-17).** `make scu_dsp_ref` (`sw/tools/scu_dsp_ref_test.py`, 505 checks):
+- **`scu_dsp_ref.py`**, from the manual alone (3.3, 4.1-4.5, the assembler appendix):
+  one instruction a step; inside an instruction every part reads the registers as they
+  were before it, and MOV ALU,A, ALL and ALH carry that instruction's ALU result (the
+  manual's sample 2b needs both). The ALU and its flags (V kept until PPAF is read), the
+  signed multiplier, the X, Y and D1 buses with the CT counters, MVI with its ten
+  conditions, JMP and MVI to PC with one delayed instruction, BTM and LPS, END and ENDI
+  (the end interrupt), D0 DMA both ways with DMAH, its add values and the B-bus's 16-bit
+  halves, and the ports PPAF, PPD, PDA and PDD. A disassembler.
+- **`scu_dsp_asm.py`** for the appendix's syntax: labels, `=`/EQU, ORG, ENDS, IF/IFDEF,
+  `$`/`%` numbers and expressions with the manual's priorities, several operations to an
+  arithmetic instruction (two on one bus refused), DMA's add as a suffix.
+- **Checks:** the appendix's sample programs give their stated results (sample 1 copies
+  12 words; 2a and 2b give 2 x 3 + 4 x 5 = 26; sample 3 moves a 3 x 4 matrix, checked
+  against the arithmetic); 46 instructions built by hand from 4.5's bit layouts equal
+  the assembler's words and disassemble back to them, and 7 wrong lines are refused;
+  directed checks of every ALU operation with its flags, the buses, the multiplier,
+  every condition against every flag setting for MVI and JMP, delay slots, loops, a
+  subroutine, LPS counts, END/ENDI, DMA and the ports.
+- **Planted bugs**, each caught: no delay slot, an unsigned multiplier, AD2's carry from
+  bit 31, MOV ALU,A taking the old A, LPS one pass more, SR logical, V not kept, DMAH
+  updating its registers, MVI PC saving the wrong return address, conditions' sense
+  ignored, the assembler's Y source one bit off.
+- Timing: the model counts one cycle an instruction and makes a DMA whole within its
+  instruction (T0 reads 0 after it). How the RTL's DMA overlaps the program, and the
+  cycle counts the gate asks for, are settled with the RTL in step 6.
+
 ### Step 6: the DSP in RTL
 
 - `ss_scu_dsp`: PPAF (EX, LE, the program address, the flags; reading clears V and E),
@@ -259,3 +286,21 @@ adds its own.
   address after the last entry; to be checked against the figure and measured. The
   manual forbids indirect mode for reads from the CD block's buffer; that is not
   enforced.
+- **I. The DSP where the manual is silent** (`scu_dsp_ref.py`; each to be measured
+  with a DSP program on the user's Saturn):
+  - BTM jumps after one delayed instruction, as JMP and MVI to PC do (the manual says
+    so of jumps and of MVI to PC; BTM's figure is an image).
+  - With an ALU NOP, MOV ALU,A, ALL and ALH carry A unchanged; the 32-bit operations
+    (AND to SUB, the shifts) keep ACH in the 48-bit result. ADD and SUB set V on a
+    32-bit signed overflow (the page says 48 bits, copied from AD2).
+  - D1 and MVI writes to PL leave PH (the X-bus's MOV [s],P sign-extends, as the manual
+    says); a D1 write wins over an X-bus write to P, and a CT written by D1 over its
+    increment. A RAM read by several buses in one instruction gives them one word and
+    adds 1 to its CT once.
+  - The multiplier is signed.
+  - DMA: a count of 0 is 256; a count is the number of words (the appendix's sample 3
+    loads three words with a count of 2; the check uses 3); reads add 0 or 1
+    longword (bit 15), writes 0-64; a write to the B-bus is two 16-bit halves 2 x add
+    bytes apart; a load into program RAM starts at address 0; the transfer is done whole
+    within the DMA instruction.
+
