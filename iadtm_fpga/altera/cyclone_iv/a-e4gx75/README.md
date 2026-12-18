@@ -123,6 +123,7 @@ CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 | `hdl/` | Board RTL (`gx75_*`) |
 | `bringup/` | Quartus project, pin assignments and timing constraints |
 | `ip/pcie_avmm/` | Script for the PCIe Platform Designer system (`make pcie-ip`); transceiver reconfiguration block `gx75_gxb_reconfig.v` and its clearbox parameters (`make gxb-reconfig`) |
+| `hvl/` | Board bench (`make board_check`) and its stand-ins for the vendor IP |
 | `sw/fw/` | CPU firmware: boot ROM loader and demo program |
 | `sw/host/` | Linux host tools: `gx75_pcie.py`, `gx75_ddr2.py`, `gx75_cpu.py`, `gx75_gxb.py`, `gx75_jtag.py` |
 | `sw/` (rest) | Legacy Windows PCIe driver collateral for the vendor image |
@@ -178,6 +179,56 @@ Loader replaces the running image. The vendor demo image read from the flash
 before the first write is kept at `bringup/flash_backup.jic` on the bring-up
 host; `quartus_pgm --mode=JTAG --operation="ipv;bringup/flash_backup.jic"`
 puts it back.
+
+## Board bench
+
+`make board_check` (also `make verilator_all`) runs `hvl/gx75_board_tb.sv` in Verilator
+(VER-068): `gx75_bringup_top` built from the Quartus project's source list, running the
+board's boot firmware (`sw/fw/boot_rom.hex`), in about 80 s for 73 ms of board time.
+`SYNTHESIS` is not defined, so the CPU's simulation checks run. It needs Verilator 5.052,
+the repository's pinned version (`VERILATOR_HOME`): Ubuntu 24.04's 5.020 cannot build the
+CPU's assertions, so the bench is not in the `unit_bench_gate` workflow. What is not RTL in the
+repository is replaced by stand-ins of our own:
+
+| File | Stands for |
+| --- | --- |
+| `hvl/altera_mf_model.sv` | `altpll` (with the dynamic phase stepping `gx75_ddr2_pll` uses), `altddio_out`, `altddio_bidir`, `dcfifo` (show-ahead; a write while full or a read while empty is reported), `altsyncram` (the mailbox's dual-clock RAM) |
+| `hvl/gx75_pcie_model.sv` | the generated PCIe system `gx75_pcie`, as seen from its Avalon-MM BAR bridges (a host-driven master per BAR, pipelined reads), and the ALTGX_RECONFIG block `gx75_gxb_reconfig` (offset cancellation, analog writes and read-back) |
+| `../qmtech_ep4cgx150/hvl/sld_virtual_jtag_model.sv` | the virtual JTAG node (idle) |
+| `../../../hvl/ddr2_sodimm_model.sv` | the 1 GiB module: two ranks, 14 row bits, 4 banks (BA2 ignored), with JEDEC initialization, bank state, timing and write DQ/DQS checks |
+
+The DDR2 model's read round trip, 6.4 ns, was chosen so that the firmware's calibration
+lands where the board's did: it reports phase 46, slot 6 on every lane (the board: phase
+45-47, slot 6). Its window is 32 steps (the board's 27-28; the model has no jitter).
+
+The bench checks, in order: the PLLs lock and the link comes up after offset
+cancellation; the BAR0 registers (ID, scratch RAM with byte-enable writes and pipelined
+reads, the general-purpose register, the unmapped value, the access counters); the
+boot firmware (magic, version, calibration done with every lane at one slot, its
+64 KiB DDR2 test clean, the loader idle); all four BAR2 pages (both ranks) with
+byte-enable writes and pipelined reads, against a shadow copy and against the DRAM
+model, which checks the page register and the rank/row/bank/column split; a CPU DDR2
+test issued through the mailbox while the host reads and writes BAR2 (the `HW-030`
+traffic); the transceiver settings (VOD 4, pre-emphasis 0 written after the core
+leaves reset, a host write and read-back, and the generated values replaced again,
+by exactly one write, after a link down); BAR0 and BAR2 after the link down; and CPU run control through BAR0
+`0x2038`. `BOARD_TB_ARGS="+OPS=n +SEED=n"` sets the random writes per BAR2 page (default
+64) and the seed. The bench also failed, as it should, against four deliberately broken
+copies of the design: two bank-address bits swapped in the controller's bus map (only
+the DRAM-model check sees it), mailbox writes from the host dropped, the transceiver
+settings not rewritten after the core leaves reset, and BAR2 byte enables ignored.
+
+Ordering: BAR0 and BAR2 have separate Avalon-MM bridges, and `gx75_ddr2_port` takes the
+page register (BAR0 `0x2030`) when it queues each BAR2 request, so nothing in the design
+orders a page write against the BAR2 accesses that follow it. In the bench, with the
+two bridges driven independently, BAR2 writes issued at once after a page write used
+the old page. The bench reads the page back before using BAR2, as a driver should;
+`gx75_ddr2.py pages` does not, and passed on the board, so the hard IP's own ordering
+appears to cover it there.
+
+Not covered: the hard IP, the transceivers and link training (`HW-030`'s receive errors
+cannot be reproduced here), the clock meters' windows (0.17 s each), the virtual JTAG
+register.
 
 ## Hardware Bring-Up
 

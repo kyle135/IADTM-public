@@ -260,6 +260,44 @@ ejtag_check:
 		-o V$(EJTAG_TB) $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(EJTAG_TB_FILES)
 	cd $(EJTAG_RUN_DIR) && $(BOARD_ROOT)/hvl/run_ejtag_check.sh $(EJTAG_TB_DIR)/V$(EJTAG_TB) $(OPENOCD_SIM)
 
+# Board bench in Verilator (VER-068): hvl/ml505_board_tb.sv runs fpga_top, built from the
+# same sources as the bitstream, with stand-ins for the Virtex-5 primitives, the JTAG user
+# registers and the Endpoint Block Plus (which also plays the root port), and models of
+# the ZBT SRAM, the DDR2 SODIMM (../../hvl) and the CH7301C. The boot ROM gets the bench's
+# CPU program (hvl/ml505_bench_rom.hex, copied to sw/boot_rom.hex in the run directory),
+# so neither the MIPS toolchain nor the Xilinx core is needed. XILINX_ISE is defined as for
+# the bitstream (the CPU's ISE variants); SYNTHESIS is not, so the CPU's simulation checks
+# stay on. Packages go first (older Verilator releases need them before their users).
+# BOARD_TB_ARGS takes
+# +OPS=n (random operations per memory) and +SEED=n.
+BOARD_TB       := ml505_board_tb
+BOARD_TB_DIR   ?= $(BUILD_DIR)/board_tb
+BOARD_TB_ARGS  ?=
+BOARD_TB_FILES := $(BOARD_ROOT)/hvl/virtex5_prims_model.sv $(BOARD_ROOT)/hvl/bscan_virtex5_model.sv \
+                  $(BOARD_ROOT)/hvl/pcie_blk_plus_model.sv $(BOARD_ROOT)/hvl/zbt_pipelined_sram_model.sv \
+                  $(IADTM_ROOT)/iadtm_fpga/hvl/ddr2_sodimm_model.sv \
+                  $(IADTM_IP)/units/peripheral/i2c/hdl/i2c_slave.sv \
+                  $(BOARD_ROOT)/hvl/$(BOARD_TB).sv
+
+board_check: SHELL := /bin/bash
+board_check:
+	@test -n "$(VERILATOR)" || { echo "Missing Verilator (VERILATOR_HOME=$(VERILATOR_HOME))" >&2; exit 1; }
+	mkdir -p $(BOARD_TB_DIR)/sw
+	cp $(BOARD_ROOT)/hvl/ml505_bench_rom.hex $(BOARD_TB_DIR)/sw/boot_rom.hex
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(BOARD_TB) +define+XILINX_ISE \
+		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP \
+		--Mdir $(BOARD_TB_DIR)/obj -o V$(BOARD_TB) $(filter %_pkg.sv,$(SOURCES)) \
+		$(filter-out %_pkg.sv,$(SOURCES)) $(BOARD_TB_FILES) \
+		> $(BOARD_TB_DIR)/build.log 2>&1 || { tail -40 $(BOARD_TB_DIR)/build.log; exit 1; }
+	cd $(BOARD_TB_DIR) && set -o pipefail && ./obj/V$(BOARD_TB) $(BOARD_TB_ARGS) | tee board_check.log
+	@grep -q 'SIMULATION PASS' $(BOARD_TB_DIR)/board_check.log && \
+	 ! grep -qE '^\[(FAIL|TIMEOUT)\]' $(BOARD_TB_DIR)/board_check.log
+
+# `make verilator_all` runs the board bench (VER-059's hook: no TOPS here).
+VERILATOR_ALL_TARGETS := board_check
+verilator_all: $(VERILATOR_ALL_TARGETS)
+.PHONY: board_check
+
 clean:
 	rm -rf $(BUILD_DIR)
 	$(MAKE) -C $(BOARD_ROOT)/sw clean

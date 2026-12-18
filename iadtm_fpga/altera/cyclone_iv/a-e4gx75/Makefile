@@ -138,8 +138,45 @@ pcie-rescan:
 bringup: bit
 program-bringup: program
 
+# Board bench in Verilator (VER-068): hvl/gx75_board_tb.sv runs gx75_bringup_top, built
+# from the Quartus project's source list (less the transceiver reconfiguration clearbox,
+# which needs Altera cells), with stand-ins for the altera_mf megafunctions, the generated
+# PCIe system and the reconfiguration block (hvl/), the QMTECH board's idle virtual-JTAG
+# node, and the DDR2 SODIMM model (../../../hvl). The CPU runs the board's boot firmware,
+# sw/fw/boot_rom.hex, which gx75_ahb_ram reads as ../sw/fw/boot_rom.hex: the bench runs
+# from build/. SYNTHESIS is not defined, so the CPU's simulation checks stay on. Packages
+# go first (older Verilator releases need them before their users).
+# BOARD_TB_ARGS takes +OPS=n (random writes per BAR2 page) and +SEED=n.
+BOARD_ROOT     := $(abspath $(THIS_MAKEFILE_DIRECTORY))
+BOARD_TB       := gx75_board_tb
+BOARD_TB_DIR   := $(BOARD_ROOT)/build
+BOARD_TB_ARGS  ?=
+BOARD_RTL      := $(addprefix $(BOARD_ROOT)/$(PROJECT_DIR)/,$(shell tr -d '\r' < $(BOARD_ROOT)/$(PROJECT_DIR)/$(PROJECT).qsf | \
+                  awk '$$3 ~ /^(SYSTEM)?VERILOG_FILE$$/ && $$4 !~ /gx75_gxb_reconfig\.v$$/ {print $$4}'))
+BOARD_TB_FILES := $(BOARD_ROOT)/hvl/altera_mf_model.sv $(BOARD_ROOT)/hvl/gx75_pcie_model.sv \
+                  $(BOARD_ROOT)/../qmtech_ep4cgx150/hvl/sld_virtual_jtag_model.sv \
+                  $(BOARD_ROOT)/../../../hvl/ddr2_sodimm_model.sv $(BOARD_ROOT)/hvl/$(BOARD_TB).sv
+
+board_check: SHELL := /bin/bash
+board_check:
+	@test -n "$(VERILATOR)" || { echo "Missing Verilator (VERILATOR_HOME=$(VERILATOR_HOME))" >&2; exit 1; }
+	mkdir -p $(BOARD_TB_DIR)
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(BOARD_TB) \
+		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP \
+		--Mdir $(BOARD_TB_DIR)/obj -o V$(BOARD_TB) $(filter %_pkg.sv,$(BOARD_RTL)) \
+		$(filter-out %_pkg.sv,$(BOARD_RTL)) $(BOARD_TB_FILES) \
+		> $(BOARD_TB_DIR)/build.log 2>&1 || { tail -40 $(BOARD_TB_DIR)/build.log; exit 1; }
+	cd $(BOARD_TB_DIR) && set -o pipefail && ./obj/V$(BOARD_TB) $(BOARD_TB_ARGS) | tee board_check.log
+	@grep -q 'SIMULATION PASS' $(BOARD_TB_DIR)/board_check.log && \
+	 ! grep -qE '^\[(FAIL|TIMEOUT)\]' $(BOARD_TB_DIR)/board_check.log
+
+# `make verilator_all` runs the board bench (VER-059's hook: no TOPS here).
+VERILATOR_ALL_TARGETS := board_check
+verilator_all: $(VERILATOR_ALL_TARGETS)
+.PHONY: board_check verilator_all
+
 clean:
-	rm -rf bringup/db bringup/incremental_db bringup/output_files
+	rm -rf bringup/db bringup/incremental_db bringup/output_files $(BOARD_TB_DIR)
 	rm -f  bringup/*.rpt bringup/*.smsg bringup/*.log
 
 help:
@@ -154,7 +191,8 @@ help:
 	  '  make fw           - build the boot ROM image and the demo program (sw/fw)' \
 	  '  make pcie-ip      - generate the PCIe Platform Designer system (ip/pcie_avmm)' \
   '  make gxb-reconfig - regenerate ip/pcie_avmm/gx75_gxb_reconfig.v (clearbox)' \
-	  '  make clean        - remove Quartus build output' \
+	  '  make board_check  - board bench in Verilator (hvl/gx75_board_tb.sv; also make verilator_all)' \
+	  '  make clean        - remove Quartus build output and the bench build' \
 	  '' \
 	  'Variables:' \
 	  '  CABLE="USB-Blaster [x-y]" (default: first jtagconfig entry)  PCIE_BDF=0000:bb:dd.f  QUARTUS=/path/to/quartus/bin'
