@@ -4,12 +4,16 @@
 // Author:    Kyle D. Gilsdorf
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 // Project:   PS1 FPGA
-// Description: The GPU waiting for VRAM (make gpu_wait_smoke, FEAT-091 step 1)
-//      Two GPUs take the same GP0 and GP1 stream: u_ref with VRAM on chip (EXT_VRAM = 0),
+// Description: The GPU waiting for VRAM (make gpu_wait_smoke, FEAT-091 steps 1 and 2)
+//      Three GPUs take the same GP0 and GP1 stream: u_ref with VRAM on chip (EXT_VRAM = 0),
 //      u_dut with VRAM outside (EXT_VRAM = 1) on ps1_vram_wait_model, which turns
-//      requests away and delays reads at random. Their VRAM must come out equal, and so
-//      must every GPUREAD word (C0h and GP1 10h-1Fh) and every GPUSTAT read at an idle
-//      point (bits 13 and 31 follow the video timing and are left out).
+//      requests away and delays reads at random, and u_ddr with VRAM outside on
+//      ps1_vram_ddr and ps1_axi_mem_model (its cache, write buffer and line fills, with
+//      random AXI delays, and its scan-out reading ahead whenever GP1 turns the display
+//      on). Their VRAM must come out equal (u_ddr's in the AXI model's memory, once its
+//      write buffer has sent everything), and so must every GPUREAD word (C0h and GP1
+//      10h-1Fh) and every GPUSTAT read at an idle point (bits 13 and 31 follow the video
+//      timing and are left out).
 //      The stream starts by writing random texels and CLUTs to x 512-1023 of rows 0-63
 //      and 256-319, then mixes random E1h-E6h, fills, A0h, C0h, 80h, flat, shaded and
 //      textured rectangles, triangles and quads, lines and polylines, 01h, 1Fh, no-ops
@@ -176,6 +180,8 @@ module ps1_gpu_wait_tb;
     wire [31:0] r_wdat, r_rdat, r_dwdat;
     wire        d_sel, d_gp1, d_we, d_re, d_ack, d_dwr, d_wrdy;
     wire [31:0] d_wdat, d_rdat, d_dwdat;
+    wire        x_sel, x_gp1, x_we, x_re, x_ack, x_dwr, x_wrdy;
+    wire [31:0] x_wdat, x_rdat, x_dwdat;
     wire        v_we, v_re, v_wait;
     wire [18:0] v_waddr, v_raddr, v_scan;
     wire [15:0] v_wdat, v_rdat, v_sdat;
@@ -188,6 +194,10 @@ module ps1_gpu_wait_tb;
         .o_we ( d_we ), .o_re ( d_re ), .i_rdat ( d_rdat ), .i_ack ( d_ack ),
         .o_dma_wr ( d_dwr ), .o_dma_wdat ( d_dwdat ), .i_dma_wrdy ( d_wrdy ));
 
+    ps1_gpu_wait_drv u_xdrv (.i_clk ( clk ), .o_sel ( x_sel ), .o_gp1 ( x_gp1 ), .o_wdat ( x_wdat ),
+        .o_we ( x_we ), .o_re ( x_re ), .i_rdat ( x_rdat ), .i_ack ( x_ack ),
+        .o_dma_wr ( x_dwr ), .o_dma_wdat ( x_dwdat ), .i_dma_wrdy ( x_wrdy ));
+
     ps1_gpu #( .VRAM_ROWS ( 512 ), .EXT_VRAM ( 1'b0 ) ) u_ref (
         .i_clk ( clk ), .i_rst_n ( rst_n ),
         .i_sel ( r_sel ), .i_gp1 ( r_gp1 ), .i_wdat ( r_wdat ), .i_we ( r_we ), .i_re ( r_re ),
@@ -198,7 +208,8 @@ module ps1_gpu_wait_tb;
         .o_hblank ( ), .o_vblank ( ), .o_dot ( ),
         .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ),
         .i_vram_rdat ( 16'd0 ), .i_vram_wait ( 1'b0 ), .o_scan_vaddr ( ), .i_scan_vdat ( 16'd0 ),
-        .o_irq ( ));
+        .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
+        .o_scan_lreq_n ( ), .o_irq ( ));
 
     ps1_gpu #( .VRAM_ROWS ( 512 ), .EXT_VRAM ( 1'b1 ) ) u_dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ),
@@ -211,7 +222,76 @@ module ps1_gpu_wait_tb;
         .o_vram_we ( v_we ), .o_vram_waddr ( v_waddr ), .o_vram_wdat ( v_wdat ),
         .o_vram_re ( v_re ), .o_vram_raddr ( v_raddr ), .i_vram_rdat ( v_rdat ),
         .i_vram_wait ( v_wait ), .o_scan_vaddr ( v_scan ), .i_scan_vdat ( v_sdat ),
-        .o_irq ( ));
+        .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
+        .o_scan_lreq_n ( ), .o_irq ( ));
+
+    // the third GPU: VRAM in the AXI model's DDR, through ps1_vram_ddr
+    wire        e_we, e_re, e_wait, e_busy, e_err, e_stb;
+    wire [18:0] e_waddr, e_raddr, e_scan;
+    wire [15:0] e_wdat, e_rdat, e_sdat, e_sdat2;
+    wire [ 8:0] e_ly;
+    wire [ 9:0] e_lx;
+    wire [10:0] e_ln;
+    logic       mem_rst_n = 1'b0;
+    wire [31:0] araddr, awaddr;
+    wire [ 5:0] arid, rid, awid, wid, bid;
+    wire [ 3:0] arlen, awlen;
+    wire [ 1:0] arsize, arburst, rresp, awsize, awburst, bresp;
+    wire        arvalid, arready, rlast, rvalid, rready, awvalid, awready;
+    wire [63:0] rdata, wdata;
+    wire [ 7:0] wstrb;
+    wire        wlast, wvalid, wready, bvalid, bready;
+
+    ps1_gpu #( .VRAM_ROWS ( 512 ), .EXT_VRAM ( 1'b1 ) ) u_ddr (
+        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_sel ( x_sel ), .i_gp1 ( x_gp1 ), .i_wdat ( x_wdat ), .i_we ( x_we ), .i_re ( x_re ),
+        .o_rdat ( x_rdat ), .o_ack ( x_ack ),
+        .i_dma_wr ( x_dwr ), .i_dma_wdat ( x_dwdat ), .o_dma_wrdy ( x_wrdy ),
+        .i_dma_rd ( 1'b0 ), .o_dma_rdat ( ), .o_dma_rrdy ( ), .o_dma_req ( ),
+        .i_vclk ( clk ), .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ),
+        .o_hblank ( ), .o_vblank ( ), .o_dot ( ),
+        .o_vram_we ( e_we ), .o_vram_waddr ( e_waddr ), .o_vram_wdat ( e_wdat ),
+        .o_vram_re ( e_re ), .o_vram_raddr ( e_raddr ), .i_vram_rdat ( e_rdat ),
+        .i_vram_wait ( e_wait ), .o_scan_vaddr ( e_scan ), .i_scan_vdat ( e_sdat ),
+        .i_scan_vdat2 ( e_sdat2 ), .o_scan_lreq_stb ( e_stb ), .o_scan_lreq_y ( e_ly ),
+        .o_scan_lreq_x ( e_lx ), .o_scan_lreq_n ( e_ln ), .o_irq ( ));
+
+    ps1_vram_ddr u_vd (
+        .i_clk ( clk ), .i_rst_n ( mem_rst_n ), .o_busy ( e_busy ), .o_err ( e_err ),
+        .o_hit ( ), .o_fill ( ),
+        .i_we ( e_we ), .i_waddr ( e_waddr ), .i_wdat ( e_wdat ), .i_re ( e_re ), .i_raddr ( e_raddr ),
+        .o_rdat ( e_rdat ), .o_wait ( e_wait ),
+        .i_vclk ( clk ), .i_vrst_n ( mem_rst_n ), .i_lreq_stb ( e_stb ), .i_lreq_y ( e_ly ),
+        .i_lreq_x ( e_lx ), .i_lreq_n ( e_ln ), .i_vaddr ( e_scan ), .o_vdat ( e_sdat ),
+        .o_vdat2 ( e_sdat2 ), .o_underrun ( ), .o_underruns ( ),
+        .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arsize ( arsize ),
+        .o_arburst ( arburst ), .o_arvalid ( arvalid ), .i_arready ( arready ),
+        .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ),
+        .i_rvalid ( rvalid ), .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awid ( awid ), .o_awlen ( awlen ), .o_awsize ( awsize ),
+        .o_awburst ( awburst ), .o_awvalid ( awvalid ), .i_awready ( awready ),
+        .o_wdata ( wdata ), .o_wid ( wid ), .o_wstrb ( wstrb ), .o_wlast ( wlast ),
+        .o_wvalid ( wvalid ), .i_wready ( wready ),
+        .i_bid ( bid ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ));
+
+    ps1_axi_mem_model #( .BASE ( 32'h0180_0000 ), .WORDS ( 1 << 17 ), .MAX_WAIT ( 12 ) ) u_axi (
+        .i_clk ( clk ), .i_rst_n ( mem_rst_n ),
+        .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arsize ( arsize ),
+        .i_arburst ( arburst ), .i_arvalid ( arvalid ), .o_arready ( arready ),
+        .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ),
+        .o_rvalid ( rvalid ), .i_rready ( rready ),
+        .i_awaddr ( awaddr ), .i_awid ( awid ), .i_awlen ( awlen ), .i_awsize ( awsize ),
+        .i_awburst ( awburst ), .i_awvalid ( awvalid ), .o_awready ( awready ),
+        .i_wdata ( wdata ), .i_wid ( wid ), .i_wstrb ( wstrb ), .i_wlast ( wlast ),
+        .i_wvalid ( wvalid ), .o_wready ( wready ),
+        .o_bid ( bid ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ));
+
+    longint e_nwait = 0, e_nfill = 0, e_nscan = 0;
+    always @(posedge clk) if (rst_n) begin
+        if (e_wait) e_nwait++;
+        if (u_vd.o_fill) e_nfill++;
+        if (u_vd.w_rd_end && int'(u_vd.r_kind) == 3) e_nscan++;
+    end
 
     ps1_vram_wait_model u_mem (
         .i_clk ( clk ), .i_en ( wait_en ),
@@ -413,12 +493,18 @@ module ps1_gpu_wait_tb;
         $display("gpu_wait: seed %0d, %0d primitives, %0d stream entries, waits: %0d%% turned away, %0d%% of reads delayed",
                  seed, n, ops.size(), prej, pdly);
 
+        // the third GPU's VRAM: whatever the DDR held, cleared after reset
+        for (int i = 0; i < (1 << 17); i++) u_axi.mem[i] = {$urandom(), $urandom()};
         repeat (5) @(posedge clk);
+        mem_rst_n = 1'b1;
+        @(posedge clk);
+        while (e_busy) @(posedge clk);
         rst_n = 1'b1;
         repeat (5) @(posedge clk);
         fork
             u_rdrv.run(ops);
             u_ddrv.run(ops);
+            u_xdrv.run(ops);
             begin
                 // about ten times what a stream needs
                 repeat (2_000_000 + n * 30_000) @(posedge clk);
@@ -426,8 +512,10 @@ module ps1_gpu_wait_tb;
                 $finish;
             end
         join_any
-        wait (u_rdrv.done && u_ddrv.done);
+        wait (u_rdrv.done && u_ddrv.done && u_xdrv.done);
         repeat (10) @(posedge clk);
+        // the third GPU's writes still in its buffer go to the DDR
+        do repeat (64) @(posedge clk); while (u_vd.r_wb_v != '0 || int'(u_vd.r_st) != 0);
 
         // GPUREAD and GPUSTAT words
         check(u_rdrv.results.size() == u_ddrv.results.size(),
@@ -435,6 +523,12 @@ module ps1_gpu_wait_tb;
         for (int i = 0; i < u_rdrv.results.size() && i < u_ddrv.results.size(); i++)
             check(u_rdrv.results[i] == u_ddrv.results[i],
                   $sformatf("result %0d: %h, reference %h", i, u_ddrv.results[i], u_rdrv.results[i]));
+        check(u_rdrv.results.size() == u_xdrv.results.size(),
+              $sformatf("DDR GPU result count %0d, %0d", u_rdrv.results.size(), u_xdrv.results.size()));
+        for (int i = 0; i < u_rdrv.results.size() && i < u_xdrv.results.size(); i++)
+            check(u_rdrv.results[i] == u_xdrv.results[i],
+                  $sformatf("DDR GPU result %0d: %h, reference %h", i, u_xdrv.results[i], u_rdrv.results[i]));
+        check(!e_err, "ps1_vram_ddr o_err");
         // VRAM
         begin
             int bad, drawn;
@@ -449,6 +543,18 @@ module ps1_gpu_wait_tb;
             end
             $display("gpu_wait: %0d of 524288 pixels non-zero, %0d differ; %0d GPUREAD/GPUSTAT words",
                      drawn, bad, u_rdrv.results.size());
+            bad = 0;
+            for (int i = 0; i < 1024 * 512; i++) begin
+                logic [15:0] d;
+                d = u_axi.mem[i >> 2][16 * (i % 4) +: 16];
+                if (u_ref.g_vram.u_vram.r_mem[i] != d) begin
+                    bad++;
+                    check(1'b0, $sformatf("DDR VRAM (%0d, %0d): %h, reference %h", i % 1024, i / 1024,
+                                          d, u_ref.g_vram.u_vram.r_mem[i]));
+                end
+            end
+            $display("gpu_wait: DDR GPU: %0d pixels differ, %0d fills, %0d scan-out bursts, %0d cycles of wait",
+                     bad, e_nfill, e_nscan, e_nwait);
         end
         $display("gpu_wait: %0d requests taken, %0d turned away, %0d reads delayed, %0d cycles of wait",
                  u_mem.n_take, u_mem.n_rej, u_mem.n_dly, u_mem.n_wait);

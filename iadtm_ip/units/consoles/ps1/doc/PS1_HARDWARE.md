@@ -636,6 +636,12 @@ second port of `ps1_vram`, on that clock.
   the picture comes out one VGA pixel later than a 15-bit one. The 512 and 640 wide modes
   have one clock a pixel, too few for the 1.5 reads a 24-bit pixel needs: they still show
   15-bit pixels. `make scanout_smoke` checks both depths against a VRAM model.
+- With `LBUF = 1` (set by `ps1_gpu`'s `EXT_VRAM`) the scan-out reads `ps1_vram_ddr`'s line
+  buffer instead, which gives two halfwords a read (x on `i_vdat`, x + 1 on `i_vdat2`):
+  every width then shows 24-bit colour, one read a pixel, at the 15-bit picture's place.
+  In the first clock of each VGA line `o_lreq_*` gives the row the line after next shows,
+  its first halfword and its halfwords (0 when that line has no picture), so the line
+  buffer can read it ahead (section 12).
 - Black outside the picture, in blanking, and while GP1(03h) has the display off.
 - The display registers cross from the GPU clock through two flip-flops. The scan-out
   takes a new set once a frame, after the last visible line.
@@ -656,9 +662,11 @@ Port A comes out as `o_vram_we`, `o_vram_waddr`, `o_vram_wdat`, `o_vram_re`,
 - the memory may raise the wait only with a request, or after a taken read.
 
 While it is high the engine's registers, FIFO pops and CLUT cache hold; GP0 pushes, GP1,
-GPUSTAT and the video timing go on. `make gpu_wait_smoke` draws random streams on a GPU
-with on-chip VRAM and on one whose VRAM turns requests away and delays reads at random,
-and compares their VRAM, GPUREAD and GPUSTAT.
+GPUSTAT and the video timing go on. The scan-out then reads through a line buffer
+(`i_scan_vdat2`, `o_scan_lreq_*`). `make gpu_wait_smoke` draws random streams on a GPU
+with on-chip VRAM, on one whose VRAM turns requests away and delays reads at random, and
+on one with VRAM in `ps1_vram_ddr` on the AXI model (section 12), and compares their VRAM,
+GPUREAD and GPUSTAT.
 
 ## 10. The SPU: `ps1_spu`
 
@@ -852,6 +860,57 @@ rows, a demo program as the BIOS that draws and plays a tune through the ADAU176
 the picture and plays the tune. With the user's BIOS and `Silent Hill` it boots and plays
 the opening film at its full 15 frames a second (2026-12-17): during the film 84.5% of
 reads hit the cache, and main RAM takes about 40% of the clocks.
+
+### VRAM in DDR: `ps1_vram_ddr`
+
+`hdl/ps1_vram_ddr.sv` (`FEAT-091`, [PS1_VRAM_512_PLAN.md](PS1_VRAM_512_PLAN.md) steps 2
+and 3) holds a GPU's whole 1 MB of VRAM (`ps1_gpu` with `EXT_VRAM = 1`) in a DDR behind a
+second AXI3 master, pixel (x, y) at `0180_0000h + 2048 y + 2 x`. It is simulated; no
+board uses it yet (step 4).
+
+- **The cache.** A direct-mapped cache of `CACHE_ROWS` x 1024 pixels (256 rows, 512 KB:
+  the block RAM VRAM's 256 rows use today), lines of 16 pixels indexed by {y[7:0],
+  x[9:4]}, so its tag is y[8]. The tags are in distributed RAM and read at once, so a
+  request is judged in its own cycle: a read that hits is taken and its data come the
+  next cycle; a read that misses is not taken (the wait) until its line is filled, with
+  one four-beat burst. No request is taken while a line fills, since the fill owns the
+  banks (a GPU reset by GP1 00h or 01h may drop the read that missed).
+- **Writes** are write-through without write-allocate: into a buffer of four 32-byte
+  lines with a mask, and into the cache when it holds the line. A buffer line goes to
+  the DDR as one burst over the beats it has written when the GPU moves to another line,
+  when it is full, after 32 idle cycles, or when a fill needs it; a fill always waits for
+  the buffer to send its line, so the DDR is current. A write waits only while its line
+  is being sent or every buffer line holds another line.
+- **The scan-out** reads the DDR, never the cache. Each span the scan-out asks for (the
+  row of the line after next) is queued, four deep, and read in aligned 16-beat bursts
+  into a line buffer of four rows (slot y[1:0], 2 block RAM tiles) that the scan-out reads
+  on its own clock, two halfwords a read. Scan-out bursts go first on the port. A row not
+  complete when its line starts shows black for that whole line and is counted
+  (`o_underruns`, and `o_underrun` for an LED). A row has two VGA lines (about 2,150
+  PS1 clocks) to arrive, four in the 240-line modes.
+- **One transaction at a time**, as in `ps1_ddr`: a scan-out burst, then a line fill (or
+  the buffer line it needs), then a buffer line.
+- **After reset** the tags are cleared and the 1 MB is written with zeros (`CLEAR`, about
+  a million cycles on the AXI model), with `o_busy` high: the PS1 stays in reset.
+
+`make vram_ddr_smoke` checks the GPU port alone on `ps1_axi_mem_model` (random delays,
+the DDR starting as random bytes) against a reference memory: opaque and blended spans,
+texture rows, CLUTs, scattered pixels, a write and at once a read of the same pixel, rows
+y and y + 256 on one cache line. Every read's data must match, and so must the DDR once
+the buffer has sent everything; also with a cache of 128 rows and two buffer lines. Eight
+planted bugs fail it (a write that does not update a cached line, a fill that does not
+wait for the buffer, a write merged into a line as it is chosen to be sent or while it
+is sent, the tag ignored, every strobe set, the read data not held, a burst from beat 0).
+`make scanout_smoke` checks the scan-out through the line buffer in every width, depth
+and line count, while a GPU-like stream keeps the port busy every cycle: no line may be
+late with random delays, nor with every handshake at 12 cycles (a burst's data 24 cycles
+after it is asked for; the board's HP0 takes 16-17 for a whole access) and beats one a
+cycle. With beats every second cycle at the longest waits, only 640 x 480 24-bit (16
+bursts a line) falls behind. A port made too slow on purpose must give late lines, each
+black from end to end. Five planted bugs fail it (x + 1 not read, a late line shown as
+it arrives, two slots for four, the last chunk dropped, a 24-bit span cut short); a sixth
+(taking a completed span whose slot has since been asked for again) cannot happen with a
+four-deep queue and four slots, so that check is only a defence.
 
 ## 13. The MDEC: `ps1_mdec`
 

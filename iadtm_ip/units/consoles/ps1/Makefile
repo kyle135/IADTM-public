@@ -91,11 +91,11 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
 	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
@@ -189,15 +189,28 @@ perf_smoke:
 		$(PS1_DIRECTORY)/hdl/ps1_perf.sv $(PS1_DIRECTORY)/hvl/ps1_perf_tb.sv
 	./obj_dir_ps1_perf_tb/Vps1_perf_tb
 
-# The GPU's scan-out in 24-bit and 15-bit colour (FEAT-085 step 4: films show 24-bit)
+# The GPU's scan-out in 24-bit and 15-bit colour (FEAT-085 step 4: films show 24-bit); then
+# through ps1_vram_ddr's line buffer on the AXI model (FEAT-091 step 3): every mode, with
+# random and the most AXI delays, no line late; and a port too slow, lines late and black
 scanout_smoke:
 	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_gpu_scanout_tb \
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
 		--Mdir obj_dir_ps1_gpu_scanout_tb -o Vps1_gpu_scanout_tb \
 		$(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv $(PS1_DIRECTORY)/hvl/ps1_gpu_scanout_tb.sv
 	./obj_dir_ps1_gpu_scanout_tb/Vps1_gpu_scanout_tb
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_scanout_ddr_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir obj_dir_ps1_scanout_ddr_tb -o Vps1_scanout_ddr_tb \
+		$(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv $(PS1_DIRECTORY)/hdl/ps1_vram_ddr.sv \
+		$(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv $(PS1_DIRECTORY)/hvl/ps1_scanout_ddr_tb.sv
+	set -e; cd obj_dir_ps1_scanout_ddr_tb; \
+	./Vps1_scanout_ddr_tb +SEED=1 +verilator+seed+1 | tee random.log; grep -q "^PASS" random.log; \
+	./Vps1_scanout_ddr_tb +SEED=2 +verilator+seed+2 +AXI_WORST +AXI_BEAT_WAIT=0 | tee worst.log; grep -q "^PASS" worst.log; \
+	./Vps1_scanout_ddr_tb +SEED=3 +verilator+seed+3 +AXI_WORST +AXI_BEAT_WAIT=12 +EXPECT_LATE | tee late.log; \
+	grep -q "^PASS" late.log
 
-# FEAT-091 step 1: a GPU whose VRAM makes it wait draws what one on chip draws
+# FEAT-091 steps 1-2: GPUs whose VRAM makes them wait (a random model, and ps1_vram_ddr
+# on the AXI model) draw what one on chip draws
 GPU_WAIT_DIR   := obj_dir_ps1_gpu_wait_tb
 GPU_WAIT_SEEDS ?= 1 2 3
 gpu_wait_smoke:
@@ -205,11 +218,35 @@ gpu_wait_smoke:
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
 		--Mdir $(GPU_WAIT_DIR) -o Vps1_gpu_wait_tb \
 		$(PS1_DIRECTORY)/hdl/ps1_vram.sv $(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv \
-		$(PS1_DIRECTORY)/hdl/ps1_gpu.sv $(PS1_DIRECTORY)/hvl/ps1_gpu_wait_tb.sv
+		$(PS1_DIRECTORY)/hdl/ps1_gpu.sv $(PS1_DIRECTORY)/hdl/ps1_vram_ddr.sv \
+		$(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv $(PS1_DIRECTORY)/hvl/ps1_gpu_wait_tb.sv
 	set -e; for s in $(GPU_WAIT_SEEDS); do \
-		./$(GPU_WAIT_DIR)/Vps1_gpu_wait_tb +SEED=$$s | tee $(GPU_WAIT_DIR)/seed$$s.log; \
+		./$(GPU_WAIT_DIR)/Vps1_gpu_wait_tb +SEED=$$s +verilator+seed+$$s | tee $(GPU_WAIT_DIR)/seed$$s.log; \
 		grep -q "^PASS gpu_wait" $(GPU_WAIT_DIR)/seed$$s.log; \
 	done
+
+# FEAT-091 step 2: ps1_vram_ddr's cache and write buffer on the AXI model, against a
+# reference memory: three seeds, then a cache of 128 rows with two buffer lines
+VRAM_DDR_DIR   := obj_dir_ps1_vram_ddr_tb
+VRAM_DDR_SEEDS ?= 1 2 3
+vram_ddr_smoke:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_vram_ddr_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir $(VRAM_DDR_DIR) -o Vps1_vram_ddr_tb \
+		$(PS1_DIRECTORY)/hdl/ps1_vram_ddr.sv $(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv \
+		$(PS1_DIRECTORY)/hvl/ps1_vram_ddr_tb.sv
+	set -e; for s in $(VRAM_DDR_SEEDS); do \
+		./$(VRAM_DDR_DIR)/Vps1_vram_ddr_tb +SEED=$$s +verilator+seed+$$s | tee $(VRAM_DDR_DIR)/seed$$s.log; \
+		grep -q "^PASS vram_ddr" $(VRAM_DDR_DIR)/seed$$s.log; \
+	done
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_vram_ddr_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		-DTB_CACHE_ROWS=128 -DTB_WB_LINES=2 \
+		--Mdir $(VRAM_DDR_DIR)_small -o Vps1_vram_ddr_tb \
+		$(PS1_DIRECTORY)/hdl/ps1_vram_ddr.sv $(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv \
+		$(PS1_DIRECTORY)/hvl/ps1_vram_ddr_tb.sv
+	./$(VRAM_DDR_DIR)_small/Vps1_vram_ddr_tb +SEED=4 +verilator+seed+4 | tee $(VRAM_DDR_DIR)_small/seed4.log
+	grep -q "^PASS vram_ddr" $(VRAM_DDR_DIR)_small/seed4.log
 
 # FEAT-085 step 3: the MDEC in the console through DMA0, DMA1 and DMA2 (sw/cpu/mdec_dma.S)
 MDEC_SYS_NAME := ps1_mdec_system_tb

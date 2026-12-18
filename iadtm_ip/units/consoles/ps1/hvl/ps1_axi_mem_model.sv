@@ -12,14 +12,18 @@
 //      DDR port gives. Bursts, read and write: INCR, 8-byte beats, each write beat
 //      written as it is taken (its strobes), the response after the last; a write's
 //      data is taken only once its address has been. The array mem is public: a bench
-//      preloads it.
+//      preloads it. BEAT_WAIT (if 0 or more) bounds the wait between the beats of a
+//      burst on its own, as a DDR port streams a burst once it has started; at run time
+//      +AXI_MAX_WAIT=n and +AXI_BEAT_WAIT=n replace the two bounds and +AXI_WORST makes
+//      every wait its bound.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_axi_mem_model
 #(
     parameter logic [31:0] BASE     = 32'h0100_0000,
     parameter int          WORDS    = 1 << 20,          // 8 MB
-    parameter int          MAX_WAIT = 12
+    parameter int          MAX_WAIT  = 12,
+    parameter int          BEAT_WAIT = -1                // -1: MAX_WAIT
 )
 (
     input  wire         i_clk,
@@ -61,9 +65,18 @@ module ps1_axi_mem_model
     // Its own sequence ($random updates seed): $urandom(seed) would reseed the
     // simulator's generator on every call, the same delay every time
     int seed = 1;
-    initial void'($value$plusargs("SEED=%d", seed));
-    function automatic int wait_cycles();
-        return int'($unsigned($random(seed)) % (MAX_WAIT + 1));
+    int max_wait = MAX_WAIT, beat_wait = (BEAT_WAIT < 0) ? MAX_WAIT : BEAT_WAIT;
+    bit worst = 1'b0;
+    initial begin
+        void'($value$plusargs("SEED=%d", seed));
+        void'($value$plusargs("AXI_MAX_WAIT=%d", max_wait));
+        void'($value$plusargs("AXI_BEAT_WAIT=%d", beat_wait));
+        worst = $test$plusargs("AXI_WORST");
+    end
+    function automatic int wait_cycles(input bit beat = 1'b0);
+        int m;
+        m = beat ? beat_wait : max_wait;
+        return worst ? m : int'($unsigned($random(seed)) % (m + 1));
     endfunction
 
     function automatic logic in_range(input logic [31:0] a);
@@ -122,7 +135,7 @@ module ps1_axi_mem_model
                 if (i_rready) begin
                     o_rvalid <= 1'b0;
                     if (o_rlast) r_busy <= 1'b0;
-                    r_wait <= wait_cycles();
+                    r_wait <= wait_cycles(!o_rlast);
                 end
             end else if (r_wait != 0) begin
                 r_wait <= r_wait - 1;
@@ -168,7 +181,7 @@ module ps1_axi_mem_model
                         w_left <= w_left - 4'd1;
                         if (w_left == 4'd0) w_have_d <= 1'b1;
                     end
-                    w_wait <= wait_cycles();
+                    w_wait <= wait_cycles(w_have_a && !w_have_d && i_wvalid && !o_wready && w_left != 4'd0);
                 end
                 if (w_have_a && w_have_d && !o_awready && !o_wready) begin
                     o_bresp  <= w_bad ? 2'b10 : 2'b00;

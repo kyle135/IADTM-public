@@ -34,7 +34,8 @@ module ps1_gpu_scanout_tb;
     ps1_gpu_scanout dut (
         .i_vclk ( clk ), .i_vrst_n ( rst_n ),
         .i_disp_x ( dx ), .i_disp_y ( dy ), .i_mode ( mode ), .i_display_off ( 1'b0 ),
-        .o_vaddr ( vaddr ), .i_vdat ( vdat ),
+        .o_vaddr ( vaddr ), .i_vdat ( vdat ), .i_vdat2 ( 16'd0 ),
+        .o_lreq_stb ( ), .o_lreq_y ( ), .o_lreq_x ( ), .o_lreq_n ( ),
         .o_hsync_n ( hs ), .o_vsync_n ( vs ), .o_de ( de ), .o_r ( r ), .o_g ( g ), .o_b ( b ));
 
     int errors = 0;

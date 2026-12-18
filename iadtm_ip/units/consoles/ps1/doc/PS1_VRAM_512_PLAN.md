@@ -51,8 +51,8 @@ Only the GPU writes VRAM; the CPU and the DMA reach it only through GP0 commands
    (waits on           * cache: 512 KB of block RAM, 16-pixel lines   |
     o_wait)            * write-through, combined into 32-byte bursts  |
                        * line fills: one 4-beat burst                 |
-                       * scan-out lines: read a line ahead  ------------> line buffer
-                       * one AXI3 master, several reads in flight     |   (2 lines, dual clock)
+                       * scan-out lines: read two lines ahead ----------> line buffer
+                       * one AXI3 master                              |   (4 rows, dual clock)
                                  |                                    |      |
                                  v                                    |  ps1_gpu_scanout
                     S_AXI_HP1 -> PS DDR, VRAM at 0180_0000h (1 MB)    |
@@ -81,9 +81,11 @@ Only the GPU writes VRAM; the CPU and the DMA reach it only through GP0 commands
   (after the write buffer has sent it, if it holds it), and the read is answered. A
   write waits only when the write buffer is full. GP0's FIFO, GP1, GPUSTAT and the video
   timing go on while the engine waits.
-- **The scan-out reads ahead.** During each VGA line the engine reads the next line's
-  display pixels from DDR (up to 960 halfwords, 240 beats, in 16-beat bursts) into a
-  dual-clock line buffer of two lines; the scan-out reads the buffer on the VGA clock.
+- **The scan-out reads ahead.** At the start of each VGA line the scan-out asks for the
+  display pixels of the line after next (up to 960 halfwords, 240 beats, in 16-beat
+  bursts), which the engine reads from DDR into a dual-clock line buffer of four rows;
+  the scan-out reads the buffer on the VGA clock (D8; the first sketch read one line
+  ahead into two).
   Scan-out reads go first on the port. A line not in by its first pixel is an underrun,
   counted and shown black, never waited for. The buffer also gives the 512- and
   640-wide 24-bit modes the 1.5 reads a pixel they lack today.
@@ -180,6 +182,24 @@ Mutants:
   does not wait for the write buffer.
 - `ps1_gpu_wait_tb` gains a third GPU on `ps1_vram_ddr` and the AXI model.
 
+**Done (CHANGELOG 5.12).** `hdl/ps1_vram_ddr.sv` as designed above, with the choices
+D6 and D7: the tags are read at once, so a read that misses waits in its own cycle; one
+AXI transaction is in flight at a time, as in `ps1_ddr`, and no request is taken while a
+line fills (a GPU reset by GP1 00h or 01h may drop the read that missed, and the fill
+owns the banks). The write buffer has four lines (`WB_LINES`). `make vram_ddr_smoke`
+(in `make sim`): seeds 1-3 with 4,000 streams each, about 105,000 requests, 7,500 fills,
+430-460 of them after the buffer sent their line, and 450-520 reads of rows y then
+y + 256; then a cache of 128 rows with two buffer lines. The DDR starts as random bytes
+and must be zero after the clear. Eight planted bugs fail it, the plan's two among them
+(a write that does not update a cached line; a fill that does not wait for the buffer),
+and also a write merged into a line as it is chosen to be sent, or while it is sent, the
+tag ignored, every strobe set, the read data not held, a burst from beat 0.
+`ps1_gpu_wait_tb`'s third GPU, on `ps1_vram_ddr` and the AXI model with its scan-out
+reading ahead, draws the same VRAM as the GPU with VRAM on chip (seed 1: 0 of 524,288
+pixels differ, 26,210 fills, 22,954 scan-out bursts). The benches' streams now really
+change with the seed (`+verilator+seed`): until now `gpu_wait_smoke`'s three seeds drew
+one stream, with only the wait model's choices changing.
+
 ### Step 3: the scan-out from DDR
 
 - The line buffer and the read-ahead in `ps1_vram_ddr`; `ps1_gpu_scanout` reads the
@@ -188,6 +208,26 @@ Mutants:
   with VRAM, and must see no underrun at the model's worst delays while a GPU stream
   draws.
 - An underrun counter and a sticky flag for a board's LED.
+
+**Done (CHANGELOG 5.12).** `ps1_gpu_scanout` gains `LBUF` (set by `EXT_VRAM`): it reads
+two halfwords at once (`i_vdat2`), so every width shows 24-bit colour with one read a
+pixel, at the 15-bit picture's place, and in the first clock of each line it gives the
+row and span of the line after next (`o_lreq_*`). `ps1_vram_ddr` queues the spans (four
+deep) and reads them, before any other transaction, into four rows of line buffer (D8).
+A row not in when its line starts is black for that whole line and counted
+(`o_underruns`, `o_underrun`). `ps1_axi_mem_model` gains a bound for the waits between a
+burst's beats (`BEAT_WAIT`) and run-time bounds (`+AXI_MAX_WAIT`, `+AXI_BEAT_WAIT`,
+`+AXI_WORST` for every wait at its bound); the other benches see no change. New
+`hvl/ps1_scanout_ddr_tb.sv`, in `make scanout_smoke`: every width, 15- and 24-bit, 240
+and 480 lines (20 modes), nine whole VGA lines each, at display starts that wrap, while a
+GPU-like stream keeps port A busy every cycle with reads (checked) and writes. No line is
+late with random delays (up to 12 cycles a handshake, 1 between beats), nor with every
+handshake at 12 cycles and beats one a cycle (D9). With beats every second cycle at the
+longest waits, only 640 x 480 24-bit (16 bursts a line) falls behind; a port made too
+slow on purpose gives 1,920 late lines, each checked one black from end to end. Five
+planted bugs fail it; a sixth, taking a completed span whose slot has since been asked
+for again, cannot happen with a four-deep queue and four slots, so that check is a
+defence only.
 
 ### Step 4: the ZedBoard
 
@@ -215,12 +255,16 @@ Mutants:
 | D3 | Write-through without write-allocate | DDR stays current for the scan-out and for fills; opaque drawing costs no reads |
 | D4 | The scan-out never waits | A late line shows black for one line and is counted, rather than shifting the picture |
 | D5 | The GPU honours the wait only with `EXT_VRAM = 1`; a read's data come in the first cycle without the wait | On-chip builds keep today's logic and timing. A cache can find a miss in the cycle after the read, from its block RAM tag, and hold the GPU there |
+| D6 | The tags in distributed RAM, read at once: a read that misses is not taken, rather than taken and its data late | The plan's fit already puts the tags in distributed RAM (32,768 x 2 bits), and judging a request in its own cycle keeps the read data register simple: it changes only on a taken hit |
+| D7 | One AXI transaction at a time, the scan-out's bursts first | As `ps1_ddr` does, and the AXI model accepts one read and one write at a time; a fill always follows the write of its line, so the DDR is current. Several reads in flight wait for the board's counters (V1) |
+| D8 | The scan-out asks for the line after next, into four rows of line buffer, the spans queued four deep | One line ahead into two rows gave a row about 1,076 PS1 clocks; a 640-wide 24-bit row is 16 bursts. Four rows (still 2 tiles: four 1024 x 16 banks) give two VGA lines, four in the 240-line modes |
+| D9 | The scan-out bench's worst case: every handshake waits 12 cycles (a burst's data 24 cycles after it is asked for) and beats come one a cycle | The board's HP0 takes 16-17 clocks for a whole access and streams a burst once it starts. With beats every second cycle at the longest waits only 640 x 480 24-bit falls behind |
 
 ## Decisions marked VERIFY
 
 | ID | Decision | How to settle it |
 |---|---|---|
-| V1 | The HP port at the PS1 clock carries the scan-out, the drawing and the fills | No underrun on the board in the BIOS, the film and the 3D scenes (step 4 counters); if not, a faster AXI clock |
+| V1 | The HP port at the PS1 clock carries the scan-out, the drawing and the fills, one transaction at a time (D7) | No underrun on the board in the BIOS, the film and the 3D scenes (step 4 counters); if not, several reads in flight, or a faster AXI clock |
 | V2 | 512 KB is enough cache (or 256 KB, if the build needs the tiles) | The hit rate and the GPU's waiting clocks from the counters in the 3D scenes |
 | V3 | A GPU that sometimes waits breaks no game. Games poll GPUSTAT and wait for vertical blank, but a slower GPU could drop frames | `Silent Hill`'s 3D scenes and the BIOS; the GPU's busy share against the frame |
 | V4 | VRAM traffic on HP1 does not slow main RAM on HP0 | The film's main RAM clocks a read against rev 1.16 (4.19-5.25) |

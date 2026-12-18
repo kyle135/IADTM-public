@@ -18,10 +18,19 @@
 //        * 24-bit colour mode (bit 4), as films use it: VRAM pixel n of a line is the
 //          bytes R, G, B at byte 3n from the display start (two halfwords: n even takes
 //          the low byte of halfword 3n/2 and the whole next, n odd the high byte of
-//          halfword (3n-1)/2 and the whole next). In the modes up to 368 wide a VRAM
-//          pixel lasts two VGA clocks, one read for each halfword; the picture then
-//          comes out one VGA pixel later than a 15-bit one. The 512 and 640 wide modes
-//          have one clock a pixel, too few for 1.5 reads: they show 15-bit pixels.
+//          halfword (3n-1)/2 and the whole next). With LBUF = 0 (VRAM's port B), in the
+//          modes up to 368 wide a VRAM pixel lasts two VGA clocks, one read for each
+//          halfword; the picture then comes out one VGA pixel later than a 15-bit one.
+//          The 512 and 640 wide modes have one clock a pixel, too few for 1.5 reads: they
+//          show 15-bit pixels. With LBUF = 1 (ps1_vram_ddr's line buffer, FEAT-091 step
+//          3) a read gives two halfwords, x on i_vdat and x + 1 on i_vdat2, so every
+//          width shows 24-bit colour with one read a pixel, at the 15-bit picture's place.
+//        * Read-ahead (LBUF = 1): in the first clock of each VGA line, o_lreq_stb gives
+//          the VRAM row the line after next shows (o_lreq_y), its first halfword
+//          (o_lreq_x, the display start) and its halfwords (o_lreq_n: the width, or for
+//          24-bit 3(width - 1)/2 rounded down + 2; 0 when that line shows no picture),
+//          from the display registers that line will use (a frame's are taken at the end
+//          of line 479, before lines 523 and 524 ask for lines 0 and 1).
 //        * Black outside the picture, in blanking, and while the display is off
 //          (GP1(03h)).
 //      The display registers come from the GPU's clock domain: each is sampled through
@@ -33,6 +42,9 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_gpu_scanout
+#(
+    parameter bit LBUF = 1'b0           // 1: VRAM through a line buffer (i_vdat2, o_lreq_*)
+)
 (
     input  wire         i_vclk,         // VGA pixel clock
     input  wire         i_vrst_n,       // Active-low reset, synchronous to i_vclk
@@ -44,6 +56,12 @@ module ps1_gpu_scanout
     // VRAM port B
     output logic [18:0] o_vaddr,        // {y, x}
     input  wire  [15:0] i_vdat,         // the cycle after o_vaddr
+    input  wire  [15:0] i_vdat2,        // LBUF: halfword (x + 1, y), with i_vdat
+    // Read-ahead (LBUF)
+    output wire         o_lreq_stb,     // A VGA line starts: the next line's row and span
+    output logic [ 8:0] o_lreq_y,
+    output logic [ 9:0] o_lreq_x,
+    output logic [10:0] o_lreq_n,
     // VGA
     output logic        o_hsync_n,
     output logic        o_vsync_n,
@@ -94,9 +112,9 @@ module ps1_gpu_scanout
     wire        w_pic  = w_hvis && w_vvis && (r_h >= w_left) && (r_h < w_left + w_shown) && !r_off;
     wire  [9:0] w_col  = w_double ? 10'((r_h - w_left) >> 1) : 10'(r_h - w_left);
     wire  [9:0] w_row  = w_480 ? r_v : {1'b0, r_v[9:1]};
-    // 24-bit: a pixel's two halfwords, one each VGA clock of the pair
-    wire        w_24   = r_md[4] && w_double;
-    wire        w_ph   = 1'(r_h - w_left);          // which clock of the pair
+    // 24-bit: a pixel's two halfwords, one each VGA clock of the pair (LBUF: both at once)
+    wire        w_24   = r_md[4] && (LBUF || w_double);
+    wire        w_ph   = LBUF ? 1'b0 : 1'(r_h - w_left);    // which clock of the pair
     wire  [9:0] w_k24  = w_col + (w_col >> 1) + 10'(w_ph);   // 3n/2 rounded down, +1
     wire  [9:0] w_px   = r_dx + (w_24 ? w_k24 : w_col);       // wraps at 1024
     wire  [8:0] w_py   = 9'(r_dy + w_row);          // wraps at 512
@@ -146,7 +164,12 @@ module ps1_gpu_scanout
             o_hsync_n <= r_hs1;
             o_vsync_n <= r_vs1;
             o_de      <= r_de1;
-            if (!w_24) begin
+            if (LBUF && w_24) begin
+                // the pixel's halfwords together: lo at x, hi at x + 1
+                if (!r_pic1)       {o_r, o_g, o_b} <= 24'd0;
+                else if (!r_odd1) {o_r, o_g, o_b} <= {i_vdat[ 7:0], i_vdat[15:8], i_vdat2[7:0]};
+                else              {o_r, o_g, o_b} <= {i_vdat[15:8], i_vdat2[7:0], i_vdat2[15:8]};
+            end else if (!w_24) begin
                 o_r <= r_pic1 ? {i_vdat[ 4: 0], i_vdat[ 4: 2]} : 8'd0;
                 o_g <= r_pic1 ? {i_vdat[ 9: 5], i_vdat[ 9: 7]} : 8'd0;
                 o_b <= r_pic1 ? {i_vdat[14:10], i_vdat[14:12]} : 8'd0;
@@ -170,7 +193,20 @@ module ps1_gpu_scanout
 
     assign o_vaddr = {w_py, w_px};
 
-    wire w_unused = &{1'b0, r_md[7], r_md[3]};
+    //-----------------------------------------------------------------------------------
+    // Read-ahead: the row and span of the line after next, in the first clock of each line
+    //-----------------------------------------------------------------------------------
+    wire  [9:0] w_nv   = (r_v >= V_TOTAL - 10'd2) ? r_v + 10'd2 - V_TOTAL : r_v + 10'd2;
+    wire        w_nvis = (w_nv < V_VISIBLE) && !r_off;
+    wire [10:0] w_n24  = 11'((11'(w_width - 10'd1) * 11'd3) >> 1) + 11'd2;
+    assign o_lreq_stb = (r_h == 10'd0);
+    always_comb begin
+        o_lreq_y = 9'(r_dy + (w_480 ? w_nv : (w_nv >> 1)));
+        o_lreq_x = r_dx;
+        o_lreq_n = !w_nvis ? 11'd0 : (r_md[4] ? w_n24 : 11'(w_width));
+    end
+
+    wire w_unused = &{1'b0, r_md[7], r_md[3], (LBUF ? 16'd0 : i_vdat2)};
 
 endmodule : ps1_gpu_scanout
 `default_nettype wire

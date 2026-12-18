@@ -97,7 +97,9 @@
 //      parity of the VRAM row on display. From power-up the timing starts at line
 //      16, the first displayed line, outside vblank.
 //      VRAM outside the GPU (EXT_VRAM = 1, FEAT-091): port A and the scan-out's port
-//      come out as o_vram_* and o_scan_vaddr / i_scan_vdat, and i_vram_wait holds the
+//      come out as o_vram_* and o_scan_vaddr / i_scan_vdat / i_scan_vdat2, the scan-out
+//      reads through a line buffer (ps1_gpu_scanout LBUF = 1: two halfwords a read, the
+//      next line's row and span on o_scan_lreq_*, step 3), and i_vram_wait holds the
 //      drawing engine. A request on port A (o_vram_we or o_vram_re) is taken in a cycle
 //      when i_vram_wait is low; a write is then done, and a read's data is on i_vram_rdat
 //      in the first later cycle when i_vram_wait is low, and stays there until the next
@@ -166,6 +168,11 @@ module ps1_gpu
     input  wire         i_vram_wait,    // Hold the drawing engine; the request is not taken
     output wire  [18:0] o_scan_vaddr,   // Scan-out read address, on i_vclk
     input  wire  [15:0] i_scan_vdat,    // Scan-out read data, the i_vclk cycle after
+    input  wire  [15:0] i_scan_vdat2,   // ... and the next halfword (x + 1)
+    output wire         o_scan_lreq_stb,// Scan-out read-ahead (ps1_gpu_scanout LBUF), on i_vclk
+    output wire  [ 8:0] o_scan_lreq_y,
+    output wire  [ 9:0] o_scan_lreq_x,
+    output wire  [10:0] o_scan_lreq_n,
     //----------------------------------//-----------------------------------------------
     // Interrupt                        // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -928,7 +935,7 @@ module ps1_gpu
                 .i_vaddr ( w_scan_addr  ),
                 .o_vdat  ( w_scan_dat   )
             );
-            wire w_ext_unused = &{1'b0, i_vram_rdat, i_vram_wait, i_scan_vdat};
+            wire w_ext_unused = &{1'b0, i_vram_rdat, i_vram_wait, i_scan_vdat, i_scan_vdat2};
         end
     endgenerate
 
@@ -939,7 +946,7 @@ module ps1_gpu
         if (!i_rst_n) r_vrst <= 2'b00;
         else          r_vrst <= {r_vrst[0], 1'b1};
     end
-    ps1_gpu_scanout u_scanout (
+    ps1_gpu_scanout #( .LBUF ( EXT_VRAM ) ) u_scanout (
         .i_vclk        ( i_vclk        ),
         .i_vrst_n      ( r_vrst[1]     ),
         .i_disp_x      ( r_disp_x      ),
@@ -948,6 +955,11 @@ module ps1_gpu
         .i_display_off ( r_display_off ),
         .o_vaddr       ( w_scan_addr   ),
         .i_vdat        ( w_scan_dat    ),
+        .i_vdat2       ( i_scan_vdat2  ),
+        .o_lreq_stb    ( o_scan_lreq_stb ),
+        .o_lreq_y      ( o_scan_lreq_y ),
+        .o_lreq_x      ( o_scan_lreq_x ),
+        .o_lreq_n      ( o_scan_lreq_n ),
         .o_hsync_n     ( o_vga_hsync   ),
         .o_vsync_n     ( o_vga_vsync   ),
         .o_de          (               ),

@@ -693,6 +693,11 @@ module ps1
         .i_vram_wait        ( 1'b0              ), // [ 1] Hold the drawing engine
         .o_scan_vaddr       (                   ), // [19] Scan-out address
         .i_scan_vdat        ( 16'd0             ), // [16] Scan-out data
+        .i_scan_vdat2       ( 16'd0             ), // [16] Scan-out data, x + 1
+        .o_scan_lreq_stb    (                   ), // [ 1] Scan-out read-ahead
+        .o_scan_lreq_y      (                   ), // [ 9]
+        .o_scan_lreq_x      (                   ), // [10]
+        .o_scan_lreq_n      (                   ), // [11]
         //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------

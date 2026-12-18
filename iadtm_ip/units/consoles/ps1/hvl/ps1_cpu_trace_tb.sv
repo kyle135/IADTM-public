@@ -196,6 +196,11 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         .i_vram_wait      ( 1'b0           ),
         .o_scan_vaddr     (                ),
         .i_scan_vdat      ( 16'd0          ),
+        .i_scan_vdat2     ( 16'd0          ),
+        .o_scan_lreq_stb  (                ),
+        .o_scan_lreq_y    (                ),
+        .o_scan_lreq_x    (                ),
+        .o_scan_lreq_n    (                ),
         .o_irq            ( gpu_irq        )
     );
 

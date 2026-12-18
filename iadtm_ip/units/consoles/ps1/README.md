@@ -18,7 +18,7 @@ exit criteria and the checks that prove them.
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card plays its opening film through the MDEC (2026-12-16: in colour, silent; at its full 15 frames a second since 2026-12-17) and goes on to its 3D scenes |
 | **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; the MDEC; DMA channels 0, 1, 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
-| **Missing** | 512 VRAM rows (`FEAT-091`, [plan](doc/PS1_VRAM_512_PLAN.md)) on the ZedBoard (it has 256), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
+| **Missing** | 512 VRAM rows (`FEAT-091`, [plan](doc/PS1_VRAM_512_PLAN.md)) on the ZedBoard (it has 256; VRAM in DDR is simulated, the board build is step 4), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
 | **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR |
 | **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-091` (512 VRAM rows on the ZedBoard), `HW-020` |
 
@@ -61,6 +61,7 @@ make ddr_trace       # the same through ps1_ddr and a random-latency AXI memory
 | `ps1_mdec` | MDEC: the motion decoder for films, fed and drained by DMA0 and DMA1 |
 | `ps1_io`, `ps1_digital_pad` | Controller ports (SIO1 a stub); the pad's end of one |
 | `ps1_ddr` | Main RAM, BIOS and sound RAM over one AXI3 master, with a write buffer and a read cache |
+| `ps1_vram_ddr` | VRAM in DDR for a GPU with `EXT_VRAM = 1`: a 512 KB cache, a write buffer, and the scan-out's line buffer read ahead, over a second AXI3 master (simulated; `FEAT-091`) |
 | `ps1_perf` | Performance counters a board reads over its PS GPIO |
 
 ## Memory Map and Clocking
@@ -91,8 +92,9 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make io_smoke` | The controller ports with digital pads |
 | `make cdrom_smoke` | The CD-ROM drive alone against a rule-made disc: commands, errors, sector data, audio, reports, the door |
 | `make cdrom_system` | The whole console reads sectors through IRQ2 and DMA channel 3 and plays an audio track, at the drive's real timing |
-| `make gpu_wait_smoke` | Random GPU streams on VRAM that makes the GPU wait, against VRAM on chip: VRAM, GPUREAD and GPUSTAT must match |
-| `make scanout_smoke` | The GPU's scan-out in 24-bit and 15-bit colour |
+| `make gpu_wait_smoke` | Random GPU streams on VRAM that makes the GPU wait (a random model, and `ps1_vram_ddr` on the AXI model), against VRAM on chip: VRAM, GPUREAD and GPUSTAT must match |
+| `make vram_ddr_smoke` | `ps1_vram_ddr`'s cache and write buffer on the AXI model against a reference memory: every read, and the DDR at the end |
+| `make scanout_smoke` | The GPU's scan-out in 24-bit and 15-bit colour; then through `ps1_vram_ddr`'s line buffer in every mode, no line late while the GPU port is busy |
 | `make mdec_model` | The MDEC reference model and its test-stream encoder check themselves |
 | `make mdec_smoke` | `ps1_mdec` against the model's vectors, three seeds |
 | `make mdec_system` | The MDEC in the console through DMA0, DMA1 and DMA2 |
