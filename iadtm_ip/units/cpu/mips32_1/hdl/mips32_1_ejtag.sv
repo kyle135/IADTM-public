@@ -193,33 +193,40 @@ module mips32_1_ejtag #(
     logic [3:0]  r_ibs_bs;
     logic [NI-1:0] w_ib_match;
 
-    for (genvar n = 0; n < NI; n++) begin : g_ib
-        // Breakpoint n's registers are at offset 0x1100 + 0x100n: offset[19:8] = 0x011 + n
-        assign w_ib_match[n] = (IBRK > n)
-                               && (!r_ibc_asid[n] || (r_ibasid[n] == i_asid))
-                               && (((i_ib_pc ^ r_iba[n]) & ~r_ibm[n]) == 32'd0);
-        always_ff @(posedge i_clk or negedge i_rst_n)
-            if (!i_rst_n) begin
+    // Procedural loops rather than generate loops: sv2v turns a genvar into a
+    // localparam inside the loop, which XST 14.7 (the ML505 build) rejects.
+    // Breakpoint n's registers are at offset 0x1100 + 0x100n: offset[19:8] = 0x011 + n
+    always_comb
+        for (int n = 0; n < NI; n++)
+            w_ib_match[n] = (IBRK > n)
+                            && (!r_ibc_asid[n] || (r_ibasid[n] == i_asid))
+                            && (((i_ib_pc ^ r_iba[n]) & ~r_ibm[n]) == 32'd0);
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            for (int n = 0; n < NI; n++) begin
                 r_iba[n]      <= 32'd0;
                 r_ibm[n]      <= 32'd0;
                 r_ibasid[n]   <= 8'd0;
                 r_ibc_asid[n] <= 1'b0;
                 r_ibc_te[n]   <= 1'b0;
                 r_ibc_be[n]   <= 1'b0;
-            end else if (i_dr_wr && (IBRK > n) && (i_dr_addr[19:8] == 12'(12'h011 + n))) begin
-                case (i_dr_addr[7:0])
-                    8'h00: r_iba[n]    <= i_dr_wdata;
-                    8'h08: r_ibm[n]    <= i_dr_wdata;
-                    8'h10: r_ibasid[n] <= i_dr_wdata[7:0];
-                    8'h18: begin
-                        r_ibc_asid[n] <= i_dr_wdata[23];
-                        r_ibc_te[n]   <= i_dr_wdata[2];
-                        r_ibc_be[n]   <= i_dr_wdata[0];
-                    end
-                    default: ;
-                endcase
             end
-    end
+        end else begin
+            for (int n = 0; n < NI; n++)
+                if (i_dr_wr && (IBRK > n) && (i_dr_addr[19:8] == 12'(12'h011 + n))) begin
+                    case (i_dr_addr[7:0])
+                        8'h00: r_iba[n]    <= i_dr_wdata;
+                        8'h08: r_ibm[n]    <= i_dr_wdata;
+                        8'h10: r_ibasid[n] <= i_dr_wdata[7:0];
+                        8'h18: begin
+                            r_ibc_asid[n] <= i_dr_wdata[23];
+                            r_ibc_te[n]   <= i_dr_wdata[2];
+                            r_ibc_be[n]   <= i_dr_wdata[0];
+                        end
+                        default: ;
+                    endcase
+                end
+        end
 
     logic [NI-1:0] w_ib_be, w_ib_hit;
     always_comb
@@ -285,23 +292,26 @@ module mips32_1_ejtag #(
     logic        r_dbc_be   [ND];
     logic [1:0]  r_dbs_bs;
     logic [ND-1:0] w_db_match;
-    for (genvar n = 0; n < ND; n++) begin : g_db
-        // Breakpoint n's registers are at offset 0x2100 + 0x100n: offset[19:8] = 0x021 + n
-        wire       w_type = (i_db_load && !r_dbc_nolb[n]) || (i_db_store && !r_dbc_nosb[n]);
-        wire       w_addr = (!r_dbc_asid[n] || (r_dbasid[n] == i_asid))
-                            && (((i_db_va ^ r_dba[n]) & ~r_dbm[n]) == 32'd0)
-                            && ((~r_dbc_bai[n] & w_lanes) != 4'd0);
-        wire [3:0] w_cmp  = w_lanes & ~r_dbc_blm[n] & ~r_dbc_bai[n];   // lanes compared
-        wire       w_novc = (w_cmp == 4'd0);
-        logic [3:0] w_veq;
-        always_comb
+    // Breakpoint n's registers are at offset 0x2100 + 0x100n: offset[19:8] = 0x021 + n
+    always_comb
+        for (int n = 0; n < ND; n++) begin : DB_MATCH
+            logic       l_type, l_addr, l_novc, l_value;
+            logic [3:0] l_cmp, l_veq;
+            l_type = (i_db_load && !r_dbc_nolb[n]) || (i_db_store && !r_dbc_nosb[n]);
+            l_addr = (!r_dbc_asid[n] || (r_dbasid[n] == i_asid))
+                     && (((i_db_va ^ r_dba[n]) & ~r_dbm[n]) == 32'd0)
+                     && ((~r_dbc_bai[n] & w_lanes) != 4'd0);
+            l_cmp  = w_lanes & ~r_dbc_blm[n] & ~r_dbc_bai[n];          // lanes compared
+            l_novc = (l_cmp == 4'd0);
             for (int b = 0; b < 4; b++)
-                w_veq[b] = (w_dval[8*b +: 8] == r_dbv[n][8*b +: 8]);
-        // A load's value is there only once its read returns
-        wire       w_value = ((w_cmp & ~w_veq) == 4'd0) && (i_db_store || i_db_ld_done);
-        assign w_db_match[n] = (DBRK > n) && w_type && w_addr && (w_novc || w_value);
-        always_ff @(posedge i_clk or negedge i_rst_n)
-            if (!i_rst_n) begin
+                l_veq[b] = (w_dval[8*b +: 8] == r_dbv[n][8*b +: 8]);
+            // A load's value is there only once its read returns
+            l_value = ((l_cmp & ~l_veq) == 4'd0) && (i_db_store || i_db_ld_done);
+            w_db_match[n] = (DBRK > n) && l_type && l_addr && (l_novc || l_value);
+        end
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            for (int n = 0; n < ND; n++) begin
                 r_dba[n]      <= 32'd0;
                 r_dbm[n]      <= 32'd0;
                 r_dbasid[n]   <= 8'd0;
@@ -313,25 +323,28 @@ module mips32_1_ejtag #(
                 r_dbc_blm[n]  <= 4'd0;
                 r_dbc_te[n]   <= 1'b0;
                 r_dbc_be[n]   <= 1'b0;
-            end else if (i_dr_wr && (DBRK > n) && (i_dr_addr[19:8] == 12'(12'h021 + n))) begin
-                case (i_dr_addr[7:0])
-                    8'h00: r_dba[n]    <= i_dr_wdata;
-                    8'h08: r_dbm[n]    <= i_dr_wdata;
-                    8'h10: r_dbasid[n] <= i_dr_wdata[7:0];
-                    8'h18: begin
-                        r_dbc_asid[n] <= i_dr_wdata[23];
-                        r_dbc_bai[n]  <= i_dr_wdata[17:14];
-                        r_dbc_nosb[n] <= i_dr_wdata[13];
-                        r_dbc_nolb[n] <= i_dr_wdata[12];
-                        r_dbc_blm[n]  <= i_dr_wdata[7:4];
-                        r_dbc_te[n]   <= i_dr_wdata[2];
-                        r_dbc_be[n]   <= i_dr_wdata[0];
-                    end
-                    8'h20: r_dbv[n]    <= i_dr_wdata;
-                    default: ;
-                endcase
             end
-    end
+        end else begin
+            for (int n = 0; n < ND; n++)
+                if (i_dr_wr && (DBRK > n) && (i_dr_addr[19:8] == 12'(12'h021 + n))) begin
+                    case (i_dr_addr[7:0])
+                        8'h00: r_dba[n]    <= i_dr_wdata;
+                        8'h08: r_dbm[n]    <= i_dr_wdata;
+                        8'h10: r_dbasid[n] <= i_dr_wdata[7:0];
+                        8'h18: begin
+                            r_dbc_asid[n] <= i_dr_wdata[23];
+                            r_dbc_bai[n]  <= i_dr_wdata[17:14];
+                            r_dbc_nosb[n] <= i_dr_wdata[13];
+                            r_dbc_nolb[n] <= i_dr_wdata[12];
+                            r_dbc_blm[n]  <= i_dr_wdata[7:4];
+                            r_dbc_te[n]   <= i_dr_wdata[2];
+                            r_dbc_be[n]   <= i_dr_wdata[0];
+                        end
+                        8'h20: r_dbv[n]    <= i_dr_wdata;
+                        default: ;
+                    endcase
+                end
+        end
     logic [ND-1:0] w_db_be, w_db_hit;
     always_comb
         for (int n = 0; n < ND; n++) begin

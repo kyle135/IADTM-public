@@ -340,6 +340,14 @@ NET "w_clk" TNM_NET = "grp_sys_clk";
 NET "w_ddr2_clk0" TNM_NET = "grp_ddr2_clk0";
 TIMESPEC TS_sys_to_ddr2 = FROM "grp_sys_clk" TO "grp_ddr2_clk0" TIG;
 TIMESPEC TS_ddr2_to_sys = FROM "grp_ddr2_clk0" TO "grp_sys_clk" TIG;
+# The CPU's EJTAG TCK (FEAT-086) is a register in ml505_ejtag_tunnel, 25 MHz / 24, on a
+# BUFG. The core crosses between it and w_clk with synchronizers and a Gray-coded
+# handshake whose data is held still while the tags cross, so paths between the two
+# are not timed. The PERIOD is a bound for the TAP's own paths, well above the real one.
+NET "w_ej_tck" TNM_NET = "grp_ej_tck";
+TIMESPEC TS_ej_tck = PERIOD "grp_ej_tck" 100 ns HIGH 50 %;
+TIMESPEC TS_sys_to_ej_tck = FROM "grp_sys_clk" TO "grp_ej_tck" TIG;
+TIMESPEC TS_ej_tck_to_sys = FROM "grp_ej_tck" TO "grp_sys_clk" TIG;
 
 # SysACE CompactFlash
 NET "o_sysace_mpa[0]" LOC = G5 | IOSTANDARD = LVCMOS33;

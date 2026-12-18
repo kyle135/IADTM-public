@@ -53,6 +53,22 @@ module floating_point_multiply
     output wire          inexact        // Inexact: the rounded result differs from the exact one
 );
 
+    // ceil(log2(value)) for the widths below. XST 14.7 (the ML505 build) has no
+    // $clog2; this is math_common_pkg::clog2's loop, kept local so this unit's file
+    // lists need no package.
+    function automatic integer fp_clog2(input integer value);
+        integer i, temp;
+        begin
+            temp = 1;
+            fp_clog2 = 0;
+            for (i = 0; i < 32; i = i + 1)
+                if (temp < value) begin
+                    temp = temp * 2;
+                    fp_clog2 = fp_clog2 + 1;
+                end
+        end
+    endfunction
+
     //-----------------------------------------------------------------------------------
     // Format (D = 32: binary32, D = 64: binary64)
     //-----------------------------------------------------------------------------------
@@ -63,7 +79,7 @@ module floating_point_multiply
     localparam int EMAX  = (1 << EW) - 1;               // all-ones exponent (inf, NaN)
     localparam int XW    = EW + 5;                      // signed working exponent width
     localparam int RW    = P + 3;                       // significand, guard, round
-    localparam int SW    = $clog2(RW);                  // shift-amount width
+    localparam int SW    = fp_clog2(RW);                // shift-amount width
     localparam logic [D-1:0] DEFAULT_NAN = {1'b0, {EW{1'b1}}, 1'b0, {(MW-1){1'b1}}};
 
     //-----------------------------------------------------------------------------------
@@ -188,7 +204,7 @@ module floating_point_multiply
     //-----------------------------------------------------------------------------------
     // Normalise and round
     //-----------------------------------------------------------------------------------
-    localparam int LW = $clog2(2*P + 1);
+    localparam int LW = fp_clog2(2*P + 1);
     logic [LW-1:0]        lz;                        // leading zeros of the product
     logic [2*P-1:0]       prod_n;
     logic signed [XW-1:0] e_norm;

@@ -260,6 +260,14 @@ module fpga_top
     wire [31:0] w_d_bootrom_HRDATA;          // Data-port boot ROM read data
     wire        w_d_bootrom_HREADY;          // Data-port boot ROM ready (always 1)
     wire        w_cpu_rst_n;                 // CPU reset: held until the SRAM BIST finishes
+    wire        w_ej_tck_raw;                // EJTAG TCK from the tunnel (a register)
+    wire        w_ej_tck;                    // EJTAG TCK on a global buffer
+    wire        w_ej_tms;                    // EJTAG TMS
+    wire        w_ej_tdi;                    // EJTAG TDI
+    wire        w_ej_trst_n;                 // EJTAG TRST*
+    wire        w_ej_srst;                   // SRST from the probe: resets the CPU
+    wire        w_ej_tdo;                    // EJTAG TDO
+    wire        w_ej_tdo_oe;                 // EJTAG TDO driven
     reg         r_cpu_run;                   // SRAM BIST done: the CPU owns the SRAM
     wire [511:0] w_mailbox;                  // Firmware mailbox words (APB slot 3)
     wire [511:0] w_mailbox2;                 // Firmware mailbox words (APB slot 6)
@@ -620,7 +628,7 @@ module fpga_top
                             r_d_periph_dphase  ? w_apb_hready_ahb   :
                             r_d_fb_dphase      ? w_fb_HREADY        :
                             r_d_ddr2_dphase    ? w_ddr2_HREADY      : w_arb_d_HREADY;
-    assign w_cpu_rst_n    = w_rst_n & r_cpu_run;
+    assign w_cpu_rst_n    = w_rst_n & r_cpu_run & ~w_ej_srst;
 
     // SRAM command-port mux: sram_walking_bist owns the SRAM from reset until it
     // finishes; then the CPU leaves reset and its AHB arbiter owns the SRAM.
@@ -770,7 +778,8 @@ module fpga_top
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .ADDR_BITS           ( 32               ), // Address width of AHB interfaces
-        .DATA_BITS           ( 32               )) // Data width of AHB interfaces
+        .DATA_BITS           ( 32               ), // Data width of AHB interfaces
+        .EJTAG               ( 1'b1             )) // EJTAG debug, its TAP on USER3 (FEAT-086)
     u_cpu                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
@@ -806,12 +815,18 @@ module fpga_top
         .hw_irq              ( 6'b0             ), // [ 6] No interrupt lines in this top
         .nmi                 ( 1'b0             ), // [ 1] No NMI source (FEAT-051)
         .soft_reset          ( 1'b0             ), // [ 1] No soft-reset source
-        .dint                ( 1'b0             ), // [ 1] No EJTAG probe (EJTAG = 0)
+        .dint                ( 1'b0             ), // [ 1] Debug interrupts come through the TAP (EjtagBrk)
         .eic_ss              ( 4'd0             ), // [ 4] No EIC (EIC_ENABLE = 0)
         .eic_local           (                  ), // [ 4]
         .eic_ack             (                  ),
-        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
-        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());// [ 1]
+        .ej_tck              ( w_ej_tck         ), // [ 1] EJTAG TAP, from ml505_ejtag_tunnel (FEAT-086)
+        .ej_tms              ( w_ej_tms         ), // [ 1]
+        .ej_tdi              ( w_ej_tdi         ), // [ 1]
+        .ej_trst_n           ( w_ej_trst_n      ), // [ 1]
+        .ej_tdo              ( w_ej_tdo         ), // [ 1]
+        .ej_tdo_oe           ( w_ej_tdo_oe      ), // [ 1]
+        .ej_prrst            (                  ), // [ 1] Unused: OpenOCD resets through SRST
+        .ej_perrst           (                  ));// [ 1]
 
     // The data bus: the CPU's data port and the PCIe endpoint (one transfer at a
     // time) share it; see ml505_ahb_arb2.
@@ -1319,6 +1334,22 @@ module fpga_top
         .o_cfg    ( w_sram_cfg   ),
         .o_op     (              ),
         .o_op_data(              ));
+
+    // The CPU's EJTAG TAP on USER3 (IR 0x3E2), for OpenOCD through host/ejtag_bridge.py
+    // (FEAT-086). TCK is 25 MHz / 24, about 1 MHz, slow enough for the core's
+    // processor-access handshake to keep up with OpenOCD's queued scans.
+    ml505_ejtag_tunnel #(.N(116), .HALF(12), .CHAIN(3)) u_ejtag_tunnel
+    (   .i_clk    ( w_clk          ),
+        .i_rst_n  ( w_rst_n        ),
+        .o_tck    ( w_ej_tck_raw   ),
+        .o_tms    ( w_ej_tms       ),
+        .o_tdi    ( w_ej_tdi       ),
+        .o_trst_n ( w_ej_trst_n    ),
+        .o_srst   ( w_ej_srst      ),
+        .i_tdo    ( w_ej_tdo       ),
+        .i_tdo_oe ( w_ej_tdo_oe    ));
+
+    BUFG u_ej_tck_bufg ( .I ( w_ej_tck_raw ), .O ( w_ej_tck ) );
 
     // DDR2 controller, with its calibration JTAG register on USER2 (IR 0x3C3), in
     // clk0. The register's configuration starts with IODELAY tap 5 on every lane,

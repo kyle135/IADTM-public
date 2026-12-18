@@ -2199,10 +2199,12 @@ module mips32_1
     // built (0 with none), CC = Count (read through CP0), CCRes = 1 (Count counts every clock)
     localparam int ILINE_B = (ICACHE_CFG[5:3] != 3'd0) ? (2 << ICACHE_CFG[5:3]) : 0;
     localparam int DLINE_B = (DCACHE_CFG[5:3] != 3'd0) ? (2 << DCACHE_CFG[5:3]) : 0;
-    localparam logic [D-1:0] HWR_SYNCI_STEP = D'((ILINE_B == 0) ? DLINE_B : (DLINE_B == 0) ? ILINE_B
-                                                 : ((ILINE_B < DLINE_B) ? ILINE_B : DLINE_B));
+    // An int, cast where it is used: XST 14.7 (the ML505 build) rejects the function sv2v
+    // makes for a D-wide cast inside a parameter expression
+    localparam int HWR_SYNCI_STEP = (ILINE_B == 0) ? DLINE_B : (DLINE_B == 0) ? ILINE_B
+                                    : ((ILINE_B < DLINE_B) ? ILINE_B : DLINE_B);
     wire [D-1:0] wb_hwr_dat = (ex_hwr_sel == 2'd0) ? D'(10'(CORE_ID)) :
-                              (ex_hwr_sel == 2'd1) ? HWR_SYNCI_STEP :
+                              (ex_hwr_sel == 2'd1) ? D'(HWR_SYNCI_STEP) :
                               (ex_hwr_sel == 2'd2) ? cp0_rdata : D'(1);
     assign wb_c_dat = wb_from_pgpr ? wb_pgpr_dat :
                       wb_from_cp0 ? (ex_rdhwr ? wb_hwr_dat : cp0_rdata) :

@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. Open items: `HW-029`. |
+| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation; the build stops in XST (`BUG-090`), so it has not yet been tried on the board. Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -50,8 +50,9 @@ items below are kept for the record.
 ## What is built
 
 `hdl/fpga_top.sv` holds one `mips32_1x1` core as the only bus master, its
-memories and peripherals, the video path, the DDR2 controller, and two JTAG debug
-registers. The DDR2 controller runs on its own clocks; the CPU reaches it through a
+memories and peripherals, the video path, the DDR2 controller, two JTAG debug
+registers, and the CPU's EJTAG TAP on a third user instruction (see
+[CPU EJTAG over the FPGA's JTAG port](#cpu-ejtag-over-the-fpgas-jtag-port)). The DDR2 controller runs on its own clocks; the CPU reaches it through a
 clock-crossing bridge on its data port.
 
 ```text
@@ -483,6 +484,76 @@ BIST and then the CPU; `0xCCA6` also sets the SRAM timing configuration to
 
 A second instance on USER2 (IR `0x3C3`, 1536 bits, in the DDR2 controller's
 150 MHz clock) belongs to the DDR2 controller; its layout is in [DDR2](#ddr2).
+
+## CPU EJTAG over the FPGA's JTAG port
+
+The CPU is built with `EJTAG = 1` (`FEAT-086`). Its EJTAG TAP has no pins of its own:
+`hdl/ml505_ejtag_tunnel.sv` carries it over the FPGA's JTAG port, so a probe on
+the board's JTAG header reaches the CPU with no extra wiring. OpenOCD's
+`mips_m4k` target then halts the CPU, reads and writes memory and registers,
+steps, sets hardware breakpoints and resets it.
+
+```text
+ OpenOCD (mips32_1.cfg, mips_m4k)
+   |  remote_bitbang, TCP
+   v
+ host/ejtag_bridge.py          gathers TCK cycles into batches of up to 116
+   |  "S <hex>" / "R <hex>" lines
+   v
+ host/ejtag_xsdb.tcl           xsdb + hw_server: IR USER3 (0x3E2), one DR scan of 256 bits
+   |  board JTAG header
+   v
+ XC5VLX50T TAP -> BSCAN_VIRTEX5 (USER3) -> ml505_ejtag_tunnel
+   |  plays each batch on i_clk: TCK = 25 MHz / 24, about 1 MHz;
+   |  records TDO before each rising edge
+   v
+ mips32_1x1 ej_tck/ej_tms/ej_tdi/ej_trst_n -> ej_tdo
+```
+
+**The register (USER3, 256 bits).** Shifted in, bit 0 first: `[7:0]` = `0xE5`
+runs a batch (anything else only reads the status), `[8]` TRST, `[9]` SRST,
+`[23:16]` the number of cycles n, then TMS and TDI of cycle k at bits `24 + 2k`
+and `25 + 2k`. Captured: `[7:0]` = `0x4A`, `[11:8]` version 1, `[13:12]` a
+Gray-coded count of finished batches, `[14]` busy, `[15]` TDO now, `[23:16]` N
+(116), and TDO of cycle k at bit `24 + k`. The bridge sends a batch, then polls
+until the count steps and busy clears; that poll's capture holds the batch's TDO
+samples. SRST from OpenOCD holds the CPU in reset (`w_cpu_rst_n`); the core's
+ECR.PrRst and PerRst outputs are not used.
+
+**TCK speed.** OpenOCD 0.12 sends a FASTDATA block transfer as back-to-back scans
+without checking each word's SPrAcc bit. Between one scan's Update-DR and the next
+one's Capture-DR the CPU has only two or three TCK periods to take the word, run
+its loop, and ask for the next. In simulation 12 core clocks per TCK loses words,
+16 works (OpenOCD then also prints a harmless "Failed to enter Debug Mode!", which
+it does when it checks DM one scan too soon), and 20 and 24 work cleanly. The
+tunnel uses 24 (`HALF = 12`).
+
+**In simulation.** `make ejtag_check` builds `hvl/ml505_ejtag_tunnel_tb` (the
+tunnel and `mips32_1x1` at 25 MHz, a `BSCAN_VIRTEX5` model driven as the FPGA's
+TAP would drive it at 6 MHz, and a small ROM and RAM). It then runs
+`hvl/run_ejtag_check.sh`: the bench serves scans on a TCP port
+(`hvl/scan_server.cpp`), `host/ejtag_bridge.py --sim` connects to it, and
+OpenOCD runs the core's own checks (`mips32_1` `hvl/ocd/ocd_check.tcl`). 18 of
+18 pass. `EJTAG_HALF=N` builds the bench with another TCK half period.
+
+**On the board (not yet tried).** The build does not complete yet: XST runs out of
+memory analysing `mips32_1` (`BUG-090`). Once it does, the ML505 is driven from a host with a Xilinx
+cable and `hw_server` (Vivado 2024.2's xsdb and hw_server can scan the chain
+but cannot configure a Virtex-5). With `HW_SERVER_URL` set (default
+`TCP:localhost:3121`; the scripts attach to a running hw_server and never start
+one):
+
+```bash
+# 1. Load the bitstream (volatile), by UG191's JTAG configuration sequence
+xsdb host/ml505_xsdb_load.tcl build/ml505.bit TCP:<host>:3121
+# 2. The bridge, then OpenOCD on its port
+HW_SERVER_URL=TCP:<host>:3121 python3 host/ejtag_bridge.py --port 44853 --xsdb
+OCD_PORT=44853 openocd -f ../../../iadtm_ip/units/cpu/mips32_1/hvl/ocd/mips32_1.cfg
+```
+
+Then `halt`, `reg`, `mdw 0xbfc00000 8` and so on. Both scripts tell hw_server
+the IR lengths of the board's chain and select only the XC5VLX50T. `make
+program-hs2` (OpenOCD with a JTAG-HS2) loads the bitstream as before.
 
 ## ZBT SRAM timing
 

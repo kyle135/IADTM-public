@@ -146,7 +146,7 @@ FIRMWARE_SRC := $(wildcard $(BOARD_ROOT)/sw/src/*) $(wildcard $(BOARD_ROOT)/sw/s
 IMPACT := $(ISE_BIN)/impact
 OPENOCD := /NAS/tools/oss-cad-suite/bin/openocd
 
-.PHONY: all verilog synth bit timing program program-hs2 firmware clean tool-check display
+.PHONY: all verilog synth bit timing program program-hs2 firmware clean tool-check display ejtag_check
 
 all: bit
 
@@ -220,6 +220,26 @@ program: $(BIT)
 program-hs2: $(BIT)
 	cd $(BOARD_ROOT) && $(OPENOCD) -f ml505_openocd.cfg \
 		-c "init; pld load xc5v.pld build/ml505.bit; shutdown"
+
+# The EJTAG tunnel in Verilator (FEAT-086): OpenOCD -> host/ejtag_bridge.py -> the USER3
+# register (ml505_ejtag_tunnel, through a BSCAN_VIRTEX5 model) -> mips32_1x1's TAP, with
+# the core's OpenOCD checks (mips32_1 hvl/ocd/ocd_check.tcl). Needs OpenOCD (OPENOCD_SIM=...).
+# EJTAG_HALF sets the tunnel's TCK half period in core clocks (12, as in fpga_top).
+include $(IADTM_IP)/units/cpu/mips32_1x1/inc/mips32_1x1_filelist.mk
+EJTAG_TB       := ml505_ejtag_tunnel_tb
+EJTAG_HALF     ?= 12
+EJTAG_RUN_DIR  ?= $(BUILD_DIR)
+EJTAG_TB_DIR   := $(EJTAG_RUN_DIR)/obj_dir_$(EJTAG_TB)_h$(EJTAG_HALF)
+EJTAG_TB_FILES := $(BOARD_ROOT)/hvl/bscan_virtex5_model.sv $(BOARD_ROOT)/hdl/ml505_ejtag_tunnel.sv \
+                  $(BOARD_ROOT)/hvl/$(EJTAG_TB).sv $(BOARD_ROOT)/hvl/scan_server.cpp
+OPENOCD_SIM    ?= /NAS/tools/openocd/0.12.0/bin/openocd
+
+ejtag_check:
+	mkdir -p $(EJTAG_RUN_DIR)
+	$(VERILATOR) --binary --sv --timing -j 8 --top-module $(EJTAG_TB) -GHALF=$(EJTAG_HALF) -Wno-fatal -Wno-TIMESCALEMOD \
+		-Wno-MULTITOP $(addprefix -I,$(call uniq,$(ALL_VERILOG_INCLUDE))) --Mdir $(EJTAG_TB_DIR) \
+		-o V$(EJTAG_TB) $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(EJTAG_TB_FILES)
+	cd $(EJTAG_RUN_DIR) && $(BOARD_ROOT)/hvl/run_ejtag_check.sh $(EJTAG_TB_DIR)/V$(EJTAG_TB) $(OPENOCD_SIM)
 
 clean:
 	rm -rf $(BUILD_DIR)
