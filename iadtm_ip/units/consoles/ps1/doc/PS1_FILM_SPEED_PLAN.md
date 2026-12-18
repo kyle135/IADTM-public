@@ -241,7 +241,7 @@ step 1:
   word by the other.
 - Board: measure the film again.
 
-**Built and simulated (2026-12-17); the board measurement waits for the board.** In
+**Done (2026-12-17).** In
 `ps1_ddr` (parameter `MC_LINES`, 8 = 256 lines, 8 KB):
 - The key is {BIOS, byte address}, so main RAM and the BIOS share the cache. Tags (valid
   and the key above the line) and data (eight byte lanes, each 1,024 bytes) are in
@@ -271,6 +271,32 @@ hit 99.9% of the time, and a fetch takes 2.04 clocks, against 16-17. Rev 1.14 bu
 setup slack 0.654 ns, hold 0.076 ns; 44,581 LUTs (1,934 more; 4,148 as memory), block
 RAM unchanged.
 
+**What the board showed.** `Silent Hill`'s film under the BIOS, 2-second windows from 47
+to 182 s after programming (66 windows; the film is 137.8 s long, V4):
+
+| Main RAM accesses | A second (step 2) | Clocks each (step 2) | Share (step 2) |
+|---|---|---|---|
+| CPU fetches | 675,000 (441,000) | **4.19** (16.9) | 8.4% (22.0%) |
+| CPU data reads | 795,000 (373,000) | **5.25** (17.3) | 12.3% (19.1%) |
+| CPU data writes | 378,000 (206,000) | 2.38 (2.45) | 2.7% (1.5%) |
+| DMA reads | 807,000 (463,000) | **3.86** (16.3) | 9.2% (22.2%) |
+| DMA writes | 764,000 (442,000) | 2.02 (2.02) | 4.6% (2.6%) |
+
+- 84.5% of reads hit the cache (V5: 8 KB is enough; most misses are the DMA's and the
+  Huffman decoder's streams, which a bigger cache would not catch). Main RAM now takes
+  37% of the clocks, against 67.5% after step 2.
+- **Frames.** A 320 x 208 frame is 49,920 words out of the MDEC by DMA1, and a window
+  in which the game keeps up holds exactly 30 of them plus the disc's sectors (1,632,256
+  DMA writes in 2 s, seen in many windows). From the DMA writes, the film now decodes
+  **14.0 frames a second** on average (11.2 in the slowest window, 15 in many); by the
+  same measure step 1 decoded 6.1 and step 2 7.5. (The webcam's 4.3 at step 1 counted
+  the frames shown; it is the measure for step 5.)
+- The picture is right throughout (webcam stills), the film runs its full 137.8 s, and
+  the BIOS and the game behave as before (V3, so far).
+- What is left: the DMA owns the bus 28.3% of the time but its RAM accesses take only
+  13.8%, and the CPU waits for it 27.6% of the time. A DMA word takes about 6 clocks
+  where the bus could take one every 3: step 4.
+
 ### Step 4: the DMA's per-word overhead (only if needed)
 
 - If step 3's measurement still shows DMA1 or DMA2 above about a quarter of the frame,
@@ -278,7 +304,47 @@ RAM unchanged.
   current word, in SyncMode 1 blocks.
 - The trace suites record each DMA word's timing; they must still match.
 
+**Done (2026-12-17).** Step 3's measurement showed the DMA owning the bus 28.3% of the
+time while its RAM accesses took 13.8%, with the CPU waiting for it 27.6% of the time.
+`ps1_dma` spent about 6 cycles a word: `S_WORD`, the device or RAM state, the RAM
+request and its wait, then `S_ADV`. Now, inside a segment, the state that finishes a
+word does `S_ADV`'s and `S_WORD`'s work itself:
+- RAM to a device: when the device takes the word, the next RAM read starts.
+- A device to RAM: when RAM acknowledges the write, the next device word is taken.
+
+A word whose RAM access is a cache hit or a posted write now takes 3 cycles: request,
+acknowledgement, and the bus's spare cycle. DMA3 keeps its old pace: it takes the
+CD-ROM's data word without waiting for it to be ready, and the drive needs those cycles
+to ready the next one. The first build without that exception failed
+`ps1_cdrom_system_tb` (check 13, the sector's bytes). DMA6 has no device and is
+unchanged. The DMA's own register behaviour is unchanged.
+
+`make sim` passes: `system_trace` 55/55 and `ddr_trace` 45/45 (the reference model
+replays the RTL's DMA timing), `cdrom_system`, `mdec_system`. The board bench passes.
+Rev 1.15 build: setup slack 1.279 ns, hold 0.025 ns; 44,236 LUTs.
+
+**What the board showed.** The same film, 67 windows:
+
+| | Step 3 | Step 4 |
+|---|---|---|
+| DMA owns the bus | 28.3% | **21.5%** |
+| The CPU waits for the DMA | 27.6% | **20.6%** |
+| DMA reads, writes a second | 807,000, 764,000 | 860,000, 813,000 |
+| Frames decoded a second (mean, slowest window) | 14.0, 11.2 | **14.9, 14.1** |
+
+In 19 of the 67 windows the DMA writes are exactly 30 frames and their sectors
+(1,632,256), and nearly all the rest are within 0.3% of that. The slowest window holds
+28.3 frames, which is where a window's edges fall against the frames. The film keeps up
+with the disc from start to end. The picture is right (webcam stills).
+
 ### Step 5: done
+
+**Status (2026-12-17):** by the counters the film runs at its full 15 frames a second
+(step 4). The webcam method of 2026-12-16 cannot confirm it: at 20 frames a second the
+camera's exposure blends one film frame into the next, so no two camera frames match
+and changes cannot be counted (it worked at 4 frames a second, when changes were far
+apart). What is left is to confirm it by eye, or with a faster camera, then the
+documentation and closing `FEAT-087`.
 
 - The film on the board at 15 frames a second (or the game's own rate, if it is not
   15), measured with the webcam as on 2026-12-16.
@@ -291,6 +357,6 @@ RAM unchanged.
 |---|---|---|
 | V1 | That memory, not the CPU itself, is what makes films slow | **Settled by step 1 (2026-12-16):** main RAM accesses take 72.7% of the film's clocks, and the CPU waits for main RAM about 80% of the time |
 | V2 | The per-access costs in the tables above (estimates from the Saturn's HP0 numbers and `ps1_ddr`'s states) | **Settled by step 1 (2026-12-16):** worse than estimated, 16.2-16.5 clocks a read and 12.8-13.0 a write, for the CPU and the DMA alike |
-| V3 | That main RAM faster than a PS1's (a cache hit in 2-3 clocks, against about 5) breaks no game. Games time themselves by vertical blank and the root counters, but busy-wait loops would run faster | Watch the BIOS, the demos and `Silent Hill` after step 3; if something depends on it, add a minimum read time (a parameter) |
-| V4 | The game's real frame rate (15 is the common rate; some films run at 30) | Count frames in the film's sectors, or compare its length with the number of frames |
-| V5 | 8 KB is enough cache | Step 3's hit rate from the counters |
+| V3 | That main RAM faster than a PS1's (a cache hit in 2-3 clocks, against about 5) breaks no game. Games time themselves by vertical blank and the root counters, but busy-wait loops would run faster | Watch the BIOS, the demos and `Silent Hill` after step 3; if something depends on it, add a minimum read time (a parameter). **So far (2026-12-17):** the BIOS boots and `Silent Hill`'s film plays as before; still to watch: the demos and the game's 3D scenes |
+| V4 | The game's real frame rate (15 is the common rate; some films run at 30) | **Settled (2026-12-17):** every film on the disc is 320 x 208 at 10 sectors a frame, so 15 frames a second at double speed (from the STR headers in the disc image); the opening film is 2,067 frames, 137.8 s |
+| V5 | 8 KB is enough cache | **Settled by step 3 (2026-12-17):** 84.5% of the film's reads hit; the misses are mostly streams |

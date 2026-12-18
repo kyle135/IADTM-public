@@ -53,7 +53,10 @@
 //
 //      Bus: each RAM access is a request cycle (an acknowledgement then is ignored: the
 //      slave may still be answering the cycle before) and then waits for o_ack, like the
-//      CPU's. The bus is taken and given back only between accesses, with a spare cycle
+//      CPU's. Within a segment the next word starts as soon as the last is done (the
+//      device has taken it, or RAM has acknowledged it), so a word whose RAM access is
+//      acknowledged the cycle after its request takes 3 cycles, the bus's own pace
+//      (FEAT-087 step 4). DMA3 and DMA6 keep two more cycles a word. The bus is taken and given back only between accesses, with a spare cycle
 //      after the last acknowledgement. Once given back, it is taken again only when the
 //      CPU has no access on the bus.
 //---------------------------------------------------------------------------------------
@@ -243,6 +246,19 @@ module ps1_dma
     // A segment begins (for the trace benches)
     wire         w_seg    = (r_st == S_REQ) && (w_dreq || w_cc[28] || r_cont[r_ch]);
     wire  [31:0] w_otc   = (r_left == 17'd1) ? 32'h00FF_FFFF : {11'd0, 21'(r_addr - 24'd4)};
+    // The word ending now is not the segment's last (FEAT-087 step 4): the next one starts
+    // at once, without S_ADV and S_WORD
+    wire         w_more  = (r_left != 17'd1) && !(w_chop && r_win == 8'd1);
+    // In S_DWR: the device takes the word (its last halfword, for the SPU)
+    logic        w_dev_taken;
+    always_comb begin
+        case (r_ch)
+            3'd0:    w_dev_taken = i_mdec_in_wrdy;
+            3'd2:    w_dev_taken = i_gpu_wrdy;
+            3'd4:    w_dev_taken = i_spu_ack && r_half;
+            default: w_dev_taken = 1'b1;    // no device: dropped
+        endcase
+    end
 
     // The transfer a device takes or gives this cycle (for the trace benches)
     wire         w_ev_gw = (r_st == S_DWR) && (r_ch == 3'd2) && i_gpu_wrdy;
@@ -398,15 +414,20 @@ module ps1_dma
                     r_word <= i_mst_rdat;
                     r_st   <= S_DWR;
                 end
-                S_DWR: case (r_ch)
-                    3'd0: if (i_mdec_in_wrdy) r_st <= S_ADV;
-                    3'd2: if (i_gpu_wrdy) r_st <= S_ADV;
-                    3'd4: if (i_spu_ack) begin
-                        r_half <= !r_half;
-                        if (r_half) r_st <= S_ADV;
+                S_DWR: begin
+                    if (r_ch == 3'd4 && i_spu_ack) r_half <= !r_half;
+                    if (w_dev_taken) begin
+                        if (w_more) begin           // S_ADV and S_WORD in one: the next read
+                            r_addr <= r_addr + w_step;
+                            r_left <= r_left - 17'd1;
+                            r_win  <= r_win - 8'd1;
+                            r_half <= 1'b0;
+                            r_st   <= S_RREQ;
+                        end else begin
+                            r_st   <= S_ADV;
+                        end
                     end
-                    default: r_st <= S_ADV;         // no device: dropped
-                endcase
+                end
                 // Device to RAM
                 S_DRD: case (r_ch)
                     3'd1: if (i_mdec_out_rrdy) begin
@@ -436,7 +457,20 @@ module ps1_dma
                     end
                 endcase
                 S_WREQ:  r_st <= S_WWAIT;
-                S_WWAIT: if (i_mst_ack) r_st <= S_ADV;
+                S_WWAIT: if (i_mst_ack) begin
+                    // S_ADV and S_WORD in one; not for DMA3, which takes the CD-ROM's
+                    // data word without waiting for it, and needs those cycles for the
+                    // drive to ready the next, nor for DMA6, which has no device
+                    if (w_more && r_ch != 3'd6 && r_ch != 3'd3) begin
+                        r_addr <= r_addr + w_step;
+                        r_left <= r_left - 17'd1;
+                        r_win  <= r_win - 8'd1;
+                        r_half <= 1'b0;
+                        r_st   <= S_DRD;
+                    end else begin
+                        r_st   <= S_ADV;
+                    end
+                end
                 // The word is done
                 S_ADV: begin
                     r_addr <= r_addr + w_step;
