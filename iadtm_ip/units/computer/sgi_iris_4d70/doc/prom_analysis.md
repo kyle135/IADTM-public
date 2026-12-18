@@ -402,7 +402,24 @@ prints `Command Monitor.  Type "exit" to return to the menu.` and gives the `>>`
   partition 0, the root file system, and `dbootfile` added. When the program returns,
   the menu comes back.
 
-Options 1, 2 and 4 have not been tried.
+**Option 4, Recover System** (`0xBFC1_0920`), tried in the model:
+- **Finding a tape** (`0xBFC1_0BA0`). Unless `notape` is set, the PROM first builds
+  the hardware inventory and looks in it for a tape drive (class 6, `0xBFC0_FB9C`). It
+  names one `tpqic(c,u)` (type 1) or `tpsc(c,u)` (type 3). The model has no tape drive,
+  so it falls back to the prompt `Enter the name of the machine with the tape drive: `.
+  `?` explains the prompt; an empty answer or Ctrl-D cancels. In the model the prompt
+  comes about 64 million instructions after the option is chosen; the scan is slow.
+- **The network path.** Given `server`, it asks `Insert the installation tape, then
+  press <enter>: ` and then runs `boot -f bootp()server:/dev/tape --m initstate=3`.
+  It looks for the tape file `sash.IP4`.
+- **What happens in the model.** The Ethernet probes all take bus errors: VME A24
+  `0xDE1000` and `0xDC1000` (`0x1EDE_1000`, `0x1EDC_1000`) and A16 `0x3006` and `0x3106`
+  (`0x1D00_3006`, `0x1D00_3106`). The PROM has drivers for a `CMC ethernet controller`
+  (the ENP-10) and an `SGI ethernet controller`. Which probe belongs to which board is not
+  traced. It prints `couldn't load bootp()server:/dev/tape(sash.IP4)` and `Unable to
+  continue; press <enter> to return to menu: `.
+
+Options 1 and 2 have not been tried. Option 2's strings show the same tape prompts.
 
 What 3.1 adds over 3.0:
 - **Commands:** the monitor gains `hinv`, `cp` and the `dev` device test.
@@ -439,5 +456,6 @@ register into RAM (`0xA000_AB40`); the sub-tests check the lanes from that copy.
   WD33C93's step-by-step commands (Select without transfer, Transfer Info) are stubs
   (Transfer Info answers Invalid Command), and DMA across a 4 KB page is modelled but
   nothing has used it yet: an IRIX driver may need both.
-- Rev -010's menu: options 1, 2 and 4 untried; option 3 needs a real `sash` and an EFS
-  root holding `/stand/ide`.
+- Rev -010's menu: options 1 and 2 untried. Option 3 needs a real `sash` and an EFS root
+  holding `/stand/ide`. Option 4 needs a tape drive with `sash.IP4`, either a SCSI tape
+  (not modelled) or an Ethernet board for `bootp()`.
