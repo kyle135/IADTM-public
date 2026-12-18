@@ -13,6 +13,7 @@
   with "----" for a value that was not read. Cells are 6 x 8 pixels in a 512-wide
   8-bit bitmap: colour 0 is the background, 1 the text, 2 the title lines. Only 16-bit
   writes are used, two pixels at a time. Also built for the host (screen_check.c).
+  The SCU probe (sw/scu_probe, magic "SCUP") shares it: only the title differs.
 ---------------------------------------------------------------------------------------*/
 #include "cdb_log.h"
 #include "cdb_font.h"
@@ -71,7 +72,8 @@ void cdb_draw(volatile uint16_t *vram, const struct cdb_log *log, unsigned page)
         for (int x = 0; x < 320; x += 2)
             vram[(y * BMP_W + x) / 2] = 0;
 
-    int c = put_str(vram, 0, 0, "CD BLOCK PROBE V", 2);
+    int c = put_str(vram, 0, 0, log->magic == 0x53435550u ? "SCU PROBE V"   /* "SCUP" */
+                                                           : "CD BLOCK PROBE V", 2);
     c = put_hex(vram, c, 0, log->version, 1, 2);
     c = put_str(vram, c + 1, 0, "STEP ", 2);
     c = (log->step == 0xFF) ? put_str(vram, c, 0, "DONE", 2)

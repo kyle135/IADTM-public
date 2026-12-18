@@ -274,6 +274,19 @@ docs updated.
   open (WRAM-H to WRAM-H, DxWA to WRAM-H, DxWUP in indirect mode) and records what
   happened, so the choices marked **from an emulator** are replaced by measurements.
 
+**Status (2026-12-18): open.**
+
+- **The board build fails.** After routing, the worst setup slack is -2.683 ns (TNS
+  -635.6 ns; hold is met) at 57.23 MHz, and Vivado 2024.2 then crashed in
+  `phys_opt_design`. There is no bitstream with Gate 4's SCU. The nets Vivado last
+  worked on are in the C-bus arbiter and its decode and ready paths. The suspect, not
+  confirmed, is the DSP's DMA address (an adder and a compare ahead of the C-bus).
+- **The probe is written and builds**, but has not run, in simulation or on a console:
+  `sw/scu_probe/` (`make scu_probe`; loads at H'0600_4000). It covers decisions D, G,
+  H and the DSP; `scu_probe_log.py` decodes a RAM dump.
+- **The board bench and `make read` take `SS_TEST=scu`** (`scu.S`), and the bench
+  `SS_TEST=scu_probe`. Neither has run yet.
+
 ## Decisions marked VERIFY
 
 Choices that only a real Saturn, or a document not yet in hand, can settle. Each step

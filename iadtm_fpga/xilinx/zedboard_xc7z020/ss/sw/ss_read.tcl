@@ -2,11 +2,14 @@
 # Read the Saturn on the ZedBoard (hdl/ss_zedboard_top.sv, Saturn Gate 3 step 4) over the
 # ZedBoard's USB-JTAG: the PS GPIO's EMIO pins (EMIO 1:0 from the PS pick what EMIO 63:0
 # show) and, through the A9, the DDR. Run after make program.
-#   xsdb ss_read.tcl [<hw_server url>]
+#   xsdb ss_read.tcl [<hw_server url> [dual|scu]]
 # Prints the master's and the slave's PCs (twice, 100 ms apart: they change while the
-# CPUs run), the status LEDs, i_ce_sys's rate, and the dual test's result words in
-# WRAM-H (H'0220_0114: SDONE, STAT_M, STAT_S; pass = 2, 1, 0).
+# CPUs run), the status LEDs, i_ce_sys's rate, and the test's result words in WRAM-H:
+# the dual test's at H'0220_0114 (SDONE, STAT_M, STAT_S; pass = 2, 1, 0), or scu.S's
+# (Saturn Gate 4) at H'0220_010C (STAT_M, pass = 1, else H'100 + the check; the step
+# reached) and H'0220_0140 (its counts of vectors H'49-H'4C and H'45).
 set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
+set test [expr {[llength $argv] > 1 ? [lindex $argv 1] : "dual"}]
 if {[catch {connect -url tcp:$url}]} { connect }
 targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
 
@@ -43,11 +46,15 @@ if {$dclk > 0} {
     puts [format "i_ce_sys: %.4f MHz (fabric %.4f MHz measured over the JTAG's second)" \
         [expr {$fab * $dce / $dclk / 1.0e6}] [expr {$dclk / 1.0e6}]]
 }
-set w {}
-foreach off {0x114 0x118 0x11C} { lappend w [rd [expr {0x02200000 + $off}]] }
-lassign $w sdone stat_m stat_s
 # The DDR holds the C-bus's longwords big-endian; the A9 reads them little-endian.
 proc swap {v} { return [expr {(($v & 0xFF) << 24) | (($v & 0xFF00) << 8) | (($v >> 8) & 0xFF00) | (($v >> 24) & 0xFF)}] }
-puts [format "dual test: SDONE %d STAT_M %08X STAT_S %08X (pass: 2, 00000001, 00000000)" \
-    [swap $sdone] [swap $stat_m] [swap $stat_s]]
+proc wh {off} { return [swap [rd [expr {0x02200000 + $off}]]] }
+if {$test eq "scu"} {
+    puts [format "scu test: STAT_M %08X at step %d (pass: 00000001 at step 9)" [wh 0x10C] [wh 0x110]]
+    puts [format "  end interrupts: level 0 %d, level 1 %d, level 2 %d, illegal %d, DSP %d (pass: 2 1 1 1 1)" \
+        [wh 0x148] [wh 0x144] [wh 0x140] [wh 0x14C] [wh 0x150]]
+} else {
+    puts [format "dual test: SDONE %d STAT_M %08X STAT_S %08X (pass: 2, 00000001, 00000000)" \
+        [wh 0x114] [wh 0x118] [wh 0x11C]]
+}
 disconnect

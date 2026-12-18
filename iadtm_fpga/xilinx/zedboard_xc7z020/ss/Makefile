@@ -7,7 +7,12 @@
 #                                XILINX_IMPL_EXPLORE), bitstream (timing must be met)
 #   make program [SS_BIOS=<path>] ps7_init (the DDR), the BIOS (and WRAM-H) into the DDR,
 #                                the bitstream, ps7_post_config: xsdb over J17 ("PROG")
-#   make read                    the SH-2s' PCs, the status and the dual test's words
+#   make read                    the SH-2s' PCs, the status and the test's result words
+#   SS_TEST=scu                  with program, read, sim: the test "BIOS" is
+#                                sw/cpu/scu.S (Saturn Gate 4: the SCU's DMA, timers and
+#                                DSP) instead of the dual test
+#   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
+#                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_zed_core with a modelled DDR running the
 #                                dual test (iadtm_ip/units/consoles/ss/sw/cpu/dual.S)
 #   make sim_check               sim, then in the 352 mode, with DDR jitter, and the probe
@@ -51,23 +56,37 @@ CORE_SOURCES := $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(SS_ROOT)/hdl/ss_zed_core
 INCLUDES     := $(call uniq,$(ALL_VERILOG_INCLUDE))
 
 #----------------------------------------------------------------------------------------
-# The test "BIOS": sw/cpu/dual.S, and the WRAM-H words it starts from (CFG = SS_CACHE)
+# The test "BIOS": sw/cpu/$(SS_TEST).S (dual, or scu for Gate 4), and the WRAM-H words
+# it starts from (CFG = SS_CACHE; scu.S does not read it)
 #----------------------------------------------------------------------------------------
 SS_CACHE   ?= 1
+SS_TEST    ?= dual
 TEST_DIR   := $(BUILD_DIR)/test
-DUAL_BIN   := $(TEST_DIR)/dual.bin
-WRAMH_BIN  := $(TEST_DIR)/wramh_cache$(SS_CACHE).bin
+BOOT_PROG  := $(if $(filter scu_probe,$(SS_TEST)),wramh_boot,$(SS_TEST))
+DUAL_BIN   := $(TEST_DIR)/$(BOOT_PROG).bin
 SS_BIOS    ?=
 
-$(DUAL_BIN): $(SS_CORE)/sw/cpu/dual.S $(SS_CORE)/sw/cpu/sh2_test.inc
+$(DUAL_BIN): $(SS_CORE)/sw/cpu/$(BOOT_PROG).S $(SS_CORE)/sw/cpu/sh2_test.inc
 	mkdir -p $(TEST_DIR)
-	$(PYTHON) $(SS_CORE)/sw/tools/mk_ss_rom.py dual --out $(TEST_DIR)/dual.hex \
+	$(PYTHON) $(SS_CORE)/sw/tools/mk_ss_rom.py $(BOOT_PROG) --out $(TEST_DIR)/$(BOOT_PROG).hex \
 	    --bin $@ --build $(TEST_DIR)/programs --cross $(SH_CROSS)
 
+ifeq ($(SS_TEST),scu_probe)
+# The probe at WRAM-H H'4000 (H'0600_4000), and "QUIC" at H'C_FFF0: step 0 times one
+# frame instead of 16
+PROBE_OBJ  := $(TEST_DIR)/scu_probe
+WRAMH_BIN  := $(TEST_DIR)/wramh_scu_probe.bin
+.PHONY: $(WRAMH_BIN)
+$(WRAMH_BIN):
+	$(MAKE) -C $(SS_CORE) scu_probe SCU_PROBE_DIR=$(PROBE_OBJ)
+	$(PYTHON) -c 'import sys; p = open(sys.argv[2], "rb").read(); b = bytearray(0xD0000); b[0x4000:0x4000 + len(p)] = p; b[0xCFFF0:0xCFFF4] = b"QUIC"; open(sys.argv[1], "wb").write(b)' $@ $(PROBE_OBJ)/scu_probe.bin
+else
 # 4 KB of zeros with CFG (WRAM-H H'120, big-endian) = SS_CACHE
+WRAMH_BIN  := $(TEST_DIR)/wramh_cache$(SS_CACHE).bin
 $(WRAMH_BIN):
 	mkdir -p $(TEST_DIR)
 	$(PYTHON) -c 'import sys; b = bytearray(4096); b[0x120:0x124] = int(sys.argv[2]).to_bytes(4, "big"); open(sys.argv[1], "wb").write(b)' $@ $(SS_CACHE)
+endif
 
 ifeq ($(strip $(SS_BIOS)),)
 IMAGE_DEPS := $(DUAL_BIN) $(WRAMH_BIN)
@@ -98,7 +117,7 @@ program: $(IMAGE_DEPS)
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(IMAGES)
 
 read:
-	$(XSDB) $(SS_ROOT)/sw/ss_read.tcl $(HW_SERVER)
+	$(XSDB) $(SS_ROOT)/sw/ss_read.tcl $(HW_SERVER) $(SS_TEST)
 
 #----------------------------------------------------------------------------------------
 # Simulation: ss_zed_core and the modelled DDR. The latencies are the HP0 probe's (in
@@ -108,6 +127,7 @@ SS_DDR_RLAT   ?= 14
 SS_DDR_RGAP   ?= 1
 SS_DDR_WLAT   ?= 8
 SS_DDR_JITTER ?= 0
+SIM_EXTRA     ?= $(if $(filter scu_probe,$(SS_TEST)),+TIMEOUT=2000000000,)
 DDR_ARGS       = +DDR_RLAT=$(SS_DDR_RLAT) +DDR_RGAP=$(SS_DDR_RGAP) +DDR_WLAT=$(SS_DDR_WLAT)
 SIM_DIR    := $(BUILD_DIR)/sim
 SIM_BIN    := $(SIM_DIR)/obj_dir/Vss_zed_core_tb
@@ -122,10 +142,15 @@ $(SIM_BIN): $(CORE_SOURCES) $(DDR_MODEL) $(SS_ROOT)/hvl/ss_zed_core_tb.sv
 		$(CORE_SOURCES) > $(SIM_DIR)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(SIM_DIR)/build.log; exit 1; }
 
-SIM_RUN = cd $(SIM_DIR) && ./obj_dir/Vss_zed_core_tb +BIOS=$(DUAL_BIN) +WRAMH=$(WRAMH_BIN)
+SIM_RUN = cd $(SIM_DIR) && ./obj_dir/Vss_zed_core_tb +BIOS=$(DUAL_BIN) +WRAMH=$(WRAMH_BIN) \
+	+TEST=$(SS_TEST)
 
 sim: $(SIM_BIN) $(DUAL_BIN) $(WRAMH_BIN)
-	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER)
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) $(SIM_EXTRA)
+ifeq ($(SS_TEST),scu_probe)
+	$(PYTHON) $(SS_CORE)/sw/scu_probe/scu_probe_log.py $(SIM_DIR)/scu_probe_ram.bin \
+	    --check-dsp
+endif
 
 sim_check: sim probe_sim
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1

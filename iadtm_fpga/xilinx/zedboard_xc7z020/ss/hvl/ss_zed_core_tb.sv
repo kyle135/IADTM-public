@@ -12,7 +12,13 @@
 //      bytes (make sim gives the dual test, sw/cpu/dual.S, and its WRAM-H words).
 //
 //      Checks:
-//        zed_dual   the dual test passes: STAT_M = 1, STAT_S = 0, SDONE = 2
+//        zed_dual   the dual test passes: STAT_M = 1, STAT_S = 0, SDONE = 2; with
+//                   +TEST=scu the BIOS is sw/cpu/scu.S (Saturn Gate 4: the SCU's DMA,
+//                   timers and DSP), which passes with its STAT_M (WRAM-H H'10C) = 1;
+//                   with +TEST=scu_probe the SCU probe (sw/scu_probe, started by
+//                   sw/cpu/wramh_boot.S) runs until its log says DONE, and WRAM-H
+//                   H'C_0000-H'D_2FFF (its log and RAM dumps) goes to scu_probe_ram.bin
+//                   as raw bytes, for scu_probe_log.py
 //        zed_ddr    no AXI protocol error, no address outside the model, no o_ddr_err
 //        zed_ce     the clock enables: i_ce_sys never on two clocks in a row, at
 //                   26.8465 MHz (o_clk352 is 0 after reset); i_ce_dot on every fourth
@@ -32,6 +38,8 @@ module ss_zed_core_tb;
     localparam logic [31:0] BASE = 32'h0200_0000, WH = 32'h20_0000;
     localparam int     SHARED = 32'h100 / 4;
     localparam int     I_SDONE = SHARED + 5, I_STAT_M = SHARED + 6, I_STAT_S = SHARED + 7;
+    localparam int     I_SCU_STAT = SHARED + 3, I_SCU_PHASE = SHARED + 4;    // scu.S
+    localparam int     I_LOG = 32'hC_0000 / 4, N_DUMP = 32'h1_3000 / 4;      // scu_probe
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #(1.0e9 / FAB_HZ / 2.0) clk = !clk;
@@ -130,7 +138,7 @@ module ss_zed_core_tb;
     endtask
 
     initial begin
-        string bios = "", wramh = "";
+        string bios = "", wramh = "", test = "dual";
         int unsigned timeout = 6000000, clocks = 0, clk352_on = 0;
         real sys_hz;
         void'($value$plusargs("CLK352=%d", clk352_on));
@@ -138,6 +146,7 @@ module ss_zed_core_tb;
         void'($value$plusargs("BIOS=%s", bios));
         void'($value$plusargs("WRAMH=%s", wramh));
         void'($value$plusargs("TIMEOUT=%d", timeout));
+        void'($value$plusargs("TEST=%s", test));
         #1;                                     // after the model clears its memory
         if (bios == "") $fatal(1, "ss_zed_core_tb: +BIOS=<file> is needed");
         load(bios, 0);
@@ -146,16 +155,47 @@ module ss_zed_core_tb;
                  u_mem.rlat, u_mem.rgap, u_mem.wlat, u_mem.jitter);
         repeat (8) @(posedge clk);
         rst_n = 1'b1;
-        while (wh_rd(I_STAT_M) == 0 && wh_rd(I_STAT_S) == 0 && clocks < timeout) begin
-            @(posedge clk);
-            clocks++;
+        if (test == "scu_probe") begin
+            int fd;
+            while (wh_rd(I_LOG + 2) != 32'hFF && clocks < timeout) begin
+                @(posedge clk);
+                clocks++;
+                if (clocks % 4000000 == 0)
+                    $display("ss_zed_core_tb: %0d clocks, probe step %0h, %0d records",
+                             clocks, wh_rd(I_LOG + 2), wh_rd(I_LOG + 3));
+            end
+            $display("check zed_scu_probe: step %0h, %0d records after %0d clocks (%.3f ms)",
+                     wh_rd(I_LOG + 2), wh_rd(I_LOG + 3), clocks,
+                     real'(clocks) / FAB_HZ * 1.0e3);
+            if (wh_rd(I_LOG + 2) != 32'hFF) fail("zed_scu_probe");
+            fd = $fopen("scu_probe_ram.bin", "wb");
+            for (int i = 0; i < N_DUMP; i++) begin
+                logic [31:0] w = wh_rd(I_LOG + i);
+                $fwrite(fd, "%c%c%c%c", w[31:24], w[23:16], w[15:8], w[7:0]);
+            end
+            $fclose(fd);
+        end else if (test == "scu") begin
+            while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
+                @(posedge clk);
+                clocks++;
+            end
+            repeat (200) @(posedge clk);
+            $display("check zed_scu: STAT_M %08x at step %0d after %0d clocks (%.3f ms)",
+                     wh_rd(I_SCU_STAT), wh_rd(I_SCU_PHASE), clocks,
+                     real'(clocks) / FAB_HZ * 1.0e3);
+            if (wh_rd(I_SCU_STAT) != 1) fail("zed_scu");
+        end else begin
+            while (wh_rd(I_STAT_M) == 0 && wh_rd(I_STAT_S) == 0 && clocks < timeout) begin
+                @(posedge clk);
+                clocks++;
+            end
+            repeat (200) @(posedge clk);
+            $display("check zed_dual: STAT_M %08x STAT_S %08x SDONE %0d after %0d clocks (%.3f ms)",
+                     wh_rd(I_STAT_M), wh_rd(I_STAT_S), wh_rd(I_SDONE), clocks,
+                     real'(clocks) / FAB_HZ * 1.0e3);
+            if (wh_rd(I_STAT_M) != 1 || wh_rd(I_STAT_S) != 0 || wh_rd(I_SDONE) != 2)
+                fail("zed_dual");
         end
-        repeat (200) @(posedge clk);
-        $display("check zed_dual: STAT_M %08x STAT_S %08x SDONE %0d after %0d clocks (%.3f ms)",
-                 wh_rd(I_STAT_M), wh_rd(I_STAT_S), wh_rd(I_SDONE), clocks,
-                 real'(clocks) / FAB_HZ * 1.0e3);
-        if (wh_rd(I_STAT_M) != 1 || wh_rd(I_STAT_S) != 0 || wh_rd(I_SDONE) != 2)
-            fail("zed_dual");
         $display("check zed_ddr: %0d AXI reads, %0d writes, %0d protocol, %0d out of range, err %0d",
                  u_mem.n_reads, u_mem.n_writes, u_mem.n_proto, u_mem.n_bad, ddr_err);
         if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || ddr_err) fail("zed_ddr");

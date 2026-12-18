@@ -301,7 +301,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen ss_smpc ss_devregs scu_dma scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -326,6 +326,23 @@ cdb_probe_screen:
 	cc -std=c11 -Wall -Wextra -O2 -o $(CDB_PROBE_DIR)/screen_check \
 	    $(CDB_PROBE_SRC)/screen_check.c $(CDB_PROBE_SRC)/cdb_screen.c
 	$(CDB_PROBE_DIR)/screen_check $(CDB_PROBE_DIR)
+
+# Gate 4 step 7: the SCU probe (sw/scu_probe), run on the user's Saturn for decisions
+# D, G, H and I. mk_scu_probe.py assembles its DSP programs and writes the model's
+# predictions (scu_probe_dsp.h, and scu_probe_expect.txt to read the screen against);
+# scu_probe builds scu_probe.bin for H'0600_4000 with sh-elf GCC.
+SCU_PROBE_DIR := obj_scu_probe
+SCU_PROBE_SRC := $(SS_DIRECTORY)/sw/scu_probe
+
+scu_probe:
+	mkdir -p $(SCU_PROBE_DIR)
+	$(PYTHON) $(SCU_PROBE_SRC)/mk_scu_probe.py --header $(SCU_PROBE_DIR)/scu_probe_dsp.h \
+	    --listing $(SCU_PROBE_DIR)/scu_probe_expect.txt
+	$(SH_CROSS)gcc $(CDB_PROBE_CFLAGS) -I $(SCU_PROBE_DIR) -I $(CDB_PROBE_SRC) \
+	    -T $(SCU_PROBE_SRC)/scu_probe.ld -o $(SCU_PROBE_DIR)/scu_probe.elf \
+	    $(CDB_PROBE_SRC)/crt0.S $(SCU_PROBE_SRC)/scu_probe.c $(CDB_PROBE_SRC)/cdb_screen.c -lgcc
+	$(SH_CROSS)objcopy -O binary $(SCU_PROBE_DIR)/scu_probe.elf $(SCU_PROBE_DIR)/scu_probe.bin
+	$(SH_CROSS)nm -n $(SCU_PROBE_DIR)/scu_probe.elf | grep -E " (_start|_main|__bss_end)$$"
 
 help:
 	@echo "Targets:"
