@@ -239,6 +239,27 @@ scu_dma:
 scu_dsp_ref:
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scu_dsp_ref_test.py
 
+# Gate 4 step 6 (doc/SS_GATE4.md): the SCU DSP in RTL (hdl/ss_scu_dsp.sv) against the
+# reference model: directed and random programs run on hvl/ss_scu_dsp_tb.sv and on
+# sw/tools/scu_dsp_ref.py, the traces compared after every instruction
+# (sw/tools/run_scu_dsp_trace.py); once with i_ce every clock and memory that answers at
+# once, once with idle clocks and wait states.
+SCU_DSP_TRACE_DIR   := obj_ss_scu_dsp
+SCU_DSP_TRACE_SEEDS ?= 1-300
+SCU_DSP_TRACE_LENGTH ?= 1500
+scu_dsp_trace:
+	mkdir -p $(SCU_DSP_TRACE_DIR)
+	$(VERILATOR) --binary --sv --timing --top-module ss_scu_dsp_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    --Mdir $(SCU_DSP_TRACE_DIR)/sim -o Vss_scu_dsp_tb \
+	    $(SS_HDL_DIRECTORY)/ss_scu_dsp.sv $(SS_HVL_DIRECTORY)/ss_scu_dsp_tb.sv
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_scu_dsp_trace.py \
+	    --sim $(SCU_DSP_TRACE_DIR)/sim/Vss_scu_dsp_tb --build $(SCU_DSP_TRACE_DIR)/stim \
+	    --seeds $(SCU_DSP_TRACE_SEEDS) --length $(SCU_DSP_TRACE_LENGTH)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_scu_dsp_trace.py \
+	    --sim $(SCU_DSP_TRACE_DIR)/sim/Vss_scu_dsp_tb --build $(SCU_DSP_TRACE_DIR)/stim \
+	    --seeds $(SCU_DSP_TRACE_SEEDS) --length $(SCU_DSP_TRACE_LENGTH) --ce-gap 3 --lat 7
+
 # Gate 2 board smoke test: one hit_sh2 on the ZedBoard (syn/ss_sh2_zedboard.sv), 57.23
 # MHz with i_ce every other clock, running eight directed programs from block RAM; the
 # LEDs show the results. sh2_board_rom assembles the programs into the ROM image;
@@ -280,7 +301,7 @@ sh2_board_program:
 	    -log program.log -source $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl \
 	    -tclargs ss_sh2_zedboard.bit $(SH2_FIT_PART) $(SH2_BOARD_HW_URL)
 
-.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen ss_smpc ss_devregs scu_dma scu_dsp_ref sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim top_lint ss_dual bios_check cdb_probe cdb_probe_screen ss_smpc ss_devregs scu_dma scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -319,6 +340,7 @@ help:
 	@echo "  ss_devregs           - Gate 3: the device registers from the master, on the whole top"
 	@echo "  scu_dma              - Gate 4: the SCU's DMA from the master, on the whole top"
 	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
+	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"

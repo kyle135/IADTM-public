@@ -4,7 +4,7 @@
   Author: Kyle D. Gilsdorf
   File:   scu.S
 
-  Saturn Gate 4 step 4 (doc/SS_GATE4.md): the SCU's DMA from the master SH-2, run from
+  Saturn Gate 4 steps 4 and 6 (doc/SS_GATE4.md): the SCU's DMA and DSP from the master SH-2, run from
   the BIOS slot of the whole ss top (hvl/ss_scu_sys_tb.sv, make scu_dma). The bench
   gives VDP1's VRAM, sound RAM and a cartridge (CS0) real memory; the cartridge reads
   a pattern of its address. Every transfer ends with the level's end interrupt, which a
@@ -25,7 +25,14 @@
        one end interrupt; with D0WUP, D0W then points past the table.
     6. Level 1, WRAM-H to WRAM-H: DMA illegal (vector H'4C), no end interrupt, nothing
        written.
-    7. DSTA reads 0; each end interrupt was taken exactly once.
+    7. The DSP: a program loaded through PPAF and PPD and a constant K put in RAM2
+       through PDA and PDD. The program reads 8 longwords of the pattern into RAM0
+       (D0 DMA from WRAM-H), adds K to each into RAM1 (LPS), writes RAM1 to VDP1 VRAM
+       H'5C2_0000 (the B-bus: two 16-bit halves a longword) and to WRAM-H H'609_0000,
+       and ends with ENDI: the DSP end interrupt (vector H'45) once, PPAF then reads E,
+       not EX, and the program address after ENDI, and a second read finds E cleared.
+       Both copies and RAM1 read back through PDD hold the pattern + K.
+    8. DSTA reads 0; each end interrupt was taken exactly once.
   Then STAT_M = 1.
 
   Results: STAT_M = 1 when everything passed, else H'100 + the check's number; any
@@ -35,12 +42,18 @@
 #define SHARED  0x26000100              /* WRAM-H offset H'100, cache-through */
 #define STAT_M  (SHARED + 0x0C)
 #define PHASE   (SHARED + 0x10)         /* for the bench: the step running */
-#define CNT     (SHARED + 0x40)         /* counts of vectors H'49-H'4C, a longword each */
+#define CNT     (SHARED + 0x40)         /* counts of vectors H'49-H'4C, a longword each,
+                                           then H'45 (DSP end) */
 
 #define SCU     0x25FE0000
 #define IMS     (SCU + 0xA0)
 #define IST     (SCU + 0xA4)
 #define DSTA    (SCU + 0x7C)
+#define PPAF    (SCU + 0x80)
+#define PPD     (SCU + 0x84)
+#define PDA     (SCU + 0x88)
+#define PDD     (SCU + 0x8C)
+#define DSPK    0x01010101              /* the constant the DSP adds */
 
 #define PAT     0x26040000              /* the pattern, cache-through */
 #define PAT_P   0x06040000              /* the same, as the SCU addresses it */
@@ -136,6 +149,37 @@
         bf      808b
 .endm
 
+/* CHECKM addr, mask, val, code: the longword at addr, masked, == val */
+.macro CHECKM addr, mask, val, code
+        LI      \addr, r1
+        mov.l   @r1, r0
+        LI      \mask, r2
+        and     r2, r0
+        LI      \val, r2
+        cmp/eq  r2, r0
+        bt      810f
+        FAIL    \code
+810:
+.endm
+
+/* CHECKK a, n, code, step: n longwords at a (step bytes apart; 0 for a port) are the
+   pattern's + DSPK */
+.macro CHECKK a, n, code, step=4
+        LI      PAT, r4
+        LI      \a, r5
+        LI      \n, r6
+        LI      DSPK, r7
+811:    mov.l   @r4+, r0
+        add     r7, r0
+        mov.l   @r5, r1
+        add     #\step, r5
+        cmp/eq  r0, r1
+        bt      812f
+        FAIL    \code
+812:    dt      r6
+        bf      811b
+.endm
+
 /* DMA lvl, r, w, c, ad, md, en: one level's registers, DxEN last */
 .macro DMA lvl, r, w, c, ad, md, en
         WL      SCU + 0x20 * \lvl + 0x00, \r
@@ -168,7 +212,11 @@
         .global _start
 vectors:
         .long   _start, MSTACK          /* 0, 1: power-on PC, SP */
-        .rept   0x47                    /* 2-H'48 */
+        .rept   0x43                    /* 2-H'44 */
+        .long   fault
+        .endr
+        .long   h45                     /* H'45: DSP end */
+        .rept   3                       /* H'46-H'48 */
         .long   fault
         .endr
         .long   h49, h4a, h4b, h4c      /* H'49-H'4C: DMA level 2, 1, 0 end; illegal */
@@ -192,6 +240,7 @@ _start:
         WL      CNT + 4, 0
         WL      CNT + 8, 0
         WL      CNT + 12, 0
+        WL      CNT + 16, 0
         WL      IST, 0
         LI      0xFFFFFEE0, r1          /* ICR: VECMD, the SCU gives the vector */
         mov     #1, r0
@@ -253,15 +302,39 @@ _start:
         CHECKL  0x26080000, 0, 0x161
         CHECKL  CNT + 4, 1, 0x162                       /* no end interrupt */
 
-/*------------------------------------------------------------- 7. the end ---*/
+/*------------------------------------------------------------- 7. the DSP ---*/
         STEP    7
-        CHECKL  DSTA, 0, 0x171
-        CHECKL  CNT + 0, 1, 0x172
-        CHECKL  CNT + 4, 1, 0x173
-        CHECKL  CNT + 8, 2, 0x174
-        CHECKL  CNT + 12, 1, 0x175
+        WL      PDA, 0x80                               /* RAM2, address 0 */
+        WL      PDD, DSPK
+        WL      PPAF, 0x8000                            /* LE: program address 0 */
+        LI      dsp_prog, r4
+        LI      PPD, r5
+        LI      (dsp_end - dsp_prog) / 4, r6
+20:     mov.l   @r4+, r0
+        mov.l   r0, @r5
+        dt      r6
+        bf      20b
+        WL      IMS, 0xA1DF                             /* and DSP end (bit 5) on */
+        WL      PPAF, 0x18000                           /* EX, LE: run from 0 */
+        WAITL   CNT + 16, 1
+        CHECKM  PPAF, 0x000500FF, 0x00040012, 0x171     /* E, not EX, after ENDI */
+        CHECKM  PPAF, 0x00040000, 0, 0x172              /* E cleared by the read */
+        CHECKK  0x25C20000, 8, 0x173                    /* VDP1 VRAM (B-bus) */
+        CHECKK  0x26090000, 8, 0x174                    /* WRAM-H */
+        CHECKL  0x26090020, 0, 0x175                    /* no more */
+        WL      PDA, 0x40                               /* RAM1 back through PDD */
+        CHECKK  PDD, 8, 0x176, 0
 
+/*------------------------------------------------------------- 8. the end ---*/
         STEP    8
+        CHECKL  DSTA, 0, 0x181
+        CHECKL  CNT + 0, 1, 0x182
+        CHECKL  CNT + 4, 1, 0x183
+        CHECKL  CNT + 8, 2, 0x184
+        CHECKL  CNT + 12, 1, 0x185
+        CHECKL  CNT + 16, 1, 0x186
+
+        STEP    9
         WL      STAT_M, 1
         sleep
         nop
@@ -271,6 +344,30 @@ h49:    HANDLER 0x49, 9
 h4a:    HANDLER 0x4A, 10
 h4b:    HANDLER 0x4B, 11
 h4c:    HANDLER 0x4C, 12
+h45:    HANDLER 0x4D, 5                 /* counted at CNT + 16 */
+
+/* The DSP's program (assembled with sw/tools/scu_dsp_asm.py) */
+        .balign 4
+dsp_prog:
+        .long   0x99810000      /* MVI #$6040000>>2,RA0       the pattern */
+        .long   0x00001C00      /* MOV #0,CT0 */
+        .long   0xC0008008      /* DMA1 D0,M0,#8 */
+        .long   0x00001C00      /* MOV #0,CT0 */
+        .long   0x00001D00      /* MOV #0,CT1 */
+        .long   0x00001E00      /* MOV #0,CT2 */
+        .long   0x01A00000      /* MOV M2,P                   P = K */
+        .long   0x00070000      /* MOV MC0,A */
+        .long   0x00001A07      /* MOV #7,LOP */
+        .long   0xE8000000      /* LPS                        8 times: */
+        .long   0x10073109      /* ADD MOV MC0,A MOV ALL,MC1  RAM1 = RAM0 + K */
+        .long   0x9D708000      /* MVI #$5C20000>>2,WA0       VDP1 VRAM */
+        .long   0x00001D00      /* MOV #0,CT1 */
+        .long   0xC0009108      /* DMA1 M1,D0,#8 */
+        .long   0x9D824000      /* MVI #$6090000>>2,WA0       WRAM-H */
+        .long   0x00001D00      /* MOV #0,CT1 */
+        .long   0xC0009108      /* DMA1 M1,D0,#8 */
+        .long   0xF8000000      /* ENDI */
+dsp_end:
 
 fault:
         FAIL    0x7E

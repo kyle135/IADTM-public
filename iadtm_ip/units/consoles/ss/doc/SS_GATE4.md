@@ -226,6 +226,44 @@ docs updated.
   `scu_dsp_ref.py`; the registers and data RAMs after each instruction must match bit
   for bit (as `make sh2_trace` does for the SH-2).
 
+**Done (2026-12-17).** `make scu_dsp_trace` and the DSP step of `make scu_dma`:
+- **`hdl/ss_scu_dsp.sv`** built from `scu_dsp_ref.py`, branch for branch: one
+  instruction on each `i_ce` clock while EX is set; the state after an instruction is
+  worked out from the state before it, so every bus reads the old registers and the ALU
+  result reaches MOV ALU,A, ALL and ALH in the same instruction. Each data RAM has one
+  address an instruction (its CT), one write port and the CPU's read port at PDA. A D0
+  transfer goes out longword by longword (two 16-bit halves to the B-bus) on the SCU's
+  C-bus master port, stepping on `i_ce` like the DMA levels; the program waits for it
+  (decision I). ENDI pulses IST bit 5. Cycles: one system clock an instruction, as in
+  the model; a DMA instruction lasts as long as its bus cycles. How a real DSP's DMA
+  overlaps its program is left to the measurement in step 7.
+- **`ss_scu`:** the ports at H'80-H'8C; the DSP and the DMA levels share master port 0
+  a cycle at a time; IST bit 5 and vector H'45 from the DSP's end. `ss_scu_tb` gains
+  `scu_dsp_ports` (the ports through the SCU) in place of H'80-H'8C reading 0.
+- **`hvl/ss_scu_dsp_tb.sv` with `sw/tools/run_scu_dsp_trace.py`:** the bench loads each
+  program and the data RAMs through PPAF, PPD, PDA and PDD, runs it, makes CPU reads
+  of PPAF and PDD at chosen instruction counts, stops it and reads everything back; the
+  model does the same through its ports. After every instruction the registers (the
+  internal LPS and delayed-jump state too), each data and program RAM word that changed
+  and each external write must match. Programs: the manual's samples 1, 2a, 2b and 3;
+  directed ones for D0 DMA (every add value, the B-bus halves, DMAH, the count from a
+  RAM, loads into program RAM), loops, delayed jumps, subroutines and AD2's 48-bit
+  flags; 300 constrained-random programs of up to 1500 instructions. All 307 match with
+  `i_ce` every clock and memory answering at once, and with 0-3 idle clocks and 0-7
+  wait states.
+- **Planted bugs**, 21, each caught: SUB's carry, AD2's V, RL8's carry, an unsigned
+  multiplier, ALH from the old A, a CT's increment winning over its write, no delay
+  slot, LPS one pass short, BTM to TOP + 1, MVI PC saving the old PC, the B-bus's
+  second half address, DMAH not restoring, reads adding the write add value, a count of
+  0 as 255, program RAM loads into RAM0, a PPAF read leaving E, a PDD read not counting,
+  the count from RAM not counting CT, the D0 port stepping without `i_ce`, MVI's 19-bit
+  value not sign-extended, the condition sense from the wrong bit.
+- **`sw/cpu/scu.S` step 7** on the whole top (`make scu_dma`, both runs): the master
+  loads a program and a constant through the ports; the DSP reads 8 longwords from
+  WRAM-H, adds the constant in an LPS loop, writes the result to VDP1 VRAM and to
+  WRAM-H and ends with ENDI; vector H'45 is taken once, PPAF shows E then clears it,
+  and memory and RAM1 (read through PDD) hold the expected words.
+
 ### Step 7: the board
 
 - The ZedBoard build with the whole SCU: timing met, the resources recorded.
@@ -303,4 +341,14 @@ adds its own.
     longword (bit 15), writes 0-64; a write to the B-bus is two 16-bit halves 2 x add
     bytes apart; a load into program RAM starts at address 0; the transfer is done whole
     within the DMA instruction.
+  - In the RTL (step 6) the program waits while its DMA runs: T0 is 1 then, seen only
+    by a CPU reading PPAF, and the program goes on when the last cycle is done. A real
+    DSP may well run on and leave the wait to `JMP T0` loops; programs written that way
+    work either way, but their cycle counts differ.
+  - The DSP's DMA and the SCU's DMA levels share one C-bus master port a cycle at a
+    time; between cycles the levels go first.
+  - PPD, PDA and PDD writes are taken only while the DSP is stopped and no DSP DMA runs.
+    A CPU write of EX in the clock an instruction executes wins over END; a PPAF read in
+    the clock an instruction sets V or E leaves it set. The four ports ignore the byte
+    enables: a byte or word write writes the whole register.
 

@@ -47,7 +47,7 @@ The board image builds and runs from
 | `hdl/` | RTL (see Modules) and `ss_defs.svh` |
 | `hvl/` | Unit benches, the SH-2 trace bench and monitor, the whole-top benches (`ss_tb`, `ss_dual_tb`, `ss_devregs_tb`, `ss_smpc_sys_tb`, `ss_bios_tb`) and an AXI DDR model |
 | `sw/cpu/` | SH-2 test programs of our own (`*.S`, with `sh2_test.inc`), each checking its own answers |
-| `sw/tools/` | `sh2_ref.py` (reference interpreter), `sh2_timing.py` (pipeline timing model), `sh2_random.py` (random programs), `run_sh2_trace.py`, `scu_dsp_ref.py` and `scu_dsp_asm.py` (the SCU DSP's reference model and assembler), ROM image tools |
+| `sw/tools/` | `sh2_ref.py` (reference interpreter), `sh2_timing.py` (pipeline timing model), `sh2_random.py` (random programs), `run_sh2_trace.py`, `scu_dsp_ref.py` and `scu_dsp_asm.py` (the SCU DSP's reference model and assembler), `run_scu_dsp_trace.py`, ROM image tools |
 | `syn/` | Out-of-context fit runs and the Gate 2 one-SH-2 ZedBoard smoke test |
 | `doc/` | Hardware description, gates, scope, and the Gate 3 plan ([SS_GATE3.md](doc/SS_GATE3.md)) |
 
@@ -59,7 +59,7 @@ The board image builds and runs from
 | `hit_sh2` (`cpu/hit_sh2`) | SH-2 (SH7604) with its cache, INTC, DIVU, FRT, WDT, BSC and DMAC |
 | `ss_cbus` | C-bus arbiter: the SCU's DMA, the master and the slave onto one device port |
 | `ss_map` | SH-2 address decode, mirrors folded |
-| `ss_scu`, `ss_scu_dsp` | SCU: the A- and B-bus bridge, interrupt controller, DMA and timers; its DSP |
+| `ss_scu`, `ss_scu_dsp` | SCU: the A- and B-bus bridge, interrupt controller, DMA and timers; its DSP (program and data RAMs, D0 DMA, end interrupt) |
 | `ss_vdp1`, `ss_vdp2` | Sprite and polygon processor; background processor and video timing |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |
@@ -104,6 +104,7 @@ part's clocks (decision D7).
 | `make ss_dual`, `make ss_smpc`, `make ss_devregs` | Gate 3 programs on the whole top |
 | `make scu_dma` | Gate 4: the SCU's DMA from the master (`sw/cpu/scu.S`) on the whole top |
 | `make scu_dsp_ref` | Gate 4: the SCU DSP's reference model and assembler (`sw/tools/scu_dsp_ref.py`, `scu_dsp_asm.py`) against the manual's samples and directed checks |
+| `make scu_dsp_trace` | Gate 4: the SCU DSP in RTL (`hvl/ss_scu_dsp_tb.sv`) against `scu_dsp_ref.py`, directed and random programs, after every instruction, twice (with and without idle clocks and wait states) |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its first VDP2 register write |
 | `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |
 | `make sh2_board_sim`, `make sh2_board_bit`, `make sh2_board_program` | The Gate 2 smoke test: one `hit_sh2` on the ZedBoard |
@@ -127,7 +128,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 1 | SH-2 instruction set | Done (2026-12-13) |
 | 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
-| 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-5 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
+| 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | Not started |
 | 6 | VDP1 and the sprite layer | Not started |
 | 7 | SCSP and the sound CPU | Not started |

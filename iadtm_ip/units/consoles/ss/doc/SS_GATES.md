@@ -17,7 +17,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [1](#gate-1-sh-2-instruction-set) | SH-2 instruction set | Done (2026-12-13) |
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
-| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-5 of 7 done ([SS_GATE4.md](SS_GATE4.md)): interrupts and registers, timers, DMA, the DSP's reference model |
+| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)): interrupts and registers, timers, DMA, the DSP's reference model, the DSP in RTL |
 | [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Not started |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Not started |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
@@ -176,9 +176,10 @@ the BIOS starts it when it boots a disc).
 
 **Check.** `ss_scu_tb` extended to every register and interrupt source; `make scu_dma`:
 directed programs of our own for each DMA mode and restriction, checking memory after
-each transfer; `make scu_dsp_trace` (to come): DSP programs, directed and
+each transfer; `make scu_dsp_trace`: DSP programs, directed and
 constrained-random, against `sw/tools/scu_dsp_ref.py`, written from the manual, register
-for register and cycle for cycle.
+for register after every instruction (one instruction a system clock; a DMA's cycles
+are the bus's).
 
 **Closes when** every interrupt source, DMA mode and timer setting in the manual has a
 directed check that passes, and every DSP program matches the reference bit for bit.
@@ -187,7 +188,8 @@ directed check that passes, and every DSP program matches the reference bit for 
 step 1, the interrupt controller and the registers (`ss_scu_tb`); step 2, timers 0 and 1
 (`ss_scu_timer_tb`); step 3, DMA in direct mode (`ss_scu_dma_tb`); step 4, indirect mode
 and `make scu_dma` (`sw/cpu/scu.S` on the whole top); step 5, the DSP's reference model
-and assembler (`make scu_dsp_ref`). The three unit benches run in `make verilator_all`.
+and assembler (`make scu_dsp_ref`); step 6, the DSP in RTL (`make scu_dsp_trace`, and
+the DSP step of `sw/cpu/scu.S`). The three unit benches run in `make verilator_all`.
 
 <a id="gate-5"></a>
 

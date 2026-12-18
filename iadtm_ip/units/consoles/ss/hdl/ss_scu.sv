@@ -28,7 +28,7 @@
 //      level it took) the SCU answers the pending unmasked source of that level with
 //      the lowest bit (vector H'40 + bit), holds o_ivec_ready until i_iack drops, and
 //      that request ends; IST keeps the bit until the CPU writes 0 to it (a write ANDs,
-//      decision A). The DSP's end bit comes with step 6.
+//      decision A). Bit 5 is the DSP's end (ENDI).
 //
 //      Registers (manual 3.1): the DMA set registers of levels 0-2 (H'00-H'54), the
 //      timers (H'90-H'98), IMS (H'A0, H'BFFF after reset), IST (H'A4), AIACK (H'A8), the
@@ -36,7 +36,12 @@
 //      (H'C4) and VER (H'C8, SCU_VER). DxAD is H'101 and DxMD H'7 after reset. The
 //      writable fields read back what was written, even those the manual calls
 //      write-only (decision B); unused bits and addresses read 0. DSTP (H'60) and DSTA
-//      (H'7C) as decision D. The DSP's ports (H'80-H'8C) read 0 until step 6.
+//      (H'7C) as decision D. H'80-H'8C are the DSP's ports PPAF, PPD, PDA, PDD
+//      (ss_scu_dsp, Gate 4 step 6).
+//
+//      The DSP's D0 transfers share the DMA engine's C-bus master port: a cycle keeps
+//      the port until its ready is taken; between cycles the engine goes first, so a
+//      level transfer and a DSP transfer running together take turns (decision I).
 //
 //      Every port uses the core's req/ready handshake (see ss_cbus).
 //  Date:        2026-12-17
@@ -326,6 +331,20 @@ module ss_scu
         return (c[11:0] == 12'd0) ? 21'h1000 : {9'd0, c[11:0]};
     endfunction
 
+    // The C-bus master port: its owner, the engine (0) or the DSP (1). The owner keeps
+    // it while its request is up; between cycles the engine goes first.
+    logic        d_req, d_we;
+    logic [26:0] d_adr;
+    logic [3:0]  d_be;
+    logic [31:0] d_wdat;
+    logic        r_own;
+    wire         w_own   = (r_own ? d_req : e_req) ? r_own : !e_req;
+    wire         w_e_rdy = i_dma_ready && !w_own;
+    wire         w_d_rdy = i_dma_ready &&  w_own;
+    always_ff @(posedge i_clk)
+        if (!i_rst_n) r_own <= 1'b0;
+        else          r_own <= w_own;
+
     // The start factors, DxFT 0-6
     wire  [6:0]  w_fact = {i_vdp1_end, i_scsp_irq, r_t1_ev, r_t0_ev, i_hblank_in,
                            i_vblank_out, i_vblank_in};
@@ -385,7 +404,7 @@ module ss_scu
                     end
                     E_RUN: begin
                         if (e_req) begin
-                            if (i_dma_ready) begin
+                            if (w_e_rdy) begin
                                 e_req <= 1'b0;
                                 if (e_we) begin                 // drop the bytes written
                                     for (int k = 0; k < 8; k++)
@@ -424,7 +443,7 @@ module ss_scu
                     end
                     E_TBL: begin                            // read an entry
                         if (e_req) begin
-                            if (i_dma_ready) begin
+                            if (w_e_rdy) begin
                                 e_req <= 1'b0;
                                 e_ti  <= e_ti + 2'd1;
                                 if (e_ti == 2'd0) e_tc <= i_dma_rdat;
@@ -463,13 +482,14 @@ module ss_scu
     assign w_dma_end = {r_end_ev[2], r_end_ev[1], r_end_ev[0]};
     assign w_dma_ill = r_ill_ev;
 
-    assign o_dma_req  = e_req;
-    assign o_dma_adr  = e_adr;
-    assign o_dma_we   = e_we;
-    assign o_dma_be   = e_be;
-    assign o_dma_wdat = e_wdat;
+    assign o_dma_req  = w_own ? d_req  : e_req;
+    assign o_dma_adr  = w_own ? d_adr  : e_adr;
+    assign o_dma_we   = w_own ? d_we   : e_we;
+    assign o_dma_be   = w_own ? d_be   : e_be;
+    assign o_dma_wdat = w_own ? d_wdat : e_wdat;
 
     // A register's value as read
+    logic [31:0] w_dsp_rdat;
     logic [31:0] w_reg;
     always_comb begin
         w_reg = 32'd0;
@@ -486,6 +506,7 @@ module ss_scu
             6'h1F: w_reg = {18'd0, r_trig[2], w_e_busy && e_lvl == 2'd2, 2'd0,   // DSTA H'7C
                             r_trig[1], w_e_busy && e_lvl == 2'd1, 2'd0,
                             r_trig[0], w_e_busy && e_lvl == 2'd0, 4'd0};
+            6'h20, 6'h21, 6'h22, 6'h23: w_reg = w_dsp_rdat;      // PPAF-PDD H'80-H'8C
             6'h24: w_reg = {22'd0, r_t0c};                       // T0C  H'90
             6'h25: w_reg = {23'd0, r_t1s};                       // T1S  H'94
             6'h26: w_reg = {23'd0, r_t1md, 7'd0, r_tenb};        // T1MD H'98
@@ -631,24 +652,26 @@ module ss_scu
     assign o_ivec_ready = i_iack && r_iack_q && r_vok;
     assign o_ivec       = 8'h40 + {3'd0, r_vbit};
 
-    // The DSP's register port and DMA are wired at Gate 4.
+    // The DSP (Gate 4 step 6): its ports at H'80-H'8C, taken in the clock the SCU
+    // takes the cycle, so its read data goes out with the other registers'.
     /* verilator lint_off PINCONNECTEMPTY */
     ss_scu_dsp u_dsp
     (   .i_clk      ( i_clk   ),
         .i_ce       ( i_ce    ),
         .i_rst_n    ( i_rst_n ),
-        .i_reg_req  ( 1'b0    ),
-        .i_reg_adr  ( 2'd0    ),
-        .i_reg_we   ( 1'b0    ),
-        .i_reg_wdat ( 32'd0   ),
+        .i_reg_req  ( w_take && w_idx[5:2] == 4'h8 ),
+        .i_reg_adr  ( w_idx[1:0] ),
+        .i_reg_we   ( i_cpu_we ),
+        .i_reg_wdat ( i_cpu_wdat ),
         .o_reg_ready(         ),
-        .o_reg_rdat (         ),
-        .o_dma_req  (         ),
-        .o_dma_adr  (         ),
-        .o_dma_we   (         ),
-        .o_dma_wdat (         ),
-        .i_dma_ready( 1'b0    ),
-        .i_dma_rdat ( 32'd0   ),
+        .o_reg_rdat ( w_dsp_rdat ),
+        .o_dma_req  ( d_req   ),
+        .o_dma_adr  ( d_adr   ),
+        .o_dma_we   ( d_we    ),
+        .o_dma_be   ( d_be    ),
+        .o_dma_wdat ( d_wdat  ),
+        .i_dma_ready( w_d_rdy ),
+        .i_dma_rdat ( i_dma_rdat ),
         .o_end_irq  ( w_dsp_end ));
     /* verilator lint_on PINCONNECTEMPTY */
 

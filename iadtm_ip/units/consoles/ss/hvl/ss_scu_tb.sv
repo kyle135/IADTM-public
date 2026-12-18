@@ -19,6 +19,9 @@
 //        scu_regs    every register written with random data and byte enables reads
 //                    back its fields (unused bits 0; DxGO reads 0); unused addresses
 //                    read 0; VER is 4 and stays
+//        scu_dsp_ports the DSP's ports at H'80-H'8C (ss_scu_dsp, Gate 4 step 6): a
+//                    word written through PDA/PDD reads back, PDA counting on; PPAF's
+//                    LE sets the program address, which a PPD write counts on
 //        scu_ist     a source's pulse sets its IST bit even while masked; o_irl stays 0
 //        scu_unmask  a request pending while masked raises o_irl once IMS lets it
 //                    through, at the source's level
@@ -259,7 +262,7 @@ module ss_scu_tb;
         wr(25'h10, 32'h0000_0101);              // D0EN with DxGO: GO reads 0
         rd(25'h10, q); if (q !== 32'h100) fail($sformatf("scu_regs: D0EN with GO %08x", q));
         for (int o = 0; o < 256; o += 4)
-            if (!is_reg(8'(o))) begin
+            if (!is_reg(8'(o)) && (o < 'h80 || o > 'h8C)) begin
                 wr(25'(o), 32'hFFFF_FFFF);
                 rd(25'(o), q);
                 if (q !== 32'h0) fail($sformatf("scu_regs: unused H'%02x reads %08x", o, q));
@@ -267,6 +270,18 @@ module ss_scu_tb;
         wr(25'hC8, 32'hFFFF_FFFF);
         rd(25'hC8, q); if (q !== 32'h4) fail("scu_regs: VER changed");
         $display("check scu_regs: %0d registers, unused addresses read 0", regs.size() + 2);
+        // the DSP's ports
+        wr(25'h88, 32'h0000_00C5);              // PDA: RAM3, address 5
+        wr(25'h8C, 32'hA5C3_0F96);
+        wr(25'h8C, 32'h1234_5678);
+        wr(25'h88, 32'h0000_00C5);
+        rd(25'h8C, q); if (q !== 32'hA5C3_0F96) fail($sformatf("scu_dsp_ports: PDD %08x", q));
+        rd(25'h8C, q); if (q !== 32'h1234_5678) fail($sformatf("scu_dsp_ports: PDD+1 %08x", q));
+        wr(25'h80, 32'h0000_8010);              // PPAF: LE, program address H'10
+        rd(25'h80, q); if (q !== 32'h0000_0010) fail($sformatf("scu_dsp_ports: PPAF %08x", q));
+        wr(25'h84, 32'hF800_0000);              // PPD: ENDI at H'10
+        rd(25'h80, q); if (q !== 32'h0000_0011) fail($sformatf("scu_dsp_ports: PPAF after PPD %08x", q));
+        $display("check scu_dsp_ports: PDA/PDD, PPAF LE, PPD");
         reset_dut();
 
         // scu_ist: each source while masked
