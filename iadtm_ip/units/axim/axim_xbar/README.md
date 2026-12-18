@@ -126,4 +126,4 @@ only), vendor SRAM models.
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
-| 2026-12-18 | (pending) | New unit (`FEAT-046`): `axim_xbar`, `axim_sync_sram`, their bench and the regression and mutation scripts. |
+| 2026-12-18 | `2c840034` | New unit (`FEAT-046`): `axim_xbar`, `axim_sync_sram`, their bench and the regression and mutation scripts. |
