@@ -17,7 +17,7 @@ exit criteria and the checks that prove them.
 | | |
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card plays its opening film through the MDEC (2026-12-16: in colour, silent; at its full 15 frames a second since 2026-12-17) and goes on to its 3D scenes |
-| **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; DMA channels 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
+| **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; the MDEC; DMA channels 0, 1, 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
 | **Missing** | 512 VRAM rows (`FEAT-091`, [plan](doc/PS1_VRAM_512_PLAN.md)) on the ZedBoard (it has 256), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio (Gate 8) |
 | **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR |
 | **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-091` (512 VRAM rows on the ZedBoard), `HW-020` |
@@ -41,8 +41,8 @@ make ddr_trace       # the same through ps1_ddr and a random-latency AXI memory
 | `hdl/` | RTL (see Modules); `ps1_spu_gauss.hex`, the SPU's Gaussian table |
 | `hvl/` | Trace benches (`ps1_cpu_trace_tb`, `ps1_trace_tb`), the trace monitor, smoke benches, the AXI memory model |
 | `sw/cpu/` | Directed test programs (MIPS assembly), one per area |
-| `sw/tools/` | `ps1_cd_image.py` (a disc image from CUE/BIN), `ps1_mips_ref.py` (reference interpreter with timers, GPU, SPU and DMA models), `ps1_cpu_random.py` (random programs), `run_cpu_trace.py` (suite runner) |
-| `doc/` | Hardware description and gates |
+| `sw/tools/` | `ps1_cd_image.py` (a disc image from CUE/BIN), `ps1_mips_ref.py` (reference interpreter with timers, GPU, SPU and DMA models), `ps1_cpu_random.py` (random programs), `run_cpu_trace.py` (suite runner), `ps1_mdec_ref.py` and `ps1_mdec_enc.py` (the MDEC's reference model and test-stream encoder), `r3010_ref.py` and `r3000_tlb_ref.py` (FPA and TLB references) |
+| `doc/` | Hardware description, gates, and the MDEC, film-speed and 512-VRAM-row plans |
 
 ## Modules
 
@@ -58,8 +58,10 @@ make ddr_trace       # the same through ps1_ddr and a random-latency AXI memory
 | `ps1_gpu`, `ps1_vram`, `ps1_gpu_scanout` | GPU commands, drawing and video timing; 1 MB VRAM; 640 x 480 VGA output |
 | `ps1_spu`, `ps1_spu_ram` | SPU voices, reverb, capture; 512 KB sound RAM |
 | `ps1_cdrom` | CD-ROM drive: commands, sector data, CD audio, from a disc image the board supplies |
+| `ps1_mdec` | MDEC: the motion decoder for films, fed and drained by DMA0 and DMA1 |
 | `ps1_io`, `ps1_digital_pad` | Controller ports (SIO1 a stub); the pad's end of one |
-| `ps1_ddr` | Main RAM, BIOS and sound RAM over one AXI3 master |
+| `ps1_ddr` | Main RAM, BIOS and sound RAM over one AXI3 master, with a write buffer and a read cache |
+| `ps1_perf` | Performance counters a board reads over its PS GPIO |
 
 ## Memory Map and Clocking
 
@@ -73,6 +75,7 @@ make ddr_trace       # the same through ps1_ddr and a random-latency AXI memory
 | `0x1F80_1100-0x1F80_112F` | Root counters |
 | `0x1F80_1800-0x1F80_1803` | CD-ROM |
 | `0x1F80_1810`, `0x1F80_1814` | GPU |
+| `0x1F80_1820`, `0x1F80_1824` | MDEC |
 | `0x1F80_1C00-0x1F80_1FFF` | SPU |
 | `0x1FC0_0000-0x1FC7_FFFF` | BIOS |
 
@@ -89,6 +92,13 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make cdrom_smoke` | The CD-ROM drive alone against a rule-made disc: commands, errors, sector data, audio, reports, the door |
 | `make cdrom_system` | The whole console reads sectors through IRQ2 and DMA channel 3 and plays an audio track, at the drive's real timing |
 | `make gpu_wait_smoke` | Random GPU streams on VRAM that makes the GPU wait, against VRAM on chip: VRAM, GPUREAD and GPUSTAT must match |
+| `make scanout_smoke` | The GPU's scan-out in 24-bit and 15-bit colour |
+| `make mdec_model` | The MDEC reference model and its test-stream encoder check themselves |
+| `make mdec_smoke` | `ps1_mdec` against the model's vectors, three seeds |
+| `make mdec_system` | The MDEC in the console through DMA0, DMA1 and DMA2 |
+| `make ddr_smoke` | `ps1_ddr`'s write buffer and read cache against a reference memory, with random AXI delays |
+| `make perf_smoke` | The performance counters |
+| `make cpu_trace_fpa`, `make cpu_trace_tlb` | The CPU trace suite with the R3010 FPA and with the TLB |
 | `make cpu_trace` | Directed, random and GTE programs on `ps1_cpu`, with random wait states, against the reference interpreter |
 | `make system_trace` | The directed and random programs on `ps1`, with the GPU, SPU, DMA and timers |
 | `make ddr_trace` | The same through `ps1_ddr` |
@@ -97,7 +107,7 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md) | Hardware Verified: the whole PS1, memories in the PS DDR, a spinning-cube demo with music |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md) | Hardware Verified: the whole PS1, memories in the PS DDR; the cube and CD demos, the SCPH-5501 BIOS to its shell, and `Silent Hill`'s opening film at 15 frames a second (256 VRAM rows) |
 
 ## Gates
 
@@ -107,15 +117,15 @@ Full definitions and checks: [doc/PS1_GATES.md](doc/PS1_GATES.md).
 | --- | --- | --- |
 | 0 | Structural sketch | Done |
 | 1 | CPU instruction correctness | Done |
-| 2 | System bus and memory-mapped boot | Open: needs a BIOS image |
+| 2 | System bus and memory-mapped boot | Done (2026-12-16: the SCPH-5501 BIOS boots on the ZedBoard) |
 | 3 | COP0 exceptions and interrupts | Done |
 | 4 | GTE bit-exact | Open: needs a GTE conformance ROM |
-| 5 | First pixel out | Open: GPU busy timing, the BIOS logo |
-| 6 | First sound out | Open: the BIOS startup chime |
+| 5 | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
+| 6 | First sound out | Open: the SPU items in `FEAT-040`; the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | 7 | Controller I/O | Digital pads done; memory cards and SIO1 not started |
-| 8 | CD-ROM via SD card | Built and simulated; open: XA-ADPCM, the board run, a BIOS's disc check |
+| 8 | CD-ROM via SD card | On the board, with the BIOS's disc check; open: XA-ADPCM |
 | 9 | DMA controller | Done |
-| 10 | Boots to the BIOS shell or a disc's title screen | In progress: the BIOS shell; `Silent Hill` through its opening film, at full speed |
+| 10 | Boots to the BIOS shell or a disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC, full speed) to its 3D scenes; needs 512 VRAM rows (`FEAT-091`), XA-ADPCM |
 | 11 | Conformance test suites | Not started |
 | 12 | Commercial compatibility and cycle accuracy | Not started |
 
