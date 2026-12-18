@@ -1,0 +1,12 @@
+work/
+xsim.dir/
+*.jou
+*.pb
+*.log
+*.wdb
+*.vcd
+*.vcd.fst
+*.swp
+*.timestamp
+obj_dir_*/
+build/

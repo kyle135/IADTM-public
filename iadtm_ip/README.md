@@ -88,6 +88,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** AXI4-Lite slave (D = 16/32/64, byte strobes, SLVERR outside the window) for a 16-bit external SRAM, on the `sram_controller` strobe core with wait-state insertion; still 🔧 pending hardware/ASIC bring-up
   * 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Simulation Verified (untested in this environment)** working AXI4 slave register file (new; was fully undriven before) driving TX/RX via shared `peripheral/uart` IP; RX fixed 9600 8N1 by design, parity/5-8 bit widths on TX still open
   * ✅ [axim_vga](units/axim/axim_vga/README.md)
+  * 🔧 [axim_xbar](units/axim/axim_xbar/README.md) — **Simulation Verified** AXI4 N×M crossbar (round-robin with grant lock, ID widening, one slave at a time per master, DECERR slave) and `axim_sync_sram`, an AXI4 slave for synchronous SRAM whose `BW_n` come straight from `WSTRB`; regression 20/20 and 13/13 mutations caught (Verilator 5.020, 2026-12-18); not yet in `asic_top` (`FEAT-046`)
   * ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 * ✅ axis
   * ✅ [axis_buffer](units/axis/axis_buffer/README.md) — rewritten as a one-entry pipeline register: the old FSM dropped a beat under back-pressure and deadlocked a sink that waits for TVALID (`BUG-074`, passes in Verilator 5.052, 2026-12-08, 35 checks; changed 2026-12-07)

@@ -1,0 +1,21 @@
+config(PL0,WL0,PL1,WL1) seed   result   cycles
+2 0 1 2                1      PASS     54232
+2 0 1 2                2      PASS     55801
+2 0 1 2                3      PASS     48282
+2 0 1 2                4      PASS     52412
+2 0 1 2                5      PASS     47791
+1 0 2 2                1      PASS     50106
+1 0 2 2                2      PASS     49649
+1 0 2 2                3      PASS     51146
+1 0 2 2                4      PASS     49444
+1 0 2 2                5      PASS     56453
+2 1 1 0                1      PASS     52710
+2 1 1 0                2      PASS     51762
+2 1 1 0                3      PASS     53812
+2 1 1 0                4      PASS     51914
+2 1 1 0                5      PASS     52006
+3 2 2 1                1      PASS     59335
+3 2 2 1                2      PASS     55675
+3 2 2 1                3      PASS     47945
+3 2 2 1                4      PASS     53553
+3 2 2 1                5      PASS     46678
