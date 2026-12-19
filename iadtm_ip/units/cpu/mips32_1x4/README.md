@@ -554,6 +554,23 @@ explanation comes from `qmtech_ep4cgx150`'s `make fetchcpi_board_check`, which r
 Cores 1-3 are not involved: with them held in reset by run control, the board gives the
 same cycle counts.
 
+Early lookup of the next line (2026-12-19, mips32_1 rev 7.73): the fetch unit has a second line
+buffer and asks for the next line while it delivers word 2 of this one. Simulation, line port on,
+latency 0:
+
+| Kernel | CPI before | CPI after |
+| --- | --- | --- |
+| K1 straight line (with its cold first pass) | 1.71 | 1.29 |
+| K2 loop inside one line | 1.51 | 1.50 |
+| K3 loop across two lines | 2.00 | 1.34 |
+| K4 branch chain | 2.05 | 2.03 |
+| K5 uncached straight line | 2.53 | 2.53 |
+| K6 uncached loop across two lines | 3.64 | 1.37 (both lines stay buffered) |
+
+`make fetch_cpi` requires K1 under 1.40 and no line reload per pass in K3; mutants without the
+early lookup (`+MUT_NO_NEXT`) and without its backward-branch hint (`+MUT_NO_HINT`) must fail.
+Not yet fitted or run on the EP4CGX150; the board figures above are from before it.
+
 Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
 bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
 little there.
@@ -663,6 +680,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-19 | Early lookup of the next fetch line (mips32_1 README rev 7.73); `fetch_cpi` checks it, with two more mutants, and `+MUT_NO_DEFER` now runs on the build without the line port, as two buffers hide it. | Kyle D. Gilsdorf |
 | 2026-12-19 | FEAT-051: `SMALL_PAGES` (1 KB TLB pages) and `TLB_ENTRIES` (16 or 32) pass to every core; `opts_check` reads Config3.SP and Config1.MMUSize. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-086: EJTAG TAP chain ports `ej_*` through the cores; the GX150 top and the benches tie `ej_trst_n` low. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-051: parameters `SHADOW_SETS`, `BIG_ENDIAN`, `EJTAG` and `MIPS16` pass to every core, and ports `nmi`, `soft_reset` and `dint` (one bit per core) replace the tie-offs; the GX150 top and the benches tie them to 0. New `mips32_1x4_opts_tb` (`make opts_check`, 24-25 checks at `OPTS` 0 and 1, `WAITS` 0 and 3); seven wrapper mutants fail it. | Kyle D. Gilsdorf |

@@ -26,13 +26,16 @@
 //      +MUT_NO_DEFER (mutant, must FAIL): the fetch unit refills while ID's branch resolves.
 //      +MUT_NO_EARLY (mutant, must FAIL): no early restart; K5 at latency 0 must stay under
 //      2.9 CPI (FEAT-039 step 4).
+//      +MUT_NO_NEXT (mutant, must FAIL with the line port): no early lookup of the next line.
+//      +MUT_NO_HINT (mutant, must FAIL with the line port): the early lookup ignores backward
+//      branches, so a loop across two lines loses its first line.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 module fetch_cpi_tb #(
     parameter bit LINE_PORT = 1'b1      // FEAT-039 step 3: the core uses the I-cache line port
 );
-    localparam int ZERO = 0, T0 = 8, T2 = 10, S1 = 17, S7 = 23, T9 = 25;
+    localparam int ZERO = 0, T0 = 8, T1 = 9, T2 = 10, S1 = 17, S7 = 23, T9 = 25;
     localparam int CODE = 'h1000, MARK = 'h800, K5_CODE = 'h2000, K5_LEN = 256, K6_N = 100;
     localparam int K1_PASSES = 8, K1_LEN = 128, K2_N = 1000, K3_N = 1000, K4_LINES = 16, K4_ROUNDS = 64;
 
@@ -145,6 +148,8 @@ module fetch_cpi_tb #(
 
     initial if ($test$plusargs("MUT_NO_DEFER")) force u_core.fetch_defer_c = 1'b0;
     initial if ($test$plusargs("MUT_NO_EARLY")) force u_core.u_instruction_memory.early_hit_c = 1'b0;
+    initial if ($test$plusargs("MUT_NO_NEXT")) force u_core.u_instruction_memory.nl_req_c = 1'b0;
+    initial if ($test$plusargs("MUT_NO_HINT")) force u_core.u_instruction_memory.leaves_c = 1'b0;
 
     // +TRACE: print the first instruction bursts after marker 1 (inside K2), with the PC
     int trace_n = 0;
@@ -157,7 +162,7 @@ module fetch_cpi_tb #(
     //-----------------------------------------------------------------------------------
     // Assembler (code in RAM)
     //-----------------------------------------------------------------------------------
-    localparam int L_K1 = 0, L_K2 = 1, L_K3 = 2, L_K4 = 3, L_STOP = 4, L_K6 = 5, L_K4B = 6;
+    localparam int L_K1 = 0, L_K2 = 1, L_K3 = 2, L_K4 = 3, L_STOP = 4, L_K6 = 5, L_K3X = 6, L_K4B = 7;
     localparam int NUM_LABELS = L_K4B + K4_LINES;
     int pc = CODE >> 2;
     int k2_at = 0;
@@ -224,8 +229,10 @@ module fetch_cpi_tb #(
         bne(T2, ZERO, L_K2);
         nop();
         mark(2);
-        // K3: loop across two lines (starts at word 2)
-        ori(T2, ZERO, K3_N);
+        // K3: loop across two lines (starts at word 2). Two iterations first, so that the line
+        // after the loop is in the I-cache and an early lookup of it could evict the loop
+        ori(T1, ZERO, 0);
+        ori(T2, ZERO, 2);
         align_to(2);
         label(L_K3);
         addiu(S1, S1, 1);
@@ -234,6 +241,11 @@ module fetch_cpi_tb #(
         addiu(T2, T2, -1);
         bne(T2, ZERO, L_K3);
         nop();
+        bne(T1, ZERO, L_K3X);
+        ori(T1, ZERO, 1);
+        beq(ZERO, ZERO, L_K3);
+        ori(T2, ZERO, K3_N - 2);
+        label(L_K3X);
         mark(3);
         // K4: branch chain, one line per link
         ori(T2, ZERO, K4_ROUNDS);
@@ -331,6 +343,16 @@ module fetch_cpi_tb #(
         // latency 0 (3.26 waiting for whole lines)
         if (lat == 0 && (mark_cycle[5] - mark_cycle[4]) * 10 > 29 * (mark_retired[5] - mark_retired[4])) begin
             $display("FAIL: K5 at latency 0 above 2.9 cycles per instruction (early restart)");
+            errors++;
+        end
+        // Early lookup of the next line: K1 (with its cold first pass) ran at 1.71 without it,
+        // and K3's two lines stay in the two buffers
+        if (LINE_PORT && lat == 0 && (mark_cycle[1] - mark_cycle[0]) * 100 > 140 * (mark_retired[1] - mark_retired[0])) begin
+            $display("FAIL: K1 at latency 0 above 1.40 cycles per instruction (early lookup of the next line)");
+            errors++;
+        end
+        if (LINE_PORT && mark_reload[3] - mark_reload[2] > 10) begin
+            $display("FAIL: K3 reloaded the fetch line buffers %0d times; two lines need none", mark_reload[3] - mark_reload[2]);
             errors++;
         end
         if (errors == 0) $display("PASS: fetch_cpi_tb");

@@ -10,7 +10,8 @@ The `instruction_memory` module is the instruction-fetch unit of the mips32_1 CP
 a miss refills the whole line over AHB-Lite in four beats (NONSEQ, then SEQ), and words that
 have already arrived are delivered while the rest come in (early restart). With
 `LINE_PORT = 1` a cacheable miss is first looked up in an outside I-cache, which answers with
-the whole line the next cycle. The unit also holds its output through pipeline stalls,
+the whole line the next cycle; it then also keeps a second line buffer and looks the next line
+up early, so cached straight-line code runs without a gap between lines. The unit also holds its output through pipeline stalls,
 discards it on a flush, and avoids refills a branch is about to make useless.
 
 ## Features
@@ -21,6 +22,7 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 | **4-beat refill** | NONSEQ + 3 SEQ word reads with HREADY wait states; HPROT[3] carries the cacheable attribute sampled for the line |
 | **Early restart** | During a refill, a fetch of a word already captured is delivered at once (never from HRDATA in its arrival beat, `BUG-028`) |
 | **Line port** | `LINE_PORT = 1`: `o_line_req`/`o_line_addr`/`o_line_cacheable` ask an I-cache; `i_line_hit`/`i_line_data` answer next cycle (`S_LOOK`) |
+| **Next line** | `LINE_PORT = 1` and `NEXT_LINE = 1`: two line buffers, chosen by address bit 4. While word 2 (or 3) of a cacheable line is delivered, the next line is looked up on the line port and goes to the other buffer. The answer is dropped while a branch resolves and after a jump or backward branch, so a loop across two lines keeps both |
 | **Redirect / Defer** | No fetch in a taken-branch redirect cycle; a refill is held one cycle while ID's branch resolves, so a loop inside one line does not refill (FEAT-039) |
 | **Invalidate** | A CACHE I-invalidate or SYNCI drops the buffer; a refill in flight is poisoned and does not mark its line valid |
 | **Hold register** | The delivered instruction is held during stalls; a flush clears it |
@@ -34,6 +36,8 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 | `A` | 32 | Address bus width in bits |
 | `D` | 32 | Data bus width in bits (instruction width) |
 | `LINE_PORT` | 0 | 1: look a missing cacheable line up on the line port first |
+| `NEXT_LINE` | 1 | 1: with `LINE_PORT`, two line buffers and the early lookup; no effect without it |
+| `UNCACHED_WORD` | 0 | 1: an uncacheable miss reads only the word fetched, and only one such word is held, so an uncached delay loop reaches the bus on every pass, as on the R3000A |
 
 ## Port Description
 
@@ -45,7 +49,7 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 | `i_rst_n` | Input | 1 | Asynchronous reset, active-low |
 | `Stall` | Input | 1 | Hold the current instruction; start no fetch |
 | `Flush` | Input | 1 | Invalidate the output (an exception) |
-| `Invalidate` | Input | 1 | Drop the line buffer (one-cycle pulse) |
+| `Invalidate` | Input | 1 | Drop the line buffers (one-cycle pulse) |
 | `Redirect` | Input | 1 | Taken branch or jump this cycle: the PC is on the wrong path |
 | `Defer` | Input | 1 | ID holds a branch or jump: hold a refill one cycle |
 | `program_counter` | Input | A | Physical fetch address (after the IMMU) |
@@ -74,10 +78,11 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 | `instruction` | Output | D | The fetched instruction word |
 | `pc_hold` | Output | 1 | Hold the PC |
 | `o_line_req` | Output | 1 | Look up the line at `o_line_addr` this cycle |
-| `o_line_addr` | Output | A | Line address of the miss |
+| `o_line_addr` | Output | A | Line address of the miss, or of the next line |
 | `o_line_cacheable` | Output | 1 | That fetch is cacheable |
 | `i_line_hit` | Input | 1 | Next cycle: the I-cache holds the line |
 | `i_line_data` | Input | 4×D | Its four words, word 0 low |
+| `o_line_base`, `o_line_base2` | Output | A | The lines buffered or being refilled, for snooping stores (the same line with one buffer) |
 
 ## Architecture
 
@@ -100,6 +105,18 @@ stateDiagram-v2
 A fetch is requested when there is no stall, flush or redirect. After a refill completes,
 the next cycle's line hit delivers the requested word (`pc_hold` kept the PC on it).
 
+An early lookup leaves the state in `S_IDLE`: the line port is idle while the buffer delivers.
+
+| Cycle | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| PC | word 0 | word 1 | word 2 | word 3 | next line, word 0 |
+| Line port | | | asks for the next line | answers | |
+| Other buffer | | | | | holds the next line: a hit |
+
+Asked at word 3 (a branch to the last word of a line), the answer comes while the PC waits on
+the new line, which costs one cycle instead of two. With a line port, a line fetched as
+cacheable never serves an uncacheable fetch, since the I-cache can be older than memory.
+
 ## Stall / Flush Behavior
 
 | Condition | Effect |
@@ -116,7 +133,10 @@ A UVM testbench verifies fetches through stalls, flushes and wait states with a 
 architecture; it ties `Invalidate`, `Redirect`, `Defer` and the line port off, so those paths
 are covered at the core level (`mips32_1_refill_tb`, `mips32_1_branch_tb`, the `mips32_1x4`
 I-cache benches). `make verilator_phase_smoke` runs `hvl/instruction_memory_phase_tb.sv`, a
-directed check without UVM.
+directed check without UVM. `make verilator_random_check` runs
+`hvl/instruction_memory_random_tb.sv`: random stalls, flushes, redirects, deferrals and stores
+against a model of the PC, the I-cache and memory, with both buffers, one buffer and no line
+port. Every word must arrive once, in order, and never be stale.
 
 ### Testbench Architecture
 

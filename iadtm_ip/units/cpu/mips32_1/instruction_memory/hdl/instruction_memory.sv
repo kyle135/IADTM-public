@@ -17,6 +17,8 @@
 //                  7. Registered outputs for improved timing closure
 //                  8. Word-alignment enforcement on program counter
 //                  9. 4-word sequential line buffer refill using NONSEQ/SEQ beats
+//                 10. With a line port, two line buffers and an early lookup of the next
+//                     line, so cached straight-line code needs no bubble between lines
 //
 // Dependencies:    None
 //---------------------------------------------------------------------------------------
@@ -28,6 +30,7 @@ module instruction_memory
     parameter int       A = 32,             // Address width in bits
     parameter int       D = 32,             // Data width in bits
     parameter bit       LINE_PORT = 1'b0,   // 1: look a missing cacheable line up on the line port first
+    parameter bit       NEXT_LINE = 1'b1,   // 1: with LINE_PORT, look the next line up early (two line buffers)
     parameter bit       UNCACHED_WORD = 1'b0 // 1: an uncacheable miss reads only the word fetched
                                             //    (one beat), as the R3000A does
 )  (//--------------------------------------//---------------------------------------
@@ -73,7 +76,8 @@ module instruction_memory
     output logic        o_line_cacheable,   // That fetch is cacheable
     input  wire         i_line_hit,         // Next cycle: the I-cache holds the line...
     input  wire  [4*D-1:0] i_line_data,     // ...and these are its words (word 0 low)
-    output logic [A-1:0] o_line_base        // The line buffered, or being refilled (for snooping)
+    output logic [A-1:0] o_line_base,       // The line buffered, or being refilled (for snooping)
+    output logic [A-1:0] o_line_base2       // The second buffer's line (o_line_base without NEXT_LINE)
 );
 
     //-----------------------------------------------------------------------------------
@@ -105,24 +109,35 @@ module instruction_memory
     logic         instr_valid_r;       // Registered instruction-valid
     logic [D-1:0] instr_r;             // Hold register for fetched instruction
 
-    // 4-word line buffer: line_base_r is 16-byte aligned.
-    logic         line_valid_r;
-    logic [A-1:0] line_base_r;
-    logic [D-1:0] line_data_r [0:3];
+    // Line buffers of 4 words; line_base_r is 16-byte aligned. One buffer, or with NEXT_LINE
+    // two, chosen by address bit 4: a line and the one after it never share a buffer, and
+    // the delivered word is selected by PC bits alone.
+    localparam bit NL = LINE_PORT && NEXT_LINE;
+    logic [1:0]   line_valid_r;
+    logic [A-1:0] line_base_r [0:1];
+    logic [D-1:0] line_data_r [0:1][0:3];
     // Set by Invalidate during a refill: the words already captured may predate the
     // store that SYNCI/CACHE is publishing, so that refill must not mark the line valid.
     logic         line_poison_r;
     // Words of the line being refilled that have arrived (early restart, FEAT-039 step 4)
-    logic [3:0]   word_arrived_r;
-    // Cacheable attribute of the line being refilled, sampled with line_base_r → HPROT[3].
-    logic         line_cacheable_r;
+    logic [3:0]   word_arrived_r [0:1];
+    // Cacheable attribute of each line, sampled with line_base_r → HPROT[3] of its refill.
+    logic [1:0]   line_cacheable_r;
     // UNCACHED_WORD: the buffer holds the one word an uncacheable miss read (word_arrived_r
     // names it); the other words of its line miss.
-    logic         line_single_r;
+    logic [1:0]   line_single_r;
     // ONCE (FEAT-086): the word came from the EJTAG probe (dmseg) or stands in for one
     // (EJTAGBOOT): it is delivered once and then dropped, and a flush drops it too, so a
     // later fetch of that address reaches the probe again.
-    logic         line_once_r;
+    logic [1:0]   line_once_r;
+    logic         fb_r;                // The buffer being refilled
+
+    // Early lookup of the next line (NEXT_LINE)
+    logic         nl_busy_r;           // The line port answers an early lookup this cycle
+    logic         nl_last_r;           // ...made with the last word of a line: the PC is on the new line
+    logic         nl_buf_r;            // ...and this buffer takes the answer
+    logic [1:0]   nl_done_r;           // The line after this buffer's line has been looked up
+    logic         nl_miss_r;           // The last one missed: the next miss goes straight to the bus
 
     // Refill tracking for sequential beat issue/capture.
     logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
@@ -140,13 +155,18 @@ module instruction_memory
     wire [A-1:0] pc_line_c = {program_counter[A-1:4], 4'b0000};
     wire [1:0]   pc_widx_c = program_counter[3:2];
 
-    wire line_hit_c = line_valid_r && (pc_line_c == line_base_r)
-                      && (!line_single_r || word_arrived_r[pc_widx_c])
-                      && (!line_once_r || program_counter_once);
+    wire         pb_c      = NL && program_counter[4];    // the buffer the PC's line uses
+
+    // With a line port, a cacheable line is not used for an uncacheable fetch: it may have come
+    // from the I-cache, which can be older than memory.
+    wire line_hit_c = line_valid_r[pb_c] && (pc_line_c == line_base_r[pb_c])
+                      && (!line_single_r[pb_c] || word_arrived_r[pb_c][pc_widx_c])
+                      && (!line_once_r[pb_c] || program_counter_once)
+                      && (!LINE_PORT || !line_cacheable_r[pb_c] || program_counter_cacheable);
     wire single_c   = (UNCACHED_WORD && !program_counter_cacheable) || program_counter_once;
     // A flush drops a once word as CACHE/SYNCI drops the line buffer (an in-flight refill
     // of one completes invalid)
-    wire inval_c    = Invalidate || (line_once_r && Flush);
+    wire [1:0] inval_c = {2{Invalidate}} | (line_once_r & {2{Flush}});
 
     // Defer: ID holds a branch or jump and its delay slot is already in the output register,
     // so the PC is on the word after the delay slot, needed only if the branch is not
@@ -155,12 +175,33 @@ module instruction_memory
     // and the buffered line survives (a loop inside one line needs no refill). Not taken:
     // the refill starts one cycle late. A hit is not deferred.
     wire defer_c    = Defer && instr_valid_r && !line_hit_c;
-    wire miss_start_c = (state_r == S_IDLE) && fetch_request_c && !line_hit_c && !defer_c;
+    // nl_wait_c: the line port is answering for this very line; it is buffered next cycle.
+    wire nl_wait_c  = nl_busy_r && nl_last_r;
+    wire miss_start_c = (state_r == S_IDLE) && fetch_request_c && !line_hit_c && !defer_c && !nl_wait_c;
 
     // Line port (FEAT-039 step 3): a missing cacheable line is first looked up in the
     // I-cache as a whole, which answers next cycle. A hit loads the line buffer in one go
     // (2 cycles instead of four AHB beats); a miss falls through to the AHB refill.
-    wire look_start_c = LINE_PORT && miss_start_c && program_counter_cacheable;
+    wire look_start_c = LINE_PORT && miss_start_c && program_counter_cacheable && !nl_miss_r;
+
+    // Early lookup (NEXT_LINE): while word 2 (or 3) of a cacheable line is delivered, the
+    // line port is idle, so the next line is looked up and goes to the other buffer. Asked
+    // at word 2 it is there when the PC reaches it, and straight-line code runs without a
+    // bubble. The lookup reads the I-cache only and the buffer is checked against the
+    // physical PC, so a wrong guess (a taken branch, the end of a page) costs nothing but the
+    // other buffer's line. To keep that line for a loop across two lines, the answer is
+    // dropped while a branch is resolving (Defer), and after a word that looks like a jump or
+    // a backward branch; that is a hint, so it may be wrong (MIPS16e words).
+    wire [A-1:0] nl_addr_c = line_base_r[pb_c] + A'(16);
+    wire nl_req_c   = NL && (state_r == S_IDLE) && fetch_request_c && line_hit_c && pc_widx_c[1]
+                      && line_cacheable_r[pb_c] && !nl_done_r[pb_c] && !nl_busy_r;
+    wire [5:0] op_c = instr_r[D-1 -: 6];
+    wire leaves_c   = instr_valid_r
+                      && ((op_c[5:1] == 5'b00001)                                         // J, JAL
+                       || (op_c == 6'h00 && instr_r[5:1] == 5'b00100)                     // JR, JALR
+                       || (op_c == 6'h04 && instr_r[25:21] == instr_r[20:16])             // B
+                       || ((op_c == 6'h01 || (!op_c[5] && !op_c[3] && op_c[2])) && instr_r[15])); // backward
+    wire nl_keep_c  = nl_busy_r && !(leaves_c && !nl_last_r) && !inval_c[0] && !inval_c[1];
 
     // Early restart (FEAT-039 step 4): during an AHB refill, a fetch of a word of that line
     // that has already arrived (been captured into line_data_r) is delivered at once and
@@ -168,15 +209,16 @@ module instruction_memory
     // line buffer, never from HRDATA in the beat that brings them (that path sent one word
     // down the pipeline twice, BUG-028). A refill that saw an invalidate delivers nothing.
     wire refill_c    = (state_r == S_ADDR) || (state_r == S_DATA);
-    wire early_hit_c = refill_c && fetch_request_c && (pc_line_c == line_base_r)
-                       && word_arrived_r[pc_widx_c] && !line_poison_r;
-    assign o_line_req       = look_start_c;
-    assign o_line_addr      = pc_line_c;
+    wire early_hit_c = refill_c && fetch_request_c && (pb_c == fb_r) && (pc_line_c == line_base_r[fb_r])
+                       && word_arrived_r[fb_r][pc_widx_c] && !line_poison_r;
+    assign o_line_req       = look_start_c || nl_req_c;
+    assign o_line_addr      = (NL && line_hit_c) ? nl_addr_c : pc_line_c;
     assign o_line_cacheable = program_counter_cacheable;
-    assign o_line_base      = line_base_r;
+    assign o_line_base      = line_base_r[0];
+    assign o_line_base2     = line_base_r[NL];
 
     // Address for current refill beat (16-byte line, 4 words).
-    wire [A-1:0] refill_addr_c = line_base_r + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
+    wire [A-1:0] refill_addr_c = line_base_r[fb_r] + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
 
     //-----------------------------------------------------------------------------------
     // FSM — next-state logic
@@ -201,7 +243,7 @@ module instruction_memory
             S_DATA: begin
                 if (HREADY) begin
                     // Completed current beat; continue refill until beat 3.
-                    if (beat_idx_r == 2'd3 || line_single_r)
+                    if (beat_idx_r == 2'd3 || line_single_r[fb_r])
                         state_next = S_IDLE;
                     else
                         state_next = S_ADDR;
@@ -228,63 +270,92 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_capture
         if (~i_rst_n) begin
-            line_valid_r    <= 1'b0;
-            line_poison_r   <= 1'b0;
-            word_arrived_r  <= 4'b0000;
-            line_cacheable_r <= 1'b0;
-            line_single_r   <= 1'b0;
-            line_once_r     <= 1'b0;
-            line_base_r     <= {A{1'b0}};
-            beat_idx_r      <= 2'b00;
-            line_data_r[0]  <= {D{1'b0}};
-            line_data_r[1]  <= {D{1'b0}};
-            line_data_r[2]  <= {D{1'b0}};
-            line_data_r[3]  <= {D{1'b0}};
+            line_valid_r     <= 2'b00;
+            line_poison_r    <= 1'b0;
+            line_cacheable_r <= 2'b00;
+            line_single_r    <= 2'b00;
+            line_once_r      <= 2'b00;
+            beat_idx_r       <= 2'b00;
+            fb_r             <= 1'b0;
+            nl_busy_r        <= 1'b0;
+            nl_last_r        <= 1'b0;
+            nl_buf_r         <= 1'b0;
+            nl_done_r        <= 2'b00;
+            nl_miss_r        <= 1'b0;
+            for (int b = 0; b < 2; b++) begin
+                word_arrived_r[b] <= 4'b0000;
+                line_base_r[b]    <= {A{1'b0}};
+                for (int w = 0; w < 4; w++) line_data_r[b][w] <= {D{1'b0}};
+            end
         end
         else begin
             // Miss start: capture the requested line base, begin refill at beat 0.
             if (miss_start_c) begin
-                line_base_r    <= pc_line_c;
-                line_cacheable_r <= program_counter_cacheable;
-                line_single_r  <= single_c;
-                line_once_r    <= program_counter_once;
-                beat_idx_r     <= single_c ? pc_widx_c : 2'b00;
-                line_valid_r   <= 1'b0;
-                line_poison_r  <= 1'b0;
-                word_arrived_r <= 4'b0000;
+                fb_r                   <= pb_c;
+                line_base_r[pb_c]      <= pc_line_c;
+                line_cacheable_r[pb_c] <= program_counter_cacheable;
+                line_single_r[pb_c]    <= single_c;
+                line_once_r[pb_c]      <= program_counter_once;
+                beat_idx_r             <= single_c ? pc_widx_c : 2'b00;
+                line_valid_r[pb_c]     <= 1'b0;
+                line_poison_r          <= 1'b0;
+                word_arrived_r[pb_c]   <= 4'b0000;
+                nl_done_r              <= 2'b00;
+                // Only one word fetched alone is held at a time: every pass of an uncached
+                // delay loop reaches the bus, as on the R3000A, wherever its words lie
+                if (NL && single_c && line_single_r[!pb_c]) line_valid_r[!pb_c] <= 1'b0;
             end
 
             // Line port hit: the whole line at once
             if (state_r == S_LOOK && i_line_hit) begin
-                line_data_r[0] <= i_line_data[0*D +: D];
-                line_data_r[1] <= i_line_data[1*D +: D];
-                line_data_r[2] <= i_line_data[2*D +: D];
-                line_data_r[3] <= i_line_data[3*D +: D];
-                line_valid_r   <= !line_poison_r && !inval_c;
+                for (int w = 0; w < 4; w++) line_data_r[fb_r][w] <= i_line_data[w*D +: D];
+                line_valid_r[fb_r] <= !line_poison_r && !inval_c[fb_r];
             end
+
+            // Early lookup: ask, then buffer the answer. nl_miss_r lasts until the PC goes
+            // somewhere else or the miss it is for starts.
+            nl_busy_r <= nl_req_c && !Defer && !leaves_c && !inval_c[0] && !inval_c[1];
+            nl_last_r <= pc_widx_c[0];
+            nl_buf_r  <= !pb_c;
+            if (nl_keep_c) begin
+                nl_done_r[!nl_buf_r] <= 1'b1;
+                if (i_line_hit) begin
+                    for (int w = 0; w < 4; w++) line_data_r[nl_buf_r][w] <= i_line_data[w*D +: D];
+                    line_base_r[nl_buf_r]      <= line_base_r[!nl_buf_r] + A'(16);
+                    line_cacheable_r[nl_buf_r] <= 1'b1;
+                    line_single_r[nl_buf_r]    <= 1'b0;
+                    line_once_r[nl_buf_r]      <= 1'b0;
+                    line_valid_r[nl_buf_r]     <= 1'b1;
+                    nl_done_r[nl_buf_r]        <= 1'b0;
+                end
+            end
+            if (miss_start_c || Redirect || Flush || (|inval_c)) nl_miss_r <= 1'b0;
+            else if (nl_keep_c)                                  nl_miss_r <= !i_line_hit;
 
             // Refill data capture per completed beat.
             if (state_r == S_DATA && HREADY) begin
-                line_data_r[beat_idx_r] <= HRDATA;
-                word_arrived_r[beat_idx_r] <= 1'b1;
-                if (beat_idx_r == 2'd3 || line_single_r) begin
+                line_data_r[fb_r][beat_idx_r]    <= HRDATA;
+                word_arrived_r[fb_r][beat_idx_r] <= 1'b1;
+                if (beat_idx_r == 2'd3 || line_single_r[fb_r]) begin
                     // Refill complete; the next cycle's line hit delivers the word.
                     // A poisoned refill stays invalid, so the next fetch refills again.
-                    line_valid_r <= !line_poison_r && !inval_c;
+                    line_valid_r[fb_r] <= !line_poison_r && !inval_c[fb_r];
                 end
                 else begin
                     beat_idx_r <= beat_idx_r + 2'd1;
                 end
             end
 
-            // CACHE/SYNCI: the buffered line may hold the words just rewritten.
-            if (inval_c) begin
-                line_valid_r  <= 1'b0;
-                if (state_r != S_IDLE) line_poison_r <= 1'b1;
-            end
+            // CACHE/SYNCI: the buffered lines may hold the words just rewritten.
+            for (int b = 0; b < 2; b++)
+                if (inval_c[b]) begin
+                    line_valid_r[b] <= 1'b0;
+                    nl_done_r       <= 2'b00;
+                end
+            if (inval_c[fb_r] && state_r != S_IDLE) line_poison_r <= 1'b1;
             // A once word is used once
-            if (line_once_r && fetch_request_c && line_hit_c && (state_r == S_IDLE))
-                line_valid_r <= 1'b0;
+            if (line_once_r[pb_c] && fetch_request_c && line_hit_c && (state_r == S_IDLE))
+                line_valid_r[pb_c] <= 1'b0;
         end
     end : p_capture
 
@@ -299,7 +370,7 @@ module instruction_memory
     assign HSIZE  = 3'b010;
     // HPROT — non-privileged, non-bufferable; bit 3 (cacheable) from the IMMU, sampled per line
     //         Bit[0]=1 (opcode fetch), Bit[1]=1 (privileged=0, but non-secure)
-    assign HPROT  = {line_cacheable_r, 3'b011};  // HPROT[3]: cacheable
+    assign HPROT  = {line_cacheable_r[fb_r], 3'b011};  // HPROT[3]: cacheable
 
     always_comb begin : p_ahb_outputs
         // Defaults — idle bus
@@ -314,7 +385,7 @@ module instruction_memory
             S_ADDR: begin
                 // Address phase for current refill beat.
                 HSEL   = 1'b1;
-                HTRANS = (beat_idx_r == 2'd0 || line_single_r) ? HTRANS_NONSEQ : HTRANS_SEQ;
+                HTRANS = (beat_idx_r == 2'd0 || line_single_r[fb_r]) ? HTRANS_NONSEQ : HTRANS_SEQ;
                 HADDR  = refill_addr_c;
             end
             S_DATA: begin
@@ -351,12 +422,12 @@ module instruction_memory
             // refill is done, so delivering it from HRDATA at the last beat as well sent it
             // down the pipeline twice (BUG-028). A flush during the refill moves the PC, so
             // this hit (or a new refill) is for the new PC.
-            instr_r       <= line_data_r[pc_widx_c];
+            instr_r       <= line_data_r[pb_c][pc_widx_c];
             instr_valid_r <= 1'b1;
         end
         else if (early_hit_c) begin
             // Early restart: this word of the line being refilled has already arrived
-            instr_r       <= line_data_r[pc_widx_c];
+            instr_r       <= line_data_r[pb_c][pc_widx_c];
             instr_valid_r <= 1'b1;
         end
         else if (~Stall) begin

@@ -692,12 +692,14 @@ Richer per-module prose follows below.
 
 AHB-Lite fetch unit with a 4-word line buffer (FEAT-039). A miss refills the whole 16-byte
 line in four beats (NONSEQ then SEQ) through `S_IDLE → S_ADDR ⇄ S_DATA`; with `LINE_PORT = 1`
-a cacheable miss first asks an outside I-cache for the whole line (`S_LOOK`). Words already
+a cacheable miss first asks an outside I-cache for the whole line (`S_LOOK`), and (`NEXT_LINE`)
+a second line buffer takes the next line, looked up early, so cached straight-line code has no
+gap between lines ([timing](instruction_memory/README.md#fsm-state-diagram)). Words already
 arrived are delivered during the refill (early restart). Features:
 
 - Holds the fetched instruction during stalls; a flush discards it
 - Defers a refill while a branch may still redirect, and skips the fetch in a redirect cycle
-- `Invalidate` (a CACHE I-invalidate or SYNCI) drops the line buffer; a refill in flight
+- `Invalidate` (a CACHE I-invalidate or SYNCI) drops the line buffers; a refill in flight
   then does not mark its line valid
 - HPROT[3] carries the IMMU's cacheable attribute
 
@@ -807,6 +809,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `N` | `16` | Dual TLB entries, 16 or 32 (the core passes it to both MMUs and CP0; the SoC wrappers call it `TLB_ENTRIES`). Yosys for the Virtex-5 maps one MMU to 1,986 LUTs and 1,392 flip-flops with 16 entries, 3,732 and 2,784 with 32; the core has two |
 | `CORE_ID` | `0` | EBase.CPUNum; unique per core in a multicore SoC |
 | `LINE_PORT` | `0` | 1: an outside I-cache answers the line port ([§6.6](#66-cache-maintenance-line-port-and-llsc)) |
+| `NEXT_LINE` | `1` | With `LINE_PORT`: a second fetch line buffer, and the next line looked up early; no effect without it |
 | `ICACHE_CFG` / `DCACHE_CFG` | `0` | Config1 {S, L, A} fields of the outside caches; 0 = none |
 | `FPU_ENABLE` | `1` | 0: no CP1; CP1 encodings raise Coprocessor Unusable (CE = 1) and synthesis removes it |
 | `COP2_ENABLE` | `0` | 1: the CP2 port ([§6.5](#65-coprocessor-2-port)) is live and Config1.C2 = 1; 0: every COP2 encoding raises Coprocessor Unusable (CE = 2) |
@@ -2329,6 +2332,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.73 | 2026-12-19 | _pending_ | **Early lookup of the next fetch line.** New parameter `NEXT_LINE` (default 1; only with `LINE_PORT`, so `ps1_cpu` and `mips32_1x4`): `instruction_memory` has two line buffers and looks the next line up while the current one is delivered. Cached straight-line code runs without the two-cycle gap per line, and a loop across two lines stays buffered (`mips32_1x4`'s `make fetch_cpi`: 1.71 to 1.29 and 2.00 to 1.34 cycles per instruction). In the R3000A mode only one uncached word is held, so uncached delay loops keep their speed. Fault fixed, older than this change: with a line port, an uncacheable fetch could be given a buffered line from the I-cache, which can be older than memory. New `make verilator_random_check` in `instruction_memory`. ZedBoard PS1 build: timing met, setup slack 0.099 ns (the GPU's path), 49,194 LUTs. | |
 | 7.72 | 2026-12-19 | `6c19773e` | **The 4KEc options tested together (step 14 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); no RTL change.** `make verilator_full_check` builds six directed benches with `FULL = 1`: EJTAG, MIPS16e, 1 KB pages, 4 shadow sets and 32 TLB entries. New `mips32_1_options_tb` (`make verilator_options_check`): `SHADOW_SETS = 2`, and EJTAG with `EJTAG_IBRK = EJTAG_DBRK = 0`. | `FEAT-051` (in part) |
 | 7.71 | 2026-12-19 | `b14ad0df` | **The 32-entry TLB is tested (step 13 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `N = 32` needed no RTL change. `mips32_1_tlb_tb` takes the size, and its new T23 uses every entry at once; the SoC wrappers take `TLB_ENTRIES`. | `FEAT-051` (in part) |
 | 7.70 | 2026-12-19 | `12992561` | **1 KB TLB pages (step 12 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `SMALL_PAGES` (default 0; ignored in the R3000A mode), on the core and the three SoC wrappers: Config3.SP, PageGrain.ESP, PageMask.MaskX, EntryHi.VPN2X and PFN[27:6]. `verilator_tlb_check` now builds both ways: 95 and 123 checks. | `FEAT-051` (in part) |

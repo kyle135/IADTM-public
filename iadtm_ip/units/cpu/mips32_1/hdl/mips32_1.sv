@@ -186,6 +186,7 @@ module mips32_1
     parameter int       N = 16,        // TLB entry count (must match memory_management_unit/coprocessor_0)
     parameter int       CORE_ID = 0,   // Per-core CPUNum for EBase — must be unique across SoC instances
     parameter bit       LINE_PORT = 1'b0, // 1: an I-cache answers the o_iline_* line port (FEAT-039)
+    parameter bit       NEXT_LINE = 1'b1, // 1: with LINE_PORT, look the next line up early (two fetch line buffers)
     parameter logic [8:0] ICACHE_CFG = 9'd0, // Config1 {IS, IL, IA} of the I-cache outside the core; 0 = none (FEAT-044)
     parameter logic [8:0] DCACHE_CFG = 9'd0, // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
     parameter bit       FPU_ENABLE = 1'b1, // 0: no CP1 (FPU); CP1 encodings raise Coprocessor Unusable
@@ -681,6 +682,7 @@ module mips32_1
     reg  [O-1:0] r3k_pend_adr;          // ...to leave RD (none was in RD when it completed)
     reg  [D-1:0] r3k_pend_dat;
     wire [A-1:0] im_line_base;          // instruction_memory: the buffered (or refilling) line
+    wire [A-1:0] im_line_base2;         // ...and the second buffer's (the same line without NEXT_LINE)
     wire         im_invalidate;         // Drop the fetch line buffer
 
     //-----------------------------------------------------------------------------------
@@ -2845,7 +2847,8 @@ module mips32_1
     // to the line it holds or is refilling, so code written through kseg1 runs as written
     // (an I-cache outside the core keeps its own copy until it is invalidated).
     wire ex_store_hits_line = R3000A && memory_write && !memory_stall && !exception_req
-                            && (memory_phys_address[A-1:4] == im_line_base[A-1:4]);
+                            && ((memory_phys_address[A-1:4] == im_line_base[A-1:4])
+                             || (memory_phys_address[A-1:4] == im_line_base2[A-1:4]));
     assign o_isc_store   = ex_isc_store && ex_valid && !ex_hold && !exception_req;
     assign o_isc_addr    = R3000A ? memory_phys_address : {A{1'b0}};
     assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line || redirect_hb_c;
@@ -2931,6 +2934,7 @@ module mips32_1
         .A                   ( A                   ), // Address width in bits
         .D                   ( D                   ), // Data width in bits
         .LINE_PORT           ( LINE_PORT           ), // Line port to an I-cache
+        .NEXT_LINE           ( NEXT_LINE           ), // Early lookup of the next line
         .UNCACHED_WORD       ( R3000A              )) // R3000A: uncached fetches read one word
     u_instruction_memory                              //---------------------------------
     (   //--------------------------------------------//---------------------------------
@@ -2972,7 +2976,8 @@ module mips32_1
         .o_line_cacheable    ( o_iline_cacheable   ), // [O][1] Fetch is cacheable
         .i_line_hit          ( i_iline_hit         ), // [I][1] Line port hit (next cycle)
         .i_line_data         ( i_iline_data        ), // [I][4D] Line port words
-        .o_line_base         ( im_line_base        ));// [O][A] Buffered (or refilling) line address
+        .o_line_base         ( im_line_base        ), // [O][A] Buffered (or refilling) line address
+        .o_line_base2        ( im_line_base2       ));// [O][A] The second buffer's line address
 
     program_counter
     #(  //--------------------------------------------//---------------------------------

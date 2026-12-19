@@ -268,11 +268,16 @@ fetch_cpi:
 	done
 	@test "$$(grep -c '^PASS: fetch_cpi_tb' fetch_cpi.log)" -eq $$(( 2 * $(words $(FETCH_LATS)) ))
 	@echo "[fetch_cpi] mutant +MUT_NO_DEFER (must fail)"
-	@if ./obj_dir_fetch_cpi_tb/sim +MUT_NO_DEFER | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
+	@if ./obj_dir_fetch_cpi_nlp_tb/sim +MUT_NO_DEFER | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
 		echo "FAIL: mutant +MUT_NO_DEFER not caught"; exit 1; fi
 	@echo "[fetch_cpi] mutant +MUT_NO_EARLY (must fail)"
 	@if ./obj_dir_fetch_cpi_tb/sim +MUT_NO_EARLY | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
 		echo "FAIL: mutant +MUT_NO_EARLY not caught"; exit 1; fi
+	@for m in MUT_NO_NEXT MUT_NO_HINT; do \
+		echo "[fetch_cpi] mutant +$$m (must fail)"; \
+		if ./obj_dir_fetch_cpi_tb/sim +$$m | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
+			echo "FAIL: mutant +$$m not caught"; exit 1; fi; \
+	done
 	@echo "PASS: fetch_cpi"
 
 irq_check:

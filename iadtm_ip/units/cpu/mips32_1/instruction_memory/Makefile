@@ -41,6 +41,7 @@ clean:
 	-rm -f .*.timestamp
 	-rm -rf work
 	-rm -rf obj_dir_phase_smoke
+	-rm -rf obj_dir_random_110 obj_dir_random_111 obj_dir_random_100 obj_dir_random_001
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
@@ -63,5 +64,21 @@ verilator_phase_smoke:
 	    --top-module instruction_memory_phase_tb --Mdir obj_dir_phase_smoke -o sim \
 	    hdl/instruction_memory.sv hvl/instruction_memory_phase_tb.sv
 	./obj_dir_phase_smoke/sim
+
+# Random stalls, flushes, redirects and stores: both buffers, one buffer, no line port
+RANDOM_SEEDS ?= 1 2 3 4
+.PHONY: verilator_random_check
+verilator_random_check:
+	@for c in 110 111 100 001; do \
+	    $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	        --top-module instruction_memory_random_tb -GLINE_PORT=$${c%??} -GNEXT_LINE=$$(echo $$c | cut -c2) -GUNCACHED_WORD=$${c#??} \
+	        --Mdir obj_dir_random_$$c -o sim hdl/instruction_memory.sv hvl/instruction_memory_random_tb.sv \
+	        > obj_dir_random_$$c.log 2>&1 || { cat obj_dir_random_$$c.log; exit 1; }; \
+	    for s in $(RANDOM_SEEDS); do \
+	        ./obj_dir_random_$$c/sim +SEED=$$s | tee obj_dir_random_$$c.log | grep -E '^FAIL|^LINE'; \
+	        grep -q '^PASS' obj_dir_random_$$c.log || exit 1; \
+	    done; \
+	done
+	@echo "PASS: verilator_random_check"
 
 .PHONY: clean xilinx_all synthesize_design
