@@ -23,7 +23,7 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 
 | Console | CPU cores | Maturity | Boards | Open issues | Docs |
 | --- | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Hardware Verified (ZedBoard, with sound and a USB controller); Levels A-Q, Gates R-W; 91 of 91 public test ROMs (local run) | ZedBoard: runs | `VER-032` | [hardware](nes/doc/NES_HARDWARE.md), [gates](nes/doc/NES_GATES.md) |
+| [NES](nes/README.md) | `mos_6502` | Hardware Verified (ZedBoard, with sound and a USB controller); Levels A-Q, Gates R-Y; 91 of 91 public test ROMs | ZedBoard: runs | `VER-032`, `FEAT-094` | [hardware](nes/doc/NES_HARDWARE.md), [gates](nes/doc/NES_GATES.md) |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | ZedBoard: Hardware Verified (2026-12-16, `Alex Kidd in Miracle World`) | None | [hardware](sms/doc/SMS_HARDWARE.md), [phases](sms/doc/SMS_GATES.md) |
 | [TG16](tg16/README.md) | `huc_6280` | Hardware Verified (ZedBoard, HuCard, with sound); TurboDuo runs one disc (`Exile`) | ZedBoard: HuCard and TurboDuo builds run | `FEAT-049`, `FEAT-050` | [hardware](tg16/doc/TG16_HARDWARE.md), [gates](tg16/doc/TG16_GATES.md) |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified (ZedBoard, with sound, SD-card cartridges) | ZedBoard: runs | None | [hardware](snes/doc/SNES_HARDWARE.md), [gates](snes/doc/SNES_GATES.md) |

@@ -17,9 +17,9 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 91 of 91 pass locally (2026-12-19); CI run pending |
-| [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
-| [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | Done (2026-12-19): 91 of 91, locally and in CI |
+| [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | Done (2026-12-19) |
+| [Z](#gate-z-qualification) | Qualification on a board | Open: the 2026-12-19 image on the ZedBoard, and captures |
 
 ---
 
@@ -263,8 +263,12 @@ rules and repeated reads (`nes_dmc_dma_check`), 8x16 sprites (`nes_sprite_check`
 (`nes_mapper1_check`, with the RTL) and the A12 schedule the MMC3 counts
 (`nes_2c02_timing_tb`). Since 2026-12-19 no row is Partial: `nes_ppu_regs` holds the
 2C02's v, which the dots step and copy from t, and `$2007` accesses while rendering step
-as the 2C02 does. The rendering-time OAMDATA row is Blocked. What is left is a pass of
-the workflow.
+as the 2C02 does. The rendering-time OAMDATA row is Blocked.
+
+**Closed 2026-12-19**, with Gate X, by [run 50532691645](https://github.com/kyle135/IADTM-public/actions/runs/50532691645)
+of the workflow on `d8cd5a69`: the unit benches, all 26 `nes_sim_all` targets with no tracked
+file changed, and the four Gate X shards (21 + 22 + 24 + 24 = 91 ROMs, no known failures). The
+workflow is started by hand, so run it again after a change to the NES or the 6502.
 
 ## Gate Z: Qualification
 
@@ -277,3 +281,10 @@ the hardware's video, audio and controller behaviour.
 on hardware, timing closes on each supported board, and every remaining deviation is
 written down as a compatibility limit. The NES runs on the ZedBoard (2026-12-09), the
 consoles' sign-off board; a QMTECH EP4CGX150 wrapper is not required.
+
+**Status (2026-12-19).** Gates W-Y are closed. The current core is built for the ZedBoard with
+timing met (setup slack 0.629 ns) but has not run on the board; the image that has is from
+2026-12-16. Open: that run, with the games on the supported mappers (`Punch-Out!!`,
+`FEAT-094`), and captures of the video, audio and controllers. The deviations are listed in
+[NES_HARDWARE.md](NES_HARDWARE.md) (Known Limits) and as the Blocked and Unsupported rows of
+the coverage matrix.
