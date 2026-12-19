@@ -194,11 +194,11 @@ used. The user's SuperGrafx HuCards settle the choices below at phase 4.
 
 | Phase | Scope | Check | Status |
 | --- | --- | --- | --- |
-| 0 | The HuC6202 (`tg16_vpc`): registers, windows, the four regions, the mixing modes, the ST redirect | `tg16_vpc` (17 register checks, 400 random configurations over two lines each against a model in the bench: 545,617 checks; it fails with the mode 10 order or the $40 window limit changed) | Done |
+| 0 | The HuC6202 (`tg16_vpc`): registers, windows, the four regions, the mixing modes, the ST redirect | `tg16_vpc` (17 register checks, 400 random configurations over two lines each against a model in the bench: 545,617 checks; it fails with the mode 01 and 10 orders or the $40 window limit changed) | Done |
 | 1 | On the console: the second VDC, the `$0000-$001F` page, 32 KB of work RAM, IRQ1 from either VDC, the PC Engine / SuperGrafx switch (`i_sgx`), the HuC6280's `o_st` | `tg16_sgx_sys` (`sw/tg16_sgx_test.py` on two consoles, one in each mode: 18 + 13 results from the CPU); the other 18 benches and the HuC6280's gates unchanged | Done |
 | 2 | A picture through both VDCs and the mixer | `tg16_sgx_sys`: VDC 1's palette-1 screen left of VDC 2's palette-2 screen on every line, window 1 between them; PC Engine mode shows one layer | Done |
-| 3 | The ZedBoard: `make bit SGX=1`, the TurboDuo build without its CD unit, the HuCard (up to 1 MB) in the PS DDR, SW4 the mode switch | `make duo_sys_check SGX=1 SYS_ROM=<card>`: the test card from the modelled DDR gives the split picture (red left, green right); the board build | Simulation done; not built or run on the board |
-| 4 | Compatibility | The user's SuperGrafx HuCards on the board | Open |
+| 3 | The ZedBoard: `make bit SGX=1`, the TurboDuo build without its CD unit, the HuCard (up to 1 MB) in the PS DDR, SW4 the mode switch | `make duo_sys_check SGX=1 SYS_ROM=<card>`: the test card from the modelled DDR gives the split picture (red left, green right); the board build | Runs on the board (2026-12-19) |
+| 4 | Compatibility | The user's SuperGrafx HuCards on the board | `1941` plays into its first level (2026-12-19); `Daimakaimura` open |
 
 Choices to settle (VERIFY):
 
@@ -206,10 +206,12 @@ Choices to settle (VERIFY):
   screen. Here the count starts at VDC 1's horizontal sync, in dots of the current dot
   clock. With the default timing a width of `$100` covers about three quarters of the
   512-pixel picture.
-- **B. Modes 01 and 10 past what the notes say.** Mode 01: VDC 1's sprites behind VDC 2's
-  background, here VDC 1 background, VDC 2 background, VDC 1 sprites, VDC 2 sprites. Mode
-  10: VDC 2's sprites in front of VDC 1's background, here VDC 1 sprites, VDC 2 sprites,
-  VDC 1 background, VDC 2 background. Modes 00 and 11 put VDC 1 in front.
+- **B. Modes 01 and 10.** Mode 01: VDC 1 sprites, VDC 2 sprites, VDC 1 background, VDC 2
+  background. Mode 10: VDC 1 background, VDC 2 background, VDC 1 sprites, VDC 2 sprites.
+  Modes 00 and 11 put VDC 1 in front. The two were the other way round until 2026-12-19,
+  when `1941: Counter Attack`, which sets mode 01 everywhere (`$77` in `$0008` and
+  `$0009`), lost the player's plane behind the sea on the ZedBoard. MAME 0.285 shows the
+  plane with `$77`, and the same fault with `$BB`. Mode 10 is not yet seen in a game.
 - **C. The overscan.** Where no layer is opaque the result is `$100` if a shown VDC is
   outside its display window, and colour 0 otherwise. The notes say a region with both
   VDCs off is colour 0, overscan included, and do not say whether the windows reach into

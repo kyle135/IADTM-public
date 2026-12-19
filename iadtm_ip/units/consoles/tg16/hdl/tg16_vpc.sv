@@ -31,10 +31,10 @@
 //      transparent (colour 0), or $100, the overscan outside its display window. A VDC not
 //      shown in the region counts as transparent. Front to back:
 //        modes 00, 11: VDC 1 (sprite or background), then VDC 2
-//        mode 01: VDC 1 background, VDC 2 background, VDC 1 sprites, VDC 2 sprites
+//        mode 01: VDC 1 sprites, VDC 2 sprites, VDC 1 background, VDC 2 background
+//                 (VDC 2's sprites in front of VDC 1's background; 1941 uses it)
+//        mode 10: VDC 1 background, VDC 2 background, VDC 1 sprites, VDC 2 sprites
 //                 (VDC 1's sprites behind VDC 2's background)
-//        mode 10: VDC 1 sprites, VDC 2 sprites, VDC 1 background, VDC 2 background
-//                 (VDC 2's sprites in front of VDC 1's background)
 //      Nothing opaque: $100 if a shown VDC is in its overscan, otherwise 0 (so a region with
 //      both VDCs off is colour 0, overscan included). VERIFY: modes 01 and 10 past what the
 //      source describes, and the overscan rule.
@@ -153,8 +153,8 @@ module tg16_vpc
             o_pixel = i_pix1;
         else begin
             case (mode)
-                2'b01:   o_pixel = bg1  ? i_pix1 : bg2  ? i_pix2 : spr1 ? i_pix1 : i_pix2;
-                2'b10:   o_pixel = spr1 ? i_pix1 : spr2 ? i_pix2 : bg1  ? i_pix1 : i_pix2;
+                2'b01:   o_pixel = spr1 ? i_pix1 : spr2 ? i_pix2 : bg1  ? i_pix1 : i_pix2;
+                2'b10:   o_pixel = bg1  ? i_pix1 : bg2  ? i_pix2 : spr1 ? i_pix1 : i_pix2;
                 default: o_pixel = (spr1 || bg1) ? i_pix1 : i_pix2;
             endcase
             if (!(spr1 || spr2 || bg1 || bg2))      // Nothing opaque

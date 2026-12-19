@@ -59,8 +59,8 @@ module tg16_vpc_tb;
         have[2] = e2 && b[3:0] != 0 && !b[8];
         have[3] = e2 && b[3:0] != 0 &&  b[8];
         case (n[3:2])
-            2'b01:   order = '{0, 2, 1, 3};
-            2'b10:   order = '{1, 3, 0, 2};
+            2'b01:   order = '{1, 3, 0, 2};    // sprites in front (1941)
+            2'b10:   order = '{0, 2, 1, 3};
             default: order = '{1, 0, 3, 2};    // VDC 1 (either), then VDC 2
         endcase
         foreach (order[k])

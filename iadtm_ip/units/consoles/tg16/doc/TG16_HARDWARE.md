@@ -456,10 +456,9 @@ registers are `$11` and there are no windows, so VDC 1 is shown alone.
 
 Each VDC hands over a pixel it has already resolved: a sprite, a background pixel,
 colour 0, or `$100` outside its display window. The HuC6202 sees only that, as on the
-real console, so in a region it puts VDC 1 in front (modes 00 and 11). Mode 01 puts VDC
-1's sprites behind VDC 2's background, and mode 10 puts VDC 2's sprites in front of VDC
-1's background. Where nothing is opaque it shows `$100` if a shown VDC is outside its
-display window, and colour 0 otherwise. The mixer is combinational between the VDCs'
+real console, so in a region it puts VDC 1 in front (modes 00 and 11). Mode 01 puts both
+VDCs' sprites in front of both backgrounds, and mode 10 puts them behind.
+Where nothing is opaque it shows `$100` if a shown VDC is outside its display window, and colour 0 otherwise. The mixer is combinational between the VDCs'
 registered pixels and the VCE, so the picture's timing does not change. IRQ1 is either
 VDC's.
 
