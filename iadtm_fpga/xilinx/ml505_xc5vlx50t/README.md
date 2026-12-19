@@ -597,7 +597,24 @@ HW_SERVER_URL=TCP:<host>:3121 python3 host/ejtag_bridge.py --port 44853 --xsdb
 OCD_PORT=44853 openocd -f ../../../iadtm_ip/units/cpu/mips32_1/hvl/ocd/mips32_1.cfg
 ```
 
-Then `halt`, `reg`, `mdw 0xbfc00000 8` and so on. Both scripts tell hw_server
+Then (`telnet localhost 4444`) `halt`, `reg`, `mdw 0xbfc00000 8` and so on. For a full
+check, stop that OpenOCD, start the bridge again (it serves one connection), and add the
+board's script:
+
+```bash
+OCD_PORT=44853 openocd -f ../../../iadtm_ip/units/cpu/mips32_1/hvl/ocd/mips32_1.cfg \
+    -f host/ml505_ocd_check.tcl
+```
+
+`host/ml505_ocd_check.tcl` compares the boot ROM with `sw/boot_rom.hex`, waits for the
+firmware's main loop, reads the firmware's own SRAM and DDR2 results (DDR2 also through
+the TLB pairs), and checks halt, SRAM, FASTDATA, registers, step, a hardware breakpoint
+and `reset halt`. It writes only SRAM that the firmware has finished with, and ends by
+restarting the firmware. Let the firmware run for a minute first: its DDR2 soak reads
+nothing back before about 40 s, and until then the script leaves it unchecked. In
+simulation (the CPU with the board's memory map and shortened firmware) every check
+passes, and a wrong ROM word and a stuck DDR2 bit are reported. The core's own `ocd_check.tcl` is for the benches: it expects
+their small ROM. The xsdb scripts tell hw_server
 the IR lengths of the board's chain and select only the XC5VLX50T. `make
 program-hs2` (OpenOCD with a JTAG-HS2) loads the bitstream as before.
 
