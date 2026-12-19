@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
 """Read the ML505 JTAG USER1 debug register (1760 bits): mailbox, mailbox 2, PCIe status, endpoint diagnostics."""
-import re, subprocess, sys
-BOARD = "/NAS/users/kgilsdorf/IADTM/iadtm_fpga/xilinx/ml505_xc5vlx50t"
+import os, re, subprocess, sys
+BOARD = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))  # this checkout's ml505_xc5vlx50t
 OPENOCD = "/NAS/tools/oss-cad-suite/bin/openocd"
 W = 1760
 out = subprocess.run([OPENOCD, "-f", "ml505_openocd.cfg", "-c",
