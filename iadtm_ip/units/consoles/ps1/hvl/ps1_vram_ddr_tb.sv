@@ -40,6 +40,8 @@ module ps1_vram_ddr_tb;
 
     // GPU port
     logic        we = 1'b0, re = 1'b0;
+    logic        w4 = 1'b0;                 // a write of four pixels
+    logic [ 1:0] pf = 2'd0;                 // a read's hint
     logic [18:0] addr = '0;
     logic [15:0] wdat = '0;
     wire  [15:0] rdat;
@@ -58,7 +60,7 @@ module ps1_vram_ddr_tb;
     ps1_vram_ddr #( .BASE ( BASE ), .CACHE_ROWS ( `TB_CACHE_ROWS ), .WB_LINES ( `TB_WB_LINES ) ) dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .o_busy ( busy ), .o_err ( err ),
         .o_hit ( hit ), .o_fill ( fill ),
-        .i_we ( we ), .i_waddr ( addr ), .i_wdat ( wdat ), .i_re ( re ), .i_raddr ( addr ),
+        .i_we ( we ), .i_w4 ( w4 ), .i_waddr ( addr ), .i_wdat ( wdat ), .i_re ( re ), .i_raddr ( addr ), .i_pf ( pf ),
         .o_rdat ( rdat ), .o_wait ( vwait ),
         .i_vclk ( clk ), .i_vrst_n ( rst_n ), .i_lreq_stb ( lreq ), .i_lreq_y ( lreq_y ),
         .i_lreq_x ( 10'd0 ), .i_lreq_n ( 11'd640 ), .i_vaddr ( 19'd0 ), .o_vdat ( ), .o_vdat2 ( ),
@@ -90,6 +92,8 @@ module ps1_vram_ddr_tb;
     //-----------------------------------------------------------------------------------
     typedef struct packed {
         logic        we;
+        logic        w4;
+        logic [ 1:0] pf;
         logic [18:0] a;
         logic [15:0] d;
         logic [ 7:0] gap;
@@ -101,7 +105,12 @@ module ps1_vram_ddr_tb;
         return {9'(y), 10'(x)};
     endfunction
     function automatic void op(input bit w, input logic [18:0] a, input int gap = 0);
-        ops.push_back('{w, a, 16'($urandom()), 8'(gap)});
+        // hints as the GPU's, right or wrong: only the data count
+        ops.push_back('{w, 1'b0, w ? 2'd0 : 2'($urandom_range(5) < 3 ? 0 : $urandom_range(3, 1)), a,
+                        16'($urandom()), 8'(gap)});
+    endfunction
+    function automatic void op4(input logic [18:0] a);          // four pixels, a[1:0] = 0
+        ops.push_back('{1'b1, 1'b1, 2'd0, a, 16'($urandom()), 8'd0});
     endfunction
     function automatic void count(input string k);
         if (n_kind.exists(k)) n_kind[k]++; else n_kind[k] = 1;
@@ -118,8 +127,15 @@ module ps1_vram_ddr_tb;
         y = ry();
         if (k < 20) begin                                       // opaque span
             n = $urandom_range(80, 1);
-            for (int i = 0; i < n; i++) op(1'b1, yx(x + i, y));
-            count("opaque span");
+            if ($urandom_range(1) != 0) begin
+                for (int i = 0; i < n; i++) op(1'b1, yx(x + i, y));
+                count("opaque span");
+            end else begin                                      // four at a time where it can
+                for (int i = 0; i < n; )
+                    if ((x + i) % 4 == 0 && n - i >= 4) begin op4(yx(x + i, y)); i += 4; end
+                    else begin op(1'b1, yx(x + i, y)); i++; end
+                count("opaque span, by four");
+            end
         end else if (k < 35) begin                              // blended span
             n = $urandom_range(40, 1);
             for (int i = 0; i < n; i++) begin
@@ -189,6 +205,7 @@ module ps1_vram_ddr_tb;
                 else begin
                     we = ops[op_i].we;  re = !ops[op_i].we;
                     addr = ops[op_i].a;  wdat = ops[op_i].d;
+                    w4 = ops[op_i].w4;   pf = ops[op_i].pf;
                 end
             end
             if (op_i >= ops.size()) drained = 1'b1;
@@ -204,6 +221,7 @@ module ps1_vram_ddr_tb;
     bit          exp_v = 1'b0;
     int          errors = 0;
     longint      n_rd = 0, n_wr = 0, n_hit = 0, n_fill = 0, n_wait = 0, n_rcheck = 0;
+    longint      n_ahead = 0, n_queued = 0;
     longint      n_flush_for_fill = 0, n_conflict = 0;
     logic [18:0] last_rd = '0;
 
@@ -234,7 +252,7 @@ module ps1_vram_ddr_tb;
             end
             if ((we || re) && !vwait) begin
                 if (we) begin
-                    ref_mem[addr] = wdat;
+                    for (int i = 0; i < (w4 ? 4 : 1); i++) ref_mem[addr + 19'(i)] = wdat;
                     n_wr++;
                 end else begin
                     // y and y + 256 on one line, one after the other
@@ -248,6 +266,8 @@ module ps1_vram_ddr_tb;
             if (vwait) n_wait++;
             if (hit)  n_hit++;
             if (fill) n_fill++;
+            if (dut.w_start_pf) n_ahead++;
+            if (int'(dut.r_bn) > 1) n_queued++;
             if (dut.w_wb_start && dut.w_need_fill && dut.w_any_match) n_flush_for_fill++;
         end
     end
@@ -258,6 +278,13 @@ module ps1_vram_ddr_tb;
     localparam logic [4:0] RST_AT [0:9] = '{{2'd0, 3'd3}, {2'd0, 3'd4}, {2'd0, 3'd5},
                                             {2'd1, 3'd3}, {2'd1, 3'd4}, {2'd1, 3'd5},
                                             {2'd2, 3'd1}, {2'd2, 3'd2}, {2'd3, 3'd1}, {2'd3, 3'd2}};
+    // kinds 0 and 1 are the write engine's, 2 and 3 the read engine's; a buffer line's
+    // response (kind 1, state 5) comes with the write engine free again
+    function automatic bit in_state(input logic [4:0] at);
+        if (at == {2'd1, 3'd5}) return (dut.r_bn != '0) && (int'(dut.r_wst) == 0);
+        if (at[4])              return {2'(dut.r_kind), 3'(dut.r_st)} == at;
+        return {2'(dut.r_wkind), 3'(dut.r_wst)} == at;
+    endfunction
     task automatic wait_clear();
         int t = 0;
         do begin
@@ -271,7 +298,7 @@ module ps1_vram_ddr_tb;
             @(negedge clk);
             t++;
             if (t > 100000) $fatal(1, "FAIL vram_ddr: kind %0d state %0d not seen", at[4:3], at[2:0]);
-            if ({2'(dut.r_kind), 3'(dut.r_st)} == at && skip-- == 0) break;
+            if (in_state(at) && skip-- == 0) break;
             lreq = 1'b0;
             if (at[4:3] == 2'd3) begin
                 if (t % 1000 == 1) begin lreq = 1'b1; lreq_y = 9'($urandom()); end
@@ -336,7 +363,7 @@ module ps1_vram_ddr_tb;
         join_any
         disable fork;
         // let the buffer send everything
-        do repeat (64) @(posedge clk); while (dut.r_wb_v != '0 || int'(dut.r_st) != 0);
+        do repeat (64) @(posedge clk); while (dut.r_wb_v != '0 || !dut.w_quiet);
         begin
             int bad;
             logic [15:0] d;
@@ -354,11 +381,14 @@ module ps1_vram_ddr_tb;
         if (err) fail("o_err set");
         if (n_fill == 0)           fail("no line fills");
         if (n_flush_for_fill == 0) fail("no fill waited for the write buffer");
+        if (n_ahead == 0)          fail("no line read ahead");
         if (n_conflict == 0)       fail("rows y and y + 256 never met");
         $display("vram_ddr: %0d reads (%0d checks of read data), %0d writes, %0d fills, %0d cycles of wait",
                  n_rd, n_rcheck, n_wr, n_fill, n_wait);
         $display("vram_ddr: %0d buffer lines sent first for a fill, %0d reads of y then y + 256",
                  n_flush_for_fill, n_conflict);
+        $display("vram_ddr: %0d lines read ahead, %0d cycles with two or more buffer lines unanswered",
+                 n_ahead, n_queued);
         foreach (n_kind[k]) $display("vram_ddr:   %-26s %0d", k, n_kind[k]);
         if (errors == 0) $display("PASS vram_ddr seed %0d", seed);
         else             $display("FAIL vram_ddr seed %0d: %0d errors", seed, errors);

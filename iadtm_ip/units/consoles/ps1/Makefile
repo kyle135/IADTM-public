@@ -225,6 +225,8 @@ gpu_wait_smoke:
 	set -e; for s in $(GPU_WAIT_SEEDS); do \
 		./$(GPU_WAIT_DIR)/Vps1_gpu_wait_tb +SEED=$$s +verilator+seed+$$s | tee $(GPU_WAIT_DIR)/seed$$s.log; \
 		grep -q "^PASS gpu_wait" $(GPU_WAIT_DIR)/seed$$s.log; \
+		./$(GPU_WAIT_DIR)/Vps1_gpu_wait_tb +FIELDS +N=600 +AXI_WR_DEPTH=4 +SEED=$$s +verilator+seed+$$s | tee $(GPU_WAIT_DIR)/fields$$s.log; \
+		grep -q "^PASS gpu_wait" $(GPU_WAIT_DIR)/fields$$s.log; \
 	done
 
 # FEAT-091 step 2: ps1_vram_ddr's cache and write buffer on the AXI model, against a
@@ -240,6 +242,8 @@ vram_ddr_smoke:
 	set -e; for s in $(VRAM_DDR_SEEDS); do \
 		./$(VRAM_DDR_DIR)/Vps1_vram_ddr_tb +SEED=$$s +verilator+seed+$$s | tee $(VRAM_DDR_DIR)/seed$$s.log; \
 		grep -q "^PASS vram_ddr" $(VRAM_DDR_DIR)/seed$$s.log; \
+		./$(VRAM_DDR_DIR)/Vps1_vram_ddr_tb +AXI_WR_DEPTH=4 +SEED=$$s +verilator+seed+$$s | tee $(VRAM_DDR_DIR)/queued$$s.log; \
+		grep -q "^PASS vram_ddr" $(VRAM_DDR_DIR)/queued$$s.log; \
 	done
 	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_vram_ddr_tb \
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \

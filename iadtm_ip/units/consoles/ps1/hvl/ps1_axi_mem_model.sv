@@ -15,7 +15,11 @@
 //      preloads it. BEAT_WAIT (if 0 or more) bounds the wait between the beats of a
 //      burst on its own, as a DDR port streams a burst once it has started; at run time
 //      +AXI_MAX_WAIT=n and +AXI_BEAT_WAIT=n replace the two bounds and +AXI_WORST makes
-//      every wait its bound.
+//      every wait its bound. +AXI_WR_DEPTH=n (1) takes up to n writes before the first
+//      is answered, as the Zynq's port does: the responses come in order, each 0 to
+//      MAX_WAIT cycles after the later of its last beat and the response before it, and a
+//      write's data reach mem only with its response, so a read that overtakes it gets
+//      the old data.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_axi_mem_model
@@ -67,11 +71,13 @@ module ps1_axi_mem_model
     int seed = 1;
     int max_wait = MAX_WAIT, beat_wait = (BEAT_WAIT < 0) ? MAX_WAIT : BEAT_WAIT;
     bit worst = 1'b0;
+    int wr_depth = 1;
     initial begin
         void'($value$plusargs("SEED=%d", seed));
         void'($value$plusargs("AXI_MAX_WAIT=%d", max_wait));
         void'($value$plusargs("AXI_BEAT_WAIT=%d", beat_wait));
         worst = $test$plusargs("AXI_WORST");
+        void'($value$plusargs("AXI_WR_DEPTH=%d", wr_depth));
     end
     function automatic int wait_cycles(input bit beat = 1'b0);
         int m;
@@ -96,6 +102,14 @@ module ps1_axi_mem_model
     logic [31:0] w_addr;
     logic [ 3:0] w_left;                    // beats after the next
     logic        w_bad;
+
+    // Writes taken ahead (wr_depth > 1)
+    typedef struct { logic [31:0] a; logic [3:0] n; } aw_t;
+    typedef struct { logic [31:0] a; logic [63:0] d; logic [7:0] s; bit last; } wb_t;
+    aw_t         q_aw [$];                  // addresses whose beats are still to come
+    wb_t         q_w  [$];                  // beats taken, not yet in mem
+    int          q_n = 0, q_done = 0;       // writes taken and not answered; those with all beats
+    int          q_wait = 0, q_beat = 0;
 
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
@@ -155,7 +169,48 @@ module ps1_axi_mem_model
             //-------------------------------------------------------------------------
             o_awready <= 1'b0;
             o_wready  <= 1'b0;
-            if (!w_resp) begin
+            if (wr_depth > 1) begin
+                if (i_awvalid && !o_awready && q_n < wr_depth) begin
+                    o_awready <= 1'b1;
+                    q_aw.push_back('{i_awaddr, i_awlen});
+                    q_n++;
+                    o_bid <= i_awid;
+                    if (i_awsize != 2'b11 || i_awburst != 2'b01 || i_awaddr[2:0] != 3'd0 || !in_range(i_awaddr))
+                        $error("ps1_axi_mem_model: unsupported write %h size %0d burst %0d",
+                               i_awaddr, i_awsize, i_awburst);
+                end
+                // WREADY in a cycle takes the beat the master holds in it
+                if (o_wready && i_wvalid) begin
+                    q_w.push_back('{q_aw[0].a, i_wdata, i_wstrb, i_wlast});
+                    if (i_wlast != (q_aw[0].n == 4'd0))
+                        $error("ps1_axi_mem_model: WLAST %b with %0d beats left", i_wlast, q_aw[0].n);
+                    q_aw[0].a += 32'd8;
+                    q_aw[0].n -= 4'd1;
+                    if (i_wlast) begin void'(q_aw.pop_front()); q_done++; end
+                    q_beat = wait_cycles(1'b1);
+                end else if (q_beat != 0) q_beat--;
+                o_wready <= (q_aw.size() != 0) && (q_beat == 0);
+                if (o_bvalid) begin
+                    if (i_bready) begin
+                        o_bvalid <= 1'b0;
+                        q_n--;
+                        q_wait = wait_cycles();
+                    end
+                end else if (q_done != 0) begin
+                    if (q_wait != 0) q_wait--;
+                    else begin
+                        wb_t b;
+                        do begin
+                            b = q_w.pop_front();
+                            for (int k = 0; k < 8; k++)
+                                if (b.s[k]) mem[(b.a - BASE) >> 3][8*k +: 8] <= b.d[8*k +: 8];
+                        end while (!b.last);
+                        q_done--;
+                        o_bresp  <= 2'b00;
+                        o_bvalid <= 1'b1;
+                    end
+                end
+            end else if (!w_resp) begin
                 if (w_wait != 0) begin
                     w_wait <= w_wait - 1;
                 end else begin

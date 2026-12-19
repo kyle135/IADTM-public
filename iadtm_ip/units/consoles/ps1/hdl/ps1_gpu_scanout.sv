@@ -11,7 +11,9 @@
 //        * Width from GP1(08h): 256, 320, 368, 512 or 640. Widths up to 368 are shown
 //          at two VGA pixels a VRAM pixel, the others at one; the picture is centred
 //          and cut to 640. 240-line modes repeat each line; 480-line interlace (bits 2
-//          and 5) shows 480 rows one to one.
+//          and 5) shows 480 rows one to one, or with i_bob one field's rows a frame, each
+//          for two lines: games that draw with E1h bit 10 clear redraw the other field's
+//          rows meanwhile, and those must not show.
 //        * VRAM pixel (display x + column, display y + row), wrapping at 1024 x 512, read
 //          through ps1_vram's port B; its 5-bit channels go out as 8 bits (c << 3 |
 //          c >> 2).
@@ -43,9 +45,14 @@
 //          (GP1(03h)).
 //      The display registers come from the GPU's clock domain: each is sampled through
 //      two flip-flops and the set in use is taken once a frame, just before the read-ahead
-//      asks for line 0 (about 1.3 ms into blanking: the time a game has after its vblank
-//      to swap buffers), so a change shows from the next frame (a multi-bit register that
-//      changes while it is sampled can be seen half-changed for one frame).
+//      asks for line 0, about 1.3 ms into blanking (a multi-bit register that changes
+//      while it is sampled can be seen half-changed for one frame).
+//        * Late swaps: a game may swap its buffers later than that and then at once clear
+//          the one that was showing. So the display start is also taken after that: any
+//          start up to the first picture line's read-ahead, and inside the picture a new
+//          row (the same x, mode and rows, and a distance of a multiple of 4 rows, which
+//          the line buffer's slots need), shown from the third or fourth line after. Other changes
+//          wait for the next frame.
 //      Pipeline: the address leaves with the counters, the pixel is read a cycle later,
 //      and colour and syncs leave registered together two cycles after the counters.
 //---------------------------------------------------------------------------------------
@@ -64,6 +71,8 @@ module ps1_gpu_scanout
     input  wire         i_display_off,  // GP1(03h)
     input  wire  [ 7:0] i_rows,         // GP1(07h): lines shown, 0-240
     input  wire         i_vblank,       // The PS1's vblank (frame lock)
+    input  wire         i_bob,          // 480-line interlace: show one field's rows a frame
+    input  wire         i_field,        // ... this field's
     // VRAM port B
     output logic [18:0] o_vaddr,        // {y, x}
     input  wire  [15:0] i_vdat,         // the cycle after o_vaddr
@@ -90,11 +99,13 @@ module ps1_gpu_scanout
     //-----------------------------------------------------------------------------------
     // Display registers into this domain: two flops, then a frame's copy
     //-----------------------------------------------------------------------------------
-    (* ASYNC_REG = "TRUE" *) logic [36:0] r_sync0, r_sync1;
-    logic [ 9:0] r_dx, r_dy;
+    (* ASYNC_REG = "TRUE" *) logic [38:0] r_sync0, r_sync1;
+    logic [ 9:0] r_dx, r_dy;            // the display start, for the read-ahead
+    logic [ 8:0] r_dy1, r_dy2;          // its row one and two lines later: for the line shown
     logic [ 7:0] r_md;
     logic        r_off;
     logic [ 7:0] r_rows;
+    logic        r_bob, r_fld;
 
     //-----------------------------------------------------------------------------------
     // Counters and the picture's geometry
@@ -136,6 +147,16 @@ module ps1_gpu_scanout
         else                                                 w_total = V_TOTAL - 10'd3;
     end
 
+    // The picture's row in VGA line v. One field a frame (r_bob): row 2k of the even field in
+    // lines 2k and 2k + 1, row 2k + 1 of the odd one in lines 2k + 1 and 2k + 2, as on a TV
+    function automatic logic [9:0] rel_row(input logic [9:0] v);
+        logic [9:0] d;
+        d = v - {1'b0, w_top, 1'b0};
+        if (!w_480)                        return d >> 1;
+        else if (!r_bob || v[0] == r_fld)  return d;
+        else                               return (d == 10'd0) ? 10'd1 : d - 10'd1;
+    endfunction
+
     // The rows shown, centred in the 240 (480 in 480-line interlace)
     wire  [7:0] w_top  = (8'd240 - r_rows) >> 1;
     wire  [7:0] w_bot  = w_top + r_rows;
@@ -145,13 +166,21 @@ module ps1_gpu_scanout
     wire        w_vpic = w_vvis && (r_v[8:1] >= w_top) && (r_v[8:1] < w_bot);
     wire        w_pic  = w_hvis && w_vpic && (r_h >= w_left) && (r_h < w_left + w_shown) && !r_off;
     wire  [9:0] w_col  = w_double ? 10'((r_h - w_left) >> 1) : 10'(r_h - w_left);
-    wire  [9:0] w_row  = w_480 ? r_v - {1'b0, w_top, 1'b0} : {1'b0, r_v[9:1]} - {2'd0, w_top};
+    wire  [9:0] w_row  = rel_row(r_v);
     // 24-bit: a pixel's two halfwords, one each VGA clock of the pair (LBUF: both at once)
     wire        w_24   = r_md[4] && (LBUF || w_double);
     wire        w_ph   = LBUF ? 1'b0 : 1'(r_h - w_left);    // which clock of the pair
     wire  [9:0] w_k24  = w_col + (w_col >> 1) + 10'(w_ph);   // 3n/2 rounded down, +1
     wire  [9:0] w_px   = r_dx + (w_24 ? w_k24 : w_col);       // wraps at 1024
-    wire  [8:0] w_py   = 9'(r_dy + w_row);          // wraps at 512
+    wire  [8:0] w_py   = r_dy2 + 9'(w_row);         // wraps at 512
+
+    // A display start that came after the frame's copy (the registers read the same twice)
+    wire        w_stable = (r_sync0 == r_sync1);
+    wire        w_above  = (r_v + 10'd3 <= {1'b0, w_top, 1'b0});    // no picture line asked for yet
+    wire        w_mode_same = (r_sync1[36:20] == {r_rows, r_off, r_md});
+    wire        w_row_only  = (r_sync1[9:0] == r_dx) && (r_sync1[11:10] == r_dy[1:0])
+                              && (r_bob ? (r_v[0] != r_fld) : (w_480 || r_v[0]));   // the next line asked for has a new row
+    wire        w_late_swap = w_stable && w_mode_same && (w_above || w_row_only);
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -160,7 +189,7 @@ module ps1_gpu_scanout
     logic       r_ph1, r_odd1, r_pic2;      // 24-bit: the read's clock of the pair, n odd
     logic [15:0] r_lo;                      // 24-bit: the pixel's first halfword
     always_ff @(posedge i_vclk) begin
-        r_sync0 <= {i_rows, i_display_off, i_mode, i_disp_y, i_disp_x};
+        r_sync0 <= {i_bob, i_field, i_rows, i_display_off, i_mode, i_disp_y, i_disp_x};
         r_sync1 <= r_sync0;
         r_vb    <= {r_vb[0], i_vblank};
         r_vb2   <= r_vb[1];
@@ -169,9 +198,13 @@ module ps1_gpu_scanout
             r_v   <= 10'd0;
             r_dx  <= 10'd0;
             r_dy  <= 10'd0;
+            r_dy1 <= 9'd0;
+            r_dy2 <= 9'd0;
             r_md  <= 8'd0;
             r_off <= 1'b1;
             r_rows    <= 8'd240;
+            r_bob     <= 1'b0;
+            r_fld     <= 1'b0;
             r_vb_seen <= 1'b0;
             r_vb_v    <= 10'd0;
             r_total   <= V_TOTAL;
@@ -188,7 +221,11 @@ module ps1_gpu_scanout
                 r_v <= (r_v == r_total - 10'd1) ? 10'd0 : r_v + 10'd1;
                 // a new frame's registers, before the read-ahead asks for line 0
                 if (r_v == r_total - 10'd3)
-                    {r_rows, r_off, r_md, r_dy, r_dx} <= r_sync1;
+                    {r_bob, r_fld, r_rows, r_off, r_md, r_dy, r_dx} <= r_sync1;
+                else if (w_late_swap)
+                    {r_dy, r_dx} <= r_sync1[19:0];
+                r_dy1 <= r_dy[8:0];
+                r_dy2 <= r_dy1;
                 if (r_v == V_DECIDE) begin
                     r_total   <= w_total;
                     r_vb_seen <= 1'b0;
@@ -249,7 +286,7 @@ module ps1_gpu_scanout
     wire [10:0] w_n24  = 11'((11'(w_width - 10'd1) * 11'd3) >> 1) + 11'd2;
     assign o_lreq_stb = (r_h == 10'd0);
     always_comb begin
-        o_lreq_y = 9'(r_dy + (w_480 ? w_nv - {1'b0, w_top, 1'b0} : (w_nv >> 1) - {2'd0, w_top}));
+        o_lreq_y = 9'(r_dy + rel_row(w_nv));
         o_lreq_x = r_dx;
         o_lreq_n = !w_nvis ? 11'd0 : (r_md[4] ? w_n24 : 11'(w_width));
     end

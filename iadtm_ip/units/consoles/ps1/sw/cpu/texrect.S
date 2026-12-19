@@ -193,6 +193,19 @@ _start:
     WORD  1, 0x001F1084, 26          // stale
     WORD  2, 0x55551084, 27          // reloaded
 
+    // Two rectangles with one CLUT, then one with another: the third loads its own (the
+    // cache's CLUT word is compared with this rectangle's, not with the one before)
+    PIX2  0x300, 0x12, 0x0000, 0x2A2A
+    GP0W  0x01000000
+    TRECT 0x65000000, 0x100, 0x113, 0x04300000, 2, 1
+    TRECT 0x65000000, 0x102, 0x113, 0x04300000, 2, 1
+    TRECT 0x65000000, 0x104, 0x113, 0x04B00000, 2, 1
+    IDLE  32
+    GRAB  0x100, 0x113, 6, 1, BUF_A
+    WORD  0, 0x55551084, 33
+    WORD  1, 0x55551084, 34
+    WORD  2, 0x2A2A1084, 35
+
     // The mask bit from E6h bit 0, and a 16 x 16 fixed-size rectangle (7Dh, raw)
     GP0W  0xE6000001
     GP0W  0xE1000108

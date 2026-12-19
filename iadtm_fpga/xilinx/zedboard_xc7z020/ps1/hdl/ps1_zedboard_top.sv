@@ -212,7 +212,8 @@ module ps1_zedboard_top
 
     wire  [7:0]           w_perf;               // the counters' view of the PS1 (FEAT-087)
     // VRAM outside the PS1 (EXT_VRAM)
-    wire                  w_vram_we, w_vram_re, w_vram_wait, w_scan_stb;
+    wire                  w_vram_we, w_vram_w4, w_vram_re, w_vram_wait, w_scan_stb;
+    wire  [1:0]           w_vram_pf;
     wire  [18:0]          w_vram_waddr, w_vram_raddr, w_scan_vaddr;
     wire  [15:0]          w_vram_wdat, w_vram_rdat, w_scan_vdat, w_scan_vdat2;
     wire  [8:0]           w_scan_y;
@@ -243,6 +244,7 @@ module ps1_zedboard_top
         .o_vram_wdat    ( w_vram_wdat       ), .o_vram_re      ( w_vram_re         ),
         .o_vram_raddr   ( w_vram_raddr      ), .i_vram_rdat    ( w_vram_rdat       ),
         .i_vram_wait    ( w_vram_wait       ),
+        .o_vram_w4      ( w_vram_w4         ), .o_vram_pf      ( w_vram_pf         ),
         .o_scan_vaddr   ( w_scan_vaddr      ), .i_scan_vdat    ( w_scan_vdat       ),
         .i_scan_vdat2   ( w_scan_vdat2      ), .o_scan_lreq_stb ( w_scan_stb       ),
         .o_scan_lreq_y  ( w_scan_y          ), .o_scan_lreq_x  ( w_scan_x          ),
@@ -436,6 +438,7 @@ module ps1_zedboard_top
                 .o_busy      ( w_vram_busy  ), .o_err       ( w_vram_err   ),
                 .o_hit       ( w_vram_hit   ), .o_fill      ( w_vram_fill  ),
                 .i_we        ( w_vram_we    ), .i_waddr     ( w_vram_waddr ),
+                .i_w4        ( w_vram_w4    ), .i_pf        ( w_vram_pf    ),
                 .i_wdat      ( w_vram_wdat  ), .i_re        ( w_vram_re    ),
                 .i_raddr     ( w_vram_raddr ), .o_rdat      ( w_vram_rdat  ),
                 .o_wait      ( w_vram_wait  ),
@@ -461,7 +464,7 @@ module ps1_zedboard_top
             assign {v_araddr, v_arid, v_arlen, v_arsize, v_arburst, v_arvalid, v_rready} = '0;
             assign {v_awaddr, v_awid, v_awlen, v_awsize, v_awburst, v_awvalid} = '0;
             assign {v_wdata, v_wid, v_wstrb, v_wlast, v_wvalid, v_bready} = '0;
-            wire w_vram_unused = &{1'b0, w_vram_we, w_vram_waddr, w_vram_wdat, w_vram_re,
+            wire w_vram_unused = &{1'b0, w_vram_we, w_vram_w4, w_vram_pf, w_vram_waddr, w_vram_wdat, w_vram_re,
                                    w_vram_raddr, w_scan_vaddr, w_scan_stb, w_scan_y, w_scan_x,
                                    w_scan_n, v_arready, v_rdata, v_rid, v_rresp, v_rlast,
                                    v_rvalid, v_awready, v_wready, v_bid, v_bresp, v_bvalid};

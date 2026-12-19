@@ -532,7 +532,8 @@ inclusive. Each pixel is read, then written: not at all if E6h bit 1 is set and 
 pixel has bit 15, otherwise the colour (24-bit cut to 15) or, with command bit 1, the
 colour blended over the pixel by E1h bits 5-6 (B/2 + F/2, B + F, B - F, B + F/4 on each
 5-bit channel, clamped to 0-31), with bit 15 from E6h bit 0. Rectangles are never
-dithered. Two cycles a pixel, this design's own figure.
+dithered. This design takes two cycles a pixel, or one when the pixel already there does
+not matter (opaque, with E6h bit 1 clear), which it then does not read.
 
 ### Flat triangles
 
@@ -548,12 +549,25 @@ never moves a pixel, so the RTL walks each edge exactly, an integer and a remain
 dy from one small division per edge. Each row's span is clipped to the drawing area
 and drawn like a rectangle row: read, then write, with the mask check, semi-transparency
 and the mask bit. Flat polygons are not dithered (DuckStation dithers only shaded or
-texture-blended ones). Not yet applied: the 480i rule that skips the rows of the field
-on display when E1h bit 10 is clear, and vertices beyond the 11-bit range after the
+texture-blended ones). Not yet applied: vertices beyond the 11-bit range after the
 offset (DuckStation wraps them). Cycle cost, this design's own: a cycle to prepare each
 triangle, six to set up its edges (each edge's division takes two cycles, quotient bits
 11-6 then 5-0, so no path is too long for 33.87 MHz on an XC7Z020), then per row a
-cycle, two per pixel drawn and a cycle to step.
+cycle, two per pixel drawn (one if opaque, as for rectangles) and a cycle to step.
+
+### The field on display (480-line interlace)
+
+In 480-line interlace with E1h bit 10 clear, fills, rectangles, polygons and lines leave
+out the rows of the field on display; transfers and copies (A0h, C0h, 80h) do not. The
+field is the one the scan-out shows or, in vblank, the next one. A hidden row costs a fill
+or a rectangle one cycle. `make gpu_wait_smoke` checks it against a reference that draws
+every row (`+FIELDS`).
+
+A game that draws one 480-line buffer depends on this and on its speed. `Silent Hill`'s
+title asks for a frame every vblank, so successive frames fill in the two fields in turn.
+A GPU that needs two vblanks meets the same field each time: the other is never cleared,
+and its semi-transparent fog adds up to white. ZedBoard rev 1.21 did this: the title's GPU
+work took 20.8 ms of the 16.7 available (the CPU's took 4.0), measured over JTAG.
 
 ### Gouraud shading
 
@@ -575,7 +589,7 @@ position. Coverage is the flat rule. The colour follows DuckStation's rasterizer
   added before the value is shifted down 3 bits and clamped to 0-31; without it the
   value is just shifted.
 
-The RTL divides the six steps on one restoring divider (33 cycles each, 198 per triangle,
+The RTL divides the six steps on one restoring divider (four bits a cycle: 10 cycles each, 60 per triangle,
 this design's figure), sets each span's first colour with a multiply, and adds dC/dx per
 pixel.
 
@@ -601,9 +615,15 @@ size word. The rules are DuckStation's:
 - The CLUT goes through a 256-entry cache, reloaded (16 or 256 entries, a cycle each)
   only when the CLUT word changes or an 8-bit texture finds a 4-bit load, and emptied
   by GP0 01h and GP1 00h/01h; so a CLUT changed in VRAM under the same word is not seen
-  until then. DuckStation does this, and psx-spx describes a CLUT cache too.
+  until then. DuckStation does this, and psx-spx describes a CLUT cache too. A rectangle's
+  own CLUT word decides the reload. Before ZedBoard rev 1.23 the one before it did, so a
+  sprite with a new CLUT after two or more with one CLUT took the old colours: the `N` of
+  `OPTION` on `Silent Hill`'s title, the first letter after six background tiles, was a
+  dark block. `texrect.S` checks it.
 
-Each pixel takes three cycles: fetch the texel word; fetch the destination while the CLUT
+Each pixel takes three cycles, or two when its texel is in the word the pixel before it
+used (a word holds four 4-bit or two 8-bit texels): fetch the texel word; fetch the destination
+(only to blend or for E6h bit 1) while the CLUT
 entry is read; write. A program can overrun the 16-word FIFO behind a long command (words
 are then dropped), so software should wait for idle after long commands.
 
@@ -631,10 +651,10 @@ shading are as for untextured polygons. The rules are DuckStation's:
   dithered or modulated. A 0000h texel is not drawn, and semi-transparency (its mode
   from the page word) applies only to texels with bit 15.
 
-The RTL divides only what a polygon needs on its restoring divider, 33 cycles each: U and
+The RTL divides only what a polygon needs on its restoring divider, 10 cycles each: U and
 V (4 divisions), R, G and B (6), or all five (10), so untextured shaded polygons keep
-their 198 cycles. Each span's first U and V are set with the colour's multiply and stepped
-by dT/dx per pixel; each pixel takes the textured rectangles' three cycles.
+their 60 cycles. Each span's first U and V are set with the colour's multiply and stepped
+by dT/dx per pixel; each pixel takes the textured rectangles' two or three cycles.
 
 ### Lines
 
@@ -673,7 +693,10 @@ second port of `ps1_vram`, on that clock.
 
 - The width comes from GP1(08h): 256, 320, 368, 512 or 640. Widths up to 368 are shown
   at two VGA pixels a VRAM pixel, the others at one. The picture is centred and cut to
-  640. 240-line modes repeat each line; 480-line interlace shows 480 rows one to one.
+  640. 240-line modes repeat each line; 480-line interlace shows 480 rows one to one when
+  the game draws both fields (E1h bit 10 set). With it clear, each frame shows one field,
+  row 2k on lines 2k and 2k + 1 or row 2k + 1 on lines 2k + 1 and 2k + 2, as drawing may be
+  under way in the other.
 - Only the lines between GP1(07h)'s Y1 and Y2 show (up to 240), centred, with black above
   and below. `Silent Hill` uses 224 lines and keeps its two frame buffers one below the
   other, so without this the last 16 rows on the screen were the other buffer's first.
@@ -695,6 +718,13 @@ second port of `ps1_vram`, on that clock.
 - The display registers cross from the GPU clock through two flip-flops. The scan-out
   takes a new set once a frame, just before line 0 is read ahead: about 1.3 ms after its
   last visible line.
+- **Late swaps.** `Silent Hill`'s title screen and demos usually set a new display start
+  about 0.3 ms after the vblank, but now and then (3 of 132 and 2 of 339 swaps measured on
+  the ZedBoard) 1.7-2 ms after it, and begin to clear the old buffer about 1 ms later.
+  Waiting for the next frame would show that clearing. So a new start is also taken at any
+  line before the picture's first, and inside the picture when only the row changes, by a
+  multiple of 4 rows (the line buffer has four slots, by the row's low two bits); it then
+  shows 3 or 4 lines later. Any other change waits for the next frame.
 - **Frame lock.** A game swaps its two frame buffers in the PS1's vblank and at once draws
   into the one that was showing, so the monitor has to be in its vblank then too. A PS1
   NTSC frame (59.79 Hz) is 525.9 VGA lines long. The scan-out makes each frame 525 or 526
@@ -718,7 +748,11 @@ Port A comes out as `o_vram_we`, `o_vram_waddr`, `o_vram_wdat`, `o_vram_re`,
 - the memory may raise the wait only with a request, or after a taken read.
 
 While it is high the engine's registers, FIFO pops and CLUT cache hold; GP0 pushes, GP1,
-GPUSTAT and the video timing go on. The scan-out then reads through a line buffer
+GPUSTAT and the video timing go on. Two more outputs save waits: `o_vram_w4` makes a write
+one of four pixels of the same colour (x to x + 3, x a multiple of 4), so fills and opaque
+flat rectangles and polygons take a cycle per four pixels, and `o_vram_pf`, with a read,
+hints at the line of 16 pixels read next (the next one, or one or two rows down). The
+scan-out then reads through a line buffer
 (`i_scan_vdat2`, `o_scan_lreq_*`). `make gpu_wait_smoke` draws random streams on a GPU
 with on-chip VRAM, on one whose VRAM turns requests away and delays reads at random, and
 on one with VRAM in `ps1_vram_ddr` on the AXI model (section 12), and compares their VRAM,
@@ -953,8 +987,12 @@ HP1 (step 4), built with timing met in rev 1.18 but not yet run on the board.
   x[9:4]}, so its tag is y[8]. The tags are in distributed RAM and read at once, so a
   request is judged in its own cycle: a read that hits is taken and its data come the
   next cycle; a read that misses is not taken (the wait) until its line is filled, with
-  one four-beat burst. No request is taken while a line fills, since the fill owns the
-  banks (a GPU reset by GP1 00h or 01h may drop the read that missed).
+  one four-beat burst. No request is taken while a line that was asked for fills, since
+  the fill owns the banks (a GPU reset by GP1 00h or 01h may drop the read that missed).
+- **Reading ahead** (ZedBoard rev 1.23). The line a taken read hints at (`i_pf`) is looked
+  up when the read port is free, in a cycle no request is taken, and filled if neither the
+  cache nor the write buffer holds it. The GPU goes on meanwhile, except for requests to
+  that cache line and the cycles in which a beat arrives. A wrong hint costs only the fill.
 - **Writes** are write-through without write-allocate: into a buffer of four 32-byte
   lines with a mask, and into the cache when it holds the line. A buffer line goes to
   the DDR as one burst over the beats it has written when the GPU moves to another line,
@@ -968,8 +1006,11 @@ HP1 (step 4), built with timing met in rev 1.18 but not yet run on the board.
   complete when its line starts shows black for that whole line and is counted
   (`o_underruns`, and `o_underrun` for an LED). A row has two VGA lines (about 2,150
   PS1 clocks) to arrive, four in the 240-line modes.
-- **One transaction at a time**, as in `ps1_ddr`: a scan-out burst, then a line fill (or
-  the buffer line it needs), then a buffer line.
+- **Reads and writes are two engines** (one transaction at a time before rev 1.23, as in
+  `ps1_ddr`). One read is in flight at a time: a scan-out burst, then a line fill, then a
+  line read ahead. Buffer lines go out one after another, the one a fill needs first,
+  without waiting for their responses. A line stays in the buffer until its response, and
+  is not filled before it, so a read never overtakes a write.
 - **After reset** the tags are cleared and the 1 MB is written with zeros (`CLEAR`, about
   a million cycles on the AXI model), with `o_busy` high: the PS1 stays in reset.
 

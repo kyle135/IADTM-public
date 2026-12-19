@@ -504,6 +504,7 @@ class Gpu:
         self.shaded = self.tex = self.c0 = self.grad_wait = 0
         self.shade = None                        # origin colour, x, y and gradients
         self.raw = self.u0 = self.v0 = self.clut = self.cl_idx = self.texw = 0
+        self.tex_hold = False                # texw holds the current pixel's texel
         self.clut_mem = [0] * 256                # the CLUT cache
         self.clut_rdat = 0
         self.tri = self.poly = 0
@@ -681,7 +682,7 @@ class Gpu:
         elif st in (self.LNEXT, self.LNEXTV):
             pop = have
         elif st == self.RECT_R:
-            re = True
+            re = self.reads_dest()
         elif st == self.RECT_W:                  # E6h bit 1: leave masked pixels alone
             dest = self.vram_rdat
             we = not (self.mask & 2 and dest & 0x8000)
@@ -705,7 +706,7 @@ class Gpu:
         elif st == self.TEX_A:
             re, raddr = True, self.texel_addr()
         elif st == self.TEX_B:
-            re = True
+            re = self.reads_dest()
         elif st == self.TEX_W:
             texel = self.texw if self.tmode() >= 2 else self.clut_rdat
             dest = self.vram_rdat
@@ -719,6 +720,8 @@ class Gpu:
         if st == self.CLUT and self.cl_idx:
             self.clut_mem[(self.cl_idx - 1) & 0xFF] = rdat
         if st == self.TEX_B:                     # the CLUT entry for the fetched word
+            if self.tex_hold:                    # ... or the one the last pixel used
+                rdat = self.texw
             u, _ = self.texel_uv()
             index = (rdat >> ((u & 3) * 4)) & 0xF if self.tmode() == 0 else (rdat >> ((u & 1) * 8)) & 0xFF
             self.clut_rdat = self.clut_mem[index]
@@ -870,7 +873,8 @@ class Gpu:
             self.state = self.RECT_W
         elif st == self.RECT_W:
             self.state = ((self.LPIX if self.is_line else self.STEP if self.poly else self.IDLE)
-                          if last else self.RECT_R)
+                          if last else
+                          self.RECT_R if self.reads_dest() or self.cx + 1 == self.width else self.RECT_W)
         elif st == self.CLUT:
             if self.cl_idx == self.clut_size():
                 self.clut_valid, self.clut_cached = 1, self.clut
@@ -878,11 +882,13 @@ class Gpu:
                 self.state = self.PREP if self.cmd >> 5 == 1 else self.TEX_A
             self.cl_idx += 1
         elif st == self.TEX_A:
-            self.state = self.TEX_B
+            self.state, self.tex_hold = self.TEX_B, False
         elif st == self.TEX_B:
             self.texw, self.state = rdat, self.TEX_W
         elif st == self.TEX_W:
-            self.state = (self.STEP if self.poly else self.IDLE) if last else self.TEX_A
+            self.tex_hold = self.next_texel_in_word() and not (we and py * 1024 + px == self.texel_addr())
+            self.state = ((self.STEP if self.poly else self.IDLE) if last
+                          else self.TEX_B if self.tex_hold else self.TEX_A)
         elif st == self.PREP:
             tri = self.triangle()
             if tri:
@@ -900,7 +906,7 @@ class Gpu:
         elif st == self.EDGE2:
             self.edge_half = 0
             divisions = 2 * (3 * self.shaded + 2 * self.tex)
-            self.state, self.grad_wait = (self.GRAD, 33 * divisions) if divisions else (self.ROW, 0)
+            self.state, self.grad_wait = (self.GRAD, 10 * divisions) if divisions else (self.ROW, 0)
         elif st == self.GRAD:
             self.grad_wait -= 1
             if self.grad_wait == 0:
@@ -973,6 +979,26 @@ class Gpu:
                 self.cx = (self.cx + 1) & 0x7FF
             if self.left:
                 self.left -= 1
+
+    def reads_dest(self):
+        """The pixel already in VRAM matters: blending, or E6h bit 1's mask check."""
+        return bool(self.semi or self.mask & 2)
+
+    def next_texel_in_word(self):
+        """The row's next pixel takes its texel (before the E2h window, which moves whole
+        groups of 8) from the VRAM word this one's is in: that word is not fetched again."""
+        if self.tmode() >= 2:
+            return False
+        per_word = 4 if self.tmode() == 0 else 2
+        if self.poly:
+            x = (self.x0 + self.cx) & 0x3FF
+            (u, v), (un, vn) = [(self.attr(3, n, self.row), self.attr(4, n, self.row)) for n in (x, x + 1)]
+            return v == vn and u // per_word == un // per_word
+        if self.cx + 1 == self.width:
+            return False
+        step = -1 if self.draw_mode & 0x1000 else 1
+        u = (self.u0 + step * self.cx) & 0xFF
+        return u // per_word == ((u + step) & 0xFF) // per_word
 
     def triangle(self):
         """The current triangle's vertices (offset added, sorted by y), or None if it is

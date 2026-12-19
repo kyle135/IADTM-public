@@ -19,7 +19,12 @@
 //          next taken read's. A read that misses is not taken (o_wait): the line is filled
 //          with one INCR burst of four beats, after the write buffer has sent the line if
 //          it holds it, and the read is then taken as a hit. No request is taken while a
-//          line fills.
+//          line that was asked for fills.
+//        * Reading ahead: a taken read can carry a hint (i_pf) of the line read next. Once
+//          the read engine is free its tag is looked up (a cycle no request is taken in),
+//          and it is filled if neither the cache nor the write buffer holds it. The GPU
+//          goes on meanwhile, but for requests to that cache line and the cycles in which a
+//          beat arrives. A wrong hint costs only the fill.
 //        * Writes are write-through without write-allocate. A write is taken into a write
 //          buffer of WB_LINES lines of 16 pixels with a mask, merging into the line that
 //          holds its address or starting a free one, and also updates the cache if it
@@ -27,7 +32,8 @@
 //          written (strobes per byte) when it is not the line last written, when it is
 //          full, after WB_IDLE cycles without a write, or when a fill needs it. A write
 //          waits only while its line is being sent, or when every line is in use by other
-//          addresses; an address is never in two lines.
+//          addresses; an address is never in two lines. A write can be
+//          of four pixels of one colour (i_w4).
 //      Scan-out (step 3), on i_vclk: ps1_gpu_scanout (LBUF = 1) announces, at the start of
 //      each VGA line (i_lreq_stb), the VRAM row the line after next shows and its span
 //      (i_lreq_x, i_lreq_n halfwords; 0: no picture), so a row has two VGA lines to come
@@ -40,14 +46,17 @@
 //      that whole line and counts as an underrun (o_underruns, saturating, and
 //      o_underrun, sticky; both on i_vclk). The scan-out reads the DDR, so a pixel still in the write buffer is
 //      not shown until the buffer sends it.
-//      One AXI transaction is in flight at a time, in this order: a scan-out burst, a line
-//      fill (or the buffer line it needs), a write buffer line.
+//      Reads and writes are two engines. One read is in flight at a time, in this order: a
+//      scan-out burst, a line fill, a line read ahead. Buffer lines go out one after the
+//      other, the one a fill needs first, without waiting for their responses (up to
+//      WB_LINES in flight, answered in order: one AXI id); a line stays in the buffer until
+//      its response, and no fill of it starts before, so a read never overtakes a write.
 //      After reset (o_busy, during which nothing is taken: hold the PS1 in reset) the tags
 //      are cleared and, with CLEAR = 1, the whole 1 MB is written with zeros in bursts of
 //      16 beats, as ps1_vram starts at 0. Errors (o_err, sticky until reset): a response
 //      other than OKAY, or no handshake for TIMEOUT cycles (the DDR is not up), after
 //      which the transaction is dropped as if it had completed.
-//      A reset takes effect once no AXI transaction is in flight: the DDR port is not
+//      A reset takes effect once no AXI transaction, read or write, is in flight: the DDR port is not
 //      reset with this module, so a burst cut short would leave it out of step (its data
 //      answering the next read). One under way is finished first (o_busy stays high), then
 //      everything is reset; a reset pulse shorter than that is remembered.
@@ -78,10 +87,13 @@ module ps1_vram_ddr
     // GPU port A (ps1_gpu EXT_VRAM)    // Descriptions
     //----------------------------------//-----------------------------------------------
     input  wire         i_we,           // Write request
+    input  wire         i_w4,           // With it: pixels x to x + 3 (x[1:0] = 0), all i_wdat
     input  wire  [18:0] i_waddr,        // Write address {y, x}
     input  wire  [15:0] i_wdat,         // Write data
     input  wire         i_re,           // Read request
     input  wire  [18:0] i_raddr,        // Read address {y, x}
+    input  wire  [ 1:0] i_pf,           // With a read: 1 the line after it is next, 2 the
+                                        // line a row down, 3 two rows down, 0 no hint
     output wire  [15:0] o_rdat,         // Read data (the GPU's contract)
     output wire         o_wait,         // The request in this cycle is not taken
     //----------------------------------//-----------------------------------------------
@@ -141,16 +153,25 @@ module ps1_vram_ddr
 
     typedef enum logic [2:0] { S_IDLE, S_AR, S_R, S_AW, S_W, S_B } state_t;
     typedef enum logic [1:0] { K_CLR, K_WB, K_FILL, K_SCAN } kind_t;
+    // two engines: r_st and r_kind read (fill, scan-out), r_wst and r_wkind write (clear,
+    // buffer line). One read is in flight at a time; buffer lines go out one after another
+    // without waiting for their responses, which come back in order (one AXI id)
 
     state_t      r_st = S_IDLE;             // (from configuration: nothing in flight)
     kind_t       r_kind;
-    logic [31:0] r_tmo;
+    state_t      r_wst = S_IDLE;
+    kind_t       r_wkind;
+    logic        r_pf;                      // the fill in flight was only a hint
+    logic [31:0] r_tmo, r_wtmo;
+    logic [WBW:0] r_bn;                     // buffer lines sent, their responses to come
+    wire         w_quiet = (r_st == S_IDLE) && (r_wst == S_IDLE) && (r_bn == '0);
     logic        r_rst_pend = 1'b1;         // a reset not yet carried out
     wire         w_hold = !i_rst_n || r_rst_pend;           // take nothing new
     always_ff @(posedge i_clk)
         if (!i_rst_n)            r_rst_pend <= 1'b1;
-        else if (r_st == S_IDLE) r_rst_pend <= 1'b0;
-    logic [ 3:0] r_beat;                    // beats sent or received in this burst
+        else if (w_quiet)        r_rst_pend <= 1'b0;
+    logic [ 3:0] r_beat;                    // beats received in this burst
+    logic [ 3:0] r_wbeat;                   // beats sent
     logic [ 3:0] r_len;                     // the burst's last beat
     logic        r_clr_on;                  // clearing the DDR
     logic [12:0] r_clr_n;                   // next 128-byte block to clear
@@ -227,20 +248,22 @@ module ps1_vram_ddr
     logic [WB_LINES-1:0] w_wb_match, w_wb_elig;
     logic                w_any_match, w_any_free, w_any_elig, w_match_send;
     logic [WBW-1:0]      w_match_i, w_free_i, w_elig_i;
-    wire                 w_sending = (r_kind == K_WB) && (r_st inside {S_AW, S_W, S_B});
+    logic [WB_LINES-1:0] r_wb_s;                    // sent, or being sent: free at its response
+    logic [WBW-1:0]      r_bq [WB_LINES];           // the lines sent, oldest at r_bh
+    logic [WBW-1:0]      r_bh, r_bt;
     always_comb begin
         w_any_match = 1'b0;  w_any_free = 1'b0;  w_any_elig = 1'b0;
         w_match_i = '0;      w_free_i = '0;      w_elig_i = '0;
         for (int i = WB_LINES - 1; i >= 0; i--) begin
             w_wb_match[i] = r_wb_v[i] && (r_wb_a[i] == w_line);
-            w_wb_elig[i]  = r_wb_v[i] && ((WBW'(i) != r_last) || (r_wb_m[i] == 16'hFFFF) ||
+            w_wb_elig[i]  = r_wb_v[i] && !r_wb_s[i] && ((WBW'(i) != r_last) || (r_wb_m[i] == 16'hFFFF) ||
                                           (r_idle >= 8'(WB_IDLE)));
             if (w_wb_match[i]) begin w_any_match = 1'b1; w_match_i = WBW'(i); end
             if (!r_wb_v[i])    begin w_any_free  = 1'b1; w_free_i  = WBW'(i); end
             if (w_wb_elig[i])  begin w_any_elig  = 1'b1; w_elig_i  = WBW'(i); end
         end
         // a line being sent, or chosen to be sent in this cycle, takes no more writes
-        w_match_send = w_any_match && ((w_sending && (w_match_i == r_sidx)) ||
+        w_match_send = w_any_match && (r_wb_s[w_match_i] ||
                                        (w_wb_start && (w_match_i == w_elig_sel)));
     end
 
@@ -248,30 +271,51 @@ module ps1_vram_ddr
     // The GPU's request
     //-----------------------------------------------------------------------------------
     wire w_busy   = r_clr_on || r_tclr_on || w_hold;
+    wire w_pf_look;
+    logic [LW-1:0] r_fl_li;
+    wire w_tmo;
     // while a line fills, its beats own the banks: every request waits (a GPU reset by
     // GP1 00h or 01h may drop the read that missed and ask for something else)
-    wire w_filling = (r_kind == K_FILL) && (r_st inside {S_AR, S_R});
+    wire w_fl_act  = (r_kind == K_FILL) && (r_st inside {S_AR, S_R});
+    // a line read ahead leaves the GPU running, but for its own line and the cycles in
+    // which a beat takes the banks, its end takes the tags, or a hint reads them
+    wire w_filling = w_fl_act && (!r_pf || (w_li == r_fl_li) || i_rvalid || w_tmo);
     wire w_wr_ok  = !w_match_send && (w_any_match || w_any_free);
     wire w_rd_ok  = w_hit;
-    assign o_wait = w_req && (w_busy || w_filling || (i_we ? !w_wr_ok : !w_rd_ok));
+    assign o_wait = w_req && (w_busy || w_filling || w_pf_look || (i_we ? !w_wr_ok : !w_rd_ok));
     wire w_take   = w_req && !o_wait;
     wire w_take_w = w_take && i_we;
+    wire [15:0] w_wsel = (i_w4 ? 16'h000F : 16'h0001) << w_addr[3:0];       // pixels written
     wire w_take_r = w_take && !i_we;
     // a held read that misses needs its line
-    wire w_need_fill = !w_busy && i_re && !i_we && !w_hit;
+    wire w_need_fill = !w_busy && !w_pf_look && !w_filling && i_re && !i_we && !w_hit;
     assign o_busy = w_busy;
     assign o_hit  = w_take_r;
 
     //-----------------------------------------------------------------------------------
     // Line fill
     //-----------------------------------------------------------------------------------
-    logic [LW-1:0] r_fl_li;
     logic [TW-1:0] r_fl_tg;
     wire           w_start_fill = (r_st == S_IDLE) && !w_busy && !r_s_pend_ok && w_need_fill &&
                                   !w_any_match;
     assign o_fill = w_start_fill;
-    assign w_wb_start = (r_st == S_IDLE) && !w_busy && !r_s_pend && !w_start_fill &&
-                        ((w_need_fill && w_any_match) || w_any_elig);
+    assign w_wb_start = (r_wst == S_IDLE) && !w_busy &&
+                        ((w_need_fill && w_any_match && !r_wb_s[w_match_i]) || w_any_elig);
+
+    // Reading ahead: the line a taken read hinted at. Its tag is looked up once the read
+    // engine is free (a cycle the GPU waits); it is filled if neither the cache nor the
+    // write buffer holds it, and forgotten otherwise.
+    logic          r_pl_v;
+    logic [14:0]   r_pl;
+    wire  [LW-1:0] w_pl_li = r_pl[LW-1:0];
+    wire  [TW-1:0] w_pl_tg = r_pl[14 -: TW];
+    assign         w_pf_look = r_pl_v && (r_st == S_IDLE) && !w_busy && !r_s_pend;
+    logic          w_pl_wb;
+    always_comb begin
+        w_pl_wb = 1'b0;
+        for (int i = 0; i < WB_LINES; i++) if (r_wb_v[i] && r_wb_a[i] == r_pl) w_pl_wb = 1'b1;
+    end
+    wire           w_start_pf = w_pf_look && !w_pl_wb && !(w_tag_q[TW] && (w_tag_q[TW-1:0] == w_pl_tg));
 
     // the data banks: one port each, a fill beat or the GPU (the GPU is held during a fill)
     wire        w_fill_beat = (r_st == S_R) && (r_kind == K_FILL) && i_rvalid;
@@ -289,7 +333,7 @@ module ps1_vram_ddr
             (* ram_style = "block", cascade_height = 1 *) logic [15:0] r_mem [0:(1 << DW)-1];
             logic [15:0] r_q;
             wire        w_bwe = w_fill_beat ||
-                                (w_take_w && w_hit && (w_addr[1:0] == 2'(gb)));
+                                (w_take_w && w_hit && (i_w4 || w_addr[1:0] == 2'(gb)));
             wire [15:0] w_bd  = w_fill_beat ? i_rdata[16*gb +: 16] : i_wdat;
             always_ff @(posedge i_clk) begin
                 if (w_bwe)         r_mem[w_bank_a] <= w_bd;
@@ -313,7 +357,7 @@ module ps1_vram_ddr
     assign o_awburst = 2'b01;
     assign o_wid     = 6'd0;
     assign o_rready  = (r_st == S_R);
-    assign o_bready  = (r_st == S_B);
+    assign o_bready  = (r_wst == S_B) || (r_bn != '0);
 
     // the write buffer line's beats: from its first written beat to its last
     logic [1:0] w_first, w_lastb;
@@ -325,15 +369,15 @@ module ps1_vram_ddr
         for (int b = 0; b < 4; b++)  if (m[4*b +: 4] != 4'd0) w_lastb = 2'(b);
     end
     // which buffer line goes next: the one a fill needs, else the first eligible one
-    always_comb w_elig_sel = (w_need_fill && w_any_match) ? w_match_i : w_elig_i;
+    always_comb w_elig_sel = (w_need_fill && w_any_match && !r_wb_s[w_match_i]) ? w_match_i : w_elig_i;
 
     // a write beat's data
     always_comb begin
         logic [15:0] m;
         logic [ 3:0] hb;
         m  = r_wb_m[r_sidx];
-        hb = {r_beat[1:0] + r_wbase, 2'b00};
-        if (r_kind == K_CLR) begin
+        hb = {r_wbeat[1:0] + r_wbase, 2'b00};
+        if (r_wkind == K_CLR) begin
             o_wdata = 64'd0;
             o_wstrb = 8'hFF;
         end else begin
@@ -341,26 +385,36 @@ module ps1_vram_ddr
                        r_wb_d[r_sidx][hb + 4'd1], r_wb_d[r_sidx][hb]};
             o_wstrb = {{2{m[hb + 4'd3]}}, {2{m[hb + 4'd2]}}, {2{m[hb + 4'd1]}}, {2{m[hb]}}};
         end
-        o_wlast = (r_beat == r_len);
+        o_wlast = (r_wbeat == r_len);
     end
 
-    wire w_tmo = (r_st != S_IDLE) && (r_tmo >= 32'(TIMEOUT));
+    assign w_tmo = (r_st != S_IDLE) && (r_tmo >= 32'(TIMEOUT));
+    wire w_wtmo = ((r_wst != S_IDLE) || (r_bn != '0)) && (r_wtmo >= 32'(TIMEOUT));
     // a transaction's end: its last read beat, its write response, or a timeout
     wire w_rd_end = (r_st == S_R) && ((i_rvalid && i_rlast) || w_tmo);
-    wire w_wr_end = ((r_st == S_B) && i_bvalid) || (w_tmo && (r_st inside {S_AW, S_W, S_B}));
+    wire w_clr_end = (r_wkind == K_CLR) && (((r_wst == S_B) && i_bvalid) || ((r_wst != S_IDLE) && w_wtmo));
+    wire w_b_end   = (r_bn != '0) && i_bvalid;             // the oldest line sent is written
 
     // Tags: cleared after reset; invalid while a line fills, valid after
     wire w_fill_rd  = (r_kind == K_FILL) && (r_st == S_R);
-    assign w_tag_a  = r_tclr_on ? r_tclr_n : w_fill_rd ? r_fl_li : w_li;
-    assign w_tag_we = r_tclr_on || w_start_fill || (w_fill_rd && w_rd_end);
+    wire   w_fill_end = w_fill_rd && w_rd_end;
+    assign w_tag_a  = r_tclr_on ? r_tclr_n : w_pf_look ? w_pl_li : w_fill_end ? r_fl_li : w_li;
+    assign w_tag_we = r_tclr_on || w_start_fill || w_start_pf || w_fill_end;
     assign w_tag_d  = (!r_tclr_on && w_fill_rd) ? {1'b1, r_fl_tg} : '0;
 
     always_ff @(posedge i_clk) begin
-        if (w_hold && (r_st == S_IDLE)) begin
+        if (w_hold && w_quiet) begin
             r_st      <= S_IDLE;
-            r_kind    <= K_CLR;
+            r_kind    <= K_FILL;
             r_tmo     <= 32'd0;
             r_beat    <= 4'd0;
+            r_wst     <= S_IDLE;
+            r_wkind   <= K_CLR;
+            r_wtmo    <= 32'd0;
+            r_wbeat   <= 4'd0;
+            r_pf      <= 1'b0;
+            r_pl_v    <= 1'b0;
+            r_pl      <= '0;
             r_len     <= 4'd0;
             r_wbase   <= 2'd0;
             r_clr_on  <= CLEAR;
@@ -376,6 +430,10 @@ module ps1_vram_ddr
             o_awlen   <= 4'd0;
             o_wvalid  <= 1'b0;
             r_wb_v    <= '0;
+            r_wb_s    <= '0;
+            r_bn      <= '0;
+            r_bh      <= '0;
+            r_bt      <= '0;
             r_last    <= '0;
             r_idle    <= 8'd0;
             r_sidx    <= '0;
@@ -407,14 +465,14 @@ module ps1_vram_ddr
             //-------------------------------------------------------------------------
             if (w_take_w) begin
                 if (w_any_match) begin
-                    r_wb_d[w_match_i][w_addr[3:0]] <= i_wdat;
-                    r_wb_m[w_match_i][w_addr[3:0]] <= 1'b1;
+                    for (int i = 0; i < 16; i++) if (w_wsel[i]) r_wb_d[w_match_i][i] <= i_wdat;
+                    r_wb_m[w_match_i] <= r_wb_m[w_match_i] | w_wsel;
                     r_last <= w_match_i;
                 end else begin
                     r_wb_v[w_free_i] <= 1'b1;
                     r_wb_a[w_free_i] <= w_line;
-                    r_wb_m[w_free_i] <= 16'd1 << w_addr[3:0];
-                    r_wb_d[w_free_i][w_addr[3:0]] <= i_wdat;
+                    r_wb_m[w_free_i] <= w_wsel;
+                    for (int i = 0; i < 16; i++) if (w_wsel[i]) r_wb_d[w_free_i][i] <= i_wdat;
                     r_last <= w_free_i;
                 end
                 r_idle <= 8'd0;
@@ -457,23 +515,20 @@ module ps1_vram_ddr
             end
 
             //-------------------------------------------------------------------------
-            // The AXI engine
+            // The read engine: a scan-out burst, else a fill, else a line read ahead
             //-------------------------------------------------------------------------
+            if (w_pf_look) r_pl_v <= 1'b0;
+            if (w_take_r && i_pf != 2'd0 && !(i_pf == 2'd1 && w_line[5:0] == 6'd63)) begin
+                r_pl_v <= 1'b1;
+                r_pl   <= (i_pf == 2'd1) ? {w_line[14:6], w_line[5:0] + 6'd1}
+                                         : {w_line[14:6] + 9'(i_pf) - 9'd1, w_line[5:0]};
+            end
             if (r_st == S_IDLE) r_tmo <= 32'd0;
             else                r_tmo <= r_tmo + 32'd1;
             case (r_st)
                 S_IDLE: begin
                     r_beat <= 4'd0;
-                    if (r_clr_on) begin
-                        r_kind    <= K_CLR;
-                        o_awaddr  <= BASE + {12'd0, r_clr_n, 7'd0};
-                        o_awlen   <= 4'd15;
-                        r_len     <= 4'd15;
-                        o_awvalid <= 1'b1;
-                        r_st      <= S_AW;
-                    end else if (r_tclr_on) begin
-                        // the tags first
-                    end else if (r_s_pend) begin
+                    if (r_s_pend_ok) begin
                         r_kind    <= K_SCAN;
                         o_araddr  <= BASE + {12'd0, r_s_row, w_s_chunk, 7'd0};
                         o_arlen   <= 4'd15;
@@ -482,23 +537,15 @@ module ps1_vram_ddr
                         r_b_chunk <= w_s_chunk;
                         r_b_id    <= r_s_id;
                         r_st      <= S_AR;
-                    end else if (w_start_fill) begin
+                    end else if (w_start_fill || w_start_pf) begin
                         r_kind    <= K_FILL;
-                        r_fl_li   <= w_li;
-                        r_fl_tg   <= w_tg;
-                        o_araddr  <= BASE + {12'd0, w_line, 5'd0};
+                        r_pf      <= w_start_pf;
+                        r_fl_li   <= w_start_pf ? w_pl_li : w_li;
+                        r_fl_tg   <= w_start_pf ? w_pl_tg : w_tg;
+                        o_araddr  <= BASE + {12'd0, w_start_pf ? r_pl : w_line, 5'd0};
                         o_arlen   <= 4'd3;
                         o_arvalid <= 1'b1;
                         r_st      <= S_AR;
-                    end else if (w_wb_start) begin
-                        r_kind    <= K_WB;
-                        r_sidx    <= w_elig_sel;
-                        r_wbase   <= w_first;
-                        o_awaddr  <= BASE + {12'd0, r_wb_a[w_elig_sel], w_first, 3'd0};
-                        o_awlen   <= {2'd0, w_lastb - w_first};
-                        r_len     <= {2'd0, w_lastb - w_first};
-                        o_awvalid <= 1'b1;
-                        r_st      <= S_AW;
                     end
                 end
                 S_AR: if (i_arready || w_tmo) begin
@@ -516,43 +563,89 @@ module ps1_vram_ddr
                     if (w_tmo) o_err <= 1'b1;
                     if (w_rd_end) r_st <= S_IDLE;
                 end
-                S_AW: if (i_awready || w_tmo) begin
+                default: r_st <= S_IDLE;
+            endcase
+
+            //-------------------------------------------------------------------------
+            // The write engine: the clear after reset, then buffer lines
+            //-------------------------------------------------------------------------
+            if ((r_wst == S_IDLE && r_bn == '0) || w_b_end) r_wtmo <= 32'd0;
+            else                                          r_wtmo <= r_wtmo + 32'd1;
+            case (r_wst)
+                S_IDLE: begin
+                    r_wbeat <= 4'd0;
+                    if (r_clr_on && !w_hold) begin
+                        r_wkind   <= K_CLR;
+                        o_awaddr  <= BASE + {12'd0, r_clr_n, 7'd0};
+                        o_awlen   <= 4'd15;
+                        r_len     <= 4'd15;
+                        o_awvalid <= 1'b1;
+                        r_wst     <= S_AW;
+                    end else if (w_wb_start) begin
+                        r_wkind   <= K_WB;
+                        r_sidx    <= w_elig_sel;
+                        r_wb_s[w_elig_sel] <= 1'b1;
+                        r_wbase   <= w_first;
+                        o_awaddr  <= BASE + {12'd0, r_wb_a[w_elig_sel], w_first, 3'd0};
+                        o_awlen   <= {2'd0, w_lastb - w_first};
+                        r_len     <= {2'd0, w_lastb - w_first};
+                        o_awvalid <= 1'b1;
+                        r_wst     <= S_AW;
+                    end
+                end
+                S_AW: if (i_awready || w_wtmo) begin
                     o_awvalid <= 1'b0;
-                    r_tmo     <= 32'd0;
-                    o_wvalid  <= !w_tmo;
-                    r_st      <= w_tmo ? S_IDLE : S_W;
-                    if (w_tmo) o_err <= 1'b1;
+                    r_wtmo    <= 32'd0;
+                    o_wvalid  <= !w_wtmo;
+                    r_wst     <= w_wtmo ? S_IDLE : S_W;
+                    if (w_wtmo) o_err <= 1'b1;
                 end
                 S_W: begin
                     if (i_wready) begin
-                        r_tmo <= 32'd0;
+                        r_wtmo <= 32'd0;
                         if (o_wlast) begin
                             o_wvalid <= 1'b0;
-                            r_st     <= S_B;
+                            r_wst    <= (r_wkind == K_CLR) ? S_B : S_IDLE;
+                            if (r_wkind == K_WB) begin
+                                r_bq[r_bt] <= r_sidx;
+                                r_bt       <= (r_bt == WBW'(WB_LINES - 1)) ? '0 : r_bt + 1'b1;
+                            end
                         end else begin
-                            r_beat <= r_beat + 4'd1;
+                            r_wbeat <= r_wbeat + 4'd1;
                         end
                     end
-                    if (w_tmo) begin
+                    if (w_wtmo) begin
                         o_wvalid <= 1'b0;
                         o_err    <= 1'b1;
-                        r_st     <= S_IDLE;
+                        r_wst    <= S_IDLE;
                     end
                 end
                 S_B: begin
-                    if (i_bvalid && i_bresp != 2'b00) o_err <= 1'b1;
-                    if (w_tmo) o_err <= 1'b1;
-                    if (w_wr_end) r_st <= S_IDLE;
+                    if (w_wtmo) o_err <= 1'b1;
+                    if (w_clr_end) r_wst <= S_IDLE;
                 end
-                default: r_st <= S_IDLE;
+                default: r_wst <= S_IDLE;
             endcase
-            // a write's end: the buffer line is free, or the next block is cleared
-            if (w_wr_end) begin
-                if (r_kind == K_WB) r_wb_v[r_sidx] <= 1'b0;
-                if (r_kind == K_CLR) begin
-                    r_clr_n <= r_clr_n + 13'd1;
-                    if (&r_clr_n) r_clr_on <= 1'b0;
-                end
+            if (i_bvalid && o_bready && i_bresp != 2'b00) o_err <= 1'b1;
+            if (w_clr_end) begin
+                r_clr_n <= r_clr_n + 13'd1;
+                if (&r_clr_n) r_clr_on <= 1'b0;
+            end
+            // a response: the oldest line sent is free
+            r_bn <= r_bn + (WBW+1)'((r_wst == S_W) && (r_wkind == K_WB) && i_wready && o_wlast && !w_wtmo)
+                         - (WBW+1)'(w_b_end);
+            if (w_b_end) begin
+                r_wb_v[r_bq[r_bh]] <= 1'b0;
+                r_wb_s[r_bq[r_bh]] <= 1'b0;
+                r_bh <= (r_bh == WBW'(WB_LINES - 1)) ? '0 : r_bh + 1'b1;
+            end
+            if (w_wtmo) begin                       // given up: every line sent is dropped
+                o_err  <= 1'b1;
+                r_wb_v <= r_wb_v & ~r_wb_s;
+                r_wb_s <= '0;
+                r_bn   <= '0;
+                r_bh   <= '0;
+                r_bt   <= '0;
             end
         end
     end

@@ -11,7 +11,8 @@
 //      puts there: 24-bit pixel n is bytes 3n, 3n+1, 3n+2 of the line (R, G, B), shown
 //      two VGA pixels wide one VGA pixel late; 15-bit pixels are 5-bit channels widened.
 //      Frame lock: a model of a game swaps two 224-line buffers (rows 32 and 256) 0.5 ms
-//      after each PS1 vblank (NTSC frames of 525.9 VGA lines, then 480i fields of 525.9
+//      (then, as late swaps, 0.5 to 8 ms) after each PS1 vblank and draws into the old one
+//      0.5 ms after the swap (NTSC frames of 525.9 VGA lines, then 480i fields of 525.9
 //      and 523.9), and its VRAM holds in every pixel whether its buffer is the one being
 //      drawn. From a start with the two far apart, the lock must come within 240 frames;
 //      then no visible pixel may come from the buffer being drawn or from outside the
@@ -23,6 +24,7 @@ module ps1_gpu_scanout_tb;
     logic        clk = 1'b0, rst_n = 1'b0;
     logic [ 9:0] dx, dy;
     logic [ 7:0] mode;
+    logic        bob = 1'b0, fld = 1'b0;
     logic [ 7:0] rows = 8'd240;
     logic        vblank = 1'b0;
     wire  [18:0] vaddr;
@@ -41,15 +43,16 @@ module ps1_gpu_scanout_tb;
     // (the game swaps by its own clock, not the scan-out's) and 3 anywhere else
     bit          lock_test = 1'b0;
     bit          front = 1'b0;              // the buffer the game shows: rows 32 or 256
+    int          since = 0;                 // clocks since the swap: the old one is whole for 0.5 ms
     always_ff @(posedge clk)
         if (!lock_test) vdat <= vram(vaddr);
         else if (vaddr[9:0] >= 10'd320 || vaddr[18:10] < 9'd32 || vaddr[18:10] >= 9'd480) vdat <= 16'd3;
-        else vdat <= ((vaddr[18:10] >= 9'd256) == front) ? 16'd1 : 16'd2;
+        else vdat <= (((vaddr[18:10] >= 9'd256) == front) || since < 12500) ? 16'd1 : 16'd2;
 
     ps1_gpu_scanout dut (
         .i_vclk ( clk ), .i_vrst_n ( rst_n ),
         .i_disp_x ( dx ), .i_disp_y ( dy ), .i_mode ( mode ), .i_display_off ( 1'b0 ),
-        .i_rows ( rows ), .i_vblank ( vblank ),
+        .i_rows ( rows ), .i_vblank ( vblank ), .i_bob ( bob ), .i_field ( fld ),
         .o_vaddr ( vaddr ), .i_vdat ( vdat ), .i_vdat2 ( 16'd0 ),
         .o_lreq_stb ( ), .o_lreq_y ( ), .o_lreq_x ( ), .o_lreq_n ( ),
         .o_hsync_n ( hs ), .o_vsync_n ( vs ), .o_de ( de ), .o_r ( r ), .o_g ( g ), .o_b ( b ));
@@ -113,12 +116,22 @@ module ps1_gpu_scanout_tb;
 
     // The PS1: a frame every <period> clocks (alternating in 480i), the swap 0.5 ms after
     int  period0 = 420711, period1 = 420711;
-    int  ps_cnt = 0, flips = 0;
+    int  ps_cnt = 0, flips = 0, swap_at = 12500;
+    bit  late_swaps = 1'b0;
     bit  ps_odd = 1'b0;
     always @(posedge clk) if (lock_test) begin
         ps_cnt <= (ps_cnt == (ps_odd ? period1 : period0) - 1) ? 0 : ps_cnt + 1;
         if (ps_cnt == 0) begin vblank <= 1'b1; ps_odd <= !ps_odd; end
-        if (ps_cnt == 12500) begin
+        since <= since + 1;
+        if (ps_cnt == 0 && late_swaps)
+            case ($urandom_range(4))
+                0: swap_at <= 12500;
+                1: swap_at <= 42500;                // 1.7 ms, as measured on the board
+                2: swap_at <= $urandom_range(60000, 25000);
+                default: swap_at <= $urandom_range(200000, 25000);
+            endcase
+        if (ps_cnt == swap_at) begin
+            since <= 0;
             front <= !front;  dy <= front ? 10'd32 : 10'd256;  flips <= flips + 1;
         end
         if (ps_cnt == 36000) vblank <= 1'b0;
@@ -183,6 +196,8 @@ module ps1_gpu_scanout_tb;
         lock("frame lock, PS1 late", 420711 - 100000, 420711, 420711);
         lock("frame lock, PS1 early", 100000, 420711, 420711);
         lock("frame lock, 480i fields", 0, 420711, 419111);
+        late_swaps = 1'b1;
+        lock("late swaps", 0, 420711, 420711);
         if (errors != 0) $fatal(1, "FAIL: ps1_gpu_scanout_tb: %0d errors", errors);
         $display("PASS: ps1_gpu_scanout_tb: 24-bit and 15-bit lines match VRAM; buffer swaps stay in blanking");
         $finish;

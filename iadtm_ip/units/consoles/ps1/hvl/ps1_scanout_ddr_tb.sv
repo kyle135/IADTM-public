@@ -48,6 +48,7 @@ module ps1_scanout_ddr_tb;
     //-----------------------------------------------------------------------------------
     logic [ 9:0] dx = '0, dy = '0;
     logic [ 7:0] mode = 8'h01;
+    logic        bob = 1'b0, fld = 1'b0;
     logic [ 7:0] rows = 8'd240;
     wire         vblank = 1'b0;         // frames of 525 lines
     wire  [18:0] vaddr;
@@ -63,7 +64,7 @@ module ps1_scanout_ddr_tb;
     ps1_gpu_scanout #( .LBUF ( 1'b1 ) ) u_scan (
         .i_vclk ( vclk ), .i_vrst_n ( rst_n ),
         .i_disp_x ( dx ), .i_disp_y ( dy ), .i_mode ( mode ), .i_display_off ( 1'b0 ),
-        .i_rows ( rows ), .i_vblank ( vblank ),
+        .i_rows ( rows ), .i_vblank ( vblank ), .i_bob ( bob ), .i_field ( fld ),
         .o_vaddr ( vaddr ), .i_vdat ( vdat ), .i_vdat2 ( vdat2 ),
         .o_lreq_stb ( stb ), .o_lreq_y ( ly ), .o_lreq_x ( lx ), .o_lreq_n ( ln ),
         .o_hsync_n ( hs ), .o_vsync_n ( vs ), .o_de ( de ), .o_r ( r ), .o_g ( g ), .o_b ( b ));
@@ -85,7 +86,7 @@ module ps1_scanout_ddr_tb;
     ps1_vram_ddr #( .BASE ( BASE ), .CLEAR ( 1'b0 ) ) dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .o_busy ( busy ), .o_err ( err ),
         .o_hit ( ), .o_fill ( ),
-        .i_we ( we ), .i_waddr ( addr ), .i_wdat ( wdat ), .i_re ( re ), .i_raddr ( addr ),
+        .i_we ( we ), .i_w4 ( 1'b0 ), .i_waddr ( addr ), .i_wdat ( wdat ), .i_re ( re ), .i_raddr ( addr ), .i_pf ( re ? 2'(1 + addr[4]) : 2'd0 ),
         .o_rdat ( rdat ), .o_wait ( vwait ),
         .i_vclk ( vclk ), .i_vrst_n ( rst_n ), .i_lreq_stb ( stb ), .i_lreq_y ( ly ),
         .i_lreq_x ( lx ), .i_lreq_n ( ln ), .i_vaddr ( vaddr ), .o_vdat ( vdat ), .o_vdat2 ( vdat2 ),
@@ -181,6 +182,7 @@ module ps1_scanout_ddr_tb;
 
     bit     expect_late = 1'b0;
     int     n_lines = 0, n_black = 0;
+    logic [9:0] chk_x, chk_y;           // the display start the line must show
 
     // check VGA line v of the mode in use
     task automatic check_line(input string what, input int v, input int width, input bit is24,
@@ -192,7 +194,10 @@ module ps1_scanout_ddr_tb;
         shown = dbl ? ((width > 320) ? 640 : 2 * width) : width;
         left  = (640 - shown) / 2;
         row   = (l480 ? v : v / 2) - (240 - int'(rows)) / 2 * (l480 ? 2 : 1);
-        y     = (int'(dy) + row + 512) % 512;
+        y     = row;
+        // one field a frame: its rows, each for two lines
+        if (l480 && bob && v % 2 != int'(fld)) y = (row == 0) ? 1 : row - 1;
+        y     = (int'(chk_y) + y + 512) % 512;
         while (!(u_scan.r_v == 10'(v) && u_scan.r_h == 10'd0)) @(posedge vclk);
         do begin @(posedge vclk); #1; end while (!de);
         nbad = 0;  nzero = 0;
@@ -200,7 +205,7 @@ module ps1_scanout_ddr_tb;
             if (col < left || col >= left + shown || row < 0 || row >= int'(rows) * (l480 ? 2 : 1)) want = 24'd0;
             else begin
                 c = dbl ? (col - left) / 2 : col - left;
-                want = is24 ? px24(c, int'(dx), y) : px15(hw(int'(dx) + c, y));
+                want = is24 ? px24(c, int'(chk_x), y) : px15(hw(int'(chk_x) + c, y));
             end
             got = {b, g, r};
             if (got !== want) begin
@@ -233,7 +238,9 @@ module ps1_scanout_ddr_tb;
         if (l480) m |= 8'h24;
         what = $sformatf("%0d x %0d %0d-bit at (%0d, %0d)", width, l480 ? 480 : 240, is24 ? 24 : 15, x, y);
         @(posedge vclk);
-        mode = m;  dx = 10'(x);  dy = 10'(y);
+        mode = m;  dx = 10'(x);  dy = 10'(y);  chk_x = dx;  chk_y = dy;
+        // 480 lines: all rows, or one field's
+        bob = l480 && (n_lines / 14 % 4 != 1);  fld = 1'($urandom_range(1));
         // every other mode shows fewer lines, as games with 224-line pictures do
         rows = (n_lines / 14 % 2 == 0) ? 8'd240 : 8'd224;
         // the frame after the next takes them for certain
@@ -244,7 +251,35 @@ module ps1_scanout_ddr_tb;
         lines = '{0, 1, 2, 3, 15, 16, 17, 100, 101, 263, 463, 464, 478, 479};
         u0 = unders;
         foreach (lines[i]) check_line(what, lines[i], width, is24, l480);
-        $display("scanout_ddr:   %-34s %0d lines late", what, unders - u0);
+        $display("scanout_ddr:   %-34s %s%0d lines late", what, !bob ? "" : fld ? "odd field, " : "even field, ", unders - u0);
+    endtask
+
+    // a buffer swap inside the picture, during line v: a multiple of 4 rows away shows from
+    // the third or fourth line after; any other distance, or another x, from the next frame
+    task automatic swap(input int v, input int x, input int y, input bit at_once);
+        logic [ 9:0] x0, y0;
+        logic [15:0] u0;
+        u0 = unders;
+        while (!(u_scan.r_v == 10'(v) && u_scan.r_h == 10'd100)) @(posedge vclk);
+        x0 = dx;  y0 = dy;
+        #1 dx = 10'(x);  dy = 10'(y);
+        for (int i = 1; i <= 8; i++) begin
+            // lines v + 1 and v + 2 were asked for already; v + 3 waits if it repeats a row
+            if (i <= ((v % 2 == 0) ? 3 : 2) || !at_once) begin
+                chk_x = x0;  chk_y = y0;
+            end else begin
+                chk_x = 10'(x);  chk_y = 10'(y);
+            end
+            check_line("swap", v + i, 320, 1'b0, 1'b0);
+        end
+        if (!at_once) begin
+            while (!(u_scan.r_v == 10'd479 && u_scan.r_h == 10'd799)) @(posedge vclk);
+            @(posedge vclk);
+            chk_x = 10'(x);  chk_y = 10'(y);
+            check_line("swap, next frame", 100, 320, 1'b0, 1'b0);
+        end
+        $display("scanout_ddr:   swap in line %0d to (%0d, %0d)%s, %0d lines late", v, x, y,
+                 at_once ? "" : " waits for the frame", unders - u0);
     endtask
 
     initial begin
@@ -275,6 +310,12 @@ module ps1_scanout_ddr_tb;
                         run(widths[w], 1'(c), 1'(l),
                             ((w + l) % 2 == 0) ? $urandom_range(1023, 960) : $urandom_range(63),
                             (c == 0) ? $urandom_range(511, 300) : $urandom_range(40));
+            run(320, 0, 0, 0, 32);
+            swap(100, 0, 256, 1'b1);
+            swap(301, 0, 32, 1'b1);
+            swap(200, 0, 258, 1'b0);
+            swap(201, 320, 258, 1'b0);
+            swap(50, 320, 34, 1'b1);
         end
         gpu_on = 1'b0;
         repeat (20) @(posedge clk);

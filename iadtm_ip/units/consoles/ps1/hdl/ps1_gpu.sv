@@ -47,7 +47,7 @@
 //          rows is not applied yet). Gouraud colour, per DuckStation: the origin
 //          vertex is picked by x before the sort; each channel's step is
 //          (N * 4096 / det, truncated) << 12, mod 2^32 (six divisions on one
-//          33-cycle divider); the value at a pixel is C_tl * 2^24 + 2^23 +
+//          10-cycle divider, four bits a cycle); the value at a pixel is C_tl * 2^24 + 2^23 +
 //          dC/dx (x - x_tl) + dC/dy (y - y_tl), mod 2^32, set at each span's first
 //          pixel and stepped by dC/dx; its top byte, plus the 4 x 4 dither offset
 //          when E1h bit 9 is set, shifted down 3 and clamped, is the 5-bit channel.
@@ -57,7 +57,10 @@
 //          changes or an 8-bit texture finds a 4-bit load; GP0 01h and GP1 00h/01h
 //          empty it) or 15-bit direct; a 0000h texel is not drawn, semi-transparency
 //          applies only to texels with bit 15, modulation is (texel * colour) >> 7
-//          clamped unless raw, and bit 15 is the texel's. Three cycles a pixel.
+//          clamped unless raw, and bit 15 is the texel's. Three cycles a pixel, two
+//          when its texel is in the word the pixel before it used. The pixel already
+//          there is read only to blend or for E6h bit 1 (flat shapes then draw a
+//          pixel a cycle without it).
 //        * Textured triangles and quads (24h-27h, 2Ch-2Fh, 34h-37h, 3Ch-3Fh): a UV
 //          word after each vertex; the first carries the CLUT, the second the texture
 //          page (E1h bits 0-8 and 11; 9-10 and the flips stay). U and V are
@@ -109,6 +112,11 @@
 //      may drop a request not yet taken. The memory may raise the wait only in a cycle
 //      with a request or after a taken read. With EXT_VRAM = 0, VRAM is ps1_vram inside
 //      the GPU and i_vram_wait is not used.
+//      Two more outputs save the outside VRAM waits. o_vram_w4 makes a write one of four
+//      pixels, x to x + 3 (x a multiple of 4), all o_vram_wdat: opaque flat rectangles and
+//      polygons, and fills, so these take a cycle per four pixels. o_vram_pf, with a read,
+//      says which line of 16 pixels will be read next; it is a hint and may be wrong. Both
+//      are 0 or harmless with EXT_VRAM = 0.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_gpu
@@ -164,6 +172,9 @@ module ps1_gpu
     output logic [15:0] o_vram_wdat,    // Write data
     output logic        o_vram_re,      // Port A read
     output logic [18:0] o_vram_raddr,   // Read address {y, x}
+    output wire         o_vram_w4,      // With a write: also pixels x + 1 to x + 3, the same data
+    output wire  [ 1:0] o_vram_pf,      // With a read, the line read next: 1 the one after
+                                        // it, 2 a row down, 3 two rows down, 0 not known
     input  wire  [15:0] i_vram_rdat,    // Read data (see the header)
     input  wire         i_vram_wait,    // Hold the drawing engine; the request is not taken
     output wire  [18:0] o_scan_vaddr,   // Scan-out read address, on i_vclk
@@ -225,6 +236,7 @@ module ps1_gpu
     logic [ 8:0] r_line;                // scanline in the frame
     logic        r_field;               // interlace field (1 = odd, the shorter one)
     logic        r_vblank;
+    logic        r_dfield;              // the field on display, or in vblank the next one
     logic        r_hblank;
     logic [ 3:0] r_dot_phase;           // GPU ticks into the current dot
     logic        r_dot;                 // one-cycle pulse per dot
@@ -257,8 +269,9 @@ module ps1_gpu
     logic [31:0] r_grad [0:9];          // d/dx of R G B U V, then d/dy of R G B U V
     logic [ 3:0] r_gk;                  // gradient being divided
     logic [ 5:0] r_gi;                  // divider step
-    logic [30:0] r_gnum;                // |N * 4096|, shifted out as the quotient forms
+    logic [31:0] r_gnum;                // |N * 4096|, shifted out as the quotient forms
     logic [21:0] r_grem;
+    logic [21:0] r_gdet;                // |det|
     logic        r_gneg;
     logic [31:0] r_acc [0:4];           // attributes at the current pixel, R G B U V
     // Textures: the primitive's first texel coordinate (at the clipped origin), its CLUT,
@@ -275,6 +288,7 @@ module ps1_gpu
     logic [15:0] r_clut_mem [0:255];
     logic [15:0] r_clut_rdat;
     logic [15:0] r_texw;                // the fetched texel word
+    logic        r_thold;               // r_texw holds this pixel's texel: not fetched again
     // Flat triangles: sorted vertices (offset added), and three edge walkers that hold
     // the exact crossing at the current row as an integer and a remainder over dy
     logic        r_tri;                 // second triangle of a quad
@@ -694,13 +708,17 @@ module ps1_gpu
     //-----------------------------------------------------------------------------------
     wire  [ 1:0] w_tmode  = r_draw_mode[8:7];
     wire  [ 8:0] w_clut_size = (w_tmode == 2'd1) ? 9'd256 : 9'd16;
-    wire         w_clut_load = (w_tmode < 2'd2) && (!r_clut_valid || r_clut != r_clut_cached
+    // The primitive's CLUT word: a rectangle's goes into r_clut in the cycle (S_SETUP) that
+    // decides on the load
+    wire  [15:0] w_clut_new  = (r_cmd[7:5] == 3'b011) ? r_p[1][31:16] : r_clut;
+    wire         w_clut_load = (w_tmode < 2'd2) && (!r_clut_valid || w_clut_new != r_clut_cached
                                                     || (w_tmode == 2'd1 && !r_clut_8bit));
     wire  [ 9:0] w_clut_x = {r_clut[5:0], 4'd0};
     wire  [ 8:0] w_clut_y = r_clut[14:6];
     logic [ 7:0] w_tu, w_tv;            // windowed texel coordinate
     logic [18:0] w_texel_addr;
     logic [ 7:0] w_tindex;              // CLUT index from the fetched word
+    wire  [15:0] w_tword = r_thold ? r_texw : w_vram_rdat;
     always_comb begin
         logic [7:0] u, v;
         logic [9:0] xbase;
@@ -719,9 +737,9 @@ module ps1_gpu
             2'd1:    w_texel_addr = {r_draw_mode[4], w_tv, xbase + 10'(w_tu[7:1])};
             default: w_texel_addr = {r_draw_mode[4], w_tv, xbase + 10'(w_tu)};
         endcase
-        // the fetched word is on the read port during S_TEX_B
-        w_tindex = (w_tmode == 2'd0) ? 8'(w_vram_rdat >> {w_tu[1:0], 2'b00}) & 8'h0F
-                                     : 8'(w_vram_rdat >> {w_tu[0], 3'b000});
+        // the fetched word is on the read port during S_TEX_B (or held in r_texw)
+        w_tindex = (w_tmode == 2'd0) ? 8'(w_tword >> {w_tu[1:0], 2'b00}) & 8'h0F
+                                     : 8'(w_tword >> {w_tu[0], 3'b000});
     end
 
     // The texel, and its colour unless raw: ((texel * colour) >> 4, plus the dither
@@ -766,7 +784,43 @@ module ps1_gpu
     wire  [ 9:0] w_spx = r_sx0 + r_cx[9:0];                // copy source pixel
     wire  [ 8:0] w_spy = r_sy0 + r_cy[8:0];
     wire  [15:0] w_mask_bit = {r_mask[0], 15'd0};          // E6h bit 0: set the mask bit
-    wire         w_last = (r_left == 20'd1);
+    // Only blending and E6h bit 1 look at the pixel already there
+    wire         w_need_dst = r_semi || r_mask[1];
+    // External VRAM takes four pixels of one colour (x to x + 3, x a multiple of 4) in a
+    // write: opaque flat rectangles and polygons, and fills
+    logic        w_w4;
+    always_comb w_w4 = EXT_VRAM && (w_px[1:0] == 2'd0) && (r_w - r_cx >= 11'd4) && !w_row_skip
+                       && ((r_state == S_FILL) || (r_state == S_RECT_W && !w_need_dst && !r_is_line
+                                                   && !(r_poly && r_shaded)));
+    wire  [ 2:0] w_step = w_w4 ? 3'd4 : 3'd1;
+    wire         w_last = (r_left == 20'(w_step));
+    wire         w_row_end = (r_cx + 11'(w_step) == r_w);
+
+    // In S_TEX_W: the next pixel's texel is in the word just used (4 or 2 texels a word),
+    // and this pixel is not written over that word. The E2h window leaves u bits 0-2 alone.
+    wire  [31:0] w_u_next = r_acc[3] + r_grad[3];
+    wire  [31:0] w_v_next = r_acc[4] + r_grad[4];
+    logic        w_tex_same;
+    always_comb begin
+        logic rect, poly;
+        rect = !w_row_end && ((w_tmode == 2'd0) ? (w_tu[1:0] != (r_draw_mode[12] ? 2'd0 : 2'd3))
+                                                : (w_tu[0]   == r_draw_mode[12]));
+        poly = (w_v_next[31:24] == r_acc[4][31:24]) && (w_u_next[31:26] == r_acc[3][31:26])
+               && (w_tmode == 2'd0 || w_u_next[25] == r_acc[3][25]);
+        w_tex_same = !w_tmode[1] && (r_poly ? poly : rect)
+                     && !(w_vram_we && w_vram_waddr == w_texel_addr);
+    end
+
+    // 480-line interlace with E1h bit 10 clear: fills, rectangles, polygons and lines leave
+    // out the rows of the field on display. Rectangles and fills pass such a row in a cycle.
+    logic        r_fs_on, r_fs_lsb;
+    always_ff @(posedge i_clk) if (!w_vstall) begin         // not under a request that waits
+        r_fs_on  <= r_mode[5] && r_mode[2] && !r_draw_mode[10];
+        r_fs_lsb <= r_dfield ^ r_disp_y[0];
+    end
+    wire         w_row_skip  = r_fs_on && !r_poly && !r_is_line && (r_cx == 11'd0) && (w_py[0] == r_fs_lsb)
+                               && (r_state == S_FILL || r_state == S_RECT_R || r_state == S_TEX_A);
+    wire         w_skip_last = (r_left == 20'(r_w));
 
     wire         w_pal       = r_mode[3];
     wire         w_interlace = r_mode[5];
@@ -865,7 +919,7 @@ module ps1_gpu
         case (r_state)
             S_IDLE, S_PARAM: w_pop = w_have;
             S_FILL: begin
-                w_vram_we   = 1'b1;
+                w_vram_we   = !w_row_skip;
                 w_vram_wdat = r_color;
             end
             S_WRITE_LO: begin
@@ -887,16 +941,16 @@ module ps1_gpu
                 w_vram_wdat = w_vram_rdat | w_mask_bit;
             end
             S_LNEXT, S_LNEXTV: w_pop = w_have;
-            S_RECT_R: w_vram_re = 1'b1;
+            S_RECT_R: w_vram_re = !w_row_skip && w_need_dst;
             S_CLUT: begin
                 w_vram_re    = (r_cl_idx < w_clut_size);
                 w_vram_raddr = {w_clut_y, w_clut_x + 10'(r_cl_idx)};
             end
             S_TEX_A: begin
-                w_vram_re    = 1'b1;
+                w_vram_re    = !w_row_skip;
                 w_vram_raddr = w_texel_addr;
             end
-            S_TEX_B: w_vram_re = 1'b1;              // the destination pixel
+            S_TEX_B: w_vram_re = w_need_dst;        // the destination pixel
             S_TEX_W: begin
                 w_vram_we   = (w_texel != 16'd0) && !(r_mask[1] && w_vram_rdat[15]);
                 w_vram_wdat = ((r_semi && w_texel[15])
@@ -916,10 +970,19 @@ module ps1_gpu
     logic [18:0] w_scan_addr;
     logic [15:0] w_scan_dat;
     assign o_vram_we    = w_vram_we;
+    assign o_vram_w4    = w_w4;
     assign o_vram_waddr = w_vram_waddr;
     assign o_vram_wdat  = w_vram_wdat;
     assign o_vram_re    = w_vram_re;
     assign o_vram_raddr = w_vram_raddr;
+    // Reading ahead (lines of 16 pixels): from a row's first pixel, and each line's, the
+    // rest of the row, or the row below when little is left of this one. A rectangle's
+    // texels go on along their row.
+    wire         w_pf_on  = (r_cx == 11'd0) || (w_px[3:0] == 4'd0);
+    wire         w_pf_far = (r_w - r_cx) > 11'd16;
+    assign o_vram_pf    = (r_state == S_RECT_R || r_state == S_TEX_B)
+                              ? ((!w_pf_on || r_is_line) ? 2'd0 : w_pf_far ? 2'd1 : r_fs_on ? 2'd3 : 2'd2)
+                        : (r_state == S_TEX_A && !r_poly && !r_draw_mode[12] && w_pf_far) ? 2'd1 : 2'd0;
     assign o_scan_vaddr = w_scan_addr;
     generate
         if (EXT_VRAM) begin : g_ext_vram
@@ -963,6 +1026,8 @@ module ps1_gpu
         .i_display_off ( r_display_off ),
         .i_rows        ( r_rows        ),
         .i_vblank      ( r_vblank      ),
+        .i_bob         ( r_fs_on       ),
+        .i_field       ( r_dfield      ),
         .o_vaddr       ( w_scan_addr   ),
         .i_vdat        ( w_scan_dat    ),
         .i_vdat2       ( i_scan_vdat2  ),
@@ -1006,6 +1071,7 @@ module ps1_gpu
             r_line        <= RESET_LINE;
             r_field       <= 1'b0;
             r_vblank      <= 1'b0;
+            r_dfield      <= 1'b0;
             r_hblank      <= 1'b1;
             r_dot_phase   <= 4'd0;
             r_dot         <= 1'b0;
@@ -1059,6 +1125,8 @@ module ps1_gpu
             r_clut_8bit   <= 1'b0;
             r_cl_idx      <= 9'd0;
             r_texw        <= 16'd0;
+            r_thold       <= 1'b0;
+            r_gdet        <= '0;
             o_ack         <= 1'b0;
             o_rdat        <= 32'd0;
         end else begin
@@ -1073,6 +1141,9 @@ module ps1_gpu
             r_line      <= w_line_next;
             r_field     <= w_field_next;
             r_vblank    <= w_vblank_next;
+            if (!w_interlace)                     r_dfield <= 1'b0;
+            else if (w_vblank_next && !r_vblank)  r_dfield <= !w_field_next;
+            else if (w_field_next != r_field)     r_dfield <= w_field_next;
             r_hblank    <= (w_tick_next < HBLANK_END) || (w_tick_next >= (w_pal ? HBLANK_PAL : HBLANK_NTSC));
             r_dot       <= w_dot_next;
             r_dot_phase <= w_dot_phase_next;
@@ -1260,7 +1331,7 @@ module ps1_gpu
                     end
                 end
                 S_FILL, S_WRITE_HI, S_COPY_W: begin
-                    r_state <= w_last ? S_IDLE : (r_state == S_FILL)     ? S_FILL :
+                    r_state <= w_row_skip ? (w_skip_last ? S_IDLE : S_FILL) : w_last ? S_IDLE : (r_state == S_FILL)     ? S_FILL :
                                                  (r_state == S_WRITE_HI) ? S_WRITE_LO : S_COPY_R;
                 end
                 S_WRITE_LO: if (w_have) begin
@@ -1278,8 +1349,9 @@ module ps1_gpu
                     r_state   <= S_READ_W;
                 end
                 S_READ_W: if (w_gpuread) r_state <= (r_left == 20'd0) ? S_IDLE : S_READ_A;
-                S_RECT_R: r_state <= S_RECT_W;
-                S_RECT_W: r_state <= w_last ? (r_is_line ? S_LPIX : r_poly ? S_STEP : S_IDLE) : S_RECT_R;
+                S_RECT_R: r_state <= !w_row_skip ? S_RECT_W : w_skip_last ? S_IDLE : S_RECT_R;
+                S_RECT_W: r_state <= w_last ? (r_is_line ? S_LPIX : r_poly ? S_STEP : S_IDLE)
+                                            : (w_need_dst || w_row_end) ? S_RECT_R : S_RECT_W;
                 S_CLUT: begin                   // one entry a cycle, written a cycle later
                     r_cl_idx <= r_cl_idx + 9'd1;
                     if (r_cl_idx == w_clut_size) begin
@@ -1289,12 +1361,18 @@ module ps1_gpu
                         r_state       <= (r_cmd[7:5] == 3'b001) ? S_PREP : S_TEX_A;
                     end
                 end
-                S_TEX_A: r_state <= S_TEX_B;
+                S_TEX_A: begin
+                    r_thold <= 1'b0;
+                    r_state <= !w_row_skip ? S_TEX_B : w_skip_last ? S_IDLE : S_TEX_A;
+                end
                 S_TEX_B: begin
-                    r_texw  <= w_vram_rdat;
+                    r_texw  <= w_tword;
                     r_state <= S_TEX_W;
                 end
-                S_TEX_W: r_state <= w_last ? (r_poly ? S_STEP : S_IDLE) : S_TEX_A;
+                S_TEX_W: begin
+                    r_thold <= w_tex_same;
+                    r_state <= w_last ? (r_poly ? S_STEP : S_IDLE) : w_tex_same ? S_TEX_B : S_TEX_A;
+                end
                 S_PREP: begin
                     if (w_tri_draw) begin
                         r_tx0 <= w_sx0;  r_ty0 <= w_sy0;
@@ -1331,27 +1409,29 @@ module ps1_gpu
                         r_state <= (r_shaded || r_tex) ? S_GRAD : S_ROW;
                     end
                 end
-                S_GRAD: begin                   // four, six or ten divisions, 33 cycles each
+                S_GRAD: begin                   // four, six or ten divisions, 10 cycles each
                     if (r_gi == 6'd0) begin
-                        r_gnum <= w_gn[31] ? 31'(-w_gn) : w_gn[30:0];
+                        r_gnum <= w_gn[31] ? 32'(-w_gn) : w_gn;
                         r_grem <= 22'd0;
                         r_gneg <= w_gn[31] ^ w_det[31];
-                    end else if (r_gi <= 6'd31) begin
+                        r_gdet <= w_det[31] ? 22'(-w_det) : w_det[21:0];
+                    end else if (r_gi <= 6'd8) begin
                         logic [22:0] trial;
-                        logic [21:0] dmag;
-                        dmag  = w_det[31] ? 22'(-w_det) : w_det[21:0];
-                        trial = {r_grem, r_gnum[30]};
-                        if (trial >= 23'(dmag)) begin
-                            r_grem <= 22'(trial - 23'(dmag));
-                            r_gnum <= {r_gnum[29:0], 1'b1};
-                        end else begin
-                            r_grem <= trial[21:0];
-                            r_gnum <= {r_gnum[29:0], 1'b0};
+                        logic [21:0] rem;
+                        logic [31:0] num;
+                        rem = r_grem;
+                        num = r_gnum;
+                        for (int b = 0; b < 4; b++) begin
+                            trial = {rem, num[31]};
+                            num   = {num[30:0], trial >= 23'(r_gdet)};
+                            rem   = num[0] ? 22'(trial - 23'(r_gdet)) : trial[21:0];
                         end
+                        r_grem <= rem;
+                        r_gnum <= num;
                     end else begin
-                        r_grad[r_gk] <= (r_gneg ? -{1'b0, r_gnum} : {1'b0, r_gnum}) << 12;
+                        r_grad[r_gk] <= (r_gneg ? -r_gnum : r_gnum) << 12;
                     end
-                    if (r_gi == 6'd32) begin
+                    if (r_gi == 6'd9) begin
                         r_gi <= 6'd0;
                         r_gk <= w_gk_next;
                         if (r_gk == w_gk_last) r_state <= S_ROW;
@@ -1360,7 +1440,7 @@ module ps1_gpu
                     end
                 end
                 S_ROW: begin                    // this row's span, clipped to the drawing area
-                    if (w_span_draw) begin
+                    if (w_span_draw && !(r_fs_on && r_row[0] == r_fs_lsb)) begin
                         r_x0    <= w_span_x0[9:0];
                         r_y0    <= r_row[8:0];
                         r_w     <= w_span_w;
@@ -1458,7 +1538,7 @@ module ps1_gpu
                         r_lcx   <= r_lcx + r_ldx;
                         r_lcy   <= r_lcy + r_ldy;
                         for (int c = 0; c < 3; c++) r_lc[c] <= r_lc[c] + r_ldc[c];
-                        if (w_lin) begin
+                        if (w_lin && !(r_fs_on && w_lpy[0] == r_fs_lsb)) begin
                             r_x0   <= w_lpx[9:0];
                             r_y0   <= w_lpy[8:0];
                             r_w    <= 11'd1;
@@ -1495,15 +1575,19 @@ module ps1_gpu
             // Every pixel written or fetched moves on in raster order
             if (!w_vstall && (w_vram_we || r_state == S_READ_A || r_state == S_READ_B
                               || r_state == S_RECT_W || r_state == S_TEX_W)) begin
-                if (r_cx + 11'd1 == r_w) begin
+                if (w_row_end) begin
                     r_cx <= 11'd0;
                     r_cy <= r_cy + 10'd1;
                 end else begin
-                    r_cx <= r_cx + 11'd1;
+                    r_cx <= r_cx + 11'(w_step);
                 end
-                if (r_left != 20'd0) r_left <= r_left - 20'd1;
+                if (r_left != 20'd0) r_left <= r_left - 20'(w_step);
                 if ((r_state == S_RECT_W || r_state == S_TEX_W) && r_poly)
                     for (int c = 0; c < 5; c++) r_acc[c] <= r_acc[c] + r_grad[c];
+            end
+            if (!w_vstall && w_row_skip) begin
+                r_cy   <= r_cy + 10'd1;
+                r_left <= r_left - 20'(r_w);
             end
 
             // GP1: display control

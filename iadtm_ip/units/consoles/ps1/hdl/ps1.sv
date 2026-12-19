@@ -130,6 +130,8 @@ module ps1
     output wire [15:0] o_vram_wdat,     // Write data
     output wire        o_vram_re,       // Port A read
     output wire [18:0] o_vram_raddr,    // Read address {y, x}
+    output wire        o_vram_w4,       // With a write: also pixels x + 1 to x + 3
+    output wire [ 1:0] o_vram_pf,       // With a read: the line read next (a hint)
     input  wire [15:0] i_vram_rdat,     // Read data
     input  wire        i_vram_wait,     // The request in this cycle is not taken
     output wire [18:0] o_scan_vaddr,    // Scan-out read address (i_vga_clk)
@@ -711,6 +713,8 @@ module ps1
         .o_vram_wdat        ( o_vram_wdat       ), // [16] Write data
         .o_vram_re          ( o_vram_re         ), // [ 1] Port A read
         .o_vram_raddr       ( o_vram_raddr      ), // [19] Read address
+        .o_vram_w4          ( o_vram_w4         ), // [ 1] The write is of four pixels
+        .o_vram_pf          ( o_vram_pf         ), // [ 2] The line read next
         .i_vram_rdat        ( i_vram_rdat       ), // [16] Read data
         .i_vram_wait        ( i_vram_wait       ), // [ 1] Hold the drawing engine
         .o_scan_vaddr       ( o_scan_vaddr      ), // [19] Scan-out address

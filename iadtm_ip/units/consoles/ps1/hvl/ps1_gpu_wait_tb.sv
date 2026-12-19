@@ -10,7 +10,7 @@
 //      requests away and delays reads at random, and u_ddr with VRAM outside on
 //      ps1_vram_ddr and ps1_axi_mem_model (its cache, write buffer and line fills, with
 //      random AXI delays, and its scan-out reading ahead whenever GP1 turns the display
-//      on). Their VRAM must come out equal (u_ddr's in the AXI model's memory, once its
+//      on); with +FIELDS, in 480-line interlace (see there). Their VRAM must come out equal (u_ddr's in the AXI model's memory, once its
 //      write buffer has sent everything), and so must every GPUREAD word (C0h and GP1
 //      10h-1Fh) and every GPUSTAT read at an idle point (bits 13 and 31 follow the video
 //      timing and are left out).
@@ -45,6 +45,7 @@ module ps1_vram_wait_model
     input  wire         i_clk,
     input  wire         i_en,           // 0: no waits
     input  wire         i_we,
+    input  wire         i_w4,           // the write is of pixels x to x + 3
     input  wire  [18:0] i_waddr,
     input  wire  [15:0] i_wdat,
     input  wire         i_re,
@@ -74,6 +75,9 @@ module ps1_vram_wait_model
         .i_clk ( i_clk ), .i_we ( m_we ), .i_waddr ( i_waddr ), .i_wdat ( i_wdat ),
         .i_re ( m_re ), .i_raddr ( m_raddr ), .o_rdat ( o_rdat ),
         .i_vclk ( i_clk ), .i_vaddr ( i_vaddr ), .o_vdat ( o_vdat ));
+
+    always_ff @(posedge i_clk)
+        if (m_we && i_w4) for (int i = 1; i < 4; i++) u_vram.r_mem[i_waddr + 19'(i)] <= i_wdat;
 
     // counts, for the bench's report
     longint n_rej = 0, n_dly = 0, n_wait = 0, n_take = 0;
@@ -198,6 +202,8 @@ module ps1_gpu_wait_tb;
         .o_we ( x_we ), .o_re ( x_re ), .i_rdat ( x_rdat ), .i_ack ( x_ack ),
         .o_dma_wr ( x_dwr ), .o_dma_wdat ( x_dwdat ), .i_dma_wrdy ( x_wrdy ));
 
+    wire        v_w4, e_w4;
+    wire  [1:0] e_pf;
     ps1_gpu #( .VRAM_ROWS ( 512 ), .EXT_VRAM ( 1'b0 ) ) u_ref (
         .i_clk ( clk ), .i_rst_n ( rst_n ),
         .i_sel ( r_sel ), .i_gp1 ( r_gp1 ), .i_wdat ( r_wdat ), .i_we ( r_we ), .i_re ( r_re ),
@@ -206,7 +212,7 @@ module ps1_gpu_wait_tb;
         .i_dma_rd ( 1'b0 ), .o_dma_rdat ( ), .o_dma_rrdy ( ), .o_dma_req ( ),
         .i_vclk ( clk ), .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ),
         .o_hblank ( ), .o_vblank ( ), .o_dot ( ),
-        .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ),
+        .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ), .o_vram_w4 ( ), .o_vram_pf ( ),
         .i_vram_rdat ( 16'd0 ), .i_vram_wait ( 1'b0 ), .o_scan_vaddr ( ), .i_scan_vdat ( 16'd0 ),
         .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
         .o_scan_lreq_n ( ), .o_irq ( ));
@@ -220,7 +226,7 @@ module ps1_gpu_wait_tb;
         .i_vclk ( clk ), .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ),
         .o_hblank ( ), .o_vblank ( ), .o_dot ( ),
         .o_vram_we ( v_we ), .o_vram_waddr ( v_waddr ), .o_vram_wdat ( v_wdat ),
-        .o_vram_re ( v_re ), .o_vram_raddr ( v_raddr ), .i_vram_rdat ( v_rdat ),
+        .o_vram_re ( v_re ), .o_vram_raddr ( v_raddr ), .o_vram_w4 ( v_w4 ), .o_vram_pf ( ), .i_vram_rdat ( v_rdat ),
         .i_vram_wait ( v_wait ), .o_scan_vaddr ( v_scan ), .i_scan_vdat ( v_sdat ),
         .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
         .o_scan_lreq_n ( ), .o_irq ( ));
@@ -251,7 +257,7 @@ module ps1_gpu_wait_tb;
         .i_vclk ( clk ), .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ),
         .o_hblank ( ), .o_vblank ( ), .o_dot ( ),
         .o_vram_we ( e_we ), .o_vram_waddr ( e_waddr ), .o_vram_wdat ( e_wdat ),
-        .o_vram_re ( e_re ), .o_vram_raddr ( e_raddr ), .i_vram_rdat ( e_rdat ),
+        .o_vram_re ( e_re ), .o_vram_raddr ( e_raddr ), .o_vram_w4 ( e_w4 ), .o_vram_pf ( e_pf ), .i_vram_rdat ( e_rdat ),
         .i_vram_wait ( e_wait ), .o_scan_vaddr ( e_scan ), .i_scan_vdat ( e_sdat ),
         .i_scan_vdat2 ( e_sdat2 ), .o_scan_lreq_stb ( e_stb ), .o_scan_lreq_y ( e_ly ),
         .o_scan_lreq_x ( e_lx ), .o_scan_lreq_n ( e_ln ), .o_irq ( ));
@@ -259,7 +265,7 @@ module ps1_gpu_wait_tb;
     ps1_vram_ddr u_vd (
         .i_clk ( clk ), .i_rst_n ( mem_rst_n ), .o_busy ( e_busy ), .o_err ( e_err ),
         .o_hit ( ), .o_fill ( ),
-        .i_we ( e_we ), .i_waddr ( e_waddr ), .i_wdat ( e_wdat ), .i_re ( e_re ), .i_raddr ( e_raddr ),
+        .i_we ( e_we ), .i_waddr ( e_waddr ), .i_wdat ( e_wdat ), .i_re ( e_re ), .i_raddr ( e_raddr ), .i_w4 ( e_w4 ), .i_pf ( e_pf ),
         .o_rdat ( e_rdat ), .o_wait ( e_wait ),
         .i_vclk ( clk ), .i_vrst_n ( mem_rst_n ), .i_lreq_stb ( e_stb ), .i_lreq_y ( e_ly ),
         .i_lreq_x ( e_lx ), .i_lreq_n ( e_ln ), .i_vaddr ( e_scan ), .o_vdat ( e_sdat ),
@@ -296,7 +302,7 @@ module ps1_gpu_wait_tb;
     ps1_vram_wait_model u_mem (
         .i_clk ( clk ), .i_en ( wait_en ),
         .i_we ( v_we ), .i_waddr ( v_waddr ), .i_wdat ( v_wdat ),
-        .i_re ( v_re ), .i_raddr ( v_raddr ), .o_rdat ( v_rdat ), .o_wait ( v_wait ),
+        .i_w4 ( v_w4 ), .i_re ( v_re ), .i_raddr ( v_raddr ), .o_rdat ( v_rdat ), .o_wait ( v_wait ),
         .i_vaddr ( v_scan ), .o_vdat ( v_sdat ));
 
     // how often each drawing state waited
@@ -309,6 +315,12 @@ module ps1_gpu_wait_tb;
     //-----------------------------------------------------------------------------------
     op_t ops [$];
     int  n_kind [string];
+    // +FIELDS: 480-line interlace, the field held at random. The reference may draw every
+    // row (E1h bit 10), the others not: rows of the field on display must keep what they
+    // held, the rest be the reference's. Drawing stays at x 0-511, textures at 512-1023.
+    bit  fields = 1'b0, f_lsb;
+    op_t ops_ref [$];
+    logic [15:0] back [0:262143];
 
     function automatic void gp0(input logic [31:0] w);
         ops.push_back('{OP_GP0, w});
@@ -336,14 +348,14 @@ module ps1_gpu_wait_tb;
     endfunction
     function automatic logic [15:0] clut_word();
         // x / 16 in 32-63 (x 512-1023), y in 0-63 or 256-319; sometimes anywhere
-        if ($urandom_range(9) == 0) return 16'($urandom());
-        return {1'b0, 9'(($urandom_range(1) ? 256 : 0) + $urandom_range(63)), 6'($urandom_range(63, 32))};
+        if (!fields && $urandom_range(9) == 0) return 16'($urandom());
+        return {1'b0, 9'(($urandom_range(1) ? 256 : 0) + $urandom_range(63)), 6'($urandom_range(fields ? 48 : 63, 32))};
     endfunction
     function automatic logic [15:0] tpage();
         // x base 8-15 (x 512-960), y base 0 or 256, semi mode, depth 0-2
         logic [15:0] t;
         t = 16'($urandom());
-        t[3:0] = 4'($urandom_range(15, 8));
+        t[3:0] = 4'($urandom_range(fields ? 12 : 15, 8));        // not wrapping to x 0
         if (t[8:7] == 2'd3) t[8:7] = 2'($urandom_range(2));
         return t & 16'h09FF;
     endfunction
@@ -371,7 +383,7 @@ module ps1_gpu_wait_tb;
     task automatic one_prim();
         int k;
         logic [7:0] cmd;
-        k  = $urandom_range(99);
+        k  = fields ? $urandom_range(91, 18) : $urandom_range(99);
         bx = $urandom_range(470);
         by = $urandom_range(470);
         if (k < 6) begin                                        // E1h-E6h
@@ -389,6 +401,11 @@ module ps1_gpu_wait_tb;
             endcase
             gp0({e, w[23:0]});
             count("E1h-E6h");
+        end else if (fields && k < 22) begin                    // fill, at x 0-511
+            gp0({8'h02, rnd24()});
+            gp0(xy($urandom_range(400), $urandom_range(511)) & 32'h01FF_03FF);
+            gp0({16'($urandom_range(32)), 16'($urandom_range(70))});
+            count("02h fill");
         end else if (k < 10) begin                              // fill
             gp0({8'h02, rnd24()});
             gp0(xy($urandom_range(1023), $urandom_range(511)) & 32'h01FF_03FF);
@@ -458,7 +475,8 @@ module ps1_gpu_wait_tb;
             logic [7:0] c;
             c = 8'($urandom_range(8));
             if (c == 8'h00 && $urandom_range(3) != 0) c = 8'h02;
-            gp1({c, rnd24()});
+            // not 480-line interlace: the field, so the rows drawn, would depend on the time
+            gp1({c, rnd24()} & ((c == 8'h08) ? 32'hFFFF_FFDF : 32'hFFFF_FFFF));
             ops.push_back('{OP_STAT, 32'd0});
             if (c == 8'h00) area();
             count("GP1 00h-08h");
@@ -487,8 +505,24 @@ module ps1_gpu_wait_tb;
         u_mem.p_rej = prej;
         u_mem.p_dly = pdly;
         void'($urandom(seed));
+        fields = $test$plusargs("FIELDS");
         preload();
         area();
+        if (fields) begin
+            gp0(32'hA000_0000);  gp0(xy(0, 0));  gp0({16'd512, 16'd512});
+            for (int y = 0; y < 512; y++)
+                for (int x = 0; x < 512; x += 2) begin
+                    logic [31:0] w;
+                    w = rnd32();
+                    {back[512 * y + x + 1], back[512 * y + x]} = w;
+                    gp0(w);
+                end
+            gp0(32'hE400_0000 | {12'd0, 10'd511, 10'd511});
+            gp1(32'h0800_0027);                                 // 640 x 480, interlaced
+            gp1(32'h0500_0000 | (32'($urandom_range(1)) << 10));
+            f_lsb = 1'($urandom_range(1)) ^ ops[ops.size() - 1].w[10];
+            gp0(32'hE100_0000);
+        end
         for (int i = 0; i < n; i++) one_prim();
         $display("gpu_wait: seed %0d, %0d primitives, %0d stream entries, waits: %0d%% turned away, %0d%% of reads delayed",
                  seed, n, ops.size(), prej, pdly);
@@ -501,8 +535,15 @@ module ps1_gpu_wait_tb;
         while (e_busy) @(posedge clk);
         rst_n = 1'b1;
         repeat (5) @(posedge clk);
+        ops_ref = ops;
+        if (fields) begin
+            foreach (ops_ref[i]) if (ops_ref[i].kind == OP_GP0 && ops_ref[i].w == 32'hE100_0000)
+                ops_ref[i].w = 32'hE100_0400;
+            force u_dut.r_fs_lsb = f_lsb;
+            force u_ddr.r_fs_lsb = f_lsb;
+        end
         fork
-            u_rdrv.run(ops);
+            u_rdrv.run(ops_ref);
             u_ddrv.run(ops);
             u_xdrv.run(ops);
             begin
@@ -515,7 +556,7 @@ module ps1_gpu_wait_tb;
         wait (u_rdrv.done && u_ddrv.done && u_xdrv.done);
         repeat (10) @(posedge clk);
         // the third GPU's writes still in its buffer go to the DDR
-        do repeat (64) @(posedge clk); while (u_vd.r_wb_v != '0 || int'(u_vd.r_st) != 0);
+        do repeat (64) @(posedge clk); while (u_vd.r_wb_v != '0 || !u_vd.w_quiet);
 
         // GPUREAD and GPUSTAT words
         check(u_rdrv.results.size() == u_ddrv.results.size(),
@@ -533,6 +574,16 @@ module ps1_gpu_wait_tb;
         begin
             int bad, drawn;
             bad = 0;  drawn = 0;
+            if (fields) begin                   // what the others should hold
+                for (int i = 0; i < 1024 * 512; i++)
+                    if (i % 1024 < 512 && (i / 1024) % 2 == int'(f_lsb)) begin
+                        if (u_ref.g_vram.u_vram.r_mem[i] != back[512 * (i / 1024) + i % 1024]) drawn++;
+                        u_ref.g_vram.u_vram.r_mem[i] = back[512 * (i / 1024) + i % 1024];
+                    end
+                $display("gpu_wait: fields: rows of parity %0d on display, %0d of their pixels left alone", f_lsb, drawn);
+                check(drawn > 1000, "the reference drew too little in the field on display");
+                drawn = 0;
+            end
             for (int i = 0; i < 1024 * 512; i++) begin
                 if (u_ref.g_vram.u_vram.r_mem[i] != 16'd0) drawn++;
                 if (u_ref.g_vram.u_vram.r_mem[i] != u_mem.u_vram.r_mem[i]) begin
@@ -563,7 +614,7 @@ module ps1_gpu_wait_tb;
         $write("\n");
         foreach (n_kind[k]) $display("gpu_wait:   %-26s %0d", k, n_kind[k]);
         // every state that touches VRAM must have waited
-        foreach (stall_in[i])
+        if (!fields) foreach (stall_in[i])
             if (i inside {3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 22, 23, 24, 25})
                 check(stall_in[i] != 0, $sformatf("state %0d never waited", i));
         if (errors == 0) $display("PASS gpu_wait seed %0d", seed);

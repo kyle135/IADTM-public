@@ -27,7 +27,7 @@ module ps1_mdec_system_tb #(
         .o_mem_we ( ), .o_mem_re ( ), .i_mem_rdat ( 32'd0 ), .i_mem_ack ( 1'b0 ),
         .o_sram_we ( ), .o_sram_re ( ), .o_sram_addr ( ), .o_sram_wdat ( ),
         .i_sram_rdat ( 16'd0 ), .i_sram_rdy ( 1'b1 ),
-        .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ),
+        .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ), .o_vram_w4 ( ), .o_vram_pf ( ),
         .i_vram_rdat ( 16'd0 ), .i_vram_wait ( 1'b0 ), .o_scan_vaddr ( ), .i_scan_vdat ( 16'd0 ),
         .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
         .o_scan_lreq_n ( ),
