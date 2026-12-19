@@ -15,7 +15,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1_refill_env #(parameter int W = 0) (
+module mips32_1_refill_env #(parameter int W = 0, parameter bit FULL = 1'b0) (
     output logic done,
     output int   pass_count,
     output int   fail_count
@@ -55,7 +55,8 @@ module mips32_1_refill_env #(parameter int W = 0) (
             wcnt <= wcnt - 1;
     end
 
-    mips32_1 #(.A(32), .D(32), .O(5)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5),
+               .EJTAG(FULL), .MIPS16(FULL), .SMALL_PAGES(FULL), .SHADOW_SETS(FULL ? 4 : 1), .N(FULL ? 32 : 16)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -115,12 +116,12 @@ module mips32_1_refill_env #(parameter int W = 0) (
     end
 endmodule
 
-module mips32_1_refill_tb;
+module mips32_1_refill_tb #(parameter bit FULL = 1'b0);  // FULL: every 4KEc option built
     logic done0, done1, done3;
     int   pass0, fail0, pass1, fail1, pass3, fail3;
-    mips32_1_refill_env #(.W(0)) u_env_w0 (done0, pass0, fail0);
-    mips32_1_refill_env #(.W(1)) u_env_w1 (done1, pass1, fail1);
-    mips32_1_refill_env #(.W(3)) u_env_w3 (done3, pass3, fail3);
+    mips32_1_refill_env #(.W(0), .FULL(FULL)) u_env_w0 (done0, pass0, fail0);
+    mips32_1_refill_env #(.W(1), .FULL(FULL)) u_env_w1 (done1, pass1, fail1);
+    mips32_1_refill_env #(.W(3), .FULL(FULL)) u_env_w3 (done3, pass3, fail3);
 
     initial begin
         wait (done0 && done1 && done3);

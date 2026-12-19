@@ -154,6 +154,26 @@ tlb_check_one:
 	./obj_dir_$(TLB_TB_NAME)_$(TLB_CHECK)/V$(TLB_TB_NAME) | tee tlb_check_$(TLB_CHECK).log
 	@grep -q 'SIMULATION PASS' tlb_check_$(TLB_CHECK).log
 
+# The directed benches on a core with the 4KEc's options built together (FULL = 1: EJTAG,
+# MIPS16, SMALL_PAGES, 4 shadow sets, 32 TLB entries): ordinary code must not notice.
+# The exception bench's build takes the most memory, about 10 GB.
+FULL_BENCHES  := branch r2 refill cop2 tlb exception
+FULL_TLB_ARGS := -GSMALL_PAGES=1 -GTLB_N=32
+verilator_full_check: $(addprefix full_check_,$(FULL_BENCHES))
+full_check_%:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_$*_tb -GFULL=1 $(if $(filter tlb,$*),$(FULL_TLB_ARGS)) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_full_$* -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_$*_tb.sv
+	./obj_dir_full_$*/sim > full_check_$*.log
+	@if grep -F '[FAIL]' full_check_$*.log; then exit 1; fi
+	@echo "FULL $*: $$(grep -cF '[PASS]' full_check_$*.log) checks pass"
+
+# Settings nothing else builds: 2 shadow sets, and EJTAG with no hardware breakpoints
+# (BRK = 0); BRK = 1 is the same program where the breakpoints must fire
+verilator_options_check: options_check_0 options_check_1
+options_check_%:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_options_tb -GBRK=$* -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_options_$* -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_options_tb.sv
+	./obj_dir_options_$*/sim | tee options_check_$*.log
+	@grep -q 'SIMULATION PASS' options_check_$*.log
+
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
 	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY
