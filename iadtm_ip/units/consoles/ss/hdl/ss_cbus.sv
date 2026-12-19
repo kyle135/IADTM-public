@@ -34,6 +34,14 @@
 //      With the grant registered, a device then sees a master's address, data and
 //      enables two fabric clocks after the i_ce_sys clock that set them, so those
 //      paths may have two clocks (D7; the ZedBoard's ss_zedboard.xdc).
+//
+//      The same holds for r_done, r_lock and r_beats, which take the device's ready:
+//      they read a master's outputs only while r_busy is up. A master reset in the
+//      middle of a cycle is the exception: its outputs then change under the grant, and
+//      these three may take a wrong value in the clock that drops r_busy (r_busy itself
+//      keeps one clock). So the idle bus clears r_done and, without a lock, r_beats;
+//      i_m_off clears a lock left by a master in reset. The check at the end of this
+//      module holds the SH-2s to this in simulation.
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -103,6 +111,8 @@ module ss_cbus
             r_m_ready <= '0; r_m_rdat <= '0;
             r_lock <= 1'b0; r_beats <= '0; r_last_slave <= 1'b1;
         end else if (!r_busy) begin
+            r_done <= 1'b0;                         // see the header: a reset mid-cycle
+            if (!r_lock) r_beats <= '0;
             if (r_lock && i_m_off[r_owner]) begin
                 r_lock  <= 1'b0;
                 r_beats <= '0;
@@ -147,5 +157,23 @@ module ss_cbus
     assign o_owner  = r_owner;
     assign o_m_rdat  = r_m_rdat;
     assign o_m_ready = r_m_ready;
+
+`ifndef SYNTHESIS
+    // The two-clock paths from the SH-2s (see the header): while a granted cycle waits,
+    // the owner's outputs are what they were a clock earlier, unless it was reset.
+    logic [65:0] w_m_out [3], r_m_out [3];  // write data counts for writes only
+    logic [2:0]  r_m_off;
+    always_comb for (int m = 0; m < 3; m++)
+        w_m_out[m] = {i_m_req[m], i_m_we[m], i_m_burst[m], i_m_be[m],
+                      i_m_adr[m], i_m_wdat[m]} & {{34{1'b1}}, {32{i_m_we[m]}}};
+    always_ff @(posedge i_clk) begin
+        r_m_off <= i_m_off;
+        for (int m = 0; m < 3; m++) r_m_out[m] <= w_m_out[m];
+        if (i_rst_n && r_busy && !r_done && r_owner != 2'd0 &&
+            !i_m_off[r_owner] && !r_m_off[r_owner] && w_m_out[r_owner] != r_m_out[r_owner])
+            $fatal(1, "ss_cbus: master %0d changed its outputs during a cycle: %h, was %h",
+                   r_owner, w_m_out[r_owner], r_m_out[r_owner]);
+    end
+`endif
 endmodule
 `default_nettype wire

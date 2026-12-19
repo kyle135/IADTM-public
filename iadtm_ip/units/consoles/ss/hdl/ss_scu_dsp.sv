@@ -300,19 +300,28 @@ module ss_scu_dsp
     wire         w_ddone = w_dstep && r_dreq && i_dma_ready;
     wire         w_dfin  = w_dstep && !r_dreq && r_dcnt == 9'd0;
     wire         w_retire = (w_exec && !x_dma) || w_dfin;
+    // The next cycle's address, enables and data. They are registered with r_dreq: the
+    // DSP executes nothing during a transfer, so they are final by then, and the C-bus
+    // (its address decode and the device's ready) gets a whole clock after them.
+    logic [26:0] w_nadr, r_oadr;
+    logic [3:0]  w_nbe,  r_obe;
+    logic [31:0] w_nwdat, r_owdat;
+    assign o_dma_req  = r_dreq;
+    assign o_dma_we   = r_dwr;
+    assign o_dma_adr  = r_oadr;
+    assign o_dma_be   = r_obe;
+    assign o_dma_wdat = r_owdat;
     always_comb begin
-        o_dma_req  = r_dreq;
-        o_dma_we   = r_dwr;
-        o_dma_adr  = r_dwr ? w_wa : {r_ra0[24:0], 2'b00};
-        o_dma_be   = 4'b1111;
-        o_dma_wdat = w_dv;
+        w_nadr  = r_dwr ? w_wa : {r_ra0[24:0], 2'b00};
+        w_nbe   = 4'b1111;
+        w_nwdat = w_dv;
         if (r_dwr && w_bbus) begin
             if (!r_dhalf) begin
-                o_dma_be = 4'b1100; o_dma_wdat = {w_dv[31:16], 16'h0000};
+                w_nbe = 4'b1100; w_nwdat = {w_dv[31:16], 16'h0000};
             end else begin
-                o_dma_adr = {w_wa2[26:2], 2'b00};
-                if (w_wa2[1]) begin o_dma_be = 4'b0011; o_dma_wdat = {16'h0000, w_dv[15:0]}; end
-                else          begin o_dma_be = 4'b1100; o_dma_wdat = {w_dv[15:0], 16'h0000}; end
+                w_nadr = {w_wa2[26:2], 2'b00};
+                if (w_wa2[1]) begin w_nbe = 4'b0011; w_nwdat = {16'h0000, w_dv[15:0]}; end
+                else          begin w_nbe = 4'b1100; w_nwdat = {w_dv[15:0], 16'h0000}; end
             end
         end
     end
@@ -379,6 +388,7 @@ module ss_scu_dsp
             r_dbusy <= 1'b0; r_dreq <= 1'b0; r_dhalf <= 1'b0; r_dwr <= 1'b0;
             r_dhold <= 1'b0; r_dram <= '0; r_dadd <= '0; r_dcnt <= '0; r_dn <= '0;
             r_dsra <= '0; r_dswa <= '0; r_dpa <= '0;
+            r_oadr <= '0; r_obe <= '0; r_owdat <= '0;
         end else begin
             r_eirq <= w_exec && x_eset;
             if (w_exec) begin
@@ -423,6 +433,7 @@ module ss_scu_dsp
                     if (r_dhold) begin r_ra0 <= r_dsra; r_wa0 <= r_dswa; end
                 end else begin
                     r_dreq <= 1'b1;
+                    r_oadr <= w_nadr; r_obe <= w_nbe; r_owdat <= w_nwdat;
                 end
             end
             // the CPU's side (after the instruction: a write of EX wins)

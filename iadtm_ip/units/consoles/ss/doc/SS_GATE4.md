@@ -274,18 +274,39 @@ docs updated.
   open (WRAM-H to WRAM-H, DxWA to WRAM-H, DxWUP in indirect mode) and records what
   happened, so the choices marked **from an emulator** are replaced by measurements.
 
-**Status (2026-12-18): open.**
+**Status (2026-12-19): open.** The board build meets timing; `scu.S` and the probe pass
+in simulation. Left: the board run (`scu.S`, then the US BIOS) and the probe on the
+user's Saturn.
 
-- **The board build fails.** After routing, the worst setup slack is -2.683 ns (TNS
-  -635.6 ns; hold is met) at 57.23 MHz, and Vivado 2024.2 then crashed in
-  `phys_opt_design`. There is no bitstream with Gate 4's SCU. The nets Vivado last
-  worked on are in the C-bus arbiter and its decode and ready paths. The suspect, not
-  confirmed, is the DSP's DMA address (an adder and a compare ahead of the C-bus).
-- **The probe is written and builds**, but has not run, in simulation or on a console:
-  `sw/scu_probe/` (`make scu_probe`; loads at H'0600_4000). It covers decisions D, G,
-  H and the DSP; `scu_probe_log.py` decodes a RAM dump.
-- **The board bench and `make read` take `SS_TEST=scu`** (`scu.S`), and the bench
-  `SS_TEST=scu_probe`. Neither has run yet.
+- **The ZedBoard build meets timing** at 57.23 MHz: setup slack +0.027 ns, hold
+  +0.051 ns, no failing path. 31,703 LUTs (60 %), 17,377 registers (16 %), 1.5 block
+  RAM tiles, 12 DSP slices; 78 % of the slices are in use. The setup margin is
+  almost nothing: routing ended at -0.708 ns and the post-route optimisation closed it.
+  The worst path is the master's reset register (`r_m_rst_n`) to the enable of
+  `ss_ddr`'s read data, at one clock.
+- **That build predates two `mot_68000` changes** (`2d2f4255`, `bd8e8dab`), which are in
+  the Saturn's sound CPU. A rebuild with them is running; until it finishes, the
+  figures above are for the older 68000.
+- **What was wrong** (the first build ended at -2.683 ns and crashed Vivado): an SH-2's
+  address through the decode and ready logic into four C-bus registers, and the DSP's
+  DMA address (an adder and a compare ahead of the C-bus).
+  - `ss_cbus`: `r_done`, `r_lock` and `r_beats` now have two clocks in
+    `ss_zedboard.xdc`, as the read data already had (D7). They are cleared whenever
+    the bus is free, so a value caught mid-change when an SH-2 is reset cannot last.
+    A simulation check stops the run if an SH-2 that owns the bus changes its outputs
+    during a cycle; a planted bug (the grant outliving the cycle) sets it off.
+  - `ss_scu_dsp`: the DMA address, byte enables and write data are registers, loaded
+    in the clock that raises the request. The cycle timing is unchanged.
+  - The reset path keeps one clock on purpose: it is what drops the grant when an
+    SH-2 is reset during a cycle.
+- **In the board's simulation** (`make sim SS_TEST=...`, the DDR modelled): `dual`,
+  `scu` and `scu_probe` pass. The probe logs 77 records, and its 12 DSP programs match
+  the model. That shows the probe works and what this design does, not what a Saturn does.
+- **The probe's VDP2 result is not checked here:** VDP2 has no VRAM until Gate 5, so
+  the transfer to it moves nothing and the probe's screen is not seen in simulation.
+- **If the probe's last test (a DMA read of VDP2 VRAM) hangs a console,** only the last
+  log page is on the screen; the pages cycle only after it. The whole log is still in
+  memory at H'060C_0000.
 
 ## Decisions marked VERIFY
 

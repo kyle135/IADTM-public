@@ -49,8 +49,9 @@ set_multicycle_path 1 -hold  -from $in_cells -to $s_cells
 ## answer, and ss_cbus registers the grant (o_req comes from its registers only), so a
 ## device acts on an SH-2's address, data and enables two fabric clocks after they
 ## change at the earliest. So paths from an SH-2 to the devices (u_ss but the SH-2s and
-## ss_cbus) and to ss_ddr have two clocks. ss_cbus's own registers (the arbiter, which
-## reads the requests directly) and the board top (the PCs) keep one clock. The
+## ss_cbus) and to ss_ddr have two clocks. ss_cbus's grant (r_busy, r_owner and
+## r_last_slave, which read the requests directly) and the board top (the PCs) keep one
+## clock. The
 ## master's vector fetch (o_iack, o_iack_lvl) reaches the SCU through registers that
 ## load on i_ce_sys only (ss.sv), so the SCU never acts on it in its first clock.
 ## ss_ddr_arb (u_arb) is like ss_ddr: it acts on the C-bus port only while ss_cbus's
@@ -61,9 +62,11 @@ set_multicycle_path 1 -hold  -from $m_cells -to $dev_cells
 set_multicycle_path 2 -setup -from $s_cells -to $dev_cells
 set_multicycle_path 1 -hold  -from $s_cells -to $dev_cells
 ## ss_cbus's r_rdat loads a device's read data only with the device's ready, which comes
-## after the registered grant, so it is two clocks from an SH-2's address too (its state
-## registers, which read the requests directly, are not).
-set rdat_cells [get_cells -hier -filter { IS_SEQUENTIAL && NAME =~ u_core/u_ss/u_cbus/r_rdat_reg* }]
+## after the registered grant, so it is two clocks from an SH-2's address too. So are
+## r_done, r_lock and r_beats, which take the same ready and read an SH-2 only while
+## r_busy is up; ss_cbus's header has the case of a reset in the middle of a cycle, and
+## a check in it stops the simulation if an SH-2 moves during a cycle.
+set rdat_cells [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_core/u_ss/u_cbus/r_rdat_reg* || NAME =~ u_core/u_ss/u_cbus/r_done_reg* || NAME =~ u_core/u_ss/u_cbus/r_lock_reg* || NAME =~ u_core/u_ss/u_cbus/r_beats_reg*) }]
 set_multicycle_path 2 -setup -from $m_cells -to $rdat_cells
 set_multicycle_path 1 -hold  -from $m_cells -to $rdat_cells
 set_multicycle_path 2 -setup -from $s_cells -to $rdat_cells

@@ -86,11 +86,15 @@ if {[info exists ::env(XILINX_IMPL_DEBUG_TCL)] && $::env(XILINX_IMPL_DEBUG_TCL) 
 # XILINX_IMPL_EXPLORE=1: harder placement, physical optimisation and routing, then a
 # post-route phys_opt_design, for a design a little short of timing. It takes longer.
 # Off by default (the default directives).
+# It leaves <top>_placed.dcp and <top>_routed.dcp, so a miss or a tool crash in these
+# long runs can be examined without running them again.
 if {[info exists ::env(XILINX_IMPL_EXPLORE)] && $::env(XILINX_IMPL_EXPLORE) ni {"" 0}} {
     opt_design -directive Explore
     place_design -directive ExtraTimingOpt
+    write_checkpoint -force ${top}_placed.dcp
     phys_opt_design -directive AggressiveExplore
     route_design -directive AggressiveExplore
+    write_checkpoint -force ${top}_routed.dcp
     phys_opt_design -directive AggressiveExplore
 } else {
     opt_design

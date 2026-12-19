@@ -170,7 +170,8 @@ module ss_zed_core_tb;
             if (wh_rd(I_LOG + 2) != 32'hFF) fail("zed_scu_probe");
             fd = $fopen("scu_probe_ram.bin", "wb");
             for (int i = 0; i < N_DUMP; i++) begin
-                logic [31:0] w = wh_rd(I_LOG + i);
+                automatic logic [31:0] w;
+                w = wh_rd(I_LOG + i);
                 $fwrite(fd, "%c%c%c%c", w[31:24], w[23:16], w[15:8], w[7:0]);
             end
             $fclose(fd);
