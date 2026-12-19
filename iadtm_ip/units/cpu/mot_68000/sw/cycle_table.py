@@ -93,7 +93,8 @@ def sr_source(kind: str, value: str = "$2700") -> tuple[list[str], str, str]:
 
 MARK_ADR = "$F00010"
 SETUP_COMMON = [
-    "move.w #0,(IRQ0_LEVEL).l",          # cancel any request a masked-interrupt case left armed
+    "move.w #$2700,sr", "move.w #0,(IRQ0_LEVEL).l",      # undo what an interrupt case left
+    "move.w #0,(IRQ0_DELAY).l", "move.w #0,(IRQ_VECTOR).l",
     "lea (SCRATCH+$200).l,a0", "lea (SCRATCH+$400).l,a1", "lea (SCRATCH+$600).l,a2",
     "lea (SCRATCH+$800).l,a3", "lea (SCRATCH+$A00).l,a4",
     "moveq #0,d4", "moveq #5,d1", "moveq #7,d2", "moveq #3,d3",
@@ -485,6 +486,12 @@ def cases_muldiv() -> list[Case]:
             out.append(Case(f"{op} {kind}", ["move.l d6,d2", f"{op} {operand},d2"],
                             4 + fn(0x00FF1234, 0x0123) + ea(kind, "w"),
                             setup=fill + ["move.l #$00FF1234,d6"], pcd=pcd))
+    # A multiply or divide from memory straight after a divide that ends early: its time must come
+    # from its own operand, not from the count the divide left behind.
+    for op, fn in ("mulu", mulu_clocks(0x1234)), ("divu", divu_clocks(0xFFFFFFFF, 0x1234)):
+        out.append(Case(f"divu overflow, {op} (An)", ["move.l d6,d2", "divu d1,d2", f"{op} (a0),d2"],
+                        4 + divu_clocks(0xFFFFFFFF, 5) + fn + 4,
+                        setup=["move.w #$1234,(a0)", "moveq #5,d1", "moveq #-1,d6"]))
     return out
 
 
@@ -504,8 +511,117 @@ def cases_masked_irq(base: list[Case]) -> list[Case]:
             for n in MASKED_IRQ_NAMES]
 
 
+# Exception processing (table 8-14) and the instructions whose end is an event outside them.
+# Each case installs its own vector (28 clocks), so every copy has its own handler, and the
+# handler returns past the instruction that raised the exception.
+T_VEC, T_RTE, T_BRA = 28, 20, 10
+
+
+def with_handler(vector: int, body: list[str], handler: list[str]) -> list[str]:
+    return ([f"move.l #.h@@,(${4 * vector:X}).l"] + body +
+            ["bra.s .e@@", ".h@@:"] + handler + ["rte", ".e@@:"])
+
+
+def cases_exception() -> list[Case]:
+    out = []
+    frame = T_VEC + T_RTE + T_BRA
+    # Illegal instructions stack their own address: step it over them (24 clocks).
+    for name, vector, word in (("illegal", 4, "$4AFC"), ("line A", 10, "$A123"), ("line F", 11, "$F123")):
+        out.append(Case(f"{name} trap", with_handler(vector, [f"dc.w {word}"], ["addq.l #2,2(a7)"]), frame + 34 + 24))
+    # Privilege violation: the instruction is not executed, whatever its own time is. The handler
+    # gives the supervisor bit back.
+    for ins, length in (("stop #$2000", 4), ("reset", 2), ("rte", 2), ("move.w d3,sr", 2), ("andi #$2000,sr", 4),
+                        ("move a5,usp", 2)):
+        out.append(Case(f"privilege violation, {ins.split()[0]}{' usp' if 'usp' in ins else ''}",
+                        with_handler(8, ["andi #$dfff,sr", ins], [f"addq.l #{length},2(a7)", "ori.w #$2000,(a7)"]),
+                        frame + 20 + 34 + 24 + 16))
+    # Trace: ORI to SR sets T, so the instruction after it is the traced one.
+    untrace = ["andi.w #$7fff,(a7)"]                                           # 16 clocks
+    for name, ins, t in (("nop", "nop", 4), ("move.l d1,(abs).L", "move.l d1,(SCRATCH).l", 20),
+                         ("mulu Dn", "mulu d1,d2", 42), ("bra.s", "bra.s .n@@", 10),
+                         ("stop", "stop #$2700", 4), ("muls Dn", "muls d4,d2", 38),
+                         ("divu Dn", ["moveq #7,d2", "divu d1,d2"], 4 + divu_clocks(7, 5)), ("divs Dn", ["moveq #7,d2", "divs d1,d2"], 4 + divs_clocks(7, 5))):
+        pre, ins = (ins[:-1], ins[-1]) if isinstance(ins, list) else ([], ins)
+        land = ["nop", ".n@@:"] if name == "bra.s" else []
+        out.append(Case(f"trace after {name}", with_handler(9, pre + ["ori #$8000,sr", ins] + land, untrace),
+                        frame + 20 + t + 34 + 16))
+    # A traced TRAP: its own exception, then the trace, whose frame returns into the TRAP's handler.
+    out.append(Case("trace after trap",
+                    ["move.l #.t@@,($24).l", "move.l #.h@@,($94).l", "ori #$8000,sr", "trap #5", "bra.s .e@@",
+                     ".h@@:", "andi.w #$7fff,(a7)", "rte", ".t@@:", "nop", "rte", ".e@@:"],
+                    2 * T_VEC + 20 + 34 + 34 + 4 + T_RTE + 16 + T_RTE + T_BRA))
+    return out
+
+
+# Interrupts. The manual's 44 clocks take the acknowledge cycle as four, so these have the bench
+# answer it with a vector number (64, $100) and /DTACK.
+VECTORED = ["move.w #64,(IRQ_VECTOR).l"]
+T_ARM = 20                                  # move.w #level,(IRQ0_LEVEL).l
+T_IRQ = 44
+
+
+def iack_autovector(phase: int) -> int:
+    """Clocks of an autovectored acknowledge cycle (an M6800 cycle, Appendix B) that starts
+    `phase` clocks after one ended. It ends as E falls: 10 clocks at best, when /VPA is
+    recognised 3 clocks before E rises, and 19 at worst, when it is recognised 2 before."""
+    since_fall = (phase + 3) % 10                # at the recognition, the end of S4
+    return 13 - since_fall if since_fall <= 3 else 23 - since_fall
+
+
+def cases_interrupt() -> list[Case]:
+    out = []
+    arm = "move.w #3,(IRQ0_LEVEL).l"
+    unmask = ["move.w #$2000,sr"]
+    frame = T_VEC + T_ARM + T_RTE + T_BRA
+    nops = ["dcb.w 20,$4E71"]
+    # The request arrives inside an instruction, or somewhere in a run of them: it is taken when
+    # that instruction ends, and costs its 44 clocks and no more wherever it lands.
+    for delay in (10, 14, 18, 20, 22, 24, 26, 30, 31, 33):
+        out.append(Case(f"interrupt in a run of nops, {delay} states in", with_handler(64, [arm] + nops, ["nop"]),
+                        frame + 80 + T_IRQ + 4, setup=unmask + VECTORED + [f"move.w #{delay},(IRQ0_DELAY).l"]))
+    for name, ins, t in (("mulu Dn", "mulu d1,d2", 42), ("movem.l", "movem.l d0-d7,(a1)", 72),
+                         ("move.l abs.L,abs.L", "move.l (SCRATCH).l,(SCRATCH+4).l", 36),
+                         ("asl.l #8", "asl.l #8,d2", 24), ("muls Dn", "muls d4,d2", 38),
+                         ("divu Dn", ["moveq #7,d2", "divu d1,d2"], 4 + divu_clocks(7, 5)), ("divs Dn", ["moveq #7,d2", "divs d1,d2"], 4 + divs_clocks(7, 5))):
+        # NOPs follow it, since a request that comes once a shift or a MULx has begun waits for the
+        # next instruction's end (the manual does not say when the chip last looks).
+        out.append(Case(f"interrupt during {name}",
+                        with_handler(64, [arm, *(ins if isinstance(ins, list) else [ins])] + ["nop"] * 8, ["nop"]),
+                        frame + t + 32 + T_IRQ + 4, setup=unmask + VECTORED + ["move.w #8,(IRQ0_DELAY).l"]))
+    for name, ins, t in (("2-word", "move.b $10(a0),d0", 12), ("3-word", "move.b (SCRATCH).l,d0", 16),
+                         ("4-word", "move.w #$1234,(SCRATCH).l", 20), ("5-word", "move.l #$12345678,(SCRATCH).l", 28)):
+        out.append(Case(f"interrupt, handler {name}", with_handler(64, [arm] + nops, [ins]),
+                        frame + 80 + T_IRQ + t, setup=unmask + VECTORED + ["move.w #20,(IRQ0_DELAY).l"]))
+    # A request already waiting, let in by the instruction that lowers the mask.
+    for name, ins, t in (("move #,sr", "move.w #$2000,sr", 16), ("andi #,sr", "andi #$f8ff,sr", 20),
+                         ("stop", "stop #$2000", 4)):
+        out.append(Case(f"interrupt pending at {name}",
+                        with_handler(64, [arm] + ["nop"] * 6 + [ins], ["nop"]) + ["move.w #$2700,sr"],
+                        frame + 24 + t + T_IRQ + 4 + 16, setup=VECTORED))
+    # Autovectored: the acknowledge cycle waits for E. The last copy's ended as E fell, so the
+    # body's own length fixes where this one starts. n NOPs step through the phases.
+    for n in range(20, 25):
+        fixed = frame + 4 * n + (T_IRQ - 4) + 4
+        out.append(Case(f"interrupt, autovector, {n} nops", with_handler(27, [arm, f"dcb.w {n},$4E71"], ["nop"]),
+                        fixed + iack_autovector(fixed % 10), setup=unmask + ["move.w #20,(IRQ0_DELAY).l"]))
+    return out
+
+
+def cases_stop_reset() -> list[Case]:
+    out = [Case("reset", ["reset"], 132), Case("reset x2 + nop", ["reset", "reset", "nop"], 268)]
+    # STOP sleeps until the request comes, so two clocks more of delay are two clocks more here.
+    # The manual does not say how long a stopped 68000 takes to see a request: the last term is
+    # this core's own two clocks, kept here so that a change shows.
+    for delay in (200, 204, 206, 260):
+        out.append(Case(f"stop, woken {delay} states in",
+                        with_handler(64, ["move.w #3,(IRQ0_LEVEL).l", "stop #$2000"], ["nop"]),
+                        T_VEC + T_ARM + delay // 2 + T_IRQ + 4 + T_RTE + T_BRA - 2,
+                        setup=VECTORED + [f"move.w #{delay},(IRQ0_DELAY).l"]))
+    return out
+
+
 def all_cases() -> list[Case]:
     base = (cases_move() + cases_alu() + cases_immediate() + cases_single() + cases_shift() +
             cases_bit() + cases_control() + cases_movem() + cases_multi() + cases_misc() +
-            cases_muldiv())
+            cases_muldiv() + cases_exception() + cases_interrupt() + cases_stop_reset())
     return base + cases_masked_irq(base)

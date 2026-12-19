@@ -539,6 +539,11 @@ module mot_68000
     logic        r_win_ok;                      // The window has run its datasheet time
     logic        r_win_exc;                     // The window is an exception's
     logic [ 7:0] r_win_vec;                     // ...and that exception's vector
+    logic        r_win_bnd;                     // ...taken at an instruction boundary
+    logic        w_win_at_bnd;                  // This exception is being taken at a boundary
+    logic        r_win_ae2;                     // ...an address error on the second operand
+    logic [ 9:0] w_win_carry;                   // What the next window's count starts at
+    logic [10:0] w_win_states;                  // The window's time in states
     logic        w_win_restart;                 // An exception entry begins a new window
     logic signed [11:0] r_win_over;             // States the window has run past its time, if it ended now
     logic        r_win_void;                    // The window was stalled from outside: carry nothing
@@ -2222,14 +2227,21 @@ module mot_68000
     assign w_t_cnt   = r_retire ? w_sel_d_reg9[5:0]       : r_t_cnt;
     assign w_t_bit   = r_retire ? w_bit_num[4]            : r_t_bit;
     assign w_win_restart = w_stack_start && (w_boot_trigger || w_take_int || w_take_trace ||
-                                             w_take_adr_err || w_exc_buserr || w_opaddr_err);
+                                             w_take_adr_err || w_exc_buserr);
     // CHK's microcode tests bound - Dn first, by its sign alone, and traps sooner if it is
     // negative; a negative Dn that passes is found two clocks later.
     assign w_chk_below   = (w_chk_bound - w_chk_dn) < 16'sd0;
     assign w_win_clocks  = r_win_exc ? w_ct_exc_clocks : w_ct_clocks;
+    // An exception taken at a boundary is entered a state before the commit that would have
+    // ended the window there: its own window is that state longer.
+    assign w_win_states  = {1'b0, w_win_clocks, r_win_exc && r_win_bnd};
+    assign w_win_at_bnd  = w_boot_trigger || w_take_int || w_take_trace || w_take_adr_err;
 
     localparam logic signed [11:0] WIN_CARRY_MAX = 12'sd63;
     assign w_win_stall   = w_bus_hold || w_bus_release || w_bus_float || r_stopped || (r_xs == X_RST);
+
+    assign w_win_carry   = (r_win_void || w_win_stall || (r_win_over <= 12'sd0)) ? 10'd0
+                         : (r_win_over > WIN_CARRY_MAX) ? WIN_CARRY_MAX[9:0] : r_win_over[9:0];
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : WINDOW
         if (!i_rst_n) begin
@@ -2237,6 +2249,8 @@ module mot_68000
             r_win_ok  <= 1'b0;
             r_win_exc <= 1'b0;
             r_win_vec <= 8'd0;
+            r_win_bnd <= 1'b0;
+            r_win_ae2 <= 1'b0;
             r_win_over <= 12'sd0;
             r_win_void <= 1'b0;
             r_t_cc    <= 1'b0;
@@ -2254,22 +2268,24 @@ module mot_68000
             if (w_exc_chk)
                 r_t_chk <= w_chk_dn[15] && !w_chk_below;
             if (w_win_restart)
-                r_win_cnt <= 10'd0;
+                r_win_cnt <= w_win_at_bnd ? w_win_carry : 10'd0;
             else if (w_fc_valid)
-                r_win_cnt <= (r_win_void || w_win_stall || (r_win_over <= 12'sd0)) ? 10'd0
-                           : (r_win_over > WIN_CARRY_MAX) ? WIN_CARRY_MAX[9:0] : r_win_over[9:0];
+                r_win_cnt <= w_win_carry;
             else if (r_win_cnt != 10'h3FF && !w_bus_wait)       // /DTACK wait clocks add to the time
                 r_win_cnt <= r_win_cnt + 10'd1;
             // The count reaches 2 x clocks - 1 in the state an exact window ends; this is
             // registered, so it is worked out a state early.
             r_win_over <= $signed({2'b00, r_win_cnt}) + (w_bus_wait ? 12'sd1 : 12'sd2)
-                        - $signed({2'b00, w_win_clocks, 1'b0});
+                        - $signed({1'b0, w_win_states});
             r_win_void <= !w_fc_valid && !w_win_restart && (r_win_void || w_win_stall);
-            r_win_ok <= !w_fc_valid && !w_win_restart &&
-                        (({1'b0, r_win_cnt} + 11'(WIN_K)) >= {1'b0, w_win_clocks, 1'b0});
+            // A multiply or divide has no time until it is done (the table still holds the last one's).
+            r_win_ok <= !w_fc_valid && !w_win_restart && !(w_md && (r_xs != X_IDLE)) &&
+                        (({1'b0, r_win_cnt} + 11'(WIN_K)) >= w_win_states);
             if (w_stack_start && (w_exc_trigger || w_boot_trigger)) begin
                 r_win_exc <= 1'b1;
                 r_win_vec <= w_boot_trigger ? 8'd0 : w_take_int ? 8'd25 : w_exc_vector;
+                r_win_bnd <= w_win_at_bnd;
+                r_win_ae2 <= w_mv_wr_ae || (r_xs != X_IDLE);
             end else if (w_fc_valid) begin
                 r_win_exc <= 1'b0;
             end
@@ -2947,6 +2963,8 @@ module mot_68000
         .o_clocks           ( w_ct_clocks            ),
         .i_exc_vector       ( r_win_vec              ),
         .i_chk_neg          ( r_t_chk                ),
+        .i_ae_operand       ( !r_win_bnd             ),
+        .i_ae_second        ( r_win_ae2              ),
         .o_exc_clocks       ( w_ct_exc_clocks        ));
 
     mot_68000_operand_unit

@@ -58,12 +58,12 @@ Gate 8 exception-model gaps are closed as well.
 [Verification](#verification)). The narrative under [Current State](#current-state)
 is the history of how each piece landed; this section is the to-do list.
 
-### 1. Bus model: to confirm, and not modelled (Gate 9)
+### 1. Bus model: not modelled (Gate 9)
 
-- **Confirm against the MC68000 User's Manual:**
-  - the `/VMA`-to-`E` alignment rule, and so the 9-18 clock M6800 cycle range;
-  - `/BG` negating as soon as `/BGACK` is seen;
-  - `E`'s phase after reset.
+The choices that were open here were checked against the MC68000 User's Manual on
+2026-12-19 (rev 1.39): the `/VMA`-to-`E` rule and the bus hand-over were wrong and are
+fixed; `E` may come up in any phase after reset, so starting low is as good as any.
+
 - **Not modelled:**
   - `/BERR` during an M6800 wait;
   - TAS's indivisible read-modify-write cycle (TAS on memory runs as two ordinary
@@ -78,17 +78,19 @@ is the history of how each piece landed; this section is the to-do list.
   I/O paths have no external delay budgeted; a board wrapper sets real I/O timing
   (Gate 12's `mot_68000_system.sv` is a simulation system, not a board wrapper).
 - **The 30 ns `i_clk` still closes after Gate 13 and the clock enable** (`make gate11`,
-  2026-12-07), with less margin: OSU018 setup slack fell from +16.6 ns to +8.6 ns, and on
-  the ML505 PAR met 30 ns with a 29.901 ns minimum period (99 ps to spare). The added
+  rerun at rev 1.39 on 2026-12-19), with less margin: OSU018 setup slack fell from +16.6 ns
+  to +7.7 ns, and on the ML505 PAR met 30 ns with a 29.932 ns minimum period (68 ps to spare). The added
   depth is where the bus request chain now runs through one state (the prefetch unit's
   demand read, the operand unit's chained requests, the cycle table feeding the timing
   governor).
 - **`ea_ext` has one result variable and no early `return`** (in
   `mot_68000_control_length_unit.sv`, `BUG-080` closed): sv2v turned the early returns into
   `_sv2v_jump` flags, and XST inferred six 3-bit latches from them. XST now infers none.
-- **The ML505 netlist isn't simulated.** sv2v's Verilog (what XST reads) and the OSU018
-  gate-level netlist pass the software regression (both re-run 2026-12-07); XST's own
-  netlist (`netgen` + `simprims`) hasn't been simulated.
+- **The ML505 netlist is simulated without delays** (`make gate11_sim_ml505`, rev 1.39): the
+  placed and routed netlist runs the software regression on our own models of its cells.
+  Timing is `trce`'s word; the netlist hasn't been run with its SDF delays. The first run
+  found that XST 14.7 builds `>>>` as an unsigned shift without a warning, so the core has none:
+  use `>>` and fill in the sign.
 
 ### 3. Later gates
 
@@ -96,8 +98,7 @@ is the history of how each piece landed; this section is the to-do list.
   documented
   exceptions to the datasheet table, all listed in `sw/timing_known.txt` and explained under
   [Cycle Timing (Gate 13)](#cycle-timing-gate-13): all are jumps and calls to an absolute long
-  address, 2 clocks over. Interrupt, STOP and RESET windows are governed by the table but have
-  no cases in the cycle regression yet (TRAP, TRAPV, CHK and zero divide have).
+  address, 2 clocks over.
 - **Neo Geo (`FEAT-038`):** the slow `tst.w d16(sp)` / taken `bne.s` loop came from a masked
   interrupt deferring every instruction boundary, fixed 2026-12-09 (rev 1.30). The MAME
   comparison, rerun 2026-12-19, found another: a branch, call or return to an instruction of
@@ -545,15 +546,17 @@ floats until /HALT is released, then the same cycle runs again. /HALT
 alone stops the CPU between cycles with the bus floated.
 
 /VPA turns a cycle into an M6800 cycle synchronised to E (CLK/10, low for
-6 clocks and high for 4). /VMA asserts on a CLK falling edge while E is low
-with at least 2 clocks before E rises, and the cycle ends as E falls. That
-gives 9 to 18 clocks per cycle depending on E phase. The IACK autovector
-now runs as such a cycle.
+6 clocks and high for 4). /VMA asserts 2 clocks before E rises, at least one
+clock after /VPA is recognised, and the cycle ends as E falls. That gives 10
+to 19 clocks per cycle depending on E's phase, as in the manual's figures B-4
+and B-5 (9 to 18 until rev 1.39). The IACK autovector now runs as such a cycle.
 
 New `mot_68000_bus_grant.sv` implements /BR, /BG and /BGACK arbitration:
 - /BG asserts 1.5 clocks after /BR.
-- The CPU finishes its own cycle and then floats the bus until /BGACK is
-  released, re-granting if /BR is still asserted.
+- The CPU finishes its own cycle and then floats the bus until 1.5 clocks
+  after /BGACK is released, re-granting, with no cycle of its own in between,
+  if /BR is still asserted.
+- /BG negates 1.5 clocks after the device has the bus.
 - A /BR withdrawn before /BGACK is ignored.
 
 A bus error while stacking a group-0 frame, or during the reset vector
@@ -576,10 +579,7 @@ Verification:
   peripheral, and a double bus fault halts it.
 - 22 RTL mutations are each caught.
 
-Modelling choices that should be checked against the MC68000 user's manual
-timing diagrams: the exact /VMA-to-E alignment rule above (and so the 9-18
-clock range), /BG negating as soon as /BGACK is seen (the datasheet allows
-a delay), and E's phase after reset (unspecified; E starts low). Not
+E's phase after reset is unspecified in the manual; here E starts low. Not
 modelled: the RESET instruction's /RESET output (since added, with RESET, in
 memory-operand slice 8), the TAS read-modify-write cycle (memory TAS, added in
 slice 4, runs as two ordinary bus cycles), address error
@@ -914,11 +914,11 @@ order they should be tackled.
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. The third-party MCL68 opcode test runs clean (18 documented EASy68K errata). Next, golden-reference instruction vectors (Gate 17). | Met: per-gate directed tests pass, and the MCL68 functional test program runs clean. |
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
-| Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
+| Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (10-19 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
 | Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 18 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
-| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,667 cases, 12 of them with a masked interrupt pending. | Seven cases exceed the table by 2 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,660 of 1,667 cases meet the datasheet; the other seven are pinned to their measured excess. |
+| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,722 cases, 12 of them with a masked interrupt pending. | Seven cases exceed the table by 2 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,660 of 1,667 cases meet the datasheet; the other seven are pinned to their measured excess. |
 
 ### Staged Design Gates
 
@@ -1729,6 +1729,7 @@ make gate11_sim_sv2v    # software regression on sv2v's Verilog
 make gate11_osu018      # Yosys -> OSU018, OpenSTA at 30 ns
 make gate11_sim_osu018  # software regression on the gate-level netlist
 make gate11_ml505       # ISE 14.7 on the XC5VLX50T-1FF1136
+make gate11_sim_ml505   # software regression on the ML505 netlist
 ```
 
 Outputs go to `syn/out/` (git-ignored); the scripts are in `syn/`.
@@ -1747,12 +1748,12 @@ The flow:
 
 | Metric | Value |
 | --- | --- |
-| Cells | 39,020 (2,359 `DFFSR` flops, 17 `TBUFX1`) |
-| Cell area | 1.44 mm² (1,435,709 µm²) |
-| Setup, worst slack at 30 ns | +8.6 ns (TNS 0) |
+| Cells | 40,579 (2,408 `DFFSR` flops, 17 `TBUFX1`) |
+| Cell area | 1.50 mm² (1,495,220 µm²) |
+| Setup, worst slack at 30 ns | +7.7 ns (TNS 0) |
 | Hold, worst slack | +0.05 ns |
 
-These are estimates with ideal clocks and no placement, routing or parasitics. The
+These (rev 1.39, 2026-12-19) are estimates with ideal clocks and no placement, routing or parasitics. The
 gate-level netlist passes the whole software regression (`make gate11_sim_osu018`,
 cell `specify` delays, 40 ns `i_clk`).
 
@@ -1764,16 +1765,17 @@ No pin locations are given, because this characterises the core alone.
 
 | Metric | Value |
 | --- | --- |
-| Slice LUTs | 11,278 of 28,800 (39%) |
-| Slice registers | 2,253 of 28,800 (7%): 2,252 flip-flops and one latch-thru (a route-through, not a latch) |
-| Occupied slices | 3,706 of 7,200 (51%) |
+| Slice LUTs | 12,556 of 28,800 (43%) |
+| Slice registers | 2,327 of 28,800 (8%): 2,326 flip-flops and one latch-thru (a route-through, not a latch) |
+| Occupied slices | 4,704 of 7,200 (65%) |
 | DSP48E | 2 of 48 (the MULU/MULS multiplier) |
 | Bonded IOBs | 64 of 480 |
-| Timing at 30 ns | All constraints met: minimum period 29.901 ns (33.44 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
+| Timing at 30 ns | All constraints met: minimum period 29.932 ns (33.41 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
 
-PAR stops improving once a constraint is met, so 29.901 ns is not the part's limit;
-XST's own estimate before placement is 19.27 ns (51.9 MHz). Figures from the 2026-12-07
-run after the `BUG-080` fix (Gate 11 itself: 10,373 LUTs, 1,786 registers, 28.928 ns).
+PAR stops improving once a constraint is met, so 29.932 ns is not the part's limit;
+XST's own estimate before placement is 20.58 ns (48.6 MHz). Figures from the 2026-12-19
+run at rev 1.39 (2026-12-07, after the `BUG-080` fix: 11,278 LUTs, 2,253 registers,
+29.901 ns; Gate 11 itself: 10,373 LUTs, 1,786 registers, 28.928 ns).
 
 ## Cycle Timing (Gate 13)
 
@@ -1805,8 +1807,9 @@ destination are read in the window before. Time the bus was granted away or halt
 in STOP or RESET, is real and is not carried. `/DTACK` wait clocks add to the window (the bus unit's
 `o_wait`), so a wait state lengthens an instruction as it does on the chip. An exception has a
 window of its own: it begins at the entry when the exception is taken at a boundary (interrupt,
-trace, address or bus error, reset) and is the instruction's own window when the instruction
-raises it (TRAP, CHK, privilege, illegal). The run-time values the table reads (the
+trace, reset) or a bus cycle fails (bus error), and is the instruction's own window when the
+instruction raises it (TRAP, CHK, privilege, illegal, and an address error, which adds the
+time the instruction had used by the access that failed). The run-time values the table reads (the
 condition, the DBcc counter, a shift count, a bit number) are taken at retire, before the
 instruction changes them.
 
@@ -1835,7 +1838,7 @@ next state:
   work and delivered at its boundary, gated by the governor.
 
 **Measuring.** `sw/timing_regression.py` (`make gate13`) builds batches of cases from
-`sw/cycle_table.py` (1,667: MOVE with every source and destination, the ALU family, the
+`sw/cycle_table.py` (1,722: MOVE with every source and destination, the ALU family, the
 immediates, single-operand instructions, shifts, bit operations, control flow, MOVEM,
 extended-precision and BCD, CHK, MOVE to SR, MOVEP, MULx/DIVx with edge-case operands, and
 12 of these again with a masked level-3 interrupt pending, which must cost no time),
@@ -1843,10 +1846,14 @@ four back-to-back copies of each, and runs them on the program bench, which logs
 instruction's retire (`+COMMITS`); a case's time is the gap from the third copy to the
 fourth. Branches and jumps land past a run of NOPs so that the destination really has to be
 fetched; 31 more cases send branches, jumps, calls, returns and TRAP to destinations of one to
-five words, 17 take a CHK, zero-divide or TRAPV trap, and one is a polling loop. Sixteen `exg` before the copies let the setup's own
+five words, 17 take a CHK, zero-divide or TRAPV trap, and one is a polling loop. Another 53
+cover the other exceptions (illegal instruction, lines A and F, privilege violation, trace,
+address error), interrupts with a supplied vector and by autovector, raised at different points
+of different instructions, RESET and STOP; two run a multiply or divide from memory straight
+after a divide that overflowed. Sixteen `exg` before the copies let the setup's own
 overrun run out first. `sw/timing_known.txt` pins the exceptions.
 
-**Results.** No case is faster than the datasheet, and 1,660 of 1,667 are no slower. The seven
+**Results.** No case is faster than the datasheet, and 1,715 of 1,722 are no slower. The seven
 exceptions are 2 clocks over:
 
 | Case | Datasheet | Measured | Why |
@@ -1865,19 +1872,24 @@ a few clocks later than on the chip.
 - The exception times: TRAP #n, TRAPV, illegal instruction, lines A and F, privilege violation
   and trace 34; CHK 38, or 40 when Dn is negative and bound - Dn comes out positive in 16 bits,
   plus the operand's address time; zero divide 38 plus the same; interrupt 44; bus and address
-  error 50. TRAP, TRAPV, CHK, lines A and F and the privilege violation agree with every trap
-  of those kinds in the SingleStepTests/m68000 vectors (checked 2026-12-19), which come from
+  error 50. An address error also adds the clocks the instruction had used by the access that
+  failed. TRAP, TRAPV, CHK, lines A and F, the privilege violation and all 55,606 address
+  errors agree with the SingleStepTests/m68000 vectors (checked 2026-12-19), which come from
   MAME's microcoded core; the others are the manual's. None has been checked against a chip.
+- The manual does not say how soon a stopped 68000 sees an interrupt, or when in an
+  instruction a request is last looked at. The STOP cases pin this core's own wake-up time,
+  and a request that arrives once a shift or multiply has begun is taken an instruction later.
+- An interrupt's 44 clocks count the acknowledge cycle as four; an autovectored one is
+  synchronised to `E` and takes 10 to 19.
+- After a bus error the 50 clocks start when the failed bus cycle ends.
 - Wait states: each `/DTACK` wait clock extends the window by one clock. This is verified
   functionally with 0, 1 and 2 wait states (the cycle cases run with none).
-- Interrupt, trace, bus and address error, STOP and RESET windows follow the table but are not
-  covered by cases in the cycle regression yet.
+- The bus error window follows the table but is not covered by a case in the cycle regression.
 - The prefetch queue is deeper than the 68000's (three words counting the one in flight, against one),
   so self-modifying code that rewrites the next instructions sees stale words for a few more
   instructions than on the chip, and a program that writes each instruction into memory just
   ahead of its fetch needs the core's `READ_AHEAD = 0` parameter (the three oldest benches
   set it). Gate 14 takes this up.
-- The Gate 11 synthesis flows have not been re-run on the changed RTL (see Remaining Work).
 
 ## Golden-Reference Vectors (Gate 17)
 
@@ -1898,8 +1910,12 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
   later the bench compares D0-D7, A0-A6, USP, SSP, SR, the PC (MAME's PC is the next
   instruction's address plus 4, the prefetch; plus 0 after `STOP`) and every RAM byte
   the test lists. An odd next PC is followed to the address-error boundary.
-- Clock counts are only reported (a histogram of measured minus expected), not
-  checked: Gate 13 covers timing.
+- Clock counts are only reported (histograms of measured minus expected, one of them for
+  address errors; `+CLOCKS` lists each difference), not checked: Gate 13 covers timing. Since
+  rev 1.39 every address error and all but 98 of the other 261,262 passing tests that are
+  timed are exact: `JSR (xxx).L` runs a clock over in 40 (the known exception, as this bench
+  sees it), and `BTST Dn,#imm` takes 8 clocks, as the manual's table has it, where the vectors
+  have 10 (58 tests).
 
 `sw/run_step_tests.py` runs every file and compares the passes with
 `sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
@@ -2034,6 +2050,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.39 | 2026-12-19 | _pending_ | **Exception, interrupt and bus hand-over timing corrected against the manual; the ML505 netlist simulated, and a fault in it fixed (`VER-069`).** (1) Interrupts and traces came out a clock short; an overrun before one is now carried into it. (2) An address error adds the clocks the instruction had used by then: all 55,606 in the SingleStepTests vectors are exact (before, the 50 clocks started afresh). (3) A multiply or divide read the previous one's time until its own was ready, so one after an overflowing divide could be released early; `AND.L Dn,(An)` and `(An)+` had EXG's time in the table. (4) An M6800 cycle takes 10 to 19 clocks (was 9 to 18): `/VMA` asserts 2 clocks before E rises, at least one after `/VPA` is recognised. (5) `/BG` negates 1.5 clocks after `/BGACK`, the bus comes back 1.5 clocks after its release, and a request still pending is granted with no cycle of the core's in between. (6) `ASR` of a negative value and `ASL`'s V were wrong in XST's netlist, because XST 14.7 builds `>>>` as an unsigned shift; rewritten without it. 55 new Gate 13 cases (1,722 in all); new `make gate11_sim_ml505`. `make regression`, `questa_all`, `step_check` (317,380 of 317,500, as before) and `make gate11` pass: OSU018 40,579 cells, setup +7.7 ns; ML505 12,556 LUTs, 30 ns met at 29.932 ns; the ML505 netlist passes all 21 programs. | - |
 | 1.38 | 2026-12-19 | `bd8e8dab` | **TRAP, CHK and zero-divide times corrected; lint clean again.** The table had TRAP #n 38 clocks, CHK 44 and zero divide 42, with no operand address time. They are 34, 38 or 40 plus the address time, and 38 plus the address time. TRAP and CHK match every trap in the SingleStepTests vectors; zero divide is the manual's. 17 new Gate 13 cases (1,667 in all). `make gate11_lint` failed on two unused signals: `mot_68000_branch_unit`'s `i_is_branch` input is gone, and `mot_68000_bcd` no longer computes a carry it drops. | - |
 | 1.37 | 2026-12-19 | `2d2f4255` | **An instruction's overrun is made up in the next ones (`FEAT-038`).** The core commits an instruction only when its whole prefix (up to three words) is here, where the 68000 starts with two, so a branch, jump, call, return or exception onto a longer instruction cost up to 18 clocks too many, and the timing governor never gave them back. The governor now starts the next window's count at the overrun; time lost to bus grant, `/HALT`, STOP or RESET is not carried. Gate 13 gains 32 cases (changes of flow onto one to five words, TRAP, a polling loop): of 1,650, the old core ran 37 slow and this one 7, all an absolute long jump or call 2 clocks over; none is fast. `jmp (An)`, `jsr (An)`, `rtr`, `rte` and `bsr.w` + `rts` now match. On the Mega Drive, plain 68000 loops went from 2-4% slower than MAME 0.242 to within 0.1%. `sw/Makefile` fetches vasm from the Internet Archive if the author's link fails (it did in December 2026) and checks its SHA-256. | `FEAT-038` (CPU part) |
 | 1.36 | 2026-12-16 | `4ce688cc` | **`HALT_INPUT` parameter: Vivado builds a `tri1` `/HALT` as a constant 0.** With `HALT_INPUT = 0` the bus unit's halt input is the core's own double fault, not `t_halt_n`; the default (1) is unchanged. `md` and `ng` set it to 0: on the Mega Drive's ZedBoard image the 68000 never started a bus cycle, because Vivado synthesised `md`'s pulled-up `/HALT` net, driven only by `1'b0` or `z`, as a constant 0. See [/HALT Input](#halt-input). The Mega Drive and Neo Geo ZedBoard `make sim_check` pass. | `FEAT-047` |

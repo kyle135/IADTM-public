@@ -37,6 +37,7 @@ IRQ1_DELAY      equ     BENCH_IO+4     ; W: request 1's delay
 IRQ1_LEVEL      equ     BENCH_IO+6     ; W: request 1's level; arms it
 RESET_LEN       equ     BENCH_IO+8     ; R: bus states /RESET was low, last RESET
 RESET_COUNT     equ     BENCH_IO+10    ; R: RESET pulses so far
+IRQ_VECTOR      equ     BENCH_IO+18    ; W: vector number of an interrupt (0: autovector)
 
 ;--- macros -----------------------------------------------------------------------------
 

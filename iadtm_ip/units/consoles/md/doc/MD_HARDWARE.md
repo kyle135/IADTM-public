@@ -214,8 +214,11 @@ For a window access `md_zbus` **becomes a 68000 bus master**:
    `/LDS` for an odd one), and waits for `/DTACK`.
 4. It releases the bus and the Z80.
 
-Each access holds the 68000 off its bus for 33-64 master clocks (47 on average), and the
-Z80 on `/WAIT` for 30-60, depending on where the request lands in the 68000's cycle.
+Each access holds the 68000 off its bus for 34-64 master clocks (50 on average), and the
+Z80 on `/WAIT` for 30-60, depending on where the request lands in the 68000's cycle. (47 on
+average until `mot_68000` rev 1.39, which takes its bus back 1.5 clocks after `/BGACK` is
+released, as the 68000 manual has it, and not at once.) MAME charges the 68000 nothing for
+these accesses, so `make timing_check` shows `md` behind it while the Z80 reads the ROM.
 
 ### BUSREQ and RESET from the 68000
 

@@ -23,8 +23,10 @@
 //   $F0000A R  number of RESET instruction pulses so far
 //   $F00010 W  timing mark: +MARKS=<file> logs the bus-state count at the start of the
 //              write cycle (sw/timing_regression.py)
-// /IPL carries the higher raised level; interrupts are autovectored (/VPA on the
-// acknowledge cycle), and acknowledging a level withdraws the requests at it. A bus
+//   $F00012 W  interrupt vector: 0 (the reset value) answers the acknowledge cycle with
+//              /VPA (autovector); anything else with /DTACK and this vector number
+// /IPL carries the higher raised level, and acknowledging a level withdraws the requests
+// at it. A bus
 // cycle while the CPU drives /RESET low fails the run.
 //
 // Plusargs:
@@ -108,6 +110,7 @@ module mot_68000_program_tb;
     logic        irq0_armed, irq1_armed;
     logic [15:0] irq0_cnt, irq1_cnt;
     logic [ 2:0] w_lvl0, w_lvl1;
+    logic [ 7:0] irq_vector;                    // 0: autovector
     logic [15:0] rst_len, rst_len_cur, rst_count;
     logic        r_rst_prev;
     int          ce_period;                     // +CE_PERIOD
@@ -120,10 +123,11 @@ module mot_68000_program_tb;
     assign w_iack   = !as_n && (fc == 3'b111);
     assign w_io     = (w_badr[23:5] == 19'h78000) && (fc != 3'b111);
     assign berr_n   = !(!as_n && !w_iack && !w_io && (!w_mapped || (w_rom && !rd_wr_n)));
-    assign dtack_n  = !(!as_n && !w_iack && berr_n && (as_states >= 2 + 2*waits));
-    assign vpa_n    = !w_iack;                  // Autovectored interrupts
+    assign dtack_n  = !(!as_n && (!w_iack || irq_vector != 8'd0) && berr_n && (as_states >= 2 + 2*waits));
+    assign vpa_n    = !(w_iack && irq_vector == 8'd0);
     assign w_io_rdat = (adr[4:1] == 4'd4) ? rst_len : (adr[4:1] == 4'd5) ? rst_count : 16'h0000;
-    assign dat = (!as_n && rd_wr_n && !w_iack && (w_mapped || w_io))
+    assign dat = (!as_n && rd_wr_n && w_iack && irq_vector != 8'd0) ? {8'h00, irq_vector}
+               : (!as_n && rd_wr_n && !w_iack && (w_mapped || w_io))
                ? (w_io ? w_io_rdat : mem[adr[19:1]]) : 16'hzzzz;
 
     // Clock enable: high at phases 0 and ce_period/2 of every ce_period clocks.
@@ -139,7 +143,9 @@ module mot_68000_program_tb;
         if (!rst_n) begin
             irq0_delay <= 16'd0; irq0_level <= 3'd0; irq0_armed <= 1'b0; irq0_cnt <= 16'd0;
             irq1_delay <= 16'd0; irq1_level <= 3'd0; irq1_armed <= 1'b0; irq1_cnt <= 16'd0;
+            irq_vector <= 8'd0;
         end else if (ce) begin
+            if (!as_n && !rd_wr_n && w_io && adr[4:1] == 4'd9 && !lds_n) irq_vector <= dat[7:0];
             if (irq0_armed && irq0_cnt != 16'd0) irq0_cnt <= irq0_cnt - 16'd1;
             if (irq1_armed && irq1_cnt != 16'd0) irq1_cnt <= irq1_cnt - 16'd1;
             if (w_iack && (w_lvl0 == adr[3:1])) irq0_armed <= 1'b0;

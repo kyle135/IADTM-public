@@ -34,7 +34,7 @@ vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JO
 vl_run   = ./obj_dir_$(1)/V$(1)
 
 .PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
-	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 \
+	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 gate11_sim_ml505 \
 	gate12 gate12_sw gate13 timing_probe ce_check step_check
 
 help:
@@ -74,6 +74,7 @@ help:
 	@echo "  gate11_osu018                     - Yosys mapped to OSU018 + OpenSTA at the 30 ns i_clk"
 	@echo "  gate11_sim_osu018                 - sw/ regression on the OSU018 gate-level netlist"
 	@echo "  gate11_ml505                      - ISE 14.7 implementation + timing on the ML505's XC5VLX50T"
+	@echo "  gate11_sim_ml505                  - sw/ regression on the ML505 netlist (needs gate11_ml505)"
 	@echo "  gate12                            - Gate 12: system bring-up (ROM/RAM/I-O map) with the smoke and primes programs"
 	@echo "  gate13                            - Gate 13: instruction cycle counts vs the datasheet table (sw/timing_regression.py)"
 	@echo "  clean                             - Remove generated build artifacts"
@@ -184,7 +185,7 @@ GATE11_ISE_BIN    := $(GATE11_ISE_HOME)/bin/lin64
 GATE11_ML505      := $(GATE11_OUT)/ml505
 GATE11_ML505_PART := xc5vlx50t-1-ff1136
 
-gate11: gate11_lint gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505
+gate11: gate11_lint gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 gate11_sim_ml505
 
 gate11_lint:
 	$(VERILATOR) --lint-only -Wall --top-module $(TOP_NAME) \
@@ -248,6 +249,15 @@ gate11_ml505: $(GATE11_V)
 	@grep -A3 '^Slice Logic Utilization' $(GATE11_ML505)/mot_68000_map.mrp || true
 	@grep -E 'Timing summary|Timing errors|Score|Minimum period|Maximum frequency' $(GATE11_ML505)/mot_68000.twr
 	@grep -q 'Timing errors: 0' $(GATE11_ML505)/mot_68000.twr
+
+# The software regression on the placed and routed ML505 netlist, with our own models of
+# its cells and no delays: that XST built what the RTL says. Needs gate11_ml505 first.
+# netgen adds an SDF call and a glbl module, which Verilator has no use for.
+gate11_sim_ml505:
+	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/netgen -sim -ofmt verilog -w \
+		-pcf mot_68000.pcf mot_68000.ncd mot_68000_netgen.v > netgen.log
+	sed -e '/sdf_annotate/d' -e '/^endmodule/q' $(GATE11_ML505)/mot_68000_netgen.v > $(GATE11_ML505)/mot_68000_netlist.v
+	cd sw && python3 run_regression.py --design ../syn/mot_68000_ml505_cells.sv ../$(GATE11_ML505)/mot_68000_netlist.v
 
 #------------------------------------------------------------------------------
 # Gate 12: system bring-up. The core in a 68000-style memory map (ROM, RAM, I/O, a /BERR

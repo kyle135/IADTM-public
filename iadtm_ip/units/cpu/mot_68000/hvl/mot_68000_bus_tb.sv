@@ -247,9 +247,12 @@ module mot_68000_bus_tb;
         if (bg_n !== 1'b0) $fatal(1, "ARB: /BG not asserted 3 bus states after /BR");
         wait_released("ARB");
         bgack_n = 1'b0;
-        tick;
+        for (int i = 0; i < 3; i++) begin
+            if (bg_n !== 1'b0) $fatal(1, "ARB: /BG negated %0d bus states after /BGACK, expected 3", i);
+            tick;
+        end
         br_n = 1'b1;
-        if (bg_n !== 1'b1) $fatal(1, "ARB: /BG still asserted once /BGACK was taken");
+        if (bg_n !== 1'b1) $fatal(1, "ARB: /BG still asserted 3 bus states after /BGACK");
         expect_quiet("ARB", 60);
         bgack_n = 1'b1;
         expect_resume("ARB");

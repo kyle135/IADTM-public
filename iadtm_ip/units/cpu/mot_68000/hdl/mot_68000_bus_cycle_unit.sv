@@ -32,9 +32,10 @@
 //      rerun: the cycle ends normally, the bus is floated (o_float) until /HALT is
 //      negated, then the same cycle runs again. /VPA without /DTACK makes this an M6800
 //      peripheral cycle, synchronised to E (CLK/10: low for 6 clocks, high for 4, both
-//      edges on CLK falling edges). /VMA asserts on the first CLK falling edge at which
-//      E is low and at least 2 clocks remain before E rises; read data is latched
-//      and /AS, /UDS, /LDS and /VMA are negated as E falls. An interrupt-acknowledge
+//      edges on CLK falling edges). As in the manual's figures B-4 and B-5, /VMA asserts
+//      exactly 2 clocks before E rises and at least one clock after /VPA is recognised at
+//      the end of S4; read data is latched and /AS, /UDS, /LDS and /VMA are negated as E
+//      falls. The cycle takes 10 to 19 clocks, by E's phase. An interrupt-acknowledge
 //      cycle (FC=111) answered by /VPA runs the same M6800 cycle and reports an
 //      autovector request (o_vpa); its data is ignored.
 //
@@ -157,8 +158,8 @@ module mot_68000_bus_cycle_unit
     assign w_e_nxt     = (r_e_cnt == E_PERIOD - 5'd1) ? 5'd0 : r_e_cnt + 5'd1;
     // A cycle starts on the next CLK rising edge, i.e. from a CLK-low state.
     assign w_can_start = !r_clk && !i_hold && i_halt_n;
-    // /VMA may assert entering a CLK-low state with E low and >= 2 clocks before E rises.
-    assign w_vma_ok    = !w_e_nxt[0] && (w_e_nxt <= VMA_LATEST);
+    // /VMA asserts entering the CLK-low state 2 clocks before E rises.
+    assign w_vma_ok    = (w_e_nxt == VMA_LATEST);
 
     assign w_as = (r_state == S2) || (r_state == S3) || (r_state == S4) || (r_state == SW) ||
                   (r_state == S5) || (r_state == S6) || (r_state == M_SYNC) || (r_state == M_VMA);
@@ -180,7 +181,9 @@ module mot_68000_bus_cycle_unit
     assign o_e         = (r_e_cnt >= E_RISE);
     assign o_clk       = r_clk;
     assign o_cycle_act = (r_state != IDLE) && (r_state != RERUN);
-    assign o_wait      = (r_state == SW) || ((r_state == S4) && r_sw) || (r_state == M_SYNC) || (r_state == M_VMA);
+    // The last two M_VMA states stand for an ordinary cycle's S5 and S6: not waits.
+    assign o_wait      = (r_state == SW) || ((r_state == S4) && r_sw) || (r_state == M_SYNC) ||
+                         ((r_state == M_VMA) && (r_e_cnt < E_PERIOD - 5'd2));
     assign o_float     = (r_state == RERUN) || ((r_state == IDLE) && !i_halt_n);
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : BUS_CYCLE
@@ -243,7 +246,7 @@ module mot_68000_bus_cycle_unit
                         r_state <= S5;
                     end else if (!i_vpa_n) begin
                         r_iack_vpa <= (r_fc == FC_CPU_SPACE);
-                        r_state    <= w_vma_ok ? M_VMA : M_SYNC;
+                        r_state    <= M_SYNC;
                     end else begin
                         r_state <= SW;
                         r_sw    <= 1'b1;

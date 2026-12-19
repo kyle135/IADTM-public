@@ -11,17 +11,13 @@
 //      low 6 bits of a data register) or the memory form's fixed count of 1. Built
 //      entirely from Verilog's native variable-amount shift operators rather than a
 //      bit-serial loop:
-//        - ASL/LSL/LSR use built-in << / >> (zero-fill); ASR uses a signed >>> so it
-//          sign-extends natively, including for counts >= the operand width.
+//        - ASL/LSL/LSR use built-in << / >> (zero-fill); ASR is the same right shift
+//          with the emptied bits filled from the sign, for counts >= the width too.
 //        - The carry/extend bit out is the *last* bit that would have exited the
 //          operand, computed directly from the count rather than by iterating.
-//        - ASL overflow (V) is detected by re-shifting the signed operand right by
-//          (width-1-count) [clipped to width-1] and comparing against an all-sign-bit
-//          value: this is true iff any bit shifted through the sign position during
-//          the count differed from the original sign, without needing to inspect
-//          every intermediate step. A count of the width or more shifts every bit
-//          through the sign position and a zero in after them, so V is then set for
-//          any nonzero operand (even all ones, whose sign only changes at the end).
+//        - ASL overflow (V): any two neighbours among the top count + 1 bits differ, so
+//          the sign changes at some point of the shift. A count of the width or more
+//          shifts every bit through the sign and a zero after them: V if any bit is 1.
 //        - ROL/ROR are a width-W circular rotate (count mod W); ROXL/ROXR are
 //          modeled as a (W+1)-bit circular rotate of {X, data}, which naturally
 //          reproduces the datasheet's zero-count behaviour (X unaffected, C=X, data
@@ -75,11 +71,10 @@ module mot_68000_shift_unit
     //-----------------------------------------------------------------------------------
     logic [7:0] b_data;
     logic [7:0] b_shl, b_lsr;
-    logic signed [7:0] b_asr_s;
     logic [7:0] b_asr;
     logic       b_c_left, b_c_lsr, b_c_asr;
     logic [3:0] b_eff_cnt_v, b_eff_shift_v;
-    logic signed [7:0] b_chk_s;
+    logic [6:0] b_chg;
     logic       b_v_asl;
     logic [5:0] b_rot_amt;
     logic [7:0] b_rol, b_ror;
@@ -92,11 +87,10 @@ module mot_68000_shift_unit
     //-----------------------------------------------------------------------------------
     logic [15:0] w_data;
     logic [15:0] w_shl, w_lsr;
-    logic signed [15:0] w_asr_s;
     logic [15:0] w_asr;
     logic        w_c_left, w_c_lsr, w_c_asr;
     logic [4:0]  w_eff_cnt_v, w_eff_shift_v;
-    logic signed [15:0] w_chk_s;
+    logic [14:0] w_chg;
     logic        w_v_asl;
     logic [5:0]  w_rot_amt;
     logic [15:0] w_rol, w_ror;
@@ -109,11 +103,10 @@ module mot_68000_shift_unit
     //-----------------------------------------------------------------------------------
     logic [31:0] l_data;
     logic [31:0] l_shl, l_lsr;
-    logic signed [31:0] l_asr_s;
     logic [31:0] l_asr;
     logic        l_c_left, l_c_lsr, l_c_asr;
     logic [5:0]  l_eff_cnt_v, l_eff_shift_v;
-    logic signed [31:0] l_chk_s;
+    logic [30:0] l_chg;
     logic        l_v_asl;
     logic [5:0]  l_rot_amt;
     logic [31:0] l_rol, l_ror;
@@ -133,6 +126,10 @@ module mot_68000_shift_unit
 
     // ROXL/ROXR counts reduced modulo 9, 17 and 33 (the size plus X) by conditional
     // subtraction: i_count is at most 63, and XST 14.7 only accepts % by a power of 2.
+    //
+    // No >>> here: XST 14.7 takes these as unsigned shifts, without a warning, and ASR of a
+    // negative value and ASL's V came out wrong in its netlist. ASR fills the bits a logical
+    // shift empties; ASL sets V if any two neighbours of the top count + 1 bits (x_chg) differ.
     logic [5:0]   r9_a, r9_b, r17_a;
 
     //-----------------------------------------------------------------------------------
@@ -141,15 +138,14 @@ module mot_68000_shift_unit
     assign b_data   = i_data[7:0];
     assign b_shl    = b_data << i_count;
     assign b_lsr    = b_data >> i_count;
-    assign b_asr_s  = $signed(b_data);
-    assign b_asr    = b_asr_s >>> i_count;
+    assign b_asr    = b_lsr | (b_data[7] ? ~({8{1'b1}} >> i_count) : 8'd0);
     assign b_c_left = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd8) ? b_data[8 - i_count] : 1'b0;
     assign b_c_lsr  = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd8) ? b_data[i_count - 1] : 1'b0;
     assign b_c_asr  = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd8) ? b_data[i_count - 1] : b_data[7];
     assign b_eff_cnt_v   = (i_count > 6'd7) ? 4'd7 : i_count[3:0];
     assign b_eff_shift_v = 4'd7 - b_eff_cnt_v;
-    assign b_chk_s  = b_asr_s >>> b_eff_shift_v;
-    assign b_v_asl  = (i_count >= 6'd8)  ? (b_data != 8'd0)  : (b_chk_s != {8{b_data[7]}});
+    assign b_chg    = (b_data[7:1] ^ b_data[6:0]) >> b_eff_shift_v;
+    assign b_v_asl  = (i_count >= 6'd8)  ? (b_data != 8'd0)  : (b_chg != 7'd0);
     assign b_rot_amt = i_count % 6'd8;
     assign b_rol = (b_rot_amt == 6'd0) ? b_data : ((b_data << b_rot_amt) | (b_data >> (6'd8 - b_rot_amt)));
     assign b_ror = (b_rot_amt == 6'd0) ? b_data : ((b_data >> b_rot_amt) | (b_data << (6'd8 - b_rot_amt)));
@@ -168,15 +164,14 @@ module mot_68000_shift_unit
     assign w_data   = i_data[15:0];
     assign w_shl    = w_data << i_count;
     assign w_lsr    = w_data >> i_count;
-    assign w_asr_s  = $signed(w_data);
-    assign w_asr    = w_asr_s >>> i_count;
+    assign w_asr    = w_lsr | (w_data[15] ? ~({16{1'b1}} >> i_count) : 16'd0);
     assign w_c_left = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd16) ? w_data[16 - i_count] : 1'b0;
     assign w_c_lsr  = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd16) ? w_data[i_count - 1] : 1'b0;
     assign w_c_asr  = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd16) ? w_data[i_count - 1] : w_data[15];
     assign w_eff_cnt_v   = (i_count > 6'd15) ? 5'd15 : {1'b0, i_count[3:0]};
     assign w_eff_shift_v = 5'd15 - w_eff_cnt_v;
-    assign w_chk_s  = w_asr_s >>> w_eff_shift_v;
-    assign w_v_asl  = (i_count >= 6'd16) ? (w_data != 16'd0) : (w_chk_s != {16{w_data[15]}});
+    assign w_chg    = (w_data[15:1] ^ w_data[14:0]) >> w_eff_shift_v;
+    assign w_v_asl  = (i_count >= 6'd16) ? (w_data != 16'd0) : (w_chg != 15'd0);
     assign w_rot_amt = i_count % 6'd16;
     assign w_rol = (w_rot_amt == 6'd0) ? w_data : ((w_data << w_rot_amt) | (w_data >> (6'd16 - w_rot_amt)));
     assign w_ror = (w_rot_amt == 6'd0) ? w_data : ((w_data >> w_rot_amt) | (w_data << (6'd16 - w_rot_amt)));
@@ -194,15 +189,14 @@ module mot_68000_shift_unit
     assign l_data   = i_data;
     assign l_shl    = l_data << i_count;
     assign l_lsr    = l_data >> i_count;
-    assign l_asr_s  = $signed(l_data);
-    assign l_asr    = l_asr_s >>> i_count;
+    assign l_asr    = l_lsr | (l_data[31] ? ~({32{1'b1}} >> i_count) : 32'd0);
     assign l_c_left = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd32) ? l_data[32 - i_count] : 1'b0;
     assign l_c_lsr  = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd32) ? l_data[i_count - 1] : 1'b0;
     assign l_c_asr  = (i_count == 6'd0) ? 1'b0 : (i_count <= 6'd32) ? l_data[i_count - 1] : l_data[31];
     assign l_eff_cnt_v   = (i_count > 6'd31) ? 6'd31 : i_count;
     assign l_eff_shift_v = 6'd31 - l_eff_cnt_v;
-    assign l_chk_s  = l_asr_s >>> l_eff_shift_v;
-    assign l_v_asl  = (i_count >= 6'd32) ? (l_data != 32'd0) : (l_chk_s != {32{l_data[31]}});
+    assign l_chg    = (l_data[31:1] ^ l_data[30:0]) >> l_eff_shift_v;
+    assign l_v_asl  = (i_count >= 6'd32) ? (l_data != 32'd0) : (l_chg != 31'd0);
     assign l_rot_amt = i_count % 6'd32;
     assign l_rol = (l_rot_amt == 6'd0) ? l_data : ((l_data << l_rot_amt) | (l_data >> (6'd32 - l_rot_amt)));
     assign l_ror = (l_rot_amt == 6'd0) ? l_data : ((l_data >> l_rot_amt) | (l_data << (6'd32 - l_rot_amt)));

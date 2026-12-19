@@ -176,13 +176,13 @@ frames (byte for byte in MAME's colours) and the sound, the sound in two steps:
 So the two systems starting at different points of a frame does not count.
 
 **Status.** 17 of the 18 examples match, all rerun on 2026-12-19 in Verilator with the timer
-reload fix in `ng_lspc`, `mot_68000` rev 1.38 and the sound changes below (`06-sound-adpcma` and
-`16-sound-music` in Questa too, with the same figures):
+reload fix in `ng_lspc`, `mot_68000` rev 1.39 and the sound changes below (with rev 1.38,
+`06-sound-adpcma` and `16-sound-music` in Questa too, with Verilator's figures):
 
 | Example | Frames equal | Sound | Result |
 | --- | --- | --- | --- |
 | `09-horizontal-sync` | 1 of 12 (0 before) | not compared | Fails: the per-line wobble is 2 steps behind MAME (6 before) |
-| `16-sound-music` | 37 of 40, the rest written while drawn | 235 writes equal; -0.20 dB, the rest 26.3 dB down (18.7 before, 20 needed) | Matches |
+| `16-sound-music` | 37 of 40, the rest written while drawn | 235 writes equal; -0.20 dB, the rest 25.6 dB down (20 needed; 26.3 with `mot_68000` rev 1.38, 18.7 before the sound changes) | Matches |
 | `06-sound-adpcma` | All but at most one, written while drawn | 250 writes equal; -0.22 dB, the rest 28.7 dB down | Matches |
 | `15-sound-adpcmb` | All but at most one, written while drawn | 44 writes equal; -0.19 dB, the rest 29.8 dB down | Matches |
 | The other 14 | All but at most one, written while drawn | Silent in both | Match |

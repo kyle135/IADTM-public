@@ -292,8 +292,8 @@ module mot_68000_bus_cycle_tb;
             if (vma_at < 0 || e_rise_at < 0 || e_fall_at < 0)
                 $fatal(1, "M6800 cycle (phase %0d): VMA %0d, E rise %0d, E fall %0d\n VMA %s\n E   %s",
                        ph, vma_at, e_rise_at, e_fall_at, t_vma, t_e);
-            if (t_clk[vma_at] != "0" || t_e[vma_at] != "0" || e_rise_at - vma_at < 4)
-                $fatal(1, "M6800 cycle (phase %0d): VMA asserted too late or off a CLK falling edge\n VMA %s\n E   %s\n CLK %s",
+            if (t_clk[vma_at] != "0" || t_e[vma_at] != "0" || e_rise_at - vma_at != 4)
+                $fatal(1, "M6800 cycle (phase %0d): VMA not asserted 2 clocks before E rises\n VMA %s\n E   %s\n CLK %s",
                        ph, t_vma, t_e, t_clk);
             // /AS, /VMA negate in the state E falls (S7), which is the cycle's last state.
             if (e_fall_at != n_states - 1 || t_as[e_fall_at] != "1" || t_vma[e_fall_at] != "1" ||
@@ -303,8 +303,8 @@ module mot_68000_bus_cycle_tb;
             if (n_states < min_len) min_len = n_states;
             if (n_states > max_len) max_len = n_states;
         end
-        if (min_len != 18 || max_len != 36)
-            $fatal(1, "M6800 cycle length range %0d-%0d bus states, expected 18-36 (9-18 clocks)",
+        if (min_len != 20 || max_len != 38)
+            $fatal(1, "M6800 cycle length range %0d-%0d bus states, expected 20-38 (10-19 clocks)",
                    min_len, max_len);
 
         // --- IACK: /VPA autovector (E-synchronised) and /DTACK vector -------------------

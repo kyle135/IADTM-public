@@ -80,9 +80,10 @@ below are defined in `harness_head.inc`):
 | `$F00008` | `RESET_LEN` | R | Bus states `/RESET` was low during the last RESET instruction |
 | `$F0000A` | `RESET_COUNT` | R | RESET instruction pulses so far |
 | `$F00010` | `MARK` | W | With `+MARKS=<file>`, logs the bus-state count at the start of the write cycle |
+| `$F00012` | `IRQ_VECTOR` | W | 0 (after reset): `/VPA` answers an interrupt acknowledge, an autovector. Otherwise `/DTACK` answers it with this vector |
 
 `/IPL` carries the higher of the raised levels. Interrupts are autovectored (vector
-24 + level), and acknowledging a level withdraws the requests at that level. A bus
+24 + level) unless `IRQ_VECTOR` says otherwise, and acknowledging a level withdraws the requests at that level. A bus
 cycle while the CPU drives `/RESET` low fails the run.
 
 ## Tests

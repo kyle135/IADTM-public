@@ -42,6 +42,8 @@ module mot_68000_cycle_table
     output logic [ 8:0] o_clocks,               // The instruction's time in clocks
     input  wire  [ 7:0] i_exc_vector,           // Exception being processed
     input  wire         i_chk_neg,              // CHK trapped on Dn < 0, after passing the bound
+    input  wire         i_ae_operand,           // Address error on an operand or a JMP/JSR target
+    input  wire         i_ae_second,            // ...MOVE's destination, or the second of two operands
     output logic [ 8:0] o_exc_clocks            // Its time in clocks
 );
 
@@ -313,8 +315,7 @@ module mot_68000_cycle_table
                     t = {4'd0, eb} + i_md_clocks;                             // MULU/MULS, DIVU/DIVS
                 end else if (op[8:4] == 5'b10000) begin                       // SBCD / ABCD
                     t = op[3] ? 9'd18 : 9'd6;
-                end else if (op[15:12] == 4'hC && op[8] && (op[7:4] == 4'b0100 || op[7:4] == 4'b1000 ||
-                                                             op[7:4] == 4'b1001)) begin
+                end else if (op[15:12] == 4'hC && op[8] && (op[7:4] == 4'b0100 || op[7:3] == 5'b10001)) begin
                     t = 9'd6;                                                 // EXG
                 end else if (op[8]) begin                                     // Dn,<ea>
                     t = (is_long ? 9'd12 : 9'd8) + {4'd0, is_long ? el : eb};
@@ -361,13 +362,44 @@ module mot_68000_cycle_table
         o_clocks = t;
     end : TABLE
 
+    // The part of an instruction that runs before an operand's odd address faults; the
+    // manual's 50 clocks of address error processing follow. From the address errors of
+    // SingleStepTests/m68000 (MAME's microcoded core).
+    logic [8:0] ae_t;
+
+    always_comb begin : ADDRESS_ERROR_TABLE
+        ae_t = 9'd4 + {4'd0, eb};                                             // A read of the operand
+        case (op[15:12])
+            4'h0: ae_t = (is_long ? 9'd12 : 9'd8) + {4'd0, eb};               // The immediate comes first
+            4'h1, 4'h2, 4'h3: if (i_ae_second)                                // MOVE's write: all of it
+                ae_t = {4'd0, move_src(ek, op[15:12] == 4'h2)} + {4'd0, move_dst(dk, 1'b0)} +
+                       ((dk == K_PRE) ? 9'd4 : 9'd0) -
+                       // From memory to (xxx).L the write comes before the last word is fetched
+                       ((dk == K_ABSL && !reg_or_imm) ? 9'd4 : 9'd0);
+            4'h4: begin
+                if (op[11:7] == 5'b11101)                                     // JMP, JSR
+                    ae_t = {4'd0, jmp_t(ek)};
+                else if (op[11:3] == 9'b111001011)                            // UNLK
+                    ae_t = 9'd8;
+                else if (op[11] && op[9:7] == 3'b001)                         // MOVEM
+                    ae_t = 9'd8 + ((ek == K_PRE) ? 9'd4 : {4'd0, eb});
+            end
+            4'h9, 4'hD: if (op[8] && op[7:6] != 2'b11 && op[5:3] == 3'b001)   // SUBX, ADDX
+                ae_t = !i_ae_second ? 9'd10 : is_long ? 9'd18 : 9'd14;
+            4'hB: if (op[8] && op[7:6] != 2'b11 && op[5:3] == 3'b001)         // CMPM
+                ae_t = !i_ae_second ? 9'd8 : is_long ? 9'd16 : 9'd12;
+            default: ;
+        endcase
+    end : ADDRESS_ERROR_TABLE
+
     // Exception processing times (User's Manual table 8-14); an interrupt includes a
     // four-clock acknowledge cycle. Zero divide and CHK add their operand's EA time. TRAP,
     // TRAPV, CHK, lines A and F and the privilege violation are as in SingleStepTests/m68000
     // (MAME's microcoded core); zero divide is the manual's (the vectors have none).
     always_comb begin : EXCEPTION_TABLE
         case (i_exc_vector)
-            8'd2, 8'd3:   o_exc_clocks = 9'd50;                               // Bus error, address error
+            8'd2:         o_exc_clocks = 9'd50;                               // Bus error
+            8'd3:         o_exc_clocks = 9'd50 + (i_ae_operand ? ae_t : 9'd0); // Address error
             8'd4:         o_exc_clocks = 9'd34;                               // Illegal instruction
             8'd5:         o_exc_clocks = 9'd38 + {4'd0, eb};                  // Zero divide
             8'd6:         o_exc_clocks = (i_chk_neg ? 9'd40 : 9'd38) + {4'd0, eb}; // CHK

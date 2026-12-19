@@ -116,7 +116,8 @@ module mot_68000_step_tb;
     string       vec_path;
     int          max_tests = 1 << 30, show = 10, trace = 0;
     int          n_run = 0, n_pass = 0, n_fail = 0, n_skip = 0, n_timeout = 0, n_fail_ae = 0, n_ae = 0;
-    int          clk_hist [int];
+    int          clk_hist [int];                 // Measured - expected clocks: count
+    int          ae_hist [int];                  // The same, for address-error tests
 
     function automatic void put_pre(input int w, input logic [15:0] v); pre[w] = v; endfunction
 
@@ -155,7 +156,7 @@ module mot_68000_step_tb;
         string       tag, name;
         logic [31:0] ir [0:18], fr [0:18], pf0, pf1, v;
         int          n, a, b, clocks, rc;
-        int          bcount, cyc, t0;
+        int          bcount, cyc, t0, tc, te, over;
         bit          bad, skip, ae;
         logic [31:0] got_pc;
 
@@ -200,10 +201,14 @@ module mot_68000_step_tb;
             // its boundary comes next, then the test's. At a boundary w_next_fetch_pc is
             // the next instruction's address (MAME's final PC, m_au, is that + 4), and the
             // finished instruction's results are written on that clock: sample one later.
-            bcount = 0; cyc = 0; t0 = -1; got_pc = 32'hFFFFFFFF;
+            bcount = 0; cyc = 0; t0 = -1; tc = -1; te = -1; over = -1; got_pc = 32'hFFFFFFFF;
             while (cyc < 40000) begin
                 @(posedge clk);
                 cyc++;
+                if ((t0 >= 0) && (tc < 0) && dut.w_fc_valid) begin      // the test's commit
+                    tc = cyc;
+                    over = -1;
+                end else if ((tc >= 0) && (over < 0)) over = int'(dut.r_win_cnt);   // what the RTE left to make up
                 if (boundary) begin
                     bcount++;
                     if (trace) $display("  [%0d] boundary %0d pc=%08h next=%08h sr=%04h", cyc, bcount,
@@ -224,6 +229,12 @@ module mot_68000_step_tb;
             for (int i = 0; i < 7; i++) snap_a[i] = dut.w_reg_a[i];
             snap_usp = dut.w_reg_usp; snap_ssp = dut.w_reg_ssp; snap_sr = dut.w_sr;
             foreach (mem[k]) snap_mem[k] = mem[k];
+            // Its time runs to where the governor lets the next instruction go (a state
+            // short of 2 x clocks after the commit), or to its own last bus cycle if that
+            // is later. STOP has no next instruction, and is not timed.
+            te = cyc + 1;
+            for (int i = 0; (i < 1200) && !dut.r_win_ok; i++) begin @(posedge clk); te++; end
+            if (dut.r_stopped) tc = -1;
             n_run++;
             bad = (cyc >= 40000);
             if (bad) n_timeout++;
@@ -243,11 +254,16 @@ module mot_68000_step_tb;
                 end
             end
             rc = $fscanf(fd, " L %h", clocks);
-            if (t0 >= 0) clk_hist[(cyc - t0) / 2 - clocks]++;
 
             // Address-error tests end in the address-error handler (vector 3 at $0C).
             ae = ({8'h00, fr[18][23:0]} == ({rd_init(12), rd_init(13), rd_init(14), rd_init(15)} & 32'h00FFFFFF) + 32'd4);
             if (ae) n_ae++;
+            if (tc >= 0) begin
+                n = (te - tc + over + 1) / 2 - clocks;
+                if (ae) ae_hist[n]++; else clk_hist[n]++;
+                if ((n != 0) && $test$plusargs("CLOCKS"))
+                    $display("CLK %s%s measured %0d, expected %0d", name, ae ? " (address error)" : "", n + clocks, clocks);
+            end
             if (bad && ae) n_fail_ae++;
             // +AEDUMP: the frame the core stacked for each address-error test (status,
             // access address, IR, SR, PC), for working out the 68000's frame rules.
@@ -279,6 +295,8 @@ module mot_68000_step_tb;
                  vec_path, n_run, n_pass, n_fail, n_timeout, n_skip, n_ae, n_fail_ae);
         $write("[step_tb] measured clocks - test clocks:");
         foreach (clk_hist[k]) $write(" %0d:%0d", k, clk_hist[k]);
+        $write("; address errors:");
+        foreach (ae_hist[k]) $write(" %0d:%0d", k, ae_hist[k]);
         $display("");
         if (n_fail != 0) $fatal(1, "[step_tb] FAIL");
         $display("[step_tb] PASS");
