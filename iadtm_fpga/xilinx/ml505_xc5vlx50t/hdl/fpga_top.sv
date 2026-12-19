@@ -1340,8 +1340,8 @@ module fpga_top
 
     // The CPU's EJTAG TAP on USER3 (IR 0x3E2), for OpenOCD through host/ejtag_bridge.py
     // (FEAT-086). TCK is 25 MHz / 48, about 520 kHz, slow enough for the core's
-    // processor-access handshake to keep up with OpenOCD's queued scans. The RTL keeps
-    // up at 25 MHz / 24; Yosys's netlist of the core, simulated, needs 48 (BUG-090).
+    // processor-access handshake to keep up with OpenOCD's queued scans: in simulation
+    // the core, RTL and Yosys's netlist alike, keeps up at 25 MHz / 16.
     ml505_ejtag_tunnel #(.N(116), .HALF(24), .CHAIN(3)) u_ejtag_tunnel
     (   .i_clk    ( w_clk          ),
         .i_rst_n  ( w_rst_n        ),

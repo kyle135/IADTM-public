@@ -445,8 +445,20 @@ with Yosys's Xilinx cell models and ISE's `DSP48E` model, in place of the RTL co
 extraction had re-encoded the EJTAG TAP's state machine (reset by TRST) into one that
 never reached Shift-DR, while the RTL scans its IDCODE. The script now turns FSM
 extraction off for the whole core (`fsm_encoding "none"`). With that, the netlist
-passes OpenOCD's 18 checks at 48 core clocks per TCK; at 24 it loses FASTDATA words,
-where the RTL does not (open, `BUG-090`).
+passes OpenOCD's 18 checks, in about two hours.
+
+`make netlist_check` is the quick form, a few minutes: it simulates the CPU's Verilog
+(sv2v's output) and Yosys's netlist of it in `hvl/ml505_cpu_netlist_tb`, which enters
+debug mode over the TAP and streams 64 words through FASTDATA. Every word must arrive
+and the two bus logs must match cycle for cycle, at 16, 24 and 48 core clocks per TCK.
+Run it after a change to the core, to `split_cpu.py` or to Yosys.
+
+OpenOCD waits at most one second of real time for a processor access
+(`wait_for_pracc_rw`). A netlist simulates so slowly (a third of a millisecond per
+second) that a single missed poll can use that up, and OpenOCD then stops with "Fastdata
+access Failed". That is the simulation's speed, not the core: the RTL behind a 0.3 s
+delay per scan fails the same way, and the netlist passes once OpenOCD's clock is slowed.
+A TCK too fast for the core gives "mini program did not return to start" instead.
 
 The CPU is built without its FPU (`FPU_ENABLE = 0`): with it the design needs about
 30,100 LUTs of the 28,800, and no firmware here uses CP1. With the FPU back, the
@@ -558,10 +570,9 @@ one's Capture-DR the CPU has only two or three TCK periods to take the word, run
 its loop, and ask for the next. In simulation 12 core clocks per TCK loses words,
 16 works (OpenOCD then also prints a harmless "Failed to enter Debug Mode!", which
 it does when it checks DM one scan too soon), and 20 and 24 work cleanly. Yosys's
-netlist of the core (see [Build](#build)), simulated in the same bench, loses
-FASTDATA words at 24 and passes all 18 checks at 48, so the tunnel uses 48 (`HALF =
-24`, TCK about 520 kHz). Why the netlist needs more margin than the RTL is still
-open (`BUG-090`).
+netlist has the same limit, cycle for cycle (`make netlist_check`, see
+[Build](#build)). The tunnel uses 48 (`HALF = 24`, TCK about 520 kHz), three times what
+the core needs.
 
 **In simulation.** `make ejtag_check` builds `hvl/ml505_ejtag_tunnel_tb` (the
 tunnel and `mips32_1x1` at 25 MHz, a `BSCAN_VIRTEX5` model driven as the FPGA's

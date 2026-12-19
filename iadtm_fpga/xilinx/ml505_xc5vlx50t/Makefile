@@ -155,7 +155,7 @@ FIRMWARE_SRC := $(wildcard $(BOARD_ROOT)/sw/src/*) $(wildcard $(BOARD_ROOT)/sw/s
 IMPACT := $(ISE_BIN)/impact
 OPENOCD := /NAS/tools/oss-cad-suite/bin/openocd
 
-.PHONY: all verilog synth bit timing program program-hs2 firmware clean tool-check display ejtag_check
+.PHONY: all verilog synth bit timing program program-hs2 firmware clean tool-check display ejtag_check netlist_check
 
 all: bit
 
@@ -259,6 +259,31 @@ ejtag_check:
 		-Wno-MULTITOP $(addprefix -I,$(call uniq,$(ALL_VERILOG_INCLUDE))) --Mdir $(EJTAG_TB_DIR) \
 		-o V$(EJTAG_TB) $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(EJTAG_TB_FILES)
 	cd $(EJTAG_RUN_DIR) && $(BOARD_ROOT)/hvl/run_ejtag_check.sh $(EJTAG_TB_DIR)/V$(EJTAG_TB) $(OPENOCD_SIM)
+
+# Yosys's netlist of the CPU against the source it was made from (BUG-090): both run
+# hvl/ml505_cpu_netlist_tb.sv, the netlist with Yosys's Xilinx cell models and ISE's DSP48E
+# (its glbl.GSR tied low), and their bus logs must match cycle for cycle at each TCK rate
+# of NETLIST_HALF (core clocks per half period). A few minutes, most of it the build.
+NETLIST_TB     := ml505_cpu_netlist_tb
+NETLIST_DIR    ?= $(BUILD_DIR)/netlist_check
+NETLIST_HALF   ?= 8 12 24
+YOSYS_CELLS    ?= $(abspath $(dir $(YOSYS))/../share/yosys/xilinx/cells_sim.v)
+DSP48E_MODEL   ?= $(abspath $(ISE_BIN)/../../verilog/src/unisims/DSP48E.v)
+NETLIST_VFLAGS := --binary --sv --timing -j 4 --top-module $(NETLIST_TB) -Wno-fatal -Wno-lint -Wno-style \
+                  -Wno-TIMESCALEMOD -Wno-MULTITOP -o sim
+
+netlist_check: $(CPU_V) $(CPU_YS)
+	mkdir -p $(NETLIST_DIR)
+	sed -e 's#mips32_1x1\.v$$#$(abspath $(CPU_V))#' -e 's#^write_edif.*#write_verilog -noattr netlist.v#' $(CPU_YS) > $(NETLIST_DIR)/netlist.ys
+	sed "s/tri0 *GSR *= *glbl\.GSR;/wire GSR = 1'b0;/" $(DSP48E_MODEL) > $(NETLIST_DIR)/DSP48E.v
+	cd $(NETLIST_DIR) && $(YOSYS) -q -l netlist_yosys.log netlist.ys > netlist_yosys.out 2>&1
+	cd $(NETLIST_DIR) && $(VERILATOR) $(NETLIST_VFLAGS) --Mdir obj_rtl $(abspath $(CPU_V)) $(BOARD_ROOT)/hvl/$(NETLIST_TB).sv > obj_rtl.log 2>&1
+	cd $(NETLIST_DIR) && $(VERILATOR) $(NETLIST_VFLAGS) --Mdir obj_net -DNETLIST netlist.v $(YOSYS_CELLS) DSP48E.v \
+		$(BOARD_ROOT)/hvl/$(NETLIST_TB).sv > obj_net.log 2>&1
+	cd $(NETLIST_DIR) && set -e; for h in $(NETLIST_HALF); do for v in rtl net; do \
+		mkdir -p $$v.$$h; (cd $$v.$$h && ../obj_$$v/sim +half=$$h > sim.log); \
+		echo "$$v: $$(grep '^half' $$v.$$h/sim.log)"; grep -q '^\[PASS\]' $$v.$$h/sim.log; done; \
+		cmp rtl.$$h/bus.log net.$$h/bus.log; echo "half $$h: $$(wc -l < rtl.$$h/bus.log) bus events identical"; done
 
 # Board bench in Verilator (VER-068): hvl/ml505_board_tb.sv runs fpga_top, built from the
 # same sources as the bitstream, with stand-ins for the Virtex-5 primitives, the JTAG user
