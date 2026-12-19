@@ -35,6 +35,16 @@ A run passes when the bench prints a pass line and no failure line; `tools.mk` c
 log, not only the exit code. Board projects have their own Makefiles under `iadtm_fpga/`;
 each board README gives its toolchain (ISE 14.7, Vivado or Quartus) and build steps.
 
+## Where work goes: `main`, and nothing else
+
+This repository has no branches. Everything is on `origin/main`, so that is where to look for
+the current state, and finished, tested work is pushed straight to it.
+
+- Start from the latest `main`: `git fetch`, then `git pull --rebase`.
+- Don't push any other branch, and don't leave finished work on one machine only.
+- To work beside someone else in the same clone, use a worktree without a branch
+  (`git worktree add --detach <dir> origin/main`) and push with `git push origin HEAD:main`.
+
 ## Continuous integration
 
 GitHub Actions run on every push that touches the units concerned: `iadtm_ip_sanity`
