@@ -299,6 +299,35 @@ def cases_control() -> list[Case]:
     out.append(Case("bsr.w + rts", ["bsr.w .l@@", "bra.s .e@@", ".l@@:", "rts", ".e@@:"], 18 + 16 + 10))
     out.append(Case("rtr", ["pea .t@@(pc)", "move.w d3,-(a7)", "rtr", skip, ".t@@:"], 16 + 8 + 20))
     out.append(Case("rte", ["pea .t@@(pc)", "move.w #$2700,-(a7)", "rte", skip, ".t@@:"], 16 + 12 + 20))
+    out += cases_flow_prefix(skip)
+    return out
+
+
+# A change of flow onto an instruction of two words or more. The 68000 starts it with two
+# words and reads the rest inside its own time; the core starts it with the whole prefix, so
+# it has to win the difference back (until 2026-12-19 it did not: each took 4 clocks or more
+# too many, which the NOP destinations above do not show).
+def cases_flow_prefix(skip: str) -> list[Case]:
+    out = []
+    dest = {"2-word": ("move.b $10(a0),d0", 12), "3-word": ("move.b (SCRATCH).l,d0", 16),
+            "3-word imm": ("move.l #$12345678,d0", 12), "4-word": ("move.w #$1234,(SCRATCH).l", 20),
+            "5-word": ("move.l #$12345678,(SCRATCH).l", 28)}
+    for name, (ins, t) in dest.items():
+        out.append(Case(f"bra.s to {name}", ["bra.s .t@@", skip, ".t@@:", ins], 10 + t))
+        out.append(Case(f"bcc.s taken to {name}", ["moveq #0,d3", "beq.s .t@@", skip, ".t@@:", ins], 4 + 10 + t))
+        out.append(Case(f"jmp abs.L to {name}", ["jmp (.t@@).l", skip, ".t@@:", ins], 12 + t))
+        out.append(Case(f"jsr (An) to {name}", ["lea .t@@(pc),a5", "jsr (a5)", skip, ".t@@:", ins], 8 + 16 + t))
+        out.append(Case(f"rts to {name}", ["bsr.s .l@@", ins, "bra.s .e@@", ".l@@:", "rts", ".e@@:"],
+                        18 + 16 + t + 10))
+    # An exception's time also ends with two words of its handler read. TRAP is 38 clocks in the
+    # core's table (MAME has 34 for the 68000); these cases check the handler's part, not that figure.
+    for name, (ins, t) in {"1-word": ("nop", 4), **dest}.items():
+        out.append(Case(f"trap + rte, handler {name}",
+                        ["move.l #.h@@,($94).l", "trap #5", "bra.s .e@@", ".h@@:", ins, "rte", ".e@@:"],
+                        28 + 38 + t + 20 + 10))
+    # A polling loop, as a program waits for an interrupt: the test and the branch, three times.
+    out.append(Case("polling loop", ["moveq #2,d3", ".t@@:", "move.b (SCRATCH).l,d0", "dbf d3,.t@@"],
+                    4 + 3 * 16 + 2 * 10 + 14))
     return out
 
 

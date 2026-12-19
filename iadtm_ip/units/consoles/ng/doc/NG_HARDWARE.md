@@ -261,9 +261,10 @@ at the first pixel of line `$1F0`.
 
 A 32-bit counter on the pixel clock. A reload copies in the timer value, and the event
 (level 2, if enabled) comes value + 1 pixels later. `REG_LSPCMODE` chooses when it reloads:
-at each event, on a `REG_TIMERLOW` write, and/or at frame start (line `$F8` here; it should
-be the first vertical-blank line, see [Known Limits](#13-known-limits)). Games use it for raster
-effects, interrupting at a chosen pixel.
+at each event, on a `REG_TIMERLOW` write, and/or once a frame, after pixel 286 of the first
+vertical-blank line (`$1F0`). The position is MAME 0.242's, 1,146 master clocks into the line;
+the NeoGeo Development Wiki says the start of that line's horizontal blank, which would be
+about 60 pixels later. Games use the timer for raster effects, interrupting at a chosen pixel.
 
 ### Auto-animation
 
@@ -405,10 +406,7 @@ The levels come from ymfm and MAME, not from a board measurement.
 
 - **AES only:** MVS registers, the SM1 and SFIX board ROMs, backup RAM, DIP switches and
   memory cards are not built.
-- **The frame-start timer reload** (`REG_LSPCMODE` D6) comes at line `$F8`, 16 lines after the
-  first vertical-blank line, where the wiki and MAME put it.
-- **CPU timing** (Gate 9): `mot_68000` takes 4 or more clocks too many when a branch, call or
-  return lands on an instruction of three or more words. Two ngdevkit examples still fail;
+- **Compatibility** (Gate 9): two ngdevkit examples still differ from MAME;
   [NG_GATES.md](NG_GATES.md#gate-9-compatibility) has the analysis.
 - **The LSPC's own access slots** are not modelled; sprite list changes show 1-2 lines
   earlier than in MAME.

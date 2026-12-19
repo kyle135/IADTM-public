@@ -16,8 +16,8 @@
 //                   word read back; A15 never changes; fast VRAM mirrors every 2 Ki words;
 //                   reads never move the address; offsets 4-7 read as 0-3
 //    lspc_timer     reload at 0 (period value + 1 pixels for 1, 15, 383 and 1000), one
-//                   shot without D7, reload on REG_TIMERLOW with D5, reload at frame
-//                   start with D6, interrupt only with D4
+//                   shot without D7, reload on REG_TIMERLOW with D5, reload after
+//                   pixel 286 of line $1F0 with D6 (both modes), interrupt only with D4
 //    lspc_timer_stop REG_TIMERSTOP in the 312-line mode: no timer event in the first
 //                   16 and last 16 lines; the counter holds there
 //    lspc_auto_anim the counter advances every speed + 1 frames (speeds 0 and 2) and
@@ -315,19 +315,25 @@ module ng_lspc_tb;
         reg_wr(3'd5, 16'd10);
         wait_pix(200);
         check(te_at[0].size() == 0, "lspc_timer", "loaded without D5");
-        // Reload at frame start (D6): one event value + 1 pixels after each frame start.
-        te_at[0].delete();
-        reg_wr(3'd4, 16'h0000); reg_wr(3'd5, 16'd500);
-        reg_wr(3'd3, 16'h0050);                      // D6, D4
-        wait_frame_start(0); wait_frame_start(0); wait_pix(600);
-        check(te_at[0].size() == 2, "lspc_timer", $sformatf("frame reload: %0d events", te_at[0].size()));
-        if (te_at[0].size() == 2) begin
-            check(te_at[0][1] - fs_at[0][fs_at[0].size()-1] == 501 ||
-                  te_at[0][1] - fs_at[0][fs_at[0].size()-1] == 502, "lspc_timer",
-                  $sformatf("frame reload: event %0d pixels after frame start",
-                            te_at[0][1] - fs_at[0][fs_at[0].size()-1]));
-            check(te_at[0][1] - te_at[0][0] == 264 * LINE_PIX, "lspc_timer", "frame reload spacing");
+        // Reload once a frame (D6), after pixel 286 of line $1F0: the event comes value + 1
+        // pixels later, so 287 + 501 pixels after the V-blank pulse at pixel 0.
+        for (int p = 0; p < 2; p++) begin
+            use_p = p[0];
+            reg_wr(3'd4, 16'h0000); reg_wr(3'd5, 16'd500);
+            reg_wr(3'd3, 16'h0050);                  // D6, D4
+            wait_frame_start(p);
+            te_at[p].delete(); ti_at[p].delete(); vb_at[p].delete();
+            wait_frame_start(p); wait_frame_start(p);
+            check(te_at[p].size() == 2 && ti_at[p].size() == 2 && vb_at[p].size() == 2, "lspc_timer",
+                  $sformatf("frame reload, mode %0d: %0d events, %0d interrupts in 2 frames", p,
+                            te_at[p].size(), ti_at[p].size()));
+            for (int e = 0; e < te_at[p].size() && e < vb_at[p].size(); e++)
+                check(te_at[p][e] - vb_at[p][e] == 287 + 501, "lspc_timer",
+                      $sformatf("frame reload, mode %0d: event %0d pixels after V-blank", p,
+                                te_at[p][e] - vb_at[p][e]));
+            reg_wr(3'd3, 16'h0000);
         end
+        use_p = 0;
         reg_wr(3'd3, 16'h0000);
         $display("[ng_lspc_tb] check lspc_timer: one shot, D5, D6 and D4 done");
 

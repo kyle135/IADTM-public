@@ -79,6 +79,10 @@ def render(case: ct.Case, index: int) -> list[str]:
             out.append(line if line.endswith(":") else f"        {line}")
         return out
 
+    # The core wins back the time an instruction overran in the ones after it, and the bra.s above
+    # can leave it some to win back. Let it, so that the copies measure the case alone: each EXG
+    # has 2 idle clocks and leaves the registers and the condition codes as they are.
+    lines += ["        dcb.w   16,$CF47              ; exg d7,d7"]
     lines += body(0) + body(1) + [f"c{index}_c:"] + body(2) + [f"c{index}_d:"] + body(3) + [f"c{index}_e:"]
     return lines
 
@@ -104,8 +108,9 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
     hex_image.write_text(mkhex.bin_to_hex(binary.read_bytes()), encoding="ascii")
     commits = OUT_DIR / f"{name}.commits"
     commits.write_text("")
+    # +ROM_TOP=0: the TRAP cases write their vector, which the bench otherwise refuses.
     r = run([str(PTB), f"+HEX={hex_image}", f"+TEST_NAME={name}", f"+COMMITS={commits}",
-             "+MAX_CYCLES=3000000", *EXTRA_PLUSARGS], timeout=600)
+             "+MAX_CYCLES=3000000", "+ROM_TOP=0", *EXTRA_PLUSARGS], timeout=600)
     result = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("[PASS]", "[FAIL]"))]
     if not result or not result[0].startswith("[PASS]"):
         print(f"{name}: {result[0] if result else 'no result line'}")

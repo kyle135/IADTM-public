@@ -165,46 +165,40 @@ sample.
 `ng_cart_tb` and in MAME 0.242's `aes` with the same BIOS and input script, and compares the
 frames (byte for byte in MAME's colours) and the sound (lined up and gain-fitted).
 
-**Status.** 16 of the 18 examples match. All 18 were rerun on 2026-12-19 in Questa, with the
-2026-12-09 CPU fixes in (`mot_68000` rev 1.30, `zil_z80` rev 1.6) and the first run's inputs.
-The same two fail:
+**Status.** 16 of the 18 examples match. All 18 were rerun on 2026-12-19 in Questa, first as
+the RTL stood and again after that day's two fixes (the timer reload in `ng_lspc`, and
+`mot_68000` rev 1.37), with the first run's inputs. The same two fail, by less:
 
 | Example | Frames equal | Sound | Result |
 | --- | --- | --- | --- |
-| `09-horizontal-sync` | 0 of 12 | not compared | Fails: the per-line wobble is 6 steps behind MAME, as before the CPU fixes |
-| `16-sound-music` | 37 of 40 | -0.54 dB, the rest 14.6 dB below MAME's level (20 needed) | Fails on sound |
+| `09-horizontal-sync` | 1 of 12 (0 before) | not compared | Fails: the per-line wobble is 2 steps behind MAME (6 before) |
+| `16-sound-music` | 37 of 40 | -0.46 dB, the rest 18.7 dB below MAME's level (14.6 before, 20 needed) | Fails on sound |
 | The other 16 | All but at most one frame, written while drawn | Silent in both, or within 1 dB with the rest at least 25 dB down | Match |
 
-**`09-horizontal-sync`, traced 2026-12-19.** The program moves a sprite one wobble step at every
-timer interrupt (one a line) and clears the step count after each vertical blank. The
-interrupt handler saves and restores every register, so it takes about 604 of a line's 768
-CPU clocks, and a small error in the rest moves the clear by whole lines. Three causes, each
-confirmed with experimental RTL that is not committed:
+**`09-horizontal-sync`.** The program moves a sprite one wobble step at every timer interrupt
+(one a line) and clears the step count after each vertical blank. The interrupt handler saves
+and restores every register, so it takes about 604 of a line's 768 CPU clocks, and a small
+error in the rest moves the clear by whole lines. There were three causes:
 
-1. **`ng_lspc` reloads the timer on the wrong line.** With `REG_LSPCMODE` D6, the NeoGeo
-   Development Wiki reloads it "at the beginning of the hblank of the first vblank line", and
-   so does MAME; `ng_lspc` does it at line `$F8`, 16 lines later. Reloading in line `$1F0`
-   alone: 4 steps behind.
-2. **`mot_68000` runs long after a change of flow.** It starts an instruction only when its
-   whole prefix (up to three words) is here, where the 68000 needs two. A branch, call or
-   return to a three-word instruction so costs 4 clocks or more too many, and the timing
-   governor never gives an overrun back: `move.b abs.l,d0` / taken `beq.s` takes 30 clocks
-   instead of 26. Gate 13 misses it because its branches land on NOPs. Carrying the overrun
-   into the next window gives 26, and 603.5 clocks for the interrupt on average (MAME 604.5).
-   Alone: 3 steps behind.
-3. **MAME 0.242 draws ahead of the hardware.** With both changes the program keeps step with
-   MAME (the clear comes 6,364-6,380 clocks after the vertical-blank acknowledge, MAME's
-   6,374), but the picture is still 2 steps behind: `ng` shows a sprite write half a line to a
-   line later, through its line buffers, while MAME shows it on a line that began about a
-   line before the write. This is not an `ng` fault, so the example cannot match frame for
-   frame with the present check.
+1. **`ng_lspc` reloaded the timer on the wrong line. Fixed.** The once-a-frame reload
+   (`REG_LSPCMODE` D6) came at line `$F8`; it belongs in the first vertical-blank line, 16 lines
+   earlier (see [The timer](NG_HARDWARE.md#the-timer)).
+2. **`mot_68000` ran long after a change of flow. Fixed.** It starts an instruction only when
+   its whole prefix (up to three words) is here, where the 68000 needs two, so a branch, call or
+   return to a three-word instruction cost 4 clocks or more too many: `move.b abs.l,d0` / taken
+   `beq.s` took 30 clocks instead of 26. The timing governor now makes an overrun up in the
+   instructions that follow, and Gate 13 has cases for it.
+3. **MAME 0.242 draws ahead of the hardware. Open.** The remaining 2 steps: `ng` shows a sprite
+   write half a line to a line later, through its line buffers, while MAME shows it on a line
+   that began about a line before the write. This is not an `ng` fault, so the example cannot
+   match frame for frame with the present check.
 
 The interrupt's match is partly luck: `ng` waits for the 68000's `E` clock in an autovectored
 acknowledge, MAME 0.242 does not, and without the wait `ng`'s interrupt is about 12 clocks
 shorter than MAME's.
 
-**`16-sound-music`** has not been traced. With the two experimental changes the rest is 18.4 dB
-below MAME's level instead of 14.6, so part of it has the same causes.
+**`16-sound-music`** has not been traced. The two fixes took the rest from 14.6 to 18.7 dB below
+MAME's level, so part of it had the same causes.
 
 No commercial title has been tried.
 

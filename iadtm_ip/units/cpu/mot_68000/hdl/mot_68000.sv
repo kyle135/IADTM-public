@@ -540,6 +540,9 @@ module mot_68000
     logic        r_win_exc;                     // The window is an exception's
     logic [ 7:0] r_win_vec;                     // ...and that exception's vector
     logic        w_win_restart;                 // An exception entry begins a new window
+    logic signed [11:0] r_win_over;             // States the window has run past its time, if it ended now
+    logic        r_win_void;                    // The window was stalled from outside: carry nothing
+    logic        w_win_stall;                   // ...it is now
     logic [ 8:0] w_ct_clocks;                   // Cycle table: the instruction's clocks
     logic [ 8:0] w_ct_exc_clocks;               // Cycle table: the exception's clocks
     logic [ 8:0] w_win_clocks;                  // The window's length in CPU clocks
@@ -2194,7 +2197,13 @@ module mot_68000
     // on the real chip. The bus cycles themselves run as fast as the engine allows; the
     // governor holds the next instruction's delivery (and any trace or interrupt taken at
     // the boundary) until the window has run its time, so the instruction takes exactly
-    // the datasheet's clocks. An instruction that already takes longer is not shortened.
+    // the datasheet's clocks. An instruction that takes longer is not shortened, but the next
+    // ones are, until the time is made up: the chip starts an instruction with two words of
+    // it read and reads the rest in the instruction's own time, while this core starts it
+    // with the whole prefix, so after a change of flow the prefix's third and later words
+    // are read in the window before. r_win_over holds the overrun and starts the next
+    // window's count. Time the bus was granted away or halted, or spent in STOP or RESET, is
+    // real and is not made up (wait clocks never enter the count).
     // An exception has a window of its own: it begins at the entry when it is taken at a
     // boundary (interrupt, trace, address error, bus error, reset), and is the
     // instruction's own when the instruction raises it (TRAP, CHK, privilege, illegal).
@@ -2214,12 +2223,17 @@ module mot_68000
                                              w_take_adr_err || w_exc_buserr || w_opaddr_err);
     assign w_win_clocks  = r_win_exc ? w_ct_exc_clocks : w_ct_clocks;
 
+    localparam logic signed [11:0] WIN_CARRY_MAX = 12'sd63;
+    assign w_win_stall   = w_bus_hold || w_bus_release || w_bus_float || r_stopped || (r_xs == X_RST);
+
     always_ff @(posedge i_clk or negedge i_rst_n) begin : WINDOW
         if (!i_rst_n) begin
             r_win_cnt <= 10'd0;
             r_win_ok  <= 1'b0;
             r_win_exc <= 1'b0;
             r_win_vec <= 8'd0;
+            r_win_over <= 12'sd0;
+            r_win_void <= 1'b0;
             r_t_cc    <= 1'b0;
             r_t_dbx   <= 1'b0;
             r_t_cnt   <= 6'd0;
@@ -2231,10 +2245,18 @@ module mot_68000
                 r_t_cnt <= w_sel_d_reg9[5:0];
                 r_t_bit <= w_bit_num[4];
             end
-            if (w_fc_valid || w_win_restart)
+            if (w_win_restart)
                 r_win_cnt <= 10'd0;
+            else if (w_fc_valid)
+                r_win_cnt <= (r_win_void || w_win_stall || (r_win_over <= 12'sd0)) ? 10'd0
+                           : (r_win_over > WIN_CARRY_MAX) ? WIN_CARRY_MAX[9:0] : r_win_over[9:0];
             else if (r_win_cnt != 10'h3FF && !w_bus_wait)       // /DTACK wait clocks add to the time
                 r_win_cnt <= r_win_cnt + 10'd1;
+            // The count reaches 2 x clocks - 1 in the state an exact window ends; this is
+            // registered, so it is worked out a state early.
+            r_win_over <= $signed({2'b00, r_win_cnt}) + (w_bus_wait ? 12'sd1 : 12'sd2)
+                        - $signed({2'b00, w_win_clocks, 1'b0});
+            r_win_void <= !w_fc_valid && !w_win_restart && (r_win_void || w_win_stall);
             r_win_ok <= !w_fc_valid && !w_win_restart &&
                         (({1'b0, r_win_cnt} + 11'(WIN_K)) >= {1'b0, w_win_clocks, 1'b0});
             if (w_stack_start && (w_exc_trigger || w_boot_trigger)) begin

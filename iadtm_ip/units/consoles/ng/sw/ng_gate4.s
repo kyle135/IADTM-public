@@ -40,6 +40,7 @@ LINE_FIRST      equ     $0F8            ; 264-line mode
 LINE_VBLANK     equ     $1F0
 LINE_ACTIVE     equ     $110            ; first active line
 FRAME_LINES     equ     264
+RELOAD_PIX      equ     287             ; pixels of line $1F0 before the timer's D6 reload
 TIMEOUT         equ     200000          ; polls before giving up
 
 ;--- macros -----------------------------------------------------------------------------
@@ -300,14 +301,15 @@ start:
         cmp.w   #10,d5
         bne.s   .t4
 
-;--- 6: the timer reloaded at frame start: an interrupt at the first active line ---------
+;--- 6: the timer reloaded once a frame (D6), 287 pixels into line $1F0: an interrupt at
+;    the first active line, value + 1 pixels later -----------------------------------------
         TEST    6
         move.w  #$0004,(REG_IRQACK).l   ; drop the V-blank of this test's frames
         moveq   #0,d6
         lea     (LOG).l,a2
         move.w  #0,(REG_TIMERHIGH).l
-        move.w  #(LINE_ACTIVE-LINE_FIRST)*384-1,(REG_TIMERLOW).l   ; no D5: no load
-        move.w  #$0050,(REG_LSPCMODE).l ; D6 reload at frame start, D4 interrupt
+        move.w  #(FRAME_LINES+LINE_ACTIVE-LINE_VBLANK)*384-RELOAD_PIX-1,(REG_TIMERLOW).l   ; no D5: no load
+        move.w  #$0050,(REG_LSPCMODE).l ; D6 reload once a frame, D4 interrupt
         move.w  #$2100,sr               ; level 2 only
         move.l  #TIMEOUT*4,d0
 .w6:    move.b  d0,(REG_DIPSW).l

@@ -17,7 +17,7 @@
 //                   V-blank at the first pixel of line $1F0, one per frame
 //    g4_timer       in test 5 timer events exactly 4 x 384 x 4 = 6,144 master clocks
 //                   apart; in test 6 each event 36,864 master clocks (24 lines) after a
-//                   frame start
+//                   frame start, from the once-a-frame reload in line $1F0
 //    g4_iack        each interrupt acknowledge is for the highest pending level; levels
 //                   1 and 2 both taken
 //    g4_pass_pc     tests 1-10 in order, then PASS_PC

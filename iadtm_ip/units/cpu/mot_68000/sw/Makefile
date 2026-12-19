@@ -10,7 +10,11 @@ VASM_BUILT    := $(VASM_DIR)/vasmm68k_mot
 # vasm 2.0f is not checked in: bin/vasm builds it into tools/ on first use (see
 # bin/VASM_LICENSE.txt), or run `make tools`.
 VASM          := bin/vasm
-VASM_URL      ?= http://phoenix.owl.de/tags/vasm2_0f.tar.gz
+# Tried in order; the archive must have VASM_SHA256. The author's links went dead in
+# December 2026, so the Internet Archive's copy of the same file is the fallback.
+VASM_URL      ?= http://phoenix.owl.de/tags/vasm2_0f.tar.gz \
+                 https://web.archive.org/web/2026id_/http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
+VASM_SHA256   ?= c84b2de1cbb87831795fe64a85c5d9a7002a766e3a7c30b0a2d7d5e99d878f49
 VASM_EXPECTED ?= vasm 2.0f
 
 .PHONY: all tools regression ce directed functional system clean distclean
@@ -23,7 +27,12 @@ tools: $(VASM_BUILT)
 
 $(VASM_BUILT):
 	@mkdir -p $(TOOLS_DIR)
-	curl -sSfL -o $(TOOLS_DIR)/vasm.tar.gz $(VASM_URL)
+	@for u in $(VASM_URL); do \
+	  echo "vasm: fetching $$u"; \
+	  if curl -sSfL -o $(TOOLS_DIR)/vasm.tar.gz "$$u" && \
+	     echo "$(VASM_SHA256)  $(TOOLS_DIR)/vasm.tar.gz" | sha256sum -c --quiet -; then exit 0; fi; \
+	  rm -f $(TOOLS_DIR)/vasm.tar.gz; \
+	done; echo "ERROR: no VASM_URL gave the vasm archive" >&2; exit 1
 	tar -xzf $(TOOLS_DIR)/vasm.tar.gz -C $(TOOLS_DIR)
 	$(MAKE) -C $(VASM_DIR) CPU=m68k SYNTAX=mot > $(TOOLS_DIR)/vasm_build.log 2>&1
 	@$(VASM_BUILT) -v 2>&1 | head -1 | grep -q "$(VASM_EXPECTED)" || \

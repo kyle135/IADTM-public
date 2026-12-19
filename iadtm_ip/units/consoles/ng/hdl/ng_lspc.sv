@@ -43,9 +43,9 @@
 //      REG_LSPCMODE read: D15-D7 the line counter, D3 the mode (1: 312 lines), D2-D0
 //      the auto-animation counter. Write: D15-D8 the auto-animation speed (the counter
 //      advances every speed + 1 frames, at frame start; a new speed applies from the
-//      next reload of the frame count), D7 timer reload at 0, D6 timer reload at frame
-//      start, D5 timer reload on a REG_TIMERLOW write, D4 timer interrupt enable, D3
-//      auto-animation stopped.
+//      next reload of the frame count), D7 timer reload at 0, D6 timer reload once a frame,
+//      after pixel 286 of line $1F0, D5 timer reload on a REG_TIMERLOW write, D4 timer
+//      interrupt enable, D3 auto-animation stopped.
 //
 //      Timer: a 32-bit down counter on the pixel clock. A reload copies the timer
 //      value into it and starts it; it then reaches 0 after value + 1 pixel clocks,
@@ -105,6 +105,10 @@ module ng_lspc
     localparam logic [8:0] LINE_FIRST_N = 9'h0F8;     // First line, 264 lines
     localparam logic [8:0] LINE_FIRST_P = 9'h0C8;     // First line, 312 lines
     localparam logic [8:0] LINE_VBLANK  = 9'h1F0;     // V-blank interrupt line
+    // The once-a-frame timer reload (D6). MAME 0.242 gives it as 1,146 master clocks (286.5
+    // pixels) into the first vertical-blank line; the NeoGeo Development Wiki, less exactly,
+    // as that line's horizontal blank.
+    localparam logic [8:0] H_TRELOAD    = 9'd286;
     localparam logic [8:0] STOP_LINES   = 9'd16;      // REG_TIMERSTOP lines at each end
     localparam logic [2:0] R_VRAMADDR   = 3'd0;
     localparam logic [2:0] R_VRAMRW     = 3'd1;
@@ -163,7 +167,7 @@ module ng_lspc
     assign c_tstopped    = r_tstop && r_pal &&
                            ((r_line < c_first + STOP_LINES) || (r_line >= LINE_VBLANK));
     assign c_tload       = (c_wr && (i_adr == R_TIMERLOW) && r_tmode[2]) ||
-                           (c_frame_start && r_tmode[3]);
+                           (i_ce_pix && (r_line == LINE_VBLANK) && (r_hcnt == H_TRELOAD) && r_tmode[3]);
     assign c_tzero       = i_ce_pix && r_trun && !c_tstopped && (r_tcnt == 32'd0);
     assign c_vram_dat    = r_vadr[15] ? c_fast_dat : c_slow_dat;
 

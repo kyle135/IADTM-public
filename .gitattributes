@@ -43,6 +43,9 @@ Makefile text eol=lf
 *.js     text eol=lf
 *.ys     text eol=lf
 .githooks/** text eol=lf
+# Scripts with no extension
+iadtm_ip/units/cpu/mot_68000/sw/bin/vasm text eol=lf
+iadtm_fpga/inc/openocd-usb-path         text eol=lf
 
 # Documentation / config / data — LF
 *.md    text eol=lf
