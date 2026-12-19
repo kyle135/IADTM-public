@@ -144,7 +144,12 @@ CHECK_ROMS   ?= $(TR)/mmc3_test_2/rom_singles/1-clocking.nes $(TR)/instr_test-v5
 	$(TR)/ppu_read_buffer/test_ppu_read_buffer.nes $(TR)/blargg_apu_2005.07.30/01.len_ctr.nes \
 	$(MMC2_ROM)
 CHECK_FRAMES ?= 90
-sim_check: $(MMC2_ROM)
+# The default built-in game (NES_ROM), git-ignored like every ROM
+HELLO_ROM := $(IP_ROOT)/units/consoles/nes/sw/out/hello_nes.nes
+$(HELLO_ROM): $(IP_ROOT)/units/consoles/nes/sw/nes_examples/hello_nes.c
+	mkdir -p $(@D)
+	cl65 -t nes -O -o $@ $<
+sim_check: $(MMC2_ROM) $(HELLO_ROM)
 	mkdir -p $(BUILD_DIR)
 	set -e; for rom in $(CHECK_ROMS); do \
 		echo "== $$rom"; \

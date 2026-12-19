@@ -77,3 +77,5 @@ obj_dir_*/
 
 # PeakRDL generated artifacts (regenerable via `make rdl-*`)
 **/rdl/gen/
+# NES mmc2_latch bench output
+units/consoles/nes/sw/out/mmc2_latch/
