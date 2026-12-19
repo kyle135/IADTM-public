@@ -785,9 +785,10 @@ Since 2026-12-17 (`BUG-090`, see [Build](#build)) the CPU comes from Yosys witho
 its FPU, and `TS_fpu_multicycle` is commented out. With Yosys's default LUT mapping
 the system clock missed by 21 ns (61.0 ns: 55 levels of logic from the TLB lookup
 through forwarding into the ALU, two thirds of it routing at 92% of the LUTs);
-`-abc9` maps for delay and uses 15% fewer LUTs. The build then uses 22,730 LUTs
-(78%), and timing closes at 39.25 ns of 40 on the system clock, 6.51 ns of 6.67 on
-the DDR2 clock and 4.00 ns of 4.00 on the PCIe core's 250 MHz clock.
+`-abc9` maps for delay and uses 15% fewer LUTs. The build of 2026-12-19
+uses 22,457 LUTs (77%) and 98% of the slices, and timing closes at 38.64 ns of 40 on
+the system clock, 6.50 ns of 6.67 on the DDR2 clock and 4.00 ns of 4.00 on the PCIe
+core's 250 MHz clock (its minimum period; the logic paths have 0.03 ns to spare).
 
 The DDR2 controller has its own clocks from `u_ddr2_pll`, a PLL fed by the
 system DCM's 100 MHz CLK0 (VCO 600 MHz): 150 MHz, the same at 270 degrees, and
