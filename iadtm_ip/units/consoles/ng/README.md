@@ -18,7 +18,7 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | --- | --- |
 | **Maturity** | Hardware Verified (2026-12-16): `Samurai Shodown IV` on the ZedBoard from the SD card, with the AES system ROM; Simulation Verified through Gate 8 |
 | **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 16 of 18 ngdevkit examples match MAME frame for frame and in sound |
-| **Missing** | A MAME re-check for Gate 9 (the 68000 and Z80 timing fixes are in) |
+| **Missing** | Gate 9: `09-horizontal-sync` and `16-sound-music` still differ from MAME after the 2026-12-09 CPU fixes (all 18 rerun 2026-12-19); the causes of the first are found, not fixed (see [Gate 9](doc/NG_GATES.md#gate-9-compatibility)) |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Hardware Verified |
 | **Open issues** | `FEAT-038` |
 

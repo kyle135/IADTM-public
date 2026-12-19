@@ -99,8 +99,10 @@ is the history of how each piece landed; this section is the to-do list.
   fetched early enough for a register-indirect jump or a pulled return address. Exception, interrupt, STOP and RESET
   windows are governed by the table but have no cases in the cycle regression yet.
 - **Neo Geo (`FEAT-038`):** the slow `tst.w d16(sp)` / taken `bne.s` loop came from a masked
-  interrupt deferring every instruction boundary, fixed 2026-12-09 (rev 1.30); the MAME
-  comparison that found it has not been rerun.
+  interrupt deferring every instruction boundary, fixed 2026-12-09 (rev 1.30). The MAME
+  comparison, rerun 2026-12-19, found another: a branch, call or return to an instruction of
+  three or more words runs long (see Known deviations under
+  [Cycle Timing (Gate 13)](#cycle-timing-gate-13)).
 - **Gates 14-18** are tracked together as `FEAT-054`.
 - **Gate 14:** prefetch-queue fidelity.
 - **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
@@ -1851,6 +1853,12 @@ destination is known from the instruction itself.
 
 **Known deviations from silicon.**
 
+- A change of flow to an instruction of three or more words takes 4 clocks or more too many:
+  the core commits an instruction only when its whole prefix is here, where the 68000 starts
+  with two words, and the governor never shortens the next window to make up an overrun.
+  `move.b abs.l,d0` / taken `beq.s` in a loop takes 30 clocks instead of 26 (found 2026-12-19
+  in the Neo Geo, `FEAT-038`). The cycle regression does not see it, as its branches land on
+  NOPs. An experiment that carried the overrun into the next window gave 26; not committed.
 - The exception times (TRAP #n 38 clocks, zero divide 42, CHK trap 44, illegal instruction,
   privilege violation and trace 34, interrupt 44, bus and address error 50) are the table's,
   following the manual's instruction-plus-exception figures; no case checks them against
