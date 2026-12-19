@@ -203,7 +203,7 @@ def main():
     if a.sim:
         srv = SocketServer(a.sim)
     elif a.xsdb:
-        xsdb = os.environ.get('XSDB', '/NAS/tools/xilinx/Vivado/2024.2/bin/xsdb')
+        xsdb = os.environ.get('XSDB', '/NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/xsdb')
         srv = ProcessServer([xsdb, os.path.join(HERE, 'ejtag_xsdb.tcl'), str(24 + 2 * a.entries),
                              os.environ.get('HW_SERVER_URL', '')])
     else:
