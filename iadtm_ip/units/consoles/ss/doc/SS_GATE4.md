@@ -274,8 +274,11 @@ docs updated.
   open (WRAM-H to WRAM-H, DxWA to WRAM-H, DxWUP in indirect mode) and records what
   happened, so the choices marked **from an emulator** are replaced by measurements.
 
-**Status (2026-12-19): open.** The ZedBoard checks pass; the probe on the user's Saturn has
-not run.
+**Status (2026-12-19): the ZedBoard checks pass; the probe is deferred.** The user's Saturn
+does not power on, so the probe cannot run, and the work goes on without it. Decisions D, G
+and H stay as they are, marked **from an emulator** and unmeasured, and so do decision I's
+gaps in the DSP's manual. If a game or the BIOS disagrees with one, suspect it first. The
+probe is ready for any working Saturn.
 
 - **On the board, `scu.S` passes** (`make program read SS_TEST=scu`): STAT_M 1 at step 9,
   end interrupts 2 1 1 1 1, no DDR error, with the cache on and off. The dual test
