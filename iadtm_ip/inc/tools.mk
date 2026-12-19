@@ -963,11 +963,13 @@ xilinx_all: .xilinx.simulate.timestamp
 # Makefile that runs the units below it, or gate targets with their own file lists)
 # sets QUESTA_ALL_TARGETS to the targets that run them instead, and does not repeat
 # the rule; questa_all then builds no TOPS. The choice is made when the recipe runs,
-# so QUESTA_ALL_TARGETS may be set after this file is included (VER-061).
+# so QUESTA_ALL_TARGETS may be set after this file is included (VER-061). In a unit that
+# repeats the rule the benches have run by then, as a prerequisite ($^), and a second make
+# would run them all again.
 questa_all:
 	@if [ -n "$(strip $(QUESTA_ALL_TARGETS))" ]; then \
 		$(MAKE) --no-print-directory $(QUESTA_ALL_TARGETS); \
-	else \
+	elif [ -z "$(filter .questa.simulate.timestamp,$^)" ]; then \
 		$(MAKE) --no-print-directory .questa.simulate.timestamp; \
 	fi
 
