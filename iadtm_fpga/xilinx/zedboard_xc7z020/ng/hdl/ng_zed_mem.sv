@@ -14,7 +14,9 @@
 //      every crossing is between related clocks and timed. i_fclk sees which of its
 //      edges follows an i_sclk edge from a register toggled on i_sclk ("fresh"): a
 //      request is sampled there, and an acknowledge is changed only there, so that ng
-//      sees it for exactly one master clock.
+//      sees it for exactly one master clock. The M ROM's address comes straight out of the
+//      Z80's logic, too long a path for one fast clock, so that port's request and
+//      address are registered on i_sclk first.
 //
 //      DDR layout (from BASE; make program writes it with xsdb, from ng_cart_image.py):
 //        +0x0000_0000  C ROM, 64 MB: one 8-byte beat per sprite tile row, as ng_sprite
@@ -35,7 +37,8 @@
 //
 //      Caches (ng_zed_cache): C 64 KB of whole tiles (16-beat WRAP bursts: the row asked
 //      for comes first), S 8 KB, P 16 KB, M 4 KB, ADPCM-A 4 KB, ADPCM-B 4 KB (4-beat
-//      lines). A hit answers two master clocks after the request.
+//      lines). A hit answers two master clocks after the request, and one later for the
+//      M ROM, which costs the Z80 no time (ng_zmc allows for it).
 //      Arbiter: fixed priority C, S, ADPCM-A, ADPCM-B, M, P, boot; up to four bursts
 //      outstanding, all with ID 0, so the beats come back in order and go to the cache
 //      whose burst is oldest.
@@ -145,9 +148,15 @@ module ng_zed_mem
     logic [18:0]          q_madr;
     logic [14:0]          q_fadr;
     logic [23:0]          q_cadr, q_aadr, q_badr;
+    // The M ROM request, first on the master clock: its address is the Z80's, combinational
+    logic                 r_mreq = 1'b0;
+    logic [18:0]          r_madr;
+    always_ff @(posedge i_sclk) begin : MROM_REQ
+        r_mreq <= i_mrom_req;  r_madr <= i_mrom_adr;
+    end : MROM_REQ
     always_ff @(posedge i_fclk) begin : SAMPLE
         q_preq <= i_prom_req;  q_padr <= i_prom_adr;
-        q_mreq <= i_mrom_req;  q_madr <= i_mrom_adr;
+        q_mreq <= r_mreq;      q_madr <= r_madr;
         q_freq <= i_fix_req;   q_fadr <= i_fix_adr;
         q_creq <= i_crom_req;  q_cadr <= i_crom_adr;
         q_areq <= i_vrom_req;  q_aadr <= i_vrom_adr;

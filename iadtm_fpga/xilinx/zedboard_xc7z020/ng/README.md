@@ -19,8 +19,8 @@ controllers.
 | Top level | [`hdl/ng_zedboard_top.sv`](hdl/ng_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/ng_zed_core.sv`](hdl/ng_zed_core.sv), with [`hdl/ng_zed_mem.sv`](hdl/ng_zed_mem.sv), [`hdl/ng_zed_cache.sv`](hdl/ng_zed_cache.sv), [`hdl/ng_vga_doubler.sv`](hdl/ng_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ng_zedboard.xdc`](syn/ng_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 10.875 = 1,087.5 MHz: / 45 = 24.1667 MHz, the master clock and the codec's MCLK (AES 24.167829 MHz, 48 ppm slow); / 11.25 = 96.667 MHz, exactly four times it, for the caches, the AXI port and the VGA output |
-| Resources | 21,285 LUTs (40%), 11,988 registers (11%), 100 of 140 block RAM tiles (71%), 12 DSPs (2026-12-19). The 2026-12-16 build had 21,963 LUTs and 116 tiles: 16 of them held `zedboard_sd_loader`'s file table, which is in LUT RAM since 2026-12-18 (CHANGELOG 5.22) |
-| Timing | Setup slack 0.023 ns, hold 0.015 ns (2026-12-19; 0.233 and 0.017 earlier that day, before the sound change, with the same worst path; the build run on the board on 2026-12-16 had 0.293 and 0.020). Worst path: from the master clock into the 96.67 MHz clock, the Z80 to the memory block's M ROM address |
+| Resources | 21,289 LUTs (40%), 12,009 registers (11%), 100 of 140 block RAM tiles (71%), 12 DSPs (2026-12-19). The 2026-12-16 build had 21,963 LUTs and 116 tiles: 16 of them held `zedboard_sd_loader`'s file table, which is in LUT RAM since 2026-12-18 (CHANGELOG 5.22) |
+| Timing | Setup slack 0.880 ns, hold 0.035 ns (2026-12-19; 0.023 and 0.015 earlier that day, when the Z80's address crossed into the 96.67 MHz clock unregistered; the build run on the board on 2026-12-16 had 0.293 and 0.020). Worst path: the PS's HP port read data into the C ROM cache, in the 96.67 MHz clock. The master clock's crossing into it has 3.236 ns |
 
 ## Build and run
 
@@ -96,7 +96,8 @@ Without the descriptor's marker ng stays in reset and LD5 lights.
 run at exactly four times it, from the same MMCM, so each crossing is between related clocks and Vivado times it.
 The fast side knows which of its edges follows a master clock edge from a register the master clock toggles. It samples
 requests at that edge, and changes an acknowledge only there, so ng sees each one for exactly one clock. A hit answers
-two master clocks after the request.
+two master clocks after the request. The M ROM port answers one later: its address comes straight out of the Z80's
+logic, so `ng_zed_mem` registers it on the master clock before the crossing. The Z80 loses no time on a hit.
 
 **The sprite budget.** `ng_sprite` wants each 8-byte row within 12 master clocks (48 fast clocks), or the rest of that
 sprite line is dropped. The C cache holds whole tiles, so only a tile's first row can miss, and the miss's burst

@@ -243,5 +243,6 @@ the board.
 **Closed** 2026-12-16. 21,963 LUTs and 116 of 140 block RAM tiles; setup slack 0.293 ns.
 `Samurai Shodown IV` with the US AES system ROM loads from the SD card and plays with its
 picture, sound, a USB controller and the SW5 volume. The first build failed DRC: the XDC
-never gave `i_clk_100` its pin (Y9). Rebuilt 2026-12-19 with the sound changes above: 21,285
-LUTs, 100 block RAM tiles, setup slack 0.023 ns; that build has not been run on a board.
+never gave `i_clk_100` its pin (Y9). Rebuilt 2026-12-19 with the sound changes above
+and the Z80's M ROM address registered before the fast clock: 21,289 LUTs, 100 block RAM
+tiles, setup slack 0.880 ns; that build has not been run on a board.
