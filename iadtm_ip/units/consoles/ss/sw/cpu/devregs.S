@@ -30,6 +30,9 @@
     8. CD block: command 01 (hardware info): CMOK clears at the CR4 write, then sets,
        with CR1-CR4 = H'0700 H'0201 0 H'0400;
        after the CR4 read, the next status report: CR1 H'27FF, CR2-CR4 H'FFFF, SCDQ.
+    9. VDP2's memories with the picture on and NBG0 holding every VRAM slot: longword,
+       word and byte writes to VRAM-A and VRAM-B and to colour RAM read back, and colour
+       RAM mode 0 copies its first half into the second.
   Then STAT_M = 1.
 
   Results: STAT_M = 1 when everything passed, else H'100 + the check's number; any
@@ -51,6 +54,8 @@
 #define SCU     0x25FE0000
 #define VDP1    0x25D00000
 #define VDP2    0x25F80000
+#define V2VRAM  0x25E00000
+#define V2CRAM  0x25F00000
 #define SCSP    0x25B00000
 
 #define MSTACK  0x060F0000
@@ -91,6 +96,12 @@
         LI      \addr, r1
         LI      \val, r0
         mov.l   r0, @r1
+.endm
+
+.macro WB addr, val
+        LI      \addr, r1
+        mov     #\val, r0
+        mov.b   r0, @r1
 .endm
 
 /* CHECKW addr, mask, val, code: (word at addr & mask) == val, else FAIL code */
@@ -279,7 +290,20 @@ _start:
         CHECKW  CR3, 0xFFFF, 0xFFFF, 0x179
         CHECKW  CR4, 0xFFFF, 0xFFFF, 0x17A
 
+/*------------------------------------------------------------- 9. VDP2 memory ---*/
         STEP    9
+        WL      V2VRAM + 0x00000, 0x01234567
+        WL      V2VRAM + 0x7FFFC, 0x89ABCDEF
+        WW      V2VRAM + 0x00002, 0xBEEF
+        WB      V2VRAM + 0x7FFFD, 0x5A
+        CHECKL  V2VRAM + 0x00000, 0x0123BEEF, 0x181
+        CHECKL  V2VRAM + 0x7FFFC, 0x895ACDEF, 0x182
+        WL      V2CRAM + 0x010, 0x11223344              /* RAMCTL 0: mode 0 */
+        WW      V2CRAM + 0x812, 0x5566                  /* the second half alone */
+        CHECKL  V2CRAM + 0x010, 0x11223344, 0x183
+        CHECKL  V2CRAM + 0x810, 0x11225566, 0x184
+
+        STEP    10
         WL      STAT_M, 1
         sleep
         nop

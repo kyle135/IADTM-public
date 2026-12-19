@@ -30,9 +30,16 @@
 //      picture, the rest H-blank; a frame is 263 lines (NTSC), the first 224 or 240
 //      (VRESO) the picture, the rest V-blank. o_vblank_in, o_vblank_out and o_hblank_in
 //      are one-clock pulses as each starts. The counters run while the display is off.
-//      VRAM and colour RAM, the picture and the sprite layer are still Gate 5: their
-//      cycles finish at once and read 0.
-//  Date:        2026-12-16
+//
+//      Gate 5 step 2 (doc/SS_GATE5.md): VRAM and colour RAM, in ss_vdp2_mem. While the
+//      picture reads VRAM (from 24 dots before each shown line to its last dot, DISP =
+//      1), each dot is one of the slots T0-T7, counted from the line's first dot, and
+//      the cycle pattern registers say whether the B-bus may use it (3.3):
+//        a half not split (RAMCTL VRxMD = 0)   command E or F in the first register pair
+//        a half split                          command E in both banks' registers
+//      and a read for a plane that is not shown (4.1, 4.5, table 5.2) counts as E.
+//      The picture is step 3 and the sprite layer Gate 6.
+//  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vdp2
@@ -117,12 +124,100 @@ module ss_vdp2
     wire [15:0] w_tvstat = {12'd0, w_vb || !w_disp, w_hb, 1'b1, 1'b0};
     wire        w_first = i_b_req && w_reg && !w_rf_ready;  // the request's first clock
 
+    //-----------------------------------------------------------------------------------
+    // The registers the VRAM slots depend on, kept in flops too
+    //-----------------------------------------------------------------------------------
+    localparam int PRE = 24;                    // dots of fetching before a line
+    logic [15:0]      r_ramctl, r_bgon, r_chctla, r_zmctl;
+    logic [3:0][31:0] r_cyc;                    // CYCA0, CYCA1, CYCB0, CYCB1
+    logic             r_fetch;                  // the picture reads VRAM in this dot
+    logic [2:0]       r_slot;                   // T0-T7
+
+    // a register word (its even half if odd is 0) after the write on the bus
+    function automatic logic [15:0] put(input logic [15:0] old, input logic odd,
+                                        input logic [3:0] be, input logic [31:0] dat);
+        put = old;
+        if (odd ? be[1] : be[3]) put[15:8] = odd ? dat[15:8] : dat[31:24];
+        if (odd ? be[0] : be[2]) put[7:0]  = odd ? dat[7:0]  : dat[23:16];
+    endfunction
+
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_ramctl <= '0; r_bgon <= '0; r_chctla <= '0; r_zmctl <= '0; r_cyc <= '0;
+        end else if (w_first && i_b_we) begin
+            case (w_idx)
+                7'h03: r_ramctl <= put(r_ramctl, 1'b1, i_b_be, i_b_wdat);    // H'00E
+                7'h04, 7'h05, 7'h06, 7'h07:                                  // H'010-H'01E
+                    r_cyc[w_idx[1:0]] <= {put(r_cyc[w_idx[1:0]][31:16], 1'b0, i_b_be, i_b_wdat),
+                                          put(r_cyc[w_idx[1:0]][15:0],  1'b1, i_b_be, i_b_wdat)};
+                7'h08: r_bgon   <= put(r_bgon,   1'b0, i_b_be, i_b_wdat);    // H'020
+                7'h0A: r_chctla <= put(r_chctla, 1'b0, i_b_be, i_b_wdat);    // H'028
+                7'h26: r_zmctl  <= put(r_zmctl,  1'b0, i_b_be, i_b_wdat);    // H'098
+                default: ;
+            endcase
+        end
+    end
+
+    // The planes that can be shown together (4.5, table 5.2)
+    logic [3:0] w_show;
+    always_comb begin
+        logic [2:0] c0;
+        logic [1:0] c1;
+        c0 = r_chctla[6:4];
+        c1 = r_chctla[13:12];
+        w_show = r_bgon[3:0];
+        if (c0 > 3'd4) w_show[0] = 1'b0;                        // prohibited
+        if (w_show[0]) begin
+            if (c0 == 3'd4) w_show[3:1] = 3'b000;
+            if (c0 >= 3'd2 || r_zmctl[1] || (r_zmctl[0] && c0 == 3'd1)) w_show[2] = 1'b0;
+        end
+        if (w_show[1] && (c1[1] || r_zmctl[9] || (r_zmctl[8] && c1[0]))) w_show[3] = 1'b0;
+    end
+
+    // Which halves the B-bus may use in this dot
+    logic [1:0] w_cpu_slot;
+    always_comb begin
+        logic [3:0][3:0] cmd;
+        logic [3:0]      free, none;            // E or an unshown plane's read; F
+        for (int b = 0; b < 4; b++) begin
+            cmd[b]  = r_cyc[b][{~r_slot, 2'b00} +: 4];
+            free[b] = (cmd[b] == 4'hE) || (!cmd[b][3] && !w_show[cmd[b][1:0]]);
+            none[b] = (cmd[b] == 4'hF);
+        end
+        for (int h = 0; h < 2; h++)
+            w_cpu_slot[h] = r_ramctl[8 + h] ? (free[2*h] && free[2*h + 1])
+                                            : (free[2*h] || none[2*h]);
+    end
+
+    logic        w_mem_ready;
+    logic [31:0] w_mem_rdat;
+    ss_vdp2_mem u_mem
+    (   .i_clk     ( i_clk                  ),
+        .i_rst_n   ( i_rst_n                ),
+        .i_ce_dot  ( i_ce_dot               ),
+        .i_req     ( i_b_req && !w_reg      ),
+        .i_cram    ( i_b_sel == 2'd1        ),
+        .i_ofs     ( i_b_ofs                ),
+        .i_we      ( i_b_we                 ),
+        .i_be      ( i_b_be                 ),
+        .i_wdat    ( i_b_wdat               ),
+        .o_ready   ( w_mem_ready            ),
+        .o_rdat    ( w_mem_rdat             ),
+        .i_open    ( !(r_fetch && w_disp)   ),
+        .i_slot    ( w_cpu_slot             ),
+        .i_crmode0 ( r_ramctl[13:12] == 2'd0 ),
+        .i_v_adr   ( '0                     ),      // the picture: step 3
+        .o_v_dat   (                        ),
+        .i_c_adr   ( '0                     ),
+        .o_c_dat   (                        ));
+
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_tvmd <= '0; r_exten <= '0; r_vramsz <= 1'b0;
             r_hcnt <= '0; r_vcnt <= '0;
             r_dot <= '0; r_line <= '0;
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
+            r_fetch <= 1'b0; r_slot <= '0;
             r_rd_idx <= '0; r_spec <= '0;
         end else begin
             // the request's first clock: writes to the registers with behaviour, the
@@ -150,6 +245,13 @@ module ss_vdp2
             // the timing
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
             if (i_ce_dot) begin
+                // the picture's reads: the 24 dots before a shown line, and the line
+                r_slot <= r_slot + 3'd1;
+                if (r_dot + 9'd1 == w_htot - 9'(PRE)) begin
+                    r_fetch <= (r_line + 9'd1 < w_vact) || (r_line + 9'd1 >= 9'(V_TOTAL));
+                    r_slot  <= '0;
+                end
+                if (r_dot + 9'd1 == w_hact) r_fetch <= 1'b0;
                 if (r_dot + 9'd1 >= w_htot) begin
                     r_dot <= '0;
                     if (r_line + 9'd1 >= 9'(V_TOTAL)) begin
@@ -169,8 +271,8 @@ module ss_vdp2
 
     // the read data: words 0-2 from the flops above, the rest from the register file
     always_comb begin
-        o_b_ready = w_reg ? w_rf_ready : i_b_req;
-        o_b_rdat  = '0;
+        o_b_ready = w_reg ? w_rf_ready : w_mem_ready;
+        o_b_rdat  = w_mem_rdat;
         if (w_reg) begin
             o_b_rdat = w_rf_rdat;
             if (r_rd_idx == 7'd0) o_b_rdat = {r_tvmd, r_exten};
@@ -190,6 +292,8 @@ module ss_vdp2
     assign o_vs         = 1'b0;
     assign o_de         = 1'b0;
 
-    wire unused = &{1'b0, i_b_ofs[18:9], i_b_ofs[1:0], i_spr_ready, i_spr_dat};
+    wire unused = &{1'b0, i_b_ofs[1:0], i_spr_ready, i_spr_dat, r_bgon[15:4], r_chctla[15:14],
+                     r_chctla[11:7], r_chctla[3:0], r_ramctl[15:14], r_ramctl[11:10],
+                     r_ramctl[7:0], r_zmctl[15:10], r_zmctl[7:2]};
 endmodule
 `default_nettype wire

@@ -19,8 +19,8 @@ memory plan, fit budget and risks.
 | | |
 | --- | --- |
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17) |
-| **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers and DMA; a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
-| **Missing** | Pictures, sound, the SCU's DSP, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
+| **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM and colour RAM (in simulation); a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
+| **Missing** | Pictures, sound, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
 | **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
 | **Biggest risk** | The fit: the estimate is 57,600-79,600 LUTs against the XC7Z020's 53,200, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
@@ -61,6 +61,7 @@ The board image builds and runs from
 | `ss_map` | SH-2 address decode, mirrors folded |
 | `ss_scu`, `ss_scu_dsp` | SCU: the A- and B-bus bridge, interrupt controller, DMA and timers; its DSP (program and data RAMs, D0 DMA, end interrupt) |
 | `ss_vdp1`, `ss_vdp2` | Sprite and polygon processor; background processor and video timing |
+| `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |
 | `ss_cdblock` | CD block host interface (decision D2: our own firmware to come) |
@@ -100,7 +101,7 @@ part's clocks (decision D7).
 | `make top_lint` | Verilator `-Wall` over the whole design |
 | `make sh2_trace`, `make sh2_trace_ce` | `hit_sh2` against `sh2_ref.py`, trace for trace (318 programs; the second with idle clocks between `i_ce` pulses) |
 | `make sh2_timing` | The same programs' cycle counts against `sh2_timing.py` |
-| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb` |
+| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb`, `ss_vdp2_mem_tb` |
 | `make ss_dual`, `make ss_smpc`, `make ss_devregs` | Gate 3 programs on the whole top |
 | `make scu_dma` | Gate 4: the SCU's DMA from the master (`sw/cpu/scu.S`) on the whole top |
 | `make scu_dsp_ref` | Gate 4: the SCU DSP's reference model and assembler (`sw/tools/scu_dsp_ref.py`, `scu_dsp_asm.py`) against the manual's samples and directed checks |
@@ -130,7 +131,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
-| 5 | VDP2 scroll planes | Step 1 of 7 ([SS_GATE5.md](doc/SS_GATE5.md)) |
+| 5 | VDP2 scroll planes | Steps 1-2 of 7 ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Not started |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |

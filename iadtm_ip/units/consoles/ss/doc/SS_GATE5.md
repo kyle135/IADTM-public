@@ -145,10 +145,40 @@ updated.
 - **Bench `ss_vdp2_mem_tb`:** random accesses of every size against a copy kept by the
   bench, in and out of the picture, with random patterns; each wait checked against the
   slots.
-- **`sw/cpu/devregs.S` and `scu.S`** also move data to and from VDP2 memory.
+- **`sw/cpu/devregs.S` and `scu.S`** also move data to and from VDP2 memory. (The SCU's DMA
+  can only write to it: a DMA read from VDP2 is illegal, Gate 4's decision G.)
 - **A ZedBoard build straight away.** The memories take the block RAM from 1.5 tiles
   to about 130, across the whole chip. If the SH-2s no longer meet timing around
   them, this is the cheapest place to learn it.
+
+**In RTL (2026-12-19).** `ss_vdp2_mem` holds both memories; `ss_vdp2` works out the slots:
+- **VRAM** moves 16 bits at a time: one word a clock outside the picture's reads, one a
+  dot in a CPU slot during them. The picture's reads run from 24 dots before each shown line to its
+  last dot, so most of H-blank is free whatever the patterns say.
+- **The CPU's slots:** for a half that is not split, commands E and F; for a split
+  half, E in both banks. A read for a plane that is off, or that the plane limits turn
+  off, counts as E.
+- **`ss_vdp2_mem_tb`** (in `verilator_all`): random traffic in 24 settings, each plane
+  limit among them, against its own copy and its own slot list.
+  **18 planted bugs, 17 caught**; the other changes nothing (it writes the same word twice).
+- **`scu.S`** sends the pattern by DMA to VRAM and colour RAM with the picture on and one slot
+  in eight free; **`devregs.S`** reads and writes both with no slot free at all.
+- **The US BIOS** loads VRAM with the picture on, so its writes now wait for slots: the load is
+  done by V-blank 150, where it was done by 125. At V-blank 210 all 131,072 longwords of VRAM
+  hold what it wrote, and colour RAM holds its 68 longwords with mode 0's copy of them in the
+  second half. VDP2's state at V-blank 200 is the one step 1 drew.
+- **The ZedBoard build fits and meets timing**, not yet run on the board:
+
+| | Before | With VDP2's memories |
+| --- | --- | --- |
+| Block RAM tiles, of 140 | 1.5 | 130.5 |
+| LUTs, of 53,200 | 26,595 | 26,787 |
+| Registers | 9,090 | 9,552 |
+| Setup slack | +0.369 ns | +0.371 ns |
+| Hold slack | +0.056 ns | +0.033 ns |
+
+The worst path is still outside VDP2: the master SH-2 into `ss_cbus`'s busy flag. The line
+doubler (step 6) adds half a tile, for 131.
 
 ### Step 3: the picture, with cell planes
 
@@ -207,7 +237,9 @@ not power on), so if a game's picture is wrong, suspect these first. Each step a
   line's first fetch starts.
 - **C. The CPU's wait during the picture.** The manual gives the slots, and says writes
   do not wait for up to two words, but not the cost in clocks. Here the two-word buffer
-  is modelled and a read takes its slot; exact clocks are Gate 13's.
+  is modelled, every access is counted in 16-bit words, one to a slot, and a read waits
+  for the buffer to empty; exact clocks are Gate 13's. H-blank counts as outside the
+  display period but for the 24 dots before each line.
 - **D. Colour RAM during the picture.** The manual names no slots for it. Here the CPU has
   its own port and never disturbs the picture.
 - **E. Where V-blank-out falls.** The manual puts it a little before the first line; today
@@ -224,3 +256,6 @@ not power on), so if a game's picture is wrong, suspect these first. Each step a
 - **K. Y from the line number.** Y is the scroll plus the step times the line, with the
   registers as they stand at that line, as the manual's formula has it; a chip that adds
   the step line by line would differ when they change in mid-picture.
+- **L. Command F in a split half.** The manual says a half that is not split treats F ("do not
+  access") as a CPU slot, and asks for E in both banks' registers when it is split. So F gives
+  the CPU nothing there. The BIOS uses such patterns once its picture is loaded.

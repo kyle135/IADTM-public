@@ -22,6 +22,7 @@ SS_TOPS := \
 	ss_scu \
 	ss_scu_dma \
 	ss_scu_timer \
+	ss_vdp2_mem \
 	ss_smpc
 #------------------------------------------------------------------------------
 # Localism
@@ -94,6 +95,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_cdblock.sv \
 	$(SS_HDL_DIRECTORY)/ss_scsp.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2.sv \
 	$(SS_HDL_DIRECTORY)/ss.sv
 #------------------------------------------------------------------------------
@@ -109,5 +111,6 @@ ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_scu_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_scu_dma_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_scu_timer_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_vdp2_mem_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_smpc_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_tb.sv

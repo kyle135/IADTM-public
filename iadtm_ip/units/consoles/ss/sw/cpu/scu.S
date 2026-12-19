@@ -23,6 +23,8 @@
        H'5C1_0000, the cartridge + H'1000 to sound RAM H'5A1_0000, and VDP1 VRAM
        H'5C1_0000 back to WRAM-H H'606_0000: the third reads what the first wrote);
        one end interrupt; with D0WUP, D0W then points past the table.
+       Then level 0, direct, with VDP2's picture on and one VRAM-A slot in eight left to
+       the bus: the pattern to VDP2 VRAM (H'5E0_0000) and to colour RAM (H'5F0_0000).
     6. Level 1, WRAM-H to WRAM-H: DMA illegal (vector H'4C), no end interrupt, nothing
        written.
     7. The DSP: a program loaded through PPAF and PPD and a constant K put in RAM2
@@ -59,6 +61,7 @@
 #define PAT_P   0x06040000              /* the same, as the SCU addresses it */
 #define VRAM    0x25C00000
 #define SRAM    0x25A00000
+#define VDP2    0x25F80000
 #define CART    0x22000000
 #define MSTACK  0x060F0000
 
@@ -300,6 +303,17 @@ _start:
         CMPL    0x22001000, 0x25A10000, 8, 0x154
         CMPL    PAT, 0x26060000, 4, 0x155
         CHECKL  0x26060010, 0, 0x156                    /* no more */
+        WL      VDP2 + 0x00C, 0x00001000                /* RAMCTL: mode 1, not split */
+        WL      VDP2 + 0x010, 0x0E000000                /* CYCA0: T1 is the CPU's */
+        WL      VDP2 + 0x014, 0x00000000
+        WL      VDP2 + 0x020, 0x00010000                /* BGON: NBG0 */
+        WL      VDP2 + 0x000, 0x80000000                /* TVMD: DISP */
+        DMA     0, PAT_P, 0x05E00000, 1024, 0x101, 0x00000107, 0x101
+        WAITL   CNT + 8, 3
+        DMA     0, PAT_P, 0x05F00000, 1024, 0x101, 0x00000107, 0x101
+        WAITL   CNT + 8, 4
+        CMPL    PAT, 0x25E00000, 256, 0x157
+        CMPL    PAT, 0x25F00000, 256, 0x158
 
 /*------------------------------------------------------------ 6. illegal ---*/
         STEP    6
@@ -336,7 +350,7 @@ _start:
         CHECKL  DSTA, 0, 0x181
         CHECKL  CNT + 0, 1, 0x182
         CHECKL  CNT + 4, 1, 0x183
-        CHECKL  CNT + 8, 2, 0x184
+        CHECKL  CNT + 8, 4, 0x184
         CHECKL  CNT + 12, 1, 0x185
         CHECKL  CNT + 16, 1, 0x186
 
