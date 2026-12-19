@@ -17,8 +17,8 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [1](#gate-1-sh-2-instruction-set) | SH-2 instruction set | Done (2026-12-13) |
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
-| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)): interrupts and registers, timers, DMA, the DSP's reference model, the DSP in RTL |
-| [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Not started |
+| [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
+| [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Planned ([SS_GATE5.md](SS_GATE5.md)); not started |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Not started |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
@@ -197,7 +197,10 @@ the DSP step of `sw/cpu/scu.S`). The three unit benches run in `make verilator_a
 
 **Scope.** VDP2's display timing for 320/352 × 224/240 with the H/V counters and
 HBlank/VBlank to the SCU; colour RAM modes 0-2; NBG0-NBG3 in cell and bitmap modes with
-1- and 2-word pattern names and 4/8/16-bit colour; priority; the back screen.
+1- and 2-word pattern names and 4/8/16/24-bit colour; scroll and zoom; the VRAM
+cycle-pattern registers deciding which fetches happen and when the CPU may use VRAM;
+priority; the back screen; line scroll, ordinary colour calculation and colour offset
+(the BIOS's picture uses them).
 
 **Check.** `make vdp2_frames` (to come): test programs of our own (`sw/vdp2/*.S`) set up
 each mode; the RTL's frames, dumped as PPM, are compared pixel for pixel with
@@ -207,6 +210,8 @@ equal `vdp2_ref.py`'s picture of that state.
 
 **Closes when** every listed mode has a test frame that matches, and the BIOS frame
 matches.
+
+**Plan.** [`SS_GATE5.md`](SS_GATE5.md), in seven steps; its four decisions are confirmed (2026-12-19).
 
 <a id="gate-6"></a>
 
@@ -250,10 +255,9 @@ sound matches.
 ## Gate 8: VDP2 complete
 
 **Scope.** RBG0 and RBG1 with rotation parameter and coefficient tables (per line and per
-pixel) and the over-area modes; line and vertical cell scroll, mosaic, special priority
-and colour calculation, windows W0/W1 and the sprite window, the line colour screen,
-shadow, colour offset; high resolution (640/704), exclusive modes, interlace; the VRAM
-cycle-pattern registers deciding which fetches happen.
+pixel) and the over-area modes; vertical cell scroll, mosaic, special priority and special
+and extended colour calculation, blur, windows W0/W1 and the sprite window, the line colour
+screen, shadow; high resolution (640/704), exclusive modes, interlace.
 
 **Check.** `make vdp2_frames` with a test program for each feature, against
 `vdp2_ref.py`.

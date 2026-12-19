@@ -129,7 +129,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
-| 5 | VDP2 scroll planes | Not started |
+| 5 | VDP2 scroll planes | Planned ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Not started |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |

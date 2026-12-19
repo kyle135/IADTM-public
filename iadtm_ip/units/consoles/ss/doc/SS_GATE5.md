@@ -1,0 +1,201 @@
+# Saturn Gate 5: VDP2 scroll planes
+
+`FEAT-082`, Gate 5 of [`SS_GATES.md`](SS_GATES.md#gate-5). Author: Kyle D. Gilsdorf.
+**Status: planned, decisions confirmed (2026-12-19). No RTL is written yet.**
+
+Gate 3 left VDP2 as a register file with its display timing: V-blank and H-blank reach
+the SCU, VRAM and colour RAM read 0, and there is no picture. Gate 5 gives it the two
+memories, the four normal scroll planes NBG0-NBG3, priority, the back screen and a video
+output, and puts the first Saturn picture on a monitor.
+
+Sources:
+- **Sega's VDP2 User's Manual (1997)**, read from the HTML copy at infochunk.com
+  (`segahtml_en/hard/vdp2`), machine translated. Chapters 2-5, 7.2, 10, 11.1, 12.1 and
+  13 cover this gate. Many of its figures are images. It is Sega's copyright: kept on disk for
+  reading, never committed.
+- **The BIOS:** the user's dump, to see [which VDP2 features it uses](#what-the-us-bios-uses)
+  and for one frame of its picture. Neither it nor the picture is committed.
+- **No emulator or SDK source** ([the evidence rule](SS_GATES.md#what-counts-as-evidence)).
+
+## Decisions
+
+All four confirmed by the user on 2026-12-19.
+
+1. **The VRAM cycle patterns decide which fetches happen from the start,
+   not in Gate 8.** During the picture, eight registers (CYCA0L-CYCB1U) give each
+   VRAM bank a list of eight slots, and each slot names one access: a plane's pattern
+   name, a plane's character data, or the CPU. With a fetch engine that simply reads
+   whatever it needs, a program that sets its patterns wrongly, or on purpose leaves a
+   plane without slots, shows a different picture from the console's, and Gate 8 would
+   have to replace the engine. One access a bank in each slot is also the smaller
+   hardware. The cost is a more complex Gate 5: every test must set legal patterns.
+   The same slots say when the CPU and the SCU's DMA may use VRAM during the picture,
+   so a CPU access waits for its slot as the manual says.
+2. **Zoom and the 24-bit RGB colours are added to this gate.** The gate
+   list named neither zoom (NBG0 and NBG1, magnified, or reduced to a half or a quarter)
+   nor 16.77 million colours anywhere. Both are inside the same address and fetch
+   logic, so adding them later would reopen it. Vertical cell scroll, mosaic,
+   special priority and windows stay in Gate 8.
+3. **The board's picture goes to the VGA port first, and the Sipeed DVI
+   in JD waits for Gate 11.** The MD, Neo Geo, SNES and PS1 builds all use VGA, so the
+   line doubler has models to follow and the monitor is already there. VGA has 4 bits a
+   colour on this board: the simulation checks all 24 bits, the monitor shows the top
+   12. DVI shows all 24 but needs its own bit clock, at a line rate and pixel clock
+   that a monitor may not accept.
+4. **Line scroll, the ordinary colour calculation and the colour offset move here from
+   Gate 8.** The BIOS's own picture uses all three ([below](#what-the-us-bios-uses)),
+   and this gate closes only when the BIOS frame matches. The other choice is to switch
+   them off in both the model and the RTL for that frame: the check would pass, but the
+   board would show the logo without its fade and its blend. They become step 5. Vertical
+   cell scroll, the line colour screen, extended colour calculation, blur and the special
+   modes stay in Gate 8.
+
+## What the design rests on
+
+**One VRAM access a bank a dot.** The manual's access counts (tables 3.2 and 3.3) fit
+only one size: a 16-colour plane needs one character access for eight dots, which is 32
+bits, and a 24-bit plane needs eight. So a slot is one dot long and moves 32 bits from
+each bank. Our fabric clock gives 8 or more clocks to a dot, so the block RAMs have time
+to spare and the slots are there for correctness, not for speed.
+
+**Block RAM is the scarce resource.**
+
+| Memory | Form | Block RAM tiles |
+| --- | --- | --- |
+| VRAM | Four banks of 32K x 32, each 32 tiles wide one bit a tile: no output multiplexer | 128 |
+| Colour RAM | 1K x 32, one port for the picture, one for the CPU | 1 |
+| VGA line doubler | Two lines of 352 x 12 bits | 0.5 |
+| In use today | | 1.5 |
+| **Total** | of 140 | **131** |
+
+That leaves 9 tiles for VDP1's caches, the SCSP, the CD block and the caches' planned move
+out of LUTs. Logic today is 26,595 of 53,200 LUTs, and the
+[budget](SS_SCOPE.md#fit-checkpoints) gives the whole VDP2 10,000-18,000.
+
+**The limits on the planes** (chapters 4.5 and 5.2) are part of the behaviour: NBG2 and
+NBG3 have only the cell format with 16 or 256 colours and whole-dot scroll; NBG0 at 24 bits
+turns the other three off; deep colours or a strong reduction on NBG0 or NBG1 turn off NBG2 or
+NBG3.
+
+### What the US BIOS uses
+
+From a simulation of the whole console (2026-12-19) that logged BIOS 1.01a's writes to VDP2.
+VRAM still reads 0 in that design, so a BIOS that reads it back may behave a little
+differently. At V-blanks 125 and 150, with the display on (320 x 224, colour RAM mode 0, both
+VRAM halves split into banks):
+
+| Part | Use | Gate in the first list |
+| --- | --- | --- |
+| NBG0, NBG1 | 512 x 256 bitmaps in 256 colours, in A0 and A1 | 5 |
+| NBG2 | 2x2 cell characters in 256 colours, 1-word pattern names | 5 |
+| Back screen | One colour (black), from the last word of VRAM | 5 |
+| Line scroll | NBG0 and NBG1: X, Y and zoom on every line. In this frame the table (at H'60000) holds plain values: line n shows row n at normal size | 8 |
+| Colour calculation | NBG1 blended by a ratio (CCCTL = H'0002, CCRNA = H'0800) | 8 |
+| Colour offset | All planes, the same amount on red, green and blue: -255 at V-blank 125, -55 at 150, a fade in from black | 8 |
+
+Its cycle patterns agree with the reading of the access counts above: each 256-colour plane
+has two character slots (CYCA0L = H'44FF, CYCA1L = H'55FF), and NBG2 one pattern name slot and
+two character slots (CYCB0L = H'2F66).
+
+The fade ends by V-blank 175, and the states saved at V-blanks 175, 200 and 225 (the last)
+are the same, so **V-blank 200 is the fixed frame** of step 6. In it the line scroll
+table is still plain and the offset is 0; only the colour calculation changes what is seen.
+VDP1's picture (the sprite layer) is Gate 6's, and is left out of both pictures.
+
+## The steps
+
+Each step ends with its own bench passing, the earlier ones still passing, and the docs
+updated.
+
+### Step 1: the reference model
+
+- **`sw/tools/vdp2_ref.py`**, from the manual alone: registers, colour RAM and VRAM in,
+  a picture out (PPM). It works out each dot from its coordinates, as the manual's
+  formulas do, not slot by slot as the RTL will, so that the two don't share a mistake.
+- **The cycle patterns** are a rule in the model: a plane is drawn only if its patterns
+  give the accesses it needs, in slots tables 3.2-3.4 allow. It reports every rule a
+  state breaks.
+- **The state file** is the 512-byte register area, the 4 KB colour RAM and the 512 KB VRAM,
+  plus a list of register writes with their lines, for scroll changed in mid-picture.
+- **Check `make vdp2_ref`:** small scenes whose dots are worked out by hand: every
+  pattern name layout (figure 4.10), page, plane and map arrangement, each bitmap size
+  and colour depth, flips, wrap-around, zoom, priority ties, transparent dots, the back
+  screen. Planted bugs, each caught.
+
+### Step 2: VRAM and colour RAM, and a trial build
+
+- **VRAM** in four banks with byte writes, for the CPU, the SCU's DMA and its DSP.
+  Outside the picture, or with DISP = 0, an access goes at once; during it, it waits for a
+  CPU slot (3.3).
+- **Colour RAM** modes 0-2, with mode 0's copy of the first half into the second.
+- **Bench `ss_vdp2_mem_tb`:** random accesses of every size against a copy kept by the
+  bench, in and out of the picture, with random patterns; each wait checked against the
+  slots.
+- **`sw/cpu/devregs.S` and `scu.S`** also move data to and from VDP2 memory.
+- **A ZedBoard build straight away.** The memories take the block RAM from 1.5 tiles
+  to about 130, across the whole chip. If the SH-2s no longer meet timing around
+  them, this is the cheapest place to learn it.
+
+### Step 3: the picture, with cell planes
+
+- **The dot pipeline:** back screen, NBG0-NBG3 in cell format with 16 and 256 colours,
+  scroll, priority, the colour RAM read, then RGB with sync and DE.
+- **The fetch engine:** the slots of decision 1; 1- and 2-word pattern names with both
+  supplement modes; 1x1 and 2x2 cell characters; flips; plane sizes and maps.
+- **Bench `ss_vdp2_tb`:** whole frames against `vdp2_ref.py`, pixel for pixel, in 320
+  and 352 x 224 and 240: the scenes of step 1, then random states with legal patterns.
+  The clock enable also comes on random clocks.
+
+### Step 4: bitmaps, deeper colours and zoom
+
+- **Bitmaps** on NBG0 and NBG1 in the four sizes; 2048 colours, 32768 and 16.77 million;
+  zoom with its fraction bits, up to the quarter reduction and the planes it turns off.
+- **The same bench**, extended to every mode, with a table of the modes covered.
+
+### Step 5: line scroll, colour calculation and colour offset
+
+- **Line scroll** on NBG0 and NBG1: X, Y and horizontal zoom from a table, every 1, 2,
+  4 or 8 lines (5.3), read before each line.
+- **Colour calculation** of the top two dots, by ratio or by adding (12.1): a second
+  priority result and a second colour RAM read a dot, for which the fabric clock has
+  time. **Colour offset** A and B, with the result clipped to 0-255 (chapter 13).
+- **The same bench and model**, extended.
+
+### Step 6: programs and the BIOS on the whole console
+
+- **`make vdp2_frames`:** programs of our own (`sw/vdp2/*.S`) run on the SH-2, set up
+  each mode as software does (the CPU and the SCU's DMA load VRAM, the V-blank
+  interrupt switches the display on), and the frames must equal the model's.
+- **`make bios_check`** saves VDP2's state at V-blank 200; the RTL's frame must equal
+  the model's picture of that state. Anything in that state that belongs to a later
+  gate is left out of both pictures and listed.
+
+### Step 7: the board
+
+- **`ss_vga_doubler`:** each line is stored and shown twice, about 31.4 kHz and 60 Hz,
+  in both dot clocks.
+- **Build:** timing met at 57.23 MHz; the resources recorded.
+- **On the board**, when the user gives it: the test programs' pictures, read back or
+  photographed against the model's; then the US BIOS's picture. The dual test and
+  `scu.S` still pass.
+
+## Decisions marked VERIFY
+
+Choices the manual leaves open. Only a working Saturn can settle them (the user's does
+not power on), so if a game's picture is wrong, suspect these first. Each step adds its own.
+
+- **A. Patterns that break the rules.** The manual says only that the display is not
+  correct. Here the plane is transparent where its data is missing.
+- **B. When a register write shows.** The manual allows scroll and zoom to change during
+  H-blank. Here every register that shapes the picture is taken once a line, as the
+  line's first fetch starts.
+- **C. The CPU's wait during the picture.** The manual gives the slots, and says writes
+  do not wait for up to two words, but not the cost in clocks. Here the two-word buffer
+  is modelled and a read takes its slot; exact clocks are Gate 13's.
+- **D. Colour RAM during the picture.** The manual names no slots for it. Here the CPU has
+  its own port and never disturbs the picture.
+- **E. Where V-blank-out falls.** The manual puts it a little before the first line; today
+  it is at the start of line 0 ([Gate 4](SS_GATE4.md#step-2-timers-0-and-1)). It stays
+  there unless the manual's timing figures settle it.
+- **F. Write-only registers read back** what was written, as in Gate 4.
+- **G. VRAMSZ = 1** (8 Mbit) on a console with 4 Mbit: the address's top bit is ignored.
