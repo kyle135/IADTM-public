@@ -33,7 +33,8 @@ PART       := xc7z020clg484-1
 TOP        := sms_zedboard_top
 XDC        := $(SMS_ROOT)/syn/sms_zedboard.xdc
 HW_SERVER  ?= localhost:3121
-SIM_FRAMES ?= 4
+# With SDCC 4.0.0 the demo draws its first picture in frame 5
+SIM_FRAMES ?= 6
 
 SMS_CORE   := $(IP_ROOT)/units/consoles/sms
 BALL_ROM   := $(BUILD_DIR)/ball_bounce_tone.sms

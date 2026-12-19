@@ -25,7 +25,7 @@ line-out jacks, and the buttons, switches and USB controllers act as the pads.
 ```sh
 make bit [SMS_ROM=<game.sms>]                 # Convert the cartridge, then synthesis, place and route, bitstream
 make program                                  # Load it over the J17 ("PROG") USB-JTAG port
-make sim [SMS_ROM=<game.sms>] SIM_FRAMES=4    # Verilator: the whole top; build/sim/frame.ppm is the last frame
+make sim [SMS_ROM=<game.sms>] SIM_FRAMES=6    # Verilator: the whole top; build/sim/frame.ppm is the last frame
 make sim_check                                # sim, then a different ROM from a modelled SD card
 make sd_image SD_ROM=<game.sms>               # build/sd/sms_sd.img, the card for the PmodSD in JA
 ```

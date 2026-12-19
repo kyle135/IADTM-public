@@ -86,6 +86,7 @@ iadtm_ip/units/math/fixed_point/divide                  questa_all
 iadtm_ip/units/math/fixed_point/divide                  verilator_sim
 iadtm_ip/units/math/fixed_point/multiply                questa_all
 iadtm_ip/units/math/fixed_point/shift_rotate            questa_all
+iadtm_ip/units/peripheral/pmod/iCESugar_usbhost         questa_all
 
 # Board and ASIC benches
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   hvl_check
@@ -106,6 +107,18 @@ iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_v_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_w_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_interrupt_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_compat_check
+iadtm_fpga/xilinx/zedboard_xc7z020                          sd_check
+iadtm_fpga/xilinx/zedboard_xc7z020/md                       sim_check
+iadtm_fpga/xilinx/zedboard_xc7z020/ng                       sim_check
+iadtm_fpga/xilinx/zedboard_xc7z020/ng                       stress_check
+iadtm_fpga/xilinx/zedboard_xc7z020/ng                       banks_check
+iadtm_fpga/xilinx/zedboard_xc7z020/ps1                      sim
+iadtm_fpga/xilinx/zedboard_xc7z020/ps1                      cd_sim
+iadtm_fpga/xilinx/zedboard_xc7z020/ps1                      cd_sd_sim
+iadtm_fpga/xilinx/zedboard_xc7z020/sms                      sim_check
+iadtm_fpga/xilinx/zedboard_xc7z020/snes                     check
+iadtm_fpga/xilinx/zedboard_xc7z020/ss                       sim_check
+iadtm_fpga/xilinx/zedboard_xc7z020/tg16                     check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_trace_parity_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper1_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper2_check
@@ -131,6 +144,16 @@ skip iadtm_ip/units/memory                         category Makefile with no ben
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes         benches are the nes_*_check targets above
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms         bench is verilator_check_all above
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150 benches are hvl_check and the other targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020                      benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/md                   benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/nes                  sim_check needs nes_tools/fetch_test_roms.py's ROMs: run it by hand
+skip iadtm_fpga/xilinx/zedboard_xc7z020/ng                   benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/ps1                  benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/sms                  benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/snes                 benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/ss                   benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/tg16                 benches are the targets above
+skip iadtm_ip/units/peripheral/pmod/iCESugar_usbhost Verilator has no highz drive strength: questa_all above
 skip iadtm_ip/units/cpu/huc_6280                   benches are the gate targets above
 skip iadtm_ip/units/cpu/sony_spc700                bench is check above
 skip iadtm_ip/units/cpu/hit_sh2                    benches are consoles/ss sh2_trace, sh2_trace_ce and sh2_timing

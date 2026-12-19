@@ -28,6 +28,8 @@ TestCase = _mos.TestCase
 
 # NMOS-only behavior that the 65C816 deliberately fixes.
 NMOS_ONLY = {"jmp_ind_page_wrap"}
+# The 6502's undocumented opcodes: the 65C816 gives every one of them another meaning.
+NMOS_UNDOCUMENTED = "u_"
 
 # These read the BRK-pushed status byte at $01FB, which assumes the 6502's S=$FD after
 # reset. The 65C816 resets S to $01FF, so the same byte lands at $01FD.
@@ -43,7 +45,8 @@ def _adapt(t: TestCase) -> TestCase:
     return t
 
 
-INHERITED: list[TestCase] = [_adapt(t) for t in _mos.TESTS if t.name not in NMOS_ONLY]
+INHERITED: list[TestCase] = [_adapt(t) for t in _mos.TESTS
+                             if t.name not in NMOS_ONLY and not t.name.startswith(NMOS_UNDOCUMENTED)]
 
 ENTRY = 0xFFFC
 

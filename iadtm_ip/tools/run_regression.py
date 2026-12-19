@@ -48,10 +48,11 @@ DEFAULT_LOG_ROOT = REPO / 'iadtm_ip' / '.regression-logs'
 FAILING = ('FAIL', 'TIMEOUT')
 # Peak memory of one compile thread: a bench's cc1plus reaches 1.1-1.6 GB, a UVM one 2 GB
 GB_PER_COMPILE_JOB = 2
-# Free memory to leave for everything else when an entry starts, and the longest wait for it
+# Free memory the budget leaves for everything else. An entry waits only for its own share,
+# so with --jobs 1 the first one does not wait for more than was free at the start
 RESERVE_GB = 4
-MEMORY_WAIT_S = 900
-START_GAP_S = 5
+MEMORY_WAIT_S = 900        # the longest wait for it
+START_GAP_S = 5            # between two entries' starts
 
 NO_TOPS = '[verilator] TOPS is empty'
 TOP_NOT_FOUND = re.compile(r"%Error: Specified --top-module '([^']+)' was not found")
@@ -390,7 +391,7 @@ def main():
     run_dir = args.log_dir / datetime.datetime.now().strftime('run_%Y%m%d_%H%M%S')
     run_dir.mkdir(parents=True)
     free = available_gb()
-    budget = cores if free is None else max(1, min(cores, int(free / args.gb_per_job)))
+    budget = cores if free is None else max(1, min(cores, int((free - RESERVE_GB) / args.gb_per_job)))
     if args.jobs is None:
         args.jobs = max(1, min(8, cores // 4, budget))
     build_jobs = max(1, budget // args.jobs)
@@ -408,7 +409,7 @@ def main():
             with gate:
                 # Let the last entry's compilers show in the free memory before looking
                 time.sleep(max(0, last_start[0] + START_GAP_S - time.monotonic()))
-                waited = wait_for_memory(build_jobs * args.gb_per_job + RESERVE_GB)
+                waited = wait_for_memory(build_jobs * args.gb_per_job)
                 if waited:
                     print(f'waited {waited} s for free memory before {e.path} {e.target}', flush=True)
                 last_start[0] = time.monotonic()
