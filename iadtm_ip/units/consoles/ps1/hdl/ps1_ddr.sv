@@ -42,6 +42,11 @@
 //      The caches' contents are not cleared by reset; their tags are, over
 //      2^max(SRAM_LINES, MC_LINES) cycles after reset (o_busy), during which nothing is
 //      taken: hold the PS1 in reset until o_busy falls.
+//      A reset takes effect once no AXI transaction is in flight: the DDR port is not
+//      reset with this module, so a burst cut short would leave it out of step (its data
+//      answering the next read). One under way is finished first (o_busy stays high), then
+//      everything is reset; a reset pulse shorter than that is remembered. Writes still in
+//      the main RAM buffer are dropped.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_ddr
@@ -133,9 +138,15 @@ module ps1_ddr
     typedef enum logic [2:0] { S_CLEAR, S_IDLE, S_AR, S_R, S_AW, S_B } state_t;
     typedef enum logic [1:0] { K_MFILL, K_FILL, K_SWR, K_WB } kind_t;
 
-    state_t      r_st;
+    state_t      r_st = S_CLEAR;            // (from configuration: nothing in flight)
     kind_t       r_kind;
     logic [31:0] r_tmo;
+    logic        r_rst_pend = 1'b1;         // a reset not yet carried out
+    wire         w_quiet = (r_st == S_IDLE) || (r_st == S_CLEAR);   // no AXI transaction
+    wire         w_hold  = !i_rst_n || r_rst_pend;                  // take nothing new
+    always_ff @(posedge i_clk)
+        if (!i_rst_n)     r_rst_pend <= 1'b1;
+        else if (w_quiet) r_rst_pend <= 1'b0;
     logic        r_beat;                    // fill: which beat
     logic        r_aw_done, r_w_done;       // write: address and data handshakes
     logic        r_mem_hi;                  // the missed word is its beat's upper half
@@ -147,7 +158,8 @@ module ps1_ddr
     //-----------------------------------------------------------------------------------
     // Main RAM write buffer: two lines of 32 bytes (four beats)
     //-----------------------------------------------------------------------------------
-    logic [255:0] r_wb_dat  [0:1];
+    // registers: as LUT RAM, with its byte writes and beat reads, it took 1,536 LUTs
+    (* ram_style = "registers" *) logic [255:0] r_wb_dat [0:1];
     logic [ 31:0] r_wb_be   [0:1];          // byte strobes
     logic [ 15:0] r_wb_line [0:1];          // main RAM byte address bits 20:5
     logic [  1:0] r_wb_v;                   // the line holds writes
@@ -159,7 +171,8 @@ module ps1_ddr
 
     // An access may be taken: not the cycle of the last one's acknowledgement or the one
     // after (the master still shows it)
-    wire        w_req_ok = i_mem_sel && !r_mem_last_ack && !o_mem_ack && r_st != S_CLEAR;
+    wire        w_req_ok = i_mem_sel && !r_mem_last_ack && !o_mem_ack && r_st != S_CLEAR
+                           && !w_hold;
     wire        w_mfill  = (r_st == S_AR || r_st == S_R) && r_kind == K_MFILL;
     wire        w_wr_req = w_req_ok && i_mem_we && !w_mfill;    // a write waits for a fill
     wire        w_rd_req = w_req_ok && i_mem_re && !i_mem_we;
@@ -257,15 +270,15 @@ module ps1_ddr
 
     // A read hit is taken at once unless the line is being filled; a write when idle;
     // a miss starts a fill when idle
-    wire  w_srd_hit = i_sram_re && w_hit && !(r_st == S_R && r_kind == K_FILL);
-    wire  w_swr_go  = i_sram_we && r_st == S_IDLE;
-    wire  w_fill_go = i_sram_re && !w_hit && r_st == S_IDLE;
+    wire  w_srd_hit = !w_hold && i_sram_re && w_hit && !(r_st == S_R && r_kind == K_FILL);
+    wire  w_swr_go  = !w_hold && i_sram_we && r_st == S_IDLE;
+    wire  w_fill_go = !w_hold && i_sram_re && !w_hit && r_st == S_IDLE;
     wire  w_rd_go   = w_rd_req && !w_mhit && r_st == S_IDLE && !i_sram_we &&
                       !(i_sram_re && !w_hit);
     assign o_mc_fill = w_rd_go && !(|w_hitv);
 
     assign o_sram_rdy = w_srd_hit || w_swr_go;
-    assign o_busy     = (r_st == S_CLEAR);
+    assign o_busy     = (r_st == S_CLEAR) || w_hold;
 
     // The cached halfwords: four lane memories (halfword address bits 1:0), each 64-bit
     // word of a line across them, so each has one write port: a fill beat writes all
@@ -327,7 +340,7 @@ module ps1_ddr
     endfunction
 
     always_ff @(posedge i_clk) begin
-        if (!i_rst_n) begin
+        if (w_hold && w_quiet) begin
             r_st           <= S_CLEAR;
             r_clr          <= '0;
             r_kind         <= K_MFILL;
@@ -531,7 +544,7 @@ module ps1_ddr
     wire  w_ev_bresp = (r_st == S_B) && i_bvalid && (i_bresp != 2'b00);
     wire  w_ev_tmo   = (r_st != S_IDLE) && (r_st != S_CLEAR) && (r_tmo == TIMEOUT[31:0]);
     always_ff @(posedge i_clk) begin
-        if (!i_rst_n) begin
+        if (w_hold && w_quiet) begin
             o_dbg <= 8'd0;
         end else begin
             if (o_dbg[7:6] == 2'd0 && (w_ev_tmo || w_ev_rresp || w_ev_bresp))

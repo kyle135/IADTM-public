@@ -31,6 +31,10 @@
 //          leaves this out, for a program that does not read them);
 //        * +SD_IMAGE=<file> is the SD card's image (tg16_sd_card_model): a disc alone, or
 //          with +SD_BIOS a PS1 image;
+//        * +BTNC presses the reset button, for 10 PS1 clocks each time, in the middle of:
+//          the SD card's writes (with +SD_BIOS), a PS1 write to main or sound RAM, the
+//          VRAM clear that follows, and a VRAM read. The DDR model is not reset, as the
+//          PS is not. The picture, the sound and the counters are taken after the last;
 //        * fails on an AXI error or timeout in ps1_ddr or ps1_vram_ddr (LD4), an SPU
 //          frame overrun or a scan-out line that came late (LD5), a VGA
 //          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
@@ -54,6 +58,7 @@
 module ps1_zedboard_tb;
 
     logic        clk_100 = 1'b0;
+    logic        btn_c = 1'b0, btn_done = 1'b0;
     always #5 clk_100 = !clk_100;
 
     wire  [7:0]  led;
@@ -73,7 +78,7 @@ module ps1_zedboard_tb;
     always @(negedge ac_scl) ack_low = (i2c_bit % 9 == 8);
 
     ps1_zedboard_top #(.CODEC_WAIT(1000)) u_top (
-        .i_clk_100  ( clk_100   ), .i_btn_c    ( 1'b0      ), .i_sw0 ( 1'b0 ), .i_sw1 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
+        .i_clk_100  ( clk_100   ), .i_btn_c    ( btn_c     ), .i_sw0 ( 1'b0 ), .i_sw1 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
         .o_vga_r    ( vga_r     ), .o_vga_g    ( vga_g     ), .o_vga_b    ( vga_b     ),
         .o_vga_hs   ( vga_hs    ), .o_vga_vs   ( vga_vs    ),
         .o_ac_mclk  ( ac_mclk   ), .o_ac_bclk  ( ac_bclk   ), .o_ac_lrclk ( ac_lrclk  ),
@@ -120,6 +125,36 @@ module ps1_zedboard_tb;
     end
 
     //-----------------------------------------------------------------------------------
+    // The reset button (+BTNC)
+    //-----------------------------------------------------------------------------------
+    task automatic press(input string what);
+        $display("ps1_zedboard_tb: BTNC in %s at cycle %0d", what, cycles);
+        btn_c = 1'b1;
+        repeat (10) @(negedge clk);
+        btn_c = 1'b0;
+        repeat (10) @(negedge clk);
+    endtask
+    initial begin
+        if ($test$plusargs("BTNC")) begin
+            if ($test$plusargs("SD_BIOS")) begin
+                repeat (3) begin                // not the first burst
+                    do @(negedge clk); while (!(u_top.w_wr_sel && u_top.w_wvalid && !u_top.w_wlast));
+                    do @(negedge clk); while (u_top.w_wr_busy);
+                end
+                do @(negedge clk); while (!(u_top.w_wr_sel && u_top.w_wvalid && !u_top.w_wlast));
+                press("the SD card's write burst");
+            end
+            do @(negedge clk); while (!(u_top.w_ps1_rst_n && u_top.w_wvalid));
+            press("a PS1 write");
+            do @(negedge clk); while (!(u_top.v_wvalid && !u_top.v_wlast));
+            press("the VRAM clear");
+            do @(negedge clk); while (!(u_top.w_ps1_rst_n && u_top.v_rvalid && !u_top.v_rlast));
+            press("a VRAM read");
+        end
+        btn_done = 1'b1;
+    end
+
+    //-----------------------------------------------------------------------------------
     // Controllers, and what the demo read (its PADS words, main RAM 6000h)
     //-----------------------------------------------------------------------------------
     localparam int PADS_WORD = 32'h6000 >> 3;
@@ -146,6 +181,7 @@ module ps1_zedboard_tb;
     int          fd_frame;
     always @(posedge clk_vga) begin
         h_cnt++;
+        if (!btn_done || !u_top.w_ps1_rst_n) line_ok = 1'b0;    // a reset cuts a line short
         if (hs_q && !vga_hs) begin
             if (pic_on && line_ok && h_cnt != 800) begin
                 errors++; $display("ERROR: VGA line of %0d clocks at cycle %0d", h_cnt, cycles);
@@ -164,7 +200,7 @@ module ps1_zedboard_tb;
                 end
                 $display("ps1_zedboard_tb: frame %0d written at cycle %0d", n_saved, cycles);
             end
-            if (pic_on) frames_on++;
+            if (pic_on && btn_done) frames_on++;
             // The third frame with the picture on (+FRAMES=n: n frames from there, the
             // later ones to <FRAME>.1, .2, ...)
             if (frames_on >= 3 && !captured) begin
@@ -202,6 +238,7 @@ module ps1_zedboard_tb;
         end
     end
     initial begin
+        wait (btn_done);
         wait (u_top.w_perf[1] === 1'b1);        // the DMA owns the bus: the frame loop
         @(posedge clk);
         #3 u_top.u_ps7.r_gpio[8] = 1'b1;        // run
@@ -295,7 +332,11 @@ module ps1_zedboard_tb;
     always @(posedge clk) begin
         cycles++;
         if (led[4]) begin $display("FAIL: ps1_ddr or ps1_vram_ddr reports an AXI error or timeout"); $finish; end
-        if (led[5]) begin $display("FAIL: an SPU frame overran, or a scan-out line came late"); $finish; end
+        if (led[5]) begin
+            $display("FAIL: an SPU frame overran (%b), or a scan-out line came late (%b) at cycle %0d",
+                     u_top.w_spu_late, u_top.r_late_sync[1], cycles);
+            $finish;
+        end
         if (cycles >= max_cycles) begin
             $display("FAIL: %0d cycles: frame %s, %0d samples", cycles,
                      captured ? "captured" : "not captured", samples);
@@ -309,7 +350,7 @@ module ps1_zedboard_tb;
     int          samples = 0, loud = 0, fd_audio;
     logic        tgl_q = 1'b0;
     always @(posedge clk_aud) begin
-        if (u_top.r_tgl_q != tgl_q) begin   // a new sample went into r_left/r_right
+        if (u_top.r_tgl_q != tgl_q && btn_done) begin   // a new sample went into r_left/r_right
             samples++;
             $fwrite(fd_audio, "%0d %0d\n", u_top.r_left, u_top.r_right);
             if (u_top.r_left != 0 || u_top.r_right != 0) loud++;

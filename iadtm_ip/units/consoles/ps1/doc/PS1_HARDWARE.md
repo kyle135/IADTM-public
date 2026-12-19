@@ -899,6 +899,16 @@ four halfword-lane memories with one write port each, so synthesis puts them in
 distributed RAM (as one 16-bit array with a four-halfword fill it was 45,000 LUTs). A non-OKAY
 response or a timeout (the DDR not set up) sets `o_err`.
 
+**Reset.** The DDR port (the PS's HP ports) is not reset with the PL: a burst cut short
+leaves it out of step, its remaining beats answering the next read or a write waiting for
+data that never comes. So in `ps1_ddr` and `ps1_vram_ddr` a reset takes effect only once
+the transaction in flight has finished (or timed out), with `o_busy` high from the
+reset's first cycle and no new work taken; a pulse shorter than that is remembered.
+Main RAM writes still in the buffer are dropped. A board that shares the port's write
+channels must leave them with `ps1_ddr` until `o_busy` falls, as `ps1_zedboard_top` does
+before its SD loader starts. `make ddr_smoke` and `make vram_ddr_smoke` reset the modules
+in every state of every kind of transaction, on a memory model that is not reset.
+
 The whole PS1 runs this way on the ZedBoard at 33.854 MHz
 (`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`): its memories in the PS DDR, VRAM cut to 256
 rows, a demo program as the BIOS that draws and plays a tune through the ADAU1761 at
@@ -913,10 +923,10 @@ reads hit the cache, and main RAM takes about 40% of the clocks.
 and 3) holds a GPU's whole 1 MB of VRAM (`ps1_gpu` with `EXT_VRAM = 1`) in a DDR behind a
 second AXI3 master, pixel (x, y) at `0180_0000h + 2048 y + 2 x`. `ps1` brings the GPU's
 VRAM ports out with `EXT_VRAM = 1`; the ZedBoard build puts `ps1_vram_ddr` on the PS's
-HP1 (rev 1.17, step 4), simulated but not yet built or run on the board.
+HP1 (step 4), built with timing met in rev 1.18 but not yet run on the board.
 
 - **The cache.** A direct-mapped cache of `CACHE_ROWS` x 1024 pixels (256 rows, 512 KB:
-  the block RAM VRAM's 256 rows use today), lines of 16 pixels indexed by {y[7:0],
+  the block RAM VRAM's 256 rows used before), lines of 16 pixels indexed by {y[7:0],
   x[9:4]}, so its tag is y[8]. The tags are in distributed RAM and read at once, so a
   request is judged in its own cycle: a read that hits is taken and its data come the
   next cycle; a read that misses is not taken (the wait) until its line is filled, with

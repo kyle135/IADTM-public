@@ -77,7 +77,7 @@ CD_DEMO := $(BUILD_DIR)/ps1_zed_cd.bios
 DISC    := $(BUILD_DIR)/ps1_zed_cd
 SIM_DIR := $(BUILD_DIR)/sim
 
-.PHONY: demo cd disc sim sim_build cd_sim cd_sd_sim sd_card bit program cd_program bios_program perf_read game_disc clean
+.PHONY: demo cd disc sim btnc_sim sim_build cd_sim cd_sd_sim sd_card bit program cd_program bios_program perf_read game_disc clean
 
 # The host's C preprocessor, then the cross assembler and linker (no MIPS gcc needed)
 # $(1): the program's path without its ending, $(2): its source
@@ -122,6 +122,14 @@ sim: demo sim_build
 		$(SIM_DIR)/audio.txt $(SIM_DIR)/audio.wav
 	-python3 -c 'from PIL import Image; Image.open("$(SIM_DIR)/frame.ppm").save("$(SIM_DIR)/frame.png")'
 
+# The same demo with BTNC pressed in the middle of DDR bursts, which the PS does not reset.
+# The model waits at most 8 clocks a handshake, not 12: at 12 the demo's longest SPU frame
+# takes 767 of its 768 clocks (sim), and other random delays make it late (LD5)
+btnc_sim: demo sim_build
+	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_HEX=$(DEMO).hex +BTNC +AXI_MAX_WAIT=8 +AXI_BEAT_WAIT=8 +MAX_CYCLES=12000000 \
+		+FRAME=btnc_frame.ppm +AUDIO=btnc_audio.txt | tee btnc_sim.log
+	@grep -q '^PASS' $(SIM_DIR)/btnc_sim.log
+
 cd_sim: cd disc sim_build
 	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_HEX=$(CD_DEMO).hex \
 		+SD_IMAGE=$(DISC).img +NOPADS +ANY_CLASSES +SAMPLES=52000 +MAX_CYCLES=60000000 \
@@ -132,12 +140,13 @@ cd_sim: cd disc sim_build
 
 # The CD demo as the BIOS from the card, the disc after it; the DDR starts with no BIOS, and
 # the bench compares the BIOS the loader wrote with the demo before checking the disc's
-# picture and tune as cd_sim does
+# picture and tune as cd_sim does. BTNC is pressed in the middle of DDR bursts, the first
+# one the loader's, so the card is read five times
 cd_sd_sim: cd disc sim_build
 	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(BUILD_DIR)/ps1_zed_cd_sd.img PS1 \
 		$(CD_DEMO).bin@$(BIOS_ADDR) --after $(DISC).img
-	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_CHECK=$(CD_DEMO).hex +SD_BIOS \
-		+SD_IMAGE=$(BUILD_DIR)/ps1_zed_cd_sd.img +NOPADS +ANY_CLASSES +SAMPLES=52000 +MAX_CYCLES=60000000 \
+	set -o pipefail; cd $(SIM_DIR) && ./obj_dir/V$(TB_TOP) +BIOS_CHECK=$(CD_DEMO).hex +SD_BIOS +BTNC \
+		+SD_IMAGE=$(BUILD_DIR)/ps1_zed_cd_sd.img +NOPADS +ANY_CLASSES +SAMPLES=52000 +MAX_CYCLES=90000000 \
 		+FRAME=cd_sd_frame.ppm +AUDIO=cd_sd_audio.txt | tee cd_sd_sim.log
 	@grep -q '^PASS' $(SIM_DIR)/cd_sd_sim.log
 	-python3 -c 'from PIL import Image; Image.open("$(SIM_DIR)/cd_sd_frame.ppm").save("$(SIM_DIR)/cd_sd_frame.png")'

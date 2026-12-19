@@ -46,7 +46,9 @@ module zedboard_sd_loader
     //------------------------------------------//---------------------------------------
     parameter logic [63:0] TAG       = "CONSOLE ", // This image's tag
     parameter int          HALF_SLOW = 100,     // i_clk / (2 x HALF_SLOW) <= 400 kHz
-    parameter int          HALF_FAST = 4        // i_clk / (2 x HALF_FAST) <= 25 MHz
+    parameter int          HALF_FAST = 4,       // i_clk / (2 x HALF_FAST) <= 25 MHz
+    parameter int          FILES     = 32       // Table size, a power of 2 (2-32): an image
+                                                // of more files is refused (o_none)
 )
 (   //------------------------------------------//---------------------------------------
     // Ports                                    // Descriptions
@@ -71,6 +73,8 @@ module zedboard_sd_loader
 );
 
     localparam int HW = $clog2(HALF_SLOW + 1);
+    localparam int FW = $clog2(FILES);
+    localparam int FMAX = (FILES < 30) ? FILES : 30;    // block 0 has room for 30
 
     //-----------------------------------------------------------------------------------
     // SPI mode 0 byte engine, MSB first, with a run-time clock divider
@@ -111,9 +115,10 @@ module zedboard_sd_loader
     //-----------------------------------------------------------------------------------
     // The file table, from block 0
     //-----------------------------------------------------------------------------------
-    logic [31:0]   r_fadr [0:31];
-    logic [31:0]   r_flen [0:31];
-    logic [31:0]   r_fblk [0:31];
+    // LUT RAM: Vivado otherwise takes a RAMB18 for each bit of it, 16 block RAM tiles
+    (* ram_style = "distributed" *) logic [31:0] r_fadr [0:FILES-1];
+    logic [31:0]   r_flen [0:FILES-1];
+    logic [31:0]   r_fblk [0:FILES-1];
     logic [4:0]    r_nfiles;
 
     //-----------------------------------------------------------------------------------
@@ -248,20 +253,20 @@ module zedboard_sd_loader
                         else if (r_idx < 9'd16) r_tag  <= {r_tag[55:0], r_rx};
                         else if (r_idx == 9'd16) r_nfiles <= r_rx[4:0];
                         else if (r_idx == 9'd17) r_ok <= (r_mark == "IADTMIMG") && (r_rx == 8'd0) &&
-                                                         (r_nfiles != 5'd0) && (r_nfiles <= 5'd30);
-                        else if (r_idx >= 9'd32) begin
+                                                         (r_nfiles != 5'd0) && (r_nfiles <= 5'(FMAX));
+                        else if (r_idx >= 9'd32 && int'(r_idx[8:4]) - 2 < FILES) begin
                             // Entry (idx - 32) / 16, field ((idx - 32) / 4) mod 4, byte idx mod 4
                             case (r_idx[3:2])
-                                2'd0: r_fadr[r_idx[8:4] - 5'd2][8*r_idx[1:0] +: 8] <= r_rx;
-                                2'd1: r_flen[r_idx[8:4] - 5'd2][8*r_idx[1:0] +: 8] <= r_rx;
-                                2'd2: r_fblk[r_idx[8:4] - 5'd2][8*r_idx[1:0] +: 8] <= r_rx;
+                                2'd0: r_fadr[FW'(r_idx[8:4] - 5'd2)][8*r_idx[1:0] +: 8] <= r_rx;
+                                2'd1: r_flen[FW'(r_idx[8:4] - 5'd2)][8*r_idx[1:0] +: 8] <= r_rx;
+                                2'd2: r_fblk[FW'(r_idx[8:4] - 5'd2)][8*r_idx[1:0] +: 8] <= r_rx;
                                 default: ;
                             endcase
                         end
                     end
                     else begin
                         o_we   <= 1'b1;
-                        o_wadr <= r_fadr[r_file] + r_off;
+                        o_wadr <= r_fadr[FW'(r_file)] + r_off;
                         o_wdat <= r_rx;
                         r_off  <= r_off + 32'd1;
                     end
@@ -278,7 +283,7 @@ module zedboard_sd_loader
                         r_st <= S_STOP;
                     end else begin
                         r_blk <= r_blk + 32'd1;
-                        if (r_blk + 32'd1 == r_fblk[r_file + 5'd1] && r_file + 5'd1 < r_nfiles) begin
+                        if (r_blk + 32'd1 == r_fblk[FW'(r_file + 5'd1)] && r_file + 5'd1 < r_nfiles) begin
                             r_file <= r_file + 5'd1; r_off <= '0;
                         end
                         r_wcnt <= '0; r_tx <= 8'hFF; r_ret <= S_TOKEN; r_st <= S_X1;
@@ -293,7 +298,7 @@ module zedboard_sd_loader
                 // CMD18 from file 0's first block to the end of the last file
                 S_READN: begin
                     r_blk   <= r_fblk[0];
-                    r_last  <= r_fblk[r_nfiles - 5'd1] + ((r_flen[r_nfiles - 5'd1] - 32'd1) >> 9);
+                    r_last  <= r_fblk[FW'(r_nfiles - 5'd1)] + ((r_flen[FW'(r_nfiles - 5'd1)] - 32'd1) >> 9);
                     r_file  <= '0;
                     r_off   <= '0;
                     r_multi <= 1'b1;

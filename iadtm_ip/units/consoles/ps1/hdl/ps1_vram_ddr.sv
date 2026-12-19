@@ -47,6 +47,10 @@
 //      16 beats, as ps1_vram starts at 0. Errors (o_err, sticky until reset): a response
 //      other than OKAY, or no handshake for TIMEOUT cycles (the DDR is not up), after
 //      which the transaction is dropped as if it had completed.
+//      A reset takes effect once no AXI transaction is in flight: the DDR port is not
+//      reset with this module, so a burst cut short would leave it out of step (its data
+//      answering the next read). One under way is finished first (o_busy stays high), then
+//      everything is reset; a reset pulse shorter than that is remembered.
 //      The i_lreq_* fields cross from i_vclk to i_clk, and the done fields back, as
 //      registers that are stable for many cycles around a toggle that crosses through two
 //      flip-flops; a board's constraints treat them as such (a max delay, no hold check).
@@ -138,9 +142,14 @@ module ps1_vram_ddr
     typedef enum logic [2:0] { S_IDLE, S_AR, S_R, S_AW, S_W, S_B } state_t;
     typedef enum logic [1:0] { K_CLR, K_WB, K_FILL, K_SCAN } kind_t;
 
-    state_t      r_st;
+    state_t      r_st = S_IDLE;             // (from configuration: nothing in flight)
     kind_t       r_kind;
     logic [31:0] r_tmo;
+    logic        r_rst_pend = 1'b1;         // a reset not yet carried out
+    wire         w_hold = !i_rst_n || r_rst_pend;           // take nothing new
+    always_ff @(posedge i_clk)
+        if (!i_rst_n)            r_rst_pend <= 1'b1;
+        else if (r_st == S_IDLE) r_rst_pend <= 1'b0;
     logic [ 3:0] r_beat;                    // beats sent or received in this burst
     logic [ 3:0] r_len;                     // the burst's last beat
     logic        r_clr_on;                  // clearing the DDR
@@ -158,7 +167,13 @@ module ps1_vram_ddr
     wire  [14:0] w_line  = w_addr[18:4];    // {y, x[9:4]}: a line of 16 pixels in VRAM
     wire [LW-1:0] w_li   = {w_addr[10 +: IB], w_addr[9:4]};
     wire [TW-1:0] w_tg   = w_addr[18 -: TW];
-    wire  [TW:0] w_tag_q = r_tag[w_li];
+    // one address for reads and writes, so the tags are single-port LUT RAM (512 LUTs, not
+    // 2,048): while it is not the request's line (a clear, a fill) every request waits
+    wire [LW-1:0] w_tag_a;
+    wire          w_tag_we;
+    wire   [TW:0] w_tag_d;
+    always_ff @(posedge i_clk) if (w_tag_we) r_tag[w_tag_a] <= w_tag_d;
+    wire  [TW:0] w_tag_q = r_tag[w_tag_a];
     wire         w_hit   = w_tag_q[TW] && (w_tag_q[TW-1:0] == w_tg);
 
     //-----------------------------------------------------------------------------------
@@ -232,7 +247,7 @@ module ps1_vram_ddr
     //-----------------------------------------------------------------------------------
     // The GPU's request
     //-----------------------------------------------------------------------------------
-    wire w_busy   = r_clr_on || r_tclr_on;
+    wire w_busy   = r_clr_on || r_tclr_on || w_hold;
     // while a line fills, its beats own the banks: every request waits (a GPU reset by
     // GP1 00h or 01h may drop the read that missed and ask for something else)
     wire w_filling = (r_kind == K_FILL) && (r_st inside {S_AR, S_R});
@@ -262,18 +277,23 @@ module ps1_vram_ddr
     wire        w_fill_beat = (r_st == S_R) && (r_kind == K_FILL) && i_rvalid;
     wire [DW-1:0] w_gpu_bi  = {w_addr[10 +: IB], w_addr[9:2]};
     wire [DW-1:0] w_fill_bi = {r_fl_li, r_beat[1:0]};
+    // one address for both, chosen before the RAM: with an address each for the fill and
+    // the GPU's write, Vivado sees three ports and builds the 512 KB from LUTs
+    wire [DW-1:0] w_bank_a  = w_fill_beat ? w_fill_bi : w_gpu_bi;
     logic [15:0] w_bq [4];
     logic [ 1:0] r_rsel;
     genvar gb;
     generate
         for (gb = 0; gb < 4; gb++) begin : g_bank
-            logic [15:0] r_mem [0:(1 << DW)-1];
+            // no cascades: Vivado's cascaded pairs fail DRC REQP-1962 (see ps1_vram)
+            (* ram_style = "block", cascade_height = 1 *) logic [15:0] r_mem [0:(1 << DW)-1];
             logic [15:0] r_q;
-            wire w_gw = w_take_w && w_hit && (w_addr[1:0] == 2'(gb));
+            wire        w_bwe = w_fill_beat ||
+                                (w_take_w && w_hit && (w_addr[1:0] == 2'(gb)));
+            wire [15:0] w_bd  = w_fill_beat ? i_rdata[16*gb +: 16] : i_wdat;
             always_ff @(posedge i_clk) begin
-                if (w_fill_beat)   r_mem[w_fill_bi] <= i_rdata[16*gb +: 16];
-                else if (w_gw)     r_mem[w_gpu_bi]  <= i_wdat;
-                else if (w_take_r) r_q              <= r_mem[w_gpu_bi];
+                if (w_bwe)         r_mem[w_bank_a] <= w_bd;
+                else if (w_take_r) r_q             <= r_mem[w_bank_a];
             end
             assign w_bq[gb] = r_q;
         end
@@ -329,8 +349,14 @@ module ps1_vram_ddr
     wire w_rd_end = (r_st == S_R) && ((i_rvalid && i_rlast) || w_tmo);
     wire w_wr_end = ((r_st == S_B) && i_bvalid) || (w_tmo && (r_st inside {S_AW, S_W, S_B}));
 
+    // Tags: cleared after reset; invalid while a line fills, valid after
+    wire w_fill_rd  = (r_kind == K_FILL) && (r_st == S_R);
+    assign w_tag_a  = r_tclr_on ? r_tclr_n : w_fill_rd ? r_fl_li : w_li;
+    assign w_tag_we = r_tclr_on || w_start_fill || (w_fill_rd && w_rd_end);
+    assign w_tag_d  = (!r_tclr_on && w_fill_rd) ? {1'b1, r_fl_tg} : '0;
+
     always_ff @(posedge i_clk) begin
-        if (!i_rst_n) begin
+        if (w_hold && (r_st == S_IDLE)) begin
             r_st      <= S_IDLE;
             r_kind    <= K_CLR;
             r_tmo     <= 32'd0;
@@ -369,16 +395,11 @@ module ps1_vram_ddr
             r_d_slot  <= 2'd0;
         end else begin
             //-------------------------------------------------------------------------
-            // Tags: cleared after reset; invalid while a line fills, valid after
+            // The tags' clear after reset
             //-------------------------------------------------------------------------
             if (r_tclr_on) begin
-                r_tag[r_tclr_n] <= '0;
-                r_tclr_n        <= r_tclr_n + 1'b1;
+                r_tclr_n <= r_tclr_n + 1'b1;
                 if (&r_tclr_n) r_tclr_on <= 1'b0;
-            end else if (w_start_fill) begin
-                r_tag[w_li] <= '0;
-            end else if ((r_kind == K_FILL) && w_rd_end) begin
-                r_tag[r_fl_li] <= {1'b1, r_fl_tg};
             end
 
             //-------------------------------------------------------------------------

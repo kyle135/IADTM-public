@@ -241,8 +241,17 @@ defence only.
   - the film still at 15 frames a second (counters), with no underruns;
   - the cube demo and the CD demo as before.
 
-**RTL and benches done (CHANGELOG 5.13); the build and the board run remain**, on Vivado
-and the ZedBoard, neither of which the session that wrote them had:
+**RTL and benches done (CHANGELOG 5.13), built in rev 1.18 (CHANGELOG 5.22); the board run
+remains.** The build meets timing (setup slack 0.331 ns, hold 0.020 ns) with 48,268 LUTs,
+139.5 of 140 block RAM tiles and 13,292 of 13,300 slices. It took three changes to fit:
+- the cache's banks had one write address for fills and one for the GPU, which Vivado built
+  from 97,000 LUTs; one address chosen before the RAM gives the planned 128 RAMB36;
+- the tags are single-port LUT RAM (512 LUTs, not 2,048), since every request waits while
+  the address is not the request's line;
+- outside this module, `ps1_ddr`'s write buffer is in registers and the SD loader's file
+  table is smaller.
+
+The step's parts:
 - `ps1` gains `EXT_VRAM`, bringing the GPU's port A and its scan-out (read-ahead
   included) out of the top. The new `iadtm_fpga/.../ps1/hdl/ps1_zedboard_ps7.sv` is the
   PS7 with HP0 and HP1 (D1), with a bench model of two AXI memories

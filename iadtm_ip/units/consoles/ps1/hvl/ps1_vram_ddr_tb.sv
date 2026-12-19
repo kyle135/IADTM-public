@@ -16,6 +16,10 @@
 //      gaps that let the write buffer send its idle lines. Every taken read's data must be
 //      the reference's, in every later cycle without the wait until the next read's;
 //      at the end, with the buffer sent, the DDR must equal the reference, pixel by pixel.
+//      Before the streams the module is reset in the middle of an AXI transaction, once in
+//      each state of each kind (clear, buffer line, fill, scan-out), for 1 to 20 clocks,
+//      while the memory model, like the board's DDR port, is not: it must finish the
+//      transaction, with no VALID dropped, then clear VRAM again.
 //      +SEED=n, +N=streams.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -29,7 +33,9 @@ module ps1_vram_ddr_tb;
     `define TB_WB_LINES 4
 `endif
 
-    logic clk = 1'b0, rst_n = 1'b0;
+    logic clk = 1'b0, rst_n = 1'b0, port_rst_n = 1'b0;
+    logic       lreq = 1'b0;                // a scan-out span (the reset test's)
+    logic [8:0] lreq_y = '0;
     always #15 clk = ~clk;
 
     // GPU port
@@ -54,8 +60,8 @@ module ps1_vram_ddr_tb;
         .o_hit ( hit ), .o_fill ( fill ),
         .i_we ( we ), .i_waddr ( addr ), .i_wdat ( wdat ), .i_re ( re ), .i_raddr ( addr ),
         .o_rdat ( rdat ), .o_wait ( vwait ),
-        .i_vclk ( clk ), .i_vrst_n ( rst_n ), .i_lreq_stb ( 1'b0 ), .i_lreq_y ( 9'd0 ),
-        .i_lreq_x ( 10'd0 ), .i_lreq_n ( 11'd0 ), .i_vaddr ( 19'd0 ), .o_vdat ( ), .o_vdat2 ( ),
+        .i_vclk ( clk ), .i_vrst_n ( rst_n ), .i_lreq_stb ( lreq ), .i_lreq_y ( lreq_y ),
+        .i_lreq_x ( 10'd0 ), .i_lreq_n ( 11'd640 ), .i_vaddr ( 19'd0 ), .o_vdat ( ), .o_vdat2 ( ),
         .o_underrun ( ), .o_underruns ( ),
         .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arsize ( arsize ),
         .o_arburst ( arburst ), .o_arvalid ( arvalid ), .i_arready ( arready ),
@@ -68,7 +74,7 @@ module ps1_vram_ddr_tb;
         .i_bid ( bid ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ));
 
     ps1_axi_mem_model #( .BASE ( BASE ), .WORDS ( 1 << 17 ), .MAX_WAIT ( 12 ) ) u_mem (
-        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_clk ( clk ), .i_rst_n ( port_rst_n ),
         .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arsize ( arsize ),
         .i_arburst ( arburst ), .i_arvalid ( arvalid ), .o_arready ( arready ),
         .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ),
@@ -206,6 +212,17 @@ module ps1_vram_ddr_tb;
         if (errors <= 10) $display("FAIL %s", s);
     endtask
 
+    // AXI: a VALID once up stays up until its READY, through a reset too
+    logic [2:0] p_held = '0;
+    always @(posedge clk) begin
+        if ((p_held & ~{arvalid, awvalid, wvalid}) != 3'd0) begin
+            errors++;
+            if (errors < 20) $display("FAIL: AR/AW/W valid %b dropped before ready at %0t",
+                                      p_held & ~{arvalid, awvalid, wvalid}, $time);
+        end
+        p_held <= {arvalid && !arready, awvalid && !awready, wvalid && !wready} & {3{port_rst_n}};
+    end
+
     always @(posedge clk) begin
         taken <= (we || re) && !vwait;
         if (rst_n && !busy) begin
@@ -236,6 +253,42 @@ module ps1_vram_ddr_tb;
     end
 
     //-----------------------------------------------------------------------------------
+    // A reset in the middle of a transaction: {kind, state} as ps1_vram_ddr numbers them
+    //-----------------------------------------------------------------------------------
+    localparam logic [4:0] RST_AT [0:9] = '{{2'd0, 3'd3}, {2'd0, 3'd4}, {2'd0, 3'd5},
+                                            {2'd1, 3'd3}, {2'd1, 3'd4}, {2'd1, 3'd5},
+                                            {2'd2, 3'd1}, {2'd2, 3'd2}, {2'd3, 3'd1}, {2'd3, 3'd2}};
+    task automatic wait_clear();
+        int t = 0;
+        do begin
+            @(negedge clk); t++;
+            if (t > 5_000_000) $fatal(1, "FAIL vram_ddr: busy for 5,000,000 clocks after reset");
+        end while (busy);
+    endtask
+    task automatic reset_at(input logic [4:0] at);
+        int t = 0, skip = $urandom_range(2);
+        forever begin
+            @(negedge clk);
+            t++;
+            if (t > 100000) $fatal(1, "FAIL vram_ddr: kind %0d state %0d not seen", at[4:3], at[2:0]);
+            if ({2'(dut.r_kind), 3'(dut.r_st)} == at && skip-- == 0) break;
+            lreq = 1'b0;
+            if (at[4:3] == 2'd3) begin
+                if (t % 1000 == 1) begin lreq = 1'b1; lreq_y = 9'($urandom()); end
+            end else if (at[4:3] != 2'd0 && (!(we || re) || taken)) begin
+                we   = (at[4:3] == 2'd1);  re = !we;
+                addr = 19'($urandom());    wdat = 16'($urandom());
+            end
+        end
+        rst_n = 1'b0;
+        we = 1'b0;  re = 1'b0;  lreq = 1'b0;  exp_v = 1'b0;
+        if (err) fail("o_err set before a reset");
+        repeat ($urandom_range(20, 1)) @(negedge clk);
+        rst_n = 1'b1;
+        foreach (ref_mem[i]) ref_mem[i] = 16'd0;
+    endtask
+
+    //-----------------------------------------------------------------------------------
     // Run
     //-----------------------------------------------------------------------------------
     initial begin
@@ -252,7 +305,14 @@ module ps1_vram_ddr_tb;
         #1;
         for (int i = 0; i < (1 << 17); i++) u_mem.mem[i] = {$urandom(), $urandom()};
         repeat (5) @(posedge clk);
+        port_rst_n = 1'b1;
         rst_n = 1'b1;
+        foreach (RST_AT[i]) begin
+            if (RST_AT[i][4:3] != 2'd0) wait_clear();
+            reset_at(RST_AT[i]);
+        end
+        $display("vram_ddr: %0d resets in the middle of a transaction", $size(RST_AT));
+        n_rd = 0; n_wr = 0; n_hit = 0; n_fill = 0; n_wait = 0; n_rcheck = 0;
         @(posedge clk);
         t0 = $time;
         while (busy) @(posedge clk);

@@ -342,6 +342,9 @@ module ps1_zedboard_top
     // The loader starts once the disc reader has parked (no block of its open), so the
     // pins and the card are the loader's until it has finished; then the PS1 may start,
     // with the disc after the loaded image or, with no PS1 image, from block 0.
+    // The DDR port is not reset by BTNC, so nothing may cut a burst short: the loader
+    // starts only once ps1_ddr has finished its last one, and a reset during a load waits
+    // until the writer's has been answered.
     logic                 r_ld_rst_n = 1'b0;
     wire                  w_ld_cs, w_ld_sclk, w_ld_mosi, w_ld_we, w_ld_busy;
     wire                  w_ld_loaded, w_ld_none, w_ld_wrong, w_ld_err;
@@ -355,7 +358,8 @@ module ps1_zedboard_top
     wire                  l_awvalid, l_wlast, l_wvalid, l_bready;
 
     always_ff @(posedge w_clk) begin
-        r_ld_rst_n <= w_sys_rst_n && (r_ld_rst_n || w_disc_parked);
+        r_ld_rst_n <= r_ld_rst_n ? (w_sys_rst_n || w_wr_busy || w_ld_we)
+                                 : (w_sys_rst_n && w_disc_parked && !w_ddr_busy);
         r_boot     <= w_sys_rst_n && (r_boot || (r_ld_rst_n && !w_ld_busy && !w_wr_busy));
         if (r_ld_rst_n && !w_ld_busy && !r_boot)
             r_disc_base <= w_ld_loaded ? w_ld_next : 32'd0;
@@ -369,7 +373,8 @@ module ps1_zedboard_top
     zedboard_sd_loader #(
         .TAG            ( "PS1     "        ),
         .HALF_SLOW      ( SD_HALF_SLOW      ),
-        .HALF_FAST      ( SD_HALF_FAST      )
+        .HALF_FAST      ( SD_HALF_FAST      ),
+        .FILES          ( 4                 )   // the card has one, the BIOS
     ) u_sd_ld (
         .i_clk ( w_clk ), .i_rst_n ( r_ld_rst_n ),
         .o_cs ( w_ld_cs ), .o_sclk ( w_ld_sclk ), .o_mosi ( w_ld_mosi ), .i_miso ( i_sd_miso ),
@@ -385,9 +390,9 @@ module ps1_zedboard_top
         .o_wdata ( l_wdata ), .o_wlast ( l_wlast ), .o_wvalid ( l_wvalid ), .i_wready ( l_wready ),
         .i_bresp ( w_bresp ), .i_bvalid ( l_bvalid ), .o_bready ( l_bready ));
 
-    // HP0's write channels: the writer's until the PS1 may start, then ps1_ddr's (its
-    // read channels are always its own)
-    wire                  w_wr_sel = !r_boot;
+    // HP0's write channels: the writer's while a load runs, else ps1_ddr's, which after a
+    // reset may still have a burst to finish (its read channels are always its own)
+    wire                  w_wr_sel = r_ld_rst_n && !r_boot;
     assign w_awaddr  = w_wr_sel ? l_awaddr  : d_awaddr;
     assign w_awid    = w_wr_sel ? 6'd0      : d_awid;
     assign w_awlen   = w_wr_sel ? l_awlen   : d_awlen;

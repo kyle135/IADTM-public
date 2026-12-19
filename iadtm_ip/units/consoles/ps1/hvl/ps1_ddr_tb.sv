@@ -25,6 +25,11 @@
 //      Every read cache fill must be one four-beat burst at a line's start, and only
 //      fills may read main RAM or the BIOS. It reports the mean clocks of each access
 //      kind, the cache's hit rate, and the AXI writes (bursts) the main RAM writes took.
+//      Every 500 turns the module is reset in the middle of an AXI transaction (each
+//      kind, in each state in turn), for 1 to 20 clocks, while the memory model, like the
+//      board's DDR port, is not: it must finish the transaction, with no VALID dropped,
+//      and work on as before. (Main RAM writes still buffered are lost: the reference
+//      takes main RAM as the model then has it. A taken sound RAM write must survive.)
 //      +define+MC_LINES=n builds a cache of 2^n lines (8 KB, n = 8, by default).
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -41,7 +46,7 @@ module ps1_ddr_tb;
     localparam logic [31:0] SRAM_BASE = 32'h0140_0000;
     localparam int          OPS       = 20000;          // main port turns
 
-    logic        clk = 1'b0, rst_n = 1'b0;
+    logic        clk = 1'b0, rst_n = 1'b0, port_rst_n = 1'b0;
     always #15 clk = ~clk;
 
     logic        mem_sel = 1'b0, mem_bios = 1'b0, mem_we = 1'b0, mem_re = 1'b0;
@@ -85,7 +90,7 @@ module ps1_ddr_tb;
         .i_bid ( bid ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ));
 
     ps1_axi_mem_model #(.BASE(RAM_BASE), .WORDS(1 << 20), .MAX_WAIT(`MAX_WAIT)) u_mem (
-        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_clk ( clk ), .i_rst_n ( port_rst_n ),
         .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arsize ( arsize ),
         .i_arburst ( arburst ), .i_arvalid ( arvalid ), .o_arready ( arready ),
         .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ),
@@ -104,6 +109,17 @@ module ps1_ddr_tb;
     endfunction
 
     int errors = 0;
+
+    // AXI: a VALID once up stays up until its READY, through a reset too
+    logic [2:0] p_held = '0;
+    always @(posedge clk) begin
+        if ((p_held & ~{arvalid, awvalid, wvalid}) != 3'd0) begin
+            errors++;
+            if (errors < 20) $display("FAIL: AR/AW/W valid %b dropped before ready at %0t",
+                                      p_held & ~{arvalid, awvalid, wvalid}, $time);
+        end
+        p_held <= {arvalid && !arready, awvalid && !awready, wvalid && !wready} & {3{port_rst_n}};
+    end
 `ifdef DDR_DEBUG
     always @(negedge clk) begin
         if ($time < 64'd200000)
@@ -119,6 +135,7 @@ module ps1_ddr_tb;
     longint n_rd = 0, c_rd = 0, n_wr = 0, c_wr = 0, n_aw = 0, n_beats = 0;
     longint n_hit = 0, n_fill = 0, n_ar = 0;
     always @(negedge clk) begin                 // mid-cycle: a handshake at the coming edge
+        #1;                                     // after the drivers
         if (awvalid && awready && awaddr < BIOS_BASE) begin n_aw++; n_beats += longint'(awlen) + 1; end
         if (rst_n && mc_hit)  n_hit++;
         if (rst_n && mc_fill) n_fill++;
@@ -226,6 +243,53 @@ module ps1_ddr_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
+    // A reset in the middle of a transaction: {kind, state} as ps1_ddr numbers them
+    //-----------------------------------------------------------------------------------
+    int n_resets = 0;
+    localparam logic [4:0] RST_AT [0:7] = '{{2'd0, 3'd2}, {2'd0, 3'd3}, {2'd1, 3'd2}, {2'd1, 3'd3},
+                                            {2'd2, 3'd4}, {2'd2, 3'd5}, {2'd3, 3'd4}, {2'd3, 3'd5}};
+    task automatic reset_at(input logic [4:0] at);
+        int  t = 0, skip = $urandom_range(3);
+        logic got = 1'b0;
+        if (err) begin errors++; $display("FAIL: o_err set before a reset (dbg %h)", dbg); end
+        while (!got) begin
+            if (at[4:3] == 2'd3 && t % 400 == 0)            // lines in the buffer
+                repeat (4) access(1'b1, 1'b0, 21'($urandom()), 4'hF, $urandom());
+            @(negedge clk);
+            t++;
+            if (t > 100000) $fatal(1, "FAIL: kind %0d state %0d not seen", at[4:3], at[2:0]);
+            if ({2'(dut.r_kind), 3'(dut.r_st)} == at) begin
+                if (skip == 0) got = 1'b1; else skip--;
+            end
+            if (got) begin
+                // its fill (or hit) was counted, unless the fill is an earlier read's
+                if (mem_sel && (!dut.r_macked || mem_ack)) n_rd++;
+            end else if (at[4:3] == 2'd0) begin             // reads that miss
+                if (mem_sel && mem_ack) begin
+                    n_rd++;
+                    @(negedge clk);
+                    mem_sel = 1'b0; mem_re = 1'b0;
+                end else if (!mem_sel) begin
+                    mem_sel = 1'b1; mem_re = 1'b1; mem_we = 1'b0; mem_bios = 1'b0;
+                    mem_adr = {19'($urandom()), 2'b00}; mem_be = 4'hF;
+                end
+            end
+        end
+        rst_n = 1'b0;
+        mem_sel = 1'b0; mem_re = 1'b0; mem_we = 1'b0;
+        repeat ($urandom_range(20, 1)) @(negedge clk);
+        rst_n = 1'b1;
+        t = 0;
+        do begin
+            @(negedge clk); t++;
+            if (t > 100000) $fatal(1, "FAIL: busy 100,000 clocks after a reset in kind %0d state %0d", at[4:3], at[2:0]);
+        end while (busy);
+        for (int w = 0; w < (1 << 18); w++)
+            for (int b = 0; b < 8; b++) ref_ram[8 * w + b] = u_mem.mem[w][8*b +: 8];
+        n_resets++;
+    endtask
+
+    //-----------------------------------------------------------------------------------
     // The SPU: sound RAM halfwords, reads and writes, a request held until taken
     //-----------------------------------------------------------------------------------
     logic spu_on = 1'b0;
@@ -271,13 +335,16 @@ module ps1_ddr_tb;
         for (int i = 0; i < (1 << 16); i++)     // after the model's own clearing
             u_mem.mem[((BIOS_BASE - RAM_BASE) >> 3) + i] =
                 {bios_word(19'(8 * i + 4)), bios_word(19'(8 * i))};
+        port_rst_n = 1'b1;
         rst_n = 1'b1;
+        @(negedge clk);
         wait (!busy);
         @(posedge clk);
         spu_on = 1'b1;
         hot = 21'($urandom()) & ~21'd127;
         for (int t = 0; t < OPS; t++) begin
             if ($urandom_range(99) == 0) hot = 21'($urandom()) & ~21'd127;
+            if (t % 500 == 499) reset_at(RST_AT[(t / 500) % 8]);
             if ($urandom_range(9) == 0) stream();
             else repeat ($urandom_range(8, 1)) cpu_op();
         end
@@ -298,6 +365,7 @@ module ps1_ddr_tb;
                     if (errors < 20) $display("FAIL: DDR main RAM byte %h is %h, expected %h",
                                               8 * w + b, u_mem.mem[w][8*b +: 8], ref_ram[8 * w + b]);
                 end
+        $display("ps1_ddr_tb: %0d resets in the middle of a transaction", n_resets);
         $display("ps1_ddr_tb: %0d reads, %.2f clocks each, %.1f%% cache hits (%0d lines); %0d writes, %.2f clocks each, in %0d AXI writes (%0d beats); %0d SPU accesses",
                  n_rd, real'(c_rd) / n_rd, 100.0 * n_hit / n_rd, 1 << `MC_LINES,
                  n_wr, real'(c_wr) / n_wr, n_aw, n_beats, n_spu);
