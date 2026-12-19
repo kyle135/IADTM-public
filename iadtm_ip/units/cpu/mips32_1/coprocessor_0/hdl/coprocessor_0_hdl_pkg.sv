@@ -151,6 +151,7 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [31:0] CP0_CONFIG2_VALUE   = 32'h8000_0000;
 	localparam logic [31:0] CP0_CONFIG3_VALUE   = 32'h0000_0020;
 	localparam logic [31:0] CP0_CONFIG3_VEIC    = 32'h0000_0040;
+	localparam logic [31:0] CP0_CONFIG3_SP      = 32'h0000_0010; // 1 KB pages (PageGrain)
 
 	//-------------------------------------------------------------------------
 	// Shadow register sets (FEAT-051 step 4, MIPS32 PRA 9.x SRSCtl / SRSMap)

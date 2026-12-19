@@ -135,7 +135,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
 | `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.65) | 74 checks pass (little- and big-endian) |
 | `mips32_1_ocd_tb` (`make verilator_ocd_check`) | 2026-12-16, Verilator 5.052, OpenOCD 0.12.0 (rev 7.65) | 18 checks pass little-endian and 18 big-endian |
-| `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-13, Verilator 5.052 (rev 7.46) | 83 checks pass |
+| `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-19, Verilator 5.052 (rev 7.70) | 95 checks pass; 123 with `SMALL_PAGES` |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
 
@@ -382,7 +382,8 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {2, 0}    | EntryLo0 | Even page: PFN [25:6], C [5:3] (2 = uncached), D [2], V [1], G [0] |
 | {3, 0}    | EntryLo1 | Odd page, as EntryLo0 |
 | {4, 0}    | Context  | PTEBase [31:23] (SW-writable), BadVPN2 [22:4] (written by TLB exceptions) |
-| {5, 0}    | PageMask | Mask [28:13]: 0 = 4 KB pages, `0x1FFF_E000` = 256 MB |
+| {5, 0}    | PageMask | Mask [28:13]: 0 = 4 KB pages, `0x1FFF_E000` = 256 MB. With PageGrain.ESP set, MaskX [12:11] too: 0 = 1 KB, `0x1800` = 4 KB |
+| {5, 1}    | PageGrain | With `SMALL_PAGES`: ESP [28] turns on the fields of 1 KB pages ([§3.5](#35-memory-management-unit)); the other bits read 0. Without it, reads 0 |
 | {6, 0}    | Wired    | [3:0], lower bound of Random |
 | {7, 0}    | HWREna   | [3:0]: RDHWR 0-3 allowed in user mode; reset 0 |
 | {8, 0}    | BadVAddr | Captured on address errors and TLB exceptions; SW-writable |
@@ -398,7 +399,7 @@ Unimplemented `{rd, sel}` pairs read 0 and ignore writes. Implemented state:
 | {16, 0}   | Config   | `0x80000483` at reset (`0x80008483` with `BIG_ENDIAN = 1`): M=1, BE=`BIG_ENDIAN`, AT=0, AR=1 (Release 2), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
 | {16, 1}   | Config1  | Read-only: M=1 (Config2 follows, since FEAT-051 step 4), MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=`COP2_ENABLE`, MD=0, PC=1, WR=1 (one Watch pair, since FEAT-051 step 5), CA=`MIPS16` (FEAT-051 step 10), EP=`EJTAG` (FEAT-051 step 9), FP=`FPU_ENABLE` (FEAT-044) |
 | {16, 2}   | Config2  | Read-only `0x80000000`: M=1 (Config3 follows), no L2 or L3 cache |
-| {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC = `EIC_ENABLE` (`0x00000060` with it), M=0. The fields the 4KEc leaves out read 0: SP (no 1 KB pages), MT, SM, TL, LPA, DSPP, ULRI |
+| {16, 3}   | Config3  | Read-only `0x00000020`: VInt=1 (vectored interrupts), VEIC = `EIC_ENABLE` (`0x00000060` with it), SP = `SMALL_PAGES` (bit 4, 1 KB pages), M=0. The fields the 4KEc leaves out read 0: MT, SM, TL, LPA, DSPP, ULRI |
 | {17, 0}   | LLAddr   | Read-only: bits [27:0] = physical address [31:4] of the most recent LL ([§6.6](#66-cache-maintenance-line-port-and-llsc)) |
 | {18, 0}   | WatchLo  | VAddr [31:3], I [2] (fetch), R [1] (load), W [0] (store); resets to 0 (see Watch below) |
 | {19, 0}   | WatchHi  | M [31] = 0 (one pair), G [30], ASID [23:16], Mask [11:3]; I/R/W status [2:0] set by a match, cleared by writing 1 |
@@ -507,6 +508,21 @@ from Config.K0, mapped pages' from the page's C field (2 = uncached), and both r
 the instruction-fetch PC to a physical address, and `u_dmmu` translates the data effective
 address. The MMU generates `tlb_miss`/`tlb_invalid`/`tlb_modified` conditions; these are wired
 into the EX-stage exception encoder and validated by directed assertion smoke.
+
+**1 KB pages** (`SMALL_PAGES`, FEAT-051 step 12). While PageGrain.ESP is set, the CP0 registers
+hold two more address bits, and TLBWI, TLBWR and TLBR use them:
+
+| Field | ESP = 0 | ESP = 1 |
+| --- | --- | --- |
+| PageMask | Mask [28:13]; 0 = 4 KB | and MaskX [12:11]; 0 = 1 KB, `0x1800` = 4 KB, `0x7800` = 16 KB |
+| EntryHi | VPN2 [31:13] | and VPN2X [12:11]; a TLB exception loads both from the address |
+| EntryLo0/1 | PFN [25:6] = PA[31:12] | PFN [27:6] = PA[31:10] |
+| Even/odd select, 1 KB page | - | vaddr[10] |
+
+Context.BadVPN2 stays vaddr[31:13], so a refill handler for 1 KB pages takes VPN2X from
+EntryHi. Clearing ESP clears the extra bits of the registers. An entry written with ESP clear
+keeps its 4 KB pages when ESP is set; software should flush 1 KB entries before it clears ESP,
+because TLBR then hides their extra bits.
 
 While CP0 Status.ERL is set, kuseg (`0x0000_0000`-`0x7FFF_FFFF`) is unmapped and uncached in
 both MMUs: the physical address is the virtual address, and no TLB exception is raised. ERL is
@@ -806,6 +822,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `EJTAG_DBRK` | `2` | Data breakpoints with `EJTAG`: 0, 1 or 2 ([§6.9](#hardware-breakpoints-and-drseg)) |
 | `EJTAG_IDCODE` | `32'h0000_1001` | The TAP's IDCODE with `EJTAG`; bit 0 reads 1 ([§6.9](#the-tap-and-dmseg)) |
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
+| `SMALL_PAGES` | `0` | 1: 1 KB TLB pages ([§3.5](#35-memory-management-unit)): PageGrain.ESP is writable and Config3.SP = 1. Ignored in the R3000A mode |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
 which passes `R2 = !R3000A` to `alu` (and from there `ROTATE` to `alu_shift` and
@@ -1985,7 +2002,7 @@ against a predictor.
 | `hvl/mips32_1_ejtag_tb.sv` | **Complete** | The EJTAG probe side seen from a probe: the TAP, the ECR, EjtagBrk, dmseg accesses, FASTDATA, EJTAGBOOT; 74 checks (`verilator_ejtag_check`) |
 | `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
-| `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13) and an interrupt on a fetch that missed (T14); 83 checks (`verilator_tlb_check`) |
+| `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; 95 checks, 123 with `SMALL_PAGES` (`verilator_tlb_check` runs both) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
 
 ### 8.2 Test Cases / Workloads
@@ -2300,7 +2317,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48 (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48; step 12, 1 KB pages (`SMALL_PAGES`), is done and passes `verilator_tlb_check` (`FEAT-051`).
 
 ---
 
@@ -2311,6 +2328,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.70 | 2026-12-19 | _pending_ | **1 KB TLB pages (step 12 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `SMALL_PAGES` (default 0; ignored in the R3000A mode), on the core and the three SoC wrappers: Config3.SP, PageGrain.ESP, PageMask.MaskX, EntryHi.VPN2X and PFN[27:6]. `verilator_tlb_check` now builds both ways: 95 and 123 checks. | `FEAT-051` (in part) |
 | 7.69 | 2026-12-19 | `f5126984` | **The ML505's Yosys netlist needs no slower TCK than the RTL (`BUG-090`).** Its FASTDATA failure at 24 core clocks per TCK was OpenOCD's one-second real-time limit against a slow simulation. `make netlist_check` in the ML505 directory compares the netlist's bus cycles with the RTL's: identical at 16, 24 and 48. No change to the core. | `BUG-090` (in part) |
 | 7.68 | 2026-12-18 | `a05ff622` | **R3000A mode: an interrupt is taken at the instruction after a COP2 command, never at the command.** On the R3000A the command runs although EPC points at it, and the PS1's BIOS returns past it; the core killed it, so it was lost. `gte_irq.S` and random GTE programs with interrupts check it in the PS1's `make cpu_trace`. | |
 | 7.67 | 2026-12-17 | `a5bea34a` | **The ML505 builds again (`BUG-090`), with Yosys for the core.** XST 14.7 cannot synthesize `mips32_1` any more, so the ML505 flow hands `mips32_1x1` to Yosys (`synth_xilinx -family xc5v -abc9`) and joins its EDIF netlist to XST's in ngdbuild; `mips32_1x1` gains `FPU_ENABLE`, 0 on the ML505 to fit (22,730 of 28,800 LUTs), and the bitstream meets timing at 25 MHz. Yosys's FSM extraction broke the EJTAG TAP's state machine (the netlist never drove TDO), so it is turned off for the core; the netlist then passes OpenOCD's 18 checks in the ML505 bench at 48 core clocks per TCK, the tunnel's new rate. | `BUG-090` (in part) |

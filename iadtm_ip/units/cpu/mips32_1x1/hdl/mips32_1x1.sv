@@ -31,6 +31,7 @@ module mips32_1x1 #(
     parameter bit BIG_ENDIAN  = 1'b0,    // big-endian data (BE-32)
     parameter bit EJTAG       = 1'b0,    // EJTAG debug mode, the processor side
     parameter bit MIPS16      = 1'b0,    // the MIPS16e ASE
+    parameter bit SMALL_PAGES = 1'b0,    // 1 KB TLB pages (PageGrain)
     parameter bit FPU_ENABLE  = 1'b1     // CP1, the FPU (0: CP1 encodings raise Coprocessor Unusable)
 ) (
     // Global signals
@@ -92,6 +93,7 @@ module mips32_1x1 #(
         .BIG_ENDIAN ( BIG_ENDIAN  ),
         .EJTAG      ( EJTAG       ),
         .MIPS16     ( MIPS16      ),
+        .SMALL_PAGES( SMALL_PAGES ),
         .FPU_ENABLE ( FPU_ENABLE  )
     ) u_cpu (
         .i_clk      ( clk         ),

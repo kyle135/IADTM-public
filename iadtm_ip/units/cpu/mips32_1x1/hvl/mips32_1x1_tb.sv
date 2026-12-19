@@ -29,7 +29,7 @@ module mips32_1x1_tb;
     always #5ns clk = ~clk;
 
     // Every FEAT-051 option on, so each one at least elaborates through the wrapper
-    mips32_1x1 #(.SHADOW_SETS(4), .EIC_ENABLE(1'b1), .BIG_ENDIAN(1'b1), .EJTAG(1'b1), .MIPS16(1'b1)) u_dut (
+    mips32_1x1 #(.SHADOW_SETS(4), .EIC_ENABLE(1'b1), .BIG_ENDIAN(1'b1), .EJTAG(1'b1), .MIPS16(1'b1), .SMALL_PAGES(1'b1)) u_dut (
         .clk(clk),
         .rst_n(rst_n),
         .i_HSEL(i_HSEL),

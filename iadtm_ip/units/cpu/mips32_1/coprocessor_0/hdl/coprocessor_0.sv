@@ -121,6 +121,7 @@ module coprocessor_0
     parameter bit          EIC_ENABLE  = 1'b0,   // Config3.VEIC: an external interrupt controller drives hw_irq
     parameter bit          BIG_ENDIAN  = 1'b0,   // Config.BE: the core's data lanes are big-endian (FEAT-051 step 8)
     parameter bit          EJTAG       = 1'b0,   // EJTAG debug mode: Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
+    parameter bit          SMALL_PAGES = 1'b0,   // 1 KB pages: PageGrain.ESP, Config3.SP (FEAT-051 step 12)
     parameter bit          DCR         = 1'b0,   // With EJTAG: dseg and the DCR are built (Debug.NoDCR = 0, LSNM R/W; FEAT-086)
     parameter bit          MIPS16      = 1'b0    // Config1.CA: the MIPS16e ASE (FEAT-051 step 10)
 )  (//------------------------------------------//------------------------------------
@@ -192,6 +193,7 @@ module coprocessor_0
     output logic [31:0]  tlb_entry_lo1,          // CP0.EntryLo1 (odd page)
     output logic [31:0]  tlb_page_mask,          // CP0.PageMask (Mask[28:13])
     output logic [  7:0] tlb_asid,               // Current ASID (EntryHi[7:0])
+    output logic         o_esp,                  // PageGrain.ESP: 1 KB pages (0 without SMALL_PAGES)
     output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
     output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     output logic         o_user_mode,            // KSU = user with EXL and ERL clear (BUG-055)
@@ -224,10 +226,19 @@ module coprocessor_0
     localparam logic [TLB_IW-1:0] RANDOM_TOP = TLB_N_MINUS_1[TLB_IW-1:0];
     // Software-writable bits of the TLB registers (MIPS32 PRA 9.x, 4KEc datasheet)
     localparam logic [D-1:0] INDEX_WMASK    = (32'd1 << TLB_IW) - 32'd1; // Index[TLB_IW-1:0]; P is read-only
-    localparam logic [D-1:0] ENTRYLO_WMASK  = 32'h03FF_FFFF;   // PFN[25:6], C[5:3], D, V, G
     localparam logic [D-1:0] CONTEXT_WMASK  = 32'hFF80_0000;   // PTEBase[31:23]; BadVPN2 is hardware-written
-    localparam logic [D-1:0] PAGEMASK_WMASK = 32'h1FFF_E000;   // Mask[28:13]
-    localparam logic [D-1:0] ENTRYHI_WMASK  = 32'hFFFF_E0FF;   // VPN2[31:13], ASID[7:0]
+    // PageGrain.ESP (FEAT-051 step 12) opens the fields of 1 KB pages. With ESP clear they
+    // read 0 and ignore writes; clearing ESP clears them.
+    logic r_esp;
+    wire  w_esp = SMALL_PAGES && r_esp;
+    wire [D-1:0] ENTRYLO_WMASK  = {4'd0, {2{w_esp}}, 26'h3FF_FFFF};            // PFN[25:6] or [27:6], C[5:3], D, V, G
+    wire [D-1:0] PAGEMASK_WMASK = {3'd0, 16'hFFFF, {2{w_esp}}, 11'd0};         // Mask[28:13], MaskX[12:11]
+    wire [D-1:0] ENTRYHI_WMASK  = {19'h7FFFF, {2{w_esp}}, 3'd0, 8'hFF};        // VPN2[31:13], VPN2X[12:11], ASID[7:0]
+    wire w_mtc0_pagegrain = SMALL_PAGES && cp0_en && cp0_we && !exception_req && (cp0_addr == {5'd5, 3'd1});
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n)              r_esp <= 1'b0;
+        else if (w_mtc0_pagegrain) r_esp <= cp0_wdata[28];
+    assign o_esp = w_esp;
     // Shadow register sets (FEAT-051 step 4): the set-number bits that exist
     localparam logic [1:0] SRS_MASK = (SHADOW_SETS >= 4) ? 2'd3 : ((SHADOW_SETS == 2) ? 2'd1 : 2'd0);
     localparam logic [3:0] SRS_HSS  = 4'(SHADOW_SETS - 1);
@@ -253,6 +264,7 @@ module coprocessor_0
     // │   3  │  0  │ EntryLo1  │ Odd page of a TLB entry                            │
     // │   4  │  0  │ Context   │ PTEBase[31:23], BadVPN2[22:4] (HW on TLB faults)   │
     // │   5  │  0  │ PageMask  │ Page size of the entry TLBWI/TLBWR writes          │
+    // │   5  │  1  │ PageGrain │ ESP: 1 KB pages (SMALL_PAGES; reads 0 without)     │
     // │   6  │  0  │ Wired     │ Lower bound of Random — locks down N entries       │
     // │   9  │  0  │ Count     │ Free-running cycle counter (HW-incremented)        │
     // │  10  │  0  │ EntryHi   │ TLB entry tag — VPN2, ASID (the current ASID)      │
@@ -426,7 +438,6 @@ module coprocessor_0
     assign o_watchlo        = r_watchlo;
     assign o_watchhi        = r_watchhi;
     assign o_exl_or_erl     = r_cp0.r_status[CP0_STATUS_EXL_BIT] || r_cp0.r_status[CP0_STATUS_ERL_BIT];
-    assign o_watch_deferred = r_cp0.r_cause[CP0_CAUSE_WP_BIT] && !o_exl_or_erl && !w_dm;
     wire w_exc_tlb     = exception_req && exc_bad_vaddr_we
                          && ((exc_code == CP0_EXC_MOD) || (exc_code == CP0_EXC_TLBL)
                              || (exc_code == CP0_EXC_TLBS));
@@ -458,6 +469,7 @@ module coprocessor_0
     logic [4:0]  r_dbg_dexccode;
     logic [31:0] r_depc, r_desave;
     wire w_dm           = EJTAG && r_dbg_dm;
+    assign o_watch_deferred = r_cp0.r_cause[CP0_CAUSE_WP_BIT] && !o_exl_or_erl && !w_dm;
     wire w_exc_dbg_entry = EJTAG && exception_req && exc_ejtag && !w_exc_reset_kind && !w_dm;
     wire w_exc_dbg_mode  = EJTAG && exception_req && !w_exc_reset_kind && w_dm;
     wire w_exc_ejtag_any = w_exc_dbg_entry || w_exc_dbg_mode;
@@ -633,6 +645,7 @@ module coprocessor_0
                 // TLB exceptions: the refill handler finds the page from EntryHi/Context
                 if (w_exc_tlb) begin
                     r_cp0.r_entryhi[31:13] <= exc_bad_vaddr[31:13];
+                    if (w_esp) r_cp0.r_entryhi[12:11] <= exc_bad_vaddr[12:11];   // VPN2X
                     r_cp0.r_context[22:4]  <= exc_bad_vaddr[31:13];
                 end
                 // Machine Check (a TLB write would make two entries match): Status.TS
@@ -672,6 +685,13 @@ module coprocessor_0
                     `CP0(3,  0): r_cp0.r_entrylo1 <= cp0_wdata & ENTRYLO_WMASK;
                     `CP0(4,  0): r_cp0.r_context  <= wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
                     `CP0(5,  0): r_cp0.r_pagemask <= cp0_wdata & PAGEMASK_WMASK;
+                    // PageGrain: ESP is r_esp above; cleared, it takes the 1 KB fields with it
+                    `CP0(5,  1): if (SMALL_PAGES && !cp0_wdata[28]) begin
+                        r_cp0.r_entryhi[12:11]  <= 2'd0;
+                        r_cp0.r_pagemask[12:11] <= 2'd0;
+                        r_cp0.r_entrylo0[27:26] <= 2'd0;
+                        r_cp0.r_entrylo1[27:26] <= 2'd0;
+                    end
                     `CP0(6,  0): r_cp0.r_wired    <= cp0_wdata & INDEX_WMASK;   // Random ← N-1 below
                     `CP0(8,  0): r_cp0.r_badvaddr <= cp0_wdata;  // SW-writable (debug); HW also captures
                     `CP0(9,  0): r_cp0.r_count    <= cp0_wdata;
@@ -761,6 +781,7 @@ module coprocessor_0
             `CP0(3,  0): cp0_rdata_comb = r_cp0.r_entrylo1;
             `CP0(4,  0): cp0_rdata_comb = r_cp0.r_context;
             `CP0(5,  0): cp0_rdata_comb = r_cp0.r_pagemask;
+            `CP0(5,  1): cp0_rdata_comb = {3'd0, w_esp, 28'd0};      // PageGrain: ESP only
             `CP0(6,  0): cp0_rdata_comb = r_cp0.r_wired;
             `CP0(7,  0): cp0_rdata_comb = {28'd0, r_hwrena};
             `CP0(17, 0): cp0_rdata_comb = {4'd0, ll_paddr[31:4]};  // LLAddr: read-only
@@ -782,7 +803,8 @@ module coprocessor_0
             `CP0(16, 0): cp0_rdata_comb = config_compose(r_cp0.r_config_k0);
             `CP0(16, 1): cp0_rdata_comb = CONFIG1_VALUE;
             `CP0(16, 2): cp0_rdata_comb = CP0_CONFIG2_VALUE;
-            `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE | (EIC_ENABLE ? CP0_CONFIG3_VEIC : 32'd0);
+            `CP0(16, 3): cp0_rdata_comb = CP0_CONFIG3_VALUE | (EIC_ENABLE ? CP0_CONFIG3_VEIC : 32'd0)
+                                        | (SMALL_PAGES ? CP0_CONFIG3_SP : 32'd0);
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
             `CP0(23, 0): cp0_rdata_comb = EJTAG ? debug_compose(r_dbg_lsnm, r_dbg_countdm, r_dbg_sst) : 32'd0;
             `CP0(24, 0): cp0_rdata_comb = EJTAG ? r_depc   : 32'd0;
@@ -815,6 +837,7 @@ module coprocessor_0
                 `CP0(2,  0), `CP0(3,  0): cp0_rdata_next = cp0_wdata & ENTRYLO_WMASK;
                 `CP0(4,  0): cp0_rdata_next = wmerge(r_cp0.r_context, cp0_wdata, CONTEXT_WMASK);
                 `CP0(5,  0): cp0_rdata_next = cp0_wdata & PAGEMASK_WMASK;
+                `CP0(5,  1): cp0_rdata_next = {3'd0, SMALL_PAGES && cp0_wdata[28], 28'd0};
                 `CP0(6,  0): cp0_rdata_next = cp0_wdata & INDEX_WMASK;
                 `CP0(7,  0): cp0_rdata_next = {28'd0, cp0_wdata[3:0]};
                 `CP0(18, 0): cp0_rdata_next = cp0_wdata;

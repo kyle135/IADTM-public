@@ -220,6 +220,8 @@ module mips32_1
                                           //    bit, JALX, and 16-bit instructions expanded to
                                           //    MIPS32 ahead of decode; Config1.CA = 1. Ignored
                                           //    in the R3000A mode
+    parameter bit       SMALL_PAGES = 1'b0,// 1: 1 KB TLB pages (FEAT-051 step 12): PageGrain.ESP,
+                                          //    Config3.SP = 1. Ignored in the R3000A mode
     parameter int       EJTAG_IBRK = 4,    // With EJTAG: hardware instruction breakpoints, 0, 2
                                           //    or 4 (FEAT-086; drseg IBS/IBAn/IBMn/IBASIDn/IBCn)
     parameter int       EJTAG_DBRK = 2,    // With EJTAG: hardware data breakpoints, 0, 1 or 2
@@ -476,6 +478,7 @@ module mips32_1
     wire [31:0]  tlb_entry_lo1;         // CP0 → MMU: EntryLo1 value (odd page)
     wire [31:0]  tlb_page_mask;         // CP0 → MMU: PageMask value
     wire [  7:0] tlb_asid;              // CP0 → MMU: current ASID
+    wire         tlb_esp;               // CP0 → MMU: PageGrain.ESP (1 KB pages)
     wire         tlb_wdup;              // MMU: the TLB write would make two entries match
     wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
     wire         cp0_kseg0_cacheable;   // CP0 → MMU: Config.K0 != 2 (FEAT-044)
@@ -3331,6 +3334,7 @@ module mips32_1
             assign tlb_entry_lo1       = 32'd0;
             assign tlb_page_mask       = 32'd0;
             assign tlb_asid            = 8'd0;
+            assign tlb_esp             = 1'b0;
             assign cp0_status_erl      = 1'b0;
             assign cp0_kseg0_cacheable = 1'b1;
             assign cp0_status_fr       = 1'b0;
@@ -3374,6 +3378,7 @@ module mips32_1
             .EIC_ENABLE          ( EIC_ENABLE          ), // Config3.VEIC (FEAT-051 step 4)
             .BIG_ENDIAN          ( BIG_ENDIAN          ), // Config.BE (FEAT-051 step 8)
             .EJTAG               ( EJ                  ), // Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
+            .SMALL_PAGES         ( SMALL_PAGES         ), // PageGrain, Config3.SP (FEAT-051 step 12)
             .DCR                 ( EJ                  ), // dseg and the DCR (Debug.NoDCR = 0, LSNM; FEAT-086)
             .MIPS16              ( M16                 )) // Config1.CA (FEAT-051 step 10)
         u_coprocessor_0                                   //---------------------------------
@@ -3438,6 +3443,7 @@ module mips32_1
             .tlb_entry_lo1       ( tlb_entry_lo1       ), // [O][32] CP0.EntryLo1: odd page
             .tlb_page_mask       ( tlb_page_mask       ), // [O][32] CP0.PageMask
             .tlb_asid            ( tlb_asid            ), // [O][8]  Current ASID (CP0.EntryHi[7:0])
+            .o_esp               ( tlb_esp             ), // [O][1]  PageGrain.ESP
             .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
             .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
             .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
@@ -3645,7 +3651,8 @@ module mips32_1
             // Parameters                                 // Description(s)
             //--------------------------------------------//---------------------------------
             .A                   ( A                   ), // Address width in bits
-            .N                   ( N                   )) // TLB entry count (16)
+            .N                   ( N                   ), // TLB entry count (16)
+            .SMALL_PAGES         ( SMALL_PAGES         )) // 1 KB pages
         u_immu                                            //-----------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)
@@ -3662,6 +3669,7 @@ module mips32_1
             .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
             .i_user              ( cp0_user_mode       ), // [I][1] User mode: kernel addresses fault
             .asid                ( tlb_asid            ), // [I][8] Current ASID (from CP0.EntryHi[7:0])
+            .i_esp               ( tlb_esp             ), // [I][1] PageGrain.ESP
             //--------------------------------------------//---------------------------------
             // Translation Result                         // Direction, Size & Description(s)
             //--------------------------------------------//---------------------------------
@@ -3700,7 +3708,8 @@ module mips32_1
             // Parameters                               // Description(s)
             //------------------------------------------//-----------------------------------
             .A                  ( A                  ), // Address width in bits
-            .N                  ( N                  )) // TLB entry count (16)
+            .N                  ( N                  ), // TLB entry count (16)
+            .SMALL_PAGES        ( SMALL_PAGES        )) // 1 KB pages
         u_dmmu                                           //-----------------------------------
         (   //------------------------------------------//-----------------------------------
             // Global Signals                           // Direction, Size & Description(s)
@@ -3717,6 +3726,7 @@ module mips32_1
             .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
             .i_user             ( cp0_user_mode      ), // [I][1] User mode: kernel addresses fault
             .asid               ( tlb_asid           ), // [I][8] Current ASID (from CP0.EntryHi[7:0])
+            .i_esp              ( tlb_esp            ), // [I][1] PageGrain.ESP
             //------------------------------------------//-----------------------------------
             // Translation Result                       // Direction, Size & Description(s)
             //------------------------------------------//-----------------------------------

@@ -7,7 +7,8 @@
 //  Module:      mips32_1x4_opts_tb
 //  Description:
 //      The mips32_1 options and per-core inputs that mips32_1x4 passes through (FEAT-051).
-//      OPTS = 1 builds every core with SHADOW_SETS = 4, BIG_ENDIAN, EJTAG and MIPS16;
+//      OPTS = 1 builds every core with SHADOW_SETS = 4, BIG_ENDIAN, EJTAG, MIPS16
+//      and SMALL_PAGES;
 //      OPTS = 0 builds the defaults. Every core runs the same ROM program from reset:
 //        - s2 = its log at physical core * 0x40 (kseg1);
 //        - Status.NMI or Status.SR set (an NMI or a soft reset, which enter at the reset
@@ -32,7 +33,8 @@ module mips32_1x4_opts_tb #(
 
     // Per-core log at physical (core * 0x40)
     localparam int LOG_CONFIG = 'h00, LOG_CONFIG1 = 'h04, LOG_SRSCTL = 'h08, LOG_DONE = 'h0C,
-                   LOG_STATUS = 'h10, LOG_ERREPC = 'h14, LOG_DEBUG = 'h18, LOG_DEPC = 'h1C;
+                   LOG_STATUS = 'h10, LOG_ERREPC = 'h14, LOG_DEBUG = 'h18, LOG_DEPC = 'h1C,
+                   LOG_CONFIG3 = 'h20;
 
     logic clk = 1'b0;
     logic rst_n = 1'b0;
@@ -60,7 +62,8 @@ module mips32_1x4_opts_tb #(
     wire [31:0] i_HRDATA = rom[i_dp_adr[12:2]];
     wire [31:0] d_HRDATA = (d_dp && !d_dp_wr) ? ram[d_dp_adr[11:2]] : 32'hDEAD_BEEF;
 
-    mips32_1x4 #(.SHADOW_SETS(OPTS ? 4 : 1), .BIG_ENDIAN(OPTS), .EJTAG(OPTS), .MIPS16(OPTS)) u_dut (
+    mips32_1x4 #(.SHADOW_SETS(OPTS ? 4 : 1), .BIG_ENDIAN(OPTS), .EJTAG(OPTS), .MIPS16(OPTS),
+                 .SMALL_PAGES(OPTS)) u_dut (
         .clk(clk), .rst_n(rst_n),
         .i_HSEL(i_HSEL), .i_HADDR(i_HADDR), .i_HWRITE(i_HWRITE), .i_HSIZE(i_HSIZE),
         .i_HTRANS(i_HTRANS), .i_HPROT(i_HPROT), .i_HWDATA(i_HWDATA),
@@ -177,6 +180,9 @@ module mips32_1x4_opts_tb #(
         mfc0(T0, 16, 1);                // Config1
         nop();
         sw(T0, LOG_CONFIG1, S2);
+        mfc0(T0, 16, 3);                // Config3
+        nop();
+        sw(T0, LOG_CONFIG3, S2);
         mfc0(T0, 12, 2);                // SRSCtl
         nop();
         sw(T0, LOG_SRSCTL, S2);
@@ -227,6 +233,8 @@ module mips32_1x4_opts_tb #(
                   $sformatf("core %0d: Config.BE = %0d (%h)", c, OPTS, log_word(c, LOG_CONFIG)));
             check(log_word(c, LOG_CONFIG1)[2:1] == {OPTS, OPTS},
                   $sformatf("core %0d: Config1.CA = EP = %0d (%h)", c, OPTS, log_word(c, LOG_CONFIG1)));
+            check(log_word(c, LOG_CONFIG3)[4] == OPTS,
+                  $sformatf("core %0d: Config3.SP = %0d (%h)", c, OPTS, log_word(c, LOG_CONFIG3)));
             check(log_word(c, LOG_SRSCTL)[29:26] == (OPTS ? 4'd3 : 4'd0),
                   $sformatf("core %0d: SRSCtl.HSS = %0d (%h)", c, OPTS ? 3 : 0, log_word(c, LOG_SRSCTL)));
         end

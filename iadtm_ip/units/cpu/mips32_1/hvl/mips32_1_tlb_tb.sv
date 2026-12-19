@@ -34,11 +34,20 @@
 //       not the refill vector: a JALR to an unmapped page with Status.IE set in its
 //       delay slot and Int(0) held high. Each exception logged must have the vector
 //       of its own ExcCode
+//   T15 Config3.SP and PageGrain; the fields of 1 KB pages appear with ESP set and clear with it
+//   With SMALL_PAGES = 1 only:
+//   T16 1 KB pages: the even/odd select is vaddr[10], the offset vaddr[9:0], C per page
+//   T17 refill (EntryHi.VPN2X, Context), an invalid and a clean 1 KB page
+//   T18 TLBR and TLBP with VPN2X
+//   T19 4 KB and 16 KB pages with ESP = 1, and an entry written with ESP = 0
+//   T20 Machine Check for a 1 KB pair inside a 4 KB pair
+//   T21 instruction fetch across a 1 KB page boundary
+//   T22 ESP cleared again: 4 KB pages and the 4 KB formats
 // ============================================================================
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1_tlb_tb;
+module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
     localparam int          ROM_WORDS = 2048;
     localparam logic [31:0] LOG_PA    = 32'h0000_8000;   // exception log (kseg1 0xA000_8000)
@@ -108,7 +117,7 @@ module mips32_1_tlb_tb;
         else if (ddph && ddph_w && (ddph_addr >= LOG_PA) && (ddph_addr < RES_PA)) irq <= 6'b0;
     end
 
-    mips32_1 #(.A(32), .D(32), .O(5)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .SMALL_PAGES(SMALL_PAGES)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -211,6 +220,12 @@ module mips32_1_tlb_tb;
         return {6'd0, pfn, c, d, v, g};
     endfunction
 
+    // EntryLo with PageGrain.ESP = 1: PFN[27:6] = PA[31:10]
+    function automatic logic [31:0] elo1k(input logic [31:0] pa, input logic [2:0] c,
+                                          input bit d, v, g);
+        return {4'd0, pa[31:10], c, d, v, g};
+    endfunction
+
     task automatic check(input bit cond, input string name);
         if (cond) begin
             pass_count++;
@@ -264,6 +279,7 @@ module mips32_1_tlb_tb;
     // PCs of the instructions that fault, for the EPC checks
     int pc_mod, pc_refill, pc_inval, pc_mc_dup, pc_mc_ovl;
     int pc_ade [6];
+    int pc_1k_miss, pc_1k_inval, pc_1k_mod, pc_1k_mc;
 
     initial begin
         foreach (rom[i]) rom[i] = NOP;
@@ -423,15 +439,116 @@ module mips32_1_tlb_tb;
         emit(mtc0(T0, C_STATUS));
         setc0(C_STATUS, 32'h0040_0000);
         res(K1, 36);                                       // log pointer after T14
-        // Done
-        li(T1, 32'h0000_D0D0);
-        res(T1, 63);
-        emit(32'h1000_FFFF);                               // b .
+        emit(jmp(32'h1100));                               // T15 on
         emit(NOP);
         if (pc > 12'hFFC) $fatal(1, "program overlaps the T14 routine at 0x1000");
         pc = 32'h1000;                                     // T14: VA 0x0070_2000
         emit(jr(RA));   emit(NOP);
         emit(jr(RA));   emit(NOP);                         // if EPC + 4 skipped the first
+
+        pc = 32'h1100;
+        // T15: Config3 and PageGrain; the fields of 1 KB pages with ESP set, then cleared
+        emit(mfc0(T1, 16, 3'd3)); res(T1, 64);
+        li(T2, 32'hFFFF_FFFF);
+        emit(mtc0(T2, C_PMASK, 3'd1));                     // PageGrain
+        emit(mfc0(T1, C_PMASK, 3'd1)); res(T1, 65);        // the next instruction reads it
+        emit(EHB);
+        emit(mfc0(T1, C_PMASK, 3'd1)); res(T1, 66);
+        emit(mtc0(T2, C_HI));    emit(EHB); emit(mfc0(T1, C_HI));    res(T1, 67);
+        emit(mtc0(T2, C_LO0));   emit(EHB); emit(mfc0(T1, C_LO0));   res(T1, 68);
+        emit(mtc0(T2, C_LO1));   emit(EHB); emit(mfc0(T1, C_LO1));   res(T1, 69);
+        emit(mtc0(T2, C_PMASK)); emit(EHB); emit(mfc0(T1, C_PMASK)); res(T1, 70);
+        emit(mtc0(ZERO, C_PMASK, 3'd1)); emit(EHB);
+        emit(mfc0(T1, C_HI));    res(T1, 71);
+        emit(mfc0(T1, C_LO0));   res(T1, 72);
+        emit(mfc0(T1, C_LO1));   res(T1, 73);
+        emit(mfc0(T1, C_PMASK)); res(T1, 74);
+        if (SMALL_PAGES) begin
+            setc0(C_PMASK, 32'h1000_0000, 3'd1);           // ESP = 1
+            // T16: entry 9, 1 KB pages at 0x0090_0800 (even) and 0x0090_0C00 (odd)
+            tlbwi_at(9, 32'h0090_0805, elo1k(32'h0123_4400, 3'd3, 1, 1, 0),
+                        elo1k(32'h0067_8000, 3'd2, 1, 1, 0), 32'h0);
+            li(T3, 32'h0090_0000);
+            emit(lw(T1, T3, 16'h0804)); res(T1, 75);
+            emit(lw(T1, T3, 16'h0FF8)); res(T1, 76);
+            // T17: the pair above it has no entry, then an invalid and a clean page
+            pc_1k_miss = pc;
+            emit(lw(T1, T3, 16'h1404));
+            tlbwi_at(10, 32'h0090_1005, elo1k(32'h0, 3'd0, 0, 0, 0),
+                         elo1k(32'h0055_5C00, 3'd3, 0, 1, 0), 32'h0);
+            emit(lw(T1, T3, 16'h1404)); res(T1, 77);
+            pc_1k_inval = pc;
+            emit(lw(T1, T3, 16'h13FC));
+            pc_1k_mod = pc;
+            emit(sw(T1, T3, 16'h1400));
+            // T18: TLBR and TLBP
+            setc0(C_INDEX, 32'd9);
+            emit(TLBR); emit(EHB);
+            emit(mfc0(T1, C_HI));    res(T1, 78);
+            emit(mfc0(T1, C_LO0));   res(T1, 79);
+            emit(mfc0(T1, C_LO1));   res(T1, 80);
+            emit(mfc0(T1, C_PMASK)); res(T1, 81);
+            setc0(C_HI, 32'h0090_0805); emit(TLBP); emit(EHB); emit(mfc0(T1, C_INDEX)); res(T1, 82);
+            setc0(C_HI, 32'h0090_1005); emit(TLBP); emit(EHB); emit(mfc0(T1, C_INDEX)); res(T1, 83);
+            setc0(C_HI, 32'h0090_1805); emit(TLBP); emit(EHB); emit(mfc0(T1, C_INDEX)); res(T1, 84);
+            // T19: larger pages with ESP = 1. The PFN bits inside the page (set here) and
+            // the VPN2X bits are ignored
+            tlbwi_at(11, 32'h00A0_1805, elo1k(32'h0011_1C00, 3'd3, 1, 1, 0),
+                         elo1k(32'h0022_2C00, 3'd3, 1, 1, 0), 32'h0000_1800);
+            li(T3, 32'h00A0_0000);
+            emit(lw(T1, T3, 16'h07FC)); res(T1, 85);
+            emit(lw(T1, T3, 16'h1404)); res(T1, 86);
+            tlbwi_at(13, 32'h00C0_0005, elo1k(32'h0020_0000, 3'd3, 1, 1, 0),
+                         elo1k(32'h0030_0000, 3'd3, 1, 1, 0), 32'h0000_7800);
+            li(T3, 32'h00C0_0000);
+            emit(lw(T1, T3, 16'h2ABC)); res(T1, 87);
+            emit(lw(T1, T3, 16'h7FF0)); res(T1, 88);
+            setc0(C_INDEX, 32'd11);
+            emit(TLBR); emit(EHB);
+            emit(mfc0(T1, C_PMASK)); res(T1, 89);
+            li(T3, 32'h0040_0000);
+            emit(lw(T1, T3, 16'h0C08)); res(T1, 90);       // entry 0, written with ESP = 0
+            // T20: a 1 KB pair inside entry 11's 4 KB pair: Machine Check
+            setc0(C_HI,    32'h00A0_0805);
+            setc0(C_PMASK, 32'h0);
+            setc0(C_INDEX, 32'd12);
+            pc_1k_mc = pc;
+            emit(TLBWI); emit(EHB);
+            setc0(C_STATUS, 32'h0040_0000);                // clear TS
+            // T21: fetch across a 1 KB boundary into a page elsewhere in the ROM: VA
+            // 0x00B0_03FC is ROM offset 0x1FFC, VA 0x00B0_0400 offset 0x1800
+            tlbwi_at(12, 32'h00B0_0005, elo1k(32'h1FC0_1C00, 3'd2, 0, 1, 0),
+                         elo1k(32'h1FC0_1800, 3'd2, 0, 1, 0), 32'h0);
+            emit(addiu(S0, ZERO, 16'h0)); emit(addiu(S0 + 1, ZERO, 16'h0));
+            li(T9, 32'h00B0_03FC);
+            emit(jalr(RA, T9));
+            emit(NOP);
+            res(S0, 91); res(S0 + 1, 92);
+            // T22: ESP back to 0: a TLBWI makes 4 KB pages, and TLBR hides the 1 KB fields
+            setc0(C_PMASK, 32'h0, 3'd1);
+            tlbwi_at(14, 32'h00D0_0005, elo(20'h00DAD, 3'd3, 1, 1, 0),
+                         elo(20'h00BEE, 3'd3, 1, 1, 0), 32'h0);
+            li(T3, 32'h00D0_0000);
+            emit(lw(T1, T3, 16'h0C04)); res(T1, 93);
+            emit(lw(T1, T3, 16'h1C04)); res(T1, 94);
+            setc0(C_INDEX, 32'd11);
+            emit(TLBR); emit(EHB);
+            emit(mfc0(T1, C_HI));    res(T1, 95);
+            emit(mfc0(T1, C_LO0));   res(T1, 96);
+            emit(mfc0(T1, C_PMASK)); res(T1, 97);
+        end
+        res(K1, 98);                                       // log pointer at the end
+        // Done
+        li(T1, 32'h0000_D0D0);
+        res(T1, 63);
+        emit(32'h1000_FFFF);                               // b .
+        emit(NOP);
+        if (pc > 32'h1800) $fatal(1, "program overlaps the T21 routine at 0x1800");
+        pc = 32'h1800;                                     // T21: VA 0x00B0_0400
+        emit(addiu(S0 + 1, S0, 16'h0011));
+        emit(jr(RA));   emit(NOP);
+        pc = 32'h1FFC;                                     // T21: VA 0x00B0_03FC
+        emit(addiu(S0, ZERO, 16'h5600));
     end
 
     //-------------------------------------------------------------------------
@@ -551,14 +668,71 @@ module mips32_1_tlb_tb;
         begin
             int n;
             n = int'((rslot(36) - 32'hA000_8000) >> 5);
-            check(n > 11, $sformatf("T14 an exception was taken (log entries %0d..%0d)", 11, n - 1));
-            for (int e = 11; e < n; e++) begin
+            check((n > 11) && (n < 128), $sformatf("T14 an exception was taken (log entries %0d..%0d)", 11, n - 1));
+            for (int e = 11; (e < n) && (e < 128); e++) begin
                 logic [4:0] c;
                 c = lg(e, 0)[6:2];
                 $display("       T14 log %0d: Cause %08h EPC %08h vector %0h", e, lg(e, 0), lg(e, 1), lg(e, 6));
                 check(((c == 5'd0) && (lg(e, 6) == 32'h380)) || ((c == 5'd2) && (lg(e, 6) == 32'h200)),
                       $sformatf("T14 log %0d: ExcCode %0d has its own vector (%0h)", e, c, lg(e, 6)));
             end
+        end
+
+        // T15
+        check(rslot(64) == (SMALL_PAGES ? 32'h30 : 32'h20), $sformatf("T15 Config3: VInt, SP = %0d (%08h)", SMALL_PAGES, rslot(64)));
+        check(rslot(65) == (SMALL_PAGES ? 32'h1000_0000 : 32'h0), $sformatf("T15 PageGrain = ESP only, read by the next instruction (%08h)", rslot(65)));
+        check(rslot(66) == (SMALL_PAGES ? 32'h1000_0000 : 32'h0), $sformatf("T15 PageGrain read again (%08h)", rslot(66)));
+        check(rslot(67) == (SMALL_PAGES ? 32'hFFFF_F8FF : 32'hFFFF_E0FF), $sformatf("T15 EntryHi with ESP written 1 (%08h)", rslot(67)));
+        check(rslot(68) == (SMALL_PAGES ? 32'h0FFF_FFFF : 32'h03FF_FFFF), $sformatf("T15 EntryLo0 with ESP written 1 (%08h)", rslot(68)));
+        check(rslot(69) == (SMALL_PAGES ? 32'h0FFF_FFFF : 32'h03FF_FFFF), $sformatf("T15 EntryLo1 with ESP written 1 (%08h)", rslot(69)));
+        check(rslot(70) == (SMALL_PAGES ? 32'h1FFF_F800 : 32'h1FFF_E000), $sformatf("T15 PageMask with ESP written 1 (%08h)", rslot(70)));
+        check(rslot(71) == 32'hFFFF_E0FF, $sformatf("T15 ESP cleared: EntryHi.VPN2X = 0 (%08h)", rslot(71)));
+        check(rslot(72) == 32'h03FF_FFFF, $sformatf("T15 ESP cleared: EntryLo0[27:26] = 0 (%08h)", rslot(72)));
+        check(rslot(73) == 32'h03FF_FFFF, $sformatf("T15 ESP cleared: EntryLo1[27:26] = 0 (%08h)", rslot(73)));
+        check(rslot(74) == 32'h1FFF_E000, $sformatf("T15 ESP cleared: PageMask.MaskX = 0 (%08h)", rslot(74)));
+        if (!SMALL_PAGES)
+            check(rslot(98) == rslot(36), "T15 no exception");
+        else begin
+            int e;
+            logic [31:0] ctx;
+            e   = int'((rslot(36) - 32'hA000_8000) >> 5);  // the first log entry after T14
+            ctx = 32'hFF80_0000;
+            check(rslot(98) == rslot(36) + 32'd128, $sformatf("T16-T22 four exceptions (log %08h -> %08h)", rslot(36), rslot(98)));
+            // T16
+            check(rslot(75) == 32'h0123_4404, $sformatf("T16 1 KB even page: 0x0090_0804 -> 0x0123_4404 (%08h)", rslot(75)));
+            check(rslot(76) == 32'h0067_83F8, $sformatf("T16 1 KB odd page: 0x0090_0FF8 -> 0x0067_83F8 (%08h)", rslot(76)));
+            check(saw(32'h0123_4404, 0, prot) && prot[3],  "T16 even page (C = 3) is cacheable");
+            check(saw(32'h0067_83F8, 0, prot) && !prot[3], "T16 odd page (C = 2) is uncached");
+            // T17
+            check((lg(e, 0)[6:2] == 5'd2) && (lg(e, 6) == 32'h200), $sformatf("T17 next 1 KB pair: TLB Refill (%08h, %0h)", lg(e, 0), lg(e, 6)));
+            check((lg(e, 1) == 32'hBFC0_0000 + 32'(pc_1k_miss)) && (lg(e, 2) == 32'h0090_1404), $sformatf("T17 refill: EPC, BadVAddr (%08h, %08h)", lg(e, 1), lg(e, 2)));
+            check(lg(e, 3) == 32'h0090_1005, $sformatf("T17 refill: EntryHi with VPN2X = 10 (%08h)", lg(e, 3)));
+            check(lg(e, 4) == (ctx | 32'h0000_4800), $sformatf("T17 refill: Context.BadVPN2 = VA[31:13] (%08h)", lg(e, 4)));
+            check(rslot(77) == 32'h0055_5C04, $sformatf("T17 refilled odd page (%08h)", rslot(77)));
+            check((lg(e+1, 0)[6:2] == 5'd2) && (lg(e+1, 6) == 32'h380) && (lg(e+1, 1) == 32'hBFC0_0000 + 32'(pc_1k_inval)), $sformatf("T17 invalid even page: TLBL, general vector (%08h, %0h, %08h)", lg(e+1, 0), lg(e+1, 6), lg(e+1, 1)));
+            check((lg(e+2, 0)[6:2] == 5'd1) && (lg(e+2, 1) == 32'hBFC0_0000 + 32'(pc_1k_mod)) && (lg(e+2, 3) == 32'h0090_1005), $sformatf("T17 clean odd page: Mod, EntryHi (%08h, %08h, %08h)", lg(e+2, 0), lg(e+2, 1), lg(e+2, 3)));
+            // T18
+            check(rslot(78) == 32'h0090_0805, $sformatf("T18 TLBR: EntryHi with VPN2X (%08h)", rslot(78)));
+            check(rslot(79) == elo1k(32'h0123_4400, 3'd3, 1, 1, 0), $sformatf("T18 TLBR: EntryLo0 (%08h)", rslot(79)));
+            check(rslot(80) == elo1k(32'h0067_8000, 3'd2, 1, 1, 0), $sformatf("T18 TLBR: EntryLo1 (%08h)", rslot(80)));
+            check(rslot(81) == 32'h0, $sformatf("T18 TLBR: PageMask 1 KB (%08h)", rslot(81)));
+            check((rslot(82) == 32'd9) && (rslot(83) == 32'd10), $sformatf("T18 TLBP tells 1 KB pairs apart (%08h, %08h)", rslot(82), rslot(83)));
+            check(rslot(84)[31], $sformatf("T18 TLBP miss on VPN2X (%08h)", rslot(84)));
+            // T19
+            check(rslot(85) == 32'h0011_17FC, $sformatf("T19 4 KB even page with ESP = 1 (%08h)", rslot(85)));
+            check(rslot(86) == 32'h0022_2404, $sformatf("T19 4 KB odd page with ESP = 1 (%08h)", rslot(86)));
+            check(rslot(87) == 32'h0020_2ABC, $sformatf("T19 16 KB even page with ESP = 1 (%08h)", rslot(87)));
+            check(rslot(88) == 32'h0030_3FF0, $sformatf("T19 16 KB odd page with ESP = 1 (%08h)", rslot(88)));
+            check(rslot(89) == 32'h0000_1800, $sformatf("T19 TLBR: PageMask 4 KB = MaskX 11 (%08h)", rslot(89)));
+            check(rslot(90) == 32'h0012_3C08, $sformatf("T19 an entry written with ESP = 0 keeps its 4 KB pages (%08h)", rslot(90)));
+            // T20
+            check((lg(e+3, 0)[6:2] == 5'd24) && (lg(e+3, 1) == 32'hBFC0_0000 + 32'(pc_1k_mc)), $sformatf("T20 1 KB pair inside a 4 KB pair: Machine Check (%08h, %08h)", lg(e+3, 0), lg(e+3, 1)));
+            // T21
+            check((rslot(91) == 32'h0000_5600) && (rslot(92) == 32'h0000_5611), $sformatf("T21 fetch across a 1 KB boundary (s0 = %08h, s1 = %08h)", rslot(91), rslot(92)));
+            // T22
+            check(rslot(93) == 32'h00DA_DC04, $sformatf("T22 ESP = 0: 4 KB even page (%08h)", rslot(93)));
+            check(rslot(94) == 32'h00BE_EC04, $sformatf("T22 ESP = 0: 4 KB odd page (%08h)", rslot(94)));
+            check((rslot(95) == 32'h00A0_0005) && (rslot(96) == elo(20'h00111, 3'd3, 1, 1, 0)) && (rslot(97) == 32'h0), $sformatf("T22 ESP = 0: TLBR in the 4 KB formats (%08h, %08h, %08h)", rslot(95), rslot(96), rslot(97)));
         end
 
         $display("[mips32_1_tlb_tb] %0d passed, %0d failed", pass_count, fail_count);
