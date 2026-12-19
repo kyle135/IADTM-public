@@ -12,14 +12,14 @@ the ADAU1761 codec, and the buttons, switches and USB controllers act as the pad
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-16): Streets of Rage 3 loads from the SD card and plays with its picture, YM2612 and PSG music and a USB controller; the demo cartridge's bars, tone, pad (USB controller, buttons and switches) and SW5 volume work. Timing met (WNS +1.020 ns). `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, the cartridge copied from a modelled SD card into the DDR byte for byte, and md held in reset without a cartridge descriptor |
+| Status | **Hardware Verified** (2026-12-16): Streets of Rage 3 loads from the SD card and plays with its picture, YM2612 and PSG music and a USB controller; the demo cartridge's bars, tone, pad (USB controller, buttons and switches) and SW5 volume work. The image was rebuilt on 2026-12-19 with `mot_68000` rev 1.38, timing met; **that build has not been run on a board**. `make sim_check` runs `md_zed_core` in Verilator with a modelled DDR (random handshakes and read latency) holding the demo cartridge: the picture through the line doubler, the bars scrolling one pixel a frame and turning round when BTNR is held, the PSG tone at md's output, the cartridge copied from a modelled SD card into the DDR byte for byte, and md held in reset without a cartridge descriptor |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program` |
 | Top level | [`hdl/md_zedboard_top.sv`](hdl/md_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/md_zed_core.sv`](hdl/md_zed_core.sv), with [`hdl/md_ddr_cart.sv`](hdl/md_ddr_cart.sv), [`hdl/md_vga_doubler.sv`](hdl/md_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/md_zedboard.xdc`](syn/md_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 23.625 / 2 = 1,181.25 MHz: / 22 = 53.693182 MHz, the master clock (NTSC 53.693175 MHz, +0.13 ppm); / 44 = 26.846591 MHz, the codec's clock and MCLK |
-| Resources | Not yet measured. Block RAM estimate (Gate 10): about 36 tiles for `md`, 16 for the battery RAM and 16 for the cache |
-| Timing | Setup slack 0.755 ns, hold 0.032 ns at 53.69 MHz (2026-12-15), with the 68000's documented 3-cycle multicycle (its registers to its registers; enables never fewer than 3 clocks apart) and a 2-cycle one for the Z80 (MCLK/15). Without them: -8.129 ns (the 68000's opcode register to its read-ahead address) and then -0.179 ns (the Z80) |
+| Resources | 22,044 LUTs (41%), 13,290 registers (12%), 67.5 of 140 block RAM tiles (48%), 8 DSPs (2026-12-19) |
+| Timing | Setup slack 0.473 ns, hold 0.024 ns at 53.69 MHz (2026-12-19, `mot_68000` rev 1.38; the build run on the board on 2026-12-16 had 1.020 ns), with the 68000's documented 3-cycle multicycle (its registers to its registers; enables never fewer than 3 clocks apart) and a 2-cycle one for the Z80 (MCLK/15). Without them: -8.129 ns (the 68000's opcode register to its read-ahead address) and then -0.179 ns (the Z80) |
 
 ## Build and run
 
