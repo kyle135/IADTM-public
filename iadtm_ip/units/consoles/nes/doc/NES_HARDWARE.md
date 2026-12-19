@@ -304,7 +304,7 @@ It emits the register values and write pulses, and the renderer does the memory 
 | OAMDATA | `$2004` | Writes OAM and increments; reads return the byte at OAMADDR |
 | PPUSCROLL | `$2005` | Two writes: X, then Y (one shared write toggle with `$2006`) |
 | PPUADDR | `$2006` | Two writes: high byte, then low byte; the bus address (and A12) changes only on the second write, as on the 2C02 |
-| PPUDATA | `$2007` | Write: one-cycle `o_ppu_dat_wr` pulse with the current address and data. Read: buffered (below). Either way the address then steps by 1 or 32 |
+| PPUDATA | `$2007` | Write: one-cycle `o_ppu_dat_wr` pulse with the current address and data. Read: buffered (below). Either way the address then steps by 1 or 32, or while rendering by a coarse X and a Y step together (below) |
 
 The block keeps its own 256-byte copy of OAM (`r_oam_mem`) for `$2004` reads; the
 renderer keeps the copy it draws from.
@@ -314,6 +314,24 @@ returns the byte fetched by the *previous* read, and the new byte goes into a bu
 Palette reads come back at once, and the buffer gets the nametable byte "underneath"
 the palette address. `nes_ppu_regs` keeps that buffer; the renderer supplies both the
 addressed byte (`i_ppu_dat_in`) and the underlay byte (`i_ppu_dat_underlay`).
+
+**v and t.** The block holds the 2C02's two 15-bit scroll registers, laid out as
+`yyy NN YYYYY XXXXX` (fine Y, nametable, coarse Y, coarse X). `$2000`, `$2005` and
+`$2006` write t; the second `$2006` write copies t to v. v is the address `$2007` uses,
+and while rendering it is also the scroll counter the 2C02's dots step: `nes.sv` gathers
+what the three dots of each CPU cycle do (`i_ppu_scroll_ev`) and `nes_ppu_regs` applies
+it at the CPU edge.
+
+| Dots, while rendering | What happens to v |
+| --- | --- |
+| Every eighth of 8-256, then 328 and 336 | Coarse X steps, into the other horizontal nametable after 31 |
+| 256 | Y steps: fine Y, then coarse Y, into the other vertical nametable after row 29 |
+| 257 | The horizontal bits come from t |
+| 280-304 of the pre-render line | The vertical bits come from t |
+
+A `$2007` access while rendering steps coarse X and Y together, whatever PPUCTRL bit 2
+says, but not a counter that a dot steps in the same cycle. v keeps its value when
+rendering ends, so in vertical blanking its bit 12 is what A12 (the MMC3's clock) shows.
 
 **The vblank flag** (PPUSTATUS bit 7):
 
@@ -424,8 +442,12 @@ coordinate:
    PPUCTRL bit 4), and the bit selected by fine X.
 
 The two pattern bits and two attribute bits make a 4-bit palette address. Pattern
-bits 00 are transparent and show the backdrop colour (`$3F00`). It prefetches the next
-tile's data while drawing the current one, so the fine-X scroll can cross tiles.
+bits 00 are transparent and show the backdrop colour (`$3F00`), as does a hidden or
+clipped background. The renderer reads the next tile's pattern along with the current
+one's, so the fine-X scroll can cross tiles; the attribute comes from whichever of the two
+the pixel is in. (Until 2026-12-19 the backdrop was black whatever `$3F00` held, a pixel
+of the next tile had the current tile's attribute, and each line's first pixel used the
+line before's scroll.)
 
 ### Sprites
 
@@ -476,13 +498,17 @@ locked to the 2C02 instead (`LINE_LOCK`):
 - Sprite overflow comes from `nes_2c02_sprite_eval`, which scans its own copy of OAM on
   the 2C02's dots (dots 65-256, two per entry), the hardware's diagonal scan after the
   eighth sprite included, and clears at the pre-render line's dot 1.
-- The vertical scroll (t to v) is copied when the frame starts, at the pre-render line's
-  dot 290 (the 2C02 copies it at dots 280-304).
+- Each scanline starts from the 2C02's own v, taken with the go pulse (`r_v_lock`): after
+  the copies from t (dot 257, and vertically dots 280-304 of the pre-render line) and
+  before the first tile's fetch (dot 321). So `$2005` and `$2006` writes between
+  scanlines, `$2007` accesses while rendering, and rendering switched off and on scroll
+  the picture as on the 2C02, from the next scanline. Without `NES_FRAME_BUFFER` the
+  raster keeps its own copy of v, which sees only `$2000` and `$2005`.
 
 Because the picture is drawn ahead of the 2C02, a register write while a scanline is
 drawn (a mid-line palette or PPUMASK change) reaches the picture a few pixels later than
-on the 2C02, and the horizontal scroll is taken at about dot 335 of the scanline before
-rather than dot 257. The status flags the CPU reads are not affected.
+on the 2C02, fine X is taken at about dot 335 of the scanline before, and a change of v
+within a scanline shows from the next one. The status flags the CPU reads are not affected.
 
 ## 10. The Reference Renderer (Simulation)
 
@@ -653,6 +679,7 @@ bitstream holds one game. Loading another means rebuilding, except in the ZedBoa
 | 4 | MMC3 | Four 8 KB windows, two modes | Two 2 KB + four 1 KB, two modes | Scanline IRQ from A12; revision A or B counter |
 | 5 | MMC5 | Modes 0-3 (32 KB to 4 x 8 KB), ROM or RAM per window | Separate sprite and background bank sets, `$5130` upper bits | Quadrant nametable map, fill mode, 1 KB ExRAM, extended attributes, scanline IRQ, 8 x 8 multiplier |
 | 7 | AxROM | 32 KB switchable | 8 KB RAM | One-screen mirroring select, bus conflicts |
+| 9 | MMC2 | 8 KB switchable at `$8000`, the last three 8 KB banks fixed | Two 4 KB banks for each pattern table, one at a time, chosen by a latch | The PPU's fetches of tiles `$FD` and `$FE` set the latches (below); mirroring control |
 
 **Bus conflicts.** On discrete-logic boards (UxROM, CNROM, AxROM) the ROM drives the
 data bus during a bank write, so the written value is ANDed with the ROM byte at that
@@ -670,6 +697,28 @@ CPU can see the IRQ in the same cycle.
 "scanline" is a new 2C02 scanline 0-239 with rendering on, taken from
 `nes_2c02_timing`. Not built: the vertical split, MMC5 expansion audio, and the rule
 that ExRAM accepts writes only while rendering.
+
+**The MMC2's latches** (`Punch-Out!!`). Each pattern table has two 4 KB banks and a latch
+that says which is in use. Fetching tile `$FD` or `$FE` sets the table's latch, after the
+tile itself has come from the old bank, so the bank changes within a scanline. Table `$0000`
+answers to one address for each tile (`$0FD8`, `$0FE8`: the tile's top row), table `$1000`
+to any row. `nes_mapper9` holds the bank registers and passes them on a bus
+(`nes_mmc2.svh`); the latches are in the renderer (`MMC2_LATCH` in `nes_vga_bg_test`),
+which steps them in the 2C02's order: a scanline's eight sprite slots, then its 34
+background tiles. Three things differ from a 2C02's fetches and are allowed for:
+
+- The renderer reads a tile and the next one together, so it also keeps the latches as they
+  will be after the current tile, and takes the next tile's bank from those.
+- It draws each scanline on two raster lines and fetches the sprites again in between, so
+  it puts the latches back to what they were before those sprites.
+- With `NES_FRAME_BUFFER` the raster waits for the 2C02 in the middle of the sprite
+  fetches; the latches step only when it moves.
+
+Unused sprite slots fetch tile `$FF`, which sets nothing, except that with 8x16 sprites they
+fetch `$FE` on every other eight scanlines and set latch 1, as on the 2C02. Not modelled:
+the fetches of the pre-render line and `$2007` reads of CHR, which can also set a latch on
+the real chip. Reference: the nesdev wiki's MMC2 page. MAME 0.242 differs from it: it
+switches before it draws the switching tile, and on any row of a sprite.
 
 ## 15. Build-Time Options
 
@@ -689,6 +738,8 @@ The ZedBoard build uses all three.
   it was behind most of the public test ROM failures
   (`VER-032`).
 - **8x16 sprites** fetch from table `$1000` in the A12 model (section 8).
+- **`$2007` while rendering** moves v as the 2C02 does, but the byte it reads or writes is
+  the one at v; on the 2C02 it is whatever the PPU is fetching at that moment.
 - **One game per bitstream**, except the ZedBoard's `NES_RUNTIME_CART` build.
 - **Not built:** PAL timing, the MMC5 vertical split and expansion audio, and mappers
-  other than 0, 1, 2, 3, 4, 5 and 7.
+  other than 0, 1, 2, 3, 4, 5, 7 and 9.

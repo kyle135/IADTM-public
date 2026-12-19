@@ -17,7 +17,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [U](#gate-u-sample-accurate-apu) | Sample-accurate APU | Done |
 | [V](#gate-v-cartridge-and-persistence) | Cartridge and persistence | Done |
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
-| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 91 of 91 pass locally (2026-12-18); CI run pending |
+| [X](#gate-x-public-conformance) | Public conformance ROMs | In progress: 91 of 91 pass locally (2026-12-19); CI run pending |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | In progress |
 | [Z](#gate-z-qualification) | Qualification on a board | Blocked by X and Y (the ZedBoard image runs since 2026-12-09) |
 
@@ -136,7 +136,7 @@ per-cycle state plus a fixed 256-cycle window of output samples compared one by 
 
 **Check.** `make nes_gate_v_check` runs `test_nes_gate_v.py` (converter policy), then
 `nes_four_screen_check`, `nes_cart_persistence_check`, `nes_cart_check` and the
-mapper 1, 2 and 3 checks.
+mapper 1, 2, 3, 7, 9 and 4 checks.
 
 **Closes when** each case has a check that passes.
 
@@ -164,6 +164,12 @@ cycle around a divergence.
 mismatch names the first divergent cycle and its subsystem.
 
 **After a reviewed behaviour change**, re-record the goldens with `make nes_gate_w_record`.
+
+On 2026-12-19 two goldens changed. The smoke ROM's frame is all backdrop, which is now its
+`$3F00` colour and not black. In `gate_w_system.s` the first MMC3 IRQ comes one scanline (114
+CPU cycles) later: the ROM turns rendering on in the middle of a frame, so v ends that
+frame with bit 12 set, A12 stays high through vertical blanking, and the pre-render
+line's first fetch is no longer a rise for the counter.
 
 ## Gate X: Public Conformance
 
@@ -197,7 +203,7 @@ The run builds the ZedBoard's renderer configuration (`NES_PUBLIC_DEFINES`, by d
 reported on its dot and overflow comes from `nes_2c02_sprite_eval`, which since
 2026-12-15 passes every `sprite_hit_tests` and `sprite_overflow_tests` ROM.
 
-**All 91 pass** (Verilator 5.052, 2026-12-18; `gate_x_known_failures.tsv` is empty). The
+**All 91 pass** (Verilator 5.052, 2026-12-18, and again 2026-12-19 after the v register and renderer changes; `gate_x_known_failures.tsv` is empty). The
 last four:
 
 - `dmc_dma_during_read4/dma_2007_write` and `read_write_2007` read their results back
@@ -248,16 +254,17 @@ is accounted for.
 the `nes-gate-x` job passes, and every row of the coverage matrix is Covered, Blocked
 or Unsupported.
 
-**Status (2026-12-18).** Directed checks now cover the rows that only public ROMs (or
+**Status (2026-12-19).** Directed checks now cover the rows that only public ROMs (or
 nothing) covered: instruction cycle counts, the pushed B flag and interrupt polling
 (`mos_6502` `timing_test`), three PPU dots per CPU cycle (a monitor in every
 `nes_fpga_rom_tb` run), `$2002` suppression and t (`nes_ppu_regs_check`), DMC DMA's halt
 rules and repeated reads (`nes_dmc_dma_check`), 8x16 sprites (`nes_sprite_check`),
 `$4016`/`$4017` open bus (`nes_joypad_check`), MMC1's consecutive-write ignore
 (`nes_mapper1_check`, with the RTL) and the A12 schedule the MMC3 counts
-(`nes_2c02_timing_tb`). One row stays Partial: PPUDATA access during rendering (the
-2C02's rendering-time increments of v are not modelled). The rendering-time OAMDATA
-row is Blocked.
+(`nes_2c02_timing_tb`). Since 2026-12-19 no row is Partial: `nes_ppu_regs` holds the
+2C02's v, which the dots step and copy from t, and `$2007` accesses while rendering step
+as the 2C02 does. The rendering-time OAMDATA row is Blocked. What is left is a pass of
+the workflow.
 
 ## Gate Z: Qualification
 

@@ -27,7 +27,7 @@ module nes_joypad_map_tb;
         .i_cpu_adr(cpu_adr), .i_cpu_rd_wr_n(cpu_rd_wr_n), .i_cpu_wdat(cpu_wdat),
         .o_cpu_rdat(cpu_rdat), .o_cpu_rdy_n(),
         .i_joypad1_buttons(pad1), .i_joypad2_buttons(pad2),
-        .i_ppu_vblank(1'b0), .i_ppu_vbl_first_dot(1'b0), .i_ppu_vblend_first_dot(1'b0),
+        .i_ppu_vblank(1'b0), .i_ppu_vbl_first_dot(1'b0), .i_ppu_vblend_first_dot(1'b0), .i_ppu_scroll_ev(5'd0),
         .i_ppu_sprite0_hit(1'b0), .i_ppu_sprite_overflow(1'b0),
         .i_ppu_dat_in(8'h00), .i_ppu_dat_underlay(8'h00),
         .o_cpu_nmi_n(), .o_cpu_irq_n(), .o_ppu_ctrl(), .o_ppu_mask(),

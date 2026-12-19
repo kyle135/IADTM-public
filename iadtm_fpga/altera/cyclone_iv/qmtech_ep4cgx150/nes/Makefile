@@ -55,6 +55,10 @@ NES_SMOKE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/smoke_progress.nes
 NES_MMC3_GATE_R_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc3_gate_r.s
 NES_MMC3_GATE_R_CFG := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc3_gate_r.cfg
 NES_MMC3_GATE_R_ROM := $(IADTM_CONSOLE_DIR)/sw/out/mmc3_gate_r.nes
+NES_MMC2_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc2_latch.s
+NES_MMC2_CFG := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc2_latch.cfg
+NES_MMC2_ROM := $(IADTM_CONSOLE_DIR)/sw/out/mmc2_latch.nes
+NES_MMC2_MANIFEST := $(IADTM_CONSOLE_DIR)/hvl/reference/mmc2_latch.manifest
 NES_SIM_PPM := $(IADTM_CONSOLE_DIR)/sw/out/nes_frame.ppm
 NES_SIM_PNG := $(IADTM_CONSOLE_DIR)/sw/out/nes_frame.png
 NES_VIDEO_CYCLES ?= 6000000
@@ -126,7 +130,7 @@ define NES_PRESERVE_GENERATED
 endef
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_public_rom_questa nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_public_rom_questa nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper9_check nes_mapper9_integrated_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -490,7 +494,8 @@ NES_PUBLIC_CART_ARGS ?=
 # so sprite 0 hit and overflow land on the 2C02's dots. Set it empty for the
 # VGA-scan raster (the QMTECH build), whose sprite timing is approximate.
 NES_PUBLIC_DEFINES ?= NES_FRAME_BUFFER NES_SYNC_CHR
-NES_PUBLIC_SIM_SRCS := $(NES_FULL_CART_SIM_SRCS) $(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv
+NES_PUBLIC_SIM_SRCS := $(NES_FULL_CART_SIM_SRCS) $(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_mapper9.sv
 nes_public_rom_check:
 	@set -e; \
 	if [[ ! -f "$(NES_PUBLIC_ROM)" ]]; then \
@@ -603,6 +608,7 @@ NES_SIM_ALL_TARGETS := nes_ppu_regs_check nes_joypad_check nes_oam_check \
 	nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_interrupt_check \
 	nes_compat_check nes_trace_parity_check nes_mapper1_check nes_mapper2_check \
 	nes_mapper3_check nes_mapper4_integrated_check nes_mapper7_check \
+	nes_mapper9_check nes_mapper9_integrated_check \
 	nes_four_screen_check nes_oam_dma_check nes_dmc_dma_check nes_audio_check \
 	nes_cart_check nes_cart_persistence_check
 NES_SIM_ALL_LOG_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/sim_all
@@ -807,6 +813,32 @@ nes_mapper7_check:
 		$(IADTM_CONSOLE_DIR)/hvl/nes_mapper7_tb.sv
 	./obj_dir_nes_mapper7/Vnes_mapper7_tb
 
+nes_mapper9_check:
+	$(MAKE) -C $(IADTM_CONSOLE_DIR) nes_mapper9_check VERILATOR=$(VERILATOR_DIRECT)
+
+# nes_mapper9_integrated_check: the MMC2 through the whole nes top, in the ZedBoard's
+# renderer configuration. mmc2_latch.s checks the PRG banks itself and then shows a still
+# picture whose tiles depend on the CHR latches; the picture's CRC32 is compared with the one
+# in NES_MMC2_MANIFEST, which was recorded from a frame that matched MAME's pixel for pixel
+# (sw/nes_tools/compare_mame_frame.py). The ROM's own files go to sw/out/mmc2_latch, so this
+# does not touch the tracked headers.
+NES_MMC2_DIR := $(IADTM_CONSOLE_DIR)/sw/out/mmc2_latch
+nes_mapper9_integrated_check:
+	@mkdir -p "$(NES_MMC2_DIR)"
+	cl65 -C "$(NES_MMC2_CFG)" -o "$(NES_MMC2_ROM)" "$(NES_MMC2_SRC)"
+	@set -e; \
+	python3 $(NES_ROM_GEN) "$(NES_MMC2_ROM)" --absolute-paths \
+		--output "$(NES_MMC2_DIR)/nes_cart_data.svh" --manifest "$(NES_MMC2_DIR)/rom_manifest.txt"; \
+	CCACHE_DISABLE=1 $(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal $(addprefix -D,$(NES_PUBLIC_DEFINES)) \
+		--top-module nes_fpga_rom_tb --Mdir "$(NES_MMC2_DIR)/obj" \
+		-I"$(NES_MMC2_DIR)" -I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vmmc2 $(NES_PUBLIC_SIM_SRCS); \
+	reset_vector=$$(sed -n 's/^reset_vector=0x//p' "$(NES_MMC2_DIR)/rom_manifest.txt" | head -n1); \
+	fb_crc32=$$(sed -n 's/^fb_crc32=//p' "$(NES_MMC2_MANIFEST)" | head -n1); \
+	"$(NES_MMC2_DIR)/obj/Vmmc2" +expected_reset_vector=$$reset_vector \
+		+sim_cycles=8000000 +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 \
+		+expected_write_addr=001F +expected_write_data=59 \
+		+expected_fb_crc32=$$fb_crc32 +fb_file=$(NES_MMC2_DIR)/frame.pgm +bmp_file=$(NES_MMC2_DIR)/frame.ppm
+
 nes_four_screen_check:
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_four_screen --top-module nes_four_screen_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_sprite_eval.sv \
@@ -842,6 +874,7 @@ nes_gate_v_check:
 	$(MAKE) nes_mapper2_check
 	$(MAKE) nes_mapper3_check
 	$(MAKE) nes_mapper7_check
+	$(MAKE) nes_mapper9_check
 	$(MAKE) -C $(IADTM_CONSOLE_DIR) nes_mapper4_check VERILATOR=$(VERILATOR_DIRECT)
 	$(MAKE) nes_mapper4_integrated_check
 

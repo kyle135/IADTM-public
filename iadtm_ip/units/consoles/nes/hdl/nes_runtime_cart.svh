@@ -4,7 +4,7 @@
 //  Description:
 //      Optional run-time cartridge. A board that loads games while it runs (the ZedBoard
 //      image, from an SD card) defines NES_RUNTIME_CART together with NES_EXTERNAL_PRG.
-//      Then nes_cart builds every mapper (0, 1, 2, 3, 4, 5, 7) and uses the one
+//      Then nes_cart builds every mapper (0-5, 7 and 9) and uses the one
 //      i_rt_mapper names, each sized for a 256 KB PRG ROM (the board masks the PRG
 //      address to the game's size); nes_vga_bg_test keeps 128 KB of CHR, masked with
 //      i_rt_chr_mask, takes CHR RAM writes when i_rt_chr_ram, mirrors the nametables as

@@ -12,6 +12,7 @@
 `default_nettype none
 `include "nes_chr_rom_data.svh"
 `include "nes_mmc5.svh"
+`include "nes_mmc2.svh"
 `include "nes_runtime_cart.svh"
 `ifndef NES_CHR_LO_HEX_FILE
 `define NES_CHR_LO_HEX_FILE "nes_chr_lo.hex"
@@ -30,7 +31,8 @@
 module nes_vga_bg_test #(
     parameter integer CHR_STORAGE_BANKS = `NES_DEFAULT_CHR_STORAGE_BANKS,
     parameter bit FOUR_SCREEN = `NES_CART_FOUR_SCREEN,
-    parameter bit MMC5 = 1'b0                    // Mapper 5: ExRAM, fill, MMC5 CHR banking
+    parameter bit MMC5 = 1'b0,                   // Mapper 5: ExRAM, fill, MMC5 CHR banking
+    parameter bit MMC2 = 1'b0                    // Mapper 9: the fetch-driven CHR latches
 )
 (   //--------------------------------------//-------------------------------------------
     // Global signals                       // Descriptions
@@ -58,6 +60,7 @@ module nes_vga_bg_test #(
     input wire [7:0]  i_cart_mapper4_chr_bank4_1k,
     input wire [7:0]  i_cart_mapper4_chr_bank5_1k,
     input wire [`NES_MMC5_W-1:0] i_cart_mmc5, // MMC5 state bus (nes_mmc5.svh)
+    input wire [`NES_MMC2_W-1:0] i_cart_mmc2, // MMC2 CHR banks (nes_mmc2.svh)
     input wire        i_exram_wr,          // MMC5 ExRAM write strobe (CPU clock)
     input wire [9:0]  i_exram_adr,         // ... address ($5C00-$5FFF offset)
     input wire [7:0]  i_exram_wdat,        // ... data
@@ -95,6 +98,7 @@ module nes_vga_bg_test #(
     input  wire        i_frame_go,          // Start drawing the frame (dot LOCK_DOT of line 261)
     input  wire [8:0]  i_ppu_dot,           // 2C02 dot (sprite 0 hit is reported on its dot)
     input  wire [8:0]  i_ppu_scanline,      // 2C02 scanline
+    input  wire [14:0] i_ppu_v,             // 2C02 v: the scroll each scanline starts from
     output wire        o_fb_we,             // One NES pixel this clock
     output wire [7:0]  o_fb_x,              // ... its x (0-255)
     output wire [7:0]  o_fb_y,              // ... its y (0-239)
@@ -287,6 +291,7 @@ module nes_vga_bg_test #(
     wire  [ 7:0] w_bg_attr_byte;                    // Attribute table byte for background rendering (0..255)
     logic [1:0]  w_bg_attr_bits;                    // Attribute bits for background rendering (0..3)
     wire  [17:0] w_bg_pattern_base;                 // Pattern table base address for background rendering
+    wire  [17:0] w_bg_pattern_base_nxt;             // ... for the next tile (the MMC2 may switch it)
     wire  [17:0] w_bg_pattern_adr0;                 // Pattern table address for low byte
     wire  [17:0] w_bg_pattern_adr1;                 // Pattern table address for high byte
     wire  [ 7:0] w_bg_pattern_low;                  // Pattern table low byte for background rendering (0..255)
@@ -357,6 +362,35 @@ module nes_vga_bg_test #(
     // The background set ($5128-$512B) applies to background fetches only with 8x16
     // sprites and rendering on; otherwise everything uses the sprite set.
     wire        w_mmc5_bg_b     = i_ppu_ctrl[5] && (i_ppu_mask[3] || i_ppu_mask[4]);
+
+    // MMC2 (mapper 9): two latches, one a pattern table, each choosing between two 4 KB CHR
+    // banks. The pattern fetches set them (MMC2_LATCH below); w_chr_bank0 and w_chr_bank1
+    // are the banks of the moment, and for every other mapper just the cartridge's.
+    wire        w_mmc2_on = MMC2 && i_cart_mmc2[`NES_MMC2_ACTIVE];
+    wire        w_raster_step;                      // r_h moves on this clock (LINE_LOCK can hold it)
+    reg  [1:0]  r_mmc2_lat;                         // [table]: 0 = $FD, 1 = $FE
+    reg  [1:0]  r_mmc2_lat_nxt;                     // ... after the current background tile
+    wire [4:0]  w_mmc2_bank0  = r_mmc2_lat[0] ? i_cart_mmc2[`NES_MMC2_FE0] : i_cart_mmc2[`NES_MMC2_FD0];
+    wire [4:0]  w_mmc2_bank1  = r_mmc2_lat[1] ? i_cart_mmc2[`NES_MMC2_FE1] : i_cart_mmc2[`NES_MMC2_FD1];
+    wire [4:0]  w_chr_bank0   = w_mmc2_on ? w_mmc2_bank0 : i_cart_chr_bank0;
+    wire [4:0]  w_chr_bank1   = w_mmc2_on ? w_mmc2_bank1 : i_cart_chr_bank1;
+    wire [4:0]  w_mmc2_bg_bank_nxt = i_ppu_ctrl[4] ?
+                                (r_mmc2_lat_nxt[1] ? i_cart_mmc2[`NES_MMC2_FE1] : i_cart_mmc2[`NES_MMC2_FD1]) :
+                                (r_mmc2_lat_nxt[0] ? i_cart_mmc2[`NES_MMC2_FE0] : i_cart_mmc2[`NES_MMC2_FD0]);
+
+    // The latches after both bytes of one tile row are fetched. Table $0000 answers to one
+    // address a tile ($0FD8 and $0FE8, the tile's top row), table $1000 to every row.
+    function automatic [1:0] f_mmc2_step;
+        input [1:0] i_lat;
+        input       i_table;
+        input [7:0] i_tile;
+        input [2:0] i_row;
+        begin
+            f_mmc2_step = i_lat;
+            if (((i_tile == 8'hFD) || (i_tile == 8'hFE)) && (i_table || (i_row == 3'd0)))
+                f_mmc2_step[i_table] = (i_tile == 8'hFE);
+        end
+    endfunction
 
     // Resolves a raw 2-bit logical nametable select (from PPUCTRL/scroll-derived
     // state, or from a CPU $2007 address's top two nametable-relative bits) to the
@@ -671,7 +705,9 @@ module nes_vga_bg_test #(
     // The coarse Y scroll is derived from the upper 5 bits of the scanline counter and 
     // the NES Y coordinate.
     assign w_v_coarse_y = r_v_scanline[9:5];
-    assign w_v_cx_sum   = {1'b0, r_v_scanline[4:0]} + {1'b0, w_nes_x[7:3]};
+    // w_src_x[9:4] is w_nes_x[7:3] in the window and 32 and 33 just after it, the two
+    // tiles past the last whole one that the 2C02 also fetches (MMC2_LATCH below).
+    assign w_v_cx_sum   = {1'b0, r_v_scanline[4:0]} + w_src_x[9:4];
     // The coarse X scroll is derived from the lower 5 bits of the sum of the scanline 
     // counter and the NES X coordinate.
     assign w_v_coarse_x = w_v_cx_sum[4:0];
@@ -718,7 +754,7 @@ module nes_vga_bg_test #(
                               f_mmc5_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, 1'b0, w_v_fine_y}, w_mmc5_bg_b)) :
                              i_cart_mapper4_active ?
                              f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, 1'b0, w_v_fine_y}) :
-                             w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
+                             w_bg_pattern_base_nxt + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
     assign w_pat_adr1_nxt  = w_pat_adr0_nxt + 18'd8;
 `ifndef NES_SYNC_CHR
     assign w_pat_lo_nxt     = r_chr[w_pat_adr0_nxt];
@@ -743,8 +779,8 @@ module nes_vga_bg_test #(
     // MMC1 sprite banks for pattern tables $0000 and $1000, as the background's: two 4 KB
     // banks, or in 8 KB mode the two halves of one (CHR bank 0 without its low bit, PPU
     // A12 picking the half). AxROM reports itself as MMC1 in 8 KB mode, bank 0.
-    wire [4:0] w_m1_spr_bank0 = i_cart_chr_4k_mode ? i_cart_chr_bank0 : {i_cart_chr_bank0[4:1], 1'b0};
-    wire [4:0] w_m1_spr_bank1 = i_cart_chr_4k_mode ? i_cart_chr_bank1 : {i_cart_chr_bank0[4:1], 1'b1};
+    wire [4:0] w_m1_spr_bank0 = i_cart_chr_4k_mode ? w_chr_bank0 : {i_cart_chr_bank0[4:1], 1'b0};
+    wire [4:0] w_m1_spr_bank1 = i_cart_chr_4k_mode ? w_chr_bank1 : {i_cart_chr_bank0[4:1], 1'b1};
     // Background pattern table base address selection based on PPU control register.
     // CNROM (mapper 3) switches all 8 KB: the bank is CHR A17-A13 and PPUCTRL picks the
     // half (A12), as without a mapper.
@@ -752,10 +788,12 @@ module nes_vga_bg_test #(
                                 {i_cart_mapper3_chr_bank, i_ppu_ctrl[4], 12'b0} :
                                i_cart_mapper1_active ?
                                 (i_cart_chr_4k_mode ?
-                                 (i_ppu_ctrl[4] ? {1'b0, i_cart_chr_bank1, 12'b0} :
-                                                  {1'b0, i_cart_chr_bank0, 12'b0}) :
+                                 (i_ppu_ctrl[4] ? {1'b0, w_chr_bank1, 12'b0} :
+                                                  {1'b0, w_chr_bank0, 12'b0}) :
                                  {1'b0, i_cart_chr_bank0[4:1], 13'b0}) :
                                 (i_ppu_ctrl[4] ? 18'h01000 : 18'h00000);
+    // The next tile's base: the same, but for the MMC2, whose current tile may switch it.
+    assign w_bg_pattern_base_nxt = w_mmc2_on ? {1'b0, w_mmc2_bg_bank_nxt, 12'b0} : w_bg_pattern_base;
     assign w_bg_pattern_adr0 = w_mmc5_on ?
                                 (w_mmc5_ext_attr ?
                                  f_mmc5_ext_adr(w_exram_ext_cur, {w_nt_tile, 1'b0, w_bg_fine_y}) :
@@ -1224,6 +1262,57 @@ module nes_vga_bg_test #(
     end
 
 
+    // MMC2 latches, stepped in the 2C02's fetch order: the sprites of a scanline, then its
+    // 34 background tiles (33 can show). The renderer differs from the 2C02 in three ways:
+    //   - It reads a tile and the one after it together. r_mmc2_lat holds the latches
+    //     before the current tile and r_mmc2_lat_nxt after it; the second is a clock late,
+    //     which the next tile's pixels (never a tile's first two clocks) do not see.
+    //   - It draws each scanline on two raster lines. The even line's blanking fetches the
+    //     same scanline's sprites again, so it first goes back to the latches as they were
+    //     before those sprites (r_mmc2_lat_spr), and the repeat comes out the same.
+    //   - It fetches nothing on the pre-render line, where the 2C02's fetches show nothing
+    //     but can set a latch. CPU reads of CHR ($2007) do not set one here either.
+    // An unused sprite slot fetches tile $FF, which sets nothing, except with 8x16 sprites:
+    // there it is the pair $FE/$FF of table $1000, upside down (its attribute byte is $FF
+    // too), so on every other eight scanlines it sets latch 1 to $FE.
+    generate if (MMC2) begin : g_mmc2
+        wire        w_rendering = i_ppu_mask[3] || i_ppu_mask[4];
+        wire        w_last_line = (r_v == 10'(V_TOTAL - 1));
+        wire        w_bg_walk   = (r_v < 10'(NES_WIN_H)) && (r_h >= 10'(NES_X_OFF)) &&
+                                  (r_h < 10'(NES_X_END + 32));
+        wire [1:0]  w_bg_step   = f_mmc2_step(r_mmc2_lat, i_ppu_ctrl[4], w_nt_tile, w_v_fine_y);
+        wire        w_slot_used = ({1'b0, w_spr_fetch_slot} < r_sec_cnt);
+        wire [7:0]  w_slot_tile = r_sec_tile[w_spr_fetch_slot];
+        wire [3:0]  w_slot_row  = r_sec_row [w_spr_fetch_slot];
+        wire        w_spr_table = !i_ppu_ctrl[5] ? i_ppu_ctrl[3] : (!w_slot_used || w_slot_tile[0]);
+        wire [7:0]  w_spr_tile  = !w_slot_used   ? {7'h7F, !(i_ppu_ctrl[5] && w_eval_y9[3])} :
+                                  i_ppu_ctrl[5]  ? {w_slot_tile[7:1], w_slot_row[3]} : w_slot_tile;
+        reg  [1:0]  r_mmc2_lat_spr;                 // Before the next scanline's sprites
+
+        always_ff @(posedge i_pix_clk) begin : MMC2_LATCH
+            r_mmc2_lat_nxt <= w_bg_step;
+            if (!i_rst_n || !w_mmc2_on) begin
+                r_mmc2_lat     <= 2'b11;
+                r_mmc2_lat_spr <= 2'b11;
+            end else if (w_rendering && w_raster_step) begin
+                if (w_bg_walk && (w_src_x[3:0] == 4'd15))
+                    r_mmc2_lat <= w_bg_step;
+                else if ((r_h == 10'(SPR_FETCH_START - 1)) && w_eval_in_view) begin
+                    if (r_v[0] || w_last_line)
+                        r_mmc2_lat_spr <= r_mmc2_lat;
+                    else
+                        r_mmc2_lat     <= r_mmc2_lat_spr;
+                end else if (w_spr_fetch_act && w_eval_in_view)
+                    r_mmc2_lat <= f_mmc2_step(r_mmc2_lat, w_spr_table, w_spr_tile, w_slot_row[2:0]);
+            end
+        end : MMC2_LATCH
+    end else begin : g_no_mmc2
+        always_comb begin
+            r_mmc2_lat     = 2'b11;
+            r_mmc2_lat_nxt = 2'b11;
+        end
+    end endgenerate
+
     // Maintain minimal PPUDATA read contract for palette + nametable data. Continuous
     // assigns (not always_comb) for the same XST memory-array-in-sensitivity-list
     // reason as the sprite priority mux above.
@@ -1235,8 +1324,8 @@ module nes_vga_bg_test #(
                                  {i_cart_mapper3_chr_bank, w_ppu_adr[12:0]} :
                                 i_cart_mapper1_active ?
                                  (i_cart_chr_4k_mode ?
-                                  (w_ppu_adr[12] ? {1'b0, i_cart_chr_bank1, w_ppu_adr[11:0]} :
-                                                   {1'b0, i_cart_chr_bank0, w_ppu_adr[11:0]}) :
+                                  (w_ppu_adr[12] ? {1'b0, w_chr_bank1, w_ppu_adr[11:0]} :
+                                                   {1'b0, w_chr_bank0, w_ppu_adr[11:0]}) :
                                   {1'b0, i_cart_chr_bank0[4:1], w_ppu_adr[12:0]}) :
                                  {4'b0000, w_ppu_adr};
 `ifndef NES_SYNC_CHR
@@ -1274,6 +1363,8 @@ module nes_vga_bg_test #(
     wire        w_frame_line = (r_v == 10'(V_TOTAL - 1));
     wire        w_hold       = w_hold_point && (w_frame_line ? !r_go_frame : !r_go_line);
     wire        w_frame_release = w_hold_point && w_frame_line && r_go_frame;
+    assign      w_raster_step = !w_hold;
+    reg  [14:0] r_v_lock;                           // v for the scanline the last go started
     reg         r_d_fb_we;
     reg  [ 7:0] r_d_fb_x;
     reg  [ 7:0] r_d_fb_y;
@@ -1311,6 +1402,15 @@ module nes_vga_bg_test #(
         end
     end : LINE_LOCK
 
+    // The go comes after the 2C02 has copied t to v for the scanline (dot 257; vertically
+    // dots 280-304 of the pre-render line) and before it fetches its first tile (dot 321).
+    always_ff @(posedge i_pix_clk) begin : LINE_SCROLL
+        if (!i_rst_n)
+            r_v_lock <= 15'd0;
+        else if (i_line_go || i_frame_go)
+            r_v_lock <= i_ppu_v;
+    end : LINE_SCROLL
+
     always_ff @(posedge i_pix_clk) begin : FRAME_BUFFER_PIXEL
         r_d_fb_we    <= w_visible && w_in_nes_view && !w_src_x[0] && !r_v[0];
         r_d_fb_x     <= w_nes_x;
@@ -1325,6 +1425,8 @@ module nes_vga_bg_test #(
     assign o_fb_x   = r_d_fb_x;
     assign o_fb_y   = r_d_fb_y;
     assign o_fb_idx = r_d_grey ? {w_fb_idx_raw[5:4], 4'b0000} : w_fb_idx_raw;
+`else
+    assign w_raster_step = 1'b1;
 `endif
 
 `ifdef NES_SYNC_CHR
@@ -1609,12 +1711,18 @@ module nes_vga_bg_test #(
                 r_h <= r_h + 10'd1;                                                         // increment the horizontal counter.
             end
 
-            // Update the vertical frame register 
 `ifdef NES_FRAME_BUFFER
-            if (w_frame_release) // The 2C02 is at the pre-render line's dot LOCK_DOT (it copies t to v at dots 280-304)
+            // Each scanline starts from the 2C02's own v (r_v_lock), so whatever moved it shows:
+            // $2005 and $2006 writes between scanlines, $2007 accesses while rendering, and
+            // rendering switched off and on. Changes within a scanline show from the next one.
+            if ((r_v < 10'(NES_WIN_H)) && !r_v[0] && (r_h == 10'(NES_X_OFF - 1))) begin
+                r_v_scanline <= r_v_lock;
+                r_fine_x     <= i_ppu_scroll_x[2:0];
+            end
 `else
+            // The VGA-scan raster is not in step with the 2C02, so it keeps its own copy of v.
+            // Update the vertical frame register 
             if (r_v == 10'(V_TOTAL - 3) && r_h == 10'd0) // Are we at the end of the last scanline of the frame? (scanline 261 in 0-based counting; line 522 of 525)
-`endif
                 r_v_frame <= w_t_reg; // Update the vertical frame register with the temporary register value (w_t_reg) at the end of the last scanline of the frame.
 
             // Update the vertical scanline register and fine X scroll at the start of each visible scanline.
@@ -1641,6 +1749,7 @@ module nes_vga_bg_test #(
                     end
                 end
             end
+`endif
 
         end
     end

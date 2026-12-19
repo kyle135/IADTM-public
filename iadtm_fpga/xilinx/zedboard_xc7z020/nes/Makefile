@@ -2,7 +2,7 @@
 #----------------------------------------------------------------------------------------
 # NES on the ZedBoard (Zynq-7000 XC7Z020, PL only), Vivado non-project flow.
 #
-#   make bit NES_ROM=<path>     a cartridge (.nes, mappers 0-5 and 7, PRG ROM up to
+#   make bit NES_ROM=<path>     a cartridge (.nes, mappers 0-5, 7 and 9, PRG ROM up to
 #                               256 KB, CHR ROM up to 128 KB), then synthesis, place and
 #                               route, bitstream
 #   make program                load it over the J17 ("PROG") USB-JTAG port
@@ -131,13 +131,20 @@ sd_image:
 
 # Each CHECK_ROMS game built in, then the same game from a modelled SD card over the
 # default built-in game: the two pictures, counted from the console's start, must be the
-# same. Mappers 4 (MMC3), 1 (256 KB PRG, CHR RAM), 3 (16 KB PRG, 32 KB CHR banked) and
-# 0 (CHR RAM)
+# same. Mappers 4 (MMC3), 1 (256 KB PRG, CHR RAM), 3 (16 KB PRG, 32 KB CHR banked),
+# 0 (CHR RAM) and 9 (MMC2; the core's mmc2_latch.s, assembled here with cc65)
 TR := $(IP_ROOT)/units/consoles/nes/sw/test_roms
+MMC2_SRC := $(IP_ROOT)/units/consoles/nes/sw/nes_examples/mmc2_latch
+MMC2_ROM := $(BUILD_DIR)/mmc2_latch.nes
+$(MMC2_ROM): $(MMC2_SRC).s $(MMC2_SRC).cfg
+	mkdir -p $(@D)
+	cl65 -C $(MMC2_SRC).cfg -o $@ $(MMC2_SRC).s
+
 CHECK_ROMS   ?= $(TR)/mmc3_test_2/rom_singles/1-clocking.nes $(TR)/instr_test-v5/official_only.nes \
-	$(TR)/ppu_read_buffer/test_ppu_read_buffer.nes $(TR)/blargg_apu_2005.07.30/01.len_ctr.nes
+	$(TR)/ppu_read_buffer/test_ppu_read_buffer.nes $(TR)/blargg_apu_2005.07.30/01.len_ctr.nes \
+	$(MMC2_ROM)
 CHECK_FRAMES ?= 90
-sim_check:
+sim_check: $(MMC2_ROM)
 	mkdir -p $(BUILD_DIR)
 	set -e; for rom in $(CHECK_ROMS); do \
 		echo "== $$rom"; \

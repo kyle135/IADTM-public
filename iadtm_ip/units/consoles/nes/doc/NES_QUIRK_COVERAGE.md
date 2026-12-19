@@ -67,7 +67,8 @@ Status values:
 | PPUDATA buffered reads, palette reads unbuffered | `nes_ppu_regs` | `nes_ppu_regs_check` | `blargg_ppu_tests` `palette_ram` and `vram_access` pass (`vram_access` since 2026-12-09: a palette read loads the buffer from the nametable byte under it) | | Covered |
 | PPUDATA +1/+32 increment | `nes_ppu_regs` | `nes_ppu_regs_check` | no ROM in the suite isolates it (`blargg_ppu_tests` `vram_access` passes) | | Covered |
 | Write-only register reads return open bus; PPUSTATUS low bits open bus | `nes_ppu_regs` | `nes_ppu_regs_check` | `ppu_open_bus` and `cpu_exec_space_ppuio` pass (2026-12-09: the PPU decay register, about 585 ms) | | Covered |
-| PPUDATA access during rendering | `nes_ppu_regs`, `nes_vga_bg_test` | none | `ppu_read_buffer` passes (2026-12-18), including its tests 73-79: the read buffer survives one frame to seven seconds with rendering on | | Partial: a `$2007` access during rendering steps v by +1/+32, not by the 2C02's coarse X and Y increments; the renderer keeps its own scroll counters, so v is not the 2C02's after a frame either |
+| v while rendering: the dots' coarse X and Y steps and copies from t; a `$2007` access steps coarse X and Y together, and not twice with a dot's own step | `nes_ppu_regs` (`r_v`), `nes.sv` (`r_ppu_scroll_ev`), `nes_vga_bg_test` (`r_v_lock`) | `nes_ppu_regs_check` (2026-12-19: every wrap of coarse X, fine Y and coarse Y, rows 29 and 31; both copies; reads and writes while rendering with either increment; an access on a dot's step), `nes_mapper9_check` (the frame-buffer raster draws each scanline from v) | `ppu_read_buffer` passes, including its tests 73-79: the read buffer survives one frame to seven seconds with rendering on | system event trace (v's bit 12 in vertical blanking, through the MMC3's counter) | Covered |
+| The byte a `$2007` access transfers while rendering | `nes_ppu_regs`, `nes_vga_bg_test` | none | none in the suite | | Unsupported: it is the byte at v; on the 2C02 it is whatever the PPU is fetching at that moment |
 | Loopy scroll: `t`/`v` copies, fine Y and coarse Y increments, fine X | `nes_2c02_background`, `nes_vga_bg_test` | `nes_ppu_timing_check` (`nes_ppu_timing_tb` T1-T8) | `cpu_dummy_writes_ppumem` passes (2026-12-09: the first `$2006` write is held in t, and `$2005`/`$2006` share one write toggle); `scrolltest` (not in the suite) | | Covered |
 
 ## Sprites, OAM and Rendering
@@ -82,6 +83,7 @@ Status values:
 | Sprite priority, flips, 8x16 sprites | `nes_vga_bg_test` | `nes_sprite_check` (behind-background priority, OAM-index priority, horizontal flip; 8x16: top half the even tile and bottom half the next, the table from tile bit 0 with PPUCTRL bit 3 ignored, vertical flip swapping the halves, both flips; MMC1 sprite banks in 4 KB and 8 KB CHR modes, both sprite sizes, 2026-12-19) | `sprite_hit_tests` `04.flip` and `08.double_height` pass; game ROMs | system frame CRC | Covered |
 | Left-eight-pixel clipping per layer | `nes_2c02_background` | `nes_gate_s_check` | `sprite_hit_tests` `05.left_clip` passes | | Covered |
 | `$3F10` palette alias of `$3F00`, grayscale, emphasis | `nes_2c02_background` | `nes_gate_s_check` | `blargg_ppu_tests` `palette_ram` passes | | Covered |
+| The backdrop colour (`$3F00`) behind transparent pixels; the attribute of the tile a pixel is in, with any fine X; the scroll from a line's first pixel | `nes_vga_bg_test` | `nes_mapper9_check` (every pixel of random scrolled scenes against a model, both renderer builds, 2026-12-19) | `nes_mapper9_integrated_check`'s picture matches MAME 0.242's, pixel for pixel | smoke frame CRC | Covered |
 | `$3000`-`$3EFF` mirrors the nametables; the second `$2006` write copies all of t (with `$2000`'s and the second `$2005` write's bits) to v | `nes_vga_bg_test`, `nes_ppu_regs` | `nes_ppu_regs_check` (t from `$2000` and `$2005` reaching v through a lone second `$2006` write) | `ppu_read_buffer` tests 54 and 59 pass (2026-12-18) | | Covered |
 | CHR reads through `$2007` (CHR ROM and RAM, CNROM's 8 KB banks) | `nes_vga_bg_test` (CHR port B), `nes_cart` | `nes_mapper3_check`, `nes_chr_write_policy` | `ppu_read_buffer` tests 9-11 and 70-71 pass (2026-12-18: the `NES_SYNC_CHR` build gives the CPU port B whenever the background is off, and Gate X loads its CHR ROM planes) | | Covered |
 | Attribute fetch at `$3C0` of the nametable page | `nes_2c02_background` | `nes_gate_s_check` | game ROMs | | Covered |
@@ -116,17 +118,18 @@ Status values:
 | MMC3 IRQ counter: reload, A12 filter, enable and acknowledge; revision A and B reload-to-0 behaviour (`REVISION`) | `nes_mapper4` | `nes_mapper4_check` (both revisions), `nes_mapper4_integrated_check` | `mmc3_test_2` 1-6 pass (`6-MMC3_alt` built as revision A) | MMC3 and system event traces | Covered |
 | MMC3 IRQ on the right scanline and dot | `nes_mapper4`, `nes_2c02_timing` | `nes_2c02_timing_tb` (A12 rises on the first dot of each `$1000` pattern fetch: with sprites at `$1000` at dots 261-317 every 8 dots, one counter clock a line at 261; with the background at `$1000` every 8 dots from 5 to 253 and at 325 and 333, the clock at 325 after the 64-dot low gap; the pre-render line likewise), `nes_mapper4_check` (the counter, both revisions) | `mmc3_test_2` `4-scanline_timing` passes (to the PPU clock in both `$2000` modes; it calibrates when an A12 rise reaches the CPU, see `r_ppu_a12_cyc` in `nes.sv`); `scanline` (not in the suite) | system event trace | Covered |
 | CHR ROM writes ignored, CHR RAM writes stored | `nes_vga_bg_test` | `nes_chr_write_policy` (unit `verilator_all`) | game ROMs | | Covered |
+| MMC5 PRG modes and RAM, multiplier, scanline IRQ, ExRAM | `nes_mapper5` | `nes_mapper5_check` | game ROMs | | Covered (not the vertical split or expansion audio) |
+| MMC2 PRG banks, CHR registers, mirroring, and the CHR latches: the tiles and rows that set them, the switch after the tile, the 2C02's fetch order, unused 8x16 slots | `nes_mapper9`, `nes_vga_bg_test` (`MMC2_LATCH`) | `nes_mapper9_check` (2026-12-19), `nes_mapper9_integrated_check` | game ROMs | `mmc2_latch` frame-buffer CRC, the same picture as MAME 0.242 | Covered (not the pre-render line's fetches or `$2007` reads as latch triggers) |
 | Four-screen VRAM | `nes_vga_bg_test`, `nes_2c02_reference` | `nes_four_screen_check` | game ROMs | | Covered |
 | Trainer loading, battery saves across restarts | `nes_cart`, `sw/nes_tools` | `nes_gate_v_check`, `nes_cart_persistence_check` | | | Covered |
-| Mappers other than 0, 1, 2, 3, 4 and 7 | | `nes_gate_v_check` (policy rejects them) | | | Unsupported |
+| Mappers other than 0, 1, 2, 3, 4, 5, 7 and 9 | | `nes_gate_v_check` (policy rejects them) | | | Unsupported |
 | PAL and Dendy timing | | | | | Unsupported |
 
 ## Gaps to Close
 
 The rows marked Blocked, Not covered, Partial or Golden only are the open
 coverage work. Since 2026-12-18 every public ROM in `gate_x_roms.tsv` passes and
-`gate_x_known_failures.tsv` is empty (`VER-032`), and two rows remain: PPUDATA access
-during rendering (Partial: the 2C02's rendering-time increments of v are not modelled)
-and the rendering-time OAMDATA value (Blocked: `$2004` reads come from `nes_ppu_regs`'s
-copy, not the evaluation). Rows whose ROM is not in the suite need it added to
+`gate_x_known_failures.tsv` is empty (`VER-032`), and since 2026-12-19 no row is Partial.
+One remains: the rendering-time OAMDATA value (Blocked: `$2004` reads come from
+`nes_ppu_regs`'s copy, not the evaluation). Rows whose ROM is not in the suite need it added to
 `gate_x_roms.tsv` (or a directed check).

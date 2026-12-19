@@ -20,6 +20,10 @@
 //   +golden_state_trace_entries=N number of golden-state entries to compare
 //   +record_golden_state_trace=path  write observed golden-state words instead of comparing (Gate W regen)
 //   +expected_frame_crc32=XXXXXXXX   expected CRC-32 of the captured frame (Gate W)
+//   +fb_file=<path>              NES_FRAME_BUFFER builds: write the last whole frame the
+//                                renderer gave its frame buffer, 256x240 palette indices
+//                                (a PGM with maximum value 63)
+//   +expected_fb_crc32=XXXXXXXX  ... and its expected CRC-32
 //   +expected_nmi_edges=N             expected count of NMI assertions during the run (Gate W)
 //   +expected_irq_edges=N             expected count of IRQ assertions during the run (Gate W)
 //   +event_trace=path                 golden system event trace to compare, CPU cycle by CPU cycle (Gate W)
@@ -149,6 +153,40 @@ module nes_fpga_rom_tb;
             crc32_update = c;
         end
     endfunction
+
+`ifdef NES_FRAME_BUFFER
+    // The renderer's frame-buffer output: the frame being drawn and the last whole one.
+    logic [7:0] fb_draw [0:61439];
+    logic [7:0] fb_last [0:61439];
+    int         fb_frames = 0;
+    always @(posedge dut.w_sys_clk) if (dut.o_fb_we) begin
+        fb_draw[{dut.o_fb_y, dut.o_fb_x}] = {2'b00, dut.o_fb_idx};
+        if ((dut.o_fb_x == 8'd255) && (dut.o_fb_y == 8'd239)) begin
+            fb_last   = fb_draw;
+            fb_frames = fb_frames + 1;
+        end
+    end
+
+    task automatic finish_frame_buffer();
+        string     path;
+        bit [31:0] expected;
+        bit [31:0] crc = 32'hFFFFFFFF;
+        int        fd;
+        for (int i = 0; i < 61440; i++)
+            crc = crc32_update(crc, fb_last[i]);
+        crc = ~crc;
+        $display("INFO: frame buffer: %0d whole frames, the last with fb_crc32=%08h", fb_frames, crc);
+        if ($value$plusargs("fb_file=%s", path)) begin
+            fd = $fopen(path, "wb");
+            $fwrite(fd, "P5\n256 240\n63\n");
+            for (int i = 0; i < 61440; i++)
+                $fwrite(fd, "%c", fb_last[i]);
+            $fclose(fd);
+        end
+        if ($value$plusargs("expected_fb_crc32=%h", expected) && ((fb_frames == 0) || (crc !== expected)))
+            $fatal(1, "FAIL: frame buffer CRC32 mismatch: expected %08h, got %08h", expected, crc);
+    endtask
+`endif
 
     function automatic bit [31:0] frame_crc32();
         bit [31:0] crc;
@@ -960,6 +998,9 @@ module nes_fpga_rom_tb;
                    event_trace_count, event_golden.size(),
                    event_golden[event_trace_count][159:128], event_golden[event_trace_count]);
 
+`ifdef NES_FRAME_BUFFER
+        finish_frame_buffer();
+`endif
         computed_frame_crc32 = frame_crc32();
         $display("GATE_W: frame_crc32=%08h nmi_edges=%0d irq_edges=%0d golden_state_trace=%0d/%0d",
                  computed_frame_crc32, nmi_edge_count, irq_edge_count,

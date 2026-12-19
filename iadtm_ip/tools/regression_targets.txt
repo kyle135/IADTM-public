@@ -112,6 +112,8 @@ iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper2_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper3_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper4_integrated_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper7_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper9_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper9_integrated_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_four_screen_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_oam_dma_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_dmc_dma_check

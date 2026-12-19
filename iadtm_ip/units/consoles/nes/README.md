@@ -18,7 +18,7 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 | | |
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard (2026-12-09: `Castlevania III` with picture, sound and a USB controller) |
-| **Works** | Whole-system golden parity (Gate W); all 91 public test ROMs pass (Gate X, the ZedBoard's configuration; local run, 2026-12-18); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5) and 7 |
+| **Works** | Whole-system golden parity (Gate W); all 91 public test ROMs pass (Gate X, the ZedBoard's configuration; local run, 2026-12-19); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5), 7 and 9 (MMC2) |
 | **Run-time cartridges** | With `NES_RUNTIME_CART` ([`hdl/nes_runtime_cart.svh`](hdl/nes_runtime_cart.svh), and `NES_EXTERNAL_PRG`) every mapper is built and the board picks one while it runs, with the PRG and CHR sizes, mirroring and CHR RAM, and writes the CHR planes itself: the ZedBoard image loads games from an SD card this way (on the board since 2026-12-16: `Super Mario Bros. 3`). Without it the build is as before |
 | **Boards** | ZedBoard (runs); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
 | **Open issues** | `VER-032` (Gates X-Z) |
@@ -41,6 +41,7 @@ Unit benches run from this directory:
 ```bash
 make verilator_all                               # all unit benches
 make nes_mapper4_check                           # MMC3 core and renderer
+make nes_mapper9_check                           # MMC2, and its CHR latches in both renderer builds
 ```
 
 ## Layout
@@ -49,7 +50,7 @@ make nes_mapper4_check                           # MMC3 core and renderer
 | --- | --- |
 | `hdl/` | RTL (see Modules) and generated cartridge headers (`nes_cart_data.svh`, `nes_prg_data.hex`, `nes_chr_rom_*.svh`) |
 | `hvl/` | Unit benches and `nes_fpga_rom_tb.sv`, the whole-system ROM bench with frame capture, event trace and public-ROM checking |
-| `sw/nes_tools/` | `nes_ines_to_cart.py` (iNES to cartridge headers), `run_gate_x.py` and `fetch_test_roms.py` (public test ROMs), `ppm_to_png.py`, `nes_save_ram.py` |
+| `sw/nes_tools/` | `nes_ines_to_cart.py` (iNES to cartridge headers), `run_gate_x.py` and `fetch_test_roms.py` (public test ROMs), `ppm_to_png.py`, `nes_save_ram.py`, `compare_mame_frame.py` |
 | `sw/nes_examples/` | Demo and fixture ROM sources (cc65) |
 | `doc/` | Block diagram, [quirk coverage matrix](doc/NES_QUIRK_COVERAGE.md), design notes |
 
@@ -60,14 +61,14 @@ make nes_mapper4_check                           # MMC3 core and renderer
 | `nes` | Top level: clocks, CPU, PPU, APU, DMA, cartridge |
 | `nes_cpu_map` | CPU address decode |
 | `nes_cpu_ram` | 2 KB work RAM |
-| `nes_ppu_regs` | `$2000-$2007` register semantics, OAM, NMI |
+| `nes_ppu_regs` | `$2000-$2007` register semantics, the 2C02's v and t, OAM, NMI |
 | `nes_2c02_timing` | NTSC raster: 341 dots x 262 lines, odd-frame skip, vblank |
 | `nes_vga_bg_test` | Hardware renderer (VGA scan) |
 | `nes_2c02_background`, `nes_2c02_sprite_eval`, `nes_2c02_framebuffer`, `nes_2c02_reference` | Native 256 x 240 reference renderer (simulation) |
 | `nes_apu` | Pulse, triangle, noise and DMC channels, frame counter, nonlinear mixer |
 | `nes_oam_dma`, `nes_dmc_dma` | DMA engines and CPU stalls |
 | `nes_joypad` | Serial controller ports |
-| `nes_cart`, `nes_mapper{0,1,2,3,4,5,7}`, `nes_prg_banks` | Cartridge: mapper chosen at elaboration from the converted ROM's header |
+| `nes_cart`, `nes_mapper{0,1,2,3,4,5,7,9}`, `nes_prg_banks` | Cartridge: mapper chosen at elaboration from the converted ROM's header |
 
 ## Memory Map and Clocking
 

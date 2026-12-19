@@ -13,6 +13,8 @@ module nes_ppu_regs_tb;
     reg  [7:0] cpu_open_bus;
     reg        ppu_vblank;
     reg        vbl_first_dot;
+    reg  [4:0] scroll_ev = 5'd0;
+    wire [14:0] ppu_v;
     reg        ppu_sprite0_hit;
     reg        ppu_sprite_overflow;
     reg  [7:0] ppu_data_in;
@@ -42,7 +44,7 @@ module nes_ppu_regs_tb;
         .i_cpu_open_bus     (cpu_open_bus),
         .i_ppu_vblank       (ppu_vblank),
         .i_ppu_vbl_first_dot(vbl_first_dot),
-        .i_ppu_vblend_first_dot(1'b0),
+        .i_ppu_vblend_first_dot(1'b0), .i_ppu_scroll_ev(scroll_ev),
         .i_ppu_sprite0_hit  (ppu_sprite0_hit),
         .i_ppu_sprite_overflow(ppu_sprite_overflow),
         .i_ppu_dat_in       (ppu_data_in),
@@ -59,6 +61,7 @@ module nes_ppu_regs_tb;
         .o_ppu_adr_lo       (ppu_addr_lo),
         .o_ppu_dat_out      (ppu_data_out),
         .o_ppu_dat_wr       (ppu_data_wr),
+        .o_ppu_v            (ppu_v),
         .o_oam_wr           (oam_wr),
         .i_dma_oam_wr(1'b0), .i_dma_oam_adr(8'h00), .i_dma_oam_dat(8'h00)
     );
@@ -105,6 +108,30 @@ module nes_ppu_regs_tb;
             if (got !== exp)
                 $fatal(1, "FAIL: %0s got=%0d exp=%0d", msg, got, exp);
         end
+    endtask
+
+    task automatic check_v(input [14:0] exp, input [511:0] msg);
+        if (ppu_v !== exp)
+            $fatal(1, "FAIL: %0s v=%04h exp=%04h", msg, ppu_v, exp);
+        if ({ppu_addr_hi, ppu_addr_lo} !== {2'b00, exp[13:0]})
+            $fatal(1, "FAIL: %0s PPUDATA address=%02h%02h exp=%04h", msg, ppu_addr_hi, ppu_addr_lo, exp[13:0]);
+    endtask
+
+    // One CPU cycle in which the 2C02's dots do this to v: {rendering, vertical copy,
+    // horizontal copy, Y step, coarse X step}
+    task automatic dots(input [4:0] ev);
+        scroll_ev = ev;
+        @(posedge clk); #1;
+        scroll_ev = {ev[4], 4'b0000};
+    endtask
+
+    // v = value, through $2006 (which cannot set bit 14) while not rendering
+    task automatic set_v(input [13:0] value);
+        reg [7:0] ignored;
+        scroll_ev = 5'd0;
+        cpu_read_reg(3'd2, ignored);
+        cpu_write_reg(3'd6, {2'b00, value[13:8]});
+        cpu_write_reg(3'd6, value[7:0]);
     endtask
 
     reg [7:0] read_val;
@@ -303,6 +330,66 @@ module nes_ppu_regs_tb;
         cpu_write_reg(3'd6, 8'h24);                  // second write: v = t = $2C24
         check_eq8(ppu_addr_hi, 8'h2C, "second $2006 write copies t[13:8] set by $2000 and $2005");
         check_eq8(ppu_addr_lo, 8'h24, "second $2006 write sets t[7:0]");
+
+        // v as the 2C02's scroll counter (nesdev "PPU scrolling"). The dots' own steps:
+        set_v(14'h201F);
+        check_v(15'h201F, "v set through $2006");
+        dots(5'b10001); check_v(15'h2400, "coarse X wraps from 31 into the other nametable");
+        dots(5'b10001); check_v(15'h2401, "coarse X steps");
+        dots(5'b10010); check_v(15'h3401, "fine Y steps");
+        dots(5'b10010);
+        check_v(15'h4401, "fine Y carries into v bit 14, which the address does not have");
+        repeat (3) dots(5'b10010);
+        check_v(15'h7401, "fine Y reaches 7");
+        dots(5'b10010); check_v(15'h0421, "fine Y wraps and coarse Y steps");
+        set_v(14'h03A5);                             // coarse Y 29
+        repeat (8) dots(5'b10010);
+        check_v(15'h0805, "coarse Y wraps after row 29 into the other nametable");
+        set_v(14'h03E5);                             // coarse Y 31: a scroll into the attributes
+        repeat (8) dots(5'b10010);
+        check_v(15'h0005, "coarse Y wraps after row 31 without changing nametable");
+
+        // The copies from t: $2000 = nametable 2, $2005 = X $5D, Y $C6. Coarse X 11 and
+        // nametable bit 0; then fine Y 6, coarse Y 24 and nametable bit 1.
+        set_v(14'h0400);
+        cpu_write_reg(3'd0, 8'h02);
+        cpu_write_reg(3'd5, 8'h5D);
+        cpu_write_reg(3'd5, 8'hC6);
+        check_v(15'h0400, "$2000 and $2005 leave v alone");
+        dots(5'b10100); check_v(15'h000B, "dot 257 copies the horizontal bits");
+        dots(5'b11000); check_v(15'h6B0B, "dots 280-304 copy the vertical bits");
+
+        // $2007 while rendering steps coarse X and Y together, for a read or a write and
+        // whatever PPUCTRL bit 2 says.
+        for (int inc32 = 0; inc32 < 2; inc32++) begin
+            cpu_write_reg(3'd0, {5'd0, 1'(inc32), 2'b00});
+            set_v(14'h2C45);
+            scroll_ev = 5'b10000;
+            cpu_write_reg(3'd7, 8'h99);
+            check_eq1(ppu_data_wr, 1'b1, "$2007 write strobe while rendering");
+            check_v(15'h2C45, "the strobe's cycle still has the address written to");
+            @(posedge clk); #1;
+            check_v(15'h3C46, "$2007 write while rendering steps coarse X and Y");
+            cpu_read_reg(3'd7, read_val);
+            @(posedge clk); #1;
+            check_v(15'h4C47, "$2007 read while rendering steps coarse X and Y");
+            repeat (2) @(posedge clk);
+            #1;
+            check_v(15'h4C47, "one access, one step");
+        end
+        // It does not step a counter twice with the dots' own step.
+        set_v(14'h2C45);
+        scroll_ev = 5'b10000;
+        cpu_read_reg(3'd7, read_val);
+        dots(5'b10001); check_v(15'h3C46, "$2007 on the dots' coarse X step: one step of each");
+        cpu_read_reg(3'd7, read_val);
+        dots(5'b10011); check_v(15'h4C47, "$2007 on the dots' steps of both: one step of each");
+        // And with rendering off it is +1 and +32 again.
+        set_v(14'h2C45);
+        cpu_write_reg(3'd0, 8'h04);
+        cpu_read_reg(3'd7, read_val);
+        @(posedge clk); #1;
+        check_v(15'h2C65, "$2007 with rendering off adds 32");
 
         $display("PASS: nes_ppu_regs directed semantics checks");
         $finish;

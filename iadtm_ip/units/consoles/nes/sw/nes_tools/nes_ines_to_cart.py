@@ -79,8 +79,8 @@ def main() -> int:
     nes2 = (flags7 & 0x0C) == 0x08
     submapper = (data[8] >> 4) if nes2 else 0
 
-    if mapper not in (0, 1, 2, 3, 4, 5, 7):
-        raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, 5, and 7; got mapper {mapper}")
+    if mapper not in (0, 1, 2, 3, 4, 5, 7, 9):
+        raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, 5, 7, and 9; got mapper {mapper}")
     if mapper == 0 and prg_banks not in (1, 2):
         raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
     if mapper in (1, 2, 3, 4) and prg_banks not in (1, 2, 4, 8, 16, 32):
@@ -89,6 +89,9 @@ def main() -> int:
         raise SystemExit(f"Mapper 5 supports 16KB through 1MB PRG in powers of two, got {prg_banks * 16}KB")
     if mapper == 7 and prg_banks not in (1, 2, 4, 8, 16, 32):
         raise SystemExit(f"Mapper 7 supports 16KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
+    if mapper == 9 and (prg_banks not in (2, 4, 8) or chr_banks not in (1, 2, 4, 8, 16)):
+        raise SystemExit("Mapper 9 supports 32KB through 128KB PRG and 8KB through 128KB CHR ROM in powers "
+                         f"of two, got {prg_banks * 16}KB and {chr_banks * 8}KB")
     if args.save_file is not None and not has_battery:
         raise SystemExit("--save-file requires the iNES battery-backed RAM flag")
 

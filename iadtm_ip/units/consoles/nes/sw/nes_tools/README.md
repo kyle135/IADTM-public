@@ -7,7 +7,7 @@ public test ROM runner (`fetch_test_roms.py`, `run_gate_x.py`, `gate_x_roms.tsv`
 
 ## Cartridge and Save Tools
 
-`nes_ines_to_cart.py` converts iNES mappers 0, 1, 2, 3, 4, and 7 into the
+`nes_ines_to_cart.py` converts iNES mappers 0, 1, 2, 3, 4, 5, 7, and 9 into the
 generated cartridge configuration and PRG/CHR images. Unsupported mapper
 numbers fail explicitly. Trainer data initializes PRG RAM at `$7000-$71FF`.
 For battery-backed cartridges, pass an existing raw save at conversion time:
@@ -39,6 +39,10 @@ MMC3A: a reload to 0 sets the IRQ only when `$C001` requested it) for a NES 2.0
 header with mapper 4 submapper 4, otherwise `"B"` (Sharp MMC3B/MMC3C). Plain
 iNES headers do not record it; `--mmc3-revision A` (or `B`) overrides the
 header, for a game whose cartridge is known to carry the other revision.
+
+`compare_mame_frame.py` compares a frame of the ROM bench (`+fb_file`, in a
+`NES_FRAME_BUFFER` build) with MAME's snapshot of the same ROM, pixel by pixel; its
+header shows both commands.
 
 `nes_save_ram.py` converts between raw 8 KiB `.sav` data and the exact-size
 readmemh image used by the cartridge RTL:

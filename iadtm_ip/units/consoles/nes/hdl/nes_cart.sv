@@ -15,6 +15,7 @@
 `include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 `include "nes_mmc5.svh"
+`include "nes_mmc2.svh"
 `include "nes_runtime_cart.svh"
 module nes_cart #(
     parameter bit HAS_BATTERY = `NES_CART_HAS_BATTERY,
@@ -39,6 +40,7 @@ module nes_cart #(
     input  wire  [7:0]  i_exram_rdat,      // MMC5 ExRAM byte at i_cpu_adr[9:0]
     output wire         o_exram_wr,        // MMC5: write i_cpu_wdat to ExRAM
     output wire  [`NES_MMC5_W-1:0] o_mmc5, // MMC5 state bus (nes_mmc5.svh); 0 otherwise
+    output wire  [`NES_MMC2_W-1:0] o_mmc2, // MMC2 CHR banks (nes_mmc2.svh); 0 otherwise
     output logic [7:0]  o_cpu_rdat,        // CPU read data bus
     output logic        o_cpu_sel,         // 1 = cart claims this cycle's read data
     output logic [4:0]  o_chr_bank0,
@@ -215,6 +217,11 @@ module nes_cart #(
     // Mapper 0 (NROM): 32 KB at $8000-$FFFF; a 16 KB game is mirrored by the board's mask
     assign w_ext_adr[0] = {5'd0, i_cpu_adr[14:0]};
     assign w_ext_adr[6] = '0;
+    // Mapper 9 (MMC2) has its own PRG address: w_ext_adr is indexed by mappers 0-7
+    wire [19:0] w_ext_adr9;
+    wire [7:0]  w_rd9;
+    wire [1:0]  w_m9_mirror;
+    wire [`NES_MMC2_W-1:0] w_m9_bus;
 
     nes_mapper1 #( .PRG_BANKS ( RT_PRG_BANKS ), .ADDR_WIDTH ( RT_PRG_AW ) ) u_rt_mapper1 (
         .i_clk ( i_clk ), .i_rst_n ( i_rst_n ), .i_cpu_prg_adr ( i_cpu_adr[14:0] ),
@@ -252,7 +259,14 @@ module nes_cart #(
         .o_mirror_mode ( w_m7_mirror ), .o_mapper7_active ( w_m7_act ),
         .o_ext_prg_adr ( w_ext_adr[7] ), .i_ext_prg_rdat ( i_ext_prg_rdat ));
 
-    assign o_ext_prg_adr = (m <= 8'd7) ? w_ext_adr[m[2:0]] : w_ext_adr[0];
+    nes_mapper9 #( .PRG_BANKS ( RT_PRG_BANKS ), .ADDR_WIDTH ( RT_PRG_AW ) ) u_rt_mapper9 (
+        .i_clk ( i_clk ), .i_rst_n ( i_rst_n ), .i_cpu_prg_adr ( i_cpu_adr[14:0] ),
+        .i_cpu_wr ( w_wr_rom && (m == 8'd9) ), .i_cpu_wdat ( i_cpu_wdat ), .o_cpu_prg_rdat ( w_rd9 ),
+        .o_mirror_mode ( w_m9_mirror ), .o_mmc2 ( w_m9_bus ),
+        .o_ext_prg_adr ( w_ext_adr9 ), .i_ext_prg_rdat ( i_ext_prg_rdat ));
+
+    assign o_ext_prg_adr = (m == 8'd9) ? w_ext_adr9 : (m <= 8'd7) ? w_ext_adr[m[2:0]] : w_ext_adr[0];
+    assign o_mmc2        = (m == 8'd9) ? w_m9_bus : '0;
     assign w_prg_rdat    = i_ext_prg_rdat;
     assign o_exram_wr    = w_rt5 && w_m5_exram_wr;
     assign o_mmc5        = w_rt5 ? w_m5_bus : '0;
@@ -260,9 +274,10 @@ module nes_cart #(
     assign w_chr_bank0        = (m == 8'd1) ? w_m1_bank0 : (m == 8'd4) ? w_m4_bank0 : 5'd0;
     assign w_chr_bank1        = (m == 8'd1) ? w_m1_bank1 : (m == 8'd4) ? w_m4_bank1 : 5'd0;
     assign w_mirror_mode      = (m == 8'd1) ? w_m1_mirror : (m == 8'd4) ? w_m4_mirror :
-                                (m == 8'd7) ? w_m7_mirror : 2'b00;
-    assign w_mapper1_active   = ((m == 8'd1) && w_m1_act) || ((m == 8'd7) && w_m7_act);
-    assign w_chr_4k_mode      = (m == 8'd1) && w_m1_4k;
+                                (m == 8'd7) ? w_m7_mirror : (m == 8'd9) ? w_m9_mirror : 2'b00;
+    assign w_mapper1_active   = ((m == 8'd1) && w_m1_act) || ((m == 8'd7) && w_m7_act) ||
+                                (m == 8'd9);       // MMC2 uses the MMC1's 4 KB CHR path
+    assign w_chr_4k_mode      = ((m == 8'd1) && w_m1_4k) || (m == 8'd9);
     assign w_mapper3_chr_bank = (m == 8'd3) ? w_m3_bank : 5'd0;
     assign w_mapper3_active   = (m == 8'd3) && w_m3_act;
     assign w_mapper4_chr_bank0 = w_m4_bank0;
@@ -284,6 +299,9 @@ module nes_cart #(
             assign o_mmc5      = '0;
             assign w_mmc5_sel  = 1'b0;
             assign w_mmc5_rdat = 8'h00;
+        end
+        if (MAPPER_NUM != 9) begin : g_no_mmc2
+            assign o_mmc2      = '0;
         end
         if (MAPPER_NUM == 0) begin : g_mapper0
             // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
@@ -510,6 +528,36 @@ module nes_cart #(
             assign w_mapper4_chr_bank4_1k = 8'd0;
             assign w_mapper4_chr_bank5_1k = 8'd0;
             assign w_mapper4_chr_2k_mode = 1'b0;
+        end else if (MAPPER_NUM == 9) begin : g_mapper9
+            // The renderer picks the CHR banks from o_mmc2 with its latches and uses them
+            // on the MMC1's 4 KB bank path, so the mapper reports itself as that.
+            nes_mapper9 u_mapper (
+                .i_clk(i_clk),
+                .i_rst_n(i_rst_n),
+                .i_cpu_prg_adr(i_cpu_adr[14:0]),
+                .i_cpu_wr(i_cpu_wr && w_prg_rom_sel),
+                .i_cpu_wdat(i_cpu_wdat),
+                .o_cpu_prg_rdat(w_prg_rdat),
+                .o_mirror_mode(w_mirror_mode),
+                .o_mmc2(o_mmc2) `NES_EXT_PRG_CONN);
+            assign w_chr_bank0 = 5'd0;
+            assign w_chr_bank1 = 5'd0;
+            assign w_mapper1_active = 1'b1;
+            assign w_chr_4k_mode = 1'b1;
+            assign w_mapper3_chr_bank = 5'd0;
+            assign w_mapper3_active = 1'b0;
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0_2k = 8'd0;
+            assign w_mapper4_chr_bank1_2k = 8'd0;
+            assign w_mapper4_chr_bank2_1k = 8'd0;
+            assign w_mapper4_chr_bank3_1k = 8'd0;
+            assign w_mapper4_chr_bank4_1k = 8'd0;
+            assign w_mapper4_chr_bank5_1k = 8'd0;
+            assign w_mapper4_chr_2k_mode = 1'b0;
+            assign w_mapper4_irq_n = 1'b1;
         end else begin : g_unsupported_mapper
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
@@ -531,7 +579,7 @@ module nes_cart #(
             assign w_mapper4_chr_2k_mode = 1'b0;
                         assign w_mapper4_irq_n = 1'b1;
             initial begin
-                $fatal(1, "nes_cart: unsupported NES_CART_MAPPER_NUM %0d (supported: 0,1,2,3,4,5,7)", MAPPER_NUM);
+                $fatal(1, "nes_cart: unsupported NES_CART_MAPPER_NUM %0d (supported: 0,1,2,3,4,5,7,9)", MAPPER_NUM);
             end
             assign w_prg_rdat = 8'h00;
         end

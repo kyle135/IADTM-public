@@ -9,7 +9,7 @@ Writes OUTDIR/prg.bin, OUTDIR/chr.bin (none for a CHR RAM game) and OUTDIR/heade
 
     prg.bin@0x00000  chr.bin@0x40000  header.bin@0x60000
 
-The board takes mappers 0, 1, 2, 3, 4, 5 (MMC5) and 7, a PRG ROM of up to 256 KB and a
+The board takes mappers 0, 1, 2, 3, 4, 5 (MMC5), 7 and 9 (MMC2), a PRG ROM of up to 256 KB and a
 CHR ROM of up to 128 KB, each a power of two (the board mirrors a smaller one). A 512-byte
 trainer is dropped. Four-screen games are refused (the board has two nametables).
 
@@ -20,7 +20,7 @@ submapper and no size above iNES 1.0's byte counts. header.bin is then written a
 import sys
 from pathlib import Path
 
-MAPPERS = {0, 1, 2, 3, 4, 5, 7}
+MAPPERS = {0, 1, 2, 3, 4, 5, 7, 9}
 
 
 def main(argv):

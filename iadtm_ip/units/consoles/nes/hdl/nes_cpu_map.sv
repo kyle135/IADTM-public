@@ -25,6 +25,7 @@
 `include "nes_ext_prg.svh"
 `include "nes_runtime_cart.svh"
 `include "nes_mmc5.svh"
+`include "nes_mmc2.svh"
 module nes_cpu_map
 (   //----------------------------------------------//-----------------------------------
     // Global Signals                               // Descriptions
@@ -47,6 +48,7 @@ module nes_cpu_map
     input  wire        i_ppu_vblank,                // PPU VBlank signal
     input  wire        i_ppu_vbl_first_dot,         // vblank began in the first dot of a CPU cycle
     input  wire        i_ppu_vblend_first_dot,      // vblank ended in the first dot of a CPU cycle
+    input  wire [4:0]  i_ppu_scroll_ev,             // The 2C02's steps of v in this CPU cycle (nes_ppu_regs)
     input wire        i_ppu_a12,                   // PPU pattern-fetch A12 for MMC3 IRQ clocking
     input  wire        i_ppu_sprite0_hit,            // PPU sprite 0 hit status
     input  wire        i_ppu_sprite_overflow,        // PPU sprite overflow status
@@ -66,6 +68,7 @@ module nes_cpu_map
     output logic [7:0] o_ppu_dat_out,               // PPU data output register
     output logic       o_ppu_dat_wr,                // PPU data write strobe
     output logic       o_ppu_bus_a12,               // v[12], PPU bus A12 when not rendering
+    output logic [14:0] o_ppu_v,                    // v, the 2C02's scroll counter and PPUDATA address
     output logic       o_ppu_oam_wr,                // PPU OAM write strobe
     output logic [7:0] o_ppu_oam_adr,               // PPU OAM address register
     output logic [7:0] o_ppu_oam_dat,               // PPU OAM data register
@@ -96,6 +99,7 @@ module nes_cpu_map
     ,output wire  [9:0] o_cart_exram_adr            // ExRAM address (CPU bus)
     ,output wire  [7:0] o_cart_exram_wdat           // ExRAM write data
     ,output wire  [`NES_MMC5_W-1:0] o_cart_mmc5     // MMC5 state bus
+    ,output wire  [`NES_MMC2_W-1:0] o_cart_mmc2     // MMC2 CHR banks (mapper 9; zero for others)
     `NES_EXT_PRG_PORTS
     `NES_RT_PORTS
 );
@@ -323,6 +327,7 @@ module nes_cpu_map
         .i_exram_rdat      ( i_cart_exram_rdat    ), // [ 8] MMC5 ExRAM read data
         .o_exram_wr        ( o_cart_exram_wr      ), // [ 1] MMC5 ExRAM write
         .o_mmc5            ( o_cart_mmc5          ), // [146] MMC5 state bus
+        .o_mmc2            ( o_cart_mmc2          ), // [21] MMC2 CHR banks
         .o_cpu_rdat        ( r_prg_rdat           ), // [ 8] Cartridge read data bus
         .o_cpu_sel         ( w_cart_sel           ), // [ 1] Cart owns PRG RAM/ROM read data
         .o_chr_bank0       ( w_cart_chr_bank0     ),
@@ -396,6 +401,8 @@ module nes_cpu_map
         .o_ppu_dat_out     ( o_ppu_dat_out        ), // [ 8] PPU data output register
         .o_ppu_dat_wr      ( o_ppu_dat_wr         ), // [ 1] PPU data write strobe
         .o_ppu_bus_a12     ( o_ppu_bus_a12        ), // [ 1] v[12], PPU bus A12 when not rendering
+        .i_ppu_scroll_ev   ( i_ppu_scroll_ev      ), // [ 5] The 2C02's steps of v
+        .o_ppu_v           ( o_ppu_v              ), // [15] v
         .o_oam_wr          ( w_ppu_oam_wr         ), // [ 1] PPU OAM write strobe
         .i_dma_oam_wr      ( w_dma_oam_wr         ), // [ 1] OAM DMA write (keeps the $2004 read copy current)
         .i_dma_oam_adr     ( w_dma_oam_adr        ), // [ 8] OAM DMA address

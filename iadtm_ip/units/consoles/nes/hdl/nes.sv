@@ -37,6 +37,7 @@
 `include "nes_runtime_cart.svh"
 `include "nes_cart_data.svh"
 `include "nes_mmc5.svh"
+`include "nes_mmc2.svh"
 module nes
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -155,6 +156,7 @@ module nes
     reg         r_ppu_a12_smp_tick = 1'b0; // The last system clock was a CPU cycle's second dot tick
     reg         r_ppu_a12_cyc = 1'b0;   // A12 as of a CPU cycle's second dot, for the mapper
     wire        w_ppu_bus_a12;          // v[12] from PPUADDR/PPUDATA, the bus A12 when not rendering
+    wire [14:0] w_ppu_v;                // v, the 2C02's scroll counter and PPUDATA address
     wire [7:0]  w_ppu_pixel_x;
     wire [7:0]  w_ppu_pixel_y;
     wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
@@ -190,6 +192,7 @@ module nes
     wire [ 7:0] w_cart_exram_wdat;      // MMC5 ExRAM write data
     wire [ 7:0] w_cart_exram_rdat;      // MMC5 ExRAM read data (from the renderer)
     wire [`NES_MMC5_W-1:0] w_cart_mmc5; // MMC5 state bus (nes_mmc5.svh)
+    wire [`NES_MMC2_W-1:0] w_cart_mmc2;     // MMC2 CHR banks (nes_mmc2.svh)
     // Audio output signals (from APU)  //-----------------------------------------------
     wire        w_apu_beep;             // APU beep output signal (active high)
     wire [7:0]  w_apu_level;            // APU output level (8-bit)
@@ -287,6 +290,26 @@ module nes
             if (w_ppu_scanline == 9'd261)
                 r_ppu_vblend_first_dot <= (r_ppu_dot_phase == 2'd0);
         end
+    end
+
+    // What the 2C02's dots do to its scroll counter v, gathered over the three dots of a CPU
+    // cycle for nes_ppu_regs, which holds v (the PPUDATA address too) and applies them at the
+    // CPU edge that ends the cycle. While rendering: coarse X steps every eight dots of the
+    // background fetches, Y at dot 256, the horizontal bits come from t at dot 257 and the
+    // vertical ones at dots 280-304 of the pre-render line.
+    wire [4:0] w_ppu_scroll_dot = {w_ppu_rendering,
+                                   w_ppu_rendering && w_ppu_prerender &&
+                                       (w_ppu_dot >= 9'd280) && (w_ppu_dot <= 9'd304),
+                                   w_ppu_rendering && (w_ppu_dot == 9'd257),
+                                   w_ppu_rendering && (w_ppu_dot == 9'd256),
+                                   w_ppu_background_fetch && (w_ppu_dot[2:0] == 3'd0)};
+    reg  [4:0] r_ppu_scroll_ev;
+    always_ff @(posedge w_sys_clk) begin
+        if (!w_sys_rst_n)
+            r_ppu_scroll_ev <= 5'd0;
+        else if (w_ppu_tick)
+            r_ppu_scroll_ev <= {w_ppu_scroll_dot[4], w_ppu_scroll_dot[3:0] |
+                                ((r_ppu_dot_phase == 2'd0) ? 4'd0 : r_ppu_scroll_ev[3:0])};
     end
 
     // A12 as the cartridge sees it within a CPU cycle. The MMC3 drives /IRQ from the
@@ -533,6 +556,8 @@ module nes
         .o_ppu_dat_out      ( w_ppu_dat_out     ), // [ 8] PPU data bus output      
         .o_ppu_dat_wr       ( w_ppu_dat_wr      ), // [ 1] PPU data write strobe
         .o_ppu_bus_a12      ( w_ppu_bus_a12     ), // [ 1] v[12], PPU bus A12 when not rendering
+        .i_ppu_scroll_ev    ( r_ppu_scroll_ev   ), // [ 5] The 2C02's steps of v in this CPU cycle
+        .o_ppu_v            ( w_ppu_v           ), // [15] v
         .o_ppu_oam_wr       ( w_ppu_oam_wr      ), // [ 1] OAM data write strobe
         .o_ppu_oam_adr      ( w_ppu_oam_adr     ), // [ 8] OAM address register
         .o_ppu_oam_dat      ( w_ppu_oam_dat     ), // [ 8] OAM data register
@@ -557,6 +582,7 @@ module nes
         .o_cart_exram_adr   ( w_cart_exram_adr  ),
         .o_cart_exram_wdat  ( w_cart_exram_wdat ),
         .o_cart_mmc5        ( w_cart_mmc5       ), // [146] MMC5 state bus
+        .o_cart_mmc2        ( w_cart_mmc2       ), // [21] MMC2 CHR banks
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ) `NES_EXT_PRG_CONN `NES_RT_CONN);// [ 8] Audio level debug output
 
@@ -566,10 +592,11 @@ module nes
     // - Does not generate actual VGA signals, only a test pattern for background verification
 `ifdef NES_RUNTIME_CART
     // Any mapper may be loaded: MMC5's features built in, CHR sized by the run-time cart
-    nes_vga_bg_test #(.CHR_STORAGE_BANKS(16), .MMC5(1'b1)) u_nes_vga_bg_test
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS(16), .MMC5(1'b1), .MMC2(1'b1)) u_nes_vga_bg_test
 `else
-    nes_vga_bg_test #(.CHR_STORAGE_BANKS((`NES_CART_MAPPER_NUM == 4 || `NES_CART_MAPPER_NUM == 5) ? 32 : 1),
-                      .MMC5(`NES_CART_MAPPER_NUM == 5)) u_nes_vga_bg_test
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS((`NES_CART_MAPPER_NUM == 4 || `NES_CART_MAPPER_NUM == 5) ? 32 :
+                                         (`NES_CART_MAPPER_NUM == 9) ? 16 : 1),
+                      .MMC5(`NES_CART_MAPPER_NUM == 5), .MMC2(`NES_CART_MAPPER_NUM == 9)) u_nes_vga_bg_test
 `endif
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
@@ -590,6 +617,7 @@ module nes
         .i_cart_mapper3_active(w_cart_mapper3_active),
         .i_cart_mapper4_active(w_cart_mapper4_active),
         .i_cart_mmc5        ( w_cart_mmc5       ), // [146] MMC5 state bus
+        .i_cart_mmc2        ( w_cart_mmc2       ), // [21] MMC2 CHR banks
         .i_exram_wr         ( w_cart_exram_wr   ), // [ 1] MMC5 ExRAM write (CPU clock strobe)
         .i_exram_adr        ( w_cart_exram_adr  ), // [10]
         .i_exram_wdat       ( w_cart_exram_wdat ), // [ 8]
@@ -628,6 +656,7 @@ module nes
         .i_frame_go         ( r_frame_go         ), // [ 1] Draw the frame
         .i_ppu_dot          ( w_ppu_dot          ), // [ 9] 2C02 dot
         .i_ppu_scanline     ( w_ppu_scanline     ), // [ 9] 2C02 scanline
+        .i_ppu_v            ( w_ppu_v            ), // [15] 2C02 v
         .o_fb_we            ( o_fb_we            ), // [ 1] Frame buffer pixel
         .o_fb_x             ( o_fb_x             ), // [ 8]
         .o_fb_y             ( o_fb_y             ), // [ 8]

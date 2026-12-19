@@ -27,7 +27,7 @@ make bit NES_ROM=<game.nes>                # Convert the cartridge, then synthes
 make program                               # Load it over the J17 ("PROG") USB-JTAG port
 make sim NES_ROM=<game.nes> SIM_FRAMES=620 # Verilator: the whole top; build/sim/frame.ppm is the last frame
 make sd_image SD_ROM=<game.nes>            # build/sd/nes_sd.img, the game for the PmodSD in JA
-make sim_check                             # Four games, each built in and then from a modelled SD card: same frame
+make sim_check                             # Five games, each built in and then from a modelled SD card: same frame
 ```
 
 `make cart` runs the core's [`nes_ines_to_cart.py`](../../../../iadtm_ip/units/consoles/nes/sw/nes_tools/nes_ines_to_cart.py)
@@ -43,7 +43,7 @@ the address, well inside the 14 system clocks before the CPU samples it), `NES_S
 frame buffer and its palette are [`hdl/nes_frame_buffer.sv`](hdl/nes_frame_buffer.sv) and
 [`hdl/nes_palette.sv`](hdl/nes_palette.sv) (generic RTL).
 
-Cartridges: mappers 0, 1, 2, 3, 4, 5 (MMC5) and 7. The block RAM sets the size limit: a PRG ROM of up to 256 KB and a
+Cartridges: mappers 0, 1, 2, 3, 4, 5 (MMC5), 7 and 9 (MMC2). The block RAM sets the size limit: a PRG ROM of up to 256 KB and a
 CHR ROM of up to 128 KB (256 KB + 128 KB fills 136 of the 140 tiles with the frame buffers and the console's RAMs).
 
 ## Games from the SD card
@@ -82,7 +82,7 @@ A trainer is dropped. Unlike the build-time converter, which keeps one 16 KB ban
 game from the card has its whole 32 KB.
 
 The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip/units/consoles/nes/README.md);
-`make nes_mapper5_check` there is the MMC5 bench.
+`make nes_mapper5_check` there is the MMC5 bench, `make nes_mapper9_check` the MMC2's.
 
 ## Board connections
 

@@ -12,7 +12,7 @@ IP_NAME   := consoles
 UNIT_NAME := nes
 TOP_NAME  := nes
 FPGA_SYNTH_TOP := nes_2c02_reference nes_joypad nes_mapper1 nes_mapper3 nes_mapper4 \
-    nes_mapper7 nes_ppu_regs nes_vga_bg_test
+    nes_mapper7 nes_mapper9 nes_ppu_regs nes_vga_bg_test
 VERILATOR_USE_UVM := 0
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -23,7 +23,7 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help sim nes_mapper4_check nes_mapper4_core_check nes_mapper4_chr_check nes_mapper5_check verilator_compile_for_simulation verilator_all clean
+.PHONY: help sim nes_mapper4_check nes_mapper4_core_check nes_mapper4_chr_check nes_mapper5_check nes_mapper9_check verilator_compile_for_simulation verilator_all clean
 
 help:
 	@echo "Targets:"
@@ -32,6 +32,7 @@ help:
 	@echo "  clean                - Remove generated build artifacts"
 	@echo "  nes_mapper4_check   - Fresh MMC3 mapper + renderer regression (native Linux)"
 	@echo "  nes_mapper5_check   - MMC5 mapper (CPU side) directed regression"
+	@echo "  nes_mapper9_check   - MMC2 mapper, and its CHR latches in both renderer builds"
 	@echo ""
 	@echo "NOT covered here: nes_apu/nes_dmc_dma/nes_interrupt/nes_oam_dma/nes_fpga_rom."
 	@echo "Their DUT reaches nes_cart.sv, which needs a generated hdl/nes_cart_data.svh"
@@ -82,6 +83,24 @@ nes_mapper5_check:
 		$(NES_HDL_DIRECTORY)/nes_prg_banks.sv \
 		$(NES_HVL_DIRECTORY)/nes_mapper5_tb.sv
 	./obj_dir_nes_mapper5_check/Vnes_mapper5_tb
+
+# MMC2: the CPU side, then the renderer's CHR latches against a model of the 2C02's fetch
+# order, in the VGA-scan build and in the ZedBoard's (verilator_all has only the first).
+NES_MAPPER9_VERILATE = $(VERILATOR) --binary --Wall -Wno-fatal -sv $(VERILATOR_TIMING) -O3 -I$(NES_HDL_DIRECTORY)
+nes_mapper9_check:
+	@echo "[MMC2] PRG, CHR registers and mirroring; CHR latches in both renderer builds"
+	@rm -rf obj_dir_nes_mapper9_check obj_dir_nes_mapper9_vga obj_dir_nes_mapper9_zed
+	$(NES_MAPPER9_VERILATE) --top-module nes_mapper9_tb --Mdir obj_dir_nes_mapper9_check -o Vtb \
+		$(NES_HDL_DIRECTORY)/nes_mapper9.sv $(NES_HDL_DIRECTORY)/nes_prg_banks.sv \
+		$(NES_HVL_DIRECTORY)/nes_mapper9_tb.sv
+	./obj_dir_nes_mapper9_check/Vtb
+	$(NES_MAPPER9_VERILATE) --top-module nes_mapper9_chr_tb --Mdir obj_dir_nes_mapper9_vga -o Vtb \
+		$(NES_HDL_DIRECTORY)/nes_vga_bg_test.sv $(NES_HVL_DIRECTORY)/nes_mapper9_chr_tb.sv
+	./obj_dir_nes_mapper9_vga/Vtb
+	$(NES_MAPPER9_VERILATE) --top-module nes_mapper9_chr_tb --Mdir obj_dir_nes_mapper9_zed -o Vtb \
+		-DNES_SYNC_CHR -DNES_FRAME_BUFFER -DNES_EXTERNAL_PRG -DNES_RUNTIME_CART \
+		$(NES_HDL_DIRECTORY)/nes_vga_bg_test.sv $(NES_HVL_DIRECTORY)/nes_mapper9_chr_tb.sv
+	./obj_dir_nes_mapper9_zed/Vtb
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
