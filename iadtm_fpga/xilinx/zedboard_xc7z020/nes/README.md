@@ -11,14 +11,14 @@ codec to the headphone and line-out jacks, and the buttons and switches act as p
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Games from the SD card Hardware Verified (2026-12-16):** `Super Mario Bros. 3` (MMC3) from the SD card with a USB controller: picture, sound, every button and the SW5 volume, as reported by the user. `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. Since 2026-12-15 the core's raster is locked to the 2C02 (`NES_FRAME_BUFFER`): sprite 0 hit is reported on the 2C02's dot and overflow comes from `nes_2c02_sprite_eval`, so all 16 sprite hit and overflow test ROMs pass; `make sim_check` passes and draws the same frame as before, pixel for pixel. The 2026-12-16 build has both |
+| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Games from the SD card Hardware Verified (2026-12-16):** `Super Mario Bros. 3` (MMC3) from the SD card with a USB controller: picture, sound, every button and the SW5 volume, as reported by the user. `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. Since 2026-12-15 the core's raster is locked to the 2C02 (`NES_FRAME_BUFFER`): sprite 0 hit is reported on the 2C02's dot and overflow comes from `nes_2c02_sprite_eval`, so all 16 sprite hit and overflow test ROMs pass; `make sim_check` passes and draws the same frame as before, pixel for pixel. The 2026-12-16 build has both. **Built 2026-12-19, not yet run on the board:** the MMC2 (`Punch-Out!!`), the backdrop colour, attributes with a fine X scroll, and the scroll taken from the 2C02's own v |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/nes_zedboard_top.sv`](hdl/nes_zedboard_top.sv) |
 | Constraints | [`syn/nes_zedboard.xdc`](syn/nes_zedboard.xdc) |
 | Clocks | 50 MHz from the MMCM (VCO 1000 MHz); the core's 25 MHz system clock (divide by 2) and its CPU clock (one cycle per three PPU dots) |
-| Resources (256 KB PRG, 128 KB CHR) | 15,778 LUTs (30%), 130.5 / 140 block RAM tiles (93%), 1 DSP (2026-12-16 build: run-time cartridges, the volume and the USB controllers) |
-| Timing | Met (2026-12-16): worst setup slack 0.148 ns (CPU clock to system clock, half a system clock apart), hold 0.052 ns; system clock 40 ns, CPU clock modelled at 13 system clocks, rising on the system clock's falling edge. Two exceptions in the XDC: the card's settings (`r_mapper` and the rest) are not timed, since the console is held in reset until they latch; and the mappers' registers have two system clocks to the CHR and nametable RAMs' address pins, since they only steer the PPU's fetches (a mapper write is never the cycle of a CHR or nametable write). Synthesis reports one critical warning for the second: it reads the XDC before those RAMs exist; implementation applies it |
+| Resources (256 KB PRG, 128 KB CHR) | 15,914 LUTs (30%), 120.5 / 140 block RAM tiles (86%), 1 DSP (2026-12-19 build; the 2026-12-16 one had 15,778 LUTs and 130.5 tiles; the SD loader's file table has been in LUT RAM since 2026-12-18) |
+| Timing | Met (2026-12-19): worst setup slack 0.629 ns (CPU clock to system clock, half a system clock apart; 0.148 ns on 2026-12-16), hold 0.054 ns; system clock 40 ns, CPU clock modelled at 13 system clocks, rising on the system clock's falling edge. Two exceptions in the XDC: the card's settings (`r_mapper` and the rest) are not timed, since the console is held in reset until they latch; and the mappers' registers have two system clocks to the CHR and nametable RAMs' address pins, since they only steer the PPU's fetches (a mapper write is never the cycle of a CHR or nametable write). Synthesis reports one critical warning for the second: it reads the XDC before those RAMs exist; implementation applies it |
 
 ## Build and run
 
@@ -44,7 +44,7 @@ frame buffer and its palette are [`hdl/nes_frame_buffer.sv`](hdl/nes_frame_buffe
 [`hdl/nes_palette.sv`](hdl/nes_palette.sv) (generic RTL).
 
 Cartridges: mappers 0, 1, 2, 3, 4, 5 (MMC5), 7 and 9 (MMC2). The block RAM sets the size limit: a PRG ROM of up to 256 KB and a
-CHR ROM of up to 128 KB (256 KB + 128 KB fills 136 of the 140 tiles with the frame buffers and the console's RAMs).
+CHR ROM of up to 128 KB (256 KB + 128 KB fills 120.5 of the 140 tiles with the frame buffers and the console's RAMs).
 
 ## Games from the SD card
 
@@ -128,3 +128,15 @@ From the SD card: `make sd_image SD_ROM=<game.nes>`, write the image to a card, 
 BTNC (or `make program`). LD0 blinks fast for a moment, LD5 comes on, and the game starts. Try one game of each
 mapper you have; a card with the same `Castlevania III` over a bitstream built with another game should play as in
 steps 4-8.
+
+### The MMC2 and `Punch-Out!!` (`FEAT-094`)
+
+With the MMC2 test ROM built in (`make $PWD/build/mmc2_latch.nes`, then `make bit NES_ROM=$PWD/build/mmc2_latch.nes`,
+the 2026-12-19 build):
+
+1. No card, `make program`: a still picture of densely patterned tiles over the whole 256 x 240 window, with light blue
+   showing through everywhere and two short slants of sprites. It should not flicker or change from frame to frame.
+2. `make sd_image SD_ROM=<Punch-Out!!.nes>`, write the card, put it in JA and press BTNC: LD5 comes on and the game
+   starts. Look at the large opponent and the crowd during a fight: those use the CHR latches. A wrong latch
+   shows as blocks of the wrong tiles.
+3. `Super Mario Bros. 3` again (MMC3), and any game with a sky: the backdrop is now its own colour, not black.
