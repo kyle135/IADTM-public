@@ -42,7 +42,7 @@ module hit_sh2_intc
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat,            // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat,            // Read data, by address alone (hit_sh2.sv)
     //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -78,7 +78,6 @@ module hit_sh2_intc
             7'h6A:   o_pb_rdat = {24'h0, r_vcrdma1};
             default: o_pb_rdat = 32'h0;
         endcase
-        if (!i_pb_req) o_pb_rdat = 32'h0;
     end
 
     // Merge a write into a 16-bit register in the upper (hi) or lower half

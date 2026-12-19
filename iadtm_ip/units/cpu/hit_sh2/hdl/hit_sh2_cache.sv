@@ -92,13 +92,14 @@ module hit_sh2_cache
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat             // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat             // Read data, by address alone (hit_sh2.sv)
 );
     //-----------------------------------------------------------------------------------
     // CCR: W1 W0 - CP TW OD ID CE (CP is not kept: it acts and reads 0)
     //-----------------------------------------------------------------------------------
     logic [7:0]   r_ccr;
-    wire          w_ccr_sel = i_pb_req && i_pb_adr[8:2] == 7'h24 && i_pb_be[1];   // H'FE92
+    wire          w_ccr_adr = i_pb_adr[8:2] == 7'h24 && i_pb_be[1];               // H'FE92
+    wire          w_ccr_sel = i_pb_req && w_ccr_adr;
     wire          w_ccr_wr  = i_ce && w_ccr_sel && i_pb_we;
     wire          w_cp      = ENABLE && w_ccr_wr && i_pb_wdat[12];
     wire          w_cce     = ENABLE && r_ccr[0];
@@ -107,7 +108,7 @@ module hit_sh2_cache
     wire          w_tw      = r_ccr[3];
     wire  [1:0]   w_ccrw    = r_ccr[7:6];
 
-    assign o_pb_rdat = (w_ccr_sel && !i_pb_we) ? {16'h0, r_ccr, 8'h0} : 32'h0;
+    assign o_pb_rdat = (w_ccr_adr && !i_pb_we) ? {16'h0, r_ccr, 8'h0} : 32'h0;
 
     //-----------------------------------------------------------------------------------
     // Arrays: tags and data in RAM; valid bits and LRU in flops (CP clears them at once)

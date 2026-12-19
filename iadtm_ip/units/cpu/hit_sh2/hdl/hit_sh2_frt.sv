@@ -48,7 +48,7 @@ module hit_sh2_frt
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat,            // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat,            // Read data, by address alone (hit_sh2.sv)
     //------------------------------------------//---------------------------------------
     // Pins and interrupts                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -68,7 +68,8 @@ module hit_sh2_frt
     // Access
     //-----------------------------------------------------------------------------------
     wire  [6:0]   w_lw  = i_pb_adr[8:2];
-    wire          w_sel = i_pb_req && (w_lw == 7'h04 || w_lw == 7'h05 || w_lw == 7'h06);
+    wire          w_adr = w_lw == 7'h04 || w_lw == 7'h05 || w_lw == 7'h06;
+    wire          w_sel = i_pb_req && w_adr;
     wire          w_rd  = i_ce && w_sel && !i_pb_we;
     wire          w_wr  = i_ce && w_sel && i_pb_we;
     wire  [7:0]   w_ftcsr = {r_icf, 3'b000, r_ocfa, r_ocfb, r_ovf, r_cclra};
@@ -76,7 +77,7 @@ module hit_sh2_frt
 
     always_comb begin
         o_pb_rdat = 32'h0;
-        if (w_sel) begin
+        if (w_adr) begin
             unique case (w_lw)
                 7'h04: o_pb_rdat = {r_tier | 8'h01, w_ftcsr, r_frc[15:8],
                                     i_pb_be[1] ? r_frc[7:0] : r_temp};

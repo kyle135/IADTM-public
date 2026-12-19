@@ -118,6 +118,10 @@ module ss_scu_dsp_tb;
     //-----------------------------------------------------------------------------------
     // The trace
     //-----------------------------------------------------------------------------------
+    logic [31:0] w_md [4][64];                  // the DUT's data RAMs
+    for (genvar n = 0; n < 4; n++) begin : g_md
+        for (genvar a = 0; a < 64; a++) assign w_md[n][a] = dut.g_md[n].r_m[a];
+    end
     logic [31:0] sh_md [4][64];
     logic [31:0] sh_prg [256];
 
@@ -130,9 +134,9 @@ module ss_scu_dsp_tb;
                  dut.r_jv ? $sformatf("%02x", dut.r_jt) : "--");
         for (int n = 0; n < 4; n++)
             for (int a = 0; a < 64; a++)
-                if (dut.r_md[n][a] !== sh_md[n][a]) begin
-                    $display("m %0d %02x %08x", n, a, dut.r_md[n][a]);
-                    sh_md[n][a] = dut.r_md[n][a];
+                if (w_md[n][a] !== sh_md[n][a]) begin
+                    $display("m %0d %02x %08x", n, a, w_md[n][a]);
+                    sh_md[n][a] = w_md[n][a];
                 end
         for (int a = 0; a < 256; a++)
             if (dut.r_prg[a] !== sh_prg[a]) begin

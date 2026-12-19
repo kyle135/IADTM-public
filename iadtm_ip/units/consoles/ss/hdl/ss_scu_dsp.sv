@@ -74,7 +74,7 @@ module ss_scu_dsp
     // State
     //-----------------------------------------------------------------------------------
     logic [31:0] r_prg [256];                   // program RAM
-    logic [31:0] r_md  [4][64];                 // data RAMs M0-M3
+    logic [31:0] w_mrd [4], w_mpd [4];          // data RAMs M0-M3 (g_md) at CT, at PDA
     logic [7:0]  r_pc, r_top;
     logic [11:0] r_lop;
     logic [5:0]  r_ct [4];
@@ -104,8 +104,6 @@ module ss_scu_dsp
     endfunction
 
     wire  [31:0] w_ins = r_prg[r_pc];
-    logic [31:0] w_mrd [4];                     // each RAM at its CT
-    always_comb for (int n = 0; n < 4; n++) w_mrd[n] = r_md[n][r_ct[n]];
 
     // conditions: bit 5 the sense, bits 3-0 the flags T0, C, S, Z
     // (bit 4 is not used)
@@ -340,7 +338,7 @@ module ss_scu_dsp
     always_comb
         case (i_reg_adr)
             2'd0:    o_reg_rdat = {8'd0, r_t0, r_s, r_z, r_c, r_v, r_e, 1'b0, r_ex, 8'd0, r_pc};
-            2'd3:    o_reg_rdat = r_md[r_pda[7:6]][r_pda[5:0]];
+            2'd3:    o_reg_rdat = w_mpd[r_pda[7:6]];
             default: o_reg_rdat = 32'd0;                    // PPD, PDA: write only
         endcase
 
@@ -369,9 +367,16 @@ module ss_scu_dsp
         if (w_ppd_w) begin p_we = 1'b1; p_wa = r_pc; p_wd = i_reg_wdat; end
     end
     always_ff @(posedge i_clk) begin
-        for (int n = 0; n < 4; n++)
-            if (m_we[n]) r_md[n][m_wa[n]] <= m_wd[n];
         if (p_we) r_prg[p_wa] <= p_wd;
+    end
+
+    // Each data RAM is an array of its own: as one array [4][64], Vivado 2024.2 built all
+    // four from registers.
+    for (genvar n = 0; n < 4; n++) begin : g_md
+        logic [31:0] r_m [64];
+        always_ff @(posedge i_clk) if (m_we[n]) r_m[m_wa[n]] <= m_wd[n];
+        assign w_mrd[n] = r_m[r_ct[n]];
+        assign w_mpd[n] = r_m[r_pda[5:0]];
     end
 
     //-----------------------------------------------------------------------------------

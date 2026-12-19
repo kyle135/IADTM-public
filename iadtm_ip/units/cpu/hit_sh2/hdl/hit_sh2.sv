@@ -165,26 +165,38 @@ module hit_sh2
     end
     assign x_ready = !grant_dma && i_bus_ready;
 
-    // Peripheral bus
+    // Peripheral bus. Its address, write, enables and data are picked by pb_dma, which is
+    // grant_dma without x_req: the cache's hit decides x_req late, and it cannot matter
+    // here. While the CPU asks for a register (cpb_req) the two are equal; while it
+    // does not, they differ only when the CPU takes the external bus, and then pb_req
+    // is 0. So the modules give read data (and the DIVU its ready) by address alone,
+    // for a requester to take only with its request up; what has an effect (writes,
+    // flags cleared by a read) needs pb_req.
+    wire          pb_dma = !r_lock_cpu && dm_own && !(r_yield && cpb_req);
+    assign        pb_req = grant_dma ? (dm_req && dm_onc) : cpb_req;
     always_comb begin
-        if (grant_dma) begin
-            pb_req  = dm_req && dm_onc;
+        if (pb_dma) begin
             pb_adr  = dm_adr[8:0];
             pb_we   = dm_we;
             pb_be   = dm_be;
             pb_wdat = dm_wdat;
         end else begin
-            pb_req  = cpb_req;
             pb_adr  = cpb_adr;
             pb_we   = cpb_we;
             pb_be   = cpb_be;
             pb_wdat = cpb_wdat;
         end
     end
-    assign cpb_ready = !grant_dma && pb_ready;
+    assign cpb_ready = !pb_dma && pb_ready;      // read with cpb_req only
     assign dm_ready  = dm_done;
     assign dm_rdat   = dm_onc ? pb_rdat : i_bus_rdat;
     assign pb_ready = divu_ready;
+
+`ifndef SYNTHESIS
+    always_ff @(posedge i_clk)
+        if (i_rst_n && (cpb_req || pb_req) && pb_dma != grant_dma)
+            $fatal(1, "hit_sh2: the peripheral bus and the arbiter picked different masters");
+`endif
 
     // Interrupts
     logic         nmie, vecmd, mreq;

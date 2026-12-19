@@ -42,7 +42,7 @@ module hit_sh2_bsc
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat,            // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat,            // Read data, by address alone (hit_sh2.sv)
     //------------------------------------------//---------------------------------------
     // Interrupt                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -54,14 +54,15 @@ module hit_sh2_bsc
     logic         r_rdcmf;
 
     wire  [6:0]   w_lw  = i_pb_adr[8:2];
-    wire          w_sel = i_pb_req && w_lw >= 7'h78 && w_lw <= 7'h7E;
+    wire          w_adr = w_lw >= 7'h78 && w_lw <= 7'h7E;
+    wire          w_sel = i_pb_req && w_adr;
     wire          w_rd  = i_ce && w_sel && !i_pb_we;
     wire          w_wr  = i_ce && w_sel && i_pb_we && i_pb_be == 4'hF &&
                           i_pb_wdat[31:16] == 16'hA55A;
 
     always_comb begin
         o_pb_rdat = 32'h0;
-        if (w_sel) begin
+        if (w_adr) begin
             unique case (w_lw)
                 7'h78:   o_pb_rdat = {16'h0, !MASTER, r_bcr1[14:0]};
                 7'h79:   o_pb_rdat = {16'h0, r_bcr2};

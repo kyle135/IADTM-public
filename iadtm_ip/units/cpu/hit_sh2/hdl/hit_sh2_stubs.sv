@@ -38,7 +38,7 @@ module hit_sh2_stubs
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat             // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat             // Read data, by address alone (hit_sh2.sv)
 );
     logic [7:0]   r_smr, r_brr, r_scr, r_tdr, r_sbycr;
     // UBC halfword cells, by longword: 0 FF40, 1 FF44, 2 FF48, 3 FF60, 4 FF64, 5 FF68,
@@ -66,13 +66,11 @@ module hit_sh2_stubs
 
     always_comb begin
         o_pb_rdat = 32'h0;
-        if (i_pb_req) begin
-            if (w_lw == 7'h00)      o_pb_rdat = {r_smr, r_brr, r_scr, r_tdr};
-            else if (w_lw == 7'h01) o_pb_rdat = 32'h8400_0000;            // SSR, RDR
-            else if (w_lw == 7'h24) o_pb_rdat = {8'h00, r_sbycr, 16'h0};  // H'FE91
-            else if (w_ubc != 4'd15)
-                o_pb_rdat = {r_ubc[w_ubc][0], w_ubc2 ? r_ubc[w_ubc][1] : 16'h0};
-        end
+        if (w_lw == 7'h00)      o_pb_rdat = {r_smr, r_brr, r_scr, r_tdr};
+        else if (w_lw == 7'h01) o_pb_rdat = 32'h8400_0000;            // SSR, RDR
+        else if (w_lw == 7'h24) o_pb_rdat = {8'h00, r_sbycr, 16'h0};  // H'FE91
+        else if (w_ubc != 4'd15)
+            o_pb_rdat = {r_ubc[w_ubc][0], w_ubc2 ? r_ubc[w_ubc][1] : 16'h0};
     end
 
     wire          w_wr = i_ce && i_pb_req && i_pb_we;

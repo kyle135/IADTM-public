@@ -48,7 +48,7 @@ module hit_sh2_divu
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat,            // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat,            // Read data, by address alone (hit_sh2.sv)
     output logic          o_pb_ready,           // Low while an access to the unit waits
     //------------------------------------------//---------------------------------------
     // Interrupt                                // Descriptions
@@ -66,11 +66,12 @@ module hit_sh2_divu
     logic [32:0]  r_rem;                        // partial remainder
     logic [31:0]  r_q;                          // |quotient| so far, then the dividend low
 
-    wire          w_sel  = i_pb_req && i_pb_adr[8:5] == 4'b1000;     // H'FFFFFF00-1F
+    wire          w_adr  = i_pb_adr[8:5] == 4'b1000;                 // H'FFFFFF00-1F
+    wire          w_sel  = i_pb_req && w_adr;
     wire  [2:0]   w_reg  = i_pb_adr[4:2];
     wire          w_busy = r_cnt != 6'd0;
 
-    assign o_pb_ready = !(w_sel && w_busy);
+    assign o_pb_ready = !(w_adr && w_busy);     // read with i_pb_req only
     assign o_req      = r_dvcr[0] && r_dvcr[1];
     assign o_vec      = r_vcrdiv[6:0];
 
@@ -84,7 +85,7 @@ module hit_sh2_divu
             3'd5:    o_pb_rdat = r_dvdntl;
             default: o_pb_rdat = 32'h0;
         endcase
-        if (!w_sel) o_pb_rdat = 32'h0;
+        if (!w_adr) o_pb_rdat = 32'h0;
     end
 
     // The byte enables and data are arguments, not read from the ports inside: w_lo is a

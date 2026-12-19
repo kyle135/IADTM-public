@@ -25,10 +25,13 @@
 //      line fill (i_m_burst, four longword reads) keeps the bus: after one of its
 //      reads only the same master is granted until the fourth is done.
 //
-//      A master reset in the middle of a cycle (SSHOFF, which the SMPC manual forbids
-//      while the slave uses the bus) drops its req; the grant is then given up on the
-//      next clock (the device may see o_req one clock longer). A master in reset
-//      (i_m_off) loses a line fill's lock.
+//      A master about to be reset (SYSRES, or SSHOFF, which the SMPC manual forbids while
+//      the slave uses the bus) is announced by i_m_off, which must come at least one clock
+//      before its outputs change (ss.sv gives it one system clock) and stay up while it
+//      is in reset. The grant is given up on the next clock, a line fill's lock after it,
+//      and the master is not granted again. So no device ever has o_req while an SH-2's
+//      reset changes its outputs. A reset lasts several system clocks, so an answer
+//      still being shown to the master is gone before it runs again.
 //
 //      o_req comes from this module's registers only, never from i_m_req directly.
 //      With the grant registered, a device then sees a master's address, data and
@@ -36,12 +39,10 @@
 //      paths may have two clocks (D7; the ZedBoard's ss_zedboard.xdc).
 //
 //      The same holds for r_done, r_lock and r_beats, which take the device's ready:
-//      they read a master's outputs only while r_busy is up. A master reset in the
-//      middle of a cycle is the exception: its outputs then change under the grant, and
-//      these three may take a wrong value in the clock that drops r_busy (r_busy itself
-//      keeps one clock). So the idle bus clears r_done and, without a lock, r_beats;
-//      i_m_off clears a lock left by a master in reset. The check at the end of this
-//      module holds the SH-2s to this in simulation.
+//      they read a master's outputs only while r_busy is up. And it holds for the SH-2s'
+//      resets, which reach the devices through those outputs only, as i_m_off has taken
+//      the bus away first. The check at the end of this module holds the SH-2s to this
+//      in simulation.
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -61,7 +62,7 @@ module ss_cbus
     input  wire  [3:0]    i_m_be  [3],          // Byte enables, bit 3 = D31-D24
     input  wire  [31:0]   i_m_wdat[3],          // Write data
     input  wire  [2:0]    i_m_burst,            // Part of a four-read line fill
-    input  wire  [2:0]    i_m_off,              // Master held in reset
+    input  wire  [2:0]    i_m_off,              // Master in reset, or about to be
     output logic [2:0]    o_m_ready,            // Cycle done, held until an i_ce clock
     output logic [31:0]   o_m_rdat,             // Read data, valid with o_m_ready
     //------------------------------------------//---------------------------------------
@@ -89,18 +90,19 @@ module ss_cbus
     // The next owner, when the bus is free.
     logic       w_go;
     logic [1:0] w_pick;
+    wire  [2:0] w_req = i_m_req & ~i_m_off;
     always_comb begin
         w_go   = 1'b0;
         w_pick = r_owner;
         if (r_lock) begin
-            w_go = i_m_req[r_owner];
-        end else if (i_m_req[0]) begin
+            w_go = w_req[r_owner];
+        end else if (w_req[0]) begin
             w_go = 1'b1; w_pick = 2'd0;
-        end else if (i_m_req[1] && i_m_req[2]) begin
+        end else if (w_req[1] && w_req[2]) begin
             w_go = 1'b1; w_pick = r_last_slave ? 2'd1 : 2'd2;
-        end else if (i_m_req[1]) begin
+        end else if (w_req[1]) begin
             w_go = 1'b1; w_pick = 2'd1;
-        end else if (i_m_req[2]) begin
+        end else if (w_req[2]) begin
             w_go = 1'b1; w_pick = 2'd2;
         end
     end
@@ -111,7 +113,7 @@ module ss_cbus
             r_m_ready <= '0; r_m_rdat <= '0;
             r_lock <= 1'b0; r_beats <= '0; r_last_slave <= 1'b1;
         end else if (!r_busy) begin
-            r_done <= 1'b0;                         // see the header: a reset mid-cycle
+            r_done <= 1'b0;                         // already clear; kept as a safeguard
             if (!r_lock) r_beats <= '0;
             if (r_lock && i_m_off[r_owner]) begin
                 r_lock  <= 1'b0;
@@ -122,7 +124,7 @@ module ss_cbus
                 if (w_pick != 2'd0) r_last_slave <= (w_pick == 2'd2);
             end
         end else if (!r_done) begin
-            if (!i_m_req[r_owner]) begin
+            if (!w_req[r_owner]) begin
                 r_busy <= 1'b0;
                 r_lock <= 1'b0;
                 r_beats <= '0;
@@ -160,17 +162,15 @@ module ss_cbus
 
 `ifndef SYNTHESIS
     // The two-clock paths from the SH-2s (see the header): while a granted cycle waits,
-    // the owner's outputs are what they were a clock earlier, unless it was reset.
+    // the owner's outputs are what they were a clock earlier, in a reset too.
     logic [65:0] w_m_out [3], r_m_out [3];  // write data counts for writes only
-    logic [2:0]  r_m_off;
     always_comb for (int m = 0; m < 3; m++)
         w_m_out[m] = {i_m_req[m], i_m_we[m], i_m_burst[m], i_m_be[m],
                       i_m_adr[m], i_m_wdat[m]} & {{34{1'b1}}, {32{i_m_we[m]}}};
     always_ff @(posedge i_clk) begin
-        r_m_off <= i_m_off;
         for (int m = 0; m < 3; m++) r_m_out[m] <= w_m_out[m];
         if (i_rst_n && r_busy && !r_done && r_owner != 2'd0 &&
-            !i_m_off[r_owner] && !r_m_off[r_owner] && w_m_out[r_owner] != r_m_out[r_owner])
+            w_m_out[r_owner] != r_m_out[r_owner])
             $fatal(1, "ss_cbus: master %0d changed its outputs during a cycle: %h, was %h",
                    r_owner, w_m_out[r_owner], r_m_out[r_owner]);
     end

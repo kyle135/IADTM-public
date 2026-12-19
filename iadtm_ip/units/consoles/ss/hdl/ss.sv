@@ -207,18 +207,24 @@ module ss
     // The other way, the master's vector fetch (o_iack, o_iack_lvl) is registered the
     // same way before the SCU sees it: an SH-2's outputs have two fabric clocks to a
     // device (the board's XDC), and the SCU acts on the fetch's first clock.
+    // A reset is told to ss_cbus (r_m_on, r_s_on) one system clock before it reaches the
+    // SH-2, so the bus is taken away before the SH-2's outputs change; its end reaches
+    // both at once. Both resets last far longer than a system clock (ss_smpc).
     //-----------------------------------------------------------------------------------
-    logic       r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_ivec_ready, r_iack;
+    logic       r_m_on, r_s_on, r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_ivec_ready, r_iack;
     logic [3:0] r_irl, r_iack_lvl;
     logic [7:0] r_ivec;
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
+            r_m_on <= 1'b0; r_s_on <= 1'b0;
             r_m_rst_n <= 1'b0; r_s_rst_n <= 1'b0; r_nmi_n <= 1'b1;
             r_fti_m <= 1'b1; r_fti_s <= 1'b1; r_ivec_ready <= 1'b0;
             r_irl <= '0; r_ivec <= '0; r_iack <= 1'b0; r_iack_lvl <= '0;
         end else if (i_ce_sys) begin
-            r_m_rst_n    <= !w_sys_reset;
-            r_s_rst_n    <= !w_sys_reset && w_slave_on;
+            r_m_on       <= !w_sys_reset;
+            r_s_on       <= !w_sys_reset && w_slave_on;
+            r_m_rst_n    <= r_m_on || !w_sys_reset;
+            r_s_rst_n    <= r_s_on || (!w_sys_reset && w_slave_on);
             r_nmi_n      <= !w_nmi;     // the pin idles high: low at reset is a manual reset (HM 4.2)
             r_fti_m      <= w_fti_m;
             r_fti_s      <= w_fti_s;
@@ -295,7 +301,7 @@ module ss
         .i_m_be    ( w_m_be    ),
         .i_m_wdat  ( w_m_wdat  ),
         .i_m_burst ( {w_m_burst, 1'b0} ),
-        .i_m_off   ( {!r_s_rst_n, !r_m_rst_n, 1'b0} ),
+        .i_m_off   ( {!r_s_on, !r_m_on, 1'b0} ),
         .o_m_ready ( w_m_ready ),
         .o_m_rdat  ( w_m_rdat  ),
         .o_req     ( w_c_req   ),

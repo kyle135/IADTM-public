@@ -40,7 +40,7 @@ module hit_sh2_wdt
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat,            // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat,            // Read data, by address alone (hit_sh2.sv)
     //------------------------------------------//---------------------------------------
     // Interrupt                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -52,13 +52,14 @@ module hit_sh2_wdt
     logic [12:0]  r_pre;
     logic         r_rdovf, r_rdwovf;            // OVF / WOVF read as 1
 
-    wire          w_sel = i_pb_req && i_pb_adr[8:2] == 7'h20;    // H'FFFFFE80-83
+    wire          w_adr = i_pb_adr[8:2] == 7'h20;                // H'FFFFFE80-83
+    wire          w_sel = i_pb_req && w_adr;
     wire          w_rd  = i_ce && w_sel && !i_pb_we;
     wire          w_wr  = i_ce && w_sel && i_pb_we;
     wire  [7:0]   w_wtcsr  = {r_ovf, r_wtit, r_tme, 2'b11, r_cks};
     wire  [7:0]   w_rstcsr = {r_wovf, r_rste, r_rsts, 5'b11111};
 
-    assign o_pb_rdat = w_sel ? {w_wtcsr, r_cnt, 8'h00, w_rstcsr} : 32'h0;
+    assign o_pb_rdat = w_adr ? {w_wtcsr, r_cnt, 8'h00, w_rstcsr} : 32'h0;
     assign o_iti     = r_ovf;
 
     logic         w_tick;

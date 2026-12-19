@@ -14,6 +14,10 @@
 //    cbus_priority   at a grant: the DMA if it waits, else the SH-2 not granted last
 //                    when both wait; during a line fill only its master
 //    cbus_burst      no other master's cycle between a line fill's four reads
+//    cbus_off        an SH-2 reset at any point of a cycle (i_m_off, then on the next i_ce
+//                    clock its outputs change): o_req for it is gone a clock after
+//                    i_m_off, the device never sees the change, and it gets no grant
+//                    until i_m_off drops
 //    cbus_rdata      read data returned to the master is the device's for its address
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -31,7 +35,7 @@ module ss_cbus_tb;
     always #5 clk = ~clk;
     always @(negedge clk) ce = ($urandom_range(0, 2) == 0);
 
-    logic [2:0]  m_req = '0, m_we = '0, m_burst = '0, m_ready;
+    logic [2:0]  m_req = '0, m_we = '0, m_burst = '0, m_off = '0, m_off_q = '0, m_ready;
     logic [26:0] m_adr  [3];
     logic [3:0]  m_be   [3];
     logic [31:0] m_wdat [3];
@@ -44,7 +48,7 @@ module ss_cbus_tb;
 
     ss_cbus dut (.i_clk(clk), .i_ce(ce), .i_rst_n(rst_n), .i_m_req(m_req),
         .i_m_adr(m_adr), .i_m_we(m_we), .i_m_be(m_be), .i_m_wdat(m_wdat),
-        .i_m_burst(m_burst), .i_m_off(3'b000), .o_m_ready(m_ready), .o_m_rdat(m_rdat), .o_req(req),
+        .i_m_burst(m_burst), .i_m_off(m_off), .o_m_ready(m_ready), .o_m_rdat(m_rdat), .o_req(req),
         .o_adr(adr), .o_we(we), .o_be(be), .o_wdat(wdat), .o_owner(owner),
         .i_ready(ready), .i_rdat(rdat));
 
@@ -53,7 +57,7 @@ module ss_cbus_tb;
     endfunction
     assign rdat = dev_data(adr);
 
-    int errors, done [3], prio_checks, hold_checks, ce_checks, fills;  // 2-state: 0
+    int errors, done [3], prio_checks, hold_checks, ce_checks, fills, offs, offs_req;  // 2-state: 0
     task automatic fail(input string s);
         errors++;
         if (errors <= 20) $display("FAIL %s at %0t", s, $time);
@@ -62,20 +66,21 @@ module ss_cbus_tb;
     // Device: answers each cycle 0-5 clocks after it appears; checks it holds still.
     initial begin
         int wait_n;
-        logic [26:0] a0; logic w0; logic [3:0] b0; logic [31:0] d0;
+        logic [26:0] a0; logic w0; logic [3:0] b0; logic [31:0] d0; logic [1:0] o0; logic gone;
         forever begin
             @(negedge clk);
             ready = 1'b0;
             if (req) begin
-                a0 = adr; w0 = we; b0 = be; d0 = wdat;
+                a0 = adr; w0 = we; b0 = be; d0 = wdat; o0 = owner; gone = 1'b0;
                 wait_n = $urandom_range(0, 5);
-                repeat (wait_n) begin
+                repeat (wait_n) if (!gone) begin
                     @(negedge clk);
                     hold_checks++;
-                    if (!req || adr !== a0 || we !== w0 || be !== b0 || (w0 && wdat !== d0))
+                    if (!req && m_off[o0]) gone = 1'b1;     // reset: the cycle is given up
+                    else if (!req || adr !== a0 || we !== w0 || be !== b0 || (w0 && wdat !== d0))
                         fail("cbus_hold");
                 end
-                ready = 1'b1;
+                ready = !gone;
             end
         end
     end
@@ -106,12 +111,14 @@ module ss_cbus_tb;
         end
         if (rst_n && rst_q && !ce_q && (m_ready != m_ready_q || m_rdat != m_rdat_q))
             fail("cbus_ce_only");
+        if (rst_n && req && m_off[owner] && m_off_q[owner]) fail("cbus_off: granted in reset");
+        m_off_q   <= m_off;
         rst_q     <= rst_n;
         ce_q      <= ce;
         m_ready_q <= m_ready;
         m_rdat_q  <= m_rdat;
         req_q     <= req;
-        waiting_q <= m_req;
+        waiting_q <= m_req & ~m_off;
         held_q    <= m_ready & {3{!ce}};
     end
 
@@ -119,13 +126,14 @@ module ss_cbus_tb;
     for (genvar g = 0; g < 3; g++) begin : g_m
         initial begin
             logic [26:0] a; logic w; logic [3:0] b; logic [31:0] d;
-            int beats;
+            int beats; logic cut;
             m_adr[g] = '0; m_be[g] = '0; m_wdat[g] = '0;
             @(posedge rst_n);
-            for (int n = 0; n < N; n += beats) begin
+            while (done[g] < N) begin
+                cut = 1'b0;
                 beats = (g != 0 && $urandom_range(0, 3) == 0) ? 4 : 1;
                 a = 27'($urandom()) & ~27'hF;
-                for (int k = 0; k < beats; k++) begin
+                for (int k = 0; k < beats && !cut; k++) begin
                     repeat ($urandom_range(0, 3)) @(negedge clk);
                     w = (beats == 4) ? 1'b0 : 1'($urandom());
                     b = (beats == 4) ? 4'hF : 4'($urandom()) | 4'b0001;
@@ -138,6 +146,20 @@ module ss_cbus_tb;
                         @(negedge clk);
                         #1;
                         if (m_ready[g] && ce) break;
+                        if (g != 0 && $urandom_range(0, 39) == 0) begin cut = 1'b1; break; end
+                    end
+                    if (cut) begin                          // reset it, as ss.sv does
+                        @(posedge clk iff ce); #1;
+                        offs++;
+                        if (req && owner == g) offs_req++;
+                        m_off[g] = 1'b1; in_fill[g] = 1'b0;
+                        @(posedge clk iff ce); #1;
+                        m_adr[g] = 27'($urandom()); m_we[g] = ~m_we[g]; m_be[g] = ~m_be[g];
+                        m_wdat[g] = $urandom(); m_burst[g] = 1'b0; m_req[g] = 1'($urandom());
+                        repeat ($urandom_range(3, 8)) @(posedge clk iff ce);
+                        #1; m_req[g] = 1'b0;
+                        @(posedge clk iff ce); #1; m_off[g] = 1'b0;
+                        continue;
                     end
                     if (adr !== m_adr[g] || we !== w || be !== b || (w && wdat !== d) ||
                         owner != g)
@@ -149,7 +171,7 @@ module ss_cbus_tb;
                     in_fill[g] = (beats == 4) && (k != 3);
                     done[g]++;
                 end
-                if (beats == 4) fills++;
+                if (beats == 4 && !cut) fills++;
             end
         end
     end
@@ -174,6 +196,8 @@ module ss_cbus_tb;
         $display("check cbus_ce_only: %0d clocks", ce_checks);
         $display("check cbus_priority: %0d grants", prio_checks);
         $display("check cbus_burst: %0d line fills", fills);
+        $display("check cbus_off: %0d resets, %0d with the bus held", offs, offs_req);
+        if (offs_req < 50) fail("cbus_off: too few resets during a cycle");
         if (errors != 0) $fatal(1, "ss_cbus_tb: %0d failures", errors);
         $display("ss_cbus_tb: PASS");
         $finish;

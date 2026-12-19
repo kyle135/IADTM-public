@@ -61,7 +61,7 @@ module hit_sh2_dmac
     input  wire           i_pb_we,              // Write
     input  wire  [3:0]    i_pb_be,              // Byte enables
     input  wire  [31:0]   i_pb_wdat,            // Write data
-    output logic [31:0]   o_pb_rdat,            // Read data (0 when not addressed)
+    output logic [31:0]   o_pb_rdat,            // Read data, by address alone (hit_sh2.sv)
     //------------------------------------------//---------------------------------------
     // Master port (to hit_sh2's bus arbiter)   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -114,7 +114,7 @@ module hit_sh2_dmac
 
     always_comb begin
         o_pb_rdat = 32'h0;
-        if (i_pb_req && !i_pb_we) begin
+        if (!i_pb_we) begin
             for (int c = 0; c < 2; c++) begin
                 if (w_lw == 7'h60 + 7'(4 * c)) o_pb_rdat = r_sar[c];
                 if (w_lw == 7'h61 + 7'(4 * c)) o_pb_rdat = r_dar[c];

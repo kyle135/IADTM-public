@@ -290,27 +290,33 @@ probe is ready for any working Saturn.
 - **The US BIOS 1.01a runs as far as before**: the frame loop of the function at
   H'0604_0068, in its wait (H'0604_02E0) on the V-blank count at H'0602_0240, which goes up
   by 59.8 a second, with no DDR error.
-- **The ZedBoard build meets timing** at 57.23 MHz: setup slack +0.027 ns, hold
-  +0.051 ns, no failing path. 31,703 LUTs (60 %), 17,377 registers (16 %), 1.5 block
-  RAM tiles, 12 DSP slices; 78 % of the slices are in use. The setup margin is
-  almost nothing: routing ended at -0.708 ns and the post-route optimisation closed it.
-  The worst path is the master's reset register (`r_m_rst_n`) to the enable of
-  `ss_ddr`'s read data, at one clock.
-- **The `mot_68000` changes `2d2f4255` and `bd8e8dab` do not change it:** a rebuild with
-  them gave the same netlist (every Vivado checksum equal, through placement and into
-  routing, where it was stopped), so this bitstream stands for the merged source.
+- **The ZedBoard build meets timing** at 57.23 MHz: setup slack +0.288 ns, hold
+  +0.042 ns, met by routing alone. 26,648 LUTs (50 %), 9,091 registers (9 %), 1.5 block
+  RAM tiles, 12 DSP slices; 65 % of the slices are in use. The tightest paths are inside
+  the slave SH-2 (two clocks), then the SCU DMA's request and address to `ss_ddr` (one
+  clock, +0.36 ns). The board results above are from the build before it (+0.027 ns,
+  31,703 LUTs), whose routing ended at -0.708 ns.
+- **What gave the room** (no cycle count changed in any test):
+  - `hit_sh2`: a register read on the peripheral bus waited for the cache's hit, through
+    the arbiter's grant, which cannot change its result. The bus's address is now picked
+    without it, and the modules decode read data by address alone. A simulation check
+    holds the two choices equal whenever the bus is used.
+  - `ss_scu_dsp`: Vivado built the four data RAMs from 8,192 registers, as one array
+    [4][64]. Each is now an array of its own, and distributed RAM: 5,200 LUTs and 8,300
+    registers less after synthesis.
+  - The SH-2s' resets: `ss` tells `ss_cbus` one system clock before a reset reaches an
+    SH-2, so the bus is taken away before the SH-2's outputs change. The reset then has
+    two clocks to the devices. `ss_cbus_tb` (`cbus_off`) resets an SH-2 that holds the bus
+    about 300 times a run; three planted bugs were caught.
 - **What was wrong** (the first build ended at -2.683 ns and crashed Vivado): an SH-2's
   address through the decode and ready logic into four C-bus registers, and the DSP's
   DMA address (an adder and a compare ahead of the C-bus).
   - `ss_cbus`: `r_done`, `r_lock` and `r_beats` now have two clocks in
-    `ss_zedboard.xdc`, as the read data already had (D7). They are cleared whenever
-    the bus is free, so a value caught mid-change when an SH-2 is reset cannot last.
+    `ss_zedboard.xdc`, as the read data already had (D7).
     A simulation check stops the run if an SH-2 that owns the bus changes its outputs
     during a cycle; a planted bug (the grant outliving the cycle) sets it off.
   - `ss_scu_dsp`: the DMA address, byte enables and write data are registers, loaded
     in the clock that raises the request. The cycle timing is unchanged.
-  - The reset path keeps one clock on purpose: it is what drops the grant when an
-    SH-2 is reset during a cycle.
 - **In the board's simulation** (`make sim SS_TEST=...`, the DDR modelled): `dual`,
   `scu` and `scu_probe` pass. The probe logs 77 records, and its 12 DSP programs match
   the model. That shows the probe works and what this design does, not what a Saturn does.

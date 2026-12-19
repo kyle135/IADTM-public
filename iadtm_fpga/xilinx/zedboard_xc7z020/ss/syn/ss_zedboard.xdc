@@ -64,10 +64,17 @@ set_multicycle_path 1 -hold  -from $s_cells -to $dev_cells
 ## ss_cbus's r_rdat loads a device's read data only with the device's ready, which comes
 ## after the registered grant, so it is two clocks from an SH-2's address too. So are
 ## r_done, r_lock and r_beats, which take the same ready and read an SH-2 only while
-## r_busy is up; ss_cbus's header has the case of a reset in the middle of a cycle, and
-## a check in it stops the simulation if an SH-2 moves during a cycle.
+## r_busy is up; a check in ss_cbus stops the simulation if an SH-2 moves during a cycle.
 set rdat_cells [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_core/u_ss/u_cbus/r_rdat_reg* || NAME =~ u_core/u_ss/u_cbus/r_done_reg* || NAME =~ u_core/u_ss/u_cbus/r_lock_reg* || NAME =~ u_core/u_ss/u_cbus/r_beats_reg*) }]
 set_multicycle_path 2 -setup -from $m_cells -to $rdat_cells
 set_multicycle_path 1 -hold  -from $m_cells -to $rdat_cells
 set_multicycle_path 2 -setup -from $s_cells -to $rdat_cells
 set_multicycle_path 1 -hold  -from $s_cells -to $rdat_cells
+## The SH-2s' resets gate their bus outputs, so they reach the same cells the same way.
+## ss_cbus has taken the bus from an SH-2 (i_m_off, from ss's r_m_on and r_s_on) at least
+## a clock before its reset changes, so no device acts on the change: two clocks.
+set rst_cells [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_core/u_ss/r_m_rst_n_reg* || NAME =~ u_core/u_ss/r_s_rst_n_reg*) }]
+set_multicycle_path 2 -setup -from $rst_cells -to $dev_cells
+set_multicycle_path 1 -hold  -from $rst_cells -to $dev_cells
+set_multicycle_path 2 -setup -from $rst_cells -to $rdat_cells
+set_multicycle_path 1 -hold  -from $rst_cells -to $rdat_cells
