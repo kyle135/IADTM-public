@@ -47,7 +47,7 @@ module ng_gate5_tb;
     logic [16:1] srom_adr;
     logic [18:0] mrom_adr;
     logic        mrom_ack = 1'b0;
-    logic [14:0] fix_adr;
+    logic [16:0] fix_adr;
     logic        fix_req, fix_ack = 1'b0;
     logic [31:0] fix_dat = '0;
     logic        fix_late;
@@ -79,6 +79,7 @@ module ng_gate5_tb;
         .o_prom_rd     ( prom_rd  ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
         .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
         .o_pbank_wr    (          ),
+        .i_cart_type   ( 2'd0 ), .i_fix_banked ( 1'b0 ),
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     (          ), .o_dev_rd      (          ), .o_dev_wr   (          ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      (          ), .o_dev_dat  (          ),
@@ -193,11 +194,11 @@ module ng_gate5_tb;
             n_fix_req++;
             if (l == 1) begin
                 fix_ack <= 1'b1;
-                fix_dat <= fix_row(fix_adr);
+                fix_dat <= fix_row(fix_adr[14:0]);
             end else begin
                 fix_pend    <= 1'b1;
                 fix_cnt     <= l - 1;
-                fix_lat_adr <= fix_adr;
+                fix_lat_adr <= fix_adr[14:0];
             end
         end
         if (rst_n && fix_late) begin

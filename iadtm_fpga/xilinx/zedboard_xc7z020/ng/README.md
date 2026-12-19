@@ -13,14 +13,14 @@ controllers.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-16): `Samurai Shodown IV` (P 5 MB, C 32 MB, V 10 MB) with the US AES system ROM (`neo-epo.bin`) loads from the SD card (about a minute for 56 MB) and plays with its picture, sound, a USB controller and the SW5 volume. The image was rebuilt on 2026-12-19 with `mot_68000` rev 1.38, `ng_lspc`'s timer reload fix and ymfm's ADPCM level and alignment, timing met; **that build has not been run on a board**. Simulation: `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. |
+| Status | **Hardware Verified** (2026-12-16): `Samurai Shodown IV` (P 5 MB, C 32 MB, V 10 MB) with the US AES system ROM (`neo-epo.bin`) loads from the SD card (about a minute for 56 MB) and plays with its picture, sound, a USB controller and the SW5 volume. The image was rebuilt on 2026-12-19 with `mot_68000` rev 1.38, `ng_lspc`'s timer reload fix and ymfm's ADPCM level and alignment, and `Metal Slug 3`'s banking, timing met; **that build has not been run on a board, nor has `Metal Slug 3`** (`FEAT-092`). Simulation: `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. `make banks_check` runs a self-written program on both SMA chips' P ROM banks and a 512 KB S ROM, then an image laid out as before 2026-12-19. |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; vasm and SDCC (sdasz80) for the demo |
 | Top level | [`hdl/ng_zedboard_top.sv`](hdl/ng_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/ng_zed_core.sv`](hdl/ng_zed_core.sv), with [`hdl/ng_zed_mem.sv`](hdl/ng_zed_mem.sv), [`hdl/ng_zed_cache.sv`](hdl/ng_zed_cache.sv), [`hdl/ng_vga_doubler.sv`](hdl/ng_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ng_zedboard.xdc`](syn/ng_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 10.875 = 1,087.5 MHz: / 45 = 24.1667 MHz, the master clock and the codec's MCLK (AES 24.167829 MHz, 48 ppm slow); / 11.25 = 96.667 MHz, exactly four times it, for the caches, the AXI port and the VGA output |
-| Resources | 21,289 LUTs (40%), 12,009 registers (11%), 100 of 140 block RAM tiles (71%), 12 DSPs (2026-12-19). The 2026-12-16 build had 21,963 LUTs and 116 tiles: 16 of them held `zedboard_sd_loader`'s file table, which is in LUT RAM since 2026-12-18 (CHANGELOG 5.22) |
-| Timing | Setup slack 0.880 ns, hold 0.035 ns (2026-12-19; 0.023 and 0.015 earlier that day, when the Z80's address crossed into the 96.67 MHz clock unregistered; the build run on the board on 2026-12-16 had 0.293 and 0.020). Worst path: the PS's HP port read data into the C ROM cache, in the 96.67 MHz clock. The master clock's crossing into it has 3.236 ns |
+| Resources | 21,372 LUTs (40%), 12,029 registers (11%), 100 of 140 block RAM tiles (71%), 12 DSPs (2026-12-19). The 2026-12-16 build had 21,963 LUTs and 116 tiles: 16 of them held `zedboard_sd_loader`'s file table, which is in LUT RAM since 2026-12-18 (CHANGELOG 5.22) |
+| Timing | Setup slack 1.404 ns, hold 0.016 ns (2026-12-19; the build run on the board on 2026-12-16 had 0.293 and 0.020). Worst path: inside the SD loader, in the 96.67 MHz clock. The master clock's crossing into it has 2.476 ns |
 
 ## Build and run
 
@@ -33,6 +33,7 @@ make sim [SIM_FRAMES=7]        # Verilator: ng_zed_core with a modelled DDR; bui
 make sim_check                 # sim, from an SD card image, BTNC reloading it, BTNR held, a slower DDR, no descriptor
 make sd_image [NG_CART="..."]  # build/sd/ng_sd.img, the card for the PmodSD in JA
 make stress_check [STRESS_LAT="+lat_min=n +lat_max=n"]   # Late sprite rows with a C ROM that misses the cache
+make banks_check               # Metal Slug 3's P ROM and S ROM banks, with a self-written program
 ```
 
 `make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
@@ -51,6 +52,23 @@ Without `NG_CART` the cartridge is the demo, which needs no BIOS:
 [`sw/ng_zed_demo.s`](sw/ng_zed_demo.s) runs as the system ROM (vasm), [`sw/ng_zed_demo_z80.s`](sw/ng_zed_demo_z80.s) is
 the M ROM (sdasz80), and `ng_cart_image.py demo-gfx` makes its tiles: ten colour bars of twenty chained sprites over a
 dark-blue backdrop, moving one pixel a frame, and an SSG tone.
+
+## Metal Slug 3
+
+`ng_cart_image.py` finds the cartridge type in the P ROM and prints it: an SMA chip's own ROM, at `$0C0000-$0FFFFF`,
+is in the image as dumped, and its CRC-32 names the chip. `--board sma-green`, `sma-white` or `standard` overrides that.
+An S ROM over 128 KB turns the S ROM banks on.
+
+| MAME set | Type | P ROM banks |
+| --- | --- | --- |
+| `mslug3` | `sma-green` | `$2FFFE4` |
+| `mslug3a` | `sma-white` | `$2FFFE4` |
+| `mslug3h` | `standard` | `$2FFFF0` |
+
+The ROMs must be **decrypted**: MAME's dumps of this game are encrypted (the C ROMs, and the P ROMs of the SMA sets) and
+have no S ROM file, as its data is inside the C ROMs. Nothing here decrypts them. A `.neo` file should hold them
+decrypted, with the P ROM as the 68000 sees it (the fixed first MiB, then the banks). That layout is an assumption: no
+image of the game has been tried. In simulation the banking passes with a self-written program (`make banks_check`).
 
 ## The SD card
 
@@ -83,10 +101,13 @@ address lines repeat it, and `make program` writes them here:
 | `0x1000_0000` | `c.bin` | C ROM, up to 64 MB: each sprite tile row as the 8 bytes `ng_sprite` takes, so a tile is 128 bytes | 64 KB of whole tiles; a miss fetches the tile with a 16-beat WRAP burst that starts at the row asked for |
 | `0x1400_0000` | `p.bin` | P ROM, up to 16 MB, big-endian words, P1 then P2 | 16 KB, 32-byte lines |
 | `0x1500_0000` | `v.bin` | V ROM, up to 16 MB (ADPCM-A and ADPCM-B both read it) | 4 KB each for ADPCM-A and -B |
-| `0x1600_0000` | `s.bin` | S ROM, 128 KB: each fix tile row as the 4 bytes `ng_fix` takes | 8 KB |
 | `0x1602_0000` | `m.bin` | M ROM, up to 512 KB | 4 KB |
 | `0x1610_0000` | `bios.bin` | System ROM, 128 KB, big-endian words | Copied whole into block RAM at reset |
-| `0x1620_0000` | `desc.bin` | `IADTM-NG`, then the masks (P words, C tiles, V bytes, M bytes, S tiles, each less 1) | Read at reset |
+| `0x1620_0000` | `desc.bin` | `IADTM-NG`, the masks (P words, C tiles, V bytes, M bytes, S tiles, each less 1), then the flags: D1-D0 the cartridge type, D4 S ROM banked, D8 S ROM at `0x1630_0000` | Read at reset |
+| `0x1630_0000` | `s.bin` | S ROM, up to 512 KB: each fix tile row as the 4 bytes `ng_fix` takes | 8 KB |
+
+Images made before 2026-12-19 have flags of 0 and a 128 KB S ROM at `0x1600_0000`; they still work. The bitstream of
+2026-12-16 does not show the text of a newer image, as it looks for the S ROM at the old address.
 
 After each power-up `ng_zed_mem` waits for the PS to release the PL (`FCLK_RESET0_N`) and clears the caches' tags,
 reads the descriptor, copies the system ROM into block RAM (ng reads it with no wait state), and then lets ng run.

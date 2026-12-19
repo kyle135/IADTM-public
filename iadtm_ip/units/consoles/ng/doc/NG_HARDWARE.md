@@ -52,7 +52,7 @@ ng                                   (24.167829 MHz master clock)
 ├── ng_io                            joypads, status, outputs, system latch
 ├── ng_irq                           three interrupt levels
 ├── ng_watchdog
-├── ng_cart                          P ROM bank latch and port
+├── ng_cart                          P ROM bank register and port
 ├── zil_z80                          (iadtm_ip/units/cpu/zil_z80)
 ├── ng_zmc                           Z80 decode, bank windows, latches, NMI; M ROM port
 ├── 2 KiB Z80 RAM
@@ -64,6 +64,7 @@ ng                                   (24.167829 MHz master clock)
 ├── ng_snd_mix                       stereo mix
 ├── ng_lspc                          registers, VRAM, raster, timer, auto-animation
 ├── ng_fix                           fix layer; S ROM port
+├── ng_fix_bank                      S ROM bank of each map row
 ├── ng_sprite                        sprites; C ROM port
 ├── ng_palette                       two banks of 4,096 colours
 └── ng_vout                          layers through the palette to RGB, shadow, syncs
@@ -92,7 +93,7 @@ The video is 384 x 264 pixels in total, 320 x 224 visible, 59.60 Hz on the AES. 
 | --- | --- | --- |
 | `$000000-$0FFFFF` | P ROM, fixed first MiB, with the vectors | 0 or 1 (the cartridge's ROMWAIT pin) |
 | `$100000-$1FFFFF` | 64 KiB work RAM, mirrored | 0 |
-| `$200000-$2FFFFF` | P ROM bank window; writes to `$2FFFF0-$2FFFFF` select the bank | 0-3 (the PWAIT pins) |
+| `$200000-$2FFFFF` | P ROM bank window; writes to `$2FFFF0-$2FFFFF` select the bank (and `$2FFFE4` on an SMA cartridge) | 0-3 (the PWAIT pins) |
 | `$300000-$39FFFF` | Joypads, sound latch, status, outputs (`ng_io`) | 0 |
 | `$3A0000-$3A001F` | System latch | 0 |
 | `$3C0000-$3C000F` | LSPC | 0 |
@@ -179,11 +180,25 @@ The S and C ports return a whole row whose bytes are not adjacent in the ROM ima
 memory behind the port gathers them (a board can store the ROM in that order when it
 loads it).
 
-### The P ROM bank latch: `ng_cart`
+### The P ROM banks: `ng_cart`
 
 A standard cartridge: a write anywhere in `$2FFFF0-$2FFFFF` loads D2-D0, so the window at
 `$200000-$2FFFFF` shows P ROM MiB (bank + 1). The first MiB at `$000000` never moves.
 Reset clears the latch.
+
+`Metal Slug 3` cartridges with SNK's SMA chip have a second bank register at `$2FFFE4`
+(`i_cart_type`; the standard latch still works). Six bits of the word written, scattered
+differently in each of the two known chips, number one of 49 window bases in steps of
+64 KiB. `$2FE446` reads `$9A37`, which the game checks. The facts are MAME 0.242's.
+
+| `i_cart_type` | Cartridge | MAME set | Bank number, high bit first |
+| --- | --- | --- | --- |
+| 0 | Standard, also `Metal Slug 3` without the SMA chip | `mslug3h` | |
+| 1 | SMA, "green" | `mslug3` | D9, D3, D6, D15, D12, D14 |
+| 2 | SMA, "white" | `mslug3a` | D11, D12, D6, D1, D3, D15 |
+
+The chip also decrypts the P ROM; `ng` does not, so the image must hold it decrypted. Its
+random number register is not built: MAME does not give this game one.
 
 ## 6. The Z80 Side: `ng_zmc`
 
@@ -283,6 +298,17 @@ The fix layer is a 40 x 32 grid of 8 x 8 tiles on top of everything, for scores 
 - **Fetching:** each tile is fetched in the 8 pixels before it shows: the map entry from
   the slow VRAM port (in one clock of 32), then the tile row from the S ROM port. The
   sprite engine has the slow VRAM port the rest of the time.
+
+### S ROM banks: `ng_fix_bank`
+
+`Metal Slug 3` has a 512 KiB S ROM in four banks of 4,096 tiles, chosen for each map row by a
+list in VRAM (`i_fix_banked`; off, the bank is 0). Entry k is the words at `$7500` + 2k and
+`$7580` + 2k. `$0200` and `$FFxx` set bank number D1-D0, and the entry covers two map rows;
+any other entry covers one and changes nothing. Entry 0 starts at map row 2, the first
+visible one. The S ROM bank is the number with both bits inverted. `ng_fix_bank` keeps its own
+copy of the list, taken from the 68000's VRAM writes, and walks it at the start of each line,
+so it needs no VRAM access slot. This is MAME's bank type 1; type 2 (`The King of Fighters
+2000`, by tile) is not built.
 
 ## 9. Sprites: `ng_sprite`
 
@@ -416,4 +442,6 @@ The levels come from ymfm and MAME, not from a board measurement.
 - **The LSPC's own access slots** are not modelled; sprite list changes show 1-2 lines
   earlier than in MAME.
 - **Colours** approximate the board's resistor network.
-- **No board image** yet (Gate 10): no SDRAM arbiter, ROM loader or scan doubler.
+- **Cartridge hardware:** the standard P ROM latch, and `Metal Slug 3`'s SMA banks and S ROM
+  banks. Other SMA games, S ROM banks by tile, and the encrypted ROMs of any game are not
+  supported. `Metal Slug 3` itself has not been run (`FEAT-092`).

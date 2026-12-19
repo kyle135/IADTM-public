@@ -5,6 +5,9 @@
     ng_cart_image.py image OUTDIR --bios F --p F [F] --s F --m F --c F F [F F ...] [--v F ...] [--be]
     ng_cart_image.py image OUTDIR --bios F --neo GAME.neo|GAME.zip
     ng_cart_image.py demo-gfx OUTDIR
+    ng_cart_image.py banks-gfx OUTDIR
+
+(image also takes --board standard|sma-green|sma-white; see below)
 
 image: the ROM files of a cartridge as dumped (MAME's names: p1, p2, s1, m1, c1/c2 pairs,
 v1, v2...) and a system ROM (an AES BIOS, or the demo). P ROMs and the BIOS are
@@ -17,21 +20,43 @@ A .neo holds no BIOS. Writes into OUTDIR:
     c.bin     C ROM, one 8-byte row per sprite tile row as ng_sprite takes it  @ +0x0000_0000
     p.bin     P ROM, big-endian words, P1 then P2                             @ +0x0400_0000
     v.bin     V ROM (ADPCM-A and -B)                                          @ +0x0500_0000
-    s.bin     S ROM, one 4-byte word per fix tile row as ng_fix takes it      @ +0x0600_0000
+    s.bin     S ROM, one 4-byte word per fix tile row as ng_fix takes it      @ +0x0630_0000
     m.bin     M ROM                                                           @ +0x0602_0000
     bios.bin  system ROM, 128 KB, big-endian words                            @ +0x0610_0000
-    desc.bin  "IADTM-NG" and the masks (P words, C tiles, V bytes, M bytes, S tiles, - 1)
-                                                                              @ +0x0620_0000
+    desc.bin  "IADTM-NG", the masks (P words, C tiles, V bytes, M bytes, S tiles, - 1) and
+              the flags (the cartridge's type)                                @ +0x0620_0000
 (+ from 0x1000_0000). Each ROM is padded to a power of two by repeating its top part,
 as a cartridge's address lines do.
 
+Cartridge types: an S ROM over 128 KB is banked by map row (Metal Slug 3). Metal Slug 3
+cartridges with SNK's SMA chip bank the P ROM their own way; they are known by the SMA
+chip's own ROM at $0C0000-$0FFFFF of the P ROM, or named with --board. The image must hold
+the ROMs decrypted, as a .neo does; MAME's dumps of these cartridges are encrypted.
+
 demo-gfx: the demo cartridge's c1, c2 (tile n, 1-8, every pixel colour n) and s1 (blank).
+banks-gfx: a P ROM and a banked S ROM for ng_zed_banks.s (make banks_check).
 """
 import os
 import struct
 import sys
+import zlib
 
-LIMITS = {"c": 64 << 20, "p": 16 << 20, "v": 16 << 20, "s": 128 << 10, "m": 512 << 10}
+LIMITS = {"c": 64 << 20, "p": 16 << 20, "v": 16 << 20, "s": 512 << 10, "m": 512 << 10}
+
+
+# ng's i_cart_type, and the CRC-32 of each SMA chip's ROM as dumped (byte-swapped): MAME's
+# green.neo-sma (mslug3) and white.neo-sma (mslug3a)
+BOARDS = {"standard": 0, "sma-green": 1, "sma-white": 2}
+SMA_ROMS = {0x9CD55736: "sma-green", 0xC60D29B2: "sma-white"}
+
+
+def find_board(p):
+    """The cartridge type of a P ROM (big-endian words)."""
+    board = SMA_ROMS.get(zlib.crc32(swab(p[0xC0000:0x100000])), "standard")
+    if board == "standard" and b"\x00\x2f\xff\xe4" in p[:0x100000]:
+        print("warning: the P ROM names $2FFFE4, an SMA cartridge's bank register, but its SMA "
+              "ROM is not a known one: try --board sma-green or --board sma-white", file=sys.stderr)
+    return board
 
 
 def pad(data, minimum=256):
@@ -134,6 +159,7 @@ def image(argv):
     ap.add_argument("--c", nargs="+")
     ap.add_argument("--v", nargs="*", default=[])
     ap.add_argument("--be", action="store_true", help="P ROMs and BIOS are already big-endian")
+    ap.add_argument("--board", choices=BOARDS, help="the P ROM banking (default: found from the P ROM)")
     a = ap.parse_args(argv)
     fix = (lambda d: d) if a.be else swab
     if a.neo:
@@ -165,8 +191,12 @@ def image(argv):
     open(os.path.join(a.outdir, "bios.bin"), "wb").write(bios)
     masks = (len(rom["p"]) // 2 - 1, len(rom["c"]) // 128 - 1, len(rom["v"]) - 1,
              len(rom["m"]) - 1, len(rom["s"]) // 32 - 1)
-    open(os.path.join(a.outdir, "desc.bin"), "wb").write(b"IADTM-NG" + struct.pack(">5I", *masks) + bytes(4))
-    print("P %d, C %d, V %d, S %d, M %d bytes" % tuple(len(rom[k]) for k in "pcvsm"))
+    board = a.board or find_board(rom["p"])
+    banked = len(rom["s"]) > 128 << 10
+    flags = 1 << 8 | banked << 4 | BOARDS[board]        # Bit 8: the S ROM is at +0x0630_0000
+    open(os.path.join(a.outdir, "desc.bin"), "wb").write(b"IADTM-NG" + struct.pack(">6I", *masks, flags))
+    print("P %d, C %d, V %d, S %d, M %d bytes" % tuple(len(rom[k]) for k in "pcvsm")
+          + f"; {board} cartridge" + (", S ROM banked by row" if banked else ""))
 
 
 def demo_gfx(argv):
@@ -189,10 +219,25 @@ def demo_gfx(argv):
     open(os.path.join(outdir, "demo-s1.s1"), "wb").write(bytes(128 << 10))
 
 
+def banks_gfx(argv):
+    """P: 2 MB, big-endian, each 64 KB page full of the word $5000 + its number. S: 512 KB,
+    in bank b tile 1 solid colour b + 1, the rest blank."""
+    outdir = argv[0]
+    os.makedirs(outdir, exist_ok=True)
+    p = b"".join(struct.pack(">H", 0x5000 + n) * 0x8000 for n in range(32))
+    s = bytearray(512 << 10)
+    for b in range(4):
+        s[(b << 17) + 32:(b << 17) + 64] = bytes([0x11 * (b + 1)]) * 32
+    open(os.path.join(outdir, "banks-p1.bin"), "wb").write(p)
+    open(os.path.join(outdir, "banks-s1.s1"), "wb").write(bytes(s))
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "image":
         image(sys.argv[2:])
     elif len(sys.argv) > 2 and sys.argv[1] == "demo-gfx":
         demo_gfx(sys.argv[2:])
+    elif len(sys.argv) > 2 and sys.argv[1] == "banks-gfx":
+        banks_gfx(sys.argv[2:])
     else:
         sys.exit(__doc__)

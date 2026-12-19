@@ -4,7 +4,7 @@ The Neo Geo AES core (`FEAT-038`) is built in Gates 0-10. Each gate names its sc
 checks that prove it, and what must be true for it to close. See the
 [hardware description](NG_HARDWARE.md) for the blocks.
 
-The 22 benches run from this unit with `make questa_all` (Questa 2021.1) or
+The 24 benches run from this unit with `make questa_all` (Questa 2021.1) or
 `make verilator_all`. The BIOS, example and MAME checks need outside images and tools
 (ngdevkit, ngdevkit-examples, MAME 0.242, ymfm), which are never committed. They run on
 `NG_SIM`: Questa when `QUESTA_HOME` holds it, otherwise Verilator. On 2026-12-13, with
@@ -129,6 +129,8 @@ original ROM is committed.)
 | Check | Proves |
 | --- | --- |
 | `ng_gate7_tb` | A 16 MiB P ROM answering after 1-16 clocks with ROMWAIT and PWAIT on: every request, banked address, `/DTACK` and word of 300 reads (`sw/ng_gate7.s`) |
+| `ng_sma_tb` | The bank register of each cartridge type: all 65,536 words written to `$2FFFE4`, against tables generated from MAME 0.242's source; the standard latch; the check word at `$2FE446` |
+| `ng_fix_bank_tb` | The S ROM bank on every line under random bank lists and writes, against MAME's `draw_fixed_layer` rule |
 | `make bios_boot_check NGDEVKIT=<dir>` | ngdevkit's open BIOS, `nullbios`, boots a self-written cartridge (`sw/ng_boot_cart.s`): SystemInit, `REG_SWPROM`, Game entry, VBlank interrupts through SYSTEM_IO, FIX_CLEAR, LSP_1ST |
 | `make examples_check NGDEVKIT=<dir> NGEX=<dir>` | `nullbios` boots ngdevkit's `01-helloworld` and `02-sprite`; every pixel matches the fix and sprite references drawn from the real S and C ROMs, and the joystick moves the sprite |
 

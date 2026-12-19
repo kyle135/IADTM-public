@@ -17,6 +17,7 @@ NG_TOPS := \
 	ng_adpcmb \
 	ng_clkgen \
 	ng_cpu_map \
+	ng_fix_bank \
 	ng_fm \
 	ng_gate2 \
 	ng_gate3 \
@@ -28,6 +29,7 @@ NG_TOPS := \
 	ng_irq \
 	ng_lspc \
 	ng_palette \
+	ng_sma \
 	ng_snd_mix \
 	ng_sprite \
 	ng_ssg \
@@ -100,6 +102,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NG_HDL_DIRECTORY)/ng_lspc.sv \
 	$(NG_HDL_DIRECTORY)/ng_palette.sv \
 	$(NG_HDL_DIRECTORY)/ng_fix.sv \
+	$(NG_HDL_DIRECTORY)/ng_fix_bank.sv \
 	$(NG_HDL_DIRECTORY)/ng_sprite.sv \
 	$(NG_HDL_DIRECTORY)/ng_vout.sv \
 	$(NG_HDL_DIRECTORY)/ng_watchdog.sv \
@@ -127,6 +130,8 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_gate6_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate7_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_lspc_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_fix_bank_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_sma_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_palette_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_sprite_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ssg_tb.sv \

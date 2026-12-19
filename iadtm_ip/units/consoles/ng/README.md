@@ -20,14 +20,14 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 17 of 18 ngdevkit examples match MAME frame for frame and in sound |
 | **Missing** | Gate 9: `09-horizontal-sync` still differs from MAME (all 18 rerun 2026-12-19); what is left is MAME's drawing, which shows sprite writes about 2 lines early. No commercial title has been compared with MAME (see [Gate 9](doc/NG_GATES.md#gate-9-compatibility)) |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Hardware Verified |
-| **Open issues** | `FEAT-038` |
+| **Open issues** | `FEAT-038`, `FEAT-092` |
 
 ## Quick Start
 
 Needs Verilator 5.052 or Questa 2021.1, vasm (68000) and SDCC (Z80). From this directory:
 
 ```bash
-make questa_all                             # the 22 benches in Questa
+make questa_all                             # the 24 benches in Questa
 make verilator_all                          # the same in Verilator
 make fm_ref_check YMFM=<ymfm>               # ng_fm against ymfm, three seeds
 make bios_boot_check NGDEVKIT=<ngdevkit>    # nullbios boots a test cartridge
@@ -62,10 +62,11 @@ says how.
 | `ng_clkgen` | YM (/3), pixel (/4) and Z80 (/6) enables |
 | `ng_cpu_map` | 68000 decode, mirrors, wait states, `/DTACK`, vector latch |
 | `ng_io`, `ng_irq`, `ng_watchdog` | Joypads, status, system latch; interrupt levels 1-3; watchdog |
-| `ng_cart` | P ROM bank latch and port |
+| `ng_cart` | P ROM port and bank register: the standard latch, or `Metal Slug 3`'s SMA chip |
 | `ng_zmc` | Z80 decode, four bank windows, command and reply latches, NMI gate, M ROM port |
 | `ng_lspc` | LSPC registers, 64 KiB + 4 KiB VRAM, raster, timer, auto-animation |
 | `ng_fix` | Fix layer; S ROM port |
+| `ng_fix_bank` | The S ROM bank of each map row, for a cartridge with a 512 KB S ROM |
 | `ng_sprite` | Sprite lists, shrink, chaining, line buffers; C ROM port |
 | `ng_palette`, `ng_vout` | Two palette banks; composition to RGB, shadow, syncs |
 | `ng_ym2610` | YM2610 registers and timers, containing `ng_ssg`, `ng_adpcma`, `ng_adpcmb`, `ng_fm` |
@@ -99,13 +100,14 @@ pixels at 6 MHz, the Z80 at 4 MHz. Video is 384 x 264 total, 320 x 224 visible, 
 | `ng_gate5_tb` | 5 | Text screens pixel for pixel |
 | `ng_sprite_tb`, `ng_gate6_tb` | 6 | Sprites against a MAME-derived reference, every pixel |
 | `ng_gate7_tb` | 7 | The P ROM port and bank latch |
+| `ng_sma_tb`, `ng_fix_bank_tb` | 7 | `Metal Slug 3`'s P ROM banks (every word at `$2FFFE4`) and S ROM banks, against MAME's rules |
 | `ng_ssg_tb`, `ng_adpcma_tb`, `ng_adpcmb_tb`, `ng_fm_tb`, `ng_snd_mix_tb` | 8 | Every sample against each generator's model |
 
 ## Board Builds
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-19 (`mot_68000` rev 1.38, ymfm's ADPCM level and alignment), setup slack 0.880 ns, not yet run on a board |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-19 (`mot_68000` rev 1.38, ymfm's ADPCM level and alignment, `Metal Slug 3`'s banking), setup slack 1.404 ns, not yet run on a board |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng` | Not required (the ZedBoard is the sign-off board) |
 
 ## Gates

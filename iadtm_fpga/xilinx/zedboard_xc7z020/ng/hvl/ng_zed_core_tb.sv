@@ -15,6 +15,10 @@
 //   +nodesc         expect no descriptor: LD5 on and ng held in reset
 //   +btnc           with +SD: press BTNC two frames after ng starts; ng must stop, the card
 //                   be read again and ng run again (then the stress checks only)
+//   +banks          the cartridge is sw/ng_zed_banks.s's (make banks_check): the last frame
+//                   must show each map row in its S ROM bank's colour; no motion or tone
+//   +old_s          with +banks: lay the image out as tools before 2026-12-19 did (the first
+//                   128 KB of the S ROM at +0x0600_0000, the flag clear): one bank everywhere
 //   +any_motion     only require the bars to move (for a game ROM: no shift checks)
 //   +stress         only count late rows (and check timing, AXI and the 68000): for the
 //                   core's Gate 6 program over random tiles, which misses nearly every row
@@ -195,13 +199,34 @@ module ng_zed_core_tb;
         if (fix_late) n_fix_late++;
     end
 
+    // sw/ng_zed_banks.s's picture: the S ROM bank of each map row, from the list it writes
+    // (see there), and each bank's colour on the 4-bit outputs
+    function automatic int row_bank(input int r);
+        case (r) inside
+            [2:4]:   return 3;                  // Entry 0 sets 0, entry 1 nothing
+            [5:6]:   return 2;                  // Entry 2 sets 1
+            [7:8]:   return 1;                  // Entry 3 sets 2
+            [9:15]:  return 0;                  // Entry 4 sets 3, entries 5-9 nothing
+            [16:18]: return 2;                  // Entry 10 sets 1; 11's first word is $0201
+            default: return 1;                  // Entry 12 sets 2; the rest nothing
+        endcase
+    endfunction
+    function automatic logic [11:0] bank_colour(input int b);
+        case (b)
+            0:       return 12'hF00;
+            1:       return 12'h0F0;
+            2:       return 12'h00F;
+            default: return 12'hFF0;
+        endcase
+    endfunction
+
     //-----------------------------------------------------------------------------------
     // Run
     //-----------------------------------------------------------------------------------
     initial begin
         string dir, ppm;
         int frames, fd, colours;
-        bit nodesc, use_sd;
+        bit nodesc, use_sd, banks, old_s;
         bit seen [logic [11:0]];
         frames = 7;
         void'($value$plusargs("frames=%d", frames));
@@ -212,9 +237,17 @@ module ng_zed_core_tb;
         if (!use_sd && !$value$plusargs("DIR=%s", dir)) $fatal(1, "usage: +DIR=<cartridge files> or +SD=<img>");
         if (!use_sd) $display("C %0d, P %0d, V %0d, S %0d, M %0d, BIOS %0d bytes",
             load({dir, "/c.bin"}, BASE), load({dir, "/p.bin"}, BASE + 64'h0400_0000),
-            load({dir, "/v.bin"}, BASE + 64'h0500_0000), load({dir, "/s.bin"}, BASE + 64'h0600_0000),
+            load({dir, "/v.bin"}, BASE + 64'h0500_0000), load({dir, "/s.bin"}, BASE + 64'h0630_0000),
             load({dir, "/m.bin"}, BASE + 64'h0602_0000), load({dir, "/bios.bin"}, BASE + 64'h0610_0000));
         if (!nodesc && !use_sd) void'(load({dir, "/desc.bin"}, BASE + 64'h0620_0000));
+        banks = $test$plusargs("banks");
+        old_s = $test$plusargs("old_s");
+        if (old_s) begin
+            for (int i = 0; i < 1 << 17; i++) ddr.poke(BASE + 64'h0600_0000 + i, ddr.mem[BASE + 64'h0630_0000 + i]);
+            for (int i = 0; i < 1 << 19; i++) ddr.poke(BASE + 64'h0630_0000 + i, 8'h00);
+            ddr.poke(BASE + 64'h0620_0000 + 26, 8'h0F);         // 4,096 tiles
+            ddr.poke(BASE + 64'h0620_0000 + 30, 8'h00);         // Flag 8
+        end
 
         repeat (40) @(posedge fclk);
         frst_n = 1;
@@ -279,7 +312,20 @@ module ng_zed_core_tb;
         $display("Late: %0d sprite lines, %0d fix rows; sound left %0d..%0d; DDR: %0d bursts, %0d faults; LEDs %08b",
                  n_spr_late, n_fix_late, snd_min, snd_max, ddr_bursts, ddr_errors, led);
         if (n_spr_late || n_fix_late) $fatal(1, "FAIL: ROM data late");
-        if ($test$plusargs("stress") || $test$plusargs("btnc")) begin
+        if (banks) begin : BANKS
+            int bad;
+            bad = 0;
+            for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < W; xx++)
+                if (pic[yy][xx] != bank_colour(old_s ? 0 : row_bank(yy / 16 + 2))) begin
+                    if (bad < 8) $display("pixel (%0d, %0d), map row %0d: %03h, want %03h", xx, yy, yy / 16 + 2,
+                                          pic[yy][xx], bank_colour(old_s ? 0 : row_bank(yy / 16 + 2)));
+                    bad++;
+                end
+            if (bad != 0) $fatal(1, "FAIL: %0d pixels not in their row's S ROM bank", bad);
+            if (ddr_errors != 0) $fatal(1, "FAIL: AXI faults");
+            if (old_s) $display("PASS (banks, old S ROM layout)"); else $display("PASS (banks)");
+        end
+        else if ($test$plusargs("stress") || $test$plusargs("btnc")) begin
             if (ddr_errors != 0) $fatal(1, "FAIL: AXI faults");
             $display("PASS (stress)");
         end

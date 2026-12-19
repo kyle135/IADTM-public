@@ -55,7 +55,7 @@ DEMO_ARGS  := --be --bios $(DEMO_DIR)/ng_zed_demo.bin --p $(DEMO_DIR)/demo-p1.bi
 NG_CART    ?=
 
 # DDR addresses (ng_zed_mem)
-ADDRS := c.bin@0x10000000 p.bin@0x14000000 v.bin@0x15000000 s.bin@0x16000000 \
+ADDRS := c.bin@0x10000000 p.bin@0x14000000 v.bin@0x15000000 s.bin@0x16300000 \
 	m.bin@0x16020000 bios.bin@0x16100000 desc.bin@0x16200000
 
 include $(IP_ROOT)/units/consoles/ng/inc/ng_filelist.mk
@@ -77,7 +77,7 @@ SOURCES := $(CORE_SOURCES) \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(NG_ROOT)/hdl/ng_zedboard_top.sv
 
-.PHONY: demo cart sd_image bit program sim sim_check stress_check clean FORCE
+.PHONY: demo cart sd_image bit program sim sim_check stress_check banks_check clean FORCE
 
 # The demo cartridge
 demo: $(DEMO_DIR)/ng_zed_demo.bin $(DEMO_DIR)/ng_zed_demo_z80.bin $(DEMO_DIR)/demo-c1.c1
@@ -154,6 +154,22 @@ stress_check: $(SIM_BIN) demo
 		--s $(DEMO_DIR)/demo-s1.s1 --m $(DEMO_DIR)/ng_zed_demo_z80.bin \
 		--c $(STRESS_DIR)/rnd-c1.c1 $(STRESS_DIR)/rnd-c2.c2
 	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(STRESS_DIR)/cart +stress +frames=6 $(STRESS_LAT)
+
+# Metal Slug 3's cartridge hardware (FEAT-092), with a self-written program: P ROM banks at
+# $2FFFE4 as each SMA chip numbers them, its check word, and a 512 KB S ROM banked by row;
+# then the same image as an older tool would have laid it out (a 128 KB S ROM, its old place).
+BANKS_DIR := $(BUILD_DIR)/banks
+banks_check: $(SIM_BIN) demo
+	mkdir -p $(BANKS_DIR)
+	$(IMAGE) banks-gfx $(BANKS_DIR)
+	@set -e; for t in green white; do w=$$([ $$t = white ] && echo 1 || echo 0); \
+	    $(VASM) -Fbin -m68000 -no-opt -quiet -DWHITE=$$w -o $(BANKS_DIR)/$$t.bin $(NG_ROOT)/sw/ng_zed_banks.s; \
+	    $(IMAGE) image $(BANKS_DIR)/$$t --be --board sma-$$t --bios $(BANKS_DIR)/$$t.bin --p $(BANKS_DIR)/banks-p1.bin \
+	        --s $(BANKS_DIR)/banks-s1.s1 --m $(DEMO_DIR)/ng_zed_demo_z80.bin \
+	        --c $(DEMO_DIR)/demo-c1.c1 $(DEMO_DIR)/demo-c2.c2; \
+	    (cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(BANKS_DIR)/$$t +banks +frames=4); \
+	done
+	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(BANKS_DIR)/green +banks +old_s +frames=4
 
 clean:
 	rm -rf $(BUILD_DIR)

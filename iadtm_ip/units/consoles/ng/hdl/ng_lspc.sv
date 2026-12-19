@@ -81,6 +81,8 @@ module ng_lspc
     //------------------------------------------//---------------------------------------
     input  wire  [15:0]   i_vr_adr,             // Slow VRAM address (A15 ignored)
     output logic [15:0]   o_vr_dat,             // Slow VRAM word, one clock after the address
+    output logic          o_vw_wr,              // Pulse: the 68000 writes slow VRAM (i_dat)
+    output logic [14:0]   o_vw_adr,             // ... at this address
     input  wire  [10:0]   i_vf_adr,             // Fast VRAM address ($8000 + this)
     output logic [15:0]   o_vf_dat,             // Fast VRAM word, one clock after the address
     //------------------------------------------//---------------------------------------
@@ -159,6 +161,8 @@ module ng_lspc
     //-----------------------------------------------------------------------------------
     assign c_wr          = i_sel && i_wr;
     assign c_vram_wr     = c_wr && (i_adr == R_VRAMRW);
+    assign o_vw_wr       = c_vram_wr && !r_vadr[15];
+    assign o_vw_adr      = r_vadr[14:0];
     assign c_first       = r_pal ? LINE_FIRST_P : LINE_FIRST_N;
     assign c_line_end    = i_ce_pix && (r_hcnt == H_LAST);
     assign c_next_line   = (r_line == LINE_LAST) ? c_first : r_line + 9'd1;

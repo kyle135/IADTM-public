@@ -62,6 +62,8 @@ module ng
     input  wire           i_prom_ack,           // Pulse, a clock or more after the request
     input  wire  [15:0]   i_prom_dat,           // P ROM data, with i_prom_ack
     output logic          o_pbank_wr,           // Write pulse to $200000-$2FFFFF
+    input  wire  [ 1:0]   i_cart_type,          // P ROM banking (see ng_cart); static
+    input  wire           i_fix_banked,         // S ROM banked by row (ng_fix_bank); static
     //------------------------------------------//---------------------------------------
     // System ROM                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -102,7 +104,7 @@ module ng
     //------------------------------------------//---------------------------------------
     input  wire           i_pal,                // Mode pin: 1 = 312 lines, latched at reset
     output logic          o_fixrom_req,         // S ROM (fix tiles): read a tile row
-    output logic [14:0]   o_fixrom_adr,         // S ROM row: {tile, row}
+    output logic [16:0]   o_fixrom_adr,         // S ROM row: {bank, tile, row}
     input  wire           i_fixrom_ack,         // S ROM row ready, 1-29 clocks after
     input  wire  [31:0]   i_fixrom_dat,         // The row's 4 bytes (see ng_fix)
     output logic          o_crom_req,           // C ROM (sprite tiles): read a tile row
@@ -262,6 +264,10 @@ module ng
     wire  [ 7:0]  w_sys_latch;                  // System latch (palette bank: bit 7)
     wire  [15:0]  w_vr_adr;                     // Slow VRAM read port address
     wire  [15:0]  w_vr_dat;                     // Slow VRAM read port data
+    wire          w_vw_wr;                      // The 68000 writes slow VRAM
+    wire  [14:0]  w_vw_adr;                     // ... at this address
+    wire  [ 1:0]  w_fix_bank;                   // S ROM bank of this line (ng_fix_bank)
+    wire  [14:0]  w_fix_row;                    // ng_fix: {tile, row}
     wire          w_fix_vr_req;                 // ng_fix takes the slow port this clock
     wire  [15:0]  w_fix_vr_adr;                 // ng_fix: its address
     wire  [14:0]  w_spr_vs_adr;                 // ng_sprite: slow VRAM address
@@ -313,6 +319,7 @@ module ng
     assign o_mon_vrom_late = w_adpcma_late | w_adpcmb_late;
     // The slow VRAM read port: ng_fix in its map clock, ng_sprite in the others.
     assign w_vr_adr       = w_fix_vr_req ? w_fix_vr_adr : {1'b0, w_spr_vs_adr};
+    assign o_fixrom_adr   = {w_fix_bank, w_fix_row};
     assign o_zmon_reply   = w_snd_reply;
 
     //-----------------------------------------------------------------------------------
@@ -436,6 +443,7 @@ module ng
         .i_adr              ( w_adr             ), // [I][23] A23-A1
         .i_pbank_wr         ( o_pbank_wr        ), // [I][1]  Write to $200000-$2FFFFF
         .i_wdat             ( w_dat             ), // [I][16] Write data
+        .i_type             ( i_cart_type       ), // [I][2]  Cartridge type
         .o_ready            ( w_prom_ready      ), // [O][1]  Word arrived
         .o_dat              ( w_prom_dat        ), // [O][16] Word
         .o_bank             ( o_mon_pbank       ), // [O][3]  Bank latch
@@ -661,6 +669,8 @@ module ng
         .o_dat              ( w_lspc_dat        ), // [O][16] Read data
         .i_vr_adr           ( w_vr_adr          ), // [I][16] Slow VRAM read address
         .o_vr_dat           ( w_vr_dat          ), // [O][16] Slow VRAM read data
+        .o_vw_wr            ( w_vw_wr           ), // [O][1]  Slow VRAM write pulse
+        .o_vw_adr           ( w_vw_adr          ), // [O][15] Its address
         .i_vf_adr           ( w_vf_adr          ), // [I][11] Fast VRAM read address
         .o_vf_dat           ( w_vf_dat          ), // [O][16] Fast VRAM read data
         //-----------------------------------------//------------------------------------
@@ -706,13 +716,28 @@ module ng
         .o_vr_adr           ( w_fix_vr_adr      ), // [O][16] VRAM read address
         .i_vr_dat           ( w_vr_dat          ), // [I][16] VRAM read data
         .o_srom_req         ( o_fixrom_req      ), // [O][1]  S ROM row request
-        .o_srom_adr         ( o_fixrom_adr      ), // [O][15] S ROM row: {tile, row}
+        .o_srom_adr         ( w_fix_row         ), // [O][15] S ROM row: {tile, row}
         .i_srom_ack         ( i_fixrom_ack      ), // [I][1]  S ROM row ready
         .i_srom_dat         ( i_fixrom_dat      ), // [I][32] S ROM row bytes
         .o_de               ( w_fix_de          ), // [O][1]  Active pixel
         .o_opaque           ( w_fix_opaque      ), // [O][1]  Opaque fix pixel
         .o_idx              ( w_fix_idx         ), // [O][8]  {palette, color}
         .o_late             ( o_mon_fix_late    )); // [O][1]  Row too late
+
+    ng_fix_bank u_ng_fix_bank                      //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ena              ( i_fix_banked      ), // [I][1]  A banked S ROM
+        .i_ce_pix           ( o_ce_pix          ), // [I][1]  Master / 4
+        .i_hcnt             ( o_mon_hcnt        ), // [I][9]  Pixel in the line
+        .i_line             ( o_mon_line        ), // [I][9]  Line counter
+        .i_vw_wr            ( w_vw_wr           ), // [I][1]  Slow VRAM write pulse
+        .i_vw_adr           ( w_vw_adr          ), // [I][15] Its address
+        .i_vw_dat           ( w_dat             ), // [I][16] Its data
+        .o_bank             ( w_fix_bank        )); // [O][2]  S ROM bank
 
     /* verilator lint_off PINCONNECTEMPTY */
     ng_sprite u_ng_sprite                          //------------------------------------

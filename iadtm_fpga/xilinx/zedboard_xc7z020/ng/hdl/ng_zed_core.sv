@@ -208,7 +208,9 @@ module ng_zed_core
     wire  [16:1]  w_srom_adr;
     wire  [18:0]  w_mrom_adr;
     wire  [7:0]   w_mrom_dat, w_vrom_dat, w_vromb_dat;
-    wire  [14:0]  w_fix_adr;
+    wire  [16:0]  w_fix_adr;
+    wire  [1:0]   w_cart_type;
+    wire          w_fix_banked;
     wire  [31:0]  w_fix_dat;
     wire  [23:0]  w_crom_adr, w_vrom_adr, w_vromb_adr;
     wire  [63:0]  w_crom_dat;
@@ -216,6 +218,7 @@ module ng_zed_core
     ng_zed_mem #( .BASE ( BASE ) ) u_mem (
         .i_sclk ( i_clk ), .i_fclk ( i_fclk ), .i_frst_n ( r_mrst_n ),
         .o_run ( w_mem_run ), .o_no_rom ( o_no_rom ), .o_err ( w_mem_err ),
+        .o_cart_type ( w_cart_type ), .o_fix_banked ( w_fix_banked ),
         .i_hold ( r_hold_s[1] ), .o_idle ( w_mem_idle ), .i_loading ( w_sd_busy || w_wr_busy ),
         .i_prom_req ( w_prom_req ), .i_prom_adr ( w_prom_adr ), .o_prom_ack ( w_prom_ack ), .o_prom_dat ( w_prom_dat ),
         .i_srom_adr ( w_srom_adr ), .o_srom_dat ( w_srom_dat ),
@@ -247,6 +250,7 @@ module ng_zed_core
         .o_prom_rd     (            ), .o_prom_adr    ( w_prom_adr ), .i_prom_dat ( w_prom_dat ),
         .o_prom_req    ( w_prom_req ), .i_prom_ack    ( w_prom_ack ),
         .o_pbank_wr    (            ),
+        .i_cart_type   ( w_cart_type ), .i_fix_banked ( w_fix_banked ),
         .o_srom_rd     (            ), .o_srom_adr    ( w_srom_adr ), .i_srom_dat ( w_srom_dat ),
         .o_dev_sel     (            ), .o_dev_rd      (            ), .o_dev_wr   (            ),
         .o_dev_adr     (            ), .o_dev_be      (            ), .o_dev_dat  (            ),

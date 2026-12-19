@@ -77,7 +77,7 @@ module ng_cart_tb;
     logic [18:0] mrom_adr;
     logic [15:0] prom_dat = '0, srom_dat;
     logic [ 7:0] mrom_dat_rom, mrom_dat = '0;
-    logic [14:0] fix_adr;
+    logic [16:0] fix_adr;
     logic        fix_req, fix_ack = 1'b0;
     logic [31:0] fix_dat = '0;
     logic        fix_late, spr_late;
@@ -111,6 +111,7 @@ module ng_cart_tb;
         .o_prom_rd     (          ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
         .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
         .o_pbank_wr    (          ),
+        .i_cart_type   ( 2'd0 ), .i_fix_banked ( 1'b0 ),
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     (          ), .o_dev_rd      (          ), .o_dev_wr   (          ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      (          ), .o_dev_dat  (          ),
@@ -296,7 +297,7 @@ module ng_cart_tb;
             if (fix_req) begin
                 check(fix_left == 0, "cart_ports", "an S ROM request before the last one's acknowledge");
                 fix_left = lat(FIX_MAX_LAT);
-                fix_q = fix_row(fix_adr);
+                fix_q = fix_row(fix_adr[14:0]);
                 n_fix++;
             end
             if (fix_left != 0 && --fix_left == 0) begin f_ack = 1'b1; f_dat = fix_q; end

@@ -23,11 +23,15 @@
 //                      takes it (128 bytes a tile)
 //        +0x0400_0000  P ROM, 16 MB: big-endian words, P1 then P2
 //        +0x0500_0000  V ROM, 16 MB: bytes (ADPCM-A and ADPCM-B both read it)
-//        +0x0600_0000  S ROM, 128 KB: one 4-byte word per fix tile row, as ng_fix takes it
+//        +0x0600_0000  S ROM of an image made before 2026-12-19 (flag 8 clear): 128 KB
 //        +0x0602_0000  M ROM, 512 KB
 //        +0x0610_0000  system ROM (BIOS), 128 KB: big-endian words
 //        +0x0620_0000  descriptor, 32 bytes: "IADTM-NG", then big-endian 32-bit masks:
-//                      P words - 1, C tiles - 1, V bytes - 1, M bytes - 1, S tiles - 1
+//                      P words - 1, C tiles - 1, V bytes - 1, M bytes - 1, S tiles - 1,
+//                      then the flags: D1-D0 ng's i_cart_type, D4 i_fix_banked, D8 the S
+//                      ROM is at +0x0630_0000. Older images have 0 there
+//        +0x0630_0000  S ROM, up to 512 KB: one 4-byte word per fix tile row, as ng_fix
+//                      takes it
 //      Each ROM is padded to a power of two, so its mask wraps the addresses.
 //
 //      Boot (after reset, the caches' tag clear and the SD card's copy, i_loading): the
@@ -64,6 +68,8 @@ module ng_zed_mem
     output logic          o_run,                // On i_sclk: the system ROM is in, ng may run
     output logic          o_no_rom,             // On i_sclk: no descriptor
     output logic          o_err,                // On i_sclk: AXI error
+    output logic [1:0]    o_cart_type,          // On i_sclk: ng's i_cart_type
+    output logic          o_fix_banked,         // On i_sclk: ng's i_fix_banked
     input  wire           i_hold,               // On i_fclk: start no more bursts
     output logic          o_idle,               // On i_fclk: no burst outstanding
     input  wire           i_loading,            // On i_fclk: the DDR is still being written
@@ -81,7 +87,7 @@ module ng_zed_mem
     output logic          o_mrom_ack,
     output logic [7:0]    o_mrom_dat,
     input  wire           i_fix_req,
-    input  wire  [14:0]   i_fix_adr,
+    input  wire  [16:0]   i_fix_adr,
     output logic          o_fix_ack,
     output logic [31:0]   o_fix_dat,
     input  wire           i_crom_req,
@@ -137,7 +143,10 @@ module ng_zed_mem
     logic [18:0]          r_cmask;              // C tiles - 1
     logic [23:0]          r_vmask;
     logic [18:0]          r_mmask;
-    logic [11:0]          r_smask;              // S tiles - 1
+    logic [13:0]          r_smask;              // S tiles - 1
+    logic [1:0]           r_cart_type;          // The flags
+    logic                 r_fix_banked;
+    logic                 r_s_high;
 
     //-----------------------------------------------------------------------------------
     // The ports: requests sampled when fresh, acknowledges changed when fresh
@@ -146,7 +155,7 @@ module ng_zed_mem
     logic                 q_preq, q_mreq, q_freq, q_creq, q_areq, q_breq;
     logic [23:1]          q_padr;
     logic [18:0]          q_madr;
-    logic [14:0]          q_fadr;
+    logic [16:0]          q_fadr;
     logic [23:0]          q_cadr, q_aadr, q_badr;
     // The M ROM request, first on the master clock: its address is the Z80's, combinational
     logic                 r_mreq = 1'b0;
@@ -166,7 +175,7 @@ module ng_zed_mem
     // Byte addresses in each region
     wire  [23:0]          w_p_adr = {q_padr & r_pmask, 1'b0};
     wire  [18:0]          w_m_adr = q_madr & r_mmask;
-    wire  [16:0]          w_s_adr = {q_fadr[14:3] & r_smask, q_fadr[2:0], 2'b00};
+    wire  [18:0]          w_s_adr = {q_fadr[16:3] & r_smask, q_fadr[2:0], 2'b00};
     wire  [18:0]          w_c_tile = q_cadr[22:4] & r_cmask;   // Tiles beyond 2^19: wrapped
     wire  [25:0]          w_c_adr  = {w_c_tile, q_cadr[3:0], 3'b000};
     wire  [23:0]          w_a_adr = q_aadr & r_vmask;
@@ -191,10 +200,13 @@ module ng_zed_mem
         .o_ar_req ( w_ar_req[0] ), .o_ar_addr ( w_ar_addr[0] ), .o_ar_len ( w_ar_len[0] ),
         .o_ar_burst ( w_ar_burst[0] ), .i_ar_ack ( w_ar_ack[0] ),
         .i_r_valid ( w_r_valid[0] ), .i_r_data ( i_rdata ), .i_r_last ( i_rlast ));
-    ng_zed_cache #( .AW(17), .LINE_LG(5), .IDX_W(8), .BASE(S_BASE) ) u_s (
+    // The S ROM's region starts 3 MB further up unless the image is an old one
+    wire  [31:0]          w_s_ar_addr;
+    assign w_ar_addr[1] = w_s_ar_addr | (r_s_high ? 32'h0030_0000 : 32'd0);
+    ng_zed_cache #( .AW(19), .LINE_LG(5), .IDX_W(8), .BASE(S_BASE) ) u_s (
         .i_clk ( i_fclk ), .i_rst_n ( i_frst_n ), .o_ready ( w_ready[1] ),
         .i_req ( w_req[1] ), .i_adr ( w_s_adr ), .o_ack ( w_ack[1] ), .o_beat ( w_beat[1] ),
-        .o_ar_req ( w_ar_req[1] ), .o_ar_addr ( w_ar_addr[1] ), .o_ar_len ( w_ar_len[1] ),
+        .o_ar_req ( w_ar_req[1] ), .o_ar_addr ( w_s_ar_addr ), .o_ar_len ( w_ar_len[1] ),
         .o_ar_burst ( w_ar_burst[1] ), .i_ar_ack ( w_ar_ack[1] ),
         .i_r_valid ( w_r_valid[1] ), .i_r_data ( i_rdata ), .i_r_last ( i_rlast ));
     ng_zed_cache #( .AW(24), .LINE_LG(5), .IDX_W(7), .BASE(V_BASE) ) u_va (
@@ -302,6 +314,7 @@ module ng_zed_mem
             r_bios_beat <= '0;
             r_running   <= 1'b0;
             r_pmask <= '0; r_cmask <= '0; r_vmask <= '0; r_mmask <= '0; r_smask <= '0;
+            r_cart_type <= '0; r_fix_banked <= 1'b0; r_s_high <= 1'b0;
         end
         else case (r_boot)
             B_WAIT:    if (&w_ready && !i_loading) r_boot <= B_DESC_AR;
@@ -312,7 +325,12 @@ module ng_zed_mem
                     2'd0: r_mark_ok <= (i_rdata == MARK);
                     2'd1: begin r_pmask <= 23'(be32(i_rdata[31:0])); r_cmask <= 19'(be32(i_rdata[63:32])); end
                     2'd2: begin r_vmask <= 24'(be32(i_rdata[31:0])); r_mmask <= 19'(be32(i_rdata[63:32])); end
-                    default: r_smask <= 12'(be32(i_rdata[31:0]));
+                    default: begin
+                        r_smask      <= 14'(be32(i_rdata[31:0]));
+                        r_cart_type  <= i_rdata[57:56];     // The flags' last byte
+                        r_fix_banked <= i_rdata[60];
+                        r_s_high     <= i_rdata[48];        // ... and the one before
+                    end
                 endcase
                 if (i_rlast) r_boot <= r_mark_ok ? B_BIOS_AR : B_NONE;
             end
@@ -399,6 +417,8 @@ module ng_zed_mem
         o_run    <= r_running;
         o_no_rom <= (r_boot == B_NONE);
         o_err    <= r_rerr;
+        o_cart_type  <= r_cart_type;
+        o_fix_banked <= r_fix_banked;
     end : STATUS
 
 endmodule : ng_zed_mem
