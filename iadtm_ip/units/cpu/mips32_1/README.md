@@ -135,7 +135,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
 | `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.65) | 74 checks pass (little- and big-endian) |
 | `mips32_1_ocd_tb` (`make verilator_ocd_check`) | 2026-12-16, Verilator 5.052, OpenOCD 0.12.0 (rev 7.65) | 18 checks pass little-endian and 18 big-endian |
-| `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-19, Verilator 5.052 (rev 7.70) | 95 checks pass; 123 with `SMALL_PAGES` |
+| `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-19, Verilator 5.052 (rev 7.71) | 111 checks pass; 139 with `SMALL_PAGES`; 155 with `SMALL_PAGES` and `N = 32` |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
 
@@ -804,7 +804,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `T` | `26` | Jump target field width (bits) |
 | `R` | `32` | Number of general-purpose registers |
 | `O` | `$clog2(R)` = `5` | Register address width (bits) |
-| `N` | `16` | Dual TLB entries (must match both MMUs and CP0) |
+| `N` | `16` | Dual TLB entries, 16 or 32 (the core passes it to both MMUs and CP0; the SoC wrappers call it `TLB_ENTRIES`). Yosys for the Virtex-5 maps one MMU to 1,986 LUTs and 1,392 flip-flops with 16 entries, 3,732 and 2,784 with 32; the core has two |
 | `CORE_ID` | `0` | EBase.CPUNum; unique per core in a multicore SoC |
 | `LINE_PORT` | `0` | 1: an outside I-cache answers the line port ([§6.6](#66-cache-maintenance-line-port-and-llsc)) |
 | `ICACHE_CFG` / `DCACHE_CFG` | `0` | Config1 {S, L, A} fields of the outside caches; 0 = none |
@@ -2002,7 +2002,7 @@ against a predictor.
 | `hvl/mips32_1_ejtag_tb.sv` | **Complete** | The EJTAG probe side seen from a probe: the TAP, the ECR, EjtagBrk, dmseg accesses, FASTDATA, EJTAGBOOT; 74 checks (`verilator_ejtag_check`) |
 | `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
-| `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; 95 checks, 123 with `SMALL_PAGES` (`verilator_tlb_check` runs both) |
+| `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; then every entry in use at once (T23). 111 checks, 139 with `SMALL_PAGES`, 155 with 32 entries too (`verilator_tlb_check` runs all three) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
 
 ### 8.2 Test Cases / Workloads
@@ -2317,7 +2317,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
 - Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
-- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48; step 12, 1 KB pages (`SMALL_PAGES`), is done and passes `verilator_tlb_check` (`FEAT-051`).
+- Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48; step 12, 1 KB pages (`SMALL_PAGES`), and step 13, the 32-entry TLB (`N = 32`), are done and pass `verilator_tlb_check` (`FEAT-051`).
 
 ---
 
@@ -2328,6 +2328,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.71 | 2026-12-19 | _pending_ | **The 32-entry TLB is tested (step 13 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `N = 32` needed no RTL change. `mips32_1_tlb_tb` takes the size, and its new T23 uses every entry at once; the SoC wrappers take `TLB_ENTRIES`. | `FEAT-051` (in part) |
 | 7.70 | 2026-12-19 | `12992561` | **1 KB TLB pages (step 12 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** New parameter `SMALL_PAGES` (default 0; ignored in the R3000A mode), on the core and the three SoC wrappers: Config3.SP, PageGrain.ESP, PageMask.MaskX, EntryHi.VPN2X and PFN[27:6]. `verilator_tlb_check` now builds both ways: 95 and 123 checks. | `FEAT-051` (in part) |
 | 7.69 | 2026-12-19 | `f5126984` | **The ML505's Yosys netlist needs no slower TCK than the RTL (`BUG-090`).** Its FASTDATA failure at 24 core clocks per TCK was OpenOCD's one-second real-time limit against a slow simulation. `make netlist_check` in the ML505 directory compares the netlist's bus cycles with the RTL's: identical at 16, 24 and 48. No change to the core. | `BUG-090` (in part) |
 | 7.68 | 2026-12-18 | `a05ff622` | **R3000A mode: an interrupt is taken at the instruction after a COP2 command, never at the command.** On the R3000A the command runs although EPC points at it, and the PS1's BIOS returns past it; the core killed it, so it was lost. `gte_irq.S` and random GTE programs with interrupts check it in the PS1's `make cpu_trace`. | |

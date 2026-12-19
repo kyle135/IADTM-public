@@ -7,8 +7,8 @@
 //  Module:      mips32_1x4_opts_tb
 //  Description:
 //      The mips32_1 options and per-core inputs that mips32_1x4 passes through (FEAT-051).
-//      OPTS = 1 builds every core with SHADOW_SETS = 4, BIG_ENDIAN, EJTAG, MIPS16
-//      and SMALL_PAGES;
+//      OPTS = 1 builds every core with SHADOW_SETS = 4, BIG_ENDIAN, EJTAG, MIPS16,
+//      SMALL_PAGES and a 32-entry TLB;
 //      OPTS = 0 builds the defaults. Every core runs the same ROM program from reset:
 //        - s2 = its log at physical core * 0x40 (kseg1);
 //        - Status.NMI or Status.SR set (an NMI or a soft reset, which enter at the reset
@@ -63,7 +63,7 @@ module mips32_1x4_opts_tb #(
     wire [31:0] d_HRDATA = (d_dp && !d_dp_wr) ? ram[d_dp_adr[11:2]] : 32'hDEAD_BEEF;
 
     mips32_1x4 #(.SHADOW_SETS(OPTS ? 4 : 1), .BIG_ENDIAN(OPTS), .EJTAG(OPTS), .MIPS16(OPTS),
-                 .SMALL_PAGES(OPTS)) u_dut (
+                 .SMALL_PAGES(OPTS), .TLB_ENTRIES(OPTS ? 32 : 16)) u_dut (
         .clk(clk), .rst_n(rst_n),
         .i_HSEL(i_HSEL), .i_HADDR(i_HADDR), .i_HWRITE(i_HWRITE), .i_HSIZE(i_HSIZE),
         .i_HTRANS(i_HTRANS), .i_HPROT(i_HPROT), .i_HWDATA(i_HWDATA),
@@ -233,6 +233,8 @@ module mips32_1x4_opts_tb #(
                   $sformatf("core %0d: Config.BE = %0d (%h)", c, OPTS, log_word(c, LOG_CONFIG)));
             check(log_word(c, LOG_CONFIG1)[2:1] == {OPTS, OPTS},
                   $sformatf("core %0d: Config1.CA = EP = %0d (%h)", c, OPTS, log_word(c, LOG_CONFIG1)));
+            check(log_word(c, LOG_CONFIG1)[30:25] == (OPTS ? 6'd31 : 6'd15),
+                  $sformatf("core %0d: Config1.MMUSize-1 = %0d (%h)", c, OPTS ? 31 : 15, log_word(c, LOG_CONFIG1)));
             check(log_word(c, LOG_CONFIG3)[4] == OPTS,
                   $sformatf("core %0d: Config3.SP = %0d (%h)", c, OPTS, log_word(c, LOG_CONFIG3)));
             check(log_word(c, LOG_SRSCTL)[29:26] == (OPTS ? 4'd3 : 4'd0),

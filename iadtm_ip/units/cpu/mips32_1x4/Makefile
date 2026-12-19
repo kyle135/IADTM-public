@@ -312,7 +312,7 @@ fpu_check:
 	@test "$$(grep -c '^PASS: mips32_1x4_fpu_tb' fpu_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
 
 # mips32_1 options and per-core inputs (FEAT-051): OPTS = 1 builds SHADOW_SETS = 4, BIG_ENDIAN,
-# EJTAG, MIPS16 and SMALL_PAGES on every core, OPTS = 0 the defaults; nmi, soft_reset and dint each reach
+# EJTAG, MIPS16 and SMALL_PAGES on every core, with 32 TLB entries, OPTS = 0 the defaults; nmi, soft_reset and dint each reach
 # one core only
 opts_check:
 	@rm -rf obj_dir_opts_tb_0 obj_dir_opts_tb_1 opts_check.log

@@ -116,8 +116,8 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   FCSR and FP datapath); 0 builds it without one (Config1.FP = 0, CP1 encodings raise
   Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
   software saves FP state per thread (see the `coprocessor_1` README §6.1).
-- **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0) and
-  `SMALL_PAGES` (0) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
+- **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0),
+  `SMALL_PAGES` (0) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
   `EIC_ENABLE` is not offered: `mips32_1x4_irq_ctrl` routes `hw_irq`. Ports `nmi`,
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as
@@ -257,7 +257,7 @@ cd iadtm_ip/units/cpu/mips32_1x4/host
 | **mips32_1x4_tb.sv** | Directed four-client fairness, reset, and AHB wait-state regression |
 | **mips32_1x4_irq_ctrl_tb.sv** | `mips32_1x4_irq_ctrl` against a reference model: every register, routing, sub-word stores, stalled address and data phases, and 60,000 random bus operations. `make irq_ctrl_check` |
 | **mips32_1x4_fpu_tb.sv** | Per-core FPU with `FPU_ENABLE = 4'b0111` (`make fpu_check`, with and without random stalls): all four cores run at once, each sets FCSR.RM to its CPUNum and divides 1.0 by 3.0, so cores 0-2 log 1/3 rounded in their own mode, 2·(CPUNum + 1) from their own FPRs and their own FCSR; core 3 logs Config1.FP = 0 and takes Coprocessor Unusable (CE = 1) on its CTC1 |
-| **mips32_1x4_opts_tb.sv** | FEAT-051 options and per-core inputs (`make opts_check`: `OPTS` 0 and 1, each with and without random stalls). With `OPTS = 1` every core is built with `SHADOW_SETS = 4`, `BIG_ENDIAN`, `EJTAG`, `MIPS16` and `SMALL_PAGES`, and logs Config.BE, Config1.CA/EP, Config3.SP and SRSCtl.HSS to match. Then `nmi[2]`, `soft_reset[1]` and `dint[3]` rise together: core 2 alone takes the NMI, core 1 alone the soft reset and core 3 alone the debug interrupt, each with ErrorEPC or DEPC at its spin loop. With `OPTS = 0` the fields read 0 and core 3 ignores `dint`. Seven wrapper mutants (a swapped or tied input, each option not passed) all fail it |
+| **mips32_1x4_opts_tb.sv** | FEAT-051 options and per-core inputs (`make opts_check`: `OPTS` 0 and 1, each with and without random stalls). With `OPTS = 1` every core is built with `SHADOW_SETS = 4`, `BIG_ENDIAN`, `EJTAG`, `MIPS16`, `SMALL_PAGES` and `TLB_ENTRIES = 32`, and logs Config.BE, Config1.MMUSize/CA/EP, Config3.SP and SRSCtl.HSS to match. Then `nmi[2]`, `soft_reset[1]` and `dint[3]` rise together: core 2 alone takes the NMI, core 1 alone the soft reset and core 3 alone the debug interrupt, each with ErrorEPC or DEPC at its spin loop. With `OPTS = 0` the fields read 0 and core 3 ignores `dint`. Seven wrapper mutants (a swapped or tied input, each option not passed) all fail it |
 | **mips32_1x4_run_tb.sv** | Run control with four real cores and `CORE_RUN_RESET = 4'b0001` (`make run_check`, with and without random stalls): held cores make no fetch, clearing `CORE_RUN` does not stop core 0, released cores start at their `START_PC`, a zero `START_PC` parks, a byte store leaves `START_PC` unchanged; a mutant without the reset gating fails it |
 | **mips32_1x4_irq_tb.sv** | Four real cores, with and without random bus stalls: IPI ring, an external line re-routed by each handler, simultaneous IPIs to one core, and main-loop counts that must rise by exactly one across every interrupt. `make irq_check` |
 | **ahb_4_to_1_arbiter_tb.sv** | Arbiter address and data phases, including write data that follows the data-phase owner. `make verilator_arbiter_phase_smoke` |
@@ -663,7 +663,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
-| 2026-12-19 | FEAT-051: `SMALL_PAGES` (1 KB TLB pages) passes to every core; `opts_check` reads Config3.SP. | Kyle D. Gilsdorf |
+| 2026-12-19 | FEAT-051: `SMALL_PAGES` (1 KB TLB pages) and `TLB_ENTRIES` (16 or 32) pass to every core; `opts_check` reads Config3.SP and Config1.MMUSize. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-086: EJTAG TAP chain ports `ej_*` through the cores; the GX150 top and the benches tie `ej_trst_n` low. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-051: parameters `SHADOW_SETS`, `BIG_ENDIAN`, `EJTAG` and `MIPS16` pass to every core, and ports `nmi`, `soft_reset` and `dint` (one bit per core) replace the tie-offs; the GX150 top and the benches tie them to 0. New `mips32_1x4_opts_tb` (`make opts_check`, 24-25 checks at `OPTS` 0 and 1, `WAITS` 0 and 3); seven wrapper mutants fail it. | Kyle D. Gilsdorf |
 | 2026-12-08 | `mips32_1x4_tb`'s wait-state check now drops `i_HREADY` on a falling edge and checks the address and grant on falling edges. It had set `i_HREADY` low just after a rising edge, so whether the arbiter saw it high or low at that edge depended on process order: Questa 2021.1 let the grant move and the bench stopped with "instruction grant changed while stalled" (`VER-061`). `make questa_all` and `make verilator_all` pass; `ahb_4_to_1_arbiter` changed to ignore `s_HREADY` still fails the check. | Kyle D. Gilsdorf |

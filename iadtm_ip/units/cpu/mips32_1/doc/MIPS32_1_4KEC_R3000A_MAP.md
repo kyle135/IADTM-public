@@ -12,7 +12,7 @@ Each row below lists what `mips32_1` does today, what the target does, and the p
 - **Keep:** an extension the target lacks, kept behind a parameter.
 - **Defer:** a 4KEc option left out for now (logged in `ISSUES.md` when the work starts).
 
-It began as a review document; steps 1 to 12 have since been built; only step 11's run on the board remains (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
+It began as a review document; steps 1 to 13 have since been built; only step 11's run on the board remains (§4). The 4KEc facts come from the *MIPS32 4KEc Processor Core Datasheet* (rev. 02.01, 2004) and the MIPS32 Release 2 PRA. The R3000A facts come from the IDT R3000 manuals, DuckStation, and this repository's PS1 reference model (`consoles/ps1/sw/tools/ps1_mips_ref.py`).
 
 ---
 
@@ -87,7 +87,7 @@ It began as a review document; steps 1 to 12 have since been built; only step 11
 
 | Item | mips32_1 | 4KEc | Action |
 |---|---|---|---|
-| Entries | 16 single-page | 16 or 32 **dual** entries (even/odd page pair) | **Change** to 16 dual entries (32 pages) |
+| Entries | 16 single-page | 16 or 32 **dual** entries (even/odd page pair) | **Change** to 16 dual entries (32 pages). 32 entries with `N = 32`, tested since step 13 |
 | Page size | 4 KB fixed | 4 KB to 256 MB per entry (PageMask); 1 KB as an option (PageGrain) | **Change**. 1 KB pages done in step 12, behind `SMALL_PAGES` |
 | Cache attribute | N bit (cached or not) | C[2:0] per page (2 = uncached, 3 = cacheable) | **Change** |
 | ASID | 6 bits | 8 bits | **Change** |
@@ -216,7 +216,7 @@ The CP2 port from §2.7, used by the PS1's GTE (`ps1_cpu_coprocessor_2.sv`). MFC
 
 ## 4. Order of Work
 
-Steps 2 to 10 and 12 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`, step 11 as `FEAT-086`.
+Steps 2 to 10, 12 and 13 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `FEAT-051`, step 11 as `FEAT-086`.
 
 | Step | Work | Proves it |
 |---|---|---|
@@ -232,6 +232,7 @@ Steps 2 to 10 and 12 are tracked in [`ISSUES.md`](../../../../../ISSUES.md) as `
 | 10 | MIPS16e (§2.1, §2.6). **Done 2026-12-16 in four sub-steps. 10a 2026-12-16: parameter `MIPS16` (default 0). The ISA mode (bit 0 of every jump target and EPC), MIPS32 JALX, a PC that steps by 2, and an expander ahead of the decoder that turns each 16-bit instruction, and JAL/JALX, into the MIPS32 instruction that does the same, with its target, link and "no delay slot" carried beside it; EPC bit 0 and delay-slot EPCs for MIPS16e; Config1.CA. Exception bench 521 (new M16_ALU, M16_BRANCH, M16_EXC, NO_M16, M16_BE); the default build is unchanged. 10b done 2026-12-16: EXTEND (16-bit immediates, extended branches) and ADDIUPC/LWPC (the PC replaces operand A; the jump's address in a delay slot); exception bench 552 (new M16_EXT). 10c done 2026-12-16: SAVE/RESTORE as a sequence of SW/LW micro-ops and a last ADDIU sp, holding the fetch; an exception part way through restarts it; one single step; RI in a delay slot; exception bench 594 (new M16_SAVE, M16_SVRS, M16_SSTEP). 10d: a C program from GCC 15.3.0 `-mips16 -O2` runs and matches the host build; exception bench 611 (new M16_GCC)** | `mips32_1_exception_tb` T49-T58 |
 | 11 | EJTAG probe side (§2.2, §2.6), in five sub-steps. **11a done 2026-12-16: drseg (debug mode, Debug.LSNM = 0; no bus access, no TLB exception), the Debug Control Register (INTE and NMIE hold interrupts and NMI outside debug mode; NMIP; Debug.NoDCR = 0) and `EJTAG_IBRK` (0, 2 or 4) instruction breakpoints with mask, ASID, BE and TE; the debug instruction break (DIB), precise, compares the ISA mode in PC bit 0. Exception bench T59-T61 (EJ_IBRK, EJ_NMIE, EJ_M16). 11b done 2026-12-16: `EJTAG_DBRK` (0, 1 or 2) data breakpoints with mask, ASID, NoLB/NoSB, byte-lane ignore (BAI) and value compare (BLM); the precise debug data break (DDBL/DDBS) stops a store, or a load comparing no value, before its bus access, and a load comparing a value as its read returns, its register unwritten. Exception bench 680 (new EJ_DBRK, EJ_DBRK_BE). 11c done 2026-12-16: the EJTAG 2.6 TAP on its own clock (IDCODE, IMPCODE, ADDRESS, DATA, CONTROL, ALL, EJTAGBOOT, NORMALBOOT, FASTDATA, BYPASS) with synchronized four-phase handshakes to the core; dmseg processor accesses kept off both buses and served through PrAcc, one at a time, with Psz and the program's byte lanes; dseg unmapped in debug mode; EjtagBrk as DINT; ProbTrap to 0xFF20_0200; EJTAGBOOT enters debug mode at the reset vector with no fetch from boot memory. New probe bench `mips32_1_ejtag_tb`, 74 checks. 11d done 2026-12-16: the `ej_*` ports through `mips32_1x1`, and one TAP chain through the cores of `mips32_1x2` and `mips32_1x4`; board, ASIC and PS1 tops tie the TAPs off. OpenOCD 0.12.0's `mips_m4k` drives the core in simulation through `remote_bitbang` (halt, registers, memory, FASTDATA, step, hardware breakpoint, run from RAM, `reset halt` with EJTAGBOOT), little- and big-endian. The processor-access handshake became two-phase (Gray-coded tags) for FASTDATA streaming, and a fetch past DERET is dropped.** 11e done in simulation 2026-12-17: the ML505 carries the TAP over the FPGA's own JTAG port (a USER3 register playing batches of TCK cycles), with a host bridge from OpenOCD's remote_bitbang to xsdb and hw_server; the ML505 bench passes OpenOCD's 18 checks through it, and FASTDATA needs at least 16 core clocks per TCK.** The ML505 builds again since 2026-12-17 (Yosys synthesizes the core, `BUG-090`). Still open: the same on the board | `mips32_1_exception_tb` T59-T63; `mips32_1_ejtag_tb`; `mips32_1_ocd_tb` |
 | 12 | 1 KB pages (§2.2, §2.3). **Done 2026-12-19: parameter `SMALL_PAGES` (default 0; ignored in the R3000A mode), also on `mips32_1x1`, `mips32_1x2` and `mips32_1x4`. Config3.SP = 1 and PageGrain.ESP is writable. With ESP set, PageMask.MaskX, EntryHi.VPN2X (which TLB exceptions load) and PFN[27:6] = PA[31:10] come into use; clearing ESP clears them. Entries written with ESP clear keep their 4 KB pages. `verilator_tlb_check` runs both builds: 95 checks by default, 123 with 1 KB pages** | `mips32_1_tlb_tb` T15-T22; `mips32_1x4` `opts_check` |
+| 13 | The 4KEc's 32-entry TLB (§2.3). **Done 2026-12-19: the core's `N = 32` was written in step 3 but never built; it needed no RTL change. The wrappers take it as `TLB_ENTRIES` (default 16). `verilator_tlb_check` runs three builds: 111 checks by default, 139 with 1 KB pages, 155 with 1 KB pages and 32 entries** | `mips32_1_tlb_tb` T23 (every entry in use at once); `mips32_1x4` `opts_check` |
 
 Steps 1 to 5 change the default build, so the GX150, ML505 and A-E4GX75 regressions run after each one. Step 6 adds no logic to the default build when `R3000A = 0`.
 
@@ -250,6 +251,6 @@ core and each input reaches only its own core.
 Settled 2026-12-07 (the proposed defaults):
 
 1. **Shadow sets:** `SHADOW_SETS = 1` (none) by default, with 2 and 4 as options.
-2. **JTLB size:** 16 dual entries (the 4KEc minimum).
+2. **JTLB size:** 16 dual entries (the 4KEc minimum) by default, 32 as an option (step 13).
 3. **PRId:** IADTM's 0x0049_0101 stays.
 4. **EJTAG and MIPS16e:** deferred at first; built later behind `EJTAG` (step 9) and `MIPS16` (step 10), both off by default.

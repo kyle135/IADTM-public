@@ -140,15 +140,19 @@ verilator_r2_check:
 # Directed 4KEc TLB checks (FEAT-051 step 3): register masks, Wired/Random, dual entries,
 # C, ASID and G, 16 KB pages, TLBR/TLBP/TLBWR, the TLB exceptions with EntryHi/Context,
 # Machine Check on a duplicate entry, kseg2, and a fetch through the TLB.
-# Both builds: 4 KB pages at least (the default), and 1 KB pages (SMALL_PAGES)
+# Three builds: the default, 1 KB pages (SMALL_PAGES), and the 4KEc's 32-entry TLB with both
 verilator_tlb_check:
-	$(MAKE) tlb_check_one SMALL_PAGES=0
-	$(MAKE) tlb_check_one SMALL_PAGES=1
+	$(MAKE) tlb_check_one SMALL_PAGES=0 TLB_N=16
+	$(MAKE) tlb_check_one SMALL_PAGES=1 TLB_N=16
+	$(MAKE) tlb_check_one SMALL_PAGES=1 TLB_N=32
 
+SMALL_PAGES ?= 0
+TLB_N       ?= 16
+TLB_CHECK   := $(SMALL_PAGES)_$(TLB_N)
 tlb_check_one:
-	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(TLB_TB_NAME) -GSMALL_PAGES=$(SMALL_PAGES) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(TLB_TB_NAME)_$(SMALL_PAGES) -o V$(TLB_TB_NAME) $(VERILOG_HDL_FILES) $(TLB_TB_FILE)
-	./obj_dir_$(TLB_TB_NAME)_$(SMALL_PAGES)/V$(TLB_TB_NAME) | tee tlb_check_$(SMALL_PAGES).log
-	@grep -q 'SIMULATION PASS' tlb_check_$(SMALL_PAGES).log
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(TLB_TB_NAME) -GSMALL_PAGES=$(SMALL_PAGES) -GTLB_N=$(TLB_N) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(TLB_TB_NAME)_$(TLB_CHECK) -o V$(TLB_TB_NAME) $(VERILOG_HDL_FILES) $(TLB_TB_FILE)
+	./obj_dir_$(TLB_TB_NAME)_$(TLB_CHECK)/V$(TLB_TB_NAME) | tee tlb_check_$(TLB_CHECK).log
+	@grep -q 'SIMULATION PASS' tlb_check_$(TLB_CHECK).log
 
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)

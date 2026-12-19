@@ -8,9 +8,9 @@
 // shows the translation in its result. Every exception handler logs Cause, EPC,
 // BadVAddr, EntryHi, Context, Status and its vector to RAM, steps EPC past the
 // faulting instruction and returns.
-//   T1  Config1.MMUSize-1 = 15 (16 dual entries)
+//   T1  Config1.MMUSize-1 = TLB_N - 1
 //   T2  write masks: Index, EntryHi, EntryLo0, EntryLo1, PageMask, Context
-//   T3  Wired and Random: Wired = 14 keeps Random in 14..15; MTC0 Random is ignored
+//   T3  Wired and Random: Wired = TLB_N - 2 keeps Random in the last two entries; MTC0 Random is ignored
 //   T4  a dual entry (4 KB pages): the even page cacheable and writable, the odd page
 //       uncached and clean. Loads from both pages, a store to the even page, and a
 //       store to the odd page that takes TLB Modified (EntryHi.VPN2, Context.BadVPN2)
@@ -23,7 +23,7 @@
 //   T10 Machine Check: a TLBWI that duplicates another entry, and one that overlaps a
 //       16 KB entry, take ExcCode 24 with Status.TS and leave the TLB unwritten;
 //       rewriting the same entry and a different non-global ASID are allowed
-//   T11 TLBWR with Wired = 14 writes entry 14 or 15
+//   T11 TLBWR with Wired = TLB_N - 2 writes one of the last two entries
 //   T12 kseg2 is mapped; instruction fetch through the TLB (JALR to a kuseg alias of
 //       the ROM)
 //   T13 a data address error outranks the data TLB exceptions (MIPS32 PRA table 6.1):
@@ -43,13 +43,15 @@
 //   T20 Machine Check for a 1 KB pair inside a 4 KB pair
 //   T21 instruction fetch across a 1 KB page boundary
 //   T22 ESP cleared again: 4 KB pages and the 4 KB formats
+//   In every build:
+//   T23 all TLB_N entries (16 or 32) in use at once: both pages of each, and TLBP
 // ============================================================================
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
+module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0, parameter int TLB_N = 16);
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
-    localparam int          ROM_WORDS = 2048;
+    localparam int          ROM_WORDS = 4096;
     localparam logic [31:0] LOG_PA    = 32'h0000_8000;   // exception log (kseg1 0xA000_8000)
     localparam logic [31:0] RES_PA    = 32'h0000_9000;   // results (kseg1 0xA000_9000)
 
@@ -117,7 +119,7 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
         else if (ddph && ddph_w && (ddph_addr >= LOG_PA) && (ddph_addr < RES_PA)) irq <= 6'b0;
     end
 
-    mips32_1 #(.A(32), .D(32), .O(5), .SMALL_PAGES(SMALL_PAGES)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .SMALL_PAGES(SMALL_PAGES), .N(TLB_N)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -226,6 +228,14 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
         return {4'd0, pa[31:10], c, d, v, g};
     endfunction
 
+    // T23: the pair entry n maps; the frames run the other way, so no two entries agree
+    function automatic logic [31:0] t23_va(input int n);
+        return 32'h1000_0000 + 32'(n * 'h2000);
+    endfunction
+    function automatic logic [31:0] t23_pa(input int n);
+        return 32'h0300_0000 - 32'(n * 'h1_2000);
+    endfunction
+
     task automatic check(input bit cond, input string name);
         if (cond) begin
             pass_count++;
@@ -310,7 +320,7 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
         emit(mtc0(T2, C_PMASK));   emit(EHB); emit(mfc0(T1, C_PMASK));   res(T1, 5);
         emit(mtc0(T2, C_CONTEXT)); emit(EHB); emit(mfc0(T1, C_CONTEXT)); res(T1, 6);
         // T3
-        setc0(C_WIRED, 32'd14);
+        setc0(C_WIRED, 32'(TLB_N - 2));
         emit(mfc0(T1, C_WIRED));  res(T1, 7);
         emit(mfc0(T1, C_RANDOM)); res(T1, 8);
         emit(mfc0(T1, C_RANDOM)); res(T1, 9);
@@ -394,7 +404,7 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
         setc0(C_HI, 32'h0000_0005);
         emit(lw(T1, T3, 16'h0008));  res(T1, 29);          // ASID 5: entry 0
         // T11: TLBWR with Wired = 14
-        setc0(C_WIRED, 32'd14);
+        setc0(C_WIRED, 32'(TLB_N - 2));
         setc0(C_HI,  32'h0300_0005);
         setc0(C_LO0, elo(20'h00ABC, 3'd3, 1, 1, 0));
         setc0(C_LO1, elo(20'h00ABD, 3'd3, 1, 1, 0));
@@ -537,11 +547,7 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
             emit(mfc0(T1, C_LO0));   res(T1, 96);
             emit(mfc0(T1, C_PMASK)); res(T1, 97);
         end
-        res(K1, 98);                                       // log pointer at the end
-        // Done
-        li(T1, 32'h0000_D0D0);
-        res(T1, 63);
-        emit(32'h1000_FFFF);                               // b .
+        emit(jmp(32'h2000));                               // T23
         emit(NOP);
         if (pc > 32'h1800) $fatal(1, "program overlaps the T21 routine at 0x1800");
         pc = 32'h1800;                                     // T21: VA 0x00B0_0400
@@ -549,6 +555,28 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
         emit(jr(RA));   emit(NOP);
         pc = 32'h1FFC;                                     // T21: VA 0x00B0_03FC
         emit(addiu(S0, ZERO, 16'h5600));
+
+        // T23: every entry in use at once: 4 KB pairs from 0x1000_0000, then a load from
+        // each odd page and a TLBP of each pair
+        pc = 32'h2000;
+        for (int n = 0; n < TLB_N; n++)
+            tlbwi_at(n, t23_va(n) | 32'h5, elo(20'(t23_pa(n) >> 12), 3'd3, 1, 1, 0),
+                     elo(20'((t23_pa(n) >> 12) + 1), 3'd3, 1, 1, 0), 32'h0);
+        for (int n = 0; n < TLB_N; n++) begin
+            li(T3, t23_va(n));
+            emit(lw(T1, T3, 16'h0024)); res(T1, 100 + 3 * n);
+            emit(lw(T1, T3, 16'h1048)); res(T1, 101 + 3 * n);
+            setc0(C_HI, t23_va(n) | 32'h5);
+            emit(TLBP); emit(EHB);
+            emit(mfc0(T1, C_INDEX)); res(T1, 102 + 3 * n);
+        end
+        res(K1, 98);                                       // log pointer at the end
+        // Done
+        li(T1, 32'h0000_D0D0);
+        res(T1, 63);
+        emit(32'h1000_FFFF);                               // b .
+        emit(NOP);
+        if (pc > 4 * ROM_WORDS) $fatal(1, "program longer than the ROM");
     end
 
     //-------------------------------------------------------------------------
@@ -574,19 +602,19 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
 
         check(rslot(63) == 32'h0000_D0D0, "program reached its end");
         // T1
-        check(rslot(0)[30:25] == 6'd15, $sformatf("T1 Config1.MMUSize-1 = 15 (%08h)", rslot(0)));
+        check(rslot(0)[30:25] == 6'(TLB_N - 1), $sformatf("T1 Config1.MMUSize-1 = %0d (%08h)", TLB_N - 1, rslot(0)));
         // T2
-        check(rslot(1) == 32'h0000_000F, $sformatf("T2 Index writes [3:0] only, P read-only (%08h)", rslot(1)));
+        check(rslot(1) == 32'(TLB_N - 1), $sformatf("T2 Index writes its index bits only, P read-only (%08h)", rslot(1)));
         check(rslot(2) == 32'hFFFF_E0FF, $sformatf("T2 EntryHi = VPN2, ASID[7:0] (%08h)", rslot(2)));
         check(rslot(3) == 32'h03FF_FFFF, $sformatf("T2 EntryLo0 = PFN[25:6], C, D, V, G (%08h)", rslot(3)));
         check(rslot(4) == 32'h03FF_FFFF, $sformatf("T2 EntryLo1 likewise (%08h)", rslot(4)));
         check(rslot(5) == 32'h1FFF_E000, $sformatf("T2 PageMask = Mask[28:13] (%08h)", rslot(5)));
         check(rslot(6) == 32'hFF80_0000, $sformatf("T2 Context writes PTEBase only (%08h)", rslot(6)));
         // T3
-        check(rslot(7) == 32'd14, $sformatf("T3 Wired = 14 (%0d)", rslot(7)));
+        check(rslot(7) == 32'(TLB_N - 2), $sformatf("T3 Wired = %0d (%0d)", TLB_N - 2, rslot(7)));
         for (int n = 8; n <= 11; n++)
-            check((rslot(n) == 32'd14) || (rslot(n) == 32'd15),
-                  $sformatf("T3 Random read %0d in 14..15 (%0d)", n - 7, rslot(n)));
+            check((rslot(n) == 32'(TLB_N - 2)) || (rslot(n) == 32'(TLB_N - 1)),
+                  $sformatf("T3 Random read %0d is one of the last two entries (%0d)", n - 7, rslot(n)));
         // T4
         check(rslot(12) == 32'h0012_3010, $sformatf("T4 even page: 0x0040_0010 -> 0x0012_3010 (%08h)", rslot(12)));
         check(rslot(13) == 32'h0045_6020, $sformatf("T4 odd page: 0x0040_1020 -> 0x0045_6020 (%08h)", rslot(13)));
@@ -642,7 +670,7 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
         check(rslot(29) == 32'h0012_3008, $sformatf("T10 ASID 5 still uses entry 0 (%08h)", rslot(29)));
         // T11
         check(rslot(30) == 32'h00AB_C008, $sformatf("T11 TLBWR entry translates (%08h)", rslot(30)));
-        check((rslot(31) == 32'd14) || (rslot(31) == 32'd15), $sformatf("T11 TLBWR wrote entry 14 or 15 (%0d)", rslot(31)));
+        check((rslot(31) == 32'(TLB_N - 2)) || (rslot(31) == 32'(TLB_N - 1)), $sformatf("T11 TLBWR wrote one of the last two entries (%0d)", rslot(31)));
         // T12
         check(rslot(32) == 32'h00CC_1004, $sformatf("T12 kseg2 0xC000_1004 -> 0x00CC_1004 (%08h)", rslot(32)));
         check(rslot(33) == 32'h0000_1234, $sformatf("T12 fetch through the TLB ran the routine (s0 = %08h)", rslot(33)));
@@ -734,6 +762,13 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0);
             check(rslot(94) == 32'h00BE_EC04, $sformatf("T22 ESP = 0: 4 KB odd page (%08h)", rslot(94)));
             check((rslot(95) == 32'h00A0_0005) && (rslot(96) == elo(20'h00111, 3'd3, 1, 1, 0)) && (rslot(97) == 32'h0), $sformatf("T22 ESP = 0: TLBR in the 4 KB formats (%08h, %08h, %08h)", rslot(95), rslot(96), rslot(97)));
         end
+
+        // T23
+        for (int n = 0; n < TLB_N; n++)
+            check((rslot(100 + 3*n) == t23_pa(n) + 32'h24) && (rslot(101 + 3*n) == t23_pa(n) + 32'h1048)
+                  && (rslot(102 + 3*n) == 32'(n)),
+                  $sformatf("T23 entry %0d of %0d: both pages and TLBP (%08h, %08h, %08h)", n, TLB_N,
+                            rslot(100 + 3*n), rslot(101 + 3*n), rslot(102 + 3*n)));
 
         $display("[mips32_1_tlb_tb] %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count == 0) $display("[mips32_1_tlb_tb] SIMULATION PASS");

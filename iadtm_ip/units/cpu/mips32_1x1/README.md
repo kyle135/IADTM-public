@@ -29,7 +29,7 @@ bring-up image (`iadtm_fpga/altera/cyclone_iv/a-e4gx75`).
   [`mips32_1` README](../mips32_1/README.md) §6.9). Tie `ej_trst_n` low with no probe, as the
   A-E4GX and ML505 tops do.
 - Parameters `SHADOW_SETS` (1), `EIC_ENABLE` (0), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16`
-  (0), `SMALL_PAGES` (0) and `FPU_ENABLE` (1) pass to the core; the defaults are the core's own. The
+  (0), `SMALL_PAGES` (0), `TLB_ENTRIES` (16) and `FPU_ENABLE` (1) pass to the core; the defaults are the core's own. The
   [`mips32_1` README](../mips32_1/README.md) describes each option and port.
 - Boots from `0xBFC0_0000` (physical `0x1FC0_0000`).
 
@@ -76,7 +76,7 @@ and is marked **Complete**.
 
 | Date | Change | Engineer |
 |------|--------|----------|
-| 2026-12-19 | `SMALL_PAGES` (1 KB TLB pages) passes to the core (default 0). | Kyle D. Gilsdorf |
+| 2026-12-19 | `SMALL_PAGES` (1 KB TLB pages, default 0) and `TLB_ENTRIES` (16 or 32, default 16) pass to the core. | Kyle D. Gilsdorf |
 | 2026-12-17 | `FPU_ENABLE` passes to the core (default 1); the ML505 sets 0 to fit (BUG-090). | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-086: the EJTAG TAP ports `ej_*` brought out; the A-E4GX and ML505 tops and the bench tie `ej_trst_n` low. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-051 options and ports brought out: parameters `SHADOW_SETS`, `EIC_ENABLE`, `BIG_ENDIAN`, `EJTAG`, `MIPS16`; ports `hw_irq`, `nmi`, `soft_reset`, `dint`, `eic_ss`, `eic_local`, `eic_ack` (were tied off inside). The A-E4GX top ties the new inputs to 0. Bench: all options on, NMI and soft reset restart fetch. | Kyle D. Gilsdorf |

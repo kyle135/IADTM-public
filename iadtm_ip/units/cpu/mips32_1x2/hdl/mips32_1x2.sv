@@ -50,7 +50,8 @@ module mips32_1x2
     parameter bit BIG_ENDIAN  = 1'b0,// big-endian data (BE-32)
     parameter bit EJTAG       = 1'b0,// EJTAG debug mode, the processor side
     parameter bit MIPS16      = 1'b0, // the MIPS16e ASE
-    parameter bit SMALL_PAGES = 1'b0 // 1 KB TLB pages (PageGrain)
+    parameter bit SMALL_PAGES = 1'b0, // 1 KB TLB pages (PageGrain)
+    parameter int TLB_ENTRIES = 16 // Dual TLB entries: 16 or 32
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
@@ -229,7 +230,8 @@ module mips32_1x2
                 .BIG_ENDIAN ( BIG_ENDIAN             ),
                 .EJTAG      ( EJTAG                  ),
                 .MIPS16     ( MIPS16                 ),
-                .SMALL_PAGES( SMALL_PAGES            ))
+                .SMALL_PAGES( SMALL_PAGES            ),
+                .N          ( TLB_ENTRIES            ))
             u_core
 			(	//--------------------------------------//-------------------------------
 				// Global Signals
