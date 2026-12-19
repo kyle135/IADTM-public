@@ -121,6 +121,27 @@ two AHB-Lite masters (fetch and data) into one-word accesses with byte enables o
 bus, the data side first. Until December 8, 2026 `ps1_cpu` wrapped the vendored aoR3000
 core instead, with seven PS1 options; the R3000A mode covers what those options did.
 
+The bridge runs one bus access at a time, in order, and since December 19, 2026 (ZedBoard
+rev 1.24) keeps the core waiting less:
+
+- **Stores are posted.** The core goes on as soon as the bus engine takes a store; the next
+  access waits until it is done, so a read after a store sees it.
+- **Reads start in their address phase**, and the scratchpad and the cache-control register
+  answer a cycle sooner.
+- **Line fills read ahead.** When a cacheable fetch is answered and the bus is free, the
+  next word of the same cache line is read into a one-word buffer. Any data access or other
+  fetch drops the buffer.
+
+Clocks in simulation on the DDR memory model, a loop of 32 of each (the loop's own
+instructions add about 0.3 to each figure), before and after these changes:
+
+| Operation | Before | After |
+|---|---|---|
+| Store to main RAM | 6.7 | 4.2 |
+| Load from main RAM, `ps1_ddr` cache hit | 6.6 | 5.5 |
+| Scratchpad load / store | 6.5 / 6.5 | 4.5 / 3.5 |
+| An instruction that misses the instruction cache | 5.8 | 4.1 |
+
 What the R3000A mode changes in `mips32_1`, and why the PS1 needs it:
 
 | Behavior | `mips32_1` default build | R3000A mode |

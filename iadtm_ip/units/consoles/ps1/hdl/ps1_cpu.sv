@@ -29,7 +29,9 @@
 //        * the bridge from the core's two AHB-Lite masters (fetch and data) to the PS1's
 //          one-word, acknowledged system bus, data side first. The data master's write
 //          strobes (WRITE_STROBES) become the byte enables, so SWL/SWR are one bus store
-//          as on the R3000A.
+//          as on the R3000A. A store is posted: the core goes on while the bus takes it,
+//          and later accesses wait their turn. A read starts in its address phase. While
+//          the core refills a cache line, the next word of the line is read ahead.
 //
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
 //---------------------------------------------------------------------------------------
@@ -190,10 +192,35 @@ module ps1_cpu
     logic [ 2:0] r_d_size;
     logic [31:0] r_d_rdat;
 
+    localparam logic [1:0] S_IDLE     = 2'd0;
+    localparam logic [1:0] S_ISSUE    = 2'd1;
+    localparam logic [1:0] S_WAIT_ACK = 2'd2;
+
+    logic [ 1:0] r_bus_state;
+    logic        r_bus_we;
+    logic        r_bus_is_d;            // The access in progress is the data port's
+    logic        r_internal;
+    wire  [31:0] w_internal_rdat;
+    // Read-ahead in a cache line: while the core takes one word of a line, the bus engine
+    // reads the next into a one-word buffer
+    logic        r_pf_want;             // Read the word at r_pf_adr when the bus is free
+    logic        r_pf_busy;             // The access in progress is the read-ahead's
+    logic        r_pf_claim;            // ... and the core is waiting for it
+    logic        r_pf_v;                // The buffer holds the word at r_pf_adr
+    logic [31:0] r_pf_adr;
+    logic [31:0] r_pf_dat;
+    wire         w_i_start  = !r_i_busy && w_i_hsel && w_i_htrans[1];
+    wire         w_pf_match = w_i_hprot[3] && (w_i_haddr[31:2] == r_pf_adr[31:2]);
+    wire         w_pf_hit   = w_i_start && w_pf_match && r_pf_v;
+    wire         w_pf_join  = w_i_start && w_pf_match && r_pf_busy;
     assign w_i_hready = !r_i_busy || r_i_resp;
     assign w_i_hrdata = r_i_rdat;
-    assign w_d_hready = !r_d_busy || r_d_resp;
-    assign w_d_hrdata = r_d_rdat;
+    // A store is handed to the bus engine and the core goes on (posted); a scratchpad or
+    // cache-control read answers in S_WAIT_ACK itself
+    wire         w_d_post = r_d_busy && !r_d_issued && r_d_we && (r_bus_state == S_IDLE);
+    wire         w_d_int  = (r_bus_state == S_WAIT_ACK) && r_internal && r_bus_is_d && !r_bus_we;
+    assign w_d_hready = !r_d_busy || r_d_resp || w_d_post || w_d_int;
+    assign w_d_hrdata = w_d_int ? w_internal_rdat : r_d_rdat;
 
     function automatic logic [3:0] lanes(input logic [2:0] size, input logic [1:0] adr);
         case (size)
@@ -217,18 +244,10 @@ module ps1_cpu
     //-----------------------------------------------------------------------------------
     // Bus engine: one access at a time, the data side first
     //-----------------------------------------------------------------------------------
-    localparam logic [1:0] S_IDLE     = 2'd0;
-    localparam logic [1:0] S_ISSUE    = 2'd1;
-    localparam logic [1:0] S_WAIT_ACK = 2'd2;
-
-    logic [ 1:0] r_bus_state;
     logic [31:0] r_bus_adr;
     logic [31:0] r_bus_wdat;
     logic [ 3:0] r_bus_byte_en;
-    logic        r_bus_we;
     logic        r_bus_re;
-    logic        r_bus_is_d;            // The access in progress is the data port's
-    logic        r_internal;
     logic [31:0] r_cache_control;
     logic [31:0] r_spad_rdat;
     logic [ 7:0] r_spad0 [0:255];
@@ -242,7 +261,7 @@ module ps1_cpu
     wire         w_spad_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && is_scratchpad(r_bus_adr);
     wire         w_ctrl_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && !is_scratchpad(r_bus_adr);
     wire [ 7:0]  w_spad_index = r_bus_adr[9:2];
-    wire [31:0]  w_internal_rdat = is_scratchpad(r_bus_adr) ? r_spad_rdat : r_cache_control;
+    assign       w_internal_rdat = is_scratchpad(r_bus_adr) ? r_spad_rdat : r_cache_control;
     wire [31:0]  w_lane_mask  = {{8{r_bus_byte_en[3]}}, {8{r_bus_byte_en[2]}},
                                  {8{r_bus_byte_en[1]}}, {8{r_bus_byte_en[0]}}};
     wire         w_done       = (r_bus_state == S_WAIT_ACK) && (i_bus_ack || r_internal);
@@ -263,6 +282,12 @@ module ps1_cpu
             r_i_adr         <= 32'd0;
             r_i_cacheable   <= 1'b0;
             r_i_rdat        <= 32'd0;
+            r_pf_want       <= 1'b0;
+            r_pf_busy       <= 1'b0;
+            r_pf_claim      <= 1'b0;
+            r_pf_v          <= 1'b0;
+            r_pf_adr        <= 32'd0;
+            r_pf_dat        <= 32'd0;
             r_d_busy        <= 1'b0;
             r_d_issued      <= 1'b0;
             r_d_resp        <= 1'b0;
@@ -282,11 +307,20 @@ module ps1_cpu
         end else begin
             r_i_resp <= 1'b0;
             r_d_resp <= 1'b0;
+            if (r_bus_state == S_IDLE) r_pf_want <= 1'b0;       // now or not at all
 
             // Address phases
-            if (!r_i_busy && w_i_hsel && w_i_htrans[1]) begin
+            if (w_i_start) begin
                 r_i_busy      <= 1'b1;
-                r_i_issued    <= 1'b0;
+                r_i_issued    <= w_pf_hit || w_pf_join;
+                r_pf_claim    <= w_pf_join;
+                r_pf_v        <= 1'b0;
+                if (w_pf_hit) begin
+                    r_i_resp  <= 1'b1;
+                    r_i_rdat  <= r_pf_dat;
+                    r_pf_want <= (w_i_haddr[3:2] != 2'd3);
+                    r_pf_adr  <= {w_i_haddr[31:4], w_i_haddr[3:2] + 2'd1, 2'b00};
+                end
                 r_i_adr       <= w_i_haddr;
                 r_i_cacheable <= w_i_hprot[3];
             end else if (r_i_resp) begin
@@ -298,7 +332,8 @@ module ps1_cpu
                 r_d_adr    <= w_d_haddr;
                 r_d_we     <= w_d_hwrite;
                 r_d_size   <= w_d_hsize;
-            end else if (r_d_resp) begin
+                r_pf_v     <= 1'b0;
+            end else if (r_d_resp || w_d_post || w_d_int) begin
                 r_d_busy   <= 1'b0;
             end
 
@@ -314,10 +349,38 @@ module ps1_cpu
                         r_bus_re      <= !r_d_we;
                         r_internal    <= is_internal(r_d_adr);
                         r_bus_state   <= S_ISSUE;
+                    end else if (!r_d_busy && w_d_hsel && w_d_htrans[1] && !w_d_hwrite) begin
+                        // a read's address phase: start at once
+                        r_d_issued    <= 1'b1;
+                        r_bus_is_d    <= 1'b1;
+                        r_bus_adr     <= {w_d_haddr[31:2], 2'b00};
+                        r_bus_byte_en <= lanes(w_d_hsize, w_d_haddr[1:0]);
+                        r_bus_we      <= 1'b0;
+                        r_bus_re      <= 1'b1;
+                        r_internal    <= is_internal(w_d_haddr);
+                        r_bus_state   <= S_ISSUE;
+                    end else if (w_i_start && !w_pf_hit) begin
+                        r_i_issued    <= 1'b1;
+                        r_bus_is_d    <= 1'b0;
+                        r_bus_adr     <= {w_i_haddr[31:2], 2'b00};
+                        r_bus_byte_en <= 4'b1111;
+                        r_bus_we      <= 1'b0;
+                        r_bus_re      <= 1'b1;
+                        r_internal    <= 1'b0;
+                        r_bus_state   <= S_ISSUE;
                     end else if (w_i_want) begin
                         r_i_issued    <= 1'b1;
                         r_bus_is_d    <= 1'b0;
                         r_bus_adr     <= {r_i_adr[31:2], 2'b00};
+                        r_bus_byte_en <= 4'b1111;
+                        r_bus_we      <= 1'b0;
+                        r_bus_re      <= 1'b1;
+                        r_internal    <= 1'b0;
+                        r_bus_state   <= S_ISSUE;
+                    end else if (r_pf_want) begin
+                        r_pf_busy     <= 1'b1;
+                        r_bus_is_d    <= 1'b0;
+                        r_bus_adr     <= r_pf_adr;
                         r_bus_byte_en <= 4'b1111;
                         r_bus_we      <= 1'b0;
                         r_bus_re      <= 1'b1;
@@ -334,11 +397,18 @@ module ps1_cpu
                     if (w_done) begin
                         if (r_bus_is_d) begin
                             r_d_rdat <= w_done_rdat;
-                            r_d_resp <= 1'b1;
+                            r_d_resp <= !r_bus_we && !r_internal;      // a store was posted
+                        end else if (r_pf_busy && !r_pf_claim && !w_pf_join) begin
+                            r_pf_dat <= w_done_rdat;            // nobody asked for it yet
+                            r_pf_v   <= !r_d_busy && !(w_d_hsel && w_d_htrans[1]) && !w_i_start;
                         end else begin
-                            r_i_rdat <= w_done_rdat;
-                            r_i_resp <= 1'b1;
+                            r_i_rdat  <= w_done_rdat;
+                            r_i_resp  <= 1'b1;
+                            r_pf_want <= (r_pf_busy || r_i_cacheable) && (r_bus_adr[3:2] != 2'd3);
+                            r_pf_adr  <= {r_bus_adr[31:4], r_bus_adr[3:2] + 2'd1, 2'b00};
                         end
+                        r_pf_busy   <= 1'b0;
+                        r_pf_claim  <= 1'b0;
                         r_bus_we    <= 1'b0;
                         r_bus_re    <= 1'b0;
                         r_internal  <= 1'b0;
