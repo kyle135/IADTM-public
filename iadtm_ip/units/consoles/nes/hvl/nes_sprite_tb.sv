@@ -211,10 +211,13 @@ module nes_sprite_tb;
 
         seed_background();
 
-        // Background tile 1 is opaque. Sprite tile 2 has pixel 1 at its left
+        // Background tile 1 is opaque on rows 0 and 1: OAM Y = 0 puts the sprite's top row
+        // on scanline 1, which is the tile's row 1. Sprite tile 2 has pixel 1 at its left
         // edge and pixel 2 at its right edge, with transparent pixels between.
         dut.r_chr[13'h0010] = 8'hFF;
         dut.r_chr[13'h0018] = 8'h00;
+        dut.r_chr[13'h0011] = 8'hFF;
+        dut.r_chr[13'h0019] = 8'h00;
         dut.r_chr[13'h0020] = 8'b10000000;
         dut.r_chr[13'h0028] = 8'b00000001;
 

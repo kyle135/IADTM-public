@@ -1,6 +1,6 @@
 source=smoke_progress.s
 sim_cycles=6000000
 entries=64
-frame_crc32=fd15e9aa
+frame_crc32=5fa481f4
 nmi_edges=0
 irq_edges=1

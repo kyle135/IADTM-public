@@ -281,6 +281,8 @@ module nes_vga_bg_test #(
     wire  [ 2:0] w_bg_fine_y;                       // Fine Y scroll for background rendering (0..7)
     wire  [11:0] w_bg_nt_idx;
     wire  [11:0] w_bg_attr_idx;
+    wire  [ 4:0] w_attr_coarse_x;                   // Coarse X of the tile this pixel is in
+    wire  [ 1:0] w_attr_nt_page;                    // ... and its nametable page
     wire  [ 1:0] w_bg_nt_page;
     wire  [ 7:0] w_bg_attr_byte;                    // Attribute table byte for background rendering (0..255)
     logic [1:0]  w_bg_attr_bits;                    // Attribute bits for background rendering (0..3)
@@ -651,7 +653,7 @@ module nes_vga_bg_test #(
     wire [7:0]  w_exram_tile     = w_mmc5_exram_mode[1] ? 8'h00 : w_exram_ext_cur;
     wire [7:0]  w_exram_tile_nxt = w_mmc5_exram_mode[1] ? 8'h00 : w_exram_ext_nxt;
     wire [7:0]  w_exram_attr     = w_mmc5_exram_mode[1] ? 8'h00 :
-                                   r_exram[{4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]}];
+                                   r_exram[{4'b1111, w_v_coarse_y[4:2], w_attr_coarse_x[4:2]}];
     wire [7:0]  w_ppu_nt_rdat    = f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd1 ?
                                    ((w_ppu_adr[9:6] == 4'hF) ? {4{w_mmc5_fill_attr}} : w_mmc5_fill_tile) :
                                    f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd2 ?
@@ -688,9 +690,11 @@ module nes_vga_bg_test #(
     assign w_bg_nt_idx   = {w_bg_nt_page,
                             w_v_coarse_y,  // Coarse Y scroll (5 bits)
                             w_v_coarse_x}; // Coarse X scroll (5 bits)
-    assign w_bg_attr_idx = {w_bg_nt_page, 4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]};
-    assign w_bg_attr_byte  = f_mmc5_nt_sel(w_bg_nt_page) == 2'd1 ? {4{w_mmc5_fill_attr}} :
-                             f_mmc5_nt_sel(w_bg_nt_page) == 2'd2 ? w_exram_attr :
+    // With a fine X scroll the last pixels of each eight belong to the next tile, and so
+    // does their attribute.
+    assign w_bg_attr_idx = {w_attr_nt_page, 4'b1111, w_v_coarse_y[4:2], w_attr_coarse_x[4:2]};
+    assign w_bg_attr_byte  = f_mmc5_nt_sel(w_attr_nt_page) == 2'd1 ? {4{w_mmc5_fill_attr}} :
+                             f_mmc5_nt_sel(w_attr_nt_page) == 2'd2 ? w_exram_attr :
                              r_nametable[f_nt_idx(w_bg_attr_idx)];
     // The next coarse X scroll is calculated by incrementing the current coarse X sum and
     // handling any potential carry into the nametable page.
@@ -727,6 +731,8 @@ module nes_vga_bg_test #(
     assign w_fine_x_sel    = {1'b0, w_nes_x[2:0]} + {1'b0, r_fine_x};
     assign w_use_nxt_tile = w_fine_x_sel[3];
     assign w_bit_sel       = w_fine_x_sel[2:0];
+    assign w_attr_coarse_x = w_use_nxt_tile ? w_v_coarse_x_nxt : w_v_coarse_x;
+    assign w_attr_nt_page  = w_use_nxt_tile ? w_v_nt_page_nxt  : w_bg_nt_page;
 `ifndef NES_SYNC_CHR
     assign w_sel_lo        = w_use_nxt_tile ? w_pat_lo_nxt : w_bg_pattern_low;
     assign w_sel_hi        = w_use_nxt_tile ? w_pat_hi_nxt : w_bg_pattern_high;
@@ -769,11 +775,11 @@ module nes_vga_bg_test #(
 `ifndef NES_SYNC_CHR
     assign w_bg_pixel_bits = {w_sel_hi[7 - w_bit_sel], w_sel_lo[7 - w_bit_sel]};
     assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
-    assign w_bg_palette_idx = (w_bg_pixel_bits == 2'b00) ? 4'h0 : {w_bg_attr_bits, w_bg_pixel_bits};
+    assign w_bg_palette_idx = w_bg_visible ? {w_bg_attr_bits, w_bg_pixel_bits} : 4'h0;    // else the backdrop, $3F00
 `else
     assign w_bg_pixel_bits = {w_sel_hi[7 - r_d_bit_sel], w_sel_lo[7 - r_d_bit_sel]};
     assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
-    assign w_bg_palette_idx = (w_bg_pixel_bits == 2'b00) ? 4'h0 : {r_d_attr_bits, w_bg_pixel_bits};
+    assign w_bg_palette_idx = w_bg_visible ? {r_d_attr_bits, w_bg_pixel_bits} : 4'h0;     // else the backdrop, $3F00
 `endif
     assign w_bg_palette_adr  = f_pal_adr({1'b0, w_bg_palette_idx});
     assign w_bg_palette_byte  = r_pal[w_bg_palette_adr];
@@ -816,24 +822,24 @@ module nes_vga_bg_test #(
 `endif
 `ifndef NES_SYNC_CHR
     assign o_r     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[23:16] :
-                     (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_r8 : 8'h00;
+                     (w_visible && w_in_nes_view) ? w_bg_r8 : 8'h00;
     assign o_g     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[15:8] :
-                     (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_g8 : 8'h00;
+                     (w_visible && w_in_nes_view) ? w_bg_g8 : 8'h00;
     assign o_b     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[7:0] :
-                     (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_b8 : 8'h00;
+                     (w_visible && w_in_nes_view) ? w_bg_b8 : 8'h00;
 `else
     assign o_r     = (r_d_view && r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_rgb[23:16] :
-                     (r_d_view && w_bg_visible) ? w_bg_r8 : 8'h00;
+                     r_d_view ? w_bg_r8 : 8'h00;
     assign o_g     = (r_d_view && r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_rgb[15:8] :
-                     (r_d_view && w_bg_visible) ? w_bg_g8 : 8'h00;
+                     r_d_view ? w_bg_g8 : 8'h00;
     assign o_b     = (r_d_view && r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_rgb[7:0] :
-                     (r_d_view && w_bg_visible) ? w_bg_b8 : 8'h00;
+                     r_d_view ? w_bg_b8 : 8'h00;
 `endif
     assign o_ppu_vblank = w_vblank;
 
     // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
     always_comb begin
-        unique case ({w_v_coarse_y[1], w_v_coarse_x[1]})   // Select the correct 2-bit palette from the attribute byte based on the coarse X and Y tile coordinates.
+        unique case ({w_v_coarse_y[1], w_attr_coarse_x[1]})   // Select the correct 2-bit palette from the attribute byte based on the coarse X and Y tile coordinates.
             2'b00: w_bg_attr_bits = w_bg_attr_byte[1:0];   // Top-left quadrant (tiles 0,0 to 1,1)
             2'b01: w_bg_attr_bits = w_bg_attr_byte[3:2];   // Top-right quadrant (tiles 2,0 to 3,1)
             2'b10: w_bg_attr_bits = w_bg_attr_byte[5:4];   // Bottom-left quadrant (tiles 0,2 to 1,3)
@@ -1314,7 +1320,7 @@ module nes_vga_bg_test #(
     end : FRAME_BUFFER_PIXEL
 
     assign w_fb_idx_raw = (r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_idx6 :
-                          w_bg_visible ? w_bg_palette_byte[5:0] : 6'h0F;
+                          w_bg_palette_byte[5:0];
     assign o_fb_we  = r_d_fb_we;
     assign o_fb_x   = r_d_fb_x;
     assign o_fb_y   = r_d_fb_y;
@@ -1614,7 +1620,7 @@ module nes_vga_bg_test #(
             // Update the vertical scanline register and fine X scroll at the start of each visible scanline.
             if (r_v < NES_WIN_H && 
                 r_v[0] == 1'b0) begin // Only update on even scanlines (NES has 240 visible scanlines, but we only update on even ones for rendering)
-                if (r_h == NES_X_OFF) begin // At the start of the visible area (NES_X_OFF)
+                if (r_h == NES_X_OFF - 1) begin // Just before the visible area (NES_X_OFF), for its first pixel
                     r_v_scanline <= {r_v_frame[14:11], w_t_reg[10], r_v_frame[9:5], w_t_reg[4:0]}; // update the vertical scanline register and
                     r_fine_x <= i_ppu_scroll_x[2:0]; //  fine X scroll.
                 end
