@@ -35,13 +35,17 @@ A run passes when the bench prints a pass line and no failure line; `tools.mk` c
 log, not only the exit code. Board projects have their own Makefiles under `iadtm_fpga/`;
 each board README gives its toolchain (ISE 14.7, Vivado or Quartus) and build steps.
 
-## Where work goes: `main`, and nothing else
+## Where work goes: `main`, the first draft
 
-One person edits this repository, and it has no branches. Everything is on `origin/main`, so that is where to look for
-the current state, and finished, tested work is pushed straight to it.
+`origin/main` is the first draft of this project and its only branch. One person edits it, and
+everything is there, so that is where to look for the current state.
 
-- Start from the latest `main`: `git fetch`, then `git pull --rebase`.
-- Don't push any other branch, and don't leave finished work on one machine only.
+- It only moves forward: start from the latest `main` (`git pull --rebase`), push tested work
+  straight to it, and fix mistakes with a new commit, never by rewriting what was pushed.
+- Don't push any other branch, and don't leave work on one machine only.
+- Nothing here is considered complete yet. "Closed" and "complete" in the READMEs,
+  [ISSUES.md](ISSUES.md) and [CHANGELOG.md](CHANGELOG.md) mean that a step passed its own checks,
+  not that the design is finished.
 
 ## Continuous integration
 
