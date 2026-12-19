@@ -33,12 +33,12 @@ module s32x_sys_tb;
                            .o_h ( rh ), .o_v ( rv ), .o_hblk ( r_hblk ), .o_vblk ( r_vblk ) );
 
     logic        fake = 0, f_hblk = 0, f_vblk = 0, vres = 0, cart_n = 0;
-    logic        m_wr = 0, s_wr = 0, s_cpu = 0;
+    logic        m_wr = 0, s_wr = 0, s_end = 0, s_cpu = 0;
     logic [ 6:1] m_adr = 0;
     logic [ 7:1] s_adr = 0;
     logic [ 1:0] m_be = 0, s_be = 0;
     logic [15:0] m_dat = 0, s_dat = 0, m_rd, s_rd;
-    logic        aden, res_n, fm, rv_o;
+    logic        aden, res_n, fm, rv_o, dreq0;
     logic [ 1:0] bank;
     logic [ 3:0] irl [2];
     wire         hblk = fake ? f_hblk : r_hblk;
@@ -47,7 +47,7 @@ module s32x_sys_tb;
     s32x_sys dut (
         .i_clk ( clk ), .i_ce ( ce ), .i_rst_n ( rst_n ),
         .i_m_wr ( m_wr ), .i_m_adr ( m_adr ), .i_m_be ( m_be ), .i_m_dat ( m_dat ), .o_m_dat ( m_rd ),
-        .i_s_cpu ( s_cpu ), .i_s_wr ( s_wr ), .i_s_adr ( s_adr ), .i_s_be ( s_be ), .i_s_dat ( s_dat ), .o_s_dat ( s_rd ),
+        .i_s_cpu ( s_cpu ), .i_s_wr ( s_wr ), .i_s_rd ( s_end ), .o_dreq0 ( dreq0 ), .i_s_adr ( s_adr ), .i_s_be ( s_be ), .i_s_dat ( s_dat ), .o_s_dat ( s_rd ),
         .i_hblk ( hblk ), .i_vblk ( vblk ), .i_vres ( vres ), .i_cart_n ( cart_n ),
         .o_aden ( aden ), .o_res_n ( res_n ), .o_fm ( fm ), .o_rv ( rv_o ), .o_bank ( bank ), .o_irl ( irl ) );
 
@@ -68,7 +68,13 @@ module s32x_sys_tb;
     bit [7:0] q_hreg;
     int       q_hleft;                          // H blanks still to pass without an interrupt
     bit       q_hload;                          // The counter takes the register at the end
-    bit [7:0] q_dreq [10];                      // $08-$11 by byte
+    bit [7:0] q_dreq [8];                       // $08-$0F by byte
+    int       q_left;                           // Words of the transfer
+    bit [15:0] q_fifo [$];                      // Words written and not read, oldest first
+    int       q_np, q_nr;                       // Words written and read since it was emptied
+    bit [15:0] q_last;                          // The word read last
+    bit       q_low;                            // A word was read, no SH-2 clock since
+    int       n_push = 0, n_pop = 0, n_full = 0, n_ends = 0;
     bit [7:0] q_comm [16];
     bit [7:0] q_pwm [4];                        // $30-$33 by byte
     bit       k_vres [2], k_v [2], k_h [2], k_p [2];
@@ -79,9 +85,16 @@ module s32x_sys_tb;
         case (off)
             'h08, 'h0C: return v & 16'h00FF;
             'h0A:       return v & 16'hFFFE;
-            'h10:       return v & 16'hFFFC;
             default:    return v;
         endcase
+    endfunction
+
+    // The FIFO by counting: words come out by whole blocks of four, and there are two
+    function automatic bit f_word();            // A word is there for the SH-2
+        return (q_np / 4) * 4 > q_nr;
+    endfunction
+    function automatic bit f_full();
+        return (q_np / 4) - (q_nr / 4) == 2;
     endfunction
 
     function automatic bit [15:0] want_rd(input bit sh2, input int cpu, input int off);
@@ -90,12 +103,13 @@ module s32x_sys_tb;
         if (off >= 'h20 && off < 'h30) v = {q_comm[off - 'h20], q_comm[off - 'h1F]};
         else if (off == 'h30 || off == 'h32) v = {q_pwm[off - 'h30], q_pwm[off - 'h2F]};
         else if (off >= 'h34 && off <= 'h38) v = 16'h4000;
-        else if (off >= 'h08 && off <= 'h10) v = cut(off, {q_dreq[off - 8], q_dreq[off - 7]});
+        else if (off == 'h10) v = 16'(q_left);
+        else if (off >= 'h08 && off < 'h10) v = cut(off, {q_dreq[off - 8], q_dreq[off - 7]});
         else if (!sh2) case (off)
             'h00: v = 16'h0080 | (q_fm ? 16'h8000 : 0) | (q_res ? 2 : 0) | (q_aden ? 1 : 0);
             'h02: v = 16'(q_int);
             'h04: v = 16'(q_bank);
-            'h06: v = (q_68s ? 4 : 0) | (q_rv ? 1 : 0);
+            'h06: v = (f_full() ? 16'h0080 : 0) | (q_68s ? 4 : 0) | (q_rv ? 1 : 0);
             'h1A: v = q_cm ? 1 : 0;
             default: ;
         endcase
@@ -103,6 +117,7 @@ module s32x_sys_tb;
             'h00: v = (q_fm ? 16'h8000 : 0) | (q_aden ? 16'h0200 : 0) | (cart_n ? 16'h0100 : 0) |
                       (q_hen ? 16'h0080 : 0) | 16'(q_mask[cpu]);
             'h04: v = 16'(q_hreg);
+            'h12: v = f_word() ? q_fifo[0] : q_last;
             'h06: v = 16'h4000 | (q_68s ? 4 : 0) | (q_rv ? 1 : 0);
             default: ;
         endcase
@@ -129,8 +144,13 @@ module s32x_sys_tb;
             'h01: {q_res, q_aden} = d[1:0];
             'h03: q_int = d[1:0];
             'h05: q_bank = d[1:0];
-            'h07: begin q_68s = d[2]; q_rv = d[0]; end
-            'h08, 'h09, 'h0A, 'h0B, 'h0C, 'h0D, 'h0E, 'h0F, 'h10, 'h11: q_dreq[a - 8] = d;
+            'h07: begin
+                q_68s = d[2]; q_rv = d[0];
+                if (!d[2]) begin q_fifo.delete(); q_np = 0; q_nr = 0; q_low = 0; end
+            end
+            'h08, 'h09, 'h0A, 'h0B, 'h0C, 'h0D, 'h0E, 'h0F: q_dreq[a - 8] = d;
+            'h10: q_left = (q_left & 'h00FF) | (int'(d) << 8);
+            'h11: q_left = (q_left & 'hFF00) | (int'(d) & 'hFC);
             'h1B: q_cm = d[0];
             default: ;
         endcase
@@ -146,13 +166,14 @@ module s32x_sys_tb;
         q_fm = 0; q_res = 0; q_aden = 0; q_rv = 0; q_68s = 0; q_cm = 0; q_hen = 0; q_int = 0; q_bank = 0;
         q_hreg = 0; q_hleft = 0; q_hload = 0; p_hblk = 0; p_vblk = 0; p_irq = 0; q_pclk = 0; q_ptm = 0;
         for (int c = 0; c < 2; c++) begin q_mask[c] = 0; k_vres[c] = 0; k_v[c] = 0; k_h[c] = 0; k_p[c] = 0; end
-        for (int i = 0; i < 10; i++) q_dreq[i] = 0;
+        for (int i = 0; i < 8; i++) q_dreq[i] = 0;
+        q_fifo.delete(); q_np = 0; q_nr = 0; q_low = 0; q_last = 0; q_left = 0;
         for (int i = 0; i < 16; i++) q_comm[i] = 0;
         for (int i = 0; i < 4; i++) q_pwm[i] = 0;
     endtask
 
     always @(posedge clk) begin : MODEL
-        bit       e_v, e_h, e_p, was_res, was_hen;
+        bit       e_v, e_h, e_p, e_pop, e_push, was_res, was_hen;
         bit [3:0] was_mask [2];
         int       period, tm;
         if (!rst_n) model_reset();
@@ -184,6 +205,17 @@ module s32x_sys_tb;
                     if (q_ptm >= longint'(tm)) begin q_ptm = 0; p_irq = 1; end
                 end
             end
+            // The FIFO: both ends on the state as it was
+            e_pop  = s_end && s_adr == 7'h09 && f_word();
+            e_push = m_wr && m_adr == 6'h09 && q_68s && !f_full();
+            q_low  = e_pop || (q_low && !ce);
+            if (e_push) begin
+                q_fifo.push_back(m_dat); q_np++; n_push++;
+                q_left = (q_left + 65535) % 65536;
+                if (q_left == 0) begin q_68s = 0; n_ends++; end
+            end
+            if (e_pop) begin q_last = q_fifo.pop_front(); q_nr++; n_pop++; end
+            if (f_full()) n_full++;
             // Writes: the clears first, so that an event in the same clock is kept
             if (s_wr && s_adr[7:6] == 0) case ({s_adr[5:1], 1'b0})
                 6'h14: k_vres[s_cpu] = 0;
@@ -220,6 +252,7 @@ module s32x_sys_tb;
                   $sformatf("Mega Drive reads %h at %02h, want %h", m_rd, {m_adr, 1'b0}, want_rd(0, 0, int'({m_adr, 1'b0}))));
             check(s_rd === (s_adr[7:6] != 0 ? 16'h0 : want_rd(1, int'(s_cpu), int'({s_adr, 1'b0}))), "random",
                   $sformatf("SH-2 %0d reads %h at %02h, want %h", s_cpu, s_rd, {s_adr, 1'b0}, want_rd(1, int'(s_cpu), int'({s_adr, 1'b0}))));
+            check(dreq0 == (f_word() && !q_low), "random", $sformatf("DREQ0 is %0d (%0d words in, %0d read)", dreq0, q_np, q_nr));
             check({aden, res_n, fm, rv_o, bank} === {q_aden, q_res, q_fm, q_rv, q_bank}, "random", "a setting");
         end
     end : COMPARE
@@ -391,12 +424,23 @@ module s32x_sys_tb;
             if (m_adr == 'h19) m_dat[11:5] = 0;
             if (s_adr == 2) s_dat[7:3] = 0;
             if (s_adr >= 'h0A && s_adr <= 'h0E && $urandom_range(0, 3) != 0) s_wr = 0;
+            // Half of the time, in turns: the FIFO in use, short lengths, 68S mostly left on
+            if (i[11]) begin
+                if ($urandom_range(0, i[12] ? 3 : 9) == 0) m_adr = 6'h09;
+                if ($urandom_range(0, i[12] ? 9 : 3) == 0) begin s_adr = 7'h09; s_wr = 0; end
+                if ($urandom_range(0, 60) == 0) begin m_adr = 6'h08; m_dat[15:6] = 0; end
+                else if (m_adr == 8) m_wr = 0;
+                if (m_adr == 3 && $urandom_range(0, 30) != 0) m_dat[2] = 1;
+            end
+            s_end = !s_wr && ($urandom_range(0, 1) == 0);
         end
         for (int c = 0; c < 2; c++)
             for (int l = 0; l <= 14; l += 2)
                 if (l == 0 || l >= 6)
                     check(n_lvl[c][l] > 500, "random", $sformatf("SH-2 %0d had level %0d for %0d clocks only", c, l, n_lvl[c][l]));
-        $display("[s32x_sys_tb] check random: done");
+        check(n_push > 5000 && n_pop > 5000 && n_full > 1000 && n_ends > 40, "random",
+              $sformatf("FIFO: %0d words written, %0d read, full for %0d clocks, %0d transfers ended", n_push, n_pop, n_full, n_ends));
+        $display("[s32x_sys_tb] check random: done (FIFO: %0d words in, %0d out, full %0d clocks, %0d ends)", n_push, n_pop, n_full, n_ends);
         if (failures != 0) $fatal(1, "[s32x_sys_tb] FAIL: %0d check(s) failed", failures);
         $display("[s32x_sys_tb] PASS: raster, hcount, cmd, pwm, random");
         $finish;

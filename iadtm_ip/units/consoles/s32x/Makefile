@@ -41,13 +41,14 @@ VERILOG_HVL_FILES := $(S32X_HVL)
 # programs with the Mega Drive's assembler.
 PYTHON    ?= python3
 S32X_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
-S32X_SW   := sw/out/s32x_gate1.hex sw/out/s32x_gate2.hex
+S32X_SW   := sw/out/s32x_gate1.hex sw/out/s32x_gate2.hex sw/out/s32x_gate3.hex
 
 sw/out/%_z80.bin: sw/%_z80.asm
 	@mkdir -p sw/out
 	$(PYTHON) $(MD_DIRECTORY)/sw/z80asm.py $< $@ sw/out/$*_z80.lst
 sw/out/s32x_gate1.hex: sw/out/s32x_gate1_z80.bin
 sw/out/s32x_gate2.hex: sw/out/s32x_gate2_sh2.bin
+sw/out/s32x_gate3.hex: sw/out/s32x_gate3_sh2.bin sw/out/s32x_gate1_z80.bin
 sw/out/%.hex: sw/%.s $(S32X_VASM)
 	@mkdir -p sw/out
 	$(S32X_VASM) -Fbin -m68000 -no-opt -quiet -L sw/out/$*.lst -o sw/out/$*.bin $<

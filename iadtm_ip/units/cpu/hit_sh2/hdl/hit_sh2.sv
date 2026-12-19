@@ -140,7 +140,8 @@ module hit_sh2
             r_yield    <= 1'b0;
         end else if (i_ce) begin
             r_lock_cpu <= !grant_dma && cpu_req && (!cpu_done || (x_req && x_more));
-            if (cpu_done || dm_done) r_yield <= 1'b0;
+            // Gone when the DMAC's access starts: a CPU request then waits for its end
+            if (cpu_done || (grant_dma && dm_req)) r_yield <= 1'b0;
             if (dm_yield)            r_yield <= 1'b1;
         end
     end
@@ -196,6 +197,20 @@ module hit_sh2
     always_ff @(posedge i_clk)
         if (i_rst_n && (cpb_req || pb_req) && pb_dma != grant_dma)
             $fatal(1, "hit_sh2: the peripheral bus and the arbiter picked different masters");
+
+    // Outside, a cycle's outputs hold until it is answered, whoever asks inside
+    logic        r_wait;
+    logic [64:0] r_held;
+    wire  [64:0] w_held = {o_bus_adr, o_bus_we, o_bus_be, o_bus_burst, o_bus_wdat & {32{o_bus_we}}};
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) r_wait <= 1'b0;
+        else if (i_ce) begin
+            r_wait <= o_bus_req && !i_bus_ready;
+            r_held <= w_held;
+            if (r_wait && (!o_bus_req || w_held != r_held))
+                $fatal(1, "hit_sh2: the outputs changed during a bus cycle: %b %h, was %h", o_bus_req, w_held, r_held);
+        end
+    end
 `endif
 
     // Interrupts

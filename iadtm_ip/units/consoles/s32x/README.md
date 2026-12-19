@@ -5,8 +5,9 @@
 
 The Sega 32X: the [Mega Drive core](../md/README.md) with two SH-2s
 ([`hit_sh2`](../../cpu/hit_sh2/README.md)), a second video processor and PWM sound. It is
-being built gate by gate. So far both SH-2s start from a cartridge, talk to the 68000 and take
-their interrupts, in simulation; there is no 32X video and no PWM sound yet.
+being built gate by gate. So far, in simulation, both SH-2s start from a cartridge, share it with
+the Mega Drive, take their interrupts and get data from the 68000 through the FIFO; there is no
+32X video and no PWM sound yet.
 
 **Documents:** [doc/S32X_SCOPE.md](doc/S32X_SCOPE.md) holds what the machine contains, what is
 reused, the decisions, the memory plan, the fit and the risks;
@@ -16,9 +17,9 @@ reused, the decisions, the memory plan, the fit and the risks;
 
 | | |
 | --- | --- |
-| **Works** | In simulation: the address map the 32X gives the 68000, the Z80 and the Mega Drive VDP's DMA (Gate 1); both SH-2s, their boot ROMs, SDRAM, registers and interrupts (Gate 2) |
-| **Fit** | The console as far as it is built, with the Mega Drive's board core and both frame buffers, fits the XC7Z020 (44,168 of 53,200 LUTs, 132.5 of 140 block RAM tiles) and meets timing (+0.480 ns; out of context, 2026-12-19) |
-| **Missing** | The FIFO, and the cartridge under load (Gate 3), the VDP (4), mixing and PWM (5), the board (7) |
+| **Works** | In simulation: the address map the 32X gives the 68000, the Z80 and the Mega Drive VDP's DMA (Gate 1); both SH-2s, their boot ROMs, SDRAM, registers and interrupts (Gate 2); the cartridge shared by all of them, and the FIFO with the SH-2s' DMA (Gate 3) |
+| **Fit** | The console as of Gate 2, with the Mega Drive's board core and both frame buffers, fits the XC7Z020 (44,168 of 53,200 LUTs, 132.5 of 140 block RAM tiles) and meets timing (+0.480 ns; out of context, 2026-12-19) |
+| **Missing** | The VDP (Gate 4), mixing and PWM (5), the board (7) |
 | **Boards** | ZedBoard planned |
 | **Open issues** | `FEAT-095` |
 
@@ -40,7 +41,7 @@ make s32x_fit_lint   # Verilator lint of the trial
 ```
 
 The SH-2 programs need the `sh-elf` toolchain, which `/NAS/tools/src/sh-elf/build.sh` builds
-into `/NAS/tools/sh-elf`. Check it with `make sh2_trace` in [`../ss`](../ss/README.md). The Gate 2 cartridge needs it; our
+into `/NAS/tools/sh-elf`. Check it with `make sh2_trace` in [`../ss`](../ss/README.md). The Gate 2 and 3 cartridges need it; our
 boot ROMs are committed, and `make boot_rom` builds them again after a change in `sw/boot`
 (`make boot_rom_check` compares).
 
@@ -56,7 +57,7 @@ originals can be loaded over them through `s32x`'s `i_rom_wr` port; none are in 
 | --- | --- |
 | `hdl/s32x.sv` | The console: the Mega Drive, the SH-2s and the modules below |
 | `hdl/s32x_md_map.sv` | The 68000-side map, vector ROM and cartridge windows |
-| `hdl/s32x_sys.sv`, `s32x_pwm.sv`, `s32x_raster.sv` | Registers and interrupts; the PWM's registers and timer; H and V blank |
+| `hdl/s32x_sys.sv`, `s32x_dreq.sv`, `s32x_pwm.sv`, `s32x_raster.sv` | Registers and interrupts; the FIFO; the PWM's registers and timer; H and V blank |
 | `hdl/s32x_sh2.sv`, `s32x_bus.sv` | The SH-2s with their clock enable, address map and boot ROMs; their bus |
 | `hdl/s32x_sdram.sv`, `s32x_cart.sv` | The SDRAM in the DDR; the cartridge for both sides |
 | `hdl/s32x_boot_rom.svh` | Our SH-2 boot ROMs, built from `sw/boot` |

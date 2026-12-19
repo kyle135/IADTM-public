@@ -25,6 +25,8 @@
       it stale until the line is purged.
     * DREQ: channel 0 at a low level (cycle steal, the whole transfer while low),
       channel 1 on a falling edge (cycle steal: one unit per edge).
+    * Cycle steal against a CPU that runs from the cache: neither takes the bus from
+      the other's access.
   Every transfer is waited out (TE, or a counter its interrupt sets) before its
   destination is read: the reference model moves a whole transfer at once.
 ---------------------------------------------------------------------------------------*/
@@ -429,6 +431,37 @@ _start:
         REG     28, DM(INC) | SM(INC) | TS(2) | DS | DE, 89
         CHECKM  DST + 4, 0, 90
         OFF     1
+
+        /* ---- cycle steal while the CPU runs from the cache: it asks for the bus now and
+           then, also in the middle of a DMAC's access, which must end first ---- */
+        FILLDST 33, 0
+        LI      CCR, r1
+        mov     #0x11, r0
+        mov.b   r0, @r1                 /* purge, enable */
+        LI      0x20000000 | SRC2, r3   /* past the cache */
+        mov.l   @r3, r4
+        mov     #60, r2
+        mov     #0, r5
+        SETCH   0, SRC, DST, 32, DM(INC) | SM(INC) | TS(2) | AR | DE
+        .balign 16
+1:      mov.l   @r3, r0
+        cmp/eq  r0, r4
+        bf      2f
+        add     #1, r5
+        dt      r2
+        bf      1b
+2:      WAITTE  0
+        CHECK   r5, 60, 91
+        REG     0, SRC + 4 * 32, 92
+        REG     4, DST + 4 * 32, 93
+        CHECKM  0x20000000 | DST, S(0), 94
+        CHECKM  0x20000000 | (DST + 4 * 13), S(13), 95
+        CHECKM  0x20000000 | (DST + 4 * 31), S(31), 96
+        CHECKM  0x20000000 | (DST + 4 * 32), 0, 97
+        OFF     0
+        LI      CCR, r1
+        mov     #0, r0
+        mov.b   r0, @r1                 /* cache off */
 
         DONE
 

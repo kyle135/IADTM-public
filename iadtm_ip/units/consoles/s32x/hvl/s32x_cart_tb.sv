@@ -8,6 +8,9 @@
 //    writes    each write reaches the cartridge once, with its enables, in order
 //    rv        with RV = 1 no SH-2 cycle ends, and the Mega Drive never waits
 //    alone     without the SH-2 the Mega Drive waits only for the cartridge itself
+//    hold      a Mega Drive read that goes on after its word came keeps that word, and the
+//              SH-2 gets the cartridge meanwhile
+//    tie       a read of each side that start on one clock: the SH-2's is first
 //    turns     with both asking all the time, a Mega Drive read waits for one SH-2 cycle
 //              at most, and the SH-2 is served between Mega Drive reads
 //---------------------------------------------------------------------------------------
@@ -79,6 +82,13 @@ module s32x_cart_tb;
         do begin @(posedge clk); t++; end while (!(m_ready && t >= 3));
         check(m_dat === m_ref[a], "data", $sformatf("Mega Drive read %0d: %h, want %h", a, m_dat, m_ref[a]));
     endtask
+    // Hold the read for n more clocks: still ready, still the same word (or a newer one)
+    task automatic md_hold(input int a, input logic [15:0] was, input int n);
+        repeat (n) begin
+            @(posedge clk);
+            check(m_ready && m_dat === was, "hold", $sformatf("word %0d became %h (ready %0d), was %h", a, m_dat, m_ready, was));
+        end
+    endtask
     task automatic md_write(input int a);
         #1 m_rd = 0; m_wr = 1; m_adr = 21'(a); m_be = 2'($urandom_range(1, 3)); m_wdat = 16'($urandom());
         if (m_be[1]) m_ref[a][15:8] = m_wdat[15:8];
@@ -118,12 +128,14 @@ module s32x_cart_tb;
                     repeat (20000) begin
                         @(posedge clk);
                         a = $urandom_range(0, 63);
+                        if (m_rd && a == int'(m_adr)) a ^= 1;   // The same level and address: one read
                         if ($urandom_range(0, 3) == 0) begin
                             md_write(a & ~1);
                             repeat (36) @(posedge clk);
                         end
                         else begin
                             md_read(a, tt);
+                            if ($urandom_range(0, 2) == 0) md_hold(a, m_dat, $urandom_range(1, 40));
                             if ($urandom_range(0, 1) == 0) begin
                                 #1 m_rd = 0;
                                 repeat ($urandom_range(1, 30)) @(posedge clk);
@@ -163,6 +175,32 @@ module s32x_cart_tb;
             #1 s_req = 0; rv = 0;
             repeat (30) @(posedge clk);
 
+            // hold and tie
+            waits = mode[0];
+            for (int k = 0; k < 200; k++) begin
+                automatic int a = $urandom_range(0, 63), b = $urandom_range(0, 63);
+                automatic int at_m = 0, at_s = 0, c = 0;
+                automatic logic [15:0] w;
+                @(posedge clk); md_read(a, t);
+                w = m_dat; n0 = n_s;
+                fork
+                    md_hold(a, w, 60);
+                    repeat (2) sh_cycle(b, 0);
+                join
+                check(n_s == n0 + 2, "hold", "the SH-2 did not get the cartridge");
+                #1 m_rd = 0;
+                repeat (4) @(posedge clk);
+                #1 m_rd = 1; m_adr = 21'(a); s_req = 1; s_we = 0; s_adr = 21'(b);
+                while (at_m == 0 || at_s == 0) begin
+                    @(posedge clk); c++;
+                    if (s_ready && at_s == 0) begin at_s = c; check(s_dat === m_ref[b], "tie", "the SH-2's word"); #1 s_req = 0; end
+                    else if (m_ready && c >= 3 && at_m == 0) begin at_m = c; check(m_dat === m_ref[a], "tie", "the Mega Drive's word"); end
+                end
+                check(at_s < at_m, "tie", $sformatf("the SH-2 after %0d clocks, the Mega Drive after %0d", at_s, at_m));
+                #1 m_rd = 0;
+                repeat (4) @(posedge clk);
+            end
+
             // turns
             waits = mode[0]; stop = 0; worst = 0; n0 = n_s;
             fork
@@ -185,7 +223,7 @@ module s32x_cart_tb;
             repeat (30) @(posedge clk);
         end
         if (failures != 0) $fatal(1, "[s32x_cart_tb] FAIL: %0d check(s) failed", failures);
-        $display("[s32x_cart_tb] PASS: data, writes, rv, alone, turns (%0d writes, %0d SH-2 cycles)", n_wr, n_s);
+        $display("[s32x_cart_tb] PASS: data, writes, rv, alone, hold, tie, turns (%0d writes, %0d SH-2 cycles)", n_wr, n_s);
         $finish;
     end : MAIN
 

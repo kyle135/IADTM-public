@@ -53,7 +53,7 @@ module s32x_sh2
     // Interrupts and DMA requests              // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [ 3:0]   i_irl [2],            // Level for the master, the slave
-    input  wire  [ 1:0]   i_dreq_n,             // DREQ1 (PWM), DREQ0 (FIFO)
+    input  wire  [ 1:0]   i_dreq,               // DREQ1 (PWM), DREQ0 (FIFO): rising edges
     //------------------------------------------//---------------------------------------
     // Boot ROM loading                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -81,6 +81,7 @@ module s32x_sh2
     output logic          o_fb_sel,             // Frame buffer, A16-A1
     output logic          o_fb_over,            // ... through the overwrite image
     output logic          o_dev_rd,             // Read of the selected one
+    output logic          o_dev_rd_end,         // Pulse: that read ends (the FIFO takes it)
     output logic          o_dev_wr,             // Write pulse to it
     output logic [21:1]   o_dev_adr,            // Word address
     output logic [ 1:0]   o_dev_be,             // Byte enables {even, odd}
@@ -114,7 +115,7 @@ module s32x_sh2
     logic [ 2:0]  r_div;                        // Clock enable: 0-6
     logic         r_rst_n;                      // Reset and pins of the SH-2s: staged
     logic [ 3:0]  r_irl [2];
-    logic [ 1:0]  r_dreq_n;
+    logic [ 1:0]  r_dreq;
     logic         r_run;                        // A word-port cycle is in progress
     region_t      r_rgn;
     logic         r_we;
@@ -125,8 +126,8 @@ module s32x_sh2
     logic [ 3:0]  r_be;
     logic [31:0]  r_wdat;
     logic [15:0]  r_high;                       // The high word read
-    logic [ 6:0]  r_age;                        // SH-2 clocks since the request
-    logic [ 6:0]  r_due;                        // r_age at which this word may end
+    logic [ 4:0]  r_age;                        // SH-2 clocks since the request or the last word
+    logic [ 4:0]  r_due;                        // r_age at which this word may end
     logic         r_cart_got;                   // The cartridge is done with this word
     logic [15:0]  r_cart_dat;
     logic         r_boot_rdy;                   // m_boot's output is this word
@@ -169,13 +170,13 @@ module s32x_sh2
             r_rst_n  <= 1'b0;
             r_irl[0] <= 4'd0;
             r_irl[1] <= 4'd0;
-            r_dreq_n <= 2'b11;
+            r_dreq   <= 2'b00;
         end
         else if (o_ce) begin
             r_rst_n  <= i_res_n;
             r_irl[0] <= i_irl[0];
             r_irl[1] <= i_irl[1];
-            r_dreq_n <= i_dreq_n;
+            r_dreq   <= i_dreq;
         end
     end : STAGE
 
@@ -190,7 +191,7 @@ module s32x_sh2
         .i_bus_ready  ( c_ready[0]  ), .i_bus_rdat   ( c_m_rdat    ),
         .i_irl        ( r_irl[0]    ), .o_iack       (             ), .o_iack_lvl   (          ),
         .i_ivec_ready ( 1'b1        ), .i_ivec       ( 8'd0        ),
-        .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( r_dreq_n ),
+        .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( r_dreq   ),
         .o_pc         ( o_pc[0]     ), .o_retire     ( o_retire[0] )
     );
     hit_sh2 #( .MASTER ( 1'b0 ) ) u_slave (
@@ -200,7 +201,7 @@ module s32x_sh2
         .i_bus_ready  ( c_ready[1]  ), .i_bus_rdat   ( c_m_rdat    ),
         .i_irl        ( r_irl[1]    ), .o_iack       (             ), .o_iack_lvl   (          ),
         .i_ivec_ready ( 1'b1        ), .i_ivec       ( 8'd0        ),
-        .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( r_dreq_n ),
+        .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( r_dreq   ),
         .o_pc         ( o_pc[1]     ), .o_retire     ( o_retire[1] )
     );
     /* verilator lint_on PINCONNECTEMPTY */
@@ -259,14 +260,14 @@ module s32x_sh2
         logic [1:0] w;
         if (!i_rst_n) begin
             r_run <= 1'b0;
-            r_age <= 7'd0;
+            r_age <= 5'd0;
         end
         else if (!c_dreq) begin
             r_run <= 1'b0;
-            r_age <= 7'd0;
+            r_age <= 5'd0;
         end
         else begin
-            if (o_ce && (r_age != 7'd127)) r_age <= r_age + 7'd1;
+            if (o_ce && (r_age != 5'd31)) r_age <= r_age + 5'd1;
             if (!r_run && (c_rgn != R_RAM)) begin
                 r_run  <= 1'b1;
                 r_rgn  <= c_rgn;
@@ -277,12 +278,13 @@ module s32x_sh2
                 r_fill <= c_dburst;
                 r_left <= {2{c_dburst}};
                 r_half <= (c_dbe[3:2] == 2'b00);
-                r_due  <= {3'd0, c_len} - 7'd2;
+                r_due  <= {1'b0, c_len} - 5'd2;
             end
             else if (r_run && c_end) begin
                 r_high <= c_dat;
                 r_half <= !r_half;
-                r_due  <= r_due + {3'd0, c_len};
+                r_age  <= {4'd0, o_ce};
+                r_due  <= {1'b0, c_len};
                 if (c_lw) begin                 // The next of a fill, from its high word
                     w      = r_adr[3:2] + 2'd1;
                     r_adr  <= {r_adr[26:4], w};
@@ -315,6 +317,7 @@ module s32x_sh2
     assign o_fb_sel   = r_run && (r_rgn == R_FB);
     assign o_fb_over  = r_adr[17];
     assign o_dev_rd   = (o_sys_sel || o_vdp_sel || o_pal_sel || o_fb_sel) && !r_we;
+    assign o_dev_rd_end = o_dev_rd && c_end;
     assign o_dev_wr   = (o_sys_sel || o_vdp_sel || o_pal_sel || o_fb_sel) && r_we && c_end;
     assign o_dev_adr  = {r_adr[21:2], r_half};
     assign o_dev_be   = r_half ? r_be[1:0] : r_be[3:2];

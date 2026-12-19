@@ -354,7 +354,9 @@ The plan:
   accesses) and the DMAC:
   - an access in progress, or a line fill with beats still to come, keeps the bus;
   - otherwise the DMAC gets it while it is moving a unit or holding a burst;
-  - when a cycle-steal unit ends, a waiting CPU access goes first.
+  - when a cycle-steal unit ends, a waiting CPU access goes first. If none is waiting the
+    DMAC goes on, and a CPU request that comes during its access waits for the end of it
+    (until 2026-12-19 such a request took the bus away in the middle).
 - **DREQ0/1** are new `hit_sh2` inputs, synchronized by two flops. `ss.sv` ties them
   high (inactive) until Gate 3 decides what drives them on the board.
 - **The core** takes the DMA address error as vector 10 at the next instruction

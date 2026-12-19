@@ -9,8 +9,8 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | [0](#gate-0-toolchain-manual-fit) | The SH-2 toolchain, Sega's manual, the fit trial | The SH-2 trace suite passes with the new toolchain, and the trial says go or no-go | Closed 2026-12-19: go |
 | [1](#gate-1-the-mega-drives-side) | `md`'s expansion port: decode, the vector ROM, the cartridge windows, DMA and Z80 access, colour and transparency out | A bench covers every new region from all three masters; the 20 Mega Drive benches still pass | Closed 2026-12-19 |
 | 2 | `s32x`: both SH-2s, the bus, SDRAM, system registers, communication, interrupts, our boot ROMs | A self-written cartridge starts both SH-2s through the documented handshake and takes every interrupt | Closed 2026-12-19 |
-| 3 | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | Next |
-| 4 | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | |
+| [3](#gate-3-the-shared-cartridge-and-the-fifo) | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | Closed 2026-12-19 |
+| 4 | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Next |
 | 5 | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | |
 | 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | |
 | 7 | ZedBoard image | Timing met; the demo runs on the board | |
@@ -74,7 +74,7 @@ without the adapter. Fourteen faults put into the RTL one at a time were each ca
 
 - The manual's wait states (the cartridge 0-5, the frame buffer 2-4, the palette up to a
   line) come with the hardware behind the port. The port itself adds none.
-- A cartridge write never waits; Gate 3's shared cartridge has to accept it at once.
+- A cartridge write never waits; Gate 3's shared cartridge keeps it until it can be done.
 
 ## Gate 2: The SH-2s
 
@@ -152,5 +152,65 @@ and parts of the other benches were added for them.
   toggle it; those writes are accepted and do nothing, and our interrupts are not lost.
 - Not in our boot ROMs: the check for Sega's initial program, the 32X CD path, the BSC
   settings (our bus does not use them), and the standby register at `H'4002`.
-- Gate 3 settles who waits for the cartridge under load. Now the Mega Drive waits for at most
-  one SH-2 word.
+
+## Gate 3: The Shared Cartridge and the FIFO
+
+**Built.**
+
+| Module | What it is |
+| --- | --- |
+| `s32x_dreq` | The DREQ registers and the FIFO from the 68000 to the SH-2s' DMA channel 0: two blocks of four words |
+| `s32x_cart` | The arbiter for one cartridge. When both sides start at the same time the SH-2 goes first; with both asking all the time they take turns. The Mega Drive's word is kept until its bus cycle ends, so a long cycle does not hold the cartridge |
+| `s32x_sh2` | A word that came late no longer shortens the one after it: each takes the manual's clocks from the end of the one before |
+
+**A fault in `hit_sh2`, fixed.** The test stopped on the first transfer that met a CPU running
+from its cache. After each cycle-steal unit the CPU has the next turn. If it was not asking,
+the DMAC started its access, and a CPU request during that access still took the bus away. The
+turn now ends when the DMAC's access starts. The Saturn uses the same core. The trace suite's
+318 programs had not found it; `dmac.S` has a case that fails on the old arbiter, and `hit_sh2`
+checks in simulation that its outputs hold during a bus cycle.
+
+**Times**, with a cartridge that answers at once and both sides asking:
+
+| Access | Manual | Measured |
+| --- | --- | --- |
+| An SH-2's word | 8 to 17 SH-2 clocks | 8 |
+| The Mega Drive's wait | 0 to 5 clocks of the 68000 | 0 (the word is there within 7 master clocks; `md` takes it after 8) |
+
+This is faster than the console can be under load: our cartridge port is free again long
+before a real ROM would be. A slow memory behind the port adds its own time: with 1 to 24
+clocks a word an SH-2's word took up to 24 clocks and the Mega Drive's 51 master clocks. The
+ZedBoard's DDR comes at Gate 7.
+
+**Where the facts come from.** The manual (3.2 to 3.4) and its Supplement 1, "About FIFO": the
+two blocks, FULL, DREQ0 for each word, 68S that clears itself, the length that counts down, the
+DMA settings, and who waits for the cartridge. These are not in them:
+
+| Choice | Reason |
+| --- | --- |
+| A write to the FIFO while it is full, or with 68S = 0, goes nowhere and is not counted | The manual calls the first undefined |
+| Writing 68S = 0 empties the FIFO | The manual calls it a forced end; MAME and PicoDrive clear it |
+| Reading an empty FIFO gives the last word again; the 68000 reads `$A15112` as 0 | Our choice |
+| Either SH-2 can read the FIFO, and DREQ0 goes to both | The manual does not say which SH-2 has it |
+
+**Checks** (`make verilator_all` and `make questa_all`):
+
+| Bench | Checks |
+| --- | --- |
+| `s32x_gate3_tb` | The gate's own: `sw/s32x_gate3.s` and `sw/s32x_gate3_sh2.c` with a 4 MB cartridge. The FIFO by hand; transfers of 4 to 4,096 words to each SH-2; one cut short; 65,536 words while both SH-2s read the ROM. All four banks and the fixed window read by the 68000, the VDP's DMA and the Z80, alone and while both SH-2s read at random through the cache and around it; RV switched with a DMA from `$000000` up each time. Every word the SH-2s read from the cartridge and the FIFO is compared, and the times above |
+| `s32x_gate3w_tb` | The same with a cartridge that takes 1 to 24 clocks and a DDR of varying latency |
+| `s32x_sys_tb` | Now with the FIFO in its model: DREQ0, FULL, the length and 68S at random |
+| `s32x_cart_tb` | Now also that the SH-2 wins a tie, and that a Mega Drive read keeps its word while the SH-2 uses the cartridge |
+
+28 faults put into the RTL one at a time are each caught, and so are Gate 2's 20 in the
+registers and the cartridge arbiter. One was missed at first, because the bench took its times
+from the counter under test; it now counts for itself.
+
+**Left for later gates**
+
+- DMA channel 0 takes rising edges of DREQ0, as the manual says to set it, and `hit_sh2` sees
+  an edge only while the channel is enabled. So a program that fills the FIFO first and
+  enables the channel afterwards waits for ever. PicoDrive starts the transfer in that case.
+  To be compared with hardware, or with the first game that does it.
+- The SH-2 side's FULL and EMPTY (`H'4006`) are the frame buffer's write FIFO: Gate 4.
+- The fit trial was not run again; that is due after Gate 4.

@@ -6,7 +6,7 @@
 //  File:        s32x.sv
 //  Module:      s32x
 //  Description:
-//      The Sega 32X with its Mega Drive (doc/S32X_SCOPE.md). As of Gate 2:
+//      The Sega 32X with its Mega Drive (doc/S32X_SCOPE.md). As of Gate 3:
 //
 //        u_md      md            the Mega Drive, with the 32X on its cartridge and
 //                                expansion ports
@@ -161,7 +161,8 @@ module s32x
     logic [17:2]  c_ram_adr;
     logic [ 3:0]  c_ram_be;
     logic [31:0]  c_ram_wdat, c_ram_rdat;
-    logic         c_s_cpu, c_s_sys, c_s_wr;
+    logic         c_s_cpu, c_s_sys, c_s_wr, c_s_rd_end;
+    logic         c_dreq0;
     logic [21:1]  c_s_adr;
     logic [ 1:0]  c_s_be;
     logic [15:0]  c_s_wdat, c_s_dat;
@@ -254,7 +255,8 @@ module s32x
         .i_clk   ( i_clk   ), .i_ce    ( c_ce                ), .i_rst_n ( i_rst_n  ),
         .i_m_wr  ( c_m_wr && c_m_sys ), .i_m_adr ( c_m_adr[6:1] ),
         .i_m_be  ( c_md_be ), .i_m_dat ( c_md_dat            ), .o_m_dat ( c_m_dat  ),
-        .i_s_cpu ( c_s_cpu ), .i_s_wr  ( c_s_wr && c_s_sys   ), .i_s_adr ( c_s_adr[7:1] ),
+        .i_s_cpu ( c_s_cpu ), .i_s_wr  ( c_s_wr && c_s_sys   ),
+        .i_s_rd  ( c_s_rd_end && c_s_sys ), .o_dreq0 ( c_dreq0 ), .i_s_adr ( c_s_adr[7:1] ),
         .i_s_be  ( c_s_be  ), .i_s_dat ( c_s_wdat            ), .o_s_dat ( c_s_dat  ),
         .i_hblk  ( c_hblk  ), .i_vblk  ( c_vblk              ),
         .i_vres  ( i_reset_btn && !r_btn ), .i_cart_n ( i_cart_n ),
@@ -268,7 +270,7 @@ module s32x
     s32x_sh2 u_sh2 (
         .i_clk       ( i_clk       ), .i_rst_n      ( i_rst_n        ),
         .i_res_n     ( c_res_n     ), .o_ce         ( c_ce           ),
-        .i_irl       ( c_irl       ), .i_dreq_n     ( 2'b11          ),
+        .i_irl       ( c_irl       ), .i_dreq       ( {1'b0, c_dreq0} ),
         .i_boot_wr   ( i_rom_wr && (i_rom_adr[11:10] != 2'b11) ),
         .i_boot_adr  ( i_rom_adr   ), .i_boot_dat   ( i_rom_dat      ),
         .o_ram_req   ( c_ram_req   ), .o_ram_adr    ( c_ram_adr      ),
@@ -278,7 +280,7 @@ module s32x
         .o_cpu       ( c_s_cpu     ), .o_sys_sel    ( c_s_sys        ),
         .o_vdp_sel   (             ), .o_pal_sel    (                ),
         .o_fb_sel    (             ), .o_fb_over    (                ),
-        .o_dev_rd    (             ), .o_dev_wr     ( c_s_wr         ),
+        .o_dev_rd    (             ), .o_dev_rd_end ( c_s_rd_end     ), .o_dev_wr ( c_s_wr ),
         .o_dev_adr   ( c_s_adr     ), .o_dev_be     ( c_s_be         ),
         .o_dev_wdat  ( c_s_wdat    ),
         .i_dev_dat   ( c_s_sys ? c_s_dat : 16'hFFFF ), .i_dev_ready ( 1'b1 ),

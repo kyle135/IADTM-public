@@ -7,15 +7,16 @@
 //  Module:      s32x_cart
 //  Description:
 //      One cartridge for the Mega Drive (through s32x_md_map) and the SH-2s, a word at a
-//      time. Gate 2 needs it for the boot ROM's copy to SDRAM; Gate 3 settles the
-//      priorities and times under load.
+//      time. The manual (3.4, "ROM Access Competition"): when both ask at the same time the
+//      SH-2 goes first, and the second waits until the first's access is finished.
 //
-//      The cartridge port is the Mega Drive's as long as no SH-2 cycle is in progress, so
-//      without one it takes exactly as long as without this module. An SH-2 cycle starts
-//      when the Mega Drive is not reading and i_rv is 0 (RV = 1 keeps the ROM for the Mega
-//      Drive; the SH-2 waits). A Mega Drive read that comes meanwhile waits for that one
-//      word and goes next. The Mega Drive's write pulse cannot wait: it is kept and done
-//      before its next read.
+//      So a Mega Drive read and an SH-2 cycle that start on one clock are taken SH-2 first;
+//      otherwise the one that came first goes first, and with both asking all the time they
+//      take turns. The Mega Drive's word is kept when it comes, for as long as its read
+//      lasts: a 68000 bus cycle or a DMA goes on long after it, and the SH-2 does not have
+//      to wait for that. i_rv = 1 keeps the ROM for the Mega Drive; the SH-2 waits.
+//      Without an SH-2 cycle the Mega Drive's read takes as long as without this module.
+//      Its write pulse cannot wait: it is kept and done before its next read.
 //
 //      SH-2 side: i_s_req with the address and, for a write, i_s_we, data and enables,
 //      held until o_s_ready (one clock, with the data of a read). A request may go away
@@ -76,15 +77,47 @@ module s32x_cart
     // Registered signals
     logic         r_sh2;                        // The port is the SH-2s'
     logic [ 1:0]  r_wait;                       // Clocks until i_ready counts
+    logic         r_m_rd;                       // The Mega Drive's port, a clock ago
+    logic [21:1]  r_m_adr;
+    logic [ 1:0]  r_m_set;                      // Clocks until its read's i_ready counts
+    logic         r_got;                        // r_got_dat is the word at r_m_adr
+    logic [15:0]  r_got_dat;
     logic         r_wpend;                      // A Mega Drive write was kept
     logic [21:1]  r_wadr;
     logic [ 1:0]  r_wbe;
     logic [15:0]  r_wdat;
 
     // Combinational signals
+    logic         c_m_same;                     // The Mega Drive's read goes on
+    logic         c_m_hit;                      // ... and its word is kept
+    logic         c_m_mine;                     // The port is the Mega Drive's
     logic         c_start;                      // An SH-2 cycle starts
 
-    assign c_start = !r_sh2 && i_s_req && !i_rv && !i_m_rd && !i_m_wr && !r_wpend;
+    assign c_m_same = i_m_rd && r_m_rd && (i_m_adr == r_m_adr);
+    assign c_m_hit  = c_m_same && r_got;
+    assign c_m_mine = !r_sh2 && !r_wpend && (r_wait == 2'd0);
+    assign c_start  = !r_sh2 && i_s_req && !i_rv && !i_m_wr && !r_wpend && (!c_m_same || c_m_hit);
+
+    always_ff @(posedge i_clk) begin : MD_WORD
+        r_m_adr <= i_m_adr;
+        if (!i_rst_n) begin
+            r_m_rd  <= 1'b0;
+            r_m_set <= 2'd0;
+            r_got   <= 1'b0;
+        end
+        else begin
+            r_m_rd <= i_m_rd;
+            if (!c_m_same) begin
+                r_m_set <= 2'(SETTLE - 1);
+                r_got   <= 1'b0;
+            end
+            else if (!c_m_hit && c_m_mine) begin
+                if (r_m_set != 2'd0) r_m_set <= r_m_set - 2'd1;
+                else if (i_ready)    r_got   <= 1'b1;
+            end
+        end
+        if (!c_m_hit) r_got_dat <= i_dat;
+    end : MD_WORD
 
     always_ff @(posedge i_clk) begin : OWNER
         if (!i_rst_n) begin
@@ -116,8 +149,8 @@ module s32x_cart
 
     assign o_s_ready = r_sh2 && i_s_req && (r_wait == 2'd0) && (i_s_we || i_ready);
     assign o_s_dat   = i_dat;
-    assign o_m_ready = !r_sh2 && !r_wpend && (r_wait == 2'd0) && i_ready;
-    assign o_m_dat   = i_dat;
+    assign o_m_ready = c_m_hit || (c_m_mine && i_ready);
+    assign o_m_dat   = c_m_hit ? r_got_dat : i_dat;
 
     always_comb begin : CARTRIDGE
         o_rd  = i_m_rd;

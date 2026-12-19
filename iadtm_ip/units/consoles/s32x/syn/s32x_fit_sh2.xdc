@@ -9,7 +9,7 @@
 #     clock after the SH-2's outputs change, and the SH-2 holds those while it is set.
 # s32x_bus's own registers see a request in its first clock, so they get one clock.
 set sh2 u_core/u_md/u_s32x/u_sh2
-set in_cells [get_cells -hier -filter "IS_SEQUENTIAL && (NAME =~ $sh2/r_rst_n_reg* || NAME =~ $sh2/r_irl_reg* || NAME =~ $sh2/r_dreq_n_reg* || NAME =~ $sh2/u_bus/r_ready_reg* || NAME =~ $sh2/u_bus/o_m_rdat_reg* || NAME =~ $sh2/u_bus/r_owner_reg*)"]
+set in_cells [get_cells -hier -filter "IS_SEQUENTIAL && (NAME =~ $sh2/r_rst_n_reg* || NAME =~ $sh2/r_irl_reg* || NAME =~ $sh2/r_dreq_reg* || NAME =~ $sh2/u_bus/r_ready_reg* || NAME =~ $sh2/u_bus/o_m_rdat_reg* || NAME =~ $sh2/u_bus/r_owner_reg*)"]
 set m_cells [get_cells -hier -filter "IS_SEQUENTIAL && NAME =~ $sh2/u_master/*"]
 set s_cells [get_cells -hier -filter "IS_SEQUENTIAL && NAME =~ $sh2/u_slave/*"]
 set d_cells [get_cells -hier -filter "IS_SEQUENTIAL && (NAME =~ u_core/u_md/u_s32x/u_sdram/* || NAME =~ u_core/u_md/u_s32x/u_sys/* || NAME =~ u_core/u_md/u_s32x/u_cart/* || (NAME =~ $sh2/* && NAME !~ $sh2/u_master/* && NAME !~ $sh2/u_slave/* && (NAME !~ $sh2/u_bus/* || NAME =~ $sh2/u_bus/r_buf_reg*)))"]

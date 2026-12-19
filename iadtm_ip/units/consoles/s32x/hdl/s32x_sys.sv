@@ -14,9 +14,10 @@
 //        00  FM15 REN7(1) RES1 ADEN0           FM15 ADEN9(r) CART8(r) HEN7 V3 H2 CMD1 PWM0
 //        02  INTS1 INTM0                       standby: ignores writes
 //        04  bank 1-0                          H count 7-0
-//        06  FULL7(0) 68S2 RV0                 FULL15(0) EMPTY14(1) 68S2 RV0, all (r)
+//        06  FULL7 68S2 RV0                    FULL15(0) EMPTY14(1) 68S2 RV0, all (r)
 //        08-0E  DREQ source, destination       the same (r)
-//        10  DREQ length 15-2                  the same (r)
+//        10  DREQ length, words left           the same (r)
+//        12  FIFO (w)                          FIFO (r): s32x_dreq
 //        14-1C  -                              clear VRES, V, H, CMD, PWM (any write)
 //        1A  CM0 (SEGA TV)                     (clear CMD)
 //        20-2E  eight communication words, both sides read and write them
@@ -43,9 +44,8 @@
 //      counter stands still.
 //
 //      Not from the manual: RES = 0 also clears the interrupts and masks, so a restarted
-//      SH-2 finds none. The 68S bit and the DREQ registers only hold their values until
-//      Gate 3 builds the FIFO; H'4006's FULL and EMPTY are the frame buffer's write FIFO,
-//      which Gate 4 builds.
+//      SH-2 finds none. H'4006's FULL and EMPTY are the frame buffer's write FIFO, which
+//      Gate 4 builds.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -69,6 +69,7 @@ module s32x_sys
     //------------------------------------------//---------------------------------------
     input  wire           i_s_cpu,              // 0 master, 1 slave
     input  wire           i_s_wr,               // Write pulse
+    input  wire           i_s_rd,               // Pulse: a read ended
     input  wire  [ 7:1]   i_s_adr,              // Word address
     input  wire  [ 1:0]   i_s_be,               // Byte enables {even, odd}
     input  wire  [15:0]   i_s_dat,              // Write data
@@ -89,8 +90,9 @@ module s32x_sys
     output logic          o_rv,                 // ROM to VRAM DMA
     output logic [ 1:0]   o_bank,               // Cartridge bank at $900000
     //------------------------------------------//---------------------------------------
-    // Interrupt levels                         // Descriptions
+    // Interrupt levels, DMA request            // Descriptions
     //------------------------------------------//---------------------------------------
+    output logic          o_dreq0,              // To DMA channel 0, a rising edge a word
     output logic [ 3:0]   o_irl [2]             // 0 none; master, slave
 );
 
@@ -104,11 +106,11 @@ module s32x_sys
     logic [ 7:0]  r_hreg;                       // H count register
     logic [ 7:0]  r_hcnt;                       // Its counter
     logic         r_hit;                        // It ran out in this H blank
-    logic         r_68s;
+    logic         c_68s, c_full;                // s32x_dreq's
     logic         r_cm;
-    logic [23:1]  r_src;
-    logic [23:0]  r_dst;
-    logic [15:2]  r_len;
+    logic [23:1]  c_src;
+    logic [23:0]  c_dst;
+    logic [15:0]  c_len, c_fifo;
     logic [15:0]  r_comm [8];
     logic [ 1:0]  r_vres, r_v, r_h, r_p;        // Kept interrupts {slave, master}
     logic         r_hblk, r_vblk;
@@ -137,6 +139,18 @@ module s32x_sys
     );
 
     //-----------------------------------------------------------------------------------
+    // The FIFO and its registers
+    //-----------------------------------------------------------------------------------
+    s32x_dreq u_dreq (
+        .i_clk   ( i_clk   ), .i_ce    ( i_ce    ), .i_rst_n ( i_rst_n ),
+        .i_m_wr  ( c_m_sys && !i_m_adr[5] ), .i_m_adr ( i_m_adr[4:1] ),
+        .i_m_be  ( i_m_be  ), .i_m_dat ( i_m_dat ),
+        .i_s_pop ( i_s_rd && (i_s_adr == 7'h09) ), .o_dreq0 ( o_dreq0 ),
+        .o_68s   ( c_68s   ), .o_full  ( c_full  ),
+        .o_src   ( c_src   ), .o_dst   ( c_dst   ), .o_len   ( c_len   ), .o_fifo ( c_fifo )
+    );
+
+    //-----------------------------------------------------------------------------------
     // Registers
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : REGISTERS
@@ -146,11 +160,7 @@ module s32x_sys
             o_aden <= 1'b0;
             r_int  <= 2'b00;
             o_bank <= 2'b00;
-            r_68s  <= 1'b0;
             o_rv   <= 1'b0;
-            r_src  <= '0;
-            r_dst  <= '0;
-            r_len  <= '0;
             r_cm   <= 1'b0;
             r_hen  <= 1'b0;
             r_hreg <= 8'd0;
@@ -169,21 +179,7 @@ module s32x_sys
                     end
                     5'h01: if (i_m_be[0]) r_int  <= i_m_dat[1:0];
                     5'h02: if (i_m_be[0]) o_bank <= i_m_dat[1:0];
-                    5'h03: if (i_m_be[0]) {r_68s, o_rv} <= {i_m_dat[2], i_m_dat[0]};
-                    5'h04: if (i_m_be[0]) r_src[23:16] <= i_m_dat[7:0];
-                    5'h05: begin
-                        if (i_m_be[1]) r_src[15:8] <= i_m_dat[15:8];
-                        if (i_m_be[0]) r_src[ 7:1] <= i_m_dat[7:1];
-                    end
-                    5'h06: if (i_m_be[0]) r_dst[23:16] <= i_m_dat[7:0];
-                    5'h07: begin
-                        if (i_m_be[1]) r_dst[15:8] <= i_m_dat[15:8];
-                        if (i_m_be[0]) r_dst[ 7:0] <= i_m_dat[7:0];
-                    end
-                    5'h08: begin
-                        if (i_m_be[1]) r_len[15:8] <= i_m_dat[15:8];
-                        if (i_m_be[0]) r_len[ 7:2] <= i_m_dat[7:2];
-                    end
+                    5'h03: if (i_m_be[0]) o_rv   <= i_m_dat[0];
                     5'h0D: if (i_m_be[0]) r_cm <= i_m_dat[0];
                     default: ;
                 endcase
@@ -289,11 +285,11 @@ module s32x_sys
     //-----------------------------------------------------------------------------------
     function automatic logic [15:0] dreq(input logic [2:0] a);
         case (a)
-            3'd0:    dreq = {8'd0, r_src[23:16]};
-            3'd1:    dreq = {r_src[15:1], 1'b0};
-            3'd2:    dreq = {8'd0, r_dst[23:16]};
-            3'd3:    dreq = r_dst[15:0];
-            3'd4:    dreq = {r_len, 2'b00};
+            3'd0:    dreq = {8'd0, c_src[23:16]};
+            3'd1:    dreq = {c_src[15:1], 1'b0};
+            3'd2:    dreq = {8'd0, c_dst[23:16]};
+            3'd3:    dreq = c_dst[15:0];
+            3'd4:    dreq = c_len;
             default: dreq = 16'h0000;
         endcase
     endfunction
@@ -303,7 +299,7 @@ module s32x_sys
             6'b000000: o_m_dat = {o_fm, 7'd0, 1'b1, 5'd0, o_res_n, o_aden};
             6'b000001: o_m_dat = {14'd0, r_int};
             6'b000010: o_m_dat = {14'd0, o_bank};
-            6'b000011: o_m_dat = {13'd0, r_68s, 1'b0, o_rv};
+            6'b000011: o_m_dat = {8'd0, c_full, 4'd0, c_68s, 1'b0, o_rv};
             6'b0001??,
             6'b001000: o_m_dat = dreq(i_m_adr[3:1] - 3'd4);
             6'b001101: o_m_dat = {15'd0, r_cm};
@@ -317,9 +313,10 @@ module s32x_sys
         casez (i_s_adr)
             7'b0000000: o_s_dat = {o_fm, 5'd0, o_aden, i_cart_n, r_hen, 3'd0, r_mask[i_s_cpu]};
             7'b0000010: o_s_dat = {8'd0, r_hreg};
-            7'b0000011: o_s_dat = {1'b0, 1'b1, 11'd0, r_68s, 1'b0, o_rv};
+            7'b0000011: o_s_dat = {1'b0, 1'b1, 11'd0, c_68s, 1'b0, o_rv};
             7'b00001??,
             7'b0001000: o_s_dat = dreq(i_s_adr[3:1] - 3'd4);
+            7'b0001001: o_s_dat = c_fifo;
             7'b0010???: o_s_dat = r_comm[i_s_adr[3:1]];
             7'b0011???: o_s_dat = c_ps_dat;
             default:    o_s_dat = 16'h0000;
