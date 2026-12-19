@@ -197,8 +197,25 @@ The interrupt's match is partly luck: `ng` waits for the 68000's `E` clock in an
 acknowledge, MAME 0.242 does not, and without the wait `ng`'s interrupt is about 12 clocks
 shorter than MAME's.
 
-**`16-sound-music`** has not been traced. The two fixes took the rest from 14.6 to 18.7 dB below
-MAME's level, so part of it had the same causes.
+**`16-sound-music`** was traced on 2026-12-19. The Z80 runs in step with MAME's: the same 274
+YM2610 register writes in the same order, most of them the same 0.1 us apart. With MAME's writes
+replayed at MAME's times into `ng_ym2610` and `ng_snd_mix` alone, the mix still comes only 17 to
+21 dB below MAME's level, depending on where the writes fall in the 18 us sample and the 54 us
+ADPCM-A period. The causes, none of them a fault against a hardware source:
+
+1. **The ADPCM comes out later than ymfm's. The largest part.** Against FM, `ng_adpcma` is 3
+   output samples later than MAME's (54 us; its sums come 400 of 432 YM2610 clocks into a
+   sample) and `ng_adpcmb` 2 samples. Which the chip does has not been measured.
+2. **ADPCM-A is 0.57 dB louder.** At no attenuation `ng_adpcma` multiplies by 256/256; MAME's
+   level fits 15/16 of that. The volume curve is `ng_adpcma`'s own choice.
+3. **The two start at different points of a frame.** `ng`'s raster starts about 17 lines from
+   MAME's after reset, so the music starts 1.08 ms earlier. Timer B counts every 288 us whatever
+   the software does, and the driver polls it about every 80 us, so some notes land a poll apart.
+   Changing only the raster's start line and pixel moves the check's figure between 10 and 19 dB.
+
+In the replay, with the writes on MAME's sample phase, correcting 1 and 2 takes the figure from
+17.6 to 26.4 dB. Left to decide: whether `ng` should follow ymfm in 1 and 2, and whether
+`mame_check` should compare a replay of MAME's writes, which 3 does not affect.
 
 No commercial title has been tried.
 
