@@ -16,6 +16,7 @@ include $(abspath $(MAKEFILE_DIRECTORY)/inc/huc_6280_filelist.mk)
 
 GATE10_LIBERTY ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
 GATE10_YOSYS   ?= $(shell which yosys 2>/dev/null)
+GATE10_SV2V    ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
 GATE10_OPENSTA ?= $(shell which sta 2>/dev/null)
 
 TOPS              := $(sort $(HUC_6280_TOPS))
@@ -180,13 +181,18 @@ gate10_lint:
 		--Wno-UNUSEDSIGNAL --top-module $(TOP_NAME) \
 		$(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
 
+# Yosys 0.30 doesn't read all of the SystemVerilog (integer'() in huc_6280_psg.sv), so it
+# gets sv2v's output.
 gate10_synth:
+	@test -n "$(GATE10_SV2V)" || { echo "[gate10] ERROR: sv2v not found. Set GATE10_SV2V." 1>&2; exit 1; }
+	$(GATE10_SV2V) $(VERILOG_HDL_FILES) > $(TOP_NAME)_sv2v.v
 	$(GATE10_YOSYS) -q \
-		-p "read_verilog -sv $(VERILOG_HDL_FILES)" \
+		-p "read_verilog $(TOP_NAME)_sv2v.v" \
 		-p "hierarchy -check -top $(TOP_NAME)" \
 		-p "synth -top $(TOP_NAME) -flatten" \
 		-p "dfflibmap -liberty $(GATE10_LIBERTY)" \
 		-p "abc -liberty $(GATE10_LIBERTY)" \
+		-p "tee -o $(TOP_NAME)_gate10_area.log stat -liberty $(GATE10_LIBERTY)" \
 		-p "write_verilog -noattr -simple-lhs $(TOP_NAME)_sta_netlist.v"
 
 gate10_sta: gate10_synth
@@ -250,7 +256,7 @@ gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate1
 
 clean:
 	-rm -rf obj_dir_* qs_work_* qs_*.log
-	-rm -f $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_sta.log
+	-rm -f $(TOP_NAME)_sv2v.v $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_area.log $(TOP_NAME)_gate10_sta.log
 	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta
 
 .PHONY: help clean gates gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 \

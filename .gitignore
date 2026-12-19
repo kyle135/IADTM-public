@@ -112,6 +112,7 @@ obj_*.log
 *_orfs_netlist.v
 *_orfs_synth.log
 *_netlist.v
+*_sv2v.v
 *_schematic.svg
 *_schematic.dot
 

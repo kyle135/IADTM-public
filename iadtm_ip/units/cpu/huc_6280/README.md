@@ -83,8 +83,8 @@ and 8 block-transfer destinations moved from `$2000` to `$3000`.
   [TurboGrafx-16 core](../../consoles/tg16/README.md), which runs on the ZedBoard.
 - The six `make gate10_lint` warnings are fixed in the source (2026-12-08: `huc_6280_psg`
   drops its `timescale`, the only one among the core's files, and the timer's prescale
-  terminal is sized), and the rerun has none (CHANGELOG 3.45); the mapped synthesis has not been rerun since the
-  2026-12-04 zero-page and `(zp)` fixes (`VER-047`).
+  terminal is sized), and the rerun has none (CHANGELOG 3.45). The mapped synthesis and
+  timing, rerun on 2026-12-19 after the zero-page and `(zp)` fixes, pass (Gate 10 below).
 
 ## Design Work Spec
 
@@ -100,8 +100,8 @@ order they should be tackled.
 | ISA coverage | Done: 65C02 CMOS extensions, `T`-flag mode, block transfers, speed control, `TAM`/`TMA`; zero page at `$20xx`, stack at `$21xx`. | None. | Per-gate tests and the HuC6280 functional ROM pass. |
 | Memory management | Done (Gate 7): eight MPRs, 21-bit translation, chip-select decode. | None. | All 2,048 page/bank mappings checked. |
 | Interrupts / bus fidelity | Done (Gate 8): HuC vectors and priority, `$1402`/`$1403`, `SYNC`, `RDY`. | None. | Per-source entry/exit tests pass. |
-| Verification | Done (Gates 9 and 13): `make gates`. | Rerun `gate10_lint` and the OSU018 synthesis (`VER-047`). | `make gates` green. |
-| Synthesis | Verilator lint, OSU018 mapped synthesis and pre-layout OpenSTA at 7.16 MHz (last run before the 2026-12-04 fixes). | Rerun after the lint fix (`VER-047`); retarget when a production PDK is selected. | Zero lint warnings; timing met at 7.16 MHz. |
+| Verification | Done (Gates 9 and 13): `make gates`. | None. | `make gates` green. |
+| Synthesis | Verilator lint, OSU018 mapped synthesis and pre-layout OpenSTA at 7.16 MHz (last run 2026-12-19). | Retarget when a production PDK is selected. | Zero lint warnings; timing met at 7.16 MHz. |
 | Integrated peripherals | Done (Gate 11): timer/TIQ, 6-channel PSG with signed stereo outputs, parallel I/O. | None in this unit. | Register-level and instruction-level tests pass. |
 
 ### Staged Design Gates
@@ -163,8 +163,9 @@ order they should be tackled.
 
 - Gate 10: zero-warning Verilator lint, a synthesis filelist, OSU018 mapped
   synthesis, and pre-layout OpenSTA closure at 7.16 MHz. The mapped result is
-  7,380 cells, including 302 flip-flops, with 225,837 um2 cell area. At a
-  139.665 ns clock period, worst setup slack is 123.6213 ns and TNS is zero.
+  26,493 cells, including 1,734 flip-flops, with 928,316 um2 cell area
+  (2026-12-19). At a 139.665 ns clock period, worst setup slack is 125.2768 ns
+  and TNS is zero.
   **Complete.**
 
 - Gate 11: the 7-bit `/3072` interval timer, six-channel PSG register/wavetable
@@ -184,7 +185,7 @@ order they should be tackled.
 
 ### Roadmap Ladder
 
-All gates are complete. Open: the Gate 10 lint and synthesis rerun (`VER-047`).
+All gates are complete.
 
 ## Gate Definitions
 
@@ -305,8 +306,9 @@ prior run reached the `$3469` pass loop after 127,283,467 core cycles.
 #### Software Tools Installation
 
 The current flow requires GNU Make, Python 3, Verilator 5.x (every gate bench is
-built with it), Yosys, OpenSTA (`sta`), and the OSU018 standard-cell library
-provided by Qflow. No target cross compiler is required; the directed software
+built with it), sv2v, Yosys, OpenSTA (`sta`), and the OSU018 standard-cell library
+provided by Qflow. Gate 10 takes sv2v from `/NAS/tools/sv2v/bin` or `PATH`
+(`GATE10_SV2V` overrides it): Yosys 0.30 cannot read the PSG's `integer'()` casts. No target cross compiler is required; the directed software
 flow emits ROM images with Python.
 
 ```bash
@@ -360,9 +362,15 @@ make clean
 ```
 
 Gate 10 uses OSU018 pre-layout estimates rather than placed-and-routed signoff.
-`gate10_lint` passes with no warnings (2026-12-08), but the mapped synthesis has
-not been rerun since the 2026-12-04 fixes (`VER-047`). The latest result, from before them, is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
-123.6213 ns worst setup slack at a 139.665 ns period, and zero TNS.
+The latest result (2026-12-19, Yosys 0.30 on sv2v's output) is no lint warnings,
+26,493 cells, 1,734 flip-flops, 928,316 um2 cell area, 125.2768 ns worst setup slack
+at a 139.665 ns period, and zero TNS. `make gate10_synth` writes the cell counts to
+`huc6280_gate10_area.log`.
+
+The earlier result (7,380 cells, 302 flip-flops, 225,837 um2) left out the PSG: its audio
+output was unconnected in `huc6280`, so synthesis removed it. The outputs are ports now.
+Synthesized without flattening, the PSG is 21,325 of 26,826 cells and 1,432 of 1,735
+flip-flops.
 
 ## Revision History
 
@@ -382,3 +390,4 @@ not been rerun since the 2026-12-04 fixes (`VER-047`). The latest result, from b
 | 2026-12-08 | _pending_ | Gate 10 lint | `huc_6280_psg.sv` drops its `` `timescale `` (no other core file has one, which gave five `TIMESCALEMOD` warnings); `huc_6280_timer.sv` sizes `PRESCALE_TERMINAL` (`WIDTHTRUNC`). `make verilator_all` now runs the gates (all but `gate10`) instead of a `huc6280_tb` that does not exist (`VER-059`). Both pass (2026-12-08): `make verilator_all`, and `make gate10_lint` with no warnings. |
 | 2026-12-07 | `6cb6f4d9` | Documentation | Accuracy pass: Gates 0-13 complete; the design-work table and roadmap no longer show finished areas as "None"; the PC Engine system is the TG16 core; the lint and synthesis rerun is `VER-047`. The core runs the 6502 directed regression with `--official-only` (the NMOS unofficial opcodes are off in the HuC6280). |
 | 2026-12-18 | `053281d1` | ST0/ST1/ST2 marker | `huc6280` gains `o_st` (from `huc_6280_core`), high while the CPU writes for ST0, ST1 or ST2, so a SuperGrafx's HuC6202 can send those writes to its second VDC (`FEAT-050`). Nothing else changes: Gates 1-9 and 11-13 and the TG16's frozen trace pass. |
+| 2026-12-19 | _pending_ | Gate 10 | `make gate10_synth` runs sv2v before Yosys, which cannot read `huc_6280_psg.sv`'s `integer'()` casts, and writes the cell counts to `huc6280_gate10_area.log`. `make gate10` passes: no lint warnings, 26,493 cells, 1,734 flip-flops, 125.2768 ns worst setup slack. The old 7,380 cells had no PSG. Closes `VER-047`; no RTL change. |
