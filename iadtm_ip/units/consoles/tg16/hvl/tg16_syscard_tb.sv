@@ -21,7 +21,7 @@ module tg16_syscard_tb;
     logic [7:0] expect_b [0:N-1];
 
     tg16 #(.CARTRIDGE_ENA(1'b1), .CARTRIDGE_HEX(CARTRIDGE_HEX), .CART_BYTES(8192), .CD_ENA(1'b1)) dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_pad(8'h00), .i_pad6(4'h0), .i_pad6_ena(1'b0), .i_sgx(1'b0),
+        .i_hucard(1'b0), .i_clk(clk), .i_rst_n(rst_n), .i_pad(8'h00), .i_pad6(4'h0), .i_pad6_ena(1'b0), .i_sgx(1'b0),
         .i_cd_img_present(1'b0), .o_cd_img_req(), .o_cd_img_hdr(), .o_cd_img_lba(),
         .i_cd_img_valid(1'b0), .i_cd_img_data(8'h00), .o_cd_play_state(), .o_cd_play_lba(), .o_cd_adpcm(), .o_cd_left(), .o_cd_right(),
         .i_cart_we(1'b0), .i_cart_wadr(13'd0), .i_cart_wdat(8'h00),

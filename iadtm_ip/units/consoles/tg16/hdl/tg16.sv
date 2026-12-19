@@ -66,6 +66,8 @@ module tg16
     input  wire  [3:0]       i_pad6,            // Six-button pad, pressed = 1: VI V IV III
     input  wire              i_pad6_ena,        // The pad is a six-button one (its 2/6 switch)
     input  wire              i_sgx,             // SGX_ENA: 1 SuperGrafx mode, 0 PC Engine mode
+    input  wire              i_hucard,          // CD_ENA: a plain HuCard, not the System Card, is in
+                                                // the slot: no Super RAM, no Arcade Card
     input  wire              i_cart_we,         // HuCard ROM write
     input  wire  [CART_A-1:0] i_cart_wadr,      // Its byte address
     input  wire  [7:0]       i_cart_wdat,       // Its data
@@ -185,6 +187,7 @@ module tg16
         .i_cart_ready       ( i_cart_ready      ),
         .o_cart_ena         ( o_cart_ena        ),
         .o_cart_ac          ( o_cart_ac         ),
+        .i_hucard           ( i_hucard          ),
         .i_cart_we          ( i_cart_we         ),
         .i_cart_wadr        ( i_cart_wadr       ),
         .i_cart_wdat        ( i_cart_wdat       ),

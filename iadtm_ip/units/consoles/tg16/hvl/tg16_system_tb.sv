@@ -25,7 +25,7 @@ module tg16_system_tb;
     tg16_system #(
         .TIMER_PRESCALE_CYCLES(8)
     ) dut (
-        .i_clk(clk),
+        .i_hucard(1'b0), .i_clk(clk),
         .i_rst_n(rst_n),
         .i_ready(1'b1),
         .i_irq1_n(1'b1),

@@ -15,7 +15,7 @@ module tg16_video_bus_tb;
     tg16_system #(
         .ROM_HEX("../../../../iadtm_ip/units/consoles/tg16/sw/huc6280_video_bus.hex")
     ) dut (
-        .i_clk(clk),
+        .i_hucard(1'b0), .i_clk(clk),
         .i_rst_n(rst_n),
         .i_ready(1'b1),
         .i_irq1_n(1'b1),

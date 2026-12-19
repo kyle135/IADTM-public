@@ -84,7 +84,7 @@ obj_dir/rom_tb +ROM=game.hex +FRAMES=900 +FRAME_OUT=f +FRAME_AT=300,600,900 +PAD
 | --- | --- |
 | `$00-$7F` | HuCard ROM (384 KB mapped as the real 3 Mbit card) |
 | `$68-$7F`, `$80-$87`, `$F7` | Super RAM, CD RAM, backup RAM (`CD_ENA`) |
-| `$40-$43`, `$FF:$1A00-$1AFF` | Arcade Card ports and registers (`AC_ENA`) |
+| `$40-$43`, `$FF:$1A00-$1AFF` | Arcade Card ports and registers (`AC_ENA`); with `i_hucard` high (a plain HuCard, not the System Card, in the slot) these and Super RAM are off, and the banks are the HuCard's |
 | `$F8-$FB` | 8 KB work RAM, mirrored (`SGX_ENA`: 32 KB) |
 | `$FF` | I/O: VDC, VCE, PSG, timer, pad port, CD interface |
 

@@ -12,13 +12,17 @@
 #   make bit DUO=1                          synthesis, place and route, bitstream
 #   make program DUO=1 TG16_ROM=<path>      ps7_init, the ROM (.pce, up to 1 MB) into the DDR,
 #                                           the bitstream, ps7_post_config (xsdb, J17)
-#   make check                              cart_check and sd_check (Verilator)
+#   make sd_image DUO=1 TG16_ROM=<path> [DISC=<game.img>]
+#                                           build/sd/tg16_duo_sd.img: a card with a HuCard of
+#                                           up to 1 MB, or with the System Card and a disc
+#                                           (SGX=1: build/sd/tg16_sgx_sd.img, a SuperGrafx one)
+#   make check                              cart_check, sd_check and duo_sd_check ... (Verilator)
 #   make duo_sys_check SYS_ROM=<syscard.pce> SYS_DISC=<game.img> [SYS_FRAMES=n] [SYS_ARGS=...]
 #                                           the whole TurboDuo board against modelled DDR and
 #                                           SD card (frames in build/duo_sys/)
 #
-# The SuperGrafx (FEAT-050): the TurboDuo build without its CD unit (no Super RAM, no SD
-# card), with a second VDC and the HuC6202; the HuCard (up to 1 MB) in the PS DDR. SW4 up
+# The SuperGrafx (FEAT-050): the TurboDuo build without its CD unit (no Super RAM, no
+# disc), with a second VDC and the HuC6202; the HuCard (up to 1 MB) in the PS DDR. SW4 up
 # at reset is the console's switch at PC Engine, down at SuperGrafx:
 #   make bit SGX=1
 #   make program SGX=1 TG16_ROM=<path>      as for the TurboDuo, with a SuperGrafx HuCard
@@ -73,7 +77,8 @@ SOURCES := \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv
 # The TurboDuo board (also the system bench's), then the top
-DUO_BOARD := $(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)
+DUO_BOARD := $(addprefix $(ZED_ROOT)/hdl/, zedboard_sd_loader.sv zedboard_ddr_writer.sv) \
+	$(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)
 # The USB pad (an SNES-style USB controller on the PMOD-USBHOST in JC)
 USBH    := $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost
 USB_PAD := $(addprefix $(USBH)/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(ZED_ROOT)/hdl/zedboard_usb_pad.sv
@@ -86,18 +91,33 @@ INCLUDES := $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom sd_image bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check hucard_sd_check
+.PHONY: duo_sd_check rom sd_image bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check hucard_sd_check
 
 rom:
 	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(if $(TG16_ROM),"$(TG16_ROM)"))
 
-# The HuCard build's SD card image (tag TG16): TG16_ROM (or the test card) laid out as
-# 384 KB, for the PmodSD in JA
+# The SD card image, for the PmodSD in JA. DUO=1 (tag TG16DUO) and SGX=1 (TG16SGX): the
+# HuCard over its 1 MB of the DDR, the type block at + 1.25 MB (tg16_duo_board) and, after the
+# System Card, the disc DISC (from tg16_cd_image.py). The HuCard build (tag TG16): TG16_ROM (or
+# the test card) laid out as 384 KB.
+DISC   ?=
+ifeq ($(DUO),1)
+SD_IMG := $(BUILD_DIR)/sd/$(if $(filter 1,$(SGX)),tg16_sgx_sd.img,tg16_duo_sd.img)
+sd_image:
+	@test -n "$(TG16_ROM)" || { echo "usage: make sd_image DUO=1|SGX=1 TG16_ROM=<.pce> [DISC=<game.img>]"; exit 2; }
+	mkdir -p $(BUILD_DIR)/sd
+	python3 $(TG16_ROOT)/sw/tg16_cart_image.py "$(TG16_ROM)" $(BUILD_DIR)/sd/cart.bin $(BUILD_DIR)/sd/type.bin
+	@test -z "$(DISC)" || { test "$(SGX)" != 1 && cmp -s -n 1 $(BUILD_DIR)/sd/type.bin <(printf '\001'); } \
+		|| { echo "DISC needs the System Card as TG16_ROM, and DUO=1"; exit 2; }
+	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) $(if $(filter 1,$(SGX)),TG16SGX,TG16DUO) \
+		$(BUILD_DIR)/sd/cart.bin@$(CART_BASE) $(BUILD_DIR)/sd/type.bin@0x10140000 $(if $(DISC),--after "$(DISC)")
+else
 SD_IMG := $(BUILD_DIR)/sd/tg16_sd.img
 sd_image:
 	mkdir -p $(BUILD_DIR)/sd
 	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR)/sd $(if $(TG16_ROM),"$(TG16_ROM)")
 	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) TG16 $(BUILD_DIR)/sd/tg16_rom.bin@0
+endif
 
 # The HuCard top in Verilator with a card holding a random 384 KB HuCard (every byte must
 # reach the core's write port while it is held in reset), then with no card
@@ -165,7 +185,21 @@ usb_pad_check:
 		$(ZED_ROOT)/hvl/zedboard_usb_pad_tb.sv && \
 		$(XSIM_BIN)/xelab -timescale 1ns/1ps zedboard_usb_pad_tb -s usb_pad && \
 		$(XSIM_BIN)/xsim usb_pad -R | tee usb_pad.log && grep -q "SIMULATION PASS" usb_pad.log
-check: cart_check sd_check oled_check usb_pad_check
+check: cart_check sd_check duo_sd_check oled_check usb_pad_check
+# The SD card's images through the whole board (tg16_duo_sd_tb): a 1 MB HuCard that reads all its
+# banks, the same card typed as a System Card, a disc alone, a System Card and disc on one card,
+# another build's card, no card, resets during and after the load, and the SuperGrafx build
+DSD := $(BUILD_DIR)/duo_sd
+duo_sd_check:
+	mkdir -p $(DSD)
+	$(MAKE) --no-print-directory $(DSD)/sim_duo $(DSD)/sim_sgx
+	bash $(TG16_ROOT)/sw/tg16_duo_sd_check.sh $(DSD) $(TG16_ROOT)/sw $(ZED_ROOT)/sw
+$(DSD)/sim_duo $(DSD)/sim_sgx: $(DSD)/sim_%: $(DUO_BOARD) $(wildcard $(TG16_ROOT)/hvl/*.sv $(TGH)/*.sv)
+	mkdir -p $(DSD)
+	$(VERILATOR_BENCH) -O3 --top-module tg16_duo_sd_tb --Mdir $(DSD)/obj_$* -o $@ $(if $(filter sgx,$*),-GSGX=1) \
+		$(sort $(filter-out %_zedboard_top.sv %/zedboard_ps7_hp0.sv %/zedboard_oled_text.sv,$(DUO_SYS_SOURCES)) $(DUO_BOARD)) \
+		$(TG16_ROOT)/hvl/tg16_axi3_ddr_model.sv $(TG16_ROOT)/hvl/tg16_sd_card_model.sv \
+		$(TG16_ROOT)/hvl/tg16_duo_sd_tb.sv > $(DSD)/build_$*.log 2>&1 || { grep -m10 %Error $(DSD)/build_$*.log; exit 1; }
 # The whole TurboDuo board: the System Card from a modelled DDR, a disc from a modelled card
 SYS_ROM    ?=
 SYS_DISC   ?=
@@ -174,7 +208,7 @@ SYS_FRAME_AT ?= $(SYS_FRAMES)
 SYS_ARGS   ?=
 DUO_SYS_SOURCES := $(filter-out %/i2c_master.sv %/adau1761_out.sv $(USB_PAD),$(SOURCES)) $(DUO_BOARD)
 duo_sys_check:
-	@test -n "$(SYS_ROM)" || { echo "usage: make duo_sys_check SYS_ROM=<syscard.pce> [SYS_DISC=<game.img>] [SYS_FRAMES=n] [SYS_ARGS=...]"; exit 2; }
+	@test -n "$(SYS_ROM)" || { echo "usage: make duo_sys_check SYS_ROM=<syscard.pce> [SYS_DISC=<game.img or a sd_image>] [SYS_FRAMES=n] [SYS_ARGS=...]"; exit 2; }
 	mkdir -p $(DUO_SIM)
 	python3 $(TG16_ROOT)/sw/tg16_cart_image.py $(SYS_ROM) $(DUO_SIM)/cart.bin
 	$(VERILATOR_BENCH) --top-module tg16_duo_sys_tb --Mdir $(DUO_SIM) -o sim $(if $(filter 1,$(SGX)),-GCD_ENA=0 -GSGX_ENA=1) \

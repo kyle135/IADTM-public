@@ -13,10 +13,10 @@
 //
 //      DDR layout (BASE, 4 MB):
 //        BASE + 0 .. 1 MB - 1        the HuCard: banks $00-$7F, byte (bank x 8 KB + offset),
-//                                    already mirrored to 1 MB (make program writes it there
-//                                    with xsdb before the PL starts; nothing here loads it)
+//                                    already mirrored to 1 MB (written there by the SD card's
+//                                    loader while this is in reset, or by make program)
 //        BASE + 1 MB + 0 .. 64 KB    CD RAM, banks $80-$87
-//        BASE + 1 MB + 64 .. 256 KB  Super RAM, banks $68-$7F (over the HuCard's)
+//        BASE + 1 MB + 64 .. 256 KB  Super RAM, banks $68-$7F (over the HuCard's, unless i_hucard)
 //        BASE + 2 MB .. 4 MB - 1     the Arcade Card's RAM (i_ac: i_adr is its byte)
 //      The RAMs start as whatever the DDR holds. Writes to the HuCard are dropped.
 //
@@ -40,7 +40,8 @@
 //      fetched is fetched to its end and the writes queued are finished; only then does
 //      o_busy fall (o_ready is low all through). Without this, beats of the old burst
 //      stay at the port and become the first line after the reset, and every later line
-//      is wrong (the bench resets in the middle of traffic).
+//      is wrong (the bench resets in the middle of traffic). o_quiet: nothing is in flight,
+//      so with i_rst_n low another master may have the port until i_rst_n rises.
 //
 //  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
@@ -66,6 +67,8 @@ module tg16_ddr_cart
     input  wire           i_cs,                 // A HuCard, Super RAM or CD RAM address
     input  wire           i_wr,                 // A write
     input  wire  [20:0]   i_adr,                // Physical address, or the Arcade RAM's byte
+    input  wire           i_hucard,             // A plain HuCard: banks $68-$7F are its own, not Super
+                                                // RAM. Changes only while i_rst_n is low
     input  wire           i_ac,                 // The Arcade Card's RAM (tg16 o_cart_ac)
     input  wire  [7:0]    i_wdat,               // Write data
     output logic [7:0]    o_rdat,               // Read data
@@ -75,6 +78,7 @@ module tg16_ddr_cart
     // Status                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_busy,               // Clearing the cache after reset
+    output logic          o_quiet,              // No burst or write in flight at the AXI port
     output logic          o_err,                // AXI error or timeout (sticky)
     output logic          o_fill,               // A line is being fetched
     //------------------------------------------//---------------------------------------
@@ -114,7 +118,7 @@ module tg16_ddr_cart
     //-----------------------------------------------------------------------------------
     // The bus address in the DDR window (22 bits); bit 21 or 20 set: a RAM (cached writes)
     //-----------------------------------------------------------------------------------
-    wire        w_sram  = CD_RAM && (i_adr[20:13] >= 8'h68) && (i_adr[20:13] <= 8'h7F);
+    wire        w_sram  = CD_RAM && !i_hucard && (i_adr[20:13] >= 8'h68) && (i_adr[20:13] <= 8'h7F);
     wire        w_cdram = CD_RAM && (i_adr[20:16] == 5'b10000);
     wire [OFF_W-1:0] w_off = i_ac    ? {1'b1, i_adr} :
                              w_cdram ? {2'b01, 4'd0, i_adr[15:0]} :
@@ -319,6 +323,7 @@ module tg16_ddr_cart
     end : WRITE_SIDE
 
     assign o_busy = (r_rst == R_CLEAR) || r_rst_pend;
+    assign o_quiet = !w_rd_out && w_wr_idle;
     assign o_err  = r_rerr || r_werr;
 
 endmodule

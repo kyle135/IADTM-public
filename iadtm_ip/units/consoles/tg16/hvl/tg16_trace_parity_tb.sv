@@ -18,7 +18,7 @@ module tg16_trace_parity_tb;
     logic [TRACE_WIDTH-1:0] current_trace;
 
     tg16_system dut (
-        .i_clk(clk),
+        .i_hucard(1'b0), .i_clk(clk),
         .i_rst_n(rst_n),
         .i_ready(1'b1),
         .i_irq1_n(1'b1),

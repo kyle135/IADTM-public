@@ -14,8 +14,9 @@
 //      Before use: make program DUO=1 TG16_ROM=<Super System Card 3.0> runs ps7_init (the
 //      DDR), writes the System Card (sw/tg16_cart_image.py, 1 MB) to DDR 0x1000_0000,
 //      loads the bitstream and releases the PL (ps7_post_config). The SD card holds the
-//      disc image from tg16_cd_image.py, raw from block 0. The console is held in reset
-//      until the PS has released FCLK_RESET0_N.
+//      disc image from tg16_cd_image.py, raw from block 0, or an image from make sd_image:
+//      a HuCard of up to 1 MB, or the System Card and a disc (tg16_duo_board). The console
+//      is held in reset until the PS has released FCLK_RESET0_N and the card has been read.
 //
 //      Clock: an MMCM makes the 21.477 MHz master clock from GCLK, as the HuCard build.
 //      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW6 Select, SW7 Run
@@ -208,6 +209,8 @@ module tg16_duo_zedboard_top
     wire  [31:0]          w_araddr, w_awaddr;
     wire  [3:0]           w_arlen;
     wire                  w_arvalid, w_arready, w_rlast, w_rvalid, w_rready;
+    wire  [3:0]           w_awlen;
+    wire                  w_wlast, w_ld_busy, w_ld_loaded, w_hucard;
     wire                  w_awvalid, w_awready, w_wvalid, w_wready, w_bvalid, w_bready;
     wire  [63:0]          w_rdata, w_wdata;
     wire  [7:0]           w_wstrb;
@@ -248,10 +251,14 @@ module tg16_duo_zedboard_top
         .o_hdr_ok       ( w_hdr_ok          ),
         .o_sectors      ( w_sectors         ),
         .o_lba          ( w_lba             ),
+        .o_ld_busy      ( w_ld_busy         ),
+        .o_ld_loaded    ( w_ld_loaded       ),
+        .o_hucard       ( w_hucard          ),
         .o_araddr       ( w_araddr          ), .o_arvalid ( w_arvalid ), .i_arready ( w_arready ),
         .o_arlen        ( w_arlen           ),
         .i_rdata        ( w_rdata           ), .i_rresp   ( w_rresp   ), .i_rlast   ( w_rlast   ),
         .i_rvalid       ( w_rvalid          ), .o_rready  ( w_rready  ),
+        .o_awlen        ( w_awlen           ), .o_wlast   ( w_wlast   ),
         .o_awaddr       ( w_awaddr          ), .o_awvalid ( w_awvalid ), .i_awready ( w_awready ),
         .o_wdata        ( w_wdata           ), .o_wstrb   ( w_wstrb   ),
         .o_wvalid       ( w_wvalid          ), .i_wready  ( w_wready  ),
@@ -268,9 +275,9 @@ module tg16_duo_zedboard_top
         .i_arburst ( 2'b01     ), .i_arvalid ( w_arvalid ), .o_arready ( w_arready ),
         .o_rdata   ( w_rdata   ), .o_rid  (      ), .o_rresp ( w_rresp ), .o_rlast  ( w_rlast ),
         .o_rvalid  ( w_rvalid  ), .i_rready  ( w_rready  ),
-        .i_awaddr  ( w_awaddr  ), .i_awid ( 6'd0 ), .i_awlen ( 4'd0    ), .i_awsize ( 2'b11 ),
+        .i_awaddr  ( w_awaddr  ), .i_awid ( 6'd0 ), .i_awlen ( w_awlen ), .i_awsize ( 2'b11 ),
         .i_awburst ( 2'b01     ), .i_awvalid ( w_awvalid ), .o_awready ( w_awready ),
-        .i_wdata   ( w_wdata   ), .i_wid  ( 6'd0 ), .i_wstrb ( w_wstrb ), .i_wlast  ( 1'b1 ),
+        .i_wdata   ( w_wdata   ), .i_wid  ( 6'd0 ), .i_wstrb ( w_wstrb ), .i_wlast  ( w_wlast ),
         .i_wvalid  ( w_wvalid  ), .o_wready  ( w_wready  ),
         .o_bid     (           ), .o_bresp   ( w_bresp   ), .o_bvalid  ( w_bvalid ),
         .i_bready  ( w_bready  ),
@@ -361,7 +368,8 @@ module tg16_duo_zedboard_top
     //-----------------------------------------------------------------------------------
     // Status on the OLED
     //   SD:V2 SC E0 RD P   card version, capacity, error code, reading; a USB pad is set up
-    //   HDR:OK SEC:01A3    the disc header ("IADTMPCE"), sectors asked (hex)
+    //   HDR:OK SEC:01A3    the disc header ("IADTMPCE"), sectors asked (hex); or LOADING CARD...
+    //                      or HUCARD FROM CARD
     //   LBA:00ABC CD:PLY   the last sector asked (hex), CD audio
     //   VOL:-12DB DDR:OK   the volume, the DDR
     //-----------------------------------------------------------------------------------
@@ -386,8 +394,9 @@ module tg16_duo_zedboard_top
             "SD:", w_disc ? (w_sd_v2 ? "V2" : "V1") : "--", " ",
             w_disc ? (w_sd_hc ? "HC" : "SC") : "--", " E", hex({1'b0, w_sd_err_code}), " ",
             w_sd_busy ? "RD" : "  ", " ", (|w_usb_present) ? "P" : " ",
-            "HDR:", w_hdr_done ? (w_hdr_ok ? "OK " : "BAD") : (w_hdr_asked ? "..." : "-- "),
-            " SEC:", hex(w_sectors[15:12]), hex(w_sectors[11:8]), hex(w_sectors[7:4]), hex(w_sectors[3:0]),
+            w_ld_busy ? "LOADING CARD... " : (w_hucard || (SGX_ENA && w_ld_loaded)) ? "HUCARD FROM CARD" :
+            {"HDR:", w_hdr_done ? (w_hdr_ok ? "OK " : "BAD") : (w_hdr_asked ? "..." : "-- "),
+             " SEC:", hex(w_sectors[15:12]), hex(w_sectors[11:8]), hex(w_sectors[7:4]), hex(w_sectors[3:0])},
             "LBA:", hex(w_lba[19:16]), hex(w_lba[15:12]), hex(w_lba[11:8]), hex(w_lba[7:4]), hex(w_lba[3:0]),
             " CD:", (w_cd_state == 2'd0) ? "PLY" : (w_cd_state == 2'd2) ? "PAU" : (w_cd_state == 2'd3) ? "STP" : "---",
             "VOL:", vol_text(w_vol), " DDR:", w_ddr_err ? "ER" : "OK"};

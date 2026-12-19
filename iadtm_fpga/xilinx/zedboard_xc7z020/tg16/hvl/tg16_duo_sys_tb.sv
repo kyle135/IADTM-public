@@ -41,11 +41,13 @@ module tg16_duo_sys_tb;
     wire signed [15:0] audio_l, audio_r;
 
     wire [31:0] araddr, awaddr;
-    wire [3:0]  arlen;
+    wire [3:0]  arlen, awlen;
+    wire        wlast;
     wire [63:0] rdata, wdata;
     wire [7:0]  wstrb;
     wire [1:0]  rresp, bresp;
     wire arvalid, arready, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
+    wire ld_loaded, hucard;
     int  ddr_errors, ddr_reads, ddr_writes, sd_reads, sd_bad_adr;
 
     tg16_duo_board #(.BASE(BASE), .SD_HALF_SLOW(8), .CD_ENA(CD_ENA), .SGX_ENA(SGX_ENA)) u_board (
@@ -56,7 +58,7 @@ module tg16_duo_sys_tb;
         .o_disc(disc), .o_sd_busy(sd_busy), .o_sd_err(sd_err), .o_sd_err_code(sd_err_code),
         .o_ddr_err(ddr_err), .o_cd_play_state(cd_play_state),
         .i_sd_slow(1'b0), .o_sd_v2(), .o_sd_hc(), .o_hdr_asked(), .o_hdr_done(), .o_hdr_ok(),
-        .o_sectors(), .o_lba(),
+        .o_sectors(), .o_lba(), .o_ld_busy(), .o_ld_loaded(ld_loaded), .o_hucard(hucard), .o_awlen(awlen), .o_wlast(wlast),
         .o_araddr(araddr), .o_arvalid(arvalid), .i_arready(arready), .o_arlen(arlen),
         .i_rdata(rdata), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid), .o_rready(rready),
         .o_awaddr(awaddr), .o_awvalid(awvalid), .i_awready(awready),
@@ -67,8 +69,8 @@ module tg16_duo_sys_tb;
         .i_clk(clk), .i_dead(1'b0),
         .i_araddr(araddr), .i_arlen(arlen), .i_arvalid(arvalid), .o_arready(arready),
         .o_rdata(rdata), .o_rresp(rresp), .o_rlast(rlast), .o_rvalid(rvalid), .i_rready(rready),
-        .i_awaddr(awaddr), .i_awvalid(awvalid), .o_awready(awready),
-        .i_wdata(wdata), .i_wstrb(wstrb), .i_wlast(1'b1), .i_wvalid(wvalid), .o_wready(wready),
+        .i_awaddr(awaddr), .i_awlen(awlen), .i_awvalid(awvalid), .o_awready(awready),
+        .i_wdata(wdata), .i_wstrb(wstrb), .i_wlast(wlast), .i_wvalid(wvalid), .o_wready(wready),
         .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready),
         .o_errors(ddr_errors), .o_reads(ddr_reads), .o_writes(ddr_writes));
 
@@ -297,8 +299,10 @@ module tg16_duo_sys_tb;
 
     initial begin
         string s, img;
-        if (!$value$plusargs("DDR_LOAD=%s", s)) $fatal(1, "need +DDR_LOAD=<1 MB HuCard image>");
-        if (!$value$plusargs("SD_IMAGE=%s", img)) $display("tg16_duo_sys_tb: no +SD_IMAGE: an empty card");
+        if (!$value$plusargs("SD_IMAGE=%s", img)) begin
+            if (!$value$plusargs("DDR_LOAD=%s", s)) $fatal(1, "need +DDR_LOAD=<1 MB HuCard image>, or +SD_IMAGE of make sd_image");
+        end
+        if (img == "") $display("tg16_duo_sys_tb: no +SD_IMAGE: an empty card");
         void'($value$plusargs("FRAMES=%d", frames));
         debug = $test$plusargs("DEBUG");
         void'($value$plusargs("FRAME_OUT=%s", out_prefix));
@@ -337,7 +341,7 @@ module tg16_duo_sys_tb;
         finish_wav();
         if (ddr_err || sd_err || ddr_errors != 0 || sd_bad_adr != 0)
             $fatal(1, "tg16_duo_sys_tb: DDR error %0d, SD error %0d, AXI faults %0d", ddr_err, sd_err, ddr_errors);
-        $display("tg16_duo_sys_tb: ran %0d frames (disc %0d): PASS", nframe, disc);
+        $display("tg16_duo_sys_tb: ran %0d frames (disc %0d, loaded from the card %0d, plain HuCard %0d): PASS", nframe, disc, ld_loaded, hucard);
         $finish;
     end
 endmodule

@@ -47,7 +47,7 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 
                                .o_present(cd_present), .o_valid(cd_valid), .o_data(cd_data));
 
     tg16 #(.CARTRIDGE_ENA(1'b1), .CART_BYTES(CART_BYTES), .CD_ENA(CD_ENA)) dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad[7:0]), .i_pad6(pad[11:8]), .i_pad6_ena(pad6), .i_sgx(1'b0),
+        .i_hucard(1'b0), .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad[7:0]), .i_pad6(pad[11:8]), .i_pad6_ena(pad6), .i_sgx(1'b0),
         .i_cd_img_present(cd_present), .o_cd_img_req(cd_req), .o_cd_img_hdr(cd_hdr),
         .o_cd_img_lba(cd_lba), .i_cd_img_valid(cd_valid), .i_cd_img_data(cd_data),
         .o_cd_play_state(cd_play_state), .o_cd_play_lba(), .o_cd_adpcm(), .o_cd_left(), .o_cd_right(),

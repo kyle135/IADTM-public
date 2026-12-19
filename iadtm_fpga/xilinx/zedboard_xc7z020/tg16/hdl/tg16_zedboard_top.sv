@@ -210,6 +210,7 @@ module tg16_zedboard_top
         .o_cd_adpcm     (                   ),
         .o_cd_left      (                   ),
         .o_cd_right     (                   ),
+        .i_hucard       ( 1'b0              ),  // (no CD unit to switch off)
         .i_cart_we      ( w_sd_we && (w_sd_wadr < 32'(CART_BYTES)) ),
         .i_cart_wadr    ( w_sd_wadr[18:0]   ),
         .i_cart_wdat    ( w_sd_wdat         ),

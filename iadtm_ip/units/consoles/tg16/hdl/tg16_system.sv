@@ -72,6 +72,8 @@ module tg16_system
     output wire        o_cart_ac,           // The external cycle is the Arcade Card's RAM
     output wire        o_cart_ena,          // The CPU ends its cycle here if ready (an
                                             // external cycle: if i_cart_ready too)
+    input  wire        i_hucard,            // CD_ENA: the card is a plain HuCard, not the System
+                                            // Card: no Super RAM, no Arcade Card (its own banks)
     input  wire        i_cart_we,           // Internal cartridge ROM write (a loader)
     input  wire [CART_A-1:0] i_cart_wadr,   // Its ROM byte address
     input  wire [7:0]  i_cart_wdat,         // Its data
@@ -129,12 +131,12 @@ module tg16_system
     //-----------------------------------------------------------------------------------
     assign w_boot_rom_sel = !CARTRIDGE_ENA &&
                                  (o_phy_adr[20:13] == 8'h00);
-    assign w_sram_sel  = CD_ENA && (o_phy_adr[20:13] >= 8'h68) && (o_phy_adr[20:13] <= 8'h7F);
+    assign w_sram_sel  = CD_ENA && !i_hucard && (o_phy_adr[20:13] >= 8'h68) && (o_phy_adr[20:13] <= 8'h7F);
     assign w_cdram_sel = CD_ENA && (o_phy_adr[20:16] == 5'b10000);          // $80-$87
     assign w_xram_sel  = w_sram_sel || w_cdram_sel;
     assign w_bram_sel  = CD_ENA && (o_phy_adr[20:13] == 8'hF7);
-    assign w_ac_io     = AC_ENA && (o_phy_adr[20:8] == 13'h1FFA);          // $FF:$1A00
-    assign w_ac_bank   = AC_ENA && (o_phy_adr[20:15] == 6'h10);            // $40-$43
+    assign w_ac_io     = AC_ENA && !i_hucard && (o_phy_adr[20:8] == 13'h1FFA);          // $FF:$1A00
+    assign w_ac_bank   = AC_ENA && !i_hucard && (o_phy_adr[20:15] == 6'h10);            // $40-$43
     assign w_cd_sel    = CD_ENA && (o_phy_adr[20:10] == 11'h7FE) && !w_ac_io; // $FF:$1800
     assign w_xram_adr  = w_cdram_sel ? {2'b00, o_phy_adr[15:0]} :
                                        o_phy_adr[17:0];   // Banks $68-$7F: 8-31

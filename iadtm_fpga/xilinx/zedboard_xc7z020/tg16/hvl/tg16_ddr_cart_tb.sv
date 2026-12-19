@@ -13,7 +13,8 @@
 // outside the cartridge. Checks: every read the CPU ends returns the reference byte; writes
 // to the HuCard reach nothing; after a drain the DDR's RAM bytes equal the reference and
 // its HuCard bytes are unchanged; no AXI fault; o_err low. A second cartridge on a dead port
-// must raise o_err.
+// must raise o_err. After half of the resets i_hucard is high (a plain HuCard): banks
+// $68-$7F are then the HuCard's, and writes there reach nothing.
 module tg16_ddr_cart_tb;
     localparam logic [31:0] BASE = 32'h1000_0000;
     localparam int MEM = 4 * 1024 * 1024;
@@ -30,7 +31,8 @@ module tg16_ddr_cart_tb;
     endtask
 
     // The bus
-    logic        cs = 0, wr = 0, ena = 0, ac = 0;
+    logic        cs = 0, wr = 0, ena = 0, ac = 0, hucard = 0;
+    wire         quiet;
     logic [20:0] adr = '0;
     logic [7:0]  wdat = '0;
     wire  [7:0]  rdat;
@@ -49,7 +51,7 @@ module tg16_ddr_cart_tb;
     int  ddr_errors, ddr_reads, ddr_writes;
 
     tg16_ddr_cart #(.CACHE_ADR(14), .BASE(BASE), .TIMEOUT(4096)) dut (
-        .i_clk(clk), .i_rst_n(rst_n),
+        .i_clk(clk), .i_rst_n(rst_n), .i_hucard(hucard), .o_quiet(quiet),
         .i_cs(cs), .i_wr(wr_pin), .i_adr(adr), .i_ac(ac), .i_wdat(wdat), .o_rdat(rdat), .o_ready(ready),
         .i_ena(ena), .o_busy(busy), .o_err(err), .o_fill(fill),
         .o_araddr(araddr), .o_arvalid(arvalid), .i_arready(arready), .o_arlen(arlen),
@@ -62,7 +64,7 @@ module tg16_ddr_cart_tb;
         .i_clk(clk), .i_dead(1'b0),
         .i_araddr(araddr), .i_arlen(arlen), .i_arvalid(arvalid), .o_arready(arready),
         .o_rdata(rdata), .o_rresp(rresp), .o_rlast(rlast), .o_rvalid(rvalid), .i_rready(rready),
-        .i_awaddr(awaddr), .i_awvalid(awvalid), .o_awready(awready),
+        .i_awaddr(awaddr), .i_awlen(4'd0), .i_awvalid(awvalid), .o_awready(awready),
         .i_wdata(wdata), .i_wstrb(wstrb), .i_wlast(1'b1), .i_wvalid(wvalid), .o_wready(wready),
         .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready),
         .o_errors(ddr_errors), .o_reads(ddr_reads), .o_writes(ddr_writes));
@@ -71,7 +73,7 @@ module tg16_ddr_cart_tb;
     wire        d_ready, d_err, d_arvalid, d_awvalid, d_wvalid;
     logic       d_cs = 0, d_wr = 0;
     tg16_ddr_cart #(.CACHE_ADR(14), .BASE(BASE), .TIMEOUT(500)) dut_dead (
-        .i_clk(clk), .i_rst_n(rst_n),
+        .i_clk(clk), .i_rst_n(rst_n), .i_hucard(1'b0), .o_quiet(),
         .i_cs(d_cs), .i_wr(d_wr), .i_adr(21'h100010), .i_ac(1'b0), .i_wdat(8'h5A), .o_rdat(), .o_ready(d_ready),
         .i_ena(ena), .o_busy(), .o_err(d_err), .o_fill(),
         .o_araddr(), .o_arvalid(d_arvalid), .i_arready(1'b0), .o_arlen(),
@@ -88,7 +90,7 @@ module tg16_ddr_cart_tb;
         logic [20:0] a = xa[20:0];
         if (xa[21])                                   return 32'h200000 + int'(a);
         if (a[20:16] == 5'b10000)                     return 32'h100000 + int'(a[15:0]);
-        if (a[20:13] >= 8'h68 && a[20:13] <= 8'h7F)   return 32'h100000 + int'(a[17:0]);
+        if (!hucard && a[20:13] >= 8'h68 && a[20:13] <= 8'h7F) return 32'h100000 + int'(a[17:0]);
         return int'(a[19:0]);
     endfunction
     function automatic bit in_cart(input logic [21:0] xa);
@@ -124,6 +126,7 @@ module tg16_ddr_cart_tb;
     int  ended = 0, reads = 0, writes = 0, bad_reads = 0, stalls = 0, hucard_writes = 0;
     int  ac_reads = 0, ac_writes = 0;
     bit  running = 0;
+    int  quiets = 0, loud = 0;                  // Waits for o_quiet, traffic seen after one
     logic [7:0] snap [0:1048575];               // The HuCard as loaded
 
     always @(posedge clk) begin
@@ -146,7 +149,7 @@ module tg16_ddr_cart_tb;
                     ended++;
                     if (wr) begin
                         writes++;
-                        if (ac || adr[20] || adr[20:13] >= 8'h68) ref_mem[win({ac, adr})] = wdat;
+                        if (ac || adr[20] || (!hucard && adr[20:13] >= 8'h68)) ref_mem[win({ac, adr})] = wdat;
                         else hucard_writes++;
                         if (ac) ac_writes++;
                         recent[nrecent < 16 ? nrecent : $urandom_range(15)] = {ac, adr};
@@ -220,6 +223,12 @@ module tg16_ddr_cart_tb;
                 rst_n <= 1'b0; running = 0;
                 @(posedge clk); adr <= 21'h1F0000; ac <= 0; wr <= 0;
                 repeat ($urandom_range(6, 3)) @(posedge clk);
+                if ($urandom_range(1)) begin                    // As the SD loader waits for the port
+                    wait (quiet); @(posedge clk);
+                    if (arvalid || awvalid || wvalid || rvalid || bvalid) loud++;
+                    quiets++;
+                end
+                hucard <= $urandom_range(1);
                 rst_n <= 1'b1;
                 repeat (3) @(posedge clk);
                 wait (!busy);
@@ -242,6 +251,12 @@ module tg16_ddr_cart_tb;
                 for (int i = 32'h200000; i < 32'h400000; i++) if (ddr.mem[i] !== ref_mem[i]) bad++;
                 check("reset in traffic: RAM in the DDR", bad == 0, $sformatf("%0d bytes differ", bad));
             end
+        end
+        check("o_quiet", quiets > 50 && loud == 0, $sformatf("%0d of %0d", loud, quiets));
+        begin
+            int bad = 0;
+            for (int i = 0; i < 1048576; i++) if (ddr.mem[i] !== snap[i]) bad++;
+            check("HuCard untouched at the end", bad == 0, $sformatf("%0d bytes changed", bad));
         end
         check("AXI faults", ddr_errors == 0, $sformatf("%0d", ddr_errors));
         check("o_err", !err);

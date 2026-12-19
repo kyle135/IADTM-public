@@ -19,8 +19,8 @@ switches act as the pad.
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
 | Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
 | Timing | Setup slack 7.25 ns, hold 0.009 ns (2026-12-09 build, with the volume and the USB controllers: 6,507 LUTs, 117.5 block RAM tiles, 16 DSPs) |
-| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work. With the USB pad and the reset fixes (2026-12-09): setup slack 4.93 ns, hold 0.033 ns. **Hardware Verified** 2026-12-09: `Rondo of Blood` played from its name screen into the first stage with the USB pad (direction pad, A, B and Start); 30 loads out of 30 after resets, 8 of the 29 resets between them during a disc read. The game's opening and story scenes take no buttons; Start works at the title, about 2 minutes in |
-| SuperGrafx (`SGX=1`) | The TurboDuo top built with `TG16_SGX`: no CD unit, a second VDC and the HuC6202 (`FEAT-050`). Not yet built. Estimate from the TurboDuo build: about 64 of 140 block RAM tiles (VDC 2's VRAM and line buffers and 24 KB more work RAM in, the ADPCM and backup RAM out) and well under 20% of the LUTs. In simulation (`make duo_sys_check SGX=1`) the SuperGrafx test card from the modelled DDR gives its split picture |
+| TurboDuo (`DUO=1`) | [`hdl/tg16_duo_zedboard_top.sv`](hdl/tg16_duo_zedboard_top.sv): 7,517 LUTs (14%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 5.07 ns, hold 0.033 ns, no critical warnings (2026-12-07, with the OLED and volume). **Hardware Verified** 2026-12-07: `Exile` boots from the SD card with its pictures and CD music; the OLED status and the volume work. With the USB pad and the reset fixes (2026-12-09): setup slack 4.93 ns, hold 0.033 ns. **Hardware Verified** 2026-12-09: `Rondo of Blood` played from its name screen into the first stage with the USB pad (direction pad, A, B and Start); 30 loads out of 30 after resets, 8 of the 29 resets between them during a disc read. The game's opening and story scenes take no buttons; Start works at the title, about 2 minutes in. With the cartridge loader (`FEAT-093`, 2026-12-19; not yet run on the board): 10,476 LUTs (20%), 57.5 / 140 block RAM tiles, 24 DSPs; setup slack 0.70 ns (the CPU's address through the memory map to the work RAM's write port, half a clock), hold 0.046 ns, no critical warnings |
+| SuperGrafx (`SGX=1`) | The TurboDuo top built with `TG16_SGX`: no CD unit, a second VDC and the HuC6202 (`FEAT-050`). First built 2026-12-19, with the cartridge loader (`FEAT-093`), and not yet run on the board: 10,138 LUTs (19%), 63 / 140 block RAM tiles, 19 DSPs; setup slack 3.82 ns, hold 0.037 ns, no critical warnings. In simulation (`make duo_sys_check SGX=1`) the SuperGrafx test card from the modelled DDR gives its split picture |
 
 ## Build and run
 
@@ -56,7 +56,7 @@ After each power-up and each BTNC the shared [`zedboard_sd_loader`](../hdl/zedbo
 the console waits. With an image tagged `TG16`, its file is written through the core's HuCard write port. LD0 blinks
 fast while the card is read (about a second for 384 KB at 3.58 MHz). LD5 lights when the HuCard came from the card and
 blinks if the card answered and then failed. A card without such an image, or no card, leaves the built-in HuCard.
-Games over 384 KB need the TurboDuo build.
+Games over 384 KB need the TurboDuo build ([below](#hucards-and-the-system-card-from-the-sd-card)).
 
 ```sh
 make sd_image TG16_ROM=<game.pce>                                # build/sd/tg16_sd.img
@@ -134,6 +134,36 @@ The card must hold the image raw, from block 0: `dd` it to the whole device (`/d
 the `.img` onto the card's filesystem. A card that still has its filesystem shows `HDR:BAD` (the System Card stops at
 "Just a moment"). A desktop may mount a freshly formatted card on insertion; unmount it before `dd`.
 
+### HuCards and the System Card from the SD card
+
+After each power-up and each BTNC the board reads the SD card before the console starts (`FEAT-093`). A card made by
+`make sd_image` carries a HuCard of up to 1 MB, or the System Card and a disc after it:
+
+```sh
+make sd_image DUO=1 TG16_ROM=<game.pce>                          # build/sd/tg16_duo_sd.img: a HuCard
+make sd_image DUO=1 TG16_ROM=<syscard3.pce> DISC=<game.img>      # The System Card and a disc on one card
+make sd_image SGX=1 TG16_ROM=<a SuperGrafx .pce>                 # build/sd/tg16_sgx_sd.img, for the SuperGrafx build
+sudo dd if=build/sd/tg16_duo_sd.img of=/dev/sdX bs=1M conv=fsync # check sdX first; erases the card
+```
+
+The shared [`zedboard_sd_loader`](../hdl/zedboard_sd_loader.sv) copies the image into the PS DDR through
+[`zedboard_ddr_writer`](../hdl/zedboard_ddr_writer.sv) (3.58 MHz SPI, about 2.7 s for 1 MB) with the console in reset;
+the OLED's second line shows `LOADING CARD...`, then `HUCARD FROM CARD`. The image holds two files:
+
+| DDR address | File | Contents |
+| --- | --- | --- |
+| `0x1000_0000` | `cart.bin` | The HuCard over its 1 MB ([`sw/tg16_cart_image.py`](sw/tg16_cart_image.py)) |
+| `0x1014_0000` | `type.bin` | 512 bytes; the first is 1 for a System Card, 0 for a plain HuCard |
+
+The type matters: the TurboDuo's Super RAM (banks `$68`-`$7F`) and the Arcade Card's ports (`$40`-`$43`) lie over the
+HuCard's own banks. With a plain HuCard from the card both are switched off (`tg16`'s `i_hucard`). `make program`
+alone cannot say which it wrote, so it is taken for the System Card: a 1 MB HuCard, or a 384 KB one (its last 128 KB
+is in banks `$40`-`$7F`), must come from the card.
+
+The tags are `TG16DUO` and `TG16SGX`. A card without this build's tag (a disc alone, as above, another console's or
+build's card, or none) changes nothing: the console runs what `make program` wrote, with the disc from block 0.
+`make program` is still needed after each power-up, for `ps7_init`.
+
 ### Resets and the SD card
 
 BTNC resets the console, not the SD card or the DDR: both keep what they were doing. Until 2026-12-09 a reset dropped
@@ -143,7 +173,9 @@ the read in progress:
   the disc header could read wrong after a reset (`HDR:BAD`).
 - A burst in progress at the DDR port stayed there and answered the first read after the reset (found in simulation).
 
-Now a block or burst in progress is finished, and the card is set up again only if it does not answer CMD58 as ready.
+Now a block or burst in progress is finished. Since `FEAT-093` every reset first hands the card to the loader, which sets
+it up again to look for an image; the disc reader then finds it ready (CMD58). A reset during a load lets the load run
+to its end, then reads the card again.
 
 Do not test resets by reading only the header over and over. That 1 GB card (its controller calls itself `Chipsbank`)
 goes into a mode of its own after 64 reads of block 0 with no other block between: every address then reads 440 blocks
@@ -164,12 +196,19 @@ builds. Everything set up by `make program` is lost at power-off.
 `make check`: `tg16_ddr_cart_tb` (the cache against a modelled HP port with random handshakes and latency, driven as
 the HuC6280 drives the bus, fast and slow cycles, the write strobe held or only in the cycle's last clock: about 61,000
 reads all correct, the RAM bytes in the DDR equal to the reference after a drain, the HuCard untouched, a dead port
-raises `o_err`; and 300 resets in the middle of traffic; 9 checks) and `tg16_sd_disc_tb` (SDHC and v1 cards, a failing block, no card, sectors asked back to
-back as CD audio asks, 80 resets in the middle of a read on a card that keeps a block cut off, a swapped card; 776
+raises `o_err`; and 300 resets in the middle of traffic, with Super RAM switched on or off at each; 12 checks) and `tg16_sd_disc_tb` (SDHC and v1 cards, a failing block, no card, sectors asked back to
+back as CD audio asks, 80 resets in the middle of a read on a card that keeps a block cut off, a swapped card; 795
 checks) and `zedboard_oled_text_tb` (the OLED driver against a model of the SSD1306's
 write side: the power-up order, the set-up commands, whole 512-byte screens, the text drawn as expected; 9 checks) and
 `zedboard_usb_pad_tb` (in Vivado's xsim: a modelled low-speed controller in each socket, every button's report as
 recorded from the real one, unplugging, and a keyboard's report ignored; 32 checks).
+
+`make duo_sd_check` (part of `make check`) runs the whole board on nine cards: a 1 MB test HuCard
+([`sw/tg16_bank_test.py`](sw/tg16_bank_test.py)) that reads two known bytes in each of its 128 banks, a System Card and
+disc on one card, resets during and after the load, a disc alone, the HuCard build's and the SuperGrafx's cards, no
+card, and the SuperGrafx build with its own and the TurboDuo's card. The DDR must hold the image, the console must not
+start before, no card block or DDR burst may be cut short, and the test HuCard must read every bank right as a plain
+HuCard, and 56 bytes wrong (banks `$40`-`$43` and `$68`-`$7F`) as a System Card.
 
 `make duo_sys_check` runs the whole board (`tg16_duo_board`) with the System Card in the modelled DDR and a disc image
 on the modelled card. With the user's Super System Card 3.0 and `Exile` (2026-12-06, 1,400 frames, Run at frame 400):
@@ -206,7 +245,8 @@ booted. The OLED status and the volume buttons were added after that and work on
 The SuperGrafx is the TurboDuo build without its CD unit: the core with `SGX_ENA` (a
 second VDC, the HuC6202, 32 KB of work RAM) and the HuCard in the PS DDR behind the same
 cache, so SuperGrafx cards of up to 1 MB fit (`tg16_ddr_cart` with `CD_RAM = 0` keeps banks
-`$68-$87` for the HuCard). The SD card is not used. SW4, read at reset, is the console's
+`$68-$87` for the HuCard). The HuCard comes from the SD card (`make sd_image SGX=1`,
+[above](#hucards-and-the-system-card-from-the-sd-card)) or `make program`. SW4, read at reset, is the console's
 switch: down for SuperGrafx mode, up for PC Engine mode (for PC Engine cards that use the
 VDC's mirrors).
 
