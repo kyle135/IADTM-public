@@ -198,7 +198,7 @@ used. The user's SuperGrafx HuCards settle the choices below at phase 4.
 | 1 | On the console: the second VDC, the `$0000-$001F` page, 32 KB of work RAM, IRQ1 from either VDC, the PC Engine / SuperGrafx switch (`i_sgx`), the HuC6280's `o_st` | `tg16_sgx_sys` (`sw/tg16_sgx_test.py` on two consoles, one in each mode: 18 + 13 results from the CPU); the other 18 benches and the HuC6280's gates unchanged | Done |
 | 2 | A picture through both VDCs and the mixer | `tg16_sgx_sys`: VDC 1's palette-1 screen left of VDC 2's palette-2 screen on every line, window 1 between them; PC Engine mode shows one layer | Done |
 | 3 | The ZedBoard: `make bit SGX=1`, the TurboDuo build without its CD unit, the HuCard (up to 1 MB) in the PS DDR, SW4 the mode switch | `make duo_sys_check SGX=1 SYS_ROM=<card>`: the test card from the modelled DDR gives the split picture (red left, green right); the board build | Runs on the board (2026-12-19) |
-| 4 | Compatibility | The user's SuperGrafx HuCards on the board | `1941` plays into its first level (2026-12-19); `Daimakaimura` open |
+| 4 | Compatibility | The user's SuperGrafx HuCards on the board | `1941` plays and `Daimakaimura` runs into its first level (2026-12-19, over JTAG) |
 
 Choices to settle (VERIFY):
 
