@@ -2,7 +2,7 @@
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 5: the 68000 runs sw/md_gate5.s (+ROM=<hex> for another
 //  image), which sets up five screens from sw/md_gate5_gen.py's data and asks for each
-//  to be compared. The bench captures md's RGB pins and compares each whole frame with
+//  to be compared. The bench captures md's RGB and backdrop pins and compares each whole frame with
 //  the frame the generator's reference drew (sw/out/md_gate5_frame<n>.hex). Named
 //  checks:
 //    g5_pass_pc   the CPU fetches PASS_PC after the last screen, screens in order, no
@@ -50,7 +50,7 @@ module md_gate5_tb;
     logic [ 2:0] fc;
     logic [15:0] dat;
     logic [ 3:0] region;
-    logic        pix_ce, de, h40;
+    logic        pix_ce, de, h40, bd;
     logic [ 3:0] r, g, b;
 
     always #9.312 clk = ~clk;
@@ -67,6 +67,9 @@ module md_gate5_tb;
         .o_dev_adr     ( dev_adr    ), .o_dev_be      (           ), .o_dev_dat (       ),
         .i_dev_ready   ( 1'b1       ),
         .i_time_dat    ( stub_dat(R_TIME, dev_adr) ),
+        .i_exp_mem_en  ( 1'b0       ), .i_exp_reg_en  ( 1'b0      ),
+        .o_exp_rd      (            ), .o_exp_wr      (           ), .o_exp_adr ( ),
+        .i_exp_dat     ( 16'hFFFF   ), .i_exp_ready   ( 1'b1      ), .o_bd ( bd ),
         .o_pix_ce      ( pix_ce     ), .o_hsync_n     (           ), .o_vsync_n (         ),
         .o_de          ( de         ), .o_h40         ( h40       ),
         .o_r           ( r          ), .o_g           ( g         ), .o_b       ( b       ),
@@ -120,13 +123,13 @@ module md_gate5_tb;
     //-----------------------------------------------------------------------------------
     // Reference frames
     //-----------------------------------------------------------------------------------
-    logic [11:0] ref_frame [NSCREENS][1 + MAX_PIX];
+    logic [12:0] ref_frame [NSCREENS][1 + MAX_PIX];
 
-    logic [11:0] ref_load [1 + MAX_PIX];
+    logic [12:0] ref_load [1 + MAX_PIX];
 
     initial begin : LOAD
         for (int n = 0; n < NSCREENS; n++) begin
-            for (int i = 0; i <= MAX_PIX; i++) ref_load[i] = 12'hFFF;
+            for (int i = 0; i <= MAX_PIX; i++) ref_load[i] = 13'h1FFF;
             $readmemh($sformatf("sw/out/md_gate5_frame%0d.hex", n), ref_load);
             for (int i = 0; i <= MAX_PIX; i++) ref_frame[n][i] = ref_load[i];
         end
@@ -153,10 +156,10 @@ module md_gate5_tb;
         end
         if (capturing >= 0 && pix_ce && de) begin
             int i;
-            logic [11:0] want, got;
+            logic [12:0] want, got;
             i = int'(vcnt) * cap_w + int'(hcnt);
             want = ref_frame[capturing][1 + i];
-            got = {r, g, b};
+            got = {bd, r, g, b};
             if (i != cap_pix)
                 check(0, "g5_frames", $sformatf("frame %0d: pixel %0d (%0d, %0d) out of order",
                                                 capturing, cap_pix, hcnt, vcnt));

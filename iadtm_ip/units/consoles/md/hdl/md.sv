@@ -38,6 +38,16 @@
 //      until i_cart_ready, and low for at least 2 MCLK before the next; with
 //      i_cart_ready tied high the data must be valid in those 8.
 //
+//      The expansion port is for an adapter in the cartridge slot (the 32X). With
+//      i_exp_mem_en high it takes $800000-$9FFFFF, with i_exp_reg_en high
+//      $A15100-$A153FF, from the 68000, the Z80's window and the VDP's DMA alike; with
+//      both tied low the ranges read $FFFF as before. A read is o_exp_rd high with
+//      o_exp_adr until i_exp_ready, as the cartridge port has it. A write is one
+//      o_exp_wr pulse once i_exp_ready is high, with o_dev_be and o_dev_dat; the cycle
+//      waits for it. The adapter sits between md and the cartridge, so the vector area
+//      and $A130EC are its own to answer, on the cartridge and /TIME ports. o_bd marks
+//      the pixels where the backdrop shows, for the adapter's mixer.
+//
 //      Resets: i_rst_n is the board reset; everything but the work RAM takes it, and
 //      the work RAM keeps its contents.
 //
@@ -83,6 +93,17 @@ module md
     input  wire           i_dev_ready,          // The selected device can finish
     input  wire  [15:0]   i_time_dat,           // /TIME read data
     //------------------------------------------//---------------------------------------
+    // Expansion port (tie the enables low      // Descriptions
+    // when there is no adapter)                //
+    //------------------------------------------//---------------------------------------
+    input  wire           i_exp_mem_en,         // The adapter takes $800000-$9FFFFF
+    input  wire           i_exp_reg_en,         // The adapter takes $A15100-$A153FF
+    output logic          o_exp_rd,             // Read (level)
+    output logic          o_exp_wr,             // Write pulse (o_dev_be, o_dev_dat)
+    output logic [23:1]   o_exp_adr,            // A23-A1, whatever the region
+    input  wire  [15:0]   i_exp_dat,            // Read data
+    input  wire           i_exp_ready,          // Read data valid, or write can be taken
+    //------------------------------------------//---------------------------------------
     // Video and PSG writes                     // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_pix_ce,             // Pixel clock enable
@@ -93,6 +114,7 @@ module md
     output logic [ 3:0]   o_r,                  // Pixel colour (0-14), valid while o_de
     output logic [ 3:0]   o_g,
     output logic [ 3:0]   o_b,
+    output logic          o_bd,                 // The backdrop shows here
     output logic          o_psg_wr,             // PSG write pulse (monitor)
     output logic [ 7:0]   o_psg_dat,            // PSG write data
     //------------------------------------------//---------------------------------------
@@ -225,6 +247,7 @@ module md
     assign w_fc           = w_m_own ? 3'b101      : w_cpu_fc;
     assign o_ce_68k       = w_ce_68k;
     assign o_dev_be       = w_be;
+    assign o_exp_adr      = w_adr;
     assign w_io_sel       = w_dev_sel[1];
     assign w_int_sel      = w_dev_sel[4] || (|w_dev_sel[2:0]);
     assign o_dev_sel      = w_dev_sel & 5'b01000;
@@ -348,7 +371,16 @@ module md
         .i_io_dat           ( w_io_dat          ), // [I][16] I/O data
         .i_ctrl_dat         ( w_ctrl_dat        ), // [I][16] BUSREQ/RESET data
         .i_time_dat         ( i_time_dat        ), // [I][16] /TIME data
-        .i_vdp_dat          ( w_vdp_dat         )); // [I][16] VDP data
+        .i_vdp_dat          ( w_vdp_dat         ), // [I][16] VDP data
+        //-----------------------------------------//------------------------------------
+        // Expansion port                          //
+        //-----------------------------------------//------------------------------------
+        .i_exp_mem_en       ( i_exp_mem_en      ), // [I][1]  Takes $800000-$9FFFFF
+        .i_exp_reg_en       ( i_exp_reg_en      ), // [I][1]  Takes $A15100-$A153FF
+        .o_exp_rd           ( o_exp_rd          ), // [O][1]  Read
+        .o_exp_wr           ( o_exp_wr          ), // [O][1]  Write pulse
+        .i_exp_dat          ( i_exp_dat         ), // [I][16] Read data
+        .i_exp_ready        ( i_exp_ready       )); // [I][1]  Ready
 
     // Work RAM: 64 KiB, byte-lane writes, registered read of the current address.
     /* verilator lint_off PINCONNECTEMPTY */
@@ -600,6 +632,7 @@ module md
         .o_r                ( o_r               ), // [O][4]  Red
         .o_g                ( o_g               ), // [O][4]  Green
         .o_b                ( o_b               ), // [O][4]  Blue
+        .o_bd               ( o_bd              ), // [O][1]  The backdrop shows
         .o_hcnt             (                   ), // [O][9]  Bench visibility only
         .o_vcnt             (                   ), // [O][9]  Bench visibility only
         .o_slot             (                   ), // [O][1]  Bench visibility only

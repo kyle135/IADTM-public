@@ -8,9 +8,10 @@ Writes, into the output directory:
                         table, and for each screen its register words (display off
                         first; the ROM turns it on after the blocks) and the VRAM, CRAM
                         and VSRAM blocks to write
-  md_gate5_frame<n>.hex the picture screen n must show: the width, then one 12-bit
-                        {R, G, B} word (4 bits each, twice the CRAM value) per pixel,
-                        left to right, top to bottom, 224 lines
+  md_gate5_frame<n>.hex the picture screen n must show: the width, then one word
+                        per pixel, left to right, top to bottom, 224 lines: bits 11-0
+                        {R, G, B} (4 bits each, twice the CRAM value), bit 12 set where
+                        the backdrop shows
   md_gate5_frame<n>.png the same picture, to look at
 
 Five screens, H32 and H40, with tiles, name tables, colours and scroll values from a
@@ -155,6 +156,7 @@ def draw(v, line_state):
         assert (320 if reg[12] & 1 else 256) == width
         for x in range(width):
             bd = reg[7] & 0x3F
+            shows_bd = True
             if not (reg[1] & 0x40) or ((reg[0] & 0x20) and x < 8):
                 ci = bd
             else:
@@ -166,12 +168,13 @@ def draw(v, line_state):
                     (pri, pal, nib), want = p
                     if nib != 0 and pri == want:
                         ci = pal * 16 + nib
+                        shows_bd = False
                         break
             c9 = v.cram[ci]
             if c9 is None:
                 raise RuntimeError("the reference read CRAM %d, which no screen wrote" % ci)
             r, g, b_ = c9 & 7, (c9 >> 3) & 7, (c9 >> 6) & 7
-            frame.append((2 * r) << 8 | (2 * g) << 4 | (2 * b_))
+            frame.append(shows_bd << 12 | (2 * r) << 8 | (2 * g) << 4 | (2 * b_))
     return width, frame
 
 
@@ -464,8 +467,8 @@ def main():
     write_inc(os.path.join(out, "md_gate5_data.inc"), screens)
     for n, (width, frame) in enumerate(frames(screens)):
         with open(os.path.join(out, "md_gate5_frame%d.hex" % n), "w") as f:
-            f.write("%03X\n" % width)
-            f.write("\n".join("%03X" % p for p in frame) + "\n")
+            f.write("%04X\n" % width)
+            f.write("\n".join("%04X" % p for p in frame) + "\n")
         write_png(os.path.join(out, "md_gate5_frame%d.png" % n), width, frame)
 
 

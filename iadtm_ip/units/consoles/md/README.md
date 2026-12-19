@@ -63,7 +63,7 @@ make timing_check                           # CPU and DMA throughput against MAM
 
 | Module | Role |
 | --- | --- |
-| `md` | System board: enables, CPUs, work RAM, the device ports, the three-master 68000 bus |
+| `md` | System board: enables, CPUs, work RAM, the device ports, the three-master 68000 bus, the [expansion port](doc/MD_HARDWARE.md#the-expansion-port) for the [32X](../s32x/README.md) |
 | `md_cart` | Cartridge: the ROM's header, 64 KiB battery RAM, `$A130F1`, the save port. Sits outside `md` |
 | `md_clkgen` | Clock enables: 68000 (two per 7 clocks), Z80 and PSG /15, FM /7, pixel |
 | `md_cpu_map` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
@@ -103,11 +103,11 @@ master clocks in both H32 and H40, every frame 262 lines.
 
 | Bench | Gate | Checks |
 | --- | --- | --- |
-| `md_clkgen_tb`, `md_cpu_map_tb`, `md_tb` | 1 | Enables; 4,481 decoded bus cycles; a ROM on the whole board |
+| `md_clkgen_tb`, `md_cpu_map_tb`, `md_tb` | 1 | Enables; 8,777 decoded bus cycles, the expansion port's among them; a ROM on the whole board |
 | `md_io_tb`, `md_irq_tb`, `md_gate2_tb` | 2 | Registers, pads, interrupts and acknowledge order |
 | `md_ym2612_tb`, `md_gate3_tb` | 3 | Timers; the Z80, window, stall, BUSREQ, RESET |
 | `md_vdp_tb`, `md_gate4_tb` | 4 | VDP registers (the display bit and backdrop in mid-line too), memories, FIFO, slots, raster timing, interrupts, HV counter |
-| `md_gate5_tb` | 5 | Five plane screens against a reference, pixel for pixel |
+| `md_gate5_tb` | 5 | Five plane screens against a reference, pixel for pixel, and where the backdrop shows |
 | `md_gate6_tb` | 6 | Five sprite screens against a reference, pixel for pixel; sprite flags |
 | `md_vdp_dma_tb`, `md_gate7_tb` | 7 | DMA transfers, fills and copies against a model; rates and end times by slot; the bus handover; Gate 6's screens uploaded by DMA |
 | `md_fm_tb`, `md_psg_tb`, `md_snd_mix_tb`, `md_gate8_tb` | 8 | The YM2612 against a model that equals ymfm, every sample; PSG tones, noise and volumes; the mix; a 68000 and Z80 sound program at `md`'s output |

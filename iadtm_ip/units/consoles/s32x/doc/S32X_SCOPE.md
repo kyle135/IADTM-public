@@ -1,9 +1,8 @@
-# Sega 32X: Scope, Decisions and Gates
+# Sega 32X: Scope and Decisions
 
 What was decided when the 32X (`FEAT-095`) was scoped on 2026-12-19: what the machine
 contains, what the repository reuses, the decisions, where the memories go, whether it
-fits, the gates and the risks. No 32X RTL exists yet. When Gate 1 starts, the gates move to
-`S32X_GATES.md` and a `README.md` joins them, as for the other consoles.
+fits, and the risks. What has been built since is in [S32X_GATES.md](S32X_GATES.md).
 
 Figures marked *estimate* are not measured; builds replace them.
 
@@ -57,16 +56,17 @@ DMA, and the SH-2s wait for the ROM meanwhile. The Z80 reaches the 32X through i
 
 | Need | Reuse | What is missing |
 | --- | --- | --- |
-| Mega Drive | `md`, `md_cart`, the ZedBoard's SD card, USB pad, codec and DDR cartridge | `md_cpu_map` has no device at `$800000-$9FFFFF` or `$A15100`, and the VDP's DMA reads work RAM from there; `md` gives 4-bit colour with no transparency flag, which the mixer needs |
+| Mega Drive | `md`, `md_cart`, the ZedBoard's SD card, USB pad, codec and DDR cartridge | At scoping `md_cpu_map` had no device at `$800000-$9FFFFF` or `$A15100`, and `md` no transparency flag for the mixer; Gate 1 added both |
 | SH-2 | `hit_sh2`: the instruction set, cache, INTC, DIVU, FRT, WDT, DMAC with `i_dreq`, auto vectors | The FRT's FTOA output, which the 32X wires to an interrupt pin (Sega's interrupt workaround writes TOCR); the SCI, which links the two SH-2s, is a stub |
 | Bus and DDR | `ss_cbus`, `ss_ddr_arb`, `ss_ddr`, and the HP0 latency measured on the board | A write buffer; the cartridge shared between both CPUs, the Z80 and the VDP |
 | Checking | `sh2_ref.py` and the trace suite; `md_play` and the MAME frame comparison | A reference renderer for the 32X's picture |
 
 ## 3. Decisions
 
-Proposed at scoping (2026-12-19); open until the user confirms them.
+Proposed at scoping and confirmed by the user, both on 2026-12-19. D4's choice of clock is still
+to be made, at Gate 2.
 
-| # | Decision | Proposed | Why |
+| # | Decision | Choice | Why |
 | --- | --- | --- | --- |
 | D1 | Board | ZedBoard | The sign-off board for the consoles; the Mega Drive already runs on it |
 | D2 | Structure | A new top, `s32x`, around `md`; `md` gains an expansion port that is idle when tied off | The Mega Drive's own build and its 20 benches must not change |
@@ -123,17 +123,7 @@ Run the trial again after Gates 2 and 4 with the real logic in it. Savings, in o
 
 ## 6. Gates
 
-| Gate | Scope | Closes when |
-| --- | --- | --- |
-| 0 (done 2026-12-19) | The SH-2 toolchain rebuilt (binutils 2.44, GCC 15.3.0, newlib 4.5.0), Sega's manual in hand, the fit trial | The SH-2 trace suite passes with the new toolchain (`sh2_trace` and `sh2_trace_ce` 318 of 318, `sh2_timing` 264 of 264), and the trial says go or no-go (go, section 5) |
-| 1 | `md`'s expansion port: decode, the vector ROM, the cartridge windows, DMA and Z80 access, colour and transparency out | A bench covers every new region from all three masters; the 20 Mega Drive benches still pass |
-| 2 | `s32x`: both SH-2s, the bus, SDRAM, system registers, communication, interrupts, our boot ROMs | A self-written cartridge starts both SH-2s through the documented handshake and takes every interrupt |
-| 3 | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole |
-| 4 | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel |
-| 5 | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model |
-| 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run |
-| 7 | ZedBoard image | Timing met; the demo runs on the board |
-| 8 | Commercial games | Games from the SD card, each recorded in a compatibility table |
+Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 ## 7. Risks
 

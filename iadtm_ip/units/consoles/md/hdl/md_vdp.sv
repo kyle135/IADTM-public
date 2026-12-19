@@ -186,7 +186,8 @@
 //      highlights it (shadowed to normal, normal to highlighted), colour 14 of palettes
 //      0-2 is normal, and any other is normal when high priority or over an
 //      unshadowed pixel, else shadowed. o_r/o_g/o_b give c (shadow), 2c (normal) or
-//      c + 7 (highlight) for CRAM value c while o_de; 0 elsewhere.
+//      c + 7 (highlight) for CRAM value c while o_de; 0 elsewhere. o_bd is high with them
+//      when no plane or sprite shows (the colour is the backdrop's), and outside o_de.
 //
 //      Not yet: a register write stopping a fill or copy; Mode 4, PAL and V30, 128 KiB VRAM, the extra line of an interlaced
 //      field and interlace mode 2's double-height tiles (drawn as normal), the debug
@@ -255,6 +256,7 @@ module md_vdp
     output logic [ 3:0]   o_r,                  // Pixel colour, valid while o_de
     output logic [ 3:0]   o_g,
     output logic [ 3:0]   o_b,
+    output logic          o_bd,                 // The colour is the backdrop's
     //------------------------------------------//---------------------------------------
     // Bench visibility                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -421,6 +423,7 @@ module md_vdp
     logic [8:0]   c_lb_x;                       // ...at this x
     logic [6:0]   c_lb_dat;
     logic [11:0]  r_rgb;                        // Output colour {R, G, B}
+    logic         r_bd;                         // It is the backdrop's
     // Sprites (Gate 6)
     logic         s_ste;                        // Shadow/highlight (register 12 bit 3)
     logic [6:0]   s_sat;                        // Sprite table (register 5)
@@ -1425,7 +1428,8 @@ module md_vdp
     // unshadowed pixel, else shadowed. Levels: shadow c, normal 2c, highlight c + 7. A
     // disabled display, and the leftmost 8 pixels with register 0 bit 5, show the
     // backdrop at normal level. The colour holds pixel H while the H counter is at H;
-    // outside the picture it is 0.
+    // outside the picture it is 0. o_bd is high when the colour is the backdrop's, at any
+    // level, and outside the picture: the 32X's picture shows through there.
     //-----------------------------------------------------------------------------------
     function automatic logic [3:0] level(input logic [2:0] c, input logic [1:0] l);
         case (l)
@@ -1439,47 +1443,58 @@ module md_vdp
         logic [6:0] a, b, sp;
         logic [5:0] ci, bci;
         logic [8:0] c;
-        logic       bhi, sop, swin, bnorm;
+        logic       bhi, sop, swin, bnorm, bbd, bd;
         logic [1:0] lvl;                    // 0 shadow, 1 normal, 2 highlight
-        if (!i_rst_n)
+        if (!i_rst_n) begin
             r_rgb <= 12'h000;
+            r_bd  <= 1'b1;
+        end
         else if (c_pix) begin
             a   = r_lba[c_h_next];
             b   = r_lbb[c_h_next];
             sp  = r_lbs[c_h_next];
             sop = r_socc[c_h_next];
             bhi = 1'b0;
+            bbd = 1'b0;
             if (a[3:0] != 4'd0 && a[6])      begin bci = a[5:0]; bhi = 1'b1; end
             else if (b[3:0] != 4'd0 && b[6]) begin bci = b[5:0]; bhi = 1'b1; end
             else if (a[3:0] != 4'd0)         bci = a[5:0];
             else if (b[3:0] != 4'd0)         bci = b[5:0];
-            else                             bci = r_reg[7][5:0];
+            else                       begin bci = r_reg[7][5:0]; bbd = 1'b1; end
             swin  = sop && (sp[6] || !bhi);
             bnorm = a[6] || b[6];
             ci    = swin ? sp[5:0] : bci;
+            bd    = !swin && bbd;
             lvl   = 2'd1;
             if (s_ste) begin
                 if (!swin)                                 lvl = bnorm ? 2'd1 : 2'd0;
-                else if (sp[5:0] == 6'd63)    begin ci = bci; lvl = 2'd0; end
-                else if (sp[5:0] == 6'd62)    begin ci = bci; lvl = bnorm ? 2'd2 : 2'd1; end
+                else if (sp[5:0] == 6'd63)    begin ci = bci; bd = bbd; lvl = 2'd0; end
+                else if (sp[5:0] == 6'd62)    begin ci = bci; bd = bbd; lvl = bnorm ? 2'd2 : 2'd1; end
                 else if (sp[3:0] == 4'd14)                 lvl = 2'd1;
                 else                                       lvl = (sp[6] || bnorm) ? 2'd1 : 2'd0;
             end
             if (!r_reg[1][6] || (s_lcb && (c_h_next < 9'd8))) begin
                 ci  = r_reg[7][5:0];
+                bd  = 1'b1;
                 lvl = 2'd1;
             end
             c = r_cram[ci];
             if ((r_v < V_VBLANK) && (c_h_next < (r_h40 ? 9'h140 : 9'h100)))
+            begin
                 r_rgb <= {level(c[2:0], lvl), level(c[5:3], lvl), level(c[8:6], lvl)};
-            else
+                r_bd  <= bd;
+            end
+            else begin
                 r_rgb <= 12'h000;
+                r_bd  <= 1'b1;
+            end
         end
     end : OUTPUT
 
     assign o_r = r_rgb[11:8];
     assign o_g = r_rgb[7:4];
     assign o_b = r_rgb[3:0];
+    assign o_bd = r_bd;
 
 endmodule : md_vdp
 `default_nettype wire

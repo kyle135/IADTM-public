@@ -8,10 +8,10 @@
 
     // Region codes (md_cpu_map's o_region)
     localparam int R_IDLE = 0, R_CART = 1, R_Z80 = 2, R_IO = 3, R_CTRL = 4, R_TIME = 5,
-                   R_VDP = 6, R_WRAM = 7, R_NONE = 8, R_IACK = 9;
-    localparam int NREG = 10;
+                   R_VDP = 6, R_WRAM = 7, R_NONE = 8, R_IACK = 9, R_EXP = 10;
+    localparam int NREG = 11;
     localparam string RNAME [NREG] = '{"idle", "CART", "Z80", "IO", "CTRL", "TIME", "VDP",
-                                       "WRAM", "NONE", "IACK"};
+                                       "WRAM", "NONE", "IACK", "EXP"};
 
     typedef struct {
         int          region;                    // Region code
@@ -39,7 +39,13 @@
         endcase
     endfunction
 
-    // a: byte address.
+    // The expansion port's ranges, taken only while their enables are high.
+    function automatic bit ref_exp(input int a, input bit mem_en, input bit reg_en);
+        a = a & 'hFFFFFF;
+        return (mem_en && a >= 'h800000 && a < 'hA00000) || (reg_en && a >= 'hA15100 && a < 'hA15400);
+    endfunction
+
+    // a: byte address, with no adapter on the expansion port.
     function automatic exp_t ref_decode(input int a);
         exp_t e;
         e.sel = '0; e.dadr = '0; e.off = 0; e.mirror = 0;

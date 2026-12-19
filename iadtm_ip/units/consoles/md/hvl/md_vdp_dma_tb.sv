@@ -68,7 +68,7 @@ module md_vdp_dma_tb;
         .o_vint ( ), .o_hint ( ), .o_ie ( ), .i_vint_pend ( 1'b0 ),
         .i_hl ( 1'b0 ), .o_z80_int_n ( ), .o_psg_wr ( ), .o_psg_dat ( ),
         .o_pix_ce ( ), .o_hsync_n ( ), .o_vsync_n ( ), .o_de ( ),
-        .o_h40 ( h40 ), .o_r ( ), .o_g ( ), .o_b ( ), .o_hcnt ( hcnt ), .o_vcnt ( vcnt ),
+        .o_h40 ( h40 ), .o_r ( ), .o_g ( ), .o_b ( ), .o_bd ( ), .o_hcnt ( hcnt ), .o_vcnt ( vcnt ),
         .o_slot ( slot ), .o_slot_ext ( slot_ext )
     );
 

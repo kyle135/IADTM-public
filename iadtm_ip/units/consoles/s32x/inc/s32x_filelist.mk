@@ -3,11 +3,17 @@
 #               SPDX-License-Identifier: CERN-OHL-P-2.0
 # Company:      It's All Digital To Me
 # Author:       Kyle D. Gilsdorf
-# Description:  File list for the Sega 32X unit. Gate 0: the fit trial only (FIT_HDL).
-#               Set S32X_DIRECTORY, IP_ROOT, ZED_ROOT and MD_ZED before including it.
+# Description:  File lists for the Sega 32X unit: the benches' (ALL_VERILOG_*, with the
+#               Mega Drive's) and the fit trial's (FIT_HDL). Set S32X_DIRECTORY, IP_ROOT,
+#               ZED_ROOT and MD_ZED before including it.
 #------------------------------------------------------------------------------
 # The Mega Drive: ALL_VERILOG_HDL_FILES and ALL_VERILOG_INCLUDE
 include $(IP_ROOT)/units/consoles/md/inc/md_filelist.mk
+
+# One entry per hvl/*_tb.sv bench (tools.mk appends _tb)
+S32X_TOPS := s32x_md_map s32x_gate1
+S32X_HDL  := $(S32X_DIRECTORY)/hdl/s32x_md_map.sv
+S32X_HVL  := $(S32X_DIRECTORY)/hvl/s32x_md_map_tb.sv $(S32X_DIRECTORY)/hvl/s32x_gate1_tb.sv
 
 SH2_HDL   := $(addprefix $(IP_ROOT)/units/cpu/hit_sh2/hdl/, hit_sh2_core.sv hit_sh2_intc.sv \
 	hit_sh2_divu.sv hit_sh2_frt.sv hit_sh2_wdt.sv hit_sh2_bsc.sv hit_sh2_stubs.sv \

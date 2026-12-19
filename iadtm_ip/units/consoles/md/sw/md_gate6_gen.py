@@ -7,9 +7,10 @@ Writes, into the output directory:
                         words, blocks, registers written after the blocks, and the
                         sprite flags the status must show over a frame) and each
                         screen's data
-  md_gate6_frame<n>.hex the picture screen n must show: the width, then one 12-bit
-                        {R, G, B} word per pixel (4 bits each: shadow c, normal 2c,
-                        highlight c + 7 for CRAM value c), 224 lines
+  md_gate6_frame<n>.hex the picture screen n must show: the width, then one word
+                        per pixel, 224 lines: bits 11-0 {R, G, B} (4 bits each: shadow
+                        c, normal 2c, highlight c + 7 for CRAM value c), bit 12 set
+                        where the backdrop shows
   md_gate6_frame<n>.png the same picture, to look at
 
 Five screens of sprites over planes, H32 and H40:
@@ -167,6 +168,7 @@ def draw(v, reg, vsram):
         for x in range(width):
             bd = reg[7] & 0x3F
             level = 1                                    # 0 shadow, 1 normal, 2 highlight
+            shows_bd = True
             if not (reg[1] & 0x40) or ((reg[0] & 0x20) and x < 8):
                 ci = bd
             else:
@@ -178,12 +180,16 @@ def draw(v, reg, vsram):
                 for (pri, pal, nib), want in ((a, 1), (b, 1), (a, 0), (b, 0)):
                     if nib and pri == want:
                         bg, bg_high = pal * 16 + nib, bool(pri)
+                        shows_bd = False
                         break
                 unshadowed = bool(a[0] or b[0])
                 s = layer[y].get(x)
                 shown = s is not None and (s[0] or not bg_high)
                 sci = s[1] * 16 + s[2] if s else 0
                 ci = sci if shown else bg
+                # A shadow or highlight sprite pixel has no colour of its own.
+                if shown and not (ste and sci in (62, 63)):
+                    shows_bd = False
                 if ste:
                     if not shown:
                         level = 1 if unshadowed else 0
@@ -200,7 +206,7 @@ def draw(v, reg, vsram):
                 raise RuntimeError("the reference read CRAM %d, which no screen wrote" % ci)
             rgb = [c9 & 7, (c9 >> 3) & 7, (c9 >> 6) & 7]
             rgb = [(c, 2 * c, c + 7)[level] for c in rgb]
-            frame.append(rgb[0] << 8 | rgb[1] << 4 | rgb[2])
+            frame.append(shows_bd << 12 | rgb[0] << 8 | rgb[1] << 4 | rgb[2])
     return width, frame, overflow, collision
 
 
@@ -399,8 +405,8 @@ def main():
     write_inc(os.path.join(out, "md_gate6_data.inc"), screens)
     for n, (s, width, frame, ovf, col) in enumerate(screens):
         with open(os.path.join(out, "md_gate6_frame%d.hex" % n), "w") as f:
-            f.write("%03X\n" % width)
-            f.write("\n".join("%03X" % p for p in frame) + "\n")
+            f.write("%04X\n" % width)
+            f.write("\n".join("%04X" % p for p in frame) + "\n")
         g5.write_png(os.path.join(out, "md_gate6_frame%d.png" % n), width, frame)
         print("screen %d %-24s H%d overflow %d collision %d" % (n, s.name, 40 if width == 320 else 32,
                                                                ovf, col))

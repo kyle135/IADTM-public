@@ -97,6 +97,20 @@ slack).
 
 Unmapped space reads `$FFFF` and ignores writes.
 
+### The expansion port
+
+An adapter in the cartridge slot (the [32X](../../s32x/README.md)) can take two more ranges:
+`$800000-$9FFFFF` while `i_exp_mem_en` is high and `$A15100-$A153FF` while `i_exp_reg_en` is.
+With both tied low, as in the Mega Drive's own build, they stay unmapped.
+
+- A read is `o_exp_rd` high with `o_exp_adr` until `i_exp_ready`, for the 68000, the Z80's
+  window and the VDP's DMA alike.
+- A write is one `o_exp_wr` pulse when `i_exp_ready` is high, with `o_dev_be` and `o_dev_dat`.
+  The cycle waits for it, so the ready input means "the write can be taken now".
+
+The adapter sits between `md` and the cartridge, so it answers the vector area and `$A130EC`
+itself, on the cartridge and `/TIME` ports.
+
 ### The handshake
 
 The 68000 starts a cycle by asserting `/AS` and the data strobes `/UDS` and `/LDS`, and
@@ -105,7 +119,7 @@ strobe, and drives `/DTACK` when the device's ready input says its data is there
 cycle with no wait states takes four 68000 clocks (eight bus states, with `/AS` low for
 five of them); each wait state adds one clock. Only the VDP
 inserts waits (a full write FIFO, or a data read before its prefetch is ready), and the
-cartridge if `i_cart_ready` is low.
+cartridge if `i_cart_ready` is low, or an adapter if `i_exp_ready` is.
 
 **Interrupt acknowledge** cycles (function code 7) are answered with `/VPA`, so the
 68000 uses its autovectors.
@@ -118,7 +132,7 @@ instead of the 68000's, and the bus monitor outputs follow whichever master has 
 
 The VDP is the third, for DMA ([section 7](#dma)). It goes first when both want the bus,
 and a Z80 window access waits until the transfer ends. DMA reads are not 68000 cycles:
-`md_cpu_map` answers them from the cartridge or work RAM, with `/AS` high.
+`md_cpu_map` answers them from the cartridge, the expansion port or work RAM, with `/AS` high.
 
 ## 4. Controllers: `md_io`
 
@@ -394,6 +408,9 @@ backdrop (register 7). The display bit and the backdrop are read at each pixel, 
 so a game can turn the display on in the horizontal blank just before the first line it
 wants.
 
+`o_bd` is high with a pixel whose colour is the backdrop's, at any of the three levels. A
+shadow or highlight sprite over the backdrop leaves it high. The 32X's picture shows there.
+
 ## 8. Sound: `md_ym2612`, `md_psg`, `md_snd_mix`
 
 Two chips make the sound. The YM2612 gives six FM channels in stereo, one of which can
@@ -511,7 +528,8 @@ only logic, and passes on the memory's ready signal, which stretches the 68000's
 | `o_ce_68k`, `o_ce_fm`, `o_ce_z80`, `o_ce_psg` | The clock enables, for the board |
 | `o_cart_rd`, `o_cart_wr`, `o_cart_adr`, `i_cart_dat`, `i_cart_ready` | Cartridge: word address, data by the end of the cycle's S6 state (8 master clocks for a DMA read), or wait |
 | `o_dev_*`, `i_time_dat` | The `/TIME` region (`$A13000`), for cartridge hardware |
-| `o_pix_ce`, `o_hsync_n`, `o_vsync_n`, `o_de`, `o_h40`, `o_r`, `o_g`, `o_b` | Video: pixel enable, syncs, picture area, line mode, 4-bit RGB |
+| `i_exp_mem_en`, `i_exp_reg_en`, `o_exp_*`, `i_exp_dat`, `i_exp_ready` | [Expansion port](#the-expansion-port); tie the enables low without an adapter |
+| `o_pix_ce`, `o_hsync_n`, `o_vsync_n`, `o_de`, `o_h40`, `o_r`, `o_g`, `o_b`, `o_bd` | Video: pixel enable, syncs, picture area, line mode, 4-bit RGB, backdrop showing |
 | `o_snd_tick`, `o_snd_l`, `o_snd_r` | Sound: a signed 16-bit stereo sample every 1,008 master clocks, with a DC offset |
 | `o_psg_wr`, `o_psg_dat` | PSG writes, for benches |
 | `i_pad1_type`, `i_pad1`, `i_pad2_type`, `i_pad2`, `i_th` | Pads: none, 3- or 6-button; buttons (high = pressed); a device on TH |
