@@ -11,9 +11,9 @@ VASM_BUILT    := $(VASM_DIR)/vasmm68k_mot
 # bin/VASM_LICENSE.txt), or run `make tools`.
 VASM          := bin/vasm
 # Tried in order; the archive must have VASM_SHA256. The author's links went dead in
-# December 2026, so the Internet Archive's copy of the same file is the fallback.
-VASM_URL      ?= http://phoenix.owl.de/tags/vasm2_0f.tar.gz \
-                 https://web.archive.org/web/2026id_/http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
+# December 2026, so the Internet Archive's copy of the same file comes first.
+VASM_URL      ?= https://web.archive.org/web/2026id_/http://sun.hasenbraten.de/vasm/release/vasm.tar.gz \
+                 http://phoenix.owl.de/tags/vasm2_0f.tar.gz
 VASM_SHA256   ?= c84b2de1cbb87831795fe64a85c5d9a7002a766e3a7c30b0a2d7d5e99d878f49
 VASM_EXPECTED ?= vasm 2.0f
 

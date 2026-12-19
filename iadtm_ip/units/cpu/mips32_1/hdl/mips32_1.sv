@@ -169,6 +169,7 @@ import coprocessor_0_hdl_pkg::CP0_EXC_ADEL,
     coprocessor_0_hdl_pkg::CP0_EXC_TRAP,
     coprocessor_0_hdl_pkg::CP0_EXC_FPE,
     coprocessor_0_hdl_pkg::CP0_EXC_MCHECK,
+    coprocessor_0_hdl_pkg::CP0_EXC_WATCH,
     coprocessor_0_hdl_pkg::CP0_EXC_CPU;
 `default_nettype wire
 import math_common_pkg::clog2;
@@ -702,6 +703,12 @@ module mips32_1
     wire [D-1:0] fwd_a_dat;            // Forwarded operand A (ALU, PC jump target, mem base)
     reg          rd_s_opa_v;           // MIPS16e ADDIUPC/LWPC in RD: operand A is rd_s_opa
     reg  [A-1:0] rd_s_opa;
+    // Driven further down, declared here because Questa wants a declaration before any use
+    reg          rd_s_is16, rd_s_ri, rd_s_cont;   // MIPS16e sidebands in RD
+    reg  [A-1:0] rd_s_ipc;
+    wire         rd_is_rdhwr;          // RDHWR in RD
+    wire         if_dec_valid;         // the decoder takes the fetched word
+    wire         dbg_pre;              // a debug exception taken before the instruction in EX
     wire [D-1:0] fwd_b_dat;            // Forwarded operand B (ALU, mem store data)
     wire         ex_fwd_h;             // EX→RD forward enable for Hi
     wire         ex_fwd_l;             // EX→RD forward enable for Lo
@@ -1003,7 +1010,7 @@ module mips32_1
     //             CPUNum, 1 SYNCI_Step, 2 CC (Count), 3 CCRes; any other rd, or a register
     //             whose HWREna bit is clear in user mode without CU0, is Reserved Instruction.
     //             It writes rt through the MFC0 path; CC reads Count there ({9, 0}).
-    wire rd_is_rdhwr   = !R3000A && rd_instruction_valid && (rd_op == SPECIAL3_OP)
+    assign rd_is_rdhwr = !R3000A && rd_instruction_valid && (rd_op == SPECIAL3_OP)
                           && (rd_instruction[5:0] == 6'b111011) && (rd_cop_rs == 5'b00000)
                           && (rd_instruction[10:6] == 5'd0);
     wire rd_rdhwr_ok   = rd_is_rdhwr && (rd_instruction[15:13] == 3'd0)
@@ -1999,7 +2006,7 @@ module mips32_1
                               : m16_in ? ((m16_first || if_fetch_fault || m16_ri_c) ? {D{1'b0}} : m16x_c.w)
                               : m32_jalx ? {6'h03, if_instruction_raw[25:0]}
                               : if_instruction_nullified;
-    wire         if_dec_valid = if_instruction_valid && !(m16_in && m16_first);
+    assign       if_dec_valid = if_instruction_valid && !(m16_in && m16_first);
     wire         if_s_is16    = m16_in;
     wire         if_s_ri      = m16_x_ok && m16_ri_c;
     wire         if_s_compact = m16_x_ok && m16x_c.compact;
@@ -2015,8 +2022,8 @@ module mips32_1
     // ID and RD copies, with the decoder's and the register file's stall and flush
     reg          id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont;
     reg  [A-1:0] id_s_tgt, id_s_link, id_s_ipc, id_s_opa;
-    reg          rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_cont;
-    reg  [A-1:0] rd_s_tgt, rd_s_link, rd_s_ipc;
+    reg          rd_s_compact, rd_s_tgt_v, rd_s_link_v;   // rd_s_is16, _ri, _cont and _ipc: declared above
+    reg  [A-1:0] rd_s_tgt, rd_s_link;
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n)
             {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont, id_s_tgt, id_s_link, id_s_ipc, id_s_opa} <= '0;
@@ -2549,7 +2556,7 @@ module mips32_1
                        && !ex_in_delay_slot && !ex_m16_cont && !exc_srst;
     // EjtagBrk (FEAT-086 11c) is a debug interrupt too
     assign exc_dint  = EJ && (r_dint_pend || ej_brk) && !cp0_debug_dm && ex_async_ok && !exc_srst && !exc_dss;
-    wire   dbg_pre   = exc_dss || exc_dint;     // taken before the instruction in EX does anything
+    assign dbg_pre   = exc_dss || exc_dint;     // taken before the instruction in EX does anything
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n) begin
             r_dss_pend  <= 1'b0;

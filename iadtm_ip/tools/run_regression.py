@@ -20,7 +20,9 @@ the header and adding an "# update" line for the run).
 Entries in one directory run one after another; directories run in parallel (--jobs).
 The compile threads of all of them together (VERILATOR_BUILD_JOBS each) fit in the memory
 free at the start, at --gb-per-job each: 6 directories at 4 threads each (24 compilers of
-1.1-1.6 GB) exhausted WSL's 31 GB on 2026-11-01.
+1.1-1.6 GB) exhausted WSL's 31 GB on 2026-11-01. Other sessions can take that memory
+later, so each entry also waits for free memory before it starts, and the run's processes
+are the kernel's first choice to kill if memory still runs out.
 """
 import argparse
 import concurrent.futures
@@ -46,6 +48,10 @@ DEFAULT_LOG_ROOT = REPO / 'iadtm_ip' / '.regression-logs'
 FAILING = ('FAIL', 'TIMEOUT')
 # Peak memory of one compile thread: a bench's cc1plus reaches 1.1-1.6 GB, a UVM one 2 GB
 GB_PER_COMPILE_JOB = 2
+# Free memory to leave for everything else when an entry starts, and the longest wait for it
+RESERVE_GB = 4
+MEMORY_WAIT_S = 900
+START_GAP_S = 5
 
 NO_TOPS = '[verilator] TOPS is empty'
 TOP_NOT_FOUND = re.compile(r"%Error: Specified --top-module '([^']+)' was not found")
@@ -222,6 +228,22 @@ def available_gb():
     return None
 
 
+def wait_for_memory(need_gb):
+    """Wait until need_gb is free, at most MEMORY_WAIT_S; returns the seconds waited"""
+    start = time.monotonic()
+    while (available_gb() or need_gb) < need_gb and time.monotonic() - start < MEMORY_WAIT_S:
+        time.sleep(5)
+    return round(time.monotonic() - start)
+
+
+def prefer_oom_kill():
+    """Make this run, and so every process it starts, the OOM killer's first choice"""
+    try:
+        Path('/proc/self/oom_score_adj').write_text('800')
+    except OSError:
+        pass
+
+
 def read_baseline(path):
     rows = {}
     if path.exists():
@@ -364,6 +386,7 @@ def main():
     order = sorted(groups.values(), key=lambda g: -sum(
         baseline[e.key].seconds if e.key in baseline else args.timeout for e in g))
 
+    prefer_oom_kill()
     run_dir = args.log_dir / datetime.datetime.now().strftime('run_%Y%m%d_%H%M%S')
     run_dir.mkdir(parents=True)
     free = available_gb()
@@ -378,9 +401,17 @@ def main():
           + (f' ({free:.0f} GB free at {args.gb_per_job:g} GB each)' if free is not None else '')
           + f', --timeout {args.timeout}; logs in {run_dir}')
     lock, done = threading.Lock(), [0]
+    gate, last_start = threading.Lock(), [0.0]      # entries start one at a time
 
     def run_group(group):
         for e in group:
+            with gate:
+                # Let the last entry's compilers show in the free memory before looking
+                time.sleep(max(0, last_start[0] + START_GAP_S - time.monotonic()))
+                waited = wait_for_memory(build_jobs * args.gb_per_job + RESERVE_GB)
+                if waited:
+                    print(f'waited {waited} s for free memory before {e.path} {e.target}', flush=True)
+                last_start[0] = time.monotonic()
             run_entry(e, run_dir, args.timeout, env)
             with lock:
                 done[0] += 1
