@@ -134,15 +134,19 @@ play: $(MD_PLAY)
 	mkdir -p $(PLAY_OUT)
 	$(MD_PLAY) --rom $(ROM) --out $(PLAY_OUT) --frames $(FRAMES) --ppm $(PPM) --pads "$(PADS)" $(if $(SAVE),--save $(SAVE))
 
+# MAME 0.242 can crash while it exits, with its files already written, so a run counts if the
+# script left its `done` mark after the last frame.
 mame_run:
 	@test -f "$(ROM)" || (echo "usage: make mame_run ROM=<bin> [FRAMES=n PADS=...]"; exit 2)
 	mkdir -p $(MAME_DIR)/cfg
+	rm -f $(MAME_DIR)/done
 	mktemp -d $(MAME_DIR)/nv.XXXXXX > $(MAME_DIR)/nvram.txt
 	cd $(MAME_DIR) && MAME_OUT=. MAME_FRAMES=$$(($(FRAMES) + 5)) MAME_PADS="$(PADS)" \
 	    $(MAME) genesis -cart $(abspath $(ROM)) -video none -sound none -samplerate 53267 \
 	    -wavwrite sound.wav -nothrottle -noautosave -skip_gameinfo -cfg_directory cfg \
 	    -nvram_directory $$(cat nvram.txt) -snapshot_directory cfg -diff_directory cfg -state_directory cfg \
-	    -inipath cfg -autoboot_script $(abspath sw/md_mame_dump.lua) > mame.log 2>&1 || (cat mame.log; exit 1)
+	    -inipath cfg -autoboot_script $(abspath sw/md_mame_dump.lua) > mame.log 2>&1 || \
+	    test -f done || (cat mame.log; exit 1)
 
 # The 68000's speed under different loads, on md and on MAME.
 timing_check: sw/out/md_timing.hex $(MD_PLAY)
@@ -163,6 +167,19 @@ sw/out/%.hex: sw/%.s $(MD_MKHEX)
 .verilator.compile.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
 	$(MD_HVL_DIRECTORY)/md_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .verilator.simulate.timestamp: $(MD_SW_HEX)
+
+# tools.mk's Verilator recipe builds every top in one shell command, and each top's part
+# names every source: with 20 tops that passes the kernel's 128 KiB limit on one argument.
+# Verilator reads the sources from a file list (-f) instead, written here; `private`
+# keeps the file list's own rule on the real lists. (ng's Makefile does the same.)
+MD_VERILATOR_SRCS := $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)
+MD_VERILATOR_F    := obj_dir_filelist/verilator.f
+$(MD_VERILATOR_F): $(MAKEFILE_LIST)
+	@mkdir -p $(@D)
+	@printf '%s\n' $(MD_VERILATOR_SRCS) > $@
+.verilator.compile.timestamp: $(MD_VERILATOR_F)
+.verilator.compile.timestamp: private VERILOG_HDL_FILES := -f $(abspath $(MD_VERILATOR_F))
+.verilator.compile.timestamp: private VERILOG_HVL_FILES :=
 
 # The same for Questa (tools.mk's .questa.* flow, which units reach through questa_all).
 .questa.comp_sv.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \

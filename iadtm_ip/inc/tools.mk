@@ -126,6 +126,9 @@ QUESTA_VERILOG_HVL_FILES  = $(call to_win_list,$(VERILOG_HVL_FILES))
 # Units with different generics can override before the include.
 VSIM_GENERICS ?= $(if $(strip $(WIDTH)),-gN=$(WIDTH))
 
+# vopt's options in the batch Questa runs. A unit Makefile may set its own.
+QUESTA_VOPTARGS ?= +acc
+
 # UVM for the Questa flow. Microchip's QuestaSim_Pro ships a precompiled
 # UVM library at uvm-<version>/ (mapped to logical lib name `mtiUvm`) and
 # the source tree at verilog_src/uvm-<version>/src. The factory modelsim.ini
@@ -943,7 +946,7 @@ xilinx_all: .xilinx.simulate.timestamp
 			-c \
 			-title "$(IP_NAME)_$(top)" \
 			-do "run -all;" \
-			-voptargs=+acc \
+			-voptargs=$(QUESTA_VOPTARGS) \
 			-t ps \
 			$(top)_tb \
 			| tee $(IP_NAME)_$(top)_vsim.log \

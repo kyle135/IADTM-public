@@ -36,7 +36,7 @@ module mot_68000_bcd
     // correction turning bit 7 on (add) or off (subtract); N is the result's bit 7.
     // NBCD is SBCD with a zero destination.
     logic [7:0] w_d, w_s;
-    logic [8:0] w_ss, w_add_r;
+    logic [8:0] w_ss;
     logic [7:0] w_bc_a, w_dc_a, w_cf_a, w_add_res;
     logic [7:0] w_dd, w_bc_s, w_cf_s, w_sub_res;
     logic       w_add_c, w_sub_c;
@@ -51,8 +51,7 @@ module mot_68000_bcd
     assign w_ss66    = {1'b0, w_ss} + 10'h066;
     assign w_dc_a    = 8'(((w_ss66 ^ {1'b0, w_ss}) & 10'h110) >> 1);
     assign w_cf_a    = (w_bc_a | w_dc_a) - ((w_bc_a | w_dc_a) >> 2);
-    assign w_add_r   = w_ss + {1'b0, w_cf_a};
-    assign w_add_res = w_add_r[7:0];
+    assign w_add_res = w_ss[7:0] + w_cf_a;
     assign w_add_c   = w_bc_a[7] | (w_ss[7] & ~w_add_res[7]) | w_dc_a[7];
 
     // SBCD / NBCD

@@ -34,7 +34,6 @@ module mot_68000_branch_unit
     input  wire  [D-1:0] i_base_pc,              // Address of the word after the opcode
     input  wire  [  7:0] i_disp8,                // Bcc/BRA/BSR low-byte displacement
     input  wire  [ 15:0] i_ext_disp16,           // 16-bit displacement extension word
-    input  wire          i_is_branch,            // 1=Bcc/BRA/BSR; excludes unrelated opcodes
     input  wire          i_is_dbcc,              // 1=DBcc (always word-only displacement)
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions

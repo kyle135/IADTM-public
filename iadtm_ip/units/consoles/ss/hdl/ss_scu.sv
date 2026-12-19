@@ -133,13 +133,13 @@ module ss_scu
     // Writable fields read back what was written (decision B, doc/SS_GATE4.md); bits
     // the manual leaves unused read 0, and so do unused addresses.
     //-----------------------------------------------------------------------------------
+    logic        r_ack;
+    logic [31:0] r_rdat;
     wire        w_rq     = i_cpu_req && to_scu;
     wire  [5:0] w_idx    = i_cpu_ofs[7:2];
     wire        w_take   = w_rq && !r_ack;
     wire        w_wr     = w_take && i_cpu_we;
     wire [31:0] w_bem    = {{8{i_cpu_be[3]}}, {8{i_cpu_be[2]}}, {8{i_cpu_be[1]}}, {8{i_cpu_be[0]}}};
-    logic        r_ack;
-    logic [31:0] r_rdat;
 
     // DMA set registers, levels 0-2 (offsets H'00, H'20, H'40)
     logic [26:0] r_dr  [3], r_dw [3];

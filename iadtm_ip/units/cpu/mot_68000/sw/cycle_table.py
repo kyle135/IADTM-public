@@ -319,12 +319,27 @@ def cases_flow_prefix(skip: str) -> list[Case]:
         out.append(Case(f"jsr (An) to {name}", ["lea .t@@(pc),a5", "jsr (a5)", skip, ".t@@:", ins], 8 + 16 + t))
         out.append(Case(f"rts to {name}", ["bsr.s .l@@", ins, "bra.s .e@@", ".l@@:", "rts", ".e@@:"],
                         18 + 16 + t + 10))
-    # An exception's time also ends with two words of its handler read. TRAP is 38 clocks in the
-    # core's table (MAME has 34 for the 68000); these cases check the handler's part, not that figure.
+    # An exception's time also ends with two words of its handler read.
     for name, (ins, t) in {"1-word": ("nop", 4), **dest}.items():
         out.append(Case(f"trap + rte, handler {name}",
                         ["move.l #.h@@,($94).l", "trap #5", "bra.s .e@@", ".h@@:", ins, "rte", ".e@@:"],
-                        28 + 38 + t + 20 + 10))
+                        28 + 34 + t + 20 + 10))
+    # The traps an operand raises: CHK (38 clocks, or 40 for a negative register the bound
+    # comparison passes, which it judges by the sign of bound - Dn alone) and a zero divide (38),
+    # each plus the operand's EA time.
+    def trapped(vector: int, ins: str) -> list[str]:
+        return [f"move.l #.h@@,(${4 * vector:X}).l", ins, "bra.s .e@@", ".h@@:", "nop", "rte", ".e@@:"]
+    for name, dn, bound, t in (("Dn > bound", "$200", "$100", 38), ("Dn < 0", "$FFFF", "$100", 40),
+                               ("Dn < bound < 0", "$8000", "$FFFF", 40), ("bound < Dn < 0", "$FFFF", "$8000", 38),
+                               ("Dn < 0, overflow", "$8001", "$7FFF", 38), ("Dn > bound, overflow", "$7FFF", "$8001", 38)):
+        regs = [f"move.w #{dn},d2", f"move.w #{bound},d3", "move.w d3,(SCRATCH+$900).l"]
+        out.append(Case(f"chk Dn traps, {name}", trapped(6, "chk d3,d2"), 28 + t + 4 + 20 + 10, setup=regs))
+        out.append(Case(f"chk abs.L traps, {name}", trapped(6, "chk (SCRATCH+$900).l,d2"), 28 + t + 12 + 4 + 20 + 10, setup=regs))
+    for op in ("divu", "divs"):
+        regs = ["move.l #$12345,d2", "moveq #0,d3", "move.w d3,(SCRATCH+$900).l"]
+        out.append(Case(f"{op} Dn by zero", trapped(5, f"{op} d3,d2"), 28 + 38 + 4 + 20 + 10, setup=regs))
+        out.append(Case(f"{op} abs.L by zero", trapped(5, f"{op} (SCRATCH+$900).l,d2"), 28 + 38 + 12 + 4 + 20 + 10, setup=regs))
+    out.append(Case("trapv traps", trapped(7, "ori #2,ccr\n        trapv"), 28 + 20 + 34 + 4 + 20 + 10))
     # A polling loop, as a program waits for an interrupt: the test and the branch, three times.
     out.append(Case("polling loop", ["moveq #2,d3", ".t@@:", "move.b (SCRATCH).l,d0", "dbf d3,.t@@"],
                     4 + 3 * 16 + 2 * 10 + 14))

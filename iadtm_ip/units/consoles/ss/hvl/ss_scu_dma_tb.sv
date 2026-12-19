@@ -411,6 +411,7 @@ module ss_scu_dma_tb;
             end
             wr(25'hA4, 32'h0);
             pulse_vbi();
+            repeat (3) @(posedge clk iff ce);   // the engine takes a start on an i_ce clock
             rd(25'h7C, q);                      // level 2 runs, 1 and 0 wait
             if (q[12] !== 1'b1 || q[9] !== 1'b1 || q[5] !== 1'b1)
                 fail($sformatf("dma_dsta: DSTA %08x, expected D2MV, D1WT, D0WT", q));

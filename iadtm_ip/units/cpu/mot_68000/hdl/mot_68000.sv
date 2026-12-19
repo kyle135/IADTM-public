@@ -549,6 +549,8 @@ module mot_68000
     logic        r_t_cc, r_t_dbx;               // Condition / DBcc counter expired, at retire
     logic [ 5:0] r_t_cnt;                       // Shift count, at retire
     logic        r_t_bit;                       // Bit number 16-31, at retire
+    logic        r_t_chk;                       // CHK trap: the 40-clock path, when it trapped
+    logic        w_chk_below;                   // CHK: bound - Dn, in 16 bits, is negative
     logic        w_t_cc, w_t_dbx;
     logic [ 5:0] w_t_cnt;
     logic        w_t_bit;
@@ -2221,6 +2223,9 @@ module mot_68000
     assign w_t_bit   = r_retire ? w_bit_num[4]            : r_t_bit;
     assign w_win_restart = w_stack_start && (w_boot_trigger || w_take_int || w_take_trace ||
                                              w_take_adr_err || w_exc_buserr || w_opaddr_err);
+    // CHK's microcode tests bound - Dn first, by its sign alone, and traps sooner if it is
+    // negative; a negative Dn that passes is found two clocks later.
+    assign w_chk_below   = (w_chk_bound - w_chk_dn) < 16'sd0;
     assign w_win_clocks  = r_win_exc ? w_ct_exc_clocks : w_ct_clocks;
 
     localparam logic signed [11:0] WIN_CARRY_MAX = 12'sd63;
@@ -2238,6 +2243,7 @@ module mot_68000
             r_t_dbx   <= 1'b0;
             r_t_cnt   <= 6'd0;
             r_t_bit   <= 1'b0;
+            r_t_chk   <= 1'b0;
         end else if (i_ce) begin
             if (r_retire) begin
                 r_t_cc  <= w_cond_true;
@@ -2245,6 +2251,8 @@ module mot_68000
                 r_t_cnt <= w_sel_d_reg9[5:0];
                 r_t_bit <= w_bit_num[4];
             end
+            if (w_exc_chk)
+                r_t_chk <= w_chk_dn[15] && !w_chk_below;
             if (w_win_restart)
                 r_win_cnt <= 10'd0;
             else if (w_fc_valid)
@@ -2938,6 +2946,7 @@ module mot_68000
         .i_md_clocks        ( w_md_clocks            ),
         .o_clocks           ( w_ct_clocks            ),
         .i_exc_vector       ( r_win_vec              ),
+        .i_chk_neg          ( r_t_chk                ),
         .o_exc_clocks       ( w_ct_exc_clocks        ));
 
     mot_68000_operand_unit
@@ -3109,7 +3118,6 @@ module mot_68000
         .i_base_pc          ( w_branch_base_pc       ), // [32] Address after the opcode
         .i_disp8            ( w_dec_disp8            ), // [8]  Bcc/BRA/BSR displacement
         .i_ext_disp16       ( w_fc_ext1                 ), // [16] Word displacement extension
-        .i_is_branch        ( w_dec_is_bra || w_dec_is_bsr || w_dec_is_bcc ), // [1] Branch family
         .i_is_dbcc          ( w_dec_is_dbcc          ), // [1]  DBcc selects word-only form
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions

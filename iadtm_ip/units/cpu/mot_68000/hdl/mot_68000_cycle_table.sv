@@ -41,6 +41,7 @@ module mot_68000_cycle_table
     //------------------------------------------//---------------------------------------
     output logic [ 8:0] o_clocks,               // The instruction's time in clocks
     input  wire  [ 7:0] i_exc_vector,           // Exception being processed
+    input  wire         i_chk_neg,              // CHK trapped on Dn < 0, after passing the bound
     output logic [ 8:0] o_exc_clocks            // Its time in clocks
 );
 
@@ -239,7 +240,7 @@ module mot_68000_cycle_table
                     t = 9'd34;                                                // ILLEGAL
                 end else if (op[11:8] == 4'hE && op[7:6] == 2'b01) begin      // 4E4x-4E7x
                     case (op[5:3])
-                        3'b000, 3'b001: t = 9'd38;                            // TRAP #n
+                        3'b000, 3'b001: t = 9'd34;                            // TRAP #n
                         3'b010: t = 9'd16;                                    // LINK
                         3'b011: t = 9'd12;                                    // UNLK
                         3'b100, 3'b101: t = 9'd4;                             // MOVE USP
@@ -361,20 +362,22 @@ module mot_68000_cycle_table
     end : TABLE
 
     // Exception processing times (User's Manual table 8-14); an interrupt includes a
-    // four-clock acknowledge cycle.
+    // four-clock acknowledge cycle. Zero divide and CHK add their operand's EA time. TRAP,
+    // TRAPV, CHK, lines A and F and the privilege violation are as in SingleStepTests/m68000
+    // (MAME's microcoded core); zero divide is the manual's (the vectors have none).
     always_comb begin : EXCEPTION_TABLE
         case (i_exc_vector)
             8'd2, 8'd3:   o_exc_clocks = 9'd50;                               // Bus error, address error
             8'd4:         o_exc_clocks = 9'd34;                               // Illegal instruction
-            8'd5:         o_exc_clocks = 9'd42;                               // Zero divide
-            8'd6:         o_exc_clocks = 9'd44;                               // CHK
+            8'd5:         o_exc_clocks = 9'd38 + {4'd0, eb};                  // Zero divide
+            8'd6:         o_exc_clocks = (i_chk_neg ? 9'd40 : 9'd38) + {4'd0, eb}; // CHK
             8'd7:         o_exc_clocks = 9'd34;                               // TRAPV
             8'd8:         o_exc_clocks = 9'd34;                               // Privilege violation
             8'd9:         o_exc_clocks = 9'd34;                               // Trace
             8'd10, 8'd11: o_exc_clocks = 9'd34;                               // Line A, line F
             8'd0, 8'd1:   o_exc_clocks = 9'd40;                               // Reset
             default: begin
-                if (i_exc_vector >= 8'd32 && i_exc_vector < 8'd48) o_exc_clocks = 9'd38;   // TRAP #n
+                if (i_exc_vector >= 8'd32 && i_exc_vector < 8'd48) o_exc_clocks = 9'd34;   // TRAP #n
                 else                                                o_exc_clocks = 9'd44;   // Interrupts
             end
         endcase

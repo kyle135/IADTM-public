@@ -6,7 +6,6 @@ module mot_68000_branch_tb;
     logic [7:0] disp8;
     logic [15:0] disp16;
     logic is_dbcc;
-    logic is_branch;
     logic [31:0] target;
     logic uses_ext;
     logic illegal;
@@ -16,7 +15,6 @@ module mot_68000_branch_tb;
         .i_disp8         ( disp8    ),
         .i_ext_disp16    ( disp16   ),
         .i_is_dbcc       ( is_dbcc  ),
-        .i_is_branch     ( is_branch ),
         .o_target        ( target   ),
         .o_uses_ext_word ( uses_ext ),
         .o_illegal       ( illegal  )
@@ -37,7 +35,6 @@ module mot_68000_branch_tb;
         disp8 = 8'h06;
         disp16 = 16'h0000;
         is_dbcc = 1'b0;
-        is_branch = 1'b1;
         check_target(32'h00001006, 1'b0, 1'b0, "positive byte branch");
 
         disp8 = 8'hFA;
@@ -58,9 +55,6 @@ module mot_68000_branch_tb;
         is_dbcc = 1'b0;
         disp8 = 8'hFF;                                  // -1 on the 68000 (the 68020's long form)
         check_target(32'h00000FFF, 1'b0, 1'b0, "0xFF byte branch is -1");
-
-        is_branch = 1'b0;
-        check_target(32'h00000FFF, 1'b0, 1'b0, "non-branch 0xFF byte");
 
         $display("[mot_68000_branch_tb] PASS: byte, word, DBcc, and 0xFF (-1) displacement targets");
         $finish;

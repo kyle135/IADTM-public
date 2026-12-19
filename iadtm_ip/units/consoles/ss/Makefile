@@ -23,6 +23,10 @@ include $(abspath $(MAKEFILE_DIRECTORY)/inc/ss_filelist.mk)
 .DEFAULT_GOAL := help
 
 TOPS := $(sort $(SS_TOPS))
+# Questa 2021.1 with +acc (tools.mk's default) miscompiles ss_b16_tb and ss_cbus_tb, which
+# then report mismatches that are not there, and stops with an internal error on ss_ddr_tb
+# and ss_ddr_arb_tb. With -O0 alone all four pass, as they do in Verilator.
+QUESTA_VOPTARGS := -O0
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
