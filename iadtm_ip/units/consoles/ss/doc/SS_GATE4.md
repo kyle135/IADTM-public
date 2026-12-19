@@ -282,7 +282,7 @@ probe is ready for any working Saturn.
 
 - **On the board, `scu.S` passes** (`make program read SS_TEST=scu`): STAT_M 1 at step 9,
   end interrupts 2 1 1 1 1, no DDR error, with the cache on and off. The dual test
-  passes on the same bitstream.
+  passes on the same bitstream, with the cache on and off.
   - The first run failed, check H'134: the test expected words it never wrote to be 0.
     The simulated memory starts at 0; the board's DDR does not, and the loader clears
     only the first 4 KB of WRAM-H. With WRAM-H filled with H'A5 the bytes around the DMA's
@@ -290,12 +290,13 @@ probe is ready for any working Saturn.
 - **The US BIOS 1.01a runs as far as before**: the frame loop of the function at
   H'0604_0068, in its wait (H'0604_02E0) on the V-blank count at H'0602_0240, which goes up
   by 59.8 a second, with no DDR error.
-- **The ZedBoard build meets timing** at 57.23 MHz: setup slack +0.288 ns, hold
-  +0.042 ns, met by routing alone. 26,648 LUTs (50 %), 9,091 registers (9 %), 1.5 block
-  RAM tiles, 12 DSP slices; 65 % of the slices are in use. The tightest paths are inside
-  the slave SH-2 (two clocks), then the SCU DMA's request and address to `ss_ddr` (one
-  clock, +0.36 ns). The board results above are from the build before it (+0.027 ns,
-  31,703 LUTs), whose routing ended at -0.708 ns.
+- **The ZedBoard build meets timing** at 57.23 MHz: setup slack +0.369 ns, hold
+  +0.056 ns. 26,595 LUTs (50 %), 9,090 registers (9 %), 1.5 block
+  RAM tiles, 12 DSP slices; 65 % of the slices are in use. This is the bitstream the
+  board results above are from (the first one, at +0.027 ns and 31,703 LUTs, gave the same
+  results; its routing ended at -0.708 ns). A build with an older `mot_68000` ended at
+  +0.288 ns, its tightest paths inside the slave SH-2 (two clocks) and from the SCU DMA's
+  request to `ss_ddr` (one clock).
 - **What gave the room** (no cycle count changed in any test):
   - `hit_sh2`: a register read on the peripheral bus waited for the cache's hit, through
     the arbiter's grant, which cannot change its result. The bus's address is now picked
