@@ -720,6 +720,11 @@ CPU-attached slot (`00:01.x` or `00:02.0`), then simulate the core (ISim with th
 secureip PCIE_EP and GTP models) against a root-port model to see why InitFC2 does not
 complete.
 
+**2026-12-19:** [`pcie_only/`](pcie_only/README.md) is an image with only the endpoint, a
+4 KB memory and a recorder of the link's packets in both directions, built and timed but not
+yet run on the board. The `l0_dll_vc_status` = 0 above may mean nothing: in v1.13 that pin of
+the hard block is not connected. The new image connects it.
+
 ## Board bench
 
 `make board_check` (also `make verilator_all`) runs `hvl/ml505_board_tb.sv` in Verilator

@@ -1,0 +1,39 @@
+# Author: Kyle D. Gilsdorf
+# pcie_only_top: the ML505's PCI Express endpoint alone (HW-031). Every line is
+# ../ml505.ucf's; its comments say where the locations come from.
+CONFIG PART = XC5VLX50T-1FF1136;
+
+NET "i_clk_100" LOC = AH15 | IOSTANDARD = LVCMOS33;
+NET "i_clk_100" TNM_NET = "i_clk_100";
+TIMESPEC TS_i_clk_100 = PERIOD "i_clk_100" 100000 kHz;
+NET "i_rst_n"   LOC = E9   | IOSTANDARD = LVCMOS33 | PULLUP;
+
+NET "o_led[0]"   LOC = AE24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[1]"   LOC = AD24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[2]"   LOC = AD25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[3]"   LOC = G16  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[4]"   LOC = AD26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[5]"   LOC = G15  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[6]"   LOC = L18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[7]"   LOC = H18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+
+NET "i_pcie_rxn"   LOC = AF1;
+NET "i_pcie_rxp"   LOC = AE1;
+NET "o_pcie_txn"   LOC = AE2;
+NET "o_pcie_txp"   LOC = AD2;
+NET "i_pcie_clk_n" LOC = AF3;
+NET "i_pcie_clk_p" LOC = AF4;
+INST "u_pcie/u_refclk_ibuf" DIFF_TERM = "TRUE";
+INST "*pcie_gt_wrapper_i/GTD[0].GT_i" LOC = GTP_DUAL_X0Y1;
+# (This x1 configuration's transmit buffer is one simple-dual-port RAM, where
+# EDK's bridge used two.)
+INST "*pcie_mim_wrapper_i/bram_tl_rx/generate_tdp2[1].ram_tdp2_inst" LOC = RAMB36_X1Y8;
+INST "*pcie_mim_wrapper_i/bram_tl_tx/generate_sdp.ram_sdp_inst"        LOC = RAMB36_X1Y7;
+INST "*pcie_mim_wrapper_i/bram_tl_rx/generate_tdp2[0].ram_tdp2_inst" LOC = RAMB36_X1Y6;
+INST "*pcie_mim_wrapper_i/bram_retry/generate_sdp.ram_sdp_inst"        LOC = RAMB36_X1Y5;
+# The reference clock; the core's PLL derives its 250 MHz core clock and the
+# 62.5 MHz trn_clk from it. They are unrelated to the board oscillator, so TRCE
+# does not time paths between them and the system clock: ml505_pcie crosses
+# with synchronized toggles and fields held stable while a request is pending.
+NET "*pcie_gt_wrapper_i/gt_refclk_out*" TNM_NET = "MGTCLK";
+TIMESPEC "TS_MGTCLK" = PERIOD "MGTCLK" 100.00 MHz HIGH 50 %;

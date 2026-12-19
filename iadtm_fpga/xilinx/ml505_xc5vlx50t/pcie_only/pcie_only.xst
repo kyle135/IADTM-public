@@ -1,0 +1,12 @@
+run
+-ifn build/pcie_only.prj
+-ifmt mixed
+-ofn build/pcie_only.ngc
+-ofmt NGC
+-p xc5vlx50t-1-ff1136
+-top pcie_only_top
+-opt_mode Speed
+-opt_level 1
+-iobuf YES
+-keep_hierarchy No
+-rom_style Block

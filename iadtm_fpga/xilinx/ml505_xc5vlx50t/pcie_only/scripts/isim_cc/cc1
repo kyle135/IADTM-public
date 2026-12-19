@@ -1,0 +1,6 @@
+#!/bin/sh
+# Author: Kyle D. Gilsdorf
+# ISim (ISE 14.7) compiles the C it generates with /usr/bin/gcc, wherever PATH points.
+# That code calls functions it never declares, which GCC 14 and later reject; as C89 they
+# accept it. gcc looks for cc1 in COMPILER_PATH first, and only `make link_check` sets that.
+exec "$(env -u COMPILER_PATH /usr/bin/gcc -print-prog-name=cc1)" "$@" -std=gnu89 -w
