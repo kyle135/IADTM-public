@@ -29,13 +29,22 @@
 //          the VRAM row the line after next shows (o_lreq_y), its first halfword
 //          (o_lreq_x, the display start) and its halfwords (o_lreq_n: the width, or for
 //          24-bit 3(width - 1)/2 rounded down + 2; 0 when that line shows no picture),
-//          from the display registers that line will use (a frame's are taken at the end
-//          of line 479, before lines 523 and 524 ask for lines 0 and 1).
+//          from the display registers that line will use.
+//        * Rows (i_rows): the lines between GP1(07h)'s Y1 and Y2, up to 240 (twice that in
+//          480-line interlace), centred; the rest is black. Games with 224-line pictures
+//          keep the next frame buffer right below, which must not show.
+//        * Frame lock: the PS1 swaps frame buffers in its own vblank and then draws into
+//          the one it showed, so the monitor must be in its vblank too. A PS1 NTSC frame
+//          is 525.9 VGA lines long; frames here are 525 or 526 lines (522 or 528 while the
+//          two are far apart, up to about 3 s) so that the PS1's vblank (i_vblank, its
+//          rise) falls at line 480 or 481. In PAL modes (50 Hz), or without a vblank, every
+//          frame is 525 lines and a swap can tear.
 //        * Black outside the picture, in blanking, and while the display is off
 //          (GP1(03h)).
 //      The display registers come from the GPU's clock domain: each is sampled through
-//      two flip-flops and the set in use is taken once a frame, at the end of the last
-//      visible line, so a change shows from the next frame (a multi-bit register that
+//      two flip-flops and the set in use is taken once a frame, just before the read-ahead
+//      asks for line 0 (about 1.3 ms into blanking: the time a game has after its vblank
+//      to swap buffers), so a change shows from the next frame (a multi-bit register that
 //      changes while it is sampled can be seen half-changed for one frame).
 //      Pipeline: the address leaves with the counters, the pixel is read a cycle later,
 //      and colour and syncs leave registered together two cycles after the counters.
@@ -53,6 +62,8 @@ module ps1_gpu_scanout
     input  wire  [ 9:0] i_disp_y,
     input  wire  [ 7:0] i_mode,         // GP1(08h)
     input  wire         i_display_off,  // GP1(03h)
+    input  wire  [ 7:0] i_rows,         // GP1(07h): lines shown, 0-240
+    input  wire         i_vblank,       // The PS1's vblank (frame lock)
     // VRAM port B
     output logic [18:0] o_vaddr,        // {y, x}
     input  wire  [15:0] i_vdat,         // the cycle after o_vaddr
@@ -74,15 +85,16 @@ module ps1_gpu_scanout
     localparam logic [9:0] H_VISIBLE = 10'd640, H_SYNC0 = 10'd656, H_SYNC1 = 10'd752,
                            H_TOTAL   = 10'd800;
     localparam logic [9:0] V_VISIBLE = 10'd480, V_SYNC0 = 10'd490, V_SYNC1 = 10'd492,
-                           V_TOTAL   = 10'd525;
+                           V_TOTAL   = 10'd525, V_DECIDE = 10'd500;
 
     //-----------------------------------------------------------------------------------
     // Display registers into this domain: two flops, then a frame's copy
     //-----------------------------------------------------------------------------------
-    (* ASYNC_REG = "TRUE" *) logic [28:0] r_sync0, r_sync1;
+    (* ASYNC_REG = "TRUE" *) logic [36:0] r_sync0, r_sync1;
     logic [ 9:0] r_dx, r_dy;
     logic [ 7:0] r_md;
     logic        r_off;
+    logic [ 7:0] r_rows;
 
     //-----------------------------------------------------------------------------------
     // Counters and the picture's geometry
@@ -107,11 +119,33 @@ module ps1_gpu_scanout
         w_480    = r_md[2] && r_md[5];
     end
 
+    //-----------------------------------------------------------------------------------
+    // Frame lock: this frame's lines, from where the PS1's vblank fell
+    //-----------------------------------------------------------------------------------
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_vb;
+    logic       r_vb2, r_vb_seen;
+    logic [9:0] r_vb_v;                 // the line it rose in
+    logic [9:0] r_total;                // lines in this frame
+    logic [9:0] w_total;
+    always_comb begin
+        if (!r_vb_seen || r_md[3])                           w_total = V_TOTAL;
+        else if (r_vb_v == 10'd480)                          w_total = V_TOTAL;
+        else if (r_vb_v > 10'd480 && r_vb_v <= 10'd483)      w_total = V_TOTAL + 10'd1;
+        else if (r_vb_v > 10'd483 || r_vb_v < 10'd218)       w_total = V_TOTAL + 10'd3;
+        else if (r_vb_v >= 10'd478)                          w_total = V_TOTAL - 10'd1;
+        else                                                 w_total = V_TOTAL - 10'd3;
+    end
+
+    // The rows shown, centred in the 240 (480 in 480-line interlace)
+    wire  [7:0] w_top  = (8'd240 - r_rows) >> 1;
+    wire  [7:0] w_bot  = w_top + r_rows;
+
     wire        w_hvis = (r_h < H_VISIBLE);
     wire        w_vvis = (r_v < V_VISIBLE);
-    wire        w_pic  = w_hvis && w_vvis && (r_h >= w_left) && (r_h < w_left + w_shown) && !r_off;
+    wire        w_vpic = w_vvis && (r_v[8:1] >= w_top) && (r_v[8:1] < w_bot);
+    wire        w_pic  = w_hvis && w_vpic && (r_h >= w_left) && (r_h < w_left + w_shown) && !r_off;
     wire  [9:0] w_col  = w_double ? 10'((r_h - w_left) >> 1) : 10'(r_h - w_left);
-    wire  [9:0] w_row  = w_480 ? r_v : {1'b0, r_v[9:1]};
+    wire  [9:0] w_row  = w_480 ? r_v - {1'b0, w_top, 1'b0} : {1'b0, r_v[9:1]} - {2'd0, w_top};
     // 24-bit: a pixel's two halfwords, one each VGA clock of the pair (LBUF: both at once)
     wire        w_24   = r_md[4] && (LBUF || w_double);
     wire        w_ph   = LBUF ? 1'b0 : 1'(r_h - w_left);    // which clock of the pair
@@ -126,8 +160,10 @@ module ps1_gpu_scanout
     logic       r_ph1, r_odd1, r_pic2;      // 24-bit: the read's clock of the pair, n odd
     logic [15:0] r_lo;                      // 24-bit: the pixel's first halfword
     always_ff @(posedge i_vclk) begin
-        r_sync0 <= {i_display_off, i_mode, i_disp_y, i_disp_x};
+        r_sync0 <= {i_rows, i_display_off, i_mode, i_disp_y, i_disp_x};
         r_sync1 <= r_sync0;
+        r_vb    <= {r_vb[0], i_vblank};
+        r_vb2   <= r_vb[1];
         if (!i_vrst_n) begin
             r_h   <= 10'd0;
             r_v   <= 10'd0;
@@ -135,6 +171,10 @@ module ps1_gpu_scanout
             r_dy  <= 10'd0;
             r_md  <= 8'd0;
             r_off <= 1'b1;
+            r_rows    <= 8'd240;
+            r_vb_seen <= 1'b0;
+            r_vb_v    <= 10'd0;
+            r_total   <= V_TOTAL;
             r_pic1 <= 1'b0;  r_de1 <= 1'b0;  r_hs1 <= 1'b1;  r_vs1 <= 1'b1;
             r_ph1 <= 1'b0;  r_odd1 <= 1'b0;  r_pic2 <= 1'b0;  r_lo <= 16'd0;
             o_hsync_n <= 1'b1;
@@ -145,12 +185,20 @@ module ps1_gpu_scanout
             // counters
             if (r_h == H_TOTAL - 10'd1) begin
                 r_h <= 10'd0;
-                r_v <= (r_v == V_TOTAL - 10'd1) ? 10'd0 : r_v + 10'd1;
-                // a new frame's registers, after the last visible line
-                if (r_v == V_VISIBLE - 10'd1)
-                    {r_off, r_md, r_dy, r_dx} <= r_sync1;
+                r_v <= (r_v == r_total - 10'd1) ? 10'd0 : r_v + 10'd1;
+                // a new frame's registers, before the read-ahead asks for line 0
+                if (r_v == r_total - 10'd3)
+                    {r_rows, r_off, r_md, r_dy, r_dx} <= r_sync1;
+                if (r_v == V_DECIDE) begin
+                    r_total   <= w_total;
+                    r_vb_seen <= 1'b0;
+                end
             end else begin
                 r_h <= r_h + 10'd1;
+            end
+            if (r_vb[1] && !r_vb2) begin
+                r_vb_seen <= 1'b1;
+                r_vb_v    <= r_v;
             end
             // stage 1: the address went out with the counters; carry the flags
             r_pic1 <= w_pic;
@@ -196,17 +244,17 @@ module ps1_gpu_scanout
     //-----------------------------------------------------------------------------------
     // Read-ahead: the row and span of the line after next, in the first clock of each line
     //-----------------------------------------------------------------------------------
-    wire  [9:0] w_nv   = (r_v >= V_TOTAL - 10'd2) ? r_v + 10'd2 - V_TOTAL : r_v + 10'd2;
-    wire        w_nvis = (w_nv < V_VISIBLE) && !r_off;
+    wire  [9:0] w_nv   = (r_v >= r_total - 10'd2) ? r_v + 10'd2 - r_total : r_v + 10'd2;
+    wire        w_nvis = (w_nv < V_VISIBLE) && (w_nv[8:1] >= w_top) && (w_nv[8:1] < w_bot) && !r_off;
     wire [10:0] w_n24  = 11'((11'(w_width - 10'd1) * 11'd3) >> 1) + 11'd2;
     assign o_lreq_stb = (r_h == 10'd0);
     always_comb begin
-        o_lreq_y = 9'(r_dy + (w_480 ? w_nv : (w_nv >> 1)));
+        o_lreq_y = 9'(r_dy + (w_480 ? w_nv - {1'b0, w_top, 1'b0} : (w_nv >> 1) - {2'd0, w_top}));
         o_lreq_x = r_dx;
         o_lreq_n = !w_nvis ? 11'd0 : (r_md[4] ? w_n24 : 11'(w_width));
     end
 
-    wire w_unused = &{1'b0, r_md[7], r_md[3], (LBUF ? 16'd0 : i_vdat2)};
+    wire w_unused = &{1'b0, r_md[7], (LBUF ? 16'd0 : i_vdat2)};
 
 endmodule : ps1_gpu_scanout
 `default_nettype wire

@@ -48,6 +48,8 @@ module ps1_scanout_ddr_tb;
     //-----------------------------------------------------------------------------------
     logic [ 9:0] dx = '0, dy = '0;
     logic [ 7:0] mode = 8'h01;
+    logic [ 7:0] rows = 8'd240;
+    wire         vblank = 1'b0;         // frames of 525 lines
     wire  [18:0] vaddr;
     wire  [15:0] vdat, vdat2;
     wire         stb, hs, vs, de;
@@ -61,6 +63,7 @@ module ps1_scanout_ddr_tb;
     ps1_gpu_scanout #( .LBUF ( 1'b1 ) ) u_scan (
         .i_vclk ( vclk ), .i_vrst_n ( rst_n ),
         .i_disp_x ( dx ), .i_disp_y ( dy ), .i_mode ( mode ), .i_display_off ( 1'b0 ),
+        .i_rows ( rows ), .i_vblank ( vblank ),
         .o_vaddr ( vaddr ), .i_vdat ( vdat ), .i_vdat2 ( vdat2 ),
         .o_lreq_stb ( stb ), .o_lreq_y ( ly ), .o_lreq_x ( lx ), .o_lreq_n ( ln ),
         .o_hsync_n ( hs ), .o_vsync_n ( vs ), .o_de ( de ), .o_r ( r ), .o_g ( g ), .o_b ( b ));
@@ -182,18 +185,19 @@ module ps1_scanout_ddr_tb;
     // check VGA line v of the mode in use
     task automatic check_line(input string what, input int v, input int width, input bit is24,
                               input bit l480);
-        int col, c, y, shown, left, nbad, nzero;
+        int col, c, y, shown, left, nbad, nzero, row;
         bit dbl;
         logic [23:0 ] want, got;
         dbl   = (width <= 368);
         shown = dbl ? ((width > 320) ? 640 : 2 * width) : width;
         left  = (640 - shown) / 2;
-        y     = (int'(dy) + (l480 ? v : v / 2)) % 512;
+        row   = (l480 ? v : v / 2) - (240 - int'(rows)) / 2 * (l480 ? 2 : 1);
+        y     = (int'(dy) + row + 512) % 512;
         while (!(u_scan.r_v == 10'(v) && u_scan.r_h == 10'd0)) @(posedge vclk);
         do begin @(posedge vclk); #1; end while (!de);
         nbad = 0;  nzero = 0;
         for (col = 0; col < 640; col++) begin
-            if (col < left || col >= left + shown) want = 24'd0;
+            if (col < left || col >= left + shown || row < 0 || row >= int'(rows) * (l480 ? 2 : 1)) want = 24'd0;
             else begin
                 c = dbl ? (col - left) / 2 : col - left;
                 want = is24 ? px24(c, int'(dx), y) : px15(hw(int'(dx) + c, y));
@@ -230,12 +234,14 @@ module ps1_scanout_ddr_tb;
         what = $sformatf("%0d x %0d %0d-bit at (%0d, %0d)", width, l480 ? 480 : 240, is24 ? 24 : 15, x, y);
         @(posedge vclk);
         mode = m;  dx = 10'(x);  dy = 10'(y);
+        // every other mode shows fewer lines, as games with 224-line pictures do
+        rows = (n_lines / 14 % 2 == 0) ? 8'd240 : 8'd224;
         // the frame after the next takes them for certain
         repeat (2) begin
             while (!(u_scan.r_v == 10'd479 && u_scan.r_h == 10'd799)) @(posedge vclk);
             @(posedge vclk);
         end
-        lines = '{0, 1, 2, 3, 100, 101, 263, 478, 479};
+        lines = '{0, 1, 2, 3, 15, 16, 17, 100, 101, 263, 463, 464, 478, 479};
         u0 = unders;
         foreach (lines[i]) check_line(what, lines[i], width, is24, l480);
         $display("scanout_ddr:   %-34s %0d lines late", what, unders - u0);

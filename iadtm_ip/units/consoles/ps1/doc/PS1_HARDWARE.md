@@ -172,6 +172,17 @@ delay slot. Hardware interrupts trap through the general exception vector and re
 reserved instruction, coprocessor unusable, overflow and address errors all trap, in and
 out of delay slots, in user mode, and with `SR.BEV` clear.
 
+**An interrupt at a GTE command.** On a PS1 the command still runs when an interrupt is
+taken at it, with EPC pointing at the command. The BIOS knows: its handler reads the
+instruction at EPC and returns past it when its top byte is `4Ah` or `4Bh`. A CPU that
+kills the command, as ours did until 2026-12-18, loses it, and the program goes on with
+the last command's results. In `Silent Hill` one polygon's first word then held the wrong
+command, the GPU took the rest of the packet for commands of its own (fills over the
+textures), and in the end waited for words that never came. Our CPU now takes the
+interrupt at the instruction after the command: the command runs once and the BIOS finds
+nothing to skip. `sw/cpu/gte_irq.S` and the random GTE programs test it with the BIOS's
+kind of handler.
+
 **The interrupt controller** (`ps1_irq`, `I_STAT` and `I_MASK` at `0x1F801070`) latches each
 source's rising edge in `I_STAT`, clears a bit on a written 0, and drives the CPU's
 interrupt line with `I_STAT` AND `I_MASK`. It commits an access on its first cycle.
@@ -486,6 +497,8 @@ synchronous read port, in its own module so a board can move it to external memo
 has; see `HW-020`). GP0 words go through a 16-word FIFO (a word that finds it full
 is dropped) to an executor that takes one word, or writes one pixel, per cycle:
 
+- The opcodes 80h-9Fh, A0h-BFh and C0h-DFh are the three transfers below, whatever their
+  low five bits.
 - **02h fill**: x rounded down and the width up to 16 pixels, the height as given (0 fills
   nothing), the 24-bit colour cut to 15 bits with the mask bit clear; the drawing area
   and mask settings do not apply (DuckStation's rules).
@@ -661,6 +674,9 @@ second port of `ps1_vram`, on that clock.
 - The width comes from GP1(08h): 256, 320, 368, 512 or 640. Widths up to 368 are shown
   at two VGA pixels a VRAM pixel, the others at one. The picture is centred and cut to
   640. 240-line modes repeat each line; 480-line interlace shows 480 rows one to one.
+- Only the lines between GP1(07h)'s Y1 and Y2 show (up to 240), centred, with black above
+  and below. `Silent Hill` uses 224 lines and keeps its two frame buffers one below the
+  other, so without this the last 16 rows on the screen were the other buffer's first.
 - Pixel (display x + column, display y + row) from GP1(05h), wrapping at 1024 x 512. Each
   5-bit channel goes out as 8 bits (c << 3 | c >> 2).
 - 24-bit colour mode (GP1(08h) bit 4), which films use: pixel n of a line is the bytes
@@ -677,7 +693,14 @@ second port of `ps1_vram`, on that clock.
   buffer can read it ahead (section 12).
 - Black outside the picture, in blanking, and while GP1(03h) has the display off.
 - The display registers cross from the GPU clock through two flip-flops. The scan-out
-  takes a new set once a frame, after the last visible line.
+  takes a new set once a frame, just before line 0 is read ahead: about 1.3 ms after its
+  last visible line.
+- **Frame lock.** A game swaps its two frame buffers in the PS1's vblank and at once draws
+  into the one that was showing, so the monitor has to be in its vblank then too. A PS1
+  NTSC frame (59.79 Hz) is 525.9 VGA lines long. The scan-out makes each frame 525 or 526
+  lines (524 at times in 480-line interlace; 522 or 528 while the two are far apart) so
+  that the PS1's vblank starts at VGA line 480 or 481. From any start the lock takes at most
+  about 3 seconds. In PAL modes (50 Hz) frames are always 525 lines, and a swap can tear.
 
 `ps1_gpu`'s `VRAM_ROWS` parameter (default 512) gives `ps1_vram` fewer rows for a board
 that cannot hold 1 MB on chip; rows then wrap. The ZedBoard PS1 build

@@ -73,6 +73,9 @@ at which the RTL took them (interrupt_points, with replay_interrupts set), the m
 takes each one there, checks it was pending and enabled, and records how many
 instructions late it was (irq_latency). Without replay the model takes an interrupt as
 soon as it is pending and enabled, as DuckStation does.
+An interrupt taken at a GTE command finds it run, as on the R3000A: EPC points at the
+command, and the PS1's BIOS returns past it. (mips32_1 takes the interrupt at the next
+instruction instead; one that killed the command would mismatch here.)
 An interrupt that the model saw pending and enabled but that the RTL never took before
 it went away is recorded in irq_missed.
 
@@ -2450,6 +2453,15 @@ class Cpu:
         self.trace_pending = False
         self.events.append(("X", code, int(in_slot), self.epc, self.badvaddr))
 
+    def interrupted_command(self):
+        """An interrupt taken at a GTE command: the command runs all the same."""
+        try:
+            instr = self.fetch_word(self.pc)
+        except Trap:
+            return
+        if instr >> 25 == 0x25 and self.sr >> 30 & 1:
+            self.gte_command(instr & 0x1FFFFFF, self.pc)
+
     def step(self):
         # Interrupts, replayed at the instruction counts where the RTL took them; the
         # root counters are first stepped to the cycle the RTL took the interrupt in
@@ -2458,6 +2470,7 @@ class Cpu:
             self.sync(cycle)
         pending = self.interrupt_pending()
         if pending and not self.replay_interrupts:
+            self.interrupted_command()
             self.enter_exception(EXC_INT, self.pc, self.branch_in_slot)
             return
         if self.steps in self.interrupt_points:
@@ -2467,6 +2480,7 @@ class Cpu:
                                f"({self.pc:08x}), where none is pending and enabled")
             self.irq_latency.append(self.irq_waiting)
             self.irq_waiting = 0
+            self.interrupted_command()
             self.enter_exception(EXC_INT, self.pc, self.branch_in_slot)
             return
         if pending:

@@ -274,6 +274,13 @@ The step's parts:
 - Found on the way: `make cd_sim` failed since the counters' check was added (rev 1.12),
   as the CD demo's window has no CPU data accesses; the bench takes `+ANY_CLASSES` for it.
 
+### Step 4 on the board
+
+Rev 1.18, 2026-12-18. The cube demo: no late line, VRAM's hit rate 94.5-94.7%, the GPU waiting about 33% of the time.
+`Silent Hill`'s film: about 15 frames a second, no late lines, main RAM 3.5-6.4 clocks a read. This supports V1 and V4 for
+the film. The title screen's faults were not in the VRAM path (`PS1_HARDWARE.md`, section 5 and "VGA scan-out") and are
+fixed in rev 1.19, whose board run is to settle V1-V3 in the 3D scenes.
+
 ### Step 5: done
 
 - Update the board README, Gate 10, `PS1_HARDWARE.md` (the GPU and section 12) and the

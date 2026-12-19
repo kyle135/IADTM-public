@@ -337,6 +337,9 @@ module ps1_gpu
     wire         w_push    = w_gp0 && (r_count != 5'd16);
     wire  [31:0] w_head    = r_fifo[r_rptr];
     wire         w_have    = (r_count != 5'd0);
+    // The command: every opcode of 80h-9Fh copies, A0h-BFh writes, C0h-DFh reads VRAM
+    wire  [ 7:0] w_op      = (w_head[31:29] inside {3'd4, 3'd5, 3'd6}) ? {w_head[31:29], 5'd0}
+                                                                       : w_head[31:24];
     wire         w_reading = w_fetching || (r_state == S_READ_W);
     wire         w_busy    = w_reading || (r_state == S_FILL) || (r_state == S_COPY_R)
                              || (r_state == S_COPY_W) || (r_state == S_RECT_R)
@@ -946,6 +949,11 @@ module ps1_gpu
         if (!i_rst_n) r_vrst <= 2'b00;
         else          r_vrst <= {r_vrst[0], 1'b1};
     end
+    // The lines GP1(07h) shows, at most 240
+    logic [7:0] r_rows;
+    wire  [9:0] w_rows = r_v2 - r_v1;
+    always_ff @(posedge i_clk)
+        r_rows <= (r_v2 <= r_v1) ? 8'd0 : (w_rows > 10'd240) ? 8'd240 : w_rows[7:0];
     ps1_gpu_scanout #( .LBUF ( EXT_VRAM ) ) u_scanout (
         .i_vclk        ( i_vclk        ),
         .i_vrst_n      ( r_vrst[1]     ),
@@ -953,6 +961,8 @@ module ps1_gpu
         .i_disp_y      ( r_disp_y      ),
         .i_mode        ( r_mode        ),
         .i_display_off ( r_display_off ),
+        .i_rows        ( r_rows        ),
+        .i_vblank      ( r_vblank      ),
         .o_vaddr       ( w_scan_addr   ),
         .i_vdat        ( w_scan_dat    ),
         .i_vdat2       ( i_scan_vdat2  ),
@@ -1079,9 +1089,9 @@ module ps1_gpu
             // holds while external VRAM waits
             if (!w_vstall) case (r_state)
                 S_IDLE: if (w_have) begin
-                    r_cmd  <= w_head[31:24];
+                    r_cmd  <= w_op;
                     r_pidx <= 4'd0;
-                    case (w_head[31:24])
+                    case (w_op)
                         8'h02: begin            // fill: 24-bit colour to 15-bit
                             r_color <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
                             r_state <= S_PARAM;

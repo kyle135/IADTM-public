@@ -54,7 +54,7 @@ TLB_TRACE_TESTS     = tlb
 CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_overlap memory_map \
                       peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random shade \
                       shade_random texrect texpoly texpoly_random lines lines_random spu spu_random spu_reverb cop0 exceptions \
-                      interrupts irq_controller timers icache gte_regs gte_cmds gte_colour encodings \
+                      interrupts irq_controller timers icache gte_regs gte_cmds gte_colour gte_irq encodings \
                       debugregs trace
 # Programs for the ps1 top level only: the DMA controller is not in ps1_cpu_trace_tb
 SYSTEM_ONLY_TESTS  := dma spu_fifo

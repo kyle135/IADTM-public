@@ -41,9 +41,13 @@ to a kseg0 window, a kseg1 window, a kuseg or kseg1 alias of the kseg0 window, a
 scratchpad, with a hot spot (store-to-load traffic) and a wide spread; a few accesses
 write and read the cache-control register.
 
-GTE mode (--gte): no interrupts; each block loads random values into the registers the
+GTE mode (--gte): each block loads random values into the registers the
 GTE commands use (plausible ranges half the time, full random words otherwise), issues
-one of the 22 commands with random fields (the ignored command bits random too), and reads every result register, the colour FIFO and FLAG back.
+one to four of the 22 commands with random fields (the ignored command bits random too),
+and reads every result register, the colour FIFO and FLAG back. Before half the blocks'
+commands it raises a software interrupt, which lands on or near them; the handler then
+returns past a command it finds at EPC, as the PS1's BIOS does (on the R3000A the command
+has run by then), so a command the CPU killed for an interrupt would be lost.
 
 Output: <out>.bios.hex and <out>.ram.hex ($readmemh word images).
 """
@@ -499,6 +503,16 @@ class Generator:
                    i_type(15, 0, K1, 0xA000), i_type(35, K1, K1, 0), 0,
                    (16 << 26) | (0 << 21) | (K1 << 16) | (14 << 11), 0,     # mfc0 $k1,EPC
                    r_type(0x08, K1), 0x42000010]                           # jr $k1; rfe
+        if self.gte:
+            # drop IP0; $25 = EPC, past it if it holds a GTE command (0x4A or 0x4B on top)
+            handler = [(16 << 26) | (4 << 21) | (13 << 11),                       # mtc0 $0,Cause
+                       (16 << 26) | (25 << 16) | (14 << 11), 0,                   # mfc0 $25,EPC
+                       i_type(35, 25, 24, 0), 0,                                  # lw $24,0($25)
+                       (24 << 16) | (24 << 11) | (25 << 6) | 2,                   # srl $24,$24,25
+                       i_type(14, 24, 24, 0x25),                                  # xori $24,$24,0x25
+                       i_type(5, 24, 0, 2), 0,                                    # bne $24,$0,+2
+                       i_type(9, 25, 25, 4),                                      # addiu $25,$25,4
+                       r_type(0x08, 25), 0x42000010]                              # jr $25; rfe
         for offset, word in enumerate(handler):
             self.poke(HANDLER + 4 * offset, word)
         self.cpu.step()
@@ -614,8 +628,9 @@ class Generator:
         return rng.randrange(-0x1000000, 0x1000000) & M32    # DQB
 
     def build_gte(self):
-        # SR: CU2 and BEV, no interrupts
-        for word in self.lui_ori(K0, 0x40400000) + [(16 << 26) | (4 << 21) | (K0 << 16) | (12 << 11), 0]:
+        # Cause clear; SR: CU2, BEV, IM0 (software interrupt 0), IEc
+        self.emit_step((16 << 26) | (4 << 21) | (13 << 11))
+        for word in self.lui_ori(K0, 0x40400101) + [(16 << 26) | (4 << 21) | (K0 << 16) | (12 << 11), 0]:
             self.emit_step(word)
         inputs = list(range(0, 7)) + list(range(8, 15)) + list(range(16, 23)) + list(range(32, 63))
         while self.emitted < self.length:
@@ -624,9 +639,15 @@ class Generator:
                     self.emit_step(word)
                 rs = 4 if index < 32 else 6
                 self.emit_step((18 << 26) | (rs << 21) | (1 << 16) | ((index & 31) << 11))
-            opcode = self.rng.choice(self.GTE_COMMANDS)
-            fields = self.rng.getrandbits(25) & ~0x3F
-            self.emit_step((18 << 26) | (1 << 25) | fields | opcode)
+            if self.rng.random() < 0.5:                  # an interrupt a few instructions on
+                self.emit_step(i_type(13, 0, K0, 0x100))
+                self.emit_step((16 << 26) | (4 << 21) | (K0 << 16) | (13 << 11))
+                for _ in range(self.rng.randrange(5)):
+                    self.emit_step(0)
+            for _ in range(self.rng.choice([1, 1, 2, 4])):
+                opcode = self.rng.choice(self.GTE_COMMANDS)
+                fields = self.rng.getrandbits(25) & ~0x3F
+                self.emit_step((18 << 26) | (1 << 25) | fields | opcode)
             for index in self.GTE_RESULTS:
                 self.emit_step((18 << 26) | (0 << 21) | (2 << 16) | (index << 11))
             self.emit_step((18 << 26) | (2 << 21) | (2 << 16) | (31 << 11))

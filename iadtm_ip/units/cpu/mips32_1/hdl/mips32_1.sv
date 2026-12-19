@@ -2515,7 +2515,12 @@ module mips32_1
     // taken at the next instruction (EPC = the instruction after WAIT, MIPS32 Vol. II).
     wire   ex_async_ok = ex_valid && !ex_mem_read && !ex_mem_write
                          && !ex_div && !ex_fp_en && cp1_ready && !ex_wait;
-    assign exc_int  = cp0_interrupt_pending && ex_async_ok && !dbg_pre && ej_dcr_inte;
+    // R3000A mode: an interrupt does not take a COP2 command but the instruction after it. On
+    // the R3000A the command still runs when the interrupt is taken at it, and the software
+    // knows: the PS1's BIOS returns past a command it finds at EPC, so one killed here would
+    // be lost. Waiting an instruction gives both sides the same: the command runs once.
+    wire   r3k_cop2_wait = R3000A && COP2_ENABLE && ex_cop2_cmd;
+    assign exc_int  = cp0_interrupt_pending && ex_async_ok && !r3k_cop2_wait && !dbg_pre && ej_dcr_inte;
     // NMI and soft reset (FEAT-051 step 4, MIPS32 PRA Vol III 6.2.2-6.2.3). A rising edge
     // of `nmi` or `soft_reset` leaves a request pending; it is taken where an interrupt
     // would be, whatever Status.IE, EXL, ERL and IM say, and ends WAIT. A soft reset
@@ -2853,7 +2858,8 @@ module mips32_1
 
     // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
     // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
-    // exception (an interrupt taken there kills it; it runs again after ERET). LWC2 writes
+    // exception (an interrupt taken there kills it; it runs again after ERET; in the R3000A
+    // mode none is taken at a command, see r3k_cop2_wait). LWC2 writes
     // in the cycle its data arrives. MFC2/CFC2 and SWC2 read o_cop2_reg_adr combinationally.
     wire ex_cop2_commit = ex_valid && !ex_hold && !exception_req;
     wire ex_lwc2_done   = ex_cop2_lwc2 && ex_mem_read && !memory_stall && !cop2_hold && !exception_req;

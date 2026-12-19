@@ -501,10 +501,13 @@ these matched too, with all 22 commands in the mix: 300 GTE programs on
 50 on the `ps1` top. Before cv=2 went in, 240 more GTE programs on `ps1_cpu`, 50 on the
 `ps1` top and 100 constrained-random ones matched.
 
-Random programs with interrupts do not issue GTE commands yet: on the hardware an
-interrupt can land on a command, which then runs while EPC points at it and the BIOS
-handler skips it; here the command is killed and runs again after `RFE`. Settling that
-belongs with BIOS bring-up.
+Interrupts at GTE commands (settled 2026-12-18): on the hardware an interrupt can land on
+a command, which then runs while EPC points at it, and the BIOS's handler skips it. Our
+CPU killed the command, so the BIOS's skip lost it (`Silent Hill`'s wiped textures and
+hang on the ZedBoard). It now takes the interrupt at the next instruction. The reference
+model runs a command it is interrupted at, the random GTE programs raise interrupts around
+their commands with the BIOS's kind of handler, and `gte_irq.S` counts the commands; all
+three fail on the old CPU.
 
 <a id="gate-5"></a>
 

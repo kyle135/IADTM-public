@@ -14,7 +14,7 @@ loaded into the DDR at each reset, so no JTAG load is needed for it.
 
 | Field | Value |
 | --- | --- |
-| Status | **Rev 1.18 (2026-12-18): the BIOS from the SD card (`FEAT-084`). A card made by `make sd_card` holds the
+| Status | **Rev 1.19 (2026-12-18): no more wiped textures and hangs in `Silent Hill` (the CPU lost a GTE command when an interrupt arrived at it), the VGA frame locked to the PS1's so buffer swaps do not tear, and only the rows the game displays shown. Built, timing met; not yet run on the board: see "Rev 1.19: the board test" below.** **Rev 1.18 (2026-12-18): the BIOS from the SD card (`FEAT-084`). A card made by `make sd_card` holds the
 shared loader's table (tag `PS1`), the BIOS and the disc after it; `zedboard_sd_loader` copies the BIOS into the DDR at
 each reset and the disc reader starts after it. `make cd_sd_sim` passes (the CD demo as the BIOS from the card, the
 disc's picture and tune exact). Built 2026-12-18, timing met; not yet run on the board: see "The BIOS from the SD card:
@@ -27,8 +27,8 @@ rows: the board test" below.** Rev 1.16 (2026-12-17): `Silent Hill`'s opening fi
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1, HP0 and HP1 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | Rev 1.18: 48,268 LUTs (91%; 4,036 as memory), 13,292 of the 13,300 slices, 33,575 registers, 139.5 / 140 block RAM tiles (the VRAM cache 128, the line buffer 2), 167 DSPs: the device is full, and anything added must first free slices. Rev 1.16: 44,236 LUTs (83%; 4,148 as memory), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.15; rev 1.14 44,581 LUTs; rev 1.13 42,647 LUTs; rev 1.12 41,405 LUTs; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
-| Timing | Rev 1.18 build (2026-12-18, VRAM in the DDR): setup slack 0.331 ns (the GPU's command register into its state register), hold 0.020 ns. Rev 1.15 build (2026-12-17, the faster DMA): setup slack 1.279 ns, hold 0.025 ns. Rev 1.14 build (2026-12-17, with the read cache): setup slack 0.654 ns, hold 0.076 ns (Fmax 34.6 MHz). Rev 1.13 build (2026-12-16, with the write buffer): setup slack 0.227 ns (the GPU's triangle setup), hold 0.030 ns. Rev 1.12 build: setup slack 1.647 ns, hold 0.035 ns. Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
+| Resources | Rev 1.19: 48,622 LUTs (91%), 13,297 of the 13,300 slices, 33,621 registers, 139.5 / 140 block RAM tiles, 167 DSPs. Rev 1.18: 48,268 LUTs (91%; 4,036 as memory), 13,292 of the 13,300 slices, 33,575 registers, 139.5 / 140 block RAM tiles (the VRAM cache 128, the line buffer 2), 167 DSPs: the device is full, and anything added must first free slices. Rev 1.16: 44,236 LUTs (83%; 4,148 as memory), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.15; rev 1.14 44,581 LUTs; rev 1.13 42,647 LUTs; rev 1.12 41,405 LUTs; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
+| Timing | Rev 1.19 build (2026-12-18): setup slack 0.175 ns (the same path as rev 1.18), hold 0.034 ns. Rev 1.18 build (2026-12-18, VRAM in the DDR): setup slack 0.331 ns (the GPU's command register into its state register), hold 0.020 ns. Rev 1.15 build (2026-12-17, the faster DMA): setup slack 1.279 ns, hold 0.025 ns. Rev 1.14 build (2026-12-17, with the read cache): setup slack 0.654 ns, hold 0.076 ns (Fmax 34.6 MHz). Rev 1.13 build (2026-12-16, with the write buffer): setup slack 0.227 ns (the GPU's triangle setup), hold 0.030 ns. Rev 1.12 build: setup slack 1.647 ns, hold 0.035 ns. Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
 
 ## Build and run
 
@@ -298,10 +298,24 @@ The loader's view (SW0 and SW1 up): LD7 a PS1 image was loaded, LD6 the card has
 console's image, LD4 the card failed, LD3-LD1 where (1 CMD0, no card; 2 CMD8; 3 ACMD41; 4 CMD58 or CMD16; 5 CMD17 or
 CMD18; 6 the data token), LD0 an error writing the DDR.
 
+### Rev 1.19: the board test
+
+1. `make bios_program BIOS=<scph5501.bin>` with the `Silent Hill` card in JA, all switches down.
+2. After the film, the title screen: no flicker, and nothing wrong in the bottom rows (the picture is 224 lines, with
+   a black band above and below). Leave it for several minutes: it must not lose textures or stop.
+3. Start a game: the 3D scenes the same way.
+4. The monitor holds its picture when the PS1 changes its display mode: the frame is 522 to 528 lines long instead of
+   always 525 while it locks (at most about 3 seconds), then 524 to 526.
+
 ### 512 VRAM rows: the board test
 
-VRAM in the DDR (`FEAT-091` step 4, rev 1.17) is first built in rev 1.18. It passes its benches; what remains is the
-board ([plan](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_VRAM_512_PLAN.md#step-4-the-zedboard)):
+**Rev 1.18 on the board (2026-12-18).** The cube demo ran with no late scan-out line, VRAM's hit rate 94.5-94.7% and the
+GPU waiting about 33% of the time. With the BIOS over JTAG, `Silent Hill`'s film played perfectly (about 15 frames a
+second by the counters, no late lines, main RAM 3.5-6.4 clocks a read). The title screen then flickered, with parts
+wiped, and the game hung: three faults, none in the VRAM path, fixed in rev 1.19 (below). The CD demo, the
+BTNC presses, the Sony logo, LD4 and LD5, the 3D scenes and the BIOS shell are still to be checked.
+
+The test ([plan](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_VRAM_512_PLAN.md#step-4-the-zedboard)):
 
 1. `make bit`: done for rev 1.18, timing met (the table above). Press BTNC several times in each step below: the PS1
    must start again each time, with LD4 off.
@@ -340,3 +354,4 @@ several reads in flight on HP1, or a faster AXI clock, are the plan's next steps
 | 1.17 | 2026-12-18 | VRAM in the PS DDR on HP1, all 512 rows (`FEAT-091` step 4): `ps1 #(EXT_VRAM = 1)` and `ps1_vram_ddr` (its cache, write buffer and scan-out line buffer, CHANGELOG 5.12); the PS7 wrapper `hdl/ps1_zedboard_ps7.sv` with HP0 and HP1, and its bench model; six VRAM counters in `ps1_perf` (30-35); LD4 and LD5 also cover `ps1_vram_ddr`. `make sim` passes, its frame equal to rev 1.16's; `make cd_sim` passes. Not built on its own (rev 1.18's first build showed it did not fit) |
 | 1.16 | 2026-12-17 | `FEAT-087` closed (step 5 of the film speed plan): `Silent Hill`'s opening film at its full 15 frames a second. A webcam at 29.5 frames a second sees a new picture every 2 camera frames (161 of 180 gaps), against every 4.9 at 21 frames a second on 2026-12-16; the counters show 14.9 frames a second decoded. No bitstream change |
 | 1.18 | 2026-12-18 | The BIOS from the SD card (`FEAT-084`): `zedboard_sd_loader` (tag `PS1`) and `zedboard_ddr_writer` load it into the DDR at each reset over HP0's write channels, with the PS1 in reset; `tg16_sd_disc` is held between commands meanwhile and reads the disc from the loader's `o_next_blk`. A card without a PS1 image works as before. SW0 + SW1 show the loader on the LEDs; LD4 also covers the DDR writes. `make sd_card`, `make cd_sd_sim`. BTNC no longer cuts a DDR burst short, which could leave an HP port out of step until the next `make program`: `ps1_ddr`, `ps1_vram_ddr` and the loader finish it first (`make btnc_sim`). The first build did not fit; the VRAM cache's banks now map to block RAM, its tags to single-port LUT RAM, the write buffer of `ps1_ddr` to registers, and the loader's table holds 4 files (its new `FILES`). Setup slack 0.331 ns, hold 0.020 ns; 48,268 LUTs, 139.5 block RAM tiles. `make sim`, `make btnc_sim`, `make cd_sim` and `make cd_sd_sim` pass. Not yet run on the board |
+| 1.19 | 2026-12-18 | Three faults seen in `Silent Hill` on rev 1.18, found by reading the stopped game's RAM and VRAM over JTAG. (1) Wiped textures, then a hang: the CPU killed a GTE command when an interrupt arrived at it, and the BIOS, which expects it to have run, skips it. The interrupt is now taken at the next instruction. (2) Flicker: the VGA frame ran free at 59.89 Hz against the PS1's 59.79, so buffer swaps fell inside the picture; it now locks to the PS1's vblank. (3) The bottom 16 rows came from the other buffer: GP1(07h)'s line range now applies. `make sim`, `make btnc_sim`, `make cd_sim` and `make cd_sd_sim` pass. Setup slack 0.175 ns, hold 0.034 ns; 48,622 LUTs, 13,297 of 13,300 slices. Not yet run on the board |
