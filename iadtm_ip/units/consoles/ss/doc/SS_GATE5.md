@@ -1,7 +1,7 @@
 # Saturn Gate 5: VDP2 scroll planes
 
 `FEAT-082`, Gate 5 of [`SS_GATES.md`](SS_GATES.md#gate-5). Author: Kyle D. Gilsdorf.
-**Status: planned, decisions confirmed (2026-12-19). No RTL is written yet.**
+**Status: step 1 of 7 done (2026-12-19). No RTL is written yet.**
 
 Gate 3 left VDP2 as a register file with its display timing: V-blank and H-blank reach
 the SCU, VRAM and colour RAM read 0, and there is no picture. Gate 5 gives it the two
@@ -112,15 +112,29 @@ updated.
 - **`sw/tools/vdp2_ref.py`**, from the manual alone: registers, colour RAM and VRAM in,
   a picture out (PPM). It works out each dot from its coordinates, as the manual's
   formulas do, not slot by slot as the RTL will, so that the two don't share a mistake.
-- **The cycle patterns** are a rule in the model: a plane is drawn only if its patterns
-  give the accesses it needs, in slots tables 3.2-3.4 allow. It reports every rule a
-  state breaks.
+- **The cycle patterns** are a rule in the model: a plane is drawn only where its patterns
+  give it enough reads of the bank that holds its data. It reports the rules a state
+  breaks, table 3.4's slot order among them (decision A).
 - **The state file** is the 512-byte register area, the 4 KB colour RAM and the 512 KB VRAM,
   plus a list of register writes with their lines, for scroll changed in mid-picture.
 - **Check `make vdp2_ref`:** small scenes whose dots are worked out by hand: every
   pattern name layout (figure 4.10), page, plane and map arrangement, each bitmap size
   and colour depth, flips, wrap-around, zoom, priority ties, transparent dots, the back
   screen. Planted bugs, each caught.
+
+**Done (2026-12-19).** `sw/tools/vdp2_ref.py`, checked by `make vdp2_ref`
+(`vdp2_ref_test.py`, 279 checks, all passing):
+- It already covers step 5's line scroll, colour calculation and colour offset. Features of
+  later gates are reported, not drawn.
+- **45 planted bugs, 44 caught.** The other one cannot change a picture (a mask on Y
+  that the plane number repeats). The first run missed five more, each a missing check, now
+  added.
+- **The BIOS's frame:** from the state saved at V-blank 200 the model draws the US BIOS's
+  language screen, legible and complete, its background blended. No expected picture went
+  into that, so it supports the reading of bitmaps, 2x2 characters, palettes, priority
+  and the ratio.
+- **The BIOS breaks table 3.4:** NBG2's pattern name is read in T0 and its character data in
+  T2 and T3, and the table does not allow T3 after T0.
 
 ### Step 2: VRAM and colour RAM, and a trial build
 
@@ -185,7 +199,9 @@ Choices the manual leaves open. Only a working Saturn can settle them (the user'
 not power on), so if a game's picture is wrong, suspect these first. Each step adds its own.
 
 - **A. Patterns that break the rules.** The manual says only that the display is not
-  correct. Here the plane is transparent where its data is missing.
+  correct. Here a plane is transparent where the bank that holds its pattern name or
+  character data gives it fewer reads than tables 3.2 and 3.3 ask. The order of the slots
+  (table 3.4) has no effect, because the BIOS itself breaks it for a plane it shows.
 - **B. When a register write shows.** The manual allows scroll and zoom to change during
   H-blank. Here every register that shapes the picture is taken once a line, as the
   line's first fetch starts.
@@ -199,3 +215,12 @@ not power on), so if a game's picture is wrong, suspect these first. Each step a
   there unless the manual's timing figures settle it.
 - **F. Write-only registers read back** what was written, as in Gate 4.
 - **G. VRAMSZ = 1** (8 Mbit) on a console with 4 Mbit: the address's top bit is ignored.
+- **H. Rounding in the colour calculation.** Both products are added and the sum divided
+  by 32, rounded down. The manual gives only the ratio.
+- **I. The colour RAM address offset** wraps at 2,048 entries.
+- **J. Line scroll with an interval over one line** adds the Y step for each line since the
+  table was read. At the quarter reduction, the lower half of the map takes NBG2's or NBG3's
+  map offset as well as its map registers.
+- **K. Y from the line number.** Y is the scroll plus the step times the line, with the
+  registers as they stand at that line, as the manual's formula has it; a chip that adds
+  the step line by line would differ when they change in mid-picture.

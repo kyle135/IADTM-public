@@ -105,6 +105,7 @@ part's clocks (decision D7).
 | `make scu_dma` | Gate 4: the SCU's DMA from the master (`sw/cpu/scu.S`) on the whole top |
 | `make scu_dsp_ref` | Gate 4: the SCU DSP's reference model and assembler (`sw/tools/scu_dsp_ref.py`, `scu_dsp_asm.py`) against the manual's samples and directed checks |
 | `make scu_dsp_trace` | Gate 4: the SCU DSP in RTL (`hvl/ss_scu_dsp_tb.sv`) against `scu_dsp_ref.py`, directed and random programs, after every instruction, twice (with and without idle clocks and wait states) |
+| `make vdp2_ref` | Gate 5: VDP2's reference model (`sw/tools/vdp2_ref.py`) against pictures worked out by hand from the manual |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its first VDP2 register write |
 | `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |
 | `make sh2_board_sim`, `make sh2_board_bit`, `make sh2_board_program` | The Gate 2 smoke test: one `hit_sh2` on the ZedBoard |
@@ -129,7 +130,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
-| 5 | VDP2 scroll planes | Planned ([SS_GATE5.md](doc/SS_GATE5.md)) |
+| 5 | VDP2 scroll planes | Step 1 of 7 ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Not started |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |

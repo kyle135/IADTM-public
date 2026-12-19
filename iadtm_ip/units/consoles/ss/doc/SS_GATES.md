@@ -18,7 +18,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
-| [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Planned ([SS_GATE5.md](SS_GATE5.md)); not started |
+| [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Step 1 of 7 done ([SS_GATE5.md](SS_GATE5.md)): the reference model |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Not started |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
@@ -41,8 +41,8 @@ inventory, decisions, memory plan, fit budget and risks, and
   user's console settles the question; the answer is written into `SS_HARDWARE.md` with
   how it was measured.
 - **Reference models.** Our own, in `sw/tools/`, each written from the manuals and
-  checked on its own (`sh2_ref.py`, `sh2_timing.py`, `scu_dsp_ref.py`; to come:
-  `vdp2_ref.py`, `vdp1_ref.py`, `scsp_ref.py`). The RTL is compared against them trace
+  checked on its own (`sh2_ref.py`, `sh2_timing.py`, `scu_dsp_ref.py`, `vdp2_ref.py`; to come:
+  `vdp1_ref.py`, `scsp_ref.py`). The RTL is compared against them trace
   for trace, pixel for pixel or sample for sample, never against itself.
 - **Programs.** Test programs of our own (`sw/cpu/*.S` and those to come), built with
   the `sh-elf` toolchain without its C library (`-nostdlib`). Each checks its own known
