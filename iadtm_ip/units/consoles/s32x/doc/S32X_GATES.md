@@ -8,15 +8,15 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | --- | --- | --- | --- |
 | [0](#gate-0-toolchain-manual-fit) | The SH-2 toolchain, Sega's manual, the fit trial | The SH-2 trace suite passes with the new toolchain, and the trial says go or no-go | Closed 2026-12-19: go |
 | [1](#gate-1-the-mega-drives-side) | `md`'s expansion port: decode, the vector ROM, the cartridge windows, DMA and Z80 access, colour and transparency out | A bench covers every new region from all three masters; the 20 Mega Drive benches still pass | Closed 2026-12-19 |
-| 2 | `s32x`: both SH-2s, the bus, SDRAM, system registers, communication, interrupts, our boot ROMs | A self-written cartridge starts both SH-2s through the documented handshake and takes every interrupt | Next |
-| 3 | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | |
+| 2 | `s32x`: both SH-2s, the bus, SDRAM, system registers, communication, interrupts, our boot ROMs | A self-written cartridge starts both SH-2s through the documented handshake and takes every interrupt | Closed 2026-12-19 |
+| 3 | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | Next |
 | 4 | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | |
 | 5 | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | |
 | 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | |
 | 7 | ZedBoard image | Timing met; the demo runs on the board | |
 | 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | |
 
-Run the fit trial again after Gates 2 and 4. "Closed" means that the gate passed its own
+Run the fit trial again after Gate 4. "Closed" means that the gate passed its own
 checks, not that the part is finished.
 
 ## Gate 0: Toolchain, Manual, Fit
@@ -72,9 +72,85 @@ without the adapter. Fourteen faults put into the RTL one at a time were each ca
 
 **Left for later gates**
 
-- The original vector ROM may hold routines from `$C0` up, after the vectors a program uses
-  (PicoDrive makes two, for cartridge bank writes with RV set). The manual describes only
-  vectors there. Settle it with the boot ROMs in Gate 2, with a way to load the user's dump.
 - The manual's wait states (the cartridge 0-5, the frame buffer 2-4, the palette up to a
   line) come with the hardware behind the port. The port itself adds none.
 - A cartridge write never waits; Gate 3's shared cartridge has to accept it at once.
+
+## Gate 2: The SH-2s
+
+**Built.** [`s32x`](../hdl/s32x.sv) is the console's top: `md`, the two SH-2s and what joins
+them. A cartridge starts it as on the real machine, so its 68000 sets ADEN and RES, and our boot
+ROMs copy the SH-2s' program to SDRAM and report "M_OK" and "S_OK".
+
+| Module | What it is |
+| --- | --- |
+| `s32x_sh2` | Two `hit_sh2` on 3 of every 7 master clocks, the SH-2 address map, the boot ROMs |
+| `s32x_bus` | Their common bus. It gives a line fill's four longwords on four SH-2 clocks in a row, which `ss_cbus` cannot: that costs about 3 clocks a longword, and the SDRAM has 12 for the line |
+| `s32x_sdram` | The SDRAM in the DDR: an AXI master and a write buffer of 4 × 8 bytes that joins writes |
+| `s32x_sys`, `s32x_pwm` | The registers of both sides and the interrupts; of the PWM, the registers and the timer |
+| `s32x_raster` | H and V blank for the interrupts, locked to the Mega Drive's picture |
+| `s32x_cart` | One cartridge for both sides, a word at a time |
+| `sw/boot` | Our master and slave boot ROMs; `make boot_rom` builds them into `hdl/s32x_boot_rom.svh` |
+
+`i_rom_wr` loads the user's dumps of the three boot ROMs over ours. The frame buffers, the
+VDP registers and the palette read ones until Gate 4; the DREQ registers only keep their
+values until Gate 3.
+
+**Times.** No cycle is faster than the manual's, and each kind reaches it. In SH-2 clocks:
+
+| Cycle | Manual | Measured, shortest |
+| --- | --- | --- |
+| Boot ROM, register: a word | 3 | 3 |
+| Cartridge: a word | 8 to 17 | 8 |
+| SDRAM: a line or a word, read | 12 | 12 |
+| SDRAM: a word / a longword, written | 2 / 4 | 2 / 4 |
+
+With the DDR model at the board's usual latency (the first beat after 14 master clocks, writes
+answered after 8) a line still takes 12 clocks if no write to it is waiting. With the cycles
+crowded into eight lines, so that reads often wait for a write just made, one SH-2 gets a
+line in 13.8 clocks on average (31 at worst), a longword in 12.2, and writes at the manual's
+speed. With latencies of 14 to 27 clocks, the board's worst, the gate's program averages 15
+clocks a read.
+
+**Where the facts come from.** Registers, interrupts, the boot flow and the times are from
+Sega's manual (3.2, 3.3, 4 and 7). These are not in it, or it can be read in two ways:
+
+| Choice | Reason |
+| --- | --- |
+| REN (`$A15100` bit 7) always reads 1 | MAME and PicoDrive |
+| The SH-2s' FIFO flags read "empty", not full | Nothing fills it before Gates 3 and 4 |
+| V, H, PWM and VRES are kept if their mask is 1 when they happen; masking later does not remove them | The manual's 3.2.2, note 1. CMD is the level of INTM or INTS behind its mask |
+| RES = 0 also clears the masks and the kept interrupts | Our choice: a restarted SH-2 has no use for them |
+| With HEN = 0 the H counter stands still in V blank | Our reading; the manual says only that HEN chooses whether there are H interrupts there |
+| A PWM cycle is the register less 1; 0 counts as 4096 and 1 stops the timer | The manual's example: 1047 gives 22 kHz |
+| V blank changes 224 master clocks after its H blank starts | Our choice; the two must not come at once. To be compared with hardware |
+| Two routines in the vector ROM, at `$C0` (a byte write with RV set) and `$D4` (the eight bank registers) | The manual does not mention them. The places and uses are PicoDrive's, the code is ours |
+| The master's check sum in communication word 8 is the Mega Drive header's | Our guess; the manual says only that the ROM computes one |
+| When both SH-2s ask for the bus, the one that did not have it last gets it | The manual does not say |
+
+**Checks** (`make verilator_all` and `make questa_all`):
+
+| Bench | Checks |
+| --- | --- |
+| `s32x_gate2_tb` | The gate's own: `sw/s32x_gate2.s` and `sw/s32x_gate2_sh2.c`, a 68000 and an SH-2 program, with our boot ROMs. Two starts through the handshake, with the SDRAM compared word for word; communication in words and bytes; each interrupt taken by both SH-2s, counted over a frame, masked, and all four waiting at once; the reset button (VRES); RV holding the SH-2s' cartridge reads; both SH-2s writing and reading each other's SDRAM; the times above |
+| `s32x_gate2w_tb` | The same with a cartridge that takes 1 to 24 clocks, a DDR of varying latency, and the three boot ROMs loaded through the port |
+| `s32x_sys_tb` | The registers and interrupts against a model written from the manual, 400,000 clocks at random; the manual's H count and PWM examples |
+| `s32x_sdram_tb` | Both SH-2s at random against a model of the DDR, requests cut off by a reset, error responses and a DDR that never answers |
+| `s32x_cart_tb` | Both sides at random and without a pause: data, every write once, RV, and no more than one cycle of waiting for the Mega Drive |
+| `make boot_rom_check` | The committed boot ROMs are what `sw/boot` builds |
+
+51 faults put into the RTL one at a time are each caught. Six were not at first; `s32x_cart_tb`
+and parts of the other benches were added for them.
+
+**D4 and the fit** are settled in [S32X_SCOPE.md, section 5](S32X_SCOPE.md#5-fit).
+
+**Left for later gates**
+
+- The SH-2 clock enable has an uneven beat (2, 2 and 3 master clocks). A program cannot see
+  it, but an external event is seen up to 3 master clocks late.
+- `hit_sh2` has no FTOA pin. The manual's workaround for lost interrupts writes TOCR to
+  toggle it; those writes are accepted and do nothing, and our interrupts are not lost.
+- Not in our boot ROMs: the check for Sega's initial program, the 32X CD path, the BSC
+  settings (our bus does not use them), and the standby register at `H'4002`.
+- Gate 3 settles who waits for the cartridge under load. Now the Mega Drive waits for at most
+  one SH-2 word.

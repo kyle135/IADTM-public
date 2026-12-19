@@ -10,19 +10,25 @@
 # The Mega Drive: ALL_VERILOG_HDL_FILES and ALL_VERILOG_INCLUDE
 include $(IP_ROOT)/units/consoles/md/inc/md_filelist.mk
 
-# One entry per hvl/*_tb.sv bench (tools.mk appends _tb)
-S32X_TOPS := s32x_md_map s32x_gate1
-S32X_HDL  := $(S32X_DIRECTORY)/hdl/s32x_md_map.sv
-S32X_HVL  := $(S32X_DIRECTORY)/hvl/s32x_md_map_tb.sv $(S32X_DIRECTORY)/hvl/s32x_gate1_tb.sv
-
 SH2_HDL   := $(addprefix $(IP_ROOT)/units/cpu/hit_sh2/hdl/, hit_sh2_core.sv hit_sh2_intc.sv \
 	hit_sh2_divu.sv hit_sh2_frt.sv hit_sh2_wdt.sv hit_sh2_bsc.sv hit_sh2_stubs.sv \
 	hit_sh2_cache.sv hit_sh2_dmac.sv hit_sh2.sv)
+
+# One entry per hvl/*_tb.sv bench (tools.mk appends _tb)
+S32X_TOPS := s32x_md_map s32x_sys s32x_sdram s32x_cart s32x_gate1 s32x_gate2 s32x_gate2w
+S32X_HDL  := $(SH2_HDL) $(addprefix $(S32X_DIRECTORY)/hdl/, s32x_md_map.sv s32x_raster.sv s32x_pwm.sv \
+	s32x_sys.sv s32x_bus.sv s32x_sdram.sv s32x_cart.sv s32x_sh2.sv s32x.sv)
+S32X_HVL  := $(IP_ROOT)/units/consoles/ss/hvl/ss_axi_ddr_model.sv $(foreach t,$(S32X_TOPS),$(S32X_DIRECTORY)/hvl/$(t)_tb.sv)
+
 BOARD_HDL := \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
 	$(addprefix $(ZED_ROOT)/hdl/, zedboard_volume.sv zedboard_usb_pad.sv zedboard_sd_loader.sv zedboard_ddr_writer.sv) \
-	$(addprefix $(MD_ZED)/hdl/, md_ddr_cart.sv md_vga_doubler.sv md_zed_core.sv)
-FIT_HDL   := $(ALL_VERILOG_HDL_FILES) $(BOARD_HDL) $(SH2_HDL) \
-	$(IP_ROOT)/units/consoles/ss/hdl/ss_cbus.sv $(S32X_DIRECTORY)/syn/s32x_fit.sv
+	$(addprefix $(MD_ZED)/hdl/, md_ddr_cart.sv md_vga_doubler.sv)
+# The fit trial: md_zed_core with the 32X in md's place (a copy the Makefile writes), and
+# as it ships for the baseline
+FIT_CORE   := obj_s32x_fit_core/md_zed_core_32x.sv
+FIT_HDL    := $(ALL_VERILOG_HDL_FILES) $(S32X_HDL) $(BOARD_HDL) \
+	$(S32X_DIRECTORY)/$(FIT_CORE) $(S32X_DIRECTORY)/syn/s32x_fit.sv
+FIT_MD_HDL := $(ALL_VERILOG_HDL_FILES) $(BOARD_HDL) $(MD_ZED)/hdl/md_zed_core.sv $(S32X_DIRECTORY)/syn/s32x_fit.sv

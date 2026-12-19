@@ -32,11 +32,21 @@
 //      registers) goes to the cartridge, whatever RV is; the manual asks programs to
 //      set RV first.
 //
-//      Vector ROM: vector n (n = 1-63) is $880200 + 6(n - 1), the cartridge's jump table,
-//      as the manual has it. Vector 0 reads 0, so a 68000 reset starts its stack at the
-//      top of work RAM (our choice). The H-interrupt's vector, $70-$73, is also RAM, so a
-//      program can point it at work RAM while RV hides the jump table: the manual does not
-//      mention this, but MAME and PicoDrive both have it. Reset puts the table's entry back.
+//      Vector ROM, 256 bytes: vector n (n = 1-47) is $880200 + 6(n - 1), the cartridge's
+//      jump table, as the manual has it. Vector 0 reads 0, so a 68000 reset starts its
+//      stack at the top of work RAM (our choice). The H-interrupt's vector, $70-$73, is
+//      also RAM, so a program can point it at work RAM while RV hides the jump table: the
+//      manual does not mention this, but MAME and PicoDrive both have it.
+//
+//      From $C0 up are two routines instead of vectors 48-63, which the 68000 never takes.
+//      The manual does not mention them; PicoDrive has both, without the RV parts. A
+//      program calls them to write the cartridge's own registers, which needs RV = 1 and
+//      so hides the code in the windows:
+//        $C0   RV = 1; move.b d0,(a1); RV = 0; rts
+//        $D4   RV = 1; eight bytes from (a0)+ to $A130F1, $A130F3 ... $A130FF; RV = 0; rts
+//
+//      The i_vec_wr port replaces the ROM's contents, for a dump of the original; a write to
+//      $70 or $72 also sets the H-interrupt's vector. Load it while md is held in reset.
 //
 //      Ports: a read is a level (i_cart_rd or i_exp_rd) with i_adr, until o_cart_ready or
 //      o_exp_ready; a write is a one-clock pulse, for the expansion port once o_exp_ready
@@ -61,6 +71,12 @@ module s32x_md_map
     input  wire           i_aden,               // $A15100 D0: the 32X is mapped
     input  wire           i_rv,                 // $A15106 D0: ROM to VRAM DMA
     input  wire  [ 1:0]   i_bank,               // $A15104 D1-D0: bank at $900000
+    //------------------------------------------//---------------------------------------
+    // Vector ROM loading                       // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_vec_wr,             // Write a word
+    input  wire  [ 7:1]   i_vec_adr,
+    input  wire  [15:0]   i_vec_dat,
     //------------------------------------------//---------------------------------------
     // md: address and write data               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -115,6 +131,7 @@ module s32x_md_map
     localparam logic [15:0] NOTHING   = 16'hFFFF;
     localparam logic [31:0] JUMPS     = 32'h0088_0200; // The jump table: vector 1
     localparam logic [ 5:0] V_HINT    = 6'd28;  // Level 4 autovector, the H-interrupt's
+    localparam int          N_VECTORS = 48;     // Vectors 0-47, then the routines
     localparam logic [31:0] HINT_INIT = JUMPS + 32'd6 * (32'(V_HINT) - 32'd1);
 
     //-----------------------------------------------------------------------------------
@@ -122,6 +139,7 @@ module s32x_md_map
     //-----------------------------------------------------------------------------------
     // Registered signals
     logic [31:0]  r_hint;                       // The H-interrupt's vector
+    logic [15:0]  m_vec [0:127];                // The vector ROM
 
     // Combinational signals
     logic         c_vec;                        // In the vector ROM
@@ -181,25 +199,53 @@ module s32x_md_map
     assign o_exp_ready = c_win ? (i_rom_ready || !i_exp_rd) : (!c_dev || i_dev_ready);
 
     //-----------------------------------------------------------------------------------
-    // Vector ROM: 6(n - 1) is 4(n - 1) + 2(n - 1), at most $174, so only the low word of
-    // an entry depends on n.
+    // Vector ROM
     //-----------------------------------------------------------------------------------
-    assign c_vec_n = i_adr[7:2];
+    function automatic logic [15:0] vec_init(input int w);  // Word w
+        logic [31:0] v;
+        v = (w < 2) ? 32'd0 : JUMPS + 32'(6 * (w / 2 - 1));
+        if (w < 2 * N_VECTORS) return (w % 2 == 0) ? v[31:16] : v[15:0];
+        case (w * 2)
+            // $C0: write D0.B to (A1) with RV = 1
+            'hC0: return 16'h08F9;  'hC2: return 16'h0000;  // bset   #0,($A15107).l
+            'hC4: return 16'h00A1;  'hC6: return 16'h5107;
+            'hC8: return 16'h1280;                          // move.b d0,(a1)
+            'hCA: return 16'h08B9;  'hCC: return 16'h0000;  // bclr   #0,($A15107).l
+            'hCE: return 16'h00A1;  'hD0: return 16'h5107;
+            'hD2: return 16'h4E75;                          // rts
+            // $D4: write the eight bytes at (A0) to the odd bytes from $A130F1
+            'hD4: return 16'h48E7;  'hD6: return 16'h8040;  // movem.l d0/a1,-(sp)
+            'hD8: return 16'h08F9;  'hDA: return 16'h0000;  // bset   #0,($A15107).l
+            'hDC: return 16'h00A1;  'hDE: return 16'h5107;
+            'hE0: return 16'h227C;  'hE2: return 16'h00A1;  // movea.l #$A130F1,a1
+            'hE4: return 16'h30F1;
+            'hE6: return 16'h7007;                          // moveq  #7,d0
+            'hE8: return 16'h12D8;                          // move.b (a0)+,(a1)+
+            'hEA: return 16'h5289;                          // addq.l #1,a1
+            'hEC: return 16'h51C8;  'hEE: return 16'hFFFA;  // dbra   d0,$E8
+            'hF0: return 16'h08B9;  'hF2: return 16'h0000;  // bclr   #0,($A15107).l
+            'hF4: return 16'h00A1;  'hF6: return 16'h5107;
+            'hF8: return 16'h4CDF;  'hFA: return 16'h0201;  // movem.l (sp)+,d0/a1
+            'hFC: return 16'h4E75;                          // rts
+            default: return 16'h4E71;                       // nop
+        endcase
+    endfunction
 
-    always_comb begin : VECTORS
-        logic [5:0] k;
-        k = c_vec_n - 6'd1;
-        if (c_vec_n == 6'd0)
-            c_vec_dat = 16'h0000;
-        else if (c_vec_n == V_HINT)
-            c_vec_dat = i_adr[1] ? r_hint[15:0] : r_hint[31:16];
-        else
-            c_vec_dat = i_adr[1] ? (JUMPS[15:0] + {8'd0, k, 2'b00} + {9'd0, k, 1'b0}) : JUMPS[31:16];
-    end : VECTORS
+    initial for (int w = 0; w < 128; w++) m_vec[w] = vec_init(w);
+
+    // Plain always: the initial block also writes the array.
+    always @(posedge i_clk) if (i_vec_wr) m_vec[i_vec_adr] <= i_vec_dat;
+
+    assign c_vec_n   = i_adr[7:2];
+    assign c_vec_dat = (c_vec_n != V_HINT) ? m_vec[i_adr[7:1]] : (i_adr[1] ? r_hint[15:0] : r_hint[31:16]);
 
     always_ff @(posedge i_clk) begin : HINT_VECTOR
         if (!i_rst_n)
             r_hint <= HINT_INIT;
+        else if (i_vec_wr && (i_vec_adr[7:2] == V_HINT)) begin
+            if (i_vec_adr[1]) r_hint[15:0] <= i_vec_dat;
+            else              r_hint[31:16] <= i_vec_dat;
+        end
         else if (i_cart_wr && c_vec && (c_vec_n == V_HINT))
             case (i_adr[1])
                 1'b0: begin

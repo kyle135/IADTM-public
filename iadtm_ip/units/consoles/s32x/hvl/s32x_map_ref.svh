@@ -59,10 +59,18 @@
     endfunction
 
     // The vector ROM's word at byte offset off, with the H-interrupt's vector as given.
+    // The routines from $C0 up, as vasm assembles them (the listing is in s32x_md_map.sv).
+    localparam logic [15:0] REF_ROUTINES [32] = '{
+        16'h08F9, 16'h0000, 16'h00A1, 16'h5107, 16'h1280, 16'h08B9, 16'h0000, 16'h00A1,
+        16'h5107, 16'h4E75, 16'h48E7, 16'h8040, 16'h08F9, 16'h0000, 16'h00A1, 16'h5107,
+        16'h227C, 16'h00A1, 16'h30F1, 16'h7007, 16'h12D8, 16'h5289, 16'h51C8, 16'hFFFA,
+        16'h08B9, 16'h0000, 16'h00A1, 16'h5107, 16'h4CDF, 16'h0201, 16'h4E75, 16'h4E71};
+
     function automatic logic [15:0] ref_vector(input int off, input logic [31:0] hint);
         logic [31:0] v;
         int          n;
         n = off / 4;
+        if (n >= 48) return REF_ROUTINES[(off - 'hC0) / 2];
         v = (n == 0) ? 32'd0 : (n == 28) ? hint : 32'('h880200 + (n - 1) * 6);
         return (off % 4 >= 2) ? v[15:0] : v[31:16];
     endfunction

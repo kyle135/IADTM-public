@@ -16,7 +16,7 @@ Hardware Manual (section 7):
 | --- | --- | --- |
 | Mega Drive | 68000, Z80, VDP, YM2612, PSG, pads | **Reuse** [`md`](../../md/README.md) (Hardware Verified) |
 | Main CPUs | 2 × SH-2 at 23.01 MHz, master and slave, on one bus | **Reuse** [`hit_sh2`](../../../cpu/hit_sh2/README.md); gaps in section 2 |
-| SH-2 bus | One common bus; the master has it, the slave asks for it | Adapt the Saturn's `ss_cbus` |
+| SH-2 bus | One common bus; the master has it, the slave asks for it | New: `s32x_bus`, after the Saturn's `ss_cbus` |
 | MD interface | Registers at `$A15100`, the vector ROM, the fixed and banked cartridge windows, the frame buffer and palette in 68000 space; "MARS" at `$A130EC` | New |
 | Communication | 8 words both sides read and write; the CMD interrupt; a FIFO from the 68000 to SH-2 DMA channel 0 | New |
 | Interrupts | VRES (level 14), V (12), H (10), CMD (8), PWM (6), auto-vectored, masked per CPU | New; `hit_sh2` takes them as they are |
@@ -63,15 +63,15 @@ DMA, and the SH-2s wait for the ROM meanwhile. The Z80 reaches the 32X through i
 
 ## 3. Decisions
 
-Proposed at scoping and confirmed by the user, both on 2026-12-19. D4's choice of clock is still
-to be made, at Gate 2.
+Proposed at scoping and confirmed by the user, both on 2026-12-19. D4's choice of clock was made
+at Gate 2, after the fit trial.
 
 | # | Decision | Choice | Why |
 | --- | --- | --- | --- |
 | D1 | Board | ZedBoard | The sign-off board for the consoles; the Mega Drive already runs on it |
 | D2 | Structure | A new top, `s32x`, around `md`; `md` gains an expansion port that is idle when tied off | The Mega Drive's own build and its 20 benches must not change |
 | D3 | Boot ROMs | Our own replacements for all three; the user's dumps can be loaded instead | The originals are Sega's copyright. The manual documents their flow: the cartridge header at `$3C0`, the copy to SDRAM, "M_OK" and "S_OK". Ours skip the check that the cartridge holds Sega's initial program, so our test cartridges need none of Sega's code |
-| D4 | SH-2 clocking | The master clock, `i_ce` on 3 of every 7 clocks, 2, 2 and 3 apart | Never two clocks in a row, so the Saturn's two-clock paths (its D7) hold, and nothing crosses clocks. The alternative, a 23.011 MHz clock from the same MMCM, has more slack (section 5) but its closest edges to the master clock are 6.2 ns apart. Decide at Gate 2 |
+| D4 | SH-2 clocking | The master clock, `i_ce` on 3 of every 7 clocks, 2, 2 and 3 apart | Never two clocks in a row, so the Saturn's two-clock paths (its D7) hold, and nothing crosses clocks. The alternative, a 23.011 MHz clock from the same MMCM, has more slack (section 5), but its closest edges to the master clock are 6.2 ns apart. **Settled at Gate 2:** the real logic meets timing on the master clock, so nothing has to cross clocks |
 | D5 | Evidence | Sega's manual, then our own reference models. MAME 0.242 only as a cross-check | It marks its 32X driver "preliminary" |
 | D6 | Left out | PAL, 32X CD games, the SEGA TV cartridge, the SCI | Can be added later |
 | D7 | Order | Before Saturn Gate 5 | The first games to run on `hit_sh2`, which the Saturn needs too |
@@ -90,35 +90,35 @@ answers a write in 140 ns, so the SDRAM port needs a write buffer that joins wor
 
 ## 5. Fit
 
-**Gate 0's trial says go, with little room.** `syn/s32x_fit.sv` holds what exists already and
-the largest new memories: the whole Mega Drive board core, two `hit_sh2` on `ss_cbus`, and
-both frame buffers. It was placed and routed out of context on the XC7Z020 (Vivado 2024.2,
-2026-12-19), so the board's pins and the PS are not in it.
+**It fits, with little room.** `make s32x_fit` places and routes the Mega Drive's whole board
+core with the 32X, as far as it is built, in the Mega Drive's place, and both frame buffers
+(`syn/s32x_fit.sv`). It is out of context on the XC7Z020 (Vivado 2024.2), so the board's pins
+and the PS are not in it.
 
-| Build | LUTs (of 53,200) | Slices (of 13,300) | Block RAM (of 140) | Setup slack at 53.69 MHz |
+| Build (2026-12-19) | LUTs (of 53,200) | Slices (of 13,300) | Block RAM (of 140) | Setup slack at 53.69 MHz |
 | --- | --- | --- | --- | --- |
 | Mega Drive alone (`make s32x_fit_md`) | 21,622 (41%) | 7,642 (57%) | 67.5 | +0.633 ns |
-| Trial (`make s32x_fit`) | 43,662 (82%) | 12,814 (96%) | 131.5 | +0.044 ns |
-| Trial, harder directives (`XILINX_IMPL_EXPLORE=1`) | 43,682 (82%) | 12,869 (97%) | 131.5 | +0.464 ns |
-| Trial, the SH-2s on their own 23.011 MHz clock (`make s32x_fit_clk`) | 43,642 (82%) | 12,963 (97%) | 131.5 | +0.675 ns; the SH-2s +2.532 ns |
+| Gate 0: with two bare SH-2s | 43,662 (82%) | 12,814 (96%) | 131.5 | +0.044 ns |
+| Gate 0, the SH-2s on their own 23.011 MHz clock | 43,642 (82%) | 12,963 (97%) | 131.5 | +0.675 ns; the SH-2s +2.532 ns |
+| **Gate 2: the 32X without its VDP, FIFO, PWM sound and mixer** | 44,168 (83%) | 12,834 (97%) | 132.5 | +0.480 ns |
 
-The shipped Mega Drive image, with its pins and the PS, is 22,044 LUTs and +0.473 ns, so the
-flow is a fair stand-in. Still to come, as *estimates*:
+Gate 2's run also has the Saturn's timing changes to `hit_sh2`. The shipped Mega Drive image,
+with its pins and the PS, is 22,044 LUTs and +0.473 ns, so the flow is a fair stand-in. Still to
+come, as *estimates*:
 
 | Part | LUTs |
 | --- | --- |
 | 32X VDP | 1,500-2,500 |
-| Registers, interrupts, FIFO, PWM, mixer | 1,000-1,500 |
-| Shared cartridge, SDRAM port, write buffer, `md`'s expansion port | 1,500-2,500 |
-| **Whole console** | **47,700-50,200 (90-94%)** |
+| FIFO, PWM sound, mixer | 700-1,000 |
+| **Whole console** | **46,400-47,700 (87-90%)** |
 
-Run the trial again after Gates 2 and 4 with the real logic in it. Savings, in order:
+Run the trial again after Gate 4. Savings, in order:
 
 1. The SH-2 caches in block RAM: about 1,000 LUTs a core (the Saturn's estimate). The tiles
    come from the cartridge's battery RAM (64 to 32 KB frees 8) or its DDR cache (64 to 32 KB, 8).
 2. A smaller DMAC: 1,564 LUTs a core at the Saturn's checkpoint.
 3. For timing, not size: the SH-2s on their own clock (D4). Their paths get 43.5 ns, not 37.2.
-   The trial leaves the crossings to the master clock untimed.
+   Gate 0's trial left the crossings to the master clock untimed.
 4. The QMTECH EP4CGX150.
 
 ## 6. Gates
@@ -129,8 +129,8 @@ Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 | Risk | Response |
 | --- | --- |
-| Logic or timing on the XC7Z020 | Section 5; the same trial again after Gates 2 and 4 |
-| SDRAM speed in the DDR, with the cartridge on the same port | Measure at Gate 2 with the DDR model at the board's latency; a second HP port if needed |
+| Logic or timing on the XC7Z020 | Section 5; the same trial again after Gate 4 |
+| SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). With the cartridge on the same port: Gate 7, or a second HP port |
 | `hit_sh2` has never run a game | The trace suite; Gate 6's homebrew before commercial titles |
 | Games that race the two SH-2s, or rely on exact wait states | Accept "boots and plays" first |
 | 5-bit colour on a 4-bit VGA port | Round or dither at first; a digital video output later |

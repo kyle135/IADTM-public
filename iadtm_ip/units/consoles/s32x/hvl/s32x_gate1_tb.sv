@@ -85,6 +85,7 @@ module s32x_gate1_tb;
 
     s32x_md_map u_map (
         .i_clk        ( clk        ), .i_rst_n      ( rst_n      ),
+        .i_vec_wr     ( 1'b0       ), .i_vec_adr    ( 7'd0       ), .i_vec_dat  ( 16'h0000 ),
         .i_aden       ( aden       ), .i_rv         ( rv         ), .i_bank     ( bank     ),
         .i_adr        ( exp_adr    ), .i_be         ( be         ), .i_dat      ( wdat     ),
         .i_cart_rd    ( cart_rd    ), .i_cart_wr    ( cart_wr    ),

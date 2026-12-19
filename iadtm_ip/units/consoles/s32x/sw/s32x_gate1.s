@@ -8,7 +8,7 @@
 ;   BENCH_FAIL  W  a check failed: the test id ($EE: an unexpected exception)
 ;
 ;   1  ADEN = 0: a Mega Drive, "MARS" and the system registers but nothing else
-;   2  ADEN = 1: the vector ROM; nothing at $000100-$3FFFFF
+;   2  ADEN = 1: the vector ROM and its two routines; nothing at $000100-$3FFFFF
 ;   3  the fixed window                    4  the four banks
 ;   5  registers, palette, frame buffer and overwrite image, in words and bytes
 ;   6  RV = 1: the cartridge at $000100, nothing in the windows; writes to it both ways
@@ -290,7 +290,7 @@ start:
         tst.l   (a0)+
         bne.w   failed
         move.l  #$00880200,d0
-        moveq   #62,d1
+        moveq   #46,d1                  ; vectors 1-47
 .vec:   cmp.l   (a0)+,d0
         bne.w   failed
         addq.l  #6,d0
@@ -308,6 +308,27 @@ start:
         cmp.l   #$0088029C,($00006C).l
         bne.w   failed
         cmp.l   #$008802A8,($000074).l
+        bne.w   failed
+        move.b  #$5A,d0                 ; the routine at $C0: D0 to a cartridge register
+        lea     (CART_RAM+$101).l,a1
+        jsr     ($0000C0).l
+        btst    #0,(DREQ+1).l
+        bne.w   failed
+        move.w  #1,(DREQ).l
+        cmp.b   #$5A,(CART_RAM+$101).l
+        bne.w   failed
+        move.w  #0,(DREQ).l
+        move.l  #$12345678,d0           ; the one at $D4: eight bytes to $A130F1-$A130FF
+        lea     (RAM+$400).l,a0
+        lea     ($123456).l,a1
+        jsr     ($0000D4).l
+        cmp.l   #$12345678,d0
+        bne.w   failed
+        cmpa.l  #$123456,a1
+        bne.w   failed
+        cmpa.l  #RAM+$408,a0
+        bne.w   failed
+        btst    #0,(DREQ+1).l
         bne.w   failed
         lea     none_1(pc),a1
         bsr.w   none_list
