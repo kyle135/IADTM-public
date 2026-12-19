@@ -327,6 +327,25 @@ module nes_sprite_tb;
         wait_for_raster(226, 64);
         check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 odd tile number: table $1000, top half its even tile");
 
+        // MMC1: in 8 KB CHR mode (also how AxROM is seen) CHR bank 0 without its low bit
+        // gives both tables and CHR bank 1 is ignored; in 4 KB mode each has its own bank.
+        // Tile $06 row 0, pixel 0 is 1 in table $0000 and 2 in $1000.
+        cart_mapper1_active = 1'b1;
+        for (int k = 0; k < 3; k++) begin
+            cart_chr_4k_mode = (k == 2);
+            cart_chr_bank0   = (k == 1) ? 5'd1 : 5'd0;
+            cart_chr_bank1   = (k == 2) ? 5'd1 : 5'd0;
+            for (int t = 0; t < 4; t++) begin       // t[0]: table; t[1]: 8x16
+                ppu_ctrl = t[1] ? (t[0] ? 8'h20 : 8'h28) : (t[0] ? 8'h08 : 8'h00);
+                oam_write(8'h11, (t[1] && t[0]) ? 8'h07 : 8'h06);
+                wait_for_raster(10, 64);
+                wait_for_raster(226, 64);
+                check_eq8({6'b0, dut.w_sprite_pixel_bits}, t[0] ? 8'h02 : 8'h01,
+                          (k == 2) ? "MMC1 4 KB mode sprite pattern table" :
+                                     "MMC1 8 KB mode sprite pattern table");
+            end
+        end
+
         $display("PASS: nes_sprite Level K checks");
         $finish;
     end

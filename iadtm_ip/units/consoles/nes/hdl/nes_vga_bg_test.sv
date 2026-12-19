@@ -734,6 +734,11 @@ module nes_vga_bg_test #(
     assign w_sel_lo        = r_d_use_nxt ? w_pat_lo_nxt : w_bg_pattern_low;
     assign w_sel_hi        = r_d_use_nxt ? w_pat_hi_nxt : w_bg_pattern_high;
 `endif
+    // MMC1 sprite banks for pattern tables $0000 and $1000, as the background's: two 4 KB
+    // banks, or in 8 KB mode the two halves of one (CHR bank 0 without its low bit, PPU
+    // A12 picking the half). AxROM reports itself as MMC1 in 8 KB mode, bank 0.
+    wire [4:0] w_m1_spr_bank0 = i_cart_chr_4k_mode ? i_cart_chr_bank0 : {i_cart_chr_bank0[4:1], 1'b0};
+    wire [4:0] w_m1_spr_bank1 = i_cart_chr_4k_mode ? i_cart_chr_bank1 : {i_cart_chr_bank0[4:1], 1'b1};
     // Background pattern table base address selection based on PPU control register.
     // CNROM (mapper 3) switches all 8 KB: the bank is CHR A17-A13 and PPUCTRL picks the
     // half (A12), as without a mapper.
@@ -1185,7 +1190,7 @@ module nes_vga_bg_test #(
                           i_cart_mapper3_active ?
                           {i_cart_mapper3_chr_bank, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000} :
                           i_cart_mapper1_active ?
-                          {(fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
+                          {(fet_tile[0] ? w_m1_spr_bank1 : w_m1_spr_bank0),
                            fet_tile[7:1], fet_row[3], 4'b0000} :
                           {5'b00000, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000};
             else                                                // 8x8 sprite mode
@@ -1194,8 +1199,8 @@ module nes_vga_bg_test #(
                           i_cart_mapper3_active ?
                           {i_cart_mapper3_chr_bank, i_ppu_ctrl[3], fet_tile, 4'b0000} :
                           i_cart_mapper1_active ?
-                          (i_ppu_ctrl[3] ? {i_cart_chr_bank1, fet_tile, 4'b0000} :
-                           {i_cart_chr_bank0, fet_tile, 4'b0000}) :
+                          (i_ppu_ctrl[3] ? {w_m1_spr_bank1, fet_tile, 4'b0000} :
+                           {w_m1_spr_bank0, fet_tile, 4'b0000}) :
                           {3'b000, i_ppu_ctrl[3], fet_tile, 4'b0000};
 
             fet_adr = fet_adr + {15'b0, fet_row[2:0]};
@@ -1329,15 +1334,15 @@ module nes_vga_bg_test #(
                               f_mapper4_chr_adr({1'b0, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
                               i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000} :
                               i_cart_mapper1_active ?
-                              {(w_fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
+                              {(w_fet_tile[0] ? w_m1_spr_bank1 : w_m1_spr_bank0),
                                w_fet_tile[7:1], w_fet_row[3], 4'b0000} :
                               {5'b00000, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
                              (i_cart_mapper4_active ?
                               f_mapper4_chr_adr({1'b0, i_ppu_ctrl[3], w_fet_tile, 4'b0000}) :
                               i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, i_ppu_ctrl[3], w_fet_tile, 4'b0000} :
                               i_cart_mapper1_active ?
-                              (i_ppu_ctrl[3] ? {i_cart_chr_bank1, w_fet_tile, 4'b0000} :
-                               {i_cart_chr_bank0, w_fet_tile, 4'b0000}) :
+                              (i_ppu_ctrl[3] ? {w_m1_spr_bank1, w_fet_tile, 4'b0000} :
+                               {w_m1_spr_bank0, w_fet_tile, 4'b0000}) :
                               {3'b000, i_ppu_ctrl[3], w_fet_tile, 4'b0000});
     wire [17:0] w_fet_adr  = w_fet_base + {15'b0, w_fet_row[2:0]};
 

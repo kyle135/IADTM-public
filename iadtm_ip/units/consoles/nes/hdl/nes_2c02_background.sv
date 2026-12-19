@@ -498,6 +498,11 @@ module nes_2c02_background #(
         end
     end
 
+    // MMC1 sprite banks for tables $0000 and $1000: in 8 KB mode (AxROM too) the two
+    // halves of one bank.
+    wire [4:0] w_m1_spr_bank0 = i_chr_4k_mode ? i_chr_bank0 : {i_chr_bank0[4:1], 1'b0};
+    wire [4:0] w_m1_spr_bank1 = i_chr_4k_mode ? i_chr_bank1 : {i_chr_bank0[4:1], 1'b1};
+
     always_comb begin
         w_fetch_slot = r_fetch_step;
         w_fetch_row = r_target_scanline[3:0] - r_next_y[w_fetch_slot][3:0] - 4'd1;
@@ -507,13 +512,13 @@ module nes_2c02_background #(
             w_fetch_row = (i_ppu_ctrl[5] ? 4'd15 : 4'd7) - w_fetch_row;
         if (i_ppu_ctrl[5])
             w_sprite_chr_address = (i_mapper1_active ?
-                {1'b0, (r_next_tile[w_fetch_slot][0] ? i_chr_bank1 : i_chr_bank0), 12'd0} :
+                {1'b0, (r_next_tile[w_fetch_slot][0] ? w_m1_spr_bank1 : w_m1_spr_bank0), 12'd0} :
                 {5'd0, r_next_tile[w_fetch_slot][0], 12'd0}) +
                 {6'd0, r_next_tile[w_fetch_slot][7:1], 5'd0} + {13'd0, w_fetch_row[3], 4'd0} +
                 {15'd0, w_fetch_row[2:0]};
         else
             w_sprite_chr_address = (i_mapper1_active ?
-                {1'b0, (i_ppu_ctrl[3] ? i_chr_bank1 : i_chr_bank0), 12'd0} :
+                {1'b0, (i_ppu_ctrl[3] ? w_m1_spr_bank1 : w_m1_spr_bank0), 12'd0} :
                 (i_ppu_ctrl[3] ? 18'h01000 : 18'h00000)) +
                 {6'd0, r_next_tile[w_fetch_slot], 4'd0} + {15'd0, w_fetch_row[2:0]};
         if (i_mapper3_active)

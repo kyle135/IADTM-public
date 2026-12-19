@@ -647,7 +647,7 @@ bitstream holds one game. Loading another means rebuilding, except in the ZedBoa
 | iNES | Name | PRG | CHR | Other |
 | --- | --- | --- | --- | --- |
 | 0 | NROM | 16 or 32 KB, fixed (16 KB mirrored) | 8 KB fixed | |
-| 1 | MMC1 | 32 KB or 16 + 16 KB, four modes | Two 4 KB or one 8 KB bank | 5-write serial port; a write with bit 7 set resets it; a write on the cycle after another is ignored (a read-modify-write's second); mirroring control |
+| 1 | MMC1 | 32 KB or 16 + 16 KB, four modes | Two 4 KB banks, or one 8 KB bank (CHR bank 0 without its low bit, PPU A12 picking the half; CHR bank 1 ignored), for background and sprites alike | 5-write serial port; a write with bit 7 set resets it; a write on the cycle after another is ignored (a read-modify-write's second); mirroring control |
 | 2 | UxROM | 16 KB switchable at `$8000`, last bank fixed at `$C000` | 8 KB (usually RAM) | Bus conflicts |
 | 3 | CNROM | Fixed | 8 KB switchable (both pattern tables; PPU A12 picks the half) | Bus conflicts |
 | 4 | MMC3 | Four 8 KB windows, two modes | Two 2 KB + four 1 KB, two modes | Scanline IRQ from A12; revision A or B counter |

@@ -283,6 +283,25 @@ module nes_2c02_background_tb;
           goto_output(9'd20, 9'd20);
         check(pixel_rgb == 24'hBFBFFF, "blue emphasis reference output");
 
+          // MMC1 sprite banks: 4 KB mode has one per table; 8 KB mode (AxROM too) takes
+          // both halves from CHR bank 0 without its low bit and ignores CHR bank 1.
+          begin
+              logic [7:0] ctrl_save;
+              logic [4:0] want;
+              ctrl_save = ppu_ctrl;
+              chr_bank0 = 5'd5; chr_bank1 = 5'd10;
+              for (int t = 0; t < 8; t++) begin     // t[0]: table; t[1]: 8x16; t[2]: 4 KB mode
+                  chr_4k_mode = t[2];
+                  ppu_ctrl = t[1] ? (t[0] ? 8'h20 : 8'h28) : (t[0] ? 8'h08 : 8'h00);
+                  dut.r_next_tile[dut.w_fetch_slot] = {7'h03, t[1] & t[0]};
+                  #1;
+                  want = t[2] ? (t[0] ? 5'd10 : 5'd5) : (t[0] ? 5'd5 : 5'd4);
+                  check(dut.w_sprite_chr_address[17:12] == {1'b0, want},
+                        "MMC1 sprite CHR bank in 4 KB and 8 KB modes");
+              end
+              ppu_ctrl = ctrl_save; chr_4k_mode = 1'b1; chr_bank0 = 5'd0; chr_bank1 = 5'd2;
+          end
+
           // CNROM bank switching: the same tile must read from the selected 8 KB CHR bank.
           ppu_mask = 8'h0A;
           mapper1_active = 1'b0;
