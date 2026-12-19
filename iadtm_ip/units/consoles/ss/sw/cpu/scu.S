@@ -236,6 +236,12 @@ _start:
         add     r1, r0
         dt      r6
         bf      10b
+        /* The words later steps expect to stay 0: the board's DDR starts with anything */
+        WL      0x26050000, 0                   /* step 3: before and after the bytes */
+        WL      0x260503E8, 0
+        WL      0x26060010, 0                   /* step 5: after the last entry's */
+        WL      0x26080000, 0                   /* step 6: the illegal target */
+        WL      0x26090020, 0                   /* step 7: after the DSP's */
         WL      CNT + 0, 0
         WL      CNT + 4, 0
         WL      CNT + 8, 0

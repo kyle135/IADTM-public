@@ -274,19 +274,28 @@ docs updated.
   open (WRAM-H to WRAM-H, DxWA to WRAM-H, DxWUP in indirect mode) and records what
   happened, so the choices marked **from an emulator** are replaced by measurements.
 
-**Status (2026-12-19): open.** The board build meets timing; `scu.S` and the probe pass
-in simulation. Left: the board run (`scu.S`, then the US BIOS) and the probe on the
-user's Saturn.
+**Status (2026-12-19): open.** The ZedBoard checks pass; the probe on the user's Saturn has
+not run.
 
+- **On the board, `scu.S` passes** (`make program read SS_TEST=scu`): STAT_M 1 at step 9,
+  end interrupts 2 1 1 1 1, no DDR error, with the cache on and off. The dual test
+  passes on the same bitstream.
+  - The first run failed, check H'134: the test expected words it never wrote to be 0.
+    The simulated memory starts at 0; the board's DDR does not, and the loader clears
+    only the first 4 KB of WRAM-H. With WRAM-H filled with H'A5 the bytes around the DMA's
+    target kept H'A5, so the DMA was right. `scu.S` now clears the five words it checks.
+- **The US BIOS 1.01a runs as far as before**: the frame loop of the function at
+  H'0604_0068, in its wait (H'0604_02E0) on the V-blank count at H'0602_0240, which goes up
+  by 59.8 a second, with no DDR error.
 - **The ZedBoard build meets timing** at 57.23 MHz: setup slack +0.027 ns, hold
   +0.051 ns, no failing path. 31,703 LUTs (60 %), 17,377 registers (16 %), 1.5 block
   RAM tiles, 12 DSP slices; 78 % of the slices are in use. The setup margin is
   almost nothing: routing ended at -0.708 ns and the post-route optimisation closed it.
   The worst path is the master's reset register (`r_m_rst_n`) to the enable of
   `ss_ddr`'s read data, at one clock.
-- **That build predates two `mot_68000` changes** (`2d2f4255`, `bd8e8dab`), which are in
-  the Saturn's sound CPU. A rebuild with them is running; until it finishes, the
-  figures above are for the older 68000.
+- **The `mot_68000` changes `2d2f4255` and `bd8e8dab` do not change it:** a rebuild with
+  them gave the same netlist (every Vivado checksum equal, through placement and into
+  routing, where it was stopped), so this bitstream stands for the merged source.
 - **What was wrong** (the first build ended at -2.683 ns and crashed Vivado): an SH-2's
   address through the decode and ready logic into four C-bus registers, and the DSP's
   DMA address (an adder and a compare ahead of the C-bus).
