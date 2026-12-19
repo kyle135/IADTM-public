@@ -133,6 +133,7 @@ skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms         bench is verilato
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150 benches are hvl_check and the other targets above
 skip iadtm_ip/units/cpu/huc_6280                   benches are the gate targets above
 skip iadtm_ip/units/cpu/sony_spc700                bench is check above
+skip iadtm_ip/units/cpu/hit_sh2                    benches are consoles/ss sh2_trace, sh2_trace_ce and sh2_timing
 skip iadtm_ip/units/consoles/ps1                   bench is sim above
 skip iadtm_ip/units/consoles/snes                  benches are check above
 skip iadtm_ip/units/memory/ddr_arb                 bench is verilator_smoke above

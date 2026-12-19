@@ -399,7 +399,7 @@ module sdram_256m16_controller #(
                             o_sd_a[A10] <= (v_nb == LEN_BITS'(1));
                             r_cmd     <= CMD_READ;
                             r_rd_last <= LEN_BITS'(32'(v_nb) * BURST_LEN - 1);
-                            r_rd_more <= 3'(v_nb - 1'b1);
+                            r_rd_more <= 3'(32'(r_hold_len) >> BL_CODE);   // not from v_nb, which wraps at the longest read when BURST_LEN = 1
                             r_rd_tmr  <= 4'(BURST_LEN - 1);
                             r_rd_col  <= rd_col(r_hold_col);
                             r_wait    <= WAIT_W'(CAS_LAT + RD_CAP_CYC - 1);

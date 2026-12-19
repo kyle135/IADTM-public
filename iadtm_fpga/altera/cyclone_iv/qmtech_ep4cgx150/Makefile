@@ -167,7 +167,7 @@ sdram_refresh_check:
 # and apb_sdram checkers against hvl/sdram_model.sv (see the harness header).
 # ----------------------------------------------------------------------
 HVL_CHECK_SRCS := $(SDRAM_IP_HDL)/sdram_256m16_controller.sv $(SDRAM_IP_HDL)/sdram_512m16_controller.sv \
-                  hdl/sdram_hy57v641620_controller.sv \
+                  $(SDRAM_IP_HDL)/sdram_hy57v641620_controller.sv \
                   ../../../../iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv \
                   hvl/sdram_model.sv hvl/sdram_512m16_controller_tb.sv hvl/apb_sdram_cdc_tb.sv \
                   hvl/fpga_top_tb.sv

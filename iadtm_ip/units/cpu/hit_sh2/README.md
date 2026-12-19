@@ -32,6 +32,8 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | `hdl/hit_sh2_stubs.sv` | `hit_sh2_stubs`, SBYCR and the UBC and SCI registers, without function |
 | `hdl/hit_sh2_cache.sv` | `hit_sh2_cache`, the 4 KB cache and CCR, between the core and the pins |
 | `hdl/hit_sh2_dmac.sv` | `hit_sh2_dmac`, the two-channel DMA controller |
+| `inc/hit_sh2_filelist.mk` | The source list, `HIT_SH2_SOURCES` |
+| `Makefile` | `make sh2_lint` (Verilator `-Wall`, this unit alone); `make trace`, `trace_ce`, `timing` and `fit` run the `sh2_` targets of those names in [`consoles/ss`](../../consoles/ss/README.md), where the benches are |
 
 ## Parameters
 

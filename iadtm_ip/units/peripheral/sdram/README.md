@@ -56,8 +56,9 @@ after the TANG SDRAM V1.1 header pins.
   bench (`make verilator_all` in `units/apb/apb_sdram`). The full checks run in the
   [GX150 board benches](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)
   against a behavioral SDRAM with protocol and timing checks: `make hvl_check` covers
-  BURST_LEN 1, 2, 4 and 8, CAS 3, chained reads (BURST_LEN 2 x READ_BURSTS 4, both
-  engines: in order, one ACTIVE, wrapping, random lengths), addressing and random
+  BURST_LEN 1, 2, 4 and 8, CAS 3, chained reads (BURST_LEN 2 x READ_BURSTS 4 and
+  BURST_LEN 1 x READ_BURSTS 2 and 4, both engines: in order, one ACTIVE, wrapping, random
+  lengths), addressing and random
   traffic, and
   `make sdram_refresh_check` covers the refresh interval.
 - Lint: `cd iadtm_ip && make apb-lint` lints both engines at BURST_LEN 1 and 8.

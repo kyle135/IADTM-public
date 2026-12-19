@@ -34,7 +34,7 @@ module fpga_top_tb;
   // ----------------------------------------------------------------------------
   // Board-level self-checking testbenches (no external sim libraries required).
   // ----------------------------------------------------------------------------
-  localparam int NC = 16;
+  localparam int NC = 20;
   wire [NC-1:0] done, fail;
 
   // SDRAM #2 engine, 50 MHz: BURST_LEN 1, 2, 4, 8 (CL2) and 8 (CL3)
@@ -49,6 +49,11 @@ module fpga_top_tb;
   // Chained reads (FEAT-043): fpga_top's SDRAM #1 configuration, and the SDRAM #2 engine
   sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(2), .READ_BURSTS(4), .CLK_HZ(25_000_000), .SEED(8)) u_ctrl_256_bl2x4 (.o_done(done[14]), .o_fail(fail[14]));
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(2), .READ_BURSTS(4), .CLK_HZ(50_000_000), .SEED(9)) u_ctrl_512_bl2x4 (.o_done(done[15]), .o_fail(fail[15]));
+  // BURST_LEN 1 chained: the longest read is as many bursts as the length field can count
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(1), .READ_BURSTS(2), .CLK_HZ(25_000_000), .SEED(31)) u_ctrl_256_bl1x2 (.o_done(done[16]), .o_fail(fail[16]));
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(1), .READ_BURSTS(4), .CLK_HZ(25_000_000), .SEED(32)) u_ctrl_256_bl1x4 (.o_done(done[17]), .o_fail(fail[17]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(1), .READ_BURSTS(2), .CLK_HZ(50_000_000), .SEED(33)) u_ctrl_512_bl1x2 (.o_done(done[18]), .o_fail(fail[18]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(1), .READ_BURSTS(4), .CLK_HZ(50_000_000), .SEED(34)) u_ctrl_512_bl1x4 (.o_done(done[19]), .o_fail(fail[19]));
   // apb_sdram: async 25/50 MHz for SDRAM #2; synchronous 20 MHz and 50 MHz cases,
   // the 256m16 engine, and the halfword memory port.
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(8), .SEED(11)) u_cdc_bl8 (.o_done(done[7]), .o_fail(fail[7]));
@@ -77,7 +82,11 @@ module fpga_top_tb;
     "apb_sdram_cdc_tb async BL1 + memory port",
     "apb_sdram_cdc_tb sync BL8 + memory port",
     "sdram_512m16_controller_tb 256m16 BL2 x4",
-    "sdram_512m16_controller_tb 512m16 BL2 x4"
+    "sdram_512m16_controller_tb 512m16 BL2 x4",
+    "sdram_512m16_controller_tb 256m16 BL1 x2",
+    "sdram_512m16_controller_tb 256m16 BL1 x4",
+    "sdram_512m16_controller_tb 512m16 BL1 x2",
+    "sdram_512m16_controller_tb 512m16 BL1 x4"
   };
 
   // ----------------------------------------------------------------------------
