@@ -38,8 +38,9 @@
 //                    are each nonzero in at least 300 samples, and both are 0 again
 //                    before the test ends; the FM output is 0 in every other test
 //    g3_mix          ng_snd_mix's output (Gate 8) one clock after each FM sample equals
-//                    its rule applied to ng's FM, ADPCM-A and ADPCM-B outputs and to the
-//                    SSG over exactly 36 SSG clocks since the previous sample; 0 in tests
+//                    its rule applied to ng's FM and SSG of 3 samples before, ADPCM-B of 1
+//                    before and ADPCM-A of this one, the SSG over exactly 36 SSG clocks a
+//                    sample; 0 in tests
 //                    1-7; nonzero for the length of test 8's tone (36 SSG clocks a
 //                    sample, less 2) and in at least 100 samples of each of tests 9-11
 //    g3_pass_pc      tests 1-13 in order, the Z80 never reports a failure, and the
@@ -562,6 +563,9 @@ module ng_gate3_tb;
     int          n_mix_nz [LAST_TEST+1];
     bit          mix_first = 1'b1, mix_due = 1'b0;
     int          mix_want_l, mix_want_r;
+    // The sources of the last 3 samples, oldest first (the mix's delays)
+    int          mix_fl [3] = '{0, 0, 0}, mix_fr [3] = '{0, 0, 0}, mix_s [3] = '{0, 0, 0};
+    int          mix_bl = 0, mix_br = 0;
 
     function automatic int clamp16(input int v);
         return (v > 32767) ? 32767 : ((v < -32768) ? -32768 : v);
@@ -596,8 +600,13 @@ module ng_gate3_tb;
                     n_mix_win_bad++;
                     if (n_mix_win_bad <= 5) check(0, "g3_mix", $sformatf("%0d SSG ticks in a window", mix_n));
                 end
-                mix_want_l = mix_rule(int'(fm_l), int'(a_l), int'(b_l), mix_sum);
-                mix_want_r = mix_rule(int'(fm_r), int'(a_r), int'(b_r), mix_sum);
+                mix_want_l = mix_rule(mix_fl[0], int'(a_l), mix_bl, mix_s[0]);
+                mix_want_r = mix_rule(mix_fr[0], int'(a_r), mix_br, mix_s[0]);
+                mix_fl     = '{mix_fl[1], mix_fl[2], int'(fm_l)};
+                mix_fr     = '{mix_fr[1], mix_fr[2], int'(fm_r)};
+                mix_s      = '{mix_s[1], mix_s[2], mix_sum};
+                mix_bl     = int'(b_l);
+                mix_br     = int'(b_r);
                 mix_first  = 1'b0;
                 mix_sum    = 0;
                 mix_n      = 0;

@@ -17,8 +17,8 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | | |
 | --- | --- |
 | **Maturity** | Hardware Verified (2026-12-16): `Samurai Shodown IV` on the ZedBoard from the SD card, with the AES system ROM; Simulation Verified through Gate 8 |
-| **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 16 of 18 ngdevkit examples match MAME frame for frame and in sound |
-| **Missing** | Gate 9: `09-horizontal-sync` and `16-sound-music` still differ from MAME (all 18 rerun 2026-12-19 after the timer reload and 68000 timing fixes); what is left of the first is MAME's drawing; the second is the ADPCM's delay and level against ymfm's, and the start-up phase (see [Gate 9](doc/NG_GATES.md#gate-9-compatibility)) |
+| **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 17 of 18 ngdevkit examples match MAME frame for frame and in sound |
+| **Missing** | Gate 9: `09-horizontal-sync` still differs from MAME (all 18 rerun 2026-12-19); what is left is MAME's drawing, which shows sprite writes about 2 lines early. No commercial title has been compared with MAME (see [Gate 9](doc/NG_GATES.md#gate-9-compatibility)) |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Hardware Verified |
 | **Open issues** | `FEAT-038` |
 
@@ -47,11 +47,11 @@ says how.
 | Path | Contents |
 | --- | --- |
 | `hdl/` | RTL (see Modules); `ng_fm_tables.svh` is generated from formulas |
-| `hvl/` | A bench per block and per gate; `ng_rom_model.sv`; reference decoders `ng_map_ref.svh`, `ng_spr_ref.svh`; `ng_boot_tb`, `ng_cart_tb` for outside images |
+| `hvl/` | A bench per block and per gate; `ng_rom_model.sv`; reference decoders `ng_map_ref.svh`, `ng_spr_ref.svh`; `ng_boot_tb`, `ng_cart_tb` for outside images; `ng_snd_replay_tb` plays MAME's YM2610 writes |
 | `sw/ng_gate*.s`, `sw/ng_gate3_z80.s` | Self-written 68000 system ROMs and Z80 programs |
 | `sw/ng_*_gen.py` | Generators of stimuli and expected results, each with its own model |
 | `sw/ng_fm_ref.cpp` | `fm_ref_check`'s harness around ymfm |
-| `sw/ng_mame_cmp.py`, `sw/ng_snd_cmp.py` | Frame and sound comparison with MAME |
+| `sw/ng_mame_cmp.py`, `sw/ng_ym_cmp.py`, `sw/ng_snd_cmp.py` | Frame, YM2610 write and sound comparison with MAME |
 | `doc/` | Hardware description and gates |
 
 ## Modules
@@ -105,7 +105,7 @@ pixels at 6 MHz, the Z80 at 4 MHz. Video is 384 x 264 total, 320 x 224 visible, 
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-19 (`mot_68000` rev 1.38), setup slack 0.233 ns, not yet run on a board |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-19 (`mot_68000` rev 1.38, ymfm's ADPCM level and alignment), setup slack 0.023 ns, not yet run on a board |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng` | Not required (the ZedBoard is the sign-off board) |
 
 ## Gates
@@ -123,7 +123,7 @@ Full definitions and checks: [doc/NG_GATES.md](doc/NG_GATES.md).
 | 6 | Sprites | Done |
 | 7 | Cartridge ports and BIOS boot | Done |
 | 8 | YM2610 sound | Done |
-| 9 | Compatibility against MAME | 16 of 18 examples match |
+| 9 | Compatibility against MAME | 17 of 18 examples match |
 | 10 | Board | Done (ZedBoard, 2026-12-16) |
 
 ## References

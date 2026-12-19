@@ -3,6 +3,8 @@
 -- being the first after reset (frames end at line $1F0, the vertical blank); counts the
 -- 68000's writes to REG_VRAMRW ($3C0002) while the raster is on lines $10E-$1EF, and all
 -- of them, into <MAME_OUT>/writes.txt (with the line at the frame's end);
+-- logs the Z80's writes to the YM2610 (time in seconds, port 0-3, data in hex) in
+-- <MAME_OUT>/ym.txt;
 -- holds P1's buttons MAME_JOY (hex: D, C, B, A, right, left, down, up; 1 = pressed) from
 -- the end of frame MAME_JOY_FRAME, as ng_cart_tb's +JOY and +JOY_FRAME do; and exits
 -- after MAME_FRAMES frames, the last picture written being frame MAME_FRAMES - 1.
@@ -42,6 +44,14 @@ vram_tap = space:install_write_tap(0x3c0002, 0x3c0003, "ng_vramrw", function(off
     if v >= 0x10e and v <= 0x1ef then act_wr = act_wr + 1 end
 end)
 
+-- The Z80 decodes A7-A0 alone, and has B on A15-A8 in an IN or OUT.
+local ym = io.open(out .. "/ym.txt", "w")
+ym_tap = machine.devices[":audiocpu"].spaces["io"]:install_write_tap(0x0000, 0xffff, "ng_ym", function(offset, data, mask)
+    if (offset & 0xfc) == 4 then
+        ym:write(string.format("%.9f %d %02x\n", machine.time:as_double(), offset & 3, data & 0xff))
+    end
+end)
+
 emu.register_frame_done(function()
     frame = frame + 1
     if frame > 1 then
@@ -61,7 +71,9 @@ emu.register_frame_done(function()
     end
     if frame >= last then
         vram_tap:remove()
+        ym_tap:remove()
         writes:close()
+        ym:close()
         machine:exit()
     end
 end)

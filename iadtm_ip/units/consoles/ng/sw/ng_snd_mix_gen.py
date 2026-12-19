@@ -12,8 +12,9 @@ Writes, into the output directory:
   ng_snd_mix_expect.hex  per FM tick: left (4 hex digits), right (4)
 
 The model follows hdl/ng_snd_mix.sv's header with its own code: the SSG window ends
-with the FM tick and takes a tick in that clock, sums saturate at 2^24 - 1, the
-chip's clamp to 16 bits and then the SSG and the second clamp.
+with the FM tick and takes a tick in that clock, sums saturate at 2^24 - 1; FM and the
+SSG are taken from 3 FM ticks before, ADPCM-B from 1 before and ADPCM-A from this one;
+the chip's clamp to 16 bits and then the SSG and the second clamp.
 
 usage: ng_snd_mix_gen.py <output directory>
 """
@@ -37,13 +38,17 @@ def mix_side(fm, a, b, s):
 class Mix:
     def __init__(self):
         self.acc = 0
+        self.past = [(0, 0, 0, 0, 0)] * 3          # fl, fr, s, bl, br, oldest first
 
     def clock(self, ssg_tick, fm_tick, ssg, al, ar, bl, br, fl, fr):
         s = self.acc + (ssg if ssg_tick else 0)
         s = min(s, (1 << 24) - 1)
         if fm_tick:
             self.acc = 0
-            return mix_side(fl, al, bl, s), mix_side(fr, ar, br, s)
+            f3l, f3r, s3, _, _ = self.past[0]
+            b1l, b1r = self.past[-1][3:]
+            self.past = self.past[1:] + [(fl, fr, s, bl, br)]
+            return mix_side(f3l, al, b1l, s3), mix_side(f3r, ar, b1r, s3)
         self.acc = s
         return None
 

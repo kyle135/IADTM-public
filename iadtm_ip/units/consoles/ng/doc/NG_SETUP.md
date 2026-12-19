@@ -120,7 +120,8 @@ were written for.
 
 `mame_check` runs MAME's `aes` driver with `nullbios`'s `aes.zip` as the BIOS and the
 `neogeo.xml` hash file ngdevkit writes beside each example's ROMs, and drives it with
-`sw/ng_mame_dump.lua`. MAME warns that `neo-epo.bin` has the wrong checksum, which is
+`sw/ng_mame_dump.lua`, which also logs the Z80's YM2610 writes (`ym.txt`) for
+`ng_snd_replay_tb` to play. MAME warns that `neo-epo.bin` has the wrong checksum, which is
 expected, as the image is `nullbios`, not the original BIOS. Two things about MAME 0.242
 the scripts work around: in a `frame_done` callback, `screen:pixels()` gives the picture
 drawn during the frame before, so the script numbers it that way, and `machine:exit()`

@@ -12,19 +12,25 @@
 //
 //      At each i_fm_tick, for each side:
 //
-//        chip = clamp16(fm + (adpcma >>> 1) + (adpcmb >>> 1))
-//        ssg  = (S x 4161) >> 17
+//        chip = clamp16(fm[3] + (adpcma >>> 1) + (adpcmb[1] >>> 1))
+//        ssg  = (S[3] x 4161) >> 17
 //        out  = clamp16(chip + ssg)
 //
-//      where S is the sum of i_ssg at every i_ssg_tick since the previous i_fm_tick,
+//      where x[n] is x at the n-th FM tick before this one (0 until there is one). The
+//      delays line the sources up as ymfm has them, all from the same sample:
+//      ng_adpcma's sum comes 3 FM samples after its sample starts, and ng_adpcmb's
+//      output is 2 samples behind ymfm's. So FM and SSG come out 54 us later than they
+//      could. ymfm's alignment has not been measured on a chip.
+//
+//      S is the sum of i_ssg at every i_ssg_tick since the previous i_fm_tick,
 //      a tick in the same clock as this i_fm_tick included (it ends the window), and
 //      clamp16 limits to -32768..32767. S saturates at 2^24 - 1. o_l and o_r follow
 //      one clock after i_fm_tick, with o_tick, and hold until the next.
 //
 //      The levels follow ymfm's ym2610 and MAME's neogeo_stereo:
 //        - ymfm adds the ADPCM to the FM and clamps to 16 bits (chip above); its FM
-//          scale is ng_fm's, its ADPCM-A and ADPCM-B scales are about half of
-//          ng_adpcma's and exactly half of ng_adpcmb's, hence the >>> 1.
+//          scale is ng_fm's, its ADPCM-A and ADPCM-B scales are exactly half of
+//          ng_adpcma's and ng_adpcmb's, hence the >>> 1.
 //        - ymfm averages the SSG to the FM rate and gives it as a third, mono output,
 //          2/3 of its three channels' sum on a 16,382-per-channel scale: 4/3 of
 //          ng_ssg's sum, whose channels reach 8191. MAME routes that output at 0.84
@@ -69,12 +75,18 @@ module ng_snd_mix
     //-----------------------------------------------------------------------------------
     localparam logic [12:0] SSG_K  = 13'd4161;  // 2/63 in units of 2^-17
     localparam int          SSG_SH = 17;
+    localparam int          FM_DLY = 3;         // FM and SSG delay, FM samples
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
     // Registered signals
     logic [23:0]  r_acc;                        // SSG sum of this window
+    logic signed [17:0] r_fm_l [0:FM_DLY-1];    // FM of the last samples, [0] the latest
+    logic signed [17:0] r_fm_r [0:FM_DLY-1];
+    logic [19:0]  r_ssg [0:FM_DLY-1];           // SSG contributions, likewise
+    logic signed [15:0] r_b_l;                  // ADPCM-B of the last sample
+    logic signed [15:0] r_b_r;
     logic         r_tick;
     logic signed [15:0] r_l;
     logic signed [15:0] r_r;
@@ -122,8 +134,8 @@ module ng_snd_mix
         c_ssg = prod[SSG_SH +: 20];
     end : SSG_AVERAGE
 
-    assign c_l    = mix(i_fm_l, i_adpcma_l, i_adpcmb_l, c_ssg);
-    assign c_r    = mix(i_fm_r, i_adpcma_r, i_adpcmb_r, c_ssg);
+    assign c_l    = mix(r_fm_l[FM_DLY-1], i_adpcma_l, r_b_l, r_ssg[FM_DLY-1]);
+    assign c_r    = mix(r_fm_r[FM_DLY-1], i_adpcma_r, r_b_r, r_ssg[FM_DLY-1]);
     assign o_tick = r_tick;
     assign o_l    = r_l;
     assign o_r    = r_r;
@@ -137,6 +149,11 @@ module ng_snd_mix
             r_tick <= 1'b0;
             r_l    <= 16'sd0;
             r_r    <= 16'sd0;
+            r_b_l  <= 16'sd0;
+            r_b_r  <= 16'sd0;
+            for (int i = 0; i < FM_DLY; i++) begin
+                r_fm_l[i] <= 18'sd0; r_fm_r[i] <= 18'sd0; r_ssg[i] <= 20'd0;
+            end
         end
         else begin
             r_tick <= i_fm_tick;
@@ -144,6 +161,14 @@ module ng_snd_mix
                 r_acc <= 24'd0;
                 r_l   <= c_l;
                 r_r   <= c_r;
+                r_b_l <= i_adpcmb_l;
+                r_b_r <= i_adpcmb_r;
+                r_fm_l[0] <= i_fm_l;
+                r_fm_r[0] <= i_fm_r;
+                r_ssg[0]  <= c_ssg;
+                for (int i = 1; i < FM_DLY; i++) begin
+                    r_fm_l[i] <= r_fm_l[i-1]; r_fm_r[i] <= r_fm_r[i-1]; r_ssg[i] <= r_ssg[i-1];
+                end
             end
             else begin
                 r_acc <= c_acc;

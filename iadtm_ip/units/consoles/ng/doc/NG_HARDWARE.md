@@ -370,7 +370,8 @@ per step table.
 
 Six channels of 4-bit ADPCM from the V ROM at 18.5 kHz (one sample per 432 YM clocks): key
 on and off, a total level and per-channel levels, left/right enables, start and end
-addresses in 256-byte units, and end flags in status 1.
+addresses in 256-byte units, and end flags in status 1. The volume curve is ymfm's: 0.75 dB
+steps (on average) made of a factor of 15/16 to 8/16 and a shift, so full level is 15/16, not 1.
 
 ### ADPCM-B: `ng_adpcmb`
 
@@ -400,13 +401,17 @@ The board mixes the chip's outputs to signed 16-bit stereo at 55.5 kHz (`o_snd_l
 2. Plus the SSG, averaged over each FM sample, at MAME's weight (0.84 against FM's 0.98).
 3. Clamped again.
 
+FM and the SSG are taken 3 samples late and ADPCM-B 1 sample late, because `ng_adpcma` finishes
+a sample 3 output samples after ymfm does, and `ng_adpcmb` 2. The four then line up as in ymfm,
+54 us after the chip's registers were written.
+
 The levels come from ymfm and MAME, not from a board measurement.
 
 ## 13. Known Limits
 
 - **AES only:** MVS registers, the SM1 and SFIX board ROMs, backup RAM, DIP switches and
   memory cards are not built.
-- **Compatibility** (Gate 9): two ngdevkit examples still differ from MAME;
+- **Compatibility** (Gate 9): one ngdevkit example still differs from MAME;
   [NG_GATES.md](NG_GATES.md#gate-9-compatibility) has the analysis.
 - **The LSPC's own access slots** are not modelled; sprite list changes show 1-2 lines
   earlier than in MAME.

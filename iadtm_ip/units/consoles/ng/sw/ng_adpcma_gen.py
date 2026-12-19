@@ -12,7 +12,7 @@ Writes, into the output directory:
 
 The model follows hdl/ng_adpcma.sv's header with its own code: key on and off at the
 next sample, the end check on the low 20 bits before each byte, high nibble first, the
-49-step decoder with a 12-bit accumulator, the 0.75 dB attenuation and the pan sums.
+49-step decoder with a 12-bit accumulator, ymfm's volume curve and the pan sums.
 
 usage: ng_adpcma_gen.py <output directory>
 """
@@ -24,7 +24,6 @@ STEP = [16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 
         107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
         494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552]
 INC = [-1, -1, -1, -1, 2, 5, 7, 9]
-MUL = [round(256 * 10 ** (-0.75 * k / 20)) for k in range(8)]
 ROM_SIZE = 1 << 18
 
 
@@ -97,8 +96,8 @@ class AdpcmA:
             il = self.reg[8 + i] & 0x1F
             att = (63 - tl) + (31 - il)
             s = c.acc - 4096 if c.acc & 0x800 else c.acc
-            v = ((s * 16) * MUL[att & 7]) >> 8
-            v >>= att >> 3
+            # ymfm's output, (s x 16 x mul) >> (5 + att / 8) with bits 1-0 clear, times 2
+            v = 0 if att >= 63 else 2 * ((s * 16 * (15 - att % 8) >> 5 + att // 8) & ~3)
             if self.reg[8 + i] & 0x80:
                 left += v
             if self.reg[8 + i] & 0x40:

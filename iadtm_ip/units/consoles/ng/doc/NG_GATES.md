@@ -22,7 +22,7 @@ Verilator, `bios_boot_check` and `examples_check` pass and `mame_check` passes o
 | [6](#gate-6-sprites) | Sprites | L | Done |
 | [7](#gate-7-cartridge-and-bios-boot) | Cartridge ports and BIOS boot | M | Done |
 | [8](#gate-8-sound) | YM2610 sound | L | Done |
-| [9](#gate-9-compatibility) | Compatibility against MAME | M | In progress: 16 of 18 examples match |
+| [9](#gate-9-compatibility) | Compatibility against MAME | M | In progress: 17 of 18 examples match |
 | [10](#gate-10-board) | Fit and board bring-up | L | Done |
 
 ---
@@ -163,17 +163,27 @@ sample.
 
 **Check.** `make mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame>` runs a cartridge in
 `ng_cart_tb` and in MAME 0.242's `aes` with the same BIOS and input script, and compares the
-frames (byte for byte in MAME's colours) and the sound (lined up and gain-fitted).
+frames (byte for byte in MAME's colours) and the sound, the sound in two steps:
 
-**Status.** 16 of the 18 examples match. All 18 were rerun on 2026-12-19 in Questa, first as
-the RTL stood and again after that day's two fixes (the timer reload in `ng_lspc`, and
-`mot_68000` rev 1.37), with the first run's inputs. The same two fail, by less:
+1. `sw/ng_ym_cmp.py`: `ng`'s Z80 must make the same YM2610 register writes as MAME's, in the
+   same order and within a frame of the same time (timer control, `$27`, is only counted).
+2. `ng_snd_replay_tb` plays MAME's writes, at MAME's times, into `ng_ym2610` and `ng_snd_mix`
+   alone, and `sw/ng_snd_cmp.py` requires the result to follow MAME's sound: at most 0.1 ms
+   away, within 1 dB, and the rest at least 20 dB down.
+
+So the two systems starting at different points of a frame does not count.
+
+**Status.** 17 of the 18 examples match, all rerun on 2026-12-19 in Verilator with the timer
+reload fix in `ng_lspc`, `mot_68000` rev 1.38 and the sound changes below (`06-sound-adpcma` and
+`16-sound-music` in Questa too, with the same figures):
 
 | Example | Frames equal | Sound | Result |
 | --- | --- | --- | --- |
 | `09-horizontal-sync` | 1 of 12 (0 before) | not compared | Fails: the per-line wobble is 2 steps behind MAME (6 before) |
-| `16-sound-music` | 37 of 40 | -0.46 dB, the rest 18.7 dB below MAME's level (14.6 before, 20 needed) | Fails on sound |
-| The other 16 | All but at most one frame, written while drawn | Silent in both, or within 1 dB with the rest at least 25 dB down | Match |
+| `16-sound-music` | 37 of 40, the rest written while drawn | 235 writes equal; -0.20 dB, the rest 26.3 dB down (18.7 before, 20 needed) | Matches |
+| `06-sound-adpcma` | All but at most one, written while drawn | 250 writes equal; -0.22 dB, the rest 28.7 dB down | Matches |
+| `15-sound-adpcmb` | All but at most one, written while drawn | 44 writes equal; -0.19 dB, the rest 29.8 dB down | Matches |
+| The other 14 | All but at most one, written while drawn | Silent in both | Match |
 
 **`09-horizontal-sync`.** The program moves a sprite one wobble step at every timer interrupt
 (one a line) and clears the step count after each vertical blank. The interrupt handler saves
@@ -197,25 +207,23 @@ The interrupt's match is partly luck: `ng` waits for the 68000's `E` clock in an
 acknowledge, MAME 0.242 does not, and without the wait `ng`'s interrupt is about 12 clocks
 shorter than MAME's.
 
-**`16-sound-music`** was traced on 2026-12-19. The Z80 runs in step with MAME's: the same 274
-YM2610 register writes in the same order, most of them the same 0.1 us apart. With MAME's writes
-replayed at MAME's times into `ng_ym2610` and `ng_snd_mix` alone, the mix still comes only 17 to
-21 dB below MAME's level, depending on where the writes fall in the 18 us sample and the 54 us
-ADPCM-A period. The causes, none of them a fault against a hardware source:
+**`16-sound-music`** failed until 2026-12-19 for three reasons, none of them a fault against a
+hardware source. `ng` now follows ymfm, as MAME does, in the first two; what the chip does has
+not been measured.
 
-1. **The ADPCM comes out later than ymfm's. The largest part.** Against FM, `ng_adpcma` is 3
-   output samples later than MAME's (54 us; its sums come 400 of 432 YM2610 clocks into a
-   sample) and `ng_adpcmb` 2 samples. Which the chip does has not been measured.
-2. **ADPCM-A is 0.57 dB louder.** At no attenuation `ng_adpcma` multiplies by 256/256; MAME's
-   level fits 15/16 of that. The volume curve is `ng_adpcma`'s own choice.
-3. **The two start at different points of a frame.** `ng`'s raster starts about 17 lines from
-   MAME's after reset, so the music starts 1.08 ms earlier. Timer B counts every 288 us whatever
-   the software does, and the driver polls it about every 80 us, so some notes land a poll apart.
-   Changing only the raster's start line and pixel moves the check's figure between 10 and 19 dB.
-
-In the replay, with the writes on MAME's sample phase, correcting 1 and 2 takes the figure from
-17.6 to 26.4 dB. Left to decide: whether `ng` should follow ymfm in 1 and 2, and whether
-`mame_check` should compare a replay of MAME's writes, which 3 does not affect.
+1. **The ADPCM came out later than ymfm's. Changed.** Against FM, `ng_adpcma` was 3 output
+   samples late (54 us; its sums come 400 of 432 YM2610 clocks into a sample) and `ng_adpcmb` 2.
+   `ng_snd_mix` now holds FM and the SSG back 3 samples and ADPCM-B 1, which lines all four up
+   and leaves the V ROM's read times as they were. All sound is 54 us later for it.
+2. **ADPCM-A was 0.57 dB louder. Changed.** At no attenuation `ng_adpcma` multiplied by 256/256;
+   it now uses ymfm's volume curve, 15/16 at the top.
+3. **The two start at different points of a frame. Taken out of the check.** `ng`'s raster
+   starts about 17 lines from MAME's after reset, so the music starts about 1 ms earlier. Timer B
+   counts every 288 us whatever the software does, and the driver polls it about every 80 us, so
+   some notes land a poll apart. That alone moved the figure between 10 and 19 dB, hence the
+   replay. Its one constant, `PHASE`, lines up the two systems' 54 us ADPCM-A periods, which run
+   freely from reset; the match is best at 396 to 432 master clocks and at least 19.9 dB at every
+   value tried.
 
 No commercial title has been tried.
 
@@ -235,4 +243,5 @@ the board.
 **Closed** 2026-12-16. 21,963 LUTs and 116 of 140 block RAM tiles; setup slack 0.293 ns.
 `Samurai Shodown IV` with the US AES system ROM loads from the SD card and plays with its
 picture, sound, a USB controller and the SW5 volume. The first build failed DRC: the XDC
-never gave `i_clk_100` its pin (Y9).
+never gave `i_clk_100` its pin (Y9). Rebuilt 2026-12-19 with the sound changes above: 21,285
+LUTs, 100 block RAM tiles, setup slack 0.023 ns; that build has not been run on a board.

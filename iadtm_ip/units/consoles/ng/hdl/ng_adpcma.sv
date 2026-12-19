@@ -32,11 +32,12 @@
 //          (0-48) moves by INC[n & 7] and is clamped. STEP is the 49-step table from 16
 //          to 1552; INC is -1, -1, -1, -1, 2, 5, 7, 9.
 //        - its output is the accumulator, sign-extended and shifted left 4, times
-//          MUL[a & 7] / 256, shifted right a >> 3 (arithmetically), where the
-//          attenuation a = (63 - TL) + (31 - IL) counts 0.75 dB steps; MUL holds
-//          0.75 dB steps over one 6 dB octave. The left and right sums take the channels
-//          whose pan bits are set.
-//      The volume curve is this design's choice, an approximation of the chip's.
+//          (15 - (a & 7)) / 16, shifted right a >> 3 (arithmetically), with its low 3
+//          bits cleared, where the attenuation a = (63 - TL) + (31 - IL) counts steps of
+//          about 0.75 dB; from a = 63 up the channel adds nothing. The left and right
+//          sums take the channels whose pan bits are set.
+//      The volume curve is ymfm's, at twice its scale (ng_snd_mix halves the sums); it
+//      has not been measured on a chip.
 //
 //      V ROM port (Gate 7): at most one read a channel a sample, one at a time. A read
 //      pulses o_vrom_req with the byte address on o_vrom_adr, held until the system
@@ -99,8 +100,6 @@ module ng_adpcma
         11'd1552};
     localparam logic signed [4:0] INC [8] = '{-5'sd1, -5'sd1, -5'sd1, -5'sd1,
                                                5'sd2,  5'sd5,  5'sd7,  5'sd9};
-    localparam logic [8:0]  MUL [8] = '{9'd256, 9'd235, 9'd215, 9'd198,
-                                        9'd181, 9'd166, 9'd152, 9'd140};
 
     typedef enum logic [2:0] {
         S_IDLE = 3'd0,                          // Waiting for the sample time
@@ -147,7 +146,7 @@ module ng_adpcma
     logic [ 5:0]  c_idx_cl;                     // New index
     logic [ 6:0]  c_att;                        // Attenuation, 0.75 dB steps
     logic signed [15:0] c_s16;                  // Accumulator, sign-extended, x 16
-    logic signed [25:0] c_prod;                 // Times MUL
+    logic signed [20:0] c_prod;                 // Times 15 - (c_att & 7)
     logic signed [18:0] c_chv;                  // Channel output
     logic         c_out_time;                   // The output time, OUT_CE into the sample
     logic         c_busy;                       // The sample's channels are not done
@@ -168,8 +167,10 @@ module ng_adpcma
         c_idx_cl = (c_idx < 0) ? 6'd0 : ((c_idx > 7'sd48) ? 6'd48 : c_idx[5:0]);
         c_att    = (7'd63 - {1'b0, r_reg[1][5:0]}) + (7'd31 - {2'b0, r_reg[8 + r_ch][4:0]});
         c_s16    = $signed({c_acc, 4'd0});
-        c_prod   = c_s16 * $signed({1'b0, MUL[c_att[2:0]]});
-        c_chv    = 19'(c_prod >>> 8) >>> c_att[6:3];
+        c_prod   = c_s16 * $signed({1'b0, 4'd15 - {1'b0, c_att[2:0]}});
+        c_chv    = 19'(c_prod >>> 4) >>> c_att[6:3];
+        c_chv[2:0] = 3'd0;
+        if (c_att >= 7'd63) c_chv = '0;
     end : DECODE
 
     assign c_out_time = i_ce && (r_cnt == OUT_CE);

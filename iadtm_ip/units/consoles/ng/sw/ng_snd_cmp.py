@@ -2,27 +2,28 @@
 # Author: Kyle D. Gilsdorf
 """Compare ng's sound with MAME's (Gate 9).
 
-ng's sound is <ng dir>/frame_snd.txt, which ng_cart_tb writes from reset: o_snd_l and
-o_snd_r as signed decimal pairs, one line per o_snd_tick (24 MHz / 432, 55,555.6 Hz).
+ng's sound is the file that ng_snd_replay_tb writes when it plays MAME's YM2610 writes,
+at MAME's times, into ng's chip and mix: signed decimal pairs, left and right, one line
+per sample (24 MHz / 432, 55,555.6 Hz). So neither the CPUs nor the point of a frame at
+which each system starts changes the result; sw/ng_ym_cmp.py compares the writes.
+(ng_cart_tb's frame_snd.txt, the whole system's sound, has the same form.)
 MAME's is the WAV file MAME 0.242 writes with -wavwrite at -samplerate 55556.
 
 The two cannot be equal sample for sample: MAME mixes the YM2610's outputs as floats
-and resamples them to its output rate, and the two 68000s and Z80s do not reach a sound
-command at the same clock. So the comparison is of the signal, over the span where
+and resamples them to its output rate. So the comparison is of the signal, over the span where
 either is louder than -60 dBFS: MAME's output is lined up with ng's at the lag that
 correlates them best, scaled by the gain that fits it best to ng's, and then
-  - the lag must be at most --max-lag ms (default 17, a frame),
+  - the lag must be at most --max-lag ms (default 0.1, about 5 samples),
   - the gain at most --max-gain dB (default 1) either way, as the mix's levels are
     ymfm's and MAME's routing with known differences (see the README's Gate 8
     decisions), not a measurement, and
   - what is left must be at least --min-snr dB (default 20) below MAME's level.
 Silence in both passes; sound in only one fails.
 
-usage: ng_snd_cmp.py <ng frame dir> <mame wav> [--max-lag MS] [--max-gain DB] [--min-snr DB]
+usage: ng_snd_cmp.py <ng sound file> <mame wav> [--max-lag MS] [--max-gain DB] [--min-snr DB]
 """
 import argparse
 import math
-import os
 import struct
 import sys
 import wave
@@ -53,14 +54,14 @@ def active(ch_l, ch_r, floor):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('ng_dir')
+    ap.add_argument('ng_snd')
     ap.add_argument('mame_wav')
-    ap.add_argument('--max-lag', type=float, default=17.0, help='ms')
+    ap.add_argument('--max-lag', type=float, default=0.1, help='ms')
     ap.add_argument('--max-gain', type=float, default=1.0, help='dB')
     ap.add_argument('--min-snr', type=float, default=20.0, help='dB')
     a = ap.parse_args()
 
-    nl, nr = read_ng(os.path.join(a.ng_dir, 'frame_snd.txt'))
+    nl, nr = read_ng(a.ng_snd)
     ml, mr, rate = read_wav(a.mame_wav)
     if abs(rate - RATE) > 1:
         sys.exit('MAME wrote %d Hz; run it with -samplerate 55556' % rate)

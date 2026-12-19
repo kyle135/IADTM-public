@@ -197,23 +197,27 @@ cart_check: $(call NG_EXT_DEP,ng_cart)
 # JOY_FRAME, and REG_STATUS_A $00, as MAME's aes driver reads it. sw/ng_mame_dump.lua
 # writes MAME's frames to sw/out/cart/<name>/mame/ and MAME records its sound there as
 # snd.wav; sw/ng_mame_cmp.py requires ng's frames, given MAME's colours, to equal MAME's
-# (see it for the frames that may differ), and sw/ng_snd_cmp.py ng's sound to follow
-# MAME's. Here MAME is the pixel check, so ng_cart_tb's minimum pixel and line counts are
-# off (a program that writes VRAM during every picture leaves it few lines). MAME is a
-# MAME 0.242 binary (see the README's Software Setup).
+# (see it for the frames that may differ). The script also logs the YM2610 writes of
+# MAME's Z80: sw/ng_ym_cmp.py requires ng's Z80 to make the same ones in the same order,
+# and ng_snd_replay_tb plays MAME's into ng's chip and mix, whose sound sw/ng_snd_cmp.py
+# requires to follow MAME's (so the point of a frame each starts at does not count).
+# Here MAME is the pixel check, so ng_cart_tb's minimum pixel and line counts are off (a
+# program that writes VRAM during every picture leaves it few lines). MAME is a MAME 0.242
+# binary (see the README's Software Setup).
 MAME      ?= mame
 FRAMES    ?= 12
 JOY       ?= 00
 JOY_FRAME ?= 2
 MAME_DIR   = $(CART_DIR)/mame
-mame_check:
+mame_check: $(call NG_EXT_DEP,ng_snd_replay)
 	@test -n "$(NGDEVKIT)" -a -n "$(CART)" || (echo "usage: make mame_check NGDEVKIT=<dir> CART=<ROM path prefix> [MAME=<mame>] [FRAMES=n JOY=hex JOY_FRAME=n]"; exit 2)
 	@test -f "$(dir $(CART))neogeo.xml" || (echo "$(dir $(CART))neogeo.xml (ngdevkit's MAME hash file) is missing"; exit 2)
+	rm -f $(CART_DIR)/frame_ym.txt
 	$(MAKE) cart_check CART=$(CART) \
 	    CART_ARGS="+FRAMES=$(FRAMES) +JOY=$(JOY) +JOY_FRAME=$(JOY_FRAME) +ROMWAIT=0 +PWAIT=0 +PROM_LAT=1 \
 	    +STATUS_A=00 +MIN_FIX=0 +MIN_LINES=0 $(CART_ARGS)"
 	mkdir -p $(MAME_DIR)/cfg $(MAME_DIR)/rom
-	rm -f $(MAME_DIR)/f*.raw $(MAME_DIR)/writes.txt
+	rm -f $(MAME_DIR)/f*.raw $(MAME_DIR)/writes.txt $(MAME_DIR)/ym.txt $(MAME_DIR)/replay_snd.txt
 	cp $(NGDEVKIT)/nullbios/rom/aes.zip $(MAME_DIR)/rom/
 	cd $(MAME_DIR) && MAME_OUT=. MAME_FRAMES=$$(($(FRAMES) + 2)) MAME_JOY=$(JOY) MAME_JOY_FRAME=$(JOY_FRAME) \
 	    $(MAME) aes -cart $(CART_NAME) -rp "$(abspath $(dir $(CART)));rom" -hash $(abspath $(dir $(CART))) \
@@ -223,7 +227,12 @@ mame_check:
 	    -inipath cfg -autoboot_script $(abspath sw/ng_mame_dump.lua) > mame.log 2>&1 || \
 	    test -f f$$(printf %05d $$(($(FRAMES) + 1)))_320x224_286720.raw
 	$(PYTHON) sw/ng_mame_cmp.py $(CART_DIR) $(MAME_DIR)
-	$(PYTHON) sw/ng_snd_cmp.py $(CART_DIR) $(MAME_DIR)/snd.wav
+	$(PYTHON) sw/ng_ym_cmp.py $(CART_DIR) $(MAME_DIR)
+	$(if $(filter questa,$(NG_SIM)),$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
+	    $(call to_win,$(NG_HVL_DIRECTORY)/ng_snd_replay_tb.sv))
+	$(call NG_EXT_RUN,ng_snd_replay,+YM=$(MAME_DIR)/ym.txt +VROM=$(CART_DIR)/v1.hex \
+	    +OUT=$(MAME_DIR)/replay_snd.txt +FRAMES=$(FRAMES))
+	$(PYTHON) sw/ng_snd_cmp.py $(MAME_DIR)/replay_snd.txt $(MAME_DIR)/snd.wav
 
 examples_check:
 	@test -n "$(NGEX)" || (echo "usage: make examples_check NGDEVKIT=<dir> NGEX=<ngdevkit-examples tree, examples built>"; exit 2)
@@ -277,7 +286,7 @@ help:
 	@echo "  bios_boot_check NGDEVKIT=<dir> - ngdevkit's nullbios boots sw/ng_boot_cart.s"
 	@echo "  cart_check NGDEVKIT=<dir> CART=<prefix> - nullbios boots a cartridge's ROMs; every pixel checked"
 	@echo "  examples_check NGDEVKIT=<dir> NGEX=<dir> - cart_check on ngdevkit examples 01 and 02"
-	@echo "  mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame> - cart_check's frames and sound against MAME 0.242"
+	@echo "  mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame> - cart_check's frames, YM2610 writes and sound against MAME 0.242"
 	@echo "  The four checks above run on NG_SIM=$(NG_SIM) (questa if QUESTA_HOME holds Questa, else verilator)."
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
