@@ -31,6 +31,7 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 | [Saturn](ss/README.md) | `hit_sh2` ×2, `mot_68000` | Gate 1: the SH-2 core runs the whole instruction set with the manual's cycle counts; Gate 0: structure, address decode and C-bus arbiter checked; the other blocks are port lists | ZedBoard planned (fit to be checked) | `FEAT-082` | [hardware](ss/doc/SS_HARDWARE.md), [gates](ss/doc/SS_GATES.md) |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | Hardware Verified (ZedBoard: `Samurai Shodown IV` from the SD card); 16 of 18 ngdevkit examples match MAME | ZedBoard: runs | `FEAT-038` (Gate 9) | [hardware](ng/doc/NG_HARDWARE.md), [gates](ng/doc/NG_GATES.md) |
 | [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Hardware Verified | ZedBoard | None | [hardware](md/doc/MD_HARDWARE.md), [gates](md/doc/MD_GATES.md) |
+| [32X](s32x/doc/S32X_SCOPE.md) | `hit_sh2` ×2, with the Mega Drive's `mot_68000` and `zil_z80` | Scoped, no RTL | ZedBoard planned | `FEAT-095` | [scope and gates](s32x/doc/S32X_SCOPE.md) |
 
 ## Board Targets
 
