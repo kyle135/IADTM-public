@@ -17,8 +17,8 @@ SD card. This page says what is different; the rest is there. It also runs plain
 | Top level | [`hdl/s32x_zedboard_top.sv`](hdl/s32x_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/s32x_zed_core.sv`](hdl/s32x_zed_core.sv), with the Mega Drive's [`md_ddr_cart`](../md/hdl/md_ddr_cart.sv) and [`md_vga_doubler`](../md/hdl/md_vga_doubler.sv) and the PS1's two-port PS wrapper, [`ps1_zedboard_ps7`](../ps1/hdl/ps1_zedboard_ps7.sv) |
 | Constraints | [`syn/s32x_zedboard.xdc`](syn/s32x_zedboard.xdc) |
 | Clocks | As the Mega Drive: one MMCM, 53.693182 MHz for the whole console and 26.846591 MHz for the codec. The SH-2s run on the master clock, 3 of every 7 clocks (23.011 MHz) |
-| Resources | 45,213 LUTs (85%), 12,956 slices (97%), 21,640 registers (20%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-20) |
-| Timing | Setup slack 0.094 ns, hold 0.037 ns at 53.69 MHz (2026-12-20; 0.122 ns the day before), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the Mega Drive VDP's bus request to the data input of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
+| Resources | 45,143 LUTs (85%), 13,214 slices (99%), 21,635 registers (20%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-20, `mot_68000` rev 1.41) |
+| Timing | Setup slack 0.412 ns, hold 0.030 ns at 53.69 MHz (2026-12-20, `mot_68000` rev 1.41; 0.094 ns earlier that day), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the master SH-2's fetch address to the write enable of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
 
 ## Build and run
 
@@ -82,7 +82,8 @@ With the demo cartridge:
 7. `make read`: both PCs change and start with `06` most of the time, 59.9 frames a second, and no line is marked.
 8. BTNC: the demo starts again.
 
-On 2026-12-20 the demo passed steps 3 to 8, but LD4 was on and `make read` marked two lines (below).
+On 2026-12-20 the demo passed steps 3 to 8, but LD4 was on and `make read` marked two lines: the 68000 halted,
+fixed the same day (`BUG-092`, `mot_68000` rev 1.41, now 0 on the board), and the SD card error below.
 `make program ROM=<image>` then ran `After Burner Complete` (2 MB, from the DDR): the title screen, the music and the
 game, with the pad.
 
@@ -90,7 +91,6 @@ game, with the pad.
 
 | Seen | Why | Issue |
 | --- | --- | --- |
-| `make read` says the 68000 has halted while it runs | `md` takes it from the open-drain `/HALT` net, which has no pull-up in the FPGA | [`BUG-092`](https://github.com/kyle135/IADTM-public/issues/267) |
 | `make read` gives an SD card error, and LD4 is on | The card in JA was one of the PS1's, not tagged `32X`, but the loader stopped with an error before reading the tag. The PS1 image had just used it; not yet looked into | - |
 
 Then a game from the SD card: `make sd_image ROM=<game.32x>` and the steps of the

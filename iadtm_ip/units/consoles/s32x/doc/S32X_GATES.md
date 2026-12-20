@@ -425,7 +425,8 @@ dot for dot with the console's, and both DDR ports are watched for faults.
 zooms, the music plays, the pad steers it, and SW5's volume and both resets work. `make read` gives 59.9 frames a
 second and both SH-2s in the SDRAM, with no DDR error, on four loads. `After Burner Complete` plays from the DDR: the
 title screen, the music and the game. Two of `make read`'s status bits are wrong. One says the 68000 has halted, while
-it runs ([`BUG-092`](https://github.com/kyle135/IADTM-public/issues/267)). The other is an SD card error from the
+it runs ([`BUG-092`](https://github.com/kyle135/IADTM-public/issues/267)), fixed the same day: `md` takes it from
+`mot_68000`'s new `o_halted` (rev 1.41), and the rebuilt image (+0.412 ns) reads 0 on the board. The other is an SD card error from the
 PS1's card that was in JA, not yet looked into.
 
 **Before the board:** the [board test](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md#board-test)
