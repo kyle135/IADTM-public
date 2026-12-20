@@ -95,10 +95,10 @@ DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTE
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
 .PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace cpu_cycles_build system_trace_build system_trace \
-	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
+	ddr_trace_build ddr_trace ddr_trace_big_build ddr_trace_big cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace \
+sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace ddr_trace_big \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
@@ -355,16 +355,37 @@ ddr_trace: ddr_trace_build
 		--max-cycles 8000000 --length $(CPU_TRACE_LENGTH) --seeds $(DDR_TRACE_SEEDS) --gte-seeds $(DDR_TRACE_GTE_SEEDS) --mem-seeds $(DDR_TRACE_MEM_SEEDS) \
 		--directed $(DDR_TRACE_DIRECTED)
 
+# The same on caches of BIG_CACHE_KB each, as the ZedBoard builds them (icache.S then checks
+# that the BIOS's 4 KB flush reaches every line)
+BIG_CACHE_KB ?= 32
+DDR_BIG_DIR  := $(DDR_DIR)_big
+ddr_trace_big_build:
+	$(VERILATOR) --binary --sv --timing --top-module $(SYSTEM_TB_NAME) +define+PS1_DDR \
+		+define+PS1_CACHE_KB=$(BIG_CACHE_KB) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir $(DDR_BIG_DIR) -o V$(SYSTEM_TB_NAME) \
+		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(TRACE_MONITOR_FILE) $(DDR_MODEL_FILE) \
+		$(SYSTEM_TB_FILE)
+
+ddr_trace_big: ddr_trace_big_build
+	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(DDR_BIG_DIR)/V$(SYSTEM_TB_NAME) \
+		--build $(DDR_BIG_DIR)/programs --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label ddr_trace_big \
+		--max-cycles 8000000 --length $(CPU_TRACE_LENGTH) --seeds $(DDR_TRACE_SEEDS) --gte-seeds $(DDR_TRACE_GTE_SEEDS) \
+		--directed $(DDR_TRACE_DIRECTED)
+
 # Where the CPU's clocks go (FEAT-091): ps1_cpu_cycles in place of the trace monitor, on the DDR
 # model. Runs as ddr_trace does; its +CYC_ plusargs are in hvl/ps1_cpu_cycles.sv
 # CYC_VROWS: the rows ps1_vram_ddr's cache holds (a build directory for each)
 CYC_VROWS ?= 256
+# CYC_CACHE_KB: ps1_cpu's caches, KB each (4: the defaults)
+CYC_CACHE_KB ?= 4
 cpu_cycles_build:
 	$(VERILATOR) --binary --sv --timing -O3 --top-module $(SYSTEM_TB_NAME) +define+PS1_DDR +define+PS1_CYCLES \
-		+define+PS1_CYC_VROWS=$(CYC_VROWS) \
+		+define+PS1_CYC_VROWS=$(CYC_VROWS) $(if $(filter-out 4,$(CYC_CACHE_KB)),+define+PS1_CACHE_KB=$(CYC_CACHE_KB)) \
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
 		$(addprefix -I,$(VERILOG_INCLUDE)) \
-		--Mdir obj_dir_ps1_cpu_cycles$(if $(filter-out 256,$(CYC_VROWS)),_$(CYC_VROWS)) -o Vps1_cpu_cycles \
+		--Mdir obj_dir_ps1_cpu_cycles$(if $(filter-out 256,$(CYC_VROWS)),_$(CYC_VROWS))$(if $(filter-out 4,$(CYC_CACHE_KB)),_c$(CYC_CACHE_KB)) -o Vps1_cpu_cycles \
 		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(PS1_DIRECTORY)/hvl/ps1_cpu_cycles.sv $(DDR_MODEL_FILE) \
 		$(SYSTEM_TB_FILE)
 

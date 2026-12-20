@@ -78,7 +78,9 @@ module ps1
     parameter bit EXT_MEM   = 1'b0,     // 1: main RAM, BIOS and sound RAM outside (o_mem_*,
                                         //    o_sram_*), e.g. in a board's DDR
     parameter int VRAM_ROWS = 512,      // ps1_gpu's VRAM rows (a board may hold fewer)
-    parameter bit EXT_VRAM  = 1'b0      // 1: VRAM outside (o_vram_*, o_scan_*), e.g. in a DDR
+    parameter bit EXT_VRAM  = 1'b0,     // 1: VRAM outside (o_vram_*, o_scan_*), e.g. in a DDR
+    parameter int ICACHE_KB = 4,        // ps1_cpu's instruction cache (4 KB on the PS1)
+    parameter int DCACHE_KB = 4         // ps1_cpu's data cache (the PS1 has none)
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -396,7 +398,7 @@ module ps1
     // CPU: The PS1 is powered by a MIPS R3000A-compatible 32-bit RISC CPU, running at
     // 33.8688 MHz. This CPU was manufactured by LSI Logic Corp. and included a 5 KB L1
     // cache (4 KB instruction cache + 1 KB scratchpad), both private to ps1_cpu.
-    ps1_cpu u_ps1_cpu
+    ps1_cpu #( .ICACHE_KB ( ICACHE_KB ), .DCACHE_KB ( DCACHE_KB ) ) u_ps1_cpu
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------

@@ -30,6 +30,9 @@
 //      PS1_CYC_VROWS, 256) on a second AXI memory preloaded from +VRAM_HEX, with the
 //      scan-out on a 25.175 MHz clock in proportion to the PS1's, as on the ZedBoard.
 //
+//      +define+PS1_CACHE_KB=n gives ps1_cpu caches of n KB each, as a board may (make
+//      ddr_trace_big, and cpu_cycles_build with CYC_CACHE_KB).
+//
 //      Plusargs: +RAM_HEX=<file>, and the monitor's +TRACE=<file>, +MAX_CYCLES=<n>
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -194,6 +197,10 @@ module ps1_trace_tb #(
         .BIOS_FILE    ( BIOS_FILE  )
 `ifdef PS1_DDR
        ,.EXT_MEM      ( 1'b1       )
+`endif
+`ifdef PS1_CACHE_KB
+       ,.ICACHE_KB    ( `PS1_CACHE_KB )
+       ,.DCACHE_KB    ( `PS1_CACHE_KB )
 `endif
 `ifdef PS1_CYCLES
        ,.VRAM_ROWS    ( 512        )

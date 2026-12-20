@@ -20,7 +20,8 @@
 //      only), no FPU (COP1 raises Coprocessor Unusable; FPU_ENABLE = 1 adds
 //      the core's R3010 FPA for the cpu_trace_fpa bench only), PRId 2, and the CP2
 //      port to the GTE (SR.CU2 set). This module adds what the CW33300 has around it:
-//        * the 4 KB instruction cache (256 lines of four words, physical tags 31:12),
+//        * the instruction cache (ICACHE_KB, 4 on the PS1: 256 lines of four words, physical
+//          tags above the index),
 //          answering the core's line port for fetches through kuseg and kseg0 while
 //          cache-control bit 11 is set, and filled by the core's line refills;
 //        * the cache-control register at 0xFFFE0130 (bit 11 cache on, bit 2 tag test:
@@ -33,8 +34,13 @@
 //          and later accesses wait their turn. A read starts in its address phase. While
 //          the core refills a cache line, the rest of the line is read ahead: two words an
 //          access from a memory that gives both (i_bus_pair), else one;
-//        * a data cache the PS1 does not have (DCACHE): 4 KB, for main RAM only, kept
+//        * a data cache the PS1 does not have (DCACHE, DCACHE_KB): for main RAM only, kept
 //          true by the DMA's writes (i_snoop_*), so that programs cannot see it.
+//      A board whose main RAM is slow may make both caches bigger (4 to 32 KB, powers of
+//      two). An isolated invalidate then clears every line whose index has the same low
+//      eight bits, so the BIOS's flush of 4 KB still empties the whole cache. A program
+//      that writes code without flushing the cache could see the old code for longer
+//      than on a PS1.
 //
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
 //---------------------------------------------------------------------------------------
@@ -50,7 +56,9 @@ module ps1_cpu
     parameter bit FPU_ENABLE = 1'b0,    // 1: the R3010 FPA (a test build; the PS1 has none)
     parameter bit TLB_ENABLE = 1'b0,    // 1: the R3000's TLB (a test build; the PS1 has none)
     parameter int POSTED_STORES = `PS1_POSTED_STORES,    // mips32_1's: stores that do not hold the pipeline (1; 2 needs overlapped transfers)
-    parameter bit DCACHE     = 1'b1     // 1: the 4 KB main RAM data cache (the PS1 has none)
+    parameter bit DCACHE     = 1'b1,    // 1: the main RAM data cache (the PS1 has none)
+    parameter int DCACHE_KB  = 4,       // its size: 4, 8, 16 or 32 KB
+    parameter int ICACHE_KB  = 4        // the instruction cache: 4 KB on the PS1; 8, 16, 32
 )  (//----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -487,32 +495,34 @@ module ps1_cpu
     // Data cache
     //-----------------------------------------------------------------------------------
     // The PS1 has none: this one makes up for a main RAM in DDR that is slower than the
-    // PS1's. 1024 lines of one word, write through, for main RAM through any segment. A read
+    // PS1's. DCACHE_KB x 256 lines of one word (1024 at 4 KB), write through, for main RAM through any segment. A read
     // from the bus fills its line; a store updates the line it hits, and a whole word also
     // takes the line over. A DMA write clears the line at its index, whatever it holds, and
     // has the write port first: a store waits, and a fill in the same cycle is dropped.
-    logic [31:0] r_dc_data [0:1023];
-    logic [ 9:0] r_dc_tag [0:1023];     // {valid, address bits 20:12}
-    logic [ 9:0] r_dc_tag_q;
-    logic [10:0] r_dc_clear;            // After reset: the line being cleared; bit 10: done
+    localparam int DL = $clog2(DCACHE_KB * 256);    // index bits (10 at 4 KB): address DL+1:2
+    localparam int DT = 21 - (DL + 2);              // tag bits: address 20:DL+2
+    logic [31:0]   r_dc_data [0:(1 << DL)-1];
+    logic [DT:0]   r_dc_tag  [0:(1 << DL)-1];       // {valid, address bits 20:DL+2}
+    logic [DT:0]   r_dc_tag_q;
+    logic [DL:0]   r_dc_clear;          // After reset: the line being cleared; bit DL: done
     logic        r_dc_fill;
     logic [31:0] r_dc_fill_dat;
 
-    assign w_dc_match = r_dc_clear[10] && (r_dc_tag_q == {1'b1, r_d_adr[20:12]});
-    wire         w_dc_store    = w_d_post && r_d_ram && r_dc_clear[10];
+    assign w_dc_match = r_dc_clear[DL] && (r_dc_tag_q == {1'b1, r_d_adr[20:DL+2]});
+    wire         w_dc_store    = w_d_post && r_d_ram && r_dc_clear[DL];
     wire         w_dc_take     = w_dc_store && (w_d_hwstrb == 4'hF);
     wire  [ 3:0] w_dc_we       = r_dc_fill ? {4{!i_snoop_we}} :
                                  (w_dc_take || (w_dc_store && w_dc_match)) ? w_d_hwstrb : 4'h0;
-    wire         w_dc_tag_we   = !r_dc_clear[10] || i_snoop_we || r_dc_fill || w_dc_take;
-    wire  [ 9:0] w_dc_tag_adr  = !r_dc_clear[10] ? r_dc_clear[9:0] :
-                                 i_snoop_we ? i_snoop_adr[11:2] : r_d_adr[11:2];
-    wire  [ 9:0] w_dc_tag_dat  = {r_dc_clear[10] && !i_snoop_we, r_d_adr[20:12]};
+    wire         w_dc_tag_we   = !r_dc_clear[DL] || i_snoop_we || r_dc_fill || w_dc_take;
+    wire [DL-1:0] w_dc_tag_adr = !r_dc_clear[DL] ? r_dc_clear[DL-1:0] :
+                                 i_snoop_we ? i_snoop_adr[DL+1:2] : r_d_adr[DL+1:2];
+    wire   [DT:0] w_dc_tag_dat = {r_dc_clear[DL] && !i_snoop_we, r_d_adr[20:DL+2]};
     wire  [31:0] w_dc_wdat     = r_dc_fill ? r_dc_fill_dat : w_d_hwdata;
-    wire  [ 9:0] w_dc_read_adr = r_d_busy ? r_d_adr[11:2] : w_d_haddr[11:2];
+    wire [DL-1:0] w_dc_read_adr = r_d_busy ? r_d_adr[DL+1:2] : w_d_haddr[DL+1:2];
 
     always_ff @(posedge i_clk) begin
         for (int k = 0; k < 4; k++)
-            if (w_dc_we[k]) r_dc_data[r_d_adr[11:2]][8*k +: 8] <= w_dc_wdat[8*k +: 8];
+            if (w_dc_we[k]) r_dc_data[r_d_adr[DL+1:2]][8*k +: 8] <= w_dc_wdat[8*k +: 8];
         r_dc_rdat <= r_dc_data[w_dc_read_adr];
     end
 
@@ -525,11 +535,11 @@ module ps1_cpu
     // can come; r_d_adr still holds its address
     always_ff @(posedge i_clk, negedge i_rst_n) begin
         if (!i_rst_n) begin
-            r_dc_clear <= 11'd0;
+            r_dc_clear <= '0;
             r_dc_fill  <= 1'b0;
         end else begin
-            if (!r_dc_clear[10]) r_dc_clear <= r_dc_clear + 11'd1;
-            r_dc_fill <= w_d_read && r_d_ram && r_dc_clear[10] && !i_snoop_we;
+            if (!r_dc_clear[DL]) r_dc_clear <= r_dc_clear + 1'b1;
+            r_dc_fill <= w_d_read && r_d_ram && r_dc_clear[DL] && !i_snoop_we;
         end
     end
     always_ff @(posedge i_clk) r_dc_fill_dat <= i_bus_rdat;
@@ -544,30 +554,40 @@ module ps1_cpu
     // with tag test (bit 2) set invalidates the line its address selects, including one
     // being filled. Isolated stores with bit 2 clear write the cache's data on the PS1;
     // nothing relies on that, so they are ignored here.
-    logic [19:0]  r_tag [0:255];
-    logic [255:0] r_valid;
-    logic [31:0]  r_ic_word0 [0:255];
-    logic [31:0]  r_ic_word1 [0:255];
-    logic [31:0]  r_ic_word2 [0:255];
-    logic [31:0]  r_ic_word3 [0:255];
-    logic [19:0]  r_lookup_tag;
-    logic [ 7:0]  r_lookup_index;
+    // With ICACHE_KB above 4 the line index has IL bits: its low eight are the row a 4 KB
+    // cache would use, the bits above (the alias) tell apart the lines an invalidate clears
+    // together. The valid bits are in LUT RAM, a row of NA bits per row; two copies, one
+    // written by fills (port F), one by invalidates (port I), the bit their exclusive OR,
+    // so both can write in one cycle as the flip-flops they replace did. After reset the
+    // rows are cleared, 256 cycles, before the cache answers.
+    localparam int IL = $clog2(ICACHE_KB * 64);     // line index bits (8 at 4 KB)
+    localparam int NA = 1 << (IL - 8);              // lines in a row
+    localparam int IT = 32 - (IL + 4);              // tag bits: address 31:IL+4
+    logic [IT-1:0] r_tag [0:(1 << IL)-1];
+    logic [31:0]  r_ic_word0 [0:(1 << IL)-1];
+    logic [31:0]  r_ic_word1 [0:(1 << IL)-1];
+    logic [31:0]  r_ic_word2 [0:(1 << IL)-1];
+    logic [31:0]  r_ic_word3 [0:(1 << IL)-1];
+    logic [IT-1:0] r_lookup_tag;
+    logic [IL-1:0] r_lookup_index;
     logic         r_lookup;
     logic         r_filling;
     logic         r_fill_poison;
-    logic [ 7:0]  r_fill_index;
+    logic [IL-1:0] r_fill_index;
+    logic [ 8:0]  r_vclr;               // After reset: the row being cleared; bit 8: done
+    wire          w_vclr_done = r_vclr[8];
 
     wire          w_cache_on   = r_cache_control[11];
-    wire [ 7:0]   w_look_index = w_iline_addr[11:4];
-    wire          w_fill_word  = r_i_resp && r_i_cacheable && w_cache_on;
-    wire [ 7:0]   w_fill_index = r_i_adr[11:4];
+    wire [IL-1:0] w_look_index = w_iline_addr[IL+3:4];
+    wire          w_fill_word  = r_i_resp && r_i_cacheable && w_cache_on && w_vclr_done;
+    wire [IL-1:0] w_fill_index = r_i_adr[IL+3:4];
     wire [ 1:0]   w_fill_widx  = r_i_adr[3:2];
-    wire          w_invalidate = w_isc_store && r_cache_control[2];
-    wire [ 7:0]   w_inv_index  = w_isc_addr[11:4];
+    wire          w_invalidate = w_isc_store && r_cache_control[2] && w_vclr_done;
+    wire [ 7:0]   w_inv_row    = w_isc_addr[11:4];
 
     // Data and tag arrays: one write port, one registered read port each (block RAM)
     always_ff @(posedge i_clk) begin
-        if (w_fill_word && (w_fill_widx == 2'd0)) r_tag[w_fill_index]      <= r_i_adr[31:12];
+        if (w_fill_word && (w_fill_widx == 2'd0)) r_tag[w_fill_index]      <= r_i_adr[31:IL+4];
         if (w_fill_word && (w_fill_widx == 2'd0)) r_ic_word0[w_fill_index] <= r_i_rdat;
         if (w_fill_word && (w_fill_widx == 2'd1)) r_ic_word1[w_fill_index] <= r_i_rdat;
         if (w_fill_word && (w_fill_widx == 2'd2)) r_ic_word2[w_fill_index] <= r_i_rdat;
@@ -577,38 +597,79 @@ module ps1_cpu
                          r_ic_word1[w_look_index], r_ic_word0[w_look_index]};
     end
 
+    // Valid bits. A fill's first word clears its line's bit, its last sets it (unless an
+    // invalidate met the line meanwhile); an invalidate clears its row, and wins over a
+    // fill of the same row in the same cycle.
+    wire          w_fill_start = w_fill_word && (w_fill_widx == 2'd0);
+    wire          w_fill_end   = w_fill_word && (w_fill_widx == 2'd3) && r_filling;
+    wire          w_f_we       = w_fill_start || w_fill_end;
+    wire [ 7:0]   w_f_row      = w_fill_index[7:0];
+    wire          w_f_bit      = w_fill_end && !r_fill_poison && (r_fill_index == w_fill_index) &&
+                                 !(w_invalidate && (w_inv_row == w_f_row));
+    wire [ 7:0]   w_v_look_row = r_lookup_index[7:0];
+    logic [NA-1:0] w_v_look, w_vf_at_i, w_vi_at_f, w_f_sel, w_i_we, w_fp_we;
+    genvar ga;
+    generate
+        for (ga = 0; ga < NA; ga++) begin : g_valid
+            logic r_vf [0:255];         // port F's copy
+            logic r_vi [0:255];         // port I's copy
+            if (NA == 1) begin : g_one
+                assign w_f_sel[ga] = 1'b1;
+            end else begin : g_sel
+                assign w_f_sel[ga] = (w_fill_index[IL-1:8] == (IL-8)'(ga));
+            end
+            // the alias port F writes is left to it when both write its row
+            assign w_fp_we[ga] = !w_vclr_done || (w_f_we && w_f_sel[ga]);
+            assign w_i_we[ga]  = !w_vclr_done || (w_invalidate &&
+                                 !(w_f_we && w_f_sel[ga] && (w_f_row == w_inv_row)));
+            assign w_vf_at_i[ga] = r_vf[w_inv_row];
+            assign w_vi_at_f[ga] = r_vi[w_f_row];
+            assign w_v_look[ga]  = r_vf[w_v_look_row] ^ r_vi[w_v_look_row];
+            always_ff @(posedge i_clk) begin
+                if (w_fp_we[ga]) r_vf[w_vclr_done ? w_f_row : r_vclr[7:0]] <=
+                                     w_vclr_done && (w_f_bit ^ w_vi_at_f[ga]);
+                if (w_i_we[ga])  r_vi[w_vclr_done ? w_inv_row : r_vclr[7:0]] <=
+                                     w_vclr_done && w_vf_at_i[ga];
+            end
+        end
+    endgenerate
+    wire          w_look_valid;
+    generate
+        if (NA == 1) begin : g_look_one
+            assign w_look_valid = w_v_look[0];
+        end else begin : g_look_sel
+            assign w_look_valid = w_v_look[r_lookup_index[IL-1:8]];
+        end
+    endgenerate
+
     always_ff @(posedge i_clk, negedge i_rst_n) begin
         if (!i_rst_n) begin
-            r_valid        <= '0;
+            r_vclr         <= '0;
             r_lookup       <= 1'b0;
-            r_lookup_index <= 8'd0;
+            r_lookup_index <= '0;
             r_filling      <= 1'b0;
             r_fill_poison  <= 1'b0;
-            r_fill_index   <= 8'd0;
+            r_fill_index   <= '0;
         end else begin
-            r_lookup       <= w_iline_req && w_iline_cacheable && w_cache_on;
+            if (!w_vclr_done) r_vclr <= r_vclr + 9'd1;
+            r_lookup       <= w_iline_req && w_iline_cacheable && w_cache_on && w_vclr_done;
             r_lookup_index <= w_look_index;
-            if (w_fill_word && (w_fill_widx == 2'd0)) begin
-                r_valid[w_fill_index] <= 1'b0;
+            if (w_fill_start) begin
                 r_filling             <= 1'b1;
                 r_fill_poison         <= 1'b0;
                 r_fill_index          <= w_fill_index;
-            end else if (w_fill_word && (w_fill_widx == 2'd3) && r_filling) begin
-                r_valid[w_fill_index] <= !r_fill_poison && (r_fill_index == w_fill_index);
+            end else if (w_fill_end) begin
                 r_filling             <= 1'b0;
             end
-            if (w_invalidate) begin
-                r_valid[w_inv_index] <= 1'b0;
-                if (r_filling && (r_fill_index == w_inv_index)) r_fill_poison <= 1'b1;
-            end
+            if (w_invalidate && r_filling && (r_fill_index[7:0] == w_inv_row)) r_fill_poison <= 1'b1;
         end
     end
 
     // The tag compare needs the registered tag, so the hit is worked out from the lookup
     // registered last cycle; an invalidation or a fill of that line since then misses.
-    logic [19:0] r_lookup_want;
-    always_ff @(posedge i_clk) r_lookup_want <= w_iline_addr[31:12];
-    assign r_iline_hit = r_lookup && r_valid[r_lookup_index] && (r_lookup_tag == r_lookup_want);
+    logic [IT-1:0] r_lookup_want;
+    always_ff @(posedge i_clk) r_lookup_want <= w_iline_addr[31:IL+4];
+    assign r_iline_hit = r_lookup && w_look_valid && (r_lookup_tag == r_lookup_want);
 
 endmodule : ps1_cpu
 `default_nettype wire

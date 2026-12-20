@@ -15,7 +15,7 @@
 //          before the bitstream was loaded (make program: the demo, sw/ps1_zed_demo.S).
 //          The PS1 leaves reset once ps1_ddr has cleared its cache and the card is read.
 //        * VRAM (FEAT-091): with EXT_VRAM = 1 (the default) all 512 rows of it are in the
-//          PS DDR at 0180_0000h, through ps1_vram_ddr (a 512 KB cache in block RAM, a
+//          PS DDR at 0180_0000h, through ps1_vram_ddr (a 256 KB cache in block RAM, a
 //          write buffer, the scan-out's line buffer read ahead) on S_AXI_HP1
 //          (ps1_zedboard_ps7: HP0 and HP1). After reset it zeroes the 1 MB (about 4 ms
 //          on the board), with the PS1 held in reset meanwhile. With EXT_VRAM = 0, VRAM
@@ -74,7 +74,10 @@ module ps1_zedboard_top
     parameter int        CODEC_WAIT = 270000,   // MCLKs before the codec setup (12 ms)
     parameter int        SD_HALF_SLOW = 68,     // SD clock: 33.854 MHz / 136 = 249 kHz in
     parameter int        SD_HALF_FAST = 3,      // setup, then / 6 = 5.64 MHz
-    parameter bit        EXT_VRAM = 1'b1        // 1: VRAM in the PS DDR on HP1 (512 rows)
+    parameter bit        EXT_VRAM = 1'b1,       // 1: VRAM in the PS DDR on HP1 (512 rows)
+    parameter int        VRAM_CACHE_ROWS = 128, // ps1_vram_ddr's cache: 128 rows, 256 KB
+    parameter int        ICACHE_KB = 32,        // the CPU's caches, bigger than the PS1's
+    parameter int        DCACHE_KB = 32         // (block RAM the VRAM cache no longer needs)
 )
 (   //------------------------------------------//---------------------------------------
     // Clock and board I/O                      // Descriptions
@@ -223,7 +226,9 @@ module ps1_zedboard_top
     ps1 #(
         .EXT_MEM        ( 1'b1              ),
         .VRAM_ROWS      ( EXT_VRAM ? 512 : 256 ),
-        .EXT_VRAM       ( EXT_VRAM          )
+        .EXT_VRAM       ( EXT_VRAM          ),
+        .ICACHE_KB      ( ICACHE_KB         ),
+        .DCACHE_KB      ( DCACHE_KB         )
     ) u_ps1 (
         .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
         .i_vga_clk      ( w_clk_vga         ),
@@ -433,7 +438,7 @@ module ps1_zedboard_top
             (* ASYNC_REG = "TRUE" *) logic [1:0] r_vrst = 2'b00;
             always_ff @(posedge w_clk_vga) r_vrst <= {r_vrst[0], w_sys_rst_n};
 
-            ps1_vram_ddr u_vram (
+            ps1_vram_ddr #( .CACHE_ROWS ( VRAM_CACHE_ROWS ) ) u_vram (
                 .i_clk       ( w_clk        ), .i_rst_n     ( w_sys_rst_n  ),
                 .o_busy      ( w_vram_busy  ), .o_err       ( w_vram_err   ),
                 .o_hit       ( w_vram_hit   ), .o_fill      ( w_vram_fill  ),
