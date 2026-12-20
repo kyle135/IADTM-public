@@ -14,7 +14,7 @@ loaded into the DDR at each reset, so no JTAG load is needed for it.
 
 | Field | Value |
 | --- | --- |
-| Status | **Rev 1.24 (2026-12-19), on the board: `Silent Hill`'s first street runs at 17 to 20 frames a second, from 12 to 14 on rev 1.23, in similar but not identical views. The CPU waits less for memory and fetches its next line early: see "Rev 1.24: the 3D scenes" below. The title still runs at a frame every vblank.** **Rev 1.23 (2026-12-19), on the board: `Silent Hill`'s title screen is steady and clean, with a new frame every vblank (735 of 746 frames measured) and its textures whole. The GPU draws faster, only on the field not on display, and waits little for VRAM: see "Revs 1.19 to 1.23: the title screen" below. The 3D scenes are clean too, in the demo and in play, but slow: about 12 frames a second in the first street (141 in 720 vblanks), limited by the CPU. The BIOS shell and the CD demo are still to be checked.** **Rev 1.19 (2026-12-18): no more wiped textures and hangs in `Silent Hill` (the CPU lost a GTE command when an interrupt arrived at it), the VGA frame locked to the PS1's so buffer swaps do not tear, and only the rows the game displays shown. On the board the film was clean, but the title still flickered.** **Rev 1.18 (2026-12-18): the BIOS from the SD card (`FEAT-084`). A card made by `make sd_card` holds the
+| Status | **Rev 1.25 (2026-12-19), on the board: a 4 KB data cache for main RAM. `Silent Hill`'s first street runs at 19 to 22 frames a second, from 17 to 20 on rev 1.24, and the attract demo's fight at 15 to 16, from 11 to 13: see "Revs 1.24 and 1.25: the 3D scenes" below.** **Rev 1.24 (2026-12-19), on the board: `Silent Hill`'s first street runs at 17 to 20 frames a second, from 12 to 14 on rev 1.23, in similar but not identical views. The CPU waits less for memory and fetches its next line early: see "Revs 1.24 and 1.25: the 3D scenes" below. The title still runs at a frame every vblank.** **Rev 1.23 (2026-12-19), on the board: `Silent Hill`'s title screen is steady and clean, with a new frame every vblank (735 of 746 frames measured) and its textures whole. The GPU draws faster, only on the field not on display, and waits little for VRAM: see "Revs 1.19 to 1.23: the title screen" below. The 3D scenes are clean too, in the demo and in play, but slow: about 12 frames a second in the first street (141 in 720 vblanks), limited by the CPU. The BIOS shell and the CD demo are still to be checked.** **Rev 1.19 (2026-12-18): no more wiped textures and hangs in `Silent Hill` (the CPU lost a GTE command when an interrupt arrived at it), the VGA frame locked to the PS1's so buffer swaps do not tear, and only the rows the game displays shown. On the board the film was clean, but the title still flickered.** **Rev 1.18 (2026-12-18): the BIOS from the SD card (`FEAT-084`). A card made by `make sd_card` holds the
 shared loader's table (tag `PS1`), the BIOS and the disc after it; `zedboard_sd_loader` copies the BIOS into the DDR at
 each reset and the disc reader starts after it. `make cd_sd_sim` passes (the CD demo as the BIOS from the card, the
 disc's picture and tune exact). Built 2026-12-18, timing met; not yet run on the board: see "The BIOS from the SD card:
@@ -27,8 +27,8 @@ rows: the board test" below.** Rev 1.16 (2026-12-17): `Silent Hill`'s opening fi
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1, HP0 and HP1 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | Rev 1.24: 49,363 LUTs (93%), all 13,300 slices, 33,944 registers, 139.5 / 140 block RAM tiles. Rev 1.23: 48,995 LUTs (92%; 4,038 as memory), all 13,300 slices, 33,741 registers, 139.5 / 140 block RAM tiles, 167 DSPs. Rev 1.22: 48,828 LUTs, 13,297 slices. Rev 1.21: 48,632 LUTs, 13,295 slices. Rev 1.19: 48,622 LUTs (91%), 13,297 of the 13,300 slices, 33,621 registers, 139.5 / 140 block RAM tiles, 167 DSPs. Rev 1.18: 48,268 LUTs (91%; 4,036 as memory), 13,292 of the 13,300 slices, 33,575 registers, 139.5 / 140 block RAM tiles (the VRAM cache 128, the line buffer 2), 167 DSPs: the device is full, and anything added must first free slices. Rev 1.16: 44,236 LUTs (83%; 4,148 as memory), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.15; rev 1.14 44,581 LUTs; rev 1.13 42,647 LUTs; rev 1.12 41,405 LUTs; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
-| Timing | Rev 1.24 build (2026-12-19): setup slack 0.712 ns, hold 0.037 ns. Rev 1.23 build (2026-12-19): setup slack 0.297 ns, hold 0.036 ns. Rev 1.22: setup 0.623 ns, hold 0.010 ns. Rev 1.21: setup 0.118 ns, hold 0.024 ns. Rev 1.19 build (2026-12-18): setup slack 0.175 ns (the same path as rev 1.18), hold 0.034 ns. Rev 1.18 build (2026-12-18, VRAM in the DDR): setup slack 0.331 ns (the GPU's command register into its state register), hold 0.020 ns. Rev 1.15 build (2026-12-17, the faster DMA): setup slack 1.279 ns, hold 0.025 ns. Rev 1.14 build (2026-12-17, with the read cache): setup slack 0.654 ns, hold 0.076 ns (Fmax 34.6 MHz). Rev 1.13 build (2026-12-16, with the write buffer): setup slack 0.227 ns (the GPU's triangle setup), hold 0.030 ns. Rev 1.12 build: setup slack 1.647 ns, hold 0.035 ns. Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
+| Resources | Rev 1.25: 49,381 LUTs (93%), all 13,300 slices, 33,956 registers, 139.5 / 140 block RAM tiles. Rev 1.24: 49,363 LUTs (93%), all 13,300 slices, 33,944 registers, 139.5 / 140 block RAM tiles. Rev 1.23: 48,995 LUTs (92%; 4,038 as memory), all 13,300 slices, 33,741 registers, 139.5 / 140 block RAM tiles, 167 DSPs. Rev 1.22: 48,828 LUTs, 13,297 slices. Rev 1.21: 48,632 LUTs, 13,295 slices. Rev 1.19: 48,622 LUTs (91%), 13,297 of the 13,300 slices, 33,621 registers, 139.5 / 140 block RAM tiles, 167 DSPs. Rev 1.18: 48,268 LUTs (91%; 4,036 as memory), 13,292 of the 13,300 slices, 33,575 registers, 139.5 / 140 block RAM tiles (the VRAM cache 128, the line buffer 2), 167 DSPs: the device is full, and anything added must first free slices. Rev 1.16: 44,236 LUTs (83%; 4,148 as memory), 137.5 / 140 block RAM tiles (VRAM 128, CD-ROM sector slots 2.5), 156 DSPs (rev 1.15; rev 1.14 44,581 LUTs; rev 1.13 42,647 LUTs; rev 1.12 41,405 LUTs; rev 1.11 40,971 LUTs, with the MDEC; 33,900 LUTs and 141 DSPs before) |
+| Timing | Rev 1.25 build (2026-12-19): setup slack 0.381 ns, hold 0.042 ns. Rev 1.24 build (2026-12-19): setup slack 0.712 ns, hold 0.037 ns. Rev 1.23 build (2026-12-19): setup slack 0.297 ns, hold 0.036 ns. Rev 1.22: setup 0.623 ns, hold 0.010 ns. Rev 1.21: setup 0.118 ns, hold 0.024 ns. Rev 1.19 build (2026-12-18): setup slack 0.175 ns (the same path as rev 1.18), hold 0.034 ns. Rev 1.18 build (2026-12-18, VRAM in the DDR): setup slack 0.331 ns (the GPU's command register into its state register), hold 0.020 ns. Rev 1.15 build (2026-12-17, the faster DMA): setup slack 1.279 ns, hold 0.025 ns. Rev 1.14 build (2026-12-17, with the read cache): setup slack 0.654 ns, hold 0.076 ns (Fmax 34.6 MHz). Rev 1.13 build (2026-12-16, with the write buffer): setup slack 0.227 ns (the GPU's triangle setup), hold 0.030 ns. Rev 1.12 build: setup slack 1.647 ns, hold 0.035 ns. Rev 1.11 build (2026-12-16, with the MDEC): worst setup slack 1.733 ns, hold 0.019 ns, every clock. Rev 1.9: setup 1.071 ns, hold 0.012 ns. The rev 1.8 build: PS1 clock setup slack 0.337 ns, hold 0.047 ns at 33.854 MHz (Fmax 34.2 MHz). The worst paths are the GPU's triangle setup into its state register and the SPU's voice registers; no CPU path is among the ten worst (each has at least 0.450 ns). VGA, codec and USB (48 MHz) clocks: 22.1 ns, 34.4 ns and 10.5 ns of setup slack |
 
 ## Build and run
 
@@ -328,7 +328,7 @@ noise on rev 1.21, and holds the picture on revs 1.22 and 1.23.
 On rev 1.23, with the title running, VRAM's hit rate is 99.5-99.7%, the GPU waits 1.1-1.4% of the time and no scan-out
 line is late.
 
-### Rev 1.24: the 3D scenes
+### Revs 1.24 and 1.25: the 3D scenes
 
 In `Silent Hill`'s first street on rev 1.23 a frame took 4 or 5 vblanks and the game never waited for the GPU, so
 the CPU set the speed. Rev 1.24 has `ps1_cpu`'s posted stores, earlier reads and read-ahead in line fills
@@ -347,6 +347,25 @@ lookup of the next fetch line (CHANGELOG 5.57). Frames counted by the game's own
 The views differ between the revisions, so the gain is roughly 40%, not an exact figure. On rev 1.24 the CPU makes
 about 25% more bus accesses a second, the GPU waits for VRAM 2% of the time and no scan-out line is late. The title
 still takes one vblank a frame (719 frames in 722 vblanks).
+
+**Where the CPU's time went on rev 1.24.** A hook in the PS1's exception vector, put there over JTAG, used timer 0
+(which the game leaves alone) to record the interrupted instruction about 1,090 times a second during play. The CPU
+was never idle. 58% of the samples followed a load (37% to 44% main RAM, about 14% the scratchpad), 9% a store and
+about 6% were GTE commands and moves. No function took more than 19%.
+
+**Rev 1.25** adds the [data cache](../../../../iadtm_ip/units/consoles/ps1/doc/PS1_HARDWARE.md#data-cache). Frames a second in
+the same places on both revisions:
+
+| Where | Rev 1.24 | Rev 1.25 |
+| --- | --- | --- |
+| The start of the street, paused | 15.0 | 20.0 |
+| The start of the street, standing | not measured | 19.1 |
+| Open street after the first cutscene, standing | 19.8 | 22.5 |
+| Open street after another walk | 16.9 | 19.6 |
+| The attract demo's fight beside the car | 11.4-12.7 | 15.0-16.3 |
+
+The CPU's reads on the bus fell from about 2.3 million to 0.6 million in two seconds, with more frames drawn. The title still
+takes one vblank a frame (720 frames in 721 vblanks), and no scan-out line was late.
 
 ### 512 VRAM rows: the board test
 
@@ -401,3 +420,4 @@ several reads in flight on HP1, or a faster AXI clock, are the plan's next steps
 | 1.22 | 2026-12-19 | Less GPU work a pixel: no VRAM read under opaque pixels (one a cycle for flat shapes), texels reused within a word, gradients divided four bits a cycle. The captured title frame takes 11.9-12.8 ms in simulation, from 19.1-21.8. On the board the title is clean but still takes two vblanks. Setup slack 0.623 ns, hold 0.010 ns |
 | 1.23 | 2026-12-19 | `ps1_vram_ddr` reads lines ahead, runs its reads and writes at once and sends buffer lines without waiting for each response; opaque flat shapes and fills write four pixels a cycle. The captured start-up logo frame takes 14.5-15.4 ms in simulation, from 20.9-23.7. A textured rectangle loads its own palette: the `N` of `OPTION` had the one before. On the board the title is clean and runs at a frame every vblank. Setup slack 0.297 ns, hold 0.036 ns; every slice in use |
 | 1.24 | 2026-12-19 | `ps1_cpu` posts its stores, starts reads a cycle sooner and reads ahead in instruction-cache line fills; `mips32_1` looks the next fetch line up early (CHANGELOG 5.57). On the board `Silent Hill`'s first street runs at 17-20 frames a second, from 12-14. Setup slack 0.712 ns, hold 0.037 ns |
+| 1.25 | 2026-12-19 | `ps1_cpu` has a 4 KB data cache for main RAM, cleared by the DMA's writes, and a scratchpad that answers a cycle sooner from one block RAM, not four. On the board `Silent Hill`'s first street runs at 19-22 frames a second, from 17-20. Setup slack 0.381 ns, hold 0.042 ns |

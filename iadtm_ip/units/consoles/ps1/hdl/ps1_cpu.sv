@@ -9,7 +9,7 @@
 //      5-stage pipeline, 32 general-purpose registers (R0 hardwired to
 //      zero) plus HI/LO multiply-divide registers. MIPS I ISA, with COP0
 //      (system control) and COP2 (GTE, see ps1_cpu_coprocessor_2.sv).
-//      There is no data cache; the 1 KB normally reserved for one is
+//      The CW33300 has no data cache; the 1 KB normally reserved for one is
 //      mapped at a fixed address as scratchpad (fast SRAM) instead. The
 //      scratchpad and the 4 KB instruction cache are both private to this
 //      module and are not exposed on the external system bus.
@@ -31,7 +31,9 @@
 //          strobes (WRITE_STROBES) become the byte enables, so SWL/SWR are one bus store
 //          as on the R3000A. A store is posted: the core goes on while the bus takes it,
 //          and later accesses wait their turn. A read starts in its address phase. While
-//          the core refills a cache line, the next word of the line is read ahead.
+//          the core refills a cache line, the next word of the line is read ahead;
+//        * a data cache the PS1 does not have (DCACHE): 4 KB, for main RAM only, kept
+//          true by the DMA's writes (i_snoop_*), so that programs cannot see it.
 //
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
 //---------------------------------------------------------------------------------------
@@ -41,7 +43,8 @@ module ps1_cpu
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
     parameter bit FPU_ENABLE = 1'b0,    // 1: the R3010 FPA (a test build; the PS1 has none)
-    parameter bit TLB_ENABLE = 1'b0     // 1: the R3000's TLB (a test build; the PS1 has none)
+    parameter bit TLB_ENABLE = 1'b0,    // 1: the R3000's TLB (a test build; the PS1 has none)
+    parameter bit DCACHE     = 1'b1     // 1: the 4 KB main RAM data cache (the PS1 has none)
 )  (//----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -57,6 +60,8 @@ module ps1_cpu
     output logic        o_bus_we,       // Write enable
     output logic        o_bus_re,       // Read enable
     input  wire         i_bus_ack,      // Access-complete strobe
+    input  wire         i_snoop_we,     // The DMA writes main RAM ...
+    input  wire  [20:0] i_snoop_adr,    // ... at this byte address
     //----------------------------------//-----------------------------------------------
     // Interrupts                       // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -186,11 +191,10 @@ module ps1_cpu
     logic [31:0] r_i_adr;
     logic        r_i_cacheable;
     logic [31:0] r_i_rdat;
-    logic        r_d_busy, r_d_issued, r_d_resp;
+    logic        r_d_busy, r_d_issued;
     logic [31:0] r_d_adr;
     logic        r_d_we;
     logic [ 2:0] r_d_size;
-    logic [31:0] r_d_rdat;
 
     localparam logic [1:0] S_IDLE     = 2'd0;
     localparam logic [1:0] S_ISSUE    = 2'd1;
@@ -200,7 +204,7 @@ module ps1_cpu
     logic        r_bus_we;
     logic        r_bus_is_d;            // The access in progress is the data port's
     logic        r_internal;
-    wire  [31:0] w_internal_rdat;
+    logic [31:0] r_cache_control;
     // Read-ahead in a cache line: while the core takes one word of a line, the bus engine
     // reads the next into a one-word buffer
     logic        r_pf_want;             // Read the word at r_pf_adr when the bus is free
@@ -215,12 +219,24 @@ module ps1_cpu
     wire         w_pf_join  = w_i_start && w_pf_match && r_pf_busy;
     assign w_i_hready = !r_i_busy || r_i_resp;
     assign w_i_hrdata = r_i_rdat;
-    // A store is handed to the bus engine and the core goes on (posted); a scratchpad or
-    // cache-control read answers in S_WAIT_ACK itself
-    wire         w_d_post = r_d_busy && !r_d_issued && r_d_we && (r_bus_state == S_IDLE);
-    wire         w_d_int  = (r_bus_state == S_WAIT_ACK) && r_internal && r_bus_is_d && !r_bus_we;
-    assign w_d_hready = !r_d_busy || r_d_resp || w_d_post || w_d_int;
-    assign w_d_hrdata = w_d_int ? w_internal_rdat : r_d_rdat;
+    // The first cycle of a data phase: the memories below were read in the address phase
+    logic        r_d_first;
+    logic        r_d_spad;              // The transfer is the scratchpad's
+    logic        r_d_ram;               // ... or main RAM's
+    logic [31:0] r_spad_rdat;
+    logic [31:0] r_dc_rdat;
+    wire         w_dc_match;            // The data cache holds the word addressed
+    wire         w_dc_hit = DCACHE && r_d_first && r_d_ram && !r_d_we && w_dc_match;
+    // A store is handed to the bus engine and the core goes on (posted); a scratchpad access
+    // and a data cache hit take one cycle; other reads end with the bus's acknowledge
+    wire         w_d_post = r_d_busy && !r_d_spad && !r_d_issued && r_d_we &&
+                            (r_bus_state == S_IDLE) && !i_snoop_we;
+    wire         w_d_read = (r_bus_state == S_WAIT_ACK) && r_bus_is_d && !r_bus_we &&
+                            (r_internal || i_bus_ack);
+    wire         w_d_done = w_d_post || w_d_read || w_dc_hit || (r_d_busy && r_d_spad);
+    assign w_d_hready = !r_d_busy || w_d_done;
+    assign w_d_hrdata = r_d_spad ? r_spad_rdat : w_dc_hit ? r_dc_rdat :
+                        r_internal ? r_cache_control : i_bus_rdat;
 
     function automatic logic [3:0] lanes(input logic [2:0] size, input logic [1:0] adr);
         case (size)
@@ -237,8 +253,12 @@ module ps1_cpu
         return adr[31:10] == SCRATCHPAD_BASE[31:10];
     endfunction
 
+    function automatic logic is_ram(input logic [31:0] adr);
+        return adr[31:23] == 9'd0;      // 2 MB, mirrored four times
+    endfunction
+
     function automatic logic is_internal(input logic [31:0] adr);
-        return is_scratchpad(adr) || ({adr[31:2], 2'b00} == CACHE_CONTROL);
+        return {adr[31:2], 2'b00} == CACHE_CONTROL;
     endfunction
 
     //-----------------------------------------------------------------------------------
@@ -248,30 +268,22 @@ module ps1_cpu
     logic [31:0] r_bus_wdat;
     logic [ 3:0] r_bus_byte_en;
     logic        r_bus_re;
-    logic [31:0] r_cache_control;
-    logic [31:0] r_spad_rdat;
-    logic [ 7:0] r_spad0 [0:255];
-    logic [ 7:0] r_spad1 [0:255];
-    logic [ 7:0] r_spad2 [0:255];
-    logic [ 7:0] r_spad3 [0:255];
-
-    wire         w_d_want     = r_d_busy && !r_d_issued;
+    wire         w_d_start    = !r_d_busy && w_d_hsel && w_d_htrans[1];
+    wire         w_d_want     = r_d_busy && !r_d_issued && !r_d_spad && !w_dc_hit &&
+                                !(r_d_we && i_snoop_we);
+    wire         w_cancel     = (r_bus_state == S_ISSUE) && r_bus_is_d && !r_bus_we && w_dc_hit;
     wire         w_i_want     = r_i_busy && !r_i_issued;
     wire         w_bus_active = (r_bus_state == S_ISSUE) || (r_bus_state == S_WAIT_ACK);
-    wire         w_spad_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && is_scratchpad(r_bus_adr);
-    wire         w_ctrl_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we && !is_scratchpad(r_bus_adr);
-    wire [ 7:0]  w_spad_index = r_bus_adr[9:2];
-    assign       w_internal_rdat = is_scratchpad(r_bus_adr) ? r_spad_rdat : r_cache_control;
+    wire         w_ctrl_write = (r_bus_state == S_ISSUE) && r_internal && r_bus_we;
     wire [31:0]  w_lane_mask  = {{8{r_bus_byte_en[3]}}, {8{r_bus_byte_en[2]}},
                                  {8{r_bus_byte_en[1]}}, {8{r_bus_byte_en[0]}}};
     wire         w_done       = (r_bus_state == S_WAIT_ACK) && (i_bus_ack || r_internal);
-    wire [31:0]  w_done_rdat  = r_internal ? w_internal_rdat : i_bus_rdat;
 
     assign o_bus_adr     = r_bus_adr;
     assign o_bus_wdat    = r_bus_wdat;
     assign o_bus_byte_en = r_bus_byte_en;
     assign o_bus_we      = r_bus_we && !r_internal && w_bus_active;
-    assign o_bus_re      = r_bus_re && !r_internal && w_bus_active;
+    assign o_bus_re      = r_bus_re && !r_internal && w_bus_active && !w_cancel;
     assign o_bus_fetch   = !r_bus_is_d;
 
     always_ff @(posedge i_clk, negedge i_rst_n) begin
@@ -290,11 +302,12 @@ module ps1_cpu
             r_pf_dat        <= 32'd0;
             r_d_busy        <= 1'b0;
             r_d_issued      <= 1'b0;
-            r_d_resp        <= 1'b0;
+            r_d_first       <= 1'b0;
+            r_d_spad        <= 1'b0;
+            r_d_ram         <= 1'b0;
             r_d_adr         <= 32'd0;
             r_d_we          <= 1'b0;
             r_d_size        <= 3'd0;
-            r_d_rdat        <= 32'd0;
             r_bus_state     <= S_IDLE;
             r_bus_adr       <= 32'd0;
             r_bus_wdat      <= 32'd0;
@@ -306,7 +319,7 @@ module ps1_cpu
             r_cache_control <= 32'd0;
         end else begin
             r_i_resp <= 1'b0;
-            r_d_resp <= 1'b0;
+            r_d_first <= w_d_start;
             if (r_bus_state == S_IDLE) r_pf_want <= 1'b0;       // now or not at all
 
             // Address phases
@@ -326,14 +339,16 @@ module ps1_cpu
             end else if (r_i_resp) begin
                 r_i_busy      <= 1'b0;
             end
-            if (!r_d_busy && w_d_hsel && w_d_htrans[1]) begin
+            if (w_d_start) begin
                 r_d_busy   <= 1'b1;
                 r_d_issued <= 1'b0;
                 r_d_adr    <= w_d_haddr;
                 r_d_we     <= w_d_hwrite;
                 r_d_size   <= w_d_hsize;
+                r_d_spad   <= is_scratchpad(w_d_haddr);
+                r_d_ram    <= is_ram(w_d_haddr);
                 r_pf_v     <= 1'b0;
-            end else if (r_d_resp || w_d_post || w_d_int) begin
+            end else if (w_d_done) begin
                 r_d_busy   <= 1'b0;
             end
 
@@ -349,8 +364,8 @@ module ps1_cpu
                         r_bus_re      <= !r_d_we;
                         r_internal    <= is_internal(r_d_adr);
                         r_bus_state   <= S_ISSUE;
-                    end else if (!r_d_busy && w_d_hsel && w_d_htrans[1] && !w_d_hwrite) begin
-                        // a read's address phase: start at once
+                    end else if (w_d_start && !w_d_hwrite && !is_scratchpad(w_d_haddr)) begin
+                        // a read's address phase: start at once (a cache hit cancels it)
                         r_d_issued    <= 1'b1;
                         r_bus_is_d    <= 1'b1;
                         r_bus_adr     <= {w_d_haddr[31:2], 2'b00};
@@ -392,17 +407,20 @@ module ps1_cpu
                     if (w_ctrl_write)
                         r_cache_control <= (r_cache_control & ~w_lane_mask) | (r_bus_wdat & w_lane_mask);
                     r_bus_state <= S_WAIT_ACK;
+                    if (w_cancel) begin
+                        r_bus_re    <= 1'b0;
+                        r_bus_state <= S_IDLE;
+                    end
                 end
                 S_WAIT_ACK: begin
                     if (w_done) begin
                         if (r_bus_is_d) begin
-                            r_d_rdat <= w_done_rdat;
-                            r_d_resp <= !r_bus_we && !r_internal;      // a store was posted
+                            // w_d_read ends a read; a store was posted
                         end else if (r_pf_busy && !r_pf_claim && !w_pf_join) begin
-                            r_pf_dat <= w_done_rdat;            // nobody asked for it yet
+                            r_pf_dat <= i_bus_rdat;            // nobody asked for it yet
                             r_pf_v   <= !r_d_busy && !(w_d_hsel && w_d_htrans[1]) && !w_i_start;
                         end else begin
-                            r_i_rdat  <= w_done_rdat;
+                            r_i_rdat  <= i_bus_rdat;
                             r_i_resp  <= 1'b1;
                             r_pf_want <= (r_pf_busy || r_i_cacheable) && (r_bus_adr[3:2] != 2'd3);
                             r_pf_adr  <= {r_bus_adr[31:4], r_bus_adr[3:2] + 2'd1, 2'b00};
@@ -420,16 +438,67 @@ module ps1_cpu
         end
     end
 
-    // Scratchpad: one byte-wide memory per lane, unreset, so it maps to block RAM. The
-    // read is registered during S_ISSUE and used in S_WAIT_ACK.
+    // Scratchpad: read in the address phase, written in the data phase (the core leaves a
+    // cycle between one transfer's data phase and the next address phase). One byte-write
+    // memory, unreset, so it is one block RAM.
+    logic [31:0] r_spad [0:255];
+    wire  [ 3:0] w_spad_we = (r_d_busy && r_d_spad && r_d_we) ? w_d_hwstrb : 4'h0;
     always_ff @(posedge i_clk) begin
-        if (w_spad_write && r_bus_byte_en[0]) r_spad0[w_spad_index] <= r_bus_wdat[7:0];
-        if (w_spad_write && r_bus_byte_en[1]) r_spad1[w_spad_index] <= r_bus_wdat[15:8];
-        if (w_spad_write && r_bus_byte_en[2]) r_spad2[w_spad_index] <= r_bus_wdat[23:16];
-        if (w_spad_write && r_bus_byte_en[3]) r_spad3[w_spad_index] <= r_bus_wdat[31:24];
-        r_spad_rdat <= {r_spad3[w_spad_index], r_spad2[w_spad_index],
-                        r_spad1[w_spad_index], r_spad0[w_spad_index]};
+        for (int k = 0; k < 4; k++)
+            if (w_spad_we[k]) r_spad[r_d_adr[9:2]][8*k +: 8] <= w_d_hwdata[8*k +: 8];
+        r_spad_rdat <= r_spad[w_d_haddr[9:2]];
     end
+
+    //-----------------------------------------------------------------------------------
+    // Data cache
+    //-----------------------------------------------------------------------------------
+    // The PS1 has none: this one makes up for a main RAM in DDR that is slower than the
+    // PS1's. 1024 lines of one word, write through, for main RAM through any segment. A read
+    // from the bus fills its line; a store updates the line it hits, and a whole word also
+    // takes the line over. A DMA write clears the line at its index, whatever it holds, and
+    // has the write port first: a store waits, and a fill in the same cycle is dropped.
+    logic [31:0] r_dc_data [0:1023];
+    logic [ 9:0] r_dc_tag [0:1023];     // {valid, address bits 20:12}
+    logic [ 9:0] r_dc_tag_q;
+    logic [10:0] r_dc_clear;            // After reset: the line being cleared; bit 10: done
+    logic        r_dc_fill;
+    logic [31:0] r_dc_fill_dat;
+
+    assign w_dc_match = r_dc_clear[10] && (r_dc_tag_q == {1'b1, r_d_adr[20:12]});
+    wire         w_dc_store    = w_d_post && r_d_ram && r_dc_clear[10];
+    wire         w_dc_take     = w_dc_store && (w_d_hwstrb == 4'hF);
+    wire  [ 3:0] w_dc_we       = r_dc_fill ? {4{!i_snoop_we}} :
+                                 (w_dc_take || (w_dc_store && w_dc_match)) ? w_d_hwstrb : 4'h0;
+    wire         w_dc_tag_we   = !r_dc_clear[10] || i_snoop_we || r_dc_fill || w_dc_take;
+    wire  [ 9:0] w_dc_tag_adr  = !r_dc_clear[10] ? r_dc_clear[9:0] :
+                                 i_snoop_we ? i_snoop_adr[11:2] : r_d_adr[11:2];
+    wire  [ 9:0] w_dc_tag_dat  = {r_dc_clear[10] && !i_snoop_we, r_d_adr[20:12]};
+    wire  [31:0] w_dc_wdat     = r_dc_fill ? r_dc_fill_dat : w_d_hwdata;
+    wire  [ 9:0] w_dc_read_adr = r_d_busy ? r_d_adr[11:2] : w_d_haddr[11:2];
+
+    always_ff @(posedge i_clk) begin
+        for (int k = 0; k < 4; k++)
+            if (w_dc_we[k]) r_dc_data[r_d_adr[11:2]][8*k +: 8] <= w_dc_wdat[8*k +: 8];
+        r_dc_rdat <= r_dc_data[w_dc_read_adr];
+    end
+
+    always_ff @(posedge i_clk) begin
+        if (w_dc_tag_we) r_dc_tag[w_dc_tag_adr] <= w_dc_tag_dat;
+        r_dc_tag_q <= r_dc_tag[w_dc_read_adr];
+    end
+
+    // The fill is written the cycle after the acknowledge, before the next address phase
+    // can come; r_d_adr still holds its address
+    always_ff @(posedge i_clk, negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            r_dc_clear <= 11'd0;
+            r_dc_fill  <= 1'b0;
+        end else begin
+            if (!r_dc_clear[10]) r_dc_clear <= r_dc_clear + 11'd1;
+            r_dc_fill <= w_d_read && r_d_ram && r_dc_clear[10] && !i_snoop_we;
+        end
+    end
+    always_ff @(posedge i_clk) r_dc_fill_dat <= i_bus_rdat;
 
     //-----------------------------------------------------------------------------------
     // Instruction cache

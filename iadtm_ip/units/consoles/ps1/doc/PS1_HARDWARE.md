@@ -142,6 +142,29 @@ instructions add about 0.3 to each figure), before and after these changes:
 | Scratchpad load / store | 6.5 / 6.5 | 4.5 / 3.5 |
 | An instruction that misses the instruction cache | 5.8 | 4.1 |
 
+### Data cache
+
+The PS1 has no data cache. `ps1_cpu` has one (`DCACHE = 1`, since ZedBoard rev 1.25),
+because main RAM in the board's DDR answers more slowly than the PS1's and a profile of
+`Silent Hill`'s first street had more than half of the CPU's time in loads. It holds 1024
+words of main RAM, one word a line, tagged with physical address bits 20:12, so every
+segment and mirror finds the same word:
+
+- **Loads.** A word held is returned in the first cycle of the data phase, and the bus
+  access already started is cancelled. Any other RAM load fills its line.
+- **Stores** go to RAM as before (write through). A store updates the word if it is held; a
+  whole word takes the line over either way.
+- **The DMA.** Each DMA write to RAM clears the line at its index (`i_snoop_*`). `dcache`
+  reads, stores to and reads back words the DMA writes; it and `dma` fail with that input
+  tied off.
+- **After reset** the tags are cleared, 1024 cycles in which loads go to the bus.
+
+The scratchpad now answers in one data-phase cycle without the bus engine, and is one block
+RAM instead of four; the cache takes the blocks that freed. Clocks on the DDR memory model,
+measured as in the table above (rev 1.24, rev 1.25): a RAM load held by the cache 5.3, 3.3; a
+scratchpad load 4.3, 3.3; a RAM load from a new line 19.6, 19.8. Three clocks is the least a
+load takes in `mips32_1`.
+
 What the R3000A mode changes in `mips32_1`, and why the PS1 needs it:
 
 | Behavior | `mips32_1` default build | R3000A mode |
@@ -153,7 +176,8 @@ What the R3000A mode changes in `mips32_1`, and why the PS1 needs it:
 | An SWL or SWR that covers three bytes | two AHB-Lite beats | one bus store: `WRITE_STROBES = 1` gives the data master byte strobes, which the bridge uses as byte enables |
 | An uncached fetch | refills the four-word line | reads only the word fetched, as the R3000A does (the BIOS runs uncached; `timers` sizes its spin loops for this) |
 
-The core has no data cache in either build. A later MULT, DIV, MTHI or MTLO wins over an
+The core has no data cache in either build; `ps1_cpu` adds one for main RAM
+(see [Data cache](#data-cache)). A later MULT, DIV, MTHI or MTLO wins over an
 operation still running, as in DuckStation (MIPS I leaves it undefined): the core holds a
 divide in execute until it ends, so later writes land after it (`hilo_overlap`).
 

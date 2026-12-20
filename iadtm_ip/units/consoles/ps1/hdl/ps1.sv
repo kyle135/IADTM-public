@@ -411,6 +411,8 @@ module ps1
         .o_bus_we           ( w_cpu_we          ), // [ 1] Write enable
         .o_bus_re           ( w_cpu_re          ), // [ 1] Read enable
         .i_bus_ack          ( w_cpu_ack         ), // [ 1] Access-complete strobe
+        .i_snoop_we         ( w_dma_own && w_dma_we ), // [ 1] The DMA writes main RAM
+        .i_snoop_adr        ( w_dma_adr[20:0]   ), // [21] ... at this address
         //-----------------------------------------//------------------------------------
         // Interrupts                              // Size & Descriptions
         //-----------------------------------------//------------------------------------

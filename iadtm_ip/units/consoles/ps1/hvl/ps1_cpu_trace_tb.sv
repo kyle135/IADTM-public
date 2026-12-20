@@ -103,6 +103,8 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         .o_bus_we         ( bus_we         ),
         .o_bus_re         ( bus_re         ),
         .i_bus_ack        ( bus_ack        ),
+        .i_snoop_we(1'b0),
+        .i_snoop_adr(21'd0),
         .i_irq            ( irq            ),
         .o_cop2_reg_adr   ( cop2_reg_adr   ),
         .o_cop2_cn        ( cop2_cn        ),
