@@ -306,11 +306,11 @@ module mot_68000_system
         .i_vpa_n    ( w_vpa_n    ),
         .o_clk      (            ),
         .o_bus_oe_n (            ),
-        .o_adr_oe_n (            )
+        .o_adr_oe_n (            ),
+        .o_halted   ( o_halted   )
     );
     /* verilator lint_on PINCONNECTEMPTY */
 
-    assign o_halted      = !w_halt_n;
     assign o_mon_as_n    = w_as_n;
     assign o_mon_rd_wr_n = w_rd_wr_n;
     assign o_mon_uds_n   = w_uds_n;

@@ -103,7 +103,8 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     output logic         o_clk,                 // Derived CPU clock (i_clk / 2)
     output logic         o_bus_oe_n,            // High: float A, FC, /AS, /UDS, /LDS, R/W
-    output logic         o_adr_oe_n             // High: float A alone (also high with o_bus_oe_n)
+    output logic         o_adr_oe_n,            // High: float A alone (also high with o_bus_oe_n)
+    output logic         o_halted               // High: halted by a double bus fault (t_halt_n driven low)
 );
 
     //-----------------------------------------------------------------------------------
@@ -2353,6 +2354,7 @@ module mot_68000
     assign t_dat      = (w_bus_dat_oe && !o_bus_oe_n) ? w_bus_drive_dat : {D{1'bz}};
     assign o_fc       = w_bus_fc;               // Function code of the current/last cycle
     assign t_halt_n   = r_double_fault ? 1'b0 : 1'bz; // Open drain: low once double-faulted
+    assign o_halted   = r_double_fault;         // The same, as a plain signal: an FPGA has no tri1
     assign o_rst_n    = (r_xs != X_RST) || w_rst_wait; // RESET instruction: 124 CPU clocks low
 
     // Sink driven-but-unread inputs and not-yet-consumed architectural-state outputs to

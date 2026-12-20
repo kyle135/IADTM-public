@@ -42,6 +42,7 @@ module mot_68000_bus_tb;
     tri1 halt_n;                                   // /HALT pull-up
     logic cpu_clk;
     logic bus_oe_n;
+    logic halted;                                  // o_halted: the double fault, as a plain signal
     logic [15:0] mem [0:32767];
 
     localparam logic [31:0] STACK_BASE = 32'h0000F000;
@@ -102,12 +103,17 @@ module mot_68000_bus_tb;
         .o_vma_n      ( vma_n      ),
         .i_vpa_n      ( vpa_n      ),
         .o_clk        ( cpu_clk    ),
-        .o_bus_oe_n   ( bus_oe_n   )
+        .o_bus_oe_n   ( bus_oe_n   ),
+        .o_halted     ( halted     )
     );
 
     always_ff @(posedge clk) begin
         if (!as_n && !rd_wr_n && !w_poison) mem[adr[15:1]] <= dat;
     end
+
+    // o_halted rises with the double fault and at no other time
+    always @(posedge clk) if (rst_n && halted !== dut.r_double_fault)
+        $fatal(1, "o_halted %b, double fault %b", halted, dut.r_double_fault);
 
     // Rerun responder: /BERR+/HALT on the first fetch of RERUN_ADR, then /HALT held for
     // a while after the CPU has ended that cycle.
@@ -278,6 +284,7 @@ module mot_68000_bus_tb;
         tb_halt = 1'b1;
         wait_released("HALT");
         expect_quiet("HALT", 60);
+        if (halted !== 1'b0) $fatal(1, "HALT: o_halted is %b while another device holds /HALT", halted);
         tb_halt = 1'b0;
         expect_resume("HALT");
 
@@ -351,8 +358,8 @@ module mot_68000_bus_tb;
         end
         if (!dut.r_double_fault) $fatal(1, "DBF: /HALT low but no double fault recorded");
         for (int i = 0; i < 200; i++) begin
-            if (!as_n || !bus_oe_n || halt_n !== 1'b0)
-                $fatal(1, "DBF: halted CPU still active (AS %b oe_n %b /HALT %b)", as_n, bus_oe_n, halt_n);
+            if (!as_n || !bus_oe_n || halt_n !== 1'b0 || halted !== 1'b1)
+                $fatal(1, "DBF: halted CPU still active (AS %b oe_n %b /HALT %b o_halted %b)", as_n, bus_oe_n, halt_n, halted);
             tick;
         end
 

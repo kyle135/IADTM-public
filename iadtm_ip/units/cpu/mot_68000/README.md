@@ -581,7 +581,8 @@ The core has no tri-states apart from the data bus and /HALT. A new
 `o_bus_oe_n` port tells the pads or board wrapper when to float the
 address, FC, /AS, /UDS, /LDS and R/W pins; `o_adr_oe_n` (rev 1.40) floats the
 address alone, in S0 and between cycles as the chip does, while `o_adr` itself
-holds the last address for on-chip users. /HALT needs an external
+holds the last address for on-chip users. `o_halted` (rev 1.41) is high once a double
+bus fault has halted the core: the level `t_halt_n` drives low, as a plain signal. /HALT needs an external
 pull-up (the benches use `tri1`). /DTACK, /BERR, /VPA, /HALT, /BR and
 /BGACK are sampled directly, which assumes bus logic synchronous to the
 CPU clock; truly asynchronous sources need a synchronizer in the wrapper.
@@ -1725,6 +1726,10 @@ saw `/HALT` high and the CPU never ran a bus cycle. A system where nothing else 
 fault. `md` and `ng` set it to 0 (2026-12-16, found on the Mega Drive's ZedBoard image
 with an ILA: `/AS` never fell after reset).
 
+For the same reason a system must not read the halt from its `/HALT` net: on the ZedBoard,
+`md`'s `o_halted = !w_halt_n` said the 68000 had halted while it ran (`BUG-092`). Since rev
+1.41 the core gives it as `o_halted`, which `md`, `ng` and `mot_68000_system` use.
+
 ## Synthesis Results
 
 Gate 11. Target: a 16.67 MHz CPU clock (the fastest MC68000 speed grade), so a
@@ -2070,6 +2075,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.41 | 2026-12-20 | _pending_ | **New output `o_halted`: the double bus fault as a plain signal (`BUG-092`).** `md`, `ng` and `mot_68000_system` took their halted status from the open-drain `/HALT` net (`!w_halt_n`), which Vivado builds as a constant 0, so on the ZedBoard the 32X's `make read` said the 68000 had halted while it ran. They now connect `o_halted`; `ss_scsp` leaves it open. No change to the core's behaviour. `mot_68000_bus_tb` checks on every clock that `o_halted` follows the double fault, and that it stays low while another device holds `/HALT`. `make gate11_lint` (no warnings) and `make regression` pass. | `BUG-092` (CPU part) |
 | 1.40 | 2026-12-19 | `521903b5` | **The bus details `VER-069` still listed.** (1) TAS on memory is one read-modify-write cycle: `/AS` stays asserted from the read to the write, 20 states in all, and neither a bus request nor `/HALT` gets in between. A bus error in either half ends it without a rerun. (2) `/BERR` ends an M6800 cycle that is waiting for `E`; before, it was ignored until `E` came round. (3) The address bus floats between cycles (new output `o_adr_oe_n`). (4) 21 bus error cases in Gate 13 (1,743 in all); they found the exception starting up to 3.5 clocks off, now corrected except on JSR's target (5 over, `sw/timing_known.txt`). Memory maps that count wait states from `/AS` alone see only one cycle in a TAS, so `mot_68000_system`, `md_cpu_map` and `ng_cpu_map` restart the count when the data strobes negate, and drive data only on a strobed read. `make regression`, `questa_all`, `step_check` (317,380 of 317,500, as before) and `make gate11` pass: OSU018 40,872 cells, setup +7.7 ns; ML505 12,604 LUTs, 30 ns met at 29.968 ns. The ML505 netlist also runs with its routed delays (new `make gate11_sdf_ml505`): 18 of 18 programs at the maximum and at the minimum delays, no timing violations. | - |
 | 1.39 | 2026-12-19 | `6c63319f` | **Exception, interrupt and bus hand-over timing corrected against the manual; the ML505 netlist simulated, and a fault in it fixed (`VER-069`).** (1) Interrupts and traces came out a clock short; an overrun before one is now carried into it. (2) An address error adds the clocks the instruction had used by then: all 55,606 in the SingleStepTests vectors are exact (before, the 50 clocks started afresh). (3) A multiply or divide read the previous one's time until its own was ready, so one after an overflowing divide could be released early; `AND.L Dn,(An)` and `(An)+` had EXG's time in the table. (4) An M6800 cycle takes 10 to 19 clocks (was 9 to 18): `/VMA` asserts 2 clocks before E rises, at least one after `/VPA` is recognised. (5) `/BG` negates 1.5 clocks after `/BGACK`, the bus comes back 1.5 clocks after its release, and a request still pending is granted with no cycle of the core's in between. (6) `ASR` of a negative value and `ASL`'s V were wrong in XST's netlist, because XST 14.7 builds `>>>` as an unsigned shift; rewritten without it. 55 new Gate 13 cases (1,722 in all); new `make gate11_sim_ml505`. `make regression`, `questa_all`, `step_check` (317,380 of 317,500, as before) and `make gate11` pass: OSU018 40,579 cells, setup +7.7 ns; ML505 12,556 LUTs, 30 ns met at 29.932 ns; the ML505 netlist passes all 21 programs. | - |
 | 1.38 | 2026-12-19 | `bd8e8dab` | **TRAP, CHK and zero-divide times corrected; lint clean again.** The table had TRAP #n 38 clocks, CHK 44 and zero divide 42, with no operand address time. They are 34, 38 or 40 plus the address time, and 38 plus the address time. TRAP and CHK match every trap in the SingleStepTests vectors; zero divide is the manual's. 17 new Gate 13 cases (1,667 in all). `make gate11_lint` failed on two unused signals: `mot_68000_branch_unit`'s `i_is_branch` input is gone, and `mot_68000_bcd` no longer computes a carry it drops. | - |

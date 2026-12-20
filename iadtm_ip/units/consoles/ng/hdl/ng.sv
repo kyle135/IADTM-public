@@ -289,7 +289,6 @@ module ng
     assign w_dat          = w_map_oe ? w_map_dat : 16'hzzzz;
     assign o_dev_be       = w_be;
     assign o_dev_dat      = w_dat;
-    assign o_halted       = !w_halt_n;
     assign o_mon_as_n     = w_as_n;
     assign o_mon_rd_wr_n  = w_rd_wr_n;
     assign o_mon_uds_n    = w_uds_n;
@@ -375,7 +374,8 @@ module ng
         .i_vpa_n            ( w_vpa_n           ), // [I][1]  Autovector on IACK
         .o_clk              (                   ), // [O][1]  CPU clock
         .o_bus_oe_n         (                   ),  // [O][1]  Pad float control
-        .o_adr_oe_n         (                   )); // [O][1]  Address pad float control
+        .o_adr_oe_n         (                   ), // [O][1]  Address pad float control
+        .o_halted           ( o_halted          )); // [O][1]  Double bus fault (not from w_halt_n: no tri1 in an FPGA)
     /* verilator lint_on PINCONNECTEMPTY */
 
     /* verilator lint_off PINCONNECTEMPTY */
