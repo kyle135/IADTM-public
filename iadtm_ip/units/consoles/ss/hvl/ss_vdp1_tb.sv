@@ -6,7 +6,7 @@
 //  File:        ss_vdp1_tb.sv
 //  Module:      ss_vdp1_tb
 //  Description:
-//      Saturn Gate 6 step 2 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
+//      Saturn Gate 6 steps 2 and 3 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
 //      that gives no order between reads and writes (ss_axi_hp_model).
 //
 //        scenes    sw/tools/vdp1_scenes.py's command tables, written by the CPU and started
@@ -14,6 +14,8 @@
 //                  coordinates in force, COPR, CEF and the interrupt must be vdp1_ref.py's,
 //                  with other CPU traffic going on and drawing taking a random time; and its
 //                  erases, every byte of the framebuffer
+//                  And its drawings, the real drawing engine against the model, the whole
+//                  framebuffer each (the tests before have the engine replaced by a delay)
 //        directed  the registers, the frame change and erase modes of table 4.3, PTM, ENDR,
 //                  restarts, EDSR/LOPR/COPR, a late erase, END on every clock around a
 //                  change, and the device reset with reads on their way
@@ -102,6 +104,7 @@ module ss_vdp1_tb;
     // Drawing takes 0 to draw_max clocks; an abort lets go within 3
     int   draw_max = 0, draw_cnt = 0;
     logic draw_done = 1'b0;
+    logic real_draw = 1'b0;                     // the drawing engine, not a delay
     always @(negedge clk) begin
         if (!dut.w_draw) begin
             draw_cnt  = (draw_max > 0) ? int'($urandom_range(0, draw_max)) : 0;
@@ -111,7 +114,13 @@ module ss_vdp1_tb;
             draw_done = (draw_cnt == 0);
             if (draw_cnt > 0) draw_cnt--;
         end
-        if (draw_done) force dut.w_draw_done = 1'b1; else force dut.w_draw_done = 1'b0;
+        if (real_draw) begin
+            release dut.w_draw_done;
+            release dut.w_draw_go;
+        end else begin
+            force dut.w_draw_go = 1'b0;
+            if (draw_done) force dut.w_draw_done = 1'b1; else force dut.w_draw_done = 1'b0;
+        end
     end
 
     // What the walk does
@@ -134,7 +143,7 @@ module ss_vdp1_tb;
         return u_mem.mem[{1'b0, a}];
     endfunction
     always @(posedge clk) begin
-        was_draw <= dut.w_draw && !draw_done;
+        was_draw <= dut.w_draw && !dut.w_draw_done;
         if (rst_n && draw_end) ends++;
         if (rst_n && dut.w_draw && !was_draw) begin
             draws++;
@@ -214,7 +223,7 @@ module ss_vdp1_tb;
         do begin
             @(posedge clk);
             n++;
-            if (n > 400000) begin $display("FAIL %s: never quiet", what); $finish; end
+            if (n > 6000000) begin $display("FAIL %s: never quiet", what); $finish; end
         end while (dut.w_cmd_busy || dut.w_er_busy || u_axi.r_nw != 0 || u_axi.r_nr != 0);
         clocks(4);
     endtask
@@ -253,7 +262,7 @@ module ss_vdp1_tb;
     // CPU traffic above H'60000 of VRAM and in the framebuffer, against a shadow
     //-----------------------------------------------------------------------------------
     logic [7:0] shadow [131072];
-    logic       traffic = 1'b0;
+    logic       traffic = 1'b0, fb_traffic = 1'b1;
     int         n_cpu = 0;
     logic [7:0] shadow_fb [1024];
     task automatic one_cpu();
@@ -264,7 +273,7 @@ module ss_vdp1_tb;
         d  = $urandom;
         be = 4'($urandom);
         n_cpu++;
-        if ($urandom_range(0, 2) == 0) begin            // a write and at once a read
+        if (fb_traffic && $urandom_range(0, 2) == 0) begin  // a write and at once a read
             a  = {1'b0, 8'hC0, 8'($urandom), 2'b00};
             cyc(2'd1, a, 1'b1, be, d, r);
             for (int k = 0; k < 4; k++) if (be[3-k]) shadow_fb[a[9:0] + 10'(k)] = d[31 - 8*k -: 8];
@@ -309,7 +318,7 @@ module ss_vdp1_tb;
     string dir = "";
     logic [7:0] before_fb [262144];
     logic [7:0] after_fb [262144];
-    int n_walk = 0, n_erase = 0;
+    int n_walk = 0, n_erase = 0, n_scene = 0;
 
     task automatic load(input string f, output logic [7:0] m [262144]);
         int fd, n;
@@ -371,6 +380,106 @@ module ss_vdp1_tb;
         expect_eq("wrong bytes", longint'(bad), 0);
     endtask
 
+    task automatic run_scene(input logic [15:0] tvm, fbcr, input int n);
+        logic b;
+        int bad = 0, first = -1;
+        n_scene++;
+        what = $sformatf("drawing %0d (TVM %0d FBCR %0h)", n, tvm, fbcr);
+        wreg(TVMR, tvm); wreg(FBCR, fbcr);
+        p_change(); quiet();                    // EOS, DIE and DIL are taken at a change,
+        wreg(FBCR, fbcr ^ 16'h001C);            // so this is for the next one
+        b = dut.r_dbuf;
+        load($sformatf("%s/draw%0d.bin", dir, n), after_fb);
+        for (int k = 0; k < 262144; k++) begin
+            u_mem.mem[{1'b1, b, 18'(k)}]  = before_fb[k];
+            u_mem.mem[{1'b1, !b, 18'(k)}] = ~before_fb[k];
+        end
+        real_draw = 1'b1; fb_traffic = 1'b0; traffic = (n % 2 == 1);
+        wreg(PTMR, 16'h0001);
+        quiet();
+        traffic = 1'b0; real_draw = 1'b0;
+        clocks(200); quiet(); fb_traffic = 1'b1;
+        for (int k = 0; k < 262144; k++) begin
+            if (u_mem.mem[{1'b1, b, 18'(k)}] !== after_fb[k]) begin
+                bad++;
+                if (first < 0) first = k;
+            end
+            if (u_mem.mem[{1'b1, !b, 18'(k)}] !== ~before_fb[k]) bad++;
+        end
+        expect_eq($sformatf("wrong bytes, the first at %05x", first), longint'(bad), 0);
+        xreg("EDSR", EDSR, 16'h0002);
+    endtask
+
+    // A real draw broken off by a change or by ENDR stops at once and writes no more, and a
+    // draw that starts in a framebuffer still being erased is on top of the erase
+    task automatic t_cut();
+        longint sum0, sum1;
+        int w0;
+        real_draw = 1'b1;
+        wreg(TVMR, 16'h0000); wreg(FBCR, 16'h0000); wreg(EWLR, 16'h0000); wreg(EWRR, 16'h0000);
+        wr32(2'd0, 19'h00, 32'h0009_0000); wr32(2'd0, 19'h14, {16'd319, 16'd223});
+        wr32(2'd0, 19'h20, 32'h0004_0000); wr32(2'd0, 19'h24, 32'h0000_9999);
+        wr32(2'd0, 19'h2C, 32'h0); wr32(2'd0, 19'h30, {16'd319, 16'd0});
+        wr32(2'd0, 19'h34, {16'd319, 16'd223}); wr32(2'd0, 19'h38, {16'd0, 16'd223});
+        wr32(2'd0, 19'h40, 32'h8000_0000);
+        for (int k = 0; k < 24; k++) begin
+            logic old;
+            what = $sformatf("a draw cut off %0d", k);
+            p_change(); quiet();
+            old = dut.r_dbuf;
+            fbset(old, 223 * 1024 + 638, 16'hBEEF);
+            fbset(!old, 0, 16'hBEEF);
+            wreg(PTMR, 16'h0001);
+            clocks(600 + 37 * k);
+            expect_eq("drawing", longint'(dut.w_draw), 1);
+            if (k % 2 == 0) p_change(); else wreg(ENDR, 16'h0000);
+            clocks(8);
+            expect_eq("stopped", longint'(dut.w_cmd_busy), 0);
+            quiet();
+            w0 = u_mem.n_writes; clocks(300);
+            expect_eq("no write after it", longint'(u_mem.n_writes - w0), 0);
+            expect_eq("the start was drawn", longint'(fbw(old, 0)), 'h9999);
+            expect_eq("the end was not", longint'(fbw(old, 223 * 1024 + 638)), 'hBEEF);
+            expect_eq("nor the other framebuffer", longint'(fbw(!old, 0)), 'hBEEF);
+        end
+        what = "after a cut";                   // dots of a cut draw must not come later
+        for (int k = 0; k < 12; k++) begin
+            int left = 0;
+            wr32(2'd0, 19'h34, {16'd319, 16'd223}); wr32(2'd0, 19'h38, {16'd0, 16'd223});
+            wr32(2'd0, 19'h30, {16'd319, 16'd0});
+            p_change(); quiet();
+            wreg(PTMR, 16'h0001); clocks(500 + 31 * k);
+            p_change(); quiet();
+            for (int a = 0; a < 262144; a++) u_mem.mem[{1'b1, dut.r_dbuf, 18'(a)}] = 8'h00;
+            wr32(2'd0, 19'h30, 32'h0); wr32(2'd0, 19'h34, 32'h0); wr32(2'd0, 19'h38, 32'h0);
+            wreg(PTMR, 16'h0001); quiet();      // one dot at (0, 0)
+            for (int a = 0; a < 262144; a++) if (u_mem.mem[{1'b1, dut.r_dbuf, 18'(a)}] != 0) left++;
+            expect_eq("bytes drawn", longint'(left), 2);
+        end
+        wr32(2'd0, 19'h34, {16'd319, 16'd223}); wr32(2'd0, 19'h38, {16'd0, 16'd223});
+        wr32(2'd0, 19'h30, {16'd319, 16'd0});
+        // how long a whole screen takes: the console needs 2 clocks a dot
+        begin
+            longint t0;
+            p_change(); quiet();
+            wreg(PTMR, 16'h0001);
+            t0 = $time;
+            while (dut.w_cmd_busy) @(posedge clk);
+            $display("check speed: 320 x 224 dots in %0d clocks", ($time - t0) / 10);
+        end
+        what = "a draw after a late erase";
+        wreg(EWRR, 16'h50DF); wreg(EWDR, 16'h4444);
+        p_change(); quiet(); p_change(); quiet();
+        wreg(PTMR, 16'h0002);
+        p_vberase(); clocks(20); p_change(); quiet();
+        expect_eq("start", longint'(fbw(dut.r_dbuf, 0)), 'h9999);
+        expect_eq("end", longint'(fbw(dut.r_dbuf, 223 * 1024 + 638)), 'h9999);
+        expect_eq("beside it", longint'(fbw(dut.r_dbuf, 223 * 1024 + 640)), longint'(fbw(dut.r_dbuf, 640)));
+        wreg(PTMR, 16'h0000);
+        real_draw = 1'b0;
+        clocks(4);
+    endtask
+
     task automatic scenes();
         int fd, n;
         string op;
@@ -380,13 +489,14 @@ module ss_vdp1_tb;
         fd = $fopen({dir, "/scenes.txt"}, "r");
         if (fd == 0) begin $display("FAIL: no %s/scenes.txt", dir); $finish; end
         while ($fscanf(fd, "%s", op) == 1) begin
-            n = (op == "w") ? 2 : (op == "x") ? 5 : 9;
+            n = (op == "w") ? 2 : (op == "x") ? 5 : (op == "p") ? 3 : 9;
             for (int k = 0; k < n; k++) void'($fscanf(fd, "%h", v[k]));
             e = '{19'(v[0]), 10'(v[1]), 9'(v[2]), 10'(v[3]), 9'(v[4]), 10'(v[5]), 9'(v[6]),
                   11'(v[7]), 11'(v[8])};
             if (op == "w")      wr32(2'd0, 19'(v[0]), 32'(v[1]));
             else if (op == "d") want_q.push_back(e);
             else if (op == "e") run_walk(e);
+            else if (op == "p") run_scene(16'(v[0]), 16'(v[1]), int'(v[2]));
             else                run_erase(16'(v[0]), 16'(v[1]), 16'(v[2]), 16'(v[3]), int'(v[4]));
         end
         $fclose(fd);
@@ -662,6 +772,7 @@ module ss_vdp1_tb;
         t_regs();
         t_frames();
         t_late();
+        t_cut();
         t_race();
         t_reset();
         reset_dev(8);                               // the scenes start with clipping at 0
@@ -672,9 +783,9 @@ module ss_vdp1_tb;
         expect_eq("AXI errors", longint'(err), 0);
         expect_eq("AXI rules", longint'(u_mem.n_proto), 0);
         expect_eq("addresses out of VDP1's memory", longint'(u_mem.n_bad), 0);
-        $display("check ss_vdp1: %0d checks, %0d walks, %0d draws, %0d erases, %0d CPU accesses beside them",
-                 checks, n_walk, draws, n_erase, n_cpu);
-        if (n_walk == 0 || n_erase == 0) begin errors++; $display("FAIL: no scenes"); end
+        $display("check ss_vdp1: %0d checks, %0d walks, %0d draws, %0d erases, %0d drawings, %0d CPU accesses beside them",
+                 checks, n_walk, draws, n_erase, n_scene, n_cpu);
+        if (n_walk == 0 || n_erase == 0 || n_scene == 0) begin errors++; $display("FAIL: no scenes"); end
         if (errors == 0) $display("PASS ss_vdp1_tb");
         else             $display("FAIL ss_vdp1_tb: %0d errors", errors);
         $finish;

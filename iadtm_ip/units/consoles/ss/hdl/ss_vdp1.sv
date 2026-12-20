@@ -15,9 +15,9 @@
 //      (bit 18 picks the buffer). Everything goes through it, the CPU's accesses too, so
 //      VDP1 reads what the CPU wrote before it started a draw.
 //
-//      Saturn Gate 6 step 2 (doc/SS_GATE6.md): registers, frames and the command walk;
-//      a drawing command takes no time and draws nothing until steps 3-5, and VDP2's
-//      sprite port reads 0 until step 6.
+//      Saturn Gate 6 steps 2 and 3 (doc/SS_GATE6.md): registers, frames, the command walk,
+//      and lines, polylines and polygons in one colour. Sprites and colour calculation come
+//      in steps 4 and 5; VDP2's sprite port reads 0 until step 6.
 //
 //      Registers (VDP1 manual 4.x): H'00-H'17, mirrored every 32 bytes, are an ss_regfile
 //      that keeps what is written, so the write-only ones read back. Behaviour:
@@ -304,7 +304,12 @@ module ss_vdp1
     assign c_we[2] = 1'b1;
 
     logic         w_draw, w_abort, w_cmd_busy, w_cmd_buf;
-    wire          w_draw_done = w_draw;         // steps 3-5 draw here
+    wire          w_draw_go = w_draw;
+    wire          w_draw_done, w_drawn;
+    assign        w_draw_done = w_drawn;
+    logic         w_tab_req, w_tab_gnt, w_dot_req;
+    logic [19:3]  w_tab_adr, w_dot_adr;
+    logic [3:0]   w_tab_len;
     logic [255:0] w_table;
     logic [9:0]   w_sys_x, w_usr_x1, w_usr_x3;
     logic [8:0]   w_sys_y, w_usr_y1, w_usr_y3;
@@ -332,16 +337,45 @@ module ss_vdp1
         .o_usr_y3    ( w_usr_y3    ),
         .o_loc_x     ( w_loc_x     ),
         .o_loc_y     ( w_loc_y     ),
-        .o_req       ( c_req[3]    ),
-        .o_adr       ( c_adr[3]    ),
-        .o_len       ( c_len[3]    ),
-        .i_gnt       ( c_gnt[3]    ),
+        .o_req       ( w_tab_req   ),
+        .o_adr       ( w_tab_adr   ),
+        .o_len       ( w_tab_len   ),
+        .i_gnt       ( w_tab_gnt   ),
         .i_rvalid    ( c_rvalid[3] ),
         .i_rlast     ( w_rlast     ),
         .i_rdat      ( w_rdat      ));
-    assign c_we[3]    = 1'b0;
-    assign c_wdat[3]  = '0;
-    assign c_wstrb[3] = '0;
+
+    ss_vdp1_draw u_draw
+    (   .i_clk    ( i_clk       ),
+        .i_rst_n  ( i_rst_n     ),
+        .i_go     ( w_draw_go   ),
+        .i_abort  ( w_abort     ),
+        .o_done   ( w_drawn     ),
+        .i_table  ( w_table     ),
+        .i_buf    ( w_cmd_buf   ),
+        .i_tvm    ( r_tvmr[2:0] ),
+        .i_die    ( r_x_fbcr[1] ),
+        .i_dil    ( r_x_fbcr[0] ),
+        .i_sys_x  ( w_sys_x     ),
+        .i_sys_y  ( w_sys_y     ),
+        .i_usr_x1 ( w_usr_x1    ),
+        .i_usr_y1 ( w_usr_y1    ),
+        .i_usr_x3 ( w_usr_x3    ),
+        .i_usr_y3 ( w_usr_y3    ),
+        .i_loc_x  ( w_loc_x     ),
+        .i_loc_y  ( w_loc_y     ),
+        .o_req    ( w_dot_req   ),
+        .o_adr    ( w_dot_adr   ),
+        .o_wdat   ( c_wdat[3]   ),
+        .o_wstrb  ( c_wstrb[3]  ),
+        .i_gnt    ( c_gnt[3]    ));
+
+    // One client: the walk reads tables only while nothing is drawn
+    assign c_req[3]  = w_tab_req || w_dot_req;
+    assign c_we[3]   = !w_tab_req;
+    assign c_adr[3]  = w_tab_req ? w_tab_adr : w_dot_adr;
+    assign c_len[3]  = w_tab_req ? w_tab_len : 4'd0;
+    assign w_tab_gnt = c_gnt[3] && w_tab_req;
 
     //-----------------------------------------------------------------------------------
     // The B-bus's answers
@@ -362,8 +396,7 @@ module ss_vdp1
     assign o_spr_ready = i_spr_req;
     assign o_spr_dat   = '0;
 
-    wire unused = &{1'b0, i_ce, i_spr_adr, c_gnt[0], c_rvalid[0], c_rvalid[2], w_abort, w_cmd_busy,
-                    w_cmd_buf, w_table, w_sys_x, w_sys_y, w_usr_x1, w_usr_y1, w_usr_x3, w_usr_y3,
-                    w_loc_x, w_loc_y, r_x_fbcr, i_b_ofs[1:0]};
+    wire unused = &{1'b0, i_ce, i_spr_adr, c_gnt[0], c_rvalid[0], c_rvalid[2], w_cmd_busy,
+                    r_x_fbcr[2], i_b_ofs[1:0]};
 endmodule
 `default_nettype wire

@@ -98,6 +98,9 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_mem.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_erase.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_cmd.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_line.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_plot.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_draw.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_scroll.sv \

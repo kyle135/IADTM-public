@@ -161,6 +161,25 @@ which 305 are the sprite layer's:
   framebuffer compared with the model's, word for word: hand-made, then random. Memory
   answers after random times.
 
+**Done (2026-12-20) in simulation.** Lines, polylines and polygons come out of the RTL as out of the
+model, byte for byte.
+
+- **Modules:** `ss_vdp1_draw` (the corners, the quad's edges), `ss_vdp1_line` (the dots of a line) and
+  `ss_vdp1_plot` (clipping, mesh, the dot's place, the writes). Each step of an edge or line is one addition
+  and one comparison an axis; there is no division.
+- **Dots that can't be seen** are partly passed over: a line wholly to one side of the system clipping area is not
+  stepped, and a line ends once it has left the area for good.
+- **Two things came early from step 5,** as they only concern a dot's place: 8-bit framebuffers and
+  double density (DIE, DIL).
+- **Check `make vdp1_scenes`:** 16 drawings with a purpose (figures 6.8 and 6.9, every direction, crossed and
+  flat corners, all clipping modes, the ends of the coordinate range, each framebuffer shape) and 100
+  at random, the whole framebuffer compared; draws cut off by a change and by ENDR, and started in a late erase.
+- **Planted bugs:** 38 of 40 are caught. The other two can't show while a command has one colour, and
+  step 4 must catch them: a line not turned round by pre-clipping, and an older dot winning over a newer one.
+- **Speed:** a 320 x 224 polygon takes 72,700 clocks at the board's latency, about one a dot. The
+  console needs two a dot.
+- **Size:** `ss_vdp1` 1,420 LUTs, synthesised alone, 8.7 ns of 17.5 to spare.
+
 ### Step 4: sprites
 
 - **Normal, scaled** (two corners and the nine zoom points) **and distorted sprites**; flips; the
