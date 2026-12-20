@@ -84,7 +84,7 @@ A separate bitstream measures the DDR's latency through HP0 at the Saturn's cloc
 make probe_bit                 # hdl/ss_hp0_zedboard.sv with hdl/ss_hp0_probe.sv
 make probe_program             # ps7_init and the bitstream
 make probe_read [PROBE_RUNS=10] # Runs it and prints each latency's min, max and mean (sw/ss_hp0_probe.tcl)
-make probe_bit PROBE_HP=1      # The same on S_AXI_HP1, VDP1's port (not yet measured)
+make probe_bit PROBE_HP=1      # The same on S_AXI_HP1, VDP1's port (and probe_program, probe_read)
 make probe_sim                 # Its bench on the DDR model (also in sim_check)
 ```
 
@@ -98,6 +98,9 @@ Makefile. Measured on the board on 2026-12-16 (20 runs of 256 transactions each,
 | `gap`: a burst's first beat to its second | 0 | 0 | 0 | `SS_DDR_RGAP` 1 |
 | `wr`: a write's later handshake to its response | 8 | 8 | 8 (140 ns) | `SS_DDR_WLAT` 8 |
 | `arw`, `aww`: VALID to the address handshake | 0 | 0 | 0 | |
+
+**S_AXI_HP1**, VDP1's port, measured the same way on 2026-12-20 (two readings of 20 runs, no errors, HP0 idle), gave the
+same numbers in every row.
 
 The DDR sends a burst's beats on consecutive clocks; the model's fastest is one clock apart (RGAP 1), one
 clock slower per line fill. The rare 27-clock reads (refresh, presumably) are covered by a run at

@@ -80,7 +80,7 @@ It uses only one corner of VDP1. Sprites, slanted edges and colour calculation r
 
 The port carries a beat a clock at best, and a read takes about 14 clocks to start on this board
 ([measured](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md#the-hp0-latency-probe)
-on HP0; HP1 is to be measured in step 2).
+on HP0 and HP1, each alone).
 
 **Order.** Nothing orders HP0 against HP1, so everything in VDP1's memory goes through HP1, the
 CPU's accesses too. HP1 doesn't order its reads against its writes either: `ss_v1_axi` holds a read
@@ -132,7 +132,7 @@ which 305 are the sprite layer's:
 - **The command walk:** jump, call, return, skip and end, with the three commands that set
   clipping and local coordinates.
 
-**Simulated (2026-12-20), not yet run on the board.** A drawing command still draws nothing, and takes no time.
+**Done (2026-12-20) in simulation; only the port's latency was measured on the board.** A drawing command still draws nothing, and takes no time.
 
 - **Modules:** `ss_v1_axi` (the AXI master), `ss_vdp1_mem` (the port shared by the display, the CPU,
   the erase and the drawing, in that order), `ss_vdp1_erase`, `ss_vdp1_cmd` (the walk), and
@@ -149,7 +149,9 @@ which 305 are the sprite layer's:
 - **35 planted bugs** in copies of the RTL are all caught. The first round missed three, and the bench was
   tightened; a 36th changed nothing, because the logic it broke was redundant, and that logic is gone.
 - **Size:** `ss_vdp1` 359 LUTs and `ss_v1_axi` 79, synthesised alone; no block RAM. Before the drawing.
-- **Open:** HP1's latency on the board (`make probe_bit PROBE_HP=1`).
+- **HP1's latency on the board (2026-12-20)** is HP0's: 13 to 27 clocks to a read's first beat, 14 on
+  average, and 8 for a write, with HP0 idle. The bench's first run uses these.
+- **Open:** both ports busy at once, and the whole console on the board (step 7).
 
 ### Step 3: lines, polylines and polygons
 

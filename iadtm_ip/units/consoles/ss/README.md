@@ -139,7 +139,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
-| 6 | VDP1 and the sprite layer | Step 1 of 7, the reference model; step 2 (registers, frames, command walk) in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
+| 6 | VDP1 and the sprite layer | Steps 1 and 2 of 7: the reference model; registers, frames and the command walk, in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | Not started |
