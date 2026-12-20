@@ -104,12 +104,14 @@ the XC7Z020 (Vivado 2024.2), so the board's pins and the PS are not in it.
 | Gate 4: the 32X without its PWM sound and mixer | 44,785 (84%) | 13,084 (98%) | 133 | +0.134 ns |
 | **Gate 5: the whole 32X** | 45,361 (85%) | 13,064 (98%) | 133 | +0.151 ns |
 | Gate 6: the same with `s32x_snd`'s fix and `mot_68000` rev 1.40 | 45,274 (85%) | 13,207 (99%) | 133 | +0.397 ns |
+| **Gate 7: the ZedBoard image**, with its pins and the PS | 45,200 (85%) | 13,053 (98%) | 133 | +0.122 ns |
 
 The FIFO and the VDP together added about 600 LUTs, less than the 1,500 or more estimated for the
 VDP alone; the PWM sound and the mixer added 576. Gate 5's longest path goes from an SH-2's
 instruction register to its bus's choice of device. The next, Gate 4's longest, goes through the
 shared cartridge into the Mega Drive's DDR cache; a register on that request is the first thing
-to try if timing fails.
+to try if timing fails. The board image's longest goes from an SH-2's instruction register through
+the shared cartridge to the battery RAM's write enable.
 
 Gate 2's run also has the Saturn's timing changes to `hit_sh2`. The shipped Mega Drive image,
 with its pins and the PS, was 22,044 LUTs and +0.473 ns at the time, so the flow is a fair
@@ -132,11 +134,11 @@ Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 | Risk | Response |
 | --- | --- |
-| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. The board build is Gate 7 |
-| SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). With the cartridge on the same port: Gate 7, or a second HP port |
+| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. So does the board image (Gate 7), by 0.122 ns |
+| SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). On the board the SDRAM has a port of its own (Gate 7); not yet measured there |
 | `hit_sh2` has run homebrew (Gate 6) but no commercial game | The trace suite; Gate 8 |
 | Games that race the two SH-2s, or rely on exact wait states | Accept "boots and plays" first |
-| 5-bit colour on a 4-bit VGA port | Round or dither at first; a digital video output later |
+| 5-bit colour on a 4-bit VGA port | The lowest bit is dropped (Gate 7), which keeps the Mega Drive's colours exact; a digital video output later |
 | No finished emulator to compare with | Our own reference renderer; captures from a console if one is available |
 
 ## 8. References

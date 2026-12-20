@@ -9,7 +9,8 @@ being built gate by gate. So far, in simulation, both SH-2s start from a cartrid
 the Mega Drive, take their interrupts, get data from the 68000 through the FIFO, draw with the
 32X's own video processor and play its PWM sound. Picture and sound are mixed with the Mega
 Drive's. In simulation it runs our own demo, the 240p Test Suite's 32X port and three homebrew
-programs. There is no board image yet.
+programs. The [ZedBoard image](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md) is built and meets
+timing, but has not been run on a board.
 
 **Documents:** [doc/S32X_SCOPE.md](doc/S32X_SCOPE.md) holds what the machine contains, what is
 reused, the decisions, the memory plan, the fit and the risks;
@@ -20,9 +21,9 @@ reused, the decisions, the memory plan, the fit and the risks;
 | | |
 | --- | --- |
 | **Works** | In simulation: the address map the 32X gives the 68000, the Z80 and the Mega Drive VDP's DMA (Gate 1); both SH-2s, their boot ROMs, SDRAM, registers and interrupts (Gate 2); the cartridge shared by all of them, and the FIFO with the SH-2s' DMA (Gate 3); the 32X's VDP, which draws seven test screens dot for dot like a reference renderer (Gate 4); both machines' pictures mixed by priority, and the PWM with its DMA, mixed with the Mega Drive's sound (Gate 5); whole programs: our demo, the 240p Test Suite, `Anarch`, `Noudar` and `GameTap`, their pictures compared with MAME's (Gate 6) |
-| **Fit** | The whole console, with the Mega Drive's board core, fits the XC7Z020 (45,274 of 53,200 LUTs, 99% of the slices, 133 of 140 block RAM tiles) and meets timing (+0.397 ns; out of context, 2026-12-19) |
-| **Missing** | The board (Gate 7), games (8) |
-| **Boards** | ZedBoard planned |
+| **Fit** | The whole console, with the Mega Drive's board core, fits the XC7Z020 (45,274 of 53,200 LUTs, 99% of the slices, 133 of 140 block RAM tiles) and meets timing (+0.397 ns; out of context, 2026-12-19). The ZedBoard image: 45,200 LUTs, +0.122 ns |
+| **Missing** | The run on the board (Gate 7), games (8) |
+| **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md): built with timing met, simulated with the demo, not yet run |
 | **Open issues** | `FEAT-095` |
 
 ## Quick Start

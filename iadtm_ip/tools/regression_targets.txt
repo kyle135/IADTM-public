@@ -121,6 +121,7 @@ iadtm_fpga/xilinx/zedboard_xc7z020/ps1                      cd_sim
 iadtm_fpga/xilinx/zedboard_xc7z020/ps1                      cd_sd_sim
 iadtm_fpga/xilinx/zedboard_xc7z020/sms                      sim_check
 iadtm_fpga/xilinx/zedboard_xc7z020/snes                     check
+iadtm_fpga/xilinx/zedboard_xc7z020/s32x                     sim_check
 iadtm_fpga/xilinx/zedboard_xc7z020/ss                       sim_check
 iadtm_fpga/xilinx/zedboard_xc7z020/tg16                     check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_trace_parity_check
@@ -155,6 +156,7 @@ skip iadtm_fpga/xilinx/zedboard_xc7z020/ng                   benches are the tar
 skip iadtm_fpga/xilinx/zedboard_xc7z020/ps1                  benches are the targets above
 skip iadtm_fpga/xilinx/zedboard_xc7z020/sms                  benches are the targets above
 skip iadtm_fpga/xilinx/zedboard_xc7z020/snes                 benches are the targets above
+skip iadtm_fpga/xilinx/zedboard_xc7z020/s32x                 benches are the targets above
 skip iadtm_fpga/xilinx/zedboard_xc7z020/ss                   benches are the targets above
 skip iadtm_fpga/xilinx/zedboard_xc7z020/tg16                 benches are the targets above
 skip iadtm_ip/units/peripheral/pmod/iCESugar_usbhost Verilator has no highz drive strength: questa_all above

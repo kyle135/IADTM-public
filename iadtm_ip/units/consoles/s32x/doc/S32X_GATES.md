@@ -13,7 +13,7 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | [4](#gate-4-the-vdp) | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Closed 2026-12-19 |
 | [5](#gate-5-mixing-and-pwm) | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Closed 2026-12-19 |
 | [6](#gate-6-the-whole-console-in-simulation) | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | Closed 2026-12-19 |
-| 7 | ZedBoard image | Timing met; the demo runs on the board | Next |
+| [7](#gate-7-the-zedboard-image) | ZedBoard image | Timing met; the demo runs on the board | Open: built with timing met 2026-12-19; not yet run on a board |
 | 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | |
 
 "Closed" means that the gate passed its own
@@ -398,3 +398,28 @@ with `make questa_all` and in Verilator, on the source with `mot_68000` rev 1.40
 - The level of the PWM beside the Mega Drive's sound.
 - `s32x_play_top` keeps a bank write (`/TIME`) that comes in the same clock as a write to the
   cartridge. The board's top must do the same: Gate 7.
+
+## Gate 7: The ZedBoard Image
+
+**Open.** The image is built and meets timing. It has not been run on a board, which the gate needs.
+
+**Built** in [`zedboard_xc7z020/s32x`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md): the
+Mega Drive's image with `s32x` in `md`'s place.
+
+| Question left for this gate | Answer |
+| --- | --- |
+| The SDRAM and the cartridge on one DDR port, or two | Two: the SDRAM has `S_AXI_HP1`, so it does not wait for the cartridge's line fills. The PS wrapper is the PS1's |
+| A mapper's register write in the same clock as a cartridge write | The board's core keeps it until a clock without one |
+| Five bits a colour on a 4-bit port | The lowest is dropped. The Mega Drive's colours are exact that way, and dithering would spoil them |
+| The reset button | SW5 up and BTNR. BTNC is power off and on |
+
+**The build** (Vivado 2024.2, default directives): 45,200 LUTs (85%), 98% of the slices, 133 of 140 block RAM
+tiles; setup slack +0.122 ns, hold +0.023 ns at 53.69 MHz, no failing path and none without a constraint.
+
+**Checks.** `make sim_check` there, five runs in Verilator: the demo from the DDR and from an SD card; BTNC in the
+middle of an SDRAM burst; the reset button; no cartridge. In each run with a picture, the VGA picture is compared
+dot for dot with the console's, and both DDR ports are watched for faults.
+
+**Left for the board:** the [board test](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md#board-test)
+(picture, music, pad, both resets), and `make read`, which shows the SH-2s' program counters and the error bits over
+JTAG. The DDR's latency under both ports' load is not measured.

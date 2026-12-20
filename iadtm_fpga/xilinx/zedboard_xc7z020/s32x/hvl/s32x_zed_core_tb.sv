@@ -1,0 +1,336 @@
+// Author: Kyle D. Gilsdorf
+`timescale 1ns/1ps
+`default_nettype none
+//---------------------------------------------------------------------------------------
+// s32x_zed_core with models of the PS DDR behind both ports: the cartridge's S_AXI_HP0
+// (../snes/hvl/axi3_ddr_model.sv, random handshakes and a 6-24 clock read latency) and the
+// SDRAM's S_AXI_HP1 (ss_axi_ddr_model.sv at the latency measured on the board, with jitter).
+// The SDRAM starts with random contents, as the DDR does.
+//
+//   +ROM=<rom.bin> +DESC=<desc.bin>   the files md_cart_image.py makes, preloaded as xsdb
+//                    would write them
+//   +SD=<card.img>   instead: an SD card image (sw/zedboard_sd_image.py, tag 32X) that the
+//                    loader must copy into the DDR (+ROM may still name the ROM, to check
+//                    the copy)
+//   +frames=N        VGA frames to run after the console starts, or after the last reset
+//                    (default 20)
+//   +ppm=<file>      the last frame's picture (320 x 448)
+//   +btnc=N          press BTNC in VGA frame N, with bursts on both ports: power-on again
+//   +button=N        then, in frame N after that, SW5 and BTNR: the reset button
+//   +nodesc          expect no descriptor: LD5 on and the console held in reset
+//
+// Checks: the console starts and its 68000 does not halt; both SH-2s run the demo from the
+// SDRAM and the 32X is on (ADEN); VGA horizontal sync every 1,710 clocks and vertical every
+// 896,040; each VGA dot is the console's, less the lowest bit of each colour, on both of its
+// lines; at least 32 colours; the sound's left channel spans at least 1,024; no AXI
+// protocol fault on either port; the LEDs; o_mon.
+//---------------------------------------------------------------------------------------
+module s32x_zed_core_tb;
+
+    localparam int    MEM_BYTES = (4 << 20) + 4096;
+    localparam int    W = 320, H = 448;
+
+    logic clk = 0, clk_codec = 0, clk_100 = 0;
+    always #9.312 clk = !clk;
+    always @(posedge clk) clk_codec <= !clk_codec;
+    always #5 clk_100 = !clk_100;
+
+    logic        rst_n = 0, ps_rst_n = 0, mon_sel = 0;
+    logic [3:0]  btn = '0;
+    logic [7:0]  sw  = '0;
+    wire  [7:0]  led;
+    wire  [63:0] mon;
+    wire  [3:0]  vr, vg, vb;
+    wire         vhs, vvs, run, no_rom, frame, halted;
+    wire signed [15:0] snd_l, snd_r;
+
+    wire  [31:0] araddr, awaddr, beat_adr;
+    wire  [3:0]  arlen, awlen;
+    wire         arvalid, arready, rready, rvalid, rlast;
+    wire         awvalid, awready, wvalid, wready, wlast, bvalid, bready, beat_we;
+    wire  [63:0] rdata, wdata, beat_dat;
+    wire  [1:0]  rresp, bresp;
+    wire  [31:0] m_araddr, m_awaddr;
+    wire  [3:0]  m_arlen;
+    wire         m_arvalid, m_arready, m_rready, m_rvalid, m_rlast;
+    wire         m_awvalid, m_awready, m_wvalid, m_wready, m_bvalid, m_bready;
+    wire  [63:0] m_rdata, m_wdata;
+    wire  [7:0]  m_wstrb;
+    wire  [1:0]  m_rresp, m_bresp;
+    int          ddr_errors, ddr_reads, ddr_writes, sd_reads, sd_bad, wr_faults, wr_bursts;
+
+    tri1 usb1_dp, usb1_dn, usb2_dp, usb2_dn, scl, sda;
+    wire sd_cs, sd_sclk, sd_mosi, sd_miso, sd_loaded, scl_oen, sda_oen, bclk, lrclk, sdata;
+
+    s32x_zed_core #( .TIMEOUT ( 4096 ) ) u_core (
+        .i_clk ( clk ), .i_clk_codec ( clk_codec ), .i_clk_100 ( clk_100 ),
+        .i_locked ( 1'b1 ), .i_rst_n ( rst_n ), .i_ps_rst_n ( ps_rst_n ),
+        .i_btn ( btn ), .i_sw ( sw ), .o_led ( led ),
+        .o_vga_r ( vr ), .o_vga_g ( vg ), .o_vga_b ( vb ), .o_vga_hs ( vhs ), .o_vga_vs ( vvs ),
+        .o_ac_bclk ( bclk ), .o_ac_lrclk ( lrclk ), .o_ac_sdata ( sdata ),
+        .o_ac_scl_oen ( scl_oen ), .i_ac_scl ( scl ), .o_ac_sda_oen ( sda_oen ), .i_ac_sda ( sda ),
+        .io_usb1_dp ( usb1_dp ), .io_usb1_dn ( usb1_dn ), .io_usb2_dp ( usb2_dp ), .io_usb2_dn ( usb2_dn ),
+        .o_sd_cs ( sd_cs ), .o_sd_sclk ( sd_sclk ), .o_sd_mosi ( sd_mosi ), .i_sd_miso ( sd_miso ),
+        .o_araddr ( araddr ), .o_arvalid ( arvalid ), .i_arready ( arready ), .o_arlen ( arlen ),
+        .i_rdata ( rdata ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ),
+        .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awlen ( awlen ), .o_awvalid ( awvalid ), .i_awready ( awready ),
+        .o_wdata ( wdata ), .o_wlast ( wlast ), .o_wvalid ( wvalid ), .i_wready ( wready ),
+        .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
+        .o_ram_araddr ( m_araddr ), .o_ram_arvalid ( m_arvalid ), .i_ram_arready ( m_arready ),
+        .o_ram_arlen ( m_arlen ), .i_ram_rdata ( m_rdata ), .i_ram_rresp ( m_rresp ),
+        .i_ram_rlast ( m_rlast ), .i_ram_rvalid ( m_rvalid ), .o_ram_rready ( m_rready ),
+        .o_ram_awaddr ( m_awaddr ), .o_ram_awvalid ( m_awvalid ), .i_ram_awready ( m_awready ),
+        .o_ram_wdata ( m_wdata ), .o_ram_wstrb ( m_wstrb ), .o_ram_wvalid ( m_wvalid ),
+        .i_ram_wready ( m_wready ), .i_ram_bresp ( m_bresp ), .i_ram_bvalid ( m_bvalid ),
+        .o_ram_bready ( m_bready ),
+        .i_mon_sel ( mon_sel ), .o_mon ( mon ),
+        .o_run ( run ), .o_no_rom ( no_rom ), .o_sd_loaded ( sd_loaded ), .o_frame ( frame ),
+        .o_snd_l ( snd_l ), .o_snd_r ( snd_r ), .o_halted ( halted ));
+
+    axi3_ddr_model #( .MEM_BYTES ( MEM_BYTES ) ) ddr (
+        .i_clk ( clk ), .i_dead ( 1'b0 ),
+        .i_araddr ( araddr ), .i_arlen ( arlen ), .i_arvalid ( arvalid ), .o_arready ( arready ),
+        .o_rdata ( rdata ), .o_rresp ( rresp ), .o_rlast ( rlast ), .o_rvalid ( rvalid ),
+        .i_rready ( rready ),
+        .i_awaddr ( 32'd0 ), .i_awvalid ( 1'b0 ), .o_awready ( ), .i_wdata ( 64'd0 ),
+        .i_wlast ( 1'b1 ), .i_wvalid ( 1'b0 ), .o_wready ( ), .o_bresp ( ), .o_bvalid ( ),
+        .i_bready ( 1'b1 ),
+        .o_errors ( ddr_errors ), .o_reads ( ddr_reads ), .o_writes ( ddr_writes ));
+
+    // The reset of this model is the PS's, not the console's: a burst goes on through BTNC
+    ss_axi_ddr_model #( .BASE ( 32'h1080_0000 ), .BYTES ( 1 << 18 ), .RLAT ( 14 ), .RGAP ( 1 ),
+                        .WLAT ( 8 ), .JITTER ( 6 ) ) sdram (
+        .i_clk ( clk ), .i_rst_n ( ps_rst_n ),
+        .i_araddr ( m_araddr ), .i_arid ( 6'd0 ), .i_arlen ( m_arlen ), .i_arsize ( 2'b11 ),
+        .i_arburst ( 2'b01 ), .i_arvalid ( m_arvalid ), .o_arready ( m_arready ),
+        .o_rdata ( m_rdata ), .o_rid ( ), .o_rresp ( m_rresp ), .o_rlast ( m_rlast ),
+        .o_rvalid ( m_rvalid ), .i_rready ( m_rready ),
+        .i_awaddr ( m_awaddr ), .i_awid ( 6'd0 ), .i_awlen ( 4'd0 ), .i_awsize ( 2'b11 ),
+        .i_awburst ( 2'b01 ), .i_awvalid ( m_awvalid ), .o_awready ( m_awready ),
+        .i_wdata ( m_wdata ), .i_wid ( 6'd0 ), .i_wstrb ( m_wstrb ), .i_wlast ( 1'b1 ),
+        .i_wvalid ( m_wvalid ), .o_wready ( m_wready ),
+        .o_bid ( ), .o_bresp ( m_bresp ), .o_bvalid ( m_bvalid ), .i_bready ( m_bready ));
+
+    zedboard_sd_card_model card (
+        .i_cs ( sd_cs ), .i_sclk ( sd_sclk ), .i_mosi ( sd_mosi ), .o_miso ( sd_miso ),
+        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ));
+
+    zedboard_axi_write_model wr (
+        .i_clk ( clk ), .i_awaddr ( awaddr ), .i_awlen ( awlen ), .i_awvalid ( awvalid ),
+        .o_awready ( awready ), .i_wdata ( wdata ), .i_wlast ( wlast ), .i_wvalid ( wvalid ),
+        .o_wready ( wready ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ),
+        .o_beat_we ( beat_we ), .o_beat_adr ( beat_adr ), .o_beat_dat ( beat_dat ),
+        .o_faults ( wr_faults ), .o_bursts ( wr_bursts ));
+
+    // The written beats into the read model's memory
+    always @(posedge clk) if (beat_we)
+        for (int i = 0; i < 8; i++) ddr.mem[int'(beat_adr - 32'h1000_0000) + i] = beat_dat[8*i +: 8];
+
+    function automatic int load(string path, int at);
+        int fd, n; logic [7:0] b;
+        fd = $fopen(path, "rb");
+        if (fd == 0) $fatal(1, "FAIL: cannot open %s", path);
+        n = 0;
+        while ($fread(b, fd) == 1) begin ddr.mem[at + n] = b; n++; end
+        $fclose(fd);
+        return n;
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // The console's picture, and VGA against it
+    //-----------------------------------------------------------------------------------
+    longint      cyc = 0, last_hs = -1, last_vs = -1;
+    int          vframe = 0;            // VGA frames since the start or the last reset
+    bit          pressed = 0;           // The reset button: the Mega Drive's raster starts again
+    wire         checks = run && vframe >= 2 && !pressed;
+    int          hs_bad = 0, vs_bad = 0, dot_bad = 0, dots = 0;
+    logic [11:0] want [0:255][0:W-1];   // The console's lines, 4 bits a colour
+    int          want_n [0:255];        // and their dots
+    int          iy = 0, ix = 0;
+    bit          ihs_q = 1, ivs_q = 1, hs_q = 1, vs_q = 1;
+    int          y = -1, x = 0, sub = 0, div = 4;
+    logic [11:0] pic [0:H-1][0:W-1];
+    bit          seen [logic [11:0]];
+
+    always @(posedge clk) begin : CONSOLE
+        ihs_q <= u_core.w_hsync_n;
+        ivs_q <= u_core.w_vsync_n;
+        if (u_core.w_pix_ce && u_core.w_de && iy < 256 && ix < W) begin
+            want[iy][ix] = {u_core.w_r[4:1], u_core.w_g[4:1], u_core.w_b[4:1]};
+            ix++;
+            want_n[iy] = ix;
+        end
+        if (ihs_q && !u_core.w_hsync_n) begin
+            if (ix > 0) iy++;
+            ix = 0;
+        end
+        if (ivs_q && !u_core.w_vsync_n) iy = 0;
+    end
+
+    always @(posedge clk) begin : VGA
+        cyc++;
+        hs_q <= vhs;
+        vs_q <= vvs;
+        if (hs_q && !vhs) begin
+            if (last_hs >= 0 && checks && (cyc - last_hs) != 1710) begin
+                hs_bad++; $display("hsync period %0d at frame %0d", cyc - last_hs, vframe);
+            end
+            last_hs = cyc;
+            if (y >= 0) y++;
+            x = 0; sub = 0;
+        end
+        if (vs_q && !vvs) begin
+            if (last_vs >= 0 && checks && (cyc - last_vs) != 896040) begin
+                vs_bad++; $display("vsync period %0d at frame %0d", cyc - last_vs, vframe);
+            end
+            last_vs = cyc;
+            if (run) vframe++;
+            y = -1;
+        end
+        // Picture lines: the first with de after vsync is line 0
+        if (u_core.u_vga.o_de && checks) begin
+            if (y < 0) y = 0;
+            if (x == 0 && sub == 0) div = (want_n[y >> 1] > 256) ? 4 : 5;
+            if (sub == 0 && y < H && x < W) begin
+                pic[y][x] = {vr, vg, vb};
+                dots++;
+                if ({vr, vg, vb} != want[y >> 1][x]) begin
+                    if (dot_bad < 5) $display("frame %0d line %0d dot %0d: VGA %03h, console %03h",
+                                              vframe, y, x, {vr, vg, vb}, want[y >> 1][x]);
+                    dot_bad++;
+                end
+                x++;
+            end
+            sub = (sub == div - 1) ? 0 : sub + 1;
+        end
+    end
+
+    // Sound range, and the SH-2s' progress in the SDRAM (06xx_xxxx)
+    int          snd_min = 0, snd_max = 0;
+    longint      ran [2] = '{0, 0};
+    always @(posedge clk) if (run && vframe >= 2) begin
+        if (snd_l < snd_min) snd_min = snd_l;
+        if (snd_l > snd_max) snd_max = snd_l;
+        for (int c = 0; c < 2; c++)
+            if (u_core.u_s32x.o_sh2_retire[c] && u_core.w_pc[c][31:24] == 8'h06) ran[c]++;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Run
+    //-----------------------------------------------------------------------------------
+    task automatic wait_run(string what);
+        int n = 0;
+        while (!run) begin
+            @(posedge clk);
+            if (++n == 4000000) $fatal(1, "FAIL: the console never started %s (LEDs %08b)", what, led);
+        end
+        $display("running at clock %0d %s (%0d SD blocks read, %0d bursts written)", cyc, what, sd_reads, wr_bursts);
+    endtask
+
+    task automatic restart_counts();
+        vframe = 0; snd_min = 0; snd_max = 0; ran = '{0, 0};
+    endtask
+
+    initial begin
+        string rom_path, desc_path, ppm;
+        int frames, fd, colours, btnc_at, button_at;
+        bit use_sd;
+        logic [63:0] m0, m1;
+        frames = 20; btnc_at = -1; button_at = -1;
+        void'($value$plusargs("frames=%d", frames));
+        void'($value$plusargs("btnc=%d", btnc_at));
+        void'($value$plusargs("button=%d", button_at));
+        use_sd = $test$plusargs("SD=");
+        for (int i = 0; i < (1 << 18); i++) sdram.mem[i] = 8'($urandom);
+        if (!use_sd) begin
+            if (!$value$plusargs("ROM=%s", rom_path)) $fatal(1, "usage: +ROM=<rom.bin> [+DESC=<desc.bin>] or +SD=<img>");
+            $display("ROM: %0d bytes", load(rom_path, 0));
+            if ($value$plusargs("DESC=%s", desc_path)) void'(load(desc_path, 4 << 20));
+        end
+
+        repeat (20) @(posedge clk);
+        rst_n = 1;
+        repeat (200) @(posedge clk);
+        if (arvalid || m_arvalid || m_awvalid || awvalid) $fatal(1, "FAIL: a request before the PS released the PL");
+        ps_rst_n = 1;
+
+        if ($test$plusargs("nodesc")) begin
+            repeat (1000000) @(posedge clk);
+            if (!no_rom || run || !led[5]) $fatal(1, "FAIL: no descriptor, but no_rom %0b run %0b LEDs %08b", no_rom, run, led);
+            $display("PASS: no descriptor: the console held in reset, LEDs %08b", led);
+            $finish;
+        end
+
+        wait_run("at power-on");
+        if (use_sd && (!sd_loaded || wr_faults != 0)) $fatal(1, "FAIL: SD load: loaded %0b, %0d write faults", sd_loaded, wr_faults);
+        if (use_sd && $value$plusargs("ROM=%s", rom_path)) begin : COPY_CHECK
+            int fd2, k, bad; logic [7:0] b2;
+            fd2 = $fopen(rom_path, "rb"); k = 0; bad = 0;
+            while ($fread(b2, fd2) == 1) begin if (ddr.mem[k] != b2) bad++; k++; end
+            $fclose(fd2);
+            if (bad != 0) $fatal(1, "FAIL: %0d of %0d ROM bytes wrong in the DDR", bad, k);
+            $display("SD: the ROM's %0d bytes are in the DDR", k);
+        end
+
+        if (btnc_at >= 0) begin
+            wait (vframe == btnc_at);
+            // In the middle of a burst on the SDRAM's port
+            do @(posedge clk); while (!(m_rvalid && m_rready && !m_rlast));
+            rst_n = 0;
+            repeat (1000) @(posedge clk);
+            if (run) $fatal(1, "FAIL: the console runs with BTNC held");
+            rst_n = 1;
+            wait_run("after BTNC");
+            restart_counts();
+        end
+        if (button_at >= 0) begin
+            wait (vframe == button_at);
+            if (!u_core.w_aden || ran[0] < 1000 || ran[1] < 1000)
+                $fatal(1, "FAIL: before the button: ADEN %0b, the SH-2s ran %0d and %0d", u_core.w_aden, ran[0], ran[1]);
+            pressed = 1; sw[5] = 1; btn[0] = 1;
+            repeat (700000) @(posedge clk);
+            if (u_core.u_s32x.r_md_rst_n || !run) $fatal(1, "FAIL: the button did not hold the Mega Drive in reset");
+            btn[0] = 0;
+            repeat (600000) @(posedge clk);
+            if (!u_core.u_s32x.r_md_rst_n || !u_core.w_aden) $fatal(1, "FAIL: the button did not let go, or ADEN was lost");
+            sw[5] = 0; pressed = 0;
+            $display("reset button pressed and let go at clock %0d", cyc);
+            restart_counts();
+        end
+
+        wait (vframe == frames);
+        mon_sel = 0; repeat (10) @(posedge clk); m0 = mon;
+        mon_sel = 1; repeat (10) @(posedge clk); m1 = mon;
+        for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < W; xx++) seen[pic[yy][xx]] = 1;
+        colours = seen.num();
+        if ($value$plusargs("ppm=%s", ppm)) begin
+            fd = $fopen(ppm, "wb");
+            $fwrite(fd, "P6\n%0d %0d\n255\n", W, H);
+            for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < W; xx++)
+                $fwrite(fd, "%c%c%c", 17 * pic[yy][xx][11:8], 17 * pic[yy][xx][7:4], 17 * pic[yy][xx][3:0]);
+            $fclose(fd);
+        end
+        $display("VGA: %0d dots compared, %0d wrong; %0d hsync and %0d vsync periods wrong; %0d colours",
+                 dots, dot_bad, hs_bad, vs_bad, colours);
+        $display("SH-2s: %0d and %0d instructions from the SDRAM; sound: left %0d..%0d", ran[0], ran[1], snd_min, snd_max);
+        $display("DDR: %0d line reads, %0d faults; SDRAM: %0d reads, %0d writes, %0d faults; LEDs %08b; mon %016h %016h",
+                 ddr_reads, ddr_errors, sdram.n_reads, sdram.n_writes, sdram.n_bad + sdram.n_proto, led, m0, m1);
+        if (halted) $fatal(1, "FAIL: the 68000 halted");
+        if (!u_core.w_aden) $fatal(1, "FAIL: the 32X is off");
+        if (ran[0] < 1000 || ran[1] < 1000) $fatal(1, "FAIL: an SH-2 does not run the demo");
+        if (hs_bad != 0 || vs_bad != 0) $fatal(1, "FAIL: sync periods");
+        if (dots == 0 || dot_bad != 0) $fatal(1, "FAIL: the VGA picture is not the console's");
+        if (colours < 32) $fatal(1, "FAIL: %0d colours", colours);
+        if (snd_max - snd_min < 1024) $fatal(1, "FAIL: no music");
+        if (ddr_errors != 0 || sdram.n_bad + sdram.n_proto != 0) $fatal(1, "FAIL: AXI faults");
+        if (!led[1] || led[5] || led[4]) $fatal(1, "FAIL: LEDs %08b", led);
+        if (m0[63:56] != 8'h06 && m0[63:56] != 8'h00 && m0[63:56] != 8'h20 && m0[63:56] != 8'h02) $fatal(1, "FAIL: mon's PCs");
+        // {aden, halted, errors, no_rom, codec, run}
+        if (m1[31:16] == 0 || m1[8:2] != 7'b1000000 || !m1[0] || m1[9] != use_sd) $fatal(1, "FAIL: mon's status");
+        $display("PASS");
+        $finish;
+    end
+
+endmodule
+`default_nettype wire
