@@ -18,9 +18,14 @@
 //           GET_DESCRIPTOR(device, 8 bytes)   -> bMaxPacketSize0
 //           SET_ADDRESS(1), then two idle frames
 //           GET_DESCRIPTOR(configuration, up to 64 bytes) -> bConfigurationValue, the
-//              first HID interface (class 3) and its first interrupt IN endpoint
+//              first HID interface (class 3) or XInput interface (vendor class FF,
+//              subclass 5D, protocol 01: an Xbox 360 style pad) and its first interrupt
+//              IN endpoint
 //           SET_CONFIGURATION
 //           SET_PROTOCOL(boot), only for a boot-subclass interface; a STALL is accepted
+//           XInput only: the vendor request C1 01 0100 0000 0014 (read 20 bytes) that
+//              Windows and Linux send and some third-party pads wait for before they
+//              report; a STALL is accepted
 //      4. Polling: an IN to the HID endpoint every min(bInterval, POLL_MAX_MS) frames,
 //         DATA0/DATA1 toggling from DATA0. Each new report's first eight bytes appear
 //         on o_report with o_report_valid. A repeated toggle (our ACK was lost) is
@@ -100,6 +105,7 @@ module usbh_hid_host
     localparam logic [3:0] S_SETPROTO = 4'd5;
     localparam logic [3:0] S_POLL     = 4'd6;
     localparam logic [3:0] S_NOHID    = 4'd7;   // Configured, but nothing to poll
+    localparam logic [3:0] S_XINIT    = 4'd8;   // XInput start request
     // Control-transfer stages
     localparam logic [1:0] C_SETUP    = 2'd0;
     localparam logic [1:0] C_DATAIN   = 2'd1;
@@ -254,6 +260,7 @@ module usbh_hid_host
     logic [7:0]           r_t_sub;              //   subclass
     logic                 r_in_hid;             // Inside the chosen HID interface
     logic                 r_hid_found;          // A HID interface was found
+    logic                 r_t_xin;              // It is an XInput interface
     logic [7:0]           r_ifn;                // Its bInterfaceNumber
     logic [7:0]           r_sub;                // Its subclass
     logic [7:0]           r_proto;              // Its protocol
@@ -270,12 +277,14 @@ module usbh_hid_host
     wire  [63:0]          w_setup_getcfg  = 64'h0040_0000_0200_0680;
     wire  [63:0]          w_setup_setcfg  = {40'h00_0000_0000, r_cfg_value, 8'h09, 8'h00};
     wire  [63:0]          w_setup_setpro  = {24'h00_0000, r_ifn, 16'h0000, 8'h0B, 8'h21};
+    wire  [63:0]          w_setup_xinit   = 64'h0014_0000_0100_01C1;
     logic [63:0]          c_setup;              // Setup packet for the current step
     logic [6:0]           c_ctl_addr;           // Address for the current step
     wire  [15:0]          w_wlength = c_setup[63:48];
     wire                  w_is_ctl  = (r_step == S_GETDEV) || (r_step == S_SETADDR) ||
                                       (r_step == S_GETCFG) || (r_step == S_SETCFG) ||
-                                      (r_step == S_SETPROTO);
+                                      (r_step == S_SETPROTO) || (r_step == S_XINIT);
+    wire                  w_optional = (r_step == S_SETPROTO) || (r_step == S_XINIT);
     wire                  w_res_data = (w_x_res == RES_DATA0) || (w_x_res == RES_DATA1);
     wire                  w_res_tog  = (w_x_res == RES_DATA1);
 
@@ -286,6 +295,7 @@ module usbh_hid_host
                              c_ctl_addr = 7'd0;                               end
             S_GETCFG:  begin c_setup = w_setup_getcfg; c_ctl_addr = DEV_ADDR; end
             S_SETCFG:  begin c_setup = w_setup_setcfg; c_ctl_addr = DEV_ADDR; end
+            S_XINIT:   begin c_setup = w_setup_xinit;  c_ctl_addr = DEV_ADDR; end
             default:   begin c_setup = w_setup_setpro; c_ctl_addr = DEV_ADDR; end
         endcase
     end : SETUP_SELECT
@@ -355,6 +365,7 @@ module usbh_hid_host
             r_t_sub        <= 8'd0;
             r_in_hid       <= 1'b0;
             r_hid_found    <= 1'b0;
+            r_t_xin        <= 1'b0;
             r_ifn          <= 8'd0;
             r_sub          <= 8'd0;
             r_proto        <= 8'd0;
@@ -400,6 +411,7 @@ module usbh_hid_host
                     r_errs      <= 4'd0;
                     r_mps0      <= 7'd8;
                     r_hid_found <= 1'b0;
+                    r_t_xin     <= 1'b0;
                     r_ep_found  <= 1'b0;
                     r_cfg_value <= 8'd1;
                     r_conn_line <= w_line;
@@ -560,8 +572,7 @@ module usbh_hid_host
                                             else if (w_x_res == RES_NAK) begin
                                                 r_errs <= 4'd0;
                                             end
-                                            else if (w_x_res == RES_STALL &&
-                                                     r_step == S_SETPROTO) begin
+                                            else if (w_x_res == RES_STALL && w_optional) begin
                                                 l_ctl_done = 1'b1;  // Optional request
                                             end
                                             else begin
@@ -569,8 +580,8 @@ module usbh_hid_host
                                             end
                                         end
                                     endcase
-                                    // A STALL in the setup stage of SET_PROTOCOL is also fine.
-                                    if (l_fail && w_x_res == RES_STALL && r_step == S_SETPROTO) begin
+                                    // A STALL in another stage of an optional request is also fine.
+                                    if (l_fail && w_x_res == RES_STALL && w_optional) begin
                                         l_fail     = 1'b0;
                                         l_ctl_done = 1'b1;
                                     end
@@ -601,12 +612,14 @@ module usbh_hid_host
                                                 r_poll_cnt <= 8'd0;
                                                 if (!r_hid_found || !r_ep_found)
                                                     r_step <= S_NOHID;
+                                                else if (r_t_xin)
+                                                    r_step <= S_XINIT;
                                                 else if (r_sub == 8'd1)
                                                     r_step <= S_SETPROTO;
                                                 else
                                                     r_step <= S_POLL;
                                             end
-                                            default:   r_step <= S_POLL;   // S_SETPROTO
+                                            default:   r_step <= S_POLL;   // S_SETPROTO, S_XINIT
                                         endcase
                                     end
                                 end : CTL_RESULT
@@ -651,8 +664,12 @@ module usbh_hid_host
                                         if (r_doff == 8'd5) r_t_class <= l_b;
                                         if (r_doff == 8'd6) r_t_sub   <= l_b;
                                         if (r_doff == 8'd7) begin
-                                            if (!r_hid_found && r_t_class == 8'd3) begin
+                                            if (!r_hid_found &&
+                                                (r_t_class == 8'd3 ||
+                                                 (r_t_class == 8'hFF && r_t_sub == 8'h5D &&
+                                                  l_b == 8'h01))) begin
                                                 r_hid_found <= 1'b1;
+                                                r_t_xin     <= (r_t_class == 8'hFF);
                                                 r_ifn       <= r_t_ifn;
                                                 r_sub       <= r_t_sub;
                                                 r_proto     <= l_b;

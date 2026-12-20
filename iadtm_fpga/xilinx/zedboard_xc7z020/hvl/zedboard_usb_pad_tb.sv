@@ -6,7 +6,9 @@
 // low-speed one in each socket: both set up; each button's report (as recorded from the
 // real controller) gives its one bit on the right pad and no other; a diagonal; a report
 // that is not this controller's is ignored; unplugging releases the buttons and clears
-// o_present without touching the other pad. Runs in xsim (strengths on the bus).
+// o_present without touching the other pad. Then a full-speed XInput pad (the AD-T408's
+// descriptors) in the bottom socket: each button by position, and its other report
+// kinds ignored. Runs in xsim (strengths on the bus).
 //---------------------------------------------------------------------------------------
 module zedboard_usb_pad_tb;
     localparam int MS = 24_000;                 // Clocks per (shortened) millisecond
@@ -16,6 +18,7 @@ module zedboard_usb_pad_tb;
 
     wire  p1, n1, p2, n2;
     logic at1 = 0, at2 = 0;
+    logic xin = 0;                              // The bottom socket holds the XInput pad
     wire  [11:0] pad1, pad2;
     wire  [1:0]  present;
     wire  [11:0] pp1, pp2;                      // By player
@@ -30,7 +33,16 @@ module zedboard_usb_pad_tb;
         .io_usb2_dp(p2), .io_usb2_dn(n2), .o_pad1(pad1), .o_pad2(pad2), .o_present(present),
         .o_p1(pp1), .o_p2(pp2), .o_two(two));
     usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev1 (.i_attach(at1), .dp(p1), .dn(n1));
-    usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev2 (.i_attach(at2), .dp(p2), .dn(n2));
+    usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev2 (.i_attach(at2 && !xin), .dp(p2), .dn(n2));
+    usb_hid_dev_model #(.LS(1'b0), .MPS0(8), .HID_EP(1), .RPT_LEN(20), .XINPUT(1'b1)) dev3 (.i_attach(at2 && xin), .dp(p2), .dn(n2));
+    // XInput report: 00 14, buttons (bytes 2-3), then triggers and sticks at rest
+    function automatic logic [255:0] xrpt(input logic [15:0] b);
+        return {96'h0, 64'h0000_0000_0000_0000, b, 16'h1400};
+    endfunction
+    // Each SNES-order bit's XInput button: Up Down Left Right, A(B) B(A) X(Y) Y(X), LB RB Back Start
+    logic [15:0] xb [0:11] = '{16'h0001, 16'h0002, 16'h0004, 16'h0008,
+                               16'h1000, 16'h2000, 16'h4000, 16'h8000,
+                               16'h0100, 16'h0200, 16'h0020, 16'h0010};
 
     int pass_count = 0, fail_count = 0;
     task automatic check(input bit ok, input string what);
@@ -79,6 +91,28 @@ module zedboard_usb_pad_tb;
         for (int t = 0; t < 60 && present != 2'b10; t++) ms(1);
         ms(4); dev2.queue_report(r[11]); ms(8);
         check(!two && pp1 == 12'(1 << 11) && pp2 == 0, $sformatf("bottom pad alone is player 1 (%b %b)", present, pp1));
+        // The XInput pad in the bottom socket
+        at2 = 0; ms(2);
+        check(present == 2'b00, "bottom unplugged");
+        xin = 1; at2 = 1;
+        for (int t = 0; t < 60 && present != 2'b10; t++) ms(1);
+        check(present == 2'b10, $sformatf("XInput pad set up (%b)", present));
+        check(dev3.xinit == 1, "XInput start request sent once");
+        ms(4);
+        check(pad2 == 0, "XInput: nothing pressed before the first report");
+        for (int k = 0; k < 12; k++) begin
+            dev3.queue_report(xrpt(xb[k])); ms(8);
+            check(pad2 == 12'(1 << k), $sformatf("XInput %s: bottom pad %b", name[k], pad2));
+        end
+        dev3.queue_report(xrpt(16'h00C0)); ms(8);
+        check(pad2 == 0, $sformatf("XInput: L3, R3 map to nothing (%b)", pad2));
+        dev3.queue_report(xrpt(16'h1005)); ms(8);
+        check(pad2 == 12'b0000_0001_0101, $sformatf("XInput: Up Left B together (%b)", pad2));
+        dev3.queue_report(256'h00_0000_0003_0301); ms(8);   // LED status report (01 03 ...)
+        check(pad2 == 12'b0000_0001_0101, "XInput: an LED report is ignored");
+        dev3.queue_report({96'h0, 64'h0000_0000_0000_FFFF, 16'h0000, 16'h1400}); ms(8);
+        check(pad2 == 0, "XInput: triggers alone press nothing");
+        check(!two && pp1 == pad2, "XInput pad alone is player 1");
         $display("zedboard_usb_pad_tb: %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count == 0) $display("SIMULATION PASS"); else $display("SIMULATION FAIL");
         $finish;

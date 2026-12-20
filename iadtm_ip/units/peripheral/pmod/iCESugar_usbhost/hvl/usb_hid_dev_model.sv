@@ -20,6 +20,11 @@
 //      CORRUPT_FIRST_RPT sends the first report once with a bad CRC16 (the host must
 //      not ACK it, so the model sends it again).
 //
+//      XINPUT makes it an Xbox 360 style pad instead: the device and configuration
+//      descriptors of an izdtech AD-T408 as read on a PC (lsusb, 2026-12-20; 139
+//      bytes, four vendor interfaces), 20-byte reports on endpoint 0x81, and an answer
+//      to the vendor request C1 01 (or a STALL with STALL_XINIT); xinit counts them.
+//
 //      Reports are queued with queue_report() and sent, one per poll, as DATA0/DATA1;
 //      a report leaves the queue when the host ACKs it.
 //
@@ -37,7 +42,9 @@ module usb_hid_dev_model
     parameter int  RPT_LEN          = 8,        // Report length
     parameter bit  STALL_SETPROTO   = 1'b0,     // STALL SET_PROTOCOL
     parameter bit  NAK_FIRST_DATA   = 1'b0,     // NAK the first IN of each data stage
-    parameter bit  CORRUPT_FIRST_RPT = 1'b0     // First report once with a bad CRC
+    parameter bit  CORRUPT_FIRST_RPT = 1'b0,    // First report once with a bad CRC
+    parameter bit  XINPUT           = 1'b0,     // An Xbox 360 style pad (see above)
+    parameter bit  STALL_XINIT      = 1'b0      // STALL the XInput start request
 )  (
     input  wire    i_attach,                    // Device plugged in
     inout  wire    dp,                          // D+
@@ -83,7 +90,7 @@ module usb_hid_dev_model
     // Descriptors
     //-----------------------------------------------------------------------------------
     reg [7:0] dev_desc [0:17];
-    reg [7:0] cfg_desc [0:63];
+    reg [7:0] cfg_desc [0:255];
     integer   cfg_len;
 
     initial begin : DESCRIPTORS
@@ -116,6 +123,28 @@ module usb_hid_dev_model
         cfg_desc[0] = 8'd9; cfg_desc[1] = 8'h02; cfg_desc[2] = n[7:0]; cfg_desc[3] = 8'h00;
         cfg_desc[4] = VENDOR_IF_FIRST ? 8'd2 : 8'd1; cfg_desc[5] = 8'd1; cfg_desc[6] = 8'd0;
         cfg_desc[7] = 8'hA0; cfg_desc[8] = 8'd50;
+        if (XINPUT) begin : XBOX360
+            reg [8*18-1:0]  dd;
+            reg [8*139-1:0] cd;
+            dd = 144'h12_01_00_02_FF_FF_FF_08_5E_04_8E_02_05_01_00_02_03_01;
+            cd = {72'h09_02_8B_00_04_01_00_A0_FA,
+                  // Interface 0: FF/5D/01, EP 0x81 IN (32 bytes, 4 ms), EP 0x02 OUT
+                  72'h09_04_00_00_02_FF_5D_01_00,
+                  136'h11_21_10_01_01_25_81_14_03_03_03_04_13_02_08_03_03,
+                  56'h07_05_81_03_20_00_04, 56'h07_05_02_03_20_00_08,
+                  // Interface 1: FF/5D/03 (headset), EP 0x83 IN, EP 0x04 OUT
+                  72'h09_04_01_00_02_FF_5D_03_00,
+                  216'h1B_21_00_01_01_01_83_40_01_04_20_16_85_00_00_00_00_00_00_16_05_00_00_00_00_00_00,
+                  56'h07_05_83_03_20_00_02, 56'h07_05_04_03_20_00_04,
+                  // Interface 2: FF/5D/02, EP 0x86 IN
+                  72'h09_04_02_00_01_FF_5D_02_00, 72'h09_21_00_01_01_22_86_07_00,
+                  56'h07_05_86_03_20_00_10,
+                  // Interface 3: FF/FD/13 (security), no endpoints
+                  72'h09_04_03_00_00_FF_FD_13_04, 48'h06_41_00_01_01_03};
+            for (i = 0; i < 18; i = i + 1)  dev_desc[i] = dd[8*(17-i) +: 8];
+            for (i = 0; i < 139; i = i + 1) cfg_desc[i] = cd[8*(138-i) +: 8];
+            cfg_len = 139;
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -130,11 +159,12 @@ module usb_hid_dev_model
     integer      req_n       = 0;
     integer      polls       = 0;               // Interrupt-IN tokens seen
     integer      rpt_sent    = 0;               // Reports ACKed by the host
+    integer      xinit       = 0;               // XInput start requests seen
 
-    reg  [63:0]  rpt_q [0:15];
+    reg  [255:0] rpt_q [0:15];
     integer      rpt_head = 0, rpt_tail = 0;
 
-    task automatic queue_report(input [63:0] r);
+    task automatic queue_report(input [255:0] r);
         rpt_q[rpt_tail % 16] = r;
         rpt_tail = rpt_tail + 1;
     endtask
@@ -267,7 +297,7 @@ module usb_hid_dev_model
         reg [6:0]  tok_addr, pend_addr;
         reg [3:0]  tok_ep;
         reg        in_tog, rpt_tog, seen, nak_done, corrupt_done, stall_req, set_cfg;
-        reg [7:0]  resp [0:63];
+        reg [7:0]  resp [0:255];
         reg [15:0] c;
         phase = PH_IDLE; resp_len = 0; resp_ptr = 0; in_tog = 1'b1; rpt_tog = 1'b0;
         nak_done = 1'b0; corrupt_done = 1'b0; stall_req = 1'b0; set_cfg = 1'b0;
@@ -315,7 +345,7 @@ module usb_hid_dev_model
                         end
                         else begin
                             resp_len = (wlength < cfg_len) ? wlength : cfg_len;
-                            for (i = 0; i < 64; i = i + 1) resp[i] = cfg_desc[i];
+                            for (i = 0; i < 256; i = i + 1) resp[i] = cfg_desc[i];
                         end
                         phase = PH_DATAIN;
                     end
@@ -329,6 +359,16 @@ module usb_hid_dev_model
                         stall_req = STALL_SETPROTO;
                         if (!STALL_SETPROTO) protocol = wvalue[7:0];
                         phase = PH_STATIN;
+                    end
+                    else if (XINPUT && rq_type == 8'hC1 && rq_req == 8'h01) begin
+                        xinit = xinit + 1;
+                        if (wvalue != 16'h0100 || wlength != 16'd20)
+                            fail("XInput start request: wValue/wLength");
+                        resp_ptr = 0; resp_len = 20;
+                        for (i = 0; i < 20; i = i + 1) resp[i] = 8'h00;
+                        resp[1] = 8'h14;
+                        if (STALL_XINIT) begin stall_req = 1'b1; phase = PH_STATIN; end
+                        else             phase = PH_DATAIN;
                     end
                     else begin
                         fail("unexpected request"); stall_req = 1'b1; phase = PH_STATIN;

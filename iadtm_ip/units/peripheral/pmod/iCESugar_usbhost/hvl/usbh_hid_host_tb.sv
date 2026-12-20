@@ -107,6 +107,37 @@ module usbh_hid_host_tb;
     ) u_dev_b ( .i_attach ( b_attach ), .dp ( b_dp ), .dn ( b_dn ));
 
     //-----------------------------------------------------------------------------------
+    // Port C: full-speed XInput pad (the AD-T408's descriptors)
+    //-----------------------------------------------------------------------------------
+    wire        c_dp, c_dn, c_dp_o, c_dn_o, c_oe;
+    logic       c_attach = 1'b0;
+    wire        c_conn, c_ls, c_cfg, c_hid, c_rv;
+    wire [7:0]  c_sub, c_proto, c_errs, c_state;
+    wire [63:0] c_rpt;
+    wire [6:0]  c_rlen;
+
+    assign c_dp = c_oe ? c_dp_o : 1'bz;
+    assign c_dn = c_oe ? c_dn_o : 1'bz;
+    assign (highz1, weak0) c_dp = 1'b0;
+    assign (highz1, weak0) c_dn = 1'b0;
+
+    usbh_hid_host #(
+        .MS_CYCLES ( MS ), .CONNECT_MS ( 2 ), .RESET_MS ( 2 ), .RECOVER_MS ( 2 ),
+        .POLL_MAX_MS ( 2 ), .DISC_CYCLES ( 480 ), .MAX_RETRY ( 8 )
+    ) u_host_c (
+        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_dp ( c_dp ), .i_dn ( c_dn ), .o_dp ( c_dp_o ), .o_dn ( c_dn_o ), .o_oe ( c_oe ),
+        .o_connected ( c_conn ), .o_low_speed ( c_ls ), .o_configured ( c_cfg ),
+        .o_hid_found ( c_hid ), .o_hid_subclass ( c_sub ), .o_hid_protocol ( c_proto ),
+        .o_err_count ( c_errs ), .o_state ( c_state ),
+        .o_report ( c_rpt ), .o_report_len ( c_rlen ), .o_report_valid ( c_rv ));
+
+    usb_hid_dev_model #(
+        .LS ( 1'b0 ), .MPS0 ( 8 ), .HID_EP ( 1 ), .RPT_LEN ( 20 ),
+        .NAK_FIRST_DATA ( 1'b1 ), .CORRUPT_FIRST_RPT ( 1'b0 ), .XINPUT ( 1'b1 )
+    ) u_dev_c ( .i_attach ( c_attach ), .dp ( c_dp ), .dn ( c_dn ));
+
+    //-----------------------------------------------------------------------------------
     // Checking
     //-----------------------------------------------------------------------------------
     int errors = 0;
@@ -122,6 +153,9 @@ module usbh_hid_host_tb;
     logic [63:0] b_seen [0:15];
     logic [6:0]  b_seen_len [0:15];
     int          b_n = 0;
+    logic [63:0] c_seen [0:15];
+    logic [6:0]  c_seen_len [0:15];
+    int          c_n = 0;
 
     always @(posedge clk) begin
         if (a_rv) begin
@@ -131,6 +165,10 @@ module usbh_hid_host_tb;
         if (b_rv) begin
             if (b_n < 16) begin b_seen[b_n] = b_rpt; b_seen_len[b_n] = b_rlen; end
             b_n++;
+        end
+        if (c_rv) begin
+            if (c_n < 16) begin c_seen[c_n] = c_rpt; c_seen_len[c_n] = c_rlen; end
+            c_n++;
         end
     end
 
@@ -159,6 +197,9 @@ module usbh_hid_host_tb;
     localparam logic [63:0] KBD2 = 64'h0000_0000_0000_0000;   // Released
     localparam logic [63:0] MOU0 = 64'h0000_0000_00FE_0301;   // Left button, X+3, Y-2
     localparam logic [63:0] MOU1 = 64'h0000_0000_0000_0000;
+    // XInput: 00 14, buttons (A + D-pad up), triggers, then LX = 8000, LY = 7FFF
+    localparam logic [255:0] XIN0 = 256'h7FFF_8000_0000_1001_1400;
+    localparam logic [255:0] XIN1 = 256'h0000_0000_0000_0000_1400;
 
     initial begin : MAIN
         int t;
@@ -168,11 +209,22 @@ module usbh_hid_host_tb;
         repeat (100) @(posedge clk);
         a_attach = 1'b1;
         b_attach = 1'b1;
+        c_attach = 1'b1;
 
         // Enumeration: allow 60 (shortened) milliseconds.
-        for (t = 0; t < 60 * MS && !(a_cfg && b_cfg); t++) @(posedge clk);
+        for (t = 0; t < 60 * MS && !(a_cfg && b_cfg && c_cfg); t++) @(posedge clk);
         if (!a_cfg) fail($sformatf("port A did not enumerate (state %h)", a_state));
         if (!b_cfg) fail($sformatf("port B did not enumerate (state %h)", b_state));
+        if (!c_cfg) fail($sformatf("port C did not enumerate (state %h)", c_state));
+        if (!c_conn ||  c_ls)  fail("port C: not seen as a full-speed device");
+        if (!c_hid || c_sub != 8'h5D || c_proto != 8'd1) fail("port C: XInput interface not found");
+        check_requests("port C", u_dev_c.req_n, u_dev_c.req_log[0], u_dev_c.req_log[1],
+                       u_dev_c.req_log[2], u_dev_c.req_log[3], u_dev_c.req_log[4],
+                       REQ_GETDEV, REQ_SETADDR, REQ_GETCFG, REQ_SETCFG,
+                       64'h0014_0000_0100_01C1);         // XInput start request
+        if (u_dev_c.xinit != 1) fail("port C device: XInput start request not seen once");
+        if (u_dev_c.address != 7'd1 || u_dev_c.config_val != 8'd1)
+            fail("port C device: not at address 1, configuration 1");
 
         if (!a_conn || !a_ls)  fail("port A: not seen as a low-speed device");
         if (!b_conn ||  b_ls)  fail("port B: not seen as a full-speed device");
@@ -196,15 +248,18 @@ module usbh_hid_host_tb;
 
         // Polls with nothing queued are NAKed; then queue reports.
         for (t = 0; t < 8 * MS; t++) @(posedge clk);
-        if (u_dev_a.polls == 0 || u_dev_b.polls == 0) fail("no polls while idle");
-        if (a_n != 0 || b_n != 0) fail("report seen before any was queued");
+        if (u_dev_a.polls == 0 || u_dev_b.polls == 0 || u_dev_c.polls == 0)
+            fail("no polls while idle");
+        if (a_n != 0 || b_n != 0 || c_n != 0) fail("report seen before any was queued");
 
         u_dev_a.queue_report(KBD0);
         u_dev_a.queue_report(KBD1);
         u_dev_a.queue_report(KBD2);
         u_dev_b.queue_report(MOU0);
         u_dev_b.queue_report(MOU1);
-        for (t = 0; t < 40 * MS && !(a_n >= 3 && b_n >= 2); t++) @(posedge clk);
+        u_dev_c.queue_report(XIN0);
+        u_dev_c.queue_report(XIN1);
+        for (t = 0; t < 40 * MS && !(a_n >= 3 && b_n >= 2 && c_n >= 2); t++) @(posedge clk);
         for (t = 0; t < 8 * MS; t++) @(posedge clk);       // Anything extra?
 
         if (a_n != 3) fail($sformatf("port A: %0d reports, expected 3", a_n));
@@ -219,6 +274,13 @@ module usbh_hid_host_tb;
                 fail($sformatf("port B reports %h %h", b_seen[0], b_seen[1]));
             if (b_seen_len[0] != 7'd4) fail("port B: report length is not 4");
         end
+        if (c_n != 2) fail($sformatf("port C: %0d reports, expected 2", c_n));
+        if (c_n >= 2) begin
+            if (c_seen[0] != XIN0[63:0] || c_seen[1] != XIN1[63:0])
+                fail($sformatf("port C reports %h %h", c_seen[0], c_seen[1]));
+            if (c_seen_len[0] != 7'd20) fail("port C: report length is not 20");
+        end
+        if (c_errs != 8'd0) fail($sformatf("port C error count %0d, expected 0", c_errs));
         if (a_errs != 8'd1) fail($sformatf("port A error count %0d, expected 1 (bad CRC)", a_errs));
         if (b_errs != 8'd0) fail($sformatf("port B error count %0d, expected 0", b_errs));
         if (!a_cfg || !b_cfg) fail("a port fell out of the configured state");
@@ -231,6 +293,7 @@ module usbh_hid_host_tb;
 
         if (u_dev_a.errors != 0) fail($sformatf("port A device saw %0d errors", u_dev_a.errors));
         if (u_dev_b.errors != 0) fail($sformatf("port B device saw %0d errors", u_dev_b.errors));
+        if (u_dev_c.errors != 0) fail($sformatf("port C device saw %0d errors", u_dev_c.errors));
 
         if (errors == 0) $display("SIMULATION PASS");
         else             $display("SIMULATION FAIL: %0d errors", errors);

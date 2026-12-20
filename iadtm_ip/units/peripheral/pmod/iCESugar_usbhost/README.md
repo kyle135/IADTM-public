@@ -15,12 +15,15 @@ shows its HID reports on the LEDs.
   configuration, boot protocol
 - Interrupt-IN polling of the first HID interface's endpoint, DATA0/DATA1 tracking,
   CRC5/CRC16, NAK, STALL, retries, unplug detection
+- XInput (Xbox 360 style) pads too: their first interface is vendor class `FF`, subclass
+  `5D`, protocol `01`, polled the same way, after the start request they wait for
 
 **Status: Hardware Verified** on the ZedBoard, 2026-12-09, both sockets: a low-speed SNES-style USB
 controller enumerates and is polled every 8 ms with no failed polls. Right after plug-in it
 ignores the first attempt while it wakes up and answers the next one, 0.3 s after plug-in.
 The bench passes in Vivado's xsim. Not yet tried on the board: a full-speed device, a
-keyboard or mouse, or two devices at once.
+keyboard or mouse, two devices at once, or an XInput pad (added 2026-12-20, in simulation
+with the descriptors of an izdtech AD-T408).
 
 **New to this, or debugging another interface?** [`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md)
 tells the whole bring-up as an illustrated lesson, with recordings from the board.
@@ -51,8 +54,8 @@ with a plain keyboard or mouse.
 | `hdl/usbh_xact.sv` | Transactions: SOF, SETUP, OUT, IN; CRC5 and CRC16; handshakes; time-outs |
 | `hdl/usbh_hid_host.sv` | One host port: connect detection, bus reset, 1 ms frames, enumeration, HID polling |
 | `hdl/usbhost_zedboard.sv` | ZedBoard top: MMCM (48 MHz), two ports, tri-state pads, LEDs |
-| `hvl/usb_hid_dev_model.sv` | Behavioural full/low-speed HID device with fault injection |
-| `hvl/usbh_hid_host_tb.sv` | Self-checking bench: a low-speed keyboard and a full-speed mouse |
+| `hvl/usb_hid_dev_model.sv` | Behavioural full/low-speed HID device with fault injection; or (`XINPUT`) an Xbox 360 style pad |
+| `hvl/usbh_hid_host_tb.sv` | Self-checking bench: a low-speed keyboard, a full-speed mouse and a full-speed XInput pad |
 | `syn/usbhost_zedboard.xdc` | ZedBoard pins: GCLK, BTNC, switches, LEDs, the module on JC |
 | `syn/usbhost_zedboard_debug.tcl` | The recorder (`make xilinx_bit ILA=1`) |
 | `sw/usb_ila_decode.py` | Recording to USB packets |
@@ -102,6 +105,31 @@ The SNES-style USB controller tested here is a low-speed HID device with no boot
 Recorded on the board on 2026-12-09, every button. Other controllers use other layouts: record yours the same way, as
 [`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md#8-the-last-rung-what-the-bytes-mean) explains.
 
+### XInput pads
+
+Many PC pads, such as the izdtech AD-T408 (a PlayStation-shaped pad), are not HID devices
+at all: they present themselves as a wired Xbox 360 controller (`045e:028e`), with four
+vendor-class interfaces. As read on a PC (`lsusb -v`, 2026-12-20), the AD-T408 is full
+speed, has an 8-byte endpoint 0 and a 139-byte configuration; its first interface
+(`FF`/`5D`/`01`) has interrupt IN endpoint `0x81` (32 bytes, every 4 ms) and interrupt
+OUT endpoint `0x02` (for the LEDs and rumble, unused here). Before the host can see it,
+the 64-byte configuration read must reach that endpoint, which it does at byte 35.
+
+After `SET_CONFIGURATION` the host sends the vendor request `C1 01 0100 0000 0014` (read
+20 bytes), as Windows and Linux do: some third-party pads send nothing until they get it.
+A STALL there is accepted. The pad then reports 20 bytes:
+
+| Byte | Meaning |
+|---|---|
+| 0, 1 | `00 14`: an input report, 20 bytes (other kinds, such as LED status `01 03`, also arrive on this endpoint) |
+| 2 | bit 0 Up, 1 Down, 2 Left, 3 Right, 4 Start, 5 Back, 6 left stick press, 7 right stick press |
+| 3 | bit 0 LB, 1 RB, 2 Guide, 4 A, 5 B, 6 X, 7 Y |
+| 4, 5 | left and right triggers, 0-255 |
+| 6-13 | sticks: left X, left Y, right X, right Y, signed 16 bits, low byte first |
+
+Only the first eight bytes reach `o_report`, so the buttons and triggers but not the
+sticks.
+
 ## How the design works
 
 ```
@@ -136,8 +164,9 @@ next SOF, at the cost of one transaction per frame, which is plenty for a HID de
 20 ms, sends SOFs for 20 ms, then runs: `GET_DESCRIPTOR(device, 8)` for the endpoint 0
 packet size; `SET_ADDRESS(1)` and a 2 ms wait; `GET_DESCRIPTOR(configuration, 64)`,
 walked as it arrives for the configuration value, the first interface of class 3 (HID)
-and that interface's first interrupt IN endpoint; `SET_CONFIGURATION`; and, for a
-boot-subclass interface, `SET_PROTOCOL(boot)`, where a STALL is accepted. Polling then
+(or of class `FF`, subclass `5D`, protocol `01`: XInput) and that interface's first
+interrupt IN endpoint; `SET_CONFIGURATION`; and, for a boot-subclass interface,
+`SET_PROTOCOL(boot)`, or for XInput the vendor request above, where a STALL is accepted. Polling then
 sends an IN to the HID endpoint every `bInterval` frames, or every 8 frames if
 `bInterval` is longer.
 
@@ -174,15 +203,17 @@ with [`sw/usb_ila_decode.py`](sw/usb_ila_decode.py). The commands are in
 ## Limitations
 
 - One device per socket, no hubs (no PRE packets for low-speed devices behind a hub)
-- Only the first HID interface and its first interrupt IN endpoint are used; for a
-  composite keyboard that is normally the boot keyboard
+- Only the first HID (or XInput) interface and its first interrupt IN endpoint are used;
+  for a composite keyboard that is normally the boot keyboard
+- XInput: nothing is sent to the OUT endpoint, so the pad's player LEDs keep blinking and
+  there is no rumble; the Xbox One protocol (GIP, class `FF`/`47`/`D0`) is not supported
 - Reports longer than 64 bytes are not supported; only the first eight bytes reach
   `o_report`
 - No remote wake-up, suspend or resume
 
 ## Verification
 
-`hvl/usbh_hid_host_tb.sv` runs two ports against the behavioural device:
+`hvl/usbh_hid_host_tb.sv` runs three ports against the behavioural device:
 
 - **Port A:** a low-speed boot keyboard with an 8-byte endpoint 0. The first IN of
   every control data stage is NAKed, and the first report is sent once with a bad
@@ -190,10 +221,15 @@ with [`sw/usb_ila_decode.py`](sw/usb_ila_decode.py). The commands are in
 - **Port B:** a full-speed boot mouse with a 64-byte endpoint 0. A vendor interface
   with its own interrupt endpoint comes before the HID interface, and `SET_PROTOCOL`
   is STALLed.
+- **Port C:** a full-speed XInput pad with the AD-T408's device and configuration
+  descriptors byte for byte (139 bytes, longer than the 64 the host reads). The first IN
+  of every control data stage is NAKed; reports are 20 bytes.
 
 The bench checks the exact sequence of SETUP packets, the final address and
-configuration, the speed and HID protocol found, each report arriving once and in
-order, the error counts (1 for the bad CRC, 0 otherwise) and unplug detection.
+configuration, the speed and HID protocol found, the XInput start request (once), each
+report arriving once and in order, the error counts (1 for the bad CRC, 0 otherwise) and
+unplug detection. Run with port C's start request STALLed it still passes; with the host
+no longer matching subclass `5D` it fails (2026-12-20).
 
-The bench passes in xsim (2026-12-08). It needs `xelab -timescale 1ns/1ps`. The host's Icarus
+The bench passes in xsim (2026-12-08; with port C, 2026-12-20). It needs `xelab -timescale 1ns/1ps`. The host's Icarus
 Verilog is too old for it, so `make iverilog_all` fails there.

@@ -6,7 +6,7 @@
 //  File:        zedboard_usb_pad.sv
 //  Module:      zedboard_usb_pad
 //  Description:
-//      An SNES-style USB controller as a game pad for the ZedBoard's consoles: two
+//      An SNES-style or XInput (Xbox 360 style) USB controller as a game pad for the ZedBoard's consoles: two
 //      usbh_hid_host ports (iadtm_ip units/peripheral/pmod/iCESugar_usbhost) on the
 //      iCESugar PMOD-USBHOST in JC, their reports decoded to twelve buttons per socket
 //      in the console's clock domain.
@@ -18,7 +18,15 @@
 //        byte 0  00 Left, FF Right        byte 1  00 Up, FF Down
 //        byte 5  bit 7 Y, 6 B, 5 A, 4 X; bits 3-0 always 1111
 //        byte 6  bit 5 Start, 4 Select, 1 R, 0 L
-//      A report that is not 8 bytes or lacks the 1111 is ignored (another kind of device).
+//
+//      XInput report (20 bytes, starts 00 14; first seen on an izdtech AD-T408,
+//      2026-12-20), buttons by position, so the bottom face button is B:
+//        byte 2  bit 0 Up, 1 Down, 2 Left, 3 Right, 4 Start, 5 Back (Select)
+//        byte 3  bit 0 LB (L), 1 RB (R), 4 A (bottom: B), 5 B (right: A),
+//                6 X (left: Y), 7 Y (top: X)
+//      Triggers and sticks are not used.
+//
+//      Any other report (another kind of device) is ignored.
 //      Unplugging releases every button.
 //
 //      o_p1 and o_p2 are the same pads by player, for a console with two ports: a single
@@ -144,6 +152,9 @@ module zedboard_usb_pad
             wire  [7:0]   w_y  = w_rpt[gp][15:8];
             wire  [7:0]   w_b5 = w_rpt[gp][47:40];
             wire  [7:0]   w_b6 = w_rpt[gp][55:48];
+            wire  [7:0]   w_x2 = w_rpt[gp][23:16];  // XInput buttons
+            wire  [7:0]   w_x3 = w_rpt[gp][31:24];
+            wire          w_xin = w_rpt_len[gp] == 7'd20 && w_rpt[gp][15:0] == 16'h1400;
 
             always_ff @(posedge w_clk48) begin : DECODE
                 r_ready[gp] <= w_cfg[gp] && w_hid[gp];
@@ -155,6 +166,11 @@ module zedboard_usb_pad
                                   w_b5[4], w_b5[7], w_b5[5], w_b5[6],      // X Y A B
                                   w_x[7:6] == 2'b11, w_x[7:6] == 2'b00,    // Right Left
                                   w_y[7:6] == 2'b11, w_y[7:6] == 2'b00};   // Down Up
+                end
+                else if (w_valid[gp] && w_xin) begin
+                    r_btn[gp] <= {w_x2[4], w_x2[5], w_x3[1], w_x3[0],      // Start Select R L
+                                  w_x3[7], w_x3[6], w_x3[5], w_x3[4],      // X Y A B
+                                  w_x2[3], w_x2[2], w_x2[1], w_x2[0]};     // Right Left Down Up
                 end
             end : DECODE
         end : GEN_PORT
