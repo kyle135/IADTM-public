@@ -175,7 +175,7 @@ model, byte for byte.
   flat corners, all clipping modes, the ends of the coordinate range, each framebuffer shape) and 100
   at random, the whole framebuffer compared; draws cut off by a change and by ENDR, and started in a late erase.
 - **Planted bugs:** 38 of 40 are caught. The other two can't show while a command has one colour, and
-  step 4 must catch them: a line not turned round by pre-clipping, and an older dot winning over a newer one.
+  step 4 does catch them: a line not turned round by pre-clipping, and an older dot winning over a newer one.
 - **Speed:** a 320 x 224 polygon takes 72,700 clocks at the board's latency, about one a dot. The
   console needs two a dot.
 - **Size:** `ss_vdp1` 1,420 LUTs, synthesised alone, 8.7 ns of 17.5 to spare.
@@ -184,6 +184,24 @@ model, byte for byte.
 
 - **Normal, scaled** (two corners and the nine zoom points) **and distorted sprites**; flips; the
   six colour modes; transparent dots, end codes, high speed shrink.
+
+**Done (2026-12-20) in simulation.** All three kinds of sprite come out of the RTL as out of the model, byte
+for byte. Colour calculation is still left out, as in step 3.
+
+- **Modules:** `ss_vdp1_tex` (the pattern's data, its end codes, the colour look-up table, a dot's colour) and
+  `ss_vdp1_pick` (which dot or row of the pattern a drawn one takes; one division of 9 clocks when the pattern
+  shrinks, none when it grows). `ss_vdp1_draw` gained the zoom points and the pattern's row.
+- **Pattern data** comes through a 4 KB cache, one block RAM, emptied at every command. The row is fetched
+  whole and searched for its second end code before its first dot, 8 bytes a clock.
+- **Check `make vdp1_scenes`:** now 138 drawings, 38 with a purpose (every colour mode, flip, zoom point and
+  end code setting, rows of every length, the largest pattern) and 100 at random, at three memory speeds; and
+  sprites cut off by a change with their reads on the way. A longer run had 400 at random.
+- **Planted bugs:** 47 of 49 are caught, among them the two that step 3 left. The other two change nothing
+  that is drawn. Five were first missed, and scenes were added for them.
+- **Speed at the board's latency,** with the whole table: a 320 x 224 sprite of 16 bits a dot 95,500 clocks, 1.3 a dot;
+  32 x 32 of 4 bits 1,790, 1.7 a dot; 16 x 16 662, 2.6; 8 x 8 326, 5.1. The console draws one dot
+  in 2, so a picture of many small sprites may take longer here than there. Not yet measured with a game's table.
+- **Size:** `ss_vdp1` 2,574 LUTs, 1 block RAM, 2 DSPs, synthesised alone, 6.3 ns of 17.5 to spare.
 
 ### Step 5: colour calculation
 

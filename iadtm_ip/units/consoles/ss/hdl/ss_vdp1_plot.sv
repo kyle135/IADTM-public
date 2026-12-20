@@ -44,8 +44,9 @@ module ss_vdp1_plot
     // Dots
     input  wire                 i_valid,
     output logic                o_ready,
-    input  wire  signed [11:0]  i_x,
-    input  wire  signed [11:0]  i_y,
+    input  wire  signed [12:0]  i_x,
+    input  wire  signed [12:0]  i_y,
+    input  wire                 i_keep,         // 0: a transparent dot
     input  wire  [15:0]         i_color,
     // Memory port client (ss_vdp1_mem): single writes
     output logic                o_req,
@@ -58,12 +59,12 @@ module ss_vdp1_plot
     wire [9:0]  w_x    = i_x[9:0];
     wire [8:0]  w_y    = i_y[8:0];
     wire [8:0]  w_row  = i_die ? {1'b0, w_y[8:1]} : w_y;
-    wire        w_sys  = !i_x[11] && i_x[10:0] <= {1'b0, i_sys_x} &&
-                         !i_y[11] && i_y[10:0] <= {2'b00, i_sys_y};
+    wire        w_sys  = !i_x[12] && i_x[11:0] <= {2'b00, i_sys_x} &&
+                         !i_y[12] && i_y[11:0] <= {3'b000, i_sys_y};
     // i_x and i_y are in range where these count
     wire        w_usr  = w_x >= i_usr_x1 && w_x <= i_usr_x3 && w_y >= i_usr_y1 && w_y <= i_usr_y3;
     wire        w_fb   = (i_tvm == 3'd1 || !w_x[9]) && (i_tvm == 3'd3 || !w_row[8]);
-    wire        w_keep = w_sys && w_fb && (!i_clip || w_usr != i_cmod) &&
+    wire        w_keep = i_keep && w_sys && w_fb && (!i_clip || w_usr != i_cmod) &&
                          !(i_mesh && (w_x[0] ^ w_y[0])) && !(i_die && w_y[0] != i_dil);
 
     // the dot, placed

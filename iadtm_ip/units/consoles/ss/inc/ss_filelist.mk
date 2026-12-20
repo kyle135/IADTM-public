@@ -100,6 +100,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_cmd.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_line.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_plot.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_pick.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_tex.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_draw.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \

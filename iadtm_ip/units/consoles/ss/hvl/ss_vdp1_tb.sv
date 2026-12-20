@@ -6,7 +6,7 @@
 //  File:        ss_vdp1_tb.sv
 //  Module:      ss_vdp1_tb
 //  Description:
-//      Saturn Gate 6 steps 2 and 3 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
+//      Saturn Gate 6 steps 2 to 4 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
 //      that gives no order between reads and writes (ss_axi_hp_model).
 //
 //        scenes    sw/tools/vdp1_scenes.py's command tables, written by the CPU and started
@@ -329,6 +329,17 @@ module ss_vdp1_tb;
         if (n != 262144) begin $display("FAIL: %s has %0d bytes", f, n); $finish; end
     endtask
 
+    task automatic load_chars(input int at);    // and its first 32 bytes at the top of VRAM
+        int fd, n;
+        logic [7:0] m [131072];
+        fd = $fopen({dir, "/chars.bin"}, "rb");
+        if (fd == 0) begin $display("FAIL: no chars.bin"); $finish; end
+        n = $fread(m, fd);
+        $fclose(fd);
+        for (int k = 0; k < n; k++)  u_mem.mem[20'(at + k)] = m[k];
+        for (int k = 0; k < 32; k++) u_mem.mem[20'h7FFE0 + 20'(k)] = m[k];
+    endtask
+
     task automatic run_walk(input ev_t last);
         int e0, n;
         logic [15:0] s;
@@ -467,6 +478,42 @@ module ss_vdp1_tb;
             while (dut.w_cmd_busy) @(posedge clk);
             $display("check speed: 320 x 224 dots in %0d clocks", ($time - t0) / 10);
         end
+        // sprites cut off with their reads on the way: nothing is left for the next command
+        for (int k = 0; k < 60; k++) begin
+            int left = 0;
+            what = $sformatf("a sprite cut off %0d", k);
+            for (int a = 0; a < 32'h1000; a++) u_mem.mem[20'h50000 + 20'(a)] = 8'h77;
+            wr32(2'd0, 19'h20, 32'h0000_0000); wr32(2'd0, 19'h24, 32'h0028_5555);   // 16 bits a dot
+            wr32(2'd0, 19'h28, {16'hA000, 16'h0810}); wr32(2'd0, 19'h2C, 32'h0);
+            p_change(); quiet();
+            wreg(PTMR, 16'h0001); clocks(20 + 5 * k);
+            p_change();
+            clocks(60 + 2 * (u_mem.rlat + u_mem.jitter + 64));
+            expect_eq("stopped", longint'(dut.w_cmd_busy), 0);
+            quiet();
+            for (int a = 0; a < 4096; a++) u_mem.mem[{1'b1, dut.r_dbuf, 18'(a)}] = 8'h00;
+            for (int a = 0; a < 32'h1000; a++) u_mem.mem[20'h50000 + 20'(a)] = 8'(8'h10 + k);
+            wr32(2'd0, 19'h28, {16'hA000, 16'h0101});
+            wreg(PTMR, 16'h0001); quiet();      // a row of 8 dots of the new data
+            for (int a = 0; a < 4096; a++)
+                if (u_mem.mem[{1'b1, dut.r_dbuf, 18'(a)}] != ((a < 16) ? 8'(8'h10 + k) : 8'h00)) left++;
+            expect_eq("wrong bytes", longint'(left), 0);
+        end
+        for (int k = 0; k < 4; k++) begin       // how long sprites take, with their table
+            longint t0;
+            int     w, c16;
+            w   = (k == 0) ? 8 : (k == 1) ? 16 : (k == 2) ? 32 : 320;
+            c16 = (k == 3) ? 1 : 0;
+            wr32(2'd0, 19'h24, (c16 != 0) ? 32'h00A8_5555 : 32'h0080_5550);
+            wr32(2'd0, 19'h28, {16'hA000, 2'b00, 6'(w / 8), 8'((k == 3) ? 224 : w)});
+            p_change(); quiet();
+            wreg(PTMR, 16'h0001);
+            t0 = $time;
+            while (dut.w_cmd_busy) @(posedge clk);
+            $display("check speed: a sprite of %0d x %0d dots, %0d bits each, in %0d clocks", w,
+                     (k == 3) ? 224 : w, (c16 != 0) ? 16 : 4, ($time - t0) / 10);
+        end
+        wr32(2'd0, 19'h20, 32'h0004_0000); wr32(2'd0, 19'h24, 32'h0000_9999);
         what = "a draw after a late erase";
         wreg(EWRR, 16'h50DF); wreg(EWDR, 16'h4444);
         p_change(); quiet(); p_change(); quiet();
@@ -489,13 +536,14 @@ module ss_vdp1_tb;
         fd = $fopen({dir, "/scenes.txt"}, "r");
         if (fd == 0) begin $display("FAIL: no %s/scenes.txt", dir); $finish; end
         while ($fscanf(fd, "%s", op) == 1) begin
-            n = (op == "w") ? 2 : (op == "x") ? 5 : (op == "p") ? 3 : 9;
+            n = (op == "w") ? 2 : (op == "x") ? 5 : (op == "p") ? 3 : (op == "v") ? 1 : 9;
             for (int k = 0; k < n; k++) void'($fscanf(fd, "%h", v[k]));
             e = '{19'(v[0]), 10'(v[1]), 9'(v[2]), 10'(v[3]), 9'(v[4]), 10'(v[5]), 9'(v[6]),
                   11'(v[7]), 11'(v[8])};
             if (op == "w")      wr32(2'd0, 19'(v[0]), 32'(v[1]));
             else if (op == "d") want_q.push_back(e);
             else if (op == "e") run_walk(e);
+            else if (op == "v") load_chars(int'(v[0]));
             else if (op == "p") run_scene(16'(v[0]), 16'(v[1]), int'(v[2]));
             else                run_erase(16'(v[0]), 16'(v[1]), 16'(v[2]), 16'(v[3]), int'(v[4]));
         end

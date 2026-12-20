@@ -378,7 +378,7 @@ VDP1_SEED   ?= 1
 VDP1_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp1_scenes
 VDP1_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_v1_axi.sv ss_vdp1_mem.sv \
                  ss_vdp1_erase.sv ss_vdp1_cmd.sv ss_vdp1_line.sv ss_vdp1_plot.sv \
-                 ss_vdp1_draw.sv ss_vdp1.sv)
+                 ss_vdp1_pick.sv ss_vdp1_tex.sv ss_vdp1_draw.sv ss_vdp1.sv)
 vdp1_scenes:
 	mkdir -p $(VDP1_OBJ)/scenes
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_scenes.py $(VDP1_OBJ)/scenes --walks $(VDP1_WALKS) \

@@ -63,6 +63,7 @@ The board image builds and runs from
 | `ss_vdp1`, `ss_vdp2` | Sprite and polygon processor; background processor and video timing |
 | `ss_vdp1_cmd`, `ss_vdp1_erase` | VDP1's walk through the command table; its framebuffer erase |
 | `ss_vdp1_draw`, `ss_vdp1_line`, `ss_vdp1_plot` | VDP1's drawing: a command's corners and edges, the dots of a line, clipping and the framebuffer writes |
+| `ss_vdp1_tex`, `ss_vdp1_pick` | VDP1's sprite patterns: cache, end codes and colours; which dot of the pattern each drawn one takes |
 | `ss_vdp1_mem`, `ss_v1_axi` | VDP1's memory port, shared by its parts and the CPU; its AXI3 master onto the DDR |
 | `ss_vdp2_scroll` | VDP2's picture: the scroll planes' fetch by the VRAM cycle patterns, priority, colours |
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
@@ -112,7 +113,7 @@ part's clocks (decision D7).
 | `make scu_dsp_trace` | Gate 4: the SCU DSP in RTL (`hvl/ss_scu_dsp_tb.sv`) against `scu_dsp_ref.py`, directed and random programs, after every instruction, twice (with and without idle clocks and wait states) |
 | `make vdp2_ref` | Gate 5: VDP2's reference model (`sw/tools/vdp2_ref.py`) against pictures worked out by hand from the manual |
 | `make vdp1_ref` | Gate 6: VDP1's reference model (`sw/tools/vdp1_ref.py`) against the manual's figures and command lists worked out by hand |
-| `make vdp1_scenes` | Gate 6: `ss_vdp1` on its DDR port (`hvl/ss_vdp1_tb.sv`): 300 random command tables, 60 erases and 116 drawings against `vdp1_ref.py`, and the frame control, at three memory speeds |
+| `make vdp1_scenes` | Gate 6: `ss_vdp1` on its DDR port (`hvl/ss_vdp1_tb.sv`): 300 random command tables, 60 erases and 138 drawings against `vdp1_ref.py`, and the frame control, at three memory speeds |
 | `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 218 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its menu loop; then its picture after V-blank 200 (`SS_BIOS_VB`) against `vdp2_ref.py` |
@@ -140,7 +141,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
-| 6 | VDP1 and the sprite layer | Steps 1 to 3 of 7: the reference model; registers, frames and the command walk; lines and polygons, in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
+| 6 | VDP1 and the sprite layer | Steps 1 to 4 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites, in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | Not started |

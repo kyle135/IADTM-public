@@ -12,6 +12,7 @@ DIR/scenes.txt, a word and hexadecimal numbers on each line:
     e adr sx sy ...             END is read: run the table and compare
     x tvm ewdr ewlr ewrr n      erase a framebuffer that holds the pattern of DIR/before.bin;
                                 it must come out as DIR/erase<n>.bin
+    v adr                       character data for the drawings: DIR/chars.bin into VRAM
     p tvm fbcr n                run the table into a framebuffer that holds DIR/before.bin; it
                                 must come out as DIR/draw<n>.bin
 """
@@ -25,6 +26,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import vdp1_ref as ref  # noqa: E402
 
+CHARS = 0x40000                 # character data, up to the CPU's area
 CPU_AREA = 0x60000              # the bench's own CPU traffic stays above this
 DRAWS = (0, 1, 2, 4, 5, 6)
 
@@ -109,16 +111,22 @@ class Table:
 
     def __init__(self, st, rnd):
         self.st, self.rnd, self.a, self.out = st, rnd, 0, []
+        self.used, self.count = set(), 0
 
-    def add(self, comm, mode=0, colr=0, pts=(), end=False):
+    def add(self, comm, mode=0, colr=0, pts=(), end=False, src=0, size=0):
         pts = [c & 0xFFFF for p in pts for c in p] + [0] * 8
-        words = [comm | end << 15, 0, mode, colr, 0, 0] + pts[:8] + [0, 0]
+        words = [comm | end << 15, 0, mode, colr, src // 8, size] + pts[:8] + [0, 0]
         here, self.a = self.a, self.a + 32
         if not end and self.rnd.random() < 0.2:             # some tables lie elsewhere
-            self.a = self.rnd.randrange(64, CPU_AREA // 32 - 64) * 32
+            while True:                                     # with room for more after it
+                self.a = self.rnd.randrange(64, CHARS // 32 - 300) * 32
+                if not any(self.a + 32 * k in self.used for k in range(300)):
+                    break
             words[0] |= 0x1000
             words[1] = self.a // 8
-        assert here < CPU_AREA
+        assert here < CHARS and here not in self.used
+        self.used.add(here)
+        self.count += 1
         data = struct.pack(">16H", *words)
         self.st.vram[here:here + 32] = data
         self.out += [f"w {here + k:x} {data[k:k + 4].hex()}" for k in range(0, 32, 4)]
@@ -217,9 +225,145 @@ def by_hand(new):
         yield tvm, fbcr, t
 
 
+NORMAL, SCALED, DISTORTED = 0, 1, 2
+HFLIP, VFLIP = 0x10, 0x20
+HSS, ECD, SPD = 0x1000, 0x80, 0x40
+PLAIN, CODED, NOISE = CHARS + 0x8000, CHARS + 0x10000, CHARS        # kinds of data
+
+
+def characters(rnd):
+    """Character data: noise; without end codes; with some end codes and transparent dots."""
+    noise = bytes(rnd.getrandbits(8) for _ in range(0x8000))
+    plain = bytes(rnd.randrange(15) << 4 | rnd.randrange(15) for _ in range(0x8000))
+    coded = bytearray(rnd.randrange(1, 15) << 4 | rnd.randrange(1, 15) for _ in range(0x10000))
+    for k in range(0, 0x10000, 2):
+        r = rnd.random()
+        if r < 0.03:
+            coded[k:k + 2] = rnd.choice((b"\x7f\xff", b"\xff\x12", b"\x34\xff", b"\xff\xff", b"\xf1\x23", b"\x45\x6f"))
+        elif r < 0.10:
+            coded[k:k + 2] = rnd.choice((b"\0\0", b"\0\x21", b"\x43\0", b"\x50\x11"))
+    return noise + plain + bytes(coded)
+
+
+def size(w, h):
+    return w // 8 << 8 | h
+
+
+def sprites_by_hand(new):
+    """Sprite scenes with a purpose."""
+    modes = [m << 3 for m in range(8)]
+    # every colour mode, flip, with and without SPD and ECD; a look-up table
+    for src in (PLAIN, CODED, NOISE):
+        t = new()
+        t.clips()
+        for m in range(8):
+            for f in range(4):
+                for k, bits in enumerate((0, SPD, ECD, SPD | ECD)):
+                    t.add(f << 4, modes[m] | bits, (CHARS + 0x100 * m) // 8 if m == 1 else 0x9A57,
+                          ((4 + 20 * (4 * (m % 4) + f), 4 + 24 * k + 110 * (m // 4)),),
+                          src=src + 0x420 * m, size=size(16, 20))
+        yield 0, 0, t
+    # zoom points, sizes of 0, less than 0, less and more than the pattern
+    for hss in (0, HSS):
+        for eos in (0, 0x10):
+            t = new()
+            t.clips()
+            n = 0
+            for zp in (0, 5, 6, 7, 9, 10, 11, 13, 14, 15):
+                for w, h in ((8, 5), (23, 40), (24, 24), (12, 11), (11, 1), (0, 0), (-9, -13), (63, 9)):
+                    x, y = 20 + 30 * (n % 10), 14 + 26 * (n // 10)
+                    b = (x + w, y + h) if zp == 0 else (w, h)
+                    t.add(SCALED | zp << 8 | (n % 4) << 4, hss | (2 + n % 4) << 3 | (n % 3 == 0) * ECD, 0xB700,
+                          ((x, y), (0, 0) if zp == 0 else b, b), src=CODED + 0x300 * (n % 20), size=size(24, 24))
+                    n += 1
+            yield 0, eos, t
+    # a row of every length from a pattern of each width, both ways, level and upright
+    for mode in (0, HSS, HSS | ECD, ECD):
+        t = new()
+        t.clips()
+        for n in range(1, 40):
+            w = 8 * (1 + n % 4)
+            t.add(DISTORTED | (n & 1) << 4, mode | 4 << 3, 0xC500, ((5, 4 + 5 * n), (4 + n, 4 + 5 * n)) * 2,
+                  src=CODED + 0x40 * n, size=size(w, 1))
+            t.add(DISTORTED | (n & 1) << 4, mode | PCLP | 2 << 3, 0xC500,
+                  ((90 + n, 4 + 5 * n), (91, 4 + 5 * n)) * 2, src=CODED + 0x40 * n, size=size(w, 1))
+            t.add(DISTORTED, mode, 0xC510, ((160 + 4 * n, 5), (160 + 4 * n, 4 + 2 * n)) * 2,
+                  src=CODED + 0x40 * n, size=size(w, 1))
+        yield 0, 0, t
+    # lines that pre-clipping turns round, across each edge: other end codes, other rounding
+    t = new()
+    t.clips((199, 149), (40, 30, 120, 90))
+    n = 0
+    for pclp in (0, PCLP):
+        for f in (0, HFLIP):
+            for (p, q) in (((-17, 10), (40, 10)), ((230, 20), (170, 20)), ((-30, 30), (-5, 30)),
+                           ((20, -19), (20, 35)), ((30, 170), (30, 100)), ((-21, 12), (9, 50))):
+                for hss in (0, HSS, ECD):
+                    d = (3 * (n % 5), 9 * (n // 8 % 8)) if p[1] == q[1] else (4 * (n % 9), 0)
+                    t.add(DISTORTED | f, pclp | hss | 3 << 3, 0x9080,
+                          [(a[0] + d[0] * (p[0] == q[0]), a[1] + d[1]) for a in (p, q, q, p)],
+                          src=CODED + 0x80 * n, size=size(16 + 8 * (n % 6), 1 + n % 3))
+                    # 16 colours from noise: most rows have two end codes, met from either side
+                    t.add(DISTORTED | f, pclp | hss, 0x9080,
+                          [(a[0] + 4 + d[0] * (p[0] == q[0]), a[1] + 4 + d[1]) for a in (p, q, q, p)],
+                          src=NOISE + 0x80 * n, size=size(16 + 8 * (n % 6), 1 + n % 3))
+                    n += 1
+    yield 0, 0, t
+    # mirrored rows of noise that end in the middle of 8 bytes: an end code there isn't the row's
+    t = new()
+    t.clips()
+    for n in range(30):
+        t.add(HFLIP, n % 2 << 3, CHARS // 8, ((4 + 60 * (n % 5), 4 + 34 * (n // 5)),),
+              src=NOISE + 0x80 * n, size=size(8 + 16 * (n % 3), 32))
+    yield 0, 0, t
+    # short rows that start one dot outside, so drawn from their far end: every way to shrink
+    t = new()
+    t.clips((199, 199))
+    for n in range(2, 34):
+        for k, w in enumerate((8, 16, 24, 40)):
+            x, y = (-1, 2 + 5 * n + k) if k < 2 else (200, 2 + 5 * n + k)
+            q = n - 2 if k < 2 else 201 - n
+            t.add(DISTORTED | (n & 1) << 4, 4 << 3 | SPD | ECD, 0xC500, ((x, y), (q, y), (q, y), (x, y)),
+                  src=PLAIN + 0x40 * n + 8 * k, size=size(w, 1))
+    yield 0, 0, t
+    # turned, crossed, mirrored, drawn over each other dot by dot, with clipping and mesh
+    for src in (PLAIN, CODED):
+        t = new()
+        t.clips((319, 223), (60, 40, 250, 180))
+        for k, (bits, q) in enumerate((
+                (0, ((20, 10), (80, 30), (60, 90), (5, 70))), (MESH, ((100, 10), (160, 30), (140, 90), (85, 70))),
+                (CLIP, ((30, 100), (110, 90), (20, 170), (120, 200))), (OUTER, ((130, 100), (230, 110), (300, 215), (140, 160))),
+                (HSS, ((200, 10), (215, 80), (290, 60), (250, 5))), (0, ((260, 100), (261, 100), (310, 190), (250, 190))),
+                (0, ((170, 60), (171, 61), (172, 62), (170, 63))), (0, ((200, 120), (200, 120), (260, 200), (180, 180))))):
+            t.add(DISTORTED | (k & 3) << 4, bits | (k % 6) << 3, (CHARS + 0x200) // 8, q,
+                  src=src + 0x800 * k, size=size(8 * (1 + k), 60))
+        yield 0, 0, t
+    # the largest, rows of 1,008 bytes; sizes of 0; a pattern that ends past the top of VRAM
+    t = new()
+    t.clips((511, 255))
+    t.add(NORMAL, 5 << 3 | ECD, 0, ((3, 1),), src=CHARS, size=size(504, 120))
+    t.add(SCALED, 5 << 3, 0, ((5, 130), (0, 0), (500, 250)), src=CODED + 0x20, size=size(504, 60))
+    yield 0, 0, t
+    t = new()
+    t.clips()
+    for s in (size(0, 9), size(16, 0), 0):
+        t.add(NORMAL, 0, 0x9990, ((30, 30),), src=CHARS, size=s)
+        t.add(DISTORTED, 0, 0x9990, ((30, 30), (60, 30), (60, 60), (30, 60)), src=CHARS, size=s)
+    t.add(NORMAL, 4 << 3 | ECD | SPD, 0x9900, ((40, 40),), src=0x7FFE0, size=size(16, 4))
+    yield 0, 0, t
+    # 8 bits a dot, double density
+    for tvm, fbcr in ((1, 0), (3, 0), (0, 8), (1, 12)):
+        t = new()
+        t.clips((1023, 511))
+        for m in range(5):
+            t.add(SCALED | 5 << 8, m << 3, (CHARS + 0x300) // 8, ((20 + 80 * m, 30 + 40 * m), (61, 47)),
+                  src=CODED + 0x500 * m, size=size(32, 32))
+        yield tvm, fbcr, t
+
+
 def at_random(rnd, new):
     t = new()
-    tvm, fbcr = rnd.choice((0, 0, 0, 1, 2, 3, 4)), rnd.choice((0, 0, 0, 8, 12))
+    tvm, fbcr = rnd.choice((0, 0, 0, 1, 2, 3, 4)), rnd.choice((0, 0, 0, 8, 12)) | rnd.choice((0, 0x10))
     wide = 1023 if tvm == 1 else 511
     sys_ = rnd.choice(((319, 223), (351, 239), (wide, 255), (rnd.randrange(wide + 1), rnd.randrange(512))))
     box = [rnd.randrange(400), rnd.randrange(256), rnd.randrange(400), rnd.randrange(256)]
@@ -228,7 +372,10 @@ def at_random(rnd, new):
     local = rnd.choice(((0, 0), (sys_[0] // 2, sys_[1] // 2), (rnd.randrange(-300, 300), rnd.randrange(-300, 300))))
     t.clips(sys_, tuple(box), local)
     for _ in range(rnd.randrange(1, 9)):
-        comm = rnd.choice((LINE, POLYLINE, POLYGON, POLYGON, POLYGON))
+        comm = rnd.choice((LINE, POLYLINE, POLYGON, POLYGON, NORMAL, SCALED, SCALED, DISTORTED, DISTORTED))
+        textured = comm < 4
+        w, h = 8 * rnd.choice((1, 2, 2, 3, 4, 5, 8, 13, 30)), rnd.choice((1, 7, 8, 16, 16, 31, 64, 200))
+        src = CHARS + 32 * rnd.randrange(0x800)
         mode = rnd.choice((0, 0, CLIP, OUTER)) | rnd.choice((0, 0, 0, MESH)) | rnd.choice((0, PCLP))
         while True:
             r = rnd.choice((3, 12, 40, 120, 120, 1100))
@@ -239,9 +386,24 @@ def at_random(rnd, new):
                 pts[1], pts[3] = (pts[1][0], pts[0][1]), (pts[0][0], pts[3][1])
             a, b, c, d = pts
             lines = max(ref.length(a, d), ref.length(b, c))
-            if comm != POLYGON or lines * max(ref.length(a, b), ref.length(d, c)) < 40000:
+            if comm in (NORMAL, SCALED) or not (comm == POLYGON or textured) or \
+                    lines * max(ref.length(a, b), ref.length(d, c)) < 40000:
                 break
-        t.add(comm, mode, rnd.getrandbits(16), pts)
+        ctrl = comm
+        if textured:
+            mode |= rnd.choice((0, 0, HSS)) | rnd.choice((0, ECD)) | rnd.choice((0, 0, SPD)) | rnd.randrange(8) << 3
+            ctrl |= rnd.randrange(4) << 4
+        if comm == SCALED:
+            zp = rnd.choice((0, 0, 5, 6, 7, 9, 10, 11, 13, 14, 15))
+            ctrl |= zp << 8
+            r = rnd.choice((6, 30, 90))
+            if zp:
+                pts[1] = (rnd.randint(-r // 4, r), rnd.randint(-r // 4, r))
+            else:
+                pts[2] = (max(-1024, min(1023, pts[0][0] + rnd.randint(-r, 2 * r))),
+                          max(-1024, min(1023, pts[0][1] + rnd.randint(-r, 2 * r))))
+        t.add(ctrl, mode, rnd.randrange(CHARS // 8, CPU_AREA // 8) if mode >> 3 & 7 == 1 and textured
+              else rnd.getrandbits(16), pts, src=src, size=size(w, h))
     return tvm, fbcr, t
 
 
@@ -270,7 +432,12 @@ def main():
         out.append(f"x {tvm:x} {ewdr:x} {left:x} {right:x} {n:x}")
     def new():
         return Table(st, rnd)
-    hand = list(by_hand(new)) if a.draws else []
+    hand = list(by_hand(new)) + list(sprites_by_hand(new)) if a.draws else []
+    chars = characters(rnd)
+    (a.dir / "chars.bin").write_bytes(chars)
+    st.vram[CHARS:CPU_AREA] = chars
+    st.vram[0x7FFE0:] = chars[:32]
+    out.append(f"v {CHARS:x}")
     for n in range(len(hand) + a.draws):
         tvm, fbcr, t = hand[n] if n < len(hand) else at_random(rnd, new)
         if n < len(hand):                       # put its tables back: others came since
@@ -278,6 +445,7 @@ def main():
                 adr, data = line.split()[1:]
                 st.vram[int(adr, 16):int(adr, 16) + 4] = bytes.fromhex(data)
         t.add(0, end=True)
+        assert sum(1 for _ in ref.commands(st)) == t.count      # every command is reached
         st.fb[:] = before
         st.w(ref.TVMR, tvm)
         st.w(ref.FBCR, fbcr)
