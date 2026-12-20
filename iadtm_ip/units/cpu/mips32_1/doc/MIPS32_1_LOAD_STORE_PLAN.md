@@ -43,7 +43,7 @@ How the game uses them (static pairs, weighted by samples):
 |---|---|---|
 | Stores take one clock | up to 5 | 23.4 |
 | ... and loads that hit, with the value usable one clock late | up to 11 | 24.9 |
-| ... and loads that hit, with the value forwarded at once | up to 13 | 25.6 |
+| ... and loads that hit, with the value forwarded at once (not chosen) | up to 13 | 25.6 |
 | ... and two words per fetch in an instruction cache fill (not this plan) | 18 to 24 | 27 to 29 |
 
 These are upper estimates: some of the clocks saved will uncover waits for the fetch or the bus, and the game shows a
@@ -66,46 +66,60 @@ data phase and the next address phase.
 
 ## The design
 
+Both parameters need `R3000A = 1`; anything else is an elaboration error. In MIPS32 mode SYNC, SYNCI, CACHE, LL, SC,
+ERET and WAIT would also have to wait for outstanding accesses, and no MIPS32 build needs the speed now.
+
+One rule shapes both halves: **`HREADY` keeps ending in registers.** Whether an instruction may move on is decided
+from registered flags, never from the bus in the same clock.
+
 ### Stores (parameter `POSTED_STORES`)
 
-A single-beat store leaves EX in its address phase if the port is free. `data_memory` already registers its data,
-strobes and address, so the data phase finishes behind the pipeline. Only a memory access that finds the port still
-busy waits.
+A two-entry buffer sits between EX and `data_memory`'s bus states. A store leaves EX when the registered "not full" flag
+is set; its address phase comes from the buffer a clock later. The bus side may then overlap one transfer's address
+phase with the last data cycle of the one before it, which two entries need to sustain a store a clock.
 
-- **Stay as they are:** SC, stores of two beats, isolated stores, and stores with an address error or a TLB fault (they are
-  found in EX's first cycle, before the store would leave).
-- **Back to back.** 71% of stores are followed by a memory access, so the port must take an address phase in the last
-  data cycle of the transfer before it. Without that a store saves one clock of the two.
-- **A write queue in `ps1_cpu`,** four entries like the PS1's. A store takes about three clocks on the bus, so a run of
-  them fills a single slot. A data cache or scratchpad hit may pass the queue (the cache is written as the store is
-  taken); every other read waits for it to empty, so I/O stays in order.
+- **Loads wait for the buffer to empty** at first, so order is kept. 71% of stores are followed at once by a memory access, so
+  this wait decides how much of the gain is real; step 1 counts it.
+- **A longer queue in `ps1_cpu`,** like the PS1's four entries, only if step 1 shows runs of stores that need it.
+- **Stay as they are:** stores of two beats, isolated stores, and stores with an address error (found before the store leaves).
 
-### Loads (parameter `LOAD_SLOT`, R3000A mode only)
+What has to change with it:
+
+| Today | With a posted store |
+|---|---|
+| `done_c` sets `holdoff_accept_r`, so the next clock's request is ignored without a stall | It would swallow the next load or store. A posted completion must not set the holdoff |
+| `memory_stall` means both "EX is held" and "the port is busy"; `cp0_raddr` uses the first meaning | Two signals |
+| `ex_store_hits_line` fires as the store leaves EX, when memory already has it | The refetch could read the old word. Fire it when the store reaches memory, or make fetch misses and uncached fetches wait until the buffer and any queue are empty |
+| Address outputs, `p_capture` and burst tracking act only in `S_IDLE` | They also act in an overlapped address phase |
+| The trace monitor expects a store's acknowledge while the store holds EX | It needs a queue of stores to match |
+
+The core has no data bus errors. If it gains them, a posted store's error will be imprecise.
+
+### Loads (parameter `LOAD_SLOT`)
 
 In R3000A mode the instruction after a load may not see its value, so the pipeline can move on while the value arrives.
 
-- The load leaves EX in its address phase and is remembered in a one-entry slot (destination, size, byte offset).
-- Its data phase overlaps the delay slot's time in EX.
-- The value goes to the second instruction after it, which is in RD at that time, by one of two ways:
-  - **registered**: that instruction waits one clock if it reads the value (60% of loads);
-  - **direct**: the aligned read data joins RD's forwarding mux, and nothing waits.
-- **The register file has one write port,** and the delay slot often needs it in the same clock. The value then stays in
-  the slot, as `r3k_pend_*` does today, and is forwarded from there until a clock without a write. If the next load's
-  value arrives first, EX waits one clock.
-- **If the data is late** (a cache miss), EX is held until it comes, as today. Nothing runs past a missing load.
-- **LWC2, SWC2, two-beat loads and LL** keep the present three clocks at first.
+- The load leaves EX in its address phase and is remembered in a slot: destination, size, byte offset, and registered
+  "outstanding" and "valid" flags. The data is registered into the slot, as now.
+- **The wait is in RD, not EX.** An instruction is held in RD, and EX gets a bubble, only if it reads the destination while
+  the value is outstanding, is an LWL or LWR that merges with it, or needs the slot or the port while they are
+  busy. Everything else runs on, past a cache miss too. Such a hold does not exist today (`rd_stall` follows `ex_stall`).
+- A hit's value read by the second instruction after the load (60% of loads) costs that instruction one clock.
+- **Not chosen: forwarding the bus data straight to RD.** It would save about 2 more clocks in 100, but it feeds the ALU, the
+  multiplier, the load and store address adder, branches, JR, store data and CP2 write data, on paths with 1.0 ns to spare.
+- **LWC2, SWC2 and two-beat loads** keep the present three clocks at first.
 
-Rules that must still hold, each with a program or bench that covers it today:
+Rules it must keep:
 
-| Rule | Covered by |
+| Rule | Why it is at risk |
 |---|---|
-| The delay slot reads the old value; a write to the same register by the delay slot cancels the load | `load_delay`, the random programs |
-| LWL and LWR in the slot merge with the value still in flight | `load_delay`, `memory` |
-| An exception or interrupt at the delay slot lets the load land | `exceptions`, `interrupts`; needs a new case with a slow load |
-| An address error on the load itself writes nothing | `exceptions` |
-| A store into the line being fetched is seen by the fetch | `icache` |
-| A DMA write is seen by a later load | `dcache`, `dma` |
-| A store that clears an interrupt, then RFE | `irq_controller`; needs a new case with the store as the last instruction before the return |
+| The delay slot is the next *instruction*, not the next clock: the value is neither written nor forwarded until that instruction has read its operands | A fetch miss, or a load in a branch's delay slot, puts bubbles in between |
+| Every later write to the register cancels the load, not only the delay slot's, and EX's result wins over the slot in forwarding | The register file has one write port; a value waiting for it could land on top of a newer one |
+| An interrupt taken with the load outstanding lets it land, even after the handler has started, and a handler that saves the register gets the loaded value | `exc_int` does not look at `ex_hold`, so holding EX would not prevent this |
+| MFC0, MFC2 and CFC2 share the delayed write; LW then MFC2 may need two entries | The present logic reports an error in that case. A second entry, or a hold in RD |
+| LWL and LWR merge with the value in flight | With the data still on the bus there is nothing to merge; the usual LWL/LWR pair meets this each time |
+| An address error on the load writes nothing | It must be decided before the load leaves EX |
+| A DMA write is seen by a later load; a load that clears or reads I/O stays in order | Accesses overlap |
 
 ### `ps1_cpu`
 
@@ -116,29 +130,38 @@ must not collide with a store's update.
 ## Risks
 
 - **Timing.** The core's slowest path on rev 1.25 has 1.0 ns to spare of 29.5: from `I_STAT` through the exception logic
-  and the forwarding muxes into the multiplier, 28.3 ns. The direct way adds the cache's tag compare and the byte
-  alignment ahead of the same muxes. Harder still, a late load's `HREADY` would hold EX in the same cycle; today it ends in
-  registers. Step 3's trial build answers this before the rest is written.
-- **Space.** All 13,300 slices hold something and 93% of the LUTs are used. The slot and the queue are about 200 flip-flops
+  and the forwarding muxes into the multiplier, 28.3 ns. The RD hold starts from registers, but it compares the slot's
+  register number with both operands and then stops the fetch, and the slot is one more input to the forwarding muxes.
+- **Space.** All 13,300 slices hold something and 93% of the LUTs are used. The slot and the buffer are about 200 flip-flops
   and a few hundred LUTs (an estimate).
-- **The other users of the core.** With both parameters 0 the netlist must not change in behavior: the MIPS32 benches
-  and the other consoles' and boards' builds run as before.
+- **The other users of the core.** With both parameters 0 the `mips32_1` benches must pass and synthesis must give the same
+  cell counts as before.
+
+## Tests to add
+
+- Random programs with random wait states on both ports and forced fetch bubbles, against the reference model.
+- A store, then a load or a store at once, at every wait count (the swallowed access).
+- A store to the line fetched next, with the buffer full.
+- An interrupt on every clock of a slow load, with a handler that saves the loaded register.
+- A store that clears an interrupt as the last instruction before the return.
+- LW then MFC2, and LW then LWL or LWR, with and without bubbles.
+- A load followed by one to four writes to its register while the write port is busy.
 
 ## Steps
 
-Each ends with its tests passing and is committed on its own. Steps 2 to 4 need `mips32_1`'s owner (the R3000A session)
-to agree.
+Each ends with its tests passing and is committed on its own. Step 1 does not touch the core. Steps 2 to 4 change it and need
+the user's go-ahead; the R3000A session, which looks after the core, reviewed this plan on 2026-12-20 and its findings are in it.
 
 1. **Counts in simulation.** A bench counter for instructions, EX holds by cause and empty EX cycles, on the CPU benchmark
-   and one traced program. It checks the table above, above all the four clocks an instruction. *Done when* the
-   causes add up to the clocks run.
-2. **Posted stores.** `POSTED_STORES` in `data_memory`, overlapped address phases, the write queue and the scratchpad and
-   cache bypasses in `ps1_cpu`. *Done when* a run of cached stores takes one clock each until the queue is full, all PS1
-   suites and the `mips32_1` benches pass, and a copy with the bypass removed fails.
-3. **Timing trial for loads.** Only the direct forwarding path and the late `HREADY` hold, built for the ZedBoard. *Done when*
-   the build says which way to take: direct, registered, or neither.
-4. **The load slot.** `LOAD_SLOT` the way step 3 chose, with the new exception and interrupt cases. *Done when* a load that hits
-   takes one clock if its value is not read at once, and every suite passes with random wait states.
+   and one traced program, with what follows each store. It checks the tables above, above all the four clocks an instruction.
+   *Done when* the causes add up to the clocks run.
+2. **Posted stores.** The buffer, the overlapped address phases, and the bypasses in `ps1_cpu`. *Done when* a run of cached
+   stores takes one clock each until the buffer is full, all PS1 suites and the `mips32_1` benches pass, and copies with
+   the holdoff fix and the bypass removed fail.
+3. **Timing trial for loads.** Only the RD hold and the slot's forwarding input, built for the ZedBoard. *Done when* the
+   build says whether they fit.
+4. **The load slot.** *Done when* a load that hits takes one clock if its value is not read at once, and every suite passes
+   with random wait states.
 5. **The board.** Build, timing met, then the same places as
    [revs 1.24 and 1.25](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md#revs-124-and-125-the-3d-scenes) were
    measured. *Done when* the frame rates are in that table.
