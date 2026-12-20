@@ -790,7 +790,7 @@ module nes_vga_bg_test #(
                                 (i_cart_chr_4k_mode ?
                                  (i_ppu_ctrl[4] ? {1'b0, w_chr_bank1, 12'b0} :
                                                   {1'b0, w_chr_bank0, 12'b0}) :
-                                 {1'b0, i_cart_chr_bank0[4:1], 13'b0}) :
+                                 {1'b0, i_cart_chr_bank0[4:1], i_ppu_ctrl[4], 12'b0}) :
                                 (i_ppu_ctrl[4] ? 18'h01000 : 18'h00000);
     // The next tile's base: the same, but for the MMC2, whose current tile may switch it.
     assign w_bg_pattern_base_nxt = w_mmc2_on ? {1'b0, w_mmc2_bg_bank_nxt, 12'b0} : w_bg_pattern_base;

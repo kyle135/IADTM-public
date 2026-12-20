@@ -349,6 +349,21 @@ module nes_sprite_tb;
             end
         end
 
+        // The background's pattern table in the same modes: PPUCTRL bit 4 is PPU A12, so in
+        // 8 KB mode it picks the half of the bank. Both the current and the next tile's base.
+        for (int k = 0; k < 8; k++) begin           // k[0]: table; k[1]: CHR bank 0's low bit; k[2]: 4 KB mode
+            cart_chr_4k_mode = k[2];
+            cart_chr_bank0   = {4'd1, k[1]};
+            cart_chr_bank1   = 5'd5;
+            ppu_ctrl         = {3'b000, k[0], 4'b0000};
+            #1;
+            check_eq8({2'b00, dut.w_bg_pattern_base[17:12]},
+                      k[2] ? (k[0] ? 8'd5 : {7'd1, k[1]}) : {7'd1, k[0]},
+                      "MMC1 background pattern table");
+            check_eq8({2'b00, dut.w_bg_pattern_base_nxt[17:12]}, {2'b00, dut.w_bg_pattern_base[17:12]},
+                      "MMC1 background pattern table, next tile");
+        end
+
         $display("PASS: nes_sprite Level K checks");
         $finish;
     end

@@ -171,6 +171,11 @@ if {[info exists ::env(XILINX_IMPL_BIT)] && $::env(XILINX_IMPL_BIT) ni {"" 0}} {
         error "\[xilinx_bit\] timing not met (setup $wns ns, hold $whs ns); no bitstream written"
     }
     report_drc -file ${top}_drc.rpt
+    # XILINX_IMPL_DCP=1: also keep the final design, as <top>_final.dcp, so that memory
+    # contents can be changed and a bitstream written again without a new place and route.
+    if {[info exists ::env(XILINX_IMPL_DCP)] && $::env(XILINX_IMPL_DCP) ni {"" 0}} {
+        write_checkpoint -force ${top}_final.dcp
+    }
     write_bitstream -force ${top}.bit
     puts "\[xilinx_bit\] wrote [file normalize ${top}.bit]"
     file delete -force ${top}.ltx
