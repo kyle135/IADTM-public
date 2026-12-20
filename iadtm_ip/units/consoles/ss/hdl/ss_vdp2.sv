@@ -39,7 +39,7 @@
 //        a half split                          command E in both banks' registers
 //      and a read for a plane that is not shown (4.1, 4.5, table 5.2) counts as E.
 //      The picture is ss_vdp2_scroll (step 3 on); the sprite layer is Gate 6's. The
-//      video comes out a fixed 10 fabric clocks after each i_ce_dot, one o_pix_ce a dot.
+//      video comes out a fixed 13 fabric clocks after each i_ce_dot, one o_pix_ce a dot.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none

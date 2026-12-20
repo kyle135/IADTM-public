@@ -12,7 +12,7 @@
 //                 0x28); the slave is still in reset (no retired PC)
 //    top_idle     every clock: no cartridge, VDP1, sound, CD or sector request, no
 //                 sound sample, the C-bus with the master (owner 1)
-//    top_video    the display is off: a pixel for every dot clock (within the 10
+//    top_video    the display is off: a pixel for every dot clock (within the 13
 //                 clocks of the picture's pipeline), every one black
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -121,7 +121,7 @@ module ss_tb;
         end
         $display("check top_idle: %0d clocks", clocks);
         $display("check top_video: %0d pixels", pixels);
-        if (pixels < clocks / 2 - 10 || pixels > clocks / 2 + 1) begin
+        if (pixels < clocks / 2 - 13 || pixels > clocks / 2 + 1) begin
             errors++;
             $display("FAIL top_video: %0d pixels in %0d clocks", pixels, clocks);
         end

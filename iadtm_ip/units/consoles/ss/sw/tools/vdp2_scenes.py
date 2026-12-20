@@ -3,7 +3,7 @@
 """Scenes for ss_vdp2_tb (Saturn Gate 5, make vdp2_scenes): VDP2 states and the pictures
 vdp2_ref.py draws of them.
 
-    vdp2_scenes.py <folder> [--random n] [--seed s] [--step 3|4] [--jobs j]
+    vdp2_scenes.py <folder> [--random n] [--seed s] [--step 3|4|5] [--jobs j] [--state file]
 
 Writes <folder>/NNNN.st (the state, vdp2_ref.py's format), NNNN.rgb (the picture, three
 bytes a dot) and list.txt ("width height writes name" a line), from:
@@ -12,7 +12,9 @@ bytes a dot) and list.txt ("width height writes name" a line), from:
   patterns that give most planes their reads and leave some without, and a third of them
   with registers rewritten between lines.
 Step 3 is the cell format in 16 and 256 colours; step 4 adds bitmaps, the deeper colours
-and zoom. Prints what the random scenes covered.
+and zoom; step 5 adds line scroll, colour calculation and colour offset. --state adds a
+saved state (not kept here: one made with a BIOS is not ours to store). Prints what the
+random scenes covered.
 """
 
 import argparse
@@ -33,6 +35,8 @@ import vdp2_ref as V  # noqa: E402
 SCROLLS = [0x70, 0x72, 0x74, 0x76, 0x80, 0x82, 0x84, 0x86, 0x90, 0x92, 0x94, 0x96]
 OTHERS = [0x20, 0x30, 0x32, 0x34, 0x36, 0x3C, 0x40, 0x42, 0x44, 0x46, 0x48, 0x4A, 0x4C,
           0x4E, 0xAC, 0xAE, 0xE4, 0xF8, 0xFA]
+
+COLOURS = [0xEC, 0x108, 0x10A, 0x10E, 0x110, 0x112, 0x114, 0x116, 0x118, 0x11A, 0x11C, 0x11E]
 
 
 def step_of(st):
@@ -71,7 +75,45 @@ def hand_made():
     return list(dict.fromkeys(got))
 
 
+def line_tables(st, g, zoom):
+    """Line scroll on NBG0 and NBG1, its tables with X steps the reduction allows."""
+    ctl = 0
+    for n in range(2):
+        if g.random() < 0.75:
+            use = g.randrange(1, 8)
+            ctl |= (use << 1 | g.randrange(4) << 4) << 8 * n
+            a = g.randrange(0x80000 - 4 * 3 * 240 >> 2) * 4
+            st.w(V.LSTA + 4 * n, a >> 17), st.w(V.LSTA + 4 * n + 2, a >> 1 & 0xFFFE)
+            kinds = [k for k in range(3) if use >> k & 1]
+            x, y = g.randrange(1 << 19), g.randrange(1 << 19)
+            for k in range(240 * len(kinds)):
+                if kinds[k % len(kinds)] == 2:
+                    d = g.randint(1, {0: 256, 1: 512, 2: 1024}[zoom[n]])
+                else:
+                    d = g.choice((x, y, g.randrange(1 << 19)))
+                d = d << 8 | g.randrange(256) | g.randrange(32) << 27      # unused bits too
+                st.vram[a + 4 * k:a + 4 * k + 4] = d.to_bytes(4, "big")
+    st.w(V.SCRCTL, ctl)
+
+
+def colour_reg(g, a):
+    """A value for one of the COLOURS registers, without the later gates' features."""
+    d = g.randrange(65536)
+    if a == V.CCCTL:
+        d &= g.choice((0x030F, 0x000F, 0x020F))
+    return d
+
+
 def random_state(seed, step):
+    """A random state the manual allows (two line tables may overlap: then try again)."""
+    while True:
+        st = one_state(seed, step)
+        if step < 5 or legal(st):
+            return st
+        seed += 10 ** 9
+
+
+def one_state(seed, step):
     g = random.Random(seed)
     st = V.State()
     st.cram[:] = g.randbytes(len(st.cram))
@@ -134,10 +176,18 @@ def random_state(seed, step):
             g.shuffle(slots)
         d = int("".join(f"{s:x}" for s in slots), 16)
         st.w(V.CYC + 4 * b, d >> 16), st.w(V.CYC + 4 * b + 2, d & 65535)
+    if step >= 5:
+        line_tables(st, g, zoom)
+        for a in COLOURS:
+            st.w(a, colour_reg(g, a))
+        if g.random() < 0.3:                                # without the offset
+            st.w(V.CLOFEN, 0)
+        elif g.random() < 0.1:                              # display off, back screen shown
+            st.w(V.TVMD, st.r(V.TVMD) & 0x7FFF | 0x100)
     if g.random() < 0.35:
         for _ in range(g.randint(1, 40)):
-            a = g.choice(SCROLLS if g.random() < 0.6 else OTHERS)
-            d = g.randrange(65536)
+            a = g.choice(SCROLLS if g.random() < 0.6 else OTHERS + (COLOURS if step >= 5 else []))
+            d = colour_reg(g, a)
             if a == 0x20:
                 d &= 0x0F0F
             st.writes.append((g.randint(1, V.size(st)[1] - 1), a, d))
@@ -161,6 +211,9 @@ def draw(job):
         cyc = [V.slots(st, b) for b in range(4)]
         planes = [V.Plane(st, n) for n in range(4)]
         show = V.displayed(st, planes)
+        if not st.r(V.TVMD) >> 15:
+            show = [False] * 4
+            seen.append("display off, back screen shown")
         for p in planes:
             if not show[p.n] or not p.prio:
                 continue
@@ -172,6 +225,17 @@ def draw(job):
                     f"cells {1 + p.big}x{1 + p.big}, {2 - p.one_word} words"
                     + (f" aux {p.aux_mode}" if p.one_word else "") + f", pages {p.pages}")
             seen += [f"NBG{p.n} {V.BPP[p.colors] if p.colors != 2 else 11} bits 1/{p.reduce}", kind]
+        if step >= 5:
+            ctl, cc = st.r(V.SCRCTL), st.r(V.CCCTL)
+            seen += [f"NBG{n} line scroll{' X' * (u & 1)}{' Y' * (u >> 1 & 1)}{' step' * (u >> 2)}"
+                     for n in range(2) if show[n] for u in [ctl >> 8 * n + 1 & 7] if u]
+            seen += [f"line scroll every {1 << (ctl >> 8 * n + 4 & 3)} lines"
+                     for n in range(2) if show[n] and ctl >> 8 * n + 1 & 7]
+            if cc & 15:
+                seen.append("colours added" if cc >> 8 & 1 else
+                            f"ratio of the {'second' if cc >> 9 & 1 else 'top'} screen")
+            if st.r(V.CLOFEN):
+                seen.append("colour offset")
         seen.append("rewritten between lines" if st.writes else "fixed registers")
     return f"{w} {h} {len(st.writes)} {name}", seen
 
@@ -182,10 +246,14 @@ def main():
     ap.add_argument("--random", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--step", type=int, default=3)
+    ap.add_argument("--state", action="append", default=[])
     ap.add_argument("--jobs", type=int, default=4)
     args = ap.parse_args()
     os.makedirs(args.folder, exist_ok=True)
     hand = [d for d in hand_made() if step_of(V.State(d)) <= args.step and legal(V.State(d))]
+    for path in args.state:
+        with open(path, "rb") as f:
+            hand.append(f.read())
     jobs = [(args.folder, k, d, 0, 0) for k, d in enumerate(hand)]
     jobs += [(args.folder, len(hand) + k, None, args.seed * 100000 + k, args.step)
              for k in range(args.random)]

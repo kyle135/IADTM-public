@@ -20,7 +20,7 @@ memory plan, fit budget and risks.
 | --- | --- |
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17) |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes (in simulation); a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
-| **Missing** | Line scroll, colour calculation and the sprite layer in the picture, sound, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
+| **Missing** | The sprite layer, the picture on the board's VGA port, sound, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
 | **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
 | **Biggest risk** | The fit: the estimate is 57,600-79,600 LUTs against the XC7Z020's 53,200, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
@@ -108,7 +108,7 @@ part's clocks (decision D7).
 | `make scu_dsp_ref` | Gate 4: the SCU DSP's reference model and assembler (`sw/tools/scu_dsp_ref.py`, `scu_dsp_asm.py`) against the manual's samples and directed checks |
 | `make scu_dsp_trace` | Gate 4: the SCU DSP in RTL (`hvl/ss_scu_dsp_tb.sv`) against `scu_dsp_ref.py`, directed and random programs, after every instruction, twice (with and without idle clocks and wait states) |
 | `make vdp2_ref` | Gate 5: VDP2's reference model (`sw/tools/vdp2_ref.py`) against pictures worked out by hand from the manual |
-| `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 190 hand-made and 120 random states |
+| `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 218 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its first VDP2 register write |
 | `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |
 | `make sh2_board_sim`, `make sh2_board_bit`, `make sh2_board_program` | The Gate 2 smoke test: one `hit_sh2` on the ZedBoard |
@@ -133,7 +133,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 2 | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
-| 5 | VDP2 scroll planes | Steps 1-4 of 7 ([SS_GATE5.md](doc/SS_GATE5.md)) |
+| 5 | VDP2 scroll planes | Steps 1-5 of 7 ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Not started |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |

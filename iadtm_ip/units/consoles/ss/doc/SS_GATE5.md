@@ -234,6 +234,25 @@ random scenes cover each colour depth, reduction, bitmap size and pattern name l
   time. **Colour offset** A and B, with the result clipped to 0-255 (chapter 13).
 - **The same bench and model**, extended.
 
+**In RTL (2026-12-19)**, in `ss_vdp2_scroll`:
+- **Line scroll:** the tables and the back colour are read in the free dots between the line's
+  preparation, 32 dots before it, and its first fetch, 24 before.
+- **Colour calculation:** the highest two dots are kept, and colour RAM is read for both in
+  the same dot. The colour offset comes after it, and applies to the back screen too when
+  the display is off and that screen is shown.
+- **`make vdp2_scenes`** now has 218 hand-made and 120 random scenes, every mix of line scroll
+  settings and intervals among them. All match the model dot for dot. 26 planted
+  bugs, all caught, one of them only after adding scenes with the display off, the back
+  screen shown and a colour offset.
+- **The BIOS's language screen:** with `VDP2_STATE=<file>`, the state saved at V-blank 200 is drawn
+  too, and the RTL's frame equals the model's. The state is the BIOS's and is not stored here.
+- **A fault of step 4 put right:** the vertical zoom's product was computed inside a size
+  cast, which the language evaluates at its inputs' width. Verilator kept the high
+  bits; synthesis may not have. It is now widened first.
+- **Size:** VDP2 synthesised alone is 2,584 LUTs (1,910 before this step) with 6.0 ns to
+  spare before place and route. The ZedBoard build with it is still to come, with step 6's
+  VGA output.
+
 ### Step 6: programs and the BIOS on the whole console
 
 - **`make vdp2_frames`:** programs of our own (`sw/vdp2/*.S`) run on the SH-2, set up

@@ -35,14 +35,17 @@
 //      THE PICTURE, for each dot:
 //        clocks 0-3   plane n's dot: its cell's palette and flip, the longword from the
 //                     buffer, the dot's code, then its place by priority
-//        clocks 7-10  the top dot's colour from colour RAM, and the dot to the output
+//                     (the highest two are kept)
+//        clocks 7-10  their two colours, from colour RAM or the dots themselves
+//        clock 11     colour calculation (12.1)
+//        clock 12     colour offset (13), then the dot to the output
 //      X and Y are 11.8 fixed point; a plane repeats, so nothing above matters.
 //
-//      BEFORE EACH LINE, 32 dots before its first dot (i_setup), the line's X, Y and
-//      back colour are worked out. So register writes up to then count for the line.
+//      BEFORE EACH LINE, 32 dots before its first dot (i_setup), the line scroll table
+//      (5.3) and the back screen table are read, and the line's X, Y and X step are
+//      worked out. So register writes up to then count for the line.
 //
-//      Not here yet: line scroll, colour calculation and colour offset (step 5); the
-//      sprite layer (Gate 6); the features of Gate 8.
+//      Not here yet: the sprite layer (Gate 6); the features of Gate 8.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -152,9 +155,15 @@ module ss_vdp2_scroll
     wire [1:0] w_k    = {r_ph[2] || r_ph[3], r_ph[1] || r_ph[3]};
 
     //-----------------------------------------------------------------------------------
-    // Before each line: X and Y (5.1, 5.2), then the back colour (7.1)
+    // Before each line, by r_su, the clock since i_setup:
+    //   0-1    where plane 0's and 1's line scroll entries for the line start (5.3)
+    //   2-7    read them: X, Y and X step of plane 0, then of plane 1
+    //   8      read the back screen's colour (7.1)
+    //   12-15  plane 0's to 3's X, Y and X step (5.1, 5.2)
+    // Data comes three clocks after its address is chosen.
     //-----------------------------------------------------------------------------------
-    logic [3:0]  r_su;                          // the setup's clock, 8 and up: idle
+    localparam logic [4:0] SU_IDLE = 5'd31;
+    logic [4:0]  r_su;
     logic [18:0] r_x  [4];                      // the next dot's X
     logic [10:0] r_y  [4];
     logic [10:0] r_dx [4];                      // 3.8
@@ -165,21 +174,49 @@ module ss_vdp2_scroll
     logic [17:0] r_back_adr;                    // word address
     logic [14:0] r_back;
 
-    wire         w_su_run = !r_su[3] && !r_su[2];
+    wire [15:0]  w_scrctl = r16(9'h09A);
+    logic [1:0][2:0] w_ls_use;                  // the table has {X step, Y, X}
+    logic [1:0][1:0] w_ls_int;                  // log2 of the lines an entry serves
+    for (genvar g = 0; g < 2; g++) begin : g_ls
+        assign w_ls_use[g] = w_scrctl[8*g + 1 +: 3];
+        assign w_ls_int[g] = w_scrctl[8*g + 4 +: 2];
+    end
+
+    logic [16:0] r_ls_adr [2];                  // the next entry's longword address
+    logic [26:8] r_ls_x [2], r_ls_y [2];        // what the table gave, or 0
+    logic [18:8] r_ls_dx [2];
+    logic [2:0]  r_su_rd1, r_su_rd2, r_su_rd3;  // a read on its way: {valid, its kind}
+    logic [2:0]  r_su_pl;                       // its plane and its bank, as it goes
+    logic [2:0][1:0] r_su_b;
+
+    wire  [4:0]  w_rd_i   = r_su - 5'd2;        // 0-5: which entry
+    wire         w_rd_on  = (r_su >= 5'd2) && (r_su < 5'd8);
+    wire         w_rd_n   = (w_rd_i >= 5'd3);
+    wire  [1:0]  w_rd_k   = w_rd_n ? 2'(w_rd_i - 5'd3) : w_rd_i[1:0];
+    wire         w_rd_use = w_rd_on && w_ls_use[w_rd_n][w_rd_k];
+    wire  [16:0] w_su_adr = (r_su == 5'd8) ? r_back_adr[17:1] : r_ls_adr[w_rd_n];
+    wire  [31:0] w_su_dat = i_v_dat[r_su_b[2]];
+
+    wire         w_su_run = (r_su[4:2] == 3'd3);            // clocks 12-15
     wire [1:0]   w_sn     = r_su[1:0];
     logic [18:0] w_x0, w_y0;
     logic [10:0] w_dx, w_dy;
+    logic [7:0]  w_yn;                          // the lines that the Y step counts
     always_comb begin                           // plane w_sn's scroll and step
         w_dx = 11'h100;
         w_dy = 11'h100;
+        w_yn = i_vnext;
         if (w_sn[1]) begin
             w_x0 = {w_sn[0] ? i_reg[7'h25][26:16] : i_reg[7'h24][26:16], 8'd0};
             w_y0 = {w_sn[0] ? i_reg[7'h25][10:0]  : i_reg[7'h24][10:0],  8'd0};
         end else begin
-            w_x0 = w_sn[0] ? i_reg[7'h20][26:8] : i_reg[7'h1C][26:8];
-            w_y0 = w_sn[0] ? i_reg[7'h21][26:8] : i_reg[7'h1D][26:8];
+            w_x0 = (w_sn[0] ? i_reg[7'h20][26:8] : i_reg[7'h1C][26:8]) + r_ls_x[w_sn[0]];
+            w_y0 = (w_sn[0] ? i_reg[7'h21][26:8] : i_reg[7'h1D][26:8]) + r_ls_y[w_sn[0]];
             w_dx = w_sn[0] ? i_reg[7'h22][18:8] : i_reg[7'h1E][18:8];
             w_dy = w_sn[0] ? i_reg[7'h23][18:8] : i_reg[7'h1F][18:8];
+            if (w_ls_use[w_sn[0]][2]) w_dx = r_ls_dx[w_sn[0]];
+            if (w_ls_use[w_sn[0]][1])           // from the line the entry was read for
+                w_yn = i_vnext & ((8'd1 << w_ls_int[w_sn[0]]) - 8'd1);
         end
     end
     wire [18:0] w_y_sum = r_y0 + r_prod;
@@ -189,24 +226,48 @@ module ss_vdp2_scroll
     logic [1:0]  r_a_b;
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
-            r_su <= 4'd15; r_su_v <= 1'b0;
+            r_su <= SU_IDLE; r_su_v <= 1'b0; r_su_rd1 <= '0; r_su_rd2 <= '0; r_su_rd3 <= '0;
         end else begin
-            if (i_ce_dot && i_setup) r_su <= '0;
-            else if (r_su != 4'd15)  r_su <= r_su + 4'd1;
-            r_su_v <= w_su_run;
+            if (i_ce_dot && i_setup)  r_su <= '0;
+            else if (r_su != SU_IDLE) r_su <= r_su + 5'd1;
+            r_su_v   <= w_su_run;
+            r_su_rd1 <= (r_su == 5'd8) ? 3'b111 : {w_rd_use, w_rd_k};       // kind 3: back
+            r_su_rd2 <= r_su_rd1;
+            r_su_rd3 <= r_su_rd2;
         end
+        r_su_pl <= {r_su_pl[1:0], w_rd_n};
+        r_su_b  <= {r_su_b[1:0], w_su_adr[16:15]};
+
+        // the line scroll entries
+        if (r_su[4:1] == 4'd0) begin
+            automatic logic [7:0] entry;
+            entry = i_vnext >> w_ls_int[r_su[0]];
+            r_ls_adr[r_su[0]] <= (r_su[0] ? i_reg[7'h29][17:1] : i_reg[7'h28][17:1]) +
+                17'(entry) * (17'(w_ls_use[r_su[0]][0]) + 17'(w_ls_use[r_su[0]][1]) +
+                              17'(w_ls_use[r_su[0]][2]));
+            r_ls_x[r_su[0]] <= '0;
+            r_ls_y[r_su[0]] <= '0;
+        end
+        if (w_rd_use) r_ls_adr[w_rd_n] <= r_ls_adr[w_rd_n] + 17'd1;
+        if (r_su_rd3[2])
+            case (r_su_rd3[1:0])
+                2'd0:    r_ls_x[r_su_pl[2]]  <= w_su_dat[26:8];
+                2'd1:    r_ls_y[r_su_pl[2]]  <= w_su_dat[26:8];
+                2'd2:    r_ls_dx[r_su_pl[2]] <= w_su_dat[18:8];
+                default: r_back <= r_back_adr[0] ? w_su_dat[14:0] : w_su_dat[30:16];
+            endcase
+
+        // X, Y and the X step
         r_su_n <= w_sn;
-        r_prod <= 19'(w_dy * i_vnext);
+        r_prod <= 19'(w_dy) * 19'(w_yn);       // widened first: a cast's inside is not
         r_y0   <= w_y0;
         if (r_su_v) r_y[r_su_n] <= w_y_sum[18:8];
         if (w_su_run) r_dx[w_sn] <= w_dx;
         r_back_adr <= {i_reg[7'h2B][17:0]} + (i_reg[7'h2B][31] ? 18'(i_vnext) : 18'd0);
-        // the VRAM addresses: the fetch's, one bank at a time, and the back screen's
+
+        // the VRAM addresses: the fetch's, one bank at a time, and those above
         if (r_a_v) o_v_adr[r_a_b] <= w_adr_lw;
-        if (r_su == 4'd4) o_v_adr <= {4{r_back_adr[15:1]}};
-        if (r_su == 4'd7)
-            r_back <= r_back_adr[0] ? i_v_dat[r_back_adr[17:16]][14:0]
-                                    : i_v_dat[r_back_adr[17:16]][30:16];
+        if (w_rd_on || r_su == 5'd8) o_v_adr <= {4{w_su_adr[14:0]}};
     end
 
     //-----------------------------------------------------------------------------------
@@ -461,7 +522,7 @@ module ss_vdp2_scroll
         logic [23:0] rgb;                       // {B, G, R}, or colour RAM's 11 bits
     } dot_t;
     localparam logic [2:0] BACK = 3'd4;
-    dot_t r_g, r_top;
+    dot_t r_g, r_top, r_sec;                    // the highest dot and the one below it
 
     // where dot x of a cell is in its longwords, first dot first
     logic [2:0] w_e_lw;
@@ -476,6 +537,9 @@ module ss_vdp2_scroll
     function automatic logic [23:0] rgb555(input logic [14:0] c);       // 3.4
         rgb555 = {c[14:10], 3'd0, c[9:5], 3'd0, c[4:0], 3'd0};
     endfunction
+
+    dot_t w_back;
+    assign w_back = '{n: BACK, prio: 3'd0, direct: 1'b1, rgb: rgb555(r_back)};
 
     plane_t      w_gp;
     logic        w_g_seen;                      // not transparent (4.3)
@@ -528,10 +592,14 @@ module ss_vdp2_scroll
         r_g     <= '{n: {1'b0, r_f_n}, prio: w_gp.prio, direct: w_g_direct, rgb: w_g_rgb};
         // clock 4: its place: the highest priority, the lowest plane of equals (11.1)
         if (r_g_v) begin
-            if (r_g_n == 2'd0)
-                r_top <= '{n: BACK, prio: 3'd0, direct: 1'b1, rgb: rgb555(r_back)};
-            if (r_g_ok && r_g.prio != 3'd0 && (r_g_n == 2'd0 || r_g.prio > r_top.prio))
+            if (r_g_n == 2'd0) begin
+                r_top <= (r_g_ok && r_g.prio != 3'd0) ? r_g : w_back;
+                r_sec <= w_back;
+            end else if (r_g_ok && r_g.prio > r_top.prio) begin
                 r_top <= r_g;
+                r_sec <= r_top;
+            end else if (r_g_ok && r_g.prio > r_sec.prio)
+                r_sec <= r_g;
         end
         // the next dot
         if (w_four && i_act) r_x[w_k] <= w_sx + 19'(r_dx[w_k]);
@@ -539,38 +607,103 @@ module ss_vdp2_scroll
     end
 
     //-----------------------------------------------------------------------------------
-    // Out: r_top is settled in clocks 7-10
+    // The two colours: r_top and r_sec are settled in clocks 7-11. Colour RAM is asked
+    // for the top one in clock 7 and the second in clock 8, and answers two later.
     //-----------------------------------------------------------------------------------
-    assign o_c_adr = (w_crmode == 2'd2) ? r_top.rgb[9:0]
-                                        : {w_crmode[0] && !w_crmode[1] && r_top.rgb[10],
-                                           r_top.rgb[9:1]};
+    wire [10:0] w_c_i = r_ph[8] ? r_sec.rgb[10:0] : r_top.rgb[10:0];
+    assign o_c_adr = (w_crmode == 2'd2) ? w_c_i[9:0]
+                                        : {w_crmode[0] && !w_crmode[1] && w_c_i[10], w_c_i[9:1]};
 
-    logic        r_t_act, r_t_hs, r_t_vs, r_t_half;
-    logic [23:0] r_t_back, w_rgb;
-    always_comb begin
-        w_rgb = (w_crmode == 2'd2) ? i_c_dat[23:0]
-                                   : rgb555(r_t_half ? i_c_dat[14:0] : i_c_dat[30:16]);
-        if (r_top.direct) w_rgb = r_top.rgb;
-        if (!w_tvmd[15])  w_rgb = w_tvmd[8] ? r_t_back : 24'd0;         // DISP, BDCLMD
-        if (!r_t_act)     w_rgb = 24'd0;
+    logic [1:0]  r_c_half;
+    logic [23:0] w_c_rgb, r_c_top, r_c_sec;
+    assign w_c_rgb = (w_crmode == 2'd2) ? i_c_dat[23:0]
+                                        : rgb555(r_c_half[1] ? i_c_dat[14:0] : i_c_dat[30:16]);
+    always_ff @(posedge i_clk) begin
+        r_c_half <= {r_c_half[0], w_c_i[0]};
+        if (r_ph[9])  r_c_top <= r_top.direct ? r_top.rgb : w_c_rgb;
+        if (r_ph[10]) r_c_sec <= r_sec.direct ? r_sec.rgb : w_c_rgb;
     end
+
+    //-----------------------------------------------------------------------------------
+    // Clock 11: colour calculation (12.1): by the ratio k, (top * (31 - k) + second *
+    // (k + 1)) / 32, or the sum
+    //-----------------------------------------------------------------------------------
+    wire [15:0] w_ccctl  = r16(9'h0EC);
+    wire [15:0] w_ccrna  = r16(9'h108);
+    wire [15:0] w_ccrnb  = r16(9'h10A);
+    wire [15:0] w_ccrlb  = r16(9'h10E);
+    wire [15:0] w_clofen = r16(9'h110);
+    wire [15:0] w_clofsl = r16(9'h112);
+
+    logic        w_cc;
+    logic [4:0]  w_cc_k;
+    logic [23:0] w_cc_rgb, r_cc_rgb;
+    always_comb begin
+        logic [2:0] who;
+        w_cc = (r_top.n != BACK) && w_ccctl[{2'b00, r_top.n[1:0]}];
+        who  = w_ccctl[9] ? r_sec.n : r_top.n;
+        case (who)
+            3'd0:    w_cc_k = w_ccrna[4:0];
+            3'd1:    w_cc_k = w_ccrna[12:8];
+            3'd2:    w_cc_k = w_ccrnb[4:0];
+            3'd3:    w_cc_k = w_ccrnb[12:8];
+            default: w_cc_k = w_ccrlb[12:8];
+        endcase
+        for (int c = 0; c < 3; c++) begin
+            logic [7:0]  a, b;
+            logic [8:0]  sum;
+            logic [13:0] mix;
+            a   = r_c_top[8*c +: 8];
+            b   = r_c_sec[8*c +: 8];
+            sum = 9'(a) + 9'(b);
+            mix = 14'(a) * 14'(5'd31 - w_cc_k) + 14'(b) * (14'(w_cc_k) + 14'd1);
+            w_cc_rgb[8*c +: 8] = !w_cc ? a : w_ccctl[8] ? (sum[8] ? 8'hFF : sum[7:0])
+                                                        : mix[12:5];
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Clock 12: colour offset A or B of the top screen, 9 bits with a sign, clipped (13);
+    // with the display off, black or the back screen (DISP, BDCLMD)
+    //-----------------------------------------------------------------------------------
+    logic        r_t_act, r_t_hs, r_t_vs, r_black;
+    logic [2:0]  r_cc_n;
+    logic [2:0][8:0] w_coa, w_cob;              // offsets A and B: red, green, blue
+    assign w_coa = {i_reg[7'h46][24:16], i_reg[7'h45][8:0],   i_reg[7'h45][24:16]};
+    assign w_cob = {i_reg[7'h47][8:0],   i_reg[7'h47][24:16], i_reg[7'h46][8:0]};
+    logic [23:0] w_rgb;
+    always_comb begin
+        logic [2:0] at;
+        at = (r_cc_n == BACK) ? 3'd5 : r_cc_n;
+        for (int c = 0; c < 3; c++) begin
+            logic [8:0]        o;
+            logic signed [10:0] v;
+            o = w_clofsl[{1'b0, at}] ? w_cob[c] : w_coa[c];
+            v = $signed({3'b000, r_cc_rgb[8*c +: 8]}) + $signed({{2{o[8]}}, o});
+            w_rgb[8*c +: 8] = !w_clofen[{1'b0, at}] ? r_cc_rgb[8*c +: 8] :
+                              v[10] ? 8'h00 : v[8] ? 8'hFF : v[7:0];
+        end
+        if (r_black) w_rgb = 24'd0;
+    end
+
     always_ff @(posedge i_clk) begin
         if (r_ph[6]) begin
             r_t_act <= i_act; r_t_hs <= i_hs; r_t_vs <= i_vs;
         end
-        if (r_ph[7]) begin
-            r_t_half <= r_top.rgb[0];
-            r_t_back <= rgb555(r_back);
+        if (r_ph[11]) begin
+            r_cc_rgb <= w_tvmd[15] ? w_cc_rgb : rgb555(r_back);
+            r_cc_n   <= w_tvmd[15] ? r_top.n  : BACK;
+            r_black  <= !r_t_act || (!w_tvmd[15] && !w_tvmd[8]);
         end
         if (!i_rst_n) o_pix_ce <= 1'b0;
-        else          o_pix_ce <= r_ph[9];
-        if (r_ph[9]) begin
+        else          o_pix_ce <= r_ph[12];
+        if (r_ph[12]) begin
             {o_b, o_g, o_r} <= w_rgb;
             o_de <= r_t_act; o_hs <= r_t_hs; o_vs <= r_t_vs;
         end
     end
 
-    wire unused = &{1'b0, r_ph[12:10], r_ph[8], r_a_c, r_top.n, w_ap, w_gp, w_sp, w_fp, w_y_sum[7:0],
+    wire unused = &{1'b0, r_a_c, r_back_adr, w_scrctl, w_ccctl, w_ccrna, w_ccrnb, w_ccrlb, w_clofen, w_clofsl, w_ap, w_gp, w_sp, w_fp, w_y_sum[7:0],
                     w_adr[0], i_c_dat[31:24], w_tvmd, w_ramctl, w_bgon, w_chctla, w_chctlb,
                     w_bmpna, w_plsz, w_mpofn, w_zmctl, w_craofa, w_prina, w_prinb, i_reg};
 endmodule

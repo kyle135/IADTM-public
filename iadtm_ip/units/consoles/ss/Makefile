@@ -311,8 +311,9 @@ vdp2_ref:
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_ref_test.py
 
 # Gate 5 steps 3 on (doc/SS_GATE5.md): whole frames of ss_vdp2 against vdp2_ref.py's
-# pictures of the same states, in VDP2_PARTS simulations at once.
-VDP2_STEP   ?= 4
+# pictures of the same states, in VDP2_PARTS simulations at once. VDP2_STATE=<file> adds a
+# saved state, such as the BIOS's (never stored here).
+VDP2_STEP   ?= 5
 VDP2_RANDOM ?= 120
 VDP2_SEED   ?= 2
 VDP2_PARTS  ?= 4
@@ -321,7 +322,7 @@ VDP2_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_vdp2_mem.sv ss_
 vdp2_scenes:
 	mkdir -p $(VDP2_OBJ)/scenes
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_scenes.py $(VDP2_OBJ)/scenes --step $(VDP2_STEP) \
-	    --random $(VDP2_RANDOM) --seed $(VDP2_SEED) --jobs $(VDP2_PARTS)
+	    --random $(VDP2_RANDOM) --seed $(VDP2_SEED) --jobs $(VDP2_PARTS) $(addprefix --state ,$(VDP2_STATE))
 	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_vdp2_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    -I$(SS_DIRECTORY)/hdl --Mdir $(VDP2_OBJ) -o ss_vdp2_tb \
