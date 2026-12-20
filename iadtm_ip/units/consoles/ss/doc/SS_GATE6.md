@@ -1,7 +1,7 @@
 # Saturn Gate 6: VDP1 and the sprite layer
 
 `FEAT-082`, Gate 6 of [`SS_GATES.md`](SS_GATES.md#gate-6). Author: Kyle D. Gilsdorf.
-**Status: the plan and its four decisions are confirmed (2026-12-20). Step 1 has started.**
+**Status: the plan and its four decisions are confirmed (2026-12-20). Step 1, the reference model, passes its checks. No RTL yet.**
 
 Today `ss_vdp1` has its registers and passes the CPU's accesses to its memory, but a draw
 ends as it starts and nothing is drawn. Gate 6 makes it draw into its two framebuffers, and
@@ -19,7 +19,7 @@ Sources:
 Confirmed by the user on 2026-12-20.
 
 1. **Where the manual doesn't say which dots a line draws, its figures decide, then the simplest
-   rule that fits them.** The text describes shapes, not the arithmetic. Three figures
+   rule that fits them.** The text describes shapes, not the arithmetic. Four figures
    do show single dots, and they settle much of it ([below](#what-the-figures-settle)). What
    they leave open is marked VERIFY, as a working Saturn is needed to settle it. The risk is
    single dots along slanted edges, not shapes or colours.
@@ -42,7 +42,8 @@ Confirmed by the user on 2026-12-20.
 | --- | --- | --- |
 | 6.5 | Which dots of an 8-dot row are drawn at 3/8 to 10/8 size, with and without high speed shrink | Drawing n dots from w: for n <= w, dot i takes floor((2i + 1)w / 2n); for n > w, i(w - 1)/(n - 1) to the nearest, ties down. High speed shrink applies the same rules to the w/2 even or odd dots. **All 13 rows that need a rule match** |
 | 1.6 | The dot that fills the hole at each diagonal step, in all eight directions | From (x, y) to (x', y'): the filler is at (x', y) when x and y move the same way (both up or both down), and at (x, y') when they don't. It copies the new dot's colour |
-| 6.8 | A rotated quad, dot by dot | Lines stepped evenly along both edges, with those fillers, give 82 of its 85 dots and no others. The three missing, (2,5), (3,4) and (4,B), lie just outside two of its edges. **Step 1 looks at them first** |
+| 6.9 | A 45 degree line and polyline on odd coordinates, of which a mesh draws nothing | Lines and polylines have no fillers: a filler would fall on an even dot and be drawn. Only polygons and sprites have them, as chapter 1.1 says |
+| 6.8 | A rotated quad, dot by dot | Lines stepped evenly along both edges, with those fillers, give 82 of its 85 dots and no others. The three missing, (2,5), (3,4) and (4,B), lie just outside two of its edges. No even stepping gets closer ([step 1](#step-1-the-reference-model)) |
 
 The end code figure (6.10) and the zoom point figures (6.2 and 6.3) are exact too, and become tests.
 
@@ -103,6 +104,23 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 - **Check `make vdp1_ref`:** the manual's figures and tables as tests, scenes worked out by
   hand, and planted bugs, each caught.
 
+**Done (2026-12-20).** `make vdp1_ref` passes its 268 checks, and `make vdp2_ref` its 584, of
+which 305 are the sprite layer's:
+
+- **From the figures:** every row of 6.5; the zoom point areas (6.2, 6.3); the fillers (1.6);
+  the mesh (6.8, 6.9); all 8 rows of 6.10 (a) in both directions and four colour modes; tables 5.3 and 6.4.
+- **Figure 6.8:** 82 of its 85 dots and none too many, with the corners at (1, 9), (5, 3), (14, 6) and
+  (8, 12). No even stepping does better: a search of 400 million combinations (each
+  corner up to 2 dots away, every order, four roundings for the lines and for the edges, with and without
+  fillers along the edges) never came closer than 3 dots. The figure's left edge falls at 45 degrees for
+  three rows and then turns, which no straight edge does. The rule stays, as VERIFY A.
+- **By hand:** the table walk, flips and turns, each colour calculation, clipping, 8 bits a dot,
+  double density, erase. For VDP2, every sprite type with every priority and ratio register.
+- **36 planted bugs** (24 in VDP1's model, 12 in the sprite layer) are all caught.
+- **The US BIOS's own data:** its command table and VDP2 state at V-blank 200, through both
+  models, show the dull red highlight behind "English", under the text and over the panel. This
+  was looked at, not compared: nothing outside the models says what it should be.
+
 ### Step 2: registers, frames and memory
 
 - **The HP1 port**, and its latency measured on the board with the existing probe.
@@ -153,9 +171,22 @@ Only a working Saturn can settle these (the user's does not power on). Each step
 - **B. Gouraud interpolation:** the manual gives the end values and the sum, not the steps between
   or their rounding.
 - **C. The time a draw takes** (decision 3).
-- **D. Forbidden settings** (a call inside a subroutine, zoom point codes not in the table,
-  colour modes 6 and 7, ECD = 0 with SPD = 1) do something harmless of our own.
+- **D. Forbidden settings** do something harmless of our own. A call inside a subroutine replaces
+  the return address; a return outside one goes to the next table. Commands that don't exist are passed
+  over. Zoom point codes with a 0 half count as left or top; colour modes 6 and 7 as 5; colour calculation 5
+  as 4. Coordinates past the 11-bit range after adding don't wrap.
 - **E. The manual contradicts itself on user clipping's border.** Chapter 6.3 counts it into the
   outer drawing area. Chapter 7.2 and figure 6.7 count it into the inner one, and they are followed.
 - **F. The mode 5 end code** is H'7FFF in the text and H'7FFE in table 6.2. H'7FFF is taken, as
   chapters 6.3 and 9 say so too.
+- **G. Which end codes count when a line shrinks:** all those in the row up to the dot being drawn,
+  also the ones the shrinking leaves out. The manual only says the line ends when the second
+  is read. Enlarged with high speed shrink set, they count, as the table in 6.3 says; the text there
+  says they don't.
+- **H. Turning a line round by pre-clipping:** a horizontal or vertical line that starts outside the system
+  clipping area and ends inside it is drawn from its other end (figure 6.6). Whether user
+  clipping counts too is not said.
+- **I. A transparent sprite dot** is one whose data is all 0, as VDP1's chapter 2.1 says. A palette
+  dot with colour 0 but priority bits set is therefore shown.
+- **J. Rows of a scaled sprite** are picked by the same rule as the dots of a row; figure 6.5 only shows a row.
+- **K. MSB on with 8 bits a dot** sets bit 7 of the dot. The manual only describes it for 16 bits.

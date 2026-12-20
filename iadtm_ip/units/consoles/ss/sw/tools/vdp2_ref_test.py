@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vdp2_ref import State, render, render_line, rules, size  # noqa: E402
+from vdp2_ref import Sprites, State, render, render_line, rules, size  # noqa: E402
 
 checks = fails = 0
 RED, GREEN, BLUE = (248, 0, 0), (0, 248, 0), (0, 0, 248)
@@ -564,6 +564,127 @@ for bad in (b"", bytes(528896 + 5)):
     except ValueError:
         check(1, 1, "")
 group("writes")
+
+# ---- 14. the sprite layer (Gate 6; chapter 9, 10.1, table 11.1) ---------------------------
+# Figure 9.1, a letter a bit, highest first: P priority, C ratio, D dot colour, S shadow,
+# p and c priority and ratio bits that are dot colour bits too (table 9.1).
+LAYOUT = ["PPCCCDDDDDDDDDDD", "PPPCCDDDDDDDDDDD", "SPCCCDDDDDDDDDDD", "SPPCCDDDDDDDDDDD",
+          "SPPCCCDDDDDDDDDD", "SPPPCDDDDDDDDDDD", "SPPPCCDDDDDDDDDD", "SPPPCCCDDDDDDDDD",
+          "PDDDDDDD", "PCDDDDDD", "PPDDDDDD", "CCDDDDDD", "pDDDDDDD", "pcDDDDDD", "ppDDDDDD",
+          "ccDDDDDD"]
+
+
+def sprite_state(ctl, *data, eight=False, back=0x8000 | 8):
+    """The sprite layer over a dark red back screen; dots of row 0."""
+    st = base()
+    st.w(0xE0, ctl)
+    poke(st, 0x7FFFE, back)
+    fb = bytearray(0x40000)
+    for k, d in enumerate(data):
+        if eight:
+            fb[k] = d
+        else:
+            fb[2 * k], fb[2 * k + 1] = d >> 8, d & 255
+    return st, Sprites(fb, 1 if eight else 0)
+
+
+def sline(st, spr):
+    return render_line(st, 0, sprites=spr)
+
+
+for kind, text in enumerate(LAYOUT):
+    eight = len(text) == 8
+    for pr in range(1 << text.lower().count("p")):
+        for cc in range(1 << text.lower().count("c")):
+            bits = {"p": format(pr, "08b"), "c": format(cc, "08b")}
+            low = {"p": text.lower().count("p"), "c": text.lower().count("c")}
+            word, dc, seen = 0, 0, {"p": 0, "c": 0}
+            for k, ch in enumerate(text):
+                key, b = ch.lower(), 0
+                if key in seen:
+                    b = int(bits[key][8 - low[key] + seen[key]])
+                    seen[key] += 1
+                elif ch == "D":
+                    b = int(len(text) - 1 - k in (0, 2))            # dot colour 5
+                word = word << 1 | b
+                if ch in "Dpc":
+                    dc = dc << 1 | b
+            st, spr = sprite_state(kind, word, eight=eight, back=0x8000)
+            for k in range(8):                              # register k: priority, ratio
+                a, sh = 2 * (k >> 1), 8 * (k & 1)
+                st.w(0xF0 + a, st.r(0xF0 + a) | (2 if k == pr else 0) << sh)
+                st.w(0x100 + a, st.r(0x100 + a) | (15 if k == cc else 31) << sh)
+            st.w(0xEC, 0x40)
+            st.w(0xE0, kind | 7 << 8)                       # always: priority <= 7
+            want = tuple(c * 16 >> 5 for c in c15(dc))
+            check(sline(st, spr)[0], want, f"sprite type {kind:X}, priority {pr}, ratio {cc}")
+group("sprite types, priority and ratio registers")
+
+st, spr = sprite_state(0x20, 0x8000, 0xFFFF, 0x001F, 0x0000, 0x07FE, 0x07FF)
+st.w(0xF0, 5)
+dark = (64, 0, 0)
+check(sline(st, spr)[:6], [BLACK, (248, 248, 248), RED, dark, dark, c15(0x7FF)],
+      "RGB and palette mixed, 0000H transparent, shadow data not shown")
+st.w(0xE0, 0)                                       # 8000H is palette data: register 2
+check(sline(st, spr)[:1], [dark], "palette only: priority register 2 is 0, transparent")
+st.w(0xF2, 1)
+check(sline(st, spr)[:1], [BLACK], "palette only: colour 0")
+st.w(0xE6, 0x30)
+check(sline(st, spr)[2], c15(0x31F), "colour RAM offset")
+st, spr = sprite_state(0x20, 0x83E0)
+fb = bytearray(spr.fb)
+fb[1024 * 7 + 2 * 9:1024 * 7 + 2 * 9 + 2] = b"\xFC\x00"
+st.w(0xF0, 1)
+pic = render(st, sprites=Sprites(fb))[2]
+check((pic[0][0], pic[7][9], pic[7][8]), (GREEN, BLUE, dark), "row and column")
+fb = bytearray(0x40000)
+fb[1024 * 3 + 5], fb[512 * 300 + 5] = 7, 9
+st.w(0xE0, 8)
+check((Sprites(fb, 1).data(5, 3), Sprites(fb, 3).data(5, 300)), (7, 9), "8-bit addresses")
+
+for prio, want in ((0, RED), (2, RED), (3, GREEN), (4, GREEN)):     # against NBG0 at 3
+    st = two(0x801F, None, 0)
+    st.w(0xF8, 3)
+    st.w(0xE0, 0x20)
+    st.w(0xF0, prio)
+    _, spr = sprite_state(0, 0x83E0)
+    check(sline(st, spr)[0], want, f"priority {prio} against 3: the sprite first when equal")
+group("sprite data, transparency, order")
+
+for cond, number, msb, want in ((0, 3, 0, 0), (0, 4, 0, 1), (0, 5, 0, 1), (1, 3, 0, 0),
+                                (1, 4, 0, 1), (1, 5, 0, 0), (2, 3, 0, 1), (2, 4, 0, 1),
+                                (2, 5, 0, 0), (3, 0, 0, 0), (3, 0, 1, 1)):
+    st, spr = sprite_state(cond << 12 | number << 8, 0x001F, back=0x8000)
+    col(st, 0x1F, msb << 15 | 0x1F)
+    st.w(0xF0, 4)
+    st.w(0x100, 15)
+    st.w(0xEC, 0x40)
+    check(sline(st, spr)[0], (124, 0, 0) if want else RED, f"condition {cond}, {number}, {msb}")
+    st.w(0xEC, 0)
+    check(sline(st, spr)[0], RED, "SPCCEN = 0: never")
+st, spr = sprite_state(0x3020, 0x801F, back=0x8000)
+st.w(0xF0, 4)
+st.w(0x100, 15)
+st.w(0xEC, 0x40)
+check(sline(st, spr)[0], (124, 0, 0), "condition 3: RGB dots always")
+st.w(0xEC, 0x140)
+poke(st, 0x7FFFE, 0x83E1)
+check(sline(st, spr)[0], (255, 248, 0), "added")
+st.w(0xEC, 0)
+st.w(0x110, 0x40)
+st.w(0x114, 0x1F0)
+check(sline(st, spr)[0], (232, 0, 0), "the sprite layer's colour offset")
+st = two(0x801F, None, 0)                           # NBG0 over a sprite, by each ratio
+st.w(0xF8, 3)
+st.w(0xE0, 0x20)
+st.w(0xF0, 2)
+st.w(0x100, 7)
+st.w(0x108, 23)
+_, spr = sprite_state(0, 0x83E0)
+for ctl, want in ((0x001, (62, 186, 0)), (0x201, (186, 62, 0))):
+    st.w(0xEC, ctl)
+    check(sline(st, spr)[0], want, f"NBG0 over a sprite, CCCTL {ctl:03X}")
+group("sprite colour calculation")
 
 print(f"vdp2_ref: {checks} checks, {fails} failures")
 sys.exit(1 if fails else 0)

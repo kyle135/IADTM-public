@@ -333,6 +333,11 @@ sh2_board_program:
 vdp2_ref:
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_ref_test.py
 
+# Gate 6 step 1 (doc/SS_GATE6.md): VDP1's reference model against the manual's figures and
+# command lists worked out by hand; the sprite layer's checks are in vdp2_ref.
+vdp1_ref:
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_ref_test.py
+
 # Gate 5 steps 3 on (doc/SS_GATE5.md): whole frames of ss_vdp2 against vdp2_ref.py's
 # pictures of the same states, in VDP2_PARTS simulations at once. VDP2_STATE=<file> adds a
 # saved state, such as the BIOS's (never stored here).
@@ -360,7 +365,7 @@ vdp2_scenes:
 	for p in $$(seq 0 $$(($(VDP2_PARTS) - 1))); do \
 	    grep -hE 'FAIL|check|PASS' $(VDP2_OBJ)/part$$p.log; done; exit $$rc
 
-.PHONY: help sim vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim vdp1_ref vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -417,6 +422,7 @@ help:
 	@echo "  scu_dma              - Gate 4: the SCU's DMA from the master, on the whole top"
 	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
 	@echo "  vdp2_ref             - Gate 5: VDP2's reference model, checked"
+	@echo "  vdp1_ref             - Gate 6: VDP1's reference model, checked"
 	@echo "  vdp2_scenes          - Gate 5: whole VDP2 frames against that model"
 	@echo "  vdp2_frames          - Gate 5: four VDP2 pictures set up by the SH-2, against the model"
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"

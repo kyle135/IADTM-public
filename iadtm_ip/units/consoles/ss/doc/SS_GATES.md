@@ -19,7 +19,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
 | [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | The checks of all 7 steps pass, on the board too ([SS_GATE5.md](SS_GATE5.md)); its VERIFY choices need a working Saturn: the reference model; VRAM and colour RAM; the scroll planes' picture in every format, with zoom, line scroll, colour calculation and colour offset |
-| [6](#gate-6-vdp1) | VDP1 and the sprite layer | Planned ([SS_GATE6.md](SS_GATE6.md)), step 1 of 7 started |
+| [6](#gate-6-vdp1) | VDP1 and the sprite layer | Step 1 of 7 done, the reference model ([SS_GATE6.md](SS_GATE6.md)) |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
 | [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | Not started (the RTC and SMEM came with Gate 3) |

@@ -8,14 +8,20 @@ in which the RTL fetches.
 
 Covers the normal modes (320/352 x 224/240, not interlaced): NBG0-NBG3 in cell and bitmap
 format, every colour depth, scroll, zoom, line scroll, the VRAM cycle patterns, priority,
-the back screen, colour calculation (ratio and add) and colour offset. Other features
-that a state switches on are listed by rules(), not drawn.
+the back screen, colour calculation (ratio and add) and colour offset; and the sprite layer
+(Gate 6, doc/SS_GATE6.md) from VDP1's framebuffer: every sprite type, the priority and
+ratio registers, and the colour calculation conditions. Other features that a state
+switches on are listed by rules(), not drawn.
 
 A state file is big-endian: the register area H'000-H'1FF (512 bytes), colour RAM (4,096),
 VRAM (524,288), then any number of 6-byte records {line, register offset, value}: a
 register write that takes effect from the start of that line.
 
-    vdp2_ref.py state.bin [--ppm out.ppm] [--rules] [--no-cycles] [--check frame.rgb]
+The sprite layer is drawn only if VDP1's framebuffer is given (262,144 bytes, 16 or 8 bits a
+dot): render(st, sprites=Sprites(fb)), or --sprites fb.bin.
+
+    vdp2_ref.py state.bin [--sprites fb.bin [--tvm n]] [--ppm out.ppm] [--rules] [--no-cycles]
+                [--check frame.rgb]
 """
 
 import argparse
@@ -39,6 +45,19 @@ CG_SLOTS = [{0, 1, 2, 4, 5, 6, 7}, {0, 1, 2, 3, 5, 6, 7}, {0, 1, 2, 3, 6, 7},
 BPP = [4, 8, 16, 16, 32]            # by NnCHCN: 16, 256, 2048, 32768, 16.77 M colours
 CG_READS = [1, 2, 4, 4, 8]          # table 3.3: reads a cycle at normal size
 BACK = 4                            # the back screen's index after NBG0-NBG3
+SPRITE = 6                          # the sprite layer's, as its bit in CCCTL and CLOFEN
+
+SPCTL, CRAOFB, PRISA, CCRSA = 0xE0, 0xE6, 0xF0, 0x100
+# Figure 9.1: for each sprite type the priority, ratio and dot colour fields, as (lowest
+# bit, bits), and the shadow bit. The types C-F share their top bits with the dot colour.
+SPRITE_TYPES = [((14, 2), (11, 3), (0, 11), None), ((13, 3), (11, 2), (0, 11), None),
+                ((14, 1), (11, 3), (0, 11), 15), ((13, 2), (11, 2), (0, 11), 15),
+                ((13, 2), (10, 3), (0, 10), 15), ((12, 3), (11, 1), (0, 11), 15),
+                ((12, 3), (10, 2), (0, 10), 15), ((12, 3), (9, 3), (0, 9), 15),
+                ((7, 1), (0, 0), (0, 7), None), ((7, 1), (6, 1), (0, 6), None),
+                ((6, 2), (0, 0), (0, 6), None), ((0, 0), (6, 2), (0, 6), None),
+                ((7, 1), (0, 0), (0, 8), None), ((7, 1), (6, 1), (0, 8), None),
+                ((6, 2), (0, 0), (0, 8), None), ((0, 0), (6, 2), (0, 8), None)]
 
 
 class State:
@@ -91,6 +110,51 @@ def cram_color(st, index):
         return st.cram[a + 3], st.cram[a + 2], st.cram[a + 1]
     a = (index & (0x7FF if mode == 1 else 0x3FF)) * 2
     return rgb555(st.cram[a] << 8 | st.cram[a + 1])
+
+
+def cram_msb(st, index):
+    """The top bit of a colour RAM entry (9.2)."""
+    mode = st.r(RAMCTL) >> 12 & 3
+    if mode == 2:
+        return st.cram[(index & 0x3FF) * 4] >> 7
+    return st.cram[(index & (0x7FF if mode == 1 else 0x3FF)) * 2] >> 7
+
+
+class Sprites:
+    """VDP1's framebuffer on display, not rotated (chapter 9); tvm is VDP1's TVM."""
+
+    def __init__(self, fb, tvm=0):
+        self.fb, self.eight = bytes(fb), tvm & 1
+        self.stride = 512 if tvm == 3 else 1024             # bytes a row
+
+    def data(self, x, y):
+        if self.eight:
+            return self.fb[y * self.stride + x]
+        a = y * self.stride + 2 * x
+        return self.fb[a] << 8 | self.fb[a + 1]
+
+    def dot(self, st, x, y):
+        """(priority, colour, colour calculation allowed, ratio), or None if transparent."""
+        d, ctl = self.data(x, y), st.r(SPCTL)
+        if d == 0:                                          # VDP1 manual 2.1 (VERIFY I)
+            return None
+        cond, number = ctl >> 12 & 3, ctl >> 8 & 7
+        rgb = ctl >> 5 & 1 and not self.eight and d >> 15
+        if rgb:
+            pr = cc = 0
+            color, msb = rgb555(d), 1
+        else:
+            fp, fc, fd, _ = SPRITE_TYPES[ctl & 15]
+            pr, cc, dc = ((d >> low) & ((1 << bits) - 1) for low, bits in (fp, fc, fd))
+            if dc == (1 << fd[1]) - 2:                      # normal shadow data: Gate 8
+                return None
+            index = (dc + ((st.r(CRAOFB) >> 4 & 7) << 8)) & 0x7FF
+            color, msb = cram_color(st, index), cram_msb(st, index)
+        prio = st.r(PRISA + 2 * (pr >> 1)) >> 8 * (pr & 1) & 7
+        if prio == 0:
+            return None
+        calc = (prio <= number, prio == number, prio >= number, msb == 1)[cond]
+        return prio, color, calc, st.r(CCRSA + 2 * (cc >> 1)) >> 8 * (cc & 1) & 31
 
 
 class Plane:
@@ -279,6 +343,8 @@ def rules(st):
                             (0xD0, 0xFFFF, "windows"), (0xD2, 0xFFFF, "windows")):
         if r(reg) & mask:
             out.append(f"H'{reg:03X}: {what}, a later gate")
+    if r(SPCTL) & 0x10:
+        out.append("SPCTL: the sprite window, a later gate")
     planes = [Plane(st, n) for n in range(4)]
     show = displayed(st, planes)
     cyc = [slots(st, b) for b in range(4)]
@@ -319,17 +385,26 @@ def back_color(st, v):
 
 
 def blend(st, top, second):
-    """Colour calculation of the top two (index, colour) pairs (12.1)."""
+    """Colour calculation of the top two screens' dots (12.1): (index, colour), and for a
+    sprite also whether its condition holds and its ratio (9.2)."""
     ctl = st.r(CCCTL)
-    n, c = top
-    if n == BACK or not ctl >> n & 1:
+    n, c = top[:2]
+    if n == BACK or not ctl >> n & 1 or n == SPRITE and not top[2]:
         return c
     d = second[1]
     if ctl >> 8 & 1:
         return tuple(min(255, a + b) for a, b in zip(c, d))
-    who = second[0] if ctl >> 9 & 1 else n
-    k = (st.r(CCRLB) >> 8 if who == BACK else st.r(CCRNA + 2 * (who >> 1)) >> 8 * (who & 1)) & 31
+    who = second if ctl >> 9 & 1 else top
+    if who[0] == SPRITE:
+        k = who[3]
+    else:
+        k = ratio(st, who[0])
     return tuple((a * (31 - k) + b * (k + 1)) >> 5 for a, b in zip(c, d))
+
+
+def ratio(st, who):
+    """A scroll screen's or the back screen's colour calculation ratio."""
+    return (st.r(CCRLB) >> 8 if who == BACK else st.r(CCRNA + 2 * (who >> 1)) >> 8 * (who & 1)) & 31
 
 
 def color_offset(st, n, c):
@@ -345,7 +420,7 @@ def color_offset(st, n, c):
     return tuple(out)
 
 
-def render_line(st, v, cycles=True):
+def render_line(st, v, cycles=True, sprites=None):
     """Screen line v as a list of (r, g, b)."""
     width = size(st)[0]
     t = st.r(TVMD)
@@ -378,11 +453,16 @@ def render_line(st, v, cycles=True):
     out = []
     for h in range(width):
         stack = [(n, rows[n][h]) for n in order if rows[n][h] is not None][:2] + [back, back]
+        dot = sprites.dot(st, h, v) if sprites else None
+        if dot:                                             # first among equals (table 11.1)
+            prio = dot[0]
+            k = sum(n != BACK and planes[n].prio > prio for n, _ in stack)
+            stack.insert(k, (SPRITE,) + dot[1:])
         out.append(color_offset(st, stack[0][0], blend(st, stack[0], stack[1])))
     return out
 
 
-def render(st, cycles=True):
+def render(st, cycles=True, sprites=None):
     """The whole picture, with the writes made during it; st is left as it was."""
     st = State(st.pack())
     width, height = size(st)
@@ -392,7 +472,7 @@ def render(st, cycles=True):
         while writes and writes[0][0] <= v:
             _, a, d = writes.pop(0)
             st.w(a, d)
-        pic.append(render_line(st, v, cycles))
+        pic.append(render_line(st, v, cycles, sprites))
     return width, height, pic
 
 
@@ -405,6 +485,8 @@ def write_ppm(path, width, height, pic):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("state")
+    ap.add_argument("--sprites", help="VDP1's framebuffer on display")
+    ap.add_argument("--tvm", type=int, default=0, help="VDP1's TVM for that framebuffer")
     ap.add_argument("--ppm", help="write the picture")
     ap.add_argument("--rules", action="store_true", help="list what the manual forbids")
     ap.add_argument("--no-cycles", action="store_true", help="ignore the VRAM cycle patterns")
@@ -412,13 +494,17 @@ def main():
     args = ap.parse_args()
     with open(args.state, "rb") as f:
         st = State(f.read())
+    sprites = None
+    if args.sprites:
+        with open(args.sprites, "rb") as f:
+            sprites = Sprites(f.read(), args.tvm)
     if args.rules:
         for line in rules(st):
             print(line)
     if args.ppm:
-        write_ppm(args.ppm, *render(st, not args.no_cycles))
+        write_ppm(args.ppm, *render(st, not args.no_cycles, sprites))
     if args.check:
-        width, height, pic = render(st, not args.no_cycles)
+        width, height, pic = render(st, not args.no_cycles, sprites)
         want = bytes(c for row in pic for dot in row for c in dot)
         with open(args.check, "rb") as f:
             got = f.read()
