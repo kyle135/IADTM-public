@@ -13,8 +13,8 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | [4](#gate-4-the-vdp) | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Closed 2026-12-19 |
 | [5](#gate-5-mixing-and-pwm) | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Closed 2026-12-19 |
 | [6](#gate-6-the-whole-console-in-simulation) | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | Closed 2026-12-19 |
-| [7](#gate-7-the-zedboard-image) | ZedBoard image | Timing met; the demo runs on the board | Open: built with timing met 2026-12-19; not yet run on a board |
-| 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | |
+| [7](#gate-7-the-zedboard-image) | ZedBoard image | Timing met; the demo runs on the board | Closed 2026-12-20: the demo passes its board test, and `After Burner Complete` plays |
+| 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | Open: one game run, from the DDR |
 
 "Closed" means that the gate passed its own
 checks, not that the part is finished.

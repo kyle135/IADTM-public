@@ -134,9 +134,9 @@ Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 | Risk | Response |
 | --- | --- |
-| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. So does the board image (Gate 7), by 0.094 ns |
+| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. So does the board image (Gate 7), by 0.412 ns (2026-12-20) |
 | SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). On the board the SDRAM has a port of its own (Gate 7); not yet measured there |
-| `hit_sh2` has run homebrew (Gate 6) but no commercial game | The trace suite; Gate 8 |
+| `hit_sh2` has run homebrew (Gate 6) and one commercial game, `After Burner Complete` (Gate 7) | The trace suite; Gate 8 |
 | Games that race the two SH-2s, or rely on exact wait states | Accept "boots and plays" first |
 | 5-bit colour on a 4-bit VGA port | The lowest bit is dropped (Gate 7), which keeps the Mega Drive's colours exact; a digital video output later |
 | No finished emulator to compare with | Our own reference renderer; captures from a console if one is available |
