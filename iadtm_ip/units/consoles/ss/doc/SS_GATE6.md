@@ -263,7 +263,9 @@ scene, each dot comes out of the RTL as out of `vdp2_ref.py`.
 - **Planted bugs:** 35 of 39 are caught. The other four cannot change a picture. Two repeat what the
   line buffer already does for 8-bit dots. One compares the back screen's priority, which is 0.
   One is about dots outside the picture.
-- **Size:** to come; synthesis waits for the machine.
+- **Size, each synthesised alone:** `ss_vdp1` 3,887 LUTs (3,793 after step 5), 2 block RAMs (the
+  line buffer is the new one), 2 DSPs, 6.0 ns of 17.5 to spare. `ss_vdp2` 2,783 LUTs (2,584 after
+  Gate 5), 129.5 block RAMs as before, 1 DSP, 4.6 ns to spare (6.0 before).
 - **The BIOS (`make bios_check`):** VDP1's highlight on the language screen is now in the frame at
   V-blank 200. The frame matches `vdp2_ref.py` given the state and VDP1's framebuffer on display, with
   0 of 71,680 dots different (CRC-32 F1B01B06). Against the model without sprites, 615 dots differ:
