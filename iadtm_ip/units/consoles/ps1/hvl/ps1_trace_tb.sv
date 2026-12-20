@@ -202,6 +202,35 @@ module ps1_trace_tb #(
         .i_img_data   ( 8'd0       )
     );
 
+`ifdef PS1_CYCLES
+    // Where the CPU's clocks go, in place of the trace (make cpu_cycles)
+    ps1_cpu_cycles u_cycles (
+        .i_clk          ( clk ),
+        .i_rst_n        ( dut.w_rst_n ),
+        .i_ex_valid     ( dut.u_ps1_cpu.u_cpu.ex_valid ),
+        .i_ex_stall     ( dut.u_ps1_cpu.u_cpu.ex_stall ),
+        .i_exception    ( dut.u_ps1_cpu.u_cpu.exception_req ),
+        .i_flush        ( dut.u_ps1_cpu.u_cpu.exception_taken ),
+        .i_rd_kill      ( dut.u_ps1_cpu.u_cpu.rd_kill ),
+        .i_pc           ( dut.u_ps1_cpu.u_cpu.ex_pc ),
+        .i_instr        ( dut.u_ps1_cpu.u_cpu.ex_instruction ),
+        .i_mem_stall    ( dut.u_ps1_cpu.u_cpu.memory_stall ),
+        .i_div_hold     ( dut.u_ps1_cpu.u_cpu.w_div_hold ),
+        .i_cop2_hold    ( dut.u_ps1_cpu.u_cpu.cop2_hold ),
+        .i_mem_adr      ( dut.u_ps1_cpu.u_cpu.memory_phys_address ),
+        .i_if_stall     ( dut.u_ps1_cpu.u_cpu.u_instruction_memory.Stall ),
+        .i_if_valid     ( dut.u_ps1_cpu.u_cpu.u_instruction_memory.instr_valid_r ),
+        .i_if_redirect  ( dut.u_ps1_cpu.u_cpu.u_instruction_memory.Redirect ),
+        .i_if_defer     ( dut.u_ps1_cpu.u_cpu.u_instruction_memory.defer_c ),
+        .i_if_deliver   ( (dut.u_ps1_cpu.u_cpu.u_instruction_memory.fetch_request_c && dut.u_ps1_cpu.u_cpu.u_instruction_memory.line_hit_c && dut.u_ps1_cpu.u_cpu.u_instruction_memory.state_r == 2'd0) || dut.u_ps1_cpu.u_cpu.u_instruction_memory.early_hit_c ),
+        .i_if_state     ( dut.u_ps1_cpu.u_cpu.u_instruction_memory.state_r ),
+        .i_if_look      ( dut.u_ps1_cpu.u_cpu.u_instruction_memory.look_start_c ),
+        .i_id_valid     ( dut.u_ps1_cpu.u_cpu.id_instruction_valid ),
+        .i_bus_we       ( dut.w_cpu_we ),
+        .i_bus_ack      ( dut.w_cpu_ack ),
+        .i_bus_adr      ( dut.w_cpu_adr )
+    );
+`else
     ps1_cpu_trace_monitor u_monitor (
         .i_clk             ( clk                                                        ),
         .i_rst_n           ( dut.w_rst_n                                                ),
@@ -233,6 +262,7 @@ module ps1_trace_tb #(
         .i_spu_ff          ( dut.u_ps1_spu.o_ff_move                                    ),
         .i_wait_cycles     ( 32'd0                                                      )
     );
+`endif
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin

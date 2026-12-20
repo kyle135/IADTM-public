@@ -98,6 +98,7 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make mdec_model` | The MDEC reference model and its test-stream encoder check themselves |
 | `make mdec_smoke` | `ps1_mdec` against the model's vectors, three seeds |
 | `make mdec_system` | The MDEC in the console through DMA0, DMA1 and DMA2 |
+| `make cpu_cycles_build` | A build of the system bench that says where the CPU's clocks go (`hvl/ps1_cpu_cycles.sv`); `sw/state/ps1_state_run.py` runs a game on from a snapshot taken on the board with `sw/state/ps1_freeze.tcl`. Not part of `make sim` |
 | `make ddr_smoke` | `ps1_ddr`'s write buffer and read cache against a reference memory, with random AXI delays |
 | `make perf_smoke` | The performance counters |
 | `make cpu_trace_fpa`, `make cpu_trace_tlb` | The CPU trace suite with the R3010 FPA and with the TLB |

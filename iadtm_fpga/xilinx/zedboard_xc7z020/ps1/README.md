@@ -375,8 +375,8 @@ takes one vblank a frame (720 frames in 721 vblanks), and no scan-out line was l
 | The start of the street, paused | 20.0 | 20.0 |
 | Open street after another walk, standing | 19.6 | 20.4-20.6 |
 
-The game shows a frame only on a vblank, so the paused view stays at one frame every three. In the open street most
-frames took three vblanks, others two or four (401 frames timed one by one). The CPU's fetches on the bus fell from 3.5
+Paused, the game holds one frame every three vblanks; in play it does not wait for one, so the rate follows the CPU's speed
+(in the open street a frame took two to four vblanks, 401 frames timed one by one). The CPU's fetches on the bus fell from 3.5
 to 2.0 million in two seconds, and from 21% to 17% of the clocks. The title takes one vblank a frame (720 frames
 in 721 vblanks), the GPU waits for VRAM 2.7% of the time and no scan-out line was late. One run in each view: the gain of 4 to
 5% is near what the simulation suggested, but not an exact figure.

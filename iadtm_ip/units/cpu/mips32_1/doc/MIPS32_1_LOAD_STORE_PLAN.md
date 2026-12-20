@@ -1,6 +1,6 @@
 # mips32_1: loads and stores that do not hold the pipeline
 
-Status: **planned, nothing built** (2026-12-20). Part of `FEAT-091`
+Status: **step 1 done (2026-12-20), steps 2 to 5 not started**. Part of `FEAT-091`
 ([GitHub #259](https://github.com/kyle135/IADTM-public/issues/259)): the PS1's 3D scenes on the ZedBoard are
 limited by the CPU. The change is to the shared core, so every step is behind a parameter that is off by default.
 
@@ -9,7 +9,49 @@ limited by the CPU. The change is to the shared core, so every step is behind a 
 On ZedBoard PS1 rev 1.25 `Silent Hill`'s first street runs at 19 to 22 frames a second. Every load and store holds EX
 for at least three clocks; on the PS1 a scratchpad load or a store that finds room in the write queue takes one.
 
-### What was measured
+### Step 1: the game's own code, counted
+
+`consoles/ps1/sw/state` freezes a game running on the board, copies its memory and registers, and the simulator goes on
+from there (`ps1_cpu_cycles` gives every clock one cause; they add up to the clocks run in every case). Four
+snapshots of `Silent Hill`'s street, two views, rev 1.26's RTL, two whole frames or more each. A frame takes 1.65 million clocks
+in view 1 (20.5 a second, as on the board) and 1.55 million in view 2 (21.8; the board 22.0), with no tuning of
+the memory model.
+
+| Share of all clocks | View 1 | View 2 |
+|---|---|---|
+| Instructions, at one clock each | 32% | 30% |
+| Loads: the two further clocks every load takes | 14 to 15% | 13% |
+| Loads: waiting beyond them (main RAM past the data cache) | 10 to 11% | 11% |
+| Stores: the two further clocks | 6.5% | 6.2% |
+| Stores: waiting beyond them | 3.5% | 3.5% |
+| Fetches past the instruction cache | 22% | 25% |
+| Fetches found in it, beyond the line buffers | 3.7% | 4% |
+| Taken branches and jumps | 4.3% | 4.2% |
+| Divide, and the GTE busy | 2.6% | 2.6% |
+
+An instruction takes 3.1 to 3.3 clocks, not the four estimated below.
+
+| For the design | |
+|---|---|
+| Loads whose value is first read by the second instruction after (the registered way costs one clock) | 52 to 57% |
+| Loads with a memory access in the delay slot | 32 to 34% |
+| Stores with a load in EX in the very next clock | 31 to 38% |
+| Stores with another store in EX in the very next clock | 18 to 20% |
+| Stores that stand alone (no other store within a clock) | 58 to 62%; runs are mostly of 2 to 4, with some of 6 and of 8 or more |
+
+What that allows, as estimates from these counts:
+
+| Change | Clocks saved |
+|---|---|
+| Posted stores (step 2), if a load may start in the store's last data cycle | about 5%, and part of the 3.5% waiting |
+| Load slot (step 4), registered | 7 to 10% |
+| Both | 12 to 15%: 23 to 24 frames a second in view 1, 25 in view 2 |
+
+**Larger caches do as much.** With the same snapshots and trial copies of `ps1_cpu` (simulated, not estimated), a frame is
+9% shorter with a 16 KB instruction cache, 2% with a 16 KB data cache and 11% with both. The XC7Z020 build has half a block
+RAM left, so that needs room first: `ps1_vram_ddr`'s 512 KB cache, which hits 99.2% of the time, is the place to look.
+
+### What was measured first
 
 Open street, player standing, 22.2 frames a second, 33.85 MHz. From the PS1's bus counters (`ps1_perf`) and an
 interrupt-driven sampler (timer 0, about 1,085 samples a second, 59,000 samples):
@@ -154,7 +196,7 @@ must not collide with a store's update.
 Each ends with its tests passing and is committed on its own. Step 1 does not touch the core. Steps 2 to 4 change it and need
 the user's go-ahead; the R3000A session, which looks after the core, reviewed this plan on 2026-12-20 and its findings are in it.
 
-1. **Counts in simulation.** A bench counter for instructions, EX holds by cause and empty EX cycles, on the CPU benchmark
+1. **Counts in simulation (done).** A bench counter for instructions, EX holds by cause and empty EX cycles, on the CPU benchmark
    and one traced program, with what follows each store. It checks the tables above, above all the four clocks an instruction.
    *Done when* the causes add up to the clocks run.
 2. **Posted stores.** The buffer, the overlapped address phases, and the bypasses in `ps1_cpu`. *Done when* a run of cached

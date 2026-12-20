@@ -91,7 +91,7 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace cpu_cycles_build system_trace_build system_trace \
 	ddr_trace_build ddr_trace cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
@@ -351,6 +351,16 @@ ddr_trace: ddr_trace_build
 		--build $(DDR_BUILD) --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label ddr_trace \
 		--max-cycles 8000000 --length $(CPU_TRACE_LENGTH) --seeds $(DDR_TRACE_SEEDS) --gte-seeds $(DDR_TRACE_GTE_SEEDS) \
 		--directed $(DDR_TRACE_DIRECTED)
+
+# Where the CPU's clocks go (FEAT-091): ps1_cpu_cycles in place of the trace monitor, on the DDR
+# model. Runs as ddr_trace does; its +CYC_ plusargs are in hvl/ps1_cpu_cycles.sv
+cpu_cycles_build:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module $(SYSTEM_TB_NAME) +define+PS1_DDR +define+PS1_CYCLES \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir obj_dir_ps1_cpu_cycles -o Vps1_cpu_cycles \
+		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(PS1_DIRECTORY)/hvl/ps1_cpu_cycles.sv $(DDR_MODEL_FILE) \
+		$(SYSTEM_TB_FILE)
 
 # An undriven signal anywhere under the top is an error (BUG-047: the peripheral stubs
 # once left their acknowledgements and interrupt lines undriven)
