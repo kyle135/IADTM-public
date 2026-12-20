@@ -129,8 +129,8 @@ rev 1.24) keeps the core waiting less:
 - **Reads start in their address phase**, and the scratchpad and the cache-control register
   answer a cycle sooner.
 - **Line fills read ahead.** When a cacheable fetch is answered and the bus is free, the
-  rest of the cache line is read into a buffer of one doubleword. Since December 20, 2026 (not
-  yet in a board build) one access brings two words where the memory gives both
+  rest of the cache line is read into a buffer of one doubleword. Since December 20, 2026
+  (ZedBoard rev 1.26) one access brings two words where the memory gives both
   (`i_bus_pair`, main RAM and BIOS in `ps1_ddr`), so a line takes two bus accesses, not four;
   other memories still give one. A store or another fetch drops the buffer; loads leave it. In
   simulation straight-line code that misses the instruction cache went from 4.06 to 3.31

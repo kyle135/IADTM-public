@@ -49,10 +49,10 @@ How the game uses them (static pairs, weighted by samples):
 These are upper estimates: some of the clocks saved will uncover waits for the fetch or the bus, and the game shows a
 new frame only on a vblank.
 
-**The fill was done first** (in simulation, 2026-12-20): it is in `ps1_cpu` and `ps1_ddr` only and touches no shared code.
+**The fill was done first** (ZedBoard rev 1.26, 2026-12-20): it is in `ps1_cpu` and `ps1_ddr` only and touches no shared code.
 It saves 0.75 to 1.2 clocks for each word past the cache, so 4 to 6 clocks in 100, not the 8 to 10 this plan first
 assumed: the core takes at best two clocks a word of a refill, whatever the bus gives. By itself that is 23.1 to 23.6
-frames a second from 22.2, an estimate until it runs on the board.
+frames a second from 22.2 by estimate; on the board the street gained 4 to 5% (19.1 to 19.9 and 19.6 to about 20.5).
 
 ## How a load or store runs today
 
@@ -165,7 +165,7 @@ the user's go-ahead; the R3000A session, which looks after the core, reviewed th
 4. **The load slot.** *Done when* a load that hits takes one clock if its value is not read at once, and every suite passes
    with random wait states.
 5. **The board.** Build, timing met, then the same places as
-   [revs 1.24 and 1.25](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md#revs-124-and-125-the-3d-scenes) were
+   [revs 1.24 to 1.26](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md#revs-124-to-126-the-3d-scenes) were
    measured. *Done when* the frame rates are in that table.
 
 Step 2 can go to the board by itself. If step 3 finds no room, the plan ends there, with the stores' gain.
