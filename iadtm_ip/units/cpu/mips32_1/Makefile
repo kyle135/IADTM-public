@@ -39,6 +39,14 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 # The C models the UVM bench builds include each other's headers.
 VERILATOR_CFLAGS += $(addprefix -I,$(C_INCLUDE))
 TB_NAME := mips32_1_tb
+#------------------------------------------------------------------------------
+# Place and route of the core alone (README section 9.3). PNR_PARAMS takes parameters
+# of mips32_1 (PNR_PARAMS="FPU_ENABLE=0"); PNR_TAG names the run's directory.
+PNR_PERIOD ?= 27
+PNR_PARAMS ?=
+PNR_TAG ?= default
+XILINX_PNR_PART ?= xc7z020clg484-1
+XILINX_PNR_DIR = .xilinx_pnr/$(PNR_TAG)
 ASSERT_TB_NAME := mips32_1_assert_tb
 ASSERT_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(ASSERT_TB_NAME).sv
 QUESTA_ASSERT_TB_FILE := $(call to_win,$(ASSERT_TB_FILE))
@@ -260,3 +268,12 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 # Synthesize
 
 .PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_core_lint synthesize_design
+
+.PHONY: xilinx_pnr
+xilinx_pnr:
+	mkdir -p $(XILINX_PNR_DIR)
+	printf '%s\n' $(FPGA_SYNTH_HDL_FILES) > $(XILINX_PNR_DIR)/sources.f
+	printf '%s\n' $(FPGA_SYNTH_INCLUDE_DIRS) > $(XILINX_PNR_DIR)/includes.f
+	cd $(XILINX_PNR_DIR) && $(XILINX_SYNTH_VIVADO) -mode batch -nojournal -notrace -log vivado.log \
+		-source $(CURDIR)/syn/pnr_vivado.tcl \
+		-tclargs $(XILINX_PNR_PART) $(PNR_PERIOD) sources.f includes.f $(PNR_PARAMS)
