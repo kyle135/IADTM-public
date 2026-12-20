@@ -11,14 +11,14 @@ SD card. This page says what is different; the rest is there. It also runs plain
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified, timing met; not yet run on a board** (2026-12-19). `make sim_check` runs `s32x_zed_core` in Verilator with modelled DDR ports (random handshakes and latency, the SDRAM's contents random at first) and the demo: every VGA dot is the console's less each colour's lowest bit; both SH-2s run from the SDRAM; the music plays; the cartridge is copied from a modelled SD card byte for byte; BTNC in the middle of an SDRAM burst and the reset button both start it again; without a descriptor the console stays in reset |
+| Status | **Simulation Verified, timing met; not yet run on a board** (rebuilt 2026-12-20, when work RAM began to ignore TAS's write). `make sim_check` runs `s32x_zed_core` in Verilator with modelled DDR ports (random handshakes and latency, the SDRAM's contents random at first) and the demo: every VGA dot is the console's less each colour's lowest bit; both SH-2s run from the SDRAM; the music plays; the cartridge is copied from a modelled SD card byte for byte; BTNC in the middle of an SDRAM burst and the reset button both start it again; without a descriptor the console stays in reset |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program` |
 | Top level | [`hdl/s32x_zedboard_top.sv`](hdl/s32x_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/s32x_zed_core.sv`](hdl/s32x_zed_core.sv), with the Mega Drive's [`md_ddr_cart`](../md/hdl/md_ddr_cart.sv) and [`md_vga_doubler`](../md/hdl/md_vga_doubler.sv) and the PS1's two-port PS wrapper, [`ps1_zedboard_ps7`](../ps1/hdl/ps1_zedboard_ps7.sv) |
 | Constraints | [`syn/s32x_zedboard.xdc`](syn/s32x_zedboard.xdc) |
 | Clocks | As the Mega Drive: one MMCM, 53.693182 MHz for the whole console and 26.846591 MHz for the codec. The SH-2s run on the master clock, 3 of every 7 clocks (23.011 MHz) |
-| Resources | 45,200 LUTs (85%), 13,053 slices (98%), 21,640 registers (20%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-19) |
-| Timing | Setup slack 0.122 ns, hold 0.023 ns at 53.69 MHz (2026-12-19), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: an SH-2's instruction register to the write enable of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
+| Resources | 45,213 LUTs (85%), 12,956 slices (97%), 21,640 registers (20%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-20) |
+| Timing | Setup slack 0.094 ns, hold 0.037 ns at 53.69 MHz (2026-12-20; 0.122 ns the day before), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the Mega Drive VDP's bus request to the data input of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
 
 ## Build and run
 

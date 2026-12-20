@@ -104,7 +104,7 @@ the XC7Z020 (Vivado 2024.2), so the board's pins and the PS are not in it.
 | Gate 4: the 32X without its PWM sound and mixer | 44,785 (84%) | 13,084 (98%) | 133 | +0.134 ns |
 | **Gate 5: the whole 32X** | 45,361 (85%) | 13,064 (98%) | 133 | +0.151 ns |
 | Gate 6: the same with `s32x_snd`'s fix and `mot_68000` rev 1.40 | 45,274 (85%) | 13,207 (99%) | 133 | +0.397 ns |
-| **Gate 7: the ZedBoard image**, with its pins and the PS | 45,200 (85%) | 13,053 (98%) | 133 | +0.122 ns |
+| **Gate 7: the ZedBoard image**, with its pins and the PS (2026-12-20) | 45,213 (85%) | 12,956 (97%) | 133 | +0.094 ns |
 
 The FIFO and the VDP together added about 600 LUTs, less than the 1,500 or more estimated for the
 VDP alone; the PWM sound and the mixer added 576. Gate 5's longest path goes from an SH-2's
@@ -134,7 +134,7 @@ Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 | Risk | Response |
 | --- | --- |
-| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. So does the board image (Gate 7), by 0.122 ns |
+| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. So does the board image (Gate 7), by 0.094 ns |
 | SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). On the board the SDRAM has a port of its own (Gate 7); not yet measured there |
 | `hit_sh2` has run homebrew (Gate 6) but no commercial game | The trace suite; Gate 8 |
 | Games that race the two SH-2s, or rely on exact wait states | Accept "boots and plays" first |

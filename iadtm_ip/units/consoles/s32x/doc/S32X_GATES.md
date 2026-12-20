@@ -413,8 +413,9 @@ Mega Drive's image with `s32x` in `md`'s place.
 | Five bits a colour on a 4-bit port | The lowest is dropped. The Mega Drive's colours are exact that way, and dithering would spoil them |
 | The reset button | SW5 up and BTNR. BTNC is power off and on |
 
-**The build** (Vivado 2024.2, default directives): 45,200 LUTs (85%), 98% of the slices, 133 of 140 block RAM
-tiles; setup slack +0.122 ns, hold +0.023 ns at 53.69 MHz, no failing path and none without a constraint.
+**The build** (Vivado 2024.2, default directives): 45,213 LUTs (85%), 97% of the slices, 133 of 140 block RAM
+tiles; setup slack +0.094 ns, hold +0.037 ns at 53.69 MHz, no failing path and none without a constraint
+(2026-12-20, with the Mega Drive's TAS change; the first build, on 2026-12-19, had +0.122 ns).
 
 **Checks.** `make sim_check` there, five runs in Verilator: the demo from the DDR and from an SD card; BTNC in the
 middle of an SDRAM burst; the reset button; no cartridge. In each run with a picture, the VGA picture is compared
