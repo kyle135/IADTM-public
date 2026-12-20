@@ -11,7 +11,7 @@ SD card. This page says what is different; the rest is there. It also runs plain
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified, timing met; not yet run on a board** (rebuilt 2026-12-20, when work RAM began to ignore TAS's write). `make sim_check` runs `s32x_zed_core` in Verilator with modelled DDR ports (random handshakes and latency, the SDRAM's contents random at first) and the demo: every VGA dot is the console's less each colour's lowest bit; both SH-2s run from the SDRAM; the music plays; the cartridge is copied from a modelled SD card byte for byte; BTNC in the middle of an SDRAM burst and the reset button both start it again; without a descriptor the console stays in reset |
+| Status | **Hardware Verified** (2026-12-20): the [board test](#board-test) passes with the demo (picture, music, pad, volume, both resets), and `After Burner Complete` plays from the DDR, with its title screen and music. Two status bits are wrong on the board; see [Known faults](#known-faults). `make sim_check` runs `s32x_zed_core` in Verilator with modelled DDR ports (random handshakes and latency, the SDRAM's contents random at first) and the demo: every VGA dot is the console's less each colour's lowest bit; both SH-2s run from the SDRAM; the music plays; the cartridge is copied from a modelled SD card byte for byte; BTNC in the middle of an SDRAM burst and the reset button both start it again; without a descriptor the console stays in reset |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program` |
 | Top level | [`hdl/s32x_zedboard_top.sv`](hdl/s32x_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/s32x_zed_core.sv`](hdl/s32x_zed_core.sv), with the Mega Drive's [`md_ddr_cart`](../md/hdl/md_ddr_cart.sv) and [`md_vga_doubler`](../md/hdl/md_vga_doubler.sv) and the PS1's two-port PS wrapper, [`ps1_zedboard_ps7`](../ps1/hdl/ps1_zedboard_ps7.sv) |
@@ -81,6 +81,17 @@ With the demo cartridge:
 6. SW5 up: BTNU and BTND change the volume. BTNR restarts the demo from its first picture, without a click.
 7. `make read`: both PCs change and start with `06` most of the time, 59.9 frames a second, and no line is marked.
 8. BTNC: the demo starts again.
+
+On 2026-12-20 the demo passed steps 3 to 8, but LD4 was on and `make read` marked two lines (below).
+`make program ROM=<image>` then ran `After Burner Complete` (2 MB, from the DDR): the title screen, the music and the
+game, with the pad.
+
+## Known faults
+
+| Seen | Why | Issue |
+| --- | --- | --- |
+| `make read` says the 68000 has halted while it runs | `md` takes it from the open-drain `/HALT` net, which has no pull-up in the FPGA | [`BUG-092`](https://github.com/kyle135/IADTM-public/issues/267) |
+| `make read` gives an SD card error, and LD4 is on | The card in JA was one of the PS1's, not tagged `32X`, but the loader stopped with an error before reading the tag. The PS1 image had just used it; not yet looked into | - |
 
 Then a game from the SD card: `make sd_image ROM=<game.32x>` and the steps of the
 [Mega Drive's SD card](../md/README.md#the-sd-card).

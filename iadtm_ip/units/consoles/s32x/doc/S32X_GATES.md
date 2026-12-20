@@ -401,7 +401,7 @@ with `make questa_all` and in Verilator, on the source with `mot_68000` rev 1.40
 
 ## Gate 7: The ZedBoard Image
 
-**Open.** The image is built and meets timing. It has not been run on a board, which the gate needs.
+**Passed** on the board on 2026-12-20: the demo passes the board test, and `After Burner Complete` plays.
 
 **Built** in [`zedboard_xc7z020/s32x`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md): the
 Mega Drive's image with `s32x` in `md`'s place.
@@ -421,6 +421,13 @@ tiles; setup slack +0.094 ns, hold +0.037 ns at 53.69 MHz, no failing path and n
 middle of an SDRAM burst; the reset button; no cartridge. In each run with a picture, the VGA picture is compared
 dot for dot with the console's, and both DDR ports are watched for faults.
 
-**Left for the board:** the [board test](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md#board-test)
+**On the board** (2026-12-20, setup slack +0.094 ns): the demo passes the board test. Its picture turns and
+zooms, the music plays, the pad steers it, and SW5's volume and both resets work. `make read` gives 59.9 frames a
+second and both SH-2s in the SDRAM, with no DDR error, on four loads. `After Burner Complete` plays from the DDR: the
+title screen, the music and the game. Two of `make read`'s status bits are wrong. One says the 68000 has halted, while
+it runs ([`BUG-092`](https://github.com/kyle135/IADTM-public/issues/267)). The other is an SD card error from the
+PS1's card that was in JA, not yet looked into.
+
+**Before the board:** the [board test](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md#board-test)
 (picture, music, pad, both resets), and `make read`, which shows the SH-2s' program counters and the error bits over
 JTAG. The DDR's latency under both ports' load is not measured.
