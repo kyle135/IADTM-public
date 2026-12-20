@@ -65,7 +65,7 @@ module ps1_trace_tb #(
     wire         ddr_busy, ddr_err, spu_late;
     wire         mem_sel, mem_bios, mem_we, mem_re, mem_ack;
     wire  [20:0] mem_adr;
-    wire  [31:0] mem_wdat, mem_rdat;
+    wire  [31:0] mem_wdat, mem_rdat, mem_rdat_hi;
     wire  [ 3:0] mem_byte_en;
     wire         sram_we, sram_re, sram_rdy;
     wire  [17:0] sram_addr;
@@ -88,7 +88,7 @@ module ps1_trace_tb #(
         .i_clk ( clk ), .i_rst_n ( rst_n ), .o_busy ( ddr_busy ), .o_err ( ddr_err ),
         .i_mem_sel ( mem_sel ), .i_mem_bios ( mem_bios ), .i_mem_adr ( mem_adr ),
         .i_mem_wdat ( mem_wdat ), .i_mem_byte_en ( mem_byte_en ), .i_mem_we ( mem_we ),
-        .i_mem_re ( mem_re ), .o_mem_rdat ( mem_rdat ), .o_mem_ack ( mem_ack ),
+        .i_mem_re ( mem_re ), .o_mem_rdat ( mem_rdat ), .o_mem_rdat_hi ( mem_rdat_hi ), .o_mem_ack ( mem_ack ),
         .i_sram_we ( sram_we ), .i_sram_re ( sram_re ), .i_sram_addr ( sram_addr ),
         .i_sram_wdat ( sram_wdat ), .o_sram_rdat ( sram_rdat ), .o_sram_rdy ( sram_rdy ),
         .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arsize ( arsize ),
@@ -149,6 +149,7 @@ module ps1_trace_tb #(
         .o_mem_we     ( mem_we     ),
         .o_mem_re     ( mem_re     ),
         .i_mem_rdat   ( mem_rdat   ),
+        .i_mem_rdat_hi( mem_rdat_hi),
         .i_mem_ack    ( mem_ack    ),
         .o_sram_we    ( sram_we    ),
         .o_sram_re    ( sram_re    ),

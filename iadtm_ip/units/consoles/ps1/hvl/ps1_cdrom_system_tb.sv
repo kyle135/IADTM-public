@@ -30,7 +30,7 @@ module ps1_cdrom_system_tb #(
         .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ),
         .o_aud_l ( al ), .o_aud_r ( ar ), .o_aud_valid ( av ), .o_spu_late ( ),
         .o_mem_sel ( ), .o_mem_bios ( ), .o_mem_adr ( ), .o_mem_wdat ( ), .o_mem_byte_en ( ),
-        .o_mem_we ( ), .o_mem_re ( ), .i_mem_rdat ( 32'd0 ), .i_mem_ack ( 1'b0 ),
+        .o_mem_we ( ), .o_mem_re ( ), .i_mem_rdat ( 32'd0 ), .i_mem_rdat_hi ( 32'd0 ), .i_mem_ack ( 1'b0 ),
         .o_sram_we ( ), .o_sram_re ( ), .o_sram_addr ( ), .o_sram_wdat ( ),
         .i_sram_rdat ( 16'd0 ), .i_sram_rdy ( 1'b1 ),
         .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ), .o_vram_w4 ( ), .o_vram_pf ( ),

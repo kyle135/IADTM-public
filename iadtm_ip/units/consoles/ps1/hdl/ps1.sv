@@ -114,6 +114,7 @@ module ps1
     output wire        o_mem_we,        // Write enable (main RAM only)
     output wire        o_mem_re,        // Read enable
     input  wire [31:0] i_mem_rdat,      // Read data, with i_mem_ack
+    input  wire [31:0] i_mem_rdat_hi,   // The upper word of the doubleword read, with i_mem_ack
     input  wire        i_mem_ack,       // Access complete
     // Sound RAM: ps1_spu's port (see ps1_spu.sv)
     output wire        o_sram_we,       // Write request (held until i_sram_rdy)
@@ -410,6 +411,8 @@ module ps1
         .o_bus_byte_en      ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
         .o_bus_we           ( w_cpu_we          ), // [ 1] Write enable
         .o_bus_re           ( w_cpu_re          ), // [ 1] Read enable
+        .i_bus_rdat_hi      ( i_mem_rdat_hi     ), // [32] Upper word of the doubleword read
+        .i_bus_pair         ( EXT_MEM && (w_ram_sel || w_bios_sel) ), // [ 1] ... is valid
         .i_bus_ack          ( w_cpu_ack         ), // [ 1] Access-complete strobe
         .i_snoop_we         ( w_dma_own && w_dma_we ), // [ 1] The DMA writes main RAM
         .i_snoop_adr        ( w_dma_adr[20:0]   ), // [21] ... at this address
@@ -561,7 +564,7 @@ module ps1
             .i_re               ( w_bus_re          ), // [ 1] Read enable
             .o_rdat             ( w_bios_rdat       ), // [32] Read data
             .o_ack              ( w_bios_ack        ));// [ 1] Access-complete strobe
-            wire w_unused_mem = &{1'b0, i_mem_rdat, i_mem_ack};
+            wire w_unused_mem = &{1'b0, i_mem_rdat, i_mem_rdat_hi, i_mem_ack};
         end
     endgenerate
 

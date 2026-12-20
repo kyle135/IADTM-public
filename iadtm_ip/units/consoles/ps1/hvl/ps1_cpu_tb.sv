@@ -37,6 +37,8 @@ module ps1_cpu_tb;
         .o_bus_adr(bus_adr),
         .o_bus_wdat(bus_wdat),
         .i_bus_rdat(bus_rdat),
+        .i_bus_rdat_hi(32'd0),
+        .i_bus_pair(1'b0),
         .o_bus_byte_en(bus_byte_en),
         .o_bus_we(bus_we),
         .o_bus_re(bus_re),

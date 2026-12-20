@@ -44,13 +44,15 @@ How the game uses them (static pairs, weighted by samples):
 | Stores take one clock | up to 5 | 23.4 |
 | ... and loads that hit, with the value usable one clock late | up to 11 | 24.9 |
 | ... and loads that hit, with the value forwarded at once (not chosen) | up to 13 | 25.6 |
-| ... and two words per fetch in an instruction cache fill (not this plan) | 18 to 24 | 27 to 29 |
+| ... and, on top of registered loads, two words per fetch in an instruction cache fill (not this plan) | 15 to 17 | 26 to 26.6 |
 
 These are upper estimates: some of the clocks saved will uncover waits for the fetch or the bus, and the game shows a
 new frame only on a vblank.
 
-**Do the fill first.** The last row's change is in `ps1_cpu` and `ps1_ddr` only, touches no shared code, and is worth
-about as much as this whole plan. `ps1_ddr`'s cache is 64 bits wide, so a hit can give two words of the line at once.
+**The fill was done first** (in simulation, 2026-12-20): it is in `ps1_cpu` and `ps1_ddr` only and touches no shared code.
+It saves 0.75 to 1.2 clocks for each word past the cache, so 4 to 6 clocks in 100, not the 8 to 10 this plan first
+assumed: the core takes at best two clocks a word of a refill, whatever the bus gives. By itself that is 23.1 to 23.6
+frames a second from 22.2, an estimate until it runs on the board.
 
 ## How a load or store runs today
 

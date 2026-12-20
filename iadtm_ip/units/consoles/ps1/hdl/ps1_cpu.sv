@@ -31,7 +31,8 @@
 //          strobes (WRITE_STROBES) become the byte enables, so SWL/SWR are one bus store
 //          as on the R3000A. A store is posted: the core goes on while the bus takes it,
 //          and later accesses wait their turn. A read starts in its address phase. While
-//          the core refills a cache line, the next word of the line is read ahead;
+//          the core refills a cache line, the rest of the line is read ahead: two words an
+//          access from a memory that gives both (i_bus_pair), else one;
 //        * a data cache the PS1 does not have (DCACHE): 4 KB, for main RAM only, kept
 //          true by the DMA's writes (i_snoop_*), so that programs cannot see it.
 //
@@ -59,6 +60,8 @@ module ps1_cpu
     output logic [ 3:0] o_bus_byte_en,  // Byte-lane enables
     output logic        o_bus_we,       // Write enable
     output logic        o_bus_re,       // Read enable
+    input  wire  [31:0] i_bus_rdat_hi,  // The upper word of the doubleword read ...
+    input  wire         i_bus_pair,     // ... which this memory gives, with i_bus_ack
     input  wire         i_bus_ack,      // Access-complete strobe
     input  wire         i_snoop_we,     // The DMA writes main RAM ...
     input  wire  [20:0] i_snoop_adr,    // ... at this byte address
@@ -206,16 +209,22 @@ module ps1_cpu
     logic        r_internal;
     logic [31:0] r_cache_control;
     // Read-ahead in a cache line: while the core takes one word of a line, the bus engine
-    // reads the next into a one-word buffer
+    // reads what comes next into a buffer of one doubleword. An access to a doubleword's lower
+    // word also brings its upper word if the memory gives it (i_bus_pair).
     logic        r_pf_want;             // Read the word at r_pf_adr when the bus is free
     logic        r_pf_busy;             // The access in progress is the read-ahead's
     logic        r_pf_claim;            // ... and the core is waiting for it
-    logic        r_pf_v;                // The buffer holds the word at r_pf_adr
-    logic [31:0] r_pf_adr;
-    logic [31:0] r_pf_dat;
+    logic [31:0] r_pf_adr;              // The read-ahead's word
+    logic [ 1:0] r_pb_v;                // The buffer holds its lower, its upper word
+    logic [31:3] r_pb_adr;              // ... of this doubleword
+    logic [31:0] r_pb_dat [0:1];
     wire         w_i_start  = !r_i_busy && w_i_hsel && w_i_htrans[1];
     wire         w_pf_match = w_i_hprot[3] && (w_i_haddr[31:2] == r_pf_adr[31:2]);
-    wire         w_pf_hit   = w_i_start && w_pf_match && r_pf_v;
+    wire         w_pf_hit   = w_i_start && w_i_hprot[3] && (w_i_haddr[31:3] == r_pb_adr) &&
+                              r_pb_v[w_i_haddr[2]];
+    // After a hit: the line's next word is neither in the buffer nor on its way
+    wire         w_pf_more  = (w_i_haddr[3:2] != 2'd3) && !r_pf_busy &&
+                              (w_i_haddr[2] || !r_pb_v[1]);
     wire         w_pf_join  = w_i_start && w_pf_match && r_pf_busy;
     assign w_i_hready = !r_i_busy || r_i_resp;
     assign w_i_hrdata = r_i_rdat;
@@ -268,6 +277,10 @@ module ps1_cpu
     logic [31:0] r_bus_wdat;
     logic [ 3:0] r_bus_byte_en;
     logic        r_bus_re;
+    // The access brings a line's lower word and, beside it, its upper word
+    wire         w_pair       = i_bus_pair && !r_bus_adr[2] && (r_pf_busy || r_i_cacheable);
+    // A store may be to a word read ahead: the buffer is dropped
+    wire         w_pb_drop    = (r_d_busy && r_d_we) || (w_d_start && w_d_hwrite);
     wire         w_d_start    = !r_d_busy && w_d_hsel && w_d_htrans[1];
     wire         w_d_want     = r_d_busy && !r_d_issued && !r_d_spad && !w_dc_hit &&
                                 !(r_d_we && i_snoop_we);
@@ -297,9 +310,11 @@ module ps1_cpu
             r_pf_want       <= 1'b0;
             r_pf_busy       <= 1'b0;
             r_pf_claim      <= 1'b0;
-            r_pf_v          <= 1'b0;
             r_pf_adr        <= 32'd0;
-            r_pf_dat        <= 32'd0;
+            r_pb_v          <= 2'b00;
+            r_pb_adr        <= 29'd0;
+            r_pb_dat[0]     <= 32'd0;
+            r_pb_dat[1]     <= 32'd0;
             r_d_busy        <= 1'b0;
             r_d_issued      <= 1'b0;
             r_d_first       <= 1'b0;
@@ -327,12 +342,16 @@ module ps1_cpu
                 r_i_busy      <= 1'b1;
                 r_i_issued    <= w_pf_hit || w_pf_join;
                 r_pf_claim    <= w_pf_join;
-                r_pf_v        <= 1'b0;
                 if (w_pf_hit) begin
                     r_i_resp  <= 1'b1;
-                    r_i_rdat  <= r_pf_dat;
-                    r_pf_want <= (w_i_haddr[3:2] != 2'd3);
-                    r_pf_adr  <= {w_i_haddr[31:4], w_i_haddr[3:2] + 2'd1, 2'b00};
+                    r_i_rdat  <= r_pb_dat[w_i_haddr[2]];
+                    r_pb_v[w_i_haddr[2]] <= 1'b0;
+                    if (w_pf_more) begin
+                        r_pf_want <= 1'b1;
+                        r_pf_adr  <= {w_i_haddr[31:4], w_i_haddr[3:2] + 2'd1, 2'b00};
+                    end
+                end else begin
+                    r_pb_v    <= 2'b00;
                 end
                 r_i_adr       <= w_i_haddr;
                 r_i_cacheable <= w_i_hprot[3];
@@ -347,7 +366,6 @@ module ps1_cpu
                 r_d_size   <= w_d_hsize;
                 r_d_spad   <= is_scratchpad(w_d_haddr);
                 r_d_ram    <= is_ram(w_d_haddr);
-                r_pf_v     <= 1'b0;
             end else if (w_d_done) begin
                 r_d_busy   <= 1'b0;
             end
@@ -417,13 +435,20 @@ module ps1_cpu
                         if (r_bus_is_d) begin
                             // w_d_read ends a read; a store was posted
                         end else if (r_pf_busy && !r_pf_claim && !w_pf_join) begin
-                            r_pf_dat <= i_bus_rdat;            // nobody asked for it yet
-                            r_pf_v   <= !r_d_busy && !(w_d_hsel && w_d_htrans[1]) && !w_i_start;
+                            r_pb_adr <= r_bus_adr[31:3];       // nobody asked for it yet
+                            r_pb_dat[r_bus_adr[2]] <= i_bus_rdat;
+                            if (w_pair) r_pb_dat[1] <= i_bus_rdat_hi;
+                            r_pb_v   <= (w_i_start && !w_pf_hit) ? 2'b00 :
+                                        {w_pair || r_bus_adr[2], !r_bus_adr[2]};
                         end else begin
                             r_i_rdat  <= i_bus_rdat;
                             r_i_resp  <= 1'b1;
-                            r_pf_want <= (r_pf_busy || r_i_cacheable) && (r_bus_adr[3:2] != 2'd3);
-                            r_pf_adr  <= {r_bus_adr[31:4], r_bus_adr[3:2] + 2'd1, 2'b00};
+                            r_pb_adr    <= r_bus_adr[31:3];
+                            r_pb_dat[1] <= i_bus_rdat_hi;
+                            r_pb_v      <= {w_pair, 1'b0};
+                            r_pf_want <= (r_pf_busy || r_i_cacheable) && (r_bus_adr[3:2] != 2'd3) &&
+                                         !(w_pair && r_bus_adr[3]);
+                            r_pf_adr  <= {r_bus_adr[31:4], r_bus_adr[3:2] + (w_pair ? 2'd2 : 2'd1), 2'b00};
                         end
                         r_pf_busy   <= 1'b0;
                         r_pf_claim  <= 1'b0;
@@ -435,6 +460,7 @@ module ps1_cpu
                 end
                 default: r_bus_state <= S_IDLE;
             endcase
+            if (w_pb_drop) r_pb_v <= 2'b00;
         end
     end
 

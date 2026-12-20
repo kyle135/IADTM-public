@@ -53,7 +53,7 @@ module ps1_ddr_tb;
     logic [20:0] mem_adr = '0;
     logic [31:0] mem_wdat = '0;
     logic [ 3:0] mem_be = '0;
-    wire  [31:0] mem_rdat;
+    wire  [31:0] mem_rdat, mem_rdat_hi;
     wire         mem_ack, busy, err, spu_axi, mc_hit, mc_fill;
     wire  [ 7:0] dbg;
     logic        sram_we = 1'b0, sram_re = 1'b0;
@@ -76,7 +76,7 @@ module ps1_ddr_tb;
         .o_spu_axi ( spu_axi ), .o_mc_hit ( mc_hit ), .o_mc_fill ( mc_fill ), .o_dbg ( dbg ),
         .i_mem_sel ( mem_sel ), .i_mem_bios ( mem_bios ), .i_mem_adr ( mem_adr ),
         .i_mem_wdat ( mem_wdat ), .i_mem_byte_en ( mem_be ), .i_mem_we ( mem_we ),
-        .i_mem_re ( mem_re ), .o_mem_rdat ( mem_rdat ), .o_mem_ack ( mem_ack ),
+        .i_mem_re ( mem_re ), .o_mem_rdat ( mem_rdat ), .o_mem_rdat_hi ( mem_rdat_hi ), .o_mem_ack ( mem_ack ),
         .i_sram_we ( sram_we ), .i_sram_re ( sram_re ), .i_sram_addr ( sram_addr ),
         .i_sram_wdat ( sram_wdat ), .o_sram_rdat ( sram_rdat ), .o_sram_rdy ( sram_rdy ),
         .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arsize ( arsize ),
@@ -175,6 +175,14 @@ module ps1_ddr_tb;
                 errors++;
                 if (errors < 20) $display("FAIL: %s read %h gave %h, expected %h at %0t",
                                           bios ? "BIOS" : "RAM", adr, mem_rdat, want, $time);
+            end
+            want = bios ? bios_word({adr[18:3], 3'b100})
+                        : {ref_ram[{adr[20:3], 3'd7}], ref_ram[{adr[20:3], 3'd6}],
+                           ref_ram[{adr[20:3], 3'd5}], ref_ram[{adr[20:3], 3'd4}]};
+            if (mem_rdat_hi !== want) begin
+                errors++;
+                if (errors < 20) $display("FAIL: %s read %h gave upper word %h, expected %h at %0t",
+                                          bios ? "BIOS" : "RAM", adr, mem_rdat_hi, want, $time);
             end
             n_rd++; c_rd += clocks + 1;
         end

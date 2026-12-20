@@ -199,7 +199,7 @@ module ps1_zedboard_top
     wire                  w_aud_valid, w_spu_late;
     wire                  w_mem_sel, w_mem_bios, w_mem_we, w_mem_re, w_mem_ack;
     wire  [20:0]          w_mem_adr;
-    wire  [31:0]          w_mem_wdat, w_mem_rdat;
+    wire  [31:0]          w_mem_wdat, w_mem_rdat, w_mem_rdat_hi;
     wire  [3:0]           w_mem_byte_en;
     wire                  w_sram_we, w_sram_re, w_sram_rdy;
     wire  [17:0]          w_sram_addr;
@@ -236,7 +236,7 @@ module ps1_zedboard_top
         .o_mem_adr      ( w_mem_adr         ), .o_mem_wdat     ( w_mem_wdat        ),
         .o_mem_byte_en  ( w_mem_byte_en     ), .o_mem_we       ( w_mem_we          ),
         .o_mem_re       ( w_mem_re          ), .i_mem_rdat     ( w_mem_rdat        ),
-        .i_mem_ack      ( w_mem_ack         ),
+        .i_mem_rdat_hi  ( w_mem_rdat_hi     ), .i_mem_ack      ( w_mem_ack         ),
         .o_sram_we      ( w_sram_we         ), .o_sram_re      ( w_sram_re         ),
         .o_sram_addr    ( w_sram_addr       ), .o_sram_wdat    ( w_sram_wdat       ),
         .i_sram_rdat    ( w_sram_rdat       ), .i_sram_rdy     ( w_sram_rdy        ),
@@ -323,7 +323,7 @@ module ps1_zedboard_top
         .i_mem_adr     ( w_mem_adr     ), .i_mem_wdat    ( w_mem_wdat    ),
         .i_mem_byte_en ( w_mem_byte_en ), .i_mem_we      ( w_mem_we      ),
         .i_mem_re      ( w_mem_re      ), .o_mem_rdat    ( w_mem_rdat    ),
-        .o_mem_ack     ( w_mem_ack     ),
+        .o_mem_rdat_hi ( w_mem_rdat_hi ), .o_mem_ack     ( w_mem_ack     ),
         .i_sram_we     ( w_sram_we     ), .i_sram_re     ( w_sram_re     ),
         .i_sram_addr   ( w_sram_addr   ), .i_sram_wdat   ( w_sram_wdat   ),
         .o_sram_rdat   ( w_sram_rdat   ), .o_sram_rdy    ( w_sram_rdy    ),

@@ -129,8 +129,13 @@ rev 1.24) keeps the core waiting less:
 - **Reads start in their address phase**, and the scratchpad and the cache-control register
   answer a cycle sooner.
 - **Line fills read ahead.** When a cacheable fetch is answered and the bus is free, the
-  next word of the same cache line is read into a one-word buffer. Any data access or other
-  fetch drops the buffer.
+  rest of the cache line is read into a buffer of one doubleword. Since December 20, 2026 (not
+  yet in a board build) one access brings two words where the memory gives both
+  (`i_bus_pair`, main RAM and BIOS in `ps1_ddr`), so a line takes two bus accesses, not four;
+  other memories still give one. A store or another fetch drops the buffer; loads leave it. In
+  simulation straight-line code that misses the instruction cache went from 4.06 to 3.31
+  clocks an instruction, and with loads and stores mixed in from 5.01 to 3.85. The core
+  itself takes at best two clocks a word.
 
 Clocks in simulation on the DDR memory model, a loop of 32 of each (the loop's own
 instructions add about 0.3 to each figure), before and after these changes:
@@ -968,7 +973,7 @@ psx-spx's constants.
 
 A board without room for the memories on chip builds `ps1` with `EXT_MEM = 1`: the
 CPU's main RAM and BIOS accesses leave the top on `o_mem_*` (any latency; the CPU waits
-for `i_mem_ack`), and `ps1_spu`'s sound RAM on `o_sram_*`, a port that holds each
+for `i_mem_ack`; a read also returns its doubleword's upper word on `i_mem_rdat_hi`), and `ps1_spu`'s sound RAM on `o_sram_*`, a port that holds each
 request until `i_sram_rdy`. The SPU's sequencer waits for its RAM and a 1DA8h write is
 acknowledged only once taken, so a slow RAM stretches a frame without changing a sample;
 a frame still running when the next is due is lost and sets `o_spu_late`. `VRAM_ROWS`

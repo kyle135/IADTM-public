@@ -28,7 +28,8 @@
 //          on behind it (other lines' hits are taken meanwhile, writes wait for it).
 //          A write updates the line if the cache holds it, as well as going to the
 //          buffer, so the cache never holds stale data. A new access is taken only
-//          after the last one's acknowledgement.
+//          after the last one's acknowledgement. A read also gives the upper word of its
+//          doubleword (o_mem_rdat_hi), which saves the CPU an access in a line fill.
 //        * Sound RAM (ps1's o_sram_* port): a direct-mapped cache of 2^SRAM_LINES lines
 //          of 16 bytes (one ADPCM block each). A read hit is taken at once and its data
 //          comes the next cycle; a miss fetches the line (one INCR burst of two beats)
@@ -85,6 +86,8 @@ module ps1_ddr
     input  wire         i_mem_we,       // Write enable
     input  wire         i_mem_re,       // Read enable
     output logic [31:0] o_mem_rdat,     // Read data, with o_mem_ack
+    output logic [31:0] o_mem_rdat_hi,  // The upper word of the doubleword read (address
+                                        // bit 2 set), with o_mem_ack
     output logic        o_mem_ack,      // Access complete (one cycle)
     //----------------------------------//-----------------------------------------------
     // ps1 sound RAM                    // Descriptions
@@ -250,8 +253,9 @@ module ps1_ddr
             if (w_we) r_mmem[w_mwidx] <= w_mfill_wr ? i_rdata[8*b +: 8] : i_mem_wdat[8*(b % 4) +: 8];
         assign w_mlane_rd[b] = r_mmem[w_mridx];
     end
-    wire  [31:0] w_mword = i_mem_adr[2] ? {w_mlane_rd[7], w_mlane_rd[6], w_mlane_rd[5], w_mlane_rd[4]}
-                                        : {w_mlane_rd[3], w_mlane_rd[2], w_mlane_rd[1], w_mlane_rd[0]};
+    wire  [31:0] w_mword_hi = {w_mlane_rd[7], w_mlane_rd[6], w_mlane_rd[5], w_mlane_rd[4]};
+    wire  [31:0] w_mword    = i_mem_adr[2] ? w_mword_hi
+                                           : {w_mlane_rd[3], w_mlane_rd[2], w_mlane_rd[1], w_mlane_rd[0]};
 
     assign o_mc_hit  = w_rd_hit;
 
@@ -357,6 +361,7 @@ module ps1_ddr
             r_mem_last_ack <= 1'b0;
             o_mem_ack      <= 1'b0;
             o_mem_rdat     <= 32'd0;
+            o_mem_rdat_hi  <= 32'd0;
             o_err          <= 1'b0;
             o_arvalid      <= 1'b0;
             o_awvalid      <= 1'b0;
@@ -402,8 +407,9 @@ module ps1_ddr
 
             // A read hit, acknowledged the next cycle with its word
             if (w_rd_hit) begin
-                o_mem_rdat <= w_mword;
-                o_mem_ack  <= 1'b1;
+                o_mem_rdat    <= w_mword;
+                o_mem_rdat_hi <= w_mword_hi;
+                o_mem_ack     <= 1'b1;
             end
 
             case (r_st)
@@ -478,9 +484,10 @@ module ps1_ddr
                         end else begin                  // K_MFILL
                             r_mbeat <= r_mbeat + 2'd1;
                             if (!r_macked && r_mbeat == r_mword) begin
-                                o_mem_rdat <= r_mem_hi ? i_rdata[63:32] : i_rdata[31:0];
-                                o_mem_ack  <= 1'b1;
-                                r_macked   <= 1'b1;
+                                o_mem_rdat    <= r_mem_hi ? i_rdata[63:32] : i_rdata[31:0];
+                                o_mem_rdat_hi <= i_rdata[63:32];
+                                o_mem_ack     <= 1'b1;
+                                r_macked      <= 1'b1;
                             end
                             if (i_rlast) begin
                                 r_mtag[r_fidx] <= r_ftag;
@@ -528,8 +535,9 @@ module ps1_ddr
                 o_awvalid <= 1'b0;
                 o_wvalid  <= 1'b0;
                 if (r_kind == K_MFILL && !r_macked) begin  // the line stays invalid
-                    o_mem_rdat <= 32'd0;
-                    o_mem_ack  <= 1'b1;
+                    o_mem_rdat    <= 32'd0;
+                    o_mem_rdat_hi <= 32'd0;
+                    o_mem_ack     <= 1'b1;
                 end
                 if (r_kind == K_WB) r_wb_v[r_drn] <= 1'b0;  // its writes are lost
                 r_st <= S_IDLE;

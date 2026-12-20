@@ -42,6 +42,9 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
     logic [ 3:0] bus_byte_en;
     logic        bus_we;
     logic        bus_re;
+    logic [31:0] bus_rdat_hi;
+    logic        bus_pair;
+    logic        pair_r;
     logic        bus_ack;
     logic        irq;
     logic [10:0] irq_src;
@@ -102,6 +105,8 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         .o_bus_byte_en    ( bus_byte_en    ),
         .o_bus_we         ( bus_we         ),
         .o_bus_re         ( bus_re         ),
+        .i_bus_rdat_hi    ( bus_rdat_hi    ),
+        .i_bus_pair       ( bus_pair       ),
         .i_bus_ack        ( bus_ack        ),
         .i_snoop_we(1'b0),
         .i_snoop_adr(21'd0),
@@ -365,6 +370,11 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         end else begin
             bus_rdat = 32'hDEAD_BEEF;
         end
+        // The doubleword's upper word comes with about half of the memory reads, drawn for
+        // each access; without it the word is wrong on purpose
+        bus_pair    = pair_r && (is_bios(bus_adr) || is_ram(bus_adr));
+        bus_rdat_hi = !bus_pair ? 32'hBAD0_BAD0 :
+                      is_bios(bus_adr) ? bios[{bus_adr[18:3], 1'b1}] : ram[{bus_adr[20:3], 1'b1}];
         bus_ack = irq_sel   ? irq_ack
                 : timer_sel ? timer_ack
                 : spu_sel   ? spu_ack
@@ -379,6 +389,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
             request_active <= 1'b0;
             request_cycles <= 0;
             request_wait   <= 0;
+            pair_r         <= 1'b0;
             wait_cycles    <= 0;
         end else if (!(bus_we || bus_re) || bus_ack) begin
             request_active <= 1'b0;
@@ -386,6 +397,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         end else begin
             if (!request_active) begin
                 request_active <= 1'b1;
+                pair_r         <= 1'($urandom_range(1));
                 request_wait   <= (wait_max == 0) ? 0 : int'($urandom_range(wait_max, 0));
             end
             request_cycles <= request_cycles + 1;
