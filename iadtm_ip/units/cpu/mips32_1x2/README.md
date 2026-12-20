@@ -49,7 +49,7 @@ complex-level integration and bring-up are still in progress.
    - 8.3 [How to Run](#83-how-to-run)
 9. [Synthesis Results](#9-synthesis-results)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Mapped Synthesis (sky130hd / Nangate45)](#92-mapped-synthesis-sky130hd--nangate45)
+   - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
 10. [Bring-Up / Integration Plan](#10-bring-up--integration-plan)
     - 10.1 [Memory Map](#101-memory-map)
     - 10.2 [SMP Status](#102-smp-status)
