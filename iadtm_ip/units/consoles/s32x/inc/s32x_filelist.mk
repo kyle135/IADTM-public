@@ -15,10 +15,11 @@ SH2_HDL   := $(addprefix $(IP_ROOT)/units/cpu/hit_sh2/hdl/, hit_sh2_core.sv hit_
 	hit_sh2_cache.sv hit_sh2_dmac.sv hit_sh2.sv)
 
 # One entry per hvl/*_tb.sv bench (tools.mk appends _tb)
-S32X_TOPS := s32x_md_map s32x_sys s32x_sdram s32x_cart s32x_gate1 s32x_gate2 s32x_gate2w \
-	s32x_gate3 s32x_gate3w
+S32X_TOPS := s32x_md_map s32x_sys s32x_vdp s32x_sdram s32x_cart s32x_gate1 s32x_gate2 s32x_gate2w \
+	s32x_gate3 s32x_gate3w s32x_gate4 s32x_gate4w
 S32X_HDL  := $(SH2_HDL) $(addprefix $(S32X_DIRECTORY)/hdl/, s32x_md_map.sv s32x_raster.sv s32x_pwm.sv s32x_dreq.sv \
-	s32x_sys.sv s32x_bus.sv s32x_sdram.sv s32x_cart.sv s32x_sh2.sv s32x.sv)
+	s32x_sys.sv s32x_bus.sv s32x_sdram.sv s32x_cart.sv s32x_sh2.sv \
+	s32x_fb.sv s32x_line.sv s32x_vdp.sv s32x.sv)
 S32X_HVL  := $(IP_ROOT)/units/consoles/ss/hvl/ss_axi_ddr_model.sv $(foreach t,$(S32X_TOPS),$(S32X_DIRECTORY)/hvl/$(t)_tb.sv)
 
 BOARD_HDL := \

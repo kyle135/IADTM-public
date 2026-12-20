@@ -12,11 +12,10 @@
 //        u_core          md_zed_core, the Mega Drive's whole board core. The Makefile
 //                        builds it from a copy in which `md` is s32x_fit_console.
 //          u_md          s32x_fit_console
-//            u_s32x      the 32X as far as it is built: at Gate 2 all but its VDP, the
-//                        PWM sound and the mixing
-//            m_fb0, 1    the two frame buffers (128 KB each), which Gate 4 will connect
+//            u_s32x      the 32X as far as it is built: at Gate 4 all but the PWM sound
+//                        and the mixing
 //
-//      What has no place to go yet (the SDRAM's AXI port, the frame buffers) ends in
+//      What has no place to go yet (the SDRAM's AXI port, the 32X's picture) ends in
 //      registers that the tools must keep, so that its paths are timed and nothing is
 //      removed. MD_ONLY takes md_zed_core as it ships: the baseline for the same flow.
 //
@@ -69,15 +68,15 @@ module s32x_fit_console
     output logic          o_halted
 );
     // Registers in place of pins: a chain drives the inputs, the outputs end in r_out
-    localparam int NI = 80 + 2*17 + 32 + 4 + 3;
-    localparam int NO = 152 + 64;
+    localparam int NI = 80;
+    localparam int NO = 149 + 18;
     (* dont_touch = "yes" *) logic [NI-1:0] r_in;
     (* dont_touch = "yes" *) logic [NO-1:0] r_out;
-    logic [152-1:0] w_axi;
-    logic [63:0]    w_scan;
+    logic [149-1:0] w_axi;
+    logic [17:0]    w_mars;
     always_ff @(posedge i_clk) begin
         r_in  <= {r_in[NI-2:0], i_cart_ready};
-        r_out <= {w_scan, w_axi};
+        r_out <= {w_mars, w_axi};
     end
 
     logic        w_time_wr;
@@ -104,12 +103,12 @@ module s32x_fit_console
         .o_pix_ce     ( o_pix_ce     ), .o_hsync_n    ( o_hsync_n    ), .o_vsync_n    ( o_vsync_n   ),
         .o_de         ( o_de         ), .o_h40        ( o_h40        ),
         .o_r          ( o_r          ), .o_g          ( o_g          ), .o_b          ( o_b         ),
+        .o_mars_on    ( w_mars[17]   ), .o_mars_pri   ( w_mars[16]   ), .o_mars_dot   ( w_mars[15:0] ),
         .o_snd_tick   ( o_snd_tick   ), .o_snd_l      ( o_snd_l      ), .o_snd_r      ( o_snd_r     ),
         .i_pad1_type  ( i_pad1_type  ), .i_pad1       ( i_pad1       ),
         .i_pad2_type  ( i_pad2_type  ), .i_pad2       ( i_pad2       ), .i_th         ( i_th        ),
         .o_aden       ( w_axi[146]   ), .o_sh2_retire ( w_axi[148:147] ), .o_sh2_pc   (             ),
         .o_halted     ( o_halted     ));
-    assign w_axi[151:149] = 3'd0;
 
     // The cartridge and the mapper's registers, as md_zed_core wants them
     assign o_dev_sel = {1'b0, w_time_wr, 3'b000};
@@ -117,20 +116,6 @@ module s32x_fit_console
     assign o_dev_adr = {8'd0, w_time_adr};
     assign o_dev_be  = w_time_wr ? w_time_be  : w_cart_be;
     assign o_dev_dat = w_time_wr ? w_time_dat : w_cart_dat;
-
-    // The frame buffers, one written and one shown
-    (* ram_style = "block" *) logic [31:0] m_fb0 [0:32767];
-    (* ram_style = "block" *) logic [31:0] m_fb1 [0:32767];
-    wire  [14:0] w_adr0 = r_in[94:80];
-    wire  [14:0] w_adr1 = r_in[110:96];
-    always_ff @(posedge i_clk) begin
-        for (int b = 0; b < 4; b++) if (r_in[145 + b]) m_fb0[w_adr0][8*b +: 8] <= r_in[113 + 8*b +: 8];
-        w_scan[31:0] <= m_fb0[w_adr0];
-    end
-    always_ff @(posedge i_clk) begin
-        for (int b = 0; b < 4; b++) if (r_in[149 + b]) m_fb1[w_adr1][8*b +: 8] <= r_in[113 + 8*b +: 8];
-        w_scan[63:32] <= m_fb1[w_adr1];
-    end
 
     // Outputs of md that md_zed_core leaves open
     assign {o_ce_68k, o_ce_fm, o_ce_z80, o_ce_psg, o_dev_rd, o_exp_rd, o_exp_wr, o_bd, o_psg_wr} = '0;

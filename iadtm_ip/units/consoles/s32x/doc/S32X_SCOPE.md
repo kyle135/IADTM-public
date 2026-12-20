@@ -83,7 +83,7 @@ at Gate 2, after the fit trial.
 | Frame buffers, 2 × 128 KB | Block RAM, 64 tiles | One is drawn while the other is shown; the SH-2s write them every 3 to 5 clocks |
 | SDRAM, 256 KB | PS DDR | 64 more tiles do not exist. A line read may take 12 SH-2 clocks (521 ns); the DDR's first beat came after 247 ns on the board (mean; 27 clocks, 472 ns, at worst) |
 | Cartridge | PS DDR, behind `md_ddr_cart`'s cache | As now; an SH-2 port is added |
-| Palette, line buffer, boot ROMs | Block RAM, about 3 tiles | Small |
+| Palette, boot ROMs | Block RAM, about 3 tiles | Small |
 
 **Writes are the tight case:** the SDRAM takes a word in 2 SH-2 clocks (87 ns) and the DDR
 answers a write in 140 ns, so the SDRAM port needs a write buffer that joins words.
@@ -91,8 +91,8 @@ answers a write in 140 ns, so the SDRAM port needs a write buffer that joins wor
 ## 5. Fit
 
 **It fits, with little room.** `make s32x_fit` places and routes the Mega Drive's whole board
-core with the 32X, as far as it is built, in the Mega Drive's place, and both frame buffers
-(`syn/s32x_fit.sv`). It is out of context on the XC7Z020 (Vivado 2024.2), so the board's pins
+core with the 32X, as far as it is built, in the Mega Drive's place (`syn/s32x_fit.sv`).
+Before Gate 4 stand-ins took the place of the two frame buffers. It is out of context on the XC7Z020 (Vivado 2024.2), so the board's pins
 and the PS are not in it.
 
 | Build (2026-12-19) | LUTs (of 53,200) | Slices (of 13,300) | Block RAM (of 140) | Setup slack at 53.69 MHz |
@@ -100,7 +100,12 @@ and the PS are not in it.
 | Mega Drive alone (`make s32x_fit_md`) | 21,622 (41%) | 7,642 (57%) | 67.5 | +0.633 ns |
 | Gate 0: with two bare SH-2s | 43,662 (82%) | 12,814 (96%) | 131.5 | +0.044 ns |
 | Gate 0, the SH-2s on their own 23.011 MHz clock | 43,642 (82%) | 12,963 (97%) | 131.5 | +0.675 ns; the SH-2s +2.532 ns |
-| **Gate 2: the 32X without its VDP, FIFO, PWM sound and mixer** | 44,168 (83%) | 12,834 (97%) | 132.5 | +0.480 ns |
+| Gate 2: the 32X without its VDP, FIFO, PWM sound and mixer | 44,168 (83%) | 12,834 (97%) | 132.5 | +0.480 ns |
+| **Gate 4: the 32X without its PWM sound and mixer** | 44,785 (84%) | 13,084 (98%) | 133 | +0.134 ns |
+
+The FIFO and the VDP together added about 600 LUTs, less than the 1,500 or more estimated for the
+VDP alone. Gate 4's longest path goes from an SH-2 through the shared cartridge into the Mega
+Drive's DDR cache; a register on that request is the first thing to try if timing fails.
 
 Gate 2's run also has the Saturn's timing changes to `hit_sh2`. The shipped Mega Drive image,
 with its pins and the PS, is 22,044 LUTs and +0.473 ns, so the flow is a fair stand-in. Still to
@@ -108,11 +113,10 @@ come, as *estimates*:
 
 | Part | LUTs |
 | --- | --- |
-| 32X VDP | 1,500-2,500 |
-| FIFO, PWM sound, mixer | 700-1,000 |
-| **Whole console** | **46,400-47,700 (87-90%)** |
+| PWM sound, mixer | 500-800 |
+| **Whole console** | **45,300-45,600 (85-86%)** |
 
-Run the trial again after Gate 4. Savings, in order:
+The slices are nearly all in use, so timing will vary from run to run. Savings, in order:
 
 1. The SH-2 caches in block RAM: about 1,000 LUTs a core (the Saturn's estimate). The tiles
    come from the cartridge's battery RAM (64 to 32 KB frees 8) or its DDR cache (64 to 32 KB, 8).
@@ -129,7 +133,7 @@ Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 | Risk | Response |
 | --- | --- |
-| Logic or timing on the XC7Z020 | Section 5; the same trial again after Gate 4 |
+| Logic or timing on the XC7Z020 | Section 5: at Gate 4 it fits and meets timing with little to spare. The board build is Gate 7 |
 | SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). With the cartridge on the same port: Gate 7, or a second HP port |
 | `hit_sh2` has never run a game | The trace suite; Gate 6's homebrew before commercial titles |
 | Games that race the two SH-2s, or rely on exact wait states | Accept "boots and plays" first |

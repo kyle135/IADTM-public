@@ -9,8 +9,8 @@
 #   make questa_all        The same with Questa
 #   make boot_rom          Build sw/boot into hdl/s32x_boot_rom.svh again (needs sh-elf)
 #   make boot_rom_check    Is that file what sw/boot builds?
-#   make s32x_fit          The Mega Drive's board core with s32x in md's place and the
-#                          frame buffers, placed and routed out of context on the XC7Z020
+#   make s32x_fit          The Mega Drive's board core with s32x in md's place,
+#                          placed and routed out of context on the XC7Z020
 #                          (syn/s32x_fit.sv)
 #   make s32x_fit_md       The same flow with md_zed_core alone: the baseline
 #   make s32x_fit_lint     Verilator lint of the trial
@@ -41,7 +41,7 @@ VERILOG_HVL_FILES := $(S32X_HVL)
 # programs with the Mega Drive's assembler.
 PYTHON    ?= python3
 S32X_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
-S32X_SW   := sw/out/s32x_gate1.hex sw/out/s32x_gate2.hex sw/out/s32x_gate3.hex
+S32X_SW   := sw/out/s32x_gate1.hex sw/out/s32x_gate2.hex sw/out/s32x_gate3.hex sw/out/s32x_gate4.hex
 
 sw/out/%_z80.bin: sw/%_z80.asm
 	@mkdir -p sw/out
@@ -49,6 +49,7 @@ sw/out/%_z80.bin: sw/%_z80.asm
 sw/out/s32x_gate1.hex: sw/out/s32x_gate1_z80.bin
 sw/out/s32x_gate2.hex: sw/out/s32x_gate2_sh2.bin
 sw/out/s32x_gate3.hex: sw/out/s32x_gate3_sh2.bin sw/out/s32x_gate1_z80.bin
+sw/out/s32x_gate4.hex: sw/out/s32x_gate4_sh2.bin
 sw/out/%.hex: sw/%.s $(S32X_VASM)
 	@mkdir -p sw/out
 	$(S32X_VASM) -Fbin -m68000 -no-opt -quiet -L sw/out/$*.lst -o sw/out/$*.bin $<

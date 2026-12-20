@@ -10,13 +10,13 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | [1](#gate-1-the-mega-drives-side) | `md`'s expansion port: decode, the vector ROM, the cartridge windows, DMA and Z80 access, colour and transparency out | A bench covers every new region from all three masters; the 20 Mega Drive benches still pass | Closed 2026-12-19 |
 | 2 | `s32x`: both SH-2s, the bus, SDRAM, system registers, communication, interrupts, our boot ROMs | A self-written cartridge starts both SH-2s through the documented handshake and takes every interrupt | Closed 2026-12-19 |
 | [3](#gate-3-the-shared-cartridge-and-the-fifo) | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | Closed 2026-12-19 |
-| 4 | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Next |
-| 5 | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | |
+| [4](#gate-4-the-vdp) | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Closed 2026-12-19 |
+| 5 | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Next |
 | 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | |
 | 7 | ZedBoard image | Timing met; the demo runs on the board | |
 | 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | |
 
-Run the fit trial again after Gate 4. "Closed" means that the gate passed its own
+"Closed" means that the gate passed its own
 checks, not that the part is finished.
 
 ## Gate 0: Toolchain, Manual, Fit
@@ -213,4 +213,66 @@ from the counter under test; it now counts for itself.
   enables the channel afterwards waits for ever. PicoDrive starts the transfer in that case.
   To be compared with hardware, or with the first game that does it.
 - The SH-2 side's FULL and EMPTY (`H'4006`) are the frame buffer's write FIFO: Gate 4.
-- The fit trial was not run again; that is due after Gate 4.
+- The fit trial was not run again at this gate.
+
+## Gate 4: The VDP
+
+**Built.**
+
+| Module | What it is |
+| --- | --- |
+| `s32x_vdp` | The registers, the palette, the fill, the swap, the SH-2s' write FIFO, and one port to the hidden buffer that FM gives to the 68000's side or the SH-2s' |
+| `s32x_fb` | One frame buffer: 128 KB of block RAM that can write single bytes. There are two |
+| `s32x_line` | The picture: it reads the shown buffer and the palette just ahead of each dot, so it needs no line buffer |
+
+`s32x` gives the 32X's picture out by itself (`o_mars_on`, `o_mars_pri`, `o_mars_dot`). Gate 5
+mixes it with the Mega Drive's.
+
+**Times.** A word, without a fill and with PEN high:
+
+| Access | Manual | Measured, shortest |
+| --- | --- | --- |
+| SH-2: frame buffer read | 5 to 12 waits | 5 |
+| SH-2: frame buffer write | 1 to 3 waits | 1; 3 when the FIFO is full |
+| SH-2: palette, VDP registers | 5 waits or more; 5 | 5; 5 |
+| 68000: frame buffer read / write | 2 to 4 waits / 0 | 2 / 0 |
+| 68000: palette read / write | 2 / 3 waits or more | 2 / 3 |
+| 68000: VDP register read / write | 2 / 0 waits | 2 / 0 |
+| Fill | 7 + 3 clocks a word | The same |
+
+In the picture a palette access in modes 1 and 3 waits for the next H blank, as on the console.
+
+**Where the facts come from.** The manual (3.2 to 3.4 and 4.4) and its Supplement 1 (the write
+FIFO). These are not in them, or can be read in two ways:
+
+| Choice | Reason |
+| --- | --- |
+| No shift on a line whose address ends in `$FF` | Sega's 32X Technical Bulletin 14, as the 32XDK wiki reports it |
+| The shift works in packed pixel mode only | The manual explains it for that mode, and PicoDrive does the same. MAME shifts every mode |
+| The side without FM reads `$FFFF` at once and its writes are ignored | The manual says so in 3.2, but in 3.4 that such an access waits. A wait could hang the machine; MAME and PicoDrive ignore it |
+| Single bytes can be written to the palette | The manual allows words only; MAME and PicoDrive take bytes |
+| A fill leaves its address register on the word after the last one, in the same 256 words | MAME and PicoDrive |
+| A fill's clocks are the SH-2s' | The manual says "cycles" |
+| FEN is also high for the first 40 SH-2 clocks of each H blank, and accesses go on | The manual gives the refresh; our block RAM has none to do |
+| FS read back is the buffer on show, so it changes when the swap happens | The manual |
+| Addresses wrap at the end of the buffer | Our choice |
+
+**Checks** (`make verilator_all` and `make questa_all`):
+
+| Bench | Checks |
+| --- | --- |
+| `s32x_gate4_tb` | The gate's own: `sw/s32x_gate4.s` and `sw/s32x_gate4_sh2.c` draw seven screens: packed pixel through the SH-2's DMA; the shift, with a line at `$FF`; direct colour by both SH-2s; run length by the 68000; fills with sprites through the overwrite image and by bytes; three modes on one screen; blank. The bench makes the same screens from their formulas, without reading the buffers or the palette, and compares every dot of every frame on show, also while the next screen is drawn. FM from both sides, and the times above |
+| `s32x_gate4w_tb` | The same with a cartridge that takes 1 to 24 clocks and a DDR of varying latency |
+| `s32x_vdp_tb` | The VDP alone against a model and a reference renderer written from the manual: ten frames at random with modes changed between lines, 121,000 reads and 181,000 writes by either side while the other side is refused, every word of both buffers at the end; fill, swap, PEN and FIFO clock by clock |
+
+49 faults put into the RTL one at a time are each caught.
+
+**The fit** was tried again: [S32X_SCOPE.md, section 5](S32X_SCOPE.md#5-fit).
+
+**Left for later gates**
+
+- Real time: the frame buffer's reads always take the manual's shortest time. The console is
+  slower when the refresh or the picture is in the way.
+- The frame buffer's second image for the SH-2s at `H'24040000`, which the 32XDK wiki reports
+  and the manual does not mention, reads ones.
+- 240 lines (PAL) can be written and does nothing (D6).

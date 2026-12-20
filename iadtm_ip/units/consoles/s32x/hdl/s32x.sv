@@ -6,20 +6,20 @@
 //  File:        s32x.sv
 //  Module:      s32x
 //  Description:
-//      The Sega 32X with its Mega Drive (doc/S32X_SCOPE.md). As of Gate 3:
+//      The Sega 32X with its Mega Drive (doc/S32X_SCOPE.md). As of Gate 4:
 //
 //        u_md      md            the Mega Drive, with the 32X on its cartridge and
 //                                expansion ports
 //        u_map     s32x_md_map   the 32X as the Mega Drive sees it
 //        u_sys     s32x_sys      system registers, communication, interrupts, PWM timer
 //        u_raster  s32x_raster   the 32X's line and frame counters
+//        u_vdp     s32x_vdp      the VDP: registers, palette, frame buffers, picture
 //        u_sh2     s32x_sh2      both SH-2s, their bus and boot ROMs
 //        u_sdram   s32x_sdram    256 KB of SDRAM in an external DDR
 //        u_cart    s32x_cart     the cartridge, shared
 //
-//      Not built yet: the VDP, its palette and the frame buffers (Gate 4), so both sides
-//      read ones there, and FM has no effect; mixing the pictures and the PWM sound (Gate
-//      5), so the video and sound are the Mega Drive's.
+//      Not built yet: mixing the pictures and the PWM sound (Gate 5). So the video and sound
+//      are the Mega Drive's, and the 32X's picture has ports of its own, o_mars_*.
 //
 //      Resets: i_rst_n is power-on. i_reset_btn is the Mega Drive's reset button (high =
 //      pressed, synchronous, no bounce): it restarts the Mega Drive and gives both SH-2s
@@ -106,6 +106,9 @@ module s32x
     output logic [ 3:0]   o_r,                  // Pixel colour (0-14), valid while o_de
     output logic [ 3:0]   o_g,
     output logic [ 3:0]   o_b,
+    output logic          o_mars_on,            // The 32X's picture, until Gate 5 mixes
+    output logic          o_mars_pri,           // it: a dot, its PRI bit, and its
+    output logic [15:0]   o_mars_dot,           // colour {through, B, G, R}
     output logic          o_snd_tick,           // Pulse: a new sample
     output logic signed [15:0] o_snd_l,
     output logic signed [15:0] o_snd_r,
@@ -144,13 +147,16 @@ module s32x
     logic         c_rom_rd, c_rom_wr, c_rom_ready;
     logic [21:1]  c_rom_adr;
     logic [15:0]  c_rom_dat;
-    logic         c_m_sys, c_m_wr;
+    logic         c_m_sys, c_m_vdp, c_m_pal, c_m_fb, c_m_over, c_m_rd, c_m_wr;
     logic [16:1]  c_m_adr;
-    logic [15:0]  c_m_dat;
+    logic [15:0]  c_m_dat, c_m_vdp_dat;
+    logic         c_m_vdp_ready;
 
     // Settings and events
-    logic         c_res_n, c_rv;
+    logic         c_res_n, c_rv, c_fm;
     logic [ 1:0]  c_bank;
+    logic [11:0]  c_h;
+    logic [ 8:0]  c_v;
     logic         c_hblk, c_vblk;
     logic         r_btn;
     logic [ 3:0]  c_irl [2];
@@ -162,10 +168,13 @@ module s32x
     logic [ 3:0]  c_ram_be;
     logic [31:0]  c_ram_wdat, c_ram_rdat;
     logic         c_s_cpu, c_s_sys, c_s_wr, c_s_rd_end;
+    logic         c_s_vdp, c_s_pal, c_s_fb, c_s_over, c_s_rd;
+    logic         c_s_full, c_s_empty;
     logic         c_dreq0;
     logic [21:1]  c_s_adr;
     logic [ 1:0]  c_s_be;
-    logic [15:0]  c_s_wdat, c_s_dat;
+    logic [15:0]  c_s_wdat, c_s_dat, c_s_vdp_dat;
+    logic         c_s_vdp_ready;
     logic         c_s_cart, c_s_cart_we, c_s_cart_ready;
     logic [15:0]  c_s_cart_dat;
 
@@ -222,10 +231,10 @@ module s32x
         .o_exp_dat    ( c_exp_dat    ), .o_exp_ready  ( c_exp_ready  ),
         .o_rom_rd     ( c_rom_rd     ), .o_rom_wr     ( c_rom_wr     ), .o_rom_adr ( c_rom_adr ),
         .i_rom_dat    ( c_rom_dat    ), .i_rom_ready  ( c_rom_ready  ),
-        .o_sys_sel    ( c_m_sys      ), .o_vdp_sel    (              ), .o_pal_sel (          ),
-        .o_fb_sel     (              ), .o_fb_over    (              ),
-        .o_dev_rd     (              ), .o_dev_wr     ( c_m_wr       ), .o_dev_adr ( c_m_adr  ),
-        .i_dev_dat    ( c_m_sys ? c_m_dat : 16'hFFFF ), .i_dev_ready ( 1'b1 )
+        .o_sys_sel    ( c_m_sys      ), .o_vdp_sel    ( c_m_vdp      ), .o_pal_sel ( c_m_pal  ),
+        .o_fb_sel     ( c_m_fb       ), .o_fb_over    ( c_m_over     ),
+        .o_dev_rd     ( c_m_rd       ), .o_dev_wr     ( c_m_wr       ), .o_dev_adr ( c_m_adr  ),
+        .i_dev_dat    ( c_m_sys ? c_m_dat : c_m_vdp_dat ), .i_dev_ready ( c_m_sys || c_m_vdp_ready )
     );
     /* verilator lint_on PINCONNECTEMPTY */
 
@@ -244,13 +253,10 @@ module s32x
 
     s32x_raster u_raster (
         .i_clk  ( i_clk  ), .i_rst_n ( i_rst_n ), .i_de ( o_de ), .i_vsync_n ( o_vsync_n ),
-        /* verilator lint_off PINCONNECTEMPTY */
-        .o_h    (        ), .o_v     (         ),
-        /* verilator lint_on PINCONNECTEMPTY */
+        .o_h    ( c_h    ), .o_v     ( c_v     ),
         .o_hblk ( c_hblk ), .o_vblk  ( c_vblk  )
     );
 
-    /* verilator lint_off PINCONNECTEMPTY */
     s32x_sys u_sys (
         .i_clk   ( i_clk   ), .i_ce    ( c_ce                ), .i_rst_n ( i_rst_n  ),
         .i_m_wr  ( c_m_wr && c_m_sys ), .i_m_adr ( c_m_adr[6:1] ),
@@ -260,8 +266,27 @@ module s32x
         .i_s_be  ( c_s_be  ), .i_s_dat ( c_s_wdat            ), .o_s_dat ( c_s_dat  ),
         .i_hblk  ( c_hblk  ), .i_vblk  ( c_vblk              ),
         .i_vres  ( i_reset_btn && !r_btn ), .i_cart_n ( i_cart_n ),
-        .o_aden  ( o_aden  ), .o_res_n ( c_res_n             ), .o_fm    (          ),
+        .i_fb_full ( c_s_full ), .i_fb_empty ( c_s_empty ),
+        .o_aden  ( o_aden  ), .o_res_n ( c_res_n             ), .o_fm    ( c_fm     ),
         .o_rv    ( c_rv    ), .o_bank  ( c_bank              ), .o_irl   ( c_irl    )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // The VDP
+    //-----------------------------------------------------------------------------------
+    s32x_vdp u_vdp (
+        .i_clk    ( i_clk   ), .i_ce    ( c_ce    ), .i_rst_n ( i_rst_n  ), .i_fm   ( c_fm   ),
+        .i_h      ( c_h     ), .i_v     ( c_v     ), .i_hblk  ( c_hblk   ), .i_vblk ( c_vblk ),
+        .i_m_sel  ( {c_m_fb, c_m_pal, c_m_vdp} ), .i_m_over ( c_m_over   ),
+        .i_m_rd   ( c_m_rd  ), .i_m_wr  ( c_m_wr  ), .i_m_adr ( c_m_adr  ),
+        .i_m_be   ( c_md_be ), .i_m_dat ( c_md_dat ),
+        .o_m_dat  ( c_m_vdp_dat ), .o_m_ready ( c_m_vdp_ready ),
+        .i_s_sel  ( {c_s_fb, c_s_pal, c_s_vdp} ), .i_s_over ( c_s_over   ),
+        .i_s_rd   ( c_s_rd  ), .i_s_wr  ( c_s_wr  ), .i_s_adr ( c_s_adr[16:1] ),
+        .i_s_be   ( c_s_be  ), .i_s_dat ( c_s_wdat ),
+        .o_s_dat  ( c_s_vdp_dat ), .o_s_ready ( c_s_vdp_ready ),
+        .o_s_full ( c_s_full ), .o_s_empty ( c_s_empty ),
+        .o_on     ( o_mars_on ), .o_pri ( o_mars_pri ), .o_dot ( o_mars_dot )
     );
 
     //-----------------------------------------------------------------------------------
@@ -278,17 +303,16 @@ module s32x
         .o_ram_wdat  ( c_ram_wdat  ), .o_ram_burst  ( c_ram_burst    ),
         .i_ram_ready ( c_ram_ready ), .i_ram_rdat   ( c_ram_rdat     ),
         .o_cpu       ( c_s_cpu     ), .o_sys_sel    ( c_s_sys        ),
-        .o_vdp_sel   (             ), .o_pal_sel    (                ),
-        .o_fb_sel    (             ), .o_fb_over    (                ),
-        .o_dev_rd    (             ), .o_dev_rd_end ( c_s_rd_end     ), .o_dev_wr ( c_s_wr ),
+        .o_vdp_sel   ( c_s_vdp     ), .o_pal_sel    ( c_s_pal        ),
+        .o_fb_sel    ( c_s_fb      ), .o_fb_over    ( c_s_over       ),
+        .o_dev_rd    ( c_s_rd      ), .o_dev_rd_end ( c_s_rd_end     ), .o_dev_wr ( c_s_wr ),
         .o_dev_adr   ( c_s_adr     ), .o_dev_be     ( c_s_be         ),
         .o_dev_wdat  ( c_s_wdat    ),
-        .i_dev_dat   ( c_s_sys ? c_s_dat : 16'hFFFF ), .i_dev_ready ( 1'b1 ),
+        .i_dev_dat   ( c_s_sys ? c_s_dat : c_s_vdp_dat ), .i_dev_ready ( c_s_sys || c_s_vdp_ready ),
         .o_cart_req  ( c_s_cart    ), .o_cart_we    ( c_s_cart_we    ),
         .i_cart_dat  ( c_s_cart_dat ), .i_cart_ready ( c_s_cart_ready ),
         .o_pc        ( o_sh2_pc    ), .o_retire     ( o_sh2_retire   )
     );
-    /* verilator lint_on PINCONNECTEMPTY */
 
     s32x_sdram #( .BASE ( SDRAM_BASE ) ) u_sdram (
         .i_clk     ( i_clk       ), .i_ce      ( c_ce        ), .i_rst_n   ( i_ddr_rst_n ),
@@ -320,7 +344,7 @@ module s32x
         .i_dat     ( i_cart_dat     ), .i_ready ( i_cart_ready )
     );
 
-    wire unused = &{1'b0, c_dev_sel, c_m_adr, c_s_adr};
+    wire unused = &{1'b0, c_dev_sel};
 
 endmodule : s32x
 `default_nettype wire

@@ -14,7 +14,7 @@
 //        00  FM15 REN7(1) RES1 ADEN0           FM15 ADEN9(r) CART8(r) HEN7 V3 H2 CMD1 PWM0
 //        02  INTS1 INTM0                       standby: ignores writes
 //        04  bank 1-0                          H count 7-0
-//        06  FULL7 68S2 RV0                    FULL15(0) EMPTY14(1) 68S2 RV0, all (r)
+//        06  FULL7 68S2 RV0                    FULL15 EMPTY14 68S2 RV0, all (r)
 //        08-0E  DREQ source, destination       the same (r)
 //        10  DREQ length, words left           the same (r)
 //        12  FIFO (w)                          FIFO (r): s32x_dreq
@@ -44,8 +44,7 @@
 //      counter stands still.
 //
 //      Not from the manual: RES = 0 also clears the interrupts and masks, so a restarted
-//      SH-2 finds none. H'4006's FULL and EMPTY are the frame buffer's write FIFO, which
-//      Gate 4 builds.
+//      SH-2 finds none. H'4006's FULL and EMPTY are the frame buffer's write FIFO (s32x_vdp).
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -81,6 +80,8 @@ module s32x_sys
     input  wire           i_vblk,               // V blank
     input  wire           i_vres,               // Pulse: the reset button was pressed
     input  wire           i_cart_n,             // No cartridge
+    input  wire           i_fb_full,            // The frame buffer's write FIFO is full
+    input  wire           i_fb_empty,           // ... is empty
     //------------------------------------------//---------------------------------------
     // Settings                                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -313,7 +314,7 @@ module s32x_sys
         casez (i_s_adr)
             7'b0000000: o_s_dat = {o_fm, 5'd0, o_aden, i_cart_n, r_hen, 3'd0, r_mask[i_s_cpu]};
             7'b0000010: o_s_dat = {8'd0, r_hreg};
-            7'b0000011: o_s_dat = {1'b0, 1'b1, 11'd0, c_68s, 1'b0, o_rv};
+            7'b0000011: o_s_dat = {i_fb_full, i_fb_empty, 11'd0, c_68s, 1'b0, o_rv};
             7'b00001??,
             7'b0001000: o_s_dat = dreq(i_s_adr[3:1] - 3'd4);
             7'b0001001: o_s_dat = c_fifo;

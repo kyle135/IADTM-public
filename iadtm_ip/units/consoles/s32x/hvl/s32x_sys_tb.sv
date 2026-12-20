@@ -47,7 +47,7 @@ module s32x_sys_tb;
     s32x_sys dut (
         .i_clk ( clk ), .i_ce ( ce ), .i_rst_n ( rst_n ),
         .i_m_wr ( m_wr ), .i_m_adr ( m_adr ), .i_m_be ( m_be ), .i_m_dat ( m_dat ), .o_m_dat ( m_rd ),
-        .i_s_cpu ( s_cpu ), .i_s_wr ( s_wr ), .i_s_rd ( s_end ), .o_dreq0 ( dreq0 ), .i_s_adr ( s_adr ), .i_s_be ( s_be ), .i_s_dat ( s_dat ), .o_s_dat ( s_rd ),
+        .i_s_cpu ( s_cpu ), .i_s_wr ( s_wr ), .i_s_rd ( s_end ), .i_fb_full ( 1'b0 ), .i_fb_empty ( 1'b1 ), .o_dreq0 ( dreq0 ), .i_s_adr ( s_adr ), .i_s_be ( s_be ), .i_s_dat ( s_dat ), .o_s_dat ( s_rd ),
         .i_hblk ( hblk ), .i_vblk ( vblk ), .i_vres ( vres ), .i_cart_n ( cart_n ),
         .o_aden ( aden ), .o_res_n ( res_n ), .o_fm ( fm ), .o_rv ( rv_o ), .o_bank ( bank ), .o_irl ( irl ) );
 
