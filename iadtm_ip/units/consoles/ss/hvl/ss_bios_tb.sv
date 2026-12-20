@@ -27,6 +27,8 @@
 //      after it, vdp2_frame.rgb (R, G, B bytes), and VDP2's state at that frame's end,
 //      vdp2_state.bin, in vdp2_ref.py's form. The state is kept from the B-bus writes, not
 //      read from VDP2's memories, so that a lost write shows in the comparison.
+//      With it come VDP1's framebuffer on display, vdp1_fb.bin, and its TVM, vdp1_tvm.txt,
+//      for the sprite layer (Gate 6 step 6).
 //
 //      Named checks:
 //        bios_vdp2   the master writes a VDP2 register
@@ -491,6 +493,15 @@ module ss_bios_tb;
     task automatic vs_save;
         int fd = $fopen("vdp2_state.bin", "wb");
         foreach (vs_mem[k]) $fwrite(fd, "%c", vs_mem[k]);
+        $fclose(fd);
+        // VDP1's framebuffer on display (Gate 6 step 6) and its TVM, for the sprite layer:
+        // the buffers change at the end of V-blank and the erase starts a line into it
+        fd = $fopen("vdp1_fb.bin", "wb");
+        for (int k = 0; k < 262144; k++)
+            $fwrite(fd, "%c", u_v1mem.mem[{1'b1, !dut.u_vdp1.r_dbuf, 18'(k)}]);
+        $fclose(fd);
+        fd = $fopen("vdp1_tvm.txt", "w");
+        $fwrite(fd, "%0d\n", dut.u_vdp1.r_tvmr[2:0]);
         $fclose(fd);
         $display("check bios_vdp2_frame: V-blank %0d, %0d dots saved", vdp2_vb, vs_dots);
     endtask

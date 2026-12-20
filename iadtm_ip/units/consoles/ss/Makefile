@@ -194,7 +194,8 @@ bios_check:
 	cd $(SS_BIOS_DIR) && sim/Vss_bios_tb +BIOS="$(abspath $(BIOS))" $(SS_DDR_ARGS) \
 	    $(BIOS_ARGS) +VDP2_VB=$(SS_BIOS_VB) $(if $(filter-out 0,$(SS_BIOS_VB)),+TIMEOUT=400000000)
 	$(if $(filter-out 0,$(SS_BIOS_VB)),$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_ref.py \
-	    $(SS_BIOS_DIR)/vdp2_state.bin --rules --check $(SS_BIOS_DIR)/vdp2_frame.rgb)
+	    $(SS_BIOS_DIR)/vdp2_state.bin --rules --check $(SS_BIOS_DIR)/vdp2_frame.rgb \
+	    --sprites $(SS_BIOS_DIR)/vdp1_fb.bin --tvm $$(cat $(SS_BIOS_DIR)/vdp1_tvm.txt))
 
 # Gate 3 step 2 (doc/SS_GATE3.md): the SMPC's commands. ss_smpc_tb (in verilator_all)
 # checks the SMPC alone; ss_smpc runs sw/cpu/smpc.S on the whole top
@@ -342,10 +343,11 @@ vdp2_ref:
 vdp1_ref:
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_ref_test.py
 
-# Gate 5 steps 3 on (doc/SS_GATE5.md): whole frames of ss_vdp2 against vdp2_ref.py's
+# Gate 5 steps 3 on (doc/SS_GATE5.md) and Gate 6 step 6 (the sprite layer, from VDP1
+# framebuffers of the scenes): whole frames of ss_vdp2 against vdp2_ref.py's
 # pictures of the same states, in VDP2_PARTS simulations at once. VDP2_STATE=<file> adds a
 # saved state, such as the BIOS's (never stored here).
-VDP2_STEP   ?= 5
+VDP2_STEP   ?= 6
 VDP2_RANDOM ?= 120
 VDP2_SEED   ?= 2
 VDP2_PARTS  ?= 4
@@ -377,7 +379,7 @@ VDP1_DRAWS  ?= 100
 VDP1_SEED   ?= 1
 VDP1_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp1_scenes
 VDP1_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_v1_axi.sv ss_vdp1_mem.sv \
-                 ss_vdp1_erase.sv ss_vdp1_cmd.sv ss_vdp1_line.sv ss_vdp1_plot.sv \
+                 ss_vdp1_erase.sv ss_vdp1_disp.sv ss_vdp1_cmd.sv ss_vdp1_line.sv ss_vdp1_plot.sv \
                  ss_vdp1_pick.sv ss_vdp1_ramp.sv ss_vdp1_tex.sv ss_vdp1_draw.sv ss_vdp1.sv)
 vdp1_scenes:
 	mkdir -p $(VDP1_OBJ)/scenes

@@ -68,7 +68,7 @@ module ss_scu_timer_tb;
         .i_clk(clk), .i_ce_dot(ce_dot), .i_rst_n(rst_n),
         .i_b_req(vreq), .i_b_sel(2'd2), .i_b_ofs(vofs), .i_b_we(1'b1), .i_b_be(4'b1111),
         .i_b_wdat(vwdat), .o_b_ready(vready), .o_b_rdat(vrdat),
-        .o_spr_req(), .o_spr_adr(), .i_spr_ready(1'b0), .i_spr_dat(16'd0),
+        .o_spr_load(), .o_spr_line(), .o_spr_half(), .o_spr_x(), .i_spr_dat(16'd0), .i_spr_b8(1'b0),
         .o_vblank_in(vbi), .o_vblank_out(vbo), .o_hblank_in(hbi), .o_vblank(), .o_hres352(),
         .o_pix_ce(), .o_r(), .o_g(), .o_b(), .o_hs(), .o_vs(), .o_de());
 

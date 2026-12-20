@@ -16,8 +16,9 @@
 //      VDP1 reads what the CPU wrote before it started a draw.
 //
 //      Saturn Gate 6 steps 2 to 4 (doc/SS_GATE6.md): registers, frames, the command walk,
-//      sprites, polygons, polylines and lines. Colour calculation comes in step 5; VDP2's
-//      sprite port reads 0 until step 6.
+//      sprites, polygons, polylines and lines, with colour calculation (step 5). VDP2 reads
+//      the framebuffer on display through a line buffer that it asks to fetch each next
+//      line into (ss_vdp1_disp, step 6).
 //
 //      Registers (VDP1 manual 4.x): H'00-H'17, mirrored every 32 bytes, are an ss_regfile
 //      that keeps what is written, so the write-only ones read back. Behaviour:
@@ -86,10 +87,12 @@ module ss_vdp1
     //------------------------------------------//---------------------------------------
     input  wire           i_change,             // VDP2: the frame may change (one clock)
     input  wire           i_vberase,            // VDP2: one line into V-blank (one clock)
-    input  wire           i_spr_req,            // VDP2 sprite-layer read
-    input  wire  [17:0]   i_spr_adr,            // Byte address in the front buffer
-    output logic          o_spr_ready,          // Read done
-    output logic [15:0]   o_spr_dat,            // Sprite data
+    input  wire           i_spr_load,           // VDP2: fetch this line (one clock)
+    input  wire  [8:0]    i_spr_line,
+    input  wire           i_spr_half,           // VDP2: dot i_spr_x of the line buffer's
+    input  wire  [8:0]    i_spr_x,              // half i_spr_half,
+    output logic [15:0]   o_spr_dat,            // two clocks later
+    output logic          o_spr_b8,             // 8 bits a dot
     //------------------------------------------//---------------------------------------
     // Interrupt                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -236,10 +239,27 @@ module ss_vdp1
         .i_mem_rlast  ( i_mem_rlast  ),
         .i_mem_rdat   ( i_mem_rdat   ));
 
-    assign c_req[0]   = 1'b0;
+    // The framebuffer on display, a line ahead, for VDP2
+    ss_vdp1_disp u_disp
+    (   .i_clk    ( i_clk          ),
+        .i_rst_n  ( i_rst_n        ),
+        .i_load   ( i_spr_load     ),
+        .i_line   ( i_spr_line     ),
+        .i_buf    ( !r_dbuf        ),
+        .i_tvm    ( r_tvmr[2:0]    ),
+        .o_busy   ( w_disp_busy    ),
+        .i_half   ( i_spr_half     ),
+        .i_x      ( i_spr_x        ),
+        .o_dat    ( o_spr_dat      ),
+        .o_b8     ( o_spr_b8       ),
+        .o_req    ( c_req[0]       ),
+        .o_adr    ( c_adr[0]       ),
+        .o_len    ( c_len[0]       ),
+        .i_gnt    ( c_gnt[0]       ),
+        .i_rvalid ( c_rvalid[0]    ),
+        .i_rdat   ( w_rdat         ));
+    logic w_disp_busy;
     assign c_we[0]    = 1'b0;
-    assign c_adr[0]   = '0;
-    assign c_len[0]   = '0;
     assign c_wdat[0]  = '0;
     assign c_wstrb[0] = '0;
 
@@ -399,10 +419,8 @@ module ss_vdp1
         end
     end
 
-    assign o_spr_ready = i_spr_req;
-    assign o_spr_dat   = '0;
 
-    wire unused = &{1'b0, i_ce, i_spr_adr, c_gnt[0], c_rvalid[0], c_rvalid[2], w_cmd_busy,
+    wire unused = &{1'b0, i_ce, w_disp_busy, c_rvalid[2], w_cmd_busy,
                     i_b_ofs[1:0]};
 endmodule
 `default_nettype wire

@@ -53,7 +53,7 @@ module ss_vdp2_mem_tb;
         .i_clk(clk), .i_ce_dot(ce_dot), .i_rst_n(rst_n),
         .i_b_req(req), .i_b_sel(sel), .i_b_ofs(ofs), .i_b_we(we), .i_b_be(be),
         .i_b_wdat(wdat), .o_b_ready(ready), .o_b_rdat(rdat),
-        .o_spr_req(), .o_spr_adr(), .i_spr_ready(1'b0), .i_spr_dat(16'd0),
+        .o_spr_load(), .o_spr_line(), .o_spr_half(), .o_spr_x(), .i_spr_dat(16'd0), .i_spr_b8(1'b0),
         .o_vblank_in(), .o_vblank_out(), .o_hblank_in(), .o_vblank(), .o_hres352(),
         .o_pix_ce(), .o_r(), .o_g(), .o_b(), .o_hs(), .o_vs(), .o_de());
     /* verilator lint_on PINCONNECTEMPTY */

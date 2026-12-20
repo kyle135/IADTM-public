@@ -65,8 +65,9 @@ The board image builds and runs from
 | `ss_vdp1_draw`, `ss_vdp1_line`, `ss_vdp1_plot` | VDP1's drawing: a command's corners and edges, the dots of a line, clipping and the framebuffer writes |
 | `ss_vdp1_tex`, `ss_vdp1_pick` | VDP1's sprite patterns: cache, end codes and colours; which dot of the pattern each drawn one takes |
 | `ss_vdp1_ramp` | VDP1's Gouraud shades, stepped down a quad's edges and along each line |
+| `ss_vdp1_disp` | VDP1's framebuffer on display, fetched a line ahead into a line buffer for VDP2's sprite layer |
 | `ss_vdp1_mem`, `ss_v1_axi` | VDP1's memory port, shared by its parts and the CPU; its AXI3 master onto the DDR |
-| `ss_vdp2_scroll` | VDP2's picture: the scroll planes' fetch by the VRAM cycle patterns, priority, colours |
+| `ss_vdp2_scroll` | VDP2's picture: the scroll planes' fetch by the VRAM cycle patterns, the sprite layer, priority, colours |
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |
@@ -142,7 +143,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
-| 6 | VDP1 and the sprite layer | Steps 1 to 5 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation, in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
+| 6 | VDP1 and the sprite layer | Steps 1 to 6 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | Not started |

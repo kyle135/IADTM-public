@@ -14,6 +14,10 @@
 //      to them is ss_vdp2_mem_tb's); the registers go over the B-bus in V-blank, and
 //      the scene's later writes after the last dot of the line before theirs. The dot
 //      clock comes every 8 clocks, or in every other scene every 8 to 14 at random.
+//      The sprite layer (Gate 6 step 6) comes from the scene's VDP1 framebuffer (.fb): a
+//      stand-in for ss_vdp1_disp copies each line VDP2 asks for into its half of a line
+//      buffer and answers reads two clocks later, as ss_vdp1_disp does (its own checks
+//      are in ss_vdp1_tb).
 //
 //      Arguments: +DIR=<folder> (with list.txt), +PART=k +PARTS=n (every n-th scene
 //      from k; default all), +DUMP=<file> (every dot of the picture, three bytes each),
@@ -22,7 +26,7 @@
 //              v2_video   the number of dots and lines in the picture, one vertical sync
 //                         a frame, one horizontal sync a line, black outside the picture
 //      Failures accumulate; a nonzero count ends with $fatal.
-//  Date:        2026-12-19
+//  Date:        2026-12-19, 2026-12-20 (Gate 6 step 6: sprites)
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -47,12 +51,32 @@ module ss_vdp2_tb;
     logic        vblank, pix_ce, hs, vs, de;
     logic [7:0]  r, g, b;
 
+    // VDP1's framebuffer on display and the line buffer
+    logic [7:0]  fb [262144];
+    int          tvm = -1;
+    logic        spr_load, spr_half, spr_b8;
+    logic [8:0]  spr_line, spr_x;
+    logic [15:0] spr_dat = '0, spr_q = '0;
+    logic [15:0] lbuf [2][352];
+    assign spr_b8 = (tvm >= 0) && tvm[0];
+    always @(posedge clk) begin
+        if (spr_load)
+            for (int x = 0; x < 352; x++) begin
+                automatic int a = int'(spr_line) * ((tvm == 3) ? 512 : 1024);
+                lbuf[spr_line[0]][x] = (tvm < 0) ? 16'd0 : tvm[0] ? {8'd0, fb[a + x]}
+                                     : {fb[a + 2 * x], fb[a + 2 * x + 1]};
+            end
+        spr_q   <= (spr_x < 352) ? lbuf[spr_half][spr_x] : 16'hDEAD;
+        spr_dat <= spr_q;
+    end
+
     /* verilator lint_off PINCONNECTEMPTY */
     ss_vdp2 dut (
         .i_clk(clk), .i_ce_dot(ce_dot), .i_rst_n(rst_n),
         .i_b_req(req), .i_b_sel(2'd2), .i_b_ofs(ofs), .i_b_we(we), .i_b_be(be),
         .i_b_wdat(wdat), .o_b_ready(ready), .o_b_rdat(),
-        .o_spr_req(), .o_spr_adr(), .i_spr_ready(1'b0), .i_spr_dat(16'd0),
+        .o_spr_load(spr_load), .o_spr_line(spr_line), .o_spr_half(spr_half), .o_spr_x(spr_x),
+        .i_spr_dat(spr_dat), .i_spr_b8(spr_b8),
         .o_vblank_in(), .o_vblank_out(), .o_hblank_in(), .o_vblank(vblank), .o_hres352(),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de));
     /* verilator lint_on PINCONNECTEMPTY */
@@ -107,7 +131,7 @@ module ss_vdp2_tb;
     endfunction
 
     string dir = ".", path, dpath;
-    int    fl, fd, part = 0, parts = 1, k = 0, scenes = 0, dots = 0, got;
+    int    fl, fd, part = 0, parts = 1, k = 0, scenes = 0, dots = 0, got, next_tvm;
     initial begin
         void'($value$plusargs("DIR=%s", dir));
         void'($value$plusargs("PART=%d", part));
@@ -119,7 +143,7 @@ module ss_vdp2_tb;
         fl = $fopen({dir, "/list.txt"}, "r");
         if (fl == 0) $fatal(1, "no %s/list.txt", dir);
         while (!($test$plusargs("STOP") && errors != 0) &&
-               $fscanf(fl, "%d %d %d %s", width, height, n_wr, name) == 4) begin
+               $fscanf(fl, "%d %d %d %s %d", width, height, n_wr, name, next_tvm) == 5) begin
             k++;
             if ((k - 1) % parts != part) continue;
             path = {dir, "/", name, ".st"};
@@ -128,6 +152,12 @@ module ss_vdp2_tb;
             path = {dir, "/", name, ".rgb"};
             fd = $fopen(path, "rb"); got = $fread(want, fd); $fclose(fd);
             if (got != 3 * width * height) $fatal(1, "%s: %0d bytes", path, got);
+            if (next_tvm >= 0) begin             // after the last scene's last line
+                path = {dir, "/", name, ".fb"};
+                fd = $fopen(path, "rb"); got = $fread(fb, fd); $fclose(fd);
+                if (got != 262144) $fatal(1, "%s: %0d bytes", path, got);
+            end
+            tvm = next_tvm;
 
             while (!vs) @(posedge clk);
             while (vs) @(posedge clk);          // blank in every mode, unlike line 224

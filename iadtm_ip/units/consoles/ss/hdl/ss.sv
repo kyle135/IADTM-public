@@ -196,8 +196,8 @@ module ss
     // B-bus and A-bus devices
     logic        w_v1_ready, w_v2_ready, w_sc_ready, w_cd_ready;
     logic [31:0] w_v1_rdat, w_v2_rdat, w_sc_rdat, w_cd_rdat;
-    logic        w_spr_req, w_spr_ready;
-    logic [17:0] w_spr_adr;
+    logic        w_spr_load, w_spr_half, w_spr_b8;
+    logic [8:0]  w_spr_line, w_spr_x;
     logic [15:0] w_spr_dat;
     logic        w_cdda_ce;
     logic [15:0] w_cdda_l, w_cdda_r;
@@ -562,10 +562,12 @@ module ss
         .i_mem_rdat  ( i_v1mem_rdat ),
         .i_change    ( w_v1_change  ),
         .i_vberase   ( w_v1_vberase ),
-        .i_spr_req   ( w_spr_req    ),
-        .i_spr_adr   ( w_spr_adr    ),
-        .o_spr_ready ( w_spr_ready  ),
+        .i_spr_load  ( w_spr_load   ),
+        .i_spr_line  ( w_spr_line   ),
+        .i_spr_half  ( w_spr_half   ),
+        .i_spr_x     ( w_spr_x      ),
         .o_spr_dat   ( w_spr_dat    ),
+        .o_spr_b8    ( w_spr_b8     ),
         .o_draw_end  ( w_draw_end   ));
 
     ss_vdp2 u_vdp2
@@ -581,10 +583,12 @@ module ss
         .i_b_wdat     ( w_b_wdat     ),
         .o_b_ready    ( w_v2_ready   ),
         .o_b_rdat     ( w_v2_rdat    ),
-        .o_spr_req    ( w_spr_req    ),
-        .o_spr_adr    ( w_spr_adr    ),
-        .i_spr_ready  ( w_spr_ready  ),
+        .o_spr_load   ( w_spr_load   ),
+        .o_spr_line   ( w_spr_line   ),
+        .o_spr_half   ( w_spr_half   ),
+        .o_spr_x      ( w_spr_x      ),
         .i_spr_dat    ( w_spr_dat    ),
+        .i_spr_b8     ( w_spr_b8     ),
         .o_vblank_in  ( w_vblank_in  ),
         .o_vblank_out ( w_vblank_out ),
         .o_hblank_in  ( w_hblank_in  ),

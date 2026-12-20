@@ -239,6 +239,37 @@ model, byte for byte. The 8-bit framebuffers and double density had already come
 - **The line buffers and the sprite data** into `ss_vdp2_scroll`'s priority and colour
   calculation, against `vdp2_ref.py`, with every sprite type.
 
+**Done (2026-12-20) in simulation.** VDP2 shows VDP1's framebuffer as its sprite layer. In every
+scene, each dot comes out of the RTL as out of `vdp2_ref.py`.
+
+- **The fetch, `ss_vdp1_disp`:** at the first dot of each line VDP2 asks for the next line. VDP1
+  reads its 704 bytes from the framebuffer on display (6 bursts, 88 beats of 64 bits) into one half
+  of a line buffer, one block RAM, while VDP2 shows the other half. It is the first client of
+  `ss_vdp1_mem`. A line takes 108 clocks beside a running draw, 218 with slow memory, of the 3,640 a
+  line lasts. The erase of the buffer on display starts a line into V-blank, after its last line
+  has been fetched.
+- **The sprite layer in `ss_vdp2_scroll`:** the 16 sprite types of figure 9.1 and RGB dots. A dot is
+  transparent when it is 0, when its priority register holds 0, or when it is the normal shadow code
+  (shadows are Gate 8). The sprite goes above planes of equal priority (table 11.1). Colour
+  calculation follows SPCTL's condition, including the colour's MSB, with the ratio from CCRSA-CCRSD.
+  The colour offset and the colour RAM offset CRAOFB apply too.
+- **Check `make vdp2_scenes`** (now step 6): about 330 of its 562 scenes have sprites. The model's
+  own sprite tests are each drawn as a whole frame, every type with every priority and ratio
+  register. Random scenes draw framebuffers in TVM 0, 1, 3 and 4 with transparent areas, RGB and
+  palette dots, shadow codes, and random sprite registers. The bench stands in for VDP1 with a line
+  buffer that answers as `ss_vdp1_disp` does.
+- **Check `make vdp1_scenes`:** the fetch itself, every dot of lines in each framebuffer shape while
+  a draw runs, both halves, and a line asked for while another is still coming.
+- **Planted bugs:** 35 of 39 are caught. The other four cannot change a picture. Two repeat what the
+  line buffer already does for 8-bit dots. One compares the back screen's priority, which is 0.
+  One is about dots outside the picture.
+- **Size:** to come; synthesis waits for the machine.
+- **The BIOS (`make bios_check`):** VDP1's highlight on the language screen is now in the frame at
+  V-blank 200. The frame matches `vdp2_ref.py` given the state and VDP1's framebuffer on display, with
+  0 of 71,680 dots different (CRC-32 F1B01B06). Against the model without sprites, 615 dots differ:
+  the highlight. The bench also saves `vdp1_fb.bin` and
+  `vdp1_tvm.txt`.
+
 ### Step 7: the whole console and the board
 
 - **Programs of our own** on the SH-2, as in Gate 5: pictures against both models, and the
@@ -276,3 +307,6 @@ Only a working Saturn can settle these (the user's does not power on). Each step
 - **K. MSB on with 8 bits a dot** sets bit 7 of the dot. The manual only describes it for 16 bits.
 - **L. When VDP1 looks at its registers:** FBCR and the change one line before the display starts, VBE one
   line after V-blank starts. A draw whose END is read on the very clock of a change counts as ended.
+- **M. When the framebuffer on display is read:** here a whole line, a line before it is shown. The
+  manuals don't say when the console reads it. A CPU write to the buffer on display could therefore
+  show a line later than on the console.

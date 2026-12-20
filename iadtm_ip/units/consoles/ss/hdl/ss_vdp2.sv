@@ -38,9 +38,12 @@
 //        a half not split (RAMCTL VRxMD = 0)   command E or F in the first register pair
 //        a half split                          command E in both banks' registers
 //      and a read for a plane that is not shown (4.1, 4.5, table 5.2) counts as E.
-//      The picture is ss_vdp2_scroll (step 3 on); the sprite layer is Gate 6's. The
-//      video comes out a fixed 13 fabric clocks after each i_ce_dot, one o_pix_ce a dot.
-//  Date:        2026-12-19
+//      The picture is ss_vdp2_scroll (step 3 on), with the sprite layer (Gate 6 step 6):
+//      at the start of each line VDP2 asks VDP1 to fetch the next shown line into its line
+//      buffer (o_spr_load), so the first line is asked for one dot after the frame may have
+//      changed; the picture reads each dot from there. The video comes out a fixed 13
+//      fabric clocks after each i_ce_dot, one o_pix_ce a dot.
+//  Date:        2026-12-20 (Gate 6 step 6: the sprite layer)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vdp2
@@ -64,10 +67,12 @@ module ss_vdp2
     //------------------------------------------//---------------------------------------
     // Sprite layer reads (to ss_vdp1)          // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_spr_req,            // Read request
-    output logic [17:0]   o_spr_adr,            // Byte address in the front buffer
-    input  wire           i_spr_ready,          // Read done
-    input  wire  [15:0]   i_spr_dat,            // Sprite data
+    output logic          o_spr_load,           // Fetch line o_spr_line (one clock)
+    output logic [8:0]    o_spr_line,
+    output logic          o_spr_half,           // Read dot o_spr_x of the line of this
+    output logic [8:0]    o_spr_x,              // lowest bit from the line buffer,
+    input  wire  [15:0]   i_spr_dat,            // two clocks later
+    input  wire           i_spr_b8,             // 8 bits a dot
     //------------------------------------------//---------------------------------------
     // Timing outputs                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -230,6 +235,12 @@ module ss_vdp2
         .i_hs     ( r_dot >= w_hact + 9'(HS_FP) && r_dot < w_hact + 9'(HS_FP + HS_W) ),
         .i_vs     ( r_line >= w_vs_l && r_line < w_vs_l + 9'(VS_W) ),
         .i_show   ( w_show     ),
+        .i_hdot   ( r_dot      ),
+        .i_line0  ( r_line[0]  ),
+        .o_spr_half ( o_spr_half ),
+        .o_spr_x  ( o_spr_x    ),
+        .i_spr_dat ( i_spr_dat ),
+        .i_spr_b8 ( i_spr_b8   ),
         .o_v_adr  ( w_v_adr    ),
         .i_v_dat  ( w_v_dat    ),
         .o_c_adr  ( w_c_adr    ),
@@ -249,6 +260,7 @@ module ss_vdp2
             r_dot <= '0; r_line <= '0;
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
             o_v1_change <= 1'b0; o_v1_vberase <= 1'b0;
+            o_spr_load <= 1'b0; o_spr_line <= '0;
             r_fetch <= 1'b0; r_slot <= '0;
             r_rd_idx <= '0; r_spec <= '0;
         end else begin
@@ -277,7 +289,14 @@ module ss_vdp2
             // the timing
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
             o_v1_change <= 1'b0; o_v1_vberase <= 1'b0;
+            o_spr_load  <= 1'b0;
             if (i_ce_dot) begin
+                // the sprite layer: a line asks for the next one, one dot after the frame
+                // may have changed
+                if (r_dot == 9'd0 && w_shown_next) begin
+                    o_spr_load <= 1'b1;
+                    o_spr_line <= w_line_next;
+                end
                 // the picture's reads: the 24 dots before a shown line, and the line
                 r_slot <= r_slot + 3'd1;
                 if (w_lead) begin
@@ -317,10 +336,8 @@ module ss_vdp2
 
     assign o_vblank     = w_vb;
     assign o_hres352    = w_352;
-    assign o_spr_req    = 1'b0;
-    assign o_spr_adr    = '0;
 
-    wire unused = &{1'b0, i_b_ofs[1:0], i_spr_ready, i_spr_dat, w_bgon, w_chctla, w_ramctl,
+    wire unused = &{1'b0, i_b_ofs[1:0], w_bgon, w_chctla, w_ramctl,
                      w_zmctl, w_line_next[8]};
 endmodule
 `default_nettype wire

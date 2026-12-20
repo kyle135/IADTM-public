@@ -10,8 +10,10 @@
 //                 offset 0, all byte enables, 0x12345678); the master's last retired
 //                 PC is in the branch loop (the BRA at 0x26 or its delay slot at
 //                 0x28); the slave is still in reset (no retired PC)
-//    top_idle     every clock: no cartridge, VDP1, sound, CD or sector request, no
-//                 sound sample, the C-bus with the master (owner 1)
+//    top_idle     every clock: no cartridge, sound, CD or sector request, no VDP1 write
+//                 (VDP1 reads the framebuffer on display for VDP2's sprite layer from
+//                 Gate 6 step 6, the display off or not), no sound sample, the C-bus
+//                 with the master (owner 1)
 //    top_video    the display is off: a pixel for every dot clock (within the 13
 //                 clocks of the picture's pipeline), every one black
 //  Failures accumulate; a nonzero count ends with $fatal.
@@ -117,10 +119,10 @@ module ss_tb;
             @(posedge clk);
             #1;
             clocks++;
-            if (cart_req || v1_req || s_req || cd_req || sec_req ||
+            if (cart_req || (v1_req && v1_we) || s_req || cd_req || sec_req ||
                 smp_ce || owner != 2'd1 || clk352) begin
                 errors++;
-                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 %b snd %b cd %b sec %b smp %b owner %0d clk352 %b", clocks, cart_req, v1_req, s_req, cd_req, sec_req, smp_ce, owner, clk352);
+                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 write %b snd %b cd %b sec %b smp %b owner %0d clk352 %b", clocks, cart_req, v1_req && v1_we, s_req, cd_req, sec_req, smp_ce, owner, clk352);
             end
             if (pix_ce) begin
                 pixels++;

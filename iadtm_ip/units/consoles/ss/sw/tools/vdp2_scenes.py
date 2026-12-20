@@ -3,16 +3,18 @@
 """Scenes for ss_vdp2_tb (Saturn Gate 5, make vdp2_scenes): VDP2 states and the pictures
 vdp2_ref.py draws of them.
 
-    vdp2_scenes.py <folder> [--random n] [--seed s] [--step 3|4|5] [--jobs j] [--state file]
+    vdp2_scenes.py <folder> [--random n] [--seed s] [--step 3|4|5|6] [--jobs j] [--state file]
 
 Writes <folder>/NNNN.st (the state, vdp2_ref.py's format), NNNN.rgb (the picture, three
-bytes a dot) and list.txt ("width height writes name" a line), from:
+bytes a dot), NNNN.fb (VDP1's framebuffer on display, if the scene has sprites) and
+list.txt ("width height writes name tvm" a line, tvm VDP1's TVM or -1 for no sprites), from:
   the hand-made states of vdp2_ref_test.py that use only what the RTL has so far, and
   random states: random VRAM, colour RAM and settings the manual allows, with cycle
   patterns that give most planes their reads and leave some without, and a third of them
   with registers rewritten between lines.
 Step 3 is the cell format in 16 and 256 colours; step 4 adds bitmaps, the deeper colours
-and zoom; step 5 adds line scroll, colour calculation and colour offset. --state adds a
+and zoom; step 5 adds line scroll, colour calculation and colour offset; step 6 (Gate 6)
+adds the sprite layer from random framebuffers in 16 and 8 bits. --state adds a
 saved state (not kept here: one made with a BIOS is not ours to store). Prints what the
 random scenes covered.
 """
@@ -39,11 +41,13 @@ OTHERS = [0x20, 0x30, 0x32, 0x34, 0x36, 0x3C, 0x40, 0x42, 0x44, 0x46, 0x48, 0x4A
 COLOURS = [0xEC, 0x108, 0x10A, 0x10E, 0x110, 0x112, 0x114, 0x116, 0x118, 0x11A, 0x11C, 0x11E]
 
 
-def step_of(st):
+def step_of(st, fb=None):
     """The plan's step whose RTL is needed to draw the state; 9 if a later gate's."""
     r = st.r
     if any("later gate" in x or "mode 3" in x for x in V.rules(st)):
         return 9
+    if fb is not None:
+        return 6
     if r(V.CCCTL) & 0x1F or r(V.CLOFEN) or r(V.SCRCTL) & 0x0E0E:
         return 5
     for n in range(2):
@@ -63,11 +67,16 @@ def legal(st):
 
 
 def hand_made():
-    """Every state that vdp2_ref_test.py draws."""
+    """Every state that vdp2_ref_test.py draws, as (state, framebuffer or None, TVM)."""
     got = []
-    for name in ("render", "render_line"):
-        def spy(st, *a, _f=getattr(V, name), **k):
-            got.append(st.pack())
+    for name, at in (("render", 2), ("render_line", 3)):
+        def spy(st, *a, _f=getattr(V, name), _at=at, **k):
+            spr = k.get("sprites", a[_at - 1] if len(a) >= _at else None)
+            if spr is None:
+                got.append((st.pack(), None, 0))
+            else:
+                got.append((st.pack(), bytes(spr.fb).ljust(0x40000, b"\0"),
+                            3 if spr.stride == 512 else spr.eight))
             return _f(st, *a, **k)
         setattr(V, name, spy)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):
@@ -96,20 +105,52 @@ def line_tables(st, g, zoom):
     st.w(V.SCRCTL, ctl)
 
 
-def colour_reg(g, a):
+def colour_reg(g, a, sprites=False):
     """A value for one of the COLOURS registers, without the later gates' features."""
     d = g.randrange(65536)
     if a == V.CCCTL:
-        d &= g.choice((0x030F, 0x000F, 0x020F))
+        d &= g.choice((0x030F, 0x000F, 0x020F)) | (0x40 if sprites else 0)
     return d
+
+
+def sprite_layer(st, g):
+    """A random framebuffer on display and the sprite layer's registers (chapter 9)."""
+    tvm = g.choice((0, 0, 1, 3, 4))
+    eight, stride = tvm & 1, 512 if tvm == 3 else 1024
+    fb = bytearray(0x40000)
+    w, h = V.size(st)
+    kind = g.choice((8, 9, 10, 11, 12, 13, 14, 15) if eight else (0, 1, 2, 3, 4, 5, 6, 7))
+    _, _, (_, dbits), _ = V.SPRITE_TYPES[kind]
+    for _ in range(g.randint(1, 10)):           # rectangles over the transparent 0
+        x0, y0 = g.randrange(w), g.randrange(h)
+        rgb, shadow = g.random(), g.random() < 0.2
+        for y in range(y0, min(h, y0 + g.randint(1, 120))):
+            for x in range(x0, min(w, x0 + g.randint(1, 200))):
+                d = g.randrange(256 if eight else 65536)
+                if not eight:
+                    d = d | 0x8000 if rgb < 0.3 else d & 0x7FFF if rgb < 0.6 else d
+                if shadow and g.random() < 0.3:                     # normal shadow code
+                    d = d & ~((1 << dbits) - 1) | (1 << dbits) - 2
+                if g.random() < 0.05:
+                    d = 0
+                if eight:
+                    fb[y * stride + x] = d
+                else:
+                    fb[y * stride + 2 * x], fb[y * stride + 2 * x + 1] = d >> 8, d & 255
+    st.w(V.SPCTL, g.randrange(4) << 12 | g.randrange(8) << 8 | g.randrange(2) << 5 | kind)
+    for k in range(4):
+        st.w(V.PRISA + 2 * k, g.randrange(65536) & 0x0707)
+        st.w(V.CCRSA + 2 * k, g.randrange(65536) & 0x1F1F)
+    st.w(V.CRAOFB, g.randrange(65536) & 0x0077)
+    return fb, tvm
 
 
 def random_state(seed, step):
     """A random state the manual allows (two line tables may overlap: then try again)."""
     while True:
-        st = one_state(seed, step)
+        st, spr = one_state(seed, step)
         if step < 5 or legal(st):
-            return st
+            return st, spr
         seed += 10 ** 9
 
 
@@ -179,7 +220,7 @@ def one_state(seed, step):
     if step >= 5:
         line_tables(st, g, zoom)
         for a in COLOURS:
-            st.w(a, colour_reg(g, a))
+            st.w(a, colour_reg(g, a, step >= 6))
         if g.random() < 0.3:                                # without the offset
             st.w(V.CLOFEN, 0)
         elif g.random() < 0.1:                              # display off, back screen shown
@@ -187,21 +228,30 @@ def one_state(seed, step):
     if g.random() < 0.35:
         for _ in range(g.randint(1, 40)):
             a = g.choice(SCROLLS if g.random() < 0.6 else OTHERS + (COLOURS if step >= 5 else []))
-            d = colour_reg(g, a)
+            d = colour_reg(g, a, step >= 6)
             if a == 0x20:
                 d &= 0x0F0F
             st.writes.append((g.randint(1, V.size(st)[1] - 1), a, d))
         st.writes.sort(key=lambda w: w[0])
         # a plane switched on later must still be one that the settings allow
-    return st
+    spr = sprite_layer(st, g) if step >= 6 and g.random() < 0.8 else (None, -1)
+    return st, spr
 
 
 def draw(job):
     """Write one scene; returns its list line and what it covered."""
     folder, k, data, seed, step = job
-    st = V.State(data) if data is not None else random_state(seed, step)
-    w, h, pic = V.render(st)
+    if data is not None:
+        st, (fb, tvm) = V.State(data[0]), data[1:]
+    else:
+        st, (fb, tvm) = random_state(seed, step)
+    w, h, pic = V.render(st, sprites=V.Sprites(fb, tvm) if fb is not None else None)
     name = f"{k:04d}"
+    if fb is None:
+        tvm = -1
+    else:
+        with open(os.path.join(folder, name + ".fb"), "wb") as f:
+            f.write(fb)
     with open(os.path.join(folder, name + ".st"), "wb") as f:
         f.write(st.pack())
     with open(os.path.join(folder, name + ".rgb"), "wb") as f:
@@ -236,8 +286,16 @@ def draw(job):
                             f"ratio of the {'second' if cc >> 9 & 1 else 'top'} screen")
             if st.r(V.CLOFEN):
                 seen.append("colour offset")
+        if fb is not None:
+            ctl = st.r(V.SPCTL)
+            seen += [f"sprites TVM {tvm}, type {ctl & 15:X}" + (", RGB" if ctl & 0x20 else ""),
+                     f"sprite colour condition {ctl >> 12 & 3}"]
+            if st.r(V.CCCTL) & 0x40:
+                seen.append("sprite colour calculation")
+            if st.r(V.CLOFEN) & 0x40:
+                seen.append("sprite colour offset")
         seen.append("rewritten between lines" if st.writes else "fixed registers")
-    return f"{w} {h} {len(st.writes)} {name}", seen
+    return f"{w} {h} {len(st.writes)} {name} {tvm}", seen
 
 
 def main():
@@ -250,10 +308,11 @@ def main():
     ap.add_argument("--jobs", type=int, default=4)
     args = ap.parse_args()
     os.makedirs(args.folder, exist_ok=True)
-    hand = [d for d in hand_made() if step_of(V.State(d)) <= args.step and legal(V.State(d))]
+    hand = [d for d in hand_made()
+            if step_of(V.State(d[0]), d[1]) <= args.step and legal(V.State(d[0]))]
     for path in args.state:
         with open(path, "rb") as f:
-            hand.append(f.read())
+            hand.append((f.read(), None, 0))
     jobs = [(args.folder, k, d, 0, 0) for k, d in enumerate(hand)]
     jobs += [(args.folder, len(hand) + k, None, args.seed * 100000 + k, args.step)
              for k in range(args.random)]

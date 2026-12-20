@@ -6,7 +6,7 @@
 //  File:        ss_vdp1_tb.sv
 //  Module:      ss_vdp1_tb
 //  Description:
-//      Saturn Gate 6 steps 2 to 4 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
+//      Saturn Gate 6 steps 2 to 6 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
 //      that gives no order between reads and writes (ss_axi_hp_model).
 //
 //        scenes    sw/tools/vdp1_scenes.py's command tables, written by the CPU and started
@@ -19,6 +19,9 @@
 //        directed  the registers, the frame change and erase modes of table 4.3, PTM, ENDR,
 //                  restarts, EDSR/LOPR/COPR, a late erase, END on every clock around a
 //                  change, and the device reset with reads on their way
+//        display   the line fetch for VDP2's sprite layer (step 6): lines of each framebuffer
+//                  shape read back dot by dot from both halves of the line buffer while a
+//                  draw runs, a line asked for while another comes, and the time a line takes
 //
 //      +DIR=<dir> the scenes; +HP_RLAT=, +HP_WLAT=, +HP_JITTER= the memory.
 //  Date:        2026-12-20
@@ -50,6 +53,10 @@ module ss_vdp1_tb;
     logic [63:0] rdata, wdata;
     logic [7:0]  wstrb;
 
+    logic        spr_load = 1'b0, spr_half = 1'b0, spr_b8;
+    logic [8:0]  spr_line = '0, spr_x = '0;
+    logic [15:0] spr_dat;
+
     ss_vdp1 dut (
         .i_clk(clk), .i_ce(1'b1), .i_rst_n(rst_n), .i_mem_rst_n(por_n),
         .i_b_req(b_req), .i_b_sel(b_sel), .i_b_ofs(b_ofs), .i_b_we(b_we), .i_b_be(b_be),
@@ -58,7 +65,7 @@ module ss_vdp1_tb;
         .o_mem_wdat(m_wdat), .o_mem_wstrb(m_wstrb), .i_mem_gnt(m_gnt),
         .i_mem_rvalid(m_rvalid), .i_mem_rlast(m_rlast), .i_mem_rdat(m_rdat),
         .i_change(change), .i_vberase(vberase),
-        .i_spr_req(1'b0), .i_spr_adr('0), .o_spr_ready(), .o_spr_dat(),
+        .i_spr_load(spr_load), .i_spr_line(spr_line), .i_spr_half(spr_half), .i_spr_x(spr_x), .o_spr_dat(spr_dat), .o_spr_b8(spr_b8),
         .o_draw_end(draw_end));
 
     ss_v1_axi #(.BASE(32'h0250_0000)) u_axi (
@@ -551,6 +558,86 @@ module ss_vdp1_tb;
         clocks(4);
     endtask
 
+    // The framebuffer on display, a line at a time, for VDP2: each line comes whole into its
+    // half of the line buffer while a draw keeps the memory busy, and the other half stays
+    task automatic t_disp();
+        logic b;
+        int   most = 0, beside = 0;
+        what = "display";
+        real_draw = 1'b1;
+        wreg(TVMR, 16'h0000); wreg(FBCR, 16'h0000);
+        wr32(2'd0, 19'h00, 32'h0009_0000); wr32(2'd0, 19'h14, {16'd319, 16'd223});
+        wr32(2'd0, 19'h20, 32'h0004_0000); wr32(2'd0, 19'h24, 32'h0003_9999);
+        wr32(2'd0, 19'h2C, 32'h0); wr32(2'd0, 19'h30, {16'd319, 16'd0});
+        wr32(2'd0, 19'h34, {16'd319, 16'd223}); wr32(2'd0, 19'h38, {16'd0, 16'd223});
+        wr32(2'd0, 19'h40, 32'h8000_0000);
+        p_change(); quiet();
+        b = !dut.r_dbuf;                        // on display
+        for (int k = 0; k < 262144; k++) u_mem.mem[{1'b1, b, 18'(k)}] = 8'($urandom);
+        foreach (tvm_list[i]) begin
+            logic [2:0] tvm = tvm_list[i];
+            int stride = (tvm == 3'd3) ? 512 : 1024;
+            wreg(TVMR, {13'd0, tvm});
+            wreg(PTMR, 16'h0001);               // a draw into the other buffer meanwhile
+            for (int n = 0; n < 12; n++) begin
+                int line = (n * 37 + int'(tvm) * 11) % ((tvm == 3'd3) ? 512 : 256);
+                longint t0;
+                disp_load(9'(line));
+                if (dut.w_cmd_busy) beside++;
+                t0 = $time - 20;
+                while (dut.w_disp_busy) @(posedge clk);
+                if (($time - t0) / 10 > most) most = int'(($time - t0) / 10);
+                if (n > 0) begin                // the line before, while this one comes
+                    int prev = ((n - 1) * 37 + int'(tvm) * 11) % ((tvm == 3'd3) ? 512 : 256);
+                    disp_load(9'(line + 2));
+                    disp_line(b, tvm, stride, prev, "the other half");
+                    while (dut.w_disp_busy) @(posedge clk);
+                    disp_load(9'(line));
+                    while (dut.w_disp_busy) @(posedge clk);
+                end
+                disp_line(b, tvm, stride, line, "its line");
+            end
+            for (int n = 0; n < 4; n++) begin   // a line asked for while one comes
+                int la = (n * 53 + 6) % ((tvm == 3'd3) ? 512 : 224), lb = la + 1 + 2 * n;
+                disp_load(9'(la));
+                clocks(n * 20);
+                disp_load(9'(lb));
+                while (dut.w_disp_busy) @(posedge clk);
+                disp_line(b, tvm, stride, la, "the first of two");
+                disp_line(b, tvm, stride, lb, "the second, asked for meanwhile");
+            end
+            wreg(ENDR, 16'h0000); quiet();
+        end
+        $display("check display: a line fetched in %0d clocks at most, %0d of 48 beside a draw", most, beside);
+        expect_eq("display: a line fetched within half a line (1820 clocks)", longint'(most < 1820), 1);
+        expect_eq("display: fetches while the draw runs", longint'(beside), 48);
+        wreg(TVMR, 16'h0000); wr32(2'd0, 19'h24, 32'h0000_9999);
+        real_draw = 1'b0;
+    endtask
+    task automatic disp_load(input logic [8:0] line);
+        @(posedge clk); spr_load <= 1'b1; spr_line <= line;
+        @(posedge clk); spr_load <= 1'b0;
+        @(posedge clk);                         // o_busy from here
+    endtask
+    logic [2:0] tvm_list [4] = '{3'd0, 3'd1, 3'd3, 3'd4};
+    task automatic disp_line(input logic b, input logic [2:0] tvm, input int stride, input int line,
+                             input string which);
+        int bad = 0;
+        for (int x = 0; x < 352; x++) begin
+            logic [15:0] want;
+            int a = line * stride;
+            want = tvm[0] ? {8'd0, u_mem.mem[{1'b1, b, 18'(a + x)}]}
+                          : {u_mem.mem[{1'b1, b, 18'(a + 2 * x)}], u_mem.mem[{1'b1, b, 18'(a + 2 * x + 1)}]};
+            @(posedge clk); spr_half <= line[0]; spr_x <= 9'(x);
+            @(posedge clk); @(posedge clk); @(posedge clk);
+            if (spr_dat !== want || spr_b8 !== tvm[0]) begin
+                if (bad < 6) $display("  x %0d: got %h want %h", x, spr_dat, want);
+                bad++;
+            end
+        end
+        expect_eq($sformatf("TVM %0d line %0d, %s: wrong dots", tvm, line, which), longint'(bad), 0);
+    endtask
+
     task automatic scenes();
         int fd, n;
         string op;
@@ -848,6 +935,7 @@ module ss_vdp1_tb;
             t_cut();
             t_race();
             t_reset();
+            t_disp();
         end
         reset_dev(8);                               // the scenes start with clipping at 0
         for (int k = 0; k < 131072; k++) shadow[k] = u_mem.mem[20'h60000 + 20'(k)];
