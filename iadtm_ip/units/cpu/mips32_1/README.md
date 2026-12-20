@@ -30,7 +30,9 @@ entries, PageMask and Machine Check, the full exception model, an optional singl
 optional CP2 port (`COP2_ENABLE`). The UVM regression and the directed benches pass (latest
 runs in [§1](#1-overview)), including the CP2 port's directed bench. The plan to bring
 the core in line with a MIPS 4KEc and to add an R3000A mode for the PlayStation is in
-[`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md); open work is in
+[`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md). A plan for loads and stores
+that do not hold the pipeline is in
+[`doc/MIPS32_1_LOAD_STORE_PLAN.md`](doc/MIPS32_1_LOAD_STORE_PLAN.md); open work is in
 [§10 Open Items](#10-open-items).
 
 ---
