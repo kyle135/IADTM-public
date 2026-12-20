@@ -25,6 +25,11 @@
 //      RAM image (at 0100_0000h); the PS1 stays in reset until ps1_ddr has cleared its
 //      cache tags, and an AXI error or an SPU frame overrun stops the run.
 //
+//      Built with +define+PS1_CYCLES as well (make cpu_cycles_build), ps1_cpu_cycles counts
+//      the clocks in place of the trace, and VRAM is ps1_vram_ddr (CACHE_ROWS =
+//      PS1_CYC_VROWS, 256) on a second AXI memory preloaded from +VRAM_HEX, with the
+//      scan-out on a 25.175 MHz clock in proportion to the PS1's, as on the ZedBoard.
+//
 //      Plusargs: +RAM_HEX=<file>, and the monitor's +TRACE=<file>, +MAX_CYCLES=<n>
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -81,7 +86,7 @@ module ps1_trace_tb #(
     logic        ddr_ready;
     logic [31:0] bios_image [0:131071];
 
-    always_ff @(posedge clk) ddr_ready <= rst_n && (ddr_ready || !ddr_busy);
+    always_ff @(posedge clk) ddr_ready <= rst_n && (ddr_ready || !(ddr_busy `ifdef PS1_CYCLES || vr_busy `endif ));
     assign ps1_rst_n = rst_n && ddr_ready;
 
     ps1_ddr u_ddr (
@@ -113,6 +118,69 @@ module ps1_trace_tb #(
         .i_wvalid ( wvalid ), .o_wready ( wready ),
         .o_bid ( bid ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ));
 
+`ifdef PS1_CYCLES
+`ifndef PS1_CYC_VROWS
+    `define PS1_CYC_VROWS 256
+`endif
+    // VRAM: ps1_vram_ddr on its own AXI memory, as on the ZedBoard's HP1
+    logic        vclk = 1'b0;                               // 25.175 MHz to clk's 33.8688
+    always #6.727 vclk = ~vclk;
+    logic [ 1:0] vrst = 2'b00;
+    always_ff @(posedge vclk) vrst <= {vrst[0], rst_n};
+    wire         vr_busy, vr_err, vr_hit, vr_fill, vr_late;
+    wire         vr_we, vr_w4, vr_re, vr_wait, vr_stb;
+    wire  [ 1:0] vr_pf;
+    wire  [18:0] vr_waddr, vr_raddr, vr_saddr;
+    wire  [15:0] vr_wdat, vr_rdat, vr_sdat, vr_sdat2;
+    wire  [ 8:0] vr_ly;
+    wire  [ 9:0] vr_lx;
+    wire  [10:0] vr_ln;
+    wire  [31:0] v_araddr, v_awaddr;
+    wire  [ 5:0] v_arid, v_rid, v_awid, v_wid, v_bid;
+    wire  [ 3:0] v_arlen, v_awlen;
+    wire  [ 1:0] v_arsize, v_arburst, v_rresp, v_awsize, v_awburst, v_bresp;
+    wire         v_arvalid, v_arready, v_rlast, v_rvalid, v_rready;
+    wire         v_awvalid, v_awready, v_wlast, v_wvalid, v_wready, v_bvalid, v_bready;
+    wire  [63:0] v_rdata, v_wdata;
+    wire  [ 7:0] v_wstrb;
+    ps1_vram_ddr #( .BASE ( 32'h0180_0000 ), .CACHE_ROWS ( `PS1_CYC_VROWS ), .CLEAR ( 1'b0 ) ) u_vram (
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .o_busy ( vr_busy ), .o_err ( vr_err ),
+        .o_hit ( vr_hit ), .o_fill ( vr_fill ),
+        .i_we ( vr_we ), .i_w4 ( vr_w4 ), .i_waddr ( vr_waddr ), .i_wdat ( vr_wdat ),
+        .i_re ( vr_re ), .i_raddr ( vr_raddr ), .i_pf ( vr_pf ), .o_rdat ( vr_rdat ), .o_wait ( vr_wait ),
+        .i_vclk ( vclk ), .i_vrst_n ( vrst[1] ),
+        .i_lreq_stb ( vr_stb ), .i_lreq_y ( vr_ly ), .i_lreq_x ( vr_lx ), .i_lreq_n ( vr_ln ),
+        .i_vaddr ( vr_saddr ), .o_vdat ( vr_sdat ), .o_vdat2 ( vr_sdat2 ),
+        .o_underrun ( ), .o_underruns ( ), .o_late_tgl ( vr_late ),
+        .o_araddr ( v_araddr ), .o_arid ( v_arid ), .o_arlen ( v_arlen ), .o_arsize ( v_arsize ),
+        .o_arburst ( v_arburst ), .o_arvalid ( v_arvalid ), .i_arready ( v_arready ),
+        .i_rdata ( v_rdata ), .i_rid ( v_rid ), .i_rresp ( v_rresp ), .i_rlast ( v_rlast ),
+        .i_rvalid ( v_rvalid ), .o_rready ( v_rready ),
+        .o_awaddr ( v_awaddr ), .o_awid ( v_awid ), .o_awlen ( v_awlen ), .o_awsize ( v_awsize ),
+        .o_awburst ( v_awburst ), .o_awvalid ( v_awvalid ), .i_awready ( v_awready ),
+        .o_wdata ( v_wdata ), .o_wid ( v_wid ), .o_wstrb ( v_wstrb ), .o_wlast ( v_wlast ),
+        .o_wvalid ( v_wvalid ), .i_wready ( v_wready ),
+        .i_bid ( v_bid ), .i_bresp ( v_bresp ), .i_bvalid ( v_bvalid ), .o_bready ( v_bready ));
+    ps1_axi_mem_model #(.BASE ( 32'h0180_0000 ), .WORDS ( 1 << 17 )) u_vaxi (
+        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_araddr ( v_araddr ), .i_arid ( v_arid ), .i_arlen ( v_arlen ), .i_arsize ( v_arsize ),
+        .i_arburst ( v_arburst ), .i_arvalid ( v_arvalid ), .o_arready ( v_arready ),
+        .o_rdata ( v_rdata ), .o_rid ( v_rid ), .o_rresp ( v_rresp ), .o_rlast ( v_rlast ),
+        .o_rvalid ( v_rvalid ), .i_rready ( v_rready ),
+        .i_awaddr ( v_awaddr ), .i_awid ( v_awid ), .i_awlen ( v_awlen ), .i_awsize ( v_awsize ),
+        .i_awburst ( v_awburst ), .i_awvalid ( v_awvalid ), .o_awready ( v_awready ),
+        .i_wdata ( v_wdata ), .i_wid ( v_wid ), .i_wstrb ( v_wstrb ), .i_wlast ( v_wlast ),
+        .i_wvalid ( v_wvalid ), .o_wready ( v_wready ),
+        .o_bid ( v_bid ), .o_bresp ( v_bresp ), .o_bvalid ( v_bvalid ), .i_bready ( v_bready ));
+    string       vram_hex;
+    initial begin
+        #1;
+        if ($value$plusargs("VRAM_HEX=%s", vram_hex)) $readmemh(vram_hex, u_vaxi.mem);
+    end
+    always_ff @(posedge clk)
+        if (vr_err) begin $display("ERROR: ps1_vram_ddr reported an AXI error"); $finish; end
+`endif
+
     always_ff @(posedge clk) begin
         if (ddr_err)  begin $display("ERROR: ps1_ddr reported an AXI error");  $finish; end
         if (spu_late) begin $display("ERROR: an SPU frame overran");           $finish; end
@@ -127,10 +195,18 @@ module ps1_trace_tb #(
 `ifdef PS1_DDR
        ,.EXT_MEM      ( 1'b1       )
 `endif
+`ifdef PS1_CYCLES
+       ,.VRAM_ROWS    ( 512        )
+       ,.EXT_VRAM     ( 1'b1       )
+`endif
     ) dut (
         .i_clk        ( clk        ),
         .i_rst_n      ( ps1_rst_n  ),
+`ifdef PS1_CYCLES
+        .i_vga_clk    ( vclk       ),
+`else
         .i_vga_clk    ( clk        ),
+`endif
         .o_vga_hsync  ( vga_hsync  ),
         .o_vga_vsync  ( vga_vsync  ),
         .o_vga_r      ( vga_r      ),
@@ -157,10 +233,18 @@ module ps1_trace_tb #(
         .o_sram_wdat  ( sram_wdat  ),
         .i_sram_rdat  ( sram_rdat  ),
         .i_sram_rdy   ( sram_rdy   ),
+`ifdef PS1_CYCLES
+        .o_vram_we ( vr_we ), .o_vram_waddr ( vr_waddr ), .o_vram_wdat ( vr_wdat ), .o_vram_re ( vr_re ),
+        .o_vram_raddr ( vr_raddr ), .o_vram_w4 ( vr_w4 ), .o_vram_pf ( vr_pf ),
+        .i_vram_rdat ( vr_rdat ), .i_vram_wait ( vr_wait ), .o_scan_vaddr ( vr_saddr ), .i_scan_vdat ( vr_sdat ),
+        .i_scan_vdat2 ( vr_sdat2 ), .o_scan_lreq_stb ( vr_stb ), .o_scan_lreq_y ( vr_ly ),
+        .o_scan_lreq_x ( vr_lx ), .o_scan_lreq_n ( vr_ln ),
+`else
         .o_vram_we ( ), .o_vram_waddr ( ), .o_vram_wdat ( ), .o_vram_re ( ), .o_vram_raddr ( ), .o_vram_w4 ( ), .o_vram_pf ( ),
         .i_vram_rdat ( 16'd0 ), .i_vram_wait ( 1'b0 ), .o_scan_vaddr ( ), .i_scan_vdat ( 16'd0 ),
         .i_scan_vdat2 ( 16'd0 ), .o_scan_lreq_stb ( ), .o_scan_lreq_y ( ), .o_scan_lreq_x ( ),
         .o_scan_lreq_n ( ),
+`endif
 `else
         .o_mem_sel    (            ),
         .o_mem_bios   (            ),
@@ -228,7 +312,15 @@ module ps1_trace_tb #(
         .i_id_valid     ( dut.u_ps1_cpu.u_cpu.id_instruction_valid ),
         .i_bus_we       ( dut.w_cpu_we ),
         .i_bus_ack      ( dut.w_cpu_ack ),
-        .i_bus_adr      ( dut.w_cpu_adr )
+        .i_bus_adr      ( dut.w_cpu_adr ),
+        .i_gpu_busy     ( dut.u_ps1_gpu.w_busy ),
+        .i_vram_hit     ( vr_hit ),
+        .i_vram_fill    ( vr_fill ),
+        .i_vram_we      ( vr_we && !vr_wait ),
+        .i_vram_wait    ( (vr_we || vr_re) && vr_wait ),
+        .i_vram_wait_w  ( vr_we && vr_wait ),
+        .i_late_tgl     ( vr_late ),
+        .i_vblank       ( dut.w_gpu_vblank )
     );
 `else
     ps1_cpu_trace_monitor u_monitor (

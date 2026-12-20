@@ -20,6 +20,9 @@
 //      It starts at the first instruction fetched from main RAM after +CYC_START=<hex
 //      address> runs (0: at once) and reports after +CYC_FRAMES=n writes to the word at
 //      +CYC_FRAME_ADR=<hex> or +CYC_MAX=n clocks, whichever comes first, then ends the run.
+//      At each frame it prints the GPU's counts so far: clocks it draws, clocks its VRAM
+//      request waits (and of those, writes), reads, line fills, writes, late scan-out lines
+//      and vblanks.
 //      +CYC_PCS=<file> writes the clocks spent at each main RAM address.
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -50,8 +53,20 @@ module ps1_cpu_cycles
     // The CPU's bus, for the frame counter
     input  wire         i_bus_we,
     input  wire         i_bus_ack,
-    input  wire  [31:0] i_bus_adr
+    input  wire  [31:0] i_bus_adr,
+    // The GPU and ps1_vram_ddr
+    input  wire         i_gpu_busy,
+    input  wire         i_vram_hit,
+    input  wire         i_vram_fill,        // a line the GPU waits for
+    input  wire         i_vram_we,          // a write taken
+    input  wire         i_vram_wait,
+    input  wire         i_vram_wait_w,
+    input  wire         i_late_tgl,
+    input  wire         i_vblank
 );
+    longint n_gbusy, n_vhit, n_vfill, n_vwr, n_vwait, n_vwaitw, n_vlate, n_vbl;
+    logic [2:0] r_late = '0;
+    logic       r_vbl = 1'b0;
     typedef enum int { B_FETCH, B_LOOK, B_BRANCH, B_EXC, B_N } bubble_t;
     typedef enum int { K_LSPAD, K_LRAM, K_LIO, K_SSPAD, K_SRAM, K_SIO, K_N } kind_t;
 
@@ -129,6 +144,15 @@ module ps1_cpu_cycles
         end
         if (on) begin
             n_clk <= n_clk + 1;
+            r_late <= {r_late[1:0], i_late_tgl};  r_vbl <= i_vblank;
+            if (i_gpu_busy)             n_gbusy  <= n_gbusy + 1;
+            if (i_vram_hit)             n_vhit   <= n_vhit + 1;
+            if (i_vram_fill)            n_vfill  <= n_vfill + 1;
+            if (i_vram_we)              n_vwr    <= n_vwr + 1;
+            if (i_vram_wait)            n_vwait  <= n_vwait + 1;
+            if (i_vram_wait_w)          n_vwaitw <= n_vwaitw + 1;
+            if (r_late[2] != r_late[1]) n_vlate  <= n_vlate + 1;
+            if (i_vblank && !r_vbl)     n_vbl    <= n_vbl + 1;
             if (i_ex_valid && i_pc[28:23] == 6'd0) pcs[i_pc[20:2]] <= pcs[i_pc[20:2]] + 1;
             if (!i_ex_valid)      bub[t_ex] <= bub[t_ex] + 1;
             else if (i_exception) n_exc  <= n_exc + 1;
@@ -182,6 +206,8 @@ module ps1_cpu_cycles
             if (i_bus_we && i_bus_ack && frame_adr != 0 && i_bus_adr == frame_adr) begin
                 n_frame <= n_frame + 1;
                 $display("CYC frame %0d at clock %0d, %0d instructions", n_frame + 1, n_clk, n_inst);
+                $display("CYC gpu %0d: draws %0d waits %0d writes-wait %0d reads %0d fills %0d writes %0d late %0d vblanks %0d",
+                         n_frame + 1, n_gbusy, n_vwait, n_vwaitw, n_vhit, n_vfill, n_vwr, n_vlate, n_vbl);
             end
             if (n_clk >= max || (frames_max != 0 && n_frame >= longint'(frames_max))) report();
         end

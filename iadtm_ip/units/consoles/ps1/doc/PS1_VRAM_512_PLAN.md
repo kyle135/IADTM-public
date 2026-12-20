@@ -281,6 +281,39 @@ Rev 1.18, 2026-12-18. The cube demo: no late line, VRAM's hit rate 94.5-94.7%, t
 the film. The title screen's faults were not in the VRAM path (`PS1_HARDWARE.md`, section 5 and "VGA scan-out") and are
 fixed in rev 1.19, whose board run is to settle V1-V3 in the 3D scenes.
 
+### A smaller cache, to give the CPU bigger ones (simulated 2026-12-20)
+
+Rev 1.26 uses 139.5 of the 140 block RAM tiles, 128 of them for this cache. Three scenes of
+`Silent Hill` were frozen on the board with their VRAM and run on in simulation with
+`ps1_vram_ddr` on its own AXI memory (`make cpu_cycles_build`, `ps1_state_run.py --vram`). Each
+figure is one warmed-up frame (the title: three); the cache sizes come from a trial copy whose
+size is chosen at run time, clock for clock the same as the RTL at 256 rows in the street, and within 0.03% at 128.
+
+| Cache rows | Tiles freed | GPU drawing time: street | Fight in the demo | Title | Frame time |
+|---|---|---|---|---|---|
+| 256 | 0 | 913k clocks a frame | 1,096k | 365k | |
+| 192 | 32 | 0% | +1% | +2% | within 0.2% |
+| 128 | 64 | +1% | +1% | +4% | within 0.2% |
+| 64 | 96 | +6% | +5% | +4% | within 0.2% |
+| 32 | 112 | +35% | +34% | +4% | within 0.2% |
+
+The CPU sets the pace, so the GPU's extra time does not show; the title keeps 60 frames a second and
+no scan-out line is late. With the trial CPU caches (direct-mapped, the line sizes of today):
+
+| Video rows | Instruction cache | Data cache | Street: frames a second | Frame time | Fight in the demo |
+|---|---|---|---|---|---|
+| 256 | 4 KB | 4 KB | 22.4 | | 12.0 |
+| 256 | 16 KB | 4 KB | 25.1 | -11% | 15.0 |
+| 128 | 16 KB | 16 KB | 25.5 | -12% | 15.0 |
+| 128 | 32 KB | 32 KB | 27.5 | -18% | 15.0 |
+| 128 | 64 KB | 64 KB | 29.6 | -24% | 15.0 |
+
+The demo waits for the vertical blank: its frames go from five to four of them. This supports 128 rows for V2 on
+this game; another game, and the board, are still to be tried. Not yet known is the fit: rev 1.26 uses every
+slice, and bigger caches need wider tags, address multiplexing and valid bits (one a line today, in
+flip-flops), besides meeting timing. The BIOS flushes 4 KB of instruction cache, so a bigger
+one must clear every line with the same low index bits. `CYC_VROWS=128` builds the bench with the RTL itself at 128 rows.
+
 ### Step 5: done
 
 - Update the board README, Gate 10, `PS1_HARDWARE.md` (the GPU and section 12) and the

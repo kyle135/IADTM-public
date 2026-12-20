@@ -354,11 +354,14 @@ ddr_trace: ddr_trace_build
 
 # Where the CPU's clocks go (FEAT-091): ps1_cpu_cycles in place of the trace monitor, on the DDR
 # model. Runs as ddr_trace does; its +CYC_ plusargs are in hvl/ps1_cpu_cycles.sv
+# CYC_VROWS: the rows ps1_vram_ddr's cache holds (a build directory for each)
+CYC_VROWS ?= 256
 cpu_cycles_build:
 	$(VERILATOR) --binary --sv --timing -O3 --top-module $(SYSTEM_TB_NAME) +define+PS1_DDR +define+PS1_CYCLES \
+		+define+PS1_CYC_VROWS=$(CYC_VROWS) \
 		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
 		$(addprefix -I,$(VERILOG_INCLUDE)) \
-		--Mdir obj_dir_ps1_cpu_cycles -o Vps1_cpu_cycles \
+		--Mdir obj_dir_ps1_cpu_cycles$(if $(filter-out 256,$(CYC_VROWS)),_$(CYC_VROWS)) -o Vps1_cpu_cycles \
 		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(PS1_DIRECTORY)/hvl/ps1_cpu_cycles.sv $(DDR_MODEL_FILE) \
 		$(SYSTEM_TB_FILE)
 
