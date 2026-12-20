@@ -115,7 +115,9 @@ without it the CPU would wait forever.
 `ps1_cpu` is the repository's [`mips32_1`](../../../cpu/mips32_1/README.md) in its R3000A
 mode (`R3000A = 1`, FEAT-051; see the core's
 [R3000A map](../../../cpu/mips32_1/doc/MIPS32_1_4KEC_R3000A_MAP.md)), with what the CW33300
-has around its R3000A: the 4 KB instruction cache, the cache-control register at
+has around its R3000A: the 4 KB instruction cache (`ICACHE_KB`: a board may make it, and the data
+cache below, up to 32 KB; an isolated invalidate then clears every line with the same low eight index bits,
+so the BIOS's 4 KB flush still empties it), the cache-control register at
 `0xFFFE0130` and the 1 KB scratchpad at physical `0x1F800000`. A bridge turns the core's
 two AHB-Lite masters (fetch and data) into one-word accesses with byte enables on the PS1
 bus, the data side first. Until December 8, 2026 `ps1_cpu` wrapped the vendored aoR3000
@@ -1033,7 +1035,7 @@ VRAM ports out with `EXT_VRAM = 1`; the ZedBoard build puts `ps1_vram_ddr` on th
 HP1 (step 4), built with timing met in rev 1.18 but not yet run on the board.
 
 - **The cache.** A direct-mapped cache of `CACHE_ROWS` x 1024 pixels (256 rows, 512 KB:
-  the block RAM VRAM's 256 rows used before), lines of 16 pixels indexed by {y[7:0],
+  the block RAM VRAM's 256 rows used before; the ZedBoard has 128 rows, 256 KB, from rev 1.27), lines of 16 pixels indexed by {y[7:0],
   x[9:4]}, so its tag is y[8]. The tags are in distributed RAM and read at once, so a
   request is judged in its own cycle: a read that hits is taken and its data come the
   next cycle; a read that misses is not taken (the wait) until its line is filled, with

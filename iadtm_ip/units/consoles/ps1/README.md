@@ -61,7 +61,7 @@ make ddr_trace       # the same through ps1_ddr and a random-latency AXI memory
 | `ps1_mdec` | MDEC: the motion decoder for films, fed and drained by DMA0 and DMA1 |
 | `ps1_io`, `ps1_digital_pad` | Controller ports (SIO1 a stub); the pad's end of one |
 | `ps1_ddr` | Main RAM, BIOS and sound RAM over one AXI3 master, with a write buffer and a read cache |
-| `ps1_vram_ddr` | VRAM in DDR for `ps1` with `EXT_VRAM = 1`: a 512 KB cache, a write buffer, and the scan-out's line buffer read ahead, over a second AXI3 master (`FEAT-091`) |
+| `ps1_vram_ddr` | VRAM in DDR for `ps1` with `EXT_VRAM = 1`: a cache (`CACHE_ROWS`: 256 rows, 512 KB; the ZedBoard from rev 1.27 128, 256 KB), a write buffer, and the scan-out's line buffer read ahead, over a second AXI3 master (`FEAT-091`) |
 | `ps1_perf` | Performance counters a board reads over its PS GPIO |
 
 ## Memory Map and Clocking

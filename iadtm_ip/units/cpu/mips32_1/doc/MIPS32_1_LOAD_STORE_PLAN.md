@@ -79,6 +79,14 @@ How the game uses them (static pairs, weighted by samples):
 | Loads whose delay slot writes a register (other loads included) | 66% |
 | Stores followed at once by another memory access | 71% |
 
+### Posted stores measured (setting 1, 2026-12-20)
+
+On `8c680ab8` with the ZedBoard's caches from rev 1.27 (32 KB each, 128-row VRAM cache), one snapshot of the
+street: 1,232,427 clocks a frame at `POSTED_STORES = 0`, 1,191,518 at 1, 3.3% fewer (27.5 to 28.4 frames a second).
+Stores to main RAM held in EX fall from 7.4% of the clocks to 0.9%, but loads from main RAM waiting beyond their
+two fixed clocks rise from 8.0% to 10.8%: a load waits for the store the bus is still doing, which setting 2's
+overlap is for. The demo's fight (4 vblanks a frame) and the title (one) do not change.
+
 ### What it can save
 
 | Change | Clocks saved in 100 | Frames a second, from 22.2 |

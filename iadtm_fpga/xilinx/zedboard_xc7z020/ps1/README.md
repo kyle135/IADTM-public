@@ -105,8 +105,9 @@ are in [`PS1_FILM_SPEED_PLAN.md`](../../../../iadtm_ip/units/consoles/ps1/doc/PS
   the one in flight before they reset, the SD loader starts only after `ps1_ddr` has, and a reset during a load waits
   for the writer's burst. `make btnc_sim` and `make cd_sd_sim` press BTNC inside such bursts.
 - **VRAM is all 512 rows, in the DDR** (rev 1.17, `FEAT-091`). `ps1 #(EXT_VRAM = 1)` hands the GPU's VRAM port and its
-  scan-out to `ps1_vram_ddr`, an AXI3 master on HP1, at 0180_0000h (2048 bytes a row). It keeps a 512 KB direct-mapped
-  cache in the 128 RAMB36 VRAM used to fill: a read hit answers the next cycle, a miss makes the GPU wait for a
+  scan-out to `ps1_vram_ddr`, an AXI3 master on HP1, at 0180_0000h (2048 bytes a row). It keeps a direct-mapped
+  cache in block RAM (512 KB in 128 RAMB36 to rev 1.26; 256 KB from rev 1.27, `VRAM_CACHE_ROWS`, which gives the CPU
+  32 KB instruction and data caches, `ICACHE_KB` and `DCACHE_KB`): a read hit answers the next cycle, a miss makes the GPU wait for a
   four-beat fill. Writes go through to the DDR in combined 32-byte bursts. The scan-out reads the DDR two VGA lines
   ahead into a four-row line buffer, so 24-bit colour now works at every width; a line not in time is black and
   counted. After reset it zeroes the 1 MB (about 4 ms) with the PS1 held in reset. The [hardware
@@ -435,4 +436,5 @@ several reads in flight on HP1, or a faster AXI clock, are the plan's next steps
 | 1.23 | 2026-12-19 | `ps1_vram_ddr` reads lines ahead, runs its reads and writes at once and sends buffer lines without waiting for each response; opaque flat shapes and fills write four pixels a cycle. The captured start-up logo frame takes 14.5-15.4 ms in simulation, from 20.9-23.7. A textured rectangle loads its own palette: the `N` of `OPTION` had the one before. On the board the title is clean and runs at a frame every vblank. Setup slack 0.297 ns, hold 0.036 ns; every slice in use |
 | 1.24 | 2026-12-19 | `ps1_cpu` posts its stores, starts reads a cycle sooner and reads ahead in instruction-cache line fills; `mips32_1` looks the next fetch line up early (CHANGELOG 5.57). On the board `Silent Hill`'s first street runs at 17-20 frames a second, from 12-14. Setup slack 0.712 ns, hold 0.037 ns |
 | 1.25 | 2026-12-19 | `ps1_cpu` has a 4 KB data cache for main RAM, cleared by the DMA's writes, and a scratchpad that answers a cycle sooner from one block RAM, not four. On the board `Silent Hill`'s first street runs at 19-22 frames a second, from 17-20. Setup slack 0.381 ns, hold 0.042 ns |
+| 1.27 | 2026-12-20 | Built, not yet run on the board. The CPU's instruction and data caches are 32 KB each, from 4, in block RAM the VRAM cache gives up at 128 rows, from 256 (CHANGELOG 5.97 and 6.04). Simulated from snapshots of `Silent Hill`: the first street 22.4 to 27.5 frames a second, the attract demo's fight 12 to 15, the title still a frame every vblank. Setup slack 0.647 ns, hold 0.022 ns, 49,014 LUTs, 33,804 registers, 90.5 of 140 block RAM tiles (85 RAMB36, 11 RAMB18) |
 | 1.26 | 2026-12-20 | The instruction cache fills two words a bus access (CHANGELOG 5.87). On the board `Silent Hill`'s first street runs 4 to 5% faster than on rev 1.25 in the same views, 20-20.6 frames a second; the title still takes one vblank a frame and no scan-out line was late. Setup slack 0.501 ns, hold 0.047 ns, 49,402 LUTs, all slices |
