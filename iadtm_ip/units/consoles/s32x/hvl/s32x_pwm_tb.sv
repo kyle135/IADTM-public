@@ -6,7 +6,8 @@
 //    height    each side's level: width / cycle of the width that this cycle plays; routes
 //              by LMD and RMD, off, nothing written yet, the FIFO empty or full
 //    request   the interrupt and DREQ1 every TM cycles, and DREQ1 only with RTP
-//    mix       each sample: the average over 1,008 clocks, times 1.375, plus md's, clamped
+//    mix       each sample: the average over 1,008 clocks, times 1.375, plus md's, clamped;
+//              also after a pause of md's samples, as while the reset button is held
 //    tone      a 440 Hz sine played at 22 kHz comes out as that sine
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -179,7 +180,8 @@ module s32x_pwm_tb;
     // The mix: the average of what the DUT gave, checked above
     //-----------------------------------------------------------------------------------
     bit     quiet = 0;                          // md silent
-    int     t_cnt = 0, n_mix = 0, n_clip = 0;
+    bit     pause = 0;                          // No samples from md
+    int     t_cnt = 0, n_mix = 0, n_clip = 0, s_n = 0;
     longint s_l = 0, s_r = 0, e_l, e_r;
     function automatic int add(input longint sum, input int md);
         longint v;
@@ -196,12 +198,12 @@ module s32x_pwm_tb;
                       $sformatf("%0d %0d, want %0d %0d", snd_l, snd_r, add(e_l, int'(md_l)), add(e_r, int'(md_r))));
                 if (snd_l == 16'sh7FFF || snd_l == 16'sh8000) n_clip++;
             end
-            if (tick) begin e_l = s_l; e_r = s_r; s_l = 0; s_r = 0; end
-            s_l += longint'(l); s_r += longint'(r);
-            t_cnt = (t_cnt + 1) % 1008;
+            if (tick) begin e_l = s_l; e_r = s_r; s_l = 0; s_r = 0; s_n = 0; end
+            if (s_n < 1008) begin s_l += longint'(l); s_r += longint'(r); s_n++; end
+            if (!pause) t_cnt = (t_cnt + 1) % 1008;
         end
-        tick <= rst_n && (t_cnt == 1007);
-        if (rst_n && t_cnt == 1007) begin
+        tick <= rst_n && !pause && (t_cnt == 1007);
+        if (rst_n && !pause && t_cnt == 1007) begin
             md_l <= quiet ? 16'sd0 : 16'($urandom());
             md_r <= quiet ? 16'sd0 : 16'($urandom());
         end
@@ -246,6 +248,8 @@ module s32x_pwm_tb;
         for (int i = 0; i < 1500000; i++) begin
             @(posedge clk); #1;
             m_wr = 0; s_wr = 0;
+            if (i % 50000 == 30000) pause = 1;
+            if (i % 50000 == 45000) pause = 0;
             if (i % 20000 == 0) begin
                 cyc = (i % 100000 == 80000) ? $urandom_range(0, 24) : (i % 60000 == 0) ? $urandom_range(26, 60) : $urandom_range(60, 300);
                 if (cyc == 0 && i % 3 != 0) cyc = 1;

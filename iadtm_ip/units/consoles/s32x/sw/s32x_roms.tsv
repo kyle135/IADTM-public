@@ -1,0 +1,6 @@
+# The programs of Gate 6, fetched by sw/s32x_fetch_roms.py. Not stored in this repository.
+# name	SHA-256 of the cartridge image	member of the archive (- if none)	URL	licence
+240p	a66868652ac0b72b0e32b2811d101501345b74b1eb036f46290ce147d8293be1	-	https://github.com/Dasutin/32X240pTestSuite/releases/download/v1.0/240pSuite_32X_1.0.32x	GPL-2.0
+anarch	4447b20475f6d8327ae95d97fa4bdb9f237670fac871f9c96359cf45b07f0f07	ANARCH32X_NTSC.32x	https://github.com/gameblabla/anarch_32x/releases/download/1.0/ANARCH32X_v1.zip	none stated
+noudar	cc28683d8425b5470465d0d47d615799baa56b19a5c1f233e04ef0f9223d8c83	noudar.v0.1.0.32x	https://github.com/haroldo-ok/noudar-32x/releases/download/v0.1.0/noudar.v0.1.0.32x.zip	BSD-2-Clause
+gametap	78d4c0569fe7d1120a1bef92f26dd70b5a55f59547619b533a48d7833ebbf70f	-	https://github.com/ollie-ollie-tech-deck/gametap-32x/releases/download/v1.1.1/gametap.32x	none stated

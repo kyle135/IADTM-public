@@ -12,8 +12,8 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | [3](#gate-3-the-shared-cartridge-and-the-fifo) | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | Closed 2026-12-19 |
 | [4](#gate-4-the-vdp) | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Closed 2026-12-19 |
 | [5](#gate-5-mixing-and-pwm) | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Closed 2026-12-19 |
-| 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | Next |
-| 7 | ZedBoard image | Timing met; the demo runs on the board | |
+| [6](#gate-6-the-whole-console-in-simulation) | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | Closed 2026-12-19 |
+| 7 | ZedBoard image | Timing met; the demo runs on the board | Next |
 | 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | |
 
 "Closed" means that the gate passed its own
@@ -307,7 +307,7 @@ can be read in two ways:
 | An even byte waits, and its odd byte writes the width; the waiting bits serve once | PicoDrive. The manual has word writes only |
 | Widths written by both sides in one clock both go in, the Mega Drive's second | Our choice |
 | A side is silent, not at its lowest level, until its FIFO has given a width | Our choice: no click when the sound starts |
-| The PWM's full swing is 4.2 of the YM2612's six channels | Between PicoDrive (4) and MAME (4.8). To be compared with hardware |
+| The PWM's full swing is 4.2 of the YM2612's six channels | Between PicoDrive (4) and MAME (4.8 at the longest cycle; it does not scale the width by the cycle, so at 1,047 clocks it has 1.2). To be compared with hardware |
 | The sum is cut off at 16 bits, not scaled down | The Mega Drive's level stays as it is without a 32X |
 | A 4-bit Mega Drive colour repeats its top bit as the fifth | White is white, and a 4-bit output gets what it had |
 | Where the 32X shows a picture a line has 320 dots, also when the Mega Drive draws 256 | The 32X's dots do not change. A dot takes the Mega Drive pixel at its last clock |
@@ -332,3 +332,69 @@ has a directed test for each.
   a real console. Ours has no such offset. To be compared with hardware.
 - The level of the PWM beside the Mega Drive's sound, and the console's output filter.
 - The ZedBoard's VGA port has 4 bits a colour, so the 32X's fifth is lost there: Gate 7.
+
+## Gate 6: The Whole Console in Simulation
+
+**Built.** A player, a demo cartridge and a comparison with MAME. The runs found one fault in the
+RTL, in the reset button's sound.
+
+| File | What it is |
+| --- | --- |
+| `hvl/s32x_play_top.sv`, `sw/s32x_play.cpp` | The player: `s32x` with `md_cart` and the DDR model at the ZedBoard's usual latency. It runs a cartridge image with buttons pressed at given frames, and records pictures, sound and each SH-2's progress. About 0.5 frames a second |
+| `sw/s32x_demo.s`, `s32x_demo_sh2.c` | Our demo: each SH-2 draws half of a texture that turns and zooms, with Mega Drive text in front of it and the through bit in front of that; music in three voices on the PWM; the pad steers it |
+| `sw/s32x_fetch_roms.py`, `s32x_roms.tsv` | Fetch the programs below from their authors' releases, by SHA-256. None is in the repository |
+| `sw/s32x_mame_roms.py`, `s32x_mame_dump.lua`, `s32x_mame_cmp.py` | MAME 0.242 with our boot ROMs and the same buttons; each of our pictures is looked up among its, pixel for pixel |
+
+**What ran.** No DDR error and no halt of the 68000 in any run.
+
+| Program | Frames | What it did, and against MAME |
+| --- | --- | --- |
+| Our demo | 320 | 18 to 25 pictures a second; the pad and the music work. The 42 pictures before the first button match MAME's in both SH-2s' halves, but for the counters. The music has the same notes at the same strengths |
+| 240p Test Suite 1.0 | 26 runs, 10,508 in all | The menu, all 14 test patterns, 10 video tests, the sound test and the controller test. Every still picture matches, but for the controller test's line about pad 2, which MAME has and the player does not. Fade steps, whose palette changes in mid-picture, and the moving tests follow the clock and match only in part |
+| `Anarch` 1.0 | 720 and 640 | Title, story and a 3D level, in which the pad walks and turns. The pictures match up to the level, and so does its first view, but for white dots left of the story's text, of which ours had shown more. Walking was looked at, not compared: MAME draws 2.5 times as fast |
+| `Noudar` 0.1.0 | 420 and 380 | Title and story match. In the 3D level the pad walks, turns and strikes; nothing to compare it with (below) |
+| `GameTap` 1.1.1 | 200 | The intro: 183 frames match. The other 17 are steps of a zoom that follows the clock, and MAME skips them |
+
+**The reset button**, in our demo and the 240p suite: both start again. The demo had to learn
+it: a program restarts its SH-2s itself when VRES comes, and its 68000 side must not read the
+cartridge at `$000000`, which is then the vector ROM.
+
+**The fault, fixed.** While the button is held the Mega Drive gives no sound samples, and
+`s32x_snd` added up the PWM until its sum overflowed: one wild sample, a click, at every reset.
+It now stops after one sample's 1,008 clocks. `s32x_pwm_tb` stops the samples 30 times in its
+random part; the old module fails it.
+
+**MAME as a reference**
+
+- MAME's `$A15100` reads without ADEN and RES. The 240p suite, Anarch and Noudar read it, set
+  FM and write it back, which turns MAME's 32X off: a black screen. The manual has both bits
+  readable (3.2.1). `s32x_mame_dump.lua` gives MAME the bits back, and all four programs run.
+- MAME's SH-2s never wait for memory. Ours take the manual's times, so they are behind and
+  draw fewer pictures. Pictures are therefore compared by content, not by frame number.
+- In `Noudar`'s level MAME's slave SH-2 stays in its sound mixer and never answers the master,
+  so MAME's picture stops there. Ours goes on.
+- MAME's picture can change buffers in mid-picture; ours changes in V blank, as the manual says.
+- MAME does not say what a console does. The times are still to be compared with hardware.
+
+**Seen and not faults**
+
+- Our master boot ROM adds up the cartridge to the end its header gives, as the manual's flow
+  chart has it: 4 MB take 76 frames (1.3 seconds) before the program starts.
+- The 240p suite's menu copies its whole picture byte by byte at every redraw: 72 KB at 17
+  SH-2 clocks a byte, 5 frames. A button pressed for 3 frames can fall between two looks at
+  the pad. MAME, without waits, never misses one.
+- Anarch starts with 43,775 PWM samples of a ramp (2 seconds) before its title.
+
+**A correction to Gates 4 and 5.** `make questa_all` failed `s32x_pwm_tb` and `s32x_vdp_tb`: Questa
+2021.1 with `+acc`, the default here, gives wrong values for a size cast of `$urandom_range`.
+Both benches pass without it, and the Makefile now leaves it out. All sixteen benches pass
+with `make questa_all` and in Verilator, on the source with `mot_68000` rev 1.40.
+
+**The fit** was tried again: [S32X_SCOPE.md, section 5](S32X_SCOPE.md#5-fit).
+
+**Left for later gates**
+
+- A commercial game; the 6-button pad and a second pad on this console.
+- The level of the PWM beside the Mega Drive's sound.
+- `s32x_play_top` keeps a bank write (`/TIME`) that comes in the same clock as a write to the
+  cartridge. The board's top must do the same: Gate 7.

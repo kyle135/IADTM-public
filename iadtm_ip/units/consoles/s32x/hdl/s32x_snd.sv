@@ -8,15 +8,17 @@
 //  Description:
 //      The sound mix: the Mega Drive's samples and the 32X's PWM, for each side:
 //
-//        pwm = (S x 5721) >> 22          S: i_pwm summed over the last 1,008 clocks
+//        pwm = (S x 5721) >> 22          S: i_pwm summed over 1,008 clocks from i_tick on
 //        out = clamp16(md + pwm)
 //
 //      5721 / 2^22 is 1.375 / 1,008: the average over md's sample (53.3 kHz), so that PWM
 //      cycles of any length do not alias, times 1.375. With that the PWM reaches +-22,528,
 //      as much as 4.2 of the YM2612's channels. The manual gives no ratio: PicoDrive has 4
-//      and MAME 4.8. To be compared with hardware.
+//      and MAME 4.8 at the longest cycle (it does not scale the width by the cycle, so it
+//      is quieter at the usual ones). To be compared with hardware.
 //
-//      o_tick comes 3 clocks after i_tick.
+//      o_tick comes 3 clocks after i_tick. While the Mega Drive's reset button is held there
+//      is no i_tick: S stays what it was after 1,008 clocks, and the output holds.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -53,6 +55,7 @@ module s32x_snd
     //-----------------------------------------------------------------------------------
     logic signed [25:0] r_acc [2];              // This sample so far
     logic signed [25:0] r_sum [2];              // The last one
+    logic [ 9:0]        r_n;                    // Clocks in it, to 1,008
     /* verilator lint_off UNUSEDSIGNAL */
     logic signed [39:0] r_prod [2];             // Bits 21-0 are the fraction
     /* verilator lint_on UNUSEDSIGNAL */
@@ -76,14 +79,18 @@ module s32x_snd
                 r_sum[k] <= r_acc[k];
                 r_acc[k] <= 26'(c_pwm[k]);
             end
-            else r_acc[k] <= r_acc[k] + 26'(c_pwm[k]);
+            else if (r_n[9:4] != 6'h3F) r_acc[k] <= r_acc[k] + 26'(c_pwm[k]);
             r_prod[k] <= r_sum[k] * GAIN;
         end
-        if (!i_rst_n)
+        if (i_tick)                 r_n <= 10'd1;
+        else if (r_n[9:4] != 6'h3F) r_n <= r_n + 10'd1;
+        if (!i_rst_n) begin
+            r_n <= 10'd0;
             for (int k = 0; k < 2; k++) begin
                 r_acc[k] <= 26'sd0;
                 r_sum[k] <= 26'sd0;
             end
+        end
     end : AVERAGE
 
     always_ff @(posedge i_clk) begin : OUT
