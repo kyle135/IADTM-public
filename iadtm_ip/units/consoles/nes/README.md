@@ -17,11 +17,11 @@ block. **Gates:** [doc/NES_GATES.md](doc/NES_GATES.md) defines each gate in full
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ZedBoard (2026-12-09: `Castlevania III` with picture, sound and a USB controller) |
+| **Maturity** | Hardware Verified on the ZedBoard: Gate Z closed 2026-12-20, `Punch-Out!!` (MMC2), `Mega Man 2`, `Metroid` and `The Legend of Zelda` (MMC1), `Contra` (UxROM) and `Super Mario Bros. 3` (MMC3) working as reported by the user (2026-12-09: `Castlevania III`) |
 | **Works** | Whole-system golden parity (Gate W); all 91 public test ROMs pass (Gate X, the ZedBoard's configuration; locally and in CI, 2026-12-19); mappers 0, 1, 2, 3, 4 (MMC3 revisions A and B), 5 (MMC5), 7 and 9 (MMC2) |
 | **Run-time cartridges** | With `NES_RUNTIME_CART` ([`hdl/nes_runtime_cart.svh`](hdl/nes_runtime_cart.svh), and `NES_EXTERNAL_PRG`) every mapper is built and the board picks one while it runs, with the PRG and CHR sizes, mirroring and CHR RAM, and writes the CHR planes itself: the ZedBoard image loads games from an SD card this way (on the board since 2026-12-16: `Super Mario Bros. 3`). Without it the build is as before |
 | **Boards** | ZedBoard (runs); QMTECH EP4CGX150 with its I/O board (simulation flow only, no wrapper yet) |
-| **Open issues** | `VER-032` (Gate Z), `FEAT-094` (`Punch-Out!!` on the board) |
+| **Open issues** | None (`VER-032` and `FEAT-094` closed 2026-12-20) |
 
 ## Quick Start
 

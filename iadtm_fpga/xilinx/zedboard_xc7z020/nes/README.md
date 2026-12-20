@@ -11,14 +11,14 @@ codec to the headphone and line-out jacks, and the buttons and switches act as p
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Games from the SD card Hardware Verified (2026-12-16):** `Super Mario Bros. 3` (MMC3) from the SD card with a USB controller: picture, sound, every button and the SW5 volume, as reported by the user. `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. Since 2026-12-15 the core's raster is locked to the 2C02 (`NES_FRAME_BUFFER`): sprite 0 hit is reported on the 2C02's dot and overflow comes from `nes_2c02_sprite_eval`, so all 16 sprite hit and overflow test ROMs pass; `make sim_check` passes and draws the same frame as before, pixel for pixel. The 2026-12-16 build has both. **Built 2026-12-19, not yet run on the board:** the MMC2 (`Punch-Out!!`), the backdrop colour, attributes with a fine X scroll, and the scroll taken from the 2C02's own v |
+| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Games from the SD card Hardware Verified (2026-12-16):** `Super Mario Bros. 3` (MMC3) from the SD card with a USB controller: picture, sound, every button and the SW5 volume, as reported by the user. `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. Since 2026-12-15 the core's raster is locked to the 2C02 (`NES_FRAME_BUFFER`): sprite 0 hit is reported on the 2C02's dot and overflow comes from `nes_2c02_sprite_eval`, so all 16 sprite hit and overflow test ROMs pass; `make sim_check` passes and draws the same frame as before, pixel for pixel. The 2026-12-16 build has both. **Hardware Verified (2026-12-20):** the 2026-12-20 build (the MMC2, the backdrop colour, attributes with a fine X scroll, the 2C02's own v, and the MMC1 8 KB CHR mode fix), each game loaded over JTAG with `make jtag_bit`: `Punch-Out!!` (MMC2), `Mega Man 2`, `Metroid` and `The Legend of Zelda` (MMC1), `Contra` (UxROM) and `Super Mario Bros. 3` (MMC3), as reported by the user; no captures. Not run from the SD card on this build |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/nes_zedboard_top.sv`](hdl/nes_zedboard_top.sv) |
 | Constraints | [`syn/nes_zedboard.xdc`](syn/nes_zedboard.xdc) |
 | Clocks | 50 MHz from the MMCM (VCO 1000 MHz); the core's 25 MHz system clock (divide by 2) and its CPU clock (one cycle per three PPU dots) |
 | Resources (256 KB PRG, 128 KB CHR) | 15,914 LUTs (30%), 120.5 / 140 block RAM tiles (86%), 1 DSP (2026-12-19 build; the 2026-12-16 one had 15,778 LUTs and 130.5 tiles; the SD loader's file table has been in LUT RAM since 2026-12-18) |
-| Timing | Met (2026-12-19): worst setup slack 0.629 ns (CPU clock to system clock, half a system clock apart; 0.148 ns on 2026-12-16), hold 0.054 ns; system clock 40 ns, CPU clock modelled at 13 system clocks, rising on the system clock's falling edge. Two exceptions in the XDC: the card's settings (`r_mapper` and the rest) are not timed, since the console is held in reset until they latch; and the mappers' registers have two system clocks to the CHR and nametable RAMs' address pins, since they only steer the PPU's fetches (a mapper write is never the cycle of a CHR or nametable write). Synthesis reports one critical warning for the second: it reads the XDC before those RAMs exist; implementation applies it |
+| Timing | Met (2026-12-20): worst setup slack 0.256 ns (CPU clock to system clock, half a system clock apart; 0.629 ns on 2026-12-19), hold 0.059 ns; system clock 40 ns, CPU clock modelled at 13 system clocks, rising on the system clock's falling edge. Two exceptions in the XDC: the card's settings (`r_mapper` and the rest) are not timed, since the console is held in reset until they latch; and the mappers' registers have two system clocks to the CHR and nametable RAMs' address pins, since they only steer the PPU's fetches (a mapper write is never the cycle of a CHR or nametable write). Synthesis reports one critical warning for the second: it reads the XDC before those RAMs exist; implementation applies it |
 
 ## Build and run
 
@@ -28,7 +28,18 @@ make program                               # Load it over the J17 ("PROG") USB-J
 make sim NES_ROM=<game.nes> SIM_FRAMES=620 # Verilator: the whole top; build/sim/frame.ppm is the last frame
 make sd_image SD_ROM=<game.nes>            # build/sd/nes_sd.img, the game for the PmodSD in JA
 make sim_check                             # Five games, each built in and then from a modelled SD card: same frame
+make jtag_bit GAME=<game.nes>              # Another game in the finished design: build/jtag/<game>.bit
+make program BIT=build/jtag/<game>.bit     # Load that one
 ```
+
+`make bit` keeps the finished design (`<top>_final.dcp`). `make jtag_bit` puts another game in it
+without a new place and route, so it needs no SD card and the timing stays the same: the game's PRG
+and CHR go into the block RAMs and its mapper, mirroring, CHR RAM and sizes become the settings'
+power-up values, which is what a card load writes. [`scripts/patch_game.py`](scripts/patch_game.py)
+finds which 32 KB and which data bit each block RAM holds by matching it with the cartridge the
+design was built with, and stops unless all 96 match exactly one place, so build with a game that
+fills them (256 KB of PRG and 128 KB of CHR, such as `Castlevania III`). A card tagged `NES` still
+replaces the built-in game. Each bitstream takes about a minute.
 
 `make cart` runs the core's [`nes_ines_to_cart.py`](../../../../iadtm_ip/units/consoles/nes/sw/nes_tools/nes_ines_to_cart.py)
 into `build/cart/` and copies the core's sources to `build/nes_src/` with the cartridge's include files laid over the

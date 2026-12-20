@@ -19,7 +19,7 @@ Board-level targets run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`
 | [W](#gate-w-system-golden-parity) | System golden parity | Done |
 | [X](#gate-x-public-conformance) | Public conformance ROMs | Done (2026-12-19): 91 of 91, locally and in CI |
 | [Y](#gate-y-reproducible-ci-and-coverage) | Clean-checkout CI and coverage | Done (2026-12-19) |
-| [Z](#gate-z-qualification) | Qualification on a board | Open: the 2026-12-19 image on the ZedBoard, and captures |
+| [Z](#gate-z-qualification) | Qualification on a board | Done (2026-12-20): seven games on the ZedBoard, by eye and ear; no recorded captures |
 
 ---
 
@@ -282,9 +282,14 @@ on hardware, timing closes on each supported board, and every remaining deviatio
 written down as a compatibility limit. The NES runs on the ZedBoard (2026-12-09), the
 consoles' sign-off board; a QMTECH EP4CGX150 wrapper is not required.
 
-**Status (2026-12-19).** Gates W-Y are closed. The current core is built for the ZedBoard with
-timing met (setup slack 0.629 ns) but has not run on the board; the image that has is from
-2026-12-16. Open: that run, with the games on the supported mappers (`Punch-Out!!`,
-`FEAT-094`), and captures of the video, audio and controllers. The deviations are listed in
-[NES_HARDWARE.md](NES_HARDWARE.md) (Known Limits) and as the Blocked and Unsupported rows of
-the coverage matrix.
+**Status (2026-12-20): closed.** Gates W-Y are closed, and pass again in `nes_ci_gate` with the
+2026-12-20 renderer fix (CHANGELOG 5.98). The image built from it meets timing (setup slack
+0.256 ns, hold 0.059 ns). The user ran it on the ZedBoard, loaded over JTAG with each game built in,
+and reported `Punch-Out!!` (MMC2), `Mega Man 2`, `Metroid` and `The Legend of Zelda` (MMC1), `Contra` (UxROM) and `Super Mario Bros. 3` (MMC3) working, with picture, sound and a USB controller;
+`Castlevania III` (MMC5) was loaded last, after its 2026-12-09 run. The user called the NES
+complete on that evidence. This check was by eye and ear: no video, audio or controller captures
+were recorded, and how far into each game the user played is not recorded either. Games from the
+SD card were not run on this image (the board ran `Super Mario Bros. 3` from a card on
+2026-12-16). The deviations are listed in [NES_HARDWARE.md](NES_HARDWARE.md) (Known Limits) and
+as the Blocked and Unsupported rows of the coverage matrix.
+

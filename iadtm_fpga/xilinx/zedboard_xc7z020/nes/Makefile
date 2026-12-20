@@ -66,7 +66,7 @@ CORE_SOURCES = $(filter-out %/nes_2c02_reference.sv,$(sort $(wildcard $(NES_SRC)
 
 BIT := $(RUN_DIR)/$(TOP).bit
 
-.PHONY: cart sd_image bit program sim sim_check clean FORCE
+.PHONY: cart sd_image bit jtag_bit program sim sim_check clean FORCE
 
 # rom.txt names the ROM the cartridge was made from and its SHA-256; it changes (and the
 # cartridge is remade) only when either does. NES_ROM stays out of make's prerequisites,
@@ -100,9 +100,29 @@ cart: $(NES_SRC)/.stamp
 bit: cart
 	printf '%s\n' $(CORE_SOURCES) $(OTHER_SOURCES) > $(BUILD_DIR)/sources.f
 	printf '%s\n' $(NES_SRC) > $(BUILD_DIR)/includes.f
-	cd $(RUN_DIR) && XILINX_IMPL_BIT=1 $(VIVADO) \
+	cd $(RUN_DIR) && XILINX_IMPL_BIT=1 XILINX_IMPL_DCP=1 $(VIVADO) \
 		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
 		-tclargs $(TOP) $(PART) $(BUILD_DIR)/sources.f $(BUILD_DIR)/includes.f $(XDC) $(DEFINES)
+
+# Another game in the finished design, for loading over JTAG without a card or a new place
+# and route: GAME's PRG and CHR in the block RAMs and its settings as the power-up values
+# (what a card load writes). scripts/patch_game.py first finds where each block RAM's bits
+# belong by matching them with the cartridge the design was built with (NES_ROM), and stops
+# unless every one matches exactly one place. Writes build/jtag/<game>.bit; load it with
+# make program BIT=<that file>.
+JTAG_DIR  := $(BUILD_DIR)/jtag
+FINAL_DCP := $(RUN_DIR)/$(TOP)_final.dcp
+$(JTAG_DIR)/inits.txt: $(FINAL_DCP)
+	mkdir -p $(JTAG_DIR)
+	cd $(JTAG_DIR) && $(VIVADO) -log game_inits.log -source $(NES_ROOT)/scripts/game_inits.tcl \
+		-tclargs $(FINAL_DCP) $@
+jtag_bit: $(JTAG_DIR)/inits.txt
+	test -f "$(GAME)" || { echo "GAME not found: $(GAME)"; exit 1; }
+	name="$$(basename "$(GAME)" .nes | sed 's/[^A-Za-z0-9]/_/g')"; \
+	python3 $(NES_ROOT)/scripts/patch_game.py $(JTAG_DIR)/inits.txt $(CART_DIR)/nes_prg_data.hex \
+		$(NES_SRC)/nes_chr_lo.hex $(NES_SRC)/nes_chr_hi.hex "$(GAME)" \
+		$(JTAG_DIR)/$$name.tcl $(JTAG_DIR)/$$name.bit && \
+	cd $(JTAG_DIR) && $(VIVADO) -log $$name.log -source $$name.tcl -tclargs $(FINAL_DCP)
 
 program:
 	cd $(RUN_DIR) && $(VIVADO) -source $(IP_ROOT)/tools/run_xilinx_program.tcl \
