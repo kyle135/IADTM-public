@@ -310,7 +310,33 @@ sh2_board_program:
 vdp2_ref:
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_ref_test.py
 
-.PHONY: help sim vdp2_ref top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+# Gate 5 steps 3 on (doc/SS_GATE5.md): whole frames of ss_vdp2 against vdp2_ref.py's
+# pictures of the same states, in VDP2_PARTS simulations at once.
+VDP2_STEP   ?= 4
+VDP2_RANDOM ?= 120
+VDP2_SEED   ?= 2
+VDP2_PARTS  ?= 4
+VDP2_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp2_scenes
+VDP2_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_vdp2_mem.sv ss_vdp2_scroll.sv ss_vdp2.sv)
+vdp2_scenes:
+	mkdir -p $(VDP2_OBJ)/scenes
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_scenes.py $(VDP2_OBJ)/scenes --step $(VDP2_STEP) \
+	    --random $(VDP2_RANDOM) --seed $(VDP2_SEED) --jobs $(VDP2_PARTS)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_vdp2_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    -I$(SS_DIRECTORY)/hdl --Mdir $(VDP2_OBJ) -o ss_vdp2_tb \
+	    $(VDP2_HDL) $(SS_DIRECTORY)/hvl/ss_vdp2_tb.sv > $(VDP2_OBJ)/build.log 2>&1 \
+	    || { grep -m10 '%Error' $(VDP2_OBJ)/build.log; exit 1; }
+	rc=0; pids=""; \
+	for p in $$(seq 0 $$(($(VDP2_PARTS) - 1))); do \
+	    $(VDP2_OBJ)/ss_vdp2_tb +DIR=$(VDP2_OBJ)/scenes +PART=$$p +PARTS=$(VDP2_PARTS) \
+	        +verilator+seed+$$((p + 1)) > $(VDP2_OBJ)/part$$p.log 2>&1 & pids="$$pids $$!"; \
+	done; \
+	for p in $$pids; do wait $$p || rc=1; done; \
+	for p in $$(seq 0 $$(($(VDP2_PARTS) - 1))); do \
+	    grep -hE 'FAIL|check|PASS' $(VDP2_OBJ)/part$$p.log; done; exit $$rc
+
+.PHONY: help sim vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -367,6 +393,7 @@ help:
 	@echo "  scu_dma              - Gate 4: the SCU's DMA from the master, on the whole top"
 	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
 	@echo "  vdp2_ref             - Gate 5: VDP2's reference model, checked"
+	@echo "  vdp2_scenes          - Gate 5: whole VDP2 frames against that model"
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"

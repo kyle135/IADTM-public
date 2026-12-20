@@ -112,6 +112,6 @@ from a small BIOS.
 | --- | --- |
 | `ss_map_tb` | 235,513 addresses against a reference decode written as plain ranges: every 64 KB page at 16 offsets, both sides of every window edge, mirrors, 200,000 random addresses |
 | `ss_cbus_tb` | 9,000 random cycles from three masters against a device with 0-5 clocks of wait: each cycle gets exactly one `ready` with the right address, data and owner; the device side holds still while waiting; priority at an idle bus; read data |
-| `ss_tb` | The whole top elaborates with `mot_68000`. A 13-longword BIOS boots the master SH-2, which stores 0x12345678 to WRAM-H and loops (`master_boot`: exactly that one write, its PC in the loop, the slave still in reset); the cartridge, VDP1, sound, CD, sector, video and audio ports stay idle and the C-bus stays with the master for 20,000 clocks (`top_idle`) |
+| `ss_tb` | The whole top elaborates with `mot_68000`. A 13-longword BIOS boots the master SH-2, which stores 0x12345678 to WRAM-H and loops (`master_boot`: exactly that one write, its PC in the loop, the slave still in reset); the cartridge, VDP1, sound, CD, sector and audio ports stay idle and the C-bus stays with the master for 20,000 clocks (`top_idle`); the video is one black pixel a dot clock (`top_video`) |
 | `make sh2_trace` | `hit_sh2` alone against `sw/tools/sh2_ref.py`: 257 programs, directed and random (see the [`hit_sh2` README](../../../cpu/hit_sh2/README.md)) |
 | `make top_lint` | Verilator `-Wall` over the whole design: no errors |

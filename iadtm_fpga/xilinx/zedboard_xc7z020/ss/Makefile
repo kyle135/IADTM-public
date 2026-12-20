@@ -11,6 +11,8 @@
 #   SS_TEST=scu                  with program, read, sim: the test "BIOS" is
 #                                sw/cpu/scu.S (Saturn Gate 4: the SCU's DMA, timers and
 #                                DSP) instead of the dual test
+#   SS_TEST=devregs              the device registers and VDP2's memories (sw/cpu/devregs.S);
+#                                with program, then `make read SS_TEST=devregs`
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_zed_core with a modelled DDR running the

@@ -167,7 +167,7 @@ updated.
   done by V-blank 150, where it was done by 125. At V-blank 210 all 131,072 longwords of VRAM
   hold what it wrote, and colour RAM holds its 68 longwords with mode 0's copy of them in the
   second half. VDP2's state at V-blank 200 is the one step 1 drew.
-- **The ZedBoard build fits and meets timing**, not yet run on the board:
+- **The ZedBoard build fits and meets timing** (run on the board with steps 3 and 4):
 
 | | Before | With VDP2's memories |
 | --- | --- | --- |
@@ -190,11 +190,40 @@ doubler (step 6) adds half a tile, for 131.
   and 352 x 224 and 240: the scenes of step 1, then random states with legal patterns.
   The clock enable also comes on random clocks.
 
+**In RTL (2026-12-19), with step 4's formats**, as one engine serves both.
+`ss_vdp2_scroll` is one set of hardware that takes the four VRAM banks and the four planes in
+turn, a clock each, since a dot has at least 8 fabric clocks:
+- **The unit is eight dots of a line**, in any format. Its pattern name is read in one
+  cycle of eight slots, its character data in the next, and it is ready to show in the third,
+  so **the order of the slots in a cycle never matters**: the BIOS's order, which breaks
+  table 3.4, needs nothing special. The 24 dots of reading before a line are these three cycles.
+- **Reductions** read two or four such units a cycle. A magnified plane skips a cycle when it is
+  far enough ahead.
+- **Too few reads:** a bank without all the reads a plane needs gives that plane
+  nothing, as in the model.
+- **A line's settings:** scroll, zoom and the back colour are taken 32 dots before its first dot.
+- **`make vdp2_scenes`** (`vdp2_scenes.py`, `ss_vdp2_tb`): 190 states from step 1's hand-made checks and
+  120 random ones, a third of them with registers rewritten between lines, all match the
+  model dot for dot: 310 frames, 23 million dots. 32 planted bugs, 30 caught; the other two
+  change nothing (a map bit that a narrow plane never uses; a character number bit beyond
+  512 KB).
+- **`ss_tb`** used to demand no pixels at all; it now wants one black pixel a dot clock
+  while the display is off.
+- **The ZedBoard build** (2026-12-19): 28,021 LUTs, 1,234 more than with the memories alone; the
+  block RAM stays at 130.5 tiles; timing is met with +0.662 ns setup and +0.026 ns hold slack.
+- **On the board** (2026-12-19): the dual test, `scu.S` and `devregs.S` pass, so VDP2's memories
+  work from the CPU and by DMA on the hardware, and the US BIOS runs its frame loop at 59.78
+  V-blanks a second with no DDR error. The picture itself was not seen: it reaches the
+  VGA port in step 6.
+
 ### Step 4: bitmaps, deeper colours and zoom
 
 - **Bitmaps** on NBG0 and NBG1 in the four sizes; 2048 colours, 32768 and 16.77 million;
   zoom with its fraction bits, up to the quarter reduction and the planes it turns off.
 - **The same bench**, extended to every mode, with a table of the modes covered.
+
+**In RTL (2026-12-19)**, in step 3's engine and bench. `make vdp2_scenes` prints how many of its
+random scenes cover each colour depth, reduction, bitmap size and pattern name layout.
 
 ### Step 5: line scroll, colour calculation and colour offset
 
@@ -233,8 +262,9 @@ not power on), so if a game's picture is wrong, suspect these first. Each step a
   character data gives it fewer reads than tables 3.2 and 3.3 ask. The order of the slots
   (table 3.4) has no effect, because the BIOS itself breaks it for a plane it shows.
 - **B. When a register write shows.** The manual allows scroll and zoom to change during
-  H-blank. Here every register that shapes the picture is taken once a line, as the
-  line's first fetch starts.
+  H-blank. Here scroll, zoom and the back colour are taken once a line, 32 dots before
+  its first dot. Every other register acts at once, so one written in mid-line changes the
+  rest of that line; the model changes them only between lines.
 - **C. The CPU's wait during the picture.** The manual gives the slots, and says writes
   do not wait for up to two words, but not the cost in clocks. Here the two-word buffer
   is modelled, every access is counted in 16-bit words, one to a slot, and a read waits

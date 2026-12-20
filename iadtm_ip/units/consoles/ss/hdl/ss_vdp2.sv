@@ -38,7 +38,8 @@
 //        a half not split (RAMCTL VRxMD = 0)   command E or F in the first register pair
 //        a half split                          command E in both banks' registers
 //      and a read for a plane that is not shown (4.1, 4.5, table 5.2) counts as E.
-//      The picture is step 3 and the sprite layer Gate 6.
+//      The picture is ss_vdp2_scroll (step 3 on); the sprite layer is Gate 6's. The
+//      video comes out a fixed 10 fabric clocks after each i_ce_dot, one o_pix_ce a dot.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -125,53 +126,39 @@ module ss_vdp2
     wire        w_first = i_b_req && w_reg && !w_rf_ready;  // the request's first clock
 
     //-----------------------------------------------------------------------------------
-    // The registers the VRAM slots depend on, kept in flops too
+    // The registers again, in flops, all readable at once: for the slots and the picture.
+    // Synthesis keeps only the words that are used.
     //-----------------------------------------------------------------------------------
     localparam int PRE = 24;                    // dots of fetching before a line
-    logic [15:0]      r_ramctl, r_bgon, r_chctla, r_zmctl;
-    logic [3:0][31:0] r_cyc;                    // CYCA0, CYCA1, CYCB0, CYCB1
+    localparam int PREP = 32;                   // dots from a line's preparation to it
+    logic [127:0][31:0] r_reg;                  // what the picture uses is kept
+    wire [15:0] w_ramctl = r_reg[7'h03][15:0];  // H'00E
+    wire [15:0] w_bgon   = r_reg[7'h08][31:16]; // H'020
+    wire [15:0] w_chctla = r_reg[7'h0A][31:16]; // H'028
+    wire [15:0] w_zmctl  = r_reg[7'h26][31:16]; // H'098
     logic             r_fetch;                  // the picture reads VRAM in this dot
     logic [2:0]       r_slot;                   // T0-T7
 
-    // a register word (its even half if odd is 0) after the write on the bus
-    function automatic logic [15:0] put(input logic [15:0] old, input logic odd,
-                                        input logic [3:0] be, input logic [31:0] dat);
-        put = old;
-        if (odd ? be[1] : be[3]) put[15:8] = odd ? dat[15:8] : dat[31:24];
-        if (odd ? be[0] : be[2]) put[7:0]  = odd ? dat[7:0]  : dat[23:16];
-    endfunction
-
-    always_ff @(posedge i_clk) begin
-        if (!i_rst_n) begin
-            r_ramctl <= '0; r_bgon <= '0; r_chctla <= '0; r_zmctl <= '0; r_cyc <= '0;
-        end else if (w_first && i_b_we) begin
-            case (w_idx)
-                7'h03: r_ramctl <= put(r_ramctl, 1'b1, i_b_be, i_b_wdat);    // H'00E
-                7'h04, 7'h05, 7'h06, 7'h07:                                  // H'010-H'01E
-                    r_cyc[w_idx[1:0]] <= {put(r_cyc[w_idx[1:0]][31:16], 1'b0, i_b_be, i_b_wdat),
-                                          put(r_cyc[w_idx[1:0]][15:0],  1'b1, i_b_be, i_b_wdat)};
-                7'h08: r_bgon   <= put(r_bgon,   1'b0, i_b_be, i_b_wdat);    // H'020
-                7'h0A: r_chctla <= put(r_chctla, 1'b0, i_b_be, i_b_wdat);    // H'028
-                7'h26: r_zmctl  <= put(r_zmctl,  1'b0, i_b_be, i_b_wdat);    // H'098
-                default: ;
-            endcase
-        end
-    end
+    always_ff @(posedge i_clk)
+        if (!i_rst_n) r_reg <= '0;
+        else if (w_first && i_b_we)
+            for (int k = 0; k < 4; k++)
+                if (i_b_be[k]) r_reg[w_idx][8*k +: 8] <= i_b_wdat[8*k +: 8];
 
     // The planes that can be shown together (4.5, table 5.2)
     logic [3:0] w_show;
     always_comb begin
         logic [2:0] c0;
         logic [1:0] c1;
-        c0 = r_chctla[6:4];
-        c1 = r_chctla[13:12];
-        w_show = r_bgon[3:0];
+        c0 = w_chctla[6:4];
+        c1 = w_chctla[13:12];
+        w_show = w_bgon[3:0];
         if (c0 > 3'd4) w_show[0] = 1'b0;                        // prohibited
         if (w_show[0]) begin
             if (c0 == 3'd4) w_show[3:1] = 3'b000;
-            if (c0 >= 3'd2 || r_zmctl[1] || (r_zmctl[0] && c0 == 3'd1)) w_show[2] = 1'b0;
+            if (c0 >= 3'd2 || w_zmctl[1] || (w_zmctl[0] && c0 == 3'd1)) w_show[2] = 1'b0;
         end
-        if (w_show[1] && (c1[1] || r_zmctl[9] || (r_zmctl[8] && c1[0]))) w_show[3] = 1'b0;
+        if (w_show[1] && (c1[1] || w_zmctl[9] || (w_zmctl[8] && c1[0]))) w_show[3] = 1'b0;
     end
 
     // Which halves the B-bus may use in this dot
@@ -180,17 +167,21 @@ module ss_vdp2
         logic [3:0][3:0] cmd;
         logic [3:0]      free, none;            // E or an unshown plane's read; F
         for (int b = 0; b < 4; b++) begin
-            cmd[b]  = r_cyc[b][{~r_slot, 2'b00} +: 4];
+            cmd[b]  = r_reg[7'h04 + 7'(b)][{~r_slot, 2'b00} +: 4];
             free[b] = (cmd[b] == 4'hE) || (!cmd[b][3] && !w_show[cmd[b][1:0]]);
             none[b] = (cmd[b] == 4'hF);
         end
         for (int h = 0; h < 2; h++)
-            w_cpu_slot[h] = r_ramctl[8 + h] ? (free[2*h] && free[2*h + 1])
+            w_cpu_slot[h] = w_ramctl[8 + h] ? (free[2*h] && free[2*h + 1])
                                             : (free[2*h] || none[2*h]);
     end
 
     logic        w_mem_ready;
     logic [31:0] w_mem_rdat;
+    logic [3:0][14:0] w_v_adr;
+    logic [3:0][31:0] w_v_dat;
+    logic [9:0]  w_c_adr;
+    logic [31:0] w_c_dat;
     ss_vdp2_mem u_mem
     (   .i_clk     ( i_clk                  ),
         .i_rst_n   ( i_rst_n                ),
@@ -205,11 +196,47 @@ module ss_vdp2
         .o_rdat    ( w_mem_rdat             ),
         .i_open    ( !(r_fetch && w_disp)   ),
         .i_slot    ( w_cpu_slot             ),
-        .i_crmode0 ( r_ramctl[13:12] == 2'd0 ),
-        .i_v_adr   ( '0                     ),      // the picture: step 3
-        .o_v_dat   (                        ),
-        .i_c_adr   ( '0                     ),
-        .o_c_dat   (                        ));
+        .i_crmode0 ( w_ramctl[13:12] == 2'd0 ),
+        .i_v_adr   ( w_v_adr                ),
+        .o_v_dat   ( w_v_dat                ),
+        .i_c_adr   ( w_c_adr                ),
+        .o_c_dat   ( w_c_dat                ));
+
+    //-----------------------------------------------------------------------------------
+    // The picture. The sync pulses sit in the middle of the blanks: the board's line
+    // doubler makes its own from them.
+    //-----------------------------------------------------------------------------------
+    localparam int HS_FP = 24, HS_W = 32;       // dots after the picture; width
+    localparam int VS_L  = 245, VS_W = 3;       // line; width
+    wire [8:0] w_line_next = (r_line + 9'd1 >= 9'(V_TOTAL)) ? 9'd0 : r_line + 9'd1;
+    wire       w_shown_next = (w_line_next < w_vact);
+    wire       w_lead  = (r_dot + 9'd1 == w_htot - 9'(PRE));
+
+    ss_vdp2_scroll u_scroll
+    (   .i_clk    ( i_clk      ),
+        .i_rst_n  ( i_rst_n    ),
+        .i_ce_dot ( i_ce_dot   ),
+        .i_reg    ( r_reg      ),
+        .i_setup  ( w_shown_next && (r_dot + 9'd1 == w_htot - 9'(PREP)) ),
+        .i_vnext  ( w_line_next[7:0] ),
+        .i_fetch  ( r_fetch    ),
+        .i_cycle  ( (w_lead && w_shown_next) || (r_fetch && r_slot == 3'd7) ),
+        .i_slot   ( r_slot     ),
+        .i_act    ( !w_hb && !w_vb ),
+        .i_hs     ( r_dot >= w_hact + 9'(HS_FP) && r_dot < w_hact + 9'(HS_FP + HS_W) ),
+        .i_vs     ( r_line >= 9'(VS_L) && r_line < 9'(VS_L + VS_W) ),
+        .i_show   ( w_show     ),
+        .o_v_adr  ( w_v_adr    ),
+        .i_v_dat  ( w_v_dat    ),
+        .o_c_adr  ( w_c_adr    ),
+        .i_c_dat  ( w_c_dat    ),
+        .o_pix_ce ( o_pix_ce   ),
+        .o_r      ( o_r        ),
+        .o_g      ( o_g        ),
+        .o_b      ( o_b        ),
+        .o_hs     ( o_hs       ),
+        .o_vs     ( o_vs       ),
+        .o_de     ( o_de       ));
 
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
@@ -247,8 +274,8 @@ module ss_vdp2
             if (i_ce_dot) begin
                 // the picture's reads: the 24 dots before a shown line, and the line
                 r_slot <= r_slot + 3'd1;
-                if (r_dot + 9'd1 == w_htot - 9'(PRE)) begin
-                    r_fetch <= (r_line + 9'd1 < w_vact) || (r_line + 9'd1 >= 9'(V_TOTAL));
+                if (w_lead) begin
+                    r_fetch <= w_shown_next;
                     r_slot  <= '0;
                 end
                 if (r_dot + 9'd1 == w_hact) r_fetch <= 1'b0;
@@ -284,16 +311,8 @@ module ss_vdp2
     assign o_hres352    = w_352;
     assign o_spr_req    = 1'b0;
     assign o_spr_adr    = '0;
-    assign o_pix_ce     = 1'b0;
-    assign o_r          = '0;
-    assign o_g          = '0;
-    assign o_b          = '0;
-    assign o_hs         = 1'b0;
-    assign o_vs         = 1'b0;
-    assign o_de         = 1'b0;
 
-    wire unused = &{1'b0, i_b_ofs[1:0], i_spr_ready, i_spr_dat, r_bgon[15:4], r_chctla[15:14],
-                     r_chctla[11:7], r_chctla[3:0], r_ramctl[15:14], r_ramctl[11:10],
-                     r_ramctl[7:0], r_zmctl[15:10], r_zmctl[7:2]};
+    wire unused = &{1'b0, i_b_ofs[1:0], i_spr_ready, i_spr_dat, w_bgon, w_chctla, w_ramctl,
+                     w_zmctl, w_line_next[8]};
 endmodule
 `default_nettype wire

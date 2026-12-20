@@ -96,6 +96,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_scsp.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp2_scroll.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2.sv \
 	$(SS_HDL_DIRECTORY)/ss.sv
 #------------------------------------------------------------------------------

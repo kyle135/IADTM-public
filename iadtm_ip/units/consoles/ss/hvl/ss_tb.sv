@@ -11,7 +11,9 @@
 //                 PC is in the branch loop (the BRA at 0x26 or its delay slot at
 //                 0x28); the slave is still in reset (no retired PC)
 //    top_idle     every clock: no cartridge, VDP1, sound, CD or sector request, no
-//                 sound sample, no pixel, the C-bus with the master (owner 1)
+//                 sound sample, the C-bus with the master (owner 1)
+//    top_video    the display is off: a pixel for every dot clock (within the 10
+//                 clocks of the picture's pipeline), every one black
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -78,7 +80,7 @@ module ss_tb;
         .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
         .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
 
-    int errors = 0, clocks = 0, writes = 0;
+    int errors = 0, clocks = 0, writes = 0, pixels = 0;
 
     // C-bus memory writes (ready is req, so each clock with req and we is one write)
     always @(posedge clk) begin
@@ -104,13 +106,25 @@ module ss_tb;
             @(posedge clk);
             #1;
             clocks++;
-            if (cart_req || v1_req || s_req || cd_req || sec_req || pix_ce ||
+            if (cart_req || v1_req || s_req || cd_req || sec_req ||
                 smp_ce || owner != 2'd1 || clk352) begin
                 errors++;
-                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 %b snd %b cd %b sec %b pix %b smp %b owner %0d clk352 %b", clocks, cart_req, v1_req, s_req, cd_req, sec_req, pix_ce, smp_ce, owner, clk352);
+                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 %b snd %b cd %b sec %b smp %b owner %0d clk352 %b", clocks, cart_req, v1_req, s_req, cd_req, sec_req, smp_ce, owner, clk352);
+            end
+            if (pix_ce) begin
+                pixels++;
+                if ({r, g, b} !== 24'd0) begin
+                    errors++;
+                    if (errors <= 10) $display("FAIL top_video at clock %0d: %02x%02x%02x", clocks, r, g, b);
+                end
             end
         end
         $display("check top_idle: %0d clocks", clocks);
+        $display("check top_video: %0d pixels", pixels);
+        if (pixels < clocks / 2 - 10 || pixels > clocks / 2 + 1) begin
+            errors++;
+            $display("FAIL top_video: %0d pixels in %0d clocks", pixels, clocks);
+        end
         $display("check master_boot: %0d write(s), master pc %08x, slave pc %08x",
                  writes, m_pc, s_pc);
         if (writes != 1 || (m_pc != 32'h26 && m_pc != 32'h28) || s_pc != 32'h0) begin
