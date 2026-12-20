@@ -103,6 +103,7 @@ that do not hold the pipeline is in
   - [9. Synthesis Results](#9-synthesis-results)
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
+    - [9.3 Place and Route (FPGA)](#93-place-and-route-fpga)
   - [10. Open Items](#10-open-items)
   - [Design Gates](#design-gates)
   - [11. Revision History](#11-revision-history)
@@ -2253,6 +2254,8 @@ The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2
 
 | Build | Clock asked | Setup slack | Hold slack | Shortest period | Slice LUTs | Registers | DSPs |
 |-------|-------------|-------------|------------|-----------------|------------|-----------|------|
+| Default | 27 ns | +0.029 ns (met) | +0.096 ns | 27.0 ns (37.1 MHz) | 16,335 | 8,020 | 6 |
+| `FPU_ENABLE = 0` | 27 ns | +0.033 ns (met) | +0.108 ns | 27.0 ns (37.1 MHz) | 8,912 | 5,881 | 4 |
 | Default | 26 ns | **-0.027 ns** (missed) | +0.146 ns | 26.0 ns (38.4 MHz) | 16,371 | 8,020 | 6 |
 | `FPU_ENABLE = 0` | 26 ns | **-0.013 ns** (missed) | +0.113 ns | 26.0 ns (38.4 MHz) | 8,984 | 5,886 | 4 |
 | Every 4KEc option | 33 ns | +0.001 ns (met) | +0.098 ns | 33.0 ns (30.3 MHz) | 27,944 | 12,626 | 7 |
@@ -2268,12 +2271,11 @@ make xilinx_pnr PNR_TAG=nofpu PNR_PERIOD=27 PNR_PARAMS="FPU_ENABLE=0"
   ports are not, as their other half is in the system around the core, so a system can be slower.
   The FPU's results get the 25 cycles they are held in EX, as in the board builds.
 - **The FPU costs space, not speed:** 7,400 LUTs, and the same shortest period without it.
-- **The longest path**, default build: the data TLB translates an address, the address is compared
+- **The longest path**, default build at 26 ns: the data TLB translates an address, the address is compared
   with the LL reservation (`sc_fail_c`), and SC's result is forwarded to the next instruction's
   multiplier, all in one clock. With every option on it is in the MIPS16e expander, from the
   fetch PC to the decoder's registers.
 - **No block RAM or LUT RAM is used:** the register file and both TLB copies are flip-flops.
-- **Still open** (`VER-070`): a run of the first two builds at 27 ns, to have them meet timing.
 
 The same core inside the board builds, from their own routed reports:
 
@@ -2297,17 +2299,8 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 | ID | Item |
 | -- | ---- |
 | `FEAT-051` | Hardware runs left in the 4KEc map: the ZedBoard PS1 rev 1.8 build and the ML505 TLB-pair firmware (steps 1 to 9 are built) |
-| `VER-070` (OI-D4) | Place and route: the default build has not met its clock yet (below) |
 
 The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
-
-### LOW — Vendor P&R: the default build has not met its clock yet
-
-**ID:** OI-D4 (`VER-070`)  **Scope:** `syn/`
-
-[§9.3](#93-place-and-route-fpga) has the core's post-route timing on the XC7Z020. The default build
-and the one without the FPU missed 26 ns by 0.03 and 0.01 ns; run both at 27 ns. There is no
-Cyclone IV run of the core alone, and nothing has been placed or routed for an ASIC.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -2348,7 +2341,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 14 — vendor place-and-route timing characterization (FPGA post-route measured on the XC7Z020, [§9.3](#93-place-and-route-fpga); ASIC numbers are pre-route estimates; OI-D4).
+- Gate 14 — vendor place-and-route timing characterization (FPGA post-route measured on the XC7Z020, [§9.3](#93-place-and-route-fpga); ASIC numbers are pre-route estimates).
 - Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48; step 12, 1 KB pages (`SMALL_PAGES`), and step 13, the 32-entry TLB (`N = 32`), are done and pass `verilator_tlb_check`; step 14 runs the directed benches with the options built together (`verilator_full_check`) and the remaining settings (`verilator_options_check`) (`FEAT-051`).
 
 ---
@@ -2360,6 +2353,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.76 | 2026-12-20 | _pending_ | **The core alone meets 27 ns (37 MHz) on the XC7Z020, with and without the FPU (§9.3); no RTL change.** Closes OI-D4. There is still no Cyclone IV run of the core alone, and no ASIC place and route. | `VER-070` |
 | 7.75 | 2026-12-20 | `372738ef` | **The core alone, placed and routed on the XC7Z020 (§9.3); no RTL change.** Shortest period 26.0 ns with or without the FPU (both missed the 26 ns asked by under 0.03 ns) and 33.0 ns, met, with every 4KEc option. New `make xilinx_pnr` and `syn/pnr_vivado.tcl`. | `VER-070` (in part) |
 | 7.74 | 2026-12-19 | `caac718c` | **Synthesis measured again for sky130 (§9); no RTL change.** 89,113 cells, 0.845 mm², 7,746 flip-flops; about 19 ns a cycle before placement with the FPU's 25-cycle paths left out (`syn/sta_fpu_held.tcl`). The Makefile selects `AREA 3`, as the default strategy does not finish. | `HW-036` |
 | 7.73 | 2026-12-19 | `28006fb7` | **Early lookup of the next fetch line.** New parameter `NEXT_LINE` (default 1; only with `LINE_PORT`, so `ps1_cpu` and `mips32_1x4`): `instruction_memory` has two line buffers and looks the next line up while the current one is delivered. Cached straight-line code runs without the two-cycle gap per line, and a loop across two lines stays buffered (`mips32_1x4`'s `make fetch_cpi`: 1.71 to 1.29 and 2.00 to 1.34 cycles per instruction). In the R3000A mode only one uncached word is held, so uncached delay loops keep their speed. Fault fixed, older than this change: with a line port, an uncacheable fetch could be given a buffered line from the I-cache, which can be older than memory. New `make verilator_random_check` in `instruction_memory`. ZedBoard PS1 build: timing met, setup slack 0.099 ns (the GPU's path), 49,194 LUTs. | |
