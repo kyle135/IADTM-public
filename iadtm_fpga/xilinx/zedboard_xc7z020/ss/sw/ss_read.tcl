@@ -66,9 +66,10 @@ if {$test eq "vdp2"} {
     }
     set pass 0
     foreach n {1 2 3 4} w $want {
-        set g [expr {[info exists got($n)] ? $got($n) : "not seen"}]
+        # not expr: it would read 905E4362 as a number
+        if {[info exists got($n)]} { set g $got($n) } else { set g "not seen" }
         puts "vdp2 test: picture $n CRC-32 $g (pass: $w)"
-        if {$g eq $w} { incr pass }
+        if {[string equal $g $w]} { incr pass }
     }
     puts [format "vdp2 test: %d of 4 pictures right; STAT_M %08X (00000001 once all four were shown)" \
         $pass [wh 0x10C]]
