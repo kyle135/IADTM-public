@@ -19,12 +19,16 @@
 //        line (6)       the line A-B
 //
 //      Sprites are drawn as polygons are, each line from one row of the pattern
-//      (ss_vdp1_tex). Every corner has the local coordinates added. Colour calculation and MSB
-//      on do nothing until step 5.
+//      (ss_vdp1_tex). Every corner has the local coordinates added.
+//
+//      With Gouraud shading (colour calculation 4 to 7) the four shades are read from the
+//      table at CMDGRDA first; a quad steps them down its edges A-D and B-C as it steps the
+//      corners (ss_vdp1_ramp), and a polyline's or line's ends take those of their corners.
+//      ss_vdp1_tex steps them along each line, and ss_vdp1_plot does the colour calculation.
 //
 //      i_go with the table, held until o_done (one clock), when the last dot has been handed to
 //      the memory port. i_abort: drop the rest; o_done once no read is on its way.
-//  Date:        2026-12-20
+//  Date:        2026-12-20 (step 5: Gouraud shading)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vdp1_draw
@@ -72,12 +76,15 @@ module ss_vdp1_draw
     wire         w_nil  = w_tex && (w_size[13:8] == '0 || w_size[7:0] == '0);
     wire         w_poly = (w_comm == 4'd5);
     wire         w_mine = (w_quad || w_poly || w_comm == 4'd6) && !w_nil;
+    wire         w_gour = w_pmod[2];            // colour calculation 4 to 7
+    wire  [15:0] w_grda = i_table[31:16];
 
-    typedef enum logic [3:0] { S_IDLE, S_CORNER, S_BOX, S_EDGE, S_ERR, S_LINE, S_NEXT, S_FLUSH,
-                               S_STOP, S_DONE } state_t;
+    typedef enum logic [3:0] { S_IDLE, S_GRAD, S_GRADW, S_CORNER, S_BOX, S_EDGE, S_ERR, S_LINE,
+                               S_NEXT, S_FLUSH, S_STOP, S_DONE } state_t;
     state_t             r_st;
     logic [1:0]         r_k;                    // corner, edge axis or side
     logic signed [12:0] r_vx [4], r_vy [4];     // A, B, C, D
+    logic [14:0]        r_g [4];                // their shades
 
     // corner k, on the screen
     wire [31:0] w_cor = i_table[(3 - 32'(r_k)) * 32 + 32 +: 32];
@@ -138,11 +145,38 @@ module ss_vdp1_draw
     logic w_cv, w_cr, w_ckeep, w_tbusy, w_vbusy;
     logic signed [12:0] w_cx, w_cy;
     logic [15:0] w_color;
-    logic w_dot_req, w_tex_req;
+    logic w_dot_req, w_dot_we, w_tex_req, w_trbusy, w_prd;
+    logic [14:0] w_shade;
     logic [19:3] w_dot_adr, w_tex_adr;
     logic [3:0] w_tex_len;
     logic signed [12:0] w_dx, w_dy;
-    wire  w_lstart = (r_st == S_LINE) && !w_lbusy && !w_vbusy;
+    logic w_ebusy0, w_ebusy1;
+    logic [14:0] w_gad, w_gbc;
+    wire  w_lstart = (r_st == S_LINE) && !w_lbusy && !w_vbusy && !w_ebusy0 && !w_ebusy1;
+
+    // The shades down the edges A-D and B-C
+    ss_vdp1_ramp u_gad
+    (   .i_clk   ( i_clk   ),
+        .i_rst_n ( i_rst_n ),
+        .i_start ( r_st == S_ERR ),
+        .i_a     ( r_g[0]  ),
+        .i_b     ( r_g[3]  ),
+        .i_n     ( r_n     ),
+        .o_busy  ( w_ebusy0 ),
+        .i_first ( r_first && w_lstart ),
+        .i_next  ( r_st == S_NEXT && !w_lbusy ),
+        .o_v     ( w_gad   ));
+    ss_vdp1_ramp u_gbc
+    (   .i_clk   ( i_clk   ),
+        .i_rst_n ( i_rst_n ),
+        .i_start ( r_st == S_ERR ),
+        .i_a     ( r_g[1]  ),
+        .i_b     ( r_g[2]  ),
+        .i_n     ( r_n     ),
+        .o_busy  ( w_ebusy1 ),
+        .i_first ( r_first && w_lstart ),
+        .i_next  ( r_st == S_NEXT && !w_lbusy ),
+        .o_v     ( w_gbc   ));
 
     ss_vdp1_line u_line
     (   .i_clk   ( i_clk       ),
@@ -201,6 +235,9 @@ module ss_vdp1_draw
         .i_row    ( w_row    ),
         .i_len    ( w_llen   ),
         .i_back   ( w_turned ),
+        .i_gour   ( w_gour   ),
+        .i_ga     ( w_quad ? w_gad : r_g[r_k] ),
+        .i_gb     ( w_quad ? w_gbc : r_g[w_k1] ),
         .i_valid  ( w_dv     ),
         .o_ready  ( w_dr     ),
         .i_first  ( w_dfirst ),
@@ -213,18 +250,21 @@ module ss_vdp1_draw
         .o_y      ( w_cy     ),
         .o_keep   ( w_ckeep  ),
         .o_color  ( w_color  ),
+        .o_shade  ( w_shade  ),
         .o_req    ( w_tex_req ),
         .o_adr    ( w_tex_adr ),
         .o_len    ( w_tex_len ),
-        .i_gnt    ( i_gnt && !w_dot_req ),
-        .i_rvalid ( i_rvalid ),
+        .o_rbusy  ( w_trbusy ),
+        .i_gnt    ( i_gnt && !w_dot_req && !w_prd ),
+        .i_rvalid ( i_rvalid && !w_prd && r_st != S_GRADW ),
         .i_rlast  ( i_rlast  ),
         .i_rdat   ( i_rdat   ));
 
-    assign o_req = w_dot_req || w_tex_req;
-    assign o_we  = w_dot_req;
-    assign o_adr = w_dot_req ? w_dot_adr : w_tex_adr;
-    assign o_len = w_dot_req ? 4'd0 : w_tex_len;
+    wire  w_grad_req = (r_st == S_GRAD);
+    assign o_req = w_dot_req || (w_tex_req && !w_prd) || w_grad_req;
+    assign o_we  = w_dot_req && w_dot_we;
+    assign o_adr = w_dot_req ? w_dot_adr : w_grad_req ? {1'b0, w_grda} : w_tex_adr;
+    assign o_len = (w_dot_req || w_grad_req) ? 4'd0 : w_tex_len;
 
     ss_vdp1_plot u_plot
     (   .i_clk    ( i_clk    ),
@@ -251,11 +291,19 @@ module ss_vdp1_draw
         .i_y      ( w_cy     ),
         .i_keep   ( w_ckeep  ),
         .i_color  ( w_color  ),
+        .i_shade  ( w_shade  ),
+        .i_calc   ( w_pmod[2:0] ),
+        .i_mon    ( w_pmod[15] ),
+        .i_rhold  ( w_trbusy ),
+        .o_rbusy  ( w_prd    ),
         .o_req    ( w_dot_req ),
+        .o_we     ( w_dot_we ),
         .o_adr    ( w_dot_adr ),
         .o_wdat   ( o_wdat   ),
         .o_wstrb  ( o_wstrb  ),
-        .i_gnt    ( i_gnt    ));
+        .i_gnt    ( i_gnt    ),
+        .i_rvalid ( i_rvalid ),
+        .i_rdat   ( i_rdat   ));
 
     assign o_done = (r_st == S_DONE);
 
@@ -264,6 +312,7 @@ module ss_vdp1_draw
             r_st <= S_IDLE; r_k <= '0; r_neg <= '0; r_n <= '0; r_left <= '0;
             r_first <= 1'b0; r_bx <= '0; r_by <= '0;
             for (int a = 0; a < 4; a++) begin
+                r_g[a] <= '0;
                 r_vx[a] <= '0; r_vy[a] <= '0; r_pos[a] <= '0; r_d[a] <= '0; r_e[a] <= '0;
             end
         end else begin
@@ -271,7 +320,12 @@ module ss_vdp1_draw
                 S_IDLE: begin
                     r_k <= 2'd0;
                     r_n <= '0;
-                    if (i_go) r_st <= w_mine ? S_CORNER : S_DONE;
+                    if (i_go) r_st <= !w_mine ? S_DONE : w_gour ? S_GRAD : S_CORNER;
+                end
+                S_GRAD:  if (i_gnt) r_st <= S_GRADW;        // the four shades, one beat
+                S_GRADW: if (i_rvalid) begin
+                    for (int a = 0; a < 4; a++) r_g[a] <= i_rdat[62 - 16 * a -: 15];
+                    r_st <= S_CORNER;
                 end
                 S_CORNER: begin
                     r_vx[r_k] <= w_vx;
@@ -325,13 +379,14 @@ module ss_vdp1_draw
                     r_st   <= S_LINE;
                 end
                 S_FLUSH: if (!w_lbusy && !w_tbusy && w_empty) r_st <= S_DONE;
-                S_STOP:  if (!w_tbusy) r_st <= S_DONE;
+                S_STOP:  if (!w_tbusy && w_empty) r_st <= S_DONE;
                 default: r_st <= S_IDLE;
             endcase
-            if (i_abort && r_st != S_IDLE && r_st != S_STOP && r_st != S_DONE) r_st <= S_STOP;
+            if (i_abort && r_st != S_IDLE && r_st != S_GRAD && r_st != S_GRADW && r_st != S_STOP &&
+                r_st != S_DONE) r_st <= S_STOP;
         end
     end
 
-    wire unused = &{1'b0, i_table[239:224], i_table[31:0], w_ctrl[15:12], w_ctrl[7:6], w_size[15:14], w_vdot[8], w_cor[31:27], w_cor[15:11]};
+    wire unused = &{1'b0, i_table[239:224], i_table[15:0], w_ctrl[15:12], w_ctrl[7:6], w_size[15:14], w_vdot[8], w_cor[31:27], w_cor[15:11]};
 endmodule
 `default_nettype wire

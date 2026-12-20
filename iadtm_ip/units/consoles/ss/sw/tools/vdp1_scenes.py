@@ -28,6 +28,7 @@ import vdp1_ref as ref  # noqa: E402
 
 CHARS = 0x40000                 # character data, up to the CPU's area
 CPU_AREA = 0x60000              # the bench's own CPU traffic stays above this
+SHADES = CHARS - 0x1000         # Gouraud tables by hand
 DRAWS = (0, 1, 2, 4, 5, 6)
 
 
@@ -111,15 +112,15 @@ class Table:
 
     def __init__(self, st, rnd):
         self.st, self.rnd, self.a, self.out = st, rnd, 0, []
-        self.used, self.count = set(), 0
+        self.used, self.count, self.ntab = set(), 0, 0
 
-    def add(self, comm, mode=0, colr=0, pts=(), end=False, src=0, size=0):
+    def add(self, comm, mode=0, colr=0, pts=(), end=False, src=0, size=0, grad=0):
         pts = [c & 0xFFFF for p in pts for c in p] + [0] * 8
-        words = [comm | end << 15, 0, mode, colr, src // 8, size] + pts[:8] + [0, 0]
+        words = [comm | end << 15, 0, mode, colr, src // 8, size] + pts[:8] + [grad // 8, 0]
         here, self.a = self.a, self.a + 32
         if not end and self.rnd.random() < 0.2:             # some tables lie elsewhere
             while True:                                     # with room for more after it
-                self.a = self.rnd.randrange(64, CHARS // 32 - 300) * 32
+                self.a = self.rnd.randrange(64, SHADES // 32 - 300) * 32
                 if not any(self.a + 32 * k in self.used for k in range(300)):
                     break
             words[0] |= 0x1000
@@ -130,6 +131,16 @@ class Table:
         data = struct.pack(">16H", *words)
         self.st.vram[here:here + 32] = data
         self.out += [f"w {here + k:x} {data[k:k + 4].hex()}" for k in range(0, 32, 4)]
+
+    def shades(self, *rgb):
+        """A Gouraud table of four (R, G, B), its address."""
+        a = SHADES + 8 * self.ntab
+        self.ntab += 1
+        assert a < CHARS
+        data = struct.pack(">4H", *(1 << 15 | b << 10 | g << 5 | r for r, g, b in rgb))
+        self.st.vram[a:a + 8] = data
+        self.out += [f"w {a + k:x} {data[k:k + 4].hex()}" for k in (0, 4)]
+        return a
 
     def clips(self, sys_=(319, 223), user=(0, 0, 0, 0), local=(0, 0)):
         self.add(9, pts=((0, 0), (0, 0), sys_))
@@ -361,6 +372,81 @@ def sprites_by_hand(new):
         yield tvm, fbcr, t
 
 
+GOURAUD, MSBON = 4, 0x8000
+
+
+def colours_by_hand(new):
+    """Colour calculation and MSB on, over a framebuffer whose dots have their MSB set or not."""
+    lo, hi, mid = (0, 0, 0), (31, 31, 31), (16, 16, 16)
+    # every calculation on polygons, a polyline and a line, colours with and without MSB, drawn
+    # twice over each other so the second meets the first
+    for mesh in (0, MESH):
+        t = new()
+        t.clips()
+        g = [t.shades(hi, lo, (31, 0, 16), mid), t.shades((3, 9, 27), (16, 20, 12), lo, (31, 31, 0))]
+        for c in range(8):
+            for k, colr in enumerate((0xFC1F, 0x7FE0, 0x8000 | 21 << 10 | 9 << 5 | 30, 0x0421)):
+                x, y = 6 + 39 * c, 4 + 54 * k
+                q = ((x, y), (x + 30, y + 4), (x + 26, y + 40), (x + 2, y + 33))
+                t.add(POLYGON, mesh | c, colr, q, grad=g[k & 1])
+                t.add(POLYGON, mesh | c, colr ^ 0x8000, [(a + 9, b + 7) for a, b in q], grad=g[~k & 1])
+                t.add(POLYLINE, mesh | c, colr ^ 0x1234, [(a + 2, b + 11) for a, b in q], grad=g[k & 1])
+                t.add(LINE, c, colr, ((x, y + 47), (x + 35, y + 44)), grad=g[0])
+        yield 0, 0, t
+    # Gouraud: edges shorter than the steps between their shades, long lines, clamping, a line
+    # turned round by pre-clipping, crossed corners
+    t = new()
+    t.clips((199, 149))
+    g = [t.shades(hi, lo, hi, lo), t.shades(lo, hi, (0, 31, 9), (31, 2, 30)), t.shades(mid, mid, mid, mid),
+         t.shades((1, 30, 15), (30, 1, 17), (7, 7, 25), (25, 25, 7))]
+    for k in range(4):
+        x = 8 + 48 * k
+        t.add(POLYGON, GOURAUD, 0x8000 | rnd_colour(k), ((x, 4), (x + 3, 4), (x + 3, 6), (x, 6)), grad=g[k])
+        t.add(POLYGON, GOURAUD | 2, 0xFFFF if k & 1 else 0x8000, ((x, 10), (x + 40, 12), (x + 30, 60), (x + 4, 50)), grad=g[k])
+        t.add(LINE, GOURAUD, 0x8000 | 16 << 10 | 16 << 5 | 16, ((x, 64 + k), (x + 1, 64 + k)), grad=g[k])
+        t.add(LINE, GOURAUD, 0x8210, ((-30, 70 + 3 * k), (x + 20, 70 + 3 * k)), grad=g[k])
+        t.add(LINE, GOURAUD | PCLP, 0x8210, ((-30, 72 + 3 * k), (x + 20, 72 + 3 * k)), grad=g[k])
+        t.add(LINE, GOURAUD, 0xC631, ((300, 85 + k), (5 + 40 * k, 85 + k)), grad=g[k])
+        t.add(POLYGON, GOURAUD | 3, 0x9CE7, ((x, 100), (x + 40, 140), (x + 40, 100), (x, 140)), grad=g[k])
+        t.add(POLYLINE, GOURAUD | 2, 0xA529, ((x, 95), (x + 44, 96), (x + 44, 148), (x + 1, 149)), grad=g[3 - k])
+    yield 0, 0, t
+    # sprites: each calculation in each colour mode, transparent dots and end codes, overlapping
+    for src in (CODED, NOISE):
+        t = new()
+        t.clips()
+        g = [t.shades(hi, lo, (5, 20, 31), mid), t.shades((31, 0, 0), (0, 31, 0), (0, 0, 31), lo)]
+        for c in range(8):
+            for m in range(6):
+                x, y = 4 + 39 * c, 4 + 36 * m
+                bits = (SPD if src == NOISE else 0) | (ECD if m & 1 else 0)
+                t.add(DISTORTED | (c & 3) << 4, c | m << 3 | bits, (CHARS + 0x100 * m) // 8 if m == 1 else 0x8A57,
+                      ((x, y), (x + 30, y + 2), (x + 27, y + 30), (x + 1, y + 25)),
+                      src=src + 0x300 * m + 0x40 * c, size=size(16, 16), grad=g[m & 1])
+                t.add(SCALED | 10 << 8, c | m << 3, 0x9C00 if m != 1 else (CHARS + 0x100) // 8,
+                      ((x + 20, y + 20), (18, 12)), src=src + 0x80 * c, size=size(24, 9), grad=g[~m & 1])
+        yield 0, 0, t
+    # MSB on, and calculation where it does nothing: 8 bits a dot, both depths, double density
+    for tvm, fbcr in ((0, 0), (1, 0), (3, 0), (0, 12), (2, 8), (4, 0)):
+        t = new()
+        t.clips((1023, 511), (300, 100, 700, 300))
+        g = t.shades(hi, lo, hi, lo)
+        t.add(POLYGON, MSBON, 0x1234, ((10, 10), (300, 20), (250, 200), (20, 150)))
+        t.add(POLYGON, MSBON | MESH | 3, 0x1234, ((400, 10), (600, 20), (550, 200), (420, 150)))
+        t.add(LINE, MSBON | OUTER, 0, ((0, 250), (1023, 260)))
+        t.add(POLYLINE, MSBON | GOURAUD, 0x8000, ((700, 300), (900, 310), (880, 480), (710, 470)), grad=g)
+        t.add(DISTORTED, MSBON | 4 << 3, (CHARS + 0x100) // 8, ((30, 300), (200, 310), (190, 480), (40, 470)),
+              src=CODED, size=size(32, 32))
+        for c in range(1, 8):
+            t.add(POLYGON, c, 0x8000 | 0x1F << (5 * (c % 3)), ((620 + 40 * c, 30), (650 + 40 * c, 30), (650 + 40 * c, 90),
+                                                                (620 + 40 * c, 90)), grad=g)
+            t.add(NORMAL, c | 4 << 3, 0x9900, ((40 * c, 220),), src=NOISE + 0x100 * c, size=size(32, 20), grad=g)
+        yield tvm, fbcr, t
+
+
+def rnd_colour(k):
+    return (7 * k + 3) % 32 << 10 | (13 * k + 5) % 32 << 5 | (29 * k + 1) % 32
+
+
 def at_random(rnd, new):
     t = new()
     tvm, fbcr = rnd.choice((0, 0, 0, 1, 2, 3, 4)), rnd.choice((0, 0, 0, 8, 12)) | rnd.choice((0, 0x10))
@@ -402,8 +488,10 @@ def at_random(rnd, new):
             else:
                 pts[2] = (max(-1024, min(1023, pts[0][0] + rnd.randint(-r, 2 * r))),
                           max(-1024, min(1023, pts[0][1] + rnd.randint(-r, 2 * r))))
+        mode |= rnd.choice((0, 0, 0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7)) | (rnd.random() < 0.1) * MSBON
         t.add(ctrl, mode, rnd.randrange(CHARS // 8, CPU_AREA // 8) if mode >> 3 & 7 == 1 and textured
-              else rnd.getrandbits(16), pts, src=src, size=size(w, h))
+              else rnd.getrandbits(16), pts, src=src, size=size(w, h),
+              grad=CHARS + 8 * rnd.randrange((CPU_AREA - CHARS) // 8))
     return tvm, fbcr, t
 
 
@@ -432,7 +520,7 @@ def main():
         out.append(f"x {tvm:x} {ewdr:x} {left:x} {right:x} {n:x}")
     def new():
         return Table(st, rnd)
-    hand = list(by_hand(new)) + list(sprites_by_hand(new)) if a.draws else []
+    hand = list(by_hand(new)) + list(sprites_by_hand(new)) + list(colours_by_hand(new)) if a.draws else []
     chars = characters(rnd)
     (a.dir / "chars.bin").write_bytes(chars)
     st.vram[CHARS:CPU_AREA] = chars

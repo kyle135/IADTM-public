@@ -23,8 +23,11 @@
 //        High speed shrink (HSS, fewer dots than the row has) takes the even or odd dots (EOS) and
 //        knows no end codes.
 //
+//        With Gouraud shading (i_gour) each line also gets its shade, stepped from i_ga to i_gb
+//        (ss_vdp1_ramp), and each dot its own (o_shade), lines without a pattern too.
+//
 //      i_abort drops the dots; o_busy stays until no read is on its way.
-//  Date:        2026-12-20
+//  Date:        2026-12-20 (step 5: shades)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vdp1_tex
@@ -46,6 +49,9 @@ module ss_vdp1_tex
     input  wire  [7:0]          i_row,          // Its row of the pattern
     input  wire  [11:0]         i_len,          // Its dots - 1
     input  wire                 i_back,         // Drawn from its end
+    input  wire                 i_gour,         // Gouraud shading: the line's shades at its ends
+    input  wire  [14:0]         i_ga,
+    input  wire  [14:0]         i_gb,
     // Dots in
     input  wire                 i_valid,
     output logic                o_ready,
@@ -58,12 +64,14 @@ module ss_vdp1_tex
     input  wire                 i_ready,
     output logic signed [12:0]  o_x,
     output logic signed [12:0]  o_y,
+    output logic [14:0]         o_shade,
     output logic                o_keep,         // 0: nothing to draw
     output logic [15:0]         o_color,
     // Memory port client (ss_vdp1_mem): reads
     output logic                o_req,
     output logic [19:3]         o_adr,
     output logic [3:0]          o_len,
+    output logic                o_rbusy,        // Reads on their way
     input  wire                 i_gnt,
     input  wire                 i_rvalid,
     input  wire                 i_rlast,
@@ -80,7 +88,7 @@ module ss_vdp1_tex
     // The line wanted, and what is ready
     //-----------------------------------------------------------------------------------
     typedef enum logic [3:0] { T_IDLE, T_CLUT, T_CLUTW, T_ROW, T_TAG, T_WAIT, T_SCAN, T_SCANW,
-                               T_PICK } state_t;
+                               T_PICK, T_GOUR } state_t;
     state_t      r_st;
     logic        r_pend;                        // a line waits to be made ready
     logic        r_have;                        // r_row and the rest are ready
@@ -102,7 +110,7 @@ module ss_vdp1_tex
     logic [10:0]        r_brel, r_crel;         // in 4-bit units from the row's first beat
     wire                w_go   = !o_valid || i_ready;
     wire                w_dry  = !r_av && !r_bv && !r_cv;
-    wire                w_open = !i_tex || (r_st == T_IDLE && !r_pend && r_have);
+    wire                w_open = (!i_tex && !i_gour) || (r_st == T_IDLE && !r_pend && r_have);
     assign o_ready = w_go && w_open;
     wire                w_in   = i_valid && o_ready;
 
@@ -120,6 +128,22 @@ module ss_vdp1_tex
         .i_first ( w_in && i_first ),
         .i_next  ( w_in && i_new && !i_first ),
         .o_dot   ( w_dot    ));
+
+    logic [14:0] w_shade;
+    logic        w_gbusy;
+    logic [14:0] r_bsh, r_csh;
+    ss_vdp1_ramp u_ramp
+    (   .i_clk   ( i_clk    ),
+        .i_rst_n ( i_rst_n  ),
+        .i_start ( r_pstart && i_gour ),
+        .i_a     ( r_back ? i_gb : i_ga ),
+        .i_b     ( r_back ? i_ga : i_gb ),
+        .i_n     ( r_len    ),
+        .o_busy  ( w_gbusy  ),
+        .i_first ( w_in && i_first ),
+        .i_next  ( w_in && i_new && !i_first ),
+        .o_v     ( w_shade  ));
+    wire w_ready = !w_pbusy && !w_gbusy && !r_pstart;    // the line's picks and shades
 
     wire [8:0]  w_turn = i_hflip ? w_use - 9'd1 - w_dot : w_dot;
     wire [8:0]  w_u    = w_fast ? {w_turn[7:0], i_eos} : w_turn;
@@ -208,6 +232,7 @@ module ss_vdp1_tex
     end
     wire w_past = r_stop && (w_down ? r_crel <= r_stopat : r_crel >= r_stopat);
 
+    assign o_rbusy = (r_out != 3'd0);
     assign o_busy = r_av || r_bv || r_cv || o_valid || r_out != 3'd0 || r_st != T_IDLE;
 
     wire w_push = o_req && i_gnt;
@@ -219,7 +244,7 @@ module ss_vdp1_tex
             r_back <= 1'b0; r_at <= '0; r_pstart <= 1'b0;
             r_av <= 1'b0; r_bv <= 1'b0; r_cv <= 1'b0; o_valid <= 1'b0;
             r_ax <= '0; r_ay <= '0; r_bx <= '0; r_by <= '0; r_cx <= '0; r_cy <= '0;
-            r_brel <= '0; r_crel <= '0; o_x <= '0; o_y <= '0; o_keep <= 1'b0; o_color <= '0;
+            r_brel <= '0; r_crel <= '0; r_bsh <= '0; r_csh <= '0; o_shade <= '0; o_x <= '0; o_y <= '0; o_keep <= 1'b0; o_color <= '0;
             r_tagv <= '0; r_into <= '0; r_out <= '0; r_beat <= '0; r_blk <= '0; r_bend <= '0;
             r_sb <= '0; r_sv <= 1'b0; r_sd <= '0; r_one <= 1'b0; r_stop <= 1'b0; r_stopat <= '0;
         end else begin
@@ -236,6 +261,9 @@ module ss_vdp1_tex
                 r_bx    <= r_ax;
                 r_by    <= r_ay;
                 r_brel  <= w_rel;
+                r_bsh   <= w_shade;
+                r_csh   <= r_bsh;
+                o_shade <= r_csh;
                 r_cv    <= r_bv;
                 r_cx    <= r_bx;
                 r_cy    <= r_by;
@@ -277,8 +305,8 @@ module ss_vdp1_tex
             end
 
             // a line made ready
-            if (i_known && i_tex) begin
-                if (!r_have || i_row != r_row || i_len != r_len || i_back != r_back) begin
+            if (i_known && (i_tex || i_gour)) begin
+                if (!r_have || i_gour || i_row != r_row || i_len != r_len || i_back != r_back) begin
                     r_pend <= 1'b1;
                 end
             end
@@ -290,7 +318,7 @@ module ss_vdp1_tex
                     r_len    <= i_len;
                     r_back   <= i_back;
                     r_pstart <= 1'b1;
-                    r_st     <= T_ROW;
+                    r_st     <= i_tex ? T_ROW : T_GOUR;
                 end
                 T_CLUT:  if (i_gnt) r_st <= T_CLUTW;
                 T_CLUTW: if (w_pop) r_st <= T_IDLE;
@@ -312,7 +340,7 @@ module ss_vdp1_tex
                 T_WAIT: if (r_out == 3'd0) begin
                     r_sb <= w_down ? w_sbl : 7'd0;
                     if (w_ends) r_st <= T_SCAN;
-                    else if (!w_pbusy) begin
+                    else if (w_ready) begin
                         r_have <= 1'b1;
                         r_st   <= T_IDLE;
                     end
@@ -321,7 +349,11 @@ module ss_vdp1_tex
                     r_sb <= w_down ? r_sb - 7'd1 : r_sb + 7'd1;
                     if (w_slast || r_stop) r_st <= T_SCANW;
                 end
-                default: if (!r_sv && !w_pbusy) begin           // T_SCANW
+                T_GOUR: if (w_ready) begin                      // a line without a pattern
+                    r_have <= 1'b1;
+                    r_st   <= T_IDLE;
+                end
+                default: if (!r_sv && w_ready) begin            // T_SCANW
                     r_have <= 1'b1;
                     r_st   <= T_IDLE;
                 end

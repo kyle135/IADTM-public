@@ -18,13 +18,14 @@
 //      A command stays inside a 128-byte block, so inside AXI's 4 KB.
 //
 //      Order: AXI keeps none between reads and writes, so a read waits here until every
-//      write taken before it to the same half of the memory (VRAM or framebuffers) has been
-//      answered. Writes never wait for reads: a client that writes what it has asked to
-//      read waits for the data first.
+//      write taken before it to any of the same 8-byte words has been answered. As a
+//      command stays in its 128-byte block, that is the same block with word ranges that
+//      meet. Writes never wait for reads: a client that writes what it has asked to read
+//      waits for the data first.
 //
 //      o_err is sticky until reset: an answer other than OKAY, or TIMEOUT clocks with
 //      something outstanding and no answer (the DDR is not up).
-//  Date:        2026-12-20
+//  Date:        2026-12-20 (step 5: a read waits only for writes to its own words)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_v1_axi
@@ -105,16 +106,23 @@ module ss_v1_axi
     //-----------------------------------------------------------------------------------
     // Writes not yet answered: how many for each half, and which half each was for
     //-----------------------------------------------------------------------------------
-    logic [15:0] r_half;                        // [0] the oldest: 1 a framebuffer
+    logic [15:0][19:7] r_wblk;                  // [0] the oldest: its block,
+    logic [15:0][3:0]  r_wlo, r_whi;            // and its first and last word there
     logic [4:0]  r_nw;                          // writes outstanding
-    logic [4:0]  r_nfb;                         // of them, to the framebuffers
     logic [3:0]  r_beats;                       // W beats after this one
     logic [2:0]  r_nr;                          // reads outstanding (4 at most)
 
     wire w_ar_free = !o_arvalid || i_arready;
     wire w_wr_free = (!o_awvalid || i_awready) &&
                      (!o_wvalid || (i_wready && r_beats == 4'd0)) && r_nw != 5'd16;
-    wire w_clash   = i_adr[19] ? r_nfb != 5'd0 : r_nw != r_nfb;
+    logic        w_clash;                       // a write outstanding to the words read
+    wire  [4:0]  w_rhi = {1'b0, i_adr[6:3]} + {1'b0, i_len};
+    always_comb begin
+        w_clash = 1'b0;
+        for (int k = 0; k < 16; k++)
+            if (5'(k) < r_nw && r_wblk[k] == i_adr[19:7] &&
+                r_wlo[k] <= w_rhi[3:0] && i_adr[6:3] <= r_whi[k]) w_clash = 1'b1;
+    end
     assign o_gnt   = i_req && (i_we ? w_wr_free : (w_ar_free && !w_clash && !r_nr[2]));
 
     wire w_push = o_gnt && i_we;
@@ -122,12 +130,19 @@ module ss_v1_axi
     wire w_rpush = o_gnt && !i_we;
     wire w_rpop  = i_rvalid && i_rlast && r_nr != 3'd0;
 
-    logic [15:0] w_half;
+    logic [15:0][19:7] w_wblk;
+    logic [15:0][3:0]  w_wlo, w_whi;
     logic [4:0]  w_at;
     always_comb begin
-        w_half = w_pop ? {1'b0, r_half[15:1]} : r_half;
+        w_wblk = w_pop ? {13'd0, r_wblk[15:1]} : r_wblk;
+        w_wlo  = w_pop ? {4'd0, r_wlo[15:1]} : r_wlo;
+        w_whi  = w_pop ? {4'd0, r_whi[15:1]} : r_whi;
         w_at   = r_nw - {4'd0, w_pop};
-        if (w_push) w_half[w_at[3:0]] = i_adr[19];
+        if (w_push) begin
+            w_wblk[w_at[3:0]] = i_adr[19:7];
+            w_wlo[w_at[3:0]]  = i_adr[6:3];
+            w_whi[w_at[3:0]]  = i_adr[6:3] + i_len;
+        end
     end
 
     logic [31:0] r_tmo;
@@ -138,7 +153,7 @@ module ss_v1_axi
             o_arvalid <= 1'b0; o_araddr <= '0; o_arlen <= '0;
             o_awvalid <= 1'b0; o_awaddr <= '0; o_awlen <= '0;
             o_wvalid <= 1'b0; o_wdata <= '0; o_wstrb <= '0; r_beats <= '0;
-            r_half <= '0; r_nw <= '0; r_nfb <= '0; r_nr <= '0;
+            r_wblk <= '0; r_wlo <= '0; r_whi <= '0; r_nw <= '0; r_nr <= '0;
             r_tmo <= '0; o_err <= 1'b0;
             o_rvalid <= 1'b0; o_rlast <= 1'b0; o_rdat <= '0;
         end else begin
@@ -162,9 +177,10 @@ module ss_v1_axi
                 o_wstrb   <= f_rev(i_wstrb);
                 r_beats   <= i_len;
             end
-            r_half <= w_half;
+            r_wblk <= w_wblk;
+            r_wlo  <= w_wlo;
+            r_whi  <= w_whi;
             r_nw   <= r_nw + {4'd0, w_push} - {4'd0, w_pop};
-            r_nfb  <= r_nfb + {4'd0, w_push && i_adr[19]} - {4'd0, w_pop && r_half[0]};
             r_nr   <= r_nr + {2'd0, w_rpush} - {2'd0, w_rpop};
 
             o_rvalid <= i_rvalid;
@@ -177,6 +193,6 @@ module ss_v1_axi
         end
     end
 
-    wire unused = &{1'b0, i_rid, i_bid, w_at[4]};
+    wire unused = &{1'b0, i_rid, i_bid, w_at[4], w_rhi[4]};
 endmodule
 `default_nettype wire

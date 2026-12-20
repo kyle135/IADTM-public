@@ -84,8 +84,8 @@ on HP0 and HP1, each alone).
 
 **Order.** Nothing orders HP0 against HP1, so everything in VDP1's memory goes through HP1, the
 CPU's accesses too. HP1 doesn't order its reads against its writes either: `ss_v1_axi` holds a read
-until the writes to the same half (VRAM or framebuffers) have been answered. A draw started after the
-CPU's last write therefore sees it.
+until the writes to any of the words it reads have been answered (until step 5: to the same half, VRAM or
+framebuffers). A draw started after the CPU's last write therefore sees it.
 
 **Block RAM:** about one tile (the row buffer and the sprite line buffers), from 131 of 140 to
 132. **Logic:** 29,187 LUTs today; the [budget](SS_SCOPE.md#5-fit-budget-estimate)
@@ -208,6 +208,31 @@ for byte. Colour calculation is still left out, as in step 3.
 - **Gouraud shading, shadow, half-luminance, half-transparency** and their allowed
   combinations, MSB on.
 - **8-bit framebuffers and double-density interlace**, in the framebuffer.
+
+**Done (2026-12-20) in simulation.** Every colour calculation and MSB on come out of the RTL as out of the
+model, byte for byte. The 8-bit framebuffers and double density had already come with step 3.
+
+- **Modules:** `ss_vdp1_ramp` (a shade stepped from one end to the other, the three parts together, with one
+  division of 5 clocks). `ss_vdp1_draw` reads the four shades and steps them down the edges A-D and B-C,
+  `ss_vdp1_tex` along each line beside the dot, and `ss_vdp1_plot` does the calculation.
+- **The dot already there:** shadow, half-transparency and MSB on need it. `ss_vdp1_plot` then reads the
+  64 bits before it writes them, and merges each dot into what it read. Gouraud shading and half-luminance
+  need only the dot itself and cost about nothing.
+- **Order on the port:** `ss_v1_axi` now holds a read only for writes to its own words, no longer for every
+  write to the framebuffers, as the plot reads the 64 bits beside those it has just written.
+- **Check `make vdp1_scenes`:** now 149 drawings, 49 with a purpose. The new ones: every calculation on
+  polygons, polylines and lines drawn twice over each other, with and without mesh, over dots with and
+  without their MSB; Gouraud shades that clamp at both ends, edges shorter than the steps between their
+  shades, lines turned round by pre-clipping; sprites in each colour mode with each calculation; MSB on
+  and calculation in each framebuffer shape and double density. The 100 random drawings take random
+  calculations, MSB on and Gouraud tables too; draws are cut off with reads on their way.
+- **Planted bugs:** 39 of 40 are caught, among them four in `ss_v1_axi`'s new rule. The 40th takes away a gate
+  on the texture reads' grant that turns out to be redundant, as their request is already held back.
+- **Speed at the board's latency:** a 320 x 224 polygon with Gouraud shading 74,700 clocks, as without;
+  with half-transparency 412,500, 5.8 a dot (591,700 before the change to `ss_v1_axi`). The console draws a
+  dot in 2. Each 64 bits is read and waited for in turn; reading ahead along the line is left for later.
+- **Size:** `ss_vdp1` 3,793 LUTs (2,574 after step 4; the three shade ramps 1,021 of them), 1 block RAM,
+  2 DSPs, synthesised alone, 6.0 ns of 17.5 to spare.
 
 ### Step 6: VDP2's sprite layer
 

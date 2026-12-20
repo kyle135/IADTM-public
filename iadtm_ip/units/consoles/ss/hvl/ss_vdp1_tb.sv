@@ -301,14 +301,19 @@ module ss_vdp1_tb;
         end
     end
 
-    // Something must be checked now and then
+    // Something must be checked, read or written now and then
     initial begin
-        int c;
+        longint c;
         do begin
-            c = checks;
+            c = longint'(checks) + longint'(u_mem.n_reads) + longint'(u_mem.n_writes);
             clocks(2000000);
-        end while (checks != c);
+        end while (longint'(checks) + longint'(u_mem.n_reads) + longint'(u_mem.n_writes) != c);
         $display("FAIL %s: nothing happens any more", what);
+        $display("  draw %0d, tex %0d with %0d reads out, plot: dot %0d, gathered %0d, read %0d; port %0d reads out",
+                 dut.u_draw.r_st, dut.u_draw.u_tex.r_st, dut.u_draw.u_tex.r_out, dut.u_draw.u_plot.r_v,
+                 dut.u_draw.u_plot.r_gv, dut.u_draw.u_plot.r_rd, dut.u_mem.r_n);
+        $display("  AXI: %0d reads and %0d writes out, ARVALID %0d; model: %0d reads, %0d beats queued",
+                 u_axi.r_nr, u_axi.r_nw, u_axi.o_arvalid, u_mem.n_rq, u_mem.rq.size());
         $finish;
     end
 
@@ -417,6 +422,11 @@ module ss_vdp1_tb;
             end
             if (u_mem.mem[{1'b1, !b, 18'(k)}] !== ~before_fb[k]) bad++;
         end
+        if (bad != 0 && $test$plusargs("DUMP")) begin     // what came out, for a look
+            int fd = $fopen($sformatf("%s/got%0d.bin", dir, n), "wb");
+            for (int k = 0; k < 262144; k++) $fwrite(fd, "%c", u_mem.mem[{1'b1, b, 18'(k)}]);
+            $fclose(fd);
+        end
         expect_eq($sformatf("wrong bytes, the first at %05x", first), longint'(bad), 0);
         xreg("EDSR", EDSR, 16'h0002);
     endtask
@@ -456,6 +466,7 @@ module ss_vdp1_tb;
         what = "after a cut";                   // dots of a cut draw must not come later
         for (int k = 0; k < 12; k++) begin
             int left = 0;
+            wr32(2'd0, 19'h24, (k % 2 == 1) ? 32'h0003_9999 : 32'h0000_9999);   // reads on the way
             wr32(2'd0, 19'h34, {16'd319, 16'd223}); wr32(2'd0, 19'h38, {16'd0, 16'd223});
             wr32(2'd0, 19'h30, {16'd319, 16'd0});
             p_change(); quiet();
@@ -467,6 +478,7 @@ module ss_vdp1_tb;
             for (int a = 0; a < 262144; a++) if (u_mem.mem[{1'b1, dut.r_dbuf, 18'(a)}] != 0) left++;
             expect_eq("bytes drawn", longint'(left), 2);
         end
+        wr32(2'd0, 19'h24, 32'h0000_9999);
         wr32(2'd0, 19'h34, {16'd319, 16'd223}); wr32(2'd0, 19'h38, {16'd0, 16'd223});
         wr32(2'd0, 19'h30, {16'd319, 16'd0});
         // how long a whole screen takes: the console needs 2 clocks a dot
@@ -478,6 +490,18 @@ module ss_vdp1_tb;
             while (dut.w_cmd_busy) @(posedge clk);
             $display("check speed: 320 x 224 dots in %0d clocks", ($time - t0) / 10);
         end
+        for (int k = 0; k < 2; k++) begin       // with colour calculation: the dots already there
+            longint t0;                         // read first (3), or Gouraud shading (4)
+            wr32(2'd0, 19'h24, (k == 0) ? 32'h0003_9999 : 32'h0004_9999);
+            wr32(2'd0, 19'h3C, 32'h0);
+            p_change(); quiet();
+            wreg(PTMR, 16'h0001);
+            t0 = $time;
+            while (dut.w_cmd_busy) @(posedge clk);
+            $display("check speed: 320 x 224 dots with colour calculation %0d in %0d clocks",
+                     (k == 0) ? 3 : 4, ($time - t0) / 10);
+        end
+        wr32(2'd0, 19'h24, 32'h0000_9999);
         // sprites cut off with their reads on the way: nothing is left for the next command
         for (int k = 0; k < 60; k++) begin
             int left = 0;
@@ -817,12 +841,14 @@ module ss_vdp1_tb;
         clocks(8);
         por_n <= 1'b1; rst_n <= 1'b1;
         clocks(8);
-        t_regs();
-        t_frames();
-        t_late();
-        t_cut();
-        t_race();
-        t_reset();
+        if (!$test$plusargs("SCENES")) begin       // +SCENES: only the scenes, for a look
+            t_regs();
+            t_frames();
+            t_late();
+            t_cut();
+            t_race();
+            t_reset();
+        end
         reset_dev(8);                               // the scenes start with clipping at 0
         for (int k = 0; k < 131072; k++) shadow[k] = u_mem.mem[20'h60000 + 20'(k)];
         for (int k = 0; k < 1024; k++) shadow_fb[k] = u_mem.mem[{2'b10, 8'hC0, 10'(k)}];
@@ -833,7 +859,7 @@ module ss_vdp1_tb;
         expect_eq("addresses out of VDP1's memory", longint'(u_mem.n_bad), 0);
         $display("check ss_vdp1: %0d checks, %0d walks, %0d draws, %0d erases, %0d drawings, %0d CPU accesses beside them",
                  checks, n_walk, draws, n_erase, n_scene, n_cpu);
-        if (n_walk == 0 || n_erase == 0 || n_scene == 0) begin errors++; $display("FAIL: no scenes"); end
+        if ((n_walk == 0 || n_erase == 0 || n_scene == 0) && !$test$plusargs("SCENES")) begin errors++; $display("FAIL: no scenes"); end
         if (errors == 0) $display("PASS ss_vdp1_tb");
         else             $display("FAIL ss_vdp1_tb: %0d errors", errors);
         $finish;
