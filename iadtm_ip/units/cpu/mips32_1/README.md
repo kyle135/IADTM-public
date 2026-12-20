@@ -2202,57 +2202,47 @@ For focused instruction-coverage debug, `mips32_1_test_opcode_sweep` runs only
 
 ## 9. Synthesis Results
 
-`mips32_1` was characterized through the ORFS sky130hd flow on 2026-06-21. The numbers below
-predate the iterative divider, the FPU work, the performance counters, Config and the CP2
-port, and have not been re-run. FPGA builds record their own utilization and timing in the
-board READMEs (for example the GX150 four-core build at 113,797 LEs, rev 7.21).
+Measured on 2026-12-19 for sky130 (`sky130_fd_sc_hd`). These are **estimates from synthesis**:
+nothing has been placed or routed. They replace the numbers of 2026-06-21 (46,297 cells,
+0.314 mm², 3,926 flip-flops), which predate the iterative divider, the FPU work, the performance
+counters, Config and the CP2 port. FPGA builds record their own use and timing in the board
+READMEs (for example the GX150 four-core build at 113,797 LEs, rev 7.21).
 
 ### 9.1 Flow
 
-This section records the legacy mapped sky130hd synthesis baseline for this
-core. The mapped results come from the current artifacts in this unit
-directory.
+```bash
+make librelane_synth                                    # synthesis only
+make librelane_sta LIBRELANE_CONFIG_OVERRIDES=\
+"'SYNTH_STRATEGY=\"AREA\\u00203\"' ERROR_ON_SYNTH_CHECKS=false"   # and timing
+```
 
-| Path | Make target / script | Source flow | Stat block to read |
-|------|----------------------|-------------|--------------------|
-| ORFS | `make librelane_synth` | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | `mips32_1_orfs_synth.log` |
-
-Current measured mapped flow:
+The [`mips32_1x2` README](../mips32_1x2/README.md#9-synthesis-results) explains the strategy and
+the check that is switched off, and what the timing figures leave out.
 
 | Item | Value |
 |------|-------|
-| Date measured | 2026-06-21 |
-| Platform | `sky130hd` |
-| Liberty corner | `sky130_fd_sc_hd__tt_025C_1v80.lib` |
-| Yosys | `0.64` |
-| OpenSTA | `3.1.0` |
-| Clock constraint | `create_clock -name core_clk -period 10 [get_ports i_clk]` |
+| Liberty corner | `sky130_fd_sc_hd__tt_025C_1v80` |
+| Yosys / OpenSTA | front end 0.62, synthesis 0.71+40 / 2.7.0 |
+| Clock constraint | 10 ns, 0.25 ns uncertainty |
+| Run time and memory (synthesis) | 4 minutes, 1.4 GB |
 
 ### 9.2 Mapped Synthesis (sky130hd)
 
 | Row label | mips32_1 |
 |-----------|----------|
-| `Platform` | `sky130hd` |
-| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` |
-| `Total cells` | `46,297` |
-| `Chip / cell area (µm²)` | `314,492.8736` |
-| `Sequential area (µm² / %)` | `96,979.2608 / 30.84%` |
-| `Total FFs` | `3,926` |
-| `Ports / port bits` | `21 / 224` |
-| `Wires / wire bits` | `42,906 / 54,015` |
-| `Worst max slack @ 10 ns` | `-83.22 ns` |
-| `Worst min slack` | `0.42 ns` |
-| `TNS max` | `-74,566.59 ns` |
-| `Equivalent critical path delay` | `93.22 ns` |
-| `Equivalent single-cycle Fmax` | `~10.73 MHz` |
+| `Total cells` | 89,113 |
+| `Cell area (µm²)` | 845,403.31 |
+| `Sequential area (µm² / %)` | 200,735.02 / 23.74% |
+| `Total FFs` | 7,746 |
+| `Ports / port bits` | 58 / 559 |
+| `Wires / wire bits` | 88,872 / 89,373 |
+| `Worst register-to-register setup slack @ 10 ns` | -83.96 ns (through the FPU, counted as one cycle) |
+| `Shortest period without the FPU's paths` | about 19 ns (53 MHz) |
+| `Worst hold slack` | +0.19 ns |
 
-Interpretation:
-- The mapped ORFS netlist is very large for a simple single-cycle timing target because the
-  core includes substantial sequential state, dual AHB masters, CP0/CP1 control, MMU/TLB, and
-  fixed-point-backed execution logic.
-- The current STA result does not meet a 10 ns target; the equivalent single-cycle rate from
-  the worst path is about 10.73 MHz.
-- Hold timing is currently clean in this netlist-level STA (`worst slack min = 0.42 ns`).
+- **The design does not meet 10 ns.** The FPU is the longest path, but its operations are held in
+  EX for 25 cycles, so it does not set the clock; [`sta_fpu_held.tcl`](syn/sta_fpu_held.tcl)
+  leaves its source registers out to find the rest.
 
 ---
 
@@ -2332,6 +2322,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.74 | 2026-12-19 | _pending_ | **Synthesis measured again for sky130 (§9); no RTL change.** 89,113 cells, 0.845 mm², 7,746 flip-flops; about 19 ns a cycle before placement with the FPU's 25-cycle paths left out (`syn/sta_fpu_held.tcl`). The Makefile selects `AREA 3`, as the default strategy does not finish. | `HW-036` |
 | 7.73 | 2026-12-19 | `28006fb7` | **Early lookup of the next fetch line.** New parameter `NEXT_LINE` (default 1; only with `LINE_PORT`, so `ps1_cpu` and `mips32_1x4`): `instruction_memory` has two line buffers and looks the next line up while the current one is delivered. Cached straight-line code runs without the two-cycle gap per line, and a loop across two lines stays buffered (`mips32_1x4`'s `make fetch_cpi`: 1.71 to 1.29 and 2.00 to 1.34 cycles per instruction). In the R3000A mode only one uncached word is held, so uncached delay loops keep their speed. Fault fixed, older than this change: with a line port, an uncacheable fetch could be given a buffered line from the I-cache, which can be older than memory. New `make verilator_random_check` in `instruction_memory`. ZedBoard PS1 build: timing met, setup slack 0.099 ns (the GPU's path), 49,194 LUTs. | |
 | 7.72 | 2026-12-19 | `6c19773e` | **The 4KEc options tested together (step 14 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`); no RTL change.** `make verilator_full_check` builds six directed benches with `FULL = 1`: EJTAG, MIPS16e, 1 KB pages, 4 shadow sets and 32 TLB entries. New `mips32_1_options_tb` (`make verilator_options_check`): `SHADOW_SETS = 2`, and EJTAG with `EJTAG_IBRK = EJTAG_DBRK = 0`. | `FEAT-051` (in part) |
 | 7.71 | 2026-12-19 | `b14ad0df` | **The 32-entry TLB is tested (step 13 of the [map](doc/MIPS32_1_4KEC_R3000A_MAP.md), `FEAT-051`).** `N = 32` needed no RTL change. `mips32_1_tlb_tb` takes the size, and its new T23 uses every entry at once; the SoC wrappers take `TLB_ENTRIES`. | `FEAT-051` (in part) |

@@ -473,6 +473,10 @@ librelane_synth: librelane_inputs
 	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to Yosys.Synthesis) &&) true
 	$(if $(strip $(LIBRELANE_POST_RUN_COMMAND)),@$(LIBRELANE_POST_RUN_COMMAND))
 
+# Synthesis, then static timing on the mapped netlist, before placement.
+librelane_sta: librelane_inputs
+	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to OpenROAD.STAPrePNR) &&) true
+
 librelane: librelane_inputs
 	@status=0; post_status=0; result=0; \
 	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),) || { result=$$?; if [ $$status -eq 0 ]; then status=$$result; fi; }; ) \

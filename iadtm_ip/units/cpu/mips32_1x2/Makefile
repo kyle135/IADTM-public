@@ -14,6 +14,10 @@ TOP_NAME   := mips32_1x2
 # $readmemh (unsupported by Yosys) during synthesis while simulation still works.
 LIBRELANE_SLANG_OPTS := -D SYNTHESIS
 LIBRELANE_CLOCK_PORT := cpu_clk
+# The default strategy (AREA 0) does not finish on the FPU's logic, over 1,000 gates deep:
+# abc was still in its fraig_restore step after 7.5 hours. \u0020 is a JSON space, as Make
+# splits this list at spaces.
+LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"'
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

@@ -914,54 +914,70 @@ lines for the LL/SC invalidation bench.
 
 ## 9. Synthesis Results
 
-Synthesis of the `mips32_1x2` complex has **not yet been characterized**. Only a hand-rolled
-`run_synth.sh` flow exists today; no cell counts, area, flip-flop counts, Fmax, or STA slack
-have been measured for this complex. Per the never-fabricate rule, every metric below is the
-explicit `_not yet characterized_` placeholder rather than a guessed number; the gap is
-tracked as [§11 OI-D2](#11-open-items).
+Measured on 2026-12-19 for sky130 (`sky130_fd_sc_hd`), with `mips32_1` alone beside it. These
+are **estimates from synthesis**: nothing has been placed or routed, so there is no wire delay
+and no clock tree. FPGA builds record their own use and timing in the board READMEs.
+
+The 64 KB boot ROM is **not in the area**: `boot_rom_ahb` loads no contents when `SYNTHESIS` is
+defined, so it synthesizes away.
+The two shared caches **are** in it, as flip-flops, and they are small: 4 lines of 16 bytes
+each.
 
 ### 9.1 Flow
 
-Current synthesis flow:
-
-```text
-sv2v
- → Verilog 2005 flattening
- → Yosys synthesis
- → JSON/netlist generation
-```
-
-Commands:
+LibreLane: the slang front end, Yosys and abc, then OpenSTA on the mapped netlist. Run in the
+unit's directory:
 
 ```bash
-cd syn
-bash run_synth.sh
+make librelane_synth                                    # synthesis only
+make librelane_sta LIBRELANE_CONFIG_OVERRIDES=\
+"'SYNTH_STRATEGY=\"AREA\\u00203\"' ERROR_ON_SYNTH_CHECKS=false"   # and timing
 ```
 
-This section is reserved for the legacy mapped sky130hd synthesis baseline for
-this complex. The flow has not yet been run, so tool versions,
-liberty/platform, and measurement date are still _not yet characterized_.
+- **Strategy `AREA 3`** is the Makefile's default. LibreLane's own default, `AREA 0`, does not
+  finish on the FPU's logic: it was stopped after 7.5 hours.
+- **`ERROR_ON_SYNTH_CHECKS=false`** is needed to reach the timing step. The check reports 31
+  problems per core: 29 bits that the front end leaves undriven (`BUG-091`) and 2 loops through
+  a temporary of the reserved-instruction decoder whose leftover value nothing reads. The mapped
+  netlist passes the same check with none.
 
-| Path | Make target / script | Source flow | Stat block to read |
-|------|----------------------|-------------|--------------------|
-| ORFS | _not yet characterized_ | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | _not yet characterized_ |
+| Item | Value |
+|------|-------|
+| Liberty corner | `sky130_fd_sc_hd__tt_025C_1v80` |
+| Yosys / OpenSTA | front end 0.62, synthesis 0.71+40 / 2.7.0 |
+| Clock constraint | 10 ns, 0.25 ns uncertainty |
+| Run time and memory (synthesis) | 11 minutes, 3.0 GB |
 
-### 9.2 Mapped Synthesis (sky130hd / Nangate45)
+### 9.2 Mapped Synthesis (sky130hd)
 
-| Row label | mips32_1x2 (complex) |
-|-----------|----------------------|
-| `Platform` | _not yet characterized_ |
-| `Liberty corner` | _not yet characterized_ |
-| `Total cells` | _not yet characterized_ |
-| `Chip / cell area (µm²)` | _not yet characterized_ |
-| `Sequential area (µm² / %)` | _not yet characterized_ |
-| `sky130_fd_sc_hd__dfrtp_*` | _not yet characterized_ |
-| `sky130_fd_sc_hd__dfxtp_*` | _not yet characterized_ |
-| `Total FFs` | _not yet characterized_ |
+| Row label | mips32_1x2 (complex) | mips32_1 (one core) |
+|-----------|----------------------|---------------------|
+| `Total cells` | 185,175 | 89,113 |
+| `Cell area (µm²)` | 1,746,772.79 | 845,403.31 |
+| `Sequential area (µm² / %)` | 436,863.99 / 25.01% | 200,735.02 / 23.74% |
+| `sky130_fd_sc_hd__dfrtp_*` | 14,553 | 7,135 |
+| `sky130_fd_sc_hd__dfstp_*` | 112 | 53 |
+| `sky130_fd_sc_hd__dfxtp_*` | 2,423 | 558 |
+| `Total FFs` | 17,088 | 7,746 |
 
-No mapped (post-`abc -liberty`) stat block and no STA run exist for the complex; Setup WNS,
-Hold WNS, and Fmax are therefore omitted (STA not run). All metrics resolve via the live
-`*synth.log` / STA log once the flow is run — tracked as [§11 OI-D2](#11-open-items).
+### 9.3 Timing before placement
+
+Typical corner, 10 ns clock. The design does not meet 10 ns.
+
+| Path | mips32_1x2 | mips32_1 |
+|------|------------|----------|
+| Worst register-to-register setup slack, FPU counted as one cycle | -92.49 ns | -83.96 ns |
+| Shortest clock period without the FPU's paths | about 20 ns (51 MHz) | about 19 ns (53 MHz) |
+| Worst hold slack | +0.17 ns | +0.19 ns |
+
+- **The FPU is the longest path** (about 1,000 gates), but the core holds an FPU operation in EX
+  for 25 cycles, so it does not set the clock.
+- **The second row** comes from [`sta_fpu_held.tcl`](../mips32_1/syn/sta_fpu_held.tcl), which
+  leaves out the registers that feed the FPU as startpoints. Any one-cycle path from those same
+  registers is left out with them, so read it as an estimate. Its timing setup is also simpler
+  than LibreLane's (its FPU path is about 5 ns shorter).
+- **The reports' overall worst slack** (-309.43 ns and -114.63 ns) is the reset input, which
+  drives thousands of flip-flops without buffers before placement.
 
 ---
 
@@ -1408,21 +1424,10 @@ through one arbiter, every completed store clears every core's LL reservation, a
 cannot pass an older memory operation. A future move to private D-caches must reopen OI-R2
 and add line snooping or another coherence protocol.
 
-The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this complex:
+The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this complex are there.
 
-| ID | Item |
-| -- | ---- |
-| `HW-036` | No synthesis numbers for the complex (OI-D2, below) |
-
-### MEDIUM — Synthesis not yet characterized
-
-**ID:** OI-D2 (`HW-036`)  **Scope:** `syn/`, synthesis flow
-
-The shared LibreLane path is wired through `iadtm_ip/inc/tools.mk`, but no completed mapped
-area, placement, or STA result has been captured for this dual-core complex.
-
-- **Recommendation:** Complete the LibreLane flow on a host with sufficient synthesis
-    resources and populate [§9](#9-synthesis-results) from the generated reports.
+No item is open for this complex alone. Its synthesis numbers come from a flow with one open
+fault, `BUG-091`, and nothing has been placed or routed ([§9](#9-synthesis-results)).
 
 Closed items and the changes that resolved them are recorded in
 [§12 Revision History](#12-revision-history).
@@ -1449,7 +1454,7 @@ and the tracked [§11 Open Items](#11-open-items).
 - Gate 6 — shared-D-cache coherency, cross-core LL/SC invalidation, and `SYNC` ordering ([§10.2](#102-smp-status)). **Complete.**
 - Gate 7 — single-clock wrapper contract plus verified EP4CGX150 20/50 MHz external CDC ([§10.6](#106-fpga-bring-up-recommendations)). **Complete.**
 - Gate 8 — directed reset/fetch/wait-state/contention/secondary-release testbench. **Complete** (12/12); decoder 10/10 and LL/SC invalidation 5/5.
-- Gate 9 — synthesis closure for the complex (mapped stat, FF/area, STA; [§9](#9-synthesis-results)). **Pending** (OI-D2).
+- Gate 9 — synthesis closure for the complex (mapped stat, FF/area, STA; [§9](#9-synthesis-results)). **Pending**: measured before placement; 10 ns is not met, and nothing is placed or routed.
 - Gate 10 — FPGA / system bring-up (memory map, ROM bring-up, staged SMP; [§10](#10-bring-up--integration-plan)). **Pending**.
 - Gate 11 — documentation completeness (module/file inventory, parameters, and full top-level port contract). **Complete.**
 
@@ -1468,7 +1473,7 @@ and the tracked [§11 Open Items](#11-open-items).
 
 ### Roadmap Ladder
 
-- Gate 9 — synthesis closure (OI-D2).
+- Gate 9 — synthesis closure (placement, routing and timing).
 - Gate 10 — FPGA / system bring-up.
 
 ---
@@ -1480,6 +1485,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 1.4 | 2026-12-19 | _pending_ | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
 | 1.3 | 2026-12-19 | `b14ad0df` | **32-entry TLB (FEAT-051 step 13).** Parameter `TLB_ENTRIES` (default 16) passes to every core. | |
 | 1.2 | 2026-12-19 | `12992561` | **1 KB TLB pages (FEAT-051 step 12).** Parameter `SMALL_PAGES` (default 0) passes to every core. | |
 | 1.1 | 2026-12-16 | `f8457f78` | **EJTAG TAP chain (FEAT-086 11d).** Ports `ej_tck`, `ej_tms`, `ej_tdi`, `ej_trst_n` in and `ej_tdo`, `ej_tdo_oe`, `ej_prrst`, `ej_perrst` out: the cores' TAPs in one chain, TDI → core 0 → core 1 → TDO. The IADTM_1000 ASIC top and both benches tie `ej_trst_n` low. | FEAT-086 |

@@ -20,6 +20,10 @@ TOP_NAME := mips32_1
 # for LibreLane synthesisesis instead of the native read_verilog -sv reader.
 
 LIBRELANE_CLOCK_PORT := i_clk
+# The default strategy (AREA 0) does not finish on the FPU's logic, over 1,000 gates deep:
+# abc was still in its fraig_restore step after 7.5 hours. \u0020 is a JSON space, as Make
+# splits this list at spaces.
+LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"'
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
