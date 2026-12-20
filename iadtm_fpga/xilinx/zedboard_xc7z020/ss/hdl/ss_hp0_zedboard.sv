@@ -13,6 +13,8 @@
 //      prints the results through the PS GPIO's EMIO pins (sw/ss_hp0_probe.tcl):
 //        EMIO 2:0 (from the PS) pick the result, EMIO 3 rising starts a run;
 //        EMIO 63:0 (to the PS) show the result.
+//      With PROBE_HP1 defined it measures S_AXI_HP1 instead (`make probe_bit PROBE_HP=1`,
+//      Gate 6 step 2).
 //      The probe also runs once as the PS releases the PL.
 //      LEDs: LD0 a run has finished, LD1 an error (a mismatch, a bad response or no
 //      answer), LD2 the PS has released the PL (FCLK_RESET0_N), LD7 blinks (the clock
@@ -58,6 +60,31 @@ module ss_hp0_zedboard
     logic        w_fclk_resetn;
     logic [63:0] w_res, w_gpio;
 
+`ifdef PROBE_HP1
+    ss_zedboard_ps7 u_ps7 (                     // the probe on HP1, HP0 idle
+        .i_aclk(w_clk),
+        .i_h0_araddr('0), .i_h0_arid('0), .i_h0_arlen('0),
+        .i_h0_arsize('0), .i_h0_arburst('0), .i_h0_arvalid('0),
+        .o_h0_arready(), .o_h0_rdata(), .o_h0_rid(),
+        .o_h0_rresp(), .o_h0_rlast(), .o_h0_rvalid(),
+        .i_h0_rready('0), .i_h0_awaddr('0), .i_h0_awid('0),
+        .i_h0_awlen('0), .i_h0_awsize('0), .i_h0_awburst('0),
+        .i_h0_awvalid('0), .o_h0_awready(), .i_h0_wdata('0),
+        .i_h0_wid('0), .i_h0_wstrb('0), .i_h0_wlast('0),
+        .i_h0_wvalid('0), .o_h0_wready(), .o_h0_bid(),
+        .o_h0_bresp(), .o_h0_bvalid(), .i_h0_bready('0),
+        .i_h1_araddr(araddr), .i_h1_arid(arid), .i_h1_arlen(arlen),
+        .i_h1_arsize(arsize), .i_h1_arburst(arburst), .i_h1_arvalid(arvalid),
+        .o_h1_arready(arready), .o_h1_rdata(rdata), .o_h1_rid(rid),
+        .o_h1_rresp(rresp), .o_h1_rlast(rlast), .o_h1_rvalid(rvalid),
+        .i_h1_rready(rready), .i_h1_awaddr(awaddr), .i_h1_awid(awid),
+        .i_h1_awlen(awlen), .i_h1_awsize(awsize), .i_h1_awburst(awburst),
+        .i_h1_awvalid(awvalid), .o_h1_awready(awready), .i_h1_wdata(wdata),
+        .i_h1_wid(wid), .i_h1_wstrb(wstrb), .i_h1_wlast(wlast),
+        .i_h1_wvalid(wvalid), .o_h1_wready(wready), .o_h1_bid(bid),
+        .o_h1_bresp(bresp), .o_h1_bvalid(bvalid), .i_h1_bready(bready),
+        .o_fclk_resetn(w_fclk_resetn), .i_gpio(w_res), .o_gpio(w_gpio));
+`else
     zedboard_ps7_hp0 u_ps7 (
         .i_aclk(w_clk),
         .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
@@ -70,6 +97,7 @@ module ss_hp0_zedboard
         .i_wvalid(wvalid), .o_wready(wready),
         .o_bid(bid), .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready),
         .o_fclk_resetn(w_fclk_resetn), .i_gpio(w_res), .o_gpio(w_gpio));
+`endif
 
     // Reset: the MMCM locked and the PS's FCLK_RESET0_N, both synchronised.
     /* verilator lint_off PROCASSINIT */

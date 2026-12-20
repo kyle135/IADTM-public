@@ -22,8 +22,8 @@
 //
 //      The DDR (BASE, then as ss_ddr lays it out): BIOS at BASE, WRAM-L +1 MB, WRAM-H
 //      +2 MB, backup RAM +3 MB, sound RAM +4 MB (512 KB), VDP1's VRAM and framebuffers
-//      +5 MB (1 MB). ss_ddr_arb shares ss_ddr among the C-bus, sound RAM and VDP1
-//      ports. The cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's
+//      +5 MB (1 MB). ss_ddr_arb shares ss_ddr between the C-bus and sound RAM; VDP1 has
+//      an AXI master of its own, ss_v1_axi (o_h1_*, for S_AXI_HP1; Gate 6 step 2). The cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's
 //      buffer answers at once with 0, and there is no disc. No sound yet (Gate 7).
 //
 //      The picture leaves as VGA through ss_vga_doubler. o_crc is the CRC-32 (as zlib's)
@@ -52,7 +52,7 @@ module ss_zed_core
     //------------------------------------------//---------------------------------------
     input  wire  [15:0]   i_pad1,               // Port 1 pad (ss's order, active-high)
     input  wire           i_reset_btn,          // The console's reset button
-    output logic          o_ddr_err,            // ss_ddr: AXI error or timeout (sticky)
+    output logic          o_ddr_err,            // Either AXI master: error or timeout
     output logic          o_clk352,             // The system clock's mode
     output logic [31:0]   o_m_pc,               // Master SH-2's last retired PC
     output logic [31:0]   o_s_pc,               // Slave SH-2's last retired PC
@@ -100,7 +100,40 @@ module ss_zed_core
     input  wire  [5:0]    i_bid,
     input  wire  [1:0]    i_bresp,
     input  wire           i_bvalid,
-    output logic          o_bready
+    output logic          o_bready,
+    //------------------------------------------//---------------------------------------
+    // AXI3 master, 64 bits, VDP1's (to S_AXI_HP1)
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]   o_h1_araddr,
+    output logic [5:0]    o_h1_arid,
+    output logic [3:0]    o_h1_arlen,
+    output logic [1:0]    o_h1_arsize,
+    output logic [1:0]    o_h1_arburst,
+    output logic          o_h1_arvalid,
+    input  wire           i_h1_arready,
+    input  wire  [63:0]   i_h1_rdata,
+    input  wire  [5:0]    i_h1_rid,
+    input  wire  [1:0]    i_h1_rresp,
+    input  wire           i_h1_rlast,
+    input  wire           i_h1_rvalid,
+    output logic          o_h1_rready,
+    output logic [31:0]   o_h1_awaddr,
+    output logic [5:0]    o_h1_awid,
+    output logic [3:0]    o_h1_awlen,
+    output logic [1:0]    o_h1_awsize,
+    output logic [1:0]    o_h1_awburst,
+    output logic          o_h1_awvalid,
+    input  wire           i_h1_awready,
+    output logic [63:0]   o_h1_wdata,
+    output logic [5:0]    o_h1_wid,
+    output logic [7:0]    o_h1_wstrb,
+    output logic          o_h1_wlast,
+    output logic          o_h1_wvalid,
+    input  wire           i_h1_wready,
+    input  wire  [5:0]    i_h1_bid,
+    input  wire  [1:0]    i_h1_bresp,
+    input  wire           i_h1_bvalid,
+    output logic          o_h1_bready
 );
     //-----------------------------------------------------------------------------------
     // Clock enables
@@ -137,23 +170,27 @@ module ss_zed_core
     //-----------------------------------------------------------------------------------
     // The Saturn
     //-----------------------------------------------------------------------------------
+    logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;
+    logic [19:3] v1_adr;
+    logic [3:0]  v1_len;
+    logic [63:0] v1_wdat, v1_rdat;
+    logic [7:0]  v1_wstrb;
     logic        cmem_req, cmem_we, cmem_burst, cmem_ready;
     logic [4:0]  cmem_rgn;
     logic [19:0] cmem_ofs;
     logic [3:0]  cmem_be;
     logic [31:0] cmem_wdat, cmem_rdat;
-    logic        cart_req, cart_we, v1_req, v1_we, s_req, s_we, cd_req, cd_we, sec_req;
+    logic        cart_req, cart_we, s_req, s_we, cd_req, cd_we, sec_req;
     logic        pix_ce, hs, vs, de, smp_ce;
     logic [4:0]  cart_rgn;
     logic [24:0] cart_ofs;
     logic [3:0]  cart_be;
     logic [31:0] cart_wdat, sec_lba;
-    logic [19:0] v1_adr;
     logic [18:0] s_adr, cd_adr;
-    logic [1:0]  v1_be, s_be, cd_be;
-    logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
-    logic        v1_ready, s_ready;
-    logic [15:0] v1_rdat, s_rdat;
+    logic [1:0]  s_be, cd_be;
+    logic [15:0] s_wdat, cd_wdat, snd_l, snd_r;
+    logic        s_ready, v1_err, ddr_err;
+    logic [15:0] s_rdat;
     // ss_ddr's port, from ss_ddr_arb
     logic        d_req, d_we, d_burst, d_ready;
     logic [4:0]  d_rgn;
@@ -173,8 +210,9 @@ module ss_zed_core
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
-        .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
-        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_ready),
+        .o_v1mem_req(v1_req), .o_v1mem_we(v1_we), .o_v1mem_adr(v1_adr),
+        .o_v1mem_len(v1_len), .o_v1mem_wdat(v1_wdat), .o_v1mem_wstrb(v1_wstrb),
+        .i_v1mem_gnt(v1_gnt), .i_v1mem_rvalid(v1_rvalid), .i_v1mem_rlast(v1_rlast),
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
@@ -237,15 +275,15 @@ module ss_zed_core
         .o_c_ready(cmem_ready), .o_c_rdat(cmem_rdat),
         .i_s_req(s_req), .i_s_adr(s_adr), .i_s_we(s_we), .i_s_be(s_be),
         .i_s_wdat(s_wdat), .o_s_ready(s_ready), .o_s_rdat(s_rdat),
-        .i_v_req(v1_req), .i_v_adr(v1_adr), .i_v_we(v1_we), .i_v_be(v1_be),
-        .i_v_wdat(v1_wdat), .o_v_ready(v1_ready), .o_v_rdat(v1_rdat),
+        .i_v_req(1'b0), .i_v_adr('0), .i_v_we(1'b0), .i_v_be('0), .i_v_wdat('0),    // on HP1
+        .o_v_ready(), .o_v_rdat(),
         .o_req(d_req), .o_rgn(d_rgn), .o_ofs(d_ofs), .o_we(d_we), .o_be(d_be),
         .o_wdat(d_wdat), .o_burst(d_burst), .i_ready(d_ready), .i_rdat(d_rdat));
 
     ss_ddr #(.BIOS_BASE(BASE), .WRAML_BASE(BASE + 32'h10_0000),
              .WRAMH_BASE(BASE + 32'h20_0000), .BACKUP_BASE(BASE + 32'h30_0000),
              .SND_BASE(BASE + 32'h40_0000), .VDP1_BASE(BASE + 32'h50_0000)) u_ddr (
-        .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(o_ddr_err),
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(ddr_err),
         .i_req(d_req), .i_rgn(d_rgn), .i_ofs(d_ofs), .i_we(d_we),
         .i_be(d_be), .i_wdat(d_wdat), .i_burst(d_burst), .o_ready(d_ready),
         .o_rdat(d_rdat),
@@ -257,6 +295,23 @@ module ss_zed_core
         .o_awvalid(o_awvalid), .i_awready(i_awready), .o_wdata(o_wdata), .o_wid(o_wid),
         .o_wstrb(o_wstrb), .o_wlast(o_wlast), .o_wvalid(o_wvalid), .i_wready(i_wready),
         .i_bid(i_bid), .i_bresp(i_bresp), .i_bvalid(i_bvalid), .o_bready(o_bready));
+
+    // VDP1's VRAM and framebuffers, on the DDR's second port
+    ss_v1_axi #(.BASE(BASE + 32'h50_0000)) u_v1_axi (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(v1_err),
+        .i_req(v1_req), .i_we(v1_we), .i_adr(v1_adr), .i_len(v1_len), .i_wdat(v1_wdat),
+        .i_wstrb(v1_wstrb), .o_gnt(v1_gnt), .o_rvalid(v1_rvalid), .o_rlast(v1_rlast),
+        .o_rdat(v1_rdat),
+        .o_araddr(o_h1_araddr), .o_arid(o_h1_arid), .o_arlen(o_h1_arlen), .o_arsize(o_h1_arsize),
+        .o_arburst(o_h1_arburst), .o_arvalid(o_h1_arvalid), .i_arready(i_h1_arready), .i_rdata(i_h1_rdata),
+        .i_rid(i_h1_rid), .i_rresp(i_h1_rresp), .i_rlast(i_h1_rlast), .i_rvalid(i_h1_rvalid),
+        .o_rready(o_h1_rready), .o_awaddr(o_h1_awaddr), .o_awid(o_h1_awid), .o_awlen(o_h1_awlen),
+        .o_awsize(o_h1_awsize), .o_awburst(o_h1_awburst), .o_awvalid(o_h1_awvalid), .i_awready(i_h1_awready),
+        .o_wdata(o_h1_wdata), .o_wid(o_h1_wid), .o_wstrb(o_h1_wstrb), .o_wlast(o_h1_wlast),
+        .o_wvalid(o_h1_wvalid), .i_wready(i_h1_wready), .i_bid(i_h1_bid), .i_bresp(i_h1_bresp),
+        .i_bvalid(i_h1_bvalid), .o_bready(o_h1_bready));
+
+    assign o_ddr_err = ddr_err || v1_err;
 
     wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, cd_adr, cd_we, cd_be,
                     cd_wdat, sec_req, sec_lba, smp_ce,

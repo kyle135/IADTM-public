@@ -1,0 +1,683 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        ss_vdp1_tb.sv
+//  Module:      ss_vdp1_tb
+//  Description:
+//      Saturn Gate 6 step 2 (doc/SS_GATE6.md): ss_vdp1 with ss_v1_axi in front of a DDR model
+//      that gives no order between reads and writes (ss_axi_hp_model).
+//
+//        scenes    sw/tools/vdp1_scenes.py's command tables, written by the CPU and started
+//                  at once: every drawing command reached, its table, the clipping and local
+//                  coordinates in force, COPR, CEF and the interrupt must be vdp1_ref.py's,
+//                  with other CPU traffic going on and drawing taking a random time; and its
+//                  erases, every byte of the framebuffer
+//        directed  the registers, the frame change and erase modes of table 4.3, PTM, ENDR,
+//                  restarts, EDSR/LOPR/COPR, a late erase, END on every clock around a
+//                  change, and the device reset with reads on their way
+//
+//      +DIR=<dir> the scenes; +HP_RLAT=, +HP_WLAT=, +HP_JITTER= the memory.
+//  Date:        2026-12-20
+//---------------------------------------------------------------------------------------
+`default_nettype none
+`timescale 1ns/1ps
+module ss_vdp1_tb;
+    logic clk = 1'b0, por_n = 1'b0, rst_n = 1'b0;
+    always #5 clk = ~clk;
+
+    logic        b_req = 1'b0, b_we = 1'b0, b_ready, change = 1'b0, vberase = 1'b0, draw_end, err;
+    logic [1:0]  b_sel = '0;
+    logic [18:0] b_ofs = '0;
+    logic [3:0]  b_be = '0;
+    logic [31:0] b_wdat = '0, b_rdat;
+
+    logic        m_req, m_we, m_gnt, m_rvalid, m_rlast;
+    logic [19:3] m_adr;
+    logic [3:0]  m_len;
+    logic [63:0] m_wdat, m_rdat;
+    logic [7:0]  m_wstrb;
+
+    logic [31:0] araddr, awaddr;
+    logic [5:0]  arid, rid, awid, wid, bid;
+    logic [3:0]  arlen, awlen;
+    logic [1:0]  arsize, arburst, awsize, awburst, rresp, bresp;
+    logic        arvalid, arready, rvalid, rready, rlast, awvalid, awready;
+    logic        wvalid, wready, wlast, bvalid, bready;
+    logic [63:0] rdata, wdata;
+    logic [7:0]  wstrb;
+
+    ss_vdp1 dut (
+        .i_clk(clk), .i_ce(1'b1), .i_rst_n(rst_n), .i_mem_rst_n(por_n),
+        .i_b_req(b_req), .i_b_sel(b_sel), .i_b_ofs(b_ofs), .i_b_we(b_we), .i_b_be(b_be),
+        .i_b_wdat(b_wdat), .o_b_ready(b_ready), .o_b_rdat(b_rdat),
+        .o_mem_req(m_req), .o_mem_we(m_we), .o_mem_adr(m_adr), .o_mem_len(m_len),
+        .o_mem_wdat(m_wdat), .o_mem_wstrb(m_wstrb), .i_mem_gnt(m_gnt),
+        .i_mem_rvalid(m_rvalid), .i_mem_rlast(m_rlast), .i_mem_rdat(m_rdat),
+        .i_change(change), .i_vberase(vberase),
+        .i_spr_req(1'b0), .i_spr_adr('0), .o_spr_ready(), .o_spr_dat(),
+        .o_draw_end(draw_end));
+
+    ss_v1_axi #(.BASE(32'h0250_0000)) u_axi (
+        .i_clk(clk), .i_rst_n(por_n), .o_err(err),
+        .i_req(m_req), .i_we(m_we), .i_adr(m_adr), .i_len(m_len), .i_wdat(m_wdat),
+        .i_wstrb(m_wstrb), .o_gnt(m_gnt), .o_rvalid(m_rvalid), .o_rlast(m_rlast),
+        .o_rdat(m_rdat),
+        .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
+        .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready),
+        .i_rdata(rdata), .i_rid(rid), .i_rresp(rresp), .i_rlast(rlast),
+        .i_rvalid(rvalid), .o_rready(rready),
+        .o_awaddr(awaddr), .o_awid(awid), .o_awlen(awlen), .o_awsize(awsize),
+        .o_awburst(awburst), .o_awvalid(awvalid), .i_awready(awready),
+        .o_wdata(wdata), .o_wid(wid), .o_wstrb(wstrb), .o_wlast(wlast),
+        .o_wvalid(wvalid), .i_wready(wready),
+        .i_bid(bid), .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
+
+    ss_axi_hp_model #(.BASE(32'h0250_0000)) u_mem (
+        .i_clk(clk), .i_rst_n(por_n),
+        .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
+        .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),
+        .o_rdata(rdata), .o_rid(rid), .o_rresp(rresp), .o_rlast(rlast),
+        .o_rvalid(rvalid), .i_rready(rready),
+        .i_awaddr(awaddr), .i_awid(awid), .i_awlen(awlen), .i_awsize(awsize),
+        .i_awburst(awburst), .i_awvalid(awvalid), .o_awready(awready),
+        .i_wdata(wdata), .i_wid(wid), .i_wstrb(wstrb), .i_wlast(wlast),
+        .i_wvalid(wvalid), .o_wready(wready),
+        .o_bid(bid), .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready));
+
+    //-----------------------------------------------------------------------------------
+    // Checks
+    //-----------------------------------------------------------------------------------
+    int checks = 0, errors = 0;
+    string what = "";
+    task automatic expect_eq(input string n, input longint got, input longint want);
+        checks++;
+        if (got !== want) begin
+            errors++;
+            if (errors <= 25) $display("FAIL %s %s: %0h, not %0h, at %0t", what, n, got, want, $time);
+        end
+    endtask
+
+    // Drawing takes 0 to draw_max clocks; an abort lets go within 3
+    int   draw_max = 0, draw_cnt = 0;
+    logic draw_done = 1'b0;
+    always @(negedge clk) begin
+        if (!dut.w_draw) begin
+            draw_cnt  = (draw_max > 0) ? int'($urandom_range(0, draw_max)) : 0;
+            draw_done = 1'b0;
+        end else begin
+            if (dut.w_abort && draw_cnt > 3) draw_cnt = 3;
+            draw_done = (draw_cnt == 0);
+            if (draw_cnt > 0) draw_cnt--;
+        end
+        if (draw_done) force dut.w_draw_done = 1'b1; else force dut.w_draw_done = 1'b0;
+    end
+
+    // What the walk does
+    typedef struct packed {
+        logic [18:0]  a;
+        logic [9:0]   sx; logic [8:0] sy;
+        logic [9:0]   ux1; logic [8:0] uy1; logic [9:0] ux3; logic [8:0] uy3;
+        logic [10:0]  lx, ly;
+    } ev_t;
+    ev_t  want_q [$];
+    logic checking = 1'b0, was_draw = 1'b0;
+    int   ends = 0, draws = 0;
+    logic [19:0] last_draw_copr = '0;
+
+    function automatic ev_t now_ev();
+        return '{{dut.w_copr, 3'b000}, dut.w_sys_x, dut.w_sys_y, dut.w_usr_x1, dut.w_usr_y1,
+                 dut.w_usr_x3, dut.w_usr_y3, dut.w_loc_x, dut.w_loc_y};
+    endfunction
+    function automatic logic [7:0] vbyte(input logic [18:0] a);
+        return u_mem.mem[{1'b0, a}];
+    endfunction
+    always @(posedge clk) begin
+        was_draw <= dut.w_draw && !draw_done;
+        if (rst_n && draw_end) ends++;
+        if (rst_n && dut.w_draw && !was_draw) begin
+            draws++;
+            if (checking) begin
+                ev_t e;
+                logic [255:0] t;
+                checks++;
+                for (int k = 0; k < 32; k++) t[255 - 8*k -: 8] = vbyte({dut.w_copr, 3'b000} + 19'(k));
+                if (want_q.size() == 0) begin
+                    errors++;
+                    $display("FAIL %s: a draw too many at %05x", what, {dut.w_copr, 3'b000});
+                end else begin
+                    e = want_q.pop_front();
+                    if (now_ev() !== e || dut.w_table !== t) begin
+                        errors++;
+                        if (errors <= 25) $display("FAIL %s: draw %p, not %p (table %s)", what, now_ev(), e,
+                                                   dut.w_table === t ? "right" : "wrong");
+                    end
+                end
+            end
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // The B-bus
+    //-----------------------------------------------------------------------------------
+    semaphore bus = new(1);
+    task automatic cyc(input logic [1:0] sel, input logic [18:0] ofs, input logic we,
+                       input logic [3:0] be, input logic [31:0] wd, output logic [31:0] rd);
+        int n = 0;
+        bus.get();
+        b_req <= 1'b1; b_sel <= sel; b_ofs <= ofs; b_we <= we; b_be <= be; b_wdat <= wd;
+        do begin
+            @(posedge clk);
+            n++;
+            if (n > 200000) begin
+                $display("FAIL %s: the B-bus hangs at sel %0d ofs %05x", what, sel, ofs);
+                $finish;
+            end
+        end while (!b_ready);
+        rd = b_rdat;
+        b_req <= 1'b0;
+        @(posedge clk);
+        @(posedge clk);
+        bus.put();
+    endtask
+    task automatic wr32(input logic [1:0] sel, input logic [18:0] ofs, input logic [31:0] d);
+        logic [31:0] x;
+        cyc(sel, ofs, 1'b1, 4'hF, d, x);
+    endtask
+    task automatic rd32(input logic [1:0] sel, input logic [18:0] ofs, output logic [31:0] d);
+        cyc(sel, ofs, 1'b0, 4'hF, '0, d);
+    endtask
+    task automatic wreg(input logic [4:0] a, input logic [15:0] d);
+        logic [31:0] x;
+        cyc(2'd2, {14'd0, a[4:2], 2'b00}, 1'b1, a[1] ? 4'b0011 : 4'b1100, {2{d}}, x);
+    endtask
+    task automatic rreg(input logic [4:0] a, output logic [15:0] d);
+        logic [31:0] x;
+        cyc(2'd2, {14'd0, a[4:2], 2'b00}, 1'b0, a[1] ? 4'b0011 : 4'b1100, '0, x);
+        d = a[1] ? x[15:0] : x[31:16];
+    endtask
+    task automatic xreg(input string n, input logic [4:0] a, input logic [15:0] want);
+        logic [15:0] d;
+        rreg(a, d);
+        expect_eq(n, longint'(d), longint'(want));
+    endtask
+    localparam logic [4:0] TVMR = 5'h00, FBCR = 5'h02, PTMR = 5'h04, EWDR = 5'h06, EWLR = 5'h08,
+                           EWRR = 5'h0A, ENDR = 5'h0C, EDSR = 5'h10, LOPR = 5'h12, COPR = 5'h14,
+                           MODR = 5'h16;
+
+    task automatic clocks(input int n);
+        repeat (n) @(posedge clk);
+    endtask
+    task automatic quiet();                     // nothing left on its way
+        int n = 0;
+        do begin
+            @(posedge clk);
+            n++;
+            if (n > 400000) begin $display("FAIL %s: never quiet", what); $finish; end
+        end while (dut.w_cmd_busy || dut.w_er_busy || u_axi.r_nw != 0 || u_axi.r_nr != 0);
+        clocks(4);
+    endtask
+    task automatic p_change();
+        change <= 1'b1; @(posedge clk); change <= 1'b0; @(posedge clk);
+    endtask
+    task automatic p_vberase();
+        vberase <= 1'b1; @(posedge clk); vberase <= 1'b0; @(posedge clk);
+    endtask
+    task automatic field();                     // display, then V-blank, then the change
+        clocks(20); p_vberase(); quiet(); p_change(); clocks(3);
+    endtask
+    task automatic reset_dev(input int n);
+        rst_n <= 1'b0; b_req <= 1'b0;
+        clocks(n);
+        rst_n <= 1'b1;
+        clocks(2);
+    endtask
+
+    // The word at the start of each framebuffer, behind the RTL's back
+    function automatic logic [15:0] fbw(input logic b, input int a);
+        return {u_mem.mem[{1'b1, b, 18'(a)}], u_mem.mem[{1'b1, b, 18'(a + 1)}]};
+    endfunction
+    task automatic fbset(input logic b, input int a, input logic [15:0] d);
+        u_mem.mem[{1'b1, b, 18'(a)}] = d[15:8];
+        u_mem.mem[{1'b1, b, 18'(a + 1)}] = d[7:0];
+    endtask
+
+    // The port's rule: a burst stays in its block of 128 bytes
+    always @(posedge clk) if (por_n && m_req && m_gnt && 5'(m_adr[6:3]) + 5'(m_len) > 5'd15) begin
+        errors++;
+        if (errors <= 25) $display("FAIL %s: a burst of %0d at %05x", what, m_len + 1, {m_adr, 3'b000});
+    end
+
+    //-----------------------------------------------------------------------------------
+    // CPU traffic above H'60000 of VRAM and in the framebuffer, against a shadow
+    //-----------------------------------------------------------------------------------
+    logic [7:0] shadow [131072];
+    logic       traffic = 1'b0;
+    int         n_cpu = 0;
+    logic [7:0] shadow_fb [1024];
+    task automatic one_cpu();
+        logic [18:0] a;
+        logic [31:0] d, r;
+        logic [3:0]  be;
+        a  = {2'b11, 7'd0, 8'($urandom), 2'b00};        // few places, so they are met again
+        d  = $urandom;
+        be = 4'($urandom);
+        n_cpu++;
+        if ($urandom_range(0, 2) == 0) begin            // a write and at once a read
+            a  = {1'b0, 8'hC0, 8'($urandom), 2'b00};
+            cyc(2'd1, a, 1'b1, be, d, r);
+            for (int k = 0; k < 4; k++) if (be[3-k]) shadow_fb[a[9:0] + 10'(k)] = d[31 - 8*k -: 8];
+            rd32(2'd1, a, r);
+            for (int k = 0; k < 4; k++)
+                expect_eq("CPU framebuffer read", longint'(r[31 - 8*k -: 8]),
+                          longint'(shadow_fb[a[9:0] + 10'(k)]));
+            return;
+        end
+        if ($urandom_range(0, 1) == 1) begin
+            cyc(2'd0, a, 1'b1, be, d, r);
+            for (int k = 0; k < 4; k++) if (be[3-k]) shadow[a[16:0] + 17'(k)] = d[31 - 8*k -: 8];
+        end else begin
+            cyc(2'd0, a, 1'b0, be, d, r);
+            for (int k = 0; k < 4; k++)
+                if (be[3-k]) expect_eq("CPU read", longint'(r[31 - 8*k -: 8]),
+                                       longint'(shadow[a[16:0] + 17'(k)]));
+        end
+    endtask
+    initial forever begin
+        @(posedge clk);
+        if (traffic) begin
+            one_cpu();
+            clocks(int'($urandom_range(0, 12)));
+        end
+    end
+
+    // Something must be checked now and then
+    initial begin
+        int c;
+        do begin
+            c = checks;
+            clocks(2000000);
+        end while (checks != c);
+        $display("FAIL %s: nothing happens any more", what);
+        $finish;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Scenes
+    //-----------------------------------------------------------------------------------
+    string dir = "";
+    logic [7:0] before_fb [262144];
+    logic [7:0] after_fb [262144];
+    int n_walk = 0, n_erase = 0;
+
+    task automatic load(input string f, output logic [7:0] m [262144]);
+        int fd, n;
+        fd = $fopen(f, "rb");
+        if (fd == 0) begin $display("FAIL: cannot open %s", f); $finish; end
+        n = $fread(m, fd);
+        $fclose(fd);
+        if (n != 262144) begin $display("FAIL: %s has %0d bytes", f, n); $finish; end
+    endtask
+
+    task automatic run_walk(input ev_t last);
+        int e0, n;
+        logic [15:0] s;
+        n_walk++;
+        what     = $sformatf("walk %0d", n_walk);
+        e0       = ends;
+        draw_max = (n_walk % 3 == 0) ? 0 : (n_walk % 3 == 1) ? 5 : 60;
+        traffic  = (n_walk % 4 != 0);
+        checking = 1'b1;
+        wreg(PTMR, 16'h0001);
+        n = 0;
+        do begin rreg(EDSR, s); n++; end while (!s[1] && n < 20000);
+        expect_eq("CEF", longint'(s[1]), 1);
+        xreg("COPR", COPR, last.a[18:3]);
+        traffic = 1'b0;
+        quiet();
+        expect_eq("interrupts", longint'(ends - e0), 1);
+        expect_eq("draws left", longint'(want_q.size()), 0);
+        checks++;
+        if (now_ev() !== last) begin
+            errors++;
+            if (errors <= 25) $display("FAIL %s: end %p, not %p", what, now_ev(), last);
+        end
+        want_q.delete();
+        checking = 1'b0;
+    endtask
+
+    task automatic run_erase(input logic [15:0] tvm, d, l, r, input int n);
+        logic b;
+        int bad = 0;
+        n_erase++;
+        what = $sformatf("erase %0d (TVM %0d EWLR %04x EWRR %04x)", n, tvm, l, r);
+        wreg(TVMR, tvm); wreg(FBCR, 16'h0000);
+        wreg(EWDR, d); wreg(EWLR, l); wreg(EWRR, r);
+        p_change();                             // takes EWxR; the other buffer is displayed
+        quiet();
+        b = !dut.r_dbuf;
+        load($sformatf("%s/erase%0d.bin", dir, n), after_fb);
+        for (int k = 0; k < 262144; k++) begin
+            u_mem.mem[{1'b1, b, 18'(k)}]  = before_fb[k];
+            u_mem.mem[{1'b1, !b, 18'(k)}] = ~before_fb[k];
+        end
+        p_vberase();
+        quiet();
+        for (int k = 0; k < 262144; k++) begin
+            if (u_mem.mem[{1'b1, b, 18'(k)}] !== after_fb[k]) bad++;
+            if (u_mem.mem[{1'b1, !b, 18'(k)}] !== ~before_fb[k]) bad++;
+        end
+        expect_eq("wrong bytes", longint'(bad), 0);
+    endtask
+
+    task automatic scenes();
+        int fd, n;
+        string op;
+        longint v [9];
+        ev_t e;
+        load({dir, "/before.bin"}, before_fb);
+        fd = $fopen({dir, "/scenes.txt"}, "r");
+        if (fd == 0) begin $display("FAIL: no %s/scenes.txt", dir); $finish; end
+        while ($fscanf(fd, "%s", op) == 1) begin
+            n = (op == "w") ? 2 : (op == "x") ? 5 : 9;
+            for (int k = 0; k < n; k++) void'($fscanf(fd, "%h", v[k]));
+            e = '{19'(v[0]), 10'(v[1]), 9'(v[2]), 10'(v[3]), 9'(v[4]), 10'(v[5]), 9'(v[6]),
+                  11'(v[7]), 11'(v[8])};
+            if (op == "w")      wr32(2'd0, 19'(v[0]), 32'(v[1]));
+            else if (op == "d") want_q.push_back(e);
+            else if (op == "e") run_walk(e);
+            else                run_erase(16'(v[0]), 16'(v[1]), 16'(v[2]), 16'(v[3]), int'(v[4]));
+        end
+        $fclose(fd);
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Directed
+    //-----------------------------------------------------------------------------------
+    task automatic t_regs();
+        logic [31:0] x;
+        what = "reset";
+        xreg("EDSR", EDSR, 16'h0000); xreg("LOPR", LOPR, 16'h0000);
+        xreg("COPR", COPR, 16'h0000); xreg("MODR", MODR, 16'h1000);
+        expect_eq("buffer drawn", longint'(dut.r_dbuf), 0);
+        what = "registers";
+        wreg(TVMR, 16'h000B); wreg(FBCR, 16'h001E); wreg(PTMR, 16'h0002);
+        xreg("MODR", MODR, 16'h11FB);
+        wreg(FBCR, 16'h0011); wreg(TVMR, 16'h0004); wreg(PTMR, 16'h0000);
+        xreg("MODR", MODR, 16'h1084);
+        // bytes: the other half of each stays
+        wreg(EWLR, 16'h1234); wreg(EWRR, 16'h5678);
+        cyc(2'd2, 19'h08, 1'b1, 4'b0100, 32'h00AB_0000, x);
+        cyc(2'd2, 19'h08, 1'b1, 4'b0010, 32'h0000_CD00, x);
+        expect_eq("EWLR", longint'(dut.r_ewlr), 'h12AB);
+        expect_eq("EWRR", longint'(dut.r_ewrr), 'hCD78);
+        wreg(TVMR, 16'h0000); wreg(FBCR, 16'h0000);
+    endtask
+
+    // END alone, or a loop without an end through the top of VRAM with a draw in it
+    task automatic tab_end();
+        wr32(2'd0, 19'h0, 32'h8000_0000);
+    endtask
+    task automatic tab_loop();
+        wr32(2'd0, 19'h0, {16'h1004, 16'hFFFC});        // polygon, on to H'7FFE0
+        wr32(2'd0, 19'h7FFE0, 32'h0004_0000);           // polygon, the next is H'00000
+    endtask
+
+    task automatic t_frames();
+        logic b;
+        int   e0, d0;
+        draw_max = 0;
+        // 1-cycle mode: a change each field; the displayed buffer erased with the values
+        // in force at the change before
+        what = "1-cycle";
+        wreg(TVMR, 16'h0000); wreg(FBCR, 16'h0000);
+        wreg(EWLR, 16'h0000); wreg(EWRR, 16'h02FF); wreg(EWDR, 16'h1111);
+        field();
+        for (int k = 0; k < 4; k++) begin
+            b = dut.r_dbuf;
+            wr32(2'd1, 19'h0, 32'hAAAA_0000 | 32'(k));  // to the buffer being drawn
+            wreg(EWDR, 16'h2000 + 16'(k));
+            clocks(4); quiet();
+            expect_eq("CPU writes to the drawn buffer", longint'(fbw(b, 2)), longint'(k));
+            fbset(!b, 0, 16'hBEEF);
+            p_vberase(); quiet();
+            expect_eq("erased with the old EWDR", longint'(fbw(!b, 0)),
+                      (k == 0) ? 'h1111 : 'h2000 + k - 1);
+            expect_eq("not erased", longint'(fbw(b, 0)), 'hAAAA);
+            p_change(); clocks(3);
+            expect_eq("changed", longint'(dut.r_dbuf), longint'(!b));
+        end
+
+        // manual: nothing without a write to FBCR, then one thing for one field
+        what = "manual";
+        wreg(FBCR, 16'h0002);                           // FCM 1, FCT 0: erase
+        wreg(EWDR, 16'h3333);                           // not taken: no change
+        b = dut.r_dbuf;
+        p_change(); clocks(3);
+        expect_eq("FCT 0 does not change", longint'(dut.r_dbuf), longint'(b));
+        for (int k = 0; k < 3; k++) begin
+            fbset(!b, 0, 16'hBEEF);
+            p_vberase(); quiet();
+            expect_eq("erase once", longint'(fbw(!b, 0)), (k == 0) ? 'h2003 : 'hBEEF);
+            p_change(); clocks(3);
+            expect_eq("no change", longint'(dut.r_dbuf), longint'(b));
+        end
+        wreg(FBCR, 16'h0003);                           // FCT 1: change
+        for (int k = 0; k < 3; k++) begin
+            fbset(!dut.r_dbuf, 0, 16'hBEEF);
+            p_vberase(); quiet();
+            expect_eq("no erase", longint'(fbw(!dut.r_dbuf, 0)), 'hBEEF);
+            p_change(); clocks(3);
+            expect_eq("change once", longint'(dut.r_dbuf), longint'(!b));
+        end
+        // table 4.3: erase in one field, change in the next
+        wreg(FBCR, 16'h0002); field(); wreg(FBCR, 16'h0003);
+        fbset(!dut.r_dbuf, 0, 16'hBEEF); b = dut.r_dbuf;
+        p_vberase(); quiet();
+        expect_eq("erased", longint'(fbw(!b, 0)), 'h3333);
+        p_change(); clocks(3);
+        expect_eq("then changed", longint'(dut.r_dbuf), longint'(!b));
+
+        // V-blank erase: looked at one line into V-blank
+        what = "V-blank erase";
+        for (int k = 0; k < 2; k++) begin
+            b = dut.r_dbuf;
+            fbset(!b, 0, 16'hBEEF);
+            if (k == 0) wreg(TVMR, 16'h0008);
+            p_vberase(); quiet();
+            expect_eq("erased", longint'(fbw(!b, 0)), 'h3333);
+            p_change(); clocks(3);
+            expect_eq("changed", longint'(dut.r_dbuf), longint'(!b));
+        end
+        wreg(TVMR, 16'h0000);
+        fbset(!dut.r_dbuf, 0, 16'hBEEF); b = dut.r_dbuf;
+        p_vberase(); quiet();
+        wreg(TVMR, 16'h0008);                           // too late
+        p_change(); clocks(3);
+        expect_eq("VBE too late: no change", longint'(dut.r_dbuf), longint'(b));
+        expect_eq("VBE too late: no erase", longint'(fbw(!b, 0)), 'hBEEF);
+        wreg(TVMR, 16'h0000);
+        field();
+
+        // PTM = 10: a draw at each change, and only there
+        what = "PTM 10";
+        tab_end();
+        wreg(FBCR, 16'h0000); wreg(PTMR, 16'h0002);
+        clocks(100); e0 = ends;
+        field(); quiet(); expect_eq("draw at a change", longint'(ends - e0), 1);
+        xreg("EDSR", EDSR, 16'h0002);
+        field(); quiet(); expect_eq("and the next", longint'(ends - e0), 2);
+        xreg("EDSR", EDSR, 16'h0003);
+        wreg(FBCR, 16'h0002);
+        field(); quiet(); expect_eq("none without one", longint'(ends - e0), 2);
+        wreg(PTMR, 16'h0000); wreg(FBCR, 16'h0000);
+        field(); quiet(); expect_eq("PTM 00: none", longint'(ends - e0), 2);
+        xreg("EDSR", EDSR, 16'h0001);
+        field(); xreg("EDSR", EDSR, 16'h0000);
+
+        // PTM = 01: at once, also over a draw; ENDR ends one without CEF
+        what = "ENDR";
+        tab_loop();
+        draw_max = 20; e0 = ends; d0 = draws;
+        wreg(PTMR, 16'h0001);
+        clocks(2000);
+        expect_eq("drawing", longint'(dut.w_cmd_busy), 1);
+        expect_eq("both tables", longint'(draws - d0 > 4), 1);
+        wreg(ENDR, 16'h0000);
+        clocks(200 + 2 * (u_mem.rlat + u_mem.jitter));
+        expect_eq("ended", longint'(dut.w_cmd_busy), 0);
+        d0 = draws; clocks(500);
+        expect_eq("nothing more drawn", longint'(draws - d0), 0);
+        expect_eq("no interrupt", longint'(ends - e0), 0);
+        xreg("EDSR", EDSR, 16'h0000);
+        what = "restart";
+        wreg(PTMR, 16'h0001); clocks(700);
+        tab_end();
+        wreg(PTMR, 16'h0001); quiet();
+        expect_eq("one interrupt", longint'(ends - e0), 1);
+        xreg("COPR", COPR, 16'h0000);
+        xreg("EDSR", EDSR, 16'h0002);
+        wreg(PTMR, 16'h0001); quiet();
+        xreg("EDSR after another", EDSR, 16'h0003);
+
+        // a change breaks off a draw, LOPR keeps where it was, BEF = 0
+        what = "change in a draw";
+        tab_loop();
+        wreg(PTMR, 16'h0001);
+        do @(posedge clk); while (!(dut.w_draw && dut.w_copr == 16'hFFFC && dut.u_cmd.r_st == 3'd4));
+        draw_max = 100000;                              // the next draw stays in the table
+        do @(posedge clk); while (!(dut.w_draw && dut.w_copr == 16'hFFFC && draw_cnt > 100));
+        e0 = ends;
+        p_change(); clocks(20);
+        expect_eq("let go at once", longint'(dut.w_cmd_busy), 0);
+        quiet();
+        draw_max = 0;
+        xreg("LOPR", LOPR, 16'hFFFC);
+        xreg("EDSR", EDSR, 16'h0000);
+        expect_eq("no interrupt", longint'(ends - e0), 0);
+        wr32(2'd0, 19'h0, {16'h1000, 16'h0100});        // a table of 2, END at H'800
+        wr32(2'd0, 19'h800, 32'h8000_0000);
+        wreg(PTMR, 16'h0001); quiet();
+        xreg("COPR", COPR, 16'h0100);
+        xreg("LOPR", LOPR, 16'hFFFC);
+        field();
+        xreg("LOPR", LOPR, 16'h0100);
+        xreg("COPR stays", COPR, 16'h0100);
+
+        // the walk draws in the buffer it started with
+        what = "buffer of the walk";
+        wreg(PTMR, 16'h0002);
+        for (int k = 0; k < 3; k++) begin
+            field(); quiet();
+            expect_eq("new buffer", longint'(dut.w_cmd_buf), longint'(dut.r_dbuf));
+        end
+        wreg(PTMR, 16'h0000); quiet();
+    endtask
+
+    // A change while V-blank's erase still runs: the draw and the CPU's accesses to that
+    // framebuffer wait for it, VRAM does not
+    task automatic t_late();
+        int e0;
+        logic [31:0] x;
+        what = "late erase";
+        tab_end();
+        wreg(FBCR, 16'h0000); wreg(EWLR, 16'h0000); wreg(EWRR, 16'h50DF); wreg(EWDR, 16'h4444);
+        wreg(PTMR, 16'h0002);
+        field(); quiet(); field(); quiet();
+        e0 = ends;
+        p_vberase(); clocks(50); p_change();
+        expect_eq("still erasing", longint'(dut.w_er_busy && dut.w_er_buf == dut.r_dbuf), 1);
+        rd32(2'd0, 19'h0, x);
+        expect_eq("VRAM read meanwhile", longint'(x), 'h8000_0000);
+        expect_eq("still erasing then", longint'(dut.w_er_busy), 1);
+        expect_eq("no draw yet", longint'(ends - e0), 0);
+        wr32(2'd1, 19'h00DF0 << 2, 32'h1234_5678);
+        expect_eq("erase over", longint'(dut.w_er_busy), 0);
+        rd32(2'd1, 19'h00DF0 << 2, x);
+        expect_eq("the CPU's write stays", longint'(x), 'h1234_5678);
+        quiet();
+        expect_eq("the draw ran", longint'(ends - e0), 1);
+        expect_eq("the end was erased", longint'(fbw(dut.r_dbuf, 223 * 1024 + 638)), 'h4444);
+        wreg(PTMR, 16'h0000);
+    endtask
+
+    // END is read at every distance from a change: the draw either counts, with its
+    // interrupt and BEF, or was broken off, with neither
+    task automatic t_race();
+        int e0, whole = 0, span;
+        logic [15:0] s;
+        what = "END against a change";
+        draw_max = 0;
+        tab_end(); quiet();
+        wreg(FBCR, 16'h0000); wreg(EWLR, 16'h0000); wreg(EWRR, 16'h0000);
+        span = u_mem.rlat + u_mem.jitter + 30;
+        for (int k = 0; k < span; k++) begin
+            field(); field();
+            e0 = ends;
+            fork
+                wreg(PTMR, 16'h0001);
+                begin clocks(k + 1); p_change(); end
+            join
+            quiet();
+            rreg(EDSR, s);
+            if (k > 4) expect_eq("BEF is the interrupt", longint'(s), longint'(ends - e0));
+            if (k > 4 && s[0]) whole++;
+        end
+        expect_eq("some of each", longint'(whole > 3 && whole < span - 6), 1);
+    endtask
+
+    // The SMPC's device reset at any moment: the memory goes on, nothing is left over
+    task automatic t_reset();
+        logic [31:0] x;
+        for (int k = 0; k < 120; k++) begin
+            what = $sformatf("device reset %0d", k);
+            tab_loop();
+            wreg(EWLR, 16'h0000); wreg(EWRR, 16'h50DF); wreg(FBCR, 16'h0000);
+            p_change();
+            wreg(PTMR, 16'h0001);
+            if (k % 3 == 0) p_vberase();
+            clocks(int'($urandom_range(0, 90)));
+            // the CPU's read is cut off too
+            if (k % 2 == 0) begin
+                b_req <= 1'b1; b_sel <= 2'd0; b_ofs <= 19'h0; b_we <= 1'b0; b_be <= 4'hF;
+                clocks(int'($urandom_range(1, 12)));
+            end
+            reset_dev(int'($urandom_range(1, 25)));
+            expect_eq("idle", longint'(dut.w_cmd_busy || dut.w_er_busy), 0);
+            rd32(2'd0, 19'h7FFE0, x);
+            expect_eq("VRAM is kept", longint'(x), 'h0004_0000);
+            xreg("EDSR", EDSR, 16'h0000); xreg("COPR", COPR, 16'h0000);
+            tab_end();
+            wreg(PTMR, 16'h0001); quiet();
+            xreg("EDSR", EDSR, 16'h0002);
+        end
+    endtask
+
+    initial begin
+        void'($value$plusargs("DIR=%s", dir));
+        clocks(8);
+        por_n <= 1'b1; rst_n <= 1'b1;
+        clocks(8);
+        t_regs();
+        t_frames();
+        t_late();
+        t_race();
+        t_reset();
+        reset_dev(8);                               // the scenes start with clipping at 0
+        for (int k = 0; k < 131072; k++) shadow[k] = u_mem.mem[20'h60000 + 20'(k)];
+        for (int k = 0; k < 1024; k++) shadow_fb[k] = u_mem.mem[{2'b10, 8'hC0, 10'(k)}];
+        scenes();
+        what = "end";
+        expect_eq("AXI errors", longint'(err), 0);
+        expect_eq("AXI rules", longint'(u_mem.n_proto), 0);
+        expect_eq("addresses out of VDP1's memory", longint'(u_mem.n_bad), 0);
+        $display("check ss_vdp1: %0d checks, %0d walks, %0d draws, %0d erases, %0d CPU accesses beside them",
+                 checks, n_walk, draws, n_erase, n_cpu);
+        if (n_walk == 0 || n_erase == 0) begin errors++; $display("FAIL: no scenes"); end
+        if (errors == 0) $display("PASS ss_vdp1_tb");
+        else             $display("FAIL ss_vdp1_tb: %0d errors", errors);
+        $finish;
+    end
+endmodule
+`default_nettype wire

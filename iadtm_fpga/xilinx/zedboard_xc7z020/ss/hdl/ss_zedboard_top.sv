@@ -61,7 +61,7 @@ module ss_zedboard_top
     assign w_locked = 1'b1;
 `endif
 
-    // AXI
+    // AXI: HP0, then HP1 (VDP1's)
     logic [31:0] araddr, awaddr;
     logic [5:0]  arid, rid, awid, wid, bid;
     logic [3:0]  arlen, awlen;
@@ -70,20 +70,39 @@ module ss_zedboard_top
     logic [63:0] rdata, wdata;
     logic [7:0]  wstrb;
     logic        wlast, wvalid, wready, bvalid, bready;
+    logic [31:0] h1_araddr, h1_awaddr;
+    logic [5:0]  h1_arid, h1_rid, h1_awid, h1_wid, h1_bid;
+    logic [3:0]  h1_arlen, h1_awlen;
+    logic [1:0]  h1_arsize, h1_arburst, h1_rresp, h1_awsize, h1_awburst, h1_bresp;
+    logic        h1_arvalid, h1_arready, h1_rlast, h1_rvalid, h1_rready, h1_awvalid, h1_awready;
+    logic [63:0] h1_rdata, h1_wdata;
+    logic [7:0]  h1_wstrb;
+    logic        h1_wlast, h1_wvalid, h1_wready, h1_bvalid, h1_bready;
     logic        w_fclk_resetn;
     logic [63:0] r_res, w_gpio;
 
-    zedboard_ps7_hp0 u_ps7 (
+    ss_zedboard_ps7 u_ps7 (
         .i_aclk(w_clk),
-        .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
-        .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),
-        .o_rdata(rdata), .o_rid(rid), .o_rresp(rresp), .o_rlast(rlast),
-        .o_rvalid(rvalid), .i_rready(rready),
-        .i_awaddr(awaddr), .i_awid(awid), .i_awlen(awlen), .i_awsize(awsize),
-        .i_awburst(awburst), .i_awvalid(awvalid), .o_awready(awready),
-        .i_wdata(wdata), .i_wid(wid), .i_wstrb(wstrb), .i_wlast(wlast),
-        .i_wvalid(wvalid), .o_wready(wready),
-        .o_bid(bid), .o_bresp(bresp), .o_bvalid(bvalid), .i_bready(bready),
+        .i_h0_araddr(araddr), .i_h0_arid(arid), .i_h0_arlen(arlen),
+        .i_h0_arsize(arsize), .i_h0_arburst(arburst), .i_h0_arvalid(arvalid),
+        .o_h0_arready(arready), .o_h0_rdata(rdata), .o_h0_rid(rid),
+        .o_h0_rresp(rresp), .o_h0_rlast(rlast), .o_h0_rvalid(rvalid),
+        .i_h0_rready(rready), .i_h0_awaddr(awaddr), .i_h0_awid(awid),
+        .i_h0_awlen(awlen), .i_h0_awsize(awsize), .i_h0_awburst(awburst),
+        .i_h0_awvalid(awvalid), .o_h0_awready(awready), .i_h0_wdata(wdata),
+        .i_h0_wid(wid), .i_h0_wstrb(wstrb), .i_h0_wlast(wlast),
+        .i_h0_wvalid(wvalid), .o_h0_wready(wready), .o_h0_bid(bid),
+        .o_h0_bresp(bresp), .o_h0_bvalid(bvalid), .i_h0_bready(bready),
+        .i_h1_araddr(h1_araddr), .i_h1_arid(h1_arid), .i_h1_arlen(h1_arlen),
+        .i_h1_arsize(h1_arsize), .i_h1_arburst(h1_arburst), .i_h1_arvalid(h1_arvalid),
+        .o_h1_arready(h1_arready), .o_h1_rdata(h1_rdata), .o_h1_rid(h1_rid),
+        .o_h1_rresp(h1_rresp), .o_h1_rlast(h1_rlast), .o_h1_rvalid(h1_rvalid),
+        .i_h1_rready(h1_rready), .i_h1_awaddr(h1_awaddr), .i_h1_awid(h1_awid),
+        .i_h1_awlen(h1_awlen), .i_h1_awsize(h1_awsize), .i_h1_awburst(h1_awburst),
+        .i_h1_awvalid(h1_awvalid), .o_h1_awready(h1_awready), .i_h1_wdata(h1_wdata),
+        .i_h1_wid(h1_wid), .i_h1_wstrb(h1_wstrb), .i_h1_wlast(h1_wlast),
+        .i_h1_wvalid(h1_wvalid), .o_h1_wready(h1_wready), .o_h1_bid(h1_bid),
+        .o_h1_bresp(h1_bresp), .o_h1_bvalid(h1_bvalid), .i_h1_bready(h1_bready),
         .o_fclk_resetn(w_fclk_resetn), .i_gpio(r_res), .o_gpio(w_gpio));
 
     // Reset: the MMCM locked and the PS's FCLK_RESET0_N, both synchronised. The
@@ -118,7 +137,17 @@ module ss_zedboard_top
         .o_awsize(awsize), .o_awburst(awburst), .o_awvalid(awvalid),
         .i_awready(awready), .o_wdata(wdata), .o_wid(wid), .o_wstrb(wstrb),
         .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
-        .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
+        .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready),
+        .o_h1_araddr(h1_araddr), .o_h1_arid(h1_arid), .o_h1_arlen(h1_arlen),
+        .o_h1_arsize(h1_arsize), .o_h1_arburst(h1_arburst), .o_h1_arvalid(h1_arvalid),
+        .i_h1_arready(h1_arready), .i_h1_rdata(h1_rdata), .i_h1_rid(h1_rid),
+        .i_h1_rresp(h1_rresp), .i_h1_rlast(h1_rlast), .i_h1_rvalid(h1_rvalid),
+        .o_h1_rready(h1_rready), .o_h1_awaddr(h1_awaddr), .o_h1_awid(h1_awid),
+        .o_h1_awlen(h1_awlen), .o_h1_awsize(h1_awsize), .o_h1_awburst(h1_awburst),
+        .o_h1_awvalid(h1_awvalid), .i_h1_awready(h1_awready), .o_h1_wdata(h1_wdata),
+        .o_h1_wid(h1_wid), .o_h1_wstrb(h1_wstrb), .o_h1_wlast(h1_wlast),
+        .o_h1_wvalid(h1_wvalid), .i_h1_wready(h1_wready), .i_h1_bid(h1_bid),
+        .i_h1_bresp(h1_bresp), .i_h1_bvalid(h1_bvalid), .o_h1_bready(h1_bready));
 
     // Progress: the master past the reset vector; the slave's PC has changed
     logic        r_m_ran, r_s_ran;

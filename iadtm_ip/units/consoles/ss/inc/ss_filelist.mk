@@ -94,6 +94,10 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_smpc.sv \
 	$(SS_HDL_DIRECTORY)/ss_cdblock.sv \
 	$(SS_HDL_DIRECTORY)/ss_scsp.sv \
+	$(SS_HDL_DIRECTORY)/ss_v1_axi.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_mem.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_erase.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_cmd.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_scroll.sv \
@@ -107,6 +111,8 @@ ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_b16_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_cdblock_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
+	$(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	$(SS_HVL_DIRECTORY)/ss_axi_hp_model.sv \
 	$(SS_HVL_DIRECTORY)/ss_ddr_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_ddr_arb_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_scu_tb.sv \

@@ -18,12 +18,13 @@
     3. SCSP: H'0200 to H'400 (as the BIOS writes it), a slot word and a DSP longword read
        back; +H'1400, past the SCSP's window, reads 0.
     4. VDP1: TVMR and FBCR read back as written; MODR = VER 1 with FBCR's EOS, DIE, DIL,
-       FCM and TVMR's VBE, TVM; EDSR 0; PTMR = 1 starts a draw: EDSR CEF.
+       FCM and TVMR's VBE, TVM; EDSR 0; PTMR = 1 starts a draw of a table with
+       END alone: EDSR CEF.
     5. VDP2: TVMD 0 after reset, then DISP with VRESO 240 lines read back; VRSIZE's
        VRAMSZ reads back, VER 0; TVSTAT's ODD 1, PAL 0; a BGON write reads back;
        +H'200 and +H'220, past the registers' window, read 0.
-    6. VDP2 timing: TVSTAT VBLANK goes 0, then 1 (a frame change): VDP1's EDSR = BEF
-       (the draw ended in the last frame), CEF 0.
+    6. VDP2 timing: TVSTAT VBLANK goes 0, and VDP1 draws; V-blank does not change the
+       frame (EDSR CEF still 1), its end does: EDSR = BEF, CEF 0.
     7. HCNT/VCNT: an EXTEN read just after H-blank starts latches them (HCT0 0, HCNT
        = 2 x a dot of 320-426, the line under 263), and a later read latches new
        values; with EXLTEN set a read latches nothing.
@@ -53,6 +54,7 @@
 
 #define SCU     0x25FE0000
 #define VDP1    0x25D00000
+#define VDP1V   0x25C00000
 #define VDP2    0x25F80000
 #define V2VRAM  0x25E00000
 #define V2CRAM  0x25F00000
@@ -194,8 +196,9 @@ _start:
         CHECKW  VDP1 + 0x00, 0xFFFF, 0x0009, 0x133
         CHECKW  VDP1 + 0x02, 0xFFFF, 0x0017, 0x134
         CHECKW  VDP1 + 0x16, 0xFFFF, 0x10B9, 0x135
+        WW      VDP1V + 0x00, 0x8000                /* a command table of END alone */
         WW      VDP1 + 0x04, 0x0001                 /* PTMR: draw now */
-        CHECKW  VDP1 + 0x10, 0xFFFF, 0x0002, 0x136  /* CEF */
+        WAITW   VDP1 + 0x10, 0x0002, 0x0002         /* CEF: END was read */
         CHECKW  VDP1 + 0x04, 0xFFFF, 0x0001, 0x137
         WW      VDP1 + 0x04, 0x0000
         CHECKW  VDP1 + 0x16, 0xFFFF, 0x10B9, 0x138  /* PTM1 0 */
@@ -217,7 +220,11 @@ _start:
 /*-------------------------------------------------------------- 6. VDP2 timing ---*/
         STEP    6
         WAITW   VDP2 + 0x004, 0x0008, 0x0000        /* out of V-blank */
-        WAITW   VDP2 + 0x004, 0x0008, 0x0008        /* into V-blank: frame change */
+        WW      VDP1 + 0x04, 0x0001                 /* a draw in this field */
+        WAITW   VDP1 + 0x10, 0x0002, 0x0002         /* CEF */
+        WAITW   VDP2 + 0x004, 0x0008, 0x0008        /* V-blank */
+        CHECKW  VDP1 + 0x10, 0x0002, 0x0002, 0x150  /* no change yet: CEF still */
+        WAITW   VDP2 + 0x004, 0x0008, 0x0000        /* and out: the frame changed */
         CHECKW  VDP1 + 0x10, 0xFFFF, 0x0001, 0x151  /* EDSR: BEF, CEF 0 */
 
 /*---------------------------------------------------------------- 7. HCNT/VCNT ---*/

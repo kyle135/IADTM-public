@@ -64,32 +64,31 @@ module ss_scu_sys_tb;
     wire ce_scsp = n[0], ce_68k = (n[1:0] == 2'd3);
     wire ce_smpc = (n[3:0] == 4'd15);
 
-    logic        clk352, cmem_req, cmem_we, cart_req, cart_we, v1_req, v1_we;
+    logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;
+    logic [19:3] v1_adr;
+    logic [3:0]  v1_len;
+    logic [63:0] v1_wdat, v1_rdat;
+    logic [7:0]  v1_wstrb;
+    logic        clk352, cmem_req, cmem_we, cart_req, cart_we;
     logic        s_req, s_we, cd_req, cd_we, sec_req, pix_ce, hs, vs, de, smp_ce;
     logic [4:0]  cmem_rgn, cart_rgn;
-    logic [19:0] cmem_ofs, v1_adr;
+    logic [19:0] cmem_ofs;
     logic [24:0] cart_ofs;
     logic [3:0]  cmem_be, cart_be;
     logic [31:0] cmem_wdat, cart_wdat, sec_lba, m_pc, s_pc;
     logic [18:0] s_adr, cd_adr;
-    logic [1:0]  v1_be, s_be, cd_be, owner;
-    logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
+    logic [1:0]  s_be, cd_be, owner;
+    logic [15:0] s_wdat, cd_wdat, snd_l, snd_r;
     logic [7:0]  r, g, b;
     logic        cmem_ready = 1'b0;
     logic [31:0] cmem_rdat = '0;
 
-    // VDP1's VRAM and framebuffers (1 MB) and sound RAM (512 KB) as bytes; be[1] is the
+    // Sound RAM (512 KB) as bytes (VDP1's memory is in u_v1mem); be[1] is the
     // even byte (bits 15-8). The cartridge reads a pattern of its address.
-    logic [7:0]  v1m [1048576];
     logic [7:0]  sm  [524288];
-    wire  [15:0] v1_rdat = {v1m[{v1_adr[19:1], 1'b0}], v1m[{v1_adr[19:1], 1'b1}]};
     wire  [15:0] s_rdat  = {sm[{s_adr[18:1], 1'b0}], sm[{s_adr[18:1], 1'b1}]};
     wire  [31:0] cart_rdat = {cart_ofs[15:2], 2'b00, ~cart_ofs[15:2], 2'b11} ^ 32'h5A3C_96E1;
     always @(posedge clk) begin
-        if (v1_req && v1_we) begin
-            if (v1_be[1]) v1m[{v1_adr[19:1], 1'b0}] <= v1_wdat[15:8];
-            if (v1_be[0]) v1m[{v1_adr[19:1], 1'b1}] <= v1_wdat[7:0];
-        end
         if (s_req && s_we) begin
             if (s_be[1]) sm[{s_adr[18:1], 1'b0}] <= s_wdat[15:8];
             if (s_be[0]) sm[{s_adr[18:1], 1'b1}] <= s_wdat[7:0];
@@ -105,8 +104,9 @@ module ss_scu_sys_tb;
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(cart_rdat),
-        .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
-        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_req),
+        .o_v1mem_req(v1_req), .o_v1mem_we(v1_we), .o_v1mem_adr(v1_adr),
+        .o_v1mem_len(v1_len), .o_v1mem_wdat(v1_wdat), .o_v1mem_wstrb(v1_wstrb),
+        .i_v1mem_gnt(v1_gnt), .i_v1mem_rvalid(v1_rvalid), .i_v1mem_rlast(v1_rlast),
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(s_rdat),
@@ -119,6 +119,11 @@ module ss_scu_sys_tb;
         .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
         .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
         .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
+
+    ss_v1mem_model u_v1mem (
+        .i_clk(clk), .i_rst_n(rst_n), .i_req(v1_req), .i_we(v1_we), .i_adr(v1_adr),
+        .i_len(v1_len), .i_wdat(v1_wdat), .i_wstrb(v1_wstrb), .o_gnt(v1_gnt),
+        .o_rvalid(v1_rvalid), .o_rlast(v1_rlast), .o_rdat(v1_rdat));
 
     int errors = 0;
     task automatic fail(input string s);
@@ -208,7 +213,6 @@ module ss_scu_sys_tb;
         void'($value$plusargs("STAY=%d", stay));
         for (int k = 0; k < 131072; k++) bios[k] = '0;
         for (int k = 0; k < 262144; k++) begin wraml[k] = '0; wramh[k] = '0; end
-        for (int k = 0; k < 1048576; k++) v1m[k] = '0;
         for (int k = 0; k < 524288; k++) sm[k] = '0;
         wramh[I_CFG] = stay;
         $readmemh(rom_file, bios);

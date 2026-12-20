@@ -49,8 +49,9 @@ Without `SS_BIOS` the "BIOS" is the dual test, and WRAM-H starts with its CFG wo
 | H'0250_0000 | 1 MB | VDP1: VRAM (512 KB), then framebuffers 0 and 1 (256 KB each) |
 
 Each byte keeps its Saturn address (big-endian), so a dump loads as it is; the A9 sees the longwords byte-swapped.
-`ss_ddr_arb` shares `ss_ddr` (one AXI transaction at a time) among the C-bus, sound RAM and VDP1, round robin; a
-lone C-bus cycle goes through on its first clock, so the CPUs' timing is as before when the other two are quiet.
+`ss_ddr_arb` shares `ss_ddr` (one AXI transaction at a time, S_AXI_HP0) between the C-bus and sound RAM, round robin; a
+lone C-bus cycle goes through on its first clock, so the CPUs' timing is as before when sound RAM is quiet. VDP1 has
+S_AXI_HP1 to itself through `ss_v1_axi` (Gate 6 step 2; simulated, not yet built or run on the board).
 
 ### What the board shows
 
@@ -83,6 +84,7 @@ A separate bitstream measures the DDR's latency through HP0 at the Saturn's cloc
 make probe_bit                 # hdl/ss_hp0_zedboard.sv with hdl/ss_hp0_probe.sv
 make probe_program             # ps7_init and the bitstream
 make probe_read [PROBE_RUNS=10] # Runs it and prints each latency's min, max and mean (sw/ss_hp0_probe.tcl)
+make probe_bit PROBE_HP=1      # The same on S_AXI_HP1, VDP1's port (not yet measured)
 make probe_sim                 # Its bench on the DDR model (also in sim_check)
 ```
 
@@ -108,6 +110,7 @@ clock slower per line fill. The rare 27-clock reads (refresh, presumably) are co
 | [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) | `ss`, `ss_ddr_arb`, `ss_ddr` and the clock enables |
 | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) | MMCM, PS7, LEDs, BTNC, VGA, EMIO read-back |
 | [`hdl/ss_vga_doubler.sv`](hdl/ss_vga_doubler.sv), [`hvl/ss_vga_doubler_tb.sv`](hvl/ss_vga_doubler_tb.sv) | The VGA line doubler and its bench |
+| [`hdl/ss_zedboard_ps7.sv`](hdl/ss_zedboard_ps7.sv) | The PS7 with HP0, HP1 and the EMIO GPIO |
 | [`hdl/ss_hp0_probe.sv`](hdl/ss_hp0_probe.sv), [`hdl/ss_hp0_zedboard.sv`](hdl/ss_hp0_zedboard.sv) | The HP0 latency probe and its top |
 | [`hvl/ss_zed_core_tb.sv`](hvl/ss_zed_core_tb.sv) | The core with the modelled DDR: the dual test, the AXI protocol, the clock enables' rates |
 | [`hvl/ss_hp0_probe_tb.sv`](hvl/ss_hp0_probe_tb.sv) | The probe on the DDR model |

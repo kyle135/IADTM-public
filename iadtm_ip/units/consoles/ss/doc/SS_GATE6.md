@@ -82,9 +82,10 @@ The port carries a beat a clock at best, and a read takes about 14 clocks to sta
 ([measured](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md#the-hp0-latency-probe)
 on HP0; HP1 is to be measured in step 2).
 
-**Order between the two ports.** The CPU writes VDP1's VRAM through HP0 and VDP1 reads it through
-HP1. `ss_ddr` waits for each write's answer, so a draw started after the last write sees
-it. In the other direction, the CPU's framebuffer accesses must wait until VDP1's writes have been answered.
+**Order.** Nothing orders HP0 against HP1, so everything in VDP1's memory goes through HP1, the
+CPU's accesses too. HP1 doesn't order its reads against its writes either: `ss_v1_axi` holds a read
+until the writes to the same half (VRAM or framebuffers) have been answered. A draw started after the
+CPU's last write therefore sees it.
 
 **Block RAM:** about one tile (the row buffer and the sprite line buffers), from 131 of 140 to
 132. **Logic:** 29,187 LUTs today; the [budget](SS_SCOPE.md#5-fit-budget-estimate)
@@ -130,6 +131,25 @@ which 305 are the sprite layer's:
   draw-end interrupt. This replaces Gate 3's decision J.
 - **The command walk:** jump, call, return, skip and end, with the three commands that set
   clipping and local coordinates.
+
+**Simulated (2026-12-20), not yet run on the board.** A drawing command still draws nothing, and takes no time.
+
+- **Modules:** `ss_v1_axi` (the AXI master), `ss_vdp1_mem` (the port shared by the display, the CPU,
+  the erase and the drawing, in that order), `ss_vdp1_erase`, `ss_vdp1_cmd` (the walk), and
+  `ss_vdp1` with the registers and the frame control.
+- **The change of buffers** comes just before the display starts, as chapter 2.1 says, not at the
+  start of V-blank. It is one line early, so that VDP2 can read its first line ahead.
+- **The erase** runs at the end of the field it belongs to, one line into V-blank, as fast as the memory
+  takes it. The console erases while it displays, which nobody can see from outside. If it is late,
+  the draw and the CPU's accesses to that framebuffer wait for it.
+- **Check `make vdp1_scenes`:** 300 random command tables and 60 erases against `vdp1_ref.py`, with other
+  CPU traffic, on a DDR model that gives no order between reads and writes; and directed tests
+  of table 4.3's modes, PTM, ENDR, restarts, EDSR, LOPR, COPR, END on every clock around a change, and
+  the device reset with reads on their way. At three memory speeds.
+- **35 planted bugs** in copies of the RTL are all caught. The first round missed three, and the bench was
+  tightened; a 36th changed nothing, because the logic it broke was redundant, and that logic is gone.
+- **Size:** `ss_vdp1` 359 LUTs and `ss_v1_axi` 79, synthesised alone; no block RAM. Before the drawing.
+- **Open:** HP1's latency on the board (`make probe_bit PROBE_HP=1`).
 
 ### Step 3: lines, polylines and polygons
 
@@ -190,3 +210,5 @@ Only a working Saturn can settle these (the user's does not power on). Each step
   dot with colour 0 but priority bits set is therefore shown.
 - **J. Rows of a scaled sprite** are picked by the same rule as the dots of a row; figure 6.5 only shows a row.
 - **K. MSB on with 8 bits a dot** sets bit 7 of the dot. The manual only describes it for 16 bits.
+- **L. When VDP1 looks at its registers:** FBCR and the change one line before the display starts, VBE one
+  line after V-blank starts. A draw whose END is read on the very clock of a change counts as ended.

@@ -576,7 +576,8 @@ Choices that only a real Saturn, or a document not yet in hand, can settle:
   the normal modes.
 - **J. VDP1 before Gate 6.** A draw takes no time: CEF sets as it starts. The frame
   changes at every V-blank start, with BEF taking CEF. The real VDP1 changes frames
-  as FBCR's FCM and FCT say, and that waits for Gate 6.
+  as FBCR's FCM and FCT say, and that waits for Gate 6. (Replaced in
+  [Gate 6 step 2](SS_GATE6.md#step-2-registers-frames-and-memory).)
 - **K. SCU registers before Gate 4.** VER reads 4; the value was not found in the
   documents at hand. IMS is H'BFFF after reset. The DMA registers' reset values
   (D0AD H'101, D0MD 7 and so on) and the write-only registers' reads are left to

@@ -13,7 +13,8 @@
 //      clock enables run at the ZedBoard's rates (ss_zed_core): one fabric clock of
 //      57.23 MHz, i_ce_sys at 26.8465 MHz (28.6364 MHz once the BIOS selects the 352
 //      mode), the dot clock a quarter of it, the SCSP at 22.5792 MHz, the SMPC at 4 MHz.
-//      Sound RAM and VDP1's VRAM and framebuffers are in the same DDR model, through
+//      VDP1's VRAM and framebuffers are behind ss_v1_axi in a DDR model of their own (the
+//      ZedBoard's HP1 port). Sound RAM is in the same DDR model as the C-bus's, through
 //      ss_ddr_arb, as on the board (ss_zed_core). No disc, no pad, no cartridge.
 //
 //      The log: each SMPC command (with IREG0), each CD block command (CR1-CR4 when CR4
@@ -88,21 +89,56 @@ module ss_bios_tb;
     //-----------------------------------------------------------------------------------
     // The Saturn, the bridge and the DDR model
     //-----------------------------------------------------------------------------------
-    logic        cmem_req, cmem_we, cart_req, cart_we, v1_req, v1_we;
+    logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;
+    logic [19:3] v1_adr;
+    logic [3:0]  v1_len;
+    logic [63:0] v1_wdat, v1_rdat;
+    logic [7:0]  v1_wstrb;
+    logic [31:0] h1_araddr;
+    logic [5:0]  h1_arid;
+    logic [3:0]  h1_arlen;
+    logic [1:0]  h1_arsize;
+    logic [1:0]  h1_arburst;
+    logic        h1_arvalid;
+    logic        h1_arready;
+    logic [63:0] h1_rdata;
+    logic [5:0]  h1_rid;
+    logic [1:0]  h1_rresp;
+    logic        h1_rlast;
+    logic        h1_rvalid;
+    logic        h1_rready;
+    logic [31:0] h1_awaddr;
+    logic [5:0]  h1_awid;
+    logic [3:0]  h1_awlen;
+    logic [1:0]  h1_awsize;
+    logic [1:0]  h1_awburst;
+    logic        h1_awvalid;
+    logic        h1_awready;
+    logic [63:0] h1_wdata;
+    logic [5:0]  h1_wid;
+    logic [7:0]  h1_wstrb;
+    logic        h1_wlast;
+    logic        h1_wvalid;
+    logic        h1_wready;
+    logic [5:0]  h1_bid;
+    logic [1:0]  h1_bresp;
+    logic        h1_bvalid;
+    logic        h1_bready;
+    logic        cmem_req, cmem_we, cart_req, cart_we;
     logic        s_req, s_we, cd_req, cd_we, sec_req, pix_ce, hs, vs, de, smp_ce;
     logic [4:0]  cmem_rgn, cart_rgn;
-    logic [19:0] cmem_ofs, v1_adr;
+    logic [19:0] cmem_ofs;
     logic [24:0] cart_ofs;
     logic [3:0]  cmem_be, cart_be;
     logic [31:0] cmem_wdat, cart_wdat, sec_lba, m_pc, s_pc;
     logic [18:0] s_adr, cd_adr;
-    logic [1:0]  v1_be, s_be, cd_be, owner;
-    logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
+    logic [1:0]  s_be, cd_be, owner;
+    logic [15:0] s_wdat, cd_wdat, snd_l, snd_r;
     logic [7:0]  r, g, b;
-    logic        cmem_burst, cmem_ready, d_err;
+    logic        cmem_burst, cmem_ready, d_err, v1_err;
     logic [31:0] cmem_rdat;
-    logic        s_ready, v1_ready;
-    logic [15:0] s_rdat, v1_rdat;
+    logic        s_ready;
+    logic [15:0] s_rdat;
     // ss_ddr's port, from ss_ddr_arb
     logic        d_req, d_we, d_burst, d_ready;
     logic [4:0]  d_rgn;
@@ -119,8 +155,9 @@ module ss_bios_tb;
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
-        .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
-        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_ready),
+        .o_v1mem_req(v1_req), .o_v1mem_we(v1_we), .o_v1mem_adr(v1_adr),
+        .o_v1mem_len(v1_len), .o_v1mem_wdat(v1_wdat), .o_v1mem_wstrb(v1_wstrb),
+        .i_v1mem_gnt(v1_gnt), .i_v1mem_rvalid(v1_rvalid), .i_v1mem_rlast(v1_rlast),
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
@@ -151,8 +188,8 @@ module ss_bios_tb;
         .o_c_ready(cmem_ready), .o_c_rdat(cmem_rdat),
         .i_s_req(s_req), .i_s_adr(s_adr), .i_s_we(s_we), .i_s_be(s_be),
         .i_s_wdat(s_wdat), .o_s_ready(s_ready), .o_s_rdat(s_rdat),
-        .i_v_req(v1_req), .i_v_adr(v1_adr), .i_v_we(v1_we), .i_v_be(v1_be),
-        .i_v_wdat(v1_wdat), .o_v_ready(v1_ready), .o_v_rdat(v1_rdat),
+        .i_v_req(1'b0), .i_v_adr('0), .i_v_we(1'b0), .i_v_be('0), .i_v_wdat('0),    // on HP1
+        .o_v_ready(), .o_v_rdat(),
         .o_req(d_req), .o_rgn(d_rgn), .o_ofs(d_ofs), .o_we(d_we), .o_be(d_be),
         .o_wdat(d_wdat), .o_burst(d_burst), .i_ready(d_ready), .i_rdat(d_rdat));
 
@@ -171,6 +208,31 @@ module ss_bios_tb;
         .i_awready(awready), .o_wdata(wdata), .o_wid(wid), .o_wstrb(wstrb),
         .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
         .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
+
+    ss_v1_axi #(.BASE(DDR_BASE + 32'h50_0000)) u_v1_axi (
+        .i_clk(clk), .i_rst_n(rst_n), .o_err(v1_err),
+        .i_req(v1_req), .i_we(v1_we), .i_adr(v1_adr), .i_len(v1_len), .i_wdat(v1_wdat),
+        .i_wstrb(v1_wstrb), .o_gnt(v1_gnt), .o_rvalid(v1_rvalid), .o_rlast(v1_rlast),
+        .o_rdat(v1_rdat),
+        .o_araddr(h1_araddr), .o_arid(h1_arid), .o_arlen(h1_arlen), .o_arsize(h1_arsize),
+        .o_arburst(h1_arburst), .o_arvalid(h1_arvalid), .i_arready(h1_arready), .i_rdata(h1_rdata),
+        .i_rid(h1_rid), .i_rresp(h1_rresp), .i_rlast(h1_rlast), .i_rvalid(h1_rvalid),
+        .o_rready(h1_rready), .o_awaddr(h1_awaddr), .o_awid(h1_awid), .o_awlen(h1_awlen),
+        .o_awsize(h1_awsize), .o_awburst(h1_awburst), .o_awvalid(h1_awvalid), .i_awready(h1_awready),
+        .o_wdata(h1_wdata), .o_wid(h1_wid), .o_wstrb(h1_wstrb), .o_wlast(h1_wlast),
+        .o_wvalid(h1_wvalid), .i_wready(h1_wready), .i_bid(h1_bid), .i_bresp(h1_bresp),
+        .i_bvalid(h1_bvalid), .o_bready(h1_bready));
+
+    ss_axi_hp_model #(.BASE(DDR_BASE + 32'h50_0000)) u_v1mem (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_araddr(h1_araddr), .i_arid(h1_arid), .i_arlen(h1_arlen), .i_arsize(h1_arsize),
+        .i_arburst(h1_arburst), .i_arvalid(h1_arvalid), .o_arready(h1_arready), .o_rdata(h1_rdata),
+        .o_rid(h1_rid), .o_rresp(h1_rresp), .o_rlast(h1_rlast), .o_rvalid(h1_rvalid),
+        .i_rready(h1_rready), .i_awaddr(h1_awaddr), .i_awid(h1_awid), .i_awlen(h1_awlen),
+        .i_awsize(h1_awsize), .i_awburst(h1_awburst), .i_awvalid(h1_awvalid), .o_awready(h1_awready),
+        .i_wdata(h1_wdata), .i_wid(h1_wid), .i_wstrb(h1_wstrb), .i_wlast(h1_wlast),
+        .i_wvalid(h1_wvalid), .o_wready(h1_wready), .o_bid(h1_bid), .o_bresp(h1_bresp),
+        .o_bvalid(h1_bvalid), .i_bready(h1_bready));
 
     ss_axi_ddr_model #(.BASE(DDR_BASE), .BYTES(6 << 20)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
@@ -249,7 +311,7 @@ module ss_bios_tb;
     int          n_snd = 0, n_v1 = 0, n_snd_nz = 0;    // 16-bit cycles through ss_ddr_arb
     always @(posedge clk) begin
         if (s_ready)  n_snd++;
-        if (v1_ready) n_v1++;
+        if (v1_req && v1_gnt) n_v1++;
     end
     logic        ivr_q = 1'b0;
     logic [26:0] ring_adr [32];

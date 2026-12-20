@@ -74,7 +74,9 @@ module ss_vdp2
     output logic          o_vblank_in,          // V-blank start pulse (SCU)
     output logic          o_vblank_out,         // V-blank end pulse (SCU)
     output logic          o_hblank_in,          // H-blank start pulse (SCU)
-    output logic          o_vblank,             // In V-blank (VDP1 buffer change)
+    output logic          o_vblank,             // In V-blank
+    output logic          o_v1_change,          // V-blank's last line starts (VDP1's frame)
+    output logic          o_v1_vberase,         // V-blank's second line starts (VDP1's erase)
     output logic          o_hres352,            // 352/704-wide mode (clock choice)
     //------------------------------------------//---------------------------------------
     // Video out                                // Descriptions
@@ -246,6 +248,7 @@ module ss_vdp2
             r_hcnt <= '0; r_vcnt <= '0;
             r_dot <= '0; r_line <= '0;
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
+            o_v1_change <= 1'b0; o_v1_vberase <= 1'b0;
             r_fetch <= 1'b0; r_slot <= '0;
             r_rd_idx <= '0; r_spec <= '0;
         end else begin
@@ -273,6 +276,7 @@ module ss_vdp2
 
             // the timing
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
+            o_v1_change <= 1'b0; o_v1_vberase <= 1'b0;
             if (i_ce_dot) begin
                 // the picture's reads: the 24 dots before a shown line, and the line
                 r_slot <= r_slot + 3'd1;
@@ -289,6 +293,8 @@ module ss_vdp2
                     end else begin
                         r_line <= r_line + 9'd1;
                         if (r_line + 9'd1 == w_vact) o_vblank_in <= 1'b1;
+                        if (r_line == w_vact)        o_v1_vberase <= 1'b1;
+                        if (r_line + 9'd1 == 9'(V_TOTAL - 1)) o_v1_change <= 1'b1;
                     end
                 end else begin
                     r_dot <= r_dot + 9'd1;

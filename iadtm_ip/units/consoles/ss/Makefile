@@ -161,7 +161,7 @@ ss_dual:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_DUAL_DIR)/sim -o Vss_dual_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_dual_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv $(SS_HVL_DIRECTORY)/ss_dual_tb.sv
 	cd $(SS_DUAL_DIR) && for c in 0 1; do \
 	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c || exit 1; \
 	    sim/Vss_dual_tb +ROM=dual.hex +CACHE=$$c +CE_GAP=3 +LAT=7 +verilator+seed+$$((7 + c)) || exit 1; \
@@ -190,7 +190,7 @@ bios_check:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_BIOS_DIR)/sim -o Vss_bios_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_bios_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_hp_model.sv $(SS_HVL_DIRECTORY)/ss_bios_tb.sv
 	cd $(SS_BIOS_DIR) && sim/Vss_bios_tb +BIOS="$(abspath $(BIOS))" $(SS_DDR_ARGS) \
 	    $(BIOS_ARGS) +VDP2_VB=$(SS_BIOS_VB) $(if $(filter-out 0,$(SS_BIOS_VB)),+TIMEOUT=400000000)
 	$(if $(filter-out 0,$(SS_BIOS_VB)),$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_ref.py \
@@ -209,7 +209,8 @@ ss_smpc:
 	$(VERILATOR) --binary --sv --timing --top-module ss_smpc_sys_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SMPC_DIR)/sim -o Vss_smpc_sys_tb \
-	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_smpc_sys_tb.sv
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_smpc_sys_tb.sv
 	cd $(SS_SMPC_DIR) && sim/Vss_smpc_sys_tb +ROM=smpc.hex && \
 	    sim/Vss_smpc_sys_tb +ROM=smpc.hex +CE_GAP=3 +LAT=7 +verilator+seed+11
 
@@ -226,7 +227,8 @@ ss_devregs:
 	$(VERILATOR) --binary --sv --timing --top-module ss_devregs_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_DEVREGS_DIR)/sim -o Vss_devregs_tb \
-	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_devregs_tb.sv
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_devregs_tb.sv
 	cd $(SS_DEVREGS_DIR) && sim/Vss_devregs_tb +ROM=devregs.hex && \
 	    sim/Vss_devregs_tb +ROM=devregs.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
 
@@ -241,7 +243,8 @@ scu_dma:
 	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SCU_DMA_DIR)/sim -o Vss_scu_sys_tb \
-	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_SCU_DMA_DIR) && sim/Vss_scu_sys_tb +ROM=scu.hex && \
 	    sim/Vss_scu_sys_tb +ROM=scu.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
 
@@ -255,7 +258,8 @@ vdp2_frames:
 	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_scu_sys_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_VDP2_FRAMES_DIR)/sim -o Vss_scu_sys_tb \
-	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_VDP2_FRAMES_DIR) && sim/Vss_scu_sys_tb +ROM=vdp2.hex +FRAMES=4 +DOT=8 +STAY=2 \
 	    +TIMEOUT=100000000
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_frames.py $(SS_VDP2_FRAMES_DIR)/programs/vdp2.elf \
@@ -365,7 +369,31 @@ vdp2_scenes:
 	for p in $$(seq 0 $$(($(VDP2_PARTS) - 1))); do \
 	    grep -hE 'FAIL|check|PASS' $(VDP2_OBJ)/part$$p.log; done; exit $$rc
 
-.PHONY: help sim vdp1_ref vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+# Gate 6 step 2 on (doc/SS_GATE6.md): ss_vdp1 on its DDR port against vdp1_ref.py, at the
+# expected latency, with random gaps, and with a slow memory, the three at once.
+VDP1_WALKS  ?= 300
+VDP1_ERASES ?= 60
+VDP1_SEED   ?= 1
+VDP1_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp1_scenes
+VDP1_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_v1_axi.sv ss_vdp1_mem.sv \
+                 ss_vdp1_erase.sv ss_vdp1_cmd.sv ss_vdp1.sv)
+vdp1_scenes:
+	mkdir -p $(VDP1_OBJ)/scenes
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_scenes.py $(VDP1_OBJ)/scenes --walks $(VDP1_WALKS) \
+	    --erases $(VDP1_ERASES) --seed $(VDP1_SEED)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_vdp1_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    -I$(SS_DIRECTORY)/hdl --Mdir $(VDP1_OBJ) -o ss_vdp1_tb $(VDP1_HDL) \
+	    $(SS_DIRECTORY)/hvl/ss_axi_hp_model.sv $(SS_DIRECTORY)/hvl/ss_vdp1_tb.sv \
+	    > $(VDP1_OBJ)/build.log 2>&1 || { grep -m10 '%Error' $(VDP1_OBJ)/build.log; exit 1; }
+	rc=0; pids=""; run() { n=$$1; shift; $(VDP1_OBJ)/ss_vdp1_tb +DIR=$(VDP1_OBJ)/scenes "$$@" \
+	        +verilator+seed+$$n > $(VDP1_OBJ)/run$$n.log 2>&1 & pids="$$pids $$!"; }; \
+	run 1; run 2 +HP_JITTER=6; run 3 +HP_RLAT=60 +HP_WLAT=40 +HP_JITTER=25; \
+	for p in $$pids; do wait $$p || rc=1; done; \
+	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
+	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
+
+.PHONY: help sim vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -423,6 +451,7 @@ help:
 	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
 	@echo "  vdp2_ref             - Gate 5: VDP2's reference model, checked"
 	@echo "  vdp1_ref             - Gate 6: VDP1's reference model, checked"
+	@echo "  vdp1_scenes          - Gate 6: VDP1 on its DDR port against that model"
 	@echo "  vdp2_scenes          - Gate 5: whole VDP2 frames against that model"
 	@echo "  vdp2_frames          - Gate 5: four VDP2 pictures set up by the SH-2, against the model"
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"

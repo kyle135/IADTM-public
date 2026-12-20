@@ -76,13 +76,16 @@ module ss
     //------------------------------------------//---------------------------------------
     // VDP1 VRAM and framebuffers               // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_v1mem_req,          // Cycle request
-    output logic [19:0]   o_v1mem_adr,          // Byte address (see ss_vdp1)
+    output logic          o_v1mem_req,          // Command (see ss_v1_axi)
     output logic          o_v1mem_we,           // Write
-    output logic [1:0]    o_v1mem_be,           // Byte enables
-    output logic [15:0]   o_v1mem_wdat,         // Write data
-    input  wire           i_v1mem_ready,        // Cycle done
-    input  wire  [15:0]   i_v1mem_rdat,         // Read data
+    output logic [19:3]   o_v1mem_adr,          // Byte address of the first beat
+    output logic [3:0]    o_v1mem_len,          // Beats - 1
+    output logic [63:0]   o_v1mem_wdat,         // Write data, lowest address on top
+    output logic [7:0]    o_v1mem_wstrb,        // Byte strobes, likewise
+    input  wire           i_v1mem_gnt,          // Command taken
+    input  wire           i_v1mem_rvalid,       // Read beat
+    input  wire           i_v1mem_rlast,        // Last beat of its read
+    input  wire  [63:0]   i_v1mem_rdat,         // Read data, lowest address on top
     //------------------------------------------//---------------------------------------
     // Sound RAM                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -170,6 +173,7 @@ module ss
     wire         w_dev_rst_n = i_rst_n && !w_dev_reset;   // SCU, VDP1, VDP2, SCSP
     logic        w_smpc_irq, w_pad_irq, w_scsp_irq, w_cd_irq, w_draw_end;
     logic        w_vblank_in, w_vblank_out, w_hblank_in, w_vblank, w_hres352;
+    logic        w_v1_change, w_v1_vberase;
 
     // SMPC port
     logic        w_smpc_ready;
@@ -536,6 +540,7 @@ module ss
     (   .i_clk       ( i_clk        ),
         .i_ce        ( i_ce_sys     ),
         .i_rst_n     ( w_dev_rst_n  ),
+        .i_mem_rst_n ( i_rst_n      ),
         .i_b_req     ( w_b_req && b_v1 ),
         .i_b_sel     ( (w_b_rgn == SS_RGN_VDP1_VRAM) ? 2'd0 :
                        (w_b_rgn == SS_RGN_VDP1_FB)   ? 2'd1 : 2'd2 ),
@@ -546,13 +551,17 @@ module ss
         .o_b_ready   ( w_v1_ready   ),
         .o_b_rdat    ( w_v1_rdat    ),
         .o_mem_req   ( o_v1mem_req  ),
-        .o_mem_adr   ( o_v1mem_adr  ),
         .o_mem_we    ( o_v1mem_we   ),
-        .o_mem_be    ( o_v1mem_be   ),
+        .o_mem_adr   ( o_v1mem_adr  ),
+        .o_mem_len   ( o_v1mem_len  ),
         .o_mem_wdat  ( o_v1mem_wdat ),
-        .i_mem_ready ( i_v1mem_ready ),
+        .o_mem_wstrb ( o_v1mem_wstrb ),
+        .i_mem_gnt   ( i_v1mem_gnt  ),
+        .i_mem_rvalid( i_v1mem_rvalid ),
+        .i_mem_rlast ( i_v1mem_rlast ),
         .i_mem_rdat  ( i_v1mem_rdat ),
-        .i_vblank    ( w_vblank     ),
+        .i_change    ( w_v1_change  ),
+        .i_vberase   ( w_v1_vberase ),
         .i_spr_req   ( w_spr_req    ),
         .i_spr_adr   ( w_spr_adr    ),
         .o_spr_ready ( w_spr_ready  ),
@@ -580,6 +589,8 @@ module ss
         .o_vblank_out ( w_vblank_out ),
         .o_hblank_in  ( w_hblank_in  ),
         .o_vblank     ( w_vblank     ),
+        .o_v1_change  ( w_v1_change  ),
+        .o_v1_vberase ( w_v1_vberase ),
         .o_hres352    ( w_hres352    ),
         .o_pix_ce     ( o_pix_ce     ),
         .o_r          ( o_r          ),

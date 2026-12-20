@@ -23,7 +23,8 @@
 #                                and the VGA line doubler's benches (probe_sim, vga_sim)
 #   make probe_bit | probe_program | probe_read [PROBE_RUNS=n]
 #                                the HP0 latency probe (hdl/ss_hp0_zedboard.sv), whose
-#                                numbers go into SS_DDR_RLAT, SS_DDR_RGAP and SS_DDR_WLAT
+#                                numbers go into SS_DDR_RLAT, SS_DDR_RGAP and SS_DDR_WLAT;
+#                                PROBE_HP=1 measures HP1, VDP1's port
 #
 # The core is iadtm_ip/units/consoles/ss. Without SS_BIOS the "BIOS" is the dual test
 # (both SH-2s; its result words in WRAM-H, which `make read` shows), with SS_CACHE=1 its
@@ -107,7 +108,7 @@ endif
 TOP        := ss_zedboard_top
 RUN_DIR    := $(BUILD_DIR)/$(TOP)
 BIT        := $(RUN_DIR)/$(TOP).bit
-SOURCES    := $(CORE_SOURCES) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(SS_ROOT)/hdl/$(TOP).sv
+SOURCES    := $(CORE_SOURCES) $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
 
 bit:
 	mkdir -p $(RUN_DIR)
@@ -136,7 +137,7 @@ SIM_EXTRA     ?= $(if $(filter scu_probe,$(SS_TEST)),+TIMEOUT=2000000000,)
 DDR_ARGS       = +DDR_RLAT=$(SS_DDR_RLAT) +DDR_RGAP=$(SS_DDR_RGAP) +DDR_WLAT=$(SS_DDR_WLAT)
 SIM_DIR    := $(BUILD_DIR)/sim
 SIM_BIN    := $(SIM_DIR)/obj_dir/Vss_zed_core_tb
-DDR_MODEL  := $(SS_CORE)/hvl/ss_axi_ddr_model.sv
+DDR_MODEL  := $(SS_CORE)/hvl/ss_axi_ddr_model.sv $(SS_CORE)/hvl/ss_axi_hp_model.sv
 
 $(SIM_BIN): $(CORE_SOURCES) $(DDR_MODEL) $(SS_ROOT)/hvl/ss_zed_core_tb.sv
 	mkdir -p $(SIM_DIR)
@@ -165,11 +166,12 @@ sim_check: sim probe_sim vga_sim
 # The HP0 latency probe: its own bitstream (hdl/ss_hp0_zedboard.sv), its bench
 #----------------------------------------------------------------------------------------
 PROBE_TOP  := ss_hp0_zedboard
-PROBE_DIR  := $(BUILD_DIR)/$(PROBE_TOP)
+PROBE_HP   ?= 0
+PROBE_DIR  := $(BUILD_DIR)/$(PROBE_TOP)$(if $(filter 1,$(PROBE_HP)),_hp1)
 PROBE_BIT  := $(PROBE_DIR)/$(PROBE_TOP).bit
 PROBE_RUNS ?= 10
 PROBE_SOURCES := $(SS_ROOT)/hdl/ss_hp0_probe.sv $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
-	$(SS_ROOT)/hdl/$(PROBE_TOP).sv
+	$(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(PROBE_TOP).sv
 
 probe_bit:
 	mkdir -p $(PROBE_DIR)
@@ -178,7 +180,7 @@ probe_bit:
 	cd $(PROBE_DIR) && XILINX_IMPL_BIT=1 $(VIVADO) \
 		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
 		-tclargs $(PROBE_TOP) $(PART) $(PROBE_DIR)/sources.f $(PROBE_DIR)/includes.f \
-		$(SS_ROOT)/syn/$(PROBE_TOP).xdc $(DEFINES)
+		$(SS_ROOT)/syn/$(PROBE_TOP).xdc $(DEFINES) $(if $(filter 1,$(PROBE_HP)),PROBE_HP1)
 
 probe_program:
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(PROBE_BIT) $(PS7_INIT) $(HW_SERVER)

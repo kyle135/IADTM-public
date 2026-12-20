@@ -60,16 +60,21 @@ module ss_smpc_sys_tb;
     wire ce_dot = n[0], ce_scsp = n[0], ce_68k = (n[1:0] == 2'd3);
     wire ce_smpc = (n[3:0] == 4'd15);
 
-    logic        clk352, cmem_req, cmem_we, cart_req, cart_we, v1_req, v1_we;
+    logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;
+    logic [19:3] v1_adr;
+    logic [3:0]  v1_len;
+    logic [63:0] v1_wdat, v1_rdat;
+    logic [7:0]  v1_wstrb;
+    logic        clk352, cmem_req, cmem_we, cart_req, cart_we;
     logic        s_req, s_we, cd_req, cd_we, sec_req, pix_ce, hs, vs, de, smp_ce;
     logic [4:0]  cmem_rgn, cart_rgn;
-    logic [19:0] cmem_ofs, v1_adr;
+    logic [19:0] cmem_ofs;
     logic [24:0] cart_ofs;
     logic [3:0]  cmem_be, cart_be;
     logic [31:0] cmem_wdat, cart_wdat, sec_lba, m_pc, s_pc;
     logic [18:0] s_adr, cd_adr;
-    logic [1:0]  v1_be, s_be, cd_be, owner;
-    logic [15:0] v1_wdat, s_wdat, cd_wdat, snd_l, snd_r;
+    logic [1:0]  s_be, cd_be, owner;
+    logic [15:0] s_wdat, cd_wdat, snd_l, snd_r;
     logic [7:0]  r, g, b;
     logic        cmem_ready = 1'b0;
     logic [31:0] cmem_rdat = '0;
@@ -83,9 +88,10 @@ module ss_smpc_sys_tb;
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
         .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
-        .o_v1mem_req(v1_req), .o_v1mem_adr(v1_adr), .o_v1mem_we(v1_we),
-        .o_v1mem_be(v1_be), .o_v1mem_wdat(v1_wdat), .i_v1mem_ready(v1_req),
-        .i_v1mem_rdat(16'h0),
+        .o_v1mem_req(v1_req), .o_v1mem_we(v1_we), .o_v1mem_adr(v1_adr),
+        .o_v1mem_len(v1_len), .o_v1mem_wdat(v1_wdat), .o_v1mem_wstrb(v1_wstrb),
+        .i_v1mem_gnt(v1_gnt), .i_v1mem_rvalid(v1_rvalid), .i_v1mem_rlast(v1_rlast),
+        .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(16'h0),
         .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
@@ -97,6 +103,11 @@ module ss_smpc_sys_tb;
         .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
         .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
         .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
+
+    ss_v1mem_model u_v1mem (
+        .i_clk(clk), .i_rst_n(rst_n), .i_req(v1_req), .i_we(v1_we), .i_adr(v1_adr),
+        .i_len(v1_len), .i_wdat(v1_wdat), .i_wstrb(v1_wstrb), .o_gnt(v1_gnt),
+        .o_rvalid(v1_rvalid), .o_rlast(v1_rlast), .o_rdat(v1_rdat));
 
     int errors = 0;
     task automatic fail(input string s);

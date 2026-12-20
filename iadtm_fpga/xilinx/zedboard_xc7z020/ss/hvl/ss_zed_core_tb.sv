@@ -53,6 +53,36 @@ module ss_zed_core_tb;
     logic [7:0]  wstrb;
     logic        wlast, wvalid, wready, bvalid, bready;
     logic        ddr_err, clk352;
+    logic [31:0] h1_araddr;
+    logic [5:0]  h1_arid;
+    logic [3:0]  h1_arlen;
+    logic [1:0]  h1_arsize;
+    logic [1:0]  h1_arburst;
+    logic        h1_arvalid;
+    logic        h1_arready;
+    logic [63:0] h1_rdata;
+    logic [5:0]  h1_rid;
+    logic [1:0]  h1_rresp;
+    logic        h1_rlast;
+    logic        h1_rvalid;
+    logic        h1_rready;
+    logic [31:0] h1_awaddr;
+    logic [5:0]  h1_awid;
+    logic [3:0]  h1_awlen;
+    logic [1:0]  h1_awsize;
+    logic [1:0]  h1_awburst;
+    logic        h1_awvalid;
+    logic        h1_awready;
+    logic [63:0] h1_wdata;
+    logic [5:0]  h1_wid;
+    logic [7:0]  h1_wstrb;
+    logic        h1_wlast;
+    logic        h1_wvalid;
+    logic        h1_wready;
+    logic [5:0]  h1_bid;
+    logic [1:0]  h1_bresp;
+    logic        h1_bvalid;
+    logic        h1_bready;
     logic [31:0] m_pc, s_pc, ce_count;
     logic [1:0]  owner;
 
@@ -67,7 +97,28 @@ module ss_zed_core_tb;
         .o_awsize(awsize), .o_awburst(awburst), .o_awvalid(awvalid),
         .i_awready(awready), .o_wdata(wdata), .o_wid(wid), .o_wstrb(wstrb),
         .o_wlast(wlast), .o_wvalid(wvalid), .i_wready(wready), .i_bid(bid),
-        .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready));
+        .i_bresp(bresp), .i_bvalid(bvalid), .o_bready(bready),
+        .o_h1_araddr(h1_araddr), .o_h1_arid(h1_arid), .o_h1_arlen(h1_arlen),
+        .o_h1_arsize(h1_arsize), .o_h1_arburst(h1_arburst), .o_h1_arvalid(h1_arvalid),
+        .i_h1_arready(h1_arready), .i_h1_rdata(h1_rdata), .i_h1_rid(h1_rid),
+        .i_h1_rresp(h1_rresp), .i_h1_rlast(h1_rlast), .i_h1_rvalid(h1_rvalid),
+        .o_h1_rready(h1_rready), .o_h1_awaddr(h1_awaddr), .o_h1_awid(h1_awid),
+        .o_h1_awlen(h1_awlen), .o_h1_awsize(h1_awsize), .o_h1_awburst(h1_awburst),
+        .o_h1_awvalid(h1_awvalid), .i_h1_awready(h1_awready), .o_h1_wdata(h1_wdata),
+        .o_h1_wid(h1_wid), .o_h1_wstrb(h1_wstrb), .o_h1_wlast(h1_wlast),
+        .o_h1_wvalid(h1_wvalid), .i_h1_wready(h1_wready), .i_h1_bid(h1_bid),
+        .i_h1_bresp(h1_bresp), .i_h1_bvalid(h1_bvalid), .o_h1_bready(h1_bready));
+
+    ss_axi_hp_model #(.BASE(BASE + 32'h50_0000)) u_v1mem (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_araddr(h1_araddr), .i_arid(h1_arid), .i_arlen(h1_arlen), .i_arsize(h1_arsize),
+        .i_arburst(h1_arburst), .i_arvalid(h1_arvalid), .o_arready(h1_arready), .o_rdata(h1_rdata),
+        .o_rid(h1_rid), .o_rresp(h1_rresp), .o_rlast(h1_rlast), .o_rvalid(h1_rvalid),
+        .i_rready(h1_rready), .i_awaddr(h1_awaddr), .i_awid(h1_awid), .i_awlen(h1_awlen),
+        .i_awsize(h1_awsize), .i_awburst(h1_awburst), .i_awvalid(h1_awvalid), .o_awready(h1_awready),
+        .i_wdata(h1_wdata), .i_wid(h1_wid), .i_wstrb(h1_wstrb), .i_wlast(h1_wlast),
+        .i_wvalid(h1_wvalid), .o_wready(h1_wready), .o_bid(h1_bid), .o_bresp(h1_bresp),
+        .o_bvalid(h1_bvalid), .i_bready(h1_bready));
 
     ss_axi_ddr_model #(.BASE(BASE), .BYTES(6 << 20)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
