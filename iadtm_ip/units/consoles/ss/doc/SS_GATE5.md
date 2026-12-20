@@ -1,8 +1,8 @@
 # Saturn Gate 5: VDP2 scroll planes
 
 `FEAT-082`, Gate 5 of [`SS_GATES.md`](SS_GATES.md#gate-5). Author: Kyle D. Gilsdorf.
-**Status (2026-12-19): steps 1-6 of 7 pass in simulation, and VDP2's frames are right on the
-board by their checksums. Still open in step 7: the picture on the monitor, confirmed by eye.**
+**Status (2026-12-20): the checks of all seven steps pass, in simulation and on the board. Open: the
+[choices marked VERIFY](#decisions-marked-verify), which need a working Saturn.**
 
 Gate 3 left VDP2 as a register file with its display timing: V-blank and H-blank reach
 the SCU, VRAM and colour RAM read 0, and there is no picture. Gate 5 gives it the two
@@ -295,7 +295,10 @@ random scenes cover each colour depth, reduction, bitmap size and pattern name l
 - **Run on the board** (2026-12-19): step 6's four pictures have the model's CRC-32s, and so
   does the US BIOS's language screen (1F3E83FB, the same at frames 960, 1,194 and 1,405). The
   dual test and `scu.S` pass, with no DDR error. The checksum is taken before the line
-  doubler, so the VGA signal itself still needs a look at the monitor.
+  doubler; after it, webcam photos of the VGA monitor (2026-12-20) show the language screen steady
+  and complete. Its dark green panel can't be judged from the photos, as the webcam sees
+  the monitor's upper part too dark; white text shows that the green signal works. The BIOS
+  had run 11.5 hours by then, 2.5 million frames, with the same checksum and no DDR error.
 - **On the board**, when the user gives it: the test programs' pictures, read back or
   photographed against the model's; then the US BIOS's picture. The dual test and
   `scu.S` still pass.

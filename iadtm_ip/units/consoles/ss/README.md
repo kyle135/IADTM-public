@@ -20,7 +20,7 @@ memory plan, fit budget and risks.
 | --- | --- |
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17) |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes (in simulation); a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
-| **Missing** | The sprite layer, the picture on the board's VGA port, sound, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
+| **Missing** | The sprite layer, sound, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
 | **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
 | **Biggest risk** | The fit: the estimate is 57,600-79,600 LUTs against the XC7Z020's 53,200, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
@@ -121,7 +121,7 @@ programs; see [what counts as evidence](doc/SS_GATES.md#evidence).
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md) | Hardware Verified for Gate 3's dual test (2026-12-16); the US BIOS starts on it (2026-12-17). No picture, sound, pad or disc yet |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md) | Hardware Verified for Gate 3's dual test (2026-12-16); the US BIOS starts on it (2026-12-17) and shows its language screen on the VGA port (2026-12-20). No sound, pad or disc yet |
 
 ## Gates
 
