@@ -38,6 +38,9 @@ iadtm_ip/units/cpu/mot_68000                gate13
 iadtm_ip/units/cpu/ricoh_5a22               regression
 iadtm_ip/units/cpu/sony_spc700              check
 iadtm_ip/units/cpu/zil_z80                  sw_regression
+iadtm_ip/units/consoles/ss                  sh2_trace
+iadtm_ip/units/consoles/ss                  sh2_trace_ce
+iadtm_ip/units/consoles/ss                  sh2_timing
 
 # Other unit benches
 iadtm_ip/units/consoles/nes                 nes_mapper4_check
@@ -107,6 +110,7 @@ iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_v_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_w_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_interrupt_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_compat_check
+iadtm_fpga/xilinx/ml505_xc5vlx50t/pcie_only                 check
 iadtm_fpga/xilinx/zedboard_xc7z020                          sd_check
 iadtm_fpga/xilinx/zedboard_xc7z020/md                       sim_check
 iadtm_fpga/xilinx/zedboard_xc7z020/ng                       sim_check
@@ -154,6 +158,7 @@ skip iadtm_fpga/xilinx/zedboard_xc7z020/snes                 benches are the tar
 skip iadtm_fpga/xilinx/zedboard_xc7z020/ss                   benches are the targets above
 skip iadtm_fpga/xilinx/zedboard_xc7z020/tg16                 benches are the targets above
 skip iadtm_ip/units/peripheral/pmod/iCESugar_usbhost Verilator has no highz drive strength: questa_all above
+skip iadtm_fpga/xilinx/ml505_xc5vlx50t/pcie_only             bench is check above
 skip iadtm_ip/units/cpu/huc_6280                   benches are the gate targets above
 skip iadtm_ip/units/cpu/sony_spc700                bench is check above
 skip iadtm_ip/units/cpu/hit_sh2                    benches are consoles/ss sh2_trace, sh2_trace_ce and sh2_timing
