@@ -297,6 +297,7 @@ module mips32_1x4 #(
                                   w_dc_load_miss[core_id], w_ic_fill[core_id]}),
 
                 // Cache maintenance (CACHE I-invalidate / SYNCI)
+                .o_store_pending     (    ),  // POSTED_STORES = 0
                 .o_icache_invalidate (w_icache_invalidate[core_id]),
                 .o_dcache_invalidate (w_dcache_invalidate[core_id]),
 

@@ -39,12 +39,17 @@
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
 //---------------------------------------------------------------------------------------
 `default_nettype none
+// mips32_1's POSTED_STORES, for builds that do not set the parameter (the benches)
+`ifndef PS1_POSTED_STORES
+`define PS1_POSTED_STORES 0
+`endif
 module ps1_cpu
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
     parameter bit FPU_ENABLE = 1'b0,    // 1: the R3010 FPA (a test build; the PS1 has none)
     parameter bit TLB_ENABLE = 1'b0,    // 1: the R3000's TLB (a test build; the PS1 has none)
+    parameter int POSTED_STORES = `PS1_POSTED_STORES,    // mips32_1's: stores that do not hold the pipeline (1; 2 needs overlapped transfers)
     parameter bit DCACHE     = 1'b1     // 1: the 4 KB main RAM data cache (the PS1 has none)
 )  (//----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -120,6 +125,7 @@ module ps1_cpu
     logic [127:0] r_iline_data;
     // Cache isolation
     logic         w_isc_store;
+    logic         w_store_pending;      // A posted store is still in the core: no fetch may pass it
     logic [31:0]  w_isc_addr;
 
     mips32_1 #(
@@ -129,7 +135,8 @@ module ps1_cpu
         .R3000A              ( 1'b1                   ),
         .R3000A_PRID         ( 32'h0000_0002          ),
         .TLB_ENABLE          ( TLB_ENABLE             ),
-        .WRITE_STROBES       ( 1'b1                   )
+        .WRITE_STROBES       ( 1'b1                   ),
+        .POSTED_STORES       ( POSTED_STORES          )
     ) u_cpu (
         .i_clk               ( i_clk                  ),
         .i_rst_n             ( i_rst_n                ),
@@ -178,6 +185,7 @@ module ps1_cpu
         .o_cop2_cmd_valid    ( o_cop2_cmd_valid       ),
         .i_cop2_busy         ( i_cop2_busy            ),
         .i_cop2_cond         ( 8'd0                   ),
+        .o_store_pending     ( w_store_pending        ),
         .o_isc_store         ( w_isc_store            ),
         .o_isc_addr          ( w_isc_addr             ),
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
@@ -221,11 +229,11 @@ module ps1_cpu
     wire         w_i_start  = !r_i_busy && w_i_hsel && w_i_htrans[1];
     wire         w_pf_match = w_i_hprot[3] && (w_i_haddr[31:2] == r_pf_adr[31:2]);
     wire         w_pf_hit   = w_i_start && w_i_hprot[3] && (w_i_haddr[31:3] == r_pb_adr) &&
-                              r_pb_v[w_i_haddr[2]];
+                              r_pb_v[w_i_haddr[2]] && !w_store_pending;
     // After a hit: the line's next word is neither in the buffer nor on its way
     wire         w_pf_more  = (w_i_haddr[3:2] != 2'd3) && !r_pf_busy &&
                               (w_i_haddr[2] || !r_pb_v[1]);
-    wire         w_pf_join  = w_i_start && w_pf_match && r_pf_busy;
+    wire         w_pf_join  = w_i_start && w_pf_match && r_pf_busy && !w_store_pending;
     assign w_i_hready = !r_i_busy || r_i_resp;
     assign w_i_hrdata = r_i_rdat;
     // The first cycle of a data phase: the memories below were read in the address phase
@@ -280,7 +288,7 @@ module ps1_cpu
     // The access brings a line's lower word and, beside it, its upper word
     wire         w_pair       = i_bus_pair && !r_bus_adr[2] && (r_pf_busy || r_i_cacheable);
     // A store may be to a word read ahead: the buffer is dropped
-    wire         w_pb_drop    = (r_d_busy && r_d_we) || (w_d_start && w_d_hwrite);
+    wire         w_pb_drop    = w_store_pending || (r_d_busy && r_d_we) || (w_d_start && w_d_hwrite);
     wire         w_d_start    = !r_d_busy && w_d_hsel && w_d_htrans[1];
     wire         w_d_want     = r_d_busy && !r_d_issued && !r_d_spad && !w_dc_hit &&
                                 !(r_d_we && i_snoop_we);
@@ -392,7 +400,7 @@ module ps1_cpu
                         r_bus_re      <= 1'b1;
                         r_internal    <= is_internal(w_d_haddr);
                         r_bus_state   <= S_ISSUE;
-                    end else if (w_i_start && !w_pf_hit) begin
+                    end else if (w_i_start && !w_pf_hit && !w_store_pending) begin
                         r_i_issued    <= 1'b1;
                         r_bus_is_d    <= 1'b0;
                         r_bus_adr     <= {w_i_haddr[31:2], 2'b00};
@@ -401,7 +409,7 @@ module ps1_cpu
                         r_bus_re      <= 1'b1;
                         r_internal    <= 1'b0;
                         r_bus_state   <= S_ISSUE;
-                    end else if (w_i_want) begin
+                    end else if (w_i_want && !w_store_pending) begin
                         r_i_issued    <= 1'b1;
                         r_bus_is_d    <= 1'b0;
                         r_bus_adr     <= {r_i_adr[31:2], 2'b00};
@@ -410,7 +418,7 @@ module ps1_cpu
                         r_bus_re      <= 1'b1;
                         r_internal    <= 1'b0;
                         r_bus_state   <= S_ISSUE;
-                    end else if (r_pf_want) begin
+                    end else if (r_pf_want && !w_store_pending) begin
                         r_pf_busy     <= 1'b1;
                         r_bus_is_d    <= 1'b0;
                         r_bus_adr     <= r_pf_adr;

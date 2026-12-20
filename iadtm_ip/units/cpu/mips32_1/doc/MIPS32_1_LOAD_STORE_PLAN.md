@@ -1,6 +1,6 @@
 # mips32_1: loads and stores that do not hold the pipeline
 
-Status: **step 1 done (2026-12-20), steps 2 to 5 not started**. Part of `FEAT-091`
+Status: **step 1 done, step 2's core half built and simulated (2026-12-20); step 2's `ps1_cpu` half and steps 3 to 5 open**. Part of `FEAT-091`
 ([GitHub #259](https://github.com/kyle135/IADTM-public/issues/259)): the PS1's 3D scenes on the ZedBoard are
 limited by the CPU. The change is to the shared core, so every step is behind a parameter that is off by default.
 
@@ -138,6 +138,54 @@ What has to change with it:
 | The trace monitor expects a store's acknowledge while the store holds EX | It needs a queue of stores to match |
 
 The core has no data bus errors. If it gains them, a posted store's error will be imprecise.
+
+#### As built (the core's half)
+
+| `POSTED_STORES` | Stores | Needs from the bus |
+|---|---|---|
+| 0 (default) | Hold EX, as before | |
+| 1 | Leave EX into the buffer; one transfer at a time on the bus | Nothing new: `ps1_cpu` runs it as it is |
+| 2 | The same, and an address phase may overlap a posted store's data phase | A completer that takes an address phase in the clock its `HREADY` ends a data phase |
+
+- With the buffer empty and the port free, a store's address phase is in the clock it is in EX, not one later. It goes into
+  the buffer only if the bus does not take it then. Whether EX moves still depends on the buffer's registers alone.
+- Everything else (loads, SC, two-beat stores) waits in EX until the buffer is empty. At setting 2 a load's address phase
+  may overlap the last posted store's data phase.
+- **MFC0, MTC0, RFE and isolated stores wait in EX** until the last data phase has ended and one clock more. So interrupts are not
+  enabled before an earlier store has cleared the one pending. An interrupt that is already enabled does not wait for stores.
+- **`o_store_pending`** is high while a store is in the buffer or in its data phase. A fetch that goes to the bus must wait
+  while it is; `ps1_cpu` does so, and drops its read-ahead. The line buffers are invalidated both when the store leaves EX
+  and when its data phase ends.
+
+The bus at setting 2, for two stores and a load (`S1` finds the port free; no wait states):
+
+```
+clock        1      2      3      4
+EX           S1     S2     L      L ...
+HTRANS       NONSEQ NONSEQ NONSEQ IDLE
+HADDR        S1     S2     L
+HWDATA/HRDATA       S1     S2     L
+```
+
+With `HREADY` low in clock 2, `S2`'s address phase stays as it is until `HREADY` is high, and `S2` has left EX meanwhile.
+A load never has an address phase of another access over its data phase.
+
+Simulated on 2026-12-20 (nothing built for the board yet):
+
+| | Off | Setting 1 | Setting 2 |
+|---|---|---|---|
+| `load_store.S` on `ps1_cpu`, clocks | 25,883 | 22,952 | needs `ps1_cpu`'s half |
+| 20 random `mem` programs (interrupts land elsewhere, so the instructions differ a little) | 646,551 | 618,190 | |
+| 40,000 random accesses on a pipelined memory (`verilator_posted_smoke`) | 190,152 | 153,853 | 134,507 |
+
+Copies with a fault, to see whether the tests notice:
+
+| Fault | Caught by |
+|---|---|
+| A posted completion sets the holdoff | every cached program, and the standalone bench |
+| A store enters a full buffer | the standalone bench |
+| MTC0 and RFE do not wait | `posted_stores.S` |
+| Fetches do not wait for `o_store_pending` | **nothing yet**, at 0 to 15 wait states: `ps1_cpu` serves data before fetches, which hides it. The wait stays |
 
 ### Loads (parameter `LOAD_SLOT`)
 

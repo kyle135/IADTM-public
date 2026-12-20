@@ -37,7 +37,11 @@ module data_memory
     parameter int       D = 32,            // Bit-Width of Data busses
     parameter bit       WRITE_STROBES = 1'b0,// 1: SWL/SWR go out as one word beat whose
                                            // lanes HWSTRB names (a bus with byte enables)
-    parameter bit       BIG_ENDIAN = 1'b0  // 1: big-endian (BE-32) byte lanes (FEAT-051 step 8)
+    parameter bit       BIG_ENDIAN = 1'b0, // 1: big-endian (BE-32) byte lanes (FEAT-051 step 8)
+    parameter int       POSTED_STORES = 0  // 1: a single-beat store leaves EX into a two-entry
+                                           // buffer; 2: and an address phase may overlap the
+                                           // data phase of the posted store before it (the
+                                           // completer must take it). doc/MIPS32_1_LOAD_STORE_PLAN.md
 )  (//-------------------------------------//--------------------------------------------
     // Global Signals                      // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -56,6 +60,9 @@ module data_memory
     input  wire         memory_write,       // Memory Write request
     output logic [D-1:0] memory_read_data,   // Loaded data (sign/zero-extended, merged)
     output logic        memory_stall,       // Pipeline stall (transaction in progress)
+    output logic        o_store_pending,    // A posted store has not finished its data phase
+    output logic        o_store_done,       // A posted store's data phase ends this cycle...
+    output logic [A-1:0] o_store_addr,      // ...and this is its address
     output logic        memory_align_fault,  // Alignment exception
     output logic        memory_sc_fail,      // Store-Conditional failure indicator
     output logic        memory_load_done,    // The load's read returned: its holdoff cycle (EJTAG)
@@ -149,6 +156,35 @@ module data_memory
     logic [A-1:0] haddr2_c;            // Second beat address
     logic [  2:0] hsize2_c;            // Second beat size
     logic         done_c;              // The last data phase of the access completes
+
+    //-----------------------------------------------------------------------------------
+    // Posted stores. A store leaves EX when the buffer has room, which a register says, so
+    // HREADY never decides whether EX moves. With the buffer empty and the port free its
+    // address phase is the same cycle's (from EX); if the bus does not take it, or the port
+    // is busy, it waits in the buffer. Everything else waits in EX until the buffer is empty.
+    //-----------------------------------------------------------------------------------
+    localparam bit POST    = (POSTED_STORES != 0);
+    localparam bit OVERLAP = (POSTED_STORES > 1);
+    typedef struct packed {
+        logic [A-1:0]   addr;
+        logic [A-1:0]   haddr;
+        logic [2:0]     hsize;
+        logic [D/8-1:0] wstrb;
+        logic [D-1:0]   wdata;
+        logic [5:0]     op;
+        logic           cacheable;
+    } store_t;
+    store_t       sb_r [0:1];          // Entry 0 is the older
+    logic [1:0]   sb_cnt_r;            // Stores in the buffer
+    logic         cur_post_r;          // The data phase in progress is a posted store's
+    store_t       ex_store_c;          // The store in EX
+    logic         own_c;               // The transfer in progress belongs to EX's instruction
+    logic         post_c;              // EX holds a store that may be posted
+    logic         push_c;              // ... and it leaves EX this cycle
+    logic         direct_c;            // EX holds an access that goes out itself
+    logic         port_c;              // The port can present an address phase
+    logic         take_c;              // The bus takes the address phase presented
+    logic         from_sb_c;           // It is the buffer's
 
     //-----------------------------------------------------------------------------------
     // Determine HSIZE and check alignment based on opcode
@@ -300,7 +336,49 @@ module data_memory
                                     (memory_op_code == SWC1)  ||
                                     (memory_op_code == LWC2)  ||
                                     (memory_op_code == SWC2);
-    assign seq_transfer_c = burst_active_r && word_burst_candidate_c &&
+    assign own_c     = (state_r != S_IDLE) && !cur_post_r;
+    assign post_c    = POST && memory_write && !suppress_store_c && !need2_c
+                       && (memory_op_code != SC_OP) && !own_c && !holdoff_accept_r;
+    assign push_c    = post_c && !sb_cnt_r[1];
+    assign from_sb_c = POST && (sb_cnt_r != 2'd0);
+    assign direct_c  = is_active_c && !suppress_store_c && !holdoff_accept_r
+                       && (!POST || (!post_c && !own_c && !from_sb_c));
+    assign port_c    = (state_r == S_IDLE) || (OVERLAP && (state_r == S_DATA) && cur_post_r);
+    assign take_c    = port_c && HREADY && (from_sb_c || push_c || direct_c);
+    assign ex_store_c.addr      = memory_address;
+    assign ex_store_c.haddr     = haddr1_c;
+    assign ex_store_c.hsize     = hsize1_c;
+    assign ex_store_c.wstrb     = wstrb1_c;
+    assign ex_store_c.wdata     = wdata_steered_c;
+    assign ex_store_c.op        = memory_op_code;
+    assign ex_store_c.cacheable = memory_cacheable;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_store_buffer
+        if (~i_rst_n) begin
+            sb_r[0]    <= '0;
+            sb_r[1]    <= '0;
+            sb_cnt_r   <= 2'd0;
+            cur_post_r <= 1'b0;
+        end
+        else if (POST) begin
+            if (take_c) cur_post_r <= from_sb_c || push_c;
+            if (take_c && from_sb_c) begin
+                sb_r[0]  <= sb_r[1];
+                if (push_c) sb_r[0] <= ex_store_c;      // (it held one: two would be full)
+                else        sb_cnt_r <= sb_cnt_r - 2'd1;
+            end
+            else if (push_c && !take_c) begin
+                sb_r[sb_cnt_r[0]] <= ex_store_c;
+                sb_cnt_r          <= sb_cnt_r + 2'd1;
+            end
+        end
+    end : p_store_buffer
+
+    assign o_store_pending = POST && ((sb_cnt_r != 2'd0) || ((state_r != S_IDLE) && cur_post_r));
+    assign o_store_done    = POST && done_c && cur_post_r;
+    assign o_store_addr    = addr_r;
+
+    assign seq_transfer_c = !POST && burst_active_r && word_burst_candidate_c &&
                             (memory_address[1:0] == 2'b00) &&
                             (memory_write == burst_is_write_r) &&
                             (memory_address[A-1:2] == burst_next_addr_r);
@@ -360,12 +438,12 @@ module data_memory
 
         case (state_r)
             S_IDLE: begin
-                if (is_active_c & ~suppress_store_c & ~holdoff_accept_r & HREADY)
+                if (HREADY && (from_sb_c || push_c || direct_c))      // take_c
                     state_next = S_DATA;
             end
             S_DATA: begin
                 if (HREADY)
-                    state_next = (need2_r && !beat2_r) ? S_ADDR2 : S_IDLE;
+                    state_next = (need2_r && !beat2_r) ? S_ADDR2 : (OVERLAP && take_c) ? S_DATA : S_IDLE;
                 // Otherwise remain in S_DATA (slave inserting wait states)
             end
             S_ADDR2: begin
@@ -390,7 +468,7 @@ module data_memory
         if (~i_rst_n) begin
             holdoff_accept_r <= 1'b0;
         end
-        else if (done_c) begin
+        else if (done_c && !cur_post_r) begin   // a posted store left EX long ago
             holdoff_accept_r <= 1'b1;
         end
         else begin
@@ -416,7 +494,18 @@ module data_memory
             hsize2_r      <= 3'b000;
             wstrb_r       <= '0;
         end
-        else if (state_r == S_IDLE && state_next == S_DATA) begin
+        else if (take_c && from_sb_c) begin
+            wstrb_r       <= sb_r[0].wstrb;
+            op_r          <= sb_r[0].op;
+            byte_offset_r <= sb_r[0].addr[1:0];
+            addr_r        <= sb_r[0].addr;
+            wdata_r       <= sb_r[0].wdata;
+            is_write_r    <= 1'b1;
+            cacheable_r   <= sb_r[0].cacheable;
+            need2_r       <= 1'b0;
+            beat2_r       <= 1'b0;
+        end
+        else if (POST ? take_c : (state_r == S_IDLE && state_next == S_DATA)) begin
             wstrb_r       <= wstrb1_c;
             op_r          <= memory_op_code;
             byte_offset_r <= maddr_c[1:0];
@@ -453,7 +542,15 @@ module data_memory
         case (state_r)
             // Present address phase when starting a new transaction
             S_IDLE: begin
-                if (is_active_c & ~suppress_store_c & ~holdoff_accept_r) begin
+                if (from_sb_c) begin
+                    HSEL   = 1'b1;
+                    HTRANS = HTRANS_NONSEQ;
+                    HWRITE = 1'b1;
+                    HSIZE  = sb_r[0].hsize;
+                    HADDR  = sb_r[0].haddr;
+                    HPROT  = {sb_r[0].cacheable, 3'b011};
+                end
+                else if (push_c || direct_c) begin
                     HSEL   = 1'b1;
                     HTRANS = seq_transfer_c ? HTRANS_SEQ : HTRANS_NONSEQ;
                     HWRITE = memory_write;
@@ -477,6 +574,21 @@ module data_memory
                 HTRANS = HTRANS_IDLE;
                 HWDATA = wdata_r;
                 HWSTRB = is_write_r ? wstrb_r : '0;
+                // ... and the next address phase, which the bus takes with HREADY
+                if (OVERLAP && port_c && from_sb_c) begin
+                    HTRANS = HTRANS_NONSEQ;
+                    HWRITE = 1'b1;
+                    HSIZE  = sb_r[0].hsize;
+                    HADDR  = sb_r[0].haddr;
+                    HPROT  = {sb_r[0].cacheable, 3'b011};
+                end
+                else if (OVERLAP && port_c && (push_c || direct_c)) begin
+                    HTRANS = HTRANS_NONSEQ;
+                    HWRITE = memory_write;
+                    HSIZE  = hsize1_c;
+                    HADDR  = haddr1_c;
+                    HPROT  = {memory_cacheable, 3'b011};
+                end
             end
             default: ;
         endcase
@@ -635,8 +747,9 @@ module data_memory
     // Pipeline stall and status outputs
     //-----------------------------------------------------------------------------------
     // Stall while a transaction is in progress or being initiated
-    assign memory_stall     = (state_r != S_IDLE) |
-                             (is_active_c & ~suppress_store_c & ~holdoff_accept_r);
+    // (EX's own: a posted store's transaction holds nothing)
+    assign memory_stall     = own_c |
+                             (is_active_c & ~suppress_store_c & ~holdoff_accept_r & ~push_c);
 
     // Alignment fault — asserted combinationally for one cycle on request
     assign memory_align_fault = is_active_c & align_fault_c;

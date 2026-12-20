@@ -186,6 +186,9 @@ module mips32_1
     parameter int       N = 16,        // TLB entry count (must match memory_management_unit/coprocessor_0)
     parameter int       CORE_ID = 0,   // Per-core CPUNum for EBase — must be unique across SoC instances
     parameter bit       LINE_PORT = 1'b0, // 1: an I-cache answers the o_iline_* line port (FEAT-039)
+    parameter int       POSTED_STORES = 0, // R3000A mode only: 1 a store leaves EX into a two-entry
+                                           // buffer; 2 and address phases overlap a posted
+                                           // store's data phase (doc/MIPS32_1_LOAD_STORE_PLAN.md)
     parameter bit       NEXT_LINE = 1'b1, // 1: with LINE_PORT, look the next line up early (two fetch line buffers)
     parameter logic [8:0] ICACHE_CFG = 9'd0, // Config1 {IS, IL, IA} of the I-cache outside the core; 0 = none (FEAT-044)
     parameter logic [8:0] DCACHE_CFG = 9'd0, // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
@@ -275,6 +278,7 @@ module mips32_1
     //---------------------------------//------------------------------------------------
     // Cache Maintenance               // Descriptions
     //---------------------------------//------------------------------------------------
+    output logic        o_store_pending,    // A posted store has not reached the bus's data phase end: a fetch from memory must wait (0 without POSTED_STORES)
     output logic        o_icache_invalidate,// One-cycle pulse: a CACHE I-invalidate or SYNCI committed
     output logic        o_dcache_invalidate,// One-cycle pulse: a CACHE D-invalidate committed
     //---------------------------------//------------------------------------------------
@@ -396,6 +400,9 @@ module mips32_1
     wire         memory_write;          // Memory Write Enable
     wire [D-1:0] memory_read_data;      // Memory Read Data
     wire         memory_stall;          // Memory Stall Signal
+    wire         sb_hold;               // The instruction in EX waits for the posted stores
+    wire         sb_done;               // A posted store's data phase ends
+    wire [A-1:0] sb_done_addr;          // ... at this address
     wire         memory_align_fault;    // Alignment exception
     wire         memory_sc_fail;        // Store-Conditional failure
     // Coprocessor Interface            //------------------------------------------------
@@ -2250,6 +2257,8 @@ module mips32_1
     // Shadow sets: a write goes to the current set, or to PSS for WRPGPR (one set in R3000A mode)
     assign rf_c_set = (ex_wrpgpr && (SRS_N > 1)) ? srs_pss : srs_css;
 `ifndef SYNTHESIS
+    initial if ((POSTED_STORES != 0) && !R3000A)
+        $fatal(1, "mips32_1: POSTED_STORES needs R3000A = 1 (SYNC, SYNCI, CACHE, LL, SC, ERET and WAIT do not wait for posted stores)");
     initial if (!((SHADOW_SETS == 1) || (SHADOW_SETS == 2) || (SHADOW_SETS == 4)))
         $fatal(1, "mips32_1: SHADOW_SETS must be 1, 2 or 4 (it is %0d)", SHADOW_SETS);
 `endif
@@ -2532,6 +2541,17 @@ module mips32_1
     // knows: the PS1's BIOS returns past a command it finds at EPC, so one killed here would
     // be lost. Waiting an instruction gives both sides the same: the command runs once.
     wire   r3k_cop2_wait = R3000A && COP2_ENABLE && ex_cop2_cmd;
+    // Posted stores, one of which may be clearing an interrupt or setting the cache up: what
+    // reads or changes the interrupt state (MFC0, MTC0, RFE) and an isolated store wait in EX
+    // until the last data phase has ended, and one clock more for the interrupt line to
+    // follow. So no interrupt is enabled before a store that came first has cleared it.
+    reg    sb_pending_q;
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) sb_pending_q <= 1'b0;
+        else          sb_pending_q <= o_store_pending;
+    assign sb_hold = (POSTED_STORES != 0) && ex_valid
+                     && (o_store_pending || sb_pending_q)
+                     && (ex_isc_store || ex_cp0_mfc || ex_rfe || (ex_cp0_en && ex_cp0_we));
     assign exc_int  = cp0_interrupt_pending && ex_async_ok && !r3k_cop2_wait && !dbg_pre && ej_dcr_inte;
     // NMI and soft reset (FEAT-051 step 4, MIPS32 PRA Vol III 6.2.2-6.2.3). A rising edge
     // of `nmi` or `soft_reset` leaves a request pending; it is taken where an interrupt
@@ -2851,7 +2871,11 @@ module mips32_1
                              || (memory_phys_address[A-1:4] == im_line_base2[A-1:4]));
     assign o_isc_store   = ex_isc_store && ex_valid && !ex_hold && !exception_req;
     assign o_isc_addr    = R3000A ? memory_phys_address : {A{1'b0}};
-    assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line || redirect_hb_c;
+    // A posted store reaches memory after it left EX: the line may have been read since
+    wire sb_hits_line    = sb_done && ((sb_done_addr[A-1:4] == im_line_base[A-1:4])
+                                    || (sb_done_addr[A-1:4] == im_line_base2[A-1:4]));
+    assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line || sb_hits_line
+                           || redirect_hb_c;
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     // A divide holds EX the way a memory access does, from its first EX cycle until the
@@ -2867,7 +2891,7 @@ module mips32_1
                            && !r_dint_pend                                  // and DINT (EJTAG)
                            && !(EJ && ej_brk && !cp0_debug_dm);             // and EjtagBrk
     assign o_sleep       = wait_hold;
-    assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold | wait_hold;
+    assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold | wait_hold | sb_hold;
 
     // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
     // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
@@ -3219,7 +3243,8 @@ module mips32_1
         .A                   ( A                   ), // Address width in bits
         .D                   ( D                   ), // Data path width in bits
         .WRITE_STROBES       ( WRITE_STROBES       ), // SWL/SWR as one strobed beat
-        .BIG_ENDIAN          ( BIG_ENDIAN          )) // BE-32 byte lanes (FEAT-051 step 8)
+        .BIG_ENDIAN          ( BIG_ENDIAN          ), // BE-32 byte lanes (FEAT-051 step 8)
+        .POSTED_STORES       ( POSTED_STORES       )) // Stores that do not hold EX (R3000A mode)
     u_data_memory                                     //-----------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -3239,6 +3264,9 @@ module mips32_1
         .memory_write        ( memory_write        ), // [I][1] Memory Write Enable
         .memory_read_data    ( memory_read_data    ), // [O][D] Loaded data (extended/merged)
         .memory_stall        ( memory_stall        ), // [O][1] Pipeline Stall
+        .o_store_pending     ( o_store_pending     ), // [O][1] A posted store is not done
+        .o_store_done        ( sb_done             ), // [O][1] A posted store ends this cycle
+        .o_store_addr        ( sb_done_addr        ), // [O][A] ...at this address
         .memory_align_fault  ( memory_align_fault  ), // [O][1] Alignment Exception
         .memory_sc_fail      ( memory_sc_fail      ), // [O][1] Store-Conditional Failure
         .memory_load_done    ( memory_load_done    ), // [O][1] A load's read returned (EJTAG)
@@ -3293,11 +3321,11 @@ module mips32_1
             (   //----------------------------------------//---------------------------------
                 .i_clk               ( i_clk               ), // [I][1] Core clock
                 .i_rst_n             ( i_rst_n             ), // [I][1] Active-low reset
-                .cp0_we              ( ex_cp0_en && ex_cp0_we && !exception_req ), // [I][1] MTC0 commits
+                .cp0_we              ( ex_cp0_en && ex_cp0_we && !exception_req && !sb_hold ), // [I][1] MTC0 commits
                 .cp0_addr            ( ex_cp0_adr[7:3]     ), // [I][5] rd of the COP0 instruction in EX
                 .cp0_wdata           ( ex_cp0_wdata        ), // [I][D] MTC0 data
                 .cp0_rdata           ( cp0_rdata           ), // [O][D] MFC0 data
-                .rfe_req             ( ex_rfe && ex_valid && !exception_req ), // [I][1] RFE commits
+                .rfe_req             ( ex_rfe && ex_valid && !exception_req && !sb_hold ), // [I][1] RFE commits
                 .hw_irq              ( hw_irq | {2'b00, cp1_fpa_int, 3'b000} ), // [I][6] Cause.IP7-2; FPA on Int(3) = IP5
                 .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Enabled interrupt pending
                 .exception_req       ( exception_req       ), // [I][1] Take an exception

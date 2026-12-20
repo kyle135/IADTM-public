@@ -137,8 +137,8 @@ def run_one(test, args):
     name, kind, source = test["name"], test["kind"], test["source"]
     prefix = os.path.join(args.build, name)
     try:
-        if kind in ("random", "gte"):
-            generator = Generator(source, args.length, gte=kind == "gte")
+        if kind in ("random", "gte", "mem"):
+            generator = Generator(source, args.length, gte=kind == "gte", mem=kind == "mem")
             generator.build()
             generator.write(prefix)
             bios_hex, ram_hex = f"{prefix}.bios.hex", f"{prefix}.ram.hex"
@@ -192,6 +192,7 @@ def main():
     parser.add_argument("--directed", nargs="*", default=[], help="directed .S programs")
     parser.add_argument("--seeds", default="", help="random seeds, e.g. 1-20,42")
     parser.add_argument("--gte-seeds", default="", help="GTE-mode random seeds")
+    parser.add_argument("--mem-seeds", default="", help="memory-mode random seeds")
     parser.add_argument("--length", type=int, default=2000, help="random program length")
     parser.add_argument("--wait-max", type=int, default=3, help="maximum bus wait states")
     parser.add_argument("--cross", default="mips-linux-gnu-", help="cross toolchain prefix")
@@ -216,6 +217,8 @@ def main():
         tests.append({"name": f"random_{seed}", "kind": "random", "source": seed, "seed": seed})
     for seed in parse_seeds(args.gte_seeds):
         tests.append({"name": f"gte_{seed}", "kind": "gte", "source": seed, "seed": seed})
+    for seed in parse_seeds(args.mem_seeds):
+        tests.append({"name": f"mem_{seed}", "kind": "mem", "source": seed, "seed": seed})
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         results = list(pool.map(lambda test: run_one(test, args), tests))

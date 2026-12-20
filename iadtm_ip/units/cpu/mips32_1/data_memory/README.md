@@ -30,6 +30,7 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | `A` | 32 | Address bus width in bits |
 | `D` | 32 | Data bus width in bits |
 | `WRITE_STROBES` | 0 | 1: SWL/SWR go out as one word beat whose bytes `HWSTRB` names; 0: as AHB-Lite beats |
+| `POSTED_STORES` | 0 | 1: a single-beat store leaves EX into a two-entry buffer; 2: and an address phase may overlap a posted store's data phase ([load and store plan](../doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-the-cores-half)). `make verilator_posted_smoke` tests all three |
 | `BIG_ENDIAN` | 0 | 1: big-endian (BE-32) byte lanes ([Big-Endian Option](#big-endian-option)); 0: little-endian |
 
 ## Port Description

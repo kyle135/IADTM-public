@@ -64,4 +64,14 @@ verilator_phase_smoke:
 	    ../hdl/mips32_1_hdl_pkg.sv hdl/data_memory.sv hvl/data_memory_phase_tb.sv
 	./obj_dir_phase_smoke/sim
 
+# Random loads and stores on a pipelined AHB memory, for each POSTED_STORES setting
+.PHONY: verilator_posted_smoke
+verilator_posted_smoke:
+	set -e; for p in 0 1 2; do \
+	  $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv -GPOSTED_STORES=$$p \
+	    --top-module data_memory_posted_tb --Mdir obj_dir_posted_smoke_$$p -o sim \
+	    ../hdl/mips32_1_hdl_pkg.sv hdl/data_memory.sv hvl/data_memory_posted_tb.sv; \
+	  ./obj_dir_posted_smoke_$$p/sim; \
+	done
+
 .PHONY: clean xilinx_all synthesize_design

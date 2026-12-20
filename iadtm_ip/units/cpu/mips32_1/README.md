@@ -821,6 +821,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
 | `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
+| `POSTED_STORES` | `0` | R3000A mode only (else an elaboration error): 1: a store leaves EX into a two-entry buffer; 2: and address phases may overlap its data phase ([load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-the-cores-half)) |
 | `WRITE_STROBES` | `0` | 1: SWL/SWR go out on the data master as one word beat whose bytes `d_HWSTRB` names (for a completer with byte enables); 0: as AHB-Lite beats |
 | `BIG_ENDIAN` | `0` | 1: big-endian loads and stores (BE-32) and Config.BE = 1 ([§6.8](#68-big-endian-option)); 0: little-endian |
 | `EJTAG` | `0` | 1: EJTAG debug mode, the processor side ([§6.9](#69-ejtag-debug-mode)): SDBBP, DERET, single step, `dint`, Debug/DEPC/DESAVE, Config1.EP = 1. Ignored in the R3000A mode; 0: SDBBP and DERET are Reserved Instruction |
@@ -905,6 +906,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | `d_HPROT`      | out | 4         | Data protection control. |
 | `d_HADDR`      | out | `[A-1:0]` | Data effective address. |
 | `d_HWDATA`     | out | `[D-1:0]` | Store write data. |
+| `o_store_pending` | out | 1 | A posted store has not ended its data phase: a fetch that goes to the bus must wait (0 without `POSTED_STORES`) |
 | `d_HWSTRB`     | out | `[D/8-1:0]` | Write strobes (AHB5), valid with `d_HWDATA`: the bytes this beat writes. With `WRITE_STROBES = 0` they match each beat's `d_HSIZE`/`d_HADDR`; with 1 they also cover the one-beat SWL/SWR. Leave open if unused. |
 
 ### 6.4 Interrupts and Performance Events
@@ -2353,6 +2355,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.77 | 2026-12-20 | _pending_ | **Posted stores for the R3000A mode, off by default (`FEAT-091`, step 2 of the [load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md), the core's half).** New parameter `POSTED_STORES` and output `o_store_pending`: a store leaves EX into a two-entry buffer in `data_memory`. MFC0, MTC0, RFE and isolated stores wait until it is empty. With it off, `data_memory` maps to the same gates as before. New `make verilator_posted_smoke` in `data_memory`. | |
 | 7.76 | 2026-12-20 | `630a92c3` | **The core alone meets 27 ns (37 MHz) on the XC7Z020, with and without the FPU (§9.3); no RTL change.** Closes OI-D4. There is still no Cyclone IV run of the core alone, and no ASIC place and route. | `VER-070` |
 | 7.75 | 2026-12-20 | `372738ef` | **The core alone, placed and routed on the XC7Z020 (§9.3); no RTL change.** Shortest period 26.0 ns with or without the FPU (both missed the 26 ns asked by under 0.03 ns) and 33.0 ns, met, with every 4KEc option. New `make xilinx_pnr` and `syn/pnr_vivado.tcl`. | `VER-070` (in part) |
 | 7.74 | 2026-12-19 | `caac718c` | **Synthesis measured again for sky130 (§9); no RTL change.** 89,113 cells, 0.845 mm², 7,746 flip-flops; about 19 ns a cycle before placement with the FPU's 25-cycle paths left out (`syn/sta_fpu_held.tcl`). The Makefile selects `AREA 3`, as the default strategy does not finish. | `HW-036` |

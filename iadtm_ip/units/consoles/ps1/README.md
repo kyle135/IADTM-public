@@ -102,7 +102,7 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make ddr_smoke` | `ps1_ddr`'s write buffer and read cache against a reference memory, with random AXI delays |
 | `make perf_smoke` | The performance counters |
 | `make cpu_trace_fpa`, `make cpu_trace_tlb` | The CPU trace suite with the R3010 FPA and with the TLB |
-| `make cpu_trace` | Directed, random and GTE programs on `ps1_cpu`, with random wait states, against the reference interpreter |
+| `make cpu_trace` | Directed, random and GTE programs on `ps1_cpu`, with random wait states, against the reference interpreter. The `mem` programs run from the instruction cache and are dense in loads and stores. `VERILATOR="... +define+PS1_POSTED_STORES=1"` builds any bench with the core's [posted stores](../../cpu/mips32_1/doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-the-cores-half) |
 | `make system_trace` | The directed and random programs on `ps1`, with the GPU, SPU, DMA and timers |
 | `make ddr_trace` | The same through `ps1_ddr` |
 

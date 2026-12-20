@@ -49,6 +49,11 @@ commands it raises a software interrupt, which lands on or near them; the handle
 returns past a command it finds at EPC, as the PS1's BIOS does (on the R3000A the command
 has run by then), so a command the CPU killed for an interrupt would be lost.
 
+Memory mode (--mem): the cache-control register turns the instruction cache on and the
+program stays in main RAM, so fetches do not slow the data side down. Over half the
+instructions are loads and stores, in short loops that run from the cache and raise
+interrupts between stores.
+
 Output: <out>.bios.hex and <out>.ram.hex ($readmemh word images).
 """
 
@@ -111,11 +116,12 @@ def branch_offset(branch_pc, target):
 
 
 class Generator:
-    def __init__(self, seed, length, hazards=True, gte=False):
+    def __init__(self, seed, length, hazards=True, gte=False, mem=False):
         self.rng = random.Random(seed)
         self.length = length
         self.hazards = hazards
         self.gte = gte
+        self.mem = mem
         self.image = Memory()          # initial image, written out at the end
         self.cpu = Cpu(Memory())       # lockstep model; its memory changes as it runs
         # Interrupts depend on the RTL's timing: the lockstep model never takes them
@@ -340,8 +346,10 @@ class Generator:
     def simple(self, safe_only=False, allow_mem=True):
         """One non-control, non-HI/LO instruction."""
         roll = self.rng.random()
+        if self.mem and allow_mem:
+            roll = 0.0 if roll < 0.6 else 0.25 + (roll - 0.6) / 0.4 * 0.75
         if allow_mem and roll < 0.25:
-            return self.load() if self.rng.random() < 0.55 else self.store()
+            return self.load() if self.rng.random() < (0.4 if self.mem else 0.55) else self.store()
         if roll < 0.55:
             return self.alu_r(safe_only)
         if roll < 0.85:
@@ -465,7 +473,7 @@ class Generator:
 
     def construct_register_jump(self):
         other = "B" if self.region == "A" else "A"
-        far = self.rng.random() < 0.6 and self.ep[other] < (CODE_A_END if other == "A" else CODE_B_END)
+        far = not self.mem and self.rng.random() < 0.6 and self.ep[other] < (CODE_A_END if other == "A" else CODE_B_END)
         if far:
             target = self.ep[other]
         else:
@@ -482,9 +490,18 @@ class Generator:
     def construct_loop(self):
         iterations = self.rng.randrange(2, 6)
         body = self.rng.randrange(2, 8)
+        raises = self.mem and self.rng.random() < 0.5
+        if raises:                                          # $k0 = interrupt port + data bit 0
+            for word in self.lui_ori(K0, 0xBF802105):
+                self.emit_step(word)
+            raises = self.rng.randrange(body)
+        else:
+            raises = -1
         self.emit_step(i_type(9, 0, LOOP, iterations))
         loop_top = self.pc
-        for _ in range(body):
+        for index in range(body):
+            if index == raises:
+                self.emit_step(i_type(43, K0, K0, 0xFFFF))                      # sw $k0,-1($k0)
             self.emit_step(self.simple(safe_only=True))
         self.emit_step(i_type(9, LOOP, LOOP, 0xFFFF))                          # addiu -1
         self.emit(i_type(5, LOOP, 0, branch_offset(self.pc, loop_top)))       # bne loop,$0
@@ -563,6 +580,16 @@ class Generator:
             (self.construct_irq, 1),
             (self.construct_cop2, 4),
         ]
+        if self.mem:
+            # The instruction cache on, then to main RAM for good
+            for word in [i_type(15, 0, K0, CACHE_CONTROL >> 16), i_type(9, 0, 1, 0x800),
+                         i_type(43, K0, 1, CACHE_CONTROL & 0xFFFF)]:
+                self.emit_step(word)
+            for word in self.lui_ori(K0, self.ep["B"]) + [r_type(0x08, K0), 0]:
+                self.emit_step(word)
+            self.follow_control()
+            constructs = [(c, {self.construct_loop: 12, self.construct_cache_control: 0}.get(c, w))
+                          for c, w in constructs]
         functions = [c for c, _ in constructs]
         weights = [w for _, w in constructs]
         while self.emitted < self.length:
@@ -685,8 +712,10 @@ def main():
     parser.add_argument("--no-hazards", action="store_true",
                         help="avoid load-delay hazards and overlapping HI/LO writes")
     parser.add_argument("--gte", action="store_true", help="GTE command programs")
+    parser.add_argument("--mem", action="store_true", help="dense loads and stores, from the cache")
     args = parser.parse_args()
-    generator = Generator(args.seed, args.length, hazards=not args.no_hazards, gte=args.gte)
+    generator = Generator(args.seed, args.length, hazards=not args.no_hazards, gte=args.gte,
+                          mem=args.mem)
     generator.build()
     generator.write(args.out)
     print(f"seed {args.seed}: {generator.emitted} instructions emitted, "

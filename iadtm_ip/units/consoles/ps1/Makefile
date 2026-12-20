@@ -55,11 +55,12 @@ CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_ove
                       peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random shade \
                       shade_random texrect texpoly texpoly_random lines lines_random spu spu_random spu_reverb cop0 exceptions \
                       interrupts irq_controller timers icache gte_regs gte_cmds gte_colour gte_irq encodings \
-                      debugregs trace
+                      debugregs load_store posted_stores trace
 # Programs for the ps1 top level only: the DMA controller is not in ps1_cpu_trace_tb
 SYSTEM_ONLY_TESTS  := dma spu_fifo dcache
 CPU_TRACE_SEEDS    ?= 1-20
 CPU_TRACE_GTE_SEEDS ?= 1-10
+CPU_TRACE_MEM_SEEDS ?= 1-20
 CPU_TRACE_LENGTH   ?= 2000
 CPU_TRACE_WAIT_MAX ?= 3
 MIPS_CROSS         ?= mips-linux-gnu-
@@ -77,6 +78,7 @@ SYSTEM_SIM         := obj_dir_$(SYSTEM_TB_NAME)/V$(SYSTEM_TB_NAME)
 SYSTEM_BUILD       := obj_dir_$(SYSTEM_TB_NAME)/programs
 SYSTEM_TRACE_SEEDS ?= 1-10
 SYSTEM_TRACE_GTE_SEEDS ?= 1-5
+SYSTEM_TRACE_MEM_SEEDS ?= 1-10
 # The same bench with main RAM, BIOS and sound RAM behind ps1_ddr and an AXI memory
 # with random latency (the board's DDR path)
 DDR_DIR            := obj_dir_$(SYSTEM_TB_NAME)_ddr
@@ -85,6 +87,7 @@ DDR_BUILD          := $(DDR_DIR)/programs
 DDR_MODEL_FILE     := $(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv
 DDR_TRACE_SEEDS    ?= 1-5
 DDR_TRACE_GTE_SEEDS ?= 1-2
+DDR_TRACE_MEM_SEEDS ?= 1-10
 # timers and gpu_timing self-check counts against spin loops sized for fast memory;
 # behind DDR every (uncached BIOS) fetch is slow, so they run in cpu_trace and
 # system_trace only. The trace comparison would still match.
@@ -287,7 +290,7 @@ cpu_trace_build:
 
 cpu_trace: cpu_trace_build
 	$(CPU_TRACE_RUN) --length $(CPU_TRACE_LENGTH) --seeds $(CPU_TRACE_SEEDS) \
-		--gte-seeds $(CPU_TRACE_GTE_SEEDS) --directed $(CPU_TRACE_DIRECTED)
+		--gte-seeds $(CPU_TRACE_GTE_SEEDS) --mem-seeds $(CPU_TRACE_MEM_SEEDS) --directed $(CPU_TRACE_DIRECTED)
 
 cpu_trace_fpa_build:
 	$(VERILATOR) --binary --sv --timing --top-module $(TRACE_TB_NAME) -GFPA=1 \
@@ -335,7 +338,7 @@ system_trace_build:
 system_trace: system_trace_build
 	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(SYSTEM_SIM) \
 		--build $(SYSTEM_BUILD) --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label system_trace \
-		--length $(CPU_TRACE_LENGTH) --seeds $(SYSTEM_TRACE_SEEDS) --gte-seeds $(SYSTEM_TRACE_GTE_SEEDS) \
+		--length $(CPU_TRACE_LENGTH) --seeds $(SYSTEM_TRACE_SEEDS) --gte-seeds $(SYSTEM_TRACE_GTE_SEEDS) --mem-seeds $(SYSTEM_TRACE_MEM_SEEDS) \
 		--directed $(SYSTEM_TRACE_DIRECTED)
 
 ddr_trace_build:
@@ -349,7 +352,7 @@ ddr_trace_build:
 ddr_trace: ddr_trace_build
 	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(DDR_SIM) \
 		--build $(DDR_BUILD) --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label ddr_trace \
-		--max-cycles 8000000 --length $(CPU_TRACE_LENGTH) --seeds $(DDR_TRACE_SEEDS) --gte-seeds $(DDR_TRACE_GTE_SEEDS) \
+		--max-cycles 8000000 --length $(CPU_TRACE_LENGTH) --seeds $(DDR_TRACE_SEEDS) --gte-seeds $(DDR_TRACE_GTE_SEEDS) --mem-seeds $(DDR_TRACE_MEM_SEEDS) \
 		--directed $(DDR_TRACE_DIRECTED)
 
 # Where the CPU's clocks go (FEAT-091): ps1_cpu_cycles in place of the trace monitor, on the DDR
