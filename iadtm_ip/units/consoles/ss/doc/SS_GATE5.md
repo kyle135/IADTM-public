@@ -1,7 +1,8 @@
 # Saturn Gate 5: VDP2 scroll planes
 
 `FEAT-082`, Gate 5 of [`SS_GATES.md`](SS_GATES.md#gate-5). Author: Kyle D. Gilsdorf.
-**Status: step 1 of 7 done (2026-12-19). No RTL is written yet.**
+**Status (2026-12-19): steps 1-6 of 7 pass in simulation. Step 7, the picture on the board's
+monitor, is open.**
 
 Gate 3 left VDP2 as a register file with its display timing: V-blank and H-blank reach
 the SCU, VRAM and colour RAM read 0, and there is no picture. Gate 5 gives it the two
@@ -178,7 +179,7 @@ updated.
 | Hold slack | +0.056 ns | +0.033 ns |
 
 The worst path is still outside VDP2: the master SH-2 into `ss_cbus`'s busy flag. The line
-doubler (step 6) adds half a tile, for 131.
+doubler (step 7) adds half a tile, for 131.
 
 ### Step 3: the picture, with cell planes
 
@@ -214,7 +215,7 @@ turn, a clock each, since a dot has at least 8 fabric clocks:
 - **On the board** (2026-12-19): the dual test, `scu.S` and `devregs.S` pass, so VDP2's memories
   work from the CPU and by DMA on the hardware, and the US BIOS runs its frame loop at 59.78
   V-blanks a second with no DDR error. The picture itself was not seen: it reaches the
-  VGA port in step 6.
+  VGA port in step 7.
 
 ### Step 4: bitmaps, deeper colours and zoom
 
@@ -250,23 +251,47 @@ random scenes cover each colour depth, reduction, bitmap size and pattern name l
   cast, which the language evaluates at its inputs' width. Verilator kept the high
   bits; synthesis may not have. It is now widened first.
 - **Size:** VDP2 synthesised alone is 2,584 LUTs (1,910 before this step) with 6.0 ns to
-  spare before place and route. The ZedBoard build with it is still to come, with step 6's
+  spare before place and route. The ZedBoard build with it is still to come, with step 7's
   VGA output.
 
 ### Step 6: programs and the BIOS on the whole console
 
-- **`make vdp2_frames`:** programs of our own (`sw/vdp2/*.S`) run on the SH-2, set up
-  each mode as software does (the CPU and the SCU's DMA load VRAM, the V-blank
+- **`make vdp2_frames`:** a program of our own (`sw/cpu/vdp2.S`) runs on the SH-2 and sets up
+  four pictures as software does (the CPU and the SCU's DMA load VRAM, the V-blank
   interrupt switches the display on), and the frames must equal the model's.
 - **`make bios_check`** saves VDP2's state at V-blank 200; the RTL's frame must equal
   the model's picture of that state. Anything in that state that belongs to a later
   gate is left out of both pictures and listed.
 
+**In simulation (2026-12-19):**
+- **`make vdp2_frames`:** all four frames equal the model's, dot for dot. `vdp2_frames.py` works out
+  what VDP2 must hold from the program's own tables, not from the RTL, so a lost write
+  would show. It also checks that each picture obeys the manual and shows no
+  memory that the program leaves alone. `vdp2_scenes` remains the check of every mode.
+
+| Picture | What it uses | CRC-32 of its R, G, B bytes |
+| --- | --- | --- |
+| 1 | NBG0 in 16 and NBG1 in 256 colours, cells, scroll, priority | A3E362F2 |
+| 2 | NBG0 a 256-colour bitmap loaded by DMA, magnified, line scroll; NBG2 blended by ratio | C2B50F87 |
+| 3 | 240 lines; NBG0 a 32768-colour bitmap, NBG1 added to it | E391BE42 |
+| 4 | NBG0-NBG3 in 16 colours with a colour offset | 905E4362 |
+
+- **`make bios_check`** now runs to V-blank 200 (`SS_BIOS_VB`), and `vdp2_ref.py --check` compares.
+  The US BIOS's language screen equals the model's picture of its state, CRC-32 1F3E83FB.
+  Its state uses nothing of a later gate. It does break table 3.4 for NBG2 (decision A
+  [below](#decisions-marked-verify)).
+
 ### Step 7: the board
 
 - **`ss_vga_doubler`:** each line is stored and shown twice, about 31.4 kHz and 60 Hz,
-  in both dot clocks.
-- **Build:** timing met at 57.23 MHz; the resources recorded.
+  in both dot clocks. A console line is 3,640 or 3,641 fabric clocks, so a VGA line is 1,820,
+  and 526 lines make a frame. The vertical sync starts 8 lines earlier than before in the
+  224-line modes, at line 237, to centre the picture. `make vga_sim` passes in all four modes.
+- **A frame checksum:** `ss_zed_core` keeps the CRC-32 of every frame VDP2 sends, read over
+  JTAG by `make read`, so the board's pictures can be compared with the model's exactly
+  without a camera. `SS_TEST=vdp2` does so for step 6's four.
+- **Build** (2026-12-19): timing met at 57.23 MHz, +0.991 ns setup and +0.046 ns hold slack; 29,187
+  LUTs (55 %), 11,264 registers, 131 block RAM tiles, 13 DSPs. Not yet run on the board.
 - **On the board**, when the user gives it: the test programs' pictures, read back or
   photographed against the model's; then the US BIOS's picture. The dual test and
   `scu.S` still pass.

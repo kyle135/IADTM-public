@@ -15,12 +15,13 @@ A state file is big-endian: the register area H'000-H'1FF (512 bytes), colour RA
 VRAM (524,288), then any number of 6-byte records {line, register offset, value}: a
 register write that takes effect from the start of that line.
 
-    vdp2_ref.py state.bin [--ppm out.ppm] [--rules] [--no-cycles]
+    vdp2_ref.py state.bin [--ppm out.ppm] [--rules] [--no-cycles] [--check frame.rgb]
 """
 
 import argparse
 import struct
 import sys
+import zlib
 
 REG_BYTES, CRAM_BYTES, VRAM_BYTES = 512, 4096, 512 * 1024
 VMASK = VRAM_BYTES - 1
@@ -407,6 +408,7 @@ def main():
     ap.add_argument("--ppm", help="write the picture")
     ap.add_argument("--rules", action="store_true", help="list what the manual forbids")
     ap.add_argument("--no-cycles", action="store_true", help="ignore the VRAM cycle patterns")
+    ap.add_argument("--check", help="compare with a frame of R, G, B bytes")
     args = ap.parse_args()
     with open(args.state, "rb") as f:
         st = State(f.read())
@@ -415,6 +417,16 @@ def main():
             print(line)
     if args.ppm:
         write_ppm(args.ppm, *render(st, not args.no_cycles))
+    if args.check:
+        width, height, pic = render(st, not args.no_cycles)
+        want = bytes(c for row in pic for dot in row for c in dot)
+        with open(args.check, "rb") as f:
+            got = f.read()
+        diff = sum(got[k:k + 3] != want[k:k + 3] for k in range(0, len(want), 3))
+        good = len(got) == len(want) and not diff
+        print(f"{'PASS' if good else 'FAIL'} {width}x{height}, {len(got) // 3} dots, "
+              f"{diff} differ; CRC-32 {zlib.crc32(got):08X}, the model's {zlib.crc32(want):08X}")
+        return not good
     return 0
 
 

@@ -175,9 +175,13 @@ ss_dual:
 # ZedBoard's rates. BIOS=<path> is a raw 512 KB dump, read where it is and never copied
 # into the tree. Passes when the master writes a VDP2 register and the slave, started by
 # SSHON, fetches; BIOS_ARGS adds plusargs (+TIMEOUT=, +PROGRESS=, +TRACE=1).
+# Then (Gate 5 step 6) the frame VDP2 shows after V-blank SS_BIOS_VB, 200 by default, must
+# equal vdp2_ref.py's picture of its state; what that state uses beyond the model is
+# listed. SS_BIOS_VB=0 leaves this out: the run then ends at the menu loop.
 SS_BIOS_DIR := obj_ss_bios
 BIOS        ?=
 BIOS_ARGS   ?=
+SS_BIOS_VB  ?= 200
 
 bios_check:
 	@test -n "$(BIOS)" || { echo "make bios_check BIOS=<path to a 512 KB Saturn BIOS>"; exit 1; }
@@ -187,7 +191,10 @@ bios_check:
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_BIOS_DIR)/sim -o Vss_bios_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
 	    $(SS_HVL_DIRECTORY)/ss_bios_tb.sv
-	cd $(SS_BIOS_DIR) && sim/Vss_bios_tb +BIOS="$(abspath $(BIOS))" $(SS_DDR_ARGS) $(BIOS_ARGS)
+	cd $(SS_BIOS_DIR) && sim/Vss_bios_tb +BIOS="$(abspath $(BIOS))" $(SS_DDR_ARGS) \
+	    $(BIOS_ARGS) +VDP2_VB=$(SS_BIOS_VB) $(if $(filter-out 0,$(SS_BIOS_VB)),+TIMEOUT=400000000)
+	$(if $(filter-out 0,$(SS_BIOS_VB)),$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_ref.py \
+	    $(SS_BIOS_DIR)/vdp2_state.bin --rules --check $(SS_BIOS_DIR)/vdp2_frame.rgb)
 
 # Gate 3 step 2 (doc/SS_GATE3.md): the SMPC's commands. ss_smpc_tb (in verilator_all)
 # checks the SMPC alone; ss_smpc runs sw/cpu/smpc.S on the whole top
@@ -237,6 +244,22 @@ scu_dma:
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_SCU_DMA_DIR) && sim/Vss_scu_sys_tb +ROM=scu.hex && \
 	    sim/Vss_scu_sys_tb +ROM=scu.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
+
+# Gate 5 step 6 (doc/SS_GATE5.md): sw/cpu/vdp2.S on the whole top, four VDP2 pictures set
+# up by the SH-2 and the SCU's DMA; each frame compared with the reference model's.
+SS_VDP2_FRAMES_DIR := obj_ss_vdp2_frames
+vdp2_frames:
+	mkdir -p $(SS_VDP2_FRAMES_DIR)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py vdp2 --out $(SS_VDP2_FRAMES_DIR)/vdp2.hex \
+	    --bin $(SS_VDP2_FRAMES_DIR)/vdp2.bin --build $(SS_VDP2_FRAMES_DIR)/programs --cross $(SH_CROSS)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_VDP2_FRAMES_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_VDP2_FRAMES_DIR) && sim/Vss_scu_sys_tb +ROM=vdp2.hex +FRAMES=4 +DOT=8 +STAY=2 \
+	    +TIMEOUT=100000000
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_frames.py $(SS_VDP2_FRAMES_DIR)/programs/vdp2.elf \
+	    --image $(SS_VDP2_FRAMES_DIR)/vdp2.bin --nm $(SH_CROSS)nm --check $(SS_VDP2_FRAMES_DIR)
 
 # Gate 4 step 5 (doc/SS_GATE4.md): the SCU DSP's reference model and assembler, written
 # from the SCU manual, checked against the manual's sample programs and directed tests.
@@ -337,7 +360,7 @@ vdp2_scenes:
 	for p in $$(seq 0 $$(($(VDP2_PARTS) - 1))); do \
 	    grep -hE 'FAIL|check|PASS' $(VDP2_OBJ)/part$$p.log; done; exit $$rc
 
-.PHONY: help sim vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -395,6 +418,7 @@ help:
 	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
 	@echo "  vdp2_ref             - Gate 5: VDP2's reference model, checked"
 	@echo "  vdp2_scenes          - Gate 5: whole VDP2 frames against that model"
+	@echo "  vdp2_frames          - Gate 5: four VDP2 pictures set up by the SH-2, against the model"
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"

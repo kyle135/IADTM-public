@@ -24,8 +24,12 @@
 //      +2 MB, backup RAM +3 MB, sound RAM +4 MB (512 KB), VDP1's VRAM and framebuffers
 //      +5 MB (1 MB). ss_ddr_arb shares ss_ddr among the C-bus, sound RAM and VDP1
 //      ports. The cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's
-//      buffer answers at once with 0, and there is no disc. No picture or sound yet
-//      (Gates 5-7).
+//      buffer answers at once with 0, and there is no disc. No sound yet (Gate 7).
+//
+//      The picture leaves as VGA through ss_vga_doubler. o_crc is the CRC-32 (as zlib's)
+//      of every dot of the last whole frame, red, green, blue, 8 bits each, left to
+//      right and top to bottom: the same number as that of the reference model's picture.
+//      o_frames counts the frames.
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -54,6 +58,16 @@ module ss_zed_core
     output logic [31:0]   o_s_pc,               // Slave SH-2's last retired PC
     output logic [1:0]    o_bus_owner,          // C-bus owner (0 DMA, 1 master, 2 slave)
     output logic [31:0]   o_ce_count,           // i_ce_sys since reset (for a rate check)
+    output logic [31:0]   o_crc,                // The last frame's CRC-32
+    output logic [31:0]   o_frames,             // Frames since reset
+    //------------------------------------------//---------------------------------------
+    // VGA                                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [3:0]    o_vga_r,
+    output logic [3:0]    o_vga_g,
+    output logic [3:0]    o_vga_b,
+    output logic          o_vga_hs,             // Active low
+    output logic          o_vga_vs,             // Active low
     //------------------------------------------//---------------------------------------
     // AXI3 master, 64 bits (to S_AXI_HP0)      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -174,6 +188,48 @@ module ss_zed_core
         .i_pad1(i_pad1), .i_pad2(16'h0), .i_reset_btn(i_reset_btn),
         .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
 
+    //-----------------------------------------------------------------------------------
+    // The picture: VGA, and each frame's CRC-32, a byte a clock
+    //-----------------------------------------------------------------------------------
+    ss_vga_doubler u_vga (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_pix_ce(pix_ce),
+        .i_rgb({r[7:4], g[7:4], b[7:4]}), .i_hs(hs), .i_vs(vs), .i_de(de),
+        .o_r(o_vga_r), .o_g(o_vga_g), .o_b(o_vga_b), .o_hs(o_vga_hs), .o_vs(o_vga_vs));
+
+    function automatic logic [31:0] crc8(input logic [31:0] c, input logic [7:0] d);
+        crc8 = c ^ {24'd0, d};
+        for (int k = 0; k < 8; k++)
+            crc8 = {1'b0, crc8[31:1]} ^ (crc8[0] ? 32'hEDB8_8320 : 32'd0);
+    endfunction
+
+    logic [31:0] r_crc;
+    logic [1:0]  r_crc_n;                       // bytes still to do
+    logic [15:0] r_crc_gb;
+    logic        r_vs;
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_crc <= '1; r_crc_n <= '0; r_vs <= 1'b0; o_crc <= '0; o_frames <= '0;
+        end else begin
+            if (pix_ce && de) begin
+                r_crc    <= crc8(r_crc, r);
+                r_crc_gb <= {g, b};
+                r_crc_n  <= 2'd2;
+            end else if (r_crc_n != 2'd0) begin
+                r_crc    <= crc8(r_crc, r_crc_gb[15:8]);
+                r_crc_gb <= {r_crc_gb[7:0], 8'd0};
+                r_crc_n  <= r_crc_n - 2'd1;
+            end
+            if (pix_ce) begin
+                r_vs <= vs;
+                if (vs && !r_vs) begin          // in V-blank, long after the last dot
+                    o_crc    <= ~r_crc;
+                    r_crc    <= '1;
+                    o_frames <= o_frames + 32'd1;
+                end
+            end
+        end
+    end
+
     ss_ddr_arb u_arb (
         .i_clk(i_clk), .i_rst_n(i_rst_n),
         .i_c_req(cmem_req), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
@@ -203,7 +259,7 @@ module ss_zed_core
         .i_bid(i_bid), .i_bresp(i_bresp), .i_bvalid(i_bvalid), .o_bready(o_bready));
 
     wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, cd_adr, cd_we, cd_be,
-                    cd_wdat, sec_req, sec_lba, pix_ce, r, g, b, hs, vs, de, smp_ce,
+                    cd_wdat, sec_req, sec_lba, smp_ce,
                     snd_l, snd_r};
 endmodule
 `default_nettype wire

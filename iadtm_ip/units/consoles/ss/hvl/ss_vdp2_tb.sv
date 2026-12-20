@@ -129,7 +129,8 @@ module ss_vdp2_tb;
             fd = $fopen(path, "rb"); got = $fread(want, fd); $fclose(fd);
             if (got != 3 * width * height) $fatal(1, "%s: %0d bytes", path, got);
 
-            while (!vs) @(posedge clk);         // blank in every mode, unlike line 224
+            while (!vs) @(posedge clk);
+            while (vs) @(posedge clk);          // blank in every mode, unlike line 224
             jitter = scenes[0];
             for (int n = 0; n < 1024; n++) dut.u_mem.r_cram[n] = word(512 + 4 * n);
             for (int n = 0; n < 32768; n++) begin

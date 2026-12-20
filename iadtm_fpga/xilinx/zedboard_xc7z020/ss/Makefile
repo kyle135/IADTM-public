@@ -13,11 +13,14 @@
 #                                DSP) instead of the dual test
 #   SS_TEST=devregs              the device registers and VDP2's memories (sw/cpu/devregs.S);
 #                                with program, then `make read SS_TEST=devregs`
+#   SS_TEST=vdp2                 four VDP2 pictures (sw/cpu/vdp2.S) on the VGA port; with
+#                                program, then `make read SS_TEST=vdp2` checks their CRCs
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_zed_core with a modelled DDR running the
 #                                dual test (iadtm_ip/units/consoles/ss/sw/cpu/dual.S)
-#   make sim_check               sim, then in the 352 mode, with DDR jitter, and the probe
+#   make sim_check               sim, then in the 352 mode, with DDR jitter, and the probe's
+#                                and the VGA line doubler's benches (probe_sim, vga_sim)
 #   make probe_bit | probe_program | probe_read [PROBE_RUNS=n]
 #                                the HP0 latency probe (hdl/ss_hp0_zedboard.sv), whose
 #                                numbers go into SS_DDR_RLAT, SS_DDR_RGAP and SS_DDR_WLAT
@@ -25,8 +28,7 @@
 # The core is iadtm_ip/units/consoles/ss. Without SS_BIOS the "BIOS" is the dual test
 # (both SH-2s; its result words in WRAM-H, which `make read` shows), with SS_CACHE=1 its
 # cache on. SS_BIOS is a raw BIOS image (512 KB, as dumped: big-endian): BIOS images are
-# not stored here, and nothing in build/ is committed. There is no picture, sound or pad
-# yet (Gates 5-7).
+# not stored here, and nothing in build/ is committed. There is no sound or pad yet.
 #----------------------------------------------------------------------------------------
 SHELL      := /bin/bash
 SS_ROOT    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -54,7 +56,8 @@ WRAMH_BASE := 0x02200000
 # The core's file list (ALL_VERILOG_HDL_FILES), then the board's
 include $(IP_ROOT)/units/consoles/ss/inc/ss_filelist.mk
 SS_CORE    := $(IP_ROOT)/units/consoles/ss
-CORE_SOURCES := $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(SS_ROOT)/hdl/ss_zed_core.sv
+CORE_SOURCES := $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(SS_ROOT)/hdl/ss_vga_doubler.sv \
+                $(SS_ROOT)/hdl/ss_zed_core.sv
 INCLUDES     := $(call uniq,$(ALL_VERILOG_INCLUDE))
 
 #----------------------------------------------------------------------------------------
@@ -154,7 +157,7 @@ ifeq ($(SS_TEST),scu_probe)
 	    --check-dsp
 endif
 
-sim_check: sim probe_sim
+sim_check: sim probe_sim vga_sim
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
 
@@ -183,6 +186,16 @@ probe_program:
 probe_read:
 	$(XSDB) $(SS_ROOT)/sw/ss_hp0_probe.tcl $(HW_SERVER) $(PROBE_RUNS)
 
+VGA_SIM := $(BUILD_DIR)/vga_sim
+vga_sim:
+	mkdir -p $(VGA_SIM)
+	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
+		-Wno-fatal -Wno-TIMESCALEMOD --top-module ss_vga_doubler_tb \
+		--Mdir $(VGA_SIM)/obj_dir $(SS_ROOT)/hdl/ss_vga_doubler.sv \
+		$(SS_ROOT)/hvl/ss_vga_doubler_tb.sv > $(VGA_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(VGA_SIM)/build.log; exit 1; }
+	cd $(VGA_SIM) && ./obj_dir/Vss_vga_doubler_tb
+
 PROBE_SIM := $(BUILD_DIR)/probe_sim
 probe_sim:
 	mkdir -p $(PROBE_SIM)
@@ -196,4 +209,4 @@ probe_sim:
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: bit program read sim sim_check probe_bit probe_program probe_read probe_sim clean
+.PHONY: bit program read sim sim_check probe_bit probe_program probe_read probe_sim vga_sim clean

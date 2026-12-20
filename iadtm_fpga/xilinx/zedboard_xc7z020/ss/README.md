@@ -14,8 +14,8 @@ processing system is used for nothing but its DDR. Both SH-2s, the SCU, SMPC, VD
 | Top level | [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) (MMCM, PS7, LEDs, EMIO) around [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) (`ss`, `ss_ddr_arb`, `ss_ddr`, the clock enables) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ss_zedboard.xdc`](syn/ss_zedboard.xdc): two-clock paths inside each SH-2 (D7) |
 | Clocks | One MMCM, VCO 100 MHz x 11.375 = 1,137.5 MHz, / 19.875 = 57.2327 MHz, the only fabric clock. Clock enables from phase accumulators: the system clock every other clock in the 352 mode (28.616 MHz for 28.6364) and at 26.8465 MHz in the 320 mode, never on two clocks in a row; the dot clock every fourth of those; the SCSP at 22.5792 MHz, the 68000 at half that, the SMPC at 4 MHz |
-| Resources | 28,021 LUTs (53 %), 10,643 registers (10 %), 130.5 of 140 block RAM tiles (93 %), 13 DSP slices, 67 % of the slices (2026-12-19, with VDP2's memories and scroll planes). With its memories alone: 26,787 LUTs, 9,552 registers. Before them: 26,595 LUTs (50 %), 9,090 registers (9 %), 1.5 block RAM tiles, 12 DSP slices, 65 % of the slices (2026-12-19, with Gate 4's whole SCU). Before Gate 4: 22,749 LUTs (43 %), 7,998 registers (8 %), 2 block RAM tiles (2026-12-16, with sound RAM and VDP1 in the DDR) |
-| Timing | Met at 57.23 MHz (2026-12-19, with VDP2's memories and scroll planes): setup slack +0.662 ns, hold +0.026 ns; worst path from the SCU DSP's address to `ss_ddr`'s read data. With VDP2's memories alone: +0.371 / +0.033 ns. Before them (with Gate 4's whole SCU): setup slack +0.369 ns, hold +0.056 ns. Worst path, in a build a netlist change earlier (+0.288 ns): inside the slave SH-2 (two clocks); then the SCU DMA's request to `ss_ddr` (one clock, +0.36 ns). The SH-2s' resets now have two clocks to the devices, as `ss_cbus` takes the bus away first ([what changed](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE4.md#step-7-the-board)). Before Gate 4 (2026-12-16, with sound RAM and VDP1 in the DDR and the vector fetch registered): setup slack +0.162 ns, hold +0.036 ns (before them +0.052 / +0.032), with the flow's harder directives (`XILINX_IMPL_EXPLORE=1`; the router alone ends just short, the post-route optimisation closes it). The margin is thin. Worst path: the master's reset staging into `ss_cbus`'s line-fill count (one clock). Two-clock paths (D7, amended): inside each SH-2; into the SH-2s from the registers that stage their inputs on `i_ce_sys` (`ss_cbus`'s answer, the resets, NMI, FTI, IRL, the vector); and from the SH-2s to the devices, `ss_ddr_arb`, `ss_ddr` and `ss_cbus`'s read data (the grant is registered, so a device acts two clocks after an SH-2's outputs change). Getting there: -15.264 ns (the XDC's `foreach` was not accepted, so no two-clock paths), -8.624 (the SMPC's SYSRES straight into the SH-2s), -6.918 (a cell search that matched nothing), -1.910 (`o_req` taking the SH-2's request directly), -1.172 (`hit_sh2`'s MAC, now accumulating a clock later), then met |
+| Resources | 29,187 LUTs (55 %), 11,264 registers (11 %), 131 of 140 block RAM tiles (94 %), 13 DSP slices, 71 % of the slices (2026-12-19, with Gate 5 step 5 and the VGA output). Before those: 28,021 LUTs (53 %), 10,643 registers (10 %), 130.5 of 140 block RAM tiles (93 %), 13 DSP slices, 67 % of the slices (2026-12-19, with VDP2's memories and scroll planes). With its memories alone: 26,787 LUTs, 9,552 registers. Before them: 26,595 LUTs (50 %), 9,090 registers (9 %), 1.5 block RAM tiles, 12 DSP slices, 65 % of the slices (2026-12-19, with Gate 4's whole SCU). Before Gate 4: 22,749 LUTs (43 %), 7,998 registers (8 %), 2 block RAM tiles (2026-12-16, with sound RAM and VDP1 in the DDR) |
+| Timing | Met at 57.23 MHz (2026-12-19, with Gate 5 step 5 and the VGA output, built with `mot_68000` rev 1.39): setup slack +0.991 ns, hold +0.046 ns; worst path from the slave SH-2 into `ss_cbus`. Before those (with VDP2's memories and scroll planes): setup slack +0.662 ns, hold +0.026 ns; worst path from the SCU DSP's address to `ss_ddr`'s read data. With VDP2's memories alone: +0.371 / +0.033 ns. Before them (with Gate 4's whole SCU): setup slack +0.369 ns, hold +0.056 ns. Worst path, in a build a netlist change earlier (+0.288 ns): inside the slave SH-2 (two clocks); then the SCU DMA's request to `ss_ddr` (one clock, +0.36 ns). The SH-2s' resets now have two clocks to the devices, as `ss_cbus` takes the bus away first ([what changed](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE4.md#step-7-the-board)). Before Gate 4 (2026-12-16, with sound RAM and VDP1 in the DDR and the vector fetch registered): setup slack +0.162 ns, hold +0.036 ns (before them +0.052 / +0.032), with the flow's harder directives (`XILINX_IMPL_EXPLORE=1`; the router alone ends just short, the post-route optimisation closes it). The margin is thin. Worst path: the master's reset staging into `ss_cbus`'s line-fill count (one clock). Two-clock paths (D7, amended): inside each SH-2; into the SH-2s from the registers that stage their inputs on `i_ce_sys` (`ss_cbus`'s answer, the resets, NMI, FTI, IRL, the vector); and from the SH-2s to the devices, `ss_ddr_arb`, `ss_ddr` and `ss_cbus`'s read data (the grant is registered, so a device acts two clocks after an SH-2's outputs change). Getting there: -15.264 ns (the XDC's `foreach` was not accepted, so no two-clock paths), -8.624 (the SMPC's SYSRES straight into the SH-2s), -6.918 (a cell search that matched nothing), -1.910 (`o_req` taking the SH-2's request directly), -1.172 (`hit_sh2`'s MAC, now accumulating a clock later), then met |
 
 ## Build and run
 
@@ -25,7 +25,8 @@ make program                   # ps7_init, the dual test into the DDR as the BIO
 make program SS_BIOS=<bios>    # The same with a BIOS image (512 KB, as dumped)
 make read                      # The PCs, the status, i_ce_sys's rate, the dual test's result
 make sim                       # Verilator: ss_zed_core with a modelled DDR running the dual test
-make sim_check                 # sim, then in the 352 mode, with DDR jitter, and the probe's bench
+make sim_check                 # sim, then in the 352 mode, with DDR jitter, and the probe's and the VGA doubler's benches
+make vga_sim                   # The VGA line doubler's bench alone
 ```
 
 `make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
@@ -62,6 +63,13 @@ lone C-bus cycle goes through on its first clock, so the CPUs' timing is as befo
 | LD4 | 352-dot mode (CKCHG352) |
 | LD7 | Blinks: the clock runs |
 
+The VGA port shows VDP2's picture, each line twice ([`hdl/ss_vga_doubler.sv`](hdl/ss_vga_doubler.sv)): 31.45 kHz,
+about 60 Hz, 4 bits a colour. Simulated only so far; not yet seen on a monitor.
+
+`make read` also prints the number and the CRC-32 of VDP2's last whole frame (its R, G, B bytes, 8 bits a colour).
+After `make program SS_TEST=vdp2`, `make read SS_TEST=vdp2` compares the test's four pictures with the
+reference model's.
+
 BTNC is the console's reset button. `make read` ([`sw/ss_read.tcl`](sw/ss_read.tcl)) reads the PCs and the status
 through the PS GPIO's EMIO pins, and the dual test's words from the DDR.
 
@@ -97,7 +105,8 @@ clock slower per line fill. The rare 27-clock reads (refresh, presumably) are co
 | Path | Purpose |
 | --- | --- |
 | [`hdl/ss_zed_core.sv`](hdl/ss_zed_core.sv) | `ss`, `ss_ddr_arb`, `ss_ddr` and the clock enables |
-| [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) | MMCM, PS7, LEDs, BTNC, EMIO read-back |
+| [`hdl/ss_zedboard_top.sv`](hdl/ss_zedboard_top.sv) | MMCM, PS7, LEDs, BTNC, VGA, EMIO read-back |
+| [`hdl/ss_vga_doubler.sv`](hdl/ss_vga_doubler.sv), [`hvl/ss_vga_doubler_tb.sv`](hvl/ss_vga_doubler_tb.sv) | The VGA line doubler and its bench |
 | [`hdl/ss_hp0_probe.sv`](hdl/ss_hp0_probe.sv), [`hdl/ss_hp0_zedboard.sv`](hdl/ss_hp0_zedboard.sv) | The HP0 latency probe and its top |
 | [`hvl/ss_zed_core_tb.sv`](hvl/ss_zed_core_tb.sv) | The core with the modelled DDR: the dual test, the AXI protocol, the clock enables' rates |
 | [`hvl/ss_hp0_probe_tb.sv`](hvl/ss_hp0_probe_tb.sv) | The probe on the DDR model |

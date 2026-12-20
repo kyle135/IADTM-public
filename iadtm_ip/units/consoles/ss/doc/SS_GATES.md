@@ -18,7 +18,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [2](#gate-2-sh-2-on-chip-modules-and-cache) | SH-2 on-chip modules and cache | Done (2026-12-14) |
 | [3](#gate-3-two-cpus-the-memories-and-the-bios-start) | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
-| [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Steps 1-5 of 7 done ([SS_GATE5.md](SS_GATE5.md)): the reference model; VRAM and colour RAM; the scroll planes' picture in every format, with zoom, line scroll, colour calculation and colour offset |
+| [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | Steps 1-6 of 7 pass in simulation ([SS_GATE5.md](SS_GATE5.md)): the reference model; VRAM and colour RAM; the scroll planes' picture in every format, with zoom, line scroll, colour calculation and colour offset |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Not started |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
@@ -202,9 +202,9 @@ cycle-pattern registers deciding which fetches happen and when the CPU may use V
 priority; the back screen; line scroll, ordinary colour calculation and colour offset
 (the BIOS's picture uses them).
 
-**Check.** `make vdp2_frames` (to come): test programs of our own (`sw/vdp2/*.S`) set up
-each mode; the RTL's frames, dumped as PPM, are compared pixel for pixel with
-`sw/tools/vdp2_ref.py` rendering the same VRAM, colour RAM and registers. With the user's
+**Check.** `make vdp2_scenes`: the RTL's frames in every mode, compared pixel for pixel with
+`sw/tools/vdp2_ref.py` rendering the same VRAM, colour RAM and registers. `make vdp2_frames`: the
+same for four pictures that a program of our own (`sw/cpu/vdp2.S`) sets up on the whole console. With the user's
 BIOS: `make bios_check` dumps VDP2's state at a fixed frame, and the RTL's frame must
 equal `vdp2_ref.py`'s picture of that state.
 

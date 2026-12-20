@@ -15,9 +15,15 @@
 //      sound RAM as bytes, answered at once; the cartridge (CS0) reads a pattern of its
 //      address and ignores writes.
 //
+//      With +FRAMES=<n> it also saves VDP2's frames (Gate 5 step 6, sw/cpu/vdp2.S, make
+//      vdp2_frames): the first whole frame after the program's step (PHASE) becomes k goes
+//      to frame<k>.rgb, for k = 1 to n, as R, G, B bytes; vdp2_frames.py compares them.
+//      +DOT=8 then gives VDP2 its 8 clocks a dot, and +STAY=<n> the frames a step lasts.
+//
 //      Named checks:
 //        scu_result  the master's status is 1 (every step of scu.S passed)
 //        scu_owner   the SCU's DMA (C-bus master 0) made C-bus cycles
+//        frames      every frame was saved whole, its step unchanged (+FRAMES)
 //        scu_hold    a C-bus cycle doesn't change while it waits for ready
 //      Failures accumulate; a nonzero count ends with $fatal.
 //  Date:        2026-12-17
@@ -31,11 +37,13 @@ module ss_scu_sys_tb;
     localparam int SHARED = 32'h100 / 4;        // WRAM-H longword index of the words
     localparam int I_STAT_M = SHARED + 3;
     localparam int I_PHASE = SHARED + 4;
+    localparam int I_CFG = SHARED + 8;
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
 
     int unsigned ce_gap = 0, lat = 0, timeout = 4000000, trace = 0;
+    int unsigned frames = 0, dot = 2, stay = 0;
     string rom_file = "scu.hex";
 
     // i_ce_sys: one clock in 2 to 2 + ce_gap. The other enables as in ss_tb.
@@ -52,7 +60,8 @@ module ss_scu_sys_tb;
     end
     int unsigned n = 0;
     always @(posedge clk) n <= n + 1;
-    wire ce_dot = n[0], ce_scsp = n[0], ce_68k = (n[1:0] == 2'd3);
+    wire ce_dot = (n % dot == dot - 1);
+    wire ce_scsp = n[0], ce_68k = (n[1:0] == 2'd3);
     wire ce_smpc = (n[3:0] == 4'd15);
 
     logic        clk352, cmem_req, cmem_we, cart_req, cart_we, v1_req, v1_we;
@@ -160,6 +169,33 @@ module ss_scu_sys_tb;
         end
     end
 
+    // The frames: one file a step, opened at the end of V-blank, closed at the next one.
+    int   file = 0, dots = 0, saved = 0;
+    logic [31:0] file_phase;
+    logic vb_q = 1'b1;
+    always @(posedge clk) if (rst_n) begin
+        vb_q <= dut.u_vdp2.o_vblank;
+        if (vb_q && !dut.u_vdp2.o_vblank && saved < int'(frames) &&
+            wramh[I_PHASE] == 32'(saved + 1)) begin
+            file       = $fopen($sformatf("frame%0d.rgb", saved + 1), "wb");
+            file_phase = wramh[I_PHASE];
+            dots       = 0;
+        end
+        if (file != 0 && pix_ce && de) begin
+            $fwrite(file, "%c%c%c", r, g, b);
+            dots++;
+        end
+        // The last line's dots leave VDP2 a few clocks after its H-blank, long before the
+        // vertical sync, which ends the file.
+        if (file != 0 && vs) begin
+            $fclose(file);
+            file = 0;
+            saved++;
+            $display("frame %0d: %0d dots", saved, dots);
+            if (wramh[I_PHASE] != file_phase) fail("frames (its step changed)");
+        end
+    end
+
     initial begin
         int clocks = 0, done_at = 0;
         void'($value$plusargs("CE_GAP=%d", ce_gap));
@@ -167,10 +203,14 @@ module ss_scu_sys_tb;
         void'($value$plusargs("TIMEOUT=%d", timeout));
         void'($value$plusargs("ROM=%s", rom_file));
         void'($value$plusargs("TRACE=%d", trace));
+        void'($value$plusargs("FRAMES=%d", frames));
+        void'($value$plusargs("DOT=%d", dot));
+        void'($value$plusargs("STAY=%d", stay));
         for (int k = 0; k < 131072; k++) bios[k] = '0;
         for (int k = 0; k < 262144; k++) begin wraml[k] = '0; wramh[k] = '0; end
         for (int k = 0; k < 1048576; k++) v1m[k] = '0;
         for (int k = 0; k < 524288; k++) sm[k] = '0;
+        wramh[I_CFG] = stay;
         $readmemh(rom_file, bios);
         $display("ss_scu_sys_tb: ROM %s, CE_GAP %0d, LAT %0d", rom_file, ce_gap, lat);
         repeat (8) @(posedge clk);
@@ -186,6 +226,8 @@ module ss_scu_sys_tb;
         if (wramh[I_STAT_M] != 1) fail("scu_result");
         $display("check scu_owner: %0d C-bus cycles by the SCU's DMA", dma_cycles);
         if (dma_cycles == 0) fail("scu_owner");
+        if (frames != 0) $display("check frames: %0d of %0d saved", saved, frames);
+        if (saved != int'(frames)) fail("frames");
         if (errors != 0) $fatal(1, "ss_scu_sys_tb: %0d failures", errors);
         $display("ss_scu_sys_tb: PASS");
         $finish;

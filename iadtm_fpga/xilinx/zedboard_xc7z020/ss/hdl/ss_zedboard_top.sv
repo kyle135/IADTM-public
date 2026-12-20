@@ -12,7 +12,8 @@
 //      the DDR, loads the bitstream and runs ps7_post_config; the PS then releases the
 //      fabric (FCLK_RESET0_N) and both SH-2s start from the BIOS.
 //
-//      No picture, sound or pad yet (Gates 5-7). What can be seen:
+//      The picture is on the VGA port, 4 bits a colour (Gate 5). No sound or pad yet
+//      (Gates 7 and 10). What can be seen besides:
 //        LD0  the DDR has answered with an error or not at all (sticky)
 //        LD1  the PS has released the fabric and the MMCM has locked
 //        LD2  the master SH-2 has left the reset vector (PC outside the first 1 KB)
@@ -23,7 +24,7 @@
 //      `make read` (xsdb) reads more through the PS GPIO's EMIO pins: EMIO 1:0 from the
 //      PS pick what EMIO 63:0 show:
 //        0  {slave PC, master PC}         1  {i_ce_sys count, status}
-//        2  {clocks since reset, status}
+//        2  {clocks since reset, status}  3  {frames, the last frame's CRC-32}
 //      status = {24'd0, LD7..LD0}.
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
@@ -31,7 +32,12 @@
 module ss_zedboard_top
 (   input  wire          i_clk_100,             // 100 MHz GCLK
     input  wire          i_btnc,                // BTNC: the console's reset button
-    output logic [7:0]   o_led                  // LD7-LD0
+    output logic [7:0]   o_led,                 // LD7-LD0
+    output logic [3:0]   o_vga_r,               // VGA
+    output logic [3:0]   o_vga_g,
+    output logic [3:0]   o_vga_b,
+    output logic         o_vga_hs,
+    output logic         o_vga_vs
 );
     // Clock: 57.23 MHz from the 100 MHz GCLK (VCO 1137.5 MHz / 19.875)
     wire                 w_clk;
@@ -97,12 +103,14 @@ module ss_zedboard_top
     end
 
     logic        w_ddr_err, w_clk352;
-    logic [31:0] w_m_pc, w_s_pc, w_ce_count;
+    logic [31:0] w_m_pc, w_s_pc, w_ce_count, w_crc, w_frames;
     logic [1:0]  w_owner;
     ss_zed_core u_core (
         .i_clk(w_clk), .i_rst_n(r_rs[2]), .i_pad1(16'h0), .i_reset_btn(r_btn[2]),
         .o_ddr_err(w_ddr_err), .o_clk352(w_clk352), .o_m_pc(w_m_pc), .o_s_pc(w_s_pc),
         .o_bus_owner(w_owner), .o_ce_count(w_ce_count),
+        .o_crc(w_crc), .o_frames(w_frames), .o_vga_r(o_vga_r), .o_vga_g(o_vga_g),
+        .o_vga_b(o_vga_b), .o_vga_hs(o_vga_hs), .o_vga_vs(o_vga_vs),
         .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
         .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready), .i_rdata(rdata),
         .i_rid(rid), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid),
@@ -133,7 +141,8 @@ module ss_zedboard_top
         case (r_g_s[1])
             2'd0:    r_res <= {w_s_pc, w_m_pc};
             2'd1:    r_res <= {w_ce_count, 24'd0, w_status};
-            default: r_res <= {r_clocks, 24'd0, w_status};
+            2'd2:    r_res <= {r_clocks, 24'd0, w_status};
+            default: r_res <= {w_frames, w_crc};
         endcase
     end
 

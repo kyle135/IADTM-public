@@ -22,6 +22,10 @@
 //      (+TIMEOUT clocks, default 200,000,000) the last 32 C-bus cycles are printed: where
 //      it stopped. +DUMP=<file> writes WRAM-H (1 MB, raw) to a file at the end.
 //      +SCULOG=1 prints every SCU register access (who, its PC, the offset, the data).
+//      +VDP2_VB=<n> (Gate 5 step 6) runs on past V-blank n and saves the frame VDP2 shows
+//      after it, vdp2_frame.rgb (R, G, B bytes), and VDP2's state at that frame's end,
+//      vdp2_state.bin, in vdp2_ref.py's form. The state is kept from the B-bus writes, not
+//      read from VDP2's memories, so that a lost write shows in the comparison.
 //
 //      Named checks:
 //        bios_vdp2   the master writes a VDP2 register
@@ -32,6 +36,7 @@
 //                    required only with +SLAVE=1 (a disc boot)
 //        bios_ddr    the bridge saw no AXI error, the model no protocol error or
 //                    address out of range
+//        bios_vdp2_frame  the frame and the state were saved (+VDP2_VB)
 //        bios_snd    sound RAM cycles reached the DDR, and the model's sound RAM
 //                    holds what the BIOS's test wrote (not all zero)
 //      The run passes when bios_vdp2 and bios_menu (and bios_slave with +SLAVE=1) have
@@ -48,7 +53,8 @@ module ss_bios_tb;
     always #8.737 clk = ~clk;                   // 57.23 MHz
 
     int unsigned timeout = 200_000_000, progress = 2_000_000, trace = 0;
-    int unsigned frames = 30, need_slave = 0;
+    int unsigned frames = 30, need_slave = 0, vdp2_vb = 0;
+    logic vs_saved = 1'b0;                      // +VDP2_VB: the frame and state are written
     string bios_file = "", dump_file = "";
 
     //-----------------------------------------------------------------------------------
@@ -349,6 +355,7 @@ module ss_bios_tb;
         void'($value$plusargs("FRAMES=%d", frames));
         void'($value$plusargs("SLAVE=%d", need_slave));
         void'($value$plusargs("SCULOG=%d", sculog));
+        void'($value$plusargs("VDP2_VB=%d", vdp2_vb));
         if (bios_file == "") $fatal(1, "ss_bios_tb: +BIOS=<file> is needed");
         for (int k = 0; k < 32; k++) seen[k] = 1'b0;
         for (int k = 0; k < 4; k++) cr[k] = '0;
@@ -358,7 +365,8 @@ module ss_bios_tb;
         repeat (8) @(posedge clk);
         rst_n = 1'b1;
         while (!(vdp2_done && n_vbi >= frames && n_intback >= frames &&
-                 (slave_ran || need_slave == 0)) && clocks < timeout) @(posedge clk);
+                 (slave_ran || need_slave == 0) && (vdp2_vb == 0 || vs_saved)) &&
+               clocks < timeout) @(posedge clk);
         $display("check bios_menu: %0d V-blank-in interrupts and %0d INTBACKs after the VDP2 write (%0d wanted)",
                  n_vbi, n_intback, frames);
         $display("check bios_slave: %s", slave_ran ? "started and fetched" :
@@ -380,6 +388,7 @@ module ss_bios_tb;
         if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || d_err) begin
             errors++; $display("FAIL bios_ddr");
         end
+        if (vdp2_vb != 0 && !vs_saved) begin errors++; $display("FAIL bios_vdp2_frame"); end
         if (!vdp2_done) begin errors++; $display("FAIL bios_vdp2: no VDP2 register write by the master"); end
         if (n_vbi < frames || n_intback < frames) begin
             errors++; $display("FAIL bios_menu");
@@ -399,6 +408,54 @@ module ss_bios_tb;
         end
         $display("ss_bios_tb: PASS");
         $finish;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // +VDP2_VB: VDP2's state from its B-bus writes, and one frame
+    //-----------------------------------------------------------------------------------
+    logic [7:0] vs_mem [512 + 4096 + 524288];   // the registers, colour RAM, VRAM
+    int   vs_n = 0, vs_file = 0, vs_dots = 0;
+    logic vs_wait = 1'b0;
+    initial foreach (vs_mem[k]) vs_mem[k] = 8'h00;
+
+    function automatic int vs_index(input logic [1:0] sel, input logic [18:0] a);
+        case (sel)
+            2'd0:    return 4608 + int'(a);
+            2'd1:    return 512 + int'(a[11:0]);
+            default: return int'(a[8:0]);
+        endcase
+    endfunction
+
+    task automatic vs_save;
+        int fd = $fopen("vdp2_state.bin", "wb");
+        foreach (vs_mem[k]) $fwrite(fd, "%c", vs_mem[k]);
+        $fclose(fd);
+        $display("check bios_vdp2_frame: V-blank %0d, %0d dots saved", vdp2_vb, vs_dots);
+    endtask
+
+    always @(posedge clk) if (vdp2_vb != 0 && rst_n) begin
+        // A request is held until VDP2 answers: count its first clock only.
+        vs_wait <= dut.u_vdp2.i_b_req && !dut.u_vdp2.o_b_ready;
+        if (dut.u_vdp2.i_b_req && !vs_wait && dut.u_vdp2.i_b_we)
+            for (int k = 0; k < 4; k++)
+                if (dut.u_vdp2.i_b_be[3 - k])
+                    vs_mem[vs_index(dut.u_vdp2.i_b_sel, {dut.u_vdp2.i_b_ofs[18:2], 2'(k)})]
+                        = dut.u_vdp2.i_b_wdat[31 - 8*k -: 8];
+        if (vs_file != 0 && dut.u_vdp2.o_pix_ce && dut.u_vdp2.o_de) begin
+            $fwrite(vs_file, "%c%c%c", dut.u_vdp2.o_r, dut.u_vdp2.o_g, dut.u_vdp2.o_b);
+            vs_dots++;
+        end
+        if (dut.u_vdp2.o_vblank_in) begin
+            vs_n++;
+            if (vs_n == int'(vdp2_vb)) vs_file = $fopen("vdp2_frame.rgb", "wb");
+            if (vs_n == int'(vdp2_vb) + 1) begin
+                // The last dot has left VDP2: H-blank is longer than its pipeline.
+                $fclose(vs_file);
+                vs_file = 0;
+                vs_save();
+                vs_saved = 1'b1;
+            end
+        end
     end
 endmodule
 `default_nettype wire

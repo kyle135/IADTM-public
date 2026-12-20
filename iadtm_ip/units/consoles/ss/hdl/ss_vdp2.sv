@@ -207,9 +207,11 @@ module ss_vdp2
     // doubler makes its own from them.
     //-----------------------------------------------------------------------------------
     localparam int HS_FP = 24, HS_W = 32;       // dots after the picture; width
-    localparam int VS_L  = 245, VS_W = 3;       // line; width
+    localparam int VS_FP = 5, VS_W = 3;         // lines after a 240-line picture; width
     wire [8:0] w_line_next = (r_line + 9'd1 >= 9'(V_TOTAL)) ? 9'd0 : r_line + 9'd1;
     wire       w_shown_next = (w_line_next < w_vact);
+    // 8 lines earlier for 224 lines, so that both pictures are in the screen's middle
+    wire [8:0] w_vs_l  = (w_vact == 9'd240) ? 9'(240 + VS_FP) : 9'(232 + VS_FP);
     wire       w_lead  = (r_dot + 9'd1 == w_htot - 9'(PRE));
 
     ss_vdp2_scroll u_scroll
@@ -224,7 +226,7 @@ module ss_vdp2
         .i_slot   ( r_slot     ),
         .i_act    ( !w_hb && !w_vb ),
         .i_hs     ( r_dot >= w_hact + 9'(HS_FP) && r_dot < w_hact + 9'(HS_FP + HS_W) ),
-        .i_vs     ( r_line >= 9'(VS_L) && r_line < 9'(VS_L + VS_W) ),
+        .i_vs     ( r_line >= w_vs_l && r_line < w_vs_l + 9'(VS_W) ),
         .i_show   ( w_show     ),
         .o_v_adr  ( w_v_adr    ),
         .i_v_dat  ( w_v_dat    ),
