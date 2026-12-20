@@ -41,6 +41,11 @@
 //      for a state), so a device clocked by MCLK takes exactly one. Read data must be
 //      valid by the end of S6; a registered memory read from the address meets this.
 //
+//      TAS is one cycle with two halves: /AS stays asserted from its read to its write. The
+//      console doesn't perform that write in work RAM (nor does MAME, and some games rely
+//      on it), so o_wram_wr stays low for it; the cycle still ends normally. Other regions
+//      take the write.
+//
 //      The expansion port is for an adapter in the cartridge slot (the 32X). With both
 //      enables low, EXP decodes as NONE. Its reads work as the cartridge's: o_exp_rd is
 //      high from the address until the cycle ends. A write waits too: o_exp_wr is high
@@ -156,6 +161,7 @@ module md_cpu_map
     logic [ 3:0]  r_as_cnt;                     // Bus states with /AS low this cycle
     logic         r_strb_q;                     // A data strobe was asserted last state
     logic         r_exp_done;                   // EXP has taken this cycle's write
+    logic         r_rmw;                        // This /AS has had a read: a write now is TAS's
 
     // Combinational signals
     logic         c_iack;                       // Interrupt acknowledge cycle
@@ -252,7 +258,7 @@ module md_cpu_map
     assign o_cart_wr  = i_ce && c_strb_first && !i_rd_wr_n && (c_map == R_CART);
     assign o_cart_adr = i_adr[21:1];
     assign o_wram_adr = i_adr[15:1];
-    assign o_wram_wr  = i_ce && c_strb_first && !i_rd_wr_n && (c_map == R_WRAM);
+    assign o_wram_wr  = i_ce && c_strb_first && !i_rd_wr_n && (c_map == R_WRAM) && !r_rmw;
 
     assign o_dev_sel  = c_cyc ? {(c_map == R_VDP), (c_map == R_TIME), (c_map == R_CTRL),
                                  (c_map == R_IO), (c_map == R_Z80)} : 5'd0;
@@ -272,10 +278,12 @@ module md_cpu_map
             r_as_cnt   <= 4'd0;
             r_strb_q   <= 1'b0;
             r_exp_done <= 1'b0;
+            r_rmw      <= 1'b0;
         end
         else if (i_ce) begin
             r_strb_q   <= c_cyc && c_strb;
             r_exp_done <= c_cyc && (r_exp_done || o_exp_wr);
+            r_rmw      <= c_cyc && (r_rmw || o_dat_oe);
             if (i_as_n || (i_rd_wr_n && !c_strb))       // ...or between TAS's read and write
                 r_as_cnt <= 4'd0;
             else if (r_as_cnt != AS_CNT_MAX)

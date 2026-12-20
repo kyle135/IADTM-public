@@ -97,6 +97,10 @@ slack).
 
 Unmapped space reads `$FFFF` and ignores writes.
 
+TAS's write never reaches work RAM, on the console and here: the instruction sets its flags
+from the byte and leaves it unchanged. MAME does the same, and some games rely on it. MAME
+ignores TAS's write everywhere; here the other regions still take it.
+
 ### The expansion port
 
 An adapter in the cartridge slot (the [32X](../../s32x/README.md)) can take two more ranges:

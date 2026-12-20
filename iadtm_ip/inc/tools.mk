@@ -1056,7 +1056,11 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 #----------------------------------------------------------------------------------------
 # Verilator (https://www.veripool.org/verilator/)
 #----------------------------------------------------------------------------------------
+# The source list is written once per recipe, as the shell's "$$@" (some Makefiles use plain
+# sh, which has no arrays): repeated for each top, it took the 32X's 16 benches past Linux's
+# 128 KB limit on one argument.
 .verilator.lint.timestamp: display_design_information
+	set -- $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILATOR_UVM_PKG) $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES); \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
 		$(VERILATOR) \
@@ -1065,13 +1069,10 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 			-Wno-fatal \
 			-sv \
 			$(VERILATOR_TIMING) \
-			$(addprefix -I,$(VERILOG_INCLUDE)) \
 			$(VERILATOR_UVM_INC) \
 			$(VERILATOR_DEFINES) \
 			--top-module $(top) \
-			$(VERILATOR_UVM_PKG) \
-			$(VERILOG_HDL_FILES) \
-			$(VERILOG_HVL_FILES) \
+			"$$@" \
 			2>&1 | tee $(top)_verilator_lint.log; \
 	)
 	touch $@
@@ -1087,6 +1088,7 @@ VL_ALL_TOPS = $(if $(strip $(VERILATOR_ALL_TARGETS)),,$(TOPS))
 .verilator.compile.timestamp: display_design_information
 	@if [ -z "$(strip $(VL_ALL_TOPS))$(strip $(VERILATOR_ALL_TARGETS))" ]; then echo "[verilator] TOPS is empty: this Makefile names no testbench" 1>&2; exit 1; fi
 	failed=; \
+	set -- $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILATOR_UVM_PKG) $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) $(VERILATOR_EXTRA_SRCS); \
 	$(foreach top, $(VL_ALL_TOPS), \
 		set -o pipefail; \
 		$(VERILATOR) \
@@ -1099,7 +1101,6 @@ VL_ALL_TOPS = $(if $(strip $(VERILATOR_ALL_TARGETS)),,$(TOPS))
 			-j $(VERILATOR_BUILD_JOBS) \
 			$(if $(strip $(VERILATOR_CFLAGS)),-CFLAGS "$(VERILATOR_CFLAGS)",) \
 			$(if $(strip $(VERILATOR_EXTRA_SRCS)),$(if $(strip $(C_INCLUDE)),-CFLAGS "$(addprefix -I,$(C_INCLUDE))",),) \
-			$(addprefix -I,$(VERILOG_INCLUDE)) \
 			$(VERILATOR_UVM_INC) \
 			$(VERILATOR_DEFINES) \
 			-DYEAR=$(YEAR) \
@@ -1111,10 +1112,7 @@ VL_ALL_TOPS = $(if $(strip $(VERILATOR_ALL_TARGETS)),,$(TOPS))
 			--top-module $(top)_tb \
 			--Mdir obj_dir_$(top) \
 			-o V$(top)_tb \
-			$(VERILATOR_UVM_PKG) \
-			$(VERILOG_HDL_FILES) \
-			$(VERILOG_HVL_FILES) \
-			$(VERILATOR_EXTRA_SRCS) \
+			"$$@" \
 			2>&1 | tee $(top)_verilator_compile.log || failed="$$failed $(top)"; \
 	) \
 	if [ -n "$$failed" ]; then echo "[verilator] build failed:$$failed" 1>&2; exit 1; fi

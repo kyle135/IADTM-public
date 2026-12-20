@@ -19,7 +19,7 @@
 //                       the cartridge, and the next fetches the reset PC
 //    sys_pass_pc        the CPU fetches PASS_PC after test 13, with tests 1-13 in order
 //    sys_wram_byte_word work RAM read and written by word, even byte and odd byte, every
-//                       read matching the shadow copy
+//                       read matching the shadow copy; TAS leaves it unchanged
 //    sys_decode         every cycle's region, select, offset, strobes and data
 //    sys_mirror         cycles through work RAM and BUSREQ/RESET mirror copies
 //    sys_ready          every cycle's length; cartridge and device delays 0-9 exercised
@@ -152,7 +152,9 @@ module md_tb;
 
     //-----------------------------------------------------------------------------------
     // Bus monitor: one record per /AS assertion, sampled at each bus state's end (an
-    // enabled MCLK edge); the one-MCLK strobes are counted at every edge.
+    // enabled MCLK edge); the one-MCLK strobes are counted at every edge. TAS holds /AS
+    // from its read to its write and makes two: the read ends when its data strobes negate,
+    // and the write starts when R/W goes low.
     //-----------------------------------------------------------------------------------
     int          len = 0;
     exp_t        e;
@@ -162,9 +164,17 @@ module md_tb;
     logic [ 1:0] c_be;
     logic [15:0] c_dat;
     int          c_rdp, c_wrp, c_cart_wr, c_cart_rd, c_cd, c_dd;
+    bit          c_tas = 0;                     // After TAS's read, until /AS negates
+    int          n_tas = 0;                     // TAS writes in work RAM
 
     always @(posedge clk) begin : MONITOR
-        if (rst_n && !as_n) begin
+        if (rst_n && !as_n && len > 0 && c_rd && uds_n && lds_n) begin
+            if (ce_68k) begin
+                end_cycle();
+                len = 0; c_tas = 1;
+            end
+        end
+        else if (rst_n && !as_n && !(c_tas && rd_wr_n)) begin
             if (len == 0 && ce_68k) begin
                 c_adr = {adr, 1'b0}; c_fc = fc; c_rd = rd_wr_n;
                 e = ref_decode(c_adr);
@@ -191,7 +201,7 @@ module md_tb;
         end
         else if (rst_n && len > 0 && ce_68k) begin
             end_cycle();
-            len = 0;
+            len = 0; c_tas = 0;
         end
     end : MONITOR
 
@@ -270,9 +280,12 @@ module md_tb;
                 w = e.off >> 1;
                 n_wram[1][c_be]++;
                 check(c_be != 0, "sys_wram_byte_word", {where, ": no data strobe"});
-                if (c_be[1]) shadow[w][15:8] = c_dat[15:8];
-                if (c_be[0]) shadow[w][ 7:0] = c_dat[ 7:0];
-                shadow_ok[w] |= c_be;
+                if (c_tas) n_tas++;              // The console ignores it
+                else begin
+                    if (c_be[1]) shadow[w][15:8] = c_dat[15:8];
+                    if (c_be[0]) shadow[w][ 7:0] = c_dat[ 7:0];
+                    shadow_ok[w] |= c_be;
+                end
             end
             if (c_adr == BENCH_TEST) begin
                 check(int'(c_dat) == test_id + 1, "sys_pass_pc",
@@ -325,6 +338,7 @@ module md_tb;
 
         $display("[md_tb] check sys_wram_byte_word: reads word %0d even %0d odd %0d, writes word %0d even %0d odd %0d",
                  n_wram[0][3], n_wram[0][2], n_wram[0][1], n_wram[1][3], n_wram[1][2], n_wram[1][1]);
+        check(n_tas == 3, "sys_wram_byte_word", $sformatf("%0d TAS writes seen, want 3", n_tas));
         for (int r = 1; r < 4; r++)
             check(n_wram[0][r] > 0 && n_wram[1][r] > 0, "sys_wram_byte_word",
                   $sformatf("work RAM lane set %b not both read and written", r[1:0]));

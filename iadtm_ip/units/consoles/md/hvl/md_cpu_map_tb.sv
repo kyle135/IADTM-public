@@ -28,7 +28,8 @@
 //                    for one state only, and DMA reads
 //    map_tas         TAS's read-modify-write in every region, at both lanes and with the
 //                    ready inputs 0 to 9 states late: the write has its own waits, one
-//                    strobe pulse in each half, nothing driven or strobed between them
+//                    strobe pulse in each half, nothing driven or strobed between them, and
+//                    no write pulse to work RAM
 //    map_iack        FC = 111 gets /VPA, no /DTACK, no select and no strobe
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -258,7 +259,7 @@ module md_cpu_map_tb;
             check((n_cart_rd > 0) == (e.region == R_CART), name, {where, ": cartridge read select"});
             n_dec_rd[e.region]++;
         end else begin
-            check(n_wrp == (e.sel != 0) && n_rdp == 0 && n_wram == (e.region == R_WRAM) &&
+            check(n_wrp == (e.sel != 0) && n_rdp == 0 && n_wram == (e.region == R_WRAM && !tas) &&
                   n_cart_wr == (e.region == R_CART) && n_cart_rd == 0, name,
                   $sformatf("%s: strobes rd %0d wr %0d wram %0d cart %0d", where, n_rdp, n_wrp,
                             n_wram, n_cart_wr));

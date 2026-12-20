@@ -103,7 +103,7 @@ master clocks in both H32 and H40, every frame 262 lines.
 
 | Bench | Gate | Checks |
 | --- | --- | --- |
-| `md_clkgen_tb`, `md_cpu_map_tb`, `md_tb` | 1 | Enables; 8,777 decoded bus cycles, the expansion port's among them; a ROM on the whole board |
+| `md_clkgen_tb`, `md_cpu_map_tb`, `md_tb` | 1 | Enables; 8,921 decoded bus cycles, the expansion port's and TAS's among them; a ROM on the whole board |
 | `md_io_tb`, `md_irq_tb`, `md_gate2_tb` | 2 | Registers, pads, interrupts and acknowledge order |
 | `md_ym2612_tb`, `md_gate3_tb` | 3 | Timers; the Z80, window, stall, BUSREQ, RESET |
 | `md_vdp_tb`, `md_gate4_tb` | 4 | VDP registers (the display bit and backdrop in mid-line too), memories, FIFO, slots, raster timing, interrupts, HV counter |

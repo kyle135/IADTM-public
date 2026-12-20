@@ -114,6 +114,18 @@ start:
         CHKW    WRAM+$100,$5AC3
         move.b  #$11,(WRAM+$101).l
         CHKW    WRAM+$100,$5A11
+        ; TAS sets the flags from the byte it reads; its write never reaches work RAM.
+        move.w  #$0041,(WRAM+$104).l
+        tas     (WRAM+$104).l
+        bne.w   failed
+        tas     (WRAM+$105).l
+        beq.w   failed
+        bmi.w   failed
+        CHKW    WRAM+$104,$0041
+        move.b  #$92,(WRAM+$104).l      ; an ordinary write still does
+        tas     (WRAM+$104).l
+        bpl.w   failed
+        CHKW    WRAM+$104,$9241
 
         ; 3: long words, the stack and MOVEM.
         TEST    3
