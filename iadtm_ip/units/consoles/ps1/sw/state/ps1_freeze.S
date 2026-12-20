@@ -6,7 +6,8 @@
 # for a 1 at 0x7F04 (written by the debugger); then it goes on to the kernel's handler, as the
 # vector would have. The words at 0x7600-0x7FFF and 0xA000-0xA5FF must be unused (the script checks).
 # The PS1's caches are not told of the debugger's writes, so each read of 0x7F04 is preceded
-# by one of 0x5F04, which takes its place in both (8 KB in ps1_ddr, 4 KB in ps1_cpu).
+# by one of 0x17F04, which takes its place in both (ps1_ddr's 8 KB, and ps1_cpu's data cache
+# of up to 64 KB: 0x5F04 did for 4 KB only, and left a board with 32 KB waiting for ever).
 # Layout from 0xA000: GPR n at 4n; 0x80 HI LO SR CAUSE EPC, 0x94 I_STAT I_MASK DPCR DICR
 # D2_CHCR GPUSTAT, 0xAC cache control, 0xB0 the timers' mode, target and count; 0x100 the
 # GTE's data and 0x180 its control registers; 0x200 the scratchpad.
@@ -19,7 +20,8 @@
     sw    $1, \off($k0)
     .endm
     sw    $k1, 0x7e00($0)
-    lw    $k1, 0x5f04($0)
+    lui   $k1, 1
+    lw    $k1, 0x7f04($k1)
     nop
     lw    $k1, 0x7f04($0)
     nop
@@ -64,7 +66,8 @@
     addiu $9, $9, 4
     ori   $1, $0, 1
     sw    $1, 0x7f00($0)
-2:  lw    $1, 0x5f04($0)
+2:  lui   $1, 1
+    lw    $1, 0x7f04($1)
     nop
     lw    $1, 0x7f04($0)
     nop

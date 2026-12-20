@@ -182,6 +182,9 @@ module ps1_trace_tb #(
     end
     always_ff @(posedge clk)
         if (vr_err) begin $display("ERROR: ps1_vram_ddr reported an AXI error"); $finish; end
+    // +VRAM_OUT=<file>: VRAM as the DDR holds it at the end (64-bit words, as +VRAM_HEX)
+    string       vram_out;
+    final if ($value$plusargs("VRAM_OUT=%s", vram_out)) $writememh(vram_out, u_vaxi.mem);
 `endif
 
     always_ff @(posedge clk) begin
