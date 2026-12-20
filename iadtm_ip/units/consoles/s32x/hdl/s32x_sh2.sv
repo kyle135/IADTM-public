@@ -183,8 +183,13 @@ module s32x_sh2
     //-----------------------------------------------------------------------------------
     // The SH-2s and their bus
     //-----------------------------------------------------------------------------------
+    // The serial link (Sega's manual, SH-2 conditions 3): each TxD to the other's RxD, and
+    // SCK shared. SCK is the level of whichever side drives it; both: low wins (open
+    // drain, our choice); neither: high (VERIFY: a pull-up is assumed)
+    wire  [1:0]   w_txd, w_sck_o, w_sck_oe;
+    wire          w_sck = &(w_sck_o | ~w_sck_oe);
     /* verilator lint_off PINCONNECTEMPTY */
-    hit_sh2 #( .MASTER ( 1'b1 ) ) u_master (
+    hit_sh2 #( .MASTER ( 1'b1 ), .SCI ( 1'b1 ) ) u_master (
         .i_clk        ( i_clk       ), .i_ce         ( o_ce        ), .i_rst_n      ( r_rst_n  ),
         .o_bus_req    ( c_req[0]    ), .o_bus_adr    ( c_adr[0]    ), .o_bus_we     ( c_we[0]  ),
         .o_bus_be     ( c_be[0]     ), .o_bus_wdat   ( c_wdat[0]   ), .o_bus_burst  ( c_burst[0] ),
@@ -192,9 +197,11 @@ module s32x_sh2
         .i_irl        ( r_irl[0]    ), .o_iack       (             ), .o_iack_lvl   (          ),
         .i_ivec_ready ( 1'b1        ), .i_ivec       ( 8'd0        ),
         .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( r_dreq   ),
+        .i_rxd        ( w_txd[1]    ), .i_sck        ( w_sck       ),
+        .o_txd        ( w_txd[0]    ), .o_sck        ( w_sck_o[0]  ), .o_sck_oe     ( w_sck_oe[0] ),
         .o_pc         ( o_pc[0]     ), .o_retire     ( o_retire[0] )
     );
-    hit_sh2 #( .MASTER ( 1'b0 ) ) u_slave (
+    hit_sh2 #( .MASTER ( 1'b0 ), .SCI ( 1'b1 ) ) u_slave (
         .i_clk        ( i_clk       ), .i_ce         ( o_ce        ), .i_rst_n      ( r_rst_n  ),
         .o_bus_req    ( c_req[1]    ), .o_bus_adr    ( c_adr[1]    ), .o_bus_we     ( c_we[1]  ),
         .o_bus_be     ( c_be[1]     ), .o_bus_wdat   ( c_wdat[1]   ), .o_bus_burst  ( c_burst[1] ),
@@ -202,6 +209,8 @@ module s32x_sh2
         .i_irl        ( r_irl[1]    ), .o_iack       (             ), .o_iack_lvl   (          ),
         .i_ivec_ready ( 1'b1        ), .i_ivec       ( 8'd0        ),
         .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( r_dreq   ),
+        .i_rxd        ( w_txd[0]    ), .i_sck        ( w_sck       ),
+        .o_txd        ( w_txd[1]    ), .o_sck        ( w_sck_o[1]  ), .o_sck_oe     ( w_sck_oe[1] ),
         .o_pc         ( o_pc[1]     ), .o_retire     ( o_retire[1] )
     );
     /* verilator lint_on PINCONNECTEMPTY */

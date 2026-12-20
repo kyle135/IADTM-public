@@ -89,6 +89,8 @@ module ss_sh2_pair
         .i_nmi        ( i_m_nmi        ),
         .i_fti        ( i_m_fti        ),
         .i_dreq       ( i_m_dreq       ),
+        .i_rxd        ( 1'b1           ), .i_sck ( 1'b1 ),
+        .o_txd        (                ), .o_sck ( ), .o_sck_oe ( ),
         .o_pc         ( o_m_pc         ),
         .o_retire     ( o_m_retire     ));
 
@@ -114,6 +116,8 @@ module ss_sh2_pair
         .i_nmi        ( i_s_nmi        ),
         .i_fti        ( i_s_fti        ),
         .i_dreq       ( i_s_dreq       ),
+        .i_rxd        ( 1'b1           ), .i_sck ( 1'b1 ),
+        .o_txd        (                ), .o_sck ( ), .o_sck_oe ( ),
         .o_pc         ( o_s_pc         ),
         .o_retire     ( o_s_retire     ));
 endmodule

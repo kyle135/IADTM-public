@@ -111,6 +111,8 @@ module ss_sh2_board_sys
         .i_nmi        ( 1'b1           ),
         .i_fti        ( 1'b1           ),
         .i_dreq       ( 2'b11          ),
+        .i_rxd        ( 1'b1          ), .i_sck ( 1'b1 ),         // no SCI pins wired
+        .o_txd        (               ), .o_sck ( ), .o_sck_oe ( ),
         .o_pc         ( pc             ),
         .o_retire     ( retire         ));
 

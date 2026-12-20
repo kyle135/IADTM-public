@@ -57,7 +57,7 @@ DMA, and the SH-2s wait for the ROM meanwhile. The Z80 reaches the 32X through i
 | Need | Reuse | What is missing |
 | --- | --- | --- |
 | Mega Drive | `md`, `md_cart`, the ZedBoard's SD card, USB pad, codec and DDR cartridge | At scoping `md_cpu_map` had no device at `$800000-$9FFFFF` or `$A15100`, and `md` no transparency flag for the mixer; Gate 1 added both |
-| SH-2 | `hit_sh2`: the instruction set, cache, INTC, DIVU, FRT, WDT, DMAC with `i_dreq`, auto vectors | The FRT's FTOA output, which the 32X wires to an interrupt pin (Sega's interrupt workaround writes TOCR); the SCI, which links the two SH-2s, is a stub |
+| SH-2 | `hit_sh2`: the instruction set, cache, INTC, DIVU, FRT, WDT, DMAC with `i_dreq`, auto vectors | The FRT's FTOA output, which the 32X wires to an interrupt pin (Sega's interrupt workaround writes TOCR) |
 | Bus and DDR | `ss_cbus`, `ss_ddr_arb`, `ss_ddr`, and the HP0 latency measured on the board | A write buffer; the cartridge shared between both CPUs, the Z80 and the VDP |
 | Checking | `sh2_ref.py` and the trace suite; `md_play` and the MAME frame comparison | A reference renderer for the 32X's picture |
 
@@ -73,7 +73,7 @@ at Gate 2, after the fit trial.
 | D3 | Boot ROMs | Our own replacements for all three; the user's dumps can be loaded instead | The originals are Sega's copyright. The manual documents their flow: the cartridge header at `$3C0`, the copy to SDRAM, "M_OK" and "S_OK". Ours skip the check that the cartridge holds Sega's initial program, so our test cartridges need none of Sega's code |
 | D4 | SH-2 clocking | The master clock, `i_ce` on 3 of every 7 clocks, 2, 2 and 3 apart | Never two clocks in a row, so the Saturn's two-clock paths (its D7) hold, and nothing crosses clocks. The alternative, a 23.011 MHz clock from the same MMCM, has more slack (section 5), but its closest edges to the master clock are 6.2 ns apart. **Settled at Gate 2:** the real logic meets timing on the master clock, so nothing has to cross clocks |
 | D5 | Evidence | Sega's manual, then our own reference models. MAME 0.242 only as a cross-check | It marks its 32X driver "preliminary" |
-| D6 | Left out | PAL, 32X CD games, the SEGA TV cartridge, the SCI | Can be added later |
+| D6 | Left out | PAL, 32X CD games, the SEGA TV cartridge | Can be added later. The SCI, first left out, is in since 2026-12-20: `hit_sh2` with `SCI` = 1, the two SH-2s linked TxD to RxD with SCK shared |
 | D7 | Order | Before Saturn Gate 5 | The first games to run on `hit_sh2`, which the Saturn needs too |
 
 ## 4. Memory plan (ZedBoard)

@@ -13,6 +13,8 @@
 //                 side and at the right height
 //    g5_mix       every sound sample: md's plus the PWM's average
 //    g5_ddr       no AXI error, no request the PS would refuse
+//    g5_sci       the SH-2s' serial link moves only in test 10, both TxD lines; SCK
+//                 rises 512 times, 8 for each byte of the clocked part (64 bytes)
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -24,7 +26,7 @@ module s32x_gate5_tb
 );
 
     localparam int BENCH_TEST = 'hBFFFF0, BENCH_FAIL = 'hBFFFF4, BENCH_SHOW = 'hBFFFF8;
-    localparam int LAST_TEST  = 10, SCREENS = 5;
+    localparam int LAST_TEST  = 11, SCREENS = 5;
     localparam int MAX_CLOCKS = 60000000;
     localparam int ROM_WORDS  = 1 << 21;
     localparam logic [31:0] DDR_BASE = 32'h0180_0000;
@@ -228,7 +230,7 @@ module s32x_gate5_tb
         int l, rr;
         if (rst_n) begin
             if (test_id != q_test) begin
-                if (q_test >= 7) check(k == 200, "g5_pwm", $sformatf("%0d pairs in test %0d", k, q_test));
+                if (q_test >= 7 && q_test <= 9) check(k == 200, "g5_pwm", $sformatf("%0d pairs in test %0d", k, q_test));
                 k = 0; q_test = test_id;
             end
             if (dut.c_ce) n_ce++;
@@ -264,6 +266,26 @@ module s32x_gate5_tb
             s_l += longint'(dut.c_pwm_l); s_r += longint'(dut.c_pwm_r);
         end
     end : SOUND
+
+    //-----------------------------------------------------------------------------------
+    // The serial link between the SH-2s
+    //-----------------------------------------------------------------------------------
+    int   n_txd [2] = '{0, 0}, n_sck = 0, n_link_out = 0;
+    logic [1:0] txd_q = 2'b11;
+    logic       sck_q = 1'b1;
+    always @(posedge clk) begin : LINK
+        if (rst_n) begin
+            for (int c = 0; c < 2; c++)
+                if (txd_q[c] && !dut.u_sh2.w_txd[c]) begin
+                    if (test_id == 10) n_txd[c]++; else n_link_out++;
+                end
+            if (!sck_q && dut.u_sh2.w_sck) begin
+                if (test_id == 10) n_sck++; else n_link_out++;
+            end
+            txd_q <= dut.u_sh2.w_txd;
+            sck_q <= dut.u_sh2.w_sck;
+        end
+    end : LINK
 
     //-----------------------------------------------------------------------------------
     // The 68000's bench port, read off its bus
@@ -317,8 +339,11 @@ module s32x_gate5_tb
         $display("[%s] check g5_mix: %0d samples, the Mega Drive's changed %0d times", NAME, n_smp, n_md);
         check(n_smp > 5000 && n_md > 500, "g5_mix", "too few samples");
         check(!ddr_err && u_ddr.n_bad == 0 && u_ddr.n_proto == 0, "g5_ddr", "an AXI error");
+        $display("[%s] check g5_sci: TxD fell %0d and %0d times, SCK rose %0d times, %0d edges outside test 10",
+                 NAME, n_txd[0], n_txd[1], n_sck, n_link_out);
+        check(n_txd[0] >= 16 + 8 + 64 && n_txd[1] >= 16 + 8 && n_sck == 512 && n_link_out == 0, "g5_sci", "the link");
         if (failures != 0) $fatal(1, "[%s] FAIL: %0d check(s) failed", NAME, failures);
-        $display("[%s] PASS: g5_program, g5_picture, g5_pwm, g5_mix, g5_ddr", NAME);
+        $display("[%s] PASS: g5_program, g5_picture, g5_pwm, g5_mix, g5_ddr, g5_sci", NAME);
         $finish;
     end : MAIN
 

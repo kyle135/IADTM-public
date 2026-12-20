@@ -15,6 +15,17 @@
 
   hvl/s32x_gate5_tb.sv has the same pictures and pulse widths from the formulas below,
   written again there.
+
+  OP_SCI is run by both at once: they trade bytes over the serial link the 32X has between
+  them (each TxD to the other's RxD, SCK shared), and each checks what it got. They keep
+  step with each other by their result words, comm C and E, which count the steps done:
+  6 when all is done. The three parts:
+    1  asynchronous, 8 bits, even parity, 2 stops, the fastest rate: 16 bytes each way at
+       once, by polling SSR
+    2  asynchronous, 7 bits, odd parity, 2 stops, n = 1, BRR = 1: 8 bytes each way at once,
+       by the TXI, RXI, TEI and ERI interrupts at level 7
+    3  clocked: the master's DMA channel 0 sends 64 bytes at TXI on its own clock, the
+       slave's channel 0 takes them at RXI on that clock from SCK
 ---------------------------------------------------------------------------------------*/
 typedef unsigned char  u8;
 typedef unsigned short u16;
@@ -37,12 +48,26 @@ typedef unsigned int   u32;
 #define DMAOR     R32(0xFFFFFFB0u)
 #define DRCR1     R8(0xFFFFFE72u)
 #define CCR       R8(0xFFFFFE92u)
+#define SMR       R8(0xFFFFFE00u)
+#define BRR       R8(0xFFFFFE01u)
+#define SCR       R8(0xFFFFFE02u)
+#define TDR       R8(0xFFFFFE03u)
+#define SSR       R8(0xFFFFFE04u)
+#define RDR       R8(0xFFFFFE05u)
+#define IPRB      R16(0xFFFFFE60u)
+#define VCRA      R16(0xFFFFFE62u)
+#define VCRB      R16(0xFFFFFE64u)
+#define SAR0      R32(0xFFFFFF80u)
+#define DAR0      R32(0xFFFFFF84u)
+#define TCR0      R32(0xFFFFFF88u)
+#define CHCR0     R32(0xFFFFFF8Cu)
+#define DRCR0     R8(0xFFFFFE71u)
 
 #define VBLK      (VDP(10) & 0x8000u)
 #define HBLK      (VDP(10) & 0x4000u)
 #define FS        (VDP(10) & 1u)
 
-enum { OP_PAL = 1, OP_PACKED, OP_DIRECT, OP_SHOW, OP_WAIT, OP_SPLIT, OP_MODE, OP_PLAY, OP_DMA };
+enum { OP_PAL = 1, OP_PACKED, OP_DIRECT, OP_SHOW, OP_WAIT, OP_SPLIT, OP_MODE, OP_PLAY, OP_DMA, OP_SCI };
 
 #define SAMPLES   200u
 
@@ -136,6 +161,159 @@ static int play_dma(void)
     return good;
 }
 
+/* The serial link. Everything the two share is in the SDRAM through the cache. */
+#define N_ASYNC   16u
+#define N_INT     8u
+#define N_SYNC    64u
+#define V_ERI     0x60u                         /* vectors in the program's own tables */
+#define V_RXI     0x61u
+#define V_TXI     0x62u
+#define V_TEI     0x63u
+#define SPIN      400000u
+
+struct link {
+    u32 sent, rcvd, tend, err;
+    u8  got[N_SYNC];
+};
+#define LINK(c)   ((volatile struct link *)(0x26020000u + 0x100u * (c)))
+#define SBUF      ((volatile u8 *)0x26021000u)  /* the master's bytes for part 3 */
+
+static inline u8 byte(u32 cpu, u32 k, u32 part) { return (u8)(k * 29u + cpu * 101u + part * 57u + 7u); }
+
+static void set_sr(u32 v) { __asm__ volatile ("ldc %0,sr" : : "r" (v)); }
+
+/* Step s done; wait for the other */
+static int step(u32 cpu, u32 s)
+{
+    u32 t;
+    COMM(12 + 2 * cpu) = (u16)s;
+    for (t = SPIN; COMM(14 - 2 * cpu) < s; t--) if (t == 0) return 0;
+    return 1;
+}
+
+/* SCR = 0, then the format, the rate, and the bit time the manual asks for (13.2.8) */
+static void sci_init(u32 smr, u32 brr)
+{
+    u32 i;
+    SCR = 0;
+    SMR = (u8)smr;
+    BRR = (u8)brr;
+    for (i = 0; i < 64; i++) __asm__ volatile ("nop");
+}
+
+/* Part 1: both send and take N_ASYNC bytes at once, by polling */
+static int sci_poll(u32 cpu)
+{
+    volatile struct link *me = LINK(cpu);
+    u32 sent = 0, rcvd = 0, t, k, s;
+    sci_init(0x28, 0);                          /* 8 bits, even parity, 2 stops, n = 0 */
+    SCR = 0x30;                                 /* TE, RE */
+    if (!step(cpu, 1)) return 0;
+    for (t = SPIN; sent < N_ASYNC || rcvd < N_ASYNC; t--) {
+        if (t == 0) return 0;
+        if (sent < N_ASYNC && (SSR & 0x80u)) { TDR = byte(cpu, sent++, 1); SSR = 0x78; }
+        s = SSR;
+        if (s & 0x38u) return 0;                /* ORER, FER, PER */
+        if (s & 0x40u) { me->got[rcvd++] = RDR; SSR = 0xB8; }
+    }
+    for (t = SPIN; !(SSR & 0x04u); t--) if (t == 0) return 0;
+    for (k = 0; k < N_ASYNC; k++) if (me->got[k] != byte(cpu ^ 1, k, 1)) return 0;
+    return SSR == 0x84u;                        /* TDRE and TEND, nothing else */
+}
+
+/* Part 2: the same by interrupts, 7 bits; TEI ends sending */
+static inline void txi(u32 cpu)
+{
+    volatile struct link *me = LINK(cpu);
+    if (SSR & 0x80u) {
+        if (me->sent < N_INT) { TDR = byte(cpu, me->sent, 2) & 0x7Fu; me->sent++; SSR = 0x78; }
+        else SCR = (u8)((SCR & ~0x80u) | 0x04u); /* TIE off, TEIE on */
+    }
+}
+static inline void rxi(u32 cpu)
+{
+    volatile struct link *me = LINK(cpu);
+    if (SSR & 0x40u) { me->got[me->rcvd++] = RDR; SSR = 0xB8; }
+}
+static inline void tei(u32 cpu) { LINK(cpu)->tend = 1; SCR = (u8)(SCR & ~0x04u); }
+static inline void eri(u32 cpu) { LINK(cpu)->err = SSR; SSR = 0xC0; SCR = 0; }
+#define HANDLERS(c) \
+    __attribute__((interrupt_handler)) void txi##c(void) { txi(c); } \
+    __attribute__((interrupt_handler)) void rxi##c(void) { rxi(c); } \
+    __attribute__((interrupt_handler)) void tei##c(void) { tei(c); } \
+    __attribute__((interrupt_handler)) void eri##c(void) { eri(c); }
+HANDLERS(0)
+HANDLERS(1)
+
+static int sci_irq(u32 cpu)
+{
+    volatile struct link *me = LINK(cpu);
+    volatile u32 *vec = (volatile u32 *)(0x26000000u + 0x400u * cpu);  /* the table VBR has */
+    u32 t, k;
+    me->sent = me->rcvd = me->tend = me->err = 0;
+    vec[V_ERI] = (u32)(cpu ? eri1 : eri0);
+    vec[V_RXI] = (u32)(cpu ? rxi1 : rxi0);
+    vec[V_TXI] = (u32)(cpu ? txi1 : txi0);
+    vec[V_TEI] = (u32)(cpu ? tei1 : tei0);
+    VCRA = (u16)(V_ERI << 8 | V_RXI);
+    VCRB = (u16)(V_TXI << 8 | V_TEI);
+    IPRB = (u16)(IPRB & 0x0FFFu) | 0x7000u;
+    sci_init(0x79, 1);                          /* 7 bits, odd parity, 2 stops, n = 1 */
+    SCR = 0x70;                                 /* RIE, TE, RE */
+    if (!step(cpu, 2)) return 0;
+    set_sr(0x60);                               /* level 7 and up */
+    SCR = 0xF0;                                 /* TIE: TXI at once, TDRE is 1 */
+    for (t = SPIN; me->rcvd < N_INT || !me->tend; t--) if (t == 0 || me->err) break;
+    set_sr(0xF0);
+    SCR = 0;
+    IPRB = (u16)(IPRB & 0x0FFFu);
+    if (me->rcvd != N_INT || !me->tend || me->err || me->sent != N_INT) return 0;
+    for (k = 0; k < N_INT; k++) if (me->got[k] != (byte(cpu ^ 1, k, 2) & 0x7Fu)) return 0;
+    return step(cpu, 3);
+}
+
+/* Part 3: clocked, by DMA at both ends; the slave is ready first */
+static int sci_dma(u32 cpu)
+{
+    volatile struct link *me = LINK(cpu);
+    u32 t, k;
+    sci_init(0x80, 0);                          /* clocked, n = 0, BRR = 0: 8 clocks a bit */
+    (void)CHCR0;
+    CHCR0 = 0;
+    DMAOR = 1;
+    if (cpu) {
+        for (k = 0; k < N_SYNC; k++) me->got[k] = 0;
+        DRCR0 = 1;                              /* RXI */
+        SAR0 = 0xFFFFFE05u;
+        DAR0 = (u32)me->got;
+        TCR0 = N_SYNC;
+        CHCR0 = 0x4001u;                        /* destination up, bytes, cycle steal, DE */
+        SCR = 0x52;                             /* RIE, RE, clock in on SCK */
+        if (!step(cpu, 4)) return 0;
+    } else {
+        for (k = 0; k < N_SYNC; k++) SBUF[k] = byte(0, k, 3);
+        DRCR0 = 2;                              /* TXI */
+        SAR0 = (u32)SBUF;
+        DAR0 = 0xFFFFFE03u;
+        TCR0 = N_SYNC;
+        CHCR0 = 0x1001u;                        /* source up */
+        if (!step(cpu, 4)) return 0;
+        SCR = 0xA0;                             /* TIE, TE, the clock out */
+    }
+    for (t = SPIN; !(CHCR0 & 2u); t--) if (t == 0) return 0;
+    if (!cpu) for (t = SPIN; !(SSR & 0x04u); t--) if (t == 0) return 0;
+    if (TCR0 != 0 || (SSR & 0x38u)) return 0;
+    CHCR0 = 0;
+    SCR = 0;
+    if (cpu) for (k = 0; k < N_SYNC; k++) if (me->got[k] != byte(0, k, 3)) return 0;
+    return step(cpu, 5);
+}
+
+static int sci(u32 cpu)
+{
+    return sci_poll(cpu) && sci_irq(cpu) && sci_dma(cpu) && step(cpu, 6);
+}
+
 int main(u32 cpu)
 {
     u32 last = 0, me = 0x4000u << cpu, i;
@@ -174,6 +352,7 @@ int main(u32 cpu)
         case OP_MODE:    VDP(0) = (u16)(par & 0x83u); break;
         case OP_PLAY:    play(); break;
         case OP_DMA:     good = play_dma(); break;
+        case OP_SCI:     good = sci(cpu); break;
         default:         good = 0;
         }
         COMM(8 + 2 * cpu) = (u16)(good ? cmd : 0xEE00u | (cmd & 0xFFu));

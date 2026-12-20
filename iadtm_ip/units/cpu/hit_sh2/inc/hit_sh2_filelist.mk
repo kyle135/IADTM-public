@@ -19,6 +19,7 @@ HIT_SH2_SOURCES := $(addprefix $(HIT_SH2_DIRECTORY)/hdl/, \
 	hit_sh2_stubs.sv \
 	hit_sh2_cache.sv \
 	hit_sh2_dmac.sv \
+	hit_sh2_sci.sv \
 	hit_sh2.sv)
 
 ALL_VERILOG_HDL_FILES += $(HIT_SH2_SOURCES)

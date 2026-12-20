@@ -29,7 +29,8 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | `hdl/hit_sh2_frt.sv` | `hit_sh2_frt`, the free-running timer |
 | `hdl/hit_sh2_wdt.sv` | `hit_sh2_wdt`, the watchdog timer |
 | `hdl/hit_sh2_bsc.sv` | `hit_sh2_bsc`, the bus state controller's registers and refresh timer |
-| `hdl/hit_sh2_stubs.sv` | `hit_sh2_stubs`, SBYCR and the UBC and SCI registers, without function |
+| `hdl/hit_sh2_stubs.sv` | `hit_sh2_stubs`, SBYCR and the UBC and SCI registers, without function (the SCI's only with `SCI` = 0) |
+| `hdl/hit_sh2_sci.sv` | `hit_sh2_sci`, the serial communication interface, built with `SCI` = 1 |
 | `hdl/hit_sh2_cache.sv` | `hit_sh2_cache`, the 4 KB cache and CCR, between the core and the pins |
 | `hdl/hit_sh2_dmac.sv` | `hit_sh2_dmac`, the two-channel DMA controller |
 | `inc/hit_sh2_filelist.mk` | The source list, `HIT_SH2_SOURCES` |
@@ -40,6 +41,7 @@ SCI and UBC. The Sega Saturn has two, a master and a slave.
 | Parameter | Meaning |
 | --- | --- |
 | `MASTER` | Reset as master (the MD5 pin): BCR1.MASTER reads 0 when set (`hit_sh2` only) |
+| `SCI` | 1: the serial communication interface (`hit_sh2_sci`) with its pins `i_rxd`, `i_sck`, `o_txd`, `o_sck`, `o_sck_oe`, its four interrupts and its DMAC requests. 0 (the default, the Saturn's): only the stub's registers; `o_txd` and `o_sck` read 1, `o_sck_oe` 0. The 32X sets it on both SH-2s and links them |
 | `SH1` | 1: the SH-1 instruction set. DMULS.L, DMULU.L, MUL.L, MAC.L, DT, BF/S, BT/S, BRAF and BSRF raise the illegal instruction exception (slot illegal in a delay slot), and MACH keeps 10 bits as the SH-1's does. For a low-level CD block later (Saturn decision D2) |
 
 ## How the core works
@@ -145,7 +147,17 @@ So far:
   H'A55A on top; the refresh timer's RTCNT, RTCOR, CMF and CMI. The registers don't
   change the external bus, whose timing on the Saturn is the system's.
 - **Stubs** (`hit_sh2_stubs`): SBYCR, the SCI's registers (SSR always reads H'84,
-  the transmitter empty) and the UBC's, read and written with no function.
+  the transmitter empty; only with `SCI` = 0) and the UBC's, read and written with no
+  function.
+- **SCI** (`hit_sh2_sci`, HM section 13, with `SCI` = 1): asynchronous mode (7 or 8
+  bits, parity, one or two stops, the multiprocessor bit and MPIE) and clocked
+  synchronous mode, on the internal clock or SCK; the baud rate generator (CKS, BRR);
+  the error flags of HM tables 13.12 and 13.14; ERI, RXI, TXI and TEI through the
+  INTC (IPRB, VCRA, VCRB); RXI and TXI as the DMAC's requests (DRCR RS = 1, 2), whose
+  accesses to RDR and TDR clear RDRF and TDRE. The choices the manual leaves open are
+  listed as VERIFY in the module's header. Its bench is the 32X's
+  [`s32x_sci_tb`](../../consoles/s32x/hvl/s32x_sci_tb.sv), two SCIs wired as the
+  32X wires them; the 32X's Gate 5 test runs them in the whole console.
 
 Flags that HM says clear "when read as 1, then written 0" do exactly that: each
 remembers being read as 1 until the next write to its register.
@@ -172,7 +184,8 @@ remembers being read as 1 until the next write to its register.
 - **DMAC** (`hit_sh2_dmac`, HM section 9): two channels in dual address mode, with
   SAR, DAR, TCR, CHCR, DMAOR and DRCR on the peripheral bus.
   - **Requests:** auto request, or the new `i_dreq[1:0]` pins by level or edge.
-    Single address mode (TA = 1) is not built, and the SCI's requests never come.
+    Single address mode (TA = 1) is not built. RS = 1 and 2 take the SCI's RXI and
+    TXI (0 with `SCI` = 0).
   - **Units:** byte, word, longword or 16 bytes, with fixed, incrementing or
     decrementing addresses, in cycle-steal or burst mode.
   - **Priority:** fixed or round robin.

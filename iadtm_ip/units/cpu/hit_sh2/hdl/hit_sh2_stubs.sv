@@ -9,7 +9,7 @@
 //      SH7604 registers kept for software that writes and reads them, with no function
 //      behind them (Saturn software sets them up but does not use the modules):
 //
-//      SCI (HM section 13), bytes: SMR H'FFFFFE00 (H'00), BRR FE01 (H'FF), SCR FE02
+//      SCI (HM section 13), only with SCI_REGS = 1 (hit_sh2's SCI = 0), bytes: SMR H'FFFFFE00 (H'00), BRR FE01 (H'FF), SCR FE02
 //          (H'00), TDR FE03 (H'FF) read and write; SSR FE04 reads H'84 (TDRE and TEND:
 //          the transmitter is always empty, so a polling program never waits) and
 //          ignores writes; RDR FE05 reads 0. No serial port and no SCI interrupts.
@@ -24,7 +24,8 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module hit_sh2_stubs
-(   //------------------------------------------//---------------------------------------
+#(  parameter bit SCI_REGS = 1'b1             // 0: hit_sh2_sci has the SCI's registers
+)  (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // Fabric clock
@@ -66,8 +67,8 @@ module hit_sh2_stubs
 
     always_comb begin
         o_pb_rdat = 32'h0;
-        if (w_lw == 7'h00)      o_pb_rdat = {r_smr, r_brr, r_scr, r_tdr};
-        else if (w_lw == 7'h01) o_pb_rdat = 32'h8400_0000;            // SSR, RDR
+        if (w_lw == 7'h00 && SCI_REGS)      o_pb_rdat = {r_smr, r_brr, r_scr, r_tdr};
+        else if (w_lw == 7'h01 && SCI_REGS) o_pb_rdat = 32'h8400_0000; // SSR, RDR
         else if (w_lw == 7'h24) o_pb_rdat = {8'h00, r_sbycr, 16'h0};  // H'FE91
         else if (w_ubc != 4'd15)
             o_pb_rdat = {r_ubc[w_ubc][0], w_ubc2 ? r_ubc[w_ubc][1] : 16'h0};

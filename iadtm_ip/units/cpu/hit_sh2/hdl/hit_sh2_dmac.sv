@@ -14,8 +14,9 @@
 //      A channel transfers while DE = 1, DMAOR.DME = 1 and TE, NMIF and AE are 0, on a
 //      request: auto request (AR = 1), or DREQ (AR = 0, DRCR.RS = 0) by level (DS = 0;
 //      DL picks high or low) or by edge (DS = 1; DL = 0 falling, 1 rising), the pin
-//      synchronized by two flops. The SCI's requests (RS = 1, 2) never come: the SCI
-//      is a stub. Single address mode (TA = 1, a device with DACK) is not built: such
+//      synchronized by two flops. RS = 1 and 2 take the SCI's RXI and TXI (HM table
+//      9.6), its interrupt requests: they go when the SCI's access clears the flag
+//      (0 with hit_sh2's SCI = 0). Single address mode (TA = 1, a device with DACK) is not built: such
 //      a channel never transfers.
 //
 //      One engine moves one transfer unit at a time: a read, then a write, of a byte,
@@ -79,6 +80,8 @@ module hit_sh2_dmac
     // Pins, events, interrupts                 // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [1:0]    i_dreq,               // DREQ1, DREQ0 pins
+    input  wire           i_sci_rxi,            // The SCI's RXI (RS = 1) and TXI (RS = 2)
+    input  wire           i_sci_txi,
     input  wire           i_nmi_ev,             // An NMI edge
     output logic [1:0]    o_dei,                // Transfer end interrupt requests
     output logic          o_dmae,               // Address error (one clock)
@@ -139,7 +142,8 @@ module hit_sh2_dmac
                        !r_chcr[c][3];
             w_req[c] = w_en[c] && (r_chcr[c][9] ||
                        (r_drcr[c] == 2'd0 && (r_chcr[c][6] ? (r_edge[c] || r_bedge[c])
-                                                           : r_dq2[c] == r_chcr[c][5])));
+                                                           : r_dq2[c] == r_chcr[c][5])) ||
+                       (r_drcr[c] == 2'd1 && i_sci_rxi) || (r_drcr[c] == 2'd2 && i_sci_txi));
         end
     end
     wire  [1:0]   w_dedge;

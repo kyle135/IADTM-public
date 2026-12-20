@@ -12,7 +12,8 @@
 //      free-running timer (hit_sh2_frt), the watchdog timer (hit_sh2_wdt), the bus
 //      state controller's registers (hit_sh2_bsc), SBYCR with the UBC and SCI stubs
 //      (hit_sh2_stubs), the cache with CCR (hit_sh2_cache) and the DMA controller
-//      (hit_sh2_dmac).
+//      (hit_sh2_dmac). With SCI = 1 the serial port is hit_sh2_sci in place of the
+//      stub's SCI registers (the 32X links its two SH-2s by it; the Saturn wires none).
 //
 //      Internal bus: the CPU (its cache misses and uncached accesses, and its on-chip
 //      register accesses) and the DMAC share it (HM 7.11.2). An access in progress
@@ -49,7 +50,8 @@ module hit_sh2
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter bit         MASTER = 1'b1,        // Reset as master (MD5 pin): 1 master
-    parameter bit         SH1    = 1'b0         // 1: SH-1 instruction set and timing
+    parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
+    parameter bit         SCI    = 1'b0         // 1: the serial port (hit_sh2_sci); 0: its registers only
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -78,6 +80,11 @@ module hit_sh2
     input  wire           i_nmi,                // NMI pin (edge set by ICR.NMIE)
     input  wire           i_fti,                // FRT input capture pin (MINIT/SINIT)
     input  wire  [1:0]    i_dreq,               // DMAC request pins DREQ1, DREQ0
+    input  wire           i_rxd,                // SCI: RxD (with SCI = 1)
+    input  wire           i_sck,                // SCI: SCK, as the pin reads
+    output logic          o_txd,                // SCI: TxD (1 with SCI = 0)
+    output logic          o_sck,                // SCI: SCK out
+    output logic          o_sck_oe,             // SCI: SCK driven (0 with SCI = 0)
     //------------------------------------------//---------------------------------------
     // Debug                                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -96,12 +103,12 @@ module hit_sh2
     logic [8:0]   cpb_adr;
     logic [3:0]   cpb_be;
     logic [31:0]  cpb_wdat;
-    logic [31:0]  intc_rdat, divu_rdat, frt_rdat, wdt_rdat, bsc_rdat, stub_rdat, ccr_rdat;
+    logic [31:0]  intc_rdat, divu_rdat, frt_rdat, wdt_rdat, bsc_rdat, stub_rdat, ccr_rdat, sci_rdat;
     logic [31:0]  dmac_rdat;
     logic         divu_ready;
 
     assign pb_rdat  = intc_rdat | divu_rdat | frt_rdat | wdt_rdat | bsc_rdat | stub_rdat |
-                      ccr_rdat | dmac_rdat;
+                      ccr_rdat | dmac_rdat | sci_rdat;
 
     // The core's bus port, before the cache; the cache's bus side, before the arbiter
     logic         c_req, c_we, c_ifetch, c_tas, c_ready;
@@ -219,9 +226,11 @@ module hit_sh2
     logic [7:0]   mvec;
     logic [11:0]  mod_req;
     logic         divu_req, frt_ici, frt_oci, frt_ovi, wdt_iti, bsc_cmi;
+    logic         sci_eri, sci_rxi, sci_txi, sci_tei;
     logic [6:0]   divu_vec;
-    // by hit_sh2_intc's source number (SCI ERI, RXI, TXI, TEI: the stub never requests)
-    assign mod_req = {frt_ovi, frt_oci, frt_ici, 4'h0, bsc_cmi, wdt_iti, dei, divu_req};
+    // by hit_sh2_intc's source number (SCI ERI, RXI, TXI, TEI: 0 with SCI = 0)
+    assign mod_req = {frt_ovi, frt_oci, frt_ici, sci_tei, sci_txi, sci_rxi, sci_eri, bsc_cmi,
+                      wdt_iti, dei, divu_req};
 
     //-----------------------------------------------------------------------------------
     // CPU core
@@ -325,6 +334,8 @@ module hit_sh2
         .i_ready        ( dm_ready      ),
         .i_rdat         ( dm_rdat       ),
         .i_dreq         ( i_dreq        ),
+        .i_sci_rxi      ( sci_rxi       ),
+        .i_sci_txi      ( sci_txi       ),
         .i_nmi_ev       ( nmi_ev        ),
         .o_dei          ( dei           ),
         .o_dmae         ( dmae          ),
@@ -425,7 +436,7 @@ module hit_sh2
         .o_cmi          ( bsc_cmi       )
     );
 
-    hit_sh2_stubs u_stubs (
+    hit_sh2_stubs #( .SCI_REGS ( !SCI ) ) u_stubs (
         .i_clk          ( i_clk         ),
         .i_ce           ( i_ce          ),
         .i_rst_n        ( i_rst_n       ),
@@ -436,6 +447,38 @@ module hit_sh2
         .i_pb_wdat      ( pb_wdat       ),
         .o_pb_rdat      ( stub_rdat     )
     );
+
+    // Serial communication interface: the module, or (SCI = 0) the stub's registers alone
+    if (SCI) begin : g_sci
+        hit_sh2_sci u_sci (
+            .i_clk          ( i_clk         ),
+            .i_ce           ( i_ce          ),
+            .i_rst_n        ( i_rst_n       ),
+            .i_pb_req       ( pb_req        ),
+            .i_pb_adr       ( pb_adr        ),
+            .i_pb_we        ( pb_we         ),
+            .i_pb_be        ( pb_be         ),
+            .i_pb_wdat      ( pb_wdat       ),
+            .i_pb_dma       ( grant_dma     ),
+            .o_pb_rdat      ( sci_rdat      ),
+            .i_rxd          ( i_rxd         ),
+            .i_sck          ( i_sck         ),
+            .o_txd          ( o_txd         ),
+            .o_sck          ( o_sck         ),
+            .o_sck_oe       ( o_sck_oe      ),
+            .o_eri          ( sci_eri       ),
+            .o_rxi          ( sci_rxi       ),
+            .o_txi          ( sci_txi       ),
+            .o_tei          ( sci_tei       )
+        );
+    end else begin : g_no_sci
+        assign sci_rdat = 32'h0;
+        assign {sci_eri, sci_rxi, sci_txi, sci_tei} = 4'h0;
+        assign o_txd    = 1'b1;
+        assign o_sck    = 1'b1;
+        assign o_sck_oe = 1'b0;
+        wire unused_sci = &{1'b0, i_rxd, i_sck};
+    end
 
     wire unused = &{1'b0, dm_adr[31:27]};
 endmodule

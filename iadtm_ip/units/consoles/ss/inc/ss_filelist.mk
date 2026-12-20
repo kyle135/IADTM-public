@@ -42,6 +42,7 @@ HIT_SH2_SOURCES     := $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_core.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_stubs.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_cache.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_dmac.sv \
+                       $(HIT_SH2_DIRECTORY)/hdl/hit_sh2_sci.sv \
                        $(HIT_SH2_DIRECTORY)/hdl/hit_sh2.sv
 #------------------------------------------------------------------------------
 ALL_C_INCLUDE =

@@ -264,6 +264,8 @@ module ss
         .i_nmi        ( r_nmi_n       ),
         .i_fti        ( r_fti_m       ),
         .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
+        .i_rxd        ( 1'b1          ), .i_sck ( 1'b1 ),         // no SCI pins wired
+        .o_txd        (               ), .o_sck ( ), .o_sck_oe ( ),
         .o_pc         ( o_m_pc        ),
         .o_retire     (               ));
 
@@ -288,6 +290,8 @@ module ss
         .i_nmi        ( 1'b1          ),    // idle high: a power-on reset, vectors 0 and 1
         .i_fti        ( r_fti_s       ),
         .i_dreq       ( 2'b11         ),    // inactive until Gate 3 checks the board
+        .i_rxd        ( 1'b1          ), .i_sck ( 1'b1 ),         // no SCI pins wired
+        .o_txd        (               ), .o_sck ( ), .o_sck_oe ( ),
         .o_pc         ( o_s_pc        ),
         .o_retire     (               ));
     /* verilator lint_on PINCONNECTEMPTY */

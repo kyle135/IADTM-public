@@ -4,7 +4,7 @@
 ; The SH-2s' half is sw/s32x_gate5_sh2.c, which has the 32X's formulas and the commands.
 ; hvl/s32x_gate5_tb.sv compares every pixel and every pulse width. The bench port is in
 ; unmapped space:
-;   BENCH_TEST  W  the test now running; 10 = all done
+;   BENCH_TEST  W  the test now running; 11 = all done
 ;   BENCH_FAIL  W  a check failed: the test id ($EE: an unexpected exception)
 ;   BENCH_SHOW  W  the screen that is on show from the next line 0 on; 0: none to check
 ;
@@ -17,6 +17,8 @@
 ;   7  PWM: 200 pairs of widths from the master, by FULL; a PSG tone beside it
 ;   8  the same from the slave's DMA channel 1, by DREQ1
 ;   9  from the 68000, sides exchanged: both registers, the mono register, single bytes
+;  10  the SH-2s' serial link: both ways, asynchronous and clocked, by polling, interrupts
+;      and DMA (sw/s32x_gate5_sh2.c)
 ;
 ; The Mega Drive's picture: tile t has at (x, y) colour ((x xor y) + t) and 15, and 0 where
 ; x + y + t is a multiple of 4. Plane A's cell (cx, cy) is tile (3 cx + cy) and 31 in palette
@@ -49,6 +51,7 @@ OP_SPLIT        equ     6
 OP_MODE         equ     7
 OP_PLAY         equ     8
 OP_DMA          equ     9
+OP_SCI          equ     10
 BOTH            equ     $C000           ; parameter: which SH-2
 MASTER          equ     $4000
 SLAVE           equ     $8000
@@ -383,6 +386,13 @@ start:  VREG    $8004
 .hold:  dbra    d0,.hold
 
         TEST    10
+        CMD     OP_SCI,BOTH
+        cmp.w   #6,d3                   ; both did all six steps
+        bne.w   failed
+        cmp.w   #6,d4
+        bne.w   failed
+
+        TEST    11
 .end:   bra.s   .end
 
 code_end:

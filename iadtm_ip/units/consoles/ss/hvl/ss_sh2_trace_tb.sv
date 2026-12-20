@@ -116,6 +116,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         .i_nmi        ( nmi        ),
         .i_fti        ( fti        ),
         .i_dreq       ( dreq       ),
+        .i_rxd        ( 1'b1       ), .i_sck ( 1'b1 ),
+        .o_txd        (            ), .o_sck ( ), .o_sck_oe ( ),
         .o_pc         ( dbg_pc     ),
         .o_retire     ( dbg_retire )
     );
