@@ -6,20 +6,19 @@
 //  File:        s32x.sv
 //  Module:      s32x
 //  Description:
-//      The Sega 32X with its Mega Drive (doc/S32X_SCOPE.md). As of Gate 4:
+//      The Sega 32X with its Mega Drive (doc/S32X_SCOPE.md). As of Gate 5:
 //
 //        u_md      md            the Mega Drive, with the 32X on its cartridge and
 //                                expansion ports
 //        u_map     s32x_md_map   the 32X as the Mega Drive sees it
-//        u_sys     s32x_sys      system registers, communication, interrupts, PWM timer
+//        u_sys     s32x_sys      system registers, communication, interrupts, FIFO, PWM
 //        u_raster  s32x_raster   the 32X's line and frame counters
 //        u_vdp     s32x_vdp      the VDP: registers, palette, frame buffers, picture
+//        u_mix     s32x_mix      the Mega Drive's picture and the 32X's in one
+//        u_snd     s32x_snd      its sound and the PWM's in one
 //        u_sh2     s32x_sh2      both SH-2s, their bus and boot ROMs
 //        u_sdram   s32x_sdram    256 KB of SDRAM in an external DDR
 //        u_cart    s32x_cart     the cartridge, shared
-//
-//      Not built yet: mixing the pictures and the PWM sound (Gate 5). So the video and sound
-//      are the Mega Drive's, and the 32X's picture has ports of its own, o_mars_*.
 //
 //      Resets: i_rst_n is power-on. i_reset_btn is the Mega Drive's reset button (high =
 //      pressed, synchronous, no bounce): it restarts the Mega Drive and gives both SH-2s
@@ -96,19 +95,16 @@ module s32x
     input  wire           i_bvalid,
     output logic          o_bready,
     //------------------------------------------//---------------------------------------
-    // Video and sound (the Mega Drive's)       // Descriptions
+    // Video and sound, both machines mixed     // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_pix_ce,             // Pixel clock enable
+    output logic          o_pix_ce,             // Last clock of a pixel
     output logic          o_hsync_n,            // Horizontal sync
     output logic          o_vsync_n,            // Vertical sync
     output logic          o_de,                 // Picture area
-    output logic          o_h40,                // Line mode: 1 H40, 0 H32
-    output logic [ 3:0]   o_r,                  // Pixel colour (0-14), valid while o_de
-    output logic [ 3:0]   o_g,
-    output logic [ 3:0]   o_b,
-    output logic          o_mars_on,            // The 32X's picture, until Gate 5 mixes
-    output logic          o_mars_pri,           // it: a dot, its PRI bit, and its
-    output logic [15:0]   o_mars_dot,           // colour {through, B, G, R}
+    output logic          o_h40,                // 1: 320 pixels in this line, 0: 256
+    output logic [ 4:0]   o_r,                  // Pixel colour, 0 outside the picture
+    output logic [ 4:0]   o_g,
+    output logic [ 4:0]   o_b,
     output logic          o_snd_tick,           // Pulse: a new sample
     output logic signed [15:0] o_snd_l,
     output logic signed [15:0] o_snd_r,
@@ -158,6 +154,12 @@ module s32x
     logic [11:0]  c_h;
     logic [ 8:0]  c_v;
     logic         c_hblk, c_vblk;
+    logic         c_dreq1;
+    logic         c_md_pix, c_md_hs_n, c_md_vs_n, c_md_de, c_md_h40, c_md_bd, c_md_tick;
+    logic [11:0]  c_md_rgb;
+    logic signed [15:0] c_md_l, c_md_r, c_pwm_l, c_pwm_r;
+    logic         c_on, c_pri;
+    logic [15:0]  c_dot;
     logic         r_btn;
     logic [ 3:0]  c_irl [2];
 
@@ -202,13 +204,13 @@ module s32x
         .o_exp_rd      ( c_exp_rd     ), .o_exp_wr      ( c_exp_wr     ),
         .o_exp_adr     ( c_exp_adr    ), .i_exp_dat     ( c_exp_dat    ),
         .i_exp_ready   ( c_exp_ready  ),
-        .o_pix_ce      ( o_pix_ce     ), .o_hsync_n     ( o_hsync_n    ),
-        .o_vsync_n     ( o_vsync_n    ), .o_de          ( o_de         ),
-        .o_h40         ( o_h40        ),
-        .o_r           ( o_r          ), .o_g           ( o_g          ), .o_b ( o_b ),
-        .o_bd          (              ),
+        .o_pix_ce      ( c_md_pix     ), .o_hsync_n     ( c_md_hs_n    ),
+        .o_vsync_n     ( c_md_vs_n    ), .o_de          ( c_md_de      ),
+        .o_h40         ( c_md_h40     ),
+        .o_r           ( c_md_rgb[11:8] ), .o_g         ( c_md_rgb[7:4] ), .o_b ( c_md_rgb[3:0] ),
+        .o_bd          ( c_md_bd      ),
         .o_psg_wr      (              ), .o_psg_dat     (              ),
-        .o_snd_tick    ( o_snd_tick   ), .o_snd_l       ( o_snd_l      ), .o_snd_r ( o_snd_r ),
+        .o_snd_tick    ( c_md_tick    ), .o_snd_l       ( c_md_l       ), .o_snd_r ( c_md_r ),
         .i_pad1_type   ( i_pad1_type  ), .i_pad1        ( i_pad1       ),
         .i_pad2_type   ( i_pad2_type  ), .i_pad2        ( i_pad2       ), .i_th ( i_th ),
         .o_mon_as_n    (              ), .o_mon_rd_wr_n (              ),
@@ -252,7 +254,7 @@ module s32x
     end : BUTTON
 
     s32x_raster u_raster (
-        .i_clk  ( i_clk  ), .i_rst_n ( i_rst_n ), .i_de ( o_de ), .i_vsync_n ( o_vsync_n ),
+        .i_clk  ( i_clk  ), .i_rst_n ( i_rst_n ), .i_de ( c_md_de ), .i_vsync_n ( c_md_vs_n ),
         .o_h    ( c_h    ), .o_v     ( c_v     ),
         .o_hblk ( c_hblk ), .o_vblk  ( c_vblk  )
     );
@@ -262,11 +264,12 @@ module s32x
         .i_m_wr  ( c_m_wr && c_m_sys ), .i_m_adr ( c_m_adr[6:1] ),
         .i_m_be  ( c_md_be ), .i_m_dat ( c_md_dat            ), .o_m_dat ( c_m_dat  ),
         .i_s_cpu ( c_s_cpu ), .i_s_wr  ( c_s_wr && c_s_sys   ),
-        .i_s_rd  ( c_s_rd_end && c_s_sys ), .o_dreq0 ( c_dreq0 ), .i_s_adr ( c_s_adr[7:1] ),
+        .i_s_rd  ( c_s_rd_end && c_s_sys ), .o_dreq0 ( c_dreq0 ), .o_dreq1 ( c_dreq1 ), .i_s_adr ( c_s_adr[7:1] ),
         .i_s_be  ( c_s_be  ), .i_s_dat ( c_s_wdat            ), .o_s_dat ( c_s_dat  ),
         .i_hblk  ( c_hblk  ), .i_vblk  ( c_vblk              ),
         .i_vres  ( i_reset_btn && !r_btn ), .i_cart_n ( i_cart_n ),
         .i_fb_full ( c_s_full ), .i_fb_empty ( c_s_empty ),
+        .o_pwm_l ( c_pwm_l ), .o_pwm_r ( c_pwm_r             ),
         .o_aden  ( o_aden  ), .o_res_n ( c_res_n             ), .o_fm    ( c_fm     ),
         .o_rv    ( c_rv    ), .o_bank  ( c_bank              ), .o_irl   ( c_irl    )
     );
@@ -286,7 +289,28 @@ module s32x
         .i_s_be   ( c_s_be  ), .i_s_dat ( c_s_wdat ),
         .o_s_dat  ( c_s_vdp_dat ), .o_s_ready ( c_s_vdp_ready ),
         .o_s_full ( c_s_full ), .o_s_empty ( c_s_empty ),
-        .o_on     ( o_mars_on ), .o_pri ( o_mars_pri ), .o_dot ( o_mars_dot )
+        .o_on     ( c_on    ), .o_pri   ( c_pri   ), .o_dot   ( c_dot    )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Both machines' picture and sound
+    //-----------------------------------------------------------------------------------
+    s32x_mix u_mix (
+        .i_clk     ( i_clk     ), .i_rst_n   ( i_rst_n   ),
+        .i_pix_ce  ( c_md_pix  ), .i_hsync_n ( c_md_hs_n ), .i_vsync_n ( c_md_vs_n ),
+        .i_de      ( c_md_de   ), .i_h40     ( c_md_h40  ), .i_rgb     ( c_md_rgb  ), .i_bd ( c_md_bd ),
+        .i_last    ( c_h[2:0] == 3'd0 ),
+        .i_on      ( c_on      ), .i_pri     ( c_pri     ), .i_dot     ( c_dot     ),
+        .o_pix_ce  ( o_pix_ce  ), .o_hsync_n ( o_hsync_n ), .o_vsync_n ( o_vsync_n ),
+        .o_de      ( o_de      ), .o_h40     ( o_h40     ),
+        .o_r       ( o_r       ), .o_g       ( o_g       ), .o_b       ( o_b       )
+    );
+
+    s32x_snd u_snd (
+        .i_clk   ( i_clk      ), .i_rst_n ( i_rst_n ),
+        .i_tick  ( c_md_tick  ), .i_md_l  ( c_md_l  ), .i_md_r  ( c_md_r  ),
+        .i_pwm_l ( c_pwm_l    ), .i_pwm_r ( c_pwm_r ),
+        .o_tick  ( o_snd_tick ), .o_l     ( o_snd_l ), .o_r     ( o_snd_r )
     );
 
     //-----------------------------------------------------------------------------------
@@ -295,7 +319,7 @@ module s32x
     s32x_sh2 u_sh2 (
         .i_clk       ( i_clk       ), .i_rst_n      ( i_rst_n        ),
         .i_res_n     ( c_res_n     ), .o_ce         ( c_ce           ),
-        .i_irl       ( c_irl       ), .i_dreq       ( {1'b0, c_dreq0} ),
+        .i_irl       ( c_irl       ), .i_dreq       ( {c_dreq1, c_dreq0} ),
         .i_boot_wr   ( i_rom_wr && (i_rom_adr[11:10] != 2'b11) ),
         .i_boot_adr  ( i_rom_adr   ), .i_boot_dat   ( i_rom_dat      ),
         .o_ram_req   ( c_ram_req   ), .o_ram_adr    ( c_ram_adr      ),

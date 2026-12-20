@@ -48,6 +48,13 @@ module s32x_gate4_tb
     logic        m_on, m_pri, de, vsync_n;
     logic [15:0] m_dot;
 
+    // The 32X's picture and the Mega Drive's timing, before s32x_mix
+    assign m_on = dut.c_on;
+    assign m_pri = dut.c_pri;
+    assign m_dot = dut.c_dot;
+    assign de = dut.c_md_de;
+    assign vsync_n = dut.c_md_vs_n;
+
     /* verilator lint_off PINCONNECTEMPTY */
     s32x #( .SDRAM_BASE ( DDR_BASE ) ) dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_reset_btn ( 1'b0 ),
@@ -61,8 +68,7 @@ module s32x_gate4_tb
         .o_awaddr ( awaddr ), .o_awvalid ( awvalid ), .i_awready ( awready ),
         .o_wdata ( wdata ), .o_wstrb ( wstrb ), .o_wvalid ( wvalid ), .i_wready ( wready ),
         .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
-        .o_pix_ce ( ), .o_hsync_n ( ), .o_vsync_n ( vsync_n ), .o_de ( de ), .o_h40 ( ), .o_r ( ), .o_g ( ), .o_b ( ),
-        .o_mars_on ( m_on ), .o_mars_pri ( m_pri ), .o_mars_dot ( m_dot ),
+        .o_pix_ce ( ), .o_hsync_n ( ), .o_vsync_n ( ), .o_de ( ), .o_h40 ( ), .o_r ( ), .o_g ( ), .o_b ( ),
         .o_snd_tick ( ), .o_snd_l ( ), .o_snd_r ( ),
         .i_pad1_type ( 2'd0 ), .i_pad1 ( 12'h000 ), .i_pad2_type ( 2'd0 ), .i_pad2 ( 12'h000 ), .i_th ( 3'b111 ),
         .o_aden ( aden ), .o_sh2_retire ( retire ), .o_sh2_pc ( pc ), .o_halted ( halted )

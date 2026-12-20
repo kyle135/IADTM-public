@@ -6,9 +6,9 @@
 The Sega 32X: the [Mega Drive core](../md/README.md) with two SH-2s
 ([`hit_sh2`](../../cpu/hit_sh2/README.md)), a second video processor and PWM sound. It is
 being built gate by gate. So far, in simulation, both SH-2s start from a cartridge, share it with
-the Mega Drive, take their interrupts, get data from the 68000 through the FIFO, and draw with
-the 32X's own video processor. Its picture is not yet mixed with the Mega Drive's, and there is
-no PWM sound.
+the Mega Drive, take their interrupts, get data from the 68000 through the FIFO, draw with the
+32X's own video processor and play its PWM sound. Picture and sound are mixed with the Mega
+Drive's. No game or homebrew has run yet, and there is no board image.
 
 **Documents:** [doc/S32X_SCOPE.md](doc/S32X_SCOPE.md) holds what the machine contains, what is
 reused, the decisions, the memory plan, the fit and the risks;
@@ -18,9 +18,9 @@ reused, the decisions, the memory plan, the fit and the risks;
 
 | | |
 | --- | --- |
-| **Works** | In simulation: the address map the 32X gives the 68000, the Z80 and the Mega Drive VDP's DMA (Gate 1); both SH-2s, their boot ROMs, SDRAM, registers and interrupts (Gate 2); the cartridge shared by all of them, and the FIFO with the SH-2s' DMA (Gate 3); the 32X's VDP, which draws seven test screens dot for dot like a reference renderer (Gate 4) |
-| **Fit** | The console as of Gate 4, with the Mega Drive's board core, fits the XC7Z020 (44,785 of 53,200 LUTs, 98% of the slices, 133 of 140 block RAM tiles) and meets timing (+0.134 ns; out of context, 2026-12-19) |
-| **Missing** | Mixing and PWM (Gate 5), the board (7) |
+| **Works** | In simulation: the address map the 32X gives the 68000, the Z80 and the Mega Drive VDP's DMA (Gate 1); both SH-2s, their boot ROMs, SDRAM, registers and interrupts (Gate 2); the cartridge shared by all of them, and the FIFO with the SH-2s' DMA (Gate 3); the 32X's VDP, which draws seven test screens dot for dot like a reference renderer (Gate 4); both machines' pictures mixed by priority, and the PWM with its DMA, mixed with the Mega Drive's sound (Gate 5) |
+| **Fit** | The whole console, with the Mega Drive's board core, fits the XC7Z020 (45,361 of 53,200 LUTs, 98% of the slices, 133 of 140 block RAM tiles) and meets timing (+0.151 ns; out of context, 2026-12-19) |
+| **Missing** | A whole-console run with homebrew (Gate 6), the board (7), games (8) |
 | **Boards** | ZedBoard planned |
 | **Open issues** | `FEAT-095` |
 
@@ -42,7 +42,7 @@ make s32x_fit_lint   # Verilator lint of the trial
 ```
 
 The SH-2 programs need the `sh-elf` toolchain, which `/NAS/tools/src/sh-elf/build.sh` builds
-into `/NAS/tools/sh-elf`. Check it with `make sh2_trace` in [`../ss`](../ss/README.md). The Gate 2 to 4 cartridges need it; our
+into `/NAS/tools/sh-elf`. Check it with `make sh2_trace` in [`../ss`](../ss/README.md). The Gate 2 to 5 cartridges need it; our
 boot ROMs are committed, and `make boot_rom` builds them again after a change in `sw/boot`
 (`make boot_rom_check` compares).
 
@@ -58,10 +58,11 @@ originals can be loaded over them through `s32x`'s `i_rom_wr` port; none are in 
 | --- | --- |
 | `hdl/s32x.sv` | The console: the Mega Drive, the SH-2s and the modules below |
 | `hdl/s32x_md_map.sv` | The 68000-side map, vector ROM and cartridge windows |
-| `hdl/s32x_sys.sv`, `s32x_dreq.sv`, `s32x_pwm.sv`, `s32x_raster.sv` | Registers and interrupts; the FIFO; the PWM's registers and timer; H and V blank |
+| `hdl/s32x_sys.sv`, `s32x_dreq.sv`, `s32x_pwm.sv`, `s32x_raster.sv` | Registers and interrupts; the FIFO; the PWM; H and V blank |
 | `hdl/s32x_sh2.sv`, `s32x_bus.sv` | The SH-2s with their clock enable, address map and boot ROMs; their bus |
 | `hdl/s32x_sdram.sv`, `s32x_cart.sv` | The SDRAM in the DDR; the cartridge for both sides |
 | `hdl/s32x_vdp.sv`, `s32x_line.sv`, `s32x_fb.sv` | The 32X's VDP: registers, palette, fill and swap; the picture; a frame buffer |
+| `hdl/s32x_mix.sv`, `s32x_snd.sv` | One picture and one sound from both machines |
 | `hdl/s32x_boot_rom.svh` | Our SH-2 boot ROMs, built from `sw/boot` |
 | `hvl/` | The benches ([what each checks](doc/S32X_GATES.md)) and `s32x_map_ref.svh`, the reference map |
 | `sw/` | The test cartridges, and the boot ROMs in `boot/` |

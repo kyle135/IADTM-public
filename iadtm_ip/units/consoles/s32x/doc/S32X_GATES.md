@@ -11,8 +11,8 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | 2 | `s32x`: both SH-2s, the bus, SDRAM, system registers, communication, interrupts, our boot ROMs | A self-written cartridge starts both SH-2s through the documented handshake and takes every interrupt | Closed 2026-12-19 |
 | [3](#gate-3-the-shared-cartridge-and-the-fifo) | The shared cartridge: SH-2 priority, banks, RV; the FIFO and DMA channel 0 | Both CPUs read the ROM under contention without an error; a FIFO transfer of each length arrives whole | Closed 2026-12-19 |
 | [4](#gate-4-the-vdp) | The VDP: three modes, line table, shift, palette, fill, swap | Test screens match a reference renderer pixel for pixel | Closed 2026-12-19 |
-| 5 | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Next |
-| 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | |
+| [5](#gate-5-mixing-and-pwm) | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Closed 2026-12-19 |
+| 6 | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | Next |
 | 7 | ZedBoard image | Timing met; the demo runs on the board | |
 | 8 | Commercial games | Games from the SD card, each recorded in a compatibility table | |
 
@@ -276,3 +276,59 @@ FIFO). These are not in them, or can be read in two ways:
 - The frame buffer's second image for the SH-2s at `H'24040000`, which the 32XDK wiki reports
   and the manual does not mention, reads ones.
 - 240 lines (PAL) can be written and does nothing (D6).
+
+## Gate 5: Mixing and PWM
+
+**Built.** `s32x` now gives out one picture and one sound.
+
+| Module | What it is |
+| --- | --- |
+| `s32x_mix` | One picture from the Mega Drive's and the 32X's, dot by dot, 5 bits a colour |
+| `s32x_pwm` | With Gate 2's registers and timer: the two FIFOs, the sides (LMD, RMD), the request to the SH-2s' DMA channel 1, and the height of each pulse |
+| `s32x_snd` | The PWM averaged over each of the Mega Drive's samples (53.27 kHz) and added to it |
+
+**The picture.** Where the Mega Drive shows its backdrop, the 32X's dot is seen. Elsewhere the
+32X is in front if PRI and the dot's through bit differ, and behind if they are the same. A
+blank 32X shows nothing. The output is 3 master clocks behind `md`'s.
+
+**The sound.** A cycle is the register less 1, in SH-2 clocks. At each one's end both FIFOs give
+their next width; an empty one leaves the last. Every TM cycles come the interrupt and, with
+RTP, one DMA request.
+
+**Where the facts come from.** The manual (3.2 to 3.4, 4.2 and 5.3). These are not in it, or it
+can be read in two ways:
+
+| Choice | Reason |
+| --- | --- |
+| LMD says where the left FIFO goes and RMD where the right one goes: 1 its own side, 2 the other | MAME. PicoDrive reads the settings that exchange one side only (LMD, RMD = 2, 0; 0, 2; 2, 1; 1, 2) in another way |
+| Both FIFOs to one side, or the value 3: the manual forbids them. 3 is off, and with both on one side only the right one is heard | Our choice |
+| A full FIFO drops its oldest width when another is written | PicoDrive and MAME |
+| The mono register reads FULL or EMPTY only when both FIFOs are | MAME |
+| An even byte waits, and its odd byte writes the width; the waiting bits serve once | PicoDrive. The manual has word writes only |
+| Widths written by both sides in one clock both go in, the Mega Drive's second | Our choice |
+| A side is silent, not at its lowest level, until its FIFO has given a width | Our choice: no click when the sound starts |
+| The PWM's full swing is 4.2 of the YM2612's six channels | Between PicoDrive (4) and MAME (4.8). To be compared with hardware |
+| The sum is cut off at 16 bits, not scaled down | The Mega Drive's level stays as it is without a 32X |
+| A 4-bit Mega Drive colour repeats its top bit as the fifth | White is white, and a 4-bit output gets what it had |
+| Where the 32X shows a picture a line has 320 dots, also when the Mega Drive draws 256 | The 32X's dots do not change. A dot takes the Mega Drive pixel at its last clock |
+
+**Checks** (`make verilator_all` and `make questa_all`):
+
+| Bench | Checks |
+| --- | --- |
+| `s32x_gate5_tb` | The gate's own: `sw/s32x_gate5.s` and `sw/s32x_gate5_sh2.c` draw two planes and a sprite under direct colour and packed pixels, with PRI changed in mid-picture, at 320 and 256 pixels, with either machine's picture off. The bench makes both pictures from their formulas and compares every pixel. 200 pairs of widths are played by an SH-2, by its DMA channel 1 and by the 68000 in words, bytes and mono: order, time, side and height of each, and every sound sample with a PSG tone beside it |
+| `s32x_gate5w_tb` | The same with a cartridge that takes 1 to 24 clocks and a DDR of varying latency |
+| `s32x_mix_tb` | 200,000 random clocks: all 16 cases of dot, backdrop, PRI and through bit, the colours and the timing |
+| `s32x_pwm_tb` | The PWM and the sound sum against a model with queues, 1.5 million clocks at random: flags in every clock, height, interrupt, DMA request, samples and their limits; single bytes; a 440 Hz sine |
+
+47 faults put into the RTL one at a time are each caught. Two were not at first; `s32x_pwm_tb`
+has a directed test for each.
+
+**The fit** was tried again: [S32X_SCOPE.md, section 5](S32X_SCOPE.md#5-fit).
+
+**Left for later gates**
+
+- With the Mega Drive at 256 pixels PicoDrive's notes put the 32X's picture 3.25 pixels off on
+  a real console. Ours has no such offset. To be compared with hardware.
+- The level of the PWM beside the Mega Drive's sound, and the console's output filter.
+- The ZedBoard's VGA port has 4 bits a colour, so the 32X's fifth is lost there: Gate 7.

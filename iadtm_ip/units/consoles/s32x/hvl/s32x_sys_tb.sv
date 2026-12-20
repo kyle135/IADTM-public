@@ -44,12 +44,15 @@ module s32x_sys_tb;
     wire         hblk = fake ? f_hblk : r_hblk;
     wire         vblk = fake ? f_vblk : r_vblk;
 
+    logic dreq1;
+    /* verilator lint_off PINCONNECTEMPTY */
     s32x_sys dut (
         .i_clk ( clk ), .i_ce ( ce ), .i_rst_n ( rst_n ),
         .i_m_wr ( m_wr ), .i_m_adr ( m_adr ), .i_m_be ( m_be ), .i_m_dat ( m_dat ), .o_m_dat ( m_rd ),
-        .i_s_cpu ( s_cpu ), .i_s_wr ( s_wr ), .i_s_rd ( s_end ), .i_fb_full ( 1'b0 ), .i_fb_empty ( 1'b1 ), .o_dreq0 ( dreq0 ), .i_s_adr ( s_adr ), .i_s_be ( s_be ), .i_s_dat ( s_dat ), .o_s_dat ( s_rd ),
+        .i_s_cpu ( s_cpu ), .i_s_wr ( s_wr ), .i_s_rd ( s_end ), .i_fb_full ( 1'b0 ), .i_fb_empty ( 1'b1 ), .o_dreq0 ( dreq0 ), .o_dreq1 ( dreq1 ), .o_pwm_l ( ), .o_pwm_r ( ), .i_s_adr ( s_adr ), .i_s_be ( s_be ), .i_s_dat ( s_dat ), .o_s_dat ( s_rd ),
         .i_hblk ( hblk ), .i_vblk ( vblk ), .i_vres ( vres ), .i_cart_n ( cart_n ),
         .o_aden ( aden ), .o_res_n ( res_n ), .o_fm ( fm ), .o_rv ( rv_o ), .o_bank ( bank ), .o_irl ( irl ) );
+    /* verilator lint_on PINCONNECTEMPTY */
 
     int failures = 0;
     task automatic check(input bit ok, input string name, input string msg);
@@ -77,6 +80,9 @@ module s32x_sys_tb;
     int       n_push = 0, n_pop = 0, n_full = 0, n_ends = 0;
     bit [7:0] q_comm [16];
     bit [7:0] q_pwm [4];                        // $30-$33 by byte
+    int       q_wide [2];                       // Widths in the left and the right FIFO
+    bit       q_dreq1;
+    int       n_wide [4], n_dreq1 = 0;
     bit       k_vres [2], k_v [2], k_h [2], k_p [2];
     bit       p_hblk, p_vblk, p_irq;            // a clock ago; a PWM interrupt due
     longint   q_pclk, q_ptm;                    // SH-2 clocks, cycles
@@ -102,7 +108,9 @@ module s32x_sys_tb;
         v = 0;
         if (off >= 'h20 && off < 'h30) v = {q_comm[off - 'h20], q_comm[off - 'h1F]};
         else if (off == 'h30 || off == 'h32) v = {q_pwm[off - 'h30], q_pwm[off - 'h2F]};
-        else if (off >= 'h34 && off <= 'h38) v = 16'h4000;
+        else if (off == 'h34) v = (q_wide[0] == 3 ? 16'h8000 : 0) | (q_wide[0] == 0 ? 16'h4000 : 0);
+        else if (off == 'h36) v = (q_wide[1] == 3 ? 16'h8000 : 0) | (q_wide[1] == 0 ? 16'h4000 : 0);
+        else if (off == 'h38) v = (q_wide[0] + q_wide[1] == 6 ? 16'h8000 : 0) | (q_wide[0] + q_wide[1] == 0 ? 16'h4000 : 0);
         else if (off == 'h10) v = 16'(q_left);
         else if (off >= 'h08 && off < 'h10) v = cut(off, {q_dreq[off - 8], q_dreq[off - 7]});
         else if (!sh2) case (off)
@@ -139,6 +147,10 @@ module s32x_sys_tb;
         else if (a == 'h30) begin if (sh2) q_pwm[0] = d & 8'h0F; end
         else if (a == 'h32) q_pwm[2] = d & 8'h0F;
         else if (a == 'h33) q_pwm[3] = d;
+        else if (a == 'h35 || a == 'h37 || a == 'h39) begin
+            if (a != 'h37 && q_wide[0] < 3) q_wide[0]++;
+            if (a != 'h35 && q_wide[1] < 3) q_wide[1]++;
+        end
         else if (!sh2) case (a)
             'h00: q_fm = d[7];
             'h01: {q_res, q_aden} = d[1:0];
@@ -170,6 +182,7 @@ module s32x_sys_tb;
         q_fifo.delete(); q_np = 0; q_nr = 0; q_low = 0; q_last = 0; q_left = 0;
         for (int i = 0; i < 16; i++) q_comm[i] = 0;
         for (int i = 0; i < 4; i++) q_pwm[i] = 0;
+        q_wide[0] = 0; q_wide[1] = 0; q_dreq1 = 0;
     endtask
 
     always @(posedge clk) begin : MODEL
@@ -196,13 +209,18 @@ module s32x_sys_tb;
             // The PWM timer runs on the registers as they were
             period = (int'({q_pwm[2][3:0], q_pwm[3]}) + 4095) % 4096;
             tm = (q_pwm[0] == 0) ? 16 : int'(q_pwm[0]);
+            if (ce) q_dreq1 = 0;
             if (q_pwm[1][3:0] == 0 || period == 0) begin q_pclk = 0; q_ptm = 0; end
             else if (ce) begin
                 q_pclk++;
                 if (q_pclk >= longint'(period)) begin
                     q_pclk = 0;
                     q_ptm++;
-                    if (q_ptm >= longint'(tm)) begin q_ptm = 0; p_irq = 1; end
+                    for (int k = 0; k < 2; k++) if (q_wide[k] > 0) q_wide[k]--;
+                    if (q_ptm >= longint'(tm)) begin
+                        q_ptm = 0; p_irq = 1; q_dreq1 = q_pwm[1][7];
+                        if (q_dreq1) n_dreq1++;
+                    end
                 end
             end
             // The FIFO: both ends on the state as it was
@@ -253,6 +271,8 @@ module s32x_sys_tb;
             check(s_rd === (s_adr[7:6] != 0 ? 16'h0 : want_rd(1, int'(s_cpu), int'({s_adr, 1'b0}))), "random",
                   $sformatf("SH-2 %0d reads %h at %02h, want %h", s_cpu, s_rd, {s_adr, 1'b0}, want_rd(1, int'(s_cpu), int'({s_adr, 1'b0}))));
             check(dreq0 == (f_word() && !q_low), "random", $sformatf("DREQ0 is %0d (%0d words in, %0d read)", dreq0, q_np, q_nr));
+            check(dreq1 == q_dreq1, "random", $sformatf("DREQ1 is %0d", dreq1));
+            n_wide[q_wide[0]]++;
             check({aden, res_n, fm, rv_o, bank} === {q_aden, q_res, q_fm, q_rv, q_bank}, "random", "a setting");
         end
     end : COMPARE
@@ -432,6 +452,8 @@ module s32x_sys_tb;
                 else if (m_adr == 8) m_wr = 0;
                 if (m_adr == 3 && $urandom_range(0, 30) != 0) m_dat[2] = 1;
             end
+            // Both sides' pulse widths in one clock: s32x_pwm_tb
+            if (s_wr && s_adr >= 'h1A && s_adr <= 'h1C && m_adr >= 'h1A && m_adr <= 'h1C) m_wr = 0;
             s_end = !s_wr && ($urandom_range(0, 1) == 0);
         end
         for (int c = 0; c < 2; c++)
@@ -440,6 +462,8 @@ module s32x_sys_tb;
                     check(n_lvl[c][l] > 500, "random", $sformatf("SH-2 %0d had level %0d for %0d clocks only", c, l, n_lvl[c][l]));
         check(n_push > 5000 && n_pop > 5000 && n_full > 1000 && n_ends > 40, "random",
               $sformatf("FIFO: %0d words written, %0d read, full for %0d clocks, %0d transfers ended", n_push, n_pop, n_full, n_ends));
+        check(n_wide[0] > 500 && n_wide[1] > 500 && n_wide[2] > 500 && n_wide[3] > 500 && n_dreq1 > 100, "random",
+              $sformatf("PWM: %0d, %0d, %0d, %0d clocks with 0 to 3 widths, %0d DREQ1", n_wide[0], n_wide[1], n_wide[2], n_wide[3], n_dreq1));
         $display("[s32x_sys_tb] check random: done (FIFO: %0d words in, %0d out, full %0d clocks, %0d ends)", n_push, n_pop, n_full, n_ends);
         if (failures != 0) $fatal(1, "[s32x_sys_tb] FAIL: %0d check(s) failed", failures);
         $display("[s32x_sys_tb] PASS: raster, hcount, cmd, pwm, random");

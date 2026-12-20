@@ -12,10 +12,9 @@
 //        u_core          md_zed_core, the Mega Drive's whole board core. The Makefile
 //                        builds it from a copy in which `md` is s32x_fit_console.
 //          u_md          s32x_fit_console
-//            u_s32x      the 32X as far as it is built: at Gate 4 all but the PWM sound
-//                        and the mixing
+//            u_s32x      the 32X whole since Gate 5: both pictures mixed, and the PWM
 //
-//      What has no place to go yet (the SDRAM's AXI port, the 32X's picture) ends in
+//      What has no place to go yet (the SDRAM's AXI port, the fifth bit of each colour) ends in
 //      registers that the tools must keep, so that its paths are timed and nothing is
 //      removed. MD_ONLY takes md_zed_core as it ships: the baseline for the same flow.
 //
@@ -69,14 +68,14 @@ module s32x_fit_console
 );
     // Registers in place of pins: a chain drives the inputs, the outputs end in r_out
     localparam int NI = 80;
-    localparam int NO = 149 + 18;
+    localparam int NO = 149 + 3;
     (* dont_touch = "yes" *) logic [NI-1:0] r_in;
     (* dont_touch = "yes" *) logic [NO-1:0] r_out;
     logic [149-1:0] w_axi;
-    logic [17:0]    w_mars;
+    logic [ 2:0]    w_low;
     always_ff @(posedge i_clk) begin
         r_in  <= {r_in[NI-2:0], i_cart_ready};
-        r_out <= {w_mars, w_axi};
+        r_out <= {w_low, w_axi};
     end
 
     logic        w_time_wr;
@@ -102,8 +101,7 @@ module s32x_fit_console
         .o_bready     ( w_axi[145]   ),
         .o_pix_ce     ( o_pix_ce     ), .o_hsync_n    ( o_hsync_n    ), .o_vsync_n    ( o_vsync_n   ),
         .o_de         ( o_de         ), .o_h40        ( o_h40        ),
-        .o_r          ( o_r          ), .o_g          ( o_g          ), .o_b          ( o_b         ),
-        .o_mars_on    ( w_mars[17]   ), .o_mars_pri   ( w_mars[16]   ), .o_mars_dot   ( w_mars[15:0] ),
+        .o_r          ( {o_r, w_low[2]} ), .o_g       ( {o_g, w_low[1]} ), .o_b       ( {o_b, w_low[0]} ),
         .o_snd_tick   ( o_snd_tick   ), .o_snd_l      ( o_snd_l      ), .o_snd_r      ( o_snd_r     ),
         .i_pad1_type  ( i_pad1_type  ), .i_pad1       ( i_pad1       ),
         .i_pad2_type  ( i_pad2_type  ), .i_pad2       ( i_pad2       ), .i_th         ( i_th        ),

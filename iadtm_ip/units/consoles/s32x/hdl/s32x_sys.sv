@@ -94,6 +94,9 @@ module s32x_sys
     // Interrupt levels, DMA request            // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_dreq0,              // To DMA channel 0, a rising edge a word
+    output logic          o_dreq1,              // Request to DMA channel 1 (PWM)
+    output logic signed [15:0] o_pwm_l,         // The PWM's sound, for s32x_snd
+    output logic signed [15:0] o_pwm_r,
     output logic [ 3:0]   o_irl [2]             // 0 none; master, slave
 );
 
@@ -136,7 +139,8 @@ module s32x_sys
         .i_m_adr ( i_m_adr[3:1] ), .i_m_be ( i_m_be    ), .i_m_dat ( i_m_dat ),
         .i_s_wr  ( c_s_sys && (i_s_adr[5:4] == 2'b11) ),
         .i_s_adr ( i_s_adr[3:1] ), .i_s_be ( i_s_be    ), .i_s_dat ( i_s_dat ),
-        .o_m_dat ( c_pm_dat ), .o_s_dat ( c_ps_dat     ), .o_irq   ( c_pint  )
+        .o_m_dat ( c_pm_dat ), .o_s_dat ( c_ps_dat     ), .o_irq   ( c_pint  ),
+        .o_dreq1 ( o_dreq1  ), .o_l     ( o_pwm_l      ), .o_r     ( o_pwm_r )
     );
 
     //-----------------------------------------------------------------------------------

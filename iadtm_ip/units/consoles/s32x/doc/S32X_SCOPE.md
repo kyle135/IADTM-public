@@ -91,9 +91,9 @@ answers a write in 140 ns, so the SDRAM port needs a write buffer that joins wor
 ## 5. Fit
 
 **It fits, with little room.** `make s32x_fit` places and routes the Mega Drive's whole board
-core with the 32X, as far as it is built, in the Mega Drive's place (`syn/s32x_fit.sv`).
-Before Gate 4 stand-ins took the place of the two frame buffers. It is out of context on the XC7Z020 (Vivado 2024.2), so the board's pins
-and the PS are not in it.
+core with the 32X in the Mega Drive's place (`syn/s32x_fit.sv`). Since Gate 5 that is the whole
+console; before Gate 4 stand-ins took the place of the two frame buffers. It is out of context on
+the XC7Z020 (Vivado 2024.2), so the board's pins and the PS are not in it.
 
 | Build (2026-12-19) | LUTs (of 53,200) | Slices (of 13,300) | Block RAM (of 140) | Setup slack at 53.69 MHz |
 | --- | --- | --- | --- | --- |
@@ -101,20 +101,18 @@ and the PS are not in it.
 | Gate 0: with two bare SH-2s | 43,662 (82%) | 12,814 (96%) | 131.5 | +0.044 ns |
 | Gate 0, the SH-2s on their own 23.011 MHz clock | 43,642 (82%) | 12,963 (97%) | 131.5 | +0.675 ns; the SH-2s +2.532 ns |
 | Gate 2: the 32X without its VDP, FIFO, PWM sound and mixer | 44,168 (83%) | 12,834 (97%) | 132.5 | +0.480 ns |
-| **Gate 4: the 32X without its PWM sound and mixer** | 44,785 (84%) | 13,084 (98%) | 133 | +0.134 ns |
+| Gate 4: the 32X without its PWM sound and mixer | 44,785 (84%) | 13,084 (98%) | 133 | +0.134 ns |
+| **Gate 5: the whole 32X** | 45,361 (85%) | 13,064 (98%) | 133 | +0.151 ns |
 
 The FIFO and the VDP together added about 600 LUTs, less than the 1,500 or more estimated for the
-VDP alone. Gate 4's longest path goes from an SH-2 through the shared cartridge into the Mega
-Drive's DDR cache; a register on that request is the first thing to try if timing fails.
+VDP alone; the PWM sound and the mixer added 576. Gate 5's longest path goes from an SH-2's
+instruction register to its bus's choice of device. The next, Gate 4's longest, goes through the
+shared cartridge into the Mega Drive's DDR cache; a register on that request is the first thing
+to try if timing fails.
 
 Gate 2's run also has the Saturn's timing changes to `hit_sh2`. The shipped Mega Drive image,
-with its pins and the PS, is 22,044 LUTs and +0.473 ns, so the flow is a fair stand-in. Still to
-come, as *estimates*:
-
-| Part | LUTs |
-| --- | --- |
-| PWM sound, mixer | 500-800 |
-| **Whole console** | **45,300-45,600 (85-86%)** |
+with its pins and the PS, was 22,044 LUTs and +0.473 ns at the time, so the flow is a fair
+stand-in.
 
 The slices are nearly all in use, so timing will vary from run to run. Savings, in order:
 
@@ -133,7 +131,7 @@ Moved to [S32X_GATES.md](S32X_GATES.md) when Gate 1 started.
 
 | Risk | Response |
 | --- | --- |
-| Logic or timing on the XC7Z020 | Section 5: at Gate 4 it fits and meets timing with little to spare. The board build is Gate 7 |
+| Logic or timing on the XC7Z020 | Section 5: the whole console fits and meets timing with little to spare. The board build is Gate 7 |
 | SDRAM speed in the DDR, with the cartridge on the same port | Measured at Gate 2 with the DDR model, the SDRAM alone: a line takes the manual's 12 clocks, or more when it waits for a write ([times](S32X_GATES.md#gate-2-the-sh-2s)). With the cartridge on the same port: Gate 7, or a second HP port |
 | `hit_sh2` has never run a game | The trace suite; Gate 6's homebrew before commercial titles |
 | Games that race the two SH-2s, or rely on exact wait states | Accept "boots and plays" first |
