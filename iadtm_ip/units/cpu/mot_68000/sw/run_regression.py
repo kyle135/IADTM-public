@@ -29,6 +29,10 @@ mot_68000 (Gate 11) -- with the bench's peeks into the RTL hierarchy compiled ou
 --gate-level also honours the cells' specify delays (so flops have a clock-to-Q
 delay and zero-delay races can't happen) and slows i_clk to a 40 ns period. That is
 the one run left on Icarus (iverilog -gspecify): Verilator ignores specify timing.
+--sdf simulates a placed and routed Xilinx netlist in Questa with the delays and timing
+checks of that SDF file and the vendor's models (--models, ISE's simprims directory), at
+the period it was constrained to (30 ns). A setup, hold or pulse-width violation
+fails the run. Questa comes from $VLOG and $VSIM (the unit Makefile sets them).
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import mkhex
@@ -54,6 +59,7 @@ TB = UNIT_DIR / "hvl" / "mot_68000_program_tb.sv"
 SIM = OUT_DIR / "program_tb_gate.vvp"          # Icarus build, --gate-level only
 VL_DIR = OUT_DIR / "verilator"                  # Verilator build, everything else
 SIM_CMD: list[str] = []                         # how simulate() runs the bench
+SDF_DIR = OUT_DIR / "questa_sdf"                # Questa logs, --sdf only
 
 # The third-party MCL68 opcode test: all 16 MB mapped (1 MB mirrored; it uses
 # $F0100), no read-only window (its stack is below $400), and pass at ALL_DONE.
@@ -91,8 +97,98 @@ def compile_bench(design: list[Path] | None, gate_level: bool) -> bool:
     return True
 
 
-def assemble(name: str, bodies: list[str]) -> Path | None:
+def win(path: Path | str) -> str:
+    """A path as Questa takes it: Windows' form when the tools are Windows programs."""
+    if not os.environ.get("VSIM", "").endswith(".exe"):
+        return str(path)
+    return run(["wslpath", "-m", str(path)]).stdout.strip()
+
+
+def questa_work(corner: str) -> tempfile.TemporaryDirectory:
+    """A place for the Questa library (3 GB), removed afterwards. Under WSL that is the Windows
+    disk: Questa reads the library again at every restart, 15 s there and 3 minutes from here."""
+    parent = None
+    if os.environ.get("VSIM", "").endswith(".exe"):
+        temp = run(["cmd.exe", "/c", "echo %TEMP%"], cwd="/mnt/c", stdin=subprocess.DEVNULL).stdout.strip()
+        parent = run(["wslpath", "-u", temp]).stdout.strip()
+    return tempfile.TemporaryDirectory(prefix=f"mot_68000_{corner}_", dir=parent, ignore_cleanup_errors=True)
+
+
+def compile_questa(design: list[Path], models: Path, sdf: Path, corner: str, work: Path) -> bool:
+    """The program bench around a Xilinx netlist and the vendor's timing models."""
+    vlog = os.environ.get("VLOG")
+    if not vlog or not os.environ.get("VSIM"):
+        print("ERROR: --sdf needs Questa ($VLOG and $VSIM; run it through the unit Makefile)")
+        return False
+    common = ["-quiet", "-work", "work", "-suppress", "7061"]
+    for cmd in ([vlog.replace("vlog", "vlib"), "work"],
+                [vlog, *common, "-y", win(models), "+libext+.v", win(models.parent / "glbl.v"),
+                 *[win(p.resolve()) for p in design]],
+                [vlog, *common, "-sv", "+define+PROGRAM_TB_NO_PEEK", win(TB)],
+                [vlog.replace("vlog", "vopt"), *common, f"-sdf{corner}",
+                 f"/mot_68000_program_tb/dut={win(sdf.resolve())}",
+                 "mot_68000_program_tb", "glbl", "-o", "bench"]):
+        result = run(cmd, cwd=work, stdin=subprocess.DEVNULL)
+        if result.returncode != 0:
+            print("ERROR: Questa compile of the netlist bench failed")
+            print((result.stdout + result.stderr)[-4000:])
+            return False
+    return True
+
+
+def simulate_sdf(images: dict[str, Path], plusargs: list[str], work: Path, corner: str,
+                 timeout: int) -> dict[str, bool]:
+    """Run every image in one Questa session. Loading the netlist with its delays takes minutes and
+    a program seconds, so the session restarts (time 0, everything uninitialised) on the next image."""
+    script = ["onerror {quit -f -code 3}", "onbreak {resume}"]
+    for i, (name, image) in enumerate(images.items()):
+        shutil.copy(image, work / f"{name}.hex")
+        script += [f"file copy -force {name}.hex program.hex", *(["restart -f"] if i else []),
+                   f"echo @@ {name}", "run -all"]
+    (work / "run.do").write_text("\n".join([*script, "echo @@ end", "quit -f", ""]), encoding="ascii")
+    cmd = [os.environ["VSIM"], "-c", "-work", "work", "-t", "ps", "-quiet", "-l", "run.log",
+           "-onfinish", "stop", "bench", "+HEX=program.hex", "+TEST_NAME=program", *plusargs,
+           "-do", "run.do"]
+    try:
+        result = run(cmd, cwd=work, stdin=subprocess.DEVNULL, timeout=timeout)
+        output = result.stdout + result.stderr
+    except subprocess.TimeoutExpired:
+        print("  simulator timeout")
+        output = (work / "run.log").read_text(errors="replace")
+    SDF_DIR.mkdir(exist_ok=True)
+    (SDF_DIR / f"{corner}.log").write_text(output, encoding="utf-8")
+    lines = [re.sub(r"^# ", "", line) for line in output.splitlines()]
+    starts = [i for i, line in enumerate(lines) if line.startswith("@@ ")]
+    load = lines[:starts[0]] if starts else lines
+    load_errors = [line for line in load if re.search(r"vsim-SDF-\d+|\*\* Error", line)]
+    if load_errors or not any("SDF Backannotation Successfully Completed" in line for line in load):
+        print("  the netlist did not load with its delays")
+        print("\n".join(f"      {line}" for line in (load_errors or load[-15:])[:15]))
+        return dict.fromkeys(images, False)
+    results = dict.fromkeys(images, False)
+    for start, end in zip(starts, starts[1:] + [len(lines)]):
+        name, body = lines[start][3:].strip(), lines[start + 1:end]
+        if name not in images:
+            continue
+        verdict = [line for line in body if line.startswith(("[PASS]", "[FAIL]"))]
+        bad = [line for line in body
+               if re.search(r"\$(setup|hold|setuphold|recovery|recrem|removal|width|period)\b", line)]
+        errors = [line for line in body if "** Error" in line and line not in bad]
+        results[name] = len(verdict) == 1 and verdict[0].startswith("[PASS]") and not bad and not errors
+        summary = verdict[0].split(" ", 2)[-1] if verdict else "no result line"
+        print(f"  [{'PASS' if results[name] else 'FAIL'}]  {name:<20s}  {summary}; {len(bad)} timing violations")
+        if not results[name]:
+            for line in (errors + bad + body[-5:])[:15]:
+                print(f"      {line}")
+    for name in images.keys() - {lines[i][3:].strip() for i in starts}:
+        print(f"  [FAIL]  {name:<20s}  not run")
+    sys.stdout.flush()
+    return results
+
+
+def assemble(name: str, bodies: list[str], tag: str = "") -> Path | None:
     """Wrap test bodies in the harness, assemble, and convert to a hex image."""
+    name += f"_{tag}" if tag else ""          # runs at once keep their files apart
     wrapper = OUT_DIR / f"{name}.s"
     lines = ['        include "harness_head.inc"']
     lines += [f'        include "tests/{body}.s"' for body in bodies]
@@ -221,7 +317,12 @@ def main() -> int:
                         help="simulate these files instead of hdl/*.sv (see above)")
     parser.add_argument("--gate-level", action="store_true",
                         help="with --design: specify delays and a 40 ns i_clk")
+    parser.add_argument("--sdf", type=Path, help="with --design: this SDF's delays, in Questa")
+    parser.add_argument("--models", type=Path, help="with --sdf: the vendor's model directory")
+    parser.add_argument("--corner", choices=["max", "min"], default="max", help="with --sdf: which delays")
     args = parser.parse_args()
+    if args.sdf and not (args.design and args.models):
+        parser.error("--sdf needs --design and --models")
     if args.gate_level and not args.design:
         parser.error("--gate-level needs --design")
 
@@ -236,7 +337,12 @@ def main() -> int:
     if not VASM.exists():
         print(f"ERROR: {VASM} not found -- run `make tools` in {SW_DIR}")
         return 1
-    if not args.no_compile and not compile_bench(args.design, args.gate_level):
+    if args.sdf:
+        sdf_tmp = questa_work(args.corner)         # removed when the run ends
+        sdf_work = Path(sdf_tmp.name)
+    if (args.sdf or not args.no_compile) and not (
+            compile_questa(args.design, args.models, args.sdf, args.corner, sdf_work) if args.sdf
+            else compile_bench(args.design, args.gate_level)):
         return 1
 
     bodies = sorted(p.stem for p in TESTS_DIR.glob("*.s"))
@@ -250,6 +356,16 @@ def main() -> int:
     timeout = 7200 if args.gate_level else 300
 
     results: dict[str, bool] = {}
+    if args.sdf:
+        images = {body: assemble(body, [body], args.corner) for body in selected}
+        if not args.tests:
+            images["functional"] = assemble("functional", bodies, args.corner)
+        print(f"{len(images)} programs, {args.corner} delays, 30 ns clock")
+        results = dict.fromkeys(images, False)
+        results |= simulate_sdf({k: v for k, v in images.items() if v},
+                                extra + ["+CLK_HALF=15", "+RST_MID"], sdf_work, args.corner, 7200)
+        args.functional_only = args.directed_only = True
+        args.no_mcl68 = True
     if args.mcl68_only:
         args.functional_only = args.directed_only = True
     if not args.functional_only:
