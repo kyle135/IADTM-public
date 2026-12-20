@@ -1,0 +1,161 @@
+# Saturn Gate 6: VDP1 and the sprite layer
+
+`FEAT-082`, Gate 6 of [`SS_GATES.md`](SS_GATES.md#gate-6). Author: Kyle D. Gilsdorf.
+**Status: the plan and its four decisions are confirmed (2026-12-20). Step 1 has started.**
+
+Today `ss_vdp1` has its registers and passes the CPU's accesses to its memory, but a draw
+ends as it starts and nothing is drawn. Gate 6 makes it draw into its two framebuffers, and
+makes VDP2 show the finished one as its sprite layer.
+
+Sources:
+- **Sega's VDP1 User's Manual (1997)**, the HTML copy at infochunk.com
+  (`segahtml_en/hard/vdp1`), machine translated, with its figures. Chapter 9 of the VDP2 manual
+  covers the sprite layer. Both are Sega's copyright: kept on disk for reading, never committed.
+- **The BIOS:** the user's dump, for what it asks of VDP1 ([below](#what-the-us-bios-uses)).
+- **No emulator or SDK source** ([the evidence rule](SS_GATES.md#what-counts-as-evidence)).
+
+## Decisions
+
+Confirmed by the user on 2026-12-20.
+
+1. **Where the manual doesn't say which dots a line draws, its figures decide, then the simplest
+   rule that fits them.** The text describes shapes, not the arithmetic. Three figures
+   do show single dots, and they settle much of it ([below](#what-the-figures-settle)). What
+   they leave open is marked VERIFY, as a working Saturn is needed to settle it. The risk is
+   single dots along slanted edges, not shapes or colours.
+2. **VDP1 gets its own DDR port (HP1), as the [memory plan](SS_SCOPE.md#4-memory-plan-zedboard)
+   says.** Its VRAM and framebuffers stay in DDR: the two framebuffers alone would need 128 block
+   RAM tiles, and 9 are free. The CPUs keep HP0, so drawing doesn't slow them.
+3. **Drawing runs as fast as the memory allows, not at the console's pace.** The manual gives
+   one dot a clock at 28 MHz, and about six times longer where the framebuffer is read
+   back, but not the rest (table reads, edges, refresh). So this gate checks what is drawn, and
+   Gate 13 when. The risk: a game that counts on a draw being cut off, or that waits
+   a fixed time instead of for the end, may behave differently until then.
+4. **Three display features wait for Gate 8, where VDP2 gets what they need:** the rotated
+   framebuffer (TVM = 2 and 3), which reads VDP2's rotation tables; the high-resolution and
+   31 kHz pictures; and shadows and the sprite window. Drawing in 8 bits a dot and on
+   alternate lines (DIE) is VDP1's own work and stays here, checked in the framebuffer.
+
+## What the figures settle
+
+| Figure | Shows | Rule |
+| --- | --- | --- |
+| 6.5 | Which dots of an 8-dot row are drawn at 3/8 to 10/8 size, with and without high speed shrink | Drawing n dots from w: for n <= w, dot i takes floor((2i + 1)w / 2n); for n > w, i(w - 1)/(n - 1) to the nearest, ties down. High speed shrink applies the same rules to the w/2 even or odd dots. **All 13 rows that need a rule match** |
+| 1.6 | The dot that fills the hole at each diagonal step, in all eight directions | From (x, y) to (x', y'): the filler is at (x', y) when x and y move the same way (both up or both down), and at (x, y') when they don't. It copies the new dot's colour |
+| 6.8 | A rotated quad, dot by dot | Lines stepped evenly along both edges, with those fillers, give 82 of its 85 dots and no others. The three missing, (2,5), (3,4) and (4,B), lie just outside two of its edges. **Step 1 looks at them first** |
+
+The end code figure (6.10) and the zoom point figures (6.2 and 6.3) are exact too, and become tests.
+
+## What the US BIOS uses
+
+From a simulation of the whole console (2026-12-20) that logged BIOS 1.01a's writes to VDP1 and
+saved its VRAM every 50 V-blanks, up to V-blank 250. A draw takes no time in that design.
+
+- **At V-blanks 47 and 115 it sets the registers:** TVMR = 0 and FBCR = 0 (16 bits a dot, a
+  change every frame), PTMR = 2 (draw at each change), EWDR = 0 (erase to transparent),
+  EWLR = 0, EWRR = H'50DF or H'50E0 (the whole 320 x 224 picture).
+- **From V-blank 115** the command table only sets the system clipping (319, 223) and the local
+  coordinates (0, 0), and ends.
+- **From V-blank 171** it is written again every frame, with one polygon added: (48, 40) to (96, 56),
+  CMDPMOD = H'00C0 (one colour, replace), the highlight behind the chosen language. Its colour
+  changes as it goes: H'A10E at V-blank 200, H'A109 at 250, both dull reds.
+- **VDP2 shows it between NBG0 and NBG1:** SPCTL = H'0020 (type 0, RGB and palette mixed) and
+  PRISA = H'0005, so RGB dots have priority 5, with NBG0 at 6 and NBG1 at 4.
+
+So **V-blank 200 is this gate's BIOS frame** too, and Gate 5's picture of it lacked the highlight.
+It uses only one corner of VDP1. Sprites, slanted edges and colour calculation rest on our own scenes.
+
+## What the design rests on
+
+**The memory's speed.** VDP1 draws one dot in two of our 57.23 MHz clocks at the console's pace.
+
+| Access | Form | Need |
+| --- | --- | --- |
+| Character data | Each drawn line reads one row of the character, at most 504 dots of 16 bits: a burst into a row buffer | One burst a line, skipped if the row is the same |
+| Drawn dots | Gathered into 64-bit writes while they fall in the same one, sent without waiting for the answer | At worst, on a steep line, a write a dot |
+| Dots read back (shadow, half-transparency, MSB on) | Read ahead along the line, then written | The console is six times slower here too |
+| Display | A line read ahead into a line buffer, 88 beats of 64 bits for 352 dots | 88 of a line's 3,640 clocks |
+| Erase | The line just shown is overwritten, as many beats again | The same |
+
+The port carries a beat a clock at best, and a read takes about 14 clocks to start on this board
+([measured](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md#the-hp0-latency-probe)
+on HP0; HP1 is to be measured in step 2).
+
+**Order between the two ports.** The CPU writes VDP1's VRAM through HP0 and VDP1 reads it through
+HP1. `ss_ddr` waits for each write's answer, so a draw started after the last write sees
+it. In the other direction, the CPU's framebuffer accesses must wait until VDP1's writes have been answered.
+
+**Block RAM:** about one tile (the row buffer and the sprite line buffers), from 131 of 140 to
+132. **Logic:** 29,187 LUTs today; the [budget](SS_SCOPE.md#5-fit-budget-estimate)
+gives VDP1 6,000-10,000. This gate ends with fit checkpoint 2.
+
+## The steps
+
+Each step ends with its own bench passing, the earlier ones still passing, and the docs updated.
+
+### Step 1: the reference model
+
+- **`sw/tools/vdp1_ref.py`**, from the manual alone: registers, VRAM and the
+  framebuffer in, the framebuffer out. Python integers, dot by dot, with no regard to how the RTL fetches.
+- **The three open dots of figure 6.8** first, as every quad rests on them.
+- **`vdp2_ref.py` gains the sprite layer:** the 16 sprite types, the 8 priority and 8
+  ratio registers, the four colour calculation conditions, RGB and palette dots mixed.
+- **Check `make vdp1_ref`:** the manual's figures and tables as tests, scenes worked out by
+  hand, and planted bugs, each caught.
+
+### Step 2: registers, frames and memory
+
+- **The HP1 port**, and its latency measured on the board with the existing probe.
+- **Frame control:** one-cycle and manual modes, erase during the display and during V-blank, the
+  change of buffers; the CPU's window onto the buffer being drawn.
+- **Drawing control:** PTMR, ENDR, CEF, BEF, LOPR and COPR with their real times, and the
+  draw-end interrupt. This replaces Gate 3's decision J.
+- **The command walk:** jump, call, return, skip and end, with the three commands that set
+  clipping and local coordinates.
+
+### Step 3: lines, polylines and polygons
+
+- **The line and quad steppers**, the hole filler, system and user clipping, pre-clipping, mesh;
+  one colour.
+- **Bench `ss_vdp1_tb` and `make vdp1_scenes`:** command lists run in the RTL, and the whole
+  framebuffer compared with the model's, word for word: hand-made, then random. Memory
+  answers after random times.
+
+### Step 4: sprites
+
+- **Normal, scaled** (two corners and the nine zoom points) **and distorted sprites**; flips; the
+  six colour modes; transparent dots, end codes, high speed shrink.
+
+### Step 5: colour calculation
+
+- **Gouraud shading, shadow, half-luminance, half-transparency** and their allowed
+  combinations, MSB on.
+- **8-bit framebuffers and double-density interlace**, in the framebuffer.
+
+### Step 6: VDP2's sprite layer
+
+- **The line buffers and the sprite data** into `ss_vdp2_scroll`'s priority and colour
+  calculation, against `vdp2_ref.py`, with every sprite type.
+
+### Step 7: the whole console and the board
+
+- **Programs of our own** on the SH-2, as in Gate 5: pictures against both models, and the
+  frame's CRC-32 on the board.
+- **The BIOS:** a frame in which it draws with VDP1, against both models' picture of its state.
+- **The build:** timing met, and fit checkpoint 2 recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints).
+
+## Decisions marked VERIFY
+
+Only a working Saturn can settle these (the user's does not power on). Each step adds its own.
+
+- **A. Dots on slanted edges:** rounding when a line's two directions tie, and how the two
+  edges of a quad are stepped against each other, as far as figures 1.6 and 6.8 leave it open.
+- **B. Gouraud interpolation:** the manual gives the end values and the sum, not the steps between
+  or their rounding.
+- **C. The time a draw takes** (decision 3).
+- **D. Forbidden settings** (a call inside a subroutine, zoom point codes not in the table,
+  colour modes 6 and 7, ECD = 0 with SPD = 1) do something harmless of our own.
+- **E. The manual contradicts itself on user clipping's border.** Chapter 6.3 counts it into the
+  outer drawing area. Chapter 7.2 and figure 6.7 count it into the inner one, and they are followed.
+- **F. The mode 5 end code** is H'7FFF in the text and H'7FFE in table 6.2. H'7FFF is taken, as
+  chapters 6.3 and 9 say so too.
