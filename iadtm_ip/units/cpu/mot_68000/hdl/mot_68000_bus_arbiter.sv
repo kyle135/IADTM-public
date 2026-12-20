@@ -22,6 +22,9 @@
 //      client holds its own request until o_fetch_grant. Completion is routed in S7
 //      itself (a state earlier than the cycle engine's registered pulse).
 //
+//      TAS's read (i_stack_rmw) locks the engine: no fetch is granted between it and its
+//      write, which the engine runs as one bus cycle.
+//
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -59,6 +62,7 @@ module mot_68000_bus_arbiter
     input  wire [D-1:0]  i_stack_wdat,          // Stack write data
     input  wire [  2:0]  i_stack_fc,            // Stack function code (111 = IACK)
     input  wire          i_stack_byte,          // Stack byte transfer (fetch is always word)
+    input  wire          i_stack_rmw,           // TAS's read: no fetch until its write has run
     output logic         o_stack_busy,          // Stack busy signal
     output logic         o_stack_done,          // Stack done signal
     output logic         o_stack_err,           // Stack error signal
@@ -87,6 +91,7 @@ module mot_68000_bus_arbiter
     output logic [  2:0] o_fc,                  // Function code
     output logic [D-1:0] o_wdat,                // Data bus output
     output logic         o_dat_oe,              // Drive o_wdat onto the data bus
+    output logic         o_adr_oe,              // Drive the address lines
     output logic         o_vma_n,               // M6800 valid memory address
     output logic         o_e,                   // M6800 enable (CLK/10)
     output logic         o_clk,                 // Derived CPU clock
@@ -118,12 +123,15 @@ module mot_68000_bus_arbiter
     logic         r_dp_v;                       // A stack request is held, not yet granted
     logic         r_dp_wr;
     logic         r_dp_byte;
+    logic         r_dp_rmw;
     logic [A-1:0] r_dp_adr;
     logic [D-1:0] r_dp_wdat;
     logic [  2:0] r_dp_fc;
     logic         w_d_v;                        // Stack request pending (held or live)
     logic         w_d_wr;
     logic         w_d_byte;
+    logic         w_d_rmw;
+    logic         w_bus_lock;                   // Between TAS's read and write
     logic [A-1:0] w_d_adr;
     logic [D-1:0] w_d_wdat;
     logic [  2:0] w_d_fc;
@@ -137,11 +145,12 @@ module mot_68000_bus_arbiter
     assign w_d_v      = r_dp_v || i_stack_req;
     assign w_d_wr     = r_dp_v ? r_dp_wr   : i_stack_wr;
     assign w_d_byte   = r_dp_v ? r_dp_byte : i_stack_byte;
+    assign w_d_rmw    = r_dp_v ? r_dp_rmw  : i_stack_rmw;
     assign w_d_adr    = r_dp_v ? r_dp_adr  : i_stack_adr;
     assign w_d_wdat   = r_dp_v ? r_dp_wdat : i_stack_wdat;
     assign w_d_fc     = r_dp_v ? r_dp_fc   : i_stack_fc;
     assign w_grant_d  = w_bus_ready && w_d_v;
-    assign w_grant_f  = w_bus_ready && !w_d_v && i_fetch_req;
+    assign w_grant_f  = w_bus_ready && !w_d_v && i_fetch_req && !w_bus_lock;
     assign w_bus_req  = w_grant_d || w_grant_f;
     assign w_bus_wr   = w_grant_d ? w_d_wr   : i_fetch_wr;
     assign w_bus_byte = w_grant_d && w_d_byte;      // Fetches are always whole words
@@ -180,6 +189,7 @@ module mot_68000_bus_arbiter
             r_dp_v      <= 1'b0;
             r_dp_wr     <= 1'b0;
             r_dp_byte   <= 1'b0;
+            r_dp_rmw    <= 1'b0;
             r_dp_adr    <= '0;
             r_dp_wdat   <= '0;
             r_dp_fc     <= 3'b000;
@@ -199,6 +209,7 @@ module mot_68000_bus_arbiter
                 r_dp_v    <= 1'b1;
                 r_dp_wr   <= i_stack_wr;
                 r_dp_byte <= i_stack_byte;
+                r_dp_rmw  <= i_stack_rmw;
                 r_dp_adr  <= i_stack_adr;
                 r_dp_wdat <= i_stack_wdat;
                 r_dp_fc   <= i_stack_fc;
@@ -240,6 +251,7 @@ module mot_68000_bus_arbiter
         .i_req      ( w_bus_req      ), // [ 1] Bus request signal
         .i_wr       ( w_bus_wr       ), // [ 1] Write enable signal
         .i_byte     ( w_bus_byte     ), // [ 1] Byte transfer
+        .i_rmw      ( w_grant_d && w_d_rmw ), // [ 1] TAS's read
         .i_adr      ( w_bus_adr      ), // [32] Address bus
         .i_wdat     ( w_bus_wdat     ), // [32] Write data bus
         .i_fc       ( w_bus_fc       ), // [ 3] Function code
@@ -266,10 +278,12 @@ module mot_68000_bus_arbiter
         .o_fc       ( o_fc           ), // [ 3] Function code
         .o_wdat     ( o_wdat         ), // [32] Write data bus
         .o_dat_oe   ( o_dat_oe       ), // [ 1] Data bus drive enable
+        .o_adr_oe   ( o_adr_oe       ), // [ 1] Address bus drive enable
         .o_vma_n    ( o_vma_n        ), // [ 1] M6800 valid memory address
         .o_e        ( o_e            ), // [ 1] M6800 enable
         .o_clk      ( o_clk          ), // [ 1] Derived CPU clock
         .o_cycle_act( o_cycle_act    ), // [ 1] Bus cycle in progress
+        .o_lock     ( w_bus_lock     ), // [ 1] Between TAS's read and write
         .o_wait     ( o_wait         ), // [ 1] A wait clock is running
         .o_float    ( o_float        ));// [ 1] Bus released
     /* verilator lint_on PINCONNECTEMPTY */

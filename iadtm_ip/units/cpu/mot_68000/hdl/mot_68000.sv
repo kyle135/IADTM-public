@@ -102,7 +102,8 @@ module mot_68000
     // Implementation (no chip pin)             // Descriptions
     //------------------------------------------//---------------------------------------
     output logic         o_clk,                 // Derived CPU clock (i_clk / 2)
-    output logic         o_bus_oe_n             // High: float A, FC, /AS, /UDS, /LDS, R/W
+    output logic         o_bus_oe_n,            // High: float A, FC, /AS, /UDS, /LDS, R/W
+    output logic         o_adr_oe_n             // High: float A alone (also high with o_bus_oe_n)
 );
 
     //-----------------------------------------------------------------------------------
@@ -176,6 +177,7 @@ module mot_68000
     logic [15:0] w_data_wdat;
     logic [ 2:0] w_data_fc;
     logic        w_data_byte;
+    logic        w_data_rmw;                    // TAS's read: its write is in the same bus cycle
     logic [15:0] w_dst_ext1, w_dst_ext2;        // Destination EA's extension words
     logic        w_dst_ea_is_memory;
     logic [31:0] w_dst_ea_adr;
@@ -448,6 +450,7 @@ module mot_68000
     logic        w_stack_bus_err;
     logic [15:0] w_stack_bus_rdat;
     logic        w_bus_as_n;
+    logic        w_bus_adr_oe;                  // The address lines are driven (S1-S7)
     logic        w_bus_rd_wr_n;
     logic        w_bus_uds_n;
     logic        w_bus_lds_n;
@@ -1337,8 +1340,7 @@ module mot_68000
     // memory (slice 4). The writers read their EA first, as the 68000 does (it is a
     // read-modify-write for all three), then write back to the address read; the
     // MOVE-to forms only read. MOVE to SR stays privileged (w_exc_priv). TAS's read
-    // and write are two ordinary bus cycles here, not the 68000's indivisible
-    // read-modify-write cycle.
+    // and write are one indivisible bus cycle (w_data_rmw, mot_68000_bus_cycle_unit).
     assign w_sx_mfsr    = w_dec_is_move_from_sr && !w_ea_is_dn_direct;
     assign w_sx_mtccr   = w_dec_is_move_to_ccr  && !w_ea_is_dn_direct;
     assign w_sx_mtsr    = w_dec_is_move_to_sr   && !w_ea_is_dn_direct;
@@ -1501,6 +1503,7 @@ module mot_68000
     assign w_data_wdat = w_opu_bus_req ? w_opu_bus_wdat : w_stack_wdat;
     assign w_data_fc   = w_opu_bus_req ? {w_sr_s, w_opu_bus_program ? 2'b10 : 2'b01} : w_stack_fc;
     assign w_data_byte = w_opu_bus_req && w_opu_bus_byte;
+    assign w_data_rmw  = w_opu_bus_req && !w_opu_bus_wr && w_sx_tas && w_sx_seq;
 
     // (An)+/-(An) register updates: the source's when its read starts (MOVE) or at
     // retire (CHK), the destination's when its write starts. An moves by the operand
@@ -2238,6 +2241,24 @@ module mot_68000
     assign w_win_at_bnd  = w_boot_trigger || w_take_int || w_take_trace || w_take_adr_err;
 
     localparam logic signed [11:0] WIN_CARRY_MAX = 12'sd63;
+    // A bus error's 50 clocks run from the end of the cycle that failed to the handler's
+    // first instruction. These are the states gone by when its window opens: two for an
+    // operand or stack cycle, but a fetch's error is held until the program reaches the word,
+    // so it is counted (up to 15: one read ahead long before is not made up).
+    localparam logic [9:0] BERR_LAG_DATA  = 10'd2;
+    logic [3:0] r_ferr_age;
+    logic [9:0] w_berr_lag;
+    assign w_berr_lag    = w_fc_err ? {6'd0, r_ferr_age} + 10'd1 : BERR_LAG_DATA;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : FETCH_ERROR_AGE
+        if (!i_rst_n) begin
+            r_ferr_age <= 4'd0;
+        end else if (i_ce) begin
+            if (w_fc_cancel || w_win_restart || (w_pf_done && !w_pf_err)) r_ferr_age <= 4'd0;
+            else if (((w_pf_done && w_pf_err) || (r_ferr_age != 4'd0)) && (r_ferr_age != 4'd15))
+                r_ferr_age <= r_ferr_age + 4'd1;
+        end
+    end : FETCH_ERROR_AGE
     assign w_win_stall   = w_bus_hold || w_bus_release || w_bus_float || r_stopped || (r_xs == X_RST);
 
     assign w_win_carry   = (r_win_void || w_win_stall || (r_win_over <= 12'sd0)) ? 10'd0
@@ -2268,7 +2289,7 @@ module mot_68000
             if (w_exc_chk)
                 r_t_chk <= w_chk_dn[15] && !w_chk_below;
             if (w_win_restart)
-                r_win_cnt <= w_win_at_bnd ? w_win_carry : 10'd0;
+                r_win_cnt <= w_win_at_bnd ? w_win_carry : w_berr_lag;
             else if (w_fc_valid)
                 r_win_cnt <= w_win_carry;
             else if (r_win_cnt != 10'h3FF && !w_bus_wait)       // /DTACK wait clocks add to the time
@@ -2328,6 +2349,7 @@ module mot_68000
     assign o_lds_n    = w_bus_lds_n;
     assign o_adr      = w_bus_adr;
     assign o_bus_oe_n = w_bus_release || w_bus_float || r_double_fault;
+    assign o_adr_oe_n = o_bus_oe_n || !w_bus_adr_oe;
     assign t_dat      = (w_bus_dat_oe && !o_bus_oe_n) ? w_bus_drive_dat : {D{1'bz}};
     assign o_fc       = w_bus_fc;               // Function code of the current/last cycle
     assign t_halt_n   = r_double_fault ? 1'b0 : 1'bz; // Open drain: low once double-faulted
@@ -2412,6 +2434,7 @@ module mot_68000
         .i_stack_wdat       ( w_data_wdat            ),
         .i_stack_fc         ( w_data_fc              ),
         .i_stack_byte       ( w_data_byte            ),
+        .i_stack_rmw        ( w_data_rmw             ),
         .o_stack_busy       ( w_stack_bus_busy      ),
         .o_stack_done       ( w_stack_bus_done      ),
         .o_stack_err        ( w_stack_bus_err     ),
@@ -2434,6 +2457,7 @@ module mot_68000
         .o_fc               ( w_bus_fc               ),
         .o_wdat             ( w_bus_drive_dat       ),
         .o_dat_oe           ( w_bus_dat_oe           ),
+        .o_adr_oe           ( w_bus_adr_oe           ),
         .o_vma_n            ( o_vma_n                ),
         .o_e                ( o_e                    ),
         .o_clk              ( o_clk                  ),

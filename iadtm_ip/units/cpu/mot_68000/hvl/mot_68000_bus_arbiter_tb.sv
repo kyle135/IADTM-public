@@ -6,6 +6,9 @@ module mot_68000_bus_arbiter_tb;
     logic rst_n;
     logic fetch_req;
     logic stack_req;
+    logic stack_wr, stack_rmw;
+    logic fetch_grant, fault_rd;
+    logic [23:0] fault_adr;
     logic fetch_busy;
     logic fetch_done;
     logic fetch_error;
@@ -50,7 +53,8 @@ module mot_68000_bus_arbiter_tb;
         .o_fetch_err    ( fetch_error ),
         .o_fetch_rdat   ( fetch_rdat ),
         .i_stack_req    ( stack_req   ),
-        .i_stack_wr     ( 1'b0        ),
+        .i_stack_wr     ( stack_wr    ),
+        .i_stack_rmw    ( stack_rmw   ),
         .i_stack_adr    ( stack_adr  ),
         .i_stack_wdat   ( stack_wdat ),
         .i_stack_fc     ( 3'b101     ),
@@ -63,14 +67,17 @@ module mot_68000_bus_arbiter_tb;
         .i_vpa_n        ( 1'b1        ),
         .i_halt_n       ( 1'b1        ),
         .i_hold         ( 1'b0        ),
-        .i_stack_byte   ( 1'b0        ),
+        .i_stack_byte   ( stack_rmw || stack_wr ),
         .t_dat          ( dat         ),
         .o_as_n         ( as_n        ),
         .o_rd_wr_n      ( rd_wr_n     ),
         .o_uds_n        ( uds_n       ),
         .o_lds_n        ( lds_n       ),
         .o_adr          ( adr         ),
-        .o_wdat         ( bus_wdat   )
+        .o_wdat         ( bus_wdat   ),
+        .o_fetch_grant  ( fetch_grant ),
+        .o_fault_rd     ( fault_rd    ),
+        .o_fault_adr    ( fault_adr   )
     );
 
     initial begin
@@ -95,7 +102,7 @@ module mot_68000_bus_arbiter_tb;
     initial begin
         rst_n = 1'b0;
         fetch_req = 1'b0;
-        stack_req = 1'b0;
+        stack_req = 1'b0; stack_wr = 1'b0; stack_rmw = 1'b0;
         respond = 1'b0;
         respond_err = 1'b0;
         fetch_adr = 24'h000100;
@@ -167,7 +174,45 @@ module mot_68000_bus_arbiter_tb;
         if (fetch_error || fetch_done || !stack_done)
             $fatal(1, "bus-error completion was routed to the wrong client");
 
-        $display("[mot_68000_bus_arbiter_tb] PASS: stack priority and owner-specific completion routing");
+        // TAS: a fetch waiting since before its read is granted only after its write, also when
+        // the write comes late; /BERR on the write is recorded as a write to that address.
+        for (int k = 0; k < 2; k++) begin
+            respond_err = 1'b0; respond = 1'b1;
+            repeat (4) tick;
+            stack_adr = 24'h000106; stack_req = 1'b1; stack_rmw = 1'b1;
+            tick;
+            stack_req = 1'b0; stack_rmw = 1'b0;
+            fetch_req = 1'b1;                                   // held until granted
+            while (!stack_done) begin
+                #0 if (fetch_grant) $fatal(1, "TAS: a fetch was granted during its read");
+                if (as_n && dut.u_bus_cycle.r_lock) $fatal(1, "TAS: /AS negated");
+                tick;
+            end
+            repeat (k * 4) begin
+                if (fetch_grant || as_n) $fatal(1, "TAS: fetch granted %b, /AS %b before its write", fetch_grant, as_n);
+                tick;
+            end
+            respond_err = (k == 1);
+            stack_req = 1'b1; stack_wr = 1'b1;
+            tick;
+            stack_req = 1'b0; stack_wr = 1'b0;
+            while (rd_wr_n) begin
+                if (as_n || fetch_grant) $fatal(1, "TAS: fetch granted %b, /AS %b between its halves", fetch_grant, as_n);
+                tick;
+            end
+            while (!fetch_grant) begin
+                if (as_n && !dut.o_stack_done && !stack_busy) $fatal(1, "TAS: the waiting fetch was not granted");
+                tick;
+            end
+            tick;
+            fetch_req = 1'b0;
+            if (k == 1 && (fault_rd || fault_adr !== 24'h000106))
+                $fatal(1, "TAS: write fault recorded as rd %b adr %h", fault_rd, fault_adr);
+            respond_err = 1'b0;
+            while (!fetch_done) tick;
+        end
+
+        $display("[mot_68000_bus_arbiter_tb] PASS: TAS kept whole, stack priority and owner-specific completion routing");
         $finish;
     end
 endmodule : mot_68000_bus_arbiter_tb

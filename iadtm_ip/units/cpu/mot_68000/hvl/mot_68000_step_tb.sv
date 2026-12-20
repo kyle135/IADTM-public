@@ -78,7 +78,7 @@ module mot_68000_step_tb;
     assign dtack_n = !(!as_n && (as_states >= 2));
 
     always @(posedge clk) begin
-        if (!rst_n || as_n) as_states <= 0;
+        if (!rst_n || as_n || (rd_wr_n && uds_n && lds_n)) as_states <= 0;  // or between TAS's halves
         else                as_states <= as_states + 1;
         if (trace && !as_n && (as_states == 2))
             $display("    bus %s %06h fc=%0d %04h uds=%0b lds=%0b", rd_wr_n ? "rd" : "WR", badr, fc,

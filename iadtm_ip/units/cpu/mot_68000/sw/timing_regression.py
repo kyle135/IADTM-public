@@ -31,7 +31,7 @@ VASM = SW_DIR / "bin" / "vasm"
 BENCH_SRC = UNIT_DIR / "hvl" / "mot_68000_program_tb.sv"
 VL_DIR = OUT_DIR / "verilator"
 PTB = VL_DIR / "ptb"                    # Verilator build of the program bench
-PER_PROGRAM = 110          # cases per program (the code must stay below $7000)
+PER_PROGRAM = 90           # cases per program (the code must stay below $7000)
 KNOWN_FILE = SW_DIR / "timing_known.txt"
 
 
@@ -108,8 +108,10 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
     hex_image.write_text(mkhex.bin_to_hex(binary.read_bytes()), encoding="ascii")
     commits = OUT_DIR / f"{name}.commits"
     commits.write_text("")
+    berrs = OUT_DIR / f"{name}.berrs"
+    berrs.write_text("")
     # +ROM_TOP=0: the TRAP cases write their vector, which the bench otherwise refuses.
-    r = run([str(PTB), f"+HEX={hex_image}", f"+TEST_NAME={name}", f"+COMMITS={commits}",
+    r = run([str(PTB), f"+HEX={hex_image}", f"+TEST_NAME={name}", f"+COMMITS={commits}", f"+BERRS={berrs}",
              "+MAX_CYCLES=3000000", "+ROM_TOP=0", *EXTRA_PLUSARGS], timeout=600)
     result = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("[PASS]", "[FAIL]"))]
     if not result or not result[0].startswith("[PASS]"):
@@ -121,8 +123,9 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
         if m:
             symbols[m.group(2)] = int(m.group(1), 16)
     log = [tuple(int(x) for x in l.split()) for l in commits.read_text().splitlines() if l.strip()]
+    failed = [int(x) for x in berrs.read_text().split()]
     values = []
-    for i in range(len(cases)):
+    for i, case in enumerate(cases):
         times = {}
         for key in "cd":
             adr = symbols[f"c{i}_{key}"]
@@ -131,7 +134,14 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
                 print(f"{name}: case {i} never reached c{key}")
                 return None
             times[key] = hits[0]
-        values.append(times["d"] - times["c"])
+        if case.berr:                   # the copy's first failed cycle to the instruction after it
+            end = next((t for t in failed if times["c"] <= t < times["d"]), None)
+            if end is None:
+                print(f"{name}: case {i} had no bus error")
+                return None
+            values.append(next(t for t, _ in log if t > end) - end)
+        else:
+            values.append(times["d"] - times["c"])
     return values
 
 

@@ -20,6 +20,9 @@
 //    map_vector_swap  REG_SWPROM and REG_SWPBIOS move $000000-$00007F between the
 //                     system ROM and the P ROM; other latch writes, mirrors outside
 //                     the latch range and reads leave it alone
+//    map_tas          TAS's read-modify-write in every region and at both lanes, with the
+//                     slowest waits: the write has its own, one strobe pulse in each half,
+//                     nothing driven or strobed between them
 //    map_iack         FC = 111 gets /VPA, no /DTACK, no select and no strobe
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -115,6 +118,8 @@ module ng_cpu_map_tb;
         end
     endtask
 
+    bit tas = 0;                                // TAS: /AS stays low from a read to the next write
+
     //-----------------------------------------------------------------------------------
     // One bus cycle. be is {even, odd}. Checks everything against ref_decode.
     //-----------------------------------------------------------------------------------
@@ -127,6 +132,10 @@ module ng_cpu_map_tb;
         string       where;
         e = ref_decode(a, m_bios_vec, romwait, pwait);
         where = $sformatf("%s $%06h %s be=%b", RNAME[e.region], a & 'hFFFFFE, rd ? "rd" : "wr", be_in);
+        if (tas && !rd) repeat (4) begin         // S8-S11: /AS low, no strobe, no drive
+            @(negedge clk);
+            check(!as_n && dtack_n && !dat_oe && !dev_rd && !dev_wr && !wram_wr && !prom_rd && !srom_rd && !pbank_wr, name, {where, ": not idle between TAS's halves"});
+        end
         @(negedge clk);                          // S0
         fc = fc_in; adr = 23'(a >> 1); rd_wr_n = 1'b1;
         @(negedge clk);                          // S1
@@ -157,7 +166,7 @@ module ng_cpu_map_tb;
             if (!rd && k == 2) {uds_n, lds_n} = ~be_in;   // S4
         end
         @(negedge clk);                          // S7
-        as_n = 1'b1; uds_n = 1'b1; lds_n = 1'b1; rd_wr_n = 1'b1;
+        as_n = !(tas && rd); uds_n = 1'b1; lds_n = 1'b1; rd_wr_n = 1'b1;
         n_cycles++;
 
         if (fc_in == 3'b111) begin
@@ -295,6 +304,14 @@ module ng_cpu_map_tb;
         check(bios_vec, "map_vector_swap", "REG_SWPBIOS byte write did not set the latch");
         $display("[ng_cpu_map_tb] check map_vector_swap done");
 
+        romwait = 1; pwait = 3; tas = 1;
+        foreach (edges[i]) for (int lane = 0; lane < 2; lane++) begin
+            rd8(edges[i] + lane, "map_tas");
+            wr8(edges[i] + lane, "map_tas");
+        end
+        romwait = 0; pwait = 0; tas = 0;
+        $display("[ng_cpu_map_tb] check map_tas done");
+
         // Interrupt acknowledge, at the address the 68000 puts out for level 1-7.
         for (int l = 1; l < 8; l++) bus('hFFFFF0 | (l << 1), 1, 2'b01, 3'b111, "map_iack");
         $display("[ng_cpu_map_tb] check map_iack done");
@@ -316,7 +333,7 @@ module ng_cpu_map_tb;
         check(wait_seen[R_MCARD][2], "map_waits", "memory card 2 waits not seen");
 
         if (failures != 0) $fatal(1, "[ng_cpu_map_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_cpu_map_tb] PASS: map_reset, map_decode, map_boundaries, map_mirror, map_waits, map_vector_swap, map_iack (%0d bus cycles)",
+        $display("[ng_cpu_map_tb] PASS: map_reset, map_decode, map_boundaries, map_mirror, map_waits, map_vector_swap, map_tas, map_iack (%0d bus cycles)",
                  n_cycles);
         $finish;
     end

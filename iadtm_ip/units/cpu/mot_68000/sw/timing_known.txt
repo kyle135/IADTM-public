@@ -11,3 +11,6 @@ jmp abs.L to 3-word | 2
 jmp abs.L to 3-word imm | 2
 jmp abs.L to 4-word | 2
 jmp abs.L to 5-word | 2
+# A bus error on JSR's target: the chip reads the target before it stacks the return address and
+# takes the error there; this core finishes the two stack writes first.
+bus error, fetch, jsr (An) | 5

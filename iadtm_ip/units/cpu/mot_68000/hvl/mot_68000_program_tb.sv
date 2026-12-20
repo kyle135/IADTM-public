@@ -36,6 +36,7 @@
 //   +WAITS=<n>           /DTACK wait clocks on every RAM cycle (default 0)
 //   +ARB=<n>             every n bus states, another master takes the bus for 40
 //   +TRACE               print each instruction as it retires
+//   +RST_MID             release reset at i_clk's falling edge, for a netlist with delays
 //   +CLK_HALF=<ns>       half-period of i_clk (default 5, i.e. 10 ns)
 //   +CE_PERIOD=<n>       i_clk periods per CPU clock (default 2: i_ce always high). The
 //                        core's i_ce rises twice per CPU clock, n/2 and n - n/2 apart
@@ -73,7 +74,8 @@ module mot_68000_program_tb;
     logic        bg_n;
     logic        e;
     logic        vma_n;
-    tri1         halt_n;                        // /HALT pull-up
+    wire         halt_n;                        // /HALT, with its pull-up. Not tri1: Questa loses
+    pullup (halt_n);                            // that where it joins a netlist's plain inout
     logic        cpu_clk;
     logic        bus_oe_n;
     logic        rst_out_n;                     // The core's /RESET output
@@ -192,7 +194,7 @@ module mot_68000_program_tb;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)    as_states <= 0;
         else if (!ce)  as_states <= as_states;
-        else if (as_n) as_states <= 0;
+        else if (as_n || (rd_wr_n && uds_n && lds_n)) as_states <= 0;   // or between TAS's halves
         else           as_states <= as_states + 1;
     end
 
@@ -317,6 +319,14 @@ module mot_68000_program_tb;
     end
 `endif
 
+    // +BERRS=<file>: the state count at S7 of each bus cycle that ended in /BERR.
+    integer berrs_fd;
+    logic   r_berr_seen;
+    always @(posedge clk) if (ce) begin
+        r_berr_seen <= !as_n && (r_berr_seen || !berr_n);
+        if (berrs_fd != 0 && rst_n && as_n && r_berr_seen) $fwrite(berrs_fd, "%0d\n", cycles);
+    end
+
     // One enabled clock edge (one bus state).
     task automatic tick();
         do @(posedge clk); while (!ce);
@@ -353,6 +363,8 @@ module mot_68000_program_tb;
         if ($value$plusargs("MARKS=%s", marks_file)) marks_fd = $fopen(marks_file, "w");
         commits_fd = 0;
         if ($value$plusargs("COMMITS=%s", marks_file)) commits_fd = $fopen(marks_file, "w");
+        berrs_fd = 0;
+        if ($value$plusargs("BERRS=%s", marks_file)) berrs_fd = $fopen(marks_file, "w");
         if (!$value$plusargs("ROM_TOP=%h", rom_top)) rom_top = 24'h007000;
         if (!$value$plusargs("RAM_TOP=%h", ram_top)) ram_top = 25'h0020000;
         pass_pc_en = $value$plusargs("PASS_PC=%h", pass_pc);
@@ -367,6 +379,7 @@ module mot_68000_program_tb;
         for (int i = 0; i < MEM_WORDS; i++) mem[i] = 16'h4AFC;   // ILLEGAL
         $readmemh(hex_file, mem);
         repeat (4) @(posedge clk);
+        if ($test$plusargs("RST_MID")) @(negedge clk);
         rst_n = 1'b1;
     end
 endmodule : mot_68000_program_tb

@@ -26,6 +26,9 @@
 //                    and writes in every page and at each edge, 0 to 9 states of wait for
 //                    both, one write pulse as the port becomes ready even if it is ready
 //                    for one state only, and DMA reads
+//    map_tas         TAS's read-modify-write in every region, at both lanes and with the
+//                    ready inputs 0 to 9 states late: the write has its own waits, one
+//                    strobe pulse in each half, nothing driven or strobed between them
 //    map_iack        FC = 111 gets /VPA, no /DTACK, no select and no strobe
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -71,7 +74,7 @@ module md_cpu_map_tb;
 
     // Ready inputs: high once /AS has been low for cart_delay (dev_delay) bus states.
     int   cart_delay = 0, dev_delay = 0, as_states = 0;
-    always @(posedge clk) if (ce) as_states <= as_n ? 0 : as_states + 1;
+    always @(posedge clk) if (ce) as_states <= (as_n || (rd_wr_n && uds_n && lds_n)) ? 0 : as_states + 1;
     assign cart_ready = (as_states >= cart_delay);
     assign dev_ready  = (as_states >= dev_delay);
     int   exp_delay = 0;
@@ -162,6 +165,8 @@ module md_cpu_map_tb;
         #1;
     endtask
 
+    bit tas = 0;                                // TAS: /AS stays low from a read to the next write
+
     //-----------------------------------------------------------------------------------
     // One bus cycle. be is {even, odd}. Checks everything against ref_decode.
     //-----------------------------------------------------------------------------------
@@ -176,6 +181,10 @@ module md_cpu_map_tb;
         e = ref_map(a);
         want = exp_dtack(e, rd);
         where = $sformatf("%s $%06h %s be=%b", RNAME[e.region], a & 'hFFFFFE, rd ? "rd" : "wr", be_in);
+        if (tas && !rd) repeat (4) begin         // S8-S11: /AS low, no strobe, no drive
+            next_state();
+            check(!as_n && dtack_n && !dat_oe && !dev_rd && !dev_wr && !wram_wr && !cart_rd && !cart_wr && !exp_rd && !exp_wr, name, {where, ": not idle between TAS's halves"});
+        end
         next_state();                            // S0
         fc = fc_in; adr = 23'(a >> 1); rd_wr_n = 1'b1;
         next_state();                            // S1
@@ -217,7 +226,7 @@ module md_cpu_map_tb;
             if (!rd && k == 2) {uds_n, lds_n} = ~be_in;   // S4
         end
         #1;                                      // S7
-        as_n = 1'b1; uds_n = 1'b1; lds_n = 1'b1; rd_wr_n = 1'b1;
+        as_n = !(tas && rd); uds_n = 1'b1; lds_n = 1'b1; rd_wr_n = 1'b1;
         n_cycles++;
 
         if (fc_in == 3'b111) begin
@@ -278,6 +287,8 @@ module md_cpu_map_tb;
                      'hA13100, 'hA14000, 'hA14100, 'hBFFFFE, 'hC00000, 'hC0001E, 'hC00020,
                      'hC0FFFE, 'hC10000, 'hDFFFFE, 'hE00000, 'hEFFFFE, 'hFEFFFE, 'hFF0000,
                      'hFFFFFE};
+    int tas_addr [9] = '{'h000100, 'h800010, 'hA00000, 'hA10002, 'hA11100, 'hA130F0, 'hC00004,
+                         'hFF0000, 'hA15100};
     int ready_addr [8] = '{'h000100, 'h3FFFFE, 'hA00000, 'hA10002, 'hA11100, 'hA130F0,
                            'hC00004, 'hFF0000};
 
@@ -405,6 +416,18 @@ module md_cpu_map_tb;
             end
         $display("[md_cpu_map_tb] check map_exp done");
 
+        tas = 1;
+        for (int d = 0; d < 10; d += 3) begin
+            cart_delay = d; dev_delay = d; exp_delay = d;
+            exp_mem = 1; exp_reg = 1;
+            foreach (tas_addr[i]) for (int lane = 0; lane < 2; lane++) begin
+                rd8(tas_addr[i] + lane, "map_tas");
+                wr8(tas_addr[i] + lane, "map_tas");
+            end
+        end
+        tas = 0; cart_delay = 0; dev_delay = 0; exp_delay = 0; exp_mem = 0; exp_reg = 0;
+        $display("[md_cpu_map_tb] check map_tas done");
+
         // Interrupt acknowledge, at the address the 68000 puts out for level 1-7.
         for (int l = 1; l < 8; l++) bus('hFFFFF0 | (l << 1), 1, 2'b01, 3'b111, "map_iack");
         $display("[md_cpu_map_tb] check map_iack done");
@@ -423,7 +446,7 @@ module md_cpu_map_tb;
         check(n_late[R_WRAM] == 0 && n_late[R_NONE] == 0, "map_ready", "work RAM or NONE waited");
 
         if (failures != 0) $fatal(1, "[md_cpu_map_tb] FAIL: %0d check(s) failed", failures);
-        $display("[md_cpu_map_tb] PASS: map_reset, map_decode, map_boundaries, map_mirror, map_ready, map_dma, map_exp, map_iack (%0d bus cycles)",
+        $display("[md_cpu_map_tb] PASS: map_reset, map_decode, map_boundaries, map_mirror, map_ready, map_dma, map_exp, map_tas, map_iack (%0d bus cycles)",
                  n_cycles);
         $finish;
     end

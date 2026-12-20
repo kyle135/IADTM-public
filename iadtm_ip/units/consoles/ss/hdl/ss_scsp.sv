@@ -102,7 +102,8 @@ module ss_scsp
         .o_vma_n    (                     ),
         .i_vpa_n    ( 1'b1                ),
         .o_clk      (                     ),
-        .o_bus_oe_n (                     ));
+        .o_bus_oe_n (                     ),
+        .o_adr_oe_n (                     ));
     /* verilator lint_on PINCONNECTEMPTY */
 
     //-----------------------------------------------------------------------------------

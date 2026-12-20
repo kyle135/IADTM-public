@@ -116,7 +116,9 @@ module mot_68000_system
     logic [ 8:0]  r_as_cnt;                     // Bus states since /AS asserted
     logic [ 8:0]  w_dtack_at;                   // ...at which this device answers
     logic         w_dev;                        // A device answers this cycle
+    logic         w_tas_gap;                    // Between TAS's read and write: /AS on, no strobe
 
+    assign w_tas_gap = w_rd_wr_n && w_uds_n && w_lds_n;
     assign w_iack    = !w_as_n && (w_fc == 3'b111);
     assign w_cyc     = !w_as_n && !w_iack;
     assign w_rd      = w_rd_wr_n;
@@ -132,7 +134,7 @@ module mot_68000_system
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : AS_COUNT
         if (!i_rst_n)      r_as_cnt <= 9'd0;
-        else if (w_as_n)   r_as_cnt <= 9'd0;
+        else if (w_as_n || w_tas_gap) r_as_cnt <= 9'd0;
         else if (r_as_cnt != 9'h1FF) r_as_cnt <= r_as_cnt + 9'd1;
     end : AS_COUNT
 
@@ -303,7 +305,8 @@ module mot_68000_system
         .o_vma_n    (            ),
         .i_vpa_n    ( w_vpa_n    ),
         .o_clk      (            ),
-        .o_bus_oe_n (            )
+        .o_bus_oe_n (            ),
+        .o_adr_oe_n (            )
     );
     /* verilator lint_on PINCONNECTEMPTY */
 

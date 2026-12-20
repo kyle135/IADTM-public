@@ -343,7 +343,7 @@ module ng
         .o_phase            (                   )); // [O][4]  Bench visibility only
     /* verilator lint_on PINCONNECTEMPTY */
 
-    // The RESET instruction's output, /BG, E, /VMA, o_clk and o_bus_oe_n are unused until
+    // The RESET instruction's output, /BG, E, /VMA, o_clk, o_bus_oe_n and o_adr_oe_n are unused until
     // later gates (there is no other bus master, and no M6800 peripheral).
     /* verilator lint_off PINCONNECTEMPTY */
     mot_68000 #(
@@ -374,7 +374,8 @@ module ng
         .o_vma_n            (                   ), // [O][1]  /VMA
         .i_vpa_n            ( w_vpa_n           ), // [I][1]  Autovector on IACK
         .o_clk              (                   ), // [O][1]  CPU clock
-        .o_bus_oe_n         (                   )); // [O][1]  Pad float control
+        .o_bus_oe_n         (                   ),  // [O][1]  Pad float control
+        .o_adr_oe_n         (                   )); // [O][1]  Address pad float control
     /* verilator lint_on PINCONNECTEMPTY */
 
     /* verilator lint_off PINCONNECTEMPTY */

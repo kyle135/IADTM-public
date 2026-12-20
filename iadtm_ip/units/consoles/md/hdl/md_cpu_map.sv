@@ -236,7 +236,8 @@ module md_cpu_map
     assign o_dtack_n  = !(c_cyc && (r_as_cnt >= DTACK_AT) && c_ready);
     assign o_vpa_n    = !c_iack;
     assign o_dat      = c_rdat;
-    assign o_dat_oe   = c_cyc && i_rd_wr_n;
+    // A read ends with its data strobes: TAS holds /AS on between its read and write.
+    assign o_dat_oe   = c_cyc && c_strb && i_rd_wr_n;
     assign o_region   = c_iack ? R_IACK : (c_cyc ? c_map : R_IDLE);
 
     always_comb begin : DMA_MUX
@@ -275,7 +276,7 @@ module md_cpu_map
         else if (i_ce) begin
             r_strb_q   <= c_cyc && c_strb;
             r_exp_done <= c_cyc && (r_exp_done || o_exp_wr);
-            if (i_as_n)
+            if (i_as_n || (i_rd_wr_n && !c_strb))       // ...or between TAS's read and write
                 r_as_cnt <= 4'd0;
             else if (r_as_cnt != AS_CNT_MAX)
                 r_as_cnt <= r_as_cnt + 4'd1;

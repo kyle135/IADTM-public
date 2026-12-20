@@ -320,7 +320,8 @@ module md
         .o_vma_n            (                   ), // [O][1]  /VMA
         .i_vpa_n            ( w_vpa_n           ), // [I][1]  Autovector on IACK
         .o_clk              (                   ), // [O][1]  CPU clock
-        .o_bus_oe_n         ( w_cpu_off         )); // [O][1]  High: bus floated
+        .o_bus_oe_n         ( w_cpu_off         ),  // [O][1]  High: bus floated
+        .o_adr_oe_n         (                   )); // [O][1]  Address pad float control
     /* verilator lint_on PINCONNECTEMPTY */
 
     md_cpu_map u_md_cpu_map                        //------------------------------------

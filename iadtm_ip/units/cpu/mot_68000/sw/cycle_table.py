@@ -68,6 +68,7 @@ class Case:
     setup: list[str] = field(default_factory=list)
     exact: bool = True            # False: the datasheet gives a maximum, so only <= is checked
     pcd: str = "$01020304"        # the long the PC-relative operands (.pcd) read
+    berr: bool = False            # time from the end of the bus cycle that failed to the next instruction
 
 
 def sr_source(kind: str, value: str = "$2700") -> tuple[list[str], str, str]:
@@ -535,6 +536,29 @@ def cases_exception() -> list[Case]:
         out.append(Case(f"privilege violation, {ins.split()[0]}{' usp' if 'usp' in ins else ''}",
                         with_handler(8, ["andi #$dfff,sr", ins], [f"addq.l #{length},2(a7)", "ori.w #$2000,(a7)"]),
                         frame + 20 + 34 + 24 + 16))
+    # Bus errors: the manual's 50 clocks, timed from the end of the cycle that failed to the
+    # handler's first instruction. The handler drops the long frame's first 8 bytes and returns
+    # past the instruction; `user` ones put the supervisor bit back.
+    fix = ["addq.l #8,a7", "move.l #.e@@,2(a7)"]
+    unmapped = ["lea (UNMAPPED).l,a5"]
+    reads = [("read (An)", ["move.w (a5),d0"]), ("read d16(An)", ["move.w $10(a5),d0"]),
+             ("read abs.L", ["move.w (UNMAPPED).l,d0"]), ("long read (An)", ["move.l (a5),d0"]),
+             ("write (An)", ["move.w d1,(a5)"]), ("write abs.L", ["move.w d1,(UNMAPPED).l"]),
+             ("long write (An)", ["move.l d1,(a5)"]), ("read-modify-write", ["add.w d1,(a5)"]),
+             ("tas", ["tas (a5)"]), ("movem store", ["movem.l d0-d3,(a5)"]), ("fetch, jmp (An)", ["jmp (a5)"]),
+             ("fetch, jmp abs.L", ["jmp (UNMAPPED).l"]), ("fetch, jsr (An)", ["jsr (a5)"])]
+    for pre_name, pre in (("nop", "nop"), ("mulu", "mulu d1,d2"), ("a write", "move.w d1,(a1)")):
+        reads += [(f"read after {pre_name}", [pre, "move.w (a5),d0"]), (f"fetch after {pre_name}", [pre, "jmp (a5)"])]
+    for name, ins in reads:
+        handler = ["addq.l #4,a7"] if "jsr" in name else []                    # jsr's return address
+        out.append(Case(f"bus error, {name}", with_handler(2, ins, fix) if not handler else
+                        with_handler(2, ins, ["addq.l #8,a7", "move.l (a7),4(a7)", "addq.l #4,a7", "move.l #.e@@,2(a7)"]),
+                        50, setup=unmapped, berr=True))
+    out.append(Case("bus error, long read's low word", with_handler(2, ["move.l (a5),d0"], fix), 50,
+                    setup=["lea ($1FFFE).l,a5"], berr=True))
+    out.append(Case("bus error, user pea", with_handler(2, ["move a5,usp", "andi #$dfff,sr", "pea (a1)"],
+                                                        ["addq.l #8,a7", "ori.w #$2000,(a7)", "move.l #.e@@,2(a7)"]),
+                    50, setup=unmapped, berr=True))
     # Trace: ORI to SR sets T, so the instruction after it is the traced one.
     untrace = ["andi.w #$7fff,(a7)"]                                           # 16 clocks
     for name, ins, t in (("nop", "nop", 4), ("move.l d1,(abs).L", "move.l d1,(SCRATCH).l", 20),

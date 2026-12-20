@@ -132,3 +132,31 @@ sr_scc_mem_tests:
         TEST_FAIL
 .ae2:   CHECK_TAKEN
         NO_EXC
+
+        TEST    $0c09                   ; TAS bus errors: on its read (no write follows), then on
+        lea     (UNMAPPED+$20).l,a1     ; its write (ROM answers the read and refuses the write)
+        EXPECT_EXC 2,.te1
+        tas     (a1)
+        TEST_FAIL
+.te1:   CHECK_TAKEN
+        move.w  (-14,a7),d0             ; status: R/W = read, supervisor data
+        moveq   #$1f,d1
+        and.l   d1,d0
+        CHECK_L d0,$15
+        move.l  (-12,a7),d0
+        CHECK_L d0,UNMAPPED+$20
+        lea     (.trom).l,a1
+        EXPECT_EXC 2,.te2
+        tas     (a1)
+        TEST_FAIL
+.trom:  dc.w    $4100
+.te2:   CHECK_TAKEN
+        move.w  (-14,a7),d0             ; status: R/W = write
+        moveq   #$1f,d1
+        and.l   d1,d0
+        CHECK_L d0,$05
+        move.l  (-12,a7),d0
+        CHECK_L d0,.trom
+        move.w  (.trom).l,d0
+        CHECK_W d0,$4100
+        NO_EXC

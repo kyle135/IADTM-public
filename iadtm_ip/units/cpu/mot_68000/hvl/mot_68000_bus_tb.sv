@@ -14,6 +14,9 @@
 //         exception, and the instruction executes once
 //   M6800 CHK reads its bound from an M6800 peripheral (/VPA, data valid only while E
 //         is high): /VMA asserts, the value read is right, and the bounds check uses it
+//   TAS   another master requests the bus during TAS's read: /BG comes, but /AS stays
+//         asserted and the CPU floats only after TAS's write, one bus cycle in all; then
+//         TAS on the M6800 peripheral, also one cycle with /VMA in each half
 //   DBF   double bus fault: SSP points into unmapped memory, then a fetch bus-errors;
 //         stacking the bus-error frame bus-errors too, so the CPU drives /HALT low,
 //         floats the bus and runs no further cycle, and takes no exception
@@ -47,15 +50,18 @@ module mot_68000_bus_tb;
     localparam logic [31:0] BAD        = 32'h00002F00;
     localparam logic [31:0] RERUN_ADR  = 32'h00003000; // first fetch here is rerun
     localparam logic [31:0] PERIPH_ADR = 32'h0000A000; // M6800 peripheral register
+    localparam logic [31:0] TAS_ADR    = 32'h0000B000; // TAS semaphore
     localparam logic [31:0] POISON_LO  = 32'h00008000; // unmapped: /BERR
     localparam logic [31:0] POISON_HI  = 32'h00008FFF;
 
     logic [31:0] at;
-    logic [31:0] a_sub, a_after_loop, a_chk_in, a_chk_out, a_df;
+    logic [31:0] a_sub, a_after_loop, a_chk_in, a_chk_out, a_df, a_tas_out;
     logic        tb_halt;                          // Test drives /HALT low
     logic        rr_hold, rr_done;                 // Rerun: /HALT held after /BERR+/HALT
     int          rr_count, rr_fetches;
     logic        r_as_prev;
+    int          tas_cycles, tas_writes, per_cycles, per_vma;
+    logic        r_vma_prev;
     logic        periph_cycle_seen_vma;
     int          n_chk_traps;
     logic [31:0] r_pc_prev;
@@ -117,6 +123,11 @@ module mot_68000_bus_tb;
     always @(posedge clk) begin
         if (!as_n && !r_as_prev && (w_badr == RERUN_ADR[23:0])) rr_fetches <= rr_fetches + 1;
         if (w_periph && !vma_n) periph_cycle_seen_vma <= 1'b1;
+        if (!as_n && !r_as_prev && (w_badr == TAS_ADR[23:0])) tas_cycles <= tas_cycles + 1;
+        if (!as_n && !rd_wr_n && !uds_n && (w_badr == TAS_ADR[23:0])) tas_writes <= tas_writes + 1;
+        if (w_periph && !r_as_prev) per_cycles <= per_cycles + 1;
+        if (!vma_n && r_vma_prev)   per_vma    <= per_vma + 1;
+        r_vma_prev <= vma_n;
         r_as_prev <= !as_n;
     end
 
@@ -198,6 +209,7 @@ module mot_68000_bus_tb;
     initial begin
         rst_n = 1'b0; br_n = 1'b1; bgack_n = 1'b1; ipl_n = 3'b111; tb_halt = 1'b0;
         rr_hold = 1'b0; rr_done = 1'b0; rr_count = 0; rr_fetches = 0; r_as_prev = 1'b0;
+        tas_cycles = 0; tas_writes = 0; per_cycles = 0; per_vma = 0; r_vma_prev = 1'b1;
         periph_cycle_seen_vma = 1'b0; n_chk_traps = 0; r_pc_prev = '0;
 
         for (int i = 0; i < 32768; i++) mem[i] = 16'h4E71;
@@ -205,6 +217,7 @@ module mot_68000_bus_tb;
         put_vector(0, STACK_BASE);
         put_vector(1, MAIN);
         put_vector(6, V6_TARGET);
+        mem[TAS_ADR[15:1]]   = 16'h4155;
         mem[V6_TARGET[15:1]] = 16'h4E73;           // RTE
 
         // Loop: 100 x (ADDQ, BSR, DBF), the subroutine adds 2 to D3.
@@ -225,6 +238,9 @@ module mot_68000_bus_tb;
         at = RERUN_ADR;
         emit(16'h7855);                            // MOVEQ #$55,D4 (first fetch rerun)
         emit(16'h700A);                            // MOVEQ #10,D0
+        emit(16'h4AF9); emit(16'h0000); emit(TAS_ADR[15:0]);    // TAS (TAS_ADR).L
+        a_tas_out = at;
+        emit(16'h4AF9); emit(16'h0000); emit(PERIPH_ADR[15:0]); // TAS (PERIPH).L
         a_chk_in = at;
         emit(16'h41B9); emit(16'h0000); emit(PERIPH_ADR[15:0]); // CHK (PERIPH).L,D0: 10 <= 20
         emit(16'h701E);                            // MOVEQ #30,D0
@@ -272,11 +288,50 @@ module mot_68000_bus_tb;
                    dut.u_register_file.o_d[1], dut.u_register_file.o_d[3]);
         if (dut.u_register_file.o_ssp !== STACK_BASE)
             $fatal(1, "SSP after the loop: %h", dut.u_register_file.o_ssp);
+        // --- TAS: the bus is requested during its read ---------------------------------------
+        begin
+            int timeout;
+            timeout = 0;
+            while (as_n || (w_badr != TAS_ADR[23:0])) begin
+                tick;
+                if (++timeout > 2000) $fatal(1, "TAS never read its operand");
+            end
+        end
+        br_n = 1'b0;
+        while (bg_n) tick;
+        while (!as_n) begin
+            if (bus_oe_n) $fatal(1, "TAS: the bus was released inside the cycle");
+            tick;
+        end
+        repeat (2) tick;
+        if (tas_cycles != 1 || tas_writes == 0 || mem[TAS_ADR[15:1]][15:8] !== 8'hC1)
+            $fatal(1, "TAS: %0d cycles, %0d write states, byte %h when /AS negated", tas_cycles, tas_writes, mem[TAS_ADR[15:1]][15:8]);
+        wait_released("TAS");
+        bgack_n = 1'b0;
+        repeat (3) tick;
+        br_n = 1'b1;
+        expect_quiet("TAS", 40);
+        bgack_n = 1'b1;
+        expect_resume("TAS");
+        wait_pc(a_tas_out);
+        per_cycles = 0; per_vma = 0;
+
         wait_pc(a_chk_in);
         if (rr_fetches != 2 || !rr_done)
             $fatal(1, "RERUN: %0d fetches of the rerun address (expected 2), done %b", rr_fetches, rr_done);
         if (dut.u_register_file.o_d[4] !== 32'h55)
             $fatal(1, "RERUN: the rerun instruction did not execute: D4=%h", dut.u_register_file.o_d[4]);
+
+        begin
+            int timeout;
+            timeout = 0;
+            while (per_vma < 2 || !as_n) begin                // both halves, before the CHK's read
+                tick;
+                if (++timeout > 200) $fatal(1, "M6800 TAS: %0d /VMA pulses", per_vma);
+            end
+            if (per_cycles != 1) $fatal(1, "M6800 TAS took %0d bus cycles", per_cycles);
+            if (mem[PERIPH_ADR[15:1]][15:8] !== 8'h80) $fatal(1, "M6800 TAS wrote %h", mem[PERIPH_ADR[15:1]]);
+        end
 
         // --- M6800: CHK bound read from the peripheral ---------------------------------------
         wait_pc(a_chk_out);
@@ -301,7 +356,7 @@ module mot_68000_bus_tb;
             tick;
         end
 
-        $display("[mot_68000_bus_tb] PASS: bus arbitration mid-program, /HALT pause, /BERR+/HALT fetch rerun, M6800 peripheral operand read, double bus fault halt");
+        $display("[mot_68000_bus_tb] PASS: bus arbitration mid-program, /HALT pause, /BERR+/HALT fetch rerun, M6800 peripheral operand read, TAS kept whole under a bus request and on an M6800 peripheral, double bus fault halt");
         $finish;
     end
 endmodule : mot_68000_bus_tb

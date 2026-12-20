@@ -12,6 +12,11 @@
 //   M6800 cycles (/VPA) from every E phase: /VMA only asserts entering a CLK-low state
 //   with E low and >= 2 clocks before E rises, data is latched as E falls and /AS
 //   negates then; IACK with /VPA (autovector, E-synchronised) and with /DTACK
+//   TAS's read-modify-write (i_rmw): one 20-state cycle, with wait states in each half,
+//   /HALT and hold ignored inside it, /BERR (with or without /HALT: never a rerun) in
+//   either half, and at an M6800 address
+//   /BERR and /BERR+/HALT at every clock of an M6800 cycle's wait for E
+//   o_adr_oe: the address is driven from S1 to the end of S7, and all through TAS
 //   E itself: 20 states per period, high for 8, edges only entering CLK-low states
 module mot_68000_bus_cycle_tb;
     logic        clk;
@@ -33,6 +38,7 @@ module mot_68000_bus_cycle_tb;
     logic [23:1] adr;
     logic [ 2:0] fc;
     logic [15:0] wdat;
+    logic        rmw, adr_oe, lock;
     logic        dat_oe, vma_n, e, cpu_clk, cycle_act, float_x;
 
     // Responder: which termination, after how many wait clocks.
@@ -42,11 +48,12 @@ module mot_68000_bus_cycle_tb;
     logic  halt_with_berr;
     int    as_states;                    // States /AS has been asserted so far
     logic  w_term;
+    logic  berr_force = 1'b0;            // /BERR asserted by the test directly
     logic [15:0] read_data;
 
     assign w_term  = !as_n && (as_states >= 2 + 2*waits);
     assign dtack_n = !(w_term && resp == R_DTACK);
-    assign berr_n  = !(w_term && resp == R_BERR);
+    assign berr_n  = !((w_term && resp == R_BERR) || berr_force);
     assign vpa_n   = !(w_term && resp == R_VPA);
     // A rerun: the device asserts /HALT with /BERR and keeps it asserted afterwards.
     assign halt_n  = !(halt_manual || halt_latched || (halt_with_berr && w_term && resp == R_BERR));
@@ -60,7 +67,7 @@ module mot_68000_bus_cycle_tb;
         .i_ce       ( 1'b1          ),
         .i_req       ( req       ), .i_wr       ( wr        ), .i_byte ( byte_x ),
         .i_adr       ( req_adr   ), .i_wdat     ( req_wdat  ), .i_fc   ( req_fc ),
-        .i_hold      ( hold      ),
+        .i_rmw       ( rmw       ), .i_hold     ( hold      ),
         .i_dtack_n   ( dtack_n   ), .i_berr_n   ( berr_n    ), .i_vpa_n ( vpa_n ),
         .i_halt_n    ( halt_n    ), .t_dat      ( dat       ),
         .o_busy      ( busy      ), .o_done     ( done      ), .o_err  ( err    ),
@@ -69,12 +76,13 @@ module mot_68000_bus_cycle_tb;
         .o_uds_n     ( uds_n     ), .o_lds_n    ( lds_n     ),
         .o_adr       ( adr       ), .o_fc       ( fc        ), .o_wdat ( wdat   ),
         .o_dat_oe    ( dat_oe    ), .o_vma_n    ( vma_n     ), .o_e    ( e      ),
-        .o_clk       ( cpu_clk   ), .o_cycle_act( cycle_act ), .o_float ( float_x )
+        .o_clk       ( cpu_clk   ), .o_cycle_act( cycle_act ), .o_float ( float_x ),
+        .o_adr_oe    ( adr_oe    ), .o_lock     ( lock      )
     );
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)     as_states <= 0;
-        else if (as_n)  as_states <= 0;
+        else if (as_n || (rd_wr_n && uds_n && lds_n)) as_states <= 0;  // or between TAS's halves
         else            as_states <= as_states + 1;
     end
 
@@ -89,6 +97,7 @@ module mot_68000_bus_cycle_tb;
     endtask
 
     // Traces of the last cycle, one character per bus state.
+    string t_aoe;
     string t_as, t_uds, t_lds, t_rw, t_doe, t_vma, t_clk, t_e;
     int    n_states;
     logic  got_err, got_vpa;
@@ -115,6 +124,7 @@ module mot_68000_bus_cycle_tb;
         t_vma = {t_vma, b(vma_n)};
         t_clk = {t_clk, b(cpu_clk)};
         t_e   = {t_e,   b(e)};
+        t_aoe = {t_aoe, b(adr_oe)};
         if (n_states == 0) begin adr_s0 = adr; fc_s0 = fc; end
         if (n_states == 1) adr_s1 = adr;
         n_states++;
@@ -131,7 +141,7 @@ module mot_68000_bus_cycle_tb;
     endtask
 
     task automatic trace_cycle(input int limit);
-        t_as = ""; t_uds = ""; t_lds = ""; t_rw = ""; t_doe = ""; t_vma = ""; t_clk = ""; t_e = "";
+        t_as = ""; t_uds = ""; t_lds = ""; t_rw = ""; t_doe = ""; t_vma = ""; t_clk = ""; t_e = ""; t_aoe = "";
         n_states = 0;
         while (!cycle_act) begin
             tick;
@@ -155,6 +165,49 @@ module mot_68000_bus_cycle_tb;
             $fatal(1, "%s did not start on a CLK rising edge: CLK %s", name, t_clk);
         if (has_low(t_vma) && resp != R_VPA)
             $fatal(1, "%s asserted /VMA on a non-M6800 cycle", name);
+        for (int i = 0; i < t_aoe.len(); i++)
+            if ((t_aoe[i] == "1") != (i != 0))
+                $fatal(1, "%s: address drive %s, expected S1 to the end", name, t_aoe);
+        if (adr_oe) $fatal(1, "%s: address still driven after the cycle", name);
+    endtask
+
+    // TAS: the read request, then its write requested in the read's S7 as the CPU does, or
+    // `late` states after it. Traced from S0 to the end. n_done counts the halves completed.
+    int n_done, n_err, rd_len;
+    task automatic trace_rmw(input logic [23:0] a, input int late, input resp_t wr_resp,
+                             input logic wr_halt, input int limit);
+        int since;
+        since = -1; n_done = 0; n_err = 0; rd_len = 0;
+        t_as = ""; t_uds = ""; t_lds = ""; t_rw = ""; t_doe = ""; t_vma = ""; t_clk = ""; t_e = ""; t_aoe = "";
+        rmw = 1'b1;
+        issue(1'b0, 1'b1, a, 16'h0, 3'b101);
+        rmw = 1'b0;
+        n_states = 0;
+        while (!cycle_act) begin
+            tick;
+            if (++n_states > limit) $fatal(1, "TAS never started");
+        end
+        n_states = 0;
+        while (cycle_act) begin
+            if (dut.o_done_now) begin
+                n_done++;
+                if (dut.o_err_now) n_err++;
+                else if (n_done == 1) begin
+                    since = 0; rd_len = n_states + 1;
+                    resp = wr_resp; halt_with_berr = wr_halt;
+                end
+            end
+            if (since >= 0 && n_done == 1 && since == late) begin
+                wr = 1'b1; byte_x = 1'b1; req_adr = a; req_wdat = 16'h00C3; req = 1'b1;
+            end
+            if (since >= 0) since++;
+            record_state;
+            if (lock && as_n) $fatal(1, "TAS: /AS negated between its halves");
+            tick;
+            req = 1'b0;
+            if (n_states > limit) $fatal(1, "TAS never ended");
+        end
+        got_err = err; got_rdat = rdat;
     endtask
 
     int lens [$];
@@ -162,7 +215,7 @@ module mot_68000_bus_cycle_tb;
     int vma_at, e_rise_at, e_fall_at;
 
     initial begin
-        rst_n = 1'b0; req = 1'b0; wr = 1'b0; byte_x = 1'b0; req_adr = '0; req_wdat = '0;
+        rst_n = 1'b0; req = 1'b0; rmw = 1'b0; wr = 1'b0; byte_x = 1'b0; req_adr = '0; req_wdat = '0;
         req_fc = 3'b101; hold = 1'b0; halt_manual = 1'b0; halt_latched = 1'b0; halt_with_berr = 1'b0;
         resp = R_DTACK; waits = 0; read_data = 16'h1234;
         repeat (2) tick;
@@ -318,7 +371,122 @@ module mot_68000_bus_cycle_tb;
         if (got_vpa || got_rdat[7:0] !== 8'h40) $fatal(1, "IACK /DTACK: vpa %b vector %h", got_vpa, got_rdat);
         expect_trace("IACK", "11000001", "11000001", "11000001", "11111111", "00000000");
 
-        $display("[mot_68000_bus_cycle_tb] PASS: S0-S7 traces for read/write/wait states/byte lanes, /BERR, /BERR+/HALT rerun, /HALT and bus hold, M6800 cycles from all 20 E phases (%0d-%0d clocks), IACK autovector and vector, E timing",
+        // --- TAS: S0-S19, /AS asserted S2-S18 ---------------------------------------------
+        read_data = 16'h5A00; resp = R_DTACK;
+        trace_rmw(24'h000A02, 0, R_DTACK, 1'b0, 60);
+        expect_trace("TAS", "11000000000000000001", "11000001111111110001", "11111111111111111111",
+                     "11111111111111000000", "00000000000000011111");
+        if (n_done != 2 || n_err != 0 || got_rdat !== 16'h5A00) $fatal(1, "TAS: %0d done, %0d err, read %h", n_done, n_err, got_rdat);
+        if (wdat !== 16'hC3C3) $fatal(1, "TAS write data %h", wdat);
+        trace_rmw(24'h000A03, 0, R_DTACK, 1'b0, 60);                      // odd byte: /LDS
+        expect_trace("TAS odd", "11000000000000000001", "11111111111111111111", "11000001111111110001",
+                     "11111111111111000000", "00000000000000011111");
+        trace_rmw(24'h000A02, 4, R_DTACK, 1'b0, 60);                      // the write asked for in S11
+        if (n_states != 22) $fatal(1, "TAS, late write: %0d states, expected 22", n_states);
+        waits = 1;
+        trace_rmw(24'h000A02, 0, R_DTACK, 1'b0, 60);
+        expect_trace("TAS, 1 wait each", "110000000000000000000001", "110000000111111111000001",
+                     "111111111111111111111111", "111111111111111100000000", "000000000000000001111111");
+        waits = 0;
+
+        // /HALT or a bus grant during the read: the write still runs, and only then the bus goes
+        for (int k = 0; k < 2; k++) begin
+            fork
+                begin
+                    while (!lock) tick;
+                    if (k == 0) halt_manual = 1'b1; else hold = 1'b1;
+                end
+                trace_rmw(24'h000A02, 0, R_DTACK, 1'b0, 60);
+            join
+            if (n_states != 20 || n_done != 2) $fatal(1, "TAS split by %s: %0d states", k ? "hold" : "/HALT", n_states);
+            halt_manual = 1'b0; hold = 1'b0;
+            repeat (2) tick;
+        end
+
+        // /BERR in the read: no write. In the write: an error too. /HALT changes neither.
+        for (int k = 0; k < 4; k++) begin
+            resp = k[0] ? R_DTACK : R_BERR; halt_with_berr = !k[0] && k[1];
+            trace_rmw(24'h000A02, 0, R_BERR, k[1], 60);
+            halt_with_berr = 1'b0; halt_latched = 1'b0;
+            if (n_err != 1 || !got_err || n_done != (k[0] ? 2 : 1) || n_states != (k[0] ? 20 : 8))
+                $fatal(1, "TAS /BERR%s in the %s: %0d done, %0d err, %0d states", k[1] ? "+/HALT" : "",
+                       k[0] ? "write" : "read", n_done, n_err, n_states);
+            if (!k[0] && has_low(t_rw)) $fatal(1, "TAS wrote after its read's /BERR");
+            repeat (3) tick;
+            if (cycle_act || busy || !as_n) $fatal(1, "TAS /BERR left the bus busy");
+        end
+
+        // At an M6800 address, from every E phase: both halves wait for E, /AS stays on
+        read_data = 16'hE00D;
+        for (int ph = 0; ph < 20; ph++) begin
+            repeat (ph) tick;
+            resp = R_VPA;
+            trace_rmw(24'h00F000, 0, R_VPA, 1'b0, 120);
+            if (n_done != 2 || n_err != 0 || got_rdat !== 16'hE00D) $fatal(1, "M6800 TAS (phase %0d): %0d done, read %h", ph, n_done, got_rdat);
+            for (int i = 2; i < n_states - 1; i++)
+                if (t_as[i] != "0") $fatal(1, "M6800 TAS (phase %0d): /AS %s", ph, t_as);
+            if (t_vma[rd_len - 1] != "1" || t_vma[n_states - 2] != "0") $fatal(1, "M6800 TAS (phase %0d): /VMA %s", ph, t_vma);
+        end
+
+        // --- /BERR at every clock of an M6800 cycle ------------------------------------------
+        // A cycle's length without /BERR, then /BERR from state `at` on: the cycle ends S5-S7
+        // after the first CLK falling edge that sees it, and never later than it would have.
+        for (int h = 0; h < 2; h++) begin
+            int seen, full, ended, vma_low_end;
+            seen = 0;
+            for (int ph = 0; ph < 20; ph += 2) begin
+                for (int at = 6; at < 40; at++) begin
+                    while (dut.r_e_cnt != 5'(ph)) tick;                    // the same E phase each time
+                    resp = R_VPA; read_data = 16'hE00D;
+                    n_states = 0; vma_low_end = -1;
+                    issue(1'b0, 1'b0, 24'h00F000, 16'h0, 3'b101);
+                    while (!cycle_act) tick;
+                    ended = 0;
+                    while (cycle_act) begin
+                        if (n_states == at) begin berr_force = 1'b1; halt_manual = (h == 1); end
+                        if (!vma_n) vma_low_end = n_states;
+                        ended = (dut.r_state == dut.S5) ? n_states : ended;
+                        n_states++;
+                        tick;
+                        if (n_states > 60) $fatal(1, "M6800 /BERR: the cycle never ended");
+                    end
+                    berr_force = 1'b0;
+                    full = 0;
+                    if (ended != 0) begin                                  // /BERR ended it
+                        seen++;
+                        if (ended != ((at % 2) ? at + 2 : at + 1) && ended != at + 1 && ended != at + 2)
+                            $fatal(1, "M6800 /BERR at state %0d (E %0d) reached S5 at %0d", at, ph, ended);
+                        if (n_states != ended + 3) $fatal(1, "M6800 /BERR: %0d states after S5", n_states - ended);
+                        if (vma_low_end >= 0 && vma_low_end != n_states - 2)
+                            $fatal(1, "M6800 /BERR: /VMA negated at %0d of %0d", vma_low_end, n_states);
+                        if (h == 0) begin
+                            if (!err || !done || busy) $fatal(1, "M6800 /BERR: err %b done %b", err, done);
+                        end else begin                                     // rerun once /HALT goes
+                            if (done || !busy || !float_x) $fatal(1, "M6800 /BERR+/HALT: done %b busy %b float %b", done, busy, float_x);
+                            halt_manual = 1'b0;
+                            trace_cycle(100);
+                            if (got_err || got_rdat !== 16'hE00D) $fatal(1, "M6800 rerun: err %b data %h", got_err, got_rdat);
+                        end
+                    end else if (err || rdat !== 16'hE00D) begin           // too late: it ended as usual
+                        $fatal(1, "M6800 cycle, /BERR at %0d (E %0d): err %b data %h", at, ph, err, rdat);
+                    end
+                    halt_manual = 1'b0;
+                    repeat (2) tick;
+                end
+            end
+            if (seen < 100) $fatal(1, "M6800 /BERR ended only %0d cycles", seen);
+        end
+
+        // An acknowledge cycle waiting for E as an autovector, then /BERR: spurious, not a vector
+        resp = R_VPA;
+        issue(1'b0, 1'b0, 24'hFFFFF9, 16'h0, 3'b111);
+        while (dut.r_state != dut.M_SYNC && dut.r_state != dut.M_VMA) tick;
+        berr_force = 1'b1;
+        while (cycle_act) tick;
+        berr_force = 1'b0;
+        if (!err || vpa) $fatal(1, "IACK /VPA then /BERR: err %b vpa %b", err, vpa);
+
+        $display("[mot_68000_bus_cycle_tb] PASS: S0-S7 traces for read/write/wait states/byte lanes, /BERR, /BERR+/HALT rerun, /HALT and bus hold, M6800 cycles from all 20 E phases (%0d-%0d clocks), IACK autovector and vector, TAS's read-modify-write, /BERR in M6800 cycles, address float, E timing",
                  min_len/2, max_len/2);
         $finish;
     end

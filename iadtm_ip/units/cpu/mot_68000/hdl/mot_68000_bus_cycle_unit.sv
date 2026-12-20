@@ -37,7 +37,20 @@
 //      the end of S4; read data is latched and /AS, /UDS, /LDS and /VMA are negated as E
 //      falls. The cycle takes 10 to 19 clocks, by E's phase. An interrupt-acknowledge
 //      cycle (FC=111) answered by /VPA runs the same M6800 cycle and reports an
-//      autovector request (o_vpa); its data is ignored.
+//      autovector request (o_vpa); its data is ignored. /BERR is still sampled on every
+//      CLK falling edge of the wait for E and ends the cycle as it ends an ordinary wait
+//      (S5-S7 follow); at E's own falling edge it is too late.
+//
+//      TAS's read-modify-write (i_rmw with the read request): one indivisible cycle of 20
+//      states. The read is S0-S7 with /AS kept asserted through S7; S8-S11 (RMW_GAP) are
+//      idle, and the write's S0-S7 are the manual's S12-S19, at the same address. /AS
+//      negates entering S19. Neither /HALT, i_hold nor another client (o_lock) gets in
+//      between. /BERR in the read ends it there, with no write; /BERR with /HALT is a bus
+//      error in either half, as the 68000 never reruns this cycle.
+//
+//      The address lines are driven from S1 to the end of S7 (S19) only; o_adr_oe is low
+//      in S0 and between cycles, where the chip floats them. o_adr itself holds the last
+//      address there.
 //
 //      A request is accepted whenever the unit is idle and held until it can start: a
 //      new cycle only begins on a CLK rising edge, and not while the bus is granted to
@@ -73,6 +86,7 @@ module mot_68000_bus_cycle_unit
     input  wire          i_req,                 // One-cycle request pulse (accepted while idle)
     input  wire          i_wr,                  // 1=write, 0=read
     input  wire          i_byte,                // 1=byte transfer (lane from i_adr[0]), 0=word
+    input  wire          i_rmw,                 // This read is TAS's: its write follows in the same cycle
     input  wire [A-1:0]  i_adr,                 // Byte address
     input  wire [D-1:0]  i_wdat,                // Write data (a byte in [7:0])
     input  wire [  2:0]  i_fc,                  // Function code qualifying this cycle
@@ -108,10 +122,12 @@ module mot_68000_bus_cycle_unit
     output logic [  2:0] o_fc,                 // Function code (held after the cycle ends)
     output logic [D-1:0] o_wdat,               // Write data
     output logic         o_dat_oe,             // Drive o_wdat onto the data bus
+    output logic         o_adr_oe,             // Drive the address lines (S1-S7)
     output logic         o_vma_n,              // M6800 valid memory address
     output logic         o_e,                  // M6800 enable (CLK/10)
     output logic         o_clk,                // Derived CPU clock (high in even states)
     output logic         o_cycle_act,          // A bus cycle is in progress (S0-S7)
+    output logic         o_lock,               // Between TAS's read and write: only its write may follow
     output wire          o_wait,               // A wait clock: /DTACK not yet received, or an M6800 wait for E
     output logic         o_float               // Bus released: rerun wait or halted
 );
@@ -121,8 +137,10 @@ module mot_68000_bus_cycle_unit
     localparam logic [4:0] E_RISE       = 5'd12;  // E is high for counts 12-19
     localparam logic [4:0] VMA_LATEST   = 5'd8;   // Last count VMA may assert at (E low)
 
+    localparam logic [1:0] GAP_STATES   = 2'd3;   // S8-S11, less one
+
     typedef enum logic [3:0] {IDLE, S0, S1, S2, S3, S4, SW, S5, S6, S7, M_SYNC, M_VMA,
-                              RERUN} state_t;
+                              RERUN, RMW_GAP} state_t;
     state_t       r_state;
     logic         r_pend;                       // Request held until its cycle completes
     logic         r_wr;
@@ -136,31 +154,43 @@ module mot_68000_bus_cycle_unit
     logic         r_rerun;                      // This cycle is ending in a rerun
     logic         r_iack_vpa;                   // This IACK was answered by /VPA
     logic         r_done, r_done_err, r_done_vpa;
+    logic         r_rmw;                        // This cycle is TAS's read
+    logic         r_lock;                       // TAS's read is done, its write isn't: /AS stays asserted
+    logic [  1:0] r_gap;                        // States of S8-S11 left
+    logic         r_vma;                        // /VMA stays asserted to the end of a cycle /BERR ended
     logic         r_sw;                         // This cycle has taken a wait clock (SW then S4 again)
     logic         r_clk;                        // 1 = current state is a CLK-high half
     logic [  4:0] r_e_cnt;                      // Current state's position in the E period
     logic [  4:0] w_e_nxt;
     logic         w_can_start;
     logic         w_vma_ok;
+    logic         w_err_final;                  // /BERR now is a bus error, not a rerun
     logic         w_as, w_ds;
     logic         w_s7_end;                     // S7 of a cycle that completes (not a rerun)
     logic         w_take;                       // A request is accepted this state
     logic         w_next_now;                   // ...in S7, and the next cycle starts at once
+    logic         w_rmw_keep;                   // S7 of TAS's read: the cycle goes on
+    logic         w_berr;                       // /BERR seen
 
     assign w_s7_end    = (r_state == S7) && !r_rerun;
     assign o_ready     = !r_pend || w_s7_end;
     assign w_take      = i_req && o_ready;
     assign w_next_now  = w_take && w_s7_end && !i_hold && i_halt_n;
+    assign w_rmw_keep  = (r_state == S7) && r_rmw && !r_err;
+    assign o_lock      = w_rmw_keep || (r_lock && (r_state != S7));
     assign o_done_now  = w_s7_end;
     assign o_err_now   = w_s7_end && r_err;
     assign o_vpa_now   = w_s7_end && r_iack_vpa;
 
     assign w_e_nxt     = (r_e_cnt == E_PERIOD - 5'd1) ? 5'd0 : r_e_cnt + 5'd1;
+    // /BERR with /HALT reruns the cycle, except TAS's, in either half.
+    assign w_err_final = i_halt_n || r_rmw || r_lock;
     // A cycle starts on the next CLK rising edge, i.e. from a CLK-low state.
     assign w_can_start = !r_clk && !i_hold && i_halt_n;
     // /VMA asserts entering the CLK-low state 2 clocks before E rises.
     assign w_vma_ok    = (w_e_nxt == VMA_LATEST);
 
+    assign w_berr = !i_berr_n;
     assign w_as = (r_state == S2) || (r_state == S3) || (r_state == S4) || (r_state == SW) ||
                   (r_state == S5) || (r_state == S6) || (r_state == M_SYNC) || (r_state == M_VMA);
     assign w_ds = r_wr ? (w_as && (r_state != S2) && (r_state != S3)) : w_as;
@@ -169,7 +199,7 @@ module mot_68000_bus_cycle_unit
     assign o_done      = r_done;
     assign o_err       = r_done_err;
     assign o_vpa       = r_done_vpa;
-    assign o_as_n      = !w_as;
+    assign o_as_n      = !(w_as || o_lock);
     assign o_uds_n     = !(w_ds && (!r_byte || !r_adr[0]));
     assign o_lds_n     = !(w_ds && (!r_byte ||  r_adr[0]));
     assign o_rd_wr_n   = !(r_wr && (w_as || (r_state == S7)));
@@ -177,7 +207,8 @@ module mot_68000_bus_cycle_unit
     assign o_adr       = r_adr_drv[A-1:1];
     assign o_fc        = r_fc_drv;
     assign o_wdat      = r_byte ? {r_wdat[7:0], r_wdat[7:0]} : r_wdat;
-    assign o_vma_n     = !(r_state == M_VMA);
+    assign o_vma_n     = !((r_state == M_VMA) || (r_vma && (r_state != S7)));
+    assign o_adr_oe    = r_lock || !((r_state == IDLE) || (r_state == RERUN) || (r_state == S0));
     assign o_e         = (r_e_cnt >= E_RISE);
     assign o_clk       = r_clk;
     assign o_cycle_act = (r_state != IDLE) && (r_state != RERUN);
@@ -200,6 +231,10 @@ module mot_68000_bus_cycle_unit
             r_err      <= 1'b0;
             r_rerun    <= 1'b0;
             r_iack_vpa <= 1'b0;
+            r_rmw      <= 1'b0;
+            r_lock     <= 1'b0;
+            r_gap      <= 2'd0;
+            r_vma      <= 1'b0;
             r_sw       <= 1'b0;
             r_done     <= 1'b0;
             r_done_err <= 1'b0;
@@ -217,6 +252,7 @@ module mot_68000_bus_cycle_unit
                 r_pend <= 1'b1;
                 r_wr   <= i_wr;
                 r_byte <= i_byte;
+                r_rmw  <= i_rmw && !i_wr;
                 r_adr  <= i_adr;
                 r_wdat <= i_wdat;
                 r_fc   <= i_fc;
@@ -238,9 +274,9 @@ module mot_68000_bus_cycle_unit
                 S2: r_state <= S3;
                 S3: r_state <= S4;
                 S4: begin
-                    if (!i_berr_n) begin
-                        r_err   <= i_halt_n;
-                        r_rerun <= !i_halt_n;
+                    if (w_berr) begin
+                        r_err   <= w_err_final;
+                        r_rerun <= !w_err_final;
                         r_state <= S5;
                     end else if (!i_dtack_n) begin
                         r_state <= S5;
@@ -258,17 +294,32 @@ module mot_68000_bus_cycle_unit
                     if (!r_wr && !r_err && !r_rerun) o_rdat <= t_dat;
                     r_state <= S7;
                 end
-                M_SYNC: if (w_vma_ok) r_state <= M_VMA;
+                // r_clk high: this state ends at a CLK falling edge, where /BERR is sampled
+                M_SYNC: if (w_berr && r_clk) begin
+                    r_err      <= w_err_final;
+                    r_rerun    <= !w_err_final;
+                    r_iack_vpa <= 1'b0;
+                    r_state    <= S5;
+                end else if (w_vma_ok) r_state <= M_VMA;
                 M_VMA: if (w_e_nxt == 5'd0) begin           // E falling
                     if (!r_wr) o_rdat <= t_dat;
                     r_state <= S7;
+                end else if (w_berr && r_clk) begin
+                    r_err      <= w_err_final;
+                    r_rerun    <= !w_err_final;
+                    r_iack_vpa <= 1'b0;
+                    r_vma      <= 1'b1;
+                    r_state    <= S5;
                 end
                 S7: begin
+                    r_vma  <= 1'b0;
+                    r_lock <= w_rmw_keep;
+                    r_gap  <= GAP_STATES;
                     if (r_rerun) begin
                         r_state <= RERUN;
                     end else begin
                         // A request accepted this state starts the next cycle at once.
-                        r_state    <= w_next_now ? S0 : IDLE;
+                        r_state    <= w_rmw_keep ? RMW_GAP : w_next_now ? S0 : IDLE;
                         if (w_next_now) r_fc_drv <= i_fc;
                         if (!w_take) r_pend <= 1'b0;
                         r_done     <= 1'b1;
@@ -278,6 +329,9 @@ module mot_68000_bus_cycle_unit
                     r_err      <= 1'b0;
                     r_iack_vpa <= 1'b0;
                 end
+                // S8-S11, then the write (held since the read's S7) from a CLK rising edge
+                RMW_GAP: if (r_gap != 2'd0)          r_gap   <= r_gap - 2'd1;
+                         else if (r_pend && !r_clk) r_state <= S0;
                 RERUN: if (w_can_start) begin
                     r_rerun  <= 1'b0;
                     r_state  <= S0;
