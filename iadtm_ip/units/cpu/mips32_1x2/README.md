@@ -1485,7 +1485,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
-| 1.4 | 2026-12-19 | _pending_ | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
+| 1.4 | 2026-12-19 | `caac718c` | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
 | 1.3 | 2026-12-19 | `b14ad0df` | **32-entry TLB (FEAT-051 step 13).** Parameter `TLB_ENTRIES` (default 16) passes to every core. | |
 | 1.2 | 2026-12-19 | `12992561` | **1 KB TLB pages (FEAT-051 step 12).** Parameter `SMALL_PAGES` (default 0) passes to every core. | |
 | 1.1 | 2026-12-16 | `f8457f78` | **EJTAG TAP chain (FEAT-086 11d).** Ports `ej_tck`, `ej_tms`, `ej_tdi`, `ej_trst_n` in and `ej_tdo`, `ej_tdo_oe`, `ej_prrst`, `ej_perrst` out: the cores' TAPs in one chain, TDI → core 0 → core 1 → TDO. The IADTM_1000 ASIC top and both benches tie `ej_trst_n` low. | FEAT-086 |
