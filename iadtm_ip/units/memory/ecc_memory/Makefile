@@ -59,12 +59,27 @@ clean:
 	-rm -f *.timestamp
 
 # Simulate
-verilator_all: .verilator.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp verilator_sky130
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 # The bench ends with $finish either way, so xilinx_all also requires its summary line.
 XILINX_SIM_PASS_REGEX := \[TEST\]\[PASS\] All tests passed
 
+# The Sky130 hard-macro path (SKY130_SRAM, N = 8, D = 1024) with the OpenRAM behavioural
+# model of the macro in place of the black box, the scrubber on (VER-044). The model has no
+# `timescale, so the default is set to the bench's.
+SKY130_TB_SRCS := $(THIS_MAKEFILE_DIRECTORY)hvl/sky130_sram/$(SKY130_SRAM_NAME).v \
+                  $(THIS_MAKEFILE_DIRECTORY)hdl/ecc_memory.sv \
+                  $(THIS_MAKEFILE_DIRECTORY)hvl/ecc_memory_sky130_tb.sv
+verilator_sky130:
+	set -o pipefail; \
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --timescale 1ns/1ps -DSKY130_SRAM -CFLAGS "$(VERILATOR_CFLAGS)" \
+	    --top-module ecc_memory_sky130_tb --Mdir obj_dir_sky130 -o sim \
+	    $(SKY130_TB_SRCS) 2>&1 | tee ecc_memory_sky130_verilator_compile.log
+	set -o pipefail; ./obj_dir_sky130/sim 2>&1 | tee ecc_memory_sky130_sim.log
+	grep -q '\[TEST\]\[PASS\] All tests passed' ecc_memory_sky130_sim.log
+
 # Synthesize
-.PHONY: clean verilator_all xilinx_all questa_all synthesize_design
+.PHONY: clean verilator_all verilator_sky130 xilinx_all questa_all synthesize_design

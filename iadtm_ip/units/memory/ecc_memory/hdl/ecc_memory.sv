@@ -832,10 +832,21 @@ module ecc_memory
             wire [15:0] macro_wdat = effective_wdat;
             wire [15:0] macro_rdat;
             wire [15:0] macro_sdat;
-            wire        unused_rd_clr = rd_clr;     // the macro read path is masked by rrst itself
+            // The macro drives dout1 only from the falling edge of the read's rclk cycle
+            // to just after the next rising edge (its model sets it to X then). rd_live
+            // marks the cycle after a read; on the next edge rd_hold keeps that word, so
+            // read_cw holds while rena is low, as on the inferred path (VER-044).
+            reg         rd_live;
+            reg [C-1:0] rd_hold;
+
+            always @(posedge rclk) begin
+                rd_live <= rena;
+                if (rd_live)
+                    rd_hold <= macro_rdat[C-1:0];
+            end
 
             always @* begin
-                read_cw  = rrst ? {C{1'b0}} : macro_rdat[C-1:0];
+                read_cw  = rd_clr ? {C{1'b0}} : (rd_live ? macro_rdat[C-1:0] : rd_hold);
                 scrub_cw = macro_sdat[C-1:0];
             end
 
