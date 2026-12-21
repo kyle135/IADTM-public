@@ -339,8 +339,7 @@ class DataMemoryRandomSequence extends uvm_sequence #(data_memory_cpu_sequence_i
         repeat (num_items) begin
             item = data_memory_cpu_sequence_item::type_id::create("item");
             start_item(item);
-            if (!item.randomize())
-                `uvm_error("DataMemoryRandomSequence", "Randomisation failed")
+            item.draw();    // not randomize(): Verilator's needs an SMT solver (VER-071)
             finish_item(item);
         end
     endtask : body

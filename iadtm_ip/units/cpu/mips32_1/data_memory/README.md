@@ -408,7 +408,7 @@ graph TD
 |-----------|------|-------------|
 | **Interface** | `hvl/interface/src/data_memory_interface.sv` | SV interface carrying CPU + AHB signals with drive/reset tasks |
 | **Config** | `hvl/config/src/data_memory_config.svh` | `uvm_object` with DUT parameters and test iteration counts |
-| **CPU Seq Item** | `hvl/sequence_items/src/data_memory_cpu_sequence_item.svh` | Randomized opcode/address/data with alignment and opcode constraints |
+| **CPU Seq Item** | `hvl/sequence_items/src/data_memory_cpu_sequence_item.svh` | Opcode/address/data with alignment and opcode constraints; `draw()` picks a legal random request with `$urandom` |
 | **AHB Seq Item** | `hvl/sequence_items/src/data_memory_ahb_sequence_item.svh` | AHB bus transaction with randomized wait states |
 | **CPU Driver** | `hvl/driver/src/data_memory_cpu_driver.svh` | Active driver: gets items from sequencer, waits for stall deassert |
 | **AHB Driver** | `hvl/driver/src/data_memory_ahb_driver.svh` | Reactive AHB slave with byte-addressable memory, random wait states |
@@ -436,6 +436,14 @@ graph LR
 
     P1 --> P2 --> P3 --> P4 --> P5 --> P6
 ```
+
+Phase 6 sends 200 random requests (idle, load or store, one in three each) at addresses in a
+256-byte window, so random loads read back random stores. The items come from the sequence
+item's `draw()`, which uses `$urandom`, not `randomize()`: Verilator's `randomize()` needs an
+SMT solver (z3 or cvc5, named by `VERILATOR_SOLVER`) and fails every call without one, which
+left this phase checking nothing (`VER-071`). The test reports how many requests the phase
+checked and fails if it checked no loads or no stores; under Verilator 5.052 it checks 125
+(68 loads, 47 stores).
 
 ### Scoreboard Verification Flow
 

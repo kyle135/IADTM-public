@@ -58,6 +58,7 @@ class data_memory_test extends uvm_test;
         DataMemoryAtomicSequence      atomic_seq;
         DataMemoryAlignFaultSequence  fault_seq;
         DataMemoryRandomSequence      random_seq;
+        int unsigned                  random_checked, random_loads, random_stores;
 
         phase.raise_objection(this);
         `uvm_info(get_name(), "Starting data_memory Test", UVM_LOW)
@@ -111,10 +112,22 @@ class data_memory_test extends uvm_test;
         `uvm_info(get_name(), "Phase 6: Random Load/Store Stress Test...", UVM_LOW)
         random_seq = DataMemoryRandomSequence::type_id::create("random_seq");
         random_seq.num_items = cfg.num_random_tests;
+        random_checked = env.scb.pass_count + env.scb.fail_count;
+        random_loads   = env.scb.load_count;
+        random_stores  = env.scb.store_count;
         random_seq.start(env.cpu_agt.sqr);
 
         // Final drain time
         #2000;
+
+        // The random phase must check something (VER-071: it once checked nothing)
+        random_checked = env.scb.pass_count + env.scb.fail_count - random_checked;
+        random_loads   = env.scb.load_count  - random_loads;
+        random_stores  = env.scb.store_count - random_stores;
+        `uvm_info(get_name(), $sformatf("Random phase checked %0d requests (%0d loads, %0d stores)",
+            random_checked, random_loads, random_stores), UVM_LOW)
+        if (cfg.num_random_tests != 0 && (random_loads == 0 || random_stores == 0))
+            `uvm_error(get_name(), "The random phase checked no loads or no stores")
 
         `uvm_info(get_name(), "data_memory Test Complete", UVM_LOW)
         phase.drop_objection(this);

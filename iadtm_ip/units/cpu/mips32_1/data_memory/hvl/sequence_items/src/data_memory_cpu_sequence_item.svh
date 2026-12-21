@@ -61,6 +61,25 @@ class data_memory_cpu_sequence_item extends uvm_sequence_item;
         super.new(name);
     endfunction : new
 
+    // A random request that meets the constraints above, drawn with $urandom. randomize()
+    // needs Verilator's SMT solver (z3 or cvc5, VERILATOR_SOLVER); without one every call
+    // fails and the item stays all zeros, an idle request (VER-071). Addresses fall in a
+    // 256-byte window so random loads read back what random stores wrote.
+    function void draw(bit [31:0] base = 32'h0000_4000);
+        localparam bit [5:0] LOADS[8]  = '{6'h20, 6'h24, 6'h21, 6'h25, 6'h23, 6'h30, 6'h22, 6'h26};
+        localparam bit [5:0] STORES[6] = '{6'h28, 6'h29, 6'h2B, 6'h38, 6'h2A, 6'h2E};
+        case ($urandom_range(2))
+            0:       begin is_read = 1'b0; is_write = 1'b0; opcode = 6'($urandom); end
+            1:       begin is_read = 1'b1; is_write = 1'b0; opcode = LOADS[$urandom_range(7)]; end
+            default: begin is_read = 1'b0; is_write = 1'b1; opcode = STORES[$urandom_range(5)]; end
+        endcase
+        address    = base + 32'($urandom_range(255));
+        if (opcode inside {6'h21, 6'h25, 6'h29})        address[0]   = 1'b0;
+        if (opcode inside {6'h23, 6'h2B, 6'h30, 6'h38}) address[1:0] = 2'b00;
+        write_data = $urandom;
+        reg_data   = $urandom;
+    endfunction : draw
+
     function string convert2string();
         return $sformatf("op=0x%02h addr=0x%08h wdata=0x%08h rdata=0x%08h rd=%0b wr=%0b stall=%0b fault=%0b sc_fail=%0b",
             opcode, address, write_data, read_data, is_read, is_write, stall, align_fault, sc_fail);
