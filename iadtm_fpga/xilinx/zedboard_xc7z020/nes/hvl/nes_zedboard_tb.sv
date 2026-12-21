@@ -14,6 +14,8 @@
 //                +ppm=path   output picture (default frame.ppm)
 //                +SD=img     an SD card (zedboard_sd_card_model); the game on it must load
 //                            (LD5) before the console starts
+//                +sw=HH      the switches, hex (default 00): 40 is SW6, the scanlines
+//                +btn=H      the buttons held, hex: {BTNU, BTND, BTNL, BTNR}
 //                +hold_ns=N  BTNC held for N ns at the start (a later start)
 //                +dump       write the CHR planes, PRG RAM, nametables and palette as hex
 //  Date:        2026-12-05
@@ -56,6 +58,8 @@ module nes_zedboard_tb;
     initial begin
         int hold_ns;
         void'($value$plusargs("frames=%d", frames));
+        void'($value$plusargs("sw=%h", sw));
+        void'($value$plusargs("btn=%h", btn));
         if ($value$plusargs("hold_ns=%d", hold_ns)) begin  // +hold_ns=N: BTNC held N ns at the start
             btn_c = 1'b1;
             #(hold_ns * 1ns);

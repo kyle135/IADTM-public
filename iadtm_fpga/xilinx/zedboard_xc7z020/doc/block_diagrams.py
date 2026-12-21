@@ -123,7 +123,7 @@ SPECS = {
                   ("sd", "PmodSD (JA)\nNES image", 1, 9.5, 15, 7, "ext"),
                   ("sdl", "zedboard_sd_loader", 21, 10, 16, 6, "pl"),
                   ("core", "nes core (run-time cart)\n6502, PPU, APU,\nevery mapper; CHR in\npattern planes", 41, 27, 18, 18, "core"),
-                  ("fb", "2 frame buffers\n+ palette", 63, 46, 16, 7, "pl")],
+                  ("fb", "2 frame buffers\n+ palette, scanlines\n(SW6: BTNU/BTND)", 63, 46, 16, 7, "pl")],
         "edges": COMMON_EDGES + [
             ("mmcm", "core", ""), ("prg", "core", ""), ("btns", "core", "pad 1"),
             ("sd", "sdl", "SPI"), ("sdl", "prg", "PRG"),

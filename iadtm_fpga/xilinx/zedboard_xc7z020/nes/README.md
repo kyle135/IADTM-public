@@ -11,7 +11,7 @@ codec to the headphone and line-out jacks, and the buttons and switches act as p
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Games from the SD card Hardware Verified (2026-12-16):** `Super Mario Bros. 3` (MMC3) from the SD card with a USB controller: picture, sound, every button and the SW5 volume, as reported by the user. `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. Since 2026-12-15 the core's raster is locked to the 2C02 (`NES_FRAME_BUFFER`): sprite 0 hit is reported on the 2C02's dot and overflow comes from `nes_2c02_sprite_eval`, so all 16 sprite hit and overflow test ROMs pass; `make sim_check` passes and draws the same frame as before, pixel for pixel. The 2026-12-16 build has both. **Hardware Verified (2026-12-20):** the 2026-12-20 build (the MMC2, the backdrop colour, attributes with a fine X scroll, the 2C02's own v, and the MMC1 8 KB CHR mode fix), each game loaded over JTAG with `make jtag_bit`: `Punch-Out!!` (MMC2), `Mega Man 2`, `Metroid` and `The Legend of Zelda` (MMC1), `Contra` (UxROM) and `Super Mario Bros. 3` (MMC3), as reported by the user; no captures. Not run from the SD card on this build |
+| Status | **Hardware Verified** (2026-12-09): `Castlevania III - Dracula's Curse` (MMC5) with a USB controller: picture, sound and every button, as reported by the user. The first build on the board showed every button after A one place late (`nes_joypad` gave A twice), since fixed. Two controllers, and the buttons and switches as the pad, not tried. **Games from the SD card Hardware Verified (2026-12-16):** `Super Mario Bros. 3` (MMC3) from the SD card with a USB controller: picture, sound, every button and the SW5 volume, as reported by the user. `make sim_check` loads four games (mappers 4, 1, 3 and 0, CHR ROM and CHR RAM) from a modelled card and each draws the same frame as when built in. Since 2026-12-15 the core's raster is locked to the 2C02 (`NES_FRAME_BUFFER`): sprite 0 hit is reported on the 2C02's dot and overflow comes from `nes_2c02_sprite_eval`, so all 16 sprite hit and overflow test ROMs pass; `make sim_check` passes and draws the same frame as before, pixel for pixel. The 2026-12-16 build has both. **Hardware Verified (2026-12-20):** the 2026-12-20 build (the MMC2, the backdrop colour, attributes with a fine X scroll, the 2C02's own v, and the MMC1 8 KB CHR mode fix), each game loaded over JTAG with `make jtag_bit`: `Punch-Out!!` (MMC2), `Mega Man 2`, `Metroid` and `The Legend of Zelda` (MMC1), `Contra` (UxROM) and `Super Mario Bros. 3` (MMC3), as reported by the user; no captures. Not run from the SD card on this build. **The scanlines on SW6 and Select on SW4 (2026-12-21) are simulated only:** no bitstream has been built with them, so the resources and timing below are from before |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/nes_zedboard_top.sv`](hdl/nes_zedboard_top.sv) |
@@ -27,6 +27,7 @@ make bit NES_ROM=<game.nes>                # Convert the cartridge, then synthes
 make program                               # Load it over the J17 ("PROG") USB-JTAG port
 make sim NES_ROM=<game.nes> SIM_FRAMES=620 # Verilator: the whole top; build/sim/frame.ppm is the last frame
 make sd_image SD_ROM=<game.nes>            # build/sd/nes_sd.img, the game for the PmodSD in JA
+make sim SIM_ARGS=+sw=40                    # The same with switches set (hex): 40 is SW6, the scanlines
 make sim_check                             # Five games, each built in and then from a modelled SD card: same frame
 make jtag_bit GAME=<game.nes>              # Another game in the finished design: build/jtag/<game>.bit
 make program BIT=build/jtag/<game>.bit     # Load that one
@@ -103,10 +104,11 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 | HPH OUT, LINE OUT | Sound: the APU's mix minus its average (DC blocker, about 1 Hz), 16 bits at 48.83 kHz, the same on both channels, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) |
 | BTNU / BTND / BTNL / BTNR | Pad Up / Down / Left / Right |
 | SW0 / SW1 (up = pressed) | Pad A / B |
-| SW6 / SW7 (up = pressed) | Pad Select / Start |
+| SW4 / SW7 (up = pressed) | Pad Select / Start (Select was SW6 until 2026-12-21) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
+| SW6 + BTNU / BTND | Scanlines ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv)): with SW6 up, every second VGA line is darkened for an interlaced look; the timing stays 640 x 480 progressive. BTNU / BTND step the amount up and down (16 levels, none to black, level 8 (47% brightness) after configuration) instead of the D-pad's Up and Down, and the LEDs show it as a bar. SW6 down turns it off and keeps the level. With SW5 up too, the buttons and LEDs are the volume's |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: A or X = A, B or Y = B, Select, Start, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
-| SW2-SW4 | Not used (until 2026-12-08 SW3-SW2 were the volume) |
+| SW2, SW3 | Not used (until 2026-12-08 they were the volume) |
 | PmodSD in JA | The game's SD card (above) |
 | BTNC | Reset; the SD card is read again |
 | LD0 | Blinks every 30 NES frames (about once a second); fast while the SD card is read |
@@ -133,12 +135,14 @@ With `Castlevania III - Dracula's Curse`, built with `make bit NES_ROM=<path to 
 5. SW7 up, then down (Start): the title / game-start screens.
 6. In play: the D-pad buttons move Trevor; SW0 up, then down (A): he jumps; SW1 (B): he attacks.
 7. Plug a USB controller into the PMOD-USBHOST in JC: LD6 comes on, and the controller plays Trevor.
-8. BTNC: back to the intro.
+8. SW6 up: every second line goes darker, the LEDs show four lit; BTNU darkens them to black, BTND lightens them
+   until the picture is as before. The picture must not shift or lose sync as SW6 moves. SW6 down: normal picture.
+9. BTNC: back to the intro.
 
 From the SD card: `make sd_image SD_ROM=<game.nes>`, write the image to a card, put it in the PmodSD in JA, and press
 BTNC (or `make program`). LD0 blinks fast for a moment, LD5 comes on, and the game starts. Try one game of each
 mapper you have; a card with the same `Castlevania III` over a bitstream built with another game should play as in
-steps 4-8.
+steps 4-9.
 
 ### The MMC2 and `Punch-Out!!` (`FEAT-094`)
 

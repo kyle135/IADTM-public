@@ -32,15 +32,19 @@
 //      reset is w_rst_n, as r_pix_div's, so the two stay in phase), so the CHR planes
 //      are clocked during the load.
 //      Video: NES_FRAME_BUFFER: each NES frame goes into one buffer while the other is
-//      shown at 640x480 60 Hz (nes_frame_buffer, generic RTL), 4 bits a colour.
+//      shown at 640x480 60 Hz (nes_frame_buffer, generic RTL), 4 bits a colour. With SW6
+//      up zedboard_scanlines darkens every second line (an interlaced look; the timing
+//      is the same), and BTNU / BTND step the amount, 16 levels from none to black,
+//      instead of the D-pad's Up and Down, with the LEDs showing it as a bar. With SW5
+//      up too, the buttons and the LEDs are the volume's.
 //      Audio: the APU's 8-bit mix level, sampled on the 25 MHz clock, minus its average
 //      (a first-order DC blocker, corner about 1 Hz), times 128 as a signed 16-bit sample
 //      to both channels of adau1761_out (which averages each 512-clock frame), after
 //      the volume (zedboard_volume: with SW5 up, BTNU / BTND step it 3 dB up and down,
 //      16 levels, mute to 0 dB, -12 dB after configuration, instead of the D-pad's Up and
 //      Down, and the LEDs show the level as a bar). MCLK = 25 MHz, so fs = 48.83 kHz.
-//      Pad (player 1): BTNU / BTND / BTNL / BTNR the D-pad, SW0 A, SW1 B, SW6 Select,
-//      SW7 Start (up = pressed). SW5: volume (above). BTNC: reset.
+//      Pad (player 1): BTNU / BTND / BTNL / BTNR the D-pad, SW0 A, SW1 B, SW4 Select,
+//      SW7 Start (up = pressed). SW5: volume, SW6: scanlines (above). BTNC: reset.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC): A or X is A, B or Y is
 //      B; one is player 1 beside the buttons, a second one is player 2.
 //      LEDs: LD0 blinks every 30 NES frames (about once a second; fast while the SD card
@@ -234,6 +238,8 @@ module nes_zedboard_top
 
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
+    wire                  w_scan_adj = w_sw[6] && !w_sw[5];     // BTNU / BTND: the scanlines
+    wire                  w_adjust   = w_sw[5] || w_sw[6];      // ... or the volume: not the pad
 
     // USB controllers (zedboard_usb_pad), pressed = 1:
     // Start Select R L X Y A B Right Left Down Up
@@ -271,10 +277,10 @@ module nes_zedboard_top
         .i_rst_n        ( r_nes_rst_n       ),
         .i_btn1_a_n     ( !(w_sw[0] || w_p1[5] || w_p1[7]) ),   // A, X
         .i_btn1_b_n     ( !(w_sw[1] || w_p1[4] || w_p1[6]) ),   // B, Y
-        .i_btn1_sel_n   ( !(w_sw[6] || w_p1[10]) ),
+        .i_btn1_sel_n   ( !(w_sw[4] || w_p1[10]) ),
         .i_btn1_start_n ( !(w_sw[7] || w_p1[11]) ),
-        .i_btn1_up_n    ( !((w_dir[3] && !w_sw[5]) || w_p1[0]) ),   // SW5 up: BTNU / BTND are the volume
-        .i_btn1_down_n  ( !((w_dir[2] && !w_sw[5]) || w_p1[1]) ),
+        .i_btn1_up_n    ( !((w_dir[3] && !w_adjust) || w_p1[0]) ),  // SW5 or SW6 up: BTNU / BTND set a level
+        .i_btn1_down_n  ( !((w_dir[2] && !w_adjust) || w_p1[1]) ),
         .i_btn1_left_n  ( !(w_dir[1] || w_p1[2]) ),
         .i_btn1_right_n ( !(w_dir[0] || w_p1[3]) ),
         .i_btn2_a_n     ( !(w_p2[5] || w_p2[7]) ),
@@ -324,8 +330,11 @@ module nes_zedboard_top
     //-----------------------------------------------------------------------------------
     // Video: two frame buffers and the 640x480 scanout
     //-----------------------------------------------------------------------------------
-    wire  [17:0]          w_scan_rgb;
+    wire  [17:0]          w_fb_rgb;             // From the frame buffer
+    wire                  w_fb_hs, w_fb_vs, w_fb_de;
+    wire  [17:0]          w_scan_rgb;           // After the scanlines
     wire                  w_scan_de;
+    wire  [7:0]           w_scan_bar;
 
     nes_frame_buffer u_frame_buffer (
         .i_clk          ( w_clk_pix         ),
@@ -334,10 +343,29 @@ module nes_zedboard_top
         .i_x            ( w_fb_x            ),
         .i_y            ( w_fb_y            ),
         .i_idx          ( w_fb_idx          ),
+        .o_rgb          ( w_fb_rgb          ),
+        .o_hsync        ( w_fb_hs           ),
+        .o_vsync        ( w_fb_vs           ),
+        .o_de           ( w_fb_de           ));
+
+    zedboard_scanlines #(
+        .CLK_HZ         ( 25_000_000        ),
+        .W              ( 6                 )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk_pix         ),
+        .i_mode         ( w_sw[6]           ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( w_fb_rgb          ),
+        .i_hsync        ( w_fb_hs           ),
+        .i_vsync        ( w_fb_vs           ),
+        .i_de           ( w_fb_de           ),
         .o_rgb          ( w_scan_rgb        ),
         .o_hsync        ( o_vga_hs          ),
         .o_vsync        ( o_vga_vs          ),
-        .o_de           ( w_scan_de         ));
+        .o_de           ( w_scan_de         ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
 
     assign o_vga_r = w_scan_rgb[17:14];         // Top 4 of each 6-bit colour
     assign o_vga_g = w_scan_rgb[11:8];
@@ -430,7 +458,8 @@ module nes_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        if (w_sw[5]) o_led <= w_vol_bar;
+        if (w_sw[5])      o_led <= w_vol_bar;
+        else if (w_sw[6]) o_led <= w_scan_bar;
         else o_led <= {w_locked, |w_usb_present, w_sd_loaded, w_sd_err && (w_sd_code != 3'd1),
                        w_ac_error, w_ac_ready, 1'b0, w_sd_busy ? r_fast[21] : r_blink};
     end
