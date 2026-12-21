@@ -1,13 +1,13 @@
 # IADTM_1000 — Feature Roadmap and Development Tracker
 
-**Revision:** 0.2  
-**Updated:** October 29, 2026  
+**Revision:** 0.3  
+**Updated:** December 21, 2026 (Section 7 and the build files checked against the repository at `49ba828`; no synthesis was run)  
 **CPU target:** Four 32-bit MIPS cores (the current synthesis top, `IADTM_1000/hdl/asic_top.sv`, instantiates the two-core `mips32_1x2`; `mips32_1x4` exists in `iadtm_ip` but is not wired in)  
 **Planning target:** SKY130 ASIC, with simulation and FPGA prototyping as verification platforms
 
 This document defines the features to pursue, their proposed implementation order, and the evidence needed to close each item. It consolidates the ASIC development tracker and the SoC feature inventory into one roadmap.
 
-The four-core MIPS target and removal of the standalone NPU are established decisions. Priorities below are a proposed development sequence; they do not establish an approved first-silicon feature set or imply that listed features are already implemented. Current RTL, build logs, and timing reports were not available for this revision. Historical implementation claims are recorded separately in Section 7.
+The four-core MIPS target and removal of the standalone NPU are established decisions. Priorities below are a proposed development sequence; they do not establish an approved first-silicon feature set or imply that listed features are already implemented. Section 7 records what the repository holds today; historical claims that nothing in the repository backs are marked there. Open work is tracked in the [central issue index](../ISSUES.md): `BUG-018` (no complete synthesis run on record), `FEAT-046` (the AXI fabric and the SRAM byte-enable pins), `BUG-094` (DDR2 addressing), `BUG-095` (empty boot ROM) and `BUG-096` (clock and reset from the DDR2 black box).
 
 ## 1. Target and priorities
 
@@ -82,7 +82,7 @@ The acceptance column defines the observable result required to close functional
 
 | ID | Priority | Feature | Functional acceptance |
 | --- | --- | --- | --- |
-| CPU-01 | P0 | Four-core MIPS CPU complex | Four distinct core IDs execute independent programs concurrently; all instruction/data masters operate correctly under contention. Confirm the actual hierarchy rather than inferring core count from `mips32_1x2`. |
+| CPU-01 | P0 | Four-core MIPS CPU complex | Four distinct core IDs execute independent programs concurrently; all instruction/data masters operate correctly under contention. `asic_top` has two cores today (`mips32_1x2`); see Section 7. |
 | CPU-02 | P0 | ISA, ABI, and privilege contract | Select ISA revision/subset, ABI, endianness, exceptions, privilege behavior, atomics, and toolchain; architectural tests and compiled firmware match that contract. |
 | CPU-03 | P0 | Reset, boot, and secondary-core startup | Reset reaches valid boot storage; one core initializes shared resources and releases other cores through a documented sequence; reset and exception paths pass tests. |
 | CPU-04 | P0 | Interrupts and interprocessor communication | External interrupts, per-core routing/masking, mailboxes, and interprocessor interrupts pass delivery, acknowledgement, simultaneous-event, and priority tests. |
@@ -248,7 +248,7 @@ The gates take the design from the current baseline to every feature implemented
 
 | Gate | Work | Exit evidence | Target maturity |
 | --- | --- | --- | --- |
-| **G0 — Reproducible baseline** | Pin tool versions (Verilator, Yosys frontend, PDK); make elaboration and synthesis reproducible from a clean checkout; inventory RTL, black boxes, and stubs; reconcile the ASIC top with the four-core target; resolve recorded UART errors; set initial feature states from evidence | Revision-tagged inventory, tool/PDK manifest, passing elaboration and synthesis logs, black-box list, updated feature-state sheet | Behavioral; generic Synthesized |
+| **G0 — Reproducible baseline** | Pin tool versions (Verilator, Yosys frontend, PDK); make elaboration and synthesis reproducible from a clean checkout; inventory RTL, black boxes, and stubs; reconcile the ASIC top with the four-core target; set initial feature states from evidence | Revision-tagged inventory, tool/PDK manifest, passing elaboration and synthesis logs, black-box list, updated feature-state sheet | Behavioral; generic Synthesized |
 | **G1 — Architecture and scope freeze** | Close DEC-01 through DEC-10: ISA/ABI/endianness, SMP/AMP, address map, memory capacities, numeric formats, accelerator interface, external interfaces, security architecture, flow and tapeout vehicle, area/power/pin budgets; select the included feature IDs for this tapeout spin | Signed decision log, frozen specification and address map, area/power/pin estimate, included/excluded ID list with owners | Specification |
 | **G2 — Bootable four-core platform** | Four-core top; ROM, SRAM, address decode, bus, reset, interrupts, synchronization, GPIO/UART/timers; toolchain, board-support package, smoke firmware | Four-core smoke and contention tests pass from local memory; reset and address behavior documented; reproducible regression (VER-01) | Simulation Verified (P0) |
 | **G3 — Data fabric and memory system** | Register ABI, DMA, job queues, streaming, ordering contract, timeout/abort recovery; caches, ECC/parity, external flash, DDR2 controller/PHY decision and integration | CPU → DMA → accelerator → memory → completion test with injected faults and recovery; cache/DMA coherence tests; per-memory integrity table verified | Simulation Verified (fabric, memory) |
@@ -288,41 +288,41 @@ A successful gate does not imply that every P1 or P2 feature is present; only ID
 
 ### Next work package
 
-- [ ] **NEXT-01:** Inspect `asic_top.sv`, `mips32_1x2`, and the source manifest; record actual core count and enabled masters. Map to CPU-01 and VER-01.
+- [x] **NEXT-01:** Inspect `asic_top.sv`, `mips32_1x2`, and the source manifest; record actual core count and enabled masters: two cores, with the instruction, data and peripheral AHB masters connected (Section 7, 2026-12-21). Map to CPU-01 and VER-01.
 - [ ] **NEXT-02:** Trace reset instruction fetch, address translation/decoding, and exception paths. Publish a CPU/bus address map. Map to CPU-03 and MEM-03.
-- [ ] **NEXT-03:** Re-run elaboration and synthesis at one named revision; record all black boxes and current UART failures. Map to VER-01 and ASIC-01.
+- [ ] **NEXT-03:** Re-run elaboration and synthesis at one named revision; record all black boxes (`BUG-018`). Map to VER-01 and ASIC-01.
 - [ ] **NEXT-04:** Allocate ROM/SRAM/TCM and confirm available memory, pad, and clock views. Map to MEM-01, MEM-02, and ASIC-02.
 - [ ] **NEXT-05:** Freeze the P0 firmware test and four-core pass criteria; assign owners and update states from evidence. Map to SW-01 and CPU-01 through CPU-05.
 
 ## 7. Implementation evidence carried forward
 
-This section records statements from the supplied tracker. It is an audit starting point, not a new verification result. Evidence references and source revisions were not included in the attachment.
+This section compares the earlier tracker's statements with the repository at `49ba828` (2026-12-21). It does not change any feature state in Section 3.
 
-| Prior statement | Treatment in this roadmap | Required follow-up |
+| Subject | Repository today | Still open |
 | --- | --- | --- |
-| CPU table lists “2× MIPS32 5-stage core + AHB arbiters” under `mips32_1x2` | Conflicts with the confirmed four-core target; present implementation is unverified | Inspect module parameters, instantiations, and bus master counts |
-| Phase 1 elaboration completed with zero `vlog` errors | Historical compile claim retained | Recover the log/revision or reproduce it |
-| Phase 2 full SoC top and Yosys flow completed | Historical integration/synthesis claim retained | Re-run the current manifest and enumerate included/excluded features |
-| Generic `synth -noabc` count: 285,422 hierarchy cells for `asic_top` | Historical, unmapped count; unsuitable as an ASIC area estimate | Preserve original configuration/report and obtain mapped area for the current hierarchy |
-| Repaired manifest passed structural validation but was not re-synthesized | Explicit evidence gap | Run synthesis after manifest repair |
-| Phase 3 FPGA-IP replacement in progress | Progress reported; per-block coverage absent | Inventory replacements, owners, blockers, and tests |
-| Physical-flow integration and ASIC UVM regression not started | Prior planning state only | Inspect current flow and test directories before assigning present state |
-| DDR remains black-boxed; LiteDRAM DDR2 proposed | Controller/PHY integration remains unverified | Resolve MEM-06 and ASIC-03 with actual implementation evidence |
-| PCIe/SFP SerDes black-boxed because no compatible IP was identified in the plan | Deferred dependency; not a universal statement about SKY130 technology | Resolve protocol, PHY/IP, pads, and package before promotion |
+| CPU complex | `asic_top` instantiates `mips32_1x2` with its default of two cores; both are enabled at reset. Instruction, data and peripheral AHB buses are connected. `mips32_1x4` is not in the manifest | Move to four cores (CPU-01) |
+| Elaboration | The 98-file manifest is complete, and `asic_top` elaborates with no errors in slang (pyslang, 2026-12-21). `make check` (Verilator) was last recorded passing on 2026-12-07 (CHANGELOG 3.19) | Attach the log to a revision (VER-01) |
+| Synthesis | No complete `make synthesize_design` run is on record. The earlier generic count of 285,422 hierarchy cells has no report and predates the current RTL | `BUG-018`, ASIC-01 |
+| CPU area and timing | `mips32_1x2` alone, mapped to `sky130_fd_sc_hd` before placement (2026-12-19): 185,175 cells, 1.747 mm², 17,088 flip-flops, without the boot ROM; a cycle takes about 20 ns with the FPU's 25-cycle paths left out ([`mips32_1x2` README](../iadtm_ip/units/cpu/mips32_1x2/README.md#9-synthesis-results)) | Same figures for `asic_top` (`BUG-018`) |
+| Black boxes | Two: `ddr2_controller` and `pcie_endpoint`. The caches are real RTL | MEM-06, ASIC-03; PCIe is deferred (EXT-IO-04) |
+| Clock | Everything except the black boxes runs on `ui_clk`, an output of the `ddr2_controller` black box, so the design has no working clock until that is replaced | `BUG-096`, REL-01; the library's `clock_reset_controller` is not instantiated |
+| Boot ROM | `boot_rom_ahb` loads no contents when `SYNTHESIS` is defined, so it synthesizes away | `BUG-095`, MEM-01 |
+| UART1 and off-chip SRAM | Instantiated, but their AXI inputs are tied off, and the SRAM has no `LB#`/`UB#` pins. The crossbar exists as `axim_xbar` (simulation only) and is not wired in | `FEAT-046` |
+| Physical flow and ASIC testbench | Neither exists: there is no `pnr/` or `hvl/` directory. `make librelane` from the shared `tools.mk` is the full flow, never recorded as run here | ASIC-04, VER-01 |
 
-### 7.1. Legacy address entries — provisional
+### 7.1. Address map as decoded
 
-| Region | Address recorded in the source | Size | Required clarification |
+| Region | Physical address | Size | Notes |
 | --- | --- | --- | --- |
 | Boot ROM | `0x1FC0_0000` | 64 KiB | Physical window inside `mips32_1x2`, on both its data path and its instruction path (the reset fetch is served there, not by `ddr_arb`); simulated in `mips32_1x2_tb` (2026-12-07) |
-| Peripherals | `0x1000_0000` | 64 KiB | Confirm decode, access permissions, CPU aliases, and future register-space needs |
-| DDR2 | `0x8000_0000` | 256 MiB | Source calls this CPU-visible; determine translation and actual bus/physical decode |
+| Peripherals | `0x1000_0000` | 64 KiB | Decoded by `ahb_decoder` in `mips32_1x2`. `periph_top` uses GPIO `0x000`, UART0 `0x040` and Timer0 `0x080`; `0x0C0` up is reserved |
+| DDR2 | `0x8000_0000` | 256 MiB | Data accesses are decoded at this physical address. `kseg0` and `kseg1` translate to physical addresses below `0x2000_0000`, so the CPU reaches it only through a TLB mapping; an unmapped load gets 0 with no error. `BUG-094`, DEC-02 |
 
-Do not treat this table as a finalized bus map. As a documented MIPS implementation example, Microchip's PIC32MZ starts at virtual `0xBFC0_0000`, corresponding to physical `0x1FC0_0000`; see [processor initialization](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/PIC32/mz-arch-cpu-overview/exception-mechanism/processor-initialization/). The custom core's actual behavior must be verified rather than assumed from that example.
+This is the current RTL, not a frozen bus map (DEC-02). As a documented MIPS implementation example, Microchip's PIC32MZ starts at virtual `0xBFC0_0000`, corresponding to physical `0x1FC0_0000`; see [processor initialization](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/PIC32/mz-arch-cpu-overview/exception-mechanism/processor-initialization/). `mips32_1x2` uses the same reset address.
 
-### 7.2. Repository locations reported by the source
+### 7.2. Repository locations
 
-| Purpose | Reported location |
+| Purpose | Location |
 | --- | --- |
 | ASIC top | `iadtm_asic/IADTM_1000/hdl/asic_top.sv` |
 | CPU complex | `iadtm_ip/units/cpu/mips32_1x2/` |
@@ -330,23 +330,24 @@ Do not treat this table as a finalized bus map. As a documented MIPS implementat
 | AXI UART1 | `iadtm_ip/units/axim/axim_uart/` |
 | SRAM interface controller | `iadtm_ip/units/axim/axim_sram/` |
 | DDR arbiter | `iadtm_ip/units/memory/ddr_arb/` |
-| Synthesis manifest/script/stubs | `iadtm_asic/IADTM_1000/syn/sources.mk`, `asic_top.ys`, `blackbox_stubs.sv` |
-| Physical design | `iadtm_asic/IADTM_1000/pnr/` |
-| ASIC testbench | `iadtm_asic/IADTM_1000/hvl/` |
+| Synthesis manifest and stubs | `iadtm_asic/IADTM_1000/syn/sources.mk`, `blackbox_stubs.sv` (`asic_top.ys` is no longer used by the Makefile) |
+| Tool pins | `iadtm_asic/IADTM_1000/syn/tools.lock`, checked by `tool_manifest.sh` |
 | Build entry point | `iadtm_asic/IADTM_1000/Makefile` |
 | Existing diagram | `iadtm_asic/IADTM_1000/doc/CHIP_DESIGN_REV0.vsdx` |
-| Standalone experiments | `iadtm_asic/Discrete/` |
 
-Build targets reported by the prior tracker, **not executed or revalidated for this revision**:
+Build targets (`make help` lists them):
 
 ```bash
 cd iadtm_asic/IADTM_1000
-make synthesize_design
-make harden
-make clean
+make check               # Verilator elaboration, no simulation
+make check-warnings      # the same with all lint warnings, counted by category
+make check-tools         # installed tools against syn/tools.lock
+make synth-generic       # technology-independent synthesis with cell counts
+make synthesize_design   # LibreLane synthesis to sky130 (default target)
+make clean               # remove syn/out/, .librelane_prep/ and runs/
 ```
 
-`harden` was associated with future physical-flow work; confirm the selected flow and Makefile implementation before relying on it. `clean` removes generated outputs.
+`synthesize_design` runs `check-tools` first and stops if a version differs from `tools.lock`. It uses LibreLane's `AREA 3` strategy, as `mips32_1x2` does: the default was stopped unfinished after 7.5 hours on that unit's FPU.
 
 ## 8. Standards and reference register
 

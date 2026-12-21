@@ -64,6 +64,9 @@ LIBRELANE_CLOCK_PORT := i_clk
 # The black boxes are dropped from the slang-normalized netlist; LibreLane needs their
 # declarations as models so lint and synthesis can resolve the instances.
 LIBRELANE_EXTRA_VERILOG_MODELS := $(abspath syn/blackbox_stubs.sv)
+# As in mips32_1x2: the default strategy (AREA 0) does not finish on the CPU's FPU logic.
+# \u0020 is a JSON space, as Make splits this list at spaces.
+LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"'
 
 include $(IADTM_IP)/inc/tools.mk
 
