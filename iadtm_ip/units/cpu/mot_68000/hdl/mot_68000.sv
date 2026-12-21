@@ -2313,7 +2313,23 @@ module mot_68000
             end
         end
     end : WINDOW
-    assign w_fc_gate      = r_win_ok;
+    // JSR reads its destination's first word before it pushes the return address (the stack
+    // unit's i_call_wait). If that read ends in /BERR the push is dropped and the error is
+    // delivered at once: like the chip, the core takes it in the middle of the JSR, not at
+    // the end of the JSR's datasheet time, so the governor's gate does not hold it.
+    logic r_call_wait, r_call_berr;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : JSR_DESTINATION
+        if (!i_rst_n) begin
+            r_call_wait <= 1'b0;
+            r_call_berr <= 1'b0;
+        end else if (i_ce) begin
+            if (w_exec_jsr)                               r_call_wait <= 1'b1;
+            else if (w_fetch_bus_done || w_stack_done)    r_call_wait <= 1'b0;
+            if (r_call_wait && w_fetch_bus_done && w_fetch_bus_err) r_call_berr <= 1'b1;
+            else if (w_fc_err || w_win_restart)                     r_call_berr <= 1'b0;
+        end
+    end : JSR_DESTINATION
+    assign w_fc_gate      = r_win_ok || r_call_berr;
 `ifdef GOV_DEBUG
     always @(posedge i_clk) if (i_ce) begin
         if (w_fc_valid) $display("%0t COMMIT ir=%h prevT=%0d cnt=%0d ok=%b exc=%b", $time, w_ir_opcode, w_win_clocks, r_win_cnt, r_win_ok, r_win_exc);
@@ -2595,6 +2611,9 @@ module mot_68000
         .i_exc_ir            ( w_exc_ir              ),
         .i_int_level         ( w_int_level           ),
         .i_read_program      ( w_ea_pc_rel           ),
+        .i_call_wait         ( w_exec_jsr            ),
+        .i_call_go           ( w_fetch_bus_done && !w_fetch_bus_err ),
+        .i_call_abort        ( w_fetch_bus_done &&  w_fetch_bus_err ),
         .o_bus_req           ( w_stack_req             ),
         .o_bus_wr         ( w_stack_wr           ),
         .o_bus_adr          ( w_stack_adr            ),

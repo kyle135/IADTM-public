@@ -9,7 +9,11 @@
 //      Sequencer for the word bus transfers used by BSR/JSR, RTS, RTR, RTE, exception
 //      entry, interrupt entry, the reset vector load, and CHK's memory-operand read.
 //
-//      CALL pushes the return PC high word then low word at SP-4/SP-2. RTS pulls a long
+//      CALL pushes the return PC high word then low word at SP-4/SP-2. With i_call_wait
+//      (JSR) it first waits for i_call_go, the destination's first word read, as the 68000
+//      reads it before pushing; i_call_abort (that read ended in /BERR) ends the CALL with
+//      nothing pushed and SP unchanged, so the bus error is taken as the chip takes it.
+//      RTS pulls a long
 //      PC; RTR and RTE both pull a word (CCR/SR) then a long PC through the identical
 //      OP_RTR sequencing -- the caller reads o_ccr (low byte, RTR) or o_sr (the full
 //      word, RTE).
@@ -58,6 +62,9 @@ module mot_68000_stack_unit
     input  wire [15:0] i_exc_ir,                 // EXCEPTION_LONG only: instruction register
     input  wire [ 2:0] i_int_level,              // INTERRUPT only: level being acknowledged
     input  wire        i_read_program,           // READ only: 1=program space, 0=data space
+    input  wire        i_call_wait,              // CALL only: push after the target's first word
+    input  wire        i_call_go,                // The target's first word was read: push now
+    input  wire        i_call_abort,             // It ended in /BERR: no push, done at once
     //------------------------------------------//---------------------------------------
     // Bus-cycle client interface                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -109,7 +116,7 @@ module mot_68000_stack_unit
                               BOOT_SSP_HI_REQ, BOOT_SSP_HI_WAIT, BOOT_SSP_LO_REQ,
                               BOOT_SSP_LO_WAIT, BOOT_PC_HI_REQ, BOOT_PC_HI_WAIT,
                               BOOT_PC_LO_REQ, BOOT_PC_LO_WAIT, READ_REQ,
-                              READ_WAIT} state_t;
+                              READ_WAIT, CALL_FETCH} state_t;
     state_t r_state;
     logic [2:0]        r_op;
     logic [31:0]       r_sp;
@@ -168,7 +175,9 @@ module mot_68000_stack_unit
         endcase
     end : NEXT_REQUEST
     assign w_chain = (w_nreq != IDLE) && i_bus_done && (!i_bus_err || (r_state == IACK_WAIT));
-    assign w_cs    = w_chain ? w_nreq : r_state;
+    // JSR's first push is requested in the state its destination's first word completes.
+    assign w_cs    = w_chain ? w_nreq : ((r_state == CALL_FETCH) && i_call_go && !i_call_abort) ? CALL_HI_REQ
+                   : r_state;
     assign w_idx   = (w_chain && (r_state == PUSH_WAIT) && (w_nreq == PUSH_REQ)) ? r_push_idx + 3'd1
                                                                                   : r_push_idx;
     assign w_push_adr = r_sp + {28'd0, w_idx, 1'b0};
@@ -281,13 +290,21 @@ module mot_68000_stack_unit
                     r_sp        <= (i_op == OP_CALL) ? i_sp - 32'd4
                                  : w_long            ? i_sp - 32'd14
                                  : w_entry           ? i_sp - 32'd6 : i_sp;
-                    r_state     <= (i_op == OP_CALL)       ? CALL_HI_REQ
+                    r_state     <= (i_op == OP_CALL)       ? (i_call_wait ? CALL_FETCH : CALL_HI_REQ)
                                  : (i_op == OP_INTERRUPT)  ? IACK_REQ
                                  : w_entry                 ? PUSH_REQ
                                  : (i_op == OP_RESET_BOOT) ? BOOT_SSP_HI_REQ
                                  : (i_op == OP_READ)       ? READ_REQ
                                  : (i_op == OP_RTR)        ? RTR_CCR_REQ : RET_HI_REQ;
                 end
+                // JSR: the 68000 reads the destination's first word before it pushes the
+                // return address, so a bus error there leaves the stack untouched.
+                CALL_FETCH: if (i_call_abort) begin
+                    r_sp    <= r_sp + 32'd4;
+                    o_pc    <= r_target_pc;
+                    o_done  <= 1'b1;
+                    r_state <= IDLE;
+                end else if (i_call_go) r_state <= CALL_HI_WAIT;
                 CALL_HI_REQ: r_state <= CALL_HI_WAIT;
                 CALL_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end

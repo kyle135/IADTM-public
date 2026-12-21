@@ -16,6 +16,9 @@ module mot_68000_stack_tb;
     logic        bus_vpa;
     logic        read_program;
     logic [31:0] target_pc;
+    logic        call_wait;
+    logic        call_go;
+    logic        call_abort;
     logic [ 1:0] bus_space;
     logic [ 1:0] r_last_space;
     logic [15:0] wlog [0:255];                    // Every word written, by word address
@@ -86,6 +89,9 @@ module mot_68000_stack_tb;
         .i_exc_ir     ( exc_ir     ),
         .i_int_level  ( 3'd0       ),
         .i_read_program ( read_program ),
+        .i_call_wait  ( call_wait  ),
+        .i_call_go    ( call_go    ),
+        .i_call_abort ( call_abort ),
         .o_bus_space  ( bus_space  ),
         .o_bus_req    ( bus_req    ),
         .o_bus_wr  ( bus_write  ),
@@ -157,6 +163,9 @@ module mot_68000_stack_tb;
         exc_ir     = 16'h0000;
         read_program = 1'b0;
         target_pc    = 32'h00000000;
+        call_wait    = 1'b0;
+        call_go      = 1'b0;
+        call_abort   = 1'b0;
         memory[0] = 16'h1234;
         memory[1] = 16'h5678;
         memory[2] = 16'h9ABC;
@@ -288,7 +297,48 @@ module mot_68000_stack_tb;
                 $fatal(1, "READ result mismatch: word=%h SP=%h PC=%h", stack_sr, stack_sp, stack_pc);
         end
 
-        $display("[mot_68000_stack_tb] PASS: BSR/JSR push, RTS pull, RTR CCR/PC pull, EXCEPTION and EXCEPTION_LONG entry sequencing, operand READ");
+        // JSR (i_call_wait): nothing is pushed until the destination's first word is read
+        // (i_call_go); if that read ended in /BERR (i_call_abort) the CALL ends with nothing
+        // pushed and SP as it was, so the bus error frame goes where the chip puts it.
+        op        = 3'b000;
+        sp_in     = 32'h00000108;
+        return_pc = 32'h00002468;
+        target_pc = 32'h00ABC000;
+        for (int pass = 0; pass < 2; pass++) begin
+            call_wait = 1'b1;
+            start = 1'b1;
+            tick;
+            start = 1'b0;
+            call_wait = 1'b0;
+            for (int i = 0; i < 6; i++) begin
+                if (bus_req || bus_busy) $fatal(1, "JSR pushed before its destination was read");
+                if (!stack_busy)         $fatal(1, "JSR ended while waiting for its destination");
+                tick;
+            end
+            if (pass == 0) call_abort = 1'b1; else call_go = 1'b1;
+            tick;
+            call_abort = 1'b0;
+            call_go    = 1'b0;
+            if (pass == 0) begin
+                if (bus_req || bus_busy) $fatal(1, "JSR pushed after its destination's bus error");
+                while (!stack_done) tick;
+                if (stack_error || stack_sp !== 32'h00000108 || stack_pc !== 32'h00ABC000)
+                    $fatal(1, "JSR abort mismatch: error=%b SP=%h PC=%h", stack_error, stack_sp, stack_pc);
+            end else begin
+                while (!stack_done) begin
+                    tick;
+                    if (r_last_adr == 24'h000104 && (r_last_write !== 1'b1 || r_last_wdat !== 16'h0000))
+                        $fatal(1, "JSR high-word push mismatch: data=%h", r_last_wdat);
+                    if (r_last_adr == 24'h000106 && (r_last_write !== 1'b1 || r_last_wdat !== 16'h2468))
+                        $fatal(1, "JSR low-word push mismatch: data=%h", r_last_wdat);
+                end
+                if (stack_error || stack_sp !== 32'h00000104 || stack_pc !== 32'h00ABC000 ||
+                    wlog[8'h82] !== 16'h0000 || wlog[8'h83] !== 16'h2468)
+                    $fatal(1, "JSR completion mismatch: error=%b SP=%h PC=%h", stack_error, stack_sp, stack_pc);
+            end
+        end
+
+        $display("[mot_68000_stack_tb] PASS: BSR/JSR push, JSR's wait for its destination and its abort, RTS pull, RTR CCR/PC pull, EXCEPTION and EXCEPTION_LONG entry sequencing, operand READ");
         $finish;
     end
 endmodule : mot_68000_stack_tb
