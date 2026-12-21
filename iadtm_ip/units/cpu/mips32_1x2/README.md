@@ -936,10 +936,13 @@ make librelane_sta LIBRELANE_CONFIG_OVERRIDES=\
 
 - **Strategy `AREA 3`** is the Makefile's default. LibreLane's own default, `AREA 0`, does not
   finish on the FPU's logic: it was stopped after 7.5 hours.
-- **`ERROR_ON_SYNTH_CHECKS=false`** is needed to reach the timing step. The check reports 31
-  problems per core: 29 bits that the front end leaves undriven (`BUG-091`) and 2 loops through
-  a temporary of the reserved-instruction decoder whose leftover value nothing reads. The mapped
-  netlist passes the same check with none.
+- **`ERROR_ON_SYNTH_CHECKS=false`** is needed to reach the timing step. The check reports 2
+  problems per core: loops through a temporary of the reserved-instruction decoder whose
+  leftover value nothing reads. The mapped netlist passes the same check with none. It used to
+  report 29 more per core (31 by 2026-12-21), register bits that the slang front end leaves
+  undriven when only the reset assigns them (`BUG-091`, closed in CHANGELOG 6.13): the
+  conversion now drives them with their reset value. The figures below come from before that
+  change.
 
 | Item | Value |
 |------|-------|
@@ -1426,8 +1429,9 @@ and add line snooping or another coherence protocol.
 
 The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this complex are there.
 
-No item is open for this complex alone. Its synthesis numbers come from a flow with one open
-fault, `BUG-091`, and nothing has been placed or routed ([§9](#9-synthesis-results)).
+No item is open for this complex alone. Its synthesis numbers come from a flow in which the
+front end left some register bits undriven (`BUG-091`, since fixed in the conversion and not
+yet rerun), and nothing has been placed or routed ([§9](#9-synthesis-results)).
 
 Closed items and the changes that resolved them are recorded in
 [§12 Revision History](#12-revision-history).

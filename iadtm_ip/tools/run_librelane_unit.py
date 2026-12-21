@@ -12,6 +12,8 @@ import shlex
 import subprocess
 import sys
 
+import slang_reset_ties
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
@@ -134,23 +136,47 @@ def main() -> int:
         f" -I {path}" for path in includes if path.is_dir()
     )
     read_slang += "".join(f" {path}" for path in sources)
-    yosys_script.write_text(
-        "\n".join(
-            [
-                "plugin -i slang",
-                read_slang,
-                f"hierarchy -check -top {args.top}",
-                "bwmuxmap",
-                "bmuxmap",
-                f"write_verilog -noattr {yosys_quote(normalized_verilog)}",
-                f"write_json {yosys_quote(design_json)}",
-                "",
-            ]
+    def convert(ties: list[str]) -> None:
+        yosys_script.write_text(
+            "\n".join(
+                [
+                    "plugin -i slang",
+                    read_slang,
+                    f"hierarchy -check -top {args.top}",
+                    *ties,
+                    "bwmuxmap",
+                    "bmuxmap",
+                    f"write_verilog -noattr {yosys_quote(normalized_verilog)}",
+                    f"write_json {yosys_quote(design_json)}",
+                    "",
+                ]
+            )
         )
-    )
+        subprocess.run([args.yosys, "-Q", "-q", "-s", yosys_script], cwd=design_dir, check=True)
 
     print(f"[LibreLane] Preparing {args.top} with slang", flush=True)
-    subprocess.run([args.yosys, "-Q", "-q", "-s", yosys_script], cwd=design_dir, check=True)
+    convert([])
+
+    # BUG-091: older slang front ends drop a register assigned only in its reset branch and
+    # leave its bits undriven. Drive each with its reset value, which it would hold from reset on.
+    undriven = slang_reset_ties.undriven_bits(design_json, args.top)
+    if undriven:
+        values = slang_reset_ties.reset_values(
+            sources,
+            [path for path in includes if path.is_dir()],
+            args.top,
+            ["SYNTHESIS"],
+            [token for token in shlex.split(args.slang_options) if token not in slang_reset_ties.YOSYS_ONLY_OPTIONS],
+            {bit.path for bit in undriven},
+        )
+        ties, untied = slang_reset_ties.connect_commands(undriven, values)
+        if ties:
+            print(f"[LibreLane] Tying {len(undriven) - len(untied)} register bit(s) that read_slang left "
+                  "undriven to their reset value (BUG-091)", flush=True)
+            convert(ties)
+        for bit in untied:
+            print(f"[LibreLane] WARNING: {bit.path} [{bit.index}] has no driver and no constant reset value",
+                  flush=True)
 
     elaborated = json.loads(design_json.read_text())
     ports = elaborated.get("modules", {}).get(args.top, {}).get("ports", {})

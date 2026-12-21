@@ -238,7 +238,10 @@ LIBRELANE_CMD    ?= $(LIBRELANE_PYTHON) -m librelane
 LIBRELANE_PDK_ROOT ?= /NAS/asic_libs/librelane/pdk
 LIBRELANE_YOSYS_WRAPPER ?= /NAS/asic_libs/librelane/bin/pyosys-wrapper
 # LibreLane's bundled Yosys does not include the slang plugin. This standalone
-# Yosys build is retained only to normalize SystemVerilog before LibreLane.
+# Yosys build is retained only to normalize SystemVerilog before LibreLane. Older slang
+# front ends drop a register assigned only at reset and leave its bits undriven (BUG-091);
+# run_librelane_unit.py then ties them to their reset value, found with pyslang, which
+# must be installed in LIBRELANE_PYTHON (pip install pyslang).
 LIBRELANE_PREPROCESS_YOSYS ?= /NAS/tools/openroad/tools/install/yosys/bin/yosys
 LIBRELANE_OPENROAD ?= /NAS/tools/openroad/tools/install/OpenROAD/bin/openroad
 LIBRELANE_RUNTIME_LIB_DIR ?= /NAS/tools/openroad/dependencies/lib64
