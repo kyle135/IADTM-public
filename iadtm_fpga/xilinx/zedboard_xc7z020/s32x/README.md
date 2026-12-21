@@ -17,8 +17,8 @@ SD card. This page says what is different; the rest is there. It also runs plain
 | Top level | [`hdl/s32x_zedboard_top.sv`](hdl/s32x_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/s32x_zed_core.sv`](hdl/s32x_zed_core.sv), with the Mega Drive's [`md_ddr_cart`](../md/hdl/md_ddr_cart.sv) and [`md_vga_doubler`](../md/hdl/md_vga_doubler.sv) and the PS1's two-port PS wrapper, [`ps1_zedboard_ps7`](../ps1/hdl/ps1_zedboard_ps7.sv) |
 | Constraints | [`syn/s32x_zedboard.xdc`](syn/s32x_zedboard.xdc) |
 | Clocks | As the Mega Drive: one MMCM, 53.693182 MHz for the whole console and 26.846591 MHz for the codec. The SH-2s run on the master clock, 3 of every 7 clocks (23.011 MHz) |
-| Resources | 45,143 LUTs (85%), 13,214 slices (99%), 21,635 registers (20%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-20, `mot_68000` rev 1.41) |
-| Timing | Setup slack 0.412 ns, hold 0.030 ns at 53.69 MHz (2026-12-20, `mot_68000` rev 1.41; 0.094 ns earlier that day), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the master SH-2's fetch address to the write enable of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
+| Resources | 45,837 LUTs (86%), 12,960 slices (97%), 21,861 registers (21%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-20, with the SH-2s' SCI, CHANGELOG 6.10; 45,143 LUTs before it) |
+| Timing | Setup slack 0.319 ns, hold 0.036 ns at 53.69 MHz (2026-12-20, with the SCI; 0.412 ns with `mot_68000` rev 1.41 before it, 0.094 ns earlier that day), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path of the rev 1.41 build: the master SH-2's fetch address to the write enable of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
 
 ## Build and run
 
