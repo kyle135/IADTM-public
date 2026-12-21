@@ -26,7 +26,7 @@
 //   0x1FC0_0000 .. 0x1FC0_FFFF   Boot ROM     64 KB  (internal, MIPS32 reset vector phys addr;
 //                                                    instruction fetches see the same window)
 //   0x1000_0000 .. 0x1000_FFFF   Peripherals  64 KB  (p_* port)
-//   0x8000_0000 .. 0x8FFF_FFFF   DDR2        256 MB  (d_* port)
+//   0x0000_0000 .. 0x0FFF_FFFF   DDR2        256 MB  (d_* port; kseg0 0x8000_0000, kseg1 0xA000_0000)
 //============================================================================
 
 import mips32_1_hdl_pkg::*;
@@ -353,7 +353,7 @@ module mips32_1x2
     // AHB address decoder
     //   s0 → Boot ROM  (internal boot_rom_ahb, 0x1FC0_0000..0x1FC0_FFFF)
     //   s1 → p_*       (peripheral port,       0x1000_0000..0x1000_FFFF)
-    //   s2 → d_*       (DDR master port,       0x8000_0000..0x8FFF_FFFF)
+    //   s2 → d_*       (DDR master port,       0x0000_0000..0x0FFF_FFFF)
     //-----------------------------------------------------------------------------------
     ahb_decoder #(
         .A  ( A ),

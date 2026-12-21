@@ -9,6 +9,7 @@
 #    synthesize_design  — LibreLane synthesis (slang frontend) via the shared iadtm_ip flow (default)
 #    synth-generic      — Technology-independent Yosys/slang synthesis with cell statistics
 #    check              — Verilator lint-only elaboration of asic_top
+#    sim                — Boot asic_top from its ROM in Verilator, with models of the black boxes
 #    check-tools        — Fail if installed tools differ from syn/tools.lock
 #    tool-manifest      — Record tool versions and source hashes to syn/out/tool_manifest.txt
 #    clean              — Remove all generated outputs in syn/out/ and the LibreLane run directories
@@ -152,6 +153,19 @@ check: check-sources
 	@echo "[VERILATOR] OK"
 
 #---------------------------------------------------------------------------------------
+# sim — boot asic_top in Verilator. SYNTHESIS is defined so the boot ROM is the ASIC build's;
+#   hvl/asic_top_tb.sv models the two black boxes, so their stubs are left out.
+#---------------------------------------------------------------------------------------
+.PHONY: sim
+sim: check-sources
+	$(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) -DSYNTHESIS \
+	    -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) $(addprefix -D,$(BUILD_DEFINES)) \
+	    --top-module asic_top_tb --Mdir obj_dir_sim -o Vasic_top_tb \
+	    $(filter-out syn/blackbox_stubs.sv,$(ALL_HDL)) hvl/asic_top_tb.sv
+	./obj_dir_sim/Vasic_top_tb
+
+#---------------------------------------------------------------------------------------
 # check-sources — fail before invoking a tool if the committed manifest is stale
 #---------------------------------------------------------------------------------------
 .PHONY: check-sources
@@ -188,8 +202,8 @@ check-warnings: check-sources syn/out
 #---------------------------------------------------------------------------------------
 .PHONY: clean
 clean:
-	@echo "[CLEAN] Removing syn/out/, .librelane_prep/ and runs/ ..."
-	rm -rf syn/out .librelane_prep runs
+	@echo "[CLEAN] Removing syn/out/, .librelane_prep/ runs/ and obj_dir_sim/ ..."
+	rm -rf syn/out .librelane_prep runs obj_dir_sim
 
 #---------------------------------------------------------------------------------------
 # help — print target summary
@@ -203,6 +217,7 @@ help:
 	@echo "  make synth-generic       Technology-independent synthesis with cell statistics"
 	@echo "  make check               Verilator lint-only elaboration check"
 	@echo "  make check-warnings      Elaboration with all lint warnings, categorized"
+	@echo "  make sim                 Boot asic_top in simulation (black boxes modelled)"
 	@echo "  make check-tools         Verify tool versions against syn/tools.lock"
 	@echo "  make tool-manifest       Record tool versions and source hashes"
 	@echo "  make clean               Remove syn/out/, .librelane_prep/ and runs/"

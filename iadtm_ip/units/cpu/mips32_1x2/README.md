@@ -850,7 +850,9 @@ data-phase response ownership while DDR inserts a wait state.
 |------|--------|-------------|
 | `mips32_1` UVM environment | **Complete** | Core-level UVM regression; last run passes. |
 | `hvl/mips32_1x2_tb.sv` | **Complete** | Directed dual-core reset/fetch/wait-state smoke. Boots from `hvl/mips32_1x2_tb_boot.hex`, which jumps to kseg0 so the cores fetch on `i_*`. |
-| `hvl/ahb_decoder_tb.sv` | **Complete** | Directed boot-ROM/peripheral/DDR/unmapped decode and wait-state response test. |
+| `hvl/ahb_decoder_tb.sv` | **Complete** | Directed boot-ROM/peripheral/DDR/unmapped decode and wait-state response test. No slave sees the next address while the bus is stalled. |
+| `hvl/mips32_1x2_ddr_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_ddr_boot.S` with a DDR model on `d_*` and `i_*`. Core 0 stores and loads through `kseg0` and `kseg1` (words, halfwords, bytes, the last word of the window) and runs code it copied there, while core 1 fills and checks its own region on the same cache lines (`make verilator_ddr`, 13 checks). |
+| `hvl/boot_rom_image_tb.sv` | **Complete** | Built with `SYNTHESIS`: every word on both boot ROM ports equals `hdl/boot_rom.hex` (`make verilator_boot_rom`). |
 | `hvl/data_arbiter_repro_tb.sv` | **Complete** | Two real `data_memory` masters contending through the shared registered arbiter. |
 | `hvl/mips32_1x2_irq_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_irq_boot.S` from the boot ROM, enable `hw_irq[5:0]` and log each interrupt's Cause on the peripheral port. Each line alone reaches both cores with only its `Cause.IP` bit set and ExcCode 0; nothing more is taken once the lines are masked; with `core_enable` = 01, core 1 takes nothing (`make verilator_irq`, 18 checks; fails with core 1's lines tied low or the lines reversed). |
 | `hvl/ll_sc_invalidation_tb.sv` | **Complete** | A remote store clears the LL reservation; the failed SC reports failure and makes no AHB store. |
@@ -861,7 +863,9 @@ data-phase response ownership while DDR inserts a wait state.
 |------|-------------|--------|
 | Core-level UVM regression | Validates the `mips32_1` core pipeline and architectural behavior. | Pass (2026-11-24) |
 | Dual-core wrapper simulation | Validates reset, primary boot, controlled secondary release, fetch progress, wait-state hold, simultaneous contention, and service to both cores. | 12/12 pass |
-| AHB decoder simulation | Validates all mapped windows, the unmapped response, and held DDR data-phase ownership. | 10/10 pass |
+| AHB decoder simulation | Validates all mapped windows, the unmapped response, and held DDR data-phase ownership. | 14/14 pass |
+| DDR simulation | Validates `kseg0`/`kseg1` loads, stores and fetches with both cores active. | 13/13 pass |
+| Boot ROM image simulation | Validates the constants the synthesis build reads. | 16,384 words on each port |
 | Data arbiter simulation | Validates that both simultaneous data masters hold requests through grant and reach the shared slave. | Pass; both addresses serviced |
 | LL/SC invalidation simulation | Validates SC success after LL, SC failure after a remote store, and suppression of the failed SC's bus store. | 5/5 pass |
 
@@ -906,7 +910,7 @@ make verilator_all
 ```
 
 Expected wrapper pass marker: `=== SUMMARY: 12 PASS, 0 FAIL ===` followed by `[TEST] PASSED`.
-The same target also reports `=== SUMMARY: 10 PASS, 0 FAIL ===` for the AHB decoder,
+The same target also reports `=== SUMMARY: 14 PASS, 0 FAIL ===` for the AHB decoder,
 `[PASS] Both data masters serviced` for the data-arbitration regression, and five `[PASS]`
 lines for the LL/SC invalidation bench.
 
@@ -918,8 +922,11 @@ Measured on 2026-12-19 for sky130 (`sky130_fd_sc_hd`), with `mips32_1` alone bes
 are **estimates from synthesis**: nothing has been placed or routed, so there is no wire delay
 and no clock tree. FPGA builds record their own use and timing in the board READMEs.
 
-The 64 KB boot ROM is **not in the area**: `boot_rom_ahb` loads no contents when `SYNTHESIS` is
-defined, so it synthesizes away.
+The 64 KB boot ROM is **not in the area**: at the time `boot_rom_ahb` loaded no contents when
+`SYNTHESIS` was defined, so it synthesized away. Since rev 1.5 it reads the constants in
+`hdl/boot_rom_image_pkg.sv` there, generated from `hdl/boot_rom.hex` by
+`scripts/boot_rom_image.py` (`make boot_rom_image`; rerun it after changing the hex file). Not
+synthesized since.
 The two shared caches **are** in it, as flip-flops, and they are small: 4 lines of 16 bytes
 each.
 
@@ -998,7 +1005,7 @@ The current physical memory map exposed by the AHB decoder is shown below.
 | Address Range | Purpose |
 |---|---|
 | 0x1FC0_0000–0x1FC0_FFFF | Boot ROM (64 KB; data reads on port A, instruction fetches on port B) |
-| 0x8000_0000–0x8FFF_FFFF | DDR / RAM (through the shared D-cache) |
+| 0x0000_0000–0x0FFF_FFFF | DDR / RAM (through the shared D-cache): `kseg0` `0x8000_0000`, `kseg1` `0xA000_0000` |
 | 0x1000_0000–0x1000_FFFF | Peripherals (`p_*`) |
 
 #### 10.1.1 Planned Peripheral Layout
@@ -1489,6 +1496,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 1.5 | 2026-12-21 | _pending_ | **DDR at physical `0x0000_0000`, boot ROM contents in synthesis builds.** The data decoder's DDR window moves from `0x8000_0000`, which the MMU never makes from `kseg0` or `kseg1`, to `0x0000_0000`. `ahb_decoder` selects a slave only as `HREADY` ends the address phase. With `SYNTHESIS` (not ISE) `boot_rom_ahb` reads `boot_rom_image_pkg`. New `mips32_1x2_ddr_tb` and `boot_rom_image_tb`; the first found three faults in the shared D-cache (sub-word stores cleared the other bytes, a transfer accepted as another completed was lost, an extra read after a fill corrupted the next miss), fixed in `ahb_direct_mapped_cache` and `direct_mapped_cache_controller`. `make verilator_all`'s benches pass (Verilator 5.052). Not synthesized. | `BUG-094`, `BUG-095` |
 | 1.4 | 2026-12-19 | `caac718c` | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
 | 1.3 | 2026-12-19 | `b14ad0df` | **32-entry TLB (FEAT-051 step 13).** Parameter `TLB_ENTRIES` (default 16) passes to every core. | |
 | 1.2 | 2026-12-19 | `12992561` | **1 KB TLB pages (FEAT-051 step 12).** Parameter `SMALL_PAGES` (default 0) passes to every core. | |

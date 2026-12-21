@@ -21,8 +21,8 @@ Verilator 5.048: 29 passed, 0 failed (the same 29 checks pass under Icarus).
 - One 64-bit AXI-Stream PCIe TLP receive/transmit path
 - One 256-bit MIG-style application interface
 
-The CPU-visible DDR window begins at `0x8000_0000`. Address bits
-`[4:2]` select one of eight 32-bit lanes in each 256-bit memory word.
+`mips32_1x2` places DDR at physical `0x0000_0000` (`kseg0` `0x8000_0000`); this
+block ignores address bits `[31:29]`. Address bits `[4:2]` select one of eight 32-bit lanes in each 256-bit memory word.
 
 ## Verification
 

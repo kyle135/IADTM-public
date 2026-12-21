@@ -20,7 +20,9 @@
 
 //=======================================================================================
 // ddr2_controller — MIG 7-series native-app style DDR2 controller
-// Outputs: ui_clk (SoC clock domain), ui_clk_sync_rst, init_calib_complete
+// Runs on the SoC clock and returns its app interface on that clock, as LiteDRAM's user
+// port does; it supplies no clock or reset to the SoC (BUG-096). o_app_rdy stays low until
+// init_calib_complete, so an early access waits.
 // MIG app: cmd/addr/en/rdy  +  wdf_data/mask/wren/end/rdy  +  rd_data/valid/end
 //=======================================================================================
 (* blackbox *)
@@ -28,7 +30,7 @@ module ddr2_controller (
     //------------------------------------------//---------------------------------------
     // System clock / reset                     // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire         i_sys_clk,              // Board oscillator input
+    input  wire         i_sys_clk,              // SoC clock; the app interface is synchronous to it
     input  wire         i_sys_rst_n,            // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // DDR2 physical interface (x32)            // Descriptions
@@ -48,10 +50,8 @@ module ddr2_controller (
     inout  wire [ 3:0]  t_ddr2_dqs_n,           // Data strobe −
     output wire [ 1:0]  o_ddr2_odt,             // On-die termination
     //------------------------------------------//---------------------------------------
-    // UI clock and status outputs              // Descriptions
+    // Status output                            // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire         o_ui_clk,               // UI clock — drives all SoC logic
-    output wire         o_ui_clk_sync_rst,       // Synchronous reset in ui_clk domain
     output wire         o_init_calib_complete,   // DDR2 calibration complete
     //------------------------------------------//---------------------------------------
     // MIG native app interface (slave)         // Descriptions

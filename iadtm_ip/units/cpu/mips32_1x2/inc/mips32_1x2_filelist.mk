@@ -29,6 +29,7 @@ ALL_VERILOG_INCLUDE += $(MIPS32_1X2_INCLUDE)
 ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1X2_HDL_DIRECTORY)/ahb_decoder.sv \
+	$(MIPS32_1X2_HDL_DIRECTORY)/boot_rom_image_pkg.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/boot_rom_ahb.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/mips32_1x2.sv
 

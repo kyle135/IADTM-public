@@ -110,9 +110,13 @@ module periph_top
             ahb_addr_r  <= '0;
             hready_r    <= 1'b1;
         end else begin
-            ahb_sel_r   <= HSEL & HTRANS[1];
-            ahb_write_r <= HWRITE;
-            ahb_addr_r  <= HADDR;
+            // Hold the transfer through its wait state: the address phase ended with it, and
+            // the master may already show IDLE or another address (as behind ahb_arbiter).
+            if (hready_r) begin
+                ahb_sel_r   <= HSEL & HTRANS[1];
+                ahb_write_r <= HWRITE;
+                ahb_addr_r  <= HADDR;
+            end
             // Insert 1 wait state at the start of any read transaction:
             //   hready_r goes LOW when a new read address phase is seen.
             //   It returns HIGH next cycle (= data phase), at which point
@@ -314,7 +318,7 @@ module periph_top
             rxd_prev <= rxd_s1;
 
             // Clear rx_valid when UART_DATA is read (address phase)
-            if (rd_uart_data && !HWRITE)
+            if (rd_uart_data)
                 rx_valid_r <= 1'b0;
 
             case (rx_state_r)

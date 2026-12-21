@@ -38,6 +38,7 @@ CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/program_counter/hdl/program_counter.sv \
     $(IADTM_IP)/units/cpu/mips32_1/registers/hdl/registers.sv \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/ahb_decoder.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_image_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/mips32_1x2.sv
 
@@ -46,6 +47,7 @@ AHB_HDL := \
     $(IADTM_IP)/units/ahb/periph_top/hdl/periph_top.sv
 
 BASIC_LOGIC_HDL := \
+    $(IADTM_IP)/units/basic_synchronous_logic/synchronizer/reset_synchronizer/hdl/reset_synchronizer.sv \
     $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_and.sv \
     $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nor.sv \
     $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_or.sv \

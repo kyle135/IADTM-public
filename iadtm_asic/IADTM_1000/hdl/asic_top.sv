@@ -16,7 +16,8 @@
 //        - Peripheral subsystem: GPIO + UART0 + Timer0 (periph_top)
 //        - Off-chip SRAM controller (axim_sram — AXI4-Lite slave, fabric stub, Phase 3)
 //        - UART1 AXI4-MM UART (axim_uart — fabric stub, Phase 3)
-//      2-FF reset synchronizer bridges board async reset into the DDR2 ui_clk domain.
+//      The SoC runs on i_clk; reset_synchronizer releases i_rst_n in that domain. The DDR2
+//      controller takes the same clock, so the CPU boots from ROM before DDR2 is ready (BUG-096).
 //
 //  Date:        2026-05-01
 //---------------------------------------------------------------------------------------
@@ -27,11 +28,12 @@ module asic_top
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter integer SRAM_ADDRESS_WIDTH = 18,  // SRAM address bus width in bits
-    parameter integer SRAM_DATA_WIDTH    = 16   // SRAM data bus width in bits
+    parameter integer SRAM_DATA_WIDTH    = 16,  // SRAM data bus width in bits
+    parameter integer CLK_FREQ = 100_000_000    // i_clk frequency in Hz (UART1 baud rate)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire                          i_clk,              // Board oscillator (feeds DDR2 ctrl)
+    input  wire                          i_clk,              // SoC clock, from the board oscillator
     input  wire                          i_rst_n,             // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // DDR2 physical interface (x32, 256 MB)    // Descriptions
@@ -102,34 +104,25 @@ module asic_top
     localparam int AXB = AXD / 8;   // AXI byte-strobe width (derived)
     localparam int AXR =   2;       // AXI response width
 
+    // SoC clock and reset — the pads, not the DDR2 controller (BUG-096)
     //-----------------------------------------------------------------------------------
-    // DDR2 controller clock / reset outputs
-    //-----------------------------------------------------------------------------------
-    wire        w_ui_clk;               // UI clock from DDR2 controller (drives all SoC)
-    wire        w_ui_clk_sync_rst;      // Synchronous reset from DDR2 controller
+    wire        w_soc_clk = i_clk;      // Clock of all SoC logic
+    wire        w_cpu_rst_n;            // Asserts with i_rst_n, released on w_soc_clk
     wire        w_ddr2_init_calib_complete; // DDR2 calibration done flag
 
-    //-----------------------------------------------------------------------------------
-    // 2-FF reset synchronizer — board async reset → w_ui_clk domain
-    //-----------------------------------------------------------------------------------
-    reg [1:0] r_cpu_rst_n_sync;
-
-    always_ff @(posedge w_ui_clk or negedge i_rst_n) begin
-        if (!i_rst_n)
-            r_cpu_rst_n_sync <= 2'b00;
-        else
-            r_cpu_rst_n_sync <= {r_cpu_rst_n_sync[0], ~w_ui_clk_sync_rst};
-    end
-
-    wire w_cpu_rst_n = r_cpu_rst_n_sync[1];
+    reset_synchronizer u_reset_synchronizer (
+        .i_clk                  ( w_soc_clk                  ), // [I][1]     SoC clock
+        .i_async_rst_n          ( i_rst_n                    ), // [I][1]     Reset pad
+        .o_rst_n                ( w_cpu_rst_n                )  // [O][1]     SoC reset
+    );
 
     //-----------------------------------------------------------------------------------
-    // Heartbeat counter — ~0.75 Hz at 100 MHz ui_clk (bit[26] of 27-bit counter)
+    // Heartbeat counter — ~0.75 Hz at 100 MHz (bit[26] of 27-bit counter)
     //-----------------------------------------------------------------------------------
     reg [26:0] r_heartbeat_cnt;
 
-    always_ff @(posedge w_ui_clk or negedge i_rst_n) begin
-        if (!i_rst_n)
+    always_ff @(posedge w_soc_clk or negedge w_cpu_rst_n) begin
+        if (!w_cpu_rst_n)
             r_heartbeat_cnt <= 27'd0;
         else
             r_heartbeat_cnt <= r_heartbeat_cnt + 27'd1;
@@ -322,7 +315,7 @@ module asic_top
         //-----------------------------------//------------------------------------------
         // System clock / reset             // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .i_sys_clk              ( i_clk                      ), // [I][1]     Board oscillator
+        .i_sys_clk              ( w_soc_clk                  ), // [I][1]     SoC clock
         .i_sys_rst_n            ( i_rst_n                     ), // [I][1]     Active-low reset
         //-----------------------------------//------------------------------------------
         // DDR2 physical interface          // Direction, width, description
@@ -342,10 +335,8 @@ module asic_top
         .t_ddr2_dqs_n           ( t_ddr2_dqs_n               ), // [IO][4]    DQS−
         .o_ddr2_odt             ( o_ddr2_odt                 ), // [O][2]     ODT
         //-----------------------------------//------------------------------------------
-        // UI clock and status              // Direction, width, description
+        // Status                           // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .o_ui_clk               ( w_ui_clk                   ), // [O][1]     UI clock (SoC clock)
-        .o_ui_clk_sync_rst      ( w_ui_clk_sync_rst          ), // [O][1]     UI sync reset
         .o_init_calib_complete  ( w_ddr2_init_calib_complete ), // [O][1]     DDR2 ready
         //-----------------------------------//------------------------------------------
         // MIG native app interface         // Direction, width, description
@@ -372,7 +363,7 @@ module asic_top
         //-----------------------------------//------------------------------------------
         // Clocks / resets                  // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .i_sys_clk              ( i_clk                      ), // [I][1]    System clock
+        .i_sys_clk              ( w_soc_clk                  ), // [I][1]    System clock
         .i_pcie_refclk          ( i_pcie_refclk              ), // [I][1]    100 MHz PCIe ref
         .i_pcie_perst_n         ( i_pcie_perst_n             ), // [I][1]    PCIe fundamental rst
         //-----------------------------------//------------------------------------------
@@ -415,7 +406,7 @@ module asic_top
         //-----------------------------------//------------------------------------------
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .clk                    ( w_ui_clk                   ), // [I][1]    MIG UI clock
+        .clk                    ( w_soc_clk                  ), // [I][1]    SoC clock
         .rst_n                   ( w_cpu_rst_n                 ), // [I][1]    Sync reset (2-FF)
         //-----------------------------------//------------------------------------------
         // Port 0 — CPU instruction bus     // Direction, width, description
@@ -477,7 +468,7 @@ module asic_top
         //-----------------------------------//------------------------------------------
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .cpu_clk                ( w_ui_clk                   ), // [I][1]    CPU clock (= ui_clk)
+        .cpu_clk                ( w_soc_clk                  ), // [I][1]    SoC clock
         .cpu_rst_n               ( w_cpu_rst_n                 ), // [I][1]    CPU reset (2-FF sync)
         .core_enable            ( 2'b11                      ), // [I][2]    Start both cores
         //-----------------------------------//------------------------------------------
@@ -529,7 +520,7 @@ module asic_top
         //-----------------------------------//------------------------------------------
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .clk                    ( w_ui_clk                   ), // [I][1]    SoC clock
+        .clk                    ( w_soc_clk                  ), // [I][1]    SoC clock
         .rst_n                   ( w_cpu_rst_n                 ), // [I][1]    Active-low reset
         //-----------------------------------//------------------------------------------
         // AHB slave (from CPU p-bus)       // Direction, width, description
@@ -575,7 +566,7 @@ module asic_top
     (   //-----------------------------------------//------------------------------------
         // Clock and reset                         // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .i_clk                  ( w_ui_clk                   ), // [I][1]          SoC clock
+        .i_clk                  ( w_soc_clk                  ), // [I][1]          SoC clock
         .i_rst_n                ( w_cpu_rst_n                ), // [I][1]          Active-low reset (2-FF sync)
         //-----------------------------------------//------------------------------------
         // AXI4-Lite slave (TODO Phase 3: crossbar) // Direction, width, description
@@ -619,12 +610,12 @@ module asic_top
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .CLK_FREQ               ( 100000000                  )) // 100 MHz SoC clock
+        .CLK_FREQ               ( CLK_FREQ                   )) // SoC clock frequency
     u_axim_uart_1
     (   //-----------------------------------------//------------------------------------
         // AXI global                              // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .s_axim_clk             ( w_ui_clk                   ), // [I][1]   SoC clock
+        .s_axim_clk             ( w_soc_clk                  ), // [I][1]   SoC clock
         .s_axim_rst_n            ( w_cpu_rst_n                 ), // [I][1]   Active-low reset
         //-----------------------------------------//------------------------------------
         // AXI write address channel               // Direction, width, description

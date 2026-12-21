@@ -19,7 +19,7 @@
 //   5. PCIe port held idle (pcie_rx_tready=1, all TX outputs=0)
 //
 // Address/Data Mapping:
-//   DDR window base : 32'h8000_0000
+//   DDR window base : physical 32'h0000_0000 in mips32_1x2 (bits [31:29] are ignored here)
 //   MIG word size   : 256 bits = 32 bytes
 //   app_addr[26:0]  = {3'b0, ahb_addr[28:5]}  (byte_addr - base) >> 5
 //   word_sel        = ahb_addr[4:2]            (which 32-bit lane in burst)

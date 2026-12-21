@@ -6,6 +6,8 @@
 //
 // The ROM is loaded at simulation time (and FPGA BRAM init) from HEX_FILE
 // using $readmemh.  Unspecified words default to 32'h0000_0000 (NOP).
+// With SYNTHESIS defined and no XILINX_ISE (the ASIC flow) the contents are the
+// constants of boot_rom_image_pkg, generated from hdl/boot_rom.hex (BUG-095).
 //
 // AHB protocol:
 //   Address phase (cycle N) : HSEL & HTRANS[1] — word address registered.
@@ -62,18 +64,24 @@ module boot_rom_ahb
     //=========================================================================
     // ROM Array — initialised from HEX_FILE; remaining words = 0 (NOP)
     //=========================================================================
-    reg [D-1:0] rom [0:DEPTH_WORDS-1];
 
-    // Simulation and FPGA synthesis load HEX_FILE; the ASIC flow (SYNTHESIS
-    // without an FPGA vendor macro) leaves the array uninitialized. XST 14.7
+    // Simulation and XST load HEX_FILE; with SYNTHESIS alone (the ASIC flow) there
+    // is no array, only boot_rom_image_pkg's constants (see the read mux). XST 14.7
     // (the ML505 build defines both SYNTHESIS and XILINX_ISE) infers an
     // initialized block RAM from this $readmemh.
 `ifdef XILINX_ISE
+    reg [D-1:0] rom [0:DEPTH_WORDS-1];
     initial begin
         $readmemh(HEX_FILE, rom);
     end
 `elsif SYNTHESIS
+    `define BOOT_ROM_CONSTANTS
+    // The constants hold hdl/boot_rom.hex only: refuse any other image.
+    if (HEX_FILE != "boot_rom.hex" && HEX_FILE != "hdl/boot_rom.hex") begin : gen_bad_image
+        $error("boot_rom_ahb: the SYNTHESIS build holds hdl/boot_rom.hex, not HEX_FILE");
+    end
 `else
+    reg [D-1:0] rom [0:DEPTH_WORDS-1];
     initial begin
         $readmemh(HEX_FILE, rom);
     end
@@ -105,8 +113,14 @@ module boot_rom_ahb
     //=========================================================================
     // Read Data Mux (combinational from registered address)
     //=========================================================================
+`ifdef BOOT_ROM_CONSTANTS
+    assign HRDATA   = boot_rom_image_pkg::boot_rom_word(32'(addr_r));
+    assign B_HRDATA = boot_rom_image_pkg::boot_rom_word(32'(b_addr_r));
+    `undef BOOT_ROM_CONSTANTS
+`else
     assign HRDATA   = rom[addr_r];
     assign B_HRDATA = rom[b_addr_r];
+`endif
 
     //=========================================================================
     // HREADY — always asserted (single-cycle response, no wait states)

@@ -44,6 +44,7 @@ module direct_mapped_cache_controller_tb;
         .cpu_addr (cpu_addr),
         .cpu_we   (cpu_we),
         .cpu_wdata(cpu_wdata),
+        .cpu_be   (4'b1111),
         .cpu_ack  (cpu_ack),
         .cpu_rdata(cpu_rdata),
         .mem_req  (mem_req),

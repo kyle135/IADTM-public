@@ -13,7 +13,9 @@ The design is intentionally focused on correctness of the basic control flow rat
 
 ## What is implemented
 
-- AHB-Lite slave-side request capture for incoming single-word transactions.
+- AHB-Lite slave-side request capture for incoming byte, halfword and word transfers; a store changes only the bytes that `HSIZE` and `HADDR[1:0]` select.
+- A transfer whose address phase ends in the cycle the one before it completes is accepted, as another master's does behind `ahb_arbiter`.
+- A line fill or write-back makes exactly four downstream transfers.
 - AHB-Lite master-side memory bridge that issues downstream word-at-a-time transfers.
 - Integration with the direct-mapped write-back cache controller.
 - A directed smoke testbench that exercises hit, miss, same-line, distinct-line, and dirty-line behavior.
@@ -63,7 +65,10 @@ The smoke testbench in `hvl/ahb_direct_mapped_cache_tb.sv` currently covers:
 - distinct-entry access behavior,
 - miss fill behavior,
 - dirty-line replacement behavior,
-- a follow-on transaction acceptance regression.
+- a follow-on transaction acceptance regression,
+- byte and halfword stores on a hit and on a miss,
+- a read pipelined behind another read,
+- the number of downstream transfers a line fill makes.
 
 These cases are enough to validate the main state transitions in the wrapper and controller without introducing a heavier UVM-style environment.
 
@@ -76,14 +81,14 @@ cd iadtm_ip/units/ahb/ahb_direct_mapped_cache
 make verilator_all
 ```
 
-Expected result: the testbench prints `SIMULATION PASS` (Verilator 5.052, 2026-10-26); any failed
+Expected result: the testbench prints `SIMULATION PASS` (Verilator 5.052, 2026-12-21); any failed
 check prints `SIMULATION FAIL` with the reason.
 
 ## Current limitations
 
 This unit is still intentionally lightweight. The main remaining gaps are:
 
-- no full AHB timing-contract model for back-to-back pipelined transfers,
+- no full AHB timing-contract model (one pipelined pair of reads is checked),
 - no exhaustive protocol-level stress testing,
 - no formal modeling of corner cases around repeated miss/write-back sequences,
 - no broader integration testing with surrounding AHB infrastructure.

@@ -1,0 +1,111 @@
+// mips32_1x2_ddr_tb boot image, one 32-bit word per line, from hvl/mips32_1x2_ddr_boot.S
+// (llvm-mc -triple=mipsel -mcpu=mips32). Word n is at kseg1 0xBFC0_0000 + 4n.
+3c17b000  // 0x000  lui $23, 0xb000
+3c108000  // 0x004  lui $16, 0x8000
+3c11a000  // 0x008  lui $17, 0xa000
+40087801  // 0x00c  mfc0 $8, $15, 0x1
+310803ff  // 0x010  andi $8, $8, 0x3ff
+15000040  // 0x014  bnez $8, 0x118
+00000000  // 0x018  nop
+3c08c0de  // 0x01c  lui $8, 0xc0de
+02004825  // 0x020  move $9, $16
+240a0040  // 0x024  addiu $10, $zero, 0x40
+ad280000  // 0x028  sw $8, 0x0($9)
+25080011  // 0x02c  addiu $8, $8, 0x11
+254affff  // 0x030  addiu $10, $10, -0x1
+1540fffc  // 0x034  bnez $10, 0x28
+25290004  // 0x038  addiu $9, $9, 0x4
+3c08c0de  // 0x03c  lui $8, 0xc0de
+02204825  // 0x040  move $9, $17
+240a0040  // 0x044  addiu $10, $zero, 0x40
+00001825  // 0x048  move $3, $zero
+8d2b0000  // 0x04c  lw $11, 0x0($9)
+11680002  // 0x050  beq $11, $8, 0x5c
+25080011  // 0x054  addiu $8, $8, 0x11
+24630001  // 0x058  addiu $3, $3, 0x1
+254affff  // 0x05c  addiu $10, $10, -0x1
+1540fffa  // 0x060  bnez $10, 0x4c
+25290004  // 0x064  addiu $9, $9, 0x4
+aee30000  // 0x068  sw $3, 0x0($23)
+3c081122  // 0x06c  lui $8, 0x1122
+35083344  // 0x070  ori $8, $8, 0x3344
+ae280200  // 0x074  sw $8, 0x200($17)
+240900aa  // 0x078  addiu $9, $zero, 0xaa
+a2290201  // 0x07c  sb $9, 0x201($17)
+24095566  // 0x080  addiu $9, $zero, 0x5566
+a6290202  // 0x084  sh $9, 0x202($17)
+8e020200  // 0x088  lw $2, 0x200($16)
+aee20004  // 0x08c  sw $2, 0x4($23)
+3c0c8fff  // 0x090  lui $12, 0x8fff
+358cfffc  // 0x094  ori $12, $12, 0xfffc
+3c080dd2  // 0x098  lui $8, 0xdd2
+ad880000  // 0x09c  sw $8, 0x0($12)
+04110038  // 0x0a0  bal 0x184
+00000000  // 0x0a4  nop
+3c0cafff  // 0x0a8  lui $12, 0xafff
+358cfffc  // 0x0ac  ori $12, $12, 0xfffc
+8d820000  // 0x0b0  lw $2, 0x0($12)
+aee20008  // 0x0b4  sw $2, 0x8($23)
+3c09bfc0  // 0x0b8  lui $9, 0xbfc0
+352901a4  // 0x0bc  ori $9, $9, 0x1a4
+260a1000  // 0x0c0  addiu $10, $16, 0x1000
+240b0004  // 0x0c4  addiu $11, $zero, 0x4
+8d280000  // 0x0c8  lw $8, 0x0($9)
+ad480000  // 0x0cc  sw $8, 0x0($10)
+25290004  // 0x0d0  addiu $9, $9, 0x4
+256bffff  // 0x0d4  addiu $11, $11, -0x1
+1560fffb  // 0x0d8  bnez $11, 0xc8
+254a0004  // 0x0dc  addiu $10, $10, 0x4
+04110028  // 0x0e0  bal 0x184
+00000000  // 0x0e4  nop
+26191000  // 0x0e8  addiu $25, $16, 0x1000
+00001025  // 0x0ec  move $2, $zero
+0320f809  // 0x0f0  jalr $25
+00000000  // 0x0f4  nop
+aee2000c  // 0x0f8  sw $2, 0xc($23)
+26391000  // 0x0fc  addiu $25, $17, 0x1000
+00001025  // 0x100  move $2, $zero
+0320f809  // 0x104  jalr $25
+00000000  // 0x108  nop
+aee20010  // 0x10c  sw $2, 0x10($23)
+1000ffff  // 0x110  b 0x110
+00000000  // 0x114  nop
+3c128002  // 0x118  lui $18, 0x8002
+24130008  // 0x11c  addiu $19, $zero, 0x8
+00001825  // 0x120  move $3, $zero
+3c081c01  // 0x124  lui $8, 0x1c01
+02404825  // 0x128  move $9, $18
+240a0040  // 0x12c  addiu $10, $zero, 0x40
+01006025  // 0x130  move $12, $8
+ad280000  // 0x134  sw $8, 0x0($9)
+25080035  // 0x138  addiu $8, $8, 0x35
+254affff  // 0x13c  addiu $10, $10, -0x1
+1540fffc  // 0x140  bnez $10, 0x134
+25290004  // 0x144  addiu $9, $9, 0x4
+02404825  // 0x148  move $9, $18
+240a0040  // 0x14c  addiu $10, $zero, 0x40
+8d2b0000  // 0x150  lw $11, 0x0($9)
+116c0002  // 0x154  beq $11, $12, 0x160
+258c0035  // 0x158  addiu $12, $12, 0x35
+24630001  // 0x15c  addiu $3, $3, 0x1
+254affff  // 0x160  addiu $10, $10, -0x1
+1540fffa  // 0x164  bnez $10, 0x150
+25290004  // 0x168  addiu $9, $9, 0x4
+2673ffff  // 0x16c  addiu $19, $19, -0x1
+1660ffed  // 0x170  bnez $19, 0x128
+00000000  // 0x174  nop
+aee30100  // 0x178  sw $3, 0x100($23)
+1000ffe4  // 0x17c  b 0x110
+00000000  // 0x180  nop
+240d0010  // 0x184  addiu $13, $zero, 0x10
+260e4000  // 0x188  addiu $14, $16, 0x4000
+8dc00000  // 0x18c  lw $zero, 0x0($14)
+25adffff  // 0x190  addiu $13, $13, -0x1
+15a0fffd  // 0x194  bnez $13, 0x18c
+25ce0010  // 0x198  addiu $14, $14, 0x10
+03e00008  // 0x19c  jr $ra
+00000000  // 0x1a0  nop
+3c02f37c  // 0x1a4  lui $2, 0xf37c
+03e00008  // 0x1a8  jr $ra
+34424ed0  // 0x1ac  ori $2, $2, 0x4ed0
+00000000  // 0x1b0  nop

@@ -49,18 +49,9 @@ module ahb_direct_mapped_cache_tb;
         end
     end
 
-    always @(posedge clk) begin
-        if (!rst_n) begin
-            // No active transaction should be observed while reset is asserted.
-        end else begin
-            if (s_hsel && s_htrans[1] && s_hready !== 1'b0) begin
-                if (s_hwrite && s_hsize !== 3'b010) begin
-                    $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: unsupported transfer size");
-                    $fatal(1);
-                end
-            end
-        end
-    end
+    // Transfers accepted by the memory
+    int m_xfers = 0;
+    always @(posedge clk) if (m_hsel && m_hready && m_htrans[1]) m_xfers++;
 
     assign m_hrdata = mem_read_word(m_haddr);
 
@@ -122,25 +113,25 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    // A write into an idle bridge: HREADY is high in its address phase and stays high once
+    // the transfer is done. The line fill before it is given time to end, and the signals
+    // move after the edge, so the result doesn't depend on the simulator's event order.
     task automatic drive_ahb_write_and_wait_ready(input logic [A-1:0] addr, input logic [D-1:0] data);
         begin
-            s_hsel = 1'b1;
-            s_htrans = 2'b10;
-            s_hwrite = 1'b1;
-            s_haddr = addr;
-            s_hwdata = data;
-            @(posedge clk);
+            s_hsel = 1'b0; s_htrans = 2'b00;
+            repeat (60) @(posedge clk);
             #1;
             if (s_hready !== 1'b1) begin
-                $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected HREADY high at the first sampled cycle");
+                $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected HREADY high while the bridge is idle");
                 $fatal(1);
             end
-            s_htrans = 2'b00;
-            repeat (4) @(posedge clk);
-            #1;
-            if (s_hready !== 1'b1) begin
-                $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected HREADY to remain high after the transfer completes");
-                $fatal(1);
+            ahb_beat(addr, 3'b010, data);
+            repeat (4) begin
+                if (s_hready !== 1'b1) begin
+                    $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected HREADY to remain high after the transfer completes");
+                    $fatal(1);
+                end
+                @(posedge clk); #1;
             end
         end
     endtask
@@ -190,7 +181,7 @@ module ahb_direct_mapped_cache_tb;
             s_hwdata = data1;
             @(posedge clk);
 
-            // Sample #1 after the edge, as drive_ahb_write_and_wait_ready does: at the
+            // Sample #1 after the edge, not at it: at the
             // edge itself the DUT's state flop may not have updated yet, and Questa and
             // that simulator order it differently (VER-061).
             repeat (2) begin
@@ -238,6 +229,30 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    // One transfer with AHB timing: the address for one phase, the data in the next
+    task automatic ahb_beat(input logic [A-1:0] addr, input logic [2:0] size, input logic [D-1:0] data);
+        @(posedge clk); #1;
+        s_hsel = 1'b1; s_htrans = 2'b10; s_hwrite = 1'b1; s_hsize = size; s_haddr = addr;
+        @(posedge clk); #1;
+        s_hsel = 1'b0; s_htrans = 2'b00; s_hwrite = 1'b0; s_hwdata = data;
+        while (!s_hready) begin @(posedge clk); #1; end
+        @(posedge clk); #1;
+        s_hsize = 3'b010;
+    endtask
+
+    task automatic expect_beat(input logic [A-1:0] addr, input logic [D-1:0] expected);
+        @(posedge clk); #1;
+        s_hsel = 1'b1; s_htrans = 2'b10; s_hwrite = 1'b0; s_hsize = 3'b010; s_haddr = addr;
+        @(posedge clk); #1;
+        s_hsel = 1'b0; s_htrans = 2'b00;
+        while (!s_hready) begin @(posedge clk); #1; end
+        if (s_hrdata !== expected) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: 0x%h reads %h, expected %h", addr, s_hrdata, expected);
+            $fatal(1);
+        end
+        @(posedge clk); #1;
+    endtask
+
     initial begin
         integer i;
         for (i = 0; i < MEM_DEPTH; i = i + 1) begin
@@ -266,7 +281,7 @@ module ahb_direct_mapped_cache_tb;
         // Timing regression: verify the slave bridge remains ready after a
         // completed transfer and can accept a follow-on transaction.
         drive_ahb_write_and_wait_ready(32'h0000_0044, 32'h1122_3344);
-        drive_ahb_read(32'h0000_0044);
+        expect_beat(32'h0000_0044, 32'h1122_3344);
 
         // Slow-memory timing regression: the miss-fill path should complete
         // cleanly even when the downstream memory response is delayed.
@@ -316,6 +331,53 @@ module ahb_direct_mapped_cache_tb;
         // then exercise a follow-on transaction once the first one has completed.
         drive_ahb_write_while_busy(32'h0000_0058, 32'h9999_aaaa,
                                     32'h0000_005c, 32'hbbbb_cccc);
+
+        // Byte and halfword writes change only their own bytes, on a hit and on a miss
+        // (0x64-0x6C is in no line yet, or in one that holds the marker from memory).
+        s_hsize = 3'b010;
+        repeat (20) @(posedge clk);
+        ahb_beat(32'h0000_0068, 3'b010, 32'h1122_3344);
+        ahb_beat(32'h0000_0069, 3'b000, 32'h0000_AA00);
+        ahb_beat(32'h0000_006a, 3'b001, 32'h5566_0000);
+        expect_beat(32'h0000_0068, 32'h5566_AA44);
+        for (i = 0; i < 4; i = i + 1) mem_write_word(32'h0000_00d0 + 4 * i, 32'hA0A1_A2A0 + i);
+        for (i = 0; i < 4; i = i + 1) begin
+            ahb_beat(32'h0000_0010, 3'b010, 32'h0);     // the same line index: evict
+            ahb_beat(32'h0000_00d1 + 4 * i, 3'b000, 32'h0000_7700);
+            expect_beat(32'h0000_00d0 + 4 * i, 32'hA0A1_77A0 + i);
+        end
+
+        // A read whose address phase ends in the cycle the transfer before it completes,
+        // as another master's does behind ahb_arbiter
+        ahb_beat(32'h0000_0068, 3'b010, 32'h0000_1111);
+        ahb_beat(32'h0000_006c, 3'b010, 32'h0000_2222);
+        s_hsel = 1'b1; s_htrans = 2'b10; s_hwrite = 1'b0; s_hsize = 3'b010; s_haddr = 32'h0000_0068;
+        @(posedge clk); #1;
+        s_haddr = 32'h0000_006c;
+        while (!s_hready) begin @(posedge clk); #1; end
+        if (s_hrdata !== 32'h0000_1111) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: first pipelined read %h", s_hrdata);
+            $fatal(1);
+        end
+        @(posedge clk); #1;
+        s_hsel = 1'b0; s_htrans = 2'b00;
+        while (!s_hready) begin @(posedge clk); #1; end
+        if (s_hrdata !== 32'h0000_2222) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: second pipelined read %h", s_hrdata);
+            $fatal(1);
+        end
+
+        // A miss on a clean line reads its four words and nothing more. An extra read's late
+        // answer would be taken for the first word of the next miss.
+        expect_beat(32'h0000_0010, mem_read_word(32'h0000_0010));
+        repeat (20) @(posedge clk);
+        m_xfers = 0;
+        expect_beat(32'h0000_00d0, mem_read_word(32'h0000_00d0));
+        repeat (20) @(posedge clk);
+        if (m_xfers != 4) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: a line fill made %0d transfers, expected 4", m_xfers);
+            $fatal(1);
+        end
 
         $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;

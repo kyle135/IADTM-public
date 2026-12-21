@@ -107,7 +107,8 @@ Cycle 10: RESPOND — cpu_ack=1
 
 ### Write Hit (2 cycles)
 
-Same as read hit, but in RESPOND the target word is overwritten and dirty is set to 1.
+Same as read hit, but in RESPOND the bytes of the target word that `cpu_be` enables are
+overwritten and dirty is set to 1.
 
 ### Write Miss
 
@@ -159,6 +160,7 @@ stateDiagram-v2
 | `cpu_addr`  | in  | 32    | Request address (must be word-aligned, bits [1:0]=0)   |
 | `cpu_we`    | in  | 1     | 1 = write, 0 = read                                    |
 | `cpu_wdata` | in  | 32    | Data to write (ignored on reads)                       |
+| `cpu_be`    | in  | 4     | Byte enables of a write (bit n: `cpu_wdata[8n+7:8n]`)  |
 | `cpu_ack`   | out | 1     | Goes high for one cycle when the transaction completes |
 | `cpu_rdata` | out | 32    | Read data, valid during the cycle cpu_ack is high      |
 | `mem_req`   | out | 1     | Cache requests a memory transaction                    |

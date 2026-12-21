@@ -12,7 +12,7 @@
 //
 // Register usage:
 //   $t0 = 0x1000_0000 (PERI_BASE — physical address of peripheral bus window)
-//   $s0 = 0x8000_0000 (DDR_BASE  — physical address of DDR window)
+//   $s0 = 0x8000_0000 (DDR_BASE  — kseg0 address of the DDR window, physical 0x0000_0000)
 //   $a0 = character to print (argument to putchar)
 //   $ra = return address (set by JAL)
 //   $t1,$t2,$t3 = scratch

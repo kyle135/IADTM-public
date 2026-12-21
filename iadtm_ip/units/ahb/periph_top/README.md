@@ -66,7 +66,9 @@ graph TD
 - **Data phase:** `HWDATA` valid; registered address/write used to commit.
 - `HREADY` stays high for writes and for ignored cycles. A read inserts one wait
   state (`HREADY = 0` for one cycle); the master holds the transfer until `HREADY`
-  returns high, then samples `HRDATA`.
+  returns high, then samples `HRDATA`. The address phase is taken only while `HREADY` is
+  high and held through the wait state, so the next master's address, or none, may be on
+  the bus by then.
 - `HADDR[31:16]` is not decoded; the window is selected by `HSEL`.
 
 ### Ports (partial — see source for full list)
@@ -101,6 +103,7 @@ graph TD
 | T10 | Reserved window (`0x00C0`–`0xFFFC`): writes ignored, reads return 0 |
 | T11 | Unmapped words and block edges (`0x003C`/`0x0040`, `0x007C`/`0x0080`, `0x00BC`/`0x00C0`) do not alias; `GPIO_DATA_IN` is read-only |
 | T12 | `HADDR[31:16]` ignored, so full `0x1000_xxxx` addresses reach the same registers |
+| T13 | The master drops the address during a read's wait state, as `ahb_arbiter` does; the read data and the UART receive flag are still right |
 
 Run with `make verilator_all` from this directory; a pass ends with `[TEST] PASSED`.
 

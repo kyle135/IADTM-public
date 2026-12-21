@@ -15,7 +15,7 @@
 // Default map:
 //   0x1FC0_0000 .. 0x1FC0_FFFF — Boot ROM  (64 KB, MIPS32 kseg1 reset vector physical address)
 //   0x1000_0000 .. 0x1000_FFFF — Peripherals (64 KB)
-//   0x8000_0000 .. 0x8FFF_FFFF — DDR2 (256 MB)
+//   0x0000_0000 .. 0x0FFF_FFFF — DDR2 (256 MB): kseg0 0x8000_0000 and kseg1 0xA000_0000 (BUG-094)
 //============================================================================
 
 module ahb_decoder
@@ -28,7 +28,7 @@ module ahb_decoder
     parameter [A-1:0] BOOT_MASK = 32'hFFFF_0000,  // 64 KB window
     parameter [A-1:0] PERI_BASE = 32'h1000_0000,
     parameter [A-1:0] PERI_MASK = 32'hFFFF_0000,
-    parameter [A-1:0] DDR_BASE  = 32'h8000_0000,
+    parameter [A-1:0] DDR_BASE  = 32'h0000_0000,
     parameter [A-1:0] DDR_MASK  = 32'hF000_0000
 )(
     input  wire             clk,
@@ -79,9 +79,13 @@ module ahb_decoder
     // ================================================================
     // Address decode
     // ================================================================
-    wire sel_boot = m_HSEL && ((m_HADDR & BOOT_MASK) == BOOT_BASE);
-    wire sel_peri = m_HSEL && ((m_HADDR & PERI_MASK) == PERI_BASE);
-    wire sel_ddr  = m_HSEL && ((m_HADDR & DDR_MASK)  == DDR_BASE);
+    // A slave sees an address phase only in the cycle it ends (m_HREADY high). While another
+    // slave stretches the data phase before it, the address phase is still pending, and a slave
+    // without an HREADY input would take it early, and again every cycle.
+    wire w_sel    = m_HSEL && m_HREADY;
+    wire sel_boot = w_sel && ((m_HADDR & BOOT_MASK) == BOOT_BASE);
+    wire sel_peri = w_sel && ((m_HADDR & PERI_MASK) == PERI_BASE);
+    wire sel_ddr  = w_sel && ((m_HADDR & DDR_MASK)  == DDR_BASE);
 
     // ================================================================
     // Forward address phase signals to all slaves (only HSEL differs)

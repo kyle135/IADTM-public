@@ -130,7 +130,7 @@ module ahb_decoder_tb;
 
         @(negedge clk);
         s2_HREADY = 1'b0;
-        drive_address(32'h8123_4560);
+        drive_address(32'h0123_4560);
         check("DDR address selects only slave 2", {s2_HSEL, s1_HSEL, s0_HSEL} == 3'b100);
         @(posedge clk);
         #1ns;
@@ -139,8 +139,10 @@ module ahb_decoder_tb;
         m_HADDR = 32'h1000_0000;
         #1ns;
         check("stalled DDR response remains selected", !m_HREADY && m_HRDATA == s2_HRDATA);
+        check("no slave sees the next address during the stall", {s2_HSEL, s1_HSEL, s0_HSEL} == 3'b000);
         s2_HREADY = 1'b1;
         #1ns;
+        check("the next address is presented as the stall ends", {s2_HSEL, s1_HSEL, s0_HSEL} == 3'b010);
         check("DDR transfer completes after wait release", m_HREADY && m_HRDATA == s2_HRDATA);
 
         @(posedge clk);
@@ -150,6 +152,13 @@ module ahb_decoder_tb;
         @(posedge clk);
         #1ns;
         check("unmapped address returns default response", m_HREADY && m_HRDATA == '0);
+
+        // The MMU never makes this address from kseg0 or kseg1 (BUG-094)
+        @(negedge clk);
+        drive_address(32'h8000_0000);
+        check("DDR window is not decoded at its kseg0 virtual address", {s2_HSEL, s1_HSEL, s0_HSEL} == 3'b000);
+        drive_address(32'h0FFF_FFFC);
+        check("last DDR word selects only slave 2", {s2_HSEL, s1_HSEL, s0_HSEL} == 3'b100);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count != 0)

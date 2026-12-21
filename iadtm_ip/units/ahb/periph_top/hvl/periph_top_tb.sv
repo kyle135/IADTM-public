@@ -514,6 +514,21 @@ module periph_top_tb;
         check_state("T12_reserved_base_ignored", snap_b, snap_a);
 
         // ------------------------------------------------------------------
+        // T13: The master drops the address after its phase, as ahb_arbiter does,
+        //      instead of holding it through the wait state
+        // ------------------------------------------------------------------
+        $display("--- T13: read with the address dropped during the wait state ---");
+        @(posedge clk); #1;
+        HSEL = 1'b1; HWRITE = 1'b0; HTRANS = HTRANS_NONSEQ; HADDR = 32'h1000_0004;
+        @(posedge clk); #1;
+        HSEL = 1'b0; HTRANS = HTRANS_IDLE; HADDR = 32'h0;
+        check_bit("T13_wait_state", HREADY, 1'b0);
+        @(posedge clk); #1;
+        check_bit("T13_ready", HREADY, 1'b1);
+        check_eq("T13_read_data", HRDATA, 32'h0F0F_0F0F);
+        @(posedge clk); #1;
+
+        // ------------------------------------------------------------------
         // Summary
         // ------------------------------------------------------------------
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);

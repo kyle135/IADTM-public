@@ -10,6 +10,7 @@ module direct_mapped_cache_controller (
     input [31:0] cpu_addr,
     input cpu_we,
     input [31:0] cpu_wdata,
+    input [3:0] cpu_be,             // Byte enables of a write (bit n: cpu_wdata[8*n +: 8])
     output cpu_ack,
     output [31:0] cpu_rdata,
     output mem_req,
@@ -44,6 +45,20 @@ module direct_mapped_cache_controller (
     reg [ADDR_WIDTH-1:0] req_addr;
     reg req_we;
     reg [DATA_WIDTH-1:0] req_wdata;
+    reg [3:0] req_be;
+
+    // The enabled bytes of a write over the word it changes
+    function automatic [DATA_WIDTH-1:0] merge_bytes(
+        input [DATA_WIDTH-1:0] old_word,
+        input [DATA_WIDTH-1:0] new_word,
+        input [3:0]            be
+    );
+        merge_bytes = {be[3] ? new_word[31:24] : old_word[31:24],
+                       be[2] ? new_word[23:16] : old_word[23:16],
+                       be[1] ? new_word[15: 8] : old_word[15: 8],
+                       be[0] ? new_word[ 7: 0] : old_word[ 7: 0]};
+    endfunction
+
     reg [TAG_W-1:0] req_tag;
     reg [INDEX_W-1:0] req_index;
     reg [BLK_OFF_W-1:0] req_blk_off;
@@ -57,6 +72,7 @@ module direct_mapped_cache_controller (
             req_addr <= 0;
             req_we <= 0;
             req_wdata <= 0;
+            req_be <= 0;
             req_tag <= 0;
             req_index <= 0;
             req_blk_off <= 0;
@@ -73,6 +89,7 @@ module direct_mapped_cache_controller (
                         req_addr <= cpu_addr;
                         req_we <= cpu_we;
                         req_wdata <= cpu_wdata;
+                        req_be <= cpu_be;
                         req_tag <= cpu_addr[ADDR_WIDTH-1 -: TAG_W];
                         req_index <= cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W];
                         req_blk_off <= cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W];
@@ -80,9 +97,9 @@ module direct_mapped_cache_controller (
                         if (cpu_we) begin
                             if (valid_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] &&
                                 tag_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] == cpu_addr[ADDR_WIDTH-1 -: TAG_W]) begin
-                                data_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]][cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W]] <= cpu_wdata;
+                                data_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]][cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W]] <= merge_bytes(data_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]][cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W]], cpu_wdata, cpu_be);
                                 dirty_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] <= 1'b1;
-                                cpu_rdata_reg <= cpu_wdata;
+                                cpu_rdata_reg <= merge_bytes(data_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]][cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W]], cpu_wdata, cpu_be);
                                 state <= S_RESPOND;
                             end else if (dirty_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]]) begin
                                 wb_tag <= tag_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]];
@@ -131,9 +148,14 @@ module direct_mapped_cache_controller (
                             dirty_array[req_index] <= 1'b0;
                             tag_array[req_index] <= req_tag;
                             if (req_we) begin
-                                data_array[req_index][req_blk_off] <= req_wdata;
+                                // The word itself may be the one arriving now
+                                data_array[req_index][req_blk_off] <= merge_bytes(
+                                    (word_cnt == req_blk_off) ? mem_rdata : data_array[req_index][req_blk_off],
+                                    req_wdata, req_be);
                                 dirty_array[req_index] <= 1'b1;
-                                cpu_rdata_reg <= req_wdata;
+                                cpu_rdata_reg <= merge_bytes(
+                                    (word_cnt == req_blk_off) ? mem_rdata : data_array[req_index][req_blk_off],
+                                    req_wdata, req_be);
                             end
                             state <= S_RESPOND;
                         end else begin
