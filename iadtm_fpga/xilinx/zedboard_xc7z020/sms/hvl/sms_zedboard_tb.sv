@@ -20,6 +20,7 @@
 //      Plusargs: +frames=N   frames to run (default 4); the last is written
 //                +ppm=path   output picture (default frame.ppm)
 //                +btn=N      D-pad buttons held from frame 2 (default none)
+//                +sw=HH      the switches (hex; 40 is the scanlines, then +btn=8 darkens them)
 //                +tone       expect sound
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
@@ -63,6 +64,7 @@ module sms_zedboard_tb;
     initial begin
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("btn=%d", hold));
+        void'($value$plusargs("sw=%h", sw));
     end
 
     // Picture capture on the 25 MHz clock. The registered syncs fall at pixel 656 of a

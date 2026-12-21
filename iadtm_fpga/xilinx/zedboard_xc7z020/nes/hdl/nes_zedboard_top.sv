@@ -43,8 +43,9 @@
 //      the volume (zedboard_volume: with SW5 up, BTNU / BTND step it 3 dB up and down,
 //      16 levels, mute to 0 dB, -12 dB after configuration, instead of the D-pad's Up and
 //      Down, and the LEDs show the level as a bar). MCLK = 25 MHz, so fs = 48.83 kHz.
-//      Pad (player 1): BTNU / BTND / BTNL / BTNR the D-pad, SW0 A, SW1 B, SW4 Select,
-//      SW7 Start (up = pressed). SW5: volume, SW6: scanlines (above). BTNC: reset.
+//      Pad (player 1): BTNU / BTND / BTNL / BTNR the D-pad, SW0 A, SW1 B, SW7 Start
+//      (up = pressed). SW5: volume, SW6: scanlines (above). BTNC: reset.
+//      Select is on the USB controllers only.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC): A or X is A, B or Y is
 //      B; one is player 1 beside the buttons, a second one is player 2.
 //      LEDs: LD0 blinks every 30 NES frames (about once a second; fast while the SD card
@@ -277,7 +278,7 @@ module nes_zedboard_top
         .i_rst_n        ( r_nes_rst_n       ),
         .i_btn1_a_n     ( !(w_sw[0] || w_p1[5] || w_p1[7]) ),   // A, X
         .i_btn1_b_n     ( !(w_sw[1] || w_p1[4] || w_p1[6]) ),   // B, Y
-        .i_btn1_sel_n   ( !(w_sw[4] || w_p1[10]) ),
+        .i_btn1_sel_n   ( !w_p1[10] ),
         .i_btn1_start_n ( !(w_sw[7] || w_p1[11]) ),
         .i_btn1_up_n    ( !((w_dir[3] && !w_adjust) || w_p1[0]) ),  // SW5 or SW6 up: BTNU / BTND set a level
         .i_btn1_down_n  ( !((w_dir[2] && !w_adjust) || w_p1[1]) ),

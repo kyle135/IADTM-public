@@ -108,7 +108,7 @@ endif
 TOP        := ss_zedboard_top
 RUN_DIR    := $(BUILD_DIR)/$(TOP)
 BIT        := $(RUN_DIR)/$(TOP).bit
-SOURCES    := $(CORE_SOURCES) $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
+SOURCES    := $(CORE_SOURCES) $(ZED_ROOT)/hdl/zedboard_scanlines.sv $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
 
 bit:
 	mkdir -p $(RUN_DIR)
@@ -193,7 +193,7 @@ vga_sim:
 	mkdir -p $(VGA_SIM)
 	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
 		-Wno-fatal -Wno-TIMESCALEMOD --top-module ss_vga_doubler_tb \
-		--Mdir $(VGA_SIM)/obj_dir $(SS_ROOT)/hdl/ss_vga_doubler.sv \
+		--Mdir $(VGA_SIM)/obj_dir $(SS_ROOT)/hdl/ss_vga_doubler.sv $(ZED_ROOT)/hdl/zedboard_scanlines.sv \
 		$(SS_ROOT)/hvl/ss_vga_doubler_tb.sv > $(VGA_SIM)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(VGA_SIM)/build.log; exit 1; }
 	cd $(VGA_SIM) && ./obj_dir/Vss_vga_doubler_tb

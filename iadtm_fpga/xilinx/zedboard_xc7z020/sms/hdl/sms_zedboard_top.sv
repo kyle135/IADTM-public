@@ -30,6 +30,10 @@
 //      corner about 1 Hz), times 512 as a signed 16-bit sample to both channels of
 //      adau1761_out, after the volume (zedboard_volume: with SW5 up, BTNU / BTND step it
 //      3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level).
+//      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
 //      Pad 1: BTNU / BTND / BTNL / BTNR the D-pad, SW0 button 1, SW1 button 2 (up =
 //      pressed). SW7: Pause (NMI). BTNC: reset.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC): B or Y is button 1,
@@ -135,6 +139,9 @@ module sms_zedboard_top
 
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
+    // SW6 up: the scanlines. BTNU / BTND set a level, the volume's (SW5) or the scanlines'
+    wire                  w_scan_adj = w_sw[6] && !w_sw[5];
+    wire                  w_adjust   = w_sw[5] || w_sw[6];      // Then they are not the pad's
 
     // USB controllers (zedboard_usb_pad), pressed = 1:
     // Start Select R L X Y A B Right Left Down Up
@@ -157,13 +164,13 @@ module sms_zedboard_top
 
     // The SMS pads (pressed = 1): [0] Up [1] Down [2] Left [3] Right [4] Button 1
     // [5] Button 2; the core's sms_joypad packs them into ports $DC and $DD.
-    // SW5 up: BTNU / BTND are the volume.
+    // SW5 or SW6 up: BTNU / BTND set a level.
     wire  [5:0]           w_pad1 = {w_sw[1] || w_p1[5] || w_p1[7],            // Button 2: A, X
                                     w_sw[0] || w_p1[4] || w_p1[6],            // Button 1: B, Y
                                     w_dir[0] || w_p1[3],                      // Right
                                     w_dir[1] || w_p1[2],                      // Left
-                                    (w_dir[2] && !w_sw[5]) || w_p1[1],        // Down
-                                    (w_dir[3] && !w_sw[5]) || w_p1[0]};       // Up
+                                    (w_dir[2] && !w_adjust) || w_p1[1],        // Down
+                                    (w_dir[3] && !w_adjust) || w_p1[0]};       // Up
     wire  [5:0]           w_pad2 = {w_p2[5] || w_p2[7],                       // Button 2: A, X
                                     w_p2[4] || w_p2[6],                       // Button 1: B, Y
                                     w_p2[3:0]};                               // Right Left Down Up
@@ -247,15 +254,35 @@ module sms_zedboard_top
     end
 
     //-----------------------------------------------------------------------------------
-    // Video: the core's pixel and syncs, registered together, top 4 bits a colour
+    // Video: the core's pixel and syncs through the scanlines (which register them
+    // together), top 4 bits a colour. The core gives no DE; its timing is fixed at 525
+    // lines, 35 of them from the vertical sync to line 0.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge w_clk) begin
-        o_vga_r  <= w_r[4:1];
-        o_vga_g  <= w_g[5:2];
-        o_vga_b  <= w_b[4:1];
-        o_vga_hs <= w_hsync;
-        o_vga_vs <= w_vsync;
-    end
+    wire  [17:0]          w_scan_rgb;
+    wire  [7:0]           w_scan_bar;
+    zedboard_scanlines #(
+        .CLK_HZ         ( 25_000_000        ),
+        .W              ( 6                 ),
+        .USE_DE         ( 1'b0              ),
+        .HS_ODD         ( 1'b1              )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_sw[6]           ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( {w_r, 1'b0, w_g, w_b, 1'b0} ),
+        .i_hsync        ( w_hsync           ),
+        .i_vsync        ( w_vsync           ),
+        .i_de           ( 1'b0              ),
+        .o_rgb          ( w_scan_rgb        ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
+    assign o_vga_r = w_scan_rgb[17:14];
+    assign o_vga_g = w_scan_rgb[11:8];
+    assign o_vga_b = w_scan_rgb[5:2];
 
     //-----------------------------------------------------------------------------------
     // Audio: DC blocker on the PSG level, then the codec
@@ -346,6 +373,7 @@ module sms_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
+        else if (w_sw[6]) o_led <= w_scan_bar;
         else o_led <= {w_locked, |w_usb_present, w_sd_loaded, w_sd_err && (w_sd_code != 3'd1),
                        w_ac_error, w_ac_ready, w_pause, w_sd_busy ? r_fast[21] : r_blink};
     end

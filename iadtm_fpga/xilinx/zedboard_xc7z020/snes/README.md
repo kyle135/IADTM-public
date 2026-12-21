@@ -104,8 +104,9 @@ The built-in ROM has no SRAM.
 | --- | --- |
 | VGA | Picture: the core's 5 bits per color, top 4 bits used; 512 wide, 31.49 kHz, 60.10 Hz |
 | BTNU / BTND / BTNL / BTNR | Pad 1 Up / Down / Left / Right |
-| SW0, SW1, SW2, SW3, SW4, SW6, SW7 (up = held) | Pad 1 A, B, X, R, L, Select, Start. Y is on the USB controllers only (before 2026-12-08, R was SW5 and SW3-SW2 the volume) |
+| SW0, SW1, SW2, SW3, SW4, SW7 (up = held) | Pad 1 A, B, X, R, L, Start. Y and Select are on the USB controllers only (Select was SW6 until 2026-12-21; before 2026-12-08, R was SW5 and SW3-SW2 the volume) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the pad's Up and Down, and the LEDs show the level as a bar |
+| SW6 + BTNU / BTND | Scanlines ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv), as on every ZedBoard console): with SW6 up, every second VGA line is darkened for an interlaced look; the timing does not change. BTNU / BTND step the amount up and down (16 levels, none to black, level 8 (47% brightness) after configuration) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up too, the buttons and LEDs are the volume's. Added 2026-12-21: simulated only, no bitstream built with it yet |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: every button is the SNES button of the same name, Y included. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | HPH OUT, LINE OUT | Sound: the DSP's 16-bit stereo samples (32 kHz) through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at 41.95 kHz, MCLK the master clock; the codec's outputs at 0 dB |
 | BTNC | Reset: reads the SD card again, then starts the SNES |

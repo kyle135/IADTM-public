@@ -161,7 +161,7 @@ module md_zed_core_tb;
             y = -1;
         end
         // Picture lines: the first with de after vsync is line 0
-        if (u_core.u_vga.o_de) begin
+        if (u_core.u_scanlines.o_de) begin
             if (y < 0) y = 0;
             if (sub == 0 && y < H && x < W) begin
                 pic[y][x] = {vr, vg, vb};
@@ -266,7 +266,7 @@ module md_zed_core_tb;
         if (shift_bad != 0 || shift_ok == 0) $fatal(1, "FAIL: the bars did not move as expected");
         if (snd_max - snd_min < 1024) $fatal(1, "FAIL: no tone");
         if (ddr_errors != 0) $fatal(1, "FAIL: AXI faults");
-        if (!led[1] || led[5] || led[4]) $fatal(1, "FAIL: LEDs %08b", led);
+        if (sw[6:5] == 2'b00 && (!led[1] || led[5] || led[4])) $fatal(1, "FAIL: LEDs %08b", led);
         $display("PASS");
         $finish;
     end

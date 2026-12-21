@@ -222,6 +222,7 @@ module ps1_trace_tb #(
         .o_vga_r      ( vga_r      ),
         .o_vga_g      ( vga_g      ),
         .o_vga_b      ( vga_b      ),
+        .o_vga_de     (            ),
         .o_aud_l      ( aud_l      ),
         .o_aud_r      ( aud_r      ),
         .o_aud_valid  ( aud_valid  ),

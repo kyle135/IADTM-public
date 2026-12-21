@@ -191,6 +191,7 @@ module ps1_cpu_trace_tb #(parameter bit FPA = 1'b0, parameter bit TLB = 1'b0);
         .o_vga_r          (                ),
         .o_vga_g          (                ),
         .o_vga_b          (                ),
+        .o_vga_de         (                ),
         .o_hblank         ( gpu_hblank     ),
         .o_vblank         ( gpu_vblank     ),
         .o_dot            ( gpu_dot        ),

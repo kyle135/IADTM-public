@@ -56,6 +56,7 @@ SOURCES := \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv \
+	$(ZED_ROOT)/hdl/zedboard_scanlines.sv \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
 	$(ZED_ROOT)/hdl/zedboard_usb_pad.sv \
 	$(ZED_ROOT)/tg16/hdl/tg16_sd_disc.sv \

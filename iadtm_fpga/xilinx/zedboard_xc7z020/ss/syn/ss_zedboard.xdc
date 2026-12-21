@@ -11,6 +11,11 @@ create_clock -period 10.000 -name gclk [get_ports { i_clk_100 }]
 ## BTNC: the console's reset button (bank 34, VADJ 1.8 V)
 set_property -dict { PACKAGE_PIN P16  IOSTANDARD LVCMOS18 } [get_ports { i_btnc }]
 
+## SW6 (bank 35, VADJ), BTNU and BTND (bank 34): the scanlines and their amount
+set_property -dict { PACKAGE_PIN H17  IOSTANDARD LVCMOS18 } [get_ports { i_sw6 }]
+set_property -dict { PACKAGE_PIN T18  IOSTANDARD LVCMOS18 } [get_ports { i_btn_u }]
+set_property -dict { PACKAGE_PIN R16  IOSTANDARD LVCMOS18 } [get_ports { i_btn_d }]
+
 ## LEDs LD0-LD7 (bank 33)
 set_property -dict { PACKAGE_PIN T22  IOSTANDARD LVCMOS33 } [get_ports { o_led[0] }]
 set_property -dict { PACKAGE_PIN T21  IOSTANDARD LVCMOS33 } [get_ports { o_led[1] }]
@@ -40,8 +45,8 @@ set_property -dict { PACKAGE_PIN Y19  IOSTANDARD LVCMOS33 } [get_ports { o_vga_v
 ## The VGA ladder has no clock at the monitor's side: not timed.
 set_false_path -to   [get_ports { o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_vga_vs }]
 
-## The button and the LEDs are slow and asynchronous: not timed.
-set_false_path -from [get_ports { i_btnc }]
+## The buttons, the switch and the LEDs are slow and asynchronous: not timed.
+set_false_path -from [get_ports { i_btnc i_sw6 i_btn_u i_btn_d }]
 set_false_path -to   [get_ports { o_led[*] }]
 
 ## D7 (SS_SCOPE.md): every register and memory inside a hit_sh2 moves only on i_ce_sys,

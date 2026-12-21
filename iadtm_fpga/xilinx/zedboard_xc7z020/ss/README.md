@@ -68,6 +68,11 @@ The VGA port shows VDP2's picture, each line twice ([`hdl/ss_vga_doubler.sv`](hd
 about 60 Hz, 4 bits a colour. The frames that go into the doubler are right on the board by their CRC-32s, and the monitor
 shows the US BIOS's language screen (webcam photos, 2026-12-20).
 
+SW6 up darkens the second showing of each line for an interlaced look
+([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv), as on every ZedBoard console), and BTNU / BTND step the amount up
+and down (16 levels, none to black, level 8 (47% brightness) after configuration), with the LEDs as a bar instead of the
+table above. Added 2026-12-21: simulated only, no bitstream built with it yet.
+
 `make read` also prints the number and the CRC-32 of VDP2's last whole frame (its R, G, B bytes, 8 bits a colour).
 After `make program SS_TEST=vdp2`, `make read SS_TEST=vdp2` compares the test's four pictures with the
 reference model's.

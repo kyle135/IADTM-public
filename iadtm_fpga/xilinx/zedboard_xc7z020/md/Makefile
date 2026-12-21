@@ -55,6 +55,7 @@ CORE_SOURCES := \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv \
+	$(ZED_ROOT)/hdl/zedboard_scanlines.sv \
 	$(USB_PAD) \
 	$(ZED_ROOT)/hdl/zedboard_sd_loader.sv \
 	$(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \

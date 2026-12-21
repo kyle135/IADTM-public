@@ -158,6 +158,7 @@ module ps1_gpu
     output wire  [ 7:0] o_vga_r,        // VGA red signal (8-bit)
     output wire  [ 7:0] o_vga_g,        // VGA green signal (8-bit)
     output wire  [ 7:0] o_vga_b,        // VGA blue signal (8-bit)
+    output wire         o_vga_de,       // In the visible 640 x 480
     //----------------------------------//-----------------------------------------------
     // Video timing (to the timers and the interrupt controller)
     //----------------------------------//-----------------------------------------------
@@ -1037,7 +1038,7 @@ module ps1_gpu
         .o_lreq_n      ( o_scan_lreq_n ),
         .o_hsync_n     ( o_vga_hsync   ),
         .o_vsync_n     ( o_vga_vsync   ),
-        .o_de          (               ),
+        .o_de          ( o_vga_de      ),
         .o_r           ( o_vga_r       ),
         .o_g           ( o_vga_g       ),
         .o_b           ( o_vga_b       )

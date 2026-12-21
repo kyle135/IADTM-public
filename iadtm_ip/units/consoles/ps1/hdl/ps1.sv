@@ -96,6 +96,7 @@ module ps1
     output wire [ 7:0] o_vga_r,         // VGA red signal (8-bit)
     output wire [ 7:0] o_vga_g,         // VGA green signal (8-bit)
     output wire [ 7:0] o_vga_b,         // VGA blue signal (8-bit)
+    output wire        o_vga_de,        // In the visible 640 x 480
     //----------------------------------//-----------------------------------------------
     // Audio (from SPU)                 // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -706,6 +707,7 @@ module ps1
         .o_vga_r            ( o_vga_r           ), // [ 8] VGA red signal
         .o_vga_g            ( o_vga_g           ), // [ 8] VGA green signal
         .o_vga_b            ( o_vga_b           ), // [ 8] VGA blue signal
+        .o_vga_de           ( o_vga_de          ), // [ 1] In the visible 640 x 480
         //-----------------------------------------//------------------------------------
         // Video timing                            // Size & Descriptions
         //-----------------------------------------//------------------------------------

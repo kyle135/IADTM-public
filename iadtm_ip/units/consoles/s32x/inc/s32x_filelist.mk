@@ -26,7 +26,7 @@ BOARD_HDL := \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
-	$(addprefix $(ZED_ROOT)/hdl/, zedboard_volume.sv zedboard_usb_pad.sv zedboard_sd_loader.sv zedboard_ddr_writer.sv) \
+	$(addprefix $(ZED_ROOT)/hdl/, zedboard_volume.sv zedboard_scanlines.sv zedboard_usb_pad.sv zedboard_sd_loader.sv zedboard_ddr_writer.sv) \
 	$(addprefix $(MD_ZED)/hdl/, md_ddr_cart.sv md_vga_doubler.sv)
 # The fit trial: md_zed_core with the 32X in md's place (a copy the Makefile writes), and
 # as it ships for the baseline

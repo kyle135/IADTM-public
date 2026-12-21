@@ -64,6 +64,7 @@ module ps1_zedboard_tb;
     wire  [7:0]  led;
     wire  [3:0]  vga_r, vga_g, vga_b;
     wire         vga_hs, vga_vs;
+    wire         sw6 = $test$plusargs("sw6");    // The scanlines
     wire         ac_mclk, ac_bclk, ac_lrclk, ac_sdata, ac_adr0, ac_adr1;
     tri1         ac_scl, ac_sda;                // board pull-ups
     wire         sd_cs, sd_mosi, sd_miso, sd_sclk;
@@ -78,7 +79,7 @@ module ps1_zedboard_tb;
     always @(negedge ac_scl) ack_low = (i2c_bit % 9 == 8);
 
     ps1_zedboard_top #(.CODEC_WAIT(1000)) u_top (
-        .i_clk_100  ( clk_100   ), .i_btn_c    ( btn_c     ), .i_sw0 ( 1'b0 ), .i_sw1 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
+        .i_clk_100  ( clk_100   ), .i_btn_c    ( btn_c     ), .i_sw0 ( 1'b0 ), .i_sw1 ( 1'b0 ), .i_sw5 ( 1'b0 ), .i_sw6 ( sw6 ), .i_btn_u ( 1'b0 ), .i_btn_d ( 1'b0 ), .o_led      ( led       ),
         .o_vga_r    ( vga_r     ), .o_vga_g    ( vga_g     ), .o_vga_b    ( vga_b     ),
         .o_vga_hs   ( vga_hs    ), .o_vga_vs   ( vga_vs    ),
         .o_ac_mclk  ( ac_mclk   ), .o_ac_bclk  ( ac_bclk   ), .o_ac_lrclk ( ac_lrclk  ),
@@ -358,7 +359,10 @@ module ps1_zedboard_tb;
         tgl_q = u_top.r_tgl_q;
         if (samples >= want_samples && captured) begin
             $fclose(fd_audio);
-            if (!led[2] || led[3]) begin
+            if (sw6 && led != 8'h0F) begin         // Half way, as the scanlines start
+                errors++; $display("ERROR: the LEDs show %b, not the scanlines' level", led);
+            end
+            if (!sw6 && (!led[2] || led[3])) begin
                 errors++; $display("ERROR: the codec setup did not finish (LD2 %b, LD3 %b)", led[2], led[3]);
             end
             if (loud * 10 < samples) begin

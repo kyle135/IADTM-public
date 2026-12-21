@@ -16,12 +16,16 @@
 //      in a PmodSD (JA, an image tagged "NG") into the DDR through zedboard_ddr_writer;
 //      without such a card, whatever make program wrote with xsdb is used. BTNC holds the
 //      DDR side until no read burst is outstanding, then resets it with the loader.
-//      Video: ng_vga_doubler, VGA on the fast clock.
+//      Video: ng_vga_doubler, VGA on the fast clock, through the
+//      scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
 //      Audio: ng's mix, after zedboard_volume, to adau1761_out on the master clock (the
 //      codec's MCLK, fs = MCLK / 512 = 47.2 kHz).
 //      Pads (ng: {D, C, B, A, right, left, down, up}, 0 = pressed):
 //        Player 1: BTNU / BTND / BTNL / BTNR the stick (with SW5 up, BTNU / BTND are the
-//        volume instead), SW0 A, SW1 B, SW2 C, SW3 D, SW7 Start, SW6 Select (up =
+//        volume instead), SW0 A, SW1 B, SW2 C, SW3 D, SW7 Start (up =
 //        pressed), and the first USB controller. Player 2: the second USB controller.
 //        USB (SNES layout): B = A, A = B, Y = C, X = D, Start, Select.
 //      LEDs: LD0 blinks every 30 frames (fast while the card is read), LD1 ng running,
@@ -121,6 +125,9 @@ module ng_zed_core
     always_ff @(posedge i_clk) r_in_s <= {r_in_s[0], {i_btn, i_sw}};
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
+    // SW6 up: the scanlines. BTNU / BTND set a level, the volume's (SW5) or the scanlines'
+    wire                  w_scan_adj = w_sw[6] && !w_sw[5];
+    wire                  w_adjust   = w_sw[5] || w_sw[6];      // Then they are not the pad's
 
     wire  [11:0]          w_p1, w_p2;           // Start Select R L X Y A B Right Left Down Up
     wire  [1:0]           w_usb_present;
@@ -148,10 +155,10 @@ module ng_zed_core
     logic [1:0]           r_start_n, r_select_n;
     always_ff @(posedge i_clk) begin : PADS
         r_p1_n <= ~(usb_ng(w_p1) | {w_sw[3], w_sw[2], w_sw[1], w_sw[0], w_dir[0], w_dir[1],
-                                    w_dir[2] && !w_sw[5], w_dir[3] && !w_sw[5]});
+                                    w_dir[2] && !w_adjust, w_dir[3] && !w_adjust});
         r_p2_n <= ~usb_ng(w_p2);
         r_start_n  <= ~{w_p2[11], w_p1[11] || w_sw[7]};
-        r_select_n <= ~{w_p2[10], w_p1[10] || w_sw[6]};
+        r_select_n <= ~{w_p2[10], w_p1[10]};
     end : PADS
 
     //-----------------------------------------------------------------------------------
@@ -301,11 +308,34 @@ module ng_zed_core
     //-----------------------------------------------------------------------------------
     // Video
     //-----------------------------------------------------------------------------------
+    wire          w_vga_hs_n, w_vga_vs_n, w_vga_de;
+    wire  [ 3:0]  w_vga_r, w_vga_g, w_vga_b;
+    wire  [ 7:0]  w_scan_bar;                   // On i_fclk, 4 x i_clk and in phase
+
     ng_vga_doubler u_vga (
         .i_sclk ( i_clk ), .i_ce ( w_vid_ce ), .i_de ( w_vid_de ), .i_hs ( w_vid_hs ),
         .i_vs ( w_vid_vs ), .i_r ( w_vid_r ), .i_g ( w_vid_g ), .i_b ( w_vid_b ),
-        .i_fclk ( i_fclk ), .o_hsync_n ( o_vga_hs ), .o_vsync_n ( o_vga_vs ), .o_de ( o_vga_de ),
-        .o_r ( o_vga_r ), .o_g ( o_vga_g ), .o_b ( o_vga_b ), .o_frame ( o_frame ));
+        .i_fclk ( i_fclk ), .o_hsync_n ( w_vga_hs_n ), .o_vsync_n ( w_vga_vs_n ), .o_de ( w_vga_de ),
+        .o_r ( w_vga_r ), .o_g ( w_vga_g ), .o_b ( w_vga_b ), .o_frame ( o_frame ));
+
+    zedboard_scanlines #(
+        .CLK_HZ         ( 4 * CLK_HZ        ),
+        .W              ( 4                 )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( i_fclk            ),
+        .i_mode         ( w_sw[6]           ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( {w_vga_r, w_vga_g, w_vga_b} ),
+        .i_hsync        ( w_vga_hs_n        ),
+        .i_vsync        ( w_vga_vs_n        ),
+        .i_de           ( w_vga_de          ),
+        .o_rgb          ( {o_vga_r, o_vga_g, o_vga_b} ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           ( o_vga_de          ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
 
     //-----------------------------------------------------------------------------------
     // Audio
@@ -365,6 +395,7 @@ module ng_zed_core
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
+        else if (w_sw[6]) o_led <= w_scan_bar;
         else o_led <= {i_locked, |w_usb_present, o_no_rom, w_mem_err || r_sd_fault_s[1],
                        w_ac_error, w_ac_ready, r_run, r_sd_busy_s[1] ? r_fast[21] : r_blink};
     end : LEDS

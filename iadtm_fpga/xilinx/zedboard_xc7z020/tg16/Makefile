@@ -75,7 +75,8 @@ SOURCES := \
 		tg16_system.sv tg16.sv) \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
-	$(ZED_ROOT)/hdl/zedboard_volume.sv
+	$(ZED_ROOT)/hdl/zedboard_volume.sv \
+	$(ZED_ROOT)/hdl/zedboard_scanlines.sv
 # The TurboDuo board (also the system bench's), then the top
 DUO_BOARD := $(addprefix $(ZED_ROOT)/hdl/, zedboard_sd_loader.sv zedboard_ddr_writer.sv) \
 	$(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)

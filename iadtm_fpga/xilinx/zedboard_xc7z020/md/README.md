@@ -99,8 +99,9 @@ picture a line in both H32 and H40 (a pixel every 5 or 4 clocks). md's 4-bit col
 | SW0 / SW1 / SW2 (up = pressed) | Pad 1 A / B / C |
 | SW3 / SW4 (up = pressed) | Pad 1 X / Y (6-button) |
 | SW7 (up = pressed) | Pad 1 Start |
-| SW6 | Up: both pads are 6-button pads; down: 3-button |
+| BTNC with BTNU | Hold BTNU while BTNC is pressed and released: both pads are 6-button pads until the next reset. BTNC alone: 3-button (this was SW6 until 2026-12-21) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
+| SW6 + BTNU / BTND | Scanlines ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv), as on every ZedBoard console): with SW6 up, every second VGA line is darkened for an interlaced look; the timing does not change. BTNU / BTND step the amount up and down (16 levels, none to black, level 8 (47% brightness) after configuration) instead of the D-pad's Up and Down, and the LEDs show it as a bar. With SW5 up too, the buttons and LEDs are the volume's. Added 2026-12-21: simulated only, no bitstream built with it yet |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): the first is pad 1 (with the buttons), the second pad 2. Y = A, B = B, A = C, L = X, X = Y, R = Z, Select = Mode, Start = Start. LD6 lights when one is ready |
 | BTNC | Reset (the descriptor is read again) |
 | LD0 | Blinks every 30 frames (about once a second); fast while the SD card is read |

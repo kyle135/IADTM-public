@@ -61,6 +61,7 @@ As the [Mega Drive's](../md/README.md#board-connections), but for:
 | Board | Use |
 | --- | --- |
 | SW5 up + BTNR | The Mega Drive's reset button: the program starts again and the 32X keeps its state. BTNR is not Right while SW5 is up |
+| SW6, BTNC with BTNU | The scanlines and the 6-button pads, as the Mega Drive's (2026-12-21: simulated only, no bitstream built with them yet) |
 | BTNC | Power off and on: the SD card and the descriptor are read again |
 | LD4 | SD card error, or an error on either DDR port |
 

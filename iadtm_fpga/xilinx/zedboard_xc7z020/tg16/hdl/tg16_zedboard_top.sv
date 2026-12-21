@@ -16,7 +16,7 @@
 //
 //      Clock: an MMCM makes the 21.477 MHz master clock from GCLK (100 MHz x 47.25 / 5 =
 //      945 MHz VCO, / 44), as the SNES build.
-//      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW6 Select, SW7 Run
+//      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW7 Run
 //      (up = held). BTNC: reset. Six-button pad: hold BTNU while BTNC is pressed and
 //      released (the pad's 2/6 switch, kept until the next reset); SW2-SW5 are then
 //      III, IV, V, VI.
@@ -27,6 +27,11 @@
 //      is set up, LD3 the codec never answered, LD4 the pad is a six-button one.
 //      Audio: the PSG's stereo samples through the ADAU1761 codec (adau1761_out) to the
 //      headphone and line-out jacks, 41.95 kHz; MCLK is the master clock.
+//      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
+//      Select is on the USB controllers only.
 //      Volume (zedboard_volume; not with the six-button pad): with SW5 up, BTNU / BTND step
 //      it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of
 //      the pad's Up and Down, and the LEDs show the level as a bar.
@@ -171,13 +176,17 @@ module tg16_zedboard_top
         if (!w_rst_n) r_six <= w_dir[3];
     // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
     wire                  w_vol_mode = w_sw[5] && !r_six;
+    // SW6 up: the scanlines, and BTNU / BTND set their level
+    wire                  w_scan_mode = w_sw[6];
+    wire                  w_scan_adj  = w_scan_mode && !w_vol_mode;
+    wire                  w_adjust    = w_vol_mode || w_scan_mode;
     wire  [11:0]          w_usb = w_p1 | w_p2;        // One pad port: either controller plays
-    wire  [7:0]           w_pad = {w_sw[7] || w_usb[11], w_sw[6] || w_usb[10],
+    wire  [7:0]           w_pad = {w_sw[7] || w_usb[11], w_usb[10],
                                    w_sw[1] || w_usb[4],  w_sw[0] || w_usb[5],
                                    w_dir[1] || w_usb[2],
-                                   (w_dir[2] && !w_vol_mode) || w_usb[1],
+                                   (w_dir[2] && !w_adjust) || w_usb[1],
                                    w_dir[0] || w_usb[3],
-                                   (w_dir[3] && !w_vol_mode) || w_usb[0]};
+                                   (w_dir[3] && !w_adjust) || w_usb[0]};
     wire  [3:0]           w_pad6 = w_sw[5:2] |        // VI R, V L, IV X, III Y
                                    {w_usb[9], w_usb[8], w_usb[7], w_usb[6]};
 
@@ -185,6 +194,9 @@ module tg16_zedboard_top
     // The console
     //-----------------------------------------------------------------------------------
     wire  [7:0]           w_r, w_g, w_b, w_gpio;
+    wire                  w_vga_hs, w_vga_vs;
+    wire  [23:0]          w_scan_rgb;
+    wire  [7:0]           w_scan_bar;
     wire                  w_frame, w_de;
     wire signed [15:0]    w_audio_l, w_audio_r;
 
@@ -222,8 +234,8 @@ module tg16_zedboard_top
         .i_cart_ready   ( 1'b1              ),
         .o_cart_ena     (                   ),
         .o_cart_ac      (                   ),
-        .o_vga_hsync    ( o_vga_hs          ),
-        .o_vga_vsync    ( o_vga_vs          ),
+        .o_vga_hsync    ( w_vga_hs          ),
+        .o_vga_vsync    ( w_vga_vs          ),
         .o_vga_de       ( w_de              ),
         .o_vga_r        ( w_r               ),
         .o_vga_g        ( w_g               ),
@@ -234,9 +246,27 @@ module tg16_zedboard_top
         .o_frame        ( w_frame           ),
         .o_gpio         ( w_gpio            ));
 
-    assign o_vga_r = w_r[7:4];                  // 4 bits per colour on the ZedBoard
-    assign o_vga_g = w_g[7:4];
-    assign o_vga_b = w_b[7:4];
+    zedboard_scanlines #(
+        .CLK_HZ         ( 21_477_272        ),
+        .W              ( 8                 )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_scan_mode       ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( {w_r, w_g, w_b}   ),
+        .i_hsync        ( w_vga_hs          ),
+        .i_vsync        ( w_vga_vs          ),
+        .i_de           ( w_de              ),
+        .o_rgb          ( w_scan_rgb        ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
+    assign o_vga_r = w_scan_rgb[23:20];         // 4 bits per colour on the ZedBoard
+    assign o_vga_g = w_scan_rgb[15:12];
+    assign o_vga_b = w_scan_rgb[7:4];
 
     //-----------------------------------------------------------------------------------
     // Audio
@@ -303,6 +333,7 @@ module tg16_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_vol_mode) o_led <= w_vol_bar;
+        else if (w_scan_mode) o_led <= w_scan_bar;
         else o_led <= {w_locked, |w_usb_present,
                        (w_sd_err && w_sd_code != 3'd1) ? r_fast[21] : w_sd_loaded,
                        r_six, w_ac_error, w_ac_ready, w_gpio[0], w_sd_busy ? r_fast[21] : r_blink};

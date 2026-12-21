@@ -13,6 +13,8 @@
 //              vga_dots   every line shown twice, each dot four clocks wide, in the
 //                         middle of the 640 dots' time, sampled in the middle of the
 //                         dot; black everywhere else
+//              scanlines  zedboard_scanlines behind it darkens the second showing of
+//                         every line and leaves the first alone
 //      Failures accumulate; a nonzero count ends with $fatal.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
@@ -64,6 +66,15 @@ module ss_vga_doubler_tb;
     ss_vga_doubler dut (.i_clk(clk), .i_rst_n(rst_n), .i_pix_ce(pix_ce), .i_rgb(rgb),
         .i_hs(hs), .i_vs(vs), .i_de(de), .o_r(r), .o_g(g), .o_b(b), .o_hs(vhs), .o_vs(vvs));
 
+    // SW6's scanlines behind it, as ss_zedboard_top has them, at their first level (8)
+    logic [11:0] scan;
+    zedboard_scanlines #(.CLK_HZ(57_232_704), .W(4), .USE_DE(1'b0), .HS_ODD(1'b1)) scanlines (
+        .i_clk(clk), .i_mode(1'b1), .i_up(1'b0), .i_down(1'b0), .i_rgb({r, g, b}), .i_hsync(vhs),
+        .i_vsync(vvs), .i_de(1'b0), .o_rgb(scan), .o_hsync(), .o_vsync(), .o_de(), .o_level(), .o_bar());
+    function automatic logic [11:0] darker(input logic [11:0] q);
+        darker = {4'(int'(q[11:8]) * 120 / 256), 4'(int'(q[7:4]) * 120 / 256), 4'(int'(q[3:0]) * 120 / 256)};
+    endfunction
+
     int errors = 0;
     task automatic fail(input string what, input int got, input int want);
         errors++;
@@ -107,6 +118,9 @@ module ss_vga_doubler_tb;
                     n_dots++;
                     if ({r, g, b} != color(frame, src, k / 4))
                         fail("vga_dots: colour", int'({r, g, b}), int'(color(frame, src, k / 4)));
+                    if (k % 4 == 2 && scan != (twice == 2 ? darker(color(frame, src, k / 4))
+                                                          : color(frame, src, k / 4)))
+                        fail("scanlines: colour", int'(scan), int'(color(frame, src, k / 4)));
                 end
             end else if ({r, g, b} != 12'd0 && (k < -1 || k > 4 * hact))
                 fail("vga_dots: not black outside the picture", int'({r, g, b}), 0);

@@ -2,8 +2,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 //---------------------------------------------------------------------------------------
-// zedboard_scanlines (../hdl), with the dark lines fixed and with ALTERNATE, on a small
-// raster (16 x 8 of 24 x 12). Every output pixel of every frame is compared with a model:
+// zedboard_scanlines (../hdl), with the dark lines fixed, with ALTERNATE and with the lines
+// counted from the horizontal sync (USE_DE = 0), on a small raster (16 x 8 of 24 x 12). Every output pixel of every frame is compared with a model:
 // unchanged with the mode down, every second line scaled with it up, for all 16 levels;
 // colours, syncs and DE one clock late. Then the buttons, as zedboard_volume_tb: nothing
 // without the mode, a press steps once, a hold repeats and stops at 0 and 15, the LED bar.
@@ -40,6 +40,12 @@ module zedboard_scanlines_tb;
     zedboard_scanlines #(.CLK_HZ(6000), .ALTERNATE(1'b1)) dut_alt (
         .i_clk(clk), .i_mode(mode), .i_up(up), .i_down(down), .i_rgb(rgb), .i_hsync(hs), .i_vsync(vs),
         .i_de(de), .o_rgb(rgb1), .o_hsync(hs1), .o_vsync(vs1), .o_de(de1), .o_level(level1), .o_bar(bar1));
+    // Three horizontal syncs from the vertical sync to line 0, so HS_ODD = 1
+    wire [17:0] rgb2;
+    wire        hs2, vs2;
+    zedboard_scanlines #(.CLK_HZ(6000), .USE_DE(1'b0), .HS_ODD(1'b1)) dut_hs (
+        .i_clk(clk), .i_mode(mode), .i_up(up), .i_down(down), .i_rgb(rgb), .i_hsync(hs), .i_vsync(vs),
+        .i_de(1'b0), .o_rgb(rgb2), .o_hsync(hs2), .o_vsync(vs2), .o_de(), .o_level(), .o_bar());
 
     int pass_count = 0, fail_count = 0;
     task automatic check(input bit ok, input string what);
@@ -70,9 +76,11 @@ module zedboard_scanlines_tb;
         e0 = model(rgb_q, v_q[0], on_f, lev_f);
         e1 = model(rgb_q, v_q[0] ^ swap, on_f, lev_f);
         check({hs0, vs0, de0, hs1, vs1, de1} == {2{hs_q, vs_q, de_q}}, "syncs and DE one clock late");
+        check({hs2, vs2} == {hs_q, vs_q}, "without DE: syncs one clock late");
         if (de_q) begin
             check(rgb0 == e0, $sformatf("fixed: line %0d level %0d on %0d: %h, not %h", v_q, lev_f, on_f, rgb0, e0));
             check(rgb1 == e1, $sformatf("alternate: line %0d level %0d on %0d: %h, not %h", v_q, lev_f, on_f, rgb1, e1));
+            check(rgb2 == e0, $sformatf("without DE: line %0d level %0d on %0d: %h, not %h", v_q, lev_f, on_f, rgb2, e0));
             px++;
             if (rgb0 != rgb_q) dark_px++;
         end

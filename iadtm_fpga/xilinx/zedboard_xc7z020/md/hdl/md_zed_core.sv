@@ -23,7 +23,11 @@
 //      lights. An AXI error or timeout lights LD4.
 //      Battery RAM: md_cart's 64 KiB of block RAM, lost at power-off.
 //
-//      Video: md_vga_doubler, the 4-bit colours straight to the VGA port.
+//      Video: md_vga_doubler, the 4-bit colours to the VGA port through the
+//      scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
 //      Audio: md's stereo samples, after zedboard_volume, to adau1761_out on
 //      i_clk_codec (half the master clock, from the same MMCM: the codec's MCLK is
 //      26.85 MHz, fs = MCLK / 512 = 52.4 kHz). The samples are registered on the master
@@ -36,7 +40,8 @@
 //        and the first USB controller.
 //        Pad 2: the second USB controller.
 //        USB (SNES layout): Y A, B B, A C, L X, X Y, R Z, Select Mode, Start Start.
-//        SW6 up: both pads are 6-button pads, else 3-button.
+//        Both pads are 3-button pads, or 6-button ones after a reset (BTNC) released with
+//        BTNU held, until the next reset. SW6 up: the scanlines (below).
 //      LEDs: LD0 blinks every 30 frames (fast while the card is read), LD1 md running,
 //      LD2 codec set up, LD3 the codec never answered, LD4 an SD card error (a card that answered, then failed) or an AXI error, LD5 no
 //      cartridge image, LD6 a USB controller ready, LD7 i_locked. With SW5 up: the volume
@@ -136,6 +141,9 @@ module md_zed_core
     end
     wire  [3:0]           w_dir = r_in_s[1][11:8];      // {U, D, L, R}
     wire  [7:0]           w_sw  = r_in_s[1][7:0];
+    // SW6 up: the scanlines. BTNU / BTND set a level, the volume's (SW5) or the scanlines'
+    wire                  w_scan_adj = w_sw[6] && !w_sw[5];
+    wire                  w_adjust   = w_sw[5] || w_sw[6];      // Then they are not the pad's
     wire                  w_rst_n = i_rst_n && r_ps_s[1];
 
     //-----------------------------------------------------------------------------------
@@ -277,13 +285,17 @@ module md_zed_core
     endfunction
 
     logic [11:0]          r_pad1, r_pad2;
+    // Hold BTNU as the reset ends (BTNC released) for 6-button pads, until the next reset
+    logic                 r_six = 1'b0;
+    always_ff @(posedge i_clk) if (!i_rst_n) r_six <= w_dir[3];
+
     logic [1:0]           r_pad_type;
     always_ff @(posedge i_clk) begin : PADS
         r_pad1 <= usb_md(w_p1) | {1'b0, w_sw[3], w_sw[4], 1'b0, w_sw[7], w_sw[0], w_sw[2],
-                                  w_sw[1], w_dir[0], w_dir[1], w_dir[2] && !w_sw[5],
-                                  w_dir[3] && !w_sw[5]};
+                                  w_sw[1], w_dir[0], w_dir[1], w_dir[2] && !w_adjust,
+                                  w_dir[3] && !w_adjust};
         r_pad2 <= usb_md(w_p2);
-        r_pad_type <= w_sw[6] ? 2'd2 : 2'd1;
+        r_pad_type <= r_six ? 2'd2 : 2'd1;
     end : PADS
 
     //-----------------------------------------------------------------------------------
@@ -363,7 +375,9 @@ module md_zed_core
     //-----------------------------------------------------------------------------------
     // Video
     //-----------------------------------------------------------------------------------
-    wire          w_vga_hs_n, w_vga_vs_n;
+    wire          w_vga_hs_n, w_vga_vs_n, w_vga_de;
+    wire  [ 3:0]  w_vga_r, w_vga_g, w_vga_b;
+    wire  [ 7:0]  w_scan_bar;
 
     md_vga_doubler u_vga (
         .i_clk         ( i_clk         ), .i_rst_n       ( i_rst_n       ),
@@ -373,12 +387,28 @@ module md_zed_core
         .i_r           ( w_r           ), .i_g           ( w_g           ),
         .i_b           ( w_b           ),
         .o_hsync_n     ( w_vga_hs_n    ), .o_vsync_n     ( w_vga_vs_n    ),
-        .o_de          (               ),
-        .o_r           ( o_vga_r       ), .o_g           ( o_vga_g       ),
-        .o_b           ( o_vga_b       ), .o_frame       ( o_frame       ));
+        .o_de          ( w_vga_de      ),
+        .o_r           ( w_vga_r       ), .o_g           ( w_vga_g       ),
+        .o_b           ( w_vga_b       ), .o_frame       ( o_frame       ));
 
-    assign o_vga_hs = w_vga_hs_n;
-    assign o_vga_vs = w_vga_vs_n;
+    zedboard_scanlines #(
+        .CLK_HZ         ( CLK_HZ            ),
+        .W              ( 4                 )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( i_clk             ),
+        .i_mode         ( w_sw[6]           ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( {w_vga_r, w_vga_g, w_vga_b} ),
+        .i_hsync        ( w_vga_hs_n        ),
+        .i_vsync        ( w_vga_vs_n        ),
+        .i_de           ( w_vga_de          ),
+        .o_rgb          ( {o_vga_r, o_vga_g, o_vga_b} ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
 
     //-----------------------------------------------------------------------------------
     // Audio
@@ -450,6 +480,7 @@ module md_zed_core
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_sw[5]) o_led <= w_vol_bar;
+        else if (w_sw[6]) o_led <= w_scan_bar;
         else o_led <= {i_locked, |w_usb_present, o_no_rom, w_cache_err || w_sd_fault || w_wr_err,
                        r_ac_error_s[1], r_ac_ready_s[1], r_run,
                        w_sd_busy ? r_fast[22] : r_blink};

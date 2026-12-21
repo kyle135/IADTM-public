@@ -19,7 +19,7 @@
 //      is held in reset until the PS has released FCLK_RESET0_N and the card has been read.
 //
 //      Clock: an MMCM makes the 21.477 MHz master clock from GCLK, as the HuCard build.
-//      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW6 Select, SW7 Run
+//      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW7 Run
 //      (up = held). BTNC: reset (and the SD card set up again: change discs with it).
 //      Six-button pad: hold BTNU while BTNC is pressed and released; SW2-SW5 are then
 //      III-VI.
@@ -36,6 +36,11 @@
 //      LD2 the SD card is being read, LD3 the SD card failed, LD4 the DDR failed or never
 //      answered (has ps7_init run?), LD5 the codec is set up, LD6 the pad is a six-button
 //      one, LD7 MMCM locked.
+//      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
+//      Select is on the USB controllers only.
 //      Volume (zedboard_volume; not with the six-button pad): with SW5 up, BTNU / BTND step
 //      it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of
 //      the pad's Up and Down, and the LEDs show the level as a bar. SW4 up as the reset ends: the SD clock after setup is 2.68 MHz, not 5.37.
@@ -161,6 +166,10 @@ module tg16_duo_zedboard_top
 `endif
     // SW5 up (not with the six-button pad): BTNU / BTND are the volume, not the pad's
     wire                  w_vol_mode = w_sw[5] && !r_six;
+    // SW6 up: the scanlines, and BTNU / BTND set their level
+    wire                  w_scan_mode = w_sw[6];
+    wire                  w_scan_adj  = w_scan_mode && !w_vol_mode;
+    wire                  w_adjust    = w_vol_mode || w_scan_mode;
     // The USB pad: {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}, either socket
     wire  [11:0]          w_usb1, w_usb2;
     wire  [1:0]           w_usb_present;
@@ -185,12 +194,12 @@ module tg16_duo_zedboard_top
 `endif
 
     wire  [7:0]           w_pad = w_rem[7:0] |
-                                  {w_sw[7] || w_usb[11], w_sw[6] || w_usb[10],   // Run, Select
+                                  {w_sw[7] || w_usb[11], w_usb[10],   // Run, Select
                                    w_sw[1] || w_usb[4],  w_sw[0] || w_usb[5],    // II B, I A
                                    w_dir[1] || w_usb[2],                         // Left
-                                   (w_dir[2] && !w_vol_mode) || w_usb[1],        // Down
+                                   (w_dir[2] && !w_adjust) || w_usb[1],        // Down
                                    w_dir[0] || w_usb[3],                         // Right
-                                   (w_dir[3] && !w_vol_mode) || w_usb[0]};       // Up
+                                   (w_dir[3] && !w_adjust) || w_usb[0]};       // Up
     wire  [3:0]           w_pad6 = w_sw[5:2] |                   // VI R, V L, IV X, III Y
                                    {w_usb[9], w_usb[8], w_usb[7], w_usb[6]};
 
@@ -198,6 +207,9 @@ module tg16_duo_zedboard_top
     // The TurboDuo
     //-----------------------------------------------------------------------------------
     wire  [7:0]           w_r, w_g, w_b, w_gpio;
+    wire                  w_vga_hs, w_vga_vs;
+    wire  [23:0]          w_scan_rgb;
+    wire  [7:0]           w_scan_bar;
     wire                  w_frame, w_de, w_disc, w_sd_busy, w_sd_err, w_ddr_err;
     wire signed [15:0]    w_audio_l, w_audio_r;
     wire  [2:0]           w_sd_err_code;
@@ -223,8 +235,8 @@ module tg16_duo_zedboard_top
         .i_pad6         ( w_pad6            ),
         .i_pad6_ena     ( r_six             ),
         .i_sgx          ( !r_sd_slow        ),
-        .o_vga_hs       ( o_vga_hs          ),
-        .o_vga_vs       ( o_vga_vs          ),
+        .o_vga_hs       ( w_vga_hs          ),
+        .o_vga_vs       ( w_vga_vs          ),
         .o_vga_de       ( w_de              ),
         .o_vga_r        ( w_r               ),
         .o_vga_g        ( w_g               ),
@@ -264,9 +276,27 @@ module tg16_duo_zedboard_top
         .o_wvalid       ( w_wvalid          ), .i_wready  ( w_wready  ),
         .i_bresp        ( w_bresp           ), .i_bvalid  ( w_bvalid  ), .o_bready  ( w_bready  ));
 
-    assign o_vga_r = w_r[7:4];                  // 4 bits per colour on the ZedBoard
-    assign o_vga_g = w_g[7:4];
-    assign o_vga_b = w_b[7:4];
+    zedboard_scanlines #(
+        .CLK_HZ         ( 21_477_272        ),
+        .W              ( 8                 )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_scan_mode       ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( {w_r, w_g, w_b}   ),
+        .i_hsync        ( w_vga_hs          ),
+        .i_vsync        ( w_vga_vs          ),
+        .i_de           ( w_de              ),
+        .o_rgb          ( w_scan_rgb        ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
+    assign o_vga_r = w_scan_rgb[23:20];         // 4 bits per colour on the ZedBoard
+    assign o_vga_g = w_scan_rgb[15:12];
+    assign o_vga_b = w_scan_rgb[7:4];
 
     // The PS, only for its HP0 port (outside Vivado nothing answers: LD4)
     zedboard_ps7_hp0 u_ps7 (
@@ -361,6 +391,7 @@ module tg16_duo_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_vol_mode) o_led <= w_vol_bar;
+        else if (w_scan_mode) o_led <= w_scan_bar;
         else o_led <= {w_locked, r_six, w_ac_ready && !w_ac_error, w_ddr_err, w_sd_err, w_sd_busy,
                        w_disc, r_blink};
     end

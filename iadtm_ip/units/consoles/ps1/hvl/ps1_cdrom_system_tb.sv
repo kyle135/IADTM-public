@@ -27,7 +27,7 @@ module ps1_cdrom_system_tb #(
 
     ps1 #(.BIOS_FILE ( BIOS_FILE )) dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_vga_clk ( clk ),
-        .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ),
+        .o_vga_hsync ( ), .o_vga_vsync ( ), .o_vga_r ( ), .o_vga_g ( ), .o_vga_b ( ), .o_vga_de ( ),
         .o_aud_l ( al ), .o_aud_r ( ar ), .o_aud_valid ( av ), .o_spu_late ( ),
         .o_mem_sel ( ), .o_mem_bios ( ), .o_mem_adr ( ), .o_mem_wdat ( ), .o_mem_byte_en ( ),
         .o_mem_we ( ), .o_mem_re ( ), .i_mem_rdat ( 32'd0 ), .i_mem_rdat_hi ( 32'd0 ), .i_mem_ack ( 1'b0 ),

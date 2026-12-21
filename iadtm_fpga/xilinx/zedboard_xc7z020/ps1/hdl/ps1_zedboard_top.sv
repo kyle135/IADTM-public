@@ -45,6 +45,10 @@
 //      Volume (zedboard_volume): with SW5 up, BTNU / BTND step it 3 dB up and down
 //      (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the
 //      level as a bar (over everything else).
+//      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black), and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC) are digital pads in the
 //      PS1's controller ports (ps1_digital_pad): one is player 1, a second one player 2.
 //      B is Cross, A Circle, Y Square, X Triangle (the same places), L and R are L1 and R1.
@@ -87,8 +91,9 @@ module ps1_zedboard_top
     input  wire           i_sw0,                // SW0 up: the LEDs show ps1_ddr's debug byte
     input  wire           i_sw1,                // SW1 up: the disc reader's state (with SW0: the loader's)
     input  wire           i_sw5,                // SW5 up: BTNU / BTND are the volume
-    input  wire           i_btn_u,              // BTNU: louder (with SW5)
-    input  wire           i_btn_d,              // BTND: quieter (with SW5)
+    input  wire           i_sw6,                // SW6 up: the scanlines
+    input  wire           i_btn_u,              // BTNU: louder (with SW5), or darker lines (SW6)
+    input  wire           i_btn_d,              // BTND: quieter (with SW5), or lighter lines (SW6)
     output logic [7:0]    o_led,                // LD7-LD0
     //------------------------------------------//---------------------------------------
     // VGA                                      // Descriptions
@@ -223,6 +228,7 @@ module ps1_zedboard_top
     wire  [9:0]           w_scan_x;
     wire  [10:0]          w_scan_n;
 
+    wire                  w_vga_hs, w_vga_vs, w_vga_de;
     ps1 #(
         .EXT_MEM        ( 1'b1              ),
         .VRAM_ROWS      ( EXT_VRAM ? 512 : 256 ),
@@ -232,9 +238,9 @@ module ps1_zedboard_top
     ) u_ps1 (
         .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
         .i_vga_clk      ( w_clk_vga         ),
-        .o_vga_hsync    ( o_vga_hs          ), .o_vga_vsync    ( o_vga_vs          ),
+        .o_vga_hsync    ( w_vga_hs          ), .o_vga_vsync    ( w_vga_vs          ),
         .o_vga_r        ( w_r               ), .o_vga_g        ( w_g               ),
-        .o_vga_b        ( w_b               ),
+        .o_vga_b        ( w_b               ), .o_vga_de       ( w_vga_de          ),
         .o_aud_l        ( w_aud_l           ), .o_aud_r        ( w_aud_r           ),
         .o_aud_valid    ( w_aud_valid       ), .o_spu_late     ( w_spu_late        ),
         .o_mem_sel      ( w_mem_sel         ), .o_mem_bios     ( w_mem_bios        ),
@@ -291,9 +297,30 @@ module ps1_zedboard_top
         .o_err_code     ( w_sd_err_code     ),
         .o_v2           ( w_sd_v2           ), .o_hc           ( w_sd_hc           ));
 
-    assign o_vga_r = w_r[7:4];
-    assign o_vga_g = w_g[7:4];
-    assign o_vga_b = w_b[7:4];
+    // The scanlines, on the VGA clock (the module synchronises the switch and the buttons)
+    wire  [23:0]          w_scan_rgb;
+    wire  [7:0]           w_scan_bar;
+    zedboard_scanlines #(
+        .CLK_HZ         ( 25_155_000        ),
+        .W              ( 8                 )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk_vga         ),
+        .i_mode         ( i_sw6             ),
+        .i_up           ( i_btn_u && !i_sw5 ),
+        .i_down         ( i_btn_d && !i_sw5 ),
+        .i_rgb          ( {w_r, w_g, w_b}   ),
+        .i_hsync        ( w_vga_hs          ),
+        .i_vsync        ( w_vga_vs          ),
+        .i_de           ( w_vga_de          ),
+        .o_rgb          ( w_scan_rgb        ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
+    assign o_vga_r = w_scan_rgb[23:20];
+    assign o_vga_g = w_scan_rgb[15:12];
+    assign o_vga_b = w_scan_rgb[7:4];
 
     //-----------------------------------------------------------------------------------
     // Main RAM, BIOS and sound RAM in the PS DDR
@@ -613,8 +640,9 @@ module ps1_zedboard_top
     logic                 r_blink, r_vs_q, r_loud;
     (* ASYNC_REG = "TRUE" *) logic [1:0] r_vs_sync;     // VSYNC (VGA clock) on the PS1 clock
     logic [15:0]          r_loud_cnt;           // samples since the last loud one
-    logic [1:0]           r_sw0, r_sw1, r_sw5;  // SW0, SW1, SW5, synchronised
+    logic [1:0]           r_sw0, r_sw1, r_sw5, r_sw6;  // The switches, synchronised
     logic [7:0]           r_vol_bar;            // The volume bar (codec clock; it changes slowly)
+    logic [7:0]           r_scan_bar;           // The scanlines' bar (VGA clock, likewise)
     (* ASYNC_REG = "TRUE" *) logic [1:0] r_late_sync;   // a late scan-out line (VGA clock, sticky)
     always_ff @(posedge w_clk) begin
         r_vs_sync <= {r_vs_sync[0], o_vga_vs};
@@ -647,8 +675,11 @@ module ps1_zedboard_top
         r_sw0 <= {r_sw0[0], i_sw0};
         r_sw1 <= {r_sw1[0], i_sw1};
         r_sw5 <= {r_sw5[0], i_sw5};
+        r_sw6 <= {r_sw6[0], i_sw6};
         r_vol_bar <= w_vol_bar;
+        r_scan_bar <= w_scan_bar;
         o_led <= r_sw5[1] ? r_vol_bar
+                          : r_sw6[1] ? r_scan_bar
                           : (r_sw0[1] && r_sw1[1]) ? {w_ld_loaded, w_ld_none, w_ld_wrong, w_ld_err, w_ld_code, w_wr_err}
                           : r_sw0[1] ? w_ddr_dbg
                           : r_sw1[1] ? {w_img_present, w_sd_busy, w_sd_err, w_sd_err_code, w_sd_v2, w_sd_hc}

@@ -18,7 +18,10 @@
 //
 //      The lines are counted from i_de and the frames from i_vsync's falling edge, so the
 //      first line of a frame is bright and, on a line-doubled 240-line picture, the second
-//      copy of each line is the dark one. With ALTERNATE the dark lines swap every frame,
+//      copy of each line is the dark one. A console that gives no DE (USE_DE = 0) has them
+//      counted from i_hsync's falling edges; it must have as many lines, or an even number
+//      more or fewer, from the vertical sync to the picture in every frame, and HS_ODD
+//      picks which lines are the dark ones. With ALTERNATE the dark lines swap every frame,
 //      which is nearer to real interlace but flickers at half the frame rate. A new
 //      setting of i_mode or of the amount is taken at the start of a frame.
 //
@@ -36,7 +39,9 @@ module zedboard_scanlines
     parameter int          CLK_HZ    = 25_000_000, // i_clk
     parameter int          W         = 6,       // Bits a colour
     parameter logic [3:0]  START     = 4'd8,    // Dark lines at 47 %
-    parameter bit          ALTERNATE = 1'b0     // 1: the dark lines swap every frame
+    parameter bit          ALTERNATE = 1'b0,    // 1: the dark lines swap every frame
+    parameter bit          USE_DE    = 1'b1,    // 0: count the lines from i_hsync, not i_de
+    parameter bit          HS_ODD    = 1'b0     // USE_DE = 0: r_odd as the vertical sync starts
 )
 (   //------------------------------------------//---------------------------------------
     // Ports                                    // Descriptions
@@ -46,9 +51,9 @@ module zedboard_scanlines
     input  wire               i_up,             // BTNU
     input  wire               i_down,           // BTND
     input  wire  [3*W-1:0]    i_rgb,            // {R, G, B}
-    input  wire               i_hsync,
+    input  wire               i_hsync,          // Active low
     input  wire               i_vsync,          // Active low
-    input  wire               i_de,             // Active video
+    input  wire               i_de,             // Active video (USE_DE = 0: only passed on)
     output logic [3*W-1:0]    o_rgb,
     output logic              o_hsync,
     output logic              o_vsync,
@@ -98,6 +103,7 @@ module zedboard_scanlines
     logic                    r_odd   = 1'b0;    // This line is an odd one
     logic                    r_frame = 1'b0;    // Toggles every frame
     logic [8:0]              r_gain  = 9'd256;  // A dark line's, for this frame
+    wire                     w_line_end = USE_DE ? (o_de && !i_de) : (o_hsync && !i_hsync);
     wire                     w_dark  = r_odd ^ (ALTERNATE && r_frame);
 
     function automatic logic [W-1:0] scale(input logic [W-1:0] c, input logic [8:0] g);
@@ -111,10 +117,10 @@ module zedboard_scanlines
         o_vsync <= i_vsync;
         o_de    <= i_de;
         if (o_vsync && !i_vsync) begin          // A frame ends
-            r_odd   <= 1'b0;
+            r_odd   <= USE_DE ? 1'b0 : HS_ODD;
             r_frame <= !r_frame;
             r_gain  <= w_mode ? 9'd256 - 9'(r_level) * 9'd17 : 9'd256;
-        end else if (o_de && !i_de)             // A line ends
+        end else if (w_line_end)
             r_odd   <= !r_odd;
         for (int k = 0; k < 3; k++)
             o_rgb[k*W +: W] <= w_dark ? scale(i_rgb[k*W +: W], r_gain) : i_rgb[k*W +: W];

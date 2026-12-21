@@ -19,11 +19,16 @@
 //
 //      Pad 1 is a model of a standard pad's shift register, fed by:
 //        BTNU/BTND/BTNL/BTNR  Up/Down/Left/Right
-//        SW0 A, SW1 B, SW2 X, SW3 R, SW4 L, SW6 Select, SW7 Start (up = held)
+//        SW0 A, SW1 B, SW2 X, SW3 R, SW4 L, SW7 Start (up = held)
 //      and by a USB controller (zedboard_usb_pad, the PMOD-USBHOST in JC), whose twelve
 //      buttons are the pad's (Y only from there). A second controller is pad 2; without one
 //      pad 2 reads as nothing pressed.
 //      SW5 up: BTNU / BTND are the volume (below), not Up and Down. BTNC: reset.
+//      Y and Select are on the USB controllers only.
+//      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
+//      too, they are the volume's.
 //
 //      Audio: the DSP's 16-bit stereo samples (32 kHz, held between samples) through
 //      adau1761_out to the headphone and line-out jacks; MCLK is the master clock, so the
@@ -172,8 +177,10 @@ module snes_zedboard_top
     wire  [3:0]           w_dir = r_pad_s[1][11:8];     // {U, D, L, R}
     wire  [7:0]           w_sw  = r_pad_s[1][7:0];
     wire                  w_vol_mode = w_sw[5];        // BTNU / BTND are the volume
-    wire  [11:0]          w_held = { w_sw[1], 1'b0,    w_sw[6], w_sw[7],    // Y: USB only
-                                     w_dir[3] && !w_vol_mode, w_dir[2] && !w_vol_mode,
+    wire                  w_scan_adj = w_sw[6] && !w_sw[5];     // ... or the scanlines
+    wire                  w_adjust   = w_sw[5] || w_sw[6];      // Then they are not the pad's
+    wire  [11:0]          w_held = { w_sw[1], 1'b0,    1'b0,    w_sw[7],    // Y and Select: USB only
+                                     w_dir[3] && !w_adjust, w_dir[2] && !w_adjust,
                                      w_dir[1], w_dir[0],
                                      w_sw[0], w_sw[2], w_sw[4], w_sw[3] } | pad_order(w_p1);
     wire  [11:0]          w_held2 = pad_order(w_p2);
@@ -280,6 +287,9 @@ module snes_zedboard_top
     //-----------------------------------------------------------------------------------
     wire                  w_frame, w_overrun, w_loading;
     wire  [4:0]           w_r, w_g, w_b;
+    wire                  w_vga_hs, w_vga_vs;
+    wire  [14:0]          w_scan_rgb;
+    wire  [7:0]           w_scan_bar;
     wire  [15:0]          w_sample_l, w_sample_r;
 
     snes_board #(
@@ -290,8 +300,8 @@ module snes_zedboard_top
         .i_clk              ( w_clk             ), // [I][1]   Master clock
         .i_clk2             ( w_clk2            ), // [I][1]   Twice the master clock
         .i_rst_n            ( w_snes_rst_n      ), // [I][1]   Reset active-low
-        .o_hsync            ( o_vga_hs          ), // [O][1]
-        .o_vsync            ( o_vga_vs          ), // [O][1]
+        .o_hsync            ( w_vga_hs          ), // [O][1]
+        .o_vsync            ( w_vga_vs          ), // [O][1]
         .o_r                ( w_r               ), // [O][5]
         .o_g                ( w_g               ), // [O][5]
         .o_b                ( w_b               ), // [O][5]
@@ -335,9 +345,31 @@ module snes_zedboard_top
         .o_sd_dq_oe         (                   ),
         .i_sd_dq            ( 16'h0000          ));
 
-    assign o_vga_r = w_r[4:1];                  // 4 bits per colour on the ZedBoard
-    assign o_vga_g = w_g[4:1];
-    assign o_vga_b = w_b[4:1];
+    // The scanlines. snes_board gives no DE: a SNES line is two VGA lines, so the lines
+    // from the vertical sync to the picture are always an even number.
+    zedboard_scanlines #(
+        .CLK_HZ         ( 21_477_272        ),
+        .W              ( 5                 ),
+        .USE_DE         ( 1'b0              ),
+        .HS_ODD         ( 1'b1              )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk             ),
+        .i_mode         ( w_sw[6]           ),
+        .i_up           ( w_dir[3] && w_scan_adj ),
+        .i_down         ( w_dir[2] && w_scan_adj ),
+        .i_rgb          ( {w_r, w_g, w_b}   ),
+        .i_hsync        ( w_vga_hs          ),
+        .i_vsync        ( w_vga_vs          ),
+        .i_de           ( 1'b0              ),
+        .o_rgb          ( w_scan_rgb        ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
+    assign o_vga_r = w_scan_rgb[14:11];         // 4 bits per colour on the ZedBoard
+    assign o_vga_g = w_scan_rgb[9:6];
+    assign o_vga_b = w_scan_rgb[4:1];
 
     //-----------------------------------------------------------------------------------
     // Audio: the volume (zedboard_volume: SW5 up, BTNU / BTND, 3 dB a step), then the codec
@@ -403,6 +435,7 @@ module snes_zedboard_top
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
         if (w_vol_mode) o_led <= w_vol_bar;
+        else if (w_sw[6]) o_led <= w_scan_bar;
         else o_led <= {w_locked, w_sd_loaded, w_sd_none,
                        w_cart_err ? 3'b111 : w_sd_err ? w_sd_err_code : 3'b000, w_overrun, r_blink};
     end

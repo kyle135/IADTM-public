@@ -17,6 +17,8 @@
 //   +ppm=<file>      the last frame's picture (320 x 448)
 //   +btnc=N          press BTNC in VGA frame N, with bursts on both ports: power-on again
 //   +button=N        then, in frame N after that, SW5 and BTNR: the reset button
+//   +sw=HH +btn=H   the switches and {BTNU, BTND, BTNL, BTNR} from the start (hex). +sw=40
+//                    is the scanlines, which the dot check below then reports as faults
 //   +nodesc          expect no descriptor: LD5 on and the console held in reset
 //
 // Checks: the console starts and its 68000 does not halt; both SH-2s run the demo from the
@@ -189,7 +191,7 @@ module s32x_zed_core_tb;
             y = -1;
         end
         // Picture lines: the first with de after vsync is line 0
-        if (u_core.u_vga.o_de && checks) begin
+        if (u_core.u_scanlines.o_de && checks) begin
             if (y < 0) y = 0;
             if (x == 0 && sub == 0) div = (want_n[y >> 1] > 256) ? 4 : 5;
             if (sub == 0 && y < H && x < W) begin
@@ -241,6 +243,8 @@ module s32x_zed_core_tb;
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("btnc=%d", btnc_at));
         void'($value$plusargs("button=%d", button_at));
+        void'($value$plusargs("sw=%h", sw));
+        void'($value$plusargs("btn=%h", btn));
         use_sd = $test$plusargs("SD=");
         for (int i = 0; i < (1 << 18); i++) sdram.mem[i] = 8'($urandom);
         if (!use_sd) begin
@@ -324,7 +328,7 @@ module s32x_zed_core_tb;
         if (colours < 32) $fatal(1, "FAIL: %0d colours", colours);
         if (snd_max - snd_min < 1024) $fatal(1, "FAIL: no music");
         if (ddr_errors != 0 || sdram.n_bad + sdram.n_proto != 0) $fatal(1, "FAIL: AXI faults");
-        if (!led[1] || led[5] || led[4]) $fatal(1, "FAIL: LEDs %08b", led);
+        if (sw[6:5] == 2'b00 && (!led[1] || led[5] || led[4])) $fatal(1, "FAIL: LEDs %08b", led);
         if (m0[63:56] != 8'h06 && m0[63:56] != 8'h00 && m0[63:56] != 8'h20 && m0[63:56] != 8'h02) $fatal(1, "FAIL: mon's PCs");
         // {aden, halted, errors, no_rom, codec, run}
         if (m1[31:16] == 0 || m1[8:2] != 7'b1000000 || !m1[0] || m1[9] != use_sd) $fatal(1, "FAIL: mon's status");

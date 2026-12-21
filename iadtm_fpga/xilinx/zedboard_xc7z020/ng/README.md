@@ -161,8 +161,9 @@ fast clocks (2,240 of a line's 3,072), with a 3.8 us sync. The top 4 bits of ng'
 | HPH OUT, LINE OUT | Sound: ng's stereo mix (FM, SSG, ADPCM-A, ADPCM-B) after the volume, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)) at fs = MCLK / 512 = 47.2 kHz |
 | BTNU / BTND / BTNL / BTNR | Player 1 up / down / left / right |
 | SW0 / SW1 / SW2 / SW3 (up = pressed) | Player 1 A / B / C / D |
-| SW7 / SW6 (up = pressed) | Player 1 Start / Select |
+| SW7 (up = pressed) | Player 1 Start. Select is on the USB controllers only (it was SW6 until 2026-12-21) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down instead of the stick's up and down, and the LEDs show the level as a bar |
+| SW6 + BTNU / BTND | Scanlines ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv), as on every ZedBoard console): with SW6 up, every second VGA line is darkened for an interlaced look; the timing does not change. BTNU / BTND step the amount up and down (16 levels, none to black, level 8 (47% brightness) after configuration) instead of the stick's up and down, and the LEDs show it as a bar. With SW5 up too, the buttons and LEDs are the volume's. Added 2026-12-21: simulated only, no bitstream built with it yet |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv): the first is player 1 (with the buttons), the second player 2. B = A, A = B, Y = C, X = D, Start, Select. LD6 lights when one is ready |
 | SW4 | Not used |
 | BTNC | Reset: the SD card is read again |

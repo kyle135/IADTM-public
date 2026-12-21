@@ -12,6 +12,8 @@
 //   +frames=N       VGA frames to run after ng starts (default 7)
 //   +ppm=<file>     the last frame's picture (320 x 448, one pixel per 7 fast clocks)
 //   +right=N        hold BTNR from VGA frame N on
+//   +sw=HH +btn=H  the switches and {BTNU, BTND, BTNL, BTNR} from the start (hex): +sw=40 is
+//                   the scanlines, and +btn=8 then darkens them
 //   +nodesc         expect no descriptor: LD5 on and ng held in reset
 //   +btnc           with +SD: press BTNC two frames after ng starts; ng must stop, the card
 //                   be read again and ng run again (then the stress checks only)
@@ -231,6 +233,8 @@ module ng_zed_core_tb;
         frames = 7;
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("right=%d", right_at));
+        void'($value$plusargs("sw=%h", sw));
+        void'($value$plusargs("btn=%h", btn));
         any_motion = $test$plusargs("any_motion");
         nodesc = $test$plusargs("nodesc");
         use_sd = $test$plusargs("SD=");
@@ -334,7 +338,7 @@ module ng_zed_core_tb;
         if (any_motion ? (moved == 0) : (shift_bad != 0 || shift_ok == 0)) $fatal(1, "FAIL: the picture did not move as expected");
         if (!any_motion && snd_max - snd_min < 1024) $fatal(1, "FAIL: no tone");
         if (ddr_errors != 0) $fatal(1, "FAIL: AXI faults");
-        if (!led[1] || led[5] || led[4]) $fatal(1, "FAIL: LEDs %08b", led);
+        if (sw[6:5] == 2'b00 && (!led[1] || led[5] || led[4])) $fatal(1, "FAIL: LEDs %08b", led);
         $display("PASS");
         end
         $finish;

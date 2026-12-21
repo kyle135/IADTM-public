@@ -21,6 +21,9 @@
 //        LD4  352-dot mode (CKCHG)
 //        LD7  blinks (the clock runs)
 //      BTNC is the console's reset button.
+//      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      black), and the LEDs show it as a bar.
 //      `make read` (xsdb) reads more through the PS GPIO's EMIO pins: EMIO 1:0 from the
 //      PS pick what EMIO 63:0 show:
 //        0  {slave PC, master PC}         1  {i_ce_sys count, status}
@@ -32,6 +35,9 @@
 module ss_zedboard_top
 (   input  wire          i_clk_100,             // 100 MHz GCLK
     input  wire          i_btnc,                // BTNC: the console's reset button
+    input  wire          i_sw6,                 // SW6 up: the scanlines
+    input  wire          i_btn_u,               // BTNU: darker lines (with SW6)
+    input  wire          i_btn_d,               // BTND: lighter lines (with SW6)
     output logic [7:0]   o_led,                 // LD7-LD0
     output logic [3:0]   o_vga_r,               // VGA
     output logic [3:0]   o_vga_g,
@@ -110,26 +116,31 @@ module ss_zedboard_top
     /* verilator lint_off PROCASSINIT */
     logic [2:0]  r_rs = '0;
     logic [2:0]  r_btn = '0;
+    logic [1:0]  r_sw6 = '0;
     logic [1:0]  r_g_s [2];
     logic [25:0] r_blink = '0;
     /* verilator lint_on PROCASSINIT */
     always_ff @(posedge w_clk) begin
         r_rs     <= {r_rs[1:0], w_locked && w_fclk_resetn};
         r_btn    <= {r_btn[1:0], i_btnc};
+        r_sw6    <= {r_sw6[0], i_sw6};
         r_g_s[0] <= w_gpio[1:0];
         r_g_s[1] <= r_g_s[0];
         r_blink  <= r_blink + 26'd1;
     end
 
     logic        w_ddr_err, w_clk352;
+    logic [3:0]  w_vga_r, w_vga_g, w_vga_b;
+    logic        w_vga_hs, w_vga_vs;
+    logic [7:0]  w_scan_bar;
     logic [31:0] w_m_pc, w_s_pc, w_ce_count, w_crc, w_frames;
     logic [1:0]  w_owner;
     ss_zed_core u_core (
         .i_clk(w_clk), .i_rst_n(r_rs[2]), .i_pad1(16'h0), .i_reset_btn(r_btn[2]),
         .o_ddr_err(w_ddr_err), .o_clk352(w_clk352), .o_m_pc(w_m_pc), .o_s_pc(w_s_pc),
         .o_bus_owner(w_owner), .o_ce_count(w_ce_count),
-        .o_crc(w_crc), .o_frames(w_frames), .o_vga_r(o_vga_r), .o_vga_g(o_vga_g),
-        .o_vga_b(o_vga_b), .o_vga_hs(o_vga_hs), .o_vga_vs(o_vga_vs),
+        .o_crc(w_crc), .o_frames(w_frames), .o_vga_r(w_vga_r), .o_vga_g(w_vga_g),
+        .o_vga_b(w_vga_b), .o_vga_hs(w_vga_hs), .o_vga_vs(w_vga_vs),
         .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
         .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready), .i_rdata(rdata),
         .i_rid(rid), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid),
@@ -149,6 +160,29 @@ module ss_zedboard_top
         .o_h1_wvalid(h1_wvalid), .i_h1_wready(h1_wready), .i_h1_bid(h1_bid),
         .i_h1_bresp(h1_bresp), .i_h1_bvalid(h1_bvalid), .o_h1_bready(h1_bready));
 
+    // The scanlines. The core gives no DE: a line of the console is two VGA lines, so the
+    // lines from the vertical sync to the picture are always an even number.
+    zedboard_scanlines #(
+        .CLK_HZ         ( 57_232_704        ),
+        .W              ( 4                 ),
+        .USE_DE         ( 1'b0              ),
+        .HS_ODD         ( 1'b1              )
+    ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
+        .i_clk          ( w_clk             ),
+        .i_mode         ( i_sw6             ),
+        .i_up           ( i_btn_u           ),
+        .i_down         ( i_btn_d           ),
+        .i_rgb          ( {w_vga_r, w_vga_g, w_vga_b} ),
+        .i_hsync        ( w_vga_hs          ),
+        .i_vsync        ( w_vga_vs          ),
+        .i_de           ( 1'b0              ),
+        .o_rgb          ( {o_vga_r, o_vga_g, o_vga_b} ),
+        .o_hsync        ( o_vga_hs          ),
+        .o_vsync        ( o_vga_vs          ),
+        .o_de           (                   ),
+        .o_level        (                   ),
+        .o_bar          ( w_scan_bar        ));
+
     // Progress: the master past the reset vector; the slave's PC has changed
     logic        r_m_ran, r_s_ran;
     logic [31:0] r_s_pc0, r_clocks;
@@ -166,7 +200,7 @@ module ss_zedboard_top
     assign w_status = {r_blink[25], 2'd0, w_clk352, r_s_ran, r_m_ran, r_rs[2], w_ddr_err};
 
     always_ff @(posedge w_clk) begin
-        o_led <= w_status;
+        o_led <= r_sw6[1] ? w_scan_bar : w_status;
         case (r_g_s[1])
             2'd0:    r_res <= {w_s_pc, w_m_pc};
             2'd1:    r_res <= {w_ce_count, 24'd0, w_status};

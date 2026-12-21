@@ -55,10 +55,11 @@ SOURCES := \
 	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
 	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(ZED_ROOT)/hdl/zedboard_volume.sv \
+	$(ZED_ROOT)/hdl/zedboard_scanlines.sv \
 	$(USB_PAD) \
 	$(SNES_ROOT)/hdl/snes_zedboard_top.sv
 # The benches' SNES: the core and snes_board (no ZedBoard top: its PS7 is Vivado's)
-SYS_SOURCES := $(filter-out %/snes_sd_loader.sv %/zedboard_ps7_hp0.sv %/i2c_master.sv %/adau1761_out.sv %/zedboard_volume.sv $(USB_PAD) %/snes_zedboard_top.sv,$(SOURCES))
+SYS_SOURCES := $(filter-out %/snes_sd_loader.sv %/zedboard_ps7_hp0.sv %/i2c_master.sv %/adau1761_out.sv %/zedboard_volume.sv %/zedboard_scanlines.sv $(USB_PAD) %/snes_zedboard_top.sv,$(SOURCES))
 INCLUDES := $(IP_ROOT)/units/cpu/ricoh_5a22/inc $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
