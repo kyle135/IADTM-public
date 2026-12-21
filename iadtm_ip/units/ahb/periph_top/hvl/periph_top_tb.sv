@@ -17,6 +17,7 @@
 //   0x0080  TIMER_CNT       R/W
 //   0x0084  TIMER_CMP       R/W
 //   0x0088  TIMER_CTRL      R/W (bit0=enable, bit1=irq_enable, bit2=auto_reload)
+//   0x008C  TIMER_STAT      R/W1C (bit0=match pending)
 //
 // AHB pipeline: registered address phase; reads insert one wait state.
 //   Write: cycle N drives address phase -> cycle N+1 drives HWDATA -> commit at N+2.
@@ -39,6 +40,10 @@
 //   T11: Block boundaries and unmapped words - no aliasing between GPIO / UART /
 //        Timer / reserved, read-only GPIO_DATA_IN ignores writes.
 //   T12: Window base - HADDR[31:16] is ignored (full 0x1000_xxxx addresses work).
+//   T13: Read with the address dropped during its wait state.
+//   T14: Timer  - a running timer's interrupt holds until TIMER_STAT is written with 1.
+//   T15: Timer  - auto-reload raises one interrupt a period; a match in the clock of the
+//        clear is kept; a stopped timer raises none.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -242,11 +247,11 @@ module periph_top_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
-    // Register snapshot: GPIO out/dir, UART ctrl/div, Timer cnt/cmp/ctrl (read over AHB).
+    // Register snapshot: GPIO out/dir, UART ctrl/div, Timer cnt/cmp/ctrl/stat (read over AHB).
     // The timer must be disabled so TIMER_CNT is stable between snapshots.
     //-----------------------------------------------------------------------------------
-    task automatic snapshot(output logic [223:0] s);
-        logic [31:0] r0, r1, r2, r3, r4, r5, r6;
+    task automatic snapshot(output logic [255:0] s);
+        logic [31:0] r0, r1, r2, r3, r4, r5, r6, r7;
         ahb_read(32'h0000_0000, r0);   // GPIO_DATA_OUT
         ahb_read(32'h0000_0004, r1);   // GPIO_DIR
         ahb_read(32'h0000_0048, r2);   // UART_CTRL
@@ -254,14 +259,15 @@ module periph_top_tb;
         ahb_read(32'h0000_0080, r4);   // TIMER_CNT
         ahb_read(32'h0000_0084, r5);   // TIMER_CMP
         ahb_read(32'h0000_0088, r6);   // TIMER_CTRL
-        s = {r6, r5, r4, r3, r2, r1, r0};
+        ahb_read(32'h0000_008C, r7);   // TIMER_STAT
+        s = {r7, r6, r5, r4, r3, r2, r1, r0};
     endtask
 
-    task automatic check_state(input string lbl, input logic [223:0] got, input logic [223:0] exp);
+    task automatic check_state(input string lbl, input logic [255:0] got, input logic [255:0] exp);
         if (got !== exp) begin
             $display("[FAIL] %s : register state changed", lbl);
-            $display("       got=%056h", got);
-            $display("       exp=%056h", exp);
+            $display("       got=%064h", got);
+            $display("       exp=%064h", exp);
             fail_count++;
         end else begin
             $display("[PASS] %s : register state unchanged", lbl);
@@ -281,6 +287,7 @@ module periph_top_tb;
         ahb_xfer_write(32'h0000_0080, 32'hFFFF_FFFF, htrans, sel);  // TIMER_CNT
         ahb_xfer_write(32'h0000_0084, 32'h1234_5678, htrans, sel);  // TIMER_CMP
         ahb_xfer_write(32'h0000_0088, 32'h0000_0007, htrans, sel);  // TIMER_CTRL (would enable)
+        ahb_xfer_write(32'h0000_008C, 32'h0000_0001, htrans, sel);  // TIMER_STAT (would clear)
     endtask
 
     // Write then read an address that has no register behind it: read must return 0.
@@ -297,8 +304,11 @@ module periph_top_tb;
     initial begin : STIMULUS
         logic [ 31:0] rd;
         logic [ 31:0] rd2;
-        logic [223:0] snap_a;
-        logic [223:0] snap_b;
+        logic [255:0] snap_a;
+        int           irq_clocks, clears_on_match, clears_wrong;
+        logic         on_match;
+        time          last_rise;
+        logic [255:0] snap_b;
         int           waits;
         int           irq_seen;
 
@@ -481,7 +491,7 @@ module periph_top_tb;
         unmapped_access("T11_gpio",  32'h0000_003C);   // last word of GPIO block
         unmapped_access("T11_uart",  32'h0000_0050);   // first unmapped UART word
         unmapped_access("T11_uart",  32'h0000_007C);   // last word of UART block
-        unmapped_access("T11_timer", 32'h0000_008C);   // first unmapped Timer word
+        unmapped_access("T11_timer", 32'h0000_0090);   // first unmapped Timer word
         unmapped_access("T11_timer", 32'h0000_00BC);   // last word of Timer block
         snapshot(snap_b);
         check_state("T11_unmapped_words_ignored", snap_b, snap_a);
@@ -527,6 +537,98 @@ module periph_top_tb;
         check_bit("T13_ready", HREADY, 1'b1);
         check_eq("T13_read_data", HRDATA, 32'h0F0F_0F0F);
         @(posedge clk); #1;
+
+        // ------------------------------------------------------------------
+        // T14: A running timer passes its compare value and the interrupt holds
+        // ------------------------------------------------------------------
+        $display("--- T14: Timer interrupt holds until cleared ---");
+        ahb_write(32'h0000_0088, 32'h0000_0000);
+        ahb_write(32'h0000_008C, 32'h0000_0001);
+        ahb_write(32'h0000_0080, 32'h0000_0000);
+        ahb_write(32'h0000_0084, 32'h0000_000A);
+        ahb_write(32'h0000_0088, 32'h0000_0003);   // enable, irq_enable
+        irq_seen = 0;
+        for (int i = 0; i < 40 && !irq_seen; i++) begin
+            @(posedge clk); #1;
+            if (timer0_irq) irq_seen = 1;
+        end
+        check_bit("T14_irq_seen", irq_seen ? 1'b1 : 1'b0, 1'b1);
+        irq_clocks = 0;
+        repeat (50) begin
+            @(posedge clk); #1;
+            if (timer0_irq && cpu_irq[0]) irq_clocks++;
+        end
+        check_eq("T14_irq_held_50_clocks", 32'(irq_clocks), 32'd50);
+        ahb_read(32'h0000_008C, rd);
+        check_eq("T14_stat_pending", rd, 32'h0000_0001);
+        ahb_write(32'h0000_008C, 32'h0000_0000);   // writing 0 clears nothing
+        repeat (2) @(posedge clk); #1;
+        check_bit("T14_write_0_keeps_irq", timer0_irq, 1'b1);
+        ahb_xfer_write(32'h0000_008C, 32'h0000_0001, HTRANS_BUSY, 1'b1);
+        repeat (2) @(posedge clk); #1;
+        check_bit("T14_busy_write_keeps_irq", timer0_irq, 1'b1);
+        ahb_write(32'h0000_0088, 32'h0000_0001);   // irq_enable masks the line only
+        repeat (2) @(posedge clk); #1;
+        check_bit("T14_masked", timer0_irq, 1'b0);
+        ahb_write(32'h0000_0088, 32'h0000_0003);
+        repeat (2) @(posedge clk); #1;
+        check_bit("T14_unmasked_still_pending", timer0_irq, 1'b1);
+        ahb_write(32'h0000_008C, 32'h0000_0001);
+        repeat (2) @(posedge clk); #1;
+        check_bit("T14_cleared", timer0_irq, 1'b0);
+        ahb_read(32'h0000_008C, rd);
+        check_eq("T14_stat_clear", rd, 32'h0);
+        irq_clocks = 0;
+        repeat (50) begin
+            @(posedge clk); #1;
+            if (timer0_irq) irq_clocks++;
+        end
+        check_eq("T14_stays_clear", 32'(irq_clocks), 32'd0);
+
+        // ------------------------------------------------------------------
+        // T15: Auto-reload, a match in the clock of the clear, a stopped timer
+        // ------------------------------------------------------------------
+        $display("--- T15: Timer auto-reload ---");
+        ahb_write(32'h0000_0088, 32'h0000_0000);
+        ahb_write(32'h0000_0080, 32'h0000_0000);
+        ahb_write(32'h0000_0084, 32'h0000_001F);   // a period of 32 clocks
+        ahb_write(32'h0000_0088, 32'h0000_0007);
+        last_rise = 0;
+        for (int n = 0; n < 6; n++) begin
+            for (int i = 0; i < 100 && !timer0_irq; i++) begin @(posedge clk); #1; end
+            check_bit("T15_tick", timer0_irq, 1'b1);
+            if (n > 0) check_eq("T15_period", 32'(($time - last_rise) / 10ns), 32'd32);
+            last_rise = $time;
+            ahb_write(32'h0000_008C, 32'h0000_0001);
+            repeat (2) @(posedge clk); #1;
+            check_bit("T15_tick_cleared", timer0_irq, 1'b0);
+        end
+        // Clear at each of 40 moments in turn, past a whole period. The count at the clear is
+        // read from the design: at the compare value the interrupt must survive it.
+        clears_on_match = 0; clears_wrong = 0;
+        for (int d = 0; d < 40; d++) begin
+            ahb_write(32'h0000_0088, 32'h0000_0000);
+            ahb_write(32'h0000_008C, 32'h0000_0001);
+            ahb_write(32'h0000_0080, 32'h0000_0000);
+            ahb_write(32'h0000_0088, 32'h0000_0007);
+            repeat (d) @(posedge clk);
+            #1;
+            HSEL = 1'b1; HWRITE = 1'b1; HTRANS = HTRANS_NONSEQ; HADDR = 32'h0000_008C;
+            @(posedge clk); #1;
+            HSEL = 1'b0; HWRITE = 1'b0; HTRANS = HTRANS_IDLE; HWDATA = 32'h1;
+            on_match = (u_dut.timer_cnt_r == 32'h1F);
+            @(posedge clk); #1;
+            if (on_match) clears_on_match++;
+            if (timer0_irq != on_match) clears_wrong++;
+        end
+        check_eq("T15_clears_on_a_match", 32'(clears_on_match), 32'd1);
+        check_eq("T15_clears_wrong",      32'(clears_wrong),    32'd0);
+        ahb_write(32'h0000_0088, 32'h0000_0002);   // stopped, with irq_enable
+        ahb_write(32'h0000_008C, 32'h0000_0001);
+        ahb_write(32'h0000_0080, 32'h0000_001F);   // equal to the compare value
+        repeat (5) @(posedge clk); #1;
+        check_bit("T15_stopped_no_irq", timer0_irq, 1'b0);
+        ahb_write(32'h0000_0088, 32'h0000_0000);
 
         // ------------------------------------------------------------------
         // Summary

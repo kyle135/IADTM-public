@@ -58,6 +58,22 @@ graph TD
 | `0x0080..0x00BF` | Timer0 | 64 B |
 | `0x00C0..0xFFFF` | Reserved | — |
 
+### Timer0 registers
+
+| Offset | Register | Access | Description |
+|--------|----------|--------|-------------|
+| `0x80` | `TIMER_CNT` | R/W | 32-bit up-counter |
+| `0x84` | `TIMER_CMP` | R/W | Compare value |
+| `0x88` | `TIMER_CTRL` | R/W | Bit 0 enable, bit 1 `irq_enable`, bit 2 `auto_reload` (the period is `TIMER_CMP` + 1 clocks) |
+| `0x8C` | `TIMER_STAT` | R, write 1 to clear | Bit 0: a match is pending. Set when the count equals `TIMER_CMP` while the timer is enabled |
+
+`timer0_irq` is `irq_enable` and the pending bit, so it stays high until software writes 1 to
+`TIMER_STAT`. A handler should do that and read the register back before it returns. Clearing
+`irq_enable` masks the line but leaves the match pending; a match in the clock of a clear is
+kept. Two matches before a clear count as one interrupt. Before 2026-12-21 there was no
+`TIMER_STAT` and the line was high only while the count equalled `TIMER_CMP`, one clock on a
+running timer, which a core could miss.
+
 ### AHB Pipeline
 
 - **Address phase:** `HSEL`, `HADDR`, `HWRITE`, `HTRANS` sampled and registered.
@@ -104,6 +120,8 @@ graph TD
 | T11 | Unmapped words and block edges (`0x003C`/`0x0040`, `0x007C`/`0x0080`, `0x00BC`/`0x00C0`) do not alias; `GPIO_DATA_IN` is read-only |
 | T12 | `HADDR[31:16]` ignored, so full `0x1000_xxxx` addresses reach the same registers |
 | T13 | The master drops the address during a read's wait state, as `ahb_arbiter` does; the read data and the UART receive flag are still right |
+| T14 | A running timer's interrupt holds until `TIMER_STAT` is written with 1; writing 0, a BUSY write and `irq_enable` do not clear it |
+| T15 | Auto-reload gives one interrupt a period; a clear in the clock of a match keeps the new match; a stopped timer raises none |
 
 Run with `make verilator_all` from this directory; a pass ends with `[TEST] PASSED`.
 

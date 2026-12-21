@@ -32,8 +32,10 @@
 //
 // Timer0 register map:
 //   0x80  TIMER_CNT   R/W  32-bit up-counter (write to preset)
-//   0x84  TIMER_CMP   R/W  Compare register (interrupt when CNT == CMP)
+//   0x84  TIMER_CMP   R/W  Compare register (sets TIMER_STAT when CNT == CMP)
 //   0x88  TIMER_CTRL  R/W  bit0=enable, bit1=irq_enable, bit2=auto_reload
+//   0x8C  TIMER_STAT  R/W  bit0=match pending: set when CNT == CMP while enabled, holds until
+//                          1 is written to it. timer0_irq = irq_enable & pending
 //============================================================================
 
 module periph_top
@@ -154,6 +156,7 @@ module periph_top
     wire wr_timer_cnt     = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h0);  // 0x80
     wire wr_timer_cmp     = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h1);  // 0x84
     wire wr_timer_ctrl    = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h2);  // 0x88
+    wire wr_timer_stat    = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h3);  // 0x8C
 
     // Fine-grained read selects (data phase, from registered address)
     wire rd_gpio_data_out = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
@@ -168,6 +171,7 @@ module periph_top
     wire rd_timer_cnt     = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
     wire rd_timer_cmp     = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
     wire rd_timer_ctrl    = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
+    wire rd_timer_stat    = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h3);
 
     //=========================================================================
     // GPIO
@@ -379,6 +383,7 @@ module periph_top
     reg [31:0] timer_cnt_r;
     reg [31:0] timer_cmp_r;
     reg [ 2:0] timer_ctrl_r;   // {auto_reload, irq_enable, enable}
+    reg        timer_pend_r;   // a match not yet cleared by software
 
     wire timer_en        = timer_ctrl_r[0];
     wire timer_irq_en    = timer_ctrl_r[1];
@@ -390,9 +395,15 @@ module periph_top
             timer_cnt_r  <= 32'h0;
             timer_cmp_r  <= 32'h0;
             timer_ctrl_r <= 3'h0;
+            timer_pend_r <= 1'b0;
         end else begin
             if (wr_timer_cmp)  timer_cmp_r  <= HWDATA[31:0];
             if (wr_timer_ctrl) timer_ctrl_r <= HWDATA[2:0];
+
+            // The count equals CMP for one clock only, so the match is held for the CPU.
+            // A match in the clock of a clear is a new one and stays pending.
+            if (timer_en && timer_match)         timer_pend_r <= 1'b1;
+            else if (wr_timer_stat && HWDATA[0]) timer_pend_r <= 1'b0;
 
             // CPU write to CNT takes priority over increment
             if (wr_timer_cnt) begin
@@ -406,7 +417,7 @@ module periph_top
         end
     end
 
-    assign timer0_irq = timer_irq_en & timer_match;
+    assign timer0_irq = timer_irq_en & timer_pend_r;
 
     //=========================================================================
     // AHB Read-Data Mux
@@ -432,6 +443,7 @@ module periph_top
         rd_timer_cnt  ? {{(D-32){1'b0}}, timer_cnt_r}  :
         rd_timer_cmp  ? {{(D-32){1'b0}}, timer_cmp_r}  :
         rd_timer_ctrl ? {{(D- 3){1'b0}}, timer_ctrl_r} :
+        rd_timer_stat ? {{(D- 1){1'b0}}, timer_pend_r} :
                         {D{1'b0}};
 
     assign HRDATA = sel_gpio   ? gpio_rdata   :

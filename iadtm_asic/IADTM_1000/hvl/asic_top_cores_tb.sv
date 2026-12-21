@@ -62,7 +62,7 @@ module asic_top_cores_tb;
     endtask
 
     localparam logic [31:0] GPIO_DONE = 32'h0000_600D;
-    localparam int          LOOPS = 64, ROUNDS = 24;
+    localparam int          LOOPS = 64, ROUNDS = 24, TICKS = 8;
 
     // The most cores with a data request waiting at once
     int  most_waiting = 0;
@@ -85,7 +85,8 @@ module asic_top_cores_tb;
             @(posedge clk);
             clocks++;
         end
-        $display("%0d clocks, GPIO 0x%08h, UART0 \"%s\"", clocks, w_gpio, text);
+        $display("%0d clocks, GPIO 0x%08h, UART0 \"%s\", timer interrupts on core 2: %0d", clocks, w_gpio, text,
+                 word(32'h2050));
         check("the program ran to its end", w_gpio == GPIO_DONE);
         for (int c = 0; c < 4; c++) begin
             automatic logic [31:0] r = 32'h2000 + 32'(c * 32);
@@ -95,7 +96,7 @@ module asic_top_cores_tb;
             check({n, "own 4 KB, no mismatch"},           word(r + 'h04)   == 0);
             check({n, "own byte of the shared word"},     word(r + 'h08)   == 0);
             check({n, "an IPI from each other core"},     word(r + 'h0C)   == (32'hF ^ (32'h1 << c)));
-            check({n, "timer interrupt on core 2 only"},  word(r + 'h10)   == ((c == 2) ? 32'd1 : 32'd0));
+            check({n, "timer interrupts, core 2 only"},   word(r + 'h10)   == ((c == 2) ? 32'(TICKS) : 32'd0));
             check({n, "finished"},                        word(r + 'h14)   == 32'hD0D0 + 32'(c));
             for (int i = 0; i + 2 < text.len(); i++)
                 if (text.substr(i, i + 2) == $sformatf("<%0d>", c)) prints++;

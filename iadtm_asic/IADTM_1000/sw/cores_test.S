@@ -9,7 +9,8 @@
 #   +00 CPUNum   +04 mismatches in the core's own 4 KB   +08 wrong bytes in the shared word
 #   +0C IPI senders seen (one bit each)   +10 timer interrupts   +14 0xD0D0 + core at the end
 # Shared: 0x3000 LL/SC counter, 0x3010 one byte a core, 0x3020 and 0x3024 barriers,
-# 0x3030 UART lock, 0x3040 core 3's heartbeat, 0x3044 hold and release rounds passed.
+# 0x3030 UART lock, 0x3040 core 3's heartbeat, 0x3044 hold and release rounds passed,
+# 0x3048 core 2 is done with the timer.
 # Core 0 then holds core 3 in reset at arbitrary moments and starts it again, 24 times, and
 # writes 0x600D to the GPIO outputs.
 # Build: make cores_test_image.
@@ -20,6 +21,8 @@
         .equ  CORE_RUN, 0xC0
         .equ  WORK,     0x4000
         .equ  LOOPS,    64
+        .equ  TICKS,    8
+        .equ  PERIOD,   2000
 
         .set  noreorder
         .set  noat
@@ -45,9 +48,14 @@ _start: b     reset
 1:      andi  $k1, $k0, 0x0400          # IP2: hw_irq[0], timer 0
         beqz  $k1, 2f
         nop
-        sw    $zero, 0x88($s2)
-        lw    $k0, 0x88($s2)
         addiu $s6, $s6, 1
+        li    $k0, TICKS
+        bne   $s6, $k0, tick            # the last one stops the timer
+        nop
+        sw    $zero, 0x88($s2)
+tick:   li    $k0, 1
+        sw    $k0, 0x8C($s2)            # TIMER_STAT: clear, and read back
+        lw    $k0, 0x8C($s2)
 2:      eret
         nop
 bad:    li    $k0, 0xBAD
@@ -228,16 +236,27 @@ work:   sll   $s4, $s7, 5
         nop
 12:     sw    $s5, 0x200C($s4)
 
-        # Timer 0's line, held high by a stopped counter equal to its compare value
+        # Timer 0 runs freely and reloads; core 2 takes TICKS interrupts from it, the others none
         bnez  $s7, 13f
-        nop
+        li    $t0, PERIOD - 1
         sw    $zero, 0x80($s2)
-        sw    $zero, 0x84($s2)
-        li    $t0, 2
+        sw    $t0, 0x84($s2)
+        li    $t0, 7                    # enable, irq_enable, auto_reload
         sw    $t0, 0x88($s2)
-13:     li    $t0, 400
-14:     bnez  $t0, 14b
-        addiu $t0, $t0, -1
+13:     li    $t0, 2
+        bne   $s7, $t0, 14f
+        nop
+        li    $t1, 100000               # core 2 gives up after this many looks
+        li    $t2, TICKS
+23:     beq   $s6, $t2, 24f
+        addiu $t1, $t1, -1
+        bnez  $t1, 23b
+        nop
+24:     li    $t0, 1
+        sw    $t0, 0x3048($s0)
+14:     lw    $t0, 0x3048($s0)
+        beqz  $t0, 14b
+        nop
         sw    $s6, 0x2010($s4)
 
         # "<n>" on UART0 under a lock
