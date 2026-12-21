@@ -203,6 +203,10 @@ module mips32_1
     parameter bit       TLB_ENABLE = 1'b0, // R3000A mode only: 1 builds the R3000's 64-entry TLB
                                           //    (memory_management_unit_r3000), its COP0 registers
                                           //    and TLBR/TLBWI/TLBWR/TLBP; 0 (the PS1) maps nothing
+    parameter bit       R3K_CACHES = 1'b0, // R3000A mode only, with LINE_PORT = 1, WRITE_STROBES = 1
+                                           //    and POSTED_STORES = 0: r3000_caches is on the bus
+                                           //    ports. Accesses with SR.IsC set go out to it, and
+                                           //    SR.CM and SR.PE report from it
     parameter int       SHADOW_SETS = 1,   // GPR shadow register sets: 1 (none), 2 or 4 (FEAT-051
                                           //    step 4; SRSCtl, SRSMap, RDPGPR/WRPGPR). The R3000A
                                           //    mode has one set whatever this says
@@ -251,6 +255,7 @@ module mips32_1
     output wire [D-1:0] i_HWDATA,      // AHB Write Data
     input  wire [D-1:0] i_HRDATA,      // AHB Read Data
     input  wire         i_HREADY,      // AHB Ready
+    input  wire         i_HRESP,       // AHB Error, sampled with i_HREADY: IBE (R3000A mode; tie 0 if unused)
     //---------------------------------//------------------------------------------------
     // AHB-Lite Data Memory Interface  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -264,6 +269,7 @@ module mips32_1
     output wire [D/8-1:0] d_HWSTRB,    // AHB5 Write Strobes (byte lanes of d_HWDATA written)
     input  wire [D-1:0] d_HRDATA,      // AHB Read Data
     input  wire         d_HREADY,      // AHB Ready
+    input  wire         d_HRESP,       // AHB Error, sampled with d_HREADY: DBE (R3000A mode; tie 0 if unused)
     //---------------------------------//------------------------------------------------
     // Hardware Interrupt Lines        // Descriptions
     //---------------------------------//------------------------------------------------
@@ -307,6 +313,16 @@ module mips32_1
     //---------------------------------//------------------------------------------------
     output logic         o_isc_store,    // A store with SR.IsC set committed (it reached no bus)
     output logic [A-1:0] o_isc_addr,     // ...its physical address (selects the I-cache line)
+    //---------------------------------//------------------------------------------------
+    // R3000 caches (R3K_CACHES)       // Descriptions (to and from r3000_caches; tie the
+    //                                 //  inputs to 0 when R3K_CACHES = 0)
+    //---------------------------------//------------------------------------------------
+    output logic         o_cache_isolate,// SR.IsC: loads and stores stay in the cache
+    output logic         o_cache_swap,   // SR.SwC: the I-cache and the D-cache change places
+    output logic         o_cache_pz,     // SR.PZ: store zero parity
+    input  wire          i_cache_cm_we,  // A load looked its cache up...
+    input  wire          i_cache_cm,     // ...and missed: SR.CM
+    input  wire          i_cache_perr,   // Cache parity error: sets SR.PE
     //---------------------------------//------------------------------------------------
     // Power                           // Descriptions
     //---------------------------------//------------------------------------------------
@@ -657,6 +673,11 @@ module mips32_1
     wire [A-1:0] exception_vector;      // CP0 → PC: exception target
     wire         exception_taken;       // CP0 → PC: redirect pulse
     // R3000A mode                      //-----------------------------------------------
+    wire         cp0_status_swc;        // CP0: SR.SwC (R3000A mode; 0 otherwise)
+    wire         cp0_status_pz;         // CP0: SR.PZ (R3000A mode; 0 otherwise)
+    wire         if_instruction_error;  // The fetched word's read ended in a bus error
+    reg          id_ibe, rd_ibe, ex_ibe; // ...one, two and three stages later (R3000A mode)
+    wire         memory_bus_error;      // The load or store in EX ended in a bus error
     wire         cp0_status_isc;        // CP0 → EX: SR.IsC (R3000A mode; 0 otherwise)
     wire         r3k_ip5_enabled;       // CP0 → EX: SR.IEc and SR.IM5 (R3000A mode; 0 otherwise)
     wire         cp1_fpa_int;           // CP1 → CP0: R3010 FPA interrupt line (Int(3) = IP5)
@@ -1398,6 +1419,7 @@ module mips32_1
             ex_ifault_refill  <= 1'b0;
             ex_ifault_adel    <= 1'b0;
             ex_imulti         <= 1'b0;
+            ex_ibe            <= 1'b0;
             ex_cpu_unusable   <= 1'b0;
             ex_cpu_ce         <= 2'd0;
             ex_rfe            <= 1'b0;
@@ -1495,6 +1517,7 @@ module mips32_1
             ex_ifault_refill  <= rd_ifault_refill && rd_instruction_valid;
             ex_ifault_adel    <= rd_ifault_adel   && rd_instruction_valid;
             ex_imulti         <= rd_imulti        && rd_instruction_valid;
+            ex_ibe            <= rd_ibe           && rd_instruction_valid;
             ex_cpu_unusable   <= rd_cpu_unusable;
             ex_cpu_ce         <= rd_cpu_ce;
             ex_rfe            <= rd_is_rfe && !rd_cpu_unusable;
@@ -2061,6 +2084,8 @@ module mips32_1
             id_ifault_refill <= 1'b0;
             id_ifault_adel   <= 1'b0;
             id_imulti        <= 1'b0;
+            id_ibe           <= 1'b0;
+            rd_ibe           <= 1'b0;
             rd_ifault        <= 1'b0;
             rd_ifault_refill <= 1'b0;
             rd_ifault_adel   <= 1'b0;
@@ -2071,22 +2096,26 @@ module mips32_1
                 id_ifault_refill <= 1'b0;
                 id_ifault_adel   <= 1'b0;
                 id_imulti        <= 1'b0;
+                id_ibe           <= 1'b0;
             end else if (!rd_stall) begin
                 id_ifault        <= if_fetch_fault;
                 id_ifault_refill <= if_fetch_fault && if_fault_refill_q;
                 id_ifault_adel   <= if_fetch_fault && if_fault_adel_q;
                 id_imulti        <= if_instruction_valid && if_multi_q;
+                id_ibe           <= R3000A && if_instruction_valid && if_instruction_error && !if_fault_q;
             end
             if (rd_flush) begin
                 rd_ifault        <= 1'b0;
                 rd_ifault_refill <= 1'b0;
                 rd_ifault_adel   <= 1'b0;
                 rd_imulti        <= 1'b0;
+                rd_ibe           <= 1'b0;
             end else if (!rd_stall) begin
                 rd_ifault        <= id_ifault;
                 rd_ifault_refill <= id_ifault_refill;
                 rd_ifault_adel   <= id_ifault_adel;
                 rd_imulti        <= id_imulti;
+                rd_ibe           <= id_ibe;
             end
         end
     end
@@ -2176,6 +2205,8 @@ module mips32_1
 
     // R3000A mode: with SR.IsC set a store (other than to kseg2) goes to the cache only. It
     // reaches no bus here; o_isc_store tells the cache outside the core when it commits.
+    // With R3K_CACHES it goes out as any store does, and so does a load, whatever the
+    // address: r3000_caches sees o_cache_isolate and keeps the access.
     wire ex_isc_store        = R3000A && cp0_status_isc && ex_mem_write && (memory_address[31:30] != 2'b11);
     // drseg (FEAT-086): in debug mode with Debug.LSNM = 0 a load or store to
     // 0xFF30_0000-0xFF3F_FFFF reaches the DCR and breakpoint registers in mips32_1_ejtag,
@@ -2184,7 +2215,7 @@ module mips32_1
                                && (memory_address[31:20] == 12'hFF3);
     assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap
                                && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb && !ex_drseg;
-    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !ex_isc_store
+    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !(ex_isc_store && !R3K_CACHES)
                                && !ex_dbg_trap && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb
                                && !ex_drseg;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
@@ -2259,6 +2290,8 @@ module mips32_1
 `ifndef SYNTHESIS
     initial if ((POSTED_STORES != 0) && !R3000A)
         $fatal(1, "mips32_1: POSTED_STORES needs R3000A = 1 (SYNC, SYNCI, CACHE, LL, SC, ERET and WAIT do not wait for posted stores)");
+    initial if (R3K_CACHES && (!R3000A || !LINE_PORT || !WRITE_STROBES || (POSTED_STORES != 0)))
+        $fatal(1, "mips32_1: R3K_CACHES needs R3000A = 1, LINE_PORT = 1, WRITE_STROBES = 1 and POSTED_STORES = 0");
     initial if (!((SHADOW_SETS == 1) || (SHADOW_SETS == 2) || (SHADOW_SETS == 4)))
         $fatal(1, "mips32_1: SHADOW_SETS must be 1, 2 or 4 (it is %0d)", SHADOW_SETS);
 `endif
@@ -2526,6 +2559,7 @@ module mips32_1
     logic        exc_ri;
     logic        exc_cpu;
     logic        exc_mcheck;
+    logic        exc_ibe, exc_dbe;      // bus errors (R3000A mode)
 
     // An interrupt needs a precise return address and nothing to undo. A bubble has no PC, and
     // a load or store may already be on the bus, where re-running it would repeat the access.
@@ -2806,7 +2840,14 @@ module mips32_1
     // another entry already matches. The write does not happen (tlb_we_commit).
     assign exc_mcheck = ex_valid && tlb_we && tlb_wdup;
 
-    assign exception_req    = exc_int | exc_nmi | exc_srst | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
+    // Bus errors (R3000A mode). IBE: the word is a NOP that takes the exception in EX. DBE:
+    // taken in data_memory's holdoff cycle, the last before a load writes its register or
+    // the store leaves EX, where no other exception can arise, so it is precise (a posted
+    // store's error is dropped). Neither loads BadVAddr.
+    assign exc_ibe  = R3000A && ex_ibe;
+    assign exc_dbe  = R3000A && memory_bus_error;
+
+    assign exception_req    = exc_ibe | exc_dbe | exc_int | exc_nmi | exc_srst | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
                             | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu
                             | exc_mcheck | ex_dbg_trap | exc_watch | exc_ejtag;
     // A COP0 breakpoint: an execution match is below only the interrupt (and a faulting
@@ -2832,6 +2873,8 @@ module mips32_1
                             : exc_trap ? CP0_EXC_TRAP
                             : exc_fpe  ? (R3000A ? CP0_EXC_INT : CP0_EXC_FPE)
                             : exc_ri   ? CP0_EXC_RI
+                            : exc_ibe  ? CP0_EXC_IBE
+                            : exc_dbe  ? CP0_EXC_DBE
                             :            5'd0;
     assign exc_ce           = (exc_cpu && !exc_int && !exc_watch) ? ex_cpu_ce : 2'd0;
     assign exc_bd           = ex_in_delay_slot;
@@ -2866,6 +2909,10 @@ module mips32_1
     // CP2 wait). The fetch line buffer drops its line for it, and for a store by this core
     // to the line it holds or is refilling, so code written through kseg1 runs as written
     // (an I-cache outside the core keeps its own copy until it is invalidated).
+    reg  r_swc_q;
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) r_swc_q <= 1'b0;
+        else          r_swc_q <= cp0_status_swc;
     wire ex_store_hits_line = R3000A && memory_write && !memory_stall && !exception_req
                             && ((memory_phys_address[A-1:4] == im_line_base[A-1:4])
                              || (memory_phys_address[A-1:4] == im_line_base2[A-1:4]));
@@ -2875,7 +2922,12 @@ module mips32_1
     wire sb_hits_line    = sb_done && ((sb_done_addr[A-1:4] == im_line_base[A-1:4])
                                     || (sb_done_addr[A-1:4] == im_line_base2[A-1:4]));
     assign im_invalidate = o_icache_invalidate || o_isc_store || ex_store_hits_line || sb_hits_line
-                           || redirect_hb_c;
+                           || redirect_hb_c
+                           || exc_ibe                                  // the word is read again
+                           || (R3K_CACHES && (cp0_status_swc != r_swc_q)); // fetches change cache
+    assign o_cache_isolate = R3K_CACHES && cp0_status_isc;
+    assign o_cache_swap    = R3K_CACHES && cp0_status_swc;
+    assign o_cache_pz      = R3K_CACHES && cp0_status_pz;
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     // A divide holds EX the way a memory access does, from its first EX cycle until the
@@ -2989,11 +3041,13 @@ module mips32_1
         .HWDATA              ( i_HWDATA            ), // [O][D] AHB Write Data
         .HRDATA              ( m_i_HRDATA          ), // [I][D] AHB Read Data (or the EJTAG probe's)
         .HREADY              ( m_i_HREADY          ), // [I][1] AHB Ready (or the EJTAG probe's)
+        .HRESP               ( i_HRESP && !ej_im_own ), // [I][1] AHB Error
         //--------------------------------------------//---------------------------------
         // Outputs                                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .instructionValid    ( if_instruction_valid), // [O][1] instruction Valid
         .instruction         ( if_instruction      ), // [O][D] instruction
+        .instructionError    ( if_instruction_error ), // [O][1] Its read ended in a bus error
         .pc_hold             ( if_pc_hold          ), // [O][1] Hold PC while fetch in-flight
         .o_line_req          ( o_iline_req         ), // [O][1] Line port lookup
         .o_line_addr         ( o_iline_addr        ), // [O][A] Line address
@@ -3269,6 +3323,7 @@ module mips32_1
         .o_store_addr        ( sb_done_addr        ), // [O][A] ...at this address
         .memory_align_fault  ( memory_align_fault  ), // [O][1] Alignment Exception
         .memory_sc_fail      ( memory_sc_fail      ), // [O][1] Store-Conditional Failure
+        .memory_bus_error    ( memory_bus_error    ), // [O][1] The access ended in a bus error
         .memory_load_done    ( memory_load_done    ), // [O][1] A load's read returned (EJTAG)
         .memory_load_bus     ( memory_load_bus     ), // [O][D] The bus word it read (EJTAG)
         //--------------------------------------------//---------------------------------
@@ -3283,7 +3338,8 @@ module mips32_1
         .HWDATA              ( d_HWDATA            ), // [O][D] Write Data
         .HWSTRB              ( d_HWSTRB            ), // [O][D/8] Write Strobes
         .HRDATA              ( m_d_HRDATA          ), // [I][D] Read Data (or the EJTAG probe's)
-        .HREADY              ( m_d_HREADY          ));// [I][1] Ready (or the EJTAG probe's)
+        .HREADY              ( m_d_HREADY          ), // [I][1] Ready (or the EJTAG probe's)
+        .HRESP               ( d_HRESP && !ej_dm_own )); // [I][1] Error
 
     // EJTAG dmseg (FEAT-086 11c): a transfer mips32_1_ejtag answers stays off the external
     // bus, and its data phase takes HREADY and HRDATA from there. Without EJTAG the
@@ -3316,7 +3372,8 @@ module mips32_1
             #(  //----------------------------------------//---------------------------------
                 .D                   ( D                   ), // Data width
                 .PRID                ( R3000A_PRID         ), // PRId read value
-                .TLB_ENABLE          ( TLB_ENABLE          )) // R3000 TLB registers
+                .TLB_ENABLE          ( TLB_ENABLE          ), // R3000 TLB registers
+                .CACHES              ( R3K_CACHES          )) // SR.CM and SR.PE
             u_coprocessor_0                               //---------------------------------
             (   //----------------------------------------//---------------------------------
                 .i_clk               ( i_clk               ), // [I][1] Core clock
@@ -3345,6 +3402,11 @@ module mips32_1
                 .o_user_mode         ( cp0_user_mode       ), // [O][1] SR.KUc
                 .o_status_cu         ( w_r3k_cu            ), // [O][4] SR.CU3-0
                 .o_status_isc        ( cp0_status_isc      ), // [O][1] SR.IsC
+                .o_status_swc        ( cp0_status_swc      ), // [O][1] SR.SwC
+                .o_status_pz         ( cp0_status_pz       ), // [O][1] SR.PZ
+                .cache_cm_we         ( i_cache_cm_we       ), // [I][1] SR.CM: a load looked its cache up
+                .cache_cm            ( i_cache_cm          ), // [I][1] ...and missed
+                .cache_perr          ( i_cache_perr        ), // [I][1] SR.PE: cache parity error
                 .o_ip5_enabled       ( r3k_ip5_enabled     ), // [O][1] SR.IEc && SR.IM5 (R3010 traps)
                 .dbg_status_set      ( dbg_status_set      ), // [I][6] DCIC bits 5-0 to set
                 .o_dbg_bpc           ( dbg_bpc             ), // [O][D] BPC
@@ -3504,6 +3566,8 @@ module mips32_1
             .watch_defer         ( watch_defer         )); // [I][1]  Match deferred → Cause.WP
 
             assign cp0_status_isc = 1'b0;
+            assign cp0_status_swc = 1'b0;
+            assign cp0_status_pz  = 1'b0;
         end
     endgenerate
 

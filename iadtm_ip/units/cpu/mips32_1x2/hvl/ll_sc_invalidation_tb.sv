@@ -47,7 +47,7 @@ module ll_sc_invalidation_tb;
         .HADDR(),
         .HWDATA(),
         .HRDATA(32'h1234_5678),
-        .HREADY(1'b1)
+        .HREADY(1'b1), .HRESP(1'b0)
     );
 
     always @(posedge clk) begin

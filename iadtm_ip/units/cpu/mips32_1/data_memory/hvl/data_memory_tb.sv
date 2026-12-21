@@ -73,7 +73,7 @@ module data_memory_tb;
         .HADDR            ( intf.HADDR            ),
         .HWDATA           ( intf.HWDATA           ),
         .HRDATA           ( intf.HRDATA           ),
-        .HREADY           ( intf.HREADY           )
+        .HREADY           ( intf.HREADY           ), .HRESP(1'b0)
     );
 
     //-------------------------------------------------------------------------

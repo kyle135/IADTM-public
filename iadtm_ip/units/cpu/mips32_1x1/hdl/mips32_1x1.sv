@@ -111,7 +111,7 @@ module mips32_1x1 #(
         .i_HPROT    ( i_HPROT     ),
         .i_HWDATA   ( i_HWDATA    ),
         .i_HRDATA   ( i_HRDATA    ),
-        .i_HREADY   ( i_HREADY    ),
+        .i_HREADY   ( i_HREADY    ), .i_HRESP(1'b0),
         
         // Data bus
         .d_HSEL     ( d_HSEL      ),
@@ -122,7 +122,7 @@ module mips32_1x1 #(
         .d_HPROT    ( d_HPROT     ),
         .d_HWDATA   ( d_HWDATA    ),
         .d_HRDATA   ( d_HRDATA    ),
-        .d_HREADY   ( d_HREADY    ),
+        .d_HREADY   ( d_HREADY    ), .d_HRESP(1'b0),
         .nmi        ( nmi         ),
         .dint       ( dint        ),
         .soft_reset ( soft_reset  ),
@@ -130,7 +130,7 @@ module mips32_1x1 #(
         .eic_local  ( eic_local   ),
         .eic_ack    ( eic_ack     ),
         .perf_ext   ( 4'h0        ), // Performance-counter events 4-7: none (FEAT-026)
-        .hw_irq     ( hw_irq      ),
+        .hw_irq     ( hw_irq      ), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0),
         .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
         .o_store_pending     (    ),  // POSTED_STORES = 0
         .o_icache_invalidate (    ),  // No I-cache in this top

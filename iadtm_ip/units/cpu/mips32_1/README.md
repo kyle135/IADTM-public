@@ -138,6 +138,8 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
 | `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.65) | 74 checks pass (little- and big-endian) |
 | `mips32_1_ocd_tb` (`make verilator_ocd_check`) | 2026-12-16, Verilator 5.052, OpenOCD 0.12.0 (rev 7.65) | 18 checks pass little-endian and 18 big-endian |
+| `mips32_1_r3000_tb` (`make verilator_r3000_check`) | 2026-12-21, Verilator 5.052 (rev 7.78) | 24 of 24 runs pass: 8 seeds, each at 0, 0-3 and 0-12 wait states |
+| `r3000_caches_tb` (`make verilator_r3000_caches_check`) | 2026-12-21, Verilator 5.052 (rev 7.78) | 5 seeds pass, about 190,000 checks each |
 | `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-19, Verilator 5.052 (rev 7.71) | 111 checks pass; 139 with `SMALL_PAGES`; 155 with `SMALL_PAGES` and `N = 32` |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
@@ -617,6 +619,7 @@ The core's directory tree:
 mips32_1/
 ├── hdl/                         # Top-level RTL
 │   ├── mips32_1.sv              # Top-level CPU module
+│   ├── r3000_caches.sv          # R3000 I- and D-cache for the R3000A mode, outside the core
 │   └── mips32_1_hdl_pkg.sv      # Shared opcode/field definitions
 ├── hvl/                         # Top-level benches
 │   ├── mips32_1_tb.sv           # UVM testbench top
@@ -671,6 +674,7 @@ mips32_1/
 |------|--------|------|--------|
 | `hdl/mips32_1.sv` | `mips32_1` | Top-level CPU integration (pipeline, forwarding, exception encoder) | **Complete** |
 | `hdl/mips32_1_hdl_pkg.sv` | — | Shared opcode/field definitions | **Complete** |
+| `hdl/r3000_caches.sv` | `r3000_caches` | The R3000's instruction and data caches, between the core's bus ports and memory ([§6.7](#r3000-caches)); not in the shared file list | Simulated only |
 | `instruction_memory/hdl/instruction_memory.sv` | `instruction_memory` | AHB-Lite instruction-fetch FSM | **Complete** |
 | `program_counter/hdl/program_counter.sv` | `program_counter` | Next-PC mux and PC register | **Complete** |
 | `instruction_decoder/hdl/instruction_decoder.sv` | `instruction_decoder` | MIPS opcode decode + IF/ID pipeline reg | **Complete** |
@@ -819,6 +823,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `R3000A` | `0` | 1: the R3000A mode ([§6.7](#67-r3000a-mode)); `FPU_ENABLE = 1` there builds the R3010 FPA |
 | `TLB_ENABLE` | `0` | R3000A mode only. 1: the R3000's 64-entry TLB and its COP0 registers ([§6.7](#67-r3000a-mode)); 0: no TLB, as on the PS1 |
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
+| `R3K_CACHES` | `0` | R3000A mode only (else an elaboration error), with `LINE_PORT = 1`, `WRITE_STROBES = 1` and `POSTED_STORES = 0`. 1: `r3000_caches` is on the bus ports ([§6.7](#r3000-caches)): SR.IsC and SR.SwC act on it, and SR.CM and SR.PE report from it |
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
 | `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
 | `POSTED_STORES` | `0` | R3000A mode only (else an elaboration error): 1: a store leaves EX into a two-entry buffer; 2: and address phases may overlap its data phase ([load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-the-cores-half)) |
@@ -885,6 +890,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 |----------------|-----|-----------|-------------|
 | `i_HRDATA`     | in  | `[D-1:0]` | Instruction read data from the AHB slave. |
 | `i_HREADY`     | in  | 1         | Instruction transfer-ready / wait-state handshake. |
+| `i_HRESP`      | in  | 1         | AHB error, sampled with `i_HREADY`. In the R3000A mode the word raises IBE ([§6.7](#bus-errors)); tie to 0 elsewhere. |
 | `i_HSEL`       | out | 1         | Instruction-port slave select. |
 | `i_HWRITE`     | out | 1         | Instruction write enable (always read for fetch). |
 | `i_HTRANS`     | out | 2         | Instruction transfer type (`2'b10` NONSEQ). |
@@ -899,6 +905,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 |----------------|-----|-----------|-------------|
 | `d_HRDATA`     | in  | `[D-1:0]` | Load read data from the AHB slave. |
 | `d_HREADY`     | in  | 1         | Data transfer-ready / wait-state handshake. |
+| `d_HRESP`      | in  | 1         | AHB error, sampled with `d_HREADY`. In the R3000A mode the access raises DBE ([§6.7](#bus-errors)); tie to 0 elsewhere. |
 | `d_HSEL`       | out | 1         | Data-port slave select. |
 | `d_HWRITE`     | out | 1         | Data write enable (store vs. load). |
 | `d_HTRANS`     | out | 2         | Data transfer type (`2'b10` NONSEQ). |
@@ -1128,9 +1135,10 @@ the default build is unchanged.
   the next instruction reads the old value. A load-class instruction in the slot that writes
   the same register cancels the first; LWL/LWR there merge with the value still in flight.
   On an exception the value in flight is written.
-- **Cache isolation:** with SR.IsC set, a store below kseg2 reaches no bus; `o_isc_store`
+- **Cache isolation (`R3K_CACHES = 0`):** with SR.IsC set, a store below kseg2 reaches no bus; `o_isc_store`
   pulses with its physical address on `o_isc_addr`, for an outside I-cache to invalidate a
-  line. A store into the line the fetch unit holds clears that buffer.
+  line. A load still goes to the bus. A store into the line the fetch unit holds clears
+  that buffer. With `R3K_CACHES = 1` see [R3000 caches](#r3000-caches).
 - **Fetch:** an uncached fetch reads only its word, as the R3000A does, not the whole line.
 
 | Port          | Dir | Width     | Description |
@@ -1192,6 +1200,61 @@ The PS1's `cpu_trace_tlb` (`TLB_ENABLE = 1`, program `tlb`) checks all of this a
 `r3000_tlb_ref.py` in the reference interpreter. Random cannot be predicted from the
 program alone, so the trace monitor writes a `W <random>` record before each TLBWR or MFC0
 from Random, and the interpreter replays it.
+
+#### Bus errors
+
+A transfer that ends with HRESP high in its HREADY cycle (2026-12-21) raises, in the R3000A
+mode only:
+- **IBE (ExcCode 6)** for a fetch, when the word reaches EX. A word that is fetched but never
+  executed raises nothing, and the word is read again after the exception.
+- **DBE (ExcCode 7)** for a load or a store, precise: EPC is the access (or its branch, with
+  BD), and a load's register is unwritten. With `POSTED_STORES` a posted store's error is
+  dropped.
+
+Neither loads BadVAddr. The core samples HRESP only when HREADY is high, so both AHB-Lite's
+two-cycle error response and a one-cycle one work. The default build ignores both inputs.
+
+#### R3000 caches
+
+`r3000_caches` (2026-12-21) goes between the core's two bus ports and memory when
+`R3K_CACHES = 1`. The instruction cache (`ICACHE_KB`, default 64) and the data cache
+(`DCACHE_KB`, default 32) are the R2000/R3000's: direct mapped, physically tagged, one-word
+lines, with four parity bits on the data and one on the tag. The data cache is
+write-through. A cached partial store updates the word only if it hits.
+- **SR.IsC:** every load and store, uncached addresses included, stays in the cache. A load
+  returns the word its index selects, hit or not; a word store writes data and tag; a partial
+  store invalidates the line. This is how a PROM sizes, tests and clears the caches.
+- **SR.SwC:** the two caches change places, for fetches too. The core drops its fetch line
+  buffer when SwC changes. Software changes it from uncached code.
+- **SR.CM (bit 19, read-only):** the most recent load that looked its cache up missed.
+- **SR.PE (bit 20, write 1 to clear):** a cache parity error. A hit with bad parity is read
+  again from memory, so the program still gets the right value. SR.PZ writes zero parity,
+  which is how software tests this.
+- **Bus errors** pass through, and leave no valid word behind.
+- **Speed:** cached code runs one instruction a clock through the line port. Each miss
+  reads one word per bus transfer; the fetch unit asks for up to four.
+- **Coherence:** nothing snoops; software flushes, as on the R3000. Reset leaves the
+  contents. An FPGA configures them invalid.
+
+| Port              | Dir | Width | Description |
+|-------------------|-----|-------|-------------|
+| `o_cache_isolate` | out | 1     | SR.IsC (0 with `R3K_CACHES = 0`, as the next two) |
+| `o_cache_swap`    | out | 1     | SR.SwC |
+| `o_cache_pz`      | out | 1     | SR.PZ |
+| `i_cache_cm_we`   | in  | 1     | A load looked its cache up; tie this and the next two to 0 when unused |
+| `i_cache_cm`      | in  | 1     | ...and missed |
+| `i_cache_perr`    | in  | 1     | Cache parity error |
+
+`make verilator_r3000_check` runs one program on the core as an SGI IRIS 4D has it (R3000A,
+big-endian, TLB, FPA and these caches) twice, from uncached and from cached code, with
+random wait states, interrupts and bus errors. It includes the cache sizing, parity, swap
+and timing steps that the 4D/70 PROM's tests rely on. The PROM itself has not been run on
+the core. `make verilator_r3000_caches_check` compares the caches with a model on random
+traffic. Two details are in the RTL but no test fails without them: the drop of the
+fetch buffer on an IBE and on an SwC change. Mapped one by one with Yosys to the Cyclone
+IV's M9K blocks, the default sizes take 147 blocks; the whole has not been synthesized, placed or timed.
+
+#### DCIC trace break
 
 DCIC trace break (2026-12-13, DCIC.TE, bit 28). psx-spx defines it only as "break on
 branch/jump/call/etc."; DuckStation and Mednafen do not build it, and LSI's LR33300
@@ -2011,6 +2074,8 @@ against a predictor.
 | `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; then every entry in use at once (T23). 111 checks, 139 with `SMALL_PAGES`, 155 with 32 entries too (`verilator_tlb_check` runs all three) |
+| `hvl/mips32_1_r3000_tb.sv` | **Complete** | The core as an SGI IRIS 4D's CPU, with `r3000_caches`: `hvl/r3000/r3000_test.S`, uncached then cached, with random wait states, interrupts and bus errors (`verilator_r3000_check`) |
+| `hvl/r3000_caches_tb.sv` | **Complete** | `r3000_caches` against a model on random traffic: isolate, swap, zero parity, bus errors (`verilator_r3000_caches_check`) |
 | `hvl/mips32_1_options_tb.sv` | **Complete** | Two shadow sets (SRSCtl, SRSMap, WRPGPR/RDPGPR, an exception in set 1) and EJTAG without hardware breakpoints: DCR, IBS and DBS say none are built and none fires. The same program with breakpoints built must hit both. 14 and 16 checks (`verilator_options_check` runs both) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
 
@@ -2355,6 +2420,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.78 | 2026-12-21 | `HASH` | **Bus errors and R3000 caches for the R3000A mode (`FEAT-051`, `FEAT-088`).** New inputs `i_HRESP` and `d_HRESP`: IBE and DBE, precise, in the R3000A mode only. New parameter `R3K_CACHES` (default 0) with new module `r3000_caches`: 64 KB instruction and 32 KB data caches, isolated loads and stores served by the cache, SR.SwC, SR.PZ, SR.CM and SR.PE. New `make verilator_r3000_check` (24 of 24) and `make verilator_r3000_caches_check` (5 seeds). Every wrapper, board and bench ties the new inputs to 0. Simulation only. | |
 | 7.77 | 2026-12-20 | `8c680ab8` | **Posted stores for the R3000A mode, off by default (`FEAT-091`, step 2 of the [load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md), the core's half).** New parameter `POSTED_STORES` and output `o_store_pending`: a store leaves EX into a two-entry buffer in `data_memory`. MFC0, MTC0, RFE and isolated stores wait until it is empty. With it off, `data_memory` maps to the same gates as before. New `make verilator_posted_smoke` in `data_memory`. | |
 | 7.76 | 2026-12-20 | `630a92c3` | **The core alone meets 27 ns (37 MHz) on the XC7Z020, with and without the FPU (§9.3); no RTL change.** Closes OI-D4. There is still no Cyclone IV run of the core alone, and no ASIC place and route. | `VER-070` |
 | 7.75 | 2026-12-20 | `372738ef` | **The core alone, placed and routed on the XC7Z020 (§9.3); no RTL change.** Shortest period 26.0 ns with or without the FPU (both missed the 26 ns asked by under 0.03 ns) and 33.0 ns, met, with every 4KEc option. New `make xilinx_pnr` and `syn/pnr_vivado.tcl`. | `VER-070` (in part) |

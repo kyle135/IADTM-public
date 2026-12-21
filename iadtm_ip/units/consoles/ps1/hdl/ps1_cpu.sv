@@ -157,7 +157,7 @@ module ps1_cpu
         .i_HADDR             ( w_i_haddr              ),
         .i_HWDATA            (                        ),
         .i_HRDATA            ( w_i_hrdata             ),
-        .i_HREADY            ( w_i_hready             ),
+        .i_HREADY            ( w_i_hready             ), .i_HRESP(1'b0),
         .d_HSEL              ( w_d_hsel               ),
         .d_HWRITE            ( w_d_hwrite             ),
         .d_HTRANS            ( w_d_htrans             ),
@@ -167,8 +167,8 @@ module ps1_cpu
         .d_HWDATA            ( w_d_hwdata             ),
         .d_HWSTRB            ( w_d_hwstrb             ),
         .d_HRDATA            ( w_d_hrdata             ),
-        .d_HREADY            ( w_d_hready             ),
-        .hw_irq              ( {5'b00000, i_irq}      ),
+        .d_HREADY            ( w_d_hready             ), .d_HRESP(1'b0),
+        .hw_irq              ( {5'b00000, i_irq}      ), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0),
         .nmi                 ( 1'b0                   ), // R3000A mode: no NMI
         .dint                ( 1'b0                   ), // R3000A mode: no EJTAG
         .soft_reset          ( 1'b0                   ), // R3000A mode: no soft reset

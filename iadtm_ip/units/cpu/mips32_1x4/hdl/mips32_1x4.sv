@@ -268,7 +268,7 @@ module mips32_1x4 #(
                 .i_HADDR        (w_cpu_i_HADDR[core_id]),
                 .i_HWDATA       (w_cpu_i_HWDATA[core_id]),
                 .i_HRDATA       (w_cpu_i_HRDATA[core_id]),
-                .i_HREADY       (w_cpu_i_HREADY[core_id]),
+                .i_HREADY       (w_cpu_i_HREADY[core_id]), .i_HRESP(1'b0),
                 
                 // Data port (to arbiter/bus)
                 .d_HSEL         (w_cpu_d_HSEL[core_id]),
@@ -279,10 +279,10 @@ module mips32_1x4 #(
                 .d_HADDR        (w_cpu_d_HADDR[core_id]),
                 .d_HWDATA       (w_cpu_d_HWDATA[core_id]),
                 .d_HRDATA       (w_cpu_d_HRDATA[core_id]),
-                .d_HREADY       (w_cpu_d_HREADY[core_id]),
+                .d_HREADY       (w_cpu_d_HREADY[core_id]), .d_HRESP(1'b0),
                 
                 // Interrupts
-                .hw_irq         (w_core_irq[core_id]),
+                .hw_irq         (w_core_irq[core_id]), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0),
                 .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
 
                 // Performance-counter events 4-7 (FEAT-026): I-cache fills, D-cache load

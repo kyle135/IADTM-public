@@ -186,6 +186,23 @@ options_check_%:
 	./obj_dir_options_$*/sim | tee options_check_$*.log
 	@grep -q 'SIMULATION PASS' options_check_$*.log
 
+# The R3000 caches (r3000_caches: IsC, SwC, PZ, SR.CM and SR.PE, bus errors) against a model
+verilator_r3000_caches_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module r3000_caches_tb -Wno-fatal -Wno-TIMESCALEMOD --Mdir obj_dir_r3000_caches -o sim $(MIPS32_1_HDL_DIRECTORY)/r3000_caches.sv $(MIPS32_1_HVL_DIRECTORY)/r3000_caches_tb.sv
+	for s in 1 2 3 4 5; do ./obj_dir_r3000_caches/sim +SEED=$$s || exit 1; done | tee r3000_caches_check.log
+	@test $$(grep -c 'SIMULATION PASS' r3000_caches_check.log) = 5
+
+# The core as the SGI IRIS 4D's CPU: R3000A, BIG_ENDIAN, TLB_ENABLE, FPU_ENABLE and R3K_CACHES
+# with r3000_caches, at no, few and many wait states. Needs a MIPS gcc (MIPS_CROSS).
+MIPS_CROSS ?= mips-linux-gnu-
+verilator_r3000_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_r3000_tb -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_r3000 -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HDL_DIRECTORY)/r3000_caches.sv $(MIPS32_1_HVL_DIRECTORY)/mips32_1_r3000_tb.sv
+	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mhard-float -mabi=32 -mno-abicalls -fno-pic -nostdlib -Wl,-Ttext=0xBFC00000 -Wl,-e,_start -Wl,--build-id=none -o obj_dir_r3000/test.elf $(MIPS32_1_HVL_DIRECTORY)/r3000/r3000_test.S
+	$(MIPS_CROSS)objcopy -O binary -j .text obj_dir_r3000/test.elf obj_dir_r3000/test.bin
+	od -An -v -tx1 -w4 obj_dir_r3000/test.bin | tr -d ' ' > obj_dir_r3000/test.hex
+	for s in 1 2 3 4 5 6 7 8; do for w in 0 3 12; do ./obj_dir_r3000/sim +HEX=obj_dir_r3000/test.hex +SEED=$$s +WAIT=$$w || exit 1; done; done | tee r3000_check.log
+	@test $$(grep -c 'SIMULATION PASS' r3000_check.log) = 24
+
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
 	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY

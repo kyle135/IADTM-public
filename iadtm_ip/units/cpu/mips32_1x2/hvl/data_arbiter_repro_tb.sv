@@ -69,7 +69,7 @@ module data_arbiter_repro_tb;
                 .HADDR               (m_HADDR[core*A +: A]),
                 .HWDATA              (m_HWDATA[core*D +: D]),
                 .HRDATA              (m_HRDATA[core*D +: D]),
-                .HREADY              (m_HREADY[core])
+                .HREADY              (m_HREADY[core]), .HRESP(1'b0)
             );
         end
     endgenerate

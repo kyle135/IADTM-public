@@ -2,7 +2,8 @@
 
 **Status:** Planning. Gates 0-2 are under way: a Python reference model runs the CPU PROM
 through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
-boots a program from a SCSI disk image. No RTL or bench exists yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+boots a program from a SCSI disk image. The core and board are chosen (Gate 3) and the core
+has its R3000 caches and bus errors in simulation (Gate 4); the board's own RTL does not exist yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -202,7 +203,28 @@ hardware that is only roughly right fails again at a later gate.
       disk, and the monitor boots a program from its volume header
       ([SCSI](doc/prom_analysis.md#scsi)).
 
-Gates 3-14 start once Gate 2 is done.
+### Gate 3 - Core and board decision
+
+- [x] Core: `mips32_1` in its [R3000A mode](../../cpu/mips32_1/README.md#67-r3000a-mode), with
+      `BIG_ENDIAN`, `TLB_ENABLE`, `FPU_ENABLE` and `R3K_CACHES` set (2026-12-21).
+- [x] Board: the QMTECH EP4CGX150, starting at 25 MHz (2026-12-21).
+- [ ] Logic and block RAM budget from a Quartus build.
+
+### Gate 4 - Big-endian R3000 core
+
+- [x] A directed program passes on that build in simulation, from uncached and cached code:
+      exceptions, `RFE`, TLB, caches (isolate, swap, parity), bus errors and interrupts
+      (`make verilator_r3000_check` in `mips32_1`).
+- [ ] Its trace matches the Gate 2 model.
+- [ ] The PROM's cache and TLB tests pass on the core.
+
+### Gate 5 - R2010 FPU
+
+- [ ] The last-result latch that sends some `cvt.s` and `cvt.d` to software
+      ([FPU test](doc/prom_analysis.md#fpu-test)): the core's FPA does not have it.
+- [ ] Every check of the PROM's FPU test passes on the core.
+
+Gates 6-14 have not started.
 
 ## Revision History
 
@@ -218,3 +240,4 @@ Gates 3-14 start once Gate 2 is done.
 | 0.8 | 2026-12-17 | `fa0e7bdb` | Rev -010 (4D1-3.1, December 1988) run: all ten power-on tests pass after a fix to the parity register's value when clear, and the PROM shows its System Maintenance Menu, from which option 5 gives the monitor; 3.1's new NVRAM fields and commands ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.9 | 2026-12-17 | `ba9beee9` | Rev -010's Run Diagnostics tried: it loads `sash` from `bootfile` and passes it the root partition's `/stand/ide`. The DS1215 model now keeps the time the PROM writes (it went back to host time, year 2026, which the PROMs reject); new `--rtc` ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
+| 0.11 | 2026-12-21 | `HASH` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |

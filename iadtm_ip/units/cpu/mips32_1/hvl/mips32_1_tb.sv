@@ -286,7 +286,7 @@ module mips32_1_tb;
         .i_HADDR            ( instrmem_intf.HADDR   ),
         .i_HWDATA           ( instrmem_intf.HWDATA  ),
         .i_HRDATA           ( instrmem_intf.HRDATA  ),
-        .i_HREADY           ( instrmem_intf.HREADY  ),
+        .i_HREADY           ( instrmem_intf.HREADY  ), .i_HRESP(1'b0),
         //---------------------------------------------------------------------
         // AHB-Lite Data Memory Interface
         //---------------------------------------------------------------------
@@ -298,8 +298,8 @@ module mips32_1_tb;
         .d_HADDR            ( datamem_intf.HADDR    ),
         .d_HWDATA           ( datamem_intf.HWDATA   ),
         .d_HRDATA           ( datamem_intf.HRDATA   ),
-        .d_HREADY           ( datamem_intf.HREADY  ),
-        .nmi(1'b0), .dint(1'b0), .soft_reset(1'b0), .eic_ss(4'd0), .eic_local(), .eic_ack(), .perf_ext(4'h0), .hw_irq             ( mips_intf.hw_irq     ),
+        .d_HREADY           ( datamem_intf.HREADY  ), .d_HRESP(1'b0),
+        .nmi(1'b0), .dint(1'b0), .soft_reset(1'b0), .eic_ss(4'd0), .eic_local(), .eic_ack(), .perf_ext(4'h0), .hw_irq             ( mips_intf.hw_irq     ), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0),
         .i_cop2_rdat(32'h0), .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),   // no CP2
         .i_iline_hit        ( 1'b0                 ),
         .i_iline_data       ( '0                   ),

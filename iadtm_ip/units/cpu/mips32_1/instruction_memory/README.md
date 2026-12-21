@@ -69,6 +69,7 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 | `HWDATA` | Output | D | Always 0 |
 | `HRDATA` | Input | D | Read data |
 | `HREADY` | Input | 1 | Slave ready |
+| `HRESP` | Input | 1 | Bus error, sampled with `HREADY` |
 
 ### Pipeline Outputs and Line Port
 
@@ -76,6 +77,7 @@ discards it on a flush, and avoids refills a branch is about to make useless.
 |------|-----------|-------|-------------|
 | `instructionValid` | Output | 1 | `instruction` holds a fetched word |
 | `instruction` | Output | D | The fetched instruction word |
+| `instructionError` | Output | 1 | That word's read ended in a bus error (`instruction` is then 0, a NOP) |
 | `pc_hold` | Output | 1 | Hold the PC |
 | `o_line_req` | Output | 1 | Look up the line at `o_line_addr` this cycle |
 | `o_line_addr` | Output | A | Line address of the miss, or of the next line |

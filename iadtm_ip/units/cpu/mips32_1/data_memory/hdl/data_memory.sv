@@ -65,6 +65,9 @@ module data_memory
     output logic [A-1:0] o_store_addr,      // ...and this is its address
     output logic        memory_align_fault,  // Alignment exception
     output logic        memory_sc_fail,      // Store-Conditional failure indicator
+    output logic        memory_bus_error,    // The access EX waited for ended in a bus error: its
+                                           // holdoff cycle, the last before it leaves EX (a posted
+                                           // store has left already; its error is dropped)
     output logic        memory_load_done,    // The load's read returned: its holdoff cycle (EJTAG)
     output logic [D-1:0] memory_load_bus,    // The bus word that load read (EJTAG data breakpoints)
     //-------------------------------------//--------------------------------------------
@@ -79,7 +82,8 @@ module data_memory
     output logic [D-1:0] HWDATA,           // Write Data
     output logic [D/8-1:0] HWSTRB,         // Write strobes (AHB5), valid with HWDATA
     input  wire  [D-1:0] HRDATA,           // Read Data
-    input  wire          HREADY            // Ready
+    input  wire          HREADY,           // Ready
+    input  wire          HRESP             // Error, sampled with HREADY (tie 0 if unused)
 );
 
     //-----------------------------------------------------------------------------------
@@ -677,6 +681,14 @@ module data_memory
     end : p_load_hold
     // The holdoff cycle of a read: the cycle the load leaves EX, with memory_load_bus valid
     assign memory_load_done = holdoff_accept_r && ~is_write_r;
+
+    // A bus error on either beat
+    logic bus_err_r;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_bus_error
+        if (~i_rst_n)                         bus_err_r <= 1'b0;
+        else if (state_r == S_DATA && HREADY) bus_err_r <= HRESP || (beat2_r && bus_err_r);
+    end : p_bus_error
+    assign memory_bus_error = holdoff_accept_r && bus_err_r;
 
     assign memory_read_data = holdoff_accept_r ? load_data_r : {D{1'b0}};
 

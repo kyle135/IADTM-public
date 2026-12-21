@@ -65,7 +65,7 @@ module dport_apb_path_tb;
         .HADDR(cpu_haddr),
         .HWDATA(cpu_hwdata),
         .HRDATA(cpu_hrdata),
-        .HREADY(cpu_hready)
+        .HREADY(cpu_hready), .HRESP(1'b0)
     );
 
     ahb_4_to_1_arbiter u_d_arbiter (

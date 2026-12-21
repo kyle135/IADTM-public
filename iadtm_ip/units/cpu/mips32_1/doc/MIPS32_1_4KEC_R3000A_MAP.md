@@ -188,7 +188,10 @@ Implementation: the loaded value waits in one pending-write register until the n
 
 | Item | 4KEc | R3000A mode |
 |---|---|---|
-| Maintenance | CACHE, SYNCI | SR.IsC (isolate) and SR.SwC (swap). An isolated store reaches no memory; it pulses `o_icache_invalidate` (SwC = 1) or `o_dcache_invalidate` (SwC = 0), and `o_isc_store`/`o_isc_addr` for per-line handling. kseg2 stores are not isolated |
+| Maintenance | CACHE, SYNCI | `R3K_CACHES = 0`: an isolated store (SR.IsC) reaches no memory and pulses `o_isc_store`/`o_isc_addr`; kseg2 stores are not isolated; SR.SwC is only stored. `R3K_CACHES = 1` (2026-12-21): every isolated load and store stays in `r3000_caches`, and SR.SwC swaps its two caches |
+| Caches | Outside the core (`mips32_1x4`) | `r3000_caches`: 64 KB I and 32 KB D, direct mapped, one-word lines, write-through, byte parity (core README §6.7) |
+| Status bits | — | SR.PZ, SR.CM and SR.PE act with `R3K_CACHES = 1` |
+| Bus errors | Not taken | IBE and DBE from `i_HRESP` and `d_HRESP`, precise (2026-12-21) |
 | Fetch line buffer | Dropped by CACHE/SYNCI | Dropped by an isolated store, and by the core's own store to the buffered line (uncached code changes are seen at once) |
 | PS1 | — | 4 KB I-cache, 1 KB scratchpad and cache-control register live in `ps1_cpu.sv`, outside the core |
 

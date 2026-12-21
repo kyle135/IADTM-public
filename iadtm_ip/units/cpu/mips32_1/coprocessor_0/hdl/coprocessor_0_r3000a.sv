@@ -64,7 +64,8 @@ module coprocessor_0_r3000a
     //------------------------------------------//------------------------------------
     parameter int          D    = 32,           // Data width
     parameter logic [31:0] PRID = 32'h0000_0230, // PRId read value (R3000A Rev 3.0)
-    parameter bit          TLB_ENABLE = 1'b0    // 1: Index, Random, EntryLo, Context, EntryHi, SR.TS
+    parameter bit          TLB_ENABLE = 1'b0,   // 1: Index, Random, EntryLo, Context, EntryHi, SR.TS
+    parameter bit          CACHES = 1'b0        // 1: SR.CM and SR.PE report the caches outside the core
 )  (//------------------------------------------//------------------------------------
     // Global signals                           // Description(s)
     //------------------------------------------//------------------------------------
@@ -106,6 +107,11 @@ module coprocessor_0_r3000a
     output logic         o_user_mode,           // SR.KUc: user mode
     output logic [  3:0] o_status_cu,           // SR.CU3-0
     output logic         o_status_isc,          // SR.IsC: stores go to the cache only
+    output logic         o_status_swc,          // SR.SwC: the caches are swapped
+    output logic         o_status_pz,           // SR.PZ: the caches store zero parity
+    input  wire          cache_cm_we,           // CACHES: a data load looked its cache up...
+    input  wire          cache_cm,              // ...and missed (SR.CM)
+    input  wire          cache_perr,            // CACHES: a cache parity error (sets SR.PE)
     output logic         o_ip5_enabled,         // SR.IEc and SR.IM5: an R3010 trap is taken
     //------------------------------------------//------------------------------------
     // Debug registers (COP0 breakpoints)       // Description(s)
@@ -132,7 +138,9 @@ module coprocessor_0_r3000a
     output logic [  5:0] o_random               // Random (TLBWR)
 );
 
-    localparam logic [31:0] SR_WRITE_MASK = TLB_ENABLE ? 32'hF25F_FF3F : 32'hF27F_FF3F;
+    // CACHES: CM [19] is read-only and a 1 written to PE [20] clears it
+    localparam logic [31:0] SR_WRITE_MASK = (TLB_ENABLE ? 32'hF25F_FF3F : 32'hF27F_FF3F)
+                                            & (CACHES ? 32'hFFE7_FFFF : 32'hFFFF_FFFF);
     localparam int          SR_TS         = 21;
     localparam logic [31:0] SR_RESET      = 32'h0040_0000;   // BEV
     localparam int          SR_BEV        = 22;
@@ -156,6 +164,7 @@ module coprocessor_0_r3000a
     logic [10:0]  r_pte_base;           // TLB_ENABLE: Context.PTEBase
     logic [18:0]  r_bad_vpn;            // TLB_ENABLE: Context.BadVPN
     logic         r_ts;                 // TLB_ENABLE: SR.TS
+    logic         r_cm, r_pe;           // CACHES: SR.CM, SR.PE
 
     wire  [D-1:0] w_cause = {r_cause_bd, r_cause_bt, r_cause_ce, 12'd0, hw_irq, r_cause_ip,
                              1'b0, r_cause_exccode, 2'b00};
@@ -190,6 +199,26 @@ module coprocessor_0_r3000a
             endcase
         end
     end
+
+    // SR.CM follows the last load that looked a data cache up; SR.PE stays set until
+    // software writes a 1 to it (an error in the same clock wins).
+    generate
+        if (CACHES) begin : g_cache_status
+            always_ff @(posedge i_clk or negedge i_rst_n) begin
+                if (!i_rst_n) begin
+                    r_cm <= 1'b0;
+                    r_pe <= 1'b0;
+                end else begin
+                    if (cache_cm_we) r_cm <= cache_cm;
+                    if (cache_perr)  r_pe <= 1'b1;
+                    else if (cp0_we && (cp0_addr == 5'd12) && cp0_wdata[20]) r_pe <= 1'b0;
+                end
+            end
+        end else begin : g_no_cache_status
+            assign r_cm = 1'b0;
+            assign r_pe = 1'b0;
+        end
+    endgenerate
 
     // The TLB registers (TLB_ENABLE). Random counts every clock, 63 down to 8 and round
     // again (IDT 79R3081 manual, 5-9). A TLB exception loads the faulting VPN into
@@ -282,7 +311,7 @@ module coprocessor_0_r3000a
             5'd8:    cp0_rdata = r_badvaddr;
             5'd9:    cp0_rdata = r_bdam;
             5'd11:   cp0_rdata = r_bpcm;
-            5'd12:   cp0_rdata = r_sr | (D'(r_ts) << SR_TS);
+            5'd12:   cp0_rdata = r_sr | (D'(r_ts) << SR_TS) | (D'({r_pe, r_cm}) << 19);
             5'd13:   cp0_rdata = w_cause;
             5'd14:   cp0_rdata = r_epc;
             5'd15:   cp0_rdata = PRID;
@@ -302,6 +331,8 @@ module coprocessor_0_r3000a
     assign o_user_mode       = r_sr[1];
     assign o_status_cu       = r_sr[31:28];
     assign o_status_isc      = r_sr[16];
+    assign o_status_swc      = r_sr[17];
+    assign o_status_pz       = r_sr[18];
     assign o_ip5_enabled     = r_sr[0] && r_sr[13];
     assign o_dbg_bpc         = r_bpc;
     assign o_dbg_bpcm        = r_bpcm;

@@ -62,11 +62,13 @@ module instruction_memory
     output logic [D-1:0] HWDATA,            // Requester Write Data (always 0)
     input  wire  [D-1:0] HRDATA,            // Completer Read Data
     input  wire          HREADY,            // Completer Ready
+    input  wire          HRESP,             // Completer error, sampled with HREADY (tie 0 if unused)
     //--------------------------------------//---------------------------------------
     // Pipeline Outputs                     // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
     output logic        instructionValid,   // instruction Valid (qualified)
     output logic [D-1:0] instruction,       // Fetched instruction
+    output logic        instructionError,   // Its read ended in a bus error (instruction reads 0)
     output logic        pc_hold,            // Hold PC while fetch in-flight or stalled
     //--------------------------------------//---------------------------------------
     // Line port (to the I-cache, FEAT-039)  // Direction, Size & Description(s)
@@ -121,6 +123,9 @@ module instruction_memory
     logic         line_poison_r;
     // Words of the line being refilled that have arrived (early restart, FEAT-039 step 4)
     logic [3:0]   word_arrived_r [0:1];
+    // Words whose read ended in a bus error (HRESP); they are held as 0 (NOP)
+    logic [3:0]   word_err_r [0:1];
+    logic         instr_err_r;         // ...and the word in instr_r was one
     // Cacheable attribute of each line, sampled with line_base_r → HPROT[3] of its refill.
     logic [1:0]   line_cacheable_r;
     // UNCACHED_WORD: the buffer holds the one word an uncacheable miss read (word_arrived_r
@@ -284,6 +289,7 @@ module instruction_memory
             nl_miss_r        <= 1'b0;
             for (int b = 0; b < 2; b++) begin
                 word_arrived_r[b] <= 4'b0000;
+                word_err_r[b]     <= 4'b0000;
                 line_base_r[b]    <= {A{1'b0}};
                 for (int w = 0; w < 4; w++) line_data_r[b][w] <= {D{1'b0}};
             end
@@ -300,6 +306,7 @@ module instruction_memory
                 line_valid_r[pb_c]     <= 1'b0;
                 line_poison_r          <= 1'b0;
                 word_arrived_r[pb_c]   <= 4'b0000;
+                word_err_r[pb_c]       <= 4'b0000;
                 nl_done_r              <= 2'b00;
                 // Only one word fetched alone is held at a time: every pass of an uncached
                 // delay loop reaches the bus, as on the R3000A, wherever its words lie
@@ -326,6 +333,7 @@ module instruction_memory
                     line_single_r[nl_buf_r]    <= 1'b0;
                     line_once_r[nl_buf_r]      <= 1'b0;
                     line_valid_r[nl_buf_r]     <= 1'b1;
+                    word_err_r[nl_buf_r]       <= 4'b0000;
                     nl_done_r[nl_buf_r]        <= 1'b0;
                 end
             end
@@ -334,7 +342,8 @@ module instruction_memory
 
             // Refill data capture per completed beat.
             if (state_r == S_DATA && HREADY) begin
-                line_data_r[fb_r][beat_idx_r]    <= HRDATA;
+                line_data_r[fb_r][beat_idx_r]    <= HRESP ? {D{1'b0}} : HRDATA;
+                word_err_r[fb_r][beat_idx_r]     <= HRESP;
                 word_arrived_r[fb_r][beat_idx_r] <= 1'b1;
                 if (beat_idx_r == 2'd3 || line_single_r[fb_r]) begin
                     // Refill complete; the next cycle's line hit delivers the word.
@@ -410,6 +419,7 @@ module instruction_memory
         if (~i_rst_n) begin
             instr_r       <= {D{1'b0}};
             instr_valid_r <= 1'b0;
+            instr_err_r   <= 1'b0;
         end
         else if (Flush) begin
             // Flush pipeline — invalidate held instruction
@@ -423,11 +433,13 @@ module instruction_memory
             // down the pipeline twice (BUG-028). A flush during the refill moves the PC, so
             // this hit (or a new refill) is for the new PC.
             instr_r       <= line_data_r[pb_c][pc_widx_c];
+            instr_err_r   <= word_err_r[pb_c][pc_widx_c];
             instr_valid_r <= 1'b1;
         end
         else if (early_hit_c) begin
             // Early restart: this word of the line being refilled has already arrived
             instr_r       <= line_data_r[pb_c][pc_widx_c];
+            instr_err_r   <= word_err_r[pb_c][pc_widx_c];
             instr_valid_r <= 1'b1;
         end
         else if (~Stall) begin
@@ -442,6 +454,7 @@ module instruction_memory
     // Pipeline outputs
     //-----------------------------------------------------------------------------------
     assign instruction      = instr_r;
+    assign instructionError = instr_err_r;
     assign instructionValid = instr_valid_r;
 
     // pc_hold: asserted whenever the program counter must not advance.

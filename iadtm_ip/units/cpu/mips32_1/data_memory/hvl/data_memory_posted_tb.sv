@@ -37,7 +37,7 @@ module data_memory_posted_tb #(parameter int POSTED_STORES = 0);
         .memory_stall(stall), .memory_align_fault(align_fault), .memory_sc_fail(sc_fail),
         .o_store_pending(pending), .o_store_done(done), .o_store_addr(done_adr),
         .HSEL(hsel), .HWRITE(hwrite), .HTRANS(htrans), .HSIZE(hsize), .HPROT(hprot),
-        .HADDR(haddr), .HWDATA(hwdata), .HWSTRB(hwstrb), .HRDATA(hrdata), .HREADY(hready)
+        .HADDR(haddr), .HWDATA(hwdata), .HWSTRB(hwstrb), .HRDATA(hrdata), .HREADY(hready), .HRESP(1'b0)
     );
 
     // Program order: what the bus must show

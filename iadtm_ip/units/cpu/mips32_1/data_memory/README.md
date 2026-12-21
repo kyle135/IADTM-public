@@ -55,6 +55,7 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | `memory_sc_fail` | Output | 1 | Store-Conditional failure pulse |
 | `memory_load_done` | Output | 1 | A load's read returned: its holdoff cycle, the one in which it leaves EX (for EJTAG data breakpoints) |
 | `memory_load_bus` | Output | D | The bus word that load read, as on `HRDATA` (for EJTAG data breakpoints' value compare) |
+| `memory_bus_error` | Output | 1 | In the holdoff cycle: a beat of the access ended with `HRESP` high (never for a posted store) |
 
 ### AHB-Lite Bus Interface
 
@@ -69,6 +70,7 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | `HWDATA` | Output | D | Write data (byte-steered) |
 | `HRDATA` | Input | D | Read data |
 | `HREADY` | Input | 1 | Slave ready |
+| `HRESP` | Input | 1 | Bus error, sampled with `HREADY` |
 
 ## Architecture
 

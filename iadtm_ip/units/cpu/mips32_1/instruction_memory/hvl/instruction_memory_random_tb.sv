@@ -52,7 +52,7 @@ module instruction_memory_random_tb #(
         .Invalidate(inval_ev || store_hits), .Redirect(redirect), .Defer(defer),
         .program_counter(pc), .program_counter_cacheable(cacheable), .program_counter_once(kind == 2'd3),
         .HSEL(hsel), .HWRITE(hwrite), .HTRANS(htrans), .HSIZE(hsize), .HPROT(hprot), .HADDR(haddr),
-        .HWDATA(hwdata), .HRDATA(hrdata), .HREADY(hready),
+        .HWDATA(hwdata), .HRDATA(hrdata), .HREADY(hready), .HRESP(1'b0),
         .instructionValid(valid), .instruction(instr), .pc_hold(hold),
         .o_line_req(lreq), .o_line_addr(laddr), .o_line_cacheable(lcache),
         .i_line_hit(lhit), .i_line_data(ldata), .o_line_base(base), .o_line_base2(base2));

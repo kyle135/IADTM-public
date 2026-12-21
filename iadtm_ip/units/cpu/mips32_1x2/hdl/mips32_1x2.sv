@@ -249,7 +249,7 @@ module mips32_1x2
                 .i_HADDR  ( w_ci_HADDR [ci*A +: A]   ),  // [  A]
                 .i_HWDATA ( w_ci_HWDATA[ci*D +: D]   ),  // [  D]
                 .i_HRDATA ( w_ci_HRDATA[ci*D +: D]   ),  // [  D]
-                .i_HREADY ( w_ci_HREADY[ci]          ),  // [  1]
+                .i_HREADY ( w_ci_HREADY[ci]          ), .i_HRESP(1'b0),  // [  1]
                 //-------------------------------// Data AHB port (→ D-bus arbiter)
                 .d_HSEL   ( w_cd_HSEL  [ci]          ),  // [  1]
                 .d_HWRITE ( w_cd_HWRITE[ci]          ),  // [  1]
@@ -259,7 +259,7 @@ module mips32_1x2
                 .d_HADDR  ( w_cd_HADDR [ci*A +: A]   ),  // [  A]
                 .d_HWDATA ( w_cd_HWDATA[ci*D +: D]   ),  // [  D]
                 .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
-                .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
+                .d_HREADY ( w_cd_HREADY[ci]          ), .d_HRESP(1'b0), // [  1]
                 .nmi      ( nmi[ci]                  ), // [  1]  NMI (FEAT-051 step 4)
                 .dint     ( dint[ci]                 ), // [  1]  EJTAG debug interrupt (FEAT-051 step 9)
                 .soft_reset( soft_reset[ci]          ), // [  1]  Soft reset (FEAT-051 step 4)
@@ -267,7 +267,7 @@ module mips32_1x2
                 .eic_local (                         ), // [  4]
                 .eic_ack   (                         ), // [  1]
                 .perf_ext ( 4'h0                     ), // [  4]  Performance-counter events 4-7: none (FEAT-026)
-                .hw_irq   ( hw_irq                   ), // [  6]  HW interrupt lines
+                .hw_irq   ( hw_irq                   ), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0), // [  6]  HW interrupt lines
                 .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
                 .o_icache_invalidate (               ), // [  1]  No I-cache in this top
                 .o_dcache_invalidate (               ), // [  1]  No D-cache in this top

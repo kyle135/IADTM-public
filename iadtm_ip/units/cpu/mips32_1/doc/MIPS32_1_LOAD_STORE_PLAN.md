@@ -145,7 +145,7 @@ What has to change with it:
 | Address outputs, `p_capture` and burst tracking act only in `S_IDLE` | They also act in an overlapped address phase |
 | The trace monitor expects a store's acknowledge while the store holds EX | It needs a queue of stores to match |
 
-The core has no data bus errors. If it gains them, a posted store's error will be imprecise.
+The core takes data bus errors in the R3000A mode since 2026-12-21 (`d_HRESP`). A posted store's error is dropped.
 
 #### As built (the core's half)
 

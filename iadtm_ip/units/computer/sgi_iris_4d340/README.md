@@ -27,16 +27,17 @@ The PROM and IRIX expect a big-endian R3000 with an R3010 FPU.
 
 | Need | `mips32_1x4` today | `mips32_1`'s [R3000A mode](../../cpu/mips32_1/README.md#67-r3000a-mode) today |
 | --- | --- | --- |
-| Big-endian | Little-endian (`data_memory`, Config.BE = 0) | Little-endian |
+| Big-endian | `BIG_ENDIAN` parameter | `BIG_ENDIAN` parameter |
 | R3000 exception model (KU/IE stack, `RFE`) | MIPS32 Release 1 (EXL/ERL, `ERET`) | Yes |
 | 64-entry R3000 TLB, Context | 16 MIPS32 EntryLo0/1 pairs | Yes, with `TLB_ENABLE = 1` (off on the PS1, which uses the fixed map) |
-| Cache isolate and swap (Status.IsC/SwC) | No | IsC yes; SwC no |
+| Caches, isolate and swap (Status.IsC/SwC), CM and PE | No | Yes, with `R3K_CACHES = 1` and `r3000_caches` (64 KB I, 32 KB D; no snooping) |
+| Bus errors (IBE, DBE) | No | Yes |
 | R3000 PRId | `0x0049_0101` | `R3000A_PRID` parameter (default `0x0000_0230`) |
 | R3010 FPU, double precision | Single precision `coprocessor_1` | Single and double precision with `FPU_ENABLE = 1` (off on the PS1) |
 | Four cores | Yes, with IPIs and run control | `mips32_1x4` wraps the default build only |
 
 The R3000A mode (`FEAT-051`, built for the PS1) is a start on the R3000 path; how far to
-take it (big-endian, SwC, four cores; the R3000 TLB and the R3010 are done) is the first design decision. The other
+take it (four cores, and caches that snoop) is the first design decision. The other
 candidate, the vendored `aor3000` core, was removed on 2026-12-08 when the PS1 moved to
 `mips32_1`; it is in git history up to commit `04bad81a`.
 
@@ -412,3 +413,4 @@ paths as parameters, as the PS1's `BIOS_FILE` does.
 | 0.1 | 2026-11-24 | `4bc0baca` | Created (`FEAT-045`): plan of 22 gates; the rev -008 CPU PROM identified, disassembled (`tools/disprom.py`) and run in a reference model (`tools/ip7sim.py`) through every power-on diagnostic to `Loading Monitor`; hardware map, start-up handshake and the model's findings in [`doc/prom_analysis.md`](doc/prom_analysis.md); the IO board PROM, which holds the command monitor, is the blocker ([`doc/sources.md`](doc/sources.md)). |
 | 0.2 | 2026-12-16 | `fbe3ea99` | Reference table: the IP4 model in `sgi_iris_4d70` (`FEAT-088`) shares `tools/ip7sim.py`. |
 | 0.3 | 2026-12-16 | `e0e0275b` | `tools/ip7sim.py`: with the cache isolated (`SR.IsC`), kseg1 loads and stores now go to the data cache too, as in MAME's R2000/R3000 core; the IP4 PROM's disk boot depends on it. The IP7 PROM was not on the host that made the change, so the IP7 run in [`doc/prom_analysis.md`](doc/prom_analysis.md#how-far-the-prom-runs-in-the-model) has not been repeated with it. |
+| 0.4 | 2026-12-21 | `HASH` | CPU gap table brought up to date: `mips32_1` has a big-endian option, and its R3000A mode has caches with isolate and swap, SR.CM and SR.PE, and bus errors (simulation only). |
