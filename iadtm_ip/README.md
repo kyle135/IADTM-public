@@ -233,7 +233,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md) — circular CORDIC rotation, a `cordic` wrapper (passes in Verilator 5.052, 2026-12-08, 11 checks; changed 2026-12-07)
     * ✅ [vectoring](units/math/vector/vectoring/README.md) — magnitude and atan2 by CORDIC vectoring, a `cordic` wrapper (passes in Verilator 5.052, 2026-12-08, 18 checks; changed 2026-12-07)
 * ✅ memory
-  * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
+  * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 22-test directed regression
   * ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)
   * ✅ [ecc_memory](units/memory/ecc_memory/README.md) — the Sky130 hard-macro path (`SKY130_SRAM`), with the scrubber, passes in simulation against the OpenRAM model (2026-12-21, `VER-044`); LibreLane not run
   * ✅🔌 [simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md) — 🔌 inside a hardware-verified image: work RAM and cartridge ROM in `tg16` on the ZedBoard (2026-12-04)

@@ -23,6 +23,7 @@
 //   T20      Back-to-back writes: 4 consecutive cpu writes with no idle gap.
 //   T21      Delayed app_rd_data_valid: verify read completes cleanly with the
 //            default 3-cycle MIG read latency model.
+//   T22      Byte and halfword writes: the mask enables only the bytes written.
 //==============================================================================
 `default_nettype none
 
@@ -423,6 +424,28 @@ module ddr_arb_tb;
             cpu_rd(32'h8000_0000, rdata21);
             chk32("T21 delayed rd (lane=0)", rdata21, 32'hFEED_FACE);
         end
+
+        // ==================================================================
+        // T22  Byte and halfword writes, both AHB ports: only the bytes written
+        // ==================================================================
+        for (int a = 0; a < 32; a++) begin
+            string tname;
+            cpu_HSIZE = 3'd0;
+            cpu_wr(32'h0000_0040 + a, 32'hA5A5_A5A5);
+            $sformat(tname, "T22 cpu byte write mask (byte=%0d)", a);
+            chk32(tname, captured_mask, ~(32'h1 << a));
+            if (a % 2 == 0) begin
+                cpu_HSIZE = 3'd1;
+                cpu_wr(32'h0000_0040 + a, 32'h5A5A_5A5A);
+                $sformat(tname, "T22 cpu halfword write mask (byte=%0d)", a);
+                chk32(tname, captured_mask, ~(32'h3 << a));
+            end
+        end
+        cpu_HSIZE   = 3'd2;
+        instr_HSIZE = 3'd0;
+        instr_wr(32'h0000_0047, 32'h1111_1111);
+        chk32("T22 instr byte write mask (byte=7)", captured_mask, ~(32'h1 << 7));
+        instr_HSIZE = 3'd2;
 
         // ==================================================================
         // Summary

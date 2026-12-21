@@ -5,8 +5,8 @@
 // Description: Shared DDR arbiter — CPU AHB + PCIe DMA → MIG-style native interface
 //
 // Provides shared DDR2 access to three requestors:
-//   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x2)
-//   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x2)
+//   Port 0 — CPU complex, AHB instruction-bus master  (instr_*)
+//   Port 1 — CPU complex, AHB data-bus master         (cpu_*)
 //   Port 2 — PCIe DMA engine, 64-bit AXI-Stream TLP interface (MRd32/MWr32 decoder)
 //
 // Translates AHB requestors to the MIG 7-series native application interface.
@@ -19,12 +19,13 @@
 //   5. PCIe port held idle (pcie_rx_tready=1, all TX outputs=0)
 //
 // Address/Data Mapping:
-//   DDR window base : physical 32'h0000_0000 in mips32_1x2 (bits [31:29] are ignored here)
+//   DDR window base : physical 32'h0000_0000 (bits [31:29] are ignored here)
 //   MIG word size   : 256 bits = 32 bytes
 //   app_addr[26:0]  = {3'b0, ahb_addr[28:5]}  (byte_addr - base) >> 5
 //   word_sel        = ahb_addr[4:2]            (which 32-bit lane in burst)
 //   Write data      = {8{HWDATA}}              (replicate to all lanes)
-//   Write mask      = 32'hFFFF_FFFF & ~(32'hF << {word_sel, 2'b00})
+//   Write mask      = ~(byte lanes of HSIZE and ahb_addr[1:0] << {word_sel, 2'b00}); PCIe writes
+//                     whole words
 //   Read extract    = app_rd_data[{word_sel,5'b00000} +: 32]
 //============================================================================
 
@@ -120,6 +121,7 @@ module ddr_arb
     // Port 0 registers
     reg        p0_pending;      // AHB transaction waiting for DDR service
     reg        p0_write;        // captured HWRITE
+    reg [ 2:0] p0_size;         // captured HSIZE
     reg [31:0] p0_addr;         // captured HADDR
     reg [31:0] p0_wdata;        // captured HWDATA
     reg        p0_wdata_rdy;    // HWDATA has been latched (data phase complete)
@@ -132,6 +134,7 @@ module ddr_arb
     // Port 1 registers
     reg        p1_pending;
     reg        p1_write;
+    reg [ 2:0] p1_size;
     reg [31:0] p1_addr;
     reg [31:0] p1_wdata;
     reg        p1_wdata_rdy;
@@ -185,6 +188,16 @@ module ddr_arb
     // Combinational convenience wires
     //==========================================================================
 
+    // Byte lanes of a 32-bit word that a transfer writes: HWDATA carries a byte or halfword on
+    // the lanes of its address (little-endian, as mips32_1 drives them)
+    function automatic [3:0] byte_lanes(input [2:0] size, input [1:0] offset);
+        case (size)
+            3'd0:    byte_lanes = 4'b0001 << offset;
+            3'd1:    byte_lanes = 4'b0011 << {offset[1], 1'b0};
+            default: byte_lanes = 4'b1111;
+        endcase
+    endfunction
+
     // A port is "ready to service" when it has a pending transaction AND its
     // write-data (or read — no wdata needed) is latched.
     wire p0_req;
@@ -235,6 +248,7 @@ module ddr_arb
             p0_pending      <= 1'b0;
             p0_write        <= 1'b0;
             p0_addr         <= 32'd0;
+            p0_size         <= 3'd2;
             p0_wdata        <= 32'd0;
             p0_wdata_rdy    <= 1'b0;
             p0_rdata        <= 32'd0;
@@ -244,6 +258,7 @@ module ddr_arb
             p1_pending      <= 1'b0;
             p1_write        <= 1'b0;
             p1_addr         <= 32'd0;
+            p1_size         <= 3'd2;
             p1_wdata        <= 32'd0;
             p1_wdata_rdy    <= 1'b0;
             p1_rdata        <= 32'd0;
@@ -293,6 +308,7 @@ module ddr_arb
             // not already holding a pending transaction awaiting data latch.
             if (instr_HSEL && instr_HTRANS[1] && p0_hready_r && !p0_wait_wdata) begin
                 p0_addr        <= instr_HADDR;
+                p0_size        <= instr_HSIZE;
                 p0_write       <= instr_HWRITE;
                 p0_wdata_rdy   <= 1'b0;
                 p0_wait_wdata  <= 1'b1;   // expect HWDATA next cycle
@@ -315,6 +331,7 @@ module ddr_arb
 
             if (cpu_HSEL && cpu_HTRANS[1] && p1_hready_r && !p1_wait_wdata) begin
                 p1_addr        <= cpu_HADDR;
+                p1_size        <= cpu_HSIZE;
                 p1_write       <= cpu_HWRITE;
                 p1_wdata_rdy   <= 1'b0;
                 p1_wait_wdata  <= 1'b1;
@@ -438,7 +455,7 @@ module ddr_arb
                             // Write data/mask (valid for writes; ignored by MIG on reads)
                             r_app_wdf_data <= {8{p0_wdata}};
                             r_app_wdf_mask <= p0_write
-                                ? (32'hFFFF_FFFF & ~(32'hF << {p0_addr[4:2], 2'b00}))
+                                ? ~(32'(byte_lanes(p0_size, p0_addr[1:0])) << {p0_addr[4:2], 2'b00})
                                 : 32'hFFFF_FFFF;
                             r_app_wdf_wren <= p0_write;
                             r_app_wdf_end  <= p0_write;
@@ -449,7 +466,7 @@ module ddr_arb
                             r_app_addr   <= {3'b000, p1_addr[28:5]};
                             r_app_wdf_data <= {8{p1_wdata}};
                             r_app_wdf_mask <= p1_write
-                                ? (32'hFFFF_FFFF & ~(32'hF << {p1_addr[4:2], 2'b00}))
+                                ? ~(32'(byte_lanes(p1_size, p1_addr[1:0])) << {p1_addr[4:2], 2'b00})
                                 : 32'hFFFF_FFFF;
                             r_app_wdf_wren <= p1_write;
                             r_app_wdf_end  <= p1_write;

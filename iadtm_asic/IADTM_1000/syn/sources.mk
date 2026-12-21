@@ -11,8 +11,11 @@ PACKAGE_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
-    $(IADTM_IP)/units/math/floating_point/hdl/floating_point_hdl_pkg.sv \
-    $(IADTM_IP)/units/cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv
+    $(IADTM_IP)/units/math/floating_point/hdl/floating_point_hdl_pkg.sv
+
+# The boot ROM's contents: this chip's package, not mips32_1x2's of the same name (make boot_rom).
+# The four-core test puts its own program here.
+BOOT_ROM_PKG ?= hdl/boot_rom_image_pkg.sv
 
 CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1_ejtag.sv \
@@ -37,13 +40,19 @@ CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit_r3000.sv \
     $(IADTM_IP)/units/cpu/mips32_1/program_counter/hdl/program_counter.sv \
     $(IADTM_IP)/units/cpu/mips32_1/registers/hdl/registers.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/ahb_4_to_1_arbiter.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/ahb_n_to_1_arbiter.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/icache_4kb.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/dcache_4kb.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/mips32_1x4_irq_ctrl.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/mips32_1x4_debug.sv \
+    $(IADTM_IP)/units/cpu/mips32_1x4/hdl/mips32_1x4.sv \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/ahb_decoder.sv \
-    $(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_image_pkg.sv \
+    $(BOOT_ROM_PKG) \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv \
-    $(IADTM_IP)/units/cpu/mips32_1x2/hdl/mips32_1x2.sv
+    hdl/asic_cpu_complex.sv
 
 AHB_HDL := \
-    $(IADTM_IP)/units/ahb/ahb_arbiter/hdl/ahb_arbiter.sv \
     $(IADTM_IP)/units/ahb/periph_top/hdl/periph_top.sv
 
 BASIC_LOGIC_HDL := \
@@ -113,8 +122,6 @@ UART_HDL := \
     $(IADTM_IP)/units/peripheral/uart/hdl/uart_transmitter.sv
 
 MEMORY_HDL := \
-    $(IADTM_IP)/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv \
-    $(IADTM_IP)/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv \
     $(IADTM_IP)/units/axim/axim_sram/hdl/sram_controller.sv \
     $(IADTM_IP)/units/axim/axim_sram/hdl/axim_sram.sv \
     $(IADTM_IP)/units/memory/ddr_arb/hdl/ddr_arb.sv

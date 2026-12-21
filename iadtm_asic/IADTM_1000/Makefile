@@ -10,6 +10,8 @@
 #    synth-generic      — Technology-independent Yosys/slang synthesis with cell statistics
 #    check              — Verilator lint-only elaboration of asic_top
 #    sim                — Boot asic_top from its ROM in Verilator, with models of the black boxes
+#    sim-cores          — Four-core test on asic_top: contention, atomics, interrupts, run control
+#    boot_rom           — Assemble sw/boot_rom.S and regenerate the boot ROM's package
 #    check-tools        — Fail if installed tools differ from syn/tools.lock
 #    tool-manifest      — Record tool versions and source hashes to syn/out/tool_manifest.txt
 #    clean              — Remove all generated outputs in syn/out/ and the LibreLane run directories
@@ -153,17 +155,49 @@ check: check-sources
 	@echo "[VERILATOR] OK"
 
 #---------------------------------------------------------------------------------------
-# sim — boot asic_top in Verilator. SYNTHESIS is defined so the boot ROM is the ASIC build's;
-#   hvl/asic_top_tb.sv models the two black boxes, so their stubs are left out.
+# sim, sim-cores — asic_top in Verilator. SYNTHESIS is defined so the boot ROM is the ASIC
+#   build's; hvl/asic_top_models.sv models the two black boxes, so their stubs are left out.
+#   sim boots the chip's own boot ROM. sim-cores puts the four-core test sw/cores_test.S in its
+#   place, and runs it with a DDR2 that always answers and with one that stalls.
 #---------------------------------------------------------------------------------------
-.PHONY: sim
+SIM_HDL    = $(filter-out syn/blackbox_stubs.sv,$(ALL_HDL)) hvl/asic_top_models.sv
+SIM_BUILD  = $(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) -DSYNTHESIS \
+    -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP \
+    $(addprefix -I,$(VERILOG_INCLUDE)) $(addprefix -D,$(BUILD_DEFINES))
+IMAGE_TOOL = $(IADTM_IP)/units/cpu/mips32_1x2/scripts/boot_rom_image.py
+CORES_PKG  = obj_dir_cores_image/boot_rom_image_pkg.sv
+
+.PHONY: sim sim-cores
 sim: check-sources
-	$(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) -DSYNTHESIS \
-	    -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP \
-	    $(addprefix -I,$(VERILOG_INCLUDE)) $(addprefix -D,$(BUILD_DEFINES)) \
-	    --top-module asic_top_tb --Mdir obj_dir_sim -o Vasic_top_tb \
-	    $(filter-out syn/blackbox_stubs.sv,$(ALL_HDL)) hvl/asic_top_tb.sv
+	python3 $(IMAGE_TOOL) sw/boot_rom.hex $(BOOT_ROM_PKG) --check
+	$(SIM_BUILD) --top-module asic_top_tb --Mdir obj_dir_sim -o Vasic_top_tb $(SIM_HDL) hvl/asic_top_tb.sv
 	./obj_dir_sim/Vasic_top_tb
+
+sim-cores: check-sources
+	mkdir -p $(dir $(CORES_PKG))
+	python3 $(IMAGE_TOOL) sw/cores_test.hex $(CORES_PKG)
+	$(SIM_BUILD) --top-module asic_top_cores_tb --Mdir obj_dir_cores -o Vasic_top_cores_tb \
+	    $(subst $(BOOT_ROM_PKG),$(CORES_PKG),$(SIM_HDL)) hvl/asic_top_cores_tb.sv
+	./obj_dir_cores/Vasic_top_cores_tb
+	./obj_dir_cores/Vasic_top_cores_tb +STALL=60
+
+#---------------------------------------------------------------------------------------
+# boot_rom, cores_test_image — assemble sw/*.S after a change (binutils for little-endian MIPS).
+#   The .hex files and the boot ROM's package are committed, so nothing else needs them.
+#---------------------------------------------------------------------------------------
+MIPS_CROSS ?= mipsel-linux-gnu-
+
+.PHONY: boot_rom cores_test_image
+boot_rom: sw/boot_rom.hex
+	python3 $(IMAGE_TOOL) $< $(BOOT_ROM_PKG)
+cores_test_image: sw/cores_test.hex
+
+sw/%.hex: sw/%.S
+	mkdir -p obj_dir_sw
+	$(MIPS_CROSS)as -EL -march=mips32r2 -mabi=32 -mno-shared --fatal-warnings $< -o obj_dir_sw/$*.o
+	$(MIPS_CROSS)ld -EL -nostdlib -Ttext=0xBFC00000 -e _start obj_dir_sw/$*.o -o obj_dir_sw/$*.elf
+	$(MIPS_CROSS)objcopy -O binary -j .text obj_dir_sw/$*.elf obj_dir_sw/$*.bin
+	python3 $(IADTM_IP)/units/cpu/mips32_1/sw/tools/bin_to_word_hex.py obj_dir_sw/$*.bin $@ --endian little
 
 #---------------------------------------------------------------------------------------
 # check-sources — fail before invoking a tool if the committed manifest is stale
@@ -202,8 +236,8 @@ check-warnings: check-sources syn/out
 #---------------------------------------------------------------------------------------
 .PHONY: clean
 clean:
-	@echo "[CLEAN] Removing syn/out/, .librelane_prep/ runs/ and obj_dir_sim/ ..."
-	rm -rf syn/out .librelane_prep runs obj_dir_sim
+	@echo "[CLEAN] Removing syn/out/, .librelane_prep/ runs/ and obj_dir_*/ ..."
+	rm -rf syn/out .librelane_prep runs obj_dir_sim obj_dir_cores obj_dir_cores_image obj_dir_sw
 
 #---------------------------------------------------------------------------------------
 # help — print target summary
@@ -218,6 +252,8 @@ help:
 	@echo "  make check               Verilator lint-only elaboration check"
 	@echo "  make check-warnings      Elaboration with all lint warnings, categorized"
 	@echo "  make sim                 Boot asic_top in simulation (black boxes modelled)"
+	@echo "  make sim-cores           Four-core test on asic_top in simulation"
+	@echo "  make boot_rom            Rebuild the boot ROM from sw/boot_rom.S"
 	@echo "  make check-tools         Verify tool versions against syn/tools.lock"
 	@echo "  make tool-manifest       Record tool versions and source hashes"
 	@echo "  make clean               Remove syn/out/, .librelane_prep/ and runs/"

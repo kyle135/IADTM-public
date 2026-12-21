@@ -1,0 +1,133 @@
+// Author: Kyle D. Gilsdorf
+// SPDX-License-Identifier: CERN-OHL-P-2.0
+// GENERATED from boot_rom.hex by scripts/boot_rom_image.py (make boot_rom_image). Do not edit.
+// boot_rom_ahb reads it when SYNTHESIS is defined, as in the ASIC flow (BUG-095).
+`timescale 1ns / 1ps
+package boot_rom_image_pkg;
+
+    // Word at a word index; words the image does not give are 0 (NOP).
+    function automatic logic [31:0] boot_rom_word(input logic [31:0] index);
+        case (index)
+            32'd0: boot_rom_word = 32'h1000011F;
+            32'd128: boot_rom_word = 32'h100000F7;
+            32'd192: boot_rom_word = 32'h100000B7;
+            32'd224: boot_rom_word = 32'h10000097;
+            32'd256: boot_rom_word = 32'h10000077;
+            32'd288: boot_rom_word = 32'h40177801;
+            32'd289: boot_rom_word = 32'h32F703FF;
+            32'd290: boot_rom_word = 32'h3C11BFFE;
+            32'd291: boot_rom_word = 32'h3C10A000;
+            32'd292: boot_rom_word = 32'h12E0000B;
+            32'd293: boot_rom_word = 32'h3C12B000;
+            32'd294: boot_rom_word = 32'h00174080;
+            32'd295: boot_rom_word = 32'h01114021;
+            32'd296: boot_rom_word = 32'h8D080080;
+            32'd297: boot_rom_word = 32'h11000003;
+            32'd299: boot_rom_word = 32'h01000008;
+            32'd301: boot_rom_word = 32'h42000020;
+            32'd302: boot_rom_word = 32'h1000FFFE;
+            32'd304: boot_rom_word = 32'h3C05BFC0;
+            32'd305: boot_rom_word = 32'h24A50660;
+            32'd306: boot_rom_word = 32'h04110055;
+            32'd308: boot_rom_word = 32'h3C085A5A;
+            32'd309: boot_rom_word = 32'h35085A5A;
+            32'd310: boot_rom_word = 32'hAE080000;
+            32'd311: boot_rom_word = 32'h8E090000;
+            32'd312: boot_rom_word = 32'h1509003B;
+            32'd313: boot_rom_word = 32'h01004027;
+            32'd314: boot_rom_word = 32'hAE080000;
+            32'd315: boot_rom_word = 32'h8E090000;
+            32'd316: boot_rom_word = 32'h15090037;
+            32'd318: boot_rom_word = 32'h3C05BFC0;
+            32'd319: boot_rom_word = 32'h24A5066E;
+            32'd320: boot_rom_word = 32'h04110047;
+            32'd322: boot_rom_word = 32'h3C09BFC0;
+            32'd323: boot_rom_word = 32'h25290600;
+            32'd324: boot_rom_word = 32'h24080003;
+            32'd325: boot_rom_word = 32'h00085080;
+            32'd326: boot_rom_word = 32'h01505821;
+            32'd327: boot_rom_word = 32'hAD600100;
+            32'd328: boot_rom_word = 32'h01515821;
+            32'd329: boot_rom_word = 32'hAD690080;
+            32'd330: boot_rom_word = 32'h2508FFFF;
+            32'd331: boot_rom_word = 32'h1500FFF9;
+            32'd333: boot_rom_word = 32'h2408000F;
+            32'd334: boot_rom_word = 32'hAE2800C0;
+            32'd335: boot_rom_word = 32'h24144E20;
+            32'd336: boot_rom_word = 32'h24130001;
+            32'd337: boot_rom_word = 32'h24080003;
+            32'd338: boot_rom_word = 32'h00085080;
+            32'd339: boot_rom_word = 32'h01505821;
+            32'd340: boot_rom_word = 32'h8D6B0100;
+            32'd341: boot_rom_word = 32'h3C0C4350;
+            32'd342: boot_rom_word = 32'h358C5530;
+            32'd343: boot_rom_word = 32'h01886021;
+            32'd344: boot_rom_word = 32'h156C0002;
+            32'd346: boot_rom_word = 32'h26730001;
+            32'd347: boot_rom_word = 32'h2508FFFF;
+            32'd348: boot_rom_word = 32'h1500FFF5;
+            32'd350: boot_rom_word = 32'h24080004;
+            32'd351: boot_rom_word = 32'h12680003;
+            32'd352: boot_rom_word = 32'h2694FFFF;
+            32'd353: boot_rom_word = 32'h1680FFEE;
+            32'd355: boot_rom_word = 32'h24080001;
+            32'd356: boot_rom_word = 32'hAE2800C0;
+            32'd357: boot_rom_word = 32'hAE200084;
+            32'd358: boot_rom_word = 32'hAE200088;
+            32'd359: boot_rom_word = 32'hAE20008C;
+            32'd360: boot_rom_word = 32'h3C05BFC0;
+            32'd361: boot_rom_word = 32'h24A50682;
+            32'd362: boot_rom_word = 32'h0411001D;
+            32'd364: boot_rom_word = 32'h04110025;
+            32'd365: boot_rom_word = 32'h26640030;
+            32'd366: boot_rom_word = 32'h3C05BFC0;
+            32'd367: boot_rom_word = 32'h24A50691;
+            32'd368: boot_rom_word = 32'h04110017;
+            32'd370: boot_rom_word = 32'h1000FFFF;
+            32'd372: boot_rom_word = 32'h3C05BFC0;
+            32'd373: boot_rom_word = 32'h24A50677;
+            32'd374: boot_rom_word = 32'h1000FFF9;
+            32'd376: boot_rom_word = 32'h40177801;
+            32'd377: boot_rom_word = 32'h32F703FF;
+            32'd378: boot_rom_word = 32'h16E0FFF7;
+            32'd379: boot_rom_word = 32'h3C12B000;
+            32'd380: boot_rom_word = 32'h3C05BFC0;
+            32'd381: boot_rom_word = 32'h24A50689;
+            32'd382: boot_rom_word = 32'h1000FFF1;
+            32'd384: boot_rom_word = 32'h3C094350;
+            32'd385: boot_rom_word = 32'h35295530;
+            32'd386: boot_rom_word = 32'h01374821;
+            32'd387: boot_rom_word = 32'h00174080;
+            32'd388: boot_rom_word = 32'h01104021;
+            32'd389: boot_rom_word = 32'hAD090100;
+            32'd390: boot_rom_word = 32'h1000FFA6;
+            32'd392: boot_rom_word = 32'h03E0C825;
+            32'd393: boot_rom_word = 32'h90A40000;
+            32'd394: boot_rom_word = 32'h10800005;
+            32'd395: boot_rom_word = 32'h24A50001;
+            32'd396: boot_rom_word = 32'h04110005;
+            32'd398: boot_rom_word = 32'h1000FFFA;
+            32'd400: boot_rom_word = 32'h03200008;
+            32'd402: boot_rom_word = 32'h8E580044;
+            32'd403: boot_rom_word = 32'h33180001;
+            32'd404: boot_rom_word = 32'h1300FFFD;
+            32'd406: boot_rom_word = 32'h03E00008;
+            32'd407: boot_rom_word = 32'hAE440040;
+            32'd408: boot_rom_word = 32'h54444149;
+            32'd409: boot_rom_word = 32'h3076204D;
+            32'd410: boot_rom_word = 32'h0D30322E;
+            32'd411: boot_rom_word = 32'h4444000A;
+            32'd412: boot_rom_word = 32'h4B4F2052;
+            32'd413: boot_rom_word = 32'h44000A0D;
+            32'd414: boot_rom_word = 32'h46205244;
+            32'd415: boot_rom_word = 32'h0D4C4941;
+            32'd416: boot_rom_word = 32'h4F43000A;
+            32'd417: boot_rom_word = 32'h20534552;
+            32'd418: boot_rom_word = 32'h55414600;
+            32'd419: boot_rom_word = 32'h0A0D544C;
+            32'd420: boot_rom_word = 32'h000A0D00;
+            default: boot_rom_word = 32'h0000_0000;
+        endcase
+    endfunction
+
+endpackage : boot_rom_image_pkg

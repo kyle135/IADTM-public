@@ -8,8 +8,8 @@
 //  Module:      asic_top
 //  Description:
 //      Top-level ASIC integration for the IADTM_1000 SoC targeting SkyWater sky130A.
-//      Instantiates the full SoC IP set matching both FPGA reference designs:
-//        - 2-core MIPS32 CPU complex (mips32_1x2)
+//      Instantiates the full SoC IP set of the FPGA reference designs:
+//        - 4-core MIPS32 CPU complex and boot ROM (asic_cpu_complex, mips32_1x4)
 //        - DDR2 256 MB controller (ddr2_controller — black-boxed; liteDRAM Phase 3)
 //        - DDR2 arbiter, CPU I-bus + D-bus + PCIe DMA (ddr_arb)
 //        - PCIe Gen1/2 x4 endpoint (pcie_endpoint — permanently black-boxed)
@@ -176,7 +176,7 @@ module asic_top
     //-----------------------------------------------------------------------------------
     // CPU AHB buses
     //-----------------------------------------------------------------------------------
-    // Instruction bus (mips32_1x2 → ddr_arb port 0)
+    // Instruction bus (asic_cpu_complex → ddr_arb port 0)
     wire        w_cpu_i_HSEL;
     wire        w_cpu_i_HWRITE;
     wire [ 1:0] w_cpu_i_HTRANS;
@@ -187,7 +187,7 @@ module asic_top
     wire [31:0] w_cpu_i_HRDATA;
     wire        w_cpu_i_HREADY;
 
-    // Data DDR bus (mips32_1x2 → ddr_arb port 1)
+    // Data DDR bus (asic_cpu_complex → ddr_arb port 1)
     wire        w_cpu_d_HSEL;
     wire        w_cpu_d_HWRITE;
     wire [ 1:0] w_cpu_d_HTRANS;
@@ -197,7 +197,7 @@ module asic_top
     wire [31:0] w_cpu_d_HRDATA;
     wire        w_cpu_d_HREADY;
 
-    // Peripheral bus (mips32_1x2 → periph_top)
+    // Peripheral bus (asic_cpu_complex → periph_top)
     wire        w_cpu_p_HSEL;
     wire        w_cpu_p_HWRITE;
     wire [ 1:0] w_cpu_p_HTRANS;
@@ -462,15 +462,14 @@ module asic_top
     );
 
     //-----------------------------------------------------------------------------------
-    // 2-core MIPS32 CPU complex
+    // Four-core MIPS32 CPU complex, with the boot ROM and the address decoder
     //-----------------------------------------------------------------------------------
-    mips32_1x2 u_cpu (
+    asic_cpu_complex u_cpu (
         //-----------------------------------//------------------------------------------
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .cpu_clk                ( w_soc_clk                  ), // [I][1]    SoC clock
-        .cpu_rst_n               ( w_cpu_rst_n                 ), // [I][1]    CPU reset (2-FF sync)
-        .core_enable            ( 2'b11                      ), // [I][2]    Start both cores
+        .i_clk                  ( w_soc_clk                  ), // [I][1]    SoC clock
+        .i_rst_n                ( w_cpu_rst_n                ), // [I][1]    SoC reset
         //-----------------------------------//------------------------------------------
         // Instruction bus → ddr_arb port 0 // Direction, width, description
         //-----------------------------------//------------------------------------------
@@ -505,12 +504,7 @@ module asic_top
         .p_HWDATA               ( w_cpu_p_HWDATA             ), // [O][32]   P-bus write data
         .p_HRDATA               ( w_cpu_p_HRDATA             ), // [I][32]   P-bus read data
         .p_HREADY               ( w_cpu_p_HREADY             ), // [I][1]    P-bus ready
-        .hw_irq                 ( w_cpu_irq                  ), // [I][6]    Peripheral interrupts
-        .nmi                    ( '0                         ), // [I][N]    No NMI source (FEAT-051)
-        .soft_reset             ( '0                         ), // [I][N]    No soft-reset source
-        .dint                   ( '0                         ),  // [I][N]    No EJTAG probe (EJTAG = 0)
-        .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
-        .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst()
+        .i_hw_irq               ( w_cpu_irq                  )  // [I][6]    Peripheral interrupts
     );
 
     //-----------------------------------------------------------------------------------

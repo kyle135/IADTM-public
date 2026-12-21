@@ -21,8 +21,11 @@ Verilator 5.048: 29 passed, 0 failed (the same 29 checks pass under Icarus).
 - One 64-bit AXI-Stream PCIe TLP receive/transmit path
 - One 256-bit MIG-style application interface
 
-`mips32_1x2` places DDR at physical `0x0000_0000` (`kseg0` `0x8000_0000`); this
+`mips32_1x2` and the IADTM_1000 ASIC place DDR at physical `0x0000_0000` (`kseg0` `0x8000_0000`); this
 block ignores address bits `[31:29]`. Address bits `[4:2]` select one of eight 32-bit lanes in each 256-bit memory word.
+
+Byte and halfword AHB writes (`HSIZE` 0 and 1) mask the other bytes of the 32-bit
+word. Before 2026-12-21 `HSIZE` was ignored and the whole word was written.
 
 ## Verification
 
@@ -30,7 +33,7 @@ block ignores address bits `[31:29]`. Address bits `[4:2]` select one of eight 3
 make verilator_smoke
 ```
 
-The testbench is in `hvl/ddr_arb_tb.sv` and contains 21 directed
+The testbench is in `hvl/ddr_arb_tb.sv` and contains 22 directed
 tests.
 
 ## Integration Notes
