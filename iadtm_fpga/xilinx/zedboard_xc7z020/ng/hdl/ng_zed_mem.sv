@@ -28,7 +28,7 @@
 //        +0x0610_0000  system ROM (BIOS), 128 KB: big-endian words
 //        +0x0620_0000  descriptor, 32 bytes: "IADTM-NG", then big-endian 32-bit masks:
 //                      P words - 1, C tiles - 1, V bytes - 1, M bytes - 1, S tiles - 1,
-//                      then the flags: D1-D0 ng's i_cart_type, D4 i_fix_banked, D8 the S
+//                      then the flags: D2-D0 ng's i_cart_type, D4 i_fix_banked, D8 the S
 //                      ROM is at +0x0630_0000. Older images have 0 there
 //        +0x0630_0000  S ROM, up to 512 KB: one 4-byte word per fix tile row, as ng_fix
 //                      takes it
@@ -68,7 +68,7 @@ module ng_zed_mem
     output logic          o_run,                // On i_sclk: the system ROM is in, ng may run
     output logic          o_no_rom,             // On i_sclk: no descriptor
     output logic          o_err,                // On i_sclk: AXI error
-    output logic [1:0]    o_cart_type,          // On i_sclk: ng's i_cart_type
+    output logic [2:0]    o_cart_type,          // On i_sclk: ng's i_cart_type
     output logic          o_fix_banked,         // On i_sclk: ng's i_fix_banked
     input  wire           i_hold,               // On i_fclk: start no more bursts
     output logic          o_idle,               // On i_fclk: no burst outstanding
@@ -144,7 +144,7 @@ module ng_zed_mem
     logic [23:0]          r_vmask;
     logic [18:0]          r_mmask;
     logic [13:0]          r_smask;              // S tiles - 1
-    logic [1:0]           r_cart_type;          // The flags
+    logic [2:0]           r_cart_type;          // The flags
     logic                 r_fix_banked;
     logic                 r_s_high;
 
@@ -327,7 +327,7 @@ module ng_zed_mem
                     2'd2: begin r_vmask <= 24'(be32(i_rdata[31:0])); r_mmask <= 19'(be32(i_rdata[63:32])); end
                     default: begin
                         r_smask      <= 14'(be32(i_rdata[31:0]));
-                        r_cart_type  <= i_rdata[57:56];     // The flags' last byte
+                        r_cart_type  <= i_rdata[58:56];     // The flags' last byte
                         r_fix_banked <= i_rdata[60];
                         r_s_high     <= i_rdata[48];        // ... and the one before
                     end

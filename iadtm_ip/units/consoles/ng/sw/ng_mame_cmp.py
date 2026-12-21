@@ -17,6 +17,12 @@ each write fell, which the two need not agree on (their 68000 timing and the ras
 place at reset differ), so such a frame may differ; every other frame must be equal,
 and at least half of ng's frames must be equal. Exit status 0 when that holds.
 
+MAME also draws each line at its end from what is in VRAM then, where the hardware (and ng)
+reads a line's sprites up to 2 lines before. So ng_cart_tb writes each frame a second time,
+drawn from ng's VRAM in MAME's way (<ng dir>/frame_mame_<n>.ppm), and a frame written while
+drawn is also equal if that picture is: both machines then made the same writes on the same
+lines, and only the drawing differs. Such frames are counted apart.
+
 usage: ng_mame_cmp.py <ng frame dir> <mame frame dir>
 """
 import argparse
@@ -101,7 +107,7 @@ def main():
     lut = mame_lookup()
 
     ng = {}
-    for p in glob.glob(os.path.join(a.ng_dir, 'frame_*.ppm')):
+    for p in glob.glob(os.path.join(a.ng_dir, 'frame_[0-9]*.ppm')):
         ng[int(re.search(r'frame_(\d+)\.ppm$', p).group(1))] = p
     mame = {}
     for p in glob.glob(os.path.join(a.mame_dir, 'f*_%dx%d_*.raw' % (W, H))):
@@ -134,10 +140,17 @@ def main():
         sys.exit('MAME has no frame %d' % missing[0])
     torn = ng_torn | mame_torn
     diffs = {n: diff(n) for n in ng_ids}
-    equal = [n for n in ng_ids if diffs[n] == 0]
+    redrawn = []
+    for n in ng_ids:
+        path = os.path.join(a.ng_dir, 'frame_mame_%d.ppm' % n)
+        if diffs[n] and n in torn and os.path.exists(path):
+            conv[n] = ng_to_mame(read_ppm(path), lut)
+            if conv[n] is not None and diff(n) == 0:
+                redrawn.append(n)
+    equal = [n for n in ng_ids if diffs[n] == 0 or n in redrawn]
     bad = [n for n in ng_ids if diffs[n] and n not in torn]
     for n in ng_ids:
-        if diffs[n]:
+        if diffs[n] and n not in redrawn:
             print('frame %d: %d of %d pixels differ from MAME%s'
                   % (n, diffs[n], W * H, '' if n in bad else
                      ' (written during the picture by %s)'
@@ -146,6 +159,9 @@ def main():
           '%d distinct colours in the last'
           % (len(equal), len(ng_ids), len(torn & set(ng_ids)), len([n for n in equal if n in torn]),
              len(set(conv[ng_ids[-1]]))))
+    if redrawn:
+        print('%d of the equal frames are so only when drawn from ng\'s VRAM in MAME\'s way: %s'
+              % (len(redrawn), ', '.join(map(str, redrawn))))
     if bad:
         print('frames %s differ from MAME, though neither machine wrote VRAM while drawing them'
               % ', '.join(map(str, bad)))

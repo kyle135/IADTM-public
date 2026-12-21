@@ -93,7 +93,7 @@ The video is 384 x 264 pixels in total, 320 x 224 visible, 59.60 Hz on the AES. 
 | --- | --- | --- |
 | `$000000-$0FFFFF` | P ROM, fixed first MiB, with the vectors | 0 or 1 (the cartridge's ROMWAIT pin) |
 | `$100000-$1FFFFF` | 64 KiB work RAM, mirrored | 0 |
-| `$200000-$2FFFFF` | P ROM bank window; writes to `$2FFFF0-$2FFFFF` select the bank (and `$2FFFE4` on an SMA cartridge) | 0-3 (the PWAIT pins) |
+| `$200000-$2FFFFF` | P ROM bank window; writes to `$2FFFF0-$2FFFFF` select the bank (and `$2FFFE4` or `$2FFFC0` on an SMA cartridge); `Metal Slug X`'s chip is at `$2FFFE0-$2FFFEF` | 0-3 (the PWAIT pins) |
 | `$300000-$39FFFF` | Joypads, sound latch, status, outputs (`ng_io`) | 0 |
 | `$3A0000-$3A001F` | System latch | 0 |
 | `$3C0000-$3C000F` | LSPC | 0 |
@@ -186,19 +186,50 @@ A standard cartridge: a write anywhere in `$2FFFF0-$2FFFFF` loads D2-D0, so the 
 `$200000-$2FFFFF` shows P ROM MiB (bank + 1). The first MiB at `$000000` never moves.
 Reset clears the latch.
 
-`Metal Slug 3` cartridges with SNK's SMA chip have a second bank register at `$2FFFE4`
+`Metal Slug 3` and `Garou` cartridges with SNK's SMA chip have a second bank register
 (`i_cart_type`; the standard latch still works). Six bits of the word written, scattered
-differently in each of the two known chips, number one of 49 window bases in steps of
-64 KiB. `$2FE446` reads `$9A37`, which the game checks. The facts are MAME 0.242's.
+differently in each of the known chips, number one of 49 window bases in steps of 64 KiB
+(`Garou`: 55, in steps of 32 KiB). `$2FE446` reads `$9A37`, which the games check. In
+`Garou`, `$2FFFCC` and `$2FFFF0` read a 16-bit random number, a shift register from `$2345`
+that moves on with each read; MAME does not give `Metal Slug 3` one, so nor does `ng`. The
+facts are MAME 0.242's.
 
-| `i_cart_type` | Cartridge | MAME set | Bank number, high bit first |
-| --- | --- | --- | --- |
-| 0 | Standard, also `Metal Slug 3` without the SMA chip | `mslug3h` | |
-| 1 | SMA, "green" | `mslug3` | D9, D3, D6, D15, D12, D14 |
-| 2 | SMA, "white" | `mslug3a` | D11, D12, D6, D1, D3, D15 |
+| `i_cart_type` | Cartridge | MAME set | Bank register | Bank number, high bit first |
+| --- | --- | --- | --- | --- |
+| 0 | Standard, also `Metal Slug 3` without the SMA chip | `mslug3h` | | |
+| 1 | `Metal Slug 3`, SMA "green" | `mslug3` | `$2FFFE4` | D9, D3, D6, D15, D12, D14 |
+| 2 | `Metal Slug 3`, SMA "white" | `mslug3a` | `$2FFFE4` | D11, D12, D6, D1, D3, D15 |
+| 3 | `Garou: Mark of the Wolves`, SMA "kf" | `garou` | `$2FFFC0` | D12, D14, D6, D7, D9, D5 |
+| 4 | `Metal Slug X` | `mslugx` | | |
 
-The chip also decrypts the P ROM; `ng` does not, so the image must hold it decrypted. Its
-random number register is not built: MAME does not give this game one.
+The chip also decrypts the P ROM; `ng` does not, so the image must hold it decrypted.
+
+### `Metal Slug X`'s chip: `ng_cart`
+
+The cartridge's banks are standard, but a chip at `$2FFFE0-$2FFFEF` answers questions, and
+the game leaves its normal path when an answer bit is wrong. Each register is used through D0:
+
+| Address | Use |
+| --- | --- |
+| `$2FFFE0` write | The data bit |
+| `$2FFFE2` write 1 | Take the data bit |
+| `$2FFFE4` write 1 | Go to the next answer bit |
+| `$2FFFE6` write 1 | The question is over; the next `$2FFFE4` goes to answer bit 0 |
+| `$2FFFE8` read | The answer bit |
+| `$2FFFEA` write | Reset |
+
+This was read out of the game's code. It asks one 2,048-bit question at start and checks
+1,057 bits of the answer. During play the same routine, copied into about 460 places, sends one bit a
+call, and checks the first 1,024 bits of each answer. After that it picks the next of its
+eight questions from the raster line, so their order is not fixed.
+
+What the chip computes is not known: the answers are not a linear recurrence of 128 bits or
+fewer (Berlekamp-Massey). But to check them the game holds all eight pairs, 256 bytes of
+question and 256 of answer each, at `$0DEDD2` in its P ROM. So `ng_cart` does not compute
+anything: it knows a question by its last five bits, which differ in all eight, and reads
+the answer from that table through the P ROM port. MAME 0.242 reads the same table, but
+finds the place from the game's own counter at `$10F00A` in the work RAM, which a cartridge
+cannot see. A question that is not one of the eight gets the first one's answer.
 
 ## 6. The Z80 Side: `ng_zmc`
 
@@ -247,7 +278,7 @@ memory that answers within 4 clocks costs no time. Verifying this found two faul
 | `$3C0000` | VRAM word at the address | `REG_VRAMADDR` |
 | `$3C0002` | VRAM word at the address | `REG_VRAMRW`: write, then add the modulo |
 | `$3C0004` | `REG_VRAMMOD` | `REG_VRAMMOD` |
-| `$3C0006` | `REG_LSPCMODE`: line counter, mode, auto-animation counter | `REG_LSPCMODE`: animation speed, timer mode, animation stop |
+| `$3C0006` | `REG_LSPCMODE`: line counter, mode, auto-animation counter | `REG_LSPCMODE`: animation speed, timer mode, animation off |
 | `$3C0008`, `$3C000A` | (as `$3C0000`, `$3C0002`) | `REG_TIMERHIGH`, `REG_TIMERLOW` |
 | `$3C000C` | | `REG_IRQACK` |
 | `$3C000E` | | `REG_TIMERSTOP` |
@@ -283,8 +314,12 @@ about 60 pixels later. Games use the timer for raster effects, interrupting at a
 
 ### Auto-animation
 
-A 3-bit counter advances every (speed + 1) frames. Sprites can take the low 2 or 3 bits of
-their tile number from it, so tiles animate without the CPU.
+A 3-bit counter advances every (speed + 1) frames, at line `$100`. Sprites can take the low
+2 or 3 bits of their tile number from it, so tiles animate without the CPU. D3 of
+`REG_LSPCMODE` makes sprites ignore the counter but does not stop it. Both facts are from
+MAME 0.242 and NeoGeo_MiSTer's LSPC, which was made from the chip's die. Until 2026-12-21
+`ng` stopped the counter with D3, and stepped it 8 lines early, at the frame start
+(`BUG-093`).
 
 ## 8. The Fix Layer: `ng_fix`
 
@@ -301,7 +336,7 @@ The fix layer is a 40 x 32 grid of 8 x 8 tiles on top of everything, for scores 
 
 ### S ROM banks: `ng_fix_bank`
 
-`Metal Slug 3` has a 512 KiB S ROM in four banks of 4,096 tiles, chosen for each map row by a
+`Metal Slug 3` and `Garou` have a 512 KiB S ROM in four banks of 4,096 tiles, chosen for each map row by a
 list in VRAM (`i_fix_banked`; off, the bank is 0). Entry k is the words at `$7500` + 2k and
 `$7580` + 2k. `$0200` and `$FFxx` set bank number D1-D0, and the entry covers two map rows;
 any other entry covers one and changes nothing. Entry 0 starts at map row 2, the first
@@ -437,11 +472,12 @@ The levels come from ymfm and MAME, not from a board measurement.
 
 - **AES only:** MVS registers, the SM1 and SFIX board ROMs, backup RAM, DIP switches and
   memory cards are not built.
-- **Compatibility** (Gate 9): one ngdevkit example still differs from MAME;
-  [NG_GATES.md](NG_GATES.md#gate-9-compatibility) has the analysis.
+- **Compatibility** (Gate 9): the games tried are in
+  [NG_GATES.md](NG_GATES.md#gate-9-compatibility).
 - **The LSPC's own access slots** are not modelled; sprite list changes show 1-2 lines
   earlier than in MAME.
 - **Colours** approximate the board's resistor network.
-- **Cartridge hardware:** the standard P ROM latch, and `Metal Slug 3`'s SMA banks and S ROM
-  banks. Other SMA games, S ROM banks by tile, and the encrypted ROMs of any game are not
-  supported. `Metal Slug 3` itself has not been run (`FEAT-092`).
+- **Cartridge hardware:** the standard P ROM latch, the SMA and S ROM banks of `Metal Slug 3`
+  and `Garou` (MAME's `garou`; the earlier `garouh` numbers its banks differently), and
+  `Metal Slug X`'s chip. Other SMA games, S ROM banks by tile, and the encrypted ROMs of any
+  game are not supported.

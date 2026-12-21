@@ -12,7 +12,9 @@
 //    `NG_SPR_AA       auto-animation counter `NG_SPR_AA_OFF   REG_LSPCMODE D3
 //  and, optionally, `NG_SPR_CROM(b) for a real C ROM image (see crom_byte),
 //  and calls build_lo() once. ref_line(s) leaves scanline s in ref_buf (0: no sprite,
-//  else {palette, color}), the slots drawn in ref_drawn and the list length in ref_cnt.
+//  else {palette, color}), the slots drawn in ref_drawn and the list length in ref_cnt. It
+//  is ref_parse(s), the line's sprite list, then ref_draw(s), which a bench can also call
+//  apart, as MAME does.
 //---------------------------------------------------------------------------------------
     function automatic logic [31:0] mix(input logic [31:0] v);
         logic [31:0] h;
@@ -104,18 +106,27 @@
     int ref_drawn;                              // Slots drawn on the line
 
     task automatic ref_line(input int s);
-        int y, rows, x, zx, zy, e, yc, zc, sl, zl, inv, b, sy, tile, off, k, p, src;
-        logic [15:0] attr;
-        logic [19:0] code;
-        logic [3:0]  col;
-        // parse_sprites
+        ref_parse(s);
+        ref_draw(s);
+    endtask
+
+    // parse_sprites
+    task automatic ref_parse(input int s);
+        int y, rows, yc;
         y = 0; rows = 0; ref_cnt = 0;
         for (int n = 0; n < 381 && ref_cnt < 96; n++) begin
             yc = `NG_SPR_FAST(11'h200 + n);
             if (!yc[6]) begin y = 'h200 - (yc >> 7); rows = yc & 'h3F; end
             if (rows != 0 && ref_on(s, y, rows)) begin ref_list[ref_cnt] = n; ref_cnt++; end
         end
-        // draw_sprites, every slot
+    endtask
+
+    // draw_sprites, every slot
+    task automatic ref_draw(input int s);
+        int y, rows, x, zx, zy, e, yc, zc, sl, zl, inv, b, sy, tile, off, k, p, src;
+        logic [15:0] attr;
+        logic [19:0] code;
+        logic [3:0]  col;
         for (int i = 0; i < 320; i++) ref_buf[i] = 12'd0;
         y = 0; x = 0; rows = 0; zy = 0; zx = 0; ref_drawn = 0;
         for (int i = 0; i < 96; i++) begin

@@ -17,10 +17,10 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | | |
 | --- | --- |
 | **Maturity** | Hardware Verified (2026-12-16): `Samurai Shodown IV` on the ZedBoard from the SD card, with the AES system ROM; Simulation Verified through Gate 8 |
-| **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; 17 of 18 ngdevkit examples match MAME frame for frame and in sound |
-| **Missing** | Gate 9: `09-horizontal-sync` still differs from MAME (all 18 rerun 2026-12-19); what is left is MAME's drawing, which shows sprite writes about 2 lines early. No commercial title has been compared with MAME (see [Gate 9](doc/NG_GATES.md#gate-9-compatibility)) |
+| **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; all 18 ngdevkit examples match MAME frame for frame and in sound; `Samurai Shodown IV`, `The King of Fighters '98`, `The Last Blade 2`, `Garou`, `Metal Slug X` and `Metal Slug 3` run in simulation, the first five compared with MAME (see [Gate 9](doc/NG_GATES.md#commercial-games)) |
+| **Missing** | `Metal Slug 3`, `Garou` and `Metal Slug X` have not been run on the ZedBoard, nor has its image of 2026-12-21. Other cartridges with special hardware are not supported (see [Limitations](doc/NG_HARDWARE.md)) |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Hardware Verified |
-| **Open issues** | `FEAT-038`, `FEAT-092` |
+| **Open issues** | `FEAT-092`, `FEAT-097` |
 
 ## Quick Start
 
@@ -33,9 +33,14 @@ make fm_ref_check YMFM=<ymfm>               # ng_fm against ymfm, three seeds
 make bios_boot_check NGDEVKIT=<ngdevkit>    # nullbios boots a test cartridge
 make examples_check NGDEVKIT=<ngdevkit> NGEX=<ngdevkit-examples>
 make mame_check NGDEVKIT=<ngdevkit> CART=<rom prefix> MAME=<mame>
+make game_check GAME=<image files> FRAMES=2100 MAME_GAME=<set> MAME_ROMS=<path> MAME=<mame>
 ```
 
-The last three run on `NG_SIM`: Questa when `QUESTA_HOME` holds it, otherwise Verilator
+`game_check` runs a commercial game from the user's own ROMs, as the ZedBoard's
+`ng_cart_image.py` lays them out, with a fixed button script, and compares a picture a second
+with MAME's. It takes one to two seconds a frame.
+
+The last four run on `NG_SIM`: Questa when `QUESTA_HOME` holds it, otherwise Verilator
 (each bench built alone into `obj_dir_<bench>_ext/`). `NG_SIM=verilator` forces Verilator.
 
 The outside tools and images (ngdevkit and its m68k toolchain, ngdevkit-examples, ymfm,
@@ -47,11 +52,13 @@ says how.
 | Path | Contents |
 | --- | --- |
 | `hdl/` | RTL (see Modules); `ng_fm_tables.svh` is generated from formulas |
-| `hvl/` | A bench per block and per gate; `ng_rom_model.sv`; reference decoders `ng_map_ref.svh`, `ng_spr_ref.svh`; `ng_boot_tb`, `ng_cart_tb` for outside images; `ng_snd_replay_tb` plays MAME's YM2610 writes |
+| `hvl/` | A bench per block and per gate; `ng_rom_model.sv`; reference decoders `ng_map_ref.svh`, `ng_spr_ref.svh`; `ng_boot_tb`, `ng_cart_tb` for outside images; `ng_snd_replay_tb` plays MAME's YM2610 writes; `ng_game_tb` runs a commercial game |
 | `sw/ng_gate*.s`, `sw/ng_gate3_z80.s` | Self-written 68000 system ROMs and Z80 programs |
 | `sw/ng_*_gen.py` | Generators of stimuli and expected results, each with its own model |
 | `sw/ng_fm_ref.cpp` | `fm_ref_check`'s harness around ymfm |
 | `sw/ng_mame_cmp.py`, `sw/ng_ym_cmp.py`, `sw/ng_snd_cmp.py` | Frame, YM2610 write and sound comparison with MAME |
+| `sw/ng_mame_game.lua`, `sw/ng_game_cmp.py`, `sw/ng_game_input.txt` | `game_check`: MAME's side, the comparison, the button script |
+| `sw/ng_mame_roms.lua` | Has MAME write an encrypted cartridge's ROMs decrypted |
 | `doc/` | Hardware description and gates |
 
 ## Modules
@@ -62,7 +69,7 @@ says how.
 | `ng_clkgen` | YM (/3), pixel (/4) and Z80 (/6) enables |
 | `ng_cpu_map` | 68000 decode, mirrors, wait states, `/DTACK`, vector latch |
 | `ng_io`, `ng_irq`, `ng_watchdog` | Joypads, status, system latch; interrupt levels 1-3; watchdog |
-| `ng_cart` | P ROM port and bank register: the standard latch, or `Metal Slug 3`'s SMA chip |
+| `ng_cart` | P ROM port and bank register: the standard latch, `Metal Slug 3`'s and `Garou`'s SMA chips, `Metal Slug X`'s question chip |
 | `ng_zmc` | Z80 decode, four bank windows, command and reply latches, NMI gate, M ROM port |
 | `ng_lspc` | LSPC registers, 64 KiB + 4 KiB VRAM, raster, timer, auto-animation |
 | `ng_fix` | Fix layer; S ROM port |
@@ -100,14 +107,14 @@ pixels at 6 MHz, the Z80 at 4 MHz. Video is 384 x 264 total, 320 x 224 visible, 
 | `ng_gate5_tb` | 5 | Text screens pixel for pixel |
 | `ng_sprite_tb`, `ng_gate6_tb` | 6 | Sprites against a MAME-derived reference, every pixel |
 | `ng_gate7_tb` | 7 | The P ROM port and bank latch |
-| `ng_sma_tb`, `ng_fix_bank_tb` | 7 | `Metal Slug 3`'s P ROM banks (every word at `$2FFFE4`) and S ROM banks, against MAME's rules |
+| `ng_sma_tb`, `ng_fix_bank_tb` | 7 | The SMA chips' P ROM banks (every word), `Garou`'s random numbers, `Metal Slug X`'s answers, and the S ROM banks, against MAME's rules |
 | `ng_ssg_tb`, `ng_adpcma_tb`, `ng_adpcmb_tb`, `ng_fm_tb`, `ng_snd_mix_tb` | 8 | Every sample against each generator's model |
 
 ## Board Builds
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-20 (`mot_68000` rev 1.40, ymfm's ADPCM level and alignment, `Metal Slug 3`'s banking), setup slack 0.529 ns, not yet run on a board |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-21 (`mot_68000` rev 1.42, ymfm's ADPCM level and alignment, the cartridge hardware of `Metal Slug 3`, `Garou` and `Metal Slug X`), setup slack 1.332 ns, not yet run on a board |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng` | Not required (the ZedBoard is the sign-off board) |
 
 ## Gates
@@ -125,7 +132,7 @@ Full definitions and checks: [doc/NG_GATES.md](doc/NG_GATES.md).
 | 6 | Sprites | Done |
 | 7 | Cartridge ports and BIOS boot | Done |
 | 8 | YM2610 sound | Done |
-| 9 | Compatibility against MAME | 17 of 18 examples match |
+| 9 | Compatibility against MAME | Done (2026-12-21) |
 | 10 | Board | Done (ZedBoard, 2026-12-16) |
 
 ## References

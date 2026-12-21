@@ -329,9 +329,9 @@ start:
         bne.w   failed
         move.w  #$0004,(REG_IRQACK).l
 
-;--- 7: auto-animation stopped (D3), then speed 1 ----------------------------------------
+;--- 7: the counter goes on with auto-animation off (D3), then speed 1 --------------------
         TEST    7
-        move.w  #$0008,(REG_LSPCMODE).l ; stopped
+        move.w  #$0008,(REG_LSPCMODE).l ; off, speed 0: still every frame
         move.w  #$0006,(REG_IRQACK).l
         moveq   #0,d6
         lea     (LOG).l,a2
@@ -340,12 +340,14 @@ start:
         and.w   #7,d0
         move.w  (LOG+4).l,d1
         and.w   #7,d1
-        cmp.w   d0,d1
+        sub.w   d0,d1                   ; two V-blanks apart
+        and.w   #7,d1
+        cmp.w   #2,d1
         bne.w   failed
         move.w  #$0100,(REG_LSPCMODE).l ; speed 1: every 2 frames
         moveq   #0,d6
         lea     (LOG).l,a2
-        WAITLOG 10,0                    ; 5 V-blanks after frame starts 1-5: advances
+        WAITLOG 10,0                    ; 5 V-blanks, after line $100 of frames 1-5: advances
                                         ; at 1, 3, 5, so entries 0 and 4 differ by 2
         move.w  (LOG+8).l,d0
         sub.w   (LOG).l,d0

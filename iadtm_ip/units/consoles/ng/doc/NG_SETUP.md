@@ -129,6 +129,16 @@ from Lua crashes MAME while it shuts down, after the files are written, so the r
 checks for the last frame's file rather than MAME's exit status. `-wavwrite` records the
 sound with `-sound none` as well.
 
+`make game_check` (commercial games) also runs the `aes` driver, with the original AES system
+ROM (`neo-epo.bin`), `sw/ng_mame_game.lua` and the host MAME's `neogeo.xml`, from a ROM path
+the user fills with the game's set. MAME needs a set as dumped; for a `.neo` file that means
+splitting it into the files `neogeo.xml` names, which the checksums then confirm.
+
+`sw/ng_mame_roms.lua` has MAME write out the decrypted ROMs of an encrypted set, for the
+board's image tool. It needs the game's own driver (`mame garou`), where MAME decrypts in its
+memory regions; with `aes -cart1` they stay encrypted. That driver wants an arcade system
+ROM, but does not run it for this, so `nullbios`'s directory will do.
+
 ## Simulator
 
 `bios_boot_check`, `cart_check`, `examples_check` and `mame_check` run on `NG_SIM`:

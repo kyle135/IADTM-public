@@ -7,11 +7,12 @@
     ng_cart_image.py demo-gfx OUTDIR
     ng_cart_image.py banks-gfx OUTDIR
 
-(image also takes --board standard|sma-green|sma-white; see below)
+(image also takes --board standard|sma-green|sma-white|sma-garou|mslugx; see below)
 
 image: the ROM files of a cartridge as dumped (MAME's names: p1, p2, s1, m1, c1/c2 pairs,
 v1, v2...) and a system ROM (an AES BIOS, or the demo). P ROMs and the BIOS are
-byte-swapped dumps unless --be (the demo's, assembled big-endian). --neo takes the
+byte-swapped dumps unless --be (the demo's, assembled big-endian) or, for the P ROMs
+alone, --p-be (MAME's decrypted ones). --neo takes the
 cartridge from one NeoSD .neo file instead (bare, or the only file in a .zip): a 4 KB
 header ("NEO" 1, then the little-endian sizes of P, S, M, V1, V2 and C), then those ROMs
 in that order, P byte-swapped as MAME's dumps and C with its pairs already interleaved.
@@ -28,10 +29,13 @@ A .neo holds no BIOS. Writes into OUTDIR:
 (+ from 0x1000_0000). Each ROM is padded to a power of two by repeating its top part,
 as a cartridge's address lines do.
 
-Cartridge types: an S ROM over 128 KB is banked by map row (Metal Slug 3). Metal Slug 3
-cartridges with SNK's SMA chip bank the P ROM their own way; they are known by the SMA
-chip's own ROM at $0C0000-$0FFFFF of the P ROM, or named with --board. The image must hold
-the ROMs decrypted, as a .neo does; MAME's dumps of these cartridges are encrypted.
+Cartridge types: an S ROM over 128 KB is banked by map row (Metal Slug 3, Garou). Metal
+Slug 3 and Garou cartridges with SNK's SMA chip bank the P ROM their own way; they are known
+by the SMA chip's own ROM at $0C0000-$0FFFFF of the P ROM. Metal Slug X, with its question
+and answer chip, is known by the number in its header and the questions in its P ROM.
+--board names the type instead. The image must hold the ROMs decrypted, as a .neo does;
+MAME's dumps of the SMA cartridges are encrypted (ng/sw/ng_mame_roms.lua has MAME write
+them out decrypted).
 
 demo-gfx: the demo cartridge's c1, c2 (tile n, 1-8, every pixel colour n) and s1 (blank).
 banks-gfx: a P ROM and a banked S ROM for ng_zed_banks.s (make banks_check).
@@ -45,17 +49,29 @@ LIMITS = {"c": 64 << 20, "p": 16 << 20, "v": 16 << 20, "s": 512 << 10, "m": 512 
 
 
 # ng's i_cart_type, and the CRC-32 of each SMA chip's ROM as dumped (byte-swapped): MAME's
-# green.neo-sma (mslug3) and white.neo-sma (mslug3a)
-BOARDS = {"standard": 0, "sma-green": 1, "sma-white": 2}
-SMA_ROMS = {0x9CD55736: "sma-green", 0xC60D29B2: "sma-white"}
+# green.neo-sma (mslug3), white.neo-sma (mslug3a) and kf.neo-sma (garou)
+BOARDS = {"standard": 0, "sma-green": 1, "sma-white": 2, "sma-garou": 3, "mslugx": 4}
+SMA_ROMS = {0x9CD55736: "sma-green", 0xC60D29B2: "sma-white", 0x98BC93DC: "sma-garou"}
+# Metal Slug X: its number in the header, and its eight questions of 256 bytes, each with its
+# answer after it, at $0DEDD2; ng_cart.sv knows a question by its last five bits
+MSX_NGH, MSX_TABLE = 0x0250, 0xDEDD2
+MSX_TAILS = [0x00, 0x14, 0x1B, 0x12, 0x0B, 0x08, 0x07, 0x13]
 
 
 def find_board(p):
     """The cartridge type of a P ROM (big-endian words)."""
     board = SMA_ROMS.get(zlib.crc32(swab(p[0xC0000:0x100000])), "standard")
-    if board == "standard" and b"\x00\x2f\xff\xe4" in p[:0x100000]:
-        print("warning: the P ROM names $2FFFE4, an SMA cartridge's bank register, but its SMA "
-              "ROM is not a known one: try --board sma-green or --board sma-white", file=sys.stderr)
+    if board != "standard":
+        return board
+    if p[0x100:0x107] == b"NEO-GEO" and p[0x108:0x10A] == struct.pack(">H", MSX_NGH):
+        if [p[MSX_TABLE + 512 * n + 255] & 31 for n in range(8)] == MSX_TAILS:
+            return "mslugx"
+        print("warning: Metal Slug X, but its protection table is not at $0DEDD2: taken as a "
+              "standard cartridge", file=sys.stderr)
+    for register, names in ((0x2FFFE4, "sma-green or sma-white"), (0x2FFFC0, "sma-garou")):
+        if struct.pack(">I", register) in p[:0x100000]:
+            print(f"warning: the P ROM names ${register:06X}, an SMA cartridge's bank register, but "
+                  f"its SMA ROM is not a known one: try --board {names}", file=sys.stderr)
     return board
 
 
@@ -159,20 +175,22 @@ def image(argv):
     ap.add_argument("--c", nargs="+")
     ap.add_argument("--v", nargs="*", default=[])
     ap.add_argument("--be", action="store_true", help="P ROMs and BIOS are already big-endian")
+    ap.add_argument("--p-be", action="store_true", help="the P ROMs alone are already big-endian")
     ap.add_argument("--board", choices=BOARDS, help="the P ROM banking (default: found from the P ROM)")
     a = ap.parse_args(argv)
     fix = (lambda d: d) if a.be else swab
+    fix_p = (lambda d: d) if a.be or a.p_be else swab
     if a.neo:
         if a.p or a.s or a.m or a.c or a.v:
             ap.error("--neo replaces --p, --s, --m, --c and --v")
         p, s, m, v, c = read_neo(a.neo)
-        rom = {"p": pad(fix(p)), "c": c_rows(c), "v": pad(v or bytes(256)),
+        rom = {"p": pad(fix_p(p)), "c": c_rows(c), "v": pad(v or bytes(256)),
                "s": s_rows(s), "m": pad(m)}
     else:
         if not (a.p and a.s and a.m and a.c):
             ap.error("give --neo, or --p, --s, --m and --c")
         rom = {
-            "p": pad(b"".join(fix(read(f)) for f in a.p)),
+            "p": pad(b"".join(fix_p(read(f)) for f in a.p)),
             "c": c_rows(interleave(a.c)),
             "v": pad(b"".join(read(f) for f in a.v) or bytes(256)),
             "s": s_rows(read(a.s)),
@@ -220,11 +238,17 @@ def demo_gfx(argv):
 
 
 def banks_gfx(argv):
-    """P: 2 MB, big-endian, each 64 KB page full of the word $5000 + its number. S: 512 KB,
-    in bank b tile 1 solid colour b + 1, the rest blank."""
+    """P: 2 MB, big-endian, each 64 KB page full of the word $5000 + its number, but for a
+    table where Metal Slug X has its questions and answers: random, with each question's last
+    five bits the game's. S: 512 KB, in bank b tile 1 solid colour b + 1, the rest blank."""
+    import random
     outdir = argv[0]
     os.makedirs(outdir, exist_ok=True)
     p = b"".join(struct.pack(">H", 0x5000 + n) * 0x8000 for n in range(32))
+    table = bytearray(random.Random(0x4E47).randbytes(4096))
+    for n, tail in enumerate(MSX_TAILS):
+        table[512 * n + 255] = table[512 * n + 255] & 0xE0 | tail
+    p = p[:MSX_TABLE] + bytes(table) + p[MSX_TABLE + 4096:]
     s = bytearray(512 << 10)
     for b in range(4):
         s[(b << 17) + 32:(b << 17) + 64] = bytes([0x11 * (b + 1)]) * 32

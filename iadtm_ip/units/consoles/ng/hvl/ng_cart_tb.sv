@@ -21,7 +21,11 @@
 //  frame's count of VRAM writes during lines $10E-$1EF to <prefix>_writes.txt, the
 //  sound from reset, o_snd_l and o_snd_r in decimal at each o_snd_tick, to
 //  <prefix>_snd.txt, and the Z80's writes to the YM2610 (clock, port 0-3, data) to
-//  <prefix>_ym.txt.
+//  <prefix>_ym.txt. Beside each frame, <prefix>_mame_<n>.ppm is the frame as MAME 0.242
+//  would draw it from ng's VRAM and palette: each line whole at its end, from what is in
+//  VRAM then, with its sprite list taken at its start. The hardware, and so ng, reads a
+//  line's sprites up to 2 lines before showing them, so a program that writes VRAM while
+//  the picture is drawn looks different in the two (sw/ng_mame_cmp.py uses both).
 //  Named checks:
 //    cart_boot    REG_SWPROM written between the BIOS's two USER calls; the second
 //                 (the hand-off) reached
@@ -111,7 +115,7 @@ module ng_cart_tb;
         .o_prom_rd     (          ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
         .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
         .o_pbank_wr    (          ),
-        .i_cart_type   ( 2'd0 ), .i_fix_banked ( 1'b0 ),
+        .i_cart_type   ( 3'd0 ), .i_fix_banked ( 1'b0 ),
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     (          ), .o_dev_rd      (          ), .o_dev_wr   (          ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      (          ), .o_dev_dat  (          ),
@@ -390,6 +394,11 @@ module ng_cart_tb;
     logic [8:0]  q_line, q_hcnt;
     bit          q_v = 0;
     logic [11:0] fix_buf [320];
+    // MAME's way of drawing (see the header)
+    logic [23:0] mbuf [320*224];
+    int          m_list [96];
+    int          m_cnt = 0;
+    bit          m_on = 0;                      // m_list is the last line's
     int          spr_x_prev = -1, dx_frames = 0, dx_bad = 0;
 
     task automatic fix_line(input int s);
@@ -404,6 +413,35 @@ module ng_cart_tb;
             byt = srom_byte(b);
             nib = (x % 2) ? byt[7:4] : byt[3:0];
             fix_buf[x] = (nib == 4'd0) ? 12'd0 : {4'd0, ent[15:12], nib};
+        end
+    endtask
+
+    function automatic logic [7:0] chan(input logic [3:0] hi, input logic lo, input logic dark);
+        logic [7:0] c = {hi, lo, !dark, hi[3:2]};
+        return dut.w_sys_latch[0] ? {1'b0, c[7:1]} : c;
+    endfunction
+
+    // At the start of a line: draw the line before (s - 1), then take this line's list
+    task automatic mame_line(input int s);
+        logic [11:0] idx;
+        logic [15:0] c;
+        if (m_on) begin
+            ref_list = m_list;
+            ref_cnt  = m_cnt;
+            ref_draw(s - 1);
+            fix_line(s - 1);
+            for (int x = 0; x < 320; x++) begin
+                idx = (fix_buf[x] != 12'd0) ? fix_buf[x] : (ref_buf[x] != 12'd0) ? ref_buf[x] : 12'hFFF;
+                c   = dut.u_ng_palette.u_pal_ram.mem[{!dut.w_sys_latch[7], idx}];
+                mbuf[(s - 17) * 320 + x] = {chan(c[11:8], c[14], c[15]), chan(c[7:4], c[13], c[15]),
+                                            chan(c[3:0], c[12], c[15])};
+            end
+        end
+        m_on = (s >= 16) && (s <= 239);
+        if (m_on) begin
+            ref_parse(s);
+            m_list = ref_list;
+            m_cnt  = ref_cnt;
         end
     endtask
 
@@ -437,6 +475,7 @@ module ng_cart_tb;
             if (q_hcnt == 9'd0) begin
                 end_line();
                 gline++;
+                if (ppm != "") mame_line(int'(q_line) - 'h100);
                 // A frame ends at line $1F0, where MAME's frame-done callback comes (the
                 // start of the vertical blank).
                 if (q_line == 9'h1F0) begin
@@ -523,6 +562,11 @@ module ng_cart_tb;
                 $fwrite(fd, "P3\n320 224\n255\n");
                 for (int i = 0; i < 320 * 224; i++)
                     $fwrite(fd, "%0d %0d %0d\n", vbuf[i][23:16], vbuf[i][15:8], vbuf[i][7:0]);
+                $fclose(fd);
+                fd = $fopen($sformatf("%s_mame_%0d.ppm", ppm, fcount), "w");
+                $fwrite(fd, "P3\n320 224\n255\n");
+                for (int i = 0; i < 320 * 224; i++)
+                    $fwrite(fd, "%0d %0d %0d\n", mbuf[i][23:16], mbuf[i][15:8], mbuf[i][7:0]);
                 $fclose(fd);
                 n_ppm++;
             end

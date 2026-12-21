@@ -20,8 +20,8 @@
 //                   pixel 286 of line $1F0 with D6 (both modes), interrupt only with D4
 //    lspc_timer_stop REG_TIMERSTOP in the 312-line mode: no timer event in the first
 //                   16 and last 16 lines; the counter holds there
-//    lspc_auto_anim the counter advances every speed + 1 frames (speeds 0 and 2) and
-//                   holds while D3 is set
+//    lspc_auto_anim the counter advances every speed + 1 frames (speeds 0 and 2),
+//                   at line $100 and no earlier, also while D3 is set
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -159,6 +159,18 @@ module ng_lspc_tb;
         int k;
         k = fs_at[p].size();
         while (fs_at[p].size() == k) @(negedge clk);
+    endtask
+
+    // To dut_n's line $100, where the auto-animation counter may step; it must not before.
+    task automatic wait_anim();
+        logic [2:0] aa;
+        wait_frame_start(0);
+        aa = aa_n;
+        while (line_n != 9'h0FF) @(negedge clk);
+        while (line_n == 9'h0FF) begin
+            check(aa_n == aa, "lspc_auto_anim", "stepped before line $100");
+            @(negedge clk);
+        end
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -367,24 +379,24 @@ module ng_lspc_tb;
         // lspc_auto_anim on dut_n.
         phase = "lspc_auto_anim";
         reg_wr(3'd3, 16'h0000);                      // speed 0: every frame
-        wait_frame_start(0);
+        wait_anim();
         aa0 = aa_n;
         for (int f = 1; f <= 3; f++) begin
-            wait_frame_start(0); #10;
+            wait_anim(); #10;
             check(aa_n == 3'(aa0 + f), "lspc_auto_anim", $sformatf("speed 0, frame %0d: %0d", f, aa_n));
         end
         reg_wr(3'd3, 16'h0200);                      // speed 2: every 3 frames, from the next reload
-        wait_frame_start(0); #10;                    // this reload takes the new speed
+        wait_anim(); #10;                    // this reload takes the new speed
         aa0 = aa_n;
         for (int f = 1; f <= 6; f++) begin
-            wait_frame_start(0); #10;
+            wait_anim(); #10;
             check(aa_n == 3'(aa0 + f / 3), "lspc_auto_anim", $sformatf("speed 2, frame %0d: %0d", f, aa_n));
         end
-        reg_wr(3'd3, 16'h0008);                      // stopped
+        reg_wr(3'd3, 16'h0208);                      // off for the tiles; the counter goes on
         aa0 = aa_n;
-        for (int f = 1; f <= 3; f++) begin
-            wait_frame_start(0); #10;
-            check(aa_n == 3'(aa0) && ao_n, "lspc_auto_anim", "advanced while stopped");
+        for (int f = 1; f <= 6; f++) begin
+            wait_anim(); #10;
+            check(aa_n == 3'(aa0 + f / 3) && ao_n, "lspc_auto_anim", $sformatf("D3 set, frame %0d: %0d", f, aa_n));
         end
         $display("[ng_lspc_tb] check lspc_auto_anim done");
 

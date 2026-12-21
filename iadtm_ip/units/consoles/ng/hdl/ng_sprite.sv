@@ -44,7 +44,7 @@
 //      at most n, in order, and 255 past the n + 1 of them (ngdevkit's zoom-rom.py
 //      formula, computed here by a rank select). Inverted, the row and tile number are
 //      complemented (tiles 16-31). The tile number takes the counter's low bits with
-//      auto-animation unless REG_LSPCMODE D3 stops it; D1 flips the row. Horizontal
+//      auto-animation unless REG_LSPCMODE D3 turns it off; D1 flips the row. Horizontal
 //      shrink h keeps h + 1 of the 16 pixels (MAME's table, verified on hardware by
 //      MAME); D0 flips them. Pixel 0 of a color is transparent; pixels land at
 //      (X + k) mod 512 and only 0-319 are kept.

@@ -62,7 +62,7 @@ module ng
     input  wire           i_prom_ack,           // Pulse, a clock or more after the request
     input  wire  [15:0]   i_prom_dat,           // P ROM data, with i_prom_ack
     output logic          o_pbank_wr,           // Write pulse to $200000-$2FFFFF
-    input  wire  [ 1:0]   i_cart_type,          // P ROM banking (see ng_cart); static
+    input  wire  [ 2:0]   i_cart_type,          // P ROM banking (see ng_cart); static
     input  wire           i_fix_banked,         // S ROM banked by row (ng_fix_bank); static
     //------------------------------------------//---------------------------------------
     // System ROM                               // Descriptions
@@ -444,7 +444,7 @@ module ng
         .i_adr              ( w_adr             ), // [I][23] A23-A1
         .i_pbank_wr         ( o_pbank_wr        ), // [I][1]  Write to $200000-$2FFFFF
         .i_wdat             ( w_dat             ), // [I][16] Write data
-        .i_type             ( i_cart_type       ), // [I][2]  Cartridge type
+        .i_type             ( i_cart_type       ), // [I][3]  Cartridge type
         .o_ready            ( w_prom_ready      ), // [O][1]  Word arrived
         .o_dat              ( w_prom_dat        ), // [O][16] Word
         .o_bank             ( o_mon_pbank       ), // [O][3]  Bank latch
@@ -685,7 +685,7 @@ module ng
         .o_frame_start      ( o_mon_frame_start ), // [O][1]  Frame start pulse
         .o_pal_mode         ( w_pal_mode        ), // [O][1]  Latched mode
         .o_auto_anim        ( o_mon_auto_anim   ), // [O][3]  Auto-animation counter
-        .o_auto_anim_off    ( w_auto_anim_off   )); // [O][1]  Auto-animation stopped
+        .o_auto_anim_off    ( w_auto_anim_off   )); // [O][1]  Auto-animation off
     /* verilator lint_on PINCONNECTEMPTY */
 
     ng_palette u_ng_palette                        //------------------------------------
@@ -751,7 +751,7 @@ module ng
         .i_hcnt             ( o_mon_hcnt        ), // [I][9]  Pixel in the line
         .i_line             ( o_mon_line        ), // [I][9]  Line counter
         .i_auto_anim        ( o_mon_auto_anim   ), // [I][3]  Auto-animation counter
-        .i_auto_anim_off    ( w_auto_anim_off   ), // [I][1]  Auto-animation stopped
+        .i_auto_anim_off    ( w_auto_anim_off   ), // [I][1]  Auto-animation off
         .o_vf_adr           ( w_vf_adr          ), // [O][11] Fast VRAM read address
         .i_vf_dat           ( w_vf_dat          ), // [I][16] Fast VRAM read data
         .o_vs_adr           ( w_spr_vs_adr      ), // [O][15] Slow VRAM read address

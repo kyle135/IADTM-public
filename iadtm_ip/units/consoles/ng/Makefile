@@ -130,15 +130,18 @@ obj_dir_%_ext/sim: $(NG_HVL_DIRECTORY)/%_tb.sv $(NG_EXT_SV) obj_dir_filelist/ver
 	    -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD $(addprefix -I,$(VERILOG_INCLUDE)) \
 	    --top-module $*_tb --Mdir $(@D) -o sim -f $(abspath $(NG_VERILATOR_F)) $< \
 	    > $*_ext_verilator_compile.log 2>&1 || { tail -n 30 $*_ext_verilator_compile.log; exit 1; }
-# The run line for bench $(1) with plusargs $(2), its log $(IP_NAME)_$(1)_$(NG_SIM).log,
+# NG_RUN names a run in its log's name (NG_RUN=_a, with its own BOOT_DIR), so that several can
+# go at once.
+# The run line for bench $(1) with plusargs $(2), its log $(IP_NAME)_$(1)$(NG_RUN)_$(NG_SIM).log,
 # then the log's verdict: no simulator error or FAIL, and the bench's PASS line.
 NG_EXT_DEP = $(if $(filter questa,$(NG_SIM)),.questa.comp_sv.timestamp,obj_dir_$(1)_ext/sim)
+NG_RUN ?=
 define NG_EXT_RUN
 	set -o pipefail; $(if $(filter questa,$(NG_SIM)),$(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
 	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_$(1)" \
-	    -do "run -all;" -voptargs=+acc -t ps $(1)_tb,obj_dir_$(1)_ext/sim) $(2) | tee $(IP_NAME)_$(1)_$(NG_SIM).log
-	! grep -aqE '\*\* (Fatal|Error)|%(Error|Fatal)|FAIL' $(IP_NAME)_$(1)_$(NG_SIM).log
-	grep -aq '\[$(1)_tb\] PASS' $(IP_NAME)_$(1)_$(NG_SIM).log
+	    -do "run -all;" -voptargs=+acc -t ps $(1)_tb,obj_dir_$(1)_ext/sim) $(2) | tee $(IP_NAME)_$(1)$(NG_RUN)_$(NG_SIM).log
+	! grep -aqE '\*\* (Fatal|Error)|%(Error|Fatal)|FAIL' $(IP_NAME)_$(1)$(NG_RUN)_$(NG_SIM).log
+	grep -aq '\[$(1)_tb\] PASS' $(IP_NAME)_$(1)$(NG_RUN)_$(NG_SIM).log
 endef
 
 # Gate 7 BIOS boot with ngdevkit's nullbios (LGPL-3.0, https://github.com/dciabrin/ngdevkit;
@@ -234,6 +237,38 @@ mame_check: $(call NG_EXT_DEP,ng_snd_replay)
 	    +OUT=$(MAME_DIR)/replay_snd.txt +FRAMES=$(FRAMES))
 	$(PYTHON) sw/ng_snd_cmp.py $(MAME_DIR)/replay_snd.txt $(MAME_DIR)/snd.wav
 
+# Gate 9 with a commercial game: GAME is a directory of the files the ZedBoard's
+# ng_cart_image.py makes from the user's own ROMs and AES system ROM (c.bin ... desc.bin; no
+# ROM is stored here). ng_game_tb runs it for FRAMES frames with INPUT's buttons and writes a
+# picture every SHOTS frames to sw/out/game/<name>/. With MAME_GAME, the game's name in
+# MAME's neogeo.xml, and MAME_ROMS, a ROM path holding that set and aes, MAME 0.242 plays the
+# same input and sw/ng_game_cmp.py compares the pictures. One to two seconds a frame.
+# The two machines drift a frame apart when a game waits while loading, so a button pressed
+# at a fixed frame can reach the program one step sooner in one of them, and a game that
+# depends on it then plays on differently. MAME_INPUT gives MAME its own script to line the
+# presses up again: sw/ng_game_input_p1.txt has those from frame 1300 on one frame later.
+GAME_NAME  = $(notdir $(patsubst %/,%,$(GAME)))
+GAME_OUT   = $(abspath sw/out/game/$(GAME_NAME))
+INPUT     ?= sw/ng_game_input.txt
+MAME_INPUT ?= $(INPUT)
+SHOTS     ?= 60
+MAME_HASH ?= /usr/share/games/mame/hash
+game_check: $(call NG_EXT_DEP,ng_game)
+	@test -f "$(GAME)/desc.bin" || (echo "usage: make game_check GAME=<image files> FRAMES=n [SHOTS=n INPUT=file] [MAME_GAME=<set> MAME_ROMS=<path> MAME=<mame> MAME_INPUT=file]"; exit 2)
+	$(if $(filter questa,$(NG_SIM)),$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
+	    $(call to_win,$(NG_HVL_DIRECTORY)/ng_game_tb.sv))
+	mkdir -p $(GAME_OUT)/mame/cfg
+	rm -f $(GAME_OUT)/f_*.ppm $(GAME_OUT)/mame/f*.raw
+	$(call NG_EXT_RUN,ng_game,+DIR=$(abspath $(GAME)) +FRAMES=$(FRAMES) +SHOTS=$(SHOTS) +INPUT=$(INPUT) +OUT=$(GAME_OUT)/f)
+ifneq ($(MAME_GAME),)
+	cd $(GAME_OUT)/mame && MAME_OUT=. MAME_FRAMES=$$(($(FRAMES) + 6)) MAME_SHOTS=$(SHOTS) MAME_INPUT=$(abspath $(MAME_INPUT)) \
+	    $(MAME) aes -bios asia -cart1 $(MAME_GAME) -rp "$(MAME_ROMS)" -hash $(MAME_HASH) \
+	    -video none -sound none -nothrottle -noautosave -skip_gameinfo -cfg_directory cfg -nvram_directory cfg \
+	    -inipath cfg -autoboot_delay 0 -autoboot_script $(abspath sw/ng_mame_game.lua) > mame.log 2>&1 || \
+	    test -s ym.txt
+	$(PYTHON) sw/ng_game_cmp.py $(GAME_OUT)/f $(GAME_OUT)/mame
+endif
+
 examples_check:
 	@test -n "$(NGEX)" || (echo "usage: make examples_check NGDEVKIT=<dir> NGEX=<ngdevkit-examples tree, examples built>"; exit 2)
 	$(MAKE) cart_check CART=$(NGEX)/01-helloworld/build/rom/01_helloworld CART_ARGS="+MIN_FIX=500"
@@ -275,7 +310,7 @@ $(NG_VERILATOR_F): $(MAKEFILE_LIST)
 	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HVL_DIRECTORY)/ng_spr_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .questa.simulate.timestamp: $(NG_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check cart_check examples_check mame_check clean
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check cart_check examples_check mame_check game_check clean
 
 help:
 	@echo "Targets:"
@@ -287,7 +322,8 @@ help:
 	@echo "  cart_check NGDEVKIT=<dir> CART=<prefix> - nullbios boots a cartridge's ROMs; every pixel checked"
 	@echo "  examples_check NGDEVKIT=<dir> NGEX=<dir> - cart_check on ngdevkit examples 01 and 02"
 	@echo "  mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame> - cart_check's frames, YM2610 writes and sound against MAME 0.242"
-	@echo "  The four checks above run on NG_SIM=$(NG_SIM) (questa if QUESTA_HOME holds Questa, else verilator)."
+	@echo "  game_check GAME=<dir> FRAMES=n [MAME_GAME=<set> MAME_ROMS=<path> MAME=<mame>] - a commercial game's pictures against MAME 0.242"
+	@echo "  The five checks above run on NG_SIM=$(NG_SIM) (questa if QUESTA_HOME holds Questa, else verilator)."
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."

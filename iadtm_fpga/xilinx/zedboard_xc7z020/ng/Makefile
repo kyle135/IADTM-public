@@ -155,21 +155,28 @@ stress_check: $(SIM_BIN) demo
 		--c $(STRESS_DIR)/rnd-c1.c1 $(STRESS_DIR)/rnd-c2.c2
 	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(STRESS_DIR)/cart +stress +frames=6 $(STRESS_LAT)
 
-# Metal Slug 3's cartridge hardware (FEAT-092), with a self-written program: P ROM banks at
-# $2FFFE4 as each SMA chip numbers them, its check word, and a 512 KB S ROM banked by row;
-# then the same image as an older tool would have laid it out (a 128 KB S ROM, its old place).
-BANKS_DIR := $(BUILD_DIR)/banks
-banks_check: $(SIM_BIN) demo
+# The cartridge types (FEAT-092, FEAT-097), with a self-written program: P ROM banks as each
+# SMA chip numbers them and its check word, Garou's random number, Metal Slug X's questions,
+# and a 512 KB S ROM banked by row; then the first image as an older tool would have laid it
+# out (a 128 KB S ROM, its old place). BOARD in ng_zed_banks.s is the place in BANKS_TYPES.
+# The runs are apart, so make -j runs them together.
+BANKS_DIR   := $(BUILD_DIR)/banks
+BANKS_TYPES := sma-green sma-white sma-garou mslugx
+BANKS_RUNS  := $(addprefix banks_check_,$(BANKS_TYPES))
+.PHONY: banks_gfx banks_check_old $(BANKS_RUNS)
+banks_check: $(BANKS_RUNS) banks_check_old
+banks_gfx: demo
 	mkdir -p $(BANKS_DIR)
 	$(IMAGE) banks-gfx $(BANKS_DIR)
-	@set -e; for t in green white; do w=$$([ $$t = white ] && echo 1 || echo 0); \
-	    $(VASM) -Fbin -m68000 -no-opt -quiet -DWHITE=$$w -o $(BANKS_DIR)/$$t.bin $(NG_ROOT)/sw/ng_zed_banks.s; \
-	    $(IMAGE) image $(BANKS_DIR)/$$t --be --board sma-$$t --bios $(BANKS_DIR)/$$t.bin --p $(BANKS_DIR)/banks-p1.bin \
-	        --s $(BANKS_DIR)/banks-s1.s1 --m $(DEMO_DIR)/ng_zed_demo_z80.bin \
-	        --c $(DEMO_DIR)/demo-c1.c1 $(DEMO_DIR)/demo-c2.c2; \
-	    (cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(BANKS_DIR)/$$t +banks +frames=4); \
-	done
-	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(BANKS_DIR)/green +banks +old_s +frames=4
+$(BANKS_RUNS): banks_check_%: $(SIM_BIN) banks_gfx
+	n=0; for t in $(BANKS_TYPES); do [ $$t = $* ] && break; n=$$((n + 1)); done; \
+	    $(VASM) -Fbin -m68000 -no-opt -quiet -DBOARD=$$n -o $(BANKS_DIR)/$*.bin $(NG_ROOT)/sw/ng_zed_banks.s
+	$(IMAGE) image $(BANKS_DIR)/$* --be --board $* --bios $(BANKS_DIR)/$*.bin --p $(BANKS_DIR)/banks-p1.bin \
+	    --s $(BANKS_DIR)/banks-s1.s1 --m $(DEMO_DIR)/ng_zed_demo_z80.bin \
+	    --c $(DEMO_DIR)/demo-c1.c1 $(DEMO_DIR)/demo-c2.c2
+	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(BANKS_DIR)/$* +banks +frames=$(if $(filter mslugx,$*),8,4)
+banks_check_old: banks_check_sma-green
+	cd $(SIM_DIR) && ./obj_dir/Vng_zed_core_tb +DIR=$(BANKS_DIR)/sma-green +banks +old_s +frames=4
 
 clean:
 	rm -rf $(BUILD_DIR)

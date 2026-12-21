@@ -209,7 +209,7 @@ module ng_zed_core
     wire  [18:0]  w_mrom_adr;
     wire  [7:0]   w_mrom_dat, w_vrom_dat, w_vromb_dat;
     wire  [16:0]  w_fix_adr;
-    wire  [1:0]   w_cart_type;
+    wire  [2:0]   w_cart_type;
     wire          w_fix_banked;
     wire  [31:0]  w_fix_dat;
     wire  [23:0]  w_crom_adr, w_vrom_adr, w_vromb_adr;

@@ -13,14 +13,14 @@ controllers.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-16): `Samurai Shodown IV` (P 5 MB, C 32 MB, V 10 MB) with the US AES system ROM (`neo-epo.bin`) loads from the SD card (about a minute for 56 MB) and plays with its picture, sound, a USB controller and the SW5 volume. The image was rebuilt on 2026-12-20 with `mot_68000` rev 1.40 (TAS as one bus cycle), `ng_lspc`'s timer reload fix and ymfm's ADPCM level and alignment, and `Metal Slug 3`'s banking, timing met; **that build has not been run on a board, nor has `Metal Slug 3`** (`FEAT-092`). Simulation: `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. `make banks_check` runs a self-written program on both SMA chips' P ROM banks and a 512 KB S ROM, then an image laid out as before 2026-12-19. |
+| Status | **Hardware Verified** (2026-12-16): `Samurai Shodown IV` (P 5 MB, C 32 MB, V 10 MB) with the US AES system ROM (`neo-epo.bin`) loads from the SD card (about a minute for 56 MB) and plays with its picture, sound, a USB controller and the SW5 volume. The image was rebuilt on 2026-12-21 with `mot_68000` rev 1.42, `ng_lspc`'s timer reload and auto-animation fixes, ymfm's ADPCM level and alignment, and the cartridge hardware of `Metal Slug 3`, `Garou` and `Metal Slug X`, timing met; **that build has not been run on a board, nor have those three games** (`FEAT-092`, `FEAT-097`). In simulation all three run ([Gate 9](../../../../iadtm_ip/units/consoles/ng/doc/NG_GATES.md#gate-9-compatibility)). Simulation: `make sim_check` runs `ng_zed_core` in Verilator with a modelled DDR (WRAP and INCR bursts, several in flight, random handshakes and latency): the demo's colour bars through the line doubler, moving one pixel a frame and turning round when BTNR is held, the Z80's tone, the ROMs copied from a modelled SD card (and read again after BTNC), and ng held in reset without a descriptor. `make stress_check` (96 sprites changing tile on the same lines over a random 4 MB C ROM) has no late sprite row up to about 56 fast clocks (580 ns) from a burst's address to its first beat. `make banks_check` runs a self-written program on the three SMA chips' P ROM banks and a 512 KB S ROM, on `Metal Slug X`'s chip, then on an image laid out as before 2026-12-19. |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; vasm and SDCC (sdasz80) for the demo |
 | Top level | [`hdl/ng_zedboard_top.sv`](hdl/ng_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/ng_zed_core.sv`](hdl/ng_zed_core.sv), with [`hdl/ng_zed_mem.sv`](hdl/ng_zed_mem.sv), [`hdl/ng_zed_cache.sv`](hdl/ng_zed_cache.sv), [`hdl/ng_vga_doubler.sv`](hdl/ng_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/ng_zedboard.xdc`](syn/ng_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 10.875 = 1,087.5 MHz: / 45 = 24.1667 MHz, the master clock and the codec's MCLK (AES 24.167829 MHz, 48 ppm slow); / 11.25 = 96.667 MHz, exactly four times it, for the caches, the AXI port and the VGA output |
-| Resources | 21,372 LUTs (40%), 12,067 registers (11%), 100 of 140 block RAM tiles (71%), 12 DSPs (2026-12-20). The 2026-12-16 build had 21,963 LUTs and 116 tiles: 16 of them held `zedboard_sd_loader`'s file table, which is in LUT RAM since 2026-12-18 (CHANGELOG 5.22) |
-| Timing | Setup slack 0.529 ns, hold 0.021 ns (2026-12-20, `mot_68000` rev 1.40; rev 1.39 had 0.622 ns, and the build run on the board on 2026-12-16 had 0.293 and 0.020). Worst path: the PS's DDR read data to the C ROM cache's block RAM, nearly all routing, in the 96.67 MHz clock. The master clock's crossing into it has 2.377 ns, and the 68000's worst path 1.952 ns in the master clock |
+| Resources | 21,365 LUTs (40%), 12,217 registers (11%), 100 of 140 block RAM tiles (71%), 12 DSPs (2026-12-21). The 2026-12-16 build had 21,963 LUTs and 116 tiles: 16 of them held `zedboard_sd_loader`'s file table, which is in LUT RAM since 2026-12-18 (CHANGELOG 5.22) |
+| Timing | Setup slack 1.332 ns, hold 0.037 ns (2026-12-21, `mot_68000` rev 1.42; 0.529 and 0.021 ns the day before, and 0.293 and 0.020 ns in the build run on the board on 2026-12-16). Worst path: the SD loader's file counter to its byte offset, in the 96.67 MHz clock. The master clock's crossing into it has 2.516 ns, and the master clock's own worst path 2.570 ns |
 
 ## Build and run
 
@@ -33,7 +33,7 @@ make sim [SIM_FRAMES=7]        # Verilator: ng_zed_core with a modelled DDR; bui
 make sim_check                 # sim, from an SD card image, BTNC reloading it, BTNR held, a slower DDR, no descriptor
 make sd_image [NG_CART="..."]  # build/sd/ng_sd.img, the card for the PmodSD in JA
 make stress_check [STRESS_LAT="+lat_min=n +lat_max=n"]   # Late sprite rows with a C ROM that misses the cache
-make banks_check               # Metal Slug 3's P ROM and S ROM banks, with a self-written program
+make -j4 banks_check           # The banks and chips of Metal Slug 3, Garou and Metal Slug X, with a self-written program
 ```
 
 `make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
@@ -53,10 +53,11 @@ Without `NG_CART` the cartridge is the demo, which needs no BIOS:
 the M ROM (sdasz80), and `ng_cart_image.py demo-gfx` makes its tiles: ten colour bars of twenty chained sprites over a
 dark-blue backdrop, moving one pixel a frame, and an SSG tone.
 
-## Metal Slug 3
+## Metal Slug 3, Garou and Metal Slug X
 
 `ng_cart_image.py` finds the cartridge type in the P ROM and prints it: an SMA chip's own ROM, at `$0C0000-$0FFFFF`,
-is in the image as dumped, and its CRC-32 names the chip. `--board sma-green`, `sma-white` or `standard` overrides that.
+is in the image as dumped, and its CRC-32 names the chip. `Metal Slug X` is known by its game number and its table of
+questions. `--board` with a type below overrides that.
 An S ROM over 128 KB turns the S ROM banks on.
 
 | MAME set | Type | P ROM banks |
@@ -64,11 +65,28 @@ An S ROM over 128 KB turns the S ROM banks on.
 | `mslug3` | `sma-green` | `$2FFFE4` |
 | `mslug3a` | `sma-white` | `$2FFFE4` |
 | `mslug3h` | `standard` | `$2FFFF0` |
+| `garou` | `sma-garou` | `$2FFFC0` |
+| `mslugx` | `mslugx` | `$2FFFF0`; its question chip is at `$2FFFE0-$2FFFEF` |
 
-The ROMs must be **decrypted**: MAME's dumps of this game are encrypted (the C ROMs, and the P ROMs of the SMA sets) and
-have no S ROM file, as its data is inside the C ROMs. Nothing here decrypts them. A `.neo` file should hold them
-decrypted, with the P ROM as the 68000 sees it (the fixed first MiB, then the banks). That layout is an assumption: no
-image of the game has been tried. In simulation the banking passes with a self-written program (`make banks_check`).
+`Metal Slug X` is not encrypted: use its dumps or a `.neo` file. The other two must be **decrypted**: MAME's dumps are
+encrypted (the C ROMs, and the P ROMs of the SMA sets) and have no S ROM file, as its data is inside the C ROMs. Nothing
+here decrypts them. A `.neo` file of `Metal Slug 3` holds them decrypted, with the P ROM as the 68000 sees it (the fixed
+first MiB, then the banks).
+
+For `Garou`, MAME can write the decrypted ROMs from the user's own set, with
+[`ng_mame_roms.lua`](../../../../iadtm_ip/units/consoles/ng/sw/ng_mame_roms.lua). `garou.zip` is the set, and MAME's
+driver also wants an arcade system ROM, which ngdevkit's `nullbios` provides:
+
+```sh
+mkdir dec
+MAME_OUT=dec mame garou -bios euro -rp "<directory of garou.zip>;<ngdevkit>/nullbios/rom" \
+    -inipath dec -cfg_directory dec -nvram_directory dec \
+    -video none -sound none -skip_gameinfo -autoboot_delay 0 \
+    -autoboot_script ../../../../iadtm_ip/units/consoles/ng/sw/ng_mame_roms.lua
+make sd_image NG_CART="--bios <bios> --p-be --p dec/p.p1 --s dec/s.s1 --m <m1> --c dec/c1.c1 dec/c2.c2 --v <v1> <v2> <v3> <v4>"
+```
+
+`--p-be` says that this P ROM is big-endian, not byte-swapped as dumps are. The M and V ROMs are used as dumped.
 
 ## The SD card
 

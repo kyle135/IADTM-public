@@ -42,10 +42,12 @@
 //
 //      REG_LSPCMODE read: D15-D7 the line counter, D3 the mode (1: 312 lines), D2-D0
 //      the auto-animation counter. Write: D15-D8 the auto-animation speed (the counter
-//      advances every speed + 1 frames, at frame start; a new speed applies from the
+//      advances every speed + 1 frames, at line $100; a new speed applies from the
 //      next reload of the frame count), D7 timer reload at 0, D6 timer reload once a frame,
 //      after pixel 286 of line $1F0, D5 timer reload on a REG_TIMERLOW write, D4 timer
-//      interrupt enable, D3 auto-animation stopped.
+//      interrupt enable, D3 auto-animation off: ng_sprite leaves the tile numbers alone,
+//      but the counter goes on, as in MAME 0.242 and in the core made from the chip's die
+//      (NeoGeo_MiSTer, autoanim.v).
 //
 //      Timer: a 32-bit down counter on the pixel clock. A reload copies the timer
 //      value into it and starts it; it then reaches 0 after value + 1 pixel clocks,
@@ -107,6 +109,7 @@ module ng_lspc
     localparam logic [8:0] LINE_FIRST_N = 9'h0F8;     // First line, 264 lines
     localparam logic [8:0] LINE_FIRST_P = 9'h0C8;     // First line, 312 lines
     localparam logic [8:0] LINE_VBLANK  = 9'h1F0;     // V-blank interrupt line
+    localparam logic [8:0] LINE_ANIM    = 9'h100;     // Auto-animation counts here
     // The once-a-frame timer reload (D6). MAME 0.242 gives it as 1,146 master clocks (286.5
     // pixels) into the first vertical-blank line; the NeoGeo Development Wiki, less exactly,
     // as that line's horizontal blank.
@@ -239,8 +242,8 @@ module ng_lspc
                 r_hcnt <= c_line_end ? 9'd0 : r_hcnt + 9'd1;
             if (c_line_end)
                 r_line <= c_next_line;
-            // Auto-animation: at each frame start, unless stopped.
-            if (c_frame_start && !r_tmode[0]) begin
+            // Auto-animation: once a frame, also with D3 set.
+            if (c_line_start && (c_next_line == LINE_ANIM)) begin
                 if (r_aa_frames == 8'd0) begin
                     r_aa_frames <= r_aa_speed;
                     r_aa_cnt    <= r_aa_cnt + 3'd1;

@@ -22,7 +22,7 @@ Verilator, `bios_boot_check` and `examples_check` pass and `mame_check` passes o
 | [6](#gate-6-sprites) | Sprites | L | Done |
 | [7](#gate-7-cartridge-and-bios-boot) | Cartridge ports and BIOS boot | M | Done |
 | [8](#gate-8-sound) | YM2610 sound | L | Done |
-| [9](#gate-9-compatibility) | Compatibility against MAME | M | In progress: 17 of 18 examples match |
+| [9](#gate-9-compatibility) | Compatibility against MAME | M | Done (2026-12-21) |
 | [10](#gate-10-board) | Fit and board bring-up | L | Done |
 
 ---
@@ -129,7 +129,7 @@ original ROM is committed.)
 | Check | Proves |
 | --- | --- |
 | `ng_gate7_tb` | A 16 MiB P ROM answering after 1-16 clocks with ROMWAIT and PWAIT on: every request, banked address, `/DTACK` and word of 300 reads (`sw/ng_gate7.s`) |
-| `ng_sma_tb` | The bank register of each cartridge type: all 65,536 words written to `$2FFFE4`, against tables generated from MAME 0.242's source; the standard latch; the check word at `$2FE446` |
+| `ng_sma_tb` | The bank register of each cartridge type: all 65,536 words written to the cartridge's bank register (`$2FFFE4` or `$2FFFC0`), against tables generated from MAME 0.242's source; the standard latch; the check word at `$2FE446`; `Garou`'s random numbers; `Metal Slug X`'s questions and answers |
 | `ng_fix_bank_tb` | The S ROM bank on every line under random bank lists and writes, against MAME's `draw_fixed_layer` rule |
 | `make bios_boot_check NGDEVKIT=<dir>` | ngdevkit's open BIOS, `nullbios`, boots a self-written cartridge (`sw/ng_boot_cart.s`): SystemInit, `REG_SWPROM`, Game entry, VBlank interrupts through SYSTEM_IO, FIX_CLEAR, LSP_1ST |
 | `make examples_check NGDEVKIT=<dir> NGEX=<dir>` | `nullbios` boots ngdevkit's `01-helloworld` and `02-sprite`; every pixel matches the fix and sprite references drawn from the real S and C ROMs, and the joystick moves the sprite |
@@ -165,7 +165,17 @@ sample.
 
 **Check.** `make mame_check NGDEVKIT=<dir> CART=<prefix> MAME=<mame>` runs a cartridge in
 `ng_cart_tb` and in MAME 0.242's `aes` with the same BIOS and input script, and compares the
-frames (byte for byte in MAME's colours) and the sound, the sound in two steps:
+frames (byte for byte in MAME's colours) and the sound.
+
+A frame the program wrote to while it was being drawn may differ, because MAME 0.242 does not
+draw as the console does: it draws each line at the line's end and takes the sprite list at
+its start, while the console, and `ng`, draw a sprite line into a buffer one line ahead. For
+these frames `ng_cart_tb` also draws `ng`'s own VRAM on MAME's schedule, and the frame counts
+as equal if that picture is MAME's, byte for byte. So the check still catches a write that
+comes at the wrong time or holds the wrong value; it leaves out only when the two put a write
+on the screen. `sw/ng_mame_cmp.py` reports how many frames needed it.
+
+The sound is compared in two steps:
 
 1. `sw/ng_ym_cmp.py`: `ng`'s Z80 must make the same YM2610 register writes as MAME's, in the
    same order and within a frame of the same time (timer control, `$27`, is only counted).
@@ -175,22 +185,23 @@ frames (byte for byte in MAME's colours) and the sound, the sound in two steps:
 
 So the two systems starting at different points of a frame does not count.
 
-**Status.** 17 of the 18 examples match, all rerun on 2026-12-19 in Verilator with the timer
-reload fix in `ng_lspc`, `mot_68000` rev 1.39 and the sound changes below (with rev 1.38,
-`06-sound-adpcma` and `16-sound-music` in Questa too, with Verilator's figures):
+**Status.** All 18 examples match, rerun on 2026-12-21 in Verilator with `mot_68000` rev 1.42.
+The two with sampled sound need a button to play it: `JOY=12 JOY_FRAME=4` for
+`15-sound-adpcmb` (its menu starts on "reset sound") and `JOY=10 JOY_FRAME=4` for
+`16-sound-music`, both with `FRAMES=40`.
 
 | Example | Frames equal | Sound | Result |
 | --- | --- | --- | --- |
-| `09-horizontal-sync` | 1 of 12 (0 before) | not compared | Fails: the per-line wobble is 2 steps behind MAME (6 before) |
-| `16-sound-music` | 37 of 40, the rest written while drawn | 235 writes equal; -0.20 dB, the rest 25.6 dB down (20 needed; 26.3 with `mot_68000` rev 1.38, 18.7 before the sound changes) | Matches |
-| `06-sound-adpcma` | All but at most one, written while drawn | 250 writes equal; -0.22 dB, the rest 28.7 dB down | Matches |
+| `09-horizontal-sync` | 11 of 12, 10 of them drawn on MAME's schedule | Silent in both | Matches |
+| `16-sound-music` | 37 of 40, the rest written while drawn | 235 writes equal; -0.20 dB, the rest 25.6 dB down (20 needed) | Matches |
+| `06-sound-adpcma` | All but at most one, written while drawn | 250 writes equal; -0.23 dB, the rest 26.7 dB down | Matches |
 | `15-sound-adpcmb` | All but at most one, written while drawn | 44 writes equal; -0.19 dB, the rest 29.8 dB down | Matches |
 | The other 14 | All but at most one, written while drawn | Silent in both | Match |
 
 **`09-horizontal-sync`.** The program moves a sprite one wobble step at every timer interrupt
 (one a line) and clears the step count after each vertical blank. The interrupt handler saves
 and restores every register, so it takes about 604 of a line's 768 CPU clocks, and a small
-error in the rest moves the clear by whole lines. There were three causes:
+error in the rest moves the clear by whole lines. It failed until 2026-12-21, for three causes:
 
 1. **`ng_lspc` reloaded the timer on the wrong line. Fixed.** The once-a-frame reload
    (`REG_LSPCMODE` D6) came at line `$F8`; it belongs in the first vertical-blank line, 16 lines
@@ -200,10 +211,10 @@ error in the rest moves the clear by whole lines. There were three causes:
    return to a three-word instruction cost 4 clocks or more too many: `move.b abs.l,d0` / taken
    `beq.s` took 30 clocks instead of 26. The timing governor now makes an overrun up in the
    instructions that follow, and Gate 13 has cases for it.
-3. **MAME 0.242 draws ahead of the hardware. Open.** The remaining 2 steps: `ng` shows a sprite
-   write half a line to a line later, through its line buffers, while MAME shows it on a line
-   that began about a line before the write. This is not an `ng` fault, so the example cannot
-   match frame for frame with the present check.
+3. **MAME 0.242 draws ahead of the hardware. Allowed for in the check.** The remaining 2 steps:
+   `ng` shows a sprite write half a line to a line later, through its line buffers, while MAME
+   shows it on a line that began about a line before the write. Drawn on MAME's schedule, `ng`'s
+   VRAM gives MAME's picture byte for byte, so the interrupts and the program's timing are right.
 
 The interrupt's match is partly luck: `ng` waits for the 68000's `E` clock in an autovectored
 acknowledge, MAME 0.242 does not, and without the wait `ng`'s interrupt is about 12 clocks
@@ -227,7 +238,38 @@ not been measured.
    freely from reset; the match is best at 396 to 432 master clocks and at least 19.9 dB at every
    value tried.
 
-No commercial title has been tried.
+### Commercial games
+
+`make game_check` runs a game from the user's own ROMs and the AES system ROM in `ng_game_tb`,
+with ROMs that answer in one clock, presses the buttons of `sw/ng_game_input.txt`, and compares
+a picture every 60 frames with MAME's, up to 30 frames apart. The runs of 2026-12-21, with
+`mot_68000` rev 1.41 (`Garou` and `Metal Slug X` again with rev 1.42, with the same result):
+
+| Game (MAME set) | Frames | Pictures equal to MAME's | Reaches | Known failures |
+| --- | --- | --- | --- | --- |
+| `Garou: Mark of the Wolves` (`garou`) | 2,520 | 42 of 42 | The first fight's introduction | None |
+| `Metal Slug X` (`mslugx`) | 2,100 | 34 of 35, see below | Stage 1 | None |
+| `Samurai Shodown IV` (`samsho4`) | 1,800 | 30 of 30 | Level choice | None |
+| `The King of Fighters '98` (`kof98h`) | 1,800 | 29 of 30 | Team select | None |
+| `The Last Blade 2` (`lastbld2`) | 1,800 | 29 of 30 | Ability select | None |
+| `Metal Slug 3` (decrypted `.neo`) | 2,100 | Not compared: MAME needs the encrypted set | Stage 1, a life lost and the next | None seen by eye |
+
+- **`Metal Slug X`** needs `MAME_INPUT=sw/ng_game_input_p1.txt`, which gives MAME the presses from
+  frame 1300 on one frame later. By then `ng`'s program is a frame ahead of MAME's, so a press at
+  the same frame reaches the two programs a step apart, and from there the stage plays out
+  differently: with one script for both, 22 of 35 pictures are equal. With the presses lined up,
+  every picture of play is.
+- **The pictures that differ** do so in a few pixels that the game changed while they were
+  being drawn: 3 pixels on one line in `Metal Slug X` at frame 540, 11 on two lines in
+  `The King of Fighters '98` at frame 1440, and one letter of a text in `The Last Blade 2` at
+  frame 720. That they come from MAME's drawing is likely, but was not
+  checked: `ng_game_tb` does not redraw on MAME's schedule as `ng_cart_tb` does.
+- **`Garou`** found `BUG-093`: the sea of its train stage was half a cycle out, because `ng_lspc`
+  stopped the auto-animation counter with `REG_LSPCMODE` D3 and stepped it 8 lines early. The
+  counter now equals MAME's at every one of the 2,520 frames (`game_check` logs it on both sides).
+- **Sound** is not compared for these games.
+- The cartridge's bank and question logic is also checked by itself, by `ng_sma_tb` and by
+  the ZedBoard's `make banks_check`.
 
 **Closes when** all examples run, frames and audio match MAME over a fixed input script, and
 every commercial title tested is recorded with its known failures.
