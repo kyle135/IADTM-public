@@ -212,9 +212,12 @@ hardware that is only roughly right fails again at a later gate.
       `BIG_ENDIAN`, `TLB_ENABLE`, `FPU_ENABLE`, `FPA_R2010` and `R3K_CACHES` set (2026-12-21), and
       `FP_CMP_STAGE` for timing (2026-12-22).
 - [x] Board: the QMTECH EP4CGX150, starting at 25 MHz (2026-12-21).
-- [ ] Logic and block RAM budget from a Quartus build (`make quartus_fit`). Quartus 18.0
-      synthesizes the whole system to 53,338 logic elements, about a third of the
-      EP4CGX150, and 1,355,776 memory bits (2026-12-22). No completed fit or final timing yet.
+- [x] Logic and block RAM budget from a Quartus build (`make quartus_fit`, Quartus 18.0, commit
+      `6e5ef7d`, 2026-12-22). The whole system, routed, on the EP4CGX150DF27I7: 49,191 of
+      149,760 logic elements (33%), 10,583 registers, 166 of 720 M9K blocks (23%), 41 of 720
+      9-bit multipliers. It meets 25 MHz: 25.94 MHz at the slow 100C corner, setup slack
+      1.445 ns, hold slack 0.144 ns at worst. One placement seed, and only the clock is a real
+      pin: no board top level, pin placement or I/O timing.
 
 ### Gate 4 - Big-endian R3000 core
 
@@ -399,6 +402,7 @@ Gates 9-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.25 | 2026-12-22 | `HASH` | Gate 3 closed: the whole system fits the EP4CGX150 (33% of the logic, 23% of the M9K blocks) and meets 25 MHz in Quartus, with virtual pins. |
 | 0.24 | 2026-12-22 | `e1eb3c2` | Gate 3: Quartus 18.0 synthesizes the whole system: 53,338 logic elements. `make quartus_fit` has a real clock pin and allows the FPU its 25 clocks. Before placement the estimate was 18.6 MHz; the slowest paths are shortened, not yet timed again. |
 | 0.23 | 2026-12-22 | `76957a7` | Gates 7 and 8: SGI's PROM (all three versions) runs from power-on to the prompt on the RTL with a SCSI disk, and the monitor's `help`, `printenv` and a boot from disk match `ip4sim.py` (`make monitor_check`). `dkboot.S` no longer uses a loaded register in the load's delay slot. |
 | 0.22 | 2026-12-22 | `82dd8e9` | SGI's own PROM runs on the RTL through its cache, TLB and FPU tests, up to SCSI, in all three versions (`make prom_check`). The core gained `BC0F`/`BC0T`, an R2000 setting for byte stores to the data cache, and an SR.CM that `MTC0` writes. |

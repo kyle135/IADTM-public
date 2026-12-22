@@ -2359,12 +2359,12 @@ module mips32_1
             assign rf_c_adr = pend_land ? r3k_pend_adr : wb_c_adr;
             assign rf_c_dat = pend_land ? r3k_pend_dat : wb_c_dat;
             assign rf_c_ld  = pend_wr || ld_direct;
-            // Only LUI's, SC's and the ALU's results are forwarded: never a load's data
-            // (r3k_pend_v: EX holds a bubble until the waiting result is written)
-            assign fw_c_val = (wb_from_lui || ex_mem_sc || ex_c_val) && !ld_class;
+            // Only LUI's and the ALU's results are forwarded: never a load's data, and SC is a
+            // Reserved Instruction here, which flushes RD. So no path runs from the TLB, through
+            // SC's link compare, into the ALU. (While r3k_pend_v is set EX holds a bubble.)
+            assign fw_c_val = (wb_from_lui || ex_c_val) && !ld_class;
             assign fw_c_adr = wb_c_adr;
-            assign fw_c_dat = wb_from_lui ? ex_lui_dat
-                            : ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat;
+            assign fw_c_dat = wb_from_lui ? ex_lui_dat : ex_c_dat;
             // Trace: a load-class write is logged when the instruction completes (even one
             // a later load cancels), as the reference model does, so the R records stay in
             // program order; the delayed register-file write itself is not logged.
