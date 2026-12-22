@@ -14,8 +14,10 @@
 //        - DDR2 arbiter, CPU I-bus + D-bus + PCIe DMA (ddr_arb)
 //        - PCIe Gen1/2 x4 endpoint (pcie_endpoint — permanently black-boxed)
 //        - Peripheral subsystem: GPIO + UART0 + Timer0 (periph_top)
-//        - Off-chip SRAM controller (axim_sram — AXI4-Lite slave, fabric stub, Phase 3)
-//        - UART1 AXI4-MM UART (axim_uart — fabric stub, Phase 3)
+//        - AXI4 fabric for the CPU's data bus (ahb_to_axim, axim_xbar, axim_to_axil):
+//            0x1100_0000  off-chip SRAM (axim_sram), 512 KB at the default address width
+//            0x1180_0000  UART1 (axim_uart), 64 bytes
+//          Anything else in 0x1100_0000 .. 0x11FF_FFFF reads 0 and ignores writes.
 //      The SoC runs on i_clk; reset_synchronizer releases i_rst_n in that domain. The DDR2
 //      controller takes the same clock, so the CPU boots from ROM before DDR2 is ready (BUG-096).
 //
@@ -27,8 +29,8 @@ module asic_top
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer SRAM_ADDRESS_WIDTH = 18,  // SRAM address bus width in bits
-    parameter integer SRAM_DATA_WIDTH    = 16,  // SRAM data bus width in bits
+    parameter integer SRAM_ADDRESS_WIDTH = 18,  // SRAM address bus width in bits, at most 22
+    parameter integer SRAM_DATA_WIDTH    = 16,  // SRAM data bus width in bits: only 16
     parameter integer CLK_FREQ = 100_000_000    // i_clk frequency in Hz (UART1 baud rate)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -66,9 +68,11 @@ module asic_top
     //------------------------------------------//---------------------------------------
     output wire [SRAM_ADDRESS_WIDTH-1:0] o_sram_address,     // SRAM address bus
     inout  wire [SRAM_DATA_WIDTH   -1:0] t_sram_io,          // SRAM bidirectional data bus
-    output wire                          o_sram_oe,          // SRAM output enable
-    output wire                          o_sram_we,          // SRAM write enable
-    output wire                          o_sram_ce,          // SRAM chip enable
+    output wire                          o_sram_ce_n,        // SRAM CE#, chip enable
+    output wire                          o_sram_oe_n,        // SRAM OE#, output enable
+    output wire                          o_sram_we_n,        // SRAM WE#, write enable
+    output wire                          o_sram_lb_n,        // SRAM LB#, enables t_sram_io[7:0]
+    output wire                          o_sram_ub_n,        // SRAM UB#, enables t_sram_io[15:8]
     //------------------------------------------//---------------------------------------
     // UART0 (via periph_top)                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -96,13 +100,20 @@ module asic_top
     //-----------------------------------------------------------------------------------
     // Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int AXA =  32;       // AXI address bus width (matches axim_uart default)
-    localparam int AXL =   8;       // AXI burst-length width
-    localparam int AXS =   3;       // AXI burst-size width
-    localparam int AXT =   2;       // AXI burst-type width
-    localparam int AXD =  64;       // AXI data bus width
+    localparam int AXA =  32;       // AXI address width
+    localparam int AXD =  32;       // AXI data width: the CPU bus's, and axim_uart's register width
     localparam int AXB = AXD / 8;   // AXI byte-strobe width (derived)
-    localparam int AXR =   2;       // AXI response width
+    localparam int AXI =   1;       // ID width at the crossbar's masters
+    localparam int AXM = AXI + 1;   // ID width at its slaves
+
+    // AXI slaves
+    localparam int               NS        = 2;
+    localparam int               SRAM      = 0;
+    localparam int               UART1     = 1;
+    localparam logic [AXA-1:0]   SRAM_BASE = 32'h1100_0000;
+    localparam logic [AXA-1:0]   SRAM_SIZE = AXA'(2) << SRAM_ADDRESS_WIDTH; // Bytes
+    localparam logic [NS*AXA-1:0] AXI_BASE = {32'h1180_0000, SRAM_BASE};
+    localparam logic [NS*AXA-1:0] AXI_MASK = {32'hFFFF_FFC0, ~(SRAM_SIZE - AXA'(1))};
 
     // SoC clock and reset — the pads, not the DDR2 controller (BUG-096)
     //-----------------------------------------------------------------------------------
@@ -207,6 +218,16 @@ module asic_top
     wire [31:0] w_cpu_p_HRDATA;
     wire        w_cpu_p_HREADY;
 
+    // AXI fabric bus (asic_cpu_complex → ahb_to_axim)
+    wire        w_cpu_x_HSEL;
+    wire        w_cpu_x_HWRITE;
+    wire [ 1:0] w_cpu_x_HTRANS;
+    wire [ 2:0] w_cpu_x_HSIZE;
+    wire [31:0] w_cpu_x_HADDR;
+    wire [31:0] w_cpu_x_HWDATA;
+    wire [31:0] w_cpu_x_HRDATA;
+    wire        w_cpu_x_HREADY;
+
     //-----------------------------------------------------------------------------------
     // GPIO / UART0 wires (from periph_top)
     //-----------------------------------------------------------------------------------
@@ -222,86 +243,85 @@ module asic_top
     assign o_uart0_txd = w_uart0_txd;
 
     //-----------------------------------------------------------------------------------
-    // UART1 AXI-MM stub wires — TODO Phase 3: connect to AXI-MM crossbar
+    // AXI fabric: ahb_to_axim → axim_xbar (one AXI4 master) → axim_to_axil → AXI4-Lite slaves
     //-----------------------------------------------------------------------------------
-    wire [AXA-1:0] w_axim_uart1_awaddr;
-    wire [AXL-1:0] w_axim_uart1_awlen;
-    wire [AXS-1:0] w_axim_uart1_awsize;
-    wire [AXT-1:0] w_axim_uart1_awburst;
-    wire           w_axim_uart1_awvalid;
-    wire           w_axim_uart1_awready;
-    wire [AXD-1:0] w_axim_uart1_wdata;
-    wire [AXB-1:0] w_axim_uart1_wstrb;
-    wire           w_axim_uart1_wlast;
-    wire           w_axim_uart1_wvalid;
-    wire           w_axim_uart1_wready;
-    wire [AXR-1:0] w_axim_uart1_bresp;
-    wire           w_axim_uart1_bvalid;
-    wire           w_axim_uart1_bready;
-    wire [AXA-1:0] w_axim_uart1_araddr;
-    wire [AXL-1:0] w_axim_uart1_arlen;
-    wire [AXS-1:0] w_axim_uart1_arsize;
-    wire [AXT-1:0] w_axim_uart1_arburst;
-    wire           w_axim_uart1_arvalid;
-    wire           w_axim_uart1_arready;
-    wire [AXD-1:0] w_axim_uart1_rdata;
-    wire [AXR-1:0] w_axim_uart1_rresp;
-    wire           w_axim_uart1_rvalid;
-    wire           w_axim_uart1_rlast;
-    wire           w_axim_uart1_rready;
+    // From ahb_to_axim, AXI4-Lite
+    wire           w_m_axi_awvalid;
+    wire           w_m_axi_awready;
+    wire [AXA-1:0] w_m_axi_awaddr;
+    wire           w_m_axi_arvalid;
+    wire           w_m_axi_arready;
+    wire [AXA-1:0] w_m_axi_araddr;
+    wire           w_m_axi_wvalid;
+    wire           w_m_axi_wready;
+    wire [AXD-1:0] w_m_axi_wdata;
+    wire [AXB-1:0] w_m_axi_wstrb;
+    wire           w_m_axi_bvalid;
+    wire           w_m_axi_bready;
+    wire [1:0]     w_m_axi_bresp;
+    wire           w_m_axi_rvalid;
+    wire           w_m_axi_rready;
+    wire [AXD-1:0] w_m_axi_rdata;
+    wire [1:0]     w_m_axi_rresp;
 
-    assign w_axim_uart1_awaddr  = '0;
-    assign w_axim_uart1_awlen   = '0;
-    assign w_axim_uart1_awsize  = '0;
-    assign w_axim_uart1_awburst = '0;
-    assign w_axim_uart1_awvalid = 1'b0;
-    assign w_axim_uart1_wdata   = '0;
-    assign w_axim_uart1_wstrb   = '0;
-    assign w_axim_uart1_wlast   = 1'b0;
-    assign w_axim_uart1_wvalid  = 1'b0;
-    assign w_axim_uart1_bready  = 1'b0;
-    assign w_axim_uart1_araddr  = '0;
-    assign w_axim_uart1_arlen   = '0;
-    assign w_axim_uart1_arsize  = '0;
-    assign w_axim_uart1_arburst = '0;
-    assign w_axim_uart1_arvalid = 1'b0;
-    assign w_axim_uart1_rready  = 1'b0;
+    // Crossbar to bridges, AXI4: one element a slave
+    wire [NS-1:0]          w_x_axi_awvalid;
+    wire [NS-1:0]          w_x_axi_awready;
+    wire [NS-1:0][AXA-1:0] w_x_axi_awaddr;
+    wire [NS-1:0][AXM-1:0] w_x_axi_awid;
+    wire [NS-1:0][7:0]     w_x_axi_awlen;
+    wire [NS-1:0][2:0]     w_x_axi_awsize;
+    wire [NS-1:0][1:0]     w_x_axi_awburst;
+    wire [NS-1:0]          w_x_axi_arvalid;
+    wire [NS-1:0]          w_x_axi_arready;
+    wire [NS-1:0][AXA-1:0] w_x_axi_araddr;
+    wire [NS-1:0][AXM-1:0] w_x_axi_arid;
+    wire [NS-1:0][7:0]     w_x_axi_arlen;
+    wire [NS-1:0][2:0]     w_x_axi_arsize;
+    wire [NS-1:0][1:0]     w_x_axi_arburst;
+    wire [NS-1:0]          w_x_axi_wvalid;
+    wire [NS-1:0]          w_x_axi_wready;
+    wire [NS-1:0][AXD-1:0] w_x_axi_wdata;
+    wire [NS-1:0][AXB-1:0] w_x_axi_wstrb;
+    wire [NS-1:0]          w_x_axi_wlast;
+    wire [NS-1:0]          w_x_axi_bvalid;
+    wire [NS-1:0]          w_x_axi_bready;
+    wire [NS-1:0][1:0]     w_x_axi_bresp;
+    wire [NS-1:0][AXM-1:0] w_x_axi_bid;
+    wire [NS-1:0]          w_x_axi_rvalid;
+    wire [NS-1:0]          w_x_axi_rready;
+    wire [NS-1:0][AXD-1:0] w_x_axi_rdata;
+    wire [NS-1:0][1:0]     w_x_axi_rresp;
+    wire [NS-1:0][AXM-1:0] w_x_axi_rid;
+    wire [NS-1:0]          w_x_axi_rlast;
 
-    //-----------------------------------------------------------------------------------
-    // SRAM AXI4-Lite stub wires — TODO Phase 3: connect to AXI-MM crossbar
-    //-----------------------------------------------------------------------------------
-    wire [AXA-1:0] w_axi_sram_awaddr;
-    wire           w_axi_sram_awvalid;
-    wire           w_axi_sram_awready;
-    wire [   31:0] w_axi_sram_wdata;
-    wire [    3:0] w_axi_sram_wstrb;
-    wire           w_axi_sram_wvalid;
-    wire           w_axi_sram_wready;
-    wire [AXR-1:0] w_axi_sram_bresp;
-    wire           w_axi_sram_bvalid;
-    wire           w_axi_sram_bready;
-    wire [AXA-1:0] w_axi_sram_araddr;
-    wire           w_axi_sram_arvalid;
-    wire           w_axi_sram_arready;
-    wire [   31:0] w_axi_sram_rdata;
-    wire [AXR-1:0] w_axi_sram_rresp;
-    wire           w_axi_sram_rvalid;
-    wire           w_axi_sram_rready;
-    wire                          w_sram_addr_valid;
-    wire                          w_sram_cntl_reg_en;
-    wire                          w_sram_clk_o;
-    wire                          w_sram_lbe;
-    wire                          w_sram_ube;
+    // Bridges to slaves, AXI4-Lite: one element a slave
+    wire [NS-1:0]          w_s_axi_awvalid;
+    wire [NS-1:0]          w_s_axi_awready;
+    wire [NS-1:0][AXA-1:0] w_s_axi_awaddr;
+    wire [NS-1:0]          w_s_axi_arvalid;
+    wire [NS-1:0]          w_s_axi_arready;
+    wire [NS-1:0][AXA-1:0] w_s_axi_araddr;
+    wire [NS-1:0]          w_s_axi_wvalid;
+    wire [NS-1:0]          w_s_axi_wready;
+    wire [NS-1:0][AXD-1:0] w_s_axi_wdata;
+    wire [NS-1:0][AXB-1:0] w_s_axi_wstrb;
+    wire [NS-1:0]          w_s_axi_bvalid;
+    wire [NS-1:0]          w_s_axi_bready;
+    wire [NS-1:0][1:0]     w_s_axi_bresp;
+    wire [NS-1:0]          w_s_axi_rvalid;
+    wire [NS-1:0]          w_s_axi_rready;
+    wire [NS-1:0][AXD-1:0] w_s_axi_rdata;
+    wire [NS-1:0][1:0]     w_s_axi_rresp;
 
-    assign w_axi_sram_awaddr  = '0;
-    assign w_axi_sram_awvalid = 1'b0;
-    assign w_axi_sram_wdata   = '0;
-    assign w_axi_sram_wstrb   = '0;
-    assign w_axi_sram_wvalid  = 1'b0;
-    assign w_axi_sram_bready  = 1'b0;
-    assign w_axi_sram_araddr  = '0;
-    assign w_axi_sram_arvalid = 1'b0;
-    assign w_axi_sram_rready  = 1'b0;
+    // axim_sram's controls are active high; an SRAM's pins are active low
+    wire           w_sram_ce, w_sram_oe, w_sram_we, w_sram_lb, w_sram_ub;
+
+    assign o_sram_ce_n = !w_sram_ce;
+    assign o_sram_oe_n = !w_sram_oe;
+    assign o_sram_we_n = !w_sram_we;
+    assign o_sram_lb_n = !w_sram_lb;
+    assign o_sram_ub_n = !w_sram_ub;
 
     //===================================================================================
     // Module Instances
@@ -504,6 +524,14 @@ module asic_top
         .p_HWDATA               ( w_cpu_p_HWDATA             ), // [O][32]   P-bus write data
         .p_HRDATA               ( w_cpu_p_HRDATA             ), // [I][32]   P-bus read data
         .p_HREADY               ( w_cpu_p_HREADY             ), // [I][1]    P-bus ready
+        .x_HSEL                 ( w_cpu_x_HSEL               ), // [O][1]    X-bus select
+        .x_HWRITE               ( w_cpu_x_HWRITE             ), // [O][1]    X-bus write enable
+        .x_HTRANS               ( w_cpu_x_HTRANS             ), // [O][2]    X-bus transfer type
+        .x_HSIZE                ( w_cpu_x_HSIZE              ), // [O][3]    X-bus transfer size
+        .x_HADDR                ( w_cpu_x_HADDR              ), // [O][32]   X-bus address
+        .x_HWDATA               ( w_cpu_x_HWDATA             ), // [O][32]   X-bus write data
+        .x_HRDATA               ( w_cpu_x_HRDATA             ), // [I][32]   X-bus read data
+        .x_HREADY               ( w_cpu_x_HREADY             ), // [I][1]    X-bus ready
         .i_hw_irq               ( w_cpu_irq                  )  // [I][6]    Peripheral interrupts
     );
 
@@ -547,115 +575,262 @@ module asic_top
     );
 
     //-----------------------------------------------------------------------------------
-    // Off-chip SRAM: AXI4-Lite slave (16-bit SRAM; SRAM_DATA_WIDTH must be 16)
+    // CPU data bus to AXI4-Lite. An error response reads 0 here and is otherwise dropped: the
+    // cores have no bus-error input.
     //-----------------------------------------------------------------------------------
-    axim_sram
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .A                      ( AXA                        ), // AXI address width
-        .D                      ( 32                         ), // AXI data width
-        .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         )) // SRAM address bus width
-    u_axim_sram_0
-    (   //-----------------------------------------//------------------------------------
-        // Clock and reset                         // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .i_clk                  ( w_soc_clk                  ), // [I][1]          SoC clock
-        .i_rst_n                ( w_cpu_rst_n                ), // [I][1]          Active-low reset (2-FF sync)
-        //-----------------------------------------//------------------------------------
-        // AXI4-Lite slave (TODO Phase 3: crossbar) // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .i_s_axi_awvalid        ( w_axi_sram_awvalid         ), // [I][1]
-        .o_s_axi_awready        ( w_axi_sram_awready         ), // [O][1]
-        .i_s_axi_awaddr         ( w_axi_sram_awaddr          ), // [I][AXA]
-        .i_s_axi_wvalid         ( w_axi_sram_wvalid          ), // [I][1]
-        .o_s_axi_wready         ( w_axi_sram_wready          ), // [O][1]
-        .i_s_axi_wdata          ( w_axi_sram_wdata           ), // [I][32]
-        .i_s_axi_wstrb          ( w_axi_sram_wstrb           ), // [I][4]
-        .o_s_axi_bvalid         ( w_axi_sram_bvalid          ), // [O][1]
-        .i_s_axi_bready         ( w_axi_sram_bready          ), // [I][1]
-        .o_s_axi_bresp          ( w_axi_sram_bresp           ), // [O][2]
-        .i_s_axi_arvalid        ( w_axi_sram_arvalid         ), // [I][1]
-        .o_s_axi_arready        ( w_axi_sram_arready         ), // [O][1]
-        .i_s_axi_araddr         ( w_axi_sram_araddr          ), // [I][AXA]
-        .o_s_axi_rvalid         ( w_axi_sram_rvalid          ), // [O][1]
-        .i_s_axi_rready         ( w_axi_sram_rready          ), // [I][1]
-        .o_s_axi_rdata          ( w_axi_sram_rdata           ), // [O][32]
-        .o_s_axi_rresp          ( w_axi_sram_rresp           ), // [O][2]
-        //-----------------------------------------//------------------------------------
-        // SRAM physical pins                      // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .clk_o                  ( w_sram_clk_o               ), // [O][1]          Clock mirror (unused)
-        .addr_o                 ( o_sram_address             ), // [O][ADDR_WIDTH] Address bus
-        .data_io                ( t_sram_io                  ), // [IO][16]        Bidirectional data
-        .output_enable_o        ( o_sram_oe                  ), // [O][1]          Output enable
-        .write_en_o             ( o_sram_we                  ), // [O][1]          Write enable
-        .chip_enable_o          ( o_sram_ce                  ), // [O][1]          Chip enable
-        .addr_valid_o           ( w_sram_addr_valid          ), // [O][1]          Address valid (unused)
-        .cntl_reg_enable_o      ( w_sram_cntl_reg_en         ), // [O][1]          Ctrl reg enable (unused)
-        .lower_byte_en_o        ( w_sram_lbe                 ), // [O][1]          Lower byte enable (no pin)
-        .upper_byte_en_o        ( w_sram_ube                 ), // [O][1]          Upper byte enable (no pin)
-        .wait_i                 ( 1'b0                       )); // [I][1]          No wait states
+    ahb_to_axim #( .A ( AXA ), .D ( AXD )) u_ahb_to_axim (
+        .clk                    ( w_soc_clk                  ),
+        .rst_n                  ( w_cpu_rst_n                ),
+        .HSEL                   ( w_cpu_x_HSEL               ),
+        .HWRITE                 ( w_cpu_x_HWRITE             ),
+        .HTRANS                 ( w_cpu_x_HTRANS             ),
+        .HSIZE                  ( w_cpu_x_HSIZE              ),
+        .HADDR                  ( w_cpu_x_HADDR              ),
+        .HWDATA                 ( w_cpu_x_HWDATA             ),
+        .HREADY                 ( 1'b1                       ),
+        .HRDATA                 ( w_cpu_x_HRDATA             ),
+        .HREADYOUT              ( w_cpu_x_HREADY             ),
+        .HRESP                  (                            ),
+        .m_axi_awvalid          ( w_m_axi_awvalid            ),
+        .m_axi_awready          ( w_m_axi_awready            ),
+        .m_axi_awaddr           ( w_m_axi_awaddr             ),
+        .m_axi_wvalid           ( w_m_axi_wvalid             ),
+        .m_axi_wready           ( w_m_axi_wready             ),
+        .m_axi_wdata            ( w_m_axi_wdata              ),
+        .m_axi_wstrb            ( w_m_axi_wstrb              ),
+        .m_axi_bvalid           ( w_m_axi_bvalid             ),
+        .m_axi_bready           ( w_m_axi_bready             ),
+        .m_axi_bresp            ( w_m_axi_bresp              ),
+        .m_axi_arvalid          ( w_m_axi_arvalid            ),
+        .m_axi_arready          ( w_m_axi_arready            ),
+        .m_axi_araddr           ( w_m_axi_araddr             ),
+        .m_axi_rvalid           ( w_m_axi_rvalid             ),
+        .m_axi_rready           ( w_m_axi_rready             ),
+        .m_axi_rdata            ( w_m_axi_rdata              ),
+        .m_axi_rresp            ( w_m_axi_rresp              )
+    );
 
     //-----------------------------------------------------------------------------------
-    // UART1 — AXI4-MM UART (fabric stub — TODO Phase 3: connect to AXI-MM crossbar)
+    // Crossbar. Its one master sends single beats. PCIe reaches DDR2 through ddr_arb, not this.
+    //-----------------------------------------------------------------------------------
+    axim_xbar
+    #(  .NM                     ( 1                          ),
+        .NS                     ( NS                         ),
+        .IDW                    ( AXI                        ),
+        .AW                     ( AXA                        ),
+        .DW                     ( AXD                        ),
+        .MAXO                   ( 1                          ),
+        .BASE                   ( AXI_BASE                   ),
+        .MASK                   ( AXI_MASK                   ))
+    u_axim_xbar (
+        .clk                    ( w_soc_clk                  ),
+        .rst_n                  ( w_cpu_rst_n                ),
+        .s_awvalid              ( w_m_axi_awvalid            ),
+        .s_awready              ( w_m_axi_awready            ),
+        .s_awid                 ( '0                         ),
+        .s_awaddr               ( w_m_axi_awaddr             ),
+        .s_awlen                ( 8'd0                       ),
+        .s_awsize               ( 3'd2                       ),
+        .s_awburst              ( 2'b01                      ),
+        .s_wvalid               ( w_m_axi_wvalid             ),
+        .s_wready               ( w_m_axi_wready             ),
+        .s_wdata                ( w_m_axi_wdata              ),
+        .s_wstrb                ( w_m_axi_wstrb              ),
+        .s_wlast                ( 1'b1                       ),
+        .s_bvalid               ( w_m_axi_bvalid             ),
+        .s_bready               ( w_m_axi_bready             ),
+        .s_bid                  (                            ),
+        .s_bresp                ( w_m_axi_bresp              ),
+        .s_arvalid              ( w_m_axi_arvalid            ),
+        .s_arready              ( w_m_axi_arready            ),
+        .s_arid                 ( '0                         ),
+        .s_araddr               ( w_m_axi_araddr             ),
+        .s_arlen                ( 8'd0                       ),
+        .s_arsize               ( 3'd2                       ),
+        .s_arburst              ( 2'b01                      ),
+        .s_rvalid               ( w_m_axi_rvalid             ),
+        .s_rready               ( w_m_axi_rready             ),
+        .s_rid                  (                            ),
+        .s_rdata                ( w_m_axi_rdata              ),
+        .s_rresp                ( w_m_axi_rresp              ),
+        .s_rlast                (                            ),
+        .s_awlock               ( 1'b0                       ),
+        .s_awprot               ( 3'b000                     ),
+        .s_arlock               ( 1'b0                       ),
+        .s_arprot               ( 3'b000                     ),
+        .m_awvalid              ( w_x_axi_awvalid            ),
+        .m_awready              ( w_x_axi_awready            ),
+        .m_awid                 ( w_x_axi_awid               ),
+        .m_awaddr               ( w_x_axi_awaddr             ),
+        .m_awlen                ( w_x_axi_awlen              ),
+        .m_awsize               ( w_x_axi_awsize             ),
+        .m_awburst              ( w_x_axi_awburst            ),
+        .m_wvalid               ( w_x_axi_wvalid             ),
+        .m_wready               ( w_x_axi_wready             ),
+        .m_wdata                ( w_x_axi_wdata              ),
+        .m_wstrb                ( w_x_axi_wstrb              ),
+        .m_wlast                ( w_x_axi_wlast              ),
+        .m_bvalid               ( w_x_axi_bvalid             ),
+        .m_bready               ( w_x_axi_bready             ),
+        .m_bid                  ( w_x_axi_bid                ),
+        .m_bresp                ( w_x_axi_bresp              ),
+        .m_arvalid              ( w_x_axi_arvalid            ),
+        .m_arready              ( w_x_axi_arready            ),
+        .m_arid                 ( w_x_axi_arid               ),
+        .m_araddr               ( w_x_axi_araddr             ),
+        .m_arlen                ( w_x_axi_arlen              ),
+        .m_arsize               ( w_x_axi_arsize             ),
+        .m_arburst              ( w_x_axi_arburst            ),
+        .m_rvalid               ( w_x_axi_rvalid             ),
+        .m_rready               ( w_x_axi_rready             ),
+        .m_rid                  ( w_x_axi_rid                ),
+        .m_rdata                ( w_x_axi_rdata              ),
+        .m_rresp                ( w_x_axi_rresp              ),
+        .m_rlast                ( w_x_axi_rlast              ),
+        .m_awlock               (                            ),
+        .m_awprot               (                            ),
+        .m_arlock               (                            ),
+        .m_arprot               (                            )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // AXI4 to AXI4-Lite, one bridge a slave
+    //-----------------------------------------------------------------------------------
+    for (genvar s = 0; s < NS; s++) begin : g_axil
+        axim_to_axil
+        #(  .IDW                ( AXM                        ),
+            .A                  ( AXA                        ),
+            .D                  ( AXD                        ))
+        u_axim_to_axil (
+            .i_clk              ( w_soc_clk                  ),
+            .i_rst_n            ( w_cpu_rst_n                ),
+            .i_s_axi_awvalid    ( w_x_axi_awvalid[s]         ),
+            .o_s_axi_awready    ( w_x_axi_awready[s]         ),
+            .i_s_axi_awid       ( w_x_axi_awid[s]            ),
+            .i_s_axi_awaddr     ( w_x_axi_awaddr[s]          ),
+            .i_s_axi_awlen      ( w_x_axi_awlen[s]           ),
+            .i_s_axi_awsize     ( w_x_axi_awsize[s]          ),
+            .i_s_axi_awburst    ( w_x_axi_awburst[s]         ),
+            .i_s_axi_wvalid     ( w_x_axi_wvalid[s]          ),
+            .o_s_axi_wready     ( w_x_axi_wready[s]          ),
+            .i_s_axi_wdata      ( w_x_axi_wdata[s]           ),
+            .i_s_axi_wstrb      ( w_x_axi_wstrb[s]           ),
+            .i_s_axi_wlast      ( w_x_axi_wlast[s]           ),
+            .o_s_axi_bvalid     ( w_x_axi_bvalid[s]          ),
+            .i_s_axi_bready     ( w_x_axi_bready[s]          ),
+            .o_s_axi_bid        ( w_x_axi_bid[s]             ),
+            .o_s_axi_bresp      ( w_x_axi_bresp[s]           ),
+            .i_s_axi_arvalid    ( w_x_axi_arvalid[s]         ),
+            .o_s_axi_arready    ( w_x_axi_arready[s]         ),
+            .i_s_axi_arid       ( w_x_axi_arid[s]            ),
+            .i_s_axi_araddr     ( w_x_axi_araddr[s]          ),
+            .i_s_axi_arlen      ( w_x_axi_arlen[s]           ),
+            .i_s_axi_arsize     ( w_x_axi_arsize[s]          ),
+            .i_s_axi_arburst    ( w_x_axi_arburst[s]         ),
+            .o_s_axi_rvalid     ( w_x_axi_rvalid[s]          ),
+            .i_s_axi_rready     ( w_x_axi_rready[s]          ),
+            .o_s_axi_rid        ( w_x_axi_rid[s]             ),
+            .o_s_axi_rdata      ( w_x_axi_rdata[s]           ),
+            .o_s_axi_rresp      ( w_x_axi_rresp[s]           ),
+            .o_s_axi_rlast      ( w_x_axi_rlast[s]           ),
+            .o_m_axi_awvalid    ( w_s_axi_awvalid[s]         ),
+            .i_m_axi_awready    ( w_s_axi_awready[s]         ),
+            .o_m_axi_awaddr     ( w_s_axi_awaddr[s]          ),
+            .o_m_axi_wvalid     ( w_s_axi_wvalid[s]          ),
+            .i_m_axi_wready     ( w_s_axi_wready[s]          ),
+            .o_m_axi_wdata      ( w_s_axi_wdata[s]           ),
+            .o_m_axi_wstrb      ( w_s_axi_wstrb[s]           ),
+            .i_m_axi_bvalid     ( w_s_axi_bvalid[s]          ),
+            .o_m_axi_bready     ( w_s_axi_bready[s]          ),
+            .i_m_axi_bresp      ( w_s_axi_bresp[s]           ),
+            .o_m_axi_arvalid    ( w_s_axi_arvalid[s]         ),
+            .i_m_axi_arready    ( w_s_axi_arready[s]         ),
+            .o_m_axi_araddr     ( w_s_axi_araddr[s]          ),
+            .i_m_axi_rvalid     ( w_s_axi_rvalid[s]          ),
+            .o_m_axi_rready     ( w_s_axi_rready[s]          ),
+            .i_m_axi_rdata      ( w_s_axi_rdata[s]           ),
+            .i_m_axi_rresp      ( w_s_axi_rresp[s]           )
+        );
+    end : g_axil
+
+    //-----------------------------------------------------------------------------------
+    // Off-chip SRAM, 16 bits wide. WSTRB drives LB# and UB#, so a byte write leaves its neighbour.
+    //-----------------------------------------------------------------------------------
+    axim_sram
+    #(  .A                      ( AXA                        ),
+        .D                      ( AXD                        ),
+        .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         ))
+    u_axim_sram_0 (
+        .i_clk                  ( w_soc_clk                  ),
+        .i_rst_n                ( w_cpu_rst_n                ),
+        .i_s_axi_awvalid        ( w_s_axi_awvalid[SRAM]      ),
+        .o_s_axi_awready        ( w_s_axi_awready[SRAM]      ),
+        .i_s_axi_awaddr         ( w_s_axi_awaddr[SRAM] - SRAM_BASE ),
+        .i_s_axi_wvalid         ( w_s_axi_wvalid[SRAM]       ),
+        .o_s_axi_wready         ( w_s_axi_wready[SRAM]       ),
+        .i_s_axi_wdata          ( w_s_axi_wdata[SRAM]        ),
+        .i_s_axi_wstrb          ( w_s_axi_wstrb[SRAM]        ),
+        .o_s_axi_bvalid         ( w_s_axi_bvalid[SRAM]       ),
+        .i_s_axi_bready         ( w_s_axi_bready[SRAM]       ),
+        .o_s_axi_bresp          ( w_s_axi_bresp[SRAM]        ),
+        .i_s_axi_arvalid        ( w_s_axi_arvalid[SRAM]      ),
+        .o_s_axi_arready        ( w_s_axi_arready[SRAM]      ),
+        .i_s_axi_araddr         ( w_s_axi_araddr[SRAM] - SRAM_BASE ),
+        .o_s_axi_rvalid         ( w_s_axi_rvalid[SRAM]       ),
+        .i_s_axi_rready         ( w_s_axi_rready[SRAM]       ),
+        .o_s_axi_rdata          ( w_s_axi_rdata[SRAM]        ),
+        .o_s_axi_rresp          ( w_s_axi_rresp[SRAM]        ),
+        .clk_o                  (                            ),
+        .addr_o                 ( o_sram_address             ),
+        .addr_valid_o           (                            ),
+        .cntl_reg_enable_o      (                            ),
+        .chip_enable_o          ( w_sram_ce                  ),
+        .output_enable_o        ( w_sram_oe                  ),
+        .write_en_o             ( w_sram_we                  ),
+        .lower_byte_en_o        ( w_sram_lb                  ),
+        .upper_byte_en_o        ( w_sram_ub                  ),
+        .data_io                ( t_sram_io                  ),
+        .wait_i                 ( 1'b0                       )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // UART1. It has no interrupt output: software polls STATUS.
     //-----------------------------------------------------------------------------------
     axim_uart
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .CLK_FREQ               ( CLK_FREQ                   )) // SoC clock frequency
-    u_axim_uart_1
-    (   //-----------------------------------------//------------------------------------
-        // AXI global                              // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .s_axim_clk             ( w_soc_clk                  ), // [I][1]   SoC clock
-        .s_axim_rst_n            ( w_cpu_rst_n                 ), // [I][1]   Active-low reset
-        //-----------------------------------------//------------------------------------
-        // AXI write address channel               // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .s_axim_awaddr          ( w_axim_uart1_awaddr        ), // [I][AXA] Write address stub
-        .s_axim_awlen           ( w_axim_uart1_awlen         ), // [I][AXL] Burst length stub
-        .s_axim_awsize          ( w_axim_uart1_awsize        ), // [I][AXS] Burst size stub
-        .s_axim_awburst         ( w_axim_uart1_awburst       ), // [I][AXT] Burst type stub
-        .s_axim_awvalid         ( w_axim_uart1_awvalid       ), // [I][1]   AW valid stub
-        .s_axim_awready         ( w_axim_uart1_awready       ), // [O][1]   AW ready
-        //-----------------------------------------//------------------------------------
-        // AXI write data channel                  // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .s_axim_wdata           ( w_axim_uart1_wdata         ), // [I][AXD] Write data stub
-        .s_axim_wstrb           ( w_axim_uart1_wstrb         ), // [I][AXB] Write strobes stub
-        .s_axim_wlast           ( w_axim_uart1_wlast         ), // [I][1]   Write last stub
-        .s_axim_wvalid          ( w_axim_uart1_wvalid        ), // [I][1]   W valid stub
-        .s_axim_wready          ( w_axim_uart1_wready        ), // [O][1]   W ready
-        //-----------------------------------------//------------------------------------
-        // AXI write response channel              // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .s_axim_bresp           ( w_axim_uart1_bresp         ), // [O][AXR] Write response
-        .s_axim_bvalid          ( w_axim_uart1_bvalid        ), // [O][1]   B valid
-        .s_axim_bready          ( w_axim_uart1_bready        ), // [I][1]   B ready stub
-        //-----------------------------------------//------------------------------------
-        // AXI read address channel                // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .s_axim_araddr          ( w_axim_uart1_araddr        ), // [I][AXA] Read address stub
-        .s_axim_arlen           ( w_axim_uart1_arlen         ), // [I][AXL] Burst length stub
-        .s_axim_arsize          ( w_axim_uart1_arsize        ), // [I][AXS] Burst size stub
-        .s_axim_arburst         ( w_axim_uart1_arburst       ), // [I][AXT] Burst type stub
-        .s_axim_arvalid         ( w_axim_uart1_arvalid       ), // [I][1]   AR valid stub
-        .s_axim_arready         ( w_axim_uart1_arready       ), // [O][1]   AR ready
-        //-----------------------------------------//------------------------------------
-        // AXI read data channel                   // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .s_axim_rdata           ( w_axim_uart1_rdata         ), // [O][AXD] Read data
-        .s_axim_rresp           ( w_axim_uart1_rresp         ), // [O][AXR] Read response
-        .s_axim_rvalid          ( w_axim_uart1_rvalid        ), // [O][1]   R valid
-        .s_axim_rlast           ( w_axim_uart1_rlast         ), // [O][1]   R last
-        .s_axim_rready          ( w_axim_uart1_rready        ), // [I][1]   R ready stub
-        //-----------------------------------------//------------------------------------
-        // UART1 physical pins                     // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .TxD                    ( o_uart1_txd                ), // [O][1]   UART1 transmit
-        .RxD                    ( i_uart1_rxd                )); // [I][1]   UART1 receive
+    #(  .CLK_FREQ               ( CLK_FREQ                   ),
+        .AXA                    ( AXA                        ),
+        .AXD                    ( AXD                        ))
+    u_axim_uart_1 (
+        .s_axim_clk             ( w_soc_clk                  ),
+        .s_axim_rst_n           ( w_cpu_rst_n                ),
+        .s_axim_awvalid         ( w_s_axi_awvalid[UART1]     ),
+        .s_axim_awready         ( w_s_axi_awready[UART1]     ),
+        .s_axim_awaddr          ( w_s_axi_awaddr[UART1]      ),
+        .s_axim_awlen           ( 8'd0                       ),
+        .s_axim_awsize          ( 3'd2                       ),
+        .s_axim_awburst         ( 2'b01                      ),
+        .s_axim_wvalid          ( w_s_axi_wvalid[UART1]      ),
+        .s_axim_wready          ( w_s_axi_wready[UART1]      ),
+        .s_axim_wdata           ( w_s_axi_wdata[UART1]       ),
+        .s_axim_wstrb           ( w_s_axi_wstrb[UART1]       ),
+        .s_axim_wlast           ( 1'b1                       ),
+        .s_axim_bvalid          ( w_s_axi_bvalid[UART1]      ),
+        .s_axim_bready          ( w_s_axi_bready[UART1]      ),
+        .s_axim_bresp           ( w_s_axi_bresp[UART1]       ),
+        .s_axim_arvalid         ( w_s_axi_arvalid[UART1]     ),
+        .s_axim_arready         ( w_s_axi_arready[UART1]     ),
+        .s_axim_araddr          ( w_s_axi_araddr[UART1]      ),
+        .s_axim_arlen           ( 8'd0                       ),
+        .s_axim_arsize          ( 3'd2                       ),
+        .s_axim_arburst         ( 2'b01                      ),
+        .s_axim_rvalid          ( w_s_axi_rvalid[UART1]      ),
+        .s_axim_rready          ( w_s_axi_rready[UART1]      ),
+        .s_axim_rdata           ( w_s_axi_rdata[UART1]       ),
+        .s_axim_rresp           ( w_s_axi_rresp[UART1]       ),
+        .s_axim_rlast           (                            ),
+        .TxD                    ( o_uart1_txd                ),
+        .RxD                    ( i_uart1_rxd                )
+    );
 
 endmodule : asic_top
 `default_nettype wire

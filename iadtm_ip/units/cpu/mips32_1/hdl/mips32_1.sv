@@ -157,6 +157,8 @@
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
 import coprocessor_0_hdl_pkg::CP0_EXC_ADEL,
+       coprocessor_0_hdl_pkg::CP0_EXC_IBE,
+       coprocessor_0_hdl_pkg::CP0_EXC_DBE,
     coprocessor_0_hdl_pkg::CP0_EXC_INT,
     coprocessor_0_hdl_pkg::CP0_EXC_MOD,
     coprocessor_0_hdl_pkg::CP0_EXC_TLBL,

@@ -121,6 +121,14 @@ UART_HDL := \
     $(IADTM_IP)/units/peripheral/uart/hdl/uart_timing_generator.sv \
     $(IADTM_IP)/units/peripheral/uart/hdl/uart_transmitter.sv
 
+AXI_HDL := \
+    $(IADTM_IP)/units/ahb/ahb_to_axim/hdl/ahb_to_axim.sv \
+    $(IADTM_IP)/units/axim/axim_xbar/hdl/axim_xbar_fifo.sv \
+    $(IADTM_IP)/units/axim/axim_xbar/hdl/axim_xbar_arb.sv \
+    $(IADTM_IP)/units/axim/axim_xbar/hdl/axim_xbar_decerr.sv \
+    $(IADTM_IP)/units/axim/axim_xbar/hdl/axim_xbar.sv \
+    $(IADTM_IP)/units/axim/axim_to_axil/hdl/axim_to_axil.sv
+
 MEMORY_HDL := \
     $(IADTM_IP)/units/axim/axim_sram/hdl/sram_controller.sv \
     $(IADTM_IP)/units/axim/axim_sram/hdl/axim_sram.sv \
@@ -133,6 +141,7 @@ ALL_HDL := \
     $(BASIC_LOGIC_HDL) \
     $(FIXED_POINT_HDL) \
     $(FLOATING_POINT_HDL) \
+    $(AXI_HDL) \
     $(UART_HDL) \
     $(MEMORY_HDL) \
     syn/blackbox_stubs.sv \

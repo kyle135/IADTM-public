@@ -12,14 +12,13 @@ An AXI4 N-master x M-slave crossbar (`axim_xbar`) and an AXI4 slave for an exter
 SRAM's `BW_n` pins straight from `WSTRB`: a partial, narrow or unaligned write is one
 SRAM cycle, with no read-modify-write.
 
-This is the Phase-3 fabric planned for `iadtm_asic/IADTM_1000` (`FEAT-046`), but it is
-**not yet wired into `asic_top.sv`**. Its slaves there are AXI4-Lite (`axim_sram`,
-`axim_uart`) and need an AXI4-to-AXI4-Lite bridge. The ASIC's SRAM is asynchronous and
-16 bits wide, so `axim_sram`, not `axim_sync_sram`, drives it; the ASIC is to gain
-`LB#`/`UB#` pins for that (see `ISSUES.md`).
+`iadtm_asic/IADTM_1000/hdl/asic_top.sv` uses `axim_xbar` (`FEAT-046`, 2026-12-22) with one
+master, the CPU's data bus through `ahb_to_axim`, and two slaves, `axim_sram` and
+`axim_uart`, each behind an [`axim_to_axil`](../axim_to_axil/README.md) bridge. The ASIC's
+SRAM is asynchronous and 16 bits wide, so `axim_sram`, not `axim_sync_sram`, drives it.
 
 **Maturity:** **Simulation Verified** (self-checking random regression and mutation
-check under Verilator 5.020; not synthesized; no hardware or ASIC bring-up)
+check under Verilator 5.020, bench also under 5.052; not synthesized; no hardware)
 
 ---
 
@@ -108,13 +107,13 @@ to four bursts across slaves.
 | `scripts/mutate.sh` (13 injected RTL bugs) | 13/13 caught |
 | `scripts/run.sh SEED NOPS PL0 WL0 PL1 WL1` | one run with chosen timing; `+perf +perf_slv=N` on the binary measures throughput |
 
+`NM` = 1 with 32-bit data runs in the ASIC's `make sim-axi` (2026-12-22), single beats only.
+
 Not done: synthesis, gate-level simulation, formal AXI checks, `NM`/`NS` above 2 (lint
 only), vendor SRAM models.
 
 ## Known Issues / TODO
 
-- Not instantiated in `iadtm_asic/IADTM_1000/hdl/asic_top.sv`; the ASIC's slaves need an
-  AXI4-to-AXI4-Lite bridge (`FEAT-046`).
 - No register slices for timing closure.
 - One slave at a time per master: a master streaming to two slaves at once waits at each
   switch.
@@ -126,4 +125,5 @@ only), vendor SRAM models.
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
+| 2026-12-22 | `HASHHASH` | `axim_xbar_arb` used its `IW` before declaring it, which slang (and so the synthesis flow) rejects; `IW` is now a derived parameter. No change in behaviour; the bench passes in Verilator 5.052. Used in `asic_top` (`FEAT-046`). |
 | 2026-12-18 | `2c840034` | New unit (`FEAT-046`): `axim_xbar`, `axim_sync_sram`, their bench and the regression and mutation scripts. |

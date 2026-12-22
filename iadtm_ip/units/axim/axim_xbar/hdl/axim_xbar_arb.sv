@@ -3,7 +3,8 @@
 // grant is frozen so the AXI VALID/payload stay stable until the handshake,
 // even if a higher-priority requester appears.
 module axim_xbar_arb #(
-  parameter int N = 2
+  parameter int N  = 2,
+  parameter int IW = (N > 1) ? $clog2(N) : 1    // derived (do not override)
 ) (
   input  logic          clk,
   input  logic          rst_n,
@@ -12,8 +13,6 @@ module axim_xbar_arb #(
   output logic          any,
   output logic [IW-1:0] gnt_idx
 );
-  localparam int IW = (N > 1) ? $clog2(N) : 1;
-
   logic          locked;
   logic [IW-1:0] lock_idx, ptr;
   logic [IW-1:0] rr_idx;

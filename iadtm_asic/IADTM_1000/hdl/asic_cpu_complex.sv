@@ -11,6 +11,7 @@
 //
 //        0x0000_0000 .. 0x0FFF_FFFF  DDR2         i_* (fetches) and d_* (data)
 //        0x1000_0000 .. 0x1000_FFFF  Peripherals  p_* (data only)
+//        0x1100_0000 .. 0x11FF_FFFF  AXI fabric   x_* (data only): external SRAM and UART1
 //        0x1FC0_0000 .. 0x1FC0_FFFF  Boot ROM     here; fetches use its port B
 //        0x1FFE_0000 .. 0x1FFE_00FF  IRQ masks, IPIs and run control, inside mips32_1x4
 //
@@ -63,6 +64,17 @@ module asic_cpu_complex
     input  wire [31:0]  p_HRDATA,               // Read data
     input  wire         p_HREADY,               // Transfer ready
     //------------------------------------------//---------------------------------------
+    // AXI fabric AHB master                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire         x_HSEL,                 // Select: high only in the clock its address phase ends
+    output wire         x_HWRITE,               // Write enable
+    output wire [ 1:0]  x_HTRANS,               // Transfer type
+    output wire [ 2:0]  x_HSIZE,                // Transfer size
+    output wire [31:0]  x_HADDR,                // Address
+    output wire [31:0]  x_HWDATA,               // Write data
+    input  wire [31:0]  x_HRDATA,               // Read data
+    input  wire         x_HREADY,               // Transfer ready
+    //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire [ 5:0]  i_hw_irq                // Peripheral lines, masked per core inside
@@ -70,6 +82,8 @@ module asic_cpu_complex
 
     localparam logic [31:0] BOOT_BASE = 32'h1FC0_0000; // As ahb_decoder's slave 0
     localparam logic [31:0] BOOT_MASK = 32'hFFFF_0000; // 64 KB
+    localparam logic [31:0] XBAR_BASE = 32'h1100_0000; // AXI fabric
+    localparam logic [31:0] XBAR_MASK = 32'hFF00_0000; // 16 MB
 
     // Instruction bus of the four cores
     wire         w_i_HSEL;
@@ -87,6 +101,12 @@ module asic_cpu_complex
     wire [ 3:0]  w_d_HPROT;
     wire [31:0]  w_d_HADDR, w_d_HWDATA, w_d_HRDATA;
     wire         w_d_HREADY;
+
+    // Data bus behind the AXI fabric's window
+    wire         w_x_stall;                     // The fabric holds the data phase
+    reg          r_x_dp;                        // Data phase belongs to the fabric
+    wire [31:0]  w_dec_HRDATA;                  // u_decoder's response
+    wire         w_dec_HREADY;
 
     // Boot ROM, data side
     wire         w_boot_HSEL, w_boot_HWRITE;
@@ -157,20 +177,36 @@ module asic_cpu_complex
     end
 
     //-----------------------------------------------------------------------------------
-    // Data side
+    // Data side: the AXI fabric's window is taken here, the rest by u_decoder. u_decoder has no
+    // HREADY input, so it sees no address phase while the fabric holds the data phase.
     //-----------------------------------------------------------------------------------
+    assign x_HSEL      = w_d_HSEL && w_d_HREADY && ((w_d_HADDR & XBAR_MASK) == XBAR_BASE);
+    assign x_HWRITE    = w_d_HWRITE;
+    assign x_HTRANS    = w_d_HTRANS;
+    assign x_HSIZE     = w_d_HSIZE;
+    assign x_HADDR     = w_d_HADDR;
+    assign x_HWDATA    = w_d_HWDATA;
+    assign w_x_stall   = r_x_dp && !x_HREADY;
+    assign w_d_HRDATA  = r_x_dp ? x_HRDATA : w_dec_HRDATA;
+    assign w_d_HREADY  = r_x_dp ? x_HREADY : w_dec_HREADY;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : XBAR_DATA_PHASE
+        if (!i_rst_n)         r_x_dp <= 1'b0;
+        else if (w_d_HREADY)  r_x_dp <= x_HSEL;
+    end
+
     ahb_decoder u_decoder (
         .clk                    ( i_clk                      ),
         .rst_n                  ( i_rst_n                    ),
-        .m_HSEL                 ( w_d_HSEL                   ),
+        .m_HSEL                 ( w_d_HSEL && !w_x_stall     ),
         .m_HWRITE               ( w_d_HWRITE                 ),
         .m_HTRANS               ( w_d_HTRANS                 ),
         .m_HSIZE                ( w_d_HSIZE                  ),
         .m_HPROT                ( w_d_HPROT                  ),
         .m_HADDR                ( w_d_HADDR                  ),
         .m_HWDATA               ( w_d_HWDATA                 ),
-        .m_HRDATA               ( w_d_HRDATA                 ),
-        .m_HREADY               ( w_d_HREADY                 ),
+        .m_HRDATA               ( w_dec_HRDATA               ),
+        .m_HREADY               ( w_dec_HREADY               ),
         .s0_HSEL                ( w_boot_HSEL                ),
         .s0_HWRITE              ( w_boot_HWRITE              ),
         .s0_HTRANS              ( w_boot_HTRANS              ),

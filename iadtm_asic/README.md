@@ -7,7 +7,7 @@
 
 This document defines the features to pursue, their proposed implementation order, and the evidence needed to close each item. It consolidates the ASIC development tracker and the SoC feature inventory into one roadmap.
 
-The four-core MIPS target and removal of the standalone NPU are established decisions. Priorities below are a proposed development sequence; they do not establish an approved first-silicon feature set or imply that listed features are already implemented. Section 7 records what the repository holds today; historical claims that nothing in the repository backs are marked there. Open work is tracked in the [central issue index](../ISSUES.md): `BUG-018` (no complete synthesis run on record), and `FEAT-046` (the AXI fabric and the SRAM byte-enable pins).
+The four-core MIPS target and removal of the standalone NPU are established decisions. Priorities below are a proposed development sequence; they do not establish an approved first-silicon feature set or imply that listed features are already implemented. Section 7 records what the repository holds today; historical claims that nothing in the repository backs are marked there. Open work is tracked in the [central issue index](../ISSUES.md): `BUG-018` (no complete synthesis run on record).
 
 ## 1. Target and priorities
 
@@ -301,14 +301,14 @@ This section compares the earlier tracker's statements with the repository on 20
 | Subject | Repository today | Still open |
 | --- | --- | --- |
 | CPU complex | `asic_top` instantiates `asic_cpu_complex`: the four cores of `mips32_1x4`, the address decoder and the boot ROM. Core 0 runs at reset; cores 1 to 3 are held until software sets their `CORE_RUN` bit. Instruction, data and peripheral AHB buses are connected. EJTAG, debug, NMI and soft reset are tied off | PCIe writes into DDR2 are not snooped by the L1 caches |
-| Elaboration | The 103-file manifest is complete, and the four-core `asic_top` elaborates with no errors in slang (yowasp-yosys, 2026-12-21). `make check` (Verilator 5.052) passes (2026-12-21, CHANGELOG 6.21) | Attach the log to a revision (VER-01) |
+| Elaboration | The 109-file manifest is complete, and `asic_top` elaborates with no errors in slang (pyslang, 2026-12-22). `make check` (Verilator 5.052) passes (2026-12-22, CHANGELOG 6.53) | Attach the log to a revision (VER-01) |
 | Synthesis | No complete `make synthesize_design` run is on record. The earlier generic count of 285,422 hierarchy cells has no report and predates the current RTL | `BUG-018`, ASIC-01 |
 | CPU area and timing | `mips32_1x2` alone, mapped to `sky130_fd_sc_hd` before placement (2026-12-19): 185,175 cells, 1.747 mm², 17,088 flip-flops, without the boot ROM; a cycle takes about 20 ns with the FPU's 25-cycle paths left out ([`mips32_1x2` README](../iadtm_ip/units/cpu/mips32_1x2/README.md#9-synthesis-results)) | Same figures for the four-core `asic_top` (`BUG-018`). Each core of `mips32_1x4` has a 4 KB instruction and a 4 KB data cache, 32 KB in all, against two caches of four lines before; with no SRAM macros they would become flip-flops (MEM-02, MEM-04) |
 | Black boxes | Two: `ddr2_controller` and `pcie_endpoint`. The caches are real RTL | MEM-06, ASIC-03; PCIe is deferred (EXT-IO-04) |
 | Clock and reset | The SoC runs on the `i_clk` pin, with the reset pin synchronized to it by `reset_synchronizer`; `ddr2_controller` takes that clock and drives none. `CLK_FREQ` (100 MHz) sets UART1's rate and must match the pin | REL-01: no PLL, and `clock_reset_controller` is not instantiated |
 | Boot ROM | The chip has its own program, `IADTM_1000/sw/boot_rom.S`: it checks DDR2, starts cores 1 to 3 once to count them, and puts them back in reset. The synthesis build reads it as constants (`hdl/boot_rom_image_pkg.sv`); its area is not measured | MEM-01 |
-| UART1 and off-chip SRAM | Instantiated, but their AXI inputs are tied off, and the SRAM has no `LB#`/`UB#` pins. The crossbar exists as `axim_xbar` (simulation only) and is not wired in | `FEAT-046` |
-| Simulation | `make sim` builds `asic_top` with `SYNTHESIS` and models of the two black boxes: the boot ROM prints its banner before DDR2 is ready, `DDR OK` and `CORES 4` after, and starts again after a reset (10 checks, Verilator 5.052). `make sim-cores` runs four programs at once, from DDR2 and the ROM: separate and shared data, byte writes to one word, LL/SC, interrupts between cores, eight interrupts from a running Timer0 routed to one core, a UART0 lock and repeated hold and release, with DDR2 always ready and with it stalling (34 checks each) | CPU-03, VER-01. No operating system or long random run |
+| UART1 and off-chip SRAM | On the CPU's data bus since 2026-12-22 (`FEAT-046`, closed): `ahb_to_axim`, `axim_xbar` (one master, two slaves) and an `axim_to_axil` bridge for each of `axim_sram` and `axim_uart`. The SRAM's pins are `CE#`, `OE#`, `WE#`, `LB#` and `UB#`, all active low, so a byte store changes one byte. Data accesses only, uncached; an access to a hole in the window reads 0. Simulated, not synthesized | An SRAM access is one `i_clk` long with no wait states, so the SRAM and pads must answer within a clock (10 ns at 100 MHz). No instruction fetch from the SRAM. UART1 has no interrupt. PCIe cannot reach either |
+| Simulation | `make sim` builds `asic_top` with `SYNTHESIS` and models of the two black boxes: the boot ROM prints its banner before DDR2 is ready, `DDR OK` and `CORES 4` after, and starts again after a reset (10 checks, Verilator 5.052). `make sim-cores` runs four programs at once, from DDR2 and the ROM: separate and shared data, byte writes to one word, LL/SC, interrupts between cores, eight interrupts from a running Timer0 routed to one core, a UART0 lock and repeated hold and release, with DDR2 always ready and with it stalling (34 checks each). `make sim-axi` runs `sw/axi_test.S` against a model of a 16-bit asynchronous SRAM and a UART at the pins: word, byte, halfword and unaligned stores, the SRAM's last word and the holes around it, UART1 both ways, and four cores storing bytes in the same SRAM words (22 checks, with and without DDR2 stalls) | CPU-03, VER-01. No operating system or long random run |
 | Physical flow | None recorded: there is no `pnr/` directory. `make librelane` from the shared `tools.mk` is the full flow, never recorded as run here | ASIC-04 |
 
 ### 7.1. Address map as decoded
@@ -317,7 +317,9 @@ This section compares the earlier tracker's statements with the repository on 20
 | --- | --- | --- | --- |
 | Boot ROM | `0x1FC0_0000` | 64 KiB | Physical window inside `asic_cpu_complex`, on both its data path and its instruction path (the reset fetch is served there, not by `ddr_arb`) |
 | Peripherals | `0x1000_0000` | 64 KiB | Decoded by `ahb_decoder` in `asic_cpu_complex`. `periph_top` uses GPIO `0x000`, UART0 `0x040` and Timer0 `0x080` (its interrupt holds until `TIMER_STAT`, `0x08C`, is written with 1); `0x0C0` up is reserved |
-| DDR2 | `0x0000_0000` | 256 MiB | `kseg0` `0x8000_0000` and `kseg1` `0xA000_0000`, for data and fetches; simulated with all four cores in `asic_top_cores_tb`. Moved from `0x8000_0000` on 2026-12-21, which `kseg0` and `kseg1` could not reach. A data read outside the four windows still gets 0 with no error, and a fetch outside the boot ROM goes to `ddr_arb` (DEC-02) |
+| Off-chip SRAM | `0x1100_0000` | 512 KiB | `kseg1` `0xB100_0000`. The size follows `SRAM_ADDRESS_WIDTH` (18; at most 22). 16 bits wide: a word is two accesses |
+| UART1 | `0x1180_0000` | 64 bytes | `kseg1` `0xB180_0000`; registers in the [`axim_uart` README](../iadtm_ip/units/axim/axim_uart/README.md). The rest of `0x1100_0000`-`0x11FF_FFFF` answers with an error inside the fabric: reads give 0, writes do nothing |
+| DDR2 | `0x0000_0000` | 256 MiB | `kseg0` `0x8000_0000` and `kseg1` `0xA000_0000`, for data and fetches; simulated with all four cores in `asic_top_cores_tb`. Moved from `0x8000_0000` on 2026-12-21, which `kseg0` and `kseg1` could not reach. A data read outside these windows still gets 0 with no error, and a fetch outside the boot ROM goes to `ddr_arb` (DEC-02) |
 | Interrupts and run control | `0x1FFE_0000` | 256 bytes | Inside `mips32_1x4`: interrupt routing, interrupts between cores, `START_PC` (`0x80`) and `CORE_RUN` (`0xC0`); see the [`mips32_1x4` README](../iadtm_ip/units/cpu/mips32_1x4/README.md) |
 
 This is the current RTL, not a frozen bus map (DEC-02). As a documented MIPS implementation example, Microchip's PIC32MZ starts at virtual `0xBFC0_0000`, corresponding to physical `0x1FC0_0000`; see [processor initialization](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/PIC32/mz-arch-cpu-overview/exception-mechanism/processor-initialization/). `mips32_1x4` uses the same reset address.
@@ -328,13 +330,14 @@ This is the current RTL, not a frozen bus map (DEC-02). As a documented MIPS imp
 | --- | --- |
 | ASIC top | `iadtm_asic/IADTM_1000/hdl/asic_top.sv` |
 | CPU complex | `iadtm_asic/IADTM_1000/hdl/asic_cpu_complex.sv`, `iadtm_ip/units/cpu/mips32_1x4/` |
-| Boot ROM and four-core test programs | `iadtm_asic/IADTM_1000/sw/` |
+| Boot ROM, four-core test and SRAM/UART1 test programs | `iadtm_asic/IADTM_1000/sw/` |
 | GPIO/UART0/Timer0 subsystem | `iadtm_ip/units/ahb/periph_top/` |
 | AXI UART1 | `iadtm_ip/units/axim/axim_uart/` |
 | SRAM interface controller | `iadtm_ip/units/axim/axim_sram/` |
+| AXI fabric | `iadtm_ip/units/ahb/ahb_to_axim/`, `iadtm_ip/units/axim/axim_xbar/`, `iadtm_ip/units/axim/axim_to_axil/` |
 | DDR arbiter | `iadtm_ip/units/memory/ddr_arb/` |
 | Synthesis manifest and stubs | `iadtm_asic/IADTM_1000/syn/sources.mk`, `blackbox_stubs.sv` (`asic_top.ys` is no longer used by the Makefile) |
-| Testbenches | `iadtm_asic/IADTM_1000/hvl/`: `asic_top_tb.sv`, `asic_top_cores_tb.sv`, and the black box models in `asic_top_models.sv` |
+| Testbenches | `iadtm_asic/IADTM_1000/hvl/`: `asic_top_tb.sv`, `asic_top_cores_tb.sv`, `asic_top_axi_tb.sv`, and the black box models in `asic_top_models.sv` |
 | Tool pins | `iadtm_asic/IADTM_1000/syn/tools.lock`, checked by `tool_manifest.sh` |
 | Build entry point | `iadtm_asic/IADTM_1000/Makefile` |
 | Existing diagram | `iadtm_asic/IADTM_1000/doc/CHIP_DESIGN_REV0.vsdx` |

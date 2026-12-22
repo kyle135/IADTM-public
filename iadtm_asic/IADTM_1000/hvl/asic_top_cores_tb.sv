@@ -31,7 +31,8 @@ module asic_top_cores_tb;
         .t_ddr2_dq ( w_dq ), .t_ddr2_dqs_p ( w_dqs_p ), .t_ddr2_dqs_n ( w_dqs_n ), .o_ddr2_odt (),
         .i_pcie_refclk ( 1'b0 ), .i_pcie_perst_n ( 1'b0 ), .i_pcie_rxp ( '0 ), .i_pcie_rxn ( '0 ),
         .o_pcie_txp (), .o_pcie_txn (),
-        .o_sram_address (), .t_sram_io ( w_sram ), .o_sram_oe (), .o_sram_we (), .o_sram_ce (),
+        .o_sram_address (), .t_sram_io ( w_sram ), .o_sram_ce_n (), .o_sram_oe_n (), .o_sram_we_n (),
+        .o_sram_lb_n (), .o_sram_ub_n (),
         .o_uart0_txd ( w_txd0 ), .i_uart0_rxd ( 1'b1 ), .o_uart1_txd ( w_txd1 ), .i_uart1_rxd ( 1'b1 ),
         .o_gpio ( w_gpio ), .o_gpio_oe (), .i_gpio ( '0 ),
         .o_ddr2_init_done ( w_ddr_ok ), .o_pcie_link_up (), .o_heartbeat ( w_heartbeat )
