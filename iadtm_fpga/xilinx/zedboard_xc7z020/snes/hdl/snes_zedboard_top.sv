@@ -26,7 +26,8 @@
 //      SW5 up: BTNU / BTND are the volume (below), not Up and Down. BTNC: reset.
 //      Y and Select are on the USB controllers only.
 //      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
-//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      interlaced look on the same timing, the dark lines swapping every frame (ALTERNATE,
+//      since 2026-12-21); BTNU / BTND step the amount (16 levels, none to
 //      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
 //      too, they are the volume's.
 //
@@ -351,7 +352,8 @@ module snes_zedboard_top
         .CLK_HZ         ( 21_477_272        ),
         .W              ( 5                 ),
         .USE_DE         ( 1'b0              ),
-        .HS_ODD         ( 1'b1              )
+        .HS_ODD         ( 1'b1              ),
+        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( w_clk             ),
         .i_mode         ( w_sw[6]           ),

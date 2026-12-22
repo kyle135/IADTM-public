@@ -28,7 +28,8 @@
 //      Audio: the PSG's stereo samples through the ADAU1761 codec (adau1761_out) to the
 //      headphone and line-out jacks, 41.95 kHz; MCLK is the master clock.
 //      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
-//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
+//      interlaced look on the same timing, the dark lines swapping every frame (ALTERNATE,
+//      since 2026-12-21); BTNU / BTND step the amount (16 levels, none to
 //      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
 //      too, they are the volume's.
 //      Select is on the USB controllers only.
@@ -248,7 +249,8 @@ module tg16_zedboard_top
 
     zedboard_scanlines #(
         .CLK_HZ         ( 21_477_272        ),
-        .W              ( 8                 )
+        .W              ( 8                 ),
+        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( w_clk             ),
         .i_mode         ( w_scan_mode       ),

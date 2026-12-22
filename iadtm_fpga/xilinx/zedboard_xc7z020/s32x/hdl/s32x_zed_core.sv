@@ -458,7 +458,8 @@ module s32x_zed_core
 
     zedboard_scanlines #(
         .CLK_HZ         ( CLK_HZ            ),
-        .W              ( 4                 )
+        .W              ( 4                 ),
+        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( i_clk             ),
         .i_mode         ( w_sw[6]           ),

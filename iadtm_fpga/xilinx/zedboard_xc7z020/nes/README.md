@@ -106,7 +106,7 @@ The core's benches run from [`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip
 | SW0 / SW1 (up = pressed) | Pad A / B |
 | SW7 (up = pressed) | Pad Start. Select is on the USB controllers only (it was SW6 until 2026-12-21) |
 | SW5 + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv), as on every ZedBoard console): with SW5 up, BTNU / BTND step it 3 dB up and down (16 levels, mute to 0 dB, -12 dB after configuration) instead of the D-pad's Up and Down, and the LEDs show the level as a bar |
-| SW6 + BTNU / BTND | Scanlines ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv), as on every ZedBoard console): with SW6 up, every second VGA line is darkened for an interlaced look; the timing stays 640 x 480 progressive. BTNU / BTND step the amount up and down (16 levels, none to black, level 8 (47% brightness) after configuration) instead of the D-pad's Up and Down, and the LEDs show it as a bar. SW6 down turns it off and keeps the level. With SW5 up too, the buttons and LEDs are the volume's |
+| SW6 + BTNU / BTND | Scanlines ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv), as on every ZedBoard console): with SW6 up, every second VGA line is darkened for an interlaced look, and the dark lines swap every frame (`ALTERNATE`, since 2026-12-21: nearer to real interlace, with a 30 Hz flicker); the timing stays 640 x 480 progressive. BTNU / BTND step the amount up and down (16 levels, none to black, level 8 (47% brightness) after configuration) instead of the D-pad's Up and Down, and the LEDs show it as a bar. SW6 down turns it off and keeps the level. With SW5 up too, the buttons and LEDs are the volume's |
 | USB controllers (iCESugar PMOD-USBHOST in JC) | SNES-style USB controllers through [`../hdl/zedboard_usb_pad.sv`](../hdl/zedboard_usb_pad.sv), beside the buttons and switches: A or X = A, B or Y = B, Select, Start, the D-pad. LD6 lights when one is ready. A single controller is player 1 in either socket; with two, the top socket is player 1 and the bottom one player 2 |
 | SW2-SW4 | Not used (until 2026-12-08 SW2 and SW3 were the volume) |
 | PmodSD in JA | The game's SD card (above) |
@@ -135,7 +135,7 @@ With `Castlevania III - Dracula's Curse`, built with `make bit NES_ROM=<path to 
 5. SW7 up, then down (Start): the title / game-start screens.
 6. In play: the D-pad buttons move Trevor; SW0 up, then down (A): he jumps; SW1 (B): he attacks.
 7. Plug a USB controller into the PMOD-USBHOST in JC: LD6 comes on, and the controller plays Trevor.
-8. SW6 up: every second line goes darker, the LEDs show four lit; BTNU darkens them to black, BTND lightens them
+8. SW6 up: every second line goes darker (which lines changes every frame, so they flicker slightly), the LEDs show four lit; BTNU darkens them to black, BTND lightens them
    until the picture is as before. The picture must not shift or lose sync as SW6 moves. SW6 down: normal picture.
 9. BTNC: back to the intro.
 
