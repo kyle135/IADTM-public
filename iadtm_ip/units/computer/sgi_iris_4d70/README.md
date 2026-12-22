@@ -304,7 +304,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
-| 0.16 | 2026-12-22 | _pending_ | Gate 6: the memory controller with byte parity in RTL (`hdl/ip4_mem.sv`), checked against `ip4sim.py` with `make mem_check`. |
+| 0.16 | 2026-12-22 | `09bb09d` | Gate 6: the memory controller with byte parity in RTL (`hdl/ip4_mem.sv`), checked against `ip4sim.py` with `make mem_check`. |
 | 0.15 | 2026-12-21 | `94be114` | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
 | 0.14 | 2026-12-21 | `6ca6e0c` | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |
 | 0.13 | 2026-12-22 | `776c90e` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |
