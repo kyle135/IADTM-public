@@ -47,7 +47,7 @@
 //      VDP1 reaches that buffer. At a change a draw under way is broken off, and one
 //      starts if PTM = 10. If the erase is late the draw waits, as the erase goes first on the
 //      memory port (ss_vdp1_mem), and so do the CPU's accesses to that framebuffer.
-//  Date:        2026-12-16
+//  Date:        2026-12-21 (step 7: the CPU's access is registered before the memory port)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vdp1
@@ -268,32 +268,42 @@ module ss_vdp1
 
     //-----------------------------------------------------------------------------------
     // The CPU: VRAM and the framebuffer being drawn (2.1), a longword at a time. A write
-    // is done when the memory takes it.
+    // is done when the memory takes it. The access is held in registers for a clock
+    // (C_REQ) before it asks the memory: the bus path to it is long (Gate 6 step 7 build).
     //-----------------------------------------------------------------------------------
-    typedef enum logic [1:0] { C_IDLE, C_READ, C_DONE } cpu_t;
+    typedef enum logic [1:0] { C_IDLE, C_REQ, C_READ, C_DONE } cpu_t;
     cpu_t        r_cpu;
     logic [31:0] r_cpu_dat;
-    wire         w_cpu_fb = (i_b_sel == 2'd1);
+    logic        r_c_fb, r_c_we;
+    logic [18:2] r_c_ofs;
+    logic [3:0]  r_c_be;
+    logic [31:0] r_c_wdat;
     wire         w_cpu_on = i_b_req && !w_reg && r_cpu == C_IDLE;
 
-    assign c_req[1]   = w_cpu_on && |i_b_be && !(w_cpu_fb && w_er_late);
-    assign c_we[1]    = i_b_we;
-    assign c_adr[1]   = w_cpu_fb ? {1'b1, r_dbuf, i_b_ofs[17:3]} : {1'b0, i_b_ofs[18:3]};
+    assign c_req[1]   = r_cpu == C_REQ && !(r_c_fb && w_er_late);
+    assign c_we[1]    = r_c_we;
+    assign c_adr[1]   = r_c_fb ? {1'b1, r_dbuf, r_c_ofs[17:3]} : {1'b0, r_c_ofs[18:3]};
     assign c_len[1]   = '0;
-    assign c_wdat[1]  = {2{i_b_wdat}};
-    assign c_wstrb[1] = i_b_ofs[2] ? {4'd0, i_b_be} : {i_b_be, 4'd0};
+    assign c_wdat[1]  = {2{r_c_wdat}};
+    assign c_wstrb[1] = r_c_ofs[2] ? {4'd0, r_c_be} : {r_c_be, 4'd0};
 
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_cpu <= C_IDLE; r_cpu_dat <= '0;
+            r_c_fb <= 1'b0; r_c_we <= 1'b0; r_c_ofs <= '0; r_c_be <= '0; r_c_wdat <= '0;
         end else begin
             unique case (r_cpu)
                 C_IDLE: if (w_cpu_on) begin
-                    if (i_b_be == 4'd0) r_cpu <= C_DONE;
-                    else if (c_gnt[1])  r_cpu <= i_b_we ? C_DONE : C_READ;
+                    r_c_fb   <= (i_b_sel == 2'd1);
+                    r_c_we   <= i_b_we;
+                    r_c_ofs  <= i_b_ofs[18:2];
+                    r_c_be   <= i_b_be;
+                    r_c_wdat <= i_b_wdat;
+                    r_cpu    <= (i_b_be == 4'd0) ? C_DONE : C_REQ;
                 end
+                C_REQ: if (c_gnt[1]) r_cpu <= r_c_we ? C_DONE : C_READ;
                 C_READ: if (c_rvalid[1]) begin
-                    r_cpu_dat <= i_b_ofs[2] ? w_rdat[31:0] : w_rdat[63:32];
+                    r_cpu_dat <= r_c_ofs[2] ? w_rdat[31:0] : w_rdat[63:32];
                     r_cpu     <= C_DONE;
                 end
                 default: if (!i_b_req) r_cpu <= C_IDLE;

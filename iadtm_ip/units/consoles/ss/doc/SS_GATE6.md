@@ -279,7 +279,8 @@ scene, each dot comes out of the RTL as out of `vdp2_ref.py`.
 - **The BIOS:** a frame in which it draws with VDP1, against both models' picture of its state.
 - **The build:** timing met, and fit checkpoint 2 recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints).
 
-**In simulation (2026-12-21).** Both checks pass. The build and the board are still open.
+**In simulation and built (2026-12-21).** Both checks pass and the ZedBoard image meets timing.
+The board run is still open.
 
 - **`sw/cpu/vdp1.S` (`make vdp1_frames`):** four pictures from the master, as `vdp2.S` makes
   for Gate 5. For each one, VDP1 stops drawing and the display goes off. The CPU fills VRAM, colour
@@ -309,6 +310,15 @@ scene, each dot comes out of the RTL as out of `vdp2_ref.py`.
   matches the RTL's in all 131,072 words, and `vdp2_ref.py` shows it with 0 of 71,680 dots
   different from the RTL's frame (CRC-32 F1B01B06). The frame at V-blank 200 is therefore made by
   both models from the BIOS's writes alone.
+- **The build (`make bit`):** the first build missed timing by 7.8 ns (39.5 MHz). The CPU's
+  access to VDP1's memory went from the SH-2 or the SCU through the C-bus, VDP1's memory
+  arbiter and the clash check of `ss_v1_axi` in one clock. `ss_vdp1.sv` now holds the access in
+  registers for a clock (state C_REQ) before it asks the memory: one clock more for each CPU
+  access to VDP1's memory, none for drawing. `vdp1_scenes`, `vdp1_frames` and `bios_check` pass
+  again with it. The second build meets timing at 57.23 MHz (setup slack 0.239 ns, hold
+  0.024 ns): 33,837 LUTs (63.6%), 14,252 registers, 133 of 140 block RAM tiles, 15 DSPs. Fit
+  checkpoint 2 is recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints). The image includes
+  the SW6 scanlines of `zedboard_scanlines.sv`.
 
 ## Decisions marked VERIFY
 

@@ -151,7 +151,7 @@ D1 again at each one:
 | Checkpoint | Contents | LUTs | Block RAM | Decision |
 | --- | --- | --- | --- | --- |
 | After Gate 2 (2026-12-13) | 2 × `hit_sh2`, out of context | 21,591 (40.6%) | 0 (caches in LUT RAM) | ZedBoard (the user, 2026-12-14), though the total estimate is now 57,600-79,600 LUTs: the savings below come first, then the fallbacks |
-| After Gate 6 | + SCU, VDP1, VDP2 basics | — | — | — |
+| After Gate 6 (2026-12-21) | + SCU, VDP1, VDP2 basics: the whole ZedBoard image, placed and routed | 33,837 (63.6%); slices 79.1%, registers 14,252 (13.4%), DSP 15 | 133 of 140 tiles (95.0%) | ZedBoard stays: timing met at 57.23 MHz. Block RAM is now the tighter limit, with 7 tiles left for the SCSP and the rest of VDP2 |
 | After Gate 8 | + SCSP, full VDP2 | — | — | — |
 
 Savings found at checkpoint 1: the caches in block RAM (about 1,000 LUTs a core) and a
