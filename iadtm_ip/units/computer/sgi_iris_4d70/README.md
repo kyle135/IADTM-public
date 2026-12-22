@@ -4,8 +4,9 @@
 through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
 boots a program from a SCSI disk image. The core and board are chosen (Gate 3) and the core
 has its R3000 caches and bus errors in simulation (Gate 4); of the board's own chips,
-the serial chip, the timer, the local I/O registers, the NVRAM with its clock and the
-memory controller with parity have RTL (Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+the serial chip, the timer, the local I/O registers, the NVRAM with its clock, the
+memory controller with parity and the SCSI (WD33C93, disks, DMA) have RTL (Gate 6),
+simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -282,8 +283,30 @@ hardware that is only roughly right fails again at a later gate.
         on the RTL will show whether any of this matters.
       - How the 36-bit words (data and flags) go into the QMTECH board's 32 MB, 16-bit SDRAM
         is left to the board's top level. VME slave access to RAM belongs to the VME interface.
-- [ ] The WD33C93 SCSI controller, the SAA1099 sound chip and the VME interface, or stubs
-      that answer the PROM.
+- [x] The SCSI: [`hdl/ip4_scsi.sv`](hdl/ip4_scsi.sv) holds the board's SCSI DMA address
+      registers, the WD33C93 ([`hdl/ip4_wd33c93.sv`](hdl/ip4_wd33c93.sv)) and the disks
+      ([`hdl/ip4_scsi_disk.sv`](hdl/ip4_scsi_disk.sv)) on a 512-byte block port. As in the
+      model, there is no SCSI bus: a Select-and-Transfer runs its command on an emulated disk
+      (INQUIRY, TEST UNIT READY, REQUEST SENSE, READ CAPACITY, MODE SENSE, MODE SELECT, READ
+      and WRITE (6 and 10) and the no-data commands) and moves the data by DMA through
+      `ip4_mem`, or through the Data register. `make scsi_check` replays what
+      [`tools/scsi_vectors.py`](tools/scsi_vectors.py) does on `ip4sim.py` with disk images:
+      register accesses, every command, random CDBs, counts, LUNs and CDB sizes, polled and
+      DMA transfers, and master resets. Seeds 1, 4, 5 and 6 (one disk, a CD-ROM, three disks
+      twice): 116,078 reads, 142,868 writes and the interrupt line after each, 138 master
+      resets, 1,177,600 RAM words and the disk images match; seeds 7 and 9-12 pass too. Of 16
+      fault copies, each fails on at least one seed (ten ran on seeds 2-4, six on 1, 4, 5
+      and 6). Where it differs from the model:
+      - Each access waits until the chip has finished its own work; the model does a command
+        at once, so a driver that polls mid-transfer sees BSY here.
+      - A command written while one is running is ignored, and a Reset command during a
+        polled transfer ends it. The model keeps state across these, which drivers do not do,
+        so the vectors leave them out; also Data writes during a polled read.
+      - The disks' blocks are on a block port; the SD card behind it is the board's top level.
+        A write that ends inside a block reads the block first and writes it whole.
+      - The model's own fix: a polled read of 0 bytes left its transfer open, so a later Data
+        read raised a second completion interrupt. It now ends once (`tools/scsi.py`).
+- [ ] The SAA1099 sound chip and the VME interface, or stubs that answer the PROM.
 - [ ] `sgi_iris_4d70`, with every block, lints.
 
 Gates 7-14 have not started.
@@ -304,6 +327,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.17 | 2026-12-22 | _pending_ | Gate 6: the SCSI DMA registers, the WD33C93 and its disks in RTL (`hdl/ip4_scsi.sv`), checked against `ip4sim.py` with `make scsi_check`. |
 | 0.16 | 2026-12-22 | `09bb09d` | Gate 6: the memory controller with byte parity in RTL (`hdl/ip4_mem.sv`), checked against `ip4sim.py` with `make mem_check`. |
 | 0.15 | 2026-12-21 | `94be114` | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
 | 0.14 | 2026-12-21 | `6ca6e0c` | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |

@@ -203,8 +203,9 @@ class Wd33c93:
                 self.pending = ('in', n - len(data))
                 if self.fifo:
                     self.regs[AUX_STATUS] |= ASR_DBR
-                else:
-                    self.finish(self.pending[1])
+                else:                           # no data: done now, once (a later Data
+                    rest, self.pending = self.pending[1], None  # read must not end it again)
+                    self.finish(rest)
         elif direction == 'out':
             want = t.out_length(cdb)
             take = min(want, n) if n else want

@@ -20,12 +20,15 @@ NVRAM_SEEDS   ?= 1 2 3
 NVRAM_COUNT   ?= 3000
 MEM_SEEDS     ?= 1 2 3
 MEM_COUNT     ?= 20000
+SCSI_SEEDS    ?= 1 4 5 6
+SCSI_COUNT    ?= 1500
 
 help:
 	@echo "SGI IRIS 4D/70 (FEAT-088). Targets:"
 	@echo "  lio_check   ip4_lio (local I/O registers) against ip4sim.py, seeds $(LIO_SEEDS)"
 	@echo "  nvram_check ip4_nvram (NVRAM and DS1215 clock) against ip4sim.py, seeds $(NVRAM_SEEDS)"
 	@echo "  mem_check   ip4_mem (memory controller with parity) against ip4sim.py, seeds $(MEM_SEEDS)"
+	@echo "  scsi_check  ip4_scsi (WD33C93, disks, SCSI DMA) against ip4sim.py, seeds $(SCSI_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
 # reference model. One build per seed: the PROM contents are parameters.
@@ -68,7 +71,23 @@ mem_check:
 	  grep -q 'RESULT: PASS' $$d/sim_$$s.log; \
 	done
 
+# The SCSI block: tools/scsi_vectors.py makes the vectors, the disk images before and
+# after, and the targets' parameters. One build per seed (the targets are parameters).
+scsi_check:
+	set -e; for s in $(SCSI_SEEDS); do \
+	  d=obj_dir_scsi_$$s; mkdir -p $$d; \
+	  $(PYTHON) $(SGI_IRIS_4D70_DIRECTORY)/tools/scsi_vectors.py --seed $$s --count $(SCSI_COUNT) \
+	    --dir $$d 2> /dev/null; \
+	  $(VERILATOR) --binary --timing -Wall -Wno-fatal -Wno-TIMESCALEMOD -sv -I$$d \
+	    --top-module ip4_scsi_tb --Mdir $$d -o sim \
+	    $(SGI_IRIS_4D70_HDL_DIRECTORY)/ip4_scsi_disk.sv $(SGI_IRIS_4D70_HDL_DIRECTORY)/ip4_wd33c93.sv \
+	    $(SGI_IRIS_4D70_HDL_DIRECTORY)/ip4_scsi.sv $(SGI_IRIS_4D70_HDL_DIRECTORY)/ip4_mem.sv \
+	    $(SGI_IRIS_4D70_HVL_DIRECTORY)/ip4_scsi_tb.sv > $$d/build.log 2>&1; \
+	  (cd $$d && ./sim +VECTORS=vectors.txt +verilator+seed+$$s) | tee $$d/sim.log | grep -E 'RESULT|FAIL'; \
+	  grep -q 'RESULT: PASS' $$d/sim.log; \
+	done
+
 clean:
 	-rm -rf obj_dir_*
 
-.PHONY: help clean lio_check nvram_check mem_check
+.PHONY: help clean lio_check nvram_check mem_check scsi_check
