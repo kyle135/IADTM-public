@@ -94,4 +94,4 @@ platform's "verify" note, which a build cannot settle; the two being swapped wou
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-22 | `c6299e3` | Created (`FEAT-088` Gate 9): the board top level, the SDRAM and microSD bridges, pins and timing constraints; simulated, not built. |
-| 0.2 | 2026-12-22 | _pending_ | SGI's PROM reaches its prompt on the simulated image and boots from the card; the Quartus build meets timing. |
+| 0.2 | 2026-12-22 | `cef4784` | SGI's PROM reaches its prompt on the simulated image and boots from the card; the Quartus build meets timing. |
