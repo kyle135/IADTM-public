@@ -133,8 +133,9 @@ module s32x_zed_core
     //------------------------------------------//---------------------------------------
     // Monitor over JTAG (the PS's GPIO)        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire           i_mon_sel,            // Not synchronised
-    output logic [63:0]   o_mon,                // 0: the PCs, {slave, master}; 1: {0, frames, status}
+    input  wire  [ 1:0]   i_mon_sel,            // Not synchronised
+    output logic [63:0]   o_mon,                // 0: the PCs, {slave, master}; 1: {0, frames, status};
+                                                // 2, 3: the FIFO's debug counts and data (s32x_dreq)
     //------------------------------------------//---------------------------------------
     // Monitor (benches)                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -391,6 +392,7 @@ module s32x_zed_core
     wire signed [15:0] w_snd_l, w_snd_r;
     wire          w_ram_err, w_aden;
     wire  [31:0]  w_pc [2];
+    wire  [127:0] w_dbg;
 
     /* verilator lint_off PINCONNECTEMPTY */
     s32x #(
@@ -429,7 +431,8 @@ module s32x_zed_core
         .i_pad2_type   ( r_pad_type    ), .i_pad2        ( r_pad2        ),
         .i_th          ( 3'b111        ),
         .o_aden        ( w_aden        ), .o_sh2_retire  (               ),
-        .o_sh2_pc      ( w_pc          ), .o_halted      ( o_halted      ));
+        .o_sh2_pc      ( w_pc          ), .o_halted      ( o_halted      ),
+        .o_dbg         ( w_dbg         ));
     /* verilator lint_on PINCONNECTEMPTY */
 
     assign o_run    = r_run;
@@ -557,15 +560,20 @@ module s32x_zed_core
     // Monitor: what xsdb can read while the console runs
     //-----------------------------------------------------------------------------------
     logic [15:0]          r_frames;             // VGA frames since power-on or BTNC
-    logic [1:0]           r_sel_s;
+    logic [1:0]           r_sel_s [2];
     always_ff @(posedge i_clk) begin : MONITOR
-        r_sel_s <= {r_sel_s[0], i_mon_sel};
+        r_sel_s[0] <= i_mon_sel;                // Asynchronous (a false path in the XDC)
+        r_sel_s[1] <= r_sel_s[0];
         if (!i_rst_n)     r_frames <= '0;
         else if (o_frame) r_frames <= r_frames + 16'd1;
-        o_mon <= r_sel_s[1] ? {32'd0, r_frames, 6'd0, o_sd_loaded, w_aden, o_halted,
-                               w_wr_err, w_sd_fault, w_cache_err, w_ram_err, o_no_rom,
-                               r_ac_ready_s[1], r_run}
-                            : {w_pc[1], w_pc[0]};
+        case (r_sel_s[1])
+            2'd0: o_mon <= {w_pc[1], w_pc[0]};
+            2'd1: o_mon <= {32'd0, r_frames, 6'd0, o_sd_loaded, w_aden, o_halted,
+                            w_wr_err, w_sd_fault, w_cache_err, w_ram_err, o_no_rom,
+                            r_ac_ready_s[1], r_run};
+            2'd2: o_mon <= w_dbg[127:64];
+            2'd3: o_mon <= w_dbg[63:0];
+        endcase
     end : MONITOR
 
 endmodule : s32x_zed_core

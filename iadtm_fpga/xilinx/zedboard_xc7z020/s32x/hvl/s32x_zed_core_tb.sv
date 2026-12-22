@@ -37,7 +37,8 @@ module s32x_zed_core_tb;
     always @(posedge clk) clk_codec <= !clk_codec;
     always #5 clk_100 = !clk_100;
 
-    logic        rst_n = 0, ps_rst_n = 0, mon_sel = 0;
+    logic        rst_n = 0, ps_rst_n = 0;
+    logic [1:0]  mon_sel = 0;
     logic [3:0]  btn = '0;
     logic [7:0]  sw  = '0;
     wire  [7:0]  led;
@@ -154,6 +155,12 @@ module s32x_zed_core_tb;
     int          y = -1, x = 0, sub = 0, div = 4;
     logic [11:0] pic [0:H-1][0:W-1];
     bit          seen [logic [11:0]];
+    int          every = 0;             // +every=N: write every Nth frame's picture
+    string       ppmdir = ".";          // +ppmdir=<dir>: where
+    initial begin
+        void'($value$plusargs("every=%d", every));
+        void'($value$plusargs("ppmdir=%s", ppmdir));
+    end
 
     always @(posedge clk) begin : CONSOLE
         ihs_q <= u_core.w_hsync_n;
@@ -187,6 +194,19 @@ module s32x_zed_core_tb;
                 vs_bad++; $display("vsync period %0d at frame %0d", cyc - last_vs, vframe);
             end
             last_vs = cyc;
+            // +every=N +ppmdir=<dir>: the VGA picture of every Nth frame, for long game runs
+            if (run && every > 0 && vframe > 2 && vframe % every == 0) begin : DUMP
+                int fd; string fn;
+                fn = $sformatf("%s/v%05d.ppm", ppmdir, vframe);
+                fd = $fopen(fn, "wb");
+                $fwrite(fd, "P6\n%0d %0d\n255\n", W, H);
+                for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < W; xx++)
+                    $fwrite(fd, "%c%c%c", 17 * pic[yy][xx][11:8], 17 * pic[yy][xx][7:4], 17 * pic[yy][xx][3:0]);
+                $fclose(fd);
+                $display("frame %0d: %s; SH-2 PCs %08h %08h; %0d dots differ from the console's", vframe, fn,
+                         u_core.w_pc[0], u_core.w_pc[1], dot_bad);
+                $fflush();
+            end
             if (run) vframe++;
             y = -1;
         end
@@ -238,7 +258,7 @@ module s32x_zed_core_tb;
         string rom_path, desc_path, ppm;
         int frames, fd, colours, btnc_at, button_at;
         bit use_sd;
-        logic [63:0] m0, m1;
+        logic [63:0] m0, m1, m2, m3;
         frames = 20; btnc_at = -1; button_at = -1;
         void'($value$plusargs("frames=%d", frames));
         void'($value$plusargs("btnc=%d", btnc_at));
@@ -306,6 +326,11 @@ module s32x_zed_core_tb;
         wait (vframe == frames);
         mon_sel = 0; repeat (10) @(posedge clk); m0 = mon;
         mon_sel = 1; repeat (10) @(posedge clk); m1 = mon;
+        mon_sel = 2; repeat (10) @(posedge clk); m2 = mon;
+        mon_sel = 3; repeat (10) @(posedge clk); m3 = mon;
+        $display("FIFO: %0d words pushed, %0d refused, %0d popped, %0d empty reads; OR pushed %04h, OR read %04h, last %04h %04h",
+                 m2[63:48], m2[47:32], m2[31:16], m2[15:0], m3[63:48], m3[47:32], m3[31:16], m3[15:0]);
+        if (m2 != u_core.w_dbg[127:64] || m3 != u_core.w_dbg[63:0]) $fatal(1, "FAIL: monitor pages 2 and 3");
         for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < W; xx++) seen[pic[yy][xx]] = 1;
         colours = seen.num();
         if ($value$plusargs("ppm=%s", ppm)) begin

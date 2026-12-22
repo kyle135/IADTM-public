@@ -122,7 +122,8 @@ module s32x
     output logic          o_aden,               // The 32X is on
     output logic [ 1:0]   o_sh2_retire,         // SH-2 instructions {slave, master}
     output logic [31:0]   o_sh2_pc [2],         // SH-2 PCs: master, slave
-    output logic          o_halted              // The 68000 halted (double bus fault)
+    output logic          o_halted,             // The 68000 halted (double bus fault)
+    output logic [127:0]  o_dbg                 // The FIFO's debug counters (s32x_dreq)
 );
 
     //-----------------------------------------------------------------------------------
@@ -271,7 +272,8 @@ module s32x
         .i_fb_full ( c_s_full ), .i_fb_empty ( c_s_empty ),
         .o_pwm_l ( c_pwm_l ), .o_pwm_r ( c_pwm_r             ),
         .o_aden  ( o_aden  ), .o_res_n ( c_res_n             ), .o_fm    ( c_fm     ),
-        .o_rv    ( c_rv    ), .o_bank  ( c_bank              ), .o_irl   ( c_irl    )
+        .o_rv    ( c_rv    ), .o_bank  ( c_bank              ), .o_irl   ( c_irl    ),
+        .o_dbg   ( o_dbg   )
     );
 
     //-----------------------------------------------------------------------------------

@@ -4,8 +4,8 @@
 # program; the console is not stopped.
 #   xsdb s32x_read.tcl [<hw_server url>]
 # Prints each SH-2's program counter eight times (00xx_xxxx the boot ROM, 06xx_xxxx the SDRAM,
-# 02xx_xxxx the cartridge, C0xx_xxxx the cache; bit 29 set: uncached), the VGA frame rate and
-# the status bits.
+# 02xx_xxxx the cartridge, C0xx_xxxx the cache; bit 29 set: uncached), the VGA frame rate,
+# the status bits and the DREQ FIFO's counts (twice, 0.5 s apart).
 set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
 if {[catch {connect -url tcp:$url}]} { connect }
 targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
@@ -13,9 +13,9 @@ targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
 set GPIO 0xE000A000
 proc rd {a} { return [expr {"0x[lindex [mrd -force [format 0x%X $a]] 1]"}] }
 proc wr {a v} { mwr -force [format 0x%X $a] [format 0x%X $v] }
-# EMIO 0 is an output (bank 2: DIRM 0x284, OEN 0x288, DATA 0x48)
-wr [expr {$GPIO + 0x284}] 0x1
-wr [expr {$GPIO + 0x288}] 0x1
+# EMIO 1:0 are outputs, the page (bank 2: DIRM 0x284, OEN 0x288, DATA 0x48)
+wr [expr {$GPIO + 0x284}] 0x3
+wr [expr {$GPIO + 0x288}] 0x3
 proc result {sel} {
     global GPIO
     wr [expr {$GPIO + 0x48}] $sel
@@ -43,5 +43,14 @@ foreach {bit name good} {
     8 "32X on (ADEN)" 1             9 "cartridge from the SD card" -} {
     set v [expr {($b >> $bit) & 1}]
     puts [format "%-28s %d%s" $name $v [expr {$good ne "-" && $v != $good ? "   <-- not as expected" : ""}]]
+}
+# Pages 2 and 3: the DREQ FIFO since reset (s32x_dreq's debug counters, 16 bits, wrapping)
+foreach t {0 1} {
+    lassign [result 2] c1 c0
+    lassign [result 3] d1 d0
+    puts [format "FIFO: %u pushed, %u refused, %u popped, %u empty reads; OR pushed %04X, OR read %04X, last %04X %04X" \
+        [expr {($c1 >> 16) & 0xFFFF}] [expr {$c1 & 0xFFFF}] [expr {($c0 >> 16) & 0xFFFF}] [expr {$c0 & 0xFFFF}] \
+        [expr {($d1 >> 16) & 0xFFFF}] [expr {$d1 & 0xFFFF}] [expr {($d0 >> 16) & 0xFFFF}] [expr {$d0 & 0xFFFF}]]
+    after 500
 }
 disconnect

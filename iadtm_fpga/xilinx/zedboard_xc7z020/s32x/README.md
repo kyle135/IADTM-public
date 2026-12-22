@@ -17,8 +17,8 @@ SD card. This page says what is different; the rest is there. It also runs plain
 | Top level | [`hdl/s32x_zedboard_top.sv`](hdl/s32x_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/s32x_zed_core.sv`](hdl/s32x_zed_core.sv), with the Mega Drive's [`md_ddr_cart`](../md/hdl/md_ddr_cart.sv) and [`md_vga_doubler`](../md/hdl/md_vga_doubler.sv) and the PS1's two-port PS wrapper, [`ps1_zedboard_ps7`](../ps1/hdl/ps1_zedboard_ps7.sv) |
 | Constraints | [`syn/s32x_zedboard.xdc`](syn/s32x_zedboard.xdc) |
 | Clocks | As the Mega Drive: one MMCM, 53.693182 MHz for the whole console and 26.846591 MHz for the codec. The SH-2s run on the master clock, 3 of every 7 clocks (23.011 MHz) |
-| Resources | 45,837 LUTs (86%), 12,960 slices (97%), 21,861 registers (21%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-20, with the SH-2s' SCI, CHANGELOG 6.10; 45,143 LUTs before it) |
-| Timing | Setup slack 0.319 ns, hold 0.036 ns at 53.69 MHz (2026-12-20, with the SCI; 0.412 ns with `mot_68000` rev 1.41 before it, 0.094 ns earlier that day), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path of the rev 1.41 build: the master SH-2's fetch address to the write enable of the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
+| Resources | 46,684 LUTs (88%), 13,097 slices (98%), 22,216 registers (21%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-22, with the DREQ FIFO in flip-flops and its debug counters; 45,837 LUTs with the SCI on 2026-12-20, CHANGELOG 6.10) |
+| Timing | Setup slack 0.125 ns, hold 0.035 ns at 53.69 MHz (2026-12-22, `XILINX_IMPL_EXPLORE=1`; the default directives missed by 0.069 ns), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the master SH-2's fetch address to the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
 
 ## Build and run
 
@@ -26,7 +26,7 @@ SD card. This page says what is different; the rest is there. It also runs plain
 make bit                    # Synthesis, place and route, bitstream (only if timing is met)
 make program                # ps7_init, the demo cartridge into the DDR, the bitstream: xsdb over J17 ("PROG")
 make program ROM=<game.32x> # The same with a cartridge image of up to 4 MB
-make read                   # The running console: frame rate, SH-2 program counters, error bits
+make read                   # The running console: frame rate, SH-2 program counters, error bits, DREQ FIFO counts
 make sim [SIM_FRAMES=20]    # Verilator: s32x_zed_core with modelled DDR ports; build/sim/frame.ppm is the last frame
 make -j5 sim_check          # sim, then from an SD card image, with BTNC, with the reset button, with no descriptor
 make sd_image [ROM=...]     # build/sd/s32x_sd.img, the card for the PmodSD in JA
@@ -66,6 +66,9 @@ As the [Mega Drive's](../md/README.md#board-connections), but for:
 | LD4 | SD card error, or an error on either DDR port |
 
 `make read` shows over JTAG what the LEDs cannot ([`sw/s32x_read.tcl`](sw/s32x_read.tcl)); the console keeps running.
+Its last two lines, half a second apart, count the DREQ FIFO's words since reset: pushed by the 68000, refused (FIFO
+full or no transfer on), read by an SH-2, and read while empty, then the OR of all words pushed and read and the last
+of each. In a game that uses the FIFO, the two ORs and the two last words should match.
 
 ## Board test
 
@@ -87,6 +90,12 @@ On 2026-12-20 the demo passed steps 3 to 8, but LD4 was on and `make read` marke
 fixed the same day (`BUG-092`, `mot_68000` rev 1.41, now 0 on the board), and the SD card error below.
 `make program ROM=<image>` then ran `After Burner Complete` (2 MB, from the DDR): the title screen, the music and the
 game, with the pad.
+
+On 2026-12-22 `Knuckles' Chaotix` (3 MB) showed the Mega Drive's planes but none of the 32X's pictures: no HUD,
+rings or characters. Every word the SH-2s read from the DREQ FIFO was 0, so the command lists the 68000 sends each
+frame arrived empty. Vivado 2024.2 had removed the FIFO's 8 x 16 array from the netlist; it does so only in this whole
+design, and the simulation was right. With the array in flip-flops (`s32x_dreq`), the HUD, rings and characters show,
+and `make read` gives matching ORs and last words.
 
 ## Known faults
 

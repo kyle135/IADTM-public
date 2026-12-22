@@ -54,12 +54,21 @@ module s32x_dreq
     output logic [23:1]   o_src,
     output logic [23:0]   o_dst,
     output logic [15:0]   o_len,
-    output logic [15:0]   o_fifo                // The word the SH-2 reads
+    output logic [15:0]   o_fifo,               // The word the SH-2 reads
+    //------------------------------------------//---------------------------------------
+    // Debug, counted since reset               // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [63:0]   o_dbg_cnt,            // {pushes, refused, pops, empty reads}
+    output logic [63:0]   o_dbg_dat             // {OR pushed, OR read, last pushed, last read}
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
+    // Flip-flops, not distributed RAM: in the whole ZedBoard design, Vivado 2024.2's
+    // synthesis reports this array as RAM32M x 3 and then drops it without a message, so
+    // every word read is 0 (Chaotix's command lists arrive empty). Alone, the module keeps it.
+    (* ram_style = "registers" *)
     logic [15:0]  r_mem [8];                    // Blocks 0-3 and 4-7
     logic [ 2:0]  r_wptr, r_rptr;
     logic [ 1:0]  r_blocks;                     // Full blocks, the one being read included
@@ -131,6 +140,37 @@ module s32x_dreq
         if (!i_rst_n)   r_last <= 16'd0;
         else if (c_pop) r_last <= o_fifo;
     end : WORDS
+
+    //-----------------------------------------------------------------------------------
+    // Debug counters (16 bits, wrapping) and data seen
+    //-----------------------------------------------------------------------------------
+    logic [15:0]  r_n_push, r_n_refused, r_n_pop, r_n_empty;
+    logic [15:0]  r_or_push, r_or_pop, r_last_push, r_last_pop;
+    wire          w_fifo_wr = i_m_wr && (i_m_adr == 4'h9);
+
+    always_ff @(posedge i_clk) begin : DEBUG
+        if (!i_rst_n) begin
+            r_n_push  <= '0; r_n_refused <= '0; r_n_pop  <= '0; r_n_empty   <= '0;
+            r_or_push <= '0; r_or_pop    <= '0; r_last_push <= '0; r_last_pop <= '0;
+        end
+        else begin
+            if (c_push) begin
+                r_n_push    <= r_n_push + 16'd1;
+                r_or_push   <= r_or_push | i_m_dat;
+                r_last_push <= i_m_dat;
+            end
+            if (w_fifo_wr && !c_push) r_n_refused <= r_n_refused + 16'd1;
+            if (i_s_pop) begin
+                r_or_pop   <= r_or_pop | o_fifo;
+                r_last_pop <= o_fifo;
+                if (c_pop) r_n_pop   <= r_n_pop + 16'd1;
+                else       r_n_empty <= r_n_empty + 16'd1;
+            end
+        end
+    end : DEBUG
+
+    assign o_dbg_cnt = {r_n_push, r_n_refused, r_n_pop, r_n_empty};
+    assign o_dbg_dat = {r_or_push, r_or_pop, r_last_push, r_last_pop};
 
 endmodule : s32x_dreq
 `default_nettype wire

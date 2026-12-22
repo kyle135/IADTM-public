@@ -222,7 +222,7 @@ module s32x_zedboard_top
         .i_ram_bresp    ( w_ram_bresp       ),
         .i_ram_bvalid   ( w_ram_bvalid      ),
         .o_ram_bready   ( w_ram_bready      ),
-        .i_mon_sel      ( w_gpio[0]         ),
+        .i_mon_sel      ( w_gpio[1:0]       ),
         .o_mon          ( w_mon             ),
         .o_sd_cs        ( o_sd_cs           ),
         .o_sd_sclk      ( o_sd_sclk         ),

@@ -97,7 +97,8 @@ module s32x_sys
     output logic          o_dreq1,              // Request to DMA channel 1 (PWM)
     output logic signed [15:0] o_pwm_l,         // The PWM's sound, for s32x_snd
     output logic signed [15:0] o_pwm_r,
-    output logic [ 3:0]   o_irl [2]             // 0 none; master, slave
+    output logic [ 3:0]   o_irl [2],            // 0 none; master, slave
+    output logic [127:0]  o_dbg                 // s32x_dreq's debug {counts, data}
 );
 
     //-----------------------------------------------------------------------------------
@@ -152,7 +153,8 @@ module s32x_sys
         .i_m_be  ( i_m_be  ), .i_m_dat ( i_m_dat ),
         .i_s_pop ( i_s_rd && (i_s_adr == 7'h09) ), .o_dreq0 ( o_dreq0 ),
         .o_68s   ( c_68s   ), .o_full  ( c_full  ),
-        .o_src   ( c_src   ), .o_dst   ( c_dst   ), .o_len   ( c_len   ), .o_fifo ( c_fifo )
+        .o_src   ( c_src   ), .o_dst   ( c_dst   ), .o_len   ( c_len   ), .o_fifo ( c_fifo ),
+        .o_dbg_cnt ( o_dbg[127:64] ), .o_dbg_dat ( o_dbg[63:0] )
     );
 
     //-----------------------------------------------------------------------------------
