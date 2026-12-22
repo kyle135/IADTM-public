@@ -9,8 +9,8 @@ MuseLab/iCESugar **PMOD-VGA v1.1** (also sold under other names, such as FireChi
 colours). The same picture goes to the ZedBoard's own VGA port, so the module can be
 compared with a known-good output on the same monitor.
 
-**Status: not yet built or run.** The RTL, constraints and build entry point are
-written but have not been through Vivado, a simulator or the board. The pin order comes
+**Status: simulated, not yet built with Vivado or run on the board.** The bench passes and
+Yosys synthesises the design (see [Verification](#verification)). The pin order comes
 from the module's schematic; see [Pin order](#pin-order) for how to check it.
 
 ## The module
@@ -36,6 +36,7 @@ the module the same way.
 | `hdl/vga_pmod_pattern.sv` | Test patterns, 4:4:4, registered one clock after the raster position |
 | `../../../display/vga/hdl/vga_syn_counters.sv` | 640 x 480 raster timing (from the file list; not copied) |
 | `syn/vga_pmod_zedboard.xdc` | ZedBoard pins: GCLK, BTNC, switches, LEDs, the module on JA/JB, the VGA port |
+| `hvl/vga_pmod_zedboard_tb.sv` | Self-checking bench (`make verilator_all`) |
 | `inc/iCESugar_vga_filelist.mk`, `Makefile` | Repository build entry point |
 | `README.md` | This file |
 
@@ -108,4 +109,8 @@ end of the ladder is the MSB, so check it on the board:
 
 ## Verification
 
-`hvl/vga_pmod_zedboard_tb.sv` (`make verilator_all`, passes in Verilator 5.48) measures the 640x480 timing from HS and VS alone (800 x 525, HS 96 clocks, VS 2 lines, active window 144 clocks and 35 lines after the sync edges), checks all four patterns and the eight solid colours pixel for pixel, that the Pmod pins equal the VGA pins and that SW5 reverses only the Pmod bits, the LEDs and BTNC. Not yet synthesised or run on the board.
+`hvl/vga_pmod_zedboard_tb.sv` (`make verilator_all`, passes in Verilator 5.48, and in 5.052 on 2026-12-22: 26 checks, 30 frames) measures the 640x480 timing from HS and VS alone (800 x 525, HS 96 clocks, VS 2 lines, active window 144 clocks and 35 lines after the sync edges), checks all four patterns and the eight solid colours pixel for pixel, that the Pmod pins equal the VGA pins and that SW5 reverses only the Pmod bits, the LEDs and BTNC. It uses the divide-by-four clock that stands in for the MMCM outside Vivado, so the MMCM is not simulated.
+
+Yosys 0.72 `synth_xilinx` (2026-12-22, with `XILINX_VIVADO` defined, so with the MMCM) maps the design with no latches and no `check` problems: 88 flip-flops, 116 LUTs, 8 CARRY4, 1 MMCM. That is synthesis only: no placement, routing or timing. The XDC's 46 pin sites match Digilent's `Zedboard-Master.xdc`.
+
+Open: the Vivado build (`make xilinx_bit`: timing, IOB packing, bitstream) and the board, including which end of the module's ladder is the MSB.

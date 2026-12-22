@@ -13,8 +13,8 @@ also have a ZedBoard (Zynq-7000) top, and `sipeed_btn4`, `sipeed_sd_reader`,
 DCM and ODDR2 cells for its 250 Mbit/s outputs, and `sipeed_sd_reader`'s MMCM, the RTL
 uses no vendor primitives. Basys 2 constraints are `syn/<unit>_basys2.ucf`, and
 `make xilinx_ise_synth` targets its XC3S100E-4CP132; ZedBoard constraints are
-`syn/<top>_zedboard.xdc`. Only `iCESugar_microphone`, `iCESugar_ethernet` and `iCESugar_usbhost` have a
-checked-in simulation bench. 🔌 marks a unit that has worked on the board; each unit's README records its
+`syn/<top>_zedboard.xdc`. Every unit has a simulation bench
+(`make verilator_all`); `sipeed_led8` and `digilent_sd` run the one of the unit they share RTL with. 🔌 marks a unit that has worked on the board; each unit's README records its
 hardware results.
 
 | Unit | Add-on module | Header (Basys 2 unless noted) |
@@ -33,7 +33,7 @@ hardware results.
 | [`sipeed_dvi`](sipeed_dvi/README.md) 🔌 | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod; 🔌 on the ZedBoard | Basys 2: JA (row D2N..CKN), JB (row D2P..CKP), both rows by equal-length jumpers; ZedBoard: JD (plugged straight in) |
 | [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display | ZedBoard: JC (module), JA (DTx2) |
 | [`digilent_sd`](digilent_sd/README.md) 🔌 | Digilent PmodSD (microSD in SPI mode, read only), ZedBoard only; the `sipeed_sd_reader` design with its own constraints | ZedBoard: JC (module), JA (DTx2, optional) |
-| [`iCESugar_vga`](iCESugar_vga/README.md) | MuseLab/iCESugar PMOD-VGA v1.1 (two 74HCT245s, 4-bit R-2R ladders, DE-15), two 12-pin Pmods; ZedBoard only, 640x480 test patterns also on the on-board VGA port. Not yet built or run | ZedBoard: JA (J2: R, B), JB (J3: G, HS, VS) |
+| [`iCESugar_vga`](iCESugar_vga/README.md) | MuseLab/iCESugar PMOD-VGA v1.1 (two 74HCT245s, 4-bit R-2R ladders, DE-15), two 12-pin Pmods; ZedBoard only, 640x480 test patterns also on the on-board VGA port. Simulated; not yet built with Vivado or run | ZedBoard: JA (J2: R, B), JB (J3: G, HS, VS) |
 | [`iCESugar_usbhost`](iCESugar_usbhost/README.md) | MuseLab/iCESugar PMOD-USBHOST v1.0 (two USB-A sockets, 5 V boost, no USB chip), a 12-pin Pmod; ZedBoard only: a USB 1.1 full/low-speed HID (and XInput pad, in simulation) host in the fabric (`usbh_phy`, `usbh_xact`, `usbh_hid_host`), one port per socket. **Hardware Verified** 2026-12-09 (a low-speed SNES-style USB controller, both sockets); bench passes in xsim. Its [bring-up](iCESugar_usbhost/doc/USB_BRINGUP.md) is written up as an illustrated lesson | ZedBoard: JC |
 
 Vendor schematics and datasheets are not kept in the repository; each unit's
