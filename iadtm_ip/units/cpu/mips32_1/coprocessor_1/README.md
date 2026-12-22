@@ -79,6 +79,14 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
    LDC1/SDC1. Checked by the PS1's `fpa_double` program, against the same reference
    model; the binary64 units are checked against the host's double arithmetic by
    `make host_check` in `math/floating_point`.
+10. `R2010 = 1` (with `R3000A = 1`; the core's `FPA_R2010`): the **R2010 FPA** of the SGI
+   4D/70. FCR0 reads `0x200`. The FPA remembers the pair and format of its latest
+   arithmetic or conversion result, trapped or not, and a CVT.S.D or CVT.D.S that reads
+   that pair in the other format is E. MOV, ABS, NEG and a trapped compare leave this latch;
+   a completed compare clears it; it lapses while the pair holds another value. The rule is
+   inferred from the 4D/70 PROM's FPU test
+   ([analysis](../../../computer/sgi_iris_4d70/doc/prom_analysis.md#fpu-test)), not from a
+   data sheet. Checked by the core's `make verilator_r2010_check`.
 
 LWC1/SWC1 go through `data_memory`.
 

@@ -203,6 +203,21 @@ verilator_r3000_check:
 	for s in 1 2 3 4 5 6 7 8; do for w in 0 3 12; do ./obj_dir_r3000/sim +HEX=obj_dir_r3000/test.hex +SEED=$$s +WAIT=$$w || exit 1; done; done | tee r3000_check.log
 	@test $$(grep -c 'SIMULATION PASS' r3000_check.log) = 24
 
+# The FPA as an R2010 (FPA_R2010 = 1): random operations, with the last-result latch, against
+# r3010_ref.py and the SGI 4D/70 model's FPU
+R2010_SEEDS := 1 2 3 4 5 6 7 8
+verilator_r2010_check: $(addprefix r2010_check_,$(R2010_SEEDS))
+	@echo "R2010: $(words $^) programs pass"
+r2010_build:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_r3000_tb -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_r2010 -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HDL_DIRECTORY)/r3000_caches.sv $(MIPS32_1_HVL_DIRECTORY)/mips32_1_r3000_tb.sv
+r2010_check_%: r2010_build
+	python3 $(MIPS32_1_HVL_DIRECTORY)/r3000/r2010_random.py --seed $* obj_dir_r2010/fp$*.S
+	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mhard-float -mabi=32 -mno-abicalls -fno-pic -nostdlib -Wl,-Ttext=0xBFC00000 -Wl,-e,_start -Wl,--build-id=none -o obj_dir_r2010/fp$*.elf obj_dir_r2010/fp$*.S
+	$(MIPS_CROSS)objcopy -O binary -j .text obj_dir_r2010/fp$*.elf obj_dir_r2010/fp$*.bin
+	od -An -v -tx1 -w4 obj_dir_r2010/fp$*.bin | tr -d ' ' > obj_dir_r2010/fp$*.hex
+	./obj_dir_r2010/sim +HEX=obj_dir_r2010/fp$*.hex +SEED=$* +WAIT=1 | tee r2010_check_$*.log
+	@grep -q 'SIMULATION PASS' r2010_check_$*.log
+
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
 	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY

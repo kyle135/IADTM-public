@@ -139,6 +139,8 @@
 //      ABS, MOV, NEG, C.cond and CVT.W in D format, CVT.S.D, CVT.D.S and CVT.D.W, on
 //      even/odd pairs (FPR[n] low word, FPR[n | 1] high), by a floating_point at
 //      D = 64 and fp_convert_d, built only when R3000A = 1, under the same E rules.
+//  11. [DONE] R2010 = 1 (with R3000A = 1): the R2010 of the SGI 4D/70. FCR0 reads
+//      0x0000_0200, and the last-result latch makes some CVT.S.D and CVT.D.S E.
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
@@ -148,7 +150,8 @@ module coprocessor_1
     //---------------------------------------//------------------------------------------
     parameter integer D = 32,                // Data path width in bits
     parameter integer O = 5,                 // FPR address width (log2 of FPR_COUNT)
-    parameter bit     R3000A = 1'b0          // 1: R3010 FPA behaviour (roadmap item 10)
+    parameter bit     R3000A = 1'b0,         // 1: R3010 FPA behaviour (roadmap item 10)
+    parameter bit     R2010  = 1'b0          // 1: with R3000A = 1, the R2010 instead (item 11)
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s)
     //---------------------------------------//------------------------------------------
@@ -227,6 +230,7 @@ module coprocessor_1
     //   R3000A = 1 (R3010 FPA): FCR0 (Imp = 3, Rev = 0) and the FCSR bits it implements
     //   (C 23, Cause 17:12, Enables 11:7, Flags 6:2, RM 1:0).
     localparam logic [31:0] R3010_FCR0      = 32'h0000_0300;
+    localparam logic [31:0] R2010_FCR0      = 32'h0000_0200;
     localparam logic [31:0] R3010_FCSR_MASK = 32'h0083_FFFF;
 
     //-----------------------------------------------------------------------------------
@@ -689,10 +693,52 @@ module coprocessor_1
     wire r3k_tiny    = (fp_tree_op && (fpt_underflow || fpt_res_dnorm)) ||
                        (fp_ff_sd && (fp_cvt_sd_underflow || fp_sd_dnorm));
     wire r3k_ff_qnan = fp_is_ff && fp_nan_a_x && !fp_snan_a_x;
-    wire r3k_arith_e = R3000A && (r3k_dnorm || r3k_ff_qnan ||
+    wire r2k_latch_e;                                       // R2010: the last-result latch
+    wire r3k_arith_e = R3000A && (r3k_dnorm || r3k_ff_qnan || r2k_latch_e ||
                        (fp_cause_vec[CP1_EXC_V] ? !fcsr_en_v : r3k_tiny));
     wire fp_trap = fp_done && (r3k_arith_e ||
         |(fp_cause_vec[CP1_EXC_V:CP1_EXC_I] & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]));
+
+    //-----------------------------------------------------------------------------------
+    // R2010 last-result latch
+    //
+    //   The R2010 remembers the FPR pair and the format of its most recent result, and a
+    //   CVT.S.D or CVT.D.S that reads that pair in the other format is E. Inferred from the
+    //   SGI 4D/70 PROM's FPU test (computer/sgi_iris_4d70/doc/prom_analysis.md), not from a
+    //   data sheet:
+    //     * arithmetic and conversions set it, even when they trap and write nothing (a word
+    //       result cannot disagree, so it just clears the latch);
+    //     * MOV, ABS, NEG, a compare that traps and an encoding the FPA lacks leave it;
+    //     * a compare that completes clears it;
+    //     * it lapses while the pair holds another value (a load), and holds again once the
+    //       value is back: the PROM's interrupt handler saves and restores the FPRs.
+    //-----------------------------------------------------------------------------------
+    generate
+        if (R3000A && R2010) begin : g_r2010
+            logic         r_lr_valid;                      // The last result was S or D...
+            logic         r_lr_dbl;                        // ...D
+            logic [O-2:0] r_lr_pair;                       // ...in this pair
+            logic [63:0]  r_lr_val;                        // ...which held this after it
+            always_ff @(posedge i_clk or negedge i_rst_n)
+                if (!i_rst_n) begin
+                    r_lr_valid <= 1'b0;
+                    r_lr_dbl   <= 1'b0;
+                    r_lr_pair  <= '0;
+                    r_lr_val   <= '0;
+                end else if (fp_done) begin
+                    r_lr_valid <= (cp1_fp_op != FP_CVT_WS);
+                    r_lr_dbl   <= fp_dbl_out;
+                    r_lr_pair  <= cp1_fp_fd[O-1:1];
+                    r_lr_val   <= {(fp_dbl_out && !fp_trap) ? fp_writeback_hi : fpr[fp_fd_hi],
+                                   fp_trap ? fpr[cp1_fp_fd] : fp_writeback};
+                end else if (fp_is_cmp && !r3k_cmp_e && !fp_cmp_trap)
+                    r_lr_valid <= 1'b0;
+            assign r2k_latch_e = fp_is_ff && r_lr_valid && (r_lr_dbl != fp_dbl_in)
+                                 && (r_lr_pair == cp1_fp_fs[O-1:1]) && (r_lr_val == fpr_a64);
+        end else begin : g_no_r2010
+            assign r2k_latch_e = 1'b0;
+        end
+    endgenerate
 
 `ifdef XILINX_ISE
     //-----------------------------------------------------------------------------------
@@ -879,7 +925,7 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     always_comb begin : ctrl_reg_read
         case (cp1_ctrl_addr)
-            CP1_CTRL_FIR:  cp1_ctrl_rdata = R3000A ? R3010_FCR0 : CP1_FIR_VALUE;
+            CP1_CTRL_FIR:  cp1_ctrl_rdata = R3000A ? (R2010 ? R2010_FCR0 : R3010_FCR0) : CP1_FIR_VALUE;
             CP1_CTRL_FCSR: cp1_ctrl_rdata = fcsr;
             default:       cp1_ctrl_rdata = '0;
         endcase

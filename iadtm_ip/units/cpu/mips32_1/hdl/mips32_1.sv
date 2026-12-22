@@ -203,6 +203,8 @@ module mips32_1
     parameter bit       TLB_ENABLE = 1'b0, // R3000A mode only: 1 builds the R3000's 64-entry TLB
                                           //    (memory_management_unit_r3000), its COP0 registers
                                           //    and TLBR/TLBWI/TLBWR/TLBP; 0 (the PS1) maps nothing
+    parameter bit       FPA_R2010 = 1'b0,  // R3000A mode only, with FPU_ENABLE = 1: the FPA is an R2010
+                                           //    (FCR0, last-result latch), not an R3010
     parameter bit       R3K_CACHES = 1'b0, // R3000A mode only, with LINE_PORT = 1, WRITE_STROBES = 1
                                            //    and POSTED_STORES = 0: r3000_caches is on the bus
                                            //    ports. Accesses with SR.IsC set go out to it, and
@@ -2290,6 +2292,8 @@ module mips32_1
 `ifndef SYNTHESIS
     initial if ((POSTED_STORES != 0) && !R3000A)
         $fatal(1, "mips32_1: POSTED_STORES needs R3000A = 1 (SYNC, SYNCI, CACHE, LL, SC, ERET and WAIT do not wait for posted stores)");
+    initial if (FPA_R2010 && (!R3000A || !FPU_ENABLE))
+        $fatal(1, "mips32_1: FPA_R2010 needs R3000A = 1 and FPU_ENABLE = 1");
     initial if (R3K_CACHES && (!R3000A || !LINE_PORT || !WRITE_STROBES || (POSTED_STORES != 0)))
         $fatal(1, "mips32_1: R3K_CACHES needs R3000A = 1, LINE_PORT = 1, WRITE_STROBES = 1 and POSTED_STORES = 0");
     initial if (!((SHADOW_SETS == 1) || (SHADOW_SETS == 2) || (SHADOW_SETS == 4)))
@@ -3597,7 +3601,8 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .D                   ( D                   ), // Data path width in bits
         .O                   ( O                   ), // FPR address width: 5 bits (no sel field)
-        .R3000A              ( R3000A              )) // R3010 FPA behaviour
+        .R3000A              ( R3000A              ), // R3010 FPA behaviour
+        .R2010               ( FPA_R2010           )) // ...or the R2010's
     u_coprocessor_1                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)

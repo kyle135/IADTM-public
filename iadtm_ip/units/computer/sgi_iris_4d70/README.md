@@ -206,7 +206,7 @@ hardware that is only roughly right fails again at a later gate.
 ### Gate 3 - Core and board decision
 
 - [x] Core: `mips32_1` in its [R3000A mode](../../cpu/mips32_1/README.md#67-r3000a-mode), with
-      `BIG_ENDIAN`, `TLB_ENABLE`, `FPU_ENABLE` and `R3K_CACHES` set (2026-12-21).
+      `BIG_ENDIAN`, `TLB_ENABLE`, `FPU_ENABLE`, `FPA_R2010` and `R3K_CACHES` set (2026-12-21).
 - [x] Board: the QMTECH EP4CGX150, starting at 25 MHz (2026-12-21).
 - [ ] Logic and block RAM budget from a Quartus build.
 
@@ -220,8 +220,13 @@ hardware that is only roughly right fails again at a later gate.
 
 ### Gate 5 - R2010 FPU
 
-- [ ] The last-result latch that sends some `cvt.s` and `cvt.d` to software
-      ([FPU test](doc/prom_analysis.md#fpu-test)): the core's FPA does not have it.
+- [x] The last-result latch that sends some `cvt.s` and `cvt.d` to software
+      ([FPU test](doc/prom_analysis.md#fpu-test)): `FPA_R2010 = 1` in `mips32_1`, checked
+      against the model on random programs (`make verilator_r2010_check`).
+- [ ] Three cases where the core follows the R3010 manual and the model does not: a quiet NaN
+      operand (the core passes it on; the model traps), an invalid operation on infinities
+      with its trap off (the core traps; the model writes a NaN), and MOV (the core keeps
+      Cause; the model clears it). The PROM's test on the core will show which it needs.
 - [ ] Every check of the PROM's FPU test passes on the core.
 
 Gates 6-14 have not started.
@@ -241,3 +246,4 @@ Gates 6-14 have not started.
 | 0.9 | 2026-12-17 | `ba9beee9` | Rev -010's Run Diagnostics tried: it loads `sash` from `bootfile` and passes it the root partition's `/stand/ide`. The DS1215 model now keeps the time the PROM writes (it went back to host time, year 2026, which the PROMs reject); new `--rtc` ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
+| 0.12 | 2026-12-22 | `HASH` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |

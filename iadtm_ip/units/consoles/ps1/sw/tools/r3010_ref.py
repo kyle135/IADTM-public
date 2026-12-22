@@ -373,3 +373,47 @@ def _ordered(bits, f=S):
     if kind == "inf":
         return Fraction(-(2 ** 2000)) if sign else Fraction(2 ** 2000)
     return value(bits, f)
+
+
+class R2010(R3010):
+    """The R2010 of the SGI 4D/70: FCR0 = 0x200 and the last-result latch.
+
+    It remembers the register pair and format of its latest arithmetic or conversion
+    result, even one that trapped, with the value the pair then held. CVT.S.D or CVT.D.S
+    that reads that pair, still holding that value, in the other format is Unimplemented.
+    MOV, ABS, NEG, a compare that traps and an encoding the FPA lacks leave the latch; a
+    compare that completes clears it. Inferred from the 4D/70 PROM's FPU test
+    (computer/sgi_iris_4d70/doc/prom_analysis.md), not from a data sheet.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.last = None
+
+    def cfc(self, rd):
+        return 0x200 if rd == 0 else super().cfc(rd)
+
+    def pair(self, r):
+        return self.fgr[r], self.fgr[r + 1]
+
+    def cop1(self, ins):
+        fmt, fn = (ins >> 21) & 0x1F, ins & 0x3F
+        ft, fs, fd = (ins >> 16) & 31, (ins >> 11) & 31, (ins >> 6) & 31
+        f = {FMT_S: S, FMT_D: D}.get(fmt)
+        if f and fn >= 0x30:
+            super().cop1(ins)
+            if not (fs | ft) & 1 and not self.fcsr & 0x3F000:
+                self.last = None
+            return
+        to = f if f and fn < 4 else {0x20: S, 0x21: D, 0x24: None}.get(fn, False)
+        known = (f and fn < 4) or (f and fn == 0x24) or \
+            (fmt, fn) in ((FMT_D, 0x20), (FMT_S, 0x21), (FMT_W, 0x20), (FMT_W, 0x21))
+        if not known or (fs | fd | (ft if fn < 4 else 0)) & 1:
+            super().cop1(ins)
+            return
+        if f and fn in (0x20, 0x21) and self.last and self.last[0] is to \
+                and self.last[1:] == (fs, self.pair(fs)):
+            self.unimplemented()
+        else:
+            super().cop1(ins)
+        self.last = (to, fd, self.pair(fd))

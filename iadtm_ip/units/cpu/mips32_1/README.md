@@ -139,6 +139,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.65) | 74 checks pass (little- and big-endian) |
 | `mips32_1_ocd_tb` (`make verilator_ocd_check`) | 2026-12-16, Verilator 5.052, OpenOCD 0.12.0 (rev 7.65) | 18 checks pass little-endian and 18 big-endian |
 | `mips32_1_r3000_tb` (`make verilator_r3000_check`) | 2026-12-21, Verilator 5.052 (rev 7.78) | 24 of 24 runs pass: 8 seeds, each at 0, 0-3 and 0-12 wait states |
+| `mips32_1_r3000_tb` (`make verilator_r2010_check`) | 2026-12-22, Verilator 5.052 (rev 7.79) | 8 programs of 2,000 random FPA operations pass |
 | `r3000_caches_tb` (`make verilator_r3000_caches_check`) | 2026-12-21, Verilator 5.052 (rev 7.78) | 5 seeds pass, about 190,000 checks each |
 | `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-19, Verilator 5.052 (rev 7.71) | 111 checks pass; 139 with `SMALL_PAGES`; 155 with `SMALL_PAGES` and `N = 32` |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
@@ -823,6 +824,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `R3000A` | `0` | 1: the R3000A mode ([§6.7](#67-r3000a-mode)); `FPU_ENABLE = 1` there builds the R3010 FPA |
 | `TLB_ENABLE` | `0` | R3000A mode only. 1: the R3000's 64-entry TLB and its COP0 registers ([§6.7](#67-r3000a-mode)); 0: no TLB, as on the PS1 |
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
+| `FPA_R2010` | `0` | R3000A mode only, with `FPU_ENABLE = 1` (else an elaboration error). 1: the FPA is the SGI 4D/70's R2010 (FCR0 `0x200`, the last-result latch), not an R3010 ([`coprocessor_1`](coprocessor_1/README.md) §2 item 10) |
 | `R3K_CACHES` | `0` | R3000A mode only (else an elaboration error), with `LINE_PORT = 1`, `WRITE_STROBES = 1` and `POSTED_STORES = 0`. 1: `r3000_caches` is on the bus ports ([§6.7](#r3000-caches)): SR.IsC and SR.SwC act on it, and SR.CM and SR.PE report from it |
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
 | `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
@@ -1122,6 +1124,10 @@ the default build is unchanged.
   ExcCode 0, EPC = the operation, its result unwritten). See
   [`coprocessor_1/README.md`](coprocessor_1/README.md) §2 item 9 and the
   [map](doc/MIPS32_1_4KEC_R3000A_MAP.md) §3.6.
+- **R2010 (`FPA_R2010 = 1`):** the same FPA with FCR0 `0x200` and the R2010's last-result
+  latch: a CVT.S.D or CVT.D.S that reads the pair the latest result went to, in the other
+  format, is Unimplemented. The 4D/70 PROM's FPU test checks it. `make
+  verilator_r2010_check` compares random programs with `r3010_ref.py` and the 4D/70 model.
 - **COP0:** `coprocessor_0_r3000a.sv` replaces `coprocessor_0.sv`: BadVAddr (r8), SR (r12,
   written through the mask `0xF27FFF3F`, `0xF25FFF3F` with the TLB), Cause (r13, only IP1:0 writable), EPC (r14) and
   PRId (r15), and the debug registers (r3, r5-r7, r9, r11; below); r16-r31 read 0.
@@ -2075,6 +2081,7 @@ against a predictor.
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; then every entry in use at once (T23). 111 checks, 139 with `SMALL_PAGES`, 155 with 32 entries too (`verilator_tlb_check` runs all three) |
 | `hvl/mips32_1_r3000_tb.sv` | **Complete** | The core as an SGI IRIS 4D's CPU, with `r3000_caches`: `hvl/r3000/r3000_test.S`, uncached then cached, with random wait states, interrupts and bus errors (`verilator_r3000_check`) |
+| `hvl/r3000/r2010_random.py` | **Complete** | Writes random FPA programs for `mips32_1_r3000_tb`, with and without taken traps (`verilator_r2010_check`) |
 | `hvl/r3000_caches_tb.sv` | **Complete** | `r3000_caches` against a model on random traffic: isolate, swap, zero parity, bus errors (`verilator_r3000_caches_check`) |
 | `hvl/mips32_1_options_tb.sv` | **Complete** | Two shadow sets (SRSCtl, SRSMap, WRPGPR/RDPGPR, an exception in set 1) and EJTAG without hardware breakpoints: DCR, IBS and DBS say none are built and none fires. The same program with breakpoints built must hit both. 14 and 16 checks (`verilator_options_check` runs both) |
 | `hvl/mips32_1_os_smoke_tb.sv` | Passing | Boots a small OS image from `hvl/rom/` (`verilator_os_smoke`) |
@@ -2420,6 +2427,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.79 | 2026-12-22 | `HASH` | **The FPA as an R2010, for the SGI 4D/70 (`FEAT-088`).** New parameter `FPA_R2010` (default 0): FCR0 `0x200` and the last-result latch in `coprocessor_1`. New `make verilator_r2010_check`: 8 programs of 2,000 random operations, checked against `r3010_ref.py`'s new `R2010` and, where they are meant to agree, `ip4sim.py`. Simulation only. | |
 | 7.78 | 2026-12-21 | `edd7011` | **Bus errors and R3000 caches for the R3000A mode (`FEAT-051`, `FEAT-088`).** New inputs `i_HRESP` and `d_HRESP`: IBE and DBE, precise, in the R3000A mode only. New parameter `R3K_CACHES` (default 0) with new module `r3000_caches`: 64 KB instruction and 32 KB data caches, isolated loads and stores served by the cache, SR.SwC, SR.PZ, SR.CM and SR.PE. New `make verilator_r3000_check` (24 of 24) and `make verilator_r3000_caches_check` (5 seeds). Every wrapper, board and bench ties the new inputs to 0. Simulation only. | |
 | 7.77 | 2026-12-20 | `8c680ab8` | **Posted stores for the R3000A mode, off by default (`FEAT-091`, step 2 of the [load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md), the core's half).** New parameter `POSTED_STORES` and output `o_store_pending`: a store leaves EX into a two-entry buffer in `data_memory`. MFC0, MTC0, RFE and isolated stores wait until it is empty. With it off, `data_memory` maps to the same gates as before. New `make verilator_posted_smoke` in `data_memory`. | |
 | 7.76 | 2026-12-20 | `630a92c3` | **The core alone meets 27 ns (37 MHz) on the XC7Z020, with and without the FPU (§9.3); no RTL change.** Closes OI-D4. There is still no Cyclone IV run of the core alone, and no ASIC place and route. | `VER-070` |

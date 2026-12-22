@@ -7,11 +7,12 @@
 //                  once: R3000A, BIG_ENDIAN, TLB_ENABLE, FPU_ENABLE and R3K_CACHES, with
 //                  r3000_caches (64 KB and 32 KB). It runs r3000/r3000_test.S, which checks
 //                  itself, against memory with random wait states, bus errors and random
-//                  interrupts. +HEX=<file> +SEED=n +WAIT=<max wait states>
+//                  interrupts. It also runs the programs of r3000/r2010_random.py. +HEX=<file> +SEED=n +WAIT=<max wait states>
 //                  (make verilator_r3000_check).
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
-module mips32_1_r3000_tb;
+module mips32_1_r3000_tb
+#(  parameter bit FPA_R2010 = 1'b1);        // The 4D/70's FPA; 0: the R3010
     logic clk = 0, rst_n = 0;
     always #20 clk = ~clk;                      // 25 MHz
 
@@ -25,7 +26,7 @@ module mips32_1_r3000_tb;
     logic        irq = 0;
 
     mips32_1 #(.R3000A(1'b1), .TLB_ENABLE(1'b1), .FPU_ENABLE(1'b1), .BIG_ENDIAN(1'b1), .LINE_PORT(1'b1),
-               .WRITE_STROBES(1'b1), .R3K_CACHES(1'b1)) u_dut (
+               .WRITE_STROBES(1'b1), .R3K_CACHES(1'b1), .FPA_R2010(FPA_R2010)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(c_isel), .i_HWRITE(), .i_HTRANS(c_itr), .i_HSIZE(), .i_HPROT(c_ipr), .i_HADDR(c_ia), .i_HWDATA(),
         .i_HRDATA(c_ird), .i_HREADY(c_irdy), .i_HRESP(c_ierr),
@@ -56,12 +57,12 @@ module mips32_1_r3000_tb;
     // Memory: 4 MB at 0, the program at 0x1FC00000, bench registers at 0x1F000000, and a
     // region at 0x1E000000 that answers or gives a bus error
     logic [31:0] ram [0:(1<<20)-1];
-    logic [31:0] rom [0:4095];
+    logic [31:0] rom [0:65535];
     logic irq_on = 0, berr = 0; int dreads = 0;
     int   wait_max = 3, n_ibe = 0, n_dbe = 0, n_irq = 0, next_irq = 50;
     function automatic logic [31:0] rd(input logic [31:0] a);
         case (a[28:24])
-            5'h1F:   return (a[23:22] == 2'b11) ? rom[a[13:2]] : (a[3:2] == 2'd3) ? 32'(dreads) : 32'd0;
+            5'h1F:   return (a[23:22] == 2'b11) ? rom[a[17:2]] : (a[3:2] == 2'd3) ? 32'(dreads) : 32'd0;
             5'h1E:   return (a[15:2] == 0) ? 32'h03E0_0008 : {16'h2403, a[15:2], 2'b00};
             default: return ram[a[21:2]];
         endcase
