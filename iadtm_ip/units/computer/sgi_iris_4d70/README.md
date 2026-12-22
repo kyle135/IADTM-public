@@ -3,7 +3,8 @@
 **Status:** Planning. Gates 0-2 are under way: a Python reference model runs the CPU PROM
 through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
 boots a program from a SCSI disk image. The core and board are chosen (Gate 3) and the core
-has its R3000 caches and bus errors in simulation (Gate 4); the board's own RTL does not exist yet. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+has its R3000 caches and bus errors in simulation (Gate 4); of the board's own chips,
+the serial chip and the timer have RTL (Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -229,7 +230,18 @@ hardware that is only roughly right fails again at a later gate.
       Cause; the model clears it). The PROM's test on the core will show which it needs.
 - [ ] Every check of the PROM's FPU test passes on the core.
 
-Gates 6-14 have not started.
+### Gate 6 - System top level
+
+- [x] The serial chip, [`scn2681`](../../peripheral/scn2681/README.md), and the timer,
+      [`i8254`](../../peripheral/i8254/README.md), each pass their own bench in simulation.
+      The PROM has not driven them.
+- [ ] The local I/O registers, with the interrupt status and the timer interrupt latches.
+- [ ] Memory and its controller, the NVRAM with its DS1215 clock, and the ID PROMs.
+- [ ] The WD33C93 SCSI controller, the SAA1099 sound chip and the VME interface, or stubs
+      that answer the PROM.
+- [ ] `sgi_iris_4d70`, with every block, lints.
+
+Gates 7-14 have not started.
 
 ## Revision History
 
@@ -247,3 +259,4 @@ Gates 6-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.13 | 2026-12-22 | `_pending_` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |

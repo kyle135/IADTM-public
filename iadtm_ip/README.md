@@ -250,6 +250,8 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [spi](units/peripheral/spi/README.md)
   * 🔧 [sysace](units/peripheral/sysace/README.md) — **Behavioral**; async MPU bus master and a detection/read BIST for the Xilinx SystemACE CompactFlash controller, register map cross-derived from Xilinx EDK 14.7 sources. Built into the ML505 image; Gate 5 not yet checked on the board. Bench `sysace_mpu_controller_tb` passes in Verilator (2026-12-08)
   * ✅ [uart](units/peripheral/uart/README.md)
+  * ✅ [scn2681](units/peripheral/scn2681/README.md) — SCN2681 dual UART for the SGI 4D/70 (`FEAT-088`): 185 checks pass in Verilator (2026-12-22); not run on a board or with the SGI PROM
+  * ✅ [i8254](units/peripheral/i8254/README.md) — 8254 interval timer for the SGI 4D/70 (`FEAT-088`): 47 checks pass in Verilator (2026-12-22); not run on a board or with the SGI PROM
   * 🚧 [omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) — OMDAZZ VGA (RGB565 ladder) & microSD module on the RZRD EP4CE6 through the OMDAZZ adapter: header map and JTAG pin-coupling scan; green and one 5-bit channel measured, the rest of the mapping open (`BUG-053`)
   * ✅ [pmod](units/peripheral/pmod/CATEGORY.md) — Demos for add-on Pmod modules on the Basys 2 (XC3S100E, ISE 14.7) and the ZedBoard (Zynq-7000, Vivado 2024.2). Basys 2 units are **Timing Closed** with ISE 14.7 against their UCF (full flow rebuilt 2026-11-15) unless marked otherwise; `digilent_sd`, `sipeed_btn4`, `sipeed_sd_reader`, `iCESugar_ethernet`, `iCESugar_vga` and `iCESugar_usbhost` are ZedBoard-only, and `digilent_kypd` and `sipeed_dtx2` run on both.
     * ✅ [digilent_da3_wavegen](units/peripheral/pmod/digilent_da3_wavegen/README.md) — PmodDA3 function generator
