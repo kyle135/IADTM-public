@@ -138,16 +138,19 @@ module snes_zedboard_top
 `endif
 
     //-----------------------------------------------------------------------------------
-    // Reset (as snes_board_top) and synchronisers
+    // Reset (as snes_board_top, also held until the PS releases the PL) and synchronisers
     //-----------------------------------------------------------------------------------
+    wire                  w_fclk_resetn;        // FCLK_RESET0_N: high once ps7_post_config ran
+    logic [1:0]           r_fclk_s;             // ... on the master clock
     logic [3:0]           r_rst_sr;
     logic [1:0][11:0]     r_pad_s;              // Buttons and switches, synchronised
     wire                  w_rst_n = r_rst_sr[3];
     wire                  w_snes_rst_n;         // Released once the SD loader has finished
 
     always_ff @(posedge w_clk) begin
-        if (i_btn_c || !w_locked) r_rst_sr <= '0;
-        else                      r_rst_sr <= {r_rst_sr[2:0], 1'b1};
+        r_fclk_s <= {r_fclk_s[0], w_fclk_resetn};
+        if (i_btn_c || !w_locked || !r_fclk_s[1]) r_rst_sr <= '0;
+        else                                      r_rst_sr <= {r_rst_sr[2:0], 1'b1};
         r_pad_s <= {r_pad_s[0], {i_btn, i_sw}};
     end
 
@@ -279,7 +282,8 @@ module snes_zedboard_top
         .i_wdata   ( w_wdata   ), .i_wid  ( 6'd0 ), .i_wstrb ( 8'hFF   ), .i_wlast  ( 1'b1 ),
         .i_wvalid  ( w_wvalid  ), .o_wready  ( w_wready  ),
         .o_bid     (           ), .o_bresp   ( w_bresp   ), .o_bvalid  ( w_bvalid ),
-        .i_bready  ( w_bready  ));
+        .i_bready  ( w_bready  ),
+        .o_fclk_resetn ( w_fclk_resetn ));
 
     assign w_snes_rst_n = w_rst_n && !w_sd_busy && !w_cart_busy;
 
