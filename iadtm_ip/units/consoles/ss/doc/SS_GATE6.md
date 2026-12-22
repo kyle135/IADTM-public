@@ -279,8 +279,8 @@ scene, each dot comes out of the RTL as out of `vdp2_ref.py`.
 - **The BIOS:** a frame in which it draws with VDP1, against both models' picture of its state.
 - **The build:** timing met, and fit checkpoint 2 recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints).
 
-**In simulation and built (2026-12-21).** Both checks pass and the ZedBoard image meets timing.
-The board run is still open.
+**In simulation, built and on the board (2026-12-21 and 22).** Both checks pass, the ZedBoard image
+meets timing, and the board shows the models' frames.
 
 - **`sw/cpu/vdp1.S` (`make vdp1_frames`):** four pictures from the master, as `vdp2.S` makes
   for Gate 5. For each one, VDP1 stops drawing and the display goes off. The CPU fills VRAM, colour
@@ -319,6 +319,22 @@ The board run is still open.
   0.024 ns): 33,837 LUTs (63.6%), 14,252 registers, 133 of 140 block RAM tiles, 15 DSPs. Fit
   checkpoint 2 is recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints). The image includes
   the SW6 scanlines of `zedboard_scanlines.sv`.
+- **On the board (2026-12-22, run by another session while the user was away from this one):**
+  the CHANGELOG 6.29 image, with `make program` and `make read` in
+  `iadtm_fpga/xilinx/zedboard_xc7z020/ss`. No DDR error in any read.
+  - `SS_TEST=vdp1`: the four pictures' CRC-32s are 75E4B15A, C00A9069, B30A5D80 and 4F00505C,
+    the models' (4 of 4); STAT_M 1.
+  - The dual test, caches on and off: SDONE 2, STAT_M 1, STAT_S 0. `scu.S`: STAT_M 1 at step 9,
+    end interrupts 4 1 1 1 1.
+  - The US BIOS 1.01a: unlike Gate 5's language screen, the frame is not the same every time. It
+    goes through 25 CRC-32s in a cycle of exactly 96 frames, each for 2 frames, up and back
+    down (1,918 frames sampled, 1,822 repeats compared, none different): most likely the BIOS
+    pulses the highlight's brightness, not yet confirmed. Three of the 25 are checked against
+    both models: `make bios_check` at V-blanks 200, 212 and 236 (`SS_BIOS_VB`) gives F1B01B06,
+    1A874238 and 4C42B3F3, the RTL's frame equal to `vdp2_ref.py`'s picture of `vdp1_ref.py`'s
+    redraw (0 of 71,680 dots and 0 of 131,072 framebuffer words different), and all three are
+    among the board's 25. `make read` takes one frame, so for the BIOS it can only be compared
+    with the 25 by hand; a read that looks for F1B01B06 over 96 frames is still to come.
 
 ## Decisions marked VERIFY
 
