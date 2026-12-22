@@ -306,7 +306,17 @@ hardware that is only roughly right fails again at a later gate.
         A write that ends inside a block reads the block first and writes it whole.
       - The model's own fix: a polled read of 0 bytes left its transfer open, so a later Data
         read raised a second completion interrupt. It now ends once (`tools/scsi.py`).
-- [ ] The SAA1099 sound chip and the VME interface, or stubs that answer the PROM.
+- [x] The VME interface, as a stub for a crate with no cards: [`hdl/ip4_vme.sv`](hdl/ip4_vme.sv),
+      an AHB-Lite slave. With the VME slave enable (CPU config bit 11) the A24 and A32 windows
+      reach the board's own RAM and writes to the mailbox pulse `ip4_lio`'s `i_mail`, as the
+      PROM's VME test needs; every other access takes a bus error. It moves RAM data a byte at a
+      time through `ip4_mem`'s DMA port, which it shares with the SCSI. `make vme_check` replays
+      accesses that [`tools/vme_vectors.py`](tools/vme_vectors.py) runs on `ip4sim.py`, with other
+      DMA competing: 3 seeds of 20,000 steps, about 18,800 reads, 19,300 writes, 20,000 bus errors
+      and 1,900 mailbox writes match, and the RAM at the end. Copies with 13 faults all fail.
+      Where it differs from the model: a write through a window clears the bytes' bad-parity
+      flags, and the model leaves them.
+- [ ] The SAA1099 sound chip, or a stub that answers the PROM.
 - [ ] `sgi_iris_4d70`, with every block, lints.
 
 Gates 7-14 have not started.
@@ -327,6 +337,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.18 | 2026-12-22 | `HASHHASH` | Gate 6: a VME stub in RTL (`hdl/ip4_vme.sv`): slave windows onto the board's RAM, the mailbox and bus errors, checked against `ip4sim.py` with `make vme_check`. |
 | 0.17 | 2026-12-22 | `f92f816` | Gate 6: the SCSI DMA registers, the WD33C93 and its disks in RTL (`hdl/ip4_scsi.sv`), checked against `ip4sim.py` with `make scsi_check`. |
 | 0.16 | 2026-12-22 | `09bb09d` | Gate 6: the memory controller with byte parity in RTL (`hdl/ip4_mem.sv`), checked against `ip4sim.py` with `make mem_check`. |
 | 0.15 | 2026-12-21 | `94be114` | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
