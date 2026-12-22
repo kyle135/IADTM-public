@@ -4,7 +4,7 @@
 through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
 boots a program from a SCSI disk image. The core and board are chosen (Gate 3) and the core
 has its R3000 caches and bus errors in simulation (Gate 4); of the board's own chips,
-the serial chip and the timer have RTL (Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+the serial chip, the timer and the local I/O registers have RTL (Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -235,7 +235,20 @@ hardware that is only roughly right fails again at a later gate.
 - [x] The serial chip, [`scn2681`](../../peripheral/scn2681/README.md), and the timer,
       [`i8254`](../../peripheral/i8254/README.md), each pass their own bench in simulation.
       The PROM has not driven them.
-- [ ] The local I/O registers, with the interrupt status and the timer interrupt latches.
+- [x] The local I/O registers, with the interrupt status and the timer interrupt latches:
+      [`hdl/ip4_lio.sv`](hdl/ip4_lio.sv). `make lio_check` replays random accesses and interrupt
+      events that [`tools/lio_vectors.py`](tools/lio_vectors.py) runs on `ip4sim.py`, and checks
+      every read, the CPU config and the CPU interrupt lines (3 seeds, 60,000 steps). Where it
+      goes beyond the model:
+      - The DUARTs' interrupt lines drive local I/O bits 0-2, as in MAME's map. The model never
+        drives them, so the PROM's run on the RTL will show whether it enables them.
+      - `i_err` raises CPU interrupt 5 with an error address. The model never raises it, and
+        what does on the board (VME errors, perhaps) is not known.
+      - A read of `0x1FA8_0004` gives the WD33C93 an 8-clock master reset, and `0x1FA8_0000`
+        does nothing. The model treats the first as an instant reset too.
+      - The timers set their interrupt latches on a rising edge of the 8254's `OUT0` and `OUT1`.
+      - SIN's board reset clears the CPU config and the interrupt latches, as the model's
+        does; the local I/O status follows its sources and is not cleared.
 - [ ] Memory and its controller, the NVRAM with its DS1215 clock, and the ID PROMs.
 - [ ] The WD33C93 SCSI controller, the SAA1099 sound chip and the VME interface, or stubs
       that answer the PROM.
@@ -259,4 +272,5 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.14 | 2026-12-21 | _pending_ | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |
 | 0.13 | 2026-12-22 | `776c90e` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |

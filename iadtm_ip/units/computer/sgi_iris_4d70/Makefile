@@ -7,16 +7,35 @@ IP_NAME    := sgi_iris_4d70
 UNIT_NAME  := sgi_iris_4d70
 TOP_NAME   := sgi_iris_4d70
 
-# Planning only (FEAT-088): no RTL or bench yet, so there is no verilator_all and the
-# regression does not pick this unit up.
+# Gate 6 (FEAT-088) is under way: the board's blocks come one at a time, each with its own
+# check; there is no system top level yet, so there is no verilator_all.
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(THIS_MAKEFILE_DIRECTORY)/inc/sgi_iris_4d70_filelist.mk
 .DEFAULT_GOAL := help
 
+PYTHON        ?= python3
+LIO_SEEDS     ?= 1 2 3
+LIO_COUNT     ?= 20000
+
 help:
-	@echo "SGI IRIS 4D/70 (FEAT-088): planning only, no targets yet."
-	@echo "See README.md for the plan."
+	@echo "SGI IRIS 4D/70 (FEAT-088). Targets:"
+	@echo "  lio_check   ip4_lio (local I/O registers) against ip4sim.py, seeds $(LIO_SEEDS)"
+
+# The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
+# reference model. One build per seed: the PROM contents are parameters.
+lio_check:
+	set -e; for s in $(LIO_SEEDS); do \
+	  d=obj_dir_lio_$$s; mkdir -p $$d; \
+	  $(PYTHON) $(SGI_IRIS_4D70_DIRECTORY)/tools/lio_vectors.py --seed $$s --count $(LIO_COUNT) \
+	    --out $$d/vectors.txt --params $$d/ip4_lio_params.svh 2> /dev/null; \
+	  $(VERILATOR) --binary --timing -Wall -Wno-fatal -Wno-TIMESCALEMOD -sv -I$$d \
+	    --top-module ip4_lio_tb --Mdir $$d -o sim \
+	    $(SGI_IRIS_4D70_HDL_DIRECTORY)/ip4_lio.sv $(SGI_IRIS_4D70_HVL_DIRECTORY)/ip4_lio_tb.sv > $$d/build.log 2>&1; \
+	  ./$$d/sim +VECTORS=$$d/vectors.txt | tee $$d/sim.log | grep -E 'RESULT|FAIL'; \
+	  grep -q 'RESULT: PASS' $$d/sim.log; \
+	done
 
 clean:
-	@true
+	-rm -rf obj_dir_*
 
-.PHONY: help clean
+.PHONY: help clean lio_check
