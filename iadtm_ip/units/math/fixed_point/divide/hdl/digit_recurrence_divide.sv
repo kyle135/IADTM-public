@@ -71,9 +71,11 @@ module digit_recurrence_divide
     localparam integer XW = N * B;               // dividend width, padded to whole digits
     localparam integer RW = D + B;               // partial remainder width
 
+`ifndef ALTERA_RESERVED_QIS // Quartus 18.0 has no elaboration system tasks
     if ((1 << B) != RADIX || RADIX < 2) begin : gen_bad_radix
         $error("digit_recurrence_divide: RADIX must be a power of two, at least 2");
     end
+`endif
 
 
     always_comb begin : DIVIDE_CORE

@@ -144,6 +144,12 @@
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
+// Quartus 18.0 ignores KEEP = "TRUE"
+`ifdef ALTERA_RESERVED_QIS
+`define FP_KEEP (* keep = 1 *)
+`else
+`define FP_KEEP (* KEEP = "TRUE" *)
+`endif
 module coprocessor_1
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Description(s)
@@ -151,7 +157,9 @@ module coprocessor_1
     parameter integer D = 32,                // Data path width in bits
     parameter integer O = 5,                 // FPR address width (log2 of FPR_COUNT)
     parameter bit     R3000A = 1'b0,         // 1: R3010 FPA behaviour (roadmap item 10)
-    parameter bit     R2010  = 1'b0          // 1: with R3000A = 1, the R2010 instead (item 11)
+    parameter bit     R2010  = 1'b0,         // 1: with R3000A = 1, the R2010 instead (item 11)
+    parameter bit     CMP_STAGE = 1'b0       // 1: with R3000A = 1, C.cond, ABS and NEG take two
+                                             // clocks in EX, for a faster clock
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s)
     //---------------------------------------//------------------------------------------
@@ -275,11 +283,21 @@ module coprocessor_1
     wire fp_dnorm_a64 = (fpr_a64[62:52] == 11'h000) && (fpr_a64[51:0] != '0);
     wire fp_dnorm_b64 = (fpr_b64[62:52] == 11'h000) && (fpr_b64[51:0] != '0);
     wire fp_nan_a64   = (fpr_a64[62:52] == 11'h7FF) && (fpr_a64[51:0] != '0);
-    wire fp_snan_a_x  = fp_dbl_in ? fp_snan_a64  : fp_snan_a;
-    wire fp_snan_b_x  = fp_dbl_in ? fp_snan_b64  : fp_snan_b;
-    wire fp_dnorm_a_x = fp_dbl_in ? fp_dnorm_a64 : fp_dnorm_a;
-    wire fp_dnorm_b_x = fp_dbl_in ? fp_dnorm_b64 : fp_dnorm_b;
-    wire fp_nan_a_x   = fp_dbl_in ? fp_nan_a64   : fp_nan_a;
+    //   CMP_STAGE = 1: these, the compare results and the R2010 latch's match are registered
+    //   (r_*), so the way from the FPRs to a trap, which goes on through the core's exception
+    //   logic, is cut in two. C.cond, ABS and NEG, which use them in their only clock, are
+    //   held in EX for a second one (fp_cls_wait is their first, in which they do nothing).
+    //   An arithmetic op uses them in its last clock and takes no longer.
+    wire [4:0] w_cls = fp_dbl_in ? {fp_snan_a64, fp_snan_b64, fp_dnorm_a64, fp_dnorm_b64, fp_nan_a64}
+                                 : {fp_snan_a,   fp_snan_b,   fp_dnorm_a,   fp_dnorm_b,   fp_nan_a};
+    logic [4:0] r_cls;
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) r_cls <= '0;
+        else          r_cls <= w_cls;
+    wire fp_snan_a_x, fp_snan_b_x, fp_dnorm_a_x, fp_dnorm_b_x, fp_nan_a_x;
+    assign {fp_snan_a_x, fp_snan_b_x, fp_dnorm_a_x, fp_dnorm_b_x, fp_nan_a_x} = CMP_STAGE ? r_cls : w_cls;
+    wire fp_cls_op    = cp1_fp_en && ((cp1_fp_op == FP_CMP) || (cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
+    wire fp_cls_wait  = CMP_STAGE && fp_cls_op && cp1_fp_first;
 
     //   Status.FR (cpu/fpu_integration): with FR = 1 the 32 FPRs are 64 bits wide and
     //   MTHC1/MFHC1 move the high lane of FPR[fs] (fpr_hi). With FR = 0 a 64-bit value
@@ -305,14 +323,14 @@ module coprocessor_1
     //   * fp_is_unimp   — an S/W-format funct the unit does not implement; single
     //                     cycle, sets FCSR.Cause = E and traps, writes nothing else
     //-----------------------------------------------------------------------------------
-    wire fp_is_cmp   = cp1_fp_en && (cp1_fp_op == FP_CMP);
+    wire fp_is_cmp   = cp1_fp_en && (cp1_fp_op == FP_CMP) && !fp_cls_wait;
     wire fp_is_arith = cp1_fp_en && (
         (cp1_fp_op == FP_ADD) || (cp1_fp_op == FP_SUB) ||
         (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV) ||
         (cp1_fp_op == FP_SQRT) ||
         (cp1_fp_op == FP_CVT_WS) || (cp1_fp_op == FP_CVT_SW) || (cp1_fp_op == FP_RND_WS) ||
         (R3000A && (cp1_fp_op == FP_CVT_FF)));
-    wire fp_is_unary = cp1_fp_en && (
+    wire fp_is_unary = cp1_fp_en && !fp_cls_wait && (
         (cp1_fp_op == FP_MOV)    || (cp1_fp_op == FP_NEG) ||
         (cp1_fp_op == FP_ABS)    || (cp1_fp_op == FP_MOVC));
 
@@ -340,7 +358,7 @@ module coprocessor_1
                          (cp1_fp_op == FP_CVT_FF);
     wire fp_reads_b    = (cp1_fp_op <= FP_CMP);
     wire r3k_dnorm     = R3000A && ((fp_reads_a && fp_dnorm_a_x) || (fp_reads_b && fp_dnorm_b_x));
-    wire r3k_sign_op   = R3000A && cp1_fp_en && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
+    wire r3k_sign_op   = R3000A && cp1_fp_en && !fp_cls_wait && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
     wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || (fp_snan_a_x && !fcsr_en_v));
     wire r3k_sign_v    = r3k_sign_op && !r3k_dnorm && fp_snan_a_x && fcsr_en_v;
     wire r3k_sign_trap = r3k_sign_e || r3k_sign_v;
@@ -374,7 +392,7 @@ module coprocessor_1
     // captured the instruction held in RD on every stall cycle.
     wire        fp_issued = fp_is_arith && cp1_ready && cp1_fp_first; // first cycle of new FP op
     wire        fp_done   = fp_is_arith && cp1_ready && !cp1_fp_first; // last cycle: write result
-    assign      cp1_hold  = fp_is_arith && !fp_done;
+    assign      cp1_hold  = (fp_is_arith && !fp_done) || fp_cls_wait;
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — floating_point (IEEE 754 SP arithmetic unit)
@@ -385,9 +403,11 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // KEEP holds these nets through synthesis so a board's multicycle constraint
     // can name every path through the FP arithmetic by its outputs (the ML505 UCF
-    // TPTHRU group); flattening otherwise renames the nets those paths use.
-    (* KEEP = "TRUE" *) wire [D-1:0] fp_result;
-    (* KEEP = "TRUE" *) wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero, fp_inexact;
+    // TPTHRU group); flattening otherwise renames the nets those paths use. The compare
+    // outputs are not kept: they take one clock, and synthesis shares logic between the
+    // compare and arithmetic units, so only these outputs tell the two apart.
+    `FP_KEEP wire [D-1:0] fp_result;
+    `FP_KEEP wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero, fp_inexact;
     wire         fp_gt, fp_eq, fp_lt, fp_unordered;
 
     floating_point
@@ -430,9 +450,9 @@ module coprocessor_1
     //   Rounded in FCSR.RM (BUG-066). Raises `invalid` on −x / sNaN / -Inf and
     //   `inexact` on a root that is not exact, for FCSR.Cause.V and .I.
     //-----------------------------------------------------------------------------------
-    (* KEEP = "TRUE" *) wire [D-1:0] fp_sqrt_result;
-    (* KEEP = "TRUE" *) wire         fp_sqrt_invalid;
-    (* KEEP = "TRUE" *) wire         fp_sqrt_inexact;
+    `FP_KEEP wire [D-1:0] fp_sqrt_result;
+    `FP_KEEP wire         fp_sqrt_invalid;
+    `FP_KEEP wire         fp_sqrt_inexact;
 
     fp_sqrt
     #(  .D              ( D                  ))
@@ -462,11 +482,11 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     wire [1:0] fp_cvt_rm = (cp1_fp_op == FP_RND_WS) ? cp1_fp_cond[1:0]
                                                      : fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB];
-    (* KEEP = "TRUE" *) wire [D-1:0] fp_cvt_ws_result;
-    (* KEEP = "TRUE" *) wire         fp_cvt_ws_invalid;
-    (* KEEP = "TRUE" *) wire         fp_cvt_ws_inexact;
-    (* KEEP = "TRUE" *) wire [D-1:0] fp_cvt_sw_result;
-    (* KEEP = "TRUE" *) wire         fp_cvt_sw_inexact;
+    `FP_KEEP wire [D-1:0] fp_cvt_ws_result;
+    `FP_KEEP wire         fp_cvt_ws_invalid;
+    `FP_KEEP wire         fp_cvt_ws_inexact;
+    `FP_KEEP wire [D-1:0] fp_cvt_sw_result;
+    `FP_KEEP wire         fp_cvt_sw_inexact;
 
     fp_convert
     #(  .D              ( D                  ))
@@ -484,14 +504,14 @@ module coprocessor_1
     // fp_convert_d (CVT.S.D, CVT.D.S, CVT.D.W, CVT.W.D). Issued as arithmetic ops, held
     // in EX for FPU_LATENCY cycles like the single-precision ones. Not built otherwise.
     //-----------------------------------------------------------------------------------
-    wire [63:0] fp_result_d;
-    wire        fp_overflow_d, fp_underflow_d, fp_invalid_d, fp_div_by_zero_d, fp_inexact_d;
+    `FP_KEEP wire [63:0] fp_result_d;
+    `FP_KEEP wire        fp_overflow_d, fp_underflow_d, fp_invalid_d, fp_div_by_zero_d, fp_inexact_d;
     wire        fp_gt_d, fp_eq_d, fp_lt_d, fp_unordered_d;
-    wire [63:0] fp_cvt_ds_result, fp_cvt_dw_result;
-    wire        fp_cvt_ds_invalid;
-    wire [31:0] fp_cvt_sd_result, fp_cvt_wd_result;
-    wire        fp_cvt_sd_invalid, fp_cvt_sd_overflow, fp_cvt_sd_underflow, fp_cvt_sd_inexact;
-    wire        fp_cvt_wd_invalid, fp_cvt_wd_inexact;
+    `FP_KEEP wire [63:0] fp_cvt_ds_result, fp_cvt_dw_result;
+    `FP_KEEP wire        fp_cvt_ds_invalid;
+    `FP_KEEP wire [31:0] fp_cvt_sd_result, fp_cvt_wd_result;
+    `FP_KEEP wire        fp_cvt_sd_invalid, fp_cvt_sd_overflow, fp_cvt_sd_underflow, fp_cvt_sd_inexact;
+    `FP_KEEP wire        fp_cvt_wd_invalid, fp_cvt_wd_inexact;
     generate
         if (R3000A) begin : g_double
             floating_point
@@ -551,9 +571,14 @@ module coprocessor_1
     wire        fpt_invalid   = fp_dbl_in ? fp_invalid_d     : fp_invalid;
     wire        fpt_div_zero  = fp_dbl_in ? fp_div_by_zero_d : fp_div_by_zero;
     wire        fpt_inexact   = fp_dbl_in ? fp_inexact_d     : fp_inexact;
-    wire        fpc_eq        = fp_dbl_in ? fp_eq_d          : fp_eq;
-    wire        fpc_lt        = fp_dbl_in ? fp_lt_d          : fp_lt;
-    wire        fpc_unordered = fp_dbl_in ? fp_unordered_d   : fp_unordered;
+    wire [2:0]  w_fpc         = fp_dbl_in ? {fp_eq_d, fp_lt_d, fp_unordered_d}
+                                          : {fp_eq,   fp_lt,   fp_unordered};
+    logic [2:0] r_fpc;                                     // CMP_STAGE: see r_cls
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) r_fpc <= '0;
+        else          r_fpc <= w_fpc;
+    wire        fpc_eq, fpc_lt, fpc_unordered;
+    assign {fpc_eq, fpc_lt, fpc_unordered} = CMP_STAGE ? r_fpc : w_fpc;
 
     //-----------------------------------------------------------------------------------
     // Unified FPR-write result mux — selects which sub-unit's output is
@@ -733,8 +758,13 @@ module coprocessor_1
                                    fp_trap ? fpr[cp1_fp_fd] : fp_writeback};
                 end else if (fp_is_cmp && !r3k_cmp_e && !fp_cmp_trap)
                     r_lr_valid <= 1'b0;
-            assign r2k_latch_e = fp_is_ff && r_lr_valid && (r_lr_dbl != fp_dbl_in)
-                                 && (r_lr_pair == cp1_fp_fs[O-1:1]) && (r_lr_val == fpr_a64);
+            wire  w_lr_match = r_lr_valid && (r_lr_dbl != fp_dbl_in)
+                               && (r_lr_pair == cp1_fp_fs[O-1:1]) && (r_lr_val == fpr_a64);
+            logic r_lr_match;                              // CMP_STAGE: see r_cls
+            always_ff @(posedge i_clk or negedge i_rst_n)
+                if (!i_rst_n) r_lr_match <= 1'b0;
+                else          r_lr_match <= w_lr_match;
+            assign r2k_latch_e = fp_is_ff && (CMP_STAGE ? r_lr_match : w_lr_match);
         end else begin : g_no_r2010
             assign r2k_latch_e = 1'b0;
         end
@@ -932,4 +962,5 @@ module coprocessor_1
     end : ctrl_reg_read
 
 endmodule : coprocessor_1
+`undef FP_KEEP
 `default_nettype wire

@@ -119,10 +119,11 @@ module ip4_lbus
     assign o_pit_wr = w_wr && w_pit && o_be[0];
     assign o_pit_rd = w_rd && w_pit && o_be[0];
     assign o_snd_wr = w_wr && w_snd && o_be[0];
-    for (genvar d = 0; d < 3; d++) begin : g_duart
+    genvar d;
+    generate for (d = 0; d < 3; d = d + 1) begin : g_duart
         assign o_duart_wr[d] = w_wr && w_duart && o_be[0] && (r_adr[3:2] == d);
         assign o_duart_rd[d] = w_rd && w_duart && o_be[0] && (r_adr[3:2] == d);
-    end
+    end endgenerate
 
     always_comb begin : p_rdat
         w_rdat = 32'd0;

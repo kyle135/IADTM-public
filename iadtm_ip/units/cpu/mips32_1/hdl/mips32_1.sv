@@ -207,6 +207,8 @@ module mips32_1
                                            //    (CpCond0 as the SGI IP4 wires it); 0 (the PS1): Reserved Instruction
     parameter bit       FPA_R2010 = 1'b0,  // R3000A mode only, with FPU_ENABLE = 1: the FPA is an R2010
                                            //    (FCR0, last-result latch), not an R3010
+    parameter bit       FP_CMP_STAGE = 1'b0, // R3000A mode only, with FPU_ENABLE = 1: C.cond, ABS and NEG
+                                           //    take two clocks in EX, not one, for a faster clock
     parameter bit       R3K_CACHES = 1'b0, // R3000A mode only, with LINE_PORT = 1, WRITE_STROBES = 1
                                            //    and POSTED_STORES = 0: r3000_caches is on the bus
                                            //    ports. Accesses with SR.IsC set go out to it, and
@@ -749,6 +751,9 @@ module mips32_1
     wire [D-1:0] fwd_h_dat;            // Forwarded Hi to ALU
     wire [D-1:0] fwd_l_dat;            // Forwarded Lo to ALU
     wire         r3k_ex_ld;            // R3000A mode: EX holds a load-class instruction
+    wire [O-1:0] fw_c_adr;             // The WB result as RD's forwarding sees it (rf_c_*, but
+    wire [D-1:0] fw_c_dat;             // not waiting for this cycle's exceptions)
+    wire         fw_c_val;
     wire         r3k_trace_val;        // Trace tap: the register write EX makes (wb_c_*)
     wire         r3k_ld_direct;        // R3000A: a load-class result completes in EX with its
                                        // delay slot in RD (wb_c_*; written unless cancelled)
@@ -763,20 +768,23 @@ module mips32_1
     // In the R3000A mode a load-class result (rf_c_ld) is not forwarded: the instruction in
     // RD when it is written is the load's delay slot, which reads the old value.
     // A WRPGPR whose PSS is not CSS writes a register RD cannot see: no forwarding.
+    // fw_c_*, not rf_c_*: an exception in EX flushes the instruction in RD, so its operands do
+    // not matter then, and an exception is known too late in the clock to choose them.
     wire   wb_fwd_set = (rf_c_set == srs_css);
-    assign wb_fwd_a  = rf_c_val && !rf_c_ld && wb_fwd_set && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_a_adr);
-    assign wb_fwd_b  = rf_c_val && !rf_c_ld && wb_fwd_set && (rf_c_adr != {O{1'b0}}) && (rf_c_adr == rd_b_adr);
+    assign wb_fwd_a  = fw_c_val && wb_fwd_set && (fw_c_adr != {O{1'b0}}) && (fw_c_adr == rd_a_adr);
+    assign wb_fwd_b  = fw_c_val && wb_fwd_set && (fw_c_adr != {O{1'b0}}) && (fw_c_adr == rd_b_adr);
     // MIPS16e ADDIUPC/LWPC: operand A is the PC (their rs is $0, so nothing forwards)
     assign fwd_a_dat = (M16 && rd_s_opa_v) ? rd_s_opa
-                     : ex_fwd_a ? ex_c_dat : (wb_fwd_a ? rf_c_dat : rd_a_dat);
-    assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? rf_c_dat : rd_b_dat);
+                     : ex_fwd_a ? ex_c_dat : (wb_fwd_a ? fw_c_dat : rd_a_dat);
+    assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? fw_c_dat : rd_b_dat);
 
     assign ex_fwd_h  = ex_h_val;
     assign ex_fwd_l  = ex_l_val;
     // A divide finishing in EX writes Hi/Lo this cycle, like an ALU result.
-    assign fwd_h_dat = w_div_hilo_wr ? w_div_remainder
+    wire   div_fwd   = ex_div && w_div_done;    // w_div_hilo_wr, exceptions aside (as fw_c_*)
+    assign fwd_h_dat = div_fwd ? w_div_remainder
                      : (ex_fwd_h ? ex_h_dat : rd_h_dat);
-    assign fwd_l_dat = w_div_hilo_wr ? w_div_quotient
+    assign fwd_l_dat = div_fwd ? w_div_quotient
                      : (ex_fwd_l ? ex_l_dat : rd_l_dat);
 
     // ── Branch condition ────────────────────────────────────────────────────────────────
@@ -1812,7 +1820,7 @@ module mips32_1
                 ops[n] = m16_it(op, 5'd29, 5'(8 - t), 16'(off));
                 n++;
             end
-        ops[n] = m16_it(6'h09, 5'd29, 5'd29, p.s ? -16'(p.fs) : 16'(p.fs)); // ADDIU sp, sp, ∓frame
+        ops[n] = m16_it(6'h09, 5'd29, 5'd29, p.s ? -(16'(p.fs)) : 16'(p.fs)); // ADDIU sp, sp, ∓frame
         return {ops[k], int'(k) == n};
     endfunction
     // pcrel: the base of a 16-bit ADDIUPC/LWPC (its own address, or the jump's in a delay slot)
@@ -2280,9 +2288,9 @@ module mips32_1
     // A load writes only as it leaves EX: while it waits on the bus memory_read_data is
     // not its value, and an EJTAG load value break (FEAT-086) taken as the read returns
     // must leave the register as it was.
-    assign wb_c_val = (wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
-                       | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2 && !ex_hold) | ex_mem_sc | ex_c_val)
-                    && !exception_taken;
+    wire   wb_c_any = wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
+                      | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2 && !ex_hold) | ex_mem_sc | ex_c_val;
+    assign wb_c_val = wb_c_any && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
@@ -2302,6 +2310,8 @@ module mips32_1
         $fatal(1, "mips32_1: POSTED_STORES needs R3000A = 1 (SYNC, SYNCI, CACHE, LL, SC, ERET and WAIT do not wait for posted stores)");
     initial if (FPA_R2010 && (!R3000A || !FPU_ENABLE))
         $fatal(1, "mips32_1: FPA_R2010 needs R3000A = 1 and FPU_ENABLE = 1");
+    initial if (FP_CMP_STAGE && (!R3000A || !FPU_ENABLE))
+        $fatal(1, "mips32_1: FP_CMP_STAGE needs R3000A = 1 and FPU_ENABLE = 1");
     initial if (R3K_CACHES && (!R3000A || !LINE_PORT || !WRITE_STROBES || (POSTED_STORES != 0)))
         $fatal(1, "mips32_1: R3K_CACHES needs R3000A = 1, LINE_PORT = 1, WRITE_STROBES = 1 and POSTED_STORES = 0");
     initial if (!((SHADOW_SETS == 1) || (SHADOW_SETS == 2) || (SHADOW_SETS == 4)))
@@ -2349,6 +2359,12 @@ module mips32_1
             assign rf_c_adr = pend_land ? r3k_pend_adr : wb_c_adr;
             assign rf_c_dat = pend_land ? r3k_pend_dat : wb_c_dat;
             assign rf_c_ld  = pend_wr || ld_direct;
+            // Only LUI's, SC's and the ALU's results are forwarded: never a load's data
+            // (r3k_pend_v: EX holds a bubble until the waiting result is written)
+            assign fw_c_val = (wb_from_lui || ex_mem_sc || ex_c_val) && !ld_class;
+            assign fw_c_adr = wb_c_adr;
+            assign fw_c_dat = wb_from_lui ? ex_lui_dat
+                            : ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat;
             // Trace: a load-class write is logged when the instruction completes (even one
             // a later load cancels), as the reference model does, so the R records stay in
             // program order; the delayed register-file write itself is not logged.
@@ -2382,6 +2398,9 @@ module mips32_1
             assign rf_c_adr = wb_c_adr;
             assign rf_c_dat = wb_c_dat;
             assign rf_c_ld  = 1'b0;
+            assign fw_c_val = wb_c_any;
+            assign fw_c_adr = wb_c_adr;
+            assign fw_c_dat = wb_c_dat;
             assign r3k_ex_ld = 1'b0;
             assign r3k_ld_direct = 1'b0;
             assign r3k_trace_val = wb_c_val;
@@ -2392,6 +2411,17 @@ module mips32_1
             end
         end
     endgenerate
+
+`ifndef SYNTHESIS
+    // Forwarding takes the register file's write, whenever no exception flushes RD
+    wire   dbg_rf_fwd = rf_c_val && !rf_c_ld && (rf_c_adr != {O{1'b0}});
+    always @(posedge i_clk) if (i_rst_n && !exception_taken) begin
+        if ((fw_c_val && (fw_c_adr != {O{1'b0}})) != dbg_rf_fwd)
+            $error("mips32_1: RD forwarding and the register-file write disagree");
+        else if (dbg_rf_fwd && ((fw_c_adr != rf_c_adr) || (fw_c_dat != rf_c_dat)))
+            $error("mips32_1: RD forwards another value than the register file gets");
+    end
+`endif
 
     assign wb_h_dat = w_div_hilo_wr ? w_div_remainder : ex_h_dat;
     assign wb_h_val = (ex_h_val && !exception_taken) || w_div_hilo_wr;
@@ -3610,7 +3640,8 @@ module mips32_1
         .D                   ( D                   ), // Data path width in bits
         .O                   ( O                   ), // FPR address width: 5 bits (no sel field)
         .R3000A              ( R3000A              ), // R3010 FPA behaviour
-        .R2010               ( FPA_R2010           )) // ...or the R2010's
+        .R2010               ( FPA_R2010           ), // ...or the R2010's
+        .CMP_STAGE           ( FP_CMP_STAGE        )) // C.cond, ABS and NEG in two clocks
     u_coprocessor_1                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)

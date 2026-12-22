@@ -162,7 +162,10 @@ module r3000_caches
     // words of a 16-byte line. The port that owns a cache reads it as it takes an access;
     // the word is out in S_LOOK (or when the line port answers).
     //-----------------------------------------------------------------------------------
-    wire  [31:2] w_f_ra = i_iline_req ? i_iline_addr[31:2] : i_i_haddr[31:2];
+    // The core never has a line lookup and an address phase at once, and a read nobody asked for
+    // does no harm. So the address phase chooses, not i_iline_req: that waits for the core's
+    // exceptions, too late in the clock to go through this multiplexer as well.
+    wire  [31:2] w_f_ra = i_i_htrans[1] ? i_i_haddr[31:2] : i_iline_addr[31:2];
     wire  [31:2] w_i_ra = r_swap ? i_d_haddr[31:2] : w_f_ra;
     wire  [31:2] w_d_ra = r_swap ? w_f_ra : i_d_haddr[31:2];
 
@@ -185,7 +188,8 @@ module r3000_caches
 
     wire  [IT:0] w_itag = {w_i_wv, w_i_wa[31:IW+2]};
     wire  [DT:0] w_dtag = {w_d_wv, w_d_wa[31:DW+2]};
-    for (genvar b = 0; b < 4; b++) begin : g_bank
+    genvar b;
+    generate for (b = 0; b < 4; b = b + 1) begin : g_bank
         wire w_we = w_i_we && (w_i_wa[3:2] == 2'(b));
         r3000_cache_ram #(.AW(IW-2), .W(36)) u_data (
             .i_clk(i_clk), .i_we(w_we), .i_wa(w_i_wa[IW+1:4]),
@@ -195,7 +199,7 @@ module r3000_caches
             .i_clk(i_clk), .i_we(w_we), .i_wa(w_i_wa[IW+1:4]),
             .i_wd({!i_pz && ^w_itag, w_itag}),
             .i_ra(w_i_ra[IW+1:4]), .o_rd(w_itq[b]));
-    end
+    end endgenerate
     r3000_cache_ram #(.AW(DW), .W(36)) u_ddata (
         .i_clk(i_clk), .i_we(w_d_we), .i_wa(w_d_wa[DW+1:2]),
         .i_wd({i_pz ? 4'd0 : byte_parity(w_d_wd), w_d_wd}),
@@ -353,6 +357,9 @@ module r3000_caches
                      || ((r_fs == S_LOOK) && w_f_bad && w_f_match);
 
 `ifndef SYNTHESIS
+    always @(posedge i_clk)
+        if (i_rst_n && i_iline_req && i_i_htrans[1])
+            $error("r3000_caches: a line lookup and a fetch's address phase in the same clock");
     initial if ((ICACHE_KB < 4) || (DCACHE_KB < 4) || (ICACHE_KB != (1 << $clog2(ICACHE_KB)))
                 || (DCACHE_KB != (1 << $clog2(DCACHE_KB))))
         $fatal(1, "r3000_caches: sizes must be powers of 2 from 4 KB");
@@ -378,9 +385,10 @@ module r3000_cache_ram
 );
     (* ramstyle = "no_rw_check", ram_style = "block" *) logic [W-1:0] mem [0:(1<<AW)-1];
     // Zero (invalid). Quartus stops a loop at 5000 iterations, so 1024 words at a time
-    for (genvar g = 0; g < (1 << AW); g += 1024) begin : g_zero
+    genvar g;
+    generate for (g = 0; g < (1 << AW); g = g + 1024) begin : g_zero
         initial for (int i = 0; (i < 1024) && (g + i < (1 << AW)); i++) mem[g + i] = '0;
-    end
+    end endgenerate
     always_ff @(posedge i_clk) begin
         if (i_we) mem[i_wa] <= i_wd;
         o_rd <= mem[i_ra];

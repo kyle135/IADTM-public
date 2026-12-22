@@ -825,6 +825,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `TLB_ENABLE` | `0` | R3000A mode only. 1: the R3000's 64-entry TLB and its COP0 registers ([§6.7](#67-r3000a-mode)); 0: no TLB, as on the PS1 |
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
 | `FPA_R2010` | `0` | R3000A mode only, with `FPU_ENABLE = 1` (else an elaboration error). 1: the FPA is the SGI 4D/70's R2010 (FCR0 `0x200`, the last-result latch), not an R3010 ([`coprocessor_1`](coprocessor_1/README.md) §2 item 10) |
+| `FP_CMP_STAGE` | `0` | R3000A mode only, with `FPU_ENABLE = 1` (else an elaboration error). 1: C.cond, ABS and NEG take two clocks in EX, not one, for a faster clock; what they do is unchanged |
 | `BC0_ENABLE` | `0` | R3000A mode only. 1: `BC0F` and `BC0T` branch on CpCond0 as "write buffer empty", as the SGI 4D/70 wires it (always true with `POSTED_STORES = 0`). 0 (the PS1): Reserved Instruction |
 | `R3K_CACHES` | `0` | R3000A mode only (else an elaboration error), with `LINE_PORT = 1`, `WRITE_STROBES = 1` and `POSTED_STORES = 0`. 1: `r3000_caches` is on the bus ports ([§6.7](#r3000-caches)): SR.IsC and SR.SwC act on it, and SR.CM and SR.PE report from it |
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
@@ -1265,7 +1266,7 @@ versions of the PROM pass those tests on the core in the [4D/70's board](../../c
 (`make prom_check` there). `make verilator_r3000_caches_check` compares the caches with a model on random
 traffic. Two details are in the RTL but no test fails without them: the drop of the
 fetch buffer on an IBE and on an SwC change. Mapped one by one with Yosys to the Cyclone
-IV's M9K blocks, the default sizes take 147 blocks; the whole has not been synthesized, placed or timed.
+IV's M9K blocks, the default sizes take 147 blocks. The [4D/70](../../computer/sgi_iris_4d70/README.md)'s Quartus build includes them.
 
 #### DCIC trace break
 
@@ -2434,6 +2435,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.82 | 2026-12-22 | `HASH` | **Shorter paths for the SGI 4D/70 on the Cyclone IV (`FEAT-088`).** New parameter `FP_CMP_STAGE` (default 0): the FPA's operand classes and compare results are registered, and C.cond, ABS and NEG take two clocks. In every build, RD's operand forwarding no longer waits for an exception in EX, which flushes RD anyway. `r3000_caches` picks its RAM address by the fetch's address phase. No other change in behaviour. | |
 | 7.81 | 2026-12-22 | `c28fed2` | **The R3000 TLB lookup is a 6-level tree (`FEAT-088`)**, where it was a 64-entry chain, for timing on the Cyclone IV. No change in behaviour. | |
 | 7.80 | 2026-12-22 | `82dd8e9` | **Three changes that SGI's 4D/70 PROM needs (`FEAT-088`).** New parameter `BC0_ENABLE` (default 0): `BC0F`/`BC0T` branch on "write buffer empty". New `r3000_caches` parameter `R2000` (default 0): a cached partial store invalidates the line. With `R3K_CACHES`, MTC0 to SR writes SR.CM. `r3000_test.S` checks all three; `make verilator_r3000_caches_check` runs both settings. Simulation only. | |
 | 7.79 | 2026-12-22 | `0ce9f4d` | **The FPA as an R2010, for the SGI 4D/70 (`FEAT-088`).** New parameter `FPA_R2010` (default 0): FCR0 `0x200` and the last-result latch in `coprocessor_1`. New `make verilator_r2010_check`: 8 programs of 2,000 random operations, checked against `r3010_ref.py`'s new `R2010` and, where they are meant to agree, `ip4sim.py`. Simulation only. | |

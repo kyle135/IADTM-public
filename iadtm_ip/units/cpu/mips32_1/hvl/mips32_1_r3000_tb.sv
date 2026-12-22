@@ -12,7 +12,8 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module mips32_1_r3000_tb
-#(  parameter bit FPA_R2010 = 1'b1);        // The 4D/70's FPA; 0: the R3010
+#(  parameter bit FPA_R2010 = 1'b1,         // The 4D/70's FPA; 0: the R3010
+    parameter bit FP_CMP_STAGE = 1'b1);     // ...with its compares in two clocks
     logic clk = 0, rst_n = 0;
     always #20 clk = ~clk;                      // 25 MHz
 
@@ -26,7 +27,8 @@ module mips32_1_r3000_tb
     logic        irq = 0;
 
     mips32_1 #(.R3000A(1'b1), .TLB_ENABLE(1'b1), .FPU_ENABLE(1'b1), .BIG_ENDIAN(1'b1), .LINE_PORT(1'b1),
-               .WRITE_STROBES(1'b1), .R3K_CACHES(1'b1), .FPA_R2010(FPA_R2010), .BC0_ENABLE(1'b1)) u_dut (
+               .WRITE_STROBES(1'b1), .R3K_CACHES(1'b1), .FPA_R2010(FPA_R2010),
+               .FP_CMP_STAGE(FP_CMP_STAGE), .BC0_ENABLE(1'b1)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(c_isel), .i_HWRITE(), .i_HTRANS(c_itr), .i_HSIZE(), .i_HPROT(c_ipr), .i_HADDR(c_ia), .i_HWDATA(),
         .i_HRDATA(c_ird), .i_HREADY(c_irdy), .i_HRESP(c_ierr),

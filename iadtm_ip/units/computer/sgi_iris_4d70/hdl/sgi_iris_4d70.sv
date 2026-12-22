@@ -188,6 +188,7 @@ module sgi_iris_4d70
         .TLB_ENABLE   ( 1'b1          ),
         .FPU_ENABLE   ( 1'b1          ),
         .FPA_R2010    ( 1'b1          ),
+        .FP_CMP_STAGE ( 1'b1          ),
         .BC0_ENABLE   ( 1'b1          ),        // CpCond0: write buffer empty
         .BIG_ENDIAN   ( 1'b1          ),
         .LINE_PORT    ( 1'b1          ),
@@ -364,7 +365,8 @@ module sgi_iris_4d70
         .i_clk_en({r_x1_en, w_pit_fall, w_pit_fall}), .i_gate(3'b111), .o_out(w_pit_out));
 
     // On DUARTs 1 and 2, OP3 is wired back to IP5 and IP6: channel B's clocks
-    for (genvar d = 0; d < 3; d++) begin : g_duart
+    genvar d;
+    generate for (d = 0; d < 3; d = d + 1) begin : g_duart
         wire [1:0] w_ip65 = (d == 0) ? i_duart_ip[7*d+5 +: 2] : {2{o_duart_op[8*d+3]}};
         scn2681 u_duart (
             .i_clk(i_clk), .i_rst_n(i_rst_n), .i_x1_en(r_x1_en),
@@ -372,7 +374,7 @@ module sgi_iris_4d70
             .o_rdat(w_duart_rdat[8*d +: 8]), .o_irq_n(w_duart_irq_n[d]),
             .i_rxd_a(i_rxd[2*d]), .o_txd_a(o_txd[2*d]), .i_rxd_b(i_rxd[2*d+1]), .o_txd_b(o_txd[2*d+1]),
             .i_ip({w_ip65, i_duart_ip[7*d +: 5]}), .o_op(o_duart_op[8*d +: 8]));
-    end
+    end endgenerate
 
 endmodule : sgi_iris_4d70
 `default_nettype wire
