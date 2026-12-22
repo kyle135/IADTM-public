@@ -20,6 +20,8 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #define SCSI_A   0xBFB00001
 #define SCSI_D   0xBFB00101
 #define BERRS    0xA0000300             /* start.S's handler: count, Cause, EPC, BadVAddr */
+#define INTS     0xA0000310             /* ... and for interrupts: count, Cause, EPC */
+#define REFILLS  0xA0000320             /* ... TLB refills, counted in BERRS too */
 
 static void putch(int c)
 {
@@ -115,9 +117,9 @@ static void local_io(void)
 }
 
 /* TLB entry i: one uncached, writable page for every ASID */
-static void tlb_map(int i, u32 va, u32 pa)
+static __attribute__((noinline)) void tlb_map(int i, u32 va, u32 pa)
 {
-    __asm__ volatile("mtc0 %0,$0; mtc0 %1,$10; mtc0 %2,$2; nop; nop; tlbwi; nop; nop" : : \
+    __asm__ volatile("mtc0 %0,$0; mtc0 %1,$10; mtc0 %2,$2; nop; nop; tlbwi; nop; nop" : :
         "r"(i << 8), "r"(va), "r"(pa | 0xF00));
 }
 
@@ -219,6 +221,95 @@ static void cpu(void)
     puts_("prid"); hex(prid, 8); puts_(" fcr0"); hex(fcr0, 8); puts_("\n");
 }
 
+/* Let the interrupts in `mask` (Cause bits) in and wait for one: how many were taken, which
+ * of them were pending, and whether the EPC was in this function's loop */
+static void take(u32 mask)
+{
+    int k;
+    R32(INTS) = 0; R32(INTS + 4) = 0;
+    __asm__ volatile("mtc0 %0,$12; nop; nop" : : "r"(0x20400001 | mask));
+    for (k = 0; k < 100000 && !R32(INTS); k++) ;
+    __asm__ volatile("mtc0 %0,$12; nop; nop" : : "r"(0x20400000));
+    hex(R32(INTS), 2); hex(R32(INTS + 4) & mask, 4); hex((R32(INTS + 8) >> 24) == 0x9F, 1);
+}
+static void interrupts(void)
+{
+    puts_("interrupts: software");
+    __asm__ volatile("mtc0 %0,$13; nop" : : "r"(0x100)); take(0x0100);
+    __asm__ volatile("mtc0 %0,$13; nop" : : "r"(0x200)); take(0x0300);
+    __asm__ volatile("mtc0 $0,$13; nop");
+    puts_("\ntimers");
+    R8(PIT(3)) = 0xB4; R8(PIT(2)) = 4; R8(PIT(2)) = 0;
+    R8(PIT(3)) = 0x34; R8(PIT(0)) = 0xE8; R8(PIT(0)) = 0x03;
+    (void)R32(0xBFA20000); take(0x1000);
+    R8(PIT(3)) = 0x74; R8(PIT(1)) = 0xE8; R8(PIT(1)) = 0x03;
+    (void)R32(0xBFA00000); take(0x4000);
+    puts_("\nmailbox");
+    R16(CPUCFG) = 0x0900; R8(K1(0x1D101000)) = 1; take(0x0800);
+    R16(CPUCFG) = 0;
+    puts_("\nSCSI");
+    (void)R32(0xBFA80004); take(0x0800); hex(wdr(0x17), 2);
+    puts_("\nTLB refill, invalid, modified");
+    R32(REFILLS) = 0;
+    (void)R32(0x00700000); hex(R32(BERRS + 12), 8); berr(); hex(R32(REFILLS), 2);
+    tlb_map(2, 0x00702000, 0x30000); (void)R32(0x00702000); berr();
+    __asm__ volatile("mtc0 %0,$0; mtc0 %1,$10; mtc0 %2,$2; nop; nop; tlbwi; nop; nop" : :
+        "r"(3 << 8), "r"(0x00704000), "r"(0x30000 | 0xB00));        /* no D: read only */
+    (void)R32(0x00704000); berr(); R32(0x00704000) = 1; berr();
+    __asm__ volatile("mtc0 %0,$0; mtc0 %1,$10; mtc0 %2,$2; nop; nop; tlbwi; nop; nop" : :
+        "r"(4 << 8), "r"(0x00706000), "r"(0x30000 | 0x900));        /* no V */
+    (void)R32(0x00706000); berr(); hex(R32(REFILLS), 2);
+    puts_("\n");
+}
+
+/* The DS1215 behind NVRAM byte 0x7FF. The seconds' tens are printed, not the units */
+static void clock_open(void)
+{
+    static const u8 pat[4] = {0xC5, 0x3A, 0xA3, 0x5C};
+    int k;
+    (void)R8(NVRAM(0x7FF));
+    for (k = 0; k < 64; k++) R8(NVRAM(0x7FF)) = pat[(k >> 3) & 3] >> (k & 7);
+}
+static void clock_set(const u8 *t)
+{
+    int k;
+    clock_open();
+    for (k = 0; k < 64; k++) R8(NVRAM(0x7FF)) = t[k >> 3] >> (k & 7);
+}
+static void clock_show(void)
+{
+    u8 t[8]; int k;
+    clock_open();
+    for (k = 0; k < 8; k++) t[k] = 0;
+    for (k = 0; k < 64; k++) t[k >> 3] |= (R8(NVRAM(0x7FF)) & 1) << (k & 7);
+    for (k = 7; k > 1; k--) hex(t[k], 2);
+    hex(t[1] >> 4, 1);
+}
+static void clock(void)
+{
+    static const u8 a[8] = {0, 0x10, 0x34, 0x12, 1, 0x29, 0x02, 0x88}, b[8] = {0, 0x20, 0x59, 0x23, 1, 0x31, 0x12, 0x99};
+    puts_("clock"); clock_set(a); clock_show();
+    puts_(","); clock_set(b); clock_show();
+    puts_("\n");
+}
+
+/* Arithmetic whose results are bit patterns: operands through volatile memory */
+union d { double d; u32 w[2]; }; union f { float f; u32 w; };
+static void show_d(double x) { union d u; u.d = x; hex(u.w[0], 8); hex(u.w[1], 8); }
+static void show_f(float x) { union f u; u.f = x; hex(u.w, 8); }
+static void fpu(void)
+{
+    volatile double a = 3.141592653589793, b = -2.718281828459045, *u = (volatile double *)0x80032000;
+    volatile float  c = 1.1f, d = 3.0f; volatile int i = -123456789;
+    puts_("fpu double"); show_d(a + b); show_d(a - b); show_d(a * b); show_d(a / b);
+    puts_("\nfpu single"); show_f(c + d); show_f(c - d); show_f(c * d); show_f(c / d);
+    puts_("\nfpu convert, compare"); show_d((double)c); show_f((float)a); show_d((double)i); hex((int)b, 8); hex((int)(a * 1000.0), 8);
+    hex((a > b) | (a < b) << 1 | (c == d) << 2 | (c <= d) << 3, 1);
+    u[0] = a; u[1] = u[0] * u[0]; show_d(u[1]);         /* through the data cache */
+    berr();
+    puts_("\n");
+}
+
 void board_test(void)
 {
     R32(BERRS) = 0; R32(BERRS + 4) = 0;
@@ -244,6 +335,9 @@ void board_test(void)
     serial();
     timer();
     scsi();
+    interrupts();
+    clock();
+    fpu();
     puts_("END OF TEST\n");
     for (;;) ;
 }

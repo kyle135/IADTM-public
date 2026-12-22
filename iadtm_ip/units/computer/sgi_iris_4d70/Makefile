@@ -123,10 +123,10 @@ lint:
 TOP_D := obj_dir_top
 $(TOP_D)/prom.bin: sw/start.S sw/board_test.c
 	mkdir -p $(TOP_D)
-	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mabi=32 -mno-abicalls -fno-pic -G0 -O1 -Wall -ffreestanding \
+	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mhard-float -mabi=32 -mno-abicalls -fno-pic -G0 -O1 -Wall -ffreestanding \
 	  -fno-builtin -fno-delayed-branch -fno-toplevel-reorder -nostdlib -Wl,-N -Wl,-Ttext=0xBFC00000 -Wl,-e,_start -Wl,--build-id=none \
 	  -o $(TOP_D)/prom.elf sw/start.S sw/board_test.c
-	$(MIPS_CROSS)objcopy -O binary -j .text -j .rodata -j .rodata.str1.4 --pad-to=0xBFC40000 $(TOP_D)/prom.elf $@
+	$(MIPS_CROSS)objcopy -O binary -j .text -j .rodata -j .rodata.str1.4 -j .rodata.cst4 -j .rodata.cst8 --pad-to=0xBFC40000 $(TOP_D)/prom.elf $@
 
 top_check: $(TOP_D)/prom.bin
 	set -e; d=$(TOP_D); \

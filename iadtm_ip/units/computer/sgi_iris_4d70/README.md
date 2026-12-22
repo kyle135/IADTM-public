@@ -330,9 +330,10 @@ hardware that is only roughly right fails again at a later gate.
       (3 seeds of memory, PROM and disk waits). It covers the board reset, every load and store
       size cached and uncached, `lwl`/`lwr`/`swl`/`swr`, parity errors, both ID PROMs, the NVRAM's
       bytes, VME windows (A32 through the TLB), bus errors and the mailbox, a DUART's loopback, both
-      timers' latches, and SCSI reads and writes by DMA. Copies with 16 wiring faults all fail. It
-      takes no interrupts (it polls Cause), and does not read the DS1215 clock or use the FPU beyond
-      `FCR0`. SGI's PROM has not run on the RTL.
+      timers' latches, SCSI reads and writes by DMA, interrupts taken from software, both timers,
+      the mailbox and the SCSI, TLB refill, invalid and modified exceptions, the DS1215 set and read,
+      and FPU arithmetic, conversions and compares. Copies with 19 wiring faults all fail. SGI's PROM
+      has not run on the RTL.
 
 Gates 7-14 have not started.
 
@@ -352,6 +353,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.20 | 2026-12-22 | `HASHHASH` | Gate 6: the test PROM also takes interrupts and TLB exceptions, sets and reads the clock, and does FPU arithmetic, all as `ip4sim.py` does (`make top_check`). |
 | 0.19 | 2026-12-22 | `ec460c4` | Gate 6: the system top level (`hdl/sgi_iris_4d70.sv`) with the CPU bus, the local bus and a sound stub; it lints, and runs our own test PROM as `ip4sim.py` does (`make top_check`). |
 | 0.18 | 2026-12-22 | `0b173d0` | Gate 6: a VME stub in RTL (`hdl/ip4_vme.sv`): slave windows onto the board's RAM, the mailbox and bus errors, checked against `ip4sim.py` with `make vme_check`. |
 | 0.17 | 2026-12-22 | `f92f816` | Gate 6: the SCSI DMA registers, the WD33C93 and its disks in RTL (`hdl/ip4_scsi.sv`), checked against `ip4sim.py` with `make scsi_check`. |
