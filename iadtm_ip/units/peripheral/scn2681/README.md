@@ -8,7 +8,8 @@
 Signetics SCN2681 dual asynchronous receiver/transmitter (DUART): two serial channels with
 their baud rate generator, a 16-bit counter/timer, interrupts, a 7-bit input port and an
 8-bit output port. Written for the SGI IRIS 4D/70's IP4 board (`FEAT-088`), whose console
-is on one. **Simulation only:** it has not run on a board or with the SGI PROM.
+is on one. **Simulation only:** it has not run on a board. The SGI PROM's serial
+port tests pass on it in simulation.
 
 ---
 
@@ -124,7 +125,6 @@ Yosys 0.72 with the slang reader, 2026-12-22; not placed and not timed.
 ## 8. Known Issues / TODO
 
 - No Quartus build and no board run.
-- The SGI PROM has not driven it.
 - The four baud clocks each have their own divider; one shared generator would be smaller.
 
 ## 9. Revision History

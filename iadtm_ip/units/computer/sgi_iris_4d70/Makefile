@@ -37,6 +37,7 @@ help:
 	@echo "  scsi_check  ip4_scsi (WD33C93, disks, SCSI DMA) against ip4sim.py, seeds $(SCSI_SEEDS)"
 	@echo "  vme_check   ip4_vme (VME space, no cards) against ip4sim.py, seeds $(VME_SEEDS)"
 	@echo "  lint        the whole system, sgi_iris_4d70"
+	@echo "  prom_check  the whole system running SGI's PROM (PROM=<256 KB image>), up to STOP"
 	@echo "  top_check   the whole system running sw/board_test.c, against ip4sim.py, seeds $(TOP_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
@@ -151,7 +152,24 @@ top_check: $(TOP_D)/prom.bin
 	    echo "top_check: seed $$s, console and disk match ip4sim.py" ) & pids="$$pids $$!"; \
 	done; rc=0; for p in $$pids; do wait $$p || rc=1; done; exit $$rc
 
+# SGI's own CPU PROM on the whole board: its console output. The PROM is not in this
+# repository (doc/sources.md); PROM names the flat 256 KB image
+PROM_D    := obj_dir_prom
+# 4D1-3.1 (-010) prints other text there: PROM_STOP="SCSI controller"
+PROM_STOP ?= Starting SCSI
+PROM_ARGS ?=
+prom_build:
+	mkdir -p $(PROM_D)
+	@$(VERILATOR) --binary --timing -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -sv -j 0 -O3 --x-assign fast -CFLAGS "-O2" \
+	  --top-module sgi_iris_4d70_prom_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(PROM_D) -o sim $(VERILOG_HDL_FILES) \
+	  $(SGI_IRIS_4D70_HVL_DIRECTORY)/sgi_iris_4d70_prom_tb.sv > $(PROM_D)/build.log 2>&1
+prom_check: prom_build
+	@test -f "$(PROM)" || { echo "PROM=<flat 256 KB image> needed (doc/sources.md)"; exit 1; }
+	od -An -v -tx1 -w4 $(PROM) | tr -d ' ' > $(PROM_D)/prom.hex
+	./$(PROM_D)/sim +PROM=$(PROM_D)/prom.hex +CONSOLE=$(PROM_D)/console.txt "+STOP=$(PROM_STOP)" $(PROM_ARGS) | tee $(PROM_D)/sim.log
+	@grep -q 'STOP seen' $(PROM_D)/sim.log && ! grep -qi 'fail' $(PROM_D)/console.txt
+
 clean:
 	-rm -rf obj_dir_* lint.log
 
-.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check
+.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check prom_build prom_check

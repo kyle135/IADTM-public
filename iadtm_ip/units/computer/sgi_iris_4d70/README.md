@@ -219,7 +219,10 @@ hardware that is only roughly right fails again at a later gate.
       exceptions, `RFE`, TLB, caches (isolate, swap, parity), bus errors and interrupts
       (`make verilator_r3000_check` in `mips32_1`).
 - [ ] Its trace matches the Gate 2 model.
-- [ ] The PROM's cache and TLB tests pass on the core.
+- [x] The PROM's cache and TLB tests pass on the core, in the whole board (Gate 6,
+      `make prom_check`). They needed these changes to it: `BC0F`, which the PROM uses to wait for
+      the write buffer (`BC0_ENABLE`), and byte and halfword stores that invalidate the word in
+      the data cache, as the PROM's test expects (`r3000_caches`, `R2000`).
 
 ### Gate 5 - R2010 FPU
 
@@ -229,14 +232,15 @@ hardware that is only roughly right fails again at a later gate.
 - [ ] Three cases where the core follows the R3010 manual and the model does not: a quiet NaN
       operand (the core passes it on; the model traps), an invalid operation on infinities
       with its trap off (the core traps; the model writes a NaN), and MOV (the core keeps
-      Cause; the model clears it). The PROM's test on the core will show which it needs.
-- [ ] Every check of the PROM's FPU test passes on the core.
+      Cause; the model clears it). The PROM's FPU test passes on both, so it does not tell
+      which is right; IRIX or R2010 documentation would have to.
+- [x] The PROM's FPU test passes on the core (Gate 6, `make prom_check`).
 
 ### Gate 6 - System top level
 
 - [x] The serial chip, [`scn2681`](../../peripheral/scn2681/README.md), and the timer,
       [`i8254`](../../peripheral/i8254/README.md), each pass their own bench in simulation.
-      The PROM has not driven them.
+      SGI's PROM passes its serial port and timer tests on them (below).
 - [x] The local I/O registers, with the interrupt status and the timer interrupt latches:
       [`hdl/ip4_lio.sv`](hdl/ip4_lio.sv). `make lio_check` replays random accesses and interrupt
       events that [`tools/lio_vectors.py`](tools/lio_vectors.py) runs on `ip4sim.py`, and checks
@@ -282,7 +286,7 @@ hardware that is only roughly right fails again at a later gate.
         load, so a cached load that hits in the cache is checked there and not here, and a
         cache refill here checks all four bytes of the word, where the model checks the bytes
         loaded. Mapped loads are checked here and not in the model. The PROM's parity test
-        on the RTL will show whether any of this matters.
+        passes on both.
       - How the 36-bit words (data and flags) go into the QMTECH board's 32 MB, 16-bit SDRAM
         is left to the board's top level. VME slave access to RAM belongs to the VME interface.
 - [x] The SCSI: [`hdl/ip4_scsi.sv`](hdl/ip4_scsi.sv) holds the board's SCSI DMA address
@@ -334,8 +338,18 @@ hardware that is only roughly right fails again at a later gate.
       bytes, VME windows (A32 through the TLB), bus errors and the mailbox, a DUART's loopback, both
       timers' latches, SCSI reads and writes by DMA, interrupts taken from software, both timers,
       the mailbox and the SCSI, TLB refill, invalid and modified exceptions, the DS1215 set and read,
-      and FPU arithmetic, conversions and compares. Copies with 19 wiring faults all fail. SGI's PROM
-      has not run on the RTL.
+      and FPU arithmetic, conversions and compares. Copies with 19 wiring faults all fail.
+- [x] SGI's PROM runs on the RTL through its power-on tests: `make prom_check PROM=<image>`
+      ([`hvl/sgi_iris_4d70_prom_tb.sv`](hvl/sgi_iris_4d70_prom_tb.sv)) runs the unmodified image,
+      kept outside the repository, on the whole board with 8 MB of RAM, no disk and memory that
+      answers at once. 4D1-2.1 (-008) and 4D1-3.0 (-009) report PASSED for the console DUART, memory,
+      parity, caches, TLB, VME, non-volatile memory, timers, DUARTs, local I/O interrupt and FPU, and
+      go on to SCSI; so does 4D1-3.1 (-010, with `PROM_STOP="SCSI controller"`), whose first tests
+      differ. A run is 315 to 445 million clocks (13 to 18 seconds of machine time), about 20 minutes here.
+      It found three faults in the core and none in the board: `BC0F`, byte stores to the data
+      cache (Gate 4), and SR.CM, which an `MTC0` to SR now clears (4D1-3.1 took a set CM for a missing
+      instruction cache and then never finished clearing the data cache).
+- [ ] SGI's PROM reaches its prompt on the RTL.
 
 Gates 7-14 have not started.
 
@@ -355,6 +369,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.22 | 2026-12-22 | `HASH` | SGI's own PROM runs on the RTL through its cache, TLB and FPU tests, up to SCSI, in all three versions (`make prom_check`). The core gained `BC0F`/`BC0T`, an R2000 setting for byte stores to the data cache, and an SR.CM that `MTC0` writes. |
 | 0.21 | 2026-12-22 | `e4eab2a` | A VME write that nothing answers raises CPU interrupt 5 with its address, where it took a bus error exception, in the RTL and in `ip4sim.py`; OP3 of DUARTs 1 and 2 feeds their IP5 and IP6; `ip4sim.py` drives the DUARTs' interrupts. `make top_check` covers all three. |
 | 0.20 | 2026-12-22 | `982e26d` | Gate 6: the test PROM also takes interrupts and TLB exceptions, sets and reads the clock, and does FPU arithmetic, all as `ip4sim.py` does (`make top_check`). |
 | 0.19 | 2026-12-22 | `ec460c4` | Gate 6: the system top level (`hdl/sgi_iris_4d70.sv`) with the CPU bus, the local bus and a sound stub; it lints, and runs our own test PROM as `ip4sim.py` does (`make top_check`). |

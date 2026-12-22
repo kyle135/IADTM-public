@@ -283,6 +283,14 @@ pass_start:
     lw    $t4, 0($t1)
     nop
     CHECK $t4, 0x11112222, 21           // read again from memory
+    GETSR $t5                           // that load missed; writing SR clears CM
+    SETSR SR_BASE
+    GETSR $t6
+    li    $t8, SR_CM
+    and   $t5, $t5, $t8
+    and   $t6, $t6, $t8
+    CHECK $t5, SR_CM, 22
+    CHECK $t6, 0, 23
 
     // ── Write-through, partial stores ──────────────────────────────────────────────────
     li    $t2, 0x55667788
@@ -313,6 +321,16 @@ pass_start:
     lh    $t5, 10($t1)
     CHECK $t4, 0xA1, 35
     CHECK $t5, 0xFFFFB2C3, 36
+
+    sw    $zero, 16($t0)                // the IP4 PROM's check: memory changes behind the
+    li    $t2, -1                       // cache, and a partial store drops the old word
+    sw    $t2, 16($t1)
+    sw    $zero, 16($t0)
+    lw    $t4, 16($t1)
+    sb    $zero, 16($t1)
+    lw    $t5, 16($t1)
+    CHECK $t4, -1, 37
+    CHECK $t5, 0, 38
 
     // ── Parity: SR.PZ writes bad parity, a load reports it in SR.PE ────────────────────
     SETSR SR_BASE | SR_PE               // clear PE
@@ -622,6 +640,21 @@ x7: lw    $t2, 0($t0)
     lw    $t3, X_COUNT($s6)
     nop
     CHECK $t3, 0, 134
+
+    // ── BC0F/BC0T: CpCond0 is "write buffer empty", always so with no posted stores ─────
+    li    $t2, 0
+    li    $t3, 0x1234
+    sw    $t3, 0x2100($s6)
+7:  bc0f  7b                            // the PROM's wait for the write buffer
+    addiu $t2, $t2, 1                   // the delay slot, once
+    CHECK $t2, 1, 140
+    bc0t  8f
+    addiu $t2, $t2, 1                   // the delay slot runs
+    addiu $t2, $t2, 16                  // passed over
+8:  CHECK $t2, 2, 141
+    lw    $t3, X_COUNT($s6)
+    nop
+    CHECK $t3, 0, 142                   // no Reserved Instruction
 
     // ── Again from kseg0 ───────────────────────────────────────────────────────────────
     bne   $s7, $zero, done

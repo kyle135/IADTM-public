@@ -14,7 +14,9 @@
 //                  cache is write-through:
 //                    * a cached load that misses reads one word and keeps it;
 //                    * a cached word store writes the cache and memory;
-//                    * a cached partial store updates the word only if it hits.
+//                    * a cached partial store updates the word only if it hits (the
+//                      R3000), or with R2000 = 1 invalidates the line it selects, so the
+//                      next load reads memory (the SGI IP4 PROM's cache test needs this).
 //                  An access that ends in a bus error leaves nothing valid behind.
 //
 //                  SR.IsC (i_isolate): every load and store, uncached addresses included,
@@ -48,7 +50,8 @@
 module r3000_caches
 #(  //---------------------------------//------------------------------------------------
     parameter int ICACHE_KB = 64,      // Instruction cache size, a power of 2 from 4
-    parameter int DCACHE_KB = 32       // Data cache size, a power of 2 from 4
+    parameter int DCACHE_KB = 32,      // Data cache size, a power of 2 from 4
+    parameter bit R2000     = 1'b0     // 1: a cached partial store invalidates the line
 )  (//---------------------------------//------------------------------------------------
     input  wire          i_clk,        // Core clock
     input  wire          i_rst_n,      // Asynchronous reset, active low (cache contents stay)
@@ -324,8 +327,8 @@ module r3000_caches
             d_we = !i_md_hresp;
             d_wd = i_md_hrdata;
         end else if (w_l_done && r_dc) begin
-            d_we = w_word || r_dhit;
-            d_wv = !i_md_hresp;
+            d_we = w_word || r_dhit || R2000;
+            d_wv = !i_md_hresp && (w_word || !R2000);
             for (int b = 0; b < 4; b++)
                 if (!i_d_hwstrb[b]) d_wd[b*8 +: 8] = r_dold[b*8 +: 8];
         end

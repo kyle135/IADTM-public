@@ -189,8 +189,9 @@ options_check_%:
 # The R3000 caches (r3000_caches: IsC, SwC, PZ, SR.CM and SR.PE, bus errors) against a model
 verilator_r3000_caches_check:
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module r3000_caches_tb -Wno-fatal -Wno-TIMESCALEMOD --Mdir obj_dir_r3000_caches -o sim $(MIPS32_1_HDL_DIRECTORY)/r3000_caches.sv $(MIPS32_1_HVL_DIRECTORY)/r3000_caches_tb.sv
-	for s in 1 2 3 4 5; do ./obj_dir_r3000_caches/sim +SEED=$$s || exit 1; done | tee r3000_caches_check.log
-	@test $$(grep -c 'SIMULATION PASS' r3000_caches_check.log) = 5
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module r3000_caches_tb -GR2000=1 -Wno-fatal -Wno-TIMESCALEMOD --Mdir obj_dir_r2000_caches -o sim $(MIPS32_1_HDL_DIRECTORY)/r3000_caches.sv $(MIPS32_1_HVL_DIRECTORY)/r3000_caches_tb.sv
+	for d in r3000 r2000; do for s in 1 2 3 4 5; do ./obj_dir_$${d}_caches/sim +SEED=$$s || exit 1; done; done | tee r3000_caches_check.log
+	@test $$(grep -c 'SIMULATION PASS' r3000_caches_check.log) = 10
 
 # The core as the SGI IRIS 4D's CPU: R3000A, BIG_ENDIAN, TLB_ENABLE, FPU_ENABLE and R3K_CACHES
 # with r3000_caches, at no, few and many wait states. Needs a MIPS gcc (MIPS_CROSS).

@@ -203,6 +203,8 @@ module mips32_1
     parameter bit       TLB_ENABLE = 1'b0, // R3000A mode only: 1 builds the R3000's 64-entry TLB
                                           //    (memory_management_unit_r3000), its COP0 registers
                                           //    and TLBR/TLBWI/TLBWR/TLBP; 0 (the PS1) maps nothing
+    parameter bit       BC0_ENABLE = 1'b0, // R3000A mode only: 1: BC0F and BC0T branch on "write buffer empty"
+                                           //    (CpCond0 as the SGI IP4 wires it); 0 (the PS1): Reserved Instruction
     parameter bit       FPA_R2010 = 1'b0,  // R3000A mode only, with FPU_ENABLE = 1: the FPA is an R2010
                                            //    (FCR0, last-result latch), not an R3010
     parameter bit       R3K_CACHES = 1'b0, // R3000A mode only, with LINE_PORT = 1, WRITE_STROBES = 1
@@ -828,10 +830,15 @@ module mips32_1
     // BC2F/BC2T(L): only when CP2 is usable (otherwise the instruction raises CpU in EX)
     wire rd_bc2_ok       = rd_is_bc2 && COP2_ENABLE && cp0_status_cu[2];
     wire [2:0] rd_bc2_cc = rd_instruction[20:18];
-    wire rd_branch_any   = rd_branch || rd_is_bc1 || rd_bc2_ok;
+    // BC0F/BC0T (BC0_ENABLE, R3000A mode): the CpCond0 pin, which R2000/R3000 boards such as
+    // the SGI IP4 wire to "write buffer empty"
+    wire rd_is_bc0       = R3000A && BC0_ENABLE && rd_is_cop0 && (rd_instruction[25:17] == 9'b01000_0000);
+    wire rd_branch_any   = rd_branch || rd_is_bc0 || rd_is_bc1 || rd_bc2_ok;
 
     always_comb begin
-        if (rd_is_bc1)
+        if (rd_is_bc0)
+            rd_branch_zero = (rd_instruction[16] == !o_store_pending);
+        else if (rd_is_bc1)
             rd_branch_zero = rd_bc1_tf ? cp1_fcc[rd_bc1_cc] : ~cp1_fcc[rd_bc1_cc];
         else if (rd_bc2_ok)
             rd_branch_zero = rd_instruction[16] ? i_cop2_cond[rd_bc2_cc] : ~i_cop2_cond[rd_bc2_cc];
@@ -1217,6 +1224,7 @@ module mips32_1
                 6'h13, 6'h33, 6'h3B: rd_ri_r3k = 1'b0;  // COP3, LWC3, SWC3: Coprocessor Unusable
                 COP0: rd_ri_r3k = !((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
                                     || (rd_cop_rs[4] && (rd_instruction[5:0] == 6'b010000))
+                                    || rd_is_bc0            // BC0F, BC0T (BC0_ENABLE)
                                     // TLB_ENABLE: TLBR, TLBWI, TLBWR, TLBP
                                     || (TLB_ENABLE && rd_cop_rs[4]
                                         && ((rd_instruction[5:0] == 6'b000001)
@@ -1447,7 +1455,7 @@ module mips32_1
             ex_lui_adr        <= rd_c_adr;
             ex_lui_dat        <= {rd_immediate, 16'h0000};
 
-            ex_cp0_en         <= rd_is_cop0 && !rd_cpu_unusable && !rd_r3k_ri;
+            ex_cp0_en         <= rd_is_cop0 && !rd_is_bc0 && !rd_cpu_unusable && !rd_r3k_ri;
             ex_cp0_we         <= rd_is_mtc0 || rd_is_mfmc0;     // DI/EI write Status
             ex_cp0_adr        <= rd_cp0_adr;        // 8-bit {rd, sel} composite
             ex_cp0_wdata      <= fwd_b_dat;

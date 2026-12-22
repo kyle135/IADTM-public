@@ -825,6 +825,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `TLB_ENABLE` | `0` | R3000A mode only. 1: the R3000's 64-entry TLB and its COP0 registers ([§6.7](#67-r3000a-mode)); 0: no TLB, as on the PS1 |
 | `R3000A_PRID` | `32'h0000_0230` | PRId in the R3000A mode (the PS1 sets `32'h2`) |
 | `FPA_R2010` | `0` | R3000A mode only, with `FPU_ENABLE = 1` (else an elaboration error). 1: the FPA is the SGI 4D/70's R2010 (FCR0 `0x200`, the last-result latch), not an R3010 ([`coprocessor_1`](coprocessor_1/README.md) §2 item 10) |
+| `BC0_ENABLE` | `0` | R3000A mode only. 1: `BC0F` and `BC0T` branch on CpCond0 as "write buffer empty", as the SGI 4D/70 wires it (always true with `POSTED_STORES = 0`). 0 (the PS1): Reserved Instruction |
 | `R3K_CACHES` | `0` | R3000A mode only (else an elaboration error), with `LINE_PORT = 1`, `WRITE_STROBES = 1` and `POSTED_STORES = 0`. 1: `r3000_caches` is on the bus ports ([§6.7](#r3000-caches)): SR.IsC and SR.SwC act on it, and SR.CM and SR.PE report from it |
 | `SHADOW_SETS` | `1` | GPR shadow register sets: 1 (none), 2 or 4 ([§6.4](#64-interrupts-and-performance-events)); SRSCtl.HSS = `SHADOW_SETS` - 1. The R3000A mode has one set |
 | `EIC_ENABLE` | `0` | An external interrupt controller drives `hw_irq` ([§6.4](#64-interrupts-and-performance-events)): Config3.VEIC = 1, and with Cause.IV, IntCtl.VS ≠ 0 and BEV = 0 the core is in EIC mode. Ignored in the R3000A mode |
@@ -1226,13 +1227,18 @@ two-cycle error response and a one-cycle one work. The default build ignores bot
 `R3K_CACHES = 1`. The instruction cache (`ICACHE_KB`, default 64) and the data cache
 (`DCACHE_KB`, default 32) are the R2000/R3000's: direct mapped, physically tagged, one-word
 lines, with four parity bits on the data and one on the tag. The data cache is
-write-through. A cached partial store updates the word only if it hits.
+write-through. A cached partial store updates the word only if it hits; with `R2000 = 1` (the
+SGI 4D/70) it invalidates the line it selects instead, so the next load reads memory. The 4D/70
+PROM's data cache test fails without that. That it does so on a miss too is an assumption, taken
+from what an isolated partial store does.
 - **SR.IsC:** every load and store, uncached addresses included, stays in the cache. A load
   returns the word its index selects, hit or not; a word store writes data and tag; a partial
   store invalidates the line. This is how a PROM sizes, tests and clears the caches.
 - **SR.SwC:** the two caches change places, for fetches too. The core drops its fetch line
   buffer when SwC changes. Software changes it from uncached code.
-- **SR.CM (bit 19, read-only):** the most recent load that looked its cache up missed.
+- **SR.CM (bit 19):** the most recent load that looked its cache up missed. MTC0 to SR writes
+  it too: SGI's 4D1-3.1 PROM reads it, right after a miss and an SR write, and takes a 1 to
+  mean that there is no cache.
 - **SR.PE (bit 20, write 1 to clear):** a cache parity error. A hit with bad parity is read
   again from memory, so the program still gets the right value. SR.PZ writes zero parity,
   which is how software tests this.
@@ -1254,8 +1260,9 @@ write-through. A cached partial store updates the word only if it hits.
 `make verilator_r3000_check` runs one program on the core as an SGI IRIS 4D has it (R3000A,
 big-endian, TLB, FPA and these caches) twice, from uncached and from cached code, with
 random wait states, interrupts and bus errors. It includes the cache sizing, parity, swap
-and timing steps that the 4D/70 PROM's tests rely on. The PROM itself has not been run on
-the core. `make verilator_r3000_caches_check` compares the caches with a model on random
+and timing steps that the 4D/70 PROM's tests rely on. All three
+versions of the PROM pass those tests on the core in the [4D/70's board](../../computer/sgi_iris_4d70/README.md)
+(`make prom_check` there). `make verilator_r3000_caches_check` compares the caches with a model on random
 traffic. Two details are in the RTL but no test fails without them: the drop of the
 fetch buffer on an IBE and on an SwC change. Mapped one by one with Yosys to the Cyclone
 IV's M9K blocks, the default sizes take 147 blocks; the whole has not been synthesized, placed or timed.
@@ -2427,6 +2434,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.80 | 2026-12-22 | `HASH` | **Three changes that SGI's 4D/70 PROM needs (`FEAT-088`).** New parameter `BC0_ENABLE` (default 0): `BC0F`/`BC0T` branch on "write buffer empty". New `r3000_caches` parameter `R2000` (default 0): a cached partial store invalidates the line. With `R3K_CACHES`, MTC0 to SR writes SR.CM. `r3000_test.S` checks all three; `make verilator_r3000_caches_check` runs both settings. Simulation only. | |
 | 7.79 | 2026-12-22 | `0ce9f4d` | **The FPA as an R2010, for the SGI 4D/70 (`FEAT-088`).** New parameter `FPA_R2010` (default 0): FCR0 `0x200` and the last-result latch in `coprocessor_1`. New `make verilator_r2010_check`: 8 programs of 2,000 random operations, checked against `r3010_ref.py`'s new `R2010` and, where they are meant to agree, `ip4sim.py`. Simulation only. | |
 | 7.78 | 2026-12-21 | `edd7011` | **Bus errors and R3000 caches for the R3000A mode (`FEAT-051`, `FEAT-088`).** New inputs `i_HRESP` and `d_HRESP`: IBE and DBE, precise, in the R3000A mode only. New parameter `R3K_CACHES` (default 0) with new module `r3000_caches`: 64 KB instruction and 32 KB data caches, isolated loads and stores served by the cache, SR.SwC, SR.PZ, SR.CM and SR.PE. New `make verilator_r3000_check` (24 of 24) and `make verilator_r3000_caches_check` (5 seeds). Every wrapper, board and bench ties the new inputs to 0. Simulation only. | |
 | 7.77 | 2026-12-20 | `8c680ab8` | **Posted stores for the R3000A mode, off by default (`FEAT-091`, step 2 of the [load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md), the core's half).** New parameter `POSTED_STORES` and output `o_store_pending`: a store leaves EX into a two-entry buffer in `data_memory`. MFC0, MTC0, RFE and isolated stores wait until it is empty. With it off, `data_memory` maps to the same gates as before. New `make verilator_posted_smoke` in `data_memory`. | |

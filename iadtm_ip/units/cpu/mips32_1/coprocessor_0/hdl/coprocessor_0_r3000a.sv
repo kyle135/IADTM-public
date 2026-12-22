@@ -200,7 +200,8 @@ module coprocessor_0_r3000a
         end
     end
 
-    // SR.CM follows the last load that looked a data cache up; SR.PE stays set until
+    // SR.CM follows the last load that looked a data cache up, or the last MTC0 to SR (SGI's
+    // 4D1-3.1 PROM sizes the I-cache after a miss and expects a clear CM). SR.PE stays set until
     // software writes a 1 to it (an error in the same clock wins).
     generate
         if (CACHES) begin : g_cache_status
@@ -209,7 +210,8 @@ module coprocessor_0_r3000a
                     r_cm <= 1'b0;
                     r_pe <= 1'b0;
                 end else begin
-                    if (cache_cm_we) r_cm <= cache_cm;
+                    if (cp0_we && (cp0_addr == 5'd12)) r_cm <= cp0_wdata[19];
+                    else if (cache_cm_we)              r_cm <= cache_cm;
                     if (cache_perr)  r_pe <= 1'b1;
                     else if (cp0_we && (cp0_addr == 5'd12) && cp0_wdata[20]) r_pe <= 1'b0;
                 end

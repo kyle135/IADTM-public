@@ -26,7 +26,7 @@ module mips32_1_r3000_tb
     logic        irq = 0;
 
     mips32_1 #(.R3000A(1'b1), .TLB_ENABLE(1'b1), .FPU_ENABLE(1'b1), .BIG_ENDIAN(1'b1), .LINE_PORT(1'b1),
-               .WRITE_STROBES(1'b1), .R3K_CACHES(1'b1), .FPA_R2010(FPA_R2010)) u_dut (
+               .WRITE_STROBES(1'b1), .R3K_CACHES(1'b1), .FPA_R2010(FPA_R2010), .BC0_ENABLE(1'b1)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(c_isel), .i_HWRITE(), .i_HTRANS(c_itr), .i_HSIZE(), .i_HPROT(c_ipr), .i_HADDR(c_ia), .i_HWDATA(),
         .i_HRDATA(c_ird), .i_HREADY(c_irdy), .i_HRESP(c_ierr),
@@ -42,7 +42,7 @@ module mips32_1_r3000_tb
         .i_cache_cm_we(cm_we), .i_cache_cm(cm), .i_cache_perr(perr),
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
-    r3000_caches u_caches (
+    r3000_caches #(.R2000(1'b1)) u_caches (
         .i_clk(clk), .i_rst_n(rst_n), .i_isolate(iso), .i_swap(swp), .i_pz(pz), .o_cm_we(cm_we), .o_cm(cm), .o_perr(perr),
         .i_iline_req(lreq), .i_iline_addr(la), .i_iline_cacheable(lcac), .o_iline_hit(lhit), .o_iline_data(ld),
         .i_i_hsel(c_isel), .i_i_htrans(c_itr), .i_i_hprot(c_ipr), .i_i_haddr(c_ia),

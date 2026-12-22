@@ -9,9 +9,11 @@
 //                  wait states. Every read's data, HRESP, SR.CM and parity report is checked,
 //                  and memory at the end. In half of the epochs the two ports run at once, on
 //                  different words. +SEED=n, +EPOCHS=n (make verilator_r3000_caches_check).
+//                  R2000 = 1: partial stores invalidate.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
-module r3000_caches_tb;
+module r3000_caches_tb
+#(  parameter bit R2000 = 1'b0);
     logic clk = 0, rst_n = 0;
     always #5 clk = ~clk;
 
@@ -23,7 +25,7 @@ module r3000_caches_tb;
     logic misel, mdsel, mdwr; logic [1:0] mitr, mdtr; logic [2:0] misz, mdsz; logic [3:0] mipr, mdpr, mdst;
     logic [31:0] mia, mda, mdwd, mird, mdrd; logic mirdy, mdrdy, mierr, mderr;
 
-    r3000_caches u_dut (
+    r3000_caches #(.R2000(R2000)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_isolate(iso), .i_swap(swap), .i_pz(pz),
         .o_cm_we(cm_we), .o_cm(cm), .o_perr(perr),
         .i_iline_req(lreq), .i_iline_addr(laddr), .i_iline_cacheable(1'b1), .o_iline_hit(lhit), .o_iline_data(ldata),
@@ -200,7 +202,8 @@ module r3000_caches_tb;
             chk(!cw, "a store wrote CM");
             chk(mdwrites == w0 + 1, "store did not reach memory once");
             for (int b = 0; b < 4; b++) if (!st[b]) wd[8*b +: 8] = d[8*b +: 8];
-            if (c && (st == 4'hF || (m && !bad))) put(k, a, !a[20], wd);
+            if (c && R2000 && st != 4'hF) put(k, a, 0, wd);
+            else if (c && (st == 4'hF || (m && !bad))) put(k, a, !a[20], wd);
             x = ref_rd(a[31:2]);
             for (int b = 0; b < 4; b++) if (st[b]) x[8*b +: 8] = wd[8*b +: 8];
             if (!a[20]) ref_mem[a[31:2]] = x;

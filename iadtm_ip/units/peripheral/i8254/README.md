@@ -7,8 +7,8 @@
 
 Intel 8254 programmable interval timer: three 16-bit counters with all six modes, binary
 and BCD counting, the count latch and the read-back command. Written for the SGI IRIS
-4D/70's IP4 board (`FEAT-088`). **Simulation only:** it has not run on a board or with the
-SGI PROM.
+4D/70's IP4 board (`FEAT-088`). **Simulation only:** it has not run on a board. The SGI PROM's
+timer test passes on it in simulation.
 
 ---
 
@@ -108,7 +108,6 @@ Yosys 0.72 with the slang reader, 2026-12-22; not placed and not timed.
 ## 8. Known Issues / TODO
 
 - No Quartus build and no board run.
-- The SGI PROM has not driven it.
 
 ## 9. Revision History
 
