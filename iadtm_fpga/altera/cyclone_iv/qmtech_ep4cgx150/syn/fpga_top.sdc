@@ -72,29 +72,29 @@ set_false_path -from [get_ports {I_PS2_MOUSE_CLK}]
 # Multi-cycle paths
 #*************************************************************
 
-# CP1 floating-point arithmetic is intentionally multi-cycle.
-# coprocessor_1 holds cp1_ready low for FPU_LATENCY-1 (24) cycles after an
-# FP op is issued, and mips32_1 stalls the EX/RD pipeline while cp1_ready is
-# low.  This keeps FP operands and destination state stable long enough for the
-# fully combinational FP datapath (fpr[] → ALU → ex_c_dat[]) to settle.
-# FPU_LATENCY = 25 is declared in coprocessor_1.sv; allow 25 setup cycles and
-# the matching 24-cycle hold adjustment for CP1-launched paths.
-set_multicycle_path -setup 25 \
-    -from [get_registers {
-        *|ex_fp_*
-        *|ex_cp1_*
-        *|ex_mem_address[*]
-        *|coprocessor_1:u_coprocessor_1|fpr[*][*]
-        *|coprocessor_1:u_coprocessor_1|fpr_hi[*][*]
-    }]
-set_multicycle_path -hold 24 \
-    -from [get_registers {
-        *|ex_fp_*
-        *|ex_cp1_*
-        *|ex_mem_address[*]
-        *|coprocessor_1:u_coprocessor_1|fpr[*][*]
-        *|coprocessor_1:u_coprocessor_1|fpr_hi[*][*]
-    }]
+# CP1 floating-point arithmetic is multi-cycle: coprocessor_1 holds an ADD, SUB, MUL,
+# DIV, SQRT or conversion in EX for FPU_LATENCY = 25 clocks while its combinational
+# datapath settles, and captures the result and flags on the last one. Only paths
+# through that arithmetic's outputs (the nets coprocessor_1 marks FP_KEEP) get 25
+# clocks. Everything else stays single-cycle: loads and stores, MTC1/MFC1, MOV/NEG/ABS
+# and C.cond. Do not name the registers the paths start at (they also feed the
+# single-cycle ones) or the cells inside the FP units (synthesis shares some of them
+# with the compare). Update the numbers if FPU_LATENCY changes.
+set cp1_fp_pins [get_pins -nowarn -compatibility_mode {__none__}]
+foreach n {
+    fp_result fp_overflow fp_underflow fp_invalid fp_div_by_zero fp_inexact
+    fp_sqrt_result fp_sqrt_invalid fp_sqrt_inexact
+    fp_cvt_ws_result fp_cvt_ws_invalid fp_cvt_ws_inexact
+    fp_cvt_sw_result fp_cvt_sw_inexact
+} {
+    set p [get_pins -nowarn -compatibility_mode "*u_coprocessor_1|${n}*|combout"]
+    if {[get_collection_size $p] == 0} {
+        post_message -type critical_warning "fpga_top.sdc: no pins for coprocessor_1 $n; its paths are timed as single-cycle"
+    }
+    set cp1_fp_pins [add_to_collection $cp1_fp_pins $p]
+}
+set_multicycle_path -setup 25 -through $cp1_fp_pins
+set_multicycle_path -hold  24 -through $cp1_fp_pins
 
 
 #*************************************************************
