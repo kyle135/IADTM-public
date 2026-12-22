@@ -98,7 +98,7 @@ module ps1_zedboard_tb;
     wire         clk     = u_top.w_clk;
     wire         clk_aud = u_top.w_clk_aud;
     wire         clk_vga = u_top.w_clk_vga;
-    wire         de      = u_top.u_ps1.u_ps1_gpu.u_scanout.o_de;
+    wire         de      = u_top.u_scanlines.o_de;  // the pins' DE: the scanlines delay the picture a clock
     wire         pic_on  = !u_top.u_ps1.u_ps1_gpu.u_scanout.r_off;
 
     //-----------------------------------------------------------------------------------
