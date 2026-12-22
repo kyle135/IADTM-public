@@ -125,5 +125,5 @@ only), vendor SRAM models.
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
-| 2026-12-22 | `HASHHASH` | `axim_xbar_arb` used its `IW` before declaring it, which slang (and so the synthesis flow) rejects; `IW` is now a derived parameter. No change in behaviour; the bench passes in Verilator 5.052. Used in `asic_top` (`FEAT-046`). |
+| 2026-12-22 | `fee82453` | `axim_xbar_arb` used its `IW` before declaring it, which slang (and so the synthesis flow) rejects; `IW` is now a derived parameter. No change in behaviour; the bench passes in Verilator 5.052. Used in `asic_top` (`FEAT-046`). |
 | 2026-12-18 | `2c840034` | New unit (`FEAT-046`): `axim_xbar`, `axim_sync_sram`, their bench and the regression and mutation scripts. |

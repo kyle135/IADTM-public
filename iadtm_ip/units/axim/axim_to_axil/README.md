@@ -65,4 +65,4 @@ address, repeated AW).
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
-| 2026-12-22 | `HASHHASH` | New unit (`FEAT-046`). |
+| 2026-12-22 | `fee82453` | New unit (`FEAT-046`). |
