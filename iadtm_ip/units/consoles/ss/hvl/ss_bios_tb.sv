@@ -28,7 +28,9 @@
 //      vdp2_state.bin, in vdp2_ref.py's form. The state is kept from the B-bus writes, not
 //      read from VDP2's memories, so that a lost write shows in the comparison.
 //      With it come VDP1's framebuffer on display, vdp1_fb.bin, and its TVM, vdp1_tvm.txt,
-//      for the sprite layer (Gate 6 step 6).
+//      for the sprite layer (Gate 6 step 6), and VDP1's state when it began to draw that
+//      buffer, vdp1_state.bin, in vdp1_ref.py's form: the registers and VRAM kept from the
+//      B-bus writes as VDP2's are, with no clipping set and an empty framebuffer (step 7).
 //
 //      Named checks:
 //        bios_vdp2   the master writes a VDP2 register
@@ -489,6 +491,36 @@ module ss_bios_tb;
             default: return int'(a[8:0]);
         endcase
     endfunction
+
+    // VDP1's registers (32 bytes, mirrored every 32) and VRAM from the B-bus writes; a copy
+    // at the frame change that starts the draw of the buffer shown after V-blank n, the one
+    // at the end of V-blank n - 1
+    logic [7:0] v1s_mem [32 + 524288];
+    logic v1s_wait = 1'b0;
+    initial foreach (v1s_mem[k]) v1s_mem[k] = 8'h00;
+
+    task automatic v1s_save;
+        int fd = $fopen("vdp1_state.bin", "wb");
+        for (int k = 0; k < 32; k++) $fwrite(fd, "%c", v1s_mem[k]);
+        for (int k = 0; k < 16; k++) $fwrite(fd, "%c", 8'h00);
+        for (int k = 32; k < 32 + 524288; k++) $fwrite(fd, "%c", v1s_mem[k]);
+        for (int k = 0; k < 262144; k++) $fwrite(fd, "%c", 8'h00);
+        $fclose(fd);
+        $display("check bios_vdp1_state: saved at the frame change after V-blank %0d", vs_n);
+    endtask
+
+    always @(posedge clk) if (vdp2_vb != 0 && rst_n) begin
+        v1s_wait <= dut.u_vdp1.i_b_req && !dut.u_vdp1.o_b_ready;
+        if (dut.u_vdp1.i_b_req && !v1s_wait && dut.u_vdp1.i_b_we &&
+            dut.u_vdp1.i_b_sel != 2'd1)
+            for (int k = 0; k < 4; k++)
+                if (dut.u_vdp1.i_b_be[3 - k])
+                    v1s_mem[dut.u_vdp1.i_b_sel == 2'd0 ?
+                            32 + int'({dut.u_vdp1.i_b_ofs[18:2], 2'(k)}) :
+                            int'({dut.u_vdp1.i_b_ofs[4:2], 2'(k)})]
+                        = dut.u_vdp1.i_b_wdat[31 - 8*k -: 8];
+        if (dut.u_vdp1.i_change && vs_n == int'(vdp2_vb) - 1) v1s_save();
+    end
 
     task automatic vs_save;
         int fd = $fopen("vdp2_state.bin", "wb");

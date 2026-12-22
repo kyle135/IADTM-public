@@ -2,14 +2,15 @@
 # Read the Saturn on the ZedBoard (hdl/ss_zedboard_top.sv, Saturn Gate 3 step 4) over the
 # ZedBoard's USB-JTAG: the PS GPIO's EMIO pins (EMIO 1:0 from the PS pick what EMIO 63:0
 # show) and, through the A9, the DDR. Run after make program.
-#   xsdb ss_read.tcl [<hw_server url> [dual|scu|devregs|vdp2]]
+#   xsdb ss_read.tcl [<hw_server url> [dual|scu|devregs|vdp2|vdp1]]
 # Prints the master's and the slave's PCs (twice, 100 ms apart: they change while the
 # CPUs run), the status LEDs, i_ce_sys's rate, and the test's result words in WRAM-H:
 # the dual test's at H'0220_0114 (SDONE, STAT_M, STAT_S; pass = 2, 1, 0), or scu.S's
 # (Saturn Gate 4) at H'0220_010C (STAT_M, pass = 1, else H'100 + the check; the step
 # reached) and H'0220_0140 (its counts of vectors H'49-H'4C and H'45), or devregs.S's, in
 # the same two words, or vdp2.S's (Gate 5 step 6): the CRC-32 of each of its four pictures
-# against the reference model's (make vdp2_frames prints them).
+# against the reference model's (make vdp2_frames prints them), or vdp1.S's likewise (Gate 6
+# step 7, make vdp1_frames).
 set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
 set test [expr {[llength $argv] > 1 ? [lindex $argv 1] : "dual"}]
 if {[catch {connect -url tcp:$url}]} { connect }
@@ -53,10 +54,14 @@ puts [format "picture: frame %u, CRC-32 %08X" $frames $crc]
 # The DDR holds the C-bus's longwords big-endian; the A9 reads them little-endian.
 proc swap {v} { return [expr {(($v & 0xFF) << 24) | (($v & 0xFF00) << 8) | (($v >> 8) & 0xFF00) | (($v >> 24) & 0xFF)}] }
 proc wh {off} { return [swap [rd [expr {0x02200000 + $off}]]] }
-if {$test eq "vdp2"} {
+if {$test eq "vdp2" || $test eq "vdp1"} {
     # H'0220_0110 holds the steady picture's number, 0 while it changes: a CRC counts when
     # the number is the same before and after it is read.
-    set want {A3E362F2 C2B50F87 E391BE42 905E4362}
+    if {$test eq "vdp2"} {
+        set want {A3E362F2 C2B50F87 E391BE42 905E4362}
+    } else {
+        set want {75E4B15A C00A9069 B30A5D80 4F00505C}
+    }
     array set got {}
     for {set k 0} {$k < 400 && [array size got] < 4} {incr k} {
         set n [wh 0x110]
@@ -68,11 +73,11 @@ if {$test eq "vdp2"} {
     foreach n {1 2 3 4} w $want {
         # not expr: it would read 905E4362 as a number
         if {[info exists got($n)]} { set g $got($n) } else { set g "not seen" }
-        puts "vdp2 test: picture $n CRC-32 $g (pass: $w)"
+        puts "$test test: picture $n CRC-32 $g (pass: $w)"
         if {[string equal $g $w]} { incr pass }
     }
-    puts [format "vdp2 test: %d of 4 pictures right; STAT_M %08X (00000001 once all four were shown)" \
-        $pass [wh 0x10C]]
+    puts [format "%s test: %d of 4 pictures right; STAT_M %08X (00000001 once all four were shown)" \
+        $test $pass [wh 0x10C]]
 } elseif {$test eq "devregs"} {
     puts [format "devregs test: STAT_M %08X at step %d (pass: 00000001 at step 10)" [wh 0x10C] [wh 0x110]]
 } elseif {$test eq "scu"} {

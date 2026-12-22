@@ -279,6 +279,37 @@ scene, each dot comes out of the RTL as out of `vdp2_ref.py`.
 - **The BIOS:** a frame in which it draws with VDP1, against both models' picture of its state.
 - **The build:** timing met, and fit checkpoint 2 recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints).
 
+**In simulation (2026-12-21).** Both checks pass. The build and the board are still open.
+
+- **`sw/cpu/vdp1.S` (`make vdp1_frames`):** four pictures from the master, as `vdp2.S` makes
+  for Gate 5. For each one, VDP1 stops drawing and the display goes off. The CPU fills VRAM, colour
+  RAM and VDP1's VRAM with patterns, and the SCU's DMA copies the command tables, gouraud tables
+  and look-up tables from WRAM-H into VDP1's VRAM. Then VDP1 draws at every frame change
+  (PTMR = 10, FBCR = 0), erasing each field.
+  1. Polygons, one gouraud-shaded, one half-transparent, one meshed and partly off the screen; a
+     polyline and a line, on an RGB erase colour.
+  2. Normal, scaled and distorted sprites in RGB, colour bank and look-up-table modes, user
+     clipping inside and outside, local coordinates, a zoom point and flips. NBG0 lies between
+     the sprites' priorities.
+  3. 8 bits a dot (TVM 1): sprites in 16, 64, 128 and 256 colours, a polygon, a polyline and a
+     line, with sprite type A, NBG0 between them, and colour calculation by priority.
+  4. MSB on, shadow and half luminance over a gouraud-shaded sprite; end codes on and off; a
+     polygon with pre-clipping off; negative local coordinates.
+
+  `sw/tools/vdp1_frames.py` reads the program's own tables. `vdp1_ref.py` erases and draws each
+  picture, and `vdp2_ref.py` shows it. Each picture keeps both manuals' rules and shows nothing
+  the program leaves unfilled: random VRAM, colour RAM and framebuffer give the same picture. All
+  four frames out of the whole top (`hvl/ss_scu_sys_tb.sv`) match dot for dot. Their CRC-32s are
+  75E4B15A, C00A9069, B30A5D80 and 4F00505C; `make read SS_TEST=vdp1` compares the board's with
+  them.
+- **The BIOS (`make bios_check`):** the bench now also keeps VDP1's registers and VRAM from the
+  B-bus writes, as it does VDP2's. It saves them at the frame change where the draw of the
+  checked frame's buffer starts (`vdp1_state.bin`): a table with system clipping, local
+  coordinates and one polygon. `vdp1_ref.py` erases and draws that state. Its framebuffer
+  matches the RTL's in all 131,072 words, and `vdp2_ref.py` shows it with 0 of 71,680 dots
+  different from the RTL's frame (CRC-32 F1B01B06). The frame at V-blank 200 is therefore made by
+  both models from the BIOS's writes alone.
+
 ## Decisions marked VERIFY
 
 Only a working Saturn can settle these (the user's does not power on). Each step adds its own.

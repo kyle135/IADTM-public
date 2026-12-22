@@ -118,7 +118,8 @@ part's clocks (decision D7).
 | `make vdp1_scenes` | Gate 6: `ss_vdp1` on its DDR port (`hvl/ss_vdp1_tb.sv`): 300 random command tables, 60 erases and 149 drawings against `vdp1_ref.py`, and the frame control, at three memory speeds |
 | `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 218 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
-| `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its menu loop; then its picture after V-blank 200 (`SS_BIOS_VB`) against `vdp2_ref.py` |
+| `make vdp1_frames` | Gate 6: four pictures that VDP1 draws for `sw/cpu/vdp1.S` on the whole top, against `vdp1_ref.py` and `vdp2_ref.py` |
+| `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its menu loop; then its picture after V-blank 200 (`SS_BIOS_VB`) against `vdp2_ref.py`, and VDP1's framebuffer for it as drawn by `vdp1_ref.py` from the BIOS's writes |
 | `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |
 | `make sh2_board_sim`, `make sh2_board_bit`, `make sh2_board_program` | The Gate 2 smoke test: one `hit_sh2` on the ZedBoard |
 
@@ -143,7 +144,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 3 | Two CPUs, the memories, and the BIOS start | One item open: the no-disc CD block from Sega's documents |
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
-| 6 | VDP1 and the sprite layer | Steps 1 to 6 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation ([SS_GATE6.md](doc/SS_GATE6.md)) |
+| 6 | VDP1 and the sprite layer | Steps 1 to 6 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7's test program and BIOS check pass in simulation, the board is next ([SS_GATE6.md](doc/SS_GATE6.md)) |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | Not started |

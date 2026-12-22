@@ -15,6 +15,7 @@
 #                                with program, then `make read SS_TEST=devregs`
 #   SS_TEST=vdp2                 four VDP2 pictures (sw/cpu/vdp2.S) on the VGA port; with
 #                                program, then `make read SS_TEST=vdp2` checks their CRCs
+#   SS_TEST=vdp1                 four VDP1 pictures (sw/cpu/vdp1.S, Saturn Gate 6), likewise
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_zed_core with a modelled DDR running the
