@@ -82,7 +82,8 @@ module ps1_zedboard_top
     parameter bit        EXT_VRAM = 1'b1,       // 1: VRAM in the PS DDR on HP1 (512 rows)
     parameter int        VRAM_CACHE_ROWS = 128, // ps1_vram_ddr's cache: 128 rows, 256 KB
     parameter int        ICACHE_KB = 32,        // the CPU's caches, bigger than the PS1's
-    parameter int        DCACHE_KB = 32         // (block RAM the VRAM cache no longer needs)
+    parameter int        DCACHE_KB = 32,        // (block RAM the VRAM cache no longer needs)
+    parameter int        POSTED_STORES = 1      // the CPU goes on while a store is on the bus
 )
 (   //------------------------------------------//---------------------------------------
     // Clock and board I/O                      // Descriptions
@@ -235,7 +236,8 @@ module ps1_zedboard_top
         .VRAM_ROWS      ( EXT_VRAM ? 512 : 256 ),
         .EXT_VRAM       ( EXT_VRAM          ),
         .ICACHE_KB      ( ICACHE_KB         ),
-        .DCACHE_KB      ( DCACHE_KB         )
+        .DCACHE_KB      ( DCACHE_KB         ),
+        .POSTED_STORES  ( POSTED_STORES     )
     ) u_ps1 (
         .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
         .i_vga_clk      ( w_clk_vga         ),
