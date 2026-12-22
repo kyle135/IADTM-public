@@ -28,7 +28,8 @@ module ip4_vme_tb;
     logic [2:0]  HSIZE = 3'd0;
     logic [31:0] HADDR = '0, HWDATA = '0, HRDATA;
     logic [3:0]  HWSTRB = '0;
-    logic        sla = 1'b0, mail;
+    logic        sla = 1'b0, mail, err;
+    logic [31:0] err_adr, err_last = '0;
     logic        s_req = 1'b0, s_we = 1'b0, s_ack;
     logic [27:0] s_adr = '0;
     logic [7:0]  s_wdat = '0, s_rdat;
@@ -45,7 +46,7 @@ module ip4_vme_tb;
         .i_HSEL(HSEL), .i_HADDR(HADDR), .i_HTRANS(HTRANS), .i_HWRITE(HWRITE), .i_HSIZE(HSIZE),
         .i_HWDATA(HWDATA), .i_HWSTRB(HWSTRB), .i_HREADY(HREADY),
         .o_HRDATA(HRDATA), .o_HREADYOUT(HREADY), .o_HRESP(HRESP),
-        .i_cfg_sla(sla), .o_mail(mail),
+        .i_cfg_sla(sla), .o_mail(mail), .o_err(err), .o_err_adr(err_adr),
         .i_scsi_req(s_req), .i_scsi_we(s_we), .i_scsi_adr(s_adr), .i_scsi_wdat(s_wdat),
         .o_scsi_ack(s_ack), .o_scsi_rdat(s_rdat),
         .o_dma_req(d_req), .o_dma_we(d_we), .o_dma_adr(d_adr), .o_dma_wdat(d_wdat),
@@ -89,6 +90,7 @@ module ip4_vme_tb;
     typedef struct { string k; logic [31:0] adr; int size; logic [31:0] data; } op_t;
     op_t ops[$], finals[$];
     int  reads = 0, writes = 0, berrs = 0, mails = 0, bg_checks = 0, pulses = 0;
+    int  werrs = 0, err_pulses = 0;
 
     initial begin
         string path, k;
@@ -102,7 +104,7 @@ module ip4_vme_tb;
             case (k)
                 "C":                begin void'($fscanf(fd, "%h", a)); o.adr = a; end
                 "F":                begin void'($fscanf(fd, "%h %h", a, b)); o.adr = a; o.data = b; end
-                "W", "R", "B", "X": begin void'($fscanf(fd, "%h %h %h", a, b, c)); o.adr = a; o.size = b; o.data = c; end
+                "W", "R", "B", "X", "E": begin void'($fscanf(fd, "%h %h %h", a, b, c)); o.adr = a; o.size = b; o.data = c; end
                 default:            $fatal(1, "bad vector line '%s'", k);
             endcase
             if (k == "F") finals.push_back(o); else ops.push_back(o);
@@ -114,7 +116,7 @@ module ip4_vme_tb;
         return 8 * (4 - o.size - int'(o.adr[1:0]));
     endfunction
     function automatic logic is_write(input op_t o);
-        return o.k == "W" || o.k == "B" || (o.k == "X" && o.data[0]);
+        return o.k == "W" || o.k == "B" || o.k == "E";
     endfunction
 
     int   ip = 0;
@@ -125,6 +127,7 @@ module ip4_vme_tb;
 
     always @(posedge clk) if (rst_n && !done) begin
         if (mail) pulses++;
+        if (err) begin err_pulses++; err_last = err_adr; end
         if (HREADY) begin
             if (dp_v) begin
                 if (dpo.k == "X") begin
@@ -141,7 +144,13 @@ module ip4_vme_tb;
                 if (dpo.k == "W") writes++;
                 if (dpo.k == "B") mails++;
                 if (pulses != int'(dpo.k == "B")) fail($sformatf("%s %08x: %0d mailbox pulses", dpo.k, dpo.adr, pulses));
-                pulses = 0;
+                if (err_pulses != int'(dpo.k == "E")) fail($sformatf("%s %08x: %0d write error pulses", dpo.k, dpo.adr, err_pulses));
+                if (dpo.k == "E") begin
+                    if (err_last !== {dpo.adr[31:2], 2'b00}) fail($sformatf("write error at %08x: address %08x", dpo.adr, err_last));
+                    werrs++;
+                end
+                pulses     = 0;
+                err_pulses = 0;
             end
             dp_v = ap_v;
             dpo  = apo;
@@ -196,10 +205,10 @@ module ip4_vme_tb;
         foreach (finals[i])
             if (mem_d[finals[i].adr[22:2]] !== finals[i].data)
                 fail($sformatf("RAM %07x: %08x, model %08x", finals[i].adr, mem_d[finals[i].adr[22:2]], finals[i].data));
-        if (reads == 0 || writes == 0 || berrs == 0 || mails == 0 || bg_checks == 0) fail("a kind of access never ran");
+        if (reads == 0 || writes == 0 || berrs == 0 || werrs == 0 || mails == 0 || bg_checks == 0) fail("a kind of access never ran");
         if (errors == 0)
-            $display("[ip4_vme_tb] RESULT: PASS %0d reads, %0d writes, %0d bus errors, %0d mailbox writes, %0d RAM words checked against ip4sim.py; %0d SCSI DMA reads",
-                     reads, writes, berrs, mails, finals.size(), bg_checks);
+            $display("[ip4_vme_tb] RESULT: PASS %0d reads, %0d writes, %0d read bus errors, %0d write errors, %0d mailbox writes, %0d RAM words checked against ip4sim.py; %0d SCSI DMA reads",
+                     reads, writes, berrs, werrs, mails, finals.size(), bg_checks);
         else
             $display("[ip4_vme_tb] RESULT: FAIL %0d error(s)", errors);
         $finish;

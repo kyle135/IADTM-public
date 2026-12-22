@@ -15,8 +15,8 @@ for the bench to check on ip4_lio. Lines (hexadecimal fields):
   P bits adr                 a parity error found by a read
   S                          the board reset that SIN starts (after a W that sets it)
   C hw cpucfg                after the step above: o_hw_irq and o_cpucfg
-CPU interrupt 5 from i_err has no counterpart in the model (it never raises it); the
-bench drives it separately.
+CPU interrupt 5 from i_err is not in these vectors: the model raises it for a VME write
+that nothing answers, outside this block. The bench drives it separately.
 """
 import argparse, os, random, sys
 

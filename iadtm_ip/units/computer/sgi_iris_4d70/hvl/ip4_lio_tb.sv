@@ -8,7 +8,7 @@
 //  Description:
 //      Replays tools/lio_vectors.py's vectors, made by the reference model, on ip4_lio:
 //      every read's value, the CPU config and the CPU interrupt lines after each step.
-//      Then a directed check of interrupt 5 from i_err, which the model never raises.
+//      Then a directed check of interrupt 5 from i_err, which the vectors leave out.
 //      +VECTORS=<file>; the PROM contents come from the generated `ip4_lio_params.svh`.
 //
 //  Date:        2026-12-21

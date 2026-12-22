@@ -41,7 +41,7 @@ that carries an 8-bit register. All of them are in MAME's map.
 | `0x1F9A_0002` | R, 16-bit | Switches | MAME: `0x84` skips the diagnostics. |
 | `0x1FA0_0000` | R | Acknowledge timer 1 (CPU interrupt 4) | |
 | `0x1FA2_0000` | R | Acknowledge timer 0 (CPU interrupt 2) | |
-| `0x1FA4_0000` | R, 32-bit | Error address; acknowledge CPU interrupt 5 | The parity test checks it. |
+| `0x1FA4_0000` | R, 32-bit | Error address; acknowledge CPU interrupt 5 | The parity test checks it. See [interrupt 5](#interrupt-5). |
 | `0x1FA8_0000`, `0x1FA8_0004` | R | SCSI reset release, assert | A read of `0x1FA8_0004` resets the WD33C93 (master reset), which then raises a reset interrupt. |
 | `0x1FAA_0000-3` | R/W | Clear parity error (per byte) | |
 | `0x1FAA_0005` | R, lane 1 | Parity error register, bits 7-4 active low while an error is latched; 0 when clear | Bits 0-3: LAN, DMA, CPU, VME. See [rev -010](#other-revisions). |
@@ -56,6 +56,23 @@ VME windows (MAME): `0x1000_0000-1BFF_FFFF` and `0x2000_0000-2FFF_FFFF` A32 (AM 
 `0x1C00_0000` A24 (AM 3D), `0x1D00_0000` A16 (AM 2D), `0x1D10_0000` A16 (AM 29),
 `0x1DF0_0000` interrupt acknowledge, `0x1E00_0000` A24 (AM 39). A VME access with no card
 answering takes a bus error; an unmapped local address does not.
+
+## Interrupt 5
+
+CPU interrupt 5 (Cause bit 15) reports a write that took a bus error: the CPU has gone on by
+then, so it cannot be an exception. Found by reading the 3.0 PROM and MAME:
+
+- The exception report (`0xBFC1_10DC`) tests bit 15 of the saved Cause. If it is set, it prints
+  `Write Bus Error Address: 0x%x` with the word at `0x1FA4_0000`. The memory error address of
+  a parity error is printed on a line of its own, `Error Addr register`.
+- `0xBFC0_E428`, which the memory sizing and cache tests call first, reads `0x1FA4_0000` to
+  drop an old error and then sets Status to `0x8001`: interrupt 5 only, enabled.
+- MAME's `ip4.cpp` connects VME BERR to CPU interrupt 5.
+
+So in the model and the RTL a VME read that nothing answers is a data bus error exception, and
+a write raises interrupt 5 with its word address. Both raised the exception before. The
+three PROMs make no such write on the way to the prompt, so their runs do not test it. MAME
+raises interrupt 5 for reads too; the PROM's wording says that is not how the board works.
 
 ## What the Model Had to Get Right
 

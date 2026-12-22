@@ -54,7 +54,9 @@ module sgi_iris_4d70
     //------------------------------------------//---------------------------------------
     input  wire  [5:0]    i_rxd,
     output logic [5:0]    o_txd,
+    /* verilator lint_off UNUSEDSIGNAL */       // IP5 and IP6 of DUARTs 1 and 2: see u_duart
     input  wire  [20:0]   i_duart_ip,           // DUART d's input port, bits 7d+6:7d
+    /* verilator lint_on UNUSEDSIGNAL */
     output logic [23:0]   o_duart_op,           // DUART d's output port, bits 8d+7:8d
     //------------------------------------------//---------------------------------------
     // Sound (SAA1099)                          // Descriptions
@@ -259,6 +261,8 @@ module sgi_iris_4d70
     logic [7:0]   w_par_bits;
     logic [31:0]  w_par_adr;
     logic         w_mail;
+    logic         w_vme_err;                    // A VME write that nothing answered
+    logic [31:0]  w_vme_err_adr;
     logic         w_sdma_req, w_sdma_we, w_sdma_ack;
     logic [27:0]  w_sdma_adr;
     logic [7:0]   w_sdma_wdat, w_sdma_rdat;
@@ -284,7 +288,7 @@ module sgi_iris_4d70
         .i_HSEL(w_vme_hsel), .i_HADDR(w_haddr), .i_HTRANS(w_htrans), .i_HWRITE(w_hwrite), .i_HSIZE(w_hsize),
         .i_HWDATA(w_md_hwdata), .i_HWSTRB(w_md_hwstrb), .i_HREADY(w_hready),
         .o_HRDATA(w_vme_hrdata), .o_HREADYOUT(w_vme_hrdy), .o_HRESP(w_vme_herr),
-        .i_cfg_sla(w_cpucfg[11]), .o_mail(w_mail),
+        .i_cfg_sla(w_cpucfg[11]), .o_mail(w_mail), .o_err(w_vme_err), .o_err_adr(w_vme_err_adr),
         .i_scsi_req(w_sdma_req), .i_scsi_we(w_sdma_we), .i_scsi_adr(w_sdma_adr), .i_scsi_wdat(w_sdma_wdat),
         .o_scsi_ack(w_sdma_ack), .o_scsi_rdat(w_sdma_rdat),
         .o_dma_req(w_dma_req), .o_dma_we(w_dma_we), .o_dma_adr(w_dma_adr), .o_dma_wdat(w_dma_wdat),
@@ -328,7 +332,7 @@ module sgi_iris_4d70
         .i_duart_irq_n(w_duart_irq_n), .i_scsi_irq(w_scsi_irq), .i_mail(w_mail), .i_acfail_n(i_acfail_n),
         .i_timer_out(w_pit_out[1:0]),
         .i_par_err(w_par_err), .i_par_bits(w_par_bits), .i_par_adr(w_par_adr),
-        .i_err(1'b0), .i_err_adr(32'd0),        // What raises interrupt 5 on the board is not known
+        .i_err(w_vme_err), .i_err_adr(w_vme_err_adr),
         .i_no_fpu(1'b0), .i_switches(i_switches),
         .o_hw_irq(w_hw_irq), .o_cpucfg(w_cpucfg), .o_sysreset(w_sysreset), .o_scsi_rst(w_scsi_rst));
 
@@ -358,13 +362,15 @@ module sgi_iris_4d70
         .i_wr(w_pit_wr), .i_rd(w_pit_rd), .i_adr(w_adr[3:2]), .i_wdat(w_wdat[31:24]), .o_rdat(w_pit_rdat),
         .i_clk_en({r_x1_en, w_pit_fall, w_pit_fall}), .i_gate(3'b111), .o_out(w_pit_out));
 
+    // On DUARTs 1 and 2, OP3 is wired back to IP5 and IP6: channel B's clocks
     for (genvar d = 0; d < 3; d++) begin : g_duart
+        wire [1:0] w_ip65 = (d == 0) ? i_duart_ip[7*d+5 +: 2] : {2{o_duart_op[8*d+3]}};
         scn2681 u_duart (
             .i_clk(i_clk), .i_rst_n(i_rst_n), .i_x1_en(r_x1_en),
             .i_wr(w_duart_wr[d]), .i_rd(w_duart_rd[d]), .i_adr(w_adr[7:4]), .i_wdat(w_wdat[31:24]),
             .o_rdat(w_duart_rdat[8*d +: 8]), .o_irq_n(w_duart_irq_n[d]),
             .i_rxd_a(i_rxd[2*d]), .o_txd_a(o_txd[2*d]), .i_rxd_b(i_rxd[2*d+1]), .o_txd_b(o_txd[2*d+1]),
-            .i_ip(i_duart_ip[7*d +: 7]), .o_op(o_duart_op[8*d +: 8]));
+            .i_ip({w_ip65, i_duart_ip[7*d +: 5]}), .o_op(o_duart_op[8*d +: 8]));
     end
 
 endmodule : sgi_iris_4d70

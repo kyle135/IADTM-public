@@ -242,10 +242,12 @@ hardware that is only roughly right fails again at a later gate.
       events that [`tools/lio_vectors.py`](tools/lio_vectors.py) runs on `ip4sim.py`, and checks
       every read, the CPU config and the CPU interrupt lines (3 seeds, 60,000 steps). Where it
       goes beyond the model:
-      - The DUARTs' interrupt lines drive local I/O bits 0-2, as in MAME's map. The model never
-        drives them, so the PROM's run on the RTL will show whether it enables them.
-      - `i_err` raises CPU interrupt 5 with an error address. The model never raises it, and
-        what does on the board (VME errors, perhaps) is not known.
+      - The DUARTs' interrupt lines drive local I/O bits 0-2, as in MAME's map. The model
+        drives them too since 0.21; `make top_check` compares the two. On the way to the
+        prompt the three PROMs keep every mask written at 0 and poll instead.
+      - `i_err` raises CPU interrupt 5 with an error address: a VME write that nothing answers
+        (`ip4_vme`). The PROM names this address "Write Bus Error Address" in its exception
+        report ([interrupt 5](doc/prom_analysis.md#interrupt-5)).
       - A read of `0x1FA8_0004` gives the WD33C93 an 8-clock master reset, and `0x1FA8_0000`
         does nothing. The model treats the first as an instant reset too.
       - The timers set their interrupt latches on a rising edge of the 8254's `OUT0` and `OUT1`.
@@ -309,11 +311,11 @@ hardware that is only roughly right fails again at a later gate.
 - [x] The VME interface, as a stub for a crate with no cards: [`hdl/ip4_vme.sv`](hdl/ip4_vme.sv),
       an AHB-Lite slave. With the VME slave enable (CPU config bit 11) the A24 and A32 windows
       reach the board's own RAM and writes to the mailbox pulse `ip4_lio`'s `i_mail`, as the
-      PROM's VME test needs; every other access takes a bus error. It moves RAM data a byte at a
-      time through `ip4_mem`'s DMA port, which it shares with the SCSI. `make vme_check` replays
+      PROM's VME test needs; any other read takes a bus error, and any
+      other write raises interrupt 5. It moves RAM data a byte at a time through `ip4_mem`'s DMA port, which it shares with the SCSI. `make vme_check` replays
       accesses that [`tools/vme_vectors.py`](tools/vme_vectors.py) runs on `ip4sim.py`, with other
-      DMA competing: 3 seeds of 20,000 steps, about 18,800 reads, 19,300 writes, 20,000 bus errors
-      and 1,900 mailbox writes match, and the RAM at the end. Copies with 13 faults all fail.
+      DMA competing: 3 seeds of 20,000 steps, about 18,800 reads, 19,300 writes, 10,900 read bus errors,
+      9,100 failed writes and 1,900 mailbox writes match, and the RAM at the end. Copies with 13 faults all fail.
       Where it differs from the model: a write through a window clears the bytes' bad-parity
       flags, and the model leaves them.
 - [x] The SAA1099 sound chip, as a stub: [`hdl/ip4_lbus.sv`](hdl/ip4_lbus.sv), the bridge from the
@@ -353,6 +355,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.21 | 2026-12-22 | `_pending_` | A VME write that nothing answers raises CPU interrupt 5 with its address, where it took a bus error exception, in the RTL and in `ip4sim.py`; OP3 of DUARTs 1 and 2 feeds their IP5 and IP6; `ip4sim.py` drives the DUARTs' interrupts. `make top_check` covers all three. |
 | 0.20 | 2026-12-22 | `982e26d` | Gate 6: the test PROM also takes interrupts and TLB exceptions, sets and reads the clock, and does FPU arithmetic, all as `ip4sim.py` does (`make top_check`). |
 | 0.19 | 2026-12-22 | `ec460c4` | Gate 6: the system top level (`hdl/sgi_iris_4d70.sv`) with the CPU bus, the local bus and a sound stub; it lints, and runs our own test PROM as `ip4sim.py` does (`make top_check`). |
 | 0.18 | 2026-12-22 | `0b173d0` | Gate 6: a VME stub in RTL (`hdl/ip4_vme.sv`): slave windows onto the board's RAM, the mailbox and bus errors, checked against `ip4sim.py` with `make vme_check`. |

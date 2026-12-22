@@ -310,7 +310,13 @@ class IP4(ip7sim.Machine):
         b = pa & 3
         if 0x1FB80000 <= pa < 0x1FB80100:                       # DUARTs, byte lane 0
             off = (pa - 0x1FB80000) >> 2
-            return self.duart[off & 3].read(off >> 2) if (off & 3) < 3 else 0
+            if (off & 3) == 3:
+                return 0
+            v = self.duart[off & 3].read(off >> 2)
+            if off >> 2 == 0xD and off & 3:                     # DUARTs 1 and 2: OP3 feeds IP5 and IP6
+                v |= 0 if self.duart[off & 3].opr & 8 else 0x60
+            self.duart_irqs()
+            return v
         if 0x1FBC0000 <= pa < 0x1FBC2000:                       # NVRAM, byte lane 0
             if (pa & 3) != 0:
                 return 0
@@ -407,7 +413,10 @@ class IP4(ip7sim.Machine):
         else:
             self.log_io('W!', pa, size, v)
             if self.is_vme(pa) and self.unmapped == 'berr':
-                raise BusError(pa)                              # VME write with no card
+                # VME write with no card: the CPU has gone on, so it is CPU interrupt 5 with
+                # the error address (the PROM's "Write Bus Error Address"), not an exception
+                self.erradr = pa & ~3
+                self.hw_ip |= 0x8000
 
     @staticmethod
     def _put_half(pa, size, old, v):
@@ -439,6 +448,7 @@ class IP4(ip7sim.Machine):
             x = self._byte(pa, size, v, 0)
             if x is not None and (off & 3) < 3:
                 self.duart[off & 3].write(off >> 2, x)
+                self.duart_irqs()
             return True
         if 0x1FBC0000 <= pa < 0x1FBC2000:
             x = self._byte(pa, size, v, 0)
@@ -557,6 +567,11 @@ class IP4(ip7sim.Machine):
             self.hw_ip |= 0x0800
         else:
             self.hw_ip &= ~0x0800
+
+    def duart_irqs(self):
+        """DUART d's interrupt line, status AND mask, is local I/O bit d (MAME's map)."""
+        for d, u in enumerate(self.duart):
+            self.lio_set(d, not u.read(5) & u.imr)
 
     # ---- timers: interrupts from the 8254 outputs
     def arm_timers(self):
@@ -1011,6 +1026,7 @@ def main():
         while m.icount < a.max:
             if not fed and m.icount >= a.input_at:
                 m.duart[1].rx[0].extend(text)
+                m.duart_irqs()
                 fed = True
             if a.trace_from >= 0 and m.icount >= a.trace_from:
                 sys.stderr.write('%10d %08X\n' % (m.icount, m.pc))

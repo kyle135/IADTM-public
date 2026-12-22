@@ -16,8 +16,10 @@
 //        0x2000_0000               A32         the board's RAM from 0
 //        0x1D10_1000-13FF          A16         mailbox, write only: o_mail for one clock.
 //                                              ip4_lio checks CPU config bit 8 (MAIL)
-//      Every other access, or any without bit 11, takes an AHB error response: the bus
-//      error of a VME cycle that nothing answers.
+//      Nothing answers any other access, or any without bit 11. A read then takes an AHB
+//      error response, a bus error in the CPU. A write ends normally and pulses o_err with
+//      its address: the CPU has gone on by then, and hears of it by interrupt 5, whose
+//      address the PROM prints as "Write Bus Error Address".
 //
 //      CPU side: an AHB-Lite slave with ip4_mem's conventions: i_HADDR[1:0] is the
 //      big-endian byte offset, offset k is byte lane 3-k (bits 31-8k down).
@@ -57,12 +59,14 @@ module ip4_vme
     input  wire           i_HREADY,             // The bus's HREADY
     output logic [31:0]   o_HRDATA,             // Read data
     output logic          o_HREADYOUT,          // Transfer done
-    output logic          o_HRESP,              // Error: nothing answered
+    output logic          o_HRESP,              // Error: nothing answered a read
     //------------------------------------------//---------------------------------------
     // CPU config and mailbox                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_cfg_sla,            // CPU config bit 11: VME slave enable
     output logic          o_mail,               // The mailbox was written (one clock)
+    output logic          o_err,                // Nothing answered a write (one clock)...
+    output logic [31:0]   o_err_adr,            // ... to this word address
     //------------------------------------------//---------------------------------------
     // SCSI DMA in (ip4_scsi)                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -145,7 +149,7 @@ module ip4_vme
                         r_todo  <= w_first;
                         r_state <= (w_first == 4'd0) ? S_DONE : S_RAM;
                     end else begin
-                        r_state <= w_mail ? S_DONE : S_ERR1;
+                        r_state <= r_wr ? S_DONE : S_ERR1;
                     end
                 S_RAM:
                     if (w_vme_ack) begin
@@ -171,6 +175,8 @@ module ip4_vme
     assign o_HRESP     = (r_state == S_ERR1) || (r_state == S_ERR2);
     assign o_HRDATA    = r_rdat;
     assign o_mail      = (r_state == S_START) && w_mail;
+    assign o_err       = (r_state == S_START) && r_wr && !w_ram && !w_mail;
+    assign o_err_adr   = {r_adr, 2'b00};
 
     //-----------------------------------------------------------------------------------
     // The DMA port, shared with the SCSI

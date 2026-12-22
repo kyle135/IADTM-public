@@ -11,7 +11,8 @@ off, run on ip4sim.IP4. The same RAM words are used through all three windows. L
   W pa size data   a write (size 3: the three bytes a SWL or SWR writes)
   R pa size data   a read, and the value it must return
   B pa size data   a write to the mailbox, which must raise o_mail once
-  X pa size wr     an access that must end in a bus error
+  X pa size 0      a read that must end in a bus error
+  E pa size data   a write that must end normally and raise o_err once, with its address
   F adr data       at the end: a RAM word and its value
 """
 import argparse, os, random, sys
@@ -71,14 +72,17 @@ def main():
             if write:
                 v = rng.getrandbits(8 * size)
                 m.lio_set(6, True)
+                m.hw_ip &= ~0x8000
                 put(pa, size, v)
                 if ram:
                     used.add(w)
-                out.write('%s %x %x %x\n' % ('W' if m.lio_isr >> 6 & 1 else 'B', pa, size, v))
+                k = 'E' if m.hw_ip & 0x8000 else 'W' if m.lio_isr >> 6 & 1 else 'B'
+                assert k != 'E' or m.erradr == pa & ~3
+                out.write('%s %x %x %x\n' % (k, pa, size, v))
             else:
                 out.write('R %x %x %x\n' % (pa, size, m.io_read(pa, size)))
         except ip4sim.BusError:
-            out.write('X %x %x %x\n' % (pa, size, write))
+            out.write('X %x %x 0\n' % (pa, size))
     for w in sorted(used):
         out.write('F %x %s\n' % (w, m.ram[w:w + 4].hex()))
     out.close()

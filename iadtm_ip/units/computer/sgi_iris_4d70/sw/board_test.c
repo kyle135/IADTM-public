@@ -14,6 +14,7 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 
 #define CPUCFG   0xBF880002
 #define LIO_ISR  0xBF980003
+#define ERRADR   0xBFA40000             /* reading it acknowledges interrupt 5 */
 #define DUART(d, r) (0xBFB80000 + ((((r) << 2) | (d)) << 2))
 #define PIT(r)   (0xBFB40000 + ((r) << 2))
 #define NVRAM(n) (0xBFBC0000 + ((n) << 2))
@@ -126,7 +127,12 @@ static __attribute__((noinline)) void tlb_map(int i, u32 va, u32 pa)
 static void vme(void)
 {
     puts_("vme off");
-    (void)R32(K1(0x1C100000)); berr(); R32(K1(0x1D101000)) = 1; berr(); (void)R16(K1(0x1D003006)); berr();
+    (void)R32(K1(0x1C100000)); berr(); (void)R16(K1(0x1D003006)); berr();
+    puts_("\nwrite error"); hex(cause() & 0x8000, 4);  /* a write no one answers: interrupt 5 */
+    R32(K1(0x1D101000)) = 1; (void)R32(K1(0x50000)); hex(cause() & 0x8000, 4); berr();
+    hex(R32(ERRADR), 8); hex(cause() & 0x8000, 4);
+    R8(K1(0x1EDE1003)) = 1; (void)R32(K1(0x50000)); hex(cause() & 0x8000, 4);
+    hex(R32(ERRADR), 8); hex(cause() & 0x8000, 4); berr();
     puts_("\nvme on");
     R16(CPUCFG) = 0x0800;
     R32(K1(0x50000)) = 0x12345678;
@@ -154,6 +160,26 @@ static void serial(void)
         R8(DUART(0, 3)) = 0x5A + k;
         while (!(R8(DUART(0, 1)) & 1)) ;
         hex(R8(DUART(0, 3)), 2);
+    }
+    puts_("\nduart irq");
+    hex(R8(LIO_ISR) & 7, 1); hex(cause() & 0x0800, 4);
+    R8(DUART(0, 5)) = 0x02;                             /* mask: receiver A */
+    hex(R8(LIO_ISR) & 7, 1);
+    R8(DUART(0, 3)) = 0xC3;
+    while (!(R8(DUART(0, 1)) & 1)) ;
+    hex(R8(LIO_ISR) & 7, 1); hex(cause() & 0x0800, 4);
+    hex(R8(DUART(0, 3)), 2);
+    hex(R8(LIO_ISR) & 7, 1); hex(cause() & 0x0800, 4);
+    R8(DUART(0, 5)) = 0x00;
+    for (k = 1; k < 3; k++) {                           /* transmitter B of the other two */
+        R8(DUART(k, 10)) = 0x05;
+        R8(DUART(k, 5)) = 0x10; hex(R8(LIO_ISR) & 7, 1);
+        R8(DUART(k, 5)) = 0x00; hex(R8(LIO_ISR) & 7, 1);
+    }
+    puts_("\nop3");                                     /* DUARTs 1, 2: OP3 feeds IP5 and IP6 */
+    for (k = 0; k < 3; k++) {
+        R8(DUART(k, 14)) = 0x08; hex(R8(DUART(k, 13)) & 0x60, 2);
+        R8(DUART(k, 15)) = 0x08; hex(R8(DUART(k, 13)) & 0x60, 2);
     }
     puts_("\n");
 }
