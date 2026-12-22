@@ -282,8 +282,12 @@ not committed.
 
 ### The BIOS from the SD card: the board test
 
-Rev 1.18 (`FEAT-084`) passes `make cd_sd_sim` and is built; these steps remain. Writing the image
-overwrites the start of the card.
+Rev 1.18 (`FEAT-084`) passes `make cd_sd_sim`. **On the board (rev 1.28, 2026-12-21), step 6 passes with the real BIOS:**
+a card written with `zedboard_sd_image.py OUT.img PS1 <scph5501.bin>@0x01200000 --after <Silent Hill image>` (the
+disc from block 1025), then `make program` alone. The BIOS's words at 0x01207FF0, past the 4,288-byte cube demo that
+`make program` writes, read over JTAG match the BIOS file; `Silent Hill` starts to its memory card screen; the
+loader's view (SW0 and SW1 up) shows LD7 alone; BTNC reads the BIOS again and the game starts again. Steps 1-5 (the
+CD demo as the BIOS) were not run separately. Writing the image overwrites the start of the card.
 
 1. `make sd_card` (the CD demo as the BIOS, with `DISC=build/ps1_zed_cd.img` after `make disc`). Write
    `build/ps1_sd.img` to the whole card: `sudo dd if=build/ps1_sd.img of=/dev/sdX bs=1M conv=fsync`.
