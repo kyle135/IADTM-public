@@ -18,11 +18,14 @@ LIO_SEEDS     ?= 1 2 3
 LIO_COUNT     ?= 20000
 NVRAM_SEEDS   ?= 1 2 3
 NVRAM_COUNT   ?= 3000
+MEM_SEEDS     ?= 1 2 3
+MEM_COUNT     ?= 20000
 
 help:
 	@echo "SGI IRIS 4D/70 (FEAT-088). Targets:"
 	@echo "  lio_check   ip4_lio (local I/O registers) against ip4sim.py, seeds $(LIO_SEEDS)"
 	@echo "  nvram_check ip4_nvram (NVRAM and DS1215 clock) against ip4sim.py, seeds $(NVRAM_SEEDS)"
+	@echo "  mem_check   ip4_mem (memory controller with parity) against ip4sim.py, seeds $(MEM_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
 # reference model. One build per seed: the PROM contents are parameters.
@@ -52,7 +55,20 @@ nvram_check:
 	  grep -q 'RESULT: PASS' $$d/sim.log; \
 	done
 
+# The memory controller with parity: tools/mem_vectors.py makes the vectors. One build.
+mem_check:
+	set -e; d=obj_dir_mem; mkdir -p $$d; \
+	$(VERILATOR) --binary --timing -Wall -Wno-fatal -Wno-TIMESCALEMOD -sv \
+	  --top-module ip4_mem_tb --Mdir $$d -o sim \
+	  $(SGI_IRIS_4D70_HDL_DIRECTORY)/ip4_mem.sv $(SGI_IRIS_4D70_HVL_DIRECTORY)/ip4_mem_tb.sv > $$d/build.log 2>&1; \
+	for s in $(MEM_SEEDS); do \
+	  $(PYTHON) $(SGI_IRIS_4D70_DIRECTORY)/tools/mem_vectors.py --seed $$s --count $(MEM_COUNT) \
+	    --out $$d/vectors_$$s.txt 2> /dev/null; \
+	  ./$$d/sim +VECTORS=$$d/vectors_$$s.txt +verilator+seed+$$s | tee $$d/sim_$$s.log | grep -E 'RESULT|FAIL'; \
+	  grep -q 'RESULT: PASS' $$d/sim_$$s.log; \
+	done
+
 clean:
 	-rm -rf obj_dir_*
 
-.PHONY: help clean lio_check nvram_check
+.PHONY: help clean lio_check nvram_check mem_check

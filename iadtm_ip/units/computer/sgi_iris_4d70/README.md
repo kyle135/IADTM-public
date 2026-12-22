@@ -4,8 +4,8 @@
 through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
 boots a program from a SCSI disk image. The core and board are chosen (Gate 3) and the core
 has its R3000 caches and bus errors in simulation (Gate 4); of the board's own chips,
-the serial chip, the timer, the local I/O registers and the NVRAM with its clock have RTL
-(Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+the serial chip, the timer, the local I/O registers, the NVRAM with its clock and the
+memory controller with parity have RTL (Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -265,7 +265,23 @@ hardware that is only roughly right fails again at a later gate.
         not kept. The PROM's `initializing tod clock` path has not run on the RTL.
       - A written date that does not exist is taken as written; the model keeps its old time.
       - The ID PROMs are in `ip4_lio`.
-- [ ] Memory and its controller.
+- [x] The memory controller with byte parity: [`hdl/ip4_mem.sv`](hdl/ip4_mem.sv), an AHB-Lite
+      slave for the core's data bus, with a byte port for SCSI DMA and the parity reports that
+      `ip4_lio` takes. `make mem_check` replays CPU loads and stores (as pipelined AHB
+      transfers), CPU config changes and DMA bytes that [`tools/mem_vectors.py`](tools/mem_vectors.py)
+      runs on `ip4sim.py`, with a memory that answers after 1-4 clocks and background DMA
+      competing for it. 3 seeds of 20,000 steps: about 20,000 reads, 5,100 parity errors (each
+      with the two-clock AHB error response, its parity register bits and error address) and
+      7,200 DMA bytes match. Copies with nine faults all fail. Where it differs from the model:
+      - Each byte keeps a bad-parity flag, not a parity bit: the same to the CPU, but it would
+        not catch a fault in the board's own memory.
+      - Parity is checked on reads that reach memory. The model checks every kseg0 and kseg1
+        load, so a cached load that hits in the cache is checked there and not here, and a
+        cache refill here checks all four bytes of the word, where the model checks the bytes
+        loaded. Mapped loads are checked here and not in the model. The PROM's parity test
+        on the RTL will show whether any of this matters.
+      - How the 36-bit words (data and flags) go into the QMTECH board's 32 MB, 16-bit SDRAM
+        is left to the board's top level. VME slave access to RAM belongs to the VME interface.
 - [ ] The WD33C93 SCSI controller, the SAA1099 sound chip and the VME interface, or stubs
       that answer the PROM.
 - [ ] `sgi_iris_4d70`, with every block, lints.
@@ -288,6 +304,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.16 | 2026-12-22 | _pending_ | Gate 6: the memory controller with byte parity in RTL (`hdl/ip4_mem.sv`), checked against `ip4sim.py` with `make mem_check`. |
 | 0.15 | 2026-12-21 | `94be114` | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
 | 0.14 | 2026-12-21 | `6ca6e0c` | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |
 | 0.13 | 2026-12-22 | `776c90e` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |
