@@ -108,6 +108,7 @@ without it the CPU would wait forever.
 | --- | --- |
 | `BIOS_FILE` | BIOS image for `$readmemh` |
 | `EXT_MEM` | Main RAM, BIOS and sound RAM outside the core (section 12) |
+| `EXT_VRAM` | VRAM outside the core (section 12) |
 | `VRAM_ROWS` | VRAM rows (512, or fewer for a small board) |
 
 ## 4. The CPU: `ps1_cpu`
@@ -546,7 +547,7 @@ and dot clock.
 `hdl/ps1_vram.sv` is the 1 MB VRAM, 1024 x 512 16-bit pixels with one write port and one
 synchronous read port, in its own module so a board can move it to external memory
 (on chip it would add 256 RAMB36 to the 2 MB main RAM's 512, more than the `xcku035`
-has; see `HW-020`). GP0 words go through a 16-word FIFO (a word that finds it full
+has, so the unit's default synthesis leaves both outside). GP0 words go through a 16-word FIFO (a word that finds it full
 is dropped) to an executor that takes one word, or writes one pixel, per cycle:
 
 - The opcodes 80h-9Fh, A0h-BFh and C0h-DFh are the three transfers below, whatever their

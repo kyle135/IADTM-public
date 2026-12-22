@@ -19,9 +19,17 @@ LIBRELANE_TOP        := $(FPGA_SYNTH_TOP)
 # The console's own HDL stays out of VERILOG_HDL_FILES (the smoke benches compile
 # single files from it), so add it here
 LIBRELANE_HDL_FILES  += $(PS1_HDL_FILES)
-# The 2 MB main RAM needs 512 RAMB36, and Vivado checks block RAM capacity
-# during synthesis: the xc7a35t has 50, the xcku035 has 540.
-XILINX_SYNTH_PART    := xcku035-fbva676-1-c
+# FPGA synthesis (xilinx_synth, altera_synth) leaves main RAM, the BIOS, sound RAM and VRAM
+# outside, for a board's DDR, as the ZedBoard build does (HW-020), and targets that board's
+# part. SYNTH_EXT_MEM=0 puts them on chip: 3 MB of RAM and the 512 KB BIOS are about 1,000
+# RAMB36, and Vivado checks block RAM capacity during synthesis, so that needs the xcu50.
+SYNTH_EXT_MEM        ?= 1
+ifeq ($(SYNTH_EXT_MEM),1)
+FPGA_SYNTH_DEFINES   += PS1_EXT_MEM=1 PS1_EXT_VRAM=1
+XILINX_SYNTH_PART    := xc7z020clg484-1
+else
+XILINX_SYNTH_PART    := xcu50-fsvh2104-2-e
+endif
 FPGA_SYNTH_HDL_FILES := $(VERILOG_HDL_FILES) $(PS1_HDL_FILES)
 CPU_TB_NAME       := ps1_cpu_tb
 CPU_TB_FILE       := $(PS1_DIRECTORY)/hvl/$(CPU_TB_NAME).sv

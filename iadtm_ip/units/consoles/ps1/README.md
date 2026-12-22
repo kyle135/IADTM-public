@@ -20,7 +20,7 @@ exit criteria and the checks that prove them.
 | **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; the MDEC; DMA channels 0, 1, 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
 | **Missing** | 512 VRAM rows on the ZedBoard in hardware (`FEAT-091`, [plan](doc/PS1_VRAM_512_PLAN.md): the build with VRAM in DDR on HP1 is written and simulated, not yet built or run), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio on the board (Gate 8: done in simulation) |
 | **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR (VRAM too since rev 1.17, not yet on the board) |
-| **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-091` (512 VRAM rows on the ZedBoard), `HW-020` |
+| **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-091` (512 VRAM rows on the ZedBoard) |
 
 ## Quick Start
 
@@ -105,6 +105,13 @@ the SPU's 44.1 kHz frames are counted from it, and the VGA scan-out has its own 
 | `make cpu_trace` | Directed, random and GTE programs on `ps1_cpu`, with random wait states, against the reference interpreter. The `mem` programs run from the instruction cache and are dense in loads and stores. `VERILATOR="... +define+PS1_POSTED_STORES=1"` builds any bench with the core's [posted stores](../../cpu/mips32_1/doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-the-cores-half) |
 | `make system_trace` | The directed and random programs on `ps1`, with the GPU, SPU, DMA and timers |
 | `make ddr_trace` | The same through `ps1_ddr` |
+
+**Synthesis.** `make xilinx_synth` and `make altera_synth` build `ps1` with main RAM, the
+BIOS, sound RAM and VRAM outside it, as the ZedBoard build does (`EXT_MEM = 1`,
+`EXT_VRAM = 1`), so they need a board's DDR behind `ps1_ddr` and `ps1_vram_ddr`, which are
+not in the result. Vivado targets the ZedBoard's `xc7z020clg484-1`. `SYNTH_EXT_MEM=0` puts
+the memories on chip and targets the `xcu50`, since they take about 1,000 RAMB36. The RTL's
+own defaults are on chip, as the benches use them.
 
 ## Board Builds
 

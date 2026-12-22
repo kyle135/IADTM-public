@@ -11,8 +11,8 @@
 //      a write, or a synchronous read (read data the cycle after i_re, held otherwise;
 //      ps1_gpu never asks for both in one cycle, and a write wins). Port B is the
 //      scan-out's read, on its own clock. Its own module so a board can put it in
-//      external memory; on chip, 1 MB is 256 RAMB36 (HW-020). Contents start at 0 and
-//      reset does not clear them.
+//      external memory; on chip, 1 MB is 256 RAMB36 (the unit's default
+//      synthesis leaves it out). Contents start at 0 and reset does not clear them.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_vram

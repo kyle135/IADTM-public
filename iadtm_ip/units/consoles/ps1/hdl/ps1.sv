@@ -76,13 +76,21 @@
 `ifndef PS1_POSTED_STORES
 `define PS1_POSTED_STORES 0
 `endif
+// Where the memories are, for builds that do not set the parameters: 0, on chip (the
+// benches); the unit's FPGA synthesis defines both as 1
+`ifndef PS1_EXT_MEM
+`define PS1_EXT_MEM 1'b0
+`endif
+`ifndef PS1_EXT_VRAM
+`define PS1_EXT_VRAM 1'b0
+`endif
 module ps1
 #(
     parameter BIOS_FILE = "",
-    parameter bit EXT_MEM   = 1'b0,     // 1: main RAM, BIOS and sound RAM outside (o_mem_*,
+    parameter bit EXT_MEM   = `PS1_EXT_MEM,  // 1: main RAM, BIOS and sound RAM outside (o_mem_*,
                                         //    o_sram_*), e.g. in a board's DDR
     parameter int VRAM_ROWS = 512,      // ps1_gpu's VRAM rows (a board may hold fewer)
-    parameter bit EXT_VRAM  = 1'b0,     // 1: VRAM outside (o_vram_*, o_scan_*), e.g. in a DDR
+    parameter bit EXT_VRAM  = `PS1_EXT_VRAM, // 1: VRAM outside (o_vram_*, o_scan_*), e.g. in a DDR
     parameter int ICACHE_KB = 4,        // ps1_cpu's instruction cache (4 KB on the PS1)
     parameter int DCACHE_KB = 4,        // ps1_cpu's data cache (the PS1 has none)
     parameter int POSTED_STORES = `PS1_POSTED_STORES  // ps1_cpu's: 1, stores do not hold the core
