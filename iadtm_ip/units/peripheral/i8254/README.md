@@ -107,7 +107,7 @@ Yosys 0.72 with the slang reader, 2026-12-22; not placed and not timed.
 
 ## 8. Known Issues / TODO
 
-- No Quartus build and no board run.
+- Built in Quartus only as part of the [SGI 4D/70](../../computer/sgi_iris_4d70/README.md) (25 MHz met); no board run.
 
 ## 9. Revision History
 
