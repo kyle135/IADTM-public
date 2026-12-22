@@ -68,7 +68,8 @@ A second image on this hardware, the [SNES](snes/README.md), lives in `snes/`. I
 board and the VGA module, and has not been run on a board.
 
 A third, the [SGI IRIS 4D/70](sgi_iris_4d70/README.md), lives in `sgi_iris_4d70/`. Its console needs only the
-core board; its disk is the I/O board's microSD module. It is simulated, not yet built.
+core board; its disk is the I/O board's microSD module. It is simulated and
+meets timing in Quartus; it has not been run on a board.
 
 [`nes/`](nes/README.md) and [`sms/`](sms/README.md) hold the NES and SMS board-level simulation
 flows (every `nes_*_check`, the NES CI gate, the SMS `verilator_check_all`). They moved here from the

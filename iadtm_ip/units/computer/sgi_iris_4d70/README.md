@@ -391,9 +391,10 @@ make prom_check PROM=<image> PROM_STOP=">> " PROM_ARGS="+DISK=obj_dir_prom/monit
       CP2102 module and the SCSI disk on its microSD module, with pins and timing constraints.
 - [x] In simulation, seen only at the FPGA's pins, it runs our test PROM as `ip4sim.py` does
       (`make board_check` there).
-- [ ] The same with SGI's PROM, to its prompt and through a boot from the card (`make monitor_check`
-      there).
-- [ ] It builds in Quartus with those pins and meets its timing.
+- [x] The same with SGI's PROM (4D1-2.1 and 3.0, with the short set of power-on tests): `help`,
+      `printenv` and a boot from the card (`make monitor_check` there).
+- [x] It builds in Quartus with those pins and meets its timing (one seed, with random data in place
+      of the PROM): 34% of the logic, 423 of 720 M9K blocks, worst setup slack 6.093 ns of 40.
 - [ ] The `>>` prompt on the board.
 
 Gate 10's disk controller is in that image, simulated with a card model. Gates 11-14 have not started.
@@ -414,6 +415,7 @@ Gate 10's disk controller is in that image, simulated with a card model. Gates 1
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.28 | 2026-12-22 | _pending_ | Gate 9: SGI's PROM reaches its prompt and boots from the card on the simulated board image, which meets timing in Quartus with real pins. |
 | 0.27 | 2026-12-22 | `73540f5` | Gate 3: three placement seeds each meet 25 MHz with at least 6.5 ns to spare (29.90 MHz at worst). |
 | 0.26 | 2026-12-22 | `c6299e3` | Gate 9 started: the QMTECH EP4CGX150 board image, with RAM in SDRAM and the SCSI disk on a microSD card; simulated from its pins, not yet built in Quartus. |
 | 0.25 | 2026-12-22 | `046b46b` | Gate 3 closed: the whole system fits the EP4CGX150 (33% of the logic, 23% of the M9K blocks) and meets 25 MHz in Quartus, with virtual pins. |

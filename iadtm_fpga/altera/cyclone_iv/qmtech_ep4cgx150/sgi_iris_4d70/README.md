@@ -2,12 +2,12 @@
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md). This is Gate 9 of `FEAT-088`: the board image of the
-> [SGI IRIS 4D/70](../../../../../iadtm_ip/units/computer/sgi_iris_4d70/README.md). It has run in simulation
-> only: it has not been through Quartus and has never been loaded on a board.
+> [SGI IRIS 4D/70](../../../../../iadtm_ip/units/computer/sgi_iris_4d70/README.md). It runs in simulation
+> and meets timing in Quartus; it has never been loaded on a board.
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulated; not yet built in Quartus, never run on a board** |
+| Status | **Build-proven and simulated; never run on a board** |
 | FPGA | Cyclone IV GX `EP4CGX150DF27I7` |
 | Toolchain | Quartus Prime 18.0 Standard Edition |
 | Top level | [`hdl/sgi_iris_4d70_top.sv`](hdl/sgi_iris_4d70_top.sv) |
@@ -54,8 +54,9 @@ make build PROM=<image> NVRAM_SET="--set console=d --set bootmode=m"   # Three p
 make program                   # Over JTAG
 ```
 
-Then open the core board's USB port at 9600 baud, 8N1, and press KEY0. From simulated clock counts, every
-power-on test takes about 40 seconds and the short set about 5. The SCSI tests report no disk without a card.
+Then open the core board's USB port at 9600 baud, 8N1, and press KEY0. By simulated clock counts, the
+prompt should come after about 5 seconds with the short set of power-on tests, and about 50 with all of them (the
+default; an estimate, since this image has only been simulated with the short set). The SCSI tests report no disk without a card.
 
 To make a disk, build an image with the unit's `tools/mkvh.py`, or take an image of a real one, and write it to
 the whole card (this erases it): `sudo dd if=disk.img of=/dev/sdX bs=1M conv=fsync`. `make monitor_check` leaves
@@ -71,11 +72,26 @@ a small one that boots a test program in `/tmp/sgi_iris_4d70_top/monitor/disk.im
 | `board_check` | The image, seen only at its pins, runs the unit's own test PROM: the console and the card afterwards must be `ip4sim.py`'s |
 | `monitor_check` | The same with SGI's PROM: `help`, `printenv` and a boot from the card |
 
-Still open: the Quartus build with real pins and I/O timing, the prompt on the board, and the microSD card on
-the board. SDRAM bank pins BA0 and BA1 carry the platform's "verify" note.
+Results on 2026-12-22: `make check` passes, and `monitor_check` passes with 4D1-2.1 (181 million clocks) and
+4D1-3.0 (186 million), 26 blocks read from the card in each.
+
+Quartus 18.0 at `5e3f726`, seed 1, with 256 KB of random data in place of the PROM:
+
+| Item | Result |
+| --- | --- |
+| Logic elements | 50,416 of 149,760 (34%) |
+| M9K blocks | 423 of 720 (59%) |
+| 25 MHz clock, worst setup / hold slack | +6.093 ns / +0.137 ns (29.49 MHz at the slow 100C corner) |
+| SDRAM outputs, worst setup / hold slack | +11.393 ns / +19.871 ns |
+| SDRAM reads, worst setup slack | +8.939 ns |
+| Constraints | None ignored but unused FP name filters; no unconstrained port or path |
+
+Still open: the prompt on the board, and the microSD card on the board. SDRAM bank pins BA0 and BA1 carry the
+platform's "verify" note, which a build cannot settle; the two being swapped would do no harm.
 
 ## Revision History
 
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-22 | `c6299e3` | Created (`FEAT-088` Gate 9): the board top level, the SDRAM and microSD bridges, pins and timing constraints; simulated, not built. |
+| 0.2 | 2026-12-22 | _pending_ | SGI's PROM reaches its prompt on the simulated image and boots from the card; the Quartus build meets timing. |
