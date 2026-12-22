@@ -1,0 +1,81 @@
+# SGI IRIS 4D/70 on the QMTECH EP4CGX150 core board
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md). This is Gate 9 of `FEAT-088`: the board image of the
+> [SGI IRIS 4D/70](../../../../../iadtm_ip/units/computer/sgi_iris_4d70/README.md). It has run in simulation
+> only: it has not been through Quartus and has never been loaded on a board.
+
+| Field | Value |
+| --- | --- |
+| Status | **Simulated; not yet built in Quartus, never run on a board** |
+| FPGA | Cyclone IV GX `EP4CGX150DF27I7` |
+| Toolchain | Quartus Prime 18.0 Standard Edition |
+| Top level | [`hdl/sgi_iris_4d70_top.sv`](hdl/sgi_iris_4d70_top.sv) |
+| Clock | 25 MHz, from the [platform's PLL](../hdl/sys_pll.v) |
+
+## What goes where
+
+| The 4D/70's | Here | Needs the I/O board |
+| --- | --- | --- |
+| RAM, 8 MB with parity | Core board SDRAM (32 MB), through [`sgi_sdram`](hdl/sgi_sdram.sv) | No |
+| CPU PROM, 256 KB | FPGA block RAM (256 of the 720 M9K blocks), loaded with the bitstream | No |
+| Serial port 0, the console, 9600 8N1 | Core board USB port (CH340) | No |
+| Serial port 1 | CP2102 module, CN6 | Yes |
+| SCSI disk, ID 1 | microSD module, CN4, through [`sgi_sd_disk`](hdl/sgi_sd_disk.sv) | Yes |
+| NVRAM | Block RAM, loaded with the bitstream; changes are lost at power-off | No |
+| Graphics, keyboard, sound, Ethernet, VME | Nothing | - |
+
+So the PROM's prompt needs only the bare core board and its USB cable. The I/O board is the
+[power carrier](../../../boards/cyclone_iv_ep4cgx150_io_board/README.md); its modules' pins are the
+[platform's](../README.md). KEY0 resets the machine and leaves the NVRAM alone. LED 0 is the CPU board's LED 0,
+which the PROM drives. LED 1 lights while the disk is busy and blinks at about 6 Hz while a block is being tried
+again after an error.
+
+**RAM.** Each word takes four halfwords of the SDRAM: its two halves, each followed by its parity flags,
+because the PROM writes bad parity on purpose and checks where it was found. A read takes about 16 clocks, a
+write 7.
+
+**Disk.** The card holds a raw image from its first block: no partition table or file system. The controller
+uses SPI mode at 6.25 MHz, checks the CRC of everything it reads, and after any error restarts the card and
+repeats the block. Up to 2 GB of the card is used. With no card the machine has no disk. The card is looked for
+again after it is pulled out.
+
+## Build and run
+
+SGI's PROM is not in this repository, and a bitstream or memory file made with it holds a copy, so everything
+goes to `/tmp/sgi_iris_4d70_top` (`WORK`). Do not commit any of it. Where to find the PROM:
+[sources](../../../../../iadtm_ip/units/computer/sgi_iris_4d70/doc/sources.md).
+
+```sh
+make check                     # sdram_check, disk_check, lint and board_check; no PROM needed
+make monitor_check PROM=<256 KB image>   # SGI's PROM to its prompt, with a disk boot
+make build PROM=<256 KB image>           # Quartus: map, fit, assemble, timing
+make build PROM=<image> NVRAM_SET="--set console=d --set bootmode=m"   # Three power-on tests, not all
+make program                   # Over JTAG
+```
+
+Then open the core board's USB port at 9600 baud, 8N1, and press KEY0. From simulated clock counts, every
+power-on test takes about 40 seconds and the short set about 5. The SCSI tests report no disk without a card.
+
+To make a disk, build an image with the unit's `tools/mkvh.py`, or take an image of a real one, and write it to
+the whole card (this erases it): `sudo dd if=disk.img of=/dev/sdX bs=1M conv=fsync`. `make monitor_check` leaves
+a small one that boots a test program in `/tmp/sgi_iris_4d70_top/monitor/disk.img`; try it at the prompt with
+`boot -f dksc(0,1,8)dkboot`.
+
+## Checks
+
+| Check | What it does |
+| --- | --- |
+| `sdram_check` | Random traffic with byte writes and parity flags through `sgi_sdram` against the platform's [SDRAM model](../hvl/sdram_model.sv), which checks the chip's timing |
+| `disk_check` | `sgi_sd_disk` against a card model, old and new kinds of card, with damaged reads, refused writes and the card pulled out |
+| `board_check` | The image, seen only at its pins, runs the unit's own test PROM: the console and the card afterwards must be `ip4sim.py`'s |
+| `monitor_check` | The same with SGI's PROM: `help`, `printenv` and a boot from the card |
+
+Still open: the Quartus build with real pins and I/O timing, the prompt on the board, and the microSD card on
+the board. SDRAM bank pins BA0 and BA1 carry the platform's "verify" note.
+
+## Revision History
+
+| Rev | Date | Commit | Summary |
+| --- | --- | --- | --- |
+| 0.1 | 2026-12-22 | _pending_ | Created (`FEAT-088` Gate 9): the board top level, the SDRAM and microSD bridges, pins and timing constraints; simulated, not built. |

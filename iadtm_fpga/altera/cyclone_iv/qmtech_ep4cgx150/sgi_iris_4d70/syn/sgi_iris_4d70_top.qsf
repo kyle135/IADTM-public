@@ -1,0 +1,82 @@
+# Author: Kyle D. Gilsdorf
+# SGI IRIS 4D/70 on the QMTECH EP4CGX150 core board and its I/O board: see ../README.md. The
+# Makefile adds the source files, their search paths and the seed.
+set_global_assignment -name FAMILY "Cyclone IV GX"
+set_global_assignment -name DEVICE EP4CGX150DF27I7
+set_global_assignment -name TOP_LEVEL_ENTITY sgi_iris_4d70_top
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 18.0.0
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+
+# Core board: clock, KEY0, LEDs, CH340 USB serial (serial port 0, the console)
+set_location_assignment PIN_B14 -to I_CLK
+set_location_assignment PIN_AD23 -to I_RST_N
+set_location_assignment PIN_A25 -to O_LEDS[0]
+set_location_assignment PIN_A24 -to O_LEDS[1]
+set_location_assignment PIN_W22 -to I_UART_RXD
+set_location_assignment PIN_V21 -to O_UART_TXD
+
+# I/O board CN6: CP2102 USB serial (serial port 1)
+set_location_assignment PIN_C16 -to I_UART1_RXD
+set_location_assignment PIN_A17 -to O_UART1_TXD
+set_location_assignment PIN_B15 -to O_UART1_GND
+
+# I/O board CN4: iCESugar microSD, in SPI mode. DAT1 (AD5) and DAT2 (AF6) are left alone.
+set_location_assignment PIN_AE7 -to O_CARD_CS_N
+set_location_assignment PIN_AE5 -to O_CARD_CLK
+set_location_assignment PIN_AE6 -to O_CARD_MOSI
+set_location_assignment PIN_AD6 -to I_CARD_MISO
+
+# An open input must read idle: no module fitted, or no USB cable
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_UART_RXD
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_UART1_RXD
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_CARD_MISO
+
+# SDRAM #1, core board bank 6 (pins as the platform image)
+set_location_assignment PIN_B25 -to T_SD_DQ[0]
+set_location_assignment PIN_B26 -to T_SD_DQ[1]
+set_location_assignment PIN_C25 -to T_SD_DQ[2]
+set_location_assignment PIN_C26 -to T_SD_DQ[3]
+set_location_assignment PIN_D25 -to T_SD_DQ[4]
+set_location_assignment PIN_D26 -to T_SD_DQ[5]
+set_location_assignment PIN_E25 -to T_SD_DQ[6]
+set_location_assignment PIN_E26 -to T_SD_DQ[7]
+set_location_assignment PIN_H23 -to T_SD_DQ[8]
+set_location_assignment PIN_G24 -to T_SD_DQ[9]
+set_location_assignment PIN_G22 -to T_SD_DQ[10]
+set_location_assignment PIN_F24 -to T_SD_DQ[11]
+set_location_assignment PIN_F23 -to T_SD_DQ[12]
+set_location_assignment PIN_E24 -to T_SD_DQ[13]
+set_location_assignment PIN_D24 -to T_SD_DQ[14]
+set_location_assignment PIN_C24 -to T_SD_DQ[15]
+set_location_assignment PIN_L25 -to O_SD_A[0]
+set_location_assignment PIN_L26 -to O_SD_A[1]
+set_location_assignment PIN_M25 -to O_SD_A[2]
+set_location_assignment PIN_M26 -to O_SD_A[3]
+set_location_assignment PIN_N22 -to O_SD_A[4]
+set_location_assignment PIN_N23 -to O_SD_A[5]
+set_location_assignment PIN_N24 -to O_SD_A[6]
+set_location_assignment PIN_M22 -to O_SD_A[7]
+set_location_assignment PIN_M24 -to O_SD_A[8]
+set_location_assignment PIN_L23 -to O_SD_A[9]
+set_location_assignment PIN_K26 -to O_SD_A[10]
+set_location_assignment PIN_L24 -to O_SD_A[11]
+set_location_assignment PIN_K23 -to O_SD_A[12]
+set_location_assignment PIN_J25 -to O_SD_BS[0]
+set_location_assignment PIN_J26 -to O_SD_BS[1]
+set_location_assignment PIN_E22 -to O_SD_CLK
+set_location_assignment PIN_K24 -to O_SD_CKE
+set_location_assignment PIN_H26 -to O_SD_CS_N
+set_location_assignment PIN_H25 -to O_SD_RAS_N
+set_location_assignment PIN_G26 -to O_SD_CAS_N
+set_location_assignment PIN_G25 -to O_SD_WE_N
+set_location_assignment PIN_F26 -to O_SD_LDQM
+set_location_assignment PIN_H24 -to O_SD_UDQM
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to *
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to O_SD_*
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to T_SD_DQ[*]
+set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to T_SD_DQ[*]
+set_instance_assignment -name FAST_INPUT_REGISTER ON -to T_SD_DQ[*]

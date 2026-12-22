@@ -384,7 +384,19 @@ make prom_check PROM=<image> PROM_STOP=">> " PROM_ARGS="+DISK=obj_dir_prom/monit
       next instruction. The R2000 does not promise the new value there and the RTL gives
       the old one; `ip4sim.py` has no load delay, so it does not catch such code.
 
-Gates 9-14 have not started.
+### Gate 9 - Board
+
+- [x] The board image, [`sgi_iris_4d70_top`](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sgi_iris_4d70/README.md): RAM in the QMTECH core board's SDRAM, the PROM in
+      block RAM, the console on the board's own USB serial port, serial port 1 on the I/O board's
+      CP2102 module and the SCSI disk on its microSD module, with pins and timing constraints.
+- [x] In simulation, seen only at the FPGA's pins, it runs our test PROM as `ip4sim.py` does
+      (`make board_check` there).
+- [ ] The same with SGI's PROM, to its prompt and through a boot from the card (`make monitor_check`
+      there).
+- [ ] It builds in Quartus with those pins and meets its timing.
+- [ ] The `>>` prompt on the board.
+
+Gate 10's disk controller is in that image, simulated with a card model. Gates 11-14 have not started.
 
 ## Revision History
 
@@ -402,6 +414,7 @@ Gates 9-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.26 | 2026-12-22 | _pending_ | Gate 9 started: the QMTECH EP4CGX150 board image, with RAM in SDRAM and the SCSI disk on a microSD card; simulated from its pins, not yet built in Quartus. |
 | 0.25 | 2026-12-22 | `046b46b` | Gate 3 closed: the whole system fits the EP4CGX150 (33% of the logic, 23% of the M9K blocks) and meets 25 MHz in Quartus, with virtual pins. |
 | 0.24 | 2026-12-22 | `e1eb3c2` | Gate 3: Quartus 18.0 synthesizes the whole system: 53,338 logic elements. `make quartus_fit` has a real clock pin and allows the FPU its 25 clocks. Before placement the estimate was 18.6 MHz; the slowest paths are shortened, not yet timed again. |
 | 0.23 | 2026-12-22 | `76957a7` | Gates 7 and 8: SGI's PROM (all three versions) runs from power-on to the prompt on the RTL with a SCSI disk, and the monitor's `help`, `printenv` and a boot from disk match `ip4sim.py` (`make monitor_check`). `dkboot.S` no longer uses a loaded register in the load's delay slot. |

@@ -67,6 +67,9 @@ fabrication package but has not been built or fit-checked.
 A second image on this hardware, the [SNES](snes/README.md), lives in `snes/`. It uses only the core
 board and the VGA module, and has not been run on a board.
 
+A third, the [SGI IRIS 4D/70](sgi_iris_4d70/README.md), lives in `sgi_iris_4d70/`. Its console needs only the
+core board; its disk is the I/O board's microSD module. It is simulated, not yet built.
+
 [`nes/`](nes/README.md) and [`sms/`](sms/README.md) hold the NES and SMS board-level simulation
 flows (every `nes_*_check`, the NES CI gate, the SMS `verilator_check_all`). They moved here from the
 retired Cmod A7 tree on 2026-12-05. Neither console has an EP4CGX150 wrapper yet: the Quartus
