@@ -38,6 +38,7 @@ help:
 	@echo "  vme_check   ip4_vme (VME space, no cards) against ip4sim.py, seeds $(VME_SEEDS)"
 	@echo "  lint        the whole system, sgi_iris_4d70"
 	@echo "  prom_check  the whole system running SGI's PROM (PROM=<256 KB image>), up to STOP"
+	@echo "  quartus_fit the whole system through Quartus for the QMTECH board (size and Fmax)"
 	@echo "  top_check   the whole system running sw/board_test.c, against ip4sim.py, seeds $(TOP_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
@@ -169,7 +170,12 @@ prom_check: prom_build
 	./$(PROM_D)/sim +PROM=$(PROM_D)/prom.hex +CONSOLE=$(PROM_D)/console.txt "+STOP=$(PROM_STOP)" $(PROM_ARGS) | tee $(PROM_D)/sim.log
 	@grep -q 'STOP seen' $(PROM_D)/sim.log && ! grep -qi 'fail' $(PROM_D)/console.txt
 
+# Quartus synthesis, fit and timing of sgi_iris_4d70 at 25 MHz on the QMTECH board's FPGA, with
+# virtual pins (sw/quartus_fit.sh; QUARTUS_BIN names the tools)
+quartus_fit:
+	@HDL_FILES="$(abspath $(VERILOG_HDL_FILES))" HDL_INCLUDE="$(abspath $(VERILOG_INCLUDE))" sw/quartus_fit.sh
+
 clean:
 	-rm -rf obj_dir_* lint.log
 
-.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check prom_build prom_check
+.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check prom_build prom_check quartus_fit
