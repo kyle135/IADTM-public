@@ -356,7 +356,7 @@ hardware that is only roughly right fails again at a later gate.
 - [x] The unmodified PROM runs from power-on to the prompt on the whole board, with a disk at SCSI
       ID 1, a blank NVRAM and 8 MB of RAM. 4D1-3.0 (-009) prints `>>` after 957 million clocks (38
       seconds of machine time, about an hour here). 4D1-3.1 (-010) prints
-      its System Maintenance Menu, and option 5 gives `>>` after 388 million. 4D1-2.1 (-008) passes the tests before SCSI; its full run is not finished.
+      its System Maintenance Menu, and option 5 gives `>>` after 388 million. 4D1-2.1 (-008) prints `>>` after 957 million.
       Every power-on test says PASSED, the SCSI test names the disk, and the ID PROM and sound chip
       tests run; what they print is what `ip4sim.py` prints, character for character (3.1's timer test
       also says it set the clock when the clock starts outside 1972-1999, as the model's did). The
@@ -396,7 +396,7 @@ Gates 9-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
-| 0.23 | 2026-12-22 | `76957a7` | Gates 7 and 8: SGI's PROM (4D1-3.0 and 3.1) runs from power-on to the prompt on the RTL with a SCSI disk, and the monitor's `help`, `printenv` and a boot from disk match `ip4sim.py` (`make monitor_check`). `dkboot.S` no longer uses a loaded register in the load's delay slot. |
+| 0.23 | 2026-12-22 | `76957a7` | Gates 7 and 8: SGI's PROM (all three versions) runs from power-on to the prompt on the RTL with a SCSI disk, and the monitor's `help`, `printenv` and a boot from disk match `ip4sim.py` (`make monitor_check`). `dkboot.S` no longer uses a loaded register in the load's delay slot. |
 | 0.22 | 2026-12-22 | `82dd8e9` | SGI's own PROM runs on the RTL through its cache, TLB and FPU tests, up to SCSI, in all three versions (`make prom_check`). The core gained `BC0F`/`BC0T`, an R2000 setting for byte stores to the data cache, and an SR.CM that `MTC0` writes. |
 | 0.21 | 2026-12-22 | `e4eab2a` | A VME write that nothing answers raises CPU interrupt 5 with its address, where it took a bus error exception, in the RTL and in `ip4sim.py`; OP3 of DUARTs 1 and 2 feeds their IP5 and IP6; `ip4sim.py` drives the DUARTs' interrupts. `make top_check` covers all three. |
 | 0.20 | 2026-12-22 | `982e26d` | Gate 6: the test PROM also takes interrupts and TLB exceptions, sets and reads the clock, and does FPU arithmetic, all as `ip4sim.py` does (`make top_check`). |
