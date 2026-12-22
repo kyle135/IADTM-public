@@ -4,7 +4,8 @@
 through its power-on tests, all of which pass, to the command monitor's `>>` prompt, and
 boots a program from a SCSI disk image. The core and board are chosen (Gate 3) and the core
 has its R3000 caches and bus errors in simulation (Gate 4); of the board's own chips,
-the serial chip, the timer and the local I/O registers have RTL (Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
+the serial chip, the timer, the local I/O registers and the NVRAM with its clock have RTL
+(Gate 6), simulated only. The work is tracked as [`FEAT-088`](../../../../ISSUES.md).
 
 The 4D/50 and 4D/70 are single-processor VME machines: one R2000 with an R2010 FPU on an
 IP4 CPU board, which also carries the memory, three SCN2681 DUARTs, an 8254 timer, a
@@ -249,7 +250,22 @@ hardware that is only roughly right fails again at a later gate.
       - The timers set their interrupt latches on a rising edge of the 8254's `OUT0` and `OUT1`.
       - SIN's board reset clears the CPU config and the interrupt latches, as the model's
         does; the local I/O status follows its sources and is not cleared.
-- [ ] Memory and its controller, the NVRAM with its DS1215 clock, and the ID PROMs.
+- [x] The NVRAM with its DS1215 clock: [`hdl/ip4_nvram.sv`](hdl/ip4_nvram.sv). `make nvram_check`
+      replays NVRAM reads and writes, clock sessions (the recognition pattern, sometimes broken
+      by a wrong bit or a read; then 64 reads, 64 writes or a mix) and time passing, made by
+      [`tools/nvram_vectors.py`](tools/nvram_vectors.py) on `ip4sim.py` with its clock's host time
+      held. 3 seeds, about 278,000 reads, each matching. Start and written times are chosen near the
+      end of a minute, a day, a 30-day month, February and the years 1996, 1999 and 2069, so
+      the run crosses them. Copies with eight faults (leap years, 30-day months, the wrap from
+      99 to 00, the weekday, a read not restarting the match, a commit after a read, writing
+      byte 0x7FF while the clock is open) all fail. Where it differs from the model:
+      - The clock counts on the board's 100 Hz input, `i_tick_100hz`, not the host's clock.
+        Hundredths count, and the model always reads 0.
+      - It powers on at `INIT_TIME` (1990-01-01 00:00:00 by default): the chip's battery is
+        not kept. The PROM's `initializing tod clock` path has not run on the RTL.
+      - A written date that does not exist is taken as written; the model keeps its old time.
+      - The ID PROMs are in `ip4_lio`.
+- [ ] Memory and its controller.
 - [ ] The WD33C93 SCSI controller, the SAA1099 sound chip and the VME interface, or stubs
       that answer the PROM.
 - [ ] `sgi_iris_4d70`, with every block, lints.
@@ -272,5 +288,6 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.15 | 2026-12-21 | _pending_ | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
 | 0.14 | 2026-12-21 | `6ca6e0c` | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |
 | 0.13 | 2026-12-22 | `776c90e` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |
