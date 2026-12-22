@@ -131,4 +131,4 @@ Yosys 0.72 with the slang reader, 2026-12-22; not placed and not timed.
 
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
-| 1.0 | 2026-12-22 | `_pending_` | Created for the SGI 4D/70 (`FEAT-088`). |
+| 1.0 | 2026-12-22 | `776c90e` | Created for the SGI 4D/70 (`FEAT-088`). |
