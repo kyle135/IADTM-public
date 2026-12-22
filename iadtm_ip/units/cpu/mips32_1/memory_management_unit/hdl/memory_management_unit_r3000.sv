@@ -126,13 +126,26 @@ module memory_management_unit_r3000
         return m;
     endfunction
 
-    // The lowest set bit's index
-    function automatic logic [5:0] first(input logic [N-1:0] m);
-        logic [5:0] k;
-        k = '0;
-        for (int i = N - 1; i >= 0; i--)
-            if (m[i]) k = 6'(i);
-        return k;
+    // The lowest matching entry's contents, by a binary tree: 6 levels, where a search from
+    // entry 63 down to 0 was a 64-level chain. Node k's children are 2k (the lower entries)
+    // and 2k+1; the leaves are 64-127. With no match the contents are entry 0's.
+    typedef struct packed {
+        logic        any;                       // An entry matched
+        logic        multi;                     // More than one did
+        logic [ 5:0] index;
+        logic [19:0] pfn;
+        logic        n, d, v;
+    } hit_t;
+    function automatic hit_t lookup(input logic [N-1:0] m);
+        hit_t [2*N-1:0] t;
+        t[0] = '0;
+        for (int i = 0; i < N; i++)
+            t[N+i] = {m[i], 1'b0, 6'(i), r_pfn[i], r_n[i], r_d[i], r_v[i]};
+        for (int k = N - 1; k >= 1; k--) begin
+            t[k]       = (t[2*k+1].any && !t[2*k].any) ? t[2*k+1] : t[2*k];
+            t[k].multi = t[2*k].multi || t[2*k+1].multi || (t[2*k].any && t[2*k+1].any);
+        end
+        return t[1];
     endfunction
 
     // kuseg and kseg2 are mapped; kseg0 and kseg1 drop the top three bits
@@ -141,40 +154,41 @@ module memory_management_unit_r3000
     endfunction
 
     // ── Instruction fetch ──────────────────────────────────────────────────────────────
-    wire [N-1:0] w_im = match(i_vaddr[31:12], i_pid);
-    wire [  5:0] w_ik = first(w_im);
+    hit_t        w_ih;
+    always_comb  w_ih = lookup(match(i_vaddr[31:12], i_pid));
     wire         w_imap = mapped(i_vaddr);
     always_comb begin
         i_addr_error  = i_user && i_vaddr[31];
-        i_tlb_miss    = !i_addr_error && w_imap && (w_im == '0);
-        i_tlb_invalid = !i_addr_error && w_imap && (w_im != '0) && !r_v[w_ik];
-        i_multi       = !i_addr_error && w_imap && ((w_im & (w_im - 1'b1)) != '0);
-        i_paddr       = w_imap ? {r_pfn[w_ik], i_vaddr[11:0]} : {3'b000, i_vaddr[28:0]};
-        i_cacheable   = w_imap ? !r_n[w_ik] : (i_vaddr[31:29] == 3'b100);
+        i_tlb_miss    = !i_addr_error && w_imap && !w_ih.any;
+        i_tlb_invalid = !i_addr_error && w_imap && w_ih.any && !w_ih.v;
+        i_multi       = !i_addr_error && w_imap && w_ih.multi;
+        i_paddr       = w_imap ? {w_ih.pfn, i_vaddr[11:0]} : {3'b000, i_vaddr[28:0]};
+        i_cacheable   = w_imap ? !w_ih.n : (i_vaddr[31:29] == 3'b100);
     end
 
     // ── Data ───────────────────────────────────────────────────────────────────────────
-    wire [N-1:0] w_dm = match(d_vaddr[31:12], i_pid);
-    wire [  5:0] w_dk = first(w_dm);
+    hit_t        w_dh;
+    always_comb  w_dh = lookup(match(d_vaddr[31:12], i_pid));
     wire         w_dmap = d_valid && mapped(d_vaddr);
     always_comb begin
         d_addr_error   = d_valid && i_user && d_vaddr[31];
-        d_tlb_miss     = !d_addr_error && w_dmap && (w_dm == '0);
-        d_tlb_invalid  = !d_addr_error && w_dmap && (w_dm != '0) && !r_v[w_dk];
-        d_tlb_modified = !d_addr_error && w_dmap && (w_dm != '0) && r_v[w_dk] && d_store
-                         && !r_d[w_dk];
-        d_multi        = !d_addr_error && w_dmap && ((w_dm & (w_dm - 1'b1)) != '0);
-        d_paddr        = mapped(d_vaddr) ? {r_pfn[w_dk], d_vaddr[11:0]} : {3'b000, d_vaddr[28:0]};
-        d_cacheable    = mapped(d_vaddr) ? !r_n[w_dk] : (d_vaddr[31:29] == 3'b100);
+        d_tlb_miss     = !d_addr_error && w_dmap && !w_dh.any;
+        d_tlb_invalid  = !d_addr_error && w_dmap && w_dh.any && !w_dh.v;
+        d_tlb_modified = !d_addr_error && w_dmap && w_dh.any && w_dh.v && d_store
+                         && !w_dh.d;
+        d_multi        = !d_addr_error && w_dmap && w_dh.multi;
+        d_paddr        = mapped(d_vaddr) ? {w_dh.pfn, d_vaddr[11:0]} : {3'b000, d_vaddr[28:0]};
+        d_cacheable    = mapped(d_vaddr) ? !w_dh.n : (d_vaddr[31:29] == 3'b100);
     end
 
     // ── TLBR / TLBP ────────────────────────────────────────────────────────────────────
-    wire [N-1:0] w_pm = match(tlb_entry_hi[31:12], tlb_entry_hi[11:6]);
+    hit_t        w_ph;
+    always_comb  w_ph = lookup(match(tlb_entry_hi[31:12], tlb_entry_hi[11:6]));
     assign tlb_read_hi     = {r_vpn[tlb_rindex], r_pid[tlb_rindex], 6'd0};
     assign tlb_read_lo     = {r_pfn[tlb_rindex], r_n[tlb_rindex], r_d[tlb_rindex],
                               r_v[tlb_rindex], r_g[tlb_rindex], 8'd0};
-    assign tlb_probe_hit   = (w_pm != '0);
-    assign tlb_probe_index = first(w_pm);
+    assign tlb_probe_hit   = w_ph.any;
+    assign tlb_probe_index = w_ph.index;
 
 endmodule : memory_management_unit_r3000
 `default_nettype wire
