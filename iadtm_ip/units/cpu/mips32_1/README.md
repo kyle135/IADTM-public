@@ -2435,7 +2435,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 7.83 | 2026-12-22 | `HASH` | The R3000A mode's operand forwarding leaves out SC, which is a Reserved Instruction there: a path from the TLB into the ALU goes (`FEAT-088`). No change in behaviour. | |
+| 7.83 | 2026-12-22 | `046b46b` | The R3000A mode's operand forwarding leaves out SC, which is a Reserved Instruction there: a path from the TLB into the ALU goes (`FEAT-088`). No change in behaviour. | |
 | 7.82 | 2026-12-22 | `e1eb3c2` | **Shorter paths for the SGI 4D/70 on the Cyclone IV (`FEAT-088`).** New parameter `FP_CMP_STAGE` (default 0): the FPA's operand classes and compare results are registered, and C.cond, ABS and NEG take two clocks. In every build, RD's operand forwarding no longer waits for an exception in EX, which flushes RD anyway. `r3000_caches` picks its RAM address by the fetch's address phase. No other change in behaviour. | |
 | 7.81 | 2026-12-22 | `c28fed2` | **The R3000 TLB lookup is a 6-level tree (`FEAT-088`)**, where it was a 64-entry chain, for timing on the Cyclone IV. No change in behaviour. | |
 | 7.80 | 2026-12-22 | `82dd8e9` | **Three changes that SGI's 4D/70 PROM needs (`FEAT-088`).** New parameter `BC0_ENABLE` (default 0): `BC0F`/`BC0T` branch on "write buffer empty". New `r3000_caches` parameter `R2000` (default 0): a cached partial store invalidates the line. With `R3K_CACHES`, MTC0 to SR writes SR.CM. `r3000_test.S` checks all three; `make verilator_r3000_caches_check` runs both settings. Simulation only. | |
