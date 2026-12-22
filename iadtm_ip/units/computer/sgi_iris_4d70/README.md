@@ -316,8 +316,23 @@ hardware that is only roughly right fails again at a later gate.
       and 1,900 mailbox writes match, and the RAM at the end. Copies with 13 faults all fail.
       Where it differs from the model: a write through a window clears the bytes' bad-parity
       flags, and the model leaves them.
-- [ ] The SAA1099 sound chip, or a stub that answers the PROM.
-- [ ] `sgi_iris_4d70`, with every block, lints.
+- [x] The SAA1099 sound chip, as a stub: [`hdl/ip4_lbus.sv`](hdl/ip4_lbus.sv), the bridge from the
+      CPU's bus to the local I/O blocks and the PROM, takes its writes and brings them out on
+      `o_snd_*`. There is no sound yet. Addresses with nothing behind them read 0, as in the model.
+- [x] [`hdl/sgi_iris_4d70.sv`](hdl/sgi_iris_4d70.sv), with every block, lints (`make lint`: no
+      warnings in the board's files; the core's own are in `lint.log`). It joins `mips32_1` and
+      `r3000_caches` to the board through [`hdl/ip4_bus.sv`](hdl/ip4_bus.sv), which also turns the
+      core's lane addresses (byte XOR 3, halfword XOR 2) back into big-endian offsets. SIN's board
+      reset waits for the bus to be idle, then resets the CPU, the timer, the CPU config and the
+      interrupt latches; DUARTs, SCSI, NVRAM and memory keep their state, as in the model.
+- [x] The whole board runs a test PROM of our own ([`sw/`](sw/)): `make top_check` runs it on the RTL
+      and on `ip4sim.py`, and what it prints on serial port 0 and the disk afterwards are the same
+      (3 seeds of memory, PROM and disk waits). It covers the board reset, every load and store
+      size cached and uncached, `lwl`/`lwr`/`swl`/`swr`, parity errors, both ID PROMs, the NVRAM's
+      bytes, VME windows (A32 through the TLB), bus errors and the mailbox, a DUART's loopback, both
+      timers' latches, and SCSI reads and writes by DMA. Copies with 16 wiring faults all fail. It
+      takes no interrupts (it polls Cause), and does not read the DS1215 clock or use the FPU beyond
+      `FCR0`. SGI's PROM has not run on the RTL.
 
 Gates 7-14 have not started.
 
@@ -337,6 +352,7 @@ Gates 7-14 have not started.
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
+| 0.19 | 2026-12-22 | `HASHHASH` | Gate 6: the system top level (`hdl/sgi_iris_4d70.sv`) with the CPU bus, the local bus and a sound stub; it lints, and runs our own test PROM as `ip4sim.py` does (`make top_check`). |
 | 0.18 | 2026-12-22 | `0b173d0` | Gate 6: a VME stub in RTL (`hdl/ip4_vme.sv`): slave windows onto the board's RAM, the mailbox and bus errors, checked against `ip4sim.py` with `make vme_check`. |
 | 0.17 | 2026-12-22 | `f92f816` | Gate 6: the SCSI DMA registers, the WD33C93 and its disks in RTL (`hdl/ip4_scsi.sv`), checked against `ip4sim.py` with `make scsi_check`. |
 | 0.16 | 2026-12-22 | `09bb09d` | Gate 6: the memory controller with byte parity in RTL (`hdl/ip4_mem.sv`), checked against `ip4sim.py` with `make mem_check`. |

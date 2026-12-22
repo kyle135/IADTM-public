@@ -8,10 +8,12 @@ UNIT_NAME  := sgi_iris_4d70
 TOP_NAME   := sgi_iris_4d70
 
 # Gate 6 (FEAT-088) is under way: the board's blocks come one at a time, each with its own
-# check; there is no system top level yet, so there is no verilator_all.
+# check, and top_check runs the whole system.
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(THIS_MAKEFILE_DIRECTORY)/inc/sgi_iris_4d70_filelist.mk
 .DEFAULT_GOAL := help
+VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 
 PYTHON        ?= python3
 LIO_SEEDS     ?= 1 2 3
@@ -24,6 +26,8 @@ SCSI_SEEDS    ?= 1 4 5 6
 SCSI_COUNT    ?= 1500
 VME_SEEDS     ?= 1 2 3
 VME_COUNT     ?= 20000
+TOP_SEEDS     ?= 1 2 3
+MIPS_CROSS    ?= mips-linux-gnu-
 
 help:
 	@echo "SGI IRIS 4D/70 (FEAT-088). Targets:"
@@ -32,6 +36,8 @@ help:
 	@echo "  mem_check   ip4_mem (memory controller with parity) against ip4sim.py, seeds $(MEM_SEEDS)"
 	@echo "  scsi_check  ip4_scsi (WD33C93, disks, SCSI DMA) against ip4sim.py, seeds $(SCSI_SEEDS)"
 	@echo "  vme_check   ip4_vme (VME space, no cards) against ip4sim.py, seeds $(VME_SEEDS)"
+	@echo "  lint        the whole system, sgi_iris_4d70"
+	@echo "  top_check   the whole system running sw/board_test.c, against ip4sim.py, seeds $(TOP_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
 # reference model. One build per seed: the PROM contents are parameters.
@@ -104,7 +110,48 @@ vme_check:
 	  grep -q 'RESULT: PASS' $$d/sim_$$s.log; \
 	done
 
-clean:
-	-rm -rf obj_dir_*
+# Lint the whole system. The board's own files must have no warnings; the core's are listed
+# in lint.log and not counted.
+lint:
+	$(VERILATOR) --lint-only -Wall -Wno-fatal -sv --top-module sgi_iris_4d70 \
+	  $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES) > lint.log 2>&1
+	@! grep -E '^%(Warning|Error)[^:]*: [^ ]*(sgi_iris_4d70|scn2681|i8254)/' lint.log
+	@echo "lint: sgi_iris_4d70 with every block, no warnings in the board's files"
 
-.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check
+# The whole board running our own test PROM (sw/), and the reference model running the same
+# image: the console text and the disk afterwards must be the same. The PROM is 256 KB.
+TOP_D := obj_dir_top
+$(TOP_D)/prom.bin: sw/start.S sw/board_test.c
+	mkdir -p $(TOP_D)
+	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mabi=32 -mno-abicalls -fno-pic -G0 -O1 -Wall -ffreestanding \
+	  -fno-builtin -fno-delayed-branch -fno-toplevel-reorder -nostdlib -Wl,-N -Wl,-Ttext=0xBFC00000 -Wl,-e,_start -Wl,--build-id=none \
+	  -o $(TOP_D)/prom.elf sw/start.S sw/board_test.c
+	$(MIPS_CROSS)objcopy -O binary -j .text -j .rodata -j .rodata.str1.4 --pad-to=0xBFC40000 $(TOP_D)/prom.elf $@
+
+top_check: $(TOP_D)/prom.bin
+	set -e; d=$(TOP_D); \
+	od -An -v -tx1 -w4 $$d/prom.bin | tr -d ' ' > $$d/prom.hex; \
+	$(PYTHON) -c "import random,sys; r=random.Random(70); b=bytes(r.getrandbits(8) for _ in range(64*512)); \
+	  open('$$d/disk.img','wb').write(b); \
+	  open('$$d/sysid.bin','wb').write(bytes([0x80]+list(range(1,32)))); \
+	  open('$$d/idprom.bin','wb').write(bytes.fromhex('f0e1d2c3b4a5968778695a4b3c2d1e0f00112233445566778899aabbccddeeff'))"; \
+	od -An -v -tx1 -w1 $$d/disk.img | tr -d ' ' > $$d/disk.hex; \
+	$(PYTHON) tools/ip4sim.py $$d/prom.bin --disk $$d/disk.img --idprom $$d/idprom.bin --sysid $$d/sysid.bin \
+	  --switches 0x1284 --max 5000000 --stop-on 'END OF TEST' > $$d/model.txt 2> $$d/model.log; \
+	grep -q 'END OF TEST' $$d/model.txt; \
+	od -An -v -tx1 -w1 $$d/disk.img | tr -d ' ' > $$d/disk_model.hex; \
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -sv -j 0 -O3 --top-module sgi_iris_4d70_tb \
+	  $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $$d -o sim $(VERILOG_HDL_FILES) \
+	  $(SGI_IRIS_4D70_HVL_DIRECTORY)/sgi_iris_4d70_tb.sv > $$d/build.log 2>&1; \
+	pids=; for s in $(TOP_SEEDS); do \
+	  ( ./$$d/sim +PROM=$$d/prom.hex +DISK=$$d/disk.hex +CONSOLE=$$d/rtl_$$s.txt +DISK_OUT=$$d/disk_$$s.hex \
+	      +verilator+seed+$$s > $$d/sim_$$s.log 2>&1; grep -E 'RESULT|rror|FAIL' $$d/sim_$$s.log; \
+	    grep -q 'RESULT: PASS' $$d/sim_$$s.log && diff $$d/model.txt $$d/rtl_$$s.txt > $$d/diff_$$s.txt && \
+	    grep -v '^//' $$d/disk_$$s.hex | diff -q - $$d/disk_model.hex > /dev/null && \
+	    echo "top_check: seed $$s, console and disk match ip4sim.py" ) & pids="$$pids $$!"; \
+	done; rc=0; for p in $$pids; do wait $$p || rc=1; done; exit $$rc
+
+clean:
+	-rm -rf obj_dir_* lint.log
+
+.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check
