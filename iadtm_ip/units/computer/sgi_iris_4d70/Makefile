@@ -39,6 +39,7 @@ help:
 	@echo "  lint        the whole system, sgi_iris_4d70"
 	@echo "  prom_check  the whole system running SGI's PROM (PROM=<256 KB image>), up to STOP"
 	@echo "  quartus_fit the whole system through Quartus for the QMTECH board (size and Fmax)"
+	@echo "  monitor_check  the PROM's monitor: help, printenv and a boot from disk, against ip4sim.py (PROM=)"
 	@echo "  top_check   the whole system running sw/board_test.c, against ip4sim.py, seeds $(TOP_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
@@ -175,7 +176,35 @@ prom_check: prom_build
 quartus_fit:
 	@HDL_FILES="$(abspath $(VERILOG_HDL_FILES))" HDL_INCLUDE="$(abspath $(VERILOG_INCLUDE))" sw/quartus_fit.sh
 
+# The PROM's command monitor: NVRAM with bootmode=m skips most power-on tests, then help,
+# printenv and dkboot from the SCSI disk. The console must match ip4sim.py's.
+MON_D := $(PROM_D)/monitor
+$(MON_D)/disk.img: tools/dkboot.S tools/mkvh.py
+	mkdir -p $(MON_D)
+	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mabi=32 -mno-abicalls -fno-pic -G0 -c tools/dkboot.S -o $(MON_D)/dkboot.o
+	$(MIPS_CROSS)ld -EB -Ttext=0x80100000 -e _start -N $(MON_D)/dkboot.o -o $(MON_D)/dkboot.elf
+	$(MIPS_CROSS)objcopy -O binary -j .text -j .data $(MON_D)/dkboot.elf $(MON_D)/dkboot.bin
+	$(PYTHON) tools/mkvh.py $@ --size 2 --coff dkboot=$(MON_D)/dkboot.bin@0x80100000
+$(MON_D)/disk.hex: $(MON_D)/disk.img
+	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
+monitor_check: prom_build $(MON_D)/disk.hex
+	@test -f "$(PROM)" || { echo "PROM=<flat 256 KB image> needed (doc/sources.md)"; exit 1; }
+	set -e; d=$(MON_D); \
+	$(PYTHON) tools/mknvram.py $$d/nvram.bin --set bootmode=m --set console=d; \
+	od -An -v -tx1 -w4 $(PROM) | tr -d ' ' > $$d/prom.hex; \
+	od -An -v -tx1 -w1 $$d/nvram.bin | tr -d ' ' > $$d/nvram.hex; \
+	printf '>> \thelp\n>> \tprintenv\n>> \tboot -f dksc(0,1,8)dkboot\n>> \n' > $$d/script.txt; \
+	( $(PYTHON) tools/ip4sim.py $(PROM) --nvram $$d/nvram.bin --max 90000000 --save $$d/mon.pkl --save-on '>> ' \
+	    > /dev/null 2>&1; \
+	  $(PYTHON) tools/ip4sim.py $(PROM) --load $$d/mon.pkl --disk $$d/disk.img --max 30000000 \
+	  --input 'help\rprintenv\rboot -f dksc(0,1,8)dkboot\r' > $$d/model.txt 2> $$d/model.log ) & \
+	./$(PROM_D)/sim +PROM=$(MON_D)/prom.hex +NVRAM=$(MON_D)/nvram.hex +DISK=$(MON_D)/disk.hex +BLOCKS=4096 \
+	  +SCRIPT=$(MON_D)/script.txt +CONSOLE=$(MON_D)/rtl.txt > $(MON_D)/sim.log 2>&1; wait; \
+	grep -E 'typed|STOP|TIMEOUT|rror' $(MON_D)/sim.log; \
+	grep -q 'STOP seen' $(MON_D)/sim.log && grep -q 'blocks: good' $(MON_D)/rtl.txt && \
+	diff $(MON_D)/model.txt $(MON_D)/rtl.txt && echo "monitor_check: PASS"
+
 clean:
 	-rm -rf obj_dir_* lint.log
 
-.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check prom_build prom_check quartus_fit
+.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check prom_build prom_check quartus_fit monitor_check

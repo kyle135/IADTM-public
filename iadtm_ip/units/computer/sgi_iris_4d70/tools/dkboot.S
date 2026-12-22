@@ -39,9 +39,11 @@ done:	bal	puts
 /* puts: $a0 = NUL-terminated string; uses $t7-$t9 */
 puts:	lui	$t9, 0xbfb8
 2:	lbu	$t8, 0($a0)
+	nop				# load delay slot
 	beqz	$t8, 4f
 	nop
 3:	lbu	$t7, 0x14($t9)			# DUART 1 SRA: wait for TxRDY
+	nop				# load delay slot
 	andi	$t7, $t7, 0x04
 	beqz	$t7, 3b
 	nop
