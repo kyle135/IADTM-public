@@ -146,7 +146,7 @@ module huc_6280_core (
     localparam logic [3:0] AM_IZY  = 4'd9;
     localparam logic [3:0] AM_IZP  = 4'd10;   // (zp): the 65C02 zero-page indirect
 
-    function [3:0] address_mode(input [7:0] opcode);
+    function automatic [3:0] address_mode(input [7:0] opcode);
         case (opcode)
             8'h03,8'h09,8'h13,8'h23,8'h29,8'h43,8'h49,8'h53,8'h69,8'h89,
             8'hA0,8'hA2,8'hA9,
@@ -184,7 +184,7 @@ module huc_6280_core (
         endcase
     endfunction
 
-    function is_store(input [7:0] opcode);
+    function automatic is_store(input [7:0] opcode);
         case (opcode)
             8'h64,8'h74,8'h81,8'h84,8'h85,8'h86,8'h8C,8'h8D,8'h8E,8'h91,8'h92,
             8'h94,8'h95,8'h96,8'h99,8'h9C,8'h9D,8'h9E: is_store = 1'b1;
@@ -192,7 +192,7 @@ module huc_6280_core (
         endcase
     endfunction
 
-    function is_rmw(input [7:0] opcode);
+    function automatic is_rmw(input [7:0] opcode);
         case (opcode)
             8'h04,8'h0C,8'h14,8'h1C,
             8'h06,8'h07,8'h0E,8'h16,8'h17,8'h1E,8'h26,8'h27,8'h2E,8'h36,8'h37,8'h3E,
@@ -204,11 +204,11 @@ module huc_6280_core (
         endcase
     endfunction
 
-    function is_bit_branch(input [7:0] opcode);
+    function automatic is_bit_branch(input [7:0] opcode);
         is_bit_branch = opcode[3:0] == 4'hF;
     endfunction
 
-    function is_t_alu(input [7:0] opcode);
+    function automatic is_t_alu(input [7:0] opcode);
         case (opcode)
             8'h01,8'h05,8'h09,8'h0D,8'h11,8'h15,8'h19,8'h1D,
             8'h21,8'h25,8'h29,8'h2D,8'h31,8'h35,8'h39,8'h3D,
@@ -220,33 +220,33 @@ module huc_6280_core (
         endcase
     endfunction
 
-    function is_tst(input [7:0] opcode);
+    function automatic is_tst(input [7:0] opcode);
         is_tst = (opcode == 8'h83) || (opcode == 8'hA3) ||
                  (opcode == 8'h93) || (opcode == 8'hB3);
     endfunction
 
-    function is_block_transfer(input [7:0] opcode);
+    function automatic is_block_transfer(input [7:0] opcode);
         is_block_transfer = (opcode == 8'h73) || (opcode == 8'hC3) ||
                             (opcode == 8'hD3) || (opcode == 8'hE3) ||
                             (opcode == 8'hF3);
     endfunction
 
-    function is_izx(input [7:0] opcode);
+    function automatic is_izx(input [7:0] opcode);
         is_izx = address_mode(opcode) == AM_IZX;
     endfunction
 
-    function is_izy(input [7:0] opcode);
+    function automatic is_izy(input [7:0] opcode);
         is_izy = address_mode(opcode) == AM_IZY;
     endfunction
 
-    function is_branch(input [7:0] opcode);
+    function automatic is_branch(input [7:0] opcode);
         is_branch = (opcode == 8'h10) || (opcode == 8'h30) ||
                     (opcode == 8'h50) || (opcode == 8'h70) ||
                     (opcode == 8'h90) || (opcode == 8'hB0) ||
                     (opcode == 8'hD0) || (opcode == 8'hF0);
     endfunction
 
-    function branch_taken(input [7:0] opcode, input [7:0] status);
+    function automatic branch_taken(input [7:0] opcode, input [7:0] status);
         case (opcode)
             8'h10: branch_taken = ~status[7];
             8'h30: branch_taken =  status[7];
@@ -260,11 +260,11 @@ module huc_6280_core (
         endcase
     endfunction
 
-    function [7:0] status_nz(input [7:0] status, input [7:0] value);
+    function automatic [7:0] status_nz(input [7:0] status, input [7:0] value);
         status_nz = {value[7], status[6:2], (value == 8'h00), status[0]};
     endfunction
 
-    function [8:0] adc_value(input [7:0] lhs, input [7:0] rhs,
+    function automatic [8:0] adc_value(input [7:0] lhs, input [7:0] rhs,
                                        input carry_in, input decimal_mode);
         integer low_digit;
         integer high_digit;
@@ -290,7 +290,7 @@ module huc_6280_core (
         end
     endfunction
 
-    function [8:0] sbc_value(input [7:0] lhs, input [7:0] rhs,
+    function automatic [8:0] sbc_value(input [7:0] lhs, input [7:0] rhs,
                                        input carry_in, input decimal_mode);
         integer low_digit;
         integer high_digit;

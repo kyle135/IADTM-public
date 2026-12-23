@@ -372,6 +372,32 @@ output was unconnected in `huc6280`, so synthesis removed it. The outputs are po
 Synthesized without flattening, the PSG is 21,325 of 26,826 cells and 1,432 of 1,735
 flip-flops.
 
+## Routed Layout on Nangate45
+
+![huc6280 routed on Nangate45: the whole die and a close-up](doc/huc6280_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 313 x 313 µm |
+| Cells, without fill and tap cells | 20,469 (1,717 sequential) |
+| Cell area, without fill and tap cells | 33,262 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | +2.48 ns |
+| Worst hold slack | +0.032 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | none |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
+Yosys stalls when it reads the converted Verilog's register arrays (mostly the PSG's), so for this
+layout they were turned into flip-flops first, with Yosys's `memory_map`.
+
 ## Revision History
 
 | Date | Commit | Area | Summary |
@@ -391,3 +417,4 @@ flip-flops.
 | 2026-12-07 | `6cb6f4d9` | Documentation | Accuracy pass: Gates 0-13 complete; the design-work table and roadmap no longer show finished areas as "None"; the PC Engine system is the TG16 core; the lint and synthesis rerun is `VER-047`. The core runs the 6502 directed regression with `--official-only` (the NMOS unofficial opcodes are off in the HuC6280). |
 | 2026-12-18 | `053281d1` | ST0/ST1/ST2 marker | `huc6280` gains `o_st` (from `huc_6280_core`), high while the CPU writes for ST0, ST1 or ST2, so a SuperGrafx's HuC6202 can send those writes to its second VDC (`FEAT-050`). Nothing else changes: Gates 1-9 and 11-13 and the TG16's frozen trace pass. |
 | 2026-12-19 | `abbeca25` | Gate 10 | `make gate10_synth` runs sv2v before Yosys, which cannot read `huc_6280_psg.sv`'s `integer'()` casts, and writes the cell counts to `huc6280_gate10_area.log`. `make gate10` passes: no lint warnings, 26,493 cells, 1,734 flip-flops, 125.2768 ns worst setup slack. The old 7,380 cells had no PSG. Closes `VER-047`; no RTL change. |
+| 2026-12-22 | _pending_ | Functions, layout | The 14 functions in `huc_6280_core.sv` are `automatic`. Without it their arguments are shared storage, which the slang front end gave several drivers, and Yosys then removed most of the core (1,198 cells left of 8,755 after `opt`), so any LibreLane result was wrong. `make gates`, `make questa_all` and the TG16's `make verilator_all` pass; Gate 10 is unchanged (26,493 cells, 1,734 flip-flops). New section with the core's layout on Nangate45. |
