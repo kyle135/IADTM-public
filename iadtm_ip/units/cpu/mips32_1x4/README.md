@@ -117,7 +117,7 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
   software saves FP state per thread (see the `coprocessor_1` README §6.1).
 - **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0),
-  `SMALL_PAGES` (0) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
+  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
   `EIC_ENABLE` is not offered: `mips32_1x4_irq_ctrl` routes `hw_irq`. Ports `nmi`,
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as
@@ -718,6 +718,7 @@ from `ex_pgpr_rd` to a CP0 watch register in core 3.
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-23 | `MULTIPLY_PIPE` (mips32_1 README rev 7.86) passes to every core; `asic_top` sets it. | Kyle D. Gilsdorf |
 | 2026-12-23 | Routed layout on Nangate45 with all 28 cache memories cut to one row: picture, size and timing (misses 10 ns by 17.14 ns at the typical corner, with timing repair cut short; hold missed by up to 0.015 ns at 8 endpoints). No RTL change. | Kyle D. Gilsdorf |
 | 2026-12-19 | Early lookup of the next fetch line (mips32_1 README rev 7.73); `fetch_cpi` checks it, with two more mutants, and `+MUT_NO_DEFER` now runs on the build without the line port, as two buffers hide it. | Kyle D. Gilsdorf |
 | 2026-12-19 | FEAT-051: `SMALL_PAGES` (1 KB TLB pages) and `TLB_ENTRIES` (16 or 32) pass to every core; `opts_check` reads Config3.SP and Config1.MMUSize. | Kyle D. Gilsdorf |

@@ -58,6 +58,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(ALU_HDL_DIRECTORY)/alu_shift.sv \
 	$(ALU_HDL_DIRECTORY)/alu_multiply_divide.sv \
 	$(ALU_HDL_DIRECTORY)/alu_divide.sv \
+	$(ALU_HDL_DIRECTORY)/alu_multiply.sv \
 	$(ALU_HDL_DIRECTORY)/alu_logical.sv \
 	$(ALU_HDL_DIRECTORY)/alu.sv
 #----------------------------------------------------------------------------------------

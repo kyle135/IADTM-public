@@ -240,6 +240,8 @@ module mips32_1
                                           //    bit, JALX, and 16-bit instructions expanded to
                                           //    MIPS32 ahead of decode; Config1.CA = 1. Ignored
                                           //    in the R3000A mode
+    parameter bit       MULTIPLY_PIPE = 1'b0,// 1: a multiply or multiply-accumulate takes four clocks
+                                          //    in EX (alu_multiply), for a faster clock; 0: one
     parameter bit       SMALL_PAGES = 1'b0,// 1: 1 KB TLB pages (FEAT-051 step 12): PageGrain.ESP,
                                           //    Config3.SP = 1. Ignored in the R3000A mode
     parameter int       EJTAG_IBRK = 4,    // With EJTAG: hardware instruction breakpoints, 0, 2
@@ -655,7 +657,7 @@ module mips32_1
     reg          ex_break;              // EX-stage instruction is BREAK
     reg          ex_div;                // EX-stage instruction is DIV or DIVU
     reg          ex_div_signed;         // ...and it is DIV
-    reg  [D-1:0] ex_div_a;              // DIV/DIVU dividend, GPR[rs] (forwarded)
+    reg  [D-1:0] ex_div_a;              // DIV/DIVU dividend, GPR[rs] (forwarded); a multiply's too
     reg  [D-1:0] ex_div_b;              // DIV/DIVU divisor, GPR[rt] (forwarded)
     wire         w_div_done;            // alu_divide: quotient and remainder valid
     wire [D-1:0] w_div_quotient;        // alu_divide: Lo
@@ -663,7 +665,17 @@ module mips32_1
     wire         w_div_busy;            // alu_divide: divide loaded or iterating
     wire         w_div_hold;            // Hold EX and RD until the divide in EX is done
     wire         w_div_hilo_wr;         // The divide in EX writes Hi and Lo this cycle
-    wire         ex_hold;               // EX instruction not finished: memory access or divide
+    reg          ex_mul;                // EX-stage instruction is a multiply (MULTIPLY_PIPE = 1)
+    reg          ex_mul_c;              // ...and it is MUL: the product goes to GPR[rd], not Hi/Lo
+    reg          ex_mul_signed;         // ...with signed operands
+    reg          ex_mul_acc;            // ...and it is MADD, MADDU, MSUB or MSUBU
+    reg          ex_mul_sub;            // ...and it is MSUB or MSUBU
+    reg  [2*D-1:0] ex_mul_hilo;         // MADD/MSUB accumulator, {Hi, Lo} (forwarded)
+    wire         w_mul_done;            // alu_multiply: result valid
+    wire [2*D-1:0] w_mul_result;        // alu_multiply: {Hi, Lo}
+    wire         w_mul_hold;            // Hold EX and RD until the multiply in EX is done
+    wire         w_mul_hilo_wr;         // The multiply in EX writes Hi and Lo this cycle
+    wire         ex_hold;               // EX instruction not finished: memory access, divide, multiply
     wire [7:0]   w_perf_event;          // CP0 performance-counter events this cycle (FEAT-026)
     reg          ex_eret;               // EX-stage instruction is ERET
     reg          ex_deret;              // EX-stage instruction is DERET (EJTAG)
@@ -809,9 +821,12 @@ module mips32_1
     assign ex_fwd_l  = ex_l_val;
     // A divide finishing in EX writes Hi/Lo this cycle, like an ALU result.
     wire   div_fwd   = ex_div && w_div_done;    // w_div_hilo_wr, exceptions aside (as fw_c_*)
+    wire   mul_fwd   = ex_mul && w_mul_done && !ex_mul_c;   // and so does a multiply (MULTIPLY_PIPE)
     assign fwd_h_dat = div_fwd ? w_div_remainder
+                     : mul_fwd ? w_mul_result[2*D-1:D]
                      : (ex_fwd_h ? ex_h_dat : rd_h_dat);
     assign fwd_l_dat = div_fwd ? w_div_quotient
+                     : mul_fwd ? w_mul_result[D-1:0]
                      : (ex_fwd_l ? ex_l_dat : rd_l_dat);
 
     // ── Branch condition ────────────────────────────────────────────────────────────────
@@ -1303,6 +1318,18 @@ module mips32_1
                           && (rd_instruction[15:6] == 10'b0)
                           && ((rd_instruction[5:0] == DIV_FUNC)
                               || (rd_instruction[5:0] == DIVU_FUNC));
+    // With MULTIPLY_PIPE the multiplies run in alu_multiply the same way. The SPECIAL2 forms are
+    // reserved in the R3000A mode, whose exception drops them.
+    wire rd_is_mult    = (rd_op == SPECIAL)
+                          && ((rd_instruction[5:0] == MULT_FUNC)
+                              || (rd_instruction[5:0] == MULTU_FUNC));
+    wire rd_is_macc    = (rd_op == MADD_OP)
+                          && ((rd_instruction[5:0] == MADD_FUNC) || (rd_instruction[5:0] == MADDU_FUNC)
+                              || (rd_instruction[5:0] == MSUB_FUNC) || (rd_instruction[5:0] == MSUBU_FUNC));
+    wire rd_is_mul_c   = (rd_op == MUL_OP) && (rd_instruction[5:0] == MUL_FUNC);
+    wire rd_is_mul     = MULTIPLY_PIPE && rd_instruction_valid
+                          && (rd_instruction[10:6] == 5'b0)
+                          && (rd_is_mult || (!R3000A && (rd_is_macc || rd_is_mul_c)));
     wire rd_is_eret    = rd_instruction_valid
                           && (rd_op == COP0)
                           && (rd_cop_rs == 5'b10000)
@@ -1456,6 +1483,12 @@ module mips32_1
             ex_div_signed     <= 1'b0;
             ex_div_a          <= {D{1'b0}};
             ex_div_b          <= {D{1'b0}};
+            ex_mul            <= 1'b0;
+            ex_mul_c          <= 1'b0;
+            ex_mul_signed     <= 1'b0;
+            ex_mul_acc        <= 1'b0;
+            ex_mul_sub        <= 1'b0;
+            ex_mul_hilo       <= {2*D{1'b0}};
             ex_eret           <= 1'b0;
             ex_deret          <= 1'b0;
             ex_sdbbp          <= 1'b0;
@@ -1554,6 +1587,14 @@ module mips32_1
             ex_div_signed     <= (rd_instruction[5:0] == DIV_FUNC);
             ex_div_a          <= fwd_a_dat;
             ex_div_b          <= fwd_b_dat;
+            // A multiply takes its operands from ex_div_a and ex_div_b too
+            ex_mul            <= rd_is_mul;
+            ex_mul_c          <= rd_is_mul && rd_is_mul_c;
+            ex_mul_signed     <= (rd_instruction[5:0] != MULTU_FUNC) && (rd_instruction[5:0] != MADDU_FUNC)
+                                 && (rd_instruction[5:0] != MSUBU_FUNC);
+            ex_mul_acc        <= rd_is_macc;
+            ex_mul_sub        <= (rd_instruction[5:0] == MSUB_FUNC) || (rd_instruction[5:0] == MSUBU_FUNC);
+            ex_mul_hilo       <= MULTIPLY_PIPE ? {fwd_h_dat, fwd_l_dat} : {2*D{1'b0}};
             ex_eret           <= rd_is_eret && !R3000A;
             ex_deret          <= rd_is_deret && !rd_cpu_unusable;
             ex_sdbbp          <= rd_is_sdbbp;
@@ -2297,7 +2338,7 @@ module mips32_1
     assign wb_c_adr = wb_from_pgpr ? ex_pgpr_rd :
                       (wb_from_cp0 || wb_from_cp1 || wb_from_cop2) ? ex_cp_gpr_adr :
                       (wb_from_lui ? ex_lui_adr :
-                      ((ex_mem_read || ex_mem_sc) ? ex_mem_c_adr : ex_c_adr));
+                      ((ex_mem_read || ex_mem_sc || ex_mul_c) ? ex_mem_c_adr : ex_c_adr));
     wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
     // RDHWR (FEAT-051 step 5): CPUNum = CORE_ID, SYNCI_Step = the smaller line of the caches
     // built (0 with none), CC = Count (read through CP0), CCRes = 1 (Count counts every clock)
@@ -2316,7 +2357,8 @@ module mips32_1
                       (wb_from_cop2 ? i_cop2_rdat :
                       (wb_from_lui ? ex_lui_dat :
                       (ex_mem_read ? (ex_drseg ? ej_dr_rdata : memory_read_data) :
-                      (ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat)))));
+                      (ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} :
+                      (ex_mul_c ? w_mul_result[D-1:0] : ex_c_dat))))));
     // The exception/ERET path squashes the EX-stage instruction.  ex_flush will clear
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
@@ -2325,7 +2367,8 @@ module mips32_1
     // not its value, and an EJTAG load value break (FEAT-086) taken as the read returns
     // must leave the register as it was.
     wire   wb_c_any = wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
-                      | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2 && !ex_hold) | ex_mem_sc | ex_c_val;
+                      | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2 && !ex_hold) | ex_mem_sc | ex_c_val
+                      | (ex_mul_c && w_mul_done);              // MUL (MULTIPLY_PIPE)
     assign wb_c_val = wb_c_any && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
@@ -2338,7 +2381,8 @@ module mips32_1
     // Hi and Lo are squashed the same way: an interrupt taken on MADD or MSUB in EX runs it
     // again after ERET, so writing its result now would accumulate twice (BUG-035).
     // The ALU never writes Hi/Lo while a divide holds EX (its outputs are stale then),
-    // so the divider's write does not collide with one.
+    // so the divider's write does not collide with one. Nor does alu_multiply's (MULTIPLY_PIPE):
+    // the ALU writes nothing for a multiply then.
     // Shadow sets: a write goes to the current set, or to PSS for WRPGPR (one set in R3000A mode)
     assign rf_c_set = (ex_wrpgpr && (SRS_N > 1)) ? srs_pss : srs_css;
 `ifndef SYNTHESIS
@@ -2536,7 +2580,7 @@ module mips32_1
     initial if (LOAD_SLOT && !R3000A)
         $fatal(1, "mips32_1: LOAD_SLOT needs R3000A = 1");
     always @(posedge i_clk) if (i_rst_n && LOAD_SLOT) begin
-        if (sl_launch && (exception_req || w_div_hold || cp1_hold || cop2_hold || wait_hold || sb_hold))
+        if (sl_launch && (exception_req || w_div_hold || cp1_hold || cop2_hold || wait_hold || sb_hold || w_mul_hold))
             $error("mips32_1: a load went out as the slot's while EX was held or excepted");
         if (sl_launch && sl_v && !sl_land && !sl_ds_same)
             $error("mips32_1: a load went out as the slot's while the slot was busy");
@@ -2554,10 +2598,12 @@ module mips32_1
     end
 `endif
 
-    assign wb_h_dat = w_div_hilo_wr ? w_div_remainder : ex_h_dat;
-    assign wb_h_val = (ex_h_val && !exception_taken) || w_div_hilo_wr;
-    assign wb_l_dat = w_div_hilo_wr ? w_div_quotient  : ex_l_dat;
-    assign wb_l_val = (ex_l_val && !exception_taken) || w_div_hilo_wr;
+    assign wb_h_dat = w_div_hilo_wr ? w_div_remainder
+                    : w_mul_hilo_wr ? w_mul_result[2*D-1:D] : ex_h_dat;
+    assign wb_h_val = (ex_h_val && !exception_taken) || w_div_hilo_wr || w_mul_hilo_wr;
+    assign wb_l_dat = w_div_hilo_wr ? w_div_quotient
+                    : w_mul_hilo_wr ? w_mul_result[D-1:0]   : ex_l_dat;
+    assign wb_l_val = (ex_l_val && !exception_taken) || w_div_hilo_wr || w_mul_hilo_wr;
 
     // ── Branch Delay Slot Control ───────────────────────────────────────────────────────
     // Four-state FSM: IDLE -> DELAY -> FLUSH -> IDLE, with WAIT for a late delay slot.
@@ -2738,7 +2784,8 @@ module mips32_1
     // a load or store may already be on the bus, where re-running it would repeat the access.
     // A divide would restart from the beginning, and an FP operation (held in EX like a
     // divide) would write its result twice. Such an interrupt waits for the next instruction
-    // that is none of these.
+    // that is none of these. A multiply (MULTIPLY_PIPE) does take one: it is short, has written
+    // nothing before its last clock, and starts again after ERET.
     // WAIT takes no interrupt itself: it leaves EX once one is pending, and the interrupt is
     // taken at the next instruction (EPC = the instruction after WAIT, MIPS32 Vol. II).
     wire   ex_async_ok = ex_valid && !ex_mem_read && !ex_mem_write
@@ -3107,6 +3154,9 @@ module mips32_1
     // cycle alu_divide is done; Hi and Lo are written (and forwarded to RD) on that cycle.
     assign w_div_hold    = ex_div && !w_div_done;
     assign w_div_hilo_wr = ex_div && w_div_done && !exception_taken;
+    // A multiply does the same for two clocks and writes on its third (MULTIPLY_PIPE = 1)
+    assign w_mul_hold    = ex_mul && !w_mul_done;
+    assign w_mul_hilo_wr = ex_mul && w_mul_done && !ex_mul_c && !exception_taken;
     assign cop2_hold     = COP2_ENABLE && i_cop2_busy
                          && (ex_cop2_mf || ex_cop2_mt || ex_cop2_cmd || ex_cop2_lwc2 || ex_cop2_swc2);
     // WAIT (Release 2) holds EX until an enabled interrupt is pending (Status.IE set, EXL
@@ -3116,7 +3166,7 @@ module mips32_1
                            && !r_dint_pend                                  // and DINT (EJTAG)
                            && !(EJ && ej_brk && !cp0_debug_dm);             // and EjtagBrk
     assign o_sleep       = wait_hold;
-    assign ex_hold       = memory_stall | w_div_hold | cp1_hold | cop2_hold | wait_hold | sb_hold;
+    assign ex_hold       = memory_stall | w_div_hold | w_mul_hold | cp1_hold | cop2_hold | wait_hold | sb_hold;
 
     // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
     // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
@@ -3398,6 +3448,7 @@ module mips32_1
         .T                   ( T                   ), // Target field width in bits
         .R                   ( R                   ), // Number of GPR registers
         .O                   ( O                   ), // GPR address width in bits
+        .MULTIPLY_PIPE       ( MULTIPLY_PIPE       ), // Multiplies are done by u_alu_multiply
         .R2                  ( !R3000A             )) // Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
     u_alu                                             //---------------------------------
     (   //--------------------------------------------//---------------------------------
@@ -3466,6 +3517,38 @@ module mips32_1
         .o_done              ( w_div_done          ), // [O][1] Result valid this cycle
         .o_quotient          ( w_div_quotient      ), // [O][D] Lo
         .o_remainder         ( w_div_remainder     ));// [O][D] Hi
+
+    generate
+    if (MULTIPLY_PIPE) begin : g_multiply
+        alu_multiply
+        #(  //----------------------------------------//---------------------------------
+            // Parameters                             // Description(s)
+            //----------------------------------------//---------------------------------
+            .D               ( D                   )) // Data path width in bits
+        u_alu_multiply                                //---------------------------------
+        (   //----------------------------------------//---------------------------------
+            // Clocks, resets and control             // Direction, Size & Description(s)
+            //----------------------------------------//---------------------------------
+            .i_clk           ( i_clk               ), // [I][1] Core clock
+            .i_rst_n         ( i_rst_n             ), // [I][1] Active-low reset
+            .i_start         ( ex_mul              ), // [I][1] Multiply in EX (ignored if busy)
+            .i_abort         ( exception_taken     ), // [I][1] EX flushed: drop the multiply
+            .i_signed        ( ex_mul_signed       ), // [I][1] Signed operands
+            .i_accumulate    ( ex_mul_acc          ), // [I][1] MADD(U), MSUB(U)
+            .i_subtract      ( ex_mul_sub          ), // [I][1] MSUB(U)
+            .i_a             ( ex_div_a            ), // [I][D] GPR[rs]
+            .i_b             ( ex_div_b            ), // [I][D] GPR[rt]
+            .i_acc           ( ex_mul_hilo         ), // [I][2D] {Hi, Lo}
+            //----------------------------------------//---------------------------------
+            // Result                                 // Direction, Size & Description(s)
+            //----------------------------------------//---------------------------------
+            .o_done          ( w_mul_done          ), // [O][1] Result valid this cycle
+            .o_result        ( w_mul_result        ));// [O][2D] {Hi, Lo}, or MUL's product
+    end else begin : g_no_multiply
+        assign w_mul_done   = 1'b0;                   // ex_mul is never set
+        assign w_mul_result = {2*D{1'b0}};
+    end
+    endgenerate
 
     data_memory
     #(  //--------------------------------------------//---------------------------------

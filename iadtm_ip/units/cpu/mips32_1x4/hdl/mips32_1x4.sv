@@ -64,6 +64,7 @@ module mips32_1x4 #(
     parameter bit EJTAG       = 1'b0,    // EJTAG debug mode, the processor side
     parameter bit MIPS16      = 1'b0,    // the MIPS16e ASE
     parameter bit SMALL_PAGES = 1'b0,    // 1 KB TLB pages (PageGrain)
+    parameter bit MULTIPLY_PIPE = 1'b0,  // multiplies take four clocks, not one, for a faster clock
     parameter int TLB_ENTRIES = 16       // Dual TLB entries: 16 or 32
 ) (
     // Global signals
@@ -253,6 +254,7 @@ module mips32_1x4 #(
                 .EJTAG(EJTAG),
                 .MIPS16(MIPS16),
                 .SMALL_PAGES(SMALL_PAGES),
+                .MULTIPLY_PIPE(MULTIPLY_PIPE),
                 .N(TLB_ENTRIES)
             ) u_cpu (
                 .i_clk          (clk),

@@ -24,6 +24,8 @@ INS encodes pos+size-1 in rd and pos in sa. Their UNPREDICTABLE forms give what 
 give: EXT reads the bits above bit 31 as zero, INS with pos+size-1 < pos leaves rt
 unchanged. `DIV`/`DIVU` run in `alu_divide.sv`, an
 iterative divider that `mips32_1` instantiates beside the ALU and holds in EX for 33 cycles.
+With `MULTIPLY_PIPE = 1` (default 0) the multiplies do the same in `alu_multiply.sv`, for four
+clocks, and `alu_multiply_divide` keeps only the moves to and from Hi and Lo.
 
 ## Architecture
 
@@ -130,6 +132,7 @@ flowchart TD
     HDL --> MD[alu_multiply_divide.sv]
     HDL --> SH[alu_shift.sv]
     HDL --> DV[alu_divide.sv — iterative DIV/DIVU, used by mips32_1]
+    HDL --> MP[alu_multiply.sv — four-clock multiplies, used by mips32_1]
     HDL --> HP[alu_hdl_pkg.sv]
 
     HVL --> PKG[alu_hvl_pkg.sv]

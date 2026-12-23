@@ -9,7 +9,8 @@
 // Dependencies:
 // · fixed_point_multiply.sv
 // DIV and DIVU are decoded here but write nothing: the iterative alu_divide in EX
-// produces Hi and Lo while the core holds the divide there (see mips32_1.sv).
+// produces Hi and Lo while the core holds the divide there (see mips32_1.sv). With
+// MULTIPLY_PIPE = 1 the multiplies are the same: alu_multiply in EX does them.
 //-------------------------------------------------------------------------------------------------
 `default_nettype wire
 import math_common_pkg::clog2;
@@ -19,7 +20,9 @@ module alu_multiply_divide
     //--------------------------------------//-----------------------------------------------------
     parameter integer   D = 32,             // Data Path width in bits.
     parameter integer   R = 32,             // Register Count
-    parameter integer   O = clog2(R)       // Address width for GPR registers.
+    parameter integer   O = clog2(R),      // Address width for GPR registers.
+    parameter bit       MULTIPLY_PIPE = 1'b0 // 1: alu_multiply in EX does the multiplies; here
+                                           //    they write nothing, like the divides
 )  (//--------------------------------------//-----------------------------------------------------
     // Inputs from Registered Data Sources  // Description(s)
     //---------------------------------------//-----------------------------------------------------
@@ -56,6 +59,14 @@ module alu_multiply_divide
     wire [2*D-1:0] MUL_c;
     reg            signed_unsigned;
     reg  [2*D-1:0] ACC_c;              // 64-bit accumulate result used by MADD/MADDU/MSUB/MSUBU
+    // MULT(U) in SPECIAL, MADD(U), MUL and MSUB(U) in SPECIAL2: the patterns decoded below
+    wire           c_multiply = (instruction[10:6] == 5'b00000)
+                              && (((instruction[31:26] == MULT_OP)
+                                   && ((instruction[5:0] == MULT_FUNC) || (instruction[5:0] == MULTU_FUNC)))
+                               || ((instruction[31:26] == MADD_OP)
+                                   && ((instruction[5:0] == MADD_FUNC) || (instruction[5:0] == MADDU_FUNC)
+                                       || (instruction[5:0] == MSUB_FUNC) || (instruction[5:0] == MSUBU_FUNC)
+                                       || (instruction[5:0] == MUL_FUNC))));
 
     //---------------------------------------------------------------------------------------------
     // Combintational Logic
@@ -302,11 +313,21 @@ module alu_multiply_divide
                 {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
             end
         endcase
+        // The moves to and from Hi and Lo stay here
+        if (MULTIPLY_PIPE && c_multiply) begin
+            gpr_c_val = 1'b0;
+            gpr_h_val = 1'b0;
+            gpr_l_val = 1'b0;
+        end
     end
 
     //---------------------------------------------------------------------------------------------
     // Module Instances
     //---------------------------------------------------------------------------------------------
+    generate
+    if (MULTIPLY_PIPE) begin : g_no_multiplier
+        assign MUL_c = {2*D{1'b0}};
+    end else begin : g_multiplier
     fixed_point_multiply
     #(  //-------------------------------//--------------------------------------------------------
         // Parameter(s)                  // Description(s)
@@ -323,6 +344,8 @@ module alu_multiply_divide
         // Arithmetic Outputs            // Direction, Size & Description(s)
         //-------------------------------//--------------------------------------------------------
         .c          ( MUL_c           ));// [O][2N] C for c = a * b operation.
+    end
+    endgenerate
 
 endmodule : alu_multiply_divide
 `default_nettype wire

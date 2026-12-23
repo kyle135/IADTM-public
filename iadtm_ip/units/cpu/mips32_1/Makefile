@@ -219,6 +219,13 @@ r2010_check_%: r2010_build
 	./obj_dir_r2010/sim +HEX=obj_dir_r2010/fp$*.hex +SEED=$* +WAIT=1 | tee r2010_check_$*.log
 	@grep -q 'SIMULATION PASS' r2010_check_$*.log
 
+# Random multiply, divide and Hi/Lo programs with interrupts, on the core with
+# MULTIPLY_PIPE 0 and 1, against a model in the bench
+verilator_multiply_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_multiply_tb -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_multiply -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_multiply_tb.sv
+	for s in 1 2 3 4; do ./obj_dir_multiply/sim +SEED=$$s || exit 1; done | tee multiply_check.log
+	@test $$(grep -c 'SIMULATION PASS' multiply_check.log) = 4
+
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
 	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY
@@ -300,7 +307,7 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_core_lint synthesize_design
 
 .PHONY: xilinx_pnr
 xilinx_pnr:

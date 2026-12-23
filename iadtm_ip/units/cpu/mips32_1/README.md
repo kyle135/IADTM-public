@@ -130,6 +130,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 
 | Bench | Date, simulator | Result |
 |-------|-----------------|--------|
+| `mips32_1_multiply_tb` (`make verilator_multiply_check`) | 2026-12-23, Verilator 5.054 (rev 7.86) | 4 seeds of 40 programs pass with `MULTIPLY_PIPE` 0 and 1; 10 of 10 planted faults caught |
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
 | Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_exception_tb` (`make verilator_exception_check`) | 2026-12-16, Verilator 5.052 (rev 7.60) | 611 checks pass |
@@ -604,6 +605,7 @@ mips32_1
 │   ├── u_alu_count           alu_count                 CLO/CLZ
 │   └── u_alu_compare         alu_compare               SLT/SLTU/SLTI/SLTIU
 ├── u_alu_divide              alu_divide                DIV/DIVU, 1 bit/clock; holds EX 33 cycles
+├── g_multiply.u_alu_multiply alu_multiply              MULT/MUL/MADD/MSUB in 4 clocks (MULTIPLY_PIPE = 1)
 ├── u_data_memory             data_memory               AHB-Lite load/store FSM
 ├── u_coprocessor_0           coprocessor_0             CP0 System Control + TLB management
 ├── u_coprocessor_1           coprocessor_1             CP1 FPU — FPRs, FCSR, FIR
@@ -637,6 +639,7 @@ mips32_1/
 │   │   ├── alu_add_subtract.sv  # ADD, ADDU, ADDI, ADDIU, SUB, SUBU
 │   │   ├── alu_multiply_divide.sv # MULT, MULTU, MUL, MADD, MSUB, Hi/Lo moves
 │   │   ├── alu_divide.sv        # DIV, DIVU (iterative, instantiated in mips32_1.sv)
+│   │   ├── alu_multiply.sv      # Multiplies in three clocks (MULTIPLY_PIPE = 1, instantiated in mips32_1.sv)
 │   │   ├── alu_shift.sv         # SLL, SLLV, SRL, SRLV, SRA, SRAV
 │   │   ├── alu_logical.sv       # AND, OR, XOR, NOR, ANDI, ORI, XORI
 │   │   ├── alu_count.sv         # CLO, CLZ
@@ -684,6 +687,7 @@ mips32_1/
 | `alu/hdl/alu.sv` | `alu` | ALU selector top (mux over 6 functional units) | **Complete** |
 | `alu/hdl/alu_add_subtract.sv` | `alu_add_subtract` | ADD/ADDU/ADDI/ADDIU/SUB/SUBU | **Complete** |
 | `alu/hdl/alu_multiply_divide.sv` | `alu_multiply_divide` | MULT/MULTU/MUL/MFHI/MFLO/MTHI/MTLO + MADD/MSUB | **Complete** |
+| `alu/hdl/alu_multiply.sv` | `alu_multiply` | MULT/MULTU/MUL/MADD(U)/MSUB(U) in three clocks, with `MULTIPLY_PIPE = 1` | **Complete** |
 | `alu/hdl/alu_divide.sv` | `alu_divide` | DIV/DIVU, iterative restoring divider (one bit per clock, EX held 33 cycles) | **Complete** |
 | `alu/hdl/alu_shift.sv` | `alu_shift` | SLL/SLLV/SRL/SRLV/SRA/SRAV | **Complete** |
 | `alu/hdl/alu_logical.sv` | `alu_logical` | AND/OR/XOR/NOR/ANDI/ORI/XORI | **Complete** |
@@ -840,6 +844,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `EJTAG_DBRK` | `2` | Data breakpoints with `EJTAG`: 0, 1 or 2 ([§6.9](#hardware-breakpoints-and-drseg)) |
 | `EJTAG_IDCODE` | `32'h0000_1001` | The TAP's IDCODE with `EJTAG`; bit 0 reads 1 ([§6.9](#the-tap-and-dmseg)) |
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
+| `MULTIPLY_PIPE` | `0` | 1: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU take four clocks in EX, not one, for a faster clock ([Multiply / Divide](#multiply--divide)) |
 | `SMALL_PAGES` | `0` | 1: 1 KB TLB pages ([§3.5](#35-memory-management-unit)): PageGrain.ESP is writable and Config3.SP = 1. Ignored in the R3000A mode |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
@@ -1873,7 +1878,13 @@ Status.CU0) when HWREna's bit for rd is clear:
 `MULT`/`MULTU`/`DIV`/`DIVU` write the `Hi`/`Lo` accumulators; `MUL` (SPECIAL2) writes a GPR and
 leaves Hi/Lo unchanged. There is no divide-by-zero exception.
 
-Multiplies finish in one cycle. `DIV`/`DIVU` run in `alu_divide`, a restoring divider that
+Multiplies finish in one cycle by default. With `MULTIPLY_PIPE = 1` the multiplies and the
+multiply-accumulates below run in `alu_multiply` and hold EX for three clocks more: four half-width
+products, then the low and the high half of one add of the products and Hi:Lo, then the write,
+which is also forwarded to the instruction in RD. An interrupt taken on one before its write starts it again
+after `ERET`. This takes the 32 x 32 multiply and the 64-bit add out of the clock period
+([§9.2](#92-mapped-synthesis-sky130hd)); `asic_top` builds its cores this way, and the FPGA builds,
+which have hardware multipliers, keep the default. `DIV`/`DIVU` run in `alu_divide`, a restoring divider that
 produces one quotient bit per clock: the divide holds EX (and everything behind it) for 33
 cycles through `ex_hold`, the same path a memory access uses, and writes Hi and Lo on its
 34th, when they are also forwarded to the instruction in RD, so an `MFLO` right after the
@@ -2089,6 +2100,7 @@ against a predictor.
 | `hvl/mips32_1_ejtag_tb.sv` | **Complete** | The EJTAG probe side seen from a probe: the TAP, the ECR, EjtagBrk, dmseg accesses, FASTDATA, EJTAGBOOT; 74 checks (`verilator_ejtag_check`) |
 | `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
+| `hvl/mips32_1_multiply_tb.sv` | **Complete** | Random multiply, divide and Hi/Lo programs with interrupts, on the core with `MULTIPLY_PIPE` 0 and 1, against a model in the bench (`verilator_multiply_check`) |
 | `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; then every entry in use at once (T23). 111 checks, 139 with `SMALL_PAGES`, 155 with 32 entries too (`verilator_tlb_check` runs all three) |
 | `hvl/mips32_1_r3000_tb.sv` | **Complete** | The core as an SGI IRIS 4D's CPU, with `r3000_caches`: `hvl/r3000/r3000_test.S`, uncached then cached, with random wait states, interrupts and bus errors (`verilator_r3000_check`) |
 | `hvl/r3000/r2010_random.py` | **Complete** | Writes random FPA programs for `mips32_1_r3000_tb`, with and without taken traps (`verilator_r2010_check`) |
@@ -2331,6 +2343,25 @@ the check that is switched off, and what the timing figures leave out.
   EX for 25 cycles, so it does not set the clock; [`sta_fpu_held.tcl`](syn/sta_fpu_held.tcl)
   leaves its source registers out to find the rest.
 
+**With and without `MULTIPLY_PIPE`** (2026-12-23, RTL of rev 7.86): one core as `asic_top` builds it
+(`LINE_PORT = 1`, `ICACHE_CFG` and `DCACHE_CFG` 152), LibreLane 3.0.17 with `AREA 3`, before
+placement. Shortest period, register to register, without the FPU's paths and reset:
+
+| Build | Typical, 25 °C, 1.8 V | Slow, 100 °C, 1.6 V | Paths into the multiplier's registers, typical / slow | Cell area (µm²) |
+|-------|-----------------------|---------------------|-------------------------------------------------------|-----------------|
+| `MULTIPLY_PIPE = 0` | 26.96 ns | 55.23 ns | none (the multiply is one cycle) | 868,632 |
+| `MULTIPLY_PIPE = 1` | 18.57 ns | 37.01 ns | 9.38 / 19.46 ns | 864,638 |
+| `MULTIPLY_PIPE = 0`, `FPU_ENABLE = 0` | 13.89 ns | 29.18 ns | none | 532,035 |
+| `MULTIPLY_PIPE = 1`, `FPU_ENABLE = 0` | 11.02 ns | 22.45 ns | 10.81 / 20.80 ns | 526,903 |
+
+- **It still misses 10 ns.** With `MULTIPLY_PIPE = 1` the slowest path starts at the data address
+  (`ex_mem_address`), goes through about 9 ns of logic (by its start, the data TLB and the LL/SC
+  address compare), then a 32-bit ripple carry add of about 7 ns, to EX's result register
+  (`ex_c_dat[0]`). The instruction fetch path is next, about 15 ns.
+- **The core is much faster without the FPU**, though the FPU's own paths are left out of all four
+  rows. Not explained yet: one guess is that the mapping, which saves area wherever a path is
+  shorter than the longest, slows the rest of the core down to the FPU's level.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-20
@@ -2468,6 +2499,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.86 | 2026-12-23 | _pending_ | **Multiplies over four clocks, off by default.** New parameter `MULTIPLY_PIPE`: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU run in the new `alu_multiply` and hold EX three clocks longer, so the one-cycle multiply-accumulate no longer sets the clock. Mapped to sky130 the core's shortest period goes from 26.96 to 18.57 ns typical (§9.2); it still misses 10 ns, now on the data address through the ALU's adder. New bench `mips32_1_multiply_tb`. Verilator 5.054: `verilator_multiply_check` 4 of 4 seeds, 10 of 10 planted faults caught; with the parameter 1 and 0, exception 681, TLB 408, EJTAG 74, branch 37, options 32, R3000A 24, refill 19, COP2 17, R2 16, OS and assertion smoke and `verilator_full_check` pass; `IADTM_1000`'s `sim` 10, `sim-cores` 68, `sim-axi` 46. Not run: the UVM test (`verilator_all`), whose build ran out of memory (16 GB), and any FPGA build. | |
 | 7.85 | 2026-12-23 | `f33c8fbe` | **The load slot for the R3000A mode, off by default (`FEAT-091`, step 4 of the [load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-2026-12-23)).** New parameter `LOAD_SLOT`: a GPR load leaves EX as its address goes out; an instruction that reads its register waits in RD, and the value reaches RD's operand registers as it arrives. `data_memory` gains the slot's ports (`i_slot_ok`, `o_slot_launch`, `o_slot_done`, `o_slot_data`), `registers` a bypass input. With the PS1 (`ps1_cpu`) all four trace suites pass with it on and off; the Silent Hill snapshots run 11.5% and 11.9% faster than with posted stores alone. Not yet built for the ZedBoard. | |
 | 7.84 | 2026-12-22 | `41c4273dd` | **Routed layout on Nangate45 (§9.4); no RTL change.** The default build misses 10 ns by 16.32 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 7.83 | 2026-12-22 | `046b46b` | The R3000A mode's operand forwarding leaves out SC, which is a Reserved Instruction there: a path from the TLB into the ALU goes (`FEAT-088`). No change in behaviour. | |

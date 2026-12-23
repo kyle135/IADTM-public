@@ -39,6 +39,7 @@ CPU_FILES=(
     $BASE/cpu/mips32_1/alu/hdl/alu_logical.sv
     $BASE/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv
     $BASE/cpu/mips32_1/alu/hdl/alu_divide.sv
+    $BASE/cpu/mips32_1/alu/hdl/alu_multiply.sv
     $BASE/cpu/mips32_1/alu/hdl/alu_shift.sv
     $BASE/cpu/mips32_1/alu/hdl/alu.sv
     $BASE/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv

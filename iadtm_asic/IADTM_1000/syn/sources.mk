@@ -27,6 +27,7 @@ CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_logical.sv \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_divide.sv \
+    $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_multiply.sv \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_shift.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv \

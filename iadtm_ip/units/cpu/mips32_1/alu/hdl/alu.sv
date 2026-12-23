@@ -28,8 +28,9 @@ module alu
     parameter integer T = 26,               // Target field width in bits
     parameter integer R = 32,               // Number of GPR registers
     parameter integer O = clog2(R),        // GPR Address width in bits
-    parameter bit     R2 = 1'b1             // MIPS32 Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
+    parameter bit     R2 = 1'b1,            // MIPS32 Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
                                             // (0 in the R3000A mode, FEAT-051)
+    parameter bit     MULTIPLY_PIPE = 1'b0  // 1: multiplies write nothing here (alu_multiply does)
 )  (//--------------------------------------//--------------------------------------------
     // Global Signals                       // Description(s)
     //--------------------------------------//--------------------------------------------
@@ -255,7 +256,8 @@ module alu
     #(  //------------------------------------//-----------------------------------------
         // Parameters                         // Description(s)
         //------------------------------------//-----------------------------------------
-        .D              ( D                )) // Data Path width in bits.
+        .D              ( D                ), // Data Path width in bits.
+        .MULTIPLY_PIPE  ( MULTIPLY_PIPE    )) // Multiplies are done by alu_multiply
     u_alu_multiply_divide                      //-----------------------------------------
     (   //------------------------------------//-----------------------------------------
         // Inputs                             // Direction, Size & Description(s)

@@ -119,7 +119,8 @@ module asic_cpu_complex
     // Four cores, their L1 caches, the bus arbiters and the interrupt and run control
     //-----------------------------------------------------------------------------------
     mips32_1x4
-    #(  .CORE_RUN_RESET         ( 4'b0001                    )) // Core 0 starts the others
+    #(  .CORE_RUN_RESET         ( 4'b0001                    ), // Core 0 starts the others
+        .MULTIPLY_PIPE          ( 1'b1                       )) // No single-cycle multiply-accumulate path
     u_mips32_1x4 (
         .clk                    ( i_clk                      ),
         .rst_n                  ( i_rst_n                    ),
