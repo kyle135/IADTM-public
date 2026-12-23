@@ -676,10 +676,49 @@ is marked **Complete**; pending gates and the enhancements from
 
 ---
 
+## Routed Layout on Nangate45
+
+![mips32_1x4 routed on Nangate45: the whole die and a close-up](doc/mips32_1x4_layout_nangate45.png)
+
+The four-core complex, **with its caches cut down**, placed and routed on 2026-12-23 with
+OpenROAD-flow-scripts (commit `2f6e9c9bd`) and the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 1298 x 1298 µm |
+| Cells, without fill and tap cells | 358,421 (36,385 sequential) |
+| Cell area, without fill and tap cells | 635,006 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | -17.14 ns (**misses 10 ns**) |
+| Worst hold slack | -0.015 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 33 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
+**The caches are not real here.** All 28 cache memories (data and tags) are cut to one row each, so
+the cache storage is missing from the picture and the size, and the timing does not cover the real
+caches. At full size they come to about 300,000 flip-flops, which would need roughly 50 GB of memory
+to route; the machine has 31 GB. Nangate45's RAM blocks have a single port, and the caches read and
+write at once.
+
+Hold is missed by up to 0.015 ns at 8 endpoints; it was not repaired after routing.
+
+Timing repair was cut short (only the worst path), so a longer run could do better.
+
+The FPU is not the limit: with the paths into and out of it left out, the worst slack is -17.13 ns,
+from `ex_pgpr_rd` to a CP0 watch register in core 3.
+
+---
+
 ## Revision History
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-23 | Routed layout on Nangate45 with all 28 cache memories cut to one row: picture, size and timing (misses 10 ns by 17.14 ns at the typical corner, with timing repair cut short; hold missed by up to 0.015 ns at 8 endpoints). No RTL change. | Kyle D. Gilsdorf |
 | 2026-12-19 | Early lookup of the next fetch line (mips32_1 README rev 7.73); `fetch_cpi` checks it, with two more mutants, and `+MUT_NO_DEFER` now runs on the build without the line port, as two buffers hide it. | Kyle D. Gilsdorf |
 | 2026-12-19 | FEAT-051: `SMALL_PAGES` (1 KB TLB pages) and `TLB_ENTRIES` (16 or 32) pass to every core; `opts_check` reads Config3.SP and Config1.MMUSize. | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-086: EJTAG TAP chain ports `ej_*` through the cores; the GX150 top and the benches tie `ej_trst_n` low. | Kyle D. Gilsdorf |
