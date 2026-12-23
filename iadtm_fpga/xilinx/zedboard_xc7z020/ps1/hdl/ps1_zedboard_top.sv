@@ -46,8 +46,7 @@
 //      (16 levels, mute to 0 dB, -12 dB after configuration), and the LEDs show the
 //      level as a bar (over everything else).
 //      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
-//      interlaced look on the same timing, the dark lines swapping every frame (ALTERNATE,
-//      since 2026-12-21); BTNU / BTND step the amount (16 levels, none to
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
 //      black), and the LEDs show it as a bar. With SW5 up
 //      too, they are the volume's.
 //      USB controllers (zedboard_usb_pad, the PMOD-USBHOST in JC) are digital pads in the
@@ -305,8 +304,7 @@ module ps1_zedboard_top
     wire  [7:0]           w_scan_bar;
     zedboard_scanlines #(
         .CLK_HZ         ( 25_155_000        ),
-        .W              ( 8                 ),
-        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
+        .W              ( 8                 )
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( w_clk_vga         ),
         .i_mode         ( i_sw6             ),

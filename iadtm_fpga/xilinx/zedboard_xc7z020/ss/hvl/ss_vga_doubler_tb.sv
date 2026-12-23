@@ -13,9 +13,8 @@
 //              vga_dots   every line shown twice, each dot four clocks wide, in the
 //                         middle of the 640 dots' time, sampled in the middle of the
 //                         dot; black everywhere else
-//              scanlines  zedboard_scanlines behind it (ALTERNATE) darkens one showing of
-//                         every line and leaves the other alone: the second in one frame,
-//                         the first in the next; both kinds of frame must be seen
+//              scanlines  zedboard_scanlines behind it darkens the second showing of
+//                         every line and leaves the first alone
 //      Failures accumulate; a nonzero count ends with $fatal.
 //  Date:        2026-12-19
 //---------------------------------------------------------------------------------------
@@ -69,7 +68,7 @@ module ss_vga_doubler_tb;
 
     // SW6's scanlines behind it, as ss_zedboard_top has them, at their first level (8)
     logic [11:0] scan;
-    zedboard_scanlines #(.CLK_HZ(57_232_704), .W(4), .USE_DE(1'b0), .HS_ODD(1'b1), .ALTERNATE(1'b1)) scanlines (
+    zedboard_scanlines #(.CLK_HZ(57_232_704), .W(4), .USE_DE(1'b0), .HS_ODD(1'b1)) scanlines (
         .i_clk(clk), .i_mode(1'b1), .i_up(1'b0), .i_down(1'b0), .i_rgb({r, g, b}), .i_hsync(vhs),
         .i_vsync(vvs), .i_de(1'b0), .o_rgb(scan), .o_hsync(), .o_vsync(), .o_de(), .o_level(), .o_bar());
     function automatic logic [11:0] darker(input logic [11:0] q);
@@ -84,7 +83,6 @@ module ss_vga_doubler_tb;
     endtask
 
     // The VGA line: c counts from the sync's fall; src is the console's line it shows
-    int   n_dark [2] = '{0, 0};                // Samples checked in frames of each kind
     int   c = 0, low = 0, src = -1, twice = 0, lines = 0, vlow = 0, n_dots = 0, n_lines = 0;
     logic hq = 1'b1, vq = 1'b1, on = 1'b0;
     always @(posedge clk) begin
@@ -120,9 +118,7 @@ module ss_vga_doubler_tb;
                     n_dots++;
                     if ({r, g, b} != color(frame, src, k / 4))
                         fail("vga_dots: colour", int'({r, g, b}), int'(color(frame, src, k / 4)));
-                    // The second showing is the dark one, the first in every other frame
-                    if (k % 4 == 2) n_dark[scanlines.r_frame]++;
-                    if (k % 4 == 2 && scan != (((twice == 2) ^ scanlines.r_frame) ? darker(color(frame, src, k / 4))
+                    if (k % 4 == 2 && scan != (twice == 2 ? darker(color(frame, src, k / 4))
                                                           : color(frame, src, k / 4)))
                         fail("scanlines: colour", int'(scan), int'(color(frame, src, k / 4)));
                 end
@@ -148,8 +144,7 @@ module ss_vga_doubler_tb;
             end
         end
         $display("check vga_dots: %0d samples; vga_sync: %0d lines", n_dots, n_lines);
-        $display("check scanlines: %0d samples with the second showing dark, %0d with the first", n_dark[0], n_dark[1]);
-        if (n_dots == 0 || n_dark[0] == 0 || n_dark[1] == 0) errors++;
+        if (n_dots == 0) errors++;
         if (errors != 0) $fatal(1, "ss_vga_doubler_tb: FAIL (%0d errors)", errors);
         $display("ss_vga_doubler_tb: PASS");
         $finish;

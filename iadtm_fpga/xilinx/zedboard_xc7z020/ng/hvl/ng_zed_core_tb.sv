@@ -130,7 +130,7 @@ module ng_zed_core_tb;
     int          hs_bad = 0, vs_bad = 0;
     int          vframe = 0, y = -1, x = 0, sub = 0;
     logic [11:0] pic [0:H-1][0:W-1];
-    logic [11:0] row_prev [0:W-1], row_cur [0:W-1], row_2nd [0:W-1];   // VGA rows 200 and 201
+    logic [11:0] row_prev [0:W-1], row_cur [0:W-1];
     int          right_at = -1;
     bit          right_on = 0, any_motion = 0;
     int          shift_bad = 0, shift_ok = 0, moved = 0;
@@ -170,23 +170,14 @@ module ng_zed_core_tb;
             if (sub == 0 && y < H && x < W) begin
                 pic[y][x] = {vr, vg, vb};
                 if (y == 200) row_cur[x] = {vr, vg, vb};
-                if (y == 201) row_2nd[x] = {vr, vg, vb};
                 x++;
             end
             sub = (sub == 6) ? 0 : sub + 1;
         end
     end
 
-    // With SW6 up one copy of ng's line 100 (VGA rows 200, 201) is darkened, which copy
-    // changing every frame (ALTERNATE): the brighter of the two, a colour at a time, is
-    // the line as ng drew it.
-    function automatic logic [11:0] brighter(logic [11:0] a, logic [11:0] b);
-        for (int c = 0; c < 12; c += 4) brighter[c +: 4] = (a[c +: 4] > b[c +: 4]) ? a[c +: 4] : b[c +: 4];
-    endfunction
-
     always @(posedge fclk) if (vs_q && !vvs && run && vframe >= 3) begin
         int s;
-        if (sw[6]) for (int i = 0; i < W; i++) row_cur[i] = brighter(row_cur[i], row_2nd[i]);
         s = (vframe >= 4) ? best_shift() : 0;
         if (vframe >= 4 && s != 0) moved++;
         if (right_at >= 0 && vframe > right_at + 2) right_on = 1;

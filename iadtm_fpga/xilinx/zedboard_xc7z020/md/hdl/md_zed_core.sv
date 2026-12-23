@@ -25,8 +25,7 @@
 //
 //      Video: md_vga_doubler, the 4-bit colours to the VGA port through the
 //      scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
-//      interlaced look on the same timing, the dark lines swapping every frame (ALTERNATE,
-//      since 2026-12-21); BTNU / BTND step the amount (16 levels, none to
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
 //      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
 //      too, they are the volume's.
 //      Audio: md's stereo samples, after zedboard_volume, to adau1761_out on
@@ -394,8 +393,7 @@ module md_zed_core
 
     zedboard_scanlines #(
         .CLK_HZ         ( CLK_HZ            ),
-        .W              ( 4                 ),
-        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
+        .W              ( 4                 )
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( i_clk             ),
         .i_mode         ( w_sw[6]           ),

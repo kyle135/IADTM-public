@@ -280,7 +280,10 @@ module s32x_zed_core_tb;
         ps_rst_n = 1;
 
         if ($test$plusargs("nodesc")) begin
-            repeat (1000000) @(posedge clk);
+            // The SD loader looks for a card first (with BUG-100's 520 flush bytes about
+            // 750,000 clocks), then the descriptor is read: wait for no_rom
+            for (int i = 0; i < 5000000 && !no_rom; i++) @(posedge clk);
+            repeat (1000) @(posedge clk);
             if (!no_rom || run || !led[5]) $fatal(1, "FAIL: no descriptor, but no_rom %0b run %0b LEDs %08b", no_rom, run, led);
             $display("PASS: no descriptor: the console held in reset, LEDs %08b", led);
             $finish;

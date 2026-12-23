@@ -33,10 +33,10 @@
 //      are clocked during the load.
 //      Video: NES_FRAME_BUFFER: each NES frame goes into one buffer while the other is
 //      shown at 640x480 60 Hz (nes_frame_buffer, generic RTL), 4 bits a colour. With SW6
-//      up zedboard_scanlines darkens every second line (an interlaced look, the dark lines
-//      swapping every frame; the timing is the same), and BTNU / BTND step the amount, 16
-//      levels from none to black, instead of the D-pad's Up and Down, with the LEDs
-//      showing it as a bar. With SW5 up too, the buttons and the LEDs are the volume's.
+//      up zedboard_scanlines darkens every second line (an interlaced look; the timing
+//      is the same), and BTNU / BTND step the amount, 16 levels from none to black,
+//      instead of the D-pad's Up and Down, with the LEDs showing it as a bar. With SW5
+//      up too, the buttons and the LEDs are the volume's.
 //      Audio: the APU's 8-bit mix level, sampled on the 25 MHz clock, minus its average
 //      (a first-order DC blocker, corner about 1 Hz), times 128 as a signed 16-bit sample
 //      to both channels of adau1761_out (which averages each 512-clock frame), after
@@ -351,8 +351,7 @@ module nes_zedboard_top
 
     zedboard_scanlines #(
         .CLK_HZ         ( 25_000_000        ),
-        .W              ( 6                 ),
-        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
+        .W              ( 6                 )
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( w_clk_pix         ),
         .i_mode         ( w_sw[6]           ),

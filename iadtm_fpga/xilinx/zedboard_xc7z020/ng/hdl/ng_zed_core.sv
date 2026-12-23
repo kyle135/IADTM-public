@@ -18,8 +18,7 @@
 //      DDR side until no read burst is outstanding, then resets it with the loader.
 //      Video: ng_vga_doubler, VGA on the fast clock, through the
 //      scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
-//      interlaced look on the same timing, the dark lines swapping every frame (ALTERNATE, since
-//      2026-12-21); BTNU / BTND step the amount (16 levels, none to
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
 //      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
 //      too, they are the volume's.
 //      Audio: ng's mix, after zedboard_volume, to adau1761_out on the master clock (the
@@ -321,8 +320,7 @@ module ng_zed_core
 
     zedboard_scanlines #(
         .CLK_HZ         ( 4 * CLK_HZ        ),
-        .W              ( 4                 ),
-        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
+        .W              ( 4                 )
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( i_fclk            ),
         .i_mode         ( w_sw[6]           ),

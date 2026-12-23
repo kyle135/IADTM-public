@@ -31,8 +31,7 @@
 //      adau1761_out, after the volume (zedboard_volume: with SW5 up, BTNU / BTND step it
 //      3 dB up and down instead of the D-pad's Up and Down, and the LEDs show the level).
 //      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
-//      interlaced look on the same timing, the dark lines swapping every frame (ALTERNATE,
-//      since 2026-12-21); BTNU / BTND step the amount (16 levels, none to
+//      interlaced look on the same timing; BTNU / BTND step the amount (16 levels, none to
 //      black) instead of the pad's Up and Down, and the LEDs show it as a bar. With SW5 up
 //      too, they are the volume's.
 //      Pad 1: BTNU / BTND / BTNL / BTNR the D-pad, SW0 button 1, SW1 button 2 (up =
@@ -265,8 +264,7 @@ module sms_zedboard_top
         .CLK_HZ         ( 25_000_000        ),
         .W              ( 6                 ),
         .USE_DE         ( 1'b0              ),
-        .HS_ODD         ( 1'b1              ),
-        .ALTERNATE      ( 1'b1              )   // The dark lines swap every frame
+        .HS_ODD         ( 1'b1              )
     ) u_scanlines (                             // SW6 up: BTNU / BTND, 16 levels
         .i_clk          ( w_clk             ),
         .i_mode         ( w_sw[6]           ),
