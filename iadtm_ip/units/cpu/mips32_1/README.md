@@ -2467,7 +2467,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 7.84 | 2026-12-22 | _pending_ | **Routed layout on Nangate45 (§9.4); no RTL change.** The default build misses 10 ns by 16.32 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
+| 7.84 | 2026-12-22 | `41c4273dd` | **Routed layout on Nangate45 (§9.4); no RTL change.** The default build misses 10 ns by 16.32 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 7.83 | 2026-12-22 | `046b46b` | The R3000A mode's operand forwarding leaves out SC, which is a Reserved Instruction there: a path from the TLB into the ALU goes (`FEAT-088`). No change in behaviour. | |
 | 7.82 | 2026-12-22 | `e1eb3c2` | **Shorter paths for the SGI 4D/70 on the Cyclone IV (`FEAT-088`).** New parameter `FP_CMP_STAGE` (default 0): the FPA's operand classes and compare results are registered, and C.cond, ABS and NEG take two clocks. In every build, RD's operand forwarding no longer waits for an exception in EX, which flushes RD anyway. `r3000_caches` picks its RAM address by the fetch's address phase. No other change in behaviour. | |
 | 7.81 | 2026-12-22 | `c28fed2` | **The R3000 TLB lookup is a 6-level tree (`FEAT-088`)**, where it was a 64-entry chain, for timing on the Cyclone IV. No change in behaviour. | |
