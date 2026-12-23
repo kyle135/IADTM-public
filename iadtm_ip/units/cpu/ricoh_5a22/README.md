@@ -386,4 +386,4 @@ layout-versus-schematic check was run. The picture is not refreshed by `make lib
 | 2026-11-04 | `27d95774` | Gate 9 | Synthesis closure: Yosys `make synth_check` with a latch check, and Quartus 18.0 numbers on the EP4CGX150. |
 | 2026-11-04 | `980dede5` | Gate 8 | `make check` becomes the regression floor, with `make lint` and `make klaus`. |
 | 2026-11-05 | `5d8403a3` | Gate 8 | The third-party `cputest-full` ROM found four emulation-mode faults, now fixed: the `(dp,X)` high-pointer wrap, `[dp]`/`[dp],Y` wrapping within the page, and the 65816-only stack instructions staying in page 1. 30 checks added; 313 directed checks, Klaus, and both `cputest` ROMs pass. `dpl_ptr_page_wrap_emu`, which asserted the old `[dp]` wrap, is now `dpl_ptr_emu_no_wrap`. |
-| 2026-12-22 | _pending_ | Layout | Routed layout picture on Nangate45: new section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. |
+| 2026-12-22 | `be0eb2608` | Layout | Routed layout picture on Nangate45: new section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. |
