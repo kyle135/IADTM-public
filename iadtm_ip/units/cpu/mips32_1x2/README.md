@@ -1468,7 +1468,8 @@ The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for 
 
 No item is open for this complex alone. Its synthesis numbers come from a flow in which the
 front end left some register bits undriven (`BUG-091`, since fixed in the conversion and not
-yet rerun), and nothing has been placed or routed ([§9](#9-synthesis-results)).
+yet rerun), and its sky130 netlist has not been placed or routed ([§9](#9-synthesis-results)); there is a routed
+  Nangate45 layout ([§9.4](#94-routed-layout-on-nangate45)).
 
 Closed items and the changes that resolved them are recorded in
 [§12 Revision History](#12-revision-history).

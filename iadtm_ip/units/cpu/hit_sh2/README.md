@@ -291,6 +291,34 @@ which must be 0. Both models could share the same misreading of the manual; the 
 answers catch that, and the trace comparison cannot. Directed programs build with the
 `sh-elf` GCC in `/NAS/tools/sh-elf` (build script `/NAS/tools/src/sh-elf/build.sh`).
 
+## Routed layout on Nangate45
+
+![hit_sh2 routed on Nangate45: the whole die and a close-up](doc/hit_sh2_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 1046 x 1046 µm |
+| Cells, without fill and tap cells | 187,071 (40,969 sequential) |
+| Cell area, without fill and tap cells | 395,937 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | +2.84 ns |
+| Worst hold slack | +0.033 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 107 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
+Nangate45 has no RAM of the right shape here, so the 4 KB cache is flip-flops: with its tags, about
+38,000 of the total. A real chip would use RAM blocks and be much smaller. Yosys stalls when it reads
+the cache array from the converted Verilog, so the memories were turned into flip-flops first, with
+Yosys's `memory_map`.
+
 ## References
 
 - Hitachi SH-1/SH-2 Programming Manual, 3rd edition (1995) (PM)
