@@ -5,7 +5,7 @@ Author: Kyle D. Gilsdorf.
 **Status: the pad part's plan and its two decisions are confirmed (2026-12-23). It is taken
 before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation. Step 3's
 build pieces (the USB controllers, `pad.S`, `make read SS_TEST=pad`) pass in simulation; its
-bitstream and board run are next.**
+bitstream meets timing; the board run is next.**
 
 Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
 This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
@@ -128,7 +128,10 @@ Results so far (2026-12-23):
   DDR error.
 - `make sim_check` (the dual test in both clock modes and with DDR jitter, the probe, the VGA
   doubler) passes. Verilator lints `ss_zedboard_top` with the USB host without an error.
-- Not yet: the bitstream (timing, size) and the board run.
+- `make bit` meets timing (fabric clock WNS +0.091 ns, WHS +0.023 ns; the USB host's 48 MHz
+  clock +10.4 ns): 35,184 LUTs (66.1%; +1,347 for the USB host), slices 81.8%, 15,353 registers,
+  BRAM 133 of 140 as before, 15 DSPs.
+- Not yet: the board run.
 
 ## Decisions marked VERIFY
 
