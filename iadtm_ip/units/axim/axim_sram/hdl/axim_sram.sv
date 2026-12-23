@@ -24,9 +24,12 @@
 //      always goes next and neither is held off. Addresses outside the window return
 //      SLVERR (RDATA = 0) and make no SRAM access.
 //
-//      wait_i holds the current SRAM access open, one clock per clock it is high
-//      (see sram_controller). Without wait states the response of a beat rises
-//      2 * D/16 + 2 clocks after its last address or data handshake.
+//      READ_WAIT, WRITE_SETUP, WRITE_PULSE and WRITE_HOLD set the SRAM's read time and
+//      write shape, and wait_i lengthens a read or a write pulse one clock per clock
+//      it is high (see sram_controller). A read access is R = 1 + READ_WAIT clocks and
+//      a write access W = WRITE_SETUP + WRITE_PULSE + WRITE_HOLD; with no wait_i the
+//      response of a beat rises (R or W + 1) * D/16 + 2 clocks after its last address
+//      or data handshake, 2 * D/16 + 2 with the defaults.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module axim_sram
@@ -35,7 +38,11 @@ module axim_sram
     //------------------------------------------//---------------------------------------
     parameter integer      A          = 32,     // AXI address width in bits
     parameter integer      D          = 32,     // AXI data width in bits: 16, 32 or 64
-    parameter integer      ADDR_WIDTH = 26      // SRAM address width (16-bit words)
+    parameter integer      ADDR_WIDTH = 26,     // SRAM address width (16-bit words)
+    parameter integer      READ_WAIT   = 0,     // Clocks added to every SRAM read (see sram_controller)
+    parameter integer      WRITE_SETUP = 0,     // Clocks of address and data before WE (see sram_controller)
+    parameter integer      WRITE_PULSE = 1,     // Clocks of WE and byte enables (see sram_controller)
+    parameter integer      WRITE_HOLD  = 0      // Clocks of address and data after WE (see sram_controller)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -82,11 +89,11 @@ module axim_sram
     output wire                  cntl_reg_enable_o, // Unused, tied low
     output wire                  chip_enable_o, // High during an access
     output wire                  output_enable_o, // High during a read
-    output wire                  write_en_o,    // High during a write
+    output wire                  write_en_o,    // High during the write pulse
     output wire                  lower_byte_en_o, // data[7:0] enabled
     output wire                  upper_byte_en_o, // data[15:8] enabled
     inout  wire [          15:0] data_io,       // Bidirectional data
-    input  wire                  wait_i         // High holds the access open one more clock
+    input  wire                  wait_i         // High lengthens the read or write pulse one clock
 );
 
     //-----------------------------------------------------------------------------------
@@ -282,7 +289,11 @@ module axim_sram
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .ADDR_WIDTH             ( ADDR_WIDTH         ), // SRAM word address width
-        .DATA_WIDTH             ( 16                 )) // SRAM data width
+        .DATA_WIDTH             ( 16                 ), // SRAM data width
+        .READ_WAIT              ( READ_WAIT          ), // Clocks added to every read
+        .WRITE_SETUP            ( WRITE_SETUP        ), // Clocks before the write pulse
+        .WRITE_PULSE            ( WRITE_PULSE        ), // Clocks of the write pulse
+        .WRITE_HOLD             ( WRITE_HOLD         )) // Clocks after the write pulse
     u_sram_controller
     (   //-----------------------------------------//------------------------------------
         // Clock and reset                         // Direction, width, description

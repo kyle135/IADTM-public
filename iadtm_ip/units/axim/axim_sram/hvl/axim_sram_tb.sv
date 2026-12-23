@@ -18,13 +18,18 @@
 //   C7: go_i during an access is ignored.
 //   C8: A read enables both byte lanes whatever be_i is; clock mirror.
 //
-// Part 2 - axim_sram (`axi_env`, D = 32, 16 and 64 run in parallel, 1024-word SRAM).
+// Part 2 - axim_sram (`axi_env`, 1024-word SRAM), five instances in parallel: D = 32, 16
+//   and 64 with the default timing; D = 32 with IADTM_1000's (READ_WAIT 1, WRITE_SETUP,
+//   WRITE_PULSE and WRITE_HOLD 1); D = 16 with 2, 2, 3 and 2.
 //   An AXI4-Lite master drives the slave; an SRAM model with byte enables answers on
 //   the pins and raises wait_i at random. Monitors check every clock: B and R held,
 //   with their payload, until accepted; no B or R without an accepted request; at the
 //   pins, never output and write enable together, nothing enabled without chip
 //   enable, address, controls and write data unchanged during an access, the data bus
-//   driven during a write. A byte-wide reference memory gives the expected read data.
+//   driven during a write; with write setup or hold, the write enable's setup, pulse and
+//   hold lengths and the byte enables only inside the pulse. The SRAM model answers a
+//   read with the inverted word until it has been presented for READ_WAIT whole clocks.
+//   A byte-wide reference memory gives the expected read data.
 //   A1: Reset: AWREADY, WREADY, ARREADY high; BVALID, RVALID low; SRAM idle.
 //   A2: Every write strobe pattern over a known word; read back; one SRAM access per
 //       half with a strobe set, none for a half without.
@@ -271,7 +276,11 @@ module axi_env
 #(  parameter integer ID         = 0,
     parameter integer D          = 32,      // AXI data width
     parameter integer AWD        = 10,      // SRAM address width (16-bit words)
-    parameter integer RANDOM_OPS = 2000
+    parameter integer RANDOM_OPS = 2000,
+    parameter integer RW         = 0,       // axim_sram READ_WAIT
+    parameter integer WS         = 0,       // axim_sram WRITE_SETUP
+    parameter integer WP         = 1,       // axim_sram WRITE_PULSE
+    parameter integer WH         = 0        // axim_sram WRITE_HOLD
 )  (
     output reg     done,
     output integer pass_count,
@@ -283,6 +292,8 @@ module axi_env
     localparam integer WORDS     = 1 << AWD;          // SRAM words
     localparam integer WIN_BYTES = 2 * WORDS;         // window size in bytes
     localparam integer BEATS     = WIN_BYTES / BL;    // beats in the window
+    localparam integer ACC       = (1 + RW > WS + WP + WH) ? 1 + RW : WS + WP + WH; // clocks per access
+    localparam bit     SHAPED    = (WS > 0) || (WH > 0); // write enable narrower than the access
 
     reg              clk   = 1'b0;
     reg              rst_n = 1'b0;
@@ -308,7 +319,8 @@ module axi_env
     wire [15:0]      sdata;
     reg              swait = 1'b0;
 
-    axim_sram #(.A(A), .D(D), .ADDR_WIDTH(AWD)) u_dut
+    axim_sram #(.A(A), .D(D), .ADDR_WIDTH(AWD),
+                .READ_WAIT(RW), .WRITE_SETUP(WS), .WRITE_PULSE(WP), .WRITE_HOLD(WH)) u_dut
     (   .i_clk             ( clk     ),
         .i_rst_n           ( rst_n   ),
         .i_s_axi_awvalid   ( awvalid ),
@@ -350,19 +362,32 @@ module axi_env
             pass_count = pass_count + 1;
         end else begin
             fail_count = fail_count + 1;
-            $display("[FAIL] axi%0d (D=%0d) %s: %s @%t", ID, D, cur_tag, lbl, $realtime);
+            $display("[FAIL] axi%0d (D=%0d, RW=%0d WS=%0d WP=%0d WH=%0d) %s: %s @%t",
+                     ID, D, RW, WS, WP, WH, cur_tag, lbl, $realtime);
         end
     endtask
 
     //-----------------------------------------------------------------------------------
     // SRAM model: byte-enabled writes on the clock edge that ends a write clock, reads
-    // driven while chip and output enable are high; wait_i high on wait_pct % of clocks
+    // driven while chip and output enable are high; wait_i high on wait_pct % of clocks.
+    // A read is slow: until it has been presented for RW whole clocks the model drives
+    // the inverted word, so a controller that samples too early reads wrong data.
     //-----------------------------------------------------------------------------------
     reg  [15:0]      mem [0:WORDS-1];
     reg  [7:0]       ref_mem [0:WIN_BYTES-1];         // expected contents, by byte address
     integer          wait_pct = 0;
+    integer          rd_age   = 0;                    // whole clocks this read has been presented
+    reg              m_rd     = 1'b0;
+    reg  [AWD-1:0]   m_addr   = '0;
 
-    assign sdata = (sce && soe && !swe) ? mem[saddr] : 16'bz;
+    assign sdata = (sce && soe && !swe) ? ((rd_age >= RW) ? mem[saddr] : ~mem[saddr]) : 16'bz;
+
+    always @(posedge clk) begin : SRAM_AGE
+        if (sce === 1'b1 && soe === 1'b1) rd_age <= (m_rd && saddr == m_addr) ? rd_age + 1 : 1;
+        else                              rd_age <= 0;
+        m_rd   <= (sce === 1'b1 && soe === 1'b1);
+        m_addr <= saddr;
+    end
 
     always @(posedge clk) begin : SRAM
         if (sce === 1'b1 && swe === 1'b1) begin
@@ -412,6 +437,8 @@ module axi_env
     integer viol_idle  = 0;   // an enable without chip enable
     integer viol_hold  = 0;   // address, controls or write data changed during an access
     integer viol_bus   = 0;   // data bus not driven during a write
+    integer viol_time  = 0;   // write setup, pulse or hold shorter than set, or byte enables outside the pulse
+    integer w_phase = 0, w_setup = 0, w_pulse = 0, w_hold = 0;   // write in progress: 0 setup, 1 pulse, 2 hold
     integer n_aw = 0, n_w = 0, n_b = 0, n_ar = 0, n_r = 0, n_access = 0;
     reg              p_bvalid = 1'b0, p_bready = 1'b0, p_rvalid = 1'b0, p_rready = 1'b0;
     reg  [1:0]       p_bresp  = '0, p_rresp = '0;
@@ -421,7 +448,7 @@ module axi_env
     reg  [15:0]      p_data = '0;
 
     function automatic integer viol_total();
-        viol_total = viol_b + viol_r + viol_resp + viol_oewe + viol_idle + viol_hold + viol_bus;
+        viol_total = viol_b + viol_r + viol_resp + viol_oewe + viol_idle + viol_hold + viol_bus + viol_time;
     endfunction
 
     always @(posedge clk or negedge rst_n) begin : MONITOR
@@ -441,11 +468,28 @@ module axi_env
             if (soe === 1'b1 && swe === 1'b1) viol_oewe = viol_oewe + 1;
             if (sce !== 1'b1 && {sav, soe, swe, slb, sub} !== 5'b0) viol_idle = viol_idle + 1;
             if (sce === 1'b1 && p_ce) begin
-                if (saddr !== p_addr || soe !== p_oe || swe !== p_we || slb !== p_lb || sub !== p_ub ||
-                    (swe === 1'b1 && sdata !== p_data))
+                if (saddr !== p_addr || soe !== p_oe || (soe !== 1'b1 && sdata !== p_data) ||
+                    (!SHAPED && (swe !== p_we || slb !== p_lb || sub !== p_ub)))
                     viol_hold = viol_hold + 1;
             end
-            if (sce === 1'b1 && swe === 1'b1 && ^sdata === 1'bx) viol_bus = viol_bus + 1;
+            if (sce === 1'b1 && soe !== 1'b1 && ^sdata === 1'bx) viol_bus = viol_bus + 1;
+            // Write shape: WS clocks of address and data, one WE pulse of at least WP clocks
+            // with the byte enables only inside it, then WH clocks before chip enable drops
+            if (sce === 1'b1 && soe !== 1'b1) begin
+                if (!p_ce) begin w_phase = 0; w_setup = 0; w_pulse = 0; w_hold = 0; end
+                if (swe === 1'b1) begin
+                    if (w_phase == 2)                    viol_time = viol_time + 1;
+                    if (w_phase == 0 && w_setup < WS)    viol_time = viol_time + 1;
+                    w_phase = 1; w_pulse = w_pulse + 1;
+                end else begin
+                    if (slb === 1'b1 || sub === 1'b1)    viol_time = viol_time + 1;
+                    if (w_phase == 0) w_setup = w_setup + 1;
+                    else begin w_phase = 2; w_hold = w_hold + 1; end
+                end
+            end
+            if (sce !== 1'b1 && p_ce && p_oe !== 1'b1) begin
+                if (w_phase == 0 || w_pulse < WP || w_hold < WH) viol_time = viol_time + 1;
+            end
             if (sce === 1'b1 && !p_ce) n_access = n_access + 1;
             p_bvalid = bvalid; p_bready = bready; p_bresp = bresp;
             p_rvalid = rvalid; p_rready = rready; p_rresp = rresp; p_rdata = rdata;
@@ -676,7 +720,7 @@ module axi_env
         for (k = 0; k < 40; k = k + 1) read_ref((BEATS / 4 + k) * BL, 0);
         check("both regions read back correctly", bad_data == 0 && bad_resp == 0);
         check("reads complete while writes are waiting", reads_done >= 10);
-        check($sformatf("read latency bounded (worst %0d clocks)", max_lat), max_lat <= 6 * HALVES + 16);
+        check($sformatf("read latency bounded (worst %0d clocks)", max_lat), max_lat <= (4 + 2 * ACC) * HALVES + 16);
 
         //-- A7: random traffic ------------------------------------------------------------
         cur_tag = "A7 random";
@@ -711,7 +755,7 @@ module axi_env
         check("write 1 accepted", awready === 1'b1 && wready === 1'b1);
         awaddr <= a2; wdata <= d2;
         early = 0;
-        repeat (4 * HALVES + 12) begin
+        repeat ((2 + 2 * ACC) * HALVES + 12) begin
             @(posedge clk);
             if (awready === 1'b1 || wready === 1'b1) early = early + 1;
         end
@@ -741,7 +785,7 @@ module axi_env
         check("read 1 accepted", arready === 1'b1);
         araddr <= a2;
         early = 0;
-        repeat (4 * HALVES + 12) begin
+        repeat ((2 + 2 * ACC) * HALVES + 12) begin
             @(posedge clk);
             if (arready === 1'b1) early = early + 1;
         end
@@ -793,6 +837,7 @@ module axi_env
         check("no enable without chip enable", viol_idle == 0);
         check("address, controls and write data held during an access", viol_hold == 0);
         check("data bus driven during writes", viol_bus == 0);
+        check("write setup, pulse and hold as set; byte enables only in the pulse", viol_time == 0);
         $display("axi%0d (D=%0d, %0d-word SRAM): %0d SRAM accesses, %0d PASS, %0d FAIL",
                  ID, D, WORDS, n_access, pass_count, fail_count);
         done = 1'b1;
@@ -806,19 +851,25 @@ endmodule : axi_env
 //---------------------------------------------------------------------------------------
 module axim_sram_tb;
 
-    wire    d0, d1, d2, d3;
-    integer pp0, pf0, pp1, pf1, pp2, pf2, pp3, pf3;
+    wire    d0, d1, d2, d3, d4, d5;
+    integer pp0, pf0, pp1, pf1, pp2, pf2, pp3, pf3, pp4, pf4, pp5, pf5;
 
     core_env                                             u_core  (.done(d0), .pass_count(pp0), .fail_count(pf0));
     axi_env #(.ID(1), .D(32), .AWD(10), .RANDOM_OPS(3000)) u_axi32 (.done(d1), .pass_count(pp1), .fail_count(pf1));
     axi_env #(.ID(2), .D(16), .AWD(10), .RANDOM_OPS(2000)) u_axi16 (.done(d2), .pass_count(pp2), .fail_count(pf2));
     axi_env #(.ID(3), .D(64), .AWD(10), .RANDOM_OPS(2000)) u_axi64 (.done(d3), .pass_count(pp3), .fail_count(pf3));
+    // IADTM_1000's timing: one read wait clock; one setup, pulse and hold clock per write
+    axi_env #(.ID(4), .D(32), .AWD(10), .RANDOM_OPS(2000), .RW(1), .WS(1), .WP(1), .WH(1))
+                                                           u_axi32t (.done(d4), .pass_count(pp4), .fail_count(pf4));
+    // Longer phases, so every counter runs past one
+    axi_env #(.ID(5), .D(16), .AWD(10), .RANDOM_OPS(1000), .RW(2), .WS(2), .WP(3), .WH(2))
+                                                           u_axi16t (.done(d5), .pass_count(pp5), .fail_count(pf5));
 
     initial begin : FINISH
-        wait (d0 === 1'b1 && d1 === 1'b1 && d2 === 1'b1 && d3 === 1'b1);
+        wait (d0 === 1'b1 && d1 === 1'b1 && d2 === 1'b1 && d3 === 1'b1 && d4 === 1'b1 && d5 === 1'b1);
         #100;
-        $display("SUMMARY: %0d PASS, %0d FAIL", pp0 + pp1 + pp2 + pp3, pf0 + pf1 + pf2 + pf3);
-        if (pf0 + pf1 + pf2 + pf3 == 0) $display("[TEST] PASSED");
+        $display("SUMMARY: %0d PASS, %0d FAIL", pp0 + pp1 + pp2 + pp3 + pp4 + pp5, pf0 + pf1 + pf2 + pf3 + pf4 + pf5);
+        if (pf0 + pf1 + pf2 + pf3 + pf4 + pf5 == 0) $display("[TEST] PASSED");
         else                            $display("[TEST] FAILED");
         $finish;
     end

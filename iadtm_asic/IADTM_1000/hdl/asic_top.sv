@@ -31,6 +31,14 @@ module asic_top
     //------------------------------------------//---------------------------------------
     parameter integer SRAM_ADDRESS_WIDTH = 18,  // SRAM address bus width in bits, at most 22
     parameter integer SRAM_DATA_WIDTH    = 16,  // SRAM data bus width in bits: only 16
+    // SRAM timing in i_clk clocks, set for a 10 ns part (ISSI IS61WV25616BLL-10) at 100 MHz:
+    // a read is 1 + SRAM_READ_WAIT clocks; a write holds address and data SRAM_WRITE_SETUP
+    // clocks before WE# falls and SRAM_WRITE_HOLD after it rises, with WE#, LB# and UB# low
+    // for SRAM_WRITE_PULSE clocks
+    parameter integer SRAM_READ_WAIT     = 1,   // 20 ns read: tAA 10 ns, the rest for pads and board
+    parameter integer SRAM_WRITE_SETUP   = 1,   // 10 ns address setup to WE# (tSA 0 ns)
+    parameter integer SRAM_WRITE_PULSE   = 1,   // 10 ns WE# pulse (tPWE1 8 ns)
+    parameter integer SRAM_WRITE_HOLD    = 1,   // 10 ns address and data hold after WE# (tHA, tHD 0 ns)
     parameter integer CLK_FREQ = 100_000_000    // i_clk frequency in Hz (UART1 baud rate)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -755,11 +763,16 @@ module asic_top
 
     //-----------------------------------------------------------------------------------
     // Off-chip SRAM, 16 bits wide. WSTRB drives LB# and UB#, so a byte write leaves its neighbour.
+    // A read takes 1 + SRAM_READ_WAIT clocks; a write puts its WE# pulse inside the address window.
     //-----------------------------------------------------------------------------------
     axim_sram
     #(  .A                      ( AXA                        ),
         .D                      ( AXD                        ),
-        .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         ))
+        .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         ),
+        .READ_WAIT              ( SRAM_READ_WAIT             ),
+        .WRITE_SETUP            ( SRAM_WRITE_SETUP           ),
+        .WRITE_PULSE            ( SRAM_WRITE_PULSE           ),
+        .WRITE_HOLD             ( SRAM_WRITE_HOLD            ))
     u_axim_sram_0 (
         .i_clk                  ( w_soc_clk                  ),
         .i_rst_n                ( w_cpu_rst_n                ),

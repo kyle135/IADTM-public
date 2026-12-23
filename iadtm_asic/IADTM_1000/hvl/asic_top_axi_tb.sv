@@ -14,6 +14,10 @@
 `timescale 1ns/1ps
 
 // 256 K x 16 asynchronous SRAM. A write takes the data at the end of each clock WE# is low.
+// Timing, in clocks, for a 10 ns part at 100 MHz: a read returns the inverted word in its
+// first clock (its data is not there yet) and the stored word from its second; WE# must fall
+// a clock after the address and CE# settle and rise a clock before they change, and LB#/UB#
+// stay high outside the WE# pulse during a write. n_shape counts breaks of those rules.
 module async_sram (
     input  wire         clk,                    // For sampling only
     input  wire [17:0]  a,
@@ -21,12 +25,26 @@ module async_sram (
     input  wire         ce_n, oe_n, we_n, lb_n, ub_n
 );
     logic [15:0] mem [2 ** 18];
-    int          n_lower = 0, n_upper = 0, n_both = 0, n_none = 0, n_read = 0, n_fault = 0;
+    int          n_lower = 0, n_upper = 0, n_both = 0, n_none = 0, n_read = 0, n_fault = 0, n_shape = 0;
     initial for (int i = 0; i < 2 ** 18; i++) mem[i] = 16'hDEAD;
 
-    wire rd = !ce_n && !oe_n && we_n;
-    assign dq[ 7:0] = (rd && !lb_n) ? mem[a][ 7:0] : 8'hzz;
-    assign dq[15:8] = (rd && !ub_n) ? mem[a][15:8] : 8'hzz;
+    wire         rd = !ce_n && !oe_n && we_n;
+    logic        p_rd = 1'b0, p_ce = 1'b0, p_we = 1'b0;     // previous clock: read, selected, WE# low
+    logic [17:0] p_a  = '0;
+    wire         settled = p_rd && (p_a == a);              // the read began a clock ago or more
+    wire  [15:0] q = settled ? mem[a] : ~mem[a];
+    assign dq[ 7:0] = (rd && !lb_n) ? q[ 7:0] : 8'hzz;
+    assign dq[15:8] = (rd && !ub_n) ? q[15:8] : 8'hzz;
+
+    always @(posedge clk) begin
+        if (!we_n && !p_we && !(p_ce && p_a == a && !ce_n)) n_shape++;  // no setup clock
+        if (we_n && p_we && !(!ce_n && p_a == a))           n_shape++;  // no hold clock
+        if (!ce_n && oe_n && we_n && !(lb_n && ub_n))       n_shape++;  // byte enable outside WE#
+        p_rd <= rd;
+        p_ce <= !ce_n;
+        p_we <= !we_n;
+        p_a  <= a;
+    end
 
     always @(posedge clk) begin
         if (^{ce_n, oe_n, we_n, lb_n, ub_n} === 1'bx) n_fault++;
@@ -163,6 +181,7 @@ module asic_top_axi_tb;
         check("the shared SRAM words, in the SRAM",      wrong == 0);
         check("byte stores were one-byte SRAM writes",   u_sram.n_lower > 1000 && u_sram.n_upper > 1000 && u_sram.n_none == 0);
         check("SRAM pins never idle low or in conflict", u_sram.n_fault == 0);
+        check("SRAM writes have a setup and a hold clock around WE#", u_sram.n_shape == 0);
         $display("[asic_top_axi_tb] STALL=%0d: %0d passed, %0d failed", stall, pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "[asic_top_axi_tb] SIMULATION FAIL");
         $display("[asic_top_axi_tb] PASS");

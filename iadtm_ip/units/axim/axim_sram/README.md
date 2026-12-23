@@ -36,6 +36,10 @@ Vivado and Quartus synthesis; no hardware or ASIC bring-up yet)
 | `A` | 32 | AXI address width |
 | `D` | 32 | AXI data width: 16, 32 or 64 |
 | `ADDR_WIDTH` | 26 | SRAM address width (16-bit words); the window is 2**(`ADDR_WIDTH`+1) bytes |
+| `READ_WAIT` | 0 | Clocks added to every SRAM read, passed to `sram_controller` |
+| `WRITE_SETUP` | 0 | Clocks of address and data before the write pulse |
+| `WRITE_PULSE` | 1 | Clocks of write enable and byte enables |
+| `WRITE_HOLD` | 0 | Clocks of address and data after the write pulse |
 
 ### Ports
 
@@ -46,7 +50,7 @@ Vivado and Quartus synthesis; no hardware or ASIC bring-up yet)
 | `addr_o`, `data_io[15:0]` | output / inout | SRAM word address and data |
 | `chip_enable_o`, `output_enable_o`, `write_en_o`, `lower_byte_en_o`, `upper_byte_en_o` | output | SRAM controls, **active high** |
 | `addr_valid_o` | output | High during an access |
-| `wait_i` | input | High holds the current SRAM access open one more clock |
+| `wait_i` | input | High lengthens the current read or write pulse by one clock |
 | `clk_o` | output | Clock mirror |
 | `cntl_reg_enable_o` | output | Unused, tied low |
 
@@ -68,8 +72,10 @@ Vivado and Quartus synthesis; no hardware or ASIC bring-up yet)
   neither is held off.
 - **Outside the window** (byte address at or beyond 2**(`ADDR_WIDTH`+1)): SLVERR, `RDATA` = 0,
   no SRAM access, memory unchanged.
-- **Latency** without wait states: the response rises 2 × D/16 + 2 clocks after the last
-  address or data handshake (6 clocks for D = 32); each wait-state clock adds one.
+- **Latency:** a read access is R = 1 + `READ_WAIT` clocks and a write access
+  W = `WRITE_SETUP` + `WRITE_PULSE` + `WRITE_HOLD`. The response rises (R or W + 1) × D/16 + 2
+  clocks after the last address or data handshake: 6 clocks for D = 32 with the defaults,
+  8 for a read and 10 for a write with `IADTM_1000`'s 1, 1, 1, 1. Each `wait_i` clock adds one.
 - **Reset** clears the captured requests and any response, and ends an access in
   progress (chip enable low, data bus released).
 
@@ -83,6 +89,10 @@ Vivado and Quartus synthesis; no hardware or ASIC bring-up yet)
 |-----------|---------|-------------|
 | `ADDR_WIDTH` | 26 | SRAM word address width |
 | `DATA_WIDTH` | 16 | SRAM data width; the byte enables cover `[7:0]` and `[15:8]` |
+| `READ_WAIT` | 0 | Clocks added to every read (0 to 255) |
+| `WRITE_SETUP` | 0 | Clocks of address, chip enable and data before the write pulse (0 to 255) |
+| `WRITE_PULSE` | 1 | Clocks of write enable and byte enables (1 to 255) |
+| `WRITE_HOLD` | 0 | Clocks of address, chip enable and data after the write pulse (0 to 255) |
 
 ### Ports
 
@@ -107,22 +117,48 @@ done_o         0      0       1       0       1
 data_o         old    old     read 1  read 1  read 2
 ```
 
-- `go_i` latches the request. The access lasts one clock, plus one for each clock
-  `wait_i` is sampled high; address, controls and write data hold for all of it.
-  `output_enable_o` (read) or `write_en_o` (write) is high with chip enable; a write
-  drives `data_io` and enables the bytes selected by `be_i`, a read enables both bytes.
-- A read samples `data_io` on the access's last clock. `done_o` pulses in the next clock,
-  with `data_o` already holding the word.
+- `go_i` latches the request. Every SRAM control comes straight from a flip-flop.
+- **Read:** chip enable, `output_enable_o` and both byte enables are high for
+  1 + `READ_WAIT` clocks, plus one for each clock `wait_i` is sampled high; `data_io` is
+  sampled on the last clock edge. `done_o` pulses in the next clock, with `data_o`
+  already holding the word.
+- **Write:** address, chip enable and write data are held for `WRITE_SETUP` clocks, then
+  `write_en_o` and the byte enables selected by `be_i` are high for `WRITE_PULSE` clocks
+  (plus one for each clock `wait_i` is high), then address, chip enable and data are held
+  for `WRITE_HOLD` more clocks. Output enable stays low. With a setup and a hold clock the
+  address is steady for a whole clock on each side of the write pulse, which an SRAM with
+  0 ns address setup and hold (`tSA`, `tHA`) needs when its pins switch at slightly
+  different times.
+
+```
+IADTM_1000 (READ_WAIT 1, WRITE_SETUP 1, WRITE_PULSE 1, WRITE_HOLD 1), one write then one read
+clock          0      1      2      3      4      5      6      7
+go_i           1      0      0      0      1      0      0      0
+state          IDLE   SETUP  ACTIVE HOLD   IDLE   ACTIVE ACTIVE IDLE
+chip_enable_o  0      1      1      1      0      1      1      0
+write_en_o     0      0      1      0      0      0      0      0
+output_enable  0      0      0      0      0      1      1      0
+data_io        z      wdata  wdata  wdata  z      SRAM   SRAM   z
+done_o         0      0      0      0      1      0      0      1
+```
+
 - The controller is idle again in the clock `done_o` is high and accepts the next
-  `go_i` then, so accesses can follow every two clocks; chip enable is low for at least
-  one clock between accesses.
+  `go_i` then, so with the defaults accesses can follow every two clocks; chip enable is
+  low for at least one clock between accesses.
 
 ---
 
 ## Verification
 
-`hvl/axim_sram_tb.sv`, run with `make verilator_all`: 233 checks (119 for
-`sram_controller`, 38 for each of three `axim_sram` widths) plus per-clock monitors.
+`hvl/axim_sram_tb.sv`, run with `make verilator_all`: 314 checks (119 for
+`sram_controller`, 39 for each of five `axim_sram` instances) plus per-clock monitors.
+Three instances (D = 32, 16 and 64) use the default timing, one (D = 32) uses
+`IADTM_1000`'s (`READ_WAIT`, `WRITE_SETUP`, `WRITE_PULSE` and `WRITE_HOLD` all 1) and one
+(D = 16) uses 2, 2, 3 and 2. Their SRAM model answers a read with the inverted word until it
+has been presented for `READ_WAIT` whole clocks, and a monitor checks each write's setup,
+pulse and hold lengths and that the byte enables are low outside the pulse. Four single
+mutants of the new timing (no read wait, no setup, no hold, a byte enable in the setup
+clock) are each caught (2026-12-23, Verilator 5.052).
 
 - **`sram_controller`**, directed, clock by clock: reset; reads and writes with and
   without wait states; every byte-enable pair; `done_o` the clock after the access with
@@ -164,17 +200,19 @@ word.
 
 - In `iadtm_asic/IADTM_1000` (`FEAT-046`, 2026-12-22) it sits behind `axim_xbar` and
   `axim_to_axil`, and `asic_top` inverts its controls for the SRAM's active-low `CE#`,
-  `OE#`, `WE#`, `LB#` and `UB#` pins. `wait_i` is tied low there, so an access is one clock.
-- Pin timing is one clock per access: the address and the write enable assert on the
-  same clock edge (an SRAM that needs address setup before `WE#` falls needs an added
-  setup clock), and a read must have its data on the bus by the end of the access clock.
-  `wait_i` lengthens the access, and with it the write pulse and the read time.
+  `OE#`, `WE#`, `LB#` and `UB#` pins. Since 2026-12-23 it runs there with `READ_WAIT`,
+  `WRITE_SETUP`, `WRITE_PULSE` and `WRITE_HOLD` all 1, set for a 10 ns part
+  (ISSI IS61WV25616BLL-10) at 100 MHz; `wait_i` is tied low.
+- Timing is counted in whole clocks only; nothing here knows the pad or board delays.
+  Check the read window (1 + `READ_WAIT` clocks against the part's `tAA` plus both pads
+  and the board) and the write pulse against `tPWE` once the pads are chosen.
 - One request in flight; no bursts (AXI4-Lite).
 
 ## Revision History
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
+| 2026-12-23 | (pending) | New parameters `READ_WAIT`, `WRITE_SETUP`, `WRITE_PULSE` and `WRITE_HOLD` in `sram_controller`, passed through `axim_sram`; the defaults keep the old one-clock timing. The SRAM controls now come straight from flip-flops. The bench adds two `axim_sram` instances with longer timing and checks the write shape (314 checks). |
 | 2026-11-01 | `7659f535` | VER-018: `make librelane_prepare` passes. The Makefile sets `LIBRELANE_SLANG_OPTS := --best-effort-hierarchy` because yosys-slang cannot inline the `data_io` inout connection (yosys-slang issue #143). |
 | 2026-10-24 | `0d2c86df` | Resolve FEAT-002: `axim_sram` is now an AXI4-Lite slave in the `axim_bram` style, built on the former controller body, which moves to `sram_controller`. The controller gains write byte enables (`be_i`), and `done_o` now rises the clock after the access, when `data_o` holds the read word; before, `data_o` was loaded at the end of the access, a clock after `done_o`, so a read without wait states returned the previous word. The bench is rewritten and run (233 checks; the earlier one had only been traced by hand). `iadtm_asic` instantiates the AXI4-Lite ports, tied off until Phase 3. |
 | 2026-10-07 | (pending) | Replaced the combinational pass-through stub with a registered IDLE/ACCESS controller: added `rst_n_i` and `done_o`, wait-state insertion via `wait_i`, and go_i-busy rejection. Extended the regression for wait states, reset, and sequential accesses. |
