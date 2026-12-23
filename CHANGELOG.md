@@ -7,7 +7,7 @@ This changelog preserves completed repository milestones. Paths for retired boar
 
 | Rev | Date | Commit | Author | Summary | Scope |
 | --- | --- | --- | --- | --- | --- |
-| 6.66 | 2026-12-22 | _pending_ | KDG | **Routed layout picture for the SH-2.** `hit_sh2` placed and routed on Nangate45, its 4 KB cache built from flip-flops; it meets 10 ns at the typical corner. The `mips32_1x2` README's open item no longer says nothing has been placed. No RTL change. | `iadtm_ip/units/cpu/{hit_sh2,mips32_1x2}` |
+| 6.66 | 2026-12-22 | `37b80f736` | KDG | **Routed layout picture for the SH-2.** `hit_sh2` placed and routed on Nangate45, its 4 KB cache built from flip-flops; it meets 10 ns at the typical corner. The `mips32_1x2` README's open item no longer says nothing has been placed. No RTL change. | `iadtm_ip/units/cpu/{hit_sh2,mips32_1x2}` |
 | 6.65 | 2026-12-22 | `05c90b40c` | KDG | **Routed layout picture for `mips32_1x2`.** Placed and routed on Nangate45. It misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short, and not because of the FPU. No RTL change. | `iadtm_ip/units/cpu/mips32_1x2` |
 | 6.64 | 2026-12-22 | `1fd3b4c0a` | KDG | **Routed layout picture for `mips32_1x1`.** Placed and routed on Nangate45. It misses 10 ns by 14.09 ns at the typical corner, with timing repair cut short, and not because of the FPU. No RTL change. | `iadtm_ip/units/cpu/mips32_1x1` |
 | 6.63 | 2026-12-22 | `41c4273dd` | KDG | **Routed layout picture for `mips32_1`.** Placed and routed on Nangate45. It misses 10 ns by 16.32 ns at the typical corner, with timing repair cut short, and not because of the FPU. No RTL change. | `iadtm_ip/units/cpu/mips32_1` |
