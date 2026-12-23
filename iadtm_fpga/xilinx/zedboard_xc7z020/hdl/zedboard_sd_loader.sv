@@ -27,11 +27,17 @@
 //      card for another image), nothing is written: o_none (and o_wrong for a tag).
 //
 //      Commands as iCESugar_sd_reader's sd_reader and snes_sd_loader (Hardware Verified):
-//      80 idle clocks, CMD0, CMD8, CMD55 + ACMD41, CMD58 (v2) or CMD16 (v1), CMD17 for
+//      80 idle clocks, 520 bytes selected (below), CMD0, CMD8, CMD55 + ACMD41, CMD58 (v2) or CMD16 (v1), CMD17 for
 //      block 0, then CMD18. The SPI clock is i_clk / (2 x HALF_SLOW) until the card is
 //      ready, then i_clk / (2 x HALF_FAST). MISO goes through two flops, so a half period
 //      must last those two clocks plus the card's output delay (up to 14 ns): HALF_FAST
 //      at least 3, and 4 above about 70 MHz.
+//
+//      A card is not reset with the FPGA: one the last bitstream stopped inside a block
+//      gives out the rest of it, at most 514 bytes, whenever it is selected and ignores
+//      commands meanwhile (a 1 GB SDSC card, 2026-12-09 and BUG-100). So before CMD0, 520
+//      bytes are clocked out with CS low and MOSI high, as tg16_sd_disc does; on an idle
+//      card they do nothing. At HALF_SLOW 68 and 33.9 MHz that is 17 ms.
 //
 //      o_next_blk: once loaded, the first card block after the image (the last file's
 //      last block + 1), where a board may keep more on the same card (the PS1's disc).
@@ -125,7 +131,7 @@ module zedboard_sd_loader
     // Card sequencer
     //-----------------------------------------------------------------------------------
     typedef enum logic [5:0] {
-        S_PWR, S_X1, S_X2, S_CMD, S_CMD_A, S_CMD_B, S_CMD_R,
+        S_PWR, S_FLUSH, S_FLUSH_D, S_X1, S_X2, S_CMD, S_CMD_A, S_CMD_B, S_CMD_R,
         S_CMD0, S_CMD0_R, S_CMD8, S_CMD8_R, S_CMD8_X, S_ACMD, S_ACMD55, S_ACMD41,
         S_CMD58, S_CMD58R, S_CMD58X, S_CMD16, S_CMD16R,
         S_READ0, S_READ0_R, S_TOKEN, S_DATA, S_CRC, S_NEXT, S_TABLE,
@@ -187,8 +193,14 @@ module zedboard_sd_loader
 
                 // At least 74 clocks with CS and MOSI high
                 S_PWR:
-                    if (r_cnt == 4'd10) r_st <= S_CMD0;
+                    if (r_cnt == 4'd10) begin r_wcnt <= '0; r_st <= S_FLUSH; end
                     else begin r_cnt <= r_cnt + 4'd1; r_tx <= 8'hFF; r_ret <= S_PWR; r_st <= S_X1; end
+
+                // The rest of a block the last bitstream stopped in (BUG-100): 520 bytes, selected
+                S_FLUSH:
+                    if (r_wcnt == 16'd520) begin o_cs <= 1'b1; r_tx <= 8'hFF; r_ret <= S_FLUSH_D; r_st <= S_X1; end
+                    else begin o_cs <= 1'b0; r_wcnt <= r_wcnt + 16'd1; r_tx <= 8'hFF; r_ret <= S_FLUSH; r_st <= S_X1; end
+                S_FLUSH_D: r_st <= S_CMD0;
 
                 S_CMD0: begin r_cmd <= 48'h40_0000_0000_95; r_cret <= S_CMD0_R; r_st <= S_CMD; end
                 S_CMD0_R:

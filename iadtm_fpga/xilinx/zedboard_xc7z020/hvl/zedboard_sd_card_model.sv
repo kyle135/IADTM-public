@@ -9,6 +9,10 @@
 // busy bytes). Bytes past the image read 0. With no file the card answers nothing (no
 // card). Mode 0: MOSI sampled on SCLK's rising edge, MISO changed after its falling edge.
 // o_reads counts the blocks sent; o_bad_adr misaligned v1 addresses.
+// +MIDBLOCK=n: the card starts inside a block that the last bitstream stopped reading, n
+// bytes of it (data, then CRC) still to come. As the 1 GB SDSC card does (2026-12-09,
+// BUG-100): it gives them out whenever it is selected, before any answer, ignores
+// commands meanwhile, and keeps them while deselected.
 //---------------------------------------------------------------------------------------
 module zedboard_sd_card_model #(
     parameter string PLUSARG = "SD"
@@ -36,6 +40,13 @@ module zedboard_sd_card_model #(
             present = 1;
             $display("zedboard_sd_card_model: %s, %0d bytes", path, img_len);
         end
+        if ($value$plusargs("MIDBLOCK=%d", left) && left > 0) begin
+            // The end of block 2 of the image, then its CRC: bytes like any other data
+            for (int i = 514 - left; i < 512; i++)
+                q.push_back(img.exists(2 * 512 + i) ? img[2 * 512 + i] : 8'h01);
+            q.push_back(8'h01); q.push_back(8'hFE);
+            $display("zedboard_sd_card_model: starts inside a block, %0d bytes to come", left);
+        end
     end
 
     logic [7:0] q [$];
@@ -46,6 +57,7 @@ module zedboard_sd_card_model #(
     bit         idle = 1, app = 0, streaming = 0;
     longint     next_blk;
     int         acmd41_left = 3;
+    int         left = 0;                     // Bytes of the stopped block still to give
 
     task automatic push_block(input longint blk);
         q.push_back(8'hFF); q.push_back(8'hFF);   // Access time
@@ -101,7 +113,8 @@ module zedboard_sd_card_model #(
         nbits++;
         if (nbits == 8) begin
             nbits = 0;
-            if (ncmd > 0 || rx_sh[7:6] == 2'b01) begin
+            if (left > 0) ;                         // Inside the stopped block: deaf
+            else if (ncmd > 0 || rx_sh[7:6] == 2'b01) begin
                 cmd[ncmd] = rx_sh; ncmd++;
                 if (ncmd == 6) begin ncmd = 0; respond(cmd); end
             end
@@ -111,11 +124,12 @@ module zedboard_sd_card_model #(
         if (nbits == 0) begin
             if (streaming && q.size() < 4) begin push_block(next_blk); next_blk++; end
             tx_sh = (q.size() > 0) ? q.pop_front() : 8'hFF;
+            if (left > 0) left--;
         end
         else tx_sh = {tx_sh[6:0], 1'b1};
         o_miso <= #2 tx_sh[7];
     end
-    always @(posedge i_cs) begin nbits = 0; ncmd = 0; q.delete(); o_miso <= #2 1'b1; end
+    always @(posedge i_cs) begin nbits = 0; ncmd = 0; if (left == 0) q.delete(); o_miso <= #2 1'b1; end
     always @(negedge i_cs) begin tx_sh = 8'hFF; end
 endmodule
 `default_nettype wire

@@ -94,7 +94,8 @@ verilator_smoke:
 	@grep -q '^PASS' $(TB_LOG)
 
 # The shared SD loader (hdl/zedboard_sd_loader.sv) and DDR writer against a modelled card:
-# three random files on an SDHC card and on a v1 card, a card for another console, an
+# three random files on an SDHC card and on a v1 card, each also left inside a block by
+# the last bitstream (BUG-100), a card for another console, an
 # ordinary card (no marker) and no card
 SD_SIM := $(BUILD_DIR)/sd_sim
 sd_check:
@@ -113,6 +114,8 @@ sd_check:
 	head -c 4096 /dev/zero > $(SD_SIM)/blank.img
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +sd_v1
+	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +MIDBLOCK=514
+	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +MIDBLOCK=37 +sd_v1
 	head -c 300000 /dev/urandom > $(SD_SIM)/d.bin
 	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SD_SIM)/after.img TESTTAG \
 		$(SD_SIM)/a.bin@0x10000000 $(SD_SIM)/b.bin@0x10400000 $(SD_SIM)/c.bin@0x1600A000 \
