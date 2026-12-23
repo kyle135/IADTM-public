@@ -52,3 +52,26 @@ Standalone Quartus 18.0 fit (virtual pins, 20 ns clock):
 | Module | LEs | Registers | Memory bits | Multipliers | Fmax (slow 100C) |
 | --- | --- | --- | --- | --- | --- |
 | `sony_spc700` | 1,968 | 162 | 0 | 1 9-bit | 57.60 MHz |
+
+### Routed layout on Nangate45
+
+![sony_spc700 routed on Nangate45: the whole die and a close-up](doc/sony_spc700_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 135 x 135 µm |
+| Cells, without fill and tap cells | 4,098 (161 sequential) |
+| Cell area, without fill and tap cells | 5,763 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | +3.95 ns |
+| Worst hold slack | +0.050 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 1 over maximum fanout |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
