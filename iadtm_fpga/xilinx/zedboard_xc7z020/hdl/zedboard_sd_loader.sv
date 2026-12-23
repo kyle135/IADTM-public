@@ -29,9 +29,15 @@
 //      Commands as iCESugar_sd_reader's sd_reader and snes_sd_loader (Hardware Verified):
 //      80 idle clocks, CMD0, CMD8, CMD55 + ACMD41, CMD58 (v2) or CMD16 (v1), CMD17 for
 //      block 0, then CMD18. The SPI clock is i_clk / (2 x HALF_SLOW) until the card is
-//      ready, then i_clk / (2 x HALF_FAST). MISO goes through two flops, so a half period
-//      must last those two clocks plus the card's output delay (up to 14 ns): HALF_FAST
-//      at least 3, and 4 above about 70 MHz.
+//      ready, then i_clk / (2 x HALF_FAST). MISO goes through two flops and is sampled at
+//      the end of SCLK's high phase, in the clock SCLK falls: it is the pad's value of two
+//      clocks before, which the card set after the falling edge before (mode 0). So a bit
+//      has a whole SCLK period less two clocks to come back: SCLK's pad, the card's output
+//      delay (up to 14 ns) and MISO's pad. The SD pins are false paths, so those delays
+//      change with every build; sampling at the rise, as before 2026-12-23, left half a
+//      period less two clocks (about 20 ns on the Neo Geo's 96.7 MHz with HALF_FAST 4),
+//      and some builds read cards wrongly (BUG-101). It cannot sample too late: SCLK has
+//      not fallen at the pad when the sample is taken.
 //
 //      o_next_blk: once loaded, the first card block after the image (the last file's
 //      last block + 1), where a board may keep more on the same card (the PS1's disc).
@@ -97,15 +103,15 @@ module zedboard_sd_loader
             end
         end else if (r_div == r_half) begin
             r_div <= '0;
-            if (!o_sclk) begin                          // rising edge: sample
+            if (!o_sclk) begin                          // rising edge
                 o_sclk <= 1'b1;
-                r_sh   <= {r_sh[6:0], r_miso_s[1]};
-            end else begin                              // falling edge: next bit
+            end else begin                              // falling edge: sample, next bit
                 o_sclk <= 1'b0;
+                r_sh   <= {r_sh[6:0], r_miso_s[1]};
                 if (r_bit == 3'd7) begin
-                    r_active <= 1'b0; r_done <= 1'b1; r_rx <= r_sh; o_mosi <= 1'b1;
+                    r_active <= 1'b0; r_done <= 1'b1; r_rx <= {r_sh[6:0], r_miso_s[1]}; o_mosi <= 1'b1;
                 end else begin
-                    r_bit <= r_bit + 3'd1; o_mosi <= r_sh[7];
+                    r_bit <= r_bit + 3'd1; o_mosi <= r_sh[6];
                 end
             end
         end else

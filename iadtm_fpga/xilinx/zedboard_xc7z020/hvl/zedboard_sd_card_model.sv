@@ -27,11 +27,15 @@ module zedboard_sd_card_model #(
     bit [7:0]   img [longint];
     longint     img_len = 0;
     bit         present = 0, v1 = 0;
+    // MISO's delay after SCLK falls, in ns (+MISO_DLY=n): the card's output delay and
+    // both pads' (BUG-101). 2 by default.
+    int         miso_dly = 2;
     initial begin
         string path;
         int fd; logic [7:0] b;
         o_miso = 1'b1; o_reads = 0; o_bad_adr = 0;
         v1 = $test$plusargs("sd_v1");
+        void'($value$plusargs("MISO_DLY=%d", miso_dly));
         if ($value$plusargs({PLUSARG, "=%s"}, path)) begin
             fd = $fopen(path, "rb");
             if (fd == 0) $fatal(1, "zedboard_sd_card_model: cannot open %s", path);
@@ -127,7 +131,7 @@ module zedboard_sd_card_model #(
             if (left > 0) left--;
         end
         else tx_sh = {tx_sh[6:0], 1'b1};
-        o_miso <= #2 tx_sh[7];
+        o_miso <= #(miso_dly) tx_sh[7];
     end
     always @(posedge i_cs) begin nbits = 0; ncmd = 0; if (left == 0) q.delete(); o_miso <= #2 1'b1; end
     always @(negedge i_cs) begin tx_sh = 8'hFF; end

@@ -95,7 +95,9 @@ verilator_smoke:
 
 # The shared SD loader (hdl/zedboard_sd_loader.sv) and DDR writer against a modelled card:
 # three random files on an SDHC card and on a v1 card, a card for another console, an
-# ordinary card (no marker) and no card. (The model can also start inside a block, as a
+# ordinary card (no marker) and no card; and the first two with MISO 30 and 50 ns late
+# after SCLK falls (BUG-101; at 100 MHz and HALF_FAST 4 a sample at SCLK's rise allowed
+# about 20). (The model can also start inside a block, as a
 # card the last bitstream stopped in: +MIDBLOCK=n, BUG-100. The loader does not pass that
 # yet: the flush tried in 6aaeb98d stopped real cards loading and was taken out.)
 SD_SIM := $(BUILD_DIR)/sd_sim
@@ -115,6 +117,8 @@ sd_check:
 	head -c 4096 /dev/zero > $(SD_SIM)/blank.img
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +sd_v1
+	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +MISO_DLY=30
+	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +MISO_DLY=50 +sd_v1
 	head -c 300000 /dev/urandom > $(SD_SIM)/d.bin
 	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SD_SIM)/after.img TESTTAG \
 		$(SD_SIM)/a.bin@0x10000000 $(SD_SIM)/b.bin@0x10400000 $(SD_SIM)/c.bin@0x1600A000 \
