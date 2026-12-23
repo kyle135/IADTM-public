@@ -76,6 +76,10 @@
 `ifndef PS1_POSTED_STORES
 `define PS1_POSTED_STORES 0
 `endif
+// ps1_cpu's load slot, likewise
+`ifndef PS1_LOAD_SLOT
+`define PS1_LOAD_SLOT 0
+`endif
 // Where the memories are, for builds that do not set the parameters: 0, on chip (the
 // benches); the unit's FPGA synthesis defines both as 1
 `ifndef PS1_EXT_MEM
@@ -93,7 +97,8 @@ module ps1
     parameter bit EXT_VRAM  = `PS1_EXT_VRAM, // 1: VRAM outside (o_vram_*, o_scan_*), e.g. in a DDR
     parameter int ICACHE_KB = 4,        // ps1_cpu's instruction cache (4 KB on the PS1)
     parameter int DCACHE_KB = 4,        // ps1_cpu's data cache (the PS1 has none)
-    parameter int POSTED_STORES = `PS1_POSTED_STORES  // ps1_cpu's: 1, stores do not hold the core
+    parameter int POSTED_STORES = `PS1_POSTED_STORES, // ps1_cpu's: 1, stores do not hold the core
+    parameter bit LOAD_SLOT = `PS1_LOAD_SLOT          // ps1_cpu's: 1, GPR loads do not hold the core
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -412,7 +417,8 @@ module ps1
     // CPU: The PS1 is powered by a MIPS R3000A-compatible 32-bit RISC CPU, running at
     // 33.8688 MHz. This CPU was manufactured by LSI Logic Corp. and included a 5 KB L1
     // cache (4 KB instruction cache + 1 KB scratchpad), both private to ps1_cpu.
-    ps1_cpu #( .ICACHE_KB ( ICACHE_KB ), .DCACHE_KB ( DCACHE_KB ), .POSTED_STORES ( POSTED_STORES ) ) u_ps1_cpu
+    ps1_cpu #( .ICACHE_KB ( ICACHE_KB ), .DCACHE_KB ( DCACHE_KB ), .POSTED_STORES ( POSTED_STORES ),
+               .LOAD_SLOT ( LOAD_SLOT ) ) u_ps1_cpu
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------

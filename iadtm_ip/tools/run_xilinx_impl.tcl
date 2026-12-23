@@ -101,6 +101,14 @@ if {[info exists ::env(XILINX_IMPL_EXPLORE)] && $::env(XILINX_IMPL_EXPLORE) ni {
     place_design
     phys_opt_design
     route_design
+    # XILINX_IMPL_POSTROUTE=1: the default flow, then a post-route phys_opt_design when
+    # setup timing is missed. For a nearly full device that Explore's placement no longer
+    # packs (the PS1 rev 1.30: 13,300 of 13,300 slices) but that misses by picoseconds.
+    if {[info exists ::env(XILINX_IMPL_POSTROUTE)] && $::env(XILINX_IMPL_POSTROUTE) ni {"" 0}} {
+        if {[get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]] < 0} {
+            phys_opt_design -directive AggressiveExplore
+        }
+    }
 }
 
 report_timing_summary -max_paths 10 -report_unconstrained -file ${top}_timing_summary.rpt

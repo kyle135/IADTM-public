@@ -221,6 +221,60 @@ Rules it must keep:
 | An address error on the load writes nothing | It must be decided before the load leaves EX |
 | A DMA write is seen by a later load; a load that clears or reads I/O stays in order | Accesses overlap |
 
+#### As built (2026-12-23)
+
+`LOAD_SLOT = 1` (R3000A mode only; 0 by default, where the core is as before). What changed from the design above:
+
+- **One load in the slot.** A GPR load (LB, LBU, LH, LHU, LW, LWL, LWR) goes out as the slot's when `data_memory` can
+  take its address phase from idle and the slot is free, or its value lands in the same clock, or the delay slot cancels
+  it. Otherwise it runs as before, holding EX. LWC2 and two-beat loads are unchanged.
+- **Interrupts.** `ex_async_ok` already keeps interrupts off a load in EX, so a load that goes out always completes. An
+  exception later lets its value land, as on the R3000A.
+- **No bus errors.** An error on the slot's read can no longer be taken at the load; the PS1's bus has none
+  (`d_HRESP` is 0).
+- **Bypass into the operand registers.** The value reaches RD's operand registers (`registers.sv`, below a write from EX)
+  as it arrives and while it waits for the write port, not the ALU's forwarding muxes.
+- **The RD hold.** An instruction that reads the register (rs or rt) while the value is outstanding waits in RD. The
+  instruction RD holds is shown to EX as a bubble: `rd_instruction`, its valid bit and `rd_c_adr` are masked. Without the
+  last one the bubble, decoded as SLL, wrote the held instruction's destination with its own value.
+- **Cancelling.** Any later write to the register drops the slot. So does a load-class delay slot (a load, MFC0, MFC2 or
+  CFC2) to the same register, whether or not its own write lands (a load in its delay slot cancels that one in turn).
+  Nothing waits for, or reads, a slot that its delay slot cancels; only an LWL/LWR merge takes its value.
+- **LWL/LWR merges** with the value in flight from RD (`rd_merge_dat`), and in EX as it arrives (`sl_ex_merge`, also
+  passed straight to `data_memory`'s merge base in that clock).
+- **Trace.** In simulation the register-write records go through a queue, so a slot load's record, filled as its value
+  arrives, keeps its place in program order.
+
+Faults found by the trace suites on the way (`cpu_trace` 57 of 92 at first):
+
+| Program | Case | Fix |
+|---|---|---|
+| `random_1` | LWL, then LWR to the same register in its delay slot, then a store of it | The store waited for and read the cancelled LWL's value: a cancelled slot holds nothing and bypasses nothing |
+| `posted_stores` | Extra register write in the trace | The bubble's destination (above) |
+| `mem_7` | LWR, LWL, LWR to one register, each in the one before's delay slot | The second went out the old way and its own write was cancelled, so nothing wrote the register and the first landed later: a load-class delay slot drops the slot as it leaves EX |
+| `random_10` | LWL, then MFC2 to the same register in its delay slot | As `mem_7` |
+| `mem_7` | The same, with RD empty as the second load went out | The bypass also looks at the delay slot leaving RD |
+| `mem_11` | A load that misses the data cache, then a store, two instructions on, to another address on the same line | `ps1_cpu`'s data cache, below |
+
+**`ps1_cpu`'s data cache** read a line's tag and data in the clock before they were written. A store whose address
+phase came in the clock of a fill compared with the line's old tag. If that was the store's own address, the store
+"hit" and wrote itself into the line just filled for another address. Before the load slot no access came that soon after a fill. A
+write in the clock of a read now passes straight to the read.
+
+Results (2026-12-23), with `POSTED_STORES = 1`:
+
+- With `LOAD_SLOT = 1`: `cpu_trace` 93 of 93 (with the new `load_slot.S`), `system_trace` 71 of 71, `ddr_trace` 61 of 61,
+  `ddr_trace_big` 51 of 51.
+- With the default parameters: the same four suites pass.
+- Snapshots (`ps1_cpu_cycles`, 128 VRAM rows, 32 KB caches, three frames):
+
+| Snapshot | Posted stores | And the load slot | Change |
+|---|---|---|---|
+| `v2` (Silent Hill, street) | 28.81 fps | 32.13 fps | +11.5% |
+| `b7` (Silent Hill, street) | 24.91 fps | 27.88 fps | +11.9% |
+
+Not done yet: a ZedBoard build (timing and space), and the board.
+
 ### `ps1_cpu`
 
 Overlapped transfers break the assumption of a free cycle. The scratchpad and the data cache each need the write in

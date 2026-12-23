@@ -191,6 +191,9 @@ module mips32_1
     parameter int       POSTED_STORES = 0, // R3000A mode only: 1 a store leaves EX into a two-entry
                                            // buffer; 2 and address phases overlap a posted
                                            // store's data phase (doc/MIPS32_1_LOAD_STORE_PLAN.md)
+    parameter bit       LOAD_SLOT = 1'b0,  // R3000A mode only: 1 a GPR load leaves EX in its address
+                                           // phase and its value lands later; an instruction that
+                                           // reads it waits in RD (doc/MIPS32_1_LOAD_STORE_PLAN.md)
     parameter bit       NEXT_LINE = 1'b1, // 1: with LINE_PORT, look the next line up early (two fetch line buffers)
     parameter logic [8:0] ICACHE_CFG = 9'd0, // Config1 {IS, IL, IA} of the I-cache outside the core; 0 = none (FEAT-044)
     parameter logic [8:0] DCACHE_CFG = 9'd0, // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
@@ -367,6 +370,25 @@ module mips32_1
     wire          rd_stall;             // Register Data Phase Stall
     wire          rd_flush;             // Register Data Phase Flush
     wire          ex_stall;             // EX Stage Stall (driven by hazard/memory logic)
+    wire          rd_side_stall;        // RD does not move: EX stalls, or RD waits for the load slot
+    wire          sl_hold;              // LOAD_SLOT: RD waits for the load slot (EX takes a bubble)
+    // The load slot (LOAD_SLOT, R3000A mode): one GPR load that has left EX     //---------
+    wire          sl_launch;            // EX's load goes out as the slot's and leaves EX
+    wire          sl_done;              // The slot's data phase ends...
+    wire [D-1:0]  sl_data;              // ...with this value (extended or merged)
+    wire          sl_ok;                // The slot can take EX's load
+    reg           sl_v;                 // A load is in the slot (outstanding, or not yet written)
+    reg           sl_got;               // Its value has arrived (sl_dat)
+    reg           sl_ds;                // Its delay slot has not left RD yet
+    reg           sl_dsx;               // Its delay slot is in EX
+    reg  [4:0]    sl_adr;               // Its destination (never $0)
+    reg  [D-1:0]  sl_dat;               // Its value once arrived
+    wire          sl_land;              // It is written into the register file this cycle
+    wire          sl_cnl;               // Its delay slot, in EX, is a load to the same register: cancelled
+    wire          sl_land_ok;           // It could be (nothing else writes, the delay slot has left RD)
+    wire          sl_byp_v;             // RD's operand reads see its value...
+    wire [D-1:0]  sl_byp_dat;           // ...this one
+    wire          sl_ex_merge;          // An LWL/LWR in its delay slot, in EX, takes its value as it arrives
     wire          ex_flush;             // EX Stage Flush (driven by hazard/branch logic)
     // instruction Memory               //------------------------------------------------
     wire          if_instruction_valid; // instruction Valid
@@ -386,13 +408,16 @@ module mips32_1
     wire [T-1:0] id_target;             // Target address for jumps
     wire         id_branch;             // branch Flag
     //                                  //-----------------------------------------------
-    wire [D-1:0] rd_instruction;        // instruction
+    wire [D-1:0] rd_instruction;        // instruction (a bubble while sl_hold)
+    wire [D-1:0] rd_instruction_q;      // the instruction RD holds
+    wire         rd_instruction_valid_q;
     wire [D-1:0] rd_instruction_raw;    // instruction as fetched (R3000A trace; assigned below)
     wire [D-1:0] if_instruction_raw;    // fetched word, NOP on a fetch fault (assigned below)
     wire         rd_instruction_valid;  // instruction Valid
     wire [O-1:0] rd_a_adr;              // GPR A Address
     wire [O-1:0] rd_b_adr;              // GPR B Address
-    wire [O-1:0] rd_c_adr;              // GPR C Address
+    wire [O-1:0] rd_c_adr;              // GPR C Address ($0 while sl_hold: EX's bubble writes nothing)
+    wire [O-1:0] rd_c_adr_q;            // the one RD holds
     wire [I-1:0] rd_immediate;          // Immediate Value
     wire [A-1:0] rd_program_counter;    // Program counter
     wire         rd_zero;               // zero Flag
@@ -1346,6 +1371,10 @@ module mips32_1
             ? wb_c_dat
       : (R3000A && rd_is_lwlr && r3k_pend_v && (r3k_pend_adr != {O{1'b0}}) && (r3k_pend_adr == rd_b_adr))
             ? r3k_pend_dat
+      // LOAD_SLOT: the delay slot of a slot load (still in RD) merges with its value
+      : (LOAD_SLOT && rd_is_lwlr && sl_v && sl_ds && (sl_adr != {O{1'b0}}) && (sl_adr == rd_b_adr)
+         && (sl_got || sl_done))
+            ? (sl_got ? sl_dat : sl_data)
       : fwd_b_dat;
     // R3000A: reserved instructions make no access and change no coprocessor state
     wire rd_r3k_ri = R3000A && rd_ri_r3k;
@@ -1551,6 +1580,11 @@ module mips32_1
             ex_pgpr_rd        <= rd_instruction[15:11];
             ex_instruction    <= rd_instruction_raw;
         end
+        // LOAD_SLOT: an LWL/LWR in a slot load's delay slot, waiting in EX for the port,
+        // merges with that load's value as it arrives
+        else if (sl_ex_merge) begin
+            ex_mem_reg_data   <= sl_data;
+        end
     end
 
     // The fetched word, for the trace taps: the R3000A mode decodes a canonical copy
@@ -1565,7 +1599,7 @@ module mips32_1
                 else if (!rd_stall)    r3k_raw_id <= if_instruction_raw;
             always @(posedge i_clk)
                 if (!i_rst_n || ex_flush || rd_kill) r3k_raw_rd <= {D{1'b0}};
-                else if (!ex_stall)                  r3k_raw_rd <= r3k_raw_id;
+                else if (!rd_side_stall)             r3k_raw_rd <= r3k_raw_id;
             assign rd_instruction_raw = r3k_raw_rd;
         end else begin : g_raw
             assign rd_instruction_raw = rd_instruction;
@@ -2089,7 +2123,7 @@ module mips32_1
     always @(posedge i_clk)
         if (!i_rst_n || ex_flush || rd_kill)
             {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v, rd_s_cont} <= '0;
-        else if (!ex_stall)
+        else if (!rd_side_stall)
             {rd_s_is16, rd_s_ri, rd_s_compact, rd_s_tgt_v, rd_s_link_v, rd_s_opa_v, rd_s_cont, rd_s_tgt, rd_s_link, rd_s_ipc, rd_s_opa}
                 <= {id_s_is16, id_s_ri, id_s_compact, id_s_tgt_v, id_s_link_v, id_s_opa_v, id_s_cont, id_s_tgt, id_s_link, id_s_ipc, id_s_opa};
     // ISA mode of the fetch PC
@@ -2154,7 +2188,7 @@ module mips32_1
     assign memory_address    = ex_mem_address;    // virtual — fed to u_dmmu
     assign memory_write_data = (ex_cp1_swc1 && ex_mem_write) ? cp1_rdata
                              : (ex_cop2_swc2 && ex_mem_write) ? i_cop2_rdat : ex_mem_write_data;
-    assign memory_reg_data   = ex_mem_reg_data;
+    assign memory_reg_data   = sl_ex_merge ? sl_data : ex_mem_reg_data;   // LOAD_SLOT: the value arriving
     // A load or store whose translation fails (a TLB fault, or a kernel address in user
     // mode) raises its exception in EX and must not reach the bus: before BUG-055 it went
     // out to physical 0 (the DMMU's paddr for a failed translation).
@@ -2339,28 +2373,33 @@ module mips32_1
         if (R3000A) begin : g_r3k_ld
             wire ld_class  = wb_from_cp0 || wb_from_cp1 || wb_from_cop2
                              || (ex_mem_read && !ex_cop2_lwc2 && !ex_cp1_lwc1);
-            wire ld_done   = ld_class && !ex_hold && !exception_taken;
+            // A load that goes out as the slot's (LOAD_SLOT) writes later, from the slot
+            wire ld_done   = ld_class && !ex_hold && !exception_taken && !sl_launch;
             wire ld_direct = ld_done && rd_instruction_valid;
             wire ld_wait   = ld_done && !rd_instruction_valid;
             // The instruction leaving RD is itself load-class (a load, MFC0, MFC2 or CFC2)
             // writing rt: a load still in its delay slot to that register is cancelled
             // (its value never lands; DuckStation), and LWL/LWR have already merged it.
-            wire rd_leaves = rd_instruction_valid && !ex_stall && !exception_taken;
+            wire rd_leaves = rd_instruction_valid && !rd_side_stall && !exception_taken;
             wire rd_ld     = (rd_op == LB_OP) || (rd_op == LH_OP) || (rd_op == LWL_OP)
                           || (rd_op == LW_OP) || (rd_op == LBU_OP) || (rd_op == LHU_OP)
                           || (rd_op == LWR_OP)
                           || (rd_is_cop0 && (rd_cop_rs == 5'b00000))
                           || rd_is_mfc2 || rd_is_cfc2;
             wire [O-1:0] rd_ld_dst = rd_instruction[20:16];
-            wire pend_wr   = r3k_pend_v && ((rd_instruction_valid && !ex_stall) || exception_taken);
+            wire pend_wr   = r3k_pend_v && ((rd_instruction_valid && !rd_side_stall) || exception_taken);
             wire pend_cncl = pend_wr && rd_leaves && rd_ld && (rd_ld_dst == r3k_pend_adr);
             wire drct_cncl = ld_direct && rd_ld && (rd_ld_dst == wb_c_adr);
             wire other_val = wb_c_val && !ld_class && (wb_c_adr != {O{1'b0}});   // a bubble writes $0
             wire pend_land = pend_wr && !pend_cncl;
-            assign rf_c_val = pend_land || (ld_direct && !drct_cncl) || other_val;
-            assign rf_c_adr = pend_land ? r3k_pend_adr : wb_c_adr;
-            assign rf_c_dat = pend_land ? r3k_pend_dat : wb_c_dat;
-            assign rf_c_ld  = pend_wr || ld_direct;
+            // The slot's value lands when the port is free: nothing in EX writes a GPR
+            // (sl_land_ok), no load-class result completes, and its delay slot is not a load
+            // to the same register, which cancels it (as the R3000A does).
+            assign sl_land  = sl_land_ok && !ld_done && !sl_cnl;
+            assign rf_c_val = sl_land || pend_land || (ld_direct && !drct_cncl) || other_val;
+            assign rf_c_adr = sl_land ? sl_adr : pend_land ? r3k_pend_adr : wb_c_adr;
+            assign rf_c_dat = sl_land ? sl_dat : pend_land ? r3k_pend_dat : wb_c_dat;
+            assign rf_c_ld  = pend_wr || ld_direct || sl_land;
             // Only LUI's and the ALU's results are forwarded: never a load's data, and SC is a
             // Reserved Instruction here, which flushes RD. So no path runs from the TLB, through
             // SC's link compare, into the ALU. (While r3k_pend_v is set EX holds a bubble.)
@@ -2391,6 +2430,8 @@ module mips32_1
             always @(posedge i_clk) if (i_rst_n) begin
                 if (pend_land && other_val)
                     $error("mips32_1: R3000A delayed load write collides with a write from EX");
+                if (sl_land && (pend_land || ld_direct || other_val))
+                    $error("mips32_1: the load slot's write collides with another register write");
                 if (ld_wait && r3k_pend_v && !pend_wr)
                     $error("mips32_1: R3000A load completed while an earlier one still waits");
             end
@@ -2400,6 +2441,7 @@ module mips32_1
             assign rf_c_adr = wb_c_adr;
             assign rf_c_dat = wb_c_dat;
             assign rf_c_ld  = 1'b0;
+            assign sl_land  = 1'b0;
             assign fw_c_val = wb_c_any;
             assign fw_c_adr = wb_c_adr;
             assign fw_c_dat = wb_c_dat;
@@ -2413,6 +2455,93 @@ module mips32_1
             end
         end
     endgenerate
+
+    // ── The load slot (LOAD_SLOT, R3000A mode) ───────────────────────────────────────────
+    // A GPR load (LB, LBU, LH, LHU, LW, LWL, LWR) leaves EX as its address phase is taken
+    // (data_memory's o_slot_launch); the pipeline goes on while its data phase runs. Its
+    // value lands in the register file later, in program order with what it must follow:
+    //   * Its delay slot reads the old value: the value is not written, and RD's operand
+    //     reads do not see it, until the delay slot has left RD (sl_ds).
+    //   * An instruction after the delay slot that reads the register waits in RD (sl_hold;
+    //     EX takes a bubble) until the value arrives; RD's operand reads then take it from
+    //     the slot (sl_byp_*), as it arrives and until it is written.
+    //   * It is written when the register-file port is free (sl_land). A later write to
+    //     the register first cancels it (the later one wins), and so does a load in its
+    //     delay slot to the same register (the R3000A's rule, as the reference model).
+    //   * An LWL/LWR in its delay slot merges with its value: in RD (rd_merge_dat), or in
+    //     EX as it arrives (sl_ex_merge).
+    // Interrupts are not taken at a load in EX (ex_async_ok), so a load that goes out
+    // always completes; an exception later lets its value land, as on the R3000A. The bus
+    // must not answer the slot's read with an error: it cannot be taken at the load any more.
+    // One load at a time is in the slot: the next goes out as the slot's only when this one
+    // lands in the same cycle, or its delay slot cancels it (sl_ok); otherwise as before.
+    wire   sl_rd_moves = rd_instruction_valid_q && !rd_side_stall && !exception_taken;
+    wire   sl_ex_wr    = wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
+                         | ex_mem_sc | ex_c_val;                 // decoded: no path from the bus
+    wire   sl_ds_same  = sl_v && sl_dsx && (wb_c_adr == sl_adr);  // the delay slot (in EX) writes it
+    // ...and is load-class (a load, MFC0, MFC2 or CFC2): the slot's load is cancelled. What
+    // follows reads the register as it was before both; only an LWL/LWR merge takes its value.
+    assign sl_cnl      = sl_ds_same && ((ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2)
+                                        || wb_from_cp0 || wb_from_cp1 || wb_from_cop2);
+    wire   sl_acc      = LOAD_SLOT && sl_launch && !exception_taken;
+    wire   sl_kill     = sl_v && rf_c_val && !sl_land && (rf_c_adr == sl_adr);
+    wire   sl_ex_lwlr  = ex_mem_read && ((ex_mem_op_code == LWL_OP) || (ex_mem_op_code == LWR_OP));
+    assign sl_land_ok  = LOAD_SLOT && sl_v && sl_got && !sl_ds && !sl_ex_wr && !r3k_pend_v;
+    assign sl_ok       = LOAD_SLOT && !r3k_pend_v && (!sl_v || sl_land_ok || sl_ds_same);
+    assign sl_hold     = LOAD_SLOT && sl_v && !sl_got && !sl_ds && !sl_cnl && rd_instruction_valid_q
+                         && ((rd_a_adr == sl_adr) || (rd_b_adr == sl_adr));
+    // The delay slot leaving RD may itself be a load-class write to the register: then the
+    // instruction entering RD behind it does not see the slot's value either (sl_cnl next)
+    wire   sl_rd_cnl   = ((rd_op == LB_OP) || (rd_op == LH_OP) || (rd_op == LWL_OP) || (rd_op == LW_OP)
+                          || (rd_op == LBU_OP) || (rd_op == LHU_OP) || (rd_op == LWR_OP)
+                          || (rd_is_cop0 && (rd_cop_rs == 5'b00000)) || rd_is_mfc2 || rd_is_cfc2)
+                         && (rd_instruction[20:16] == sl_adr);
+    assign sl_byp_v    = LOAD_SLOT && sl_v && !sl_cnl && (sl_got || sl_done)
+                         && (!sl_ds || (sl_rd_moves && !sl_rd_cnl));
+    assign sl_byp_dat  = sl_got ? sl_dat : sl_data;
+    assign sl_ex_merge = LOAD_SLOT && sl_v && !sl_got && sl_done && sl_dsx && sl_ex_lwlr
+                         && (wb_c_adr == sl_adr);
+    assign rd_instruction       = sl_hold ? {D{1'b0}} : rd_instruction_q;
+    assign rd_instruction_valid = rd_instruction_valid_q && !sl_hold;
+    assign rd_c_adr             = sl_hold ? {O{1'b0}} : rd_c_adr_q;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_load_slot
+        if (!i_rst_n) begin
+            sl_v   <= 1'b0;
+            sl_got <= 1'b0;
+            sl_ds  <= 1'b0;
+            sl_dsx <= 1'b0;
+            sl_adr <= 5'd0;
+            sl_dat <= {D{1'b0}};
+        end else if (LOAD_SLOT) begin
+            if (sl_done && sl_v && !sl_got) begin
+                sl_got <= 1'b1;
+                sl_dat <= sl_data;
+            end
+            // Dropped: written, overwritten, or its load-class delay slot completes (that one's
+            // own write may be cancelled in turn, by a load in its delay slot)
+            if (sl_land || sl_kill || (sl_cnl && !ex_stall && !exception_taken)) sl_v <= 1'b0;
+            if (sl_ds && (sl_rd_moves || exception_taken)) sl_ds <= 1'b0;
+            if (sl_ds && sl_rd_moves)              sl_dsx <= 1'b1;
+            else if (!ex_stall || exception_taken) sl_dsx <= 1'b0;
+            if (sl_acc) begin
+                sl_v   <= (wb_c_adr != 5'd0);
+                sl_got <= 1'b0;
+                sl_adr <= wb_c_adr;
+                sl_ds  <= !(rd_instruction_valid_q && !rd_side_stall);
+                sl_dsx <=   rd_instruction_valid_q && !rd_side_stall;
+            end
+        end
+    end : p_load_slot
+`ifndef SYNTHESIS
+    initial if (LOAD_SLOT && !R3000A)
+        $fatal(1, "mips32_1: LOAD_SLOT needs R3000A = 1");
+    always @(posedge i_clk) if (i_rst_n && LOAD_SLOT) begin
+        if (sl_launch && (exception_req || w_div_hold || cp1_hold || cop2_hold || wait_hold || sb_hold))
+            $error("mips32_1: a load went out as the slot's while EX was held or excepted");
+        if (sl_launch && sl_v && !sl_land && !sl_ds_same)
+            $error("mips32_1: a load went out as the slot's while the slot was busy");
+    end
+`endif
 
 `ifndef SYNTHESIS
     // Forwarding takes the register file's write, whenever no exception flushes RD
@@ -2447,7 +2576,7 @@ module mips32_1
     // squashing it at the RD input is the only point early enough.
     wire rd_take_branch_or_jump = ((rd_branch_any && rd_branch_zero) || rd_jump);
 
-    wire ds_ready_c        = id_instruction_valid && !ex_stall;
+    wire ds_ready_c        = id_instruction_valid && !rd_side_stall;
     wire redirect_idle_c   = (delay_slot_state == DS_IDLE) && rd_take_branch_or_jump && ds_ready_c;
     wire redirect_wait_c   = (delay_slot_state == DS_WAIT) && ds_ready_c;
     assign pc_redirect_fire   = (redirect_idle_c || redirect_wait_c) && !exception_taken;
@@ -2482,9 +2611,9 @@ module mips32_1
                            || ((rd_op == REGIMM) && rd_instruction[17])
                            || (rd_bc2_ok && rd_instruction[17]));  // BC2FL/BC2TL
     wire rd_not_taken_c = rd_instruction_valid && rd_branch_any && !rd_branch_zero
-                       && (delay_slot_state == DS_IDLE) && !ex_stall
+                       && (delay_slot_state == DS_IDLE) && !rd_side_stall
                        && !rd_s_compact;                          // MIPS16e: no delay slot
-    wire nt_slot_in_c   = id_instruction_valid && !ex_stall;
+    wire nt_slot_in_c   = id_instruction_valid && !rd_side_stall;
     // A MIPS16e compact branch or jump (no delay slot) annuls the instruction after it as
     // its redirect fires, so it never runs.
     reg  pending_compact;
@@ -2501,7 +2630,7 @@ module mips32_1
             nt_annul <= 1'b0;
             nt_slot  <= 1'b0;
         end else begin
-            if (nt_slot && !ex_stall) nt_slot <= 1'b0;   // the slot moves on to EX
+            if (nt_slot && !rd_side_stall) nt_slot <= 1'b0;   // the slot moves on to EX
             if (rd_not_taken_c) begin
                 if (nt_slot_in_c) nt_slot <= !rd_likely_c;
                 else begin
@@ -2537,7 +2666,7 @@ module mips32_1
                         delay_slot_state       <= DS_DELAY;
                         delay_slot_active      <= 1'b1;
                     end
-                    else if (rd_take_branch_or_jump && !ex_stall) begin
+                    else if (rd_take_branch_or_jump && !rd_side_stall) begin
                         pending_target         <= pc_branch_target;
                         pending_compact        <= rd_s_compact;
                         pending_hb             <= rd_jump_hb;
@@ -2554,7 +2683,7 @@ module mips32_1
 
                 DS_DELAY: begin
                     delay_slot_active      <= 1'b1;
-                    if (!ex_stall) begin
+                    if (!rd_side_stall) begin
                         delay_slot_state       <= DS_FLUSH;
                         delay_slot_active      <= 1'b0;
                     end
@@ -2562,7 +2691,7 @@ module mips32_1
 
                 DS_FLUSH: begin
                     delay_slot_active      <= 1'b0;
-                    if (!ex_stall) delay_slot_state <= DS_IDLE;
+                    if (!rd_side_stall) delay_slot_state <= DS_IDLE;
                 end
 
                 default: begin
@@ -3010,6 +3139,7 @@ module mips32_1
     assign w_perf_event = {perf_ext, !ex_valid, ex_valid && ex_hold,
                            ex_valid && !ex_hold && !exception_req, 1'b1};
     assign ex_stall = ex_hold | ~cp1_ready;             // stall while AHB busy, a divide runs, or an FP op is held in EX
+    assign rd_side_stall = ex_stall | sl_hold;
 
     // EX advances on every edge without ex_hold, so the next cycle is the first EX cycle of
     // what it captured (CP1 issues an FP op only then).
@@ -3024,7 +3154,7 @@ module mips32_1
     assign ex_flush = exception_taken;
     // Flush overrides stall in RD, so a wrong-path squash applies only while RD is moving
     // (DELAY) or holds a bubble (FLUSH, which also waits out a stall in EX).
-    assign rd_kill  = ((delay_slot_state == DS_DELAY) && !ex_stall) || (delay_slot_state == DS_FLUSH)
+    assign rd_kill  = ((delay_slot_state == DS_DELAY) && !rd_side_stall) || (delay_slot_state == DS_FLUSH)
                     || rd_annul;
     // A taken branch squashes wrong-path instructions at the RD input but never flushes the
     // fetch in IF, which already holds the target; only an exception flushes the front end.
@@ -3197,7 +3327,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .id_stall            ( rd_stall            ), // [O][1] Stall output to upstream (ID stage)
         .id_flush            ( rd_flush            ), // [O][1] Flush output to upstream (ID stage)
-        .rd_stall            ( ex_stall            ), // [I][1] Stall from downstream (EX stage)
+        .rd_stall            ( rd_side_stall       ), // [I][1] Stall from downstream (EX stage, or the load slot)
         .rd_flush            ( ex_flush | rd_kill  ), // [I][1] Flush RD: exception or wrong-path squash
         //--------------------------------------------//---------------------------------
         // Decoded instruction Inputs                 // Direction, Size & Description(s)
@@ -3216,8 +3346,8 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // Decoded instruction Outputs                // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .rd_instruction      ( rd_instruction      ), // [O][D] instruction
-        .rd_instruction_valid( rd_instruction_valid), // [O][1] instruction Valid
+        .rd_instruction      ( rd_instruction_q    ), // [O][D] instruction
+        .rd_instruction_valid( rd_instruction_valid_q), // [O][1] instruction Valid
         .rd_immediate        ( rd_immediate        ), // [O][I] Immediate Value
         .rd_program_counter  ( rd_program_counter  ), // [O][A] Program counter
         .rd_zero             ( rd_zero             ), // [O][1] zero Flag
@@ -3231,7 +3361,7 @@ module mips32_1
         .rd_a_dat            ( rd_a_dat            ), // [O][D] First alu operand
         .rd_b_adr            ( rd_b_adr            ), // [O][O] GPR B Address
         .rd_b_dat            ( rd_b_dat            ), // [O][D] Second alu Operand
-        .rd_c_adr            ( rd_c_adr            ), // [O][O] GPR C Address
+        .rd_c_adr            ( rd_c_adr_q          ), // [O][O] GPR C Address
         .rd_c_dat            ( rd_c_dat            ), // [O][D] Third alu Operand
         .rd_h_dat            ( rd_h_dat            ), // [O][D] Register Hi
         .rd_l_dat            ( rd_l_dat            ), // [O][D] Register Lo
@@ -3253,7 +3383,10 @@ module mips32_1
         .wb_c_set            ( rf_c_set            ), // [I][2] The write's set (PSS for WRPGPR)
         .ss_set              ( srs_pss             ), // [I][2] RDPGPR source set: SRSCtl.PSS
         .ss_adr              ( ex_cp_gpr_adr       ), // [I][O] RDPGPR source register (rt, in EX)
-        .ss_dat              ( srs_rdata           )); // [O][D] GPR[PSS][rt]
+        .ss_dat              ( srs_rdata           ), // [O][D] GPR[PSS][rt]
+        .sl_byp_v            ( sl_byp_v            ), // [I][1] LOAD_SLOT: a load's value reaches RD...
+        .sl_byp_adr          ( sl_adr              ), // [I][O] ...for this register...
+        .sl_byp_dat          ( sl_byp_dat          )); // [I][D] ...this value
 
     alu
     #(  //--------------------------------------------//---------------------------------
@@ -3342,7 +3475,8 @@ module mips32_1
         .D                   ( D                   ), // Data path width in bits
         .WRITE_STROBES       ( WRITE_STROBES       ), // SWL/SWR as one strobed beat
         .BIG_ENDIAN          ( BIG_ENDIAN          ), // BE-32 byte lanes (FEAT-051 step 8)
-        .POSTED_STORES       ( POSTED_STORES       )) // Stores that do not hold EX (R3000A mode)
+        .POSTED_STORES       ( POSTED_STORES       ), // Stores that do not hold EX (R3000A mode)
+        .LOAD_SLOT           ( LOAD_SLOT           )) // Loads that do not hold EX (R3000A mode)
     u_data_memory                                     //-----------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -3368,6 +3502,10 @@ module mips32_1
         .memory_align_fault  ( memory_align_fault  ), // [O][1] Alignment Exception
         .memory_sc_fail      ( memory_sc_fail      ), // [O][1] Store-Conditional Failure
         .memory_bus_error    ( memory_bus_error    ), // [O][1] The access ended in a bus error
+        .i_slot_ok           ( sl_ok               ), // [I][1] The load slot can take a load
+        .o_slot_launch       ( sl_launch           ), // [O][1] EX's load goes out and leaves EX
+        .o_slot_done         ( sl_done             ), // [O][1] The slot's load ends its data phase...
+        .o_slot_data         ( sl_data             ), // [O][D] ...with this value
         .memory_load_done    ( memory_load_done    ), // [O][1] A load's read returned (EJTAG)
         .memory_load_bus     ( memory_load_bus     ), // [O][D] The bus word it read (EJTAG)
         //--------------------------------------------//---------------------------------
@@ -3918,8 +4056,53 @@ module mips32_1
     wire [A-1:0] trace_pc        = ex_pc;
     wire [D-1:0] trace_instr     = ex_instruction;
     wire         trace_exception = exception_req;
-    wire [O-1:0] trace_rf_index  = r3k_trace_val ? wb_c_adr : {O{1'b0}};
-    wire [D-1:0] trace_rf_value  = wb_c_dat;
+    wire [O-1:0] trace_rf_index;
+    wire [D-1:0] trace_rf_value;
+    generate
+        if (LOAD_SLOT) begin : g_trace_slot
+`ifndef SYNTHESIS
+            // The register writes in program order: a slot load's is held, and those after
+            // it with it, until its value arrives. One leaves the queue per cycle.
+            localparam int TQ = 512;
+            logic [O-1:0] tq_adr [TQ];
+            logic [D-1:0] tq_dat [TQ];
+            logic         tq_rdy [TQ];
+            int unsigned  tq_hd = 0, tq_tl = 0, tq_wait = 0;
+            bit           tq_waiting = 1'b0;
+            wire          tq_pop = (tq_hd != tq_tl) && tq_rdy[tq_hd % TQ];
+            assign trace_rf_index = tq_pop ? tq_adr[tq_hd % TQ] : {O{1'b0}};
+            assign trace_rf_value = tq_pop ? tq_dat[tq_hd % TQ] : {D{1'b0}};
+            always @(posedge i_clk) if (i_rst_n) begin
+                if (tq_waiting && sl_done) begin
+                    tq_dat[tq_wait % TQ] <= sl_data;
+                    tq_rdy[tq_wait % TQ] <= 1'b1;
+                    tq_waiting <= 1'b0;
+                end
+                if (tq_pop) tq_hd <= tq_hd + 1;
+                if (sl_acc && (wb_c_adr != {O{1'b0}})) begin
+                    if (tq_waiting && !sl_done) $error("mips32_1: trace queue: two slot loads wait");
+                    tq_adr[tq_tl % TQ] <= wb_c_adr;
+                    tq_rdy[tq_tl % TQ] <= 1'b0;
+                    tq_wait    <= tq_tl;
+                    tq_waiting <= 1'b1;
+                    tq_tl      <= tq_tl + 1;
+                end else if (r3k_trace_val && (wb_c_adr != {O{1'b0}})) begin
+                    tq_adr[tq_tl % TQ] <= wb_c_adr;
+                    tq_dat[tq_tl % TQ] <= wb_c_dat;
+                    tq_rdy[tq_tl % TQ] <= 1'b1;
+                    tq_tl      <= tq_tl + 1;
+                end
+                if (tq_tl - tq_hd >= TQ - 1) $error("mips32_1: trace queue overflow");
+            end
+`else
+            assign trace_rf_index = {O{1'b0}};
+            assign trace_rf_value = {D{1'b0}};
+`endif
+        end else begin : g_trace
+            assign trace_rf_index = r3k_trace_val ? wb_c_adr : {O{1'b0}};
+            assign trace_rf_value = wb_c_dat;
+        end
+    endgenerate
 
     // NOTE: A dedicated WriteBack pipeline stage is not instantiated here.
     //       The MemToReg mux (wb_c_dat select) is implemented as a combinational

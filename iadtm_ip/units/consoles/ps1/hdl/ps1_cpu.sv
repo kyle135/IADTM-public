@@ -49,6 +49,10 @@
 `ifndef PS1_POSTED_STORES
 `define PS1_POSTED_STORES 0
 `endif
+// mips32_1's LOAD_SLOT, likewise
+`ifndef PS1_LOAD_SLOT
+`define PS1_LOAD_SLOT 0
+`endif
 module ps1_cpu
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
@@ -56,6 +60,7 @@ module ps1_cpu
     parameter bit FPU_ENABLE = 1'b0,    // 1: the R3010 FPA (a test build; the PS1 has none)
     parameter bit TLB_ENABLE = 1'b0,    // 1: the R3000's TLB (a test build; the PS1 has none)
     parameter int POSTED_STORES = `PS1_POSTED_STORES,    // mips32_1's: stores that do not hold the pipeline (1; 2 needs overlapped transfers)
+    parameter bit LOAD_SLOT  = `PS1_LOAD_SLOT,          // mips32_1's: GPR loads that do not hold the pipeline
     parameter bit DCACHE     = 1'b1,    // 1: the main RAM data cache (the PS1 has none)
     parameter int DCACHE_KB  = 4,       // its size: 4, 8, 16 or 32 KB
     parameter int ICACHE_KB  = 4        // the instruction cache: 4 KB on the PS1; 8, 16, 32
@@ -144,7 +149,8 @@ module ps1_cpu
         .R3000A_PRID         ( 32'h0000_0002          ),
         .TLB_ENABLE          ( TLB_ENABLE             ),
         .WRITE_STROBES       ( 1'b1                   ),
-        .POSTED_STORES       ( POSTED_STORES          )
+        .POSTED_STORES       ( POSTED_STORES          ),
+        .LOAD_SLOT           ( LOAD_SLOT              )
     ) u_cpu (
         .i_clk               ( i_clk                  ),
         .i_rst_n             ( i_rst_n                ),
@@ -520,15 +526,23 @@ module ps1_cpu
     wire  [31:0] w_dc_wdat     = r_dc_fill ? r_dc_fill_dat : w_d_hwdata;
     wire [DL-1:0] w_dc_read_adr = r_d_busy ? r_d_adr[DL+1:2] : w_d_haddr[DL+1:2];
 
+    // A line written in the cycle it is read is read as written (fill, store or DMA clear):
+    // a store whose address phase follows a fill at once (the core's load slot) compares
+    // with the fill's tag, not the one before (which hit wrongly and wrote the store into
+    // the line just filled for another address).
+    wire         w_dc_data_fwd = (r_d_adr[DL+1:2] == w_dc_read_adr);
+    wire         w_dc_tag_fwd  = w_dc_tag_we && (w_dc_tag_adr == w_dc_read_adr);
     always_ff @(posedge i_clk) begin
         for (int k = 0; k < 4; k++)
             if (w_dc_we[k]) r_dc_data[r_d_adr[DL+1:2]][8*k +: 8] <= w_dc_wdat[8*k +: 8];
-        r_dc_rdat <= r_dc_data[w_dc_read_adr];
+        for (int k = 0; k < 4; k++)
+            r_dc_rdat[8*k +: 8] <= (w_dc_data_fwd && w_dc_we[k]) ? w_dc_wdat[8*k +: 8]
+                                                                 : r_dc_data[w_dc_read_adr][8*k +: 8];
     end
 
     always_ff @(posedge i_clk) begin
         if (w_dc_tag_we) r_dc_tag[w_dc_tag_adr] <= w_dc_tag_dat;
-        r_dc_tag_q <= r_dc_tag[w_dc_read_adr];
+        r_dc_tag_q <= w_dc_tag_fwd ? w_dc_tag_dat : r_dc_tag[w_dc_read_adr];
     end
 
     // The fill is written the cycle after the acknowledge, before the next address phase

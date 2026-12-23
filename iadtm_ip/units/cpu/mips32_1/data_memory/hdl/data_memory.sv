@@ -38,10 +38,14 @@ module data_memory
     parameter bit       WRITE_STROBES = 1'b0,// 1: SWL/SWR go out as one word beat whose
                                            // lanes HWSTRB names (a bus with byte enables)
     parameter bit       BIG_ENDIAN = 1'b0, // 1: big-endian (BE-32) byte lanes (FEAT-051 step 8)
-    parameter int       POSTED_STORES = 0  // 1: a single-beat store leaves EX into a two-entry
+    parameter int       POSTED_STORES = 0, // 1: a single-beat store leaves EX into a two-entry
                                            // buffer; 2: and an address phase may overlap the
                                            // data phase of the posted store before it (the
                                            // completer must take it). doc/MIPS32_1_LOAD_STORE_PLAN.md
+    parameter bit       LOAD_SLOT = 1'b0   // 1: a GPR load (LB/LBU/LH/LHU/LW/LWL/LWR) leaves EX in
+                                           // its address phase; its value comes out on
+                                           // o_slot_done/o_slot_data and the core writes it later
+                                           // (the load slot, doc/MIPS32_1_LOAD_STORE_PLAN.md)
 )  (//-------------------------------------//--------------------------------------------
     // Global Signals                      // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -68,6 +72,10 @@ module data_memory
     output logic        memory_bus_error,    // The access EX waited for ended in a bus error: its
                                            // holdoff cycle, the last before it leaves EX (a posted
                                            // store has left already; its error is dropped)
+    input  wire         i_slot_ok,           // LOAD_SLOT: the core can take a load in its slot
+    output logic        o_slot_launch,       // LOAD_SLOT: EX's load goes out and leaves EX now
+    output logic        o_slot_done,         // LOAD_SLOT: the slot's load ends its data phase...
+    output logic [D-1:0] o_slot_data,        // ...with this value (extended or merged)
     output logic        memory_load_done,    // The load's read returned: its holdoff cycle (EJTAG)
     output logic [D-1:0] memory_load_bus,    // The bus word that load read (EJTAG data breakpoints)
     //-------------------------------------//--------------------------------------------
@@ -189,6 +197,18 @@ module data_memory
     logic         port_c;              // The port can present an address phase
     logic         take_c;              // The bus takes the address phase presented
     logic         from_sb_c;           // It is the buffer's
+
+    //-----------------------------------------------------------------------------------
+    // The load slot (LOAD_SLOT). A GPR load leaves EX in the cycle its address phase goes
+    // out, which is only from S_IDLE, where HREADY is high (no transfer is in its data
+    // phase), so whether EX moves still depends on registers alone. The transfer is then
+    // the slot's, not EX's: it holds nothing in EX and sets no holdoff. Its value leaves
+    // on o_slot_data in the cycle its data phase ends (o_slot_done), for the core to
+    // register. A slot load's bus error is dropped, as a posted store's is.
+    //-----------------------------------------------------------------------------------
+    logic         cur_slot_r;          // The data phase in progress is the slot's load
+    logic         slot_op_c;           // EX's access is a GPR load the slot can take
+    logic         launch_c;            // ... and it goes out and leaves EX this cycle
 
     //-----------------------------------------------------------------------------------
     // Determine HSIZE and check alignment based on opcode
@@ -340,7 +360,16 @@ module data_memory
                                     (memory_op_code == SWC1)  ||
                                     (memory_op_code == LWC2)  ||
                                     (memory_op_code == SWC2);
-    assign own_c     = (state_r != S_IDLE) && !cur_post_r;
+    assign own_c     = (state_r != S_IDLE) && !cur_post_r && !cur_slot_r;
+    assign slot_op_c = LOAD_SLOT && memory_read && !align_fault_c
+                       && ((memory_op_code == LB_OP) || (memory_op_code == LBU_OP)
+                           || (memory_op_code == LH_OP) || (memory_op_code == LHU_OP)
+                           || (memory_op_code == LW_OP) || (memory_op_code == LWL_OP)
+                           || (memory_op_code == LWR_OP));
+    assign launch_c  = slot_op_c && i_slot_ok && direct_c && (state_r == S_IDLE);
+    assign o_slot_launch = launch_c;
+    assign o_slot_done   = LOAD_SLOT && cur_slot_r && (state_r == S_DATA) && HREADY;
+    assign o_slot_data   = load_data_c;
     assign post_c    = POST && memory_write && !suppress_store_c && !need2_c
                        && (memory_op_code != SC_OP) && !own_c && !holdoff_accept_r;
     assign push_c    = post_c && !sb_cnt_r[1];
@@ -356,6 +385,16 @@ module data_memory
     assign ex_store_c.wdata     = wdata_steered_c;
     assign ex_store_c.op        = memory_op_code;
     assign ex_store_c.cacheable = memory_cacheable;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_slot_owner
+        if (~i_rst_n)                  cur_slot_r <= 1'b0;
+        else if (LOAD_SLOT && take_c)  cur_slot_r <= launch_c && !from_sb_c;
+    end : p_slot_owner
+`ifndef SYNTHESIS
+    // The slot's load leaves EX in its address phase: that phase must be taken at once
+    always @(posedge i_clk) if (i_rst_n && launch_c && !(HREADY && take_c && !from_sb_c))
+        $error("data_memory: a slot load left EX but its address phase was not taken");
+`endif
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_store_buffer
         if (~i_rst_n) begin
@@ -472,7 +511,7 @@ module data_memory
         if (~i_rst_n) begin
             holdoff_accept_r <= 1'b0;
         end
-        else if (done_c && !cur_post_r) begin   // a posted store left EX long ago
+        else if (done_c && !cur_post_r && !cur_slot_r) begin   // a posted store or a slot load left EX long ago
             holdoff_accept_r <= 1'b1;
         end
         else begin
@@ -761,7 +800,7 @@ module data_memory
     // Stall while a transaction is in progress or being initiated
     // (EX's own: a posted store's transaction holds nothing)
     assign memory_stall     = own_c |
-                             (is_active_c & ~suppress_store_c & ~holdoff_accept_r & ~push_c);
+                             (is_active_c & ~suppress_store_c & ~holdoff_accept_r & ~push_c & ~launch_c);
 
     // Alignment fault — asserted combinationally for one cycle on request
     assign memory_align_fault = is_active_c & align_fault_c;

@@ -93,7 +93,13 @@ module registers
     input  wire [  1:0] wb_c_set,            // Set the GPR C write goes to
     input  wire [  1:0] ss_set,              // Set of the RDPGPR read (SRSCtl.PSS)
     input  wire [O-1:0] ss_adr,              // Register of the RDPGPR read (rt)
-    output wire [D-1:0] ss_dat               // RDPGPR read data
+    output wire [D-1:0] ss_dat,              // RDPGPR read data
+    //---------------------------------------//------------------------------------------
+    // The load slot (mips32_1 LOAD_SLOT)    // Description(s)
+    //---------------------------------------//------------------------------------------
+    input  wire         sl_byp_v = 1'b0,     // A load's value reaches RD's operands...
+    input  wire [O-1:0] sl_byp_adr = '0,     // ...for this register (below a write from EX)
+    input  wire [D-1:0] sl_byp_dat = '0
 );   
    
     //-----------------------------------------------------------------------------------
@@ -220,12 +226,17 @@ module registers
             // Capture operand values for the instruction entering RD this cycle
             // (use ID addresses), but keep operands aligned to held RD control
             // while stalled (use latched RD addresses).
+            // A load in the slot (LOAD_SLOT) reaches them too as its value arrives and while
+            // it waits for the write port; a write from EX in the same clock is later and wins.
             rd_a_dat <= (wb_c_val && c_wb_same_set && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_a_ra))
-                        ? wb_c_dat : c_gpr_a;
+                        ? wb_c_dat
+                        : (sl_byp_v && (sl_byp_adr != {O{1'b0}}) && (sl_byp_adr == c_a_ra)) ? sl_byp_dat : c_gpr_a;
             rd_b_dat <= (wb_c_val && c_wb_same_set && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_b_ra))
-                        ? wb_c_dat : c_gpr_b;
+                        ? wb_c_dat
+                        : (sl_byp_v && (sl_byp_adr != {O{1'b0}}) && (sl_byp_adr == c_b_ra)) ? sl_byp_dat : c_gpr_b;
             rd_c_dat <= (wb_c_val && c_wb_same_set && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == c_c_ra))
-                        ? wb_c_dat : c_gpr_c;
+                        ? wb_c_dat
+                        : (sl_byp_v && (sl_byp_adr != {O{1'b0}}) && (sl_byp_adr == c_c_ra)) ? sl_byp_dat : c_gpr_c;
             rd_h_dat <= wb_h_val ? wb_h_dat : h;
             rd_l_dat <= wb_l_val ? wb_l_dat : l;
         end
