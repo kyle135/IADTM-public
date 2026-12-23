@@ -104,6 +104,7 @@ that do not hold the pipeline is in
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
     - [9.3 Place and Route (FPGA)](#93-place-and-route-fpga)
+    - [9.4 Routed Layout on Nangate45](#94-routed-layout-on-nangate45)
   - [10. Open Items](#10-open-items)
   - [Design Gates](#design-gates)
   - [11. Revision History](#11-revision-history)
@@ -2369,6 +2370,37 @@ The same core inside the board builds, from their own routed reports:
 
 These tools stop improving once a clock is met, so the figures are what was built, not limits.
 
+### 9.4 Routed Layout on Nangate45
+
+![mips32_1 routed on Nangate45: the whole die and a close-up](doc/mips32_1_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 625 x 625 µm |
+| Cells, without fill and tap cells | 84,360 (7,828 sequential) |
+| Cell area, without fill and tap cells | 147,568 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | -16.32 ns (**misses 10 ns**) |
+| Worst hold slack | +0.033 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 14 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
+Timing repair was cut short (only the worst path) to keep the run to about an hour, so a longer run
+could do better.
+
+The FPU is not what limits it: leaving out the registers that feed the FPU, as
+[`sta_fpu_held.tcl`](syn/sta_fpu_held.tcl) does, gives the same worst slack. That path runs from
+`ex_pgpr_rd` to the output `o_icache_invalidate`; the worst one between registers (-14.83 ns) runs
+from `ex_pgpr_rd` to CP0's read data.
+
 ---
 
 ## 10. Open Items
@@ -2423,7 +2455,7 @@ Gates 0–13 are **Complete** — see the per-gate cross-references above and
 
 Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
 
-- Gate 14 — vendor place-and-route timing characterization (FPGA post-route measured on the XC7Z020, [§9.3](#93-place-and-route-fpga); ASIC numbers are pre-route estimates).
+- Gate 14 — vendor place-and-route timing characterization (FPGA post-route measured on the XC7Z020, [§9.3](#93-place-and-route-fpga); the sky130 numbers are pre-route estimates, and [§9.4](#94-routed-layout-on-nangate45) has a routed Nangate45 layout).
 - Gate 15 — the 4KEc map ([`doc/MIPS32_1_4KEC_R3000A_MAP.md`](doc/MIPS32_1_4KEC_R3000A_MAP.md)): step 1, the CP2 port, is done and passes `verilator_cop2_check`; step 2, the Release 2 instructions, is done and passes `verilator_r2_check` and the UVM `mips32_1_sequence_r2`; step 3, the 4KEc TLB, is done and passes `verilator_tlb_check`; step 6, the R3000A mode, is done and runs the PS1 (`cpu_trace` 66 of 66); the R3010 FPA and the R3000 TLB (`TLB_ENABLE`, PS1 `cpu_trace_tlb`) followed on 2026-12-12; step 4, the interrupt options, and step 5, LLAddr, RDHWR, Watch and Config3, are done and pass `verilator_interrupt_all` and `verilator_exception_check`; step 8, the big-endian option (`BIG_ENDIAN`), is done and passes `verilator_exception_check` T43 and T44; step 9, EJTAG debug mode (`EJTAG`), is done and passes T45 to T48; step 12, 1 KB pages (`SMALL_PAGES`), and step 13, the 32-entry TLB (`N = 32`), are done and pass `verilator_tlb_check`; step 14 runs the directed benches with the options built together (`verilator_full_check`) and the remaining settings (`verilator_options_check`) (`FEAT-051`).
 
 ---
@@ -2435,6 +2467,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.84 | 2026-12-22 | _pending_ | **Routed layout on Nangate45 (§9.4); no RTL change.** The default build misses 10 ns by 16.32 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 7.83 | 2026-12-22 | `046b46b` | The R3000A mode's operand forwarding leaves out SC, which is a Reserved Instruction there: a path from the TLB into the ALU goes (`FEAT-088`). No change in behaviour. | |
 | 7.82 | 2026-12-22 | `e1eb3c2` | **Shorter paths for the SGI 4D/70 on the Cyclone IV (`FEAT-088`).** New parameter `FP_CMP_STAGE` (default 0): the FPA's operand classes and compare results are registered, and C.cond, ABS and NEG take two clocks. In every build, RD's operand forwarding no longer waits for an exception in EX, which flushes RD anyway. `r3000_caches` picks its RAM address by the fetch's address phase. No other change in behaviour. | |
 | 7.81 | 2026-12-22 | `c28fed2` | **The R3000 TLB lookup is a 6-level tree (`FEAT-088`)**, where it was a 64-entry chain, for timing on the Cyclone IV. No change in behaviour. | |
