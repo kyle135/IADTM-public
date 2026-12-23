@@ -34,7 +34,7 @@ vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JO
 vl_run   = ./obj_dir_$(1)/V$(1)
 
 .PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
-	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 gate11_sim_ml505 gate11_sdf_ml505 \
+	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 \
 	gate12 gate12_sw gate13 timing_probe ce_check step_check
 
 help:
@@ -68,14 +68,11 @@ help:
 	@echo "  verilator_all                     - Compile + run mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  xilinx_all                        - Xilinx xsim target (shared tools.mk recipe)"
 	@echo "  questa_all                        - Questa target (shared tools.mk recipe)"
-	@echo "  gate11                            - Gate 11: lint, both simulations, OSU018 and ML505"
+	@echo "  gate11                            - Gate 11: lint, both simulations and OSU018"
 	@echo "  gate11_lint                       - Verilator -Wall lint of the RTL (zero warnings)"
-	@echo "  gate11_sim_sv2v                   - sw/ regression on sv2v's Verilog (what Yosys and XST read)"
+	@echo "  gate11_sim_sv2v                   - sw/ regression on sv2v's Verilog (what Yosys reads)"
 	@echo "  gate11_osu018                     - Yosys mapped to OSU018 + OpenSTA at the 30 ns i_clk"
 	@echo "  gate11_sim_osu018                 - sw/ regression on the OSU018 gate-level netlist"
-	@echo "  gate11_ml505                      - ISE 14.7 implementation + timing on the ML505's XC5VLX50T"
-	@echo "  gate11_sim_ml505                  - sw/ regression on the ML505 netlist (needs gate11_ml505)"
-	@echo "  gate11_sdf_ml505                  - The same netlist with its routed delays, in Questa (needs gate11_ml505)"
 	@echo "  gate12                            - Gate 12: system bring-up (ROM/RAM/I-O map) with the smoke and primes programs"
 	@echo "  gate13                            - Gate 13: instruction cycle counts vs the datasheet table (sw/timing_regression.py)"
 	@echo "  clean                             - Remove generated build artifacts"
@@ -178,28 +175,21 @@ GATE11_SV2V       ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
 GATE11_LIBERTY    ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
 GATE11_YOSYS      ?= $(shell which yosys 2>/dev/null)
 GATE11_OPENSTA    ?= $(shell which sta 2>/dev/null)
-GATE11_ISE_HOME   ?= $(XILINX_ISE_HOME)
-# The licence as tools.mk's XILINX_ISE_ENV passes it; without it MAP stops (BUG-081).
-GATE11_ISE         = env -u LD_LIBRARY_PATH XILINX=$(GATE11_ISE_HOME) \
-                     $(if $(wildcard $(XILINX_ISE_LICENSE)),LM_LICENSE_FILE=$(XILINX_ISE_LICENSE):$$LM_LICENSE_FILE)
-GATE11_ISE_BIN    := $(GATE11_ISE_HOME)/bin/lin64
-GATE11_ML505      := $(GATE11_OUT)/ml505
-GATE11_ML505_PART := xc5vlx50t-1-ff1136
 
-gate11: gate11_lint gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 gate11_sim_ml505
+gate11: gate11_lint gate11_sim_sv2v gate11_osu018 gate11_sim_osu018
 
 gate11_lint:
 	$(VERILATOR) --lint-only -Wall --top-module $(TOP_NAME) \
 		$(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
 
-# Yosys 0.30 and XST don't read the SystemVerilog directly; both take sv2v's output.
+# Yosys 0.30 doesn't read the SystemVerilog directly; it takes sv2v's output.
 gate11_sv2v: $(GATE11_V)
 $(GATE11_V): $(VERILOG_HDL_FILES)
 	@mkdir -p $(GATE11_OUT)
 	$(GATE11_SV2V) --top=$(TOP_NAME) -w $@ $(VERILOG_HDL_FILES)
 
-# The software regression on sv2v's output checks the conversion both synthesis flows
-# depend on.
+# The software regression on sv2v's output checks the conversion synthesis
+# depends on.
 gate11_sim_sv2v: $(GATE11_V)
 	cd sw && python3 run_regression.py --design ../$(GATE11_V)
 
@@ -233,51 +223,6 @@ GATE11_CELLS ?= $(dir $(GATE11_LIBERTY))osu018_stdcells.v
 gate11_sim_osu018:
 	cd sw && python3 run_regression.py --gate-level \
 		--design ../$(GATE11_OUT)/mot_68000_osu018.v $(GATE11_CELLS)
-
-# ML505 (XC5VLX50T, ISE 14.7): XST 14.7 rejects sv2v's `function automatic`, as in
-# iadtm_fpga/xilinx/ml505_xc5vlx50t, so the keyword is stripped (no function recurses).
-gate11_ml505: $(GATE11_V)
-	@mkdir -p $(GATE11_ML505)/xst/tmp
-	sed 's/function automatic /function /g' $(GATE11_V) > $(GATE11_ML505)/mot_68000.v
-	printf 'verilog work "mot_68000.v"\n' > $(GATE11_ML505)/mot_68000.prj
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/xst -ifn $(CURDIR)/syn/mot_68000_ml505.xst -ofn mot_68000.syr
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/ngdbuild -p $(GATE11_ML505_PART) \
-		-uc $(CURDIR)/syn/mot_68000_ml505.ucf mot_68000.ngc mot_68000.ngd
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/map -w -p $(GATE11_ML505_PART) \
-		-o mot_68000_map.ncd mot_68000.ngd mot_68000.pcf
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/par -w mot_68000_map.ncd mot_68000.ncd mot_68000.pcf
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/trce -v 10 -u 10 -o mot_68000.twr mot_68000.ncd mot_68000.pcf
-	@grep -A3 '^Slice Logic Utilization' $(GATE11_ML505)/mot_68000_map.mrp || true
-	@grep -E 'Timing summary|Timing errors|Score|Minimum period|Maximum frequency' $(GATE11_ML505)/mot_68000.twr
-	@grep -q 'Timing errors: 0' $(GATE11_ML505)/mot_68000.twr
-
-# The software regression on the placed and routed ML505 netlist, with our own models of
-# its cells and no delays: that XST built what the RTL says. Needs gate11_ml505 first.
-# netgen adds an SDF call and a glbl module, which Verilator has no use for.
-gate11_sim_ml505:
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/netgen -sim -ofmt verilog -w \
-		-pcf mot_68000.pcf mot_68000.ncd mot_68000_netgen.v > netgen.log
-	sed -e '/sdf_annotate/d' -e '/^endmodule/q' $(GATE11_ML505)/mot_68000_netgen.v > $(GATE11_ML505)/mot_68000_netlist.v
-	cd sw && python3 run_regression.py --design ../syn/mot_68000_ml505_cells.sv ../$(GATE11_ML505)/mot_68000_netlist.v
-
-# The same netlist with its routed delays and timing checks (SDF), in Questa at the 30 ns
-# it was constrained to, with ISE's own models read where ISE keeps them. Once with the
-# slowest delays (setup) and once with the fastest (hold). Needs gate11_ml505 first. Not part
-# of gate11: it needs Questa.
-GATE11_SIMPRIMS ?= $(GATE11_ISE_HOME)/verilog/src/simprims
-gate11_sdf_ml505:
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/netgen -sim -ofmt verilog -w \
-		-pcf mot_68000.pcf mot_68000.ncd mot_68000_max.v > netgen_max.log
-	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/netgen -sim -ofmt verilog -w -s min \
-		-pcf mot_68000.pcf mot_68000.ncd mot_68000_min.v > netgen_min.log
-	for c in max min; do \
-		sed -e '/sdf_annotate/d' -e '/^endmodule/q' $(GATE11_ML505)/mot_68000_$$c.v > $(GATE11_ML505)/mot_68000_sdf_$$c.v; \
-	done
-	cd sw && { for c in max min; do \
-		python3 run_regression.py --design ../$(GATE11_ML505)/mot_68000_sdf_$$c.v \
-			--sdf ../$(GATE11_ML505)/mot_68000_$$c.sdf --models $(GATE11_SIMPRIMS) --corner $$c \
-			> out/sdf_$$c.log 2>&1 & eval $$c=$$!; done; \
-		r=0; wait $$max || r=1; wait $$min || r=1; cat out/sdf_max.log out/sdf_min.log; exit $$r; }
 
 #------------------------------------------------------------------------------
 # Gate 12: system bring-up. The core in a 68000-style memory map (ROM, RAM, I/O, a /BERR

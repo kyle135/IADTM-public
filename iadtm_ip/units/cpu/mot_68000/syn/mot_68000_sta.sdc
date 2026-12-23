@@ -1,6 +1,5 @@
 # Author: Kyle D. Gilsdorf
-# Gate 11 timing constraints for OpenSTA (OSU018); syn/mot_68000_ml505.ucf is the
-# ISE equivalent.
+# Gate 11 timing constraints for OpenSTA (OSU018).
 #
 # i_clk runs at twice the CPU clock (one bus state per period). The target is the
 # fastest MC68000 speed grade, 16.67 MHz, so i_clk is 33.33 MHz: 30 ns.

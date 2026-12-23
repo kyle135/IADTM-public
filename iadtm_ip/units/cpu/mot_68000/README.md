@@ -49,7 +49,7 @@ shifts and bit operations (3), MOVE to/from SR/CCR and Scc/TAS on memory (4),
 PEA/LINK/UNLK/MOVEM (5), MULU/MULS/DIVU/DIVS (6), ADDX/SUBX/CMPM memory forms and
 the BCD instructions (7), STOP/RESET (8), and MOVEP (9). Every 68000 instruction
 now executes. Gate 11 closed synthesis: the RTL is lint-clean, and it meets a
-16.67 MHz CPU clock both on OSU018 standard cells and on the ML505's XC5VLX50T (see
+16.67 MHz CPU clock on OSU018 standard cells (see
 [Synthesis Results](#synthesis-results)). A third-party test, Ted Fried's MCL68
 opcode test, now runs clean in the regression, which completes Gate 10's deferred
 item (see [Current State](#current-state) for what it found and its errata). The
@@ -80,24 +80,15 @@ float followed in rev 1.40.
   (Gate 12's `mot_68000_system.sv` is a simulation system, not a board wrapper).
 - **The 30 ns `i_clk` still closes after Gate 13 and the clock enable** (`make gate11`,
   rerun at rev 1.40 on 2026-12-19), with less margin: OSU018 setup slack fell from +16.6 ns
-  to +7.7 ns, and on the ML505 PAR met 30 ns with a 29.968 ns minimum period (32 ps to spare). The added
+  to +7.7 ns. The added
   depth is where the bus request chain now runs through one state (the prefetch unit's
   demand read, the operand unit's chained requests, the cycle table feeding the timing
   governor).
 - **`ea_ext` has one result variable and no early `return`** (in
   `mot_68000_control_length_unit.sv`, `BUG-080` closed): sv2v turned the early returns into
   `_sv2v_jump` flags, and XST inferred six 3-bit latches from them. XST now infers none.
-- **The ML505 netlist is simulated with and without its delays.** `make gate11_sim_ml505`: the
-  placed and routed netlist runs the software regression on our own models of its cells.
-  `make gate11_sdf_ml505` (rev 1.40, Questa, about 15 minutes): the same netlist with the routed
-  delays from `netgen` and Xilinx's own cell models on a 30 ns `i_clk` runs the 17 directed
-  programs and the functional test at the maximum and at the minimum delays, with no setup,
-  hold or pulse-width violation and the RTL's bus-state counts. Its inputs change with the
-  bench's clock, not with a board's delays. As a control, programs still pass at 24 ns and fail
-  at 20 ns, with hold violations; most late data misses the checks' 0.2 ns window and shows
-  only as a failed program. Paths no program uses rest on `trce`. The first run without delays
-  found that XST 14.7 builds `>>>` as an unsigned shift without a warning, so the core has none:
-  use `>>` and fill in the sign.
+- **No `>>>` in the RTL.** XST 14.7 builds it as an unsigned shift without a warning; use `>>`
+  and fill in the sign.
 
 ### 3. Later gates
 
@@ -140,10 +131,9 @@ float followed in rev 1.40.
   `mot_68000_exception_tb` and `mot_68000_interrupt_tb` end at time 0 with exit status
   0 and no PASS line.
 - **Synthesis front ends (Gate 11):** keep the RTL within what all of these accept.
-  - Yosys 0.30's `read_verilog -sv` can't read unpacked-array ports, so Yosys and
-    XST both read sv2v v0.0.13's Verilog (`make gate11_sv2v`).
-  - XST 14.7 rejects `function automatic` (the flow strips the keyword, as the
-    ML505 board flow does), `%` by anything but a power of 2, and the `localparam`
+  - Yosys 0.30's `read_verilog -sv` can't read unpacked-array ports, so Yosys
+    reads sv2v v0.0.13's Verilog (`make gate11_sv2v`).
+  - XST 14.7, no longer a target, rejects `function automatic`, `%` by anything but a power of 2, and the `localparam`
     sv2v puts inside a generate loop.
   - Icarus 11 rejects an assignment pattern (`'{default: ...}`) as a port
     connection.
@@ -841,8 +831,7 @@ Gate 11 (synthesis closure) is complete; the numbers are under
     the stack unit's RTS encoding.
 - **Synthesis file list:** `inc/mot_68000_filelist.mk`, which every flow reads.
 - **Targets:** a 16.67 MHz CPU clock (a 30 ns `i_clk`; `syn/mot_68000_sta.sdc`),
-  mapped to OSU018 standard cells (Yosys, OpenSTA) and implemented on the ML505's
-  XC5VLX50T (ISE 14.7). Both meet it.
+  mapped to OSU018 standard cells (Yosys, OpenSTA), which meet it.
 - **Two changes for synthesis tools:**
   - The shift unit's ROXL/ROXR counts modulo 9, 17 and 33 are now conditional
     subtractions, because XST only accepts `%` by a power of 2.
@@ -850,7 +839,7 @@ Gate 11 (synthesis closure) is complete; the numbers are under
     time.
 - **The synthesized design runs the software:**
   - `run_regression.py --design` runs the suite on any mot_68000 netlist.
-  - sv2v's Verilog, which both synthesis flows read, passes all 20 runs with bus
+  - sv2v's Verilog, which Yosys reads, passes all 20 runs with bus
     counts identical to the RTL.
   - The OSU018 gate-level netlist also passes all 20, with the cells' `specify`
     delays and a 40 ns `i_clk`. It takes one extra bus state in every run, from
@@ -931,7 +920,7 @@ order they should be tackled.
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (10-19 clocks), `/BERR` in them too. `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). TAS's read-modify-write cycle and the address float (`o_adr_oe_n`) are modelled. | Synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
 | Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 18 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
-| Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
+| Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; and the software regression on both sv2v's output and the OSU018 gate-level netlist. It meets a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlist meets timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
 | Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,745 cases, 12 of them with a masked interrupt pending and 23 that end in a bus error. | Seven cases exceed the table, each by 2 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); Gate 14 (prefetch-queue fidelity). | Met except as listed: 1,738 of 1,745 cases meet the datasheet; the other seven are pinned to their measured excess. |
 
@@ -1497,10 +1486,9 @@ documented errata (see `sw/third_party/mcl68/`).
 Define Gate 11 as the synthesis-closure gate: zero-warning Verilator lint, a
 filelist under `inc/`, and mapped synthesis with timing met at the target CPU
 clock, mirroring the `mos_6502` synthesis section. Success criteria: documented
-area/timing results in this README. **Complete.** `make gate11` runs the lint, both
-syntheses and both simulations. The target is a 16.67 MHz CPU clock (30 ns `i_clk`):
+area/timing results in this README. **Complete.** `make gate11` runs the lint, the
+OSU018 synthesis and both simulations. The target is a 16.67 MHz CPU clock (30 ns `i_clk`):
 - **OSU018** (Yosys + OpenSTA, pre-layout) meets it with +8.6 ns of slack (2026-12-07; +16.6 ns at Gate 11).
-- **XC5VLX50T-1** (ML505, ISE 14.7) meets it after place and route.
 - The OSU018 gate-level netlist passes the whole software regression.
 
 Define Gate 12 as the system bring-up gate: integrate the core into a
@@ -1733,8 +1721,7 @@ For the same reason a system must not read the halt from its `/HALT` net: on the
 ## Synthesis Results
 
 Gate 11. Target: a 16.67 MHz CPU clock (the fastest MC68000 speed grade), so a
-30 ns `i_clk`, from `syn/mot_68000_sta.sdc` (OpenSTA; `syn/mot_68000_ml505.ucf`
-is the ISE equivalent):
+30 ns `i_clk`, from `syn/mot_68000_sta.sdc` (OpenSTA):
 - `/RESET` is a false path;
 - bus inputs have no external input delay, and outputs no output delay, so every
   path through the core, pin to pin included, is timed against one period.
@@ -1747,9 +1734,6 @@ make gate11_lint        # verilator --lint-only -Wall: zero warnings
 make gate11_sim_sv2v    # software regression on sv2v's Verilog
 make gate11_osu018      # Yosys -> OSU018, OpenSTA at 30 ns
 make gate11_sim_osu018  # software regression on the gate-level netlist
-make gate11_ml505       # ISE 14.7 on the XC5VLX50T-1FF1136
-make gate11_sim_ml505   # software regression on the ML505 netlist
-make gate11_sdf_ml505   # the same netlist with its routed delays, in Questa (not part of make gate11)
 ```
 
 Outputs go to `syn/out/` (git-ignored); the scripts are in `syn/`.
@@ -1799,26 +1783,6 @@ be manufactured, and only its typical corner was timed.
 
 Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
 layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
-
-### ML505: XC5VLX50T-1FF1136 (ISE 14.7)
-
-XST reads sv2v's Verilog (with `function automatic` stripped, as in the ML505 board
-flow), then `ngdbuild`, `map`, `par` and `trce` run with `syn/mot_68000_ml505.ucf`.
-No pin locations are given, because this characterises the core alone.
-
-| Metric | Value |
-| --- | --- |
-| Slice LUTs | 12,604 of 28,800 (43%) |
-| Slice registers | 2,315 of 28,800 (8%): 2,314 flip-flops and one latch-thru (a route-through, not a latch) |
-| Occupied slices | 4,449 of 7,200 (61%) |
-| DSP48E | 2 of 48 (the MULU/MULS multiplier) |
-| Bonded IOBs | 65 of 480 |
-| Timing at 30 ns | All constraints met: minimum period 29.968 ns (33.37 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
-
-PAR stops improving once a constraint is met, so 29.968 ns is not the part's limit;
-XST's own estimate before placement is 20.59 ns (48.6 MHz). Figures from the 2026-12-19
-run at rev 1.40 (2026-12-07, after the `BUG-080` fix: 11,278 LUTs, 2,253 registers,
-29.901 ns; Gate 11 itself: 10,373 LUTs, 1,786 registers, 28.928 ns).
 
 ## Cycle Timing (Gate 13)
 
