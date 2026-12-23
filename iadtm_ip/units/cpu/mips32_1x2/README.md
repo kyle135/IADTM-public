@@ -1526,7 +1526,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
-| 1.6 | 2026-12-22 | _pending_ | **Routed layout on Nangate45 (§9.4); no RTL change.** The complex misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
+| 1.6 | 2026-12-22 | `05c90b40c` | **Routed layout on Nangate45 (§9.4); no RTL change.** The complex misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 1.5 | 2026-12-21 | `c5483a3` | **DDR at physical `0x0000_0000`, boot ROM contents in synthesis builds.** The data decoder's DDR window moves from `0x8000_0000`, which the MMU never makes from `kseg0` or `kseg1`, to `0x0000_0000`. `ahb_decoder` selects a slave only as `HREADY` ends the address phase. With `SYNTHESIS` (not ISE) `boot_rom_ahb` reads `boot_rom_image_pkg`. New `mips32_1x2_ddr_tb` and `boot_rom_image_tb`; the first found three faults in the shared D-cache (sub-word stores cleared the other bytes, a transfer accepted as another completed was lost, an extra read after a fill corrupted the next miss), fixed in `ahb_direct_mapped_cache` and `direct_mapped_cache_controller`. `make verilator_all`'s benches pass (Verilator 5.052). Not synthesized. | `BUG-094`, `BUG-095` |
 | 1.4 | 2026-12-19 | `caac718c` | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
 | 1.3 | 2026-12-19 | `b14ad0df` | **32-entry TLB (FEAT-051 step 13).** Parameter `TLB_ENTRIES` (default 16) passes to every core. | |
