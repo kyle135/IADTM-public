@@ -11,7 +11,7 @@
 // Block b's bytes: from the file +SD_IMAGE=<file> (IMAGE parameter) at 512 b (zeros past
 // its end), else pattern(b, i). FAIL_BLOCK >= 0: CMD17 of that block answers R1 0x04
 // (an error); ABSENT: MISO stays high (no card). MOSI is sampled as SCLK rises; MISO
-// changes MISO_DLY ns after it falls. o_reads counts blocks sent, o_bad_adr misaligned byte
+// changes MISO_DLY ns (or +SD_MISO_DLY=n) after it falls. o_reads counts blocks sent, o_bad_adr misaligned byte
 // addresses, o_setups CMD0s, o_cuts the times CS rose inside a data block.
 // Before its first CMD0 the card answers nothing; i_replug (a pulse) takes it back there, as
 // a card swapped. KEEP_CUT: a block cut off by CS is not dropped, its rest is the answer to
@@ -44,6 +44,8 @@ module tg16_sd_card_model #(
 
     int    fd = 0;
     string name;
+    real   miso_dly = MISO_DLY;                // +SD_MISO_DLY=n (ns) overrides it
+    int    miso_ns;
     initial begin
         miso = 1'b1; o_reads = 0; o_bad_adr = 0; o_setups = 0; o_cuts = 0;
         if (START_CUT) begin
@@ -53,6 +55,7 @@ module tg16_sd_card_model #(
         name = IMAGE;
         void'($value$plusargs("SD_IMAGE=%s", name));
         void'($value$plusargs("SD_ACMD41_BUSY=%d", acmd41_left));   // A slow card's setup
+        if ($value$plusargs("SD_MISO_DLY=%d", miso_ns)) miso_dly = miso_ns;
         if (name != "") begin
             fd = $fopen(name, "rb");
             if (fd == 0) $fatal(1, "tg16_sd_card_model: cannot open %s", name);
@@ -150,13 +153,13 @@ module tg16_sd_card_model #(
             if (q.size() == 0) block = 0;
         end
         else            tx_sh = {tx_sh[6:0], 1'b1};
-        miso <= #(MISO_DLY) tx_sh[7];
+        miso <= #(miso_dly) tx_sh[7];
     end
     always @(posedge cs) begin
         nbits = 0; ncmd = 0;
         if (block) o_cuts++;
         if (!(block && KEEP_CUT)) begin q.delete(); block = 0; streaming = 0; end
-        miso <= #(MISO_DLY) 1'b1;
+        miso <= #(miso_dly) 1'b1;
     end
     always @(posedge i_replug) begin
         spi = 0; idle = 1; app = 0; block = 0; streaming = 0; q.delete(); ncmd = 0; nbits = 0;

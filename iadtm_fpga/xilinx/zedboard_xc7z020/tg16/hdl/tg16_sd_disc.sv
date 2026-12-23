@@ -26,9 +26,13 @@
 //      bitstream left inside a block. A 1 GB SDSC card, deselected inside a block, keeps the
 //      rest of it and gives it as the answer to the next commands (seen 2026-12-09).
 //
-//      MISO is registered once, at the clock SCLK rises: it is the card's bit from the
-//      falling edge HALF_FAST - 1 clocks earlier (HALF_FAST >= 2; at 2, 46 ns at 21.5 MHz
-//      against the card's 14 ns output delay). At 5.37 MHz a sector's five blocks take
+//      MISO is registered once and sampled at the end of SCLK's high phase, in the clock
+//      SCLK falls: the card's bit from the falling edge before, so it has a whole SCLK
+//      period less one clock to come back through SCLK's pad, the card (up to 14 ns) and
+//      MISO's pad: 140 ns on the TurboDuo (21.5 MHz, HALF_FAST 2), 148 ns on the PS1
+//      (33.9 MHz, HALF_FAST 3). Before 2026-12-23 it sampled as SCLK rose, which left half
+//      a period less one clock (46 and 59 ns); the SD pins are false paths, so that margin
+//      changed with each build (BUG-101). At 5.37 MHz a sector's five blocks take
 //      about 4 ms plus the card's access times, under the drive's 16 ms a sector and CD
 //      audio's 13 ms.
 //
@@ -107,15 +111,15 @@ module tg16_sd_disc
             end
         end else if (r_div == r_half) begin
             r_div <= '0;
-            if (!o_sclk) begin                          // rising edge: sample
+            if (!o_sclk) begin                          // rising edge
                 o_sclk <= 1'b1;
-                r_sh   <= {r_sh[6:0], r_miso};
-            end else begin                              // falling edge: next bit
+            end else begin                              // falling edge: sample, next bit
                 o_sclk <= 1'b0;
+                r_sh   <= {r_sh[6:0], r_miso};
                 if (r_bit == 3'd7) begin
-                    r_active <= 1'b0; r_done <= 1'b1; r_rx <= r_sh; o_mosi <= 1'b1;
+                    r_active <= 1'b0; r_done <= 1'b1; r_rx <= {r_sh[6:0], r_miso}; o_mosi <= 1'b1;
                 end else begin
-                    r_bit <= r_bit + 3'd1; o_mosi <= r_sh[7];
+                    r_bit <= r_bit + 3'd1; o_mosi <= r_sh[6];
                 end
             end
         end else

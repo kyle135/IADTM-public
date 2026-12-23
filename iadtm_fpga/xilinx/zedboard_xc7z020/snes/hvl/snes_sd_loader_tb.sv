@@ -20,6 +20,8 @@ module snes_sd_loader_tb;
 
     wire cs, sclk, mosi;
     logic miso = 1'b1;
+    int   miso_dly = 5;                             // ns after SCLK falls: +MISO_DLY=n
+    initial void'($value$plusargs("MISO_DLY=%d", miso_dly));
     wire we, hirom, busy, loaded, none, err;
     wire [15:0] blocks;
     wire [3:0] sram;
@@ -99,9 +101,9 @@ module snes_sd_loader_tb;
     always @(negedge sclk) if (!cs) begin
         if (nbits == 0) tx_sh = (q.size() > 0) ? q.pop_front() : 8'hFF;
         else            tx_sh = {tx_sh[6:0], 1'b1};
-        miso <= #5 tx_sh[7];
+        miso <= #(miso_dly) tx_sh[7];
     end
-    always @(posedge cs) begin nbits = 0; ncmd = 0; q.delete(); miso <= #5 1'b1; end
+    always @(posedge cs) begin nbits = 0; ncmd = 0; q.delete(); miso <= #(miso_dly) 1'b1; end
     always @(negedge cs) begin tx_sh = 8'hFF; end
 
     //-----------------------------------------------------------------------------------

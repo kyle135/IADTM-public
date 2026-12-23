@@ -165,12 +165,14 @@ cart_check:
 	$(VERILATOR_BENCH) --top-module tg16_ddr_cart_tb --Mdir $(CART_SIM) -o sim \
 		$(TG16_ROOT)/hdl/tg16_ddr_cart.sv $(TG16_ROOT)/hvl/tg16_axi3_ddr_model.sv $(TG16_ROOT)/hvl/tg16_ddr_cart_tb.sv
 	$(CART_SIM)/sim
-# The SD disc against modelled cards (SDHC, v1, a failing block, none)
+# The SD disc against modelled cards (SDHC, v1, a failing block, none), then again with MISO
+# 80 ns late after SCLK falls (BUG-101: a sample at SCLK's rise allowed about 46)
 sd_check:
 	mkdir -p $(SD_SIM)
 	$(VERILATOR_BENCH) --top-module tg16_sd_disc_tb --Mdir $(SD_SIM) -o sim \
 		$(TG16_ROOT)/hdl/tg16_sd_disc.sv $(TG16_ROOT)/hvl/tg16_sd_card_model.sv $(TG16_ROOT)/hvl/tg16_sd_disc_tb.sv
 	$(SD_SIM)/sim
+	$(SD_SIM)/sim +SD_MISO_DLY=80
 OLED_SIM := $(BUILD_DIR)/oled_sim
 oled_check:
 	mkdir -p $(OLED_SIM)

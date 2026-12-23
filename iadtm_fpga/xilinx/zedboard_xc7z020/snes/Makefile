@@ -68,7 +68,9 @@ BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 VERILATOR_BENCH := $(VERILATOR) --binary --sv --timing -O2 -Wno-fatal -Wno-TIMESCALEMOD -j 8
 
 # The SD loader against a modelled card: an SDHC card with a LoROM image, a v1 card with a
-# HiROM image, and a card without the marker (the loader must leave the ROM alone)
+# HiROM image, and a card without the marker (the loader must leave the ROM alone); then
+# the first two with MISO 150 ns late after SCLK falls (BUG-101: a sample at the rise
+# allowed about 93)
 SD_SIM := $(BUILD_DIR)/sd_sim
 sd_check:
 	mkdir -p $(SD_SIM)
@@ -86,6 +88,8 @@ sd_check:
 	$(SD_SIM)/sim +IMG=$(SD_SIM)/small.hex +EXPECT=loaded
 	$(SD_SIM)/sim +IMG=$(SD_SIM)/big.hex +EXPECT=none
 	$(SD_SIM)/sim +IMG=$(SD_SIM)/blank.hex +EXPECT=none
+	$(SD_SIM)/sim +IMG=$(SD_SIM)/lorom.hex +EXPECT=loaded +MISO_DLY=150
+	$(SD_SIM)/sim +IMG=$(SD_SIM)/hirom.hex +EXPECT=loaded +V1 +MISO_DLY=150
 
 # The DDR cartridge's cache against a modelled HP port (random handshakes and latency)
 CART_SIM := $(BUILD_DIR)/cart_sim
