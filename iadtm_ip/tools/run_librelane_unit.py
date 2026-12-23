@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import sys
 
+import librelane_clocks
 import slang_reset_ties
 
 
@@ -58,25 +59,16 @@ def yosys_quote(value: Path | str) -> str:
     return json.dumps(str(value))
 
 
-def find_clock_ports(
-    ports: dict[str, dict[str, object]], requested: str
-) -> str | list[str] | None:
-    requested_ports = requested.split()
-    if requested_ports and all(
-        name in ports and ports[name].get("direction") == "input"
-        for name in requested_ports
-    ):
-        return requested_ports[0] if len(requested_ports) == 1 else requested_ports
-
-    input_ports = {
-        name.lower(): name
-        for name, attributes in ports.items()
-        if attributes.get("direction") == "input"
-    }
+def requested_clock_ports(ports: dict[str, dict[str, object]], requested: str) -> list[str]:
+    """The names in LIBRELANE_CLOCK_PORT, if all are inputs, or else a usual clock name."""
+    names = requested.split()
+    inputs = {name.lower(): name for name, port in ports.items() if port.get("direction") == "input"}
+    if names and all(name in inputs.values() for name in names):
+        return names
     for candidate in ("clk", "i_clk", "clk_i", "clock", "i_clock", "clock_i", "hclk", "pclk", "aclk"):
-        if candidate in input_ports:
-            return input_ports[candidate]
-    return None
+        if candidate in inputs:
+            return [inputs[candidate]]
+    return []
 
 
 def parse_required_cells(requirements: list[str]) -> dict[str, int]:
@@ -180,7 +172,15 @@ def main() -> int:
 
     elaborated = json.loads(design_json.read_text())
     ports = elaborated.get("modules", {}).get(args.top, {}).get("ports", {})
-    clock_port = find_clock_ports(ports, args.clock_port)
+    requested = requested_clock_ports(ports, args.clock_port)
+    clocks = librelane_clocks.trace_clocks(elaborated, args.top)
+    if args.sdc_file or not clocks.ports:
+        # The unit's own SDC says what is a clock; a design with no registers has none to find
+        clock_ports = requested
+    else:
+        clock_ports = [name for name in requested if name in clocks.ports]
+        clock_ports += [name for name in clocks.ports if name not in clock_ports]
+    clock_port = clock_ports[0] if len(clock_ports) == 1 else clock_ports or None
     relative_verilog = normalized_verilog.relative_to(design_dir).as_posix()
     config = {
         "DESIGN_NAME": args.top,
@@ -202,6 +202,12 @@ def main() -> int:
         sdc_file = args.sdc_file.resolve()
         if not sdc_file.is_file():
             raise SystemExit(f"missing SDC file: {sdc_file}")
+        config["PNR_SDC_FILE"] = str(sdc_file)
+        config["SIGNOFF_SDC_FILE"] = str(sdc_file)
+    elif clocks.ports and (len(clock_ports) > 1 or clocks.divided):
+        # LibreLane's default SDC constrains the first clock port only
+        sdc_file = prep_dir / "clocks.sdc"
+        librelane_clocks.write_sdc(sdc_file, clock_ports, clocks.divided)
         config["PNR_SDC_FILE"] = str(sdc_file)
         config["SIGNOFF_SDC_FILE"] = str(sdc_file)
     macro_views = {
@@ -232,7 +238,14 @@ def main() -> int:
             config[key] = value
     config_path.write_text(json.dumps(config, indent=2) + "\n")
     print(f"[LibreLane] Config: {config_path}", flush=True)
-    print(f"[LibreLane] Clock: {clock_port or 'none'}", flush=True)
+    print(f"[LibreLane] Clock: {' '.join(clock_ports) or 'none'}", flush=True)
+    if not args.sdc_file:
+        for clock in clocks.divided:
+            print(f"[LibreLane] Divided clock: {clock.names[0]} from {' '.join(clock.sources)}, "
+                  "constrained at half its rate", flush=True)
+        for name in clocks.unknown:
+            print(f"[LibreLane] WARNING: registers clocked by {name} are not constrained; "
+                  "name an SDC in LIBRELANE_SDC_FILE", flush=True)
 
     if args.prepare_only:
         return 0

@@ -415,6 +415,10 @@ ifeq ($(origin LIBRELANE_TOP)$(origin FPGA_SYNTH_TOP),undefinedfile)
 LIBRELANE_TOP = $(FPGA_SYNTH_TOP)
 endif
 LIBRELANE_TOP ?= $(UNIT_NAME)
+# The clocks are traced from the registers (librelane_clocks.py, BUG-097): every port that
+# clocks something is constrained, whatever its name, and so is a clock divided by a flip-flop.
+# LIBRELANE_CLOCK_PORT puts a port first, and is the clock of a design with no registers. A
+# unit whose clocks need more than that names its own LIBRELANE_SDC_FILE, used as it is.
 LIBRELANE_CLOCK_PORT ?= clk
 LIBRELANE_CLOCK_PERIOD ?= 10
 LIBRELANE_SDC_FILE ?=

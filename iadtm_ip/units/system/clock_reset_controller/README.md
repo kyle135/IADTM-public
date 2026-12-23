@@ -216,11 +216,16 @@ another is still on), the glitch monitor reports three 1 ns phases and the bench
 context): completes with no errors or critical warnings; 186 LUTs, 118 registers, 6 BUFGs.
 The only warning is that `o_pready` is a constant 1.
 
-**Not yet done:** formal CDC/RDC sign-off (`hvl/cdc_rdc/`), board timing constraints, a
-LibreLane run, and hardware.
+**Not yet done:** formal CDC/RDC sign-off (`hvl/cdc_rdc/`), board timing constraints,
+and hardware.
+
+**LibreLane (2026-12-22).** `make librelane` (LibreLane 3.0.17, sky130_fd_sc_hd, 10 ns on all three
+clocks, taken as asynchronous): the flow completes and meets hold. Worst setup slack is +1.30 ns at
+tt and **-0.63 ns at ss** (100C, 1.60 V), from `i_paddr` to `o_prdata`.
 
 ## Revision History
 
 | Date | Change |
 |------|--------|
 | 2026-12-05 | New unit: RTL, directed bench (74 checks), Vivado out-of-context synthesis |
+| 2026-12-22 | First LibreLane run recorded; it misses setup at the slow corner |

@@ -334,7 +334,14 @@ Use two sub-sections: Flow (§9.1) and LibreLane Results (§9.2).
   overrides their defaults. `LIBRELANE_TOP` defaults to the unit's
   `FPGA_SYNTH_TOP` when the Makefile sets one before including `tools.mk`, and
   to `UNIT_NAME` otherwise; it may name several tops, prepared one after
-  another. The repository-wide preparation check is
+  another. The clocks are traced from the design's registers, so
+  `LIBRELANE_CLOCK_PORT` is not needed for a clock with an unusual name: with
+  several clock ports, or a clock divided by a flip-flop, the runner writes
+  `.librelane_prep/<top>_native/clocks.sdc` with all of them, ports
+  asynchronous to each other and a divided clock at half its source. A unit
+  that needs other constraints names its file in `LIBRELANE_SDC_FILE`. Check
+  the `Clock:` line and any `WARNING` the runner prints. The repository-wide
+  preparation check is
   `make -C iadtm_ip librelane-prepare`; it skips directories marked with
   `NO_HDL.md`. On a host without the `/NAS` tool installs, set
   `LIBRELANE_PYTHON`, `LIBRELANE_PREPROCESS_YOSYS` (a Yosys with the slang
