@@ -50,6 +50,7 @@ complex-level integration and bring-up are still in progress.
 9. [Synthesis Results](#9-synthesis-results)
    - 9.1 [Flow](#91-flow)
    - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
+   - 9.4 [Routed Layout on Nangate45](#94-routed-layout-on-nangate45)
 10. [Bring-Up / Integration Plan](#10-bring-up--integration-plan)
     - 10.1 [Memory Map](#101-memory-map)
     - 10.2 [SMP Status](#102-smp-status)
@@ -989,6 +990,35 @@ Typical corner, 10 ns clock. The design does not meet 10 ns.
 - **The reports' overall worst slack** (-309.43 ns and -114.63 ns) is the reset input, which
   drives thousands of flip-flops without buffers before placement.
 
+### 9.4 Routed Layout on Nangate45
+
+![mips32_1x2 routed on Nangate45: the whole die and a close-up](doc/mips32_1x2_layout_nangate45.png)
+
+The two-core complex placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 904 x 904 µm |
+| Cells, without fill and tap cells | 172,935 (17,322 sequential) |
+| Cell area, without fill and tap cells | 308,375 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | -15.85 ns (**misses 10 ns**) |
+| Worst hold slack | +0.006 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 16 over maximum fanout, 13 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
+Timing repair was cut short (only the worst path) to keep the run to about an hour and a half, so a longer run
+could do better.
+
+The FPU is not the limit: with every path into or out of its registers left out, the worst slack is
+-15.82 ns, from `ex_pgpr_rd` to the program counter in core 0.
+
 ---
 
 ## 10. Bring-Up / Integration Plan
@@ -1496,6 +1526,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 1.6 | 2026-12-22 | _pending_ | **Routed layout on Nangate45 (§9.4); no RTL change.** The complex misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 1.5 | 2026-12-21 | `c5483a3` | **DDR at physical `0x0000_0000`, boot ROM contents in synthesis builds.** The data decoder's DDR window moves from `0x8000_0000`, which the MMU never makes from `kseg0` or `kseg1`, to `0x0000_0000`. `ahb_decoder` selects a slave only as `HREADY` ends the address phase. With `SYNTHESIS` (not ISE) `boot_rom_ahb` reads `boot_rom_image_pkg`. New `mips32_1x2_ddr_tb` and `boot_rom_image_tb`; the first found three faults in the shared D-cache (sub-word stores cleared the other bytes, a transfer accepted as another completed was lost, an extra read after a fill corrupted the next miss), fixed in `ahb_direct_mapped_cache` and `direct_mapped_cache_controller`. `make verilator_all`'s benches pass (Verilator 5.052). Not synthesized. | `BUG-094`, `BUG-095` |
 | 1.4 | 2026-12-19 | `caac718c` | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
 | 1.3 | 2026-12-19 | `b14ad0df` | **32-entry TLB (FEAT-051 step 13).** Parameter `TLB_ENTRIES` (default 16) passes to every core. | |
