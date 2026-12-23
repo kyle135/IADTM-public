@@ -72,10 +72,41 @@ and is marked **Complete**.
 
 - None for the wrapper.
 
+## Routed Layout on Nangate45
+
+![mips32_1x1 routed on Nangate45: the whole die and a close-up](doc/mips32_1x1_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 619 x 619 µm |
+| Cells, without fill and tap cells | 84,045 (7,813 sequential) |
+| Cell area, without fill and tap cells | 146,220 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | -14.09 ns (**misses 10 ns**) |
+| Worst hold slack | +0.030 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 10 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
+Timing repair was cut short (only the worst path) to keep the run to about an hour, so a longer run
+could do better.
+
+As in [`mips32_1`](../mips32_1/README.md#94-routed-layout-on-nangate45), the FPU is not the limit:
+leaving out the registers that feed it gives the same worst slack. That path runs from
+`ex_pgpr_rd` to CP0's read data.
+
 ## Revision History
 
 | Date | Change | Engineer |
 |------|--------|----------|
+| 2026-12-22 | Routed layout on Nangate45: picture, size and timing (misses 10 ns by 14.09 ns at the typical corner, with timing repair cut short). No RTL change. | Kyle D. Gilsdorf |
 | 2026-12-19 | `SMALL_PAGES` (1 KB TLB pages, default 0) and `TLB_ENTRIES` (16 or 32, default 16) pass to the core. | Kyle D. Gilsdorf |
 | 2026-12-17 | `FPU_ENABLE` passes to the core (default 1); the ML505 sets 0 to fit (BUG-090). | Kyle D. Gilsdorf |
 | 2026-12-16 | FEAT-086: the EJTAG TAP ports `ej_*` brought out; the A-E4GX and ML505 tops and the bench tie `ej_trst_n` low. | Kyle D. Gilsdorf |
