@@ -35,8 +35,16 @@
 //        smpc_button   SR's RESB follows the button at each V-blank start; RESDISA (the
 //                      power-on state): no NMI; RESENAB: one NMI after the button is held
 //                      for 3 V-blank starts, none for 2, one per press
+//        smpc_peri     INTBACK's peripheral data (Gate 9, doc/SS_GATE9.md): the status
+//                      part then continue (IREG0 bit 7 inverted), the peripheral data
+//                      alone, break, time over at the V-blank start, a write that
+//                      doesn't invert bit 7; port modes 15-byte, 255-byte and 0-byte on
+//                      either port; no pad, one, two; every button alone; SR, SF and the
+//                      interrupts. The bytes expected come from the SMPC manual's tables
+//                      here (table 3.10, the digital device; figure 3.14, the port
+//                      status), not from the DUT's input order.
 //      Failures accumulate; a nonzero count ends with $fatal.
-//  Date:        2026-12-16
+//  Date:        2026-12-23 (Gate 9: smpc_peri)
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -57,13 +65,14 @@ module ss_smpc_tb;
     logic [7:0] wdat = '0, rdat;
     logic       ready, slave_on, snd_on, cd_on, clk352, sys_reset, dev_reset, nmi, irq;
     logic       pad_irq;
+    logic [15:0] pad1 = '0, pad2 = '0;
 
     ss_smpc #(.SMPC_HZ(HZ), .LONG_CLOCKS(LONG), .AREA(4'hC)) dut (
         .i_clk(clk), .i_ce(ce), .i_rst_n(rst_n),
         .i_req(req), .i_ofs(ofs), .i_we(we), .i_wdat(wdat), .o_ready(ready), .o_rdat(rdat),
         .o_slave_on(slave_on), .o_snd_on(snd_on), .o_cd_on(cd_on), .o_clk352(clk352),
         .o_sys_reset(sys_reset), .o_dev_reset(dev_reset), .o_nmi(nmi), .o_irq(irq),
-        .o_pad_irq(pad_irq), .i_vblank_in(vblank_in), .i_pad1(16'h0), .i_pad2(16'h0),
+        .o_pad_irq(pad_irq), .i_vblank_in(vblank_in), .i_pad1(pad1), .i_pad2(pad2),
         .i_reset_btn(btn));
 
     int errors = 0;
@@ -224,6 +233,125 @@ module ss_smpc_tb;
                            e.y, e.mo, e.d, wday(e), e.h, e.mi, e.s));
         else $display("check smpc_rtc %s: %04d-%02d-%02d %02d:%02d:%02d (wday %0d)", name,
                       e.y, e.mo, e.d, e.h, e.mi, e.s, wday(e));
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Pads. A pad is its buttons by name; pad_in() is the DUT's input (ss.sv's order),
+    // pad_bytes() the manual's: table 3.10, 1st data bits 7-0 Right, Left, Down, Up,
+    // Start, A, C, B; 2nd data bits 7-3 R, X, Y, Z, L; pressed = 0. The 2nd byte's bits
+    // 2-0 are not named there and are expected as 1 (VERIFY B).
+    //-----------------------------------------------------------------------------------
+    typedef enum int { B_RIGHT, B_LEFT, B_DOWN, B_UP, B_START, B_A, B_C, B_B,
+                       B_R, B_X, B_Y, B_Z, B_L, B_N } btn_t;
+    typedef logic [B_N-1:0] pad_t;              // 1 = pressed, by btn_t
+    function automatic logic [15:0] pad_in(input pad_t p, input logic on);
+        pad_in = {p[B_RIGHT], p[B_LEFT], p[B_DOWN], p[B_UP], p[B_START], p[B_A], p[B_C], p[B_B],
+                  p[B_R], p[B_X], p[B_Y], p[B_Z], p[B_L], 2'b00, on};
+    endfunction
+    function automatic logic [15:0] pad_bytes(input pad_t p);
+        // table 3.10's columns, bit 7 first
+        btn_t d1 [8] = '{B_RIGHT, B_LEFT, B_DOWN, B_UP, B_START, B_A, B_C, B_B};
+        btn_t d2 [5] = '{B_R, B_X, B_Y, B_Z, B_L};
+        logic [7:0] b1 = 8'hFF, b2 = 8'hFF;
+        for (int k = 0; k < 8; k++) if (p[d1[k]]) b1[7-k] = 1'b0;
+        for (int k = 0; k < 5; k++) if (p[d2[k]]) b2[7-k] = 1'b0;
+        return {b1, b2};
+    endfunction
+    // A port's expected bytes: nothing in 0-byte mode (11), H'F0 empty (figure 3.14:
+    // multitap ID F, no connector), else H'F1 (directly connected), ID H'02 (table 3.10:
+    // type 0, 2 bytes) and the data
+    typedef struct { logic [7:0] b [5]; int n; } port_t;
+    function automatic port_t port_bytes(input pad_t p, input logic on, input logic [1:0] md);
+        port_t r;
+        logic [15:0] d = pad_bytes(p);
+        r.n = 0;
+        if (md == 2'b11) return r;
+        if (!on) begin r.b[0] = 8'hF0; r.n = 1; return r; end
+        r.b[0] = 8'hF1; r.b[1] = 8'h02; r.b[2] = d[15:8]; r.b[3] = d[7:0]; r.n = 4;
+        return r;
+    endfunction
+
+    // Wait for SF to clear (at most t i_ce); returns the i_ce counted
+    task automatic wait_sf(input int t, output int k);
+        k = 0;
+        forever begin
+            @(posedge clk);
+            if (ce) k++;
+            #1;
+            if (!dut.r_sf || k > t) break;
+        end
+    endtask
+
+    // The peripheral data with these pads and IREG1 port modes, and its checks. use:
+    // 0 status then continue, 1 the data alone, 2 status then break, 3 status then time
+    // over, 4 status, a write without the inversion, then continue
+    task automatic peri(input pad_t p1, input logic on1, input pad_t p2, input logic on2,
+                        input logic [1:0] md1, input logic [1:0] md2, input int use_,
+                        input string name);
+        logic [7:0] d, ir1 = {md2, md1, 4'b1000};
+        logic [7:0] ex [10];
+        port_t a, b;
+        int ne = 0, k, irqs0;
+        logic [7:0] keep [10];
+        pad1 = pad_in(p1, on1); pad2 = pad_in(p2, on2);
+        a = port_bytes(p1, on1, md1); b = port_bytes(p2, on2, md2);
+        for (int j = 0; j < a.n; j++) ex[ne++] = a.b[j];
+        for (int j = 0; j < b.n; j++) ex[ne++] = b.b[j];
+        irqs0 = irqs;
+        for (int j = 0; j < 10; j++) rd(o_oreg(j), keep[j]);
+        wr(o_ireg(0), use_ == 1 ? 8'h00 : 8'h01); wr(o_ireg(1), ir1); wr(o_ireg(2), 8'hF0);
+        wr(O_SF, 8'h01);
+        wr(O_COMREG, 8'h10);
+        if (use_ != 1) begin
+            // the status part: its interrupt, PDE in SR, SF still set
+            k = 0;
+            while (irqs == irqs0 && k < 2000) begin @(posedge clk); if (ce) k++; end
+            repeat (8) @(posedge clk);
+            if (irqs != irqs0 + 1) fail({"smpc_peri: no status interrupt, ", name});
+            rd(O_SR, d);
+            if (d != 8'h60) fail($sformatf("smpc_peri: %s: SR %02x after the status, want 60", name, d));
+            rd(O_SF, d);
+            if (!d[0]) fail({"smpc_peri: SF clear after the status with PEN, ", name});
+            for (int j = 0; j < 10; j++) rd(o_oreg(j), keep[j]);
+            repeat (200) @(posedge clk);
+            if (!dut.r_sf) fail({"smpc_peri: SF cleared while waiting, ", name});
+            if (use_ == 2) begin
+                wr(o_ireg(0), 8'h41);           // break (bit 7 unchanged)
+            end else if (use_ == 3) begin
+                vblank(1'b0);                   // time over
+            end else begin
+                if (use_ == 4) begin
+                    wr(o_ireg(0), 8'h01);       // bit 7 not inverted: still on hold
+                    repeat (300) @(posedge clk);
+                    if (!dut.r_sf || irqs != irqs0 + 1)
+                        fail({"smpc_peri: a write without the inversion went on, ", name});
+                end
+                wr(o_ireg(0), 8'h81);           // continue: bit 7 inverted
+            end
+        end
+        wait_sf(1300, k);
+        repeat (8) @(posedge clk);
+        if (dut.r_sf) fail({"smpc_peri: SF still set at the end, ", name});
+        if (use_ == 2 || use_ == 3) begin
+            if (irqs != irqs0 + 1) fail({"smpc_peri: an interrupt after break or time over, ", name});
+            for (int j = 0; j < 10; j++) begin
+                rd(o_oreg(j), d);
+                if (d != keep[j]) fail($sformatf("smpc_peri: %s: OREG%0d changed by break or time over", name, j));
+            end
+            return;
+        end
+        if (k < 1190 || k > 1201) fail($sformatf("smpc_peri: %s: the part took %0d i_ce", name, k));
+        if (irqs != irqs0 + (use_ == 1 ? 1 : 2))
+            fail($sformatf("smpc_peri: %s: %0d interrupts", name, irqs - irqs0));
+        for (int j = 0; j < 10; j++) begin
+            rd(o_oreg(j), d);
+            // the data, then OREGs left as they were (by the status part, or before)
+            if (j < ne && d != ex[j]) fail($sformatf("smpc_peri: %s: OREG%0d %02x, want %02x", name, j, d, ex[j]));
+            if (j >= ne && d != keep[j]) fail($sformatf("smpc_peri: %s: OREG%0d %02x after the data, want it kept (%02x)", name, j, d, keep[j]));
+        end
+        rd(O_SR, d);
+        // figure 3.13: 1, PDL = 1 (the first part), NPE = 0, RESB (0 here), P2MD, P1MD
+        if (d != {4'b1100, md2, md1}) fail($sformatf("smpc_peri: %s: SR %02x, want %02x", name, d, {4'b1100, md2, md1}));
     endtask
 
     task automatic vblank(input logic b);
@@ -426,6 +554,42 @@ module ss_smpc_tb;
         if (nmis != nmis0 + 2) fail("smpc_button: no NMI for the second press");
         vblank(1'b0);
         $display("check smpc_button: %0d NMIs from the button", nmis - nmis0);
+
+        // INTBACK's peripheral data
+        begin
+            pad_t z = '0, all = '1, r1, r2;
+            int np = 0;
+            peri(z, 1'b0, z, 1'b0, 2'b00, 2'b00, 0, "no pads");
+            peri(z, 1'b1, z, 1'b1, 2'b00, 2'b00, 0, "two pads, none pressed");
+            peri(all, 1'b1, all, 1'b1, 2'b00, 2'b00, 0, "two pads, all pressed");
+            for (int k = 0; k < B_N; k++) begin
+                pad_t one = '0;
+                one[k] = 1'b1;
+                peri(one, 1'b1, z, 1'b0, 2'b00, 2'b00, 1, $sformatf("port 1, button %0d alone", k));
+                peri(z, 1'b0, one, 1'b1, 2'b00, 2'b00, 1, $sformatf("port 2, button %0d alone", k));
+                np += 2;
+            end
+            for (int k = 0; k < 6; k++) begin
+                r1 = pad_t'($urandom); r2 = pad_t'($urandom);
+                peri(r1, 1'b1, r2, k[0], 2'(k % 3 == 1), 2'b00, k % 2, $sformatf("random %0d", k));
+            end
+            peri(z, 1'b0, all, 1'b1, 2'b00, 2'b00, 0, "port 2 only");
+            peri(all, 1'b1, z, 1'b0, 2'b01, 2'b01, 0, "255-byte mode");
+            r1 = '0; r1[B_START] = 1'b1;
+            peri(all, 1'b1, r1, 1'b1, 2'b11, 2'b00, 1, "port 1 in 0-byte mode");
+            peri(r1, 1'b1, all, 1'b1, 2'b00, 2'b11, 1, "port 2 in 0-byte mode");
+            peri(all, 1'b1, z, 1'b0, 2'b11, 2'b00, 0, "port 1 in 0-byte mode, port 2 empty");
+            peri(all, 1'b1, r1, 1'b1, 2'b11, 2'b11, 1, "both in 0-byte mode");
+            peri(all, 1'b1, all, 1'b1, 2'b00, 2'b00, 2, "break");
+            peri(all, 1'b1, all, 1'b1, 2'b00, 2'b00, 3, "time over");
+            peri(all, 1'b1, all, 1'b1, 2'b00, 2'b00, 4, "a write without the inversion");
+            // INTBACK still works as before after them
+            intback_status();
+            rd(O_SR, d);
+            if (d != 8'h40) fail($sformatf("smpc_peri: SR %02x after a status-only INTBACK, want 40", d));
+            $display("check smpc_peri: %0d INTBACKs with peripheral data, %0d buttons alone on each port",
+                     np + 18, B_N);
+        end
 
         $display("check smpc_cmd/outputs/nmi/intback: %0d NMIs, %0d interrupts", nmis, irqs);
         if (pad_irq) fail("smpc_outputs: pad interrupt");

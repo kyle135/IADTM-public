@@ -3,7 +3,8 @@
 `FEAT-082`, Gate 9 of [`SS_GATES.md`](SS_GATES.md#gate-9-smpc-peripherals-and-backup-ram).
 Author: Kyle D. Gilsdorf.
 **Status: the pad part's plan and its two decisions are confirmed (2026-12-23). It is taken
-before Gates 7 and 8, at the user's request. No RTL yet.**
+before Gates 7 and 8, at the user's request. Step 1 (INTBACK's peripheral data) passes its
+bench.**
 
 Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
 This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
@@ -70,6 +71,16 @@ updated.
 - **Check:** `ss_smpc_tb` extended: each use, each port mode, continue, break, time over,
   no pad, one pad and two pads, every button alone, against the bytes the manual's tables
   give.
+
+**Done (2026-12-23).** `ss_smpc` as above; the pads come in on `i_pad1` / `i_pad2` (`ss.sv`):
+bits 15-8 Right, Left, Down, Up, Start, A, C, B, bits 7-3 R, X, Y, Z, L, bit 0 a pad is
+connected, 1 = pressed. All the benches that tie them to 0 have no pad. The data-only use
+takes only the peripheral part's time. `ss_smpc_tb`'s new `smpc_peri` check passes 44 such
+INTBACKs (each use, each port mode, no pad, one and two, every button alone on each port,
+break, time over, a write that doesn't invert bit 7), with OREGs after the data left as they
+were. Two bugs planted in a copy (A and C swapped; 0-byte mode ignored) are both caught; the
+second was missed until the bench gave the two ports different pads and checked the OREGs after
+the data. `make ss_smpc` passes. `make bios_check` with it is still running at this commit.
 
 ### Step 2: the BIOS with a pad
 

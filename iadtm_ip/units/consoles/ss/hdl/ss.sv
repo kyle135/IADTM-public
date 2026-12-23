@@ -132,8 +132,10 @@ module ss
     //------------------------------------------//---------------------------------------
     // Controls                                 // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [15:0]   i_pad1,               // Port 1 standard pad, active-high
-    input  wire  [15:0]   i_pad2,               // Port 2 standard pad, active-high
+    input  wire  [15:0]   i_pad1,               // Port 1 standard pad (ss_smpc): [15:8] Right,
+                                                // Left, Down, Up, Start, A, C, B; [7:3] R, X,
+                                                // Y, Z, L; [0] connected. 1 = pressed
+    input  wire  [15:0]   i_pad2,               // Port 2, the same
     input  wire           i_reset_btn,          // Console reset button
     //------------------------------------------//---------------------------------------
     // Debug                                    // Descriptions

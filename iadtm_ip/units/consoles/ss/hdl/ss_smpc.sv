@@ -10,7 +10,7 @@
 //      (decision D3): the registers at 0x010_0000 (IREG0-6, COMREG, OREG0-31, SR, SF),
 //      the commands of the manual's tables 2.1-2.3, the RTC, SMEM and the reset button.
 //      Registers sit on odd byte addresses (i_ofs[6:1]). The pad ports (PDR, DDR,
-//      IOSEL, EXLE) and INTBACK's peripheral data are Gate 9.
+//      IOSEL, EXLE: SH-2 direct mode) are a later part of Gate 9 and read 0.
 //
 //      Sources: Sega's SMPC User's Manual (1997): figure 1.3 (the registers, byte access
 //      only), section 2.2 (issuing a command), sections 2.3-2.5 (each command, its time
@@ -35,7 +35,9 @@
 //        H'0F CKCHG320          start; at its end o_clk352 changes and the master gets
 //                               an NMI (decision C). The master is not reset.
 //        H'10 INTBACK   300 us  with IREG0 bit 0, the status in OREG0-15 and SR = H'40
-//                               with RESB; then the SMPC interrupt (o_irq, one i_ce)
+//                               with RESB (and PDE with PEN); then the SMPC interrupt
+//                               (o_irq, one i_ce). With IREG1's PEN, the peripheral data
+//                               follows (below)
 //        H'16 SETTIME   70 us   the RTC from IREG0-6; STE set
 //        H'17 SETSMEM   40 us   SMEM1-4 from IREG0-3
 //        H'18 NMIREQ    30 us   an NMI to the master at the end
@@ -50,6 +52,17 @@
 //      1, SYSRES (0), SNDRES (1 = the 68000 runs); OREG11 = CDRES (1 = the CD is on);
 //      OREG12-15 = SMEM1-4. An INTBACK without IREG0 bit 0 changes no OREG but OREG31.
 //
+//      INTBACK's peripheral data (Gate 9, doc/SS_GATE9.md; manual 3.1, 3.2): with IREG1's
+//      PEN (bit 3), after the status part (IREG0 bit 0) the SMPC waits: IREG0's bit 7
+//      written inverted (CONT) starts the peripheral part, bit 6 (BR) ends INTBACK, and so
+//      does the next V-blank start (time over). Without the status part the peripheral
+//      part starts at once. It takes T_PERI, then OREG0 on hold, for port 1 then port 2
+//      unless its mode (IREG1 bits 5-4 and 7-6) is 11 (0-byte mode): H'F1 H'02 and the
+//      two data bytes (pressed = 0) for a pad, H'F0 for an empty port. SR = 1, PDL (1),
+//      NPE (0), RESB, P2MD, P1MD (figure 3.13); the SMPC interrupt; INTBACK ends (SF 0),
+//      as two pads fit in one part. A break or a time over ends INTBACK without the
+//      interrupt. OPE is not used: the pads are taken as the part ends (VERIFY A).
+//
 //      The RTC counts seconds (SMPC_HZ clocks of i_ce each) from the cold-reset time,
 //      Friday 1993-12-31 23:59:59, in BCD (the month and the day of the week in hex),
 //      with leap years by the Gregorian rule. SETTIME restarts the second. SMEM and
@@ -61,7 +74,7 @@
 //
 //      o_nmi lasts one SMPC clock (from one i_ce to the next), so every i_ce_sys clock
 //      the master's pin is sampled in sees it for long enough.
-//  Date:        2026-12-16
+//  Date:        2026-12-23 (Gate 9: INTBACK's peripheral data)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_smpc
@@ -100,14 +113,17 @@ module ss_smpc
     // Peripherals and video timing             // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_vblank_in,          // VDP2: V-blank start (one clock)
-    input  wire  [15:0]   i_pad1,               // Port 1 standard pad, active-high
-    input  wire  [15:0]   i_pad2,               // Port 2 standard pad, active-high
+    input  wire  [15:0]   i_pad1,               // Port 1 standard pad: [15:8] Right, Left,
+                                                // Down, Up, Start, A, C, B; [7:3] R, X, Y,
+                                                // Z, L; [0] connected. 1 = pressed
+    input  wire  [15:0]   i_pad2,               // Port 2, the same
     input  wire           i_reset_btn           // Console reset button, 1 = pressed
 );
     localparam int T_SHORT   = 120;             // 30 us at 4 MHz
     localparam int T_40US    = 160;
     localparam int T_70US    = 280;
     localparam int T_INTBACK = 1200;            // "about 300 us" (manual 2.2)
+    localparam int T_PERI    = 1200;            // INTBACK's peripheral part (VERIFY A)
 
     // Register index: the byte offset's bits 6-1 (the registers sit on odd bytes).
     localparam logic [5:0] A_COMREG = 6'h0F;    // H'1F
@@ -202,11 +218,42 @@ module ss_smpc
     logic        r_nmi, r_nmi_pend, r_irq;
     logic [1:0]  r_btn_cnt;                     // V-blank starts with the button held
     logic        r_btn_done;                    // this press has given its NMI
+    logic        r_wait;                        // INTBACK: waiting for continue or break
+    logic        r_cont;                        // IREG0 bit 7 as the status part ended
+    logic        r_peri;                        // INTBACK: the peripheral part runs
 
     wire [5:0] w_idx = i_ofs[6:1];
     wire       w_wr  = i_req && i_we && i_ofs[0];
     wire       w_go  = w_wr && (w_idx == A_COMREG) && !r_busy;
-    wire       w_end = r_busy && i_ce && (r_cnt == '0);
+    wire       w_end = r_busy && !r_wait && i_ce && (r_cnt == '0);
+    wire       w_pen = r_ireg[1][3];
+
+    // The peripheral data: port 1 then port 2, each left out in 0-byte mode (11); a
+    // standard pad is H'F1 H'02 and its two bytes (pressed = 0), an empty port H'F0.
+    logic [7:0][7:0] w_pb;                      // the bytes, [0] first
+    logic [3:0]      w_pn;                      // how many
+    always_comb begin
+        logic [15:0] pad;
+        logic [1:0]  md;
+        w_pb = '0;
+        w_pn = '0;
+        for (int p = 0; p < 2; p++) begin
+            pad = p == 0 ? i_pad1 : i_pad2;
+            md  = p == 0 ? r_ireg[1][5:4] : r_ireg[1][7:6];
+            if (md != 2'b11) begin
+                if (pad[0]) begin
+                    w_pb[w_pn[2:0]]        = 8'hF1;
+                    w_pb[w_pn[2:0] + 3'd1] = 8'h02;
+                    w_pb[w_pn[2:0] + 3'd2] = ~pad[15:8];
+                    w_pb[w_pn[2:0] + 3'd3] = {~pad[7:3], 3'b111};
+                    w_pn = w_pn + 4'd4;
+                end else begin
+                    w_pb[w_pn[2:0]] = 8'hF0;
+                    w_pn = w_pn + 4'd1;
+                end
+            end
+        end
+    end
     wire       w_long = (r_cmd == C_SYSRES) || (r_cmd == C_CKCHG352) || (r_cmd == C_CKCHG320);
 
     always_ff @(posedge i_clk) begin
@@ -221,6 +268,7 @@ module ss_smpc
             r_cmd <= '0; r_sr <= '0; r_cnt <= '0;
             r_nmi <= 1'b0; r_nmi_pend <= 1'b0; r_irq <= 1'b0;
             r_btn_cnt <= '0; r_btn_done <= 1'b0;
+            r_wait <= 1'b0; r_cont <= 1'b0; r_peri <= 1'b0;
         end else begin
             //---------------------------------------------------------------------------
             // Register writes
@@ -248,6 +296,11 @@ module ss_smpc
                 r_oreg[31] <= i_wdat;
                 r_busy     <= 1'b1;
                 r_cnt      <= f_time(i_wdat);
+                // INTBACK for the peripheral data alone: that part is the whole command
+                if (i_wdat == C_INTBACK && w_pen && !r_ireg[0][0]) begin
+                    r_peri <= 1'b1;
+                    r_cnt  <= 20'(T_PERI - 1);
+                end
                 // SYSRES and CKCHG turn the slave and the 68000 off as they start.
                 if (i_wdat == C_SYSRES || i_wdat == C_CKCHG352 || i_wdat == C_CKCHG320) begin
                     r_slave_on <= 1'b0;
@@ -277,7 +330,14 @@ module ss_smpc
                         r_pre <= '0;
                         r_ste <= 1'b1;
                     end
-                    C_INTBACK: begin
+                    C_INTBACK: if (r_peri) begin
+                        // The peripheral part
+                        for (int n = 0; n < 8; n++)
+                            if (4'(n) < w_pn) r_oreg[n] <= w_pb[n];
+                        r_sr   <= {2'b11, 1'b0, r_resb, r_ireg[1][7:6], r_ireg[1][5:4]};
+                        r_irq  <= 1'b1;
+                        r_peri <= 1'b0;
+                    end else begin
                         if (r_ireg[0][0]) begin
                             r_oreg[0]  <= {r_ste, r_resd, 6'd0};
                             r_oreg[1]  <= r_rtc.year[15:8];
@@ -292,16 +352,39 @@ module ss_smpc
                             r_oreg[10] <= {1'b0, r_clk352, 2'b11, 1'b0, 1'b1, 1'b0, r_snd_on};
                             r_oreg[11] <= {1'b0, r_cd_on, 6'd0};
                             for (int n = 0; n < 4; n++) r_oreg[12 + n] <= r_smem[n];
-                            r_sr <= {3'b010, r_resb, 4'd0};
+                            r_sr <= {2'b01, w_pen, r_resb, 4'd0};
                         end
                         r_irq <= 1'b1;
+                        // With PEN, wait for continue or break
+                        if (w_pen) begin
+                            r_wait <= 1'b1;
+                            r_cont <= r_ireg[0][7];
+                        end
                     end
                     default: ;
                 endcase
-                r_busy <= 1'b0;
-                r_sf   <= 1'b0;
+                // INTBACK goes on into its peripheral part, or waits for it
+                if (!(r_cmd == C_INTBACK && w_pen && !r_peri)) begin
+                    r_busy <= 1'b0;
+                    r_sf   <= 1'b0;
+                end
             end
             if (r_irq && i_ce && !w_end) r_irq <= 1'b0;
+
+            //---------------------------------------------------------------------------
+            // INTBACK waiting: continue (IREG0 bit 7 inverted), break (bit 6), or time
+            // over at the V-blank start. Break wins over continue.
+            //---------------------------------------------------------------------------
+            if (r_wait) begin
+                if (w_wr && w_idx == 6'd0 && i_wdat[6]) begin
+                    r_wait <= 1'b0; r_busy <= 1'b0; r_sf <= 1'b0;
+                end else if (w_wr && w_idx == 6'd0 && i_wdat[7] != r_cont) begin
+                    r_wait <= 1'b0; r_peri <= 1'b1;
+                    r_cnt  <= 20'(T_PERI - 1);
+                end else if (i_vblank_in) begin
+                    r_wait <= 1'b0; r_busy <= 1'b0; r_sf <= 1'b0;
+                end
+            end
 
             //---------------------------------------------------------------------------
             // The reset button, sampled at each V-blank start
@@ -352,6 +435,6 @@ module ss_smpc
     assign o_irq       = r_irq;
     assign o_pad_irq   = 1'b0;
 
-    wire unused = &{1'b0, i_pad1, i_pad2, C_MSHON};
+    wire unused = &{1'b0, i_pad1[2:1], i_pad2[2:1], C_MSHON};
 endmodule
 `default_nettype wire
