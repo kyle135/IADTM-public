@@ -3,7 +3,9 @@
 `FEAT-082`, Gate 9 of [`SS_GATES.md`](SS_GATES.md#gate-9-smpc-peripherals-and-backup-ram).
 Author: Kyle D. Gilsdorf.
 **Status: the pad part's plan and its two decisions are confirmed (2026-12-23). It is taken
-before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation; step 3, the board, is next.**
+before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation. Step 3's
+build pieces (the USB controllers, `pad.S`, `make read SS_TEST=pad`) pass in simulation; its
+bitstream and board run are next.**
 
 Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
 This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
@@ -115,6 +117,18 @@ peripheral side.
 - **Check:** `make sim_check` with modelled pad presses; the build meets timing; on the board,
   each button of each controller shows in the program and in `make read`, and the BIOS's
   language menu moves with the pad.
+
+Results so far (2026-12-23):
+
+- `make sim SS_TEST=pad`: `ss_zed_core_tb` drives two modelled USB controllers, in
+  `zedboard_usb_pad`'s order, through 15 cases (none; player 1 with nothing pressed; four groups
+  of buttons and each group's complement, so that every two buttons differ in at least one case;
+  Select alone, with L and with R; player 2; both). For each, the words `pad.S` keeps at WRAM-H
+  H'150 and H'154 equal the bench's own bytes from table 3.10 and decision 1. All 15 pass, with no
+  DDR error.
+- `make sim_check` (the dual test in both clock modes and with DDR jitter, the probe, the VGA
+  doubler) passes. Verilator lints `ss_zedboard_top` with the USB host without an error.
+- Not yet: the bitstream (timing, size) and the board run.
 
 ## Decisions marked VERIFY
 

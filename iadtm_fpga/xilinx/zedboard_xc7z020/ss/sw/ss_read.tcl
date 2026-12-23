@@ -2,7 +2,7 @@
 # Read the Saturn on the ZedBoard (hdl/ss_zedboard_top.sv, Saturn Gate 3 step 4) over the
 # ZedBoard's USB-JTAG: the PS GPIO's EMIO pins (EMIO 1:0 from the PS pick what EMIO 63:0
 # show) and, through the A9, the DDR. Run after make program.
-#   xsdb ss_read.tcl [<hw_server url> [dual|scu|devregs|vdp2|vdp1]]
+#   xsdb ss_read.tcl [<hw_server url> [dual|scu|devregs|vdp2|vdp1|pad]]
 # Prints the master's and the slave's PCs (twice, 100 ms apart: they change while the
 # CPUs run), the status LEDs, i_ce_sys's rate, and the test's result words in WRAM-H:
 # the dual test's at H'0220_0114 (SDONE, STAT_M, STAT_S; pass = 2, 1, 0), or scu.S's
@@ -10,7 +10,9 @@
 # reached) and H'0220_0140 (its counts of vectors H'49-H'4C and H'45), or devregs.S's, in
 # the same two words, or vdp2.S's (Gate 5 step 6): the CRC-32 of each of its four pictures
 # against the reference model's (make vdp2_frames prints them), or vdp1.S's likewise (Gate 6
-# step 7, make vdp1_frames).
+# step 7, make vdp1_frames), or pad.S's (Gate 9 step 3): each port's status byte and two
+# data bytes as INTBACK gave them (H'0220_0150 and H'0154), the reads so far (H'0158),
+# and the Saturn buttons held, by name.
 set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
 set test [expr {[llength $argv] > 1 ? [lindex $argv 1] : "dual"}]
 if {[catch {connect -url tcp:$url}]} { connect }
@@ -80,6 +82,25 @@ if {$test eq "vdp2" || $test eq "vdp1"} {
         $test $pass [wh 0x10C]]
 } elseif {$test eq "devregs"} {
     puts [format "devregs test: STAT_M %08X at step %d (pass: 00000001 at step 10)" [wh 0x10C] [wh 0x110]]
+} elseif {$test eq "pad"} {
+    # the SMPC manual's table 3.10: 1st data bits 7-0, then 2nd data bits 7-3; pressed = 0
+    set names {Right Left Down Up Start A C B R X Y Z L}
+    foreach port {1 2} off {0x150 0x154} {
+        set w [wh $off]
+        set st [expr {($w >> 16) & 0xFF}]
+        set held {}
+        if {$st == 0xF1} {
+            for {set k 0} {$k < 13} {incr k} {
+                if {(($w >> (15 - $k)) & 1) == 0} { lappend held [lindex $names $k] }
+            }
+            if {[llength $held] == 0} { set held "nothing" }
+            puts [format "pad test: port %d %08X: a pad, held: %s" $port $w [join $held " "]]
+        } else {
+            puts [format "pad test: port %d %08X: no pad (status %02X)" $port $w $st]
+        }
+    }
+    puts [format "pad test: %d INTBACKs read; STAT_M %08X (00000001 once one was read)" \
+        [wh 0x158] [wh 0x10C]]
 } elseif {$test eq "scu"} {
     puts [format "scu test: STAT_M %08X at step %d (pass: 00000001 at step 9)" [wh 0x10C] [wh 0x110]]
     puts [format "  end interrupts: level 0 %d, level 1 %d, level 2 %d, illegal %d, DSP %d (pass: 4 1 1 1 1)" \

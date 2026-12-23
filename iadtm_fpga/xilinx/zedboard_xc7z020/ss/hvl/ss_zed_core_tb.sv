@@ -19,6 +19,15 @@
 //                   sw/cpu/wramh_boot.S) runs until its log says DONE, and WRAM-H
 //                   H'C_0000-H'D_2FFF (its log and RAM dumps) goes to scu_probe_ram.bin
 //                   as raw bytes, for scu_probe_log.py
+//        zed_pad    with +TEST=pad the BIOS is sw/cpu/pad.S (Saturn Gate 9 step 3), and the
+//                   bench is two USB controllers in zedboard_usb_pad's order: for each of
+//                   its cases (none; each of four groups of buttons on player 1 and its
+//                   complement, so that every two buttons differ in one case; Select with
+//                   L and R; player 2; both) the words the program reads (WRAM-H H'150
+//                   and H'154) must be each port's status byte and the standard pad's two
+//                   data bytes as the SMPC manual's table 3.10 lays them out (pressed =
+//                   0), for the buttons that the Mega Drive layout (doc/SS_GATE9.md,
+//                   decision 1) gives, written out here by name
 //        zed_ddr    no AXI protocol error, no address outside the model, no o_ddr_err
 //        zed_ce     the clock enables: i_ce_sys never on two clocks in a row, at
 //                   26.8465 MHz (o_clk352 is 0 after reset); i_ce_dot on every fourth
@@ -29,7 +38,7 @@
 //      then comes on every other clock (28.616 MHz for the console's 28.6364).
 //      +DDR_RLAT=, +DDR_RGAP=, +DDR_WLAT=, +DDR_JITTER= set the model's latencies;
 //      +TIMEOUT= the clocks to wait for the test (default 6,000,000).
-//  Date:        2026-12-16
+//  Date:        2026-12-23 (Gate 9 step 3: +TEST=pad)
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -42,6 +51,8 @@ module ss_zed_core_tb;
     localparam int     I_LOG = 32'hC_0000 / 4, N_DUMP = 32'h1_3000 / 4;      // scu_probe
 
     logic clk = 1'b0, rst_n = 1'b0;
+    logic [11:0] usb_p1 = '0, usb_p2 = '0;
+    logic [1:0]  usb_on = '0;
     always #(1.0e9 / FAB_HZ / 2.0) clk = !clk;
 
     logic [31:0] araddr, awaddr;
@@ -87,7 +98,8 @@ module ss_zed_core_tb;
     logic [1:0]  owner;
 
     ss_zed_core dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_pad1(16'h0), .i_reset_btn(1'b0),
+        .i_clk(clk), .i_rst_n(rst_n), .i_reset_btn(1'b0),
+        .i_usb_p1(usb_p1), .i_usb_p2(usb_p2), .i_usb_on(usb_on),
         .o_ddr_err(ddr_err), .o_clk352(clk352), .o_m_pc(m_pc), .o_s_pc(s_pc),
         .o_bus_owner(owner), .o_ce_count(ce_count),
         .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
@@ -188,6 +200,44 @@ module ss_zed_core_tb;
         if (real'(n) < want - 2.0 || real'(n) > want + 2.0) fail({"zed_ce: ", name});
     endtask
 
+    //-----------------------------------------------------------------------------------
+    // +TEST=pad: what a USB controller's buttons must read as (zedboard_usb_pad's order:
+    // [11] Start [10] Select [9] R [8] L [7] X [6] Y [5] A [4] B [3] Right [2] Left
+    // [1] Down [0] Up). Decision 1: Y = A, B = B, A = C, L = X, X = Y, R = Z; with Select,
+    // L = L and R = R. Table 3.10: 1st data bits 7-0 Right, Left, Down, Up, Start, A, C, B;
+    // 2nd data bits 7-3 R, X, Y, Z, L, bits 2-0 1; pressed = 0. A port: H'F1 and the two
+    // bytes, or H'F0 and H'FFFF when empty.
+    //-----------------------------------------------------------------------------------
+    localparam int U_UP = 0, U_DOWN = 1, U_LEFT = 2, U_RIGHT = 3, U_B = 4, U_A = 5, U_Y = 6,
+                   U_X = 7, U_L = 8, U_R = 9, U_SELECT = 10, U_START = 11;
+    function automatic logic [31:0] pad_word(input logic [11:0] u, input logic on);
+        logic sel = u[U_SELECT];
+        logic s_right = u[U_RIGHT], s_left = u[U_LEFT], s_down = u[U_DOWN], s_up = u[U_UP];
+        logic s_start = u[U_START];
+        logic s_a = u[U_Y], s_b = u[U_B], s_c = u[U_A];
+        logic s_x = u[U_L] && !sel, s_y = u[U_X], s_z = u[U_R] && !sel;
+        logic s_l = u[U_L] && sel, s_r = u[U_R] && sel;
+        logic [7:0] d1 = ~{s_right, s_left, s_down, s_up, s_start, s_a, s_c, s_b};
+        logic [7:0] d2 = ~{s_r, s_x, s_y, s_z, s_l, 3'b000};
+        if (!on) return 32'h00F0_FFFF;
+        return {8'h00, 8'hF1, d1, d2};
+    endfunction
+    localparam int I_PAD1 = 32'h150 / 4, I_PAD2 = 32'h154 / 4, I_NREAD = 32'h158 / 4;
+
+    task automatic pad_case(input logic [11:0] p1, input logic [11:0] p2, input logic [1:0] on,
+                            input string name);
+        int unsigned n0, k = 0;
+        logic [31:0] w1, w2, e1 = pad_word(p1, on[0]), e2 = pad_word(p2, on[1]);
+        usb_p1 = p1; usb_p2 = p2; usb_on = on;
+        n0 = wh_rd(I_NREAD);
+        while (wh_rd(I_NREAD) < n0 + 2 && k < 4_000_000) begin @(posedge clk); k++; end
+        w1 = wh_rd(I_PAD1); w2 = wh_rd(I_PAD2);
+        $display("check zed_pad: %-28s P1 %03x P2 %03x on %b: read %08x %08x, want %08x %08x",
+                 name, p1, p2, on, w1, w2, e1, e2);
+        if (k >= 4_000_000) fail({"zed_pad: no reads, ", name});
+        if (w1 != e1 || w2 != e2) fail({"zed_pad: ", name});
+    endtask
+
     initial begin
         string bios = "", wramh = "", test = "dual";
         int unsigned timeout = 6000000, clocks = 0, clk352_on = 0;
@@ -226,6 +276,33 @@ module ss_zed_core_tb;
                 $fwrite(fd, "%c%c%c%c", w[31:24], w[23:16], w[15:8], w[7:0]);
             end
             $fclose(fd);
+        end else if (test == "pad") begin
+            // the first read, then the cases
+            while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
+                @(posedge clk);
+                clocks++;
+            end
+            if (wh_rd(I_SCU_STAT) != 1) fail($sformatf("zed_pad: STAT_M %08x", wh_rd(I_SCU_STAT)));
+            pad_case(12'h000, 12'h000, 2'b00, "no controllers");
+            pad_case(12'h000, 12'h000, 2'b01, "player 1, nothing pressed");
+            // every button gets a 4-bit code; group g presses those with bit g set
+            begin
+                int code [12] = '{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+                for (int g = 0; g < 4; g++) begin
+                    logic [11:0] p = '0;
+                    for (int b = 0; b < 12; b++) p[b] = code[b][g];
+                    p[U_SELECT] = 1'b0;         // Select changes L and R: alone below
+                    pad_case(p, 12'h000, 2'b01, $sformatf("player 1, group %0d", g));
+                    pad_case(~p & ~(12'(1) << U_SELECT), 12'h000, 2'b01,
+                             $sformatf("player 1, group %0d's others", g));
+                end
+            end
+            pad_case(12'(1) << U_SELECT, 12'h000, 2'b01, "player 1, Select alone");
+            pad_case((12'(1) << U_SELECT) | (12'(1) << U_L), 12'h000, 2'b01, "player 1, Select and L");
+            pad_case((12'(1) << U_SELECT) | (12'(1) << U_R), 12'h000, 2'b01, "player 1, Select and R");
+            pad_case(12'h000, (12'(1) << U_B) | (12'(1) << U_DOWN), 2'b10, "player 2 alone");
+            pad_case((12'(1) << U_A) | (12'(1) << U_UP), (12'(1) << U_START) | (12'(1) << U_X),
+                     2'b11, "both players");
         end else if (test == "scu") begin
             while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
                 @(posedge clk);

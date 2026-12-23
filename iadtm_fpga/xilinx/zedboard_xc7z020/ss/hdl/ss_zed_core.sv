@@ -30,7 +30,14 @@
 //      of every dot of the last whole frame, red, green, blue, 8 bits each, left to
 //      right and top to bottom: the same number as that of the reference model's picture.
 //      o_frames counts the frames.
-//  Date:        2026-12-16
+//
+//      The pads (Saturn Gate 9 step 3, doc/SS_GATE9.md): two USB controllers in
+//      zedboard_usb_pad's order (i_usb_p1, i_usb_p2: {Start, Select, R, L, X, Y, A, B,
+//      Right, Left, Down, Up}, pressed = 1) become two Saturn pads on ports 1 and 2, laid
+//      out as on the Mega Drive (decision 1): Y = A, B = B, A = C, L = X, X = Y, R = Z,
+//      Start = Start; with Select held, L and R are the Saturn's L and R instead of X and
+//      Z. i_usb_on says which ports have a controller.
+//  Date:        2026-12-23 (Gate 9 step 3: the pads)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_zed_core
@@ -50,7 +57,9 @@ module ss_zed_core
     //------------------------------------------//---------------------------------------
     // Controls and status                      // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [15:0]   i_pad1,               // Port 1 pad (ss's order, active-high)
+    input  wire  [11:0]   i_usb_p1,             // Player 1's controller (zedboard_usb_pad)
+    input  wire  [11:0]   i_usb_p2,             // Player 2's
+    input  wire  [1:0]    i_usb_on,             // A controller for port 1, port 2
     input  wire           i_reset_btn,          // The console's reset button
     output logic          o_ddr_err,            // Either AXI master: error or timeout
     output logic          o_clk352,             // The system clock's mode
@@ -199,6 +208,23 @@ module ss_zed_core
     logic [31:0] d_wdat, d_rdat;
     logic [7:0]  r, g, b;
 
+    //-----------------------------------------------------------------------------------
+    // The pads: a USB controller as a Saturn pad (ss.sv's i_pad order)
+    //-----------------------------------------------------------------------------------
+    function automatic logic [15:0] f_pad(input logic [11:0] u, input logic on);
+        logic sel;
+        sel = u[10];
+        //      Right Left  Down  Up    Start  A     C     B
+        f_pad = {u[3], u[2], u[1], u[0], u[11], u[6], u[5], u[4],
+        //       R            X             Y     Z             L
+                 sel && u[9], !sel && u[8], u[7], !sel && u[9], sel && u[8], 2'b00, on};
+    endfunction
+    logic [15:0] r_pad1, r_pad2;
+    always_ff @(posedge i_clk) begin
+        r_pad1 <= f_pad(i_usb_p1, i_usb_on[0]);
+        r_pad2 <= f_pad(i_usb_p2, i_usb_on[1]);
+    end
+
     ss #(.SMPC_LONG_CLOCKS(SMPC_LONG_CLOCKS), .CD_PERIOD(CD_PERIOD),
          .CD_CMD_CLOCKS(CD_CMD_CLOCKS)) u_ss (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_ce_sys(r_ce_sys), .i_ce_dot(r_ce_dot),
@@ -223,7 +249,7 @@ module ss_zed_core
         .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
         .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
-        .i_pad1(i_pad1), .i_pad2(16'h0), .i_reset_btn(i_reset_btn),
+        .i_pad1(r_pad1), .i_pad2(r_pad2), .i_reset_btn(i_reset_btn),
         .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
 
     //-----------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ The [Saturn core](../../../../iadtm_ip/units/consoles/ss/README.md) on the ZedBo
 D1). The C-bus memories (BIOS, WRAM-L, WRAM-H, backup RAM) are in the Zynq PS's DDR, reached through S_AXI_HP0; the
 processing system is used for nothing but its DDR. Both SH-2s, the SCU, SMPC, VDP1, VDP2, SCSP (its registers and the
 68000) and the CD block's register face run; there is no picture, sound, pad or disc yet (Gates 5-10).
+Since then: the picture (Gates 5-6) and, in simulation, the pads (Gate 9, USB controllers in JC).
 
 | Field | Value |
 | --- | --- |
@@ -27,6 +28,9 @@ make read                      # The PCs, the status, i_ce_sys's rate, the dual 
 make sim                       # Verilator: ss_zed_core with a modelled DDR running the dual test
 make sim_check                 # sim, then in the 352 mode, with DDR jitter, and the probe's and the VGA doubler's benches
 make vga_sim                   # The VGA line doubler's bench alone
+make sim SS_TEST=pad           # pad.S with two modelled USB controllers (Saturn Gate 9)
+make program SS_TEST=pad       # pad.S as the BIOS: a box for each button of each pad on the VGA port
+make read SS_TEST=pad          # The two pads' INTBACK bytes and the buttons held, by name
 ```
 
 `make program` runs the shared [`../tcl/ps7_program.tcl`](../tcl/ps7_program.tcl) with xsdb and the ZedBoard
@@ -62,6 +66,7 @@ S_AXI_HP1 to itself through `ss_v1_axi` (Gate 6 step 2; on the board since Gate 
 | LD2 | The master SH-2 has left the reset vector (PC past the first 1 KB) |
 | LD3 | The slave SH-2 has run (its PC has changed) |
 | LD4 | 352-dot mode (CKCHG352) |
+| LD6 | A USB controller in JC is ready (Gate 9) |
 | LD7 | Blinks: the clock runs |
 
 The VGA port shows VDP2's picture, each line twice ([`hdl/ss_vga_doubler.sv`](hdl/ss_vga_doubler.sv)): 31.45 kHz,
@@ -79,6 +84,23 @@ reference model's.
 
 BTNC is the console's reset button. `make read` ([`sw/ss_read.tcl`](sw/ss_read.tcl)) reads the PCs and the status
 through the PS GPIO's EMIO pins, and the dual test's words from the DDR.
+
+### The pads
+
+Two USB controllers, through the iCESugar USB host Pmod in JC, as on the other ZedBoard consoles
+([`zedboard_usb_pad`](../hdl/zedboard_usb_pad.sv)), are the Saturn's standard pads on ports 1 and 2. A single
+controller is player 1 in either socket; with two, the top socket is player 1. The SNES-style layout maps the Saturn's six face buttons as the Mega Drive versions do
+([SS_GATE9.md](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE9.md#decisions), decision 1):
+
+| USB controller | Saturn |
+| --- | --- |
+| D-pad, Start | D-pad, Start |
+| Y, B, A | A, B, C |
+| L, X, R | X, Y, Z |
+| Select held with L / R | L / R |
+
+`pad.S` (`SS_TEST=pad`) sends INTBACK every frame and draws a row of boxes for each port (white = held, grey = not;
+the last box is green while a pad is there); `make read SS_TEST=pad` prints the bytes and names the buttons held.
 
 ## The HP0 latency probe
 
@@ -120,7 +142,8 @@ clock slower per line fill. The rare 27-clock reads (refresh, presumably) are co
 | [`hdl/ss_vga_doubler.sv`](hdl/ss_vga_doubler.sv), [`hvl/ss_vga_doubler_tb.sv`](hvl/ss_vga_doubler_tb.sv) | The VGA line doubler and its bench |
 | [`hdl/ss_zedboard_ps7.sv`](hdl/ss_zedboard_ps7.sv) | The PS7 with HP0, HP1 and the EMIO GPIO |
 | [`hdl/ss_hp0_probe.sv`](hdl/ss_hp0_probe.sv), [`hdl/ss_hp0_zedboard.sv`](hdl/ss_hp0_zedboard.sv) | The HP0 latency probe and its top |
-| [`hvl/ss_zed_core_tb.sv`](hvl/ss_zed_core_tb.sv) | The core with the modelled DDR: the dual test, the AXI protocol, the clock enables' rates |
+| [`hvl/ss_zed_core_tb.sv`](hvl/ss_zed_core_tb.sv) | The core with the modelled DDR: the dual test, the pads (`+TEST=pad`), the AXI protocol, the clock enables' rates |
 | [`hvl/ss_hp0_probe_tb.sv`](hvl/ss_hp0_probe_tb.sv) | The probe on the DDR model |
 | [`syn/ss_zedboard.xdc`](syn/ss_zedboard.xdc), [`syn/ss_hp0_zedboard.xdc`](syn/ss_hp0_zedboard.xdc) | Constraints |
 | [`sw/ss_read.tcl`](sw/ss_read.tcl), [`sw/ss_hp0_probe.tcl`](sw/ss_hp0_probe.tcl) | xsdb read-back |
+| [`../../../../iadtm_ip/units/consoles/ss/sw/cpu/pad.S`](../../../../iadtm_ip/units/consoles/ss/sw/cpu/pad.S) | The pad test program (Gate 9 step 3) |

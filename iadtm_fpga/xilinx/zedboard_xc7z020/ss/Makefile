@@ -16,6 +16,9 @@
 #   SS_TEST=vdp2                 four VDP2 pictures (sw/cpu/vdp2.S) on the VGA port; with
 #                                program, then `make read SS_TEST=vdp2` checks their CRCs
 #   SS_TEST=vdp1                 four VDP1 pictures (sw/cpu/vdp1.S, Saturn Gate 6), likewise
+#   SS_TEST=pad                  the two pads (sw/cpu/pad.S, Saturn Gate 9): a box for each
+#                                button on the VGA port; `make read SS_TEST=pad` names those held;
+#                                `make sim SS_TEST=pad` presses them on modelled USB controllers
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_zed_core with a modelled DDR running the
@@ -30,7 +33,7 @@
 # The core is iadtm_ip/units/consoles/ss. Without SS_BIOS the "BIOS" is the dual test
 # (both SH-2s; its result words in WRAM-H, which `make read` shows), with SS_CACHE=1 its
 # cache on. SS_BIOS is a raw BIOS image (512 KB, as dumped: big-endian): BIOS images are
-# not stored here, and nothing in build/ is committed. There is no sound or pad yet.
+# not stored here, and nothing in build/ is committed. There is no sound yet; the pads are USB controllers in JC (Gate 9).
 #----------------------------------------------------------------------------------------
 SHELL      := /bin/bash
 SS_ROOT    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -109,7 +112,9 @@ endif
 TOP        := ss_zedboard_top
 RUN_DIR    := $(BUILD_DIR)/$(TOP)
 BIT        := $(RUN_DIR)/$(TOP).bit
-SOURCES    := $(CORE_SOURCES) $(ZED_ROOT)/hdl/zedboard_scanlines.sv $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
+USB_PAD    := $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
+              $(ZED_ROOT)/hdl/zedboard_usb_pad.sv
+SOURCES    := $(CORE_SOURCES) $(USB_PAD) $(ZED_ROOT)/hdl/zedboard_scanlines.sv $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
 
 bit:
 	mkdir -p $(RUN_DIR)

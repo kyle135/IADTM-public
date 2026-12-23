@@ -12,13 +12,15 @@
 //      the DDR, loads the bitstream and runs ps7_post_config; the PS then releases the
 //      fabric (FCLK_RESET0_N) and both SH-2s start from the BIOS.
 //
-//      The picture is on the VGA port, 4 bits a colour (Gate 5). No sound or pad yet
-//      (Gates 7 and 10). What can be seen besides:
+//      The picture is on the VGA port, 4 bits a colour (Gate 5). No sound yet (Gate 7).
+//      The pads (Gate 9 step 3): USB controllers in JC (zedboard_usb_pad, the iCESugar
+//      PMOD-USBHOST), mapped in ss_zed_core. What can be seen besides:
 //        LD0  the DDR has answered with an error or not at all (sticky)
 //        LD1  the PS has released the fabric and the MMCM has locked
 //        LD2  the master SH-2 has left the reset vector (PC outside the first 1 KB)
 //        LD3  the slave SH-2 has run (its PC has changed)
 //        LD4  352-dot mode (CKCHG)
+//        LD6  a USB controller is ready
 //        LD7  blinks (the clock runs)
 //      BTNC is the console's reset button.
 //      The scanlines (zedboard_scanlines): with SW6 up every second VGA line is darkened, an
@@ -29,7 +31,7 @@
 //        0  {slave PC, master PC}         1  {i_ce_sys count, status}
 //        2  {clocks since reset, status}  3  {frames, the last frame's CRC-32}
 //      status = {24'd0, LD7..LD0}.
-//  Date:        2026-12-16
+//  Date:        2026-12-23 (Gate 9 step 3: the USB pads)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_zedboard_top
@@ -43,7 +45,11 @@ module ss_zedboard_top
     output logic [3:0]   o_vga_g,
     output logic [3:0]   o_vga_b,
     output logic         o_vga_hs,
-    output logic         o_vga_vs
+    output logic         o_vga_vs,
+    inout  wire          io_usb1_dp,            // JC2: PMOD-USBHOST USB-1 (top socket) D+
+    inout  wire          io_usb1_dn,            // JC8: USB-1 D-
+    inout  wire          io_usb2_dp,            // JC1: USB-2 (bottom socket) D+
+    inout  wire          io_usb2_dn             // JC7: USB-2 D-
 );
     // Clock: 57.23 MHz from the 100 MHz GCLK (VCO 1137.5 MHz / 19.875)
     wire                 w_clk;
@@ -129,6 +135,24 @@ module ss_zedboard_top
         r_blink  <= r_blink + 26'd1;
     end
 
+    // The USB controllers: player 1 and 2, pressed = 1 (zedboard_usb_pad)
+    logic [11:0] w_usb_p1, w_usb_p2;
+    logic [1:0]  w_usb_present;
+    logic        w_usb_two;
+    zedboard_usb_pad u_usb_pad (
+        .i_clk_100  ( i_clk_100     ),
+        .i_clk      ( w_clk         ),
+        .io_usb1_dp ( io_usb1_dp    ),
+        .io_usb1_dn ( io_usb1_dn    ),
+        .io_usb2_dp ( io_usb2_dp    ),
+        .io_usb2_dn ( io_usb2_dn    ),
+        .o_pad1     (               ),
+        .o_pad2     (               ),
+        .o_present  ( w_usb_present ),
+        .o_p1       ( w_usb_p1      ),
+        .o_p2       ( w_usb_p2      ),
+        .o_two      ( w_usb_two     ));
+
     logic        w_ddr_err, w_clk352;
     logic [3:0]  w_vga_r, w_vga_g, w_vga_b;
     logic        w_vga_hs, w_vga_vs;
@@ -136,7 +160,8 @@ module ss_zedboard_top
     logic [31:0] w_m_pc, w_s_pc, w_ce_count, w_crc, w_frames;
     logic [1:0]  w_owner;
     ss_zed_core u_core (
-        .i_clk(w_clk), .i_rst_n(r_rs[2]), .i_pad1(16'h0), .i_reset_btn(r_btn[2]),
+        .i_clk(w_clk), .i_rst_n(r_rs[2]), .i_reset_btn(r_btn[2]),
+        .i_usb_p1(w_usb_p1), .i_usb_p2(w_usb_p2), .i_usb_on({w_usb_two, |w_usb_present}),
         .o_ddr_err(w_ddr_err), .o_clk352(w_clk352), .o_m_pc(w_m_pc), .o_s_pc(w_s_pc),
         .o_bus_owner(w_owner), .o_ce_count(w_ce_count),
         .o_crc(w_crc), .o_frames(w_frames), .o_vga_r(w_vga_r), .o_vga_g(w_vga_g),
@@ -197,7 +222,8 @@ module ss_zedboard_top
     end
 
     logic [7:0] w_status;
-    assign w_status = {r_blink[25], 2'd0, w_clk352, r_s_ran, r_m_ran, r_rs[2], w_ddr_err};
+    assign w_status = {r_blink[25], |w_usb_present, 1'b0, w_clk352, r_s_ran, r_m_ran, r_rs[2],
+                       w_ddr_err};
 
     always_ff @(posedge w_clk) begin
         o_led <= r_sw6[1] ? w_scan_bar : w_status;
