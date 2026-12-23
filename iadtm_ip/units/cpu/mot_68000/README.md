@@ -1777,6 +1777,29 @@ These (rev 1.40, 2026-12-19) are estimates with ideal clocks and no placement, r
 gate-level netlist passes the whole software regression (`make gate11_sim_osu018`,
 cell `specify` delays, 40 ns `i_clk`).
 
+### Nangate45: routed layout
+
+![mot_68000 routed on Nangate45: the whole die and a close-up](doc/mot_68000_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 414 x 414 µm |
+| Cells, without fill and tap cells | 39,277 (2,420 sequential) |
+| Cell area, without fill and tap cells | 59,982 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | +4.57 ns |
+| Worst hold slack | +0.011 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 4 over maximum fanout, 33 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
 ### ML505: XC5VLX50T-1FF1136 (ISE 14.7)
 
 XST reads sv2v's Verilog (with `function automatic` stripped, as in the ML505 board
@@ -2078,6 +2101,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.43 | 2026-12-22 | _pending_ | **Routed layout picture on Nangate45.** New section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. | |
 | 1.42 | 2026-12-21 | `819e082` | **A bus error on JSR's destination is taken as the chip takes it (`VER-069`).** JSR now reads its destination's first word before it pushes the return address (`mot_68000_stack_unit`'s CALL waits for it: new inputs `i_call_wait`, `i_call_go`, `i_call_abort`). If that read ends in `/BERR` nothing is pushed, SP is unchanged, and the error is delivered at once rather than at the end of JSR's datasheet time. Before, the core pushed first, so the bus error frame sat 4 bytes lower over a stacked return address and the exception came 5 clocks late. Gate 13's case for it now measures 50 clocks and is gone from `sw/timing_known.txt`; its handler no longer drops a return address. Two new cases, bus errors on the destination of `jsr d16(An)` and `jsr abs.L`, make 1,745 (the old RTL fails all three, by 5, 4 and 3 clocks). JSR's own times are unchanged. `mot_68000_stack_tb` checks the wait, the push after it and the abort. `make gate11_lint`, `make regression` (with vasm 2.0e, as 2.0f's hosts were not reachable from the session) and `step_check` (317,380 of 317,500, as before) pass. Not rebuilt for a board. | `VER-069` (JSR bus error) |
 | 1.41 | 2026-12-20 | `d66136db` | **New output `o_halted`: the double bus fault as a plain signal (`BUG-092`).** `md`, `ng` and `mot_68000_system` took their halted status from the open-drain `/HALT` net (`!w_halt_n`), which Vivado builds as a constant 0, so on the ZedBoard the 32X's `make read` said the 68000 had halted while it ran. They now connect `o_halted`; `ss_scsp` leaves it open. No change to the core's behaviour. `mot_68000_bus_tb` checks on every clock that `o_halted` follows the double fault, and that it stays low while another device holds `/HALT`. `make gate11_lint` (no warnings) and `make regression` pass. | `BUG-092` (CPU part) |
 | 1.40 | 2026-12-19 | `521903b5` | **The bus details `VER-069` still listed.** (1) TAS on memory is one read-modify-write cycle: `/AS` stays asserted from the read to the write, 20 states in all, and neither a bus request nor `/HALT` gets in between. A bus error in either half ends it without a rerun. (2) `/BERR` ends an M6800 cycle that is waiting for `E`; before, it was ignored until `E` came round. (3) The address bus floats between cycles (new output `o_adr_oe_n`). (4) 21 bus error cases in Gate 13 (1,743 in all); they found the exception starting up to 3.5 clocks off, now corrected except on JSR's target (5 over, `sw/timing_known.txt`). Memory maps that count wait states from `/AS` alone see only one cycle in a TAS, so `mot_68000_system`, `md_cpu_map` and `ng_cpu_map` restart the count when the data strobes negate, and drive data only on a strobed read. `make regression`, `questa_all`, `step_check` (317,380 of 317,500, as before) and `make gate11` pass: OSU018 40,872 cells, setup +7.7 ns; ML505 12,604 LUTs, 30 ns met at 29.968 ns. The ML505 netlist also runs with its routed delays (new `make gate11_sdf_ml505`): 18 of 18 programs at the maximum and at the minimum delays, no timing violations. | - |

@@ -87,6 +87,7 @@ MOS 6502 hardware concepts map into RTL.
     - [9.1 Native LibreLane ASIC Flow](#91-native-librelane-asic-flow)
     - [9.2 Pre-layout Register-to-Register Timing](#92-pre-layout-register-to-register-timing)
     - [9.3 Die Layout Visualization](#93-die-layout-visualization)
+    - [9.4 Routed Layout on Nangate45](#94-routed-layout-on-nangate45)
   - [10. Open Items](#10-open-items)
   - [Design Gates](#design-gates)
     - [Staged Design Gates](#staged-design-gates)
@@ -1137,6 +1138,29 @@ Layout render note:
 
 ![mos_6502 layout panel](doc/mos_6502_layout_panel.png)
 
+### 9.4 Routed Layout on Nangate45
+
+![mos_6502 routed on Nangate45: the whole die and a close-up](doc/mos_6502_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 130 x 130 µm |
+| Cells, without fill and tap cells | 3,916 (173 sequential) |
+| Cell area, without fill and tap cells | 5,369 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | +5.22 ns |
+| Worst hold slack | +0.026 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 1 over maximum fanout |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
 ---
 
 ## 10. Open Items
@@ -1202,6 +1226,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 2.8 | 2026-12-22 | _pending_ | **Routed layout picture on Nangate45.** New section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. | |
 | 2.7 | 2026-12-18 | _pending_ | **Timing bench for NES Gate Y; R/W independent of RDY with `RW_DURING_STALL`.** New `hvl/mos_6502_timing_tb.sv` (`make -C sw timing_test`, run by the NES `nes_gate_t_check` and the 6502 CI gate) checks against the documented NMOS behaviour (nesdev "CPU interrupts"): fetch-to-fetch cycle counts of `JSR`, `RTS`, `PHA`/`PHP`, `PLA`/`PLP`, `RTI`, `BRK`, `JMP`, `JMP (ind)`, zp,X and abs,X read-modify-writes, `STA (zp,X)`, `LDA (zp),Y` with and without a page cross, `STA abs,X` and the three branch cases; the pushed P (B clear for IRQ and NMI, set for `BRK` and `PHP`); polling at the second-to-last cycle (2-, 3- and 6-cycle instructions), a taken same-page branch not polled before its third cycle (IRQ and NMI), `CLI`/`SEI` polling before they change I and `RTI` after it restores I, NMI hijacking `BRK` in its cycles 2-4 (B stays set) but not in cycle 6, no poll after an interrupt sequence, and an NMI pulse wholly inside a RDY stall kept. All pass on the core unchanged. `mos_6502_control_unit`: the stall gate of `o_mem_write` moves out of `OUTPUT_DECODE` into its own assignment, so with `RW_DURING_STALL` = 1 the R/W pin no longer passes through a block that reads `i_ready_n` (Verilator had reported the NES's same-cycle DMC halt as circular logic); behaviour is unchanged. Verilator 5.052: `timing_test`, `regression`, `bus_cycle_test` and the NES Gate T checks pass. | _none_ |
 | 2.6 | 2026-12-08 | _pending_ | **SO pin simulated (`VER-062` closed); Gate 11 complete.** `make -C sw so_test` (`mos_6502_so_tb`): 24 checks, 0 errors; `make verilator_all` passes (`mos_6502_tb` waits three clocks for V); `make -C sw rmw_read_test` (0 errors) and `make -C sw bus_test` pass (`VER-067`). Verilator 5.052. | VER-062 |
 | 2.5 | 2026-12-08 | _pending_ | **Read-modify-write rotates the byte it read (`BUG-064` closed).** `S_RMW_EXECUTE` (the dummy-write cycle) shifted or rotated, and dummy-wrote, the live data bus instead of the byte the previous cycle read; for a register whose read has a side effect (NES PPUSTATUS clears vblank) that is a different byte, so `ROL $2002` lost bit 7 (`instr_misc/03-dummy_reads` test 9). New `r_rmw_rdata` takes the byte when the read commits; the ALU and the dummy write use it in that cycle. New bench `mos_6502_rmw_read_tb` (`make -C sw rmw_read_test`): `ROL abs` and `ROL abs,X` on two such registers, checking the result and the read counts (1 and 2); `mos_6502_bus_interface_tb` check 10 expects the latched byte. `03-dummy_reads` is off the NES Gate X known-failure list and passes in CI's Gate X run (`669a7794`). |

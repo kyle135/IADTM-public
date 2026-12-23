@@ -83,6 +83,7 @@ implemented
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
     - [9.3 Pre-layout Register-to-Register Timing](#93-pre-layout-register-to-register-timing)
     - [9.4 Die Layout Visualization (Place \& Route)](#94-die-layout-visualization-place--route)
+    - [9.5 Routed Layout on Nangate45](#95-routed-layout-on-nangate45)
   - [10. Open Items](#10-open-items)
   - [Design Gates](#design-gates)
     - [Staged Design Gates](#staged-design-gates)
@@ -937,6 +938,29 @@ placed DEF and do not regenerate the visualization.
 
 ![z80 layout panel](doc/z80_layout_panel.png)
 
+### 9.5 Routed Layout on Nangate45
+
+![z80 routed on Nangate45: the whole die and a close-up](doc/z80_layout_nangate45.png)
+
+The core placed and routed on 2026-12-22 with OpenROAD-flow-scripts (commit `2f6e9c9bd`) and
+the Nangate45 open cell library. Left, the whole die; right, a 12 x 12 µm close-up near its
+centre, with the transistors under the wiring. Nangate45 is a 45 nm teaching library: it can't
+be manufactured, and only its typical corner was timed.
+
+| Metric | Value |
+|--------|-------|
+| Die | 206 x 206 µm |
+| Cells, without fill and tap cells | 10,488 (388 sequential) |
+| Cell area, without fill and tap cells | 14,080 µm² |
+| Clock | 10 ns; inputs and outputs each given 2 ns outside the core |
+| Worst setup slack | +5.02 ns |
+| Worst hold slack | +0.043 ns (0.05 ns uncertainty) |
+| Routing rule violations (the router's own check) | 0 |
+| Electrical limits exceeded | 2 over maximum capacitance |
+
+Timing uses the wiring's extracted resistance and capacitance. No sign-off design-rule or
+layout-versus-schematic check was run. The picture is not refreshed by `make librelane`.
+
 ---
 
 ## 10. Open Items
@@ -1004,6 +1028,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.17 | 2026-12-22 | _pending_ | **Routed layout picture on Nangate45.** New section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. | |
 | 1.16 | 2026-12-14 | `90b296d3` | Questa 2021.1 compiles the core again: `f_ext`'s `{f_ext_main(op)[14:0], 3'b0}` (a part-select of a function call) crashed vopt's code generator; it is now `f_ext_main(op) << 3`, the same value. `questa_all` passes here and in `consoles/sms`, `md` and `ng`; Verilator `verilator_all` and `sw_regression` (4 of 4) pass. | `VER-061` |
 | 1.15 | 2026-12-13 | `4a6f2aa6` | `sw_regression` (4 of 4) and `verilator_all` in `consoles/sms` and `ng` pass on rev 1.12, with SDCC 4.6.0 rebuilt on the host; every check rev 1.12 left unrun has now run. | |
 | 1.14 | 2026-12-12 | `2003f83e` | ZEXDOC passes on rev 1.12, 67 of 67 groups (one group per image, four processes in parallel). | |
