@@ -22,7 +22,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](SS_GATE6.md)) |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
-| [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | Not started (the RTC and SMEM came with Gate 3) |
+| [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part is planned, ahead of Gates 7 and 8 ([SS_GATE9.md](SS_GATE9.md)); backup RAM and the port pins later (the RTC and SMEM came with Gate 3) |
 | [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Not started |
 | [11](#gate-11-board-image) | Board image | Not started (the board runs Gate 3's dual test and the BIOS) |
 | [12](#gate-12-compatibility) | Compatibility | Not started |

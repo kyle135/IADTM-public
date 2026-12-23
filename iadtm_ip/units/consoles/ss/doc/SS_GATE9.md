@@ -1,0 +1,100 @@
+# Saturn Gate 9: SMPC peripherals and backup RAM
+
+`FEAT-082`, Gate 9 of [`SS_GATES.md`](SS_GATES.md#gate-9-smpc-peripherals-and-backup-ram).
+Author: Kyle D. Gilsdorf.
+**Status: the pad part's plan and its two decisions are confirmed (2026-12-23). It is taken
+before Gates 7 and 8, at the user's request. No RTL yet.**
+
+Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
+This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
+ZedBoard's USB controllers on them. The reset button's NMI and the RTC through INTBACK came
+with Gate 3. Backup RAM on the SD card and the SMPC's direct-mode port pins are the gate's
+later parts, planned when they start.
+
+Sources:
+- **Sega's SMPC User's Manual (1997)**, the HTML copy at infochunk.com
+  (`segahtml_en/hard/smpc`): section 2.4 (INTBACK, its IREGs, OREGs and SR), 3.1 (SMPC
+  control mode: figures 3.6-3.18, tables 3.2-3.8), 3.2 (the standard formats: table 3.10, the
+  digital device). Sega's copyright: read there, never copied into the repository.
+- **The BIOS:** the user's dump, for what it asks of INTBACK (step 2).
+- **No emulator or SDK source** ([the evidence rule](SS_GATES.md#what-counts-as-evidence)).
+
+## Decisions
+
+Confirmed by the user on 2026-12-23.
+
+1. **The USB controller maps as on the Mega Drive and 32X:** Y = A, B = B, A = C, L = X,
+   X = Y, R = Z, Start = Start. The Saturn's L and R are Select held with L or R; while Select
+   is held, L and R give only the Saturn's L and R, not X and Z. The first controller is pad 1
+   and the second pad 2, as `zedboard_usb_pad` gives them.
+2. **INTBACK now, the port pins later.** Games and the BIOS read pads through INTBACK; the
+   manual names the Virtual Gun as the only device that must use SH-2 direct mode. PDR1-2,
+   DDR1-2, IOSEL and EXLE keep reading 0 until a game needs them.
+
+## What the manual gives
+
+- **INTBACK's three uses** (3.1.1): the status only (IREG0 = 01, IREG1 = 00); the status, then
+  the peripheral data on a continue request (IREG0 = 01, IREG1 = 08); the peripheral data only
+  (IREG0 = 00, IREG1 with PEN). IREG2 is F0.
+- **IREG1:** P2MD (bits 7-6) and P1MD (5-4), each 00 = 15-byte mode, 01 = 255-byte mode,
+  11 = 0-byte mode (that port is left out); PEN (bit 3) asks for peripheral data; OPE (bit 1),
+  0 = optimise the time of collection.
+- **Continue and break** (figure 3.7, table 3.2): IREG0 bit 7 (CONT) inverted asks for the next
+  part; bit 6 (BR) set ends INTBACK. Collection also ends at V-blank-in ("time over").
+- **The result** (figure 3.10): for each port in turn, a port status byte (multitap ID in bits
+  7-4, the number of connectors in bits 3-0: F1 for a peripheral connected directly, F0 for
+  none), then each peripheral's ID (its type in bits 7-4, its data size in bits 3-0) and data.
+- **The standard pad** (table 3.10, the digital device): ID 02 (type 0, 2 bytes). 1st data,
+  bits 7-0: Right, Left, Down, Up, Start, A, C, B. 2nd data: R, X, Y, Z, L in bits 7-3.
+  A pressed button reads 0.
+- **SR after peripheral data** (figure 3.13): bit 7 = 1, PDL (bit 6, 1 = the first part), NPE
+  (bit 5, more data remains), RESB (bit 4), and the two port modes in bits 3-0.
+
+Two standard pads take 8 bytes (F1 02 d1 d2 each), so one part holds all the data and NPE stays 0.
+
+## The steps
+
+Each step ends with its own bench passing, the earlier ones still passing, and the docs
+updated.
+
+### Step 1: INTBACK's peripheral data
+
+- **`ss_smpc`:** PEN, the three uses, continue and break, the port modes (0-byte mode leaves
+  the port out), F0 for a port with nothing in it, and the standard pad's bytes from
+  `i_pad1` / `i_pad2` (active-high inputs, inverted into the manual's pressed = 0). The SMPC
+  interrupt at the end of each part, SF cleared when INTBACK ends, SR as figure 3.13.
+- **When the data is taken:** the manual starts collection at V-blank-out, or, when
+  optimised, at the time it measured on the first frame plus 1 ms. Our SMPC takes the pads
+  when the part starts, and ends the part after a fixed collection time. Whether a game can
+  tell is marked VERIFY.
+- **Check:** `ss_smpc_tb` extended: each use, each port mode, continue, break, time over,
+  no pad, one pad and two pads, every button alone, against the bytes the manual's tables
+  give.
+
+### Step 2: the BIOS with a pad
+
+- **`ss_bios_tb`:** the log gains IREG1 and the continue and break writes, so what the BIOS asks
+  for is on record. A pad on port 1 is pressed at chosen frames (Down, then A or Start).
+- **Check:** `make bios_check` still passes, and a new run with the presses shows the BIOS's
+  language screen reacting: its highlight moves. Each frame checked is equal to both models'
+  picture of its state, as in Gate 6 step 7.
+
+### Step 3: the board
+
+- **`ss_zed_core` / `ss_zedboard_top`:** `zedboard_usb_pad` in JC, mapped as decision 1 says,
+  into `i_pad1` and `i_pad2`. LD6 lights when a controller is ready, as on the other consoles.
+- **A test program of our own** (`sw/cpu/pad.S`): INTBACK every frame, the pads' bytes kept in
+  WRAM-H and shown on the screen (a box for each button). `make read SS_TEST=pad` prints them.
+- **Check:** `make sim_check` with modelled pad presses; the build meets timing; on the board,
+  each button of each controller shows in the program and in `make read`, and the BIOS's
+  language menu moves with the pad.
+
+## Decisions marked VERIFY
+
+Only a working Saturn can settle these (the user's does not power on).
+
+- **A. Collection time:** when within the frame the pads are sampled and how long a part takes.
+- **B. The 2nd data byte's bits 2-0:** the manual's table names R, X, Y, Z and L only; the
+  others are sent as 1.
+- **C. SR's two layouts:** section 2.4's table gives bit 6 = 1 and bit 5 PDE; figure 3.13 gives
+  PDL and NPE. Figure 3.13 is used for peripheral data, section 2.4's for the status.

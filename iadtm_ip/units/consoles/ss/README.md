@@ -147,7 +147,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 6 | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](doc/SS_GATE6.md)) |
 | 7 | SCSP and the sound CPU | Not started |
 | 8 | VDP2 complete | Not started |
-| 9 | SMPC peripherals and backup RAM | Not started |
+| 9 | SMPC peripherals and backup RAM | The pad part is planned, ahead of Gates 7 and 8 ([SS_GATE9.md](doc/SS_GATE9.md)); backup RAM and the port pins later |
 | 10 | CD block and discs from the SD card | Not started |
 | 11 | Board image | Not started |
 | 12 | Compatibility | Not started |
