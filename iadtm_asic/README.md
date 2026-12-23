@@ -55,7 +55,7 @@ Feature IDs are stable references for issues, RTL, tests, software, and reports.
 
 | Field | Allowed values or required content |
 | --- | --- |
-| State | **Unassessed**, **Not started**, **In progress**, **Blocked**, **Done** |
+| State | **Unassessed**, **Not started**, **In progress**, **Blocked**, **DONE** |
 | Maturity | **Unassessed**, **Stub**, **Behavioral**, **Simulation Verified**, **Synthesized**, **Timing Closed**, **Hardware Verified** |
 | Owner | Named implementation owner; initially unassigned |
 | Configuration | Repository revision, target, parameters, enabled features, tools, and applicable standard/profile |
@@ -76,119 +76,119 @@ Every implemented block must have:
 
 ## 3. Foundation and core features
 
-The acceptance column defines the observable result required to close functional development. Physical implementation requirements apply in addition. Unspecified numeric limits are closed through Section 5 before a feature is committed to a milestone.
+The acceptance column defines the observable result required to close functional development. The State column marks an ID **DONE** only when a bench passes its whole acceptance text, and names the bench; DONE in simulation does not close the physical requirements. Physical implementation requirements apply in addition. Unspecified numeric limits are closed through Section 5 before a feature is committed to a milestone.
 
 ### 3.1. CPU complex
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| CPU-01 | P0 | Four-core MIPS CPU complex | Four distinct core IDs execute independent programs concurrently; all instruction/data masters operate correctly under contention. `asic_top` has had four cores (`mips32_1x4`) since 2026-12-21; `make sim-cores` covers this in simulation only; see Section 7. |
-| CPU-02 | P0 | ISA, ABI, and privilege contract | Select ISA revision/subset, ABI, endianness, exceptions, privilege behavior, atomics, and toolchain; architectural tests and compiled firmware match that contract. |
-| CPU-03 | P0 | Reset, boot, and secondary-core startup | Reset reaches valid boot storage; one core initializes shared resources and releases other cores through a documented sequence; reset and exception paths pass tests. |
-| CPU-04 | P0 | Interrupts and interprocessor communication | External interrupts, per-core routing/masking, mailboxes, and interprocessor interrupts pass delivery, acknowledgement, simultaneous-event, and priority tests. |
-| CPU-05 | P0 | Multicore synchronization | The selected AMP/SMP model works with documented barriers, ownership rules, and ISA-supported atomics or hardware locks; shared-queue stress tests show no lost updates. |
-| CPU-06 | P1 | Per-core debug and execution visibility | Selected halt/resume, register access, breakpoint, and trace/counter functions work per core without unintended effects on other cores; production access policy is defined. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| CPU-01 | P0 | Four-core MIPS CPU complex | Four distinct core IDs execute independent programs concurrently; all instruction/data masters operate correctly under contention. `asic_top` has had four cores (`mips32_1x4`) since 2026-12-21; `make sim-cores` covers this in simulation only; see Section 7. | **DONE** in simulation: `make sim-cores`, four programs at once from DDR2 and the ROM, 34/34 with DDR2 ready and 34/34 with it stalling (Verilator 5.052, 2026-12-23) |
+| CPU-02 | P0 | ISA, ABI, and privilege contract | Select ISA revision/subset, ABI, endianness, exceptions, privilege behavior, atomics, and toolchain; architectural tests and compiled firmware match that contract. | Unassessed |
+| CPU-03 | P0 | Reset, boot, and secondary-core startup | Reset reaches valid boot storage; one core initializes shared resources and releases other cores through a documented sequence; reset and exception paths pass tests. | Unassessed |
+| CPU-04 | P0 | Interrupts and interprocessor communication | External interrupts, per-core routing/masking, mailboxes, and interprocessor interrupts pass delivery, acknowledgement, simultaneous-event, and priority tests. | Unassessed |
+| CPU-05 | P0 | Multicore synchronization | The selected AMP/SMP model works with documented barriers, ownership rules, and ISA-supported atomics or hardware locks; shared-queue stress tests show no lost updates. | Unassessed |
+| CPU-06 | P1 | Per-core debug and execution visibility | Selected halt/resume, register access, breakpoint, and trace/counter functions work per core without unintended effects on other cores; production access policy is defined. | Unassessed |
 
 ### 3.2. Memory subsystem
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| MEM-01 | P0 | Boot ROM | ROM size, image format, contents, and address decoding are fixed; reset fetch and exception-handler access are demonstrated. The legacy 64 KiB window is provisional. |
-| MEM-02 | P0 | On-chip SRAM and local/TCM memory | Memory capacities, banking, ports, and placement are allocated; byte writes, simultaneous access, initialization, and access latency are verified. Only claim zero-wait TCM for demonstrated conditions. |
-| MEM-03 | P0 | Address map and access protection | CPU-visible addresses, bus/physical addresses, aliases, permissions, and DMA reachability are documented; boundary and forbidden-access tests pass. |
-| MEM-04 | P1 | L1 instruction/data caches | Cache geometry, policies, maintenance operations, and shared-memory behavior are specified; self-modifying-code, multicore, and DMA tests pass using hardware coherency or the selected software protocol. |
-| MEM-05 | P1 | External boot/data flash | Selected device and SPI mode support initialization, identification, read, program, erase, busy/error handling, and protected ranges; boot loading and interrupted-update recovery are tested. |
-| MEM-06 | P1 | DDR2 external memory | Select controller and compatible PHY/I/O implementation; initialization, refresh, supported timings, read/write integrity, and multi-master traffic pass. A controller stub does not close this item. |
-| MEM-07 | P1 | SRAM/TCM/cache integrity protection | A memory-by-memory coverage table selects parity/ECC, correction and detection behavior, scrubbing where needed, and fault routing; injected faults produce the specified result. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| MEM-01 | P0 | Boot ROM | ROM size, image format, contents, and address decoding are fixed; reset fetch and exception-handler access are demonstrated. The legacy 64 KiB window is provisional. | Unassessed |
+| MEM-02 | P0 | On-chip SRAM and local/TCM memory | Memory capacities, banking, ports, and placement are allocated; byte writes, simultaneous access, initialization, and access latency are verified. Only claim zero-wait TCM for demonstrated conditions. | Unassessed |
+| MEM-03 | P0 | Address map and access protection | CPU-visible addresses, bus/physical addresses, aliases, permissions, and DMA reachability are documented; boundary and forbidden-access tests pass. | Unassessed |
+| MEM-04 | P1 | L1 instruction/data caches | Cache geometry, policies, maintenance operations, and shared-memory behavior are specified; self-modifying-code, multicore, and DMA tests pass using hardware coherency or the selected software protocol. | Unassessed |
+| MEM-05 | P1 | External boot/data flash | Selected device and SPI mode support initialization, identification, read, program, erase, busy/error handling, and protected ranges; boot loading and interrupted-update recovery are tested. | Unassessed |
+| MEM-06 | P1 | DDR2 external memory | Select controller and compatible PHY/I/O implementation; initialization, refresh, supported timings, read/write integrity, and multi-master traffic pass. A controller stub does not close this item. | Unassessed |
+| MEM-07 | P1 | SRAM/TCM/cache integrity protection | A memory-by-memory coverage table selects parity/ECC, correction and detection behavior, scrubbing where needed, and fault routing; injected faults produce the specified result. | Unassessed |
 
 Start P0 bring-up from ROM and local SRAM so DDR availability does not block execution tests. This is a proposed development sequence, not a decision to remove external memory.
 
 ### 3.3. Interconnect and accelerator interface
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| FAB-01 | P0 | Bus topology, arbitration, and bridges | Inventory existing AHB/AXI connections; freeze protocols and widths; simultaneous CPU/peripheral traffic passes ordering, response, stall, address-error, and fairness tests. |
-| FAB-02 | P0 | Common register ABI | Consistent 32-bit identification, capabilities, control, status, interrupt, and error registers; endianness, strobes, atomicity, and access permissions are specified and tested. |
-| FAB-03 | P1 | DMA engine | Descriptor chains and scatter/gather operate within fixed alignment, address-width, burst, and length limits; protection, partial transfers, errors, and cancellation are verified. |
-| FAB-04 | P1 | Multicore accelerator submission | All four cores submit jobs using ownership and job IDs; arbitration, queue-full behavior, completion routing, and concurrency limits pass stress tests. |
-| FAB-05 | P1 | Streaming and scratchpads | Ready/valid behavior, framing, data layout, local storage, and accelerator-to-accelerator connections are defined; stalls do not lose or duplicate data. |
-| FAB-06 | P0 | Memory ordering and ownership contract | Define CPU/cache/DMA ownership, barriers, descriptor visibility, and ordering of data, completions, and interrupts; implement the applicable tests as each master is integrated. |
-| FAB-07 | P1 | Timeout, abort, and reset recovery | Fault records identify job, cause, and address when available; outstanding transfers drain or terminate safely; software can distinguish success, cancellation, and failure and recover. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| FAB-01 | P0 | Bus topology, arbitration, and bridges | Inventory existing AHB/AXI connections; freeze protocols and widths; simultaneous CPU/peripheral traffic passes ordering, response, stall, address-error, and fairness tests. | Unassessed |
+| FAB-02 | P0 | Common register ABI | Consistent 32-bit identification, capabilities, control, status, interrupt, and error registers; endianness, strobes, atomicity, and access permissions are specified and tested. | Unassessed |
+| FAB-03 | P1 | DMA engine | Descriptor chains and scatter/gather operate within fixed alignment, address-width, burst, and length limits; protection, partial transfers, errors, and cancellation are verified. | Unassessed |
+| FAB-04 | P1 | Multicore accelerator submission | All four cores submit jobs using ownership and job IDs; arbitration, queue-full behavior, completion routing, and concurrency limits pass stress tests. | Unassessed |
+| FAB-05 | P1 | Streaming and scratchpads | Ready/valid behavior, framing, data layout, local storage, and accelerator-to-accelerator connections are defined; stalls do not lose or duplicate data. | Unassessed |
+| FAB-06 | P0 | Memory ordering and ownership contract | Define CPU/cache/DMA ownership, barriers, descriptor visibility, and ordering of data, completions, and interrupts; implement the applicable tests as each master is integrated. | Unassessed |
+| FAB-07 | P1 | Timeout, abort, and reset recovery | Fault records identify job, cause, and address when available; outstanding transfers drain or terminate safely; software can distinguish success, cancellation, and failure and recover. | Unassessed |
 
 ### 3.4. Peripherals and connectivity
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| IO-01 | P0 | GPIO, UART console, and basic timers | A four-core bring-up program exercises GPIO, transmits/receives UART data, and receives timer interrupts; pin direction, reset states, and errors are tested. |
-| IO-02 | P1 | SPI controller and transaction support | Selected instance/chip-select counts, word lengths, clock rates, and CPOL/CPHA modes work; multi-transaction sequencing and DMA/FIFO behavior are tested where supported. |
-| IO-03 | P1 | I2C controller | Selected rates and controller/target roles pass addressing, NACK, clock-stretching, arbitration where supported, timeout, and stuck-bus recovery tests. |
-| IO-04 | P1 | Gigabit Ethernet MAC and packet DMA | Freeze the MAC-to-PHY interface and external/integrated PHY plan; TX/RX, FCS, filtering, buffering, drops, interrupts, and DMA ownership pass tests at allocated packet sizes and throughput. |
-| IO-05 | P1 | CAN-FD controller | Selected arbitration/data rates, filters, FIFOs, error counters, and bus-off recovery pass protocol tests; transceiver and pin requirements are defined. |
-| IO-06 | P1 | Capture/compare and PWM timers | Channels, counter width, clock resolution, capture accuracy, update boundaries, and safe output states are specified and verified. Sub-nanosecond edge placement is not assumed. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| IO-01 | P0 | GPIO, UART console, and basic timers | A four-core bring-up program exercises GPIO, transmits/receives UART data, and receives timer interrupts; pin direction, reset states, and errors are tested. | Unassessed |
+| IO-02 | P1 | SPI controller and transaction support | Selected instance/chip-select counts, word lengths, clock rates, and CPOL/CPHA modes work; multi-transaction sequencing and DMA/FIFO behavior are tested where supported. | Unassessed |
+| IO-03 | P1 | I2C controller | Selected rates and controller/target roles pass addressing, NACK, clock-stretching, arbitration where supported, timeout, and stuck-bus recovery tests. | Unassessed |
+| IO-04 | P1 | Gigabit Ethernet MAC and packet DMA | Freeze the MAC-to-PHY interface and external/integrated PHY plan; TX/RX, FCS, filtering, buffering, drops, interrupts, and DMA ownership pass tests at allocated packet sizes and throughput. | Unassessed |
+| IO-05 | P1 | CAN-FD controller | Selected arbitration/data rates, filters, FIFOs, error counters, and bus-off recovery pass protocol tests; transceiver and pin requirements are defined. | Unassessed |
+| IO-06 | P1 | Capture/compare and PWM timers | Channels, counter width, clock resolution, capture accuracy, update boundaries, and safe output states are specified and verified. Sub-nanosecond edge placement is not assumed. | Unassessed |
 
 Instance counts, FIFO depths, pins, and bandwidth are TBD. Do not duplicate interface ownership: SPI flash uses IO-02; camera/display protocol work is tracked under media expansion.
 
 ### 3.5. Arithmetic accelerators
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| MATH-01 | P1 | Floating-point arithmetic | Implement the selected binary32/binary64 add, subtract, multiply, divide, square-root, and fused multiply-add set; specify rounding, exceptions, NaNs, infinities, signed zero, and subnormals; reference-model tests pass. |
-| MATH-02 | P1 | Fixed-point arithmetic | Q formats, signedness, widened intermediates, conversion, rounding, saturation, and overflow reporting are fixed and match bit-exact tests. |
-| MATH-03 | P1 | CORDIC | Initial target: circular rotation/vectoring for sine/cosine, magnitude, and atan2; range reduction, quadrants, gain compensation, iterations, and zero-vector behavior meet measured error bounds. |
-| MATH-04 | P1 | Vector and complex MAC | Dot product, real/complex MAC, magnitude-squared, sum, min/max, and indexed min/max match defined layouts, conjugation, accumulator width, reduction order, and saturation rules. |
-| MATH-05 | P1 | Matrix arithmetic | Matrix multiply, matrix-vector multiply, and transpose support allocated dimensions, strides, leading dimensions, and tiled execution; results and memory boundaries pass tests. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| MATH-01 | P1 | Floating-point arithmetic | Implement the selected binary32/binary64 add, subtract, multiply, divide, square-root, and fused multiply-add set; specify rounding, exceptions, NaNs, infinities, signed zero, and subnormals; reference-model tests pass. | Unassessed |
+| MATH-02 | P1 | Fixed-point arithmetic | Q formats, signedness, widened intermediates, conversion, rounding, saturation, and overflow reporting are fixed and match bit-exact tests. | Unassessed |
+| MATH-03 | P1 | CORDIC | Initial target: circular rotation/vectoring for sine/cosine, magnitude, and atan2; range reduction, quadrants, gain compensation, iterations, and zero-vector behavior meet measured error bounds. | Unassessed |
+| MATH-04 | P1 | Vector and complex MAC | Dot product, real/complex MAC, magnitude-squared, sum, min/max, and indexed min/max match defined layouts, conjugation, accumulator width, reduction order, and saturation rules. | Unassessed |
+| MATH-05 | P1 | Matrix arithmetic | Matrix multiply, matrix-vector multiply, and transpose support allocated dimensions, strides, leading dimensions, and tiled execution; results and memory boundaries pass tests. | Unassessed |
 
 **Numerical contract:** Freeze input/coefficient/accumulator formats, output scaling, latency, throughput, and tolerances for each operation. Approximate reciprocal/square root, FP16, BF16, and INT8/INT16 packing are separate capabilities. IEEE 754 is the floating-point reference; fixed-point conventions are project-defined. Shared arithmetic does not establish support for CPU floating-point instructions.
 
 ### 3.6. DSP accelerators
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| DSP-01 | P1 | FIR filters | Selected direct/transposed/symmetric/polyphase forms, tap limits, coefficient precision, and channels pass impulse, frequency-response, overflow, backpressure, and bank-switch tests. |
-| DSP-02 | P1 | IIR filters | Cascaded biquads use defined state precision, scaling, initialization, and overflow behavior; response and numerical-stability tests pass for supported coefficients. |
-| DSP-03 | P1 | Decimation, interpolation, and resampling | Selected CIC, compensation FIR, half-band, rational polyphase, and Farrow paths meet rate, gain, bit-growth, and error limits; rate changes and stream discontinuities are tested. |
-| DSP-04 | P1 | NCO/DDS and complex mixer | Phase accumulator, increment, offset, waveform precision, and multichannel updates meet frequency, phase-continuity, and spectral targets. |
-| DSP-05 | P1 | FFT/IFFT | Supported lengths, radix, data order, twiddle precision, normalization, scaling/block-floating modes, and buffering are frozen; numerical and stalled-stream tests pass. |
-| DSP-06 | P1 | Programmable CRC | Every supported CRC-16/CRC-32 profile specifies polynomial, initialization, reflection, final XOR, and byte order; standard vectors and fragmented-stream tests pass. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| DSP-01 | P1 | FIR filters | Selected direct/transposed/symmetric/polyphase forms, tap limits, coefficient precision, and channels pass impulse, frequency-response, overflow, backpressure, and bank-switch tests. | Unassessed |
+| DSP-02 | P1 | IIR filters | Cascaded biquads use defined state precision, scaling, initialization, and overflow behavior; response and numerical-stability tests pass for supported coefficients. | Unassessed |
+| DSP-03 | P1 | Decimation, interpolation, and resampling | Selected CIC, compensation FIR, half-band, rational polyphase, and Farrow paths meet rate, gain, bit-growth, and error limits; rate changes and stream discontinuities are tested. | Unassessed |
+| DSP-04 | P1 | NCO/DDS and complex mixer | Phase accumulator, increment, offset, waveform precision, and multichannel updates meet frequency, phase-continuity, and spectral targets. | Unassessed |
+| DSP-05 | P1 | FFT/IFFT | Supported lengths, radix, data order, twiddle precision, normalization, scaling/block-floating modes, and buffering are frozen; numerical and stalled-stream tests pass. | Unassessed |
+| DSP-06 | P1 | Programmable CRC | Every supported CRC-16/CRC-32 profile specifies polynomial, initialization, reflection, final XOR, and byte order; standard vectors and fragmented-stream tests pass. | Unassessed |
 
 FIR/IIR state, coefficients, history, and channel ownership must remain defined across stalls, reset, flush, and sample/frame-boundary updates.
 
 ### 3.7. Security
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| SEC-01 | P1 | AES and authenticated encryption | Initial proposal: AES-128/256 with CTR and GCM; known-answer, partial-block, associated-data, and tag-failure tests pass. Authenticated plaintext is withheld until verification succeeds; nonce/counter ownership and reuse prevention are specified. |
-| SEC-02 | P1 | Hashing, HMAC, and key derivation | Initial proposal: SHA-256, HMAC-SHA-256, and selected HKDF use; incremental state, padding, lengths, byte order, protected contexts, and published test vectors are verified. |
-| SEC-03 | P1 | Entropy source and DRBG | Choose a physical entropy source and conditioning/DRBG construction; startup, health tests, reseed, readiness, failure, and power transitions are defined. Entropy claims require physical characterization; pseudorandom RTL alone is insufficient. |
-| SEC-04 | P1 | Key manager and requester isolation | Key slots, usage permissions, lifecycle state, core/DMA identities, zeroization, and fault/reset behavior are specified; unauthorized access and operation requests fail as designed. |
-| SEC-05 | P1 | Secure boot, authenticated update, and recovery | Freeze root-key provisioning, immutable verification path, chosen signature scheme, anti-rollback storage, recovery, and interrupted-update behavior; valid/invalid image tests pass. Public-key verification may initially run in software. |
-| SEC-06 | P1 | Debug and security lifecycle control | Provisioning, development, deployed, and recovery states define debug and secret access; prohibited transitions and access attempts are tested. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| SEC-01 | P1 | AES and authenticated encryption | Initial proposal: AES-128/256 with CTR and GCM; known-answer, partial-block, associated-data, and tag-failure tests pass. Authenticated plaintext is withheld until verification succeeds; nonce/counter ownership and reuse prevention are specified. | Unassessed |
+| SEC-02 | P1 | Hashing, HMAC, and key derivation | Initial proposal: SHA-256, HMAC-SHA-256, and selected HKDF use; incremental state, padding, lengths, byte order, protected contexts, and published test vectors are verified. | Unassessed |
+| SEC-03 | P1 | Entropy source and DRBG | Choose a physical entropy source and conditioning/DRBG construction; startup, health tests, reseed, readiness, failure, and power transitions are defined. Entropy claims require physical characterization; pseudorandom RTL alone is insufficient. | Unassessed |
+| SEC-04 | P1 | Key manager and requester isolation | Key slots, usage permissions, lifecycle state, core/DMA identities, zeroization, and fault/reset behavior are specified; unauthorized access and operation requests fail as designed. | Unassessed |
+| SEC-05 | P1 | Secure boot, authenticated update, and recovery | Freeze root-key provisioning, immutable verification path, chosen signature scheme, anti-rollback storage, recovery, and interrupted-update behavior; valid/invalid image tests pass. Public-key verification may initially run in software. | Unassessed |
+| SEC-06 | P1 | Debug and security lifecycle control | Provisioning, development, deployed, and recovery states define debug and secret access; prohibited transitions and access attempts are tested. | Unassessed |
 
 OTP/eFuse, PUF, persistent rollback state, and entropy hardware each need an actual technology solution. Security mechanisms must protect all relevant masters, including DMA. Algorithm support, security hardening, and certification are separate deliverables.
 
 ### 3.8. Reliability and observability
 
-| ID | Priority | Feature | Functional acceptance |
-| --- | --- | --- | --- |
-| REL-01 | P0 | Clock/reset architecture and CDC/RDC | Clock and reset domains, synchronizers, reset release, and reset dependencies are documented; structural checks and cross-domain/reset tests pass. |
-| REL-02 | P1 | Watchdogs and fault reporting | Watchdog scope/timeouts, reset causes, bus and memory faults, counters, and interrupt escalation are verified with injected failures. |
-| REL-03 | P1 | Performance and diagnostic counters | Active/stall cycles, transferred bytes, queue occupancy, errors, and job timestamps are observable with defined widths, rollover, and snapshot behavior; secret-state access is restricted. |
-| REL-04 | P1 | Clock gating and low-power sequencing | Enabled gating and power transitions preserve required state, respect DMA/interconnect activity, and recover cleanly; power intent and measurements identify supported modes. |
+| ID | Priority | Feature | Functional acceptance | State |
+| --- | --- | --- | --- | --- |
+| REL-01 | P0 | Clock/reset architecture and CDC/RDC | Clock and reset domains, synchronizers, reset release, and reset dependencies are documented; structural checks and cross-domain/reset tests pass. | Unassessed |
+| REL-02 | P1 | Watchdogs and fault reporting | Watchdog scope/timeouts, reset causes, bus and memory faults, counters, and interrupt escalation are verified with injected failures. | Unassessed |
+| REL-03 | P1 | Performance and diagnostic counters | Active/stall cycles, transferred bytes, queue occupancy, errors, and job timestamps are observable with defined widths, rollover, and snapshot behavior; secret-state access is restricted. | Unassessed |
+| REL-04 | P1 | Clock gating and low-power sequencing | Enabled gating and power transitions preserve required state, respect DMA/interconnect activity, and recover cleanly; power intent and measurements identify supported modes. | Unassessed |
 
 ### 3.9. Software, verification, and ASIC implementation
 
-| ID | Priority | Feature | Acceptance |
-| --- | --- | --- | --- |
-| SW-01 | P0 | Toolchain and board-support package | Reproducible compiler/linker setup, startup code, linker map, per-core stacks, console, interrupts, and multicore smoke firmware work on the selected target. |
-| SW-02 | P1 | Peripheral and accelerator drivers | Capability discovery, initialization, submission, completion, cancellation, and error handling are implemented; a four-core application exercises shared resources. |
-| VER-01 | P0 | Reproducible RTL regression | Pin revision, sources, parameters, tool versions, and seeds; lint/elaboration and CPU/bus/reset/interrupt smoke tests pass with logs and an explicit exclusions list. |
-| VER-02 | P1 | Feature and system verification | Reference models, standard vectors, malformed inputs, contention, backpressure, reset-during-transfer, and recovery tests cover the selected features; required coverage goals are met. |
-| ASIC-01 | P0 | Reproducible synthesis baseline | Re-run the exact selected hierarchy and manifest; record enabled blocks, black boxes, constraints, mapped/generic status, tool/PDK versions, warnings, and reproducible counts. |
-| ASIC-02 | P0 | Technology and macro feasibility | Select the flow/version and confirm available cell, SRAM, ROM, pad, clock, and required PHY solutions; estimate area, pins, clocks, and power before committing the feature subset. |
-| ASIC-03 | P1 | ASIC replacements and macro integration | Replace or explicitly exclude FPGA-specific IP; integrate required functional, physical, timing, and verification views. No enabled first-silicon function may depend on an unresolved stub. |
-| ASIC-04 | P1 | Physical implementation and signoff | Floorplan, power grid, placement, clock tree, and routing complete; setup/hold and electrical constraints pass across selected corners; DRC, LVS, antenna, and power-integrity checks meet project/foundry acceptance criteria. |
-| ASIC-05 | P1 | Manufacturing test and memory BIST | Select scan/test-access and memory-test strategy, coverage targets, and repair policy if needed; generated test collateral and fault/memory tests meet those targets. |
-| ASIC-06 | P1 | Gate-level and hardware validation | Selected post-synthesis/post-route tests, SDF scenarios, boot tests, and hardware measurements pass; record FPGA and ASIC evidence separately. |
+| ID | Priority | Feature | Acceptance | State |
+| --- | --- | --- | --- | --- |
+| SW-01 | P0 | Toolchain and board-support package | Reproducible compiler/linker setup, startup code, linker map, per-core stacks, console, interrupts, and multicore smoke firmware work on the selected target. | Unassessed |
+| SW-02 | P1 | Peripheral and accelerator drivers | Capability discovery, initialization, submission, completion, cancellation, and error handling are implemented; a four-core application exercises shared resources. | Unassessed |
+| VER-01 | P0 | Reproducible RTL regression | Pin revision, sources, parameters, tool versions, and seeds; lint/elaboration and CPU/bus/reset/interrupt smoke tests pass with logs and an explicit exclusions list. | Unassessed |
+| VER-02 | P1 | Feature and system verification | Reference models, standard vectors, malformed inputs, contention, backpressure, reset-during-transfer, and recovery tests cover the selected features; required coverage goals are met. | Unassessed |
+| ASIC-01 | P0 | Reproducible synthesis baseline | Re-run the exact selected hierarchy and manifest; record enabled blocks, black boxes, constraints, mapped/generic status, tool/PDK versions, warnings, and reproducible counts. | Unassessed |
+| ASIC-02 | P0 | Technology and macro feasibility | Select the flow/version and confirm available cell, SRAM, ROM, pad, clock, and required PHY solutions; estimate area, pins, clocks, and power before committing the feature subset. | Unassessed |
+| ASIC-03 | P1 | ASIC replacements and macro integration | Replace or explicitly exclude FPGA-specific IP; integrate required functional, physical, timing, and verification views. No enabled first-silicon function may depend on an unresolved stub. | Unassessed |
+| ASIC-04 | P1 | Physical implementation and signoff | Floorplan, power grid, placement, clock tree, and routing complete; setup/hold and electrical constraints pass across selected corners; DRC, LVS, antenna, and power-integrity checks meet project/foundry acceptance criteria. | Unassessed |
+| ASIC-05 | P1 | Manufacturing test and memory BIST | Select scan/test-access and memory-test strategy, coverage targets, and repair policy if needed; generated test collateral and fault/memory tests meet those targets. | Unassessed |
+| ASIC-06 | P1 | Gate-level and hardware validation | Selected post-synthesis/post-route tests, SDF scenarios, boot tests, and hardware measurements pass; record FPGA and ASIC evidence separately. | Unassessed |
 
 ASIC-02 runs alongside RTL development. Required macro views and boundary timing must be part of integration; top-level synthesis success alone does not establish usable memory or PHY IP. See the [LibreLane macro integration guidance](https://librelane.readthedocs.io/en/latest/usage/using_macros.html) and [physical signoff overview](https://librelane.readthedocs.io/en/latest/getting_started/newcomers/index.html). The exact production flow remains a project decision.
 
@@ -288,7 +288,7 @@ A successful gate does not imply that every P1 or P2 feature is present; only ID
 
 ### Next work package
 
-- [x] **NEXT-01:** Inspect `asic_top.sv`, `mips32_1x2`, and the source manifest; record actual core count and enabled masters: two cores, with the instruction, data and peripheral AHB masters connected (2026-12-21; moved to four cores in `mips32_1x4` later that day, Section 7). Map to CPU-01 and VER-01.
+- [x] **NEXT-01 (DONE):** Inspect `asic_top.sv`, `mips32_1x2`, and the source manifest; record actual core count and enabled masters: two cores, with the instruction, data and peripheral AHB masters connected (2026-12-21; moved to four cores in `mips32_1x4` later that day, Section 7). Map to CPU-01 and VER-01.
 - [ ] **NEXT-02:** Trace reset instruction fetch, address translation/decoding, and exception paths. Publish a CPU/bus address map. Map to CPU-03 and MEM-03.
 - [ ] **NEXT-03:** Re-run elaboration and synthesis at one named revision; record all black boxes (`BUG-018`). Map to VER-01 and ASIC-01.
 - [ ] **NEXT-04:** Allocate ROM/SRAM/TCM and confirm available memory, pad, and clock views. Map to MEM-01, MEM-02, and ASIC-02.
