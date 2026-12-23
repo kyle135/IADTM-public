@@ -3,8 +3,7 @@
 `FEAT-082`, Gate 9 of [`SS_GATES.md`](SS_GATES.md#gate-9-smpc-peripherals-and-backup-ram).
 Author: Kyle D. Gilsdorf.
 **Status: the pad part's plan and its two decisions are confirmed (2026-12-23). It is taken
-before Gates 7 and 8, at the user's request. Step 1 (INTBACK's peripheral data) passes its
-bench.**
+before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation; step 3, the board, is next.**
 
 Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
 This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
@@ -80,7 +79,7 @@ INTBACKs (each use, each port mode, no pad, one and two, every button alone on e
 break, time over, a write that doesn't invert bit 7), with OREGs after the data left as they
 were. Two bugs planted in a copy (A and C swapped; 0-byte mode ignored) are both caught; the
 second was missed until the bench gave the two ports different pads and checked the OREGs after
-the data. `make ss_smpc` passes. `make bios_check` with it is still running at this commit.
+the data. `make ss_smpc` passes. `make bios_check` passes with it, its frame unchanged (F1B01B06).
 
 ### Step 2: the BIOS with a pad
 
@@ -89,6 +88,23 @@ the data. `make ss_smpc` passes. `make bios_check` with it is still running at t
 - **Check:** `make bios_check` still passes, and a new run with the presses shows the BIOS's
   language screen reacting: its highlight moves. Each frame checked is equal to both models'
   picture of its state, as in Gate 6 step 7.
+
+**Done (2026-12-23).** `ss_bios_tb` takes `+PAD1=1` (a pad on port 1) and `+PRESS0=` to
+`+PRESS7=<V-blank>:<hex>`; the log gives IREG1 with each SMPC command and counts INTBACK's
+peripheral side.
+- **What the BIOS asks for:** at its start, INTBACK with IREG1 = 02 (no peripheral data). In
+  its menu loop, every frame, IREG0 = 01 and IREG1 = 08: the status, then the peripheral data
+  in 15-byte mode on both ports, optimised. It continues with IREG0 = 80 about 19,700 fabric
+  clocks after its COMREG write (2,500 after the status part's interrupt), and reads H'F1 H'02 H'FF H'FF H'F0 (a pad on port 1, nothing on
+  port 2). In 168 frames: 168 continues, no break, no time over.
+- **The pad moves the language screen** (`make bios_pad`): with a pad and no press the frame at
+  V-blank 260 is 9AE18355, English highlighted, and one of the 25 frames the board shows. Down
+  held for six frames from V-blank 210 gives 6EC8B1E8, Français highlighted, its message in
+  French; a second press from V-blank 230 gives E2D88E2F, Italiano. Each frame equals both
+  models' picture of its state (0 dots and 0 framebuffer words different), and the pad's data
+  read DF FF while Down was held. `make bios_pad` runs the two presses and requires E2D88E2F.
+- A press at V-blanks 150-156 changed nothing: the frame at V-blank 200 stayed F1B01B06. The
+  BIOS was still bringing the screen up then.
 
 ### Step 3: the board
 

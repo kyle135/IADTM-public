@@ -203,6 +203,19 @@ bios_check:
 	    --check $(SS_BIOS_DIR)/vdp2_frame.rgb --sprites $(SS_BIOS_DIR)/vdp1_model_fb.bin \
 	    --tvm $$(cat $(SS_BIOS_DIR)/vdp1_tvm.txt))
 
+# Gate 9 step 2 (doc/SS_GATE9.md): the BIOS with a pad on port 1. Down is pressed at
+# V-blanks 210 and 230 (six frames each); bios_check's frame at V-blank 260, equal to both
+# models' pictures, must then be BIOS_PAD_CRC: the language screen's highlight two rows
+# down (Italiano). With the pad and no press it is 9AE18355, English, one of the 25 frames
+# the board shows; one press gives 6EC8B1E8, Francais. The CRCs are of the US BIOS 1.01a.
+BIOS_PAD_CRC ?= E2D88E2F
+bios_pad:
+	$(MAKE) bios_check SS_BIOS_VB=260 SS_BIOS_DIR=obj_ss_bios_pad \
+	    BIOS_ARGS="+PAD1=1 +PRESS0=210:2000 +PRESS1=216:0 +PRESS2=230:2000 +PRESS3=236:0"
+	@crc=$$($(PYTHON) $(SS_DIRECTORY)/sw/tools/crc32.py obj_ss_bios_pad/vdp2_frame.rgb); \
+	    if [ "$$crc" = "$(BIOS_PAD_CRC)" ]; then echo "bios_pad: PASS, frame $$crc after two Down presses"; \
+	    else echo "bios_pad: FAIL, frame $$crc, want $(BIOS_PAD_CRC)"; exit 1; fi
+
 # Gate 3 step 2 (doc/SS_GATE3.md): the SMPC's commands. ss_smpc_tb (in verilator_all)
 # checks the SMPC alone; ss_smpc runs sw/cpu/smpc.S on the whole top
 # (hvl/ss_smpc_sys_tb.sv, SYSRES and CKCHG shortened to 2000 SMPC clocks), with i_ce_sys
@@ -420,7 +433,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -484,6 +497,7 @@ help:
 	@echo "  vdp1_frames          - Gate 6: four VDP1 pictures drawn for the SH-2, against both models"
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
+	@echo "  bios_pad BIOS=<f>    - Gate 9: the BIOS's language screen moved by a pad on port 1"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"

@@ -15,9 +15,15 @@
 //      mode), the dot clock a quarter of it, the SCSP at 22.5792 MHz, the SMPC at 4 MHz.
 //      VDP1's VRAM and framebuffers are behind ss_v1_axi in a DDR model of their own (the
 //      ZedBoard's HP1 port). Sound RAM is in the same DDR model as the C-bus's, through
-//      ss_ddr_arb, as on the board (ss_zed_core). No disc, no pad, no cartridge.
+//      ss_ddr_arb, as on the board (ss_zed_core). No disc, no cartridge.
 //
-//      The log: each SMPC command (with IREG0), each CD block command (CR1-CR4 when CR4
+//      The pad (Gate 9 step 2, doc/SS_GATE9.md): +PAD1=1 connects a standard pad on port 1
+//      (none by default). +PRESS0= to +PRESS7=<V-blank>:<hex> set its buttons from that
+//      V-blank start on, in ss.sv's i_pad order without bit 0 (H'2000 Down, H'0800 Start,
+//      H'0400 A, H'0100 B; 0 releases). The INTBACKs' peripheral side is counted (PEN,
+//      continue, break, time over, the peripheral parts) and the first few are logged.
+//
+//      The log: each SMPC command (with IREG0 and IREG1), each CD block command (CR1-CR4 when CR4
 //      is written), and the first access to each device window (which CPU, its PC).
 //      Every +PROGRESS clocks (default 2,000,000) the two PCs. If the run times out
 //      (+TIMEOUT clocks, default 200,000,000) the last 32 C-bus cycles are printed: where
@@ -46,7 +52,7 @@
 //                    holds what the BIOS's test wrote (not all zero)
 //      The run passes when bios_vdp2 and bios_menu (and bios_slave with +SLAVE=1) have
 //      happened, and bios_ddr holds.
-//  Date:        2026-12-16
+//  Date:        2026-12-23 (Gate 9 step 2: the pad)
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -172,7 +178,7 @@ module ss_bios_tb;
         .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
         .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
-        .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
+        .i_pad1(pad1), .i_pad2(16'h0), .i_reset_btn(1'b0),
         .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
 
     localparam logic [31:0] DDR_BASE = 32'h0200_0000;
@@ -372,9 +378,9 @@ module ss_bios_tb;
         if (dut.u_smpc.w_go) begin
             n_smpc++;
             if (dut.u_smpc.i_wdat == 8'h10 && vdp2_done) n_intback++;
-            $display("[%0d] SMPC command %02x %s (IREG0 %02x, by the %s, PC %08x)", clocks,
+            $display("[%0d] SMPC command %02x %s (IREG0 %02x IREG1 %02x, by the %s, PC %08x)", clocks,
                      dut.u_smpc.i_wdat, smpc_name(dut.u_smpc.i_wdat), dut.u_smpc.r_ireg[0],
-                     who(owner), c_pc);
+                     dut.u_smpc.r_ireg[1], who(owner), c_pc);
         end
         slave_on_q <= dut.w_slave_on;
         if (dut.w_slave_on && !slave_on_q) begin
@@ -411,6 +417,58 @@ module ss_bios_tb;
                  u_mem.mem[4], u_mem.mem[5], u_mem.mem[6], u_mem.mem[7]);
     endtask
 
+    //-----------------------------------------------------------------------------------
+    // The pad on port 1 (Gate 9 step 2) and INTBACK's peripheral side
+    //-----------------------------------------------------------------------------------
+    logic [15:0] pad1 = '0;
+    int unsigned pad_on = 0, n_vbin = 0, n_press = 0;
+    int unsigned press_vb [8];
+    logic [15:0] press_btn [8];
+    int unsigned n_pen = 0, n_cont = 0, n_brk = 0, n_tover = 0, n_peri = 0;
+    logic [31:0] peri_q = '0;                   // the last data logged
+    initial begin
+        string s;
+        void'($value$plusargs("PAD1=%d", pad_on));
+        for (int k = 0; k < 8; k++)
+            if ($value$plusargs($sformatf("PRESS%0d=%%s", k), s)) begin
+                if ($sscanf(s, "%d:%h", press_vb[n_press], press_btn[n_press]) != 2)
+                    $fatal(1, "ss_bios_tb: +PRESS%0d=%s is not <V-blank>:<hex>", k, s);
+                n_press++;
+            end
+        pad1 = {15'd0, pad_on != 0};
+        if (pad_on != 0) $display("ss_bios_tb: a pad on port 1, %0d presses", n_press);
+    end
+    always @(posedge clk) if (rst_n) begin
+        if (dut.w_vblank_in) begin
+            n_vbin <= n_vbin + 1;
+            for (int k = 0; k < int'(n_press); k++)
+                if (n_vbin + 1 == press_vb[k]) begin
+                    pad1 <= {press_btn[k][15:1], pad_on != 0};
+                    $display("[%0d] pad 1: %04x from V-blank %0d", clocks, press_btn[k], n_vbin + 1);
+                end
+        end
+        if (dut.u_smpc.r_wait && dut.u_smpc.w_wr && dut.u_smpc.w_idx == 6'd0) begin
+            if (dut.u_smpc.i_wdat[6]) begin
+                n_brk++;
+                if (n_brk <= 3) $display("[%0d] SMPC INTBACK break (IREG0 %02x, PC %08x)", clocks, dut.u_smpc.i_wdat, c_pc);
+            end else if (dut.u_smpc.i_wdat[7] != dut.u_smpc.r_cont) begin
+                n_cont++;
+                if (n_cont <= 3) $display("[%0d] SMPC INTBACK continue (IREG0 %02x, PC %08x)", clocks, dut.u_smpc.i_wdat, c_pc);
+            end
+        end
+        if (dut.u_smpc.r_wait && dut.w_vblank_in &&
+            !(dut.u_smpc.w_wr && dut.u_smpc.w_idx == 6'd0)) n_tover++;
+        if (dut.u_smpc.w_end && dut.u_smpc.r_peri) begin
+            n_peri++;
+            peri_q <= {dut.u_smpc.w_pb[0], dut.u_smpc.w_pb[1], dut.u_smpc.w_pb[2], dut.u_smpc.w_pb[3]};
+            if (n_peri <= 3 || {dut.u_smpc.w_pb[0], dut.u_smpc.w_pb[1], dut.u_smpc.w_pb[2], dut.u_smpc.w_pb[3]} != peri_q)
+                $display("[%0d] SMPC peripheral data: OREG0-7 %02x %02x %02x %02x %02x %02x %02x %02x", clocks,
+                                      dut.u_smpc.w_pb[0], dut.u_smpc.w_pb[1], dut.u_smpc.w_pb[2], dut.u_smpc.w_pb[3],
+                                      dut.u_smpc.w_pb[4], dut.u_smpc.w_pb[5], dut.u_smpc.w_pb[6], dut.u_smpc.w_pb[7]);
+        end
+        if (dut.u_smpc.w_go && dut.u_smpc.i_wdat == 8'h10 && dut.u_smpc.r_ireg[1][3]) n_pen++;
+    end
+
     int errors = 0;
     initial begin
         void'($value$plusargs("BIOS=%s", bios_file));
@@ -435,6 +493,8 @@ module ss_bios_tb;
                clocks < timeout) @(posedge clk);
         $display("check bios_menu: %0d V-blank-in interrupts and %0d INTBACKs after the VDP2 write (%0d wanted)",
                  n_vbi, n_intback, frames);
+        $display("check bios_pad: %0d INTBACKs with PEN, %0d continues, %0d breaks, %0d time overs, %0d peripheral parts",
+                 n_pen, n_cont, n_brk, n_tover, n_peri);
         $display("check bios_slave: %s", slave_ran ? "started and fetched" :
                  slave_on ? "started but never fetched" : "never started");
         $display("ss_bios_tb: %0d clocks (%0.1f ms), PC master %08x slave %08x, %0d SMPC and %0d CD commands",
