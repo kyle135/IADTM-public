@@ -14,6 +14,10 @@
 //      pcie_endpoint    — PCIe Gen1/2 x4 endpoint.
 //                         Permanently black-boxed (sky130 has no SerDes).
 //
+//      sky130_sram_*    — OpenRAM macros from the PDK's sky130_sram_macros library, used by
+//                         cache_sram_1r1w. Their area and timing come from the library's
+//                         .lib files and their layout from its LEF and GDS.
+//
 //  Date:        2026-05-01
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -115,5 +119,57 @@ module pcie_endpoint (
     input  wire         i_s_axis_tx_tlast       // End-of-completion TLP
 );
 endmodule : pcie_endpoint
+
+//=======================================================================================
+// sky130_sram_1kbyte_1rw1r_32x256_8 — 256 x 32 SRAM, one read/write and one read port
+// Inputs are taken on the rising clock edge; a read's data follows the falling edge.
+//=======================================================================================
+(* blackbox *)
+module sky130_sram_1kbyte_1rw1r_32x256_8 (
+    //------------------------------------------//---------------------------------------
+    // Port 0: read/write                       // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire         clk0,                   // Clock
+    input  wire         csb0,                   // Chip select (active-low)
+    input  wire         web0,                   // Write enable (active-low)
+    input  wire [ 3:0]  wmask0,                 // Byte write mask
+    input  wire [ 7:0]  addr0,                  // Word address
+    input  wire [31:0]  din0,                   // Write data
+    output wire [31:0]  dout0,                  // Read data
+    //------------------------------------------//---------------------------------------
+    // Port 1: read                             // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire         clk1,                   // Clock
+    input  wire         csb1,                   // Chip select (active-low)
+    input  wire [ 7:0]  addr1,                  // Word address
+    output wire [31:0]  dout1                   // Read data
+);
+endmodule : sky130_sram_1kbyte_1rw1r_32x256_8
+
+//=======================================================================================
+// sky130_sram_2kbyte_1rw1r_32x512_8 — 512 x 32 SRAM, one read/write and one read port
+// Inputs are taken on the rising clock edge; a read's data follows the falling edge.
+//=======================================================================================
+(* blackbox *)
+module sky130_sram_2kbyte_1rw1r_32x512_8 (
+    //------------------------------------------//---------------------------------------
+    // Port 0: read/write                       // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire         clk0,                   // Clock
+    input  wire         csb0,                   // Chip select (active-low)
+    input  wire         web0,                   // Write enable (active-low)
+    input  wire [ 3:0]  wmask0,                 // Byte write mask
+    input  wire [ 8:0]  addr0,                  // Word address
+    input  wire [31:0]  din0,                   // Write data
+    output wire [31:0]  dout0,                  // Read data
+    //------------------------------------------//---------------------------------------
+    // Port 1: read                             // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire         clk1,                   // Clock
+    input  wire         csb1,                   // Chip select (active-low)
+    input  wire [ 8:0]  addr1,                  // Word address
+    output wire [31:0]  dout1                   // Read data
+);
+endmodule : sky130_sram_2kbyte_1rw1r_32x512_8
 
 `default_nettype wire

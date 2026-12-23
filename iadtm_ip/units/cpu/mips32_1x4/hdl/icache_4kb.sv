@@ -55,6 +55,11 @@
 //      a kseg1 fetch, is forwarded, even when the line is valid in the cache.
 //      A one-cycle pulse on i_invalidate clears every line. A transfer that is already
 //      past its tag read when the pulse arrives may still hit.
+//
+//      ASIC builds define CACHE_SRAM_MACRO: the tag array and the four banks are then
+//      cache_sram_1r1w instances (iadtm_asic/IADTM_1000/hdl), read only in the cycles whose
+//      answer is used and never at an address being written. Nothing else changes, and
+//      without the define neither does the block RAM.
 //---------------------------------------------------------------------------------------
 `timescale 1 ps / 1 ps
 `default_nettype none
@@ -121,9 +126,13 @@ module icache_4kb #(
     //-----------------------------------------------------------------------------------
     // Block RAMs
     //-----------------------------------------------------------------------------------
+`ifdef CACHE_SRAM_MACRO
+    wire  [TAG_BITS-1:0]  tag_q;     // tag of the line addressed one cycle ago
+`else
     (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
 
     logic [TAG_BITS-1:0]  tag_q;     // tag of the line addressed one cycle ago
+`endif
     logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
     wire  [DATA_BITS-1:0] line_q [WORDS_PER_LINE];  // the line addressed one cycle ago
     logic [1:0]           word_q;    // AHB word addressed one cycle ago
@@ -141,7 +150,9 @@ module icache_4kb #(
     wire [INDEX_BITS-1:0] rd_index = i_line_req ? l_index : a_index;
 
     always_ff @(posedge clk) begin
+`ifndef CACHE_SRAM_MACRO
         tag_q  <= tag_mem[rd_index];
+`endif
         word_q <= a_word;
     end
 
@@ -240,14 +251,47 @@ module icache_4kb #(
     wire [INDEX_BITS-1:0] tag_waddr = a_index;
     wire [TAG_BITS-1:0]   tag_wdata = a_tag;
 
+`ifdef CACHE_SRAM_MACRO
+    // tag_q is used in the cycle after a lookup, and for as long as a miss waits for the bus.
+    // A miss is accepted (and the tag written) only with o_HREADY high, so never in a cycle
+    // that also reads.
+    wire tag_re_c  = lookup_c || (resolve_c && !o_HREADY) || (i_line_req && !req_c);
+    // line_q is used in the cycle after an address phase or a line lookup; fills write in
+    // data phases
+    wire data_re_c = req_c || (i_line_req && !fill_wr_c);
+
+    cache_sram_1r1w #(.WIDTH(TAG_BITS), .DEPTH(NUM_LINES)) u_tag_sram (
+        .i_clk   ( clk       ),
+        .i_we    ( tag_we    ),
+        .i_wmask ( '1        ),
+        .i_waddr ( tag_waddr ),
+        .i_wdata ( tag_wdata ),
+        .i_re    ( tag_re_c  ),
+        .i_raddr ( rd_index  ),
+        .o_rdata ( tag_q     )
+    );
+`else
     always_ff @(posedge clk) begin
         if (tag_we)    tag_mem[tag_waddr]   <= tag_wdata;
     end
+`endif
 
     // Data banks: one per word of a line, written by fills, all read at rd_index
     // (genvar declared outside and the loop in a generate block for Quartus 18)
     genvar w;
     generate for (w = 0; w < WORDS_PER_LINE; w++) begin : g_bank
+`ifdef CACHE_SRAM_MACRO
+        cache_sram_1r1w #(.WIDTH(DATA_BITS), .DEPTH(NUM_LINES)) u_data_sram (
+            .i_clk   ( clk                                      ),
+            .i_we    ( fill_wr_c && (dwr_addr_r[1:0] == 2'(w))  ),
+            .i_wmask ( '1                                       ),
+            .i_waddr ( dwr_addr_r[INDEX_BITS+1:2]               ),
+            .i_wdata ( o_HRDATA                                 ),
+            .i_re    ( data_re_c                                ),
+            .i_raddr ( rd_index                                 ),
+            .o_rdata ( line_q[w]                                )
+        );
+`else
         (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] mem [0:NUM_LINES-1];
         logic [DATA_BITS-1:0] q;
         always_ff @(posedge clk) begin
@@ -255,6 +299,7 @@ module icache_4kb #(
             q <= mem[rd_index];
         end
         assign line_q[w] = q;
+`endif
     end endgenerate
 
     //-----------------------------------------------------------------------------------

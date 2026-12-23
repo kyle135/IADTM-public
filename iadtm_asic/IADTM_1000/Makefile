@@ -12,6 +12,7 @@
 #    sim                — Boot asic_top from its ROM in Verilator, with models of the black boxes
 #    sim-cores          — Four-core test on asic_top: contention, atomics, interrupts, run control
 #    sim-axi            — External SRAM and UART1 test on asic_top, at its pins
+#    sim-caches         — mips32_1x4's cache and coherency checks on the SRAM macro caches
 #    boot_rom           — Assemble sw/boot_rom.S and regenerate the boot ROM's package
 #    check-tools        — Fail if installed tools differ from syn/tools.lock
 #    tool-manifest      — Record tool versions and source hashes to syn/out/tool_manifest.txt
@@ -72,6 +73,24 @@ LIBRELANE_EXTRA_VERILOG_MODELS := $(abspath syn/blackbox_stubs.sv)
 # \u0020 is a JSON space, as Make splits this list at spaces.
 LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"'
 
+#---------------------------------------------------------------------------------------
+# SRAM_MACROS = 1 (default): the L1 caches' tags and data are OpenRAM macros
+#   (hdl/cache_sram_1r1w.sv). 0 leaves them as flip-flops, which is only useful to compare.
+#   SRAM_MACRO_LIBRARY is the PDK's sky130_sram_macros library, by default the first PDK
+#   version's (syn/tools.lock pins one). The macros have a typical-corner .lib only, and it
+#   comes from OpenRAM's analytical model, not from circuit simulation.
+#---------------------------------------------------------------------------------------
+SRAM_MACROS        ?= 1
+SRAM_MACRO_CELLS   := sky130_sram_1kbyte_1rw1r_32x256_8 sky130_sram_2kbyte_1rw1r_32x512_8
+SRAM_MACRO_LIBRARY ?= $(firstword $(wildcard $(LIBRELANE_PDK_ROOT)/ciel/sky130/versions/*/sky130A/libs.ref/sky130_sram_macros))
+ifeq ($(SRAM_MACROS),1)
+SRAM_DEFINES        := CACHE_SRAM_MACRO
+SRAM_MODELS         := hvl/sky130_sram_models.sv
+LIBRELANE_EXTRA_LEFS = $(foreach m,$(SRAM_MACRO_CELLS),$(SRAM_MACRO_LIBRARY)/lef/$(m).lef)
+LIBRELANE_EXTRA_GDS  = $(foreach m,$(SRAM_MACRO_CELLS),$(SRAM_MACRO_LIBRARY)/gds/$(m).gds)
+LIBRELANE_EXTRA_LIBS = $(foreach m,$(SRAM_MACRO_CELLS),$(SRAM_MACRO_LIBRARY)/lib/$(m)_TT_1p8V_25C.lib)
+endif
+
 include $(IADTM_IP)/inc/tools.mk
 
 #---------------------------------------------------------------------------------------
@@ -90,7 +109,7 @@ SECOND := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%-S)
 
 BUILD_DEFINES := \
     YEAR=$(YEAR) MONTH=$(MONTH) DAY=$(DAY) \
-    HOUR=$(HOUR) MINUTE=$(MINUTE) SECOND=$(SECOND)
+    HOUR=$(HOUR) MINUTE=$(MINUTE) SECOND=$(SECOND) $(SRAM_DEFINES)
 
 LIBRELANE_SLANG_OPTS := --keep-hierarchy $(addprefix -D,$(BUILD_DEFINES))
 
@@ -107,7 +126,13 @@ LIBRELANE_SLANG_OPTS := --keep-hierarchy $(addprefix -D,$(BUILD_DEFINES))
 #---------------------------------------------------------------------------------------
 .PHONY: synthesize_design
 synthesize_design: librelane_synth
-librelane_inputs: | check-sources check-tools tool-manifest
+librelane_inputs: | check-sources check-tools check-sram-macros tool-manifest
+
+.PHONY: check-sram-macros
+check-sram-macros:
+	@for f in $(LIBRELANE_EXTRA_LEFS) $(LIBRELANE_EXTRA_GDS) $(LIBRELANE_EXTRA_LIBS); do \
+	    test -f "$$f" || { echo "[SRAM] Missing $$f: set SRAM_MACRO_LIBRARY to the PDK's sky130_sram_macros library" >&2; exit 1; }; \
+	done
 
 #---------------------------------------------------------------------------------------
 # synth-generic — technology-independent synthesis (slang frontend, -noabc) with statistics.
@@ -162,7 +187,7 @@ check: check-sources
 #   place, and runs it with a DDR2 that always answers and with one that stalls. sim-axi does the
 #   same with sw/axi_test.S, the external SRAM and UART1 test.
 #---------------------------------------------------------------------------------------
-SIM_HDL    = $(filter-out syn/blackbox_stubs.sv,$(ALL_HDL)) hvl/asic_top_models.sv
+SIM_HDL    = $(filter-out syn/blackbox_stubs.sv,$(ALL_HDL)) hvl/asic_top_models.sv $(SRAM_MODELS)
 SIM_BUILD  = $(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) -DSYNTHESIS \
     -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP \
     $(addprefix -I,$(VERILOG_INCLUDE)) $(addprefix -D,$(BUILD_DEFINES))
@@ -191,6 +216,21 @@ sim-axi: check-sources
 	    $(subst $(BOOT_ROM_PKG),$(AXI_PKG),$(SIM_HDL)) hvl/asic_top_axi_tb.sv
 	./obj_dir_axi/Vasic_top_axi_tb
 	./obj_dir_axi/Vasic_top_axi_tb +STALL=60
+
+#---------------------------------------------------------------------------------------
+# sim-caches — mips32_1x4's own cache, coherency and debug checks, mutants included, with the
+#   caches built on the SRAM macros' models. They run in that unit's directory.
+#   icache_check and dcache_check look at the outputs in mid cycle, so they use the models'
+#   early access (SRAM_MODEL_EARLY); the others use the macros' real falling-edge access.
+#---------------------------------------------------------------------------------------
+SIM_CACHES_CHECKS ?= dcache_core_check icache_core_check icache_smc_check coh_check fetch_cpi debug_check
+SIM_CACHES_VERILATOR = $(VERILATOR) -DCACHE_SRAM_MACRO $(abspath hdl/cache_sram_1r1w.sv hvl/sky130_sram_models.sv)
+
+.PHONY: sim-caches
+sim-caches:
+	$(MAKE) -C $(IADTM_IP)/units/cpu/mips32_1x4 icache_check dcache_check \
+	    VERILATOR="$(SIM_CACHES_VERILATOR) -DSRAM_MODEL_EARLY"
+	$(MAKE) -C $(IADTM_IP)/units/cpu/mips32_1x4 $(SIM_CACHES_CHECKS) VERILATOR="$(SIM_CACHES_VERILATOR)"
 
 #---------------------------------------------------------------------------------------
 # boot_rom, cores_test_image, axi_test_image — assemble sw/*.S after a change (binutils for little-endian MIPS).
@@ -266,6 +306,7 @@ help:
 	@echo "  make sim                 Boot asic_top in simulation (black boxes modelled)"
 	@echo "  make sim-cores           Four-core test on asic_top in simulation"
 	@echo "  make sim-axi             External SRAM and UART1 test on asic_top in simulation"
+	@echo "  make sim-caches          Cache and coherency checks on the SRAM macro caches"
 	@echo "  make boot_rom            Rebuild the boot ROM from sw/boot_rom.S"
 	@echo "  make check-tools         Verify tool versions against syn/tools.lock"
 	@echo "  make tool-manifest       Record tool versions and source hashes"
@@ -274,6 +315,8 @@ help:
 	@echo "Override variables:"
 	@echo "  VERILATOR_HOME=<path>    Verilator install (default: /NAS/tools/verilator/5.052)"
 	@echo "  SOURCE_DATE_EPOCH=<s>    Pin the build-date macros for reproducible runs"
+	@echo "  SRAM_MACROS=0            Build the caches from flip-flops instead of SRAM macros"
+	@echo "  SRAM_MACRO_LIBRARY=<path> The PDK's sky130_sram_macros library"
 	@echo "  LIBRELANE_*              See iadtm_ip/inc/tools.mk"
 	@echo ""
 

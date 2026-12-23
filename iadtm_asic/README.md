@@ -1,7 +1,7 @@
 # IADTM_1000 — Feature Roadmap and Development Tracker
 
 **Revision:** 0.5  
-**Updated:** December 21, 2026 (`asic_top` moved to four cores and simulated; no synthesis was run)  
+**Updated:** December 23, 2026 (the L1 caches moved to SRAM macros and simulated)  
 **CPU target:** Four 32-bit MIPS cores (`mips32_1x4`, instantiated by `IADTM_1000/hdl/asic_top.sv` through `asic_cpu_complex.sv`)  
 **Planning target:** SKY130 ASIC, with simulation and FPGA prototyping as verification platforms
 
@@ -303,8 +303,9 @@ This section compares the earlier tracker's statements with the repository on 20
 | CPU complex | `asic_top` instantiates `asic_cpu_complex`: the four cores of `mips32_1x4`, the address decoder and the boot ROM. Core 0 runs at reset; cores 1 to 3 are held until software sets their `CORE_RUN` bit. Instruction, data and peripheral AHB buses are connected. EJTAG, debug, NMI and soft reset are tied off | PCIe writes into DDR2 are not snooped by the L1 caches |
 | Elaboration | The 109-file manifest is complete, and `asic_top` elaborates with no errors in slang (pyslang, 2026-12-22). `make check` (Verilator 5.052) passes (2026-12-22, CHANGELOG 6.53) | Attach the log to a revision (VER-01) |
 | Synthesis | No complete `make synthesize_design` run is on record. The earlier generic count of 285,422 hierarchy cells has no report and predates the current RTL | `BUG-018`, ASIC-01 |
-| CPU area and timing | `mips32_1x2` alone, mapped to `sky130_fd_sc_hd` before placement (2026-12-19): 185,175 cells, 1.747 mm², 17,088 flip-flops, without the boot ROM; a cycle takes about 20 ns with the FPU's 25-cycle paths left out ([`mips32_1x2` README](../iadtm_ip/units/cpu/mips32_1x2/README.md#9-synthesis-results)) | Same figures for the four-core `asic_top` (`BUG-018`). Each core of `mips32_1x4` has a 4 KB instruction and a 4 KB data cache, 32 KB in all, against two caches of four lines before; with no SRAM macros they would become flip-flops (MEM-02, MEM-04) |
-| Black boxes | Two: `ddr2_controller` and `pcie_endpoint`. The caches are real RTL | MEM-06, ASIC-03; PCIe is deferred (EXT-IO-04) |
+| CPU area and timing | `mips32_1x2` alone, mapped to `sky130_fd_sc_hd` before placement (2026-12-19): 185,175 cells, 1.747 mm², 17,088 flip-flops, without the boot ROM; a cycle takes about 20 ns with the FPU's 25-cycle paths left out ([`mips32_1x2` README](../iadtm_ip/units/cpu/mips32_1x2/README.md#9-synthesis-results)) | Same figures for the four-core `asic_top` (`BUG-018`). Each core of `mips32_1x4` has a 4 KB instruction and a 4 KB data cache, 32 KB in all, against two caches of four lines before; since 2026-12-23 their tags and data are SRAM macros (next row) |
+| Cache SRAMs | The tags and data of all eight L1 caches are OpenRAM macros from the PDK's `sky130_sram_macros` library, through `hdl/cache_sram_1r1w.sv` (`SRAM_MACROS=1`, the default; `0` gives flip-flops). Per core: five `sky130_sram_1kbyte_1rw1r_32x256_8` for the I-cache, one of the same for the D-cache's tags and two `sky130_sram_2kbyte_1rw1r_32x512_8` for its data. That is 32 macros and 6.85 mm² by their LEF sizes; the valid bits stay flip-flops. The FPGA builds do not define `CACHE_SRAM_MACRO` and keep their block RAM. `make sim-caches` and the three chip simulations pass on models of the macros | A macro reads after the clock's falling edge, so the logic behind a cache read has half a period. The library's `.lib` files are typical-corner only and come from OpenRAM's analytical model, so slow-corner timing of the caches is unknown. OpenRAM's log for the 32x256 macro records 10 Magic DRC errors. No placement, power hookup or memory BIST (ASIC-03, ASIC-05) |
+| Black boxes | Two without RTL: `ddr2_controller` and `pcie_endpoint`; and the two SRAM macros above, which have library views | MEM-06, ASIC-03; PCIe is deferred (EXT-IO-04) |
 | Clock and reset | The SoC runs on the `i_clk` pin, with the reset pin synchronized to it by `reset_synchronizer`; `ddr2_controller` takes that clock and drives none. `CLK_FREQ` (100 MHz) sets UART1's rate and must match the pin | REL-01: no PLL, and `clock_reset_controller` is not instantiated |
 | Boot ROM | The chip has its own program, `IADTM_1000/sw/boot_rom.S`: it checks DDR2, starts cores 1 to 3 once to count them, and puts them back in reset. The synthesis build reads it as constants (`hdl/boot_rom_image_pkg.sv`); its area is not measured | MEM-01 |
 | UART1 and off-chip SRAM | On the CPU's data bus since 2026-12-22 (`FEAT-046`, closed): `ahb_to_axim`, `axim_xbar` (one master, two slaves) and an `axim_to_axil` bridge for each of `axim_sram` and `axim_uart`. The SRAM's pins are `CE#`, `OE#`, `WE#`, `LB#` and `UB#`, all active low, so a byte store changes one byte. Part chosen 2026-12-23: ISSI IS61WV25616BLL-10 (256K x 16, 10 ns, 2.4 to 3.6 V, 44-pin TSOP-II). Since then a read takes two `i_clk` (one wait state, 20 ns at 100 MHz) and a write three, with `WE#`, `LB#` and `UB#` low only in the middle one, so the address and data are steady a clock before and after the pulse (`SRAM_READ_WAIT`, `SRAM_WRITE_SETUP`, `SRAM_WRITE_PULSE`, `SRAM_WRITE_HOLD`). Data accesses only, uncached; an access to a hole in the window reads 0. Simulated, not synthesized | Pad and board delays are unknown: the read leaves about 10 ns after the part's `tAA` for both pads and the board, and the 10 ns write pulse 2 ns over its `tPWE1`. No instruction fetch from the SRAM. UART1 has no interrupt. PCIe cannot reach either |
@@ -330,6 +331,7 @@ This is the current RTL, not a frozen bus map (DEC-02). As a documented MIPS imp
 | --- | --- |
 | ASIC top | `iadtm_asic/IADTM_1000/hdl/asic_top.sv` |
 | CPU complex | `iadtm_asic/IADTM_1000/hdl/asic_cpu_complex.sv`, `iadtm_ip/units/cpu/mips32_1x4/` |
+| Cache memories in SRAM macros | `iadtm_asic/IADTM_1000/hdl/cache_sram_1r1w.sv`; models in `hvl/sky130_sram_models.sv` |
 | Boot ROM, four-core test and SRAM/UART1 test programs | `iadtm_asic/IADTM_1000/sw/` |
 | GPIO/UART0/Timer0 subsystem | `iadtm_ip/units/ahb/periph_top/` |
 | AXI UART1 | `iadtm_ip/units/axim/axim_uart/` |
@@ -349,6 +351,7 @@ cd iadtm_asic/IADTM_1000
 make check               # Verilator elaboration, no simulation
 make sim                 # boots asic_top in Verilator with models of the black boxes
 make sim-cores           # four-core test on asic_top, with DDR2 always ready and stalling
+make sim-caches          # mips32_1x4's cache and coherency checks on the SRAM macro caches
 make boot_rom            # rebuilds the boot ROM from sw/boot_rom.S (MIPS binutils)
 make check-warnings      # the same with all lint warnings, counted by category
 make check-tools         # installed tools against syn/tools.lock
@@ -357,7 +360,7 @@ make synthesize_design   # LibreLane synthesis to sky130 (default target)
 make clean               # remove syn/out/, .librelane_prep/ and runs/
 ```
 
-`synthesize_design` runs `check-tools` first and stops if a version differs from `tools.lock`. It uses LibreLane's `AREA 3` strategy, as `mips32_1x2` does: the default was stopped unfinished after 7.5 hours on that unit's FPU.
+`synthesize_design` runs `check-tools` first and stops if a version differs from `tools.lock`, or if the SRAM macros' LEF, GDS or `.lib` files are not in `SRAM_MACRO_LIBRARY` (by default the PDK's `libs.ref/sky130_sram_macros`). It uses LibreLane's `AREA 3` strategy, as `mips32_1x2` does: the default was stopped unfinished after 7.5 hours on that unit's FPU.
 
 ## 8. Standards and reference register
 

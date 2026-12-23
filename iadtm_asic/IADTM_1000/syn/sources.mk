@@ -50,6 +50,7 @@ CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/ahb_decoder.sv \
     $(BOOT_ROM_PKG) \
     $(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv \
+    hdl/cache_sram_1r1w.sv \
     hdl/asic_cpu_complex.sv
 
 AHB_HDL := \

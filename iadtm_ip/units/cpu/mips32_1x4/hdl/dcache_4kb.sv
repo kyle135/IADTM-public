@@ -50,6 +50,11 @@
 //      snoop this cache's own stores: they have already updated the line.
 //
 //      ENABLE = 0 builds the module as wires from the core to the arbiter.
+//
+//      ASIC builds define CACHE_SRAM_MACRO: tags and data are then cache_sram_1r1w instances
+//      (iadtm_asic/IADTM_1000/hdl), read only in address phases, and a store hit writes its
+//      byte lanes instead of merging them with the word read. Nothing else changes, and
+//      without the define neither does the block RAM.
 //---------------------------------------------------------------------------------------
 `timescale 1 ps / 1 ps
 `default_nettype none
@@ -132,12 +137,17 @@ end else begin : g_cache
     //-----------------------------------------------------------------------------------
     // Block RAMs
     //-----------------------------------------------------------------------------------
+`ifdef CACHE_SRAM_MACRO
+    wire  [TAG_BITS-1:0]  tag_q;     // tag read one cycle ago
+    wire  [DATA_BITS-1:0] data_q;    // word read one cycle ago
+`else
     (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
     (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] data_mem [0:DEPTH_WORDS-1];
 
     logic [TAG_BITS-1:0]  tag_q;     // tag read one cycle ago
-    logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
     logic [DATA_BITS-1:0] data_q;    // word read one cycle ago
+`endif
+    logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
 
     //-----------------------------------------------------------------------------------
     // State
@@ -170,10 +180,12 @@ end else begin : g_cache
     wire [INDEX_BITS-1:0]  rd_index = rd_addr[OFFSET_BITS +: INDEX_BITS];
     wire [1:0]             rd_word  = rd_addr[3:2];
 
+`ifndef CACHE_SRAM_MACRO
     always_ff @(posedge clk) begin
         tag_q  <= tag_mem[rd_index];
         data_q <= data_mem[{rd_index, rd_word}];
     end
+`endif
 
     wire [INDEX_BITS-1:0]  r_index = req_addr_r[OFFSET_BITS +: INDEX_BITS];
     wire [1:0]             r_word  = req_addr_r[3:2];
@@ -236,10 +248,36 @@ end else begin : g_cache
     wire [INDEX_BITS+1:0]      data_waddr = fill_wr_c ? {r_index, fill_beat_r} : {r_index, r_word};
     wire [DATA_BITS-1:0]       data_wdata = fill_wr_c ? o_HRDATA : merged_c;
 
+`ifdef CACHE_SRAM_MACRO
+    // tag_q and data_q are used only in the cycle after an address phase, and every write is
+    // outside S_IDLE, so no cycle reads and writes the same memory
+    cache_sram_1r1w #(.WIDTH(TAG_BITS), .DEPTH(NUM_LINES)) u_tag_sram (
+        .i_clk   ( clk          ),
+        .i_we    ( tag_we       ),
+        .i_wmask ( '1           ),
+        .i_waddr ( tag_waddr    ),
+        .i_wdata ( tag_wdata    ),
+        .i_re    ( addr_phase_c ),
+        .i_raddr ( rd_index     ),
+        .o_rdata ( tag_q        )
+    );
+
+    cache_sram_1r1w #(.WIDTH(DATA_BITS), .DEPTH(DEPTH_WORDS)) u_data_sram (
+        .i_clk   ( clk                              ),
+        .i_we    ( data_we                          ),
+        .i_wmask ( fill_wr_c ? 4'b1111 : lanes_c    ),
+        .i_waddr ( data_waddr                       ),
+        .i_wdata ( fill_wr_c ? o_HRDATA : i_HWDATA  ),
+        .i_re    ( addr_phase_c                     ),
+        .i_raddr ( {rd_index, rd_word}              ),
+        .o_rdata ( data_q                           )
+    );
+`else
     always_ff @(posedge clk) begin
         if (tag_we)  tag_mem[tag_waddr]   <= tag_wdata;
         if (data_we) data_mem[data_waddr] <= data_wdata;
     end
+`endif
 
     //-----------------------------------------------------------------------------------
     // Bus outputs
