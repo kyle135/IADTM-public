@@ -9,7 +9,7 @@ their iCESugar counterparts (see their `NO_HDL.md`).
 Each Basys 2 top runs from a 50 MHz `mclk` and drives the Digilent Basys 2's
 switches, buttons, LEDs, and seven-segment display. `sipeed_dtx2` and `digilent_kypd`
 also have a ZedBoard (Zynq-7000) top, and `sipeed_btn4`, `sipeed_sd_reader`,
-`digilent_sd`, `iCESugar_ethernet`, `iCESugar_vga` and `iCESugar_usbhost` are ZedBoard-only (100 MHz GCLK; the SD top makes 50 MHz with an MMCM). They build with `make xilinx_bit` (Vivado) and load with `make xilinx_program`. Apart from `sipeed_dvi`, which needs a
+`digilent_sd`, `iCESugar_ethernet`, `iCESugar_vga`, `iCESugar_hdmi` and `iCESugar_usbhost` are ZedBoard-only (100 MHz GCLK; the SD top makes 50 MHz with an MMCM). They build with `make xilinx_bit` (Vivado) and load with `make xilinx_program`. Apart from `sipeed_dvi`, which needs a
 DCM and ODDR2 cells for its 250 Mbit/s outputs, and `sipeed_sd_reader`'s MMCM, the RTL
 uses no vendor primitives. Basys 2 constraints are `syn/<unit>_basys2.ucf`, and
 `make xilinx_ise_synth` targets its XC3S100E-4CP132; ZedBoard constraints are
@@ -34,6 +34,7 @@ hardware results.
 | [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display | ZedBoard: JC (module), JA (DTx2) |
 | [`digilent_sd`](digilent_sd/README.md) 🔌 | Digilent PmodSD (microSD in SPI mode, read only), ZedBoard only; the `sipeed_sd_reader` design with its own constraints | ZedBoard: JC (module), JA (DTx2, optional) |
 | [`iCESugar_vga`](iCESugar_vga/README.md) | MuseLab/iCESugar PMOD-VGA v1.1 (two 74HCT245s, 4-bit R-2R ladders, DE-15), two 12-pin Pmods; ZedBoard only, 640x480 test patterns also on the on-board VGA port. Simulated; not yet built with Vivado or run | ZedBoard: JA (J2: R, B), JB (J3: G, HS, VS) |
+| [`iCESugar_hdmi`](iCESugar_hdmi/README.md) | MuseLab/iCESugar PMOD-HDMI (HDMI connector, AC-coupled, 5 V boost, no HDMI chip), a 12-pin Pmod; ZedBoard only, 640x480 over four TMDS pairs at 250 Mbit/s, SW7 exchanges P and N. Pin order from the v1.1 schematic. Simulated; not yet built with Vivado or run | ZedBoard: JD (plugged straight in) |
 | [`iCESugar_usbhost`](iCESugar_usbhost/README.md) | MuseLab/iCESugar PMOD-USBHOST v1.0 (two USB-A sockets, 5 V boost, no USB chip), a 12-pin Pmod; ZedBoard only: a USB 1.1 full/low-speed HID (and XInput pad, in simulation) host in the fabric (`usbh_phy`, `usbh_xact`, `usbh_hid_host`), one port per socket. **Hardware Verified** 2026-12-09 (a low-speed SNES-style USB controller, both sockets); bench passes in xsim. Its [bring-up](iCESugar_usbhost/doc/USB_BRINGUP.md) is written up as an illustrated lesson | ZedBoard: JC |
 
 Vendor schematics and datasheets are not kept in the repository; each unit's
@@ -41,7 +42,7 @@ README links to its module's schematic in the
 [wuxx/icesugar](https://github.com/wuxx/icesugar/tree/master/schematic) repo.
 
 On the ZedBoard, `iCESugar_vga` (JA, JB) and `iCESugar_usbhost` (JC) can be plugged in
-together; `sipeed_dvi` also uses JD.
+together; `sipeed_dvi` and `iCESugar_hdmi` both use JD.
 
 On the Basys 2, `da3_wavegen`, `sd_reader` and `iCESugar_microphone` all use JD.
 `digilent_oledrgb`, `digilent_kypd`, `iCESugar_led8`, `sipeed_led8`, `sipeed_dtx2` and
