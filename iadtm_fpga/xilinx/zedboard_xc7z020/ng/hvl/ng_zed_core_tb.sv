@@ -150,7 +150,9 @@ module ng_zed_core_tb;
         cyc++;
         hs_q <= vhs; vs_q <= vvs; de_q <= vde;
         if (hs_q && !vhs) begin
-            if (last_hs >= 0 && vframe >= 1 && (cyc - last_hs) != 3072) begin
+            // ng's first line after reset restarts ng_vga_doubler's line at any point: one
+            // odd line, in frame 0 or 1 by when the load ends (as the vsync check below)
+            if (last_hs >= 0 && vframe >= 2 && (cyc - last_hs) != 3072) begin
                 hs_bad++; $display("hsync period %0d at frame %0d", cyc - last_hs, vframe);
             end
             last_hs <= cyc;
