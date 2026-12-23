@@ -29,22 +29,28 @@ set_false_path -to   [get_ports {O_LED4 O_LED5 O_LED6 O_LED7}]
 # are read only while static.
 set_false_path -from [get_ports {IO_DDR2_DQ[*]}]
 
-# CPU: CP1 floating-point arithmetic is multi-cycle by design. coprocessor_1
-# holds the op in EX for FPU_LATENCY = 25 cycles while its combinational
-# datapath settles. As on the ML505, only paths through the FPU's arithmetic
-# (cells inside u_floating_point, u_fp_sqrt and u_fp_convert) get 25 cycles
-# (1 us at the 25 MHz CPU clock); MFC1, MOV.S/NEG.S/ABS.S and the other
-# one-cycle CP1 moves stay single-cycle. Quartus drops coprocessor_1's
-# Xilinx-style KEEP nets, so the constraint names the cells' outputs instead
-# (-compatibility_mode lets * cross hierarchy levels). Update this if
-# FPU_LATENCY or the CPU clock changes.
-set fpu_pins [get_pins -nowarn -compatibility_mode {
-    *u_coprocessor_1|u_floating_point|*|combout
-    *u_coprocessor_1|u_fp_sqrt|*|combout
-    *u_coprocessor_1|u_fp_convert|*|combout
-}]
-set_multicycle_path -setup 25 -through $fpu_pins
-set_multicycle_path -hold  24 -through $fpu_pins
+# CPU: CP1 floating-point arithmetic is multi-cycle: coprocessor_1 holds an ADD, SUB,
+# MUL, DIV, SQRT or conversion in EX for FPU_LATENCY = 25 clocks while its combinational
+# datapath settles, and captures the result and flags on the last one. Only paths
+# through that arithmetic's outputs (the nets coprocessor_1 marks FP_KEEP) get 25 clocks
+# (1 us at the 25 MHz CPU clock). MFC1, MOV/NEG/ABS and C.cond stay single-cycle. Do not
+# name the cells inside the FP units: they include the compare, and synthesis shares
+# others with it. Update the numbers if FPU_LATENCY changes.
+set cp1_fp_pins [get_pins -nowarn -compatibility_mode {__none__}]
+foreach n {
+    fp_result fp_overflow fp_underflow fp_invalid fp_div_by_zero fp_inexact
+    fp_sqrt_result fp_sqrt_invalid fp_sqrt_inexact
+    fp_cvt_ws_result fp_cvt_ws_invalid fp_cvt_ws_inexact
+    fp_cvt_sw_result fp_cvt_sw_inexact
+} {
+    set p [get_pins -nowarn -compatibility_mode "*u_coprocessor_1|${n}*|combout"]
+    if {[get_collection_size $p] == 0} {
+        post_message -type critical_warning "gx75_bringup.sdc: no pins for coprocessor_1 $n; its paths are timed as single-cycle"
+    }
+    set cp1_fp_pins [add_to_collection $cp1_fp_pins $p]
+}
+set_multicycle_path -setup 25 -through $cp1_fp_pins
+set_multicycle_path -hold  24 -through $cp1_fp_pins
 
 # DDR2 read capture: the per-lane slot select r_cfg is loaded only in S_IDLE,
 # together with r_t <= 0, and the capture registers sample the slot multiplexer

@@ -416,6 +416,11 @@ and meets timing.
 
 Notes:
 
+- FP compares are timed as one clock since 2026-12-22: the SDC gives 25 clocks only to
+  paths through the FP arithmetic's outputs (`coprocessor_1`'s `FP_KEEP` nets), not to the
+  whole `u_floating_point`, which holds the compare too. Rebuilt, not run on the board:
+  40,531 LEs (55%), worst setup slack 0.369 ns (PCIe BAR0 read decode), 3.795 ns at the
+  CPU clock, hold 0.102 ns.
 - 25 MHz since 2026-11-29 (`BUG-060`): the CPU ran at 12.5 MHz while
   `coprocessor_1` did CVT.W.S/CVT.S.W in one cycle (about 58.6 ns on this -7
   part). They are now multi-cycle like ADD.S (`u_fp_convert`, in the SDC's
