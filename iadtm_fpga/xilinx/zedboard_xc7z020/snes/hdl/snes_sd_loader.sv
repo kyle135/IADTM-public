@@ -23,10 +23,6 @@
 //      clocks, CMD0, CMD8, CMD55 + ACMD41, CMD58 (v2) or CMD16 (v1), then CMD17 per
 //      block (block addresses on SDHC/SDXC, byte addresses otherwise). The SPI clock is
 //      i_clk / (2 * HALF_SLOW) until the card is ready, then i_clk / (2 * HALF_FAST).
-//      MISO goes through two flops and is sampled at the end of SCLK's high phase, in the
-//      clock SCLK falls, so the card's bit has a whole SCLK period less two clocks to come
-//      back (279 ns at 21.5 MHz and HALF_FAST 4); sampling as SCLK rose, before 2026-12-23,
-//      left half a period less two clocks (BUG-101).
 //
 //      o_err_code: 1 CMD0, 2 CMD8, 3 ACMD41, 4 CMD58/CMD16, 5 CMD17, 6 data token.
 //
@@ -87,15 +83,15 @@ module snes_sd_loader
             end
         end else if (r_div == r_half) begin
             r_div <= '0;
-            if (!o_sclk) begin                          // rising edge
+            if (!o_sclk) begin                          // rising edge: sample
                 o_sclk <= 1'b1;
-            end else begin                              // falling edge: sample, next bit
-                o_sclk <= 1'b0;
                 r_sh   <= {r_sh[6:0], r_miso_s[1]};
+            end else begin                              // falling edge: next bit
+                o_sclk <= 1'b0;
                 if (r_bit == 3'd7) begin
-                    r_active <= 1'b0; r_done <= 1'b1; r_rx <= {r_sh[6:0], r_miso_s[1]}; o_mosi <= 1'b1;
+                    r_active <= 1'b0; r_done <= 1'b1; r_rx <= r_sh; o_mosi <= 1'b1;
                 end else begin
-                    r_bit <= r_bit + 3'd1; o_mosi <= r_sh[6];
+                    r_bit <= r_bit + 3'd1; o_mosi <= r_sh[7];
                 end
             end
         end else
