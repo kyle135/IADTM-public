@@ -385,6 +385,7 @@ module mips32_1
     wire          sl_ok;                // The slot can take EX's load
     reg           sl_v;                 // A load is in the slot (outstanding, or not yet written)
     reg           sl_got;               // Its value has arrived (sl_dat)
+    reg           sl_seen;              // ...one clock ago: RD's operand registers have taken it
     reg           sl_ds;                // Its delay slot has not left RD yet
     reg           sl_dsx;               // Its delay slot is in EX
     reg  [4:0]    sl_adr;               // Its destination (never $0)
@@ -1406,9 +1407,10 @@ module mips32_1
       : (R3000A && rd_is_lwlr && r3k_pend_v && (r3k_pend_adr != {O{1'b0}}) && (r3k_pend_adr == rd_b_adr))
             ? r3k_pend_dat
       // LOAD_SLOT: the delay slot of a slot load (still in RD) merges with its value
+      // (held there until it has arrived: sl_hold)
       : (LOAD_SLOT && rd_is_lwlr && sl_v && sl_ds && (sl_adr != {O{1'b0}}) && (sl_adr == rd_b_adr)
-         && (sl_got || sl_done))
-            ? (sl_got ? sl_dat : sl_data)
+         && sl_got)
+            ? sl_dat
       : fwd_b_dat;
     // R3000A: reserved instructions make no access and change no coprocessor state
     wire rd_r3k_ri = R3000A && rd_ri_r3k;
@@ -2571,17 +2573,25 @@ module mips32_1
     wire   sl_ex_lwlr  = ex_mem_read && ((ex_mem_op_code == LWL_OP) || (ex_mem_op_code == LWR_OP));
     assign sl_land_ok  = LOAD_SLOT && sl_v && sl_got && !sl_ds && !sl_ex_wr && !r3k_pend_v;
     assign sl_ok       = LOAD_SLOT && !r3k_pend_v && (!sl_v || sl_land_ok || sl_ds_same);
-    assign sl_hold     = LOAD_SLOT && sl_v && !sl_got && !sl_ds && !sl_cnl && rd_instruction_valid_q
-                         && ((rd_a_adr == sl_adr) || (rd_b_adr == sl_adr));
+    // The bypass takes the value only once it is in sl_dat (a register: no path from the bus
+    // to RD's operand muxes), so a reader waits in RD until the clock after it arrives, when
+    // its operand registers have taken it (sl_seen). An LWL/LWR in the delay slot, still in
+    // RD, waits until it has arrived and merges with sl_dat (rd_merge_dat); its opcode comes
+    // from the held word, not rd_op, which sl_hold masks.
+    wire   rd_q_lwlr   = (rd_instruction_q[31:26] == LWL_OP) || (rd_instruction_q[31:26] == LWR_OP);
+    assign sl_hold     = LOAD_SLOT && sl_v && !sl_cnl && rd_instruction_valid_q
+                         && ((!sl_seen && !sl_ds && ((rd_a_adr == sl_adr) || (rd_b_adr == sl_adr)))
+                          || (!sl_got && sl_ds && rd_q_lwlr && (rd_b_adr == sl_adr)));
     // The delay slot leaving RD may itself be a load-class write to the register: then the
-    // instruction entering RD behind it does not see the slot's value either (sl_cnl next)
+    // instruction entering RD behind it does not see the slot's value either (sl_cnl next).
+    // rd_op is not qualified by rd_instruction_valid_q here: sl_rd_moves, which is, gates it.
     wire   sl_rd_cnl   = ((rd_op == LB_OP) || (rd_op == LH_OP) || (rd_op == LWL_OP) || (rd_op == LW_OP)
                           || (rd_op == LBU_OP) || (rd_op == LHU_OP) || (rd_op == LWR_OP)
                           || (rd_is_cop0 && (rd_cop_rs == 5'b00000)) || rd_is_mfc2 || rd_is_cfc2)
                          && (rd_instruction[20:16] == sl_adr);
-    assign sl_byp_v    = LOAD_SLOT && sl_v && !sl_cnl && (sl_got || sl_done)
+    assign sl_byp_v    = LOAD_SLOT && sl_v && !sl_cnl && sl_got
                          && (!sl_ds || (sl_rd_moves && !sl_rd_cnl));
-    assign sl_byp_dat  = sl_got ? sl_dat : sl_data;
+    assign sl_byp_dat  = sl_dat;
     assign sl_ex_merge = LOAD_SLOT && sl_v && !sl_got && sl_done && sl_dsx && sl_ex_lwlr
                          && (wb_c_adr == sl_adr);
     assign rd_instruction       = sl_hold ? {D{1'b0}} : rd_instruction_q;
@@ -2591,11 +2601,13 @@ module mips32_1
         if (!i_rst_n) begin
             sl_v   <= 1'b0;
             sl_got <= 1'b0;
+            sl_seen <= 1'b0;
             sl_ds  <= 1'b0;
             sl_dsx <= 1'b0;
             sl_adr <= 5'd0;
             sl_dat <= {D{1'b0}};
         end else if (LOAD_SLOT) begin
+            sl_seen <= sl_got;
             if (sl_done && sl_v && !sl_got) begin
                 sl_got <= 1'b1;
                 sl_dat <= sl_data;
@@ -2609,6 +2621,7 @@ module mips32_1
             if (sl_acc) begin
                 sl_v   <= (wb_c_adr != 5'd0);
                 sl_got <= 1'b0;
+                sl_seen <= 1'b0;
                 sl_adr <= wb_c_adr;
                 sl_ds  <= !(rd_instruction_valid_q && !rd_side_stall);
                 sl_dsx <=   rd_instruction_valid_q && !rd_side_stall;
@@ -3882,8 +3895,11 @@ module mips32_1
     wire         cp1_core_we    = ex_cp1_we || cp1_lwc1_we;
     wire [D-1:0] cp1_core_wdata = cp1_lwc1_we ? memory_read_data : ex_cp1_wdata;
 
-    // CP1 outputs. With FPU_ENABLE = 0 nothing reads u_coprocessor_1, so synthesis removes
-    // it; every CP1 encoding raises Coprocessor Unusable in RD, so no CP1 control reaches it.
+    // CP1 outputs. With FPU_ENABLE = 0 nothing reads u_coprocessor_1, and every CP1 encoding
+    // raises Coprocessor Unusable in RD. Its inputs are tied off too: the KEEP nets on its
+    // arithmetic results (for the ML505's multicycle constraint) otherwise kept the FP
+    // datapath through synthesis, about 17,000 LUTs in the PS1 (2026-12-23). With constant
+    // inputs and nothing ever written, it folds to constants under the same names.
     wire [D-1:0] cp1_rdata_fpu, cp1_ctrl_rdata_fpu;
     wire [7:0]   cp1_fcc_fpu;
     wire         cp1_ready_fpu, cp1_hold_fpu, cp1_usable_fpu, cp1_fp_except_fpu;
@@ -3915,12 +3931,12 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // FPR Interface (MFC1 / MTC1)                // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .cp1_en              ( cp1_core_en         ), // [I][1] CP1 enable (COP1 + LWC1 writeback)
-        .cp1_we              ( cp1_core_we         ), // [I][1] FPR low-half write enable (MTC1/LWC1)
-        .cp1_hi_we           ( ex_cp1_hi_we        ), // [I][1] FPR upper-half write enable (MTHC1)
-        .cp1_hi_read         ( ex_cp1_hi_read      ), // [I][1] FPR upper-half read select (MFHC1)
-        .cp1_addr            ( ex_cp1_adr          ), // [I][O] FPR address: instr[15:11] (fs)
-        .cp1_wdata           ( cp1_core_wdata      ), // [I][D] FPR write data (GPR[rt] or memory)
+        .cp1_en              ( FPU_ENABLE && cp1_core_en ), // [I][1] CP1 enable (COP1 + LWC1 writeback)
+        .cp1_we              ( FPU_ENABLE && cp1_core_we ), // [I][1] FPR low-half write enable (MTC1/LWC1)
+        .cp1_hi_we           ( FPU_ENABLE && ex_cp1_hi_we ), // [I][1] FPR upper-half write enable (MTHC1)
+        .cp1_hi_read         ( FPU_ENABLE && ex_cp1_hi_read ), // [I][1] FPR upper-half read select (MFHC1)
+        .cp1_addr            ( FPU_ENABLE ? ex_cp1_adr : {O{1'b0}} ), // [I][O] FPR address: instr[15:11] (fs)
+        .cp1_wdata           ( FPU_ENABLE ? cp1_core_wdata : {D{1'b0}} ), // [I][D] FPR write data (GPR[rt] or memory)
         .cp1_rdata           ( cp1_rdata_fpu       ), // [O][D] FPR read data → write-back mux (MFC1)
         .cp1_ready           ( cp1_ready_fpu       ), // [O][1] CP1 result ready
         .cp1_hold            ( cp1_hold_fpu        ), // [O][1] Hold the FP arithmetic op in EX
@@ -3928,27 +3944,27 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // Control-Register Interface (CFC1 / CTC1)   // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .cp1_ctrl_we         ( ex_cp1_ctrl_we      ), // [I][1] Ctrl-reg write enable (CTC1)
-        .cp1_ctrl_addr       ( ex_cp1_ctrl_adr     ), // [I][O] Ctrl-reg address: instr[15:11] (fs)
-        .cp1_ctrl_wdata      ( ex_cp1_ctrl_wdata   ), // [I][D] Ctrl-reg write data (GPR[rt])
+        .cp1_ctrl_we         ( FPU_ENABLE && ex_cp1_ctrl_we ), // [I][1] Ctrl-reg write enable (CTC1)
+        .cp1_ctrl_addr       ( FPU_ENABLE ? ex_cp1_ctrl_adr : {O{1'b0}} ), // [I][O] Ctrl-reg address: instr[15:11] (fs)
+        .cp1_ctrl_wdata      ( FPU_ENABLE ? ex_cp1_ctrl_wdata : {D{1'b0}} ), // [I][D] Ctrl-reg write data (GPR[rt])
         .cp1_ctrl_rdata      ( cp1_ctrl_rdata_fpu  ), // [O][D] Ctrl-reg read data → write-back (CFC1)
         //--------------------------------------------//---------------------------------
         // FP Arithmetic Interface                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .cp1_fp_en           ( ex_fp_en            ), // [I][1] FP arithmetic instruction enable
-        .cp1_fp_first        ( ex_first            ), // [I][1] First EX cycle of the instruction in EX
-        .cp1_fp_op           ( ex_fp_op            ), // [I][4] FP operation code
-        .cp1_fp_fs           ( ex_fp_fs            ), // [I][O] Source FPR fs
-        .cp1_fp_ft           ( ex_fp_ft            ), // [I][O] Source FPR ft
-        .cp1_fp_fd           ( ex_fp_fd            ), // [I][O] Dest FPR fd
-        .cp1_fp_cc           ( ex_fp_cc            ), // [I][3] Condition code index
-        .cp1_fp_cond         ( ex_fp_cond          ), // [I][4] Condition type
-        .cp1_fp_fmt_d        ( ex_fp_fmt_d         ), // [I][1] R3000A: double operands
-        .cp1_fp_res_d        ( ex_fp_res_d         ), // [I][1] R3000A: double result
+        .cp1_fp_en           ( FPU_ENABLE && ex_fp_en ), // [I][1] FP arithmetic instruction enable
+        .cp1_fp_first        ( FPU_ENABLE && ex_first ), // [I][1] First EX cycle of the instruction in EX
+        .cp1_fp_op           ( FPU_ENABLE ? ex_fp_op : 4'd0 ), // [I][4] FP operation code
+        .cp1_fp_fs           ( FPU_ENABLE ? ex_fp_fs : {O{1'b0}} ), // [I][O] Source FPR fs
+        .cp1_fp_ft           ( FPU_ENABLE ? ex_fp_ft : {O{1'b0}} ), // [I][O] Source FPR ft
+        .cp1_fp_fd           ( FPU_ENABLE ? ex_fp_fd : {O{1'b0}} ), // [I][O] Dest FPR fd
+        .cp1_fp_cc           ( FPU_ENABLE ? ex_fp_cc : 3'd0 ), // [I][3] Condition code index
+        .cp1_fp_cond         ( FPU_ENABLE ? ex_fp_cond : 4'd0 ), // [I][4] Condition type
+        .cp1_fp_fmt_d        ( FPU_ENABLE && ex_fp_fmt_d ), // [I][1] R3000A: double operands
+        .cp1_fp_res_d        ( FPU_ENABLE && ex_fp_res_d ), // [I][1] R3000A: double result
         .cp1_fcc             ( cp1_fcc_fpu         ), // [O][8] FCC[7:0] for BC1T/BC1F
         .cp1_fp_except       ( cp1_fp_except_fpu   ), // [O][1] Enabled FP exception
         .cp1_fpa_int         ( cp1_fpa_int_fpu     ), // [O][1] R3000A: FPA interrupt line
-        .cp1_fr              ( cp0_status_fr       ));// [I][1] Status.FR: FPR mode
+        .cp1_fr              ( FPU_ENABLE && cp0_status_fr ));// [I][1] Status.FR: FPR mode
 
     // ── Address translation ─────────────────────────────────────────────────────────────
     // R3000A mode (no TLB, as the PS1's CW33300): kuseg, kseg0 and kseg1 map to the low

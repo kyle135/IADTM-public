@@ -530,20 +530,39 @@ module ps1_cpu
     // a store whose address phase follows a fill at once (the core's load slot) compares
     // with the fill's tag, not the one before (which hit wrongly and wrote the store into
     // the line just filled for another address).
+    // The choice is made after the read registers, which take the RAM's word as it is: a mux
+    // in front of them keeps Vivado from using block RAM (rev 1.30's first build put the
+    // 32 KB data cache in LUTs and did not fit).
     wire         w_dc_data_fwd = (r_d_adr[DL+1:2] == w_dc_read_adr);
     wire         w_dc_tag_fwd  = w_dc_tag_we && (w_dc_tag_adr == w_dc_read_adr);
+    logic [31:0] r_dc_ram_q;
+    logic [31:0] r_dc_fwd_dat;
+    logic [ 3:0] r_dc_fwd_be;
     always_ff @(posedge i_clk) begin
         for (int k = 0; k < 4; k++)
             if (w_dc_we[k]) r_dc_data[r_d_adr[DL+1:2]][8*k +: 8] <= w_dc_wdat[8*k +: 8];
-        for (int k = 0; k < 4; k++)
-            r_dc_rdat[8*k +: 8] <= (w_dc_data_fwd && w_dc_we[k]) ? w_dc_wdat[8*k +: 8]
-                                                                 : r_dc_data[w_dc_read_adr][8*k +: 8];
+        r_dc_ram_q <= r_dc_data[w_dc_read_adr];
     end
+    always_ff @(posedge i_clk) begin
+        r_dc_fwd_be  <= w_dc_data_fwd ? w_dc_we : 4'h0;
+        r_dc_fwd_dat <= w_dc_wdat;
+    end
+    always_comb
+        for (int k = 0; k < 4; k++)
+            r_dc_rdat[8*k +: 8] = r_dc_fwd_be[k] ? r_dc_fwd_dat[8*k +: 8] : r_dc_ram_q[8*k +: 8];
 
+    logic [DT:0] r_dc_tag_ram_q;
+    logic [DT:0] r_dc_tag_fwd_dat;
+    logic        r_dc_tag_fwd_q;
     always_ff @(posedge i_clk) begin
         if (w_dc_tag_we) r_dc_tag[w_dc_tag_adr] <= w_dc_tag_dat;
-        r_dc_tag_q <= w_dc_tag_fwd ? w_dc_tag_dat : r_dc_tag[w_dc_read_adr];
+        r_dc_tag_ram_q <= r_dc_tag[w_dc_read_adr];
     end
+    always_ff @(posedge i_clk) begin
+        r_dc_tag_fwd_q   <= w_dc_tag_fwd;
+        r_dc_tag_fwd_dat <= w_dc_tag_dat;
+    end
+    assign r_dc_tag_q = r_dc_tag_fwd_q ? r_dc_tag_fwd_dat : r_dc_tag_ram_q;
 
     // The fill is written the cycle after the acknowledge, before the next address phase
     // can come; r_d_adr still holds its address
