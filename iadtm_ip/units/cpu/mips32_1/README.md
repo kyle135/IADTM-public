@@ -2460,7 +2460,7 @@ The same core inside the board builds, from their own routed reports:
 
 | Build | CPU clock | Shortest period of that clock | Date |
 |-------|-----------|-------------------------------|------|
-| ML505, one core (XC5VLX50T-1, ISE) | 40 ns, met | 38.6 ns | 2026-12-19 |
+| ML505, one core (XC5VLX50T-1, ISE) | 40 ns, met | 39.9 ns | 2026-12-24 |
 | QMTECH, four cores (EP4CGX150 -7, Quartus) | 40 ns, met | 34.3 ns (29.19 MHz) | 2026-12-01, an older core |
 | A-E4GX75, one core (EP4CGX75 -7, Quartus) | 40 ns, met | 35.4 ns (4.62 ns slack) | 2026-11-29, an older core |
 
