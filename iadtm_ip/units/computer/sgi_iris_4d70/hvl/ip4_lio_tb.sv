@@ -8,7 +8,7 @@
 //  Description:
 //      Replays tools/lio_vectors.py's vectors, made by the reference model, on ip4_lio:
 //      every read's value, the CPU config and the CPU interrupt lines after each step.
-//      Then a directed check of interrupt 5 from i_err, which the vectors leave out.
+//      Then a directed check of interrupt 5 from i_err, which the vectors raise only with a VME write.
 //      +VECTORS=<file>; the PROM contents come from the generated `ip4_lio_params.svh`.
 //
 //  Date:        2026-12-21
@@ -108,6 +108,10 @@ module ip4_lio_tb;
                 "T": begin
                     void'($fscanf(fd, "%h", a1));
                     timer[a1] = 1'b1; @(posedge clk); #1 timer[a1] = 1'b0; @(posedge clk); #1;
+                end
+                "E": begin
+                    void'($fscanf(fd, "%h", a1));
+                    err = 1'b1; err_adr = a1; @(posedge clk); #1 err = 1'b0;
                 end
                 "M": begin mail = 1'b1; @(posedge clk); #1 mail = 1'b0; end
                 "P": begin

@@ -183,7 +183,7 @@ module coprocessor_0_r3000a
         end else if (exception_req) begin
             r_epc           <= exc_epc;
             r_cause_bd      <= exc_bd;
-            r_cause_bt      <= exc_bt;
+            r_cause_bt      <= exc_bt && !CACHES;   // the PS1's core has BT; an R2000 or R3000 reads 0
             if (exc_bt) r_tar <= exc_tar;
             r_cause_ce      <= exc_ce;
             r_cause_exccode <= exc_code;
