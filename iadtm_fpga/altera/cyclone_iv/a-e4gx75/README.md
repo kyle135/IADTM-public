@@ -508,8 +508,28 @@ Notes:
   So pre-emphasis 9 reduces the errors about four times but does not clear
   them, and the default's rate rose over about 20 minutes (5 of 10 to 15 of 20).
   The image keeps VOD 4, pre-emphasis 0 for now.
-  Next: scope 3.3 V, 1.2 V and 2.5 V while the trigger runs (`gx75_gxb.py load`).
-  `HW-030` stays open.
+
+  The flash image dates from before the CPU went to 25 MHz (2026-11-29), so
+  the runs above were at 12.5 MHz. The same day, images built from `main`
+  (`cdf9ce71`) and loaded over JTAG, still on the 12 V, showed no errors at
+  all, at either CPU clock:
+
+  | Test (card on 12 V) | Flash image, 12.5 MHz | `main`, 12.5 MHz | `main`, 25 MHz |
+  | --- | --- | --- | --- |
+  | Firmware DDR2 test with host reads, 3 s windows | 20 of 20 failed | 0 of 20, 0 of 100 | 0 of 100 |
+  | `stress.bin` modes 0-5 and 8, 10 x 1 s each, with and without host reads | 0-4 of 10 per mode | 0 | 0 |
+  | VOD 4, pre-emphasis 0 / 9, 20 x 1 s | 15 / 4 | 0 / 0 | 0 / 0 (VOD 3 too) |
+
+  So the clock rate is not the cause. What differs from the flash image is
+  the build: power-optimized synthesis and fitting (CHANGELOG 2.23), the
+  transmit PLL's HIGH bandwidth (2.27), later changes and a new placement,
+  and a fresh configuration. In November the 2.27 build still failed 14 of 20
+  windows on slot power, so the 12 V together with the newer build is the
+  likeliest explanation; not shown. The 25 MHz build meets timing (worst setup
+  slack 0.084 ns, hold 0.090 ns, 40,698 LEs). Building needs an X display for
+  the transceiver's generator (`xvfb-run -a make bit` on a host without one).
+  Next: a longer run, and the current image in the flash (the card on 12 V no
+  longer reconfigures at a host power cycle). `HW-030` stays open.
 - The slot select `r_cfg` in `gx75_ddr2_controller` is loaded with `r_t` = 0
   and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
   paths two cycles (the AER build missed them by 72 ps at 150 MHz).
@@ -517,6 +537,7 @@ Notes:
 ### Next stages
 
 1. The second core (`mips32_1x2`).
-2. Supply checks for the correctable PCIe errors (`HW-030`): scope 3.3 V, 1.2 V
-   and 2.5 V (the external 12 V is in since 2026-12-24 and did not clear them).
+2. `HW-030`: images built from `main` show no errors on the 12 V (2026-12-24);
+   a longer run, then the current image in the flash. If the errors come back,
+   scope 3.3 V, 1.2 V and 2.5 V.
 3. GPIO on the expansion header (`HW-002`).
