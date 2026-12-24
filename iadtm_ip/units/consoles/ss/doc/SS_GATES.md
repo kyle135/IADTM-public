@@ -292,7 +292,7 @@ pass.
 
 **Scope.** `sw/ss_disc_image.py`, turning a CUE/BIN into a raw SD image with a TOC
 header; the host interface (HIRQ and its mask, CR1-CR4, the data port, SCU DMA from it);
-our own CD-block firmware (decision D2) for the documented command set: status, hardware
+our own CD-block firmware (decision D2), on the Zynq's ARM (D4, 2026-12-24), for the documented command set: status, hardware
 information, TOC, session, initialise, play, seek, subcode, buffers, partitions and
 filters, sector data, the file-system commands, and the disc check answered as a genuine
 disc; 1× and 2× sector pace; CD audio into the SCSP's EXTS input.

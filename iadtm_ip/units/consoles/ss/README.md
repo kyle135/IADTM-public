@@ -146,7 +146,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](doc/SS_GATE6.md)) |
-| 7 | SCSP and the sound CPU | Plan confirmed 2026-12-23, 6 steps ([SS_GATE7.md](doc/SS_GATE7.md)); step 1 (the 68000 on sound RAM and the registers) passes in simulation; its board image meets timing at 83% of the LUTs and 95% of the slices, so the fit (D1) is the user's decision |
+| 7 | SCSP and the sound CPU | Plan confirmed 2026-12-23, 6 steps ([SS_GATE7.md](doc/SS_GATE7.md)); step 1 (the 68000 on sound RAM and the registers) passes in simulation; its board image meets timing at 83% of the LUTs and 95% of the slices; the ZedBoard stays, with the CD block's firmware on the ARM (D4, 2026-12-24); step 2 started |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: steps 1 and 2 of 3 pass in simulation (INTBACK's peripheral data; the BIOS's language screen moved by a pad), and step 3 on the ZedBoard: all 13 buttons from a USB controller, and the US BIOS started from the pad, 2026-12-23 ([SS_GATE9.md](doc/SS_GATE9.md)); backup RAM and the port pins later |
 | 10 | CD block and discs from the SD card | Not started |
