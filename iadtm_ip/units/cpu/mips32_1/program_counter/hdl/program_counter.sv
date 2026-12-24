@@ -14,7 +14,8 @@ module program_counter
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Description(s)
     //--------------------------------------//-------------------------------------------
-    parameter integer   A = 32              // Bit-Width of CPU Address Bus
+    parameter integer   A = 32,             // Bit-Width of CPU Address Bus
+    parameter bit       FAST_ADD = 1'b0     // 1: the branch target comes from a prefix adder (alu_fast_add)
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
@@ -66,7 +67,15 @@ module program_counter
     assign pc_offset         = sign_extend_offset << 2;
     // The PC runs ahead of the RD stage, so branch targets are relative to the fetch PC that
     // travels with the branch (its address + 4), not to the current PC.
-    assign branch_address    = 32'(branch_pc + pc_offset);
+    generate
+        if (FAST_ADD) begin : g_fast_branch
+            alu_fast_add #(.D(A)) u_branch_add
+            (   .i_a(branch_pc), .i_b(pc_offset), .i_carry(1'b0), .o_sum(branch_address), .o_carry());
+        end
+        else begin : g_branch
+            assign branch_address = 32'(branch_pc + pc_offset);
+        end
+    endgenerate
 
     assign branch_target = !jump                                                            ? branch_address :
                            ((instruction[31:26] == J_OP) || (instruction[31:26] == JAL_OP)) ? {branch_pc[A-1:A-4], instruction[25:0], 2'b00} :

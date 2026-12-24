@@ -18,7 +18,8 @@ module alu_add_subtract
     parameter integer   D = 32,             // Data Path width in bits.
     parameter integer   A = 32,             // Address Bus width in bits.
     parameter integer   R = 32,             // Register Count
-    parameter integer   O = clog2(R)       // Register Address width in bits
+    parameter integer   O = clog2(R),      // Register Address width in bits
+    parameter bit       FAST_ADD = 1'b0     // 1: a prefix adder (alu_fast_add), 0: ripple carry
 )  (//--------------------------------------//-------------------------------------------
     // Inputs from Registered Data Sources  // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -257,29 +258,40 @@ module alu_add_subtract
     //---------------------------------------------------------------------------
     // Module Instances
     //---------------------------------------------------------------------------
-    fixed_point_add_subtract
-    #(  //----------------------------------//-----------------------------------
-        // Parameters                       // Descriptions
-        //----------------------------------//-----------------------------------
-        .D              ( D               ), // Width of operands A, B, C in bits.
-        .TOP            ( "ripple_carry_add")) // TOP to be used.
-    u_fixed_point_add_subtract                 //
-    (   //----------------------------------//-----------------------------------
-        // Controls                         // Direction, Size & Descriptions
-        //----------------------------------//-----------------------------------
-        .subtract       ( subtract       ), // [I][1] Subtract operation select
-        //----------------------------------//-----------------------------------
-        // Inputs                           // Direction, Size & Descriptions
-        //----------------------------------//-----------------------------------
-        .a              ( a              ), // [I][N] Operand A
-        .b              ( b              ), // [I][N] Operand B
-        .ci             ( 1'b0           ), // [I][1] Carry In
-        .signed_unsigned ( signed_unsigned), // [I][1] Signed/Unsigned
-        //----------------------------------//-----------------------------------
-        // Outputs                          // Direction, Size & Descriptions
-        //----------------------------------//-----------------------------------
-        .c              ( c              ), // [O][N] Result C
-        .co             ( co             ));// [O][1] add Overflow
+    generate
+        if (FAST_ADD) begin : g_fast_add
+            wire [D-1:0] w_b = subtract ? ~b : b;
+            wire         w_carry;
+            alu_fast_add #(.D(D)) u_add
+            (   .i_a(a), .i_b(w_b), .i_carry(subtract), .o_sum(c), .o_carry(w_carry));
+            assign co = signed_unsigned ? (a[D-1] == w_b[D-1]) && (a[D-1] != c[D-1]) : w_carry;
+        end
+        else begin : g_add
+            fixed_point_add_subtract
+            #(  //----------------------------------//-----------------------------------
+                // Parameters                       // Descriptions
+                //----------------------------------//-----------------------------------
+                .D              ( D               ), // Width of operands A, B, C in bits.
+                .TOP            ( "ripple_carry_add")) // TOP to be used.
+            u_fixed_point_add_subtract                 //
+            (   //----------------------------------//-----------------------------------
+                // Controls                         // Direction, Size & Descriptions
+                //----------------------------------//-----------------------------------
+                .subtract       ( subtract       ), // [I][1] Subtract operation select
+                //----------------------------------//-----------------------------------
+                // Inputs                           // Direction, Size & Descriptions
+                //----------------------------------//-----------------------------------
+                .a              ( a              ), // [I][N] Operand A
+                .b              ( b              ), // [I][N] Operand B
+                .ci             ( 1'b0           ), // [I][1] Carry In
+                .signed_unsigned ( signed_unsigned), // [I][1] Signed/Unsigned
+                //----------------------------------//-----------------------------------
+                // Outputs                          // Direction, Size & Descriptions
+                //----------------------------------//-----------------------------------
+                .c              ( c              ), // [O][N] Result C
+                .co             ( co             ));// [O][1] add Overflow
+        end
+    endgenerate
 
 endmodule : alu_add_subtract
 `default_nettype wire

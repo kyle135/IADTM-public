@@ -40,6 +40,7 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_divide.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_multiply.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_fast_add.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_shift.sv \
 	$(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_and.sv \
 	$(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nor.sv \

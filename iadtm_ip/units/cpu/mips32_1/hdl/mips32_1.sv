@@ -246,6 +246,10 @@ module mips32_1
                                           //    data TLB alone and goes out from registers in the next
                                           //    (an SC one later still, its link compare registered
                                           //    too), for a faster clock. Ignored in the R3000A mode
+    parameter bit       FAST_ADD = 1'b0,  // 1: prefix adders (alu_fast_add) for the ALU, addresses,
+                                          //    branch targets, traps, vectors and performance
+                                          //    counters, for an area-driven ASIC synthesis; same
+                                          //    results and clocks
     parameter bit       SMALL_PAGES = 1'b0,// 1: 1 KB TLB pages (FEAT-051 step 12): PageGrain.ESP,
                                           //    Config3.SP = 1. Ignored in the R3000A mode
     parameter int       EJTAG_IBRK = 4,    // With EJTAG: hardware instruction breakpoints, 0, 2
@@ -1025,6 +1029,30 @@ module mips32_1
         (rd_is_cop0_co && (rd_instruction[5:0] == 6'b001000)) ? TLBOP_P  :  // TLBP
         TLBOP_NONE;
 
+    // Trap compares: rs < rt or, for the REGIMM forms, rs < the sign-extended immediate
+    wire [D-1:0] rd_trap_imm = {{(D-16){rd_instruction[15]}}, rd_instruction[15:0]};
+    wire         rd_trap_lt, rd_trap_ltu, rd_trap_i_lt, rd_trap_i_ltu;
+    generate
+        if (FAST_ADD) begin : g_fast_trap
+            // One subtraction for both forms: no carry out when rs is less, unsigned. A signed
+            // compare differs from it only when the signs do
+            wire [D-1:0] w_b = (rd_op == REGIMM) ? rd_trap_imm : fwd_b_dat;
+            wire         w_ge;
+            alu_fast_add #(.D(D)) u_trap_subtract
+            (   .i_a(fwd_a_dat), .i_b(~w_b), .i_carry(1'b1), .o_sum(), .o_carry(w_ge));
+            assign rd_trap_ltu   = !w_ge;
+            assign rd_trap_lt    = !w_ge ^ fwd_a_dat[D-1] ^ w_b[D-1];
+            assign rd_trap_i_ltu = rd_trap_ltu;
+            assign rd_trap_i_lt  = rd_trap_lt;
+        end
+        else begin : g_trap
+            assign rd_trap_ltu   = (fwd_a_dat < fwd_b_dat);
+            assign rd_trap_lt    = ($signed(fwd_a_dat) < $signed(fwd_b_dat));
+            assign rd_trap_i_ltu = (fwd_a_dat < rd_trap_imm);
+            assign rd_trap_i_lt  = ($signed(fwd_a_dat) < $signed(rd_trap_imm));
+        end
+    endgenerate
+
     // Trap-class decode (SPECIAL funct family).
     wire rd_is_trap_r = rd_instruction_valid
                         && (rd_op == SPECIAL)
@@ -1037,10 +1065,10 @@ module mips32_1
     logic rd_trap_cond;
     always_comb begin
         case (rd_instruction[5:0])
-            TGE:  rd_trap_cond = ($signed(fwd_a_dat) >= $signed(fwd_b_dat));
-            TGEU: rd_trap_cond = (fwd_a_dat >= fwd_b_dat);
-            TLT:  rd_trap_cond = ($signed(fwd_a_dat) < $signed(fwd_b_dat));
-            TLTU: rd_trap_cond = (fwd_a_dat < fwd_b_dat);
+            TGE:  rd_trap_cond = !rd_trap_lt;
+            TGEU: rd_trap_cond = !rd_trap_ltu;
+            TLT:  rd_trap_cond = rd_trap_lt;
+            TLTU: rd_trap_cond = rd_trap_ltu;
             TEQ:  rd_trap_cond = (fwd_a_dat == fwd_b_dat);
             TNE:  rd_trap_cond = (fwd_a_dat != fwd_b_dat);
             default: rd_trap_cond = 1'b0;
@@ -1050,19 +1078,18 @@ module mips32_1
     // Trap-immediate decode (REGIMM rt = TGEI 01000, TGEIU 01001, TLTI 01010, TLTIU
     // 01011, TEQI 01100, TNEI 01110), against the sign-extended immediate; the unsigned
     // forms compare it unsigned (BUG-054).
-    wire [D-1:0] rd_trap_imm  = {{(D-16){rd_instruction[15]}}, rd_instruction[15:0]};
     wire rd_is_trap_i = rd_instruction_valid && (rd_op == REGIMM)
                         && (rd_instruction[20:19] == 2'b01) && (rd_instruction[18:16] != 3'b101)
                         && (rd_instruction[18:16] != 3'b111);
     logic rd_trap_i_cond;
     always_comb begin
         case (rd_instruction[18:16])
-            3'b000:  rd_trap_i_cond = ($signed(fwd_a_dat) >= $signed(rd_trap_imm)); // TGEI
-            3'b001:  rd_trap_i_cond = (fwd_a_dat >= rd_trap_imm);                   // TGEIU
-            3'b010:  rd_trap_i_cond = ($signed(fwd_a_dat) <  $signed(rd_trap_imm)); // TLTI
-            3'b011:  rd_trap_i_cond = (fwd_a_dat <  rd_trap_imm);                   // TLTIU
-            3'b100:  rd_trap_i_cond = (fwd_a_dat == rd_trap_imm);                   // TEQI
-            3'b110:  rd_trap_i_cond = (fwd_a_dat != rd_trap_imm);                   // TNEI
+            3'b000:  rd_trap_i_cond = !rd_trap_i_lt;                // TGEI
+            3'b001:  rd_trap_i_cond = !rd_trap_i_ltu;               // TGEIU
+            3'b010:  rd_trap_i_cond = rd_trap_i_lt;                 // TLTI
+            3'b011:  rd_trap_i_cond = rd_trap_i_ltu;                // TLTIU
+            3'b100:  rd_trap_i_cond = (fwd_a_dat == rd_trap_imm);   // TEQI
+            3'b110:  rd_trap_i_cond = (fwd_a_dat != rd_trap_imm);   // TNEI
             default: rd_trap_i_cond = 1'b0;
         endcase
     end
@@ -1395,7 +1422,17 @@ module mips32_1
     // Effective address: GPR[rs] + sign_extend(offset[15:0]).
     // Uses forwarded operand A so a load/store immediately after a producing instruction
     // computes the correct base address.
-    wire [A-1:0] rd_mem_address = fwd_a_dat + {{16{rd_immediate[I-1]}}, rd_immediate};
+    wire [A-1:0] rd_mem_address;
+    generate
+        if (FAST_ADD) begin : g_fast_address
+            alu_fast_add #(.D(A)) u_address_add
+            (   .i_a(fwd_a_dat), .i_b({{16{rd_immediate[I-1]}}, rd_immediate}), .i_carry(1'b0),
+                .o_sum(rd_mem_address), .o_carry());
+        end
+        else begin : g_address
+            assign rd_mem_address = fwd_a_dat + {{16{rd_immediate[I-1]}}, rd_immediate};
+        end
+    endgenerate
 
     // LWL/LWR merge base. In the R3000A mode an LWL or LWR in the delay slot of a load to
     // its rt merges with that load's value (the hardware forwards it), though every other
@@ -3338,7 +3375,8 @@ module mips32_1
     #(  //--------------------------------------------//---------------------------------
         // Parameters                                 // Description(s)
         //--------------------------------------------//---------------------------------
-        .A                   ( A                   )) // Address width in bits
+        .A                   ( A                   ), // Address width in bits
+        .FAST_ADD            ( FAST_ADD            )) // Prefix adder for the branch target
     u_program_counter                                 //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -3502,6 +3540,7 @@ module mips32_1
         .R                   ( R                   ), // Number of GPR registers
         .O                   ( O                   ), // GPR address width in bits
         .MULTIPLY_PIPE       ( MULTIPLY_PIPE       ), // Multiplies are done by u_alu_multiply
+        .FAST_ADD            ( FAST_ADD            ), // Prefix adders
         .R2                  ( !R3000A             )) // Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
     u_alu                                             //---------------------------------
     (   //--------------------------------------------//---------------------------------
@@ -3801,7 +3840,8 @@ module mips32_1
             .EJTAG               ( EJ                  ), // Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
             .SMALL_PAGES         ( SMALL_PAGES         ), // PageGrain, Config3.SP (FEAT-051 step 12)
             .DCR                 ( EJ                  ), // dseg and the DCR (Debug.NoDCR = 0, LSNM; FEAT-086)
-            .MIPS16              ( M16                 )) // Config1.CA (FEAT-051 step 10)
+            .MIPS16              ( M16                 ), // Config1.CA (FEAT-051 step 10)
+            .FAST_ADD            ( FAST_ADD            )) // Prefix adders
         u_coprocessor_0                                   //---------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)

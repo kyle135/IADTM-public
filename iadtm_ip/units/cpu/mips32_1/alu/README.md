@@ -25,7 +25,9 @@ give: EXT reads the bits above bit 31 as zero, INS with pos+size-1 < pos leaves 
 unchanged. `DIV`/`DIVU` run in `alu_divide.sv`, an
 iterative divider that `mips32_1` instantiates beside the ALU and holds in EX for 33 cycles.
 With `MULTIPLY_PIPE = 1` (default 0) the multiplies do the same in `alu_multiply.sv`, for four
-clocks, and `alu_multiply_divide` keeps only the moves to and from Hi and Lo.
+clocks, and `alu_multiply_divide` keeps only the moves to and from Hi and Lo. With
+`FAST_ADD = 1` (default 0) add, subtract and compare use `alu_fast_add.sv`, a prefix adder in a
+module that an ASIC synthesis keeps, in place of the ripple-carry one.
 
 ## Architecture
 
@@ -133,6 +135,7 @@ flowchart TD
     HDL --> SH[alu_shift.sv]
     HDL --> DV[alu_divide.sv — iterative DIV/DIVU, used by mips32_1]
     HDL --> MP[alu_multiply.sv — four-clock multiplies, used by mips32_1]
+    HDL --> FA[alu_fast_add.sv — prefix adder for FAST_ADD, also used by mips32_1]
     HDL --> HP[alu_hdl_pkg.sv]
 
     HVL --> PKG[alu_hvl_pkg.sv]

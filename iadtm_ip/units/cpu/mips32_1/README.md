@@ -131,7 +131,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | Bench | Date, simulator | Result |
 |-------|-----------------|--------|
 | `mips32_1_address_tb` (`make verilator_address_check`) | 2026-12-24, Verilator 5.054 (rev 7.87) | 4 seeds of 40 programs pass with `ADDRESS_PIPE` 0 and 1; 6 of 8 planted faults caught, and the other 2 (a clear on a flush, a gate on the fault bits) could not be made to show |
-| Directed benches as `asic_top` builds the core (`make verilator_asic_core_check`) | 2026-12-24, Verilator 5.054 (rev 7.87) | branch 36, r2 15, refill 18, cop2 16, TLB 111, exception 680, EJTAG 74 and options 14 checks pass |
+| Directed benches as `asic_top` builds the core (`make verilator_asic_core_check`) | 2026-12-24, Verilator 5.054 (rev 7.89) | branch 36, r2 15, refill 18, cop2 16, TLB 111, exception 680, EJTAG 74 and options 14 checks pass |
 | `mips32_1_multiply_tb` (`make verilator_multiply_check`) | 2026-12-23, Verilator 5.054 (rev 7.86) | 4 seeds of 40 programs pass with `MULTIPLY_PIPE` 0 and 1; 10 of 10 planted faults caught |
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
 | Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
@@ -642,6 +642,7 @@ mips32_1/
 │   │   ├── alu_multiply_divide.sv # MULT, MULTU, MUL, MADD, MSUB, Hi/Lo moves
 │   │   ├── alu_divide.sv        # DIV, DIVU (iterative, instantiated in mips32_1.sv)
 │   │   ├── alu_multiply.sv      # Multiplies in three clocks (MULTIPLY_PIPE = 1, instantiated in mips32_1.sv)
+│   │   ├── alu_fast_add.sv      # Prefix adder that synthesis keeps (FAST_ADD = 1)
 │   │   ├── alu_shift.sv         # SLL, SLLV, SRL, SRLV, SRA, SRAV
 │   │   ├── alu_logical.sv       # AND, OR, XOR, NOR, ANDI, ORI, XORI
 │   │   ├── alu_count.sv         # CLO, CLZ
@@ -690,6 +691,7 @@ mips32_1/
 | `alu/hdl/alu_add_subtract.sv` | `alu_add_subtract` | ADD/ADDU/ADDI/ADDIU/SUB/SUBU | **Complete** |
 | `alu/hdl/alu_multiply_divide.sv` | `alu_multiply_divide` | MULT/MULTU/MUL/MFHI/MFLO/MTHI/MTLO + MADD/MSUB | **Complete** |
 | `alu/hdl/alu_multiply.sv` | `alu_multiply` | MULT/MULTU/MUL/MADD(U)/MSUB(U) in three clocks, with `MULTIPLY_PIPE = 1` | **Complete** |
+| `alu/hdl/alu_fast_add.sv` | `alu_fast_add` | Kogge-Stone adder in a module of its own, for the slow carry chains with `FAST_ADD = 1` | **Complete** |
 | `alu/hdl/alu_divide.sv` | `alu_divide` | DIV/DIVU, iterative restoring divider (one bit per clock, EX held 33 cycles) | **Complete** |
 | `alu/hdl/alu_shift.sv` | `alu_shift` | SLL/SLLV/SRL/SRLV/SRA/SRAV | **Complete** |
 | `alu/hdl/alu_logical.sv` | `alu_logical` | AND/OR/XOR/NOR/ANDI/ORI/XORI | **Complete** |
@@ -848,6 +850,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
 | `MULTIPLY_PIPE` | `0` | 1: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU take four clocks in EX, not one, for a faster clock ([Multiply / Divide](#multiply--divide)) |
 | `ADDRESS_PIPE` | `0` | 1: a load or store spends its first clock in EX on the data TLB alone, and an SC one clock more, for a faster clock ([Load](#load)). Ignored in the R3000A mode |
+| `FAST_ADD` | `0` | 1: the ALU's add, subtract and compare, the data address, branch targets, traps, exception vectors and performance counters use `alu_fast_add`, which an area-driven ASIC synthesis cannot turn back into a ripple chain. Same results and clocks; no use on an FPGA, which has carry chains |
 | `SMALL_PAGES` | `0` | 1: 1 KB TLB pages ([§3.5](#35-memory-management-unit)): PageGrain.ESP is writable and Config3.SP = 1. Ignored in the R3000A mode |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
@@ -2532,6 +2535,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.89 | 2026-12-24 | _pending_ | **Fast adders that an ASIC synthesis keeps, off by default.** New parameter `FAST_ADD` and module `alu_fast_add` (Kogge-Stone): the ALU's add, subtract and compare, the data address, branch targets, trap compares, exception vectors and performance counters. The counters add early and let the event choose; the I-cache's refill address joins its line and beat without an adder, with either setting. Same results and clocks: Yosys proves the core with 1 equal to the core with 0 (`FPU_ENABLE = 0`, `ADDRESS_PIPE = MULTIPLY_PIPE = 1`). Verilator 5.054: `verilator_asic_core_check`, now with `FAST_ADD = 1`, passes, as do the branch, R2, refill, COP2, TLB, address and multiply benches with the defaults. `asic_top` sets it; its timing is not measured yet. |
 | 7.88 | 2026-12-24 | `6aca2a16` | **The load slot's value is registered before RD uses it; CP1's inputs tied off with `FPU_ENABLE = 0`.** `LOAD_SLOT`: RD's operand bypass and the LWL/LWR merge in RD take the load's value only from `sl_dat`, so nothing goes from the bus to the register file's read muxes; an instruction that reads it leaves RD the clock after it arrives (`sl_seen`), one clock later than in 7.85, and an LWL/LWR in the delay slot waits in RD until it has arrived. With `FPU_ENABLE = 0`, `u_coprocessor_1`'s inputs are constant: the `KEEP` nets on its results (for the ML505's multicycle constraint) had kept the FP datapath through synthesis, about 17,000 LUTs in the PS1 before `opt_design` (placement removed most of it anyway). Same names, so the constraints and `mips32_1_assert_tb` still find them. Verilator 5.052: the 18 mips32_1 regression entries pass; PS1 `cpu_trace` 93/93, `system_trace` 71/71, `ddr_trace` 61/61, `ddr_trace_big` 51/51 with the slot, `cpu_trace` and `ddr_trace` without. |
 | 7.87 | 2026-12-24 | `26e87540` | **Loads and stores over one more clock, off by default.** New parameter `ADDRESS_PIPE`: the data TLB's answer is registered before the access goes out, and an SC's link compare after that, so the data address no longer reaches the bus, the stall and the ALU's adder in one clock (§7.2 Load, §9.2). `asic_top` sets it: 20.94 to 15.71 ns typical with the I-cache's `HIT_PIPE`, still short of 10 ns. New bench `mips32_1_address_tb`, and `verilator_asic_core_check`, which runs the directed benches with the ASIC's settings. Verilator 5.054: with the defaults and with the ASIC's settings, the branch, r2, refill, cop2, TLB, exception, EJTAG and options benches pass; `verilator_address_check` passes on 4 seeds and catches 6 of 8 planted faults (the 2 missed look redundant, not proven); the r3000, multiply, OS and assert smoke checks pass. Not run: the UVM test (`verilator_all`), whose build needs over 16 GB, and any FPGA build. | - |
 | 7.86 | 2026-12-23 | `73cfd37c` | **Multiplies over four clocks, off by default.** New parameter `MULTIPLY_PIPE`: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU run in the new `alu_multiply` and hold EX three clocks longer, so the one-cycle multiply-accumulate no longer sets the clock. Mapped to sky130 the core's shortest period goes from 26.96 to 18.57 ns typical (§9.2); it still misses 10 ns, now on the data address through the ALU's adder. New bench `mips32_1_multiply_tb`. Verilator 5.054: `verilator_multiply_check` 4 of 4 seeds, 10 of 10 planted faults caught; with the parameter 1 and 0, exception 681, TLB 408, EJTAG 74, branch 37, options 32, R3000A 24, refill 19, COP2 17, R2 16, OS and assertion smoke and `verilator_full_check` pass; `IADTM_1000`'s `sim` 10, `sim-cores` 68, `sim-axi` 46. Not run: the UVM test (`verilator_all`), whose build ran out of memory (16 GB), and any FPGA build. | |

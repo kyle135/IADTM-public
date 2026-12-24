@@ -66,6 +66,7 @@ module mips32_1x4 #(
     parameter bit SMALL_PAGES = 1'b0,    // 1 KB TLB pages (PageGrain)
     parameter bit MULTIPLY_PIPE = 1'b0,  // multiplies take four clocks, not one, for a faster clock
     parameter bit ADDRESS_PIPE = 1'b0,   // loads and stores register their translation, one clock more
+    parameter bit FAST_ADD    = 1'b0,    // prefix adders on the cores' slow carry chains (ASIC)
     parameter bit ICACHE_HIT_PIPE = 1'b0,// I-cache bursts register their tag compare, one clock more
     parameter int TLB_ENTRIES = 16       // Dual TLB entries: 16 or 32
 ) (
@@ -258,6 +259,7 @@ module mips32_1x4 #(
                 .SMALL_PAGES(SMALL_PAGES),
                 .MULTIPLY_PIPE(MULTIPLY_PIPE),
                 .ADDRESS_PIPE(ADDRESS_PIPE),
+                .FAST_ADD(FAST_ADD),
                 .N(TLB_ENTRIES)
             ) u_cpu (
                 .i_clk          (clk),

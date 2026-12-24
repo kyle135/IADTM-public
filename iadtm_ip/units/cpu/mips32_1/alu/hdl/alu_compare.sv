@@ -11,7 +11,8 @@ module alu_compare
     parameter integer   D = 32,             // Data Path width in bits.
     parameter integer   S = clog2(D),      // Shift amount width in bits.
     parameter integer   R = 32,             // Register Count
-    parameter integer   O = clog2(D)       // Output width for count results
+    parameter integer   O = clog2(D),      // Output width for count results
+    parameter bit       FAST_ADD = 1'b0     // 1: compare with a prefix adder (alu_fast_add)
 )  (//--------------------------------------//---------------------------------
     // Inputs from Registered Data Sources  // Descriptions
     //--------------------------------------//---------------------------------
@@ -209,24 +210,39 @@ module alu_compare
     //-------------------------------------------------------------------------
     // Module Instantiation
     //-------------------------------------------------------------------------
-    fixed_point_compare
-    #(  //------------------------------------//-------------------------------
-        // Parameters                         // Descriptions
-        //------------------------------------//-------------------------------
-        .D               ( D               )) // Input width in bits
-    u_fixed_point_compare                       //-------------------------------
-    (   //------------------------------------//-------------------------------
-        // Inputs                             // Direction, Size & Descriptions
-        //------------------------------------//-------------------------------
-        .a               ( a               ), // [I][N] Input vector
-        .b               ( b               ), // [I][N] Input vector
-        .signed_unsigned ( signed_unsigned ), // [I][1] Signed comparison
-        //------------------------------------//-------------------------------
-        // Outputs                            // Direction, Size & Descriptions
-        //------------------------------------//-------------------------------
-        .gt              ( gt              ), // [O][1] Greater than
-        .eq              ( eq              ), // [O][1] Equal
-        .lt              ( lt              ));// [O][1] Less than
+    generate
+        if (FAST_ADD) begin : g_fast_compare
+            // a - b: no carry out when a < b, with the sign bits inverted for a signed compare.
+            // Only lt is used here
+            wire w_ge;
+            alu_fast_add #(.D(D)) u_subtract
+            (   .i_a({a[D-1] ^ signed_unsigned, a[D-2:0]}), .i_b(~{b[D-1] ^ signed_unsigned, b[D-2:0]}),
+                .i_carry(1'b1), .o_sum(), .o_carry(w_ge));
+            assign lt = !w_ge;
+            assign eq = (a == b);
+            assign gt = w_ge && !eq;
+        end
+        else begin : g_compare
+            fixed_point_compare
+            #(  //------------------------------------//-------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//-------------------------------
+                .D               ( D               )) // Input width in bits
+            u_fixed_point_compare                       //-------------------------------
+            (   //------------------------------------//-------------------------------
+                // Inputs                             // Direction, Size & Descriptions
+                //------------------------------------//-------------------------------
+                .a               ( a               ), // [I][N] Input vector
+                .b               ( b               ), // [I][N] Input vector
+                .signed_unsigned ( signed_unsigned ), // [I][1] Signed comparison
+                //------------------------------------//-------------------------------
+                // Outputs                            // Direction, Size & Descriptions
+                //------------------------------------//-------------------------------
+                .gt              ( gt              ), // [O][1] Greater than
+                .eq              ( eq              ), // [O][1] Equal
+                .lt              ( lt              ));// [O][1] Less than
+        end
+    endgenerate
 
 endmodule : alu_compare
 `default_nettype wire

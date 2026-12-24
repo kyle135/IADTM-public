@@ -71,7 +71,10 @@ LIBRELANE_CLOCK_PORT := i_clk
 LIBRELANE_EXTRA_VERILOG_MODELS := $(abspath syn/blackbox_stubs.sv)
 # As in mips32_1x2: the default strategy (AREA 0) does not finish on the CPU's FPU logic.
 # \u0020 is a JSON space, as Make splits this list at spaces.
-LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"'
+# alu_fast_add stays a module of its own: flattened, its prefix tree would be rebuilt as a ripple
+# chain. The runner's normalized Verilog drops the attribute that says so in the RTL.
+LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"' \
+    'SYNTH_KEEP_HIERARCHY_MODULES=["alu_fast_add*"]'
 
 #---------------------------------------------------------------------------------------
 # SRAM_MACROS = 1 (default): the L1 caches' tags and data are OpenRAM macros

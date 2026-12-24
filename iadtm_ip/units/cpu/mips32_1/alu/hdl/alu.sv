@@ -30,7 +30,8 @@ module alu
     parameter integer O = clog2(R),        // GPR Address width in bits
     parameter bit     R2 = 1'b1,            // MIPS32 Release 2: ROTR/ROTRV, EXT/INS, SEB/SEH/WSBH
                                             // (0 in the R3000A mode, FEAT-051)
-    parameter bit     MULTIPLY_PIPE = 1'b0  // 1: multiplies write nothing here (alu_multiply does)
+    parameter bit     MULTIPLY_PIPE = 1'b0, // 1: multiplies write nothing here (alu_multiply does)
+    parameter bit     FAST_ADD = 1'b0       // 1: prefix adders in the add/subtract and compare units
 )  (//--------------------------------------//--------------------------------------------
     // Global Signals                       // Description(s)
     //--------------------------------------//--------------------------------------------
@@ -224,7 +225,8 @@ module alu
     #(  //------------------------------------//-----------------------------------------
         // Parameters                         // Description(s)
         //------------------------------------//-----------------------------------------
-        .D              ( D               ))  // Data Path width in bits.
+        .D              ( D               ),  // Data Path width in bits.
+        .FAST_ADD       ( FAST_ADD        ))  // Prefix adder
     u_alu_add_subtract                         //-----------------------------------------
     (   //------------------------------------//-----------------------------------------
         // Inputs                             // Description(s)
@@ -387,7 +389,8 @@ module alu
     #(  //------------------------------------//-----------------------------------------
         // Parameters                         // Description(s)
         //------------------------------------//-----------------------------------------
-        .D              ( D                )) // Data Path width in bits.
+        .D              ( D                ), // Data Path width in bits.
+        .FAST_ADD       ( FAST_ADD         )) // Prefix adder
     u_alu_compare                             //-----------------------------------------
     (   //------------------------------------//-----------------------------------------
         // Inputs                             // Direction, Size & Description(s)

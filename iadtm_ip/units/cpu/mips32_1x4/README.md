@@ -117,7 +117,7 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
   software saves FP state per thread (see the `coprocessor_1` README §6.1).
 - **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0),
-  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
+  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`), `FAST_ADD` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
   `EIC_ENABLE` is not offered: `mips32_1x4_irq_ctrl` routes `hw_irq`. Ports `nmi`,
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as

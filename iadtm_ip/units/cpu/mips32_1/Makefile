@@ -233,12 +233,17 @@ verilator_address_check:
 	for s in 1 2 3 4; do ./obj_dir_address/sim +SEED=$$s || exit 1; done | tee address_check.log
 	@test $$(grep -c 'SIMULATION PASS' address_check.log) = 4
 
-# The directed benches on the core as asic_top sets it: ADDRESS_PIPE = 1, and MULTIPLY_PIPE = 1
-# in the bench that has it
+# The directed benches on the core as asic_top sets it: ADDRESS_PIPE = 1, MULTIPLY_PIPE = 1 in the
+# bench that has it, and FAST_ADD = 1 through a copy of mips32_1.sv, since the benches leave it alone
 ASIC_BENCHES := branch r2 refill cop2 tlb ejtag options exception
 verilator_asic_core_check: $(addprefix asic_core_check_,$(ASIC_BENCHES))
-asic_core_check_%:
-	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_$*_tb -GADDRESS_PIPE=1 $(if $(filter exception,$*),-GMULTIPLY_PIPE=1) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_asic_$* -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_$*_tb.sv
+ASIC_CORE_FILE := obj_dir_asic_core/mips32_1.sv
+$(ASIC_CORE_FILE): $(MIPS32_1_HDL_DIRECTORY)/mips32_1.sv
+	@mkdir -p $(@D)
+	sed -E "s/^( *parameter bit +FAST_ADD *= 1'b)0/\11/" $< > $@
+	@grep -q "FAST_ADD *= 1'b1" $@
+asic_core_check_%: $(ASIC_CORE_FILE)
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_$*_tb -GADDRESS_PIPE=1 $(if $(filter exception,$*),-GMULTIPLY_PIPE=1) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_asic_$* -o sim $(patsubst %/mips32_1/hdl/mips32_1.sv,$(ASIC_CORE_FILE),$(VERILOG_HDL_FILES)) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_$*_tb.sv
 	./obj_dir_asic_$*/sim > asic_core_check_$*.log
 	@if grep -F '[FAIL]' asic_core_check_$*.log; then exit 1; fi
 	@echo "ASIC core $*: $$(grep -cF '[PASS]' asic_core_check_$*.log) checks pass"

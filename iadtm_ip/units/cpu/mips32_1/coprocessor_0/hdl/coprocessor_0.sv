@@ -123,7 +123,8 @@ module coprocessor_0
     parameter bit          EJTAG       = 1'b0,   // EJTAG debug mode: Debug, DEPC, DESAVE, Config1.EP (FEAT-051 step 9)
     parameter bit          SMALL_PAGES = 1'b0,   // 1 KB pages: PageGrain.ESP, Config3.SP (FEAT-051 step 12)
     parameter bit          DCR         = 1'b0,   // With EJTAG: dseg and the DCR are built (Debug.NoDCR = 0, LSNM R/W; FEAT-086)
-    parameter bit          MIPS16      = 1'b0    // Config1.CA: the MIPS16e ASE (FEAT-051 step 10)
+    parameter bit          MIPS16      = 1'b0,   // Config1.CA: the MIPS16e ASE (FEAT-051 step 10)
+    parameter bit          FAST_ADD    = 1'b0    // 1: prefix adders (alu_fast_add) for the performance counters and vectors
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -558,10 +559,28 @@ module coprocessor_0
     endfunction
     wire          w_mtc0_perfcnt0 = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(25, 1));
     wire          w_mtc0_perfcnt1 = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(25, 3));
-    wire [D-1:0]  w_perfcnt0_next = w_mtc0_perfcnt0 ? cp0_wdata
-                                  : r_cp0.r_perfcnt0 + {{(D-1){1'b0}}, perf_count_en(r_cp0.r_perfctl0, r_cp0.r_status, perf_event)};
-    wire [D-1:0]  w_perfcnt1_next = w_mtc0_perfcnt1 ? cp0_wdata
-                                  : r_cp0.r_perfcnt1 + {{(D-1){1'b0}}, perf_count_en(r_cp0.r_perfctl1, r_cp0.r_status, perf_event)};
+    wire          w_perf_en0 = perf_count_en(r_cp0.r_perfctl0, r_cp0.r_status, perf_event);
+    wire          w_perf_en1 = perf_count_en(r_cp0.r_perfctl1, r_cp0.r_status, perf_event);
+    wire [D-1:0]  w_perfcnt0_inc, w_perfcnt1_inc;
+    generate
+        if (FAST_ADD) begin : g_fast_perf
+            // The events come late in the clock, so they choose between a counter and its
+            // successor, ready early, instead of entering the carry chain
+            wire [D-1:0] w_plus0, w_plus1;
+            alu_fast_add #(.D(D)) u_perf0_add
+            (   .i_a(r_cp0.r_perfcnt0), .i_b({D{1'b0}}), .i_carry(1'b1), .o_sum(w_plus0), .o_carry());
+            alu_fast_add #(.D(D)) u_perf1_add
+            (   .i_a(r_cp0.r_perfcnt1), .i_b({D{1'b0}}), .i_carry(1'b1), .o_sum(w_plus1), .o_carry());
+            assign w_perfcnt0_inc = w_perf_en0 ? w_plus0 : r_cp0.r_perfcnt0;
+            assign w_perfcnt1_inc = w_perf_en1 ? w_plus1 : r_cp0.r_perfcnt1;
+        end
+        else begin : g_perf
+            assign w_perfcnt0_inc = r_cp0.r_perfcnt0 + {{(D-1){1'b0}}, w_perf_en0};
+            assign w_perfcnt1_inc = r_cp0.r_perfcnt1 + {{(D-1){1'b0}}, w_perf_en1};
+        end
+    endgenerate
+    wire [D-1:0]  w_perfcnt0_next = w_mtc0_perfcnt0 ? cp0_wdata : w_perfcnt0_inc;
+    wire [D-1:0]  w_perfcnt1_next = w_mtc0_perfcnt1 ? cp0_wdata : w_perfcnt1_inc;
     assign        w_pci = (r_cp0.r_perfctl0[PC_IE] & r_cp0.r_perfcnt0[D-1])
                         | (r_cp0.r_perfctl1[PC_IE] & r_cp0.r_perfcnt1[D-1]);
 
@@ -916,9 +935,20 @@ module coprocessor_0
     // (mutually exclusive in practice but explicit here).
     //-----------------------------------------------------------------------------------
     logic [15:0]  w_exc_offset;        // 0x200 + 63 * 0x3E0 = 0xF620 fits in 16 bits
+    logic [D-1:0] w_exc_base;          // Declared before its use as a port connection below, where a
+                                       // later declaration would make an implicit 1-bit net
+    wire  [D-1:0] w_exc_vector;        // w_exc_base + w_exc_offset
+    generate
+        if (FAST_ADD) begin : g_fast_vector
+            alu_fast_add #(.D(D)) u_vector_add
+            (   .i_a(w_exc_base), .i_b({{(D-16){1'b0}}, w_exc_offset}), .i_carry(1'b0), .o_sum(w_exc_vector), .o_carry());
+        end
+        else begin : g_vector
+            assign w_exc_vector = w_exc_base + {{(D-16){1'b0}}, w_exc_offset};
+        end
+    endgenerate
     logic [5:0]   w_vec_num;
     logic [7:0]   w_vec_lines;
-    logic [D-1:0] w_exc_base;
     logic         w_use_iv;
     logic [7:0]   w_pending_ip;
 
@@ -977,7 +1007,7 @@ module coprocessor_0
         else if (w_exc_ejtag_any)
             exception_vector = i_probtrap ? 32'hFF20_0200 : DEBUG_VECTOR;
         else if (exception_req)
-            exception_vector = w_exc_base + {{(D-16){1'b0}}, w_exc_offset};
+            exception_vector = w_exc_vector;
         else if (w_deret)
             exception_vector = r_depc;
         else if (eret_req)

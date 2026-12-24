@@ -122,6 +122,7 @@ module asic_cpu_complex
     #(  .CORE_RUN_RESET         ( 4'b0001                    ), // Core 0 starts the others
         .MULTIPLY_PIPE          ( 1'b1                       ), // No single-cycle multiply-accumulate path
         .ADDRESS_PIPE           ( 1'b1                       ), // Data TLB in a clock of its own
+        .FAST_ADD               ( 1'b1                       ), // Adders that mapping keeps fast
         .ICACHE_HIT_PIPE        ( 1'b1                       )) // I-cache tag compare in a clock of its own
     u_mips32_1x4 (
         .clk                    ( i_clk                      ),

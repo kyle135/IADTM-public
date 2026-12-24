@@ -223,7 +223,8 @@ module instruction_memory
     assign o_line_base2     = line_base_r[NL];
 
     // Address for current refill beat (16-byte line, 4 words).
-    wire [A-1:0] refill_addr_c = line_base_r[fb_r] + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
+    // Line bases are 16-byte aligned, so the beat needs no adder.
+    wire [A-1:0] refill_addr_c = {line_base_r[fb_r][A-1:4], beat_idx_r, 2'b00};
 
     //-----------------------------------------------------------------------------------
     // FSM — next-state logic
