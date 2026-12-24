@@ -2426,6 +2426,22 @@ above on; RTL of rev 7.87 without it, `d875cffb` (rev 7.90) with it. Mapped flat
   mapping flattens them, and the chip takes 15.5 ns, as without `FAST_ADD`.
 - **Area** is the same within 0.2%. Each row is one placement run, so small differences mean little.
 
+**With `TLB_WRITE_PIPE` and the D-cache's `HIT_PIPE` too** (2026-12-24): `asic_top` at `0398e999`,
+the same steps, against the `FAST_ADD = 1` row:
+
+| Build | Mapped, typical | Mapped, slow | Placed, typical | Placed, slow | Cache reads, placed, typical / slow |
+|-------|-----------------|--------------|-----------------|--------------|-------------------------------------|
+| Both 0 | 13.15 ns | 27.84 ns | 12.0 ns | 23.0 ns | 11.7 / 23.0 ns |
+| Both 1 | 12.89 ns | 26.95 ns | 12.2 ns | 23.4 ns | 8.6 / 15.9 ns |
+
+- **The chip is no faster; it still misses 10 ns.** Cache reads are out of the way, but other paths into the
+  data memory stage were as slow as the one removed. The TLB path above did go through the Machine Check test
+  (traced in the netlist).
+- **Next:** at the typical corner a pending interrupt (12.2 ns) and the check's second clock, where the index
+  still leaves out the entry being replaced (12.1 ns), both reach data memory through the exception logic
+  in one clock; then the FPU condition of a branch into the fetch address (11.8 ns). At the slow corner the fetch
+  address into the I-cache lookup leads (23.4 ns). Many paths lie within 1 ns, so they have to move together.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-20
