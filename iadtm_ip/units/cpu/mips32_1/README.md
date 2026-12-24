@@ -130,6 +130,8 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 
 | Bench | Date, simulator | Result |
 |-------|-----------------|--------|
+| `mips32_1_address_tb` (`make verilator_address_check`) | 2026-12-24, Verilator 5.054 (rev 7.87) | 4 seeds of 40 programs pass with `ADDRESS_PIPE` 0 and 1; 6 of 8 planted faults caught, and the other 2 (a clear on a flush, a gate on the fault bits) could not be made to show |
+| Directed benches as `asic_top` builds the core (`make verilator_asic_core_check`) | 2026-12-24, Verilator 5.054 (rev 7.87) | branch 36, r2 15, refill 18, cop2 16, TLB 111, exception 680, EJTAG 74 and options 14 checks pass |
 | `mips32_1_multiply_tb` (`make verilator_multiply_check`) | 2026-12-23, Verilator 5.054 (rev 7.86) | 4 seeds of 40 programs pass with `MULTIPLY_PIPE` 0 and 1; 10 of 10 planted faults caught |
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
 | Full UVM test (`make xilinx_all`) | 2026-12-11, Vivado 2024.2 xsim (rev 7.38) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
@@ -845,6 +847,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `EJTAG_IDCODE` | `32'h0000_1001` | The TAP's IDCODE with `EJTAG`; bit 0 reads 1 ([§6.9](#the-tap-and-dmseg)) |
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
 | `MULTIPLY_PIPE` | `0` | 1: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU take four clocks in EX, not one, for a faster clock ([Multiply / Divide](#multiply--divide)) |
+| `ADDRESS_PIPE` | `0` | 1: a load or store spends its first clock in EX on the data TLB alone, and an SC one clock more, for a faster clock ([Load](#load)). Ignored in the R3000A mode |
 | `SMALL_PAGES` | `0` | 1: 1 KB TLB pages ([§3.5](#35-memory-management-unit)): PageGrain.ESP is writable and Config3.SP = 1. Ignored in the R3000A mode |
 
 The Release 2 instructions have no parameter: they are in every build but the R3000A mode,
@@ -1984,6 +1987,17 @@ whether or not they branch; a likely form that is not taken annuls its delay slo
 Effective address is `rs + sign_ext(offset)`; `data_memory` performs sign/zero extension,
 LSB-justification and the LWL/LWR merge.
 
+By default a load or store is translated and put on the bus in its first clock in EX. With
+`ADDRESS_PIPE = 1` that clock only looks up the data TLB: the answer goes into registers
+(`g_address_pipe`), EX is held (`xl_hold`), and the access goes out, or its TLB or address
+exception is taken, in the next clock. An SC waits one clock more, while `data_memory` registers
+whether its address is the linked one; the link itself is still checked as the store goes out, so
+a store from another core in those clocks fails the SC. Exceptions that need no translation (a
+misaligned address, Watch, breakpoints) are taken in the first clock, and drseg accesses do not
+wait. A held load's result is also offered to forwarding at once, as RD cannot move before EX does.
+Consecutive word accesses go out as single NONSEQ beats, not as SEQ beats, because of the clock between them.
+`asic_top` builds its cores this way ([§9.2](#92-mapped-synthesis-sky130hd)); the FPGA builds keep the default.
+
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
 | `LB` | `rt ← sign_ext(mem8)` | Loads a sign-extended byte. | Yes | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; driven by `mips32_1_sequence_opcode_sweep` |
@@ -2101,6 +2115,7 @@ against a predictor.
 | `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_multiply_tb.sv` | **Complete** | Random multiply, divide and Hi/Lo programs with interrupts, on the core with `MULTIPLY_PIPE` 0 and 1, against a model in the bench (`verilator_multiply_check`) |
+| `hvl/mips32_1_address_tb.sv` | **Complete** | Random programs of every integer load and store, LL/SC and TLB, address and misalignment faults, with interrupts and `ll_invalidate`, on the core with `ADDRESS_PIPE` 0 and 1, against a model in the bench (`verilator_address_check`) |
 | `hvl/mips32_1_tlb_tb.sv` | **Complete** | The 4KEc TLB through CP0 instructions and handlers: Config1, write masks, Wired/Random, dual pages with C and D, Mod, ASID refill, G and invalid, 16 KB pages, TLBR, TLBP, Machine Check, TLBWR, kseg2 and a fetch through the TLB, address errors over the data TLB exceptions (T13), an interrupt on a fetch that missed (T14), PageGrain (T15) and, built with `SMALL_PAGES`, 1 KB pages (T16-T22): translation, refill, Mod, TLBR, TLBP, Machine Check and a fetch across a 1 KB boundary; then every entry in use at once (T23). 111 checks, 139 with `SMALL_PAGES`, 155 with 32 entries too (`verilator_tlb_check` runs all three) |
 | `hvl/mips32_1_r3000_tb.sv` | **Complete** | The core as an SGI IRIS 4D's CPU, with `r3000_caches`: `hvl/r3000/r3000_test.S`, uncached then cached, with random wait states, interrupts and bus errors (`verilator_r3000_check`) |
 | `hvl/r3000/r2010_random.py` | **Complete** | Writes random FPA programs for `mips32_1_r3000_tb`, with and without taken traps (`verilator_r2010_check`) |
@@ -2362,6 +2377,21 @@ placement. Shortest period, register to register, without the FPU's paths and re
   rows. Not explained yet: one guess is that the mapping, which saves area wherever a path is
   shorter than the longest, slows the rest of the core down to the FPU's level.
 
+**With and without `ADDRESS_PIPE`** (2026-12-24, RTL of rev 7.87): the four cores and caches of
+`asic_top`, both with `MULTIPLY_PIPE = 1`, in the same flow and mapped flat. The second row also has
+`icache_4kb`'s `HIT_PIPE`. Shortest period, register to register, without the FPU's paths and reset:
+
+| Build | Typical, 25 °C, 1.8 V | Slow, 100 °C, 1.6 V | Slowest path, typical |
+|-------|-----------------------|---------------------|--------------|
+| `ADDRESS_PIPE = 0` | 20.94 ns | 39.25 ns | data address, data TLB, LL/SC compare, stall, forwarding, ALU adder |
+| `ADDRESS_PIPE = 1` | 15.71 ns | 32.22 ns | from the FPU register number of an MFC1 in EX, through the register file read and forwarding into the next fetch address |
+
+- **It still misses 10 ns.** The slowest path now runs from an MFC1's FPU register number, through the register file read and forwarding, into the fetch address; at the typical corner 7.0 ns of it are a chain of 21 small buffers that mapping adds for fan-out and placement may resize.
+- **It costs clocks:** four cores each summing and updating their own cached data
+  (`mips32_1x4_perf_tb`, W1) take 9.0% more clocks with no bus latency, 5.5% with 4 clocks of it and 4.5% with 8.
+  The program that shares data between cores (W2) takes up to 13% more with the D-caches. Both were measured
+  with `ADDRESS_PIPE`, `HIT_PIPE` and `MULTIPLY_PIPE` on against all three off.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-20
@@ -2499,6 +2529,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.87 | 2026-12-24 | _pending_ | **Loads and stores over one more clock, off by default.** New parameter `ADDRESS_PIPE`: the data TLB's answer is registered before the access goes out, and an SC's link compare after that, so the data address no longer reaches the bus, the stall and the ALU's adder in one clock (§7.2 Load, §9.2). `asic_top` sets it: 20.94 to 15.71 ns typical with the I-cache's `HIT_PIPE`, still short of 10 ns. New bench `mips32_1_address_tb`, and `verilator_asic_core_check`, which runs the directed benches with the ASIC's settings. Verilator 5.054: with the defaults and with the ASIC's settings, the branch, r2, refill, cop2, TLB, exception, EJTAG and options benches pass; `verilator_address_check` passes on 4 seeds and catches 6 of 8 planted faults (the 2 missed look redundant, not proven); the r3000, multiply, OS and assert smoke checks pass. Not run: the UVM test (`verilator_all`), whose build needs over 16 GB, and any FPGA build. | - |
 | 7.86 | 2026-12-23 | `73cfd37c` | **Multiplies over four clocks, off by default.** New parameter `MULTIPLY_PIPE`: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU run in the new `alu_multiply` and hold EX three clocks longer, so the one-cycle multiply-accumulate no longer sets the clock. Mapped to sky130 the core's shortest period goes from 26.96 to 18.57 ns typical (§9.2); it still misses 10 ns, now on the data address through the ALU's adder. New bench `mips32_1_multiply_tb`. Verilator 5.054: `verilator_multiply_check` 4 of 4 seeds, 10 of 10 planted faults caught; with the parameter 1 and 0, exception 681, TLB 408, EJTAG 74, branch 37, options 32, R3000A 24, refill 19, COP2 17, R2 16, OS and assertion smoke and `verilator_full_check` pass; `IADTM_1000`'s `sim` 10, `sim-cores` 68, `sim-axi` 46. Not run: the UVM test (`verilator_all`), whose build ran out of memory (16 GB), and any FPGA build. | |
 | 7.85 | 2026-12-23 | `f33c8fbe` | **The load slot for the R3000A mode, off by default (`FEAT-091`, step 4 of the [load and store plan](doc/MIPS32_1_LOAD_STORE_PLAN.md#as-built-2026-12-23)).** New parameter `LOAD_SLOT`: a GPR load leaves EX as its address goes out; an instruction that reads its register waits in RD, and the value reaches RD's operand registers as it arrives. `data_memory` gains the slot's ports (`i_slot_ok`, `o_slot_launch`, `o_slot_done`, `o_slot_data`), `registers` a bypass input. With the PS1 (`ps1_cpu`) all four trace suites pass with it on and off; the Silent Hill snapshots run 11.5% and 11.9% faster than with posted stores alone. Not yet built for the ZedBoard. | |
 | 7.84 | 2026-12-22 | `41c4273dd` | **Routed layout on Nangate45 (§9.4); no RTL change.** The default build misses 10 ns by 16.32 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |

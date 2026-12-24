@@ -117,7 +117,7 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
   software saves FP state per thread (see the `coprocessor_1` README §6.1).
 - **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0),
-  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
+  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
   `EIC_ENABLE` is not offered: `mips32_1x4_irq_ctrl` routes `hw_irq`. Ports `nmi`,
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as
@@ -232,7 +232,7 @@ cd iadtm_ip/units/cpu/mips32_1x4/host
 | **ahb_n_to_1_arbiter.sv** | The same arbiter for 2-8 masters (packed-array ports); the data bus, with the debug master as master `NUM_CORES` | ~170 |
 | **mips32_1x4_debug.sv** | JTAG debug (`HW-017`): virtual JTAG data register, single-transfer AHB master, per-core hold, fetch-address samples | ~290 |
 | **mips32_1x4_irq_ctrl.sv** | Per-core interrupt routing, IPI and run-control registers; taps the data bus after the arbiter | ~240 |
-| **icache_4kb.sv** | Per-core direct-mapped I-cache: tags in M9K, data in four 256 x 32 M9K banks (one per word of a line), valid bits in flip-flops; with `CACHE_SRAM_MACRO` defined (IADTM_1000 only) tags and data are SRAM macros instead; AHB slave for refills plus a line port that returns a whole line the cycle after a lookup (FEAT-039); snoops every store on the shared data bus | ~300 |
+| **icache_4kb.sv** | Per-core direct-mapped I-cache: tags in M9K, data in four 256 x 32 M9K banks (one per word of a line), valid bits in flip-flops; with `CACHE_SRAM_MACRO` defined (IADTM_1000 only) tags and data are SRAM macros instead; AHB slave for refills plus a line port that returns a whole line the cycle after a lookup (FEAT-039); snoops every store on the shared data bus. `HIT_PIPE = 1` (the wrapper's `ICACHE_HIT_PIPE`, set by `asic_top`) registers a burst's tag compare, one more wait on its first beat, so the tags no longer reach the bus arbiter in one clock; line port hits are unchanged | ~390 |
 | **dcache_4kb.sv** | Per-core direct-mapped write-through D-cache: tags and data in M9K, valid bits in flip-flops; with `CACHE_SRAM_MACRO` defined (IADTM_1000 only) tags and data are SRAM macros instead; no write allocate, 4-beat line fills, byte-lane store merge; stores and uncached requests pass straight to the arbiter; snoops other cores' stores; `ENABLE = 0` builds it as wires | ~330 |
 | **boot_rom_ahb.sv** | AHB-Lite boot ROM (`DEPTH_WORDS` x 32, `$readmemh` image); synchronous read, so it maps to M9K. Not instantiated by `mips32_1x4`; the board instantiates it | ~90 |
 | **boot_rom.hex** | Stage-0 image, written by the GX150 board's `make bootrom_sync` (generated; not tracked) | — |
@@ -718,6 +718,7 @@ from `ex_pgpr_rd` to a CP0 watch register in core 3.
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-24 | `icache_4kb` parameter `HIT_PIPE` (here `ICACHE_HIT_PIPE`), and `ADDRESS_PIPE` (mips32_1 README rev 7.87) passes to every core; `asic_top` sets both. `PIPES=1` runs this unit's checks on RTL with them on, as `sim-caches` now does. `icache_check` adds a snoop and an invalidate in the clocks before a hit is known. `fetch_cpi` with `PIPES=1`: 2.3% more clocks at worst with the line port (straight-line code that misses) and 9% without it. | Kyle D. Gilsdorf |
 | 2026-12-23 | `MULTIPLY_PIPE` (mips32_1 README rev 7.86) passes to every core; `asic_top` sets it. | Kyle D. Gilsdorf |
 | 2026-12-23 | Routed layout on Nangate45 with all 28 cache memories cut to one row: picture, size and timing (misses 10 ns by 17.14 ns at the typical corner, with timing repair cut short; hold missed by up to 0.015 ns at 8 endpoints). No RTL change. | Kyle D. Gilsdorf |
 | 2026-12-19 | Early lookup of the next fetch line (mips32_1 README rev 7.73); `fetch_cpi` checks it, with two more mutants, and `+MUT_NO_DEFER` now runs on the build without the line port, as two buffers hide it. | Kyle D. Gilsdorf |
