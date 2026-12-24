@@ -438,7 +438,7 @@ JTAG. The DDR's latency under both ports' load is not measured.
 
 **Open.** The games are loaded into the DDR over JTAG (`make program ROM=...`) or run in the ZedBoard image's
 bench (`s32x_zed_core_tb`, `+every=N` for pictures, `+comm` to log the communication words). None has been loaded
-from the SD card yet: the card in JA is the PS1's, and the SD loader stops with an error on it. Card images are in
+from the SD card yet: the card in JA is another console's. Since the 7.05 bitstream (2026-12-24, with `BUG-101`'s fix) the loader reads that card without an error and skips it as another console's image; a card with a 32X image is still to be tried. Card images are in
 `roms/sd/s32x/`; the ROMs are never committed.
 
 | Game | Where | What runs | Fixes it needed | Open |

@@ -101,7 +101,7 @@ and `make read` gives matching ORs and last words.
 
 | Seen | Why | Issue |
 | --- | --- | --- |
-| `make read` gives an SD card error, and LD4 is on | The card in JA was one of the PS1's, not tagged `32X`, but the loader stopped with an error before reading the tag. The PS1 image had just used it; not yet looked into. Since 2026-12-24 `make read` prints the step that failed (`SD card: error N`) and whether the card held another console's image, for the next card | - |
+| `make read` gives an SD card error, and LD4 is on | The card in JA was one of the PS1's, not tagged `32X`, but the loader stopped with an error before reading the tag. The PS1 image had just used it; not yet looked into. Since 2026-12-24 `make read` prints the step that failed (`SD card: error N`) and whether the card held another console's image, for the next card. On 2026-12-24 the 7.05 bitstream (with `BUG-101`'s sampling at SCLK's fall in `zedboard_sd_loader`) read the card in JA with no error: `SD card: error 0, no 32X image 1, another console's image 1`, so the card is read and skipped as it should be | Fixed by `BUG-101` (2026-12-23), seen on the board 2026-12-24 |
 
 Then a game from the SD card: `make sd_image ROM=<game.32x>` and the steps of the
 [Mega Drive's SD card](../md/README.md#the-sd-card).
