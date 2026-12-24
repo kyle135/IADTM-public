@@ -763,6 +763,7 @@ module mips32_1
     wire [D-1:0] rf_c_dat;              // GPR write data
     wire         rf_c_val;              // GPR write enable
     wire         rf_c_ld;               // The write is a load-class result (R3000A: not forwarded)
+    reg          r3k_hold_v;            // R3000A: a result that the load now in EX cancels (BUG-103)
     reg          r3k_pend_v;            // R3000A: a load-class result waits for its delay slot...
     reg  [O-1:0] r3k_pend_adr;          // ...to leave RD (none was in RD when it completed)
     reg  [D-1:0] r3k_pend_dat;
@@ -2487,6 +2488,10 @@ module mips32_1
     //   * RD is empty (a bubble): the result waits in r3k_pend_* and is written as the
     //     next instruction (the delay slot) leaves RD. EX holds a bubble on that edge, so
     //     the write port is free; nothing reads r3k_pend_* but an LWL/LWR merge.
+    //   * RD holds a load-class instruction to the same register: the result is cancelled, but
+    //     only once that instruction completes. Until it leaves EX the result is kept in
+    //     r3k_hold_*, and an exception there (a TLB miss on the second half of an LWR/LWL
+    //     pair) writes it: the handler returns to that half, which merges with it (BUG-103).
     // A write by the delay slot to the same register comes later and wins, which cancels
     // the load as the R3000A does. An exception lets a waiting result land (an exception
     // in the delay slot does not undo the load). While a load waits on the bus its
@@ -2514,14 +2519,17 @@ module mips32_1
             wire drct_cncl = ld_direct && rd_ld && (rd_ld_dst == wb_c_adr);
             wire other_val = wb_c_val && !ld_class && (wb_c_adr != {O{1'b0}});   // a bubble writes $0
             wire pend_land = pend_wr && !pend_cncl;
+            reg  [O-1:0] r3k_hold_adr;
+            reg  [D-1:0] r3k_hold_dat;
+            wire hold_land = r3k_hold_v && exception_taken;
             // The slot's value lands when the port is free: nothing in EX writes a GPR
             // (sl_land_ok), no load-class result completes, and its delay slot is not a load
             // to the same register, which cancels it (as the R3000A does).
             assign sl_land  = sl_land_ok && !ld_done && !sl_cnl;
-            assign rf_c_val = sl_land || pend_land || (ld_direct && !drct_cncl) || other_val;
-            assign rf_c_adr = sl_land ? sl_adr : pend_land ? r3k_pend_adr : wb_c_adr;
-            assign rf_c_dat = sl_land ? sl_dat : pend_land ? r3k_pend_dat : wb_c_dat;
-            assign rf_c_ld  = pend_wr || ld_direct || sl_land;
+            assign rf_c_val = sl_land || hold_land || pend_land || (ld_direct && !drct_cncl) || other_val;
+            assign rf_c_adr = sl_land ? sl_adr : hold_land ? r3k_hold_adr : pend_land ? r3k_pend_adr : wb_c_adr;
+            assign rf_c_dat = sl_land ? sl_dat : hold_land ? r3k_hold_dat : pend_land ? r3k_pend_dat : wb_c_dat;
+            assign rf_c_ld  = pend_wr || ld_direct || sl_land || hold_land;
             // Only LUI's and the ALU's results are forwarded: never a load's data, and SC is a
             // Reserved Instruction here, which flushes RD. So no path runs from the TLB, through
             // SC's link compare, into the ALU. (While r3k_pend_v is set EX holds a bubble.)
@@ -2548,11 +2556,25 @@ module mips32_1
                     end
                 end
             end : PEND
+            // The first instruction to leave EX after the cancelled load is the one that cancels it
+            always_ff @(posedge i_clk or negedge i_rst_n) begin : HOLD
+                if (!i_rst_n) begin
+                    r3k_hold_v   <= 1'b0;
+                    r3k_hold_adr <= {O{1'b0}};
+                    r3k_hold_dat <= {D{1'b0}};
+                end else if (drct_cncl || (pend_cncl && !exception_taken)) begin
+                    r3k_hold_v   <= 1'b1;
+                    r3k_hold_adr <= drct_cncl ? wb_c_adr : r3k_pend_adr;
+                    r3k_hold_dat <= drct_cncl ? wb_c_dat : r3k_pend_dat;
+                end else if ((ex_valid && !ex_stall) || exception_taken) begin
+                    r3k_hold_v   <= 1'b0;
+                end
+            end : HOLD
 `ifndef SYNTHESIS
             always @(posedge i_clk) if (i_rst_n) begin
                 if (pend_land && other_val)
                     $error("mips32_1: R3000A delayed load write collides with a write from EX");
-                if (sl_land && (pend_land || ld_direct || other_val))
+                if (sl_land && (hold_land || pend_land || ld_direct || other_val))
                     $error("mips32_1: the load slot's write collides with another register write");
                 if (ld_wait && r3k_pend_v && !pend_wr)
                     $error("mips32_1: R3000A load completed while an earlier one still waits");
@@ -2571,6 +2593,7 @@ module mips32_1
             assign r3k_ld_direct = 1'b0;
             assign r3k_trace_val = wb_c_val;
             always_comb begin
+                r3k_hold_v   = 1'b0;
                 r3k_pend_v   = 1'b0;
                 r3k_pend_adr = {O{1'b0}};
                 r3k_pend_dat = {D{1'b0}};
@@ -2608,7 +2631,7 @@ module mips32_1
     wire   sl_acc      = LOAD_SLOT && sl_launch && !exception_taken;
     wire   sl_kill     = sl_v && rf_c_val && !sl_land && (rf_c_adr == sl_adr);
     wire   sl_ex_lwlr  = ex_mem_read && ((ex_mem_op_code == LWL_OP) || (ex_mem_op_code == LWR_OP));
-    assign sl_land_ok  = LOAD_SLOT && sl_v && sl_got && !sl_ds && !sl_ex_wr && !r3k_pend_v;
+    assign sl_land_ok  = LOAD_SLOT && sl_v && sl_got && !sl_ds && !sl_ex_wr && !r3k_pend_v && !r3k_hold_v;
     assign sl_ok       = LOAD_SLOT && !r3k_pend_v && (!sl_v || sl_land_ok || sl_ds_same);
     // The bypass takes the value only once it is in sl_dat (a register: no path from the bus
     // to RD's operand muxes), so a reader waits in RD until the clock after it arrives, when
@@ -3137,7 +3160,9 @@ module mips32_1
             assign ej_pa_rdata = 32'd0;
         end
     endgenerate
-    assign exc_ov   = ex_o_val;
+    // While a load or store holds EX, the ALU's flag is that of the instruction waiting in RD:
+    // it may overflow, but not yet (BUG-102)
+    assign exc_ov   = ex_o_val && !ex_alu_stale;
     assign exc_trap = ex_trap;
     // R3000A mode: the R3010 signals a trap on its interrupt (Cause.IP5, interrupt input
     // 3), and the CPU takes it at the operation (EPC = it) as an interrupt when SR lets IP5

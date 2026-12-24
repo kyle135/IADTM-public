@@ -27,6 +27,9 @@ SCSI_COUNT    ?= 1500
 VME_SEEDS     ?= 1 2 3
 VME_COUNT     ?= 20000
 TOP_SEEDS     ?= 1 2 3
+TRACE_SEEDS   ?= 1 2 3 4 5 6 7 8
+TRACE_BLOCKS  ?= 200
+TRACE_JOBS    ?= 6
 MIPS_CROSS    ?= mips-linux-gnu-
 
 help:
@@ -41,6 +44,8 @@ help:
 	@echo "  quartus_fit the whole system through Quartus for the QMTECH board (size and Fmax)"
 	@echo "  monitor_check  the PROM's monitor: help, printenv and a boot from disk, against ip4sim.py (PROM=)"
 	@echo "  top_check   the whole system running sw/board_test.c, against ip4sim.py, seeds $(TOP_SEEDS)"
+	@echo "  trace_check the CPU's trace, instruction by instruction, against ip4sim.py: the test PROM and"
+	@echo "              random programs, seeds $(TRACE_SEEDS)"
 
 # The local I/O registers, replaying vectors that tools/lio_vectors.py makes with the
 # reference model. One build per seed: the PROM contents are parameters.
@@ -124,6 +129,7 @@ lint:
 # The whole board running our own test PROM (sw/), and the reference model running the same
 # image: the console text and the disk afterwards must be the same. The PROM is 256 KB.
 TOP_D := obj_dir_top
+TOP_HVL := $(SGI_IRIS_4D70_HVL_DIRECTORY)/ip4_trace_monitor.sv $(SGI_IRIS_4D70_HVL_DIRECTORY)/sgi_iris_4d70_tb.sv
 $(TOP_D)/prom.bin: sw/start.S sw/board_test.c
 	mkdir -p $(TOP_D)
 	$(MIPS_CROSS)gcc -EB -march=r3000 -mfp32 -mhard-float -mabi=32 -mno-abicalls -fno-pic -G0 -O1 -Wall -ffreestanding \
@@ -131,21 +137,26 @@ $(TOP_D)/prom.bin: sw/start.S sw/board_test.c
 	  -o $(TOP_D)/prom.elf sw/start.S sw/board_test.c
 	$(MIPS_CROSS)objcopy -O binary -j .text -j .rodata -j .rodata.str1.4 -j .rodata.cst4 -j .rodata.cst8 --pad-to=0xBFC40000 $(TOP_D)/prom.elf $@
 
-top_check: $(TOP_D)/prom.bin
+$(TOP_D)/sim: $(VERILOG_HDL_FILES) $(TOP_HVL)
+	mkdir -p $(TOP_D)
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -sv -j 0 -O3 --top-module sgi_iris_4d70_tb \
+	  $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(TOP_D) -o sim $(VERILOG_HDL_FILES) $(TOP_HVL) > $(TOP_D)/build.log 2>&1
+
+$(TOP_D)/disk.hex: $(TOP_D)/prom.bin Makefile
 	set -e; d=$(TOP_D); \
 	od -An -v -tx1 -w4 $$d/prom.bin | tr -d ' ' > $$d/prom.hex; \
 	$(PYTHON) -c "import random,sys; r=random.Random(70); b=bytes(r.getrandbits(8) for _ in range(64*512)); \
 	  open('$$d/disk.img','wb').write(b); \
 	  open('$$d/sysid.bin','wb').write(bytes([0x80]+list(range(1,32)))); \
 	  open('$$d/idprom.bin','wb').write(bytes.fromhex('f0e1d2c3b4a5968778695a4b3c2d1e0f00112233445566778899aabbccddeeff'))"; \
-	od -An -v -tx1 -w1 $$d/disk.img | tr -d ' ' > $$d/disk.hex; \
-	$(PYTHON) tools/ip4sim.py $$d/prom.bin --disk $$d/disk.img --idprom $$d/idprom.bin --sysid $$d/sysid.bin \
+	od -An -v -tx1 -w1 $$d/disk.img | tr -d ' ' > $$d/disk.hex
+
+top_check: $(TOP_D)/sim $(TOP_D)/disk.hex
+	set -e; d=$(TOP_D); cp $$d/disk.img $$d/disk_model.img; \
+	$(PYTHON) tools/ip4sim.py $$d/prom.bin --disk $$d/disk_model.img --idprom $$d/idprom.bin --sysid $$d/sysid.bin \
 	  --switches 0x1284 --max 5000000 --stop-on 'END OF TEST' > $$d/model.txt 2> $$d/model.log; \
 	grep -q 'END OF TEST' $$d/model.txt; \
-	od -An -v -tx1 -w1 $$d/disk.img | tr -d ' ' > $$d/disk_model.hex; \
-	$(VERILATOR) --binary --timing -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -sv -j 0 -O3 --top-module sgi_iris_4d70_tb \
-	  $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $$d -o sim $(VERILOG_HDL_FILES) \
-	  $(SGI_IRIS_4D70_HVL_DIRECTORY)/sgi_iris_4d70_tb.sv > $$d/build.log 2>&1; \
+	od -An -v -tx1 -w1 $$d/disk_model.img | tr -d ' ' > $$d/disk_model.hex; \
 	pids=; for s in $(TOP_SEEDS); do \
 	  ( ./$$d/sim +PROM=$$d/prom.hex +DISK=$$d/disk.hex +CONSOLE=$$d/rtl_$$s.txt +DISK_OUT=$$d/disk_$$s.hex \
 	      +verilator+seed+$$s > $$d/sim_$$s.log 2>&1; grep -E 'RESULT|rror|FAIL' $$d/sim_$$s.log; \
@@ -153,6 +164,34 @@ top_check: $(TOP_D)/prom.bin
 	    grep -v '^//' $$d/disk_$$s.hex | diff -q - $$d/disk_model.hex > /dev/null && \
 	    echo "top_check: seed $$s, console and disk match ip4sim.py" ) & pids="$$pids $$!"; \
 	done; rc=0; for p in $$pids; do wait $$p || rc=1; done; exit $$rc
+
+# The CPU's trace on the whole board against the model (tools/ip4_trace.py): the test PROM, then
+# random programs (tools/trace_random.py), a file of results each. SGI's PROM can be traced too:
+# give prom_check PROM_ARGS="+TRACE=<file>" (about 25 bytes an instruction)
+TRACE_D := obj_dir_trace
+TRACE_RUNS := $(TRACE_D)/prom.ok $(TRACE_SEEDS:%=$(TRACE_D)/%.ok)
+trace_check:
+	@mkdir -p $(TRACE_D); rm -f $(TRACE_RUNS)
+	@$(MAKE) --no-print-directory $(TOP_D)/sim $(TOP_D)/disk.hex
+	@$(MAKE) --no-print-directory -k -j $(TRACE_JOBS) $(TRACE_RUNS)
+	@echo "trace_check: PASS, the test PROM and $(words $(TRACE_SEEDS)) random programs"
+$(TRACE_D)/prom.ok:
+	@cp $(TOP_D)/disk.img $(TRACE_D)/prom.img
+	@./$(TOP_D)/sim +PROM=$(TOP_D)/prom.hex +DISK=$(TOP_D)/disk.hex +CONSOLE=$(TRACE_D)/prom.con \
+	  +TRACE=$(TRACE_D)/prom.txt +verilator+seed+1 > $(TRACE_D)/prom.sim.log 2>&1
+	@$(PYTHON) tools/ip4_trace.py $(TOP_D)/prom.bin $(TRACE_D)/prom.txt --disk $(TRACE_D)/prom.img \
+	  --idprom $(TOP_D)/idprom.bin --sysid $(TOP_D)/sysid.bin --switches 0x1284 > $(TRACE_D)/prom.log 2>&1; \
+	  s=$$?; echo "test PROM:"; grep -v cpucfg $(TRACE_D)/prom.log; exit $$s
+	@touch $@
+$(TRACE_D)/%.ok:
+	@$(PYTHON) tools/trace_random.py --seed $* --blocks $(TRACE_BLOCKS) --out $(TRACE_D)/$*.bin
+	@od -An -v -tx1 -w4 $(TRACE_D)/$*.bin | tr -d ' ' > $(TRACE_D)/$*.hex
+	@./$(TOP_D)/sim +PROM=$(TRACE_D)/$*.hex +DISK=$(TOP_D)/disk.hex +CONSOLE=$(TRACE_D)/$*.con \
+	  +TRACE=$(TRACE_D)/$*.txt +TRACE_LOOP=20 +MAX=6000000 +verilator+seed+$* > $(TRACE_D)/$*.sim.log 2>&1
+	@grep -q TRACE_LOOP $(TRACE_D)/$*.sim.log || { echo "random program $*: did not end"; exit 1; }
+	@$(PYTHON) tools/ip4_trace.py $(TRACE_D)/$*.bin $(TRACE_D)/$*.txt > $(TRACE_D)/$*.log 2>&1; \
+	  s=$$?; echo "random program $*:"; cat $(TRACE_D)/$*.log; exit $$s
+	@touch $@
 
 # SGI's own CPU PROM on the whole board: its console output. The PROM is not in this
 # repository (doc/sources.md); PROM names the flat 256 KB image
@@ -164,7 +203,7 @@ prom_build:
 	mkdir -p $(PROM_D)
 	@$(VERILATOR) --binary --timing -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -sv -j 0 -O3 --x-assign fast -CFLAGS "-O2" \
 	  --top-module sgi_iris_4d70_prom_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(PROM_D) -o sim $(VERILOG_HDL_FILES) \
-	  $(SGI_IRIS_4D70_HVL_DIRECTORY)/sgi_iris_4d70_prom_tb.sv > $(PROM_D)/build.log 2>&1
+	  $(SGI_IRIS_4D70_HVL_DIRECTORY)/ip4_trace_monitor.sv $(SGI_IRIS_4D70_HVL_DIRECTORY)/sgi_iris_4d70_prom_tb.sv > $(PROM_D)/build.log 2>&1
 prom_check: prom_build
 	@test -f "$(PROM)" || { echo "PROM=<flat 256 KB image> needed (doc/sources.md)"; exit 1; }
 	od -An -v -tx1 -w4 $(PROM) | tr -d ' ' > $(PROM_D)/prom.hex
@@ -207,4 +246,4 @@ monitor_check: prom_build $(MON_D)/disk.hex
 clean:
 	-rm -rf obj_dir_* lint.log
 
-.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check prom_build prom_check quartus_fit monitor_check
+.PHONY: help clean lio_check nvram_check mem_check scsi_check vme_check lint top_check trace_check prom_build prom_check quartus_fit monitor_check

@@ -533,6 +533,7 @@ class Machine:
             else: raise Exc(10)
         elif op == 1:
             a = s32(r[rs])
+            self.in_delay = True                         # a delay slot follows, taken or not (Cause.BD)
             if rt & 0x10:
                 r[31] = (pc + 8) & M32
             if (rt & 1 and a >= 0) or (not rt & 1 and a < 0):
@@ -542,12 +543,16 @@ class Machine:
             r[31] = (pc + 8) & M32
             self.branch(((pc + 4) & 0xF0000000) | ((ins & 0x3FFFFFF) << 2))
         elif op == 4:
+            self.in_delay = True
             if r[rs] == r[rt]: self.branch(pc + 4 + (simm << 2))
         elif op == 5:
+            self.in_delay = True
             if r[rs] != r[rt]: self.branch(pc + 4 + (simm << 2))
         elif op == 6:
+            self.in_delay = True
             if s32(r[rs]) <= 0: self.branch(pc + 4 + (simm << 2))
         elif op == 7:
+            self.in_delay = True
             if s32(r[rs]) > 0: self.branch(pc + 4 + (simm << 2))
         elif op == 8:
             v = s32(r[rs]) + simm
@@ -569,7 +574,11 @@ class Machine:
         elif op == 0x21: r[rt] = self.load((r[rs] + simm) & M32, 2, True)
         elif op == 0x22 or op == 0x26:
             ea = (r[rs] + simm) & M32
-            w = self.load(ea & ~3, 4)
+            try:
+                w = self.load(ea & ~3, 4)
+            except Exc:
+                self.badvaddr = ea                       # the address itself, not the word's
+                raise
             n = ea & 3
             if op == 0x22:   # LWL big-endian
                 r[rt] = ((w << (8 * n)) & M32) | (r[rt] & ((1 << (8 * n)) - 1))
@@ -583,17 +592,21 @@ class Machine:
         elif op == 0x28: self.store((r[rs] + simm) & M32, 1, r[rt])
         elif op == 0x29: self.store((r[rs] + simm) & M32, 2, r[rt])
         elif op == 0x2A or op == 0x2E:
+            # Byte stores, the one at the address first: a fault is a store's, and nothing is read
             ea = (r[rs] + simm) & M32
-            n = ea & 3
-            w = self.load(ea & ~3, 4)
-            if op == 0x2A:   # SWL
-                mask = M32 >> (8 * n)
-                w = (w & ~mask & M32) | (r[rt] >> (8 * n))
-            else:            # SWR
-                sh = 8 * (3 - n)
-                mask = (M32 << sh) & M32
-                w = (w & ~mask & M32) | ((r[rt] << sh) & M32)
-            self.store(ea & ~3, 4, w)
+            v = r[rt]
+            if (op == 0x2A and ea & 3 == 0) or (op == 0x2E and ea & 3 == 3):
+                try:         # the whole word
+                    self.store(ea & ~3, 4, v)
+                except Exc:
+                    self.badvaddr = ea
+                    raise
+            elif op == 0x2A: # SWL: the high bytes, from ea to the end of its word
+                for k in range(4 - (ea & 3)):
+                    self.store(ea + k, 1, v >> (24 - 8 * k))
+            else:            # SWR: the low bytes, from ea back to the start of its word
+                for k in range((ea & 3) + 1):
+                    self.store(ea - k, 1, v >> (8 * k))
         elif op == 0x2B: self.store((r[rs] + simm) & M32, 4, r[rt])
         elif op in (0x31, 0x39):
             if not self.status & 0x20000000:
@@ -603,6 +616,8 @@ class Machine:
                 self.fgr[rt] = self.load(ea, 4)
             else:
                 self.store(ea, 4, self.fgr[rt])
+        elif op in (0x32, 0x33, 0x3A, 0x3B) and not self.status & (1 << (28 + (op & 3))):
+            raise Exc(11, ce=op & 3)                     # LWC2, LWC3, SWC2, SWC3
         else:
             raise Exc(10)
 
@@ -613,7 +628,7 @@ class Machine:
                           14: self.epc, 15: self.prid}.get(rd, 0) & M32
         elif rs == 4:    # MTC0
             v = self.r[rt]
-            if rd == 0: self.index = v & 0x80003F00
+            if rd == 0: self.index = (self.index & 0x80000000) | (v & 0x3F00)   # P is TLBP's
             elif rd == 2: self.entrylo = v & 0xFFFFFF00
             elif rd == 4: self.context = (self.context & 0x1FFFFC) | (v & 0xFFE00000)
             elif rd == 10: self.entryhi = v & 0xFFFFFFC0
@@ -677,6 +692,7 @@ class Machine:
             return
         if rs == 8:                                                  # BC1F/BC1T
             cond = bool(self.fcr31 & 0x00800000)
+            self.in_delay = True
             if cond == bool(rt & 1):
                 self.branch(self.cur_pc + 4 + (sx16(ins & 0xFFFF) << 2))
             return

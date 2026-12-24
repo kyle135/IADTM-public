@@ -244,7 +244,6 @@ class IP4(ip7sim.Machine):
                 if err:
                     self.parerr |= err | 0x04                   # byte bits | PAR_CPU
                     self.erradr = pa & ~3
-                    self.badvaddr = va
                     raise BusError(pa)
         return super().load(va, size, signed)
 
@@ -313,6 +312,8 @@ class IP4(ip7sim.Machine):
             if (off & 3) == 3:
                 return 0
             v = self.duart[off & 3].read(off >> 2)
+            if off >> 2 == 0xD:                                 # the input port: bit 7 reads 1 (SCN2681)
+                v |= 0x80
             if off >> 2 == 0xD and off & 3:                     # DUARTs 1 and 2: OP3 feeds IP5 and IP6
                 v |= 0 if self.duart[off & 3].opr & 8 else 0x60
             self.duart_irqs()
@@ -836,6 +837,7 @@ class IP4(ip7sim.Machine):
                 self.fpu_irq()
             return
         if rs == 8:
+            self.in_delay = True
             if bool(self.fcr31 & 0x00800000) == bool(rt & 1):
                 self.branch(self.cur_pc + 4 + (ip7sim.sx16(ins & 0xFFFF) << 2))
             return
@@ -938,6 +940,7 @@ class IP4(ip7sim.Machine):
     # ---- BC0T/BC0F: CpCond 0 is "write buffer empty", always true on IP4 (MAME)
     def cop0(self, ins, rs, rt, rd):
         if rs == 8:
+            self.in_delay = True
             if rt & 1:                                          # BC0T
                 self.branch(self.cur_pc + 4 + (ip7sim.sx16(ins & 0xFFFF) << 2))
             return

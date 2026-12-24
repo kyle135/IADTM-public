@@ -58,6 +58,19 @@ module sgi_iris_4d70_prom_tb;
         .o_blk_rready(blk_rready), .o_blk_wvalid(blk_wvalid), .o_blk_wdata(blk_wdata),
         .i_blk_wready(blk_wready));
 
+    // The CPU's trace for tools/ip4_trace.py, with +TRACE=<file>
+    ip4_trace_monitor u_trace (
+        .i_clk(clk), .i_rst_n(dut.r_cpu_rst_n),
+        .i_retire(dut.u_cpu.trace_retire), .i_pc(dut.u_cpu.trace_pc), .i_instr(dut.u_cpu.trace_instr),
+        .i_wb_index(dut.u_cpu.trace_rf_index), .i_wb_value(dut.u_cpu.trace_rf_value),
+        .i_exception(dut.u_cpu.trace_exception),
+        .i_cause(dut.u_cpu.g_cp0_r3k.u_coprocessor_0.w_cause),
+        .i_epc(dut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_epc),
+        .i_badvaddr(dut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_badvaddr),
+        .i_random(dut.u_cpu.g_cp0_r3k.u_coprocessor_0.r_random),
+        .i_sel(dut.w_md_hsel && dut.w_md_htrans[1]), .i_write(dut.w_md_hwrite), .i_adr(dut.w_md_haddr),
+        .i_wdat(dut.w_md_hwdata), .i_strb(dut.w_md_hwstrb), .i_ready(dut.w_md_hready));
+
     logic [31:0] prom  [0:65535];
     logic [35:0] ram   [0:RAM/4-1];
     int          rwait = 0, mwait = 0, wait_max = 0;

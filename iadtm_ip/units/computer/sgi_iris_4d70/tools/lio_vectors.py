@@ -106,11 +106,10 @@ def main():
             m.hw_ip |= (0x1000, 0x4000)[t]
             out.write('T %x\n' % t)
         elif roll < 0.94:
-            try:
-                m.io_write(0x1D101000, 4, 0)
-            except ip4sim.BusError:
-                pass                                    # no slave access: a bus error, outside ip4_lio
+            m.io_write(0x1D101000, 4, 0)
             out.write('M\n')
+            if not m.cpucfg & m.CPUCFG_SLA:             # nothing answers: ip4_vme reports the write
+                out.write('E %x\n' % 0x1D101000)
         else:
             bits = rng.getrandbits(8)
             adr = rng.getrandbits(30) << 2
