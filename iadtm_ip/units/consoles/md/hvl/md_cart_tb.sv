@@ -27,6 +27,10 @@
 //        cart_bat     the battery port reads what md wrote and writes what md reads; the
 //                     RAM survives a reset
 //        cart_dirty   set by writes that reach the RAM only, cleared by i_bat_clean
+//        cart_eep     an EEPROM header (NBA Jam TE's wiring): I2C page writes and their
+//                     ACK polling, random, sequential and current-address reads, a wrong
+//                     device code, against the bench's bytes; the line reads back at once
+//                     without the ROM; the battery port holds the bytes in order
 //      Failures accumulate; a nonzero count ends with $fatal.
 //
 //  Date:        2026-12-09
@@ -88,28 +92,32 @@ module md_cart_tb;
         int          rom_kib;
         bit          present;                   // What md_cart must make of it
         logic [ 1:0] lanes;
+        bit          eep;                       // An EEPROM, not RAM
     } header_t;
 
-    localparam int N_HDR = 18;
+    localparam int N_HDR = 21;
     header_t hdrs [N_HDR] = '{
-        '{16'h5241, 16'hF820, 32'h200001, 32'h2003FF, 2048, 1, 2'b01},  // 512 odd bytes
-        '{16'h5241, 16'hF820, 32'h200001, 32'h203FFF, 4096, 1, 2'b01},  // Under a 4 MiB ROM
-        '{16'h5241, 16'hF020, 32'h200000, 32'h203FFE, 1024, 1, 2'b10},  // Even bytes
-        '{16'h5241, 16'hE020, 32'h200000, 32'h20FFFF,  512, 1, 2'b11},  // All 64 KiB
-        '{16'h5241, 16'hA020, 32'h200000, 32'h2007FF,  256, 1, 2'b11},  // Not battery backed
-        '{16'h5241, 16'hB820, 32'h3FC001, 32'h3FFFFF, 4096, 1, 2'b01},  // To the last byte
-        '{16'h5241, 16'hF820, 32'h100001, 32'h1000FF, 1024, 1, 2'b01},  // Just past the ROM
-        '{16'h5241, 16'hF820, 32'h0FFF01, 32'h0FFFFF, 1024, 1, 2'b01},  // Just under its end
-        '{16'h5242, 16'hF820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00},  // Not "RA"
-        '{16'h2020, 16'h2020, 32'h20202020, 32'h20202020, 1024, 0, 2'b00}, // Blank
-        '{16'h5241, 16'hE840, 32'h200001, 32'h200001, 1024, 0, 2'b00},  // EEPROM
-        '{16'h5241, 16'hF840, 32'h200001, 32'h2003FF, 1024, 0, 2'b00},  // EEPROM, RAM's lanes
-        '{16'h5241, 16'hFA20, 32'h200001, 32'h2003FF, 1024, 0, 2'b00},  // A bit that must be 0
-        '{16'h5241, 16'hE820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00},  // yy = 01
-        '{16'h5241, 16'h7820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00},  // Bit 15 clear
-        '{16'h5241, 16'hD820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00},  // Bit 13 clear
-        '{16'h5241, 16'hF820, 32'h2003FF, 32'h200001, 1024, 0, 2'b00},  // Last before first
-        '{16'h5241, 16'hF820, 32'h600001, 32'h6003FF, 1024, 0, 2'b00}}; // Past the cartridge
+        '{16'h5241, 16'hF820, 32'h200001, 32'h2003FF, 2048, 1, 2'b01, 0},  // 512 odd bytes
+        '{16'h5241, 16'hF820, 32'h200001, 32'h203FFF, 4096, 1, 2'b01, 0},  // Under a 4 MiB ROM
+        '{16'h5241, 16'hF020, 32'h200000, 32'h203FFE, 1024, 1, 2'b10, 0},  // Even bytes
+        '{16'h5241, 16'hE020, 32'h200000, 32'h20FFFF,  512, 1, 2'b11, 0},  // All 64 KiB
+        '{16'h5241, 16'hA020, 32'h200000, 32'h2007FF,  256, 1, 2'b11, 0},  // Not battery backed
+        '{16'h5241, 16'hB820, 32'h3FC001, 32'h3FFFFF, 4096, 1, 2'b01, 0},  // To the last byte
+        '{16'h5241, 16'hF820, 32'h100001, 32'h1000FF, 1024, 1, 2'b01, 0},  // Just past the ROM
+        '{16'h5241, 16'hF820, 32'h0FFF01, 32'h0FFFFF, 1024, 1, 2'b01, 0},  // Just under its end
+        '{16'h5242, 16'hF820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00, 0},  // Not "RA"
+        '{16'h2020, 16'h2020, 32'h20202020, 32'h20202020, 1024, 0, 2'b00, 0}, // Blank
+        '{16'h5241, 16'hE840, 32'h200001, 32'h200001, 1024, 0, 2'b00, 0},  // EEPROM, one address
+        '{16'h5241, 16'hE840, 32'h200000, 32'h200001, 4096, 1, 2'b00, 1},  // NBA Jam TE's EEPROM
+        '{16'h5241, 16'hF840, 32'h3FFFFE, 32'h3FFFFF, 1024, 1, 2'b00, 1},  // At the last word
+        '{16'h5241, 16'hE840, 32'h200000, 32'h200003, 1024, 0, 2'b00, 0},  // Two words
+        '{16'h5241, 16'hF840, 32'h200001, 32'h2003FF, 1024, 0, 2'b00, 0},  // EEPROM, RAM's lanes
+        '{16'h5241, 16'hFA20, 32'h200001, 32'h2003FF, 1024, 0, 2'b00, 0},  // A bit that must be 0
+        '{16'h5241, 16'hE820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00, 0},  // yy = 01
+        '{16'h5241, 16'h7820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00, 0},  // Bit 15 clear
+        '{16'h5241, 16'hD820, 32'h200001, 32'h2003FF, 1024, 0, 2'b00, 0},  // Bit 13 clear
+        '{16'h5241, 16'hF820, 32'h2003FF, 32'h200001, 1024, 0, 2'b00, 0},  // Last before first
+        '{16'h5241, 16'hF820, 32'h600001, 32'h6003FF, 1024, 0, 2'b00, 0}}; // Past the cartridge
     header_t h;
 
     //-----------------------------------------------------------------------------------
@@ -143,9 +151,14 @@ module md_cart_tb;
     //-----------------------------------------------------------------------------------
     logic [7:0] ram [0:65535];                  // By address bits 15-0
     bit         map = 0, prot = 0, exp_dirty = 0;
+    bit         e_sda = 1;                      // The SDA md last wrote
+
+    function automatic bit in_eep(input logic [21:1] a);
+        return h.present && h.eep && (a == h.first[21:1]);
+    endfunction
 
     function automatic bit in_ram(input logic [21:1] a);
-        return h.present && map && (32'({a, 1'b1}) >= h.first) && (32'({a, 1'b0}) <= h.last);
+        return h.present && !h.eep && map && (32'({a, 1'b1}) >= h.first) && (32'({a, 1'b0}) <= h.last);
     endfunction
 
     function automatic logic [15:0] ram_word(input logic [15:1] a);
@@ -170,6 +183,7 @@ module md_cart_tb;
     task automatic write(input logic [21:1] a, input logic [1:0] lanes, input logic [15:0] d);
         @(negedge clk);
         adr = a; be = lanes; wdat = d; wr = 1'b1;
+        if (in_eep(a) && lanes[0]) e_sda = d[0];
         if (in_ram(a) && !prot) begin
             if (lanes[1] && h.lanes[1]) begin ram[{a[15:1], 1'b0}] = d[15:8]; exp_dirty = 1; end
             if (lanes[0] && h.lanes[0]) begin ram[{a[15:1], 1'b1}] = d[7:0];  exp_dirty = 1; end
@@ -181,8 +195,9 @@ module md_cart_tb;
 
     task automatic read(input logic [21:1] a, input string name);
         automatic int t = 0;
-        automatic bit ram_hit = in_ram(a);
-        automatic logic [15:0] want = ram_hit ? ram_word(a[15:1]) : rom_word(a & rom_mask);
+        automatic bit ram_hit = in_ram(a) || in_eep(a);
+        automatic logic [15:0] want = in_eep(a) ? {7'd0, e_sda, 7'd0, e_sda}
+                                    : ram_hit ? ram_word(a[15:1]) : rom_word(a & rom_mask);
         @(negedge clk);
         adr = a; rd = 1'b1;
         #1;
@@ -239,7 +254,8 @@ module md_cart_tb;
         check(ready && n == 5 && held >= 8 && seen, "cart_header",
               $sformatf("ready %0d after %0d words, the last held %0d clocks", ready, n, held));
         check(present == h.present, "cart_header", $sformatf("RAM present %0d, want %0d, type %04h", present, h.present, h.kind));
-        map = h.present && (h.first >= 32'(h.rom_kib * 1024));
+        map = h.present && !h.eep && (h.first >= 32'(h.rom_kib * 1024));
+        e_sda = 1;
         prot = 0; exp_dirty = 0;
         check(!dirty, "cart_dirty", "set by a reset");
     endtask
@@ -247,6 +263,12 @@ module md_cart_tb;
     // An address near the RAM, mostly; else anywhere.
     function automatic logic [21:1] pick;
         automatic int span = int'(h.last - h.first) / 2 + 1;
+        automatic logic [21:1] a;
+        if (h.eep) begin
+            do a = 21'($urandom_range(7) == 0 ? $urandom : h.first[21:1] + 21'($urandom_range(16)) - 21'd8);
+            while (a == h.first[21:1]);
+            return a;
+        end
         if ($urandom_range(7) == 0 || !h.present) return 21'($urandom);
         return 21'(h.first[21:1] + 21'($urandom_range(span + 8)) - 21'd4);
     endfunction
@@ -256,6 +278,111 @@ module md_cart_tb;
             read(21'(int'(h.first[21:1]) + d), name);
             read(21'(int'(h.last[21:1]) + d), name);
         end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // The EEPROM, as NBA Jam TE drives it: SCL is the even byte's D0, SDA the odd byte's
+    //-----------------------------------------------------------------------------------
+    task automatic eline(input bit scl, input bit v);
+        @(negedge clk);
+        adr = h.first[21:1]; be = scl ? 2'b10 : 2'b01; wdat = scl ? {7'h55, v, 8'hAA} : {8'h55, 7'h2A, v};
+        wr = 1'b1;
+        if (!scl) e_sda = v;
+        @(negedge clk);
+        wr = 1'b0;
+        repeat (2) @(negedge clk);
+    endtask
+
+    task automatic eget(output bit v);
+        @(negedge clk);
+        adr = h.first[21:1]; rd = 1'b1;
+        #1;
+        check(!rom_rd, "cart_eep", "the ROM read for the EEPROM");
+        @(negedge clk);
+        check(dat_ready && dat[15:9] == 0 && dat[7:1] == 0 && dat[8] == dat[0], "cart_eep",
+              $sformatf("ready %0d, word %04h", dat_ready, dat));
+        v = dat[0];
+        rd = 1'b0;
+    endtask
+
+    task automatic estart;                      // From SCL low or high
+        eline(0, 1); eline(1, 1); eline(0, 0); eline(1, 0);
+    endtask
+
+    task automatic estop;
+        eline(0, 0); eline(1, 1); eline(0, 1);
+    endtask
+
+    task automatic esend(input logic [7:0] b, output bit ack);
+        automatic bit v;
+        for (int i = 7; i >= 0; i--) begin eline(0, b[i]); eline(1, 1); eline(1, 0); end
+        eline(0, 1); eline(1, 1); eget(v); eline(1, 0);
+        ack = !v;
+    endtask
+
+    task automatic erecv(input bit more, output logic [7:0] b);
+        automatic bit v;
+        eline(0, 1);
+        for (int i = 7; i >= 0; i--) begin eline(1, 1); eget(v); b[i] = v; eline(1, 0); end
+        eline(0, !more); eline(1, 1); eline(1, 0); eline(0, 1);
+    endtask
+
+    task automatic eeprom;
+        automatic logic [10:0] cur = 0, a;
+        automatic bit have_cur = 0;
+        automatic logic [7:0] b;
+        automatic bit ack;
+        automatic int n, writes = 0, reads = 0;
+        for (int k = 0; k < 120; k++) begin
+            automatic int op = $urandom_range(3);
+            a = 11'($urandom);
+            if (op == 0 || !have_cur) begin   // Page write, then poll
+                n = $urandom_range(1, 6);
+                estart();
+                esend({4'hA, a[10:8], 1'b0}, ack); check(ack, "cart_eep", "no ACK for the device byte");
+                esend(a[7:0], ack);               check(ack, "cart_eep", "no ACK for the address");
+                for (int i = 0; i < n; i++) begin
+                    b = 8'($urandom);
+                    esend(b, ack); check(ack, "cart_eep", "no ACK for a data byte");
+                    ram[16'({a[10:2], 2'(a[1:0] + i)})] = b;
+                    exp_dirty = 1;
+                end
+                estop();
+                cur = {a[10:2], 2'(a[1:0] + n)};
+                have_cur = 1;
+                estart(); esend(8'hA0, ack); check(ack, "cart_eep", "no ACK to the poll"); estop();
+                writes += n;
+            end
+            else begin                          // Random or current-address read
+                if (op != 3) begin
+                    estart();
+                    esend({4'hA, a[10:8], 1'b0}, ack); check(ack, "cart_eep", "no ACK for the device byte");
+                    esend(a[7:0], ack);               check(ack, "cart_eep", "no ACK for the address");
+                    cur = a;
+                end
+                n = $urandom_range(1, 9);
+                estart();
+                esend({4'hA, 3'($urandom), 1'b1}, ack); check(ack, "cart_eep", "no ACK for the read");
+                for (int i = 0; i < n; i++) begin
+                    erecv(i != n - 1, b);
+                    check(b == ram[16'(cur)], "cart_eep", $sformatf("byte %03h reads %02h, want %02h", cur, b, ram[16'(cur)]));
+                    cur++;
+                end
+                estop();
+                reads += n;
+            end
+            check(dirty == exp_dirty, "cart_dirty", $sformatf("%0d after an EEPROM transfer", dirty));
+            if (k % 16 == 15) begin               // Another device code: ignored to the stop
+                estart();
+                esend({4'h5, 4'($urandom)}, ack); check(!ack, "cart_eep", "an ACK for device 5");
+                esend(8'($urandom), ack);         check(!ack, "cart_eep", "an ACK after device 5");
+                estop();
+                @(negedge clk); bat_clean = 1'b1; @(negedge clk); bat_clean = 1'b0; exp_dirty = 0;
+            end
+        end
+        for (int i = 0; i < 1024; i++) battery(15'(i), 0, 0);
+        $display("[md_cart_tb] check cart_eep: %0d bytes written, %0d read, header %04h at %06h",
+                 writes, reads, h.kind, h.first);
     endtask
 
     initial begin : RUN
@@ -298,7 +425,8 @@ module md_cart_tb;
                     end
                 end
             end
-            if (h.present) begin
+            if (h.eep) eeprom();
+            if (h.present && !h.eep) begin
                 // A write in the clock of the clean wins
                 reg_write(2'b01);
                 @(negedge clk); bat_clean = 1'b1;
@@ -317,7 +445,7 @@ module md_cart_tb;
         $display("[md_cart_tb] check cart_bat: 32768 words after a reset");
 
         if (failures != 0) $fatal(1, "[md_cart_tb] FAIL: %0d check(s) failed", failures);
-        $display("[md_cart_tb] PASS: cart_header, cart_reset, cart_reg, cart_map, cart_ram, cart_prot, cart_wait, cart_bat, cart_dirty");
+        $display("[md_cart_tb] PASS: cart_header, cart_reset, cart_reg, cart_map, cart_ram, cart_prot, cart_wait, cart_bat, cart_dirty, cart_eep");
         $finish;
     end : RUN
 

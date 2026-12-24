@@ -215,7 +215,7 @@ ROMs; then user-supplied images.
 
 | Bench | Checks |
 | --- | --- |
-| `md_cart_tb` | 18 headers (odd, even and 16-bit RAM, EEPROM, bad and missing ones); the map, lanes and `$A130F1` against a model; ROM latencies; the save port and its dirty flag |
+| `md_cart_tb` | 21 headers (odd, even and 16-bit RAM, EEPROMs, bad and missing ones); the map, lanes and `$A130F1` against a model; ROM latencies; the save port and its dirty flag; NBA Jam TE's EEPROM over I2C (page writes, ACK polling, the three kinds of read, another device code) |
 | `md_gate9_tb` | `sw/md_gate9.s` and `sw/md_gate9_z80.asm`: a cartridge that saves over its ROM, from the 68000 and the Z80, is reset and finds the save |
 
 | Comparison with MAME 0.285 | Checks |

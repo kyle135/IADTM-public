@@ -497,10 +497,20 @@ reset until then.
 | --- | --- |
 | `$1B0` | `RA` if there is battery memory |
 | `$1B2` | Which bytes it has: `$F8` odd, `$F0` even, `$E0` both |
-| `$1B3` | `$20` for RAM (`$40` is a serial EEPROM, not built) |
+| `$1B3` | `$20` for RAM, `$40` for a serial EEPROM |
 | `$1B4`, `$1B8` | First and last address |
 
 Many cartridges use an 8-bit RAM chip on the odd bytes. A byte the RAM lacks reads `$FF`.
+
+**Serial EEPROM.** One wiring is built, the one in *NBA Jam Tournament Edition* (32X), whose
+header gives `$40` and the two bytes of one word (`$200000`-`$200001`). The game's own 68000
+code (`$1192`-`$13F4` in its ROM) shows the wiring. SCL is D0 written to the even byte, and SDA
+is D0 written to the odd byte. The odd byte reads back as the SDA line. The part on the other
+end speaks I2C as a 24Cxx does: a device byte `1010 bbbR` (`bbb`, address bits 10-8), a
+one-byte address, pages of 4 bytes, and ACK polling after each write. `md_cart` keeps its
+2 KiB in the battery RAM in byte order, so its save file is the EEPROM. The part is never
+busy, and a write's ACK comes at once. Headers that give `$40` with one address (the Sega
+wiring, both lines in one byte) still get no EEPROM: no game in hand shows which bits they use.
 
 ### RAM over ROM: `$A130F1`
 
@@ -572,4 +582,4 @@ only logic, and passes on the memory's ready signal, which stretches the 68000's
   low-pass filter are left to the board's audio output. A write during busy always works,
   and the YM2612's test registers do nothing.
 - **Pads** answer TH at once (a real pad takes about a microsecond).
-- **Deferred:** PAL and V30, TMSS, Mode 4, the SSF2 mapper, EEPROM saves, Sega CD, 32X.
+- **Deferred:** PAL and V30, TMSS, Mode 4, the SSF2 mapper, EEPROMs other than NBA Jam TE's, Sega CD.
