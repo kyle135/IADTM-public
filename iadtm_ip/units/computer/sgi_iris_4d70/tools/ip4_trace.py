@@ -16,7 +16,7 @@ What depends on time comes from the RTL, as an instruction-level model cannot kn
   * the data an isolated load reads from an invalid cache line (undefined; SR.CM is compared);
   * (not time) a cached partial store invalidates its data cache line, r3000_caches' R2000
     setting, where the model updates it: software sees only SR.CM differ;
-  * reads of the TIMED registers below. Any other device read must match.
+  * reads of the TIMED registers below, among them what is typed on a serial port. Any other device read must match.
 Cause.CE, undefined after any exception but Coprocessor Unusable, is taken as 0 there, and at a CPU reset the model's registers are cleared as the RTL's are (a real R2000 leaves them
 undefined).
 Those reads are counted, and the count that differed from the model is printed.
@@ -35,7 +35,7 @@ def timed(pa):
     """The name of a device register whose value depends on time, or None."""
     if 0x1FB80000 <= pa < 0x1FB80100:
         reg = ((pa - 0x1FB80000) >> 2) >> 2
-        return {1: 'DUART SR', 9: 'DUART SR', 5: 'DUART ISR'}.get(reg)
+        return {3: 'DUART RHR', 11: 'DUART RHR', 1: 'DUART SR', 9: 'DUART SR', 5: 'DUART ISR'}.get(reg)
     if 0x1FB40000 <= pa < 0x1FB40010:
         return 'PIT'
     if pa & ~3 == 0x1F980000:

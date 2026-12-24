@@ -237,9 +237,12 @@ hardware that is only roughly right fails again at a later gate.
       the second half misses the TLB (`BUG-103`). It also corrected the model: BadVAddr after a
       parity error and on `LWL`/`LWR`, `SWL`/`SWR` faults, Cause.BD after a branch not taken,
       `LWC2`/`SWC2`, Index.P, and bit 7 of the DUARTs' input port.
-- [ ] The same trace with SGI's PROM: `make prom_check PROM_ARGS="+TRACE=<file>"`, then
-      `tools/ip4_trace.py`. Not run: the PROM images are not on this host. SGI's PROM has also not
-      been run again on the corrected model or core.
+- [x] The same trace with SGI's PROM and its short set of power-on tests (NVRAM `bootmode=m`), on the
+      core of `a0c9cb7a` (2026-12-24): 4D1-3.0 (17.3 million instructions) and 4D1-2.1 (16.8 million) match
+      the model from power-on through `help`, `printenv` and a boot of `dkboot` from the SCSI disk.
+      No exception or interrupt is taken on that path. To repeat it, give the bench
+      `+TRACE=<file>` (a FIFO will do) and run `tools/ip4_trace.py` on it.
+- [ ] The same with every power-on test, and with 4D1-3.1.
 - [x] The PROM's cache and TLB tests pass on the core, in the whole board (Gate 6,
       `make prom_check`). They needed these changes to it: `BC0F`, which the PROM uses to wait for
       the write buffer (`BC0_ENABLE`), and byte and halfword stores that invalidate the word in
@@ -428,6 +431,7 @@ Gate 10's disk controller is in that image, simulated with a card model. Gates 1
 | 0.8 | 2026-12-17 | `fa0e7bdb` | Rev -010 (4D1-3.1, December 1988) run: all ten power-on tests pass after a fix to the parity register's value when clear, and the PROM shows its System Maintenance Menu, from which option 5 gives the monitor; 3.1's new NVRAM fields and commands ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.9 | 2026-12-17 | `ba9beee9` | Rev -010's Run Diagnostics tried: it loads `sash` from `bootfile` and passes it the root partition's `/stand/ide`. The DS1215 model now keeps the time the PROM writes (it went back to host time, year 2026, which the PROMs reject); new `--rtc` ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
+| 0.30 | 2026-12-24 | _pending_ | Gate 4: the trace also matches on SGI's PROM, 4D1-3.0 and 2.1, with the short set of power-on tests, the monitor and a disk boot. |
 | 0.29 | 2026-12-24 | `a0c9cb7a` | Gate 4: the core's trace matches `ip4sim.py` on the test PROM and 24 random programs (`make trace_check`), after two fixes in `mips32_1` (`BUG-102`, `BUG-103`) and several in the model. `make lio_check`, failing since 0.21, passes again. SGI's PROM has not been run since. |
 | 0.11 | 2026-12-21 | `edd7011` | Gate 3's choices recorded (`mips32_1` in its R3000A mode, QMTECH EP4CGX150). The core gains bus errors and R3000 caches with isolate, swap and parity status, simulated with a directed program; the PROM has not run on it. |
 | 0.12 | 2026-12-22 | `0ce9f4d` | Gate 5 started: the core's FPA has the R2010's last-result latch (`FPA_R2010`), checked against `ip4sim.py` on random programs. |
