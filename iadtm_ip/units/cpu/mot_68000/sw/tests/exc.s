@@ -295,3 +295,98 @@ TRACED_TRAP macro ; trap vector, instruction, the label after it
         TRACED_TRAP 6,<chk (a0),d0>,.tr3
         moveq   #7,d0
         TRACED_TRAP 5,<divu #0,d0>,.tr4
+
+; Gate 15. The long frame after its handler dropped it: status word, access
+; address, IR, stacked PC.
+CHECK_LONG macro ; status, access, ir, pc
+        move.w  (-14,a7),d0
+        CHECK_W d0,\1
+        move.l  (-12,a7),d0
+        CHECK_L d0,\2
+        move.w  (-8,a7),d0
+        CHECK_W d0,\3
+        move.l  (-4,a7),d0
+        CHECK_L d0,\4
+        endm
+; A call or return in user mode with USP odd: address error at its first stack access,
+; nothing pushed or popped.
+ODD_USP macro ; <instruction>, status, access, ir, stacked PC - the instruction's address
+        EXPECT_EXC 3,.ou\@
+        lea     (SCRATCH+$101).l,a0
+        move.l  a0,usp
+        andi.w  #$dfff,sr
+.oi\@:  \1
+        TEST_FAIL
+.ou\@:  CHECK_TAKEN
+        CHECK_LONG \2,\3,\4,.oi\@+\5
+        move.l  usp,a0
+        CHECK_A a0,SCRATCH+$101
+        CHECK_SYS $00002700
+        endm
+
+        TEST    $080d                   ; address error: calls and returns on an odd stack
+        ODD_USP <rts>,$4e71,SCRATCH+$101,$4e75,2
+        ODD_USP <rtr>,$4e71,SCRATCH+$101,$4e77,2
+        ODD_USP <bsr.w exc_tests>,$6101,SCRATCH+$fd,$6100,4
+        ODD_USP <jsr (exc_tests).l>,$4ea1,SCRATCH+$fd,$4eb9,6
+        lea     (USER_SP).l,a0
+        move.l  a0,usp
+
+        TEST    $080e                   ; bus error frames: a data cycle's stacked PC is
+        lea     (UNMAPPED).l,a1         ; where an address error on the same access has it
+        EXPECT_EXC 2,.bf1
+.bf1a:  move.w  (a1),d1                 ; a read
+        TEST_FAIL
+.bf1:   CHECK_TAKEN
+        CHECK_LONG $3215,UNMAPPED,$3211,.bf1a+2
+        EXPECT_EXC 2,.bf2
+.bf2a:  move.w  (UNMAPPED).l,d1         ; (xxx).L has counted its words
+        TEST_FAIL
+.bf2:   CHECK_TAKEN
+        CHECK_LONG $3235,UNMAPPED,$3239,.bf2a+6
+        EXPECT_EXC 2,.bf3
+.bf3a:  move.w  d1,(a1)                 ; MOVE's write
+        TEST_FAIL
+.bf3:   CHECK_TAKEN
+        CHECK_LONG $3285,UNMAPPED,$3281,.bf3a+4
+        lea     (exc_tests).l,a2        ; read-only: the read answers, the write does not
+        EXPECT_EXC 2,.bf4
+.bf4a:  add.w   d1,(a2)                 ; a read-modify-write's write
+        TEST_FAIL
+.bf4:   CHECK_TAKEN
+        CHECK_LONG $d345,exc_tests,$d352,.bf4a+4
+        EXPECT_EXC 2,.bf5
+.bf5a:  chk     (a1),d0
+        TEST_FAIL
+.bf5:   CHECK_TAKEN
+        CHECK_LONG $4195,UNMAPPED,$4191,.bf5a+2
+
+        TEST    $080f                   ; an address error drops the trace its instruction owed
+        LDI     $0000a700,d2
+        EXPECT_EXC 3,.dt
+        move.w  d2,sr
+.dta:   dc.w    $6001                   ; BRA.S *+3, traced
+        TEST_FAIL
+.dt:    CHECK_TAKEN
+        move.w  (-6,a7),d0              ; T is in the frame's SR, and no trace came
+        LDI     $0000ff00,d1
+        and.l   d1,d0
+        CHECK_L d0,$a700
+        CHECK_A a7,STACK_TOP
+
+        TEST    $0810                   ; an address error goes before a pending interrupt,
+        move.w  #0,(IRQ0_DELAY).l       ; which is taken before its handler's first instruction
+        move.w  #4,(IRQ0_LEVEL).l       ; raised now, masked by I = 7
+        pea     (.pi+1).l
+        move.w  #$2000,-(a7)
+        EXPECT_EXC 28,.pi
+        rte                             ; mask 0 and an odd PC
+        TEST_FAIL
+.pi:    CHECK_TAKEN
+        move.l  (-4,a7),d0              ; the interrupt's frame PC: the address error's stub
+        CHECK_L d0,exc_stubs+(3-2)*6
+        move.l  (10,a7),d0              ; the address error's frame above it, stacked PC RTE + 2
+        CHECK_L d0,.pi-2
+        lea     (14,a7),a7
+        CHECK_A a7,STACK_TOP
+        move.w  #$2700,sr

@@ -554,7 +554,11 @@ module mot_68000
     logic        w_bus_wait;                    // ...and it is in a wait clock
     logic        w_bus_float;                   // Rerun wait, or halted by /HALT
     logic        r_stack_fatal;                 // Stack op is group-0 entry or the reset load
-    logic        w_double_fault;                // Bus error during either of those
+    logic        w_double_fault;                // Bus error during either of those, or w_exc_halt
+    logic        w_exc_halt;                    // An exception with SSP odd: its frame can't be stacked
+    logic        w_call_bsr, w_call_jsr;        // BSR and JSR, whatever SP is
+    logic        w_sp_err;                      // A call or return with SP odd
+    logic [31:0] r_ae_pc;                       // w_ae_pc of the access in progress: a bus error's frame PC
     logic        r_double_fault;                // Halted by a double bus fault
     // Interrupts, trace, and the instruction boundary
     logic [ 2:0] r_ipl_s1, r_ipl_s2;            // /IPL2-0 synchroniser (inverted: level)
@@ -1063,24 +1067,32 @@ module mot_68000
     // BRA/Bcc retires without stack cycles; word displacements arrive through w_fc_ext1.
     assign w_exec_branch_b = r_retire && !w_branch_illegal &&
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
-    assign w_exec_bsr      = r_retire && w_dec_is_bsr &&
+    // A call or return on an odd SP is an address error at its first stack access
+    // (w_sp_err), and doesn't execute.
+    assign w_call_bsr      = r_retire && w_dec_is_bsr &&
                              !w_branch_illegal && !w_stack_busy;
+    assign w_exec_bsr      = w_call_bsr && !w_reg_a7[0];
     // Address error (Gate 8): a word/long target with LSB=1 is architecturally
     // invalid. JMP/JSR only actually redirect when the computed target is even;
     // an odd target instead reaches w_exc_addr_err (vector 3) below and traps
     // rather than executing.
-    assign w_exec_jsr      = r_retire && w_dec_is_jsr &&
+    assign w_call_jsr      = r_retire && w_dec_is_jsr &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
                              !w_ea_illegal && !w_stack_busy && !w_ea_adr[0];
-    assign w_exec_rts      = r_retire && w_dec_is_rts && !w_stack_busy;
-    assign w_exec_rtr      = r_retire && w_dec_is_rtr && !w_stack_busy;
+    assign w_exec_jsr      = w_call_jsr && !w_reg_a7[0];
+    assign w_exec_rts      = r_retire && w_dec_is_rts && !w_stack_busy && !w_reg_a7[0];
+    assign w_exec_rtr      = r_retire && w_dec_is_rtr && !w_stack_busy && !w_reg_a7[0];
+    assign w_sp_err        = w_reg_a7[0] &&
+                             (w_call_bsr || w_call_jsr ||
+                              (r_retire && !w_stack_busy &&
+                               (w_dec_is_rts || w_dec_is_rtr || (w_dec_is_rte && w_sr_s))));
     // RTE is privileged (see w_exc_priv above); outside supervisor mode it traps
     // instead. At the stack_unit level RTE reuses OP_RTR unchanged (identical
     // word-then-long-PC pull) -- only which output the top level reads differs
     // (w_stack_sr, the full pulled word, instead of w_stack_ccr's low byte).
-    assign w_exec_rte      = r_retire && w_dec_is_rte && w_sr_s && !w_stack_busy;
+    assign w_exec_rte      = r_retire && w_dec_is_rte && w_sr_s && !w_stack_busy && !w_reg_a7[0];
     assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr ||
-                             w_exec_rte || w_exec_chk_mem || w_exc_trigger || w_boot_trigger;
+                             w_exec_rte || w_exec_chk_mem || (w_exc_trigger && !w_exc_halt) || w_boot_trigger;
     assign w_stack_op      = w_boot_trigger       ? 3'b110              // RESET_BOOT
                             : w_take_int          ? 3'b101              // INTERRUPT
                             : w_exc_trigger       ? (w_exc_group0 ? 3'b100 : 3'b011)
@@ -1196,18 +1208,30 @@ module mot_68000
     // next opcode into IR on the 68000, which its frame and status word carry (w_exc_ir_next):
     // the next instruction's assembly is started as usual, and the frame's first push waits
     // for the words due before the write.
-    // Pushes onto an odd SP (w_stk_push) still stack the next instruction.
+    // Pushes onto an odd SP (w_stk_push) still stack the next instruction, and so do calls
+    // and returns (w_sp_err): the vectors have no odd SP, and the manual says only that this
+    // PC is 2 to 10 bytes past the instruction's address.
+    // A data cycle that ends in /BERR stops the 68000 at the same point as an odd address
+    // would have, so its frame has the same PC, kept in r_ae_pc from the access's start.
+    // (Not in the vectors either. The write of a read-modify-write follows the next
+    // instruction's prefetch, as MOVE's to -(An) does: the next instruction plus 2.)
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : ACCESS_PC
+        if (!i_rst_n) r_ae_pc <= 32'd0;
+        else if (i_ce && (r_retire || w_mv_wr_go || w_xs_rd_done)) r_ae_pc <= w_ae_pc;
+    end : ACCESS_PC
     always_comb begin
         logic [31:0] src_base;
         src_base = w_fc_next_pc - {29'd0, w_ea_num_ext_words, 1'b0}
                  - (w_mv ? {29'd0, w_dst_ea_num_ext_words, 1'b0} : 32'd0);
-        if ((w_xs_gen && w_ea_is_memory && w_src_misaligned) || (w_exc_addr_err && w_dec_is_chk))
+        if ((w_xs_gen && w_ea_is_memory) || w_dec_is_chk)
             w_ae_pc = src_base
                     + ((w_dec_ea_mode == 3'd7 && w_dec_ea_reg == 3'd0) ? 32'd2
                     :  (w_dec_ea_mode == 3'd7 && w_dec_ea_reg == 3'd1) ? 32'd4
                     :  (w_ea_predec && (w_ea_size != 2'b10))           ? 32'd2 : 32'd0);
-        else if (w_exc_addr_err)                            // JMP: the instruction + 2; JSR: the next
-            w_ae_pc = w_dec_is_jmp ? src_base : w_fc_next_pc;
+        else if (w_dec_is_jmp)                              // JMP: the instruction + 2
+            w_ae_pc = src_base;
+        else if (w_dec_is_jsr || w_dec_is_bsr || w_dec_is_rts || w_dec_is_rtr || w_dec_is_rte)
+            w_ae_pc = w_fc_next_pc;
         else if (w_mv)                                      // (xxx).L from memory: 2 short of it
             w_ae_pc = w_fc_next_pc + ((w_dst_ea_num_ext_words == 2'd0) ? 32'd2 : 32'd0)
                     - (((w_dst_ea_num_ext_words == 2'd2) && w_ea_is_memory) ? 32'd2 : 32'd0);
@@ -2136,7 +2160,7 @@ module mot_68000
     //   retire; it fires when the errored cycle completes. The frame records the
     //   faulting cycle's address, direction and function code as the arbiter latched
     //   them; I/N is 1 when the fault hit exception processing itself. Stacked PC is
-    //   w_pc (the instruction being fetched/executed).
+    //   r_ae_pc for a data cycle, else w_pc (the instruction being fetched).
     //   address error (3) -- a JMP/JSR whose target is odd, or a CHK whose memory
     //   operand is at an odd address. None of them redirect or read in that case;
     //   the frame records the odd address as a read in program space (JMP/JSR, and
@@ -2177,7 +2201,10 @@ module mot_68000
     // A bus error while a group-0 frame is being stacked (or its vector fetched), or
     // during the reset vector load, is a double bus fault: the processor halts, drives
     // /HALT low, and floats the bus until reset -- no exception is taken.
-    assign w_double_fault = w_stack_err && r_stack_fatal;
+    // So is an exception taken with SSP odd: its first push is an address error, whose own
+    // frame meets the same SSP. No cycle of either reaches the bus.
+    assign w_exc_halt     = w_exc_trigger && w_reg_ssp[0];
+    assign w_double_fault = (w_stack_err && r_stack_fatal) || w_exc_halt;
     assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err || w_late_err;
     // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal || w_ae_illegal || w_sb_illegal ||
@@ -2185,9 +2212,9 @@ module mot_68000
                                           w_chk_illegal ||
                                           w_exc_priv || w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
-                            w_exc_chk || w_md_zdiv || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int ||
+                            w_exc_chk || w_md_zdiv || w_opaddr_err || w_sp_err || w_exc_buserr || w_take_trace || w_take_int ||
                             w_take_adr_err;
-    assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err) || w_take_adr_err;
+    assign w_exc_group0   = w_exc_buserr || w_opaddr_err || w_sp_err || (r_retire && w_exc_addr_err) || w_take_adr_err;
     assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int || w_take_adr_err ||
                              (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
                                            w_ae_illegal || w_sb_illegal || w_sx_illegal ||
@@ -2200,6 +2227,8 @@ module mot_68000
                             ? {w_exc_ir[15:5], w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
                             : w_take_adr_err                     // A prefetch: program read
                             ? {w_exc_ir[15:5], 1'b1, 1'b0, w_sr_s, 2'b10}
+                            : w_sp_err
+                            ? {w_exc_ir[15:5], !(w_dec_is_bsr || w_dec_is_jsr), 1'b0, w_sr_s, 2'b01}
                             : w_opaddr_err
                             ? {w_exc_ir[15:5], w_opaddr_rd, 1'b0, w_sr_s,
                                (w_opaddr_rd && w_ea_pc_rel) ? 2'b10 : 2'b01}
@@ -2207,6 +2236,7 @@ module mot_68000
                                (w_dec_is_chk && !w_ea_pc_rel) ? 2'b01 : 2'b10};
     assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr}
                           : w_take_adr_err ? w_pc
+                          : w_sp_err ? ((w_dec_is_bsr || w_dec_is_jsr) ? w_reg_a7 - 32'd4 : w_reg_a7)
                           : w_opaddr_err ? w_ae_access : w_ea_adr;
     // The SR as it stands when exception processing begins: w_sr, except that CHK
     // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
@@ -2223,7 +2253,7 @@ module mot_68000
     assign w_exc_vector  = w_exc_buserr         ? 8'd2
                           : w_take_adr_err      ? 8'd3
                           : w_take_trace        ? 8'd9
-                          : (w_exc_addr_err || w_opaddr_err) ? 8'd3
+                          : (w_exc_addr_err || w_opaddr_err || w_sp_err) ? 8'd3
                           : w_exc_chk           ? 8'd6
                           : w_md_zdiv           ? 8'd5
                           : w_exc_priv          ? 8'd8
@@ -2834,8 +2864,9 @@ module mot_68000
         // Frame PC: the current instruction (w_pc) for group 0/1 sources and at an
         // instruction boundary, else the next instruction (see w_exc_pc_is_cur).
         .i_return_pc         ( w_take_adr_err ? (r_odd_bsr ? w_pc : r_odd_dbcc ? r_bnd_pc + 32'd2 : r_bnd_pc)
+                               : (w_exc_buserr && !w_fc_err && !(w_stack_err && w_stack_proc_exc)) ? r_ae_pc
                                : w_exc_pc_is_cur ? w_pc
-                                 : (w_opaddr_err || w_exc_addr_err) ? w_ae_pc : w_fc_next_pc ),
+                                 : (w_opaddr_err || w_exc_addr_err || w_sp_err) ? w_ae_pc : w_fc_next_pc ),
         .i_target_pc         ( (w_exec_jsr || w_exec_chk_mem) ? w_ea_adr : w_branch_target ),
         .i_exc_sr            ( w_exc_old_sr          ),
         .i_exc_vector        ( w_exc_vector          ),

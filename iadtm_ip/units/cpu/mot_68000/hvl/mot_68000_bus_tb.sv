@@ -212,6 +212,37 @@ module mot_68000_bus_tb;
         if (bus_oe_n) $fatal(1, "%s: CPU resumed with the bus released", name);
     endtask
 
+    // Reset with an odd SSP and op as the first instruction: the CPU halts without writing.
+    task automatic odd_halt(input string name, input logic [15:0] op, input logic irq);
+        int n;
+        rst_n = 1'b0;
+        put_vector(0, STACK_BASE + 32'd1);
+        put_vector(1, MAIN);
+        mem[MAIN[15:1]] = op;
+        repeat (4) tick;
+        rst_n = 1'b1;
+        if (irq) begin
+            repeat (200) tick;
+            if (halted) $fatal(1, "ODD %s: halted before the interrupt", name);
+            ipl_n = 3'b000;
+        end
+        n = 0;
+        while (halted !== 1'b1) begin
+            if (!as_n && !rd_wr_n) $fatal(1, "ODD %s: the CPU wrote to %h", name, w_badr);
+            tick;
+            if (++n > 1000) $fatal(1, "ODD %s: the CPU never halted", name);
+        end
+        if (halt_n !== 1'b0) $fatal(1, "ODD %s: /HALT not driven", name);
+        repeat (20) tick;                          // a cycle in progress may finish
+        n = 0;
+        while (n < 100) begin
+            if (!as_n || halted !== 1'b1) $fatal(1, "ODD %s: still active after the halt", name);
+            tick;
+            n++;
+        end
+        ipl_n = 3'b111;
+    endtask
+
     initial begin
         rst_n = 1'b0; br_n = 1'b1; bgack_n = 1'b1; ipl_n = 3'b111; tb_halt = 1'b0;
         rr_hold = 1'b0; rr_done = 1'b0; rr_count = 0; rr_fetches = 0; r_as_prev = 1'b0;
@@ -363,7 +394,18 @@ module mot_68000_bus_tb;
             tick;
         end
 
-        $display("[mot_68000_bus_tb] PASS: bus arbitration mid-program, /HALT pause, /BERR+/HALT fetch rerun, M6800 peripheral operand read, TAS kept whole under a bus request and on an M6800 peripheral, double bus fault halt");
+        // --- ODD: any exception with SSP odd is a double fault too: its first push is an
+        // address error, and that one's frame meets the same SSP. Nothing is written.
+        odd_halt("TRAP",      16'h4E40, 1'b0);
+        odd_halt("ILLEGAL",   16'h4AFC, 1'b0);
+        odd_halt("RTS",       16'h4E75, 1'b0);
+        odd_halt("RTE",       16'h4E73, 1'b0);
+        odd_halt("BSR",       16'h6110, 1'b0);
+        odd_halt("LINK",      16'h4E56, 1'b0);
+        odd_halt("BRA odd",   16'h6001, 1'b0);
+        odd_halt("interrupt", 16'h60FE, 1'b1);     // BRA to itself, level 7
+
+        $display("[mot_68000_bus_tb] PASS: bus arbitration mid-program, /HALT pause, /BERR+/HALT fetch rerun, M6800 peripheral operand read, TAS kept whole under a bus request and on an M6800 peripheral, double bus fault halt, halt on an exception with SSP odd");
         $finish;
     end
 endmodule : mot_68000_bus_tb

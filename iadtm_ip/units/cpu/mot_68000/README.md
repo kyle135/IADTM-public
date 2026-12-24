@@ -105,10 +105,8 @@ float followed in rev 1.40.
 - **Gate 14:** done for everything the vectors cover (rev 1.44): see
   [Bus Schedule (Gate 14)](#5-bus-schedule-gate-14). Left: the reads of an expired `DBcc`
   (believed to include the branch target) and of a divide by zero, which the vectors leave out.
-- **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
-  whose next fetch is an odd address is dropped in favour of the address error);
-  exact stacked PC and address-error access address (both approximations now);
-  address error from an odd SSP during exception stacking.
+- **Gate 15:** done but for what only a real chip can settle (rev 1.45): see
+  [Exception Priority and Frames (Gate 15)](#6-exception-priority-and-frames-gate-15).
 - **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
   all 317,500 pass, state and bus order (rev 1.44). Interrupts, bus errors, divides by zero
   and an empty MOVEM mask are not in them. See
@@ -174,6 +172,38 @@ ahead of itself.
 `make step_check` compares every bus cycle with the vectors, and `sw/tests/prefetch.s` runs
 self-modifying code: which of the next words are still the old ones after a write, for each kind
 of write. `mot_68000_prefetch_queue.sv`, from an earlier plan for this gate, is a pass-through.
+
+### 6. Exception Priority and Frames (Gate 15)
+
+What is taken when several causes meet, each with a directed test:
+
+| Together | What happens | Test |
+| --- | --- | --- |
+| Address error in an instruction with T set | The address error only: an aborted instruction owes no trace (User's Manual, trace exceptions). T is in the frame's SR | `exc.s` $080F |
+| Address error and a pending interrupt | The address error's entry, then the interrupt before its handler's first instruction | `exc.s` $0810 |
+| Trace and a pending interrupt | The trace's entry, then the interrupt before its handler's first instruction | `mot_68000_interrupt_tb` F |
+| A trap (TRAP, TRAPV, CHK, divide by zero) with T set | The trap's entry, then the trace before its handler's first instruction | `exc.s` $080C |
+| Any exception with SSP odd | The first push is an address error, and that one's frame meets the same SSP: a double fault. The CPU halts and writes nothing | `mot_68000_bus_tb` ODD |
+| Bus error while a bus or address error's frame is stacked | Double bus fault: halt | `mot_68000_bus_tb` DBF |
+
+`BSR`, `JSR`, `RTS` and `RTR` in user mode on an odd USP take an address error at their
+first stack access and leave USP alone (`exc.s` $080D). In supervisor mode, as for `RTE`,
+the same access halts the CPU.
+
+The long frame's stacked PC:
+
+- **Address error:** where the 68000's PC stands when the access faults, checked against the
+  vectors (rev 1.35), and the access address with it.
+- **Bus error on a data cycle** (rev 1.45): the PC an address error on the same access would
+  stack, since the chip stops at the same point. Before, it was the instruction's own address,
+  which the manual rules out (2 to 10 bytes past it). `exc.s` $080E.
+- **Bus error on an instruction fetch:** the address of the instruction being fetched.
+
+Nothing here confirms these, for the vectors have no bus errors and no odd SP; the manual
+allows any value from 2 to 10 bytes past the instruction: the PC of a data bus error, of a
+read-modify-write's failed write (taken as the next instruction plus 2), and of a call or
+return on an odd USP (taken as the next instruction). On the chip, `JSR` on an odd USP reads
+its destination's first word before it faults; here it does not.
 
 ## Current State
 
@@ -481,7 +511,7 @@ Verification:
 E's phase after reset is unspecified in the manual; here E starts low. Not
 modelled: the RESET instruction's /RESET output (since added, with RESET, in
 memory-operand slice 8) and address error from an odd SSP during exception
-stacking.
+stacking (since added, rev 1.45).
 Byte transfers, first verified at the unit level, are now exercised by the
 byte-sized MOVE, ALU and bit instructions (memory-operand slices 1-3).
 
@@ -841,9 +871,9 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   instruction/addressing-mode combination). Complete, with seven documented exceptions.
 - Gate 14: prefetch-queue fidelity (two-word pipeline, branch/jump flush
   behaviour, self-modifying-code timing).
-- Gate 15: full exception priority and stack-frame fidelity (3-group priority
-  scheme with several causes pending at once, exact stacked PC and access
-  address for bus/address error; the long-format frame itself landed in Gate 8).
+- Gate 15: exception priority and stack-frame fidelity; done in rev 1.45 but for the
+  stacked PCs no reference confirms (see
+  [Exception Priority and Frames](#6-exception-priority-and-frames-gate-15)).
 - Gate 16: documented silicon-quirk reproduction (known MC68000 corner-case
   behaviour beyond the idealized datasheet model).
 - Gate 17: golden-reference verification (instruction-level test vectors
@@ -1968,6 +1998,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.45 | 2026-12-24 | _pending_ | **Gate 15: an odd stack pointer, and the PC in a bus error's frame.** The stack unit never looked at bit 0 of SP. Now any exception taken with SSP odd is a double fault, as on the chip (its first push is an address error, whose own frame meets the same SSP): the CPU halts and writes nothing. `BSR`, `JSR`, `RTS` and `RTR` in user mode on an odd USP take an address error at their first stack access. A bus error on a data cycle stacks the PC an address error on the same access would (new `r_ae_pc`), not the instruction's own address, which the User's Manual rules out. New tests: `exc.s` $080D-$0810, among them an address error with a trace owed and with an interrupt pending (both were right already), and eight causes with SSP odd in `mot_68000_bus_tb`; the core before this fails both files. The vectors have no odd SP and no bus errors, so these PCs follow the manual's range, not a measurement. `make regression`'s targets, `make -C sw ce` and `gate11_lint` pass; `make step_check` 317,500 of 317,500 in state and bus order; Gate 13 1,745 cases with the same seven known. | |
 | 1.44 | 2026-12-24 | `4bae9486` | **Gate 14: program words are read where the 68000 reads them; every SingleStepTests vector passes, in state and in bus order.** New `mot_68000_bus_schedule` gives, for each opcode, how many program words the chip has read before each of its data cycles; the prefetch reads up to that limit and the operand and stack units wait for it. A MOVE to memory from memory commits before its destination's words, JSR reads its target's first word before the pushes and the second after them, BSR both after them, an instruction that changes SR reads its two words again, longs go low word first where the chip does, and MOVEM's load reads its extra word. This also closes the last 120 state failures (the next opcode is in IR when a word MOVE to `-(An)` faults). `make step_check`: 317,500 of 317,500 in state (317,380) and in bus order (228,145). New `sw/tests/prefetch.s` (13 self-modifying-code checks; the core before this fails it). `mot_68000_step_tb` ends an instruction's time with its last bus cycle, since the boundary can now come before it, and counts the next address's two words as its own. `mot_68000_program_tb` stops on a branch to itself only when it reads A, A+2, A: a MOVE to SR's second read looked like one. `make regression`'s targets, `make -C sw ce`, `gate11_lint` pass; Gate 13 1,745 cases with the same seven known. Vivado, xc7z020, out of context: 10,684 LUTs (10,221), 26.7 ns longest path (29.2). OSU018 synthesis not rerun. | |
 | 1.43 | 2026-12-24 | `0b61698d` | **Gate 14: the vectors' bus cycles are checked in order; exception frames go out in the 68000's order.** `mot_68000_step_tb` compares every bus cycle of each SingleStepTests case with the vectors (kind, address, function code, strobes, write data): 50.7% matched on a sample before this revision, 228,145 of 317,500 (71.9%) now; the rest is where the prefetches fall among an instruction's data cycles. `mot_68000_stack_unit` pushes PC lo, SR, PC hi, and for the long frame then IR, access address lo, status word, access address hi (it went up from the lowest address). An interrupt pushes PC lo before its acknowledge cycle, SR and PC hi after it; the vectors have no interrupts, so that order is not checked against them. Frame contents and times are unchanged. `run_step_tests.py`, `run_regression.py` and `timing_regression.py` run their simulations in parallel. `make regression`'s targets and `gate11_lint` pass, `step_check` 317,380 as before, Gate 13 1,745 cases with the seven known. | |
 | 1.43 | 2026-12-22 | `23f4d8d6b` | **Routed layout picture on Nangate45.** New section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. | |
