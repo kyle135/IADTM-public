@@ -103,15 +103,16 @@ float followed in rev 1.40.
   [Cycle Timing (Gate 13)](#cycle-timing-gate-13)).
 - **Gates 14-18** are tracked together as `FEAT-054`.
 - **Gate 14:** done for everything the vectors cover (rev 1.44): see
-  [Bus Schedule (Gate 14)](#5-bus-schedule-gate-14). Left: the reads of an expired `DBcc`
-  (believed to include the branch target) and of a divide by zero, which the vectors leave out.
+  [Bus Schedule (Gate 14)](#5-bus-schedule-gate-14). The vectors leave out an expired `DBcc`
+  (its third read added in rev 1.46) and a divide by zero.
 - **Gate 15:** done but for what only a real chip can settle (rev 1.45): see
   [Exception Priority and Frames (Gate 15)](#6-exception-priority-and-frames-gate-15).
 - **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
   all 317,500 pass, state and bus order (rev 1.44). Interrupts, bus errors, divides by zero
   and an empty MOVEM mask are not in them. See
   [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
-- **Gates 16 and 18:** silicon quirks, and real software on a board.
+- **Gate 16:** done (rev 1.46): see [Silicon Quirks (Gate 16)](#7-silicon-quirks-gate-16).
+- **Gate 18:** real software on a board.
 
 ### 4. Tooling notes
 
@@ -204,6 +205,37 @@ allows any value from 2 to 10 bytes past the instruction: the PC of a data bus e
 read-modify-write's failed write (taken as the next instruction plus 2), and of a call or
 return on an odd USP (taken as the next instruction). On the chip, `JSR` on an odd USP reads
 its destination's first word before it faults; here it does not.
+
+### 7. Silicon Quirks (Gate 16)
+
+What the MC68000 does that its manual leaves out or leaves undefined, or that later members of
+the family do differently. "Vectors" are SingleStepTests/m68000 cases (`make step_check`); each
+entry has a directed test as well, in `sw/tests/quirk.s` unless another is named.
+
+| Quirk | Known from | Test |
+| --- | --- | --- |
+| `CLR`, `Scc` and `MOVE SR,<ea>` read memory before they write it | Vectors | $1100 |
+| `MOVE SR,<ea>` is not privileged (it is from the 68010 on) | Manual | $1101 |
+| `MOVE <ea>,CCR` reads a word, so an odd address faults | Vectors | $1102 |
+| `MOVEM` to registers reads one word past the last one it loads | Vectors | $1103 |
+| `MOVEM` with its own An in the list: `-(An)` stores An as it was, `(An)+` ends with the final address and not the loaded value; a word load sign-extends into data registers too | Vectors, manual | $1104 |
+| `MOVE.L` to `-(An)`, and long read-modify-writes, write the low word first | Vectors | $1105 (`MOVE.L`) |
+| `ABCD`, `SBCD`, `NBCD` with digits above 9, and their undefined N and V | Vectors | $1106 |
+| A divide overflow sets N and V, clears Z and C, and keeps Dn | Vectors | $1107 |
+| `CHK` clears Z, V and C, and N when it doesn't trap | Vectors | $1108 |
+| Shift counts are modulo 64; a count of 0 clears C, but `ROXL`/`ROXR` copy X to it | Manual | $1109 |
+| A byte pushed or popped with A7 moves it by 2 | Manual | $110A |
+| `LINK A7` pushes A7 as it was before the push | Vectors | $110B |
+| The brief extension word's bits 10-8 (the 68020's) are ignored | Vectors | $110C |
+| Address bits 31-24 don't leave the chip | Manual | $110D |
+| Unused SR bits read as 0 | Vectors | $110E |
+| `BTST Dn` takes an immediate or PC-relative destination | Manual | $110F |
+| A `DBcc` whose count runs out reads one word at its destination and drops it | Manual's 14(3/0); the address is inferred | $1110 |
+| Self-modifying code runs the words already prefetched | Vectors | `prefetch.s` |
+| TAS holds `/AS` through its read and write | Manual | `mot_68000_bus_tb` |
+
+An expired `DBcc` with an odd destination doesn't make that read; the chip probably takes an
+address error there.
 
 ## Current State
 
@@ -1998,6 +2030,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.46 | 2026-12-24 | _pending_ | **Gate 16: the chip's quirks, listed, each with a directed test.** [Silicon Quirks](#7-silicon-quirks-gate-16) has 19 entries with where each is known from; the new `sw/tests/quirk.s` covers 17, `prefetch.s` and `mot_68000_bus_tb` the others. The core had all but one right, most of them since the vectors corrected it. The one: a `DBcc` whose count runs out makes three reads (the manual's 14(3/0)) and this core made two. It now reads one word at its destination and drops it (new `X_DB` state); the vectors have no such case, so the address is inferred from the count of reads. Seven faults put into the core on purpose are each caught by `quirk.s`. `make regression`'s targets, `make -C sw ce` and `gate11_lint` pass; `make step_check` 317,500 of 317,500 in state and bus order; Gate 13 1,745 cases with the same seven known. | |
 | 1.45 | 2026-12-24 | `9b4e0724` | **Gate 15: an odd stack pointer, and the PC in a bus error's frame.** The stack unit never looked at bit 0 of SP. Now any exception taken with SSP odd is a double fault, as on the chip (its first push is an address error, whose own frame meets the same SSP): the CPU halts and writes nothing. `BSR`, `JSR`, `RTS` and `RTR` in user mode on an odd USP take an address error at their first stack access. A bus error on a data cycle stacks the PC an address error on the same access would (new `r_ae_pc`), not the instruction's own address, which the User's Manual rules out. New tests: `exc.s` $080D-$0810, among them an address error with a trace owed and with an interrupt pending (both were right already), and eight causes with SSP odd in `mot_68000_bus_tb`; the core before this fails both files. The vectors have no odd SP and no bus errors, so these PCs follow the manual's range, not a measurement. `make regression`'s targets, `make -C sw ce` and `gate11_lint` pass; `make step_check` 317,500 of 317,500 in state and bus order; Gate 13 1,745 cases with the same seven known. | |
 | 1.44 | 2026-12-24 | `4bae9486` | **Gate 14: program words are read where the 68000 reads them; every SingleStepTests vector passes, in state and in bus order.** New `mot_68000_bus_schedule` gives, for each opcode, how many program words the chip has read before each of its data cycles; the prefetch reads up to that limit and the operand and stack units wait for it. A MOVE to memory from memory commits before its destination's words, JSR reads its target's first word before the pushes and the second after them, BSR both after them, an instruction that changes SR reads its two words again, longs go low word first where the chip does, and MOVEM's load reads its extra word. This also closes the last 120 state failures (the next opcode is in IR when a word MOVE to `-(An)` faults). `make step_check`: 317,500 of 317,500 in state (317,380) and in bus order (228,145). New `sw/tests/prefetch.s` (13 self-modifying-code checks; the core before this fails it). `mot_68000_step_tb` ends an instruction's time with its last bus cycle, since the boundary can now come before it, and counts the next address's two words as its own. `mot_68000_program_tb` stops on a branch to itself only when it reads A, A+2, A: a MOVE to SR's second read looked like one. `make regression`'s targets, `make -C sw ce`, `gate11_lint` pass; Gate 13 1,745 cases with the same seven known. Vivado, xc7z020, out of context: 10,684 LUTs (10,221), 26.7 ns longest path (29.2). OSU018 synthesis not rerun. | |
 | 1.43 | 2026-12-24 | `0b61698d` | **Gate 14: the vectors' bus cycles are checked in order; exception frames go out in the 68000's order.** `mot_68000_step_tb` compares every bus cycle of each SingleStepTests case with the vectors (kind, address, function code, strobes, write data): 50.7% matched on a sample before this revision, 228,145 of 317,500 (71.9%) now; the rest is where the prefetches fall among an instruction's data cycles. `mot_68000_stack_unit` pushes PC lo, SR, PC hi, and for the long frame then IR, access address lo, status word, access address hi (it went up from the lowest address). An interrupt pushes PC lo before its acknowledge cycle, SR and PC hi after it; the vectors have no interrupts, so that order is not checked against them. Frame contents and times are unchanged. `run_step_tests.py`, `run_regression.py` and `timing_regression.py` run their simulations in parallel. `make regression`'s targets and `gate11_lint` pass, `step_check` 317,380 as before, Gate 13 1,745 cases with the seven known. | |

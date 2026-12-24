@@ -154,7 +154,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [3:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP, X_LATE} xs_t;
+    typedef enum logic [3:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP, X_LATE, X_DB} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -277,6 +277,7 @@ module mot_68000
     logic [ 1:0] w_mp_top;                      // Byte index of the first transfer: 3 (.L) or 1 (.W)
     logic [31:0] w_mp_base;                     // Ay + d16
     logic        w_mp_go;                       // Retire: the first transfer starts
+    logic        w_db_go;                       // Retire: an expired DBcc reads its destination
     logic        w_mp_fin;                      // A transfer completed (X_MP)
     logic        w_mp_done;                     // ...and it was the last one
     logic        w_mp_xfer;                     // A transfer starts
@@ -1106,6 +1107,11 @@ module mot_68000
                              !w_ea_adr[0];
     assign w_exec_dbcc     = r_retire && w_dec_is_dbcc;
     assign w_exec_dbcc_decrement = w_exec_dbcc && !w_cond_true;
+    // When the count runs out the 68000 has started at the destination already: it reads one
+    // word there, drops it, and goes on to the next instruction (the manual's 14(3/0), Gate
+    // 16). An odd destination is not read here.
+    assign w_db_go         = w_exec_dbcc_decrement && (w_dbcc_next_word == 16'hFFFF) &&
+                             !w_branch_target[0];
     assign w_exec_dbcc_branch    = w_exec_dbcc_decrement && (w_dbcc_next_word != 16'hFFFF);
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
@@ -1164,7 +1170,7 @@ module mot_68000
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
     assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq || w_md_seq);
     assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go ||
-                            w_exec_reset || w_mp_go;
+                            w_exec_reset || w_mp_go || w_db_go;
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     // A last write ends the instruction as soon as it can't fail, two states before it
     // completes: the next one's first data cycle can then follow it with no idle clock.
@@ -1181,7 +1187,8 @@ module mot_68000
                             (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
     assign w_xs_done      = (w_xs_rd_done && !w_md && !w_xy && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
                             w_xs_wr_done || w_mm_done || w_md_fin || (w_xy_exec && w_xy_cmpm) ||
-                            ((r_xs == X_RST) && (r_rst_cnt == 8'd1) && !w_rst_wait) || w_mp_done;
+                            ((r_xs == X_RST) && (r_rst_cnt == 8'd1) && !w_rst_wait) || w_mp_done ||
+                            ((r_xs == X_DB) && w_opu_done);
     assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start || w_xy_rd1;
     assign w_op_wr_start  = w_xs_wr_start || w_stk_wr_start;
     assign w_opaddr_err   = (w_xs_gen && w_ea_is_memory && w_src_misaligned) ||
@@ -1230,7 +1237,8 @@ module mot_68000
                     :  (w_ea_predec && (w_ea_size != 2'b10))           ? 32'd2 : 32'd0);
         else if (w_dec_is_jmp)                              // JMP: the instruction + 2
             w_ae_pc = src_base;
-        else if (w_dec_is_jsr || w_dec_is_bsr || w_dec_is_rts || w_dec_is_rtr || w_dec_is_rte)
+        else if (w_dec_is_jsr || w_dec_is_bsr || w_dec_is_rts || w_dec_is_rtr || w_dec_is_rte ||
+                 w_dec_is_dbcc)
             w_ae_pc = w_fc_next_pc;
         else if (w_mv)                                      // (xxx).L from memory: 2 short of it
             w_ae_pc = w_fc_next_pc + ((w_dst_ea_num_ext_words == 2'd0) ? 32'd2 : 32'd0)
@@ -1326,6 +1334,7 @@ module mot_68000
                         else if (w_md_start)    r_xs <= X_MD;
                         else if (w_exec_reset)  r_xs <= X_RST;
                         else if (w_mp_go)       r_xs <= X_MP;
+                        else if (w_db_go)       r_xs <= X_DB;
                 X_SRC:  if (w_opu_err || w_late_err) r_xs <= X_IDLE;
                         else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : r_late ? X_LATE : w_xs_wr_start ? X_DST
                                                       : w_md_start ? X_MD : X_IDLE;
@@ -1336,6 +1345,7 @@ module mot_68000
                 X_MD:   if (w_md_done)               r_xs <= X_IDLE;
                 X_RST:  if (r_rst_cnt == 8'd1 && !w_rst_wait) r_xs <= X_IDLE;
                 X_MP:   if (w_opu_err || w_mp_done)  r_xs <= X_IDLE;
+                X_DB:   if (w_opu_err || w_opu_done) r_xs <= X_IDLE;
                 X_LATE: if (w_late_err)              r_xs <= X_IDLE;
                         else if (w_mv_wr_go)         r_xs <= w_xs_wr_start ? X_DST : X_IDLE;
                 default: r_xs <= X_IDLE;
@@ -3287,16 +3297,16 @@ module mot_68000
         .i_rst_n            ( i_rst_n                ),
         .i_ce               ( i_ce                   ),
         .i_start            ( w_op_rd_start || w_op_wr_start || w_mm_xfer || w_xy_rd2 || w_xy_wr_start ||
-                              w_mp_xfer ),
+                              w_mp_xfer || w_db_go ),
         .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) || w_xy_wr_start ||
                               (w_mp_xfer && w_mp_store) ),
         .i_size             ( w_mp ? 2'b00 : (w_stk_push || w_ul_pop) ? 2'b10 : w_xy ? w_xy_size
-                            : (w_mm_xfer && w_mm_xx) ? 2'b01 : w_ea_size ),
+                            : ((w_mm_xfer && w_mm_xx) || w_db_go) ? 2'b01 : w_ea_size ),
         // A long goes low word first in ADDX, SUBX, to -(An) in MOVE and MOVEM, and when a
         // read-modify-write form writes its result
         .i_low_first        ( (w_xy && !w_xy_cmpm) || (w_mm_xfer && w_ea_predec) ||
                               (w_xs_wr_start && (w_mv ? w_dst_ea_predec : 1'b1)) ),
-        .i_adr              ( w_mp_xfer ? w_mp_xadr : w_xy_rd1 ? w_xy_adr_y : w_xy_rd2 ? w_xy_adr_x : w_xy_wr_start ? r_xadr
+        .i_adr              ( w_db_go ? w_branch_target : w_mp_xfer ? w_mp_xadr : w_xy_rd1 ? w_xy_adr_y : w_xy_rd2 ? w_xy_adr_x : w_xy_wr_start ? r_xadr
                             : w_stk_wr_start ? w_sp_new : w_ul_rd_start ? w_sel_a_ea
                             : w_mm_xfer ? w_mm_xadr
                             : w_xs_rd_start ? w_ea_adr : w_mv ? w_dst_ea_adr : r_xadr ),
@@ -3306,7 +3316,7 @@ module mot_68000
                             : w_mm ? w_mm_regval
                             : w_mv ? w_mv_value : w_sm ? w_shift_result : w_bo ? w_bit_result
                                                   : w_sx ? w_sx_wdat : w_alu_result ),
-        .i_program          ( (w_xs_rd_start || (w_mm_xfer && w_mm_load)) && w_ea_pc_rel ),
+        .i_program          ( ((w_xs_rd_start || (w_mm_xfer && w_mm_load)) && w_ea_pc_rel) || w_db_go ),
         .i_abort            ( w_late_err             ),
         .o_bus_req          ( w_opu_bus_req          ),
         .o_bus_wr           ( w_opu_bus_wr           ),
