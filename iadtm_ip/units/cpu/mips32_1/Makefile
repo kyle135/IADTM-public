@@ -233,6 +233,13 @@ verilator_address_check:
 	for s in 1 2 3 4; do ./obj_dir_address/sim +SEED=$$s || exit 1; done | tee address_check.log
 	@test $$(grep -c 'SIMULATION PASS' address_check.log) = 4
 
+# Random programs on the core with FAST_ADD 0 and 1 side by side, which must drive the same buses
+# in every clock
+verilator_fast_add_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_fast_add_tb -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_fast_add -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_fast_add_tb.sv
+	for s in 1 2 3 4; do ./obj_dir_fast_add/sim +SEED=$$s || exit 1; done | tee fast_add_check.log
+	@test $$(grep -c 'SIMULATION PASS' fast_add_check.log) = 4
+
 # The directed benches on the core as asic_top sets it: ADDRESS_PIPE = 1, MULTIPLY_PIPE = 1 in the
 # bench that has it, and FAST_ADD = 1 through a copy of mips32_1.sv, since the benches leave it alone
 ASIC_BENCHES := branch r2 refill cop2 tlb ejtag options exception
@@ -329,7 +336,7 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_address_check verilator_asic_core_check verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_address_check verilator_fast_add_check verilator_asic_core_check verilator_core_lint synthesize_design
 
 .PHONY: xilinx_pnr
 xilinx_pnr:
