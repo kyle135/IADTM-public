@@ -2444,16 +2444,20 @@ the same steps, against the `FAST_ADD = 1` row:
 
 ### 9.3 Place and Route (FPGA)
 
-The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-20
-(RTL of `28006fb7`; `make xilinx_pnr`, script [`pnr_vivado.tcl`](syn/pnr_vivado.tcl)):
+The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
+(RTL of `5c9f1a5a`, rev 7.91; `make xilinx_pnr`, script [`pnr_vivado.tcl`](syn/pnr_vivado.tcl)):
 
 | Build | Clock asked | Setup slack | Hold slack | Shortest period | Slice LUTs | Registers | DSPs |
 |-------|-------------|-------------|------------|-----------------|------------|-----------|------|
-| Default | 27 ns | +0.029 ns (met) | +0.096 ns | 27.0 ns (37.1 MHz) | 16,335 | 8,020 | 6 |
-| `FPU_ENABLE = 0` | 27 ns | +0.033 ns (met) | +0.108 ns | 27.0 ns (37.1 MHz) | 8,912 | 5,881 | 4 |
-| Default | 26 ns | **-0.027 ns** (missed) | +0.146 ns | 26.0 ns (38.4 MHz) | 16,371 | 8,020 | 6 |
-| `FPU_ENABLE = 0` | 26 ns | **-0.013 ns** (missed) | +0.113 ns | 26.0 ns (38.4 MHz) | 8,984 | 5,886 | 4 |
-| Every 4KEc option | 33 ns | +0.001 ns (met) | +0.098 ns | 33.0 ns (30.3 MHz) | 27,944 | 12,626 | 7 |
+| Default | 27 ns | +0.154 ns (met) | +0.098 ns | 26.8 ns (37.2 MHz) | 16,340 | 7,986 | 6 |
+| `FPU_ENABLE = 0` | 27 ns | +0.015 ns (met) | +0.101 ns | 27.0 ns (37.1 MHz) | 8,826 | 5,843 | 4 |
+| Default | 26 ns | +0.032 ns (met) | +0.134 ns | 26.0 ns (38.5 MHz) | 16,464 | 7,986 | 6 |
+| `FPU_ENABLE = 0` | 26 ns | +0.353 ns (met) | +0.134 ns | 25.6 ns (39.0 MHz) | 8,891 | 5,843 | 4 |
+| Every 4KEc option | 33 ns | +0.125 ns (met) | +0.132 ns | 32.9 ns (30.4 MHz) | 28,294 | 12,632 | 7 |
+
+On 2026-12-20 (`28006fb7`) the same five gave +0.029, +0.033, **-0.027**, **-0.013** and +0.001 ns
+of setup slack: 26 ns was just missed then and is met now. Each row is one run, and changes this small
+can be placement alone.
 
 "Every 4KEc option" is `N=32 COP2_ENABLE=1 SHADOW_SETS=4 EIC_ENABLE=1 EJTAG=1 MIPS16=1
 SMALL_PAGES=1`; for example:
@@ -2465,7 +2469,7 @@ make xilinx_pnr PNR_TAG=nofpu PNR_PERIOD=27 PNR_PARAMS="FPU_ENABLE=0"
 - **What is timed:** register to register inside the core, slow corner. Paths from and to the
   ports are not, as their other half is in the system around the core, so a system can be slower.
   The FPU's results get the 25 cycles they are held in EX, as in the board builds.
-- **The FPU costs space, not speed:** 7,400 LUTs, and the same shortest period without it.
+- **The FPU costs space, not speed:** 7,500 LUTs, and nearly the same shortest period without it.
 - **The longest path**, default build at 26 ns: the data TLB translates an address, the address is compared
   with the LL reservation (`sc_fail_c`), and SC's result is forwarded to the next instruction's
   multiplier, all in one clock. With every option on it is in the MIPS16e expander, from the
@@ -2476,7 +2480,7 @@ The same core inside the board builds, from their own routed reports:
 
 | Build | CPU clock | Shortest period of that clock | Date |
 |-------|-----------|-------------------------------|------|
-| ML505, one core (XC5VLX50T-1, ISE) | 40 ns, met | 39.9 ns | 2026-12-24 |
+| ML505, one core (XC5VLX50T-1, ISE, `MAP_SEED = 2`) | 40 ns, met | 38.3 ns | 2026-12-24 |
 | QMTECH, four cores (EP4CGX150 -7, Quartus) | 40 ns, met | 34.3 ns (29.19 MHz) | 2026-12-01, an older core |
 | A-E4GX75, one core (EP4CGX75 -7, Quartus) | 40 ns, met | 35.4 ns (4.62 ns slack) | 2026-11-29, an older core |
 

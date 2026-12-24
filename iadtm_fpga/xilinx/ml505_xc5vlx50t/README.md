@@ -830,6 +830,9 @@ default is 1. Shortest system clock period in ns, on the same logic outside the 
 | 1 | 38.644 | 39.853 | not run yet |
 | 2 | 37.286 | 38.613 | 38.276 |
 | 3 | 39.355 | 39.913 | not run yet |
+| 4 | 37.444 | 39.189 | not run yet |
+
+`make netlist_check` passes on the CPU of `0398e999` as well.
 
 A seed that suits one netlist need not suit the next: after a change that misses 40 ns,
 try others with `make timing MAP_SEED=n` (delete `build/ml505_map.ncd` first).
