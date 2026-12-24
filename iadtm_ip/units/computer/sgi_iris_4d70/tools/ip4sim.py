@@ -174,6 +174,7 @@ class Ds1215:
 
 
 class IP4(ip7sim.Machine):
+    ISOLATE_UNCACHED = True                                 # the PROM flushes a kseg1 disk buffer this way
     CPUCFG_MAIL, CPUCFG_SIN, CPUCFG_RPAR, CPUCFG_SLA, CPUCFG_BAD = 0x100, 0x200, 0x400, 0x800, 0x2000
 
     def __init__(self, prom, ram_mb=8, io_log=None, console_input=b'', nvram=None):

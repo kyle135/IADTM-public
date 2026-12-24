@@ -201,7 +201,7 @@ switch).
 
 ## How far the PROM runs in the model
 
-On 2026-11-24, `ip7sim.py --ram 8 --unmapped zero`, one CPU, 260 million instructions
+On 2026-11-24, and again on 2026-12-24 with the same output, `ip7sim.py --ram 8 --unmapped zero`, one CPU, 260 million instructions
 (about ten minutes). The output matches the real board's capture line for line, up to
 where the monitor would start:
 
@@ -254,7 +254,9 @@ Each of these was found because a diagnostic failed until the model did it:
   cached store to a ROM address stays in the D-cache (the MP cache test keeps
   variables there).
 - **Cache isolation (IsC) affects only cacheable accesses.** The PROM keeps its stack
-  in kseg1 while the cache is isolated.
+  in kseg1 while the cache is isolated. The 4D/70's PROM needs the opposite, so it is a
+  setting of each model, `ISOLATE_UNCACHED`; which of the two an R2000 or R3000 does, or
+  whether the boards differ, is not known.
 - **Status.CM follows the last D-cache load**, isolated or not: set on a miss, cleared
   on a hit.
 - **Status.SwC swaps the caches for data accesses**, isolated or not.

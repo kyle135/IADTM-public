@@ -79,6 +79,10 @@ class Duart2681:
             self.opr &= ~v
 
 class Machine:
+    # With the cache isolated, do uncached loads and stores go to it as well? The IP7 PROM's cache
+    # test keeps its stack in kseg1 meanwhile, so not here; the IP4 PROM needs it (ip4sim.py).
+    ISOLATE_UNCACHED = False
+
     def __init__(self, prom, ram_mb=16, cpu=0, io_log=None, console_input=b''):
         self.prom = prom
         self.main = ram_mb << 20
@@ -302,7 +306,7 @@ class Machine:
         pa, cached = self.translate(va, False)
         sh = (4 - size - (pa & 3)) * 8
         mask = (1 << (8 * size)) - 1
-        if self.status & 0x10000:                        # IsC: every load comes from the D-cache, kseg1 too (MAME)
+        if self.status & 0x10000 and (cached or self.ISOLATE_UNCACHED):  # IsC: loads come from the D-cache
             data, tag = self.cache_for_data()
             i = (pa >> 2) & (len(data) - 1)
             if tag[i] != pa >> 2:
@@ -347,7 +351,7 @@ class Machine:
             raise Exc(5)
         pa, cached = self.translate(va, True)
         v &= (1 << (8 * size)) - 1
-        if self.status & 0x10000:                        # isolated: every store reaches the cache only, kseg1 too
+        if self.status & 0x10000 and (cached or self.ISOLATE_UNCACHED):  # IsC: stores reach the cache only
             data, tag = self.cache_for_data()
             i = (pa >> 2) & (len(data) - 1)
             if size == 4:

@@ -106,8 +106,8 @@ raises interrupt 5 for reads too; the PROM's wording says that is not how the bo
   PROM flushes a disk buffer that it reached through kseg1 by isolating the cache and
   storing a byte to each word; when those stores reached memory they cleared the top
   byte of a pointer beside the buffer, and the first disk boot took a UTLB miss at
-  `0xBFC1_C84C`. The fix is in the shared core (`ip7sim.py`), so it changes the 4D/340
-  model too.
+  `0xBFC1_C84C`. The 4D/340's PROM needs the opposite, so `ISOLATE_UNCACHED` in the shared
+  core (`ip7sim.py`) is on for this model only.
 - **Exception PC on FPU interrupts.** The R2010 reports exceptions on CPU interrupt 3
   (Cause bit 13), and the interrupt stops the FP instruction that raised it: EPC points
   at that instruction, and the PROM's handler steps over it (EPC + 4).
