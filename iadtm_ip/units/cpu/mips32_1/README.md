@@ -2445,7 +2445,9 @@ the same steps, against the `FAST_ADD = 1` row:
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
-(RTL of `5c9f1a5a`, rev 7.91; `make xilinx_pnr`, script [`pnr_vivado.tcl`](syn/pnr_vivado.tcl)):
+(`make xilinx_pnr`, script [`pnr_vivado.tcl`](syn/pnr_vivado.tcl)). The RTL is rev 7.91 for the
+first row, 7.92 for the second, 7.92 or 7.93 for the last and 7.93 for the two at 26 ns; those
+revisions are meant to give the same logic in these builds (7.92's new option is off):
 
 | Build | Clock asked | Setup slack | Hold slack | Shortest period | Slice LUTs | Registers | DSPs |
 |-------|-------------|-------------|------------|-----------------|------------|-----------|------|
