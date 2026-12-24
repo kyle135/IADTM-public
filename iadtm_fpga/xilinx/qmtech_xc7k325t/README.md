@@ -4,15 +4,16 @@
 > [central issue index](../../../ISSUES.md).
 
 Vivado board support for QMTECH's Kintex-7 development board, which is to take over from the
-[ZedBoard](../zedboard_xc7z020/README.md) for the consoles that need external memory. Two
-images so far: a board shell (LEDs and buttons) and a test of the whole DDR3. No console
+[ZedBoard](../zedboard_xc7z020/README.md) for the consoles that need external memory. Three
+images so far: a board shell (LEDs and buttons), a test of the whole DDR3, and a latency
+measurement of the [memory port](#the-memory-port) that the consoles will use. No console
 runs here yet; the order for moving them is [below](#moving-the-consoles-over).
 
 ## Platform Summary
 
 | Field | Value |
 | --- | --- |
-| **Status** | New (2026-12-24). The board is on order. Both images pass their benches; neither has been through Vivado, and nothing has run on hardware. |
+| **Status** | New (2026-12-24). The board is on order. The three images and the memory port pass their benches; none has been through Vivado, and nothing has run on hardware. |
 | **Maturity** | **Simulation Verified** (our RTL; the DDR3 controller itself is Vivado's and is not simulated here) |
 | **Project path** | `iadtm_fpga/xilinx/qmtech_xc7k325t/` |
 | **Board** | QMTECH XC7K325T Development Board, schematic of 2023-11-20. QMTECH's XC7K325T *core* board is a different board with other pins. |
@@ -50,6 +51,7 @@ Saturn (CHANGELOG 7.02) 44,339 and 133. Either is about a quarter of this part's
 | --- | --- | --- |
 | `IMAGE=shell` (default) | [`hdl/fpga_top.sv`](hdl/fpga_top.sv) | D7 blinks at 1 Hz; D2 is on while SW2 is held, D3 while SW3 is held. No vendor IP but one MMCM. |
 | `IMAGE=ddr3` | [`hdl/ddr3_test_top.sv`](hdl/ddr3_test_top.sv) | D7 blinks; D2 on: the DDR3 controller has calibrated; D3 on: at least one pass over all 256 MB and no error; D3 blinking fast: an error or a stall. SW2 starts again, SW3 injects one error. `make read IMAGE=ddr3` prints the results. |
+| `IMAGE=probe` | [`hdl/hp_probe_top.sv`](hdl/hp_probe_top.sv) | The memory port with the Saturn's latency probe on each side. D7 blinks; D2 on: calibrated; D3 on: both probes finished without an error, blinking fast: an error. SW2 starts again. `make read IMAGE=probe` prints the latencies. |
 
 ```text
  50 MHz (F22) -> qk7_clk_rst: MMCM (VCO 1000 MHz) -+-> 25 MHz: LEDs, buttons, resets
@@ -65,10 +67,12 @@ Saturn (CHANGELOG 7.02) 44,339 and 133. Either is about a quarter of this part's
 | [`hdl/ddr3_mem_test.sv`](hdl/ddr3_mem_test.sv) | The memory test, on the controller's user port |
 | [`hdl/qk7_jtag_status.sv`](hdl/qk7_jtag_status.sv) | A read-only register on JTAG instruction USER1 |
 | [`mig/ddr3_mig.prj`](mig/ddr3_mig.prj) | The controller's settings and pins; Vivado generates the controller from it into `build/` |
-| [`qmtech_xc7k325t.xdc`](qmtech_xc7k325t.xdc), [`ddr3_test.xdc`](ddr3_test.xdc) | Constraints: shared, and the DDR3 image's own |
+| [`hdl/qk7_ddr3_hp.sv`](hdl/qk7_ddr3_hp.sv) | [The memory port](#the-memory-port), with `qk7_hp_bridge`, `qk7_hp_port`, `qk7_async_fifo`, `qk7_sync_fifo` and `qk7_jtag_mem` in it |
+| [`qmtech_xc7k325t.xdc`](qmtech_xc7k325t.xdc) | Constraints that all images share; [`ddr3_test.xdc`](ddr3_test.xdc) and [`hp_probe.xdc`](hp_probe.xdc) are those images' own |
+| [`ddr3_port.xdc`](ddr3_port.xdc) | Constraints for any image with the memory port |
 | [`qmtech_xc7k325t_master.xdc`](qmtech_xc7k325t_master.xdc) | Every usable pin, commented out, to copy from |
 | [`tcl/`](tcl/) | Vivado scripts: elaborate, controller, synthesis, implementation, load, read-out |
-| [`hvl/`](hvl/), [`sw/pin_check.py`](sw/pin_check.py) | Benches with models of the controller's user port and BSCANE2; the pin check |
+| [`hvl/`](hvl/), [`sw/pin_check.py`](sw/pin_check.py) | Benches with models of the controller's user port and BSCANE2, stand-ins for the consoles' memory models ([`hvl/standin/`](hvl/standin/)); the pin check |
 
 ### The memory test
 
@@ -96,6 +100,73 @@ is left out here. If Vivado's DRC or the generator objects, add
 
 The controller's settings are QMTECH's example (`Test04_DDR3`, built with Vivado 2018.3) with
 the debug port off. Its 47 pins, taken from the schematic here, are the same as in their file.
+
+## The memory port
+
+[`qk7_ddr3_hp`](hdl/qk7_ddr3_hp.sv) stands in for the ZedBoard's ARM side: the ports of
+`ps1_zedboard_ps7`, name for name, plus the 200 MHz clock, the controller's reset, an error flag
+and the DDR3's pins. The Saturn's wrapper has the same ports under `h0` and `h1`; a console with
+one port ties the other's off.
+
+```text
+ HP0 (AXI3, 64 bits) -> qk7_hp_port -+                                     DDR3
+ HP1 (AXI3, 64 bits) -> qk7_hp_port -+-> round robin -> Vivado's controller <-> 256 MB
+ JTAG USER4 ---------> qk7_jtag_mem -+   (qk7_hp_bridge)
+ console clock, up to 100 MHz   |    100 MHz (ui_clk)
+```
+
+- **What it takes:** INCR bursts of 1 to 16 beats of 8 bytes, any byte strobes, and narrow single
+  beats; reads answered in order. That is all the PS1, Saturn and TurboDuo ask for. Any other
+  burst gets SLVERR, writes nothing and sets `o_err`. Address bits 31 to 28 are dropped.
+- **Order:** a write is answered once the controller has taken its last command. The controller is
+  set to `Normal` ordering, which keeps requests to the same bank in order (UG586), so what one
+  port has been told is written, the other port reads.
+- **Neither port can block the other.** A read goes to the controller only when there is room for
+  its data, a write only when all of it is here.
+- **Reset:** `o_fclk_resetn` rises when the DDR3 has calibrated; hold the console in reset with it.
+- **Size:** about 2,000 LUTs (780 of them small RAMs) and 1,940 flip-flops without the
+  controller, no block RAM (Yosys 0.72).
+
+To use it, add `$(PORT_SOURCES)` and `ddr3_port.xdc` to an image as `IMAGE=probe` does.
+
+### Latency
+
+The number that decides how fast the PS1 and the Saturn run is a read's first beat. The
+ZedBoard's HP0 gave it in **247 ns** on average. In simulation at 57 MHz the port needs **about
+300 ns, and that rests on an assumption**: 24 user clocks (240 ns) for the controller itself, for
+which AMD's guide gives no figure. The bridge and both clock crossings add about 60 ns.
+
+| The controller's own latency, assumed | First beat on the console's side |
+| ---: | ---: |
+| 16 clocks | 225 ns |
+| **24 clocks** | **301 ns** |
+| 32 clocks | 385 ns |
+
+It would have to be 18 or 19 clocks to match the ZedBoard. The one published measurement found,
+[ZipCPU's](https://zipcpu.com/zipcpu/2025/05/28/memtest.html) on another Kintex-7, has 26 to 28
+for this controller through its AXI side, and about 11 for the open-source UberDDR3, which is the
+thing to try if this one proves too slow. A single write's answer takes about 90 ns, against 140 on the
+ZedBoard. Bandwidth is not the limit: both ports flat out at 57 MHz got 855 MB/s writing and 905
+reading, of the 914 that the port's clock has.
+
+`make read IMAGE=probe` measures it on the board: HP0 alone, HP1 alone and both at once, least,
+most and mean of 2,560 accesses of each kind, in the units of the ZedBoard's measurement. Its last
+line gives the value of `UI_LAT` for [`hvl/qk7_ui_model.sv`](hvl/qk7_ui_model.sv), which replaces
+the assumption in every bench.
+
+### Files over JTAG
+
+In place of `xsdb`, for any running image with the memory port; hold the console in reset
+meanwhile. A load is read back and compared.
+
+```bash
+make load FILES="bios.bin@0x01200000 game.bin@0x02000000"
+make dump ADR=0x01200000 BYTES=524288 FILE=dump.bin
+make gpio VALUE=0x1             # write the 64 GPIO bits, read the 64 that come back
+```
+
+At the cable's 30 MHz the wire alone takes 0.3 s a megabyte each way; what Vivado and the cable
+add is not known yet.
 
 ## Pins and headers
 
@@ -154,12 +225,15 @@ make bit XILINX_VIVADO_HOME=<path to>/2026.1/Vivado
 
 ```bash
 cd iadtm_fpga/xilinx/qmtech_xc7k325t
-make sim_check                  # pins, both benches; no Vivado needed
+make sim_check                  # pins and every bench of this folder; no Vivado needed
 make bit                        # the shell
 make program
 make bit     IMAGE=ddr3
 make program IMAGE=ddr3
 make read    IMAGE=ddr3
+make bit     IMAGE=probe
+make program IMAGE=probe
+make read    IMAGE=probe        # the memory port's latency
 ```
 
 `tcl/impl.tcl` writes no bitstream if setup or hold slack is negative. Connect the cable to J1 by
@@ -170,8 +244,11 @@ its labels, pin 1 first: 3V3 (the cable's VREF), GND, TCK, TDO, TDI, TMS. Loads 
 | `make verilog`, `synth`, `bit`, `timing` | Elaborate, synthesise, implement, print the timing summary, for `IMAGE` |
 | `make program` | Load the image over JTAG (`HW_SERVER=host:port` for a remote one) |
 | `make read IMAGE=ddr3` | Print the memory test's results twice, a second apart |
-| `make sim_check` | `pin_check`, `verilator_smoke` (shell) and `ddr3_check` (memory test) |
-| `make verilator_lint` | Both benches with `-Wall` |
+| `make read IMAGE=probe` | Measure the memory port's latency (`RUNS=10`) |
+| `make load`, `dump`, `gpio` | [Files over JTAG](#files-over-jtag) |
+| `make sim_check` | `pin_check`, `verilator_smoke` (shell), `ddr3_check` (memory test), `port_check` (the bridge), `jtag_check` and `probe_check` (the board's Tcl scripts against the RTL; they need `tclsh`) |
+| `make console_check` | The consoles' own memory benches on the port (about ten minutes) |
+| `make verilator_lint` | Two benches and the probe image with `-Wall` |
 
 ## Gates
 
@@ -183,6 +260,8 @@ its labels, pin 1 first: 3V3 (the cable's VREF), GND, TCK, TDO, TDI, TMS. Loads 
 - [ ] **Gate 3 - Modules:** the DVI test pattern on J11, a controller on J12, the SD card on J13, and
       a tone from whatever JP5 gets.
 - [ ] **Gate 4 - Memory port:** the ZedBoard's HP ports replaced (step 1 below), its latency measured.
+      Written and simulated 2026-12-24. Still open: `make bit IMAGE=probe` meets timing; D3 comes on;
+      `make read IMAGE=probe` gives the latency without an error; `make load` works on the cable.
 - [ ] **Gate 5 - Flash:** the FPGA configures itself from the S25FL128L at power-up.
 
 ## Moving the consoles over
@@ -191,9 +270,9 @@ What the ZedBoard gave the consoles, and what stands in for it here:
 
 | On the ZedBoard | Here |
 | --- | --- |
-| PS DDR through `S_AXI_HP0` and `HP1` (AXI3, 64 bits, on the console's clock) | A bridge from two such ports to the controller's user port, with the clock crossing the PS did inside |
-| `ps7_init` and files written into the DDR over `xsdb` before the bitstream | The controller calibrates by itself. The files come from the SD card (`zedboard_sd_loader` with `zedboard_ddr_writer`, plain RTL), or over JTAG through a small writer |
-| EMIO GPIO read-outs (`ps1_perf.tcl`, `ss_read.tcl`), and the A9 reading the DDR | `qk7_jtag_status`, and the same JTAG writer for reading |
+| PS DDR through `S_AXI_HP0` and `HP1` (AXI3, 64 bits, on the console's clock) | [`qk7_ddr3_hp`](#the-memory-port): a bridge from two such ports to the controller's user port, with the clock crossing the PS did inside |
+| `ps7_init` and files written into the DDR over `xsdb` before the bitstream | The controller calibrates by itself. The files come from the SD card (`zedboard_sd_loader` with `zedboard_ddr_writer`, plain RTL), or [over JTAG](#files-over-jtag) (`qk7_jtag_mem`) |
+| EMIO GPIO read-outs (`ps1_perf.tcl`, `ss_read.tcl`), and the A9 reading the DDR | `make gpio` and `make dump`: the same JTAG module |
 | VGA port | DVI on J11 (`display/dvi`, `SERIES7`), after the scan doubler or scan-out each console has |
 | ADAU1761 codec | The JP5 module |
 | Eight switches, five buttons, eight LEDs, OLED | Two buttons and three LEDs: volume, scanlines and the like move to the controller, or to JP5 |
@@ -201,11 +280,10 @@ What the ZedBoard gave the consoles, and what stands in for it here:
 The addresses fit: the PS1's and the Saturn's memories are below `0x0300_0000`, and the TurboDuo's
 single block at `0x1000_0000` wraps to 0 when the bridge drops the bits above 256 MB.
 
-1. **The memory port.** One module with the ports of `ps1_zedboard_ps7`, so the tops hardly
-   change, tested against the same benches and models as the consoles use now, then its read
-   latency measured as the Saturn's probe did. That number decides how fast the PS1 and the Saturn
-   run: the ZedBoard's HP0 gave the first beat in 247 ns on average. The bandwidth is not the
-   worry: 1.6 GB/s at most, against 0.54 GB/s for both of the PS1's ports flat out.
+1. **The memory port.** Written, and passing the consoles' own benches in simulation
+   ([above](#the-memory-port)); no console's top uses it yet. Its latency on the board decides how
+   fast the PS1 and the Saturn run: 247 ns on the ZedBoard, about 300 ns here if the controller is
+   as slow as assumed.
 2. **TurboDuo**, first console. 7,517 LUTs and one memory port, so it tries the picture, sound, SD
    card, controllers and the port with the least else to go wrong.
 3. **PS1.** Both ports, and the BIOS already loads from the SD card. The LUTs it lacked on the
@@ -229,11 +307,36 @@ NES and TG16 HuCard builds need no DDR and only the modules.
   lines shorted, an address line stuck, DM ignored, one bad cell (its address and bit named), a
   port that stops answering, and no calibration. The model of the user port also checks the
   handshake rules of UG586.
+- `port_check` (`qk7_hp_bridge_tb`): both ports and JTAG at once with random bursts and strobes,
+  every byte checked; one port's answered write read by the other; a port that takes nothing while the
+  other goes on; unsupported bursts; both ports flat out. At 33.87, 57.23, 74.25, 100 and 100.5 MHz,
+  with the controller refusing up to half the commands, and each pointer bit crossing the clocks
+  after a random delay. Six harmful planted faults were all caught (tried by hand). It found one
+  real fault, fixed: a JTAG read could overtake the JTAG write before it.
+- `jtag_check` and `probe_check`: the Tcl scripts that `make load`, `dump`, `gpio` and `read` run, against
+  the RTL through a model of BSCANE2 and of Vivado's JTAG commands. The probe's numbers agree with the
+  bench's own to 0.6 ns, and a flipped bit is reported.
 
-`make verilator_lint` gives no width, latch or undriven warning. Yosys 0.72 maps both images to
+**The consoles on the memory port.** The files in `hvl/standin/` have the names and ports of the consoles'
+memory models but contain the port and the timed controller model, so the consoles' benches run on them
+unchanged. Each ran alone, and with the other port busy and the controller refusing one command in five:
+
+| Bench | Result on Verilator 5.020 |
+| --- | --- |
+| PS1 `ps1_ddr_tb`, `ps1_scanout_ddr_tb` (no line late); Saturn `ss_ddr_arb_tb`; TurboDuo `tg16_ddr_cart_tb` | Pass |
+| PS1 `ps1_gpu_wait_tb`; Saturn `ss_ddr_tb` | Pass, with the benches patched for 5.020, which does not compile the first or time the second as 5.052 does |
+| PS1 `ps1_vram_ddr_tb`, patched likewise | **Open:** seed 2 passes; seeds 1 and 3 have a few wrong pixels, as they do on the PS1's own memory model with this Verilator. The port reports no fault |
+| Saturn `ss_vdp1_tb` | **Open:** stops the same way on the port and on the Saturn's own model with this Verilator |
+
+`make console_check` runs all but the last; on 5.052 it should need no patches. Whole systems, once each,
+with the models in their benches replaced by the stand-ins: the PS1's board with its demo, both ports on one DDR3
+(no line late); the TurboDuo's board with the SD card loader (9 of 9); the Saturn's core in its
+two-CPU test (22,302 clocks, against 22,044 on its own model).
+
+`make verilator_lint` gives no width, latch or undriven warning. Yosys 0.72 maps the shell and the test image to
 7-series cells (the test image without the controller: about 1,130 LUTs, 1,640 flip-flops).
 
-**Not checked:** anything in Vivado, so the constraints' syntax, the controller's generation from
+**Not checked:** anything in Vivado, so the constraints' syntax (`ddr3_port.xdc` finds its cells by name), the controller's generation from
 `mig/ddr3_mig.prj`, timing and the DRC are open; the Tcl scripts ran only against stand-ins for
 Vivado's commands. The controller itself and the DDR3's signals are not simulated.
 
@@ -242,3 +345,4 @@ Vivado's commands. The controller itself and the DDR3's signals are not simulate
 | Date | Change | Author |
 | --- | --- | --- |
 | 2026-12-24 | New platform: pins from the schematic, board shell, DDR3 controller settings and memory test, benches, Vivado scripts, the order for moving the consoles. Simulated only. | Kyle D. Gilsdorf |
+| 2026-12-24 | The memory port for the consoles (`qk7_ddr3_hp`), files over JTAG, the latency image `IMAGE=probe`, constraints and benches. Simulated only. | Kyle D. Gilsdorf |

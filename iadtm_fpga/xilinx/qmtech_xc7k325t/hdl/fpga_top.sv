@@ -87,6 +87,7 @@ module fpga_top
         .i_clk_50           ( i_clk_50          ), // [I][1] 50 MHz oscillator
         .o_clk_25           ( w_clk             ), // [O][1] 25 MHz
         .o_clk_200          (                   ), // [O][1] Only the DDR3 image uses it
+        .o_clk_app          (                   ), // [O][1] Unused
         .o_locked           (                   ), // [O][1] Unused: o_rst_n covers it
         .o_rst_n            ( w_rst_n           )); // [O][1] Synchronous reset
 

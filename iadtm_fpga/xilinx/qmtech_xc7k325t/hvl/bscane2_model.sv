@@ -9,7 +9,8 @@
 //      Simulation model of the 7-series BSCANE2, with tasks that a bench calls to scan
 //      it the way the TAP would: select() and deselect() are Update-IR with this
 //      instruction and with another one, scan() a whole DR scan. A register's bits come
-//      out bit 0 first, as from scan_dr_hw_jtag.
+//      out bit 0 first, as from scan_dr_hw_jtag. transfer() is a scan of any length with
+//      data in as well: the bits of tdi_q in, as many out into tdo_q.
 //
 //  Date:        2026-12-24
 //---------------------------------------------------------------------------------------
@@ -61,6 +62,29 @@ module BSCANE2
         SHIFT  = 1'b0;
         #(0.5 * TCK_NS) UPDATE = 1'b1;
         #(0.5 * TCK_NS) UPDATE = 1'b0;
+    endtask
+
+    logic tdi_q [$];
+    logic tdo_q [$];
+    real  tck_ns = TCK_NS;                      // A bench may change it
+    task automatic transfer();
+        tdo_q.delete();
+        #(2.0 * tck_ns);
+        CAPTURE = 1'b1;
+        #(0.5 * tck_ns) DRCK = 1'b1;
+        #(0.5 * tck_ns) DRCK = 1'b0;
+        CAPTURE = 1'b0;
+        SHIFT   = 1'b1;
+        while (tdi_q.size() > 0) begin
+            TDI = tdi_q.pop_front();
+            #(0.5 * tck_ns) tdo_q.push_back(TDO);
+            DRCK = 1'b1;
+            #(0.5 * tck_ns) DRCK = 1'b0;
+        end
+        SHIFT  = 1'b0;
+        TDI    = 1'b0;
+        #(0.5 * tck_ns) UPDATE = 1'b1;
+        #(0.5 * tck_ns) UPDATE = 1'b0;
     endtask
 endmodule : BSCANE2
 `default_nettype wire

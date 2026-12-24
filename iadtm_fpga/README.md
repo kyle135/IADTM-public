@@ -227,8 +227,9 @@ can be compared without mixing chip resources with board peripherals.
 ### QMTECH XC7K325T Development Board — Kintex-7 XC7K325T
 
 - **Status:** New (2026-12-24), to take over the consoles that need external
-  memory from the ZedBoard. A board shell and a DDR3 test pass in simulation;
-  not yet built with Vivado, and the board is on order.
+  memory from the ZedBoard. A board shell, a DDR3 test and the memory port that
+  replaces the ZedBoard's HP ports pass in simulation; not yet built with
+  Vivado, and the board is on order.
 - **Maturity:** **Simulation Verified**
 - **Project:** [`xilinx/qmtech_xc7k325t/`](xilinx/qmtech_xc7k325t/README.md)
 - **FPGA:** `XC7K325T-1FFG676C` (Vivado part `xc7k325tffg676-1`), 676-ball BGA,
@@ -243,7 +244,8 @@ can be compared without mixing chip resources with board peripherals.
   only to the Raspberry Pi CM4 connector
 - **Expansion:** Three 12-pin Pmods and a 50-pin header with 42 I/O, 3.3 V
 - **Programming:** `make program` with a Xilinx JTAG cable on the 6-pin header J1
-- **Project images:** Board shell; DDR3 test over the whole memory
+- **Project images:** Board shell; DDR3 test over the whole memory; latency of
+  the consoles' memory port
 - **Hardware documents:** [platform README](xilinx/qmtech_xc7k325t/README.md) and
   [`qmtech_xc7k325t_master.xdc`](xilinx/qmtech_xc7k325t/qmtech_xc7k325t_master.xdc),
   from QMTECH's schematic
