@@ -14,7 +14,7 @@ memory plan are in [S32X_SCOPE.md](S32X_SCOPE.md).
 | [5](#gate-5-mixing-and-pwm) | Priority mixing; PWM | Every PRI and through-bit case matches; PWM samples match a model | Closed 2026-12-19 |
 | [6](#gate-6-the-whole-console-in-simulation) | Whole console in simulation | Our demo, the 240p Test Suite's 32X port and homebrew run | Closed 2026-12-19 |
 | [7](#gate-7-the-zedboard-image) | ZedBoard image | Timing met; the demo runs on the board | Closed 2026-12-20: the demo passes its board test, and `After Burner Complete` plays |
-| [8](#gate-8-commercial-games) | Commercial games | Games from the SD card, each recorded in a compatibility table | Open: four games tried; two play on the board, from the DDR; none from the SD card yet |
+| [8](#gate-8-commercial-games) | Commercial games | Games from the SD card, each recorded in a compatibility table | Open: four games tried; three play on the board, from the DDR; none from the SD card yet |
 
 "Closed" means that the gate passed its own
 checks, not that the part is finished.
@@ -446,7 +446,7 @@ from the SD card yet: the card in JA is the PS1's, and the SD loader stops with 
 | After Burner Complete | Board, DDR (2026-12-20) | Title, music, the game | None | From the SD card |
 | Knuckles' Chaotix | Board, DDR (2026-12-22) | Title, the HUD, rings and characters, play | The DREQ FIFO in flip-flops (6.47): Vivado dropped its RAM in the whole design | From the SD card; the fades against a console |
 | NBA Jam Tournament Edition | Simulation, 900 frames (2026-12-23) | SEGA logo, both licence screens, music; it reads its EEPROM at boot (524 line writes from md in 450 frames) | Its serial EEPROM in `md_cart` (6.92) | The board; its title and play; a save written and read back |
-| Star Wars Arcade | Simulation, 900 frames (2026-12-23) | The 3D SEGA logo, the LucasArts logo, the copyright screen, then the attract screen (a ship in the stars, Press Start) by frame 840 | `hit_sh2`'s WDT clears OVF on a write of 0 (6.93, VERIFY Q): its slave's ITI handler never reads WTCSR | The board; its title and play |
+| Star Wars Arcade | Board, DDR (2026-12-23, bitstream 6.93); simulation, 900 frames | Title, music, the game (the user played it on the board); in simulation the 3D SEGA logo, the LucasArts logo, the copyright screen and the attract screen by frame 840 | `hit_sh2`'s WDT clears OVF on a write of 0 (6.93, VERIFY Q): its slave's ITI handler never reads WTCSR | From the SD card |
 
 The simulation runs have no pad, so they stop at the attract screens; the bench checks every dot against the
 console's own picture and both DDR ports for faults, and both games passed those checks.
