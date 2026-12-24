@@ -152,6 +152,7 @@ D1 again at each one:
 | --- | --- | --- | --- | --- |
 | After Gate 2 (2026-12-13) | 2 × `hit_sh2`, out of context | 21,591 (40.6%) | 0 (caches in LUT RAM) | ZedBoard (the user, 2026-12-14), though the total estimate is now 57,600-79,600 LUTs: the savings below come first, then the fallbacks |
 | After Gate 6 (2026-12-21) | + SCU, VDP1, VDP2 basics: the whole ZedBoard image, placed and routed | 33,837 (63.6%); slices 79.1%, registers 14,252 (13.4%), DSP 15 | 133 of 140 tiles (95.0%) | ZedBoard stays: timing met at 57.23 MHz. Block RAM is now the tighter limit, with 7 tiles left for the SCSP and the rest of VDP2 |
+| During Gate 7 (step 1, 2026-12-23) | + `mot_68000` running from sound RAM ([SS_GATE7.md](SS_GATE7.md#step-1-the-sound-cpu)); the SCSP is still a register file | 44,339 (83.3%); slices 95.4%, registers 17,719 (16.7%), DSP 17 | 133 of 140 | Timing met at 57.23 MHz with the 68000's paths at two clocks. 8,861 LUTs and 618 slices are left for the SCSP's slots and DSP, the rest of VDP2 and the CD block: D1 goes back to the user |
 | After Gate 8 | + SCSP, full VDP2 | — | — | — |
 
 Savings found at checkpoint 1: the caches in block RAM (about 1,000 LUTs a core) and a

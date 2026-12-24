@@ -69,6 +69,16 @@ set_multicycle_path 2 -setup -from $in_cells -to $s_cells
 set_multicycle_path 1 -hold  -from $s_cells  -to $s_cells
 set_multicycle_path 1 -hold  -from $in_cells -to $s_cells
 
+## Gate 7 step 1: the 68000 (mot_68000 in ss_scsp) moves only on i_ce_68k, which is
+## i_ce_scsp (22.5792 MHz). INC_SCSP is less than half of 2^32, so the accumulator never
+## carries on two clocks in a row and the enable is 2 or 3 clocks apart: a path that
+## starts and ends inside the 68000 has two clocks. As a single-cycle design it missed by
+## about 7.6 ns (the read-ahead address, as in the mot_68000 README). The paths into it
+## from ss_scsp's bus bridge (r_c_done, r_c_rdat), which change on any clock, keep one.
+set k_cells [get_cells -hier -filter { NAME =~ u_core/u_ss/u_scsp/u_mot_68000/* && IS_SEQUENTIAL }]
+set_multicycle_path 2 -setup -from $k_cells -to $k_cells
+set_multicycle_path 1 -hold  -from $k_cells -to $k_cells
+
 ## Out of an SH-2: its bus outputs change only on i_ce_sys clocks and hold until the
 ## answer, and ss_cbus registers the grant (o_req comes from its registers only), so a
 ## device acts on an SH-2's address, data and enables two fabric clocks after they

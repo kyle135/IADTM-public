@@ -206,9 +206,12 @@ bios_check:
 # Gate 9 step 2 (doc/SS_GATE9.md): the BIOS with a pad on port 1. Down is pressed at
 # V-blanks 210 and 230 (six frames each); bios_check's frame at V-blank 260, equal to both
 # models' pictures, must then be BIOS_PAD_CRC: the language screen's highlight two rows
-# down (Italiano). With the pad and no press it is 9AE18355, English, one of the 25 frames
-# the board shows; one press gives 6EC8B1E8, Francais. The CRCs are of the US BIOS 1.01a.
-BIOS_PAD_CRC ?= E2D88E2F
+# down (Italiano). The CRCs are of the US BIOS 1.01a. Before Gate 7 (the 68000 stopped at
+# its first cycle) it was E2D88E2F; with no press 9AE18355, English, one of the 25 frames
+# the board shows, and with one press 6EC8B1E8, Francais. Since Gate 7 step 1 the sound
+# driver runs and the menu's animation reaches V-blank 260 at another phase: DDF45C54, still
+# Italiano with "Messages will be in Italian" (seen on the saved frame, 2026-12-23).
+BIOS_PAD_CRC ?= DDF45C54
 bios_pad:
 	$(MAKE) bios_check SS_BIOS_VB=260 SS_BIOS_DIR=obj_ss_bios_pad \
 	    BIOS_ARGS="+PAD1=1 +PRESS0=210:2000 +PRESS1=216:0 +PRESS2=230:2000 +PRESS3=236:0"

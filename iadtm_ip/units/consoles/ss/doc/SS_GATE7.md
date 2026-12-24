@@ -2,7 +2,9 @@
 
 `FEAT-082`, Gate 7 of [`SS_GATES.md`](SS_GATES.md#gate-7-scsp-and-the-sound-cpu).
 Author: Kyle D. Gilsdorf.
-**Status: step 1 passes in simulation (2026-12-23); its fit build is next. Steps 2-6 not started.**
+**Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
+LUTs, 95% of the slices. Whether the rest of the sound block fits is the user's decision
+(D1). Steps 2-6 not started.**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -110,8 +112,26 @@ updated.
   `bios_68k`.
 - **Still passing:** `make top_lint` (no errors, 14 warnings, none in `ss_scsp`); `make ss_smpc`, `make ss_dual`, `make ss_devregs`,
   `make verilator_all` (12 benches), the board's `make sim_check` (both clock modes and with
-  jitter, the 68000's enable at 22.58 MHz).
-- **Fit:** not measured yet; the board build is next.
+  jitter, the 68000's enable at 22.58 MHz, never on two clocks in a row). `make bios_pad`: the two presses still move the
+  highlight to Italiano, but the frame's CRC is now DDF45C54 (both models agree): the sound
+  driver shifts the menu's animation, so `BIOS_PAD_CRC` was changed from E2D88E2F.
+- **Timing.** The first `make bit` missed by about 7.6 ns in the 68000 (its read-ahead
+  address, as its README says, 25 ns of logic), and Vivado 2024.2 then crashed (signal 11)
+  in physical optimisation. The 68000 moves only on `i_ce_68k`, which never comes on two
+  clocks in a row (`INC_SCSP` is less than half of 2^32; the board bench now checks it).
+  So `ss_zedboard.xdc` gives its register-to-register paths two clocks, as for the SH-2s
+  (D7) and the Mega Drive's 68000. The second build meets timing: the fabric clock WNS
+  +0.272 ns, WHS +0.019 ns (the worst path is the SCU's to the DDR bridge); the USB host's
+  48 MHz clock +10.911 ns.
+- **Fit:** 44,339 LUTs (83.3%; +9,155, the 68000 and its bus), slices 12,682 of 13,300
+  (95.4%; +1,807), 17,719 registers (16.7%), block RAM 133 of 140 tiles (unchanged), 17 DSPs.
+  The 68000 is about what its README measured out of context (9,705 LUTs). What is left:
+  8,861 LUTs and 618 slices for the SCSP's slots, envelope, LFO and DSP (steps 3-5), the
+  rest of VDP2 (Gate 8) and the CD block (Gate 10). [`SS_SCOPE.md`](SS_SCOPE.md#fit-checkpoints)
+  estimated 8,000-12,000 LUTs for the SCSP and the 68000 together and 4,000-6,000 for the CD
+  block. That is over what is left, so D1 comes back to the user (the fallbacks: the CD
+  block's firmware on the Zynq's ARM, one shared SH-2 datapath, the QMTECH board, a larger
+  board).
 
 ### Step 2: timers, interrupts and DMA
 

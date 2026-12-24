@@ -173,7 +173,7 @@ module ss_zed_core_tb;
     // The clock enables
     longint n_clk = 0, n_sys = 0, n_dot = 0, n_scsp = 0, n_68k = 0, n_smpc = 0;
     int     sys_since_dot = 0;
-    logic   sys_q = 1'b0;
+    logic   sys_q = 1'b0, scsp_q = 1'b0;   // the multicycle paths need both (the XDC)
     always @(posedge clk) if (rst_n) begin
         n_clk++;
         if (dut.r_ce_sys && sys_q) fail("zed_ce: i_ce_sys on two clocks in a row");
@@ -185,6 +185,8 @@ module ss_zed_core_tb;
             sys_since_dot = 0;
         end
         if (dut.r_ce_scsp) n_scsp++;
+        if (dut.r_ce_scsp && scsp_q) fail("zed_ce: i_ce_scsp on two clocks in a row");
+        scsp_q <= dut.r_ce_scsp;
         if (dut.r_ce_68k) n_68k++;
         if (dut.r_ce_68k != dut.r_ce_scsp) fail("zed_ce: i_ce_68k not with i_ce_scsp");
         if (dut.r_ce_smpc) n_smpc++;
