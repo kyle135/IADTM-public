@@ -6,7 +6,7 @@
  */
 #include "gx75.h"
 
-#define FW_VERSION 0x00010100u
+#define FW_VERSION 0x00010200u   /* 1.2: two cores (mips32_1x4) */
 
 /* Bytes of the calibration burst (gx75_ddr2_controller, row 0): beat b, lane L */
 static const uint8_t cal_base[4] = { 0xA5u, 0x5Au, 0xF0u, 0x0Fu };
@@ -148,9 +148,27 @@ static void load_and_go(uint32_t off, uint32_t bytes, uint32_t entry)
         bytes = PROG_RAM_SIZE;
     for (uint32_t i = 0; i < bytes; i += 4u)
         REG32(PROG_RAM_BASE + i) = REG32(DDR2_BASE + off + i);
+    ICACHE_INVALIDATE();                /* the copy went around the caches */
+    DCACHE_INVALIDATE();
     MBOX(MB_STATE) = ST_RUN;
     ((void (*)(void))(uintptr_t)entry)();
     MBOX(MB_STATE) = ST_IDLE;           /* the program returned */
+}
+
+/* Core 1 (crt0_boot.S sends it here): wait for a function in MB_C1_ENTRY, call it. */
+void core1_main(void)
+{
+    for (;;) {
+        uint32_t entry;
+        MBOX(MB_C1_STATE) = C1_IDLE;
+        while ((entry = MBOX(MB_C1_ENTRY)) == 0u)
+            MBOX(MB_C1_HEARTBEAT) = MBOX(MB_C1_HEARTBEAT) + 1u;
+        MBOX(MB_C1_ENTRY) = 0u;
+        MBOX(MB_C1_STATE) = C1_RUN;
+        ICACHE_INVALIDATE();
+        DCACHE_INVALIDATE();
+        ((void (*)(uint32_t))(uintptr_t)entry)(MBOX(MB_C1_ARG));
+    }
 }
 
 int main(void)
@@ -161,6 +179,9 @@ int main(void)
     MBOX(MB_VERSION) = FW_VERSION;
     MBOX(MB_HEARTBEAT) = 0;
     MBOX(MB_TEST_WORDS) = 0;
+    MBOX(MB_C1_ENTRY) = 0;                      /* before core 1 can run */
+    MBOX(MB_C1_STATE) = 0;
+    MBOX(MB_C1_HEARTBEAT) = 0;
     seq = MBOX(MB_CMD_SEQ);
     MBOX(MB_ACK) = seq;
     MBOX(MB_MAGIC) = GX75_MAGIC;
@@ -176,6 +197,9 @@ int main(void)
         switch (MBOX(MB_CMD)) {
         case CMD_TEST:
             ddr2_test(MBOX(MB_ARG0) & (DDR2_LO_SIZE - 1u), MBOX(MB_ARG1));
+            break;
+        case CMD_CORE_RUN:
+            CORE_RUN = MBOX(MB_ARG0) | 1u;
             break;
         case CMD_LOAD_GO:
             MBOX(MB_ACK) = seq;

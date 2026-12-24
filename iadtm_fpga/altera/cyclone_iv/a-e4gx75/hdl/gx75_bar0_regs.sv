@@ -110,8 +110,14 @@ module gx75_bar0_regs
 
     // Packed bytes per word: the Quartus byte-enable RAM template (M9K)
     logic [7:0][7:0] r_ram [0:511];             // Scratch RAM
-    reg  [63:0] r_ram_q;                        // RAM read data
+    // Reads take two clocks: the address is registered (r_rd_*) and decoded in the
+    // next clock, which the RAM and mailbox data wait for. Decoding straight from the
+    // bridge's address missed 125 MHz once the CPU complex had two cores (2026-12-24).
+    reg  [63:0] r_ram_q, r_ram_q2;              // RAM read data, and one clock later
+    reg  [31:0] r_mb_q2;                        // Mailbox read data, one clock later
     reg  [63:0] r_reg_q;                        // Register read data
+    reg         r_rd_v;                         // A read is in its decode clock
+    reg  [15:0] r_rd_addr;                      //   its address
     reg         r_sel_ram;                      // Last read was from the RAM
     reg         r_sel_mb;                       // Last read was from the mailbox
     wire        w_mb = (i_address[15:9] == 7'b0011_000);  // 0x3000 - 0x31FF
@@ -146,7 +152,9 @@ module gx75_bar0_regs
             if (i_byteenable[6]) r_ram[w_word][6] <= i_writedata[55:48];
             if (i_byteenable[7]) r_ram[w_word][7] <= i_writedata[63:56];
         end
-        r_ram_q <= r_ram[w_word];
+        r_ram_q  <= r_ram[w_word];
+        r_ram_q2 <= r_ram_q;
+        r_mb_q2  <= i_mb_q;
     end
 
     //-----------------------------------------------------------------------------------
@@ -155,6 +163,8 @@ module gx75_bar0_regs
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             o_readdatavalid <= 1'b0;
+            r_rd_v          <= 1'b0;
+            r_rd_addr       <= 16'd0;
             r_reg_q         <= 64'd0;
             r_sel_ram       <= 1'b0;
             r_sel_mb        <= 1'b0;
@@ -185,12 +195,15 @@ module gx75_bar0_regs
             r_st_s1 <= i_ddr_state;     r_st_s2 <= r_st_s1;
             r_ph_s1 <= i_ddr_phase_now; r_ph_s2 <= r_ph_s1;
             r_gxb_s1 <= i_gxb_status;   r_gxb_s2 <= r_gxb_s1;
-            o_readdatavalid <= i_read;
-            if (i_read) begin
-                r_sel_ram <= w_ram;
-                r_sel_mb  <= w_mb;
+            r_rd_v          <= i_read;
+            if (i_read)
+                r_rd_addr <= i_address;
+            o_readdatavalid <= r_rd_v;
+            if (r_rd_v) begin
+                r_sel_ram <= (r_rd_addr[15:12] == 4'h0);
+                r_sel_mb  <= (r_rd_addr[15:9] == 7'b0011_000);
                 o_reads   <= o_reads + 32'd1;
-                case (i_address[15:3])
+                case (r_rd_addr[15:3])
                     13'h0200: r_reg_q <= ID;
                     13'h0201: r_reg_q <= r_cycles;
                     13'h0202: r_reg_q <= {55'd0, i_test_out};
@@ -205,8 +218,8 @@ module gx75_bar0_regs
                     13'h0406: r_reg_q <= {62'd0, i_ddr_page};
                     13'h0407: r_reg_q <= {63'd0, o_cpu_run};
                     13'h0408: r_reg_q <= {3'd0, o_gxb_preemp, 5'd0, o_gxb_vod, 8'd0, r_gxb_s2};
-                    default:  r_reg_q <= (i_address[15:8] == 8'h21) ?
-                                         i_ddr_status[64*i_address[7:3] +: 64] :
+                    default:  r_reg_q <= (r_rd_addr[15:8] == 8'h21) ?
+                                         i_ddr_status[64*r_rd_addr[7:3] +: 64] :
                                          64'hDEAD_BEEF_DEAD_BEEF;
                 endcase
             end
@@ -245,7 +258,7 @@ module gx75_bar0_regs
     assign o_mb_we    = i_write & w_mb & (&i_byteenable[3:0]);
     assign o_mb_wdata = i_writedata[31:0];
 
-    always @(*) o_readdata = r_sel_ram ? r_ram_q : r_sel_mb ? {32'd0, i_mb_q} : r_reg_q;
+    always @(*) o_readdata = r_sel_ram ? r_ram_q2 : r_sel_mb ? {32'd0, r_mb_q2} : r_reg_q;
 
 endmodule : gx75_bar0_regs
 `default_nettype wire

@@ -36,6 +36,8 @@ SECTIONS {
         _bss_end = .;
     } > RAM
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
+    _stack1_top = _stack_top - 0x800;  /* core 1: below core 0's 2 KiB */
+    ASSERT(_bss_end <= _stack1_top - 0x800, "no room for core 1's stack")
     /DISCARD/ : {
         *(.note.gnu.build-id) *(.note.GNU-stack) *(.comment) *(.MIPS.abiflags)
         *(.reginfo) *(.gnu.attributes) *(.pdr) *(.mdebug.*) *(.eh_frame)

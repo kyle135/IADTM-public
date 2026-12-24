@@ -14,7 +14,10 @@
 //      hand-written DDR2 controller (gx75_ddr2_controller, 150 MHz), driven
 //      from the host through BAR0, with the 1 GiB DDR2 visible through BAR2
 //      (256 MiB, paged by a BAR0 register) via gx75_ddr2_port. Stage 4 adds a
-//      mips32_1x1 CPU on 25 MHz (gx75_pcie_pll c2):
+//      CPU on 25 MHz (gx75_pcie_pll c2): mips32_1x4 with two cores (FEAT-015's complex,
+//      NUM_CORES = 2), per-core 4 KB I- and D-caches (write-through, kept coherent by
+//      snooping), core 1 without an FPU and held in reset until core 0 sets its
+//      CORE_RUN bit (0x1FFE_00C0, served inside the complex):
 //
 //      CPU physical map (data port; the instruction port sees only the RAMs):
 //          0x0000_0000 - 0x0001_FFFF  128 KiB program RAM (block RAM)
@@ -484,18 +487,27 @@ module gx75_bringup_top
     //-----------------------------------------------------------------------------------
     // Module instantiations: CPU
     //-----------------------------------------------------------------------------------
-    mips32_1x1 #(.ADDR_BITS(32), .DATA_BITS(32)) u_cpu
+    mips32_1x4 #(
+        .ADDR_BITS      ( 32      ),
+        .DATA_BITS      ( 32      ),
+        .NUM_CORES      ( 2       ),
+        .DCACHE_ENABLE  ( 1'b1    ),
+        .CORE_RUN_RESET ( 4'b0001 ),     // core 1 waits for core 0's CORE_RUN write
+        .FPU_ENABLE     ( 4'b0001 ),     // CP1 on core 0 only (fit)
+        .DEBUG_ENABLE   ( 1'b0    ))     // virtual JTAG node 0 is gx75_jtag_debug
+    u_cpu
     (   .clk      ( w_cpu_clk   ),
         .rst_n    ( w_cpu_rst_n ),
         .i_HSEL   ( i_HSEL      ), .i_HADDR ( i_HADDR ), .i_HWRITE ( i_HWRITE ), .i_HSIZE ( i_HSIZE ),
         .i_HTRANS ( i_HTRANS    ), .i_HPROT ( i_HPROT ), .i_HWDATA ( i_HWDATA ),
-        .i_HRDATA ( i_HRDATA    ), .i_HREADY( i_HREADY), .i_HRESP  ( 2'b00    ),
+        .i_HRDATA ( i_HRDATA    ), .i_HREADY( i_HREADY),
         .d_HSEL   ( d_HSEL      ), .d_HADDR ( d_HADDR ), .d_HWRITE ( d_HWRITE ), .d_HSIZE ( d_HSIZE ),
         .d_HTRANS ( d_HTRANS    ), .d_HPROT ( d_HPROT ), .d_HWDATA ( d_HWDATA ),
-        .d_HRDATA ( d_HRDATA    ), .d_HREADY( d_HREADY), .d_HRESP  ( 2'b00    ),
-        // No interrupt, NMI, soft-reset, EJTAG or EIC sources in this top (FEAT-051)
-        .hw_irq   ( 6'b0 ), .nmi ( 1'b0 ), .soft_reset ( 1'b0 ), .dint ( 1'b0 ),
-        .eic_ss   ( 4'd0 ), .eic_local ( ), .eic_ack ( ),
+        .d_HRDATA ( d_HRDATA    ), .d_HREADY( d_HREADY),
+        // No interrupt, NMI, soft-reset or EJTAG sources in this top (FEAT-051)
+        .hw_irq   ( 6'b0 ), .nmi ( 2'b0 ), .soft_reset ( 2'b0 ), .dint ( 2'b0 ),
+        .dbg_tck  ( 1'b0 ), .dbg_tdi ( 1'b0 ), .dbg_tdo ( ), .dbg_cdr ( 1'b0 ), .dbg_sdr ( 1'b0 ),
+        .dbg_udr  ( 1'b0 ),
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
         .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 

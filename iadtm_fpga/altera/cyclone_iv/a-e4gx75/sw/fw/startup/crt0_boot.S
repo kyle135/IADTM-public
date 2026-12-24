@@ -13,6 +13,10 @@
 .section .text.boot, "ax"
 .globl _start
 _start:
+    mfc0  $t0, $15, 1           /* EBase.CPUNum: core 1 has its own stack and  */
+    andi  $t0, $t0, 0x3FF       /* never touches .data or .bss                 */
+    bnez  $t0, core1
+    nop
     la    $sp, _stack_top
 
     la    $t0, _data_load       /* copy .data from the ROM to SRAM             */
@@ -37,6 +41,11 @@ _start:
     addiu $t0, $t0, 4
 4:
     jal   main
+    nop
+
+core1:
+    la    $sp, _stack1_top
+    jal   core1_main
     nop
 
 .globl park

@@ -52,6 +52,14 @@
 #define MB_ARG1         35
 #define MB_ARG2         36
 
+/* Core 1 (mips32_1x4, NUM_CORES = 2): it starts held in reset; once core 0 sets
+   its CORE_RUN bit (CMD_CORE_RUN) it runs the boot ROM's park loop, which calls the
+   address written to MB_C1_ENTRY with MB_C1_ARG (and clears it first). */
+#define MB_C1_STATE     40              /* C1_* below                                */
+#define MB_C1_HEARTBEAT 41              /* counts while core 1 waits                 */
+#define MB_C1_ENTRY     42              /* host or core 0: function for core 1 to call */
+#define MB_C1_ARG       43              /*   its argument                            */
+
 #define GX75_MAGIC      0x47583735u
 
 #define ST_BOOT         1u
@@ -63,5 +71,24 @@
 #define CMD_TEST        1u              /* DDR2 test: ARG0 offset in the 128 MiB, ARG1 bytes */
 #define CMD_LOAD_GO     2u              /* copy ARG1 bytes from DDR2 offset ARG0 to the
                                            program RAM, then jump to ARG2              */
+#define CMD_CORE_RUN    3u              /* CORE_RUN = ARG0 | 1: bit n = 1 lets core n run */
+
+#define C1_IDLE         0x43310003u     /* "C1" + ST_IDLE: in the park loop          */
+#define C1_RUN          0x43310005u     /* "C1" + ST_RUN: calling MB_C1_ENTRY        */
+
+/* mips32_1x4_irq_ctrl, inside the CPU complex (physical 0x1FFE_0000) */
+#define CORE_RUN        REG32(0xBFFE00C0u)  /* bit n = 0 holds core n in reset    */
+
+/* Invalidate this core's whole I-cache / D-cache (mips32_1: CACHE ops 0x00 / 0x01) */
+#define ICACHE_INVALIDATE() __asm__ volatile ("cache 0x00, 0($zero)" ::: "memory")
+#define DCACHE_INVALIDATE() __asm__ volatile ("cache 0x01, 0($zero)" ::: "memory")
+
+/* EBase.CPUNum: the core's number */
+static inline uint32_t cpu_num(void)
+{
+    uint32_t e;
+    __asm__ volatile ("mfc0 %0, $15, 1" : "=r"(e));
+    return e & 0x3FFu;
+}
 
 #endif

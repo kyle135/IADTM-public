@@ -33,9 +33,9 @@ LDCOMMON  := -nostdlib -Wl,--build-id=none -Wl,--orphan-handling=error
 
 ROM_WORDS := 4096
 
-.PHONY: all boot app toolcheck clean disasm
+.PHONY: all boot app smp toolcheck clean disasm
 
-all: boot app
+all: boot app smp
 
 toolcheck:
 	@CROSS_PREFIX="$(CROSS_PREFIX)" tools/check_toolchain.sh
@@ -69,6 +69,14 @@ out/$(APP).elf: out/crt0_app.o out/$(APP).o app.ld
 out/$(APP).bin: out/$(APP).elf
 	$(OBJCOPY) -O binary $< $@
 	@echo "[fw] $(APP): $$(stat -c %s $@) bytes -> $@ (entry 0x80000000)"
+
+# The two-core check as words for the board bench (hvl/gx75_board_tb.sv G5b), kept in
+# git like boot_rom.hex so the bench needs no MIPS toolchain. Run it on the card with
+# sw/host/gx75_cpu.py smp (which loads out/smp.bin).
+smp: toolcheck
+	$(MAKE) APP=smp out/smp.bin
+	$(PYTHON) tools/bin_to_word_hex.py --endian little out/smp.bin smp.hex
+	@echo "[fw] smp: $$(wc -l < smp.hex) words -> smp.hex"
 
 disasm: out/boot.elf
 	$(OBJDUMP) -d $<

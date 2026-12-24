@@ -38,6 +38,11 @@
 //        G5 a CPU DDR2 test over the mailbox (CMD_TEST, 8 KiB) while the host writes
 //           and reads BAR2 at the same time (the HW-030 traffic pattern); its words
 //           checked in the DRAM model as well.
+//        G5b both cores (mips32_1x4, NUM_CORES = 2): sw/fw/smp.hex, written into DDR2
+//           through BAR2 and started by the loader, lets core 1 run, gives it a
+//           function through the park loop, and both cores add to one counter with
+//           LL/SC and write alternate words of shared cache lines; no update lost,
+//           every word read back right, CPUNum 0 and 1; the loader idle again.
 //        G6 transceiver settings (HW-030): after the core leaves reset the block has
 //           written VOD 4, pre-emphasis 0 (BAR0 0x2040); a host write of other values
 //           and a read-back; a link down restores the generated values and the board
@@ -147,7 +152,9 @@ module gx75_board_tb;
                    MB_TEST_ADDR = 5, MB_TEST_GOT = 6, MB_TEST_WORDS = 7, MB_ACK = 8, MB_CAL = 9,
                    MB_CAL_SLOTS = 10, MB_CAL_START = 11, MB_CMD_SEQ = 32, MB_CMD = 33, MB_ARG0 = 34,
                    MB_ARG1 = 35;
-    localparam logic [31:0] ST_BOOT = 1, ST_TEST = 2, ST_IDLE = 3, CMD_TEST = 1;
+    localparam logic [31:0] ST_BOOT = 1, ST_TEST = 2, ST_IDLE = 3, CMD_TEST = 1, CMD_LOAD_GO = 2;
+    localparam int MB_APP = 16, MB_ARG2 = 36, MB_C1_STATE = 40;
+    localparam logic [31:0] SMP_DONE = 32'h534D_5031, C1_IDLE = 32'h4331_0003;
 
     // Wait until a mailbox word has a value (polling every 20 us)
     task automatic mb_wait(input int k, input logic [31:0] want, input int max_us, output logic [31:0] v);
@@ -281,7 +288,7 @@ module gx75_board_tb;
         mb_wait(MB_MAGIC, MAGIC, 2000, v);
         check(v == MAGIC, $sformatf("G3 firmware magic %h", v));
         mb_rd(MB_VERSION, v);
-        check(v == 32'h0001_0100, $sformatf("G3 firmware version %h", v));
+        check(v == 32'h0001_0200, $sformatf("G3 firmware version %h", v));
         note("G3 firmware running; waiting for calibration and its DDR2 test");
         mb_wait(MB_STATE, ST_IDLE, 150000, v);
         check(v == ST_IDLE, $sformatf("G3 loader state %0d (idle)", v));
@@ -382,6 +389,49 @@ module gx75_board_tb;
             check(bad == 0, $sformatf("G5 %0d CPU-written words wrong in the DRAM", bad));
         end
         note("G5 CPU test with host traffic done");
+
+        // G5b the second core: the two-core check from DDR2 offset 16 MiB
+        begin
+            automatic logic [31:0] img [0:4095];
+            automatic int n = 0;
+            automatic logic [31:0] r, c0, c1, cnt, want;
+            for (int i = 0; i < 4096; i++) img[i] = 32'hxxxx_xxxx;
+            $readmemh("../sw/fw/smp.hex", img);
+            while (n < 4096 && !$isunknown(img[n])) n++;
+            n = (n + 1) & ~1;                   // whole 64-bit beats
+            check(n > 0, $sformatf("G5b smp.hex read (%0d words)", n));
+            set_page(0);
+            for (int i = 0; i < n; i += 2)
+                b2_wr(28'h100_0000 + 28'(4 * i), {img[i + 1], img[i]}, 8'hFF);
+            b2_drain();
+            mb_wr(MB_APP + 12, 32'd64);         // LL/SC adds per core
+            mb_wr(MB_APP + 13, 32'd3);          // coherency passes
+            mb_rd(MB_ACK, seq);
+            mb_wr(MB_ARG0, 32'h0100_0000);
+            mb_wr(MB_ARG1, 32'(4 * n));
+            mb_wr(MB_ARG2, 32'h8000_0000);
+            mb_wr(MB_CMD, CMD_LOAD_GO);
+            mb_wr(MB_CMD_SEQ, seq + 1);
+            mb_wait(MB_APP, SMP_DONE, 20000, v);
+            check(v == SMP_DONE, $sformatf("G5b the check finished (word 16 %h)", v));
+            mb_rd(MB_APP + 1, r);
+            mb_rd(MB_APP + 3, c0);
+            mb_rd(MB_APP + 2, c1);
+            mb_rd(MB_APP + 4, cnt);
+            mb_rd(MB_APP + 5, want);
+            note($sformatf("G5b result %0d: CPUNum %0d and %0d, counter %0d of %0d", r, c0, c1, cnt, want));
+            check(r == 32'd1, $sformatf("G5b two-core check passes (result %0d)", r));
+            check(c0 == 32'd0 && c1 == 32'd1, $sformatf("G5b CPUNum %0d and %0d", c0, c1));
+            check(cnt == 32'd128 && want == 32'd128, $sformatf("G5b LL/SC counter %0d of %0d", cnt, want));
+            mb_rd(MB_APP + 8, v);
+            mb_rd(MB_APP + 9, r);
+            check(v == 0 && r == 0, $sformatf("G5b coherency errors %0d and %0d", v, r));
+            mb_wait(MB_STATE, ST_IDLE, 2000, v);
+            check(v == ST_IDLE, $sformatf("G5b loader idle again (state %0d)", v));
+            mb_rd(MB_C1_STATE, v);
+            check(v == C1_IDLE, $sformatf("G5b core 1 back in its park loop (%h)", v));
+        end
+        note("G5b two cores done");
 
         // G6 transceiver settings
         b0_rd(16'h2040, d);

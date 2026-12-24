@@ -186,14 +186,14 @@ module mips32_1x4 #(
     wire                   w_snoop = d_HSEL && d_HWRITE && d_HTRANS[1] && d_HREADY;
 
     // I-cache outputs (to instruction arbiter)
-    wire [ADDR_BITS-1:0]   w_ic_HADDR [NUM_CORES-1:0];
-    wire                   w_ic_HWRITE[NUM_CORES-1:0];
-    wire [2:0]             w_ic_HSIZE [NUM_CORES-1:0];
-    wire [1:0]             w_ic_HTRANS[NUM_CORES-1:0];
-    wire [3:0]             w_ic_HPROT [NUM_CORES-1:0];
-    wire [DATA_BITS-1:0]   w_ic_HWDATA[NUM_CORES-1:0];
-    wire [DATA_BITS-1:0]   w_ic_HRDATA[NUM_CORES-1:0];
-    wire                   w_ic_HREADY[NUM_CORES-1:0];
+    wire [NUM_CORES-1:0][ADDR_BITS-1:0] w_ic_HADDR;
+    wire [NUM_CORES-1:0]                w_ic_HWRITE;
+    wire [NUM_CORES-1:0][2:0]           w_ic_HSIZE;
+    wire [NUM_CORES-1:0][1:0]           w_ic_HTRANS;
+    wire [NUM_CORES-1:0][3:0]           w_ic_HPROT;
+    wire [NUM_CORES-1:0][DATA_BITS-1:0] w_ic_HWDATA;
+    wire [NUM_CORES-1:0][DATA_BITS-1:0] w_ic_HRDATA;
+    wire [NUM_CORES-1:0]                w_ic_HREADY;
 
     // Data arbiter's slave port (to mips32_1x4_irq_ctrl and d_*)
     wire                   w_arb_d_HSEL;
@@ -421,16 +421,17 @@ module mips32_1x4 #(
     endgenerate
 
     //-----------------------------------------------------------------------------------
-    // Instruction Bus Arbiter (4 I-caches → 1 instruction port)
+    // Instruction Bus Arbiter (NUM_CORES I-caches → 1 instruction port). ahb_n_to_1_arbiter
+    // at NUM_MASTERS = 4 is cycle-for-cycle ahb_4_to_1_arbiter (hvl/ahb_n_to_1_arbiter_tb.sv),
+    // which this was until 2026-12-24; it also builds with 2 or 3 cores (A-E4GX75).
     //-----------------------------------------------------------------------------------
-
-    ahb_4_to_1_arbiter #(
+    ahb_n_to_1_arbiter #(
+        .NUM_MASTERS(NUM_CORES),
         .ADDR_BITS(ADDR_BITS),
         .DATA_BITS(DATA_BITS)
     ) u_i_arbiter (
         .clk        (clk),
-        .rst_n       (rst_n),
-        
+        .rst_n      (rst_n),
         // Slave port (to external instruction bus)
         .s_HSEL     (i_HSEL),
         .s_HADDR    (i_HADDR),
@@ -442,45 +443,16 @@ module mips32_1x4 #(
         .s_HRDATA   (i_HRDATA),
         .s_HREADY   (i_HREADY),
         .s_master   (),
-        
-        // Master ports (from cores 0-3)
-        .m0_HADDR   (w_ic_HADDR[0]),
-        .m0_HWRITE  (w_ic_HWRITE[0]),
-        .m0_HSIZE   (w_ic_HSIZE[0]),
-        .m0_HTRANS  (w_ic_HTRANS[0]),
-        .m0_HPROT   (w_ic_HPROT[0]),
-        .m0_HWDATA  (w_ic_HWDATA[0]),
-        .m0_HRDATA  (w_ic_HRDATA[0]),
-        .m0_HREADY  (w_ic_HREADY[0]),
-        
-        .m1_HADDR   (w_ic_HADDR[1]),
-        .m1_HWRITE  (w_ic_HWRITE[1]),
-        .m1_HSIZE   (w_ic_HSIZE[1]),
-        .m1_HTRANS  (w_ic_HTRANS[1]),
-        .m1_HPROT   (w_ic_HPROT[1]),
-        .m1_HWDATA  (w_ic_HWDATA[1]),
-        .m1_HRDATA  (w_ic_HRDATA[1]),
-        .m1_HREADY  (w_ic_HREADY[1]),
-        
-        .m2_HADDR   (w_ic_HADDR[2]),
-        .m2_HWRITE  (w_ic_HWRITE[2]),
-        .m2_HSIZE   (w_ic_HSIZE[2]),
-        .m2_HTRANS  (w_ic_HTRANS[2]),
-        .m2_HPROT   (w_ic_HPROT[2]),
-        .m2_HWDATA  (w_ic_HWDATA[2]),
-        .m2_HRDATA  (w_ic_HRDATA[2]),
-        .m2_HREADY  (w_ic_HREADY[2]),
-        
-        .m3_HADDR   (w_ic_HADDR[3]),
-        .m3_HWRITE  (w_ic_HWRITE[3]),
-        .m3_HSIZE   (w_ic_HSIZE[3]),
-        .m3_HTRANS  (w_ic_HTRANS[3]),
-        .m3_HPROT   (w_ic_HPROT[3]),
-        .m3_HWDATA  (w_ic_HWDATA[3]),
-        .m3_HRDATA  (w_ic_HRDATA[3]),
-        .m3_HREADY  (w_ic_HREADY[3])
+        // Master ports (from cores 0 to NUM_CORES-1)
+        .m_HADDR    (w_ic_HADDR),
+        .m_HWRITE   (w_ic_HWRITE),
+        .m_HSIZE    (w_ic_HSIZE),
+        .m_HTRANS   (w_ic_HTRANS),
+        .m_HPROT    (w_ic_HPROT),
+        .m_HWDATA   (w_ic_HWDATA),
+        .m_HRDATA   (w_ic_HRDATA),
+        .m_HREADY   (w_ic_HREADY)
     );
-
     //-----------------------------------------------------------------------------------
     // Data Bus Arbiter (cores, then the debug master → 1 data port)
     //-----------------------------------------------------------------------------------
