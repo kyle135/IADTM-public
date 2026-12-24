@@ -26,7 +26,7 @@ SD card. This page says what is different; the rest is there. It also runs plain
 make bit                    # Synthesis, place and route, bitstream (only if timing is met)
 make program                # ps7_init, the demo cartridge into the DDR, the bitstream: xsdb over J17 ("PROG")
 make program ROM=<game.32x> # The same with a cartridge image of up to 4 MB
-make read                   # The running console: frame rate, SH-2 program counters, error bits, DREQ FIFO counts
+make read                   # The running console: frame rate, SH-2 program counters, error bits, the SD loader's failed step, DREQ FIFO counts
 make sim [SIM_FRAMES=20]    # Verilator: s32x_zed_core with modelled DDR ports; build/sim/frame.ppm is the last frame
 make -j5 sim_check          # sim, then from an SD card image, with BTNC, with the reset button, with no descriptor
 make sd_image [ROM=...]     # build/sd/s32x_sd.img, the card for the PmodSD in JA
@@ -101,7 +101,7 @@ and `make read` gives matching ORs and last words.
 
 | Seen | Why | Issue |
 | --- | --- | --- |
-| `make read` gives an SD card error, and LD4 is on | The card in JA was one of the PS1's, not tagged `32X`, but the loader stopped with an error before reading the tag. The PS1 image had just used it; not yet looked into | - |
+| `make read` gives an SD card error, and LD4 is on | The card in JA was one of the PS1's, not tagged `32X`, but the loader stopped with an error before reading the tag. The PS1 image had just used it; not yet looked into. Since 2026-12-24 `make read` prints the step that failed (`SD card: error N`) and whether the card held another console's image, for the next card | - |
 
 Then a game from the SD card: `make sd_image ROM=<game.32x>` and the steps of the
 [Mega Drive's SD card](../md/README.md#the-sd-card).

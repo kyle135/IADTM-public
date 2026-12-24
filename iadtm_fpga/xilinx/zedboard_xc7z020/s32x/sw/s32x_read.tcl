@@ -5,7 +5,7 @@
 #   xsdb s32x_read.tcl [<hw_server url>]
 # Prints each SH-2's program counter eight times (00xx_xxxx the boot ROM, 06xx_xxxx the SDRAM,
 # 02xx_xxxx the cartridge, C0xx_xxxx the cache; bit 29 set: uncached), the VGA frame rate,
-# the status bits and the DREQ FIFO's counts (twice, 0.5 s apart).
+# the status bits, the SD loader's error step and the DREQ FIFO's counts (twice, 0.5 s apart).
 set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
 if {[catch {connect -url tcp:$url}]} { connect }
 targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
@@ -44,6 +44,13 @@ foreach {bit name good} {
     set v [expr {($b >> $bit) & 1}]
     puts [format "%-28s %d%s" $name $v [expr {$good ne "-" && $v != $good ? "   <-- not as expected" : ""}]]
 }
+# The SD loader (zedboard_sd_loader): which step failed, and whether the card had an image
+lassign [result 1] sd -
+set code [expr {$sd & 7}]
+set steps {"none" "CMD0: no answer (no card)" "CMD8" "ACMD41" "CMD58/CMD16" "CMD17/CMD18" "data token"}
+puts [format "SD card: error %d (%s), loader error %d, no 32X image %d, another console's image %d, busy %d" \
+    $code [lindex [concat $steps {"?"}] $code] [expr {($sd >> 4) & 1}] [expr {($sd >> 5) & 1}] \
+    [expr {($sd >> 6) & 1}] [expr {($sd >> 7) & 1}]]
 # Pages 2 and 3: the DREQ FIFO since reset (s32x_dreq's debug counters, 16 bits, wrapping)
 foreach t {0 1} {
     lassign [result 2] c1 c0

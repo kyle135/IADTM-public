@@ -134,7 +134,8 @@ module s32x_zed_core
     // Monitor over JTAG (the PS's GPIO)        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [ 1:0]   i_mon_sel,            // Not synchronised
-    output logic [63:0]   o_mon,                // 0: the PCs, {slave, master}; 1: {0, frames, status};
+    output logic [63:0]   o_mon,                // 0: the PCs, {slave, master}; 1: {0, SD, frames, status};
+                                                // SD: {busy, wrong, none, err, 0, code}
                                                 // 2, 3: the FIFO's debug counts and data (s32x_dreq)
     //------------------------------------------//---------------------------------------
     // Monitor (benches)                        // Descriptions
@@ -176,6 +177,7 @@ module s32x_zed_core
     wire  [31:0]          w_sd_wadr;
     wire  [7:0]           w_sd_wdat;
     wire  [2:0]           w_sd_code;
+    wire                  w_sd_none, w_sd_wrong;        // For the monitor only
     wire                  w_sd_fault = w_sd_err && (w_sd_code != 3'd1);   // Not "no card"
 
     zedboard_sd_loader #(
@@ -186,7 +188,7 @@ module s32x_zed_core
         .i_clk ( i_clk ), .i_rst_n ( w_rst_n ),
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
         .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
-        .o_loaded ( o_sd_loaded ), .o_none ( ), .o_wrong ( ), .o_err ( w_sd_err ),
+        .o_loaded ( o_sd_loaded ), .o_none ( w_sd_none ), .o_wrong ( w_sd_wrong ), .o_err ( w_sd_err ),
         .o_err_code ( w_sd_code ), .o_len0 ( ), .o_next_blk ( ));
 
     zedboard_ddr_writer #( .TIMEOUT ( TIMEOUT ) ) u_ddr_wr (
@@ -567,7 +569,7 @@ module s32x_zed_core
         else if (o_frame) r_frames <= r_frames + 16'd1;
         case (r_sel_s[1])
             2'd0: o_mon <= {w_pc[1], w_pc[0]};
-            2'd1: o_mon <= {32'd0, r_frames, 6'd0, o_sd_loaded, w_aden, o_halted,
+            2'd1: o_mon <= {24'd0, w_sd_busy, w_sd_wrong, w_sd_none, w_sd_err, 1'b0, w_sd_code, r_frames, 6'd0, o_sd_loaded, w_aden, o_halted,
                             w_wr_err, w_sd_fault, w_cache_err, w_ram_err, o_no_rom,
                             r_ac_ready_s[1], r_run};
             2'd2: o_mon <= w_dbg[127:64];
