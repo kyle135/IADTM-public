@@ -13,7 +13,8 @@
 `timescale 1ns/1ps
 module mips32_1_r3000_tb
 #(  parameter bit FPA_R2010 = 1'b1,         // The 4D/70's FPA; 0: the R3010
-    parameter bit FP_CMP_STAGE = 1'b1);     // ...with its compares in two clocks
+    parameter bit FP_CMP_STAGE = 1'b1,      // ...with its compares in two clocks
+    parameter bit ISOLATE_UNCACHED = 1'b1); // The caches'; the program is built with the same value
     logic clk = 0, rst_n = 0;
     always #20 clk = ~clk;                      // 25 MHz
 
@@ -44,7 +45,7 @@ module mips32_1_r3000_tb
         .i_cache_cm_we(cm_we), .i_cache_cm(cm), .i_cache_perr(perr),
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
-    r3000_caches #(.R2000(1'b1)) u_caches (
+    r3000_caches #(.R2000(1'b1), .ISOLATE_UNCACHED(ISOLATE_UNCACHED)) u_caches (
         .i_clk(clk), .i_rst_n(rst_n), .i_isolate(iso), .i_swap(swp), .i_pz(pz), .o_cm_we(cm_we), .o_cm(cm), .o_perr(perr),
         .i_iline_req(lreq), .i_iline_addr(la), .i_iline_cacheable(lcac), .o_iline_hit(lhit), .o_iline_data(ld),
         .i_i_hsel(c_isel), .i_i_htrans(c_itr), .i_i_hprot(c_ipr), .i_i_haddr(c_ia),

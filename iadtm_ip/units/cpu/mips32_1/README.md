@@ -143,9 +143,9 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_r2_tb` (`make verilator_r2_check`) | 2026-12-08, Verilator 5.052 (rev 7.36) | 15 checks pass |
 | `mips32_1_ejtag_tb` (`make verilator_ejtag_check`) | 2026-12-16, Verilator 5.052 (rev 7.65) | 74 checks pass (little- and big-endian) |
 | `mips32_1_ocd_tb` (`make verilator_ocd_check`) | 2026-12-16, Verilator 5.052, OpenOCD 0.12.0 (rev 7.65) | 18 checks pass little-endian and 18 big-endian |
-| `mips32_1_r3000_tb` (`make verilator_r3000_check`) | 2026-12-21, Verilator 5.052 (rev 7.78) | 24 of 24 runs pass: 8 seeds, each at 0, 0-3 and 0-12 wait states |
+| `mips32_1_r3000_tb` (`make verilator_r3000_check`) | 2026-12-24, Verilator 5.052 (rev 7.91) | 48 of 48 runs pass: `ISOLATE_UNCACHED` 1 and 0, each with 8 seeds at 0, 0-3 and 0-12 wait states; the program for one value fails on the other |
 | `mips32_1_r3000_tb` (`make verilator_r2010_check`) | 2026-12-22, Verilator 5.052 (rev 7.79) | 8 programs of 2,000 random FPA operations pass |
-| `r3000_caches_tb` (`make verilator_r3000_caches_check`) | 2026-12-21, Verilator 5.052 (rev 7.78) | 5 seeds pass, about 190,000 checks each |
+| `r3000_caches_tb` (`make verilator_r3000_caches_check`) | 2026-12-24, Verilator 5.052 (rev 7.91) | 20 runs pass, about 190,000 checks each: `R2000` 0 and 1 with `ISOLATE_UNCACHED` 0 and 1, 5 seeds each |
 | `mips32_1_tlb_tb` (`make verilator_tlb_check`) | 2026-12-19, Verilator 5.052 (rev 7.71) | 111 checks pass; 139 with `SMALL_PAGES`; 155 with `SMALL_PAGES` and `N = 32` |
 | Full UVM test (`make questa_all`) | 2026-12-14, Questa 2021.1 (rev 7.47) | 1,606 commits, 516 writebacks, `UVM_ERROR` 0 |
 | `mips32_1_os_smoke_tb` (`make verilator_os_smoke`) | 2026-12-09, Verilator 5.052 | Passes, 2 of 2: the UART prints `OS`, and the probe word reads `5A5A5A5A` |
@@ -1249,9 +1249,13 @@ write-through. A cached partial store updates the word only if it hits; with `R2
 SGI 4D/70) it invalidates the line it selects instead, so the next load reads memory. The 4D/70
 PROM's data cache test fails without that. That it does so on a miss too is an assumption, taken
 from what an isolated partial store does.
-- **SR.IsC:** every load and store, uncached addresses included, stays in the cache. A load
+- **SR.IsC:** loads and stores stay in the cache. A load
   returns the word its index selects, hit or not; a word store writes data and tag; a partial
-  store invalidates the line. This is how a PROM sizes, tests and clears the caches.
+  store invalidates the line. This is how a PROM sizes, tests and clears the caches. The
+  parameter `ISOLATE_UNCACHED` says whether uncached addresses are included. 1 (the default): yes,
+  as the 4D/70's PROM needs, which flushes a kseg1 buffer this way. 0: they go to memory as usual,
+  as the 4D/340's PROM needs, whose cache test keeps its stack in kseg1. That PROM has run on the
+  reference model only, not on this RTL.
 - **SR.SwC:** the two caches change places, for fetches too. The core drops its fetch line
   buffer when SwC changes. Software changes it from uncached code.
 - **SR.CM (bit 19):** the most recent load that looked its cache up missed. MTC0 to SR writes
@@ -2555,6 +2559,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.91 | 2026-12-24 | _pending_ | **`r3000_caches`: isolation of uncached accesses is a setting (`FEAT-045`, `FEAT-088`).** New parameter `ISOLATE_UNCACHED`, default 1 (as before, for the SGI 4D/70); 0 lets uncached loads and stores reach memory while SR.IsC is set, as the 4D/340's PROM needs. Both values are checked by `verilator_r3000_caches_check` and, on the core, `verilator_r3000_check`, whose program gains that PROM's fill and check of the isolated cache with a kseg1 stack. |
 | 7.90 | 2026-12-24 | `ec9db048` | **Fast adders that an ASIC synthesis keeps, off by default.** New parameter `FAST_ADD` and module `alu_fast_add` (Kogge-Stone): the ALU's add, subtract and compare, the data address, branch targets, trap compares, exception vectors and performance counters. The counters add early and let the event choose; the I-cache's refill address joins its line and beat without an adder, with either setting. Same results and clocks: Yosys proves the core with 1 equal to the core with 0 (`FPU_ENABLE = 0`, `ADDRESS_PIPE = MULTIPLY_PIPE = 1`). Verilator 5.054: `verilator_asic_core_check`, now with `FAST_ADD = 1`, passes, as do the branch, R2, refill, COP2, TLB, address and multiply benches with the defaults. New bench `mips32_1_fast_add_tb`: the directed and random benches caught 2 of 10 planted faults, it catches all 10. `asic_top` sets `FAST_ADD`; before placement the chip goes from 15.71 to 13.15 ns typical, and from 14.5 to 12.0 ns after a trial placement (§9.2). |
 | 7.89 | 2026-12-24 | `a0c9cb7a` | **Two exception bugs and a status bit, found by comparing the core's trace with the SGI 4D/70 model.** `BUG-102`, every build: while a load or store held EX, an ADD, ADDI or SUB waiting in RD that would overflow raised its overflow exception at the load or store, and then again with EPC 0; `exc_ov` now ignores the ALU while its output is stale, as the register writes did. `BUG-103`, R3000A mode: a load whose delay slot loads the same register was dropped when the second left RD, so if the second then took an exception (a TLB miss half way through an unaligned LWR/LWL pair) the first half's bytes were lost; the value is now kept until the second leaves EX (`r3k_hold_*`). Cause.BT reads 0 with `R3K_CACHES = 1`. Verilator 5.052: the exception bench 680 of 680 checks, branch, R3000 (24 runs), R3000 caches (10), R2010 (8 programs), the branch and refill benches with every option built in, PS1 `cpu_trace` 93 of 93 and `cpu_trace_tlb` pass. Not run: the other core benches, the PS1 system traces, and any FPGA build (timing). | `BUG-102`, `BUG-103` |
 | 7.88 | 2026-12-24 | `6aca2a16` | **The load slot's value is registered before RD uses it; CP1's inputs tied off with `FPU_ENABLE = 0`.** `LOAD_SLOT`: RD's operand bypass and the LWL/LWR merge in RD take the load's value only from `sl_dat`, so nothing goes from the bus to the register file's read muxes; an instruction that reads it leaves RD the clock after it arrives (`sl_seen`), one clock later than in 7.85, and an LWL/LWR in the delay slot waits in RD until it has arrived. With `FPU_ENABLE = 0`, `u_coprocessor_1`'s inputs are constant: the `KEEP` nets on its results (for the ML505's multicycle constraint) had kept the FP datapath through synthesis, about 17,000 LUTs in the PS1 before `opt_design` (placement removed most of it anyway). Same names, so the constraints and `mips32_1_assert_tb` still find them. Verilator 5.052: the 18 mips32_1 regression entries pass; PS1 `cpu_trace` 93/93, `system_trace` 71/71, `ddr_trace` 61/61, `ddr_trace_big` 51/51 with the slot, `cpu_trace` and `ddr_trace` without. |

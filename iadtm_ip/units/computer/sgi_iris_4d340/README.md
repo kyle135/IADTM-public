@@ -30,7 +30,7 @@ The PROM and IRIX expect a big-endian R3000 with an R3010 FPU.
 | Big-endian | `BIG_ENDIAN` parameter | `BIG_ENDIAN` parameter |
 | R3000 exception model (KU/IE stack, `RFE`) | MIPS32 Release 1 (EXL/ERL, `ERET`) | Yes |
 | 64-entry R3000 TLB, Context | 16 MIPS32 EntryLo0/1 pairs | Yes, with `TLB_ENABLE = 1` (off on the PS1, which uses the fixed map) |
-| Caches, isolate and swap (Status.IsC/SwC), CM and PE | No | Yes, with `R3K_CACHES = 1` and `r3000_caches` (64 KB I, 32 KB D; no snooping) |
+| Caches, isolate and swap (Status.IsC/SwC), CM and PE | No | Yes, with `R3K_CACHES = 1` and `r3000_caches` with `ISOLATE_UNCACHED = 0` (64 KB I, 32 KB D; no snooping) |
 | Bus errors (IBE, DBE) | No | Yes |
 | R3000 PRId | `0x0049_0101` | `R3000A_PRID` parameter (default `0x0000_0230`) |
 | R3010 FPU, double precision | Single precision `coprocessor_1` | Single and double precision with `FPU_ENABLE = 1` (off on the PS1) |
@@ -417,3 +417,4 @@ paths as parameters, as the PS1's `BIOS_FILE` does.
 | 0.5 | 2026-12-24 | `a0c9cb7a` | `tools/ip7sim.py`, corrected by the 4D/70's trace check: Cause.BD in the delay slot of a branch not taken, BadVAddr on `LWL`/`LWR`, `SWL`/`SWR` as stores alone (a fault is a store's), Coprocessor Unusable for `LWC2`/`LWC3`/`SWC2`/`SWC3`, and `MTC0` leaves Index.P. The IP7 PROM was not on the host, so it has not been run on them. |
 | 0.6 | 2026-12-24 | `8e25fac7` | `ip7sim.py`: a 1 written to SR.PE clears it (it was stored). The IP7 PROM has not been run again since. |
 | 0.7 | 2026-12-24 | `c8015995` | The IP7 PROM run again: it failed its cache test since revision 0.3, and passes with `ip7sim.py`'s new `ISOLATE_UNCACHED` (off here, on for the 4D/70). Its output is the November run's, byte for byte. |
+| 0.8 | 2026-12-24 | _pending_ | `r3000_caches` has the model's `ISOLATE_UNCACHED` as a parameter; this machine needs 0. |

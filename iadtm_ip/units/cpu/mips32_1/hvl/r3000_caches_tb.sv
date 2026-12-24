@@ -9,11 +9,13 @@
 //                  wait states. Every read's data, HRESP, SR.CM and parity report is checked,
 //                  and memory at the end. In half of the epochs the two ports run at once, on
 //                  different words. +SEED=n, +EPOCHS=n (make verilator_r3000_caches_check).
-//                  R2000 = 1: partial stores invalidate.
+//                  R2000 = 1: partial stores invalidate. ISOLATE_UNCACHED = 0: isolation leaves
+//                  uncached loads and stores alone.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module r3000_caches_tb
-#(  parameter bit R2000 = 1'b0);
+#(  parameter bit R2000 = 1'b0,
+    parameter bit ISOLATE_UNCACHED = 1'b1);
     logic clk = 0, rst_n = 0;
     always #5 clk = ~clk;
 
@@ -25,7 +27,7 @@ module r3000_caches_tb
     logic misel, mdsel, mdwr; logic [1:0] mitr, mdtr; logic [2:0] misz, mdsz; logic [3:0] mipr, mdpr, mdst;
     logic [31:0] mia, mda, mdwd, mird, mdrd; logic mirdy, mdrdy, mierr, mderr;
 
-    r3000_caches #(.R2000(R2000)) u_dut (
+    r3000_caches #(.R2000(R2000), .ISOLATE_UNCACHED(ISOLATE_UNCACHED)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_isolate(iso), .i_swap(swap), .i_pz(pz),
         .o_cm_we(cm_we), .o_cm(cm), .o_perr(perr),
         .i_iline_req(lreq), .i_iline_addr(laddr), .i_iline_cacheable(1'b1), .o_iline_hit(lhit), .o_iline_data(ldata),
@@ -94,7 +96,7 @@ module r3000_caches_tb
     endtask
 
     int checks = 0, fails = 0;
-    int n_hit = 0, n_miss = 0, n_iso = 0, n_perr = 0, n_err = 0, n_lhit = 0, n_conc = 0;
+    int n_hit = 0, n_miss = 0, n_iso = 0, n_perr = 0, n_err = 0, n_lhit = 0, n_conc = 0, n_isou = 0;
     task automatic chk(input logic ok, input string s);
         checks++;
         if (!ok) begin
@@ -170,7 +172,8 @@ module r3000_caches_tb
         dtr <= 0; dwd <= wd; dstb <= w ? st : 4'd0;
         do begin @(posedge clk); pe |= perr; if (cm_we) begin cw = 1; cv = cm; end end while (!drdy);
         dstb <= 0;
-        if (iso) begin
+        if (iso && !c && !ISOLATE_UNCACHED) n_isou++;
+        if (iso && (c || ISOLATE_UNCACHED)) begin
             n_iso++;
             chk(!derr, "isolated HRESP");
             if (w) put(k, a, st == 4'hF, wd);
@@ -251,9 +254,9 @@ module r3000_caches_tb
         end
         repeat (10) @(posedge clk);
         foreach (ref_mem[w]) chk(rd(w) === ref_mem[w], "memory at the end");
-        $display("r3000_caches: %0d checks, %0d failures; hits %0d misses %0d isolated %0d parity %0d bus errors %0d line hits %0d concurrent epochs %0d",
-                 checks, fails, n_hit, n_miss, n_iso, n_perr, n_err, n_lhit, n_conc);
-        if (fails == 0 && n_hit > 0 && n_miss > 0 && n_iso > 0 && n_perr > 0 && n_err > 0 && n_lhit > 0)
+        $display("r3000_caches: %0d checks, %0d failures; hits %0d misses %0d isolated %0d parity %0d bus errors %0d line hits %0d concurrent epochs %0d uncached while isolated %0d",
+                 checks, fails, n_hit, n_miss, n_iso, n_perr, n_err, n_lhit, n_conc, n_isou);
+        if (fails == 0 && n_hit > 0 && n_miss > 0 && n_iso > 0 && n_perr > 0 && n_err > 0 && n_lhit > 0 && (ISOLATE_UNCACHED || n_isou > 0))
             $display("SIMULATION PASS");
         else $display("SIMULATION FAIL");
         $finish;

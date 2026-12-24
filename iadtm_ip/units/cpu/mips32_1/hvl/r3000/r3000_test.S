@@ -7,10 +7,17 @@
 // word. The body runs twice: from uncached kseg1 and from cached kseg0. The bench gives
 // memory random wait states and, when CTL_IRQ is on, random interrupts.
 //
+// ISOLATE_UNCACHED (default 1) is r3000_caches' parameter: does SR.IsC keep kseg1 accesses in
+// the cache too?
+//
 // Registers: $s7 pass (0 uncached, 1 cached), $s6 = 0xA0000000, $k0/$k1 the handlers'.
 //---------------------------------------------------------------------------------------
     .set  noreorder
     .set  noat
+
+#ifndef ISOLATE_UNCACHED
+#define ISOLATE_UNCACHED 1
+#endif
 
 #define SR_BASE   0x20400000            /* CU1, BEV */
 #define SR_ISC    0x00010000
@@ -248,7 +255,7 @@ pass_start:
     li    $t2, 0x33334444
     sw    $t2, 0($t1)                   // the cache only
     lw    $t3, 0($t1)
-    lw    $t4, 0($t0)                   // kseg1 is isolated too
+    lw    $t4, 0($t0)                   // kseg1: isolated too, or memory
     GETSR $t5
     lui   $t7, 0x8002                   // the same index, another tag
     ori   $t7, $t7, 0x2000
@@ -256,7 +263,11 @@ pass_start:
     GETSR $t7
     SETSR SR_BASE
     CHECK $t3, 0x33334444, 12
+#if ISOLATE_UNCACHED
     CHECK $t4, 0x33334444, 13
+#else
+    CHECK $t4, 0x11112222, 13
+#endif
     CHECK $t6, 0x33334444, 14
     li    $t8, SR_CM
     and   $t5, $t5, $t8
@@ -265,7 +276,7 @@ pass_start:
     CHECK $t7, SR_CM, 16                // miss
     li    $t6, CTL
     lw    $s2, CTL_DREADS($t6)
-    addiu $s1, $s1, 1                   // the first read of the counter
+    addiu $s1, $s1, 2 - ISOLATE_UNCACHED // the first read of the counter, and kseg1's
     bne   $s1, $s2, fail
     li    $v0, 17
     lw    $t3, 0($t0)
@@ -273,7 +284,14 @@ pass_start:
     CHECK $t3, 0x11112222, 18           // memory kept its word
     CHECK $t4, 0x33334444, 19           // and the cache its own
     SETSR SR_BASE | SR_ISC
-    sb    $zero, 0($t0)                 // a partial store invalidates (the PROM's flush)
+#if ISOLATE_UNCACHED
+    sb    $zero, 0($t0)                 // a partial store invalidates (the IP4 PROM's flush)
+#else
+    sb    $zero, 0($t0)                 // reaches memory, and leaves the cache its word
+    lw    $s3, 0($t1)
+    GETSR $s4
+    sb    $zero, 0($t1)                 // a partial store invalidates
+#endif
     lw    $t5, 0($t1)
     GETSR $t6
     SETSR SR_BASE
@@ -282,7 +300,11 @@ pass_start:
     CHECK $t6, SR_CM, 20
     lw    $t4, 0($t1)
     nop
+#if ISOLATE_UNCACHED
     CHECK $t4, 0x11112222, 21           // read again from memory
+#else
+    CHECK $t4, 0x00112222, 21
+#endif
     GETSR $t5                           // that load missed; writing SR clears CM
     SETSR SR_BASE
     GETSR $t6
@@ -291,6 +313,52 @@ pass_start:
     and   $t6, $t6, $t8
     CHECK $t5, SR_CM, 22
     CHECK $t6, 0, 23
+#if !ISOLATE_UNCACHED
+    CHECK $s3, 0x33334444, 24
+    li    $t8, SR_CM
+    and   $s4, $s4, $t8
+    CHECK $s4, 0, 25
+
+    // The IP7 PROM's cache test: a fill and a check of the isolated cache with the pointer and
+    // the count on a kseg1 stack whose own cache lines are among those filled
+    li    $t0, 0xA0002000
+    li    $t1, 0x80002000
+    li    $t2, 64
+    SETSR SR_BASE | SR_ISC
+    sw    $t1, 0x40($t0)
+    sw    $t2, 0x44($t0)
+1:  lw    $t3, 0x40($t0)
+    li    $t4, 0xA5A5A5A5
+    sw    $t4, 0($t3)
+    lw    $t5, 0x44($t0)
+    addiu $t3, $t3, 4
+    sw    $t3, 0x40($t0)
+    addiu $t5, $t5, -1
+    bnez  $t5, 1b
+    sw    $t5, 0x44($t0)
+    sw    $t1, 0x40($t0)
+    sw    $t2, 0x44($t0)
+    li    $s3, 0
+2:  lw    $t3, 0x40($t0)
+    nop
+    lw    $t4, 0($t3)
+    lw    $t5, 0x44($t0)
+    li    $t6, 0xA5A5A5A5
+    xor   $t4, $t4, $t6
+    or    $s3, $s3, $t4                 // any word that differs
+    sb    $zero, 0($t3)                 // leave no line behind
+    addiu $t3, $t3, 4
+    sw    $t3, 0x40($t0)
+    addiu $t5, $t5, -1
+    bnez  $t5, 2b
+    sw    $t5, 0x44($t0)
+    SETSR SR_BASE
+    CHECK $s3, 0, 26
+    lw    $t3, 0x40($t0)
+    lw    $t5, 0x44($t0)
+    CHECK $t3, 0x80002100, 27
+    CHECK $t5, 0, 28
+#endif
 
     // ── Write-through, partial stores ──────────────────────────────────────────────────
     li    $t2, 0x55667788

@@ -213,7 +213,7 @@ module sgi_iris_4d70
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0),
         .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
-    r3000_caches #(.ICACHE_KB(64), .DCACHE_KB(32), .R2000(1'b1)) u_caches (
+    r3000_caches #(.ICACHE_KB(64), .DCACHE_KB(32), .R2000(1'b1), .ISOLATE_UNCACHED(1'b1)) u_caches (
         .i_clk(i_clk), .i_rst_n(r_cpu_rst_n),
         .i_isolate(w_isolate), .i_swap(w_swap), .i_pz(w_pz), .o_cm_we(w_cm_we), .o_cm(w_cm), .o_perr(w_perr),
         .i_iline_req(w_iline_req), .i_iline_addr(w_iline_addr), .i_iline_cacheable(w_iline_cacheable),

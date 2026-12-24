@@ -19,10 +19,12 @@
 //                      next load reads memory (the SGI IP4 PROM's cache test needs this).
 //                  An access that ends in a bus error leaves nothing valid behind.
 //
-//                  SR.IsC (i_isolate): every load and store, uncached addresses included,
-//                  stays in the cache. A load returns the word its index selects, hit or
-//                  not, and SR.CM says which; a word store writes data and tag; a partial
-//                  store invalidates the line.
+//                  SR.IsC (i_isolate): loads and stores stay in the cache, with
+//                  ISOLATE_UNCACHED = 1 those of uncached addresses too (the SGI IP4 PROM
+//                  flushes a kseg1 buffer that way); with 0 uncached ones reach memory as ever
+//                  (the IP7 PROM's stack is in kseg1 meanwhile). An isolated load returns the
+//                  word its index selects, hit or not, and SR.CM says which; a word store
+//                  writes data and tag; a partial store invalidates the line.
 //                  SR.SwC (i_swap): the two caches change places, for fetches too. A swap
 //                  waits until both ports are idle.
 //                  SR.PZ (i_pz): parity bits are written as zero. A hit with bad parity is
@@ -51,7 +53,8 @@ module r3000_caches
 #(  //---------------------------------//------------------------------------------------
     parameter int ICACHE_KB = 64,      // Instruction cache size, a power of 2 from 4
     parameter int DCACHE_KB = 32,      // Data cache size, a power of 2 from 4
-    parameter bit R2000     = 1'b0     // 1: a cached partial store invalidates the line
+    parameter bit R2000     = 1'b0,    // 1: a cached partial store invalidates the line
+    parameter bit ISOLATE_UNCACHED = 1'b1 // 1: SR.IsC keeps uncached accesses in the cache too
 )  (//---------------------------------//------------------------------------------------
     input  wire          i_clk,        // Core clock
     input  wire          i_rst_n,      // Asynchronous reset, active low (cache contents stay)
@@ -291,6 +294,7 @@ module r3000_caches
     wire w_l_iso  = w_l_look && r_diso;
     wire w_l_done = (r_ds == S_DATA) && i_md_hready;
     wire w_word   = &i_d_hwstrb;
+    wire w_d_iso  = i_isolate && (ISOLATE_UNCACHED || i_d_hprot[3]);
 
     always_ff @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n) begin
@@ -307,9 +311,9 @@ module r3000_caches
                 r_da   <= i_d_haddr;
                 r_dwr  <= i_d_hwrite;
                 r_dc   <= i_d_hprot[3];
-                r_diso <= i_isolate;
+                r_diso <= w_d_iso;
                 r_dsz  <= i_d_hsize;
-                r_ds   <= (i_isolate || i_d_hprot[3]) ? S_LOOK : S_ADDR;
+                r_ds   <= (w_d_iso || i_d_hprot[3]) ? S_LOOK : S_ADDR;
             end
             S_LOOK: begin
                 r_dhit <= w_l_match && !w_l_bad;
