@@ -70,8 +70,8 @@ _start:
         mov     #100, r4                /* overflow without reading WTCSR */
 814:    dt      r4
         bf      814b
-        WW      0, 0xA520               /* OVF = 0, but it was not read as 1 */
-        RB      0, 0xB8, 11             /* still set (and read as 1 now) */
+        WW      0, 0xA520               /* OVF = 0 without reading it: clears (VERIFY Q) */
+        RB      0, 0x38, 11             /* clear, the timer still running */
         WW      0, 0xA500
         RB      0, 0x18, 12
 

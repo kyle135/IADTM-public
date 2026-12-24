@@ -16,8 +16,12 @@
 //                         H'FFFFFE82 H'A500  clears WOVF
 //                                    H'5Axx  RSTE, RSTS from bits 6-5
 //
-//      Writes of any other size or key are ignored (HM 12.2.4). OVF and WOVF clear
-//      only when read as 1 and then written 0. TME = 0 clears WTCNT and stops it.
+//      Writes of any other size or key are ignored (HM 12.2.4). WOVF clears only when
+//      read as 1 and then written 0. OVF clears when written 0, read first or not
+//      (VERIFY Q): the HM asks for the read, but Star Wars Arcade (32X) restarts its
+//      interval timer in its ITI handler with H'A518 and never reads WTCSR, and it
+//      runs on a console; with the HM's rule ITI would be taken again at once, for
+//      ever. TME = 0 clears WTCNT and stops it.
 //      WTCNT counts at phi/2, /64, /128, /256, /512, /1024, /4096 or /8192 (CKS); on
 //      H'FF to 0 it sets OVF in interval mode (WT/IT = 0), which requests ITI, or WOVF
 //      in watchdog mode. The watchdog's WDTOVF pin and internal reset are not modelled:
@@ -50,7 +54,7 @@ module hit_sh2_wdt
     logic [2:0]   r_cks;
     logic [7:0]   r_cnt;
     logic [12:0]  r_pre;
-    logic         r_rdovf, r_rdwovf;            // OVF / WOVF read as 1
+    logic         r_rdwovf;                     // WOVF read as 1
 
     wire          w_adr = i_pb_adr[8:2] == 7'h20;                // H'FFFFFE80-83
     wire          w_sel = i_pb_req && w_adr;
@@ -85,7 +89,7 @@ module hit_sh2_wdt
         if (!i_rst_n) begin
             r_ovf <= 1'b0; r_wtit <= 1'b0; r_tme <= 1'b0; r_cks <= '0; r_cnt <= '0;
             r_wovf <= 1'b0; r_rste <= 1'b0; r_rsts <= 1'b0; r_pre <= '0;
-            r_rdovf <= 1'b0; r_rdwovf <= 1'b0;
+            r_rdwovf <= 1'b0;
         end else if (i_ce) begin
             r_pre <= r_pre + 13'd1;
             if (r_tme && w_tick) r_cnt <= r_cnt + 8'd1;
@@ -94,12 +98,10 @@ module hit_sh2_wdt
                 else        r_ovf  <= 1'b1;
             end
             if (w_rd) begin
-                if (i_pb_be[3] && r_ovf)  r_rdovf  <= 1'b1;
                 if (i_pb_be[0] && r_wovf) r_rdwovf <= 1'b1;
             end
             if (w_whi && i_pb_wdat[31:24] == 8'hA5) begin             // WTCSR
-                if (!i_pb_wdat[23] && r_rdovf) r_ovf <= w_ovfl && !r_wtit;
-                r_rdovf <= 1'b0;
+                if (!i_pb_wdat[23]) r_ovf <= w_ovfl && !r_wtit;     // VERIFY Q
                 r_wtit  <= i_pb_wdat[22];
                 r_tme   <= i_pb_wdat[21];
                 r_cks   <= i_pb_wdat[18:16];

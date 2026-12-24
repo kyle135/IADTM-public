@@ -20,6 +20,7 @@
 //   +sw=HH +btn=H   the switches and {BTNU, BTND, BTNL, BTNR} from the start (hex). +sw=40
 //                    is the scanlines, which the dot check below then reports as faults
 //   +nodesc          expect no descriptor: LD5 on and the console held in reset
+//   +comm            log the first 400 writes to the communication words (68000 or SH-2)
 //
 // Checks: the console starts and its 68000 does not halt; both SH-2s run the demo from the
 // SDRAM and the 32X is on (ADEN); VGA horizontal sync every 1,710 clocks and vertical every
@@ -161,6 +162,27 @@ module s32x_zed_core_tb;
         void'($value$plusargs("every=%d", every));
         void'($value$plusargs("ppmdir=%s", ppmdir));
     end
+
+    int eep_wr = 0, eep_rd = 0;         // md's accesses to a serial EEPROM (md_cart)
+    always @(posedge clk) begin : EEP
+        if (u_core.u_md_cart.c_eep_hit && u_core.u_md_cart.i_wr) eep_wr++;
+        if (u_core.u_md_cart.c_eep_hit && u_core.u_md_cart.i_rd && u_core.u_md_cart.o_dat_ready) eep_rd++;
+    end : EEP
+    bit comm_log = 0;
+    int comm_n = 0;
+    initial comm_log = $test$plusargs("comm");
+    always @(posedge clk) if (comm_log && comm_n < 400) begin : COMM
+        if (u_core.u_s32x.u_sys.c_m_sys && u_core.u_s32x.u_sys.i_m_adr[5:4] == 2'b10) begin
+            $display("comm: frame %0d 68000 word %0d be %02b data %04h", vframe,
+                     u_core.u_s32x.u_sys.i_m_adr[3:1], u_core.u_s32x.u_sys.i_m_be, u_core.u_s32x.u_sys.i_m_dat);
+            comm_n++;
+        end
+        if (u_core.u_s32x.u_sys.c_s_sys && u_core.u_s32x.u_sys.i_s_adr[5:4] == 2'b10) begin
+            $display("comm: frame %0d SH-2 %0d word %0d be %02b data %04h", vframe, u_core.u_s32x.u_sys.i_s_cpu,
+                     u_core.u_s32x.u_sys.i_s_adr[3:1], u_core.u_s32x.u_sys.i_s_be, u_core.u_s32x.u_sys.i_s_dat);
+            comm_n++;
+        end
+    end : COMM
 
     always @(posedge clk) begin : CONSOLE
         ihs_q <= u_core.w_hsync_n;
@@ -345,6 +367,8 @@ module s32x_zed_core_tb;
         end
         $display("VGA: %0d dots compared, %0d wrong; %0d hsync and %0d vsync periods wrong; %0d colours",
                  dots, dot_bad, hs_bad, vs_bad, colours);
+        if (u_core.u_md_cart.c_eep_on)
+            $display("EEPROM: %0d writes and %0d read clocks from md, dirty %0b", eep_wr, eep_rd, u_core.u_md_cart.o_bat_dirty);
         $display("SH-2s: %0d and %0d instructions from the SDRAM; sound: left %0d..%0d", ran[0], ran[1], snd_min, snd_max);
         $display("DDR: %0d line reads, %0d faults; SDRAM: %0d reads, %0d writes, %0d faults; LEDs %08b; mon %016h %016h",
                  ddr_reads, ddr_errors, sdram.n_reads, sdram.n_writes, sdram.n_bad + sdram.n_proto, led, m0, m1);

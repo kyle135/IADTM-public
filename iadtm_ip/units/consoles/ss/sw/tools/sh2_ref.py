@@ -235,6 +235,11 @@ code; only the real chip can settle these:
      purges nothing; A28-A12 are ignored in the data array area.
   M. A fill writes the tag and valid bit when the line is complete (HM 8.4.5 writes
      them first; only a reset in the middle of a fill tells the two apart).
+  N-P: see units/cpu/hit_sh2/doc/HIT_SH2_GATE2.md (the DMAC).
+  Q. WTCSR.OVF clears on a write of 0 whether or not it was read as 1 (HM 12.2.1 asks
+     for the read). Star Wars Arcade (32X) restarts its interval timer in its ITI
+     handler with H'A518 and never reads WTCSR; with the HM's rule its slave SH-2
+     would take ITI again for ever. The model does not keep OVF (see the WDT below).
 """
 
 import argparse
