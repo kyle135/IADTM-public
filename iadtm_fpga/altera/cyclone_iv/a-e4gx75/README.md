@@ -528,8 +528,11 @@ Notes:
   likeliest explanation; not shown. The 25 MHz build meets timing (worst setup
   slack 0.084 ns, hold 0.090 ns, 40,698 LEs). Building needs an X display for
   the transceiver's generator (`xvfb-run -a make bit` on a host without one).
-  Next: a longer run, and the current image in the flash (the card on 12 V no
-  longer reconfigures at a host power cycle). `HW-030` stays open.
+  A one-hour soak of the 25 MHz image the same day (14:13-15:15): 0 of 1,200
+  windows of 3 s, 70,771 firmware DDR2 tests with host reads, no DDR2 errors,
+  the link up throughout.
+  Next: the current image in the flash (the card on 12 V no longer
+  reconfigures at a host power cycle). `HW-030` stays open until then.
 - The slot select `r_cfg` in `gx75_ddr2_controller` is loaded with `r_t` = 0
   and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
   paths two cycles (the AER build missed them by 72 ps at 150 MHz).
@@ -537,7 +540,7 @@ Notes:
 ### Next stages
 
 1. The second core (`mips32_1x2`).
-2. `HW-030`: images built from `main` show no errors on the 12 V (2026-12-24);
-   a longer run, then the current image in the flash. If the errors come back,
-   scope 3.3 V, 1.2 V and 2.5 V.
+2. `HW-030`: images built from `main` show no errors on the 12 V (2026-12-24,
+   including a one-hour soak); next the current image in the flash. If the
+   errors come back, scope 3.3 V, 1.2 V and 2.5 V.
 3. GPIO on the expansion header (`HW-002`).
