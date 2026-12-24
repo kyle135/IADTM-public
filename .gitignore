@@ -79,6 +79,9 @@ iadtm_fpga/xilinx/basys2_xc3s100e/*/_impactbatch.log
 # Xilinx ISE generated build artifacts (ML505 - board root, no subproject level)
 iadtm_fpga/xilinx/ml505_xc5vlx50t/build/
 iadtm_fpga/xilinx/ml505_xc5vlx50t/pcie_only/build/
+
+# Vivado and bench build output (QMTECH XC7K325T)
+iadtm_fpga/xilinx/qmtech_xc7k325t/build/
 iadtm_fpga/xilinx/ml505_xc5vlx50t/pcie_only/xst/
 iadtm_fpga/xilinx/ml505_xc5vlx50t/pcie_only/_xmsgs/
 iadtm_fpga/xilinx/ml505_xc5vlx50t/pcie_only/xlnx_auto_*_xdb/

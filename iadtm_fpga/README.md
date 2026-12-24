@@ -33,6 +33,8 @@ The terms used in this document have distinct meanings:
   XC5VLX50T ML505 evaluation board
 - [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) — Zynq-7000
   XC7Z020 ZedBoard PL board shell
+- [`xilinx/qmtech_xc7k325t/`](xilinx/qmtech_xc7k325t/README.md) — Kintex-7
+  XC7K325T QMTECH development board (new; not yet built or on hand)
 - [`inc/`](inc/) — shared toolchain discovery, helper scripts, and Make
   fragments
 - [`hvl/`](hvl/) — simulation models shared by the board benches
@@ -48,6 +50,7 @@ The terms used in this document have distinct meanings:
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S100E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
 | New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
 | Active | **Hardware Verified** | Avnet/Digilent ZedBoard | Zynq-7000 `XC7Z020-1CLG484C` | Vivado 2024.2 | [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) |
+| New | **Simulation Verified** | QMTECH XC7K325T development board | Kintex-7 `XC7K325T-1FFG676C` | Vivado 2026.1 | [`xilinx/qmtech_xc7k325t/`](xilinx/qmtech_xc7k325t/README.md) |
 
 Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
 **Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware
@@ -67,6 +70,7 @@ were identical units.
 | QMTECH EP4CGX150 | `EP4CGX150DF27I7` | 149,760 LEs | 6,635,520 bits (720 M9K) | 360 × 18×18 multipliers | Up to 8 |
 | Digilent Basys 2 | `XC3S250E-4CPG132` | 2,448 slices; 4,896 4-input LUTs | 216 Kbit (12 RAMB16) | 12 × 18×18 multipliers | None |
 | Avnet/Digilent ZedBoard | `XC7Z020-1CLG484C` | 85,000 logic cells; 53,200 6-input LUTs | 4.9 Mbit (140 RAMB36) | 220 DSP48E1 | None (PL); dual Cortex-A9 PS |
+| QMTECH XC7K325T | `XC7K325T-1FFG676C` | 326,080 logic cells; 203,800 6-input LUTs | 16.0 Mbit (445 RAMB36) | 840 DSP48E1 | 8 GTX on the die, none usable: their supplies are grounded on this board |
 
 ## Platform Details
 
@@ -219,6 +223,30 @@ can be compared without mixing chip resources with board peripherals.
 - **Hardware documents:** [platform README](xilinx/zedboard_xc7z020/README.md) and
   [`zedboard.xdc`](xilinx/zedboard_xc7z020/zedboard.xdc), from the ZedBoard master
   XDC
+
+### QMTECH XC7K325T Development Board — Kintex-7 XC7K325T
+
+- **Status:** New (2026-12-24), to take over the consoles that need external
+  memory from the ZedBoard. A board shell and a DDR3 test pass in simulation;
+  not yet built with Vivado, and the board is on order.
+- **Maturity:** **Simulation Verified**
+- **Project:** [`xilinx/qmtech_xc7k325t/`](xilinx/qmtech_xc7k325t/README.md)
+- **FPGA:** `XC7K325T-1FFG676C` (Vivado part `xc7k325tffg676-1`), 676-ball BGA,
+  speed grade -1; no processing system
+- **Clock sources:** 50 MHz oscillator (`F22`)
+- **On-board memory:** 256 MB DDR3 (`MT41K128M16JT-125:K`, 16 bits) on the FPGA's
+  own pins, through Vivado's memory controller
+- **Configuration storage:** `S25FL128L`, 16 MB SPI flash
+- **Power:** 6 V, 2 A barrel jack
+- **User I/O:** Three LEDs and two buttons, plus PROGRAM_B
+- **Interfaces:** None of its own: the HDMI, USB, Ethernet and microSD sockets go
+  only to the Raspberry Pi CM4 connector
+- **Expansion:** Three 12-pin Pmods and a 50-pin header with 42 I/O, 3.3 V
+- **Programming:** `make program` with a Xilinx JTAG cable on the 6-pin header J1
+- **Project images:** Board shell; DDR3 test over the whole memory
+- **Hardware documents:** [platform README](xilinx/qmtech_xc7k325t/README.md) and
+  [`qmtech_xc7k325t_master.xdc`](xilinx/qmtech_xc7k325t/qmtech_xc7k325t_master.xdc),
+  from QMTECH's schematic
 
 ## Shared Console Targets
 
