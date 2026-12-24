@@ -153,9 +153,10 @@ class Gen:
             a, b = self.src(), self.src()
             if g.random() < 0.3:
                 b = a
+            link = a if a != 31 else 3 if 2 in self.bad else 2  # a linking branch may not read $31
             self.branch(g.choice([i(4, a, b, 0), i(5, a, b, 0), i(6, a, 0, 0), i(7, a, 0, 0),
-                                  i(1, a, 0, 0), i(1, a, 1, 0), i(1, a if a != 31 else 2, 16, 0),
-                                  i(1, a if a != 31 else 2, 17, 0)]), n)
+                                  i(1, a, 0, 0), i(1, a, 1, 0), i(1, link, 16, 0),
+                                  i(1, link, 17, 0)]), n)
         elif k < 8:
             self.branch(g.choice([2, 3]) << 26, n, 'j')
         else:
@@ -258,9 +259,9 @@ class Gen:
         for _ in range(g.randrange(2, 12)):
             o, d = g.choice([0, 0x7F00, -0x8000]) + 4 * g.randrange(16), g.choice(GP)
             self.e(g.choice([i(0x2B, RAM0, d, o), i(0x28, RAM0, d, o + g.randrange(4)), i(0x23, RAM0, d, o)]), NOP, MFC0(d, 12), NOP)
-        self.li(1, SR_RUN & ~1)
+        self.li(1, (SR_RUN & ~1) | 0x100000)                    # a 1 written to PE clears it, and reads 0
         self.li(2, SR_RUN)
-        self.e(MTC0(1, 12), NOP, NOP, NOP, MTC0(2, 12), NOP, NOP)
+        self.e(MTC0(1, 12), NOP, NOP, NOP, MFC0(g.choice(GP[1:]), 12), NOP, MTC0(2, 12), NOP, NOP)
 
     def body(self, n):
         g = self.g

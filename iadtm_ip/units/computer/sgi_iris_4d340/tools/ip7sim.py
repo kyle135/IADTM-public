@@ -632,7 +632,7 @@ class Machine:
             elif rd == 2: self.entrylo = v & 0xFFFFFF00
             elif rd == 4: self.context = (self.context & 0x1FFFFC) | (v & 0xFFE00000)
             elif rd == 10: self.entryhi = v & 0xFFFFFFC0
-            elif rd == 12: self.status = v & 0xF27FFF3F
+            elif rd == 12: self.status = (v & 0xF26FFF3F) | (self.status & ~v & 0x100000)   # a 1 clears PE
             elif rd == 13: self.cause = (self.cause & ~0x300) | (v & 0x300)
         elif rs == 16:
             f = ins & 63
