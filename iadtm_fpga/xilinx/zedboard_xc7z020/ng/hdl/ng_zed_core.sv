@@ -181,11 +181,10 @@ module ng_zed_core
     zedboard_sd_loader #(
         .TAG            ( "NG      "        ),
         .HALF_SLOW      ( 161               ),  // 300 kHz
-        .HALF_FAST      ( 6                 )   // 8.06 MHz: the loader samples MISO, two flops
-                                                // late, at SCLK's rise, so a bit has a half
-                                                // period less 21 ns from SCLK's fall to return
-                                                // (41 ns here; 20 at 12.08 MHz, which failed
-                                                // part way through a card on some builds)
+        .HALF_FAST      ( 4                 )   // 12.08 MHz: the card changes MISO 20 to 30 ns
+                                                // after SCLK falls (BUG-101, CHANGELOG 7.37);
+                                                // the loader since 6.85 takes it about 62 ns
+                                                // after there (the old one, at 21 ns, failed)
     ) u_sd (
         .i_clk ( i_fclk ), .i_rst_n ( r_mrst_n ),
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
