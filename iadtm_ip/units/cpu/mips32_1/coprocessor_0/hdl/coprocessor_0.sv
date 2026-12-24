@@ -1172,7 +1172,7 @@ module coprocessor_0
 
     property p_tlbr_updates_entry_regs;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_R))
+        (cp0_en && !cp0_we && !exception_req && (cp0_tlbop == TLBOP_R))
             |=> ((r_cp0.r_entryhi == $past(tlb_read_entry_hi))
                  && (r_cp0.r_entrylo0 == $past(tlb_read_entry_lo0))
                  && (r_cp0.r_entrylo1 == $past(tlb_read_entry_lo1))
@@ -1183,7 +1183,7 @@ module coprocessor_0
 
     property p_tlbp_updates_index;
         @(posedge i_clk) disable iff (!i_rst_n)
-        (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_P))
+        (cp0_en && !cp0_we && !exception_req && (cp0_tlbop == TLBOP_P))
             |=> ((r_cp0.r_index[31] == !$past(tlb_probe_hit))
                  && (r_cp0.r_index[TLB_IW-1:0] == $past(tlb_probe_index[TLB_IW-1:0])));
     endproperty

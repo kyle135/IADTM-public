@@ -123,7 +123,8 @@ module memory_management_unit
     //-----------------------------------//----------------------------------------------
     parameter int A = 32,                // Address width in bits (must be 32 for MIPS32)
     parameter int N = 16,                // Dual TLB entries (1..32; the 4KEc has 16 or 32)
-    parameter bit SMALL_PAGES = 1'b0     // 1: 1 KB pages while i_esp is set (FEAT-051 step 12)
+    parameter bit SMALL_PAGES = 1'b0,    // 1: 1 KB pages while i_esp is set (FEAT-051 step 12)
+    parameter bit WRITE_PIPE = 1'b0      // 1: o_tlb_wdup answers for the CP0 entry of the clock before
 )  (//-----------------------------------//----------------------------------------------
     // Global Signals                    // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -345,6 +346,9 @@ module memory_management_unit
         end
     end
 
+    reg  [N-1:0] w_overlap;              // The CP0 entry overlaps entry i
+    wire [N-1:0] w_overlap_sel;          // ...now, or one clock ago (WRITE_PIPE)
+
     //-----------------------------------------------------------------------------------
     // TLBR readback, TLBP probe and the write check. Explicit sensitivity list under
     // XILINX_ISE for the reason given at the lookup. The probe and the check gate each
@@ -363,7 +367,7 @@ module memory_management_unit
         tlb_read_page_mask = 32'd0;
         tlb_probe_hit      = 1'b0;
         tlb_probe_index    = 5'd0;
-        o_tlb_wdup         = 1'b0;
+        w_overlap          = '0;
 
         if (tlb_re && idx_ok && tlb_valid[idx]) begin
             tlb_read_entry_hi  = {tlb_vpn2[idx][20:2], tlb_vpn2[idx][1:0] & {2{w_esp}}, 3'd0, tlb_asid[idx]};
@@ -381,12 +385,29 @@ module memory_management_unit
                 tlb_probe_hit   = 1'b1;
                 tlb_probe_index = i[4:0];
             end
-            // Write check: the new entry overlaps entry i (other than the one replaced)
-            if (tlb_valid[i] && !(idx_ok && (i[TLB_IW-1:0] == idx))
+            // Write check: the new entry overlaps entry i
+            if (tlb_valid[i]
                 && (((tlb_vpn2[i] ^ w_vpn2) & ~(mask_ignore(tlb_mask[i]) | mask_ignore(w_mask))) == 21'd0)
                 && (tlb_g[i] || w_g || (tlb_asid[i] == w_asid)))
-                o_tlb_wdup = 1'b1;
+                w_overlap[i] = 1'b1;
         end
+    end
+
+    // ...other than the one replaced. With WRITE_PIPE the overlaps are registered and the index
+    // is not, as TLBWR's Random moves in every clock.
+    generate
+        if (WRITE_PIPE) begin : g_write_pipe
+            reg [N-1:0] r_overlap;
+            always_ff @(posedge i_clk) r_overlap <= w_overlap;
+            assign w_overlap_sel = r_overlap;
+        end else begin : g_no_write_pipe
+            assign w_overlap_sel = w_overlap;
+        end
+    endgenerate
+    always_comb begin
+        o_tlb_wdup = 1'b0;
+        for (int i = 0; i < N; i++)
+            if (w_overlap_sel[i] && !(idx_ok && (i[TLB_IW-1:0] == idx))) o_tlb_wdup = 1'b1;
     end
 
     //-----------------------------------------------------------------------------------

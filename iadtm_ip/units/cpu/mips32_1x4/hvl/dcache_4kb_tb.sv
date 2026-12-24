@@ -35,7 +35,7 @@
 //      being filled does not poison it.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
-module dcache_4kb_tb;
+module dcache_4kb_tb #(parameter bit HIT_PIPE = 1'b0);  // 1: a load hit takes one wait state
 
     localparam int NUM_LINES = 256;
 
@@ -74,7 +74,7 @@ module dcache_4kb_tb;
     logic [31:0] o_HRDATA;
     logic        o_HREADY;
 
-    dcache_4kb #(.ENABLE(1'b1)) u_dut (
+    dcache_4kb #(.ENABLE(1'b1), .HIT_PIPE(HIT_PIPE)) u_dut (
         .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
         .i_snoop(snoop), .i_snoop_addr(snoop_addr),
         .i_HSEL(c_HSEL), .i_HADDR(c_HADDR), .i_HWRITE(c_HWRITE), .i_HSIZE(c_HSIZE),
@@ -253,7 +253,7 @@ module dcache_4kb_tb;
             if (cacheable && hit) begin
                 n_hit++;
                 check({tag, ": hit makes no downstream access"}, ds_reads == r0 && ds_writes == w0);
-                if (timing) check({tag, ": hit has no wait state"}, cyc == 1);
+                if (timing) check({tag, ": hit has no wait state (one with HIT_PIPE)"}, cyc == 1 + int'(HIT_PIPE));
             end else if (cacheable) begin
                 n_miss++;
                 check({tag, ": miss reads the line"}, ds_reads - r0 == 4);

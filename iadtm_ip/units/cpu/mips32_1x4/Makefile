@@ -18,16 +18,16 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT
 TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
-# PIPES = 1 runs the checks below on cores and I-caches with MULTIPLY_PIPE, ADDRESS_PIPE,
-# FAST_ADD and HIT_PIPE on, as asic_top builds them. Some benches build the wrapper and some a core and its
+# PIPES = 1 runs the checks below on cores and caches with MULTIPLY_PIPE, ADDRESS_PIPE,
+# TLB_WRITE_PIPE, FAST_ADD and HIT_PIPE on, as asic_top builds them. Some benches build the wrapper and some a core and its
 # caches, and most leave the parameters alone, so it is copies of the RTL whose defaults are 1.
 PIPES ?= 0
 ifeq ($(PIPES),1)
-PIPES_SRC := $(filter %/hdl/mips32_1x4.sv %/hdl/mips32_1.sv %/hdl/icache_4kb.sv,$(VERILOG_HDL_FILES))
+PIPES_SRC := $(filter %/hdl/mips32_1x4.sv %/hdl/mips32_1.sv %/hdl/icache_4kb.sv %/hdl/dcache_4kb.sv,$(VERILOG_HDL_FILES))
 $(shell mkdir -p obj_dir_pipes; for f in $(PIPES_SRC); do \
     sed -E 's/^( *parameter bit +[A-Z_]*_(PIPE|ADD) *= 1.b)0/\11/' $$f > obj_dir_pipes/$$(basename $$f); done)
-ifneq ($(shell cat obj_dir_pipes/*.sv | grep -cE "^ *parameter bit +[A-Z_]*_(PIPE|ADD) *= 1.b1"),8)
-$(error PIPES = 1 expects eight *_PIPE and *_ADD parameters: four in mips32_1x4, three in mips32_1, one in icache_4kb)
+ifneq ($(shell cat obj_dir_pipes/*.sv | grep -cE "^ *parameter bit +[A-Z_]*_(PIPE|ADD) *= 1.b1"),12)
+$(error PIPES = 1 expects twelve *_PIPE and *_ADD parameters: six in mips32_1x4, four in mips32_1, one in each cache)
 endif
 VERILOG_HDL_FILES := $(foreach f,$(VERILOG_HDL_FILES),$(if $(filter $(f),$(PIPES_SRC)),obj_dir_pipes/$(notdir $(f)),$(f)))
 endif
@@ -123,7 +123,7 @@ icache_check:
 dcache_check:
 	@rm -rf obj_dir_dcache_4kb_tb dcache_check.log
 	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -sv \
-	    --top-module dcache_4kb_tb --Mdir obj_dir_dcache_4kb_tb -o sim \
+	    --top-module dcache_4kb_tb -GHIT_PIPE=$(PIPES) --Mdir obj_dir_dcache_4kb_tb -o sim \
 	    $(MIPS32_1X4_HDL_DIRECTORY)/dcache_4kb.sv $(MIPS32_1X4_HVL_DIRECTORY)/dcache_4kb_tb.sv \
 	    > obj_dir_dcache_4kb_tb.log 2>&1 || { cat obj_dir_dcache_4kb_tb.log; exit 1; }
 	@./obj_dir_dcache_4kb_tb/sim | tee dcache_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
@@ -139,7 +139,7 @@ dcache_check:
 	@mkdir -p obj_dir_dcache_4kb_mut && sed 's/^\(    wire  *snp_fill_c *= \).*;/\11'"'"'b0;/' $(MIPS32_1X4_HDL_DIRECTORY)/dcache_4kb.sv > obj_dir_dcache_4kb_mut/dcache_4kb.sv
 	@grep -q "wire  *snp_fill_c *= 1'b0;" obj_dir_dcache_4kb_mut/dcache_4kb.sv
 	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -sv \
-	    --top-module dcache_4kb_tb --Mdir obj_dir_dcache_4kb_mut -o sim \
+	    --top-module dcache_4kb_tb -GHIT_PIPE=$(PIPES) --Mdir obj_dir_dcache_4kb_mut -o sim \
 	    obj_dir_dcache_4kb_mut/dcache_4kb.sv $(MIPS32_1X4_HVL_DIRECTORY)/dcache_4kb_tb.sv \
 	    > obj_dir_dcache_4kb_mut.log 2>&1 || { cat obj_dir_dcache_4kb_mut.log; exit 1; }
 	@if ./obj_dir_dcache_4kb_mut/sim | tee -a dcache_check.log | grep -q '^PASS: dcache_4kb_tb'; then \

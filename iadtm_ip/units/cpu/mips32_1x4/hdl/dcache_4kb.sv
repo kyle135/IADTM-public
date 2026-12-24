@@ -18,7 +18,7 @@
 //
 //      Per request, decided in its address phase:
 //        load hit    The tag and data RAMs are read in the address phase; the data phase
-//                    returns the word with no wait state.
+//                    returns the word with no wait state (one with HIT_PIPE).
 //        load miss   The line is filled with four word beats downstream (NONSEQ, then SEQ
 //                    x3, each address phase followed by its data phase, as
 //                    instruction_memory does), then the requested word is returned. The
@@ -49,6 +49,12 @@
 //      current (write-through), so invalidation is all coherency needs. The top must not
 //      snoop this cache's own stores: they have already updated the line.
 //
+//      HIT_PIPE = 1 registers the tag compare and the word read, so nothing goes from the RAMs
+//      to the core in one clock: a load hit takes one wait state and a miss starts one clock
+//      later. A store costs nothing more; its line is updated or dropped one clock later, from
+//      a copy of the store data, which is the idle cycle data_memory leaves after a data phase
+//      at the latest.
+//
 //      ENABLE = 0 builds the module as wires from the core to the arbiter.
 //
 //      ASIC builds define CACHE_SRAM_MACRO: tags and data are then cache_sram_1r1w instances
@@ -66,7 +72,8 @@ module dcache_4kb #(
     parameter int          LINE_BYTES     = 16,           // Four words per line
     parameter int          NUM_LINES      = 256,
     parameter logic [31:0] CACHEABLE_BASE = 32'h0000_0000,
-    parameter logic [31:0] CACHEABLE_MASK = 32'hF000_0000
+    parameter logic [31:0] CACHEABLE_MASK = 32'hF000_0000,
+    parameter bit          HIT_PIPE       = 1'b0          // 1: the tag compare is registered
 ) (
     input  wire                   clk,
     input  wire                   rst_n,
@@ -159,6 +166,10 @@ end else begin : g_cache
     logic [3:0]            req_prot_r;
     logic                  req_cached_r;   // Load: cacheable; store: in the window
     logic                  fwd_first_r;    // First S_FDATA cycle: tag_q / data_q are valid
+    logic                  ck_r;           // The compare of the request is in match_r (HIT_PIPE)
+    logic                  match_r;
+    logic [DATA_BITS-1:0]  word_r;         // ...and the word read is here
+    logic [DATA_BITS-1:0]  wdata_r;        // ...and the store data is here
     logic [1:0]            fill_beat_r;
     logic                  fill_poison_r;  // An invalidate arrived during this fill
     logic [DATA_BITS-1:0]  fill_word_r;    // The requested word, captured during the fill
@@ -190,7 +201,9 @@ end else begin : g_cache
     wire [INDEX_BITS-1:0]  r_index = req_addr_r[OFFSET_BITS +: INDEX_BITS];
     wire [1:0]             r_word  = req_addr_r[3:2];
     wire [TAG_BITS-1:0]    r_tag   = req_addr_r[ADDR_BITS-1 -: TAG_BITS];
-    wire                   tag_hit_c = valid_r[r_index] && (tag_q == r_tag);
+    wire                   match_c = (tag_q == r_tag);
+    // The valid bit is read as the hit is used, so a snoop in the clock between counts
+    wire                   tag_hit_c = valid_r[r_index] && (HIT_PIPE ? match_r : match_c);
 
     // Snoop: another master's store in the window
     wire                   snp_c     = i_snoop && ((i_snoop_addr & CACHEABLE_MASK) == CACHEABLE_BASE);
@@ -214,23 +227,26 @@ end else begin : g_cache
         endcase
     end
 
+    wire  [DATA_BITS-1:0] st_wdata_c = HIT_PIPE ? wdata_r : i_HWDATA;
     logic [DATA_BITS-1:0] merged_c;
     always_comb begin
         for (int b = 0; b < 4; b++)
-            merged_c[8*b +: 8] = lanes_c[b] ? i_HWDATA[8*b +: 8] : data_q[8*b +: 8];
+            merged_c[8*b +: 8] = lanes_c[b] ? st_wdata_c[8*b +: 8] : data_q[8*b +: 8];
     end
 
     // First data-phase cycle of a store in the window: update or drop a cached line. The
-    // tags and the old word were read in the address phase that the arbiter accepted.
-    wire st_check_c  = (state_r == S_FDATA) && fwd_first_r && req_write_r && req_cached_r;
+    // tags and the old word were read in the address phase that the arbiter accepted. With
+    // HIT_PIPE it is the cycle after that one, in S_FDATA still or already in S_IDLE.
+    wire st_check_c  = (HIT_PIPE ? ck_r : fwd_first_r) && req_write_r && req_cached_r;
     wire st_update_c = st_check_c && tag_hit_c &&  merge_ok_c;
     wire st_drop_c   = st_check_c && tag_hit_c && !merge_ok_c;
 
     //-----------------------------------------------------------------------------------
     // Fill
     //-----------------------------------------------------------------------------------
-    wire fill_start_c = (state_r == S_LOOKUP) && !tag_hit_c;
-    assign o_load_hit  = (state_r == S_LOOKUP) && tag_hit_c;
+    wire resolve_c    = (state_r == S_LOOKUP) && (!HIT_PIPE || ck_r);
+    wire fill_start_c = resolve_c && !tag_hit_c;
+    assign o_load_hit  = resolve_c && tag_hit_c;
     assign o_load_miss = fill_start_c;
     wire fill_wr_c    = (state_r == S_LDATA) && o_HREADY;
     wire fill_last_c  = fill_wr_c && (fill_beat_r == 2'd3);
@@ -249,8 +265,9 @@ end else begin : g_cache
     wire [DATA_BITS-1:0]       data_wdata = fill_wr_c ? o_HRDATA : merged_c;
 
 `ifdef CACHE_SRAM_MACRO
-    // tag_q and data_q are used only in the cycle after an address phase, and every write is
-    // outside S_IDLE, so no cycle reads and writes the same memory
+    // tag_q and data_q are used only in the cycle after an address phase, and no address phase
+    // comes in a cycle that writes: every write is outside S_IDLE, or with HIT_PIPE a store's in
+    // the idle cycle after its data phase
     cache_sram_1r1w #(.WIDTH(TAG_BITS), .DEPTH(NUM_LINES)) u_tag_sram (
         .i_clk   ( clk          ),
         .i_we    ( tag_we       ),
@@ -267,7 +284,7 @@ end else begin : g_cache
         .i_we    ( data_we                          ),
         .i_wmask ( fill_wr_c ? 4'b1111 : lanes_c    ),
         .i_waddr ( data_waddr                       ),
-        .i_wdata ( fill_wr_c ? o_HRDATA : i_HWDATA  ),
+        .i_wdata ( fill_wr_c ? o_HRDATA : st_wdata_c ),
         .i_re    ( addr_phase_c                     ),
         .i_raddr ( {rd_index, rd_word}              ),
         .o_rdata ( data_q                           )
@@ -304,8 +321,8 @@ end else begin : g_cache
                 o_HPROT  = i_HPROT;
             end
             S_LOOKUP: begin
-                i_HREADY = tag_hit_c;
-                i_HRDATA = data_q;
+                i_HREADY = o_load_hit;
+                i_HRDATA = HIT_PIPE ? word_r : data_q;
             end
             S_FDATA: begin
                 i_HREADY = o_HREADY;
@@ -338,12 +355,22 @@ end else begin : g_cache
             req_prot_r    <= 4'b0011;
             req_cached_r  <= 1'b0;
             fwd_first_r   <= 1'b0;
+            ck_r          <= 1'b0;
+            match_r       <= 1'b0;
+            word_r        <= '0;
+            wdata_r       <= '0;
             fill_beat_r   <= 2'd0;
             fill_poison_r <= 1'b0;
             fill_word_r   <= '0;
             valid_r       <= '0;
         end else begin
             fwd_first_r <= 1'b0;
+            ck_r        <= HIT_PIPE && !ck_r && (fwd_first_r || (state_r == S_LOOKUP));
+            if (HIT_PIPE && !ck_r) begin
+                match_r <= match_c;
+                word_r  <= data_q;
+                wdata_r <= i_HWDATA;
+            end
 
             case (state_r)
                 S_IDLE: if (addr_phase_c && (!fwd_c || o_HREADY)) begin
@@ -361,7 +388,7 @@ end else begin : g_cache
                         fwd_first_r <= 1'b1;
                     end
                 end
-                S_LOOKUP: begin
+                S_LOOKUP: if (resolve_c) begin
                     if (tag_hit_c) begin
                         state_r <= S_IDLE;
                     end else begin
@@ -398,6 +425,12 @@ end else begin : g_cache
             if (i_invalidate) valid_r <= '0;
         end
     end : p_ctrl
+
+`ifndef SYNTHESIS
+    always @(posedge clk)
+        if (rst_n && HIT_PIPE && st_check_c && addr_phase_c)
+            $error("dcache_4kb: an address phase in the cycle that updates the line of the store before it");
+`endif
 
 end endgenerate
 

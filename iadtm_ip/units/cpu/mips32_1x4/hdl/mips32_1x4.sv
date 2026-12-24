@@ -68,6 +68,8 @@ module mips32_1x4 #(
     parameter bit ADDRESS_PIPE = 1'b0,   // loads and stores register their translation, one clock more
     parameter bit FAST_ADD    = 1'b0,    // prefix adders on the cores' slow carry chains (ASIC)
     parameter bit ICACHE_HIT_PIPE = 1'b0,// I-cache bursts register their tag compare, one clock more
+    parameter bit DCACHE_HIT_PIPE = 1'b0,// D-cache loads register their tag compare, one clock more
+    parameter bit TLB_WRITE_PIPE = 1'b0, // TLB writes register their duplicate check, one clock more
     parameter int TLB_ENTRIES = 16       // Dual TLB entries: 16 or 32
 ) (
     // Global signals
@@ -260,6 +262,7 @@ module mips32_1x4 #(
                 .MULTIPLY_PIPE(MULTIPLY_PIPE),
                 .ADDRESS_PIPE(ADDRESS_PIPE),
                 .FAST_ADD(FAST_ADD),
+                .TLB_WRITE_PIPE(TLB_WRITE_PIPE),
                 .N(TLB_ENTRIES)
             ) u_cpu (
                 .i_clk          (clk),
@@ -327,7 +330,8 @@ module mips32_1x4 #(
                 .ADDR_BITS(ADDR_BITS),
                 .DATA_BITS(DATA_BITS),
                 .LINE_BYTES(16),
-                .NUM_LINES(256)
+                .NUM_LINES(256),
+                .HIT_PIPE(DCACHE_HIT_PIPE)
             ) u_dcache (
                 .clk            (clk),
                 .rst_n          (rst_n),

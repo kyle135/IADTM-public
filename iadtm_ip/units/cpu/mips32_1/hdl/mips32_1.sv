@@ -246,6 +246,9 @@ module mips32_1
                                           //    data TLB alone and goes out from registers in the next
                                           //    (an SC one later still, its link compare registered
                                           //    too), for a faster clock. Ignored in the R3000A mode
+    parameter bit       TLB_WRITE_PIPE = 1'b0, // 1: a TLBWI or TLBWR spends its first clock in EX on
+                                          //    the check for a duplicate entry, for a faster clock.
+                                          //    Ignored in the R3000A mode
     parameter bit       FAST_ADD = 1'b0,  // 1: prefix adders (alu_fast_add) for the ALU, addresses,
                                           //    branch targets, traps, vectors and performance
                                           //    counters, for an area-driven ASIC synthesis; same
@@ -462,6 +465,7 @@ module mips32_1
     wire         memory_stall;          // Memory Stall Signal (data_memory's, or xl_hold)
     wire         dm_stall;              // data_memory: its transaction is in progress
     wire         xl_hold;               // The load or store in EX waits for its translation (ADDRESS_PIPE)
+    wire         tw_hold;               // The TLB write in EX waits for its check (TLB_WRITE_PIPE)
     wire         sb_hold;               // The instruction in EX waits for the posted stores
     wire         sb_done;               // A posted store's data phase ends
     wire [A-1:0] sb_done_addr;          // ... at this address
@@ -588,6 +592,7 @@ module mips32_1
     localparam bit EJ = EJTAG && !R3000A; // EJTAG debug mode is built
     localparam bit M16 = MIPS16 && !R3000A; // MIPS16e is built (FEAT-051 step 10)
     localparam bit APIPE = ADDRESS_PIPE && !R3000A; // The data translation is registered
+    localparam bit TWPIPE = TLB_WRITE_PIPE && !R3000A; // The TLB write check is registered
     reg          r_isa16;               // ISA mode of the fetch PC: 1 = MIPS16e
     reg          ex_is16;               // EX-stage instruction came from MIPS16e mode
     reg          ex_m16_cont;           // EX holds a SAVE/RESTORE micro-op after the first
@@ -3173,7 +3178,14 @@ module mips32_1
     assign exc_ri   = ex_reserved_instr || (ex_deret && !cp0_debug_dm);
     // Machine Check (FEAT-051 step 3): a TLBWI/TLBWR whose entry would match an address
     // another entry already matches. The write does not happen (tlb_we_commit).
-    assign exc_mcheck = ex_valid && tlb_we && tlb_wdup;
+    // With TLB_WRITE_PIPE the MMU answers one clock later. The CP0 registers and the TLB hold
+    // still meanwhile: any MTC0 or TLB write ahead of this one has left EX.
+    reg    r_tw_v;                      // tlb_wdup is for the TLB write in EX
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) r_tw_v <= 1'b0;
+        else          r_tw_v <= tw_hold && !ex_flush;
+    assign tw_hold    = TWPIPE && ex_valid && tlb_we && !r_tw_v;
+    assign exc_mcheck = ex_valid && tlb_we && !tw_hold && tlb_wdup;
 
     // Bus errors (R3000A mode). IBE: the word is a NOP that takes the exception in EX. DBE:
     // taken in data_memory's holdoff cycle, the last before a load writes its register or
@@ -3281,7 +3293,7 @@ module mips32_1
                            && !r_dint_pend                                  // and DINT (EJTAG)
                            && !(EJ && ej_brk && !cp0_debug_dm);             // and EjtagBrk
     assign o_sleep       = wait_hold;
-    assign ex_hold       = memory_stall | w_div_hold | w_mul_hold | cp1_hold | cop2_hold | wait_hold | sb_hold;
+    assign ex_hold       = memory_stall | w_div_hold | w_mul_hold | cp1_hold | cop2_hold | wait_hold | sb_hold | tw_hold;
 
     // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
     // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
@@ -4153,7 +4165,8 @@ module mips32_1
             //--------------------------------------------//---------------------------------
             .A                   ( A                   ), // Address width in bits
             .N                   ( N                   ), // TLB entry count (16)
-            .SMALL_PAGES         ( SMALL_PAGES         )) // 1 KB pages
+            .SMALL_PAGES         ( SMALL_PAGES         ), // 1 KB pages
+            .WRITE_PIPE          ( TWPIPE              )) // The write check is registered
         u_immu                                            //-----------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)

@@ -117,7 +117,7 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
   software saves FP state per thread (see the `coprocessor_1` README §6.1).
 - **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0),
-  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`), `FAST_ADD` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
+  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`), `FAST_ADD` (0; 1 in `asic_top`), `TLB_WRITE_PIPE` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
   `EIC_ENABLE` is not offered: `mips32_1x4_irq_ctrl` routes `hw_irq`. Ports `nmi`,
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as
@@ -233,7 +233,7 @@ cd iadtm_ip/units/cpu/mips32_1x4/host
 | **mips32_1x4_debug.sv** | JTAG debug (`HW-017`): virtual JTAG data register, single-transfer AHB master, per-core hold, fetch-address samples | ~290 |
 | **mips32_1x4_irq_ctrl.sv** | Per-core interrupt routing, IPI and run-control registers; taps the data bus after the arbiter | ~240 |
 | **icache_4kb.sv** | Per-core direct-mapped I-cache: tags in M9K, data in four 256 x 32 M9K banks (one per word of a line), valid bits in flip-flops; with `CACHE_SRAM_MACRO` defined (IADTM_1000 only) tags and data are SRAM macros instead; AHB slave for refills plus a line port that returns a whole line the cycle after a lookup (FEAT-039); snoops every store on the shared data bus. `HIT_PIPE = 1` (the wrapper's `ICACHE_HIT_PIPE`, set by `asic_top`) registers a burst's tag compare, one more wait on its first beat, so the tags no longer reach the bus arbiter in one clock; line port hits are unchanged | ~390 |
-| **dcache_4kb.sv** | Per-core direct-mapped write-through D-cache: tags and data in M9K, valid bits in flip-flops; with `CACHE_SRAM_MACRO` defined (IADTM_1000 only) tags and data are SRAM macros instead; no write allocate, 4-beat line fills, byte-lane store merge; stores and uncached requests pass straight to the arbiter; snoops other cores' stores; `ENABLE = 0` builds it as wires | ~330 |
+| **dcache_4kb.sv** | Per-core direct-mapped write-through D-cache: tags and data in M9K, valid bits in flip-flops; with `CACHE_SRAM_MACRO` defined (IADTM_1000 only) tags and data are SRAM macros instead; no write allocate, 4-beat line fills, byte-lane store merge; stores and uncached requests pass straight to the arbiter; snoops other cores' stores; `ENABLE = 0` builds it as wires. `HIT_PIPE = 1` (the wrapper's `DCACHE_HIT_PIPE`, set by `asic_top`) registers the tag compare and the word read: a load hit takes one wait state and a miss starts one clock later, so the RAMs no longer reach the core in one clock; stores cost nothing more | ~360 |
 | **boot_rom_ahb.sv** | AHB-Lite boot ROM (`DEPTH_WORDS` x 32, `$readmemh` image); synchronous read, so it maps to M9K. Not instantiated by `mips32_1x4`; the board instantiates it | ~90 |
 | **boot_rom.hex** | Stage-0 image, written by the GX150 board's `make bootrom_sync` (generated; not tracked) | — |
 
@@ -718,6 +718,7 @@ from `ex_pgpr_rd` to a CP0 watch register in core 3.
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-24 | `dcache_4kb` parameter `HIT_PIPE` (here `DCACHE_HIT_PIPE`): the tag compare and the word read are registered; `TLB_WRITE_PIPE` (mips32_1 README rev 7.92) passes to every core. `asic_top` sets both and `PIPES=1` includes them. Yosys proves `dcache_4kb` unchanged with 0. `dcache_check` runs with either setting, and an assertion watches that no request comes in the clock that updates a store's line. `perf_report` with `PIPES=1`, against the same without these two: W1 7.7, 5.6 and 4.2% more clocks at latencies 0, 4 and 8, W2 5.8, 7.2 and 1.6%. | Kyle D. Gilsdorf |
 | 2026-12-24 | `icache_4kb` parameter `HIT_PIPE` (here `ICACHE_HIT_PIPE`), and `ADDRESS_PIPE` (mips32_1 README rev 7.87) passes to every core; `asic_top` sets both. `PIPES=1` runs this unit's checks on RTL with them on, as `sim-caches` now does. `icache_check` adds a snoop and an invalidate in the clocks before a hit is known. `fetch_cpi` with `PIPES=1`: 2.3% more clocks at worst with the line port (straight-line code that misses) and 9% without it. | Kyle D. Gilsdorf |
 | 2026-12-23 | `MULTIPLY_PIPE` (mips32_1 README rev 7.86) passes to every core; `asic_top` sets it. | Kyle D. Gilsdorf |
 | 2026-12-23 | Routed layout on Nangate45 with all 28 cache memories cut to one row: picture, size and timing (misses 10 ns by 17.14 ns at the typical corner, with timing repair cut short; hold missed by up to 0.015 ns at 8 endpoints). No RTL change. | Kyle D. Gilsdorf |
