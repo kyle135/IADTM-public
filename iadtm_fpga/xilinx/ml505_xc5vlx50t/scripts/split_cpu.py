@@ -25,6 +25,16 @@ import sys
 MODULE_RE = re.compile(r"^module (\w+)\b.*?^endmodule[^\n]*\n", re.M | re.S)
 
 
+def comb_star(module):
+    """always @(*) for sv2v's combinational blocks (their lists end in _sv2v_0) whose list
+    names a whole array, which Yosys cannot read (memory_management_unit_r3000's lookups)."""
+    arrays = set(re.findall(r"^\s*(?:reg|wire)\b[^;=]*?\s(\w+)\s*\[[^\]]+\];", module, re.M))
+
+    def star(m):
+        return "always @(*) begin" if arrays & set(m.group(1).split(" or ")) else m.group(0)
+    return re.sub(r"always @\((.*) or _sv2v_0\) begin$", star, module, flags=re.M)
+
+
 def literal(text):
     """A Verilog constant as a decimal string: 32, 1'b1, 8'hff, 'd5."""
     text = text.strip().replace("_", "")
@@ -101,7 +111,7 @@ def main():
         f.write("".join(modules[n] for n in order if n not in cpu))
         f.write(stub_text)
     with open(a.cpu_out, "w") as f:
-        f.write("".join(modules[n] for n in order if n in cpu))
+        f.write("".join(comb_star(modules[n]) for n in order if n in cpu))
 
     edf = os.path.splitext(os.path.basename(a.cpu_out))[0] + ".edf"
     chparam = "".join(f" -chparam {n} {v}" for n, v in params)
