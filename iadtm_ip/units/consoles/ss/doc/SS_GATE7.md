@@ -3,8 +3,8 @@
 `FEAT-082`, Gate 7 of [`SS_GATES.md`](SS_GATES.md#gate-7-scsp-and-the-sound-cpu).
 Author: Kyle D. Gilsdorf.
 **Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
-LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays, with the CD block's
-firmware on the ARM ([D4](SS_SCOPE.md#3-decisions)). Step 2 started 2026-12-24.**
+LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
+the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Step 2 started 2026-12-24.**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -131,7 +131,9 @@ updated.
   estimated 8,000-12,000 LUTs for the SCSP and the 68000 together and 4,000-6,000 for the CD
   block. That is over what is left, so D1 came back to the user, who chose (2026-12-24) to
   stay on the ZedBoard and take the first fallback: the CD block's firmware on the ARM (D4),
-  which leaves about 1,000-2,000 LUTs of CD block in the PL.
+  which leaves about 1,000-2,000 LUTs of CD block in the PL. Later that day the user moved the
+  firmware back to `mips32_1`, on the XC7K325T board that takes over from the ZedBoard, so the
+  CD block takes none of what is left here.
 
 ### Step 2: timers, interrupts and DMA
 

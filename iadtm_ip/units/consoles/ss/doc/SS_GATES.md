@@ -3,8 +3,9 @@
 The Saturn is brought up as a ladder of gates. Each gate names a piece of behaviour, the
 command that checks it, and what must be true for it to close. A gate closes only when
 its RTL and its checks are both complete, and a later gate includes the earlier ones.
-The ZedBoard is the sign-off board: a gate that names a board check closes only when that
-check has passed on the board.
+The ZedBoard is the sign-off board up to Gate 9; from Gate 10, the discs, it is the
+[QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) (D1 and D4, 2026-12-24).
+A gate that names a board check closes only when that check has passed on the board.
 
 Unit targets run from `iadtm_ip/units/consoles/ss`; board targets from
 `iadtm_fpga/xilinx/zedboard_xc7z020/ss`. [SS_SCOPE.md](SS_SCOPE.md) holds the block
@@ -292,8 +293,8 @@ pass.
 
 **Scope.** `sw/ss_disc_image.py`, turning a CUE/BIN into a raw SD image with a TOC
 header; the host interface (HIRQ and its mask, CR1-CR4, the data port, SCU DMA from it);
-our own CD-block firmware (decision D2), on the Zynq's ARM (D4, 2026-12-24), for the documented command set: status, hardware
-information, TOC, session, initialise, play, seek, subcode, buffers, partitions and
+our own CD-block firmware (decision D2), on `mips32_1` in the FPGA (D4, 2026-12-24), for the
+documented command set: status, hardware information, TOC, session, initialise, play, seek, subcode, buffers, partitions and
 filters, sector data, the file-system commands, and the disc check answered as a genuine
 disc; 1× and 2× sector pace; CD audio into the SCSP's EXTS input.
 
@@ -311,8 +312,9 @@ exactly, and the BIOS boots it.
 
 ## Gate 11: Board image
 
-**Scope.** The ZedBoard image with everything above: the DDR map, video out, the codec
-at 44.1 kHz, the PmodSD, the USB pad, OLED status.
+**Scope.** The XC7K325T image with everything above (the ZedBoard cannot hold Gate 10's CD
+block): the DDR map, video out, sound at 44.1 kHz, the PmodSD, the USB pad, a status
+read-out.
 
 **Check.** `make bit` (timing met, no critical warnings; resources recorded in the
 board README); on the board: the BIOS's logo and sound, its menu driven from the pad, and

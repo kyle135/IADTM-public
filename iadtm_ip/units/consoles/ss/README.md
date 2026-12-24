@@ -22,7 +22,7 @@ memory plan, fit budget and risks.
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes (in simulation); a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
 | **Missing** | The sprite layer, sound, peripherals and discs (Gates 4-10); the address map and the no-disc CD block checked against Sega's documents (Gates 0 and 3) |
 | **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
-| **Biggest risk** | The fit: the estimate is 57,600-79,600 LUTs against the XC7Z020's 53,200, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
+| **Biggest risk** | The fit: the estimate is 63,800-84,800 LUTs against the XC7Z020's 53,200 (the CD block, 10,200-11,200 of them, waits for the XC7K325T's 203,800), and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
 
 ## Quick Start
@@ -71,7 +71,7 @@ The board image builds and runs from
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |
-| `ss_cdblock` | CD block host interface (decision D2: our own firmware to come) |
+| `ss_cdblock` | CD block host interface (decision D2: our own firmware on `mips32_1` to come) |
 | `ss_regfile` | A device's register area as memory, for the devices not yet built |
 | `ss_b16` | A 32-bit B-bus cycle onto a 16-bit memory (sound RAM) |
 | `ss_ddr`, `ss_ddr_arb` | The C-bus memories and sound RAM in an external DDR over one AXI3 port |
@@ -146,10 +146,10 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 ([SS_GATE4.md](doc/SS_GATE4.md)) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](doc/SS_GATE6.md)) |
-| 7 | SCSP and the sound CPU | Plan confirmed 2026-12-23, 6 steps ([SS_GATE7.md](doc/SS_GATE7.md)); step 1 (the 68000 on sound RAM and the registers) passes in simulation; its board image meets timing at 83% of the LUTs and 95% of the slices; the ZedBoard stays, with the CD block's firmware on the ARM (D4, 2026-12-24); step 2 started |
+| 7 | SCSP and the sound CPU | Plan confirmed 2026-12-23, 6 steps ([SS_GATE7.md](doc/SS_GATE7.md)); step 1 (the 68000 on sound RAM and the registers) passes in simulation; its board image meets timing at 83% of the LUTs and 95% of the slices; the ZedBoard stays for this gate, and the CD block waits for the XC7K325T board (D4, 2026-12-24); step 2 started |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: steps 1 and 2 of 3 pass in simulation (INTBACK's peripheral data; the BIOS's language screen moved by a pad), and step 3 on the ZedBoard: all 13 buttons from a USB controller, and the US BIOS started from the pad, 2026-12-23 ([SS_GATE9.md](doc/SS_GATE9.md)); backup RAM and the port pins later |
-| 10 | CD block and discs from the SD card | Not started |
+| 10 | CD block and discs from the SD card | Not started; the firmware on `mips32_1`, on the XC7K325T board (D4) |
 | 11 | Board image | Not started |
 | 12 | Compatibility | Not started |
 | 13 | Timing accuracy | Not started |

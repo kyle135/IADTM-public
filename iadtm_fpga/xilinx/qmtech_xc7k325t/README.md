@@ -210,10 +210,10 @@ single block at `0x1000_0000` wraps to 0 when the bridge drops the bits above 25
    card, controllers and the port with the least else to go wrong.
 3. **PS1.** Both ports, and the BIOS already loads from the SD card. The LUTs it lacked on the
    ZedBoard are here: main RAM or VRAM caches can grow with the 445 block RAMs.
-4. **Saturn.** Last, because it is unfinished and its limits were the ZedBoard's. **Its decision D4
-   (2026-12-24, the CD block's firmware on the Zynq's ARM) cannot carry over:** there is no
-   ARM here. The reason for it, 8,861 LUTs left, is gone too, so the earlier decision, the firmware
-   on `mips32_1` (8,912 LUTs), fits again. Worth settling before Gate 10 is started on the ARM.
+4. **Saturn.** Last, because it is unfinished and its limits were the ZedBoard's. **Its discs
+   (Gate 10) come here first:** the CD block's firmware runs on `mips32_1` in the FPGA (8,912 LUTs,
+   about 4% of this part), which the ZedBoard had no room for
+   ([decision D4](../../../iadtm_ip/units/consoles/ss/doc/SS_SCOPE.md#3-decisions), 2026-12-24).
 
 The 32X, Neo Geo, Mega Drive and SNES use the same HP0 port and can follow in any order; the SMS,
 NES and TG16 HuCard builds need no DDR and only the modules.
