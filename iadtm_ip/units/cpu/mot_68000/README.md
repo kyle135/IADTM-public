@@ -112,9 +112,9 @@ float followed in rev 1.40.
   and an empty MOVEM mask are not in them. See
   [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
 - **Gate 16:** done (rev 1.46): see [Silicon Quirks (Gate 16)](#7-silicon-quirks-gate-16).
-- **Gate 18:** first board run passed 2026-12-24 (rev 1.46): Streets of Rage 3 on the ZedBoard's
-  Mega Drive image, with picture, music and a USB controller; judged by eye, no captures. The
-  32X and Neo Geo images are next.
+- **Gate 18:** two board runs passed 2026-12-24 (rev 1.46): Streets of Rage 3 on the ZedBoard's
+  Mega Drive image and Metal Slug 3 on its Neo Geo image, each with picture, music and a USB
+  controller; judged by eye, no captures. The 32X image is next.
 
 ### 4. Tooling notes
 

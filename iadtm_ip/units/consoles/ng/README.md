@@ -18,7 +18,7 @@ request and acknowledge port, so a board can serve them from SDRAM.
 | --- | --- |
 | **Maturity** | Hardware Verified (2026-12-16): `Samurai Shodown IV` on the ZedBoard from the SD card, with the AES system ROM; Simulation Verified through Gate 8 |
 | **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; all 18 ngdevkit examples match MAME frame for frame and in sound; `Samurai Shodown IV`, `The King of Fighters '98`, `The Last Blade 2`, `Garou`, `Metal Slug X` and `Metal Slug 3` run in simulation, the first five compared with MAME (see [Gate 9](doc/NG_GATES.md#commercial-games)) |
-| **Missing** | `Metal Slug 3`, `Garou` and `Metal Slug X` have not been run on the ZedBoard, nor has its image of 2026-12-21. Other cartridges with special hardware are not supported (see [Limitations](doc/NG_HARDWARE.md)) |
+| **Missing** | Other cartridges with special hardware are not supported (see [Limitations](doc/NG_HARDWARE.md)) |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Hardware Verified |
 | **Open issues** | `FEAT-092`, `FEAT-097` |
 
@@ -114,7 +114,7 @@ pixels at 6 MHz, the Z80 at 4 MHz. Video is 384 x 264 total, 320 x 224 visible, 
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-21 (`mot_68000` rev 1.42, ymfm's ADPCM level and alignment, the cartridge hardware of `Metal Slug 3`, `Garou` and `Metal Slug X`), setup slack 1.332 ns, not yet run on a board |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/ng` (Gate 10) | Hardware Verified 2026-12-16: `Samurai Shodown IV` from the SD card. Rebuilt 2026-12-21 (`mot_68000` rev 1.42, ymfm's ADPCM level and alignment, the cartridge hardware of `Metal Slug 3`, `Garou` and `Metal Slug X`), setup slack 1.332 ns, run on the board 2026-12-23. Rebuilt 2026-12-24 (`mot_68000` rev 1.46), setup slack 0.641 ns: `Metal Slug 3`, loaded over JTAG, runs with picture, music and a USB controller |
 | QMTECH EP4CGX150 | `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng` | Not required (the ZedBoard is the sign-off board) |
 
 ## Gates
