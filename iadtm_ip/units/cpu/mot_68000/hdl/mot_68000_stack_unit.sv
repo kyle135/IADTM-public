@@ -62,6 +62,8 @@ module mot_68000_stack_unit
     input  wire [15:0] i_exc_status,             // EXCEPTION_LONG only: R/W, I/N, FC status word
     input  wire [31:0] i_exc_access,             // EXCEPTION_LONG only: faulting access address
     input  wire [15:0] i_exc_ir,                 // EXCEPTION_LONG only: instruction register
+    input  wire        i_exc_ir_next,            // ...is the next opcode instead: i_next_ir, when pushed
+    input  wire [15:0] i_next_ir,                // The next instruction's opcode (read by then)
     input  wire [ 2:0] i_int_level,              // INTERRUPT only: level being acknowledged
     input  wire        i_read_program,           // READ only: 1=program space, 0=data space
     input  wire        i_call_wait,              // CALL only: push after the target's first word
@@ -70,6 +72,9 @@ module mot_68000_stack_unit
     //------------------------------------------//---------------------------------------
     // Bus-cycle client interface                // Descriptions
     //------------------------------------------//---------------------------------------
+    output wire         o_ret_now,               // A return's last word arrives (without an error)...
+    output wire  [31:0] o_ret_pc,                // ...making this PC
+    output wire         o_ret_s,                 // ...and, for RTE, this S bit
     output logic        o_bus_req,               // One-cycle request pulse
     output logic        o_bus_wr,                // 1=write, 0=read
     output logic [23:0] o_bus_adr,               // Byte address
@@ -132,8 +137,12 @@ module mot_68000_stack_unit
     logic [6:0][15:0]  r_frame;                  // Entry frame words, index 0 at the lowest address
     logic [ 2:0]       r_push_idx;               // Pushes made so far (w_word: which word that is)
     logic [ 2:0]       r_push_last;
+    logic              r_ir_next;                // Push i_next_ir as IR (and in the status word)
 
     assign o_busy     = (r_state != IDLE);
+    assign o_ret_now  = (r_state == RET_LO_WAIT) && i_bus_done && !i_bus_err;
+    assign o_ret_pc   = {r_first_word, i_bus_rdat};
+    assign o_ret_s    = r_ccr_word[13];
     assign o_sp       = r_sp;
     assign o_proc_exc = (r_op == OP_EXCEPTION) || (r_op == OP_EXCEPTION_LONG) ||
                         (r_op == OP_INTERRUPT) || (r_op == OP_RESET_BOOT);
@@ -160,6 +169,7 @@ module mot_68000_stack_unit
     // state the completing wait state leads to, w_cs the state whose command is driven.
     logic [ 4:0] w_nreq, w_cs;
     logic        w_chain;
+    logic        w_ret_now;
     logic [ 2:0] w_idx, w_word;
     logic        w_iack_next;                    // INTERRUPT: the IACK follows the first push
     assign w_iack_next = (r_op == OP_INTERRUPT) && (r_push_idx == 3'd0);
@@ -182,7 +192,9 @@ module mot_68000_stack_unit
     assign w_chain = (w_nreq != IDLE) && i_bus_done && (!i_bus_err || (r_state == IACK_WAIT));
     // JSR's first push is requested in the state its destination's first word completes.
     assign w_cs    = w_chain ? w_nreq : ((r_state == CALL_FETCH) && i_call_go && !i_call_abort) ? CALL_HI_REQ
-                   : r_state;
+                   : w_ret_now ? RET_HI_REQ : r_state;
+    // A return's first read is requested as the operation starts.
+    assign w_ret_now = (r_state == IDLE) && i_start && ((i_op == OP_RTS) || (i_op == OP_RTR));
     assign w_idx   = (w_chain && (r_state == PUSH_WAIT) && (w_nreq == PUSH_REQ)) ? r_push_idx + 3'd1
                                                                                   : r_push_idx;
     // The frame word each push writes: PC lo, SR, PC hi (and IR, access lo, status, access hi).
@@ -227,7 +239,7 @@ module mot_68000_stack_unit
             end
             RET_HI_REQ, RTR_CCR_REQ, RTR_PC_HI_REQ: begin
                 o_bus_req  = 1'b1;
-                o_bus_adr  = r_sp[23:0];
+                o_bus_adr  = w_ret_now ? i_sp[23:0] : r_sp[23:0];
                 if (w_cs == RTR_PC_HI_REQ)
                     o_bus_adr = w_sp_plus_2[23:0];
             end
@@ -245,6 +257,8 @@ module mot_68000_stack_unit
                 o_bus_wr   = 1'b1;
                 o_bus_adr  = w_push_adr[23:0];
                 o_bus_wdat = r_frame[w_word];
+                if (r_ir_next && (w_word == 3'd3)) o_bus_wdat       = i_next_ir;
+                if (r_ir_next && (w_word == 3'd0)) o_bus_wdat[15:5] = i_next_ir[15:5];
             end
             VEC_HI_REQ: begin
                 o_bus_req  = 1'b1;
@@ -288,6 +302,7 @@ module mot_68000_stack_unit
             r_frame      <= '0;
             r_push_idx   <= 3'd0;
             r_push_last  <= 3'd0;
+            r_ir_next    <= 1'b0;
             o_done       <= 1'b0;
             o_err        <= 1'b0;
             o_pc         <= 32'd0;
@@ -306,6 +321,7 @@ module mot_68000_stack_unit
                     r_read_program <= i_read_program;
                     r_push_idx  <= 3'd0;
                     r_push_last <= w_long ? 3'd6 : 3'd2;
+                    r_ir_next   <= w_long && i_exc_ir_next;
                     r_frame     <= w_long
                                    ? {i_return_pc[15:0], i_return_pc[31:16], i_exc_sr, i_exc_ir,
                                       i_exc_access[15:0], i_exc_access[31:16], i_exc_status}
@@ -318,7 +334,7 @@ module mot_68000_stack_unit
                                  : w_entry                 ? PUSH_REQ
                                  : (i_op == OP_RESET_BOOT) ? BOOT_SSP_HI_REQ
                                  : (i_op == OP_READ)       ? READ_REQ
-                                 : (i_op == OP_RTR)        ? RTR_CCR_REQ : RET_HI_REQ;
+                                 : (i_op == OP_RTR)        ? RTR_CCR_WAIT : RET_HI_WAIT;
                 end
                 // JSR: the 68000 reads the destination's first word before it pushes the
                 // return address, so a bus error there leaves the stack untouched.
@@ -342,12 +358,10 @@ module mot_68000_stack_unit
                         r_state <= IDLE;
                     end
                 end
-                RET_HI_REQ: r_state <= RET_HI_WAIT;
                 RET_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
                     else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_WAIT; end
                 end
-                RTR_CCR_REQ: r_state <= RTR_CCR_WAIT;
                 RTR_CCR_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
                     else begin r_ccr_word <= i_bus_rdat; r_state <= RTR_PC_HI_WAIT; end

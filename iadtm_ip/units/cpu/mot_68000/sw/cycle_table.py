@@ -635,11 +635,13 @@ def cases_stop_reset() -> list[Case]:
     out = [Case("reset", ["reset"], 132), Case("reset x2 + nop", ["reset", "reset", "nop"], 268)]
     # STOP sleeps until the request comes, so two clocks more of delay are two clocks more here.
     # The manual does not say how long a stopped 68000 takes to see a request: the last term is
-    # this core's own two clocks, kept here so that a change shows.
+    # this core's own (108 clocks from the arming write to the first push for a delay of 102,
+    # less the write's place in its instruction), kept here so that a change shows. It was 2
+    # until rev 1.44: RTE read its destination a clock late, so the write came a clock late too.
     for delay in (200, 204, 206, 260):
         out.append(Case(f"stop, woken {delay} states in",
                         with_handler(64, ["move.w #3,(IRQ0_LEVEL).l", "stop #$2000"], ["nop"]),
-                        T_VEC + T_ARM + delay // 2 + T_IRQ + 4 + T_RTE + T_BRA - 2,
+                        T_VEC + T_ARM + delay // 2 + T_IRQ + 4 + T_RTE + T_BRA - 3,
                         setup=VECTORED + [f"move.w #{delay},(IRQ0_DELAY).l"]))
     return out
 

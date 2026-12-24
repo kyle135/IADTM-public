@@ -102,14 +102,17 @@ float followed in rev 1.40.
   three or more words ran long; fixed the same day (rev 1.37, the overrun carry under
   [Cycle Timing (Gate 13)](#cycle-timing-gate-13)).
 - **Gates 14-18** are tracked together as `FEAT-054`.
-- **Gate 14:** prefetch-queue fidelity.
+- **Gate 14:** done for everything the vectors cover (rev 1.44): see
+  [Bus Schedule (Gate 14)](#5-bus-schedule-gate-14). Left: the reads of an expired `DBcc`
+  (believed to include the branch target) and of a divide by zero, which the vectors leave out.
 - **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
   whose next fetch is an odd address is dropped in favour of the address error);
   exact stacked PC and address-error access address (both approximations now);
   address error from an odd SSP during exception stacking.
 - **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
-  317,380 of 317,500 pass (99.96%); the 120 left are one MOVE.W address-error case
-  (Gate 14 prefetch order). See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
+  all 317,500 pass, state and bus order (rev 1.44). Interrupts, bus errors, divides by zero
+  and an empty MOVEM mask are not in them. See
+  [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
 - **Gates 16 and 18:** silicon quirks, and real software on a board.
 
 ### 4. Tooling notes
@@ -141,147 +144,36 @@ float followed in rev 1.40.
     0.30's delay-driven ABC script doesn't buffer or size gates
     (`syn/mot_68000_osu018.abc` adds both).
 
-### 5. Gate 14 design plan (prefetch-queue fidelity) — step 1 complete
+### 5. Bus Schedule (Gate 14)
 
-Gate 13's timing work ([Later gates](#3-later-gates) above) pinned the
-remaining ~4-CPU-clock fetch-controller floor on one architectural fact:
-`mot_68000.sv` never starts a fetch speculatively. `w_fetch_start` is driven
-only off `w_boundary`/`r_boundary_hold`, both of which fire only after the
-current instruction has fully retired (or its stack op/sequenced execute has
-completed) — see the "Bus-backed fetch/retire/PC sequencing" design comment
-above `w_retire_redirect` in `hdl/mot_68000.sv`. Every later gate (Gate 7's
-branch/DBcc resolution, Gate 8's exception/interrupt entry, Gate 9's bus
-fidelity, Gate 15's future stack-frame work) currently leans on "at most one
-fetch is ever in flight, and it is never discarded" being true. Closing Gate
-14 means deliberately breaking that invariant, so this is being planned as a
-separate, staged effort rather than folded into Gate 13's remaining items.
+The 68000 starts an instruction with two words of it read, the opcode and the word after, and
+reads one more for each word it uses, at a place its microcode fixes among the data cycles. The
+core reproduces the order of those bus cycles, and with it what a program sees when it writes
+ahead of itself.
 
-**Queue structure.** Add a real two-word prefetch queue (the classic IRC/IRD
-pair) ahead of the existing fetch controller/sequencer, holding already-bus-
-read opcode (and, where relevant, first extension) words that haven't been
-consumed by decode/execute yet. Queue slots hold *captured* data, not a
-pointer back into memory — this is what gives the self-modifying-code hazard
-its documented behaviour for free: a later write to the queued word's memory
-address cannot retroactively change a copy already sitting in the queue, since
-the queue never re-reads it.
+- `mot_68000_bus_schedule.sv` is the table: from the opcode, how far the program must have been
+  read before each data cycle, counted from the next instruction's address (NP). Most operand
+  reads wait for all of the instruction and one word more; a read-modify-write's write waits for
+  two; a MOVE's depend on its destination; a change of flow, a trap or a write to SR or CCR
+  stops reading until it is decided.
+- `mot_68000.sv` (`BUS_SCHEDULE`) turns that into one address, `r_lim`. `mot_68000_prefetch`
+  reads the program in sequence up to it and no further, and the arbiter lets a data cycle out
+  only when everything below it has been read (`o_data_ok`). When the last data cycle has gone
+  out, the limit moves to the next instruction's.
+- After a change of flow, even to a word already read, and after a write to SR or CCR, the words
+  are read again. Where an interrupt or a trace is taken at a boundary, the next two words are
+  read first, at a jump's destination too.
+- A MOVE from memory starts before its destination's words are in (`X_LATE`): the 68000 reads
+  the last word of an `(xxx).L` destination only after the source operand.
+- A long goes low word first in ADDX and SUBX, to `-(An)` in MOVE and MOVEM, and when a
+  read-modify-write instruction writes its result. A MOVEM load ends with one word read past the
+  last register, which is dropped.
+- `READ_AHEAD = 0` turns all of this off: only the words an instruction needs are read, when it
+  needs them.
 
-**Fetch-ahead trigger.** Once there is a free queue slot and no flush is
-pending, launch the *next sequential* fetch using the current best-guess PC
-without waiting for the in-flight instruction's retire to resolve — this is
-the actual overlap that removes the floor. First implementation slice should
-restrict this to the straight-line (non-branching, non-boundary-deferred)
-case only, leaving Bcc/DBcc/JMP/JSR/RTS/RTR/RTE/trap/interrupt/STOP/RESET on
-the existing non-speculative path initially, then extend once the
-straight-line case is regression-clean.
-
-**Flush points.** Every existing redirect source needs to invalidate anything
-queued or in flight and restart the fetch stream at the new PC:
-`w_retire_redirect` (taken Bcc/BRA/BSR/JMP/DBcc), `w_take_adr_err` (odd next
-PC), `w_take_trace`, `w_take_int`, `w_stop_enter`/STOP wake, `w_boot_trigger`,
-`w_exc_trigger` (every exception entry), and `w_stack_done`'s RTS/RTR/RTE
-popped PC. If the stale fetch is mid-bus-cycle (not just queued) when the
-flush fires, the bus cycle must still be allowed to run to completion — the
-68000 doesn't abort an asynchronous bus cycle in flight — with its result
-simply discarded rather than queued. This matches the datasheet's documented
-extra bus-cycle cost for taken branches/jumps (the discarded prefetch is why
-a taken branch costs more than falling through).
-
-**Re-measurement, not re-assumption.** Every Gate 13 number this unlocks
-(the register-direct floor, and anything after it) must be re-measured
-against `hvl/mot_68000_timing_tb.sv` once overlap lands, not assumed from the
-arithmetic difference — an early Gate 13 experiment (making
-`mot_68000_bus_arbiter.sv`'s done-routing combinational to save a cycle)
-looked like a pure latency win on paper but exposed a real ownership-handoff
-race that only `hvl/mot_68000_bus_arbiter_tb.sv`'s dedicated unit bench
-caught, not hand arithmetic — reverted; see [Later gates](#3-later-gates)
-above.
-
-**New coverage needed** (the gate's own success criteria): directed tests for
-prefetch-visible timing (an instruction after a taken branch costs the
-documented extra cycles; one after a fall-through does not) and the
-self-modifying-code hazard specifically (write to the next instruction's
-opcode bytes, confirm the already-queued copy — not the modified memory — is
-what executes), plus a dedicated flush-point unit bench analogous to
-`hvl/mot_68000_bus_arbiter_tb.sv`'s ownership-handoff coverage, given how
-easily handoff/ownership edge cases hide from casual inspection.
-
-**Staging plan**, each step gated by `make regression` before the next:
-1. **Done.** Added `hdl/mot_68000_prefetch_queue.sv`, instantiated between
-   `u_fetch_controller`'s raw commit outputs (renamed `w_fetch_commit_*`) and
-   the existing `w_fc_*` wires every other consumer already reads, with
-   `i_pop` tied to `i_push_valid` and `i_flush` tied low. Its first revision
-   re-registered the head (mirroring `mot_68000_instruction_prefix`'s own
-   commit-register pattern one level too far downstream) and added a genuine
-   extra pipeline cycle on *every* instruction — caught by
-   `make iverilog_timing_all` (every count was off by exactly +1), not by
-   `make regression`'s functional checks, which don't verify cycle-for-cycle
-   timing. Fixed by making the queue a pure continuous-assign pass-through for
-   this step (`o_err` especially: it is mutually exclusive with `i_push_valid`
-   per `mot_68000_instruction_prefix`'s own `if (i_err) ... else if (i_valid)`
-   structure, so it must never be gated behind the push-valid branch or it gets
-   silently dropped — this exact bug broke the bus-error-during-fetch case in
-   `hvl/mot_68000_exception_tb.sv`). Real two-slot buffering/backpressure is
-   deferred to step 2+, once pop is actually decoupled from push and can be
-   verified against dedicated tests rather than assumed. Verified via a clean
-   `make regression` and `make iverilog_timing_all` showing numbers identical
-   to the pre-queue baseline.
-2. **Not in the RTL.** The fetch-ahead logic below (`4baacbf8`) did not survive merge
-   `d704b1cb`, and its remains were removed, so the queue is the step 1 pass-through.
-   To continue this step, restore it from `4baacbf8`. What follows is the record of
-   that attempt. **Functionally done, timing goal not yet met.** Added the early decode tap
-   (`u_decoder_early`, fed by the raw `w_fc_opcode` rather than the
-   retire-timed `w_ir_opcode`) and `w_fa_eligible`, which restricts
-   fetch-ahead to register-direct/immediate moveq/nop/exg-dd/move/movea and
-   excludes anything that can still need the bus itself after commit
-   (memory-operand, stack-op, SR-modifying, trap/branch opcodes). `w_fa_launch`
-   fires at commit (`w_fetch_pulse`, one cycle before today's retire-gated
-   trigger) and `w_fa_match` re-derives the real answer from the existing,
-   unmodified `w_next_fetch_pc` once normal decode/boundary logic resolves, so
-   a wrong/overly-permissive `w_fa_eligible` can only waste a speculative
-   fetch, never corrupt execution. One real bug was caught this step, by
-   `make regression`, not by inspection: `u_fetch_controller`'s `i_pc` was
-   still wired to the retire-timed `w_pc_wdat`, so a speculative launch fired
-   using the *current*, not-yet-retired instruction's own fetch address — the
-   fetch controller re-fetched and re-executed the in-flight instruction a
-   second time (observed as `EXG D2,D3` swapping its registers twice, undoing
-   itself before `MOVEA.L D3,A2` could read the swapped value). Fixed by
-   adding `w_fc_target_pc = w_fa_launch ? w_fc_next_pc : w_pc_wdat` and routing
-   `i_pc` through it instead. `make regression` (all four sub-targets,
-   including `mcl68`) is clean with the fix in place.
-
-   **`make iverilog_timing_all` shows no improvement, though.** 40 of 43
-   register-direct checks still measure the same fixed 8-CPU-clock floor as
-   the pre-Gate-14 baseline. Traced with `` `ifdef DEBUG_TRACE ``
-   instrumentation in `hvl/mot_68000_timing_tb.sv`: `w_fa_eligible` can only be
-   known once the current instruction's opcode is itself valid
-   (`w_fetch_pulse`/`w_fc_valid`) — there is no earlier hook, since
-   `w_fcraw_valid` (the prefetch queue's raw input) fires at the same cycle in
-   today's pass-through queue. `r_retire` is registered exactly one cycle
-   after that same event, and `u_fetch_controller`'s own `i_start -> o_bus_req`
-   is also one cycle of registered latency — so the speculative fetch's bus
-   request lands on exactly the cycle retire would have fired anyway. The
-   trigger genuinely moves one cycle earlier than the old retire-gated path,
-   but that is a constant shift applied uniformly to every instruction's
-   retire time, so it cancels out of the retire-to-retire delta the harness
-   measures rather than shrinking it. For register-direct instructions there
-   is no modelled execute window between commit and retire to hide a fetch
-   inside — closing the gap to the datasheet's 4-clock figure needs the fetch
-   controller's own internal pipeline to genuinely overlap two fetches (start
-   instruction i+1's bus transaction before instruction i's own post-bus
-   decode/control-length staging finishes), not merely an earlier top-level
-   trigger. That is a materially bigger change to
-   `hdl/mot_68000_fetch_controller.sv`'s internal state machine than this step
-   scoped, and is being left as explicit follow-up work rather than folded in
-   here under time pressure.
-3. Add flush handling for taken Bcc/BRA/BSR/JMP (the most common redirect
-   sources), with dedicated directed tests before extending further.
-4. Add flush handling for DBcc, RTS/RTR/RTE, and STOP/RESET.
-5. Add flush handling for trace/interrupt/exception entry (Group 0-2), the
-   highest-risk category given Gate 8/15's exception-priority interactions.
-6. Add the self-modifying-code directed test and confirm the queue's
-   captured-data semantics hold it correctly.
-7. Re-run the full Gate 13 timing harness and update its expected values/
-   README once overlap is complete, rather than before.
+`make step_check` compares every bus cycle with the vectors, and `sw/tests/prefetch.s` runs
+self-modifying code: which of the next words are still the old ones after a write, for each kind
+of write. `mot_68000_prefetch_queue.sv`, from an earlier plan for this gate, is a pass-through.
 
 ## Current State
 
@@ -922,7 +814,7 @@ order they should be tackled.
 | Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 18 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; and the software regression on both sv2v's output and the OSU018 gate-level netlist. It meets a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlist meets timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
-| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,745 cases, 12 of them with a masked interrupt pending and 23 that end in a bus error. | Seven cases exceed the table, each by 2 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); Gate 14 (prefetch-queue fidelity). | Met except as listed: 1,738 of 1,745 cases meet the datasheet; the other seven are pinned to their measured excess. |
+| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,745 cases, 12 of them with a masked interrupt pending and 23 that end in a bus error. | Seven cases exceed the table, each by 2 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)). | Met except as listed: 1,738 of 1,745 cases meet the datasheet; the other seven are pinned to their measured excess. |
 
 ### Staged Design Gates
 
@@ -965,9 +857,8 @@ Gate 17 (golden-reference vectors) is in progress: see
 [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17). Gate 13
 (cycle-accurate timing) is done, with the exceptions in
 [Cycle Timing (Gate 13)](#cycle-timing-gate-13), and Gate 12 (system bring-up) and
-Gate 11 (synthesis closure) before it. Most of Gate 17's remaining failures are
-address-error frames, which are Gate 15 work; Gate 14 (prefetch-queue fidelity) is
-also open. See [Remaining Work](#remaining-work) for the smaller open items.
+Gate 11 (synthesis closure) before it. Gate 14 (prefetch-queue fidelity) matches every
+bus cycle of the vectors ([Bus Schedule](#5-bus-schedule-gate-14)). See [Remaining Work](#remaining-work) for the smaller open items.
 
 Gates 0 through 13 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
@@ -1900,11 +1791,13 @@ a few clocks later than on the chip.
   other (rev 1.42; before, the core pushed first and took the error 5 clocks late).
 - Wait states: each `/DTACK` wait clock extends the window by one clock. This is verified
   functionally with 0, 1 and 2 wait states (the cycle cases run with none).
-- The prefetch queue is deeper than the 68000's (three words counting the one in flight, against one),
-  so self-modifying code that rewrites the next instructions sees stale words for a few more
-  instructions than on the chip, and a program that writes each instruction into memory just
-  ahead of its fetch needs the core's `READ_AHEAD = 0` parameter (the three oldest benches
-  set it). Gate 14 takes this up.
+- Program words are read as far ahead as on the chip and no further (rev 1.44, see
+  [Bus Schedule (Gate 14)](#5-bus-schedule-gate-14)), so self-modifying code sees the same stale
+  words. The three oldest benches write each instruction into memory just ahead of its fetch, and
+  set `READ_AHEAD = 0`.
+- An instruction is delivered with its whole prefix, so its third and later words are read before
+  its window opens, where the chip reads them in the instruction's own time. The governor allows
+  for exactly those reads (rev 1.44), so the bus cycles still fall where the chip has them.
 
 ## Golden-Reference Vectors (Gate 17)
 
@@ -1931,25 +1824,29 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
   fourth column of `sw/step_baseline.txt`; `+SHOWBUS=n` prints the first n mismatches, the
   vectors' cycles beside the core's. A TAS counts as a read and a write without its data.
 - Clock counts are only reported (histograms of measured minus expected, one of them for
-  address errors; `+CLOCKS` lists each difference), not checked: Gate 13 covers timing. Since
-  rev 1.39 every address error and all but 98 of the other 261,262 passing tests that are
-  timed are exact: `JSR (xxx).L` runs a clock over in 40 (the known exception, as this bench
-  sees it), and `BTST Dn,#imm` takes 8 clocks, as the manual's table has it, where the vectors
-  have 10 (58 tests).
+  address errors; `+CLOCKS` lists each difference), not checked: Gate 13 covers timing. An
+  instruction's time ends when the governor lets the next one go, or with its last bus cycle
+  if that is later; the two words at the next instruction's address count as its own, since
+  the 68000 reads them in its time (rev 1.44: the boundary can now come before the last
+  cycle, so it no longer marks the end). Every address error is exact, and so is everything
+  else that is timed, but for four cases: `JMP (xxx).L` and `JSR (xxx).L` run 2 clocks over
+  (Gate 13's known exceptions); `BTST Dn,#imm` takes 8 clocks, as the manual's table has it,
+  where the vectors have 10 (58 tests); and an untaken `TRAPV` shows 5 for 4, because its
+  read waits for the commit and stands two states later on the bus. That one costs no time:
+  the next instruction starts 4 clocks after it, and Gate 13's loop of them is exact.
 
 `sw/run_step_tests.py` runs every file and compares the passes with
 `sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
 `STEP_RECORD=1` rewrites the baseline. Files run in parallel (`STEP_JOBS`), about two
 minutes on eight processors; `STEP_MAX=n` runs only each file's first n tests, unchecked.
 
-Results (2026-12-14, Verilator 5.052): **317,380 of 317,500 (99.96%)**; 126 of the 127
-files pass all 2,500. The 120 failures are all in `MOVE.w`: a word MOVE to `-(An)`
-whose write takes an address error, where the 68000 has already loaded the next
-opcode into IR (the frame's IR and the status word's bits 15-5 carry it) and this
-core has not fetched that word yet; fixing it needs the next-opcode prefetch moved
-ahead of MOVE's write (Gate 14). Before rev 1.35 most failures were address errors: the long frame's stacked PC, status word and SR, and how far an instruction
-gets (a predecrement, a `DBcc`'s count) before the fault, differ per instruction on the
-68000. That is Gate 15 work (exact stack frames). `run_step_tests.py` prints each file's address-error failures beside
+Results (2026-12-24, rev 1.44, Verilator 5.052): **317,500 of 317,500**, in state and in bus
+order. The last 120 failures were a word MOVE to `-(An)` whose write takes an address error:
+the 68000 has loaded the next opcode into IR by then (the frame's IR and the status word's
+bits 15-5 carry it), and so has this core since rev 1.44 (Gate 14). Before rev 1.35 most
+failures were address errors: the long frame's stacked PC, status word and SR, and how far an
+instruction gets (a predecrement, a `DBcc`'s count) before the fault, differ per instruction on
+the 68000. That is Gate 15 work (exact stack frames). `run_step_tests.py` prints each file's address-error failures beside
 its pass count, and the bench marks each failing address-error test.
 
 Fixes the vectors found (rev 1.31):
@@ -2071,6 +1968,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.44 | 2026-12-24 | _pending_ | **Gate 14: program words are read where the 68000 reads them; every SingleStepTests vector passes, in state and in bus order.** New `mot_68000_bus_schedule` gives, for each opcode, how many program words the chip has read before each of its data cycles; the prefetch reads up to that limit and the operand and stack units wait for it. A MOVE to memory from memory commits before its destination's words, JSR reads its target's first word before the pushes and the second after them, BSR both after them, an instruction that changes SR reads its two words again, longs go low word first where the chip does, and MOVEM's load reads its extra word. This also closes the last 120 state failures (the next opcode is in IR when a word MOVE to `-(An)` faults). `make step_check`: 317,500 of 317,500 in state (317,380) and in bus order (228,145). New `sw/tests/prefetch.s` (13 self-modifying-code checks; the core before this fails it). `mot_68000_step_tb` ends an instruction's time with its last bus cycle, since the boundary can now come before it, and counts the next address's two words as its own. `mot_68000_program_tb` stops on a branch to itself only when it reads A, A+2, A: a MOVE to SR's second read looked like one. `make regression`'s targets, `make -C sw ce`, `gate11_lint` pass; Gate 13 1,745 cases with the same seven known. Vivado, xc7z020, out of context: 10,684 LUTs (10,221), 26.7 ns longest path (29.2). OSU018 synthesis not rerun. | |
 | 1.43 | 2026-12-24 | `0b61698d` | **Gate 14: the vectors' bus cycles are checked in order; exception frames go out in the 68000's order.** `mot_68000_step_tb` compares every bus cycle of each SingleStepTests case with the vectors (kind, address, function code, strobes, write data): 50.7% matched on a sample before this revision, 228,145 of 317,500 (71.9%) now; the rest is where the prefetches fall among an instruction's data cycles. `mot_68000_stack_unit` pushes PC lo, SR, PC hi, and for the long frame then IR, access address lo, status word, access address hi (it went up from the lowest address). An interrupt pushes PC lo before its acknowledge cycle, SR and PC hi after it; the vectors have no interrupts, so that order is not checked against them. Frame contents and times are unchanged. `run_step_tests.py`, `run_regression.py` and `timing_regression.py` run their simulations in parallel. `make regression`'s targets and `gate11_lint` pass, `step_check` 317,380 as before, Gate 13 1,745 cases with the seven known. | |
 | 1.43 | 2026-12-22 | `23f4d8d6b` | **Routed layout picture on Nangate45.** New section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. | |
 | 1.42 | 2026-12-21 | `819e082` | **A bus error on JSR's destination is taken as the chip takes it (`VER-069`).** JSR now reads its destination's first word before it pushes the return address (`mot_68000_stack_unit`'s CALL waits for it: new inputs `i_call_wait`, `i_call_go`, `i_call_abort`). If that read ends in `/BERR` nothing is pushed, SP is unchanged, and the error is delivered at once rather than at the end of JSR's datasheet time. Before, the core pushed first, so the bus error frame sat 4 bytes lower over a stacked return address and the exception came 5 clocks late. Gate 13's case for it now measures 50 clocks and is gone from `sw/timing_known.txt`; its handler no longer drops a return address. Two new cases, bus errors on the destination of `jsr d16(An)` and `jsr abs.L`, make 1,745 (the old RTL fails all three, by 5, 4 and 3 clocks). JSR's own times are unchanged. `mot_68000_stack_tb` checks the wait, the push after it and the abort. `make gate11_lint`, `make regression` (with vasm 2.0e, as 2.0f's hosts were not reachable from the session) and `step_check` (317,380 of 317,500, as before) pass. Not rebuilt for a board. | `VER-069` (JSR bus error) |

@@ -27,6 +27,11 @@ module mot_68000_fetch_sequencer
     input  wire [31:0] i_pc,
     input  wire [ 2:0] i_ext_words,
     input  wire        i_ext_words_valid,
+    input  wire [ 1:0] i_late,                  // Report the instruction when all but this many words are here
+    output wire         o_late_any,             // One of those words is being waited for
+    output wire         o_late_wait,            // The last of them is
+    output wire         o_all,                  // Every word is here
+    output logic        o_late_bad,             // One of them ended in /BERR (until the next start)
     output logic        o_bus_req,
     output logic [23:0] o_bus_adr,
     output logic        o_cancel,
@@ -50,6 +55,7 @@ module mot_68000_fetch_sequencer
     state_t      r_state;
     logic [31:0] r_pc;
     logic [ 2:0] r_ext_words;                   // Extension words this instruction has
+    logic [ 1:0] r_late;                        // Words still to come after o_valid
     logic [ 1:0] r_ext_idx;                     // Extension word being fetched (0-3)
     logic [31:0] w_ext_adr;                     // Address of extension word r_ext_idx
     logic [31:0] w_nxt_adr;                     // ...and of the one after it
@@ -57,6 +63,11 @@ module mot_68000_fetch_sequencer
 
     assign o_busy    = (r_state != IDLE);
     assign o_cancel  = i_start;
+    assign o_all       = (r_state == IDLE);
+    assign o_late_any  = (r_state == EXT_WAIT) &&
+                         ({1'b0, r_ext_idx} + {1'b0, r_late} >= r_ext_words);
+    assign o_late_wait = (r_state == EXT_WAIT) && (r_late != 2'd0) &&
+                         ({1'b0, r_ext_idx} + 3'd1 == r_ext_words);
     assign w_ext_adr = r_pc + {29'd0, r_ext_idx, 1'b0} + 32'd2;
     assign w_nxt_adr = w_ext_adr + 32'd2;
     assign w_ext_go  = (r_state == OPCODE_HOLD) && i_ext_words_valid && (i_ext_words != 3'd0);
@@ -79,6 +90,8 @@ module mot_68000_fetch_sequencer
             r_pc        <= 32'd0;
             r_ext_words <= 3'd0;
             r_ext_idx   <= 2'd0;
+            r_late      <= 2'd0;
+            o_late_bad  <= 1'b0;
             o_valid     <= 1'b0;
             o_opcode_valid <= 1'b0;
             o_err       <= 1'b0;
@@ -95,6 +108,7 @@ module mot_68000_fetch_sequencer
             o_err <= 1'b0;
             if (i_start) begin
                 r_pc    <= i_pc;
+                o_late_bad <= 1'b0;
                 r_state <= OPCODE_WAIT;
             end else
             case (r_state)
@@ -109,14 +123,19 @@ module mot_68000_fetch_sequencer
                 end
                 OPCODE_HOLD: if (i_ext_words_valid) begin
                     r_ext_words <= i_ext_words;
+                    r_late      <= i_late;
                     r_ext_idx   <= 2'd0;
                     o_instruction_words <= i_ext_words + 3'd1;
                     o_next_pc <= r_pc + ({29'd0, i_ext_words} + 32'd1) * 32'd2;
                     r_state <= (i_ext_words == 3'd0) ? IDLE : EXT_WAIT;
-                    if (i_ext_words == 3'd0) o_valid <= 1'b1;
+                    if (i_ext_words == {1'b0, i_late}) o_valid <= 1'b1;
                 end
                 EXT_WAIT: if (i_bus_done) begin
-                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    if (i_bus_err) begin
+                        o_err      <= !o_late_any;
+                        o_late_bad <= o_late_any;
+                        r_state    <= IDLE;
+                    end
                     else begin
                         case (r_ext_idx)
                             2'd0: o_ext1 <= i_bus_rdat;
@@ -124,8 +143,8 @@ module mot_68000_fetch_sequencer
                             2'd2: o_ext3 <= i_bus_rdat;
                             default: o_ext4 <= i_bus_rdat;
                         endcase
+                        o_valid <= ({1'b0, r_ext_idx} + {1'b0, r_late} + 3'd1 == r_ext_words);
                         if ({1'b0, r_ext_idx} + 3'd1 == r_ext_words) begin
-                            o_valid <= 1'b1;
                             r_state <= IDLE;
                         end else begin
                             r_ext_idx <= r_ext_idx + 2'd1;

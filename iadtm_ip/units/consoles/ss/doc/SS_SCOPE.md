@@ -71,7 +71,7 @@ and VDP1 manuals (Gates 7 and 6).
 
 | Need | Reuse | Notes |
 | --- | --- | --- |
-| 68EC000 sound CPU | `mot_68000` | `FEAT-054`: 317,380 of 317,500 SingleStepTests pass; the 120 left are one MOVE.W address-error case. Sound drivers rarely take address errors. The 68EC000's 16-bit bus mode is the 68000's |
+| 68EC000 sound CPU | `mot_68000` | `FEAT-054`: all 317,500 SingleStepTests pass since rev 1.44. Sound drivers rarely take address errors. The 68EC000's 16-bit bus mode is the 68000's |
 | Memories in the Zynq DDR | `zedboard_ps7_hp0.sv`, `tcl/ps7_program.tcl`, the PS1's `EXT_MEM` and the TurboDuo's cached DDR cart | Same flow: xsdb `ps7_init`, then the bitstream, then the BIOS written into DDR |
 | Disc on an SD card | TurboDuo `tg16_sd_disc` + `sw/tg16_cart_image.py`; PS1 Gate 8 CD-ROM on an SD card | The raw SD image with a TOC header made from CUE/BIN. Saturn discs are a Mode 1 data track plus CD-DA tracks, the same shape. `chdman` (installed) extracts CHDs |
 | 44.1 kHz audio | `adau1761_out` PLL mode (TurboDuo) | The SCSP's native rate, so no resampling |

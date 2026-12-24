@@ -74,6 +74,7 @@ module mot_68000_stack_tb;
                           (adr == 23'h000009) ? vector_table[1] : 16'h0000;
 
     mot_68000_stack_unit stack (
+        .i_exc_ir_next(1'b0), .o_ret_now(), .o_ret_pc(), .o_ret_s(), .i_next_ir(16'd0),
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
         .i_ce       ( 1'b1          ),

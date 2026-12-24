@@ -154,7 +154,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP} xs_t;
+    typedef enum logic [3:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP, X_LATE} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -257,6 +257,8 @@ module mot_68000
     logic [31:0] w_mm_ldval;                    // Value loaded (word sign-extended)
     logic [31:0] w_mm_an_final;                 // -(An)/(An)+ register after the transfers
     logic [15:0] r_mm_rem;
+    logic        w_mm_xx;                       // The transfer starting is a load's extra read
+    logic        r_mm_x;                        // ...and is running
     logic [31:0] r_mm_adr;                      // Next transfer's address
     logic [31:0] r_mm_last;                     // In-flight transfer's address
     logic [ 3:0] r_mm_cur;                      // In-flight transfer's register {is_a, num}
@@ -327,7 +329,7 @@ module mot_68000
     logic        w_pf_grant;
     logic        w_pf_done, w_pf_err;           // The arbiter's completion of a read-ahead cycle
     logic [15:0] w_pf_rdat;
-    logic        w_pf_hold;                     // The engine has bus work: no second read-ahead
+    logic        w_mv_wr_go;                    // MOVE's destination step
     logic        w_pf_stop;                     // No read-ahead at all (RESET, STOP)
     logic        w_rst_wait;                    // A bus cycle is running or pending: /RESET stays high
     logic        w_opu_last;                    // Operand unit: final cycle requested or running
@@ -335,13 +337,56 @@ module mot_68000
     logic [31:0] w_fc_pc;                       // ...and the PC it starts at
     logic        w_fc_cancel;                   // Fetch controller restarted: drop the pending word
     logic        w_fc_asm_v;                    // A prefix is being assembled or waits to be delivered
-    logic        w_fc_flow;                     // The instruction last assembled changes the flow
-    logic        w_call_early;                  // A call: its destination is fetched during the push
-    logic [23:0] w_fc_flow_end;                 // ...and the address after its last word
+    logic        w_early_ok;                    // ...it raises nothing at retire that stops that
+    logic        w_bnd_start;                   // A boundary that may take a trace or interrupt: fetch on
+    logic        r_bsr_go;                      // BSR's last push has gone out: fetch its destination
+    logic        w_fc_flush;                    // The fetch starting reads its words again
+    // Bus schedule (Gate 14): the assembled instruction's, from the fetch controller
+    logic        w_op_v;                        // Its opcode is known
+    logic [15:0] w_op;                          // ...and this is it
+    logic [23:0] w_sch_end;                     // The address after its last word
+    logic signed [2:0] w_sch_g1, w_sch_g2;      // See mot_68000_bus_schedule
+    logic [ 2:0] w_sch_n1;
+    logic [ 1:0] w_sch_n2;
+    logic        w_sch_hold, w_sch_multi, w_sch_div, w_sch_flush;
+    logic [ 1:0] w_sch_late;
+    logic [23:0] w_sch_lim;                     // Its first program limit
+    // ...and the running one's
+    logic [23:0] r_lim;                         // Program words are read below this address
+    logic [23:0] r_np;                          // The next instruction's address
+    logic signed [2:0] r_g2;
+    logic [ 2:0] r_n1;                          // Data cycles still to go out at each gate
+    logic [ 1:0] r_n2;
+    logic        r_hold, r_multi, r_div, r_flush;
+    logic        r_exc;                         // An exception is being taken: the limit stands
+    logic        r_nxt;                         // The next instruction's assembly has started
+    logic        r_free;                        // ...and the running one has ended
+    logic        w_ret_go, w_ret_now, w_ret_s;  // A return has its destination
+    logic [31:0] w_ret_pc;
+    logic [ 2:0] r_fetch_fc;
+    logic        w_trapv_taken;                 // TRAPV traps
+    logic        w_sch_done;                    // All its data cycles have gone out
+    logic [ 1:0] r_bsr_n;                       // BSR's pushes still to go out
+    logic        r_bnd_flush, w_bnd_flush;      // The boundary's next words must be read again
+    logic        w_data_grant;                  // A data cycle goes out
+    logic        w_data_ok;                     // The program reads due before one have gone out
+    logic        w_multi_last, r_multi_last;    // MOVEM, MOVEP: the last transfer
+    logic        r_late;                        // MOVE from memory: its destination's words come after it
+    logic        r_late_here;                   // ...they are all here
+    logic        w_late_any, w_late_wait;       // One of them, the last one, is being waited for
+    logic        w_late_all, w_late_bad;        // They are all here; one ended in /BERR
+    logic        w_late_ok;                     // The last one arrives
+    logic        w_late_err;                    // Take the bus error of one
+    logic        w_late_hold;                   // ...and let no data cycle out until then
+    logic        w_late_start;                  // Now the next instruction can be assembled
+    logic        w_pf_done_now, w_pf_err_now;
+    logic [15:0] w_now_ext1, w_now_ext2, w_now_ext3, w_now_ext4;
+    logic [ 1:0] w_sch_extra;                   // Words the 68000 reads in the instruction's own time, read before it here
+    logic        w_data_ending;                 // A data cycle will complete, two states from now
+    logic        w_pf_data_ok;
     logic [31:0] w_fc_asm_pc;                   // ...started at this PC
     logic        w_early_start;                 // A sequenced instruction retires: assemble the next one now
     logic        w_arm_hit;                     // The assembly in progress is for the PC that follows
-    logic        w_xs_last_inflight;            // The sequenced instruction's final bus cycle is running
     logic        w_retire_redirect;             // Retire resolved a taken control transfer
     logic [31:0] w_retire_redirect_target;       // Its target address
     logic [31:0] w_next_fetch_pc;               // Resolved address for the next fetch/PC write
@@ -484,6 +529,7 @@ module mot_68000
     logic        w_exc_pc_is_cur;               // Stack w_pc (not w_fc_next_pc) as the frame PC
     logic [31:0] w_ae_pc;                       // Frame PC of an operand address error
     logic        w_mv_wr_ae;                    // MOVE's destination write faults (odd address)
+    logic        w_exc_ir_next;                 // The frame carries the next opcode instead
     logic [15:0] w_exc_ir;                      // IR in the group-0 frame (and the status word's bits 15-5)
     logic [31:0] w_ae_access;                   // Access address in an operand address error's frame
     logic [15:0] w_mv_ae_sr;                    // SR a MOVE's write fault stacks
@@ -541,6 +587,7 @@ module mot_68000
     // Gate 13 timing governor: the instruction (or exception) window, in i_clk states
     logic [ 9:0] r_win_cnt;                     // States since the window began (saturating)
     logic        r_win_ok;                      // The window has run its datasheet time
+    logic        r_win_go;                      // ...and the reads the next instruction's delivery waits for have had theirs
     logic        r_win_exc;                     // The window is an exception's
     logic [ 7:0] r_win_vec;                     // ...and that exception's vector
     logic        r_win_bnd;                     // ...taken at an instruction boundary
@@ -1079,7 +1126,7 @@ module mot_68000
     assign w_mv_seq       = w_mv_ok && (w_ea_is_memory || !w_mv_dst_reg);
     assign w_mv_src_now   = w_ea_is_dn_direct ? w_sel_d_ea
                           : w_ea_is_an_direct ? w_sel_a_ea : w_imm_val;
-    assign w_mv_value     = (r_xs == X_SRC) ? w_opu_rdat
+    assign w_mv_value     = ((r_xs == X_SRC) || (r_xs == X_LATE)) ? w_opu_rdat
                           : (r_xs == X_DST) ? r_xdata : w_mv_src_now;
     assign w_exec_move_reg   = (r_retire && w_mv_ok && !w_mv_seq && w_dec_is_move) ||
                                (w_xs_rd_done && w_mv_dst_reg && w_dec_is_move);
@@ -1107,9 +1154,17 @@ module mot_68000
     assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go ||
                             w_exec_reset || w_mp_go;
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
-    assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
+    // A last write ends the instruction as soon as it can't fail, two states before it
+    // completes: the next one's first data cycle can then follow it with no idle clock.
+    assign w_xs_wr_done   = (r_xs == X_DST) && (w_opu_done || (w_data_ending && w_opu_last));
+    // When a MOVE takes its destination step: at retire, or when its source has been read --
+    // from memory to a destination with words of its own, when those are here too (X_LATE,
+    // Gate 14): the 68000 reads the last word of an (xxx).L after the source.
+    assign w_mv_wr_go     = (w_xs_gen && !w_ea_is_memory) ||
+                            (r_late ? ((r_xs == X_LATE) && (w_late_ok || r_late_here))
+                                    : (w_xs_rd_done && !w_mv_dst_reg));
     assign w_xs_rd_start  = w_xs_gen && w_ea_is_memory && !w_src_misaligned;
-    assign w_xs_wr_start  = (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+    assign w_xs_wr_start  = (w_mv && w_mv_wr_go &&
                              !w_mv_dst_misaligned) ||
                             (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
     assign w_xs_done      = (w_xs_rd_done && !w_md && !w_xy && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
@@ -1118,7 +1173,7 @@ module mot_68000
     assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start || w_xy_rd1;
     assign w_op_wr_start  = w_xs_wr_start || w_stk_wr_start;
     assign w_opaddr_err   = (w_xs_gen && w_ea_is_memory && w_src_misaligned) ||
-                            (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                            (w_mv && w_mv_wr_go &&
                              w_mv_dst_misaligned) ||
                             (w_stk_push && w_reg_a7[0]) || (w_ul_pop && w_sel_a_ea[0]) ||
                             (w_mm_go && w_ea_adr[0]) ||
@@ -1137,10 +1192,10 @@ module mot_68000
     // address stacks the instruction + 2, JSR the next instruction. A long
     // -(An) that faults in ADDX/SUBX, MOVEM or MOVE's destination reports An + 2 (it
     // accesses the low word first). A MOVE's write fault stacks the SR with the flags
-    // MOVE has set by then (w_mv_ae_sr). A MOVE.W/.B to -(An) has already loaded the
-    // next opcode into IR on the 68000, which its frame and status word carry; this core
-    // has not fetched that word yet when the write faults (Gate 14 prefetch order), so
-    // its frame carries the MOVE (`FEAT-054`).
+    // MOVE has set by then (w_mv_ae_sr). A MOVE.W to -(An) has already loaded the
+    // next opcode into IR on the 68000, which its frame and status word carry (w_exc_ir_next):
+    // the next instruction's assembly is started as usual, and the frame's first push waits
+    // for the words due before the write.
     // Pushes onto an odd SP (w_stk_push) still stack the next instruction.
     always_comb begin
         logic [31:0] src_base;
@@ -1161,13 +1216,14 @@ module mot_68000
         else
             w_ae_pc = w_fc_next_pc + 32'd2;                 // UNLK, MOVEM, ADDX/SUBX/CMPM
     end
-    assign w_mv_wr_ae = w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+    assign w_mv_wr_ae = w_mv && w_mv_wr_go &&
                         w_mv_dst_misaligned && !(w_xs_gen && w_ea_is_memory && w_src_misaligned);
     assign w_ae_access = w_opaddr_adr +
                          ((((w_xy_go || w_xy) && !w_xy_cmpm && (w_xy_size == 2'b10)) ||
                            (w_mm_go && w_ea_predec && (w_mm_size == 2'b10)) ||
                            (w_mv_wr_ae && w_dst_ea_predec && (w_dec_move_size == 2'b10))) ? 32'd2 : 32'd0);
-    assign w_exc_ir    = w_ir_opcode;   // (see the comment above: the next opcode is not fetched yet)
+    assign w_exc_ir    = w_ir_opcode;
+    assign w_exc_ir_next = w_mv_wr_ae && w_dst_ea_predec && (w_dec_move_size == 2'b01) && !w_exc_buserr;
     // The flags a MOVE has set when its write faults, as the 68000's microcode leaves
     // them (SingleStepTests/m68000): N and Z of the value with V and C clear, except
     // that a long MOVE has done less by then. To (An), (An)+ or (xxx).L from a
@@ -1211,6 +1267,7 @@ module mot_68000
             r_mm_adr   <= 32'd0;
             r_mm_last  <= 32'd0;
             r_mm_cur   <= 4'd0;
+            r_mm_x     <= 1'b0;
             r_xsrc     <= 32'd0;
             r_rst_cnt  <= 8'd0;
             r_mp_idx   <= 2'd0;
@@ -1231,7 +1288,8 @@ module mot_68000
             if (w_mm_xfer) begin
                 r_mm_rem  <= w_mm_src & ~(16'd1 << w_mm_bit);
                 r_mm_last <= w_mm_xadr;
-                r_mm_adr  <= w_ea_predec ? w_mm_xadr - w_mm_step : w_mm_xadr + w_mm_step;
+                r_mm_adr  <= w_mm_xx ? w_mm_xadr : w_ea_predec ? w_mm_xadr - w_mm_step : w_mm_xadr + w_mm_step;
+                r_mm_x    <= w_mm_xx;
                 r_mm_cur  <= {w_movem_is_a, w_movem_reg_num};
             end
             if (w_xs_start) r_xs_trace <= w_sr_t;
@@ -1244,16 +1302,18 @@ module mot_68000
                         else if (w_md_start)    r_xs <= X_MD;
                         else if (w_exec_reset)  r_xs <= X_RST;
                         else if (w_mp_go)       r_xs <= X_MP;
-                X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
-                        else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : w_xs_wr_start ? X_DST
+                X_SRC:  if (w_opu_err || w_late_err) r_xs <= X_IDLE;
+                        else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : r_late ? X_LATE : w_xs_wr_start ? X_DST
                                                       : w_md_start ? X_MD : X_IDLE;
                 X_SRC2: if (w_opu_err)          r_xs <= X_IDLE;
                         else if (w_opu_done)    r_xs <= w_xy_wr_start ? X_DST : X_IDLE;
-                X_DST:  if (w_opu_err || w_opu_done) r_xs <= X_IDLE;
+                X_DST:  if (w_opu_err || w_xs_wr_done) r_xs <= X_IDLE;
                 X_MM:   if (w_opu_err || w_mm_done)  r_xs <= X_IDLE;
                 X_MD:   if (w_md_done)               r_xs <= X_IDLE;
                 X_RST:  if (r_rst_cnt == 8'd1 && !w_rst_wait) r_xs <= X_IDLE;
                 X_MP:   if (w_opu_err || w_mp_done)  r_xs <= X_IDLE;
+                X_LATE: if (w_late_err)              r_xs <= X_IDLE;
+                        else if (w_mv_wr_go)         r_xs <= w_xs_wr_start ? X_DST : X_IDLE;
                 default: r_xs <= X_IDLE;
             endcase
         end
@@ -1375,7 +1435,9 @@ module mot_68000
     //     (mot_68000_movem_unit). Word loads sign-extend to 32 bits. -(An)/(An)+ update
     //     An once, after the last transfer (port B), so a stored An is its original
     //     value and a loaded An is overwritten by the updated address, as on the 68000.
-    //     The mask is the first extension word; the EA's own words follow it.
+    //     The mask is the first extension word; the EA's own words follow it. A load ends
+    //     with one word more read, at the address after the last register's, and dropped
+    //     (w_mm_xx, r_mm_x), as on the 68000.
     assign w_pe_ok      = w_dec_is_pea && w_ea_is_memory && !w_ea_illegal && !w_ea_predec && !w_ea_postinc;
     assign w_pe_illegal = w_dec_is_pea && !w_pe_ok;
     assign w_sp_new     = w_reg_a7 - 32'd4;
@@ -1391,24 +1453,25 @@ module mot_68000
     assign w_mm_illegal = w_mm && (w_ea_illegal || !w_ea_is_memory ||
                                    (w_mm_load ? w_ea_predec : (w_ea_postinc || w_ea_pc_rel)));
     assign w_mm_ok      = w_mm && !w_mm_illegal;
-    assign w_mm_go      = r_retire && w_mm_ok && (w_fc_ext1 != 16'd0);
+    assign w_mm_go      = r_retire && w_mm_ok && (w_mm_load || (w_fc_ext1 != 16'd0));
     assign w_mm_src     = (r_xs == X_MM) ? r_mm_rem : w_fc_ext1;
     always_comb begin : MOVEM_LOWEST_BIT
         w_mm_bit = 4'd0;
         for (int b = 15; b >= 0; b--) if (w_mm_src[b]) w_mm_bit = 4'(b);
     end : MOVEM_LOWEST_BIT
-    assign w_mm_more    = (r_mm_rem != 16'd0);
+    assign w_mm_more    = (r_mm_rem != 16'd0) || (w_mm_load && !r_mm_x);
+    assign w_mm_xx      = w_mm_load && (w_mm_src == 16'd0);
     assign w_mm_first   = w_mm_go && !w_ea_adr[0];
     assign w_mm_next    = (r_xs == X_MM) && w_opu_done && w_mm_more;
     assign w_mm_xfer    = w_mm_first || w_mm_next;
     assign w_mm_done    = (r_xs == X_MM) && w_opu_done && !w_mm_more;
-    assign w_mm_wb      = (r_xs == X_MM) && w_opu_done && w_mm_load;
+    assign w_mm_wb      = (r_xs == X_MM) && w_opu_done && w_mm_load && !r_mm_x;
     assign w_mm_xadr    = (r_xs == X_MM) ? r_mm_adr : w_ea_adr;
     assign w_mm_step    = (w_mm_size == 2'b10) ? 32'd4 : 32'd2;
     assign w_mm_regval  = !w_movem_is_a            ? w_reg_d[w_movem_reg_num]
                         : (w_movem_reg_num == 3'd7) ? w_reg_a7 : w_reg_a[w_movem_reg_num];
     assign w_mm_ldval   = (w_mm_size == 2'b10) ? w_opu_rdat : {{16{w_opu_rdat[15]}}, w_opu_rdat[15:0]};
-    assign w_mm_an_final = w_ea_predec ? r_mm_last : r_mm_last + w_mm_step;
+    assign w_mm_an_final = w_ea_predec ? r_mm_last : r_mm_adr;
 
     // MOVEP Dx,(d16,Ay) / MOVEP (d16,Ay),Dx: Dx's bytes, most significant first, go to
     // or come from Ay+d16, +2, +4, +6 (two bytes for .W, four for .L) -- one byte-lane
@@ -1520,7 +1583,7 @@ module mot_68000
                              !w_stack_busy && w_ea_adr[0])) &&
                            (w_ea_predec || w_ea_postinc);
     assign w_dst_an_step = (w_xs_wr_start ||
-                            (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                            (w_mv && w_mv_wr_go &&
                              w_mv_dst_misaligned && w_dst_ea_predec && (w_dec_move_size == 2'b01))) &&
                            w_mv && (w_dst_ea_predec || w_dst_ea_postinc);
 
@@ -1529,10 +1592,13 @@ module mot_68000
     // come last in every instruction except MOVE, where the destination's follow them
     // (e.g. MOVE.B d8(PC,Xn),(xxx).W).
     assign w_ea_pc_base = w_fc_next_pc - 32'd2 - (w_mv ? {29'd0, w_dst_ea_num_ext_words, 1'b0} : 32'd0);
-    assign w_dst_ext1 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext1
-                      : (w_ea_num_ext_words == 2'd1) ? w_fc_ext2 : w_fc_ext3;
-    assign w_dst_ext2 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext2
-                      : (w_ea_num_ext_words == 2'd1) ? w_fc_ext3 : w_fc_ext4;
+    assign w_dst_ext1 = (w_ea_num_ext_words == 2'd0) ? (r_late ? w_now_ext1 : w_fc_ext1)
+                      : (w_ea_num_ext_words == 2'd1) ? (r_late ? w_now_ext2 : w_fc_ext2)
+                                                     : (r_late ? w_now_ext3 : w_fc_ext3);
+    assign w_dst_ext2 = (r_late && !r_late_here)     ? w_fetch_bus_rdat     // Arriving now
+                      : (w_ea_num_ext_words == 2'd0) ? (r_late ? w_now_ext2 : w_fc_ext2)
+                      : (w_ea_num_ext_words == 2'd1) ? (r_late ? w_now_ext3 : w_fc_ext3)
+                                                     : (r_late ? w_now_ext4 : w_fc_ext4);
 
     // EXG is always register-direct, so every form retires at the fetch boundary.
     assign w_exec_exg = r_retire &&
@@ -2112,7 +2178,7 @@ module mot_68000
     // during the reset vector load, is a double bus fault: the processor halts, drives
     // /HALT low, and floats the bus until reset -- no exception is taken.
     assign w_double_fault = w_stack_err && r_stack_fatal;
-    assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err;
+    assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err || w_late_err;
     // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal || w_ae_illegal || w_sb_illegal ||
                                           w_sx_illegal || w_pe_illegal || w_mm_illegal || w_md_illegal ||
@@ -2190,19 +2256,154 @@ module mot_68000
     // Instruction fetch control. An instruction with bus work of its own (a sequenced
     // one) always falls through to the next word, so the next prefix is assembled while
     // it runs, and armed at its boundary. An assembly for the right PC is armed; anything
-    // else is restarted (armed) at the PC the boundary resolved.
-    // A call (BSR, JSR) knows its destination at retire, so the destination's prefix is
-    // assembled while the return address is pushed, and armed when the push completes.
-    assign w_call_early   = (w_exec_bsr && !w_branch_target[0]) || w_exec_jsr;
-    assign w_early_start  = r_retire && (w_xs_start || w_call_early) && !w_exec_reset && !w_exc_trigger &&
-                            !w_opaddr_err;
-    assign w_arm_hit      = w_fc_asm_v && (w_fc_asm_pc == w_pc_wdat);
-    assign w_fc_start     = w_early_start || (w_fetch_start && !w_arm_hit);
-    assign w_fc_start_arm = !w_early_start;
+    // else is restarted (armed) at the PC the boundary resolved. (A MOVE whose own last words
+    // are still to be read starts it when they are here; one that writes SR or CCR does
+    // not, since the words after it are read again.)
+    // A call knows its destination at retire. JSR's prefix is assembled at once: its first
+    // word is read before the return address is pushed. BSR reads there after its pushes.
+    assign w_early_ok     = (!w_exc_trigger && !w_opaddr_err && !r_late && !r_flush) || w_exc_ir_next;
+    assign w_early_start  = (r_retire && (w_xs_start || w_exec_jsr) && !w_exec_reset && w_early_ok) ||
+                            w_late_start || r_bsr_go || w_ret_go;
+    assign w_arm_hit      = w_fc_asm_v && (w_fc_asm_pc == w_pc_wdat) && !r_exc;
+    // Where a trace or an interrupt may be taken, the 68000 has read the next instruction's
+    // two words by then, at a jump's destination too: their assembly is started all the same,
+    // and armed if nothing is taken.
+    assign w_bnd_start    = w_boundary && w_boundary_defer && !w_next_pc_odd && !w_exec_stop && !w_arm_hit;
+    assign w_fc_start     = w_early_start || w_bnd_start || (w_fetch_start && !w_arm_hit);
+    assign w_fc_start_arm = !w_early_start && !w_bnd_start;
     assign w_fc_arm       = w_fetch_start && w_arm_hit;
     assign w_fc_pc        = !w_early_start ? w_pc_wdat
-                          : w_call_early   ? (w_exec_jsr ? w_ea_adr : w_branch_target)
+                          : w_exec_jsr     ? w_ea_adr
+                          : r_bsr_go       ? w_branch_target
+                          : w_ret_go       ? w_ret_pc
                                            : w_fc_next_pc;
+    // After a change of flow, even one to the next word, everything is read afresh.
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : FETCH_FC
+        if (!i_rst_n)   r_fetch_fc <= 3'b110;
+        else if (i_ce)  r_fetch_fc <= w_fetch_fc;
+    end : FETCH_FC
+    assign w_bnd_flush    = w_retire_redirect || (w_stack_done && !r_stack_is_chk) || r_flush;
+    assign w_fc_flush     = w_early_start ? (w_exec_jsr || r_bsr_go || w_ret_go)
+                                          : (w_boundary ? w_bnd_flush : r_bnd_flush);
+
+    // Gate 14: the program limit. The words of the program are read in sequence up to r_lim
+    // and no further, and a data cycle goes out only when all of them have (w_data_ok), so
+    // the two together fix the order of the bus cycles. A committed instruction brings its
+    // schedule; each data cycle that goes out counts it on, and after the last one the next
+    // instruction's two words are read. The next instruction's own limit applies as soon as
+    // its opcode is known, if nothing can come between the two: its further words are read in
+    // its own time on the 68000, after everything this one does.
+    // An exception leaves the limit as it is: the words due before the access that failed
+    // are read, then the frame is pushed.
+    assign w_sch_lim    = w_sch_end + {{20{w_sch_g1[2]}}, w_sch_g1, 1'b0};
+    assign w_sch_done   = !r_hold && !r_multi && !r_div && (r_n1 == 3'd0) && (r_n2 == 2'd0) && !r_exc;
+    // TRAPV reads its last word whether it traps or not, in supervisor state if it does.
+    assign w_trapv_taken = r_retire && w_dec_is_trapv && w_sr_v;
+    assign w_multi_last = w_mm_xfer ? (w_mm_xx || (!w_mm_load && ((w_mm_src & (w_mm_src - 16'd1)) == 16'd0)))
+                        : w_mp_xfer ? (w_mp_idx == 2'd0) : r_multi_last;
+    // A return starts reading at its destination in the state it has the address.
+    assign w_ret_go     = w_ret_now && !w_ret_pc[0];
+    assign w_late_ok    = w_late_wait && w_pf_done_now && !w_pf_err_now;
+    assign w_late_start = r_late && r_late_here && !r_nxt && !r_exc && (r_xs != X_IDLE);
+    assign w_late_err   = r_late && w_late_bad && !r_exc && ((r_xs == X_SRC) || (r_xs == X_LATE));
+    assign w_late_hold  = (w_late_any && w_pf_done_now && w_pf_err_now) || (r_late && w_late_bad && !r_exc);
+    assign w_data_ok    = w_pf_data_ok && !w_late_hold;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : BUS_SCHEDULE
+        if (!i_rst_n) begin
+            r_lim        <= 24'd0;
+            r_np         <= 24'd0;
+            r_g2         <= 3'sd0;
+            r_n1         <= 3'd0;
+            r_n2         <= 2'd0;
+            r_hold       <= 1'b0;
+            r_multi      <= 1'b0;
+            r_div        <= 1'b0;
+            r_flush      <= 1'b0;
+            r_exc        <= 1'b0;
+            r_nxt        <= 1'b0;
+            r_free       <= 1'b0;
+            r_bsr_n      <= 2'd0;
+            r_bsr_go     <= 1'b0;
+            r_bnd_flush  <= 1'b0;
+            r_multi_last <= 1'b0;
+            r_late       <= 1'b0;
+            r_late_here  <= 1'b0;
+        end else if (i_ce) begin
+            r_multi_last <= w_multi_last;
+            if (w_late_ok) r_late_here <= 1'b1;
+            if (w_boundary) r_bnd_flush <= w_bnd_flush;
+            if (w_exec_bsr && !w_branch_target[0])   r_bsr_n <= 2'd2;
+            else if (w_stack_bus_err)                r_bsr_n <= 2'd0;
+            else if (w_data_grant && (r_bsr_n != 2'd0)) r_bsr_n <= r_bsr_n - 2'd1;
+            r_bsr_go <= (r_bsr_n == 2'd1) && w_data_grant;
+
+            if (w_fc_valid) begin
+                r_lim   <= w_sch_lim;
+                r_np    <= w_sch_end;
+                r_g2    <= w_sch_g2;
+                r_n1    <= w_sch_n1;
+                r_n2    <= w_sch_n2;
+                r_hold  <= w_sch_hold;
+                r_multi <= w_sch_multi;
+                r_div   <= w_sch_div;
+                r_flush <= w_sch_flush;
+                r_late  <= (w_sch_late != 2'd0);
+                r_late_here <= w_late_ok || (w_late_all && !w_late_bad);
+                r_exc   <= 1'b0;
+                r_nxt   <= 1'b0;
+                r_free  <= 1'b0;
+            end else if (w_fc_start && (!w_early_start || w_exec_jsr || r_bsr_go || w_ret_go)) begin
+                // The next instruction is there: its two words, or for JSR one, then its
+                // two pushes, then the other
+                r_np    <= w_fc_pc[23:0];
+                r_lim   <= w_fc_pc[23:0] + (w_exec_jsr ? 24'd2 : 24'd4);
+                r_n1    <= w_exec_jsr ? 3'd2 : 3'd0;
+                r_n2    <= 2'd0;
+                r_hold  <= 1'b0;
+                r_multi <= 1'b0;
+                r_div   <= 1'b0;
+                r_flush <= 1'b0;
+                r_exc   <= 1'b0;
+                r_nxt   <= 1'b1;
+                r_free  <= w_fc_start_arm;
+            end else begin
+                if (w_early_start) r_nxt  <= 1'b1;
+                if (w_fc_arm)      r_free <= 1'b1;
+                if (w_stack_start && (w_exc_trigger || w_boot_trigger)) r_exc <= 1'b1;
+                if (w_trapv_taken) r_lim <= r_np + 24'd4;
+                if (w_fc_arm && !w_sch_done) begin
+                    // It ended with fewer data cycles than its schedule has
+                    r_lim   <= r_np + 24'd4;
+                    r_n1    <= 3'd0;
+                    r_n2    <= 2'd0;
+                    r_hold  <= 1'b0;
+                    r_multi <= 1'b0;
+                    r_div   <= 1'b0;
+                end else if (r_nxt && w_op_v && w_sch_done &&
+                             (r_free || (!w_sr_t && !w_int_could_take && !w_exc_trigger && !r_boundary_hold))) begin
+                    r_lim <= w_sch_lim;
+                end else if (r_div && w_md_start) begin
+                    r_div <= 1'b0;
+                    r_lim <= r_np + 24'd4;
+                end else if (w_data_grant && !r_exc && !r_hold) begin
+                    if (r_multi) begin
+                        if (w_multi_last && w_opu_last) begin
+                            r_multi <= 1'b0;
+                            r_lim   <= r_np + 24'd4;
+                        end
+                    end else if (r_n1 != 3'd0) begin
+                        r_n1 <= r_n1 - 3'd1;
+                        if (r_n1 == 3'd1)
+                            r_lim <= r_np + ((r_n2 == 2'd0) ? 24'd4 : {{20{r_g2[2]}}, r_g2, 1'b0});
+                    end else if (r_n2 != 2'd0) begin
+                        r_n2 <= r_n2 - 2'd1;
+                        if (r_n2 == 2'd1) r_lim <= r_np + 24'd4;
+                    end
+                end
+            end
+        end
+    end : BUS_SCHEDULE
     // Gate 13 timing governor. Each instruction owns a window that begins when its prefix
     // is committed and ends when the next one is, and the cycle table says how long it is
     // on the real chip. The bus cycles themselves run as fast as the engine allows; the
@@ -2212,7 +2413,9 @@ module mot_68000
     // ones are, until the time is made up: the chip starts an instruction with two words of
     // it read and reads the rest in the instruction's own time, while this core starts it
     // with the whole prefix, so after a change of flow the prefix's third and later words
-    // are read in the window before. r_win_over holds the overrun and starts the next
+    // are read in the window before. Its delivery waits for those reads' four clocks each too
+    // (w_sch_extra), so that it is as late as they make it and no less: every instruction's
+    // bus cycles fall where the chip has them. r_win_over holds the overrun and starts the next
     // window's count. Time the bus was granted away or halted, or spent in STOP or RESET, is
     // real and is not made up (wait clocks never enter the count).
     // An exception has a window of its own: it begins at the entry when it is taken at a
@@ -2269,6 +2472,7 @@ module mot_68000
         if (!i_rst_n) begin
             r_win_cnt <= 10'd0;
             r_win_ok  <= 1'b0;
+            r_win_go  <= 1'b0;
             r_win_exc <= 1'b0;
             r_win_vec <= 8'd0;
             r_win_bnd <= 1'b0;
@@ -2303,6 +2507,8 @@ module mot_68000
             // A multiply or divide has no time until it is done (the table still holds the last one's).
             r_win_ok <= !w_fc_valid && !w_win_restart && !(w_md && (r_xs != X_IDLE)) &&
                         (({1'b0, r_win_cnt} + 11'(WIN_K)) >= w_win_states);
+            r_win_go <= !w_fc_valid && !w_win_restart && !(w_md && (r_xs != X_IDLE)) &&
+                        (({1'b0, r_win_cnt} + 11'(WIN_K)) >= (w_win_states + {6'd0, w_sch_extra, 3'b000}));
             if (w_stack_start && (w_exc_trigger || w_boot_trigger)) begin
                 r_win_exc <= 1'b1;
                 r_win_vec <= w_boot_trigger ? 8'd0 : w_take_int ? 8'd25 : w_exc_vector;
@@ -2329,7 +2535,7 @@ module mot_68000
             else if (w_fc_err || w_win_restart)                     r_call_berr <= 1'b0;
         end
     end : JSR_DESTINATION
-    assign w_fc_gate      = r_win_ok || r_call_berr;
+    assign w_fc_gate      = r_win_go || r_call_berr;
 `ifdef GOV_DEBUG
     always @(posedge i_clk) if (i_ce) begin
         if (w_fc_valid) $display("%0t COMMIT ir=%h prevT=%0d cnt=%0d ok=%b exc=%b", $time, w_ir_opcode, w_win_clocks, r_win_cnt, r_win_ok, r_win_exc);
@@ -2342,18 +2548,15 @@ module mot_68000
     // A fetch is requested in the state its start is decided, which can be the state an
     // SR write (MOVE to SR, RTE) is also made in: it takes its function code from the S
     // bit as it will stand after that write.
-    assign w_fetch_fc = {w_sr_load ? w_sr_wdat[13] : w_sr_s, 2'b10};
-    // Read-ahead is limited to one word while the engine has data or stack cycles of its
-    // own to run, and stops altogether during RESET and STOP.
-    assign w_pf_hold  = w_xs_start || w_stack_start || w_stack_busy ||
-                        ((r_xs != X_IDLE) && (r_xs != X_MD) && !w_xs_last_inflight);
-    assign w_pf_stop  = (r_xs == X_RST) || r_stopped || (READ_AHEAD == 0);
+    // An instruction that faults as it starts the next one's assembly has not changed S yet.
+    // The words after the first keep its function code.
+    assign w_fetch_fc = !w_fc_start ? r_fetch_fc
+                      : (w_ret_go && r_stack_is_rte) ? {w_ret_s, 2'b10}
+                      : {(w_sr_load && !w_early_start) ? w_sr_wdat[13] : w_sr_s, 2'b10};
+    // Read-ahead stops altogether during RESET and STOP.
+    assign w_pf_stop  = (r_xs == X_RST) || r_stopped;
     // /RESET waits for a read-ahead cycle that is running or requested.
     assign w_rst_wait = w_bus_cycle_act || w_pf_rq_held;
-    // The one data cycle (read, or the write after it) that ends the instruction's bus work.
-    assign w_xs_last_inflight = w_opu_last &&
-        (((r_xs == X_SRC) && !(w_mv && !w_mv_dst_reg) && !w_ae_wb && !w_sb_wb && !w_sx_wb && !w_xy) ||
-         (r_xs == X_DST));
     assign w_stack_fc = (w_stack_space == 2'b10) ? 3'b111
                       : {w_sr_s, (w_stack_space == 2'b01) ? 2'b10 : 2'b01};
 
@@ -2453,6 +2656,10 @@ module mot_68000
         .i_stack_fc         ( w_data_fc              ),
         .i_stack_byte       ( w_data_byte            ),
         .i_stack_rmw        ( w_data_rmw             ),
+        .i_stack_ok          ( w_data_ok              ),
+        .i_stack_drop        ( w_late_err             ),
+        .o_stack_ending      ( w_data_ending          ),
+        .o_stack_grant       ( w_data_grant           ),
         .o_stack_busy       ( w_stack_bus_busy      ),
         .o_stack_done       ( w_stack_bus_done      ),
         .o_stack_err        ( w_stack_bus_err     ),
@@ -2496,17 +2703,21 @@ module mot_68000
         .o_release           ( w_bus_release         ));
 
     mot_68000_prefetch
+    #(  .READ_AHEAD          ( READ_AHEAD              ))
     u_prefetch
     (   .i_clk               ( i_clk                   ),
         .i_rst_n             ( i_rst_n                 ),
         .i_ce                ( i_ce                    ),
         .i_req               ( w_fetch_bus_req         ),
+        .i_flush             ( w_fc_flush && w_fc_start ),
         .i_cancel            ( w_fc_cancel             ),
         .i_adr               ( w_fetch_bus_adr         ),
         .i_fc                ( w_fetch_fc              ),
         .o_done              ( w_fetch_bus_done        ),
         .o_err               ( w_fetch_bus_err         ),
         .o_rdat              ( w_fetch_bus_rdat        ),
+        .o_done_now          ( w_pf_done_now           ),
+        .o_err_now           ( w_pf_err_now            ),
         .o_bus_req           ( w_pf_bus_req            ),
         .o_rq_held           ( w_pf_rq_held            ),
         .o_bus_adr           ( w_pf_bus_adr            ),
@@ -2515,12 +2726,14 @@ module mot_68000
         .i_bus_done          ( w_pf_done               ),
         .i_bus_err           ( w_pf_err                ),
         .i_bus_rdat          ( w_pf_rdat               ),
-        .i_hold              ( w_pf_hold               ),
         .i_stop              ( w_pf_stop               ),
-        .i_lim_v             ( w_fc_flow               ),
-        .i_lim_adr           ( w_fc_flow_end           ));
+        .i_sup               ( w_trapv_taken           ),
+        .i_kill              ( w_stack_bus_err         ),
+        .i_lim_adr           ( r_lim                   ),
+        .o_data_ok           ( w_pf_data_ok            ));
 
     mot_68000_fetch_controller
+    #(  .READ_AHEAD          ( READ_AHEAD              ))
     u_fetch_controller
     (   .i_clk               ( i_clk                   ),
         .i_rst_n             ( i_rst_n                 ),
@@ -2535,8 +2748,28 @@ module mot_68000
         .o_cancel            ( w_fc_cancel             ),
         .o_asm_v             ( w_fc_asm_v              ),
         .o_asm_pc            ( w_fc_asm_pc             ),
-        .o_flow              ( w_fc_flow               ),
-        .o_flow_end          ( w_fc_flow_end           ),
+        .i_sr_s              ( w_sr_s                  ),
+        .o_op_v              ( w_op_v                  ),
+        .o_op                ( w_op                    ),
+        .o_end_adr           ( w_sch_end               ),
+        .o_g1                ( w_sch_g1                ),
+        .o_n1                ( w_sch_n1                ),
+        .o_g2                ( w_sch_g2                ),
+        .o_n2                ( w_sch_n2                ),
+        .o_hold              ( w_sch_hold              ),
+        .o_multi             ( w_sch_multi             ),
+        .o_div               ( w_sch_div               ),
+        .o_flush             ( w_sch_flush             ),
+        .o_late              ( w_sch_late              ),
+        .o_late_any          ( w_late_any              ),
+        .o_late_wait         ( w_late_wait             ),
+        .o_late_all          ( w_late_all              ),
+        .o_late_bad          ( w_late_bad              ),
+        .o_extra             ( w_sch_extra             ),
+        .o_now_ext1          ( w_now_ext1              ),
+        .o_now_ext2          ( w_now_ext2              ),
+        .o_now_ext3          ( w_now_ext3              ),
+        .o_now_ext4          ( w_now_ext4              ),
         .i_bus_done          ( w_fetch_bus_done        ),
         .i_bus_err           ( w_fetch_bus_err         ),
         .i_bus_rdat          ( w_fetch_bus_rdat        ),
@@ -2609,6 +2842,11 @@ module mot_68000
         .i_exc_status        ( w_exc_status          ),
         .i_exc_access        ( w_exc_access          ),
         .i_exc_ir            ( w_exc_ir              ),
+        .i_exc_ir_next       ( w_exc_ir_next         ),
+        .i_next_ir           ( w_op                  ),
+        .o_ret_now           ( w_ret_now             ),
+        .o_ret_pc            ( w_ret_pc              ),
+        .o_ret_s             ( w_ret_s               ),
         .i_int_level         ( w_int_level           ),
         .i_read_program      ( w_ea_pc_rel           ),
         .i_call_wait         ( w_exec_jsr            ),
@@ -3021,7 +3259,12 @@ module mot_68000
                               w_mp_xfer ),
         .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) || w_xy_wr_start ||
                               (w_mp_xfer && w_mp_store) ),
-        .i_size             ( w_mp ? 2'b00 : (w_stk_push || w_ul_pop) ? 2'b10 : w_xy ? w_xy_size : w_ea_size ),
+        .i_size             ( w_mp ? 2'b00 : (w_stk_push || w_ul_pop) ? 2'b10 : w_xy ? w_xy_size
+                            : (w_mm_xfer && w_mm_xx) ? 2'b01 : w_ea_size ),
+        // A long goes low word first in ADDX, SUBX, to -(An) in MOVE and MOVEM, and when a
+        // read-modify-write form writes its result
+        .i_low_first        ( (w_xy && !w_xy_cmpm) || (w_mm_xfer && w_ea_predec) ||
+                              (w_xs_wr_start && (w_mv ? w_dst_ea_predec : 1'b1)) ),
         .i_adr              ( w_mp_xfer ? w_mp_xadr : w_xy_rd1 ? w_xy_adr_y : w_xy_rd2 ? w_xy_adr_x : w_xy_wr_start ? r_xadr
                             : w_stk_wr_start ? w_sp_new : w_ul_rd_start ? w_sel_a_ea
                             : w_mm_xfer ? w_mm_xadr
@@ -3033,6 +3276,7 @@ module mot_68000
                             : w_mv ? w_mv_value : w_sm ? w_shift_result : w_bo ? w_bit_result
                                                   : w_sx ? w_sx_wdat : w_alu_result ),
         .i_program          ( (w_xs_rd_start || (w_mm_xfer && w_mm_load)) && w_ea_pc_rel ),
+        .i_abort            ( w_late_err             ),
         .o_bus_req          ( w_opu_bus_req          ),
         .o_bus_wr           ( w_opu_bus_wr           ),
         .o_bus_byte         ( w_opu_bus_byte         ),

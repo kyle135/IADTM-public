@@ -45,6 +45,7 @@ module mot_68000_fetch_tb;
     assign dat = (!bus_as_n && bus_rd_wr_n) ? memory_data : 16'hzzzz;
 
     mot_68000_fetch_sequencer fetch (
+        .i_late(2'd0), .o_late_wait(), .o_late_any(), .o_all(), .o_late_bad(),
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
         .i_ce       ( 1'b1          ),

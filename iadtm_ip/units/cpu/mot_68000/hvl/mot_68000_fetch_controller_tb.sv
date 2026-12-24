@@ -44,6 +44,7 @@ module mot_68000_fetch_controller_tb;
     assign dat = (!bus_as_n && bus_rd_wr_n) ? memory_data : 16'hzzzz;
 
     mot_68000_fetch_controller dut (
+        .i_sr_s(1'b1),
         .i_clk ( clk ),
         .i_rst_n ( rst_n ),
         .i_ce       ( 1'b1          ),

@@ -170,7 +170,8 @@ module mot_68000_step_tb;
         string       tag, name;
         logic [31:0] ir [0:18], fr [0:18], pf0, pf1, v;
         int          n, a, b, clocks, rc;
-        int          bcount, cyc, t0, tc, te, over;
+        int          bcount, cyc, t0, tc, te, tb, over;
+        bit [1:0]    seen;                           // The next address's two words have been read
         bit          bad, skip, ae;
         logic [31:0] got_pc;
 
@@ -220,14 +221,18 @@ module mot_68000_step_tb;
             // its boundary comes next, then the test's. At a boundary w_next_fetch_pc is
             // the next instruction's address (MAME's final PC, m_au, is that + 4), and the
             // finished instruction's results are written on that clock: sample one later.
-            bcount = 0; cyc = 0; t0 = -1; tc = -1; te = -1; over = -1; got_pc = 32'hFFFFFFFF;
+            bcount = 0; cyc = 0; t0 = -1; tc = -1; te = -1; tb = -1; over = -1; got_pc = 32'hFFFFFFFF;
             while (cyc < 40000) begin
                 @(posedge clk);
                 cyc++;
                 if ((t0 >= 0) && (tc < 0) && dut.w_fc_valid) begin      // the test's commit
                     tc = cyc;
                     over = -1;
-                end else if ((tc >= 0) && (over < 0)) over = int'(dut.r_win_cnt);   // what the RTE left to make up
+                end else if (tc >= 0) begin
+                    if (over < 0) over = int'(dut.r_win_cnt);           // what the RTE left to make up
+                    if (!dut.r_win_ok) te = -1;
+                    else if (te < 0) te = cyc;
+                end
                 if (boundary) begin
                     bcount++;
                     if (trace) $display("  [%0d] boundary %0d pc=%08h next=%08h sr=%04h", cyc, bcount,
@@ -242,6 +247,8 @@ module mot_68000_step_tb;
                     end
                     if (!pre_on) t0 = cyc;                   // the RTE's
                 end
+                // (A cycle that starts at the boundary is the next instruction's.)
+                if (dut.u_bus_arbiter.u_bus_cycle.r_state == dut.u_bus_arbiter.u_bus_cycle.S0) tb = cyc + 7;
             end
             @(posedge clk);
             for (int i = 0; i < 8; i++) snap_d[i] = dut.w_reg_d[i];
@@ -249,10 +256,30 @@ module mot_68000_step_tb;
             snap_usp = dut.w_reg_usp; snap_ssp = dut.w_reg_ssp; snap_sr = dut.w_sr;
             foreach (mem[k]) snap_mem[k] = mem[k];
             // Its time runs to where the governor lets the next instruction go (a state
-            // short of 2 x clocks after the commit), or to its own last bus cycle if that
-            // is later. STOP has no next instruction, and is not timed.
-            te = cyc + 1;
-            for (int i = 0; (i < 1200) && !dut.r_win_ok; i++) begin @(posedge clk); te++; end
+            // short of 2 x clocks after the commit), or to the end of its own last bus cycle
+            // if that is later. The boundary can come before that cycle's S7, and the window
+            // stands three states ahead of the bus: S7 at commit + 2 x clocks + 2 is on time.
+            // STOP has no next instruction, and is not timed.
+            if (!dut.r_win_ok) te = -1;                   // (MUL and DIV: their time was not known yet)
+            // The two words at the next address are read in this instruction's time, even when
+            // the boundary comes first (JSR's second word); the words after them are not, and
+            // nor is a second read of either, by a branch back to it.
+            seen = 2'b00;
+            foreach (blog[i]) if (!blog[i].wr && (blog[i].fc[1:0] == 2'b10)) begin
+                if (blog[i].adr == got_pc[23:0] - 24'd4) seen[0] = 1'b1;
+                if (blog[i].adr == got_pc[23:0] - 24'd2) seen[1] = 1'b1;
+            end
+            for (int i = 1; (i < 1200) && ((te < 0) || (i < 32)); i++) begin
+                if ((te < 0) && dut.r_win_ok) te = cyc + i;
+                if ((dut.u_bus_arbiter.u_bus_cycle.r_state == dut.u_bus_arbiter.u_bus_cycle.S2) && rd_wr_n &&
+                    (fc[1:0] == 2'b10)) begin
+                    if (!seen[0] && (badr == got_pc[23:0] - 24'd4)) begin seen[0] = 1'b1; tb = cyc + i + 5; end
+                    if (!seen[1] && (badr == got_pc[23:0] - 24'd2)) begin seen[1] = 1'b1; tb = cyc + i + 5; end
+                end
+                @(posedge clk);
+            end
+            if (tb - 3 > te) te = tb - 3;
+            if (cyc - 1 > te) te = cyc - 1;               // (a boundary later still counts too)
             if (dut.r_stopped) tc = -1;
             n_run++;
             bad = (cyc >= 40000);

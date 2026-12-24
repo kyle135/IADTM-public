@@ -23,11 +23,18 @@
 //      assembly the engine abandons never raises one. o_asm_v/o_asm_pc say what is being
 //      assembled, so the engine can tell whether an early start was for the right PC.
 //
+//      Gate 14: once the opcode is here (o_op_v) its bus schedule is given too
+//      (mot_68000_bus_schedule), with the address its gates count from (o_end_adr, the next
+//      instruction's) and the opcode itself. An opcode that will trap as illegal or
+//      privileged has its extension words left unread. A MOVE from memory is delivered
+//      without its destination's words, which arrive later (o_late_*, o_now_ext*).
+//
 //  Date:        2026-09-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module mot_68000_fetch_controller
-(
+#(  parameter integer READ_AHEAD = 1            // 0: deliver every instruction whole
+)  (
     input  wire        i_clk,
     input  wire        i_rst_n,
     input  wire        i_ce,
@@ -36,13 +43,33 @@ module mot_68000_fetch_controller
     input  wire        i_arm,
     input  wire        i_gate,
     input  wire [31:0] i_pc,
+    input  wire        i_sr_s,
     output wire        o_bus_req,
     output wire [23:0] o_bus_adr,
     output wire        o_cancel,
     output wire        o_asm_v,
     output wire [31:0] o_asm_pc,
-    output wire        o_flow,
-    output wire [23:0] o_flow_end,
+    output wire        o_op_v,
+    output wire [15:0] o_op,
+    output wire [23:0] o_end_adr,
+    output wire signed [2:0] o_g1,
+    output wire [2:0]  o_n1,
+    output wire signed [2:0] o_g2,
+    output wire [1:0]  o_n2,
+    output wire        o_hold,
+    output wire        o_multi,
+    output wire        o_div,
+    output wire        o_flush,
+    output wire [1:0]  o_late,
+    output wire        o_late_any,
+    output wire        o_late_wait,
+    output wire        o_late_all,
+    output wire        o_late_bad,
+    output wire [1:0]  o_extra,
+    output wire [15:0] o_now_ext1,
+    output wire [15:0] o_now_ext2,
+    output wire [15:0] o_now_ext3,
+    output wire [15:0] o_now_ext4,
     input  wire        i_bus_done,
     input  wire        i_bus_err,
     input  wire [15:0] i_bus_rdat,
@@ -118,7 +145,11 @@ module mot_68000_fetch_controller
     wire       w_peek_is_mulu, w_peek_is_muls, w_peek_is_divu, w_peek_is_divs;
     wire       w_peek_is_nbcd;
     wire       w_peek_is_stop;
-    wire       w_peek_is_rts, w_peek_is_rtr, w_peek_is_rte;
+    wire       w_peek_illegal, w_peek_is_illegal_instr;
+    wire       w_priv, w_trap1;                 // Privilege violation; no words but the opcode are read
+    wire [1:0] w_late;                          // Words that come after the instruction is delivered
+    wire [2:0] w_before;
+    wire [2:0] w_ext_count;                     // Extension words to read
     wire       w_peek_is_movep;
     wire       w_peek_is_ea_imm;
     wire [1:0] w_peek_ea_size;
@@ -210,7 +241,7 @@ module mot_68000_fetch_controller
         .o_is_exg_da        ( ),
         .o_is_cmpm          ( ),
         .o_shift_ir         ( ),
-        .o_is_illegal_instr ( ),
+        .o_is_illegal_instr ( w_peek_is_illegal_instr ),
         .o_is_swap          ( ),
         .o_is_ext           ( ),
         .o_is_extb          ( ),
@@ -219,15 +250,42 @@ module mot_68000_fetch_controller
         .o_is_move_usp      ( ),
         .o_is_reset         ( ),
         .o_is_nop           ( ),
-        .o_is_rte           ( w_peek_is_rte     ),
-        .o_is_rts           ( w_peek_is_rts     ),
+        .o_is_rte           ( ),
+        .o_is_rts           ( ),
         .o_is_trapv         ( ),
-        .o_is_rtr           ( w_peek_is_rtr     ),
+        .o_is_rtr           ( ),
         .o_is_moveq         ( ),
         .o_moveq_data       ( ),
-        .o_illegal          ( )
+        .o_illegal          ( w_peek_illegal    )
     );
     /* verilator lint_on PINCONNECTEMPTY */
+
+    mot_68000_bus_schedule u_schedule (
+        .i_opcode  ( w_fetch_opcode ),
+        .i_illegal ( w_peek_illegal || w_peek_is_illegal_instr ),
+        .i_sr_s    ( i_sr_s         ),
+        .o_g1      ( o_g1           ),
+        .o_n1      ( o_n1           ),
+        .o_g2      ( o_g2           ),
+        .o_n2      ( o_n2           ),
+        .o_hold    ( o_hold         ),
+        .o_multi   ( o_multi        ),
+        .o_div     ( o_div          ),
+        .o_flush   ( o_flush        ),
+        .o_late    ( w_late         ),
+        .o_priv    ( w_priv         )
+    );
+    assign o_late      = (READ_AHEAD != 0) ? w_late : 2'd0;
+    // Words read before it is delivered, beyond the two the 68000 starts it with
+    assign w_before    = w_ext_count - {1'b0, o_late};
+    assign o_extra     = (o_op_v && (w_before > 3'd1)) ? 2'(w_before - 3'd1) : 2'd0;
+    assign o_now_ext1  = w_fetch_ext1;          // The words as they come in, not held with the instruction
+    assign o_now_ext2  = w_fetch_ext2;
+    assign o_now_ext3  = w_fetch_ext3;
+    assign o_now_ext4  = w_fetch_ext4;
+    assign w_trap1     = w_priv || w_peek_illegal || w_peek_is_illegal_instr;
+    assign w_ext_count = w_trap1 ? 3'd0 : w_ext_words;
+    assign o_op        = w_fetch_opcode;
 
     // ALU family / immediates: the EA is opcode[5:0], sized by opcode[7:6] -- except
     // ADDA/SUBA/CMPA (opcode[7:6] = 11), which are word or long by opcode[8].
@@ -344,8 +402,13 @@ module mot_68000_fetch_controller
         .i_ce                ( i_ce               ),
         .i_start             ( i_start            ),
         .i_pc                ( i_pc               ),
-        .i_ext_words         ( w_ext_words        ),
+        .i_ext_words         ( w_ext_count        ),
         .i_ext_words_valid   ( o_opcode_valid     ),
+        .i_late              ( o_late             ),
+        .o_late_any          ( o_late_any         ),
+        .o_late_wait         ( o_late_wait        ),
+        .o_all               ( o_late_all         ),
+        .o_late_bad          ( o_late_bad         ),
         .o_bus_req           ( o_bus_req           ),
         .o_bus_adr          ( o_bus_adr          ),
         .o_cancel            ( o_cancel            ),
@@ -376,9 +439,8 @@ module mot_68000_fetch_controller
     assign o_asm_pc    = r_asm_pc;
     assign w_have      = w_fetch_valid || r_rdy;
 
-    // A flow-change instruction (a branch, jump, call or return) is being or has been
-    // assembled: nothing after it in sequence is worth reading until the engine has
-    // started the fetch at its destination. Held from the opcode's arrival to the next start.
+    // The opcode of the instruction being assembled, or last assembled, is known: held from
+    // its arrival to the next start.
     logic r_op_seen;
     always_ff @(posedge i_clk or negedge i_rst_n) begin : OPCODE_SEEN
         if (!i_rst_n)               r_op_seen <= 1'b0;
@@ -387,11 +449,8 @@ module mot_68000_fetch_controller
             else if (o_opcode_valid)    r_op_seen <= 1'b1;
         end
     end : OPCODE_SEEN
-    assign o_flow_end  = r_asm_pc[23:0] + {20'd0, w_ext_words + 3'd1, 1'b0};
-    assign o_flow      = (r_op_seen || o_opcode_valid) &&
-                         (w_peek_is_bra || w_peek_is_bsr || w_peek_is_bcc || w_peek_is_dbcc ||
-                          w_peek_is_jmp || w_peek_is_jsr || w_peek_is_rts || w_peek_is_rtr ||
-                          w_peek_is_rte);
+    assign o_end_adr   = r_asm_pc[23:0] + {20'd0, w_ext_count + 3'd1, 1'b0};
+    assign o_op_v      = r_op_seen || o_opcode_valid;
     assign w_have_err  = w_fetch_err || r_rdy_err;
     assign w_deliver   = (w_have || w_have_err) && (r_arm || i_arm) && i_gate && !i_start;
 

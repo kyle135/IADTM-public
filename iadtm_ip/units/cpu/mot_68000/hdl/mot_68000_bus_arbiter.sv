@@ -63,6 +63,10 @@ module mot_68000_bus_arbiter
     input  wire [  2:0]  i_stack_fc,            // Stack function code (111 = IACK)
     input  wire          i_stack_byte,          // Stack byte transfer (fetch is always word)
     input  wire          i_stack_rmw,           // TAS's read: no fetch until its write has run
+    input  wire          i_stack_ok,            // The program reads due before a stack cycle have gone out
+    input  wire          i_stack_drop,          // Forget a stack request that is waiting
+    output wire          o_stack_ending,        // Two states before a stack cycle completes without an error
+    output logic         o_stack_grant,         // Stack request accepted this state
     output logic         o_stack_busy,          // Stack busy signal
     output logic         o_stack_done,          // Stack done signal
     output logic         o_stack_err,           // Stack error signal
@@ -113,6 +117,7 @@ module mot_68000_bus_arbiter
     logic [D-1:0] w_bus_wdat;                   // Bus write data
     logic [  2:0] w_bus_fc;                     // Bus function code
     logic         w_bus_ready;                  // The cycle engine accepts a request now
+    logic         w_bus_ending;                 // Two states before that, if there is no error
     logic         w_bus_done;                   // Cycle completes (strobe in S7)
     logic         w_bus_err;                    // ...with /BERR
     logic         w_bus_vpa;                    // ...an IACK answered by /VPA
@@ -141,7 +146,9 @@ module mot_68000_bus_arbiter
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    // A stack request that can't be granted at once is held; it beats a fetch.
+    // A stack request that can't be granted at once is held; it beats a fetch, but waits for
+    // the ones that go before it on the 68000 (i_stack_ok). Nothing is fetched on the heels of
+    // a stack cycle that ended in /BERR: the exception it raises comes next.
     assign w_d_v      = r_dp_v || i_stack_req;
     assign w_d_wr     = r_dp_v ? r_dp_wr   : i_stack_wr;
     assign w_d_byte   = r_dp_v ? r_dp_byte : i_stack_byte;
@@ -149,8 +156,10 @@ module mot_68000_bus_arbiter
     assign w_d_adr    = r_dp_v ? r_dp_adr  : i_stack_adr;
     assign w_d_wdat   = r_dp_v ? r_dp_wdat : i_stack_wdat;
     assign w_d_fc     = r_dp_v ? r_dp_fc   : i_stack_fc;
-    assign w_grant_d  = w_bus_ready && w_d_v;
-    assign w_grant_f  = w_bus_ready && !w_d_v && i_fetch_req && !w_bus_lock;
+    assign w_grant_d  = w_bus_ready && w_d_v && i_stack_ok;
+    assign w_grant_f  = w_bus_ready && !(w_d_v && i_stack_ok) && i_fetch_req && !w_bus_lock && !o_stack_err;
+    assign o_stack_grant = w_grant_d;
+    assign o_stack_ending = w_bus_ending && r_owner_val && r_owner_stack;
     assign w_bus_req  = w_grant_d || w_grant_f;
     assign w_bus_wr   = w_grant_d ? w_d_wr   : i_fetch_wr;
     assign w_bus_byte = w_grant_d && w_d_byte;      // Fetches are always whole words
@@ -205,7 +214,9 @@ module mot_68000_bus_arbiter
                 o_fault_rd  <= !r_cyc_wr;
                 o_fault_fc  <= r_cyc_fc;
             end
-            if (i_stack_req && !w_grant_d) begin        // Hold a stack request until it is granted
+            if (i_stack_drop) begin
+                r_dp_v    <= 1'b0;
+            end else if (i_stack_req && !w_grant_d) begin        // Hold a stack request until it is granted
                 r_dp_v    <= 1'b1;
                 r_dp_wr   <= i_stack_wr;
                 r_dp_byte <= i_stack_byte;
@@ -249,6 +260,7 @@ module mot_68000_bus_arbiter
         // Bus Signals                 // Size & Descriptions
         //-----------------------------//------------------------------------------------
         .i_req      ( w_bus_req      ), // [ 1] Bus request signal
+        .o_ending   ( w_bus_ending   ), // [ 1] The cycle will complete without an error
         .i_wr       ( w_bus_wr       ), // [ 1] Write enable signal
         .i_byte     ( w_bus_byte     ), // [ 1] Byte transfer
         .i_rmw      ( w_grant_d && w_d_rmw ), // [ 1] TAS's read

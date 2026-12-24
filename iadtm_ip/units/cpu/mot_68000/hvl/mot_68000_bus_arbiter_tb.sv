@@ -40,6 +40,7 @@ module mot_68000_bus_arbiter_tb;
     assign berr_n  = !(respond &&  respond_err && !as_n);
 
     mot_68000_bus_arbiter dut (
+        .i_stack_ok(1'b1), .i_stack_drop(1'b0), .o_stack_ending(), .o_stack_grant(),
         .i_clk          ( clk         ),
         .i_rst_n        ( rst_n       ),
         .i_ce       ( 1'b1          ),

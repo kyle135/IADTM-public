@@ -229,8 +229,10 @@ module mot_68000_program_tb;
         end
     end
 
-    // Pass at +PASS_PC, and fail on a taken branch to itself: Bcc.S * fetched twice in
-    // a row, or Bcc.W * (displacement word $FFFE) fetched again after its displacement.
+    // Pass at +PASS_PC, and fail on a taken branch to itself: Bcc.S * or Bcc.W *
+    // (displacement word $FFFE) fetched again right after the word that follows it, which the
+    // 68000 has always read by then. (Twice in a row is no branch: MOVE to SR or CCR reads the
+    // next word again.)
     always @(posedge clk) if (ce) begin
         if (rst_n && !as_n && !r_as_prev && rd_wr_n && fc[1:0] == 2'b10) begin
             if (pass_pc_en && w_badr == pass_pc) begin
@@ -239,9 +241,9 @@ module mot_68000_program_tb;
                 $finish;
             end
             if (w_mapped && mem[adr[19:1]][15:12] == 4'h6 &&
-                ((w_badr == prog_last && mem[adr[19:1]][7:0] == 8'hFE) ||
-                 (w_badr == prog_prev && prog_last == w_badr + 24'd2 && prog_last_word == 16'hFFFE &&
-                  mem[adr[19:1]][7:0] == 8'h00))) begin
+                w_badr == prog_prev && prog_last == w_badr + 24'd2 &&
+                (mem[adr[19:1]][7:0] == 8'hFE ||
+                 (mem[adr[19:1]][7:0] == 8'h00 && prog_last_word == 16'hFFFE))) begin
                 if (!stuck_continue)
                     finish_fail($sformatf("stuck: branch to itself at $%h", w_badr));
                 $display("[STUCK] $%h", w_badr);

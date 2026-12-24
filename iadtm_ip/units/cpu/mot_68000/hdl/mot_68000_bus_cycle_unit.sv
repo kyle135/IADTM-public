@@ -63,7 +63,8 @@
 //      consecutive transfers cost exactly four clocks each. o_done_now/o_err_now/
 //      o_vpa_now are the completion strobes during S7 itself, one state ahead of the
 //      registered o_done/o_err/o_vpa pulses; the read data (o_rdat) is already valid
-//      in S7.
+//      in S7. o_ending says two states earlier that the cycle will complete without an
+//      error (not given for an M6800 cycle): /BERR has been sampled by then.
 //
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
@@ -126,6 +127,7 @@ module mot_68000_bus_cycle_unit
     output logic         o_vma_n,              // M6800 valid memory address
     output logic         o_e,                  // M6800 enable (CLK/10)
     output logic         o_clk,                // Derived CPU clock (high in even states)
+    output wire          o_ending,             // S5 of a cycle that will complete without an error
     output logic         o_cycle_act,          // A bus cycle is in progress (S0-S7)
     output logic         o_lock,               // Between TAS's read and write: only its write may follow
     output wire          o_wait,               // A wait clock: /DTACK not yet received, or an M6800 wait for E
@@ -180,6 +182,7 @@ module mot_68000_bus_cycle_unit
     assign o_lock      = w_rmw_keep || (r_lock && (r_state != S7));
     assign o_done_now  = w_s7_end;
     assign o_err_now   = w_s7_end && r_err;
+    assign o_ending    = (r_state == S5) && !r_err && !r_rerun;
     assign o_vpa_now   = w_s7_end && r_iack_vpa;
 
     assign w_e_nxt     = (r_e_cnt == E_PERIOD - 5'd1) ? 5'd0 : r_e_cnt + 5'd1;

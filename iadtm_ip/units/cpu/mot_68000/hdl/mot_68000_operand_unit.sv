@@ -41,7 +41,9 @@ module mot_68000_operand_unit
     input  wire  [ 1:0] i_size,                 // 00=byte, 01=word, 10=long
     input  wire  [31:0] i_adr,                  // Operand byte address
     input  wire  [31:0] i_wdat,                 // Write data (right-aligned for byte/word)
+    input  wire         i_abort,                // Give up the operation: its cycle has not gone out
     input  wire         i_program,              // 1=program space (PC-relative read)
+    input  wire         i_low_first,            // A long's low word goes first (else its high word)
     //------------------------------------------//---------------------------------------
     // Bus-cycle client interface                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -58,42 +60,48 @@ module mot_68000_operand_unit
     // Result                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output logic        o_busy,                 // Operation in progress
-    output logic        o_last,                 // The final bus cycle of the operation is requested or running
+    output logic        o_last,                 // The cycle requested, waiting or running is the operation's final one
     output logic        o_done,                 // One-cycle successful completion
     output logic        o_err,                  // One-cycle bus-error completion
     output logic [31:0] o_rdat                  // Read operand, zero-extended
 );
 
-    typedef enum logic [1:0] {IDLE, HI_WAIT, LO_WAIT} state_t;
+    typedef enum logic [1:0] {IDLE, HI_WAIT, LO_WAIT} state_t;     // HI_WAIT: a long's first word
     state_t      r_state;
     logic        r_wr;
     logic [ 1:0] r_size;
     logic [31:0] r_adr;
-    logic [15:0] r_wdat;                        // Low word of the write data (the high word goes out at the accept)
+    logic        r_low_first;
+    logic [15:0] r_wdat;                        // A long's second word of write data (the first goes out at the accept)
     logic        r_program;
-    logic [15:0] r_hi;                          // High word of a long read
+    logic [15:0] r_hi;                          // First word of a long read
     logic [31:0] r_rdat;                        // Last operand read
     logic        r_err;                         // Registered error pulse
     logic        w_fin;                         // The last bus cycle of the operation ends (S7)
     logic        w_hi_fin;                      // A long's high word ends: its low word follows
+    logic        w_low_first;                   // The new operation is a long, low word first
     logic        w_accept;                      // A new operation is accepted this state
     logic [31:0] w_rdat_now;                    // The operand being completed, zero-extended
 
     assign w_fin         = (r_state == LO_WAIT) && i_bus_done;
     assign w_hi_fin      = (r_state == HI_WAIT) && i_bus_done && !i_bus_err;
+    assign w_low_first   = i_low_first && (i_size == 2'b10);
     assign w_accept      = i_start && ((r_state == IDLE) || (w_fin && !i_bus_err));
     assign w_rdat_now    = (r_size == 2'b00) ? {24'd0, r_adr[0] ? i_bus_rdat[7:0] : i_bus_rdat[15:8]}
-                         : (r_size == 2'b01) ? {16'd0, i_bus_rdat} : {r_hi, i_bus_rdat};
+                         : (r_size == 2'b01) ? {16'd0, i_bus_rdat}
+                         : r_low_first ? {i_bus_rdat, r_hi} : {r_hi, i_bus_rdat};
 
     assign o_busy        = (r_state != IDLE);
-    assign o_last        = (r_state == LO_WAIT);
+    assign o_last        = w_accept ? (i_size != 2'b10) : (w_hi_fin || (r_state == LO_WAIT));
     assign o_bus_req     = w_accept || w_hi_fin;
     assign o_bus_wr      = w_accept ? i_wr : r_wr;
     assign o_bus_byte    = w_accept ? (i_size == 2'b00) : (r_size == 2'b00);
     assign o_bus_program = w_accept ? i_program : r_program;
-    // A long's first cycle is its high word at the address, the second its low word.
-    assign o_bus_adr     = w_accept ? i_adr[23:0] : r_adr[23:0] + 24'd2;
-    assign o_bus_wdat    = w_accept ? ((i_size == 2'b10) ? i_wdat[31:16] : i_wdat[15:0])
+    // A long's first cycle is its high word at the address and the second its low word, or
+    // the other way round.
+    assign o_bus_adr     = w_accept ? i_adr[23:0] + {22'd0, w_low_first, 1'b0}
+                                    : r_adr[23:0] + {22'd0, !r_low_first, 1'b0};
+    assign o_bus_wdat    = w_accept ? (((i_size == 2'b10) && !w_low_first) ? i_wdat[31:16] : i_wdat[15:0])
                                     : r_wdat;
     assign o_done        = w_fin && !i_bus_err;
     assign o_err         = r_err;
@@ -107,6 +115,7 @@ module mot_68000_operand_unit
             r_adr     <= 32'd0;
             r_wdat    <= 16'd0;
             r_program <= 1'b0;
+            r_low_first <= 1'b0;
             r_hi      <= 16'd0;
             r_rdat    <= 32'd0;
             r_err     <= 1'b0;
@@ -116,7 +125,8 @@ module mot_68000_operand_unit
                 r_wr      <= i_wr;
                 r_size    <= i_size;
                 r_adr     <= i_adr;
-                r_wdat    <= i_wdat[15:0];
+                r_wdat    <= w_low_first ? i_wdat[31:16] : i_wdat[15:0];
+                r_low_first <= w_low_first;
                 r_program <= i_program;
                 r_state   <= (i_size == 2'b10) ? HI_WAIT : LO_WAIT;
             end
@@ -132,6 +142,7 @@ module mot_68000_operand_unit
                 end
                 default: ;
             endcase
+            if (i_abort) r_state <= IDLE;
         end
     end : OPERAND_FSM
 
