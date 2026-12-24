@@ -142,7 +142,7 @@ menus and music were not exercised.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/md` (Gate 10) | Hardware Verified (2026-12-16): timing met at 53.69 MHz (WNS +1.020 ns); Streets of Rage 3 from the SD card. Rebuilt 2026-12-20 (`mot_68000` rev 1.40, TAS's write to work RAM ignored), WNS +0.410 ns, not yet run on a board |
+| ZedBoard (sign-off) | `iadtm_fpga/xilinx/zedboard_xc7z020/md` (Gate 10) | Hardware Verified (2026-12-16): timing met at 53.69 MHz (WNS +1.020 ns); Streets of Rage 3 from the SD card. Rebuilt 2026-12-20 (`mot_68000` rev 1.40, TAS's write to work RAM ignored), WNS +0.410 ns. Rebuilt 2026-12-24 (`mot_68000` rev 1.46), WNS +0.795 ns: Streets of Rage 3, loaded over JTAG, runs with picture, music and a USB controller |
 
 ## Gates
 

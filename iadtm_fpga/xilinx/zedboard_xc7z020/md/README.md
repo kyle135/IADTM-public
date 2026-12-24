@@ -18,7 +18,7 @@ the ADAU1761 codec, and the buttons, switches and USB controllers act as the pad
 | Top level | [`hdl/md_zedboard_top.sv`](hdl/md_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/md_zed_core.sv`](hdl/md_zed_core.sv), with [`hdl/md_ddr_cart.sv`](hdl/md_ddr_cart.sv), [`hdl/md_vga_doubler.sv`](hdl/md_vga_doubler.sv) and the shared [`../hdl/zedboard_ps7_hp0.sv`](../hdl/zedboard_ps7_hp0.sv) |
 | Constraints | [`syn/md_zedboard.xdc`](syn/md_zedboard.xdc) |
 | Clocks | One MMCM, VCO 100 MHz x 23.625 / 2 = 1,181.25 MHz: / 22 = 53.693182 MHz, the master clock (NTSC 53.693175 MHz, +0.13 ppm); / 44 = 26.846591 MHz, the codec's clock and MCLK |
-| Resources | 21,806 LUTs (41%), 13,316 registers (13%), 67.5 of 140 block RAM tiles (48%), 8 DSPs (2026-12-20) |
+| Resources | 22,774 LUTs (43%), 13,501 registers (13%), 67.5 of 140 block RAM tiles (48%) (2026-12-24, `mot_68000` rev 1.46: WNS +0.795 ns, WHS +0.037 ns; Streets of Rage 3 run on the board from JTAG) |
 | Timing | Setup slack 0.410 ns, hold 0.029 ns at 53.69 MHz (2026-12-20, `mot_68000` rev 1.40; rev 1.39 had 0.353 ns, and the build run on the board on 2026-12-16 had 1.020 ns), with the 68000's documented 3-cycle multicycle (its registers to its registers; enables never fewer than 3 clocks apart) and a 2-cycle one for the Z80 (MCLK/15). Worst path: the VDP's bus request to the Z80 bus's state. Without the multicycles, in an earlier build: -8.129 ns (the 68000's opcode register to its read-ahead address) and then -0.179 ns (the Z80) |
 
 ## Build and run
