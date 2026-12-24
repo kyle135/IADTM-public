@@ -2386,7 +2386,10 @@ placement. Shortest period, register to register, without the FPU's paths and re
 | `ADDRESS_PIPE = 0` | 20.94 ns | 39.25 ns | data address, data TLB, LL/SC compare, stall, forwarding, ALU adder |
 | `ADDRESS_PIPE = 1` | 15.71 ns | 32.22 ns | from the FPU register number of an MFC1 in EX, through the register file read and forwarding into the next fetch address |
 
-- **It still misses 10 ns.** The slowest path now runs from an MFC1's FPU register number, through the register file read and forwarding, into the fetch address; at the typical corner 7.0 ns of it are a chain of 21 small buffers that mapping adds for fan-out and placement may resize.
+- **It still misses 10 ns.** The slowest path now runs from an MFC1's FPU register number, through the register file read and forwarding, into the fetch address; at the typical corner 7.0 ns of it are a chain of 21 small buffers that mapping adds for fan-out.
+- **A trial placement removes that chain** (2026-12-24, whole chip): that path drops to 13.4 ns, and the chip takes 14.5 ns typical and
+  26.8 ns slow with estimated routes. The slowest path is then the RD stage's branch-target adder (`pc_branch_target`), a ripple
+  chain of about 9.5 ns, into the fetch address ([ASIC README](../../../../iadtm_asic/README.md)).
 - **It costs clocks:** four cores each summing and updating their own cached data
   (`mips32_1x4_perf_tb`, W1) take 9.0% more clocks with no bus latency, 5.5% with 4 clocks of it and 4.5% with 8.
   The program that shares data between cores (W2) takes up to 13% more with the D-caches. Both were measured
