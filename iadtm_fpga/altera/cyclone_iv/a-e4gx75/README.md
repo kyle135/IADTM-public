@@ -490,7 +490,25 @@ Notes:
   2.27) cut the 3 s trigger from 10 of 10 windows to 14 of 20; TX VOD and
   pre-emphasis have no effect, which points to jitter on the transmit PLL rather
   than amplitude.
-  Next: the supply checks (external 12 V; scope 3.3 V, 1.2 V and 2.5 V).
+  External 12 V (2026-12-24, image and firmware from flash, `00010100`; 3 s
+  windows of the firmware's 64 KiB DDR2 test with host BAR0 reads). On slot
+  power: 7 of 7 windows failed (card `0x1100`, root port `0x10c1`) and the link
+  went down in the seventh; host reads alone 0 of 10. With the 12 V plugged in
+  while running, the same: 19 of 19, link down in the nineteenth. The card then
+  stayed powered (its heartbeat kept counting) through two host reboots, so it
+  runs from the 12 V, and after them the errors were milder: 20 of 20 windows
+  still failed, but only with the root port's RxErr (`0x0001`): nothing on the
+  card, no replays, the link stayed up, no DDR2 test errors. Whether the 12 V
+  or the link retraining at the reboot made the change is not known; plugging
+  the 12 V in alone changed nothing. In this state the transmitter settings
+  matter again (`gx75_gxb.py sweep`, which now counts the root port's status
+  too; 1 s windows, errors in 10): pre-emphasis 9 failed 2-7 at VOD 2-5, 0 failed
+  3-10, 1 9-10, 5 7-10, 13 3-10. Repeated with 20 windows: VOD 3 / VOD 4 with
+  pre-emphasis 0 failed 16 / 15, with 9 failed 5 / 4, with 13 failed 11 / 20.
+  So pre-emphasis 9 reduces the errors about four times but does not clear
+  them, and the default's rate rose over about 20 minutes (5 of 10 to 15 of 20).
+  The image keeps VOD 4, pre-emphasis 0 for now.
+  Next: scope 3.3 V, 1.2 V and 2.5 V while the trigger runs (`gx75_gxb.py load`).
   `HW-030` stays open.
 - The slot select `r_cfg` in `gx75_ddr2_controller` is loaded with `r_t` = 0
   and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
@@ -499,6 +517,6 @@ Notes:
 ### Next stages
 
 1. The second core (`mips32_1x2`).
-2. Supply checks for the correctable PCIe errors (`HW-030`): external 12 V;
-   scope 3.3 V, 1.2 V and 2.5 V.
+2. Supply checks for the correctable PCIe errors (`HW-030`): scope 3.3 V, 1.2 V
+   and 2.5 V (the external 12 V is in since 2026-12-24 and did not clear them).
 3. GPIO on the expansion header (`HW-002`).

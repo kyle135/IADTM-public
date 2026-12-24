@@ -12,8 +12,12 @@
                                           correctable error (lists like 3,4,5; default
                                           VOD 2-6, pre-emphasis 0-3, 10 windows of 0.5 s)
 
-The card's AER correctable status (config 0x810) is read and cleared through
-`sudo setpci`; 0x1100 = replay timer timeout + REPLAY_NUM rollover. The image
+The AER correctable status of the card (config 0x810) and of the root port
+above it is read and cleared through `sudo setpci`; a window counts as failed
+if either logs RxErr, BadTLP, BadDLLP, Rollover or Timeout. The card alone
+logs 0x1100 (replay timer timeout + REPLAY_NUM rollover) only when errors are
+bad enough to be replayed; at a lower rate only the root port's RxErr (0x1)
+shows them (2026-12-24). The image
 applies VOD 4, pre-emphasis 0 after configuration and after every PCIe core
 reset (a host setting lasts until then). Pre-emphasis codes are sparse: 2-4
 encode the same as 0, and 1, 5, 9, 13 are distinct settings.
@@ -30,9 +34,17 @@ AER_CE = 0x810
 m = open_bar0()
 
 
-def setpci(arg):
-    return subprocess.run(['sudo', '-n', 'setpci', '-s', BDF[5:], arg],
+# the root port above the card: /sys/devices/pci0000:00/0000:00:02.2/0000:04:00.0
+PORT = os.path.basename(os.path.dirname(os.path.realpath(f'/sys/bus/pci/devices/{BDF}')))
+
+
+def setpci(arg, dev=BDF):
+    return subprocess.run(['sudo', '-n', 'setpci', '-s', dev[5:], arg],
                           check=True, capture_output=True, text=True).stdout.strip()
+
+
+def port_ce_read():
+    return int(setpci('ECAP_AER+10.L', PORT), 16)
 
 
 def ce_read():
@@ -41,6 +53,7 @@ def ce_read():
 
 def ce_clear():
     setpci(f'{AER_CE:#x}.L=ffffffff')
+    setpci('ECAP_AER+10.L=ffffffff', PORT)
 
 
 def status():
@@ -109,7 +122,7 @@ def windows(nwin, secs):
     for _ in range(nwin):
         ce_clear()
         load(secs)
-        if ce_read() & 0x11C1:                  # RxErr, BadTLP, BadDLLP, Rollover, Timeout
+        if (ce_read() | port_ce_read()) & 0x11C1:   # RxErr, BadTLP, BadDLLP, Rollover, Timeout
             bad += 1
     return bad
 
@@ -131,7 +144,8 @@ def main():
         secs = float(a[1]) if len(a) > 1 else 3.0
         ce_clear()
         n = load(secs)
-        print(f'{n} BAR0 reads in {secs} s during the CPU DDR2 test: AER CE {ce_read():08x}')
+        print(f'{n} BAR0 reads in {secs} s during the CPU DDR2 test: AER CE card '
+              f'{ce_read():08x}, root port {PORT} {port_ce_read():08x}')
     elif cmd == 'sweep':
         vods = ints(a[1] if len(a) > 1 else '', [2, 3, 4, 5, 6])
         pres = ints(a[2] if len(a) > 2 else '', [0, 1, 2, 3])

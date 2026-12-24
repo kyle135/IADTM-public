@@ -33,7 +33,7 @@ history or the repository changelog. New items get a row here and a matching iss
 | ID | Category | Area | Issue | Source |
 |----|----------|------|-------|--------|
 | [`BUG-016`](https://github.com/kyle135/IADTM-public/issues/13) | Bug | RZRD EP4CE6 | Console input (EhBASIC cold start from the PS/2 keyboard) is fixed in simulation but not confirmed on the board: rebuild the image in Quartus and type on it. | [RZRD README](iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/README.md) |
-| [`HW-030`](https://github.com/kyle135/IADTM-public/issues/14) | Hardware | Cyclone IV GX75 | Correctable PCIe errors on the card's transmit side while the CPU runs under host traffic, replayed until the link drops. Suspected transmit-PLL jitter or supply; next step is the supply checks (external 12 V; scope 3.3 V, 1.2 V and 2.5 V). | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
+| [`HW-030`](https://github.com/kyle135/IADTM-public/issues/14) | Hardware | Cyclone IV GX75 | Correctable PCIe errors on the card's transmit side while the CPU runs under host traffic, replayed until the link drops. Suspected transmit-PLL jitter or supply. On external 12 V (2026-12-24), after a host reboot, they are milder (the root port's RxErr only, no replays, the link stays up) but still in most windows; pre-emphasis 9 cuts them about four times, not to zero. Next step: scope 3.3 V, 1.2 V and 2.5 V under the trigger. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
 
 ## P1 — Correctness and Major Verification
 
