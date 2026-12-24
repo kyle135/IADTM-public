@@ -34,6 +34,10 @@
 //                invalidate, and no snoop of that line, has happened since the miss
 //                started.
 //
+//      HIT_PIPE = 1 registers the tag compare, so the first beat of a hit or a miss costs two
+//      waits, not one, and no path runs from the tags through the bus arbiter. For a clock
+//      too fast for both (the ASIC, whose SRAM macros give the tags half a clock late).
+//
 //      Line port (FEAT-039 step 3): beside the AHB slave, the core's fetch unit can ask
 //      for a whole line. i_line_req in cycle t (with a line address and its cacheable
 //      attribute) reads the tags and all four data banks; in cycle t+1 o_line_hit says
@@ -70,7 +74,8 @@ module icache_4kb #(
     parameter int          LINE_BYTES     = 16,           // Fixed by the core's refill burst
     parameter int          NUM_LINES      = 256,
     parameter logic [31:0] CACHEABLE_BASE = 32'h0000_0000,
-    parameter logic [31:0] CACHEABLE_MASK = 32'hF000_0000
+    parameter logic [31:0] CACHEABLE_MASK = 32'hF000_0000,
+    parameter bit          HIT_PIPE       = 1'b0          // 1: a burst's tag compare is registered
 ) (
     input  wire                   clk,
     input  wire                   rst_n,
@@ -180,6 +185,8 @@ module icache_4kb #(
     mode_t                     mode_r;         // Mode of the burst in progress
     mode_t                     dmode_r;        // Mode of the beat in its data phase
     logic                      lk_r;           // Tag-read cycle done for the pending NONSEQ
+    logic                      ck_r;           // ...and its compare is in hit_r (HIT_PIPE)
+    logic                      hit_r;
     logic                      dp_r;           // A beat is in its data phase
     logic [INDEX_BITS+1:0]     dwr_addr_r;     // {index, word} of the beat in its data phase
     logic [INDEX_BITS-1:0]     fill_idx_r;
@@ -197,8 +204,11 @@ module icache_4kb #(
 
     wire bypass_ns_c = nonseq_c && !cacheable_c;
     wire lookup_c    = nonseq_c && !bypass_ns_c && !lk_r;     // tags are being read
-    wire resolve_c   = nonseq_c && !bypass_ns_c &&  lk_r;     // tags are in tag_q
-    wire tag_hit_c   = resolve_c && valid_r[a_index] && (tag_q == a_tag);
+    wire check_c     = HIT_PIPE && nonseq_c && !bypass_ns_c && lk_r && !ck_r; // tag_q is compared
+    wire resolve_c   = nonseq_c && !bypass_ns_c && lk_r && !check_c;          // hit or miss is known
+    wire match_c     = valid_r[a_index] && (tag_q == a_tag);
+    wire tag_hit_c   = resolve_c && (HIT_PIPE ? hit_r : match_c);
+    wire wait_c      = lookup_c || check_c;                   // not decided: the core waits
 
     // Snoop: a store in the window
     wire                  snp_c      = i_snoop && ((i_snoop_addr & CACHEABLE_MASK) == CACHEABLE_BASE);
@@ -207,11 +217,11 @@ module icache_4kb #(
 
     // Beats served from the arrays: no downstream address phase and no wait
     wire serve_addr_c = tag_hit_c || (seq_c && mode_r == M_HIT);
-    wire fwd_addr_c   = req_c && !lookup_c && !serve_addr_c;
+    wire fwd_addr_c   = req_c && !wait_c && !serve_addr_c;
     wire serve_data_c = !req_c && dp_r && (dmode_r == M_HIT);
     wire fwd_data_c   = !req_c && dp_r && (dmode_r != M_HIT);
 
-    wire acc_c = req_c && !lookup_c && i_HREADY;               // address phase accepted
+    wire acc_c = req_c && !wait_c && i_HREADY;                 // address phase accepted
 
     mode_t next_mode_c;
     always_comb begin
@@ -222,7 +232,7 @@ module icache_4kb #(
     end
 
     // Toward the core
-    assign i_HREADY = lookup_c                  ? 1'b0 :
+    assign i_HREADY = wait_c                    ? 1'b0 :
                       serve_addr_c              ? 1'b1 :
                       (fwd_addr_c || fwd_data_c) ? o_HREADY : 1'b1;
     assign i_HRDATA = serve_data_c ? data_q : o_HRDATA;
@@ -254,8 +264,8 @@ module icache_4kb #(
 `ifdef CACHE_SRAM_MACRO
     // tag_q is used in the cycle after a lookup, and for as long as a miss waits for the bus.
     // A miss is accepted (and the tag written) only with o_HREADY high, so never in a cycle
-    // that also reads.
-    wire tag_re_c  = lookup_c || (resolve_c && !o_HREADY) || (i_line_req && !req_c);
+    // that also reads. With HIT_PIPE a waiting miss needs only hit_r.
+    wire tag_re_c  = lookup_c || (!HIT_PIPE && resolve_c && !o_HREADY) || (i_line_req && !req_c);
     // line_q is used in the cycle after an address phase or a line lookup; fills write in
     // data phases
     wire data_re_c = req_c || (i_line_req && !fill_wr_c);
@@ -310,6 +320,8 @@ module icache_4kb #(
             mode_r        <= M_BYPASS;
             dmode_r       <= M_BYPASS;
             lk_r          <= 1'b0;
+            ck_r          <= 1'b0;
+            hit_r         <= 1'b0;
             dp_r          <= 1'b0;
             dwr_addr_r    <= '0;
             fill_idx_r    <= '0;
@@ -320,6 +332,12 @@ module icache_4kb #(
         end else begin
             if (lookup_c)                lk_r <= 1'b1;
             else if (acc_c || !req_c)    lk_r <= 1'b0;
+            // An invalidate or a snoop in the compare's cycle clears the valid bit it read, so
+            // the hit is lost with it: hit_r is what the next cycle's compare would have found
+            if (check_c) begin
+                ck_r  <= 1'b1;
+                hit_r <= match_c && !i_invalidate && !(snp_c && (snp_index == a_index));
+            end else if (acc_c || !req_c) ck_r <= 1'b0;
 
             if (acc_c) begin
                 mode_r     <= next_mode_c;

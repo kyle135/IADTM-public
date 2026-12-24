@@ -120,7 +120,9 @@ module asic_cpu_complex
     //-----------------------------------------------------------------------------------
     mips32_1x4
     #(  .CORE_RUN_RESET         ( 4'b0001                    ), // Core 0 starts the others
-        .MULTIPLY_PIPE          ( 1'b1                       )) // No single-cycle multiply-accumulate path
+        .MULTIPLY_PIPE          ( 1'b1                       ), // No single-cycle multiply-accumulate path
+        .ADDRESS_PIPE           ( 1'b1                       ), // Data TLB in a clock of its own
+        .ICACHE_HIT_PIPE        ( 1'b1                       )) // I-cache tag compare in a clock of its own
     u_mips32_1x4 (
         .clk                    ( i_clk                      ),
         .rst_n                  ( i_rst_n                    ),

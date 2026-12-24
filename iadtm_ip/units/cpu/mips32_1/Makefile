@@ -226,6 +226,23 @@ verilator_multiply_check:
 	for s in 1 2 3 4; do ./obj_dir_multiply/sim +SEED=$$s || exit 1; done | tee multiply_check.log
 	@test $$(grep -c 'SIMULATION PASS' multiply_check.log) = 4
 
+# Random programs of loads, stores, LL/SC and TLB faults, with interrupts, on the core with
+# ADDRESS_PIPE 0 and 1, against a model in the bench
+verilator_address_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_address_tb -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_address -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_address_tb.sv
+	for s in 1 2 3 4; do ./obj_dir_address/sim +SEED=$$s || exit 1; done | tee address_check.log
+	@test $$(grep -c 'SIMULATION PASS' address_check.log) = 4
+
+# The directed benches on the core as asic_top sets it: ADDRESS_PIPE = 1, and MULTIPLY_PIPE = 1
+# in the bench that has it
+ASIC_BENCHES := branch r2 refill cop2 tlb ejtag options exception
+verilator_asic_core_check: $(addprefix asic_core_check_,$(ASIC_BENCHES))
+asic_core_check_%:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_$*_tb -GADDRESS_PIPE=1 $(if $(filter exception,$*),-GMULTIPLY_PIPE=1) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_asic_$* -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_$*_tb.sv
+	./obj_dir_asic_$*/sim > asic_core_check_$*.log
+	@if grep -F '[FAIL]' asic_core_check_$*.log; then exit 1; fi
+	@echo "ASIC core $*: $$(grep -cF '[PASS]' asic_core_check_$*.log) checks pass"
+
 verilator_assert_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
 	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY
@@ -307,7 +324,7 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_address_check verilator_asic_core_check verilator_core_lint synthesize_design
 
 .PHONY: xilinx_pnr
 xilinx_pnr:

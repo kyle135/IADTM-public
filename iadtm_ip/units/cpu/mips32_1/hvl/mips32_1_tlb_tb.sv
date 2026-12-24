@@ -50,7 +50,8 @@
 `default_nettype none
 
 module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0, parameter int TLB_N = 16,
-                         parameter bit FULL = 1'b0);  // FULL: the other 4KEc options built too
+                         parameter bit FULL = 1'b0,   // FULL: the other 4KEc options built too
+                         parameter bit ADDRESS_PIPE = 1'b0); // loads and stores register their translation
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
     localparam int          ROM_WORDS = 4096;
     localparam logic [31:0] LOG_PA    = 32'h0000_8000;   // exception log (kseg1 0xA000_8000)
@@ -120,7 +121,7 @@ module mips32_1_tlb_tb #(parameter bit SMALL_PAGES = 1'b0, parameter int TLB_N =
         else if (ddph && ddph_w && (ddph_addr >= LOG_PA) && (ddph_addr < RES_PA)) irq <= 6'b0;
     end
 
-    mips32_1 #(.A(32), .D(32), .O(5), .SMALL_PAGES(SMALL_PAGES), .N(TLB_N),
+    mips32_1 #(.A(32), .D(32), .O(5), .ADDRESS_PIPE(ADDRESS_PIPE), .SMALL_PAGES(SMALL_PAGES), .N(TLB_N),
                .EJTAG(FULL), .MIPS16(FULL), .SHADOW_SETS(FULL ? 4 : 1)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),

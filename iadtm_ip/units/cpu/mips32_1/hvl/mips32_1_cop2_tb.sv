@@ -16,7 +16,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1_cop2_tb #(parameter bit FULL = 1'b0);  // FULL: every 4KEc option built
+module mips32_1_cop2_tb #(parameter bit FULL = 1'b0,         // every 4KEc option built
+                          parameter bit ADDRESS_PIPE = 1'b0); // loads and stores register their translation
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
     localparam int          ROM_WORDS = 1024;
 
@@ -100,7 +101,7 @@ module mips32_1_cop2_tb #(parameter bit FULL = 1'b0);  // FULL: every 4KEc optio
         end
     end
 
-    mips32_1 #(.A(32), .D(32), .O(5), .COP2_ENABLE(1'b1),
+    mips32_1 #(.A(32), .D(32), .O(5), .ADDRESS_PIPE(ADDRESS_PIPE), .COP2_ENABLE(1'b1),
                .EJTAG(FULL), .MIPS16(FULL), .SMALL_PAGES(FULL), .SHADOW_SETS(FULL ? 4 : 1), .N(FULL ? 32 : 16)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),

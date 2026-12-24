@@ -219,7 +219,8 @@ sim-axi: check-sources
 
 #---------------------------------------------------------------------------------------
 # sim-caches — mips32_1x4's own cache, coherency and debug checks, mutants included, with the
-#   caches built on the SRAM macros' models. They run in that unit's directory.
+#   caches built on the SRAM macros' models and the cores and caches pipelined as here (PIPES).
+#   They run in that unit's directory.
 #   icache_check and dcache_check look at the outputs in mid cycle, so they use the models'
 #   early access (SRAM_MODEL_EARLY); the others use the macros' real falling-edge access.
 #---------------------------------------------------------------------------------------
@@ -228,9 +229,9 @@ SIM_CACHES_VERILATOR = $(VERILATOR) -DCACHE_SRAM_MACRO $(abspath hdl/cache_sram_
 
 .PHONY: sim-caches
 sim-caches:
-	$(MAKE) -C $(IADTM_IP)/units/cpu/mips32_1x4 icache_check dcache_check \
+	$(MAKE) -C $(IADTM_IP)/units/cpu/mips32_1x4 icache_check dcache_check PIPES=1 \
 	    VERILATOR="$(SIM_CACHES_VERILATOR) -DSRAM_MODEL_EARLY"
-	$(MAKE) -C $(IADTM_IP)/units/cpu/mips32_1x4 $(SIM_CACHES_CHECKS) VERILATOR="$(SIM_CACHES_VERILATOR)"
+	$(MAKE) -C $(IADTM_IP)/units/cpu/mips32_1x4 $(SIM_CACHES_CHECKS) PIPES=1 VERILATOR="$(SIM_CACHES_VERILATOR)"
 
 #---------------------------------------------------------------------------------------
 # boot_rom, cores_test_image, axi_test_image — assemble sw/*.S after a change (binutils for little-endian MIPS).

@@ -27,7 +27,8 @@
 //        T9  random fetches, address and data wait states downstream
 //        T10 snoops (FEAT-015 step 5): a store clears its index; outside the window it
 //            does nothing; on the line being filled it poisons the fill; on another
-//            index it does not
+//            index it does not; in the cycles before a burst's hit is known (HIT_PIPE has one
+//            more) it, or an invalidate, makes the burst a miss
 //
 //        T11 line port: a lookup returns a valid line's words and misses an invalid,
 //            uncached, other-tag or out-of-window line, a snooped line, and never reaches
@@ -38,7 +39,7 @@
 //      `make icache_check` in which a snoop of the line being filled does not poison it.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
-module icache_4kb_tb;
+module icache_4kb_tb #(parameter bit HIT_PIPE = 1'b0);
 
     localparam int NUM_LINES = 256;
 
@@ -85,7 +86,7 @@ module icache_4kb_tb;
     logic [31:0] o_HRDATA;
     logic        o_HREADY;
 
-    icache_4kb u_dut (
+    icache_4kb #(.HIT_PIPE(HIT_PIPE)) u_dut (
         .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
         .i_snoop(snoop), .i_snoop_addr(snoop_addr),
         .i_line_req(lreq), .i_line_addr(laddr), .i_line_cacheable(lcach),
@@ -246,7 +247,7 @@ module icache_4kb_tb;
         check({tag, ": downstream beats"}, ds_acc - acc0 == exp_acc);
         if (hit) begin
             check({tag, ": hit makes no bus request"}, ds_req_cycles == req0);
-            check({tag, ": hit takes 9 cycles"}, cycles == 9);
+            check($sformatf("%s: hit takes %0d cycles", tag, 9 + HIT_PIPE), cycles == 9 + HIT_PIPE);
             hit_cycles_seen++;
         end
         if (!hit && m_cacheable(base) && allow_fill) begin
@@ -486,6 +487,33 @@ module icache_4kb_tb;
         m_tag[int'(32'h0000_0F00 >> 4) & 255]   = 20'h00000;
         m_data[int'(32'h0000_0F00 >> 4) & 255]  = mem_line(32'h0000_0F00);
         fetch_and_check("T10d line on another index still validated: hit", 32'h0000_0F00);
+
+        // T10e: a snoop or an invalidate in the cycle a burst's tags are read, or in the cycle
+        // HIT_PIPE compares them, clears the line before the hit is taken: a miss
+        for (int k = 0; k <= 32'(HIT_PIPE); k++)
+            for (int inv = 0; inv < 2; inv++) begin
+                int acc0;
+                fetch_line(32'h0000_0A00, w_dummy, c_dummy);
+                acc0 = ds_acc;
+                fetch_line(32'h0000_0A00, w_dummy, c_dummy);
+                check("T10e primed: a hit", ds_acc == acc0);
+                acc0 = ds_acc;
+                fork
+                    fetch_line(32'h0000_0A00, w_dummy, c_dummy);
+                    begin
+                        repeat (k) advance();
+                        if (inv != 0) begin invalidate = 1'b1; advance(); invalidate = 1'b0; end
+                        else          pulse_snoop(32'h0000_0A08);
+                    end
+                join
+                check($sformatf("T10e %s in cycle %0d of a fetch: a miss", (inv != 0) ? "invalidate" : "snoop", k),
+                      ds_acc - acc0 == 4);
+                check("T10e words", w_dummy === mem_line(32'h0000_0A00));
+            end
+        m_clear();                                          // the invalidates cleared every line
+        m_valid[int'(32'h0000_0A00 >> 4) & 255] = 1'b1;
+        m_tag[int'(32'h0000_0A00 >> 4) & 255]   = 20'h00000;
+        m_data[int'(32'h0000_0A00 >> 4) & 255]  = mem_line(32'h0000_0A00);
 
         // T11: line port lookups (FEAT-039 step 3)
         fetch_and_check("T11 prime", 32'h0000_0600);

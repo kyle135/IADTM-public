@@ -42,6 +42,9 @@ module data_memory
                                            // buffer; 2: and an address phase may overlap the
                                            // data phase of the posted store before it (the
                                            // completer must take it). doc/MIPS32_1_LOAD_STORE_PLAN.md
+    parameter bit       ADDRESS_PIPE = 1'b0,// 1: memory_address is stable for a clock before
+                                           // memory_write asks for an SC, and SC's compare with
+                                           // the linked address is a register's
     parameter bit       LOAD_SLOT = 1'b0   // 1: a GPR load (LB/LBU/LH/LHU/LW/LWL/LWR) leaves EX in
                                            // its address phase; its value comes out on
                                            // o_slot_done/o_slot_data and the core writes it later
@@ -150,6 +153,8 @@ module data_memory
     logic         ll_valid_r;          // Link is active
     logic [A-3:0] ll_addr_r;           // Linked word address (ignore byte offset bits [1:0])
     logic         ll_inv_seen_r;       // A store was seen while the current access was in flight
+    logic         ll_match_r;          // Last clock's address was the linked one (ADDRESS_PIPE)
+    wire          ll_match_c = (ll_addr_r == memory_address[A-1:2]);
 
     //-----------------------------------------------------------------------------------
     // Combinational signals
@@ -245,7 +250,7 @@ module data_memory
             SC_OP: begin
                 hsize_c       = 3'b010;
                 align_fault_c = |memory_address[1:0];
-                sc_fail_c     = ~ll_valid_r | (ll_addr_r != memory_address[A-1:2]);
+                sc_fail_c     = ~ll_valid_r | ~(ADDRESS_PIPE ? ll_match_r : ll_match_c);
             end
 
             // ----- Unaligned word access (no alignment fault) -----
@@ -793,6 +798,10 @@ module data_memory
             // External snoop invalidation or ERET can be connected here
         end
     end : p_ll_sc
+    // ll_addr_r changes only as an LL completes, before the SC behind it reaches EX
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (~i_rst_n) ll_match_r <= 1'b0;
+        else          ll_match_r <= ADDRESS_PIPE && ll_match_c;
 
     //-----------------------------------------------------------------------------------
     // Pipeline stall and status outputs
@@ -810,7 +819,9 @@ module data_memory
     // the pipeline takes the result, the link has already been cleared by that same store,
     // so the live sc_fail_c must not be used there (it made every successful SC read as
     // failed, and LL/SC retry loops spun forever while their stores landed).
-    assign memory_sc_fail     = memory_write & (memory_op_code == SC_OP) & sc_fail_c & ~holdoff_accept_r;
+    // With ADDRESS_PIPE it does not wait for memory_write, which the core knows late; the core
+    // looks at it only for an SC, and does not write the result of one that asks for nothing.
+    assign memory_sc_fail     = (memory_write | ADDRESS_PIPE) & (memory_op_code == SC_OP) & sc_fail_c & ~holdoff_accept_r;
 
 endmodule : data_memory
 `default_nettype wire

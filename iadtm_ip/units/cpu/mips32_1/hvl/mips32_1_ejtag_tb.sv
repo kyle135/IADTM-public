@@ -22,7 +22,7 @@
 // The env runs little-endian and big-endian, side by side.
 // ═══════════════════════════════════════════════════════════════════════════════════════
 `timescale 1ns/1ps
-module mips32_1_ejtag_env #(parameter bit BE = 1'b0) (
+module mips32_1_ejtag_env #(parameter bit BE = 1'b0, parameter bit ADDRESS_PIPE = 1'b0) (
     output logic done,
     output int   pass_count,
     output int   fail_count
@@ -66,7 +66,7 @@ module mips32_1_ejtag_env #(parameter bit BE = 1'b0) (
     // ── The core ──────────────────────────────────────────────────────────────────────
     logic tck = 1'b0, tms = 1'b1, tdi = 1'b0, trst_n = 1'b0;
     wire  tdo, tdo_oe, prrst, perrst;
-    mips32_1 #(.A(32), .D(32), .O(5), .BIG_ENDIAN(BE), .EJTAG(1'b1), .EJTAG_IDCODE(IDCODE)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .ADDRESS_PIPE(ADDRESS_PIPE), .BIG_ENDIAN(BE), .EJTAG(1'b1), .EJTAG_IDCODE(IDCODE)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -353,11 +353,11 @@ module mips32_1_ejtag_env #(parameter bit BE = 1'b0) (
     end
 endmodule
 
-module mips32_1_ejtag_tb;
+module mips32_1_ejtag_tb #(parameter bit ADDRESS_PIPE = 1'b0); // loads and stores register their translation
     logic [1:0] done;
     int pass [2], fail [2];
-    mips32_1_ejtag_env #(.BE(1'b0)) u_le (done[0], pass[0], fail[0]);
-    mips32_1_ejtag_env #(.BE(1'b1)) u_be (done[1], pass[1], fail[1]);
+    mips32_1_ejtag_env #(.ADDRESS_PIPE(ADDRESS_PIPE), .BE(1'b0)) u_le (done[0], pass[0], fail[0]);
+    mips32_1_ejtag_env #(.ADDRESS_PIPE(ADDRESS_PIPE), .BE(1'b1)) u_be (done[1], pass[1], fail[1]);
     initial begin
         fork
             wait (&done);

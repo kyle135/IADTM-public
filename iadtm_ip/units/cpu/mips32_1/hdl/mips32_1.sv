@@ -242,6 +242,10 @@ module mips32_1
                                           //    in the R3000A mode
     parameter bit       MULTIPLY_PIPE = 1'b0,// 1: a multiply or multiply-accumulate takes four clocks
                                           //    in EX (alu_multiply), for a faster clock; 0: one
+    parameter bit       ADDRESS_PIPE = 1'b0,// 1: a load or store spends its first clock in EX on the
+                                          //    data TLB alone and goes out from registers in the next
+                                          //    (an SC one later still, its link compare registered
+                                          //    too), for a faster clock. Ignored in the R3000A mode
     parameter bit       SMALL_PAGES = 1'b0,// 1: 1 KB TLB pages (FEAT-051 step 12): PageGrain.ESP,
                                           //    Config3.SP = 1. Ignored in the R3000A mode
     parameter int       EJTAG_IBRK = 4,    // With EJTAG: hardware instruction breakpoints, 0, 2
@@ -450,7 +454,9 @@ module mips32_1
     wire         memory_read;           // Memory Read Enable
     wire         memory_write;          // Memory Write Enable
     wire [D-1:0] memory_read_data;      // Memory Read Data
-    wire         memory_stall;          // Memory Stall Signal
+    wire         memory_stall;          // Memory Stall Signal (data_memory's, or xl_hold)
+    wire         dm_stall;              // data_memory: its transaction is in progress
+    wire         xl_hold;               // The load or store in EX waits for its translation (ADDRESS_PIPE)
     wire         sb_hold;               // The instruction in EX waits for the posted stores
     wire         sb_done;               // A posted store's data phase ends
     wire [A-1:0] sb_done_addr;          // ... at this address
@@ -576,6 +582,7 @@ module mips32_1
     wire [31:0]  memory_load_bus;       // data_memory: the bus word it read
     localparam bit EJ = EJTAG && !R3000A; // EJTAG debug mode is built
     localparam bit M16 = MIPS16 && !R3000A; // MIPS16e is built (FEAT-051 step 10)
+    localparam bit APIPE = ADDRESS_PIPE && !R3000A; // The data translation is registered
     reg          r_isa16;               // ISA mode of the fetch PC: 1 = MIPS16e
     reg          ex_is16;               // EX-stage instruction came from MIPS16e mode
     reg          ex_m16_cont;           // EX holds a SAVE/RESTORE micro-op after the first
@@ -2314,6 +2321,32 @@ module mips32_1
                                && !ex_dbg_trap && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb
                                && !ex_drseg;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
+    // ── Registered data translation (ADDRESS_PIPE) ───────────────────────────────────────
+    // Without it one clock holds the data TLB, the bus address, SC's link compare, the stall
+    // and the result forwarded to RD's operands. With it a load or store is held in EX
+    // (xl_hold) while the DMMU's answer goes into registers (g_mmu below), and only then
+    // makes its access or takes its TLB or kernel-address exception. EX's address and the CP0
+    // state do not change while it waits: an MTC0 or TLBWI ahead of it has left EX. An SC
+    // waits one clock more, for data_memory to register whether its address is the linked one;
+    // the link's valid bit is still read as the SC goes out. The exceptions that need no
+    // translation (a misaligned address, Watch, a breakpoint) outrank the ones that do and are
+    // taken in the first clock. drseg accesses are not translated and do not wait.
+    reg    r_xl_v;                      // The registers hold the translation for EX's load or store
+    reg    r_xl_sc;                     // ...and data_memory's link compare is for its address
+    wire   xl_done = r_xl_v && (r_xl_sc || !ex_mem_sc);
+    assign xl_hold = APIPE && (ex_mem_read || ex_mem_write) && !ex_drseg && !xl_done;
+    always @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            r_xl_v  <= 1'b0;
+            r_xl_sc <= 1'b0;
+        end else if (!APIPE || ex_flush || !ex_hold) begin
+            r_xl_v  <= 1'b0;
+            r_xl_sc <= 1'b0;
+        end else begin
+            r_xl_v  <= ex_mem_read || ex_mem_write;
+            r_xl_sc <= r_xl_v;
+        end
+    assign memory_stall = dm_stall || xl_hold;
     // LLAddr (FEAT-051 step 5): the physical address of the most recent LL, taken as it
     // completes (whether or not it set the link). ERET clears the link (MIPS32 Vol. II
     // ERET: LLbit <- 0), through data_memory's ll_invalidate, so an SC after a return
@@ -2365,10 +2398,16 @@ module mips32_1
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
     // A load writes only as it leaves EX: while it waits on the bus memory_read_data is
     // not its value, and an EJTAG load value break (FEAT-086) taken as the read returns
-    // must leave the register as it was.
-    wire   wb_c_any = wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui
-                      | (ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2 && !ex_hold) | ex_mem_sc | ex_c_val
-                      | (ex_mul_c && w_mul_done);              // MUL (MULTIPLY_PIPE)
+    // must leave the register as it was. An SC waiting for its translation may still fault, so
+    // it writes nothing yet either.
+    wire   wb_c_load = ex_mem_read && !ex_cp1_lwc1 && !ex_cop2_lwc2;
+    wire   wb_c_rest = wb_from_pgpr | wb_from_cp0 | wb_from_cp1 | wb_from_cop2 | wb_from_lui | ex_c_val
+                       | (ex_mul_c && w_mul_done);             // MUL (MULTIPLY_PIPE)
+    wire   wb_c_any  = wb_c_rest | (wb_c_load && !ex_hold) | (ex_mem_sc && !xl_hold);
+    // With ADDRESS_PIPE forwarding does not wait for the hold: RD moves only when EX does, so
+    // until then its operands do not matter, and the hold is known late (the Watch and
+    // breakpoint compares gate the access, and the access makes the stall).
+    wire   wb_c_fwd  = APIPE ? (wb_c_rest | wb_c_load | ex_mem_sc) : wb_c_any;
     assign wb_c_val = wb_c_any && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
@@ -2486,7 +2525,7 @@ module mips32_1
             assign rf_c_dat = wb_c_dat;
             assign rf_c_ld  = 1'b0;
             assign sl_land  = 1'b0;
-            assign fw_c_val = wb_c_any;
+            assign fw_c_val = wb_c_fwd;
             assign fw_c_adr = wb_c_adr;
             assign fw_c_dat = wb_c_dat;
             assign r3k_ex_ld = 1'b0;
@@ -2588,9 +2627,10 @@ module mips32_1
 `endif
 
 `ifndef SYNTHESIS
-    // Forwarding takes the register file's write, whenever no exception flushes RD
+    // Forwarding takes the register file's write, whenever no exception flushes RD (and, with
+    // ADDRESS_PIPE, EX is not held)
     wire   dbg_rf_fwd = rf_c_val && !rf_c_ld && (rf_c_adr != {O{1'b0}});
-    always @(posedge i_clk) if (i_rst_n && !exception_taken) begin
+    always @(posedge i_clk) if (i_rst_n && !exception_taken && !(APIPE && ex_hold)) begin
         if ((fw_c_val && (fw_c_adr != {O{1'b0}})) != dbg_rf_fwd)
             $error("mips32_1: RD forwarding and the register-file write disagree");
         else if (dbg_rf_fwd && ((fw_c_adr != rf_c_adr) || (fw_c_dat != rf_c_dat)))
@@ -3559,7 +3599,8 @@ module mips32_1
         .WRITE_STROBES       ( WRITE_STROBES       ), // SWL/SWR as one strobed beat
         .BIG_ENDIAN          ( BIG_ENDIAN          ), // BE-32 byte lanes (FEAT-051 step 8)
         .POSTED_STORES       ( POSTED_STORES       ), // Stores that do not hold EX (R3000A mode)
-        .LOAD_SLOT           ( LOAD_SLOT           )) // Loads that do not hold EX (R3000A mode)
+        .LOAD_SLOT           ( LOAD_SLOT           ), // Loads that do not hold EX (R3000A mode)
+        .ADDRESS_PIPE        ( APIPE               )) // SC's link compare is registered
     u_data_memory                                     //-----------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -3578,7 +3619,7 @@ module mips32_1
         .memory_read         ( memory_read         ), // [I][1] Memory Read Enable
         .memory_write        ( memory_write        ), // [I][1] Memory Write Enable
         .memory_read_data    ( memory_read_data    ), // [O][D] Loaded data (extended/merged)
-        .memory_stall        ( memory_stall        ), // [O][1] Pipeline Stall
+        .memory_stall        ( dm_stall            ), // [O][1] Pipeline Stall
         .o_store_pending     ( o_store_pending     ), // [O][1] A posted store is not done
         .o_store_done        ( sb_done             ), // [O][1] A posted store ends this cycle
         .o_store_addr        ( sb_done_addr        ), // [O][A] ...at this address
@@ -3999,13 +4040,21 @@ module mips32_1
         assign if_phys_cacheable     = !ej_i_dseg && x_i_cach;
         assign i_tlb_miss            = !ej_i_dseg && x_i_miss;
         assign i_tlb_invalid         = !ej_i_dseg && x_i_inv;
-        assign memory_phys_address   = ej_d_dseg ? memory_address : x_d_paddr;
-        assign d_paddr_valid         = ej_d_dseg || x_d_valid;
-        assign d_addr_error          = !ej_d_dseg && x_d_aerr;
-        assign memory_phys_cacheable = !ej_d_dseg && x_d_cach;
-        assign d_tlb_miss            = !ej_d_dseg && x_d_miss;
-        assign d_tlb_invalid         = !ej_d_dseg && x_d_inv;
-        assign d_tlb_modified        = !ej_d_dseg && x_d_mod;
+        // {paddr, valid, address error, cacheable, miss, invalid, modified}
+        wire [A+5:0] x_d_all = ej_d_dseg ? {memory_address, 6'b100000}
+                             : {x_d_paddr, x_d_valid, x_d_aerr, x_d_cach, x_d_miss, x_d_inv, x_d_mod};
+        wire [A+5:0] d_all;
+        if (APIPE) begin : g_address_pipe
+            // The answer to EX's address, one clock later; nothing counts before xl_done
+            reg [A+5:0] r_d_all;
+            always @(posedge i_clk) r_d_all <= x_d_all;
+            assign d_all = {r_d_all[A+5:6], r_d_all[5] && xl_done, r_d_all[4] && xl_done, r_d_all[3],
+                            r_d_all[2:0] & {3{xl_done}}};
+        end else begin : g_no_address_pipe
+            assign d_all = x_d_all;
+        end
+        assign {memory_phys_address, d_paddr_valid, d_addr_error, memory_phys_cacheable,
+                d_tlb_miss, d_tlb_invalid, d_tlb_modified} = d_all;
         assign i_tlb_multi     = 1'b0;
         assign d_tlb_multi     = 1'b0;
         assign r3k_probe_index = 6'd0;

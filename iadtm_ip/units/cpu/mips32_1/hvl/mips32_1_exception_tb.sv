@@ -158,7 +158,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1_exception_env #(parameter int TEST = 0, parameter bit FULL = 1'b0, parameter bit MULTIPLY_PIPE = 1'b0) (
+module mips32_1_exception_env #(parameter int TEST = 0, parameter bit FULL = 1'b0, parameter bit MULTIPLY_PIPE = 1'b0, parameter bit ADDRESS_PIPE = 1'b0) (
     output logic done,
     output int   pass_count,
     output int   fail_count
@@ -333,7 +333,7 @@ module mips32_1_exception_env #(parameter int TEST = 0, parameter bit FULL = 1'b
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1] && !d_HWRITE && (d_HADDR[31:4] == 28'h000_0014))
         drd14_count <= drd14_count + 1;
 
-    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
+    mips32_1 #(.A(32), .D(32), .O(5), .ADDRESS_PIPE(ADDRESS_PIPE), .FPU_ENABLE((TEST != 22) && (TEST != 29)),
                .SHADOW_SETS(((TEST == 35) || (TEST == 37) || FULL) ? 4 : 1), .LINE_PORT(TEST == 35),
                .EIC_ENABLE(TEST == 37),
                .CORE_ID((TEST inside {[38:40]}) ? 5 : 0), .ICACHE_CFG((TEST inside {[38:40]}) ? 9'o030 : 9'o000),
@@ -3410,77 +3410,78 @@ module mips32_1_exception_env #(parameter int TEST = 0, parameter bit FULL = 1'b
 endmodule
 
 module mips32_1_exception_tb #(parameter bit FULL = 1'b0,           // every 4KEc option built
-                               parameter bit MULTIPLY_PIPE = 1'b0); // multiplies take four clocks
+                               parameter bit MULTIPLY_PIPE = 1'b0,  // multiplies take four clocks
+                               parameter bit ADDRESS_PIPE = 1'b0);  // loads and stores register their translation
     localparam int N = 64;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
     int           total_pass, total_fail;
-    mips32_1_exception_env #(.TEST(0), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fetch_miss (done[0], pass[0], fail[0]);
-    mips32_1_exception_env #(.TEST(1), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_syscall    (done[1], pass[1], fail[1]);
-    mips32_1_exception_env #(.TEST(2), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_syscall_bd (done[2], pass[2], fail[2]);
-    mips32_1_exception_env #(.TEST(3), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_int_madd   (done[3], pass[3], fail[3]);
-    mips32_1_exception_env #(.TEST(4), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_int_msub   (done[4], pass[4], fail[4]);
-    mips32_1_exception_env #(.TEST(5), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_pref       (done[5], pass[5], fail[5]);
-    mips32_1_exception_env #(.TEST(6), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_moves      (done[6], pass[6], fail[6]);
-    mips32_1_exception_env #(.TEST(7), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_break      (done[7], pass[7], fail[7]);
-    mips32_1_exception_env #(.TEST(8), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_divide     (done[8], pass[8], fail[8]);
-    mips32_1_exception_env #(.TEST(9), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_int_div    (done[9], pass[9], fail[9]);
-    mips32_1_exception_env #(.TEST(10), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_stall (done[10], pass[10], fail[10]);
-    mips32_1_exception_env #(.TEST(11), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_swl_swr   (done[11], pass[11], fail[11]);
-    mips32_1_exception_env #(.TEST(12), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_erl_reset (done[12], pass[12], fail[12]);
-    mips32_1_exception_env #(.TEST(13), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ds_nottaken (done[13], pass[13], fail[13]);
-    mips32_1_exception_env #(.TEST(14), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_likely      (done[14], pass[14], fail[14]);
-    mips32_1_exception_env #(.TEST(15), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_tlbs_nobus  (done[15], pass[15], fail[15]);
-    mips32_1_exception_env #(.TEST(16), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_cpu_lwc1    (done[16], pass[16], fail[16]);
-    mips32_1_exception_env #(.TEST(17), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_cpu_cop2    (done[17], pass[17], fail[17]);
-    mips32_1_exception_env #(.TEST(18), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_user_kaddr  (done[18], pass[18], fail[18]);
-    mips32_1_exception_env #(.TEST(19), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_user_cp0    (done[19], pass[19], fail[19]);
-    mips32_1_exception_env #(.TEST(20), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fetch_align (done[20], pass[20], fail[20]);
-    mips32_1_exception_env #(.TEST(21), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_cpu_mtc1    (done[21], pass[21], fail[21]);
-    mips32_1_exception_env #(.TEST(22), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_no_fpu      (done[22], pass[22], fail[22]);
-    mips32_1_exception_env #(.TEST(23), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_cu1     (done[23], pass[23], fail[23]);
-    mips32_1_exception_env #(.TEST(24), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_cvt     (done[24], pass[24], fail[24]);
-    mips32_1_exception_env #(.TEST(25), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_unimp   (done[25], pass[25], fail[25]);
-    mips32_1_exception_env #(.TEST(26), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_trap    (done[26], pass[26], fail[26]);
-    mips32_1_exception_env #(.TEST(27), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_ctxsw   (done[27], pass[27], fail[27]);
-    mips32_1_exception_env #(.TEST(28), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_ops     (done[28], pass[28], fail[28]);
-    mips32_1_exception_env #(.TEST(29), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_no_fpu_fr   (done[29], pass[29], fail[29]);
-    mips32_1_exception_env #(.TEST(30), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_cmp_nan (done[30], pass[30], fail[30]);
-    mips32_1_exception_env #(.TEST(31), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_fpu_sign_nan (done[31], pass[31], fail[31]);
-    mips32_1_exception_env #(.TEST(32), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_vec_int      (done[32], pass[32], fail[32]);
-    mips32_1_exception_env #(.TEST(33), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_nmi_srst     (done[33], pass[33], fail[33]);
-    mips32_1_exception_env #(.TEST(34), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_nmi_wait     (done[34], pass[34], fail[34]);
-    mips32_1_exception_env #(.TEST(35), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_srs          (done[35], pass[35], fail[35]);
+    mips32_1_exception_env #(.TEST(0), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fetch_miss (done[0], pass[0], fail[0]);
+    mips32_1_exception_env #(.TEST(1), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_syscall    (done[1], pass[1], fail[1]);
+    mips32_1_exception_env #(.TEST(2), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_syscall_bd (done[2], pass[2], fail[2]);
+    mips32_1_exception_env #(.TEST(3), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_int_madd   (done[3], pass[3], fail[3]);
+    mips32_1_exception_env #(.TEST(4), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_int_msub   (done[4], pass[4], fail[4]);
+    mips32_1_exception_env #(.TEST(5), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_pref       (done[5], pass[5], fail[5]);
+    mips32_1_exception_env #(.TEST(6), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_moves      (done[6], pass[6], fail[6]);
+    mips32_1_exception_env #(.TEST(7), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_break      (done[7], pass[7], fail[7]);
+    mips32_1_exception_env #(.TEST(8), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_divide     (done[8], pass[8], fail[8]);
+    mips32_1_exception_env #(.TEST(9), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_int_div    (done[9], pass[9], fail[9]);
+    mips32_1_exception_env #(.TEST(10), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_stall (done[10], pass[10], fail[10]);
+    mips32_1_exception_env #(.TEST(11), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_swl_swr   (done[11], pass[11], fail[11]);
+    mips32_1_exception_env #(.TEST(12), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_erl_reset (done[12], pass[12], fail[12]);
+    mips32_1_exception_env #(.TEST(13), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ds_nottaken (done[13], pass[13], fail[13]);
+    mips32_1_exception_env #(.TEST(14), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_likely      (done[14], pass[14], fail[14]);
+    mips32_1_exception_env #(.TEST(15), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_tlbs_nobus  (done[15], pass[15], fail[15]);
+    mips32_1_exception_env #(.TEST(16), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_cpu_lwc1    (done[16], pass[16], fail[16]);
+    mips32_1_exception_env #(.TEST(17), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_cpu_cop2    (done[17], pass[17], fail[17]);
+    mips32_1_exception_env #(.TEST(18), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_user_kaddr  (done[18], pass[18], fail[18]);
+    mips32_1_exception_env #(.TEST(19), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_user_cp0    (done[19], pass[19], fail[19]);
+    mips32_1_exception_env #(.TEST(20), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fetch_align (done[20], pass[20], fail[20]);
+    mips32_1_exception_env #(.TEST(21), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_cpu_mtc1    (done[21], pass[21], fail[21]);
+    mips32_1_exception_env #(.TEST(22), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_no_fpu      (done[22], pass[22], fail[22]);
+    mips32_1_exception_env #(.TEST(23), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_cu1     (done[23], pass[23], fail[23]);
+    mips32_1_exception_env #(.TEST(24), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_cvt     (done[24], pass[24], fail[24]);
+    mips32_1_exception_env #(.TEST(25), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_unimp   (done[25], pass[25], fail[25]);
+    mips32_1_exception_env #(.TEST(26), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_trap    (done[26], pass[26], fail[26]);
+    mips32_1_exception_env #(.TEST(27), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_ctxsw   (done[27], pass[27], fail[27]);
+    mips32_1_exception_env #(.TEST(28), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_ops     (done[28], pass[28], fail[28]);
+    mips32_1_exception_env #(.TEST(29), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_no_fpu_fr   (done[29], pass[29], fail[29]);
+    mips32_1_exception_env #(.TEST(30), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_cmp_nan (done[30], pass[30], fail[30]);
+    mips32_1_exception_env #(.TEST(31), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_fpu_sign_nan (done[31], pass[31], fail[31]);
+    mips32_1_exception_env #(.TEST(32), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_vec_int      (done[32], pass[32], fail[32]);
+    mips32_1_exception_env #(.TEST(33), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_nmi_srst     (done[33], pass[33], fail[33]);
+    mips32_1_exception_env #(.TEST(34), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_nmi_wait     (done[34], pass[34], fail[34]);
+    mips32_1_exception_env #(.TEST(35), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_srs          (done[35], pass[35], fail[35]);
     // T36, T48 and T52 check that an option is absent: always on the plain core
-    mips32_1_exception_env #(.TEST(36), .FULL(1'b0), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_srs_one      (done[36], pass[36], fail[36]);
-    mips32_1_exception_env #(.TEST(37), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_eic          (done[37], pass[37], fail[37]);
-    mips32_1_exception_env #(.TEST(38), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_hwr_user     (done[38], pass[38], fail[38]);
-    mips32_1_exception_env #(.TEST(39), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_hwr_kernel   (done[39], pass[39], fail[39]);
-    mips32_1_exception_env #(.TEST(40), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_hwr_cu0      (done[40], pass[40], fail[40]);
-    mips32_1_exception_env #(.TEST(41), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_lladdr       (done[41], pass[41], fail[41]);
-    mips32_1_exception_env #(.TEST(42), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_watch        (done[42], pass[42], fail[42]);
-    mips32_1_exception_env #(.TEST(43), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_be           (done[43], pass[43], fail[43]);
-    mips32_1_exception_env #(.TEST(44), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_be_strobes   (done[44], pass[44], fail[44]);
-    mips32_1_exception_env #(.TEST(45), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ejtag        (done[45], pass[45], fail[45]);
-    mips32_1_exception_env #(.TEST(46), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_sstep        (done[46], pass[46], fail[46]);
-    mips32_1_exception_env #(.TEST(47), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_dint         (done[47], pass[47], fail[47]);
-    mips32_1_exception_env #(.TEST(48), .FULL(1'b0), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_no_ejtag     (done[48], pass[48], fail[48]);
-    mips32_1_exception_env #(.TEST(49), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_alu      (done[49], pass[49], fail[49]);
-    mips32_1_exception_env #(.TEST(50), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_branch   (done[50], pass[50], fail[50]);
-    mips32_1_exception_env #(.TEST(51), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_exc      (done[51], pass[51], fail[51]);
-    mips32_1_exception_env #(.TEST(52), .FULL(1'b0), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_no_m16       (done[52], pass[52], fail[52]);
-    mips32_1_exception_env #(.TEST(53), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_be       (done[53], pass[53], fail[53]);
-    mips32_1_exception_env #(.TEST(54), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_ext      (done[54], pass[54], fail[54]);
-    mips32_1_exception_env #(.TEST(55), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_save     (done[55], pass[55], fail[55]);
-    mips32_1_exception_env #(.TEST(56), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_svrs     (done[56], pass[56], fail[56]);
-    mips32_1_exception_env #(.TEST(57), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_sstep    (done[57], pass[57], fail[57]);
-    mips32_1_exception_env #(.TEST(58), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_m16_gcc      (done[58], pass[58], fail[58]);
-    mips32_1_exception_env #(.TEST(59), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ej_ibrk      (done[59], pass[59], fail[59]);
-    mips32_1_exception_env #(.TEST(60), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ej_nmie      (done[60], pass[60], fail[60]);
-    mips32_1_exception_env #(.TEST(61), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ej_m16       (done[61], pass[61], fail[61]);
-    mips32_1_exception_env #(.TEST(62), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ej_dbrk      (done[62], pass[62], fail[62]);
-    mips32_1_exception_env #(.TEST(63), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE)) u_env_ej_dbrk_be   (done[63], pass[63], fail[63]);
+    mips32_1_exception_env #(.TEST(36), .FULL(1'b0), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_srs_one      (done[36], pass[36], fail[36]);
+    mips32_1_exception_env #(.TEST(37), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_eic          (done[37], pass[37], fail[37]);
+    mips32_1_exception_env #(.TEST(38), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_hwr_user     (done[38], pass[38], fail[38]);
+    mips32_1_exception_env #(.TEST(39), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_hwr_kernel   (done[39], pass[39], fail[39]);
+    mips32_1_exception_env #(.TEST(40), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_hwr_cu0      (done[40], pass[40], fail[40]);
+    mips32_1_exception_env #(.TEST(41), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_lladdr       (done[41], pass[41], fail[41]);
+    mips32_1_exception_env #(.TEST(42), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_watch        (done[42], pass[42], fail[42]);
+    mips32_1_exception_env #(.TEST(43), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_be           (done[43], pass[43], fail[43]);
+    mips32_1_exception_env #(.TEST(44), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_be_strobes   (done[44], pass[44], fail[44]);
+    mips32_1_exception_env #(.TEST(45), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ejtag        (done[45], pass[45], fail[45]);
+    mips32_1_exception_env #(.TEST(46), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_sstep        (done[46], pass[46], fail[46]);
+    mips32_1_exception_env #(.TEST(47), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_dint         (done[47], pass[47], fail[47]);
+    mips32_1_exception_env #(.TEST(48), .FULL(1'b0), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_no_ejtag     (done[48], pass[48], fail[48]);
+    mips32_1_exception_env #(.TEST(49), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_alu      (done[49], pass[49], fail[49]);
+    mips32_1_exception_env #(.TEST(50), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_branch   (done[50], pass[50], fail[50]);
+    mips32_1_exception_env #(.TEST(51), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_exc      (done[51], pass[51], fail[51]);
+    mips32_1_exception_env #(.TEST(52), .FULL(1'b0), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_no_m16       (done[52], pass[52], fail[52]);
+    mips32_1_exception_env #(.TEST(53), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_be       (done[53], pass[53], fail[53]);
+    mips32_1_exception_env #(.TEST(54), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_ext      (done[54], pass[54], fail[54]);
+    mips32_1_exception_env #(.TEST(55), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_save     (done[55], pass[55], fail[55]);
+    mips32_1_exception_env #(.TEST(56), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_svrs     (done[56], pass[56], fail[56]);
+    mips32_1_exception_env #(.TEST(57), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_sstep    (done[57], pass[57], fail[57]);
+    mips32_1_exception_env #(.TEST(58), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_m16_gcc      (done[58], pass[58], fail[58]);
+    mips32_1_exception_env #(.TEST(59), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ej_ibrk      (done[59], pass[59], fail[59]);
+    mips32_1_exception_env #(.TEST(60), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ej_nmie      (done[60], pass[60], fail[60]);
+    mips32_1_exception_env #(.TEST(61), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ej_m16       (done[61], pass[61], fail[61]);
+    mips32_1_exception_env #(.TEST(62), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ej_dbrk      (done[62], pass[62], fail[62]);
+    mips32_1_exception_env #(.TEST(63), .FULL(FULL), .MULTIPLY_PIPE(MULTIPLY_PIPE), .ADDRESS_PIPE(ADDRESS_PIPE)) u_env_ej_dbrk_be   (done[63], pass[63], fail[63]);
 
     initial begin
         wait (&done);

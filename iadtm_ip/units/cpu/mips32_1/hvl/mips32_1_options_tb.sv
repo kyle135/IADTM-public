@@ -16,7 +16,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1_options_tb #(parameter bit BRK = 1'b0);
+module mips32_1_options_tb #(parameter bit BRK = 1'b0,
+                             parameter bit ADDRESS_PIPE = 1'b0); // loads and stores register their translation
     localparam int ROM_WORDS = 512;              // the ROM repeats through the address space
     localparam int ZERO = 0, T0 = 8, T1 = 9, T2 = 10, S7 = 23, K0 = 26, K1 = 27;
 
@@ -44,7 +45,7 @@ module mips32_1_options_tb #(parameter bit BRK = 1'b0);
         dph_w <= d_HSEL && d_HTRANS[1] && d_HWRITE;
     end
 
-    mips32_1 #(.A(32), .D(32), .O(5), .SHADOW_SETS(2), .EJTAG(1'b1),
+    mips32_1 #(.A(32), .D(32), .O(5), .ADDRESS_PIPE(ADDRESS_PIPE), .SHADOW_SETS(2), .EJTAG(1'b1),
                .EJTAG_IBRK(BRK ? 4 : 0), .EJTAG_DBRK(BRK ? 2 : 0)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),

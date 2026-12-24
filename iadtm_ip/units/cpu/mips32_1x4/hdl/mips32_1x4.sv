@@ -65,6 +65,8 @@ module mips32_1x4 #(
     parameter bit MIPS16      = 1'b0,    // the MIPS16e ASE
     parameter bit SMALL_PAGES = 1'b0,    // 1 KB TLB pages (PageGrain)
     parameter bit MULTIPLY_PIPE = 1'b0,  // multiplies take four clocks, not one, for a faster clock
+    parameter bit ADDRESS_PIPE = 1'b0,   // loads and stores register their translation, one clock more
+    parameter bit ICACHE_HIT_PIPE = 1'b0,// I-cache bursts register their tag compare, one clock more
     parameter int TLB_ENTRIES = 16       // Dual TLB entries: 16 or 32
 ) (
     // Global signals
@@ -255,6 +257,7 @@ module mips32_1x4 #(
                 .MIPS16(MIPS16),
                 .SMALL_PAGES(SMALL_PAGES),
                 .MULTIPLY_PIPE(MULTIPLY_PIPE),
+                .ADDRESS_PIPE(ADDRESS_PIPE),
                 .N(TLB_ENTRIES)
             ) u_cpu (
                 .i_clk          (clk),
@@ -359,7 +362,8 @@ module mips32_1x4 #(
                 .ADDR_BITS(ADDR_BITS),
                 .DATA_BITS(DATA_BITS),
                 .LINE_BYTES(16),
-                .NUM_LINES(256)
+                .NUM_LINES(256),
+                .HIT_PIPE(ICACHE_HIT_PIPE)
             ) u_icache (
                 .clk            (clk),
                 .rst_n           (rst_n),
