@@ -13,6 +13,10 @@
 // bytes of it (data, then CRC) still to come. As the 1 GB SDSC card does (2026-12-09,
 // BUG-100): it gives them out whenever it is selected, before any answer, ignores
 // commands meanwhile, and keeps them while deselected.
+// +CRC16: each block's two CRC bytes are its real CRC16 (CCITT, 0x1021, from 0), not 1234h.
+// +MISO_RISE=n: the card changes MISO n ns after SCLK *rises* (each bit then comes half a
+// period early), as the board's 1 GB card seems to (BUG-101, CHANGELOG 7.31); +MISO_DLY is
+// then not used.
 //---------------------------------------------------------------------------------------
 module zedboard_sd_card_model #(
     parameter string PLUSARG = "SD"
@@ -30,12 +34,16 @@ module zedboard_sd_card_model #(
     // MISO's delay after SCLK falls, in ns (+MISO_DLY=n): the card's output delay and
     // both pads' (BUG-101). 2 by default.
     int         miso_dly = 2;
+    int         miso_rise = -1;               // +MISO_RISE=n: after the rise instead
+    bit         crc16 = 0;
     initial begin
         string path;
         int fd; logic [7:0] b;
         o_miso = 1'b1; o_reads = 0; o_bad_adr = 0;
         v1 = $test$plusargs("sd_v1");
         void'($value$plusargs("MISO_DLY=%d", miso_dly));
+        void'($value$plusargs("MISO_RISE=%d", miso_rise));
+        crc16 = $test$plusargs("CRC16");
         if ($value$plusargs({PLUSARG, "=%s"}, path)) begin
             fd = $fopen(path, "rb");
             if (fd == 0) $fatal(1, "zedboard_sd_card_model: cannot open %s", path);
@@ -64,12 +72,29 @@ module zedboard_sd_card_model #(
     int         left = 0;                     // Bytes of the stopped block still to give
 
     task automatic push_block(input longint blk);
+        logic [15:0] crc = '0;
+        logic [7:0]  d;
         q.push_back(8'hFF); q.push_back(8'hFF);   // Access time
         q.push_back(8'hFE);
-        for (int i = 0; i < 512; i++)
-            q.push_back(img.exists(blk * 512 + i) ? img[blk * 512 + i] : 8'h00);
-        q.push_back(8'h12); q.push_back(8'h34);   // CRC, not checked
+        for (int i = 0; i < 512; i++) begin
+            d = img.exists(blk * 512 + i) ? img[blk * 512 + i] : 8'h00;
+            q.push_back(d);
+            for (int b = 7; b >= 0; b--)
+                crc = {crc[14:0], 1'b0} ^ ((crc[15] ^ d[b]) ? 16'h1021 : 16'h0000);
+        end
+        if (crc16) begin q.push_back(crc[15:8]); q.push_back(crc[7:0]); end
+        else begin q.push_back(8'h12); q.push_back(8'h34); end   // CRC, not checked
         o_reads++;
+    endtask
+
+    // The next bit onto MISO: after SCLK falls (mode 0), or with +MISO_RISE after it rises
+    task automatic tx_next();
+        if (nbits == 0) begin
+            if (streaming && q.size() < 4) begin push_block(next_blk); next_blk++; end
+            tx_sh = (q.size() > 0) ? q.pop_front() : 8'hFF;
+            if (left > 0) left--;
+        end
+        else tx_sh = {tx_sh[6:0], 1'b1};
     endtask
 
     task automatic respond(input logic [7:0] c [0:5]);
@@ -123,15 +148,10 @@ module zedboard_sd_card_model #(
                 if (ncmd == 6) begin ncmd = 0; respond(cmd); end
             end
         end
+        if (miso_rise >= 0) begin tx_next(); o_miso <= #(miso_rise) tx_sh[7]; end
     end
-    always @(negedge i_sclk) if (!i_cs && present) begin
-        if (nbits == 0) begin
-            if (streaming && q.size() < 4) begin push_block(next_blk); next_blk++; end
-            tx_sh = (q.size() > 0) ? q.pop_front() : 8'hFF;
-            if (left > 0) left--;
-        end
-        else tx_sh = {tx_sh[6:0], 1'b1};
-        o_miso <= #(miso_dly) tx_sh[7];
+    always @(negedge i_sclk) if (!i_cs && present && miso_rise < 0) begin
+        tx_next(); o_miso <= #(miso_dly) tx_sh[7];
     end
     always @(posedge i_cs) begin nbits = 0; ncmd = 0; if (left == 0) q.delete(); o_miso <= #2 1'b1; end
     always @(negedge i_cs) begin tx_sh = 8'hFF; end
