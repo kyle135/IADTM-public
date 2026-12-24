@@ -42,4 +42,15 @@ LEDs: LD7 the scan is done, LD6 busy, LD5 the card setup failed, LD4-LD2 its ste
 
 ## Status
 
-`make sim_check` passes (Verilator 5.052, 2026-12-24). Not yet built or run on the board.
+`make sim_check` passes (Verilator 5.052, 2026-12-24). On the board 2026-12-24 (setup slack
+2.325 ns, the four SD flops in IOBs), the 960 MB card in JA (v2, standard capacity):
+
+| Clock | Passes that read all 64 blocks | Failing passes |
+| --- | --- | --- |
+| 5.56 MHz (`HALF` 9) | 30 to 170 ns | 0 to 20 ns (no data token) |
+| 16.7 MHz (`HALF` 3) | 30 to 50 ns | 0 to 20 ns |
+| 25 MHz (`HALF` 2) | 30 ns | 0 to 20 ns |
+
+The card changes MISO 20 to 30 ns after SCLK's register falls, at every speed: mode 0
+as the spec has it, with about 25 ns of card and pads. A reader should take the bit late in
+the period (as `zedboard_sd_loader` has since CHANGELOG 6.85), at least 30 ns after the fall.
