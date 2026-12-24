@@ -217,8 +217,13 @@ $(BUILD_NGC): $(BUILD_XST_V) $(CPU_EDF) $(BOARD_ROOT)/ml505.xst $(FIRMWARE) $(PC
 $(BUILD_NGD): $(BUILD_NGC) $(CPU_EDF) $(BOARD_ROOT)/ml505.ucf
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/ngdbuild -p $(PART) -dd build -sd build -uc ml505.ucf build/ml505.ngc build/ml505.ngd
 
+# Placer seed (map's cost table, 1-100; map's own default is 1). The chip is 97% full, and
+# the seed alone moves the system clock's shortest period by more than 1 ns, differently for
+# each netlist: try others (make timing MAP_SEED=3) when a change to the design misses 40 ns.
+MAP_SEED ?= 2
+
 $(MAP_NCD): $(BUILD_NGD)
-	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/map -w -pr b -p $(PART) -o build/ml505_map.ncd build/ml505.ngd build/ml505.pcf
+	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/map -w -pr b -t $(MAP_SEED) -p $(PART) -o build/ml505_map.ncd build/ml505.ngd build/ml505.pcf
 
 $(PAR_NCD): $(MAP_NCD)
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/par -w build/ml505_map.ncd build/ml505.ncd build/ml505.pcf

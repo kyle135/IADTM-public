@@ -821,6 +821,19 @@ MEM through the TLB lookup and forwarding into the multiplier's DSP48 slices; 31
 39.9 ns are routing. `make netlist_check` passes on this netlist. It has not been on the
 board.
 
+The placer's seed alone moves that period by 1 to 2 ns, so `MAP_SEED` in the `Makefile`
+sets it (map's `-t`): 2 since 2026-12-24, the best of the seeds tried so far; map's own
+default is 1. Shortest system clock period in ns, on the same logic outside the CPU:
+
+| Seed | CPU of 2026-12-19 (`f5126984`) | `404e8b89` | `0398e999` (CHANGELOG 7.24) |
+| --- | --- | --- | --- |
+| 1 | 38.644 | 39.853 | not run yet |
+| 2 | 37.286 | 38.613 | 38.276 |
+| 3 | 39.355 | 39.913 | not run yet |
+
+A seed that suits one netlist need not suit the next: after a change that misses 40 ns,
+try others with `make timing MAP_SEED=n` (delete `build/ml505_map.ncd` first).
+
 The DDR2 controller has its own clocks from `u_ddr2_pll`, a PLL fed by the
 system DCM's 100 MHz CLK0 (VCO 600 MHz): 150 MHz, the same at 270 degrees, and
 200 MHz for IDELAYCTRL. Their PERIOD constraints are derived from
